@@ -1,0 +1,216 @@
+# Kit: ccrc equips every session itself, the same way on every account and lane
+
+**Spec** · 2026-11-27 · Status: Draft, for the operator · Owner: the operator · Linear: none · Related:
+`docs/superpowers/specs/2026-11-19-flows-design.md` (§14.2 harness support, §14.3 required plugins),
+`docs/superpowers/specs/2026-08-10-architecture-ddd-clean-solid.md` (rings, contexts, the Rejected list)
+
+## In short
+
+Today a session's plugins, skills, MCP servers, hooks and agents come from the account home it happens to run in, and
+the homes have drifted apart, so a session that swaps accounts can gain or lose tools mid-programme. This design makes
+ccrc the one owner of what a session is equipped with, its **kit**: ccrc keeps a **store** of packages, decides each
+session's kit from three layers (**role**, then **project**, then the programme's **flow**), and hands it to the
+session at launch; the homes keep only their login and their history. Services that need a login (Linear, Figma,
+Atlassian…) are reached through one **ccrc MCP gateway** that holds the credentials on the server, so no secret sits in
+a home. The operator's goal: "for the user everything becomes ultra easy and centralised while remaining secure". The
+reader must check the decisions in §3 and the order of waves in §8.
+
+## 1. Context
+
+The operator, 2026-11-26, after the Flows rulings: "the bigger question here is also how Overlord/ccrc manages plugins
+for claude code rather than relying on claude code itself, if working across accounts etc.., we need to consider a way
+to standardise all lanes", then "overall idea is that for the user everything becomes ultra easy and centralised while
+remaining secure". The same day the operator asked that new features rely less on Claude Code's own surfaces, and
+ruled, in one conversation:
+
+| # | Question | Ruling |
+|---|---|---|
+| R1 | Who decides a session's set? | Ruled: a base per role, extras per project, and what the programme's flow requires |
+| R2 | Plugins only, or everything a session is equipped with? | Ruled: the whole kit: plugins, skills, MCP servers, hooks, agents |
+| R3 | How does a kit item that needs a login get its credential? | Ruled: ccrc holds one credential per service; sessions reach it through ccrc |
+| R4 | How is it built? | Ruled: ccrc composes the kit at each launch (approach A, §6); three parts in the order of §8 |
+| R5 | Start it as a programme, coordinated by this coordinator | Ruled: "Get the programme started" |
+
+## 2. Measured today
+
+- **The homes have drifted.** Measured 2026-11-26 on the reference fleet: 17 account homes hold 5 different plugin
+  sets, 7 to 31 installed and 5 to 9 enabled per home. Nothing reports the drift; a swap can change a session's tools.
+- **ccrc's own skills are copied into every home.** `_inst_skills` (`ccd/ccrc`) copies the coordinator, worker,
+  reviewer, history and linear skills into each rostered home's skills directory; graphify's skill is assembled the
+  same way; ccrc's session hooks are installed into each home's settings by `install-session-hooks.sh`. Three
+  mechanisms, all writing into Claude Code's home layout.
+- **ccd already shapes every launch.** Every spawn carries one `--settings` value (D-5391) into which ccd merges the
+  account deny rules, the browser MCP servers' denial (D-8121) and the three fleet pins (D-8173). Every wrapper execs
+  Claude Code, the GPT lanes' included, so one launch path reaches every lane today.
+- **Claude Code can load a kit for one session.** Measured 2026-11-26 on build 2.1.332's `--help`: `--plugin-dir`
+  ("Load a plugin from a directory or .zip for this session only", repeatable), `--plugin-url`, `--mcp-config`,
+  `--strict-mcp-config`, `--agents` and `--setting-sources`. Whether `--setting-sources` without `user` stops a home's
+  own plugins, hooks, skills and MCP servers from loading is **not yet measured** (wave 0).
+- **Linear already works centrally.** Sessions use `ccrc-api linear …` with a key the server holds in the Linear slot
+  store; no session holds a Linear key and no Linear MCP server runs in a session. That is R3's model, proved once.
+- **The Overlord's doctor line only flags.** `overlord-mods` (`ccd/ccrc-doctor-checks`) fails when an account that can
+  serve the Overlord carries a plugin or a foreign hook, because a hook can approve what its launch profile denies. It
+  reports; it cannot keep a home clean.
+
+## 3. Decisions
+
+Each row is the operator's ruling (R1 to R5) or this design's call, marked as such.
+
+| # | Decision | Options considered | Chosen, and why | Status |
+|---|---|---|---|---|
+| K1 | The kit belongs to the session, not the account | per home; per session | Per session: a swap or a resume must never change what a session can do | Agreed |
+| K2 | Layers | one fleet set; role + project; role + project + flow | Role, then project, then flow (R1). A layer only adds; a deny is a policy, never a layer | Agreed |
+| K3 | Scope | plugins only; the whole kit | The whole kit (R2). Logins, memory and the person's own instructions file stay out | Agreed |
+| K4 | How a kit reaches a session | compose at launch; a fresh home per launch; sync every home | Compose at launch (R4): the only one that gives each session its own kit without moving where transcripts live | Agreed |
+| K5 | Credentials | per-home sign-in; ccrc holds and proxies; ccrc copies into homes | ccrc holds and proxies (R3); per-home sign-in survives only as a visible fallback | Agreed |
+| K6 | The gateway's shape | a CLI per service (as `ccrc-api linear`); one MCP gateway | One MCP gateway: MCP is a standard other harnesses speak, so it serves any future lane (design's call) | Proposed |
+| K7 | ccrc's own skills and hooks | keep copying into homes; ship as a package | One `ccrc` package in the store, composed like any other: it retires two install paths (design's call) | Proposed |
+| K8 | The pin | re-decide at every spawn; pin per session | Pin: a session's kit digest is fixed at its first launch and reused on swap and resume; "Apply now" is a deliberate restart (design's call, after the Flows Q1 ruling) | Proposed |
+| K9 | Context | join C1; join C2; a context of its own | A context of its own, C12 Kit: one model (package, layer, kit, pin), one writer, consumed by C1, C2, C5 and the Overlord; see §7 | Proposed |
+| K10 | Updates | follow upstream marketplaces live; capture, check, roll | Capture, check on the test box, then roll at each session's next launch, as Claude Code builds are rolled today (design's call) | Proposed |
+
+## 4. The model
+
+A **package** is ccrc's unit, the one Flows §14.3 defines: a manifest (name, version, source, harnesses), and any of
+skills, agents, hooks, MCP server definitions and a part per harness. A Claude Code plugin is a package with one
+`claude-code` part, so today's plugins need no repackaging.
+
+```mermaid
+flowchart LR
+  S["Store<br/>packages by name@version"] --> R["Role layer<br/>coordinator, worker,<br/>reviewer, Overlord, plain"]
+  R --> P["Project layer<br/>extras for one project"]
+  P --> F["Flow layer<br/>the pinned flow's requires"]
+  F --> K["Kit<br/>the union, checked<br/>against policy"]
+  K --> Pin["Pin<br/>digest recorded for<br/>this session"]
+  Pin --> L["Launch<br/>ccd composes the<br/>harness's flags"]
+```
+*Figure 1. How a session's kit is decided: the store's packages are selected by three layers, the union is checked
+against policy, pinned once for the session, and handed to the launch.*
+
+- **Layers only add.** A role layer, a project layer and a flow layer each name packages; the kit is their union. What
+  a session must never have (the Overlord's profile, the account deny rules, the browser servers' default) stays a
+  **policy** applied after the union, never a layer, so no layer can widen past it.
+- **The kit is decided on the server, by a pure decider** (`decideKit(layers, policy, store) -> Kit | refusal`), and
+  reaches the fleet box as a projection, the way the pool epoch does: the server writes it, a fleet timer pulls it, ccd
+  reads it at spawn. ccd stays the only component that names Claude Code's flags.
+- **A pin** is `(sessionId, kitDigest, packages@versions)`, written at a session's first launch. A swap, a resume or a
+  supervisor restart reuses it. Only "Apply now" in the console, or the session's end, moves it.
+- **Unmeasured is never empty.** A kit the fleet box cannot read (a stale or missing projection) refuses the spawn with
+  its own reason, never launches a session with no kit and never falls back to the home's own set once the homes are
+  emptied (§8 wave 3).
+
+## 5. The gateway
+
+The gateway is how a kit item that needs a login works without a secret in any home.
+
+```mermaid
+flowchart LR
+  Sess["Session<br/>on any account"] -- "MCP over stdio" --> G["ccrc-mcp<br/>on the fleet box"]
+  G -- "box token,<br/>session attribution" --> Srv["ccrc server<br/>gateway context"]
+  Srv -- "held credential" --> Svc["Service<br/>Linear, Figma, Atlassian"]
+  Op["Operator<br/>signs in once, in the console"] --> Srv
+```
+*Figure 2. A session reaches a service through ccrc: the session's MCP client talks to a small local `ccrc-mcp`
+process, which calls the server with the box token and the session's identity; only the server holds the credential.*
+
+- **One sign-in per service**, by the operator, in the console. The credential lives in a server-side slot (as the
+  Linear key does today) and never reaches the fleet box, a home, a prompt or a transcript.
+- **Two kinds of adapter.** A service that already offers a remote MCP server with OAuth (Figma, Atlassian, Linear) is
+  reached by **passthrough**: the gateway forwards MCP calls to that server with the held token, so one adapter serves
+  them all. A service without one gets its own adapter, as Linear's REST proxy is today.
+- **Every call is attributed and checked**: the session's identity, its kit (a session whose kit does not name the
+  service is refused), the outbound masker, and a per-service rate budget.
+- **Fallback, visible.** Until a service has an adapter, it keeps its per-home sign-in, and the console shows it as
+  "signed in on N of M homes".
+
+## 6. Approaches considered
+
+| Approach | What it is | Trade-off | Status |
+|---|---|---|---|
+| A. Compose at launch | ccd passes each session's kit as launch flags; homes hold only login and history | Needs wave 0's measurement that a home's own items can be switched off | Agreed |
+| B. A fresh home per launch | ccrc assembles a throwaway config home with the kit and the account's login | Strongest isolation, but history, resume and swap-follow read transcripts in the account home; moving that is a large risk for little over A | Rejected |
+| C. Sync every home | ccrc writes one desired kit into all homes | Cheapest, but a home serves every session on its account, so the role, project and flow layers are impossible; deepens the dependence on Claude Code's layout | Rejected |
+
+## 7. Where it lives
+
+- **C12 Kit** (new, server): the store's index, the layers, the policy, the pins, the gateway's service registry and its
+  credential slots. One writer per fact, in `coord.db`'s `CoordStore` for the layers and pins, and the existing secret
+  slot store for credentials. It is its own context because none of C1 (accounts), C2 (spawning) or C5 (programmes)
+  owns "what a session is equipped with", and each of them consumes it: C1 for the per-home fallback and the drift
+  report, C2 for the spawn, C5 for the flow layer, the Overlord for its role's set.
+- **ccd** (fleet box): reads the projection and composes the flags, merging hooks and settings into the one
+  `--settings` (D-5391), the way the deny rules arrive. It names `--plugin-dir`, `--mcp-config`, `--agents` and
+  `--setting-sources`; nothing else does.
+- **The store's files** live on the fleet box under `~/.ccrc/kit/` (packages by name and version, immutable once
+  written), written only by the store's own `ccd` verb, server-composed, never a session's.
+- **The console**: one Kit place: the packages; the layers per role and per project; the services and where each is
+  signed in; and per session, the kit it launched with beside what it would get now.
+
+## 8. Waves
+
+```mermaid
+flowchart LR
+  W0["W0 Measure<br/>on the test box"] --> W1["W1 Store, layers,<br/>shadow drift report"]
+  W1 --> W2["W2 ccrc package;<br/>live on one lane"]
+  W2 --> W3["W3 All lanes live;<br/>homes emptied"]
+  W2 --> W4["W4 Gateway:<br/>Linear first"]
+  W4 --> W5["W5 OAuth passthrough:<br/>Figma, Atlassian"]
+  W3 --> W6["W6 Flow layer<br/>(Flows wave 6)"]
+```
+*Figure 3. The waves and what each waits for: the gateway (W4) starts once one lane runs live (W2), beside W3; the
+flow layer (W6) waits for W3 and for the Flows stack to land.*
+
+0. **Measure**, on the test box, never the fleet: does `--setting-sources` without `user` stop a home's plugins, hooks,
+   skills, agents and MCP servers; does `--plugin-dir` load a plugin's hooks and skills; does `--strict-mcp-config`
+   exclude a home's servers; what a project's own `.claude` settings still bring. A failed measurement comes back to the
+   operator as a decision; it never falls back to writing into homes.
+1. **Store, layers, shadow.** The model, the decider, the tables and doors; the store seeded from what the homes hold
+   today (the packages most homes enable become the starting role layers, for the operator to trim); and a **drift
+   report**: per session, the kit it would get beside what it has. Nothing changes any launch.
+2. **The `ccrc` package and one lane live.** ccrc's skills and hooks become one package; ccd composes the kit on one
+   lane behind a switch (shadow, then live), with the pin.
+3. **All lanes live; homes emptied.** Every lane composes its kit; the homes' own plugins, skills and foreign hooks are
+   removed **only on the operator's confirmation**, because it is the step that is hard to undo. `overlord-mods`
+   becomes "a home holds something ccrc did not put there".
+4. **The gateway, Linear first**: `ccrc-mcp`, the server side, attribution, the kit check and the masker, proved on the
+   one service whose credential ccrc already holds.
+5. **OAuth passthrough**: the console's sign-in for a remote MCP service, then Figma and Atlassian, one at a time.
+6. **The flow layer**: a pinned flow's `requires` joins the union (Flows wave 6, after the Flows stack lands).
+
+Later, not in this programme: another harness's last step (Flows §14.2's adapter seam), and an organisation's managed
+kit, which is the enterprise edition's.
+
+## 9. Anti-goals
+
+The design has failed, even if it works, if:
+
+- a swap, a resume or a restart changes what a session can do;
+- a credential lands in a home, on the fleet box, in a prompt or in a transcript;
+- a session can widen its own kit, install a package, trust a source or read a stored credential;
+- the server gains a way to run arbitrary commands on the fleet box (the exec surface stays closed);
+- the Overlord launches with a hook its profile did not approve;
+- a session launches with no kit, or the home's old set, because the kit could not be read.
+
+## 10. Security
+
+- **Who acts**: installing, trusting, changing a layer, signing in to a service and "Apply now" are the operator's,
+  session-gated doors in the console. Each joins the door census. None is a session's: the session hook and the child
+  deny file refuse the store's verb and every write under `~/.ccrc/kit/`, as they do for account management.
+- **Trust**: the Flows ruling of 2026-11-19 applies: anything may be added; a package from an unknown source shows a
+  notice and an offer to trust that source, after which it is not asked again; the confirm screen lists what each
+  package brings, and a hook gets a warning line.
+- **Hooks are the risk**: a package's hook runs in every session that has it and can approve what a guard denies. The
+  Overlord's role layer accepts no package with a hook unless the operator approves that package for the Overlord.
+
+## 11. Where things stand
+
+**Agreed**
+- R1 to R5 (§1): layers role, project, flow; the whole kit; credentials held by ccrc; compose at launch; a programme.
+
+**Waiting on you**
+- K6 to K10 (§3) are this design's calls; approve them with the design, or change any.
+- Wave 3's removal of each home's own plugins, skills and foreign hooks needs your confirmation when it comes.
+
+**Later**
+- Another harness's launch step, once the harness adapter seam exists.
+- An organisation's managed kit, in the enterprise edition.
