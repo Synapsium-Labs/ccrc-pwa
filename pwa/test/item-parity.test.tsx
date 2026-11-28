@@ -62,22 +62,6 @@ const AGREE: readonly string[] = [
   '[draft]: docs/x.md',
   'Paste this:\n\n```bash\nccrc doctor --fix\n```\n\nthen tell me.',
   'First paragraph.\n\nSecond paragraph with `code`.',
-  // Wave 200 (A6): blocks the page draws as no words go from a summary too. Each was a listed difference before.
-  '| a | b |\n|---|---|\n| 1 | 2 |',
-  'Steps\n=====',
-  'Before\n\n***\n\nAfter',
-  'one\\\ntwo',
-  // F8: a cell's escaped pipe is a pipe on both sides; another escape in a cell stays as written on both.
-  '| a \\| b | c\\.d |\n|:--|--:|\n| `x` | **y** |',
-  // A table may interrupt a paragraph, and a break or a blank line ends it; its outer pipes are optional.
-  'Read this:\n| k | v |\n|---|---|\n| 1 | 2 |\n\nThen go.',
-  'k | v\n--|--\n1 | 2',
-  'Before\n- - -\nAfter',
-  'Before\n___\nAfter',
-  'Steps\n--\nThen go.',
-  // Still words on both sides: a header whose delimiter row counts other cells, and pipes in a sentence.
-  'a | b\n|---|',
-  'keep a | b as it is',
 ];
 
 /** Texts the two read differently, on purpose: the text, the page's words, the summary's, and why. Both sides are pinned, so
@@ -85,8 +69,13 @@ const AGREE: readonly string[] = [
 const DIFFER: ReadonlyArray<readonly [string, string, string, string]> = [
   ['- one\n- two', 'one two', '- one - two',
     'two or more lines make a list on the page; the one-line summary keeps the writer\'s markers, so it still reads as steps'],
+  ['| a | b |\n|---|---|\n| 1 | 2 |', 'a b 1 2', '| a | b | |---|---| | 1 | 2 |',
+    'a table is a table on the page; a summary keeps its pipes (A6, a follow-up of the coordinator\'s)'],
+  ['Steps\n=====', 'Steps', 'Steps =====', 'a setext heading is bold on the page; a summary keeps the underline (A6, a follow-up)'],
   ['- [ ] confirm the result', 'confirm the result', '- [ ] confirm the result',
     'a task item is a checkbox on the page; the summary keeps its brackets, so it still reads as a task'],
+  ['Before\n\n***\n\nAfter', 'Before After', 'Before *** After', 'a thematic break is a rule on the page; a summary keeps its stars'],
+  ['one\\\ntwo', 'one two', 'one\\ two', 'a line-end backslash is a line break on the page; a summary keeps the backslash'],
   ['[docs/a.md](https://example.com/z)', 'https://example.com/z', 'docs/a.md',
     'the page draws a link whose words are another address as where it opens (round 1, A3); a summary keeps the words'],
   ['![](https://example.com/i.png)', 'https://example.com/i.png', '',

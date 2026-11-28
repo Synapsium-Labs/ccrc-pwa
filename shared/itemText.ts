@@ -12,17 +12,20 @@
 // closer, is no emphasis either), a backslash before punctuation and a character reference (`\\.`, `&amp;`), both as written,
 // as the item page keeps them (fix round 1 of wave 186, A2). A paragraph's lines are read as one text, as the page reads them,
 // so a code span or an emphasis across a soft line break is one mark (F7); `itemPlainLines` keeps the lines.
-// Blocks the page draws as no words go too (wave 200, A6): a thematic break, a setext heading's underline, a table's
-// delimiter row and the pipes around its cells (an escaped pipe in a cell is the pipe it holds), and a line-end backslash
-// inside a paragraph (a line break on the page; the line form keeps it). Still shown as written: a link whose address is
-// longer than `MAX_DEST`, which bounds the scan.
+// Block marks are kept as written on purpose (wave 200, fix round 1): a table's pipes and delimiter row, a setext heading's
+// underline, a thematic break and a line-end backslash. This is a line reader with no idea of lists, lazy lines or indented
+// fences, so it cannot tell such a mark from a command's pipe (`ls | wc -l` in a list after a table); a summary may show a
+// mark, and it never drops a character the page draws as words. Also shown as written: a link whose address is longer than
+// `MAX_DEST`, which bounds the scan.
 // Text with no marks comes back unchanged apart from its whitespace. Every scan is bounded: a hostile run of `*`, `[`, `~` or
 // `<` costs steps linear in its length. Two shapes cost more: a run of link openers (`[a](`), each of which looks at most
 // `MAX_DEST` characters ahead for its `)`, so up to `MAX_DEST` steps a character; and a series of backtick runs of rising
 // length, about L·√L (each run looks ahead once for a closer of its own length, and a text of length L holds at most √(2L)
 // different lengths). `itemPlainTextSteps` counts the steps, and the bounded-work case reads them (wave 200, A5).
 
-const MAX_DEPTH = 8;
+/** How deep the scan reads nested marks (a link's words, an emphasis's inside); the bounded-work case derives its link bound
+ *  from it. */
+export const MAX_DEPTH = 8;
 const MAX_DEST = 400;
 /** CommonMark's two autolinks: an absolute address (a scheme, then no space or angle bracket) and a mail address. */
 const URI_AUTOLINK = /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*$/;
@@ -36,7 +39,10 @@ const wordish = (c: string | undefined): boolean => c !== undefined && (/[\p{L}\
  *  renderer reads the same rule (`remarkItemGuard.ts`). */
 const closeBound = (c: string | undefined): boolean => c !== undefined && (/[\p{L}\p{N}]/u.test(c) || c === '/');
 
-/** Counts the scan's steps, one per character it looks at in a loop (the bounded-work case reads it: `itemPlainTextSteps`). */
+/** Counts the scan's steps (the bounded-work case reads it: `itemPlainTextSteps`): one per line the block reader takes, one
+ *  per character of the bracket pre-pass, one per turn of the inline scan's main loop, and one per character any look-ahead
+ *  loop reads (a run's end, a code span's or emphasis's closer, a link's `)` within `MAX_DEST`, an autolink's `>`). A nested
+ *  scan of a link's words or an emphasis's inside, up to `MAX_DEPTH` deep, counts its own steps on the same meter. */
 interface Meter { n: number }
 
 function runEnd(s: string, i: number, ch: string, m: Meter): number {
@@ -73,8 +79,6 @@ function inline(s: string, depth: number, meter: Meter): string {
     const c = s[i]!;
     // An escaped mark is no mark, and its backslash stays: old text reads as written (`ccrc-[0-9]+\\.log`).
     if (c === '\\' && i + 1 < s.length && isPunct(s[i + 1]!)) { out += s.slice(i, i + 2); i += 2; continue; }
-    // A backslash at a line's end inside a paragraph is a line break on the page, so a summary reads a space (wave 200, A6).
-    if (c === '\\' && s[i + 1] === '\n') { out += '\n'; i += 2; continue; }
     if (c === '`') {
       const end = runEnd(s, i, '`', meter);
       const n = end - i;
@@ -165,27 +169,12 @@ function plainBlocks(text: string, joined: boolean, meter: Meter): string[] {
     para = [];
   };
   let fence: { ch: string; n: number } | null = null;
-  // A table's cell count while its rows are read (they end at a blank line, a fence or a break), else null.
-  let table: number | null = null;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
+  for (const line of lines) {
     meter.n++;
     const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (fence === null) {
-      if (m !== null && !(m[1]![0] === '`' && m[2]!.includes('`'))) { flush(); table = null; fence = { ch: m[1]![0]!, n: m[1]!.length }; continue; }
-      if (line.trim() === '') { flush(); table = null; kept.push(''); continue; }
-      // A thematic break, or a setext heading's underline under a paragraph, is drawn as no words (wave 200, A6).
-      if (THEMATIC_BREAK.test(line) || (para.length > 0 && table === null && SETEXT_UNDERLINE.test(line))) { flush(); table = null; continue; }
-      // A table: a header row, then a delimiter row of as many cells. It may interrupt a paragraph, as the page's parser lets it.
-      const header: string[] | null = table === null && i + 1 < lines.length ? tableCells(line) : null;
-      if (header !== null && header.length === tableDelimiter(lines[i + 1]!)) {
-        flush();
-        table = header.length;
-        kept.push(header.map((c) => inline(c, 0, meter)).join(' '));
-        i++;
-        continue;
-      }
-      if (table !== null) { kept.push((tableCells(line) ?? [line]).map((c) => inline(c, 0, meter)).join(' ')); continue; }
+      if (m !== null && !(m[1]![0] === '`' && m[2]!.includes('`'))) { flush(); fence = { ch: m[1]![0]!, n: m[1]!.length }; continue; }
+      if (line.trim() === '') { flush(); kept.push(''); continue; }
       para.push(line);
     } else if (m !== null && m[1]![0] === fence.ch && m[1]!.length >= fence.n && m[2]!.trim() === '') {
       fence = null;
@@ -195,38 +184,6 @@ function plainBlocks(text: string, joined: boolean, meter: Meter): string[] {
   }
   flush();
   return kept;
-}
-
-/** A thematic break: three or more of one of `-`, `*` and `_`, with spaces between, indented at most three spaces. */
-const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-/** A setext heading's underline: a run of `=` or of `-`, indented at most three spaces. */
-const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
-
-/** A row's cells when the line holds an unescaped pipe, else null: the pipes at either end go, each cell is trimmed, and an
- *  escaped pipe is the pipe the cell holds (the page reads it so: `remarkItemGuard.ts`, wave 200 F8). Escapes are read in pairs,
- *  so an escaped backslash stays as written. */
-function tableCells(line: string): string[] | null {
-  const cells: string[] = [];
-  let cell = '';
-  let pipes = 0;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i]!;
-    if (c === '\\' && (line[i + 1] === '|' || line[i + 1] === '\\')) { cell += line[i + 1] === '|' ? '|' : '\\\\'; i++; continue; }
-    if (c === '|') { cells.push(cell); cell = ''; pipes++; continue; }
-    cell += c;
-  }
-  cells.push(cell);
-  if (pipes === 0) return null;
-  if (cells[0]!.trim() === '') cells.shift();
-  if (cells.length > 0 && cells[cells.length - 1]!.trim() === '') cells.pop();
-  return cells.map((c) => c.trim());
-}
-
-/** A delimiter row's cell count (`|---|:--:|`, each cell dashes with an optional colon at either end), or -1 for any other
- *  line. A row with no pipe is never one here, so a single `---` stays a heading's underline or a break. */
-function tableDelimiter(line: string): number {
-  const cells = tableCells(line);
-  return cells !== null && cells.length > 0 && cells.every((c) => /^:?-+:?$/.test(c)) ? cells.length : -1;
 }
 
 /** Markdown item text as one line of plain text. A fenced block keeps its inner text (fence lines and info string go). */

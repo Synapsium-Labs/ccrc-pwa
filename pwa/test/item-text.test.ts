@@ -1,6 +1,6 @@
 // `itemPlainText` (shared/itemText.ts): item Markdown as one plain line for every summary surface.
 import { describe, expect, it } from 'vitest';
-import { itemPlainLines, itemPlainText, itemPlainTextSteps } from '../../shared/itemText';
+import { MAX_DEPTH, itemPlainLines, itemPlainText, itemPlainTextSteps } from '../../shared/itemText';
 
 const p = itemPlainText;
 
@@ -93,14 +93,22 @@ describe('itemPlainLines: the same projection, line by line (fix round 1, F6)', 
 // Wave 200 (A5): the case counts the scan's steps (`itemPlainTextSteps`), never wall-clock time, so a loaded box cannot turn
 // it red and a quadratic scan cannot pass it on a fast one.
 describe('itemPlainText: bounded work', () => {
-  // A text alone on its line that is only stars, backticks or tildes is a break or a fence, so each run follows a word.
+  // Inputs whose cost does not depend on nesting; measured at most 2.67 steps a character (fix round 1, A4). Each run of stars,
+  // backticks or tildes follows a word, so it is read as a run and not as a fence.
   const LINEAR = ['x ' + '*'.repeat(20000), '['.repeat(20000), 'x ' + '`'.repeat(20000), 'x ' + '~'.repeat(20000), ' *x'.repeat(7000),
-    '`a``b```c'.repeat(2200), '<'.repeat(20000), '[['.repeat(10000) + 'a' + '](x)'.repeat(10000), '|'.repeat(20000),
-    '| a | b |\n|---|---|\n' + '| 1 | 2 |\n'.repeat(2000), '***\n'.repeat(5000),
+    '`a``b```c'.repeat(2200), '<'.repeat(20000), '|'.repeat(20000), '| a | b |\n|---|---|\n' + '| 1 | 2 |\n'.repeat(2000),
+    '***\n'.repeat(5000),
     // Fix round 2, F3: openers that all meet one glob or bound closer (the memo of a refused closer keeps these linear).
     '*a '.repeat(20000) + 'b/*', '*a '.repeat(20000) + 'b*c', '~~a '.repeat(20000) + 'b/~~'];
-  it.each(LINEAR.map((s) => [s.slice(0, 24), s] as const))('%j…: at most ten steps a character', (_head, s) => {
-    expect(itemPlainTextSteps(s)).toBeLessThanOrEqual(10 * s.length);
+  it.each(LINEAR.map((s) => [s.slice(0, 24), s] as const))('%j…: at most three steps a character', (_head, s) => {
+    expect(itemPlainTextSteps(s)).toBeLessThanOrEqual(3 * s.length);
+  });
+
+  it('links nested as deep as the scan reads: at most the depth cap plus two steps a character', () => {
+    // Each level reads its words again, so the bound follows `MAX_DEPTH` (7.83 a character at 8), never a fixed figure.
+    for (const s of ['[['.repeat(10000) + 'a' + '](x)'.repeat(10000), ('['.repeat(MAX_DEPTH) + 'a' + '](x)'.repeat(MAX_DEPTH)).repeat(500)]) {
+      expect(itemPlainTextSteps(s)).toBeLessThanOrEqual((MAX_DEPTH + 2) * s.length);
+    }
   });
 
   it('a run of link openers: at most a destination\'s bound a character (each looks at most 400 characters ahead)', () => {
@@ -120,32 +128,24 @@ describe('itemPlainText: bounded work', () => {
   });
 });
 
-// Wave 200 (A6): blocks the page draws as no words go from a summary; a link whose address is past the scan's bound stays.
-describe('itemPlainText: blocks the page draws as no words', () => {
-  it('a thematic break goes, in each of its spellings', () => {
-    expect(p('Before\n\n***\n\nAfter')).toBe('Before After');
-    expect(p('Before\n- - -\nAfter')).toBe('Before After');
-    expect(p('Before\n___\nAfter')).toBe('Before After');
+// Wave 200, fix round 1 (review 4292, F1 and F2): a summary keeps block marks on purpose, because a line reader cannot tell a
+// table's pipe from a command's. These pin the characters it keeps, in the one-line form and the line form.
+describe('itemPlainText: block marks are kept, so a command\'s pipes are never lost', () => {
+  it('a list straight after a table keeps the pipes of its commands', () => {
+    const s = '| a |\n|---|\n- run `ls | wc -l`\n- and `ps | grep x`';
+    expect(p(s)).toBe('| a | |---| - run ls | wc -l - and ps | grep x');
+    expect(itemPlainLines(s)).toBe('| a |\n|---|\n- run ls | wc -l\n- and ps | grep x');
   });
-  it('a setext heading keeps its words and loses its underline; an underline with no paragraph above is words', () => {
-    expect(p('Steps\n=====\nThen go.')).toBe('Steps Then go.');
-    expect(p('Steps\n--\nThen go.')).toBe('Steps Then go.');
-    expect(p('===')).toBe('===');
+  it('a fence indented under a nested list item keeps its pipe line and its delimiter-shaped line', () => {
+    const s = '- a\n  - b\n    ```\n    cmd | grep x\n    ---|---\n    ```\nafter | x';
+    expect(p(s)).toBe('- a - b cmd | grep x ---|--- after | x');
+    expect(itemPlainLines(s)).toBe('- a\n- b\n```\ncmd | grep x\n---|---\n```\nafter | x');
   });
-  it('a table keeps its cells\' words: no pipes, no delimiter row; an escaped pipe in a cell is a pipe', () => {
-    expect(p('| a | b |\n|:--|--:|\n| `1` | **2** |')).toBe('a b 1 2');
-    expect(p('k | v\n--|--\n1 | 2')).toBe('k v 1 2');
-    expect(p('| a \\| b | c\\\\ |\n|---|---|')).toBe('a | b c\\\\');
-    expect(itemPlainLines('| a | b |\n|---|---|\n| 1 | 2 |')).toBe('a b\n1 2');
-  });
-  it('a line of pipes that is no table, or a header whose delimiter row counts other cells, stays as written', () => {
-    expect(p('a | b\n|---|')).toBe('a | b |---|');
-    expect(p('keep a | b as it is')).toBe('keep a | b as it is');
-  });
-  it('a line-end backslash inside a paragraph is a space; at the text\'s end, or escaped, it stays', () => {
-    expect(p('one\\\ntwo')).toBe('one two');
-    expect(p('end\\')).toBe('end\\');
-    expect(p('one\\\\\ntwo')).toBe('one\\\\ two');
+  it('a table, a setext underline, a thematic break and a line-end backslash show as written', () => {
+    expect(p('| a | b |\n|---|---|\n| 1 | 2 |')).toBe('| a | b | |---|---| | 1 | 2 |');
+    expect(p('Steps\n=====')).toBe('Steps =====');
+    expect(p('Before\n\n***\n\nAfter')).toBe('Before *** After');
+    expect(p('one\\\ntwo')).toBe('one\\ two');
   });
   it('a link whose address is longer than the scan looks stays as written', () => {
     const long = `https://example.com/${'a'.repeat(400)}`;
