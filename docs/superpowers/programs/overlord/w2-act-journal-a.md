@@ -25,7 +25,7 @@ re-measured each row at `1a2471681e` (#3664 merged), and only the first and the 
 | The shipped tree carries `server/dist/` beside `deploy/` (question 9, Task A4 Step 1) | Yes: `deploy/build-release.sh` stages `server/dist` with the tracked `deploy/` | The helper stays in `deploy/`, importing `../server/dist/server/src/` |
 | `ApprovalSigner` has `signRuling` and `publicKeyPem` | As written; the signer is loaded lazily in the coordination routes | Gains `signActHead` (question 7); the lane loads the same key through the same module, once, on first use |
 | `CCRC_DOCTOR_CHECKS` and the doctor's verdict helpers | As written; the array's lines are cited by number elsewhere | The check's name joins an existing array line, so no cited line moves |
-| `MIGRATIONS` | 135 entries; 136 at the last stage (#3664's act rows) | One migration at the next free slot: 136 when written, 137 after the merge of `main` (§2, point 6) |
+| `MIGRATIONS` | 135 entries; 136 at the last stage (#3664's act rows) | One migration at the next free slot: 136 when written, 137 after the merge of `main`, 139 after the landing merge (§2, point 6; §3) |
 | `DigestAnswer` and the digest view | In `shared/api.ts`, which the brief keeps out of this PR | The digest's head line rides `DigestAnswer & DigestActHead`, declared in `shared/actJournalHead.ts` |
 
 **The plan's measurement (Task A2 Step 1, question 10, F16; review 4247 S2).** One append (the writer's `appendInTx` inside a
@@ -103,9 +103,8 @@ the cache's key is the SHA-256 of the held prefix.
 6. **One coordination-database migration**, both tables, at slot 136 when written and **137 in the pushed tree** (after the merge
    of `main`, where #3664's act rows hold 136): `overlord_act_journal_head` and `overlord_act_heads`. Its pins: the coordination
    database's two version pins and their comments, and the two undo lists (the run-close switch's, and the limit samples store's,
-   whose count is now `COORD_SCHEMA_VERSION - 12`). **This PR carries a migration.** The label queue and request ids A land
-   before it and take the next slots; the coordinator gives this branch one more merge and the renumber of this one entry and
-   those pins at its landing.
+   whose count was then `COORD_SCHEMA_VERSION - 12`). **This PR carries a migration.** The label queue (137) and request ids A
+   (138) landed before it; the landing merge (§3) renumbered this entry to **139** and re-derived those pins.
 7. **The lane rides the lane schedule's table:** `actHeadSign` (hourly, `startsDue`, monotonic, `ACT_HEAD_SIGN_BEAT_MS` beside the
    digest's beat), run by the watcher's `sweepActHeadSign` beside `sweepDigest`; no timer of its own. With no act written (every box
    at merge) a pass reads today's row, finds no record, writes nothing and logs nothing; the head read answers `head: 'absent'`; the
@@ -167,6 +166,24 @@ the cache's key is the SHA-256 of the held prefix.
   measurement, Table 1a (§1). M-A and M-B: two cases in `overlord-act-journal.test.ts`, each red on its mutant (§5). S4: step 3's
   refusal detail names the journal (`overlord-gate.test.ts`). S5: the digest's `actHead` field, no key, the recorded shape and
   `unmeasured` (`digest-routes.test.ts`). S6: the doctor check array's comment says where the check sits.
+- **The landing merge (the coordinator's GO, call 2171).** One merge of `main` at `4566d9819c` (#3685, measured just before the
+  merge; #3709 had not landed, so the slot is 139). Each held file's resolution went to its holder as an exact diff against
+  `ef44da889a` (none of the nine files moved between that commit and `4566d9819c`) and was answered yes first; the files in the
+  tree were checked byte for byte against the diffs sent. Before and after, each re-derived on the merged tree:
+
+  | File | Before (this branch / `main`) | After |
+  |---|---|---|
+  | `server/src/coord/schema.ts` | entry 137 here; `main` 137 (label queue), 138 (request ids) | `main`'s 137 and 138 kept whole, this entry 139 after them: banner `139: user_version 138 -> 139`, its slot sentence, must-print 138 |
+  | `server/test/coord-db.test.ts`, both version pins | 137 / 138 | 139, each comment naming `MIGRATIONS[138]` |
+  | `server/test/limit-samples-store.test.ts` | `- 12` / `- 13` | `- 14`; undoes 139, 138 and 137, "thirteen later, fourteen replayed" |
+  | `server/test/run-close-switch.test.ts`, both undo lists | 137 / 138, 137 | 139, 138, 137 in the comment and the drops |
+  | `server/src/auth/gate.ts`, `server/test/auth-gate.test.ts` | 346 scanned, 343 HTTP, 223 gated / 347, 344, 224 | 348 scanned, 345 HTTP, 225 gated, 120 exempt; both door comments |
+  | `server/test/box-token-census.test.ts` | the Overlord doors file's routes: 19 here (the head read) / 18 on `main` | 19, merged without conflict: `main`'s label doors sit in a list of their own (`LABEL_DOORS`, their own routes file), not in that count |
+  | `server/src/laneSchedule.ts`, `server/test/lane-schedule.test.ts` | 67 of 67 / 67 of 67 | the union line holds `labelQueue` and `actHeadSign`; 68 of 68 monotonic, title and `toHaveLength` |
+  | `server/test/single-definition/writers-map.test.ts` | the table list, two tables each side | both: `label_cards`, `decision_labels`, then the act journal's two |
+
+  Whoever lands after this keeps both sides: #3709's migration also targets 139 (the coordinators agreed the first to land keeps
+  it), follow-up's lane makes 69 of 69, and overlaps B's door makes 349 scanned, 346 HTTP, 226 gated.
 
 ## 4. Departures, by slug
 
