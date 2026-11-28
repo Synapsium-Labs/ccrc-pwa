@@ -239,7 +239,7 @@ describe('the hash and the shape version (plan 2.5)', () => {
     const noCursor: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.slice(0, -1) }; };
     const noCollapse: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => x.replace('+', '')) }; };
     const noCorners: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => (x.startsWith('R:') ? x.replace(/[╭╮╰╯]/gu, '') : x)) }; };
-    const noSide: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => (/^[GT]/.test(x) ? x.replace('|', '') : x)) }; };
+    const noSide: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => (/^[GT]/.test(x) ? x.replaceAll('|', '') : x)) }; };
     for (const m of [noDim, noCursor, noCollapse, noCorners, noSide]) expect(frameShapeVersionOf(m)).not.toBe(FRAME_SHAPE_VERSION);
   });
 });
