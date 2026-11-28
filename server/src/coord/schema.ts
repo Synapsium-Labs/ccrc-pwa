@@ -4867,13 +4867,33 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 137: user_version 136 -> 137 ──────────────────────────────────────────
+  // The label queue (Overlord W2, plan `w2-label-queue.md` Task 3; spec §3.7 H6): `label_cards`, the states the weekly lane
+  // picked for the operator, one card per state at a revision (`UNIQUE`); `decision_labels`, the operator's card labels, keyed
+  // by state and never by host or model (LQ7). Ids, words and hashes only, never text. Writers in `labelQueueStore.ts` alone:
+  // `pickLabelCardsInTx` inserts cards, `closeLabelCardInTx` closes one and writes its label. NEW TABLES only: an older build
+  // takes rule 3 and never names them. The slot is the next free one by position on `main` at this branch's last merge of it
+  // (135 and 136 were taken first, by the request record and the act rows). RE-MEASURE the slot before merge (it must print
+  // 136 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE label_cards (id INTEGER PRIMARY KEY, week TEXT NOT NULL, row TEXT NOT NULL, revision TEXT NOT NULL,
+    stateHash TEXT NOT NULL, recordId INTEGER NOT NULL, pickedAt INTEGER NOT NULL, closedAt INTEGER, closedBy TEXT,
+    outcome TEXT CHECK (outcome IN ('labelled', 'not-sure')), UNIQUE (row, revision, stateHash));
+  CREATE TABLE decision_labels (id INTEGER PRIMARY KEY, row TEXT NOT NULL, revision TEXT NOT NULL, stateHash TEXT NOT NULL,
+    label TEXT NOT NULL, source TEXT NOT NULL, cardId INTEGER, actor TEXT NOT NULL, at INTEGER NOT NULL,
+    UNIQUE (row, revision, stateHash, source));
+  `,
+
+  // ── 138: user_version 137 -> 138 ──────────────────────────────────────────
   // The box frames alarm (Desktop polish wave 198; plan docs/superpowers/plans/2026-11-28-box-frames-alarm.md section 4):
   // one added column, `claude_build_frames.shape`, a frame's shape version and hash with the row's `at`, as JSON, never its
   // tokens (the capture owner's change A, call 1963). ONE writer, `coord/claudeBuildFramesStore.ts#recordFrames`, the capture
   // lane its one caller; read only when its `at` is the row's, so a part an older build re-records (its upsert does not name
   // the column) reads unshaped. AN ADDED COLUMN only: an older build opening a file at this entry's version takes rule 3,
   // never names the column, and boots. The slot is the first free one by position on `main` at this branch's last merge of
-  // it. RE-MEASURE the slot before merge (it must print 136 before this entry is counted):
+  // it (136 and 137 were taken first, by the act rows and the label queue). RE-MEASURE the slot before merge (it must print
+  // 137 before this entry is counted):
   //     git fetch origin main
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
