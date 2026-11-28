@@ -76,7 +76,7 @@ import * as readiness from './overlordReadinessStore.js';
 import { txWithAuthorityReceipt } from './overlordAuthorityJournal.js';
 import * as sequence from './overlordSequenceStore.js';
 import { requestOwnerOf } from './overlordRequestStore.js';
-import type { RequestOwnerRead } from './requestMail.js';
+import { programmeRequestVerdict, REQUEST_UNREAD_DETAIL, type RequestOwnerRead, type RequestRefusal } from './requestMail.js';
 import * as outbox from './pushOutboxStore.js';
 import * as census from './approvalCensusStore.js';
 import * as parks from './approvalParkStore.js';
@@ -375,6 +375,8 @@ export type OpenRunResult =
   // Programme lifecycle W1 (D-8983, D-8993): the programme's decision and its owner refuse the open.
   | { refused: 'programme-paused' | 'programme-unknown' | 'programme-provisional' | 'not-your-programme'; by?: string }
   | { refused: 'plan-closed' | 'wave-epic-mismatch' | 'ticket-unavailable'; by?: undefined }
+  // Overlord W2, request ids A (review 4246 F1): the request named is not the admitted programme's, or could not be read.
+  | { error: RequestRefusal | 'run-unreadable'; detail: string }
   | HoldReasonRefusal;
 
 /** A fresh run's exact id is known only after its INSERT. Throwing this private
@@ -2164,6 +2166,17 @@ export class CoordStore {
         // run never changes who owns a programme, except the first run of a programme that does not exist yet.
         const ownership = lifecycle.openRunOwnershipOf(this.db, input.program, input.claimedBy, input.claimedByUuid ?? null);
         if (ownership !== null) return ownership;
+        // Overlord W2, request ids A (review 4246 F1): once ownership admits HERE, the request is checked here too, on
+        // purpose. The run door's gate checks it only when ownership admits at the gate, and the route awaits between that
+        // ask and this one, so an operator's resume or end can turn the gate's refusal into this admit. A second check
+        // against a changed fact, not a second definition: the gate's reader (`requestOwnerOf`) and its rule
+        // (`programmeRequestVerdict`). After ownership, so a non-owner still gets only the ownership refusal (no oracle).
+        if (input.requestId != null) {
+          let read: RequestOwnerRead;
+          try { read = requestOwnerOf(this.db, input.requestId); } catch { return { error: 'run-unreadable', detail: REQUEST_UNREAD_DETAIL }; }
+          const v = programmeRequestVerdict(read, input.requestId, input.program);
+          if (!v.ok) return { error: v.refuse, detail: v.detail };
+        }
         // Idempotent retry (fix — review findings 19/32): a run already open,
         // `planned`, and claimed by the SAME coordinator for this exact
         // (program, wave, waveOf) is REUSED rather than duplicated. Without

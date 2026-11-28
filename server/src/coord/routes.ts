@@ -1807,6 +1807,8 @@ export function registerCoordRoutes(
         detail: opened.detail,
       });
     }
+    // Overlord W2, request ids A (review 4246 F1): the request checked inside the open's transaction, answered as the gate answers it.
+    if ('error' in opened) return refuseRoute(reply, opened.error, { detail: opened.detail });
     if ('refused' in opened && opened.refused === 'cap-review-rounds') {
       // D-6795: the refusal carries the structured ask, and the operator is told ONCE per work run: the store's insert
       // is the once-only writer (`raiseReviewCapAsk`), so a repeated refusal or a restart raises nothing more.

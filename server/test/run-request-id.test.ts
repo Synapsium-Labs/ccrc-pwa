@@ -119,6 +119,65 @@ describe('POST /api/runs — the request gate (request ids A)', () => {
     expect(runCount(w.coord)).toBe(before);
   });
 
+  // Review 4246 F1: ownership is asked twice, at the gate and again inside the store's transaction, with awaits between. A
+  // claimant the gate refuses (so it reads no request) can be admitted by the transaction when the operator resumes the
+  // programme in between; the request is then checked inside the transaction. The interleaving is made without sleeping: a
+  // double for the gate's ownership port asks the real rule (which refuses, the programme being paused), then resumes the
+  // programme, the state the transaction then reads.
+  const flipAfterGate = (coord: CoordStore, after?: () => void): { asked: boolean[] } => {
+    const real = coord.openRunOwnershipAdmits.bind(coord);
+    const asked: boolean[] = [];
+    vi.spyOn(coord, 'openRunOwnershipAdmits').mockImplementation((p, by, uuid) => {
+      const admits = real(p, by, uuid);
+      asked.push(admits);
+      coord.db.prepare("UPDATE programs SET state = 'active' WHERE slug = ?").run(P1);
+      after?.();
+      return admits;
+    });
+    return { asked };
+  };
+  const pausedOwnedProgramme = async (w: { app: FastifyInstance; coord: CoordStore }): Promise<number> => {
+    expect((await postOpen(w.app, P1, C1)).statusCode).toBe(200);    // C1 owns P1
+    w.coord.db.prepare("UPDATE programs SET state = 'paused' WHERE slug = ?").run(P1);
+    return runCount(w.coord);
+  };
+
+  it('7. ownership refuses at the gate and admits in the transaction: a foreign request is refused there, no run stored (review 4246 F1)', async () => {
+    const w = await open(); app = w.app;
+    const before = await pausedOwnedProgramme(w);
+    insertRequest(w.coord, 8, P2);
+    const gate = flipAfterGate(w.coord);
+    const res = await postOpen(app, P1, C1, { wave: 2, requestId: 8 });
+    expect(gate.asked).toEqual([false]);
+    expect(res.statusCode, res.body).toBe(REFUSAL_STATUS['request-not-yours']);
+    expect(res.json()).toMatchObject({ ok: false, error: 'request-not-yours', detail: requestNotYoursDetail(8) });
+    expect(runCount(w.coord)).toBe(before);
+    expect(w.coord.db.prepare('SELECT COUNT(*) AS n FROM runs WHERE requestId IS NOT NULL').get()).toEqual({ n: 0 });
+  });
+
+  it('8. the same interleaving with the programme\'s own request: admitted and stored (review 4246 F1)', async () => {
+    const w = await open(); app = w.app;
+    await pausedOwnedProgramme(w);
+    insertRequest(w.coord, 7, P1);
+    const gate = flipAfterGate(w.coord);
+    const res = await postOpen(app, P1, C1, { wave: 2, requestId: 7 });
+    expect(gate.asked).toEqual([false]);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(storedRequest(w.coord, (res.json() as { id: number }).id)).toBe(7);
+  });
+
+  it('9. the same interleaving with a request that cannot be read in the transaction: unmeasured, no run stored (review 4246 F1)', async () => {
+    const w = await open(); app = w.app;
+    const before = await pausedOwnedProgramme(w);
+    insertRequest(w.coord, 7, P1);
+    const gate = flipAfterGate(w.coord, () => w.coord.db.exec('DROP TABLE overlord_requests'));
+    const res = await postOpen(app, P1, C1, { wave: 2, requestId: 7 });
+    expect(gate.asked).toEqual([false]);
+    expect(res.statusCode, res.body).toBe(503);
+    expect(res.json()).toMatchObject({ ok: false, error: 'run-unreadable', detail: 'the request record could not be read' });
+    expect(runCount(w.coord)).toBe(before);
+  });
+
   it('5. an unreadable request table is run-unreadable and opens no run', async () => {
     const w = await open(); app = w.app;
     insertRequest(w.coord, 7, P1);

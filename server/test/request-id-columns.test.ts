@@ -11,9 +11,10 @@ import { mkTmp } from './tmpHelpers.js';
 
 const build = (): CoordStore => new CoordStore(openCoordDb(path.join(mkTmp('ccrc-reqid-'), 'coord.db')));
 
-/** A real `overlord_requests` row: foreign keys are ON, so a stored requestId must name one. */
-const request = (coord: CoordStore, id: number): number => {
-  coord.db.prepare("INSERT INTO overlord_requests (id, origin, summary, state, openedAt) VALUES (?, 'overlord', 'a request', 'received', 1)").run(id);
+/** A real `overlord_requests` row: foreign keys are ON, so a stored requestId must name one. `owner` is the programme that owns
+ *  it: `openRun` checks the request inside its transaction (review 4246 F1), so a run names only its programme's request. */
+const request = (coord: CoordStore, id: number, owner: string | null = null): number => {
+  coord.db.prepare("INSERT INTO overlord_requests (id, origin, summary, owner, state, openedAt) VALUES (?, 'overlord', 'a request', ?, 'received', 1)").run(id, owner);
   return id;
 };
 
@@ -40,7 +41,7 @@ describe('the request id columns', () => {
 
   it('insertMail, openRun and addModification store the id they are given', () => {
     const coord = build();
-    const r = request(coord, 7);
+    const r = request(coord, 7, 'prog-a');
     const mailId = coord.insertMail({ ...MAIL, requestId: r }).id;
     const runId = openRunFor(coord, 'prog-a', 'lane-a', r);
     const modId = coord.addModification('prog-a', { text: 't', ruling: null, itemId: null, pr: null, requestId: r }, 5);

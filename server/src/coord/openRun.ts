@@ -4,7 +4,7 @@ import { LINEAR_SYNC_PROGRAMME, type EpicState, type TicketState } from '../../.
 import { epicAdmitsRun, epicForOpen, runMustNameTicket, ticketIsHeld } from './planPolicy.js';
 import type { OpenRunTicket } from './planStore.js';
 import { decideOtherLane, type OtherLaneReads } from './otherLanes.js';
-import { programmeRequestVerdict, type RequestOwnerRead, type RequestRefusal } from './requestMail.js';
+import { programmeRequestVerdict, REQUEST_UNREAD_DETAIL, type RequestOwnerRead, type RequestRefusal } from './requestMail.js';
 
 /**
  * `POST /api/runs`' synchronous preconditions, decided (D-5384, audit ticket
@@ -463,11 +463,15 @@ const GATES = [
   // Overlord W2, request ids A (H22, RI4): a run that names a request opens only for the programme that owns it. After
   // `program`, `attribution` and `claimantWorker` (fix round 1, F11), and before the registry reads, a DB read being the
   // cheaper one. The request is read ONLY for a claimant the store's own ownership rungs admit (review 4216 F2): a claimant
-  // that does not own the programme reads no request here and gets exactly main's answer from the store's transaction,
-  // whatever request id it sends, so it learns nothing about any request. An unattributed caller and a worker are stopped
+  // that does not own the programme reads no request here and gets exactly main's answer from the store's transaction for
+  // any well-formed request id it sends, so it learns nothing about any request (a malformed id is refused for its shape by
+  // the `shape` gate, before ownership, for anyone; only the shape is read). An unattributed caller and a worker are stopped
   // before this gate. For an admitted claimant, an unknown, unowned or foreign request is one word with one detail (F12,
   // H23); a record or an ownership read that could not be made is the store's `run-unreadable`. The request's state is not
-  // read: a run made for a request that has just closed is harmless.
+  // read: a run made for a request that has just closed is harmless. The request is checked twice on purpose (review 4246
+  // F1): here when ownership admits here, and always inside `CoordStore#openRun`'s transaction once ownership admits there,
+  // because the route awaits between the two asks and an operator's resume or end can change the fact. A second check
+  // against a changed fact, with the same reader and rule, not a second definition.
   ['request', (c) => {
     if (c.b.requestId === undefined || c.b.requestId === null) return undefined;
     const own = c.f.openOwnership(c.slug!, c.b.claimedBy as string, typeof c.b.claimedByUuid === 'string' ? c.b.claimedByUuid : null);
@@ -475,7 +479,7 @@ const GATES = [
     if (own === 'unmeasured') return { error: 'run-unreadable', detail: 'the programme record could not be read' };
     const id = c.b.requestId as number;
     const read = c.f.requestOwner(id);
-    if (read === 'unmeasured') return { error: 'run-unreadable', detail: 'the request record could not be read' };
+    if (read === 'unmeasured') return { error: 'run-unreadable', detail: REQUEST_UNREAD_DETAIL };
     const v = programmeRequestVerdict(read, id, c.slug!);
     return v.ok ? undefined : { error: v.refuse, detail: v.detail };
   }],

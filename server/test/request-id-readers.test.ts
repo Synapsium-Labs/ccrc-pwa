@@ -11,9 +11,14 @@ import { sourceOfSymbol } from './scan/symbols.js';
 
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const build = (): CoordStore => new CoordStore(openCoordDb(path.join(mkTmp('ccrc-reqid-'), 'coord.db')));
-const request = (coord: CoordStore, id: number): number => {
-  coord.db.prepare("INSERT INTO overlord_requests (id, origin, summary, state, openedAt) VALUES (?, 'overlord', 'a request', 'received', 1)").run(id);
+const request = (coord: CoordStore, id: number, owner: string | null = null): number => {
+  coord.db.prepare("INSERT INTO overlord_requests (id, origin, summary, owner, state, openedAt) VALUES (?, 'overlord', 'a request', ?, 'received', 1)").run(id, owner);
   return id;
+};
+/** `openRun` checks the request inside its transaction (review 4246 F1): a run names only a request its programme owns when it
+ *  opens. The fixture moves the request's owner between opens, so runs of two programmes can name one request. */
+const ownedBy = (coord: CoordStore, id: number, owner: string): void => {
+  coord.db.prepare('UPDATE overlord_requests SET owner = ? WHERE id = ?').run(owner, id);
 };
 const run = (coord: CoordStore, program: string, wave: number, requestId?: number): number =>
   (coord.openRun({ program, title: program, project: 'project-a', wave, waveOf: null, claimedBy: `lane-${program}`,
@@ -24,11 +29,13 @@ const mod = (coord: CoordStore, program: string, requestId?: number): number =>
 describe('runsForRequest', () => {
   it("returns the request's runs of that programme in id order, none of another programme or of no request", () => {
     const coord = build();
-    const r = request(coord, 1); const other = request(coord, 2);
+    const r = request(coord, 1, 'a'); const other = request(coord, 2, 'a');
     const a1 = run(coord, 'a', 1, r);
     run(coord, 'a', 2);            // no request
     run(coord, 'a', 3, other);     // another request
+    ownedBy(coord, r, 'b');
     const b1 = run(coord, 'b', 1, r); // another programme
+    ownedBy(coord, r, 'a');
     const a4 = run(coord, 'a', 4, r);
     const got = coord.runsForRequest(r, 'a');
     expect(got.map((x) => x.id)).toEqual([a1, a4]);

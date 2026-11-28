@@ -13,7 +13,7 @@ Measured at `1efcbe78cb` (2026-11-28).
 
 | Question | Answer on `main` |
 |---|---|
-| The coordination database's migrations | 135 entries. This piece's migration is the next free slot, 136; the version pins of `coord-db.test.ts` (three) and the undo steps and prose of `run-close-switch.test.ts` and `limit-samples-store.test.ts` were re-derived. |
+| The coordination database's migrations | 135 entries. This piece's migration is the next free slot, 136; the version pins of `coord-db.test.ts` (three) and the undo steps and prose of `run-close-switch.test.ts` and `limit-samples-store.test.ts` were re-derived. The shipped slot is 138: main took 136 and 137 (the act rows, the label queue) before this branch's merge of it at `1ca7c235e1`, and the migration was renumbered then, with those pins re-derived again. |
 | The refusal word for a request that is not the caller's | `request-not-yours` (403) is already in `shared/refusal.ts#OVERLORD_REFUSALS`. The mail routes suite's kebab-token census admits any Overlord refusal word through `isOverlordRefusal`, so it needs no second home in `MAIL_REJECT_CODES` (item 1). |
 | How the mail door records a refusal | `refuse()` in `routes.ts` takes a `MailRouteRefusal` and writes `CoordStore.recordRejection`, whose code is a `MailRejectCode`. Both now take `MailRejectCode | Extract<OverlordRefusal, 'request-not-yours'>`: a reference to the one home, no copy. |
 | Check 7 for mail to the Overlord | Refused by rule, `unknown-recipient`, status 404, detail "the Overlord's role takes no mail in W1", recorded, before the registry is asked. |
@@ -196,9 +196,22 @@ one, and stamps news for an open one; it keeps the peer quotas.
   bounds the pile until then. So "no Overlord is designated" answers only on a box where no designation row has ever existed.
 - **`run-door-reads-the-request-only-for-the-owner`** (review 4216 F2): the run door's `request` gate first asks the store's
   own ownership rungs (`openRunOwnershipOf`, through `CoordStore.openRunOwnershipAdmits`). A claimant they refuse reads no
-  request and gets exactly main's answer from the store's transaction, whatever request id it sends: one status, one body, no
-  row (route case 6). The first build read the request first, so a coordinator naming another's programme learned whether
-  request N was that programme's. Checked once more: the goals door already asks `owns` before its request read; the mail
+  request and gets exactly main's answer from the store's transaction for any well-formed request id it sends: one status,
+  one body, no row (route case 6). A malformed id is refused for its shape (`bad-request`, the `shape` gate) before
+  ownership, for anyone, where main ignored the unknown field; only the shape is read, so nothing about any request is
+  answered (review 4246 F5). The first build read the request first, so a coordinator naming another's programme learned
+  whether request N was that programme's. The request is now checked twice on purpose (review 4246 F1): at the gate when
+  ownership admits there, and always inside `CoordStore#openRun`'s transaction once ownership admits there. The route awaits
+  between the two ownership asks (the registry project read and the child bind gate), and the programme state door's pause,
+  resume and plain end run off the open's serialiser, so an operator's resume or end landing in between could turn the
+  gate's refusal into the transaction's admit and store a run naming a request its programme does not own. The second check
+  is against a changed fact, not a second definition: it uses the gate's reader (`requestOwnerOf`) and rule
+  (`programmeRequestVerdict`), and it comes after ownership, so a non-owner still gets only the ownership refusal. Route
+  cases 7 to 9 make that interleaving without sleeping (a double for the gate's ownership port asks the real rule, which
+  refuses on a paused programme, then resumes it): a foreign request is refused with the request's word and no run, the
+  programme's own is stored, and an unreadable one is `run-unreadable` with no run. Two store-layer fixtures opened runs naming
+  unowned requests, which the store now refuses: the columns suite gives its request the run's programme as owner, and the
+  reader suite moves its request's owner between opens, so runs of two programmes still name one request. Checked once more: the goals door already asks `owns` before its request read; the mail
   door reads the request first, but every non-owner gets one word and one detail whatever N is (cases 2 and 2b), so it
   learns nothing, except under a read fault (section 8).
 - **`goals-door-keeps-mains-detail`** (review 4216 F5): the goals door's `done-when-needs-ruling` detail is main's sentence,
@@ -275,6 +288,13 @@ Hand mutations, each red and then restored byte for byte (measured with `git dif
   - F1: the run-close cancel's held list made empty: 3 of the hold suite's cases red (8g, 8h, 8j).
   - F2: the request gate's skip for a refused claimant made never to fire: 1 route case and 1 gate case red.
   - F3: the coordinator-blocked arm's held skip removed: 1 case of its suite red.
+- Fix round 2 (review 4246), each red first and restored byte for byte:
+  - F1, before the fix: route cases 7 and 9 red (the foreign request not refused; the unreadable one a 500, SQLite's own
+    error), case 8 green.
+  - F1, the in-transaction check dropped: route cases 7 and 9 red, the other 7 green.
+  - F1, the oracle (the request read and judged in the transaction before ownership): route case 6, an existing case, red (a
+    non-owner naming another programme's or an unknown request read `request-not-yours` instead of main's
+    `claimed-by-another`), and case 9 too (the read's throw is not caught there).
 
 ## 8. Known limits
 

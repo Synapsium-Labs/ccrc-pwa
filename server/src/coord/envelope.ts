@@ -319,8 +319,10 @@ export function notHeldUntilAcked<T extends { readonly mailId: number; readonly 
   return due.filter((d) => !heldUntilAcked(d.toId, origins.mailOrigin(d.mailId), { kind: 'not-designated' }));
 }
 
-/** The ids of `deliveries` whose mail (found in `mail` by id) the table holds until acked: the stall watch's mail-stuck arm
- *  skips them (`StallSessionInput.heldDeliveryIds`). The report row is never `designatedOnly` (the table's census), so no
+/** The ids of `deliveries` whose mail (found in `mail` by id) the table holds until acked, the held set's one definition. It
+ *  has three readers: the stall watch's mail-stuck arm and its coordinator-blocked arm (`stallCoordHeld`) skip them
+ *  (`StallSessionInput.heldDeliveryIds`), and the run close's cancel leaves them outstanding
+ *  (`CoordStore#cancelOutstandingDeliveries`). The report row is never `designatedOnly` (the table's census), so no
  *  designation is read. A delivery whose mail is not in `mail` is not held, as `heldUntilAcked` reads a null origin. */
 export function heldDeliveryIdsOf(
   mail: readonly { readonly id: number; readonly fromId: string; readonly subject: string; readonly toId: string }[],

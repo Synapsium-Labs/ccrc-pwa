@@ -38,6 +38,10 @@ export function requestOwnerReadOf(row: { readonly owner: string | null; readonl
 /** The one detail of `request-not-yours` (H23): the id the caller gave, no other programme, nothing on whether it exists. */
 export const requestNotYoursDetail = (requestId: number): string => `request ${requestId} is not this programme's`;
 
+/** The detail of `run-unreadable` when the request record could not be read: the run door's gate and `CoordStore#openRun`'s
+ *  in-transaction check answer it alike (review 4246 F1). */
+export const REQUEST_UNREAD_DETAIL = 'the request record could not be read';
+
 export type ProgrammeRequestVerdict =
   | { readonly ok: true }
   | { readonly ok: false; readonly refuse: RequestRefusal; readonly detail: string };

@@ -1667,7 +1667,9 @@ export interface StallSessionInput {
    *  (Overlord W1a, the renewal hand-offs, Task 7). Absent: not long-lived. */
   readonly longLived?: boolean;
   /** The ids of `deliveries` the fixed-line table holds until acked (a report to the Overlord; Overlord W2, request ids A),
-   *  read by the caller through `heldDeliveryIdsOf` (envelope.ts): mail-stuck never reads one as stuck. Absent: none is held. */
+   *  read by the caller through `heldDeliveryIdsOf` (envelope.ts): neither mail-stuck nor the coordinator-blocked arm
+   *  (`stallCoordHeld`) reads one as stuck, and the run close's cancel, the held set's third reader, leaves one outstanding
+   *  (`CoordStore#cancelOutstandingDeliveries`). Absent: none is held. */
   readonly heldDeliveryIds?: ReadonlySet<number>;
 }
 
