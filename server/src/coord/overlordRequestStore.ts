@@ -149,9 +149,7 @@ export function requestIdsOwnedBy(db: DatabaseSync, slug: string): RequestIdsRea
     const rows = db.prepare('SELECT id FROM overlord_requests WHERE owner = ? ORDER BY id').all(slug) as { id: unknown }[];
     const ids = rows.map((r) => num(r.id));
     return ids.every((n): n is number => n !== null) ? { kind: 'measured', ids } : { kind: 'unmeasured', why: 'a request id read back no integer' };
-  } catch (e) {
-    return { kind: 'unmeasured', why: errText(e) };
-  }
+  } catch (e) { return { kind: 'unmeasured', why: errText(e) }; }
 }
 
 /** One citation row's two ids, for the boot pass's line naming citations that meet no message row (review 4190 F4). */
