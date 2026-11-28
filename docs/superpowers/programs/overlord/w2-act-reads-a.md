@@ -1,0 +1,158 @@
+# Overlord W2, the act reads and Seen, PR A (run 4273, wave 276)
+
+The task note of the act reads' first pull request. Plan: `docs/superpowers/plans/2026-11-16-overlord-w2/w2-act-reads.md`,
+Tasks A1 to A5, with its sections 3, 4 and 6, the open questions that touch PR A, and Review Focus points 1 and 5. PR B
+(overturn, Tasks B1 to B4) is not in it. No deviation number was issued; every departure is named by slug below, for the
+coordinator to fold into the ledger. This pull request edits no plan, spec or ledger.
+
+**The programme's design rule.** This piece is the server's own read of its own act rows: a coordinator checks a claimed act
+by a read of the product's table, never from the words of a mail. It adds no dependence on the coding harness.
+
+## 1. Step 0: what `main` held, measured against the plan
+
+The plan measured `main` at `1834eb8cd` (2026-11-16). Measured on `main` at `3eeff5c5d6`:
+
+| The plan says | `main` holds | What this part does |
+|---|---|---|
+| Act rows A's `overlord_acts`, with `outcome`, `outcomeAt`, `overturnedAt`, `overturnNote`, `seenAt`, `dependsSince` | All on `main` (migration 136, `server/src/coord/schema.ts`), every column nullable; no writer of the outcome columns or `seenAt` | The two writers |
+| `targets` is a list `json_each` reads | A JSON array of `{ kind, id, revision }` (`ActTargetRef`), sorted, written by `writeActInTx` | `actsForProgramme` reads it with `json_each` |
+| `ACT_STATE_MAP` and `ActAnswer` in `shared/overlord.ts` | In `shared/overlordActs.ts` (act rows A's slug `act-states-in-their-own-l0-file`) | `ACT_OUTCOMES` and the act read's wire shapes sit there, beside them |
+| `OVERLORD_ACT_KINDS` with `answer` (act catalogue A) | On `main`, `shared/overlord.ts`; `answer: true` on `answer-item`, `answer-ask` and `state-a-fact` | The Overlord half of `callsFor` reads it |
+| The request store, `overlordRequestStore.ts`, the one SQL owner of `overlord_requests` | On `main`; `owner` holds one programme slug, or null before routing (`w2-requests.md`'s column table) | `requestIdsOwnedBy` reads that column |
+| The request store's owner reader | Not on `main`: request ids A (#3656) adds one | Built beside it, the inverse direction (the coordinator's mail of 2026-11-28) |
+| The capability step (gates B) | `overlordGate.ts` step 2 refuses `capability-missing` when `SERVER_CAPS` lacks the door's word; `overlord-route-v1` is not in `SERVER_CAPS` | Both doors ask the same words, read at the call |
+| `OVERLORD_OPERATOR_DOORS`, `coord/overlordRoutes.ts` (designation A) | On `main`; the census holds that file to no box-token lane (`lanesIn(OVERLORD_SRC)` is `[]`) | The two doors take a routes file of their own (slug `act-doors-in-their-own-routes-file`) |
+| `CoordStore#programmeCoordinator` | On `main` | Not read in PR A |
+| Act journal A (`ActJournalPort`'s implementation) | Not on `main` (#3700 in review) | Not needed: PR A appends nothing |
+| `WaitingView` in `shared/api.ts` | In `shared/ledgers.ts` | Its two fields go there |
+| `shared/api.ts` headroom under its cap of 5,140 | 5,140 code lines (the growth check's own `codeLines`): none | Only the two words on `DIGEST_REFUSALS`' existing line; the run record's field rides a type of its own in `shared/overlordActs.ts` (slug `run-record-field-beside-its-view-type`) |
+| The four readers of `coordinator_calls` (Table 1) | As the plan says: `callsForOperator`, `callsForRun`, `bigCallsIn`, `bigCallsFor` | Waiting on you and the run page move onto `callsFor`; the digest is PR B's; the goals read stays |
+
+## 2. Departures, by slug
+
+- **`act-doors-in-their-own-routes-file`**: the plan puts both doors in `coord/overlordRoutes.ts`. That file is the designation
+  doors', and the box-token census holds it to no box-token lane, which the act read is. They are in
+  `server/src/coord/overlordActRoutes.ts`, a lane source of its own for the census, as the inbox, board and sequence reads are.
+- **`run-record-field-beside-its-view-type`**: `shared/api.ts` stands at its cap, so the run record's `overlordCalls?` is a
+  type of its own beside `OverlordCallView`, joined to `RunRecordAnswer` where the console reads it.
+- **`run-record-answers-on-the-console-arm`**: the run record (`GET /api/runs/:id/record`) answers the box token too, so the
+  Overlord's answers ride it on the console's arm only: the handler asks `actReadArm`, and a token caller hands `callsFor`
+  `withheld`, which leaves the field absent. The plan's AR9 keeps the goals read off `callsFor` for this reason; the run page is
+  the same case, and a security read of the move found it.
+- **`withheld-beside-unmeasured`**: `callsFor` takes `unmeasured` (the act read failed) and `withheld` (the caller's arm carries
+  no act words) as two words; both leave the Overlord's fields absent, never `[]`.
+- **`programme-column-counts`**: AR4 predates act rows A's `programme` column (their slug `act-row-keeps-its-programme`), so
+  `actsForProgramme` also takes an act whose stored programme is the slug, beside a `programme` target, `widenedProgramme` and an
+  owned request.
+- **`outcome-writer-answers-two-more-words`**: `setActOutcomeInTx` answers `not-in-transaction` outside the caller's
+  transaction and `unmeasured` on a failed statement, beside the plan's four; it writes nothing on either.
+- **`act-row-by-id-for-seen`**: Seen answers the whole row (`{ ok, act }`), so the store gains `actRowById`.
+- **`credential-before-capability`**: each door asks its credential before the capability word (the read its arm, Seen the
+  account gate), so an anonymous caller on an armed box gets 401 and learns nothing of the server's words; the plan's Figure 1
+  asks the word first. The auth gate's suite requires a route's own 401 there.
+- **`outcome-counts-with-their-measure`**: Task A1 lists `actOutcomeCounts`; it is M4's reader, and M4 is PR B's (Task B4), so it
+  ships there with its one reader's case.
+- **`act-refusal-text-waits-for-its-screen`**: Task A5 lists the two words in `pwa/src/lib/refusalWords.ts`; no console screen
+  calls the two doors yet (the Log tab is later), so no text table is added for words nothing shows. The two words and their
+  statuses are in `shared/`.
+- **`ts-mutants-through-the-in-tree-runner`**: the coordinator skill's reference runner mutates a Python module in memory; these
+  deciders are TypeScript, so their mutants run through the in-tree runner (`server/test/sim/mutate.ts`, `MUTANT_SETS`), in
+  memory, as act rows A's were (their slug `hand-mutations-in-memory`).
+- **`act-doors-take-a-store-port`**: the coordination directory's handle census lets only listed files hold the database
+  handle, so the doors declare `ActDoorsStore` (consumer-declared) and `overlordActsStore.ts#actDoorsStoreOf` meets it,
+  composed in `server.ts`, as the label card doors' store is; `waitingViewOf` reads through two one-line `CoordStore` delegates,
+  `bigCalls` and `answerActsIn`, beside the call record's own.
+- **`seen-verb-class-view`**: the Seen door's operator row is `view`: an `admin` row must call `identity.operator`, which Seen
+  does not, and the witness POST is the precedent.
+
+## 3. What was built
+
+- **L0, `shared/overlordActs.ts`.** `ACT_OUTCOMES` (`overturned`, `superseded`, `concurred`), `ACT_SETTLED_STATES`, the read's
+  window (30 days, 200 rows), `ActReadRow` (the five fields), `ActView`, `ActCheckView`, `ActReadAnswer`, `OverlordCallView`,
+  `RunRecordOverlordCalls`. `shared/api.ts`: `unknown-act` and `not-overturnable` on `DIGEST_REFUSALS`' line; `shared/refusal.ts`
+  their statuses. `shared/ledgers.ts`: `WaitingView.overlordCalls?` and `overlordCallsCleared?`.
+- **L1, `server/src/coord/overlordActViews.ts`.** `actReadArm`, `actReadProjection`, `actViewOf`, `actIsCallForOperator`,
+  `actCallClearedAt`, `overlordCallViewOf`, `ANSWER_ACT_KINDS`. **`server/src/coord/callsFor.ts`.** `callsFor` (the operator and
+  run views), `operatorCallRows`, `operatorActsSince`, `actsInOf`.
+- **L3.** `overlordActsStore.ts`: `setActOutcomeInTx` (the one writer of the four outcome columns, a compare-and-set on a settled
+  row; it appends nothing in PR A, and its `'replay'` arm is the same function), `markActSeen` (the one writer of `seenAt`),
+  `actsForProgramme`, `actRowById`, `answerActsIn`, `answerActsForRun`. `overlordRequestStore.ts`: `requestIdsOwnedBy`.
+  `coordCallsStore.ts`: `bigCalls`, and `callsForOperator` now asks `callsFor.ts#operatorCallRows`.
+- **L4, `server/src/coord/overlordActRoutes.ts`.** `GET /api/acts` and `POST /api/acts/:id/seen`, registered from `server.ts`;
+  the read is in `MASKED_GET_ROUTES`. Waiting on you (`ledgersRoutes.ts#waitingViewOf`) and the run record read their calls
+  through `callsFor`; the characterization suite, committed on `main`'s code first, passes unchanged.
+- **The client.** `ccrc-api acts list --programme <slug>`; the console's `acts` and `markActSeen`.
+- **The censuses.** The writers map (row and per-column), the auth gate's EXEMPT row and counts, the box-token census (lane
+  source, `ACT_DOORS`), the doors table (`act-seen`, a `NOT_OVERLORD_DOORS` entry), the README and the instructions file, the
+  client's row counts, the mutant sets and floors.
+
+"Owns" is one column read by two readers in opposite directions, not two rules: `requestIdsOwnedBy` lists the ids whose `owner`
+is the slug, and request ids A's owner reader (#3656) answers one request's owner. The case that holds them to each other joins
+at the first merge of `main` after #3656 lands.
+
+## 4. Known limits
+
+1. **`overturn` and `measures` are null** on the console's arm, before PR B's `overturnableNow` and M4/M32 ship.
+2. **The Overlord's half of `callsFor` is empty in W2**: no answer door ships before W3. Its cases run on fixture rows.
+3. **The `effective` state is not reached by a case**: no writer of it exists in W2, so the outcome writer's settled rule is
+   exercised on `done` only (and refused on `pending` and `refused`).
+4. **No act exists before `overlord-route-v1`**, so both doors refuse `capability-missing` on every build of today.
+5. **The two-reader case** (the owner reader and its inverse) waits for #3656.
+6. **The digest** still reads `bigCallsIn`; PR B moves it onto `callsFor`.
+
+## 5. Mutation rows
+
+The six L1 deciders join `MUTANT_SETS` (`server/test/sim/actReadsSets.ts`, cases in `server/test/actReadsCases.ts`), each at
+floor 1. Every mutant is killed:
+
+| Decider | Before | After |
+|---|---|---|
+| `server/src/coord/overlordActViews.ts#actReadArm` | new | 8 of 8 |
+| `server/src/coord/overlordActViews.ts#actReadProjection` | new | 8 of 8 |
+| `server/src/coord/overlordActViews.ts#actViewOf` | new | 14 of 14 |
+| `server/src/coord/overlordActViews.ts#actIsCallForOperator` | new | 9 of 9 |
+| `server/src/coord/overlordActViews.ts#actCallClearedAt` | new | 9 of 9 |
+| `server/src/coord/callsFor.ts#callsFor` | new | 31 of 31 (one equivalent left out: the `big` filter before `operatorCallRows`, whose predicates already answer "not in the group" for any other class) |
+
+By hand, each an edit of a scratch copy, run, then restored, never the work tree's file, all killed:
+- The store (Task A1, step 6), against `overlord-acts-outcome.test.ts`: the `outcome IS NULL` compare-and-set dropped (2 red);
+  the settled-state rule dropped (1 red); `overturnedAt` written for every outcome (3 red).
+- The doors (Task A4, step 3), against `overlord-act-read.test.ts`: the two arms' projections swapped (5 red); the read's
+  capability check dropped (3 red); Seen's account-gate call dropped (4 red); the run record's field given to the token's arm
+  (2 red). The arm chosen by the auth state instead of the token is `actReadArm`'s set above.
+
+## 6. The censuses, before and after
+
+Re-derived from `main` at `3eeff5c5d6`, by the suites themselves:
+
+| Count | Before | After |
+|---|---|---|
+| Routes the auth gate's scan finds | 347 | 349 |
+| Its HTTP half | 344 | 346 |
+| Gated | 224 | 225 |
+| Exempt-HTTP | 120 | 121 |
+| Files registering routes | 35 | 36 |
+| Box-token lanes in all (README, `gate.ts`) | 109 | 110 |
+| Machine lanes (`gate.ts`) | 106 | 107 |
+| `ccrc-api` ROUTES rows | 105 | 106 |
+| The doors table's rows (`overlordDoors.ts`) | 39 | 40 |
+
+Other pieces add routes too, so these move again in the renumbering merge at landing.
+
+## 7. Proof
+
+Each file alone through the fleet test wrapper, fixture homes only. Green: the four new suites (`overlord-acts-outcome` 16,
+`calls-for` 31, `calls-for-characterization` 3, `overlord-act-read` 30); the act store's and act rows' suites
+(`overlord-acts-store`, `overlord-acts`, `overlord-act-writers`, `overlord-act-catalogue`, `overlord-act-compensators`); the
+request store's; the call record's (`coord-calls`, `coord-calls-store`, `coord-calls-route`); the run record's; the digest's
+(`digest`, `digest-routes`); the Waiting screen's server suites (`ledgers-operator-routes`, `ledgers-frame`); `auth-gate`,
+`box-token-census`, `overlord-doors-census`, `overlord-rung-cells-characterization`, `secret-mask`; the `rings/` directory and
+`coord-policy-rings`; the `single-definition/` directory whole (the writers map and the coordination handle census among it);
+`growth-check`, `growth-caps`; `ccrc-api`, `ccrc-api-closed`, `coordinator-skill`; the docs guards (`anchors`, `citations`,
+`dtbd`, `docs-grammar`, `topology-clean`, `deviation-refs` after a fetch of `main`). Both server type checks: `tsconfig.json`
+whole, clean; the tests project whole was killed by the test slice's memory cap (exit 137), so it ran narrowed to the changed
+test files, clean. The console's type check, clean.
+
+`mutation-floors`: every set of this piece is killed whole; the suite's two `pwa/src/face/mood.ts` sets fail their baseline on
+the test box with `Cannot find package '@ccrc/ui'` (the box's checkout resolves no design-system package), which this change
+does not touch.
