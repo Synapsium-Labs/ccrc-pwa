@@ -19,6 +19,8 @@ import type { ScopeSweepBusyRequest, ScopeSweepView } from '../../../shared/scop
 import type { DelegationAdoptRequest, DelegationAdoptView } from '../../../shared/delegation-adopt';
 import type { RotateAnswer } from '../../../shared/box-token';
 import type { RosterFactsChange } from '../../../shared/rosterFacts';
+import type { DecisionHostKind, DecisionRowId, DecisionRowSide } from '../../../shared/decisionModel';
+import type { NameListUpload } from '../../../shared/privateNames';
 import type { ResolveRead } from '../fleet/workspaceNameWords';
 import type { PaneScopeStopState } from '../fleet/paneScopeStopWords';
 import type { WitnessTuple } from '../../../shared/authorityWitness';
@@ -45,6 +47,8 @@ import type {
 import type { DocsSettings, DocsSettingsResponse } from '../../../shared/docsTracker';
 import type { DocsFolderLoaders } from '../docs/folderPage';
 import type { RangeLoader } from '../docs/range/readRange';
+import { artifactRefusalOf, type ArtifactAnswer, type ArtifactDoors } from '../docs/artifact/tier';
+import type { ArtifactListOk, ArtifactMintOk, ArtifactRevokeOk, ArtifactScopeOk } from '../../../shared/artifacts';
 import type { ClaudeRollTargets } from '../../../shared/claudeVersion';
 import type { PlainAutoMemoryChoice, PlainAutoMemoryView } from '../../../shared/plainAutoMemory';
 import type { CoordinatorAdvisorSetting, CoordinatorAdvisorView } from '../../../shared/coordinatorAdvisor';
@@ -57,7 +61,8 @@ import type { PoolSet } from '../../../shared/poolset';
 import type { LadderWire, NarrowingState, Rung } from '../../../shared/overlord-ladder';
 import type { ReadinessWire } from '../../../shared/overlord-readiness';
 import {
-  readChatEarlierAnswer, readChatSendAnswer, readChatThreadAnswer, type ChatEarlierAnswer, type ChatSendAnswer, type ChatThreadAnswer, type GenerationKey,
+  chatThreadPath, readChatEarlierAnswer, readChatSendAnswer, readChatThreadAnswer, type ChatEarlierAnswer, type ChatOlder, type ChatSendAnswer,
+  type ChatThreadAnswer, type GenerationKey,
 } from '../../../shared/overlordChat';
 import type { PortfolioView, RankWrite } from '../../../shared/portfolio';
 import type { PoolRunwayWire } from '../../../shared/loadLines';
@@ -391,7 +396,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** The Overlord chat's three calls (W1 chat), the port `overlord/useOverlordChat.ts` declares: the thread, an earlier
      *  generation's page and a send to the prompt route. Each is read by its L0 reader, none throws on a refusal, and a request
      *  with no answer is `no-answer`, so a send's draft and key are kept. */
-    overlordChat: () => readAnswer<ChatThreadAnswer>('/api/overlord/chat', undefined, readChatThreadAnswer, { kind: 'no-answer' }),
+    overlordChat: (older: ChatOlder | null = null) => readAnswer<ChatThreadAnswer>(chatThreadPath(older), undefined, readChatThreadAnswer, { kind: 'no-answer' }),
     overlordChatEarlier: (gen: GenerationKey, around: string | null) => readAnswer<ChatEarlierAnswer | 'off-shape' | 'no-answer'>(`/api/overlord/chat/earlier?term=${gen.term}&n=${gen.n}`
       + (around === null ? '' : `&around=${encodeURIComponent(around)}`), undefined, (_status, body) => readChatEarlierAnswer(body), 'no-answer'),
     overlordSend: (id: string, text: string, o: { readonly offRecord: boolean; readonly sendKey: string; readonly overlordTerm: number }) =>
@@ -400,6 +405,22 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     portfolio: () => getJsonOrAbsent<{ readonly portfolio: PortfolioView }>('/api/portfolio'),
     rankPortfolio: (body: RankWrite) => postJson<{ readonly revision: number; readonly portfolio: PortfolioView }>('/api/portfolio/rank', body),
     poolRunway: () => getJsonOrAbsent<PoolRunwayWire>('/api/pools/runway'),
+    /** Settings › Overlord (W2 Settings): the decision model's read and its five writes (each door asks its own step-up), and the
+     *  private-name list's status and upload. Each answer is `unknown`, and a 2xx whose body is not JSON is `'unreadable'`, never a
+     *  refusal: `decisionModelWords.ts` and `nameListWords.ts` read them. */
+    decisionModel: () => getJsonOrAbsent<unknown>('/api/decision-model'),
+    armDecisionRow: (id: DecisionRowId, body: { readonly mode: 'shadow' | 'armed'; readonly line?: number; readonly expected: DecisionRowSide }) =>
+      postJsonOr<unknown>(`/api/decision-model/rows/${encodeURIComponent(id)}/arm`, 'unreadable', body),
+    offDecisionRow: (id: DecisionRowId, body: { readonly expected: DecisionRowSide }) =>
+      postJsonOr<unknown>(`/api/decision-model/rows/${encodeURIComponent(id)}/off`, 'unreadable', body),
+    setDecisionCeiling: (id: DecisionRowId, body: { readonly ceiling: number; readonly expected: DecisionRowSide }) =>
+      postJsonOr<unknown>(`/api/decision-model/rows/${encodeURIComponent(id)}/ceiling`, 'unreadable', body),
+    setDecisionKey: async (body: { readonly kind: DecisionHostKind; readonly endpoint: string; readonly modelId: string; readonly key?: string }) =>
+      (await request('/api/decision-model/key', { ...jsonInit(body), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
+    removeDecisionKey: async () => (await request('/api/decision-model/key', { method: 'DELETE' })).json().catch(() => 'unreadable') as Promise<unknown>,
+    privateNameList: () => getJsonOrAbsent<unknown>('/api/overlord/private-names'),
+    uploadPrivateNames: async (body: NameListUpload) =>
+      (await request('/api/overlord/private-names', { ...jsonInit(body), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
     rebootFleet: () => post('/api/fleet/reboot'),
 
     /** `GET /api/updates` — the control plane read (W2 Task 13): catalogue line,
@@ -1320,7 +1341,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
      * never rejects for a server answer (`docs/failures.ts`): it rejects only when the caller's signal aborts, or for
      * a defect. `file` and `raster` refuse each other's paths by throwing `wrong-representation` before any request.
      */
-    docs: ((): DocsLoaders & DocsHistoryLoader & { readonly range: RangeLoader; readonly folders: DocsFolderLoaders; readonly settings: {
+    docs: ((): DocsLoaders & DocsHistoryLoader & { readonly range: RangeLoader; readonly folders: DocsFolderLoaders; readonly artifacts: ArtifactDoors; readonly settings: {
       read(signal?: AbortSignal): Promise<DocsAnswer<DocsSettingsResponse>>;
       write(settings: DocsSettings): Promise<DocsAnswer<DocsSettingsResponse>>;
     } } => {
@@ -1355,6 +1376,17 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
           return slot;
         }
       };
+      // X5 A5.1: the artifact doors' reader. A refusal of the scope read or the mint ({ok: false, error} with one of
+      // ARTIFACT_REFUSALS) resolves as refused with its word; a 401 and every other answer is the docs reads' union.
+      const artifactRead = async <T>(path: string, fields: readonly string[], init: RequestInit): Promise<ArtifactAnswer<T>> => {
+        try {
+          return await readDocsEnvelope<T>(await request(path, init, unlimited), fields);
+        } catch (err) {
+          if (init.signal?.aborted) throw init.signal.reason;
+          const word = err instanceof ApiError && err.status !== 401 ? artifactRefusalOf(err.body) : null;
+          return word !== null ? { s: 'refused', word } : docsAnswerFromError(err);
+        }
+      };
       const folders: DocsFolderLoaders = {
         labels: () => read<DocsFoldersLabelsResponse>(docsApi.folders(), ['folders'], { headers: marker }),
         // The ONE caller of the paths URL: Settings' Docs folders section (`docs-ring.test.ts`).
@@ -1380,6 +1412,15 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
       };
       return {
         folders,
+        artifacts: {
+          list: () => artifactRead<ArtifactListOk>(docsApi.artifacts(), ['available', 'live'], { headers: marker }),
+          scope: (project, pin, signal) => artifactRead<ArtifactScopeOk>(docsApi.artifactScope(project, pin), ['files'], { headers: marker, signal }),
+          mint: (ask) => artifactRead<ArtifactMintOk>(docsApi.artifactMint(), ['url'], {
+            method: 'POST', headers: { ...marker, 'content-type': 'application/json' }, body: JSON.stringify(ask),
+          }),
+          revoke: (id) => artifactRead<ArtifactRevokeOk>(docsApi.artifactRevoke(id), ['revoked'], { method: 'POST', headers: marker }),
+          revokeAll: () => artifactRead<ArtifactRevokeOk>(docsApi.artifactRevokeAll(), ['revoked'], { method: 'POST', headers: marker }),
+        },
         settings: {
           read: (signal) => read<DocsSettingsResponse>(docsApi.settings(), ['settings'], { headers: marker, signal }),
           write: (settings) => readWrite<DocsSettingsResponse>(docsApi.settings(), ['settings'], {

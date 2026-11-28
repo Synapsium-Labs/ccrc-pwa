@@ -10,7 +10,7 @@
 import { isExactHttpsOrigin } from '../../../shared/httpsOrigin.js';
 import {
   ARTIFACT_MAX_INFLIGHT, ARTIFACT_MAX_INFLIGHT_BOX, ARTIFACT_QUEUE_PER_CAPABILITY, ARTIFACT_SANDBOX_BASE, ARTIFACT_SANDBOX_WINDOWS,
-  ARTIFACT_MAX_ORIGINS, ARTIFACT_PUBLIC_SUFFIXES, ARTIFACT_QUEUE_WAIT_MS, ARTIFACT_HOURLY_BYTES, ARTIFACT_RESPONSE_MAX_MS, artifactMime, type ArtifactListOk, type ArtifactMintOk, type ArtifactOffWhy,
+  ARTIFACT_MAX_ORIGINS, ARTIFACT_PUBLIC_SUFFIXES, ARTIFACT_QUEUE_WAIT_MS, ARTIFACT_HOURLY_BYTES, ARTIFACT_RESPONSE_MAX_MS, artifactMime, looksNumericHost, originAdmitted, type ArtifactListOk, type ArtifactMintOk, type ArtifactOffWhy,
   type ArtifactRefusal, type ArtifactRevokeOk, type ArtifactRow, type ArtifactScopeOk,
 } from '../../../shared/artifacts.js';
 import {
@@ -60,16 +60,10 @@ export function siteRuleProblem(consoleHost: string, artifactHost: string): stri
   return `${aj} shares the site ${shared} with the console`;
 }
 
-/** A value as the operator wrote it, bounded, for a detail line. */
-function shown(v: string): string {
+/** A value as the operator wrote it, bounded, for a detail line. A detail asks it through its own `shown`, which withholds what
+ *  the answer mask would alter. */
+function quoted(v: string): string {
   return JSON.stringify(v.length > 80 ? v.slice(0, 80) + '...' : v);
-}
-
-/** Whether a browser would read `hostname` as an IPv4 address (the URL standard's "ends in a number": the last label is all
- *  digits, or `0x` and hex). Such a host is rewritten before use, so it is never compared as a name here. */
-function looksNumeric(hostname: string): boolean {
-  const last = hostname.slice(hostname.lastIndexOf('.') + 1);
-  return /^\d+$/.test(last) || /^0x[0-9a-f]*$/i.test(last);
 }
 
 /** A port written the one way a browser serializes it: digits with no leading zero, 1 to 65535. `0443` or `07790` would
@@ -100,8 +94,19 @@ function httpsHostOf(origin: string): { hostname: string; host: string } {
 
 type Checked = { ok: true; host: string } | { ok: false; detail: string };
 
-/** One artifact-tier origin against the console: its shape, and, for an https one, the site rule. */
-function checkOrigin(key: string, value: string, consoleLoopback: boolean, consoleHostname: string, consolePort: number): Checked {
+/** What a refusal's detail says in place of a value the answer mask would alter, and in place of a site rule sentence that would
+ *  name such a host or suffix (X5-FU, the coordinator's ruling on item 3): the setup command's words, `ccd/ccrc#_art_q`. */
+const MASKED_VALUE = '(a value with a credential\'s shape, not shown)';
+const MASKED_SITE = 'it fails the site rule against the console\'s host (a name with a credential\'s shape is not shown)';
+/** A detail's quoter under `masks`: the value as written (`quoted`), or `MASKED_VALUE` for one the mask would alter. */
+const shownUnder = (masks: (s: string) => boolean) => (v: string): string => (masks(v) ? MASKED_VALUE : quoted(v));
+
+/** One artifact-tier origin against the console: its shape, and, for an https one, the site rule. `masks` decides which values
+ *  and which site sentences the detail withholds. */
+function checkOrigin(
+  key: string, value: string, consoleLoopback: boolean, consoleHostname: string, consolePort: number, masks: (s: string) => boolean,
+): Checked {
+  const shown = shownUnder(masks);
   if (consoleLoopback) {
     // Loopback is for development and the browser suite only (spec 2.3): beside it, nothing but a 127.0.0.1 origin, on a
     // port other than the console's.
@@ -121,7 +126,7 @@ function checkOrigin(key: string, value: string, consoleLoopback: boolean, conso
   const { hostname, host } = httpsHostOf(value);
   // A name, never an address: a browser reads a host whose last label is numeric (`10.0.0.01`, `10.1`, `0x7f.1`) as an
   // IPv4 address and rewrites it, so the string checks below would compare a spelling the browser never uses.
-  if (looksNumeric(hostname)) return { ok: false, detail: `${key}=${shown(value)} is an address; artifacts need names` };
+  if (looksNumericHost(hostname)) return { ok: false, detail: `${key}=${shown(value)} is an address; artifacts need names` };
   const colon = host.indexOf(':');
   if (colon >= 0) {
     // One spelling per origin: a leading zero names the same port as without it, and a browser drops the default port from
@@ -131,22 +136,31 @@ function checkOrigin(key: string, value: string, consoleLoopback: boolean, conso
     if (p === 443) return { ok: false, detail: `${key}=${shown(value)} names the default port; write it without :443` };
   }
   const problem = siteRuleProblem(consoleHostname, hostname);
-  if (problem !== null) return { ok: false, detail: `${key}=${shown(value)}: ${problem}` };
+  if (problem !== null) return { ok: false, detail: `${key}=${shown(value)}: ${masks(problem) ? MASKED_SITE : problem}` };
   return { ok: true, host };
 }
 
 /** The tier's one config decision (spec 2.3). Never throws. Order: an address (`CCRC_EXPOSE_MODE=ip`) has no second site, so
  *  it is off whatever keys stand; no keys is unset; some keys is partial; all three are validated and any failure is invalid. A
  *  key counts as present only when it is a non-empty string (an EnvironmentFile's bare `KEY=` line is absent). A detail holds
- *  only key names, the values the operator wrote and the rule's words, since it goes to a boot warning. */
+ *  only key names, the values the operator wrote and the rule's words, since it goes to a boot warning; a value `masks` would
+ *  alter, and a site rule sentence that would name one, is withheld in every refusal, the earlier rules' included (X5-FU).
+ *  `masks` says whether the console's answer mask would alter a string (the caller hands in the shape-only masker, its one
+ *  home; absent, nothing is masked). Last, after the site rule: an origin it would alter is `invalid`, naming the key but never
+ *  the value, because a mint answer carries the artifact origin and the mask would alter every one, so no link could reach the
+ *  operator (D-9161). The live masker can also alter a string holding a stored secret's exact bytes; that is not known here,
+ *  and the mint's draws still answer `unmeasured` for it. */
 export function artifactConfig(
   env: { origin?: string; content?: string; port?: string; exposeMode?: string },
   consoleOrigin: string,
   consolePort: number,
+  masks: (value: string) => boolean = () => false,
 ): ArtifactConfig {
   if (env.exposeMode === 'ip') {
     return { state: 'off', why: 'by-address', detail: 'this box is reached by address, and artifacts need names' };
   }
+  // Every value a detail quotes goes through the mask first: a boot warning never prints one it would alter (X5-FU).
+  const shown = shownUnder(masks);
   const origin = typeof env.origin === 'string' && env.origin !== '' ? env.origin : null;
   const content = typeof env.content === 'string' && env.content !== '' ? env.content : null;
   const portRaw = typeof env.port === 'string' && env.port !== '' ? env.port : null;
@@ -169,7 +183,7 @@ export function artifactConfig(
   }
   const consoleHostname = consoleLoopback ? 'localhost' : httpsHostOf(consoleOrigin).hostname;
   // A console reached by address has no second site (spec 2.5), whatever `CCRC_EXPOSE_MODE` says.
-  if (looksNumeric(consoleHostname)) {
+  if (looksNumericHost(consoleHostname)) {
     return { state: 'off', why: 'by-address', detail: 'this box is reached by address, and artifacts need names' };
   }
 
@@ -177,10 +191,21 @@ export function artifactConfig(
   if (content === consoleOrigin) return invalid(`${KEY_CONTENT}=${shown(content)} is the console origin`);
   if (content === origin) return invalid(`${KEY_CONTENT}=${shown(content)} is the same origin as ${KEY_ORIGIN}`);
 
-  const a = checkOrigin(KEY_ORIGIN, origin, consoleLoopback, consoleHostname, consolePort);
+  const a = checkOrigin(KEY_ORIGIN, origin, consoleLoopback, consoleHostname, consolePort, masks);
   if (!a.ok) return invalid(a.detail);
-  const c = checkOrigin(KEY_CONTENT, content, consoleLoopback, consoleHostname, consolePort);
+  const c = checkOrigin(KEY_CONTENT, content, consoleLoopback, consoleHostname, consolePort, masks);
   if (!c.ok) return invalid(c.detail);
+  // The artifact origin is in every mint's answer, so a name the mask alters means no link can reach the operator. The content
+  // origin is in no masked answer today (the wrapper and the page's headers come from the artifact listener, unmasked); it is held
+  // to the same rule so the two hosts are one rule and no later answer that names it is ever altered (the coordinator's ruling).
+  if (masks(origin)) {
+    return invalid(`${KEY_ORIGIN} has a name the console's answer mask would alter (it has a credential's shape), so no link `
+      + 'could reach you; choose another label');
+  }
+  if (masks(content)) {
+    return invalid(`${KEY_CONTENT} has a name the console's answer mask would alter (it has a credential's shape); both artifact `
+      + 'hosts are held to the same rule; choose another label');
+  }
   return { state: 'on', artifactOrigin: origin, contentOrigin: content, port, artifactHost: a.host, contentHost: c.host };
 }
 
@@ -405,24 +430,10 @@ export function htmlRefusal(pin: DocPin): 'not-html' | null {
   return contentClass(pin.path) === 'html' ? null : 'not-html';
 }
 
-/** The host part of an origin, lower-cased with one trailing dot dropped, whatever its scheme and port; `''` for text with none. */
-function hostnameOfOrigin(origin: string): string {
-  const rest = origin.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
-  const end = rest.search(/[:/?#]/);
-  const host = (end < 0 ? rest : rest.slice(0, end)).toLowerCase();
-  return host.endsWith('.') ? host.slice(0, -1) : host;
-}
-
-/** Whether `origin` may be a capability's confirmed external origin: an exact https origin (`isExactHttpsOrigin`) whose HOSTNAME
- *  is none of `ours` (the console, the artifact and the content origins), on any port, since a page allowed to call one of
- *  those hosts would void the path scoping of spec 4.3. Refuses too much, never too little. */
+/** Whether `origin` may be a capability's confirmed external origin: the pure rule lives in L0 (`originAdmitted`, which the launch
+ *  sheet asks too), so the sheet offers exactly what this admits. `ours` are the console, the artifact and the content origins. */
 export function originAdmission(origin: string, ours: readonly string[]): boolean {
-  if (!isExactHttpsOrigin(origin)) return false;
-  const host = hostnameOfOrigin(origin);
-  // A host a browser reads as an IPv4 address (`127.0.0.2`, `10.1`, `0x7f.0.0.1`) is rewritten before use, so it could name one
-  // of ours under a spelling the string compare below never sees: refused, as the config refuses an address for an origin.
-  if (looksNumeric(host)) return false;
-  return !ours.some((o) => hostnameOfOrigin(o) === host);
+  return originAdmitted(origin, ours);
 }
 
 /** The mint's origin step: more than `ARTIFACT_MAX_ORIGINS` origins, or any that `originAdmission` refuses, is `bad-origin`. */
@@ -536,9 +547,13 @@ export function scopeOfTree(pin: DocPin, tree: DocsTreeOk): { ok: true; scope: M
   return { ok: true, scope };
 }
 
-/** The scope read's answer: the manifest's counts, nothing minted. */
-export function scopeAnswer(scope: ManifestScope): ArtifactScopeOk {
-  return { ok: true, files: scope.entries.length, uncommitted: scope.uncommitted, unsized: scope.unsized, bytes: scope.bytes };
+/** The scope read's answer: the manifest's counts, nothing minted, and the tier's two hosts (D-9162: the launch sheet names the
+ *  artifact host and offers no outside origin on either; the mint still refuses such an origin `bad-origin` itself). */
+export function scopeAnswer(scope: ManifestScope, cfg: ArtifactTierOn): ArtifactScopeOk {
+  return {
+    ok: true, files: scope.entries.length, uncommitted: scope.uncommitted, unsized: scope.unsized, bytes: scope.bytes,
+    artifactHost: cfg.artifactHost, contentHost: cfg.contentHost,
+  };
 }
 
 /** The list read's answer: whether a mint could work now and, when it could not, the reason (`artifactAvailability`'s), beside the
@@ -645,7 +660,11 @@ const JAVASCRIPT_ESSENCES: ReadonlySet<string> = new Set([
 
 /** Whether a MIME type essence is an XML MIME type in the MIME Sniffing standard's sense: `text/xml`, `application/xml`, or any
  *  essence whose SUBTYPE ends in `+xml` (`image/svg+xml`, `application/xhtml+xml`, `application/rss+xml`, ...). The caller passes
- *  the essence, so a parameter such as `x=+xml` never reaches the test. The one place the tier names them (D-9149). */
+ *  the essence, so a parameter such as `x=+xml` never reaches the test. The one place the tier names them (D-9149).
+ *  The MIME table (`ARTIFACT_MIME`, `shared/artifacts.ts`) has no row for `xsl`, `xslt`, `rdf` or `xml` today (review 4062), so
+ *  every such file is an octet-stream attachment. A row added for one of them must be looked at here: its type must be one this
+ *  test catches (`text/xml`, `application/xml` or a `+xml` subtype such as `application/xslt+xml`), never an older spelling such
+ *  as `text/xsl`, or a document that runs script would be cached under the `other` rule. */
 function isXmlEssence(essence: string): boolean {
   if (essence === 'text/xml' || essence === 'application/xml') return true;
   const subtype = essence.slice(essence.indexOf('/') + 1);
@@ -861,6 +880,17 @@ export function frameFits(sent: number, length: number, total: number): boolean 
   return sent + length <= total;
 }
 
+/** What the hour's budget is charged for one frame handed to the door's sink, `charged` saying whether this response was charged
+ *  before (X5-FU item 2): the bytes the read takes. A framed file (`artifactFramed`) is read frame by frame, so each frame is charged
+ *  its length. A file at most `DOCS_LANE_LARGE_RAW` is read whole, one show, and the asked range cut from it, so the response's first
+ *  frame is charged the file's size, whatever its own length (an empty one included), and anything after it nothing: a ranged read of
+ *  a small file costs what a whole read of it costs, a whole read is charged once, and a read the client leaves after its first write
+ *  has still cost its size. */
+export function artifactCharge(entry: { size: number }, frameLength: number, charged: boolean): number {
+  if (artifactFramed(entry)) return frameLength;
+  return charged ? 0 : entry.size;
+}
+
 /** The whole header set of a 200 or a 206 (spec 4.3 and 5): the type (with its charset on text), the length, the CSP built for this
  *  capability, every `CONTENT_HEADERS` entry, the cache rule by the file's MIME kind, an attachment disposition for a file the
  *  MIME table does not know, and for a range the `Content-Range`. No `set-cookie` and no `access-control-*`. */
@@ -926,8 +956,9 @@ export function prepareFailureAction(error: string, wrote: boolean): ReadFailure
 export const ARTIFACT_BUDGET_WINDOW_MS = 3600000;
 
 /** Whether a capability's byte budget is already spent at `now` (spec 5: "1 GiB served an hour"): the window has not restarted and
- *  the bytes served in it have reached the budget. A request is refused (429) only then; what it is then served is charged frame by
- *  frame, so a ranged read that stops early costs only what it was sent. */
+ *  the bytes served in it have reached the budget. A request is refused (429) only then; what its read takes is then charged
+ *  (`artifactCharge`): a framed file frame by frame, so a ranged read of it that stops early costs only what it was sent, and a
+ *  small file its whole size once. A charge the hour cannot cover spends it, so this answers true from then on (X5-FU item 2). */
 export function budgetSpent(c: { servedThisHour: number; hourStart: number }, now: number): boolean {
   return now - c.hourStart < ARTIFACT_BUDGET_WINDOW_MS && c.servedThisHour >= ARTIFACT_HOURLY_BYTES;
 }

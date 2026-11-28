@@ -3,13 +3,16 @@
 // `timeLeftMinutes` and the words file: no DOM, no timer. Each case title is the name the mutation table (X6.n) cites.
 import { describe, expect, it } from 'vitest';
 import {
+  READER_EXIT_LANDING_MS,
   READER_EXIT_SETTLE_MS,
   READER_MODE_OFF,
   READER_WAKE_IDLE_MS,
   readerModeDocKey,
   readerModeDocKeyOf,
+  readerModeDrawn,
   readerModeExitFocus,
   readerModeExitShown,
+  readerLayoutReadable,
   readerModeGuardTarget,
   readerModeOffered,
   readerModeStep,
@@ -20,8 +23,12 @@ import {
   type ReaderModeEvent,
   type ReaderModeState,
 } from '../src/docs/reader/readerMode';
-import { READER_MODE_TEXT, overlayProgressText, timeLeftText } from '../src/docs/reader/readerModeWords';
+import {
+  READER_LAYOUT_TEXT, READER_MODE_TEXT, overlayProgressText, readerModeLayoutNote, timeLeftText,
+} from '../src/docs/reader/readerModeWords';
 import type { DocsFolderLocation, DocsPageLocation } from '../../shared/docs';
+import { READER_LAYOUTS } from '../src/docs/reader/policy';
+import { READER_LAYOUT_RULE } from '../src/docs/reader/readerMode';
 
 type On = Extract<ReaderModeState, { on: true }>;
 
@@ -67,6 +74,8 @@ describe('reader mode: the constants', () => {
   it('holds the measured values', () => {
     expect(READER_WAKE_IDLE_MS).toBe(300000);
     expect(READER_EXIT_SETTLE_MS).toBe(100);
+    // The re-entry wait's bound (wave 62, x6-fu-reentry-flag; fix round 1, review 4192 F9): reader mode is refused no longer.
+    expect(READER_EXIT_LANDING_MS).toBe(1000);
     expect(READER_MODE_OFF).toEqual({ on: false });
     expect(Object.isFrozen(READER_MODE_OFF)).toBe(true);
   });
@@ -176,16 +185,18 @@ describe('reader mode: exits', () => {
     expect(readerModeStep(on({ placed: false, how: 'fill' }), { kind: 'exit-tap' }).acts).toEqual(['clear-fill', 'stop-reading', 'show-console', 'focus-frame']);
   });
 
-  it("reader mode: every exit shows the console and focuses the frame, and no exit closes the frame's overlay itself", () => {
+  it("reader mode: every exit but a block shows the console and focuses the frame, and no exit closes the frame's overlay itself", () => {
     const exits: readonly ReaderModeEvent[] = [
-      { kind: 'exit-tap' }, { kind: 'key' }, { kind: 'frame-exit' }, { kind: 'block' }, { kind: 'full-screen-lost' },
+      { kind: 'exit-tap' }, { kind: 'key' }, { kind: 'frame-exit' }, { kind: 'full-screen-lost' },
       { kind: 'place-popped' }, { kind: 'doc-changed', doc: 'other' }, { kind: 'fallback' },
     ];
-    for (const e of exits) {
+    for (const e of [...exits, { kind: 'block' } as const]) {
       const r = readerModeStep(on({ overlay: true }), e);
       expect(r.state, e.kind).toEqual(READER_MODE_OFF);
       expect(r.acts, e.kind).toContain('show-console');
-      expect(r.acts, e.kind).toContain('focus-frame');
+      // A block (the sign-in or block cover mounting over the Docs screen) takes no focus act: the cover's field keeps focus
+      // (wave 62, review 4092 F1).
+      expect(r.acts.includes('focus-frame'), e.kind).toBe(e.kind !== 'block');
       // the vocabulary has no act that closes the frame's overlay: the step-back's pop does (XR1.3)
       expect(r.acts.filter((a) => /overlay/.test(a)), e.kind).toEqual([]);
     }
@@ -216,8 +227,9 @@ describe('reader mode: exits', () => {
   it('reader mode: a block exits full screen and reader mode', () => {
     const r = readerModeStep(on(), { kind: 'block' });
     expect(r.state).toEqual(READER_MODE_OFF);
-    // A block is not a pop, so a placed entry is stepped back over once, as Exit does: no dead reader entry is left.
-    expect(r.acts).toEqual(['exit-full-screen', 'clear-fill', 'stop-reading', 'show-console', 'step-back', 'focus-frame']);
+    // A block is not a pop, so a placed entry is stepped back over once, as Exit does: no dead reader entry is left. It moves no
+    // focus: the cover that caused it has just put focus on its own field (wave 62, review 4092 F1).
+    expect(r.acts).toEqual(['exit-full-screen', 'clear-fill', 'stop-reading', 'show-console', 'step-back']);
     expect(readerModeStep(READER_MODE_OFF, { kind: 'block' })).toEqual({ state: READER_MODE_OFF, acts: [] });
   });
 
@@ -354,12 +366,33 @@ describe('reader mode: the turn (X6 XR2.2)', () => {
 
 describe('reader mode: what is offered, and the wake lock', () => {
   it('offered: only a ready frame outside the plain view, never while a modal layer is mounted or a figure is open', () => {
-    const base = { frameReady: true, plainView: false, modalMounted: false, figureOpen: false };
+    const base = {
+      frameReady: true, plainView: false, modalMounted: false, figureOpen: false, exitLanding: false,
+      layout: 'default' as const, live: 'default' as const, rule: 'remount' as const,
+    };
     expect(readerModeOffered(base)).toBe(true);
     expect(readerModeOffered({ ...base, frameReady: false })).toBe(false);
     expect(readerModeOffered({ ...base, plainView: true })).toBe(false);
     expect(readerModeOffered({ ...base, modalMounted: true })).toBe(false);
     expect(readerModeOffered({ ...base, figureOpen: true }), 'a figure is open (X6 XR fix round 1)').toBe(false);
+    expect(readerModeOffered({ ...base, exitLanding: true }), 'an exit\'s own step back is still landing (wave 62)').toBe(false);
+  });
+
+  it('drawn: on the three facts it reads it answers as the offer does, and it reads neither a modal layer nor the step\'s landing (fix round 1, F6)', () => {
+    const base = { frameReady: true, plainView: false, figureOpen: false, layout: 'default' as const, live: 'default' as const, rule: 'remount' as const };
+    expect(readerModeDrawn(base)).toBe(true);
+    expect(readerModeDrawn({ ...base, frameReady: false })).toBe(false);
+    expect(readerModeDrawn({ ...base, plainView: true })).toBe(false);
+    expect(readerModeDrawn({ ...base, figureOpen: true })).toBe(false);
+    // Every fact the drawn answer reads refuses the offer the same way; the two it does not read refuse only the offer (the case above).
+    for (const [frameReady, plainView, figureOpen] of [[true, false, false], [false, false, false], [true, true, false], [true, false, true]] as const) {
+      const facts = { frameReady, plainView, figureOpen, layout: 'default' as const, live: 'default' as const, rule: 'remount' as const };
+      const offered = readerModeOffered({ ...facts, modalMounted: false, exitLanding: false });
+      expect(readerModeDrawn(facts), `drawn and offered agree at ${JSON.stringify(facts)}`).toBe(offered);
+    }
+    // Handed a modal layer and the step's landing too, it reads neither: the press refuses (the offer, above) while the action stays
+    // drawn. That delivery draws from this answer is held by the hook's and the mount's cases, not here.
+    expect(readerModeDrawn({ ...base, modalMounted: true, exitLanding: true } as typeof base), 'a modal layer and the landing are not read').toBe(true);
   });
 
   it('wake: wanted at 299999 ms idle, not at 300000', () => {
@@ -458,15 +491,80 @@ describe('reader mode: the Exit with no frame, and where the guards send focus (
     expect(readerModeGuardTarget({ ...base, guard: 'trailing' })).toBe('frame');
   });
 
-  it('exit focus: the frame while one stands or reader mode is still on, else the head\'s Reader mode action, else the main region (X6 XR fix round 2, review 4043 A2)', () => {
-    // An exit with a frame standing: the frame, whatever the head draws (every frame-standing exit is as it was).
-    expect(readerModeExitFocus({ on: false, frameStands: true, headActionShown: false })).toBe('frame');
-    expect(readerModeExitFocus({ on: false, frameStands: true, headActionShown: true })).toBe('frame');
+  it('exit focus: the frame while one stands or reader mode is still on, else the main region (X6 XR fix round 2, review 4043 A2; the head-action arm deleted in wave 62, review 4092 F2)', () => {
+    // An exit with a frame standing: the frame (every frame-standing exit is as it was).
+    expect(readerModeExitFocus({ on: false, frameStands: true })).toBe('frame');
     // A focus request while reader mode stays on (Esc, the overlay's menu, a dropped frame's dismiss) is the frame's, whatever stands.
-    expect(readerModeExitFocus({ on: true, frameStands: false, headActionShown: true })).toBe('frame');
-    expect(readerModeExitFocus({ on: true, frameStands: false, headActionShown: false })).toBe('frame');
-    // An exit with no frame standing: the head's action when it is on screen, the main region otherwise.
-    expect(readerModeExitFocus({ on: false, frameStands: false, headActionShown: true })).toBe('head-action');
-    expect(readerModeExitFocus({ on: false, frameStands: false, headActionShown: false })).toBe('main');
+    expect(readerModeExitFocus({ on: true, frameStands: false })).toBe('frame');
+    expect(readerModeExitFocus({ on: true, frameStands: true })).toBe('frame');
+    // An exit with no frame standing: the main region.
+    expect(readerModeExitFocus({ on: false, frameStands: false })).toBe('main');
+  });
+});
+
+// The layout rule (X2 P5.1, D-8975): `readerModeOffered`'s `layout` and `rule` inputs and `readerModeLayoutNote`.
+describe('reader mode: the layout rule (X2 P5.1)', () => {
+  const FACTS = { frameReady: true, plainView: false, modalMounted: false, figureOpen: false, exitLanding: false } as const;
+  const DEFAULT_LAYOUT = { layout: 'default', live: 'default', rule: READER_LAYOUT_RULE } as const;
+
+  it('offered: under remount, in every layout; under default-only, in the default layout only, with the note elsewhere', () => {
+    // X6.60: a `readerModeOffered` that ignores `rule` reds here.
+    for (const layout of READER_LAYOUTS) {
+      expect(readerModeOffered({ ...FACTS, layout, live: layout, rule: 'remount' }), `remount in ${layout}`).toBe(true);
+      expect(readerModeOffered({ ...FACTS, layout, live: layout, rule: 'default-only' }), `default-only in ${layout}`).toBe(layout === 'default');
+      expect(readerModeDrawn({ ...FACTS, layout, live: layout, rule: 'default-only' }), `drawn under default-only in ${layout}`)
+        .toBe(layout === 'default');
+      expect(readerModeLayoutNote({ layout, rule: 'remount' }), `remount in ${layout}`).toBeNull();
+      expect(readerModeLayoutNote({ layout, rule: 'default-only' }), `default-only in ${layout}`)
+        .toBe(layout === 'default' ? null : 'Reader mode reads in the default layout. Choose it here to use reader mode.');
+    }
+    expect(READER_LAYOUT_TEXT.note).toBe('Reader mode reads in the default layout. Choose it here to use reader mode.');
+    // The other inputs still refuse, in the default layout and under either rule.
+    for (const rule of ['remount', 'default-only'] as const) {
+      expect(readerModeOffered({ ...FACTS, layout: 'default', live: 'default', rule, frameReady: false })).toBe(false);
+      expect(readerModeOffered({ ...FACTS, layout: 'default', live: 'default', rule, plainView: true })).toBe(false);
+      expect(readerModeOffered({ ...FACTS, layout: 'default', live: 'default', rule, modalMounted: true })).toBe(false);
+      expect(readerModeOffered({ ...FACTS, layout: 'default', live: 'default', rule, figureOpen: true })).toBe(false);
+      expect(readerModeOffered({ ...FACTS, layout: 'default', live: 'default', rule, exitLanding: true })).toBe(false);
+    }
+    // The default layout under the shipped rule is offered, as it always was.
+    expect(readerModeOffered({ ...FACTS, ...DEFAULT_LAYOUT })).toBe(true);
+  });
+
+  // Review 4233 F2: reader mode reads only when the layout asked for AND the layout of the frame that stands both allow it.
+  it('readable: both the requested layout and the live one must allow reader mode (review 4233 F2)', () => {
+    // X6.F2a: a rule that reads only the requested layout reds on the `requested: default, live: other` rows, one that reads only the
+    // live layout on the `requested: other, live: default` rows.
+    for (const requested of READER_LAYOUTS) {
+      for (const live of READER_LAYOUTS) {
+        expect(readerLayoutReadable({ requested, live, rule: 'remount' }), `remount, asked ${requested}, standing ${live}`).toBe(true);
+        expect(readerLayoutReadable({ requested, live, rule: 'default-only' }), `default-only, asked ${requested}, standing ${live}`)
+          .toBe(requested === 'default' && live === 'default');
+      }
+    }
+  });
+
+  it('offered and drawn: read the live layout as well as the requested one, under default-only (review 4233 F2)', () => {
+    for (const layout of READER_LAYOUTS) {
+      for (const live of READER_LAYOUTS) {
+        const both = layout === 'default' && live === 'default';
+        expect(readerModeOffered({ ...FACTS, layout, live, rule: 'default-only' }), `offered, asked ${layout}, standing ${live}`).toBe(both);
+        expect(readerModeDrawn({ ...FACTS, layout, live, rule: 'default-only' }), `drawn, asked ${layout}, standing ${live}`).toBe(both);
+        expect(readerModeOffered({ ...FACTS, layout, live, rule: 'remount' }), `remount offers every pair (${layout}, ${live})`).toBe(true);
+      }
+    }
+    // The other facts refuse as they did, in the one pair that is readable.
+    expect(readerModeOffered({ ...FACTS, layout: 'default', live: 'default', rule: 'default-only', frameReady: false })).toBe(false);
+  });
+
+  // The shipped behaviour, against the real constant (the coordinator's ruling of 2026-11-28; the cases above pin each rule by hand).
+  it('offered: with the shipped rule, reader mode is offered in default and in no other layout', () => {
+    expect(READER_LAYOUT_RULE, 'the shipped rule').toBe('default-only');
+    for (const layout of READER_LAYOUTS) {
+      expect(readerModeOffered({ ...FACTS, layout, live: layout, rule: READER_LAYOUT_RULE }), `offered in ${layout}`).toBe(layout === 'default');
+      expect(readerModeDrawn({ ...FACTS, layout, live: layout, rule: READER_LAYOUT_RULE }), `drawn in ${layout}`).toBe(layout === 'default');
+      expect(readerModeLayoutNote({ layout, rule: READER_LAYOUT_RULE }), `the note in ${layout}`)
+        .toBe(layout === 'default' ? null : READER_LAYOUT_TEXT.note);
+    }
   });
 });

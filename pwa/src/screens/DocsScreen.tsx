@@ -7,7 +7,7 @@
 // that parsed, and `DocsBanners` on a page with a listing; so a tree failure keeps the crumbs and a file failure keeps
 // the header and the truth line (spec 4.7's placement, M4.F4). Its stylesheet is docs/docs.css (spec 4.14), which
 // also holds the fleet header's Docs door: this static import, through app.tsx's, puts it in the main stylesheet.
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import {
   DOCS_PAGE_PREFIX, docsPageUrl, docsResolvedRefLocation, isDocsFolderLocation, parseDocsPage, parseDocsRef,
   type DocPin, type DocsPageLocation, type DocsProjectsResponse, type DocsRefSpec, type DocsTreeOk,
@@ -30,10 +30,15 @@ import { FolderPage } from '../docs/FolderPages';
 import { createFetchQueue } from '../docs/fetchQueue';
 import { createExportAssets } from '../docs/export/exportAssets';
 import { ExportBodyContext, type ExportBody } from '../docs/exportBody';
+import { PrintSourceContext, type PrintSource } from '../docs/print/printSource';
+import type { PrintRender } from '../docs/print/preparePrint';
+import { PrintControlContext, usePrint } from '../docs/print/usePrint';
 import { ReaderBarContext, type ReaderBar, type ReaderBarSlot } from '../docs/readerBar';
 import { readerChromeFor } from '../docs/reader/policy';
 import { docsRetryPlan, type DocsAnswer, type DocsLoaders, type DocsNotOk } from '../docs/failures';
 import { docsDefaultBranchFallback, docsLocation } from '../docs/docsLinks';
+import { pageAfterVariantEnded } from '../docs/docsLinkBase';
+import { onReaderLayout, readerLayoutChosenAt } from '../docs/reader/layoutPref';
 import { folderIndexSlot, type DocsFolderLoaders, type FolderIndexSlot } from '../docs/folderPage';
 import {
   DOCS_HEAD_TEXT, DOCS_PAGE_INVALID_SENTENCE, DOCS_VIEW_TEXT, failureSentence, fillSentence, slotSentence,
@@ -64,6 +69,11 @@ const DEFAULT_READER: ReaderDeps = {
   images: loadReaderImages,
   history: api.docs,
 };
+
+/** The render job Print asks for its trees when the screen has no reader deps (no `Worker` here, or a caller that chose none): the
+ *  render job is never asked (the screen's pin `reader-frame.test.tsx`: no reader, no `docsRunner.render`), and the page prints as its
+ *  plain text under the worker-unavailable sentence. */
+const DEFAULT_PRINT_RENDER: PrintRender = () => Promise.resolve({ kind: 'worker-unavailable' });
 
 /** The index's answer this visit. `null` has one meaning: no index request has been made in this visit yet. */
 type IndexSlot = { s: 'loading' } | { s: 'ok'; answer: DocsProjectsResponse } | DocsNotOk;
@@ -188,7 +198,18 @@ export function DocsScreen(p: {
   // An outside folder's page (X2 P2.4) is no project page: it has its own head and reads through the folder loaders, so
   // the visit, the banners and `DocsHead` see `null` there, exactly as they do for a page that did not parse.
   const folderPage = parsed.ok && isDocsFolderLocation(parsed.loc) ? parsed.loc : null;
-  const page = parsed.ok && !isDocsFolderLocation(parsed.loc) ? parsed.loc : null;
+  const parsedPage = parsed.ok && !isDocsFolderLocation(parsed.loc) ? parsed.loc : null;
+  // The page every view is handed (X2 P5.1, I-2). A `?variant=` names the layout of one visit, and a Layout choice (the row, the
+  // palette) ends it for the rest of that page without moving the address: the one fact "a choice ended the variant at this address"
+  // is `layoutPref.ts`'s, and the page is derived from it here, once, so the head's links, the banners', the doc links and Print's all
+  // follow from it and none reads the raw address. The screen is told of a choice to draw it again; the canonical redirect below
+  // still reads the parsed address, which keeps its variant.
+  const [, heardChoice] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => onReaderLayout(() => heardChoice()), []);
+  const endedAt = readerLayoutChosenAt();
+  const page = useMemo(
+    () => (parsedPage === null ? null : pageAfterVariantEnded(parsedPage, here, endedAt)), [parsedPage, here, endedAt],
+  );
   const visit = useDocsVisit(page, loaders);
 
   // The image queue and the drafted-asset count, one each per visit, stable across renders (DocsAssetContext).
@@ -205,6 +226,9 @@ export function DocsScreen(p: {
   // (refinement (a)). The image registry is `exportAssets`, above, in the images' context.
   const [exportBody, setExportBody] = useState<ExportBody | null>(null);
   const [pageStore, setPageStore] = useState<HighlightStore | null>(null);
+  // Print (X2 P6.1 Step 1): what the leaf's body shows, for print (`docs/print/printSource.ts`, as Export's body above), and the
+  // control the head's Print row reads (`usePrint`, below, once the tree is known).
+  const [printSource, setPrintSource] = useState<PrintSource | null>(null);
   const [plainAt, setPlainAt] = useState<string | null>(null);
   // The one bar (the library 1.1 take-up plan, refinement (i)): a frame mounted at the compact width is on ccrc's bar,
   // and once it is ready its handle comes back here for the head. A width change moves the next mount, never this one.
@@ -321,6 +345,8 @@ export function DocsScreen(p: {
 
   // Every redirect is a replace (M4.R4): canonicalisation, the slash the tree decides, the owner of a worktree.
   const tree = treeOf(visit.tree);
+  const printRender = useMemo<PrintRender>(() => (reader === null ? DEFAULT_PRINT_RENDER : (src, o) => reader.render(src, o)), [reader]);
+  const printControl = usePrint({ source: printSource, page, tree, visit, render: printRender, assets: exportAssets, loaders });
   // Fetch from origin on a page with no listing has no chip to show it: its state is said under the button, and a
   // `soon` wait counts down on the clock.
   const soon = soonUntil(visit.freshness);
@@ -425,23 +451,27 @@ export function DocsScreen(p: {
       <ReaderModeContext value={readerMode.value}>
         <div className="docs-screen" data-draft-assets={draftAssets}>
           {page !== null && (
-            <DocsHead
-              page={page} visit={visit} tree={tree} leafImage={leafImage} exportBody={exportBody} pageStore={pageStore}
-              exportAssets={exportAssets} plainView={plainAt === here} onPlainView={() => setPlainAt(here)}
-              readerBar={readerBar}
-            />
+            <PrintControlContext value={printControl}>
+              <DocsHead
+                page={page} visit={visit} tree={tree} leafImage={leafImage} exportBody={exportBody} pageStore={pageStore}
+                exportAssets={exportAssets} plainView={plainAt === here} onPlainView={() => setPlainAt(here)}
+                readerBar={readerBar}
+              />
+            </PrintControlContext>
           )}
           {note?.at === here && <p className="docs-note docs-redirect-note" role="status">{note.text}</p>}
           {page !== null && page.kind !== 'index' && tree !== null && (
             <DocsBanners page={page} tree={tree} file={visit.file} draftAssets={draftAssets} onRelist={visit.retryTree} />
           )}
           <ExportBodyContext value={setExportBody}>
-            <ReaderBarContext value={barSlot}>
-              <HighlighterContext value={withPublish}>
-                {/* Always, in every view, with no key: adding the container remounts nothing (spec 4.1). */}
-                <DocsReading reading={readerMode.container}>{body}</DocsReading>
-              </HighlighterContext>
-            </ReaderBarContext>
+            <PrintSourceContext value={setPrintSource}>
+              <ReaderBarContext value={barSlot}>
+                <HighlighterContext value={withPublish}>
+                  {/* Always, in every view, with no key: adding the container remounts nothing (spec 4.1). */}
+                  <DocsReading reading={readerMode.container}>{body}</DocsReading>
+                </HighlighterContext>
+              </ReaderBarContext>
+            </PrintSourceContext>
           </ExportBodyContext>
         </div>
       </ReaderModeContext>

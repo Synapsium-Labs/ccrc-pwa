@@ -155,6 +155,7 @@ const READ_DOOR_MAP = {
   sequence: "the sequence cursor's read",
   chat: "the operator's read of the Overlord's chat thread",
   'chat-history': "the operator's read of one page of an earlier generation",
+  'open-request': "the open door's citation read: a message's state, time and hash match, never its text (W2)",
 } as const;   // W4 adds model, feed
 export type ReadDoor = keyof typeof READ_DOOR_MAP;
 export const READ_DOORS = Object.keys(READ_DOOR_MAP) as ReadDoor[];
@@ -224,4 +225,152 @@ export interface OperatorMessageRow {
   /** Sent under the chat's off-the-record toggle (§9.4 rule 9): still recorded and answered, but no feed learns from it. A row
    *  written before the column reads false. */
   readonly offRecord: boolean;
+}
+
+// ── The Overlord's replies (Overlord W1 chat, PR B; plan `w1-chat.md` Task 5, operator item 327) ───────────────────────────
+// A reply is the text of one main-thread turn of the designated session, recorded in the private store when the turn ends (slug
+// `a-reply-is-a-turns-text`). It lives in its own table, `overlord_replies`, never among the operator's messages, so no reader of
+// the operator's words reads a reply as theirs (slug `replies-are-their-own-table`). A reply is the Overlord's words about the
+// operator's affairs: no log line, error detail, refusal answer or ledger line names its text.
+
+/** The hook's transcript tail read for one turn's reply, in bytes (the session hook carries a copy, held equal by its test). */
+export const REPLY_READ_MAX_BYTES = 4 * 1024 * 1024;
+/** A reply report's text bound, in UTF-8 bytes: the hook cuts at a code point and says `truncated`; the door refuses past it. The
+ *  store then keeps at most `MESSAGE_TEXT_MAX_BYTES`, cut with the one mark (`capMessageText`). */
+export const REPLY_REPORT_MAX_BYTES = 65_536;
+/** How many unsent reply reports the hook's spool keeps; past it the oldest is dropped and counted (`droppedBefore`). */
+export const REPLY_SPOOL_MAX = 8;
+/** How many message ids a reply report names (`answers`, the ids the turn's own prompt rows name): past it the hook sends the newest
+ *  this many with `answersCut`, and that reply is off the record (call 1953). ccd/lib/transcript.jq's `reply_answers_max` is a copy,
+ *  held equal by ccd-transcript-turn-reply.test.ts. */
+export const REPLY_ANSWERS_MAX = 64;
+/** THE STORE'S CAP IS BELOW THE REPORT'S BOUND, and must stay so (review 4173's cut-before-the-mask point, call 1952): the hook cuts a
+ *  reply at REPLY_REPORT_MAX_BYTES BEFORE the server masks it, so a secret straddling that cut could leave a fragment the shape masks
+ *  miss; the store keeps only the first MESSAGE_TEXT_MAX_BYTES of the masked text, so that end never reaches the record.
+ *  operator-model-replies.test.ts asserts it true and continuity-report-route.test.ts routes a straddling secret through the door. */
+export const REPLY_STORE_CAP_BELOW_REPORT_BOUND: boolean = MESSAGE_TEXT_MAX_BYTES < REPLY_REPORT_MAX_BYTES;
+
+/** One recorded reply as the chat reads it. `entryUuid` is the turn's last assistant entry, the key the live transcript merges on. */
+export interface OverlordReplyRow {
+  readonly id: number;
+  /** The server's clock at the record. */
+  readonly at: number;
+  /** The hook's clock at the turn's end. */
+  readonly turnAt: number;
+  readonly term: number;
+  readonly entryUuid: string;
+  /** Masked on the way in, then cut with the mark. */
+  readonly text: string;
+  readonly cut: boolean;
+  readonly sha256: string;
+  /** The newest verified message id the turn's own prompts named, else the newest this session picked up since its previous reply,
+   *  or null (`replyLinks`). */
+  readonly inReplyTo: number | null;
+  /** True when any message the turn may answer was sent off the record (§9.4 rule 9), or what it answers could not be decided
+   *  exactly: the reply is off the record too (`replyLinks`). */
+  readonly offRecord: boolean;
+  /** The `entryUuid` of this session's previous recorded reply: the key row its turn begins after (`replyTurnStart`'s `bound`,
+   *  review 4237 F3). Absent when there is none, or from a server below fix round 2: the console then bounds the turn by its newest
+   *  opening row, as the hook does with no key. */
+  readonly previousEntryUuid?: string;
+}
+
+// ── THE TURN A REPLY SPANS (review 4237 F3): one definition, the hook's and the console's ──────────────────────────────────
+// The hook's reader (ccd/lib/transcript.jq, `tr_turn`) and the console's walk (pwa/src/overlord/chatWords.ts, `liveTurnText`) bound a
+// reply's turn by the same three rules, so a reply is drawn once and no live text is dropped that no recorded reply holds:
+//   1. THE KEY ROW BOUND: when the previous reply's key row stands before this reply's key row, the turn begins right after it.
+//   2. Failing that, the turn begins right after the newest row before the key that OPENS a turn: a user prompt, `replyTurnOpens`.
+//   3. Failing that, the turn began before the rows held (the window or the list began inside it): it begins at their start.
+// What does NOT end a turn, nor open one: a background-task notice, a typed command's echo, an interruption notice, a message
+// absorbed mid-turn, a tool call or its result, a divider. Under rule 1 a prompt between the bound and the key does not either.
+// The turn's text is its assistant text rows after the start, up to and including the key row. ccd-transcript-turn-reply.test.ts holds
+// the library and the console to this over one table of transcript rows.
+
+/** Whether a user row's text OPENS a turn: the transcript library's `prompttext`, rule for rule, held equal to it by
+ *  ccd-transcript-turn-reply.test.ts. A pasted block opens one; empty text, a slash command's echo (`<command-name>…</command-name>` on
+ *  one line), an interruption notice and a leading tag (`<task-notification>`, `<local-command-stdout>`, …) do not; a bash-input
+ *  block does; any other text does. Whitespace is the library's own set (`jsws`). Every character a rule tests is in the Basic
+ *  Multilingual Plane, so reading UTF-16 code units answers as the library's code points do (a surrogate is never whitespace, a
+ *  name character, `<` or `>`). */
+export function replyTurnOpens(text: string): boolean {
+  if (text.includes('<pasted_content id="')) return true;
+  const ws = (c: number): boolean => c === 9 || c === 10 || c === 11 || c === 12 || c === 13 || c === 32 || c === 160 || c === 5760
+    || (c >= 8192 && c <= 8202) || c === 8232 || c === 8233 || c === 8239 || c === 8287 || c === 12288 || c === 65279;
+  let a = 0;
+  let b = text.length - 1;
+  while (a <= b && ws(text.charCodeAt(a))) a += 1;
+  while (b >= a && ws(text.charCodeAt(b))) b -= 1;
+  if (a > b) return false;
+  const n = text.slice(a, b + 1);
+  const cmd = n.split('<command-name>');
+  for (let i = 1; i < cmd.length; i += 1) {
+    const rest = cmd.slice(i).join('<command-name>').split('\r')[0]!.split(' ')[0]!.split(' ')[0]!;
+    if (rest.includes('</command-name>')) return false;
+  }
+  const bash = n.split('<bash-input>');
+  if (bash.length > 1 && bash.slice(1).join('<bash-input>').includes('</bash-input>')) return true;
+  const interrupted = '[Request interrupted by user';
+  if (n.startsWith(interrupted) && n.slice(interrupted.length).includes(']')) return false;
+  if (n.length > 2 && n.charCodeAt(0) === 60 && n.charCodeAt(1) >= 97 && n.charCodeAt(1) <= 122) {
+    const name = (x: number): boolean => (x >= 48 && x <= 57) || (x >= 65 && x <= 90) || (x >= 97 && x <= 122) || x === 95 || x === 45;
+    let k = 2;
+    while (k < n.length && name(n.charCodeAt(k))) k += 1;
+    if (k < n.length && (n.charCodeAt(k) === 62 || ws(n.charCodeAt(k)))) return false;
+  }
+  return true;
+}
+
+/** One row of a turn, as `replyTurnStart` reads it: the uuid a reply's key may name (an assistant row's, or a tool call's), or null;
+ *  and whether it opens a turn. */
+export interface ReplyTurnRow { readonly uuid: string | null; readonly opens: boolean }
+
+/** The index of the row the turn of the reply keyed at `key` begins AFTER, or -1 when it begins at the rows' start (total, pure; the
+ *  three rules above). `bound` is the previous reply's key (`previousEntryUuid`), or null when there is none. */
+export function replyTurnStart(rows: readonly ReplyTurnRow[], key: number, bound: string | null): number {
+  if (bound !== null) for (let i = key - 1; i >= 0; i -= 1) if (rows[i]!.uuid === bound) return i;
+  for (let i = key - 1; i >= 0; i -= 1) if (rows[i]!.opens) return i;
+  return -1;
+}
+
+/** A message id the turn's own prompt rows name, as the store verified it (call 1953 condition 1): `on` or `off` for a message that
+ *  exists, is this session's and can be read, by its off-the-record fact; `unverified` for any id that fails one of the three. */
+export interface ReplyNamedMessage { readonly id: number; readonly verdict: 'on' | 'off' | 'unverified' }
+
+/** The session's previous reply, as the store measured it from its own rows (review 4237 F1): its off-the-record fact, none (no
+ *  earlier reply of this session), or unread (the row could not be read, or its fact reads neither 0 nor 1). */
+export type ReplyPreviousRecord =
+  | { readonly kind: 'measured'; readonly offRecord: boolean }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'unread' };
+
+/** What a reply links to (total, pure; review 4173 F2, call 1953). A MISTAKE FALLS TOWARD OFF THE RECORD: where what a reply answers
+ *  cannot be decided exactly, it is never made more public than the most private message it may answer.
+ *  - `named`: the ids the turn's own prompt rows name, verified. They say what was answered.
+ *  - `window`: this session's messages picked up (the server's clock) after its previous recorded reply and at or before this record.
+ *    It only WIDENS off the record, and links only when no named id is verified.
+ *  - `cut`: the hook named more than REPLY_ANSWERS_MAX ids and sent the newest, or could not read a row that may name one.
+ *  - `previous`: the session's previous reply. A turn no prompt opens (a task notice, a typed command, a resume at idle) names no
+ *    message, and its window misses what the turn before it answered, though it may carry that work (review 4237 F1, call 2071,
+ *    amending call 1953's condition 2). So when nothing is named and the window is empty, the reply takes the previous reply's
+ *    record state: off the record before is off the record now, and an unread one falls off the record; on the record before, or
+ *    no earlier reply, is on the record with no link.
+ *  `offRecord` is true when the cut stands, or any named id is off the record or unverified, or any window message is off the record,
+ *  or (nothing named, an empty window) the previous reply is off the record or unread. `inReplyTo` is the newest VERIFIED named id,
+ *  else the window's newest, else null: an unverified id is never written as what the reply answers, and the previous reply's
+ *  state never links. */
+export function replyLinks(named: readonly ReplyNamedMessage[], window: readonly { readonly id: number; readonly offRecord: boolean }[],
+  cut: boolean, previous: ReplyPreviousRecord): { readonly inReplyTo: number | null; readonly offRecord: boolean } {
+  let verified: number | null = null;
+  let windowNewest: number | null = null;
+  let offRecord = cut;
+  for (const m of named) {
+    if (m.verdict !== 'on') offRecord = true;
+    if (m.verdict !== 'unverified' && (verified === null || m.id > verified)) verified = m.id;
+  }
+  for (const m of window) {
+    if (m.offRecord) offRecord = true;
+    if (windowNewest === null || m.id > windowNewest) windowNewest = m.id;
+  }
+  if (named.length === 0 && window.length === 0 && previous.kind !== 'none' && (previous.kind === 'unread' || previous.offRecord)) offRecord = true;
+  return { inReplyTo: verified ?? windowNewest, offRecord };
 }
