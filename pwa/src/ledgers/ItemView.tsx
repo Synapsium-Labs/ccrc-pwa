@@ -48,7 +48,6 @@ import {
   type SecretSaveAnswer, type SecretUnmasked, SECRET_TAIL_MIN,
 } from '../../../shared/ledgers';
 import type { AuthStatus, FleetSession, RunSummary } from '../../../shared/api';
-import { itemPlainText } from '../../../shared/itemText';
 import type { MapCounts, MapEntry, MigrationView } from '../../../shared/plan';
 import type { ProgHue } from '../fleet/programmeBoxes';
 import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
@@ -530,10 +529,7 @@ function Panel({ item, programmeLive, onTick, onDismiss, saveSecret = saveItemSe
           {rec !== null && (
             <section className="wi-why-rec" aria-label={RECOMMENDED_WHY_HEADING}>
               <h3 className="wi-h">{RECOMMENDED_WHY_HEADING}</h3>
-              <div className={cn('wi-text', PROSE)}><ItemMarkdown text={rec.why} links={links} /></div>
-              {/* The choices' description is the reasons' plain words (wave 200, review 4219 F7): the Markdown above would bring
-                  a fenced command's bar (its language and Copy) and its marks into what a screen reader hears beside them. */}
-              <span id={whyId} className="sr-only">{itemPlainText(rec.why)}</span>
+              <div id={whyId} className={cn('wi-text', PROSE)}><ItemMarkdown text={rec.why} links={links} /></div>
             </section>
           )}
           <RadioFieldset legend="Your decision" name={`item-${item.id}`} optionClassName="wi-opt"

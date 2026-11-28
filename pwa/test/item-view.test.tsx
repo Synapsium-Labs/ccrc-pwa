@@ -432,18 +432,19 @@ describe('the recommendation on a decide item (plan PL9; spec §3.2, D24)', () =
     expect(screen.queryByRole('region', { name: 'Why it is recommended' })).toBeNull();
   });
 
-  // Wave 200 (review 4219 F7): the reasons are Markdown on screen, but the choices' description is their plain words, so a
-  // fenced command's bar (its language and Copy) never reaches it and its marks never do.
-  it('the choices\' description is the reasons as plain words: no copy bar and no marks from a fenced command', () => {
-    const why = 'Run this first:\n\n```bash\nccrc doctor\n```\n\nIt is **quick**.';
-    show(decide({ recommendedWhy: why }));
+  // Wave 200, fix round 1 (review 4292 F3): the choices are described by the reasons as drawn, with the page's link rule, so
+  // the description names the address a link opens, never words that name another. (A fenced block's bar words also reach
+  // it: review 4219 F7, a stated limit whose cure belongs to the renderer.)
+  it('the choices\' description is the drawn reasons: a link whose words are another address reads the address it opens', () => {
+    show(decide({ recommendedWhy: 'Read [https://good.example/a](https://evil.example/x) first.' }));
     const group = screen.getByRole('group', { name: 'Your decision' });
     const described = document.getElementById(group.getAttribute('aria-describedby') ?? '');
-    expect(described?.textContent).toBe('Run this first: ccrc doctor It is quick.');
-    // The reasons on screen keep their block and its Copy.
     const region = screen.getByRole('region', { name: 'Why it is recommended' });
-    expect(within(region).getByRole('button', { name: /Copy/ })).toBeTruthy();
-    expect(region.contains(described)).toBe(true);
+    const link = within(region).getByRole('link');
+    expect(link.getAttribute('href')).toBe('https://evil.example/x');
+    expect(described?.contains(link)).toBe(true);
+    expect(described?.textContent).toBe('Read https://evil.example/x first.');
+    expect(described?.textContent).not.toContain('good.example');
   });
 
   it('a long reason and six options all draw, the mark on the sixth', () => {
