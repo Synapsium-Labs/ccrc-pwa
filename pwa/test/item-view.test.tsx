@@ -843,6 +843,11 @@ describe('wave 186 fix round 1 (review 4189): links, options, steps', () => {
     expect(steps()).toEqual(['Open the shell.', '2. Run the check', 'Then 3. stays']);
   });
 
+  it('fix round 3, U2: a one-step list is left as written, an inline enumeration included', () => {
+    show(itemView({ how: ['1) the server, 2) the agent must both run'] }));
+    expect(steps()).toEqual(['1) the server, 2) the agent must both run']);
+  });
+
   it('A8: the fold\'s list is named from the words file', () => {
     show(itemView({ history: [
       { at: NOW - 50 * MIN, act: 'raise' as const, note: null }, { at: NOW - 40 * MIN, act: 'tick' as const, note: null },
@@ -866,9 +871,22 @@ describe('fix round 2: an outside link says where it goes', () => {
       const next = a.nextElementSibling;
       return { words: a.textContent ?? '', href: a.getAttribute('href'), host: next?.classList.contains('wi-link-host') ? (next.textContent ?? '').trim() : null };
     });
-  /** The rule, for one anchor: its words are its own address, or its host follows it. */
-  const holds = (a: { words: string; href: string | null; host: string | null }): boolean =>
-    a.href !== null && (a.words === a.href ? a.host === null : a.host === `(${new URL(a.href).host})`);
+  /** The rule, read off the drawn page for one anchor (fix round 3): it draws no host only when it holds exactly one child, a
+   *  text node, equal to its own href, or to that href less the lone trailing slash of an origin; any other anchor is followed
+   *  by its host element, whose text is the parser's host of the anchor's own href. Written against the DOM, sharing nothing
+   *  with the renderer. */
+  const holds = (a: Element): boolean => {
+    const href = a.getAttribute('href');
+    if (href === null) return false;
+    const next = a.nextElementSibling;
+    const host = next !== null && next.classList.contains('wi-link-host') ? next.textContent : null;
+    const only = a.childNodes.length === 1 && a.firstChild!.nodeType === Node.TEXT_NODE ? a.firstChild!.textContent : null;
+    const own = only !== null && (only === href || (`${only}/` === href && href === `${new URL(href).origin}/`));
+    return own ? host === null : host === ` (${new URL(href).host})`;
+  };
+  const OUTSIDE = '.wi-card .wi-text a[target="_blank"], .wi-card .wi-what a[target="_blank"]';
+  const anchors = (): Element[] => [...document.querySelectorAll(OUTSIDE)];
+  const drawn = (): string => JSON.stringify(anchors().map((a) => `${a.outerHTML}${a.nextElementSibling?.outerHTML ?? ''}`));
 
   const SPELLINGS: ReadonlyArray<readonly [string, string]> = [
     ['words in code', '[`https://good.example/a`](https://evil.example/x)'],
@@ -883,10 +901,9 @@ describe('fix round 2: an outside link says where it goes', () => {
   ];
   it.each(SPELLINGS)('%s: the outside anchor is its own address, or its host follows it', (_name, text) => {
     show(itemView({ why: `Read ${text} first.` }), PROG);
-    const links = outside();
-    expect(links.length, JSON.stringify(links)).toBe(1);
-    expect(links[0]!.href, JSON.stringify(links)).toMatch(/^https:\/\/evil\.example\//);
-    expect(holds(links[0]!), JSON.stringify(links)).toBe(true);
+    expect(anchors(), drawn()).toHaveLength(1);
+    expect(anchors()[0]!.getAttribute('href'), drawn()).toMatch(/^https:\/\/evil\.example\//);
+    expect(holds(anchors()[0]!), drawn()).toBe(true);
   });
 
   it('an ordinary worded link: its words, then its host, outside the anchor and its name', () => {
@@ -923,9 +940,11 @@ describe('fix round 2: an outside link says where it goes', () => {
   });
 
   it('F9: an address with a userinfo part is refused: no anchor, its words stay', () => {
-    show(itemView({ why: '[the repo](https://github.com@evil.example/) and https://user:pw@evil.example/a' }), PROG);
+    // A password alone before the host too (fix round 3, U1), as a written link's address so it reaches the policy, and a
+    // check of the user name alone goes red.
+    show(itemView({ why: '[the repo](https://github.com@evil.example/) and https://user:pw@evil.example/a and [the page](https://:pw@evil.example/a)' }), PROG);
     expect(document.querySelectorAll('.wi-card .wi-text a')).toHaveLength(0);
-    expect(document.querySelector('.wi-card .wi-text')?.textContent).toBe('the repo and https://user:pw@evil.example/a');
+    expect(document.querySelector('.wi-card .wi-text')?.textContent).toBe('the repo and https://user:pw@evil.example/a and the page');
   });
 
   it('the property over a corpus of spellings: every outside anchor drawn is its own address, or its host follows it', () => {
@@ -933,8 +952,44 @@ describe('fix round 2: an outside link says where it goes', () => {
       '[docs/a.md](https://example.com/z)', '[**bold** and `code`](https://example.com/m)', '[![alt words](https://example.com/i.png)](https://example.com/p)',
       '[HTTPS://EXAMPLE.COM/U](https://example.com/U)', '[https://example.com/q.](https://example.com/q)'];
     show(itemView({ why: corpus.join('\n\n') }), PROG);
-    const links = outside();
-    expect(links.length).toBeGreaterThanOrEqual(corpus.length - 1);
-    expect(links.filter((a) => !holds(a)), JSON.stringify(links)).toEqual([]);
+    // One outside anchor per spelling, none lost (fix round 3, U4: the count was slack by one).
+    expect(anchors(), drawn()).toHaveLength(corpus.length);
+    expect(anchors().filter((a) => !holds(a)).map((a) => a.outerHTML), drawn()).toEqual([]);
+  });
+
+  // Fix round 3 of wave 186 (review 4236), the coordinator's rule: the exemption fails closed and is decided on what is drawn.
+  // An outside link draws no host only when what it draws is one plain run of text that is byte for byte the address the
+  // parser serialises from its href, or that less the lone trailing slash of an empty path. Every other one draws its host,
+  // and a host that repeats what the words say is intended. Every address here is invented.
+  const hostAfter = (): (string | null)[] => anchors().map((a) => {
+    const next = a.nextElementSibling;
+    return next !== null && next.classList.contains('wi-link-host') ? next.textContent : null;
+  });
+  const ROUND_3: ReadonlyArray<readonly [string, string, string | null]> = [
+    ['an empty-alt image inside a worded link (the reviewer\'s probe)', '[https://github.co![](m/org/repo)](https://github.co)', ' (github.co)'],
+    ['a backslash before an at sign, bare (the reviewer\'s probe)', 'https://evil.example\\@github.com/x', ' (evil.example)'],
+    ['a backslash before an at sign, as its own words', '[https://evil.example\\@github.com/x](https://evil.example\\@github.com/x)', ' (evil.example)'],
+    ['the address inside code', '[`https://example.com/x`](https://example.com/x)', ' (example.com)'],
+    ['the address inside bold', '[**https://example.com/x**](https://example.com/x)', ' (example.com)'],
+    ['the address as plain words', '[https://example.com/x](https://example.com/x)', null],
+    ['an origin-only address without its trailing slash', '[https://example.com](https://example.com)', null],
+    ['an origin-only address, bare', 'https://example.com', null],
+    ['a mixed-case host (a repeated host, intended)', '[https://Example.com/x](https://Example.com/x)', ' (example.com)'],
+    ['a written default port (a repeated host, intended)', '[https://example.com:443/x](https://example.com:443/x)', ' (example.com)'],
+    ['an image whose alt is its address less a character', '![https://example.com/a](https://example.com/ab)', ' (example.com)'],
+    ['an empty-alt image standing alone draws its address', '![](https://example.com/i.png)', null],
+  ];
+  it.each(ROUND_3)('fix round 3: %s', (_name, text, host) => {
+    show(itemView({ why: `Read ${text} first.` }), PROG);
+    expect(anchors(), drawn()).toHaveLength(1);
+    expect(hostAfter(), drawn()).toEqual([host]);
+    expect(holds(anchors()[0]!), drawn()).toBe(true);
+  });
+
+  it('fix round 3: the property, read off the drawn page, over the F1 corpus and these spellings', () => {
+    const corpus = [...SPELLINGS.map(([, t]) => t), ...ROUND_3.map(([, t]) => t)];
+    show(itemView({ why: corpus.join('\n\n') }), PROG);
+    expect(anchors(), drawn()).toHaveLength(corpus.length);
+    expect(anchors().filter((a) => !holds(a)).map((a) => a.outerHTML), drawn()).toEqual([]);
   });
 });

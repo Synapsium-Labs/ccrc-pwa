@@ -42,16 +42,26 @@ only when `linkRuns` reads its whole address as one link. So item text links exa
 
 It never links a `javascript:` or `http:` address, or a document outside the Docs reader (D27, D28).
 
-An outside link says where it goes (fix round 2, F1, the coordinator's rule). A link the policy accepted that leaves the
-console (an absolute `https` address) and whose words are not exactly its own address draws its words as the link, then the
+An outside link says where it goes (fix round 2, F1, the coordinator's rule; fix round 3 decides it on what is drawn). A
+link the policy accepted that leaves the console (an absolute `https` address) draws what it draws as the link, then the
 destination's host in round brackets as plain secondary text outside the anchor and its name: "the runbook (github.com)".
-The host is the address parser's: lower case, a non-ASCII name encoded, a port only when it is not the default. An image
-drawn as its link follows the same rule with its alt text as the words. A console path, a Docs reader path and an item
+The host is the address parser's: lower case, a non-ASCII name encoded, a port only when it is not the default. It draws no
+host only when both hold:
+1. what the anchor draws is one plain run of text: no image, no element of any kind (code, bold, emphasis, strike);
+2. that text is byte for byte the address the browser opens, as the address parser serialises its href, or that
+   serialisation without the lone trailing slash of an empty path.
+
+The exemption fails closed: an address written one way and opened another (a backslash before an at sign, a mixed-case
+host) is not equal to its serialisation, so it shows the host it opens. An image drawn as its link follows the same rule on
+the words it draws (its alt text, or its address when the alt is empty). A console path, a Docs reader path and an item
 reference stay in the console and show none. No list of look-alike spellings is judged: words can say anything ("Approve in
-the console"), so every such link shows its host. The link step marks an anchor whose words are its own address
-(`TEXT_SELF_ATTR`); the item's anchor (`WithHost`, `markdown.tsx`) draws the host after any other. The transcript and the Docs
-reader do not run it, and the summary projection never carries the host. The policy also refuses an address with a userinfo
-part (`https://github.com@evil.example/`), which reads as one host and opens another (F9).
+the console"), so every such link shows its host. A host that repeats what the words already say (a mixed-case host, a
+default port written out, an address in bold) is never a defect. The item's own anchor and image decide it
+(`drawsItsOwnAddress` and `WithHost`, `markdown.tsx`), from the children and the href they are about to draw, so the decision
+and the drawing cannot disagree; the link step carries no mark for it. The transcript and the Docs reader do not run it, and
+the summary projection never carries the host. As a consequence of the rule, the recommended option's accessible description
+(its why) carries a worded outside link's host; its name, order and act are unchanged (U6). The policy also refuses an
+address with a userinfo part (`https://github.com@evil.example/`), which reads as one host and opens another (F9).
 
 ### Old prose (the guard)
 
@@ -245,6 +255,19 @@ Narrow, as ruled: one rule and five small items, each with its case red first.
 
 The old case "a Markdown link or image links only what plain item text would" now reads its one outside link's host after its
 words. No after picture holds an outside link, so none was re-taken.
+
+## Fix round 3 (review 4236)
+
+One finding and its question (F-A, R-A), as the coordinator ruled them, and three small items. Each case was red first.
+
+| finding | the fix | the case, and what was red |
+|---|---|---|
+| F-A the exemption was decided on words the page does not draw (an empty-alt image inside a worded link) | the host is decided in the item's anchor and image on what they draw (see Links); the link step's self mark is gone, so `hastLinkRuns.ts` is round 1's again | `item-view.test.tsx` "fix round 3: …": the reviewer's probe, the address inside code and inside bold (host), the address as plain words and an origin-only address with and without its slash (none), an empty-alt image standing alone (none), an image whose alt is its address less a character (host) |
+| R-A an address was judged as written | ruled "as resolved": it is compared with the parser's serialisation | the reviewer's backslash-before-an-at-sign probe, bare and as its own words; a mixed-case host and a written default port (the repeated host, intended) |
+| the property | one case reads the drawn page, not the link step, over the F1 corpus and these spellings: every outside anchor holds one text node equal to its href (or that less an origin's slash) or is followed by its host; the count is exact now (U4) | red before; mutants, each red by name: condition 1 dropped (4 cases), condition 2 loosened to as written (5), the slash arm widened to any suffix (2) |
+| U1 | the F9 case adds a password alone before the host, as a written link's address (a bare one is read as a mail address first and never reaches the policy) | red with the check narrowed to the user name |
+| U2 | a one-step list is left as written | "fix round 3, U2": red before, and with the length check removed |
+| U3 | two listed differences more in the parity case: an accepted image with an empty alt, and unequal emphasis runs | both sides pinned |
 
 ## Follow-ups (not this wave)
 

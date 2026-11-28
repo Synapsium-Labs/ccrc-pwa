@@ -78,6 +78,9 @@ const DIFFER: ReadonlyArray<readonly [string, string, string, string]> = [
   ['one\\\ntwo', 'one two', 'one\\ two', 'a line-end backslash is a line break on the page; a summary keeps the backslash'],
   ['[docs/a.md](https://example.com/z)', 'https://example.com/z', 'docs/a.md',
     'the page draws a link whose words are another address as where it opens (round 1, A3); a summary keeps the words'],
+  ['![](https://example.com/i.png)', 'https://example.com/i.png', '',
+    'an accepted image with an empty alt is drawn as its address on the page; a summary gives its alt, which is empty (round 3, U3)'],
+  ['**foo*', '*foo', '**foo*', 'unequal emphasis runs: the page pairs one star and keeps the other as text; a summary keeps both (round 3, U3)'],
 ];
 
 describe('the item page and its summaries read one text alike (F7)', () => {

@@ -184,8 +184,11 @@ export const EARLIER_HISTORY_WORD = 'Earlier history';
 /** The How steps without the numbers they carry themselves, decided for the whole list (fix round 2 of wave 186, F6; round 1's
  *  A1 decided step by step). Only when EVERY step begins with its own sequence number from 1 and a full stop or a bracket
  *  (`1. Open the shell`, `2) Run the check`) is each number dropped, since the list draws it; otherwise every step is left as
- *  written, so an inline enumeration (`1) the server, 2) the agent`) or a step that happens to start with a number keeps it. */
+ *  written, so an inline enumeration (`1) the server, 2) the agent`) or a step that happens to start with a number keeps it.
+ *  A list of one step is always left as written: one step numbering itself from 1 is as likely an enumeration (fix round 3,
+ *  U2). */
 export function stepsWithoutOwnNumbers(steps: readonly string[]): readonly string[] {
+  if (steps.length < 2) return steps;
   const heads = steps.map((step, i) => {
     const m = /^\s*(\d{1,3})[.)]\s+(?=\S)/.exec(step);
     return m !== null && Number(m[1]) === i + 1 ? m[0].length : -1;

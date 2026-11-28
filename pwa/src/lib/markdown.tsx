@@ -43,7 +43,7 @@ import {
 } from './markdownLimits';
 import { keystrokeParts, prescanMarkdown, utf8ByteLength } from './markdownGuard';
 import { ITEM_REMARK_PLUGINS, type ParseOutcome } from './markdownParse';
-import { TEXT_LINK_ATTR, TEXT_SELF_ATTR, linkProseRuns, type TextLinkSplitter } from './hastLinkRuns';
+import { TEXT_LINK_ATTR, linkProseRuns, type TextLinkSplitter } from './hastLinkRuns';
 import { chatRunner, type MarkdownParser } from './markdownRunner';
 import { renderHast, type RenderHastOptions } from './renderHast';
 import { useParsedMarkdown } from './useParsedMarkdown';
@@ -576,16 +576,31 @@ function ItemHeading({ children }: { children?: ReactNode }): ReactNode {
   return <p><strong>{children}</strong></p>;
 }
 
-/** An item link that leaves the console and whose words are not exactly its own address: its words as the link, then the
+/** Whether what a link draws is exactly the address it opens: one plain run of text (no image, no mark such as code or bold,
+ *  nothing else), byte for byte the address parser's serialisation of its href, or that serialisation without the lone
+ *  trailing slash of an empty path (fix round 3 of wave 186, the coordinator's rule). It fails closed: words written one way
+ *  and opened another, a mark around the address, an image inside the link, all draw the host. A host that repeats what the
+ *  words already say (a mixed-case host, a default port written out) is never a defect. */
+function drawsItsOwnAddress(drawn: ReactNode, href: string): boolean {
+  if (typeof drawn !== 'string') return false;
+  let url: URL;
+  try { url = new URL(href); } catch { return false; }
+  const opened = url.href;
+  if (drawn === opened) return true;
+  return url.pathname === '/' && url.search === '' && url.hash === '' && opened.endsWith('/') && drawn === opened.slice(0, -1);
+}
+
+/** An item link that leaves the console and does not draw exactly its own address: what it draws as the link, then the
  *  destination's host in round brackets, as plain text outside the anchor and its name (fix round 2 of wave 186, F1, the
- *  coordinator's rule). Words can say anything (`Approve in the console`, a look-alike address in code or bold, an image's alt
- *  text), so the host is shown for every such link rather than judged from the words. The host is the address parser's (lower
- *  case, a non-ASCII name encoded, a port only when it is not the default). A console path, a Docs reader path and an item
- *  reference stay in the console and show none. An address the parser cannot read is no link: its words stay. */
-function WithHost({ link, href, outside, self, children }: { link: ReactNode; href: string; outside: boolean; self: boolean; children?: ReactNode }): ReactNode {
-  if (!outside || self) return link;
+ *  coordinator's rule; decided on what is drawn since fix round 3). Words can say anything (`Approve in the console`, a
+ *  look-alike address in code or bold, an image's alt text), so the host is shown for every such link rather than judged from
+ *  the words. The host is the address parser's (lower case, a non-ASCII name encoded, a port only when it is not the
+ *  default). A console path, a Docs reader path and an item reference stay in the console and show none. An address the
+ *  parser cannot read is no link: what it would draw stays, as words. */
+function WithHost({ link, href, outside, drawn }: { link: ReactNode; href: string; outside: boolean; drawn: ReactNode }): ReactNode {
+  if (!outside || drawsItsOwnAddress(drawn, href)) return link;
   let host: string;
-  try { host = new URL(href).host; } catch { return <>{children}</>; }
+  try { host = new URL(href).host; } catch { return <>{drawn}</>; }
   // The space before the brackets is the host's own, so a reader that leaves the host out (the summary's parity case) leaves
   // no stray space; the bracketed host wraps as one word.
   return <>{link}<span className="wi-link-host">{` (${host})`}</span></>;
@@ -604,7 +619,7 @@ export const ITEM_COMPONENTS: Components = {
     if (href === undefined || href === '' || (said !== 'external' && said !== 'internal')) return <>{children}</>;
     const target: RefTarget = { href, external: said === 'external' };
     const link = <ChatLink target={target}><InsideLinkContext value>{children}</InsideLinkContext></ChatLink>;
-    return <WithHost link={link} href={href} outside={said === 'external'} self={(rest as Record<string, unknown>)[TEXT_SELF_ATTR] === 'true'}>{children}</WithHost>;
+    return <WithHost link={link} href={href} outside={said === 'external'} drawn={children} />;
   },
   img: function ItemImage({ node: _node, src, alt, ...rest }) {
     const href = typeof src === 'string' && src !== '' ? src : null;
@@ -615,7 +630,7 @@ export const ITEM_COMPONENTS: Components = {
     const said = (rest as Record<string, unknown>)[TEXT_LINK_ATTR];
     if (href === null || insideLink || (said !== 'external' && said !== 'internal')) return words === null ? null : <>{words}</>;
     const link = <ChatLink target={{ href, external: said === 'external' }}>{words}</ChatLink>;
-    return <WithHost link={link} href={href} outside={said === 'external'} self={(rest as Record<string, unknown>)[TEXT_SELF_ATTR] === 'true'}>{words}</WithHost>;
+    return <WithHost link={link} href={href} outside={said === 'external'} drawn={words} />;
   },
   h1: ItemHeading, h2: ItemHeading, h3: ItemHeading, h4: ItemHeading, h5: ItemHeading, h6: ItemHeading,
 };
