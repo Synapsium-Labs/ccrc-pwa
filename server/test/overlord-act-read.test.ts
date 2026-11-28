@@ -57,8 +57,8 @@ const input = (over: Partial<ActWrite> = {}, kind: OverlordActKind = 'relay'): A
     op: { key: opKey(), door: 'relay', callSha256: 'c'.repeat(64), sessionId: 'overlord-a' }, checks: [], journalHighest: null, ...over,
   };
 };
-const write = (db: DatabaseSync, programme: string | null, at: number, over: Partial<ActWrite> = {}): number => {
-  const w = input({ ...over, allow: { ...input().allow, programme } });
+const write = (db: DatabaseSync, programme: string | null, at: number, over: Partial<ActWrite> = {}, kind: OverlordActKind = 'relay'): number => {
+  const w = input({ ...over, allow: { ...input({}, kind).allow, programme } }, kind);
   const r = tx(db, () => writeActInTx(db, journal(), w, at));
   if (!r.ok) throw new Error(`write refused: ${r.error} ${r.detail}`);
   return r.act.id;
@@ -108,7 +108,8 @@ function seedActs(db: DatabaseSync): { a1: number; a2: number; a3: number; b1: n
 /** The real server over a fixture HOME and a store, armed (a login cookie minted) or dark, with one open run. */
 async function rig(armed: boolean) {
   const home = mkTmp('ccrc-act-read-run-');
-  const coord = new CoordStore(freshDb(home));
+  const db = freshDb(home);
+  const coord = new CoordStore(db);
   if (armed) writeFileSync(path.join(home, '.ccrc', 'auth.scrypt'), `${await hashLine('fixture-passphrase', { n: 1024, r: 8, p: 1, keylen: 32 }, 1)}\n`);
   const base = testDeps(home, recorder().run);
   const app = await buildServer({ ...base, cfg: { ...base.cfg, ...(armed ? { authEnabled: true, cookieSecure: false } : {}) }, mailToken: ID_GATE_TOKEN, coord }, new Bus());
@@ -122,7 +123,7 @@ async function rig(armed: boolean) {
     cookie = (Array.isArray(set) ? set[0]! : String(set)).split(';')[0]!;
   }
   const rec = (headers: Record<string, string>) => app.inject({ method: 'GET', url: `/api/runs/${runId}/record`, headers });
-  return { rec, cookie, app };
+  return { rec, cookie, app, db, runId };
 }
 
 describe('GET /api/acts and POST /api/acts/:id/seen', () => {
@@ -220,6 +221,41 @@ describe('GET /api/acts and POST /api/acts/:id/seen', () => {
       expect(res.statusCode).toBe(400);
       expect(res.json()).toMatchObject({ error: 'bad-request' });
     });
+
+  it.each([['the console\'s arm', {}], ['the coordinator\'s arm', TOK]] as const)(
+    '5b. %s: a requests\' owner read that fails answers unmeasured (502), never an empty list (review 4293 F1)', async (_n, headers) => {
+      const d = await door();
+      seedActs(d.db);
+      d.db.exec('DROP TABLE overlord_requests');
+      const res = await getActs(d.app, '?programme=prog-a', headers);
+      expect(res.statusCode).toBe(502);
+      expect(res.json()).toMatchObject({ ok: false, error: 'unmeasured' });
+      expect(res.json()).not.toHaveProperty('acts');
+    });
+
+  it.each([['the console\'s arm', {}], ['the coordinator\'s arm', TOK]] as const)(
+    '5c. %s: the window is the last thirty days, its start included, and an older act is not answered (review 4293 F4)', async (arm, headers) => {
+      const d = await door();
+      const DAY = 86_400_000;
+      const atStart = write(d.db, 'prog-a', NOW - 30 * DAY);
+      write(d.db, 'prog-a', NOW - 30 * DAY - 1);
+      const recent = write(d.db, 'prog-a', NOW - DAY);
+      const body = (await getActs(d.app, '?programme=prog-a', headers)).json() as { acts: Record<string, unknown>[] };
+      expect(body.acts).toHaveLength(2);
+      if (arm === 'the console\'s arm') expect(body.acts.map((a) => a.id)).toEqual([recent, atStart]);
+    });
+
+  it('5d. the read answers at most two hundred rows, newest first: of two hundred and one, the oldest is left out (review 4293 F4)', async () => {
+    const d = await door();
+    // Half an hour apart, oldest first: the act ceiling counts a rolling hour per programme, and all of it is inside the thirty days.
+    const ids = Array.from({ length: 201 }, (_, i) => write(d.db, 'prog-a', NOW - (201 - i) * 1_800_000));
+    const console_ = (await getActs(d.app, '?programme=prog-a')).json() as { acts: Record<string, unknown>[] };
+    expect(console_.acts).toHaveLength(200);
+    expect(console_.acts[0]!.id).toBe(ids[200]);
+    expect(console_.acts[199]!.id).toBe(ids[1]);
+    expect(console_.acts.map((a) => a.id)).not.toContain(ids[0]);
+    expect(((await getActs(d.app, '?programme=prog-a', TOK)).json() as { acts: unknown[] }).acts).toHaveLength(200);
+  });
 
   it('6. Seen: 200 with seenAt set, a second Seen is 200 and keeps the first time', async () => {
     let t = NOW;
@@ -319,6 +355,27 @@ describe('GET /api/runs/:id/record: overlordCalls rides the console arm only', (
     expect(k).not.toHaveProperty('overlordCalls');
     expect(k.calls).toEqual(c.calls);
   });
+
+  it.each([['a dark box', false], ['an armed box', true]] as const)(
+    '8d. %s: the Overlord\'s answers naming the run reach the console, through the real writer, and never the box token (review 4293 F3)',
+    async (_n, armed) => {
+      const { rec, cookie, db, runId } = await rig(armed);
+      const run = [{ kind: 'run' as const, id: String(runId), revision: 0 }];
+      const late = write(db, 'prog-a', AT + 20, { targets: run, summary: `use ${TOKEN} for the push`, why: SENTENCE }, 'answer-ask');
+      const early = write(db, 'prog-a', AT + 10, { targets: run }, 'answer-item');
+      write(db, 'prog-a', AT + 15, { targets: [{ kind: 'run', id: String(runId + 1), revision: 0 }] }, 'answer-item');
+      write(db, 'prog-a', AT + 16, { targets: run }, 'relay');
+      const console_ = await rec(armed ? { cookie } : {});
+      const coordinator = await rec(TOK);
+      expect(console_.statusCode).toBe(200);
+      const calls = (console_.json() as { overlordCalls: Record<string, unknown>[] }).overlordCalls;
+      expect(calls.map((c) => c.id)).toEqual([early, late]);
+      expect(calls[1]!.summary).toContain('for the push');
+      expect(console_.body).not.toContain(TOKEN);
+      expect(coordinator.statusCode).toBe(200);
+      expect(coordinator.json()).not.toHaveProperty('overlordCalls');
+      expect(coordinator.body).not.toContain('for the push');
+    });
 
   it('8c. an armed box with neither credential is refused', async () => {
     const { rec } = await rig(true);

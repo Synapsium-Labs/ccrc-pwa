@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type { MutantSet, SuiteCase } from './mutate.js';
 import {
   actCallClearedAtCases, actIsCallForOperatorCases, actReadArmCases, actReadProjectionCases, actViewOfCases, callsForCases,
-  type CallsForModule, type ViewsModule,
+  overlordCallViewOfCases, type CallsForModule, type ViewsModule,
 } from '../actReadsCases.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -40,6 +40,8 @@ const PROJECTION_SET = views(actReadProjectionCases, [
   { id: 'P8 the state dropped', old: 'state: a.state, term: a.term };', new: 'term: a.term };' },
 ]);
 
+const SETTLED = 'const isSettled = (state: string): boolean => (ACT_SETTLED_STATES as readonly string[]).includes(state);';
+
 const VIEW_SET = views(actViewOfCases, [
   { id: 'V1 the why not masked', old: 'why: mask(a.why), reason: maskOrNull(a.reason),\n    authority', new: 'why: a.why, reason: maskOrNull(a.reason),\n    authority' },
   { id: 'V2 the summary not masked', old: 'summary: mask(a.summary), why: mask(a.why), reason: maskOrNull(a.reason),\n    authority', new: 'summary: a.summary, why: mask(a.why), reason: maskOrNull(a.reason),\n    authority' },
@@ -67,6 +69,8 @@ const OPEN_SET = views(actIsCallForOperatorCases, [
   { id: 'O7 the Seen check dropped', old: 'a.seenAt === null && ', new: '' },
   { id: 'O8 the settled check dropped', old: ' && isSettled(a.state);', new: ';' },
   { id: 'O9 the answer kind check dropped', old: 'isAnswerKind(a.kind) && ', new: '' },
+  { id: 'O10 every state but pending settled', old: SETTLED, new: "const isSettled = (state: string): boolean => state !== 'pending';" },
+  { id: 'O11 effective not settled', old: SETTLED, new: "const isSettled = (state: string): boolean => state === 'done';" },
 ]);
 
 const CLEARED_SET = views(actCallClearedAtCases, [
@@ -79,6 +83,19 @@ const CLEARED_SET = views(actCallClearedAtCases, [
   { id: 'A7 the listed check dropped', old: 'if (!isListedAnswer(a)) return null;\n  const agedAt', new: 'const agedAt' },
   { id: 'A8 no time is a number', old: 'return times.length === 0 ? null : Math.min(...times);', new: 'return Math.min(...times);' },
   { id: 'A9 the window\'s end is the start', old: 'const agedAt = a.at + CALL_SEEN_WINDOW_MS;', new: 'const agedAt = a.at;' },
+  { id: 'A10 every state but pending settled', old: SETTLED, new: "const isSettled = (state: string): boolean => state !== 'pending';" },
+  { id: 'A11 effective not settled', old: SETTLED, new: "const isSettled = (state: string): boolean => state === 'done';" },
+]);
+
+// Review 4293 F2: the Overlord's answers on "Calls made for you" are masked, one mutant per mask (`chosen` has no other mask).
+const CALL_VIEW_SET = views(overlordCallViewOfCases, [
+  { id: 'C1 the summary not masked', old: 'summary: mask(a.summary), why: mask(a.why),\n    chosen', new: 'summary: a.summary, why: mask(a.why),\n    chosen' },
+  { id: 'C2 the why not masked', old: 'summary: mask(a.summary), why: mask(a.why),\n    chosen', new: 'summary: mask(a.summary), why: a.why,\n    chosen' },
+  { id: 'C3 the chosen not masked', old: 'chosen: maskOrNull(a.chosen), state: a.state, seenAt: a.seenAt', new: 'chosen: a.chosen, state: a.state, seenAt: a.seenAt' },
+  { id: 'C4 the clear time always carried', old: '...(clearedAt === null ? {} : { clearedAt }),', new: 'clearedAt: clearedAt as never,' },
+  { id: 'C5 the clear time never carried', old: '...(clearedAt === null ? {} : { clearedAt }),', new: '' },
+  { id: 'C6 the reason rides along', old: '...(clearedAt === null ? {} : { clearedAt }),', new: '...(clearedAt === null ? {} : { clearedAt }), reason: a.reason,' },
+  { id: 'C7 the seen and outcome times swapped', old: 'seenAt: a.seenAt, outcome: a.outcome, outcomeAt: a.outcomeAt, targets', new: 'seenAt: a.outcomeAt, outcome: a.outcome, outcomeAt: a.seenAt, targets' },
 ]);
 
 const calls = (mutants: MutantSet<CallsForModule>['mutants']): MutantSet<CallsForModule> =>
@@ -117,6 +134,8 @@ const CALLS_SET = calls([
   { id: 'F29 the act read reaches back the Seen window only', old: 'now - CALL_SEEN_WINDOW_MS - CLEARED_WINDOW_MS;', new: 'now - CALL_SEEN_WINDOW_MS;' },
   { id: 'F30 a measured read answered as unmeasured', old: "r.kind === 'measured' ? r.value : 'unmeasured'", new: "'unmeasured'" },
   { id: 'F31 the cleared calls never listed', old: 'x.at !== null && x.at > now - CLEARED_WINDOW_MS)\n    .sort((a, b)', new: 'false)\n    .sort((a, b)' },
+  { id: 'F32 the run view\'s answers carry their Seen as a clear time', old: "{ overlordCalls: named.map((a) => overlordCallViewOf(a)) }", new: "{ overlordCalls: named.map((a) => overlordCallViewOf(a, a.seenAt)) }" },
+  { id: 'F33 the run view\'s answers of any target kind but item', old: "t.kind === 'run' && ", new: "t.kind !== 'item' && " },
 ]);
 
 /** One entry per decider, keyed `<path>#<function>`; `mutation-floors.test.ts` spreads it into `MUTANT_SETS`. */
@@ -127,4 +146,5 @@ export const ACT_READS_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${VIEWS_KEY}#actIsCallForOperator`]: OPEN_SET as MutantSet<never>,
   [`${VIEWS_KEY}#actCallClearedAt`]: CLEARED_SET as MutantSet<never>,
   [`${CALLS_KEY}#callsFor`]: CALLS_SET as MutantSet<never>,
+  [`${VIEWS_KEY}#overlordCallViewOf`]: CALL_VIEW_SET as MutantSet<never>,
 };

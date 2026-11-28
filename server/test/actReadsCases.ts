@@ -2,7 +2,7 @@
 // Tasks A3 and A4). Written ONCE here, as suite cases over a module, after `actCases.ts`: a normal suite can run them against the
 // real module, and `sim/actReadsSets.ts` runs them against each textual mutant (the every-run floors of D-8217). The expected
 // values are spelled out here, independently of the modules' own lists and windows (seven days, forty-eight hours).
-// `overlordActViews.ts`: actReadArm, actReadProjection, actViewOf, actIsCallForOperator, actCallClearedAt.
+// `overlordActViews.ts`: actReadArm, actReadProjection, actViewOf, actIsCallForOperator, actCallClearedAt, overlordCallViewOf.
 // `callsFor.ts`: callsFor, with operatorCallRows, operatorActsSince and actsInOf beside it.
 import { expect } from 'vitest';
 import type { CallRow } from '../src/coord/coordCalls.js';
@@ -19,6 +19,12 @@ const CLEARED = 48 * H;     // the cleared window
 const NOW = 1_000 * DAY;
 const SECRET = `ghp_${'aB3'.repeat(12)}`;
 const WORDS = 'please tell the-reviewer that the plan ships on Friday';
+/** Every act state and whether an answer in it is settled, so the operator's group can list it (AR11, review 4293 F5): spelled out
+ *  here, not read from `ACT_SETTLED_STATES`, and held to `ACT_STATES` so a new state must be placed. */
+export const SETTLED_BY_STATE: Readonly<Record<string, boolean>> = {
+  pending: false, done: true, refused: false, unknown: false, staged: false, effective: true, vetoed: false, voided: false,
+  preempted: false, shadow: false,
+};
 
 const actRow = (o: Partial<ActRow> = {}): ActRow => ({
   id: 1, at: NOW - H, kind: 'answer-item', effect: null, class: 'big', effectiveClass: 'big', evidenceClass: 'none',
@@ -153,10 +159,8 @@ export function actIsCallForOperatorCases(m: ViewsModule): Record<string, SuiteC
       expect(open({ class: 'routine', evidenceClass: 'strong' })).toBe(false);
       expect(open({ class: null, evidenceClass: null })).toBe(false);
     },
-    'a done or effective state lists it and any other does not': () => {
-      expect(open({ state: 'done' })).toBe(true);
-      expect(open({ state: 'effective' })).toBe(true);
-      expect(open({ state: 'pending' })).toBe(false);
+    'a done or effective state lists it and any other does not, over every act state': () => {
+      for (const [state, settled] of Object.entries(SETTLED_BY_STATE)) expect(open({ state }), state).toBe(settled);
     },
     'a Seen takes it out': () => { expect(open({ seenAt: NOW - 1 })).toBe(false); expect(open({ seenAt: 0 })).toBe(false); },
     'an outcome takes it out, with or without its time': () => {
@@ -200,6 +204,39 @@ export function actCallClearedAtCases(m: ViewsModule): Record<string, SuiteCase>
       expect(at({ state: 'pending', seenAt: NOW - 1 })).toBeNull();
       expect(at({ class: 'routine', evidenceClass: 'strong', seenAt: NOW - 1 })).toBeNull();
       expect(at({ kind: 'nudge-owner', at: NOW - WINDOW - H })).toBeNull();
+    },
+    'a Seen answer has a clear time in a settled state only, over every act state': () => {
+      for (const [state, settled] of Object.entries(SETTLED_BY_STATE)) expect(at({ state, seenAt: NOW - H }), state).toBe(settled ? NOW - H : null);
+    },
+  };
+}
+
+// ------------------------------------------------------------------------------------------------------- overlordCallViewOf
+
+export function overlordCallViewOfCases(m: ViewsModule): Record<string, SuiteCase> {
+  const w = `${SECRET} ${WORDS}`;
+  const answer = (o: Partial<ActRow> = {}): ActRow => actRow({ id: 21, summary: w, why: w, chosen: w, reason: w, ...o });
+  const masked = (s: string | null | undefined): void => { expect(s).toBeTypeOf('string'); expect(s).not.toContain(SECRET); expect(s).toContain('the-reviewer'); };
+  return {
+    'summary is masked': () => { masked(m.overlordCallViewOf(answer()).summary); },
+    'why is masked': () => { masked(m.overlordCallViewOf(answer()).why); },
+    'chosen is masked': () => { masked(m.overlordCallViewOf(answer()).chosen); },
+    'no text of the row is carried unmasked, and the reason not at all': () => {
+      const s = JSON.stringify(m.overlordCallViewOf(answer(), NOW - H));
+      expect(s).not.toContain(SECRET);
+      expect('reason' in m.overlordCallViewOf(answer())).toBe(false);
+    },
+    'an absent chosen stays null': () => { expect(m.overlordCallViewOf(answer({ chosen: null })).chosen).toBeNull(); },
+    'every other field is carried from its own column, and clearedAt only when given': () => {
+      const a = answer({ at: NOW - 5 * H, kind: 'answer-ask', class: 'routine', evidenceClass: 'none', state: 'effective', seenAt: NOW - 2 * H,
+        outcome: 'kept', outcomeAt: NOW - 3 * H, targets: [{ kind: 'run', id: '9', revision: 1 }] });
+      const open = m.overlordCallViewOf(a);
+      expect({ ...open, summary: '', why: '', chosen: '' }).toEqual({ id: 21, at: NOW - 5 * H, kind: 'answer-ask', class: 'routine',
+        evidenceClass: 'none', summary: '', why: '', chosen: '', state: 'effective', seenAt: NOW - 2 * H, outcome: 'kept', outcomeAt: NOW - 3 * H,
+        targets: [{ kind: 'run', id: '9', revision: 1 }] });
+      expect('clearedAt' in open).toBe(false);
+      expect(m.overlordCallViewOf(a, NOW - H).clearedAt).toBe(NOW - H);
+      expect(m.overlordCallViewOf(a, 0).clearedAt).toBe(0);
     },
   };
 }
@@ -303,6 +340,16 @@ export function callsForCases(m: CallsForModule): Record<string, SuiteCase> {
     },
     'run view: the answer in it need not be open: a Seen one is listed too': () => {
       expect(ids(run(5, [], [actRow({ id: 1, targets: tgt('5'), seenAt: NOW - 1 })]).overlordCalls)).toEqual([1]);
+    },
+    'run view: an answer carries no clear time, Seen or decided (review 4293 F6)': () => {
+      const r = run(5, [], [actRow({ id: 1, targets: tgt('5'), seenAt: NOW - 2 * H }), actRow({ id: 2, targets: tgt('5'), outcome: 'kept', outcomeAt: NOW - H })]);
+      expect(ids(r.overlordCalls)).toEqual([1, 2]);
+      for (const c of r.overlordCalls ?? []) expect('clearedAt' in c).toBe(false);
+    },
+    'run view: only a run target names the run, whatever other kind carries the same id (review 4293 F6)': () => {
+      const kinds = ['programme', 'session', 'request', 'ask', 'item', 'message', 'delivery', 'note'] as const;
+      const acts = kinds.map((kind, i) => actRow({ id: 10 + i, targets: [{ kind, id: '5', revision: 1 }] }));
+      expect(ids(run(5, [], [...acts, actRow({ id: 20, targets: tgt('5') })]).overlordCalls)).toEqual([20]);
     },
     'run view: unmeasured and withheld leave the Overlord key off, and keep the calls': () => {
       const calls = [callRow({ id: 1, runId: 5 })];
