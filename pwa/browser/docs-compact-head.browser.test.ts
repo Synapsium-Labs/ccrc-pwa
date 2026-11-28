@@ -502,6 +502,13 @@ describe('a phone draws the one bar above a ready reader (the take-up plan, refi
       });
       await page.goto(`${server!.origin}/docs/${PROJECT}/${SECTION}/${NAME}`, { waitUntil: 'load' });
       await page.waitForSelector('.docs-head.docs-one-bar', { timeout: 90_000 });
+      // The selector wait and the recorder are two readers of the same change, with no order between them: the recorder
+      // samples on its next animation frame, so it can still lack the one bar when the wait resolves (issue #3754). Wait
+      // for the recorder itself to hold a one-bar sample; past the bound the assertions below say what is missing.
+      await page.waitForFunction(
+        () => (window as unknown as { __swap: { head: string }[] }).__swap.some((s) => s.head === 'one-bar'),
+        undefined, { timeout: 5_000 },
+      ).catch(() => undefined);
       const samples = await page.evaluate(() => (window as unknown as { __swap: { head: string; top: number; formatting: boolean }[] }).__swap);
       console.log(`L11-FIGURE ${skin} 412x915 swap ${JSON.stringify(samples)}`);
       const before = samples.filter((s) => s.head === 'compact').at(-1);
