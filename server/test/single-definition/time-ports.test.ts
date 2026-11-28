@@ -96,6 +96,8 @@ const TIME_PORT_FILES: readonly string[] = [
   // Overlord W2, forecasts B: the health decider and the shared measures take `now` and every range as arguments.
   'server/src/coord/programmeHealth.ts',
   'server/src/coord/programmeMeasures.ts',
+  // Overlord W2, the follow-up: the deciders take the pass's wall time and the boot's as arguments and read no clock.
+  'server/src/coord/followUp.ts',
 ];
 const TIME_PORT_SCOPE = { test: (f: string): boolean => TIME_PORT_FAMILIES.test(f) || TIME_PORT_FILES.includes(f) };
 /** The one file allowed to read the ambient sources: the system adapters. */
