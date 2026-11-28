@@ -246,7 +246,7 @@ export function registerLinkingRoutes(app: FastifyInstance, opts: LinkingRouteOp
     if (!parsed.ok) return refuseConfirm(reply, 'bad-request', { detail: parsed.field });
     const c = parsed.value;
     const g = await gate(req, reply, 'link-team', { sessionId: c.byId, uuid: c.byUuid, uuidField: 'byUuid' });
-    if (g.kind === 'refused') return reply;
+    if (g.kind === 'refused' || g.kind === 'replay') return reply;   // a replay: the runner answered the stored act (W2 act rows A)
     // `others: 'refuse'` on the row: the gate never serves this door in the hook's group.
     if (g.kind !== 'pass') return refuseConfirm(reply, 'unavailable', { detail: 'the gate did not pass the call' });
     const store = opts.coord;

@@ -4905,6 +4905,23 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE programme_modifications ADD COLUMN requestId INTEGER REFERENCES overlord_requests(id);
   CREATE INDEX runs_request ON runs(requestId) WHERE requestId IS NOT NULL;
   `,
+
+  // ── 139: user_version 138 -> 139 ──────────────────────────────────────────
+  // The operation key a witness check was made under (Overlord W2, act rows A part two; plan
+  // `docs/superpowers/plans/2026-11-16-overlord-w2/w2-act-rows.md` question 4, Task A5): `continuity_witness_checks.opKey`, the
+  // call's `x-ccrc-op-key` when it carried a well-formed one, so a used witness spent under the call's own key reads `retried`
+  // and the latch does not count the first. ONE writer, `hookReportStore.ts#recordWitnessCheck`, in the insert it already makes.
+  // NULL = a check made with no key, which is every row written before this entry and every row an older server writes.
+  //
+  // ONE NULLABLE COLUMN ON AN EXISTING TABLE, nothing else (entry 65's shape): an older build opening a file at this entry's
+  // version takes rule 3 (it warns, reads as-is and migrates nothing); its INSERT names its columns and never this one. The slot
+  // is the next free one by position on `main` at ec0c856580; other open pieces build on 139 too, so whoever lands second
+  // renumbers on the coordinator's go. RE-MEASURE the slot before the PR and before merge (it must print 138 before this entry):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE continuity_witness_checks ADD COLUMN opKey TEXT;
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

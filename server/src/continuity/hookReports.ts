@@ -229,9 +229,14 @@ type WitnessMiss = Extract<WitnessVerdict, { kind: 'unwitnessed' }>['why'];
 const newer = (a: Witness, b: Witness): boolean =>
   a.receivedAt > b.receivedAt || (a.receivedAt === b.receivedAt && a.id > b.id);
 
+// THE RETRIED ARM (W2 act rows A, plan question 4; slug a-retried-witness-is-not-unwitnessed): a used witness whose spending
+// check carried this call's own operation key (`usedUnder`, the key each used witness was spent under) is the transport's retry
+// of a call that passed and lost its answer, and reads `retried`, nearer than `used`. A call with no key, or a witness spent under
+// another key or none, reads `used` as before.
 export function witnessVerdict(i: {
   readonly witnesses: Read<readonly Witness[]>; readonly used: Read<ReadonlySet<number>>;
   readonly key: string | null; readonly generationStartedAt: number; readonly now: number;
+  readonly opKey?: string | null; readonly usedUnder?: ReadonlyMap<number, string | null>;
 }): WitnessVerdict {
   if (i.key === null) return { kind: 'unwitnessed', why: 'none' };
   if (!i.witnesses.ok) return { kind: 'unmeasured', why: i.witnesses.detail };
@@ -242,11 +247,15 @@ export function witnessVerdict(i: {
     if (w.agentId !== null) { miss.add('reader-scope'); continue; }
     if (w.receivedAt < i.now - WITNESS_WINDOW_MS) { miss.add('stale'); continue; }
     if (w.receivedAt < i.generationStartedAt) { miss.add('before-generation'); continue; }
-    if (i.used.value.has(w.id)) { miss.add('used'); continue; }
+    if (i.used.value.has(w.id)) {
+      const under = i.usedUnder?.get(w.id) ?? null;
+      miss.add(i.opKey != null && under === i.opKey ? 'retried' : 'used');
+      continue;
+    }
     if (best === null || newer(w, best)) best = w;
   }
   if (best !== null) return { kind: 'witnessed', witnessId: best.id };
-  for (const why of ['used', 'before-generation', 'stale', 'reader-scope'] as const) {
+  for (const why of ['retried', 'used', 'before-generation', 'stale', 'reader-scope'] as const) {
     if (miss.has(why)) return { kind: 'unwitnessed', why };
   }
   return { kind: 'unwitnessed', why: 'none' };
@@ -260,6 +269,21 @@ export const UNWITNESSED_WINDOW_MS = 24 * 3_600_000;
 
 export function unwitnessedLatchDue(i: { readonly count: number; readonly latchStanding: boolean }): boolean {
   return !i.latchStanding && i.count >= UNWITNESSED_LATCH_AT;
+}
+
+/** The unwitnessed checks the latch does not count (W2 act rows A, plan question 4, review 2275 F17): of a session's `retried`
+ *  checks (`rows`, every one the store keeps, oldest first), the FIRST under each operation key is a transport retry and is not
+ *  counted; a second under the same key is counted, as any unwitnessed is. Answers how many of the uncounted ones fall at or after
+ *  `since`, which the store's count subtracts. A row with no key is always counted. */
+export function uncountedRetries(rows: readonly { readonly opKey: string | null; readonly at: number }[], since: number): number {
+  const seen = new Set<string>();
+  let n = 0;
+  for (const r of rows) {
+    if (r.opKey === null || seen.has(r.opKey)) continue;
+    seen.add(r.opKey);
+    if (r.at >= since) n += 1;
+  }
+  return n;
 }
 
 /** Where the count starts: a day before `now`, or the operator's last clear of the latch when that is later (`null`: never cleared). */

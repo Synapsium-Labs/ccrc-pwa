@@ -344,6 +344,12 @@ export const OVERLORD_REFUSALS = {
   'relay-carries-method': 400,
   // The relay: it would deepen a goal conflict the operator has not ruled on (the relay piece). 409.
   'goal-conflict-open': 409,
+  // Every Overlord door that writes an act row, at the gate's step 7k: the call's operation key already names an act of this
+  // session and generation, made by another door, on another target or with another body (act rows A, plan §5). 409.
+  'op-key-reused': 409,
+  // Every Overlord door that writes an act row: another act already holds this act's natural key and is not settled `refused`
+  // (act rows A, the coordinator's ruling on review 2275, F8). 409.
+  'act-key-taken': 409,
 } as const;
 export type OverlordRefusal = keyof typeof OVERLORD_REFUSALS;
 /** The group's words, in its order. */

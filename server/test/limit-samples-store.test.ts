@@ -72,10 +72,12 @@ describe('the migration (the plan\'s F15)', () => {
     const first = openCoordDb(file);
     first.exec("CREATE TABLE kept_fixture (x TEXT); INSERT INTO kept_fixture VALUES ('kept')");
     first.exec('DROP TABLE limit_samples');
-    // Undo the twelve later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
+    // Undo the thirteen later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
     // paste delivery (130), Docs settings (131), the readiness word's two tables (132), the account holds (133), box
-    // frames (134), the request record's three tables (135), the act rows (136), the label queue (137) and the request
-    // ids' three columns and index (138). The reopen replays all thirteen from the version before limit samples.
+    // frames (134), the request record's three tables (135), the act rows (136), the label queue (137), the request
+    // ids' three columns and index (138) and the witness checks' operation key (139). The reopen replays all fourteen from
+    // the version before limit samples.
+    first.exec('ALTER TABLE continuity_witness_checks DROP COLUMN opKey;');
     first.exec('DROP INDEX runs_request; ALTER TABLE runs DROP COLUMN requestId; ALTER TABLE mail DROP COLUMN requestId; ALTER TABLE programme_modifications DROP COLUMN requestId;');
     first.exec('DROP TABLE decision_labels; DROP TABLE label_cards;');
     first.exec('DROP TABLE overlord_acts;');
@@ -91,7 +93,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 13);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 14);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);

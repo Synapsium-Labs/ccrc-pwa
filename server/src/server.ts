@@ -134,7 +134,7 @@ import { NO_OVERLORD_STORE, drainOwedStops, overlordLanePortOf, registerOverlord
 import { NO_WITNESS_YET, ladderConditionInputs, ladderRead, raiseLatch } from './coord/overlordLadderRead.js';
 import { overlordGateRun, overlordReadGate, type OverlordGateDeps } from './coord/overlordGateRun.js';
 import { ACT_CEILING_LATCH } from './coord/overlordActCeiling.js';
-import { actCountPort, ceilingLatchPorts } from './coord/overlordCeilingWiring.js';
+import { actCountPort, ceilingLatchPorts, opKeyPort } from './coord/overlordCeilingWiring.js';
 import { registerOverlordInboxRoutes } from './coord/overlordInboxRoutes.js';
 import { runOverlordRead } from './coord/overlordRead.js';
 import { registerOverlordHistoryRoutes } from './coord/overlordHistoryRoutes.js';
@@ -2352,6 +2352,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     // Step 10's act counts from the act store (W2 act rows A); the ceiling-hit latch through the ladder's one writer, under the
     // caller's actor, unless one stands (W2 act catalogue A). Both producers are composed in `overlordCeilingWiring.ts`.
     actCount: actCountPort(deps.coord),
+    // Step 7k's operation-key lookup from the act store (W2 act rows A part two), composed there too.
+    opKey: opKeyPort(deps.coord),
     ceilingLatch: ceilingLatchPorts({ rows: () => deps.coord?.ladderRows(), warn: (l) => console.warn(l),
       raise: deps.coord === undefined ? undefined : (detail, actor) => raiseLatch({ coord: deps.coord!, journal: deps.overlordAuthority ?? NO_LADDER_AUTHORITY, clock: { wall: () => deps.time.clock.wall() }, entropy: { hex: (n) => deps.time.entropy.hex(n) } }, ACT_CEILING_LATCH, detail, actor) }),
   };

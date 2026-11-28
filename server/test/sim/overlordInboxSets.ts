@@ -523,6 +523,8 @@ const GATE_WORDS: Record<GateWord, true> = {
   'stale-generation': true, unwitnessed: true, unmeasured: true, 'card-unread': true, 'rung-below': true,
   // W2 act catalogue A: step 10's ceiling half.
   'act-ceiling': true,
+  // W2 act rows A part two: step 7k, the operation key (a write door's step; the wake's read gate never reaches it).
+  'op-key-reused': true, 'bad-request': true,
 };
 export const GATE_WORD_LIST = Object.keys(GATE_WORDS) as GateWord[];
 const served = (rows: readonly InboxRow[], behind: InboxBehind = NONE): InboxComposed => ({ kind: 'served', rows, behind });

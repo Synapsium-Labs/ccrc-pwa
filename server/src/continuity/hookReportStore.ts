@@ -10,6 +10,7 @@ import {
   REPORT_KEEP_MS, WITNESS_KEEP_MS, isModelSwitchHow, type HookReport, type ModelSwitchHow,
 } from '../../../shared/continuity-reports.js';
 import type { WitnessRecord } from '../coord/overlordGate.js';
+import { uncountedRetries } from './hookReports.js';
 
 /** A write's answer: the row's value, or why not. Never a throw. */
 export type HookStoreWrite<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: 'write-failed'; readonly detail: string };
@@ -130,11 +131,16 @@ export function modelSwitchesSince(db: DatabaseSync, sessionId: string, since: n
 // spent once: a second use is REFUSED (never a throw, and apart from a write that failed). An `unwitnessed` row carries a null
 // witness id and its reason. The door a check came from and the witness key are not stored: the key is a call digest, and the
 // table has no door column. Reads keep unmeasured apart from none, as every read in this file does.
+// Since W2 act rows A (migration 139) a check also keeps the call's operation key (`opKey`, NULL for a call with none): the key
+// a `used` witness was spent under, or the key of an `unwitnessed` call, so a retry under the same key reads `retried` and the
+// latch's count leaves the first `retried` of each key out (`unwitnessedCountedSince`).
 
 /** One witness check, as the table keeps it. */
 export interface WitnessCheckInput {
   readonly sessionId: string; readonly generationId: number; readonly outcome: WitnessRecord['outcome'];
   readonly witnessId: number | null; readonly why: string | null; readonly at: number;
+  /** The call's well-formed operation key, or null (absent: null). */
+  readonly opKey?: string | null;
 }
 /** `refused`: the witness was already used (the UNIQUE column). `write-failed`: anything else. */
 export type WitnessCheckWrite =
@@ -147,8 +153,8 @@ export function recordWitnessCheck(db: DatabaseSync, c: WitnessCheckInput): Witn
     db.exec('BEGIN IMMEDIATE');
     try {
       db.prepare('DELETE FROM continuity_witness_checks WHERE at < ?').run(c.at - REPORT_KEEP_MS);
-      const res = db.prepare('INSERT INTO continuity_witness_checks (sessionId, generationId, witnessKey, witnessId, outcome, why, at) VALUES (?, ?, NULL, ?, ?, ?, ?)')
-        .run(c.sessionId, c.generationId, c.witnessId, c.outcome, c.why, c.at);
+      const res = db.prepare('INSERT INTO continuity_witness_checks (sessionId, generationId, witnessKey, witnessId, outcome, why, at, opKey) VALUES (?, ?, NULL, ?, ?, ?, ?, ?)')
+        .run(c.sessionId, c.generationId, c.witnessId, c.outcome, c.why, c.at, c.opKey ?? null);
       db.exec('COMMIT');
       return { ok: true, value: { id: Number(res.lastInsertRowid) } };
     } catch (e) {
@@ -170,6 +176,34 @@ export function usedWitnesses(db: DatabaseSync, ids: readonly number[]): HookSto
     const rows = db.prepare(`SELECT witnessId FROM continuity_witness_checks WHERE witnessId IN (${ids.map(() => '?').join(', ')})`)
       .all(...ids) as unknown as { witnessId: number }[];
     return { ok: true, value: new Set(rows.map((r) => r.witnessId)) };
+  } catch (e) {
+    return checksFailed(e);
+  }
+}
+
+/** The operation key each of these used witnesses was spent under (null: spent with no key). An id with no `used` check is
+ *  absent from the map. An empty list is a measured empty map. */
+export function witnessesSpentUnder(db: DatabaseSync, ids: readonly number[]): HookStoreRead<ReadonlyMap<number, string | null>> {
+  if (ids.length === 0) return { ok: true, value: new Map() };
+  try {
+    const rows = db.prepare(`SELECT witnessId, opKey FROM continuity_witness_checks WHERE witnessId IN (${ids.map(() => '?').join(', ')})`)
+      .all(...ids) as unknown as { witnessId: number; opKey: string | null }[];
+    return { ok: true, value: new Map(rows.map((r) => [r.witnessId, typeof r.opKey === 'string' ? r.opKey : null])) };
+  } catch (e) {
+    return checksFailed(e);
+  }
+}
+
+/** The latch's count (W2 act rows A): the session's `unwitnessed` checks at or after `since` (`unwitnessedSince`, its SQL kept),
+ *  less the first `retried` check under each operation key, as `uncountedRetries` (L1) decides over every `retried` check the
+ *  table keeps for the session, oldest first. Zero is a measured count; a failed read of either is unmeasured. */
+export function unwitnessedCountedSince(db: DatabaseSync, sessionId: string, since: number): HookStoreRead<number> {
+  const all = unwitnessedSince(db, sessionId, since);
+  if (!all.ok) return all;
+  try {
+    const retried = db.prepare("SELECT opKey, at FROM continuity_witness_checks WHERE sessionId = ? AND outcome = 'unwitnessed' AND why = 'retried' ORDER BY id")
+      .all(sessionId) as unknown as { opKey: string | null; at: number }[];
+    return { ok: true, value: all.value - uncountedRetries(retried, since) };
   } catch (e) {
     return checksFailed(e);
   }

@@ -137,6 +137,21 @@ export function actByOpKey(db: DatabaseSync, sessionId: string, generationId: nu
   return read(() => { const r = db.prepare(`SELECT ${ANSWER_COLS} FROM overlord_acts WHERE opSessionId = ? AND opGenerationId = ? AND opKey = ?`)
     .get(sessionId, generationId, key) as Record<string, unknown> | undefined; return r === undefined ? null : answerOf(r); });
 }
+/** The same act with the door and the call hash it was stored under, for the gate's step 7k (act rows A part two, Table 3: a
+ *  hit with the same door and hash is a replay, another is `op-key-reused`), or `null`. A stored door or hash that does not read
+ *  as text is a failed read, `unmeasured`, never a mismatch. */
+export function actOpKeyHit(db: DatabaseSync, sessionId: string, generationId: number, key: string):
+  ActRead<{ readonly act: ActAnswer; readonly door: string; readonly callSha256: string } | null> {
+  return read(() => {
+    const r = db.prepare(`SELECT ${ANSWER_COLS}, opDoor, opCallSha256 FROM overlord_acts WHERE opSessionId = ? AND opGenerationId = ? AND opKey = ?`)
+      .get(sessionId, generationId, key) as Record<string, unknown> | undefined;
+    if (r === undefined) return null;
+    const door = str(r.opDoor);
+    const callSha256 = str(r.opCallSha256);
+    if (door === null || callSha256 === null) throw new Error(`overlord_acts row ${String(r.id)}: its stored door or call hash does not read`);
+    return { act: answerOf(r), door, callSha256 };
+  });
+}
 /** The live act holding a natural key (not settled `refused`), or `null`. */
 export function actByNaturalKey(db: DatabaseSync, key: string): ActRead<ActAnswer | null> {
   return read(() => { const r = db.prepare(`SELECT ${ANSWER_COLS} FROM overlord_acts WHERE naturalKey = ? AND state <> 'refused'`)

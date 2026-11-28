@@ -727,7 +727,7 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
     const next = closes ? '' : b['next'];
     if (typeof waitsOn !== 'string' || typeof next !== 'string') return refuseRoute(reply, 'bad-request', { detail: 'waitsOn and next are strings' });
     const g = await gate(req, reply, 'notes-write', { sessionId: id, uuid: b['byUuid'] as string, uuidField: 'byUuid' });
-    if (g.kind === 'refused') return reply;
+    if (g.kind === 'refused' || g.kind === 'replay') return reply;   // a replay: the runner answered the stored act (W2 act rows A)
     const coord = deps.coord;
     if (coord === undefined) return refuseRoute(reply, 'unavailable');
 
@@ -834,7 +834,7 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
       threads.push({ ref, waitsOn: o['waitsOn'], next: o['next'] });
     }
     const g = await gate(req, reply, 'handover', { sessionId: id, uuid: b['byUuid'] as string, uuidField: 'byUuid' });
-    if (g.kind === 'refused') return reply;
+    if (g.kind === 'refused' || g.kind === 'replay') return reply;
     const coord = deps.coord;
     if (coord === undefined) return refuseRoute(reply, 'unavailable');
 
@@ -1302,7 +1302,7 @@ export function registerContinuityRoutes(app: FastifyInstance, deps: ContinuityR
       answers.set(qid, text);
     }
     const g = await gate(req, reply, 'probe-answer', { sessionId: id, uuid: b['byUuid'] as string, uuidField: 'byUuid' });
-    if (g.kind === 'refused') return reply;
+    if (g.kind === 'refused' || g.kind === 'replay') return reply;
     const coord = deps.coord;
     if (coord === undefined) return refuseRoute(reply, 'unavailable');
 
