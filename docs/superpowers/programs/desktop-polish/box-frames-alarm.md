@@ -177,6 +177,16 @@ It says "changed", never "fine".
   added and touching none of its lines.
 - **`framesLane.ts#isCurrentFrames`** takes a narrower type (the four fields it reads), so the standing's text-free rows are
   judged by the same rule; no behaviour change.
+- **Packet 5, the capture owner's yes to four hunks** (its mail of fix round 1, call 2086), which packets 1 to 4 had not
+  spelled out, as review 4238 found:
+  - `framesCapture.ts#fnv1a` exported, its body unchanged; the recipe version's pin stays;
+  - `isCurrentFrames`'s narrower parameter type, above;
+  - the existing `claudeBuildFrames` read moved onto `wholeOf`: the same values, the row's key order changed, accepted;
+  - the frames read wrapper in `routes.ts`.
+- **What can reach the wrapper's log line** (the owner's one condition on the fourth): the build records read (SQL only,
+  no JSON parse), the frames shapes read (SQL, and two parses, the record's and the stored shape's, each swallowing its
+  error) and the decider (pure, over fields the store already parsed). So a thrown message names SQL or a field, never a
+  stored value, and the line keeps its message.
 
 ## 9. The mutation round
 
@@ -291,6 +301,20 @@ memory on most of the longer files. By the coordinator's ruling, the evidence is
   (157 of 157), the two single-definition files that read the shared reducer as text (`docs-l0` and `late-census`), the
   box frame fixtures, the frames transport and the test box frames route, every frames suite, the delivery lane capture,
   the test box pins and the agent's three capture suites.
+- At the third merge head (`86715b41ba`: `main` at `1ca7c235e1` absorbed, the label queue at 137, the column renumbered to
+  138), alone: migration-slots, the limit samples store (8 of 8), the frames lane store, the frames standing route,
+  `run-close-switch` (21 of 21), ledgers-migration, the seven single-definition files that read the schema file as text,
+  and the other readers of it the run reached, all green.
+- At fix round 1 (`7365de3266`, on that merge):
+  - the server's typecheck and the agent's tests-inclusive one exit 0 (the server's tests-inclusive one was killed by the
+    slice's 6G memory cap twice, as review 4238's was, so CI's `typecheck (server)` is its reading);
+  - the public-repo guards with one worker (`topology-clean` 62 of 62, `public-text` 20 of 20);
+  - alone, 72 of 73 files green: every frames suite (shape 38 of 38), the limit samples store, `run-close-switch`,
+    migration-slots, `ci-pipeline` (it reads the shape file as text), `sqlite-file` (18 of 18; it had timed out on three
+    cases at load 12 on the merge head), `secret-mask` (green on its second run after a worker was killed for memory), and
+    all 62 files under `rings` and `single-definition`;
+  - `coord-db`: its count pins at 138 green; the slow delegation-tables cases timed out, two on the first run, then one
+    (the failure-at-any-statement case, 129.9 s on `main` against the same 120 s bound), as below.
 
 **Timeouts `main` shares** (each a vitest `Test timed out`, no assertion failed; no third attempt, by the ruling):
 
