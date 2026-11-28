@@ -170,7 +170,8 @@ review's measured gap, the gate pinned for `tail` only, and M16 the review's sur
 - M10 this Stop's own body sent after a kept one: 1 red (F2);
 - M11 a 403 `stale-uuid` refused for good: 1 red (F3);
 - M12 the hook passes no key to the library: 2 red (F1, the hook's half);
-- M13 the library's key search always misses: the transcript suite 5 red (F1, the library's half);
+- M13 the library's key search always misses: the transcript suite 6 red per jq binary (F1, the library's half; review 4237 A5
+  corrected the count from 5);
 - M15 the receipt watched for a reply with no response row: the receipts suite 1 red (F11);
 - M16 the reply writer's highest read from its own table alone: the replies suite 1 red (F7; it survived the review).
 The console's `mergeLive` set gains M13 (a reply keyed on a tool row not matched) and M14 (the keyed tool row not drawn), each
@@ -246,6 +247,62 @@ been run locally. All four were this change's own, and one commit fixed them:
   `server/src/index.ts` takes main's citations import and keeps the reply boot import beside it; `store.ts` keeps both insertions
   whole. No migration, count line or `shared/api.ts` change came with it; the hook still measures 40 of 40, and nothing may add to
   its counted body this round or the next.
+- **Recorded since** (review 4237 A6): 99eadf5066 names the store's id verification in the run/session census (`NOT_BINDING_SITES`: it
+  reads the message's session, no run); 089651a169 and 6bcc7a528d are tests only and close three code-scanning alerts on this PR's
+  test lines (a spawned `cat` read replaced by the file call; the gate probe's script made a file in its own directory, so no run
+  path reaches the shell), no assertion loosened; review 4173 F6 was a comment fix (an older server answers a `reply` 400, not 409).
+
+## Fix round 2 (review 4237, call 2071)
+
+The one rule, above every item: a mistake falls toward off the record, and a reply is never more public than the most private
+message it may answer.
+
+- **F1, a turn that names nothing** (slug `reply-takes-the-previous-reply-state`, amending call 1953's condition 2): a turn no prompt
+  opens (a background-task notice, a typed command, a resume at idle) names no message, and the server's window misses the message
+  the turn before it answered, so its reply was stored on the record though it may carry that message's work. `replyLinks`, the one
+  pure decider, now takes the session's previous reply as a measured fact (`ReplyPreviousRecord`: measured, none, or unread), which
+  the store reads from its own rows: with nothing named and an empty window, off the record before is off now and an unread one
+  falls off; on the record before, or no earlier reply, is on the record with no link. No column, no migration, and no id carried
+  forward in the hook. One standing case had pinned the old outcome (a third reply after an off-the-record one, on the record); it
+  pins the ruled one now.
+- **F2, a message absorbed mid-turn** (slug `reply-names-absorbed-messages`): Claude Code writes it as a `queued_command` attachment
+  row, never a user row, so the reader never named it. The transcript library reads such a row in the turn as naming its message,
+  exactly as a prompt row does; a row of that shape whose prompt is not a string sends the doubt as the cut flag. Measured on this box
+  over the 40 newest transcripts: 8 mail nudges absorbed against 8,932 prompted, every queued row's prompt a string (3,336 task
+  notices, 2,202 with no origin, 1,551 peers' messages, 445 the pane's), and no transcript here holding an operator-message nudge
+  either way. WHETHER THE PROMPT HOOK FIRES FOR AN ABSORBED MESSAGE COULD NOT BE DECIDED: a hook that prints nothing leaves no record in
+  the transcript, prompted or absorbed, so these files cannot tell; the reply no longer depends on it, since the absorbed row now
+  names its message itself.
+- **F3, one definition of the turn** (slug `reply-turn-one-definition`): the turn's bounds are stated once in
+  `shared/operatorMessages.ts` (`replyTurnStart`, `replyTurnOpens`): after the previous reply's key row, else after the newest row
+  that opens a turn (the library's `prompttext`, rule for rule), else the rows' start; notices, typed commands, interruptions and
+  absorbed messages neither open nor end one. The console's live walk and its earlier-generation walk follow it; each reply row
+  carries `previousEntryUuid`, read by the store from the rows it already holds, so the console bounds a turn by the key the hook
+  bounded it by. `ccd-transcript-turn-reply.test.ts` pins the agreement on every jq: one table for the prompt rule, and the same
+  transcript rows through the library and through the server's parser, the console's builder and its merge.
+- **F4**: a route case posts the cut flag with ids that verify on the record and expects the reply off the record (the reviewer's
+  mutant D2, the flag handed on as false, turns it red).
+- **A1** the hook's and the library's header comments give the body with `answers` and `answersCut`; **A2** the stdout case builds a
+  body on every path it names; **A3** the key file's link refusal on read is pinned; **A4** the merge's second keyed-tool arm has a case
+  and a mutant; **A5** and **A6** are above; **A7**: the store's defences against an off-the-record value other than 0 or 1 (on a
+  named message, in the window, and, since F1, on the previous reply, read `unread`) are unreachable behind the schema's CHECK on both
+  columns, so their mutants are equivalent and nothing pins them; they stay, as the direction a corrupt file would fall.
+- **The growth cap**: no counted line was added to `session-hook.sh` this round (A1 is a comment); the library has no counted cap.
+
+Mutant rows, fix round 2 (each red, each reverted; the floor sets in `sim/`):
+
+| Where | Mutant | Red |
+|---|---|---|
+| `replyLinks` set | L10 the previous reply ignored, L11 an unread one read as on, L12 asked although a message is named, L13 asked although the window holds one | each killed |
+| the store, by hand | the previous reply always read as none | replies 2, route 1 |
+| the route, by hand (the reviewer's D2) | the cut flag handed on as false | route 1 |
+| the library, by hand | absorbed rows not read; the doubt not sent | 2; 1 |
+| `replyTurnStart` set (new) | S1 the bound ignored, S2 the oldest opening row, S3 the oldest bound row, S4 the key row bounds itself | each killed |
+| `replyTurnOpens` set (new) | O1 to O7 (a pasted block, a command's echo, an interruption, a leading tag, a bash block, no trim, no line cut) | each killed |
+| `mergeLive` set | M11 moved to the new loop; M17 the bound ignored, M18 every user row opens, M19 the second keyed-tool arm dropped | each killed |
+| the console, by hand | M17 in the pwa suite, the parity block and the browser cases; M18 in the pwa suite; M19's arm in the pwa suite | 2, 3, 2; 1; 1 |
+| the hook, by hand | the key read's `! -L` dropped (A3) | 1 |
+| the stdout case | one turn reused (A2) | 1 |
 
 ## Known limits
 
@@ -280,6 +337,14 @@ been run locally. All four were this change's own, and one commit fixed them:
   deadline over the read, the jq, every resend and the send (each send also asks the invocation's network budget).
 - `reply-entry-uuid-shape-is-one-harness` (review 4173 F12 c): the door's validator requires a lowercase uuid as the entry key,
   Claude Code's shape (see "What would change for another harness").
+- `reply-turn-console-fallback-reads-absorbed-as-a-prompt` (review 4237 F3): a live user event carries no mark of an absorbed message
+  (`shared/api.ts` is not this PR's to change), so when the console has no previous reply's key in its list (a session's first reply,
+  or a key past the list's start) it takes an absorbed row as opening the turn, where the hook does not. Then the turn's text before
+  that row is drawn beside the reply that also holds it. With the key, which every later reply carries, it never matters.
+- `reply-previous-is-the-previous-recorded` (review 4237 F1, F3): the server's previous reply is the previous RECORDED one. A body the
+  hook dropped (refused for good, or past the spool's bound) leaves the hook's key at its row while the server knows the one before:
+  the record state falls from that earlier reply, and the console bounds the turn after it, so that dropped turn's live text is not
+  drawn either.
 
 ## Older builds
 
@@ -306,10 +371,12 @@ nothing of Claude Code. Two parts know one harness's files, the transcript defin
 `Stop` arm; another harness's adapter sends the same report from its own turn end. Where that does not hold:
 - `entryUuid` must be a lowercase uuid (`hookReportOf`), which is Claude Code's entry key: a harness without one mints a stable uuid
   per turn (slug `reply-entry-uuid-shape-is-one-harness`);
-- `answers` is REQUIRED and may be empty (call 1953 condition 2): the message ids the turn's own prompts name. An adapter that cannot
-  name ids sends `[]` and gets the server's window alone, which only ever makes a reply more private; a turn that answers no message
-  (an empty list and an empty window) is on the record with no link. Past `REPLY_ANSWERS_MAX` it sends the newest with
-  `answersCut: true`, and that reply is off the record;
-- the console's merge matches `entryUuid` against Claude Code's live transcript rows (`buildChatItems`), so another harness's live
-  view needs its own key there, as chat A's note says of the live generation;
+- `answers` is REQUIRED and may be empty (call 1953 condition 2, amended by call 2071): the message ids the turn's own prompts and
+  absorbed messages name. An adapter that cannot name ids sends `[]` and gets the server's window and the previous reply's state
+  alone, which only ever make a reply more private: a turn that names nothing, with an empty window, takes the session's previous
+  reply's record state (off the record before is off now; on the record before, or no earlier reply, is on the record with no link).
+  Past `REPLY_ANSWERS_MAX`, or with a row it could not read, it sends `answersCut: true`, and that reply is off the record;
+- the console's merge matches `entryUuid` against Claude Code's live transcript rows (`buildChatItems`), and bounds the turn after
+  `previousEntryUuid` (`replyTurnStart`), so another harness's live view needs its own key there, as chat A's note says of the live
+  generation;
 - `turnAt` is the hook's clock, as every hook report's `at` is.
