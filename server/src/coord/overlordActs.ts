@@ -14,7 +14,7 @@
 // journal's highest (act journal B), as the request record's `nextRequestId` does.
 import { OVERLORD_ACT_KINDS, OVERLORD_ACT_KIND_LIST, actRow, type CeilingGroup, type OverlordActKind } from '../../../shared/overlord.js';
 import {
-  ACT_STATES, ACT_TARGET_KINDS, ACT_TARGET_REF_KINDS, ACT_MOVERS, actMoveAllowed, isActState,
+  ACT_STATES, ACT_TARGET_KINDS, ACT_TARGET_REF_KINDS, ACT_MOVERS, actMoveAllowed, isActOutcome, isActOutcomeSetWord, isActState,
   type ActAnswer, type ActMover, type ActState, type ActTarget, type ActTargetRef,
 } from '../../../shared/overlordActs.js';
 import type { CeilingVerdict } from './overlordActCeiling.js';
@@ -189,4 +189,6 @@ export const isActKebab = (word: string): boolean =>
   (ACT_STATES as readonly string[]).includes(word) || (ACT_MOVERS as readonly string[]).includes(word)
   || (ACT_TARGET_KINDS as readonly string[]).includes(word) || (ACT_TARGET_REF_KINDS as readonly string[]).includes(word)
   || word === 'start' || Object.hasOwn(ACT_RECORD_KIND_MAP, word) || Object.hasOwn(ACT_WRITE_REFUSAL_MAP, word)
-  || Object.hasOwn(ACT_SETTLE_REFUSAL_MAP, word);
+  || Object.hasOwn(ACT_SETTLE_REFUSAL_MAP, word)
+  // The act reads (A): the outcome words and the outcome writer's answers, L0's.
+  || isActOutcome(word) || isActOutcomeSetWord(word);

@@ -128,6 +128,15 @@ export const ACT_OUTCOMES = Object.keys(ACT_OUTCOME_MAP) as ActOutcome[];
 export function isActOutcome(v: unknown): v is ActOutcome {
   return typeof v === 'string' && Object.hasOwn(ACT_OUTCOME_MAP, v);
 }
+/** What the outcome writer answers (AR1), beside the transaction and read refusals it shares with the act writers. */
+const ACT_OUTCOME_SET_MAP = {
+  set: 'the outcome was written', already: 'an outcome stands; the first outcome stands', unknown: 'no row has the id',
+  'not-settled': 'the act never took effect (not done or effective), so it has no outcome',
+} as const;
+export type ActOutcomeSetWord = keyof typeof ACT_OUTCOME_SET_MAP;
+export function isActOutcomeSetWord(v: unknown): v is ActOutcomeSetWord {
+  return typeof v === 'string' && Object.hasOwn(ACT_OUTCOME_SET_MAP, v);
+}
 /** The states an outcome may be written on (AR1): an act that never took effect has nothing to overturn. W3 widens it for a
  *  `preempted` row's `concurred`. "Calls made for you" lists only these states too (AR11). */
 export const ACT_SETTLED_STATES: readonly ActState[] = ['done', 'effective'];

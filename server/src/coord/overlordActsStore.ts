@@ -23,7 +23,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { ACT_CEILING_WINDOW_MS, OVERLORD_ACT_KINDS, type CeilingGroup, type OverlordActKind, type RungCellWord } from '../../../shared/overlord.js';
 import {
   ACT_LANE_STATES, ACT_SETTLED_STATES, ACT_SUMMARY_MAX, ACT_WHY_MAX, isActTargetRefKind,
-  type ActAnswer, type ActMover, type ActOutcome, type ActTarget, type ActTargetRef,
+  type ActAnswer, type ActMover, type ActOutcome, type ActOutcomeSetWord, type ActTarget, type ActTargetRef,
 } from '../../../shared/overlordActs.js';
 import { ANSWER_ACT_KINDS, type ActRow } from './overlordActViews.js';
 import { requestIdsOwnedBy } from './overlordRequestStore.js';
@@ -378,8 +378,7 @@ export interface ActOutcomeWrite {
   readonly id: number; readonly outcome: ActOutcome; readonly note: string | null;
   readonly actor: { readonly kind: string; readonly subject: string }; readonly opKey: string; readonly at: number;
 }
-export type ActOutcomeSet = 'set' | 'already' | 'unknown' | 'not-settled'
-  | { readonly error: 'not-in-transaction' | 'unmeasured'; readonly detail: string };
+export type ActOutcomeSet = ActOutcomeSetWord | { readonly error: 'not-in-transaction' | 'unmeasured'; readonly detail: string };
 
 const SETTLED_MARKS = ACT_SETTLED_STATES.map(() => '?').join(', ');
 
