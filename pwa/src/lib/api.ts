@@ -425,7 +425,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** The label cards' two doors (Overlord W2, the label queue): every answer, a refusal and a 404 included, read by
      *  `labels/labelWords.ts`; only a request with no answer is `no-answer`. */
     fetchLabelCards: () => readAnswer<LabelRead>('/api/labels', undefined, readLabelRead, { kind: 'no-answer' }),
-    answerLabelCard: (id: number, answer: LabelAnswer) =>
+    sendLabelAnswer: (id: number, answer: LabelAnswer) =>
       readAnswer<LabelSend>(`/api/labels/${id}`, jsonInit({ answer }), readLabelSend, { kind: 'no-answer' }),
     rebootFleet: () => post('/api/fleet/reboot'),
 

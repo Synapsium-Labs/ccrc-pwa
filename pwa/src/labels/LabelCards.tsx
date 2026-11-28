@@ -29,7 +29,7 @@ export interface LabelDoors {
   readonly send: (id: number, answer: LabelAnswer) => Promise<LabelSend>;
 }
 
-const API_DOORS: LabelDoors = { read: () => api.fetchLabelCards(), send: (id, answer) => api.answerLabelCard(id, answer) };
+const API_DOORS: LabelDoors = { read: () => api.fetchLabelCards(), send: (id, answer) => api.sendLabelAnswer(id, answer) };
 
 export interface LabelCardsProps {
   /** True while any of the operator's own items is open: the section is drawn collapsed, below them. */

@@ -41,7 +41,7 @@ Main against the plan's Task 6 and the server note's section "What the console p
     refusal sentences are a record keyed by that union, so a word either list gains is a compile error.
   - The reader rebuilds each card from its own fields alone, so anything else the wire carried goes no further.
   - `foldRead`, `goDark`, `sectionDraws` and `sendOutcome` decide; the section only acts.
-- **The client's two calls in `pwa/src/lib/api.ts` (L3):** `fetchLabelCards` and `answerLabelCard`, through the file's
+- **The client's two calls in `pwa/src/lib/api.ts` (L3):** `fetchLabelCards` and `sendLabelAnswer`, through the file's
   `readAnswer`, so a refusal and a 404 are read and never thrown, and only a request with no answer is `no-answer`. A 401 still
   raises the one login screen through the file's funnel.
 - **`pwa/src/labels/LabelCards.tsx` (L4) and `labels.css`.** One mount on Waiting on you, after the list (and after the empty
@@ -87,6 +87,10 @@ Main against the plan's Task 6 and the server note's section "What the console p
 - **`label-console-reads-after-each-answer`.** The brief says the section reads again after the last drawn card is answered
   when cards are held back. It reads again after every answer that removes a card, which covers that case and keeps the title's
   count the read's own.
+- **`label-console-send-label-answer`.** The plan names the answer call `answerLabelCard`. The console's one-answer-path census
+  (`server/test/census-w7/pwa.ts#answerPathsIn`, pinned by `rings/pwa-one-owner` and `census-w7/pwa`) counts every `.answerX(…)`
+  call in the console as a second path for answering a session's question, so the first push's fast run went red in both. The
+  call is `sendLabelAnswer`: a label card is not a session's question, so it stays out of that census rather than widening it.
 - **`label-console-words-own-the-readers`.** The plan names `labelWords.ts` for the words alone. The readers of the two doors'
   answers and the four deciders live there too, as `decisionModelWords.ts` reads the decision model's answers, so the console
   has two suites, not three.

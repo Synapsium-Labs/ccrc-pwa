@@ -64,13 +64,13 @@ describe('the client\'s two calls keep every distinction the doors make', () => 
 
   it('the answer posts its body to the card\'s own path and reads every answer', async () => {
     const f = fetchOf(200, { ok: true, changed: true });
-    await expect(createApi(f as unknown as typeof fetch).answerLabelCard(7, { option: 'prog-a' })).resolves.toEqual({ kind: 'answered', changed: true });
+    await expect(createApi(f as unknown as typeof fetch).sendLabelAnswer(7, { option: 'prog-a' })).resolves.toEqual({ kind: 'answered', changed: true });
     expect(f.mock.calls[0]![0]).toBe('/api/labels/7');
     expect(f.mock.calls[0]![1]).toMatchObject({ method: 'POST' });
     expect(JSON.parse(String(f.mock.calls[0]![1]!.body))).toEqual({ answer: { option: 'prog-a' } });
-    await expect(createApi(fetchOf(409, { ok: false, error: 'row-changed' }) as unknown as typeof fetch).answerLabelCard(7, 'yes'))
+    await expect(createApi(fetchOf(409, { ok: false, error: 'row-changed' }) as unknown as typeof fetch).sendLabelAnswer(7, 'yes'))
       .resolves.toEqual({ kind: 'refused', word: 'row-changed' });
-    await expect(createApi(vi.fn(async () => { throw new TypeError('offline'); }) as unknown as typeof fetch).answerLabelCard(7, 'yes'))
+    await expect(createApi(vi.fn(async () => { throw new TypeError('offline'); }) as unknown as typeof fetch).sendLabelAnswer(7, 'yes'))
       .resolves.toEqual({ kind: 'no-answer' });
   });
 });
@@ -290,7 +290,7 @@ describe('on Waiting on you', () => {
 
   it('an answer goes through the console\'s own client', async () => {
     vi.spyOn(api, 'fetchLabelCards').mockResolvedValue(reads([card(1)]));
-    const sent = vi.spyOn(api, 'answerLabelCard').mockResolvedValue({ kind: 'answered', changed: true });
+    const sent = vi.spyOn(api, 'sendLabelAnswer').mockResolvedValue({ kind: 'answered', changed: true });
     mount([]);
     await waitFor(() => expect(cardEl(1)).not.toBeNull());
     fireEvent.click(within(cardEl(1)!).getByText('Not sure'));
