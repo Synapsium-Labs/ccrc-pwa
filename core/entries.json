@@ -10,7 +10,7 @@
     "hook": {
       "owns": ["ccd/session-hook.sh"],
       "ownsDigest": "file",
-      "ownsSha256": "23204c26650ada7d6dd771221f1b948e7dca7545a7cf0aaed01b0b84cb2e7e01",
+      "ownsSha256": "922c80c2af77839ba274d7f13011ceb89b846acc4d7b0de34731f82ee576dca6",
       "tests": [
         "server/test/hook-core-spine.test.ts",
         "server/test/session-hook.test.ts",
