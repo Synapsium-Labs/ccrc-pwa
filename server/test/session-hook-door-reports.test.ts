@@ -709,13 +709,15 @@ describe('the reply report: sent at a main Stop, spooled and resent (the one rep
 
     it('a key file that is a symlink is not followed, and a purge during the arm takes the key too', () => {
       const f = path.join(home, 'live.jsonl');
-      fs.writeFileSync(f, rows(u(1, 'the prompt'), a(2, 'REPLY-A')));
+      // The link's target holds a key the window bears (review 4237 A3): followed on READ, the turn would begin after it and leave
+      // REPLY-A out; refused, there is no key, and the prompt rule's turn (a notice opens none) holds both texts.
+      fs.writeFileSync(f, rows(u(1, 'the prompt'), a(2, 'REPLY-A'), u(3, NOTICE), a(4, 'reply B')));
       const elsewhere = path.join(home, 'elsewhere');
-      fs.writeFileSync(elsewhere, 'untouched\n');
+      fs.writeFileSync(elsewhere, `${TU(2)}\n`);
       fs.symlinkSync(elsewhere, keyPath());
       run(stop({ transcript_path: f }));
-      expect(reports().map((r) => r['entryUuid']), 'a symlinked key is no key: the prompt rule answers').toEqual([TU(2)]);
-      expect(fs.readFileSync(elsewhere, 'utf8'), 'the write never goes through the link').toBe('untouched\n');
+      expect(reports().map((r) => [r['entryUuid'], r['text']]), 'a symlinked key is no key: the prompt rule answers').toEqual([[TU(4), 'REPLY-A\n\nreply B']]);
+      expect(fs.readFileSync(elsewhere, 'utf8'), 'the write never goes through the link').toBe(`${TU(2)}\n`);
       expect(fs.lstatSync(keyPath()).isSymbolicLink(), 'the key is replaced, not followed').toBe(false);
       fs.rmSync(keyPath(), { force: true });
       fs.writeFileSync(path.join(home, 'purge-on-send'), '');
@@ -806,11 +808,14 @@ describe('the reply report: sent at a main Stop, spooled and resent (the one rep
     });
 
     it('prints nothing on stdout on any path: answered, spooled, refused for good, no reply', () => {
-      for (const code of [200, 502, 403]) {
+      // Each path its own turn (review 4237 A2): one turn reused would leave the key at its row after the first, and the later
+      // paths would build no body at all, so they would pass with nothing to print.
+      for (const [i, code] of [200, 502, 403].entries()) {
         setStatus(code);
-        expect(run(stopFor(170)).out, String(code)).toBe('');
+        expect(run(stopFor(170 + i)).out, String(code)).toBe('');
       }
-      expect(run(stopFor(171, null)).out).toBe('');
+      expect(reports().map((r) => r['entryUuid']), 'each path built and sent its own body').toEqual(expect.arrayContaining([TU(170), TU(171), TU(172)]));
+      expect(run(stopFor(173, null)).out).toBe('');
     });
   });
 
