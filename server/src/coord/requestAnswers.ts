@@ -179,9 +179,82 @@ export function dependencyCycle(edges: readonly DependencyEdge[], from: number, 
   return { kind: 'none' };
 }
 
+/** The graph node a dependency names, as `dependencyCycle` and the stored `dependsOn` spell it. */
+export const dependsOnNode = (d: DependsOn): string => (d.kind === 'request' ? `request:${d.id}` : `programme:${d.slug}`);
+
+/** One counter-proposal as the request's `counters` column keeps it (RD6): when, the owner it came from, the parsed proposal and
+ *  its masked reason. */
+export type CounterEntry = { at: number; owner: string; proposed: DoneTest; why: string };
+
+/** How many counters the request's current owner has made (RD7), read from the stored `counters` JSON. A column that is not a
+ *  JSON list is `unreadable`, never a count of none: two answers, never folded. An entry the owner did not make is not counted,
+ *  so a route elsewhere starts the new owner at none. */
+export function ownerCounterCount(stored: string, owner: string): { kind: 'count'; n: number } | { kind: 'unreadable' } {
+  let list: unknown;
+  try { list = JSON.parse(stored); } catch { return { kind: 'unreadable' }; }
+  if (!Array.isArray(list)) return { kind: 'unreadable' };
+  return { kind: 'count', n: list.filter((e) => isObj(e) && e.owner === owner).length };
+}
+
+/** The decline's line of news (RD9): the note, led by the duplicate it names, or null when neither is given. A move row holds
+ *  no text, so this line is where the owner's words go. */
+export function declineNewsOf(body: DeclineBody): string | null {
+  const lead = body.duplicateOf === null ? null : `duplicate of request ${body.duplicateOf}`;
+  if (lead === null) return body.note;
+  return body.note === null ? lead : `${lead}: ${body.note}`;
+}
+
+/** The plan's refusal words the owner doors can meet (the request record's store, `RequestMovePlanRefusal`), as one decider
+ *  reads them: a stale revision is `bad-transition` with the detail `stale-revision` (RD8, slug
+ *  `owner-stale-revision-is-bad-transition`); a row the plan cannot find is `request-not-yours`, the one rule for a request
+ *  that is not the caller's (RD3); a plan asked outside its transaction or with a field the door built wrong is a programming
+ *  error (`bug`), answered 500; every other word is the move's own `bad-transition` with that word as its detail. */
+export type OwnerMoveAnswer =
+  | { kind: 'refuse'; word: 'bad-transition'; detail: string }
+  | { kind: 'refuse'; word: 'request-not-yours' }
+  | { kind: 'bug'; why: string };
+export function ownerMoveAnswer(why: string): OwnerMoveAnswer {
+  if (why === 'not-found') return { kind: 'refuse', word: 'request-not-yours' };
+  if (why === 'not-in-transaction' || why === 'bad-field') return { kind: 'bug', why };
+  return { kind: 'refuse', word: 'bad-transition', detail: why };
+}
+
+/** The body with each text the owner doors store masked (RD5, fix round 1 F20): the ack's outcome and a counter's why, and a
+ *  decline's or a failure's note. Only a string is masked; anything else is left for the body decider to refuse. The masker is
+ *  handed in, so this stays pure; the door runs it before the decider, which then measures the masked text. */
+export function maskAnswerBody(raw: unknown, mask: (text: string) => string): unknown {
+  if (!isObj(raw)) return raw;
+  const out: Obj = { ...raw };
+  for (const k of ['outcome', 'note'] as const) if (typeof out[k] === 'string') out[k] = mask(out[k] as string);
+  const dt = out.doneTest;
+  if (isObj(dt) && isObj(dt.counter) && typeof dt.counter.why === 'string') {
+    out.doneTest = { ...dt, counter: { ...dt.counter, why: mask(dt.counter.why) } };
+  }
+  return out;
+}
+
+/** The read-back's ask of the decision model (RD12), keyed by the catalogue's field names: `request` refs the request's cited
+ *  message ids and carries its current done test as a fact; `readback` refs the request and the revision it answers, and quotes
+ *  the outcome and, on a counter, its why and its proposal. Ids and stored text only: the door read them and masked the body. */
+export function readbackAsk(a: { id: number; revision: number; doneTest: string | null; cited: readonly number[]; body: AckBody }):
+  { fields: Record<string, string | readonly string[]>; refs: Record<string, string | readonly string[]> } {
+  const quoted = a.body.answer.kind === 'counter'
+    ? [a.body.outcome, a.body.answer.why, JSON.stringify(a.body.answer.proposed)] : [a.body.outcome];
+  const cited = a.cited.map(String);
+  const fields: Record<string, string | readonly string[]> = { request: cited, readback: quoted };
+  if (a.doneTest !== null) fields.doneTest = a.doneTest;
+  return { fields, refs: { request: cited, readback: `request:${a.id}@${a.revision}` } };
+}
+
 /** The words this file quotes as literals, for the coordination directory's kebab-token census: the body words, the details,
- *  the decline reasons (L0's), the counter verdicts and the cycle answer kinds. */
-const VERDICT_WORD_MAP = { stay: true, 'needs-you': true, none: true, cycle: true, 'bad-request': true, 'too-large': true } as const;
+ *  the decline reasons (L0's), the counter verdicts, the cycle answer kinds, the dependency kinds and the owner move answers. */
+const VERDICT_WORD_MAP = {
+  stay: true, 'needs-you': true, none: true, cycle: true, 'bad-request': true, 'too-large': true, count: true, unreadable: true,
+  request: true, programme: true, refuse: true, bug: true, 'bad-transition': true, 'request-not-yours': true, 'not-found': true,
+  'not-in-transaction': true, 'bad-field': true, accept: true, counter: true,
+  // The doors' refusal words they quote (`requestRoutes.ts`): a dependency that names no row, and the cycle it would close.
+  'reference-unknown': true, 'dependency-cycle': true,
+} as const;
 export const isRequestAnswerKebab = (word: string): boolean =>
   Object.hasOwn(VERDICT_WORD_MAP, word) || (REQUEST_ANSWER_DETAILS as readonly string[]).includes(word)
   || (DECLINE_REASONS as readonly string[]).includes(word);

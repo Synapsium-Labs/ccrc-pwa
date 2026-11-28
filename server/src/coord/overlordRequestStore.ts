@@ -158,6 +158,24 @@ export function highestRequestId(db: DatabaseSync): number | null {
   return num((db.prepare('SELECT max(id) AS m FROM overlord_requests').get() as { m: unknown }).m);
 }
 
+/** The waits `dependencyCycle` walks (coordinator doors RD11): each `blocked` request to what it depends on, and its owner's
+ *  programme to it. The owner doors read it inside the move's transaction, so two racing blocks cannot both pass. Throws on an
+ *  unreadable database, which the door answers as unmeasured. */
+export function dependencyEdges(db: DatabaseSync): readonly { readonly from: string; readonly to: string }[] {
+  const rows = db.prepare("SELECT id, owner, dependsOn FROM overlord_requests WHERE state = 'blocked' ORDER BY id").all() as
+    Record<string, unknown>[];
+  const edges: { from: string; to: string }[] = [];
+  for (const r of rows) {
+    const id = num(r.id);
+    if (id === null) continue;
+    const dep = str(r.dependsOn);
+    const owner = str(r.owner);
+    if (dep !== null) edges.push({ from: `request:${id}`, to: dep });
+    if (owner !== null) edges.push({ from: `programme:${owner}`, to: `request:${id}` });
+  }
+  return edges;
+}
+
 /** One citation row's two ids, for the boot pass's line naming citations that meet no message row (review 4190 F4). */
 export interface CitationPair { readonly requestId: number; readonly messageId: number }
 /** The citations the private store's boot pass reads (Task A4): every cited message id, the root-cited ones, and each row's

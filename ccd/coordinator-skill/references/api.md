@@ -185,6 +185,22 @@ worker that counts a timer as its wake (worker clause 17) binds it to the run
 only when the run's close should end the wait too; a coordinator that briefs a
 worker to wait on a timer says which.
 
+**Answering a request.** A request the Overlord relays to your programme is
+answered through its doors, never through free mail, each with `<id> --json -`
+and the identity the client appends: `ccrc-api request ack` (the read-back:
+the `revision` you read, the `outcome` in one line, `doneTest` as `"accept"`
+with `firstNewsIn` minutes, or `{"counter":{"proposed":[…],"why":"…"}}`),
+`request decline` (a `reason` of `outside-goals`, `goal-conflict`,
+`impossible` or `duplicate`, with `duplicateOf` for a duplicate and an
+optional `note`), `request blocked` (`dependsOn` as `request:<id>` or
+`programme:<slug>`; a cycle is refused `dependency-cycle`) and
+`request failed` (a `note`). A second counter of yours moves the request to
+the operator. A stale `revision` is `bad-transition`: read the request it hands
+back and answer again. Report the end of each request, or fail it, before your
+programme ends: after that, these doors answer `request-not-yours`.
+Until the server advertises `overlord-route-v1`, each verb is refused
+`capability-missing` and nothing is sent.
+
 **Landing writes.** `fixesMain` is the coordinator's or the operator's to set
 or clear, never a worker's. For a PR with no run, use
 `POST /api/landing/entries`; to replace its order edges or `fixesMain`, use
