@@ -859,8 +859,8 @@ read.
    - The Mac active check (R7): `_svc_is_active`'s Mac arm reads `active` only from the job's own `state` field, the
      line of one tab `state = running`, never those words elsewhere in the print. Every launchctl stub of the ccrc
      suites prints that line with its tab (searched). Rows: function level, the field running (active), and the words
-     inside a block's value and on a line of two tabs while the job is not running (not active). `ccd/ccd` carries a
-     twin of this function, outside this wave, and keeps the match anywhere.
+     inside a block's value and on a line of two tabs while the job is not running (not active). The function sits in the
+     platform block, which `ccd/ccd` carries byte for byte, so its copy there reads the same field (section 6.4).
 4. **The Linux unit's type.** `_auth_unit_cmp` holds the type before the compare: a link, or anything that is not a
    regular file, refuses with words of its own ("is a symlink" or "is not a regular file", "and ccrc installs the unit
    there as a file of its own"); the way on for a link is the install, whose rename replaces a link with a file, and
@@ -939,3 +939,35 @@ read.
 - Issue #3654's text still lists limit 2 and the two additions to limit 3 as open; after this lands, limit 2 is built
   as far as the print shows (limit 1 remains), 3b is cured, and 3a is narrowed to a print that leaves out a measured
   block.
+
+### 6.4 The first push's fast run, and the platform block's second copy
+
+- The first push (`a4c0c17686`) went red in its fast run on one test: `macos-platform`'s "is byte-identical in ccd and
+  ccrc". Item 3's Mac active check changed `_svc_is_active`, which sits in the platform block, and `ccd/ccd` carries
+  that block byte for byte. Only the `ccd/ccrc` copy had changed. The second push puts the same three lines in
+  `ccd/ccd`'s copy, on the coordinator's ruling and with the yes of the run holding `ccd/ccd`. Growth on `ccd/ccd`: +0
+  net code lines (the armed growth check: 23961 at the merge base and at this tree).
+- Every caller gets one word, and the function's only print is its own `launchctl print` of the job, so no caller reads
+  another kind of print. `ccd/ccd`'s three callers (`cmd_ws_archive`'s no-pane check, `_ws_reclaim_tail`,
+  `_ws_expire_presence`) act only on `inactive` or `failed`, or read launchd themselves after a `failed` stamp, outside
+  the block. On a Mac the narrower read can only turn `active` into an empty answer for a loaded job, never into
+  `inactive`, so each still refuses toward keeping. The two test stubs that print the words without a tab
+  (`ccd-child-reclaim-verb`, `ccd-ws-expire-ladder`) both answer through the stamp, before this read.
+- How section 6.2's list missed the file: it matched only a `readFileSync` of a named `ccd/ccrc` path, and
+  `macos-platform` builds that path from the directory of the shared `CCD` constant. The list was rebuilt two ways:
+  a search for each file's path string under `server/test` and `agent/test` (236 files for `ccd/ccd`, 269 for
+  `ccd/ccrc`), and a search for readers of the platform block by its banner line (4 files): 432 files merged.
+- Of those 432, 179 test files ran alone, one at a time, on a scratch clone of this tree, before the coordinator cut
+  the sweep (the slice was loaded). The rest are left to the full run on this head. Also run alone: the four banner
+  readers (`macos-platform`, `hook-helpers-generated`, `ccrc-models-advance`, `raw-spawn-census`), the verb's suite,
+  the settings census, and the suites of the three callers (`ccd-ws-archive-if-no-pane`, `ccd-child-reclaim-verb`,
+  `ccd-child-reclaim-verb-tail`, `ccd-ws-expire-ladder`). All green, except seven files that went red. Each was
+  re-run alone, and none of the seven is this change:
+  - `ccd-docs-helper-redactor`, `ccrc-doctor-fleet-box` and `ccrc-doctor-exposure`: red while the slice's memory cap
+    killed processes (two of them only while two loops ran at once); each passed alone (61, 69, and 195 with 4 skipped).
+  - `coord-db`: two timeouts in the delegation tables (20 s and 120 s), the same alone, while the slice's cap killed
+    processes 60 times in that run. It names `ccd/ccd` only as a claim path in a fixture and never reads the file.
+  - `ccrc-containment`: one case expects curl to refuse a `--url=` argument with exit 2; this box's curl (8.18)
+    accepts it and exits 7. It fails the same alone.
+  - `ccrc-install-codex` (two cases) and `ccrc-install-landing` ("a fresh box ends green"): doctor's `browser-mcp`
+    WARN for a browser MCP server running on this box (section 5's note). They fail the same alone.
