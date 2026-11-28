@@ -408,7 +408,7 @@ def loads_body($o; $x; $id; $rid; $lp; $rc; $ver; $wd; $cf; $at):
 #     line's surrogate escapes (a valid pair on that one line too), so such a row's emoji read as other characters: rare, and
 #     the reply is the Overlord's own text, not a decision.
 #   * Sidechain rows (`isSidechain == true`) are no part of the main thread's turn: they neither open it nor key it nor
-#     add text. Rows that are neither user nor assistant are stepped over.
+#     add text. Rows that are neither user nor assistant are stepped over, but for an ABSORBED MESSAGE (below).
 #   * A REPLY IS ONE TURN'S TEXT (review 4173 F1, call 1952): `$k` is the key of the reply the hook last reported for this session
 #     (`$REG/<id>.replykey`, "" when none is kept). When a main-thread row of the window bears it, THE TURN begins right after that
 #     row, whatever opened the turn: a background-task notice or a typed command (neither is a prompt) after a reported Stop takes
@@ -439,8 +439,14 @@ def loads_body($o; $x; $id; $rid; $lp; $rc; $ver; $wd; $cf; $at):
 #     (this session's, readable) and links only a verified one, so the worst such a line can do is make the reply more private or link
 #     it to another of the session's own messages. Past `reply_answers_max` (a copy of REPLY_ANSWERS_MAX) the newest are sent with
 #     `answersCut: true`, and the server records that reply off the record.
+#   * AN ABSORBED MESSAGE (review 4237 F2): a message Claude Code takes in mid-turn is written as an `attachment` row of type
+#     `queued_command` (its text in `prompt`) and never as a user row (server/src/transcript/parse.ts#absorbedPrompt). Such a
+#     main-thread row from the turn's start names its message exactly as a prompt row does, by `nudge` on each line of its `prompt`;
+#     it neither opens a turn nor ends one, nor adds text. A row of that shape whose `prompt` is not a string names no id this reader
+#     can read, so it sends the doubt: `answersCut: true`, and the reply is off the record.
 # `reply_cut($max)` cuts a string to at most `$max` UTF-8 bytes at a code point, never mid-character, and says whether it did;
-# `reply_report($w; $k; $id; $turnAt; $at; $max)` is the report's body over a window: the `reply` kind's six fields and `fromId`.
+# `reply_report($w; $k; $id; $turnAt; $at; $max)` is the report's body over a window: `{kind: "reply", entryUuid, turnAt, text,
+# truncated, answers}`, `answersCut: true` when the list was cut or a row raised the doubt (absent otherwise), and `fromId` and `at`.
 # It carries no `fromUuid`: the hook adds the event's own session id at each send (`_hook_reply_send`), so a body spooled before the
 # registry's uuid moved is sent under the current one (review 4173 F3). `droppedBefore` is the hook's spool's to add, never this body's.
 # THE OPERATOR-MESSAGE NUDGE LINE (moved here from the session hook's `DOOR_NUDGE_JQ` by chat PR B's fix round 1, call 1953, so the
@@ -451,8 +457,9 @@ def loads_body($o; $x; $id; $rid; $lp; $rc; $ver; $wd; $cf; $at):
 def nudge: "ccrc-mail: you have new mail. Operator message " as $h | ": read it with your messages door." as $t | if startswith($h) and endswith($t) and length > ($h | length) + ($t | length) then .[($h | length):-($t | length)] | select((length <= 15 or (length == 16 and . <= "9007199254740991")) and (explode | [.[] | select(. < 48 or . > 57)] == [] and .[0] != 48)) | tonumber else empty end;
 def tr_isuuid: type == "string" and length == 36 and ([explode[] | select((. == 45 or (. >= 48 and . <= 57) or (. >= 97 and . <= 102)) | not)] == []);
 def tr_nonblank: explode as $c | def f($i): if $i >= ($c | length) then false elif ($c[$i] | jsws) then f($i + 1) else true end; f(0);
+def tr_absorbed: .type == "attachment" and (.attachment | type) == "object" and .attachment.type == "queued_command";
 def tr_rows($w): [$w | split("\n")[] | select(length > 0) | [turn_row] | .[]
-  | select(type == "object" and .isSidechain != true and (.type == "user" or .type == "assistant"))];
+  | select(type == "object" and .isSidechain != true and (.type == "user" or .type == "assistant" or tr_absorbed))];
 def tr_find($rows; $i): if $i < 0 then null elif $rows[$i].type == "user" and ($rows[$i] | prompt) then $i else tr_find($rows; $i - 1) end;
 def tr_key($rows; $k; $i): if $k == "" or $i < 0 then null elif $rows[$i].uuid == $k then $i else tr_key($rows; $k; $i - 1) end;
 def tr_texts: (.message | if type == "object" then .content else null end) as $c
@@ -468,7 +475,9 @@ def tr_turn($w; $k):
       else [$a[] | tr_texts[] | select(tr_nonblank)] as $t
       | if $t == [] then empty
         else {entryUuid: $a[-1].uuid, text: ($t | join("\n\n")),
-              answers: ([$rows[$p:][] | select(.type == "user" and prompt) | tr_texts[] | split("\n")[] | nudge] | unique)} end
+              answers: ([$rows[$p:][] | ((select(.type == "user" and prompt) | tr_texts[]),
+                (select(tr_absorbed) | .attachment.prompt | select(type == "string"))) | split("\n")[] | nudge] | unique),
+              doubt: ([$rows[$p:][] | select(tr_absorbed and ((.attachment.prompt | type) != "string"))] != [])} end
       end
     end;
 def turn_reply($w; $k): tr_turn($w; $k) | {entryUuid, text};
@@ -480,4 +489,4 @@ def reply_answers_max: 64;
 def reply_report($w; $k; $id; $turnAt; $at; $max):
   tr_turn($w; $k) | (.text | reply_cut($max)) as $c
   | {kind: "reply", entryUuid, turnAt: $turnAt, text: $c.text, truncated: $c.truncated, answers: .answers[-reply_answers_max:]}
-  + (if (.answers | length) > reply_answers_max then {answersCut: true} else {} end) + {fromId: $id, at: $at};
+  + (if (.answers | length) > reply_answers_max or .doubt then {answersCut: true} else {} end) + {fromId: $id, at: $at};

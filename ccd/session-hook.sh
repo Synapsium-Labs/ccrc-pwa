@@ -3347,7 +3347,8 @@ _hook_door_report() { _hook_net_bound "$(( REPORT_TIMEOUT_S * 1000 ))" || return
 # Defined here, beside the door's one sender, and CALLED after the loads arm (`_hook_reply_report || true`): defined above the child deny arm for the reason
 # `_hook_mail_hold` is (slug growth-counter-false-heredoc), so the growth check counts its comment lines as comments.
 # At a MAIN-thread `Stop` (never a SubagentStop) of a session with a door (`CCRC_DOOR_NONCE_SHA256`, a fact, never a role's name), not a child, whose registry row
-# stands, the hook reports the turn's reply, `{kind: "reply", entryUuid, turnAt, text, truncated, fromId, at, fromUuid}`, through the door's one sender verb
+# stands, the hook reports the turn's reply, `{kind: "reply", entryUuid, turnAt, text, truncated, answers, answersCut?, fromId, at, fromUuid}` (`answers` the
+# message ids the turn names, required; `answersCut` true only when that list was cut or a row raised the doubt), through the door's one sender verb
 # (`ccrc-api sessions report`), so the private store records it when the turn ends. The gate is builtins only and comes FIRST: a session with no door, a
 # child, a SubagentStop or a row that is gone pays no process at all (session-hook-door-reports.test.ts runs the function alone to pin it). The reply is read from the transcript, never from the Stop payload: the pinned
 # build's Stop payload may carry the turn's last assistant text (`last_assistant_message`), but one turn may hold several text entries (text, a tool call, more

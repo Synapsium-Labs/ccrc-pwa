@@ -51,6 +51,12 @@ const text = (t: string): Rec => ({ type: 'text', text: t });
 const toolUse = (id: string, input: Rec): Rec => ({ type: 'tool_use', id, name: 'Bash', input });
 const toolResult = (n: number, id: string, out: string): Rec =>
   user(n, [{ type: 'tool_result', tool_use_id: id, content: out }]);
+/** A message Claude Code absorbed mid-turn, as it writes one (server/src/transcript/parse.ts#absorbedPrompt): an `attachment` row of
+ *  type `queued_command`, and no user row at all. `over` replaces members of the attachment. */
+const absorbed = (n: number, prompt: unknown, over: Rec = {}): Rec => ({
+  type: 'attachment', uuid: U(n), timestamp: '2026-11-28T10:00:00.000Z',
+  attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: { kind: 'human' }, ...over },
+});
 const jsonl = (rows: Array<Rec | string>): string => rows.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n') + '\n';
 
 let seq = 0;
@@ -96,6 +102,46 @@ for (const jq of jqBinaries()) {
 
       it('several nudges, repeated and out of order, are named once each, ascending', () => {
         expect(answered([user(1, `${nudgeLine(9)}\n${nudgeLine(3)}\n${nudgeLine(9)}\nand a line of my own`), asst(2, [text('done')])])).toEqual({ answers: [3, 9] });
+      });
+
+      // AN ABSORBED MESSAGE (review 4237 F2): Claude Code writes a message taken in mid-turn as a `queued_command` attachment row,
+      // never a user row. It names its message exactly as a prompt row does; a row of that shape whose prompt cannot be read sends the
+      // doubt (the cut flag: off the record).
+      it('a message absorbed mid-turn, after the opening prompt, names its message beside the prompt\'s (review 4237 F2)', () => {
+        const rows = [user(1, nudgeLine(8)), asst(2, [toolUse('t1', {})]), toolResult(3, 't1', 'ok'), absorbed(4, nudgeLine(7)),
+          asst(5, [text('done')])];
+        expect(answered(rows)).toEqual({ answers: [7, 8] });
+        expect(one(rows)?.text, 'the turn\'s text is unchanged by it').toBe('done');
+      });
+
+      it('a message absorbed before the opening prompt, after the reported key, is in the turn and names its message (review 4237 F2)', () => {
+        const rows = [user(1, 'the first prompt'), asst(2, [text('REPLY-A')]), absorbed(3, nudgeLine(7)), user(4, nudgeLine(8)),
+          asst(5, [text('reply B')])];
+        expect(answered(rows, U(2))).toEqual({ answers: [7, 8] });
+        expect(one(rows, undefined, U(2))?.text).toBe('reply B');
+      });
+
+      it('an absorbed row whose prompt cannot be read sends the doubt: the cut flag, so the reply is off the record (review 4237 F2)', () => {
+        for (const prompt of [[{ type: 'text', text: nudgeLine(7) }], null, 7]) {
+          const rows = [user(1, nudgeLine(8)), absorbed(2, prompt), asst(3, [text('done')])];
+          expect(answered(rows), JSON.stringify(prompt)).toEqual({ answers: [8], answersCut: true });
+        }
+        const missing = { type: 'attachment', uuid: U(2), attachment: { type: 'queued_command', commandMode: 'prompt' } };
+        expect(answered([user(1, nudgeLine(8)), missing, asst(3, [text('done')])]), 'no prompt member').toEqual({ answers: [8], answersCut: true });
+      });
+
+      it('an absorbed row that is no nudge (a peer\'s message, a task notice) names nothing and raises no doubt (review 4237 F2)', () => {
+        const rows = [user(1, nudgeLine(8)), absorbed(2, 'a peer says hello', { origin: { kind: 'peer' } }),
+          absorbed(3, '<task-notification><task-id>b1</task-id></task-notification>', { commandMode: 'task-notification' }), asst(4, [text('done')])];
+        expect(answered(rows)).toEqual({ answers: [8] });
+      });
+
+      it('an absorbed row before the turn begins (the turn before it, a sidechain) names nothing in this turn (review 4237 F2)', () => {
+        const rows = [user(1, nudgeLine(6)), absorbed(2, nudgeLine(5)), asst(3, [text('REPLY-A')]), user(4, nudgeLine(8)), asst(5, [text('reply B')])];
+        expect(answered(rows), 'no key: the turn begins at the newest prompt').toEqual({ answers: [8] });
+        expect(answered(rows, U(3)), 'after the reported key').toEqual({ answers: [8] });
+        const side = [user(1, nudgeLine(8)), { ...absorbed(2, nudgeLine(7)), isSidechain: true }, asst(3, [text('done')])];
+        expect(answered(side), 'a sidechain\'s row is no part of the main thread').toEqual({ answers: [8] });
       });
 
       it('a message\'s text the Overlord read through its door (a tool result) names nothing, even holding a nudge-shaped line', () => {
