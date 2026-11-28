@@ -36,6 +36,13 @@ Measured at `aca53aa3c4` (2026-11-28), against the plan's snapshot of `fe887521f
   word this build lacks answers `state-unmeasured` (a seventh none reason, above Table 1's row 1) in the decider, and the
   existing `unmeasured` refusal in `tapTargetOf`: never "not in progress", never "no owner". A run whose state is `unknown` or
   a word this build lacks answers `state-unmeasured` where rows 10 and 11 would read it.
+  *Why a seventh reason.* The plan's six reasons cannot carry this case honestly. Row 1's `not-in-progress` is a measured
+  fact, and it would misreport a word from a newer build that may well mean "in progress". `pr-unmeasured` would blame a
+  pull request whose state was read fine. Folding "we could not read the state" into either is the overloaded null the
+  plan's §3 forbids, because the operator does something different for each: nothing for "not in progress", and wait or
+  upgrade for an unreadable word. *What the operator sees:* no next-step button, and the row's reason line reads "the
+  request or its run carries a state this build cannot read" (`NEXT_STEP_NONE_MAP['state-unmeasured']`), which PR B
+  draws as it draws the other six.
 - **`queue-unmeasured-is-pr-unmeasured`**: Table 1's row 8 names the queue word `absent`; `unmeasured` (asked, and GitHub did
   not answer) is the same "no evidence" to the landing lane, so row 8 answers `pr-unmeasured` for both. Without it an
   unmeasured queue fell through to `none-obvious`.
@@ -54,6 +61,15 @@ Measured at `aca53aa3c4` (2026-11-28), against the plan's snapshot of `fe887521f
   `runSpendVerdict` (no window, the registry's current conversation), so freshness keeps one owner. Its unmeasured reasons
   are `unbound`, `designation-unmeasured`, `absent`, `unreadable`, `not-ready` and `stale`: the plan's three, plus one per
   arm the reading and the designation already tell apart.
+  *What the run verdict is.* `programmeMeasures.ts#runSpendVerdict` is forecasts B's single judge of whether a usage
+  reading is a session's cost. A reading counts only when all of these hold: it sits in the run's window; no turn
+  started after it was rendered and no background work was live (freshness); the session was not dispatched again; it
+  was taken in the registry's current conversation and the run's own; and a resumed run's `/clear` went through.
+  *Why the Overlord's figure goes through it.* HQ9 names `stale` but does not define it. The verdict is the definition
+  the programme and request spend already use. The bound session has no run window, so it is judged with
+  `dispatchedAt: 0` and `closedAt` set to the reading's own time, so only freshness and the conversation test can fail
+  it. A second freshness test written beside the verdict would give one rule two writers, against the plan's
+  "Consolidate".
 - **`prompt-session-under-inject`**: the prompt route's tail lives at `server/src/inject/promptSession.ts`, not
   `server/src/promptSession.ts`: the `inject/**` row of the architecture spec's path table already places it in C3, so the
   piece needs no edit of that table. `nextStep.ts` and `spend.ts` sit under `coord/**`, C5, for the same reason.
@@ -91,7 +107,29 @@ Seven local commits on `ws/overlord-w2-home-requests-a`, nothing pushed:
 No new route, no migration, no `shared/api.ts` line. What a running box gains at merge, stage 1 alone: the readiness read
 carries the Overlord's spend; nothing else a session or the console sees changes.
 
-## 4. Mutation rows
+## 4. Stage 2: the tap's text and the injected-prompts census (written ahead of the build)
+
+The census (`single-definition/injected-prompts.test.ts`) checks every `sendPrompt` call site. Each site's text must
+either reference `INJECTED_PROMPTS` or be one of the `OPERATOR_TEXT_SITES`. The tap adds no call site: `nextStepTap.ts`
+passes `nextStepPrompt(step, …)` as `promptSession`'s `text`. So the census names it under the existing site,
+`inject/promptSession.ts`'s `sendPrompt(text)`, and that entry's count stays 1. Stage 2 widens only the entry's comment,
+to say both callers: the typed body and the tap.
+
+The text is not free operator text: the operator does not write it. It is always one of three fixed sentences from
+`shared/nextSteps.ts`, which `next-step.test.ts` pins in one home. The server fills in only the request, run and PR
+numbers. Even so, it is the operator's prompt, and so it does not go into `INJECTED_PROMPTS`:
+
+- That list holds what ccrc types into a pane on its own initiative.
+- Its readers sort a pane line by it. The chat's `turnOrigin` (`pwa/src/overlord/chatWords.ts`) reads a match as
+  `ccrc`'s, not the operator's.
+- The spec's §3.8 says a tap is the operator's own prompt to a coordinator, and it carries W1a's
+  `operator-at-programme` mark (HQ7). A row in the list would make the coordinator's transcript and the console show the tap
+  as a system line.
+
+To keep the census from losing the distinction, stage 2 adds one pin: the only text `nextStepTap.ts` passes to
+`promptSession` is a `nextStepPrompt(...)` call. With it, the tap cannot send free text through the operator site.
+
+## 5. Mutation rows
 
 | Key | Mutants | Killed | Floor |
 |---|---|---|---|
