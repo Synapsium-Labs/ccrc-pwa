@@ -31,6 +31,7 @@ import type { PrintSource } from '../src/docs/print/printSource';
 import { docLinkTarget } from '../src/docs/docsLinks';
 import { exportProvenance } from '../src/docs/export/provenance';
 import { PrintView } from '../src/docs/print/PrintView';
+import { mountPrint, unmountPrint } from '../src/docs/print/printMount';
 import { preparePartsPrint, preparePrintTree, type PrintPart, type PrintRender } from '../src/docs/print/preparePrint';
 import { leafPrintTree, PRINT_WAIT_MS } from '../src/docs/print/printTree';
 import { PRINT_HTML_LINE, PRINT_NOT_READY, PRINT_PDF_LINE, PRINT_PREPARING_LINE, PRINT_ROW_TEXT, PRINT_TOO_LONG } from '../src/docs/print/printWords';
@@ -146,7 +147,7 @@ describe('print: the drafts banner (spec 4.6 row PR12)', () => {
     expect(committed).toBeNull();
     const plain = view({ parts, banner: committed });
     expect(plain.container.querySelector('.docs-print-banner')).toBeNull();
-    expect(plain.container.textContent).toBe('body');
+    expect(plain.container.querySelector('.docs-print-view')?.textContent).toBe('body');
   });
 
   it('print: a stat-pinned draft prints the banner with its snapshot digest', () => {
@@ -319,9 +320,10 @@ describe('print: Markdown parts at the render gate and the fixtures', () => {
       expect(printed).toHaveLength(parts.length);
       expect(kinds.filter((k) => k !== 'tree'), `${bytes} bytes: no part printed plain`).toEqual([]);
       expect(elements).toBeGreaterThan(parts.length * 1000);
-      // The first part starts at the first heading and its id is prefixed.
+      // The first part starts at the first heading and its id is prefixed, inside print mode's one root (X2 P5.5).
       const first = printed[0] as Extract<PrintPart, { kind: 'tree' }>;
-      expect(first.tree.nodes[0]).toMatchObject({ t: 'el', n: 'h2', a: { id: 'docs-print-section-1' } });
+      expect(first.tree.nodes[0]).toMatchObject({ t: 'el', n: 'div', a: { className: ['docreader-print'] } });
+      expect((first.tree.nodes[0] as { c: readonly unknown[] }).c[0]).toMatchObject({ t: 'el', n: 'h2', a: { id: 'docs-print-section-1' } });
     }
   }, 300_000);
 
@@ -396,10 +398,8 @@ describe('print view', () => {
       expect(root_.textContent, gone).not.toContain(gone);
       expect(root_.innerHTML, gone).not.toContain(gone);
     }
-    // Only a checkbox input, disabled, read-only and checked; the text input is gone; the id is prefixed.
-    const inputs = [...root_.querySelectorAll('input')];
-    expect(inputs).toHaveLength(1);
-    expect(inputs[0]).toMatchObject({ type: 'checkbox', disabled: true, readOnly: true, checked: true });
+    // No input of any kind (X2 P5.5: print mode writes a task's box as text, so the allow-list names no input); the id is prefixed.
+    expect(root_.querySelectorAll('input')).toHaveLength(0);
     expect(root_.querySelector('p')?.id).toBe('docs-print-a b');
     expect(root_.querySelector('p')?.getAttribute('data-line')).toBe('1-1');
     // Every element drawn has a tag the allow-list names, or the view's own wrappers.
@@ -464,17 +464,42 @@ describe('print view', () => {
     expect(r.container.querySelector('svg, img, canvas')).toBeNull();
   });
 
-  it('print view: a task list prints disabled checkboxes, and one line replaces the document when a line is given', async () => {
+  it('print view: a task list prints its boxes as text, and one line replaces the document when a line is given', async () => {
     const tree = await treeOfMd('- [x] done\n- [ ] todo\n');
     const r = view({ parts: [{ kind: 'tree', tree }], banner: 'a banner' });
-    const boxes = [...r.container.querySelectorAll('input')];
-    expect(boxes.map((b) => [b.type, b.disabled, b.checked])).toEqual([['checkbox', true, true], ['checkbox', true, false]]);
+    // Print mode writes each box as the text of its box (X2 P5.5), never as an input.
+    expect(r.container.querySelectorAll('input')).toHaveLength(0);
+    expect([...r.container.querySelectorAll('span.task-check')].map((b) => b.textContent)).toEqual(['☑', '☐']);
     cleanup();
     const one = view({ parts: [{ kind: 'tree', tree }], banner: 'a banner', line: 'Docs is preparing this page for print; print again in a moment.' });
     const box = one.container.querySelector('.docs-print-view') as HTMLElement;
     expect(box.children).toHaveLength(1);
     expect(box.firstElementChild?.tagName).toBe('P');
     expect(box.textContent).toBe('Docs is preparing this page for print; print again in a moment.');
+  });
+
+  it('print mode: the library\'s scoped print stylesheet is loaded under the print root only', async () => {
+    const sheet = readFileSync(path.join(import.meta.dirname, '..', 'node_modules', '@synapsium-labs', 'pinax-lib', 'assets', 'print.css'), 'utf8');
+    // The library's own promise: every rule of its print sheet is under the root class print mode writes.
+    const rules = sheet.replace(/\/\*[\s\S]*?\*\//g, '').split('}').map((r) => r.trim()).filter((r) => r !== '' && !r.startsWith('@'));
+    expect(rules.length).toBeGreaterThan(5);
+    for (const r of rules) {
+      const selectors = r.slice(0, r.indexOf('{')).split(',').map((s) => s.trim());
+      for (const s of selectors) if (s !== '' && !/^\d/.test(s) && !s.startsWith('from') && !s.startsWith('to')) expect(s.startsWith('.docreader-print'), s).toBe(true);
+    }
+    const sheetsNow = (): HTMLStyleElement[] => [...document.querySelectorAll('style')].filter((s) => s.textContent === sheet);
+    expect(sheetsNow()).toHaveLength(0);
+    const tree = await treeOfMd('# Title\n\nWords.\n');
+    expect((tree.nodes[0] as { a: { className?: readonly string[] } }).a.className).toEqual(['docreader-print']);
+    // Mounted the way beforeprint mounts it: the sheet is in the print root, beside the view, and nowhere else (not in head).
+    act(() => { mountPrint(<PrintView parts={[{ kind: 'tree', tree }]} banner={null} images={NO_IMAGES} linkTarget={NO_LINKS} line={null} />); });
+    const held = sheetsNow();
+    expect(held).toHaveLength(1);
+    expect((held[0] as HTMLStyleElement).parentElement?.classList.contains('docs-print-root')).toBe(true);
+    // The view itself holds no style element (the hostile-tree case's rule), and the sheet goes with the view.
+    expect(document.querySelector('.docs-print-view style')).toBeNull();
+    act(() => { unmountPrint(); });
+    expect(sheetsNow()).toHaveLength(0);
   });
 
   it('print view: a plain part prints its reason in a note and its text in one pre', () => {
@@ -534,7 +559,7 @@ describe('print: the whole-print ceiling (printPlan.PRINT_WHOLE_MAX_ELEMENTS, D-
 
   it('print: a document over the whole-print ceiling says so below the row and at the top of the view, and follows the part on screen', async () => {
     const printed: string[] = [];
-    vi.spyOn(window, 'print').mockImplementation(() => { printed.push(printRoot()?.textContent ?? '<empty>'); });
+    vi.spyOn(window, 'print').mockImplementation(() => { printed.push(printedText() ?? '<empty>'); });
     const text = `# Head\n\n${sized(DOCS_RENDER_GATE_BYTES + 1)}`;
     // Part 1 is the heavy one (120 000 elements, never mounted here); part 2 is two small elements: 120 002 in all.
     const r = rig((src) => Promise.resolve(renderedWith(src.startsWith('# Head') ? elementsOf(120000) : elementsOf(2))));
@@ -725,6 +750,20 @@ function rig(
 }
 
 const printRoot = (): HTMLElement | null => document.body.querySelector(':scope > .docs-print-root');
+/** What the print root prints: the view's text (the library's print sheet beside it is a `style`, not printed text, X2 P5.5); the
+ *  root's own text (empty) when no view is mounted; `undefined` with no root. A mounted root holds exactly the sheet and one view
+ *  (or the one view alone, when it holds its one line and no document), and nothing else (no second view, no stray text): any other
+ *  shape answers a sentence that says so, which no case expects. */
+const printedText = (): string | undefined => {
+  const root = printRoot();
+  if (root === null) return undefined;
+  if (root.childNodes.length === 0) return root.textContent ?? '';
+  const kids = [...root.childNodes];
+  const isView = (k: ChildNode | undefined): boolean => (k as Element | undefined)?.classList?.contains('docs-print-view') === true;
+  const view = kids.length === 2 && (kids[0] as Element).tagName === 'STYLE' && isView(kids[1]) ? kids[1]
+    : kids.length === 1 && isView(kids[0]) && (kids[0] as Element).querySelector(':scope > p.docs-print-line') !== null ? kids[0] : null;
+  return view !== null && view !== undefined ? view.textContent ?? '' : `unexpected print root: ${kids.map((k) => k.nodeName).join(',')}`;
+};
 const fire = (name: 'beforeprint' | 'afterprint'): void => { act(() => { window.dispatchEvent(new Event(name)); }); };
 const settle = async (): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); };
 const b64Of = (b: Uint8Array): string => { let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); };
@@ -750,7 +789,7 @@ describe('print: from the Docs screen', () => {
     // Ctrl+P now asks the worker for nothing: the handler only mounts, and what it mounts is the one line.
     fire('beforeprint');
     expect(r.print).toHaveLength(0);
-    expect(printRoot()?.textContent).toBe(PRINT_PREPARING_LINE);
+    expect(printedText()).toBe(PRINT_PREPARING_LINE);
     fire('afterprint');
     // Ready: exactly one print render of this very text, asked of the worker through the reader's own render job.
     act(() => { r.inputs[0]!.onReady(); });
@@ -762,7 +801,7 @@ describe('print: from the Docs screen', () => {
     fire('afterprint');
     fire('beforeprint');
     expect(r.print).toHaveLength(1);
-    expect(printRoot()?.textContent).toBe('PRINTED # A');
+    expect(printedText()).toBe('PRINTED # A');
     // And no print tree was parsed on the main thread: the screen's own parser was never asked.
     expect(r.parser).not.toHaveBeenCalled();
   });
@@ -786,7 +825,7 @@ describe('print: from the Docs screen', () => {
     expect(root?.childElementCount).toBe(0);
     fire('beforeprint');
     expect(document.body.querySelectorAll('.docs-print-root')).toHaveLength(1);
-    expect(root?.textContent).toBe('PRINTED # A');
+    expect(printedText()).toBe('PRINTED # A');
     fire('afterprint');
     expect(root?.childElementCount).toBe(0);
     // A page that publishes nothing (a listing) mounts no view: the browser prints it as it is.
@@ -801,7 +840,7 @@ describe('print: from the Docs screen', () => {
     open('/docs/demo/specs/a.md', leafLoaders('a.md', fileAs('a.md', '# A', 'markdown')), r.reader);
     await waitFor(() => expect(r.inputs.length).toBeGreaterThan(0));
     fire('beforeprint');
-    expect(printRoot()?.textContent).toBe('Docs is preparing this page for print; print again in a moment.');
+    expect(printedText()).toBe('Docs is preparing this page for print; print again in a moment.');
     expect(printRoot()?.querySelectorAll('.docs-print-view >*')).toHaveLength(1);
     expect(printRoot()?.querySelector('.docs-print-view >p.docs-print-line')).not.toBeNull();
     fire('afterprint');
@@ -809,7 +848,7 @@ describe('print: from the Docs screen', () => {
     act(() => { r.inputs[0]!.onReady(); });
     await waitFor(() => expect(r.print).toHaveLength(1));
     fire('beforeprint');
-    expect(printRoot()?.textContent).toBe(PRINT_PREPARING_LINE);
+    expect(printedText()).toBe(PRINT_PREPARING_LINE);
   });
 
   it('print: a PDF or an HTML page offers Download to print, and Ctrl+P prints the one line', async () => {
@@ -830,7 +869,7 @@ describe('print: from the Docs screen', () => {
     expect(row).toHaveClass('docs-action', 'docs-print');
     expect(screen.queryByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true })).toBeNull();
     fire('beforeprint');
-    expect(printRoot()?.textContent).toBe(PRINT_PDF_LINE);
+    expect(printedText()).toBe(PRINT_PDF_LINE);
     fire('afterprint');
     // The row starts the page's own download of the file (the one the leaf's Download button makes).
     fireEvent.click(row);
@@ -843,7 +882,7 @@ describe('print: from the Docs screen', () => {
     open('/docs/demo/specs/a.html', leafLoaders('a.html', html), null);
     expect(await screen.findByRole('button', { name: PRINT_ROW_TEXT.downloadToPrint, hidden: true })).toBeEnabled();
     fire('beforeprint');
-    expect(printRoot()?.textContent).toBe(PRINT_HTML_LINE);
+    expect(printedText()).toBe(PRINT_HTML_LINE);
     expect(PRINT_HTML_LINE).toContain("Opening it runs it outside Docs' protections.");
     fire('afterprint');
   });
@@ -943,7 +982,7 @@ describe('print: from the Docs screen', () => {
     await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true });
     fire('beforeprint');
     expect(printRoot()?.querySelector('.docs-print-banner')).toBeNull();
-    expect(printRoot()?.textContent).not.toContain('Draft, not committed');
+    expect(printedText()).not.toContain('Draft, not committed');
     expect(printRoot()?.querySelector('pre')?.textContent).toBe('body text');
   });
 
@@ -999,7 +1038,7 @@ describe('print: from the Docs screen', () => {
     await settle();
     // Ctrl+P still prints the PDF's one line.
     fire('beforeprint');
-    expect(printRoot()?.textContent).toBe(PRINT_PDF_LINE);
+    expect(printedText()).toBe(PRINT_PDF_LINE);
   }, 90000);
 
   it('print: a doc link prints its in-app target as text, any other link prints nothing', async () => {
@@ -1011,7 +1050,7 @@ describe('print: from the Docs screen', () => {
     await waitFor(() => expect(r.landed).toHaveLength(1));
     await settle();
     fire('beforeprint');
-    const text = printRoot()?.textContent ?? '';
+    const text = printedText() ?? '';
     // The doc link: its words, then the page it opens in Docs, as text (never a link: the view makes none for it).
     expect(text).toContain(`the doc (${location.origin}/docs/demo/specs/other.md#part)`);
     expect(printRoot()?.querySelectorAll('a[href]')).toHaveLength(0);
@@ -1024,7 +1063,7 @@ describe('print: from the Docs screen', () => {
   it('print: the Print row prints the view, not the console', async () => {
     // The window's print is called with the print view already in the document: what it holds at that moment is what prints.
     const seen: string[] = [];
-    vi.spyOn(window, 'print').mockImplementation(() => { seen.push(printRoot()?.textContent ?? '<empty>'); });
+    vi.spyOn(window, 'print').mockImplementation(() => { seen.push(printedText() ?? '<empty>'); });
     const done = (): void => { seen.length = 0; fire('afterprint'); cleanup(); };
 
     // A prepared Markdown doc: the press prints at once, in the tap itself.
@@ -1079,7 +1118,7 @@ describe('print: from the Docs screen', () => {
     const imgs = [...(printRoot()?.querySelectorAll('img') ?? [])];
     expect(imgs.map((i) => i.getAttribute('src'))).toEqual(['data:image/png;base64,QUJD']);
     expect(imgs[0]?.getAttribute('alt')).toBe('Loaded');
-    expect(printRoot()?.textContent).toContain('[Foreign]');
+    expect(printedText()).toContain('[Foreign]');
     expect(printRoot()?.innerHTML).not.toContain('other.example');
   });
 
@@ -1087,7 +1126,7 @@ describe('print: from the Docs screen', () => {
     open('/docs/demo/specs/x.txt', leafLoaders('x.txt', fileAs('x.txt', 'stale text', 'text')), null);
     await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true });
     fire('beforeprint');
-    expect(printRoot()?.textContent).toBe('stale text');
+    expect(printedText()).toBe('stale text');
     // No afterprint came; the page moves on to a listing, which publishes nothing.
     act(() => { navigate('/docs/demo/specs/'); });
     await settle();
@@ -1127,7 +1166,7 @@ describe('print: from the Docs screen', () => {
   it('print: a part that was not ready in time is asked again at the next press', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const printed: string[] = [];
-    vi.spyOn(window, 'print').mockImplementation(() => { printed.push(printRoot()?.textContent ?? '<empty>'); });
+    vi.spyOn(window, 'print').mockImplementation(() => { printed.push(printedText() ?? '<empty>'); });
     // The docs queue was busy: the first ask never comes back in time; the second answers.
     let asks = 0;
     const r = rig(() => { asks += 1; return asks === 1 ? new Promise<never>(() => {}) : Promise.resolve(renderedWith(textTree('RETRIED'))); });
@@ -1138,7 +1177,7 @@ describe('print: from the Docs screen', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(PRINT_WAIT_MS + 100); });
     // For the rest of the visit Ctrl+P would print the part as plain text under its sentence...
     fire('beforeprint');
-    expect(printRoot()?.textContent).toContain(PRINT_NOT_READY);
+    expect(printedText()).toContain(PRINT_NOT_READY);
     fire('afterprint');
     // ...but the row asks again, and prints the tree.
     fireEvent.click(await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true }));
@@ -1347,12 +1386,12 @@ describe('print: from the Docs screen', () => {
     await settle();
     fire('beforeprint');
     // The target is an absolute address on the page's origin, so the page's own path and query are what is read.
-    expect(printRoot()?.textContent, 'CONTROL: before a choice a printed doc link names the variant').toContain('/docs/demo/specs/other.md?variant=B)');
+    expect(printedText(), 'CONTROL: before a choice a printed doc link names the variant').toContain('/docs/demo/specs/other.md?variant=B)');
     fire('afterprint');
     act(() => { chooseReaderLayout('guided'); });
     fire('beforeprint');
-    expect(printRoot()?.textContent, 'after a choice a printed doc link still names the variant').toContain('/docs/demo/specs/other.md)');
-    expect(printRoot()?.textContent).not.toContain('variant');
+    expect(printedText(), 'after a choice a printed doc link still names the variant').toContain('/docs/demo/specs/other.md)');
+    expect(printedText()).not.toContain('variant');
     fire('afterprint');
   });
 

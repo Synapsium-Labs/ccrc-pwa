@@ -486,7 +486,7 @@ describe('Print in a real Chromium (X2 P6.1 Step 1, browser leg)', () => {
       // What the print view says: its own text, read through the hook's listeners (mounted, read, emptied).
       const printText = await page.evaluate(() => {
         window.dispatchEvent(new Event('beforeprint'));
-        const t = (document.querySelector('.docs-print-root') as HTMLElement | null)?.textContent ?? '';
+        const t = (document.querySelector('.docs-print-root > .docs-print-view') as HTMLElement | null)?.textContent ?? '';
         window.dispatchEvent(new Event('afterprint'));
         return t;
       });
@@ -708,12 +708,13 @@ async function printWhole(label: string, text: string): Promise<Whole> {
         const notice = root?.querySelector('.docs-print-notice') ?? null;
         return {
           elements: root?.querySelectorAll('*').length ?? 0,
-          parts: root?.querySelectorAll(':scope > * > div').length ?? 0,
+          parts: root?.querySelectorAll(':scope > .docs-print-view > div').length ?? 0,
           sections: root?.querySelectorAll('h2').length ?? 0,
           plain: root?.querySelectorAll('.docs-print-note, .docs-print-line').length ?? 0,
           shape: document.querySelector('.docs-parts, .docs-in-parts') === null ? 'whole' : 'parts',
           notice: notice?.textContent ?? null,
-          noticeFirst: notice !== null && root?.firstElementChild?.firstElementChild === notice,
+          // The view's first child (the library's print sheet is a `style` beside the view, X2 P5.5).
+          noticeFirst: notice !== null && root?.querySelector(':scope > .docs-print-view')?.firstElementChild === notice,
           noteBelowRow: document.querySelector('.docs-head p.docs-note[role="status"]')?.textContent ?? null,
         };
       });
