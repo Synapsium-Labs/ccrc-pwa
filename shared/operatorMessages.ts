@@ -361,8 +361,9 @@ export type ReplyPreviousRecord =
 export const REPLY_CARRIES_MAX = 64;
 
 /** The reply of a turn that LAUNCHED a background task whose notice this reply's turn holds (shape B, the coordinator's ruling): found
- *  among the session's replies by the key the hook reported, with its off-the-record fact; absent (no reply of this session bears that
- *  key: never recorded, dropped, or another transcript's); or unread (the row could not be read, or its fact reads neither 0 nor 1). */
+ *  among the store's replies, whatever their session (ruling 2161, point 10), by the key the hook reported, with its off-the-record fact
+ *  (the most private where one key stands under two session ids); absent (no reply bears that key: never recorded, or dropped); or
+ *  unread (a row could not be read, or its fact reads neither 0 nor 1). */
 export type ReplyCarriedRecord =
   | { readonly kind: 'measured'; readonly offRecord: boolean }
   | { readonly kind: 'absent' }

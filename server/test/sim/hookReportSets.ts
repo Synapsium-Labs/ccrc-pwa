@@ -120,6 +120,13 @@ export function hookReportCases(m: HookReportsModule): Record<string, SuiteCase>
       expect(f({ ...RE, carries: [...full, RE_LAUNCH] })).toBe('carries');
       each(RE, 'carries', [RE_LAUNCH, 3, [RE_LAUNCH.toUpperCase()], [''], [7], [`${RE_LAUNCH}\n`]], 'carries');
     },
+    'a reply\'s doubt reads no key list at all: keys beside it (an older hook\'s truncated list, or a malformed one) are dropped, never refused (ruling 2161)': () => {
+      const doubt = { ...RE, answersCut: true };
+      expect(m.hookReportOf({ ...doubt, carries: [RE_LAUNCH] }), 'keys beside a doubt').toEqual({ ok: true, report: doubt });
+      const full = Array.from({ length: REPLY_CARRIES_MAX }, () => RE_LAUNCH);
+      expect(m.hookReportOf({ ...doubt, carries: [...full, RE_LAUNCH] }), 'past the bound').toEqual({ ok: true, report: doubt });
+      expect(m.hookReportOf({ ...doubt, carries: [7] }), 'a malformed list').toEqual({ ok: true, report: doubt });
+    },
   };
 }
 
@@ -166,6 +173,7 @@ const MUTANTS = [
   { id: 'R38 reply: the carries bound dropped', old: ' && x.length <= REPLY_CARRIES_MAX', new: '' },
   { id: 'R39 reply: a carried key of any shape', old: '&& x.every(isEntryUuid)', new: '' },
   { id: 'R40 reply: the carried keys not handed on', old: 'carries: carries ?? []', new: 'carries: []' },
+  { id: 'R41 reply: a key list read beside a doubt', old: 'const carries = answersCut === true ? []\n        : opt(', new: 'const carries = opt(' },
   { id: 'R29 reply: the uuid shape loosened to any case', old: 'const ENTRY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;', new: 'const ENTRY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;' },
 ] as const;
 

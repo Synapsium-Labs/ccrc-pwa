@@ -109,7 +109,7 @@ export interface ReplyRecordInput {
   /** What opened the turn (the report's `opener`, chat B carries rule 1); the parser reads an absent one as `other`. */
   readonly opener: ReplyOpener;
   /** The keys of the replies of the turns that launched the background tasks whose notices the turn holds (the report's `carries`,
-   *  shape B), at most REPLY_CARRIES_MAX. Each is looked up among this session's replies. */
+   *  shape B), at most REPLY_CARRIES_MAX. Each is looked up among every session's replies (ruling 2161, point 10). */
   readonly carries: readonly string[];
 }
 export interface ReplyRecorded {
@@ -141,12 +141,14 @@ interface RawRow {
   queuedAt: number | null; deliveredAt: number | null; pickedUpAt: number | null;
   settledAt: number | null; settledBy: string | null; spentAt: number | null; offRecord: number;
 }
-/** A row as a reader answers it: an unknown state or settlement word is revived as `unknown`, never thrown. */
+/** A row as a reader answers it: an unknown state or settlement word is revived as `unknown`, never thrown. The off-the-record fact
+ *  FAILS CLOSED (ticket private-store-off-record-mapper-fail-open): only a stored 0 is on the record, so a value this build cannot
+ *  name (a later build's, or a row written past the column's check) reads off for every by-id caller, never on. */
 const revive = (r: RawRow): OperatorMessageRow => ({
   id: r.id, at: r.at, term: r.term, state: isMessageState(r.state) ? r.state : 'unknown', text: r.text, cut: r.cut === 1,
   sha256: r.sha256, queuedAt: r.queuedAt, deliveredAt: r.deliveredAt, pickedUpAt: r.pickedUpAt, settledAt: r.settledAt,
   settledBy: r.settledBy === null ? null : isSettledBy(r.settledBy) ? r.settledBy : 'unknown', spentAt: r.spentAt,
-  offRecord: r.offRecord === 1,
+  offRecord: r.offRecord !== 0,
 });
 
 /** A reply row's columns, named (no `SELECT *`): its session is not among them, because every row is the designated session's of
@@ -161,7 +163,7 @@ interface RawReply {
 }
 const reviveReply = (r: RawReply): OverlordReplyRow => ({
   id: r.id, at: r.at, turnAt: r.turnAt, term: r.term, entryUuid: r.entryUuid, text: r.text, cut: r.cut === 1, sha256: r.sha256,
-  inReplyTo: r.inReplyTo, offRecord: r.offRecord === 1,
+  inReplyTo: r.inReplyTo, offRecord: r.offRecord !== 0,
   ...(typeof r.previousEntryUuid === 'string' ? { previousEntryUuid: r.previousEntryUuid } : {}),
 });
 
@@ -225,7 +227,7 @@ export class OperatorModelStore {
             .get(m.sessionId, m.composedKey) as { id: number; cut: number; state: string; sha256: string; offRecord: number } | undefined;
           if (prior !== undefined) {
             if (prior.sha256 !== capped.sha256) throw new StoreStop({ error: 'refused', detail: 'send-key-reused' });
-            return { ok: true, value: { id: prior.id, cut: prior.cut === 1, state: isMessageState(prior.state) ? prior.state : 'unknown', replay: true, offRecord: prior.offRecord === 1 } };
+            return { ok: true, value: { id: prior.id, cut: prior.cut === 1, state: isMessageState(prior.state) ? prior.state : 'unknown', replay: true, offRecord: prior.offRecord !== 0 } };
           }
         }
         if (this.privacy.kind === 'refused') {
@@ -282,7 +284,7 @@ export class OperatorModelStore {
           .get(r.sessionId, r.entryUuid) as { id: number; at: number; cut: number; sha256: string; inReplyTo: number | null; offRecord: number } | undefined;
         if (prior !== undefined) {
           if (prior.sha256 !== capped.sha256) throw new StoreStop({ error: 'refused', detail: 'entry-reused' });
-          return { ok: true, value: { id: prior.id, cut: prior.cut === 1, inReplyTo: prior.inReplyTo, offRecord: prior.offRecord === 1, replay: true, at: prior.at } };
+          return { ok: true, value: { id: prior.id, cut: prior.cut === 1, inReplyTo: prior.inReplyTo, offRecord: prior.offRecord !== 0, replay: true, at: prior.at } };
         }
         if (this.privacy.kind === 'refused') {
           throw new StoreStop({ error: 'journal-unreadable', detail: `${this.privacy.code}: ${this.privacy.detail}` });
@@ -323,14 +325,17 @@ export class OperatorModelStore {
           previousReply = last === undefined ? { kind: 'none' }
             : last.offRecord === 0 || last.offRecord === 1 ? { kind: 'measured', offRecord: last.offRecord === 1 } : { kind: 'unread' };
         } catch { previousReply = { kind: 'unread' }; }
-        // The launching turns' replies (shape B): each key the hook carried, looked up among THIS session's replies (a key no reply of
-        // this session bears is `absent`, never a match in another's), and read like the previous reply.
-        const launched = this.db.prepare('SELECT offRecord FROM overlord_replies WHERE sessionId = ? AND entryUuid = ?');
+        // The launching turns' replies (shape B): each key the hook carried, looked up WHATEVER ITS SESSION, as the previous reply is
+        // read (ruling 2161, point 10: a task launched under an older session id, before a rebind or a restart, is still found). The
+        // store keys a reply by session and entry, so one key may stand under two ids: every row bearing it is read, and the most
+        // private wins. No row is `absent`; a fact outside 0 and 1 is `unread`; both fall off the record.
+        const launched = this.db.prepare('SELECT offRecord FROM overlord_replies WHERE entryUuid = ?');
         const carried = r.carries.map((key): ReplyCarriedRecord => {
           try {
-            const row = launched.get(r.sessionId, key) as { offRecord: unknown } | undefined;
-            return row === undefined ? { kind: 'absent' }
-              : row.offRecord === 0 || row.offRecord === 1 ? { kind: 'measured', offRecord: row.offRecord === 1 } : { kind: 'unread' };
+            const rows = launched.all(key) as { offRecord: unknown }[];
+            if (rows.length === 0) return { kind: 'absent' };
+            if (rows.some((row) => row.offRecord !== 0 && row.offRecord !== 1)) return { kind: 'unread' };
+            return { kind: 'measured', offRecord: rows.some((row) => row.offRecord === 1) };
           } catch { return { kind: 'unread' }; }
         });
         const links = replyLinks(named, answered.map((m) => ({ id: m.id, offRecord: m.offRecord !== 0 })), r.answersCut, previousReply,

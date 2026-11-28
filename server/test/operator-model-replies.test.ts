@@ -247,12 +247,27 @@ describe('recordReply: one issued-id sequence, through the privacy journal\'s ex
       const e = recordReply(o, 6, { at: NOW + 60, answers: [on], carries: [uuidOf(1)] });
       expect(e.ok && e.value.offRecord, 'a prompt turn absorbing a notice that carries an off reply').toBe(true);
       const f = recordReply(o, 7, { at: NOW + 70, answers: [on], carries: [uuidOf(99)] });
-      expect(f.ok && f.value.offRecord, 'a key no reply of this session bears').toBe(true);
+      expect(f.ok && f.value.offRecord, 'a key no reply in the store bears').toBe(true);
+      // Ruling 2161, point 10: a carried key is looked up WHATEVER THE SESSION, as the previous reply is read, so a task launched
+      // under an older session id (before a rebind or a restart) is still found. Before: (g) read `absent` (off); after: its reply's
+      // own state decides, and (h) a key found under an older id whose reply is off takes this reply off.
       const theirMessage = message(o, { sessionId: 'lane-b-overlord' });
       const theirs = recordReply(o, 8, { at: NOW + 80, sessionId: 'lane-b-overlord', answers: [theirMessage] });
-      expect(theirs.ok && theirs.value.offRecord, 'another session\'s reply on the record').toBe(false);
+      expect(theirs.ok && theirs.value.offRecord, 'an older session id\'s reply on the record').toBe(false);
       const g = recordReply(o, 9, { at: NOW + 90, answers: [on], carries: [uuidOf(8)] });
-      expect(g.ok && g.value.offRecord, 'another session\'s reply is not this session\'s launching turn').toBe(true);
+      expect(g.ok && g.value.offRecord, 'an older session id\'s on-record launching reply is found: the reply stays on').toBe(false);
+      const theirOff = message(o, { sessionId: 'lane-b-overlord', offRecord: true });
+      const theirsOff = recordReply(o, 10, { at: NOW + 100, sessionId: 'lane-b-overlord', answers: [theirOff] });
+      expect(theirsOff.ok && theirsOff.value.offRecord, 'an older session id\'s reply off the record').toBe(true);
+      const h = recordReply(o, 11, { at: NOW + 110, answers: [on], carries: [uuidOf(10)] });
+      expect(h.ok && h.value.offRecord, 'an older session id\'s off-record launching reply takes this reply off').toBe(true);
+      // One key under two ids (the store keys a reply by session and entry): the on-record row is stored first, the off one second,
+      // and the most private wins.
+      expect(recordReply(o, 12, { at: NOW + 120, answers: [on] })).toMatchObject({ ok: true, value: { offRecord: false } });
+      expect(recordReply(o, 12, { at: NOW + 121, sessionId: 'lane-b-overlord', answers: [theirOff] }))
+        .toMatchObject({ ok: true, value: { offRecord: true } });
+      const i = recordReply(o, 13, { at: NOW + 130, answers: [on], carries: [uuidOf(12)] });
+      expect(i.ok && i.value.offRecord, 'one key under two ids, one of them off: the reply is off').toBe(true);
     });
 
     it('SHAPE C: nothing named and the window holding only an on-record message is not more public than the off-the-record reply before it', () => {
@@ -275,6 +290,26 @@ describe('recordReply: one issued-id sequence, through the privacy journal\'s ex
       pickUp(o, off, NOW + 70);
       const r = recordReply(o, 3, { at: NOW + 80, answers: [] });
       expect(r.ok && [r.value.inReplyTo, r.value.offRecord]).toEqual([off, true]);
+    });
+
+    it('the off-the-record fact fails closed: a stored value this build cannot name reads off for every by-id reader and every replay (ticket private-store-off-record-mapper-fail-open)', () => {
+      const o = open(dirIn());
+      const send = () => o.store.recordMessage({ at: NOW, sessionId: SID, term: 1, actor: ACTOR, text: 'a fixture message', mark: false,
+        composedKey: 'send-a', offRecord: false });
+      const sent = send();
+      if (!sent.ok) throw new Error(`message: ${sent.error}`);
+      const reply = replyId(recordReply(o, 1, { at: NOW + 10 }));
+      expect(o.store.messageById(sent.value.id)).toMatchObject({ kind: 'measured', value: { offRecord: false } });
+      // A value outside 0 and 1, written past the column's check (as a later build's value would read to this one).
+      o.db.exec('PRAGMA ignore_check_constraints = ON');
+      o.db.prepare('UPDATE operator_messages SET offRecord = 2 WHERE id = ?').run(sent.value.id);
+      o.db.prepare('UPDATE overlord_replies SET offRecord = 2 WHERE id = ?').run(reply);
+      o.db.exec('PRAGMA ignore_check_constraints = OFF');
+      expect(o.store.messageById(sent.value.id), 'the message by id').toMatchObject({ kind: 'measured', value: { offRecord: true } });
+      const page = o.store.repliesPage(null, 10);
+      expect(page.kind === 'measured' && page.value.rows.map((r) => r.offRecord), 'the reply by page').toEqual([true]);
+      expect(send(), 'the message\'s replay').toMatchObject({ ok: true, value: { replay: true, offRecord: true } });
+      expect(recordReply(o, 1, { at: NOW + 10 }), 'the reply\'s replay').toMatchObject({ ok: true, value: { replay: true, offRecord: true } });
     });
 
     it('a cut list makes the reply off the record (condition 5)', () => {

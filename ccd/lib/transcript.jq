@@ -460,8 +460,9 @@ def loads_body($o; $x; $id; $rid; $lp; $rc; $ver; $wd; $cf; $at):
 #     message at or after the launch, the key this hook built at that turn's Stop. A notice for a call this turn made is the turn's
 #     own work and carries nothing. A notice that names no call, a call the window does not hold, a launching turn with no `end_turn`
 #     before this turn's start, or more than `reply_carries_max` (a copy of REPLY_CARRIES_MAX) keys, sends the doubt
-#     (`answersCut: true`). Measured over the 40 newest transcripts on the box that wrote this (the last 4 MiB each): 137 of 144
-#     notices tied, 3 named a call outside the window and 4 named none. The server looks each key up among the session's replies.
+#     (`answersCut: true`); past the bound the list is EMPTY, never the first `reply_carries_max` (ruling 2161: a doubt carries no
+#     keys). Measured over the 40 newest transcripts on the box that wrote this (the last 4 MiB each): 137 of 144 notices tied, 3
+#     named a call outside the window and 4 named none. The server looks each key up among every session's replies.
 # `reply_cut($max)` cuts a string to at most `$max` UTF-8 bytes at a code point, never mid-character, and says whether it did;
 # `reply_report($w; $k; $id; $turnAt; $at; $max)` is the report's body over a window: `{kind: "reply", entryUuid, turnAt, text,
 # truncated, answers, opener, carries}`, `answersCut: true` when the list was cut or a row raised the doubt (absent otherwise), and
@@ -532,7 +533,7 @@ def tr_turn($w; $k):
                 (select(tr_absorbed) | .attachment.prompt | select(type == "string"))) | split("\n")[] | nudge] | unique),
               opener: (if ($o | length) > 0 and ($o[-1] | .type == "user" and prompt)
                 and [$o[:-1][] | select(((.type == "user" and prompt) or tr_chatter) | not)] == [] then "prompt" else "other" end),
-              carries: $c[:reply_carries_max],
+              carries: (if ($c | length) > reply_carries_max then [] else $c end),
               doubt: ([$rows[$p:][] | select(tr_absorbed and ((.attachment.prompt | type) != "string"))] != []
                 or [$l[] | select(.doubt == true)] != [] or ($c | length) > reply_carries_max)} end
       end

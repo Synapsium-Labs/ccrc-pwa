@@ -99,8 +99,11 @@ export function hookReportOf(body: Record<string, unknown>): HookReportVerdict {
       // (an older hook) or any other word reads `other`, never a refusal, because the hook drops a refused body for good and a lost
       // reply is worse than one taken off the record (rule 5).
       const opener = body['opener'] === 'prompt' ? 'prompt' : 'other';
-      // The launching turns' keys (shape B): optional (an older hook carries none), else at most REPLY_CARRIES_MAX entry keys.
-      const carries = opt(body['carries'], (x): x is string[] => Array.isArray(x) && x.length <= REPLY_CARRIES_MAX && x.every(isEntryUuid));
+      // The launching turns' keys (shape B): optional (an older hook carries none), else at most REPLY_CARRIES_MAX entry keys. Given
+      // a doubt, no key list is read at all (ruling 2161): the reply is off the record whatever the keys say, and keys beside a doubt
+      // (an older hook's truncated list) are dropped, never refused, because a refused body is a lost reply.
+      const carries = answersCut === true ? []
+        : opt(body['carries'], (x): x is string[] => Array.isArray(x) && x.length <= REPLY_CARRIES_MAX && x.every(isEntryUuid));
       if (carries === undefined) return no('carries');
       return { ok: true, report: { kind, entryUuid, turnAt, text, truncated, droppedBefore, answers: answers as number[], answersCut: answersCut === true,
         opener, carries: carries ?? [], at } };

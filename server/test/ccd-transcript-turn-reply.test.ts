@@ -199,6 +199,28 @@ for (const jq of jqBinaries()) {
           toolResult(8, 'toolu_r', '<task-notification><tool-use-id>toolu_gone</tool-use-id></task-notification>'), END], U(5)))
           .toEqual({ opener: 'prompt', carries: [], cut: false });
       });
+      // Ruling 2161, points 11 and 12: past the bound the reply sends the doubt and NO keys, never a truncated list. `count` earlier
+      // turns each launch one task; this turn opens with one notice for each, and the reported key is the last launching turn's.
+      const launches = (count: number): { rows: Rec[]; keys: string[]; key: string } => {
+        const rows: Rec[] = [];
+        const keys: string[] = [];
+        for (let k = 0; k < count; k++) {
+          const b = 100 + k * 4;
+          rows.push(user(b, 'go'), step(b + 1, [toolUse(`toolu_k${k}`, { command: 'sleep 9' })]), toolResult(b + 2, `toolu_k${k}`, 'started'),
+            asst(b + 3, [text('started it')]));
+          keys.push(U(b + 3));
+        }
+        for (let k = 0; k < count; k++) rows.push(notice(10_000 + k, `toolu_k${k}`));
+        return { rows: [...rows, END], key: keys[count - 1]!, keys: keys.sort() };
+      };
+      it('exactly REPLY_CARRIES_MAX distinct launching keys are all carried, with no doubt', () => {
+        const l = launches(REPLY_CARRIES_MAX);
+        expect(opened(l.rows, l.key)).toEqual({ opener: 'other', carries: l.keys, cut: false });
+      });
+      it('one key past REPLY_CARRIES_MAX sends the doubt and no keys at all: never the first REPLY_CARRIES_MAX', () => {
+        const l = launches(REPLY_CARRIES_MAX + 1);
+        expect(opened(l.rows, l.key)).toEqual({ opener: 'other', carries: [], cut: true });
+      });
       it('the library\'s bound is the L0 constant', () => {
         const r = spawnSyncGroup(BASH, ['-c', '"$1" -L "$L" -n "$P"', '_', jq], { encoding: 'utf8', timeout: 60_000,
           env: ghContainedEnv(dir, { ...process.env, L: LIB, P: 'include "transcript"; reply_carries_max' }, { systemd: true, tmux: true }) });
