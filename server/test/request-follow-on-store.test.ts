@@ -17,6 +17,7 @@ import { tx } from '../src/coord/tx.js';
 import {
   applyRequestInsertInTx, applyRequestMoveInTx, blockedOn, blockedRequests, childrenOf, FOLLOW_ON_READS, movesOf, openParents,
   planRequestInsertInTx, planRequestMoveInTx, requestById, type FollowOnReads, type RequestInsertInput, type RequestMoveInput,
+  type RequestRow,
 } from '../src/coord/overlordRequestStore.js';
 import { REQUEST_NEXT_MOVE_MS, type RequestActor, type RequestMove } from '../../shared/overlordRequests.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
@@ -84,11 +85,12 @@ const blockOn = (db: DatabaseSync, id: number, dependsOn: string) => {
   toInProgress(db, id);
   return mv(db, id, 'block', { set: { dependsOn } });
 };
-const stateOf = (db: DatabaseSync, id: number): string => {
+const rowOf = (db: DatabaseSync, id: number): RequestRow => {
   const r = requestById(db, id);
   if (r === 'absent') throw new Error(`request ${id} absent`);
-  return r.state;
+  return r;
 };
+const stateOf = (db: DatabaseSync, id: number): string => rowOf(db, id).state;
 const lastMove = (db: DatabaseSync, id: number) => movesOf(db, id).at(-1)!;
 const requestLines = (db: DatabaseSync) => db.prepare("SELECT * FROM overlord_sequence WHERE kind = 'request' ORDER BY seq").all() as
   { seq: number; kind: string; id: string; state: string; actor: string; actorKind: string; at: number }[];
@@ -110,7 +112,7 @@ describe('the follow-on step: a parent', () => {
     const db = openDb();
     const p = open(db); toInProgress(db, p);
     const c = open(db, { parentRequestId: p }); toInProgress(db, c);
-    const pBefore = requestById(db, p);
+    const pBefore = rowOf(db, p);
     const linesBefore = requestLines(db).length;
 
     // The same transaction: an abort after the apply takes both rows back.
@@ -288,7 +290,7 @@ describe('the follow-on step: the cap, a refused plan and a throwing read', () =
     const warn = warnSpy();
     const p = open(db); toInProgress(db, p);
     const c = open(db, { parentRequestId: p }); toInProgress(db, c);
-    const pBefore = requestById(db, p);
+    const pBefore = rowOf(db, p);
     const pMoves = movesOf(db, p).length;
     const linesBefore = requestLines(db).length;
     const reads: FollowOnReads = { ...FOLLOW_ON_READS, childrenOf: () => { throw new Error('boom: a private message'); } };
@@ -312,7 +314,7 @@ describe('the follow-on step: the cap, a refused plan and a throwing read', () =
     const warn = warnSpy();
     const p = open(db); toInProgress(db, p);
     const c = open(db, { parentRequestId: p }); toInProgress(db, c);
-    const pBefore = requestById(db, p);
+    const pBefore = rowOf(db, p);
     const pMoves = movesOf(db, p).length;
     const linesBefore = requestLines(db).length;
     // The walk: the parent closes (move 1), then `blockedOn` is asked for the parent (call 1) and for the child (call 2, throws).

@@ -336,7 +336,7 @@ const UNREADABLE: DependencyTarget = { kind: 'unreadable' };
 
 /** Independent oracle for Table 6, written from the rules in the plan. */
 function dependencyOracle(dependsOn: string, t: DependencyTarget): DependencyMove | null {
-  if (t.kind === 'unreadable') return null;
+  if (t.kind === 'unreadable' || t.kind === 'absent') return null;
   if (t.kind === 'request') {
     if (!dependsOn.startsWith('request:')) return null;
     if (t.state === 'done') return UNBLOCK;
