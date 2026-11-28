@@ -19,6 +19,8 @@ import type { DocLinkContextValue } from '../DocLink';
 import { READER_LAYOUTS, docsVariantLayout, isDocsCommit, type DocSectionSlug, type ReaderLayout } from '../../../../shared/docs';
 import type { ReaderHiddenChar } from './readerText';
 import type { ReaderReading } from './readerMode';
+import { READER_LAYOUTS_OFFERED } from './offeredLayouts';
+import type { PortWrite, StoredRead } from '../../lib/storage';
 
 /** The reader's layouts (X2 P5.1, D-8762): defined once, in `shared/docs.ts` (the page grammar's `?variant=` map names them too), and
  *  re-exported here so the mount's callers keep naming them from the policy. */
@@ -66,29 +68,44 @@ export function withLayoutInPref(raw: string | null, layout: ReaderLayout): stri
  *  the one key whose writes by the frame the storage port rewrites (`withStoredLayoutKept`). */
 export const READER_PREFS_KEY = `${READER_STORE_PREFIX}pref:prefs`;
 
-/** The prefs text a frame writes (`value`, its whole snapshot of the object) with the `layout` field as it stands in storage (`stored`,
- *  the text under the same key now), so the frame is never a writer of the field (`layoutPref.ts` is the only one, I1, I-3): the stored
- *  field is copied as it is, whatever its value; with none stored (absent, no field, not an object) the write carries none. Every other
- *  field of the write is kept as it came, in its order. A `value` that is no JSON object is nobody's prefs and is returned as it is,
- *  and so is one with no `layout` where none is stored. */
-export function withStoredLayoutKept(value: string, stored: string | null): string {
-  const next = prefsObject(value);
-  if (next === null) return value;
-  const kept = prefsObject(stored);
-  if (kept !== null && 'layout' in kept) return JSON.stringify({ ...next, layout: kept['layout'] });
-  if (!('layout' in next)) return value;
+/** The act the frame's write of its prefs key becomes (`act`: `set` a text, or `remove` the key, which is what the library does with the
+ *  JSON text `null`; `stored` is what the store holds under the key now; both are the storage port's words, `lib/storage.ts#rewritingWrites`,
+ *  named here by type import only), so the frame cannot
+ *  change the `layout` field by a well-formed object write, by a removal or by a write that is no object (`layoutPref.ts` is the field's
+ *  one writer, I1, I-3). THE SCOPE: it holds while the stored value can be read. Then:
+ *  - an object write carries the stored field as it is, whatever its value (every other field of the write is kept as it came, in its
+ *    order), or none when none is stored (absent, no field, not an object);
+ *  - a removal, or a write that is no JSON object, leaves `{"layout": <stored>}` and nothing else when a layout is stored (the frame's
+ *    other prefs go, which is what it asked for; the choice stays), and is itself when none is stored.
+ *  When the READ of the stored value threw (`unreadable`) the stored layout cannot be known, so the write cannot be said to keep it: an
+ *  object write is stripped of its own `layout` (a snapshot's layout may be stale, and a write nobody chose must not look chosen), and a
+ *  write that is no object, or a removal, is itself (it names no layout; a removal is never refused, or the key could not be cleared).
+ *  A store that throws on a read rarely takes the write either, so what stays open is the case of a store that reads badly and writes
+ *  well, and it stays the lesser harm: the field reads `default` until the device chooses again. */
+export function withStoredLayoutKept(act: PortWrite, stored: StoredRead): PortWrite {
+  const keptObject = stored.kind === 'text' ? prefsObject(stored.text) : null;
+  const hasStored = keptObject !== null && 'layout' in keptObject;
+  const next = act.kind === 'set' ? prefsObject(act.value) : null;
+  if (next === null) {
+    // A removal, or a write that is no object: nobody's prefs. The stored layout, when there is one, is all that stays.
+    return hasStored ? { kind: 'set', value: JSON.stringify({ layout: keptObject['layout'] }) } : act;
+  }
+  if (hasStored) return { kind: 'set', value: JSON.stringify({ ...next, layout: keptObject['layout'] }) };
+  if (!('layout' in next)) return act;
   const { layout: _dropped, ...rest } = next;
-  return JSON.stringify(rest);
+  return { kind: 'set', value: JSON.stringify(rest) };
 }
 
 /** The layout a mount is made in: reader mode on for this document means `default` whatever the device, the visit or the page says
  *  (reader mode reads in the default layout, D-8975; this is X6.68's layout half); else the layout this page's reader chose from the
- *  Layout row (`chosen`, `null` for none), else the visit's (`?variant=`) when it names one, else the device's. */
+ *  Layout row (`chosen`, `null` for none), else the visit's (`?variant=`) when it names one, else the device's. A layout that is not
+ *  OFFERED (`offeredLayouts.ts`, the one list that holds a layout back, D-9177) is passed over, whichever of the three names it: a
+ *  held-back `?variant=` opens the device's layout, and a held-back device layout opens `default`. */
 export function readerMountLayout(
   i: { pref: ReaderLayout; visit: ReaderLayout | null; chosen: ReaderLayout | null; readingOn: boolean },
 ): ReaderLayout {
   if (i.readingOn) return 'default';
-  return i.chosen ?? i.visit ?? i.pref;
+  return [i.chosen, i.visit, i.pref].find((l): l is ReaderLayout => l !== null && READER_LAYOUTS_OFFERED.includes(l)) ?? 'default';
 }
 
 /** A link as the host's classifier of the frame's href yields it (mirrors the library's host-link shape; nothing is

@@ -12,6 +12,7 @@ import {
   readerModeDrawn,
   readerModeExitFocus,
   readerModeExitShown,
+  readerLayoutReadable,
   readerModeGuardTarget,
   readerModeOffered,
   readerModeStep,
@@ -367,7 +368,7 @@ describe('reader mode: what is offered, and the wake lock', () => {
   it('offered: only a ready frame outside the plain view, never while a modal layer is mounted or a figure is open', () => {
     const base = {
       frameReady: true, plainView: false, modalMounted: false, figureOpen: false, exitLanding: false,
-      layout: 'default' as const, rule: 'remount' as const,
+      layout: 'default' as const, live: 'default' as const, rule: 'remount' as const,
     };
     expect(readerModeOffered(base)).toBe(true);
     expect(readerModeOffered({ ...base, frameReady: false })).toBe(false);
@@ -378,14 +379,14 @@ describe('reader mode: what is offered, and the wake lock', () => {
   });
 
   it('drawn: the entry is drawn where it is offered, and stays drawn while only the step\'s landing or a modal layer refuses it (fix round 1, F6)', () => {
-    const base = { frameReady: true, plainView: false, figureOpen: false, layout: 'default' as const, rule: 'remount' as const };
+    const base = { frameReady: true, plainView: false, figureOpen: false, layout: 'default' as const, live: 'default' as const, rule: 'remount' as const };
     expect(readerModeDrawn(base)).toBe(true);
     expect(readerModeDrawn({ ...base, frameReady: false })).toBe(false);
     expect(readerModeDrawn({ ...base, plainView: true })).toBe(false);
     expect(readerModeDrawn({ ...base, figureOpen: true })).toBe(false);
     // Every fact the drawn answer reads refuses the offer the same way; the two it does not read refuse only the offer.
     for (const [frameReady, plainView, figureOpen] of [[true, false, false], [false, false, false], [true, true, false], [true, false, true]] as const) {
-      const facts = { frameReady, plainView, figureOpen, layout: 'default' as const, rule: 'remount' as const };
+      const facts = { frameReady, plainView, figureOpen, layout: 'default' as const, live: 'default' as const, rule: 'remount' as const };
       const offered = readerModeOffered({ ...facts, modalMounted: false, exitLanding: false });
       expect(readerModeDrawn(facts), `drawn and offered agree at ${JSON.stringify(facts)}`).toBe(offered);
     }
@@ -505,14 +506,15 @@ describe('reader mode: the Exit with no frame, and where the guards send focus (
 // The layout rule (X2 P5.1, D-8975): `readerModeOffered`'s `layout` and `rule` inputs and `readerModeLayoutNote`.
 describe('reader mode: the layout rule (X2 P5.1)', () => {
   const FACTS = { frameReady: true, plainView: false, modalMounted: false, figureOpen: false, exitLanding: false } as const;
-  const DEFAULT_LAYOUT = { layout: 'default', rule: READER_LAYOUT_RULE } as const;
+  const DEFAULT_LAYOUT = { layout: 'default', live: 'default', rule: READER_LAYOUT_RULE } as const;
 
   it('offered: under remount, in every layout; under default-only, in the default layout only, with the note elsewhere', () => {
     // X6.60: a `readerModeOffered` that ignores `rule` reds here.
     for (const layout of READER_LAYOUTS) {
-      expect(readerModeOffered({ ...FACTS, layout, rule: 'remount' }), `remount in ${layout}`).toBe(true);
-      expect(readerModeOffered({ ...FACTS, layout, rule: 'default-only' }), `default-only in ${layout}`).toBe(layout === 'default');
-      expect(readerModeDrawn({ ...FACTS, layout, rule: 'default-only' }), `drawn under default-only in ${layout}`).toBe(layout === 'default');
+      expect(readerModeOffered({ ...FACTS, layout, live: layout, rule: 'remount' }), `remount in ${layout}`).toBe(true);
+      expect(readerModeOffered({ ...FACTS, layout, live: layout, rule: 'default-only' }), `default-only in ${layout}`).toBe(layout === 'default');
+      expect(readerModeDrawn({ ...FACTS, layout, live: layout, rule: 'default-only' }), `drawn under default-only in ${layout}`)
+        .toBe(layout === 'default');
       expect(readerModeLayoutNote({ layout, rule: 'remount' }), `remount in ${layout}`).toBeNull();
       expect(readerModeLayoutNote({ layout, rule: 'default-only' }), `default-only in ${layout}`)
         .toBe(layout === 'default' ? null : 'Reader mode reads in the default layout. Choose it here to use reader mode.');
@@ -520,22 +522,48 @@ describe('reader mode: the layout rule (X2 P5.1)', () => {
     expect(READER_LAYOUT_TEXT.note).toBe('Reader mode reads in the default layout. Choose it here to use reader mode.');
     // The other inputs still refuse, in the default layout and under either rule.
     for (const rule of ['remount', 'default-only'] as const) {
-      expect(readerModeOffered({ ...FACTS, layout: 'default', rule, frameReady: false })).toBe(false);
-      expect(readerModeOffered({ ...FACTS, layout: 'default', rule, plainView: true })).toBe(false);
-      expect(readerModeOffered({ ...FACTS, layout: 'default', rule, modalMounted: true })).toBe(false);
-      expect(readerModeOffered({ ...FACTS, layout: 'default', rule, figureOpen: true })).toBe(false);
-      expect(readerModeOffered({ ...FACTS, layout: 'default', rule, exitLanding: true })).toBe(false);
+      expect(readerModeOffered({ ...FACTS, layout: 'default', live: 'default', rule, frameReady: false })).toBe(false);
+      expect(readerModeOffered({ ...FACTS, layout: 'default', live: 'default', rule, plainView: true })).toBe(false);
+      expect(readerModeOffered({ ...FACTS, layout: 'default', live: 'default', rule, modalMounted: true })).toBe(false);
+      expect(readerModeOffered({ ...FACTS, layout: 'default', live: 'default', rule, figureOpen: true })).toBe(false);
+      expect(readerModeOffered({ ...FACTS, layout: 'default', live: 'default', rule, exitLanding: true })).toBe(false);
     }
     // The default layout under the shipped rule is offered, as it always was.
     expect(readerModeOffered({ ...FACTS, ...DEFAULT_LAYOUT })).toBe(true);
+  });
+
+  // Review 4233 F2: reader mode reads only when the layout asked for AND the layout of the frame that stands both allow it.
+  it('readable: both the requested layout and the live one must allow reader mode (review 4233 F2)', () => {
+    // X6.F2a: a rule that reads only the requested layout reds on the `requested: default, live: other` rows, one that reads only the
+    // live layout on the `requested: other, live: default` rows.
+    for (const requested of READER_LAYOUTS) {
+      for (const live of READER_LAYOUTS) {
+        expect(readerLayoutReadable({ requested, live, rule: 'remount' }), `remount, asked ${requested}, standing ${live}`).toBe(true);
+        expect(readerLayoutReadable({ requested, live, rule: 'default-only' }), `default-only, asked ${requested}, standing ${live}`)
+          .toBe(requested === 'default' && live === 'default');
+      }
+    }
+  });
+
+  it('offered and drawn: read the live layout as well as the requested one, under default-only (review 4233 F2)', () => {
+    for (const layout of READER_LAYOUTS) {
+      for (const live of READER_LAYOUTS) {
+        const both = layout === 'default' && live === 'default';
+        expect(readerModeOffered({ ...FACTS, layout, live, rule: 'default-only' }), `offered, asked ${layout}, standing ${live}`).toBe(both);
+        expect(readerModeDrawn({ ...FACTS, layout, live, rule: 'default-only' }), `drawn, asked ${layout}, standing ${live}`).toBe(both);
+        expect(readerModeOffered({ ...FACTS, layout, live, rule: 'remount' }), `remount offers every pair (${layout}, ${live})`).toBe(true);
+      }
+    }
+    // The other facts refuse as they did, in the one pair that is readable.
+    expect(readerModeOffered({ ...FACTS, layout: 'default', live: 'default', rule: 'default-only', frameReady: false })).toBe(false);
   });
 
   // The shipped behaviour, against the real constant (the coordinator's ruling of 2026-11-28; the cases above pin each rule by hand).
   it('offered: with the shipped rule, reader mode is offered in default and in no other layout', () => {
     expect(READER_LAYOUT_RULE, 'the shipped rule').toBe('default-only');
     for (const layout of READER_LAYOUTS) {
-      expect(readerModeOffered({ ...FACTS, layout, rule: READER_LAYOUT_RULE }), `offered in ${layout}`).toBe(layout === 'default');
-      expect(readerModeDrawn({ ...FACTS, layout, rule: READER_LAYOUT_RULE }), `drawn in ${layout}`).toBe(layout === 'default');
+      expect(readerModeOffered({ ...FACTS, layout, live: layout, rule: READER_LAYOUT_RULE }), `offered in ${layout}`).toBe(layout === 'default');
+      expect(readerModeDrawn({ ...FACTS, layout, live: layout, rule: READER_LAYOUT_RULE }), `drawn in ${layout}`).toBe(layout === 'default');
       expect(readerModeLayoutNote({ layout, rule: READER_LAYOUT_RULE }), `the note in ${layout}`)
         .toBe(layout === 'default' ? null : READER_LAYOUT_TEXT.note);
     }

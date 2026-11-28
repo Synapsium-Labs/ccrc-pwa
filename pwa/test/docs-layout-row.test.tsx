@@ -13,6 +13,8 @@ import { DocsScreen } from '../src/screens/DocsScreen';
 import { ReaderFrame, type ReaderDeps } from '../src/docs/ReaderFrame';
 import type { DocLinkContextValue } from '../src/docs/DocLink';
 import { DOCS_BANNER_TEXT, DOCS_HEAD_TEXT } from '../src/docs/docsText';
+import { pageAfterVariantEnded } from '../src/docs/docsLinkBase';
+import type { DocsPageLocation } from '../../shared/docs';
 import { createReaderProgress, type ReaderBar } from '../src/docs/readerBar';
 import type { ReaderMount, ReaderMountInput } from '../src/docs/reader/bridge';
 import { chooseReaderLayout, onReaderLayout, resetReaderLayoutChoiceForTests } from '../src/docs/reader/layoutPref';
@@ -69,7 +71,8 @@ function atWidth(width: number): void {
 
 function fakeFrame(layout: ReaderLayout, ready = true): ReaderModeFrame {
   return {
-    ready, layout, planned: 'off', focus: vi.fn(), setReading: vi.fn(), command: vi.fn(), title: 'a.md', progress: createReaderProgress(),
+    ready, layout, live: layout, planned: 'off', focus: vi.fn(), setReading: vi.fn(), command: vi.fn(), title: 'a.md',
+    progress: createReaderProgress(),
   };
 }
 
@@ -380,7 +383,7 @@ const parser: MarkdownParser = async () => parseMarkdown('# Formatted', 'docs');
 
 /** The real Docs screen at `url` over a ready Markdown file, its reader mount recorded (`inputs`): the screen derives the page it hands
  *  down (I-2), so the doc links, the head and the banners all read the one page. */
-function ScreenOf(p: { readonly url: string; readonly inputs: ReaderMountInput[] }): ReactNode {
+function ScreenOf(p: { readonly url: string; readonly inputs: ReaderMountInput[]; readonly ready?: true }): ReactNode {
   const q = p.url.indexOf('?');
   const [setup] = useState(() => ({
     loaders: fakeLoaders({ tree: okTree(treeOk({ commit: COMMIT_B, entries: [entry('specs', 'a.md')] })), file: okFile('# A\n') }).loaders,
@@ -389,6 +392,8 @@ function ScreenOf(p: { readonly url: string; readonly inputs: ReaderMountInput[]
       images: async () => ({ urls: {}, drafts: 0, auth: 0 }),
       mount: async (_el, input) => {
         p.inputs.push(input);
+        // `ready`: the frame reports ready as it mounts, so the body publishes it and the Layout row is drawn (the head's keys case).
+        if (p.ready === true) input.onReady();
         return { seed: { hosted: false }, follow: vi.fn(), setPrefs: vi.fn(), destroy: vi.fn(), command: vi.fn() } as unknown as ReaderMount;
       },
     } satisfies ReaderDeps,
@@ -438,6 +443,61 @@ describe('the visit\'s variant on the page\'s links (X2 P5.1, I4, M6)', () => {
     expect(again[0]!.layout, 'the reloaded visit did not open in its variant').toBe('review');
     expect(hrefOfLinkToB(again[0]!)).toBe('/docs/demo/specs/b.md?variant=B');
     expect(window.localStorage.getItem('ccrc:reader:v1:pref:prefs')).toBe('{"layout":"guided"}');
+  });
+
+  it('layouts: a Layout choice from Page details on a ?variant address at phone width leaves Page details open and focus on the select (review 4233 F1)', async () => {
+    // The head is keyed by the page, and a choice re-derives the page without its variant (`pageAfterVariantEnded`): a key that wrote the
+    // variant remounted the head, which closed the panel and dropped the focus the select held.
+    atWidth(412);
+    window.history.replaceState(null, '', '/docs/demo/specs/a.md?variant=B');
+    const inputs: ReaderMountInput[] = [];
+    render(<ScreenOf url="/docs/demo/specs/a.md?variant=B" inputs={inputs} ready />);
+    await waitFor(() => { expect(layoutSelect()).not.toBeNull(); });
+    // The head's own settling is over before the panel is opened: the swap from the row to the one bar (`PhoneHead`'s `wasOneBar`) closes
+    // an open panel, so the case waits for the bar the ready frame draws, and for nothing by the clock.
+    await waitFor(() => { expect(document.querySelector('header.docs-head.docs-one-bar'), 'the one bar is drawn').not.toBeNull(); });// The Page details control: the row's button, or the title on the one bar a ready frame draws at this width.
+    const moreNow = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('header.docs-head button[aria-controls]')!;
+    const panelNow = (): HTMLElement => document.querySelector<HTMLElement>('.docs-more-panel')!;
+    expect(moreNow(), 'CONTROL: the phone head draws a Page details control').not.toBeNull();
+    expect(panelNow().hidden, 'CONTROL: Page details starts closed').toBe(true);
+    act(() => { fireEvent.click(moreNow()); });
+    expect(panelNow().hidden, 'CONTROL: Page details opened').toBe(false);
+    const select = layoutSelect()!;
+    act(() => { select.focus(); });
+    expect(document.activeElement, 'CONTROL: the select holds focus').toBe(select);
+    act(() => { fireEvent.change(select, { target: { value: 'guided' } }); });
+    expect(hrefOfLinkToB(inputs[0]!), 'CONTROL: the choice ended the visit\'s variant').toBe('/docs/demo/specs/b.md');
+    expect(panelNow().hidden, 'Page details closed by the choice').toBe(false);
+    expect(select.isConnected, 'the select was unmounted by the choice (the head remounted)').toBe(true);
+    expect(document.activeElement, 'focus left the select').toBe(select);
+  });
+
+  it('layouts: a head is not remounted by the choice that ends the page\'s variant, the compact head and the phone head alike (review 4233 F1)', () => {
+    // The compact head (the tree not yet ok) draws no Page details, so there is no choice to make there; its key is what is held: the
+    // same header element stands when the page loses its variant.
+    atWidth(412);
+    const withVariant = pageAt('/docs/demo/specs/a.md?variant=B');
+    const without = pageAfterVariantEnded(withVariant, 'here', 'here');
+    expect(withVariant.kind === 'path' && withVariant.variant, 'CONTROL: the page names a variant').toBe('review');
+    expect(without.kind === 'path' && without.variant, 'CONTROL: the page after the choice names none').toBeUndefined();
+    const headOf = (page: DocsPageLocation, tree: ReturnType<typeof treeOk> | null): ReactNode => (
+      <DocsHead page={page} visit={leafVisit(treeOk({ entries: [entry('specs', 'a.md')] }))} tree={tree} />
+    );
+    // The compact head: no tree.
+    const compact = render(headOf(withVariant, null));
+    const header = compact.container.querySelector('header')!;
+    expect(header.classList.contains('docs-compact'), 'CONTROL: the compact head is drawn').toBe(true);
+    compact.rerender(headOf(without, null));
+    expect(compact.container.querySelector('header'), 'the compact head was remounted').toBe(header);
+    cleanup();
+    // The phone head: a tree, a leaf, the compact width.
+    const tree = treeOk({ entries: [entry('specs', 'a.md')] });
+    const phone = render(headOf(withVariant, tree));
+    const row = phone.container.querySelector('header')!;
+    act(() => { fireEvent.click(phone.container.querySelector('button.docs-more')!); });
+    phone.rerender(headOf(without, tree));
+    expect(phone.container.querySelector('header'), 'the phone head was remounted').toBe(row);
+    expect(phone.container.querySelector<HTMLElement>('.docs-more-panel')!.hidden, 'Page details closed').toBe(false);
   });
 
   it('layouts: Back to the draft keeps the page\'s variant', () => {

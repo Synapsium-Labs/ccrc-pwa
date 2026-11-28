@@ -227,9 +227,11 @@ function hostOwnsFocus(el: HTMLElement): boolean {
 /** The page's storage as the library is handed it (I-3): every write of the reader's prefs key keeps the `layout` field stored at that
  *  moment (`withStoredLayoutKept`), because the frame writes its whole mount-time snapshot of the object back on any prefs change (a
  *  theme `follow`, an Aa width, font or size), the layout it was mounted in included. `layoutPref.ts` is the only writer of the field.
- *  Every other key, every read, a removal and the enumeration pass through unchanged. A read that throws leaves the write as it came
- *  (nothing is known to keep). The wrapping is the storage port's own (`lib/storage.ts#rewritingWrites`, the port's one owner, C7l);
- *  the rule it applies is the policy's. */
+ *  The same holds for a removal of the prefs key (the library turns the JSON text `null` into one) and for a write that is no object:
+ *  with a layout stored the key is left holding it alone. When the read of the stored value throws, the stored layout cannot be
+ *  kept, so the frame's own `layout` is stripped from an object write and the rest written (a removal and a value that is no object
+ *  pass as they came). Every other key, every read and the enumeration pass through unchanged. The wrapping is the storage port's own
+ *  (`lib/storage.ts#rewritingWrites`, the port's one owner, C7l); the rule it applies is the policy's. */
 function layoutKeepingPort(port: EnumerableStoragePort): EnumerableStoragePort {
   return rewritingWrites(port, READER_PREFS_KEY, withStoredLayoutKept);
 }

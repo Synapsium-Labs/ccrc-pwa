@@ -270,12 +270,13 @@ export function readerModeStep(state: ReaderModeState, event: ReaderModeEvent): 
  *  `READER_EXIT_LANDING_MS`): an entry then would push a new reader place while the old one's step back is still moving the tab,
  *  and that landing would arrive under the new reading, so the entry is refused until it lands. An exit still waiting on its
  *  settle has stepped nothing yet, so it does not hold this: a re-entry then cancels the settle, as before. `layout` is the layout the
- *  frame is in and `rule` the layout rule (X2 P5.1), both required: under `default-only` reader mode is offered in the default layout
- *  alone, and under `remount` the layout changes nothing. */
+ *  frame was asked for, `live` the layout of the frame that stands (review 4233 F2) and `rule` the layout rule (X2 P5.1), all three
+ *  required: under `default-only` reader mode is offered when both layouts are the default one (`readerLayoutReadable`), and under
+ *  `remount` the layout changes nothing. */
 export function readerModeOffered(
   input: {
     frameReady: boolean; plainView: boolean; modalMounted: boolean; figureOpen: boolean; exitLanding: boolean;
-    layout: ReaderLayout; rule: ReaderLayoutRule;
+    layout: ReaderLayout; live: ReaderLayout; rule: ReaderLayoutRule;
   },
 ): boolean {
   return readerModeDrawn(input) && !input.modalMounted && !input.exitLanding;
@@ -285,6 +286,15 @@ export function readerModeOffered(
  *  default layout alone. The words file's `readerModeLayoutNote` asks it. */
 export function layoutAllowsReaderMode(layout: ReaderLayout, rule: ReaderLayoutRule): boolean {
   return rule === 'remount' || layout === 'default';
+}
+
+/** Whether reader mode can read (review 4233 F2): BOTH the layout asked for (`requested`, which the bridge was last asked to mount, so a
+ *  request still loading counts) and the layout of the frame that stands (`live`, the mount's own, which moves only when a swap's frame
+ *  is mounted) allow it. Either alone leaves a hole: reader mode offered over the old frame while a swap into `default` loads (and
+ *  kept, if its texts do not), or over a frame that stands in another layout after a same-page anchor. The one decider of the offer
+ *  (`readerModeDrawn`, so `readerModeOffered`) and of the frame's backstop, which asks it of the values it holds now. */
+export function readerLayoutReadable(i: { requested: ReaderLayout; live: ReaderLayout; rule: ReaderLayoutRule }): boolean {
+  return layoutAllowsReaderMode(i.requested, i.rule) && layoutAllowsReaderMode(i.live, i.rule);
 }
 
 /** What a Layout choice does to the frame (X2 P5.1), the one decision of the three arms. `mounted` is the layout the bridge was last
@@ -339,9 +349,10 @@ export function readerRemountDelayMs(now: number, lastProgressAt: number | null)
  *  that focus to the page's body, and the wait is at most `READER_EXIT_LANDING_MS`, so the action stays drawn and a press is
  *  refused meanwhile. */
 export function readerModeDrawn(
-  input: { frameReady: boolean; plainView: boolean; figureOpen: boolean; layout: ReaderLayout; rule: ReaderLayoutRule },
+  input: { frameReady: boolean; plainView: boolean; figureOpen: boolean; layout: ReaderLayout; live: ReaderLayout; rule: ReaderLayoutRule },
 ): boolean {
-  return input.frameReady && !input.plainView && !input.figureOpen && layoutAllowsReaderMode(input.layout, input.rule);
+  return input.frameReady && !input.plainView && !input.figureOpen
+    && readerLayoutReadable({ requested: input.layout, live: input.live, rule: input.rule });
 }
 
 /** Whether ccrc draws its own Exit with no frame to give an overlay (X6 XR fix round 1): reader mode is on and no frame stands.

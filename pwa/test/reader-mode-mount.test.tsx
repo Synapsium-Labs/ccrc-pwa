@@ -455,8 +455,12 @@ function Screen(p: {
   doc: string | null; rig: BodyRig; bodyKey: string; path?: string; places: ReaderModePlaces; phone?: true;
   /** The page's link context, where a case needs another than `LINK` (a visit's `pageVariant`). */
   link?: Omit<DocLinkContextValue, 'urls'>;
+  /** Called each time the body asks the context for the frame's exit (`frameExit`), before the hook steps it. */
+  exitSpy?: () => void;
 }): ReactNode {
-  const { value, container, controls } = useReaderMode({ doc: p.doc, plainView: false, places: p.places });
+  const { value: hooked, container, controls } = useReaderMode({ doc: p.doc, plainView: false, places: p.places });
+  const spy = p.exitSpy;
+  const value = spy === undefined ? hooked : { ...hooked, frameExit: (): void => { spy(); hooked.frameExit(); } };
   latest = value;
   // The outside door, as `DocsScreen` sets it (`r` and the palette read it).
   useEffect(() => {
@@ -1556,6 +1560,91 @@ describe('layouts: the body and reader mode, under the remount rule (X2 P5.1)', 
     // Off is always sent.
     act(() => { latest.frame!.setReading('off'); });
     expect(rig.mounts[0]!.setReading).toHaveBeenCalledWith('off');
+  });
+
+  /** A body whose mount stands in `review` (the stored layout), its layout swaps never completing (the texts are still loading, `pending`),
+   *  under the shipped rule, with the exit spied: the setting of review 4233 F2's two windows. */
+  async function reviewScreen(): Promise<{ rig: BodyRig; exits: Mock<() => void> }> {
+    layoutRule.value = 'default-only';
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify({ theme: 'dark', layout: 'review' }));
+    const rig = bodyRig({ layout: true, pending: true });
+    const exits = vi.fn();
+    render(<Screen doc={KEY_A} rig={rig} bodyKey="k1" places={placesPort()} exitSpy={exits} />);
+    await flush();
+    await frameReady(rig, 0);
+    return { rig, exits };
+  }
+  /** What the frame that stands was sent as its reading, other than `off`. */
+  const readsSent = (rig: BodyRig): unknown[][] => rig.mounts[0]!.setReading.mock.calls.filter((c) => c[0] !== 'off');
+
+  it('default-only: a choice of default made over review, reader mode tried while its texts load, and the load fails: reader mode never reads in the review frame (review 4233 F2, hole A)', async () => {
+    // The published frame named the layout asked for (`default`) while the review frame still stood, so reader mode was offered, entered,
+    // and the reading sent to the review frame the load then kept. Offered now needs the live layout too.
+    const { rig } = await reviewScreen();
+    expect(rig.inputs[0]!.layout, 'CONTROL: the frame that stands is in review').toBe('review');
+    expect(latest.offered, 'CONTROL: not offered in review').toBe(false);
+    act(() => { chooseReaderLayout('default'); });
+    const request = rig.mounts[0]!.remount.mock.calls[0]![0];
+    expect(request.layout, 'CONTROL: the choice reached the bridge, whose texts are still loading').toBe('default');
+    expect(latest.frame?.layout, 'CONTROL: the frame is on its way to default').toBe('default');
+    expect(latest.offered, 'reader mode was offered while the review frame stands').toBe(false);
+    expect(latest.frame?.live, 'the review frame still stands').toBe('review');
+    expect(readerModeHandle()?.available(), 'the palette and r read it too').toBe(false);
+    act(() => { latest.enter('button'); });
+    await flush();
+    expect(latest.state.on, 'reader mode started over the review frame').toBe(false);
+    // The load fails: the bridge keeps the review frame and says so.
+    act(() => { request.onKept?.(); });
+    await flush();
+    expect(latest.frame?.layout, 'the published frame says the layout it still has').toBe('review');
+    expect(latest.state.on, 'reader mode is on in the review frame').toBe(false);
+    expect(readsSent(rig), 'the review frame was sent a reading').toEqual([]);
+    expect(latest.offered, 'offered again over the review frame').toBe(false);
+  });
+
+  it('default-only: a same-page anchor during a swap into default leaves the frame in review, and reader mode is not offered over it (review 4233 F2, hole B)', async () => {
+    // The anchor reopens the frame in the layout it has (`issued` moves back to review), which the published frame must say at once: the
+    // note and the Layout row read it, and reader mode is refused over a frame that is not reading.
+    const { rig } = await reviewScreen();
+    act(() => { chooseReaderLayout('default'); });
+    expect(latest.frame?.layout, 'CONTROL: the frame is on its way to default').toBe('default');
+    act(() => { rig.inputs[0]!.onLink({ kind: 'relative', path: 'a.md', fragment: 'x' }); });
+    expect(rig.mounts[0]!.openAt, 'CONTROL: the link reopened the frame at its anchor').toHaveBeenCalledWith('x');
+    expect(latest.frame?.layout, 'the published frame still names the swap the anchor dropped').toBe('review');
+    expect(latest.layoutNote, 'the note beside the Layout row').toBe(READER_LAYOUT_TEXT.note);
+    expect(latest.offered, 'reader mode is offered over the review frame the anchor opened').toBe(false);
+    act(() => { latest.enter('button'); });
+    await flush();
+    expect(latest.state.on, 'reader mode started over a frame that is not reading').toBe(false);
+    // The reopened frame reports ready: nothing changes.
+    await frameReady(rig, 0);
+    expect(latest.offered, 'offered over the reopened review frame').toBe(false);
+    expect(latest.state.on).toBe(false);
+    expect(readsSent(rig), 'a reading was sent').toEqual([]);
+  });
+
+  it('default-only: a reading the frame\'s backstop refuses ends reader mode by its exit, and nothing is sent to the frame (review 4233 F2)', async () => {
+    // The published frame the controller holds can be a render behind: here the one made before a choice of guided. The backstop reads
+    // the layouts now, refuses the reading, and asks for the operator's own exit instead of returning with reader mode left on.
+    layoutRule.value = 'default-only';
+    const rig = bodyRig({ layout: true, pending: true });
+    const exits = vi.fn();
+    render(<Screen doc={KEY_A} rig={rig} bodyKey="k1" places={placesPort()} exitSpy={exits} />);
+    await flush();
+    await frameReady(rig, 0);
+    const held = latest.frame!;
+    expect(held.layout, 'CONTROL: the held frame is in default').toBe('default');
+    act(() => { chooseReaderLayout('guided'); });
+    expect(rig.mounts[0]!.remount, 'CONTROL: the choice reached the frame').toHaveBeenCalledWith(asked('guided', 'off'));
+    act(() => { held.setReading('screens'); });
+    await flush();
+    expect(rig.mounts[0]!.setReading, 'a reading was sent to a frame in a layout the rule refuses').not.toHaveBeenCalled();
+    expect(exits, 'the refusal ended nothing').toHaveBeenCalledTimes(1);
+    // Off is always sent, and ends nothing.
+    act(() => { held.setReading('off'); });
+    await flush();
+    expect(rig.mounts[0]!.setReading).toHaveBeenCalledWith('off');
+    expect(exits, 'an off ended reader mode').toHaveBeenCalledTimes(1);
   });
 
   it('remount: a frame that is kept after a layout chunk fails to load is where the body goes on from', async () => {

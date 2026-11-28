@@ -80,8 +80,8 @@ describe('commands: r', () => {
   it('commands: the real handle answers available() through a dialog that offered() refuses', () => {
     const { result } = renderHook(() => useReaderMode({ doc: 'doc-a', plainView: false, places: NO_READER_PLACES }));
     const frame: ReaderModeFrame = {
-      ready: true, layout: 'default', planned: 'off', focus: () => undefined, setReading: () => undefined, command: () => undefined,
-      title: 'a.md', progress: { read: () => 0, subscribe: () => () => undefined },
+      ready: true, layout: 'default', live: 'default', planned: 'off', focus: () => undefined, setReading: () => undefined,
+      command: () => undefined, title: 'a.md', progress: { read: () => 0, subscribe: () => () => undefined },
     };
     expect(result.current.controls.available(), 'no frame stored').toBe(false);
     act(() => { result.current.value.setFrame(frame); });
@@ -227,8 +227,8 @@ describe('palette: the Layout commands (D-9180)', () => {
     expect(offered(open), 'the row is not drawn').toEqual([]);
     // The real hook's answer is `readerLayoutRowDrawn`'s: a ready frame outside the plain view; none while reader mode is on.
     const frame: ReaderModeFrame = {
-      ready: true, layout: 'review', planned: 'off', focus: () => undefined, setReading: () => undefined, command: () => undefined,
-      title: 'a.md', progress: { read: () => 0, subscribe: () => () => undefined },
+      ready: true, layout: 'review', live: 'review', planned: 'off', focus: () => undefined, setReading: () => undefined,
+      command: () => undefined, title: 'a.md', progress: { read: () => 0, subscribe: () => () => undefined },
     };
     const first = renderHook((p: { plainView: boolean }) => useReaderMode({ doc: 'doc-a', plainView: p.plainView, places: NO_READER_PLACES }), {
       initialProps: { plainView: false },

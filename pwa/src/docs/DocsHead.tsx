@@ -33,6 +33,7 @@ import { useFollowLink } from '../lib/useTabLink';
 import { DESK_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import { Button, Icon, useNow, type IconName } from '@ccrc/ui';
 import { docsLocation } from './docsLinks';
+import { pageHeadKey } from './docsLinkBase';
 import { ArtifactList } from './artifact/ArtifactList';
 import { ROW_STAGES, fullHeadFormFor, headLayoutFor, type FullHeadForm, type RowStage } from './docsHeadWords';
 import {
@@ -58,7 +59,8 @@ import type { HighlightStore } from '../lib/highlightStore';
 import { rangeHasTextView } from './range/rangePolicy';
 import { decodeRangeBytes } from './range/rangeText';
 import { pinCommit, pinFor, samePin, type DocsVisit, type FileSlot, type Freshness, type RangeOpened } from './useDocsVisit';
-import { READER_LAYOUTS, oneBarTools, type ReaderCommand, type ReaderLayout } from './reader/policy';
+import { oneBarTools, type ReaderCommand, type ReaderLayout } from './reader/policy';
+import { READER_LAYOUTS_OFFERED } from './reader/offeredLayouts';
 import { chooseReaderLayout, onReaderLayout } from './reader/layoutPref';
 import { READER_LAYOUT_TEXT, READER_MODE_TEXT } from './reader/readerModeWords';
 import type { ReaderBar, ReaderProgress } from './readerBar';
@@ -835,12 +837,12 @@ function LayoutRow(): ReactNode {
       <select
         id={selectId} className="docs-layout-select" value={shown} aria-describedby={note === null ? undefined : noteId}
         onChange={(e) => {
-          const chosen = READER_LAYOUTS.find((l) => l === e.currentTarget.value);
+          const chosen = READER_LAYOUTS_OFFERED.find((l) => l === e.currentTarget.value);
           if (chosen === undefined) return;
           chooseReaderLayout(chosen);
         }}
       >
-        {READER_LAYOUTS.map((l) => <option key={l} value={l}>{READER_LAYOUT_TEXT.names[l]}</option>)}
+        {READER_LAYOUTS_OFFERED.map((l) => <option key={l} value={l}>{READER_LAYOUT_TEXT.names[l]}</option>)}
       </select>
       {note !== null && <p id={noteId} className="docs-note">{note}</p>}
     </div>
@@ -1150,18 +1152,19 @@ function ProjectHead(p: {
   // The take-up plan, refinement (f), and phone-header refinement (a): a leaf page at the compact width draws one row, and a
   // leaf whose frame takes commands draws the one bar once the tree is `ok` (its panel needs the tree). Both are `PhoneHead`
   // at the same place under the same key, so the swap at ready keeps the shell and back; `bar` null is the row. Keyed by
-  // the page, so a navigation closes its panel. While the tree is not `ok`, the compact width draws back and the crumbs.
+  // the page without its `?variant=` (`pageHeadKey`, review 4233 F1: a Layout choice ends the variant and must not remount the
+  // head), so a navigation closes its panel. While the tree is not `ok`, the compact width draws back and the crumbs.
   if (page.kind === 'path' && tree !== null && (oneBarUp || layout === 'compact')) {
     return (
       <PhoneHead
-        key={docsPageUrl(page)} page={page} visit={visit} tree={tree} bar={oneBarUp ? bar : null} receivedAt={receivedAt} now={now}
+        key={pageHeadKey(page)} page={page} visit={visit} tree={tree} bar={oneBarUp ? bar : null} receivedAt={receivedAt} now={now}
         crumbs={crumbs} leafImage={p.leafImage ?? null} exportBody={p.exportBody ?? null} pageStore={p.pageStore ?? null}
         exportAssets={p.exportAssets ?? null} plainView={p.plainView === true} onPlainView={onPlainView}
       />
     );
   }
   if (layout === 'compact' && page.kind === 'path') {
-    return <CompactHead key={docsPageUrl(page)} page={page} visit={visit} crumbs={crumbs} plainView={p.plainView === true} />;
+    return <CompactHead key={pageHeadKey(page)} page={page} visit={visit} crumbs={crumbs} plainView={p.plainView === true} />;
   }
   // The full head (desk-nav Part B, D-8101): one row of back, the crumbs and the actions, then the truth line as one dense
   // line, then the plain-view note and "Updated to". `docs-full` scopes docs.css's row and dense-line rules to this head,

@@ -46,11 +46,13 @@ import { readerLayoutHandle, setReaderLayoutHandle } from './readerLayoutHandle'
 /** The frame, as reader mode needs it: ready or not, the reading its mount was last sent (`planned`, `off` when it was sent none:
  *  `frame-ready` compares it with the turn in force), focus, the `reading` op, and, for the overlay, the document's title, how
  *  far it has been read, its reading time in minutes (absent when the library gave none) and the frame's own commands
- *  (`command('settings')`). `layout` is the layout the live mount carries (X2 P5.1): reader mode is offered, and the Layout row and its
- *  note read, by it. */
+ *  (`command('settings')`). `layout` is the layout the bridge was last ASKED to mount (X2 P5.1, I-1): the Layout row and its note read
+ *  it, and so does `r`. `live` is the layout of the frame that stands (review 4233 F2): the mount's own, which moves only when a swap's
+ *  frame is mounted. Reader mode is offered only when both allow it (`readerLayoutReadable`), both required. */
 export interface ReaderModeFrame {
   readonly ready: boolean;
   readonly layout: ReaderLayout;
+  readonly live: ReaderLayout;
   readonly planned: ReaderReading;
   focus(): void;
   setReading(mode: ReaderReading): void;
@@ -357,9 +359,11 @@ function createController(sink: Sink, initialTurn: ReaderTurn) {
         else focusShownLandmark();
         break;
       case 'announce':
-        // Cleared first, so a repeat of the same sentence is announced again.
+        // Cleared first, so a repeat of the same sentence is announced again. Spoken only while reader mode is still on when the
+        // microtask runs: a frame that refuses the entry's reading ends reader mode by a deferred exit, queued before this one
+        // (`start-reading` comes before `announce`), and an announcement made after that exit would speak for a reader mode that is over.
         sink.live('');
-        queueMicrotask(() => { if (alive) sink.live(READER_MODE_TEXT.live); });
+        queueMicrotask(() => { if (alive && state.on) sink.live(READER_MODE_TEXT.live); });
         break;
       case 'step-back':
         stepBelow();
@@ -427,13 +431,14 @@ function createController(sink: Sink, initialTurn: ReaderTurn) {
     figureOpen: figure,
     exitLanding: stepping,
     layout: frame?.layout ?? 'default',
+    live: frame?.live ?? 'default',
     rule: READER_LAYOUT_RULE,
   });
   /** The offer less the modal-layer clause, read now: a listing (the shortcut sheet is a dialog itself) asks this, never
    *  `offered`. It keeps the step's wait, so the palette lists no Reader mode while the step lands (review 4192 F8). */
   const available = (): boolean => readerModeOffered({
     frameReady: frame?.ready === true, plainView: input.plainView, modalMounted: false, figureOpen: figure, exitLanding: stepping,
-    layout: frame?.layout ?? 'default', rule: READER_LAYOUT_RULE,
+    layout: frame?.layout ?? 'default', live: frame?.live ?? 'default', rule: READER_LAYOUT_RULE,
   });
   /** The Layout row's drawn answer, read now (`readerLayoutRowDrawn`, the one rule): what the context carries at render, for the
    *  palette's Layout commands (D-9180), which ask it through `readerLayoutHandle.ts`. */
@@ -631,7 +636,8 @@ export function useReaderMode(o: { doc: string | null; plainView: boolean; place
     // render (`readerModeOffered`).
     state, turn, setTurn: ctl.setTurn,
     offered: readerModeDrawn({
-      frameReady: frame?.ready === true, plainView, figureOpen: figure, layout: frame?.layout ?? 'default', rule: READER_LAYOUT_RULE,
+      frameReady: frame?.ready === true, plainView, figureOpen: figure, layout: frame?.layout ?? 'default',
+      live: frame?.live ?? 'default', rule: READER_LAYOUT_RULE,
     }),
     layoutNote: readerModeLayoutNote({ layout: frame?.layout ?? 'default', rule: READER_LAYOUT_RULE }),
     layoutDeskNote: readerModeLayoutNote({ layout: frame?.layout ?? 'default', rule: READER_LAYOUT_RULE, place: 'desk' }),

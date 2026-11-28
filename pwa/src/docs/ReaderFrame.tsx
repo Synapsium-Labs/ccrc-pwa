@@ -74,7 +74,7 @@ import {
 import type { ReaderImages, loadReaderImages } from './reader/images';
 import type { ReaderMount, ReaderMountInput, ReaderThemePref } from './reader/bridge';
 import {
-  READER_LAYOUT_RULE, layoutAllowsReaderMode, readerAnchorRidesSwap, readerLayoutChoice, readerLayoutRemount, readerModeDocKeyOf,
+  READER_LAYOUT_RULE, readerAnchorRidesSwap, readerLayoutChoice, readerLayoutReadable, readerLayoutRemount, readerModeDocKeyOf,
   readerRemountDelayMs, type ReaderReading,
 } from './reader/readerMode';
 import { onReaderLayout, readReaderLayout } from './reader/layoutPref';
@@ -362,6 +362,9 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
     let unwatchLayout: (() => void) | null = null;
     let sentReading: ReaderReading = 'off';
     let scheduleLayoutRemount: (m: ReaderMount, to: ReaderLayout) => void = () => undefined;
+    /** Publishes the frame as it stands now (set with `publishFrame`, once the mount lands): every write of `issued` after the first
+     *  publish is followed by it, so the context never reads a layout the body has moved off (review 4233 F2). */
+    let republishFrame: () => void = () => undefined;
     const cancelRemount = (): void => {
       if (remountTimer !== null) clearTimeout(remountTimer);
       remountTimer = null;
@@ -446,7 +449,13 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
             if (waiting && inFlight) currentMount.setReading?.(sentReading);
             const rides = readerAnchorRidesSwap({ reading: sentReading, pending: inFlight ? issued : null });
             currentMount.openAt?.(decodedId(r.id));
-            if (!rides) issued = currentMount.layout ?? issued;
+            if (!rides) {
+              const before = issued;
+              issued = currentMount.layout ?? issued;
+              // The swap the anchor dropped is no longer asked for: the context says the layout the frame has (review 4233 F2, hole B).
+              // Only when `issued` moved: an anchor that dropped no swap changes nothing the context carries.
+              if (issued !== before) republishFrame();
+            }
             if (waiting) {
               // The request that was waiting is asked again of the one decider (I-4c), from where the frame stands now, rather than the
               // reading being set on a frame that is in the wrong layout for it: it is made behind a new quiet wait, with the hold,
@@ -649,17 +658,29 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
         if (!isReady || m === null || ctx === null) return;
         const f: ReaderModeFrame = {
           ready: true,
-          // The layout the bridge was last asked to mount (I-1): the frame is on its way to it while a request loads, and the offer,
-          // the note and `r` read it, not the layout the old frame still carries.
+          // The layout the bridge was last asked to mount (I-1): the frame is on its way to it while a request loads, and the note and
+          // `r` read it. `live` is the layout of the frame that stands (the mount's own, which moves only when a swap's frame is
+          // mounted), which the offer reads with it (review 4233 F2): neither alone says that reader mode can read.
           layout: issued,
+          live: m.layout ?? issued,
           planned: sentReading,
           focus: () => {
             if (held) focusAsked = true;
             m.focus?.();
           },
           setReading: (mode) => {
-            // The backstop of what is offered (I-1): a reading is never sent to a frame in a layout the rule refuses it. `off` always is.
-            if (mode !== 'off' && !layoutAllowsReaderMode(issued, READER_LAYOUT_RULE)) return;
+            // The backstop of what is offered (I-1): a reading is never sent to a frame in a layout the rule refuses it, read as the
+            // offer reads it (`readerLayoutReadable`, the layout asked for and the one that stands, both now). `off` always is. A refusal
+            // is not silent while the controller goes on (review 4233 F2): reader mode ends by the operator's own exit. The exit is
+            // deferred to a microtask: this call comes from inside the controller's step (`start-reading`), which has already stored
+            // `state = answer.state` and tells React's sink only after its acts. An exit stepped here, synchronously, would set the
+            // controller off in the middle of the entry, and the entry's remaining acts (`focus-frame`, `announce`) and its final
+            // `sink.state(on)` would then run for a reader mode that is over and tell React `on`. The entry's own announcement is
+            // guarded the same way (`useReaderMode`'s `announce`: spoken only while reader mode is still on).
+            if (mode !== 'off' && !readerLayoutReadable({ requested: issued, live: m.layout ?? issued, rule: READER_LAYOUT_RULE })) {
+              queueMicrotask(() => { if (!ac.signal.aborted) ctx.frameExit(); });
+              return;
+            }
             sentReading = mode;
             // Reader mode reads in the default layout (D-8975): entering from another layout, and leaving back to the reader's own,
             // mount the same document again (`readerLayoutRemount` decides, from the layout the bridge was last asked to mount, so a
@@ -684,6 +705,7 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
         published = f;
         ctx.setFrame(f);
       };
+      republishFrame = publishFrame;
       /** The fragment this mount was handed: `onReady` spends it. */
       const handedFragment = cur.props.pendingFragment;
       let spent = false;

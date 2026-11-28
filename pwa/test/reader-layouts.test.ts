@@ -28,6 +28,7 @@ import {
 import { docLinkTarget } from '../src/docs/docLinkTarget';
 import { linkBaseFor, pageAfterVariantEnded } from '../src/docs/docsLinkBase';
 import type { DocLinkContextValue } from '../src/docs/DocLink';
+import type { EnumerableStoragePort, PortWrite, StoredRead } from '../src/lib/storage';
 import { treeOk } from './docsFixtures';
 
 const PREFS_KEY = 'ccrc:reader:v1:pref:prefs';
@@ -469,7 +470,7 @@ describe('the layouts\' standalone names are one table in both directions', () =
 describe('the prefs a frame writes back cannot put a layout over the stored one (I1, I-3)', () => {
   /** A bridge handed the page's own storage as its store, whose second layout's texts are held until `release()`; the mount spy reads
    *  the stored prefs at each mount and keeps each mount's adapters (the frame's own store port among them). */
-  async function heldRig(): Promise<{
+  async function heldRig(store: () => EnumerableStoragePort = () => window.localStorage): Promise<{
     readonly m: Awaited<ReturnType<typeof mountReader>>; readonly release: () => void; readonly storedAtMount: Array<string | null>;
     readonly events: string[]; readonly portAt: (n: number) => NonNullable<HostAdapters['store']>;
   }> {
@@ -490,7 +491,7 @@ describe('the prefs a frame writes back cannot put a layout over the stored one 
       bytes: 100, docKey: null, title: 'a.md', prefs: { theme: 'auto' },
       onLink: vi.fn(), onHash: vi.fn(), copy: vi.fn(), onReady: vi.fn(), onFallback: vi.fn(),
     }, {
-      mount: mount as unknown as typeof mountDocFrame, store: () => window.localStorage, mermaid: () => Promise.resolve('M'), e17: 'does-not-hold',
+      mount: mount as unknown as typeof mountDocFrame, store, mermaid: () => Promise.resolve('M'), e17: 'does-not-hold',
       assets: (layout) => (layout === 'default'
         ? Promise.resolve({ guard: 'g', bootstrap: 'b', enhance: 'e', css: 'c' })
         : new Promise((resolve) => { release = () => resolve({ guard: 'g', bootstrap: 'b', enhance: `e:${layout}`, css: 'c', layoutCss: `css:${layout}` }); })),
@@ -544,33 +545,107 @@ describe('the prefs a frame writes back cannot put a layout over the stored one 
     expect(window.localStorage.getItem(PREFS_KEY)).toBe('{"theme":"dark"}');
   });
 
-  it('layouts: the port passes every other key, every read and a prefs write that is no object unchanged', async () => {
+  it('layouts: the port passes every other key and every read unchanged', async () => {
     const { portAt } = await heldRig();
     const port = portAt(0);
     window.localStorage.setItem(PREFS_KEY, '{"layout":"review"}');
     expect(port.getItem(PREFS_KEY), 'a read').toBe('{"layout":"review"}');
     port.setItem('ccrc:reader:v1:doc:a', '{"layout":"classic"}');
     expect(window.localStorage.getItem('ccrc:reader:v1:doc:a'), 'another key keeps its layout field').toBe('{"layout":"classic"}');
-    port.setItem(PREFS_KEY, 'not json');
-    expect(window.localStorage.getItem(PREFS_KEY), 'a write that is no object').toBe('not json');
     port.removeItem('ccrc:reader:v1:doc:a');
-    expect(window.localStorage.getItem('ccrc:reader:v1:doc:a')).toBeNull();
+    expect(window.localStorage.getItem('ccrc:reader:v1:doc:a'), 'another key is removed').toBeNull();
     expect(port.length).toBe(window.localStorage.length);
     expect(port.key(0)).toBe(window.localStorage.key(0));
   });
 
-  it('layouts: a prefs write keeps the stored layout field as it is, and carries none when none is stored', () => {
-    expect(withStoredLayoutKept('{"theme":"dark","layout":"default"}', '{"layout":"review"}')).toBe('{"theme":"dark","layout":"review"}');
-    // A stored name no build knows is kept as it is, not read as default.
-    expect(withStoredLayoutKept('{"theme":"dark","layout":"default"}', '{"layout":"holographic"}')).toBe('{"theme":"dark","layout":"holographic"}');
-    // The write's own fields and their order stay; a layout the write lacks is appended.
-    expect(withStoredLayoutKept('{"size":"l","theme":"dark"}', '{"theme":"light","layout":"guided"}')).toBe('{"size":"l","theme":"dark","layout":"guided"}');
-    // None stored (absent, no field, not an object): the write's own layout goes, and a write with none is left as it is, byte for byte.
-    for (const stored of [null, '', '{}', '{"theme":"light"}', '[1]', 'nope']) {
-      expect(withStoredLayoutKept('{"theme":"dark","layout":"guided"}', stored), String(stored)).toBe('{"theme":"dark"}');
-      expect(withStoredLayoutKept('{ "theme": "dark" }', stored), String(stored)).toBe('{ "theme": "dark" }');
+  // A1 (review 4233): what the library does with the JSON text `null` is a removal of the key, and a frame may write a value that is no
+  // object: neither may take the stored layout with it. The one removal that is still a removal is the one with nothing to keep.
+  // Mutation row: `withStoredLayoutKept` answering a removal with the removal reds the first case.
+  it('layouts: a removal of the prefs key (the library\'s `null`) and a write that is no object keep the stored layout', async () => {
+    const { portAt } = await heldRig();
+    const port = portAt(0);
+    window.localStorage.setItem(PREFS_KEY, '{"theme":"dark","layout":"review"}');
+    port.removeItem(PREFS_KEY);
+    expect(window.localStorage.getItem(PREFS_KEY), 'a removal').toBe('{"layout":"review"}');
+    for (const value of ['5', '"x"', '[]', 'not json']) {
+      window.localStorage.setItem(PREFS_KEY, '{"theme":"dark","layout":"guided"}');
+      port.setItem(PREFS_KEY, value);
+      expect(window.localStorage.getItem(PREFS_KEY), `a write of ${value}`).toBe('{"layout":"guided"}');
     }
-    // A write that is no object is nobody's prefs: unchanged.
-    for (const value of ['not json', '[1]', 'null', '7']) expect(withStoredLayoutKept(value, '{"layout":"review"}'), value).toBe(value);
+    // Nothing stored to keep: the removal removes, and a write that is no object is written as it came.
+    window.localStorage.setItem(PREFS_KEY, '{"theme":"dark"}');
+    port.removeItem(PREFS_KEY);
+    expect(window.localStorage.getItem(PREFS_KEY), 'a removal with no layout stored').toBeNull();
+    port.setItem(PREFS_KEY, 'not json');
+    expect(window.localStorage.getItem(PREFS_KEY), 'a write that is no object, no layout stored').toBe('not json');
+  });
+
+  it('layouts: a frame\'s prefs write when the read of the stored value throws carries no layout', async () => {
+    // The page's store, but its reads of the prefs key throw once `refuse` is set (a store that reads badly and writes well).
+    const refuse = { reads: false };
+    const flaky: EnumerableStoragePort = {
+      getItem: (k) => { if (refuse.reads) throw new Error('refused'); return window.localStorage.getItem(k); },
+      setItem: (k, v) => { window.localStorage.setItem(k, v); },
+      removeItem: (k) => { window.localStorage.removeItem(k); },
+      key: (i) => window.localStorage.key(i),
+      get length() { return window.localStorage.length; },
+    };
+    const { portAt } = await heldRig(() => flaky);
+    const port = portAt(0);
+    window.localStorage.setItem(PREFS_KEY, '{"theme":"light","layout":"guided"}');
+    refuse.reads = true;
+    port.setItem(PREFS_KEY, '{"theme":"dark","layout":"default"}');
+    refuse.reads = false;
+    expect(window.localStorage.getItem(PREFS_KEY), 'a stale layout the frame carried was written').toBe('{"theme":"dark"}');
+  });
+
+  // The rule's two inputs, as the storage port hands them (`lib/storage.ts#rewritingWrites`): the act, and what is stored right now.
+  const setOf = (value: string): PortWrite => ({ kind: 'set', value });
+  const REMOVE: PortWrite = { kind: 'remove' };
+  const textOf = (text: string): StoredRead => ({ kind: 'text', text });
+  const ABSENT: StoredRead = { kind: 'absent' };
+  const UNREAD: StoredRead = { kind: 'unreadable' };
+
+  it('layouts: a prefs write keeps the stored layout field as it is, and carries none when none is stored', () => {
+    expect(withStoredLayoutKept(setOf('{"theme":"dark","layout":"default"}'), textOf('{"layout":"review"}'))).toEqual(setOf('{"theme":"dark","layout":"review"}'));
+    // A stored name no build knows is kept as it is, not read as default.
+    expect(withStoredLayoutKept(setOf('{"theme":"dark","layout":"default"}'), textOf('{"layout":"holographic"}'))).toEqual(setOf('{"theme":"dark","layout":"holographic"}'));
+    // The write's own fields and their order stay; a layout the write lacks is appended.
+    expect(withStoredLayoutKept(setOf('{"size":"l","theme":"dark"}'), textOf('{"theme":"light","layout":"guided"}'))).toEqual(setOf('{"size":"l","theme":"dark","layout":"guided"}'));
+    // None stored (absent, no field, not an object): the write's own layout goes, and a write with none is left as it is, byte for byte.
+    for (const stored of [ABSENT, textOf(''), textOf('{}'), textOf('{"theme":"light"}'), textOf('[1]'), textOf('nope')]) {
+      expect(withStoredLayoutKept(setOf('{"theme":"dark","layout":"guided"}'), stored), JSON.stringify(stored)).toEqual(setOf('{"theme":"dark"}'));
+      expect(withStoredLayoutKept(setOf('{ "theme": "dark" }'), stored), JSON.stringify(stored)).toEqual(setOf('{ "theme": "dark" }'));
+    }
+  });
+
+  // A1 (review 4233): the frame could still erase the stored layout, by a removal (the library turns the JSON text `null` into one)
+  // or by a write that is no object, or put a stale one back when the read of the stored value threw. The rule keeps the stored layout
+  // across the first two, and strips the write's own when the read threw. Mutation row: `withStoredLayoutKept` answering a removal
+  // with the removal, or a non-object write with itself, as before, reds the first two cases.
+  it('layouts: a removal of the prefs key and a write that is no object keep the stored layout, alone', () => {
+    const kept = setOf('{"layout":"review"}');
+    expect(withStoredLayoutKept(REMOVE, textOf('{"theme":"dark","layout":"review"}')), 'a removal').toEqual(kept);
+    for (const value of ['not json', '[1]', '7', '"x"', '[]']) {
+      expect(withStoredLayoutKept(setOf(value), textOf('{"theme":"dark","layout":"review"}')), value).toEqual(kept);
+    }
+    // A stored name no build knows is kept as it is, here too.
+    expect(withStoredLayoutKept(REMOVE, textOf('{"layout":"holographic"}'))).toEqual(setOf('{"layout":"holographic"}'));
+    // Nothing stored to keep: a removal is a removal, and a write that is no object is nobody's prefs, unchanged.
+    for (const stored of [ABSENT, textOf('{}'), textOf('{"theme":"light"}'), textOf('[1]'), textOf('nope')]) {
+      expect(withStoredLayoutKept(REMOVE, stored), JSON.stringify(stored)).toEqual(REMOVE);
+      for (const value of ['not json', '[1]', '7']) expect(withStoredLayoutKept(setOf(value), stored), `${value} ${JSON.stringify(stored)}`).toEqual(setOf(value));
+    }
+  });
+
+  it('layouts: when the read of the stored value threw, the write\'s own layout is stripped, and nothing else is guessed', () => {
+    // The stored layout cannot be known, so the write may not carry one: a stale layout would be a write nobody chose.
+    expect(withStoredLayoutKept(setOf('{"theme":"dark","layout":"review"}'), UNREAD)).toEqual(setOf('{"theme":"dark"}'));
+    // A write with none is left as it is, byte for byte; a write that is no object has no layout to strip and is written as it came
+    // (the choice: there is nothing to say it is wrong, and a store that cannot be read rarely takes the write either); a removal is
+    // a removal (it names no layout, and refusing it would leave the key unremovable).
+    expect(withStoredLayoutKept(setOf('{ "theme": "dark" }'), UNREAD)).toEqual(setOf('{ "theme": "dark" }'));
+    expect(withStoredLayoutKept(setOf('not json'), UNREAD)).toEqual(setOf('not json'));
+    expect(withStoredLayoutKept(REMOVE, UNREAD)).toEqual(REMOVE);
   });
 });

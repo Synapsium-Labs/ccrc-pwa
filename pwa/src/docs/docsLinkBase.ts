@@ -8,8 +8,8 @@
 // hands every view the page with its variant dropped (`pageAfterVariantEnded`), so the head's links, the banners', the doc links and
 // Print's all follow from the one page, and none of them reads the raw address.
 //
-// Ring L1: pure (types of the link module only).
-import type { DocListPin, DocsPageLocation, DocsTreeOk, ReaderLayout } from '../../../shared/docs';
+// Ring L1: pure (types of the link module only, and L0's `docsPageUrl`).
+import { docsPageUrl, type DocListPin, type DocsPageLocation, type DocsTreeOk, type ReaderLayout } from '../../../shared/docs';
 import type { DocLinkContextValue } from './DocLink';
 
 type Leaf = DocsPageLocation & { kind: 'path' };
@@ -37,7 +37,21 @@ export function linkBaseFor(
  *  was made at (`layoutPref.ts#readerLayoutChosenAt`, `null` for none). A page that names no variant, or is no leaf, is returned as it
  *  is, so its identity (and everything memoised on it) holds. */
 export function pageAfterVariantEnded(page: DocsPageLocation, here: string, endedAt: string | null): DocsPageLocation {
-  if (endedAt !== here || page.kind !== 'path' || page.variant === undefined) return page;
-  const { variant: _ended, ...rest } = page;
+  if (endedAt !== here) return page;
+  return pageWithoutVariant(page);
+}
+
+/** `page` with its `?variant=` dropped: the page itself when it names none or is no leaf (so its identity holds). The one place the
+ *  variant is taken off a page, which `pageAfterVariantEnded` (the Docs screen's derived page) and `pageHeadKey` both ask. */
+export function pageWithoutVariant(page: DocsPageLocation): DocsPageLocation {
+  if (page.kind !== 'path' || page.variant === undefined) return page;
+  const { variant: _dropped, ...rest } = page;
   return rest;
+}
+
+/** The key a head is mounted under (X2 P5.1, review 4233 F1): the page's address WITHOUT its `?variant=`. A head is keyed by the page
+ *  so that a navigation closes its Page details, but a Layout choice that ends the visit's variant re-derives the page without it, and
+ *  the same page must not remount its head: that closes Page details and drops the focus the Layout select holds. */
+export function pageHeadKey(page: DocsPageLocation): string {
+  return docsPageUrl(pageWithoutVariant(page));
 }

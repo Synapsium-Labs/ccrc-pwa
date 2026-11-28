@@ -177,11 +177,18 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
   await page.waitForFunction(() => document.querySelector('.docs-reader iframe') !== null && document.querySelector('.doc-formatting') === null,
     undefined, { timeout: 90_000 });
   // The layout the visit opens in: the address's variant, else the stored choice. Under the shipped rule (default-only) Reader mode is
-  // drawn in the default layout only, so a row opened in another layout waits for the desk's layout note instead (the desk head has no
-  // Layout control, D-9180: the note is a line under its row).
+  // drawn in the default layout only, so a row opened in another layout waits for the layout note instead, by the head the view draws:
+  // the desk head (`header.docs-full`) has no Layout control (D-9180) and draws the note as a line under its row; the compact head (a
+  // phone: `header.docs-compact`) draws no note until Page details is opened, so the head itself is what there is to wait for.
   const opensIn = (o.variant === undefined ? null : docsVariantLayout(o.variant)) ?? o.layout ?? 'default';
   if (opensIn === 'default') await page.getByRole('button', { name: READER_MODE_TEXT.enter, exact: true }).first().waitFor({ timeout: 60_000 });
-  else await page.locator('.docs-full > p.docs-note[data-layout-note]').first().waitFor({ timeout: 60_000 });
+  else {
+    const head = page.locator('header.docs-head.docs-full, header.docs-head.docs-compact').first();
+    await head.waitFor({ timeout: 60_000 });
+    if (await head.evaluate((el) => el.classList.contains('docs-full'))) {
+      await page.locator('.docs-full > p.docs-note[data-layout-note]').first().waitFor({ timeout: 60_000 });
+    }
+  }
   const frame = await frameOf(page);
   await frame.waitForFunction(() => document.querySelector('[data-docreader-root]') !== null, undefined, { timeout: 90_000 });
   await page.bringToFront();

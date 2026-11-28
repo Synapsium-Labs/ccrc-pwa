@@ -7,7 +7,11 @@
 // This file is the ONE writer of the `layout` field. The reader frame writes the library's prefs object back from the snapshot it was
 // mounted with (unknown fields included) on any prefs change, so a frame that outlives a choice would put the old layout over the new
 // one; the storage port the bridge hands the library therefore keeps the stored `layout` through every frame write
-// (`bridge.ts`, `policy.ts#withStoredLayoutKept`), and no frame write can change the field. A choice reaches its listeners in the same
+// (`bridge.ts`, `policy.ts#withStoredLayoutKept`). Its scope: while the stored value can be read, no write the frame makes to the prefs
+// key, an object, a value that is no object, or a removal (the library's JSON `null`), can change or erase the field; when the read
+// of the stored value throws, the port strips the `layout` the frame's write carries and writes the rest, so the frame never puts a
+// stale layout back, but it cannot keep a stored one it cannot read. The port is the one the library is handed: what anything else
+// outside the frame does to the key is not the frame's. A choice reaches its listeners in the same
 // task as its write: the listener `ReaderFrame` subscribes is called here, by the write itself, so the new mount reads the new value.
 // A storage that is absent or throws reads `default` and is not written; the listeners still run, so the page in front of the reader
 // still changes layout for this visit.
