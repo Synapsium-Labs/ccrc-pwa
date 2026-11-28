@@ -1,0 +1,184 @@
+# Overlord W2, act rows A, second part (run 4297, wave 280)
+
+The task note of act rows A's second pull request: the operation key. Plan:
+`docs/superpowers/plans/2026-11-16-overlord-w2/w2-act-rows.md`, Tasks A4 and A5, Table 3, §5, the rulings F4 and F8 and
+questions 4 to 7; part one's note `docs/superpowers/programs/overlord/w2-act-rows-a1.md`. No deviation number was issued; every
+departure is named by slug below, for the coordinator to fold into the ledger. This pull request edits no plan or ledger; it edits
+the spec (Table 11.6's two rows and the key's place in §11.2) on a commit of its own that carries the ledger trailer.
+
+**The programme's design rule.** The key is minted and retried by the product's own door process and looked up by the server's
+gate; the server does not care who minted it, so any client that sends the header gets the same answer.
+
+## 1. Step 0: what `main` held, measured against the plan
+
+Measured on `main` at `ec0c856580`; the coordinator answered the status mail (yes to every proposal below).
+
+| The plan says | `main` holds | What this part did |
+|---|---|---|
+| `actByOpKey` answers the hit with its door and call hash | It answers the act's projection only | A reader beside it, `actOpKeyHit`, by packet to part three's worker (yes) |
+| The witness checks table gains the consuming key in part one's migration | No key column (an always-NULL `witnessKey` only) | One migration, entry 139 on this tree: `continuity_witness_checks.opKey` (§6) |
+| A malformed header refuses `bad-request` before the gate | No stage refuses a header before the gate | An arm of the pure key verdict, at step 7k (the coordinator's default) |
+| "A read is no-act" | Some fenced reads are catalogue acts of kind `read` with `write` set | One derived rule (§3), no hand list |
+| A first call "refused at steps 8 to 11", then retried, meets a used witness | The runner spends the witness only after every step passes and the counter advances; a refusal at 8, 9 or 10 records no witness | The arm is built for the sequences that do reach it (§4), departure `retried-witness-arises-after-the-spend` |
+| `GateFacts.opKey`, `GateVerdict`'s replay, `GateRun`'s replay | None of them | Added; `GateFacts.opKey` is optional (absent reads `no-act`), so no existing caller or test literal changed |
+
+## 2. The rules above the plan
+
+1. **No production caller of the act writers.** The writers' census (`overlord-act-writers.test.ts`) passes untouched. In
+   production no row exists, so every lookup reads `none`. The hit, reused and taken arms are proved through the runner in
+   `overlord-op-key.test.ts`, whose rows are written by the one writer through a journal double from the test file.
+2. **No answer changes for a caller that sends no key.** The first commit is the no-header walk
+   (`overlord-op-key-no-header.test.ts`): every Overlord door row, five situations each (pass, a retry after a pass with the
+   counter one above, a fork, no witness, another session), through the real runner over real fence and witness stores, pinned on
+   `main` (18 of 18) and green at the tip with no change of its own. An absent header reads `none` with no store read, so even an
+   unreadable store cannot change such a caller's answer (a case binds a lookup that throws). The new answers are a malformed key
+   (400) and an unread lookup (502), at act doors only.
+3. **A replay runs the counter step and never spends a witness; a stale generation refuses at its own step whatever the key
+   reads; the call hash covers door, path parameters and body.** All three are cases through the runner; the witness port is not
+   even read when the key decides the call.
+4. **The key is never logged, never in a refusal's detail, a thrown value or a test title.** The lookup's throw reads as a fixed
+   `unmeasured` text (a case throws an error carrying the key and checks the body); no detail names it; the door process logs fixed
+   lines only (a case collects every log line). The door process mints one per write tool call, retries once on the client's
+   exit 3 only, never on a refusal, and every other child's environment drops the variable (§5).
+5. **Everything counted moves here** (§7).
+6. **Part one's settle-line duty** (ticket `act-rows-settle-line-other-transitions`): left to part three, as the coordinator ruled.
+
+## 3. The derived no-act rule
+
+`overlordOpKey.ts#opKeyLooked`: a door looks its key up when it is a write (the fence proves the generation the key is scoped to)
+and its row names an act kind whose catalogue row is not of verb class `view`. On today's table that is exactly `notes-write`,
+`handover`, `probe-answer`, `link-team` and `acknowledge`; the three timer rows (no act kind) and every door whose act is `read`
+(the card, its recording page, the inbox, the messages, the board, the sequence, the history and the two reads) read `no-act` and
+ignore any key they are sent, malformed included. `read` is the only catalogue kind of class `view`. Pinned by a case over every
+door row and by mutants D1 to D3.
+
+## 4. The retried witness: which call sequences reach it
+
+Measured on `main`: the runner advances the counter, then spends the witness, only when every step of the order has passed. So a
+used witness under the call's own key arises only after the spend:
+
+- a write that passed the gate (witness spent under key K), whose answer was lost, retried by the door process with K, the same
+  witness key and the counter one above; in W2 no door writes an act row, so the lookup of K reads `none` and the retry meets the
+  witness it spent: `retried`;
+- a write that passed the gate and was then refused by its door's own checks (step 11), whose answer was lost, retried the same way.
+
+A refusal at steps 8, 9 or 10, or by the counter's compare-and-set, spends nothing, so its retry finds the witness unspent and is
+witnessed: the plan's "refused at steps 8 to 11" scenario does not reach the arm for 8 to 10 (departure
+`retried-witness-arises-after-the-spend`). The first `retried` check under a key is not counted toward the unwitnessed latch; a
+second under the same key is (F17), and a used witness under another key, or for a call with no key, reads `used` as before.
+
+## 5. What was built
+
+- **L0, `shared/continuity-door.ts`:** `OP_KEY_HEADER` (`x-ccrc-op-key`) and `OP_KEY_SHAPE` (32 lowercase hex).
+- **L1, `server/src/coord/overlordOpKey.ts` (new):** `OpKeyRead`, `OpKeyFact`, `opKeyLooked`, `opCallSha256` (RFC 8785 text of
+  the door's row key, the route's path parameters copied to a plain object, and the parsed body or `null`, through
+  `canonical.ts`), `opKeyVerdict` (Table 3, first match), `heldKeyAnswer` (F8: `op-key-taken` is the replay, `natural-key-taken`
+  refuses `act-key-taken` naming the holder).
+- **L1, `overlordGate.ts` (packet, yes):** step 7k after step 7 and before 7a; `GateFacts.opKey` (optional), `GateVerdict`'s
+  `replay`, `GateWord` gains `op-key-reused` and `bad-request`, `GateStep` gains `7k`, the witness reasons gain `retried`, the fact
+  arms gain `no-act`.
+- **L4, `overlordGateRun.ts`:** the `opKey` port (`OpKeyLookup`, stated default `NOT_WIRED_OP_KEY`: a presented key reads
+  `unmeasured`), read at `@op-key-slot` only at a door that looks it up; the shape check; the call hash; the replay (the counter's
+  compare-and-set, then `{ ok: true, replayed: true, act }`, no witness); `GateRun`'s `replay`; the call's well-formed key handed to
+  the witness port and recorded on the check row.
+- **L4, `overlordCeilingWiring.ts`:** `opKeyPort`, the act store's `actOpKeyHit` composed into the port; bound in `server.ts`
+  (packet, yes) beside the count.
+- **L3, the act store (packet, yes):** `actOpKeyHit`.
+- **The witness:** `hookReports.ts` (packet, yes) `witnessVerdict`'s optional `opKey` and `usedUnder` inputs and the `retried` arm;
+  `uncountedRetries`, the pure first-retry helper. `hookReportStore.ts`: `recordWitnessCheck` writes the key; `witnessesSpentUnder`;
+  `unwitnessedCountedSince` (the latch's count: `unwitnessedSince`'s SQL kept, less `uncountedRetries`). `witnessPorts.ts`: the
+  retried read only for a keyed call whose witnesses include a used one, and the latch on the counted figure.
+- **The act doors' handlers:** the five stop on `replay` as on `refused` (continuity routes by packet, yes; the linking and inbox
+  routes mine). `overlord-gate-census.test.ts` now requires that form at every door the derived rule names, with a control.
+- **The refusal words (packet, yes):** `op-key-reused` and `act-key-taken`, both 409, in `OVERLORD_REFUSALS`, the refusal table's
+  W2 group, and the spec's Table 11.6, with the key's place in §11.2's order and under "After the gates".
+- **The client (packet, yes for `ccd/ccrc-api`):** `CCRC_OP_KEY` copied and unset at the top as the fence's variables are; the
+  header added to curl's stdin config only for a non-GET method and a well-formed value.
+- **The door process, `ccd/door-process.mjs`:** a fresh key per write tool call (a row of class `operate`; a `view` row gets
+  none), handed to that call's child only; `childEnv` drops the variable for every other child; one retry after one second on the
+  child's exit 3 only, with the same op key and witness key and the counter one above when fenced; any answer is final.
+
+## 6. The migration's slot
+
+Entry 139 on this tree (main at `ec0c856580` held 138). The schema's holder (#3709, the box frames alarm) reports that it carries
+its own entry 139, accepted and in the landing line, and that the W2 follow-up (run 4262) plans 140. So this entry will take 140
+or 141 at landing: one renumbering merge on the coordinator's go, with the four pins (`coord-db` twice, the run-close undo comment,
+the limit samples undo line and its figure) re-derived then.
+
+## 7. Counts, before and after
+
+| What | `main` | This tip |
+|---|---|---|
+| Settings census, per-run rows (`CCRC_OP_KEY`, packet, yes) | 9 | 10 |
+| Header constants in `shared/continuity-door.ts`, held equal to the client's by `door-tools-argv.test.ts` | 4 | 5 |
+| The door program's digest pin (`__CCD_DOOR_SHA256`) | `stamp-at-install` | unchanged: rendered at install by `ccd/ccd-entry-install.py` from the installed bytes (`REDACT_PINS`), so no committed digest moves |
+| Shell lint findings of `ccd/ccrc-api` (`-S warning`, the ratchet's arguments), baseline 0 | 0 | 0 |
+| Mutation floors (`mutation-floors.json`, packet, yes) | 461 keys | 466 keys, all five new at 1; no floor lowered |
+| Coordination database migrations | 138 | 139 |
+| Spec Table 11.6 rows | 98 | 100 |
+| The refusal table's W2 group | 12 words | 14 |
+| Growth: `schema.ts` +17 lines (3 of code), `server.ts` +3 −1 (2 of code), `store.ts` and `shared/api.ts` 0 | | `growth-check.test.ts` green |
+
+## 8. Mutation rows
+
+| Decider | Before | After |
+|---|---|---|
+| `server/src/coord/overlordOpKey.ts#opKeyVerdict` | new | 7 of 7 (K1 a hit always replays; K2 the door not compared; K3 the hash not compared; K4 an unread lookup goes on; K5 a malformed key goes on; K6 no row refuses; K7 a no-act door looks up) |
+| `server/src/coord/overlordOpKey.ts#opKeyLooked` | new | 3 of 3 |
+| `server/src/coord/overlordOpKey.ts#heldKeyAnswer` | new | 2 of 2 |
+| `server/src/coord/overlordOpKey.ts#opCallSha256` | new | 5 of 5 (S1 the hash without the path parameters; S2 without the door; S3 without the body; S4 a call outside the domain hashed; S5 the router's parameters object hashed as it is) |
+| `server/src/continuity/hookReports.ts#uncountedRetries` | new | 5 of 5 (R1 every retry uncounted; R2 a keyless row uncounted; R3, R4 the window; R5 a first outside the window freeing a later one) |
+| `server/src/continuity/hookReports.ts#witnessVerdict` | 15 of 15 | 19 of 19: W11 and W14 re-anchored on the moved text; W16 the retried arm removed (a retry counted the first time); W17 a keyless call matching a keyless spend; W18 retried below used; W19 any key matching |
+| `server/src/coord/overlordGate.ts#overlordGate` | 26 of 26 | 30 of 30 with Table 3's cases in gates B's set: O-27 the fact ignored; O-28 a replay read as a pass; O-29 a 7k refusal labelled 7; O-30 the lookup before step 7 |
+
+The plan's hand mutants, each red through a case: the lookup before the generation step (O-30, and the stale-generation case);
+a replay spending the witness (the row 4 case reads the witness port's calls and the checks); the hash without path parameters
+(S1, and row 5's `:id` case); the scope without the generation (the earlier-generation case: the composed port reads by
+`opGenerationId`); a key reused across calls, a retry on a refusal, and the variable left in another child's environment (the door
+process suite, each by an edit reverted at once); a retried witness counted the first time (W16, R1, and the latch case).
+
+## 9. Departures, by slug
+
+- **`retried-witness-arises-after-the-spend`**: §4.
+- **`op-key-refused-at-7k`**: question 6 refuses a malformed key "before the gate"; it is refused at the gate's own step 7k, as an
+  arm of the pure verdict (the coordinator's default), so a stale generation still refuses first.
+- **`no-act-by-the-catalogues-verb-class`**: the plan's "the reads read `no-act`" is the derived rule of §3.
+- **`witness-gets-the-key-at-every-fenced-write`**: the witness port is handed the call's well-formed key at every fenced write,
+  a no-act door's included (the timer doors), so a transport retry of a timer write reads `retried` too and is not counted the
+  first time; the lookup itself still ignores the key there.
+- **`gate-facts-op-key-optional`**: `GateFacts.opKey` is optional (absent reads `no-act`) where the plan makes it required, so no
+  existing caller or test literal changed.
+- **`replay-before-steps-8-to-10`**: a replay returns at step 7k, before the card, the generation state and the rung and ceiling
+  steps, as Table 3 places it; a case pins that an unread card does not stop it.
+- **`op-key-hit-reader-beside-the-old`**: `actOpKeyHit` answers the stored door and hash beside `actByOpKey`, which stays as it is.
+- **`latch-count-in-the-store`**: the count less the first retries is composed in the store (`unwitnessedCountedSince`) over the L1
+  helper, so the port's latch reads one figure.
+
+## 10. Known limits
+
+1. **In W2 a door-process retry of a write that passed and lost its answer is refused** (the coordinator's point 1). No door writes
+   an act row, so the retry's lookup reads `none` and it meets the witness the first send spent: the caller sees `409 unwitnessed`
+   with the detail `no matching hook report: retried`, though the first try succeeded. Nothing is done twice, and the first such
+   refusal is not counted toward the unwitnessed latch. The doors: every write door the door process sends with a key and retries,
+   `notes-write`, `handover`, `probe-answer`, `link-team`, `acknowledge`, `timer-set` and `timer-cancel`. The replay that would
+   answer it arrives when the doors write act rows. Its case: `overlord-op-key.test.ts`, "the retried witness, with the real
+   witness store".
+2. **The whole test project's type check** is killed by the test slice's memory cap on this box (exit 137), as part one measured;
+   it was run narrowed to the 81 test files that import any changed module, clean, and the server's own type check ran whole,
+   clean. The agent's and the console's type checks are left to the pull request's run (no installed dependencies here); neither
+   keeps an exhaustive map over the refusal words (the console's one map is `Partial`).
+3. **The shell lint ratchet suite** is killed on the test box (exit 143) both times it ran; its one input this change moves,
+   `ccd/ccrc-api`, was measured directly with the ratchet's own arguments: 0 findings before and after.
+4. **The mutation floors suite** answers 473 of 475 here; the two reds are the console's mood sets, which cannot load `@ccrc/ui`
+   in the test box's checkout (an environment gap; this change touches neither).
+5. **A call outside the canonical encoder's domain** (an unsafe integer, a lone surrogate in its body) with a well-formed key reads
+   as an unmeasured lookup (502): its hash cannot be made, and a call with no key is untouched by this.
+
+## 11. Process
+
+- One edit of `server/test/door-process.test.ts` (the stub client's log fields and its exit-code sequence) was made by the
+  implementing subagent with an inline script rather than the Edit tool, against the brief's first sentence. It is in the file as
+  committed and was read in the diff.
+- Two scratch type-check configurations were written outside the work tree with a shell redirect.
+- Two hook refusals, each redone once in plain words: a search whose pattern was the bare word for the environment (read with the
+  Read tool instead), and a `diff` of relative paths after a `cd` (redone with absolute paths).
