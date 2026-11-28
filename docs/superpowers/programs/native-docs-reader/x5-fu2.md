@@ -36,6 +36,14 @@ Run 4223 committed items 5, 3 and 2, left item 1 built but uncommitted and item 
 - Fixed `<label>.duckdns.org` hosts in item 2's case and Results, this note and item 4's first end-to-end case, which the topology guard refuses, and the two unused reserved numbers in the first records commit, which `deviation-refs` refuses: run 4241's gate found both, and both are fixed. Run 4223's review did not catch the hosts. The topology guard's range half reads every blob a branch adds, so a fix at the tip could not clear the older local commits; the cure was a rebuild of the unpushed branch as one commit before the first push (the coordinator's ruling).
 - Item 5's fixture defines four bash functions in a test string (`_fx_a`, `_fx_b`, `_fx_c`, `_fx_lib`) that the harness integrity guard refuses unless listed as test-local helpers; neither run's gate ran that guard, and the pull request's fast run found it. They are now listed.
 
+## Gate, for the next wave on these files
+
+Run before the push, through the wrapper:
+- the expose and doctor artifact suites, and the config, single-definition and census suites;
+- the growth check as CI runs it;
+- the document guards: deviation refs, anchors, citations, ccd line citations, the ledger guard and its suite, the cross-tree ledger, and topology clean (both halves, the branch half reading every blob the branch adds);
+- the harness integrity guard (`ccd-harness-integrity.test.ts`, D-6051): a test that defines a shell function in a string has it shipped or listed as a test-local helper. Run 4241's gate left it out, and the pull request's fast run found item 5's four fixture functions.
+
 ## Supersedes
 
 - `x5-fu.md`'s fix round 1 line ("a Mac's undecided line … take two steps") and its last follow-up line (the Mac's two steps): since item 1 a Mac takes one step when the first line there the shell reader cannot decide is the CCRC_PORT line. That file is left as written, as the worker rule asks.
