@@ -1,7 +1,7 @@
 // Overlord W2, request ids A: the mail door's lift of the Overlord's recipient (check 7), over the real `POST /api/mail`. The
 // rule is `requestMailVerdict`'s (`coord/requestMail.ts`); this file drives the door end to end: status, body, the rejection
 // rows, the stored mail row, its delivery and the request's news.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -193,6 +193,37 @@ describe('POST /api/mail — the Overlord as a recipient (request ids A)', () =>
     const d = w.coord.db.prepare('SELECT toId FROM mail_deliveries WHERE mailId = ?').all(row.id) as { toId: string }[];
     expect(d.map((x) => x.toId)).toEqual([OVERLORD_IDENTITY]);
     expect(requestRow(w.coord, 7).news).toBe('the wave is merged');
+  });
+
+  it('2b. a worker of the owning programme naming that programme\'s request reads the one non-owner refusal, recorded (review 4216 F8)', async () => {
+    const w = await open(); app = w.app;
+    const run = await openRun(app, P1, C1);
+    w.coord.db.prepare('UPDATE runs SET sessionId = ? WHERE id = ?').run(PEER_ID, run);   // PEER_ID is the run's worker
+    insertRequest(w.coord, 7, P1);
+    designate(w.coord, BOUND);
+    const { out, added } = await withRejections(w.coord, () => post(app!, '/api/mail',
+      report({ fromId: PEER_ID, fromUuid: UUIDS[PEER_ID], requestId: 7 })));
+    expect(out.statusCode).toBe(UNKNOWN);
+    expect(out.json()).toStrictEqual({ ok: false, error: 'unknown-recipient', detail: OVERLORD_TAKES_ONLY_ITS_OWNERS });
+    expect(added.map((r) => r.code)).toEqual(['unknown-recipient']);
+    expect(mailCount(w.coord)).toBe(0);
+    expect(requestRow(w.coord, 7).news).toBeNull();
+  });
+
+  it('7b. an ownership read that throws is 503 run-unreadable, not recorded, and stores nothing (review 4216 F8)', async () => {
+    const w = await open(); app = w.app;
+    await openRun(app, P1, C1);
+    insertRequest(w.coord, 7, P1);
+    designate(w.coord, BOUND);
+    const spy = vi.spyOn(w.coord, 'claimsProgramme').mockImplementation(() => { throw new Error('the binding could not be read'); });
+    const { out, added } = await withRejections(w.coord, () => post(app!, '/api/mail', report({ requestId: 7 })));
+    spy.mockRestore();
+    expect(out.statusCode).toBe(503);
+    expect(out.json()).toMatchObject({ ok: false, error: 'run-unreadable' });
+    expect(added).toEqual([]);
+    expect(mailCount(w.coord)).toBe(0);
+    // the control: the same report, the read restored, is accepted
+    expect((await post(app, '/api/mail', report({ requestId: 7 }))).statusCode).toBe(202);
   });
 
   it('7. an unreadable request record is 503 run-unreadable, an unreadable designation 502 unmeasured, neither recorded', async () => {

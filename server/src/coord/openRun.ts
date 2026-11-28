@@ -94,6 +94,10 @@ export interface OpenRunFacts {
   /** Overlord W2, request ids A: the request record's row as the owner rule reads it (`requestOwnerReadOf` over
    *  `requestById`), read only by the `request` gate; `unmeasured` when the read threw. */
   readonly requestOwner: (requestId: number) => RequestOwnerRead | 'unmeasured';
+  /** Overlord W2, request ids A (review 4216 F2): whether the store's own ownership rungs (`openRunOwnershipOf`, the rule
+   *  `CoordStore.openRun` applies inside its transaction) admit this claimant to the programme; `unmeasured` when the read
+   *  threw. Read only by the `request` gate, and only for an open that names a request. */
+  readonly openOwnership: (program: string, claimedBy: string, uuid: string | null) => 'admits' | 'refuses' | 'unmeasured';
 }
 
 export interface OpenRunPlanFacts {
@@ -457,12 +461,18 @@ const GATES = [
     return workerOf !== undefined ? { refused: 'claimant-is-a-worker', by: workerOf } : undefined;
   }],
   // Overlord W2, request ids A (H22, RI4): a run that names a request opens only for the programme that owns it. After
-  // `program`, `attribution` and `claimantWorker` (fix round 1, F11), so an unattributed caller or a worker learns nothing
-  // about any request, and before the registry reads, a DB read being the cheaper one. An unknown, unowned or foreign
-  // request is one word with one detail (F12, H23); a record that could not be read is the store's `run-unreadable`. Its
-  // state is not read: a run made for a request that has just closed is harmless.
+  // `program`, `attribution` and `claimantWorker` (fix round 1, F11), and before the registry reads, a DB read being the
+  // cheaper one. The request is read ONLY for a claimant the store's own ownership rungs admit (review 4216 F2): a claimant
+  // that does not own the programme reads no request here and gets exactly main's answer from the store's transaction,
+  // whatever request id it sends, so it learns nothing about any request. An unattributed caller and a worker are stopped
+  // before this gate. For an admitted claimant, an unknown, unowned or foreign request is one word with one detail (F12,
+  // H23); a record or an ownership read that could not be made is the store's `run-unreadable`. The request's state is not
+  // read: a run made for a request that has just closed is harmless.
   ['request', (c) => {
     if (c.b.requestId === undefined || c.b.requestId === null) return undefined;
+    const own = c.f.openOwnership(c.slug!, c.b.claimedBy as string, typeof c.b.claimedByUuid === 'string' ? c.b.claimedByUuid : null);
+    if (own === 'refuses') return undefined;
+    if (own === 'unmeasured') return { error: 'run-unreadable', detail: 'the programme record could not be read' };
     const id = c.b.requestId as number;
     const read = c.f.requestOwner(id);
     if (read === 'unmeasured') return { error: 'run-unreadable', detail: 'the request record could not be read' };

@@ -1,6 +1,6 @@
 // Overlord W2, request ids A: the run door's `request` gate over the real `POST /api/runs`: a run names the request it is made
 // for, and only the programme that owns that request may.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -98,6 +98,25 @@ describe('POST /api/runs — the request gate (request ids A)', () => {
       expect(res.json(), String(requestId)).toMatchObject({ ok: false, error: 'bad-request' });
     }
     expect(runCount(w.coord)).toBe(0);
+  });
+
+  it('6. a claimant naming ANOTHER coordinator\'s programme gets main\'s answer whatever request id it sends: one status, one body, no row, one log (review 4216 F2)', async () => {
+    const w = await open(); app = w.app;
+    expect((await postOpen(app, P1, C1)).statusCode).toBe(200);    // C1 owns P1
+    insertRequest(w.coord, 7, P1); insertRequest(w.coord, 8, 'build6');
+    const before = runCount(w.coord);
+    const answers: { status: number; body: unknown; warns: string[] }[] = [];
+    for (const extra of [{ requestId: 7 }, { requestId: 8 }, { requestId: 999 }, {}]) {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const res = await postOpen(app, P1, C2, { wave: 2, ...extra });
+      answers.push({ status: res.statusCode, body: res.json(), warns: warn.mock.calls.map((c) => c.join(' ')) });
+      warn.mockRestore();
+    }
+    expect(answers[3]!.status).toBe(409);
+    expect(answers[3]!.body, JSON.stringify(answers[3]!.body)).toMatchObject({ ok: false, refused: 'claimed-by-another' });
+    for (const a of answers.slice(0, 3)) expect(a).toStrictEqual(answers[3]);
+    expect(JSON.stringify(answers[3]!.body)).toContain(C1);
+    expect(runCount(w.coord)).toBe(before);
   });
 
   it('5. an unreadable request table is run-unreadable and opens no run', async () => {

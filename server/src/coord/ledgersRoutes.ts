@@ -589,8 +589,10 @@ export function registerLedgerCoordinatorRoutes(app: FastifyInstance, deps: Ledg
     if (b['doneWhen'] !== undefined && b['doneWhen'] !== null) {
       const dw = doneWhenOf(b['doneWhen']);
       if (!dw.ok) return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.badDoneWhen, { detail: dw.detail });
+      // Main's sentence, byte for byte (review 4216 F5): this refusal answers only a body that carries no requestId, so an
+      // older client reads today's detail. A body that carries one stands on it and never reaches here.
       if (ruling === null && itemId === null && requestId === null) {
-        return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.doneWhenNeedsRuling, { detail: 'a new definition of done needs a ruling, an itemId or a requestId to stand on' });
+        return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.doneWhenNeedsRuling, { detail: 'a new definition of done needs a ruling or an itemId to stand on' });
       }
       doneWhen = dw.doneWhen;
     }

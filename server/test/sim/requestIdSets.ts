@@ -1,7 +1,7 @@
 // The request ids' deciders' cases and mutant sets (Overlord W2, request ids A). The cases are written once, here, as functions of
 // the loaded module: `request-mail-verdict.test.ts` runs them against the real modules and `mutation-floors.test.ts` runs each
-// set against its textual mutants (D-8217's every-run floors). Every mutant must be killed; the one mutant left out on purpose is
-// named at its set.
+// set against its textual mutants (D-8217's every-run floors). Every mutant must be killed; the two mutants left out on purpose, as
+// equivalent, are named at their set.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';

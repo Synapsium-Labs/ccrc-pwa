@@ -723,7 +723,11 @@ describe('the definition of done on the pin and the modification (D-8126)', () =
     const r = await rig();
     const res = await post(r, '/api/programmes/prog-a/modifications', { ...as(), text: 'Changed.', doneWhen: ['z'] });
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toMatchObject({ ok: false, error: 'done-when-needs-ruling' });
+    // main's detail, byte for byte, for a body that carries no requestId (review 4216 F5); an explicit null is no requestId
+    const MAIN_DETAIL = 'a new definition of done needs a ruling or an itemId to stand on';
+    expect(res.json()).toStrictEqual({ ok: false, error: 'done-when-needs-ruling', detail: MAIN_DETAIL });
+    const withNull = await post(r, '/api/programmes/prog-a/modifications', { ...as(), text: 'Changed.', doneWhen: ['z'], requestId: null });
+    expect(withNull.json()).toStrictEqual({ ok: false, error: 'done-when-needs-ruling', detail: MAIN_DETAIL });
     const g = r.coord.goalsFor('prog-a');
     expect(g.doneWhen ?? null).toBeNull();
     expect(g.modifications).toEqual([]);

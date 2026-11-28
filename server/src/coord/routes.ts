@@ -954,8 +954,6 @@ export function registerCoordRoutes(
         `clientKey must be 1 to ${MAIL_CLIENT_KEY_MAX} letters, digits, '_' or '-' when given`);
     }
 
-    // `urgent` (mid-turn mail, plan Task 2.4): optional and additive. Absent, null or false is an ordinary mail, answered
-    // as before; any other value than a boolean is a shape error. Who may mark a mail urgent is check 8.5's.
     // Overlord W2, request ids A: the request this mail is about. Absent or null names none, as an older client's mail does;
     // anything else is refused as the neighbouring fields are.
     const requestIdRaw = body['requestId'];
@@ -965,6 +963,8 @@ export function registerCoordRoutes(
       return refuse(reply, 'bad-kind', { fromId, toId, subject, runId }, 'requestId must be a positive integer (a request id) when given');
     }
 
+    // `urgent` (mid-turn mail, plan Task 2.4): optional and additive. Absent, null or false is an ordinary mail, answered
+    // as before; any other value than a boolean is a shape error. Who may mark a mail urgent is check 8.5's.
     const urgentRaw = body['urgent'];
     if (urgentRaw !== undefined && urgentRaw !== null && typeof urgentRaw !== 'boolean') {
       return refuse(reply, 'bad-kind', { fromId, toId, subject, runId }, 'urgent must be a boolean when given');
@@ -1756,6 +1756,7 @@ export function registerCoordRoutes(
       // D-8181: the plan facts (`planGate`), read through the plan port, or over the coord handle where a build has none.
       plan: (slug) => planFactsOf(deps.plan ?? planStorePort(coord.db), coord, slug, String(body.claimedBy)),
       requestOwner: (id) => { try { return coord.requestOwner(id); } catch { return 'unmeasured'; } },
+      openOwnership: (p, by, uuid) => { try { return coord.openRunOwnershipAdmits(p, by, uuid) ? 'admits' : 'refuses'; } catch { return 'unmeasured'; } },
     });
     if (!pre.ok) return sendOpenRunRefusal(reply, pre.refusal);
     const { open, home: homeVerdict } = pre;

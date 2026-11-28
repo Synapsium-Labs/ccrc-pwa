@@ -95,7 +95,7 @@ import type { CapMode } from '../../../shared/runCap.js';
 import type { ClosePrFacts } from '../prstate.js';
 import { liftReviewCapByCoordinator, raiseReviewCapAsk, reviewCapGate, reviewCapStatesOf, type CoordLiftResult, type ReviewCapState } from './reviewCapStore.js';
 import { lifecycleLaneRowsSince, type LifecycleLaneRow } from './lifecycleLaneRows.js';
-import { renderEnvelope } from './envelope.js';
+import { heldDeliveryIdsOf, renderEnvelope } from './envelope.js';
 import { decideClaim, heldWithin, lapseWindowStart, ownLapsesUnder, rechainTargets, type ClaimRow, type LivenessVerdict } from './claims.js';
 import { OVERLORD_IDENTITY } from '../roleOf.js';
 import type { OverlordRefusal } from '../../../shared/refusal.js';
@@ -2869,6 +2869,12 @@ export class CoordStore {
    *     other outstanding delivery, with `MAIL_RUN_CLOSED_ERROR` — a DELIBERATE
    *     cancel, which `ABANDONED_PARK_SQL` excludes, so it cannot come back
    *     round through this arm on a later reclaim.
+   *   `heldDeliveryIdsOfRun` (Overlord W2, request ids A, review 4216 F1) — a
+   *     READ inside that cancel, never a writer: the run's outstanding rows the
+   *     fixed-line table holds until acked, which the cancel then leaves alone.
+   *     A re-queued row reaches it, and is not held: this arm re-queues mail to
+   *     the coordinator role, and a held report's mail row names the Overlord's
+   *     role, so no re-queued row is ever one. The cancel parks it as above.
    *   `cancelDeliveriesTo` (child reclamation, wave 3) — reached only if an
    *     operator named a CHILD workspace as the heir chair, and correct then
    *     too: it runs after that child has been reclaimed, so the re-queued row
@@ -4033,11 +4039,26 @@ export class CoordStore {
    *  (no nested `tx()`) to also call standalone, which `mail-sweep.test.ts`'s
    *  unit-level coverage of this method does. An already-`acked` row is left
    *  alone — it is not outstanding, and this is not the ack-race guard
-   *  `markDelivered`/`rejectDelivery` carry for THEIR own callers. */
+   *  `markDelivered`/`rejectDelivery` carry for THEIR own callers.
+   *
+   *  A delivery the fixed-line table holds until acked (a report to the Overlord that names this run; Overlord W2, request ids
+   *  A, review 4216 F1) is NOT cancelled: only the inbox's ack ends it. The hold is asked of its one definition
+   *  (`heldDeliveryIdsOf`, envelope.ts), never restated here in SQL. */
   cancelOutstandingDeliveries(runId: number): DeliveryBulkWrite {
+    const held = this.heldDeliveryIdsOfRun(runId);
     return { changed: this.writeDeliveries(
       "state = 'rejected', rejectCode = 'undeliverable', lastError = ?", [MAIL_RUN_CLOSED_ERROR], 'outstanding',
-      'mailId IN (SELECT id FROM mail WHERE runId = ?)', [runId]) };
+      `mailId IN (SELECT id FROM mail WHERE runId = ?)${held.length === 0 ? '' : ` AND id NOT IN (${placeholders(held.length)})`}`,
+      [runId, ...held]) };
+  }
+
+  /** The ids of this run's outstanding deliveries that the fixed-line table holds until acked (`heldDeliveryIdsOf`). */
+  private heldDeliveryIdsOfRun(runId: number): number[] {
+    const rows = this.db.prepare(
+      'SELECT d.id AS id, d.mailId AS mailId, d.toId AS toId, m.fromId AS fromId, m.subject AS subject, m.toId AS mailToId ' +
+      `FROM mail_deliveries d JOIN mail m ON m.id = d.mailId WHERE m.runId = ? AND d.state IN ${OUTSTANDING_STATES_SQL}`,
+    ).all(runId) as unknown as { id: number; mailId: number; toId: string; fromId: string; subject: string; mailToId: string }[];
+    return [...heldDeliveryIdsOf(rows.map((r) => ({ id: r.mailId, fromId: r.fromId, subject: r.subject, toId: r.mailToId })), rows)];
   }
 
   /** Child reclamation (spec 2026-09-22 §5.6): every outstanding delivery
@@ -7877,6 +7898,13 @@ export class CoordStore {
   /** One request's owner and whether it is open (Overlord W2, request ids A): the doors' one read of it, so no door
    *  outside the store names the database handle. Throws as `requestOwnerOf` does; each caller reads a throw as unmeasured. */
   requestOwner(id: number): RequestOwnerRead { return requestOwnerOf(this.db, id); }
+
+  /** Whether `openRun`'s ownership rungs (`openRunOwnershipOf`, the rule its transaction applies) admit this claimant to the
+   *  programme, read outside that transaction for the run door's request gate (Overlord W2, request ids A, review 4216 F2).
+   *  Throws as the read does; the route reads a throw as unmeasured. */
+  openRunOwnershipAdmits(program: string, claimedBy: string, uuid: string | null): boolean {
+    return lifecycle.openRunOwnershipOf(this.db, program, claimedBy, uuid) === null;
+  }
 
   /** The `at` of every mail `fromId` has sent to the Overlord (`toId` is its role word) in the hour before `now`, ascending
    *  (Overlord W2, request ids A): the report rate's count is its length. Same window and bound as `peerMailAtsInLastHour`

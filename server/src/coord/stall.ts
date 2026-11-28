@@ -2051,12 +2051,15 @@ export function stallCoordBusySince(input: StallSessionInput): number | null {
   return m !== null && m.state === 'working' && m.turnAt !== null && m.turnAt < live.since ? m.turnAt : live.since;
 }
 
-/** Every queued delivery to the coordinator whose mail this read holds, longest held first. */
+/** Every queued delivery to the coordinator whose mail this read holds, longest held first. A delivery the fixed-line table
+ *  holds until acked (`heldDeliveryIds`, a report to the Overlord; Overlord W2, request ids A, review 4216 F3) is waiting by
+ *  design, never blocked mail, as the mail-stuck arm reads it. */
 export function stallCoordHeld(input: StallSessionInput): StallCoordHeld[] {
   const out: StallCoordHeld[] = [];
   for (const d of input.deliveries) {
     if (d.toId !== input.sessionId) continue;
     if (d.state !== 'queued') continue;
+    if (input.heldDeliveryIds?.has(d.id) ?? false) continue;
     const mail = input.mail.find((m) => m.id === d.mailId);
     if (mail !== undefined) out.push({ delivery: d, mail, since: mail.at });
   }

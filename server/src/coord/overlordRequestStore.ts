@@ -346,7 +346,8 @@ export type RequestNewsStamp = 'stamped' | 'closed' | 'absent' | 'not-in-transac
  * mail door's, inside the mail's transaction, only while the request is open. `line` is the mail's subject, masked by the door
  * before the transaction; it is cut here at `REQUEST_NEWS_CHARS` characters, never mid-character. Bookkeeping: it raises no
  * revision (RQ7) and stamps no sequence line, since news is no move. A stored state word this build cannot name reads as open,
- * as `openRequests` counts it.
+ * as `openRequests` counts it. Its one caller, the mail door, ignores the answer by design (RI5): a mail about a closed or
+ * absent request still sends and stamps nothing, and the answer words exist for its tests, unlike the plan and apply pairs.
  */
 export function stampRequestNewsInTx(db: DatabaseSync, id: number, line: string, at: number): RequestNewsStamp {
   if (!inTx(db)) return 'not-in-transaction';

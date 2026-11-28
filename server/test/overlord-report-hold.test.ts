@@ -34,8 +34,8 @@ afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); removeTmpFixtures();
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
 
 /** A report: mail from a session to the role, one delivery queued to `session`. */
-const queueReport = (coord: CoordStore, session: string = ID, fromId = PEER): { mailId: number; id: number } => {
-  const mail = coord.insertMail({ fromId, fromUuid: 'u-peer', toId: 'overlord', runId: null, kind: 'status', subject: SUBJECT, body: 'the work is done', artifacts: [] });
+const queueReport = (coord: CoordStore, session: string = ID, fromId = PEER, runId: number | null = null): { mailId: number; id: number } => {
+  const mail = coord.insertMail({ fromId, fromUuid: 'u-peer', toId: 'overlord', runId, kind: 'status', subject: SUBJECT, body: 'the work is done', artifacts: [] });
   return { mailId: mail.id, id: coord.queueDelivery(mail.id, session, 'ccrc-mail test payload').id };
 };
 
@@ -223,7 +223,7 @@ describe('the push', () => {
 });
 
 describe('the stall watch', () => {
-  it('7. the mail-stuck arm does not read a held report as stuck, however long it stands (judged as a coordinator, the one role that runs the arm)', async () => {
+  it('7. the mail-stuck arm does not read a held report as stuck, however long it stands (judged here as a coordinator; the arm runs for run workers too)', async () => {
     const { coord } = await primed([emptyBox]);
     designate(coord, ID);
     const { id } = queueReport(coord);
@@ -303,7 +303,7 @@ describe('how a held report ends (and how it does not)', () => {
     const { h, coord, w } = await primed([emptyBox]);
     expect(coord.designatePending(appender, { sessionId: ID, deadlineAt: NOW + 60_000, model: 'fable', accountPools: SET_X, actor: OPERATOR, at: NOW, opKey: 'op-1' }).ok).toBe(true);
     expect(coord.goLive(appender, ID, GEN_A, NOW + 1)).toMatchObject({ ok: true, changed: true, term: 1 });
-    const { id } = queueReport(coord, ID);
+    const { id, mailId } = queueReport(coord, ID);
     await sweepFar(w);
     expect(rowOf(coord, id).toId).toBe(ID);
     expect(coord.rebindPending({ sessionId: BODY_B, deadlineAt: NOW + 90_000, actor: OPERATOR, at: NOW + 2 })).toEqual({ ok: true, changed: true });
@@ -313,7 +313,8 @@ describe('how a held report ends (and how it does not)', () => {
     await sweepMany(w, 5);
     expect(rowOf(coord, id)).toEqual(after);
     expect(sendCalls(h.calls)).toEqual([]);
-    expect(coord.outstandingMailFor(BODY_B, 50).map((m) => m.id)).toContain(id);
+    // `MailSummary.id` is the MAIL id (review 4216 F6): the two sequences only walk together on a fresh database
+    expect(coord.outstandingMailFor(BODY_B, 50).map((m) => m.id)).toContain(mailId);
   });
 
   it('8c. THE OPERATOR RETIRES THE DESIGNATION: the delivery is untouched, still queued and held, still naming the old body', async () => {
@@ -360,12 +361,67 @@ describe('how a held report ends (and how it does not)', () => {
   it('8f. NO OVERLORD EVER READS IT: it is outstanding for good, still queued and held after 30 sweeps', async () => {
     const { h, coord, w } = await primed([emptyBox]);
     designate(coord, ID);
-    const { id } = queueReport(coord);
+    const { id, mailId } = queueReport(coord);
     const before = rowOf(coord, id);
     await sweepMany(w, 30);
     expectUntouched(coord, id, before);
     expect(sendCalls(h.calls)).toEqual([]);
-    expect(coord.outstandingMailFor(ID, 50).map((m) => m.id)).toContain(id);
+    expect(coord.outstandingMailFor(ID, 50).map((m) => m.id)).toContain(mailId);
+  });
+
+  // Review 4216 F1: a report may name a run (the plan allows it). Closing, abandoning or reclaiming that run cancels the run's
+  // outstanding mail, but never a held report: the cancel asks the hold's one definition. Each case's control is an ordinary
+  // mail naming the same run, which the same act does end, so the act is proved to have run.
+  const reportOnRun = (coord: CoordStore): { run: number; report: { mailId: number; id: number }; other: { mailId: number; id: number } } => {
+    const run = (coord.openRun({ program: 'prog-a', title: 'prog-a', project: 'project-a', wave: 1, waveOf: null, claimedBy: PEER }) as { id: number }).id;
+    const report = queueReport(coord, ID, PEER, run);
+    const otherMail = coord.insertMail({ fromId: PEER, fromUuid: 'u-peer', toId: 'lane-b', runId: run, kind: 'status', subject: 'ordinary news', body: 'b', artifacts: [] });
+    return { run, report, other: { mailId: otherMail.id, id: coord.queueDelivery(otherMail.id, 'lane-b', 'ccrc-mail test payload').id } };
+  };
+  const stillHeld = (coord: CoordStore, r: { mailId: number; id: number }): void => {
+    expect(rowOf(coord, r.id)).toMatchObject({ state: 'queued', attempts: 0, deliveredAt: null });
+    expect(coord.outstandingMailFor(ID, 50).map((m) => m.id)).toContain(r.mailId);
+  };
+
+  it('8g. THE RUN IT NAMES CLOSES (done, through closing): the report is still queued, held and served to the inbox read; the run\'s other mail is cancelled', async () => {
+    const { h, coord, w } = await primed([emptyBox]);
+    designate(coord, ID);
+    const { run, report, other } = reportOnRun(coord);
+    expect(coord.advance(run, 'dispatched', 'test')).toMatchObject({ ok: true });
+    expect(coord.advance(run, 'working', 'test')).toMatchObject({ ok: true });
+    expect(coord.closeRun({ runId: run, finalState: 'done', causedBy: 'test', handoffCommit: null, program: 'prog-a', viaClosing: true })).toMatchObject({ ok: true });
+    expect(rowOf(coord, other.id).state).toBe('rejected');
+    stillHeld(coord, report);
+    await sweepMany(w, 5);
+    stillHeld(coord, report);
+    expect(sendCalls(h.calls)).toEqual([]);
+  });
+
+  it('8h. THE RUN IT NAMES IS ABANDONED (failed, no closing hop): the report is still queued, held and served; the run\'s other mail is cancelled', async () => {
+    const { coord } = await primed([emptyBox]);
+    designate(coord, ID);
+    const { run, report, other } = reportOnRun(coord);
+    expect(coord.closeRun({ runId: run, finalState: 'failed', causedBy: 'operator', handoffCommit: null, program: 'prog-a', viaClosing: false, detail: 'abandon:test' })).toMatchObject({ ok: true });
+    expect(rowOf(coord, other.id).state).toBe('rejected');
+    stillHeld(coord, report);
+  });
+
+  it('8i. THE RUN IT NAMES IS RECLAIMED (its programme handed to another coordinator): the report is still queued, held and served, naming the same body', async () => {
+    const { coord } = await primed([emptyBox]);
+    designate(coord, ID);
+    const { run, report } = reportOnRun(coord);
+    expect(coord.reclaimProgram(run, 'lane-c', NOW + 1, null)).toMatchObject({ ok: true });
+    stillHeld(coord, report);
+    expect(rowOf(coord, report.id).toId).toBe(ID);
+  });
+
+  it('8j. the cancel and the hold: cancelOutstandingDeliveries leaves exactly the held row of the run\'s outstanding mail', async () => {
+    const { coord } = await primed([emptyBox]);
+    designate(coord, ID);
+    const { run, report, other } = reportOnRun(coord);
+    expect(coord.cancelOutstandingDeliveries(run)).toEqual({ changed: 1 });
+    expect(rowOf(coord, report.id).state).toBe('queued');
+    expect(rowOf(coord, other.id).state).toBe('rejected');
   });
 });
 

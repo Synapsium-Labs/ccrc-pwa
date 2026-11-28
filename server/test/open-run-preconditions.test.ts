@@ -69,6 +69,7 @@ function facts(body: Record<string, unknown>, over: Partial<OpenRunFacts> = {}):
     plan: () => ({ required: false, ended: false, phased: false, epics: [], ticket: () => null, tickets: () => [] }),
     otherLaneReads: NOT_DESIGNATED_READS,
     requestOwner: () => ({ kind: 'absent' }),
+    openOwnership: () => 'admits',
     ...over,
   };
 }
@@ -564,6 +565,31 @@ describe('openRunPreconditions — the admitted opens (D-5384)', () => {
       const r = await openRunPreconditions(facts({ ...WORK, requestId }));
       expect(r).toStrictEqual({ ok: false, refusal: { gate: 'shape', error: 'bad-request' } });
     }
+  });
+
+  it('the request gate reads no request for a claimant the ownership rungs refuse, whatever id it sends, and answers as with none (review 4216 F2)', async () => {
+    const requestOwner = vi.fn(() => ({ kind: 'owned' as const, owner: 'demo-program', open: true }));
+    const refuses = { requestOwner, openOwnership: () => 'refuses' as const };
+    const none = await openRunPreconditions(facts({ ...WORK }, { openOwnership: () => 'refuses' as const }));
+    for (const own of [requestOwner, FOREIGN_REQUEST.requestOwner, () => ({ kind: 'absent' as const }), () => ({ kind: 'unowned' as const })]) {
+      const v = await openRunPreconditions(facts({ ...WORK, requestId: 7 }, { ...refuses, requestOwner: vi.fn(own) }));
+      // the same verdict as an open naming no request, but for the id it carries to the store, which refuses it there
+      expect(v.ok).toBe(none.ok);
+      expect(v.ok && { ...v.open, requestId: null }).toStrictEqual(none.ok && none.open);
+    }
+    await openRunPreconditions(facts({ ...WORK, requestId: 7 }, refuses));
+    expect(requestOwner).not.toHaveBeenCalled();
+    // an ownership read that could not be made reads no request either, and is the store's retryable word
+    const unread = vi.fn(() => ({ kind: 'absent' as const }));
+    expect(await openRunPreconditions(facts({ ...WORK, requestId: 7 }, { requestOwner: unread, openOwnership: () => 'unmeasured' as const })))
+      .toStrictEqual({ ok: false, refusal: { gate: 'request', error: 'run-unreadable', detail: 'the programme record could not be read' } });
+    expect(unread).not.toHaveBeenCalled();
+    // the rungs are asked with the claimant and its uuid, and only when a request is named
+    const asked = vi.fn(() => 'admits' as const);
+    await openRunPreconditions(facts({ ...WORK }, { openOwnership: asked }));
+    expect(asked).not.toHaveBeenCalled();
+    await openRunPreconditions(facts({ ...WORK, requestId: 7 }, { openOwnership: asked, requestOwner: () => ({ kind: 'owned' as const, owner: 'demo-program', open: true }) }));
+    expect(asked).toHaveBeenCalledWith('demo-program', 'coord-1', 'u-coord-1');
   });
 
   it('the request gate reads nothing for a worker caller or an unattributed one (fix round 1, F11)', async () => {

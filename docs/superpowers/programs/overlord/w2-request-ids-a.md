@@ -98,11 +98,15 @@ and deciders, which any agent harness can use; nothing depends on one harness.
 - **The stall watch reads the same rule.** Its mail-stuck arm now leaves out a delivery `heldUntilAcked` holds. The plan said the
   review had measured that the arm does not read a held report as stuck; measured here, it did, for a session judged as a
   coordinator (an Overlord session never is, since the run door refuses it, so the exposure was a retired body that later
-  coordinates).
+  coordinates). Its coordinator-blocked arm (`stallCoordHeld`) reads the same held set too (review 4216 F3): a held report is
+  never counted as blocked mail, so it never raises that arm's two operator pushes (`stall-coord-blocked.test.ts`).
 - **The forms census, narrowed (call 1943).** `mail-prompt-forms.test.ts` maps to fixture forms only the rows whose hold is not
   `acked` (derived from the column, never a name); the held rows, the complement, are each pinned never typed with the mail
   unacked, acked, and under the mail-off and the pause markers; the first loop still runs over every row; and a control holds
-  the one `card` row inside the census, so widening the filter to a second word reds it.
+  the one `card` row inside the census, so widening the filter to a second word reds it. Of those four shapes, only the unacked
+  and the pause shapes depend on the hold (review 4216 F7): the acked shape acks before any sweep, and the mail-off marker ends
+  the sweep before its loop, so both pass with the hold deleted. They are state controls that a held report stays untyped in
+  those states, not guards of the hold itself; the hold's guards are the unacked and pause shapes and the report hold's suite.
 
 **Item 2's conditions, each with a case.** Condition 1: no wire (section 1). Condition 2, the endings, in
 `overlord-report-hold.test.ts`:
@@ -115,9 +119,34 @@ and deciders, which any agent harness can use; nothing depends on one harness.
 | The request closes | whoever closes it | `queued`, held (the report is still a fact) |
 | The sender's session ends | ccd | `queued`, held |
 | No Overlord ever reads | nobody | `queued`, held: outstanding for good |
+| The run the report names closes, `done` (review 4216 F1) | its coordinator, `closeRun` → `cancelOutstandingDeliveries` | `queued`, held, served to the inbox read; the run's other mail is cancelled as before (case 8g) |
+| That run is abandoned, `failed` | the operator or the dead-coordinator lane, the same `closeRun` | `queued`, held, served (case 8h) |
+| That run is reclaimed (its programme handed over) | `reclaimProgram`; it re-points coordinator-role mail only | `queued`, held, still naming the same body (case 8i) |
+| A programme ends (the archive door's `programme:'end'`) | the operator; it ends the open runs through the abandon arm | as the abandon row: held |
+
+**Every writer of a delivery's state, walked (review 4216 F1).** Each terminal or re-pointing writer of `mail_deliveries`, and
+whether it can reach a held report:
+
+| Writer | Reaches a held report? |
+|---|---|
+| `markAcked` (the inbox's ack) | yes, and it ends it: the one ending |
+| `cancelOutstandingDeliveries` (run close and abandon, and so a programme's end) | it did; now it asks `heldDeliveryIdsOf` and leaves the held row (cases 8g, 8h, 8j) |
+| `cancelDeliveriesTo` (a child workspace reclaimed) | no: keyed on a child's session id, and the Overlord's body is a session its own door creates, never a run's child |
+| `cancelKickoffsTo`, `parkSupersededDeliveries`, `closeHeirDelivery` | no: each selects kickoff mail, a worker's re-issued run mail or a park's heir, and a report is none of them |
+| `repointCoordinatorMail`, `repointOverlordMail` | they re-point the recipient and end nothing (the rebind row above) |
+| the mail sweep's writers (`markDelivered`, `backOff`, `noteGate`, `rejectDelivery`, `parkDelivery`, the park writers) | no: a held row never enters the due list (`notHeldUntilAcked`), and is never parked, so the parked pass never sees it |
+| the provider-retry lane's withdraw (`rejectDelivery`) | no: it withdraws its own provider-retry delivery only |
+| expiry or deletion of delivery rows | none exists in this build |
+
+The designation's retire row includes the case review 4216 F4 names: a retired Overlord keeps its designation row with no
+session bound, so a report to it reads as designated with nothing bound (`unbound-designation-admits-to-the-role`). The sender
+gets a plain accepted answer, and the report waits for the next designation, which reads held reports by the mail row's
+recipient. Until then the pile is bounded by the reports' quota, 60 an hour from one coordinator.
 
 Only an ack ends a held report, and in this build nothing the Overlord runs acks one: its inbox's band 3 (a later piece) serves
-held reports by the mail row's recipient and acks them. No sweeper or writer was added (the ruling's condition). The bound and
+held reports by the mail row's recipient and acks them. No sweeper was added (the ruling's condition); the one writer changed
+is the run-close cancel, which now leaves a held row alone. The first build's claim "only an ack ends a held report" was false
+for a report naming a run: closing that run cancelled it (review 4216 F1), now fixed. The bound and
 what an operator sees are in section 8. Condition 3: with the mail-off marker or the pause standing, a held report is neither
 typed nor marked, and an ack still ends it through the one writer (the mail-off file ends the sweep before the loop; the pause
 is not read by the mail sweep, and the due list's filter leaves the row as it was). Condition 4: the five older rows' mail pushes
@@ -162,7 +191,23 @@ one, and stamps news for an open one; it keeps the peer quotas.
   today's `unknown-recipient` with today's detail; the plan's Table 3 answered `request-not-yours` there.
 - **`closed-request-refused-at-the-overlord`** (call 1938 (a)): the plan's Table 3 admitted a report on a closed request.
 - **`unbound-designation-admits-to-the-role`** (call 1938, sharpening 2): a designation with no session bound admits the report
-  to the role's identity, held.
+  to the role's identity, held. This includes a retired Overlord (review 4216 F4), whose designation row stays with no session
+  bound: the sender gets a plain accepted answer, the report waits for the next designation, and the hourly reports quota
+  bounds the pile until then. So "no Overlord is designated" answers only on a box where no designation row has ever existed.
+- **`run-door-reads-the-request-only-for-the-owner`** (review 4216 F2): the run door's `request` gate first asks the store's
+  own ownership rungs (`openRunOwnershipOf`, through `CoordStore.openRunOwnershipAdmits`). A claimant they refuse reads no
+  request and gets exactly main's answer from the store's transaction, whatever request id it sends: one status, one body, no
+  row (route case 6). The first build read the request first, so a coordinator naming another's programme learned whether
+  request N was that programme's. Checked once more: the goals door already asks `owns` before its request read; the mail
+  door reads the request first, but every non-owner gets one word and one detail whatever N is (cases 2 and 2b), so it
+  learns nothing, except under a read fault (section 8).
+- **`goals-door-keeps-mains-detail`** (review 4216 F5): the goals door's `done-when-needs-ruling` detail is main's sentence,
+  byte for byte. That refusal answers only a body that carries no requestId, so the first build's widened sentence was only
+  ever read by an older client. Pinned, with an explicit null too.
+- **`record-only-push-pinned-in-the-hold-suite`** (review 4216 F8): the plan names `push-copy.test.ts` and
+  `push-outbox-characterization.test.ts` for the report's record-only push. Both are unchanged: the push reaches neither
+  suite's surface, since `pushNewMail` records a report and sends nothing. The record-only push is pinned in
+  `overlord-report-hold.test.ts` instead (6a and 6b), where the row's `push` word is read.
 - **`owner-test-as-on-main`** (item 4): `claimsProgramme(session, programme, uuid)`, with the sender's measured uuid.
 - **`report-after-final-close-measured`** (RI18): the plan says a coordinator's report after its programme's last run closes
   is refused. On `main` the owner test is the programme's coordinator binding, which outlives the last run (nothing retires a
@@ -226,8 +271,16 @@ Hand mutations, each red and then restored byte for byte (measured with `git dif
 - The gate moved before `attribution`: 3 red (the pair row, the adjacency check, and the "reads nothing for a worker or an
   unattributed caller" case).
 - The news writer's row taken out of the row-revisions census: the census reds.
+- Fix round 1 (review 4216), each red first and restored byte for byte:
+  - F1: the run-close cancel's held list made empty: 3 of the hold suite's cases red (8g, 8h, 8j).
+  - F2: the request gate's skip for a refused claimant made never to fire: 1 route case and 1 gate case red.
+  - F3: the coordinator-blocked arm's held skip removed: 1 case of its suite red.
 
 ## 8. Known limits
+
+- **A read fault answers differently by ownership.** Under a read fault, an owned request answers the retryable
+  `run-unreadable`, while an unknown or unowned one answers not yours. The check order is plan Table 3's, and an unreadable fact
+  is its own unrecorded class; making the two uniform would take a dummy read. The window is a rare fault.
 
 - **Held reports pile up until inbox band 3.** Only an ack ends one, and nothing the Overlord runs acks yet. The bound is the
   reports' quota, 60 an hour from one coordinator, from the moment `overlord-route-v1` opens the doors. An operator sees them as
