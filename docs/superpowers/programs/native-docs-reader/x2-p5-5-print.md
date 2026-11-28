@@ -373,3 +373,29 @@ text); the jsdom row step fires `afterprint` by hand, since the stub opens no di
 
 P6.1's two D-9163 rows (the ceiling's constant, and the count over prepared trees) keep their cases, which still hold the ceiling at
 120 000.
+
+## The gate before the push
+
+On the wave's final code (`7ec2ae7c53` and the records after it), each through the test wrapper, one command a run, foreground. The
+shared test slice's 6 GiB memory cap stood at 3.6 to 5.4 GiB from other sessions' runs for most of the gate and killed workers and
+type checks many times; every killed file was run again alone (or in pieces), and none of the kills was a red case.
+
+- **The pwa jsdom suite whole**, four shards with two workers: shard 1, 178 files (6 904 passed, 2 skipped); shard 2, 173 files green,
+  and five killed by the cap, each then green alone: `docs-md-parts-blocks` (45), `docs-md-parts-comments` (50), `w7-presence-table`
+  (60), `wrap-screen-golden` (1 185) and `docs-print`, which the cap killed alone too and which passed describe by describe (2, 3, 3, 8,
+  7, 3, 6 and 32 cases); shard 3, 178 files (4 682 passed; the suite's type-test process killed by the cap); shard 4, 175 files green,
+  `review-built` (its build killed by the cap) then green alone (12), and `mockup-policy` killed, then green alone (153). The built-worker
+  file (`markdown-worker-built`) and the markup census ran in the shards, green.
+- **Compile checks**: the pwa typecheck, clean (killed by the cap three times first); `ui`, clean. The suite's type tests
+  (`vitest --typecheck.only`): 5 files, 13 cases, no type errors, its own `tsc` killed by the cap on both runs; the plain pwa
+  typecheck, whose project holds those files, is the clean one.
+- **Browser files, one per run**: `docs-print` in six groups (the cap killed the whole file at its eighth case): its 13 runnable cases
+  green (`trigger`, PR1 and PR2, the image and text leaves; drawn figures and print media; the capped 3.4 MiB print; just under and just
+  over the ceiling; `PRINT-L-3.4MiB-BY-PART`; the four head widths), its measuring cases skipped; `docs-print-figures` (its ordinary
+  run: the lab skipped); `reader-frame` (61).
+- **The server's guards**: the rings, single-definition, `anchors`, `citations`, `deviation-refs`, `ci-ledger-guard`, `docs-parity`,
+  `docs-shared` and `private-names` files (71 green, `topology-clean` killed by the cap, then green alone, 62); the censuses (44 files:
+  43 green, `landing-entry-census` two cases timed out at 20 s under the load, then the file green alone, 40; this branch changes no
+  server file).
+- **The merge probe** against `origin/main` at `4245adbdea`: clean (exit 0).
+- **Private names**: the diff's added lines, every commit message and the pull request's text scanned, no hit.
