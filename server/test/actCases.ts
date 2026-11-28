@@ -408,6 +408,17 @@ export function actAllowStoreCases(m: ActsStoreModule): Record<string, SuiteCase
       db.exec('DROP TRIGGER acts_fail');
       expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: true, act: { id: 1 } });
     }),
+    'a spend that answers false after a fresh read is a fault, never a pass: journal-append, no row and no line': run((db) => {
+      const j = gate();
+      const w = applyInput(lane, 7, 'done');
+      // A SQL function the insert's trigger calls spends the allow inside the apply, after its re-made plan read it fresh and
+      // before the apply's own spend, which then answers false.
+      db.function('spend_the_allow', () => (mayAct.spendMayActAllow(w.allow) ? 1 : 0));
+      db.exec('CREATE TRIGGER acts_spend BEFORE INSERT ON overlord_acts BEGIN SELECT spend_the_allow(); END;');
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: false, error: 'journal-append' });
+      expect(rows(db)).toBe(0);
+      expect(actLines(db)).toEqual([]);
+    }),
     'a transaction rolled back after an ok write keeps the spend and loses the row: never two rows from one allow': run((db) => {
       const j = gate();
       const w = applyInput(lane, 7, 'done');
@@ -425,6 +436,17 @@ export function actAllowStoreCases(m: ActsStoreModule): Record<string, SuiteCase
       expect(db.prepare('SELECT effect, programme, widens, widenedProgramme FROM overlord_acts').get())
         .toEqual({ effect: 'widen-scope', programme: 'prog-a', widens: 1, widenedProgramme: 'prog-a' });
       expect(m.actCountReader(db).count('o3-effect', 'prog-a', 0)).toEqual({ kind: 'counted', programme: 1, all: 1 });
+    }),
+    "the ceilings are re-run inside the write, per programme slug and for the effect's group (F6)": run((db) => {
+      const j = gate();
+      for (let id = 1; id <= 6; id++) expect(tx(db, () => m.writeActInTx(db, j, applyInput(lane, id, 'done'), STORE_AT)).ok).toBe(true);
+      expect(tx(db, () => m.writeActInTx(db, j, applyInput(lane, 7, 'done'), STORE_AT)))
+        .toEqual({ ok: false, error: 'act-ceiling', detail: 'relay programme 6', group: 'relay' });
+      const widen = (id: number) => ({ ...applyInput(lane, id, 'done'), programme: { slug: 'prog-b', id: 3, incarnation: 2 },
+        allow: allowFor(mayAct, { act: 'relay', effect: 'widen-scope', programme: { id: 3, incarnation: 2 }, naturalKey: `["relay","request",${id},0]` }),
+        effect: 'widen-scope' as const, widens: { programme: 'prog-b' } });
+      expect(tx(db, () => m.writeActInTx(db, j, widen(8), STORE_AT)).ok).toBe(true);
+      expect(tx(db, () => m.writeActInTx(db, j, widen(9), STORE_AT))).toMatchObject({ ok: false, error: 'act-ceiling', group: 'o3-effect' });
     }),
   };
 }

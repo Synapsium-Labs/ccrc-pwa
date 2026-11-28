@@ -197,9 +197,9 @@ const cellBuilt = (cell: string): boolean =>
 
 /** First match: the transaction; the allow (one the decider did not mint, then one already spent: a programming error either
  *  way, decided before anything else is read); the row's shape (a state the door enters from nothing, a target with a key, the
- *  fields, a programme whose id and incarnation are both null or both set); the allow against the write; the allow's cell; the operation key (a holder is the replay, so it is read before the
- *  natural key it also holds); the natural key; then the ceilings of the act's group and the effect's (an `unavailable` count is
- *  `unmeasured`, never a pass). */
+ *  fields, a programme whose id and incarnation are both null or both set); the allow against the write; the allow's cell; the
+ *  operation key (a holder is the replay, so it is read before the natural key it also holds); the natural key; then the ceilings
+ *  of the act's group and the effect's (an `unavailable` count is `unmeasured`, never a pass). */
 export function actWriteVerdict(f: ActWriteFacts): ActWriteVerdict {
   if (!f.inTransaction) return { ok: false, error: 'not-in-transaction', detail: 'an act is written only inside the transaction that holds its row' };
   if (f.allow.kind !== 'fresh') {
