@@ -65,7 +65,30 @@ Measured at `2912d2bfe2` (2026-11-28). The plan is a snapshot of 2026-11-16; whe
 - **`counter-entries-in-stage-2`.** RD6's stored entry (`at`, `owner`, `proposed`, `why`) and the count of the current owner's
   entries are built with the `ack` door, in stage 2.
 
-### 1.4 Mutation rows
+### 1.4 Three departures argued against the plan's words
+
+The coordinator asked for these three to be settled before a door or a client verb spells their words.
+
+- **`ack-takes-one-answer`.** The plan's table makes `firstNewsIn` required "with `accept`", says a counter "moves `counter` and
+  carries no promise: the next step is the Overlord's re-relay" (RD5), and lists "an accept with a `proposed`" as a case of its
+  own in Task 1 Step 1, so the plan already treats the two answers as exclusive. A body that carries both is ambiguous: accepting
+  it would silently drop half of what the coordinator sent, either a promise that no counter can keep or a proposal that an
+  accept never stores. The `-not-allowed` detail tells the coordinator which half to remove, under the plan's one word,
+  `bad-request`.
+- **`text-bounds-are-too-large`.** RD6 gives the one explicit rule: a proposal "of at most 2,048 bytes (`too-large` past it)",
+  and `too-large` is the generic 413 (`shared/refusal.ts`), a payload-size answer. The plan's signatures agree:
+  `blockedBodyOf`, which has no text, answers `bad-request` only, while the three deciders that carry a text may also answer
+  `too-large`. So the outcome's 200, the why's and the notes' 600 characters, and the proposal's 2,048 bytes answer `too-large`
+  past their bound, and a value out of range, such as a first news of 10,081 minutes (RD5's "1 to 10,080"), is a wrong value,
+  not a large payload, so it is `bad-request`.
+- **`blank-text-is-bad-request`.** The plan bounds each text as "1 to 200 characters" or "1 to 600 characters" (RD5, RD6, RD9), so
+  an empty one is already out. A text of white space alone meets the plan's letter but none of its purposes: the outcome is "the
+  outcome in the owner's words" and "becomes the request's news line", a `why` is what the Overlord reads to re-relay, and
+  `failed`'s note becomes the close note. A blank one would write a news line or close note that says nothing. This is stricter
+  than the plan's letter, but nothing the plan admits is refused for any other reason, and the text is stored exactly as sent,
+  never trimmed.
+
+### 1.5 Mutation rows
 
 Every mutant is killed. Each set's key is `server/src/coord/requestAnswers.ts#<decider>`, at floor 1.
 
@@ -78,7 +101,7 @@ Every mutant is killed. Each set's key is `server/src/coord/requestAnswers.ts#<d
 | `counterVerdict` | 3 | 3 | C1, `counterVerdict(1)` answers `stay`: "one earlier counter from the owner moves the request to needs-you" |
 | `dependencyCycle` | 5 | 5 | Y1, the owner edge dropped: the own-programme case, then the R1 and R2 case. Y2, the visited set dropped: the diamond ladder |
 
-### 1.5 Held files, edited on their holders' yes
+### 1.6 Held files, edited on their holders' yes
 
 Each hunk went to its holder as a diff against `main` before the file was touched, and was applied as sent.
 
@@ -92,7 +115,7 @@ Each hunk went to its holder as a diff against `main` before the file was touche
 The W2 follow-up piece has a yes for the same places in the time-port, mail routes and floors files; whichever lands second
 keeps every side's lines.
 
-### 1.6 What ran
+### 1.7 What ran
 
 Each file alone through the fleet test wrapper, two workers, fixture homes only: the new suite (128), the transitions suite
 (32), the request record's policy (79) and store (34) suites, the done test parser's policy (45) and vocabulary (6) suites, the
