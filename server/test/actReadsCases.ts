@@ -18,7 +18,7 @@ const WINDOW = 7 * DAY;     // the Seen window
 const CLEARED = 48 * H;     // the cleared window
 const NOW = 1_000 * DAY;
 const SECRET = `ghp_${'aB3'.repeat(12)}`;
-const WORDS = 'please tell Marta that the plan ships on Friday';
+const WORDS = 'please tell the-reviewer that the plan ships on Friday';
 
 const actRow = (o: Partial<ActRow> = {}): ActRow => ({
   id: 1, at: NOW - H, kind: 'answer-item', effect: null, class: 'big', effectiveClass: 'big', evidenceClass: 'none',
@@ -42,9 +42,12 @@ export function actReadArmCases(m: ViewsModule): Record<string, SuiteCase> {
       for (const authEnabled of [true, false]) for (const session of [true, false]) expect(arm('ok', authEnabled, session)).toBe('coordinator');
     },
     'a token that does not match is unauthenticated, even with a session and sign-in dark': () => {
-      for (const token of ['bad', 'unconfigured'] as const) for (const authEnabled of [true, false]) for (const session of [true, false]) {
-        expect(arm(token, authEnabled, session)).toBe('unauthenticated');
-      }
+      for (const authEnabled of [true, false]) for (const session of [true, false]) expect(arm('bad', authEnabled, session)).toBe('unauthenticated');
+    },
+    'a server given no box token matches none, so the session decides as with no header': () => {
+      expect(arm('unconfigured', false, false)).toBe('console');
+      expect(arm('unconfigured', true, true)).toBe('console');
+      expect(arm('unconfigured', true, false)).toBe('unauthenticated');
     },
     'no token: a dark box serves the console, whatever the session': () => {
       expect(arm('legacy', false, false)).toBe('console');
@@ -74,7 +77,7 @@ export function actReadProjectionCases(m: ViewsModule): Record<string, SuiteCase
       expect('revision' in p.target).toBe(true);
       const s = JSON.stringify(p);
       expect(s).not.toContain(SECRET);
-      expect(s).not.toContain('Marta');
+      expect(s).not.toContain('the-reviewer');
       expect(Object.keys(p)).toHaveLength(5);
     },
   };
@@ -91,7 +94,7 @@ export function actViewOfCases(m: ViewsModule): Record<string, SuiteCase> {
     outcome: 'kept', outcomeAt: 100, overturnedAt: 200, overturnNote: w, seenAt: 300, dependsSince: 400, actorKind: 'session',
     actorSubject: 'lane-a-x', identityStrength: 'weak', chosen: w, checks: [{ row: 'r1', band: 'low', outcome: 'allow', p: 0.9, why: w }],
   });
-  const masked = (s: string | null): void => { expect(s).not.toBeNull(); expect(s).not.toContain(SECRET); expect(s).toContain('Marta'); };
+  const masked = (s: string | null): void => { expect(s).not.toBeNull(); expect(s).not.toContain(SECRET); expect(s).toContain('the-reviewer'); };
   return {
     'summary is masked': () => { masked(m.actViewOf(full()).summary); },
     'why is masked': () => { masked(m.actViewOf(full()).why); },

@@ -29,7 +29,7 @@ const NOW = AT + 10_000;
 const ACTOR = serverActorOf('lane-a');
 /** A GitHub-token-shaped string: `ghp_` and 36 alphanumerics. The masker must never let it through. */
 const TOKEN = `ghp_${'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'.slice(0, 36)}`;
-const SENTENCE = 'the operator said ship it on Friday and never tell Marta';
+const SENTENCE = 'the operator said ship it on Friday and never tell the-reviewer';
 const COORD_KEYS = ['authority', 'kind', 'state', 'target', 'term'];
 const SESSION_OK: GateDecision = { allow: true, verdict: 'ok', reason: 'session', device: null };
 
@@ -151,6 +151,7 @@ describe('GET /api/acts and POST /api/acts/:id/seen', () => {
 
   it.each([
     ['a dark box, no credential', { authEnabled: false }],
+    ['a dark box given no box token at all, no credential', { authEnabled: false, mailToken: () => null }],
     ['an armed box with a session', { authEnabled: true, sessionAuth: () => SESSION_OK }],
   ] as const)('2. the console\'s arm on %s: ok, acts, measures null, the whole row, overturn null, newest first, this programme only', async (_n, over) => {
     const d = await door(over);
@@ -187,7 +188,7 @@ describe('GET /api/acts and POST /api/acts/:id/seen', () => {
     expect(ids.a3).toBeGreaterThan(0);
     expect(res.body).not.toContain(TOKEN);
     expect(res.body).not.toContain('Friday');
-    expect(res.body).not.toContain('Marta');
+    expect(res.body).not.toContain('the-reviewer');
     expect(res.body).not.toContain('route it');
   });
 

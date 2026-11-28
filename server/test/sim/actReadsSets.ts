@@ -20,8 +20,8 @@ const views = (cases: (m: ViewsModule) => Record<string, SuiteCase>, mutants: Mu
 
 const ARM_SET = views(actReadArmCases, [
   { id: 'R1 the arm chosen by sign-in, not the token', old: "if (c.token === 'ok') return 'coordinator';", new: "if (c.authEnabled) return 'coordinator';" },
-  { id: 'R2 a bad token is no token', old: "if (c.token !== 'legacy') return 'unauthenticated';", new: "if (c.token !== 'legacy' && c.token !== 'bad') return 'unauthenticated';" },
-  { id: 'R3 an unconfigured token is no token', old: "if (c.token !== 'legacy') return 'unauthenticated';", new: "if (c.token !== 'legacy' && c.token !== 'unconfigured') return 'unauthenticated';" },
+  { id: 'R2 a bad token is no token', old: "  if (c.token === 'bad') return 'unauthenticated';\n", new: '' },
+  { id: 'R3 an unconfigured server refuses every caller', old: "if (c.token === 'bad') return 'unauthenticated';", new: "if (c.token === 'bad' || c.token === 'unconfigured') return 'unauthenticated';" },
   { id: 'R4 the session ignored when armed', old: "return !c.authEnabled || c.session ? 'console' : 'unauthenticated';", new: "return !c.authEnabled ? 'console' : 'unauthenticated';" },
   { id: 'R5 an armed box serves every caller the console', old: "return !c.authEnabled || c.session ? 'console' : 'unauthenticated';", new: "return 'console';" },
   { id: 'R6 a dark box needs the session too', old: "return !c.authEnabled || c.session ? 'console' : 'unauthenticated';", new: "return c.session ? 'console' : 'unauthenticated';" },

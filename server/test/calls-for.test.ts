@@ -12,7 +12,7 @@ const H = 3_600_000;
 const DAY = 86_400_000;
 const NOW = 1_000 * DAY;
 const SECRET = `ghp_${'aB3'.repeat(12)}`;
-const WORDS = 'please never tell Marta that the operator said ship it on Friday';
+const WORDS = 'please never tell the-reviewer that the operator said ship it on Friday';
 
 const callRow = (o: Partial<CallRow> = {}): CallRow => ({
   id: 1, class: 'big', runId: null, question: null, options: null, chosen: 'c', why: 'w', reversible: true, wakeOn: null,
@@ -155,7 +155,7 @@ describe('actReadProjection', () => {
     expect(p.target).toEqual({ kind: 'item', id: 7, revision: 2 });
     const s = JSON.stringify(p);
     expect(s).not.toContain(SECRET);
-    expect(s).not.toContain('Marta');
+    expect(s).not.toContain('the-reviewer');
     expect(s).not.toContain('operator said');
   });
 });
@@ -177,7 +177,7 @@ describe('actViewOf', () => {
     expect(v.overturn).toBeNull();
     expect(v.checks).toEqual([{ row: 'r1', band: 'low', outcome: 'allow' }, { row: 'r3', band: null, outcome: 'deny' }]);
     for (const c of v.checks) expect(Object.keys(c).sort()).toEqual(['band', 'outcome', 'row']);
-    expect(v.why).toContain('Marta'); // masking cuts the secret shape, not ordinary words
+    expect(v.why).toContain('the-reviewer'); // masking cuts the secret shape, not ordinary words
   });
 });
 
@@ -186,7 +186,8 @@ describe('actReadArm', () => {
   for (const token of ['ok', 'legacy', 'bad', 'unconfigured'] as const) {
     for (const authEnabled of [true, false]) {
       for (const session of [true, false]) {
-        const want = token === 'ok' ? 'coordinator' : token !== 'legacy' ? 'unauthenticated' : !authEnabled || session ? 'console' : 'unauthenticated';
+        // `unconfigured` (a server given no box token) can match no token, so the session decides, as with no header.
+        const want = token === 'ok' ? 'coordinator' : token === 'bad' ? 'unauthenticated' : !authEnabled || session ? 'console' : 'unauthenticated';
         cases.push([token, authEnabled, session, want]);
       }
     }

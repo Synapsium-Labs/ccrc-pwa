@@ -41,10 +41,11 @@ export interface ActReadCredential {
 }
 /** The credential chooses the arm (AR6, slug `act-read-arm-by-credential`): a valid box token is the coordinator's five fields
  *  whether sign-in is armed or dark, a token that does not match is `unauthenticated`, and with no token the console's arm
- *  needs the session check, which a dark box passes (`flag-off`). */
+ *  needs the session check, which a dark box passes (`flag-off`). A server given no box token (`unconfigured`) can match none,
+ *  so the session decides there as with no header. */
 export function actReadArm(c: ActReadCredential): 'coordinator' | 'console' | 'unauthenticated' {
   if (c.token === 'ok') return 'coordinator';
-  if (c.token !== 'legacy') return 'unauthenticated';
+  if (c.token === 'bad') return 'unauthenticated';
   return !c.authEnabled || c.session ? 'console' : 'unauthenticated';
 }
 
