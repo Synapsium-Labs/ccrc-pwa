@@ -154,3 +154,51 @@ describe('every act write passes the allow its own function took from the decide
     expect(writerProblems(STORE, ok("  return writeActInTx(db, j, { allow: { act: 'relay' } }, at);"))).toEqual([]);
   });
 });
+
+// THE WRITER KEEPS NO RECORD OF ITS OWN (the coordinator's call 2084). Whether an allow is fresh, spent or forged is the decider's
+// one read, `mayActAllowState`: the store builds no collection (where a record of spent allows would live), names neither of the
+// refusing words itself, and its `allowRead` takes the state from a call of the decider's read.
+const READ = 'mayActAllowState';
+export function allowRecordProblems(file: string, text: string): string[] {
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const problems: string[] = [];
+  const at = (n: ts.Node): string => `${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`;
+  let readFn: ts.FunctionDeclaration | null = null;
+  const visit = (n: ts.Node): void => {
+    if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && /^(?:Weak)?(?:Set|Map)$/.test(n.expression.text)) {
+      problems.push(`${at(n)}: builds a ${n.expression.text}, a record the decider's read makes needless`);
+    }
+    if (ts.isStringLiteral(n) && (n.text === 'spent' || n.text === 'forged')) problems.push(`${at(n)}: names '${n.text}' itself`);
+    if (ts.isFunctionDeclaration(n) && n.name?.text === 'allowRead') readFn = n;
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  let callsRead = false;
+  const seek = (n: ts.Node): void => {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === READ) callsRead = true;
+    ts.forEachChild(n, seek);
+  };
+  if (readFn !== null) seek(readFn);
+  if (!callsRead) problems.push(`${file}: allowRead does not take the state from a call of ${READ}`);
+  return problems;
+}
+
+describe('the act writer reads the allow\'s state from the decider alone (call 2084)', () => {
+  it('the store keeps no record of allows and its allowRead calls the decider\'s read', () => {
+    expect(allowRecordProblems(STORE, readFileSync(SERVER_SRC.find((f) => rel(f) === STORE)!, 'utf8'))).toEqual([]);
+  });
+  const READER = "function allowRead(a: MayActAllow): ActAllowRead {\n  const state = mayActAllowState(a);\n  if (state !== 'fresh') return { kind: state };\n  return { kind: 'fresh' };\n}\n";
+  it('CONTROL: the decider\'s read alone passes', () => {
+    expect(allowRecordProblems(STORE, READER)).toEqual([]);
+  });
+  it.each([
+    ['the interim this piece carried until the merge', "const spentHere = new WeakSet<object>();\nfunction allowStateInterim(v: unknown) {\n  if (isMayActAllow(v)) return 'fresh';\n  return typeof v === 'object' && v !== null && spentHere.has(v) ? 'spent' : 'forged';\n}\nfunction allowRead(a: MayActAllow) {\n  const state = allowStateInterim(a);\n  return { kind: state };\n}\n", /builds a WeakSet/],
+    ['a record of spent allows kept as a map beside the decider\'s read', `const spent = new Map<object, number>();\n${READER}`, /builds a Map/],
+    ['a state made from the boolean check', "function allowRead(a: MayActAllow) {\n  const state = isMayActAllow(a) ? 'fresh' : 'forged';\n  return { kind: state };\n}\n", /does not take the state from a call of mayActAllowState/],
+    ['the decider\'s read beside a spent word of its own', `${READER}const late = (a: object) => (used(a) ? 'spent' : mayActAllowState(a));\n`, /names 'spent' itself/],
+    ['no allowRead at all', 'const x = 1;\n', /does not take the state/],
+  ] as const)('CONTROL: %s is red', (_name, src, red) => {
+    const p = allowRecordProblems(STORE, src);
+    expect(p.some((x) => red.test(x)), p.join('\n')).toBe(true);
+  });
+});

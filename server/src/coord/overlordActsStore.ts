@@ -41,7 +41,7 @@ import {
   writeRecords, type ActAllowRead, type ActJournalRecord, type ActNaturalKey, type ActRecordBody, type ActSettleRefusal,
   type ActWriteRefusal,
 } from './overlordActs.js';
-import { isMayActAllow, spendMayActAllow, type MayActAllow } from './overlordMayAct.js';
+import { mayActAllowState, spendMayActAllow, type MayActAllow } from './overlordMayAct.js';
 import { redactCommand } from './redact.js';
 import { cutWhole } from './reviewcap.js';
 import { stampSequenceInTx } from './overlordSequenceStore.js';
@@ -218,21 +218,10 @@ type WritePlanAnswer = { readonly ok: true; readonly plan: WritePlan } | Exclude
 const holderOf = (r: ActRead<ActAnswer | null>): ActAnswer | null | { readonly unmeasured: string } =>
   r.kind === 'unmeasured' ? { unmeasured: r.why } : r.value;
 
-// INTERIM, until the decider's three-way read lands (the coordinator's call 2084; slug `allow-state-interim-until-the-decider-read`).
-// The decider answers `false` for an allow it never minted and for one already spent alike, so until its own read of the three
-// words (fresh, spent, forged) is on `main`, this writer keeps the record below of the allows it spent, only to tell the two words
-// apart: `isMayActAllow` alone still decides whether an allow is fresh, so the record never lets one pass. At this piece's one
-// merge of `main` both go, and `allowRead` reads the decider's function in their place.
-const spentHere = new WeakSet<object>();
-/** INTERIM: the decider's three-way read's contract, from its check and the record above; changes neither registry. */
-function allowStateInterim(v: unknown): 'fresh' | 'spent' | 'forged' {
-  if (isMayActAllow(v)) return 'fresh';
-  return typeof v === 'object' && v !== null && spentHere.has(v) ? 'spent' : 'forged';
-}
-
-/** The allow as the verdict reads it: the three-way state, and for a fresh allow the facts it binds. Read-only. */
+/** The allow as the verdict reads it: the decider's own three-way read (`mayActAllowState`, the coordinator's call 2084), and
+ *  for a fresh allow the facts it binds. Read-only: this writer keeps no record of its own of which allows it spent. */
 function allowRead(a: MayActAllow): ActAllowRead {
-  const state = allowStateInterim(a);
+  const state = mayActAllowState(a);
   if (state !== 'fresh') return { kind: state };
   return { kind: 'fresh', act: a.act, effect: a.effect, programme: a.target.programme, incarnation: a.target.incarnation,
     naturalKey: a.naturalKey, cell: a.cell, generation: a.generation };
@@ -299,7 +288,6 @@ function applyWrite(db: DatabaseSync, plan: WritePlan): number {
   // throws, so the savepoint undoes the row. A transaction the door rolls back after this keeps the spend (it lives in memory) and
   // loses the row: never two rows from one allow, and a retry asks the decider again.
   if (!spendMayActAllow(w.allow)) throw new Error('act write apply could not spend its allow');
-  spentHere.add(w.allow);
   return seq;
 }
 

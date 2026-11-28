@@ -30,10 +30,13 @@ Measured on `main` at `90249eede7`:
    stores the slug; the count groups and the reader's programme argument stay the slug. No column moves (slug
    `the-write-names-its-programme`).
 2. **Forged against spent (call 2084, option B).** The decider gains one exported pure read of three words (fresh, spent,
-   forged) in run 4248, and the writer keeps no record of its own. Until that read is on `main`, an INTERIM in the store,
-   `allowStateInterim`, gives the same contract from `isMayActAllow` and a writer-side record of the allows it spent, marked
-   interim in a comment (slug `allow-state-interim-until-the-decider-read`). The pure verdict decides from the three-word fact, so
-   the swap changes only where the fact is read. At this piece's one merge of `main` the interim and its record are deleted.
+   forged), `mayActAllowState`, in run 4248 (#3723), and the writer keeps no record of its own. Until that read was on `main`, an
+   INTERIM in the store gave the same contract from `isMayActAllow` and a writer-side record of the allows it spent (slug
+   `allow-state-interim-until-the-decider-read`). At this piece's one merge of `main` (`15059a621f`) both were deleted:
+   `allowRead` now takes the state from `mayActAllowState` alone, and the store imports `MayActAllow`, `mayActAllowState` and
+   `spendMayActAllow`, the row the importer census gives it. The pure verdict decides from the three-word fact, so the swap
+   changed only where the fact is read. What proves nothing of the record is left: a search of `server/src`, `shared` and
+   `server/test` for its two names finds neither, and `overlord-act-writers.test.ts` holds the store to it (section 5).
 
 ## 3. What was built
 
@@ -93,12 +96,33 @@ allow, a call at module scope, a settle call and a writer passed on; four passin
 no-caller pin until the settling lane. **At merge no production caller exists**: the census holds that, and act journal A wires the
 first caller (part one's note, section 6).
 
+**The writer keeps no record of its own** (call 2084). The same file's second block holds the store to the decider's read: it
+builds no `Set`, `Map`, `WeakSet` or `WeakMap`, names neither `'spent'` nor `'forged'` itself, and its `allowRead` takes the state
+from a call of `mayActAllowState`. Red controls: the interim this piece carried until the merge, a map of spent allows beside the
+decider's read, a state made from the boolean check, the decider's read beside a spent word of its own, and no `allowRead`.
+
+**The decider's own census** (`server/test/single-definition/overlord-may-act.test.ts`, by its holder's release after #3723
+merged; the coordinator's call 2111):
+- `MAY_ACT_IMPORTERS` gains the writer's row: `MayActAllow`, `mayActAllowState`, `spendMayActAllow`.
+- Planted controls for the re-export rule's class arm: an exported class holding the decider as a static member, through a getter
+  and through a static getter, and an exported object handing it out through a getter. Removing `ts.isClassDeclaration` from the
+  exported-declaration arm reds exactly the three class controls (measured: 3 failed, 66 passed).
+- The re-export rule sees five more forms, each a planted control, written red first (5 failed, 64 passed, before the rule):
+  - a function declared, then named in an export list;
+  - the same function exported as the default;
+  - a class declared, then named in an export list;
+  - a declaration inside an exported namespace;
+  - a namespace declared, then named in an export list.
+  The rule grew by six lines and the shared parser is unchanged: the top-level alias loop binds a function, class or namespace
+  declaration that holds the decider, and the exported-declaration arm takes a namespace declaration. A function declared first
+  that only calls the decider stays clean in each form, and that is a passing control too.
+
 ## 6. Departures, by slug
 
 - **`the-write-names-its-programme`**: the plan compares the allow's target with "the row"; the row has no programme id or
   incarnation, so the write names them (section 2, item 1), and the row keeps the slug.
 - **`allow-binds-programme-by-row-id-only`** (call 2083): see Known limits, 1.
-- **`allow-state-interim-until-the-decider-read`** (call 2084): section 2, item 2.
+- **`allow-state-interim-until-the-decider-read`** (call 2084): section 2, item 2. Closed at the merge: the interim is deleted.
 - **`the-allow-is-spent-with-its-row`**: the plan says the allow is "consumed once" and places nothing; it is spent last inside the
   apply (section 4).
 - **`the-write-names-its-cell-and-effect`**: the plan's `ActWrite` carries no cell and no effect, so a cell or an effect "changed
@@ -123,7 +147,7 @@ Run with the in-tree runner (`server/test/sim/mutation-floors.test.ts`, filtered
 |---|---|---|
 | `server/src/coord/overlordActs.ts#actWriteVerdict` | 14 of 14 | 39 of 39: W14 rewritten (the keys copied above the shape, since the allow lines now sit between them); V1 a forged allow goes on; V2 a spent allow read as forged; V3 the allow read after the shape; V4 and V5 the programme pairing not read, or read for one side only; nine comparisons dropped one at a time (act, effect, programme, incarnation, natural key, cell, generation, the widening's presence, the widening's slug); V6 the widening dropped whole; V7 the programme compared with its slug; V8 two fields compared in the other order; V9 the mismatch not read; V10 the cell not read; V11 to V13 a proposal, armed or by-grant cell built; V14 a cell word outside the table built; V15 the cell before the mismatch; V16 the allow compared after the keys |
 | `server/src/coord/overlordActsStore.ts#applyWrite` | 1 of 1 | 6 of 6: A6 the allow never spent; A7 spent before the row is inserted; A8 spent before the append; A9 a spend that answers false passes; A10 the row stores a null effect |
-| `server/src/coord/overlordActsStore.ts#allowRead` | new | 3 of 3 (interim): R1 the run-time check skipped, any object reads fresh; R2 a spent allow read as forged; R3 a spent allow read fresh |
+| `server/src/coord/overlordActsStore.ts#allowRead` | new | 4 of 4, on the decider's read since the merge (the interim's three were rewritten): R1 a forged allow reads fresh; R2 a spent allow read as forged; R3 a spent allow read fresh; R4 the state not checked, every allow reads fresh |
 | `server/src/coord/overlordActsStore.ts#planWrite` | new | 4 of 4: P1 the ceilings not re-run inside the write; P2 the count reads no programme; P3 the effect's group not counted; P4 the counts read the write's kind with no effect |
 
 The plan's by-hand list, each now a mutant above: skip the run-time assert (R1), count by kind only (P4, and part one's by-hand run
@@ -133,6 +157,16 @@ a `proposal` allow (V11), store a NULL effect (A10), drop `widens` from the comp
 Left out as equivalent, measured: the row storing the caller's effect instead of the allow's (the mismatch arm makes them equal
 before any row is written); the plan reading keys and counts under an allow that is not fresh (the verdict refuses it before any
 of them).
+
+**The run after the merge of `main`, on this box.** The floors suite ran with `-t overlordActs`:
+- The verdict's sets passed.
+- The store's four sets passed in about 4 to 14 s each before the merge. After it they each passed the suite's 120 s limit. That
+  includes `applySettle`, which this round did not touch, and clean `main` at `15059a621f` timed out on the same set too.
+- `main`'s seven new commits change no schema, runner or setup file.
+- The box's disk was the bottleneck: I/O pressure read about 10% full stall. Each store case opens a fresh coordination database.
+
+The same runner over the four store sets, from an untracked file with a 900 s limit, killed every mutant of every set: 4 of 4
+sets green, in 1235 s. CI's quiet runner is the arbiter of the suite's own limit.
 
 A8 is killed by every passing write, not only by the refusing journal's case: a spend before the append makes the apply's re-made
 plan read the allow as spent, so the apply disagrees and throws. That is the apply's own check catching it.
@@ -145,8 +179,8 @@ plan read the allow as spent, so the apply disagrees and throws. That is the app
    natural key, the cell and the generation still bind, and one allow still never writes two rows; a store case pins both as
    measured behaviour. The coordinator ticketed the binding for the piece that gives programmes that identity
    (`act-allow-binds-programme-slug`).
-2. **The forged and spent words read an interim** until the decider's three-way read lands (section 2, item 2); its record is
-   removed at this piece's merge of `main`.
+2. **The spend outlives a rolled-back transaction** (section 4): the decider's registries live in memory, so a door that rolls
+   back after an ok write keeps the spend and loses the row, and a retry asks the decider again.
 3. **The row's `authority` is still the caller's text.** The allow carries its own `authority` (none, command, request, entry or
    grant, with an id); nothing in W2 compares the two or stores the allow's. The `by-grant` row of `ALLOW_CELL_WRITES` is where W3
    writes the grant's authority.

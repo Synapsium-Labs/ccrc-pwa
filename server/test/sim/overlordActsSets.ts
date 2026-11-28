@@ -152,7 +152,7 @@ const between = (from: string, to: string): string => {
 };
 const INSERT_BLOCK = between('  const seq = stampActLine(db, id, w.state', '  // THE SPEND, last');
 const SPEND_BLOCK = between('  // THE SPEND, last', '  return seq;\n}\n\n/** THE one writer of an act row');
-const SPEND = "  if (!spendMayActAllow(w.allow)) throw new Error('act write apply could not spend its allow');\n  spentHere.add(w.allow);\n";
+const SPEND = "  if (!spendMayActAllow(w.allow)) throw new Error('act write apply could not spend its allow');\n";
 const applyAndAllow = (m: ActsStoreModule): Record<string, SuiteCase> => ({ ...actApplyCases(m), ...actAllowStoreCases(m) });
 const APPLY_WRITE_SET: MutantSet<ActsStoreModule> = {
   modulePath: path.join(ROOT, STORE_KEY), suite: applyAndAllow,
@@ -161,19 +161,21 @@ const APPLY_WRITE_SET: MutantSet<ActsStoreModule> = {
     { id: 'A6 the allow never spent', old: SPEND, new: '' },
     { id: 'A7 the allow spent before the row is inserted', old: INSERT_BLOCK + SPEND_BLOCK, new: SPEND_BLOCK + INSERT_BLOCK },
     { id: 'A8 the allow spent before the append', old: '  try { appended = journal.appendInTx(db, plan.records,',
-      new: '  spendMayActAllow(plan.w.allow); spentHere.add(plan.w.allow);\n  try { appended = journal.appendInTx(db, plan.records,' },
+      new: '  spendMayActAllow(plan.w.allow);\n  try { appended = journal.appendInTx(db, plan.records,' },
     { id: 'A9 a spend that answers false passes', old: "  if (!spendMayActAllow(w.allow)) throw new Error('act write apply could not spend its allow');\n", new: '  spendMayActAllow(w.allow);\n' },
     { id: 'A10 the row stores a null effect', old: 'id, at, seq, w.kind, w.allow.effect, w.requestId', new: 'id, at, seq, w.kind, null, w.requestId' },
   ],
 };
-// INTERIM (slug allow-state-interim-until-the-decider-read): these three hold the interim read; at the merge with the decider's
-// three-way read they are rewritten on its call.
+// The allow's read, on the decider's own three-way read (call 2084): each word misread, and the state not checked at all.
+const STATE_READ = '  const state = mayActAllowState(a);';
+const misread = (from: string, to: string): string => `  const state = mayActAllowState(a) === '${from}' ? '${to}' : mayActAllowState(a);`;
 const ALLOW_READ_SET: MutantSet<ActsStoreModule> = {
   modulePath: path.join(ROOT, STORE_KEY), suite: actAllowStoreCases,
   mutants: [
-    { id: 'R1 the run-time check skipped: any object reads fresh', old: '  if (isMayActAllow(v)) return \'fresh\';', new: "  if (typeof v === 'object' && v !== null && !spentHere.has(v)) return 'fresh';" },
-    { id: 'R2 a spent allow read as forged', old: "spentHere.has(v) ? 'spent' : 'forged'", new: "false ? 'spent' : 'forged'" },
-    { id: 'R3 a spent allow read fresh', old: '  if (isMayActAllow(v)) return \'fresh\';', new: "  if (isMayActAllow(v) || (typeof v === 'object' && v !== null && spentHere.has(v))) return 'fresh';" },
+    { id: 'R1 a forged allow reads fresh', old: STATE_READ, new: misread('forged', 'fresh') },
+    { id: 'R2 a spent allow read as forged', old: STATE_READ, new: misread('spent', 'forged') },
+    { id: 'R3 a spent allow read fresh', old: STATE_READ, new: misread('spent', 'fresh') },
+    { id: 'R4 the state not checked: every allow reads fresh', old: "  if (state !== 'fresh') return { kind: state };\n", new: '' },
   ],
 };
 const PLAN_WRITE_SET: MutantSet<ActsStoreModule> = {
