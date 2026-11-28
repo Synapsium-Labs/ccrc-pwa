@@ -135,6 +135,10 @@ re-measured each row at `1a2471681e` (#3664 merged), and only the first and the 
   (the doctor file counted 40 findings against its 34: the check's local `words` read as the file's array of that name, renamed
   `journal_words`); and the model-advance doctor suite (`main`'s newer `model-release-lookup` stays the last function: the check
   moved, unchanged but for the rename, to just before `_check_overlord-mods`). The doctor file's change went to its holder first.
+  The holder's pane took no mail, so the packet went to its run owner as well, which said yes to the exact diff. Before the
+  second push, run here: the three doctor suites, the doors census and the rung characterization (189 cases, green), and the
+  file's shell lint count with the ratchet's own arguments (34, its pin). The ratchet suite itself did not finish here: the test
+  slice's memory cap killed shellcheck on another file (`ccd/ccrc`), so the fast run's ratchet leg is the measure of record.
 
 ## 4. Departures, by slug
 
@@ -201,7 +205,8 @@ Each was changed only after its holder answered yes to the exact diff, by size a
 the migration and its pins (request ids A's), the coordination handle list and the server file (act rows A's), the Overlord routes,
 the root and the floors (chat B's), the lane schedule, the watcher, the deps, `gate.ts` and the gate, box-token, mask and lane
 censuses (label queue A's), and `CLAUDE.md` (overlord-v1's). In the last stage: the handle list's interim entry dropped (act rows
-A's yes) and the mask census row's stronger reason (label queue A's yes). The merge's resolution of the schema and its pins
+A's yes) and the mask census row's stronger reason (label queue A's yes); after the fast run, the doctor file once more (the
+check moved and its variable renamed, the docs reader run owner's yes for its holder). The merge's resolution of the schema and its pins
 followed request ids A's keep-both note and the coordinator's GO, and request ids A was sent the resolved diff.
 
 What the holders measured for whoever lands second: the migration's slot, its pins and the limit store's undo count meet request
@@ -209,6 +214,9 @@ ids A's (with its three columns and an index) and the label queue's, act rows A'
 queue's two doors and one lane read 348 scanned, 345 HTTP, 225 gated, 120 exempt and 68 monotonic; the coordination handle list
 keeps act rows A's entries and comment beside these, closed once; the root keeps chat B's reply boot block after
 `deps.responseStamp`, with the act head block before that line. Each lander keeps every side's added lines and removes none.
+The doctor file's run owner adds one: its holder's own hunks there (the cert and name checks) do not touch this branch's, but
+both move lines under the file's shell lint pin of 34, so whoever lands second measures that count on the merged tree before
+the push that absorbs `main`.
 
 ## 7. What PR B and the request doors read
 
