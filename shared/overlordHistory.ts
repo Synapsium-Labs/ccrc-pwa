@@ -35,6 +35,12 @@ export const OVERLORD_HISTORY_TOUCHED_PATHS_MAX = 8;
 /** The most sessions one path's `touched` item names: the runner keeps each session once, newest first, and marks the item
  *  not whole past this (`ccd/history/overlord-read.mjs` holds a hand copy, which overlord-read.test.ts checks). */
 export const OVERLORD_HISTORY_TOUCHED_SESSIONS_MAX = 32;
+/** The longest path `touched` reads, in characters (its paths are ASCII, so bytes too): the ONE bound of both sides. The
+ *  runner asks the CLI grammar for `./<path>`, and that grammar reads at most 512 characters (`ccd/history/lib.mjs#classifyRef`,
+ *  a history gate-code file), so a path reads only up to 510. The server never asks a longer one
+ *  (`requestShortlist.ts#touchedPathOk`), and the runner holds a hand copy (`overlord-read.mjs#TOUCHED_PATH_MAX`), which
+ *  overlord-read.test.ts checks against this and against the grammar itself, at the last accepted length and one past it. */
+export const OVERLORD_HISTORY_TOUCHED_PATH_MAX = 510;
 
 /** What a read covers: every project, one project, or one session id's family across its generations. */
 export type OverlordHistoryTargetKind = 'all' | 'project' | 'session';

@@ -23,6 +23,8 @@ import { TOUCHED_OPEN_WAIT_MS } from '../src/coord/requestShortlist.js';
 import { TOUCHED_OPEN_BUDGET_MS } from '../../ccd/history/overlord-read.mjs';
 import { OVERLORD_HISTORY_DEADLINE_MS } from '../../agent/src/historyOp.js';
 import { OVERLORD_HISTORY_OP } from '../../shared/agent-protocol.js';
+import { createIo } from '../src/remote/io.js';
+import { AgentOpError, LinkNotSentError } from '../src/remote/errors.js';
 import { fakeTime, FAKE_T0, type FakeTime } from './fakeTime.js';
 import { walkSrc } from './rings/walkSrc.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
@@ -196,11 +198,29 @@ describe('touchedByProgramme: the one history read', () => {
   it('the port that does not serve the op, and a link that dropped the read, have their own words', async () => {
     const port = async (a: OverlordHistoryAsked) => touchedByProgramme(deps(answering(a)), [ep('a/x.ts')]);
     expect(await port({ kind: 'unsupported' })).toEqual({ kind: 'unmeasured', why: 'not-served' });
-    expect(await port({ kind: 'lost' })).toEqual({ kind: 'unmeasured', why: 'link-down' });
+    expect(await port({ kind: 'lost' })).toEqual({ kind: 'unmeasured', why: 'answer-lost' });
+    // A frame that never left is the link: link-down.
     expect(await port({ kind: 'not-started' })).toEqual({ kind: 'unmeasured', why: 'link-down' });
     expect(await port({ kind: 'timeout' })).toEqual({ kind: 'unmeasured', why: 'deadline' });
     const thrown = deps(async () => { throw new Error('boom'); });
-    expect(await touchedByProgramme(thrown, [ep('a/x.ts')])).toEqual({ kind: 'unmeasured', why: 'link-down' });
+    expect(await touchedByProgramme(thrown, [ep('a/x.ts')])).toEqual({ kind: 'unmeasured', why: 'answer-lost' });
+  });
+
+  it("the real adapter's lost, from each producer this caller can reach, is answer-lost, never link-down", async () => {
+    const through = (onReq: () => Promise<unknown>) =>
+      deps(answering({ kind: 'lost' }), undefined, { io: createIo({ state: { agentOps: [OVERLORD_HISTORY_OP] }, request: onReq } as never) });
+    const producers: [string, () => Promise<unknown>][] = [
+      ['an off-shape reply', () => Promise.resolve({ t: 'res', id: 1, ok: true, outcome: 'rows', items: 'not a list' })],
+      ['a reply in no outcome at all', () => Promise.resolve({ t: 'res', id: 1, ok: true })],
+      ['an agent error that is not a bad request', () => Promise.reject(new AgentOpError('internal', null))],
+      ['a dropped link after the send', () => Promise.reject(new Error('disconnected'))],
+    ];
+    for (const [name, onReq] of producers) {
+      expect(await touchedByProgramme(through(onReq), [ep('a/x.ts')]), name).toEqual({ kind: 'unmeasured', why: 'answer-lost' });
+    }
+    // The adapter's not-started (LinkNotSentError: the frame never left) stays the link's word.
+    expect(await touchedByProgramme(through(() => Promise.reject(new LinkNotSentError('disconnected'))), [ep('a/x.ts')]))
+      .toEqual({ kind: 'unmeasured', why: 'link-down' });
   });
 
   it('no agent advertises the op: not-served, or link-down when a link is not connected; no agent is asked', async () => {

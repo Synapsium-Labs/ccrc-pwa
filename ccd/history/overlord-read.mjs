@@ -36,19 +36,25 @@ export const OVERLORD_READ_BUSY_TIMEOUT_MS = 15_000;
 export const OVERLORD_READ_ANSWER_MAX_BYTES = 65_536;
 
 /** The `touched` runner's own budget (Overlord W2, request record B1, RQ5): it stops between paths once this much time has
- *  passed, and answers the paths it read, so its worker exits and frees the agent's one history slot well inside the agent's
+ *  passed, and answers the paths it read, so its worker exits and frees the agent's one history slot inside the agent's
  *  deadline. Below the server's wait for the read (`requestShortlist.ts#TOUCHED_OPEN_WAIT_MS`, 5 s), which
- *  request-shortlist-read.test.ts checks. One path's read is never interrupted: the budget is read between paths. */
+ *  request-shortlist-read.test.ts checks. It is read between paths and starts after the store opens; it does not interrupt a
+ *  path's read, so a slow read can still pass it (and the server's wait), bounded then by the agent's deadline alone. */
 export const TOUCHED_OPEN_BUDGET_MS = 4_000;
+/** The longest path `touched` reads: shared/overlordHistory.ts' OVERLORD_HISTORY_TOUCHED_PATH_MAX, which this plain module
+ *  cannot import (overlord-read.test.ts checks the two are equal). The CLI grammar reads `./<path>` up to 512 characters
+ *  (lib.mjs#classifyRef), so 510; the test reads the grammar at this length and one past it. */
+export const TOUCHED_PATH_MAX = 510;
 /** The most sessions one path's item names: shared/overlordHistory.ts' OVERLORD_HISTORY_TOUCHED_SESSIONS_MAX, which this
  *  plain module cannot import (overlord-read.test.ts checks the two are equal). */
 export const TOUCHED_SESSIONS_MAX = 32;
 /** The rows one path's read ranks (the CLI's `--limit`): the sessions are taken from these. */
 const TOUCHED_ROWS_READ = 50;
 
-/** A request path as the CLI's touched query reads it: `./<path>` parses as a path whose file is the path itself, or the
- *  path is off the CLI's grammar (null). */
+/** A request path as the CLI's touched query reads it: within TOUCHED_PATH_MAX, `./<path>` parses as a path whose file is the
+ *  path itself; else the path is off the CLI's grammar (null). */
 function touchedPathOf(arg) {
+  if (arg.length > TOUCHED_PATH_MAX) return null;
   const q = touchedQuery(`./${arg}`);
   return q !== null && q.kind === 'path' && q.file === arg ? arg : null;
 }
@@ -74,11 +80,10 @@ function touchedItem(asked, file, res) {
 }
 
 /** `touched` over every requested path, one CLI read per path, in order, stopping between paths at the budget. A rows-shaped
- *  result: one item per path read, `shown` the paths read and `total` the paths asked. A path the CLI refuses answers that
- *  refusal for the whole read. */
+ *  result: one item per path reached, `shown` the paths reached and `total` the paths asked. A path off the CLI grammar costs
+ *  that path alone: its item is `{ asked, file, pathRefused: true }`, with no sessions, and its neighbours are read. */
 function runTouchedPaths(rc, argv, mono) {
   const files = argv.map(touchedPathOf);
-  if (files.some((f) => f === null)) return null;
   // The history library's header line (lib.mjs#headerLine) refuses the `overlord` read kind on purpose: it is the guard that
   // keeps that kind from ever reaching a printed scope line. runTouched builds that line only to size its reserve, and this
   // read returns no header, so it hands runTouched a copy of the context whose kind reads as `project`, for that line alone.
@@ -89,11 +94,12 @@ function runTouchedPaths(rc, argv, mono) {
   const items = [];
   for (let i = 0; i < files.length; i += 1) {
     if (i > 0 && mono() - started >= TOUCHED_OPEN_BUDGET_MS) break;
+    if (files[i] === null) { items.push({ asked: i, file: argv[i], pathRefused: true }); continue; }
     const res = runTouched(trc, { arg: `./${files[i]}`, limit: TOUCHED_ROWS_READ });
     if (res.exit !== EXIT.OK && res.exit !== EXIT.NOT_FOUND) return res;
     items.push(touchedItem(i, files[i], res));
   }
-  const any = items.some((it) => it.sessions.length > 0);
+  const any = items.some((it) => it.sessions !== undefined && it.sessions.length > 0);
   return { exit: any ? EXIT.OK : EXIT.NOT_FOUND, items, shown: items.length, total: files.length };
 }
 
@@ -120,9 +126,9 @@ const VERBS = Object.freeze({
 const CLI_VERB = Object.freeze({ search: 'grep', describe: 'describe', expand: 'expand', touched: 'touched' });
 
 /** Whether the request's arguments parse as the CLI verb's: every verb's whole list at once, but `touched`, whose list is
- *  one CLI read per path. */
+ *  one CLI read per path, each path judged alone by its runner (a refused path costs that path alone). */
 function argsParse(verb, argv) {
-  if (verb === 'touched') return argv.length > 0 && argv.every((a) => parseReadArgs(CLI_VERB.touched, [`./${a}`]).ok);
+  if (verb === 'touched') return argv.length > 0;
   return parseReadArgs(CLI_VERB[verb], argv).ok;
 }
 

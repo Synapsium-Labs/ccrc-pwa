@@ -83,7 +83,9 @@ export function claimsByProgramme(coord: Pick<CoordStore, 'activeClaims' | 'run'
  *  Unmeasured when any read throws or answers unreadable (all or nothing: a partial map would drop a programme silently).
  *  The binding decides which runs are the id's (`runBinding.ts`). A history row names an id, never a birth, and the
  *  multi-programme rule counts every programme the id worked on, so the worker side asks the id-string rule (an unborn
- *  incarnation with no mint binds every run naming the id), and the claimant side asks `runsClaimedBy`. */
+ *  incarnation with no mint binds every run naming the id), and the claimant side asks `runsClaimedBy`. A bound run whose own
+ *  row reads missing (`coord.run` answers none; the store's foreign key makes it unreachable) is dropped from the map, adding
+ *  no programme; a row that reads unreadable throws, and the whole read is unmeasured. */
 export function sessionRuns(coord: Pick<CoordStore, 'run' | 'bindingRunsOf'>, ids: readonly string[]): SessionRunsRead {
   try {
     const cache = new Map<number, RunRow | null>();
@@ -111,7 +113,8 @@ export function sessionRuns(coord: Pick<CoordStore, 'run' | 'bindingRunsOf'>, id
   }
 }
 
-/** The one history read, bounded by the door's wait. Resolves with the port's outcome, or `timeout` at the wait. */
+/** The one history read, bounded by the door's wait. Resolves with the port's outcome, or `timeout` at the wait. A port that
+ *  throws (its contract says never) reads as `lost`: the send's answer never read. */
 async function askWithin(deps: ShortlistReadDeps, req: OverlordHistoryRequest): Promise<HistoryReadOutcome> {
   const ac = new AbortController();
   let cancel: Cancel = () => {};

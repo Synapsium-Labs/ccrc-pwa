@@ -18,22 +18,25 @@
 // not asked. The answer carries those words back, so no caller can mistake an unread input for an empty one.
 import { isRegistryId } from '../../../shared/api.js';
 import {
-  OVERLORD_HISTORY_OUTCOMES, OVERLORD_HISTORY_TOUCHED_PATHS_MAX, OVERLORD_HISTORY_TOUCHED_SESSIONS_MAX, refusedAsUnknownVerb,
-  type OverlordHistoryRequest,
+  OVERLORD_HISTORY_OUTCOMES, OVERLORD_HISTORY_TOUCHED_PATH_MAX, OVERLORD_HISTORY_TOUCHED_PATHS_MAX,
+  OVERLORD_HISTORY_TOUCHED_SESSIONS_MAX, refusedAsUnknownVerb, type OverlordHistoryRequest,
 } from '../../../shared/overlordHistory.js';
-import { REQUEST_BOUNDS, SHORTLIST_MAX, type ExpectedPath } from '../../../shared/overlordRequests.js';
+import { SHORTLIST_MAX, type ExpectedPath } from '../../../shared/overlordRequests.js';
 import { utf8Bytes } from '../../../shared/utf8.js';
 import { normalizeClaimPath, pathsOverlap } from './claims.js';
 import type { HistoryReadOutcome } from './overlordHistory.js';
 
 // ---------------------------------------------------------------------------------------------------------------- the words
 
-/** Why a touched read could not be measured. Each is its own condition, never folded into another or into an empty read. */
+/** Why a touched read could not be measured. Each is its own condition, never folded into another or into an empty read.
+ *  `link-down` is the link (no frame left, or no agent while a link is down); `answer-lost` is a send whose answer never read:
+ *  a reply off the answer reader's grammar, or an agent error that is not a bad request (the port's `lost`). */
 export type TouchedUnmeasuredWhy =
-  | 'busy' | 'deadline' | 'not-served' | 'link-down' | 'many-agents' | 'history-unreadable' | 'refused' | 'runs-unreadable';
+  | 'busy' | 'deadline' | 'not-served' | 'link-down' | 'answer-lost' | 'many-agents' | 'history-unreadable' | 'refused'
+  | 'runs-unreadable';
 const TOUCHED_UNMEASURED_WHY_MAP: Record<TouchedUnmeasuredWhy, true> = {
-  busy: true, deadline: true, 'not-served': true, 'link-down': true, 'many-agents': true, 'history-unreadable': true,
-  refused: true, 'runs-unreadable': true,
+  busy: true, deadline: true, 'not-served': true, 'link-down': true, 'answer-lost': true, 'many-agents': true,
+  'history-unreadable': true, refused: true, 'runs-unreadable': true,
 };
 export const TOUCHED_UNMEASURED_WHYS = Object.keys(TOUCHED_UNMEASURED_WHY_MAP) as TouchedUnmeasuredWhy[];
 
@@ -70,7 +73,9 @@ export const isShortlistKebab = (word: string): boolean =>
 
 /** The door's wait for the one touched read, read through the time port (RQ5, Table 11.5b's spec-fix list). Above the
  *  runner's own budget (`ccd/history/overlord-read.mjs#TOUCHED_OPEN_BUDGET_MS`, 4 s), so a read that stops at its budget is
- *  answered before the door gives up; request-shortlist-read.test.ts holds the order. */
+ *  answered before the door gives up; request-shortlist-read.test.ts holds the order. That budget is read between paths and
+ *  starts after the store opens; it does not interrupt a path's read, so a slow read can still outrun this wait (then
+ *  `deadline`). */
 export const TOUCHED_OPEN_WAIT_MS = 5_000;
 /** The paths one touched read carries: the history op's own bound (RQ5). */
 export const SHORTLIST_TOUCHED_PATHS = OVERLORD_HISTORY_TOUCHED_PATHS_MAX;
@@ -80,10 +85,12 @@ export const SHORTLIST_TOUCHED_PATHS = OVERLORD_HISTORY_TOUCHED_PATHS_MAX;
 const PATH_CHARS = /^[A-Za-z0-9_./-]+$/;
 
 /** Whether `p` is a path touched may be asked, and an answer item may name: a normalised relative path (`normalizeClaimPath`
- *  answers it unchanged, so no `..`, no absolute path, nothing that leaves its project), within the path bound, in the CLI's
- *  path characters and with no leading `-` (which the CLI would read as an option). */
+ *  answers it unchanged, so no `..`, no absolute path, nothing that leaves its project), within touched's own path bound
+ *  (`OVERLORD_HISTORY_TOUCHED_PATH_MAX`, 510, the runner's: inside the request record's 512, so an expected path of 511 or 512
+ *  bytes is not asked, alone, `path-refused`), in the CLI's path characters and with no leading `-` (which the CLI would read
+ *  as an option). */
 export function touchedPathOk(p: unknown): p is string {
-  return typeof p === 'string' && !p.startsWith('-') && PATH_CHARS.test(p) && utf8Bytes(p) <= REQUEST_BOUNDS.pathBytes
+  return typeof p === 'string' && !p.startsWith('-') && PATH_CHARS.test(p) && utf8Bytes(p) <= OVERLORD_HISTORY_TOUCHED_PATH_MAX
     && normalizeClaimPath(p) === p;
 }
 
@@ -152,15 +159,18 @@ export type TouchedAnswer =
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const timeOk = (v: unknown): v is number | null => v === null || (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0);
 
-/** One item, or null when it is off its shape: the asked index it answers, whether it is whole, and its sessions. A session
- *  off its shape (an id off the registry grammar, a time that is not a count) makes the whole item refused. */
+/** One item, or null when it is off its shape: the asked index it answers, whether it is whole, and its sessions; or the
+ *  runner's refusal of that one path (`pathRefused: true`, no sessions), which costs that path alone. A session off its shape
+ *  (an id off the registry grammar, a time that is not a count) makes the whole item refused. */
 function itemOf(v: unknown, i: number, paths: readonly string[]):
-  { readonly whole: boolean; readonly rows: readonly TouchedRow[] } | null {
-  if (!isObj(v) || v['asked'] !== i || typeof v['whole'] !== 'boolean' || !Array.isArray(v['sessions'])) return null;
+  { readonly whole: boolean; readonly rows: readonly TouchedRow[] } | 'path-refused' | null {
+  if (!isObj(v) || v['asked'] !== i) return null;
   // The item must name the path it was asked, so its path is one `touchedPathOk` passed (`touchedRequestOf`), and an item
   // past the asked paths names none.
   const file = paths[i];
   if (file === undefined || v['file'] !== file) return null;
+  if (v['pathRefused'] === true) return 'path-refused';
+  if (typeof v['whole'] !== 'boolean' || !Array.isArray(v['sessions'])) return null;
   const sessions = v['sessions'] as unknown[];
   if (sessions.length > OVERLORD_HISTORY_TOUCHED_SESSIONS_MAX) return null;
   const rows: TouchedRow[] = [];
@@ -179,8 +189,9 @@ export function touchedAnswerOf(o: HistoryReadOutcome, asked: TouchedRequest, li
     case 'no-agent': return no(linkDown ? 'link-down' : 'not-served');
     case 'many-agents': return no('many-agents');
     case 'unsupported': return no('not-served');
+    // A frame that never left is the link; a send whose answer never read is not.
     case 'not-started': return no('link-down');
-    case 'lost': return no('link-down');
+    case 'lost': return no('answer-lost');
     case 'timeout': return no('deadline');
     case 'answer': break;
   }
@@ -198,16 +209,18 @@ export function touchedAnswerOf(o: HistoryReadOutcome, asked: TouchedRequest, li
   }
   const rows: TouchedRow[] = [];
   let refused = false;
+  let pathRefused = false;
   let cut = false;
   a.items.forEach((item, i) => {
     const it = itemOf(item, i, asked.paths);
     if (it === null) { refused = true; return; }
+    if (it === 'path-refused') { pathRefused = true; return; }
     if (!it.whole) cut = true;
     rows.push(...it.rows);
   });
   const budget = a.items.length < asked.paths.length || a.shown < a.total;
   const partial = TOUCHED_PARTIAL_WHYS.filter((w) => asked.partial.includes(w) || (w === 'budget' && budget)
-    || (w === 'shown-below-total' && cut) || (w === 'item-refused' && refused));
+    || (w === 'path-refused' && pathRefused) || (w === 'shown-below-total' && cut) || (w === 'item-refused' && refused));
   return { kind: 'rows', rows, partial };
 }
 

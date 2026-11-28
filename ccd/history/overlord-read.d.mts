@@ -7,6 +7,8 @@ export const OVERLORD_READ_ANSWER_MAX_BYTES: number;
 export const TOUCHED_OPEN_BUDGET_MS: number;
 /** The most sessions one touched item names (a hand copy of shared/overlordHistory.ts' bound). */
 export const TOUCHED_SESSIONS_MAX: number;
+/** The longest path touched reads (a hand copy of shared/overlordHistory.ts' OVERLORD_HISTORY_TOUCHED_PATH_MAX). */
+export const TOUCHED_PATH_MAX: number;
 export interface OverlordReadRequest {
   verb: 'search' | 'describe' | 'expand' | 'touched';
   target: { kind: 'all' } | { kind: 'project'; project: string } | { kind: 'session'; session: string };

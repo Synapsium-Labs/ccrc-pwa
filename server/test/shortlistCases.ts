@@ -242,9 +242,15 @@ export function touchedRequestCases(m: M): Record<string, SuiteCase> {
       expect(m.touchedRequestOf([ep('../x')])).toBe(null);
     },
     'the path grammar: normalised, relative, bounded, the CLI path characters': () => {
-      for (const ok of ['a', 'a/b.ts', 'a_b/c-d.test.ts', '.github/x.yml', 'x'.repeat(512)]) expect(m.touchedPathOk(ok), ok).toBe(true);
+      for (const ok of ['a', 'a/b.ts', 'a_b/c-d.test.ts', '.github/x.yml', 'x'.repeat(510)]) expect(m.touchedPathOk(ok), ok).toBe(true);
       for (const no of ['', '.', './a', 'a/', 'a//b', 'a/../b', '/a', '-a', 'a b', 'a*', 'a?', 'a[', 'a:b', 'a\\b', 'a\nb', 'é',
-        'x'.repeat(513), 3, null]) expect(m.touchedPathOk(no), String(no)).toBe(false);
+        'x'.repeat(511), 'x'.repeat(512), 'x'.repeat(513), 3, null]) expect(m.touchedPathOk(no), String(no)).toBe(false);
+    },
+    // The runner asks the CLI grammar for `./<path>`, which reads at most 512 characters, so the last path asked is 510 bytes:
+    // an expected path the request record admits (up to 512 bytes) and touched cannot read is not asked, alone.
+    'a path the request record admits but touched cannot read is not asked, and its neighbours are': () => {
+      const t = m.touchedRequestOf([ep(`a/${'x'.repeat(509)}`), ep(`a/${'x'.repeat(508)}`), ep('a/y.ts')])!;
+      expect([t.paths, t.partial]).toEqual([[`a/${'x'.repeat(508)}`, 'a/y.ts'], ['path-refused']]);
     },
   };
 }
@@ -260,7 +266,8 @@ export function touchedAnswerCases(m: M): Record<string, SuiteCase> {
       expect(no({ kind: 'many-agents' })).toEqual({ kind: 'unmeasured', why: 'many-agents' });
       expect(no({ kind: 'unsupported' })).toEqual({ kind: 'unmeasured', why: 'not-served' });
       expect(no({ kind: 'not-started' })).toEqual({ kind: 'unmeasured', why: 'link-down' });
-      expect(no({ kind: 'lost' })).toEqual({ kind: 'unmeasured', why: 'link-down' });
+      // The port's lost is an answer off the reader's grammar or an agent error after the send, not the link being down.
+      expect(no({ kind: 'lost' })).toEqual({ kind: 'unmeasured', why: 'answer-lost' });
       expect(no({ kind: 'timeout' })).toEqual({ kind: 'unmeasured', why: 'deadline' });
       expect(no(ans({ outcome: 'busy' }))).toEqual({ kind: 'unmeasured', why: 'busy' });
       expect(no(ans({ outcome: 'deadline' }))).toEqual({ kind: 'unmeasured', why: 'deadline' });
@@ -299,6 +306,12 @@ export function touchedAnswerCases(m: M): Record<string, SuiteCase> {
         [{ ...item(0, 'a/x.ts', [s('lane-a')]), whole: 'yes' }, item(1, 'a/y.ts', [s('lane-b')])],
         [item(0, 'a/x.ts', [s(`../${marker}`)]), item(1, 'a/y.ts', [s('lane-b')])],
         [item(0, 'a/x.ts', [s('lane-a', -1)]), item(1, 'a/y.ts', [s('lane-b')])],
+        // A forged time that is not a count: fractional, and one past the safe integer range.
+        [item(0, 'a/x.ts', [s('lane-a', T + 0.5)]), item(1, 'a/y.ts', [s('lane-b')])],
+        [item(0, 'a/x.ts', [s('lane-a', Number.MAX_SAFE_INTEGER + 1)]), item(1, 'a/y.ts', [s('lane-b')])],
+        // A path the runner refused must name the path it was asked at its index, as any item must.
+        [{ asked: 0, file: 'a/z.ts', pathRefused: true }, item(1, 'a/y.ts', [s('lane-b')])],
+        [{ asked: 0, file: 'a/x.ts', pathRefused: 'yes' }, item(1, 'a/y.ts', [s('lane-b')])],
         [item(0, 'a/x.ts', Array.from({ length: 33 }, (_x, k) => s(`lane-${k}`))), item(1, 'a/y.ts', [s('lane-b')])],
         [item(0, '/a/x.ts', [s('lane-a')]), item(1, 'a/y.ts', [s('lane-b')])],
       ];
@@ -310,6 +323,10 @@ export function touchedAnswerCases(m: M): Record<string, SuiteCase> {
       }
       const extra = no(rows([item(0, 'a/x.ts', []), item(1, 'a/y.ts', []), item(2, 'a/z.ts', [s('lane-c')])]));
       expect(extra).toEqual({ kind: 'rows', partial: ['item-refused'], rows: [] });
+    },
+    'a path the runner refused costs that path alone: path-refused, and its neighbour stands': () => {
+      const a = no(rows([{ asked: 0, file: 'a/x.ts', pathRefused: true, trust: 'untrusted' }, item(1, 'a/y.ts', [s('lane-b')])]));
+      expect(a).toEqual({ kind: 'rows', partial: ['path-refused'], rows: [{ path: 'a/y.ts', ccrcId: 'lane-b', latestMs: T }] });
     },
     'thirty-two sessions on an item are taken': () => {
       const many = Array.from({ length: 32 }, (_x, k) => s(`lane-${k}`));

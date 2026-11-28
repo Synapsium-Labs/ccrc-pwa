@@ -256,19 +256,21 @@ const REQUEST_SET = shortSet(touchedRequestCases, [
   { id: 'Q6 an empty request is sent', old: '  if (paths.length === 0) return null;\n', new: '' },
   { id: 'Q7 a leading dash is a path', old: "typeof p === 'string' && !p.startsWith('-') && ", new: "typeof p === 'string' && " },
   { id: 'Q8 any character is a path', old: 'PATH_CHARS.test(p) && ', new: '' },
-  { id: 'Q9 the path bound is not read', old: ' && utf8Bytes(p) <= REQUEST_BOUNDS.pathBytes', new: '' },
+  { id: 'Q9 the path bound is not read', old: ' && utf8Bytes(p) <= OVERLORD_HISTORY_TOUCHED_PATH_MAX', new: '' },
   { id: 'Q10 a path need not be normalised', old: '\n    && normalizeClaimPath(p) === p', new: '' },
+  // Fix round 1 (review 4232 F1): the bound is touched's own, never the request record's 512.
+  { id: "Q11 the path bound is the request record's", old: ' && utf8Bytes(p) <= OVERLORD_HISTORY_TOUCHED_PATH_MAX', new: ' && utf8Bytes(p) <= 512' },
 ]);
 
 const ANSWER_SET = shortSet(touchedAnswerCases, [
   { id: 'A1 no agent is always not served', old: "no(linkDown ? 'link-down' : 'not-served')", new: "no('not-served')" },
-  { id: 'A2 a lost read is not served', old: "    case 'lost': return no('link-down');\n", new: "    case 'lost': return no('not-served');\n" },
+  { id: 'A2 a lost read is not served', old: "    case 'lost': return no('answer-lost');\n", new: "    case 'lost': return no('not-served');\n" },
   { id: 'A3 a busy slot is a deadline', old: "    case 'busy': return no('busy');\n", new: "    case 'busy': return no('deadline');\n" },
   { id: 'A4 an older agent is refused', old: "refusedAsUnknownVerb(a.word) ? 'not-served' : 'refused'", new: "'refused'" },
   { id: 'A4b every refused request is not served', old: "refusedAsUnknownVerb(a.word) ? 'not-served' : 'refused'", new: "'not-served'" },
   { id: 'A5 an unreadable history is a refusal', old: "    case 'store-refused': return no('history-unreadable');\n", new: "    case 'store-refused': return no('refused');\n" },
   { id: 'A6 an item naming another path is taken', old: " || v['file'] !== file", new: '' },
-  { id: 'A7 an item for another index is taken', old: "v['asked'] !== i || ", new: '' },
+  { id: 'A7 an item for another index is taken', old: " || v['asked'] !== i) return null;", new: ') return null;' },
   { id: 'A9 a session id is not checked', old: "!isRegistryId(s['ccrcId']) || ", new: "typeof s['ccrcId'] !== 'string' || " },
   { id: 'A10 a session time is not checked', old: " || !timeOk(s['latestMs'])", new: '' },
   { id: 'A11 the sessions bound is not read', old: '  if (sessions.length > OVERLORD_HISTORY_TOUCHED_SESSIONS_MAX) return null;\n', new: '' },
@@ -277,6 +279,15 @@ const ANSWER_SET = shortSet(touchedAnswerCases, [
   { id: 'A15 a refused item is not named', old: " || (w === 'item-refused' && refused)", new: '' },
   { id: 'A16 the request words are dropped', old: 'asked.partial.includes(w) || ', new: '' },
   { id: 'A17 a timeout is link-down', old: "    case 'timeout': return no('deadline');\n", new: "    case 'timeout': return no('link-down');\n" },
+  // Fix round 1 (review 4232): F3, lost keeps its own word; F4, a time is a safe count; F1, a path the runner refused costs
+  // that path alone, and only at its own index and path.
+  { id: 'A18 a lost read is the link', old: "    case 'lost': return no('answer-lost');\n", new: "    case 'lost': return no('link-down');\n" },
+  { id: 'A19 a fractional or unsafe time is a time', old: 'Number.isSafeInteger(v) && v >= 0', new: 'v >= 0' },
+  { id: 'A20 a refused path is a refused item', old: "  if (v['pathRefused'] === true) return 'path-refused';\n", new: '' },
+  { id: 'A21 a refused path is not named', old: " || (w === 'path-refused' && pathRefused)", new: '' },
+  { id: "A22 a refused path's index and path are not checked",
+    old: "  if (file === undefined || v['file'] !== file) return null;\n  if (v['pathRefused'] === true) return 'path-refused';\n",
+    new: "  if (v['pathRefused'] === true) return 'path-refused';\n  if (file === undefined || v['file'] !== file) return null;\n" },
 ]);
 
 const READ_SET = shortSet(touchedReadCases, [

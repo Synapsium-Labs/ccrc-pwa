@@ -40,7 +40,10 @@ Measured at `ac09ad60da` (2026-11-28). The brief's scout findings were checked, 
   injected monotonic clock. Its answer is a `rows` answer of the existing shape (R3): one item per path read,
   `{ asked, file, whole, sessions: [{ ccrcId, latestMs }] }`, with `shown` the paths read and `total` the paths asked. Only ids
   and times leave: no gist, ref, header or path of the box. `whole` is false when the CLI's candidate cap was hit, a ranked row
-  was not shown, a row named no session, or more than 32 sessions were seen.
+  was not shown, a row named no session, or more than 32 sessions were seen. A path off the CLI grammar, or longer than
+  `TOUCHED_PATH_MAX` (510), costs that path alone: its item is `{ asked, file, pathRefused: true }`, and its neighbours are
+  read (fix round 1, F1). The budget is read between paths and starts after the store opens; it does not interrupt a path's
+  read.
 - **L1, `server/src/coord/requestShortlist.ts`.** `touchedRequestOf` (which paths are asked), `touchedAnswerOf` (what the read
   answered, every non-reading its own word, every item bounded and checked), `touchedReadOf` (rows to programmes),
   `codeShortlist` (Table 7) and `touchedPathOk` (the path grammar). Pure; the bounds are declared once.
@@ -63,9 +66,9 @@ Measured at `ac09ad60da` (2026-11-28). The brief's scout findings were checked, 
 | Point | How it holds | What proves it |
 |---|---|---|
 | 1. The decider is pure and total; stable order; bounds declared once; a mutant set at floor 1 | Every input shape answers (an unmeasured read, an empty list, an unknown time); a total key orders the candidates (slug last); `SHORTLIST_MAX` and the history op's bounds are each declared once | Table 7's cases, the five seeded properties, the bounds case; four sets, 47 mutants, all killed, floors at 1 |
-| 2. Three answers never folded | Each read answers measured, partial or unmeasured with its word: `not-served`, `link-down`, `many-agents`, `history-unreadable`, `busy`, `deadline`, `refused`, `runs-unreadable`, `claims-unreadable`, `programmes-unreadable`; the shortlist carries each read's kind and the touched words | `touchedAnswerOf`'s cases (every outcome), the reader's cases (a throw per read), mutants A1 to A5, A17 and R2 |
+| 2. Three answers never folded | Each read answers measured, partial or unmeasured with its word: `not-served`, `link-down`, `answer-lost`, `many-agents`, `history-unreadable`, `busy`, `deadline`, `refused`, `runs-unreadable`, `claims-unreadable`, `programmes-unreadable`; the shortlist carries each read's kind and the touched words | `touchedAnswerOf`'s cases (every outcome), the reader's cases (a throw per read, and the real adapter's `lost` from each producer it can reach), mutants A1 to A5, A17, A18 and R2 |
 | 3. Additive on the wire | `touched` is a new verb in the existing request; no protocol number, op or ready word moves. An older agent answers `bad-verb`, read through `refusedAsUnknownVerb` as `not-served` | The older-agent cases in the answer and reader tests; mutants A4 and A4b |
-| 4. Paths are data from another box | An item must name the path it was asked at its index; every path is on the CLI grammar (`[A-Za-z0-9_./-]`, normalised, no `..`, no absolute path, at most 512 bytes); at most 32 sessions per item, each a registry id; an item that fails is refused (`item-refused`). The reader logs nothing | The planted-marker cases (no log line, no answer), the refused-item cases, the path grammar case; mutants A6, A7, A9 to A11, Q7 to Q10 |
+| 4. Paths are data from another box | An item must name the path it was asked at its index; every path is on the CLI grammar (`[A-Za-z0-9_./-]`, normalised, no `..`, no absolute path, at most 510 bytes, touched's one bound); at most 32 sessions per item, each a registry id, each time a safe count; an item that fails is refused (`item-refused`), and a path the runner refused costs that path alone (`path-refused`). The reader logs nothing | The planted-marker cases (no log line, no answer), the refused-item cases (a fractional and an unsafe time among them), the path grammar case, the bound through the real runner; mutants A6, A7, A9 to A11, A19 to A22, Q7 to Q11 |
 | 5. Nothing reachable at merge | The reader has no caller | The census in `request-shortlist-read.test.ts` (no source imports the reader). The open door of the next part is its first caller. The history door does serve the verb from merge (§6, Reach). |
 | 6. The gate-code files | Untouched. `lib.mjs#headerLine` shaped the build (§4); the history coordinator ruled the copy is the design | No diff to the four files |
 | 7. Growth and fixture homes | No growth-checked file is edited; every history case runs in a fixture home under the per-run temp root | `growth-check` and `growth-caps` green |
@@ -87,12 +90,32 @@ Measured at `ac09ad60da` (2026-11-28). The brief's scout findings were checked, 
 - **`shortlist-reads-are-told-apart`.** The plan's decider takes claims as a list and live programmes as a set. Each is now a
   read with a kind (`measured` or `unmeasured` with its word), and the shortlist carries all three reads' kinds and the touched
   words, so an unread input never reads as an empty one.
-- **`touched-unmeasured-words`.** The plan's four whys (`busy`, `deadline`, `unavailable`, `refused`) are eight: `unavailable`
-  splits into `not-served`, `link-down`, `many-agents` and `history-unreadable`, and `runs-unreadable` is the runs read.
+- **`touched-unmeasured-words`.** The plan's four whys (`busy`, `deadline`, `unavailable`, `refused`) are nine: `unavailable`
+  splits into `not-served`, `link-down`, `answer-lost`, `many-agents` and `history-unreadable`, and `runs-unreadable` is the
+  runs read. How the port's answers map:
+
+  | Port's answer | Word | Why |
+  |---|---|---|
+  | `no-agent` | `not-served`, or `link-down` when a link is down | No agent serves the op |
+  | `unsupported` | `not-served` | The agent does not list the op, or predates it |
+  | `not-started` | `link-down` | The frame never left: the link |
+  | `lost` | `answer-lost` (fix round 1, F3) | A send whose answer never read: a reply off the answer reader's grammar, or an agent error that is not a bad request. Not the link |
+  | `timeout` | `deadline` | The server's own wait |
+  | `many-agents` | `many-agents` | Two links serve it |
 - **`partial-names-every-cut`.** A partial read's `why` is a list of every cut that holds, in a declared order, and gains
   `path-refused` (an expected path off the grammar is not asked) and `item-refused` (an answer item that fails its checks).
 - **`touched-paths-take-the-cli-grammar`.** RQ3 refuses globs at the door. The CLI's touched reads a path only in
   `[A-Za-z0-9_./-]` (`lib.mjs#classifyRef`), so a path outside it is not asked and reaches a programme through claims alone.
+- **`touched-has-one-path-bound`** (fix round 1, F1). The runner asks the CLI grammar for `./<path>`, which reads at most 512
+  characters, so touched reads a path only up to 510; the server asked up to the request record's 512, and a 511- or 512-byte
+  path made the runner refuse the whole request, so all eight paths read `history-unreadable`. Now the bound is declared once,
+  `shared/overlordHistory.ts#OVERLORD_HISTORY_TOUCHED_PATH_MAX` (510), read by the server's path rule and copied by the runner
+  (`TOUCHED_PATH_MAX`, pinned equal). The runner's copy is also checked against the grammar itself, at 510 and 511, through the
+  real runner, and a pairing case fails if the server's rule and the runner's reads ever disagree at either length. No line of
+  `lib.mjs` changed. **What a refused path costs now:** that path alone. The server does not ask an expected path of 511 or 512
+  bytes (`path-refused`, its neighbours asked), and a path the runner still refuses answers its own `pathRefused` item, read as
+  `path-refused`; its seven neighbours are read either way. The runner's own length check is equivalent to the grammar's today
+  (both cut at 510); it keeps the declared bound if the grammar ever widens.
 - **`touched-items-are-ids-and-times`.** The answer stays the R3 `rows` shape. Its items are one per path read, carrying ids
   and times only; `shown` and `total` count paths, and `whole` covers the plan's "capped" and "shown below its total".
 - **`coordinator-runs-take-their-coordinator-project`.** RQ5 maps a ccrc id through `runs.sessionId` and `runs.claimedBy`
@@ -121,20 +144,33 @@ Measured at `ac09ad60da` (2026-11-28). The brief's scout findings were checked, 
   row (`ccd/door-process.mjs#HISTORY_VERBS` and its description) and the client's history grammar (`ccd/ccrc-api`, its verb
   check and help lines) with the request record's doors, B5 or later, moving `touched` to the read tool's place in the pin.
   The coordinator tickets it.
-- **Process.** The tests and the code were written in one pass rather than red first; each test's power is shown by its
-  mutants instead (§5). One early edit to `requestShortlistRead.ts` was made with a script, against the brief's first sentence;
-  the file was then rewritten whole with the Write tool, and every later edit used the Edit and Write tools.
+- **The client's refusal is pinned** (fix round 1, F2). The shared request corpus (`fixtures/overlord-history-requests.json`,
+  run through both grammars by `ccrc-api.test.ts`) holds a `touched` case: the server's reader takes it, the client refuses it
+  `bad-verb` unsent. A client that gains the verb sends it, and the case's client verdict is then `ok`, not `bad-verb`. The
+  client itself is not edited, so this is read, not measured by a mutant: the round changes no client line, not even to revert.
+- **The merge of main** (round 1, before the wave-done). One `git merge` of main at `1a2471681e`: three conflict regions in two
+  files (the kebab census's import and its guard arm with the message line, and the floors file's rows), each kept whole on
+  both sides; the one resolution that is not literal is the census message sentence, which names both words.
+- **Process slips.**
+  - The tests and the code were written in one pass rather than red first; each test's power is shown by its mutants instead
+    (§5). Fix round 1's tests were written first and run red.
+  - One early edit to `requestShortlistRead.ts` was made with a script, against the brief's first sentence; the file was then
+    rewritten whole with the Write tool, and every later edit used the Edit and Write tools.
+  - At the merge-of-main push, the private-name scan of the merge's resolution lines used a bad revision, so it proved nothing
+    then; the commit message's scan was valid, and the resolution scan, redone straight after the push, found nothing.
 
 ## 5. Mutation rows
 
 | Set | Before (`main`) | After |
 |---|---|---|
 | `requestShortlist.ts#codeShortlist` | none | 18 mutants (K1 to K19 but K14), all killed, floor 1 |
-| `requestShortlist.ts#touchedRequestOf` | none | 10 (Q1 to Q10), all killed, floor 1 |
-| `requestShortlist.ts#touchedAnswerOf` | none | 16 (A1 to A17 but A8 and A12, plus A4b), all killed, floor 1 |
+| `requestShortlist.ts#touchedRequestOf` | none | 10 (Q1 to Q10), all killed, floor 1. Fix round 1: 11, Q11 (the bound is the request record's 512) killed by the 511-byte case |
+| `requestShortlist.ts#touchedAnswerOf` | none | 16 (A1 to A17 but A8 and A12, plus A4b), all killed, floor 1. Fix round 1: 21, all killed: A18 `lost` is the link (F3); A19 a fractional or unsafe time is a time (F4, the review's M4); A20 a refused path is a refused item, A21 a refused path is not named, A22 a refused path's index and path are not checked (F1); A2 and A7 re-anchored to the moved text |
 | `requestShortlist.ts#touchedReadOf` | none | 3 (R1 to R3), all killed, floor 1 |
 | `shared/overlordHistory.ts#readOverlordHistoryRequest` | 8 (R1 to R8) | 12: R9 to R12 hold the touched grammar, all killed |
 | The runner's header copy, by hand (Edit, run, revert) | none | M-H1 no copy: pins 1 and 2 red; M-H2 the copy widens the selection: pin 1 red; M-H3 the item carries the CLI page: pin 2 red |
+| The runner, by hand, fix round 1 (Edit, run, revert) | the review's M8 and M10 survived | M8 no cut at 32 sessions: the crowd case red; M10 an unnamed row is whole: the unnamed-row case red; M-F1a a refused path refuses the whole request: the refused-alone and bound cases red; M-F1b the runner's bound at 511: the bound case red |
+| The history row placement pin, by hand | none | `touched` placed as the read tool's: red |
 
 The first run left five survivors. K14, A8 and A12 were equivalent mutants of guards the code did not need (the touched hits
 are read only on the paths branch; an item must name its asked path, which is already on the grammar; an item past the paths
@@ -171,7 +207,8 @@ the verb answers it refused with `bad-verb`: the door answers that as `bad-reque
   is not whole and the read is `partial`. History's touched matches a file exactly or by suffix, and the decider counts a hit
   only on the asked path's own string, so a directory reaches a programme through claims alone.
 - **The slot after the door's wait.** A wait that ends at 5 s aborts only the server's wait; the agent's worker runs to its own
-  budget or deadline, so a read right after may answer `busy` (`unmeasured`).
+  budget or deadline, so a read right after may answer `busy` (`unmeasured`). The 4 s budget is read between paths and starts
+  after the store opens; it does not interrupt a path's read, so one slow path can outrun both the budget and the wait.
 - **The runs reads.** A session's runs are read with `bindingRunsOf` and one `run` read per distinct run, at most 256 sessions
   per open. Any unreadable answer makes the whole touched read `runs-unreadable`.
 - **The test box.** It carries no pwa packages, so `typecheck-tests` and the mutation floors' pwa sets do not run there, and the

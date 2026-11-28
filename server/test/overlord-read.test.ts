@@ -14,12 +14,13 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import * as lib from '../../ccd/history/lib.mjs';
-import { OVERLORD_READ_ANSWER_MAX_BYTES, TOUCHED_SESSIONS_MAX } from '../../ccd/history/overlord-read.mjs';
+import { OVERLORD_READ_ANSWER_MAX_BYTES, TOUCHED_PATH_MAX, TOUCHED_SESSIONS_MAX } from '../../ccd/history/overlord-read.mjs';
 import * as overlordHistory from '../../shared/overlordHistory.js';
 import {
-  HISTORY_REASON_WORDS, OVERLORD_HISTORY_ANSWER_MAX_BYTES, OVERLORD_HISTORY_SCOPE_ARGS, OVERLORD_HISTORY_TOUCHED_SESSIONS_MAX,
-  readOverlordHistoryAnswer, readOverlordHistoryRequest, overlordTargetId,
+  HISTORY_REASON_WORDS, OVERLORD_HISTORY_ANSWER_MAX_BYTES, OVERLORD_HISTORY_SCOPE_ARGS, OVERLORD_HISTORY_TOUCHED_PATH_MAX,
+  OVERLORD_HISTORY_TOUCHED_SESSIONS_MAX, readOverlordHistoryAnswer, readOverlordHistoryRequest, overlordTargetId,
 } from '../../shared/overlordHistory.js';
+import { touchedPathOk } from '../src/coord/requestShortlist.js';
 import { requestReaderCases, answerReaderCases } from './sim/overlordHistorySets.js';
 import {
   makeHistoryBox, runSweep, runCli, withPane, seedFamily, preloadOptions, REPO, type HistoryBox,
@@ -333,16 +334,26 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
   });
 
   /** One family whose epoch root is a fixture directory, and a native leaf per call naming files (history-touched.test.ts'
-   *  `plant`, kept to what touched reads). */
-  type Plant = (id: string, latest: number, files: string[], family?: 'a' | 'b') => void;
-  function touchedBox(prefix: string, rootName = 'work-root'): { box: HistoryBox; plant: Plant } {
+   *  `plant`, kept to what touched reads). `more` seeds that many more families in project-a, keyed `m0`, `m1`, … (their ids
+   *  `crowdId(k)`), swept before the roots are set. */
+  type Plant = (id: string, latest: number, files: string[], family?: string) => void;
+  const crowdId = (k: number): string => `lane-m${k}-project-a`;
+  function touchedBox(prefix: string, rootName = 'work-root', more = 0): { box: HistoryBox; plant: Plant } {
     const box = twoProjects(prefix);
+    const crowd: (readonly [string, string, string, string])[] = [];
+    for (let k = 0; k < more; k += 1) {
+      const t = `c3c3c3c3-3333-4333-8333-${k.toString(16).padStart(12, '0')}`;
+      const gen = `0189abcd-1234-4678-9abc-${(0x1000 + k).toString(16).padStart(12, '0')}`;
+      seedFamily(box, { id: crowdId(k), project: 'project-a', uuid: t, generation: gen, rows: cycles(t, 1, 'zqcrowd') });
+      crowd.push([`m${k}`, crowdId(k), gen, t]);
+    }
+    if (more > 0) expect(runSweep(box).code).toBe(0);
     const root = path.join(box.home, rootName);
     fs.mkdirSync(root, { recursive: true });
     const db = new DatabaseSync(dbFile(box));
-    const ids: Record<'a' | 'b', { pk: number; seq: number; tpk: number }> = {} as never;
+    const ids: Record<string, { pk: number; seq: number; tpk: number }> = {};
     try {
-      for (const [k, id, gen, t] of [['a', ID_A, GA, TA], ['b', ID_B, GB, TB]] as const) {
+      for (const [k, id, gen, t] of [['a', ID_A, GA, TA], ['b', ID_B, GB, TB], ...crowd] as const) {
         const fam = db.prepare('SELECT session_pk FROM sessions WHERE ccrc_id = ? AND generation = ?').get(id, gen) as { session_pk: number };
         const ep = db.prepare('SELECT seq FROM epochs WHERE session_pk = ? AND confirmed_ms IS NOT NULL ORDER BY seq LIMIT 1').get(fam.session_pk) as { seq: number };
         const tr = db.prepare("SELECT transcript_pk FROM transcripts WHERE cc_session_uuid = ? AND agent_id = ''").get(t) as { transcript_pk: number };
@@ -351,7 +362,7 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
       }
     } finally { db.close(); }
     const plant: Plant = (id, latest, files, family = 'a') => {
-      const f = ids[family];
+      const f = ids[family]!;
       const w = new DatabaseSync(dbFile(box));
       try {
         w.prepare(`INSERT INTO nodes (node_id, session_pk, epoch_seq, transcript_pk, kind, depth, status, gist, topics,
@@ -438,15 +449,63 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
     expect([a.outcome, items[0]!.whole, items[0]!.sessions.length]).toEqual(['rows', false, 1]);
   }, HEAVY);
 
-  it('a path off the CLI grammar is the verb refusing its arguments; the request reader still refuses a regex', () => {
-    const { box } = touchedBox('ccrc-ovr-touched-args-');
+  it('a path off the CLI grammar is refused alone: its own item says so, and its neighbours are read; a regex is still refused', () => {
+    const { box, plant } = touchedBox('ccrc-ovr-touched-args-');
+    plant('Lt0uch1', T0 + 1000, ['ccd/one.mjs']);
     // A path with a line suffix is built from its parts, so the citation guard does not read it as a numeric line citation.
-    for (const bad of [['a b.ts'], ['a:b'], [['ccd/x.mjs', '12'].join(':')]]) {
-      expect(read(box, { verb: 'touched', target: { kind: 'all' }, agents: false, args: bad }), bad.join(' '))
-        .toEqual({ outcome: 'verb-refused', word: 'bad-args' });
+    for (const bad of ['a b.ts', 'a:b', ['ccd/x.mjs', '12'].join(':'), 'a*', '']) {
+      const a = read(box, { verb: 'touched', target: { kind: 'all' }, agents: false, args: [bad, 'ccd/one.mjs'] });
+      expect([a.outcome, a['exit'], a['shown'], a['total']], bad).toEqual(['rows', 0, 2, 2]);
+      expect(a['items'], bad).toEqual([
+        { asked: 0, file: bad, pathRefused: true, trust: 'untrusted' },
+        { asked: 1, file: 'ccd/one.mjs', whole: true, sessions: [{ ccrcId: ID_A, latestMs: T0 + 1000 }], trust: 'untrusted' },
+      ]);
     }
     expect(read(box, { verb: 'touched', target: { kind: 'all' }, agents: false, args: ['--regex', 'x'] }))
       .toEqual({ outcome: 'request-refused', word: 'regex' });
+  }, HEAVY);
+
+  it('one path bound on both sides: at the last accepted length the path is read, one past it is refused alone, and the server asks exactly what the runner reads', () => {
+    // The runner asks the CLI grammar for `./<path>`, which reads at most 512 characters (lib.mjs#classifyRef), so the bound
+    // is declared once in shared/overlordHistory.ts and copied here; the server's path rule reads the shared one.
+    expect(TOUCHED_PATH_MAX).toBe(OVERLORD_HISTORY_TOUCHED_PATH_MAX);
+    const { box, plant } = touchedBox('ccrc-ovr-touched-bound-');
+    const last = `ccd/${'x'.repeat(TOUCHED_PATH_MAX - 4)}`;
+    const over = `ccd/${'x'.repeat(TOUCHED_PATH_MAX - 3)}`;
+    expect([last.length, over.length]).toEqual([TOUCHED_PATH_MAX, TOUCHED_PATH_MAX + 1]);
+    plant('Lb0und1', T0 + 1000, [last, 'ccd/one.mjs']);
+    const a = read(box, { verb: 'touched', target: { kind: 'all' }, agents: false, args: [last, over, 'ccd/one.mjs'] });
+    expect([a.outcome, a['shown'], a['total']], JSON.stringify(a).slice(0, 300)).toEqual(['rows', 3, 3]);
+    const items = a['items'] as Record<string, unknown>[];
+    expect(items[0]).toEqual({ asked: 0, file: last, whole: true, sessions: [{ ccrcId: ID_A, latestMs: T0 + 1000 }], trust: 'untrusted' });
+    expect(items[1]).toEqual({ asked: 1, file: over, pathRefused: true, trust: 'untrusted' });
+    expect(items[2]).toEqual({ asked: 2, file: 'ccd/one.mjs', whole: true, sessions: [{ ccrcId: ID_A, latestMs: T0 + 1000 }], trust: 'untrusted' });
+    // The pairing: the server's path rule accepts exactly the lengths the runner read, so it never asks a path the runner refuses.
+    const runnerReads = (p: string): boolean => items.some((it) => it['file'] === p && it['pathRefused'] !== true);
+    for (const p of [last, over]) expect(touchedPathOk(p), String(p.length)).toBe(runnerReads(p));
+  }, HEAVY);
+
+  it('a path touched by more sessions than the bound is cut to the bound, newest first, and the item is not whole', () => {
+    const { box, plant } = touchedBox('ccrc-ovr-touched-crowd-', 'work-root', TOUCHED_SESSIONS_MAX);
+    plant('Lcrowda', T0 + 100, ['ccd/crowd.mjs']);
+    for (let k = 0; k < TOUCHED_SESSIONS_MAX; k += 1) plant(`Lcr${k.toString(36).padStart(3, '0')}`, T0 + 1000 + k, ['ccd/crowd.mjs'], `m${k}`);
+    const a = read(box, { verb: 'touched', target: { kind: 'all' }, agents: false, args: ['ccd/crowd.mjs'] });
+    const item = (a['items'] as { whole: boolean; sessions: { ccrcId: string }[] }[])[0]!;
+    expect([a.outcome, a['total']], JSON.stringify(a).slice(0, 300)).toEqual(['rows', 1]);
+    expect([item.whole, item.sessions.length]).toEqual([false, TOUCHED_SESSIONS_MAX]);
+    expect(item.sessions[0]!.ccrcId).toBe(crowdId(TOUCHED_SESSIONS_MAX - 1));
+    expect(item.sessions.map((s) => s.ccrcId)).not.toContain(ID_A);
+  }, HEAVY);
+
+  it('a ranked row whose session has no id is named by no session, and the item is not whole', () => {
+    const { box, plant } = touchedBox('ccrc-ovr-touched-unnamed-');
+    plant('Lnamed1', T0 + 1000, ['ccd/one.mjs']);
+    plant('Lnoname', T0 + 2000, ['ccd/one.mjs'], 'b');
+    const w = new DatabaseSync(dbFile(box));
+    try { w.prepare("UPDATE sessions SET ccrc_id = '' WHERE ccrc_id = ?").run(ID_B); } finally { w.close(); }
+    const a = read(box, { verb: 'touched', target: { kind: 'all' }, agents: false, args: ['ccd/one.mjs'] });
+    expect((a['items'] as unknown[])[0], JSON.stringify(a).slice(0, 300))
+      .toEqual({ asked: 0, file: 'ccd/one.mjs', whole: false, sessions: [{ ccrcId: ID_A, latestMs: T0 + 1000 }], trust: 'untrusted' });
   }, HEAVY);
 
   it('the budget: it stops between paths once TOUCHED_OPEN_BUDGET_MS has passed, answers what it read, and its worker exits', () => {

@@ -85,6 +85,9 @@
       "request": { "verb": "search", "target": { "kind": "all" }, "agents": false, "args": ["a\u007fb"] } },
     { "name": "many delete characters: the server takes it, the client measures each as six bytes and refuses oversize (a known difference)",
       "verdict": "ok", "clientVerdict": "oversize",
-      "request": { "verb": "search", "target": { "kind": "all" }, "agents": false, "args": [{ "$repeat": "\u007f", "times": 1024 }, { "$repeat": "\u007f", "times": 1024 }] } }
+      "request": { "verb": "search", "target": { "kind": "all" }, "agents": false, "args": [{ "$repeat": "\u007f", "times": 1024 }, { "$repeat": "\u007f", "times": 1024 }] } },
+    { "name": "touched: the server's reader takes it, the client's grammar does not know the verb yet and refuses it unsent (a known difference; slug touched-is-not-on-the-read-tool-yet)",
+      "verdict": "ok", "clientVerdict": "bad-verb",
+      "request": { "verb": "touched", "target": { "kind": "all" }, "agents": false, "args": ["ccd/one.mjs", "server/src/a.ts"] } }
   ]
 }

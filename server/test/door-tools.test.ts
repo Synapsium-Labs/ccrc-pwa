@@ -18,10 +18,12 @@ type Row = { name: string; verb: string | null; class: 'view' | 'operate'; fence
 const ROWS = DOOR_TOOLS as unknown as Row[];
 const ROOT = path.resolve(__dirname, '../..');
 
-/** Every verb of shared/overlordHistory.ts's list, placed exactly once (one key each): the Overlord's read tool's (this
- *  row, and the client's history grammar), or the server's own. `touched` (Overlord W2, request record B1) is the server's
- *  own: the shortlist's reader asks it over the agent link, and it joins the tool and the client with the request record's
- *  doors (B5 or later; slug touched-is-not-on-the-read-tool-yet). */
+/** Every verb of shared/overlordHistory.ts's list, placed exactly once (one key each): the Overlord's read tool's, or the
+ *  server's own. The pin below compares the read tool's places with the door process's verb list (`HISTORY_VERBS`) and this
+ *  row's enum; it does not open the client. The client's refusal of a server-own verb is pinned by the shared request corpus
+ *  (fixtures/overlord-history-requests.json, its `clientVerdict`, run by ccrc-api.test.ts). `touched` (Overlord W2, request
+ *  record B1) is the server's own: the shortlist's reader asks it over the agent link, and it joins the tool and the client
+ *  with the request record's doors (B5 or later; slug touched-is-not-on-the-read-tool-yet). */
 const HISTORY_VERB_PLACES: Readonly<Record<OverlordHistoryVerb, 'read-tool' | 'server-own'>> = {
   search: 'read-tool', describe: 'read-tool', expand: 'read-tool', touched: 'server-own',
 };
