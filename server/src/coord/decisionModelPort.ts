@@ -108,17 +108,21 @@ export interface LabelledCases {
   }[];
 }
 
-/** A case's state, rebuilt from its refs (question 7). Three answers, never folded:
+/** A case's state, rebuilt from its refs (question 7). Four answers, never folded:
  *  - the fields;
- *  - `unresolvable`: the case cannot be rebuilt as asked: a ref proven gone (a message or a mail with no row), a ref this build
+ *  - `unresolvable`: the case cannot be rebuilt as asked: a ref proven absent (a message or a mail with no row), a ref this build
  *    cannot parse, or a ref kind it has no reader for (a goals version);
+ *  - `off-record`: a message the operator sent off the record (the chat's rule 9: no feed learns from it, and it is never a
+ *    source). The case exists and could be read, but its text is never returned, so it is left out whole, never in part;
  *  - `unmeasured`: a read could not be made (no private store, a store fault, a read that threw). It says nothing of whether the
- *    case still exists, so it is never counted as gone.
+ *    case still exists, so it is never counted as unresolvable.
+ *  Precedence, when a case's refs answer differently: `unresolvable`, then `off-record`, then `unmeasured`.
  *  The failure contract: `fieldsOf` never throws, and no answer but the fields carries any text it read (no reason, no detail).
- *  The anchor-set lane leaves both words out of admission and counts each apart. */
+ *  The anchor-set lane leaves the three words out of admission and counts each apart. */
+export type DecisionStateMiss = 'unresolvable' | 'off-record' | 'unmeasured';
 export interface DecisionStateReads {
   fieldsOf(row: DecisionRowId, refs: Record<string, string | readonly string[]>, inline: Record<string, string> | null):
-    Record<string, string | readonly string[]> | 'unresolvable' | 'unmeasured';
+    Record<string, string | readonly string[]> | DecisionStateMiss;
 }
 
 // ── PR B: the arming store, as the doors and the anchor-set lane use it (plan Tasks 6, 7 and 9) ──────────────────────────

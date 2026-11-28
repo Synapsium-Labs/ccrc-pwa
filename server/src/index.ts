@@ -458,8 +458,9 @@ const inlineStateReads: DecisionStateReads = {
   },
 };
 /** The lane's state reads (W2 state reads): a `message` or `mail` ref through the one lane reader, over the private store's by-id
- *  read and the coordination store's one-row mail read, and every other case through the inline reader above. The lane asks it only
- *  on a host that is not hosted; a message's text is otherwise read only inside a route handler (`operator-message-readers.test.ts`). */
+ *  read and the coordination store's one-row mail read, and every other case through the inline reader above. The lane never asks it
+ *  for a private-state row on a hosted host, and an off-the-record message is never returned; a message's text is otherwise read
+ *  only inside a route handler (`operator-message-readers.test.ts`). */
 const decisionStateReads: DecisionStateReads = privateStateReadsOf(operatorModel.store, coord, inlineStateReads);
 const decisionFetch: DecisionFetch = async (url, init) => { const r = await fetch(url, init); return { status: r.status, body: r.body as AsyncIterable<Uint8Array> | null }; };
 const decisionArming = decisionArmingStore(coordDb, overlordAuthority);

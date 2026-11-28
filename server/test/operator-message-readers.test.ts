@@ -14,11 +14,13 @@
 //   5. ONE LANE READER (Overlord W2 state reads, the coordinator's ruling in call 2073). A lane is not a handler, so the rules above
 //      would not let a lane read a message's words; one is allowed, bounded. Inside `server/src/operatorModel/` the by-id read
 //      (`messageById`) is called only by the files in the hand-kept `LANE_READERS`, exactly one: the decision model's state reads
-//      for a message and a mail (`decisionStateReads.ts`), which the anchor-set lane asks only on a host that is not hosted. BOTH
-//      WAYS: every store-directory file found calling it is listed, and every listed file calls it. Rules 1 to 4 are unchanged for
-//      every other file, and the store's other files may still call its other readers (the boot pass does).
+//      for a message and a mail (`decisionStateReads.ts`), which the anchor-set lane never asks for a private-state row on a hosted
+//      host. BOTH WAYS: every store-directory file found calling it is listed, and every listed file calls it. A listed lane reader
+//      also names no `console` anywhere in its code, so the words it reads cannot be printed (review 4252 F1). Rules 1 to 4 are
+//      unchanged for every other file, and the store's other files may still call its other readers (the boot pass does).
 //
-// WHAT THIS SCAN CANNOT SEE: a reader reached through an alias (`const f = store.messageById; f(1)`), a destructured method, a
+// WHAT THIS SCAN CANNOT SEE: a reader reached through an alias (`const f = store.messageById; f(1)`), a `.call` or `.apply` form,
+// a caller of a lane reader's answer (its `fieldsOf`) rather than of the by-id read itself, a destructured method, a
 // computed member name, a call through `any`, a table name built from pieces (`'operator_' + 'messages'`), a registration made
 // through a helper, a loop or another registrar (`app.route({…})`), and a text reader called from a function that a handler
 // calls (the call is judged where it is written, so a helper outside a handler is a violation, never followed). A handler that
@@ -54,7 +56,7 @@ const TEXT_READER_ALLOWLIST: Readonly<Record<string, string>> = {};
 const BY_ID_READER = 'messageById';
 /** The hand-kept lane readers (rule 5): the files inside the store's directory that call the by-id read, each with its reason. */
 const LANE_READERS: Readonly<Record<string, { readonly why: string }>> = {
-  'server/src/operatorModel/decisionStateReads.ts': { why: 'the decision model\'s state reads for a message and a mail (Overlord W2): the anchor-set lane rebuilds a labelled case for a local or zero-retention host, never a hosted one; the text lives only in the answer and the ask (call 2073)' },
+  'server/src/operatorModel/decisionStateReads.ts': { why: 'the decision model\'s state reads for a message and a mail (Overlord W2): the anchor-set lane rebuilds a labelled case, never a private-state row\'s on a hosted host, never an off-the-record message; the text lives only in the answer and the ask (calls 2073 and 2098)' },
 };
 
 const rel = (abs: string): string => path.relative(REPO, abs).split(path.sep).join('/');
@@ -94,7 +96,9 @@ interface Scan { readonly violations: string[]; readonly textDoors: Set<string>;
 export function scanFile(text: string, file: string): Scan {
   const out: Scan = { violations: [], textDoors: new Set(), laneReaders: new Set() };
   const inStore = file.startsWith(STORE_DIR);
+  const laneReader = Object.prototype.hasOwnProperty.call(LANE_READERS, file);
   walk(parse(text, file), (n) => {
+    if (laneReader && ts.isIdentifier(n) && n.text === 'console') out.violations.push(`${file}: a lane reader names the console`);
     if (ts.isCallExpression(n)) {
       const e = n.expression;
       const name = ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : null;
@@ -217,6 +221,18 @@ describe('CONTROL: each way to break the rule is found, edited in memory and re-
     const gone = textOf(LANE).replace(/messages\.messageById\(id\)/g, 'messages.messageFactsById(id)');
     expect(gone).not.toBe(textOf(LANE));
     expect([...scanFile(gone, LANE).laneReaders]).toEqual([]);
+  });
+
+  it('rule 5: a lane reader that names the console reds, by a call, a destructuring or a bare reference; a comment naming it does not', () => {
+    const LANE = 'server/src/operatorModel/decisionStateReads.ts';
+    const found = (extra: string): string[] => scanFile(`${textOf(LANE)}\n${extra}\n`, LANE).violations.filter((v) => /names the console/.test(v));
+    expect(found('')).toEqual([]);
+    expect(found("export function leak(t: string): void { console.debug(t); }")).toEqual([`${LANE}: a lane reader names the console`]);
+    expect(found('const { log } = console;')).toHaveLength(1);
+    expect(found('const c = globalThis.console;')).toHaveLength(1);
+    expect(found('// console.log is never called here')).toEqual([]);
+    // The rule is the lane reader's: another file of the store's directory may print (the boot pass's lines go to its caller).
+    expect(scanFile("console.warn('x');\n", 'server/src/operatorModel/other.ts').violations).toEqual([]);
   });
 
   it('rule 5 binds the by-id read alone: the boot pass\'s other readers in the store\'s directory still pass', () => {
