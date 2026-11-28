@@ -16,11 +16,11 @@ import {
   checkTrackerRules,
   docsSettingsFromStored,
   parseDocsSettings,
-  resolveItemLink,
   settingsWidening,
   type DocsSettings,
   type TrackerRule,
 } from '../../shared/docsTracker.js';
+import { resolveItemLink } from '../../shared/docsTrackerRule.js';
 
 const rule = (over: Partial<TrackerRule> = {}): TrackerRule => ({
   name: 'items',
