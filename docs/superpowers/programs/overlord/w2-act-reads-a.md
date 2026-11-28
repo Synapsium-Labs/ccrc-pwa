@@ -98,8 +98,10 @@ The plan measured `main` at `1834eb8cd` (2026-11-16). Measured on `main` at `3ee
   client's row counts, the mutant sets and floors.
 
 "Owns" is one column read by two readers in opposite directions, not two rules: `requestIdsOwnedBy` lists the ids whose `owner`
-is the slug, and request ids A's owner reader (#3656) answers one request's owner. The case that holds them to each other joins
-at the first merge of `main` after #3656 lands.
+is the slug, and request ids A's owner reader (#3656, `overlordRequestStore.ts#requestOwnerOf`) answers one request's owner.
+One case holds them to each other, added after the merge of `main` at `4566d9819c` (`overlord-acts-outcome.test.ts`, "agrees
+with request ids A's owner reader"): for every slug, the ids the first lists are exactly the requests the second says that slug
+owns, over requests routed, never routed and absent. It imports the second reader; it copies neither.
 
 ## 4. Known limits
 

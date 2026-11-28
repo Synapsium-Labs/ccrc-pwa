@@ -13,7 +13,8 @@ import {
   type ActJournalPort, type ActOutcomeWrite, type ActWrite,
 } from '../src/coord/overlordActsStore.js';
 import {
-  applyRequestInsertInTx, applyRequestMoveInTx, planRequestInsertInTx, planRequestMoveInTx, requestIdsOwnedBy,
+  applyRequestInsertInTx, applyRequestMoveInTx, highestRequestId, planRequestInsertInTx, planRequestMoveInTx, requestIdsOwnedBy,
+  requestOwnerOf,
 } from '../src/coord/overlordRequestStore.js';
 import type { OverlordActKind } from '../../shared/overlord.js';
 import type { ActOutcome } from '../../shared/overlordActs.js';
@@ -196,6 +197,24 @@ describe('requestIdsOwnedBy', () => {
     const a1 = openRequest(db, 'prog-a'); openRequest(db, 'prog-b'); const a2 = openRequest(db, 'prog-a'); openRequest(db, null);
     expect(requestIdsOwnedBy(db, 'prog-a')).toEqual({ kind: 'measured', ids: [a1, a2] });
     expect(requestIdsOwnedBy(db, 'prog-none')).toEqual({ kind: 'measured', ids: [] });
+  });
+
+  it('agrees with request ids A\'s owner reader (#3656): a slug\'s ids are exactly the requests that reader says it owns', () => {
+    // "Owns" is one column read by two readers in opposite directions: this one lists a slug's requests, `requestOwnerOf`
+    // answers one request's owner. Neither may disagree with the other about any request, routed, never routed or absent.
+    const db = openDb();
+    openRequest(db, 'prog-a'); openRequest(db, 'prog-b'); openRequest(db, null); openRequest(db, 'prog-a'); openRequest(db, 'prog-b');
+    const highest = highestRequestId(db);
+    if (highest === null) throw new Error('no request written');
+    const ids = Array.from({ length: highest + 1 }, (_, i) => i + 1); // one past the highest: an absent id
+    expect(requestOwnerOf(db, highest + 1)).toEqual({ kind: 'absent' });
+    for (const slug of ['prog-a', 'prog-b', 'prog-none']) {
+      const listed = requestIdsOwnedBy(db, slug);
+      if (listed.kind !== 'measured') throw new Error(`owners unmeasured for ${slug}`);
+      const ownedPerRequest = ids.filter((id) => { const r = requestOwnerOf(db, id); return r.kind === 'owned' && r.owner === slug; });
+      expect(listed.ids, slug).toEqual(ownedPerRequest);
+    }
+    expect((requestIdsOwnedBy(db, 'prog-a') as { ids: number[] }).ids).toHaveLength(2);
   });
 
   it('answers unmeasured, never an empty list, when the read throws', () => {
