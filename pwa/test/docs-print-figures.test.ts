@@ -223,9 +223,18 @@ describe('print figures: the run\'s caps, before any decode', () => {
     expect(one(16, shortByOne).total).toBe(16777215);
     const at = one(16, full);
     expect(at.total).toBe(16777216);
-    // Above: those sixteen and a seventeenth of one byte's worth of PNG is refused by the total, while it is within its own cap.
+    // Above: those sixteen and a seventeenth PNG of its own small size is refused by the total, while it is within its own cap.
     const tiny = b64(pngOf(33));
     expect(acceptFigure(at, fig(16, 17, tiny))).toEqual({ ok: false, why: 'over-total' });
+    // The exact edge (review 4301 A3): sixteen figures 32 bytes short of the total cap, then a seventeenth that ends exactly at the cap
+    // (32 bytes: the signature and zeros, which the run's checks take before any decode) is accepted, and one a byte longer (33) is
+    // refused. So a comparison off by any number of bytes reds here.
+    const short32 = one(16, b64(pngOf(1048576 - 32)));
+    expect(short32.total).toBe(16777216 - 32);
+    const sigAnd = (n: number): string => b64(Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(n - 8)]));
+    const atCap = acceptFigure(short32, fig(16, 17, sigAnd(32)));
+    expect(atCap.ok && atCap.run.total).toBe(16777216);
+    expect(acceptFigure(short32, fig(16, 17, sigAnd(33)))).toEqual({ ok: false, why: 'over-total' });
     // The latest copy of an index replaces the earlier in the total, so a reprint of one index does not count twice.
     const again = acceptFigure(at, fig(3, 17, shortByOne));
     expect(again.ok && again.run.total).toBe(16777215);

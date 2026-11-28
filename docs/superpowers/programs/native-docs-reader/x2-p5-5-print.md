@@ -306,6 +306,15 @@ prints the 3.4 MiB fixture whole inside the test slice's memory, and the brief's
 printing costs about 58 MiB of heap (20 to 78), so trees are kept as prepared, not prepared and released one at a time: the measured
 saving is small against the one-part peak, and the prepared trees are what make each print immediate.
 
+*Corrected in fix round 1 (review 4301 F2; the section "Fix round 1" below):* the table above is the LAB's arrangement, not the shipped
+path. The lab turned the page to each part, forced a garbage collection after every print (its heap reading), and counted its
+elements with a hand-fired `beforeprint`/`afterprint` pair, whose `afterprint` moved the cursor once part 4 was built (F3). Its 2 405
+MiB is not a measure of what Print does above the ceiling. The shipped path keeps the page still and prints seven times with nothing
+between the prints. The browser case `PRINT-L-3.4MiB-BY-PART` peaked at 4 940 MiB there (summed browser RSS) in the first hosted full
+CI run at `e420b8fe4b`, and at 3 835 MiB on the fleet box. P6.1's 5.5 to 6.0 GiB is a stage-1 whole print, not print mode, so it is
+not a like-for-like comparison either. The decision to keep the ceiling rests on the one-print rows of the next paragraph, which still
+stand.
+
 **The ceiling: kept, at 120 000 elements, for ONE print.** The whole print in one print does not scale: P6.1's rows put 115 303
 elements at a 3.8 GiB peak, about 162 000 at 3.6, about 216 000 at 4.1 and 367 866 at 5.5 to 6.0 (killed), all on a desktop, and a
 phone has far less. Lifting the ceiling to any of those buys one dialog instead of a few, at gigabytes of memory, where one part a
@@ -367,8 +376,8 @@ a printed one does: no engine tells Docs the difference, so the row's sentence n
 another, and the note names the loss; the note said PL3 "holds again", where the amendment's honest reading is that it holds in one
 print up to the ceiling and one print a part above it, with the losses above named; and one sentence served the printed part and the
 row: two now. Minor, taken: the cursor's decisions moved to L1 (`cursorAfter`, `nextPartOf`, `printRowNote`), read on every render, so
-no render shows a stale part after a turn; the engines' differing print events named; the by-part browser case's own line recorded
-below; 2.4 GiB written as 2 405 MiB. Nits, recorded: the by-part case checks each PDF's pages, not its text (the capped case reads its
+no render shows a stale part after a turn; the engines' differing print events named; the by-part browser case's own line to be
+recorded below (it was not, at the first tip: review 4301 F2; it is in "Fix round 1"); 2.4 GiB written as 2 405 MiB. Nits, recorded: the by-part case checks each PDF's pages, not its text (the capped case reads its
 text); the jsdom row step fires `afterprint` by hand, since the stub opens no dialog.
 
 P6.1's two D-9163 rows (the ceiling's constant, and the count over prepared trees) keep their cases, which still hold the ceiling at
@@ -399,3 +408,168 @@ type checks many times; every killed file was run again alone (or in pieces), an
   server file).
 - **The merge probe** against `origin/main` at `4245adbdea`: clean (exit 0).
 - **Private names**: the diff's added lines, every commit message and the pull request's text scanned, no hit.
+
+## Fix round 1 (review 4301)
+
+The review closed on `e420b8fe4b`. The first hosted full CI run at that tip ran the browser shards. Its shard 3 was red on
+`PRINT-L-3.4MiB-BY-PART`: every part, section and page assertion passed, and the memory assertion did not:
+
+```text
+PRINT-L-3.4MiB-BY-PART {"pages":[525,501,501,501,501,501,402],"parts":[[1,1224,1224],…,[7060,7997,938]],"totalSections":7997,"rssPeakMiB":4940}
+AssertionError: the browser's resident peak over the seven prints: expected 4940 to be less than 4096
+```
+
+In the same job: the capped print `PRINT-L-3.4MiB-CAPPED` (one part, one print) peaked at 2 512 MiB (2 053 mounted), and the whole print
+of 115 303 elements at 3 854 MiB. Both are in line with the fleet box (2 438 MiB; about 3.8 GiB). The hosted leg ran the runner image's
+Google Chrome (ubuntu-24.04, image 20261122.23); its version is not in the job's log.
+
+The coordinator ruled the fix round: keep the 120 000-element ceiling and the 4 096 MiB assertion on the summed browser RSS; no forced
+collection, no pauses, no narrower accounting and no lifted bound as a way to pass; remove the case's artificial preparation; correct
+the records (F2); fix the lab (F3); and the wording of A1, A2 and A4, and A3's exact edge. F4, the ceiling's measure for plain and text
+parts, stays a follow-up (`x2-fu-print-plain-budget`). No new deviation.
+
+### The diagnosis (before the fix; on the fleet box; one run a mode)
+
+A diagnostic case, never committed: the same fixture, the same browser flags, a browser of its own, the shipped preparation. It sampled
+every process of that browser four times a second: RSS from `ps`, and PSS (shared pages divided among their sharers) from each process's
+`smaps_rollup`, by process type, as current values and each phase's high-water. The browser was Chromium 153.0.8010.12 (playwright build
+1243). It ran four renderer processes, with site isolation at its default, and swap in its processes stayed 0. It ran in the test slice
+(6 GiB cap). Peaks in MiB, RSS / PSS:
+
+| Mode | What runs | Before printing | Print 1 | Prints 2 to 7 | After each print | Whole run |
+|---|---|---|---|---|---|---|
+| single | one print of part 1 | 2 340 / 1 662 | 2 836 / 2 156 | none | 2 408 (after 2 s and a collection) | 2 969 / 2 294 |
+| back to back (the case's path) | seven prints, nothing between | 2 136 / 1 458 | 2 813 / 2 134 | 3 307, 3 891, 3 854, 3 874, 3 944, 3 874 | not sampled | 3 944 / 3 217 |
+| back to back, collected | the same, a forced collection between prints | 2 264 / 1 583 | 2 744 / 2 061 | at most 3 070 | 2 042 to 2 421 | 3 070 / 2 405 |
+| paused | the case's path, 2 s, a probe and a collection after each print | 2 392 / 1 704 | 2 791 / 2 102 | 2 787 to 3 128 | 2 311 to 2 449 | 3 128 / 2 394 |
+| turned (the lab's arrangement) | the page turned to part k, one print, the same pause | 2 326 / 1 634 | 2 774 / 2 082 | 2 077 to 2 436 | 1 861 to 1 991 | 2 920 / 2 230 |
+| repeat one part | seven prints of part 1, the page turned away and back between | 2 308 / 1 614 | 2 806 / 2 107 | 2 341 to 2 463 | 1 971 to 2 392 | 2 955 / 2 256 |
+| the case itself, unchanged | its own sampler (RSS, twice a second) | | | | | 3 835 RSS |
+
+"single" and "repeat one part" are not seven different parts; they are controls. What the runs show:
+- Between prints, once collected, the page holds 437 to 443 DOM nodes and a 95 to 107 MiB JS heap, as before printing, and the print
+  root is empty.
+- During a print the page holds 153 000 to 173 000 DOM nodes and a 151 to 182 MiB heap.
+- The test process (where the PDF buffers land) stays at about 325 MiB.
+- The growth over back-to-back prints is in the renderer: 2.2 to 3.2 GiB, flat from the third print. PSS grows with it, so it is not a
+  count of shared pages.
+- A forced collection between the prints takes the peak back to one print's.
+
+So, under these conditions, what grows is each print's emptied view not yet collected when the next print lays out. It is not a view
+or tree kept, and not the test process. Not shown, as the coordinator noted:
+- the hosted cause: about 1 GiB higher there, with Google Chrome on a slower runner (its capped print took 3.1 s against 1.3 s);
+- whether a person's pause between prints lets the browser collect;
+- GPU memory, and a phone's browser.
+
+The old preparation (`waitPrepared`, a `beforeprint` and `afterprint` pair every 250 ms) mounted and emptied part 1, 11 times on one
+run, before the first print. It moved the cursor, so the case then turned the page away and back. It left up to about 634 000 DOM
+nodes uncollected at the end of the preparation, and its high-water before any print was 2 091 to 2 292 MiB over the six diagnosis runs.
+
+### What changed
+
+- **F1, the by-part case's preparation.** Readiness is now read, never made.
+  - An observer the test installs before the page loads (`observePrintPrep`) wraps the page's `Worker`. It counts the print jobs the
+    console posts (`kind: 'render'`, `print: true`) and the answers that carry a print tree. It also counts the print views added to and
+    removed from the document.
+  - `waitAllPrepared` polls those counts four times a second until the worker has answered a tree for every part, then waits two
+    frames. It refuses at once an answer with no tree. It fires no print event, mounts nothing and moves no cursor.
+  - The hook prepares every part by itself once the cut is whole; this is the existing worker exchange, observed in test code only.
+    The `message` listener it adds is on the test's own `Worker` object, never `window`; no production channel, listener or behaviour
+    is new.
+  - The case then makes seven consecutive real prints, with nothing added between them: the same fixture, the same part, order and page
+    assertions, and the same 4 096 MiB assertion.
+  - It now also asserts: no view was mounted before the first print; every print is of a prepared tree, with no plain part and no
+    preparing line; seven views were added and seven removed; the print root is empty after the last print.
+  - It logs: the browser's version; the RSS at open, at prepared, and the preparation's high-water; the peak so far after each print (a
+    read of the sampler, no wait); and the test process's RSS beside it, apart from the browser's.
+- **F3, the lab (`PRINT-PARTS`, opt-in).**
+  - Readiness through the same observer.
+  - Each row read inside that print's own `beforeprint` (`recordPrints`), with an `aligned` flag: the record is the k-th, names part k,
+    and has no plain part.
+  - No collection forced, and the browser's version logged.
+- **F2, the records.** D-9163's amendment, Results "Wave P5.5" and this note now say what was measured where, and the hosted line is
+  above. No hosted result is filled in for the fixed tip: it has not run.
+- **A1** (`printAllow.ts`'s header, D-9186): a nested list on its parent's item line reads the first marker on that line. Under a
+  bullet or `1.` it prints from 1; under another number it takes the parent's number. Lines are split at `\n` only. Wording only; no
+  change to the list rules.
+- **A2** (`printPlan.ts#withinCeiling`, D-9163): the ceiling holds a print of more than one part. One part is bounded by its render's
+  gate and HTML cap, not this count.
+- **A4** (`usePrintFigures.ts`'s header): a queued check of an earlier ask's run is dropped. A figure arriving after a new ask carries no
+  run and is taken into it, the same figure for one text.
+- **A3** (`docs-print-figures.test.ts`): the exact edge. Sixteen figures 32 bytes short of the total cap, then a seventeenth of 32 bytes,
+  accepted at exactly 16 777 216, and one of 33 bytes, refused. The size guards are unchanged.
+
+### Measured after the change (the fleet box, Chromium 153.0.8010.12)
+
+| Run | Preparation | Prepare high-water | Peak after each print (MiB, RSS) | Peak |
+|---|---|---|---|---|
+| the case at `e420b8fe4b` (old) | `waitPrepared`, then a turn away and back | not logged | not logged | 3 835 |
+| the case, fixed, run 1 | observed: 7 asked, 7 trees, 4.3 s | 2 086 | 2 784, 3 412, 3 761, 3 761, 3 761, 3 761, 3 761 | 3 761 |
+| the case, fixed, run 2 | observed: 7 asked, 7 trees, 12.1 s (none in at open) | 1 728 | 2 386, 3 002, 3 516, 3 569, 3 601, 3 712, 3 712 | 3 712 |
+| the case, final (after the review's minors), run 3 | observed: 7 asked, 7 trees, 3.3 s (none in at open) | 1 649 | 2 315, 3 001, 3 566, 3 600, 3 693, 3 799, 3 799 | 3 799 |
+
+All three fixed runs printed 7 997 sections, each once and in order, at 56 309, 53 687 (five times) and 43 149 elements. Their pages were
+525, 501 (five times) and 402. No print had a plain part, seven views were added and seven removed, and the test process sat at 264 to
+275 MiB. Run 3 logs each print's time, `page.pdf()` with its media switches: 1 965, 2 214, 2 614, 2 400, 2 289, 2 464 and 1 955 ms.
+
+The fix removes the preparation's churn: its high-water is 1 649 to 2 086 MiB against 2 091 to 2 292. The peak falls only 36 to 123 MiB
+on this box (3 712 to 3 799 against 3 835), because the growth over back-to-back prints is the prints' own. Whether the hosted run now passes is open: the coordinator
+dispatches it, and if it is still red the case is not weakened.
+
+**The lab, fixed, run once.** Seven rows, every one `aligned`: elements 56 309, 53 687 (five times) and 43 149; pages 525, 501 (five
+times) and 402; sections 1 to 1 224, then 1 167 a part, then 938. Prepared in 4.5 s. Browser RSS: 1 206 at open, 2 027 prepared. Peak so
+far after each print: 2 477, 2 477, 2 891, 2 946, 3 070, 3 276, 3 276. The uncollected heap after each print ran from 165 to 343 MiB. The
+first table's 2 405 MiB was taken with a collection after every print.
+
+### Review of the round
+
+One Opus call over the round's uncommitted diff, read-only. It read every changed file's diff, the surrounding code of each, the
+hook, the preparation, the mount and the view. Its context said effort 15, though high was asked.
+- **No critical finding.**
+- **One important finding, I1, which is the coordinator's:** on the round's own numbers the hosted run will most likely stay red,
+  since the hosted runner read about 1.1 GiB above the fleet box and the fix saves about 0.1 GiB. The brief's rule stands: if it is
+  red, the case is not weakened, and the result is mailed.
+- **Four minor findings, all taken:**
+  - M1: the wait now requires exactly one print job a part and one tree each, and refuses more jobs than parts (a preparation that
+    started again). The case asserts the counts.
+  - M2: a worker ended under a print job, the runner's answer to a part let go at its wait, fails the wait at once with its cause.
+  - M3: D-9163 and Results name the 1.3 to 1.7 s as the lab's timing; the case now logs its own.
+  - M4: the observer installs in the top frame only.
+- **Nits:** the element count in each print's record uses `getElementsByTagName` (taken). The two-frame wait is a heuristic, which the
+  plain-part assertion backstops (recorded).
+
+Row W68-FR1a and the lab run were measured before the minors were taken. The final code's case is run 3 above.
+
+### Guards (each made with the Edit tool, run alone, reverted)
+
+| Row | Mutation | Red case |
+|---|---|---|
+| W68-FR1a | the by-part case prints without waiting for its parts (`waitAllPrepared` taken out) | `PRINT-L-3.4MiB-BY-PART` (`every print is of a prepared tree: …: expected [ 6, +0, +0, +0, +0, +0, +0 ] to deeply equal [ +0, … ]`: the first print held part 1 and six parts plain, 5 047 pages; no tree in at open) |
+| W68-FR1b | the run's total compared one byte loose (`> PRINT_FIGURES_TOTAL_MAX_BYTES + 1`) | `print figures: 16777215 and 16777216 bytes in all accepted, one byte more refused before decode` (the 33-byte seventeenth taken) |
+
+### Slips of the round
+
+- I kept a copy of the diagnostic file with a shell copy into the session temp root before removing it from the tree: a shell copy of
+  source, against the house rule.
+- I built one draft of the diagnosis mail's envelope with a redirect into the temp root, then discarded it. Nothing tracked was touched
+  by either.
+- I made the round's four plan hunks before sending their peer packet to the wave that claims the plan (run 4288). The packet went
+  before any commit, and that wave agreed to all four.
+
+### The gate of the round
+
+On the round's final code, each check through the test wrapper, one command a run, in the foreground. This time the slice killed none.
+- **The pwa jsdom suite whole**, four shards with two workers: 178, 178, 178 and 177 files green (6 904 and 2 skipped; 6 592; 4 682,
+  with the suite's type tests and no type errors; 5 620). The built-worker file and the markup census ran in the shards.
+- **Compile checks:** the pwa typecheck, clean (its project includes the browser files), and the ui typecheck, clean.
+- **Browser files, one group per run:**
+  - `docs-print`: trigger, PR1 and PR2, the two leaves, drawn figures and print media, 5; the capped 3.4 MiB print, 1; just under and
+    just over the ceiling, 2; the four head widths, 4; `PRINT-L-3.4MiB-BY-PART`, three runs (the table above); the lab `PRINT-PARTS`
+    once with `CCRC_MEASURE=1`.
+  - `docs-print-figures` (its lab skipped), 1; `reader-frame`, 61.
+- **The server's guards:**
+  - the rings and single-definition files, 64 (1 827 cases);
+  - the census files, 28 (785 cases, 1 skipped);
+  - the anchors, citations, deviation-refs, ledger-guard, docs-parity, docs-shared, private-names and topology-clean files, 8 (567).
+- **The merge probe** of the committed tip against `origin/main` at `70ba678b7c`: clean (exit 0).
+- **Not run here, and why:** a hosted run (the coordinator dispatches it). Firefox, Safari and the phones, as before.

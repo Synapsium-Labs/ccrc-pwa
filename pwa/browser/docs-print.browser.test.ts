@@ -22,7 +22,9 @@
 // Which print trigger Chromium fires: `page.pdf()` fires `beforeprint` and then `afterprint` on the page itself (measured by the
 // `trigger` case below), so the cases need no synthetic event for the print; the ONE synthetic dispatch is `waitPrepared`'s probe
 // of whether the worker has finished the tree (the hook shows no state of its own), which mounts and empties the view through
-// the hook's own listeners. `window.print` is stubbed only where a case taps the Print row, because a headless Chromium's
+// the hook's own listeners. The part-by-part case and its lab (`PRINT-L-3.4MiB-BY-PART`, `PRINT-PARTS`) use no probe: over the
+// ceiling a probe's `afterprint` moves the print cursor and each probe mounts a part, so they read readiness from the worker's own
+// answers instead (`observePrintPrep`, `waitAllPrepared`; review 4301 F1). `window.print` is stubbed only where a case taps the Print row, because a headless Chromium's
 // `window.print()` has no dialog to answer.
 //
 // The PDF's text is read with pdfjs-dist's legacy build in this node process. Chromium only on this box (`resolveChrome`).
@@ -243,8 +245,9 @@ type Leaf = 'markdown' | 'text' | 'image' | 'ranged';
 
 /** Opens `name` and waits until its body is up: the reader's frame ready (never the plain-view fallback, retried once as the
  *  other Docs rows do, D-7958), the text drawn, or the image loaded; then until the Print row is drawn and not waiting. */
-async function openLeaf(view: View, files: readonly Spec[], name: string, leaf: Leaf, using: Browser = browser!): Promise<OpenedApp> {
+async function openLeaf(view: View, files: readonly Spec[], name: string, leaf: Leaf, using: Browser = browser!, before?: (app: OpenedApp) => Promise<void>): Promise<OpenedApp> {
   const app = await openView(view, files, using);
+  if (before !== undefined) await before(app);
   const url = `${server!.origin}/docs/${PROJECT}/${SECTION}/${name}`;
   const up = async (): Promise<unknown> => {
     await app.page.goto(url, { waitUntil: 'load' });
@@ -321,6 +324,101 @@ async function waitPrepared(page: Page, ms = 90_000): Promise<number> {
     await page.waitForTimeout(250);
   }
 }
+
+/** What `observePrintPrep` counts in the page: the print jobs the console posted to its worker (`kind: 'render'`, `print: true`), the
+ *  answers to them that carried a print tree and those that did not, and the print views mounted and removed in the document. */
+interface PrepLog { readonly asked: number; readonly trees: number; readonly other: number; readonly terminated: number; readonly added: number; readonly removed: number }
+
+/** Installed before the page loads (review 4301 F1, X2 P5.5 fix round 1), as an observer only: it wraps the page's `Worker` so every
+ *  print job the console posts, and the worker's answer to it, is counted, and watches the document for print views (`.docs-print-view`)
+ *  added and removed. It fires no print event, mounts nothing and moves no cursor: the hook prepares every part by itself once the cut
+ *  is whole, and this reads that exchange as it happens. Test code, in the page's top frame only (an init script runs in every frame;
+ *  the reader's own frame posts no print job), with no production listener or channel. A worker terminated under a job (the runner's
+ *  answer to a part let go at its wait) is counted too, so the wait fails at once with its cause. */
+function observePrintPrep(): void {
+  if (window !== window.top) return;
+  const log = { asked: 0, trees: 0, other: 0, terminated: 0, added: 0, removed: 0 };
+  (window as unknown as { __prep: typeof log }).__prep = log;
+  const Base = window.Worker;
+  window.Worker = class extends Base {
+    constructor(url: string | URL, options?: WorkerOptions) {
+      super(url, options);
+      const asked = new Set<unknown>();
+      const post = this.postMessage.bind(this) as (m: unknown, t?: unknown) => void;
+      this.postMessage = ((m: unknown, t?: unknown): void => {
+        const job = m as { id?: unknown; kind?: unknown; print?: unknown } | null;
+        if (job !== null && typeof job === 'object' && job.kind === 'render' && job.print === true) { asked.add(job.id); log.asked += 1; }
+        post(m, t);
+      }) as Worker['postMessage'];
+      const end = this.terminate.bind(this);
+      this.terminate = (): void => { if (asked.size > 0) log.terminated += 1; end(); };
+      this.addEventListener('message', (e: MessageEvent) => {
+        const r = e.data as { id?: unknown; outcome?: { kind?: unknown; printTree?: unknown } } | null;
+        if (r === null || typeof r !== 'object' || !asked.has(r.id)) return;
+        asked.delete(r.id);
+        if (r.outcome?.kind === 'rendered' && r.outcome.printTree !== undefined) log.trees += 1;
+        else log.other += 1;
+      });
+    }
+  };
+  const isView = (n: Node): boolean => n instanceof HTMLElement && n.classList.contains('docs-print-view');
+  new MutationObserver((records) => {
+    for (const r of records) {
+      for (const n of r.addedNodes) if (isView(n)) log.added += 1;
+      for (const n of r.removedNodes) if (isView(n)) log.removed += 1;
+    }
+  }).observe(document, { childList: true, subtree: true });
+}
+
+const installPrepObserver = async (app: OpenedApp): Promise<void> => { await app.ctx.addInitScript(observePrintPrep); };
+const prepLog = async (page: Page): Promise<PrepLog> => page.evaluate(() => ({ ...(window as unknown as { __prep: PrepLog }).__prep }));
+
+/** Waits, by reading only, until the worker has answered a print tree for every one of the document's `parts`, then for two frames, so
+ *  the hook's state holds them. Refuses at once an answer that carried no tree (a part not prepared), a worker terminated under a print
+ *  job (a part let go at its wait), and more jobs asked than parts (a preparation that started again, whose earlier answers would count
+ *  for slots it emptied); and at `ms`. */
+async function waitAllPrepared(page: Page, parts: number, ms: number): Promise<{ readonly ms: number; readonly log: PrepLog }> {
+  const t0 = Date.now();
+  for (;;) {
+    const log = await prepLog(page);
+    if (log.other > 0) throw new Error(`a part's print job answered without a tree: ${JSON.stringify(log)}`);
+    if (log.terminated > 0) throw new Error(`the worker was ended under a print job (a part let go at its wait): ${JSON.stringify(log)}`);
+    if (log.asked > parts) throw new Error(`more print jobs than parts (the preparation started again): ${JSON.stringify(log)}`);
+    if (log.trees === parts && log.asked === parts) {
+      await page.evaluate(() => new Promise<void>((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r())); }));
+      return { ms: Date.now() - t0, log: await prepLog(page) };
+    }
+    if (Date.now() - t0 > ms) throw new Error(`${parts} parts were not prepared within ${ms} ms: ${JSON.stringify(log)}`);
+    await page.waitForTimeout(250);
+  }
+}
+
+/** The parts of a document read in parts, from the part bar ("Part k of n"). */
+async function partsOf(page: Page): Promise<number> {
+  await page.waitForFunction(() => /of\s+\d+/.test(document.querySelector('.docs-part-at')?.textContent ?? ''), undefined, { timeout: 120_000, polling: 100 });
+  return Number(/of\s+(\d+)/.exec(await page.evaluate(() => document.querySelector('.docs-part-at')?.textContent ?? ''))?.[1] ?? '0');
+}
+
+/** What each real print held, recorded by a `beforeprint` listener the test adds after the hook's (so it runs once the view is in): the
+ *  view's sentence, its sections' numbers, its elements, and its plain lines (a part not prepared, or the preparing line). */
+interface PrintRecord { readonly notice: string; readonly sections: number[]; readonly elements: number; readonly plain: number }
+async function recordPrints(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __prints: PrintRecord[] };
+    w.__prints = [];
+    window.addEventListener('beforeprint', () => {
+      const view = document.querySelector('.docs-print-root > .docs-print-view');
+      w.__prints.push({
+        notice: view?.querySelector(':scope > p.docs-print-notice')?.textContent ?? '',
+        sections: [...(view?.querySelectorAll('h2') ?? [])].flatMap((h) => { const m = /Section (\d+)/.exec(h.textContent ?? ''); return m === null ? [] : [Number(m[1])]; }),
+        elements: document.querySelector('.docs-print-root')?.getElementsByTagName('*').length ?? 0,
+        plain: view?.querySelectorAll('.docs-print-note, .docs-print-line').length ?? 0,
+      });
+    });
+  });
+}
+const printsOf = async (page: Page): Promise<PrintRecord[]> => page.evaluate(() => (window as unknown as { __prints: PrintRecord[] }).__prints);
+const nodeRssMiB = (): number => Math.round(process.memoryUsage().rss / 1048576);
 
 /** Counts what the page's own print path fires, over one `page.pdf()`. */
 async function countPrintEvents(page: Page): Promise<void> {
@@ -675,8 +773,11 @@ describe('Print in a real Chromium (X2 P6.1 Step 1, browser leg)', () => {
   }, 600_000);
 
   // Part by part (D-9163 as X2 P5.5 amended it): over the ceiling every part still prints, one part a print. Seven `page.pdf()` calls on
-  // the 3.4 MiB fixture, the page never turned: each print holds the next part, every section of the document is in exactly one of
-  // the seven PDFs, in order, and the browser's resident peak over all seven stays far under the slice's 6 GiB.
+  // the 3.4 MiB fixture, one after the other with nothing between them, the page never turned: each print holds the next part, every
+  // section of the document is in exactly one of the seven PDFs, in order, and the browser's resident peak (every process of this
+  // test's browser, summed from `ps`) stays under 4 GiB. Readiness is read, never made (review 4301 F1): the worker's own print-tree
+  // answers for all seven parts, counted by `observePrintPrep`, with no print event fired, no view mounted and no cursor moved before the
+  // first real print; the per-print records show no part printed plain, so readiness is not papered over.
   it('PRINT-L-3.4MiB-BY-PART: the 3.4 MiB fixture prints every part, one part a print', async () => {
     const marker = `printbypart-${process.pid}-${Date.now()}`;
     const own = await chromium.launch({ executablePath: resolveChrome(), headless: true, args: ['--enable-precise-memory-info', `--ccrc-print-lab=${marker}`] });
@@ -684,39 +785,49 @@ describe('Print in a real Chromium (X2 P6.1 Step 1, browser leg)', () => {
     const total = (LAB_TEXT.match(/^## Section \d+$/gm) ?? []).length;
     try {
       const name = 'by-part.md';
-      const app = await openLeaf(PHONE, [{ name, kind: 'markdown', text: LAB_TEXT }], name, 'ranged', own);
+      const app = await openLeaf(PHONE, [{ name, kind: 'markdown', text: LAB_TEXT }], name, 'ranged', own, installPrepObserver);
       try {
         const { page } = app;
-        await waitPrepared(page, 300_000);
-        // The prepare probe printed nothing (its beforeprint mounted part 1 and its afterprint moved the next print on): start again
-        // from the part on screen by turning the page and back.
-        await page.locator('.docs-part-next').first().click();
-        await page.locator('.docs-part-prev').first().click();
-        await page.waitForFunction(() => (document.querySelector('.docs-part-at')?.textContent ?? '').startsWith('Part 1 '), undefined, { timeout: 60_000 });
-        // What each print holds, read from the print view as `page.pdf()`'s own `beforeprint` mounts it: a listener the test adds after
-        // the hook's (so it runs once the view is in), recording the view's sentence and its sections' numbers. The PDFs are counted by
-        // their pages only (reading seven 500-page PDFs' text in this process is what the slice's cap kills).
-        await page.evaluate(() => {
-          const w = window as unknown as { __prints: { notice: string; sections: number[] }[] };
-          w.__prints = [];
-          window.addEventListener('beforeprint', () => {
-            const view = document.querySelector('.docs-print-root > .docs-print-view');
-            w.__prints.push({
-              notice: view?.querySelector(':scope > p.docs-print-notice')?.textContent ?? '',
-              sections: [...(view?.querySelectorAll('h2') ?? [])].flatMap((h) => { const m = /Section (\d+)/.exec(h.textContent ?? ''); return m === null ? [] : [Number(m[1])]; }),
-            });
-          });
-        });
+        const initialMiB = await watch.now();
+        const parts = await partsOf(page);
+        expect(parts, 'the fixture is read in seven parts').toBe(7);
+        const atOpen = await prepLog(page);
+        const ready = await waitAllPrepared(page, parts, 300_000);
+        expect({ asked: ready.log.asked, trees: ready.log.trees }, 'one print job a part, each answered with its tree').toEqual({ asked: parts, trees: parts });
+        const preparedMiB = await watch.now();
+        const preparePeakMiB = watch.peak();
+        expect(ready.log.added, 'no print view was mounted before the first print').toBe(0);
+        expect(await page.evaluate(() => (document.querySelector('.docs-part-at')?.textContent ?? '').startsWith('Part 1 ')), 'part 1 on screen').toBe(true);
+        // The PDFs are counted by their pages only (reading seven 500-page PDFs' text in this process is what the slice's cap kills).
+        await recordPrints(page);
         const pages: number[] = [];
-        for (let k = 1; k <= 7; k += 1) pages.push(await pageCount(await printPdf(page)));
-        const prints = await page.evaluate(() => (window as unknown as { __prints: { notice: string; sections: number[] }[] }).__prints);
-        const line = `PRINT-L-3.4MiB-BY-PART ${JSON.stringify({ pages, parts: prints.map((p) => [p.sections[0], p.sections.at(-1), p.sections.length]), totalSections: total, rssPeakMiB: watch.peak() })}`;
+        const peakAfter: number[] = [];
+        const printMs: number[] = [];
+        for (let k = 1; k <= 7; k += 1) {
+          const t = Date.now();
+          const pdf = await printPdf(page);
+          printMs.push(Date.now() - t);
+          pages.push(await pageCount(pdf));
+          peakAfter.push(watch.peak());
+        }
+        const prints = await printsOf(page);
+        const after = await prepLog(page);
+        const line = `PRINT-L-3.4MiB-BY-PART ${JSON.stringify({
+          browser: own.version(), pages, printMs, parts: prints.map((p) => [p.sections[0], p.sections.at(-1), p.sections.length]),
+          elements: prints.map((p) => p.elements), plain: prints.map((p) => p.plain), totalSections: total,
+          prep: { treesWhenOpened: atOpen.trees, ms: ready.ms, asked: ready.log.asked, trees: ready.log.trees }, views: { added: after.added, removed: after.removed },
+          browserRssMiB: { initial: initialMiB, prepared: preparedMiB, preparePeak: preparePeakMiB, peakAfterEachPrint: peakAfter },
+          rssPeakMiB: watch.peak(), nodeRssMiB: nodeRssMiB(),
+        })}`;
         console.log(line);
         const out = process.env['CCRC_LAB_OUT'];
         if (out !== undefined && out !== '') appendFileSync(out, line + '\n');
+        expect(prints.map((p) => p.plain), 'every print is of a prepared tree: no part printed plain, no preparing line').toEqual([0, 0, 0, 0, 0, 0, 0]);
         expect(prints.map((p) => p.notice), 'each print says which part it is').toEqual([1, 2, 3, 4, 5, 6, 7].map((k) => printByPart(k, 7)));
         expect(prints.flatMap((p) => p.sections), 'every section, in order, each in exactly one print').toEqual(Array.from({ length: total }, (_, i) => i + 1));
         for (const n of pages) expect(n, 'each print is a document of its own pages').toBeGreaterThan(100);
+        expect({ added: after.added, removed: after.removed }, 'one view a print, each emptied after it').toEqual({ added: 7, removed: 7 });
+        expect(await page.evaluate(() => document.querySelector('.docs-print-root')?.childElementCount ?? -1), 'the print root is empty after the last print').toBe(0);
         expect(watch.peak(), 'the browser\'s resident peak over the seven prints').toBeLessThan(4096);
       } finally {
         await app.ctx.close().catch(() => undefined);
@@ -866,10 +977,13 @@ describe.runIf(MEASURE)('measurement: the whole print by size (CCRC_MEASURE=1; o
     console.log(`PRINT-MEASURE ${JSON.stringify(line)}`);
   }, 900_000);
 
-  // Part by part (X2 P5.5, part 4; D-9163 left it to P5.5): the 3.4 MiB fixture in one browser, every part's tree prepared (as the
-  // print path prepares them), then each part brought on screen in turn and printed alone with `page.pdf()` (over the ceiling, the
-  // view mounts the part on screen): per part its time, pages, elements, the page's heap after a collection, and the browser's resident
-  // peak over that part's print. The first line is the page with every tree prepared and nothing mounted.
+  // Part by part, the lab's arrangement (X2 P5.5, part 4; D-9163 left it to P5.5): the 3.4 MiB fixture in one browser, every part's tree
+  // prepared by the hook itself (read, never made: `observePrintPrep` and `waitAllPrepared`, no print event before the first real print),
+  // then each part brought on screen in turn and printed alone with `page.pdf()` (over the ceiling, the view mounts the part on screen).
+  // What each print held is read inside that print's own `beforeprint` (`recordPrints`), so a row's elements, index and pages are of the
+  // same print; `aligned` says the record is the k-th, names part k, and is no part printed plain. No collection is forced (the heap is
+  // read as it stands; review 4301 F2: the first table's figures were taken with a collection after every print). The first line is the
+  // page with every tree prepared and nothing mounted.
   it('PRINT-PARTS: the 3.4 MiB fixture printed one part at a time', async () => {
     const out = process.env['CCRC_LAB_OUT'];
     const say = (s: string): void => { console.log(s); if (out !== undefined && out !== '') appendFileSync(out, s + '\n'); };
@@ -879,21 +993,16 @@ describe.runIf(MEASURE)('measurement: the whole print by size (CCRC_MEASURE=1; o
     try {
       const name = 'measure-parts.md';
       const t0 = Date.now();
-      const app = await openLeaf(PHONE, [{ name, kind: 'markdown', text: LAB_TEXT }], name, 'ranged', own);
+      const app = await openLeaf(PHONE, [{ name, kind: 'markdown', text: LAB_TEXT }], name, 'ranged', own, installPrepObserver);
       try {
         const { page } = app;
-        const cdp = await app.ctx.newCDPSession(page);
-        const heap = async (): Promise<number> => {
-          await cdp.send('HeapProfiler.collectGarbage');
-          return page.evaluate(() => (performance as unknown as { memory: { usedJSHeapSize: number } }).memory.usedJSHeapSize);
-        };
+        const heap = async (): Promise<number> => page.evaluate(() => (performance as unknown as { memory: { usedJSHeapSize: number } }).memory.usedJSHeapSize);
         const heapOpen = await heap();
-        const preparedMs = await waitPrepared(page, 300_000);
-        // Every part prepared: the view holds the part on screen; the trees of all of them are held by the hook.
-        const at = async (): Promise<string> => page.evaluate(() => document.querySelector('.docs-part-at')?.textContent ?? '');
-        const shownAt = await at();
-        const total = Number(/of\s+(\d+)/.exec(shownAt)?.[1] ?? '0');
-        say(`PRINT-PARTS ${JSON.stringify({ phase: 'prepared', bytes: LAB_BYTES, parts: total, openToPreparedMs: Date.now() - t0, preparedMs, heapMiB: { open: mib(heapOpen), prepared: mib(await heap()) }, browserRssMiB: await watch.now() })}`);
+        const initialMiB = await watch.now();
+        const total = await partsOf(page);
+        const ready = await waitAllPrepared(page, total, 300_000);
+        say(`PRINT-PARTS ${JSON.stringify({ phase: 'prepared', browser: own.version(), bytes: LAB_BYTES, parts: total, openToPreparedMs: Date.now() - t0, preparedMs: ready.ms, prep: ready.log, heapMiB: { open: mib(heapOpen), prepared: mib(await heap()) }, browserRssMiB: { initial: initialMiB, prepared: await watch.now(), preparePeak: watch.peak() } })}`);
+        await recordPrints(page);
         for (let k = 1; k <= total; k += 1) {
           if (k > 1) {
             await page.locator('.docs-part-next').first().click();
@@ -902,19 +1011,18 @@ describe.runIf(MEASURE)('measurement: the whole print by size (CCRC_MEASURE=1; o
           await watch.now();
           const before = watch.peak();
           const s = Date.now();
-          const elements = await page.evaluate(() => {
-            window.dispatchEvent(new Event('beforeprint'));
-            const n = document.querySelectorAll('.docs-print-root *').length;
-            window.dispatchEvent(new Event('afterprint'));
-            return n;
-          });
-          let line: Record<string, unknown> = { phase: 'part', k, of: total, elements };
+          let line: Record<string, unknown> = { phase: 'part', k, of: total };
           try {
             const pdf = await Promise.race([
               page.pdf(),
               new Promise<never>((_, rej) => { setTimeout(() => { rej(new Error('page.pdf() did not resolve within 300 s')); }, 300_000); }),
             ]);
-            line = { ...line, pdfMs: Date.now() - s, pdfPages: await pageCount(pdf).catch(() => -1), pdfBytes: pdf.length };
+            const pdfMs = Date.now() - s;
+            const prints = await printsOf(page);
+            const rec = prints.at(-1);
+            line = { ...line, elements: rec?.elements ?? -1, sections: rec === undefined ? null : [rec.sections[0], rec.sections.at(-1), rec.sections.length],
+              aligned: prints.length === k && rec !== undefined && rec.notice === printByPart(k, total) && rec.plain === 0,
+              pdfMs, pdfPages: await pageCount(pdf).catch(() => -1), pdfBytes: pdf.length };
           } catch (err) {
             line = { ...line, error: (err as Error).message };
           }

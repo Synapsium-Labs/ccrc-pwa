@@ -137,7 +137,8 @@ export function printPlanFor(source: PrintSource | null, prepared: Prepared, nex
 /** Every part, in one print, when the whole print is at most `PRINT_WHOLE_MAX_ELEMENTS` elements (PL3); above it ONE part a print (D-9163
  *  as X2 P5.5 amended it): `next`, the part the last print said comes next, or else the part on screen (`source.at`), with the
  *  sentence that says which and what the next print holds, decided here before anything mounts. A source with one part has no part to
- *  choose. */
+ *  choose, so it is never held to the ceiling: one part, a one-part Markdown text or any part printed alone, is bounded by the render
+ *  gate and the HTML cap its render ran under, not by this count (review 4301 A2). */
 function withinCeiling(source: PrintSource, parts: readonly PrintPart[], next: number | null): PrintPlan {
   if ((source.kind === 'markdown-parts' || source.kind === 'text') && parts.length > 1 && printElementCount(parts) > PRINT_WHOLE_MAX_ELEMENTS) {
     const n = parts.length;

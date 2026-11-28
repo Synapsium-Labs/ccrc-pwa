@@ -46,8 +46,11 @@
 //      Print mode writes no `start` (D-9186), so a list the document numbers from 3, or that resumes after a code block, would print
 //      from 1. Given the source the render was made from (`o.source`, the render job's own text), an `ol` with no `start` takes the
 //      number its first line states (the line its `data-line` names, read after any quote marks and indentation: digits, then `.` or
-//      `)`); a line that states none, or 1, leaves it as print mode wrote it. A list whose first item shares a line with its parent's
-//      marker (`- 3. x`) states none that this reads, and prints from 1.
+//      `)`); a line that states none, or 1, leaves it as print mode wrote it. A nested list whose first item shares a line with its
+//      parent's item shares that `data-line`, so it reads the FIRST marker on the line: under a bullet (`- 3. x`) or a `1.` it reads
+//      none and prints from 1; under another number (`2. 3. x`, `2. > 3. x`) it takes the parent's number, 2, not its own. Lines are
+//      split at `\n` only, where markdown-it also ends one at a lone `\r`, so in a source with lone `\r` line ends the line read may not
+//      be the list's (review 4301 A1).
 //   3. The spec keeps the text of any dropped element. This is stricter for `script`, `style`, `template`, `noscript`, `iframe`,
 //      `object` and `embed`: their whole subtree is dropped, text included, because the text of those is code, not prose.
 //   4. Table alignment arrives from the library as `style="text-align:center"`; `style` is never kept, so an alignment that is

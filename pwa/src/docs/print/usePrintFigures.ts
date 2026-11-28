@@ -13,7 +13,9 @@
 // never hold more than one figure), in the order they came. The newest copy of an index wins by arrival: a check whose copy was
 // replaced before it finished is dropped, and the index counts as come back only for its newest copy. A picture that passes becomes a
 // `blob:` URL of the re-encoded bytes, kept under its index; the URL it replaced is revoked at the next ask (or when the body goes),
-// never at once, since a print view mounted now may still be loading it. A figure of an earlier ask's run, still on its way, is dropped.
+// never at once, since a print view mounted now may still be loading it. A check already queued from an earlier ask's run is dropped
+// at a new ask; a figure that ARRIVES after a new ask carries no run of its own (`{i, n, png}`), so it is taken into the new run: for
+// one text, that is the same figure of the same index (review 4301 A4).
 // The run is `settled` once each of its `n` figures has come back checked (a picture or a refusal), or when no run was asked.
 // `key` names what the figures are of (the body's text): when it changes, every picture is dropped and revoked, so a picture of
 // another text never prints.
