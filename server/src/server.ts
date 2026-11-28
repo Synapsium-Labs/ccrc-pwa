@@ -73,10 +73,13 @@ import { MAIL_TOKEN_HEADER, checkMailToken } from './coord/token.js';
 import { registerCoordRoutes, sendCloseOutcome, type OperatorDoorWiring } from './coord/routes.js';
 import { registerLedgerOperatorRoutes, waitingViewOf } from './coord/ledgersRoutes.js';
 import { registerDecisionModelRoutes } from './coord/decisionModelRoutes.js';
+import { registerLabelCardRoutes } from './coord/labelCardRoutes.js';
+import { labelCardStoreOf } from './coord/labelQueueStore.js';
 import { registerNameListRoutes } from './operatorModel/nameListRoutes.js';
 import { promptTargetVerdict, type PromptTargetVerdict } from './operatorModel/messages.js';
 import { NO_DESIGNATION, promptRecheck, recordOperatorPrompt } from './operatorModel/promptRecord.js';
 import { moveOperatorMessage } from './operatorModel/messageLine.js';
+import { insertReplyResponse, replyResponsesFor } from './coord/responsesStore.js';
 import { readOperatorSecretMeta } from './coord/ledgersSecrets.js';
 import { coordinatorPresenceIn, type WaitingView } from '../../shared/ledgers.js';
 import { attributionVerdict } from './coord/attribution.js';
@@ -342,6 +345,8 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/overlord/board',
   // The chat's thread and an earlier generation's page (W1 chat): the operator's words, and the Overlord's text from its transcript.
   '/api/overlord/chat', '/api/overlord/chat/earlier',
+  // The label cards (Overlord W2 label queue): a card may carry the operator's own cited words and a mail body a session wrote.
+  '/api/labels',
   // The operator's read of the invariant monitor (sequence C): findings' messages and unmeasured reasons carry composed text, a
   // producer's error detail among it, as the ladder's and the readiness word's `why` do.
   '/api/overlord/invariants',
@@ -2429,6 +2434,10 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
       // The pick-up's move and its sequence line, in one synchronous segment (call 1218).
       pickUp: (m, at) => deps.operatorModel === undefined ? { ok: false, error: 'not-open', detail: 'no private store' }
         : moveOperatorMessage({ store: deps.operatorModel, coordDb: deps.coord?.db, warn: (l) => { console.warn(l); } }, m, 'pick-up', 'hook', at) },
+    // The reply report (Overlord W1 chat, PR B): the record in the private store, then its response row in coord.db.
+    replies: { designation: () => deps.coord?.designationRead() ?? { kind: 'unmeasured', why: 'no coordination store' }, mask: (t) => (deps.masker ?? SHAPE_ONLY_MASKER).maskText(t),
+      record: (r) => deps.operatorModel?.recordReply(r) ?? { ok: false, error: 'not-open', detail: 'no private store' },
+      respond: (rid, at) => (deps.coord === undefined || deps.responseStamp === undefined ? { inserted: false } : insertReplyResponse(deps.coord.db, rid, deps.responseStamp(), at)) },
     attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'fromUuid'),
     attributeReader: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
     // The card's registry reads (the row's child mark, or that the registry could not say; its incarnation) and declared
@@ -2573,6 +2582,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     chat: { readRunner, messages: deps.operatorModel,
       generationsOf: (i) => (deps.coord === undefined ? { ok: false, detail: 'no coordination store' } : generationsOf(deps.coord.db, i)),
       readinessChanges: (s, u) => deps.coord?.readinessChanges(s, u) ?? { ok: false, detail: 'no coordination store' },
+      replyResponses: (ids) => (deps.coord === undefined ? { ok: false, detail: 'no coordination store' } : replyResponsesFor(deps.coord.db, ids)),
       links: () => (deps.fleetState === undefined ? [] : [deps.fleetState]), io: deps.io },
     invariants: deps.invariantMonitor === undefined || deps.coord === undefined ? undefined : invariantsReadOver(deps.invariantMonitor, deps.coord.db),
     // Read at call time, as the continuity routes read `deps.time`: a test server may hand none.
@@ -2998,6 +3008,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   });
 
   registerNameListRoutes(app, { store: () => deps.operatorModel, ccrcDir: deps.cfg.ccrcDir, gate: accountGate, identity, time: deps.time, registerSecret: (l, v, o) => deps.masker?.ingestSecret(l, v, o) ?? 'unregistered' });
+  registerLabelCardRoutes(app, { gate: accountGate, store: () => (deps.coord ? labelCardStoreOf(deps.coord.db) : undefined),
+    messages: () => deps.operatorModel, mail: () => deps.coord, now: () => deps.time.clock.wall() });
   registerDecisionModelRoutes(app, {
     store: () => deps.decisions?.store, ccrcDir: deps.cfg.ccrcDir, gate: accountGate, time: deps.time, notice,
     actorOf: consoleActor,

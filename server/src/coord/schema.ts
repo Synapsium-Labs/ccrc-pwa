@@ -4867,15 +4867,54 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 137: user_version 136 -> 137 ──────────────────────────────────────────
+  // The label queue (Overlord W2, plan `w2-label-queue.md` Task 3; spec §3.7 H6): `label_cards`, the states the weekly lane
+  // picked for the operator, one card per state at a revision (`UNIQUE`); `decision_labels`, the operator's card labels, keyed
+  // by state and never by host or model (LQ7). Ids, words and hashes only, never text. Writers in `labelQueueStore.ts` alone:
+  // `pickLabelCardsInTx` inserts cards, `closeLabelCardInTx` closes one and writes its label. NEW TABLES only: an older build
+  // takes rule 3 and never names them. The slot is the next free one by position on `main` at this branch's last merge of it
+  // (135 and 136 were taken first, by the request record and the act rows). RE-MEASURE the slot before merge (it must print
+  // 136 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE label_cards (id INTEGER PRIMARY KEY, week TEXT NOT NULL, row TEXT NOT NULL, revision TEXT NOT NULL,
+    stateHash TEXT NOT NULL, recordId INTEGER NOT NULL, pickedAt INTEGER NOT NULL, closedAt INTEGER, closedBy TEXT,
+    outcome TEXT CHECK (outcome IN ('labelled', 'not-sure')), UNIQUE (row, revision, stateHash));
+  CREATE TABLE decision_labels (id INTEGER PRIMARY KEY, row TEXT NOT NULL, revision TEXT NOT NULL, stateHash TEXT NOT NULL,
+    label TEXT NOT NULL, source TEXT NOT NULL, cardId INTEGER, actor TEXT NOT NULL, at INTEGER NOT NULL,
+    UNIQUE (row, revision, stateHash, source));
+  `,
+
+  // ── 138: user_version 137 -> 138 ──────────────────────────────────────────
+  // The Overlord's request ids (spec §5.5, H22; plan `docs/superpowers/plans/2026-11-16-overlord-w2/w2-request-ids.md` Task
+  // A1): `runs.requestId`, `mail.requestId` and `programme_modifications.requestId`, the request a run, a mail or a goals
+  // change was made for, and `runs_request` for the reads of a request's runs (`CoordStore.runsForRequest`). ONE writer per
+  // column, each in the insert it already makes: `openRun`, `insertMail` and `addModification`. NULL = names no request,
+  // which is every row written before this entry and every row an older client writes.
+  //
+  // THREE NULLABLE COLUMNS ON EXISTING TABLES AND ONE PARTIAL INDEX, nothing else (entry 65's shape): an older build opening
+  // a file at this entry's version takes rule 3 (it warns, reads as-is and migrates nothing); its INSERTs name their columns
+  // and never these, so a row it writes names no request. The slot is the next free one by position on `main` at this
+  // branch's last merge of it (135, 136 and 137 were taken first, by the request record, the act rows and the label queue).
+  // RE-MEASURE the slot before the PR and before merge (it must print 137 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE runs ADD COLUMN requestId INTEGER REFERENCES overlord_requests(id);
+  ALTER TABLE mail ADD COLUMN requestId INTEGER REFERENCES overlord_requests(id);
+  ALTER TABLE programme_modifications ADD COLUMN requestId INTEGER REFERENCES overlord_requests(id);
+  CREATE INDEX runs_request ON runs(requestId) WHERE requestId IS NOT NULL;
+  `,
+
+  // ── 139: user_version 138 -> 139 ──────────────────────────────────────────
   // The Overlord act journal's two tables (spec §7.6 H27; plan `docs/superpowers/plans/2026-11-16-overlord-w2/w2-act-journal.md`
   // Tasks A2 and A3): `overlord_act_journal_head`, the singleton head row of `~/.ccrc/overlord-acts.jsonl` (the sequence, journal
   // id and digest of the last record whose act row committed, and the request floor only Confirm's adopt writes, act journal B),
   // whose one writer in PR A is `coord/overlordActJournal.ts`'s append step; and `overlord_act_heads`, one signed (or unsigned,
   // with its word) head a day, whose one writer is `coord/overlordActHeadStore.ts#recordActHeadInTx`. Neither holds a word of the
   // operator's. NEW TABLES only: an older build takes rule 3 and never names them. The slot is the next free one by position on
-  // `main` when this was written; open pieces that land first take the next slots, so this entry and its pins
-  // (`coord-db.test.ts`'s version pins, the run-close switch's and the limit samples store's undo lists) move up at landing.
-  // RE-MEASURE the slot before merge (it must print 136 before this entry is counted):
+  // `main` at this branch's last merge of it (136, 137 and 138 were taken first, by the act rows, the label queue and the request
+  // ids). RE-MEASURE the slot before merge (it must print 138 before this entry is counted):
   //     git fetch origin main
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
