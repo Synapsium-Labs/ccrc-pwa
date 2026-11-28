@@ -177,7 +177,7 @@ function plainBlocks(text: string, joined: boolean, meter: Meter): string[] {
       // A thematic break, or a setext heading's underline under a paragraph, is drawn as no words (wave 200, A6).
       if (THEMATIC_BREAK.test(line) || (para.length > 0 && table === null && SETEXT_UNDERLINE.test(line))) { flush(); table = null; continue; }
       // A table: a header row, then a delimiter row of as many cells. It may interrupt a paragraph, as the page's parser lets it.
-      const header = table === null && i + 1 < lines.length ? tableCells(line) : null;
+      const header: string[] | null = table === null && i + 1 < lines.length ? tableCells(line) : null;
       if (header !== null && header.length === tableDelimiter(lines[i + 1]!)) {
         flush();
         table = header.length;
