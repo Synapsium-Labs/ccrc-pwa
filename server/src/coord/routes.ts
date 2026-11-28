@@ -154,7 +154,8 @@ import { registerReviewRoundsRoute } from './reviewRoundsRoute.js';
 import { endRequestHandler } from './endRequest.js';
 import { registerCoordCallsRoute } from './coordCallsRoute.js';
 import { registerProgrammeRemainingRoute } from './programmeRemainingRoute.js';
-import { callViewOf } from './coordCalls.js';
+import { actsInOf, callsFor } from './callsFor.js';
+import { answerActsForRun } from './overlordActsStore.js';
 import { readOperatorSecretMeta } from './ledgersSecrets.js';
 import type { CoordinatorPresence } from '../../../shared/ledgers.js';
 import {
@@ -3730,7 +3731,9 @@ export function registerCoordRoutes(
       events: trail.events,
       reviewedBy: deps.coord.runsReviewing(id),
       olderEvents: trail.olderEvents,
-      calls: deps.coord.callsForRun(id).map(callViewOf),
+      // "Calls made for you" on the run (Overlord W2 act reads): the calls naming it, and the Overlord's answers in a field of
+      // their own (`callsFor.ts`).
+      ...callsFor({ view: 'run', runId: id }, deps.coord.callsForRun(id), actsInOf(answerActsForRun(deps.coord.db, id)), Date.now()),
     };
   });
 

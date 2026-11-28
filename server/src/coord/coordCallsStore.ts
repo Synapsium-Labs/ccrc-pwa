@@ -7,12 +7,13 @@
 //   * `markCallSeen`      the only writer of `seenAt`;
 //   * `overturnCallTx`    the only writer of `overturnedAt` and `overturnNote`, inside `correctWithMail`'s transaction;
 //   * `markBlockWoken`    the only writer of `wokenAt`, alone or inside `wakeBlockTx`'s transaction.
-// The pure rules (`isLiveBlock`, `callIsForOperator`, `callClearedAt`, `blockExpiresAt`) are `coordCalls.ts`'s.
+// The pure rules (`isLiveBlock`, `callIsForOperator`, `callClearedAt`, `blockExpiresAt`) are `coordCalls.ts`'s, and the
+// operator's group is `callsFor.ts`'s.
 import type { DatabaseSync } from 'node:sqlite';
 import type { CallWake, CoordCallClass } from '../../../shared/api.js';
-import { CLEARED_WINDOW_MS } from '../../../shared/ledgers.js';
 import { tx } from './tx.js';
-import { blockExpiresAt, callClearedAt, callIsForOperator, isLiveBlock, parseWake, type CallRow, type NewCall } from './coordCalls.js';
+import { operatorCallRows } from './callsFor.js';
+import { blockExpiresAt, isLiveBlock, parseWake, type CallRow, type NewCall } from './coordCalls.js';
 
 const CALL_COLS =
   'id, program, runId, madeBy, class, question, options, chosen, why, reversible, wakeOn, expiresAt, at, seenAt, ' +
@@ -85,18 +86,15 @@ export function bigCallsIn(db: DatabaseSync, fromMs: number, toMs: number): Call
   ).all(fromMs, toMs) as unknown as CallRowRaw[]).map(callRowOf);
 }
 
-/** The operator's group: the big calls still open (`callIsForOperator`), and those that left it inside the window
- *  (`callClearedAt`), each newest first. The read takes every big call and lets the two predicates decide, so the rule
- *  lives in one place. */
+/** Every big call, newest first: what the operator's group is decided over (`callsFor.ts`, Overlord W2 act reads). */
+export function bigCalls(db: DatabaseSync): CallRow[] {
+  return (db.prepare(`SELECT ${CALL_COLS} FROM coordinator_calls WHERE class = 'big' ORDER BY at DESC, id DESC`).all() as unknown as CallRowRaw[]).map(callRowOf);
+}
+
+/** The operator's group: the big calls still open, and those that left it inside the window, each newest first. The read
+ *  takes every big call and `callsFor.ts#operatorCallRows` decides, so the rule lives in one place. */
 export function callsForOperator(db: DatabaseSync, now: number): { open: CallRow[]; cleared: CallRow[] } {
-  const rows = (db.prepare(`SELECT ${CALL_COLS} FROM coordinator_calls WHERE class = 'big' ORDER BY at DESC, id DESC`).all() as unknown as CallRowRaw[]).map(callRowOf);
-  const open = rows.filter((r) => callIsForOperator(r, now));
-  const cleared = rows
-    .map((r) => ({ r, at: callClearedAt(r, now) }))
-    .filter((x): x is { r: CallRow; at: number } => x.at !== null && x.at > now - CLEARED_WINDOW_MS)
-    .sort((a, b) => b.at - a.at || b.r.id - a.r.id)
-    .map((x) => x.r);
-  return { open, cleared };
+  return operatorCallRows(bigCalls(db), now);
 }
 
 /** The blocks that still hold a thread for `madeBy` (P4: not woken, not expired). */
