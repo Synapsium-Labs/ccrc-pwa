@@ -23,7 +23,7 @@ Measured at `2912d2bfe2` (2026-11-28).
 | "Answered since it entered `needs-you`" | One L1 rule, `overlordRequests.ts#answeredSinceNeedsYou`, which the move plan already asks. `parentMove` takes its answer as a word rather than re-deriving it from timestamps (below). |
 | A programme's stored states | `shared/programmeLifecycle.ts#PROGRAMME_STORED_STATES`: `active`, `paused`, `done`, `abandoned`, `unknown`. |
 | A percentile | `server/src/perf/stats.ts#percentile` (nearest rank), already used by four coordination deciders. The measures use it. |
-| The floors | `mutation-floors.test.ts` already spreads `DONE_TEST_MUTANT_SETS`, so the new sets join `sim/doneTestSets.ts` and that suite is not edited. The floors file is held by another run: its six keys went to the holder as a diff packet. |
+| The floors | `mutation-floors.test.ts` already spreads `DONE_TEST_MUTANT_SETS`, so the new sets join `sim/doneTestSets.ts` and that suite is not edited. The floors file is held by another run: its six keys went to the holder as a diff packet, and were applied on its yes. |
 | The coordination kebab census | `mail-routes.test.ts` admits a quoted kebab word in `server/src/coord` only through a declared guard. The measures' two words (`no-data`, `no-reopen-link`) needed one. |
 
 ## 2. What was built (stage 1)
@@ -60,16 +60,18 @@ Measured at `2912d2bfe2` (2026-11-28).
 ## 4. Mutation rows (stage 1)
 
 Every set was run through the floors' own runner (`mutation-floors.test.ts`, filtered to the set), and every mutant was
-killed; the floor keys wait on the holder's yes.
+killed, each at its floor of 1. The six floor keys went into the floors file on its holder's yes to a diff packet. In the
+full floors run on the test box, every set passed but two PWA face sets (`mood.ts#moodOf`, `#shownMood`), whose baseline
+could not resolve the design system's package in the box's checkout: the box's environment, not this change.
 
 | Decider | Mutants | Before | After |
 |---|---|---|---|
-| `doneTests.ts#doneTestVerdict` | 10 | not registered | 1 (pending the floors file) |
-| `requestFollowOn.ts#followOnCandidates` | 6 | not registered | 1 (pending) |
-| `requestFollowOn.ts#followOnAdmit` | 4 | not registered | 1 (pending) |
-| `requestFollowOn.ts#parentMove` | 11 | not registered | 1 (pending) |
-| `requestFollowOn.ts#dependencyMove` | 9 | not registered | 1 (pending) |
-| `requestMeasures.ts#requestMeasures` | 17 | not registered | 1 (pending) |
+| `doneTests.ts#doneTestVerdict` | 10 | not registered | 1 |
+| `requestFollowOn.ts#followOnCandidates` | 6 | not registered | 1 |
+| `requestFollowOn.ts#followOnAdmit` | 4 | not registered | 1 |
+| `requestFollowOn.ts#parentMove` | 11 | not registered | 1 |
+| `requestFollowOn.ts#dependencyMove` | 9 | not registered | 1 |
+| `requestMeasures.ts#requestMeasures` | 17 | not registered | 1 |
 
 Two `parentMove` mutants are left out on purpose, being equivalent: dropping row 1's terminal clause (rows 2 to 5 each ask
 for a state no terminal parent holds), and reading row 5 over every child (a child that does not count has ended).
