@@ -400,6 +400,7 @@
   "server/src/coord/overlordRequests.ts#citationVerdict": 1,
   "server/src/coord/overlordRequests.ts#nextRequestId": 1,
   "server/src/coord/overlordRequestStore.ts#citedMessagesForBoot": 1,
+  "server/src/operatorModel/attestedQuote.ts#attestedQuoteOf": 1,
   "server/src/coord/overlordActs.ts#actNaturalKey": 1,
   "server/src/coord/overlordActs.ts#nextActId": 1,
   "server/src/coord/overlordActs.ts#actWriteVerdict": 1,

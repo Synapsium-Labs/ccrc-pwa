@@ -93,4 +93,5 @@ at 1). Each was killed on its first run. Q1 and Q2 are the plan's two.
 | Q16 | An unknown read is attested | an unknown read is unmeasured |
 
 The sets file is held by request record B1 (#3690) and the floors file by chat B (#3632). Each addition went to its holder
-as a unified diff against `main` before any edit.
+as a unified diff against `main` before any edit, and each holder said yes. Request record B1 found that the packet's
+constant `UNMEASURED` would redeclare one the file already has, so the applied set names it `QUOTE_UNMEASURED`.

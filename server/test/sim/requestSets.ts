@@ -11,6 +11,7 @@ import {
   nextRequestStateCases, openMoveVerdictCases, parentClockAfterChildMoveCases, type RequestsModule,
 } from '../requestCases.js';
 import { bootSpendCases, citedMessagesForBootCases, type BootSpendModule, type CitedReaderModule } from '../bootCitationCases.js';
+import { attestedQuoteCases, type AttestedQuoteModule } from '../attestedQuoteCases.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const MODULE = path.join(ROOT, 'server/src/coord/overlordRequests.ts');
@@ -216,6 +217,36 @@ const SPEND_SET: MutantSet<BootSpendModule> = { modulePath: MESSAGES_MODULE, sui
   { id: 'S9 the floor is not read', old: `  ${FLOOR}\n`, new: '' },
 ] };
 
+// The attested quote's decider (request ids B, Task B2, Table 5), in the private store's context; its cases are the oracle's,
+// written from Table 5 without the decider (`attestedQuoteCases.ts`). Q1 and Q2 are the plan's two mutants.
+const QUOTE_MODULE = path.join(ROOT, 'server/src/operatorModel/attestedQuote.ts');
+const QUOTE_KEY = 'server/src/operatorModel/attestedQuote.ts';
+const HASH_GUARD = '      if (r.sha256 !== c.storedSha) return { messageId, noLongerOnRecord: true };\n';
+const QUOTE_UNMEASURED = "case 'unmeasured': return { messageId, unmeasured: true };";
+const UNKNOWN = 'default: return { messageId, unmeasured: true };';
+const QUOTE_SET: MutantSet<AttestedQuoteModule> = { modulePath: QUOTE_MODULE, suite: attestedQuoteCases, mutants: [
+  { id: 'Q1 a hash mismatch passes', old: 'if (r.sha256 !== c.storedSha)', new: 'if (r.sha256 === c.storedSha)' },
+  { id: 'Q2 unmeasured is withdrawn', old: QUOTE_UNMEASURED, new: "case 'unmeasured': return { messageId, withdrawn: true };" },
+  { id: 'Q3 unmeasured is no longer on record', old: QUOTE_UNMEASURED, new: "case 'unmeasured': return { messageId, noLongerOnRecord: true };" },
+  { id: 'Q4 the hash is not read', old: HASH_GUARD, new: '' },
+  { id: 'Q5 gone is no longer on record', old: "case 'gone': return { messageId, withdrawn: true };",
+    new: "case 'gone': return { messageId, noLongerOnRecord: true };" },
+  { id: 'Q6 absent is withdrawn', old: "case 'absent': return { messageId, noLongerOnRecord: true };",
+    new: "case 'absent': return { messageId, withdrawn: true };" },
+  { id: 'Q7 an unknown read is withdrawn', old: UNKNOWN, new: 'default: return { messageId, withdrawn: true };' },
+  { id: 'Q8 the input order is kept', old: '[...cites].sort((a, b) => a.messageId - b.messageId).map(lineOf)', new: 'cites.map(lineOf)' },
+  { id: 'Q9 the newest first', old: 'a.messageId - b.messageId', new: 'b.messageId - a.messageId' },
+  { id: 'Q10 the request id is lost', old: 'return { requestId, lines };', new: 'return { requestId: 0, lines };' },
+  { id: 'Q11 an attested line loses its time', old: 'return { messageId, at: r.at, text: r.text };',
+    new: 'return { messageId, at: 0, text: r.text };' },
+  { id: 'Q12 the input is sorted in place', old: '[...cites].sort(', new: '(cites as CitedRead[]).sort(' },
+  { id: 'Q13 the compare ignores case', old: 'if (r.sha256 !== c.storedSha)', new: 'if (r.sha256.toLowerCase() !== c.storedSha.toLowerCase())' },
+  { id: 'Q14 a prefix of the stored hash passes', old: 'if (r.sha256 !== c.storedSha)', new: 'if (!c.storedSha.startsWith(r.sha256))' },
+  { id: 'Q15 a changed text keeps its words', old: HASH_GUARD,
+    new: '      if (r.sha256 !== c.storedSha) return { messageId, at: r.at, text: r.text };\n' },
+  { id: 'Q16 an unknown read is attested', old: UNKNOWN, new: "default: return { messageId, at: 0, text: '' };" },
+] };
+
 /** One entry per decider, keyed `<path>#<function>`; `mutation-floors.test.ts` spreads it into `MUTANT_SETS`. */
 export const REQUEST_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${KEY}#nextRequestState`]: NEXT_SET as MutantSet<never>,
@@ -228,4 +259,5 @@ export const REQUEST_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${KEY}#nextRequestId`]: ID_SET as MutantSet<never>,
   [`${STORE_KEY}#citedMessagesForBoot`]: BOOT_READ_SET as MutantSet<never>,
   [`${MESSAGES_KEY}#bootSpend`]: SPEND_SET as MutantSet<never>,
+  [`${QUOTE_KEY}#attestedQuoteOf`]: QUOTE_SET as MutantSet<never>,
 };
