@@ -87,6 +87,25 @@ describe('a fenced block is a copy block', () => {
     expect(button.querySelector('[aria-live="polite"]')?.textContent).toBe('Copied');
   });
 
+  // Wave 200 (review 4189 A10): a block written with CRLF line ends copies what the transcript's block copies, byte for byte;
+  // the item adds nothing of its own to the shared code block.
+  it('a CRLF block copies the same bytes from the item as from the transcript', async () => {
+    const crlf = 'Run this:\r\n\r\n```bash\r\nccrc doctor\r\nccrc version\r\n```';
+    const copied = async (box: HTMLElement): Promise<unknown> => {
+      const writeText = vi.fn((_t: string) => Promise.resolve());
+      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+      await act(async () => { fireEvent.click(box.querySelector('button.code-block-copy') as HTMLButtonElement); await Promise.resolve(); });
+      vi.unstubAllGlobals();
+      return writeText.mock.calls[0]?.[0];
+    };
+    const fromItem = await copied(draw(crlf));
+    cleanup();
+    const fromChat = await copied(render(withSyncHighlight(<div className="box"><ChatMarkdown text={crlf} /></div>)).container);
+    // Both keep the writer's carriage returns (the drawn block shows a line feed); left as the transcript has it.
+    expect(fromChat).toBe('ccrc doctor\r\nccrc version');
+    expect(fromItem).toBe(fromChat);
+  });
+
   it('a refused write says Copy failed', async () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: () => Promise.reject(new Error('NotAllowedError')) } });
     const button = draw(fenced).querySelector('button.code-block-copy') as HTMLButtonElement;
