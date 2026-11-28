@@ -183,8 +183,19 @@ answered alike.
 | 3. A held report | An ordinary delivery: the generic nudge, about 21 nudges, a silent `undeliverable` end | 21 identical nudges (`MAIL_REPLAY_MS` ten minutes, `MAIL_REPLAY_MAX_ATTEMPTS` 20), then `rejected` / `undeliverable` with `told: null`: no notice, push or sender mail. As expected |
 
 The exposure of cases 2 and 3 is accepted (RI16): nothing sends `overlord` mail before `overlord-route-v1`, and a rollback is
-the operator's act. Case 2's extra notice is one more undeliverable row of the same kind, and the coordinator rules whether it
-needs a guard before `overlord-route-v1`.
+the operator's act.
+
+**Known limit (the coordinator's ruling: no guard in this piece).** On `v0.0.1516` and `v0.0.1543` alike, a
+relay from the Overlord that a build without this piece reads:
+
+- case 1, queued: is delivered as the generic nudge, and its envelope is served with no quote;
+- case 2, parked: raises one undeliverable notice to a session named `overlord` and one latched push, and past the 24-hour
+  park ceiling one more notice, `mail rejected: …`, queued to `overlord` and never delivered, with no push;
+- case 3, a held report: is nudged 21 times, then ends `undeliverable` in silence.
+
+The guard belongs to the piece that first lets a server advertise the route word: the client refuses, unsent, a relay to a
+server that does not advertise it. The coordinator tickets it there. Nothing sends mail to the Overlord in production before
+that.
 
 ## 7. Stage 2 departures, by slug
 
@@ -195,6 +206,13 @@ needs a guard before `overlord-route-v1`.
   and `not-a-session` for the console alone, so a recipient's line could not be written that way without a migration of
   the private store, which this piece does not carry. A recipient's line records its generation and turn as `unmeasured`
   (neither is read); the console's line is the console's. It never proves a generation and never opens the Overlord's book.
+  The coordinator accepted it as a departure for the review to judge. What a reader of the ledger can tell from
+  such a line: that a recipient's fetch quoted one cited message (`door` `mail-quote`, `caller` `recipient`, `scope`
+  `message:<id>`), when (`at`), and what the store answered (`outcome` `rows` with `count` 1, or `off-record` or `absent`
+  with `count` 0). What it cannot tell: which session or programme fetched it (the line carries no recipient id; the
+  delivery's own rows say who it was addressed to), which Overlord generation was in effect, or the recipient's turn. Nor
+  does it move the Overlord's last served read: `lastServedReadAt` matches a generation, and this line's is null (a case
+  pins it).
 - **`fetch-rule-covers-overlord-mail-only`:** the brief's "a mail naming a request" read against RI12's "mail from
   `overlord`": the rule covers mail from the Overlord's role; a coordinator's mail that names a request carries no operator
   words and is served as before (a route case pins it).
@@ -210,5 +228,24 @@ needs a guard before `overlord-route-v1`.
 - **`no-composition-root-edit`:** the plan lists `server/src/index.ts`; the routes already hold the private store and the
   config directory, so it is untouched.
 
-The off-the-record duty from the state reads review (`decision-reads-off-record-fail-closed`) is not in this pull request:
-#3720, which creates that adapter, was not on `main` when this was built, and the coordinator ruled it stays on its ticket.
+## 8. The off-the-record duty on the decision adapter
+
+#3720 merged while this piece waited at the probe, so the coordinator put its review's duty
+(`decision-reads-off-record-fail-closed`) into this pull request, after the one merge of `main` at that commit.
+`server/src/operatorModel/decisionStateReads.ts#privateStateReadsOf` read the private store's off-the-record fact as truthy, so
+a fact that was missing read as on the record. It now reads `offRecord !== false`: only an exact `false` lets the text through.
+`server/test/decisionStateReadsCases.ts` adds two doubles, one with no fact and one with the number 2, and the case "fails
+closed: an off-the-record fact that is missing or not a boolean is off-record, and no text of it comes back", which went red on
+the old line and is green on the new one. `server/test/sim/decisionModelSets.ts` follows the new line and gains SR-14 (the
+truthy test again, failing open) and SR-15 (only `true` counts); both are killed, and the set's score stays 1.
+
+- **`adapter-keeps-its-by-id-read`:** the coordinator asked that, where this piece's new store read gives the fact without
+  the text, the adapter ask for the fact first. The adapter keeps the store's by-id read. `quotedMessage` writes a read-ledger
+  line under the mail fetch's own door (`mail-quote`) and its own callers, so a lane read through it would be recorded as a
+  fetch. The by-id read is also the lane reader the operator-message census names. And the adapter already returns no text
+  for an off-the-record row, whatever else the row carries.
+- **Known limit, left for its owner:** the store's row mapper turns the column into a boolean with `=== 1`, so a stored
+  value this build cannot name (a later build's 2) reaches every caller of the by-id read, this adapter included, as
+  `false`, on the record. The adapter's fix cannot see it. This piece's own read, `quotedMessage`, reads the column
+  itself and fails closed (`offRecord !== 0`, with a case). The mapper is shared by the chat's readers, so changing it is a
+  ruling for its owner, not a line here.
