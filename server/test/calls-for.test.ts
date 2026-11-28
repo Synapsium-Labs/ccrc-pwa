@@ -27,7 +27,7 @@ const actRow = (o: Partial<ActRow> = {}): ActRow => ({
   actorKind: 'overlord', actorSubject: 'x', identityStrength: 'strong', chosen: null, checks: [], ...o,
 });
 
-const op = (calls: CallRow[], acts: readonly ActRow[] | 'unmeasured') => callsFor({ view: 'operator' }, calls, acts, NOW);
+const op = (calls: CallRow[], acts: readonly ActRow[] | 'unmeasured' | 'withheld') => callsFor({ view: 'operator' }, calls, acts, NOW);
 
 describe('callsFor, operator view', () => {
   it('lists open big calls newest first and cleared ones by clear time newest first, inside the cleared window', () => {
@@ -109,6 +109,15 @@ describe('unmeasured acts', () => {
     expect(Object.keys(e).sort()).toEqual(['calls', 'callsCleared', 'overlordCalls', 'overlordCallsCleared']);
     expect(e.overlordCalls).toEqual([]);
     expect(e.overlordCallsCleared).toEqual([]);
+  });
+
+  it('leaves the Overlord keys absent when the caller withheld them (the coordinator\'s arm carries no act words), in both views', () => {
+    const c = [callRow({ id: 1, runId: 5 })];
+    const w = op(c, 'withheld');
+    expect(Object.keys(w).sort()).toEqual(['calls', 'callsCleared']);
+    const r = callsFor({ view: 'run', runId: 5 }, c, 'withheld', NOW);
+    expect(Object.keys(r).sort()).toEqual(['calls']);
+    expect(r.calls.map((x) => x.id)).toEqual([1]);
   });
 });
 

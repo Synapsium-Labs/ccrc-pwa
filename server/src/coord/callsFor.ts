@@ -10,7 +10,9 @@
 // W2: no answer door ships before W3.
 //
 // AN UNREAD ACT LIST IS ABSENT, NOT EMPTY. A caller whose act read failed passes `unmeasured`, and the Overlord's fields are
-// then left off the answer ("this server could not read them"), never `[]`, which reads as "none".
+// then left off the answer ("this server could not read them"), never `[]`, which reads as "none". So does a caller on the
+// coordinator's arm (`withheld`): the run record answers the box token too, and a coordinator's read carries no act words, as
+// the goals read keeps its own calls for the same reason (AR9).
 //
 // The digest's view (Table 3's third row) is PR B's.
 import type { CallView } from '../../../shared/api.js';
@@ -19,8 +21,10 @@ import type { OverlordCallView } from '../../../shared/overlordActs.js';
 import { CALL_SEEN_WINDOW_MS, callClearedAt, callIsForOperator, callViewOf, clearedCallViewOf, type CallRow } from './coordCalls.js';
 import { actCallClearedAt, actIsCallForOperator, overlordCallViewOf, type ActRow } from './overlordActViews.js';
 
-/** The acts a caller read, or why it could not. */
-export type ActsIn = readonly ActRow[] | 'unmeasured';
+/** The acts a caller read, or why it has none to hand over: `unmeasured`, its read failed; `withheld`, it read none because
+ *  the request came on the coordinator's arm (`overlordActViews.ts#actReadArm`), which carries no act words (AR5, AR9). The
+ *  Overlord's fields are absent in both cases, and each caller says which it meant. */
+export type ActsIn = readonly ActRow[] | 'unmeasured' | 'withheld';
 /** A store read's answer as `callsFor` takes it: the rows, or `unmeasured` (the why stays with the caller). */
 export const actsInOf = (r: { readonly kind: 'measured'; readonly value: readonly ActRow[] } | { readonly kind: 'unmeasured' }): ActsIn =>
   r.kind === 'measured' ? r.value : 'unmeasured';
@@ -58,14 +62,14 @@ export function callsFor(view: { readonly view: 'operator' } | { readonly view: 
   calls: readonly CallRow[], acts: ActsIn, now: number): OperatorCalls | RunCalls {
   if (view.view === 'run') {
     const mine = calls.filter((c) => c.runId === view.runId).sort((a, b) => a.at - b.at || a.id - b.id);
-    const named = acts === 'unmeasured' ? null : acts
+    const named = typeof acts === 'string' ? null : acts
       .filter((a) => a.targets.some((t) => t.kind === 'run' && t.id === String(view.runId)))
       .sort((a, b) => a.at - b.at || a.id - b.id);
     return { calls: mine.map(callViewOf), ...(named === null ? {} : { overlordCalls: named.map((a) => overlordCallViewOf(a)) }) };
   }
   const { open, cleared } = operatorCallRows(calls.filter((c) => c.class === 'big'), now);
   const base = { calls: open.map(callViewOf), callsCleared: cleared.map((r) => clearedCallViewOf(r, now)) };
-  if (acts === 'unmeasured') return base;
+  if (typeof acts === 'string') return base;
   const newest = [...acts].sort((a, b) => b.at - a.at || b.id - a.id);
   const actsOpen = newest.filter((a) => actIsCallForOperator(a, now));
   const actsCleared = newest
