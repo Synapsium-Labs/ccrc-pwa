@@ -61,6 +61,55 @@ export function enumerablePageStorage(): EnumerableStoragePort | null {
   return pageStorage();
 }
 
+/** One act on the one key a rewrite is asked about, and what it answers: write this text, or remove the key. */
+export type PortWrite = { readonly kind: 'set'; readonly value: string } | { readonly kind: 'remove' };
+
+/** What the store holds under the key at the moment of a write: its `text`, `absent` for nothing stored, and `unreadable` when the
+ *  read threw. Three words, so the port keeps "the read threw" apart from "nothing stored" and a rule never has to guess (today the
+ *  reader's layout rule happens to answer the two alike, for every act). A tagged union rather than the `UNREADABLE` symbol, so a
+ *  pure policy can name it with a type import. */
+export type StoredRead =
+  | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'unreadable' };
+
+/** `port`, with every write AND removal of the one key `key` rewritten first: `rewrite(act, stored)` gets the act (`set` with the
+ *  value written, or `remove`) and what the store holds under `key` at that moment (`StoredRead`: a read that throws is
+ *  `unreadable`, never `absent`), and its answer is what is done: a `set` of its text, or a removal. The rewrite is always asked,
+ *  the unreadable case included, so its rule decides what an unreadable store means. Every read, the enumeration and every other
+ *  key's write and removal pass through unchanged. The reader mount hands the library such a port, so the library's whole-object
+ *  writes of its prefs key, and its removal of it (the library turns the JSON text `null` into a removal), keep a field the console
+ *  owns (`reader/bridge.ts`, X2 P5.1 I-3): the port's one owner holds the wrapping, and the rule it applies is its caller's. */
+export function rewritingWrites(
+  port: EnumerableStoragePort, key: string, rewrite: (act: PortWrite, stored: StoredRead) => PortWrite,
+): EnumerableStoragePort {
+  const storedNow = (): StoredRead => {
+    try {
+      const text = port.getItem(key);
+      return text === null ? { kind: 'absent' } : { kind: 'text', text };
+    } catch {
+      return { kind: 'unreadable' };
+    }
+  };
+  const apply = (answer: PortWrite): void => {
+    if (answer.kind === 'set') port.setItem(key, answer.value);
+    else port.removeItem(key);
+  };
+  return {
+    getItem: (k) => port.getItem(k),
+    setItem: (k, value) => {
+      if (k !== key) { port.setItem(k, value); return; }
+      apply(rewrite({ kind: 'set', value }, storedNow()));
+    },
+    removeItem: (k) => {
+      if (k !== key) { port.removeItem(k); return; }
+      apply(rewrite({ kind: 'remove' }, storedNow()));
+    },
+    key: (index) => port.key(index),
+    get length() { return port.length; },
+  };
+}
+
 /** The answer a caller passes to tell "the read threw, or there is no store" from "nothing is stored". */
 export const UNREADABLE: unique symbol = Symbol('unreadable');
 

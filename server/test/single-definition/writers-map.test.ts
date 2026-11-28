@@ -439,8 +439,9 @@ describe(TABLES_PIN, () => {
       // nothing deletes a receipt; the boot's record.
       // Responses B adds the Waiting on you rows' insert (in the reach's move), the digest lines' (in the digest's claim), the
       // lane's one seal, the handled door's one mark, and the deleter by time, which also removes receipts and older boots.
-      operator_responses: ['deleteResponsesThroughInTx', 'insertDigestResponsesInTx', 'insertPushResponseInTx', 'insertWaitingResponseInTx',
-        'landPushVerdictInTx', 'markResponseHandled', 'sealResponse'].map((f) => `server/src/coord/responsesStore.ts#${f}`),
+      // The chat's PR B adds a reply's row (the report door's reply arm, after the reply's record commits, and the reply boot arm).
+      operator_responses: ['deleteResponsesThroughInTx', 'insertDigestResponsesInTx', 'insertPushResponseInTx', 'insertReplyResponse',
+        'insertWaitingResponseInTx', 'landPushVerdictInTx', 'markResponseHandled', 'sealResponse'].map((f) => `server/src/coord/responsesStore.ts#${f}`),
       response_receipts: ['deleteResponsesThroughInTx', 'insertReceipt'].map((f) => `server/src/coord/responsesStore.ts#${f}`),
       response_boots: ['deleteResponsesThroughInTx', 'recordResponseBoot'].map((f) => `server/src/coord/responsesStore.ts#${f}`),
       // The retention setting (responses B): its seed row, and the retention door's one writer.
@@ -473,8 +474,9 @@ describe(TABLES_PIN, () => {
       overlord_account_holds: ['clearAccountHold', 'holdAccount'].map((f) => `server/src/continuity/accountHolds.ts#${f}`),
       // The Overlord's request record (W2 request record A, §5.1): one module owns the three tables. The insert writes the row; the
       // move writer moves it with its one revision raise; the parent's clock is the one bookkeeping writer (F2). The citations are
-      // the insert's alone, and the move rows `appendMove`'s alone, for both appliers (F7).
-      overlord_requests: ['applyRequestInsertInTx', 'applyRequestMoveInTx', 'setParentClockInTx'].map((f) => `server/src/coord/overlordRequestStore.ts#${f}`),
+      // the insert's alone, and the move rows `appendMove`'s alone, for both appliers (F7). Request ids A adds the second
+      // bookkeeping writer, a request's line of news from the mail door (RI5).
+      overlord_requests: ['applyRequestInsertInTx', 'applyRequestMoveInTx', 'setParentClockInTx', 'stampRequestNewsInTx'].map((f) => `server/src/coord/overlordRequestStore.ts#${f}`),
       overlord_request_messages: ['server/src/coord/overlordRequestStore.ts#applyRequestInsertInTx'],
       overlord_request_moves: ['server/src/coord/overlordRequestStore.ts#appendMove'],
       // The Overlord's act rows (W2 act rows A, §10.1): one module owns the table. The insert and the settle are the journal's two
@@ -848,7 +850,7 @@ describe(CAPS_PIN, () => {
 // one owner, `OperatorModelStore`: `recordMessage` is the one INSERT of a message, `moveMessage` the one writer of its state and
 // stamps (by the message moves table), and `recordRead` the one writer of the read ledger; `replacePrivateNames` is the one
 // writer of the uploaded name list's two tables (Overlord W2, private names B). MAY ONLY SHRINK.
-const PRIVATE_TABLES = ['operator_messages', 'read_ledger', 'private_name_list', 'private_name_entries'] as const;
+const PRIVATE_TABLES = ['operator_messages', 'read_ledger', 'private_name_list', 'private_name_entries', 'overlord_replies'] as const;
 describe('the private store\'s tables: every SQL write is an OperatorModelStore method, by name, may only shrink', () => {
   it('CONTROL: a second UPDATE of operator_messages in another function is named, beside the store\'s own', async () => {
     const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
@@ -865,7 +867,7 @@ describe('the private store\'s tables: every SQL write is an OperatorModelStore 
       ].join('\n'));
       const w = tableWriters([f], PRIVATE_TABLES);
       expect(Object.fromEntries(Object.entries(w).map(([t, ws]) => [t, ws.map((s) => s.replace(/^.*#/, ''))])))
-        .toEqual({ operator_messages: ['OperatorModelStore.moveMessage', 'sneak'], read_ledger: [], private_name_list: [], private_name_entries: [] });
+        .toEqual({ operator_messages: ['OperatorModelStore.moveMessage', 'sneak'], read_ledger: [], private_name_list: [], private_name_entries: [], overlord_replies: [] });
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
 
@@ -877,6 +879,7 @@ describe('the private store\'s tables: every SQL write is an OperatorModelStore 
       read_ledger: [`${S}recordRead`],
       private_name_list: [`${S}replacePrivateNames`],
       private_name_entries: [`${S}replacePrivateNames`],
+      overlord_replies: [`${S}recordReply`],
     });
   });
 });
@@ -931,6 +934,17 @@ describe('operator_messages.offRecord and .sendKey: each written only in recordM
     const only = ['server/src/operatorModel/store.ts#OperatorModelStore.recordMessage INSERT'];
     expect(columnWrites(files, 'operator_messages', 'offRecord')).toEqual(only);
     expect(columnWrites(files, 'operator_messages', 'sendKey')).toEqual(only);
+  });
+  // Overlord W2, request ids A (Task A1, RI5): the three `requestId` columns, each written by the insert it rides in alone, and a
+  // request's line of news (`lastNewsAt`, `news`) by the news writer alone, never by a move. MAY ONLY SHRINK.
+  it('the request ids\' three columns are each written by their one insert, and a request\'s news by its one writer', () => {
+    const files = ALL.filter((f) => !rel(f).startsWith('pwa/'));
+    expect(columnWrites(files, 'runs', 'requestId')).toEqual(['server/src/coord/store.ts#CoordStore.openRun INSERT']);
+    expect(columnWrites(files, 'mail', 'requestId')).toEqual(['server/src/coord/store.ts#CoordStore.insertMail INSERT']);
+    expect(columnWrites(files, 'programme_modifications', 'requestId')).toEqual(['server/src/coord/ledgersStore.ts#addModification.insert INSERT']);
+    for (const col of ['lastNewsAt', 'news']) {
+      expect(columnWrites(files, 'overlord_requests', col), col).toEqual(['server/src/coord/overlordRequestStore.ts#stampRequestNewsInTx SET']);
+    }
   });
 });
 

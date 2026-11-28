@@ -96,6 +96,10 @@ const TIME_PORT_FILES: readonly string[] = [
   // Overlord W2, forecasts B: the health decider and the shared measures take `now` and every range as arguments.
   'server/src/coord/programmeHealth.ts',
   'server/src/coord/programmeMeasures.ts',
+  // Overlord W2, request record B1: the shortlist decider reads no clock, and its reader reads the wall and waits through
+  // the time port (`Clock`, `Scheduler`), never the ambient clock or a timer of its own.
+  'server/src/coord/requestShortlist.ts',
+  'server/src/coord/requestShortlistRead.ts',
   // Overlord W2, the coordinator's request doors: the deciders read no clock (the door passes `now`).
   'server/src/coord/requestAnswers.ts',
 ];
