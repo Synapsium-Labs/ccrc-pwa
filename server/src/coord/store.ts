@@ -75,8 +75,8 @@ import * as ladder from './overlordLadderStore.js';
 import * as readiness from './overlordReadinessStore.js';
 import { txWithAuthorityReceipt } from './overlordAuthorityJournal.js';
 import * as sequence from './overlordSequenceStore.js';
-import { requestOwnerOf } from './overlordRequestStore.js';
-import { programmeRequestVerdict, REQUEST_UNREAD_DETAIL, type RequestOwnerRead, type RequestRefusal } from './requestMail.js';
+import { openRunRequestRefusalOf, requestOwnerOf } from './overlordRequestStore.js';
+import type { RequestOwnerRead, RequestRefusal } from './requestMail.js';
 import * as outbox from './pushOutboxStore.js';
 import * as census from './approvalCensusStore.js';
 import * as parks from './approvalParkStore.js';
@@ -2170,13 +2170,10 @@ export class CoordStore {
         // purpose. The run door's gate checks it only when ownership admits at the gate, and the route awaits between that
         // ask and this one, so an operator's resume or end can turn the gate's refusal into this admit. A second check
         // against a changed fact, not a second definition: the gate's reader (`requestOwnerOf`) and its rule
-        // (`programmeRequestVerdict`). After ownership, so a non-owner still gets only the ownership refusal (no oracle).
-        if (input.requestId != null) {
-          let read: RequestOwnerRead;
-          try { read = requestOwnerOf(this.db, input.requestId); } catch { return { error: 'run-unreadable', detail: REQUEST_UNREAD_DETAIL }; }
-          const v = programmeRequestVerdict(read, input.requestId, input.program);
-          if (!v.ok) return { error: v.refuse, detail: v.detail };
-        }
+        // (`programmeRequestVerdict`), through `openRunRequestRefusalOf`. After ownership, so a non-owner still gets only the
+        // ownership refusal (no oracle).
+        const request = input.requestId == null ? null : openRunRequestRefusalOf(this.db, input.requestId, input.program);
+        if (request !== null) return request;
         // Idempotent retry (fix — review findings 19/32): a run already open,
         // `planned`, and claimed by the SAME coordinator for this exact
         // (program, wave, waveOf) is REUSED rather than duplicated. Without

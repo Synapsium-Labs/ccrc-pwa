@@ -294,7 +294,10 @@ Hand mutations, each red and then restored byte for byte (measured with `git dif
   - F1, the in-transaction check dropped: route cases 7 and 9 red, the other 7 green.
   - F1, the oracle (the request read and judged in the transaction before ownership): route case 6, an existing case, red (a
     non-owner naming another programme's or an unknown request read `request-not-yours` instead of main's
-    `claimed-by-another`), and case 9 too (the read's throw is not caught there).
+    `claimed-by-another`), and no other case.
+  - The check lives in `overlordRequestStore.ts#openRunRequestRefusalOf` (beside `requestOwnerOf`, the reader it uses), with
+    two code lines in `CoordStore#openRun`: written inline first, it took `store.ts` to 43 net code lines over the merge base,
+    and the growth check's limit is 40 (the fast run on `76f1845593`); it now measures 39.
 
 ## 8. Known limits
 

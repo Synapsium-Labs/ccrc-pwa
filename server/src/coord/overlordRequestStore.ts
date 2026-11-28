@@ -27,7 +27,7 @@ import {
   type RequestMoveRefusal,
 } from './overlordRequests.js';
 import { stampSequenceInTx, type SequenceLineInput } from './overlordSequenceStore.js';
-import { requestOwnerReadOf, type RequestOwnerRead } from './requestMail.js';
+import { programmeRequestVerdict, REQUEST_UNREAD_DETAIL, requestOwnerReadOf, type RequestOwnerRead, type RequestRefusal } from './requestMail.js';
 
 /** One request as stored. `state` is the stored word: a word this build lacks is carried as it is, and no move leaves it. */
 export interface RequestRow {
@@ -129,6 +129,17 @@ export function requestById(db: DatabaseSync, id: number): RequestRow | 'absent'
  *  on an unreadable database: each door answers that as its own unmeasured case, never as an absent request. */
 export function requestOwnerOf(db: DatabaseSync, id: number): RequestOwnerRead {
   return requestOwnerReadOf(requestById(db, id));
+}
+
+/** `CoordStore#openRun`'s in-transaction request check (review 4246 F1), asked once ownership admits there: the run door's
+ *  reader (`requestOwnerOf`) and rule (`programmeRequestVerdict`), so a second check against a changed fact, never a second
+ *  definition. Null admits; a read that throws is `run-unreadable` with the gate's detail. */
+export function openRunRequestRefusalOf(db: DatabaseSync, id: number, programme: string):
+  { readonly error: RequestRefusal | 'run-unreadable'; readonly detail: string } | null {
+  let read: RequestOwnerRead;
+  try { read = requestOwnerOf(db, id); } catch { return { error: 'run-unreadable', detail: REQUEST_UNREAD_DETAIL }; }
+  const v = programmeRequestVerdict(read, id, programme);
+  return v.ok ? null : { error: v.refuse, detail: v.detail };
 }
 
 /** Every move of one request, oldest first. */
