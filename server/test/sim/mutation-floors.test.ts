@@ -81,6 +81,7 @@ import { WITNESS_MUTANT_SETS } from './witnessSets.js';
 import { ISOLATION_MUTANT_SETS } from './isolationSets.js';
 import { CHAT_MUTANT_SETS } from './chatSets.js';
 import { REQUEST_MUTANT_SETS } from './requestSets.js';
+import { REQUEST_ID_MUTANT_SETS } from './requestIdSets.js';
 import { ACT_ROWS_MUTANT_SETS } from './overlordActsSets.js';
 import { simulate } from './run.js';
 import {
@@ -328,6 +329,7 @@ const MUTANT_SETS: Record<string, MutantSet<never>> = {
   ...ACCOUNT_LOAD_MUTANT_SETS,
   ...LABEL_QUEUE_MUTANT_SETS,
   ...REQUEST_MUTANT_SETS,
+  ...REQUEST_ID_MUTANT_SETS,
   ...ACT_ROWS_MUTANT_SETS,
 };
 
