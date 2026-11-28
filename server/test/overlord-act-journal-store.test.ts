@@ -134,6 +134,38 @@ describe('act rows A\'s fix-round cases against the real act journal writer', ()
     expect(r.headSequence()).toBe(3);
   });
 
+  it('the port\'s second journal-append arm (the append answered ok, the read-back failed, the door rolled back): the call fences nothing; the next append and boot coherence do', () => {
+    const r = rig();
+    expect(tx(r.db, () => writeActInTx(r.db, r.journal, input(LANE, 7, 'done', r.highest()), AT)).ok).toBe(true);
+    // The store reads its row back after the writer answered ok; here the row is gone by then, so the store answers
+    // journal-append on its own, the writer having said ok, and the door rolls its transaction back.
+    const lost: ActJournalPort = {
+      appendInTx: (db, records, apply) => {
+        const a = r.journal.appendInTx(db, records, apply);
+        db.prepare('DELETE FROM overlord_acts WHERE id = 2').run();
+        return a;
+      },
+    };
+    const answer = door(r.db, () => writeActInTx(r.db, lost, input(LANE, 8, 'done', r.highest()), AT), () => {
+      expect(r.headSequence()).toBe(2);
+    });
+    expect(answer).toMatchObject({ ok: false, error: 'journal-append', detail: 'act 2 not read back' });
+    // The writer answered ok and was never told the door rolled back: nothing fenced in that call.
+    expect(r.failures).toEqual([]);
+    expect(r.guard.state()).toEqual({ kind: 'coherent' });
+    // The file keeps the record past the head row, which the rollback took back to 1, and no act row holds it.
+    expect(r.lines()).toHaveLength(2);
+    expect(r.headSequence()).toBe(1);
+    expect(actById(r.db, 2)).toEqual({ kind: 'measured', value: 'absent' });
+    // The next append's own check (Table 7.6a, the file against the head row) finds it, refuses, and fences the guard at once.
+    const next = tx(r.db, () => writeActInTx(r.db, r.journal, input(LANE, 9, 'done', r.highest()), AT));
+    expect(next).toMatchObject({ ok: false, error: 'authority-rolled-back' });
+    expect(r.failures).toEqual([['trailing', 'acts']]);
+    expect(r.lines()).toHaveLength(2);
+    // Boot coherence reads the same (act journal B's boot arm refuses on it; Confirm the restore adopts the file's head).
+    expect(r.journal.measure(r.db)).toEqual({ kind: 'rolled-back', cause: 'trailing' });
+  });
+
   it('the settle\'s apply throws when the row\'s state moved between the append and the apply: journal-append, the state left', () => {
     const r = rig();
     expect(tx(r.db, () => writeActInTx(r.db, r.journal, input(LANE, 7, 'pending', r.highest()), AT)).ok).toBe(true);

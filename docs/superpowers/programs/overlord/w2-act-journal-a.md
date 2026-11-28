@@ -42,6 +42,15 @@ re-measured each row at `1a2471681e` (#3664 merged), and only the first and the 
    `ahead`) to boot coherence, which act journal B's boot arm refuses on and Confirm the restore heals by adopting the file's
    verified head (F3). A failure at or after the first append inside the call (a port that fails at open, write or fsync; a
    record past the first that finds the file moved; a throw from the apply) tells the guard `trailing` for the act journal at once.
+   **The port's second `journal-append` arm** (the review of #3699): the writer appended, wrote the head row, ran the apply and
+   answered ok, then the act store's read-back of its row failed, so the store answers `journal-append` itself and the door rolls
+   back. The writer is never told, and implementing the port, it does not re-check or fence in that call: it cannot see a rollback
+   that happens after it answered. The record stays in the file past the head row, which the rollback took back, with no act row.
+   Two fences find it, both through Table 7.6a over the file and the head row: **the next append**'s own check before its first
+   record, which refuses `authority-rolled-back` and tells the guard `trailing` for the act journal at once, so every later write
+   is fenced; and **boot coherence** (`measure`), which reads `rolled-back` `trailing`, where act journal B's boot arm refuses and
+   Confirm the restore adopts the file's head. Pinned by `overlord-act-journal-store.test.ts`'s case "the port's second
+   journal-append arm", over the store's real read-back; skipping the first append's coherence check turns it red.
 2. **Ids, words, hashes and times only.** The grammar admits only ids, counts, words of closed lists and hex; the one text a
    record holds is the actor's subject, as the row and the sequence line carry it (call 2007). No refusal the grammar or the writer
    throws or answers echoes a value: a kind or a key is named only when it is a kebab word, and the writer's details name verdict
@@ -118,7 +127,14 @@ re-measured each row at `1a2471681e` (#3664 merged), and only the first and the 
   transaction only the apply's savepoint is undone (no act row, no act line, the head row still written); the guard is told
   `trailing` for the acts journal; and a door that rolls back, as the port's door contract says, takes the head row back while the
   record stays in the file. A third case passes the journal's highest act id, as the writer's caller does: a dropped row then moves
-  no id, and a row raised above the journal's highest still throws.
+  no id, and a row raised above the journal's highest still throws. A fourth case pins the port's second `journal-append` arm
+  (§2, point 1).
+- **The fast run's fix round.** The first push's fast run went red on three breaks of this branch's own, in suites not run
+  before that push: the Overlord doors census (the new read had no row in the door table: it gains an operator view row, as
+  readiness and invariants have, with the census's pinned list and the rung characterization's list); the shell lint ratchet
+  (the doctor file counted 40 findings against its 34: the check's local `words` read as the file's array of that name, renamed
+  `journal_words`); and the model-advance doctor suite (`main`'s newer `model-release-lookup` stays the last function: the check
+  moved, unchanged but for the rename, to just before `_check_overlord-mods`). The doctor file's change went to its holder first.
 
 ## 4. Departures, by slug
 
@@ -175,7 +191,7 @@ By hand, each run against its suite and reverted (in a scratch copy, never the t
 PASS 3, fleet skip dropped 1, malformed WARN 5, line count dropped 1 after a new case, unmeasured PASS 1, missing helper arm 1),
 one more removed as redundant. In the last stage, in the tree and reverted: a throw from the apply not told to the guard (the three
 fix-round cases red), the apply run before the head row (the same three red), and a planted second `ActJournalAppend` in the
-grammar file (the one-shape case red). The six rows above, and #3664's six act rows, were re-run on the merged tree: every mutant
+grammar file (the one-shape case red), and the first append's coherence check skipped (the second-arm case red). The six rows above, and #3664's six act rows, were re-run on the merged tree: every mutant
 killed.
 
 ## 6. Held files
