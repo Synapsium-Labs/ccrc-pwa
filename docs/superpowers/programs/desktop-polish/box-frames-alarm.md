@@ -294,3 +294,15 @@ memory on most of the longer files. By the coordinator's ruling, the evidence is
 - Two slips of the brief's file-tools rule: one test fix made with an interpreter rather than the edit tool, and one scratch
   scanner (the rule-label count of section 6) written with a heredoc. Neither touched a tracked file other than the test,
   which I re-read and kept.
+- **The fast run on the first push was red, on two guard files I had not run** (the coordinator's ruling stopped the
+  evidence loop before them):
+  - the type gate over the agent's tests (`typecheck-tests`): the settings case cast a variable its closure assigned with
+    `typeof`, which the narrowing had made `null`, so its fields read as `never`; the case now names its type;
+  - the rings file on literal unions (`rings/wire-totality`): `FrameRowClass` was an exported union with no runtime list.
+    It is now private to `shared/framesShape.ts`.
+- **Who reads a row class outside `shared/framesShape.ts`: no one.** The class lives only inside the token, and the
+  tokens leave the file only in a `FrameShape`. The one source caller (`shared/framesStanding.ts`) keeps only its
+  `hash`, and the store keeps the version, the hash and the `at`, never the tokens. So no server or agent code parses the
+  token's letters. The frames shape and standing suites read the tokens as strings only.
+- **Lesson:** a worker who adds a test under `agent/test`, or exports a type from `shared`, runs those two guard files
+  before the first push.

@@ -86,8 +86,9 @@ export function rowIsDim(row: string): boolean {
 
 // ── the classes ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** A row's class (plan 2.1): rule, chip, glyph, our text, blank, other. The first that matches wins. */
-export type FrameRowClass = 'R' | 'C' | 'G' | 'T' | 'B' | 'X';
+/** A row's class (plan 2.1): rule, chip, glyph, our text, blank, other. The first that matches wins. Module-private: only
+ *  the token leaves this file, so the class needs no runtime list. */
+type FrameRowClass = 'R' | 'C' | 'G' | 'T' | 'B' | 'X';
 
 /** One row's class and token. */
 function rowToken(row: string, oursSq: readonly string[]): { readonly cls: FrameRowClass; readonly token: string } {

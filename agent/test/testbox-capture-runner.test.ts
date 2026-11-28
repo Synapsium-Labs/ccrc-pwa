@@ -183,7 +183,8 @@ describe('the capture environment (spec Table 3): no credential, no updater, no 
   it('the settings.json the runner writes names the recorder for every event and the status line, which prints the frames status text', async () => {
     const root = freshRoot();
     place(root, GOOD);
-    let settings: { hooks: Record<string, { hooks: { type: string; command: string }[] }[]>; statusLine: { type: string; command: string } } | null = null;
+    type WrittenSettings = { hooks: Record<string, { hooks: { type: string; command: string }[] }[]>; statusLine: { type: string; command: string } };
+    let settings: WrittenSettings | null = null;
     let printed: string | null = null;
     const watching: CaptureLauncher = {
       start: async (spec) => {
@@ -195,7 +196,8 @@ describe('the capture environment (spec Table 3): no credential, no updater, no 
       },
     };
     await runner(root, { launcher: watching }).run('settings', GOOD);
-    const s = settings as typeof settings;
+    // The closure assigned it, which the compiler's narrowing cannot see: name the type, not `typeof` the narrowed null.
+    const s = settings as WrittenSettings | null;
     const recorder = RECORDER.map((a) => `'${a}'`).join(' ');
     expect(s?.statusLine).toEqual({ type: 'command', command: `${recorder} statusline` });
     expect(Object.keys(s?.hooks ?? {}).sort()).toEqual([...CAPTURE_EVENTS].sort());
