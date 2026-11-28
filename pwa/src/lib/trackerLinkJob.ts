@@ -1,7 +1,9 @@
 // The tracker job, worker side (X2 Native Docs parity P5.2; spec 2026-11-18 section 4.5 "Tracker links"). Ring L1: it makes no
-// I/O, and it imports only `shared/docsTrackerRule.ts`, the rule core, which imports nothing. It is the ONE importer of
-// `resolveItemLinks` and `resolveItemLink` (`docs-ring.test.ts` pins that): they run an operator's pattern against a document's
-// value, and nothing may do it on a main thread, so it runs here, in the parse worker, under the runner's own 250 ms budget.
+// I/O, and it imports only `shared/docsTrackerRule.ts`, the rule core, which imports nothing. It is the ONE importer of the list
+// matcher `resolveItemLinks`; the single-value `resolveItemLink` has no importer in shipped code and is the tests' reference the
+// list form is held equal to (`docs-ring.test.ts` allows this file alone to import either name). A matcher runs an operator's
+// pattern against a document's value, and nothing may do it on a main thread, so it runs here, in the parse worker, under the
+// runner's own 250 ms budget.
 //
 // The job rides the render job's lazy chunk: `readerRenderJob.ts` imports and re-exports `answerTrackerMessage`, and
 // `markdownWorker.ts` reaches it through the same one `import()` it makes for a render. So the worker posts its

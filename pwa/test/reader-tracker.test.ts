@@ -171,6 +171,20 @@ describe('tracker: the job answers links for the values a rule matches', () => {
     expect(table.filter(([, h]) => !isItemHref(h)).length).toBeGreaterThanOrEqual(10);
   });
 
+  it('isTrackerHref refuses each hidden character of its classes, in the host and in the path, as the library does', () => {
+    // One row per member of the escaped set (review 4300, A1), so a member lost from the copy's classes reds here, and the
+    // nearest neighbours of the ranges that are not white space to `\s` (which both checks refuse anyway), which both admit.
+    const hidden = [0x061c, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2060, 0x2066, 0x2067, 0x2068, 0x2069];
+    const neighbours = [0x061b, 0x061d, 0x2010, 0x2027, 0x2030, 0x2061, 0x2065, 0x206a]; // none is white space to `\s`
+    for (const cp of [...hidden, ...neighbours]) {
+      const c = String.fromCodePoint(cp);
+      for (const h of [`https://tracker${c}.example/a`, `https://tracker.example/a${c}b`]) {
+        expect(isTrackerHref(h), `U+${cp.toString(16)}`).toBe(isItemHref(h));
+        expect(isTrackerHref(h), `U+${cp.toString(16)}`).toBe(!hidden.includes(cp));
+      }
+    }
+  });
+
   it('tracker: one link the frame would refuse is dropped alone, the others are seeded', async () => {
     // `[^ ]+` captures a backslash, which `encodeURIComponent` writes as `%5C`: the one href the frame refuses.
     const any: TrackerRule = { name: 'Item', pattern: '[^ ]+', template: 'https://tracker.example/browse/{0}' };

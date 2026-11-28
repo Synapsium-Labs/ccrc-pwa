@@ -32,7 +32,7 @@ export const TRACKER_ITEMS_MAX = 50;
 export const TRACKER_HREF_MAX_CHARS = 4096;
 
 /** The hidden characters and the path-breaking characters the frame's item href check refuses, copied from the library. */
-const TRACKER_HREF_RE = /^(?![^]*%5[cC])[Hh][Tt][Tt][Pp][Ss]:\/\/[^\s\u0000-\u001f\u007f-\u009f؜​-‏‪-‮⁠⁦-⁩\u{e0000}-\u{e007f}\\/?#@]+(?:[/?#][^\s\u0000-\u001f\u007f-\u009f؜​-‏‪-‮⁠⁦-⁩\u{e0000}-\u{e007f}\\]*)?$/u;
+const TRACKER_HREF_RE = /^(?![^]*%5[cC])[Hh][Tt][Tt][Pp][Ss]:\/\/[^\s\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\u{e0000}-\u{e007f}\\/?#@]+(?:[/?#][^\s\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\u{e0000}-\u{e007f}\\]*)?$/u;
 
 /** Whether the frame would draw `href` as an item link. A COPY of the library frame's own item href check (`isItemHref`, in the
  *  library's `frame/items`, which the package does not export): the same regular expression, verbatim, and the same 4096 bound
