@@ -49,6 +49,7 @@ merges, workers never do, and an unattended landing is the goal when every safeg
 | 5m | 5, carried cases | test cases only: three for the train prover (both blocks bad, `Infinity`, a key given twice inside a value that is never read) and two hardenings of the console's landing-line cases | tests (server, pwa) | 5k, 5l | — | planned 2026-11-27 by the coordinator (`docs/superpowers/plans/2026-11-27-landing-order-wave5m-carried-corrections.md`, no deviation number); the build, run 4011 (the run's wave 33), is **merged** as #3477 (`d417f085`) after two review rounds (runs 4030 and 4038) and one fix round, which added one console case and one prover body; the plan's section 6 is the coordinator's record of it as built (issue #3466; Decisions, 2026-11-27 00:50 and 06:52) |
 | 5n | 5, skill text | one sentence of the coordinator's landing reference reworded, with its pin: what the reader does on a train-closed head, and what the 20 minutes cover | skills | 5l | — | planned 2026-11-27 in the same plan (its section 3); the build, run 4014 (the run's wave 34), is **merged** as #3480 (`97dd3d30`) after one review round (run 4035), in a pull request of its own, because the reference and its pin are rules files; the word "damaged" is carried as issue #3552 (issue #3466; Decisions, 2026-11-27 00:50 and 06:52) |
 | 5o | 5, the held head | a head that conflicts with the base before it is queued must not hold the line in silence: the next-to-land cue's decider answers a third kind, `held`, and its transaction mails the entry's own coordinator once; the coordinator's and the worker's text name the line's third ejection, `conflict`, for this run's own entry | server, skills | 5i, 5l | — | planned 2026-11-27 by run 4081 (the run's wave 35; `docs/superpowers/plans/2026-11-27-landing-order-wave5o-held-head.md`, D-9159 and D-9160); the plan is **merged** as #3578 (`5576023f`) after three review rounds (runs 4083, 4094 and 4102) and two fix rounds, and was corrected by the coordinator in #3596 (`912babd5`); two builds along the plan's seam: the server half and the README, run 4111 (the run's wave 36), is **merged** as #3610 (`51683c2e`) after one review round (run 4137), and the text, run 4117 (the run's wave 37), is **merged** as #3614 (`f9cb8274`) after one review round (run 4127); D-9171 is a departure in one text case of the server half, defined in the plan; the plan's section 12 is the coordinator's record of the wave as built (issue #3577; Decisions, 2026-11-27 23:07) |
+| 5p | 5, test code | the landing census derives each file's SQL statements once: a cache at the scan's owner (`server/test/scan/symbols.ts`), one hook in the census that reads the tree outside any case's limit, and a memo of a symbol's span in the census's helpers; no case of the census changes | tests (server) | 5e | — | planned 2026-11-28 by the coordinator (`docs/superpowers/plans/2026-11-28-landing-order-wave5p-census-scan.md`, no deviation number; issue #3775, call 2180); the build run opens once the plan is merged (Decisions, 2026-11-28 23:55) |
 
 **A fresh workspace per wave (R4) is child-reclamation's.** The spec first drew it as step 6 of the wave lifecycle,
 gated on #166 wave 3. #166 wave 2 (#178) made it live on `main` as "One PR per child", so wave 1 no longer
@@ -2957,6 +2958,46 @@ carries it (spec §5.1, amended 2026-09-24).
     (the word "damaged"), whether an entry that conflicts behind the head gets a notice (the plan's
     question 5), the cost measurement of wave 3f's sweep cadence (the Waves table), and the points listed
     under "Carried constraints" below.
+- **2026-11-28 23:55 — wave 5p is planned: the landing census reads the server tree once. Two reports from another programme are recorded, and the end-or-idle question is asked again with them.**
+  - **The case** (issue #3775). On 2026-11-28 the coordinator of another programme reported that one case of
+    `server/test/landing-entry-census.test.ts` hit the 20 s limit in a pull request's fast run, on a pull
+    request that changes no landing file. I ran the file alone the same day at a load average of about 10:
+    40 of 40 cases pass in 72 s, and that case takes 17.2 s. I read the cause in the code: the statement scan
+    of `server/test/scan/symbols.ts` parses a file again on every call, and the census's cases pass over every
+    source file of `server/src` nineteen times, the slow case four times. The census's own helpers also read
+    the store's file from disk again for every statement they test. The file runs on every
+    pull request's fast run and in every merge-queue run, so its timeout is a red for any programme, and the
+    pass grows with the tree.
+  - **The call** (call 2180): one small build wave now, not a carried issue. The plan is
+    `docs/superpowers/plans/2026-11-28-landing-order-wave5p-census-scan.md`: a cache at the scan's owner, keyed on the parsed file, one hook in the census that reads the
+    tree outside any case's limit, and a memo of a symbol's span in the census's helpers. No case of the census
+    changes and no product code changes. On a throwaway copy, restored after, the three changes brought the
+    file alone from 72.1 s to 12.5 s and the slow case from 17.2 s to 0.16 s (the plan's section 3.4). One
+    independent read checked the plan against the code, and its seven points are applied, the second cost
+    among them; there was no plan review run, as for wave 5m. The build run opens
+    once this pull request is merged, because the worker's branch is cut from `main`.
+  - **The landing line's pace** (issue #3762). The same coordinator measured five of its accepted pull requests
+    landing about 30 minutes apart on 2026-11-28, and proposed that the line offer the next turn once the entry
+    ahead is in the merge queue. I measured the queue the same day: fourteen runs between 15:08Z and 21:42Z,
+    never two at once, 23 to 31 minutes each, three of them red, while the queue's rule allows five entries
+    built side by side. The next queue run started 1.6 to 3.7 minutes after each merge, so the wait is the
+    queue run and not the line. That later clean entries do not pass the selected head is the spec's own rule
+    (§5.5), so this is a design change. The issue records what a design must settle: an entry with an order
+    edge to any entry that has not landed keeps waiting; runner slots bound how many queue runs fit side by
+    side; and a merge train reaches the same result another way. No wave is opened for it.
+  - **The question to the operator.** Item 738 (keep the programme idle until the stage 5 reading, or end it)
+    said no further wave was needed, which the pace measurement made stale. I withdrew it and raised item 746
+    with those two choices and a third, a wave for the line's pace, recommending the wave: it measures first
+    and writes the design before anything is built.
+  - **A head that must yield** (issue #3639). On 2026-11-28 the head entry of the line was removed from the merge
+    queue twice for a red it does not own, a flaky server case, and held four entries each time. I advised its
+    coordinator to yield with an order edge on its own entry, with the pull request turned back into a draft
+    first, and filed the issue because the coordinator's text names no way for a head to yield. I read the
+    order decider for that advice and did not run the order door.
+  - **What is open.** Wave 5p, planned. Item 746. Carried with no wave: issue #3581, issue #3601, issue #3552,
+    issue #3639, issue #3762 until item 746 is answered, the plan's question 5 of wave 5o (call 1922: looked at
+    again with the stage 5 reading), the cost measurement of wave 3f's sweep cadence, and the points listed
+    under "Carried constraints" below.
 - **Deviation blocks** are minted per wave, at that wave's run-open, by the coordinator. No `D-` token appears in
   this file until a plan on the same ref defines it (`deviation-refs.test.ts`).
 
@@ -3664,11 +3705,17 @@ Deploy: ccrc's updater carries the server, the PWA and the skill text.
   contains #3610, a head held on its own measured conflict with the base gets one `head-held:` mail to its
   coordinator. The coordinator's text names the third ejection, `conflict`, for this run's own entry at the
   head or behind it, in each home whose box runs a release that contains #3614. Until both are live, the
-  practice mailed on 2026-11-27 stands (Decisions, that entry). **No build wave of this programme
-  is planned and no run is open.** Carried with no wave: issue #3581, issue #3601 and issue #3552; the last
-  two change rules files, so each takes a pull request of its own. For a plan that prescribes a test reading
+  practice mailed on 2026-11-27 stands (Decisions, that entry). For a plan that prescribes a test reading
   a source file as text: key it on the symbol reader (`server/test/scan/symbols.ts`), because a new literal
   pin over a `server/src` file turns the source pin ratchet red.
+- **Wave 5p is planned** (Decisions, 2026-11-28 23:55): `docs/superpowers/plans/2026-11-28-landing-order-wave5p-census-scan.md`, for issue #3775.
+  It is test code only: the statement scan caches each parsed file's statements, and the landing census reads
+  the tree once in a hook of its own and looks a symbol's span up once. **No run is open; the build run opens
+  once the plan is merged.** The
+  brief names the plan, tells the worker to keep the per-case times before and after, and to read its own
+  claims before each push. Item 746 asks the operator whether to plan a wave for the line's pace (issue
+  #3762), keep the programme idle or end it. Carried with no wave: issue #3581, issue #3601, issue #3552 and
+  issue #3639; the last three change rules files, so each takes a pull request of its own.
 - **Waves 1c and 1e are merged** (#3357 `6ac066f5`, #3362 `cb973d69`; Decisions, 2026-11-25 08:42). Their
   departures are D-9057 to D-9064 and D-9065, each in its wave's plan. The spec's section 5.1 says the fourth
   trigger holds until that round's wave-done.
