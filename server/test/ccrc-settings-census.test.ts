@@ -221,6 +221,8 @@ const VAR_KEY_BODIES: Record<string, string> = {
   _box_path_for: 'the server\'s path overrides, one key per caller',
   cmd_expose: 'its shadow-key loop over the console\'s three keys and the three artifact keys (`for k in CCRC_ORIGIN CCRC_RP_ID CCRC_AUTH CCRC_ARTIFACT_…`)',
   cmd_auth: 'its `for k in "${AUTH_KEYS[@]}"` loops over the four keys it writes and removes (desktop polish wave 181)',
+  _auth_fits_here: 'its `for k in CCRC_RP_ID CCRC_ORIGIN CCRC_COOKIE_INSECURE` loop over the keys `ccrc auth on` writes for an address (desktop polish wave 201)',
+  _auth_job_loaded: 'its compare of what the launchd job inherits, over the verb\'s own keys (`AUTH_SOURCE_KEYS`) as the job print names them (desktop polish wave 201)',
   _ccrc_knob: 'the one reader of a setting',
 };
 
