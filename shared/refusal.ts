@@ -184,6 +184,9 @@ export const LEDGER_ROUTE_REFUSALS = {
   goalsChanged: 'goals-changed',
   // The answer-mark door (Overlord W1, §9.2.1 C70): the row exists and carries no box, or is not on the operator's list.
   notMarkable: 'not-markable',
+  // The goal-conflict ruling door (Overlord W2 overlaps B, questions 13 and 1): the episode the operator was shown no longer
+  // stands (`pair-changed`, with the standing episode or null), or the standing pair is not a goal conflict this build can rule.
+  pairChanged: 'pair-changed', pairNotRulable: 'pair-not-rulable',
 } as const;
 export type LedgerRouteRefusal = (typeof LEDGER_ROUTE_REFUSALS)[keyof typeof LEDGER_ROUTE_REFUSALS];
 
@@ -696,6 +699,8 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   [LEDGER_ROUTE_REFUSALS.rankChanged]: 409,
   [LEDGER_ROUTE_REFUSALS.goalsChanged]: 409,
   [LEDGER_ROUTE_REFUSALS.notMarkable]: 409,
+  // Overlaps B: CHOSEN, not measured. 409 for both, as `rank-changed`: the pair is there, in a state this ruling does not fit.
+  [LEDGER_ROUTE_REFUSALS.pairChanged]: 409, [LEDGER_ROUTE_REFUSALS.pairNotRulable]: 409,
   // The Linear proxy (#1444, spec §6.8): CHOSEN, not measured — new words, the statuses the spec's table gives them. 400
   // for a body or query field the caller can fix; 404 for a team, a workspace or a name no slot or directory holds; 409
   // for a call that names more than one, or names an issue that now lives in another team; 403 for the policy point's

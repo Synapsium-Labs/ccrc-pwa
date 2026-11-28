@@ -50,6 +50,8 @@ import type { PlanStorePort } from './planStore.js';
 import type { PlanEndOutcome } from '../../../shared/plan.js';
 import { parseRankWrite, type PortfolioView } from '../../../shared/portfolio.js';
 import { portfolioFor } from './portfolio.js';
+import { parseRulePairBody, standingPairWire, type PortfolioPairsWire } from '../../../shared/programmeFacts.js';
+import { pairRateOf, pairRateSince, pairRulingVerdict, pairsForOperator } from './overlaps.js';
 import type { SpendUsageRead } from './portfolioStore.js';
 import type { LiveAskRead } from './ports.js';
 import { deviceActor } from '../ccdargv.js';
@@ -812,14 +814,22 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
   // write, so `setPortfolioRank`'s revision check inside one transaction is the whole guard against a stale tab.
   const portfolioView = (coord: CoordStore, now: number): PortfolioView =>
     portfolioFor(coord.portfolioFacts(now, deps.liveAsk, deps.liveSpend ?? (() => ({ kind: 'not-ready' as const }))), now);
+  // Overlaps B (plan Task 7, question 12): the standing pairs in the operator's order, and their firing rate. Each answers
+  // `'unreadable'` when its read fails, beside a good portfolio, never an empty list or a zero.
+  const pairsView = (coord: CoordStore, now: number): PortfolioPairsWire => {
+    const s = coord.standingPairs();
+    const opened = coord.pairsOpenedSince(pairRateSince(now));
+    return { pairs: s.ok ? pairsForOperator(s.rows).map(standingPairWire) : 'unreadable', pairRate: opened.ok ? pairRateOf(opened.rows, now) : 'unreadable' };
+  };
   app.get('/api/portfolio', (_req, reply) => {
     const coord = deps.coord;
     if (!coord) return refuseRoute(reply, 'not-configured');
+    const now = deps.now();
     let portfolio: PortfolioView;
-    try { portfolio = portfolioView(coord, deps.now()); } catch (err) {
+    try { portfolio = portfolioView(coord, now); } catch (err) {
       return refuseRoute(reply, 'runs-unreadable', { detail: err instanceof Error ? err.message : String(err) });
     }
-    return reply.code(200).send({ ok: true, portfolio });
+    return reply.code(200).send({ ok: true, portfolio, ...pairsView(coord, now) });
   });
 
   app.post('/api/portfolio/rank', (req, reply) => {
@@ -836,6 +846,38 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     if (!res.ok && 'unknownSlug' in res) return refuseRoute(reply, 'not-found', { detail: `no programme ${res.unknownSlug}` });
     if (!res.ok) return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.rankChanged, { revision: res.revision, detail: `the rank is at revision ${res.revision}: read it again` });
     return reply.code(200).send({ ok: true, revision: res.revision, portfolio: portfolioView(coord, now) });
+  });
+
+  // The goal-conflict ruling door (Overlord W2 overlaps B, plan Task 7, questions 1, 11 and 13), in the rank door's order.
+  // A ruling only lifts a hold, so the door calls no account gate, takes no step-up and works while sign-in is dark,
+  // recording `flag-off` then (slug ruling-door-works-dark); armed, the session's device actor. It decides nothing: the pair
+  // as read goes through `overlaps.ts#pairRulingVerdict`, then the one writer `rulePair`, which stamps the goals ruled on in
+  // the ruling's own transaction. It awaits nothing between its read and its write.
+  app.post('/api/programme-pairs/:key/rule', (req, reply) => {
+    const coord = deps.coord;
+    if (!coord) return refuseRoute(reply, 'not-configured');
+    const actor = consoleSubject(deps.identity.console(deps.authEnabled, deps.authEnabled ? deps.sessionAuth(req).device : null));
+    if (actor === null) return refuseRoute(reply, 'internal', { detail: 'the console answer was not the identity port\'s' });
+    const parsed = parseRulePairBody((req.params as { key: string }).key, req.body);
+    if (!parsed.ok) return bad(reply, parsed.detail);
+    const standing = coord.standingPairs();
+    const newest = coord.newestEpisodes();
+    if (!standing.ok || !newest.ok) return refuseRoute(reply, 'runs-unreadable', { detail: !standing.ok ? standing.detail : !newest.ok ? newest.detail : '' });
+    const v = pairRulingVerdict(parsed.key, parsed.body.episode, standing, newest.episodes);
+    if (!v.ok && v.why === 'missing') return refuseRoute(reply, 'not-found', { detail: `no pair ${parsed.key}` });
+    if (!v.ok && v.why === 'changed') {
+      return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.pairChanged, { episode: v.standing, detail: v.standing === null
+        ? `no episode of ${parsed.key} stands any more` : `episode ${v.standing} of ${parsed.key} stands now: read it again` });
+    }
+    if (!v.ok) return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.pairNotRulable, { detail: `${parsed.key} is not a goal conflict this server can rule` });
+    let previous: ReturnType<CoordStore['rulePair']>;
+    try { previous = coord.rulePair(v.row.id, parsed.body.choice, actor, deps.now()); } catch (err) {
+      return refuseRoute(reply, 'runs-unreadable', { detail: err instanceof Error ? err.message : String(err) });
+    }
+    const after = coord.standingPairs();
+    const pair = after.ok ? after.rows.find((r) => r.id === v.row.id) : undefined;
+    if (pair === undefined) return refuseRoute(reply, 'runs-unreadable', { detail: `the ruling is stored; ${parsed.key} could not be read again` });
+    return reply.code(200).send({ ok: true, pair: standingPairWire(pair), previous });
   });
 
   // The answer marks (Overlord W1, spec §9.2.1 C70, plan w1-delegation-marks.md Tasks 3 and 5): the operator's two boxes on a row of

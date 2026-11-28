@@ -2,7 +2,8 @@
 // docs/superpowers/plans/2026-11-16-overlord-w2/w2-overlaps.md, Task 4, questions 4, 5, 8, 15 and 20). Ring: L4 delivery,
 // context Coordination (C5). The overlaps arm's one pass: it GATHERS (the standing pairs, the refused claims' collisions,
 // the radar's conflicts with each side's programmes, the claims history), ASKS `overlaps.ts`'s deciders and APPLIES their
-// answer through `applyPairMoves`. It decides nothing, and in PR A it sends nothing: no mail, no push, no feed row.
+// answer through `applyPairMoves`. It decides nothing. Since PR B it asks `goals.conflict` after its moves (Task 6), an ask
+// whose answer moves nothing; it sends no push and no feed row.
 //
 // UNREAD IS NEVER "NO PAIR". A read the pass cannot make records nothing it would need (`unread` names the first), warns
 // once that pass with its detail, and keeps every lapse that needed it from firing: a failed collisions read, a radar side
@@ -10,12 +11,15 @@
 // pass; a failed history read sets `goalHistoryRead` false, so no goal conflict lapses. A fact the moves need that throws
 // (a programme's plan end, an open run, a goals stamp) answers `unmeasured`, which moves nothing for that pair.
 import type { SessionLanding } from '../../../shared/api.js';
+import type { DecisionRowId } from '../../../shared/decisionModel.js';
 import {
   CLAIM_HISTORY_ROWS_MAX, GOAL_CONFLICT_WINDOW_DAYS, OVERLAP_LAPSE_HOURS,
 } from '../../../shared/programmeFacts.js';
+import { gatherDecisions, type DecisionAskDeps } from './decisionModelAsk.js';
 import {
-  goalConflictSightings, overlapSightings, pairMoves,
-  type CollisionFact, type Fact, type PairSighting, type RadarConflictFact, type SideProgrammes,
+  goalConflictSightings, goalsConflictAsks, overlapSightings, pairMoves,
+  type AskRowRead, type CollisionFact, type Fact, type PairMoves, type PairSighting, type ProgrammeGoalsFact,
+  type RadarConflictFact, type SideProgrammes,
 } from './overlaps.js';
 import type { WatcherCoordPort } from './ports.js';
 
@@ -24,7 +28,7 @@ const DAY_MS = 24 * HOUR_MS;
 
 /** The store members the pass reaches, declared by this consumer, so a test can hand a small fake. */
 export type OverlapsCoord = Pick<WatcherCoordPort, 'collisionsSince' | 'claimHistory' | 'standingPairs'
-  | 'newestEpisodes' | 'applyPairMoves' | 'programmeLive' | 'programmeHasOpenRun' | 'goalsStamp' | 'bindingsOf'>;
+  | 'newestEpisodes' | 'applyPairMoves' | 'programmeLive' | 'programmeHasOpenRun' | 'goalsStamp' | 'bindingsOf' | 'goalsFor'>;
 export interface OverlapsPassDeps {
   readonly coord: OverlapsCoord;
   readonly now: () => number;
@@ -34,12 +38,17 @@ export interface OverlapsPassDeps {
   readonly projectOf: (id: string) => string | null;
   /** The projects whose last radar read failed, or 'listing' when the radar could not list at all (the review's F11 b). */
   readonly radarUnread: () => ReadonlySet<string> | 'listing';
+  /** The decision model's one caller's deps (`deps.decisions.ask`), for the `goals.conflict` ask (PR B, Task 6). Absent (a
+   *  test, a script): nothing is asked. */
+  readonly ask?: DecisionAskDeps;
 }
 export type OverlapsUnread = 'collisions' | 'history' | 'pairs' | 'sides' | 'radar';
 export interface OverlapsPassResult {
   readonly opened: number; readonly refreshed: number; readonly closed: number;
   readonly unattributed: number; readonly unread: OverlapsUnread | null;
   readonly historyCut: boolean; readonly signalCut: boolean;
+  /** The `goals.conflict` asks made this pass (PR B, Task 6); 0 while the row reads off. */
+  readonly asked: number;
 }
 
 /** A fact read that throws answers `unmeasured`, never a guessed value. */
@@ -113,7 +122,7 @@ export async function overlapsPass(deps: OverlapsPassDeps): Promise<OverlapsPass
   const newest = coord.newestEpisodes();
   if (!standing.ok || !newest.ok) {
     console.warn(`ccrc-server: overlaps: pairs read failed: ${!standing.ok ? standing.detail : !newest.ok ? newest.detail : ''}`);
-    return { opened: 0, refreshed: 0, closed: 0, unattributed: 0, unread: 'pairs', historyCut: false, signalCut: false };
+    return { opened: 0, refreshed: 0, closed: 0, unattributed: 0, unread: 'pairs', historyCut: false, signalCut: false, asked: 0 };
   }
   const warnings: string[] = [];
   let unread: OverlapsUnread | null = null;
@@ -163,9 +172,44 @@ export async function overlapsPass(deps: OverlapsPassDeps): Promise<OverlapsPass
   });
   for (const w of warnings) console.warn(`ccrc-server: overlaps: ${w}`);
   coord.applyPairMoves(moves, now);
+  const asked = deps.ask === undefined ? 0 : await askGoalsConflict(coord, deps.ask, moves.open);
   return {
     opened: moves.open.length, refreshed: moves.refresh.length, closed: moves.close.length,
     unattributed: overlaps.counts.unattributed + radar.unattributed + goalUnattributed,
-    unread, historyCut, signalCut,
+    unread, historyCut, signalCut, asked,
   };
+}
+
+const ASK_ROW: DecisionRowId = 'goals.conflict';
+
+/**
+ * PR B, Task 6: `goals.conflict` in shadow, after the moves are applied (so nothing here can hold them back). For each
+ * goal-conflict episode this pass opened, while the row reads `shadow` or armed (`overlaps.ts#goalsConflictAsks` decides),
+ * one call through the decision model's one caller, which owns the deadline, the records and the hosted rule. Its answer is
+ * never read: a pair stands on its code signal whatever the model says (fail open). A rejected call, and an ask that did not
+ * come back answered, are warned once a pass, by count. Answers the asks made.
+ */
+async function askGoalsConflict(coord: OverlapsCoord, ask: DecisionAskDeps, opened: PairMoves['open']): Promise<number> {
+  let row: AskRowRead;
+  try { row = ask.arming(ASK_ROW).mode; } catch { row = 'unreadable'; }
+  const goalsOf = (slug: string): Fact<ProgrammeGoalsFact> =>
+    measured(() => { const g = coord.goalsFor(slug); return { inShort: g.inShort, doneWhen: g.doneWhen ?? null }; });
+  const plan = goalsConflictAsks(opened, row, goalsOf);
+  const missed: string[] = [];
+  for (const a of plan.asks) {
+    try {
+      const [check] = await gatherDecisions(ask, {
+        rows: [ASK_ROW], fields: new Map([[ASK_ROW, a.fields]]), refs: new Map([[ASK_ROW, a.refs]]),
+      });
+      if (check !== undefined && check.outcome !== 'answered') missed.push(check.outcome);
+    } catch {
+      missed.push('rejected');
+    }
+  }
+  if (plan.unmeasured > 0) missed.push(...Array.from({ length: plan.unmeasured }, () => 'unmeasured'));
+  if (missed.length > 0) {
+    const counts = [...new Set(missed)].sort().map((w) => `${w} ${missed.filter((m) => m === w).length}`).join(', ');
+    console.warn(`ccrc-server: overlaps: ${ASK_ROW}: ${missed.length} of ${plan.asks.length + plan.unmeasured} ask(s) not answered (${counts}); no pair moved`);
+  }
+  return plan.asks.length;
 }

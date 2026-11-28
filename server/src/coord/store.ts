@@ -5729,6 +5729,9 @@ export class CoordStore {
   claimHistory(since: number, cap: number): pairs.ClaimHistoryRead { return pairs.claimHistory(this.db, since, cap); }
   goalsStamp(slug: string): string { return pairs.goalsStamp(this.db, slug); }
   programmeLandedSince(slug: string, at: number): boolean | 'unmeasured' { return pairs.programmeLandedSince(this.db, slug, at); }
+  // Overlaps B (plan Task 7): the ruling door's one writer and the firing rate's rows.
+  rulePair(id: number, choice: Parameters<typeof pairs.rulePair>[2], actor: string, now: number): ReturnType<typeof pairs.rulePair> { return pairs.rulePair(this.db, id, choice, actor, now); }
+  pairsOpenedSince(since: number): pairs.PairsOpenedRead { return pairs.pairsOpenedSince(this.db, since); }
 
   /** Count of this program's runs still in a NON-terminal state — the
    *  question `setProgramState`'s caller (the close route, D-51) needs

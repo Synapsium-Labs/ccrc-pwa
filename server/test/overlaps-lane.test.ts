@@ -145,7 +145,7 @@ describe('overlaps from refused claims', () => {
   it('a collision between prog-a and prog-b runs opens overlap:prog-a:prog-b episode 1, and the next pass refreshes it', async () => {
     const f = fake();
     f.collisions = { ok: true, rows: [collision('prog-b', 'prog-a')] };
-    expect(await overlapsPass(deps(f))).toEqual({ opened: 1, refreshed: 0, closed: 0, unattributed: 0, unread: null, historyCut: false, signalCut: false });
+    expect(await overlapsPass(deps(f))).toEqual({ opened: 1, refreshed: 0, closed: 0, unattributed: 0, unread: null, historyCut: false, signalCut: false, asked: 0 });
     expect(f.standing).toHaveLength(1);
     expect(f.standing[0]).toMatchObject({ key: 'overlap:prog-a:prog-b', episode: 1, kind: 'overlap' });
     expect(f.standing[0]!.evidence).toMatchObject({ sources: ['claim-collision'], paths: [IO], claimIds: [7] });
@@ -300,7 +300,7 @@ describe('a source the pass could not read closes nothing', () => {
     warnSpy();
     f.standingRead = 'fail';
     f.collisions = { ok: true, rows: [collision('prog-b', 'prog-a')] };
-    expect(await overlapsPass(deps(f))).toEqual({ opened: 0, refreshed: 0, closed: 0, unattributed: 0, unread: 'pairs', historyCut: false, signalCut: false });
+    expect(await overlapsPass(deps(f))).toEqual({ opened: 0, refreshed: 0, closed: 0, unattributed: 0, unread: 'pairs', historyCut: false, signalCut: false, asked: 0 });
     expect(f.applied).toEqual([]);
   });
 });

@@ -6352,7 +6352,8 @@ export class FleetWatcher {
     const projects = new Map([...radarRowsOf(records, (r) => ({ id: r.id, branch: null, pr: null })).byProject]
       .flatMap(([project, rows]) => rows.map((r) => [r.id, project] as const)));
     await this.runLane('overlaps', () => overlapsPass({ coord, now: () => this.deps.time.clock.wall(),
-      landings: () => this.currentLandings(), projectOf: (id) => projects.get(id) ?? null, radarUnread: () => this.radarUnread() }));
+      landings: () => this.currentLandings(), projectOf: (id) => projects.get(id) ?? null, radarUnread: () => this.radarUnread(),
+      ask: this.deps.decisions?.ask }));
   }
 
   /** When the node's current ccrc install completed (`~/.ccrc/installed`'s time): the roll's release read and the

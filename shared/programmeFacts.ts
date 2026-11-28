@@ -96,6 +96,36 @@ export interface StandingPairWire {
   readonly evidence: PairEvidence | 'unreadable';
   readonly ruled: { readonly choice: GoalConflictChoice; readonly at: number; readonly by: string } | 'unreadable' | null;
 }
+/** A row as the wire carries it: the fields above and no other (the server's row also carries its id and goals stamps). */
+export const standingPairWire = (r: StandingPairWire): StandingPairWire => ({
+  key: r.key, kind: r.kind, a: r.a, b: r.b, episode: r.episode, firstSeenAt: r.firstSeenAt, lastSeenAt: r.lastSeenAt,
+  evidence: r.evidence, ruled: r.ruled,
+});
+
+/** Overlaps B (Task 7): the operator's ruling of one standing goal-conflict episode, `POST /api/programme-pairs/:key/rule`. The
+ *  body names the episode the operator was shown (question 13) and one choice of the table above (question 1). */
+export interface RulePairBody { readonly episode: number; readonly choice: GoalConflictChoice }
+/** The door's answer: the pair as it now stands, and the ruling it replaced (null when it had none). */
+export interface RulePairAnswer { readonly ok: true; readonly pair: StandingPairWire; readonly previous: StandingPairWire['ruled'] }
+/** `GET /api/portfolio`'s two fields beside `portfolio` (questions 5 and 12): each `'unreadable'` when its read failed, never an
+ *  empty list; absent from an older server, which measures no pairs. */
+export interface PortfolioPairsWire {
+  readonly pairs?: readonly StandingPairWire[] | 'unreadable';
+  readonly pairRate?: readonly PairRateWire[] | 'unreadable';
+}
+
+/** The door's key and body, each refused with a detail the operator can act on. The key's kind is not checked here: an
+ *  overlap's key parses, and the door answers it `pair-not-rulable`. */
+export function parseRulePairBody(key: string, body: unknown):
+  { ok: true; key: string; body: RulePairBody } | { ok: false; detail: string } {
+  const bad = (detail: string) => ({ ok: false as const, detail });
+  if (parsePairKey(key) === null) return bad('the pair key is <kind>:<a>:<b>, the two programmes in order');
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return bad('the body is { episode, choice }');
+  const { episode, choice } = body as { episode?: unknown; choice?: unknown };
+  if (typeof episode !== 'number' || !Number.isSafeInteger(episode) || episode < 1) return bad('episode is a positive integer, the one the operator was shown');
+  if (!isGoalConflictChoice(choice)) return bad(`choice is one of ${Object.keys(GOAL_CONFLICT_CHOICES).join(', ')}`);
+  return { ok: true, key, body: { episode, choice } };
+}
 
 // ── Remaining work and edges (plan `docs/superpowers/plans/2026-11-16-overlord-w2/w2-remaining-work.md`, PR A) ─────────
 // A coordinator states the waves left as a range with a reason, and what its programme waits on as typed edges, through
