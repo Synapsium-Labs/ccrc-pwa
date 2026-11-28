@@ -144,15 +144,19 @@ const revive = (r: RawRow): OperatorMessageRow => ({
 });
 
 /** A reply row's columns, named (no `SELECT *`): its session is not among them, because every row is the designated session's of
- *  its time, as a message row is. */
-const REPLY_COLUMNS = 'id, at, turnAt, term, entryUuid, text, cut, sha256, inReplyTo, offRecord';
+ *  its time, as a message row is. `previousEntryUuid` is read, not stored (review 4237 F3): the key of the same session's reply
+ *  just below this one, the row its turn begins after, so the console bounds the turn as the hook did (`replyTurnStart`). */
+const REPLY_COLUMNS = 'id, at, turnAt, term, entryUuid, text, cut, sha256, inReplyTo, offRecord, '
+  + '(SELECT p.entryUuid FROM overlord_replies p WHERE p.sessionId = overlord_replies.sessionId AND p.id < overlord_replies.id '
+  + 'ORDER BY p.id DESC LIMIT 1) AS previousEntryUuid';
 interface RawReply {
   id: number; at: number; turnAt: number; term: number; entryUuid: string; text: string; cut: number; sha256: string;
-  inReplyTo: number | null; offRecord: number;
+  inReplyTo: number | null; offRecord: number; previousEntryUuid: string | null;
 }
 const reviveReply = (r: RawReply): OverlordReplyRow => ({
   id: r.id, at: r.at, turnAt: r.turnAt, term: r.term, entryUuid: r.entryUuid, text: r.text, cut: r.cut === 1, sha256: r.sha256,
   inReplyTo: r.inReplyTo, offRecord: r.offRecord === 1,
+  ...(typeof r.previousEntryUuid === 'string' ? { previousEntryUuid: r.previousEntryUuid } : {}),
 });
 
 /** The store's highest ISSUED id, over messages and replies (Overlord W1 chat, PR B; the coordinator's ruling, call 1888, slug

@@ -177,11 +177,14 @@ function messageRowOf(v: unknown): OperatorMessageRow | null {
 /** One reply row off the wire, or null (PR B). */
 function replyRowOf(v: unknown): OverlordReplyRow | null {
   if (!isObj(v)) return null;
-  const { id, at, turnAt, term, entryUuid, text, cut, sha256, inReplyTo, offRecord } = v;
+  const { id, at, turnAt, term, entryUuid, text, cut, sha256, inReplyTo, offRecord, previousEntryUuid } = v;
   if (!isPositive(id) || !isCount(at) || !isCount(turnAt) || !isCount(term) || typeof entryUuid !== 'string' || typeof text !== 'string') return null;
   if (typeof cut !== 'boolean' || typeof sha256 !== 'string' || typeof offRecord !== 'boolean') return null;
   if (inReplyTo !== null && !isPositive(inReplyTo)) return null;
-  return { id, at, turnAt, term, entryUuid, text, cut, sha256, inReplyTo, offRecord };
+  // The previous reply's key (review 4237 F3): a string, or absent (none, or a server below fix round 2). Any other value reads
+  // absent, so the console falls back to the newest opening row, never a refusal of the row.
+  return { id, at, turnAt, term, entryUuid, text, cut, sha256, inReplyTo, offRecord,
+    ...(typeof previousEntryUuid === 'string' ? { previousEntryUuid } : {}) };
 }
 
 /** A reply's response off the wire, or null. A kind this build does not know reads `unmeasured`, never `no-row`. */

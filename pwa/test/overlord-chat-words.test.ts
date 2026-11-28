@@ -320,6 +320,35 @@ describe('mergeLive: a recorded reply is drawn once, in its live row\'s place (t
     const two = buildChatItems([assistant('a1', 1, 'one'), user('u1', 2, 'typed'), assistant('a2', 3, 'two'), assistant('a3', 4, 'three')], []);
     expect(shape(mergeLive([replyEntry(reply(8, 4, { entryUuid: 'a3' }))], two))).toEqual(['live:message', 'pane-turn', 'r8']);
   });
+  // Review 4237 F3: the console bounds a reply's turn as the hook does (shared/operatorMessages.ts#replyTurnStart).
+  const drawnTexts = (rows: readonly ChatRow[]): string[] => rows.flatMap((r) => (r.kind === 'live' && r.item.kind === 'message' && r.item.event.kind === 'assistant' ? [r.item.event.text] : []));
+  it('a user row inside the turn does not end it: after the previous reply\'s key, the first half is not drawn beside the reply that holds it (review 4237 F3)', () => {
+    const live = buildChatItems([assistant('a0', 1, 'the turn before'), user('u1', 10, 'go'), assistant('a1', 11, 'first half'),
+      user('u2', 12, 'typed while it worked'), assistant('a2', 13, 'second half')], []);
+    const rows = mergeLive([replyEntry(reply(8, 13, { entryUuid: 'a2', previousEntryUuid: 'a0' }))], live);
+    expect(shape(rows)).toEqual(['live:message', 'pane-turn', 'pane-turn', 'r8']);
+    expect(drawnTexts(rows), 'the turn before stays; the reply holds both halves').toEqual(['the turn before']);
+  });
+  it('a task notice opens no turn: the turn before\'s text, whose reply the page does not hold, stays drawn (review 4237 F3)', () => {
+    const live = buildChatItems([user('u1', 10, 'go'), assistant('a1', 11, 'the reply the page does not hold'),
+      { kind: 'system', uuid: 'n1', ts: iso(12), text: '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>' },
+      assistant('a2', 13, 'the notice turn\'s reply')], []);
+    const rows = mergeLive([replyEntry(reply(9, 13, { entryUuid: 'a2', previousEntryUuid: 'a1' }))], live);
+    expect(drawnTexts(rows), 'no live text is dropped that no recorded reply holds').toEqual(['the reply the page does not hold']);
+    expect(shape(rows).filter((s) => s === 'r9')).toEqual(['r9']);
+  });
+  it('with no previous reply\'s key the turn begins at the newest row that opens one; a typed command\'s echo opens none (review 4237 F3)', () => {
+    const live = buildChatItems([assistant('old', 1, 'an earlier turn'), user('u1', 10, 'go'), assistant('a1', 11, 'first block'),
+      user('u2', 12, '<command-name>/status</command-name>'), assistant('a2', 13, 'last block')], []);
+    expect(drawnTexts(mergeLive([replyEntry(reply(8, 13, { entryUuid: 'a2' }))], live))).toEqual(['an earlier turn']);
+  });
+  // Review 4237 A4: a record whose text row and tool row share its uuid. The text row places the reply; the tool row after it is still
+  // drawn (the second arm), once.
+  it('a reply keyed on a record with a text row and a tool row: the reply once, at the text row, and the tool row after it (review 4237 A4)', () => {
+    const live = buildChatItems([user('u1', 10, 'go'), assistant('k9', 11, 'the text block'),
+      { kind: 'tool_use', uuid: 'k9', ts: iso(11), toolId: 't-k9', name: 'Bash', input: '{"command":"ls"}' }], []);
+    expect(shape(mergeLive([replyEntry(reply(8, 11, { entryUuid: 'k9' }))], live))).toEqual(['pane-turn', 'r8', 'live:tool']);
+  });
   it('a reply whose entry is not live is placed by time among the live rows, as a message is', () => {
     const thread = [replyEntry(reply(8, 20, { entryUuid: 'gone' })), replyEntry(reply(9, 2, { entryUuid: 'gone-too' }))];
     const live = buildChatItems([assistant('a1', 5, 'one'), assistant('a2', 10, 'two'), assistant('a3', 40, 'three')], []);

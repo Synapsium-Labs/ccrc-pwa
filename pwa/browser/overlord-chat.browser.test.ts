@@ -330,6 +330,67 @@ describe('a reply on screen posts its opened receipt', () => {
   }, 60_000);
 });
 
+// Review 4237 F3: the console bounds a reply's turn as the hook does (shared/operatorMessages.ts#replyTurnStart). One case for each
+// shape: a user row inside the turn (its first half is not drawn twice), and a task notice opening the turn after the previous reply's
+// key (the turn before's text, whose reply the page does not hold, stays drawn).
+describe('a reply\'s turn, bounded as the hook bounds it (review 4237 F3)', () => {
+  async function openTurn(events: readonly unknown[], reply: Record<string, unknown>) {
+    const base = fixtureFor(2);
+    const thread = {
+      v: 1, designation: 'designated', sessionId: SID, term: 1,
+      entries: [{ kind: 'divider', gen: { term: 1, n: 1 }, at: NOW - 3_600_000, current: true, newTerm: false, earlier: 'not-pageable' },
+        replyEntry(8, NOW - 2_000, reply, { kind: 'no-row' })],
+      messages: { kind: 'read', value: { more: false } }, generations: { kind: 'read', value: { count: 1 } }, readiness: { kind: 'read', value: { oldest: null } },
+      replies: { kind: 'read', value: { more: false } }, older: null,
+    };
+    const fixture: AppFixture = {
+      ...base,
+      socketFrames: { [`/ws/session/${SID}`]: [{ type: 'backlog', uuid: 'conv-1', offset: events.length, file: 'f', missing: false, events }] },
+      api: { ...base.api, '/api/overlord/chat': thread },
+    };
+    const opened = await openApp(browser!, { skin: 'refined', theme: 'light', width: 1280 }, fixture);
+    await opened.page.goto(server!.origin + '/overlord');
+    await opened.page.waitForSelector('.oc-chat .oc-reply', { timeout: 20_000 });
+    await opened.page.waitForTimeout(250);
+    const count = (s: string) => opened.page.evaluate((needle) => document.querySelector('.oc-chat')!.textContent!.split(needle).length - 1, s);
+    return { ...opened, count };
+  }
+
+  it('a user row inside the turn does not end it: the first half is drawn once, inside the reply that holds it', async () => {
+    const { ctx, count, errors } = await openTurn([
+      { kind: 'assistant', uuid: 'a0', ts: ts(1), text: 'The turn before, its own reply not on this page.' },
+      { kind: 'user', uuid: 'u1', ts: ts(2), text: 'go' },
+      { kind: 'assistant', uuid: 'a1', ts: ts(3), text: 'FIRST-HALF of the turn.' },
+      { kind: 'user', uuid: 'u2', ts: ts(4), text: 'typed while it worked' },
+      { kind: 'assistant', uuid: 'a2', ts: ts(5), text: 'SECOND-HALF of the turn.' },
+    ], { entryUuid: 'a2', previousEntryUuid: 'a0', text: 'FIRST-HALF of the turn.\n\nSECOND-HALF of the turn.' });
+    try {
+      expect(await count('FIRST-HALF'), 'drawn once, in the reply').toBe(1);
+      expect(await count('SECOND-HALF')).toBe(1);
+      expect(await count('The turn before'), 'the turn before stays').toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('a task notice opens no turn: the turn before\'s text, whose reply the page does not hold, stays drawn', async () => {
+    const { ctx, count, errors } = await openTurn([
+      { kind: 'user', uuid: 'u1', ts: ts(1), text: 'go' },
+      { kind: 'assistant', uuid: 'a1', ts: ts(2), text: 'EARLIER-TURN text, its reply not on this page.' },
+      { kind: 'system', uuid: 'n1', ts: ts(3), text: '<task-notification><task-id>b1</task-id><status>completed</status><summary>done</summary></task-notification>' },
+      { kind: 'assistant', uuid: 'a2', ts: ts(4), text: 'NOTICE-TURN text.' },
+    ], { entryUuid: 'a2', previousEntryUuid: 'a1', text: 'NOTICE-TURN text.' });
+    try {
+      expect(await count('EARLIER-TURN'), 'no live text is dropped that no recorded reply holds').toBe(1);
+      expect(await count('NOTICE-TURN'), 'the reply drawn once').toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+});
+
 describe.each(SKINS)('a long thread in %s', (skin) => {
   for (const width of [360, 1280] as const) {
     it(`at ${width}: scrolls inside the part, never sideways`, async () => {

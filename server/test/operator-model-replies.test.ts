@@ -365,6 +365,29 @@ describe('the reply\'s response row and the boot arm', () => {
 });
 
 describe('the reply readers', () => {
+  // Review 4237 F3: each row carries the key of the same session's reply just below it, the row its turn begins after, read and never
+  // stored; the first reply of a session carries none. It rides the thread's wire as it is.
+  it('each reply row names its own session\'s previous reply\'s key, on every reader and on the wire; a session\'s first names none (review 4237 F3)', () => {
+    const o = open(dirIn());
+    replyId(recordReply(o, 1, { at: NOW + 1 }));
+    replyId(recordReply(o, 2, { at: NOW + 2, sessionId: 'lane-b-overlord' }));
+    replyId(recordReply(o, 3, { at: NOW + 3 }));
+    const page = o.store.repliesPage(null, 10);
+    const since = o.store.repliesSince(0);
+    const want = [undefined, undefined, uuidOf(1)];
+    expect(page.kind === 'measured' && page.value.rows.map((r) => r.previousEntryUuid)).toEqual(want);
+    expect(since.kind === 'measured' && since.value.map((r) => r.previousEntryUuid)).toEqual(want);
+    const older = o.store.repliesPage(3, 1);
+    expect(older.kind === 'measured' && older.value.rows.map((r) => [r.entryUuid, r.previousEntryUuid]), 'a page cut below a row still names it')
+      .toEqual([[uuidOf(2), undefined]]);
+    if (page.kind !== 'measured') return;
+    const wire = readChatThread(JSON.parse(JSON.stringify({ v: 1, designation: 'designated', sessionId: SID, term: 1,
+      entries: page.value.rows.map((row) => ({ kind: 'reply', row, response: { kind: 'no-row' } })),
+      messages: { kind: 'read', value: { more: false } }, generations: { kind: 'read', value: { count: 0 } }, readiness: { kind: 'read', value: { oldest: null } },
+      replies: { kind: 'read', value: { more: false } }, older: null })));
+    expect(wire.ok && wire.thread.entries.map((e) => e.kind === 'reply' && e.row.previousEntryUuid)).toEqual(want);
+  });
+
   it('repliesPage pages newest first, answers oldest first with more, and refuses a bad argument or a closed store as unmeasured', () => {
     const o = open(dirIn());
     for (let n = 1; n <= 5; n += 1) replyId(recordReply(o, n, { at: NOW + n }));

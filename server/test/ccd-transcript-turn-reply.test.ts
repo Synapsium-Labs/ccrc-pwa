@@ -18,10 +18,25 @@ import path from 'node:path';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { ghContainedEnv } from './ccdWsHelpers.js';
 import { mkTmp } from './tmpHelpers.js';
-import { REPLY_ANSWERS_MAX, REPLY_READ_MAX_BYTES } from '../../shared/operatorMessages.js';
+import { REPLY_ANSWERS_MAX, REPLY_READ_MAX_BYTES, replyTurnOpens } from '../../shared/operatorMessages.js';
+import type { ChatEvent } from '../../shared/api.js';
+import type { ChatEntry } from '../../shared/overlordChat.js';
 import { renderOperatorMessageNudge as nudgeLine } from '../src/coord/envelope.js';
+import { parseTranscriptLine } from '../src/transcript/parse.js';
+import { REPLY_TURN_OPENS_TABLE } from './sim/replySets.js';
 
 const LIB = path.resolve(__dirname, '../../ccd/lib');
+const ROOT = path.resolve(__dirname, '../..');
+/** The console's own builder and merge, loaded by path (the `w7-compaction-parity.test.ts` precedent: the server does not depend
+ *  on the PWA), typed here only as far as this file reads them. */
+type LiveRow = { kind: string; item?: { kind: string; event?: { kind: string; text?: string } } };
+const consoleModules = async (): Promise<{
+  buildChatItems: (events: ChatEvent[], pending: never[]) => unknown[];
+  mergeLive: (thread: readonly ChatEntry[], live: readonly unknown[]) => readonly LiveRow[];
+}> => ({
+  ...(await import(path.join(ROOT, 'pwa/src/session/chatItems.ts')) as { buildChatItems: (events: ChatEvent[], pending: never[]) => unknown[] }),
+  ...(await import(path.join(ROOT, 'pwa/src/overlord/chatWords.ts')) as { mergeLive: (thread: readonly ChatEntry[], live: readonly unknown[]) => readonly LiveRow[] }),
+});
 const PROG = 'include "transcript"; turn_reply(.; $k)';
 const dir = mkTmp('ccd-turn-reply-');
 
@@ -169,6 +184,55 @@ for (const jq of jqBinaries()) {
         const lib = readFileSync(path.join(LIB, 'transcript.jq'), 'utf8');
         expect(/^def reply_answers_max: (\d+);$/m.exec(lib)?.[1]).toBe(String(REPLY_ANSWERS_MAX));
       });
+    });
+
+    // THE TURN'S ONE DEFINITION (review 4237 F3, shared/operatorMessages.ts#replyTurnStart): the hook's reader and the console's walk
+    // bound a reply's turn alike. The same transcript rows go through this library and, as the console reads them, through the
+    // server's parser, the console's builder and its merge: the live text the console drops is exactly the text the reply holds.
+    describe('the turn\'s one definition: the library and the console bound it alike (review 4237 F3)', () => {
+      it('the library\'s prompt rule and replyTurnOpens answer one table', () => {
+        const f = path.join(dir, `o${seq++}.json`);
+        writeFileSync(f, JSON.stringify(REPLY_TURN_OPENS_TABLE.map(([t]) => t)), 'utf8');
+        const r = spawnSyncGroup(BASH, ['-c', '"$1" -L "$L" -c "$P" < "$2"', '_', jq, f],
+          { encoding: 'utf8', timeout: 60_000, env: ghContainedEnv(dir, { ...process.env, L: LIB, P: 'include "transcript"; [.[] | prompttext]' }, { systemd: true, tmux: true }) });
+        expect(r.status, r.stderr).toBe(0);
+        const want = REPLY_TURN_OPENS_TABLE.map(([, o]) => o);
+        expect(JSON.parse(String(r.stdout)), 'the library').toEqual(want);
+        expect(REPLY_TURN_OPENS_TABLE.map(([t]) => replyTurnOpens(t)), 'the shared rule').toEqual(want);
+      });
+
+      const notice = (n: number): Rec => user(n, '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>');
+      const shapes: Array<[string, Array<Rec>, string]> = [
+        ['a user row inside the turn, after the previous reply\'s key',
+          [user(1, 'the first prompt'), asst(2, [text('REPLY-A')]), user(3, 'go'), asst(4, [text('first half')]), user(5, 'typed while it worked'),
+            asst(6, [text('second half')])], U(2)],
+        ['a message absorbed mid-turn, after the previous reply\'s key',
+          [user(1, 'the first prompt'), asst(2, [text('REPLY-A')]), user(3, 'go'), asst(4, [text('first half')]), absorbed(5, nudgeLine(7)),
+            asst(6, [text('second half')])], U(2)],
+        ['a task notice opens the turn after the previous reply\'s key',
+          [user(1, 'go'), asst(2, [text('REPLY-A')]), notice(3), asst(4, [text('the notice turn')])], U(2)],
+        ['no key: a notice inside the turn opens none', [asst(1, [text('an earlier turn')]), user(2, 'go'), asst(3, [text('one')]), notice(4),
+          asst(5, [text('two')])], ''],
+        ['no key: a typed command\'s echo opens none', [user(1, 'go'), asst(2, [text('one')]),
+          user(3, '<command-name>/status</command-name><command-message>status</command-message>'), asst(4, [text('two')])], ''],
+        ['no key: the newest prompt opens the turn', [user(1, 'p1'), asst(2, [text('one')]), user(3, 'p2'), asst(4, [text('two')])], ''],
+      ];
+      for (const [name, rows, key] of shapes) {
+        it(`${name}: the console drops exactly the text the reply holds`, async () => {
+          const hook = one(rows, undefined, key);
+          expect(hook, 'the library answers a reply').toBeDefined();
+          const { buildChatItems, mergeLive } = await consoleModules();
+          const events = rows.flatMap((r) => parseTranscriptLine(JSON.stringify({ timestamp: '2026-11-28T10:00:00.000Z', ...r })));
+          const live = buildChatItems(events, []);
+          const all = events.flatMap((e) => (e.kind === 'assistant' ? [e.text] : []));
+          const reply = { id: 8, at: 1, turnAt: 1, term: 1, entryUuid: hook!.entryUuid, text: hook!.text, cut: false, sha256: 'b'.repeat(64), inReplyTo: null,
+            offRecord: false, ...(key === '' ? {} : { previousEntryUuid: key }) };
+          const drawn = mergeLive([{ kind: 'reply', row: reply, response: { kind: 'no-row' } }], live)
+            .flatMap((r) => (r.kind === 'live' && r.item?.kind === 'message' && r.item.event?.kind === 'assistant' ? [r.item.event.text ?? ''] : []));
+          const dropped = all.filter((t) => !drawn.includes(t));
+          expect(dropped.join('\n\n'), 'the console\'s dropped text is the reply\'s').toBe(hook!.text);
+        });
+      }
     });
 
     // A REPLY IS ONE TURN'S TEXT (review 4173 F1, call 1952): nothing at or before the previously reported reply's key row is ever in

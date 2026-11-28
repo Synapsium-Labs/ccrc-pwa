@@ -64,6 +64,60 @@ export function replyLinksCases(m: ReplyLinksModule): Record<string, SuiteCase> 
   };
 }
 
+// ── THE TURN A REPLY SPANS (review 4237 F3): the shared definition the hook's reader and the console's walk both follow ───────────
+export type ReplyTurnModule = Pick<typeof import('../../../shared/operatorMessages.js'), 'replyTurnOpens' | 'replyTurnStart'>;
+
+/** Texts and whether each opens a turn: the library's `prompttext` answers, which ccd-transcript-turn-reply.test.ts runs through every
+ *  jq it finds and holds `replyTurnOpens` equal to. */
+export const REPLY_TURN_OPENS_TABLE: readonly (readonly [string, boolean])[] = [
+  ['go', true],
+  ['  a prompt with spaces around it  ', true],
+  ['ccrc-mail: you have new mail. Operator message 7: read it with your messages door.', true],
+  ['<pasted_content id="p1">a pasted block</pasted_content>', true],
+  ['<bash-input>ls</bash-input>', true],
+  ['a <b> tag mid-text', true],
+  ['<3 thanks', true],
+  ['<Upper case is no tag>', true],
+  ['<ab', true],
+  ['<a', true],
+  ['[Request interrupted by user', true],
+  ['', false],
+  [' \t\n ', false],
+  ['<command-name>/status</command-name>', false],
+  ['please run <command-name>/x</command-name> now', false],
+  ['run <command-name>/x\r</command-name>', true],
+  ['[Request interrupted by user]', false],
+  ['[Request interrupted by user for tool use]', false],
+  ['<task-notification><task-id>b1</task-id></task-notification>', false],
+  ['<local-command-stdout>ok</local-command-stdout>', false],
+  ['<system-reminder>\nnote', false],
+  [' <ab cd', false],
+];
+
+export function replyTurnCases(m: ReplyTurnModule): Record<string, SuiteCase> {
+  const r = (uuid: string | null, opens = false) => ({ uuid, opens });
+  return {
+    'replyTurnOpens answers the library\'s prompt rule over the table': () => {
+      expect(REPLY_TURN_OPENS_TABLE.map(([t]) => m.replyTurnOpens(t))).toEqual(REPLY_TURN_OPENS_TABLE.map(([, o]) => o));
+    },
+    'the previous reply\'s key row bounds the turn, nearest below the key, and beats a nearer opening row': () => {
+      const rows = [r('p'), r(null, true), r('a1'), r(null, true), r('a2')];
+      expect(m.replyTurnStart(rows, 4, 'p')).toBe(0);
+      expect(m.replyTurnStart([r('p'), r('a0'), r('p'), r('a1')], 3, 'p'), 'two rows of one record: the nearer').toBe(2);
+    },
+    'with no bound, or one the rows do not hold, the newest opening row below the key; with none, the rows\' start': () => {
+      const rows = [r(null, true), r('a1'), r(null, true), r('a2'), r('k')];
+      expect(m.replyTurnStart(rows, 4, null)).toBe(2);
+      expect(m.replyTurnStart(rows, 4, 'gone')).toBe(2);
+      expect(m.replyTurnStart([r('a1'), r('a2')], 1, null)).toBe(-1);
+    },
+    'nothing at or after the key bounds it': () => {
+      expect(m.replyTurnStart([r('a1'), r('k'), r(null, true), r('p')], 1, 'p')).toBe(-1);
+      expect(m.replyTurnStart([r('k', true), r('a1')], 0, 'k')).toBe(-1);
+    },
+  };
+}
+
 const VIEW = {} as never;
 export function replyTargetCases(m: ReplyTargetModule): Record<string, SuiteCase> {
   const designated = (sessionId: string, term: number): DesignationRead => ({ kind: 'designated', sessionId, term, row: VIEW });
@@ -101,6 +155,21 @@ export const REPLY_MUTANT_SETS: Record<string, MutantSet<never>> = {
     { id: 'L11 an unread previous reply read as on the record', old: "(previous.kind === 'unread' || previous.offRecord)", new: "(previous.kind === 'measured' && previous.offRecord)" },
     { id: 'L12 the previous reply asked although a message is named', old: "named.length === 0 && window.length === 0 && previous", new: 'window.length === 0 && previous' },
     { id: 'L13 the previous reply asked although the window holds a message', old: "named.length === 0 && window.length === 0 && previous", new: 'named.length === 0 && previous' },
+  ]),
+  'shared/operatorMessages.ts#replyTurnStart': set<ReplyTurnModule>('shared/operatorMessages.ts', replyTurnCases, [
+    { id: 'S1 the previous reply\'s key ignored', old: '  if (bound !== null) for (let i = key - 1; i >= 0; i -= 1) if (rows[i]!.uuid === bound) return i;\n', new: '' },
+    { id: 'S2 the oldest opening row', old: '  for (let i = key - 1; i >= 0; i -= 1) if (rows[i]!.opens) return i;', new: '  for (let i = 0; i < key; i += 1) if (rows[i]!.opens) return i;' },
+    { id: 'S3 the oldest bound row', old: 'for (let i = key - 1; i >= 0; i -= 1) if (rows[i]!.uuid === bound) return i;', new: 'for (let i = 0; i < key; i += 1) if (rows[i]!.uuid === bound) return i;' },
+    { id: 'S4 the key row bounds itself', old: 'for (let i = key - 1; i >= 0; i -= 1) if (rows[i]!.uuid === bound) return i;', new: 'for (let i = key; i >= 0; i -= 1) if (rows[i]!.uuid === bound) return i;' },
+  ]),
+  'shared/operatorMessages.ts#replyTurnOpens': set<ReplyTurnModule>('shared/operatorMessages.ts', replyTurnCases, [
+    { id: 'O1 a pasted block not opening', old: "  if (text.includes('<pasted_content id=\"')) return true;\n", new: '' },
+    { id: 'O2 a slash command\'s echo opening', old: "    if (rest.includes('</command-name>')) return false;", new: '    if (rest.includes(\'</command-name>\')) continue;' },
+    { id: 'O3 an interruption opening', old: '  if (n.startsWith(interrupted) && n.slice(interrupted.length).includes(\']\')) return false;', new: '' },
+    { id: 'O4 a leading tag opening', old: '    if (k < n.length && (n.charCodeAt(k) === 62 || ws(n.charCodeAt(k)))) return false;', new: '' },
+    { id: 'O5 a bash-input block not opening', old: "  if (bash.length > 1 && bash.slice(1).join('<bash-input>').includes('</bash-input>')) return true;", new: '' },
+    { id: 'O6 the text not trimmed', old: '  while (a <= b && ws(text.charCodeAt(a))) a += 1;', new: '' },
+    { id: 'O7 the command line cut at no line break', old: ".split('\\r')[0]!", new: '' },
   ]),
   'server/src/operatorModel/replies.ts#replyTargetVerdict': set<ReplyTargetModule>('server/src/operatorModel/replies.ts', replyTargetCases, [
     { id: 'V1 any session records', old: "designation.kind === 'designated' && designation.sessionId === sessionId", new: "designation.kind === 'designated'" },

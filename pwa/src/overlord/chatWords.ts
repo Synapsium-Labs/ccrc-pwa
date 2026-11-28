@@ -30,7 +30,9 @@ import type {
 import { CHAT_PAGE_ROWS, TICK_STAGES, tickStageWords } from '../../../shared/overlordChat';
 import { READ_CEILING_WINDOW_MS } from '../../../shared/overlordInbox';
 import { RECEIPTS_MAX_PER_BODY, type ReceiptIn } from '../../../shared/responses';
-import { carriesOperatorMessageMarker, operatorMessageNudgeIdOf } from '../../../shared/operatorMessages';
+import {
+  carriesOperatorMessageMarker, operatorMessageNudgeIdOf, replyTurnOpens, replyTurnStart, type ReplyTurnRow,
+} from '../../../shared/operatorMessages';
 import { injectedPromptOf } from '../../../shared/injected-prompts.mjs';
 import type { ChatItem } from '../session/chatItems';
 
@@ -177,18 +179,34 @@ const assistantUuidOf = (item: ChatItem): string | null => (item.kind === 'messa
  *  turn's last assistant row whether or not it has text, so a turn that ends on a tool call keys its reply on that row). */
 const keyUuidOf = (item: ChatItem): string | null => assistantUuidOf(item) ?? (item.kind === 'tool' ? item.use.uuid : null);
 
+/** Whether a live item opens a turn (review 4237 F3): a user turn whose text is a prompt by the one rule the hook's reader uses
+ *  (`replyTurnOpens`), and not the compaction recap. A notice, a tool call, a divider or a typed command's echo opens none. A message
+ *  Claude Code absorbed mid-turn reads here as a user row like any other (the live event carries no mark of it); with the previous
+ *  reply's key as the bound, that never matters. */
+function opensTurn(item: ChatItem): boolean {
+  if (item.kind === 'mail-prompt') return replyTurnOpens(item.event.text);
+  if (item.kind === 'mail-prompts') return item.members.some((m) => m.kind === 'mail-prompt' && replyTurnOpens(m.event.text));
+  return item.kind === 'message' && item.event.kind === 'user' && item.event.compaction !== true && replyTurnOpens(item.event.text);
+}
+/** A live item as the turn's one definition reads it (shared/operatorMessages.ts#replyTurnStart). */
+const turnRowOf = (item: ChatItem): ReplyTurnRow => ({ uuid: keyUuidOf(item), opens: opensTurn(item) });
+
 /** The live indexes a recorded reply's text stands for, besides its own row: a reply is the text of every block of its turn joined,
- *  so each live assistant text row between the turn's start (the newest user turn of any origin before the entry, or the start
- *  of the list) and the entry is dropped. Tool rows, dividers and the user turns themselves stay. `entries`: the recorded
- *  replies' `entryUuid`s. A turn with no recorded reply (one still streaming) is not in the set. */
-function liveTurnText(live: readonly ChatItem[], entries: ReadonlySet<string>): ReadonlySet<number> {
+ *  so each live assistant text row after the turn's start and before the entry is dropped. The start is the hook's own
+ *  (`replyTurnStart`, review 4237 F3): right after the previous reply's key row when the list holds it, else right after the newest
+ *  row that opens a turn, else the start of the list. A notice, a typed command or a message taken in mid-turn ends no turn. Tool
+ *  rows, dividers and the user turns themselves stay. `bounds`: each recorded reply's `entryUuid`, with its previous reply's key
+ *  (null when the row names none). A turn with no recorded reply (one still streaming) is not in the set. */
+function liveTurnText(live: readonly ChatItem[], bounds: ReadonlyMap<string, string | null>): ReadonlySet<number> {
   const dropped = new Set<number>();
   const done = new Set<string>();
+  const rows = live.map(turnRowOf);
   live.forEach((item, at) => {
     const uuid = keyUuidOf(item);
-    if (uuid === null || !entries.has(uuid) || done.has(uuid)) return;
+    if (uuid === null || !bounds.has(uuid) || done.has(uuid)) return;
     done.add(uuid);
-    for (let i = at - 1; i >= 0 && userTurnsOf(live[i]!) === null; i -= 1) if (assistantUuidOf(live[i]!) !== null) dropped.add(i);
+    const start = replyTurnStart(rows, at, bounds.get(uuid) ?? null);
+    for (let i = start + 1; i < at; i += 1) if (assistantUuidOf(live[i]!) !== null) dropped.add(i);
   });
   return dropped;
 }
@@ -214,7 +232,7 @@ export function mergeLive(thread: readonly ChatEntry[], live: readonly ChatItem[
   const placed = new Set<Unit>();
   const seen = new Set<number>();
   const out: { at: number | null; rows: ChatRow[] }[] = [];
-  const turnText = liveTurnText(live, new Set(byEntry.keys()));
+  const turnText = liveTurnText(live, new Map([...byEntry].map(([key, u]): [string, string | null] => [key, u.reply?.row.previousEntryUuid ?? null])));
   for (const [at, item] of live.entries()) {
     if (turnText.has(at)) continue;
     const turns = userTurnsOf(item);
@@ -284,14 +302,20 @@ export function historyItemsToChat(items: readonly Readonly<Record<string, unkno
   const byEntry = new Map<string, ReplyEntry>();
   for (const r of replies) if (!byEntry.has(r.row.entryUuid)) byEntry.set(r.row.entryUuid, r);
   const drawn = new Set<number>();
-  // The reply is the turn's whole text: the assistant text items back from its entry to the previous user item are not drawn.
+  // The reply is the turn's whole text: the assistant text items of its turn before its entry are not drawn. The turn is bounded
+  // by the one definition (`replyTurnStart`, review 4237 F3), as the live list's is: the previous reply's key, else the newest item
+  // that opens a turn.
   const turnText = new Set<number>();
   const found = new Set<string>();
+  const rows = items.map((it): ReplyTurnRow => ({
+    uuid: typeof it['uuid'] === 'string' ? it['uuid'] : null,
+    opens: it['role'] === 'user' && typeof it['text'] === 'string' && replyTurnOpens(it['text']),
+  }));
   items.forEach((it, at) => {
     const uuid = it['uuid'];
     if (typeof uuid !== 'string' || !byEntry.has(uuid) || found.has(uuid) || it['role'] !== 'assistant') return;
     found.add(uuid);
-    for (let i = at - 1; i >= 0 && items[i]!['role'] !== 'user'; i -= 1) {
+    for (let i = replyTurnStart(rows, at, byEntry.get(uuid)!.row.previousEntryUuid ?? null) + 1; i < at; i += 1) {
       if (items[i]!['role'] === 'assistant' && typeof items[i]!['text'] === 'string') turnText.add(i);
     }
   });

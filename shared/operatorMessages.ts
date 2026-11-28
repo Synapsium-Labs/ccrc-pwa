@@ -269,6 +269,67 @@ export interface OverlordReplyRow {
   /** True when any message the turn may answer was sent off the record (§9.4 rule 9), or what it answers could not be decided
    *  exactly: the reply is off the record too (`replyLinks`). */
   readonly offRecord: boolean;
+  /** The `entryUuid` of this session's previous recorded reply: the key row its turn begins after (`replyTurnStart`'s `bound`,
+   *  review 4237 F3). Absent when there is none, or from a server below fix round 2: the console then bounds the turn by its newest
+   *  opening row, as the hook does with no key. */
+  readonly previousEntryUuid?: string;
+}
+
+// ── THE TURN A REPLY SPANS (review 4237 F3): one definition, the hook's and the console's ──────────────────────────────────
+// The hook's reader (ccd/lib/transcript.jq, `tr_turn`) and the console's walk (pwa/src/overlord/chatWords.ts, `liveTurnText`) bound a
+// reply's turn by the same three rules, so a reply is drawn once and no live text is dropped that no recorded reply holds:
+//   1. THE KEY ROW BOUND: when the previous reply's key row stands before this reply's key row, the turn begins right after it.
+//   2. Failing that, the turn begins right after the newest row before the key that OPENS a turn: a user prompt, `replyTurnOpens`.
+//   3. Failing that, the turn began before the rows held (the window or the list began inside it): it begins at their start.
+// What does NOT end a turn, nor open one: a background-task notice, a typed command's echo, an interruption notice, a message
+// absorbed mid-turn, a tool call or its result, a divider. Under rule 1 a prompt between the bound and the key does not either.
+// The turn's text is its assistant text rows after the start, up to and including the key row. ccd-transcript-turn-reply.test.ts holds
+// the library and the console to this over one table of transcript rows.
+
+/** Whether a user row's text OPENS a turn: the transcript library's `prompttext`, rule for rule, held equal to it by
+ *  ccd-transcript-turn-reply.test.ts. A pasted block opens one; empty text, a slash command's echo (`<command-name>…</command-name>` on
+ *  one line), an interruption notice and a leading tag (`<task-notification>`, `<local-command-stdout>`, …) do not; a bash-input
+ *  block does; any other text does. Whitespace is the library's own set (`jsws`). Every character a rule tests is in the Basic
+ *  Multilingual Plane, so reading UTF-16 code units answers as the library's code points do (a surrogate is never whitespace, a
+ *  name character, `<` or `>`). */
+export function replyTurnOpens(text: string): boolean {
+  if (text.includes('<pasted_content id="')) return true;
+  const ws = (c: number): boolean => c === 9 || c === 10 || c === 11 || c === 12 || c === 13 || c === 32 || c === 160 || c === 5760
+    || (c >= 8192 && c <= 8202) || c === 8232 || c === 8233 || c === 8239 || c === 8287 || c === 12288 || c === 65279;
+  let a = 0;
+  let b = text.length - 1;
+  while (a <= b && ws(text.charCodeAt(a))) a += 1;
+  while (b >= a && ws(text.charCodeAt(b))) b -= 1;
+  if (a > b) return false;
+  const n = text.slice(a, b + 1);
+  const cmd = n.split('<command-name>');
+  for (let i = 1; i < cmd.length; i += 1) {
+    const rest = cmd.slice(i).join('<command-name>').split('\r')[0]!.split(' ')[0]!.split(' ')[0]!;
+    if (rest.includes('</command-name>')) return false;
+  }
+  const bash = n.split('<bash-input>');
+  if (bash.length > 1 && bash.slice(1).join('<bash-input>').includes('</bash-input>')) return true;
+  const interrupted = '[Request interrupted by user';
+  if (n.startsWith(interrupted) && n.slice(interrupted.length).includes(']')) return false;
+  if (n.length > 2 && n.charCodeAt(0) === 60 && n.charCodeAt(1) >= 97 && n.charCodeAt(1) <= 122) {
+    const name = (x: number): boolean => (x >= 48 && x <= 57) || (x >= 65 && x <= 90) || (x >= 97 && x <= 122) || x === 95 || x === 45;
+    let k = 2;
+    while (k < n.length && name(n.charCodeAt(k))) k += 1;
+    if (k < n.length && (n.charCodeAt(k) === 62 || ws(n.charCodeAt(k)))) return false;
+  }
+  return true;
+}
+
+/** One row of a turn, as `replyTurnStart` reads it: the uuid a reply's key may name (an assistant row's, or a tool call's), or null;
+ *  and whether it opens a turn. */
+export interface ReplyTurnRow { readonly uuid: string | null; readonly opens: boolean }
+
+/** The index of the row the turn of the reply keyed at `key` begins AFTER, or -1 when it begins at the rows' start (total, pure; the
+ *  three rules above). `bound` is the previous reply's key (`previousEntryUuid`), or null when there is none. */
+export function replyTurnStart(rows: readonly ReplyTurnRow[], key: number, bound: string | null): number {
+  if (bound !== null) for (let i = key - 1; i >= 0; i -= 1) if (rows[i]!.uuid === bound) return i;
+  for (let i = key - 1; i >= 0; i -= 1) if (rows[i]!.opens) return i;
+  return -1;
 }
 
 /** A message id the turn's own prompt rows name, as the store verified it (call 1953 condition 1): `on` or `off` for a message that

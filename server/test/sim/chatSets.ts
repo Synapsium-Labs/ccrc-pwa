@@ -450,6 +450,40 @@ export function mergeLiveCases(m: ChatWordsModule): Record<string, SuiteCase> {
       const live = [userTurn('u1', 10, 'typed'), liveReply('a1', 11), liveReply('a2', 12), tool];
       expect(rowShape(m.mergeLive([replyEntry(8, T0 + 60_000, { entryUuid: 'k9' })], live))).toEqual(['pane-turn', 'r8', 'live:tool']);
     },
+    // Review 4237 F3: the console bounds a reply's turn as the hook does (shared/operatorMessages.ts#replyTurnStart): after the previous
+    // reply's key row, else after the newest row that opens a turn. A row inside the turn that opens none does not end it.
+    'a user row inside the turn does not end it: after the previous reply\'s key, the turn\'s first half is dropped with the rest (review 4237 F3)': () => {
+      const live = [liveReply('a0', 1), userTurn('u1', 10, 'go'), liveReply('a1', 11), userTurn('u2', 12, 'typed while it worked'), liveReply('a2', 13)];
+      const rows = m.mergeLive([replyEntry(8, T0 + 13_000, { entryUuid: 'a2', previousEntryUuid: 'a0' })], live);
+      // a0 is the turn before's text, held by no reply on the page: drawn. a1 is this turn's, held by r8: not drawn twice.
+      expect(rowShape(rows)).toEqual(['live:message', 'pane-turn', 'pane-turn', 'r8']);
+    },
+    'a task notice does not open a turn: the turn after the previous reply\'s key keeps the turn before\'s text, whose reply the page does not hold (review 4237 F3)': () => {
+      const notice: LiveItem = { kind: 'task', key: 'n1', event: { kind: 'system', uuid: 'n1', ts: iso(12), text: '<task-notification>' } } as never;
+      const live = [userTurn('u1', 10, 'go'), liveReply('a1', 11), notice, liveReply('a2', 13)];
+      const rows = m.mergeLive([replyEntry(9, T0 + 13_000, { entryUuid: 'a2', previousEntryUuid: 'a1' })], live);
+      expect(rowShape(rows)).toEqual(['pane-turn', 'live:message', 'live:task', 'r9']);
+    },
+    'with no previous reply\'s key, the turn begins at the newest row that opens one: a notice or a typed command\'s echo opens none (review 4237 F3)': () => {
+      const notice: LiveItem = { kind: 'task', key: 'n1', event: { kind: 'system', uuid: 'n1', ts: iso(12), text: '<task-notification>' } } as never;
+      expect(rowShape(m.mergeLive([replyEntry(8, T0 + 13_000, { entryUuid: 'a2' })],
+        [liveReply('old', 1), userTurn('u1', 10, 'go'), liveReply('a1', 11), notice, liveReply('a2', 13)]))).toEqual(['live:message', 'pane-turn', 'live:task', 'r8']);
+      expect(rowShape(m.mergeLive([replyEntry(8, T0 + 13_000, { entryUuid: 'a2' })],
+        [userTurn('u1', 10, 'go'), liveReply('a1', 11), userTurn('u2', 12, '<command-name>/status</command-name>'), liveReply('a2', 13)])))
+        .toEqual(['pane-turn', 'pane-turn', 'r8']);
+    },
+    // Review 4237 A4: a record whose text row and tool row share its uuid: the text row places the reply, and the tool row after it
+    // is still drawn, once (the second arm).
+    'a reply keyed on a record with a text row and a tool row: the reply once at the text row, the tool row after it (review 4237 A4)': () => {
+      const tool: LiveItem = { kind: 'tool', key: 't9', use: { uuid: 'k9', ts: iso(12), toolId: 't9', name: 'Bash', input: '{}' } } as never;
+      const text: LiveItem = { kind: 'message', key: 'k9', event: { kind: 'assistant', uuid: 'k9', ts: iso(12), text: 'the text block' }, streaming: false };
+      expect(rowShape(m.mergeLive([replyEntry(8, T0 + 12_000, { entryUuid: 'k9' })], [userTurn('u1', 10, 'go'), text, tool]))).toEqual(['pane-turn', 'r8', 'live:tool']);
+    },
+    'a previous reply\'s key the list does not hold falls back to the newest opening row (review 4237 F3)': () => {
+      const live = [liveReply('old', 1), userTurn('u1', 10, 'go'), liveReply('a1', 11), liveReply('a2', 13)];
+      expect(rowShape(m.mergeLive([replyEntry(8, T0 + 13_000, { entryUuid: 'a2', previousEntryUuid: 'not-in-the-list' })], live)))
+        .toEqual(['live:message', 'pane-turn', 'r8']);
+    },
     'a reply with no live row sits by time; a reply id is drawn once; one an earlier page drew is not drawn': () => {
       const thread: ChatEntry[] = [replyEntry(9, T0 + 2_000, { entryUuid: 'gone' }), replyEntry(8, T0 + 20_000, { entryUuid: 'gone-too' }), replyEntry(8, T0 + 20_000, { entryUuid: 'gone-too' })];
       const live = [liveReply('a1', 5), liveReply('a2', 10), liveReply('a3', 40)];
@@ -649,7 +683,10 @@ export const CHAT_MUTANT_SETS: Record<string, MutantSet<never>> = {
     { id: 'M7 a repeated reply id drawn twice', old: '      if (skip.has(e.row.id) || replies.has(e.row.id)) continue;', new: '      if (skip.has(e.row.id)) continue;' },
     { id: 'M8 a reply an earlier page drew drawn again', old: '      if (skip.has(e.row.id) || replies.has(e.row.id)) continue;', new: '      if (replies.has(e.row.id)) continue;' },
     { id: 'M10 the turn\'s earlier text rows drawn beside the reply', old: 'if (assistantUuidOf(live[i]!) !== null) dropped.add(i);', new: 'if (false) dropped.add(i);' },
-    { id: 'M11 the turn\'s start ignored: an earlier turn\'s text dropped too', old: 'i >= 0 && userTurnsOf(live[i]!) === null; i -= 1', new: 'i >= 0; i -= 1' },
+    { id: 'M11 the turn\'s start ignored: an earlier turn\'s text dropped too', old: 'for (let i = start + 1; i < at; i += 1)', new: 'for (let i = 0; i < at; i += 1)' },
+    { id: 'M17 the previous reply\'s key bound ignored (review 4237 F3)', old: 'replyTurnStart(rows, at, bounds.get(uuid) ?? null)', new: 'replyTurnStart(rows, at, null)' },
+    { id: 'M19 the tool row after a placed reply\'s text row is not drawn (review 4237 A4)', old: '        else if (tool.length > 0) out.push({ at: liveAt(item), rows: tool });\n', new: '' },
+    { id: 'M18 every user turn opens a turn (review 4237 F3)', old: 'const turnRowOf = (item: ChatItem): ReplyTurnRow => ({ uuid: keyUuidOf(item), opens: opensTurn(item) });', new: 'const turnRowOf = (item: ChatItem): ReplyTurnRow => ({ uuid: keyUuidOf(item), opens: userTurnsOf(item) !== null });' },
     { id: 'M12 the turn\'s tool row dropped too', old: 'if (assistantUuidOf(live[i]!) !== null) dropped.add(i);', new: 'if (userTurnsOf(live[i]!) === null) dropped.add(i);' },
     { id: 'M9 a reply with no live row placed at the end', old: 'units.push({ at: e.row.at, id: null, rows: [row], reply: e });', new: 'units.push({ at: Number.NaN, id: null, rows: [row], reply: e });' },
   ]),
