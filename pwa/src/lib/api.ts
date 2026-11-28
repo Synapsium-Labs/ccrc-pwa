@@ -1286,9 +1286,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** `POST /api/calls/:id/seen` (D-8126): the operator's Seen on a big call, idempotent. A refusal (`not-big`, `unknown-call`)
      *  rejects with an `ApiError` like every non-2xx. Session-gated when armed. */
     markCallSeen: (id: number) => postJson<{ readonly ok: true; readonly call: CallView | null }>(`/api/calls/${id}/seen`),
-    /** `GET /api/acts?programme=` (Overlord W2 act reads): a programme's acts as the console reads them, the whole row with the
-     *  Overlord's words masked; `measures` and each act's `overturn` are null until PR B. Refuses `capability-missing` until the
-     *  server holds `overlord-route-v1`. */
+    /** `GET /api/acts?programme=` (Overlord W2 act reads): a programme's acts as the console reads them, the console's view of each
+     *  row (narrower than the row: `ActView` names what it carries) with the Overlord's words masked; `measures` and each act's
+     *  `overturn` are null until PR B. Refuses `capability-missing` until the server holds `overlord-route-v1`. */
     acts: (programme: string) => getJson<{ readonly ok: true; readonly acts: readonly ActView[]; readonly measures: null }>(`/api/acts?programme=${encodeURIComponent(programme)}`),
     /** `POST /api/acts/:id/seen` (Overlord W2 act reads): the operator's Seen on any act, idempotent, behind the account gate. */
     markActSeen: (id: number) => postJson<{ readonly ok: true; readonly act: ActView }>(`/api/acts/${id}/seen`),
