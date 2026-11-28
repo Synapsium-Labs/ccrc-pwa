@@ -1,7 +1,8 @@
 # Overlord W1: `overlord-v1`, the task note
 
 Run 4149, wave 250. Plan: `docs/superpowers/plans/2026-11-25-overlord-w1-overlord-v1.md`, built on `main` at `07e8cc51e1`
-with the coordinator's rulings of the brief, call 1887 (the lane guard) and the ruling on Table 11.6. No deviation number
+with the coordinator's rulings of the brief, call 1887 (the lane guard), call 1941 (fix round 1: its spec edits and the
+removal of the old Known limit), call 1979 (the merge round, review 4193) and the ruling on Table 11.6. No deviation number
 was allocated, so departures are named by slug. The coordinator folds this note into the ledger.
 
 ## In short
@@ -170,22 +171,23 @@ server's renderer. Nothing added depends on one agent harness.
 - `sequence-client-key-is-namespaced`: the plan names the sequence's client row `sequence`; `main`'s is `overlord.sequence`.
 - `readable-door-row-already-exported`: Task 2's move of the read tool's admit condition is skipped; board B2 made it.
 - `history-readable-at-build`: E3 is green at build, not red, because board B2 unfenced the history door.
-- `lane-guard-joins-the-flip` (call 1887): the guard, its word and its Table 11.6 row, and the `capability-missing` row's
-  history clause.
+- `lane-guard-joins-the-flip` (call 1887, and call 1941 for fix round 1's spec edits and the removal of the old Known
+  limit): the guard, its word and its Table 11.6 row, and the `capability-missing` row's history clause.
 - `lanes-read-before-step-1`: the lanes are read on every Start and Rebind request, then the decider decides in its order;
   a standing designation's answer is unchanged.
 - `lane-list-unreadable-draws-the-sentence`: the console draws the sentence alone, never the bare word, for an
   `overlord-lanes-unarmed` answer whose lane list it cannot read; the sentence is still true and says where lanes are set
   live. My proposal said "the bare word"; accepted in call 1941.
 - `fleet-mode-absent-reads-local` (fix round 1): the door's new `fleetMode` port field is optional, and absent reads local, so
-  the ten test rigs that register the Overlord doors without one keep the answer they had. Production always hands it
+  the nine test files that register the Overlord doors without one keep the answer they had. Production always hands it
   (`server.ts`), and the boot cases fail if it does not.
 - `restart-lane-rides-restartverdict` (fix round 1): the anchor slot's step is the last step of `restartVerdict`, which takes
   the view as an optional argument, rather than a new decider. A new decider takes a new mutation set and a floor in the floor
   files another branch holds; this keeps its mutants in Restart's own set. Readiness's `restartable` passes no view.
 - `many-agents-rows-dropped` (fix round 1, review 4172 F8): the route row and the mutant for "several agents serve the op"
   are dropped, because production hands the chooser at most one link. The decider still treats the chooser's `many-agents`
-  as not served, so it stays total over the chooser's kinds.
+  as not served, so it stays total over the chooser's kinds, and since the merge round (review 4193 F2, call 1979) a pure
+  decider row holds that answer and its detail text, with M12 and M13 in `DESIGNATE_SET`.
 - `restart-console-sentence-is-the-starts` (fix round 1): the console draws a refused Restart with the start's sentence ("so it
   was not started") and the lane named; still true of a refused Restart, so the console is unchanged.
 - `routes-file-type-edit-spans-imports`: the continuity routes file's one type-only edit is the field's type, its comment and
@@ -204,6 +206,8 @@ server's renderer. Nothing added depends on one agent harness.
 | `SNAPSHOT_FACTS_SET` | N35 an Overlord snapshot without messages read as none | not in the set | killed |
 | `DESIGNATE_SET` | L1 a lane ignored; L2 unread as live; L3 gated as live; L4 no view as live; L5 lanes before the words; L6 lanes after the spelling | not in the set | each killed |
 | `DESIGNATE_SET` (fix round 1) | H1 local mode is asked; H2 a link that does not serve reads as served; H3 remote mode is not asked. Round 0's H1 (many agents as served) and H2 (no link as none) are dropped (`many-agents-rows-dropped`) | round 0's H1, H2 | each killed |
+| `DESIGNATE_SET` (merge round, review 4193 F2) | M12 many agents read as served; M13 the many-agents detail read as the no-agent sentence | not in the set; each survived every suite | each killed, by the pure many-agents row (red first: both survived the floors run without it) |
+| by hand, the decider (merge round, call 1979) | the seven guard mutants call 1971 asked to stay killed (a lane ignored, unread as live, gated as live, step 3b ahead of the words, many agents as served, unread as shadow, no agent as served), re-applied one at a time on the merged tip against the designation verdicts | six killed and one survived at `79aa0864bf` (many agents read as served) | each killed (the survivor by the new many-agents row) |
 | `RESTART_SET` (fix round 1) | S11 the anchor slot not read; S12 only a shadow anchor slot refuses; S13 the anchor slot read before the binding; S14 the refusal names every start lane | not in the set | each killed |
 | by hand, the client census | the reader equality weakened to a subset | (not built) | red: the synthetic table case |
 | by hand, the client census | `readableDoorRow` answering true for every row | (not built) | red: the synthetic table case |
@@ -222,8 +226,12 @@ server's renderer. Nothing added depends on one agent harness.
   lanes door is not touched.
 - The supervisor's respawn and a renewal revive the Overlord's body without reading the anchor slot (review 4172 F3, "What
   the merge turns on"): with it lowered after a Start, a body revived that way is printed today's role card.
-- Readiness's `restartable` reads the binding and the body only, not the anchor slot, so a readiness line can offer Restart
-  while the anchor slot is in shadow; Restart then refuses, naming it.
+- Readiness's `restartable` reads the binding and the body only, not the anchor slot (review 4193 F1, kept a limit by call
+  1979). Two surfaces offer a Restart on it: the Restart control on the Overlord place (`pwa/src/overlord/placeWords.ts`) and
+  the dead push's Restart action (`server/src/coord/overlordReadiness.ts`, its body text in `shared/overlord-readiness.ts`,
+  "Restart it from the Overlord place"). With the anchor slot lowered after a Start and the body asleep or gone, each offers a
+  Restart that the door then refuses with `overlord-lanes-unarmed`, naming the lane and the remedy; nothing is started and no
+  attempt is ended.
 - The history door itself in local mode (`overlord-history-door-in-local-mode`): a local-mode Start is no longer refused for
   the op, but the door has no agent there to answer it. Ticketed, not built here.
 - E14's pending rows are shown, not refused (ruled).

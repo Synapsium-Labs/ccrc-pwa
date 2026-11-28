@@ -889,7 +889,8 @@ export const OVERLORD_PLACE_REFUSAL_TEXT: Readonly<Record<
   'overlord-attempt-pending': 'A start is already pending on the designation. Wait for it to go live or fail.',
   'auth-off': 'Sign-in must be on to start the Overlord.',
   'not-found': 'No Overlord is designated, so there is nothing to act on.',
-  // overlord-v1's guard (call 1887): Start and a Rebind that starts a body, while a lane the body needs is not live.
+  // overlord-v1's guard (call 1887): Start and a Rebind that starts a body, while a lane the body needs is not live; and Restart,
+  // while the anchor slot is not live (call 1941).
   'overlord-lanes-unarmed': 'A lane the Overlord needs is not live, so it was not started. Set it live in Settings, on the Shadow lanes card.',
 };
 
