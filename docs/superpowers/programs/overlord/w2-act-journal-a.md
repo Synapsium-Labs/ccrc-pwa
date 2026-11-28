@@ -20,13 +20,33 @@ re-measured each row at `1a2471681e` (#3664 merged), and only the first and the 
 | The plan says | `main` holds | What this PR did |
 |---|---|---|
 | The record type and the port are act rows A's (`ActJournalRecord`, `ActJournalPort`) | Not on `main` before the last stage: #3664's (`server/src/coord/overlordActs.ts`, `overlordActsStore.ts`), with the act states, the natural key's target kinds and the target list's kinds in its own L0 file (`shared/overlordActs.ts`) | The first stages wrote against one typed interim block in `overlordActRecords.ts` (the type, its three word lists and the port with its answer; call 2007, Q2; call 2023). The port's ok answer carries a sequence number, as the plan declares (#3664's fix round, the coordinator's 41354). Last stage: the block is gone. The record type, its body and natural key come from `overlordActs.ts`, the three lists and the target reference from `shared/overlordActs.ts`, the port and its answer from `overlordActsStore.ts`; `OverlordActRecord` is an alias of `ActJournalRecord`; a single-definition area file (`act-record-one-shape.test.ts`) holds each name to its one home; the grammar file leaves the coordination handle list. #3664's two fix-round cases run against the real writer (§3) |
-| The verified-head cache ships first, in the adapter (F16) | On `main` (`chainedJournalFile.ts`, `verifiedHeadHolds`) | Used as it is |
+| The verified-head cache ships first, in the adapter (F16) | On `main` (`chainedJournalFile.ts`, `verifiedHeadHolds`) | Used as it is, and measured (Task A2 Step 1, Table 1a below) |
 | `shared-user` is the isolation piece's word, not built | Built: `shared/isolation.ts` (`ISOLATION_WORDS`, `IsolationRead`), read through `deps.isolation` | The grammar's `isolation` field and the sign verdict read it |
 | The shipped tree carries `server/dist/` beside `deploy/` (question 9, Task A4 Step 1) | Yes: `deploy/build-release.sh` stages `server/dist` with the tracked `deploy/` | The helper stays in `deploy/`, importing `../server/dist/server/src/` |
 | `ApprovalSigner` has `signRuling` and `publicKeyPem` | As written; the signer is loaded lazily in the coordination routes | Gains `signActHead` (question 7); the lane loads the same key through the same module, once, on first use |
 | `CCRC_DOCTOR_CHECKS` and the doctor's verdict helpers | As written; the array's lines are cited by number elsewhere | The check's name joins an existing array line, so no cited line moves |
 | `MIGRATIONS` | 135 entries; 136 at the last stage (#3664's act rows) | One migration at the next free slot: 136 when written, 137 after the merge of `main` (§2, point 6) |
 | `DigestAnswer` and the digest view | In `shared/api.ts`, which the brief keeps out of this PR | The digest's head line rides `DigestAnswer & DigestActHead`, declared in `shared/actJournalHead.ts` |
+
+**The plan's measurement (Task A2 Step 1, question 10, F16; review 4247 S2).** One append (the writer's `appendInTx` inside a
+transaction: the read, the coherence check over the head row, the line written and fsynced, the head row) and one head read (the
+writer's `readVerified`, which the head-signing pass and the head read's `at` take), on a fixture directory whose act journal holds
+10,000 or 100,000 settle records (about 813 bytes each: 8.1 MB and 81.5 MB) with a coherent head row. "No cache" is a fresh writer
+over the file, so its read verifies every record; "cache" is a writer that has read the file once, so its read verifies only what
+follows the held head (and still hashes the held prefix for the cache's key). Each figure is the median of five, in milliseconds,
+run once through the fleet test wrapper on the loaded local box (the test box cannot see a scratch file), Node 24.22.1, on
+2026-11-28; the bench was a scratch file and is not committed. The step gates nothing.
+
+| Records | Append, no cache | Append, cache | Head read, no cache | Head read, cache |
+|---|---|---|---|---|
+| 10,000 | 612 | 127 | 502 | 7.4 |
+| 100,000 | 5,656 | 1,064 | 4,296 | 350 |
+
+*Table 1a. One act journal append and one head read, with and without the verified-head cache (median of five, ms).*
+
+The cache takes a head read at 100,000 records from about 4.3 s to about 0.35 s, and an append from about 5.7 s to about 1.1 s; the
+append keeps a cost the read does not (the fsync of the line and the head row's write), and both still grow with the file, because
+the cache's key is the SHA-256 of the held prefix.
 
 ## 2. The coordinator's nine points
 
@@ -139,6 +159,14 @@ re-measured each row at `1a2471681e` (#3664 merged), and only the first and the 
   second push, run here: the three doctor suites, the doors census and the rung characterization (189 cases, green), and the
   file's shell lint count with the ratchet's own arguments (34, its pin). The ratchet suite itself did not finish here: the test
   slice's memory cap killed shellcheck on another file (`ccd/ccrc`), so the fast run's ratchet leg is the measure of record.
+- **Fix round 2 (review 4247, ruled at call 2162).** C1: the doctor's remedy names Confirm the restore for a broken authority
+  journal only, and for a broken act journal says acts are refused until act journal B (§4 `act-fail-remedy-waits-for-b`, §8
+  limit 7); `ccrc-doctor-overlord-journals.test.ts` pins both remedies and the two together. S1: the head read's exempt answer is
+  held to exact key sets at its top level, in the recorded head and in `at` (`overlord-act-head-route.test.ts`, "the exempt answer
+  carries exactly these keys…"), with the line that a new field needs a mask ruling first, and its mutants (§5). S2: the plan's
+  measurement, Table 1a (§1). M-A and M-B: two cases in `overlord-act-journal.test.ts`, each red on its mutant (§5). S4: step 3's
+  refusal detail names the journal (`overlord-gate.test.ts`). S5: the digest's `actHead` field, no key, the recorded shape and
+  `unmeasured` (`digest-routes.test.ts`). S6: the doctor check array's comment says where the check sits.
 
 ## 4. Departures, by slug
 
@@ -172,6 +200,15 @@ re-measured each row at `1a2471681e` (#3664 merged), and only the first and the 
 - **`bad-records-answer-journal-append`**: records the grammar refuses, or none, answer `journal-append` before anything is read or
   written, and the guard is not told; the port has no word for a caller's error.
 - **`no-helper-skips`**: a tree that ships no doctor helper SKIPs, as `sigstore-root` does with no verifier.
+- **`act-fail-remedy-waits-for-b`** (review 4247 C1, ruled at call 2162): the plan's Table 3 has one remedy for a malformed
+  journal, "open the console and Confirm the restore". At PR A that is true of the authority journal only: Confirm reads the
+  authority journal alone (the restore state is wired to it), so after an act fence it finds that file coherent, raises the
+  generation, applies the stricter restore and sets the guard coherent, and the next act append fences again on the same file.
+  The doctor's remedy now names Confirm for a broken authority journal only; for a broken act journal it says the Overlord's
+  acts are refused, that this build cannot set the journal aside because that adoption comes with act journal B, and that
+  Confirm does not clear it. Act journal B's adoption (`adoptHeadInTx`, Task B3) brings back the plan's words for the act
+  journal; its red-first case "Confirm after an act fence, then the next act append succeeds" is B's (ticket
+  `act-journal-b-confirm-adopts-case`), not built here.
 - **`doctor-suite-sources-the-check`**: the doctor suite sources `ccd/ccrc` and the checks file in a fixture HOME, as
   `approvals-doctor.test.ts` does, rather than through `makeCcdHarness`; it runs no `ccd`.
 - **Process.** Two slips against the brief, both corrected: an edit of the doctor file before its holder answered (reverted at
@@ -197,6 +234,15 @@ one more removed as redundant. In the last stage, in the tree and reverted: a th
 fix-round cases red), the apply run before the head row (the same three red), and a planted second `ActJournalAppend` in the
 grammar file (the one-shape case red), and the first append's coherence check skipped (the second-arm case red). The six rows above, and #3664's six act rows, were re-run on the merged tree: every mutant
 killed.
+
+Fix round 2 (review 4247), each in the tree, run against its suite and reverted by the Edit tool:
+
+| Mutant | Case that goes red |
+|---|---|
+| The writer's catch fences only when the phase reached apply, not when the append was entered (the review's M4) | `overlord-act-journal.test.ts`, "a clock that throws after the first check passed…" (1 red of 29 with the store suite) |
+| The later-record tip check ignores the digest (the review's M7) | `overlord-act-journal.test.ts`, "a second record whose check finds the tip at the same sequence with another digest…" (1 red of 29) |
+| The recorded head's projection gains a key (`actHeadRecordedOf`) | `overlord-act-head-route.test.ts`, "the exempt answer carries exactly these keys…" (1 red of 5) |
+| The head read's answer gains a top-level key and a key in `at` | the same case, and "before any head" (2 red of 5); the `at` key alone, the same case (1 red of 5) |
 
 ## 6. Held files
 
@@ -239,3 +285,8 @@ the push that absorbs `main`.
    row was measured with that one key set aside, scratch only.
 6. **The pwa type check of the last stage** was killed by the test slice's shared memory cap on the local fallback, twice; the last
    stage changes no pwa file, the pwa's act-head suites passed on the merged tree, and the pull request's type check is the judge.
+7. **Until act journal B, Confirm the restore does not clear an act fence** (slug `act-fail-remedy-waits-for-b`, review 4247 C1).
+   An act writer's failure moves the one shared guard and raises the restore latch, but Confirm reads the authority journal
+   alone: it spends a restore generation and the stricter restore, sets the guard coherent, and leaves the act file as it was, so
+   the next act append fences again. The act file's adoption is B's (`adoptHeadInTx`, Task B3). So no act writer may get a
+   production caller before act journal B's adoption is on `main`. Today none has one (limit 2), so the loop is latent.
