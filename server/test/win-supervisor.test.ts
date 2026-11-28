@@ -530,9 +530,24 @@ describe('transient units and the systemctl verbs ccd asks of them (account sign
   });
 
   it('RuntimeMaxSec= ends a transient unit that outlives it', async () => {
-    shim(home, 'systemd-run', ['--user', '--unit=short-probe', '--collect', '-p', 'RuntimeMaxSec=2', '/bin/sh', '-c', 'exec sleep 60']);
-    await waitFor(() => shim(home, 'systemctl', ['--user', 'is-active', 'short-probe.service']).out.trim() === 'active', 10_000);
+    expect(shim(home, 'systemd-run', ['--user', '--unit=short-probe', '--collect', '-p', 'RuntimeMaxSec=2', '/bin/sh', '-c', 'exec sleep 60']).rc).toBe(0);
+    // The start is read from the manager's own log line (written once the process has a pid), never by catching
+    // `is-active` = active: the unit lives 2 s, and one `is-active` through the shim measured 6-16 s on a Windows box
+    // (bash and its forks; 3-6 s with no manager at all), so that wait missed the window and timed out in most runs.
+    const log = path.join(home, '.ccrc', 'supervisor', 'supervisor.log');
+    const logged = (re: RegExp): boolean => existsSync(log) && re.test(readFileSync(log, 'utf8'));
+    await waitFor(() => logged(/ start short-probe\.service #\d+ pid=\d+/), 10_000);
     await waitFor(() => shim(home, 'systemctl', ['--user', 'is-active', 'short-probe.service']).out.trim() !== 'active', 20_000);
+    expect(logged(/ timeout short-probe\.service: /)).toBe(true);
+  });
+
+  it('a stop never blocks the manager on its descendant walk (it answers every query while the walk runs)', () => {
+    // Measured on Windows: the PowerShell process walk after a unit's exit took 0.7-4 s idle and 2-8.3 s loaded, run
+    // synchronously, so the manager answered nothing meanwhile; past 5 s the shim's curl gives up and `is-active`
+    // printed `inactive` for every unit, running or not. Read from the source: no synchronous child process in it.
+    const src = readFileSync(SUPERVISOR, 'utf8');
+    const body = src.slice(src.indexOf('function killDescendantsExceptTmux('));
+    expect(body.slice(0, body.indexOf('\n}\n'))).not.toMatch(/\b(execFileSync|spawnSync|execSync)\b/);
   });
 
   it('show-environment answers (a user manager is there), with the environment units get', () => {

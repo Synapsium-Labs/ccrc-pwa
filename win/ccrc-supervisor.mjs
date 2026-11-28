@@ -25,7 +25,7 @@
 // but nothing in it needs Windows, so CI on ubuntu exercises the same code the
 // Windows box runs.
 import { createServer } from 'node:http';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import {
   mkdirSync, writeFileSync, chmodSync, openSync, writeSync, closeSync, readFileSync, readdirSync, rmSync, statSync,
 } from 'node:fs';
@@ -853,7 +853,10 @@ class Unit {
     const ended = () => { if (STOPPING.get(this.name) === entry) STOPPING.delete(this.name); };
     entry.ended = new Promise((done) => {
       // Past the bound the process still runs: the entry stays, so every start of this name is refused until it ends.
-      const bound = () => { entry.past = true; done(false); };
+      // Not once it has exited: the descendant walk after the exit is the manager's own work, and the bound firing during
+      // it refused the restart queued behind a stop whose process had already ended (409).
+      let exited = false;
+      const bound = () => { if (exited) return; entry.past = true; done(false); };
       // A child with a channel (ccrc.service) is ASKED to stop: on Windows SIGTERM is TerminateProcess, so the
       // server's shutdown handler (server/src/shutdownseal.ts) never ran and the breaker seal was never written.
       // One that has not exited within the bound is then killed as before.
@@ -868,7 +871,7 @@ class Unit {
         setTimeout(bound, 3000).unref?.();
       }, asked ? 6000 : 3000);
       // Released after the descendants' kill, so a start queued behind it never overlaps what this process left.
-      c.once('exit', () => { clearTimeout(t); killDescendantsExceptTmux(c.pid); ended(); done(true); });
+      c.once('exit', () => { exited = true; clearTimeout(t); killDescendantsExceptTmux(c.pid).then(() => { ended(); done(true); }); });
       if (!asked) { try { c.kill('SIGTERM'); } catch { clearTimeout(t); ended(); done(true); } }
     });
     return entry.ended;
@@ -1068,16 +1071,20 @@ const server = createServer((req, res) => {
  * alone by name.
  *
  * PowerShell/CIM is the enumerator because `wmic` is gone from current
- * Windows; a stop is rare enough that the ~1s it costs does not matter.
+ * Windows. ASYNCHRONOUS, and resolves when the walk is done: run synchronously it
+ * froze the whole manager for 0.7-4 s idle and 2-8.3 s loaded (measured), so no
+ * query was answered, past 5 s the shim's curl gave up and `is-active` printed
+ * `inactive` for every unit, and every other unit's timers waited behind it.
  */
 function killDescendantsExceptTmux(rootPid) {
-  if (process.platform !== 'win32' || !rootPid) return;
-  let rows = '';
-  try {
-    rows = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }'],
-      { encoding: 'utf8', timeout: 15000 });
-  } catch { return; }
+  if (process.platform !== 'win32' || !rootPid) return Promise.resolve();
+  return new Promise((done) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }'],
+  { encoding: 'utf8', timeout: 15000 }, (err, rows) => { if (!err) killTree(rootPid, rows); done(); }));
+}
+
+/** The kill half of `killDescendantsExceptTmux`, over one `<pid> <ppid> <name>` listing. */
+function killTree(rootPid, rows) {
   const kids = new Map();
   const name = new Map();
   for (const line of rows.split(/\r?\n/)) {
