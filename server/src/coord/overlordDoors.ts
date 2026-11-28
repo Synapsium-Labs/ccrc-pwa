@@ -56,6 +56,7 @@ const INBOX = 'server/src/coord/overlordInboxRoutes.ts';
 const HISTORY = 'server/src/coord/overlordHistoryRoutes.ts';
 const SEQUENCE = 'server/src/coord/overlordSequenceRoutes.ts';
 const BOARD = 'server/src/coord/overlordBoardRoutes.ts';
+const ACTS = 'server/src/coord/overlordActRoutes.ts';
 
 const operator = (method: HttpMethod, path: string, file: string, verbClass: VerbClass): OperatorDoorRow =>
   ({ group: 'operator', method, path, file, verbClass });
@@ -98,6 +99,9 @@ export const OVERLORD_DOORS: Readonly<Record<string, DoorRow>> = {
   'goals-ratify': operator('POST', '/api/programmes/:slug/goals/ratify', LEDGERS, 'admin'),
   'private-names-read': operator('GET', '/api/overlord/private-names', 'server/src/operatorModel/nameListRoutes.ts', 'view'),
   'private-names-write': operator('PUT', '/api/overlord/private-names', 'server/src/operatorModel/nameListRoutes.ts', 'admin'),
+  // The operator's Seen on an act (Overlord W2, act reads A): behind the account gate with no step-up, a write of one flag that
+  // records no actor, so class `view` as the witness door's is (the account gate is its whole check).
+  'act-seen': operator('POST', '/api/acts/:id/seen', ACTS, 'view'),
   card: continuity('GET', '/api/sessions/:id/card', 'view', false, 'read'),
   // The card's recording page: the one registration a second row names (question 12), because its last page records a read.
   'card-record': continuity('GET', '/api/sessions/:id/card', 'view', true, 'read'),
@@ -176,6 +180,7 @@ export const NOT_OVERLORD_DOORS: Readonly<Record<string, { readonly file: string
   'GET /api/coord/renewal-mode': { file: CONTINUITY, why: "the operator's read of when soft renewals happen: session-gated, no box token" },
   'POST /api/coord/renewal-mode': { file: CONTINUITY, why: "the operator's setting of when soft renewals happen: session-gated, no box token" },
   'GET /api/continuity/account-holds': { file: CONTINUITY, why: "the operator's read of the standing account holds: session-gated, no box token" },
+  'GET /api/acts': { file: ACTS, why: "the act read: a coordinator's five fields with the box token, or the console's whole row with a session; no Overlord gate" },
   'POST /api/continuity/account-holds/:lane/clear': { file: CONTINUITY, why: "the operator's clear of one account hold, recording who cleared it: session-gated, no box token" },
 };
 

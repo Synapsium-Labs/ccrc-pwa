@@ -74,6 +74,7 @@ import { registerCoordRoutes, sendCloseOutcome, type OperatorDoorWiring } from '
 import { registerLedgerOperatorRoutes, waitingViewOf } from './coord/ledgersRoutes.js';
 import { registerDecisionModelRoutes } from './coord/decisionModelRoutes.js';
 import { registerLabelCardRoutes } from './coord/labelCardRoutes.js';
+import { registerOverlordActRoutes } from './coord/overlordActRoutes.js';
 import { labelCardStoreOf } from './coord/labelQueueStore.js';
 import { registerNameListRoutes } from './operatorModel/nameListRoutes.js';
 import { promptTargetVerdict, type PromptTargetVerdict } from './operatorModel/messages.js';
@@ -344,6 +345,8 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/overlord/chat', '/api/overlord/chat/earlier',
   // The label cards (Overlord W2 label queue): a card may carry the operator's own cited words and a mail body a session wrote.
   '/api/labels',
+  // The act read's console arm (Overlord W2 act reads A): the Overlord's own words on an act, masked by the one answer hook.
+  '/api/acts',
   // The operator's read of the invariant monitor (sequence C): findings' messages and unmeasured reasons carry composed text, a
   // producer's error detail among it, as the ladder's and the readiness word's `why` do.
   '/api/overlord/invariants',
@@ -2997,6 +3000,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   });
 
   registerNameListRoutes(app, { store: () => deps.operatorModel, ccrcDir: deps.cfg.ccrcDir, gate: accountGate, identity, time: deps.time, registerSecret: (l, v, o) => deps.masker?.ingestSecret(l, v, o) ?? 'unregistered' });
+  registerOverlordActRoutes(app, { gate: accountGate, authEnabled: deps.cfg.authEnabled, sessionAuth, mailToken: () => deps.mailToken ?? null,
+    serverWords: () => SERVER_CAPS, db: () => deps.coord?.db, now: () => deps.time.clock.wall(), changed: () => { bus.emit('waiting'); } });
   registerLabelCardRoutes(app, { gate: accountGate, store: () => (deps.coord ? labelCardStoreOf(deps.coord.db) : undefined),
     messages: () => deps.operatorModel, mail: () => deps.coord, now: () => deps.time.clock.wall() });
   registerDecisionModelRoutes(app, {

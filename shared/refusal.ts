@@ -557,6 +557,9 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   'park-ruled': 409, 'coordinator-denied': 409,
   // The digest routes (plan Task 17, D-5300): CHOSEN, not measured — new words, the approval routes' statuses.
   'not-coordinator': 409, 'digest-unreadable': 503, 'unknown-call': 404,
+  // The Overlord's act doors (Overlord W2 act reads A and the overturn): CHOSEN, not measured — an act no row holds is a 404, one
+  // that cannot be overturned a 409, the digest routes' statuses for the same two facts.
+  'unknown-act': 404, 'not-overturnable': 409,
   // The step-up routes (D-5512, plan Task A5): CHOSEN, not measured — new words. 403 for a session that is signed
   // in and not fresh (never 401, which raises the login screen over a live session), 429 for a spent budget, 409
   // for the passphrase arm on a box with a passkey, and 501 for a dark gate, the status the other auth routes
