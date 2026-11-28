@@ -98,7 +98,9 @@ afterAll(async () => {
   await server?.close();
 });
 
-async function open(skin: string, width: number, id: number) {
+/** `picture: false` takes none, for an item whose drawing is not one of the committed pictures (fix round 1, review 4292 A12:
+ *  item 5's would be named as the decide picture and write over it). */
+async function open(skin: string, width: number, id: number, picture = true) {
   const opened = await openApp(browser!, { skin, theme: 'light', width }, FIXTURE);
   const requested: string[] = [];
   opened.page.on('request', (r) => { requested.push(r.url()); });
@@ -107,7 +109,7 @@ async function open(skin: string, width: number, id: number) {
   await opened.page.evaluate(async () => { await document.fonts.ready; });
   await opened.page.waitForTimeout(250);
   const shots = process.env['CCRC_SHOTS'];
-  if (shots !== undefined && shots !== '') {
+  if (picture && shots !== undefined && shots !== '') {
     await opened.page.screenshot({ path: `${shots}/${skin}-${width}-${id === 1 ? 'do' : 'decide'}.png`, fullPage: width !== 390 });
   }
   return { ...opened, requested };
@@ -300,7 +302,7 @@ describe.each([REFINED, INSTRUMENT] as const)('fix round 1, in %s', (skin) => {
 
     // Wave 200 (review 4219 F12): the migration note sits in the same list wrapper as the saved line, under the same rule.
     it(`F12 at ${width}: a migration that cannot be read: its note, the strip and the item share one left edge`, async () => {
-      const { ctx, page, errors } = await open(skin, width, 5);
+      const { ctx, page, errors } = await open(skin, width, 5, false);
       try {
         await page.waitForSelector('.wl-route > .wl .wl-note', { timeout: 20_000 });
         const edges = await page.evaluate(() => {

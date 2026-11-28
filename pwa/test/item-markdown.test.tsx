@@ -64,6 +64,18 @@ describe('each mark is drawn', () => {
     expect(chatHtml(text)).toContain('<th>a | b</th>');
   });
 
+  // Fix round 1 (review 4292 A1): the cure stays inside a table, and reaches a cell's text nested in a mark.
+  it('an escaped pipe outside a table stays as written, even right after a table', () => {
+    const box = draw('| a |\n|---|\n| 1 |\n\nkeep a \\| b here');
+    expect(box.querySelector('p')?.textContent).toBe('keep a \\| b here');
+  });
+
+  it('an escaped pipe in bold inside a cell draws as a pipe, as the transcript draws it', () => {
+    const text = '| **a \\| b** |\n|---|\n| 1 |';
+    expect(draw(text).querySelector('th strong')?.textContent).toBe('a | b');
+    expect(chatHtml(text)).toContain('<strong>a | b</strong>');
+  });
+
   it('the inline form (a title, an option) keeps marks inside one line and drops every block', () => {
     const box = draw('Run `ccrc doctor` **now**\n\n- a list\n\n```\nblock\n```', { inline: true });
     expect(box.querySelector('p, ul, li, pre, .code-block')).toBeNull();
