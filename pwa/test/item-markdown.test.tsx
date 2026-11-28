@@ -52,6 +52,15 @@ describe('each mark is drawn', () => {
     expect(box.querySelector('.md-table-wrap > table td')?.textContent).toBe('1');
   });
 
+  // Wave 200 (review 4219 F8): in a table an escaped pipe is how a cell holds a pipe, not old prose, so it reads as the
+  // transcript draws it; any other backslash in the cell stays as written (A2).
+  it('a table cell\'s escaped pipe draws as a pipe, as the transcript draws it; another escape there stays as written', () => {
+    const text = '| a \\| b | c\\.d |\n|---|---|\n| 1 | 2 |';
+    const cells = [...draw(text).querySelectorAll('th')].map((c) => c.textContent);
+    expect(cells).toEqual(['a | b', 'c\\.d']);
+    expect(chatHtml(text)).toContain('<th>a | b</th>');
+  });
+
   it('the inline form (a title, an option) keeps marks inside one line and drops every block', () => {
     const box = draw('Run `ccrc doctor` **now**\n\n- a list\n\n```\nblock\n```', { inline: true });
     expect(box.querySelector('p, ul, li, pre, .code-block')).toBeNull();

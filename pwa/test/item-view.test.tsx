@@ -432,6 +432,20 @@ describe('the recommendation on a decide item (plan PL9; spec §3.2, D24)', () =
     expect(screen.queryByRole('region', { name: 'Why it is recommended' })).toBeNull();
   });
 
+  // Wave 200 (review 4219 F7): the reasons are Markdown on screen, but the choices' description is their plain words, so a
+  // fenced command's bar (its language and Copy) never reaches it and its marks never do.
+  it('the choices\' description is the reasons as plain words: no copy bar and no marks from a fenced command', () => {
+    const why = 'Run this first:\n\n```bash\nccrc doctor\n```\n\nIt is **quick**.';
+    show(decide({ recommendedWhy: why }));
+    const group = screen.getByRole('group', { name: 'Your decision' });
+    const described = document.getElementById(group.getAttribute('aria-describedby') ?? '');
+    expect(described?.textContent).toBe('Run this first: ccrc doctor It is quick.');
+    // The reasons on screen keep their block and its Copy.
+    const region = screen.getByRole('region', { name: 'Why it is recommended' });
+    expect(within(region).getByRole('button', { name: /Copy/ })).toBeTruthy();
+    expect(region.contains(described)).toBe(true);
+  });
+
   it('a long reason and six options all draw, the mark on the sixth', () => {
     const six = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'];
     show(decide({ options: six, recommended: 5, recommendedWhy: 'x'.repeat(2000) }));
