@@ -397,8 +397,8 @@ describe('the rotation interval: declared once in L0, pinned by name and by valu
     expect(sevenDayHolders(ALL).filter((h) => h in OWN_FACTS)).toEqual(Object.keys(OWN_FACTS).sort());
   });
 
-  it('the holders across shared, server/src, pwa/src and agent/src are exactly the twenty-two separate seven-day quantities', () => {
-    // A weekly interval anywhere else must import the one in shared/box-token.ts. These twenty-two are separate
+  it('the holders across shared, server/src, pwa/src and agent/src are exactly the twenty-three separate seven-day quantities', () => {
+    // A weekly interval anywhere else must import the one in shared/box-token.ts. These twenty-three are separate
     // quantities (the coordinator confirmed them, Q2); a new, unrelated seven-day quantity needs a ruling to join.
     // The delegation health window, spec §5.3's seven-day observation window, is a separate quantity ruled in by delegation wave 3
     // (R81), and it does not import the token interval. The review-child ceiling (D-5942) is the separate quantity
@@ -444,6 +444,9 @@ describe('the rotation interval: declared once in L0, pinned by name and by valu
     // unrelated to token rotation, and it does not import the token interval.
     // Draft review's idle expiry and removed-draft tombstone retention are the twenty-first and twenty-second, its two distinct
     // seven-day lifetimes (X3 R1, design §4). Neither is the box-token rotation interval.
+    // The request measures' window (Overlord W2 done tests B, Task B5: M20 reads the request moves "within seven days") is the
+    // twenty-third, ruled a separate quantity by the coordinator (2026-11-28, run 4259): a reporting window unrelated to token
+    // rotation, and it does not import the token interval.
     expect(sevenDayHolders(ALL).filter((h) => !(h in OWN_FACTS)), HOLDERS_MESSAGE).toEqual([
       'pwa/src/screens/usePrograms.ts:QUIET_AFTER_MS',
       'server/src/childReclaimSweep.ts:CHILD_RECLAIM_LEAF_KEPT_HORIZON_MS',
@@ -455,6 +458,7 @@ describe('the rotation interval: declared once in L0, pinned by name and by valu
       'server/src/coord/delegation-lease-state.ts:DELEGATION_LEASE_EXPIRY_MS',
       'server/src/coord/delegation-model.ts:DELEGATION_HEALTH_WINDOW_MS',
       'server/src/coord/portfolio.ts:WEEK_MS',
+      'server/src/coord/requestMeasures.ts:REQUEST_MEASURES_WINDOW_MS',
       'server/src/coord/runCloseSwitch.ts:RUN_CLOSE_TALLY_MS',
       'server/src/coord/runStuck.ts:NEVER_STARTED_AFTER_MS',
       'server/src/coord/runStuckPass.ts:PROGRAMME_GONE_KEEP_MS',

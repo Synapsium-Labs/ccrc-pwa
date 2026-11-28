@@ -161,5 +161,10 @@ failed before the answer is the floors' `DT-PM-1` and `DT-PM-13`.
 
 - The kebab census's merge conflict was resolved by a script, not the edit tools; the result was checked against both sides.
 - `requestAnswer` and `laneMoveOf` were written before their oracle cases (a subagent wrote those cases without the code).
+- The first push's fast run was red on two shards, both this piece's. The tests' type check found two type errors in the new
+  test code, which the local run had missed: the test slice's memory cap killed that check three times on the shared box. The
+  box token's seven-day census found the measures' window (`REQUEST_MEASURES_WINDOW_MS`). The coordinator ruled it the
+  twenty-third separate seven-day quantity, so it joins that census's list and does not import the token interval. Both are
+  fixed in the second push.
 - Every held file went by packet: the store and the delegate (request ids B), the lane wiring (follow-up, overlaps B, chat B),
   the floors (chat B) and the three censuses (act journal A, act reads A, follow-up).
