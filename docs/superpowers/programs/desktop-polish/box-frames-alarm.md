@@ -12,7 +12,8 @@ fakes over fixture homes.
 - **The shape** (`shared/framesShape.ts`, L0, pure). A reduced frame becomes one token per row: `R` a rule row with its label
   skeleton, `C` a chip with its skeleton, `G` a row that starts with the prompt glyph, `T` a row of our own text (the
   reducer's own rule 2 test, by its exported `oursSquashed` and `rowIsOurs`), `B` a blank row, `X` any other row as its
-  indent and edge characters only. `~` marks dim on `C`, `G` and `T`. Above the box's top rule, each run of `X` rows and
+  indent and edge characters only. `~` marks dim on `C`, `G` and `T`, and `|` marks a `G` or `T` row that holds the
+  vertical border; a rule label keeps its corners (both from fix round 1). Above the box's top rule, each run of `X` rows and
   each run of `B` rows collapses. One cursor token ends the list. The hash and the shape version are 16 hex, by the recipes'
   own FNV rule (`framesCapture.ts#fnv1a`, now exported, so the frames files keep one copy).
 - **The standing** (`shared/framesStanding.ts`). The status read `GET /api/testbox` answers `frames` beside `delivery`, one
@@ -30,7 +31,8 @@ fakes over fixture homes.
   `DELIVERY_RECIPE_VERSION` printed `da16fe2f55551e0b` before the first edit and after the last. This wave leaves the
   reducer's answers as they were: `FRAMES_RECIPE_VERSION` printed the same before and after its edits. Wave 197 (#3686)
   then moved it on `main`, and on this branch merged with that `main` it prints `497e2fd1732fcb5d`, as `main` does.
-  `FRAME_SHAPE_VERSION` prints `63995109e58f3505`, before and after that merge.
+  `FRAME_SHAPE_VERSION` printed `63995109e58f3505` before and after that merge. With the border kept (fix round 1) it
+  prints `1e927e9e1f7e0592`; no shape was ever stored, so the move costs nothing.
 
 ## 2. What the status read carries, and when
 
@@ -131,8 +133,16 @@ It says "changed", never "fine".
 - Anything outside the 52 frames: other sizes and drafts, macOS, a real model or account.
 - Colour, except dim on chip, glyph and our-text rows.
 - A change inside a row the reducer replaced: it keeps its class.
-- An unsettled, refused or over-cap frame is not compared (the refusals word reports the last two).
+- An unsettled, refused or over-cap frame is not compared. The refusals word reports the last two for the newest build
+  only; on the `against` side no word reports them.
 - Two builds wrong in the same way.
+- Three exposures that can only read as a change, never as fine (review 4238's F4):
+  - a right-aligned or centred row from the top rule down keeps its indent, and its indent carries its text's length;
+  - a rule row's whole remaining text is its label, so a banner row with a separator drawn as a rule keeps its left
+    column's words;
+  - a null cursor on a drawn frame is part of the shape (`@-`), so a build that drops the cursor reads as a new form.
+- **The border is seen** (fix round 1): a rounded box and an open box of plain rules differ even with no cursor, because
+  a rule label keeps its corners and a glyph or text row that holds `│` is marked `|`.
 - **Across a recipe version change**, older builds are never framed again (no back-fill), so the first build framed at a new
   recipe version reads `first-form`. Wave 197 (#3686) changed the reducer and its version, so the first build framed at
   the new version reads `first-form`. **Across a shape version change**, a stored shape at another shape version compares nothing
@@ -178,11 +188,19 @@ by dim, S16; a row with a stored shape that is not drawn or not cleared, T07, wh
 cases of its file; A02b runs it against the settings case alone, which reds. Each row: the mutant's id names what it
 breaks, its file, the test file run, and the first case named red.
 
+**Fix round 1 (review 4238), measured on the round's tree:**
+- five new mutants, 5 killed: S22 to S25 (each half of the border, and the side mark on each of its two classes) and T10
+  (an unreadable check word not counted as refused, the review's M2, which no case reached before);
+- the shape file's 21 earlier mutants, run again on the new rule: 20 killed, and S03 retired, because the rule now does
+  what S03 did; S22 is its inverse.
+
+So the table now holds 64 live mutants, 64 killed.
+
 | Mutant | File | Test file | Red case (first named) |
 |---|---|---|---|
 | S01-rule-class | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a rule row is R with its label skeleton |
 | S02-label-digits | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a rule row is R with its label skeleton |
-| S03-label-corners | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a rule row is R with its label skeleton |
+| S03-label-corners | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | retired at fix round 1: the label keeps the corners now, so its mutant is the rule; S22 is its inverse |
 | S04-chip-class | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a chip row is C with its skeleton, g when it is on the glyph row |
 | S05-chip-glyph-mark | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a chip row is C with its skeleton, g when it is on the glyph row |
 | S06-glyph-before-ours | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a glyph row is G, the older glyph too |
@@ -201,6 +219,10 @@ breaks, its file, the test file run, and the first case named red.
 | S19-trailing-line | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a trailing empty line, as a pane read ends, is not a row |
 | S20-version-fixed | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | the version is computed from the rule's answers on its probes |
 | S21-chip-label | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | the send's PASTE_CHIP is the escaped label followed by a digit run |
+| S22-corners-dropped | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a rule row is R with its label skeleton: rule characters gone, corners kept (and example 1, the border cases) |
+| S23-side-mark-dropped | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a glyph row is G … and a border, which marks it \| (and our text's T\|, the border cases) |
+| S24-side-mark-glyph-only | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a row of our own text is T … and T\| inside a border |
+| S25-side-mark-text-only | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a glyph row is G … and a border, which marks it \| |
 | T01-shape-checked | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | an unsettled, over-cap or refused frame, or one the server's check refused, is not shaped |
 | T02-shape-drawn | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | an unsettled, over-cap or refused frame is not shaped |
 | T03-bound | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | the newest trusted build, then the four newest trusted ones older than it |
@@ -210,6 +232,7 @@ breaks, its file, the test file run, and the first case named red.
 | T07-compare-unchecked | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | a row that carries a shape but is not drawn, or was not cleared, is not compared |
 | T08-compare-any-version | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | an older complete build that compares nothing: not-compared |
 | T09-refused-by-check | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | a refusal by the server's check counts as refused |
+| T10-unreadable-check-not-refused | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | a refusal by the server's check counts as refused (the `checked: null` row) |
 | T10-over-cap | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | none, refused, over-cap, both |
 | T11-stale-news | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | only the newest build's current parts count |
 | T12-reader-against-older | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | refuses a standing whose keys, builds, words or lists are wrong |

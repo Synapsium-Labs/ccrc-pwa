@@ -14,8 +14,11 @@ import { stripFrameSgr } from './framesResult.js';
 /** The prompt glyph, and its older form, as a row of the box starts with it. */
 export const FRAME_GLYPHS: readonly string[] = Object.freeze(['❯', '>']);
 
-/** The border characters a blank row may hold, and the corners a rule label drops. */
+/** The border characters a blank row may hold: the vertical border and the four rounded corners, which a rule label keeps. */
 export const FRAME_BORDERS: readonly string[] = Object.freeze(['│', '╭', '╮', '╰', '╯']);
+
+/** The vertical border, which marks a glyph row or a row of our text that holds it (a rounded box's side). */
+const SIDE = '│';
 
 /** Claude Code's own paste label, as the send reads it (`server/src/inject/send.ts`'s `PASTE_CHIP`, which an L0 file
  *  cannot import: a copy across the ring boundary, held equal to the send's by a text case in `frames-shape.test.ts`). */
@@ -29,8 +32,9 @@ const BORDER = new Set(FRAME_BORDERS);
 /** Whitespace runs as one space, trimmed, and every run of digits as `9`. */
 const skeleton = (s: string): string => s.replace(/\s+/gu, ' ').trim().replace(/\p{Nd}+/gu, '9');
 
-/** A rule row's label skeleton: every `─` and every corner removed, then {@link skeleton}. `↑ 156 more` is `↑ 9 more`. */
-const ruleLabel = (plain: string): string => skeleton(Array.from(plain).filter((c) => c !== '─' && !BORDER.has(c)).join(''));
+/** A rule row's label skeleton: every `─` removed, the corners kept (a rounded box's rules and an open box's differ,
+ *  the coordinator's ruling on fix round 1), then {@link skeleton}. `↑ 156 more` is `↑ 9 more`; `╭────╮` is `╭╮`. */
+const ruleLabel = (plain: string): string => skeleton(Array.from(plain).filter((c) => c !== '─').join(''));
 
 const CHIP = /\[Pasted text #\p{Nd}/u;
 /** A chip's skeleton: from the paste label to the next `]` (or the row's end), then {@link skeleton}. */
@@ -94,10 +98,11 @@ type FrameRowClass = 'R' | 'C' | 'G' | 'T' | 'B' | 'X';
 function rowToken(row: string, oursSq: readonly string[]): { readonly cls: FrameRowClass; readonly token: string } {
   const plain = stripFrameSgr(row);
   const dim = (): string => (rowIsDim(row) ? '~' : '');
+  const side = (): string => (plain.includes(SIDE) ? '|' : '');
   if (isRuleRow(plain)) return { cls: 'R', token: `R:${ruleLabel(plain)}` };
   if (CHIP.test(plain)) return { cls: 'C', token: `C${startsWithGlyph(plain) ? 'g' : ''}${dim()}:${chipLabel(plain)}` };
-  if (startsWithGlyph(plain)) return { cls: 'G', token: `G${dim()}` };
-  if (rowIsOurs(plain, oursSq)) return { cls: 'T', token: `T${dim()}` };
+  if (startsWithGlyph(plain)) return { cls: 'G', token: `G${dim()}${side()}` };
+  if (rowIsOurs(plain, oursSq)) return { cls: 'T', token: `T${dim()}${side()}` };
   const rest = Array.from(plain).filter((c) => !/\s/u.test(c) && !BORDER.has(c));
   if (rest.length === 0) return { cls: 'B', token: Array.from(plain).some((c) => BORDER.has(c)) ? 'B|' : 'B' };
   const { lead, tail } = spans(plain);
@@ -163,6 +168,8 @@ export function frameShapeVersionOf(shape: typeof frameShape): string {
       '\x1b[38:5:2m  earlier turn ZQX', '\x1b[2m❯\x1b[22m frames row 001 of 003 abc'), null],
     // A cursor above the box's top rule.
     [boxed('x', rule, '❯ frames row 001 of 003 abc'), [5, 0]],
+    // The border (fix round 1): a rounded box of our rows, no cursor, which the open box's tokens must not equal.
+    [['╭' + rule + '╮', '│ ❯ frames row 001 of 003 abc │', '│   frames row 002 of 003 abc │', '╰' + rule + '╯', status].join('\n'), null],
     // The anchor (the coordinator's ruling 1 on step 1): one rule row, and three (a separator inside the box).
     [['zz', 'qq', '❯ frames row 001 of 003 abc', rule, status].join('\n'), null],
     [['zz', rule, 'hint words', '❯ frames row 001 of 003 abc', rule, 'more words', rule, status].join('\n'), [1, 3]],

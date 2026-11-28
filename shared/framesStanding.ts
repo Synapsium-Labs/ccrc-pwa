@@ -117,7 +117,7 @@ export type FramesStandingAnswer =
   | { readonly kind: 'held' }
   | { readonly kind: 'unreadable' };
 
-/** What a reader can learn: one of the three, or `unknown`, a server older than the key or one with no store. */
+/** What a reader can learn: one of the four, or `unknown`, a server older than the key or one with no store. */
 export type FramesStandingRead = FramesStandingAnswer | { readonly kind: 'unknown' };
 
 const isCurrent = (r: FramesShapeRow): boolean => isCurrentFrames(r);

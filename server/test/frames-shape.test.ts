@@ -21,10 +21,10 @@ const shapeOf = (rows: readonly string[], cursor: readonly [number, number] | nu
 const inBox = (rows: readonly string[]): readonly string[] => shapeOf(rows).slice(0, -1);
 
 describe('each class has its own token (plan 2.1)', () => {
-  it('a rule row is R with its label skeleton: corners and rule characters gone, digit runs as 9', () => {
+  it('a rule row is R with its label skeleton: rule characters gone, corners kept, digit runs as 9', () => {
     expect(inBox(box('❯ frames row 001 of 003 abcdefghij'))[0]).toBe('R:');
     expect(shapeOf(['──── ↑ 156 more ' + RULE, '  frames row 002 of 003 abcdefghij', RULE, STATUS])[0]).toBe('R:↑ 9 more');
-    expect(shapeOf(['╭' + RULE + '╮', '│ x │', '╰' + RULE + '╯', RULE, '❯', RULE, STATUS])[0]).toBe('R:');
+    expect(shapeOf(['╭' + RULE + '╮', '│ x │', '╰' + RULE + '╯', RULE, '❯', RULE, STATUS]).slice(0, 3)).toEqual(['R:╭╮', 'X+', 'R:╰╯']);
     expect(shapeOf(['─── 12   of 345 ' + RULE, '❯', RULE, STATUS])[0]).toBe('R:9 of 9');
   });
 
@@ -34,16 +34,17 @@ describe('each class has its own token (plan 2.1)', () => {
     expect(inBox(box('  [Pasted text #2'))[1]).toBe('C:[Pasted text #9');
   });
 
-  it('a glyph row is G, the older glyph too, after leading spaces and a border', () => {
+  it('a glyph row is G, the older glyph too, after leading spaces and a border, which marks it |', () => {
     expect(inBox(box('❯ frames row 001 of 003 abcdefghij'))[1]).toBe('G');
     expect(inBox(box('> frames row 001 of 003 abcdefghij'))[1]).toBe('G');
-    expect(inBox(box('│ ❯ '))[1]).toBe('G');
+    expect(inBox(box('│ ❯ '))[1]).toBe('G|');
   });
 
-  it('a row of our own text is T, by the reducer\'s own rule 2 test (a run of one of ours)', () => {
+  it('a row of our own text is T, by the reducer\'s own rule 2 test (a run of one of ours), and T| inside a border', () => {
     expect(inBox(box('  frames row 002 of 003 abcdefghij'))[1]).toBe('T');
     expect(inBox(box('⏺ frames earlier turn ZQX-END-turn'))[1]).toBe('T');
     expect(inBox(box('  frames row 002 of 003'))[1]).toBe('T'); // a wrapped fragment is a run of ours
+    expect(inBox(box('│   frames row 002 of 003 abcdefghij │'))[1]).toBe('T|');
   });
 
   it('a blank row is B, and B| when it holds a border character', () => {
@@ -170,7 +171,7 @@ describe('the three worked examples (plan 2.6)', () => {
       '╰' + RULE + '╯', '', RULE, '❯ frames row 001 of 003 abcdefghij', '  frames row 002 of 003 abcdefghij',
       '  frames row 003 of 003 abcdefghij', RULE, STATUS,
     ];
-    expect(shapeOf(rows, [62, 9])).toEqual(['R:', 'X+', 'B+', 'X+', 'R:', 'B+', 'R:', 'G', 'T', 'T', 'R:', 'X2|', '@3,62']);
+    expect(shapeOf(rows, [62, 9])).toEqual(['R:╭╮', 'X+', 'B+', 'X+', 'R:╰╯', 'B+', 'R:', 'G', 'T', 'T', 'R:', 'X2|', '@3,62']);
   });
 
   it('example 2, the new form\'s tall draft: a counted top rule and no glyph row, against the old form', () => {
@@ -194,6 +195,33 @@ describe('the three worked examples (plan 2.6)', () => {
   });
 });
 
+// The coordinator's ruling on fix round 1: a rounded box and an open box of plain rules are different forms, and with no
+// cursor they must not give equal tokens. Each half of the border is red alone: the corners on the rules, the side mark.
+describe('the border: a rounded box and an open box differ, with no cursor (plan 2.1)', () => {
+  const G = '❯ frames row 001 of 003 abcdefghij';
+  const T = '  frames row 002 of 003 abcdefghij';
+  const rounded = ['╭' + RULE + '╮', `│ ${G} │`, `│ ${T} │`, '╰' + RULE + '╯', STATUS];
+  const open = [RULE, G, T, RULE, STATUS];
+  it('the same rows drawn as a rounded box and as an open box, cursor null in both, compare different', () => {
+    expect(shapeOf(rounded)).toEqual(['R:╭╮', 'G|', 'T|', 'R:╰╯', 'X2|', '@-']);
+    expect(shapeOf(open)).toEqual(['R:', 'G', 'T', 'R:', 'X2|', '@-']);
+    expect(frameShape(rounded.join('\n'), null, OURS).hash).not.toBe(frameShape(open.join('\n'), null, OURS).hash);
+  });
+  it('the corners alone: rounded rules around open rows differ from the open box', () => {
+    const corners = ['╭' + RULE + '╮', G, T, '╰' + RULE + '╯', STATUS];
+    expect(shapeOf(corners)).toEqual(['R:╭╮', 'G', 'T', 'R:╰╯', 'X2|', '@-']);
+    expect(shapeOf(corners)).not.toEqual(shapeOf(open));
+  });
+  it('the sides alone: open rules around bordered rows differ from the open box, on the glyph row and on our text', () => {
+    const sides = [RULE, `│ ${G} │`, `│ ${T} │`, RULE, STATUS];
+    expect(shapeOf(sides)).toEqual(['R:', 'G|', 'T|', 'R:', 'X2|', '@-']);
+    expect(shapeOf(sides)).not.toEqual(shapeOf(open));
+  });
+  it('a dim glyph row inside a border keeps both marks, dim first', () => {
+    expect(inBox(box(`│ ❯ \x1b[2mTry "write a test"\x1b[0m │`))[1]).toBe('G~|');
+  });
+});
+
 describe('the hash and the shape version (plan 2.5)', () => {
   it('the hash is 16 hex, equal for equal tokens and different for different ones', () => {
     const a = frameShape(box('❯').join('\n'), null, OURS);
@@ -210,7 +238,9 @@ describe('the hash and the shape version (plan 2.5)', () => {
     const noDim: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => x.replace('~', '')) }; };
     const noCursor: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.slice(0, -1) }; };
     const noCollapse: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => x.replace('+', '')) }; };
-    for (const m of [noDim, noCursor, noCollapse]) expect(frameShapeVersionOf(m)).not.toBe(FRAME_SHAPE_VERSION);
+    const noCorners: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => (x.startsWith('R:') ? x.replace(/[╭╮╰╯]/gu, '') : x)) }; };
+    const noSide: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => (/^[GT]/.test(x) ? x.replace('|', '') : x)) }; };
+    for (const m of [noDim, noCursor, noCollapse, noCorners, noSide]) expect(frameShapeVersionOf(m)).not.toBe(FRAME_SHAPE_VERSION);
   });
 });
 
@@ -254,6 +284,6 @@ describe('the paste label is the send\'s (a copy across the ring boundary, plan 
     const here = path.dirname(fileURLToPath(import.meta.url));
     const send = readFileSync(path.join(here, '..', 'src', 'inject', 'send.ts'), 'utf8');
     const src = /^const PASTE_CHIP = \/\^(.+)\/;$/m.exec(send)?.[1];
-    expect(src).toBe(FRAME_CHIP_LABEL.replace(/[[\]]/g, '\\$&') + '\\d+');
+    expect(src).toBe(FRAME_CHIP_LABEL.replace(/[\\[\]]/g, '\\$&') + '\\d+'); // the backslash escaped too (CodeQL alert 336)
   });
 });

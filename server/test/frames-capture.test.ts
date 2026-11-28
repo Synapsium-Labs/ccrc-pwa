@@ -96,9 +96,10 @@ describe('the version', () => {
 
 // Wave 198, the recipe's hold (packet 4, the capture owner's call 1966): the constant is outside the version, so flipping it
 // changes no stored frame's currency. The version function reads only what it lists; the case holds that the constant is not
-// among them, by the function's own text and by its answer with the constant read either way.
+// among them, by the function's own text, and that its answer is the version. (A re-import with the constant flipped would
+// be vacuous: the constant and the version live in one module.)
 describe('the recipe\'s hold is not part of the version', () => {
-  it('true on main, and the version function never names it: the version is the same with it up or down', () => {
+  it('true on main, and the version function never names the constant', () => {
     expect(FRAMES_RECIPE_COMPLETE).toBe(true);
     const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'shared', 'framesCapture.ts'), 'utf8');
     const body = /export function framesRecipeVersionOf[\s\S]*?\n}\n/.exec(src)?.[0] ?? '';

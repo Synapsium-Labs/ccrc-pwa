@@ -173,6 +173,8 @@ describe('the refusals word (plan 3.3, the coordinator\'s addition)', () => {
     expect(standingOf(framesStandingAnswerOf(records, with_({ 5: row('2.1.332', 5, FORM_A, 'refused'), 6: row('2.1.332', 6, FORM_A, 'over-cap') }))))
       .toMatchObject({ refusals: 'refused-and-over-cap', refused: [ID(5)], overCap: [ID(6)] });
     expect(standingOf(framesStandingAnswerOf(records, with_({ 7: row('2.1.332', 7, FORM_A, 'drawn', { checked: 'masked' }) })))).toMatchObject({ refusals: 'refused', refused: [ID(7)] });
+    // A current row whose check word the store cannot read (`checked: null`) counts as refused too (review 4238 M2).
+    expect(standingOf(framesStandingAnswerOf(records, with_({ 8: row('2.1.332', 8, FORM_A, 'drawn', { checked: null }) })))).toMatchObject({ refusals: 'refused', refused: [ID(8)] });
   });
   it('only the newest build\'s current parts count: an older build\'s refusals and a stale row are not news', () => {
     const two = [rec('2.1.331'), rec('2.1.332')];

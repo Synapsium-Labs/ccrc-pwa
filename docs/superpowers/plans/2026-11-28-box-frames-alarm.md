@@ -33,11 +33,12 @@ case). Nothing in this plan ran Claude Code, and nothing will. No real test box 
   dim attribute, indent and border characters). It never keeps the build's words in any other row. Runs of other rows and
   blank rows above the box collapse, so a longer banner or scrollback is not a new form.
 - **The standing.** Two builds draw the same form when every frame id both hold as drawn, cleared and shaped at the same
-  shape version has the same shape hash. The status read's `frames` carries one of four kinds, as `delivery` does:
-  `standing`, `no-trusted-build`, `unreadable`, and `unknown` (an older server: the key absent). A standing carries the
-  newest trusted build, the build it was compared against (or null), the form word (`same-form`, `new-form`, `first-form`,
-  `incomplete`), the differing frame ids, a second word for refusals (`none`, `refused`, `over-cap`,
-  `refused-and-over-cap`) and the refused and over-cap frame ids.
+  shape version has the same shape hash. The status read's `frames` carries one of five kinds: `standing`,
+  `no-trusted-build`, `held` (the recipe's hold is down, section 5.3), `unreadable`, and `unknown` (an older server: the key
+  absent). A standing carries the newest trusted build, the build it was compared against (or null), the form word (one
+  of five: `same-form`, `new-form`, `first-form`, `not-compared`, `incomplete`), the differing frame ids, a second word for
+  the newest build's refusals (`none`, `refused`, `over-cap`, `refused-and-over-cap`) and its refused and over-cap frame
+  ids.
 - **Storage.** One additive column, `shape`, on `claude_build_frames`, by its own migration: the shape version, the hash
   and the row's `at`, never the tokens (the capture owner's change A, call 1963). It is bound to the row's `at`, so a row
   an older server re-records reads as unshaped, never as the old shape. The status read's store read is text-free and
@@ -64,14 +65,21 @@ read with SGR removed (`stripFrameSgr`), except for the dim attribute (2.3). The
 |---|---|---|
 | `R` rule | `framesReduce.ts#isRuleRow` (a run of 10 or more `─`) | `R:` then the label skeleton |
 | `C` chip | its text holds Claude Code's paste label, `[Pasted text #` and a digit | `C`, then `g` if it starts with the glyph, then `~` if dim, then `:` and the chip skeleton |
-| `G` glyph | after its leading spaces and `│`, it starts with the prompt glyph `❯` or the older `>` | `G`, then `~` if dim |
-| `T` our text | `framesReduce.ts#rowIsOurs`, the reducer's own rule 2 test, over `ours` | `T`, then `~` if dim |
+| `G` glyph | after its leading spaces and `│`, it starts with the prompt glyph `❯` or the older `>` | `G`, then `~` if dim, then `\|` if it holds `│` |
+| `T` our text | `framesReduce.ts#rowIsOurs`, the reducer's own rule 2 test, over `ours` | `T`, then `~` if dim, then `\|` if it holds `│` |
 | `B` blank | nothing is left once spaces and the border characters `│ ╭ ╮ ╰ ╯` are removed | `B`, or `B|` when it holds a border character |
 | `X` other | anything else | `X`, its indent, `|`, its edge characters |
 
-- **The label skeleton** of a rule row: the row with every `─` and the four corners `╭ ╮ ╰ ╯` removed, trimmed, each run
-  of whitespace as one space, and each run of digits as `9`. So `──── ↑ 156 more ────` is `R:↑ 9 more`, and a plain rule
-  is `R:`.
+- **The label skeleton** of a rule row: the row with every `─` removed, trimmed, each run of whitespace as one space, and
+  each run of digits as `9`. The four corners `╭ ╮ ╰ ╯` are KEPT, as recipe section 7 has it ("the label's characters").
+  So `──── ↑ 156 more ────` is `R:↑ 9 more`, a plain rule is `R:`, and a rounded box's top rule is `R:╭╮`.
+- **The border** (the coordinator's ruling on fix round 1, after review 4238's F1). A rounded box and an open box of plain
+  rules are different forms. With the corners dropped they gave equal tokens except the cursor, so with a null cursor the
+  alarm would have said `same-form`: the missed alarm this plan exists to prevent. Two halves keep the border, each red
+  alone: the rule label keeps the corners, and a glyph row or a row of our text that holds the vertical border `│` carries
+  `|`, as a blank row's `B|` does. No recorded pane has a rounded corner on a rule row or `│` on a glyph or text row
+  (measured over `server/test/fixtures/panes/`: `│` appears there only in status lines, which are `X` rows), so the change
+  raises no false alarm on recorded data.
 - **The chip skeleton**: the label from `[Pasted text #` to the next `]` (or the row's end), each digit run as `9`. So
   `[Pasted text #1 +179 lines]` is `[Pasted text #9 +9 lines]`. The paste label's pattern is the send's
   (`server/src/inject/send.ts`'s `PASTE_CHIP`, which an L0 file cannot import). A text case holds the two equal, the
@@ -117,8 +125,10 @@ column, or `@-` when the frame carries no cursor.
   same before and after, pinned).
 - **`FRAME_SHAPE_VERSION`**: 16 hex, computed the way the recipe versions are: the hash of the JSON of `frameShape`'s
   answers on a fixed probe table (section 2.6's three examples, a frame with every class, the dim cases of 2.3, a chip
-  with and without the glyph, a cursor above the box and none). A change in what the shape does changes the version; a
-  change in how it is spelled does not.
+  with and without the glyph, a cursor above the box and none, and, from fix round 1, a rounded box of our rows with no
+  cursor). A change in what the shape does changes the version; a change in how it is spelled does not. It printed
+  `63995109e58f3505` at the first push; with the border kept (fix round 1) it prints `1e927e9e1f7e0592`. No shape was ever
+  stored anywhere, so the move costs nothing.
 
 ### 2.6 Three worked examples
 
@@ -384,8 +394,14 @@ It says "changed", never "fine".
 - A change inside a row the reducer replaced: it keeps its class.
 - A short other row whose text, spaces removed, happens to be a run of one of our texts reads as `T`, by the reducer's own
   rule 2 test (measured: a lone `a` is a run of the drafts' filler). Two builds that draw such a row alike still agree.
-- An unsettled, refused or over-cap frame is not compared (the refusals word reports the last two).
+- An unsettled, refused or over-cap frame is not compared. The refusals word reports the last two for the newest build
+  only; on the `against` side no word reports them.
 - Two builds wrong in the same way.
+- Three exposures that can only read as a change, never as fine (review 4238's F4):
+  - a right-aligned or centred row from the top rule down keeps its indent, and its indent carries its text's length;
+  - a rule row's whole remaining text is its label, so a banner row with a separator drawn as a rule keeps its left
+    column's words;
+  - a null cursor on a drawn frame is part of the shape (`@-`), so a build that drops the cursor reads as a new form.
 - Across a recipe version change: older builds are never framed again (no back-fill), so the first build framed at a new
   recipe version is `first-form` against nothing. Wave 197 changes the reducer, so the first build after it lands reads
   `first-form`. Across a shape version change, the same: a stored shape at another shape version compares nothing, and
