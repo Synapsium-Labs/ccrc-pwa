@@ -23,6 +23,7 @@ import * as replies from '../src/operatorModel/replies.js';
 import * as operatorMessages from '../../shared/operatorMessages.js';
 import { MESSAGE_TEXT_MAX_BYTES } from '../../shared/operatorMessages.js';
 import { readChatThread } from '../../shared/overlordChat.js';
+import type { ReplyOpener } from '../../shared/continuity-reports.js';
 import { REPLY_WINDOW_MS, type ResponseStamp } from '../../shared/responses.js';
 import { replyLinksCases, replyTargetCases } from './sim/replySets.js';
 import { mkTmp } from './tmpHelpers.js';
@@ -58,9 +59,11 @@ const pickUp = (o: OperatorModelOpen, id: number, at: number): void => {
   if (!r.ok) throw new Error(`pick-up ${id}: ${r.error} ${r.detail}`);
 };
 const recordReply = (o: OperatorModelOpen, n: number,
-  over: { at?: number; text?: string; sessionId?: string; answers?: readonly number[]; answersCut?: boolean } = {}) =>
+  over: { at?: number; text?: string; sessionId?: string; answers?: readonly number[]; answersCut?: boolean; opener?: ReplyOpener;
+    carries?: readonly string[] } = {}) =>
   o.store.recordReply({ at: over.at ?? NOW, turnAt: (over.at ?? NOW) - 5, sessionId: over.sessionId ?? SID, term: 1, entryUuid: uuidOf(n),
-    text: over.text ?? `fixture reply ${n}`, answers: over.answers ?? [], answersCut: over.answersCut ?? false });
+    text: over.text ?? `fixture reply ${n}`, answers: over.answers ?? [], answersCut: over.answersCut ?? false,
+    opener: over.opener ?? 'prompt', carries: over.carries ?? [] });
 const replyId = (r: ReturnType<typeof recordReply>): number => { if (!r.ok) throw new Error(`${r.error}: ${r.detail}`); return r.value.id; };
 const journalEntries = (dir: string): Record<string, unknown>[] => {
   const p = path.join(dir, PRIVACY_JOURNAL_BASENAME);
@@ -189,23 +192,89 @@ describe('recordReply: one issued-id sequence, through the privacy journal\'s ex
       const r1 = recordReply(o, 1, { at: NOW + 10, answers: [off] });
       expect(r1.ok && [r1.value.inReplyTo, r1.value.offRecord]).toEqual([off, true]);
       for (const n of [2, 3, 4]) {
-        const r = recordReply(o, n, { at: NOW + 10 * n, answers: [] });
+        const r = recordReply(o, n, { at: NOW + 10 * n, answers: [], opener: 'other' });
         expect(r.ok && [r.value.inReplyTo, r.value.offRecord], `notice turn ${n}`).toEqual([null, true]);
       }
       const on = message(o);
       const r5 = recordReply(o, 5, { at: NOW + 50, answers: [on] });
       expect(r5.ok && [r5.value.inReplyTo, r5.value.offRecord], 'a turn naming an on-record message is on the record').toEqual([on, false]);
-      const r6 = recordReply(o, 6, { at: NOW + 60, answers: [] });
+      const r6 = recordReply(o, 6, { at: NOW + 60, answers: [], opener: 'other' });
       expect(r6.ok && [r6.value.inReplyTo, r6.value.offRecord], 'and the notice turn after it follows it on the record').toEqual([null, false]);
     });
 
-    it('the previous reply is the session\'s own: another session\'s off-the-record reply leaves this one\'s first reply on the record (review 4237 F1)', () => {
+    // Chat B carries (the coordinator's ruling): the previous reply is the store's newest WHATEVER ITS SESSION, so a session bound
+    // under a new id (a rebind, a restart) never reads "no earlier reply" while the Overlord's reply before it was off the record.
+    it('the previous reply is the store\'s newest whatever its session: a session under a new id takes the Overlord\'s off-the-record state before it', () => {
       const o = open(dirIn());
       const theirs = message(o, { sessionId: 'lane-b-overlord', offRecord: true });
       const r1 = recordReply(o, 1, { at: NOW + 10, sessionId: 'lane-b-overlord', answers: [theirs] });
       expect(r1.ok && r1.value.offRecord).toBe(true);
-      const r2 = recordReply(o, 2, { at: NOW + 20, answers: [] });
-      expect(r2.ok && [r2.value.inReplyTo, r2.value.offRecord], 'no earlier reply of this session: on the record, no link').toEqual([null, false]);
+      const r2 = recordReply(o, 2, { at: NOW + 20, answers: [], opener: 'other' });
+      expect(r2.ok && [r2.value.inReplyTo, r2.value.offRecord], 'the new id\'s first notice turn falls off the record').toEqual([null, true]);
+      const on = message(o);
+      const r3 = recordReply(o, 3, { at: NOW + 30, answers: [on] });
+      expect(r3.ok && [r3.value.inReplyTo, r3.value.offRecord], 'THE CONTROL: a prompt turn naming an on-record message stays on').toEqual([on, false]);
+    });
+
+    // Chat B carries, the shapes end to end through the store (the brief's A, B and C).
+    it('SHAPE A: a turn no prompt opened that names an absorbed on-record message is not more public than the off-the-record reply before it; a prompt turn is', () => {
+      const o = open(dirIn());
+      const off = message(o, { offRecord: true });
+      expect(recordReply(o, 1, { at: NOW + 10, answers: [off] })).toMatchObject({ ok: true, value: { offRecord: true } });
+      const on = message(o);
+      const a = recordReply(o, 2, { at: NOW + 20, answers: [on], opener: 'other' });
+      expect(a.ok && [a.value.inReplyTo, a.value.offRecord], 'the notice turn').toEqual([on, true]);
+      const p = open(dirIn());
+      const off2 = message(p, { offRecord: true });
+      expect(recordReply(p, 1, { at: NOW + 10, answers: [off2] })).toMatchObject({ ok: true, value: { offRecord: true } });
+      const on2 = message(p);
+      const c = recordReply(p, 2, { at: NOW + 20, answers: [on2] });
+      expect(c.ok && [c.value.inReplyTo, c.value.offRecord], 'THE CONTROL, a prompt turn').toEqual([on2, false]);
+    });
+
+    it('SHAPE B: a notice turn carrying the task an off-the-record reply launched stays off, though the reply just before it was on', () => {
+      const o = open(dirIn());
+      const off = message(o, { offRecord: true });
+      expect(recordReply(o, 1, { at: NOW + 10, answers: [off] })).toMatchObject({ ok: true, value: { offRecord: true } });
+      const on = message(o);
+      expect(recordReply(o, 2, { at: NOW + 20, answers: [on] })).toMatchObject({ ok: true, value: { offRecord: false } });
+      const b = recordReply(o, 3, { at: NOW + 30, answers: [], opener: 'other', carries: [uuidOf(1)] });
+      expect(b.ok && [b.value.inReplyTo, b.value.offRecord], 'carried from reply 1').toEqual([null, true]);
+      const c = recordReply(o, 4, { at: NOW + 40, answers: [], opener: 'other', carries: [uuidOf(2)] });
+      expect(c.ok && c.value.offRecord, 'carried from reply 2, after an off notice turn: the previous reply decides').toBe(true);
+      const d = recordReply(o, 5, { at: NOW + 50, answers: [on], carries: [uuidOf(2)] });
+      expect(d.ok && d.value.offRecord, 'a prompt turn naming an on message, carrying an on reply').toBe(false);
+      const e = recordReply(o, 6, { at: NOW + 60, answers: [on], carries: [uuidOf(1)] });
+      expect(e.ok && e.value.offRecord, 'a prompt turn absorbing a notice that carries an off reply').toBe(true);
+      const f = recordReply(o, 7, { at: NOW + 70, answers: [on], carries: [uuidOf(99)] });
+      expect(f.ok && f.value.offRecord, 'a key no reply of this session bears').toBe(true);
+      const theirMessage = message(o, { sessionId: 'lane-b-overlord' });
+      const theirs = recordReply(o, 8, { at: NOW + 80, sessionId: 'lane-b-overlord', answers: [theirMessage] });
+      expect(theirs.ok && theirs.value.offRecord, 'another session\'s reply on the record').toBe(false);
+      const g = recordReply(o, 9, { at: NOW + 90, answers: [on], carries: [uuidOf(8)] });
+      expect(g.ok && g.value.offRecord, 'another session\'s reply is not this session\'s launching turn').toBe(true);
+    });
+
+    it('SHAPE C: nothing named and the window holding only an on-record message is not more public than the off-the-record reply before it', () => {
+      const o = open(dirIn());
+      const off = message(o, { offRecord: true });
+      expect(recordReply(o, 1, { at: NOW + 10, answers: [off] })).toMatchObject({ ok: true, value: { offRecord: true } });
+      const on = message(o, { at: NOW + 11 });
+      pickUp(o, on, NOW + 15);
+      const c = recordReply(o, 2, { at: NOW + 20, answers: [] });
+      expect(c.ok && [c.value.inReplyTo, c.value.offRecord]).toEqual([on, true]);
+    });
+
+    // Review 4268: the window and the previous reply are read by ONE order, by id. After the server's clock steps back, the newest
+    // reply's `at` is below an older one's; the window begins at the newest by id, so a message picked up between the two is in it.
+    it('the window begins at this session\'s newest reply by id, not at its latest time: a clock that stepped back only widens it', () => {
+      const o = open(dirIn());
+      replyId(recordReply(o, 1, { at: NOW + 100 }));
+      replyId(recordReply(o, 2, { at: NOW + 50 }));
+      const off = message(o, { at: NOW + 60, offRecord: true });
+      pickUp(o, off, NOW + 70);
+      const r = recordReply(o, 3, { at: NOW + 80, answers: [] });
+      expect(r.ok && [r.value.inReplyTo, r.value.offRecord]).toEqual([off, true]);
     });
 
     it('a cut list makes the reply off the record (condition 5)', () => {
@@ -220,8 +289,16 @@ describe('recordReply: one issued-id sequence, through the privacy journal\'s ex
       for (const answers of [Array.from({ length: operatorMessages.REPLY_ANSWERS_MAX + 1 }, (_v, i) => i + 1), [0], [1.5], [-2]]) {
         expect(recordReply(o, 1, { answers }), JSON.stringify(answers).slice(0, 20)).toMatchObject({ ok: false, error: 'refused', detail: expect.stringMatching(/^answers:/) });
       }
-      expect(o.store.recordReply({ at: NOW, turnAt: NOW, sessionId: SID, term: 1, entryUuid: uuidOf(1), text: 't', answers: [], answersCut: 'yes' as never }))
+      expect(o.store.recordReply({ at: NOW, turnAt: NOW, sessionId: SID, term: 1, entryUuid: uuidOf(1), text: 't', answers: [], answersCut: 'yes' as never,
+        opener: 'prompt', carries: [] }))
         .toMatchObject({ ok: false, error: 'refused', detail: 'answersCut: not a boolean' });
+      // Chat B carries: the opener is one of its two words and the launching keys are bounded, non-empty strings.
+      for (const opener of ['Prompt', '', 'notice']) {
+        expect(recordReply(o, 1, { opener: opener as never }), String(opener)).toMatchObject({ ok: false, error: 'refused', detail: expect.stringMatching(/^opener:/) });
+      }
+      for (const carries of [Array.from({ length: operatorMessages.REPLY_CARRIES_MAX + 1 }, () => uuidOf(9)), [''], [7], 'a-key']) {
+        expect(recordReply(o, 1, { carries: carries as never }), String(carries?.length)).toMatchObject({ ok: false, error: 'refused', detail: expect.stringMatching(/^carries:/) });
+      }
       expect(replyRows(o)).toEqual([]);
     });
   });
@@ -372,9 +449,11 @@ describe('the reply readers', () => {
     replyId(recordReply(o, 1, { at: NOW + 1 }));
     replyId(recordReply(o, 2, { at: NOW + 2, sessionId: 'lane-b-overlord' }));
     replyId(recordReply(o, 3, { at: NOW + 3 }));
+    // A third reply of one session (review 4268): its previous key is the NEWEST of its session's replies below it, not the oldest.
+    replyId(recordReply(o, 4, { at: NOW + 4 }));
     const page = o.store.repliesPage(null, 10);
     const since = o.store.repliesSince(0);
-    const want = [undefined, undefined, uuidOf(1)];
+    const want = [undefined, undefined, uuidOf(1), uuidOf(3)];
     expect(page.kind === 'measured' && page.value.rows.map((r) => r.previousEntryUuid)).toEqual(want);
     expect(since.kind === 'measured' && since.value.map((r) => r.previousEntryUuid)).toEqual(want);
     const older = o.store.repliesPage(3, 1);

@@ -17,11 +17,12 @@ import { isRecordedActor } from '../auth/attributionIdentity.js';
 import type { RecordedActor } from '../auth/callerIdentity.js';
 import { tx } from '../coord/tx.js';
 import {
-  MESSAGE_STATES, READ_DOORS, READ_OUTCOME_MAX_CHARS, READ_SCOPE_MAX_CHARS, REPLY_ANSWERS_MAX, isGenerationRead, isMessageState, isReadCaller, isReadDoor,
-  isReadTurnState, isSettledBy, replyLinks,
+  MESSAGE_STATES, READ_DOORS, READ_OUTCOME_MAX_CHARS, READ_SCOPE_MAX_CHARS, REPLY_ANSWERS_MAX, REPLY_CARRIES_MAX, isGenerationRead, isMessageState,
+  isReadCaller, isReadDoor, isReadTurnState, isSettledBy, replyLinks,
   type MessageActor, type MessageEvent, type MessageState, type OperatorMessageRow, type OverlordReplyRow, type ReadCaller, type ReadDoor,
-  type ReadLine, type ReplyNamedMessage, type ReplyPreviousRecord,
+  type ReadLine, type ReplyCarriedRecord, type ReplyNamedMessage, type ReplyPreviousRecord,
 } from '../../../shared/operatorMessages.js';
+import { isReplyOpener, type ReplyOpener } from '../../../shared/continuity-reports.js';
 import { capMessageText, messageMove, nextMessageId, sha256Of } from './messages.js';
 import { READ_CEILING_OUTCOME, READ_SERVED_OUTCOME } from '../../../shared/overlordInbox.js';
 import type { CeilingCount, MessageFacts } from '../coord/overlordInbox.js';
@@ -105,6 +106,11 @@ export interface ReplyRecordInput {
    *  the hook cut that list. They say what the reply answered once each is verified here. */
   readonly answers: readonly number[];
   readonly answersCut: boolean;
+  /** What opened the turn (the report's `opener`, chat B carries rule 1); the parser reads an absent one as `other`. */
+  readonly opener: ReplyOpener;
+  /** The keys of the replies of the turns that launched the background tasks whose notices the turn holds (the report's `carries`,
+   *  shape B), at most REPLY_CARRIES_MAX. Each is looked up among this session's replies. */
+  readonly carries: readonly string[];
 }
 export interface ReplyRecorded {
   readonly id: number;
@@ -264,6 +270,10 @@ export class OperatorModelStore {
       return { ok: false, error: 'refused', detail: `answers: at most ${REPLY_ANSWERS_MAX} positive safe integers` };
     }
     if (typeof r.answersCut !== 'boolean') return { ok: false, error: 'refused', detail: 'answersCut: not a boolean' };
+    if (!isReplyOpener(r.opener)) return { ok: false, error: 'refused', detail: 'opener: neither prompt nor other' };
+    if (!Array.isArray(r.carries) || r.carries.length > REPLY_CARRIES_MAX || !r.carries.every((k) => typeof k === 'string' && k !== '')) {
+      return { ok: false, error: 'refused', detail: `carries: at most ${REPLY_CARRIES_MAX} non-empty keys` };
+    }
     if (!this.db.isOpen) return { ok: false, error: 'not-open', detail: 'the private store is not open' };
     const capped = capMessageText(r.text);
     try {
@@ -285,9 +295,15 @@ export class OperatorModelStore {
           ? highest : Math.max(highest ?? 0, witnessed.message);
         const issued = this.privacy.issue(floor, r.at);
         if (!issued.ok) throw new StoreStop({ error: issued.error, detail: issued.detail });
-        const previous = (this.db.prepare('SELECT max(at) AS a FROM overlord_replies WHERE sessionId = ?').get(r.sessionId) as { a: number | null }).a;
+        // ONE ORDER, BY ID (review 4268): the window begins at this session's newest reply BY ID, as the previous reply below is read
+        // by id, never at the latest `at`. They differ only after the server's clock stepped back: then the newest reply's `at` is
+        // below an older one's, and the window begins earlier, so it can only hold more messages and only widen off the record. A row
+        // whose `at` is not a count begins the window at the start, which widens it the same way.
+        const sessionLast = this.db.prepare('SELECT at FROM overlord_replies WHERE sessionId = ? ORDER BY id DESC LIMIT 1')
+          .get(r.sessionId) as { at: unknown } | undefined;
+        const windowFrom = sessionLast !== undefined && isCount(sessionLast.at) ? sessionLast.at : -1;
         const answered = this.db.prepare('SELECT id, offRecord FROM operator_messages WHERE sessionId = ? AND pickedUpAt IS NOT NULL '
-          + 'AND pickedUpAt > ? AND pickedUpAt <= ? ORDER BY id').all(r.sessionId, previous ?? -1, r.at) as { id: number; offRecord: number }[];
+          + 'AND pickedUpAt > ? AND pickedUpAt <= ? ORDER BY id').all(r.sessionId, windowFrom, r.at) as { id: number; offRecord: number }[];
         // What the turn's own prompts name: each id verified before it is used (this session's, readable), else `unverified`, which
         // makes the reply off the record and is never linked (call 1953 condition 1). An off-the-record fact that reads neither 0 nor
         // 1 counts as off, in the window too.
@@ -297,17 +313,28 @@ export class OperatorModelStore {
           return { id, verdict: row === undefined || row.sessionId !== r.sessionId ? 'unverified'
             : row.offRecord === 0 ? 'on' : row.offRecord === 1 ? 'off' : 'unverified' };
         });
-        // The session's previous reply, measured from this store's own rows (review 4237 F1): the decider asks it only when the turn
-        // names nothing and the window is empty. A row that cannot be read, or a fact outside 0 and 1, is `unread`, which falls off
-        // the record.
+        // The previous reply, measured from this store's own rows (review 4237 F1): the store's NEWEST BY ID, WHATEVER ITS SESSION (the
+        // coordinator's ruling on chat B carries: a session bound under a new id, by a rebind or a restart, still reads the Overlord's
+        // reply before it, which falls toward off; reading by session id gave it none, which fell toward on). The decider asks it by
+        // rules 3 and 4. A row that cannot be read, or a fact outside 0 and 1, is `unread`, which falls off the record.
         let previousReply: ReplyPreviousRecord;
         try {
-          const last = this.db.prepare('SELECT offRecord FROM overlord_replies WHERE sessionId = ? ORDER BY id DESC LIMIT 1')
-            .get(r.sessionId) as { offRecord: unknown } | undefined;
+          const last = this.db.prepare('SELECT offRecord FROM overlord_replies ORDER BY id DESC LIMIT 1').get() as { offRecord: unknown } | undefined;
           previousReply = last === undefined ? { kind: 'none' }
             : last.offRecord === 0 || last.offRecord === 1 ? { kind: 'measured', offRecord: last.offRecord === 1 } : { kind: 'unread' };
         } catch { previousReply = { kind: 'unread' }; }
-        const links = replyLinks(named, answered.map((m) => ({ id: m.id, offRecord: m.offRecord !== 0 })), r.answersCut, previousReply);
+        // The launching turns' replies (shape B): each key the hook carried, looked up among THIS session's replies (a key no reply of
+        // this session bears is `absent`, never a match in another's), and read like the previous reply.
+        const launched = this.db.prepare('SELECT offRecord FROM overlord_replies WHERE sessionId = ? AND entryUuid = ?');
+        const carried = r.carries.map((key): ReplyCarriedRecord => {
+          try {
+            const row = launched.get(r.sessionId, key) as { offRecord: unknown } | undefined;
+            return row === undefined ? { kind: 'absent' }
+              : row.offRecord === 0 || row.offRecord === 1 ? { kind: 'measured', offRecord: row.offRecord === 1 } : { kind: 'unread' };
+          } catch { return { kind: 'unread' }; }
+        });
+        const links = replyLinks(named, answered.map((m) => ({ id: m.id, offRecord: m.offRecord !== 0 })), r.answersCut, previousReply,
+          r.opener, carried);
         this.db.prepare('INSERT INTO overlord_replies (id, at, turnAt, sessionId, term, entryUuid, sha256, text, cut, inReplyTo, offRecord) '
           + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
           .run(issued.id, r.at, r.turnAt, r.sessionId, r.term, r.entryUuid, capped.sha256, capped.text, capped.cut ? 1 : 0,

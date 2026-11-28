@@ -444,9 +444,28 @@ def loads_body($o; $x; $id; $rid; $lp; $rc; $ver; $wd; $cf; $at):
 #     main-thread row from the turn's start names its message exactly as a prompt row does, by `nudge` on each line of its `prompt`;
 #     it neither opens a turn nor ends one, nor adds text. A row of that shape whose `prompt` is not a string names no id this reader
 #     can read, so it sends the doubt: `answersCut: true`, and the reply is off the record.
+#   * WHAT OPENED THE TURN, `opener` (chat B carries, rule 1): "prompt" only when the turn's opening rows (the main-thread user and
+#     absorbed rows after its start, before its first assistant row) end in a real prompt
+#     (`prompt`), with nothing before it but prompts and chatter (`tr_chatter`: a compaction summary, a command's echo, or text that
+#     leads with a tag other than a task notice, such as a command's stdout or a caveat). Anything else is "other": a task notice, a
+#     typed command alone, a meta row with no leading tag (a scheduled wake), an absorbed row, and every turn found by no key (a
+#     session's first reply, a key past the window, a transcript a clear replaced), whose bounds are not proven: such a turn starts
+#     right after the newest prompt the reader found, so no prompt can stand among its opening rows. The server reads
+#     "other" as never more public than the previous reply (`replyLinks`), so a mistake here falls off the record.
+#   * THE LAUNCHING TURNS, `carries` (shape B, the coordinator's ruling): a task notice (a user row that is no tool result, or an
+#     absorbed row, whose text leads with a `task-notification` tag) names the tool call that launched its task in its
+#     `tool-use-id` tag, read from the notice's head only (before any `summary` or `result` tag, where the task's own words may hold
+#     such a tag). When that call stands in the window's main thread at or before the turn's start, the turn carries the work of the
+#     turn that launched it, and the key of that turn's reply is carried: the last non-error assistant row of the first `end_turn`
+#     message at or after the launch, the key this hook built at that turn's Stop. A notice for a call this turn made is the turn's
+#     own work and carries nothing. A notice that names no call, a call the window does not hold, a launching turn with no `end_turn`
+#     before this turn's start, or more than `reply_carries_max` (a copy of REPLY_CARRIES_MAX) keys, sends the doubt
+#     (`answersCut: true`). Measured over the 40 newest transcripts on the box that wrote this (the last 4 MiB each): 137 of 144
+#     notices tied, 3 named a call outside the window and 4 named none. The server looks each key up among the session's replies.
 # `reply_cut($max)` cuts a string to at most `$max` UTF-8 bytes at a code point, never mid-character, and says whether it did;
 # `reply_report($w; $k; $id; $turnAt; $at; $max)` is the report's body over a window: `{kind: "reply", entryUuid, turnAt, text,
-# truncated, answers}`, `answersCut: true` when the list was cut or a row raised the doubt (absent otherwise), and `fromId` and `at`.
+# truncated, answers, opener, carries}`, `answersCut: true` when the list was cut or a row raised the doubt (absent otherwise), and
+# `fromId` and `at`. The hook sends the body as built, so the two record-state fields add no line to it.
 # It carries no `fromUuid`: the hook adds the event's own session id at each send (`_hook_reply_send`), so a body spooled before the
 # registry's uuid moved is sent under the current one (review 4173 F3). `droppedBefore` is the hook's spool's to add, never this body's.
 # THE OPERATOR-MESSAGE NUDGE LINE (moved here from the session hook's `DOOR_NUDGE_JQ` by chat PR B's fix round 1, call 1953, so the
@@ -466,6 +485,34 @@ def tr_texts: (.message | if type == "object" then .content else null end) as $c
   | if ($c | type) == "string" then [$c]
     elif ($c | type) == "array" then [$c[] | select(type == "object" and .type == "text" and (.text | type) == "string") | .text]
     else [] end;
+def tr_noticeid: jstrim as $n
+  | if ($n | startswith("<task-notification")) and (($n | explode)[18] as $c | $c == 62 or ($c | jsws)) then
+      ($n | split("<summary>")[0] | split("<result>")[0]) as $h
+      | if ($h | contains("<tool-use-id>")) then ($h | split("<tool-use-id>")[1] | split("</tool-use-id>") | if length > 1 then .[0] | jstrim else "" end)
+        else "" end
+    else null end;
+def tr_noresult: (.message | if type == "object" then .content else null end) as $c
+  | ($c | type) != "array" or [$c[] | select(type == "object" and .type == "tool_result")] == [];
+def tr_notices: if tr_absorbed then [.attachment.prompt | select(type == "string") | tr_noticeid | select(. != null)]
+  elif .type == "user" and tr_noresult then [tr_texts[] | tr_noticeid | select(. != null)] else [] end;
+def tr_chatter: .type == "user" and tr_noresult and (.isCompactSummary == true
+  or ([tr_texts[] | select(tr_nonblank) | jstrim] as $t | $t != [] and [$t[] | select((cmdname or (tagled and tr_noticeid == null)) | not)] == []));
+def tr_opening($rows; $i; $o): if $i >= ($rows | length) or $rows[$i].type == "assistant" then $o else tr_opening($rows; $i + 1; $o + [$rows[$i]]) end;
+def tr_end($rows; $i): if $i >= ($rows | length) then null
+  elif $rows[$i].type == "assistant" and $rows[$i].isApiErrorMessage != true and ($rows[$i].message | type) == "object"
+    and $rows[$i].message.stop_reason == "end_turn" then $i else tr_end($rows; $i + 1) end;
+def tr_last($rows; $i; $j): if $i >= ($rows | length) or $rows[$i].type != "assistant" then $j
+  elif $rows[$i].isApiErrorMessage == true then tr_last($rows; $i + 1; $j) else tr_last($rows; $i + 1; $i) end;
+def tr_launch($rows; $uses; $p): $uses[.] as $i
+  | if . == "" or $i == null then {doubt: true}
+    elif $i > $p then {}
+    else tr_end($rows; $i) as $e
+    | if $e == null or $e > $p then {doubt: true}
+      else tr_last($rows; $e; $e) as $l
+      | if $l > $p or ($rows[$l].uuid | tr_isuuid | not) then {doubt: true} else {key: $rows[$l].uuid} end
+      end
+    end;
+def reply_carries_max: 64;
 def tr_turn($w; $k):
   tr_rows($w) as $rows
   | (tr_key($rows; $k; ($rows | length) - 1) // tr_find($rows; ($rows | length) - 1)) as $p
@@ -474,10 +521,20 @@ def tr_turn($w; $k):
     | if ($a | length) == 0 or ($a[-1].uuid | tr_isuuid | not) then empty
       else [$a[] | tr_texts[] | select(tr_nonblank)] as $t
       | if $t == [] then empty
-        else {entryUuid: $a[-1].uuid, text: ($t | join("\n\n")),
+        else tr_opening($rows; $p + 1; []) as $o
+        | ([range(0; $rows | length) as $i | $rows[$i] | select(.type == "assistant") | .message
+            | select(type == "object") | .content | select(type == "array") | .[]
+            | select(type == "object" and .type == "tool_use" and (.id | type) == "string") | {key: .id, value: $i}] | from_entries) as $uses
+        | [$rows[$p + 1:][] | tr_notices[] | tr_launch($rows; $uses; $p)] as $l
+        | ([$l[] | .key | select(. != null)] | unique) as $c
+        | {entryUuid: $a[-1].uuid, text: ($t | join("\n\n")),
               answers: ([$rows[$p:][] | ((select(.type == "user" and prompt) | tr_texts[]),
                 (select(tr_absorbed) | .attachment.prompt | select(type == "string"))) | split("\n")[] | nudge] | unique),
-              doubt: ([$rows[$p:][] | select(tr_absorbed and ((.attachment.prompt | type) != "string"))] != [])} end
+              opener: (if ($o | length) > 0 and ($o[-1] | .type == "user" and prompt)
+                and [$o[:-1][] | select(((.type == "user" and prompt) or tr_chatter) | not)] == [] then "prompt" else "other" end),
+              carries: $c[:reply_carries_max],
+              doubt: ([$rows[$p:][] | select(tr_absorbed and ((.attachment.prompt | type) != "string"))] != []
+                or [$l[] | select(.doubt == true)] != [] or ($c | length) > reply_carries_max)} end
       end
     end;
 def turn_reply($w; $k): tr_turn($w; $k) | {entryUuid, text};
@@ -488,5 +545,5 @@ def reply_cut($max): if utf8bytelength <= $max then {text: ., truncated: false}
 def reply_answers_max: 64;
 def reply_report($w; $k; $id; $turnAt; $at; $max):
   tr_turn($w; $k) | (.text | reply_cut($max)) as $c
-  | {kind: "reply", entryUuid, turnAt: $turnAt, text: $c.text, truncated: $c.truncated, answers: .answers[-reply_answers_max:]}
+  | {kind: "reply", entryUuid, turnAt: $turnAt, text: $c.text, truncated: $c.truncated, answers: .answers[-reply_answers_max:], opener, carries}
   + (if (.answers | length) > reply_answers_max or .doubt then {answersCut: true} else {} end) + {fromId: $id, at: $at};

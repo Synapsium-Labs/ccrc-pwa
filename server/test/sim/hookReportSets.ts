@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
 import type { MutantSet, SuiteCase } from './mutate.js';
 import { AGENT_TYPE_MAX, DOOR_TOOL_PREFIX, REPORT_MODEL_MAX } from '../../../shared/continuity-reports.js';
-import { REPLY_ANSWERS_MAX, REPLY_REPORT_MAX_BYTES } from '../../../shared/operatorMessages.js';
+import { REPLY_ANSWERS_MAX, REPLY_CARRIES_MAX, REPLY_REPORT_MAX_BYTES } from '../../../shared/operatorMessages.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -22,7 +22,9 @@ const PU = { kind: 'picked-up', messageId: 12, at: 5 };
 /** The reply report (Overlord W1 chat, PR B): a fixture text, never one that looks like a secret. */
 const RE_UUID = '0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0';
 const RE = { kind: 'reply', entryUuid: RE_UUID, turnAt: 7, text: 'Done: project-a is green.', truncated: false, droppedBefore: null,
-  answers: [3, 9], answersCut: false, at: 8 };
+  answers: [3, 9], answersCut: false, opener: 'prompt', carries: [] as string[], at: 8 };
+/** A second entry key, for a launching turn's reply (chat B carries, shape B). */
+const RE_LAUNCH = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 
 export function hookReportCases(m: HookReportsModule): Record<string, SuiteCase> {
   const f = (b: Record<string, unknown>): string | null => { const v = m.hookReportOf(b); return v.ok ? null : v.field; };
@@ -99,6 +101,25 @@ export function hookReportCases(m: HookReportsModule): Record<string, SuiteCase>
       expect(m.hookReportOf({ ...RE, answersCut: true })).toEqual({ ok: true, report: { ...RE, answersCut: true } });
       each(RE, 'answersCut', ['true', 1, 0], 'answersCut');
     },
+    // Chat B carries: what opened the turn (rule 1, rule 5) and the launching turns' keys (shape B).
+    'a reply\'s opener: only the word prompt is a prompt; absent (an older hook) or any other value reads other, never a refusal': () => {
+      expect(m.hookReportOf({ ...RE, opener: 'other' })).toEqual({ ok: true, report: { ...RE, opener: 'other' } });
+      const { opener: _o, ...noOpener } = RE;
+      expect(m.hookReportOf(noOpener), 'an older hook').toEqual({ ok: true, report: { ...RE, opener: 'other' } });
+      for (const v of ['Prompt', 'prompt ', 'notice', '', true, 1, null, ['prompt'], { prompt: true }]) {
+        expect(m.hookReportOf({ ...RE, opener: v }), String(v)).toEqual({ ok: true, report: { ...RE, opener: 'other' } });
+      }
+    },
+    'a reply\'s carries: absent (an older hook) is none; else at most REPLY_CARRIES_MAX lowercase entry keys': () => {
+      const { carries: _k, ...noCarries } = RE;
+      expect(m.hookReportOf(noCarries), 'an older hook').toEqual({ ok: true, report: RE });
+      expect(m.hookReportOf({ ...RE, carries: null })).toEqual({ ok: true, report: RE });
+      expect(m.hookReportOf({ ...RE, carries: [RE_LAUNCH] })).toEqual({ ok: true, report: { ...RE, carries: [RE_LAUNCH] } });
+      const full = Array.from({ length: REPLY_CARRIES_MAX }, () => RE_LAUNCH);
+      expect(f({ ...RE, carries: full })).toBeNull();
+      expect(f({ ...RE, carries: [...full, RE_LAUNCH] })).toBe('carries');
+      each(RE, 'carries', [RE_LAUNCH, 3, [RE_LAUNCH.toUpperCase()], [''], [7], [`${RE_LAUNCH}\n`]], 'carries');
+    },
   };
 }
 
@@ -138,6 +159,13 @@ const MUTANTS = [
   { id: 'R32 reply: an answer of 0 admitted', old: '!answers.every(isPos)', new: '!answers.every(isCount)' },
   { id: 'R33 reply: the answersCut check removed', old: "      if (answersCut === undefined) return no('answersCut');\n", new: '' },
   { id: 'R34 reply: an absent answersCut read as cut', old: 'answersCut: answersCut === true', new: 'answersCut: answersCut !== false' },
+  // Chat B carries: the opener's one reader and the launching keys.
+  { id: 'R35 reply: an absent opener read as a prompt', old: "const opener = body['opener'] === 'prompt' ? 'prompt' : 'other';", new: "const opener = body['opener'] === 'other' ? 'other' : 'prompt';" },
+  { id: 'R36 reply: any truthy opener read as a prompt', old: "const opener = body['opener'] === 'prompt' ? 'prompt' : 'other';", new: "const opener = body['opener'] ? 'prompt' : 'other';" },
+  { id: 'R37 reply: the carries check removed', old: "      if (carries === undefined) return no('carries');\n", new: '' },
+  { id: 'R38 reply: the carries bound dropped', old: ' && x.length <= REPLY_CARRIES_MAX', new: '' },
+  { id: 'R39 reply: a carried key of any shape', old: '&& x.every(isEntryUuid)', new: '' },
+  { id: 'R40 reply: the carried keys not handed on', old: 'carries: carries ?? []', new: 'carries: []' },
   { id: 'R29 reply: the uuid shape loosened to any case', old: 'const ENTRY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;', new: 'const ENTRY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;' },
 ] as const;
 

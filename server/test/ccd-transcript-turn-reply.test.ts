@@ -18,7 +18,7 @@ import path from 'node:path';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { ghContainedEnv } from './ccdWsHelpers.js';
 import { mkTmp } from './tmpHelpers.js';
-import { REPLY_ANSWERS_MAX, REPLY_READ_MAX_BYTES, replyTurnOpens } from '../../shared/operatorMessages.js';
+import { REPLY_ANSWERS_MAX, REPLY_CARRIES_MAX, REPLY_READ_MAX_BYTES, replyTurnOpens } from '../../shared/operatorMessages.js';
 import type { ChatEvent } from '../../shared/api.js';
 import type { ChatEntry } from '../../shared/overlordChat.js';
 import { renderOperatorMessageNudge as nudgeLine } from '../src/coord/envelope.js';
@@ -108,6 +108,105 @@ for (const jq of jqBinaries()) {
       return { answers: b['answers'], ...('answersCut' in b ? { answersCut: b['answersCut'] } : {}) };
     };
 
+    /** `reply_report`'s record-state fields over `rows`, after `key`: what opened the turn, the carried keys, and the doubt. */
+    const opened = (rows: Array<Rec | string>, key = ''): Rec | undefined => {
+      const f = path.join(dir, `o${seq++}.jsonl`);
+      writeFileSync(f, jsonl(rows), 'utf8');
+      const r = spawnSyncGroup(BASH, ['-c', '"$1" -L "$L" -Rsc --arg k "$3" --arg id i --argjson t 1 --argjson a 2 --argjson m 65536 "$P" < "$2"', '_', jq, f, key],
+        { encoding: 'utf8', timeout: 60_000, env: ghContainedEnv(dir, { ...process.env, L: LIB, P: 'include "transcript"; reply_report(.; $k; $id; $t; $a; $m)' }, { systemd: true, tmux: true }) });
+      expect(r.status, r.stderr).toBe(0);
+      const line = String(r.stdout).trim();
+      if (line === '') return undefined;
+      const b = JSON.parse(line) as Rec;
+      return { opener: b['opener'], carries: b['carries'], cut: b['answersCut'] === true };
+    };
+
+    // WHAT OPENED THE TURN (chat B carries, rule 1): `prompt` only when the reported key was found and the turn's opening rows end
+    // in a real prompt, with nothing before it but prompts, a compaction's rows, a command's echo or a leading tag other than a notice.
+    describe('what opened the turn (chat B carries, rule 1)', () => {
+      const notice = (n: number, id = 'toolu_x'): Rec => user(n, `<task-notification><task-id>b1</task-id><tool-use-id>${id}</tool-use-id><status>completed</status></task-notification>`);
+      const KEY = asst(1, [text('the reply before')]);
+      const END = asst(9, [text('this turn\'s reply')]);
+      const opener = (rows: Rec[], key = U(1)): unknown => opened([KEY, ...rows, END], key)?.['opener'];
+      it('a prompt after the reported key opens the turn', () => {
+        expect(opener([user(2, nudgeLine(7))])).toBe('prompt');
+        expect(opener([user(2, 'go')])).toBe('prompt');
+      });
+      it('a compaction\'s rows before the prompt (summary, caveat, command echo, local stdout) leave it a prompt turn', () => {
+        expect(opener([user(2, 'the summary', { isCompactSummary: true }), user(3, '<local-command-caveat>c</local-command-caveat>', { isMeta: true }),
+          user(4, '<command-name>/compact</command-name>'), user(5, '<local-command-stdout>ok</local-command-stdout>'), user(6, 'go')])).toBe('prompt');
+      });
+      it('a task notice, a typed command, a scheduled wake (a meta row with no tag) or an absorbed message opens no prompt turn', () => {
+        expect(opener([notice(2)]), 'a notice').toBe('other');
+        expect(opener([user(2, '<command-name>/status</command-name>'), user(3, '<local-command-stdout>ok</local-command-stdout>')]), 'a command').toBe('other');
+        expect(opener([user(2, 'wake: check the run', { isMeta: true })]), 'a wake').toBe('other');
+        expect(opener([absorbed(2, nudgeLine(7))]), 'an absorbed message alone').toBe('other');
+      });
+      it('a notice, a wake or an absorbed row before a prompt makes the turn no prompt turn: the prompt did not open it alone', () => {
+        expect(opener([notice(2), user(3, 'go')])).toBe('other');
+        expect(opener([user(2, 'wake: check the run', { isMeta: true }), user(3, 'go')])).toBe('other');
+        expect(opener([absorbed(2, nudgeLine(7)), user(3, 'go')])).toBe('other');
+      });
+      it('a prompt taken in mid-turn, after the turn\'s first assistant row, does not make a notice turn a prompt turn', () => {
+        expect(opener([notice(2), asst(3, [text('working')]), user(4, 'go')])).toBe('other');
+      });
+      it('no reported key (a session\'s first reply), or a key the window does not hold, is no prompt turn: the turn\'s bounds are not proven', () => {
+        expect(opener([user(2, 'go')], '')).toBe('other');
+        expect(opener([user(2, 'go')], U(77))).toBe('other');
+      });
+    });
+
+    // THE LAUNCHING TURN (shape B, the coordinator's ruling): each task notice in the turn names its tool call; when that call stands
+    // before the turn's start, the key of the reply of the turn that launched it is carried; when it cannot be tied, the doubt.
+    describe('the launching turn a notice carries (shape B)', () => {
+      const notice = (n: number, id: string | null, tail = ''): Rec => user(n, `<task-notification><task-id>b1</task-id>${id === null ? '' : `<tool-use-id>${id}</tool-use-id>`}<status>completed</status>${tail}</task-notification>`);
+      const noticeQ = (n: number, id: string): Rec => absorbed(n, `<task-notification><task-id>b1</task-id><tool-use-id>${id}</tool-use-id></task-notification>`, { commandMode: 'task-notification' });
+      const step = (n: number, content: unknown): Rec => ({ type: 'assistant', uuid: U(n), message: { role: 'assistant', stop_reason: 'tool_use', content } });
+      // Turn 1: a prompt, a background launch, its result, and the turn's text over two rows of one message; its key is U(5).
+      const TURN1 = [user(1, 'go'), step(2, [toolUse('toolu_1', { command: 'sleep 9' })]), toolResult(3, 'toolu_1', 'started'),
+        asst(4, [text('started it')]), asst(5, [text('more')])];
+      const END = asst(9, [text('the task finished')]);
+      it('a notice opening the turn, for a task an earlier turn launched, carries that turn\'s key: the last row of its end_turn message', () => {
+        expect(opened([...TURN1, notice(6, 'toolu_1'), END], U(5))).toEqual({ opener: 'other', carries: [U(5)], cut: false });
+      });
+      it('a notice absorbed in a prompt turn, for an earlier turn\'s task, carries it too (the absorbed shape)', () => {
+        expect(opened([...TURN1, user(6, 'next'), step(7, [toolUse('toolu_2', { command: 'ls' })]), toolResult(8, 'toolu_2', 'x'),
+          noticeQ(10, 'toolu_1'), END], U(5))).toEqual({ opener: 'prompt', carries: [U(5)], cut: false });
+      });
+      it('a notice for a task this turn launched carries nothing and raises no doubt: it is the turn\'s own work', () => {
+        expect(opened([...TURN1, user(6, 'next'), step(7, [toolUse('toolu_2', { command: 'sleep 1' })]), toolResult(8, 'toolu_2', 'started'),
+          noticeQ(10, 'toolu_2'), END], U(5))).toEqual({ opener: 'prompt', carries: [], cut: false });
+      });
+      it('two notices of one launch carry its key once; notices of two launches carry both keys', () => {
+        const turn2 = [user(6, 'more'), step(7, [toolUse('toolu_3', { command: 'sleep 9' })]), toolResult(8, 'toolu_3', 'started'), asst(11, [text('ok')])];
+        expect(opened([...TURN1, notice(12, 'toolu_1'), notice(13, 'toolu_1'), END], U(5))?.['carries']).toEqual([U(5)]);
+        expect(opened([...TURN1, ...turn2, notice(12, 'toolu_1'), notice(13, 'toolu_3'), END], U(11))?.['carries']).toEqual([U(5), U(11)].sort());
+      });
+      it('a notice that names no tool call, or one the window does not hold, sends the doubt: the reply is off the record', () => {
+        expect(opened([...TURN1, notice(6, null), END], U(5))).toEqual({ opener: 'other', carries: [], cut: true });
+        expect(opened([...TURN1, notice(6, 'toolu_gone'), END], U(5))).toEqual({ opener: 'other', carries: [], cut: true });
+      });
+      it('a tool call id written in the notice\'s summary or result is not its tool call: only the head before them is read', () => {
+        expect(opened([...TURN1, notice(6, null, '<summary>see <tool-use-id>toolu_1</tool-use-id></summary>'), END], U(5))).toEqual({ opener: 'other', carries: [], cut: true });
+        expect(opened([...TURN1, notice(6, null, '<result><tool-use-id>toolu_1</tool-use-id></result>'), END], U(5))).toEqual({ opener: 'other', carries: [], cut: true });
+      });
+      it('a launching turn with no end_turn before this turn\'s start sends the doubt', () => {
+        const open1 = [user(1, 'go'), step(2, [toolUse('toolu_1', { command: 'sleep 9' })]), toolResult(3, 'toolu_1', 'started'), step(4, [toolUse('toolu_9', { command: 'x' })])];
+        expect(opened([...open1, notice(6, 'toolu_1'), END], U(4))).toEqual({ opener: 'other', carries: [], cut: true });
+      });
+      it('a tool result row holding notice-shaped text is no notice and carries nothing', () => {
+        expect(opened([...TURN1, user(6, 'go'), step(7, [toolUse('toolu_r', { command: 'cat' })]),
+          toolResult(8, 'toolu_r', '<task-notification><tool-use-id>toolu_gone</tool-use-id></task-notification>'), END], U(5)))
+          .toEqual({ opener: 'prompt', carries: [], cut: false });
+      });
+      it('the library\'s bound is the L0 constant', () => {
+        const r = spawnSyncGroup(BASH, ['-c', '"$1" -L "$L" -n "$P"', '_', jq], { encoding: 'utf8', timeout: 60_000,
+          env: ghContainedEnv(dir, { ...process.env, L: LIB, P: 'include "transcript"; reply_carries_max' }, { systemd: true, tmux: true }) });
+        expect(r.status, r.stderr).toBe(0);
+        expect(Number(String(r.stdout).trim())).toBe(REPLY_CARRIES_MAX);
+      });
+    });
+
     // THE ANSWERED IDS (review 4173 F2, call 1953): the ids the turn's own prompt rows name, by the picked-up arm's one grammar.
     describe('the answered ids a reply names (F2)', () => {
       it('a turn opened by a nudge names its message; a turn with no nudge names none', () => {
@@ -145,9 +244,12 @@ for (const jq of jqBinaries()) {
         expect(answered([user(1, nudgeLine(8)), missing, asst(3, [text('done')])]), 'no prompt member').toEqual({ answers: [8], answersCut: true });
       });
 
-      it('an absorbed row that is no nudge (a peer\'s message, a task notice) names nothing and raises no doubt (review 4237 F2)', () => {
-        const rows = [user(1, nudgeLine(8)), absorbed(2, 'a peer says hello', { origin: { kind: 'peer' } }),
-          absorbed(3, '<task-notification><task-id>b1</task-id></task-notification>', { commandMode: 'task-notification' }), asst(4, [text('done')])];
+      it('an absorbed row that is no nudge (a peer\'s message, a task notice of this turn\'s own task) names nothing and raises no doubt (review 4237 F2)', () => {
+        // The notice names its tool call, launched in this same turn (chat B carries, shape B: a notice that names none raises the doubt).
+        const launch = { type: 'assistant', uuid: U(5), message: { role: 'assistant', stop_reason: 'tool_use', content: [toolUse('toolu_b1', { command: 'sleep 1' })] } };
+        const rows = [user(1, nudgeLine(8)), launch, toolResult(6, 'toolu_b1', 'started'), absorbed(2, 'a peer says hello', { origin: { kind: 'peer' } }),
+          absorbed(3, '<task-notification><task-id>b1</task-id><tool-use-id>toolu_b1</tool-use-id></task-notification>', { commandMode: 'task-notification' }),
+          asst(4, [text('done')])];
         expect(answered(rows)).toEqual({ answers: [8] });
       });
 
@@ -274,7 +376,7 @@ for (const jq of jqBinaries()) {
       });
 
       it('the answered ids come only from after the key: an earlier turn\'s nudge is not this turn\'s', () => {
-        const rows = [user(1, nudgeLine(5)), asst(2, [text('REPLY-A')]), notice(3), asst(4, [text('reply B')])];
+        const rows = [user(1, nudgeLine(5)), asst(2, [text('REPLY-A')]), typed(3), asst(4, [text('reply B')])];
         expect(answered(rows, U(2))).toEqual({ answers: [] });
         const mid = [user(1, 'old'), asst(2, [text('REPLY-A')]), user(3, nudgeLine(7)), asst(4, [text('one')]), user(5, nudgeLine(8)), asst(6, [text('two')])];
         expect(answered(mid, U(2)), 'a nudge taken mid-turn is named beside the one that opened it').toEqual({ answers: [7, 8] });
@@ -447,8 +549,9 @@ for (const jq of jqBinaries()) {
         return line === '' ? undefined : (JSON.parse(line) as Rec);
       };
 
-      it('carries the six fields, the answered ids and the sender\'s id, in the report door\'s shape, and no uuid (the hook adds it at each send)', () => {
-        expect(report('short')).toEqual({ kind: 'reply', entryUuid: U(2), turnAt: 111, text: 'short', truncated: false, answers: [], fromId: 'lane-a-project-a', at: 222 });
+      it('carries the six fields, the answered ids, the opener and the carried keys, and the sender\'s id, in the report door\'s shape, and no uuid (the hook adds it at each send)', () => {
+        expect(report('short')).toEqual({ kind: 'reply', entryUuid: U(2), turnAt: 111, text: 'short', truncated: false, answers: [], opener: 'other', carries: [],
+          fromId: 'lane-a-project-a', at: 222 });
       });
 
       it('answers nothing for a turn with no text', () => {
