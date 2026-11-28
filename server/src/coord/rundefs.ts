@@ -5,6 +5,7 @@ import {
   isPositiveDecimalSafeInteger,
 } from '../../../shared/api.js';
 import { TIMER_MAIL_SENDER } from '../../../shared/continuity-timers.js';
+import { OVERLORD_IDENTITY } from '../roleOf.js';
 
 /**
  * Shared by `routes.ts` (the `POST /api/runs` open route, and
@@ -242,6 +243,11 @@ export const survivorOf = (s: readonly OpenSibling[]): OpenSibling | null => s[s
  * (`mailSender`: no park notice, no push tagged with it), no session can send as
  * it (`POST /api/mail` finds no registry row), and `runLastMoves` never counts it.
  * It is not in `REVIVE_SKIPPED_SENDERS`: a run's reminder is still owed.
+ *
+ * `overlord` JOINED WITH REQUEST IDS B (Overlord W2, plan w2-request-ids.md section 5, Table 4). The designated Overlord's
+ * relay and kickoff mail speaks as the role: its own part, with the operator's words only as ids, rendered at fetch. It is
+ * treated as `timer` is (no park notice to a session, no session can send as it, `runLastMoves` never counts it, record-only
+ * for the operator), except that the revive lane revives it: a relay is owed work, so it is not in `REVIVE_SKIPPED_SENDERS`.
  */
 const SYSTEM_MAIL_SENDER_MAP = {
   coordinator: "the program's own coordinator session, speaking as the role",
@@ -249,9 +255,22 @@ const SYSTEM_MAIL_SENDER_MAP = {
     'watcher on their behalf (the ask nudge, the stall watch, the landing notices); never a session speaking for itself',
   [TIMER_MAIL_SENDER]: 'the timer lane: a reminder its recipient set itself; the note inside is that session\'s own ' +
     'words, untrusted',
+  [OVERLORD_IDENTITY]: "the designated Overlord, through its relay and kickoff doors: its own part, and the operator's " +
+    'words only as ids',
 } as const;
 
 export type SystemMailSender = keyof typeof SYSTEM_MAIL_SENDER_MAP;
+
+/** Whether a system sender's mail may push the operator (Overlord W2: the overlaps plan's Task 5 spelling, created by request
+ *  ids B, which lands first, RI15). `push` only means the sender does not make the mail record-only; `pushNewMail`'s other
+ *  tests still apply. The `satisfies` makes a sender added to the map without a word a compile error. C16: "Other progress is
+ *  shown, never pushed", so the Overlord's relays are record-only (RI14). */
+const SYSTEM_MAIL_SENDER_PUSH = {
+  coordinator: 'push', operator: 'push', [TIMER_MAIL_SENDER]: 'record-only', [OVERLORD_IDENTITY]: 'record-only',
+} as const satisfies Record<SystemMailSender, 'push' | 'record-only'>;
+/** The one predicate `pushNewMail` asks of a mail's sender, in place of a name test. */
+export const isRecordOnlySystemSender = (id: string): boolean =>
+  Object.hasOwn(SYSTEM_MAIL_SENDER_PUSH, id) && SYSTEM_MAIL_SENDER_PUSH[id as SystemMailSender] === 'record-only';
 
 /** Sender ids that are ROLES, not registry rows. Anything that would read a
  *  `mail.fromId` AS a session id — push targets, presence gates, tags — must

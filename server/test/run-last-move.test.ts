@@ -79,13 +79,23 @@ describe('CoordStore.runLastMoves: the newest act on a run', () => {
     expect(movesOf(coord, [id]).get(id)).toBe(NOW - H);
   });
 
-  it('mail under any role sender does not move it (the timer lane\'s role included, Overlord W1a)', () => {
+  it('mail under any role sender does not move it (the timer lane\'s role included, Overlord W1a; the overlord\'s, W2 request ids B)', () => {
     const coord = fresh();
     const id = open(coord);
     event(coord, id, NOW - 3 * H, 'coordinator');
-    expect([...MAIL_ROLE_IDS].sort()).toEqual(['coordinator', 'operator', 'timer']);
+    expect([...MAIL_ROLE_IDS]).toEqual(['coordinator', 'operator', 'timer', 'overlord']);
     for (const role of MAIL_ROLE_IDS) mail(coord, id, NOW - H, role);
     expect(movesOf(coord, [id]).get(id)).toBe(NOW - 3 * H);
+  });
+
+  it('mail from the role overlord alone does not move it, however new', () => {
+    const coord = fresh();
+    const id = open(coord);
+    event(coord, id, NOW - 3 * H, 'coordinator');
+    mail(coord, id, NOW - 60_000, 'overlord');
+    expect(movesOf(coord, [id]).get(id)).toBe(NOW - 3 * H);
+    mail(coord, id, NOW - H, 'worker-1');
+    expect(movesOf(coord, [id]).get(id)).toBe(NOW - H);
   });
 
   it('a stall observation does not move it', () => {
