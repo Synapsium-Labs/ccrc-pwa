@@ -172,7 +172,8 @@ describe('the claimant client census (D-7320)', () => {
   // the row's word (`plan.phase-ref`, `plan.take`, `plan.triage`), guarded by the plan rows' family test and the table's own non-empty test, `"$key" == plan.* && -n "$gate"`.
   // The ticket-done row (programme work map WM1, D-8727) is a row of that same table gate, not a call of its own (one table, one check).
   // The timers' gate (Overlord W1a, the timers piece) is the seventh, guarded by the timer rows' family test, `"$key" == timer.*`.
-  it('REAL, pinned since Q3j: cap-reader calls in ccrc-api: exactly 7, the claimant guard, the review-rounds loop, the goals read\'s gate, the call record\'s gate, the plan door\'s gate, the phases\', inbound and ticket-done table gate and the timers\' gate (D-7322, D-7324, D-8125, D-8126, D-8181, D-8715, D-8727)', () => {
+  // The request doors' gate (Overlord W2, the coordinator's request doors) is the eighth, guarded by their family test, `"$key" == request.*`.
+  it('REAL, pinned since Q3j: cap-reader calls in ccrc-api: exactly 8, the claimant guard, the review-rounds loop, the goals read\'s gate, the call record\'s gate, the plan door\'s gate, the phases\', inbound and ticket-done table gate, the timers\' gate and the request doors\' gate (D-7322, D-7324, D-8125, D-8126, D-8181, D-8715, D-8727)', () => {
     expect(capReaderCalls().map((s) => [s.guarded, s.text.trim()])).toEqual([
       [false, 'if _api_server_cap "$rwant"; then'],
       [true, 'if [[ -n "$claimant" ]] && _api_server_cap "$want"; then'],
@@ -181,6 +182,7 @@ describe('the claimant client census (D-7320)', () => {
       [true, 'if [[ "$key" == plan.* ]] && ! _api_server_cap plan-v1 && _api_server_cap \'\'; then'],
       [true, 'if [[ "$key" == plan.* && -n "$gate" ]] && ! _api_server_cap "$gate" && _api_server_cap \'\'; then'],
       [true, 'if [[ "$key" == timer.* ]] && ! _api_server_cap timers-v1 && _api_server_cap \'\'; then'],
+      [true, 'if [[ "$key" == request.* ]] && ! _api_server_cap overlord-route-v1 && _api_server_cap \'\'; then'],
     ]);
   });
 });
