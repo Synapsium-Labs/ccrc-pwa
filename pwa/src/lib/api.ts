@@ -62,9 +62,12 @@ import type { LadderWire, NarrowingState, Rung } from '../../../shared/overlord-
 import type { ActView, RunRecordOverlordCalls } from '../../../shared/overlordActs';
 import type { ReadinessWire } from '../../../shared/overlord-readiness';
 import {
-  readChatEarlierAnswer, readChatSendAnswer, readChatThreadAnswer, type ChatEarlierAnswer, type ChatSendAnswer, type ChatThreadAnswer, type GenerationKey,
+  chatThreadPath, readChatEarlierAnswer, readChatSendAnswer, readChatThreadAnswer, type ChatEarlierAnswer, type ChatOlder, type ChatSendAnswer,
+  type ChatThreadAnswer, type GenerationKey,
 } from '../../../shared/overlordChat';
 import type { PortfolioView, RankWrite } from '../../../shared/portfolio';
+import type { LabelAnswer } from '../../../shared/labelQueue';
+import { readLabelRead, readLabelSend, type LabelRead, type LabelSend } from '../labels/labelWords';
 import type { PoolRunwayWire } from '../../../shared/loadLines';
 import type { EpicView, HierarchyAnswer, HierarchyProjectRow, MigrationView, PlanView, WorkAnswer } from '../../../shared/plan';
 import type { ReceiptIn, ResponseRetentionView, ResponseRowBrief } from '../../../shared/responses';
@@ -396,7 +399,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** The Overlord chat's three calls (W1 chat), the port `overlord/useOverlordChat.ts` declares: the thread, an earlier
      *  generation's page and a send to the prompt route. Each is read by its L0 reader, none throws on a refusal, and a request
      *  with no answer is `no-answer`, so a send's draft and key are kept. */
-    overlordChat: () => readAnswer<ChatThreadAnswer>('/api/overlord/chat', undefined, readChatThreadAnswer, { kind: 'no-answer' }),
+    overlordChat: (older: ChatOlder | null = null) => readAnswer<ChatThreadAnswer>(chatThreadPath(older), undefined, readChatThreadAnswer, { kind: 'no-answer' }),
     overlordChatEarlier: (gen: GenerationKey, around: string | null) => readAnswer<ChatEarlierAnswer | 'off-shape' | 'no-answer'>(`/api/overlord/chat/earlier?term=${gen.term}&n=${gen.n}`
       + (around === null ? '' : `&around=${encodeURIComponent(around)}`), undefined, (_status, body) => readChatEarlierAnswer(body), 'no-answer'),
     overlordSend: (id: string, text: string, o: { readonly offRecord: boolean; readonly sendKey: string; readonly overlordTerm: number }) =>
@@ -421,6 +424,11 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     privateNameList: () => getJsonOrAbsent<unknown>('/api/overlord/private-names'),
     uploadPrivateNames: async (body: NameListUpload) =>
       (await request('/api/overlord/private-names', { ...jsonInit(body), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
+    /** The label cards' two doors (Overlord W2, the label queue): every answer, a refusal and a 404 included, read by
+     *  `labels/labelWords.ts`; only a request with no answer is `no-answer`. */
+    fetchLabelCards: () => readAnswer<LabelRead>('/api/labels', undefined, readLabelRead, { kind: 'no-answer' }),
+    sendLabelAnswer: (id: number, answer: LabelAnswer) =>
+      readAnswer<LabelSend>(`/api/labels/${id}`, jsonInit({ answer }), readLabelSend, { kind: 'no-answer' }),
     rebootFleet: () => post('/api/fleet/reboot'),
 
     /** `GET /api/updates` — the control plane read (W2 Task 13): catalogue line,

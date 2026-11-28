@@ -80,8 +80,11 @@ import { PROGRAMME_HEALTH_MUTANT_SETS } from './programmeHealthSets.js';
 import { WITNESS_MUTANT_SETS } from './witnessSets.js';
 import { ISOLATION_MUTANT_SETS } from './isolationSets.js';
 import { CHAT_MUTANT_SETS } from './chatSets.js';
+import { REPLY_MUTANT_SETS } from './replySets.js';
 import { REQUEST_MUTANT_SETS } from './requestSets.js';
+import { REQUEST_ID_MUTANT_SETS } from './requestIdSets.js';
 import { ACT_ROWS_MUTANT_SETS } from './overlordActsSets.js';
+import { RELAY_MUTANT_SETS } from './relaySets.js';
 import { ACT_READS_MUTANT_SETS } from './actReadsSets.js';
 import { simulate } from './run.js';
 import {
@@ -326,10 +329,13 @@ const MUTANT_SETS: Record<string, MutantSet<never>> = {
   ...WITNESS_MUTANT_SETS,
   ...ISOLATION_MUTANT_SETS,
   ...CHAT_MUTANT_SETS,
+  ...REPLY_MUTANT_SETS,
   ...ACCOUNT_LOAD_MUTANT_SETS,
   ...LABEL_QUEUE_MUTANT_SETS,
   ...REQUEST_MUTANT_SETS,
+  ...REQUEST_ID_MUTANT_SETS,
   ...ACT_ROWS_MUTANT_SETS,
+  ...RELAY_MUTANT_SETS,
   ...ACT_READS_MUTANT_SETS,
 };
 
