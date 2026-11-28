@@ -1,7 +1,9 @@
 // THE RELAY'S CALLERS (Overlord W2 relay plan, `docs/superpowers/plans/2026-11-16-overlord-w2/w2-relay.md`, PR A's first part).
 // Tasks A1 to A3 ship pure deciders with no production caller: nothing in `server/src` but the relay's own modules imports
 // `relayBody.ts`, `relay.ts` or `citedNames.ts`, nothing but the relay's verdict calls `overlaps.ts#relayFactsOf`, and nothing
-// but the relay's body parser calls `overlordRequests.ts#readExpectedPath` (review 4235 F1). Each later task adds its file to
+// but the relay's body parser calls `overlordRequests.ts#readExpectedPath` (review 4235 F1; its one definition is held by
+// `expected-path-reader.test.ts`, review 4245 F1). Calls are matched by the name at the call: an aliased import, a reference
+// passed as a value and a bare import are not seen. Each later task adds its file to
 // `RELAY_CALLERS` in its own pull request:
 //   - the relay door's facts and handler (Task A4: `relayFactsInTx` in `coord/relayFacts.ts`, the handler in
 //     `coord/overlordRoutes.ts`) are the first callers of `parseRelayBody`, `relayVerdict`, `citedNamesOf`, `renderRelayBody`

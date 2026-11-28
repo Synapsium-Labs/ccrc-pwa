@@ -30,6 +30,11 @@ const validRelay = (over: Raw = {}): Raw => ({
   widens: false, entries: [], ...over,
 });
 const validNudge = (over: Raw = {}): Raw => ({ requestId: 12, revision: 3, part: 'Any news?', why: 'due an hour ago', entries: [], ...over });
+const range = (from: number, to: number): string[] => Array.from({ length: to - from + 1 }, (_, i) => String.fromCodePoint(from + i));
+/** Every C0 and C1 control and DEL: 65 code points (review 4245 F5). */
+const C0_C1 = [...range(0x00, 0x1F), ...range(0x7F, 0x9F)];
+/** The line and paragraph separators and every bidirectional embedding, override and isolate: 11 code points. */
+const SEPARATORS_BIDI = [...range(0x2028, 0x2029), ...range(0x202A, 0x202E), ...range(0x2066, 0x2069)];
 const without = (o: Raw, key: string): Raw => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
 
 type Refused = { ok: false; why: string; field: string | null; doneTest: string | null };
@@ -149,9 +154,12 @@ export function parseRelayBodyCases(m: BodyModule): Record<string, SuiteCase> {
         .toBe('repeated:expectedPaths');
       // the same path in two projects is two paths
       expect(parse(validRelay({ expectedPaths: [{ project: 'project-a', path: 'a' }, { project: 'project-b', path: 'a' }] })).ok).toBe(true);
-      // every C0 and C1 control, both separators and every bidirectional embedding, override and isolate (review 4235 F4)
-      for (const c of ['\n', '\t', '\r', '\u0000', '\u001f', '\u007f', '\u0080', '\u0085', '\u0090', '\u009f', '\u{2028}', '\u{2029}',
-        '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}']) {
+    },
+    'a path or a project holding any C0 or C1 control, a separator or a bidirectional character is control-character (review 4245 F6)': () => {
+      // every C0 and C1 control (a tab and a line break too: each is one line), both separators and every bidirectional
+      // embedding, override and isolate (review 4235 F4, review 4245 F5)
+      expect(C0_C1.length + SEPARATORS_BIDI.length).toBe(76);
+      for (const c of [...C0_C1, ...SEPARATORS_BIDI]) {
         expect(why(validRelay({ expectedPaths: [{ project: 'project-a', path: `a${c}b` }] })), JSON.stringify(c))
           .toBe('control-character:expectedPaths.path');
         expect(why(validRelay({ expectedPaths: [{ project: `p${c}a`, path: 'a' }] })), JSON.stringify(c))
@@ -181,8 +189,10 @@ export function parseRelayBodyCases(m: BodyModule): Record<string, SuiteCase> {
     },
     'a text may hold a line break and a tab, never another control, separator or bidirectional character': () => {
       expect(parse(validRelay({ part: 'line one\nline two\tend' })).ok).toBe(true);
-      for (const c of ['\u0000', '\u0007', '\r', '\u001b', '\u007f', '\u0080', '\u0085', '\u0086', '\u0090', '\u009f', '\u{2028}', '\u{2029}',
-        '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}']) {
+      // every C0 and C1 control but the line break and the tab, both separators and every bidirectional character (review 4245 F5)
+      const refused = [...C0_C1.filter((c) => c !== '\n' && c !== '\t'), ...SEPARATORS_BIDI];
+      expect(refused).toHaveLength(74);
+      for (const c of refused) {
         expect(why(validRelay({ part: `a${c}b` })), JSON.stringify(c)).toBe('control-character:part');
         expect(why(validRelay({ why: `a${c}b` })), JSON.stringify(c)).toBe('control-character:why');
       }
@@ -291,7 +301,7 @@ export function readExpectedPathCases(m: RequestsModule): Record<string, SuiteCa
 
 // ------------------------------------------------------------------------------------------------------------ the verdict
 
-const evidence =(paths: readonly string[], over: Partial<PairEvidence> = {}): PairEvidence => ({
+const evidence = (paths: readonly string[], over: Partial<PairEvidence> = {}): PairEvidence => ({
   sources: ['claim-history'], paths, pathsCut: false, claimIds: [1, 2, 3], prs: [],
   triples: GOAL_CONFLICT_TRIPLES_MIN, hotPaths: [], ...over,
 });
@@ -754,7 +764,7 @@ export function renderRelayBodyCases(m: RelayModule): Record<string, SuiteCase> 
       expect(parsed.ok && parsed.envelope.fromId).toBe('overlord');
       expect(parsed.ok && parsed.envelope.body).toBe(body);
     },
-    'a quoted value escapes every C1 control, separator and bidirectional character JSON leaves bare (review 4235 F4)': () => {
+    'a quoted value escapes a sample of the C1 controls, separators and bidirectional characters JSON leaves bare (review 4235 F4)': () => {
       const odd = ['\u0085', '\u0090', '\u{2028}', '\u{2029}', '\u{202B}', '\u{202E}', '\u{2067}', '\u{2069}'];
       const body = render(relayRender({ widens: `a${odd.join('')}b`, expectedPaths: [{ project: `p${odd[0]}q`, path: `x${odd[2]}y${odd[4]}z` }] }));
       expect(body).toContain('\nWidening carried: "a\\u0085\\u0090\\u2028\\u2029\\u202b\\u202e\\u2067\\u2069b"\n');

@@ -48,17 +48,28 @@ Measured at `ac09ad60da` (2026-11-28). The plan is a snapshot of 2026-11-16; whe
 - **Censuses.** `single-definition/relay-callers.test.ts` (point 6); the kebab-token census admits `isRelayKebab` (its holder's
   yes, mail 41212); the floors pair registers the seven deciders at floor 1 (its holder's yes, mail 41215).
 - **Fix round 1 (review 4235, the coordinator's rulings).**
-  - F1: **L1, `server/src/coord/overlordRequests.ts#readExpectedPath`**, the request record's one reader of an expected path,
+  - F1: **L1, `server/src/coord/overlordRequests.ts#readExpectedPath`**, the request record's reader of an expected path,
     beside its other rules: the claim path's normal form (`normalizeClaimPath`) holding no star, question mark or opening
     bracket, or null. The body parser asks it and answers its own closed word, `bad-path`; the request record's open door asks
     it when it lands (a duty the coordinator tickets). A glob would otherwise walk past the goal-conflict row, whose overlap is
     a plain-text prefix test. Registered at floor 1 (the floors file's holder said yes to the one row, mail 41623).
   - F2, F3, F4, A2, A3 and A4: cases that go red on the owner precedence swapped, an empty body path list falling back to the
-    row's, every C1, separator and bidirectional character on a path, a project and a text, quoting reduced to JSON's, the
+    row's, the C1, separator and bidirectional characters on a path, a project and a text, quoting reduced to JSON's, the
     part's preface rewritten, the matcher's cache under the public salt, the count line not reserved, and the last ruled pair
     named. Each has its mutant row (section 5).
   - F5 and A1: words (the property's title, point 1 below; the relay's header, Step 0 and the departures).
   - The second ruling: one case pins that a hyphen-joined longer slug names the shorter one inside it (section 7).
+- **Fix round 2 (review 4245, the coordinator's rulings).**
+  - F1: **a definition census**, `single-definition/expected-path-reader.test.ts`. The name `readExpectedPath` is defined or
+    exported (a function, a variable, an `export { ... }` list, a re-export included) only in the request record's deciders
+    file, and the glob class (the star, the question mark and the opening bracket, in any order) is spelled in code only there
+    and in one admitted holder: the agent's test box budget, which asks whether a test run's argument is a glob, another
+    process and another fact. Planted-file controls red a second function with its own glob test, the class in another
+    order, a second export, a second definition and a second function of the name.
+  - F5 and F6: the path and project case and the text case loop the whole C0 and C1 ranges (65 code points), both separators
+    and the nine bidirectional characters; the path and project loop is a case of its own, named for control characters. The
+    render case keeps a sample, and its title says so.
+  - F2, F3 and F4: words and two stray bytes (section 4, Process).
 
 ## 3. The seven points of the brief, each with the case that goes red
 
@@ -91,12 +102,14 @@ Measured at `ac09ad60da` (2026-11-28). The plan is a snapshot of 2026-11-16; whe
    named, none or unmeasured, the key as free, taken or not read, the pairs as read or failed, the cited messages' changed,
    missing and unread as three separate flags, and the names as `true`, `false` or `unmeasured`. The cases "row 6", "row 7",
    "row 8", "row 10" and "row 12" each split the arms; mutants V12, V14, V18, V20 and V24 fold them and are killed.
-6. **Nothing reachable at merge.** `relay-callers.test.ts` holds that no `server/src` file but the relay's own imports
-   `relayBody.ts`, `relay.ts` or `citedNames.ts`, that nothing but the verdict calls `relayFactsOf`, and that nothing but the
-   body parser calls `readExpectedPath`; its controls plant each violation. First callers: the relay door's facts and handler
-   (Task A4) for `parseRelayBody`, `relayVerdict`, `citedNamesOf`, `renderRelayBody` and `relayPriority`; the nudge door (Task
-   A5) for `parseNudgeBody`; the operator's requests read for `relayFactsOf` (with the verdict); the request record's open door
-   for `readExpectedPath` (with the body parser).
+6. **Nothing reachable at merge.** `relay-callers.test.ts` holds, by import and by call name, that no `server/src` file but the
+   relay's own imports `relayBody.ts`, `relay.ts` or `citedNames.ts`, that nothing but the verdict calls `relayFactsOf`, and
+   that nothing but the body parser calls `readExpectedPath`; its controls plant each violation. `expected-path-reader.test.ts`
+   holds the other side of the reader: one definition of the name and one spelling of its glob class (fix round 2). What each
+   census does not see is in section 7. First callers: the relay door's facts and handler (Task A4) for `parseRelayBody`,
+   `relayVerdict`, `citedNamesOf`, `renderRelayBody` and `relayPriority`; the nudge door (Task A5) for `parseNudgeBody`; the
+   operator's requests read for `relayFactsOf` (with the verdict); the request record's open door for `readExpectedPath` (with
+   the body parser).
 7. **The programme's design rule.** Everything here is the product's own: its request table, its deciders, its mail body and
    the matcher it already ships. Nothing depends on a surface only one agent harness has.
 
@@ -108,11 +121,12 @@ Measured at `ac09ad60da` (2026-11-28). The plan is a snapshot of 2026-11-16; whe
 - **`act-key-taken-not-yet-shared`** (review 4235 A1): seven of the verdict's refusal words are in `shared/refusal.ts`;
   `act-key-taken` is not, and act rows A's writer answers its own word for a taken key, `natural-key-taken`. This round adds no
   shared word: the doors piece makes the two one word, with its spec table row.
-- **`expected-path-one-reader`** (review 4235 F1, the coordinator's ruling): RQ3's "never a glob" is refused by one reader,
-  `overlordRequests.ts#readExpectedPath`, which the body parser asks now and the request record's open door asks when it lands.
-  The plan's Task A1 named `normalizeClaimPath` alone.
+- **`expected-path-one-reader`** (review 4235 F1 and review 4245 F1, the coordinator's rulings): RQ3's "never a glob" is
+  refused by `overlordRequests.ts#readExpectedPath`, which the body parser asks now and the request record's open door asks when
+  it lands. Its definition is held once by `expected-path-reader.test.ts` and its callers by `relay-callers.test.ts`, within
+  what each census sees (section 7). The plan's Task A1 named `normalizeClaimPath` alone.
 - **`relay-answer-type-with-its-door`**: the plan puts `RelayAnswer` in L0 with Task A1. It is the door's answer, built on act
-  rows A's `ActAnswer`, which is not on `main`; it comes with Task A4.
+  rows A's `ActAnswer` (on `main` since #3664 merged); `RelayAnswer` itself comes with Task A4.
 - **`relay-bounds-one-object`**: the plan names four constants (`RELAY_PART_MAX` and others). The relay's own bounds are one
   object, `RELAY_BOUNDS`, as `REQUEST_BOUNDS` is; the expected paths read `REQUEST_BOUNDS` (RQ16) rather than a second copy.
 - **`relay-door-facts-keep-three-answers`**: the plan's `RelayDoorFacts` is a sketch. Here the owner's liveness is a
@@ -153,12 +167,15 @@ Measured at `ac09ad60da` (2026-11-28). The plan is a snapshot of 2026-11-16; whe
   every such escape was rewritten as `\u{XXXX}` with the Edit tool, and the files hold no raw control character (measured).
   (d) Against the brief's rule that file text goes through the Edit and Write tools only, two edits went through a short
   script: one hunk of the kebab-token census in the merge of `main` (both sides kept; the reviewer checked it dropped nothing),
-  and, in fix round 1, one raw no-break space the Edit tool had stored for a ` ` escape and could not then match.
+  and, in fix round 1, one raw no-break space (U+00A0) that the Edit tool had stored for its escape and could not then match.
+  (e) Fix round 1 also dropped one space in the cases file (`const evidence = (`), which no claim named; fix round 2 puts it
+  back. Fix round 2 wrote this note whole with the Write tool, to replace a raw no-break space the Edit tool had stored in it.
 
 ## 5. Mutation rows
 
 Every set runs against `relayCases.ts` through the floors' own runner; every mutant is killed (score 1). "Round 1" is the
-tip the review read (`a3d1af3961`); "after" is this fix round's.
+tip the review read (`a3d1af3961`); "after" is fix round 1's (`868eea6f81`). Fix round 2 adds no mutant and changes no
+decider.
 
 | Decider | Before this PR | Round 1 | After fix round 1 |
 |---|---|---|---|
@@ -177,7 +194,12 @@ P24 to P29 (the separators, the middle embeddings and isolates and the C1 range 
 reduced to JSON's); A2 is R16 (the preface tells the reader to follow the part); A3 is C9 (the entries under the public salt);
 A4 is R17 (the count line not reserved) and V39 (the last ruled pair named); the second ruling is C10 (a slug matched as one
 run only). C9 first survived: the case hashed a slug earlier cases had already put in the matcher's cache, so the cache could
-not grow; the case now uses a slug no earlier call hashed, and C9 is killed.
+not grow; the case now uses a slug no earlier call hashed, and C9 is killed. C10 and its case pin today's behaviour, not a
+wanted one: they go with the "longest live slug wins" fix when it lands, and that fix will red them.
+
+Fix round 2 (review 4245 F6): P24, P25 and P26, applied by hand to `relayBody.ts` one at a time, each red exactly one case,
+"a path or a project holding any C0 or C1 control, a separator or a bidirectional character is control-character", and no
+other; the file was restored byte for byte after each.
 
 The plan's least counts (§12) are met: `relayVerdict` 20, `parseRelayBody` 8, `renderRelayBody` 4, `relayPriority` 3,
 `relayFactsOf` 2, `citedNamesOf` 5. By hand (Task A1 Step 4): `routed` added to `relay-held`'s from-states reds two cases of
@@ -192,7 +214,7 @@ are mutants P1, P2 and P3.
 | The nudge door (Task A5) | `parseNudgeBody`, `relayPriority`, `renderRelayBody` with `kind: 'nudge'` |
 | PR B | The verdict's `widensGate` input (row 14) and the hold reason `quote-private-name` |
 | The requests read (`blockedBy`) | `relayFactsOf` |
-| The request record's open door | `readExpectedPath` for each expected path, answering its own closed word on null |
+| The request record's open door | `readExpectedPath` for each expected path, answering its own closed word on null; it joins `relay-callers.test.ts`'s list |
 | Home requests B, W5's start door | `citedNamesOf` |
 
 ## 7. Known limits
@@ -200,12 +222,20 @@ are mutants P1, P2 and P3.
 - **One ruled pair.** When several ruled pairs let a relay through, the go names the first in `blockingPairs`' order only
   (pinned by a two-pair case, mutant V39).
 - **A longer slug names a shorter one inside it.** The cited-name match is the matcher's whole-token mode, as RL8 has it, so a
-  hyphen-joined longer slug (`programme-a-two`) names the slug inside it (`programme-a`); one case pins it. The risk: a
-  widening can read as named when the operator named a longer programme slug that contains the owner's. The coordinator
-  tickets "the longest live slug wins" for the doors piece.
-- **What the callers census does not see** (review 4235 A5). It matches a call by the name at the call and a log line by a
-  callee that starts with `console.`, so an aliased import that is then called, a log through a variable holding
-  `console.warn`, `globalThis.console` and `process.stderr.write` pass it unseen.
+  hyphen-joined longer slug (`programme-a-two`) names the slug inside it (`programme-a`); one case pins it, with mutant C10.
+  The risk: a widening can read as named when the operator named a longer programme slug that contains the owner's. The
+  coordinator tickets "the longest live slug wins" for the doors piece, which takes C10 and its case with it.
+- **What the two censuses hold, and what they do not see.**
+  - `relay-callers.test.ts` holds callers by import of the relay's three modules and by the name at a call of `relayFactsOf`
+    and `readExpectedPath`, and a log line by a callee that starts with `console.`. It does not see an aliased import that is
+    then called, a reference passed as a value, a bare import of either function's module, a log through a variable holding
+    `console.warn`, `globalThis.console` or `process.stderr.write` (review 4235 A5, review 4245's refuted residue).
+  - `expected-path-reader.test.ts` holds the definition: the name defined or exported once, and the glob class spelled once
+    (with its one admitted holder), over the code lines of every `.ts` file under `shared`, `server/src`, `pwa/src` and
+    `agent/src`. It does not see a glob test spelled another way (another class, `.includes('*')`), a definition under another
+    name, or a `.mjs` file.
+- **The render case's quoting sample.** The parser's cases loop every C0 and C1 control, both separators and the nine
+  bidirectional characters; the render case gives `quoted` a sample of them (review 4245 F5), and R15 reds in it.
 - **The clock-port census** (review 4235 A6). The three new modules read no clock, but they are not in
   `single-definition/time-ports.test.ts`'s list, which is held by another run's claim this round; they join it when it is free.
 - **The tests' type check.** Run whole through the fleet test wrapper, it was killed twice by the test slice's 6 GB memory cap
