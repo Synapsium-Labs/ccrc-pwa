@@ -909,7 +909,12 @@ describe('Build 7 nouns', () => {
       // The Overlord's act rows (W2 act rows A, §10.1): the table's SQL takes the caller's handle inside its transaction, and the
       // count port's composition (`overlordCeilingWiring.ts`) hands the reader the open store's handle for gate step 10; each
       // names it by `import type`.
-      'overlordActsStore.ts', 'overlordCeilingWiring.ts']);
+      'overlordActsStore.ts', 'overlordCeilingWiring.ts',
+      // The coordinator's request doors (Overlord W2 coordinator doors, plan RD1): `requestRoutes.ts` runs each door's reads and
+      // its one move in a single `tx(coord.db, …)` through the request record's in-transaction writers (`planRequestMoveInTx`,
+      // `applyRequestMoveInTx`, `stampRequestNewsInTx`), as `routes.ts` does for the run doors, so it imports `./db.js` for `tx`
+      // and names the handle on its `CoordStore`. A recorded departure from "a routes file never holds the handle".
+      'requestRoutes.ts']);
     const coordFiles = sources(coordDir);
 
     it('visits the whole directory — a moved directory must turn this red, not disarm it', () => {

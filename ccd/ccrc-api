@@ -21,7 +21,7 @@
 #     this process's caller does not supply. Absent, it REFUSES; it never guesses
 #     a host. (A worker guessed one on 2026-08-25 and reported success against
 #     nothing.)
-#   * The route comes from ROUTES below, one-hundred-and-five rows, and nothing else; the
+#   * The route comes from ROUTES below, one-hundred-and-nine rows, and nothing else; the
 #     four claimant rows name the question door family's template, their only
 #     door since the old ones were retired (D-7324), refused here, unsent, when a
 #     current cap file says the server lacks `questions-v1` (D-7328); `runs
@@ -108,7 +108,7 @@ SAFE_RE='^[A-Za-z0-9_-]+$'
 # (`/api/questions/<ask|approval>-{id}/<rule|release>`): from Q3j it was their
 # fifth field, sent only while the server advertised `questions-v1` (D-7325), and
 # since the old doors were retired it is their path (D-7324). Every row has four.
-# One-hundred-and-five rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
+# One-hundred-and-nine rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
 # derives the count from the table below and reds if this line or the bullet at
 # the top of this file states a different one. The original rows were chosen on
 # 2026-08-26 by measuring the skill corpora; the standing executable-corpus
@@ -260,6 +260,14 @@ declare -A ROUTES=(
   # reason, and what it waits on as edges, at the plan and at every wave boundary. Gated on the server like `calls.record`;
   # the pane's pair is appended LAST, as the note and probe rows' (review 2265, F9).
   [programme.remaining]='POST|/api/coord/programmes/{id}/remaining|yes|-'
+  # The coordinator's request doors (Overlord W2): the owning coordinator answers a relayed request through these, never through
+  # free mail: the read-back (`request ack`), `request decline`, `request blocked` on a dependency and `request failed`. The box
+  # token, the attribution pair and ownership gate each on the server; the pane's pair is spliced as `calls.record`'s is. Refused
+  # unsent while a CURRENT cap file omits `overlord-route-v1` (the gate below the timers').
+  [request.ack]='POST|/api/requests/{id}/ack|yes|-'
+  [request.decline]='POST|/api/requests/{id}/decline|yes|-'
+  [request.blocked]='POST|/api/requests/{id}/blocked|yes|-'
+  [request.failed]='POST|/api/requests/{id}/failed|yes|-'
   # Linear, through the server's proxy and the key ccrc holds for each workspace (D-7669, #1444): sessions never sign
   # in to Linear and never hold a key. Thirteen rows, nine reads and four writes; the SERVER decides each row's class,
   # never the method, which is why `search`, a read, is a POST: its text is free text, and free text never rides a URL
@@ -1422,6 +1430,21 @@ main() {
     append_body_field 'byUuid' "$DERIVED_UUID" 'the call body is not a JSON object; byUuid cannot be added'
   fi
 
+  # THE REQUEST DOORS' IDENTITY (Overlord W2, the coordinator's request doors), the `calls.record` rule: an answer to a request is
+  # attributed to this pane, so a body that names `byId` or `byUuid` is REFUSED, unsent, and both are appended LAST from
+  # `derive_identity`, byId then byUuid; a bodyless call is refused.
+  if [[ "$key" == request.* ]]; then
+    [[ -n "$body" ]] || refuse 'no-body' "${key/./ } needs a body on --json"
+    local rb="${body//[[:space:]]/}"
+    case "$rb" in
+      *'"byId":'*|*'"byUuid":'*)
+        refuse 'bad-body' 'the body names byId or byUuid; the answer is attributed to this pane, and the client fills both' ;;
+    esac
+    derive_identity
+    append_body_field 'byId' "$DERIVED_ID" 'the body is not a JSON object; byId cannot be added'
+    append_body_field 'byUuid' "$DERIVED_UUID" 'the body is not a JSON object; byUuid cannot be added'
+  fi
+
   # THE SUGGESTION AND CONFIRM DOORS' IDENTITY (D-8808, D-8809), the `calls.record` rule: a suggestion or a confirm is attributed
   # to this pane, so a body that names `byId` or `byUuid` is REFUSED, unsent, and both are appended LAST from `derive_identity`,
   # byId then byUuid (review 2039 F7, review 3245 A2: a parser keeps the later of two duplicate keys, so a spelling the textual
@@ -1698,6 +1721,13 @@ main() {
   # a server without the doors then answers its own 404, which accepts no timer either.
   if [[ "$key" == timer.* ]] && ! _api_server_cap timers-v1 && _api_server_cap ''; then
     refuse 'capability-missing' 'the server this box talks to does not keep timers yet (it does not advertise timers-v1); no timer was set'
+  fi
+
+  # THE REQUEST DOORS' GATE (Overlord W2, plan RD2), the timers' fail direction: a CURRENT, well-formed cap file that omits
+  # `overlord-route-v1` says the server has not opened the coordinator's request doors, so `capability-missing` is answered,
+  # naming the word, and nothing is sent. An absent, stale, torn or future file sends, and the server answers its own 501.
+  if [[ "$key" == request.* ]] && ! _api_server_cap overlord-route-v1 && _api_server_cap ''; then
+    refuse 'capability-missing' 'the server this box talks to has not opened the request doors yet (it does not advertise overlord-route-v1); nothing was sent'
   fi
 
   local path url
