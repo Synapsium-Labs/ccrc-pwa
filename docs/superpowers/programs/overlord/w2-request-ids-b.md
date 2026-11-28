@@ -240,12 +240,16 @@ the old line and is green on the new one. `server/test/sim/decisionModelSets.ts`
 truthy test again, failing open) and SR-15 (only `true` counts); both are killed, and the set's score stays 1.
 
 - **`adapter-keeps-its-by-id-read`:** the coordinator asked that, where this piece's new store read gives the fact without
-  the text, the adapter ask for the fact first. The adapter keeps the store's by-id read. `quotedMessage` writes a read-ledger
-  line under the mail fetch's own door (`mail-quote`) and its own callers, so a lane read through it would be recorded as a
-  fetch. The by-id read is also the lane reader the operator-message census names. And the adapter already returns no text
+  the text, the adapter ask for the fact first. The adapter keeps the store's by-id read, because a lane read must not be
+  recorded as a mail fetch: `quotedMessage` writes a read-ledger line under the mail fetch's own door (`mail-quote`) and its
+  own callers. The coordinator accepted it as a departure for the review to judge. The by-id read is also the lane reader the operator-message census names. And the adapter already returns no text
   for an off-the-record row, whatever else the row carries.
 - **Known limit, left for its owner:** the store's row mapper turns the column into a boolean with `=== 1`, so a stored
   value this build cannot name (a later build's 2) reaches every caller of the by-id read, this adapter included, as
   `false`, on the record. The adapter's fix cannot see it. This piece's own read, `quotedMessage`, reads the column
-  itself and fails closed (`offRecord !== 0`, with a case). The mapper is shared by the chat's readers, so changing it is a
-  ruling for its owner, not a line here.
+  itself and fails closed (`offRecord !== 0`, with a case). The mapper is shared by the chat's readers, so changing it is
+  not this piece's: the coordinator ticketed it (`private-store-off-record-mapper-fail-open`) as a duty of the chat's
+  carries piece, which holds that file.
+
+The second merge of `main`, at relay A's merge (#3685), conflicted in the mail routes census only, where both pieces admit
+their words at the same two spots; it keeps both.
