@@ -186,6 +186,9 @@ const PLAN_WRITE_SET: MutantSet<ActsStoreModule> = {
     { id: 'P3 the effect\'s group not counted', old: "effect: groups.effect === null ? 'not-asked' : reader.count(groups.effect, programme, since),", new: "effect: 'not-asked'," },
     { id: 'P4 the counts read the write\'s kind, with no effect', old: '    const groups = writeCountGroups(w.allow.act, w.allow.effect);\n    ceiling = actCeilingStep(w.allow.act, w.allow.effect, {',
       new: '    const groups = writeCountGroups(w.kind, null);\n    ceiling = actCeilingStep(w.kind, null, {' },
+    // Review 4296 F1 (call 2181): the write's fault check dropped whole, and its programme arm alone.
+    { id: 'P5 the write\'s fault check dropped', old: '  const fault = writeFault(w);', new: '  const fault = null;' },
+    { id: 'P6 the programme\'s shape arm dropped', old: "  if (w.programme !== null && (typeof w.programme !== 'object'", new: "  if (false && (typeof w.programme !== 'object'" },
   ],
 };
 const APPLY_SETTLE_SET: MutantSet<ActsStoreModule> = {

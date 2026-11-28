@@ -148,7 +148,7 @@ Run with the in-tree runner (`server/test/sim/mutation-floors.test.ts`, filtered
 | `server/src/coord/overlordActs.ts#actWriteVerdict` | 14 of 14 | 39 of 39: W14 rewritten (the keys copied above the shape, since the allow lines now sit between them); V1 a forged allow goes on; V2 a spent allow read as forged; V3 the allow read after the shape; V4 and V5 the programme pairing not read, or read for one side only; nine comparisons dropped one at a time (act, effect, programme, incarnation, natural key, cell, generation, the widening's presence, the widening's slug); V6 the widening dropped whole; V7 the programme compared with its slug; V8 two fields compared in the other order; V9 the mismatch not read; V10 the cell not read; V11 to V13 a proposal, armed or by-grant cell built; V14 a cell word outside the table built; V15 the cell before the mismatch; V16 the allow compared after the keys |
 | `server/src/coord/overlordActsStore.ts#applyWrite` | 1 of 1 | 6 of 6: A6 the allow never spent; A7 spent before the row is inserted; A8 spent before the append; A9 a spend that answers false passes; A10 the row stores a null effect |
 | `server/src/coord/overlordActsStore.ts#allowRead` | new | 4 of 4, on the decider's read since the merge (the interim's three were rewritten): R1 a forged allow reads fresh; R2 a spent allow read as forged; R3 a spent allow read fresh; R4 the state not checked, every allow reads fresh |
-| `server/src/coord/overlordActsStore.ts#planWrite` | new | 4 of 4: P1 the ceilings not re-run inside the write; P2 the count reads no programme; P3 the effect's group not counted; P4 the counts read the write's kind with no effect |
+| `server/src/coord/overlordActsStore.ts#planWrite` | new | 6 of 6: P1 the ceilings not re-run inside the write; P2 the count reads no programme; P3 the effect's group not counted; P4 the counts read the write's kind with no effect; P5 the write's fault check dropped and P6 the programme's shape arm dropped (fix round 1), each killed by the fault check's table |
 
 The plan's by-hand list, each now a mutant above: skip the run-time assert (R1), count by kind only (P4, and part one's by-hand run
 of the reader), check the ceiling after the append (P1: no re-check before the append is the same failure), write the act row under
@@ -183,13 +183,32 @@ plan read the allow as spent, so the apply disagrees and throws. That is the app
    back after an ok write keeps the spend and loses the row, and a retry asks the decider again.
 3. **The row's `authority` is still the caller's text.** The allow carries its own `authority` (none, command, request, entry or
    grant, with an id); nothing in W2 compares the two or stores the allow's. The `by-grant` row of `ALLOW_CELL_WRITES` is where W3
-   writes the grant's authority.
+   writes the grant's authority. Likewise the writer reads the allow's cell and never its word or its mode, so once grants exist a
+   staged allow under a built cell would be written as a performed act. Latent in W2: no grant is passed (review 4296, call 2181).
 4. **No production caller** (section 5), so no door answers anything new at merge. No grant is passed by any door here: W2's door
    into the decider passes none.
 5. **The whole test project's type check** is killed by the test slice's memory cap on this box (exit 137); it was run narrowed to
    the changed test files and their imports, clean, and the server's own type check ran whole, clean.
 
-## 9. What a running box gains at merge, and the design rule
+## 9. Fix round 1 (review 4296, the coordinator's call 2181)
+
+- **The write's fault check, a row per shape arm** (F1). It is in `actAllowStoreCases`, in `server/test/actCases.ts`: "the write's
+  fault check refuses each malformed field bad-row with its word, and the allow stays fresh". Each row answers `bad-row` with its
+  arm's word as the detail, under a fresh allow, before any append, and the allow stays fresh. The rows:
+  - the programme: an empty slug with both ids null, a programme that is not an object, a negative id, a fractional id, and a
+    negative incarnation;
+  - every older arm: the actor, the operation key, the operation, the fence, the request id, the opens, the targets (a kind
+    outside the list, and not a list), the text (an empty authority, and a summary that is not a string), the widening and the
+    checks.
+  None was left. The plan set's P5 (the check dropped) and P6 (the programme arm alone dropped) are each killed by this table
+  (measured, 6 of 6 in the set).
+- **Known limit 3** names the unread word and mode of the allow.
+- **The first part's carry** (ticket `act-rows-settle-line-other-transitions`), in `actApplyCases`:
+  - A lane's and a boot pass's settle of a session's and an operator's row write the server's line on each transition: to
+    refused, to unknown, unknown then done, and unknown then refused. That is sixteen cases.
+  - The natural-key case of the write's apply asserts its detail: `act write apply disagrees with its plan (natural-key-taken)`.
+
+## 10. What a running box gains at merge, and the design rule
 
 Nothing at merge: no production caller writes an act row yet, so no answer of any door moves. The writer is ready for act journal
 A's first door. This piece adds no dependence on the coding harness: it is the product's own writer over the product's own decider,

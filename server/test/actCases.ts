@@ -285,16 +285,30 @@ export function actApplyCases(m: ActsStoreModule): Record<string, SuiteCase> {
   };
   /** Review 4218 F1, the other side of the same line: a row a session or the operator wrote, settled by the lane or the boot pass
    *  (`ACT_TRANSITIONS` lets both move `pending`), keeps its first line and writes the server's on the settle's. */
-  const serverSettleLine = async (actor: RecordedActor, by: 'lane' | 'boot'): Promise<void> => {
+  const serverSettleLine = async (actor: RecordedActor, by: 'lane' | 'boot', path: readonly ('done' | 'refused' | 'unknown')[] = ['done']): Promise<void> => {
     const db = storeDb();
     try {
       const j = doubleWith();
       expect(tx(db, () => m.writeActInTx(db, j, applyInput(actor, 7, 'pending'), STORE_AT))).toMatchObject({ ok: true, act: { id: 1 } });
-      expect(tx(db, () => m.settleActInTx(db, j, 1, 'done', by, STORE_AT + 1))).toMatchObject({ ok: true, act: { state: 'done' } });
-      expect(actLines(db)).toEqual([
-        { state: 'pending', actor: actor.subject, actorKind: actor.kind }, { state: 'done', actor: 'server', actorKind: 'server' }]);
+      path.forEach((to, i) => {
+        expect(tx(db, () => m.settleActInTx(db, j, 1, to, by, STORE_AT + 1 + i))).toMatchObject({ ok: true, act: { state: to } });
+      });
+      expect(actLines(db)).toEqual([{ state: 'pending', actor: actor.subject, actorKind: actor.kind },
+        ...path.map((state) => ({ state, actor: 'server', actorKind: 'server' }))]);
     } finally { db.close(); }
   };
+  // The first part's carry (ticket act-rows-settle-line-other-transitions): the same line on the other transitions a lane or the
+  // boot pass may make of a session's or an operator's row, to refused and to unknown, and on from unknown.
+  const OTHER_PATHS = [['refused'], ['unknown'], ['unknown', 'done'], ['unknown', 'refused']] as const;
+  const otherSettleLines: Record<string, SuiteCase> = {};
+  for (const [who, actorOf] of [['a session\'s', sessionActor], ['an operator\'s', async () => operatorActor()]] as const) {
+    for (const by of ['lane', 'boot'] as const) {
+      for (const path of OTHER_PATHS) {
+        otherSettleLines[`a ${by} settle of ${who} row ${path.join(' then ')} writes the server's line on each`] =
+          async () => { await serverSettleLine(await actorOf(), by, path); };
+      }
+    }
+  }
   return {
     'a door settle\'s line carries a session actor\'s own subject and kind': async () => { await doorSettleLine(await sessionActor()); },
     'a door settle\'s line carries an operator actor\'s own subject and kind': async () => { await doorSettleLine(operatorActor()); },
@@ -302,6 +316,7 @@ export function actApplyCases(m: ActsStoreModule): Record<string, SuiteCase> {
     'a boot settle of a session\'s row writes the server\'s line': async () => { await serverSettleLine(await sessionActor(), 'boot'); },
     'a lane settle of an operator\'s row writes the server\'s line': async () => { await serverSettleLine(operatorActor(), 'lane'); },
     'a boot settle of an operator\'s row writes the server\'s line': async () => { await serverSettleLine(operatorActor(), 'boot'); },
+    ...otherSettleLines,
     'the write\'s apply throws when the highest id moved between the append and the apply: journal-append, no row, no line': () => {
       const db = storeDb();
       try {
@@ -329,7 +344,7 @@ export function actApplyCases(m: ActsStoreModule): Record<string, SuiteCase> {
         // re-made plan refuses natural-key-taken and the apply must not insert row 2.
         const taken = doubleWith(() => { db.prepare("UPDATE overlord_acts SET state = 'done' WHERE id = 1").run(); });
         expect(tx(db, () => m.writeActInTx(db, taken, applyInput(serverActorOf('lane-a'), 9, 'done'), STORE_AT)))
-          .toMatchObject({ ok: false, error: 'journal-append' });
+          .toEqual({ ok: false, error: 'journal-append', detail: 'act write apply disagrees with its plan (natural-key-taken)' });
         expect(m.actById(db, 2)).toEqual({ kind: 'measured', value: 'absent' });
         expect(actLines(db)).toHaveLength(2);
       } finally { db.close(); }
@@ -447,6 +462,38 @@ export function actAllowStoreCases(m: ActsStoreModule): Record<string, SuiteCase
         effect: 'widen-scope' as const, widens: { programme: 'prog-b' } });
       expect(tx(db, () => m.writeActInTx(db, j, widen(8), STORE_AT)).ok).toBe(true);
       expect(tx(db, () => m.writeActInTx(db, j, widen(9), STORE_AT))).toMatchObject({ ok: false, error: 'act-ceiling', group: 'o3-effect' });
+    }),
+    // Review 4296 F1 (call 2181): the write's fault check, a row per shape arm, each refused bad-row with its arm's word as the
+    // detail, under a fresh allow, before any append; the allow stays fresh.
+    'the write\'s fault check refuses each malformed field bad-row with its word, and the allow stays fresh': run((db) => {
+      const j = gate();
+      const rowsOf: readonly (readonly [string, (w: ActWrite) => ActWrite])[] = [
+        ['programme', (w) => ({ ...w, programme: { slug: '', id: null, incarnation: null } })],
+        ['programme', (w) => ({ ...w, programme: 'prog-a' as never })],
+        ['programme', (w) => ({ ...w, programme: { slug: 'prog-a', id: -1, incarnation: 2 } })],
+        ['programme', (w) => ({ ...w, programme: { slug: 'prog-a', id: 1.5, incarnation: 2 } })],
+        ['programme', (w) => ({ ...w, programme: { slug: 'prog-a', id: 3, incarnation: -2 } })],
+        ['actor', (w) => ({ ...w, actor: { ...w.actor } })],
+        ['op.key', (w) => ({ ...w, op: { ...w.op, key: 'not-a-key' } })],
+        ['op', (w) => ({ ...w, op: { ...w.op, door: '' } })],
+        ['op', (w) => ({ ...w, op: { ...w.op, sessionId: '' } })],
+        ['fence', (w) => ({ ...w, fence: { ...w.fence, term: -1 } })],
+        ['requestId', (w) => ({ ...w, requestId: 1.5 })],
+        ['opens', (w) => ({ ...w, opens: -1 })],
+        ['targets', (w) => ({ ...w, targets: [{ kind: 'no-such-kind' as never, id: '7', revision: 0 }] })],
+        ['targets', (w) => ({ ...w, targets: 'request 7' as never })],
+        ['text', (w) => ({ ...w, authority: '' })],
+        ['text', (w) => ({ ...w, summary: 7 as never })],
+        ['widens', (w) => ({ ...w, widens: { programme: '' } })],
+        ['checks', (w) => ({ ...w, checks: 'none' as never })],
+      ];
+      for (const [word, bend] of rowsOf) {
+        const w = bend(applyInput(lane, 7, 'done'));
+        expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT)), word).toEqual({ ok: false, error: 'bad-row', detail: word });
+        expect(mayAct.mayActAllowState(w.allow), word).toBe('fresh');
+      }
+      expect(j.appends).toBe(0);
+      expect(rows(db)).toBe(0);
     }),
   };
 }
