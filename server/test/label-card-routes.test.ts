@@ -434,21 +434,23 @@ describe('the read\'s own unmeasured mappings for a ref, through the routes file
 });
 
 describe('the read\'s cap counts drawn cards only, and never reads a held-back card (review 4210, F1 and F2)', () => {
-  // Three skipped cards come first in the hand-over order (the oldest week): one whose record is absent, one whose record cannot
+  // Four skipped cards come first in the hand-over order (the oldest week): one whose record is absent, two whose records cannot
   // be read, and one whose ref kind has no reader. Then twelve drawable cards. Every skip word takes the same path in the route:
-  // the cap is asked before the card's record is read, and a skipped card is never pushed, so one case covers all three.
+  // the cap is asked before the card's record is read, and a skipped card is never pushed, so one case covers all three. The
+  // counts are uneven on purpose (the server half's known limit from review): with one of each, a route that swapped the
+  // record-absent and record-unreadable words stayed green.
   const passGate: AccountGate = () => ({ pass: true, actor: gateActorOf('Fixture browser', 'abcdef0123456789'), sessionIdHash: 'h' });
   const rb = DECISION_QUESTIONS['readback.omits'];
   const sw = DECISION_QUESTIONS['scope.widens'];
   const row = (id: number, week: string, q: typeof rb) => ({ id, week, row: q.id as DecisionRowId, revision: q.revision, stateHash: `s${id}`,
     recordId: 1000 + id, pickedAt: id, closedAt: null, closedBy: null, outcome: null });
-  const SKIPPED = [row(1, '2026-W47', rb), row(2, '2026-W47', rb), row(3, '2026-W47', sw)];
+  const SKIPPED = [row(1, '2026-W47', rb), row(2, '2026-W47', rb), row(3, '2026-W47', sw), row(4, '2026-W47', rb)];
   const DRAWABLE = Array.from({ length: 12 }, (_, i) => row(10 + i, '2026-W48', rb));
   const all = [...DRAWABLE, ...SKIPPED];   // the store's order is not the hand-over order
   function rig() {
     const record = vi.fn((recordId: number): ReturnType<LabelCardStore['record']> => {
       if (recordId === 1001) return 'absent';
-      if (recordId === 1002) return 'unreadable';
+      if (recordId === 1002 || recordId === 1004) return 'unreadable';
       if (recordId === 1003) return { refs: { cited: '903', goals: 'prog-a/pin/5' }, inline: null };
       const id = recordId - 1000;
       return { refs: { request: String(100 + id), readback: String(200 + id) }, inline: null };
@@ -470,10 +472,11 @@ describe('the read\'s cap counts drawn cards only, and never reads a held-back c
     return res.json() as LabelCardsAnswer;
   }
 
-  it('three skipped cards before twelve drawable ones: ten drawn, two held back, each skip counted once (F1)', async () => {
+  it('four skipped cards before twelve drawable ones: ten drawn, two held back, each skip counted under its own word (F1)', async () => {
     const body = await read(rig());
     expect(body.cards.map((c) => c.id)).toEqual(DRAWABLE.slice(0, 10).map((c) => c.id));
-    expect(body).toMatchObject({ open: 15, heldBack: 2, skipped: { absent: 1, unmeasured: 1, noReader: 1 } });
+    expect(body).toMatchObject({ open: 16, heldBack: 2 });
+    expect(body.skipped).toEqual({ absent: 1, unmeasured: 2, noReader: 1 });
   });
 
   it('the records read are exactly the skipped and the drawn cards\', and no text is read for a held-back card (F2)', async () => {
@@ -481,7 +484,7 @@ describe('the read\'s cap counts drawn cards only, and never reads a held-back c
     await read(r);
     const drawn = DRAWABLE.slice(0, 10).map((c) => c.id);
     const heldBack = DRAWABLE.slice(10).map((c) => c.id);
-    expect(r.record.mock.calls.map(([recordId]) => recordId - 1000).sort((a, b) => a - b)).toEqual([1, 2, 3, ...drawn]);
+    expect(r.record.mock.calls.map(([recordId]) => recordId - 1000).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, ...drawn]);
     expect(r.messageById.mock.calls.map(([id]) => id - 100).sort((a, b) => a - b)).toEqual(drawn);
     expect(r.mailOrigin.mock.calls.map(([id]) => id - 200).sort((a, b) => a - b)).toEqual(drawn);
     for (const id of heldBack) {
