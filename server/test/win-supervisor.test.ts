@@ -546,8 +546,16 @@ describe('transient units and the systemctl verbs ccd asks of them (account sign
     // synchronously, so the manager answered nothing meanwhile; past 5 s the shim's curl gives up and `is-active`
     // printed `inactive` for every unit, running or not. Read from the source: no synchronous child process in it.
     const src = readFileSync(SUPERVISOR, 'utf8');
-    const body = src.slice(src.indexOf('function killDescendantsExceptTmux('));
+    const at = src.indexOf('function killDescendantsExceptTmux(');
+    expect(at).toBeGreaterThan(0);
+    const body = src.slice(at);
     expect(body.slice(0, body.indexOf('\n}\n'))).not.toMatch(/\b(execFileSync|spawnSync|execSync)\b/);
+    // And the stop waits for it: released (a start queued behind it may run) only once the walk is done, and its bound
+    // never fires after the exit. Without that guard, the grace timer that `exit` leaves running fired during the walk
+    // and refused the restart queued behind the stop (measured: a 409 on `systemctl restart ccrc.service`).
+    const stop = src.slice(src.indexOf('\n  stop() {'), src.indexOf('return entry.ended;'));
+    expect(stop).toMatch(/const bound = \(\) => \{ if \(exited\) return;/);
+    expect(stop).toMatch(/c\.once\('exit', \(\) => \{ exited = true;[^\n]*killDescendantsExceptTmux\(c\.pid\)\.then\(\(\) => \{ ended\(\); done\(true\); \}\)/);
   });
 
   it('show-environment answers (a user manager is there), with the environment units get', () => {
