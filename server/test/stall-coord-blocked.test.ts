@@ -67,6 +67,7 @@ interface Over {
   worker?: StallWorker; mark?: TurnMarkRead; mail?: readonly StallMailRow[]; deliveries?: readonly StallDeliveryRow[];
   arming?: StallArming; role?: StallSessionInput['role']; child?: StallCoordBlockedInput['child'];
   runs?: readonly StallRunRow[]; liveStartedAt?: number | null; episode?: StallCoordEpisode | null;
+  held?: ReadonlySet<number>;
 }
 /** By default: a coordinator `busy` over a finished turn (the background-workflow case) since STRETCH_AT, holding one
  *  question from its run worker queued at MAIL_AT, which is the shape that must flag at rung 1. */
@@ -78,6 +79,7 @@ function input(over: Over = {}): StallCoordBlockedInput {
     mail: over.mail ?? [mailRow(501, MAIL_AT, WORKER, 'question', 67)],
     deliveries: over.deliveries ?? [delivery(901, 501)],
     notices: [], arming: over.arming ?? ALERT, coordinationPaused: false,
+    ...(over.held === undefined ? {} : { heldDeliveryIds: over.held }),
   };
   return { session, child: over.child ?? { kind: 'none' }, runs: over.runs ?? [runRow()], episode: over.episode ?? null };
 }
@@ -213,6 +215,18 @@ describe('coord-blocked: what counts as held', () => {
       expect(verdict(input({ deliveries: [delivery(901, 501, { state, deliveredAt: MAIL_AT + MIN })] })), state).toEqual(NONE);
     }
     expect(verdict(input({ deliveries: [delivery(901, 501, { toId: PEER })] }))).toEqual(NONE);
+  });
+  it('a delivery the fixed-line table holds until acked (a report to the Overlord) is never held mail; the mail beside it still is (request ids A, review 4216 F3)', () => {
+    // the one held delivery alone: no flag, though the same row without the hold flags at rung 1
+    expect(verdict(input({ held: new Set([901]) }))).toEqual(NONE);
+    expect(verdict(input({ held: new Set() }))).toEqual(fire(MAIL_AT));
+    // an older held report beside a younger ordinary mail: the episode opens at the ordinary mail, never the report
+    const two: Over = {
+      mail: [mailRow(500, NOW - 5 * H, PEER), mailRow(501, MAIL_AT, WORKER, 'question', 67)],
+      deliveries: [delivery(900, 500), delivery(901, 501)],
+    };
+    expect(verdict(input({ ...two, held: new Set([900]) }))).toEqual(fire(MAIL_AT));
+    expect(verdict(input(two))).not.toEqual(fire(MAIL_AT));
   });
 });
 

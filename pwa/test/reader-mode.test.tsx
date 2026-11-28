@@ -46,8 +46,8 @@ vi.mock('../src/docs/ReaderFrame', async (importOriginal) => {
     const [sheet, setSheet] = useState(false);
     useEffect(() => {
       setFrame?.({
-        ready: true, planned: 'off', focus: () => undefined, setReading: () => undefined, command: () => undefined,
-        title: 'a.md', progress: { read: () => 0, subscribe: () => () => undefined },
+        ready: true, layout: 'default', live: 'default', planned: 'off', focus: () => undefined, setReading: () => undefined,
+        command: () => undefined, title: 'a.md', progress: { read: () => 0, subscribe: () => () => undefined },
       });
       return () => setFrame?.(null);
     }, [setFrame]);
@@ -174,8 +174,8 @@ interface FakeFrame extends ReaderModeFrame {
 
 function fakeFrame(ready = true): FakeFrame {
   return {
-    ready, planned: 'off', focus: vi.fn<() => void>(), setReading: vi.fn<ReaderModeFrame['setReading']>(), command: () => undefined,
-    title: 'a.md', progress: { read: () => 0, subscribe: () => () => undefined },
+    ready, layout: 'default', live: 'default', planned: 'off', focus: vi.fn<() => void>(), setReading: vi.fn<ReaderModeFrame['setReading']>(),
+    command: () => undefined, title: 'a.md', progress: { read: () => 0, subscribe: () => () => undefined },
   };
 }
 
@@ -398,6 +398,29 @@ describe('reader mode: the fill, the request and the exits (X6 XR1.2)', () => {
     expect(live.getAttribute('aria-live')).toBe('polite');
     expect(reading().contains(live)).toBe(true);
     expect(live.textContent).toBe(READER_MODE_TEXT.live);
+  });
+
+  it('reader mode: a frame that refuses the reading ends reader mode by its deferred exit, and no entry announcement is left (review 4233 F2, and the review of its fix round)', async () => {
+    // The body's backstop (`ReaderFrame`'s `setReading`) refuses a reading for a frame in a layout the rule refuses, and says so by the
+    // operator's own exit, deferred to a microtask: it is called from inside the entry's step, whose answer is stored before its acts.
+    // The fake frame refuses the same way: it sends nothing and defers `frameExit`. The entry's `announce` comes after `start-reading`,
+    // so its own microtask is queued after the exit's and must not speak for a reader mode that has ended.
+    installFullScreen();
+    const places = fakePlaces();
+    const frame = fakeFrame();
+    frame.setReading.mockImplementation((mode) => { if (mode !== 'off') queueMicrotask(() => { latest.frameExit(); }); });
+    render(<Harness frame={frame} places={places} />);
+    const nodes = [screen.getByTestId('console-head'), screen.getByTestId('console-nav')];
+    act(() => { latest.enter('button'); });
+    expect(frame.setReading, 'CONTROL: the entry asked the frame to read').toHaveBeenCalledTimes(1);
+    expect(latestControls.on(), 'CONTROL: the entry stands until the deferred exit runs').toBe(true);
+    for (const n of nodes) expect(n.hasAttribute('inert'), 'CONTROL: the console is hidden while on').toBe(true);
+    await flush();
+    await flush();
+    expect(latestControls.on(), 'the controller still says on').toBe(false);
+    expect(latest.state.on, 'React still says on').toBe(false);
+    for (const n of nodes) expect(n.hasAttribute('inert'), 'the console was not shown again').toBe(false);
+    expect(document.querySelector('.docs-reading-live')?.textContent, 'the entry was announced for a reader mode that had ended').toBe('');
   });
 });
 

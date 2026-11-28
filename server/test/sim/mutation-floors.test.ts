@@ -80,7 +80,9 @@ import { PROGRAMME_HEALTH_MUTANT_SETS } from './programmeHealthSets.js';
 import { WITNESS_MUTANT_SETS } from './witnessSets.js';
 import { ISOLATION_MUTANT_SETS } from './isolationSets.js';
 import { CHAT_MUTANT_SETS } from './chatSets.js';
+import { REPLY_MUTANT_SETS } from './replySets.js';
 import { REQUEST_MUTANT_SETS } from './requestSets.js';
+import { REQUEST_ID_MUTANT_SETS } from './requestIdSets.js';
 import { ACT_ROWS_MUTANT_SETS } from './overlordActsSets.js';
 import { NEXT_STEP_MUTANT_SETS } from './nextStepSets.js';
 import { SPEND_MUTANT_SETS } from './spendSets.js';
@@ -327,9 +329,11 @@ const MUTANT_SETS: Record<string, MutantSet<never>> = {
   ...WITNESS_MUTANT_SETS,
   ...ISOLATION_MUTANT_SETS,
   ...CHAT_MUTANT_SETS,
+  ...REPLY_MUTANT_SETS,
   ...ACCOUNT_LOAD_MUTANT_SETS,
   ...LABEL_QUEUE_MUTANT_SETS,
   ...REQUEST_MUTANT_SETS,
+  ...REQUEST_ID_MUTANT_SETS,
   ...ACT_ROWS_MUTANT_SETS,
   ...NEXT_STEP_MUTANT_SETS,
   ...SPEND_MUTANT_SETS,
