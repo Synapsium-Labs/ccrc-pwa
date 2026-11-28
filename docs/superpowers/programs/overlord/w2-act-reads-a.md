@@ -36,7 +36,7 @@ The plan measured `main` at `1834eb8cd` (2026-11-16). Measured on `main` at `3ee
 - **`run-record-field-beside-its-view-type`**: `shared/api.ts` stands at its cap, so the run record's `overlordCalls?` is a
   type of its own beside `OverlordCallView`, joined to `RunRecordAnswer` where the console reads it.
 - **`run-record-answers-on-the-console-arm`**: the run record (`GET /api/runs/:id/record`) answers the box token too, so the
-  Overlord's answers ride it on the console's arm only: the handler asks `actReadArm`, and a token caller hands `callsFor`
+  Overlord's answers ride it on the console's arm only: its `onRequest` asks `actReadArm` once, and a token caller hands `callsFor`
   `withheld`, which leaves the field absent. The plan's AR9 keeps the goals read off `callsFor` for this reason; the run page is
   the same case, and a security read of the move found it.
 - **`withheld-beside-unmeasured`**: `callsFor` takes `unmeasured` (the act read failed) and `withheld` (the caller's arm carries
@@ -152,6 +152,32 @@ request store's; the call record's (`coord-calls`, `coord-calls-store`, `coord-c
 `dtbd`, `docs-grammar`, `topology-clean`, `deviation-refs` after a fetch of `main`). Both server type checks: `tsconfig.json`
 whole, clean; the tests project whole was killed by the test slice's memory cap (exit 137), so it ran narrowed to the changed
 test files, clean. The console's type check, clean.
+
+## 8. Fix round 1 (the first push's own fast run)
+
+The first push (`a7d97eb1d7`) redded three server tests, all of this piece's making, in census suites the first proof had not
+run: `coord-token` (a second ask of the token in the run record's handler, 20 call sites to 21), `mail-routes` (the outcome
+writer's word `not-settled` declared nowhere) and `sequence-stamp-census` (the act table's entry lacked the two column writers).
+The cause in one line: the proof ran the censuses the plan named, not every suite that reads coordination source for words or
+counts. What changed:
+- **The run record measures the credential once.** Its `onRequest` asks the token once, gates as before, and records
+  `actReadArm`'s answer for the handler (a `WeakMap` local to the registration), so there is one measured credential and one pure
+  decision, and the call-site count stays 20.
+- **The outcome writer's answers are declared** in L0 (`ACT_OUTCOME_SET_MAP`), admitted by `isActKebab` with the outcome words,
+  and `ActOutcomeSet` derives from the list.
+- **The stamp census** lists `setActOutcomeInTx` and `markActSeen` as writers that change no state word.
+- **A defect found while making the ask one** (slug `unconfigured-token-lets-the-session-decide`): `checkMailToken` answers
+  `unconfigured` on a server given no box token whatever the header, and `actReadArm` read that as `unauthenticated`, so a dark
+  box with no box token refused the console's arm. `unconfigured` now lets the session decide, as with no header; only `bad`
+  refuses. A route case pins it (red on the old decider, green on the new), and the decider's mutant set re-measured: 8 of 8.
+- The fixtures' operator-like sentence names no person.
+
+Run alone before the second push, the whole census family: `mail-routes`, `coord-token`, `sequence-stamp-census`,
+`consolidation-census`, `consolidation-path-guard`, `box-token-census`, `auth-gate`, `row-revisions`, `overlord-doors-census`,
+`overlord-gate-census`, `overlord-other-lanes-census`, `approval-census`, `registry-refused-census`, `workspace-refusal-census`,
+`run-binding-census`, `run-session-census`, `landing-entry-census`, `watcher-quiet-census`, every census directory
+(`census-kernel`, `census-w2` to `census-w5`, `census-w7`, `census-w8`), `rings/`, `single-definition/`, `growth-check`,
+`growth-caps`, the floors, and this piece's own suites; all green but the floors' two `mood.ts` sets below.
 
 `mutation-floors`: every set of this piece is killed whole; the suite's two `pwa/src/face/mood.ts` sets fail their baseline on
 the test box with `Cannot find package '@ccrc/ui'` (the box's checkout resolves no design-system package), which this change
