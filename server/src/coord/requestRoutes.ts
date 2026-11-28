@@ -270,7 +270,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: RequestRoutesD
       ? requestById(coord.db, dependsOn.id) !== 'absent' : coord.programmeLifecycleRow(dependsOn.slug) !== null));
     if (!known) return { ok: false, word: 'reference-unknown', extra: { detail: `${node} names no request or programme` } };
     const cycle = dependencyCycle(measured(() => dependencyEdges(coord.db)), id, owner, node);
-    if (cycle.kind === 'cycle') return { ok: false, word: 'dependency-cycle', extra: { detail: 'the dependency would close a cycle', path: cycle.path } };
+    // The answer names no path: a cycle can run through other programmes' requests, and a door never says what another programme
+    // holds (H23), so the caller learns only that its dependency would close one (slug `cycle-answer-names-no-path`).
+    if (cycle.kind === 'cycle') return { ok: false, word: 'dependency-cycle', extra: { detail: 'the dependency would close a cycle' } };
     const m = ownerMove(coord, { id, move: 'block', actorId: by, at: now, expectRevision: null, reason: null, promiseAt: null,
       set: { dependsOn: node } });
     if (!m.ok) return m.answer;

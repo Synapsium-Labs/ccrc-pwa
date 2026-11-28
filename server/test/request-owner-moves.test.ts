@@ -195,13 +195,13 @@ describe('blocked (RD10, RD11)', () => {
     expect(answerOf(res)).toMatchObject({ error: 'bad-request', detail: 'depends-on' });
   });
 
-  it('refuses a request waiting on itself 409 dependency-cycle with the path, writing nothing', async () => {
+  it('refuses a request waiting on itself 409 dependency-cycle, naming no path, writing nothing', async () => {
     const rig = await rigged();
     const { r1 } = pair(rig);
     const before = snapshot(rig, r1);
     const res = await call(rig, 'blocked', r1, BLOCK(`request:${r1}`));
     expect(res.statusCode).toBe(409);
-    expect(answerOf(res)).toMatchObject({ ok: false, error: 'dependency-cycle', detail: 'the dependency would close a cycle', path: [`request:${r1}`, `request:${r1}`] });
+    expect(answerOf(res)).toEqual({ ok: false, error: 'dependency-cycle', detail: 'the dependency would close a cycle' });
     expect(snapshot(rig, r1)).toEqual(before);
   });
 
@@ -211,7 +211,7 @@ describe('blocked (RD10, RD11)', () => {
     const before = snapshot(rig, r1);
     const res = await call(rig, 'blocked', r1, BLOCK('programme:prog-a'));
     expect(res.statusCode).toBe(409);
-    expect(answerOf(res)).toMatchObject({ error: 'dependency-cycle', path: [`request:${r1}`, 'programme:prog-a', `request:${r1}`] });
+    expect(answerOf(res)).toEqual({ ok: false, error: 'dependency-cycle', detail: 'the dependency would close a cycle' });
     expect(snapshot(rig, r1)).toEqual(before);
   });
 
@@ -222,7 +222,7 @@ describe('blocked (RD10, RD11)', () => {
     const before = snapshot(rig, r1);
     const res = await call(rig, 'blocked', r1, BLOCK(`request:${r2}`));
     expect(res.statusCode).toBe(409);
-    expect(answerOf(res)).toMatchObject({ error: 'dependency-cycle', path: [`request:${r1}`, `request:${r2}`, `request:${r1}`] });
+    expect(answerOf(res)).toEqual({ ok: false, error: 'dependency-cycle', detail: 'the dependency would close a cycle' });
     expect(snapshot(rig, r1)).toEqual(before);
   });
 
@@ -233,8 +233,9 @@ describe('blocked (RD10, RD11)', () => {
     const before = snapshot(rig, r1);
     const res = await call(rig, 'blocked', r1, BLOCK('programme:prog-b'));
     expect(res.statusCode).toBe(409);
-    expect(answerOf(res)).toMatchObject({ error: 'dependency-cycle' });
-    expect(answerOf(res).path).toEqual([`request:${r1}`, 'programme:prog-b', `request:${r2}`, `request:${r1}`]);
+    // The cycle runs through another programme's request, and the answer names neither it nor its programme (H23).
+    expect(answerOf(res)).toEqual({ ok: false, error: 'dependency-cycle', detail: 'the dependency would close a cycle' });
+    expect(res.body).not.toContain(`request:${r2}`);
     expect(snapshot(rig, r1)).toEqual(before);
   });
 
@@ -246,8 +247,7 @@ describe('blocked (RD10, RD11)', () => {
     const before = snapshot(rig, r1);
     const res = await call(rig, 'blocked', r1, BLOCK(`request:${r2}`));
     expect(res.statusCode).toBe(409);
-    expect(answerOf(res)).toMatchObject({ ok: false, error: 'dependency-cycle' });
-    expect(answerOf(res).path).toEqual([`request:${r1}`, `request:${r2}`, 'programme:prog-a', `request:${r1}`]);
+    expect(answerOf(res)).toEqual({ ok: false, error: 'dependency-cycle', detail: 'the dependency would close a cycle' });
     expect(snapshot(rig, r1)).toEqual(before);
     expect(rowOf(rig, r1).state).toBe('in-progress');
   });
