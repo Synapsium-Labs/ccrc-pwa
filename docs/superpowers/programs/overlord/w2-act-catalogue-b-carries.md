@@ -33,6 +33,15 @@ the F-D fix lives in the decider alone.
 | M-5 | A null at an object-valued fact threw | The first option: the decider answers `unmeasured` (step `effect-ceiling`, `covers`, `isolation` or `evidence`, by where the fact is read), with cases. The facts bag itself is not a fact: the wrapper builds it field by field |
 | Words | The wrapper header's "covers every form" and "any act under an armed cell"; `shown`'s comment on a Symbol; D16's id | The header says what the census sees and what it does not, and that the armed rows reach the arming step only with an effect; `shown`'s comment says `String` renders a Symbol, it does not replace it; D16 is named for what it does (a moved command reads as unread, not as no) |
 
+Added by the coordinator's call 2084, for act rows part three (run 4249): one exported pure read,
+`mayActAllowState(v: unknown): MayActAllowState`, answering exactly one of `fresh` (minted here and not spent), `spent` (minted
+here and spent) or `forged` (anything else: a frozen clone, a spread or parsed copy, a literal, a value that is not an object).
+It changes neither registry; its words are a closed map in the decider's file (`MAY_ACT_ALLOW_STATES`), and `isMayActAllow` is
+derived from it (`fresh`), so there is one definition; `spendMayActAllow`'s answer is unchanged. No census lists the decider's
+exports: the importer census governs it per name, so an importer takes it only through its own `MAY_ACT_IMPORTERS` row (a
+control holds that). Cases: one per word, spent stays spent, forged never becomes fresh, reading changes nothing; mutants D101 to
+D103 (each arm), D104 and D105 (the check derived from something else), D61 and D62 rewritten on the read.
+
 The review found three more holes in the same family while reading the decider whole: a cover fact of a kind this build does
 not know, an id that is not a number, and the facts an allow binds (the target, the key and the generation) were not held to
 their types. All three are held now (below).
@@ -146,12 +155,13 @@ Measured with the in-tree runner (`server/test/sim/mutation-floors.test.ts`, the
 
 | Set | Before (main) | After |
 |---|---|---|
-| `server/src/coord/overlordMayAct.ts#overlordMayAct` | 77 of 77 | 99 of 99 (D79 to D100 new; D13, D24, D54 and D55 rewritten on the new text; D16 renamed) |
+| `server/src/coord/overlordMayAct.ts#overlordMayAct` | 77 of 77 | 104 of 104 (D79 to D105 new; D13, D24, D54, D55, D61 and D62 rewritten on the new text; D16 renamed) |
 | `server/src/coord/overlordMayAct.ts#grantCovers` | 23 of 23 | 39 of 39 (G24 to G39 new; G5, G6, G7, G9, G10, G13 and G15 rewritten on the new text) |
 | `server/src/coord/overlordMayActW2.ts#mayActW2` | 11 of 11 | 11 of 11 (unchanged: the header's words only) |
 
 Measured equivalent and left out: a guard that the target is an object before its programme is read (`programmeOf` reads a
-non-object target as an unread programme already, so the guard was removed instead).
+non-object target as an unread programme already, so the guard was removed instead); and the allow read's test that a value is
+an object, which the type checker needs before the registry is asked, while the registry itself answers no for a primitive.
 
 ## Known limits
 

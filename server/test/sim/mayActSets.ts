@@ -905,6 +905,43 @@ function namedCases(m: MayActModule): Record<string, SuiteCase> {
       expect(m.spendMayActAllow({ ...b.allow } as typeof b.allow)).toBe(false);
       expect(m.isMayActAllow(b.allow)).toBe(true);
     },
+    // ---- the allow's three states (act rows part three, call 2084): one read, which changes neither registry
+    'mayActAllowState answers fresh for an allow minted here and not spent, and reading it changes nothing': () => {
+      const a = go(m, 'rekick-coordinator', null);
+      if (a.kind !== 'allowed') throw new Error('expected an allow');
+      for (let i = 0; i < 3; i += 1) expect(m.mayActAllowState(a.allow)).toBe('fresh');
+      expect(m.isMayActAllow(a.allow)).toBe(true);
+      expect(m.spendMayActAllow(a.allow)).toBe(true);
+    },
+    'mayActAllowState answers spent once spent, and spent stays spent': () => {
+      const a = go(m, 'rekick-coordinator', null);
+      if (a.kind !== 'allowed') throw new Error('expected an allow');
+      expect(m.spendMayActAllow(a.allow)).toBe(true);
+      expect(m.mayActAllowState(a.allow)).toBe('spent');
+      expect(m.spendMayActAllow(a.allow)).toBe(false);
+      expect(m.mayActAllowState(a.allow)).toBe('spent');
+      expect(m.isMayActAllow(a.allow)).toBe(false);
+    },
+    'mayActAllowState answers forged for a frozen clone, a spread copy, a parsed copy and a value that is not an object, and forged never becomes fresh': () => {
+      const a = go(m, 'rekick-coordinator', null);
+      if (a.kind !== 'allowed') throw new Error('expected an allow');
+      const clone = Object.freeze({ ...a.allow });
+      const copies: readonly unknown[] = [clone, { ...a.allow }, JSON.parse(JSON.stringify(a.allow)), null, undefined, 7, 'fresh', {}];
+      for (const v of copies) expect(m.mayActAllowState(v), String(v)).toBe('forged');
+      expect(m.spendMayActAllow(clone as typeof a.allow)).toBe(false);
+      expect(m.mayActAllowState(clone)).toBe('forged');
+      expect(m.isMayActAllow(clone)).toBe(false);
+      // The original is untouched by every read of its copies.
+      expect(m.mayActAllowState(a.allow)).toBe('fresh');
+    },
+    'the allow\'s three words are exactly fresh, spent and forged, and isMayActAllow is mayActAllowState read as fresh': () => {
+      expect(m.MAY_ACT_ALLOW_STATES).toEqual(['fresh', 'spent', 'forged']);
+      const a = go(m, 'rekick-coordinator', null);
+      if (a.kind !== 'allowed') throw new Error('expected an allow');
+      for (const v of [a.allow, { ...a.allow }, null]) expect(m.isMayActAllow(v), String(v)).toBe(m.mayActAllowState(v) === 'fresh');
+      m.spendMayActAllow(a.allow);
+      expect(m.isMayActAllow(a.allow)).toBe(m.mayActAllowState(a.allow) === 'fresh');
+    },
     // ---- the grant path
     'a grant that covers, evidence enough, a clear blind check and an operator caller is allow-by-grant': () => {
       isAllowed(go(m, 'approve-spec', null, GRANT_FACTS, [grant('approve-spec')]), 'allow-by-grant', 'act', 'grant:21', 'by-grant');
@@ -1393,8 +1430,14 @@ export const MAY_ACT_SET: MutantSet<MayActModule> = {
     { id: 'D58 the authority not frozen', old: 'authority: Object.freeze({ ...f.authority })', new: 'authority: { ...f.authority }' },
     { id: 'D59 the target not frozen', old: 'target: Object.freeze({ ...f.target })', new: 'target: { ...f.target }' },
     { id: 'D60 minted outside the registry', old: '  mintedAllows.add(allow);\n', new: '' },
-    { id: 'D61 a spent allow still reads as one', old: ' && mintedAllows.has(v) && !spentAllows.has(v);', new: ' && mintedAllows.has(v);' },
-    { id: 'D62 any object reads as an allow', old: ' && mintedAllows.has(v) && !spentAllows.has(v);', new: ' && !spentAllows.has(v);' },
+    { id: 'D61 a spent allow still reads as one', old: "return spentAllows.has(v) ? 'spent' : 'fresh';", new: "return 'fresh';" },
+    { id: 'D62 any object reads as an allow', old: " || !mintedAllows.has(v)) return 'forged';", new: ") return 'forged';" },
+    // the allow's three-way read (act rows part three, call 2084): each arm, and the check derived from it
+    { id: 'D101 the forged arm answers fresh (call 2084)', old: "!mintedAllows.has(v)) return 'forged';", new: "!mintedAllows.has(v)) return 'fresh';" },
+    { id: 'D102 the spent arm answers forged (call 2084)', old: "? 'spent' : 'fresh';", new: "? 'forged' : 'fresh';" },
+    { id: 'D103 the fresh arm answers spent (call 2084)', old: "? 'spent' : 'fresh';", new: "? 'spent' : 'spent';" },
+    { id: 'D104 the run-time check derived from the registries, not the read (call 2084)', old: "  return mayActAllowState(v) === 'fresh';", new: '  return typeof v === \'object\' && v !== null && mintedAllows.has(v);' },
+    { id: 'D105 the run-time check reads every minted allow as fresh (call 2084)', old: "mayActAllowState(v) === 'fresh'", new: "mayActAllowState(v) !== 'forged'" },
     { id: 'D63 an allow spent twice', old: '  if (!mintedAllows.has(a) || spentAllows.has(a)) return false;', new: '  if (!mintedAllows.has(a)) return false;' },
     { id: 'D64 a forgery spent', old: '  if (!mintedAllows.has(a) || spentAllows.has(a)) return false;', new: '  if (spentAllows.has(a)) return false;' },
     // review 4231 F-A: each of the four other entry booleans read as truthy

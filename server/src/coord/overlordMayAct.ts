@@ -187,9 +187,26 @@ function mintMayActAllow(f: AllowFields): MayActAllow {
   return allow;
 }
 
-/** Run time: true only for an allow `overlordMayAct` minted and nobody has spent. */
+/** What a value is as an allow (act rows part three, call 2084): its three words, each with what it says. */
+const MAY_ACT_ALLOW_STATE_MAP = {
+  fresh: 'minted here and not spent',
+  spent: 'minted here and spent',
+  forged: 'not minted here: a clone, a copy, a literal or a value that is not an object',
+} as const;
+export type MayActAllowState = keyof typeof MAY_ACT_ALLOW_STATE_MAP;
+export const MAY_ACT_ALLOW_STATES = Object.keys(MAY_ACT_ALLOW_STATE_MAP) as MayActAllowState[];
+
+/** Run time: what any value is as an allow, in one read that changes neither registry. `fresh` is an allow `overlordMayAct`
+ *  minted and nobody has spent, `spent` one it minted that was spent, and `forged` anything else, so act rows A's writer can tell
+ *  a spent allow from a forged one. */
+export function mayActAllowState(v: unknown): MayActAllowState {
+  if (typeof v !== 'object' || v === null || !mintedAllows.has(v)) return 'forged';
+  return spentAllows.has(v) ? 'spent' : 'fresh';
+}
+
+/** Run time: true only for an allow `overlordMayAct` minted and nobody has spent, derived from the three-way read. */
 export function isMayActAllow(v: unknown): v is MayActAllow {
-  return typeof v === 'object' && v !== null && mintedAllows.has(v) && !spentAllows.has(v);
+  return mayActAllowState(v) === 'fresh';
 }
 
 /** Act rows A's writer spends an allow once; a second spend, or an allow this module did not mint, answers `false`. */

@@ -304,6 +304,11 @@ describe('overlordMayAct has one door (the coordinator\'s items 3 and 4)', () =>
     expect(importerProblems(P, parseSource("import type { MayActAllow } from './overlordMayAct.js';", 'p.ts').imports).problems).toEqual([]);
     expect(importerProblems(P, parseSource("import { isMayActAllow } from './overlordMayAct.js';", 'p.ts').imports).problems)
       .toEqual([`${P} imports isMayActAllow from the decider; its row allows [MayActAllow]`]);
+    // The allow's three-way read is governed the same way: an importer takes it only through its own row (call 2084).
+    expect(importerProblems(P, parseSource("import { mayActAllowState } from './overlordMayAct.js';", 'p.ts').imports).problems)
+      .toEqual([`${P} imports mayActAllowState from the decider; its row allows [MayActAllow]`]);
+    expect(importerProblems('server/src/coord/planted.ts', parseSource("import { mayActAllowState } from './overlordMayAct.js';", 'p.ts').imports).problems)
+      .toEqual(['server/src/coord/planted.ts imports mayActAllowState from the decider and has no MAY_ACT_IMPORTERS row']);
   });
 });
 
