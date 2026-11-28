@@ -63,10 +63,21 @@ Each is a departure from the plan's text, by slug.
   the follow-up lists the skipped inputs". The decider lists, in reading order, each unmeasured owner input it reached before
   the matching row (first match: a row after the match is never read), each input once. `skipped` is typed as the three input
   names, not `string`.
-- **`an-open-run-that-never-acted-is-quiet`.** Row 11's "its newest act is older than the state's interval" for a run with no
-  act at all: quiet. The interval is the state's own (`nextFollowUpAt`), strictly older.
-- **`news-never-pulls-the-clock-in`.** FU6 says movement pushes the clock "if that is later"; it says news pushes it, without
-  the clause. Both push only: a read-back's promise further out than news plus a day stands.
+- **`an-open-run-that-never-acted-is-quiet`.** Row 11 reads "a linked run is open and its newest act is older than the state's
+  interval", and the store's act rule answers null for a run with no act (`lastActReader`: "or null when there is none"). A
+  run with no act has done nothing inside any window, so the decider reads it as quiet. Reading it as active would let a run
+  opened and never touched hide the specific reason behind `no-news`. Either way only the reason changes, never the action's
+  kind (row 13 is a follow-up too), so the first property of §4 holds. One limit, measured on `main`: opening a run writes no
+  `run_events` row (the insert in `CoordStore`'s open path writes none), so a run opened a minute ago also has no act. So in
+  stage 2 the gatherer passes a run's newest act, or its `openedAt` when it has none. That gives the plan's reading, "older
+  than the interval" measured from the run's start, and the decider's null arm is left as the closed direction for totality
+  only. The interval is the state's own (`nextFollowUpAt`), and older means strictly older.
+- **`news-never-pulls-the-clock-in`.** FU6 says news pushes the clock to `nextFollowUpAt(state, news)` and does not repeat
+  movement's "if that is later". But "pushed" already names a move later, and Task 2's own case list says the clock is
+  pushed, "never pulls it in". FU5 says "the read-back's promise still sets the first clock of `in-progress`". Table 11.5b
+  gives that promise up to seven days, so news on day one that pulled the clock to day two would bring a follow-up five days
+  before the date the owner promised. §5.4 says news "resets" the clock, which is meant to buy the owner time, not to bring
+  the next nudge nearer. The two-news limit also only makes sense if each news can add time and never take it away.
 - **`news-reset-limit-is-the-deciders`.** §5.4's "at most twice" is a constant of the decider (`NEWS_RESET_LIMIT`, 2), not a
   sixth L0 constant: no operator setting or other reader names it.
 - **`spread-filters-the-rows-due-at-boot`.** `spreadAfterBoot` itself keeps only the rows due at or before the boot, so the
