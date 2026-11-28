@@ -455,7 +455,7 @@ describe('the scanner is looking at something', () => {
     // 31 since programme lifecycle W3: `POST /api/programmes/decisions`, the backfill door, session-gated and NOT EXEMPT, no
     // box token; its apply takes the step-up, and it reads its body first, so a bodiless request answers the same dark or
     // signed in and it is not in FLAG_AWARE.
-    // 32 since overlaps B (Overlord W2): `POST /api/programme-pairs/:key/rule`, the operator's ruling of a goal-conflict pair,
+    // 32 since overlaps B (Overlord W2): `POST /api/programme-pairs/rule`, the operator's ruling of a goal-conflict pair,
     // the same registration, session-gated and NOT EXEMPT, no box token; like the rank door it works dark (`flag-off`) and
     // reads its body before any gate, so it is not in FLAG_AWARE.
     expect(scanRoutes('coord/ledgersRoutes.ts').length).toBe(32);
@@ -871,7 +871,7 @@ describe('the scanner is looking at something', () => {
     // 347 with the label card doors (Overlord W2 label queue), `GET /api/labels` and `POST /api/labels/:id`, in
     // `coord/labelCardRoutes.ts`, a routes file of its own: session-gated and NOT EXEMPT, behind the account gate, no box token.
     // The HTTP half 342 -> 344, the gated count 222 -> 224 (344 - 120), the exempt-HTTP count stays 120.
-    // 348 with overlaps B's ruling door (Overlord W2), `POST /api/programme-pairs/:key/rule` in `coord/ledgersRoutes.ts`,
+    // 348 with overlaps B's ruling door (Overlord W2), `POST /api/programme-pairs/rule` in `coord/ledgersRoutes.ts`,
     // session-gated and NOT EXEMPT, no box token: the HTTP half 344 -> 345, the gated count 224 -> 225 (345 - 120), the
     // exempt-HTTP count stays 120.
     expect(scanRoutes('coord/overlordBoardRoutes.ts').length).toBe(1);

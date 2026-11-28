@@ -819,7 +819,8 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
   const pairsView = (coord: CoordStore, now: number): PortfolioPairsWire => {
     const s = coord.standingPairs();
     const opened = coord.pairsOpenedSince(pairRateSince(now));
-    return { pairs: s.ok ? pairsForOperator(s.rows).map(standingPairWire) : 'unreadable', pairRate: opened.ok ? pairRateOf(opened.rows, now) : 'unreadable' };
+    return { pairs: s.ok ? pairsForOperator(s.rows).map(standingPairWire) : 'unreadable', pairRate: opened.ok ? pairRateOf(opened.rows, now) : 'unreadable',
+      pairsUnreadable: s.ok ? s.unreadable.length : 'unreadable' };
   };
   app.get('/api/portfolio', (_req, reply) => {
     const coord = deps.coord;
@@ -852,13 +853,15 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
   // A ruling only lifts a hold, so the door calls no account gate, takes no step-up and works while sign-in is dark,
   // recording `flag-off` then (slug ruling-door-works-dark); armed, the session's device actor. It decides nothing: the pair
   // as read goes through `overlaps.ts#pairRulingVerdict`, then the one writer `rulePair`, which stamps the goals ruled on in
-  // the ruling's own transaction. It awaits nothing between its read and its write.
-  app.post('/api/programme-pairs/:key/rule', (req, reply) => {
+  // the ruling's own transaction. It awaits nothing between its read and its write. The pair key rides the body, not the
+  // path: a key is up to 127 characters (two 56-character slugs), and Fastify's default `maxParamLength` of 100 answers 414
+  // to a longer path parameter before any handler runs (review 4287 F3).
+  app.post('/api/programme-pairs/rule', (req, reply) => {
     const coord = deps.coord;
     if (!coord) return refuseRoute(reply, 'not-configured');
     const actor = consoleSubject(deps.identity.console(deps.authEnabled, deps.authEnabled ? deps.sessionAuth(req).device : null));
     if (actor === null) return refuseRoute(reply, 'internal', { detail: 'the console answer was not the identity port\'s' });
-    const parsed = parseRulePairBody((req.params as { key: string }).key, req.body);
+    const parsed = parseRulePairBody(req.body);
     if (!parsed.ok) return bad(reply, parsed.detail);
     const standing = coord.standingPairs();
     const newest = coord.newestEpisodes();
@@ -868,6 +871,9 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     if (!v.ok && v.why === 'changed') {
       return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.pairChanged, { episode: v.standing, detail: v.standing === null
         ? `no episode of ${parsed.key} stands any more` : `episode ${v.standing} of ${parsed.key} stands now: read it again` });
+    }
+    if (!v.ok && v.why === 'unreadable') {
+      return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.pairUnreadable, { detail: `${parsed.key} is stored, but this server cannot read its row` });
     }
     if (!v.ok) return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.pairNotRulable, { detail: `${parsed.key} is not a goal conflict this server can rule` });
     let previous: ReturnType<CoordStore['rulePair']>;

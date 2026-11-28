@@ -2,7 +2,10 @@
 // `goalsConflictAsks`, `pairRulingVerdict`, `pairsForOperator`, `pairRateOf` and `pairOperatorAnswer`, each over
 // hand-built facts. `overlaps-b-deciders.test.ts` runs them against the real module and the mutant sets against each
 // mutant, so one list of cases is both the suite and the mutation floor's judge. The expected answers come from the
-// plan's rules, written without reading the implementation.
+// plan's rules, written without reading the implementation. Rulings of the coordinator folded in: an ask's signal is
+// `<tokenOf(key, episode)>: <n> A, B, A claim round trips within <days> days` (no `pair:` prefix, no raw key, no slug;
+// `goalsConflictAsks` takes `tokenOf` as its fourth argument), and `pairRulingVerdict` answers `unreadable` (not
+// `unrulable`) for a standing row this build cannot read; `unrulable` stays for a readable overlap row.
 import { expect, vi } from 'vitest';
 import {
   pairKeyOf, GOAL_CONFLICT_WINDOW_DAYS, PAIR_RATE_WEEKS, type PairEvidence, type PairKind,
@@ -53,6 +56,8 @@ function row(kind: PairKind, x: string, y: string, episode: number, over: Partia
 // ---------------------------------------------------------------------------------------------------------------------
 // goalsConflictAsks
 
+const tok = (key: string, episode: number): string => `T<${key}#${episode}>`;
+
 const OPENED_ONE = [entry('goal-conflict', 'prog-a', 'prog-b')];
 
 const POOL: Open[] = [
@@ -70,19 +75,28 @@ export const ASK_CASES: OverlapsBCase[] = [
     name: `${r}: no asks, unmeasured 0, goalsOf never called, whatever opened holds`,
     run: (m) => {
       const spy = vi.fn(goalsMap(GOALS));
-      expect(m.goalsConflictAsks(OPENED_ONE, r, spy)).toEqual({ asks: [], unmeasured: 0 });
+      expect(m.goalsConflictAsks(OPENED_ONE, r, spy, tok)).toEqual({ asks: [], unmeasured: 0 });
       expect(spy).not.toHaveBeenCalled();
       const spy2 = vi.fn((): Goals => 'unmeasured');
-      expect(m.goalsConflictAsks(OPENED_ONE, r, spy2)).toEqual({ asks: [], unmeasured: 0 });
+      expect(m.goalsConflictAsks(OPENED_ONE, r, spy2, tok)).toEqual({ asks: [], unmeasured: 0 });
       expect(spy2).not.toHaveBeenCalled();
-      expect(m.goalsConflictAsks([], r, spy)).toEqual({ asks: [], unmeasured: 0 });
+      expect(m.goalsConflictAsks([], r, spy, tok)).toEqual({ asks: [], unmeasured: 0 });
+    },
+  })),
+  ...(['off', 'unreadable'] as const).map((r): OverlapsBCase => ({
+    name: `${r}: tokenOf is never called`,
+    run: (m) => {
+      const tspy = vi.fn(tok);
+      m.goalsConflictAsks(OPENED_ONE, r, goalsMap(GOALS), tspy);
+      m.goalsConflictAsks(SUBSETS[SUBSETS.length - 1]!, r, goalsMap(GOALS), tspy);
+      expect(tspy).not.toHaveBeenCalled();
     },
   })),
   ...(['shadow', 'armed'] as const).flatMap((r): OverlapsBCase[] => [
     {
       name: `${r}: one ask for a goal-conflict entry`,
       run: (m) => {
-        const res = m.goalsConflictAsks(OPENED_ONE, r, goalsMap(GOALS));
+        const res = m.goalsConflictAsks(OPENED_ONE, r, goalsMap(GOALS), tok);
         expect(res.unmeasured).toBe(0);
         expect(res.asks).toHaveLength(1);
         expect(res.asks[0]?.key).toBe('goal-conflict:prog-a:prog-b');
@@ -91,14 +105,14 @@ export const ASK_CASES: OverlapsBCase[] = [
     {
       name: `${r}: an empty opened gives nothing`,
       run: (m) => {
-        expect(m.goalsConflictAsks([], r, goalsMap(GOALS))).toEqual({ asks: [], unmeasured: 0 });
+        expect(m.goalsConflictAsks([], r, goalsMap(GOALS), tok)).toEqual({ asks: [], unmeasured: 0 });
       },
     },
     {
       name: `${r}: an overlap entry gives no ask and is not counted, goalsOf not asked for it`,
       run: (m) => {
         const spy = vi.fn((): Goals => 'unmeasured');
-        expect(m.goalsConflictAsks([entry('overlap', 'prog-a', 'prog-b')], r, spy)).toEqual({ asks: [], unmeasured: 0 });
+        expect(m.goalsConflictAsks([entry('overlap', 'prog-a', 'prog-b')], r, spy, tok)).toEqual({ asks: [], unmeasured: 0 });
         expect(spy).not.toHaveBeenCalled();
       },
     },
@@ -107,14 +121,14 @@ export const ASK_CASES: OverlapsBCase[] = [
     name: 'ask: key, episode, refs, exact fields and signal',
     run: (m) => {
       const e = entry('goal-conflict', 'prog-a', 'prog-b', 3, 2);
-      const res = m.goalsConflictAsks([e], 'armed', goalsMap(GOALS));
+      const res = m.goalsConflictAsks([e], 'armed', goalsMap(GOALS), tok);
       expect(res.asks).toEqual([{
         key: 'goal-conflict:prog-a:prog-b',
         episode: 3,
         fields: {
           a: 'Ship A\nDone when: A one\nDone when: A two',
           b: 'Ship B\nDone when: B one',
-          signal: `pair:goal-conflict:prog-a:prog-b#3: 2 A, B, A claim round trips within ${GOAL_CONFLICT_WINDOW_DAYS} days`,
+          signal: `T<goal-conflict:prog-a:prog-b#3>: 2 A, B, A claim round trips within ${GOAL_CONFLICT_WINDOW_DAYS} days`,
         },
         refs: { a: 'prog-a', b: 'prog-b' },
       }]);
@@ -124,8 +138,37 @@ export const ASK_CASES: OverlapsBCase[] = [
     name: 'ask: signal text carries the triples count and the window of 14 days',
     run: (m) => {
       const e = entry('goal-conflict', 'prog-a', 'prog-b', 1, 5);
-      const res = m.goalsConflictAsks([e], 'shadow', goalsMap(GOALS));
-      expect(res.asks[0]?.fields.signal).toBe('pair:goal-conflict:prog-a:prog-b#1: 5 A, B, A claim round trips within 14 days');
+      const res = m.goalsConflictAsks([e], 'shadow', goalsMap(GOALS), tok);
+      expect(res.asks[0]?.fields.signal).toBe('T<goal-conflict:prog-a:prog-b#1>: 5 A, B, A claim round trips within 14 days');
+    },
+  },
+  {
+    name: 'ask: the signal is the token and the round-trip text only, no slug and no kind word',
+    run: (m) => {
+      const e = entry('goal-conflict', 'prog-a', 'prog-b', 1, 2);
+      const res = m.goalsConflictAsks([e], 'armed', goalsMap(GOALS), () => 'abc123');
+      const signal = res.asks[0]?.fields.signal;
+      expect(signal).toBe(`abc123: 2 A, B, A claim round trips within ${GOAL_CONFLICT_WINDOW_DAYS} days`);
+      expect(signal).not.toContain('prog-a');
+      expect(signal).not.toContain('prog-b');
+      expect(signal).not.toContain('goal-conflict');
+      expect(signal).not.toContain('pair:');
+    },
+  },
+  {
+    name: 'tokenOf is called with (key, episode) exactly once per ask made',
+    run: (m) => {
+      const tspy = vi.fn(tok);
+      const opened = [
+        entry('goal-conflict', 'prog-a', 'prog-b', 6),
+        entry('goal-conflict', 'prog-a', 'prog-x', 2),     // prog-x unmeasured
+        entry('overlap', 'prog-b', 'prog-c', 1),
+      ];
+      const res = m.goalsConflictAsks(opened, 'armed', goalsMap(GOALS), tspy);
+      expect(res.asks).toHaveLength(1);
+      expect(res.unmeasured).toBe(1);
+      expect(tspy).toHaveBeenCalledTimes(1);
+      expect(tspy).toHaveBeenCalledWith('goal-conflict:prog-a:prog-b', 6);
     },
   },
   {
@@ -133,10 +176,10 @@ export const ASK_CASES: OverlapsBCase[] = [
     run: (m) => {
       const res = m.goalsConflictAsks(
         [entry('goal-conflict', 'prog-a', 'prog-b', 1), entry('goal-conflict', 'prog-a', 'prog-b', 2)],
-        'armed', goalsMap(GOALS));
+        'armed', goalsMap(GOALS), tok);
       expect(res.asks.map((a) => a.fields.signal)).toEqual([
-        'pair:goal-conflict:prog-a:prog-b#1: 2 A, B, A claim round trips within 14 days',
-        'pair:goal-conflict:prog-a:prog-b#2: 2 A, B, A claim round trips within 14 days',
+        'T<goal-conflict:prog-a:prog-b#1>: 2 A, B, A claim round trips within 14 days',
+        'T<goal-conflict:prog-a:prog-b#2>: 2 A, B, A claim round trips within 14 days',
       ]);
       expect(res.asks.map((a) => a.episode)).toEqual([1, 2]);
     },
@@ -144,7 +187,7 @@ export const ASK_CASES: OverlapsBCase[] = [
   {
     name: 'ask: the fields come from goalsOf of a and of b (a is the sighting a)',
     run: (m) => {
-      const res = m.goalsConflictAsks([entry('goal-conflict', 'prog-b', 'prog-c')], 'armed', goalsMap(GOALS));
+      const res = m.goalsConflictAsks([entry('goal-conflict', 'prog-b', 'prog-c')], 'armed', goalsMap(GOALS), tok);
       expect(res.asks[0]?.refs).toEqual({ a: 'prog-b', b: 'prog-c' });
       expect(res.asks[0]?.fields.a).toBe('Ship B\nDone when: B one');
       expect(res.asks[0]?.fields.b).toBe('Ship C');
@@ -157,7 +200,7 @@ export const ASK_CASES: OverlapsBCase[] = [
         'prog-a': { inShort: null, doneWhen: ['only item'] },
         'prog-b': { inShort: 'Line', doneWhen: [] },
       };
-      const res = m.goalsConflictAsks([entry('goal-conflict', 'prog-a', 'prog-b')], 'armed', goalsMap(g));
+      const res = m.goalsConflictAsks([entry('goal-conflict', 'prog-a', 'prog-b')], 'armed', goalsMap(g), tok);
       expect(res.asks[0]?.fields.a).toBe('Done when: only item');
       expect(res.asks[0]?.fields.b).toBe('Line');
     },
@@ -169,7 +212,7 @@ export const ASK_CASES: OverlapsBCase[] = [
         'prog-a': { inShort: null, doneWhen: null },
         'prog-b': { inShort: null, doneWhen: [] },
       };
-      const res = m.goalsConflictAsks([entry('goal-conflict', 'prog-a', 'prog-b')], 'armed', goalsMap(g));
+      const res = m.goalsConflictAsks([entry('goal-conflict', 'prog-a', 'prog-b')], 'armed', goalsMap(g), tok);
       expect(res.asks[0]?.fields.a).toBe('');
       expect(res.asks[0]?.fields.b).toBe('');
     },
@@ -178,7 +221,7 @@ export const ASK_CASES: OverlapsBCase[] = [
     name: 'unmeasured on a gives no ask and counts one',
     run: (m) => {
       const g: Record<string, Goals> = { 'prog-b': GOALS['prog-b']! };
-      expect(m.goalsConflictAsks([entry('goal-conflict', 'prog-a', 'prog-b')], 'armed', goalsMap(g)))
+      expect(m.goalsConflictAsks([entry('goal-conflict', 'prog-a', 'prog-b')], 'armed', goalsMap(g), tok))
         .toEqual({ asks: [], unmeasured: 1 });
     },
   },
@@ -186,14 +229,14 @@ export const ASK_CASES: OverlapsBCase[] = [
     name: 'unmeasured on b gives no ask and counts one',
     run: (m) => {
       const g: Record<string, Goals> = { 'prog-a': GOALS['prog-a']! };
-      expect(m.goalsConflictAsks([entry('goal-conflict', 'prog-a', 'prog-b')], 'shadow', goalsMap(g)))
+      expect(m.goalsConflictAsks([entry('goal-conflict', 'prog-a', 'prog-b')], 'shadow', goalsMap(g), tok))
         .toEqual({ asks: [], unmeasured: 1 });
     },
   },
   {
     name: 'both unmeasured still counts one for the entry',
     run: (m) => {
-      expect(m.goalsConflictAsks([entry('goal-conflict', 'prog-a', 'prog-b')], 'armed', () => 'unmeasured'))
+      expect(m.goalsConflictAsks([entry('goal-conflict', 'prog-a', 'prog-b')], 'armed', () => 'unmeasured', tok))
         .toEqual({ asks: [], unmeasured: 1 });
     },
   },
@@ -208,7 +251,7 @@ export const ASK_CASES: OverlapsBCase[] = [
         entry('overlap', 'prog-a', 'prog-c'),
         entry('goal-conflict', 'prog-a', 'prog-y', 9),     // prog-y unmeasured
       ];
-      const res = m.goalsConflictAsks(opened, 'armed', goalsMap(GOALS));
+      const res = m.goalsConflictAsks(opened, 'armed', goalsMap(GOALS), tok);
       expect(res.unmeasured).toBe(2);
       expect(res.asks.map((a) => [a.key, a.episode])).toEqual([
         ['goal-conflict:prog-b:prog-c', 4],
@@ -221,7 +264,7 @@ export const ASK_CASES: OverlapsBCase[] = [
     run: (m) => {
       for (const r of ['shadow', 'armed'] as const) {
         const spy = vi.fn(goalsMap(GOALS));
-        m.goalsConflictAsks([entry('goal-conflict', 'prog-a', 'prog-b')], r, spy);
+        m.goalsConflictAsks([entry('goal-conflict', 'prog-a', 'prog-b')], r, spy, tok);
         expect(spy).toHaveBeenCalledWith('prog-a');
         expect(spy).toHaveBeenCalledWith('prog-b');
       }
@@ -232,8 +275,8 @@ export const ASK_CASES: OverlapsBCase[] = [
     run: (m) => {
       const gf = goalsMap(GOALS);
       for (const s of SUBSETS) {
-        const off = m.goalsConflictAsks(s, 'off', gf).asks.map((a) => a.key + '#' + a.episode);
-        const sh = m.goalsConflictAsks(s, 'shadow', gf).asks.map((a) => a.key + '#' + a.episode);
+        const off = m.goalsConflictAsks(s, 'off', gf, tok).asks.map((a) => a.key + '#' + a.episode);
+        const sh = m.goalsConflictAsks(s, 'shadow', gf, tok).asks.map((a) => a.key + '#' + a.episode);
         for (const k of off) expect(sh).toContain(k);
       }
     },
@@ -242,7 +285,7 @@ export const ASK_CASES: OverlapsBCase[] = [
     name: 'monotonicity: shadow and armed answer the same for every subset',
     run: (m) => {
       const gf = goalsMap(GOALS);
-      for (const s of SUBSETS) expect(m.goalsConflictAsks(s, 'armed', gf)).toEqual(m.goalsConflictAsks(s, 'shadow', gf));
+      for (const s of SUBSETS) expect(m.goalsConflictAsks(s, 'armed', gf, tok)).toEqual(m.goalsConflictAsks(s, 'shadow', gf, tok));
     },
   },
   {
@@ -251,8 +294,8 @@ export const ASK_CASES: OverlapsBCase[] = [
       const gf = goalsMap(GOALS);
       for (const s of SUBSETS) {
         for (const r of ['off', 'shadow', 'armed', 'unreadable'] as const satisfies readonly Row[]) {
-          const base = m.goalsConflictAsks(s, r, gf);
-          const more = m.goalsConflictAsks([...s, entry('overlap', 'prog-a', 'prog-c', 7)], r, gf);
+          const base = m.goalsConflictAsks(s, r, gf, tok);
+          const more = m.goalsConflictAsks([...s, entry('overlap', 'prog-a', 'prog-c', 7)], r, gf, tok);
           expect(more).toEqual(base);
         }
       }
@@ -286,35 +329,42 @@ export const RULING_CASES: OverlapsBCase[] = [
     },
   },
   {
-    name: '2: an unreadable entry for the key is unrulable',
+    name: '2: an unreadable entry for the key is unreadable',
     run: (m) => {
       expect(m.pairRulingVerdict(K, 1, { rows: [], unreadable: [{ key: K }] }, new Map()))
-        .toEqual({ ok: false, why: 'unrulable' });
+        .toEqual({ ok: false, why: 'unreadable' });
     },
   },
   {
     name: '2: an unreadable entry wins over newest having the key',
     run: (m) => {
       expect(m.pairRulingVerdict(K, 1, { rows: [], unreadable: [{ key: K }] }, new Map([[K, 3]])))
-        .toEqual({ ok: false, why: 'unrulable' });
+        .toEqual({ ok: false, why: 'unreadable' });
     },
   },
   {
     name: '2: an unreadable entry wins over a readable standing row of the right episode',
     run: (m) => {
       expect(m.pairRulingVerdict(K, 1, { rows: [row('goal-conflict', 'prog-a', 'prog-b', 1)], unreadable: [{ key: K }] }, new Map([[K, 1]])))
-        .toEqual({ ok: false, why: 'unrulable' });
+        .toEqual({ ok: false, why: 'unreadable' });
+    },
+  },
+  {
+    name: '2 comes before 5: an unreadable entry beside a readable overlap row of the same key and episode is unreadable',
+    run: (m) => {
+      expect(m.pairRulingVerdict(KO, 1, { rows: [row('overlap', 'prog-a', 'prog-b', 1)], unreadable: [{ key: KO }] }, new Map([[KO, 1]])))
+        .toEqual({ ok: false, why: 'unreadable' });
     },
   },
   {
     name: '2: an unreadable entry among others still matches by key',
     run: (m) => {
       expect(m.pairRulingVerdict(K, 1, { rows: [], unreadable: [{ key: KO }, { key: K }] }, new Map()))
-        .toEqual({ ok: false, why: 'unrulable' });
+        .toEqual({ ok: false, why: 'unreadable' });
     },
   },
   {
-    name: '2: an unreadable entry of another key does not make this key unrulable',
+    name: '2: an unreadable entry of another key does not make this key unreadable',
     run: (m) => {
       expect(m.pairRulingVerdict(K, 1, { rows: [], unreadable: [{ key: KO }] }, new Map()))
         .toEqual({ ok: false, why: 'missing' });

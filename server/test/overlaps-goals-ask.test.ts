@@ -14,8 +14,10 @@ import { openCoordDb } from '../src/coord/db.js';
 import type { DecisionAskDeps } from '../src/coord/decisionModelAsk.js';
 import type { DecisionCall, DecisionWireRequest } from '../src/coord/decisionModelPort.js';
 import { decisionAskStore } from '../src/coord/decisionModelStore.js';
-import type { ClaimHistoryRow, PairMoves, StandingPairRow } from '../src/coord/overlaps.js';
+import type { CollisionRow } from '../src/coord/claimCollisions.js';
+import { GOALS_ASK_TOKEN_HEX, type ClaimHistoryRow, type PairMoves, type StandingPairRow } from '../src/coord/overlaps.js';
 import { overlapsPass, type OverlapsCoord, type OverlapsPassDeps } from '../src/coord/overlapsLane.js';
+import { LANE_ASK_CASES } from './overlapsLaneCases.js';
 import { fakeTime } from './fakeTime.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
@@ -24,8 +26,13 @@ const MIN = 60_000;
 const IO = 'server/src/io.ts';
 const ROW: DecisionRowId = 'goals.conflict';
 const KEY = 'goal-conflict:prog-a:prog-b';
+const KEY_CD = 'goal-conflict:prog-c:prog-d';
 const HOST = { kind: 'local' as const, endpoint: 'http://127.0.0.1:9000/ask', origin: 'http://127.0.0.1:9000', modelId: 'model-a' };
 const side = (mode: DecisionRowSide['mode']): DecisionRowSide => ({ ...DECISION_ROW_DEFAULT, mode });
+/** The caller's hash port, as `index.ts` builds it over a state; the test's own stand-in. */
+const hash = (state: unknown): string => createHash('sha256').update(JSON.stringify(state)).digest('hex');
+/** The signal's token for an episode of a key, as the arm builds it through the caller's hash port. */
+const token = (key: string, episode: number): string => hash(`pair:${key}#${episode}`).slice(0, GOALS_ASK_TOKEN_HEX);
 
 let db: DatabaseSync;
 beforeEach(() => { db = openCoordDb(path.join(mkTmp('ccrc-overlaps-ask-'), '.ccrc', 'coord.db')); });
@@ -38,18 +45,29 @@ const hist = (claimId: number, program: string, ageMin: number): ClaimHistoryRow
 /** A, B, A, B, A on one path, newest first as the store answers: one goal-conflict sighting of prog-a and prog-b. */
 const ababa = (): ClaimHistoryRow[] =>
   [hist(1, 'prog-a', 50), hist(2, 'prog-b', 40), hist(3, 'prog-a', 30), hist(4, 'prog-b', 20), hist(5, 'prog-a', 10)].reverse();
+/** The same of prog-c and prog-d on another path, beside it: a second goal-conflict sighting in the same pass. */
+const cdcdc = (): ClaimHistoryRow[] =>
+  [hist(11, 'prog-c', 50), hist(12, 'prog-d', 40), hist(13, 'prog-c', 30), hist(14, 'prog-d', 20), hist(15, 'prog-c', 10)]
+    .map((r) => ({ ...r, paths: ['server/src/other.ts'] })).reverse();
 
+// Each programme's goals in words that name no programme, so a case can tell the goals' own text from a slug that leaked.
+const GOAL_WORDS: Record<string, string> = {
+  'prog-a': 'Ship the reader.', 'prog-b': 'Retire the reader.', 'prog-c': 'Widen the queue.', 'prog-d': 'Narrow the queue.',
+};
 const goals = (slug: string): GoalsView => ({
-  program: slug, specPath: null, inShort: `In short for ${slug}.`, inShortAt: 1, modifications: [], doneWhen: [`${slug} lands`],
+  program: slug, specPath: null, inShort: GOAL_WORDS[slug] ?? 'Other goals.', inShortAt: 1, modifications: [], doneWhen: ['the work lands'],
 });
 
-interface Fake { coord: OverlapsCoord; standing: StandingPairRow[]; applied: PairMoves[]; history: ClaimHistoryRow[]; goalsThrows: boolean }
+interface Fake {
+  coord: OverlapsCoord; standing: StandingPairRow[]; applied: PairMoves[]; history: ClaimHistoryRow[]; collisions: CollisionRow[];
+  goalsThrows: boolean;
+}
 function fake(): Fake {
   let nextId = 100;
   const newest = new Map<string, number>();   // every episode ever opened, closed ones included, as the table keeps them
-  const f: Fake = { coord: undefined as never, standing: [], applied: [], history: ababa(), goalsThrows: false };
+  const f: Fake = { coord: undefined as never, standing: [], applied: [], history: ababa(), collisions: [], goalsThrows: false };
   const impl: OverlapsCoord = {
-    collisionsSince: () => ({ ok: true, rows: [] }),
+    collisionsSince: () => ({ ok: true, rows: f.collisions }),
     claimHistory: () => ({ ok: true, rows: f.history, cut: false }),
     standingPairs: () => ({ ok: true, rows: f.standing, unreadable: [] }),
     newestEpisodes: () => {
@@ -91,7 +109,7 @@ function askDeps(o: { mode?: DecisionRowSide['mode'] | 'throw'; answer?: (req: D
       return { ok: true, answer: { model: 'model-a', answers: Object.fromEntries(Object.keys(req.questions).map((k) => [k, { type: 'noul', noul: 0.9 }])) }, ms: 5, attempts: 1 };
     } }),
     egress: () => 'clear',
-    stateHash: (state) => createHash('sha256').update(JSON.stringify(state)).digest('hex'),
+    stateHash: hash,
   };
   return { deps, calls };
 }
@@ -101,20 +119,26 @@ const pass = (f: Fake, ask?: DecisionAskDeps): Promise<Awaited<ReturnType<typeof
 const warns = () => vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
 describe('the overlaps arm asks goals.conflict in shadow (Task 6)', () => {
-  it('a new goal-conflict episode is asked once while the row reads shadow, with both goals and the pair key; the record keeps the slugs', async () => {
+  it('a new goal-conflict episode is asked once while the row reads shadow, with both goals; nothing sent names a programme or the verdict', async () => {
     const f = fake();
     const { deps, calls } = askDeps({ mode: 'shadow' });
     const r = await pass(f, deps);
     expect(r).toMatchObject({ opened: 1, asked: 1 });
     expect(calls).toHaveLength(1);
+    // One request carries both orders: the state once, and the two questions naming its opaque labels in swapped order.
+    expect(Object.keys(calls[0]!.questions)).toHaveLength(2);
     const sent = JSON.stringify(calls[0]);
-    expect(sent).toContain('In short for prog-a.');
-    expect(sent).toContain('Done when: prog-b lands');
-    expect(sent).toContain(`pair:${KEY}#1`);
+    expect(sent).toContain('Ship the reader.');
+    expect(sent).toContain('Retire the reader.');
+    expect(sent).toContain('Done when: the work lands');
+    // Review 4287 F1 (call 2150): no slug, no pair key and no kind word reach the model, in either order.
+    for (const word of ['prog-a', 'prog-b', KEY, 'pair:', 'goal-conflict', 'overlap']) expect(sent, word).not.toContain(word);
+    // What keeps one record per episode is a fixed-length token of the key and the episode, which names neither.
+    expect(sent).toContain(`${token(KEY, 1)}: 2 A, B, A claim round trips within 14 days`);
     const rec = records();
     expect(rec).toHaveLength(1);
-    expect(JSON.parse(rec[0]!.refs)).toEqual({ a: 'prog-a', b: 'prog-b' });
-    expect(JSON.parse(rec[0]!.inline)).toMatchObject({ signal: expect.stringMatching(new RegExp(`^pair:${KEY}#1: `)) });
+    expect(JSON.parse(rec[0]!.refs)).toEqual({ a: 'prog-a', b: 'prog-b' });   // the slugs ride the refs, which are not sent
+    expect(JSON.parse(rec[0]!.inline)).toMatchObject({ signal: `${token(KEY, 1)}: 2 A, B, A claim round trips within 14 days` });
   });
 
   it('the next pass refreshes the episode and asks nothing; a new episode under armed is asked once more', async () => {
@@ -130,7 +154,9 @@ describe('the overlaps arm asks goals.conflict in shadow (Task 6)', () => {
     const third = await pass(f, armed.deps);
     expect(third).toMatchObject({ opened: 1, asked: 1 });
     expect(armed.calls).toHaveLength(1);
-    expect(JSON.stringify(armed.calls[0])).toContain(`pair:${KEY}#2`);
+    const sent2 = JSON.stringify(armed.calls[0]);
+    expect(sent2).toContain(`${token(KEY, 2)}: `);
+    expect(sent2).not.toContain(token(KEY, 1));
     expect(records()).toHaveLength(2);   // a new episode is a new state: its own record
   });
 
@@ -154,28 +180,61 @@ describe('the overlaps arm asks goals.conflict in shadow (Task 6)', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('an overlap and a ruled episode seen again are never asked', async () => {
+  it('an overlap opened by the pass, and a ruled episode seen again, are never asked', async () => {
     const f = fake();
-    f.history = [];
     f.standing = [{ id: 1, key: KEY, kind: 'goal-conflict', a: 'prog-a', b: 'prog-b', episode: 1, firstSeenAt: NOW - 60 * MIN,
       lastSeenAt: NOW - 60 * MIN, evidence: { sources: ['claim-history'], paths: [IO], pathsCut: false, claimIds: [1], prs: [], triples: 2, hotPaths: [] },
       goalsA: 'stamp-prog-a', goalsB: 'stamp-prog-b', ruled: { choice: 'both-stand', at: NOW - 30 * MIN, by: 'op-a' } }];
     f.history = ababa();
+    // A refused claim of prog-c against a hold of prog-d: the pass opens an overlap, which is never the row's to ask.
+    f.collisions = [{ id: 1, at: NOW - 5 * MIN, project: 'project-a', path: IO, claimedPath: IO, requesterId: 'lane-b-project-a',
+      requesterRun: 2, requesterProgram: 'prog-c', holderClaimId: 7, holderId: 'lane-a-project-a', holderRun: 1, holderProgram: 'prog-d' }];
     const { deps, calls } = askDeps({ mode: 'shadow' });
-    expect(await pass(f, deps)).toMatchObject({ opened: 0, asked: 0 });
+    expect(await pass(f, deps)).toMatchObject({ opened: 1, asked: 0 });
+    expect(f.applied[0]!.open.map((o) => o.sighting.key)).toEqual(['overlap:prog-c:prog-d']);
     expect(calls).toHaveLength(0);
   });
 
+  /** An answer whose first order says p and whose second says q: two that disagree read as unsure. */
+  const orders = (p: number, q: number) => (req: DecisionWireRequest): DecisionCall => ({ ok: true, ms: 5, attempts: 1,
+    answer: { model: 'model-a', answers: Object.fromEntries(Object.keys(req.questions).map((k, i) => [k, { type: 'noul', noul: i === 0 ? p : q }])) } });
   it.each([
-    ['yes', 0.95], ['no', 0.05], ['unsure', 0.5],
-  ] as const)('an answer of %s leaves the pair row as the moves left it', async (_w, p) => {
+    ['yes', orders(0.95, 0.95)], ['no', orders(0.05, 0.05)], ['unsure (the two orders disagree)', orders(0.9, 0.1)],
+  ] as const)('an answer of %s leaves the pair row as the moves left it, and warns nothing', async (_w, answer) => {
     const f = fake();
-    const { deps } = askDeps({ mode: 'shadow', answer: (req) => ({ ok: true, ms: 5, attempts: 1,
-      answer: { model: 'model-a', answers: Object.fromEntries(Object.keys(req.questions).map((k) => [k, { type: 'noul', noul: p }])) } }) });
+    const warn = warns();
+    const { deps, calls } = askDeps({ mode: 'shadow', answer });
     await pass(f, deps);
+    expect(calls).toHaveLength(1);
     expect(f.applied).toHaveLength(1);
     expect(f.standing).toHaveLength(1);
     expect(f.standing[0]).toMatchObject({ key: KEY, episode: 1, ruled: null });
+    expect(warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('goals.conflict'))).toEqual([]);
+  });
+
+  it('a malformed answer (another model) leaves the pair row as the moves left it, and is warned once by its word', async () => {
+    const f = fake();
+    const warn = warns();
+    const { deps } = askDeps({ mode: 'shadow', answer: () => ({ ok: true, ms: 5, attempts: 1, answer: { model: 'model-b', answers: {} } }) });
+    await pass(f, deps);
+    expect(f.standing).toHaveLength(1);
+    expect(f.standing[0]).toMatchObject({ key: KEY, episode: 1, ruled: null });
+    expect(warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('goals.conflict'))).toEqual([
+      'ccrc-server: overlaps: goals.conflict: 1 of 1 ask(s) not answered (malformed 1); no pair moved',
+    ]);
+  });
+
+  it('two episodes that time out in one pass give exactly one warning, 2 of 2 (review 4287 F5)', async () => {
+    const f = fake();
+    f.history = [...ababa(), ...cdcdc()].sort((x, y) => y.createdAt - x.createdAt || y.claimId - x.claimId);
+    const warn = warns();
+    const { deps, calls } = askDeps({ mode: 'shadow', answer: () => ({ ok: false, outcome: 'unavailable', why: 'timeout', status: null, ms: 2000, attempts: 2 }) });
+    expect(await pass(f, deps)).toMatchObject({ opened: 2, asked: 2 });
+    expect(calls).toHaveLength(2);
+    expect(f.standing.map((r) => r.key).sort()).toEqual([KEY, KEY_CD]);
+    expect(warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('goals.conflict'))).toEqual([
+      'ccrc-server: overlaps: goals.conflict: 2 of 2 ask(s) not answered (unavailable 2); no pair moved',
+    ]);
   });
 
   it('a timed-out call and a rejected one each warn once a pass, change no row, and the moves still stand', async () => {
@@ -207,4 +266,9 @@ describe('the overlaps arm asks goals.conflict in shadow (Task 6)', () => {
       'ccrc-server: overlaps: goals.conflict: 1 of 1 ask(s) not answered (unmeasured 1); no pair moved',
     ]);
   });
+});
+
+// The same cases judge the ask step's mutant set (`sim/overlapsSets.ts#ASK_GOALS_CONFLICT_SET`, review 4287 F5).
+describe('the ask step\'s cases, against the real lane', () => {
+  for (const c of LANE_ASK_CASES) it(c.name, () => c.run({ overlapsPass }));
 });

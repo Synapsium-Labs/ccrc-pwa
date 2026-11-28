@@ -207,7 +207,7 @@ const LEDGER_OPERATOR_DOORS = ['/api/waiting', '/api/items/:id', '/api/items/:id
   // The portfolio (Overlord W1): the operator's read and the rank door.
   '/api/portfolio', '/api/portfolio/rank',
   // The goal-conflict ruling door (Overlord W2 overlaps B): the operator rules a pair; it works dark and records `flag-off`.
-  '/api/programme-pairs/:key/rule',
+  '/api/programme-pairs/rule',
   // The answer marks (Overlord W1): the operator's two marks on a Waiting on you row; they work dark and record `flag-off`.
   '/api/answer-marks',
   // The ratify door (Overlord W1, portfolio B): the operator ratifies a goals version; it takes the account gate, so dark it refuses.

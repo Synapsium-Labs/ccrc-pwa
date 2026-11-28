@@ -1,5 +1,5 @@
 // Overlord W2 overlaps B, plan w2-overlaps.md Task 7: the operator's goal-conflict ruling door,
-// `POST /api/programme-pairs/:key/rule`, and the pairs and their firing rate on `GET /api/portfolio`, both in
+// `POST /api/programme-pairs/rule` (the key in the body), and the pairs and their firing rate on `GET /api/portfolio`, both in
 // `registerLedgerOperatorRoutes`, over `buildServer` and a fixture coord.db. Armed with a passphrase session, and dark. The
 // pairs are opened through the arm's own writer (`applyPairMoves`), so a row here is a row the arm could have written.
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -7,6 +7,7 @@ import path from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { pairKeyOf, type PairEvidence, type PairKind, type PairRateWire, type StandingPairWire } from '../../shared/programmeFacts.js';
+import { PROGRAM_SLUG_MAX_CHARS } from '../../shared/api.js';
 import { buildServer } from '../src/server.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
@@ -23,6 +24,10 @@ const DAY = 24 * HOUR;
 const IO = 'server/src/io.ts';
 const GC = pairKeyOf('goal-conflict', 'prog-a', 'prog-b');
 const OV = pairKeyOf('overlap', 'prog-a', 'prog-c');
+// Two slugs at the longest a programme slug may be, so their pair key is the longest legal key (review 4287 F3).
+const LONG_A = `${'p'.repeat(PROGRAM_SLUG_MAX_CHARS - 1)}a`;
+const LONG_B = `${'p'.repeat(PROGRAM_SLUG_MAX_CHARS - 1)}b`;
+const RULE_URL = '/api/programme-pairs/rule';
 
 let app: FastifyInstance | null = null;
 afterEach(async () => { vi.restoreAllMocks(); await app?.close(); app = null; });
@@ -33,7 +38,7 @@ async function rig(o: { armed: boolean }): Promise<Rig> {
   mkdirSync(path.join(home, '.ccrc'), { recursive: true });
   if (o.armed) writeFileSync(path.join(home, '.ccrc', 'auth.scrypt'), `${await hashLine(PASS, FAST, 1)}\n`, { mode: 0o600 });
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
-  for (const slug of ['prog-a', 'prog-b', 'prog-c']) {
+  for (const slug of ['prog-a', 'prog-b', 'prog-c', LONG_A, LONG_B]) {
     coord.db.prepare("INSERT INTO programs (slug, title, createdAt, state, inShort, inShortAt) VALUES (?, ?, ?, 'active', ?, ?)")
       .run(slug, `Title of ${slug}`, Date.now() - 50 * DAY, `In short for ${slug}.`, 1);
   }
@@ -50,8 +55,10 @@ async function rig(o: { armed: boolean }): Promise<Rig> {
   return { app, coord, cookie };
 }
 const headers = (r: Rig): Record<string, string> => (r.cookie === null ? {} : { cookie: r.cookie });
-const rule = (r: Rig, key: string, payload: unknown) =>
-  r.app.inject({ method: 'POST', url: `/api/programme-pairs/${encodeURIComponent(key)}/rule`, headers: headers(r), payload: payload as Record<string, unknown> });
+/** A body as sent, with no key added. */
+const raw = (r: Rig, payload: unknown) =>
+  r.app.inject({ method: 'POST', url: RULE_URL, headers: headers(r), payload: payload as Record<string, unknown> });
+const rule = (r: Rig, key: string, payload: Record<string, unknown>) => raw(r, { key, ...payload });
 const portfolio = (r: Rig) => r.app.inject({ method: 'GET', url: '/api/portfolio', headers: headers(r) });
 
 const evidence = (kind: PairKind): PairEvidence => ({
@@ -102,11 +109,22 @@ describe('the ruling door, signed in', () => {
   it('without a session the door is 401 and stores nothing; the box token alone is still 401', async () => {
     const r = await rig({ armed: true });
     const id = open(r, GC);
-    const url = `/api/programme-pairs/${encodeURIComponent(GC)}/rule`;
     for (const h of [{}, { 'x-ccrc-mail-token': BOX }]) {
-      expect((await r.app.inject({ method: 'POST', url, headers: h, payload: { episode: 1, choice: 'a-first' } })).statusCode).toBe(401);
+      expect((await r.app.inject({ method: 'POST', url: RULE_URL, headers: h, payload: { key: GC, episode: 1, choice: 'a-first' } })).statusCode).toBe(401);
     }
     expect(ruledCols(r, id).ruled).toBeNull();
+  });
+
+  it('the longest legal key (two slugs at the slug cap) is ruled: the key rides the body, past the path parameter cap', async () => {
+    const r = await rig({ armed: true });
+    const key = pairKeyOf('goal-conflict', LONG_A, LONG_B);
+    expect(key.length).toBe('goal-conflict:'.length + 2 * PROGRAM_SLUG_MAX_CHARS + 1);
+    expect(key.length).toBeGreaterThan(100);   // Fastify's default maxParamLength: a path parameter this long answers 414
+    const id = open(r, key);
+    const res = await rule(r, key, { episode: 1, choice: 'both-stand' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((res.json() as { pair: StandingPairWire }).pair).toMatchObject({ key, a: LONG_A, b: LONG_B, ruled: { choice: 'both-stand' } });
+    expect(ruledCols(r, id).ruled).toBe('both-stand');
   });
 });
 
@@ -156,6 +174,20 @@ describe('the ruling stamps the goals it ruled on (the review\'s F2)', () => {
     expect(res.json()).toMatchObject({ ok: false, error: 'runs-unreadable' });
     expect(ruledCols(r, id)).toEqual(before);
   });
+
+  it('a ruling write that fails after the stamp was written rolls the stamp back: the goals stay as they were (one transaction)', async () => {
+    const r = await rig({ armed: false });
+    const id = open(r, GC);
+    changeGoals(r, 'prog-a');                                   // the stamp the ruling writes would differ from the stored one
+    const before = ruledCols(r, id);
+    expect(r.coord.goalsStamp('prog-a')).not.toBe(before.goalsA);
+    // The stamp's update names goalsA and goalsB only, so this trigger lets it through and fails the ruling's own update.
+    r.coord.db.exec("CREATE TRIGGER refuse_ruling BEFORE UPDATE OF ruled ON programme_pairs BEGIN SELECT RAISE(ABORT, 'ruling refused'); END");
+    const res = await rule(r, GC, { episode: 1, choice: 'a-first' });
+    expect(res.statusCode, res.body).toBe(503);
+    expect(res.json()).toMatchObject({ ok: false, error: 'runs-unreadable' });
+    expect(ruledCols(r, id)).toEqual(before);
+  });
 });
 
 describe('the ruling door\'s refusals', () => {
@@ -185,18 +217,33 @@ describe('the ruling door\'s refusals', () => {
     expect(none.json()).toMatchObject({ ok: false, error: 'not-found' });
   });
 
-  it.each([
-    ['a key out of order', 'goal-conflict:prog-b:prog-a', { episode: 1, choice: 'a-first' }],
-    ['a key of an unknown kind', 'merge:prog-a:prog-b', { episode: 1, choice: 'a-first' }],
-    ['episode 0', GC, { episode: 0, choice: 'a-first' }],
-    ['a fractional episode', GC, { episode: 1.5, choice: 'a-first' }],
-    ['an episode as a string', GC, { episode: '1', choice: 'a-first' }],
-    ['an unknown choice', GC, { episode: 1, choice: 'none' }],
-    ['no body fields', GC, {}],
-  ])('%s is 400 bad-request and stores nothing', async (_n, key, payload) => {
+  it('a standing row this server cannot read answers 409 pair-unreadable, not pair-not-rulable, and the read counts it', async () => {
     const r = await rig({ armed: false });
     const id = open(r, GC);
-    const res = await rule(r, key, payload);
+    r.coord.db.prepare("UPDATE programme_pairs SET kind = 'merge' WHERE id = ?").run(id);   // a word a newer build might write
+    const res = await rule(r, GC, { episode: 1, choice: 'a-first' });
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ ok: false, error: 'pair-unreadable' });
+    expect(ruledCols(r, id).ruled).toBeNull();
+    const read = (await portfolio(r)).json() as { pairs: StandingPairWire[]; pairsUnreadable: unknown };
+    expect(read.pairs).toEqual([]);
+    expect(read.pairsUnreadable).toBe(1);
+  });
+
+  it.each([
+    ['a key out of order', { key: 'goal-conflict:prog-b:prog-a', episode: 1, choice: 'a-first' }],
+    ['a key of an unknown kind', { key: 'merge:prog-a:prog-b', episode: 1, choice: 'a-first' }],
+    ['no key', { episode: 1, choice: 'a-first' }],
+    ['a key that is not a string', { key: 7, episode: 1, choice: 'a-first' }],
+    ['episode 0', { key: GC, episode: 0, choice: 'a-first' }],
+    ['a fractional episode', { key: GC, episode: 1.5, choice: 'a-first' }],
+    ['an episode as a string', { key: GC, episode: '1', choice: 'a-first' }],
+    ['an unknown choice', { key: GC, episode: 1, choice: 'none' }],
+    ['no body fields', {}],
+  ])('%s is 400 bad-request and stores nothing', async (_n, payload) => {
+    const r = await rig({ armed: false });
+    const id = open(r, GC);
+    const res = await raw(r, payload);
     expect(res.statusCode, res.body).toBe(400);
     expect(res.json()).toMatchObject({ ok: false, error: 'bad-request' });
     expect(ruledCols(r, id).ruled).toBeNull();
@@ -212,9 +259,10 @@ describe('the pairs on the portfolio read (question 12)', () => {
     expect((await rule(r, pairKeyOf('goal-conflict', 'prog-a', 'prog-c'), { episode: 1, choice: 'both-stand' })).statusCode).toBe(200);
     const res = await portfolio(r);
     expect(res.statusCode, res.body).toBe(200);
-    const body = res.json() as { ok: true; portfolio: unknown; pairs: StandingPairWire[]; pairRate: PairRateWire[] };
+    const body = res.json() as { ok: true; portfolio: unknown; pairs: StandingPairWire[]; pairRate: PairRateWire[]; pairsUnreadable: unknown };
     expect(body.portfolio).toBeTruthy();
     expect(body.pairs.map((p) => p.key)).toEqual([GC, pairKeyOf('goal-conflict', 'prog-a', 'prog-c'), OV]);
+    expect(body.pairsUnreadable).toBe(0);
   });
 
   it('the firing rate counts the episodes opened in each of the last four weeks by kind, a closed one included', async () => {
@@ -230,12 +278,12 @@ describe('the pairs on the portfolio read (question 12)', () => {
     ]);
   });
 
-  it('a failing pairs read answers pairs and pairRate unreadable beside a good portfolio', async () => {
+  it('a failing pairs read answers pairs, pairRate and the unreadable count unreadable beside a good portfolio', async () => {
     const r = await rig({ armed: false });
     r.coord.db.exec('ALTER TABLE programme_pairs RENAME TO programme_pairs_gone');
     const res = await portfolio(r);
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json()).toMatchObject({ ok: true, pairs: 'unreadable', pairRate: 'unreadable' });
+    expect(res.json()).toMatchObject({ ok: true, pairs: 'unreadable', pairRate: 'unreadable', pairsUnreadable: 'unreadable' });
     expect((res.json() as { portfolio: unknown }).portfolio).toBeTruthy();
   });
 });

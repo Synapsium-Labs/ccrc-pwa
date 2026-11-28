@@ -6,7 +6,7 @@ coordinator mints the numbers. The plan is a snapshot of 2026-11-16: where `main
 recorded here.
 
 **No dependence on the coding harness.** This piece is the server's own lane (the overlaps arm), its own ask (the decision
-model's one caller) and its own door (`POST /api/programme-pairs/:key/rule`); nothing in it reads or drives Claude Code.
+model's one caller) and its own door (`POST /api/programme-pairs/rule`); nothing in it reads or drives Claude Code.
 
 ## What this PR ships, and what follows
 
@@ -51,38 +51,70 @@ word map for system senders and the record-only predicate in the sender map's fi
 ## What stage 1 builds
 
 - **Task 6.** `overlaps.ts#goalsConflictAsks` (L1) gates the ask: while `goals.conflict` reads `shadow` or `armed`, one ask per
-  goal-conflict episode the pass opened, with each programme's goals as `a` and `b`, the slugs as refs and the pair key and
-  episode in `signal`; `off` or unreadable asks nothing and reads nothing. `overlapsLane.ts` asks after `applyPairMoves`, through
+  goal-conflict episode the pass opened, with each programme's goals as `a` and `b`, the slugs as refs and, in `signal`, a
+  fixed-length token of the pair key and episode (fix round 1); `off` or unreadable asks nothing and reads nothing. `overlapsLane.ts` asks after `applyPairMoves`, through
   `decisionModelAsk.ts#gatherDecisions`, reads no answer, and warns once a pass by count. `watch.ts#sweepOverlaps` hands it
   `deps.decisions.ask`; `WatcherCoordPort` gains `goalsFor`.
 - **The label.** `overlaps.ts#pairOperatorAnswer`: the ruling's `conflict` column, null while unruled or unreadable, for the
   label queue to read.
-- **Task 7.** `POST /api/programme-pairs/:key/rule` in `registerLedgerOperatorRoutes`, after the rank door; its verdict is
+- **Task 7.** `POST /api/programme-pairs/rule`, body `{ key, episode, choice }` (fix round 1), in `registerLedgerOperatorRoutes`,
+  after the rank door; its verdict is
   `overlaps.ts#pairRulingVerdict` (L1) and its one writer `programmePairsStore.ts#rulePair` (L3), which stamps both goals
   through `stampPairGoalsInTx` in the ruling's own transaction. `GET /api/portfolio` answers `pairs`
   (`overlaps.ts#pairsForOperator`, through `shared/programmeFacts.ts#standingPairWire`) and `pairRate`
-  (`overlaps.ts#pairRateOf` over `programmePairsStore.ts#pairsOpenedSince`), each `'unreadable'` when its read fails. The wire:
-  `RulePairBody`, `parseRulePairBody`, `RulePairAnswer` and `PortfolioPairsWire` in `shared/programmeFacts.ts`. The words:
-  `LEDGER_ROUTE_REFUSALS.pairChanged` and `.pairNotRulable`, 409 each, with their sentences in `LEDGER_REFUSAL_TEXT`.
+  (`overlaps.ts#pairRateOf` over `programmePairsStore.ts#pairsOpenedSince`) and `pairsUnreadable` (the count of standing rows
+  this build cannot read, fix round 1), each `'unreadable'` when its read fails. The wire: `RulePairBody`, `parseRulePairBody`,
+  `RulePairAnswer` and `PortfolioPairsWire` in `shared/programmeFacts.ts`. The words: `LEDGER_ROUTE_REFUSALS.pairChanged`,
+  `.pairNotRulable` and `.pairUnreadable` (fix round 1), 409 each, with their sentences in `LEDGER_REFUSAL_TEXT`.
+
+## Fix round 1 (review 4287, ruled as call 2150)
+
+| Item | What changed | Where it is proved |
+|---|---|---|
+| F1 | Nothing the model reads names a programme or the kind word: the signal carries a 16-character token of `pair:<key>#<episode>`, made by the caller's own hash port | `overlaps-goals-ask.test.ts`, the first case (no slug, key, `pair:`, kind word in the sent request, which holds both orders) and the second (a second pass asks nothing; episode 2 gets its own token); decider cases in `overlapsBCases.ts` (the oracle's); mutants GA-9, GA-15, LA-4, LA-8 |
+| F3 | The pair key rides the body: `POST /api/programme-pairs/rule`, `{ key, episode, choice }` | `programme-pairs-rule.test.ts`, "the longest legal key (two slugs at the slug cap) is ruled", a 127-character key |
+| F4 | One watcher-level case | `overlaps-lane.test.ts`, "sweepOverlaps hands the pass its decisions ask": red with the wiring line removed (`expected +0 to be 1`), green with it |
+| F5 | One lane case and a mutant set over the ask step, with its floor | `overlaps-goals-ask.test.ts`, "two episodes that time out in one pass give exactly one warning, 2 of 2"; `overlapsLaneCases.ts` and `sim/overlapsSets.ts#ASK_GOALS_CONFLICT_SET`, LA-1 (the warning moved into the loop) to LA-8, all killed, floor `overlapsLane.ts#askGoalsConflict` 1 |
+| A2 | An unreadable standing row has its own word, `pair-unreadable`, and the portfolio read counts such rows (`pairsUnreadable`) | `programme-pairs-rule.test.ts`, "a standing row this server cannot read answers 409 pair-unreadable"; the portfolio cases (0, 1, `'unreadable'`); mutants RV-3, RV-10 |
+| A1 | The unsure case sends two orders that disagree; a malformed answer goes through the lane | `overlaps-goals-ask.test.ts`, the three answer cases and "a malformed answer (another model)" |
+| A3 | A trigger fails the ruling's update after the stamp was written, and the goals stay as they were | `programme-pairs-rule.test.ts`, "a ruling write that fails after the stamp was written rolls the stamp back": red with the transaction wrapper removed, green with it |
+| A5 d | The overlap is fed through the pass | `overlaps-goals-ask.test.ts`, "an overlap opened by the pass, and a ruled episode seen again, are never asked" |
+
+Found while building F4: a hash port that threw made the whole pass fail after its moves were applied. The ask's planning now
+runs in a `try`, and a plan that throws warns once and asks nothing (`ask-plan-never-fails-the-pass`).
+
+**Other plans name the old route.** `w2-overlaps.md`, the index `2026-11-16-overlord-w2.md` and `w2-home-requests.md` still
+write `POST /api/programme-pairs/:key/rule` with `{ episode, choice }`. A worker does not edit a plan, so the ledger should
+learn the new spelling, and whoever builds the home's ruling control (lane F) sends the key in the body.
 
 ## Departures
 
-- **`ask-key-rides-the-signal`**: the one caller has no key argument, so the plan's `pair:<key>#<episode>` is the head of the
-  row's `signal` fact (`pair:<key>#<episode>: <n> A, B, A claim round trips within 14 days`). Two episodes never share a state,
-  and a second ask of one episode reuses the caller's record without calling the model. The signal names the two slugs, which
-  the refs carry too; on a hosted host the caller's egress screen sees them like any other field.
+- **`ask-key-rides-the-signal`** (tightened in fix round 1, the coordinator's ruling of call 2150): nothing the model reads
+  names a programme or the code's verdict. The goals go under the caller's opaque labels, which its two questions name in
+  swapped order (`orders: 'both'`), so the model cannot tell whose goals are whose; the two slugs ride the refs, which the
+  record keeps and the request does not send; and the `signal` fact is `<token>: <n> A, B, A claim round trips within 14
+  days`, where the token is the first 16 hex characters (`overlaps.ts#GOALS_ASK_TOKEN_HEX`) of the caller's own hash port,
+  `DecisionAskDeps.stateHash`, over the plan's key `pair:<key>#<episode>`. So no slug, no pair key and no kind word reach a
+  model, hosted or local, whether or not a private-name list is stored.
 
-  *Against the plan's words* ("the key `pair:<key>#<episode>`, so the same episode is never asked twice"). Where it travels:
-  the arm puts the key at the head of the `signal` field. `gatherDecisions` hashes the whole state (`a`, `b`, `signal`) into
-  the record's key, beside the row, revision, host, model and line, and `encodeDecisionRequest` sends `signal` as a plain fact
-  in the request's state. So the key **is part of what the model is asked**: the model reads the two slugs and the episode
-  number, while the two goals stay under opaque labels that its two questions name in swapped order (`orders: 'both'`). On a
-  hosted host `decisionTexts(state)` puts the signal through the egress screen, so a slug on the operator's private-name list
-  stops the hosted call; it is never sent past that screen. An episode is kept from being asked twice in two ways. First, the
-  arm asks only for an episode in `moves.open`, the episodes this pass itself opened, and a pass after a restart reads that
-  episode as standing and opens nothing for it. Second, the record is durable in `coord.db` and keyed by the state's hash,
-  which holds the episode, so any later ask of the same episode and goals reuses the record without a call. A restart
-  between `applyPairMoves` and the ask loses that episode's one shadow ask for good, as the plan accepts (its F11 c).
+  *Why a hash and not an un-sent field.* The caller has no un-sent field that keys a record: a record is keyed by row,
+  revision, host, model, line and the hash of the sent state (`decisionModelAsk.ts#gatherDecisions`), and the refs are kept
+  but not hashed. With the key in the refs alone, a second episode of a pair whose goals had not changed would share the
+  first one's state and reuse its record, so the second episode would never be asked. The token keeps two episodes apart in
+  the state without naming either programme.
+
+  *How one episode is kept from being asked twice.* First, the arm asks only for an episode in `moves.open`, the episodes
+  this pass itself opened, and a pass after a restart reads that episode as standing and opens nothing for it. Second, the
+  record is durable in `coord.db` and keyed by the state's hash, which holds the token, so any later ask of the same episode
+  and goals reuses the record without a call. A restart between `applyPairMoves` and the ask loses that episode's one shadow
+  ask for good, as the plan accepts (its F11 c). The record's inline copy of the signal holds the token, not the key; the
+  key is recovered by hashing a standing pair's key and episode the same way.
+- **`ask-plan-never-fails-the-pass`** (fix round 1): the ask's planning runs after the moves are applied, and a plan that
+  throws (a hash port that throws, for one) is warned once and asks nothing, so the ask can never fail the pass.
+- **`ruling-key-rides-the-body`** (fix round 1, review F3): the plan's `POST /api/programme-pairs/:key/rule` is
+  `POST /api/programme-pairs/rule`, with the key in the body beside the episode and the choice. A key is up to 127
+  characters, two 56-character slugs, and the server's default 100-character path parameter cap answers 414 to a longer one
+  before any handler runs. No door of this family had solved a long parameter another way. The route count does not move.
 - **For Task 5, the pair mail (ruled, call 2129).** The mail is held and never typed. When Task 5 is built, it adds one row to
   the fixed-line table (`envelope.ts#FIXED_LINE_MAIL`) in the held form that request ids A brings: held until acked, and
   record-only for the push. The row matches the server sender and the Overlord's role, so no nudge is typed, nothing replays
@@ -102,26 +134,26 @@ word map for system senders and the record-only predicate in the sender map's fi
 - **`ruling-verdict-is-l1`**: the plan has `rulePair` answer `not-found`, `pair-changed` and `pair-not-rulable` from inside its
   transaction. Here a pure verdict decides over the standing rows and newest episodes the door read (`pairRulingVerdict`), and
   `rulePair` only writes, re-checking that the row still stands (the door awaits nothing between its read and its write). The
-  verdict's own words are `missing`, `changed` and `unrulable`, which the door maps to `not-found`, `pair-changed` and
-  `pair-not-rulable`, so no new kebab literal sits in a coordination file.
-- **`unreadable-standing-row-is-not-rulable`**: a standing row whose stored kind or key this build cannot read is answered
-  `pair-not-rulable`, before the episode check, since its episode cannot be compared.
+  verdict's own words are `missing`, `changed`, `unreadable` and `unrulable`, which the door maps to `not-found`,
+  `pair-changed`, `pair-unreadable` and `pair-not-rulable`, so no new kebab literal sits in a coordination file.
+- **`unreadable-standing-row-is-not-rulable`** (accepted in its refusal and corrected in its words in fix round 1, review A2):
+  a standing row whose stored kind or key this build cannot read is refused, before the episode check, since its episode
+  cannot be compared. It has its own word, `pair-unreadable` (409), and its own sentence: "This pair is stored in a form this
+  server cannot read, so your ruling was not saved. It cannot be ruled from here until that is fixed." Unread is never "no
+  pair", nor "cannot be ruled".
 
-  *Against the plan's words* (`pair-not-rulable` for "the standing row is an overlap"; the plan names no case for a row this
-  build cannot read). The operator sees `pair-not-rulable`, a 409, with the console's sentence "This pair is not a goal
-  conflict that can be ruled, so nothing was saved. The list will update." It is not `runs-unreadable` or any unmeasured
-  word, because the read did not fail: `standingPairs` read the row and answered it as an unreadable entry, because its
-  stored kind is outside `PAIR_KINDS` or its key does not parse to its own columns (a newer build's word, or a damaged
-  row). Reading it again on this build gives the same answer, so a word that invites a retry would mislead. This build
-  cannot know such a row is a goal conflict, and a ruling stored against it would lift a hold that no rule here can read,
-  so it refuses that ruling. The read leaves such a row off `pairs`, so the console does not offer it: the word answers
-  only a screen read before the row turned unreadable, or a call made by hand.
+  *Why 409 and not a retry word.* The read did not fail: `standingPairs` read the row and answered it as an unreadable entry,
+  because its stored kind is outside `PAIR_KINDS` or its key does not parse to its own columns (a newer build's word, or a
+  damaged row). Reading it again on this build gives the same answer, so a 503 that invites a retry would mislead. This build
+  cannot know such a row is a goal conflict, and a ruling stored against it would lift a hold that no rule here can read, so
+  it refuses that ruling. The portfolio read now carries `pairsUnreadable`, the count of such rows, additively: an older
+  server leaves it out, which reads as unknown, never as zero.
 - **`ruling-read-again-after-the-write`**: the answer's `pair` is the row re-read after the write; a re-read that fails answers
   `runs-unreadable` with "the ruling is stored", never a guessed row.
 - **`unreadable-ruling-sorts-with-unruled`**: the operator's order puts a row whose ruling cannot be read with the unruled ones
   (a re-rule of the same episode overwrites it).
 - **`unreadable-kind-rows-left-off-the-read`**: `pairs` lists the rows `standingPairs` could read; a row of an unknown kind is
-  not listed (the board's parts may show it later).
+  not listed, and since fix round 1 it is counted in `pairsUnreadable` (the board's parts may show it later).
 - **`choice-conflict-column-is-boolean`**: the plan's "a choice whose column is null gives no label" cannot happen on `main`,
   where all three choices carry a boolean. The label is null only for an unruled or unreadable pair.
 - **`pair-words-need-no-table-row`**: the plan lists rows in `refusal-table.data.json` "as code-only". `LEDGER_ROUTE_REFUSALS` is
@@ -145,3 +177,7 @@ word map for system senders and the record-only predicate in the sender map's fi
 | `LEDGER_OPERATOR_DOORS` (box-token census) | 18 entries | 19 entries |
 | `CLAUDE.md`'s ledger operator doors sentence | the rank door, then the answer marks | the ruling door between them |
 | README | names no ledger operator door | unchanged |
+| This PR's keys in `mutation-floors.json` (fix round 1 adds `overlapsLane.ts#askGoalsConflict`) | 0 | 6 |
+| `LEDGER_ROUTE_REFUSALS` words of the ruling door (fix round 1 adds `pair-unreadable`) | 0 | 3 |
+
+Fix round 1 renames the door and moves no route count.

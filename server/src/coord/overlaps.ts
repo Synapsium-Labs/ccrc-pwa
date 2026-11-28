@@ -497,6 +497,8 @@ export function relayConflictVerdict(
 // ---------------------------------------------------------------------------------------------------------------------
 // PR B, Task 6: `goals.conflict` in shadow. Which episodes this pass asks the decision model about, and with what state.
 
+/** The length, in hex characters, of the signal's token: 64 bits of a hash of `pair:<key>#<episode>`. */
+export const GOALS_ASK_TOKEN_HEX = 16;
 /** The `goals.conflict` row's state as the arm read it; a read that threw is `unreadable`. */
 export type AskRowRead = DecisionRowMode | 'unreadable';
 /** One programme's goals as the ask sends them (`CoordStore#goalsFor`'s `inShort` and stored `doneWhen`). */
@@ -514,11 +516,15 @@ const goalsText = (g: ProgrammeGoalsFact): string =>
 /**
  * The ask's gating (Task 6): while the row reads `shadow` or `armed`, one ask per goal-conflict episode the pass OPENED, in
  * `opened`'s order; `off` or `unreadable` asks nothing and reads nothing. An episode whose either side's goals read
- * `unmeasured` is not asked, and counted. The signal names the pair key and the episode, so two episodes never share a state
- * and the caller's record keeps one episode from being asked twice (the plan's key `pair:<key>#<episode>`).
+ * `unmeasured` is not asked, and counted. Nothing the model reads names a programme or the code's verdict (review 4287 F1,
+ * call 2150): the goals go under the caller's opaque labels, the slugs ride the un-sent refs, and the signal carries
+ * `tokenOf(key, episode)`, a fixed-length hash of the plan's key `pair:<key>#<episode>`, and the round-trip count. The token
+ * keeps two episodes from sharing a state, so the caller's record keeps one per episode; the caller has no un-sent field that
+ * keys a record.
  */
 export function goalsConflictAsks(
   opened: PairMoves['open'], row: AskRowRead, goalsOf: (slug: string) => Fact<ProgrammeGoalsFact>,
+  tokenOf: (key: string, episode: number) => string,
 ): { asks: GoalsConflictAsk[]; unmeasured: number } {
   const asks: GoalsConflictAsk[] = [];
   let unmeasured = 0;
@@ -533,7 +539,7 @@ export function goalsConflictAsks(
       key: s.key, episode: o.episode, refs: { a: s.a, b: s.b },
       fields: {
         a: goalsText(ga), b: goalsText(gb),
-        signal: `pair:${s.key}#${o.episode}: ${s.evidence.triples} A, B, A claim round trips within ${GOAL_CONFLICT_WINDOW_DAYS} days`,
+        signal: `${tokenOf(s.key, o.episode)}: ${s.evidence.triples} A, B, A claim round trips within ${GOAL_CONFLICT_WINDOW_DAYS} days`,
       },
     });
   }
@@ -553,12 +559,14 @@ export type PairRulingVerdict =
   | { ok: true; row: StandingPairRow }
   | { ok: false; why: 'missing' }
   | { ok: false; why: 'changed'; standing: number | null }
+  | { ok: false; why: 'unreadable' }
   | { ok: false; why: 'unrulable' };
 
 /**
  * The ruling door's verdict over the pair as read (question 13), first match: a key the table never held is `missing`; a
- * standing row this build cannot read is `unrulable`; no standing episode, or a standing one other than `episode`, is
- * `changed` with the standing episode or null; a standing overlap is `unrulable`; else the row, ruled or not.
+ * standing row this build cannot read is `unreadable` (its own answer: unread is never "no pair", nor "cannot be ruled",
+ * review 4287 A2); no standing episode, or a standing one other than `episode`, is `changed` with the standing episode or
+ * null; a standing overlap is `unrulable`; else the row, ruled or not.
  */
 export function pairRulingVerdict(
   key: string, episode: number,
@@ -568,7 +576,7 @@ export function pairRulingVerdict(
   const row = standing.rows.find((r) => r.key === key);
   const unreadable = standing.unreadable.some((u) => u.key === key);
   if (row === undefined && !unreadable && !newest.has(key)) return { ok: false, why: 'missing' };
-  if (unreadable) return { ok: false, why: 'unrulable' };
+  if (unreadable) return { ok: false, why: 'unreadable' };
   if (row === undefined) return { ok: false, why: 'changed', standing: null };
   if (row.episode !== episode) return { ok: false, why: 'changed', standing: row.episode };
   if (row.kind !== 'goal-conflict') return { ok: false, why: 'unrulable' };

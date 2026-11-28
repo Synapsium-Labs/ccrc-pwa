@@ -17,7 +17,7 @@ import {
 } from '../../../shared/programmeFacts.js';
 import { gatherDecisions, type DecisionAskDeps } from './decisionModelAsk.js';
 import {
-  goalConflictSightings, goalsConflictAsks, overlapSightings, pairMoves,
+  GOALS_ASK_TOKEN_HEX, goalConflictSightings, goalsConflictAsks, overlapSightings, pairMoves,
   type AskRowRead, type CollisionFact, type Fact, type PairMoves, type PairSighting, type ProgrammeGoalsFact,
   type RadarConflictFact, type SideProgrammes,
 } from './overlaps.js';
@@ -194,7 +194,14 @@ async function askGoalsConflict(coord: OverlapsCoord, ask: DecisionAskDeps, open
   try { row = ask.arming(ASK_ROW).mode; } catch { row = 'unreadable'; }
   const goalsOf = (slug: string): Fact<ProgrammeGoalsFact> =>
     measured(() => { const g = coord.goalsFor(slug); return { inShort: g.inShort, doneWhen: g.doneWhen ?? null }; });
-  const plan = goalsConflictAsks(opened, row, goalsOf);
+  // The signal's token is the caller's own hash port over the plan's key, cut to a fixed length (review 4287 F1).
+  const tokenOf = (key: string, episode: number): string => ask.stateHash(`pair:${key}#${episode}`).slice(0, GOALS_ASK_TOKEN_HEX);
+  let plan: ReturnType<typeof goalsConflictAsks>;
+  try { plan = goalsConflictAsks(opened, row, goalsOf, tokenOf); } catch {
+    // The ask never fails the pass, whose moves are already applied (fail open): a plan that throws asks nothing.
+    console.warn(`ccrc-server: overlaps: ${ASK_ROW}: the ask could not be planned; nothing asked, no pair moved`);
+    return 0;
+  }
   const missed: string[] = [];
   for (const a of plan.asks) {
     try {

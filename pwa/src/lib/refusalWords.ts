@@ -662,7 +662,7 @@ export const LEDGER_REFUSAL_TEXT: Readonly<Record<
   'programme-ended' | 'programme-unclaimed' | 'not-open' | 'duplicate' | 'programme-live' | 'use-secret-route'
   | 'not-a-secret-item' | 'bad-slot' | 'stored-not-ticked' | 'secret-not-one-line' | 'slot-busy' | 'secret-not-stored'
   | 'secrets-unreadable' | 'remove-failed' | 'secret-name-collides' | 'outside-doc-link' | 'bad-request' | 'too-large' | 'unknown-item' | 'not-big' | 'rank-changed' | 'goals-changed' | 'not-markable' | 'unknown-ask'
-  | 'ask-unreadable' | 'not-configured' | 'pair-changed' | 'pair-not-rulable', string
+  | 'ask-unreadable' | 'not-configured' | 'pair-changed' | 'pair-not-rulable' | 'pair-unreadable', string
 >> = {
   'programme-ended': 'This programme has no open run, so no coordinator is waiting for this. Dismiss the item instead.',
   'programme-unclaimed': 'This programme has an open run, but no coordinator holds it, so nobody would see your tick. Abandon that run from the Runs screen first, or wait for a coordinator to take it.',
@@ -699,9 +699,11 @@ export const LEDGER_REFUSAL_TEXT: Readonly<Record<
   'unknown-ask': 'This question is no longer on record, so it cannot be marked.',
   'ask-unreadable': 'This box could not read that question, so it was not marked. Try again.',
   'not-configured': 'This box has no coordination database, so there is no Waiting on you list here.',
-  // The goal-conflict ruling door (Overlord W2 overlaps B): the pair moved on since this screen read it, or it cannot be ruled.
+  // The goal-conflict ruling door (Overlord W2 overlaps B): the pair moved on since this screen read it, it cannot be ruled,
+  // or its stored row could not be read.
   'pair-changed': 'This conflict changed since this screen read it, so your ruling was not saved. It has been read again: check it and rule again.',
   'pair-not-rulable': 'This pair is not a goal conflict that can be ruled, so nothing was saved. The list will update.',
+  'pair-unreadable': 'This pair is stored in a form this server cannot read, so your ruling was not saved. It cannot be ruled from here until that is fixed.',
 };
 
 /**

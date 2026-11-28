@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { BLOCK_CASES, GOAL_CASES, MOVE_CASES, OVERLAP_CASES, VERDICT_CASES, type OverlapsCase, type OverlapsModule } from '../overlapsCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 import { ANSWER_CASES, ASK_CASES, ORDER_CASES, RATE_CASES, RULING_CASES, type OverlapsBCase, type OverlapsBModule } from '../overlapsBCases.js';
+import { LANE_ASK_CASES, type OverlapsLaneModule } from '../overlapsLaneCases.js';
 
 const OVERLAPS_TS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/coord/overlaps.ts');
 export const OVERLAP_SIGHTINGS_KEY = 'server/src/coord/overlaps.ts#overlapSightings';
@@ -186,7 +187,9 @@ export const GOALS_CONFLICT_ASKS_SET = setB(ASK_CASES, [
   { id: 'GA-6', old: '{ unmeasured += 1; continue; }', new: '{ continue; }' },
   { id: 'GA-7', old: 'key: s.key, episode: o.episode, refs: { a: s.a, b: s.b },', new: 'key: s.key, episode: o.episode, refs: { a: s.b, b: s.a },' },
   { id: 'GA-8', old: 'a: goalsText(ga), b: goalsText(gb),', new: 'a: goalsText(gb), b: goalsText(ga),' },
-  { id: 'GA-9', old: 'signal: `pair:${s.key}#${o.episode}: ', new: 'signal: `pair:${s.key}: ' },
+  // Fix round 1 (review 4287 F1): GA-9 drops the episode from the token, GA-15 sends the pair key itself.
+  { id: 'GA-9', old: 'signal: `${tokenOf(s.key, o.episode)}: ', new: 'signal: `${tokenOf(s.key, 1)}: ' },
+  { id: 'GA-15', old: 'signal: `${tokenOf(s.key, o.episode)}: ', new: 'signal: `pair:${s.key}#${o.episode}: ' },
   { id: 'GA-10', old: '.map((d) => `Done when: ${d}`)', new: '.map((d) => d)' },
   { id: 'GA-11', old: "[...(g.inShort === null ? [] : [g.inShort]), ...(g.doneWhen ?? [])", new: "[...(g.doneWhen ?? [])" },
   { id: 'GA-12', old: "].join('\\n');", new: "].join(' ');" },
@@ -197,7 +200,9 @@ export const GOALS_CONFLICT_ASKS_SET = setB(ASK_CASES, [
 export const PAIR_RULING_VERDICT_SET = setB(RULING_CASES, [
   { id: 'RV-1', old: "if (row === undefined && !unreadable && !newest.has(key)) return { ok: false, why: 'missing' };", new: '' },
   { id: 'RV-2', old: "if (row === undefined && !unreadable && !newest.has(key)) return { ok: false, why: 'missing' };", new: "if (row === undefined && !unreadable) return { ok: false, why: 'missing' };" },
-  { id: 'RV-3', old: "if (unreadable) return { ok: false, why: 'unrulable' };", new: '' },
+  { id: 'RV-3', old: "if (unreadable) return { ok: false, why: 'unreadable' };", new: '' },
+  // Fix round 1 (review 4287 A2): an unreadable row answered with the overlap's word.
+  { id: 'RV-10', old: "if (unreadable) return { ok: false, why: 'unreadable' };", new: "if (unreadable) return { ok: false, why: 'unrulable' };" },
   { id: 'RV-4', old: "if (row.episode !== episode) return { ok: false, why: 'changed', standing: row.episode };", new: '' },
   { id: 'RV-5', old: "return { ok: false, why: 'changed', standing: row.episode };", new: "return { ok: false, why: 'changed', standing: null };" },
   { id: 'RV-6', old: "if (row.kind !== 'goal-conflict') return { ok: false, why: 'unrulable' };", new: '' },
@@ -233,7 +238,28 @@ export const PAIR_OPERATOR_ANSWER_SET = setB(ANSWER_CASES, [
   { id: 'PA-3', old: ": GOAL_CONFLICT_CHOICES[ruled.choice].conflict;", new: ': true;' },
 ]);
 
+// Fix round 1 (review 4287 F5): the overlaps arm's ask step, `overlapsLane.ts#askGoalsConflict`, reached through
+// `overlapsPass` and judged by `../overlapsLaneCases.ts`. LA-1 is the ruled mutant: the warning moved into the loop.
+export const ASK_GOALS_CONFLICT_KEY = 'server/src/coord/overlapsLane.ts#askGoalsConflict';
+const OVERLAPS_LANE_TS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/coord/overlapsLane.ts');
+export const ASK_GOALS_CONFLICT_SET: MutantSet<OverlapsLaneModule> = {
+  modulePath: OVERLAPS_LANE_TS,
+  mutants: [
+    { id: 'LA-1', old: "      if (check !== undefined && check.outcome !== 'answered') missed.push(check.outcome);",
+      new: "      if (check !== undefined && check.outcome !== 'answered') console.warn(`ccrc-server: overlaps: ${ASK_ROW}: 1 of 1 ask(s) not answered (${check.outcome} 1); no pair moved`);" },
+    { id: 'LA-2', old: 'of ${plan.asks.length + plan.unmeasured} ask(s)', new: 'of ${plan.asks.length} ask(s)' },
+    { id: 'LA-3', old: '  if (missed.length > 0) {', new: '  if (missed.length > plan.unmeasured) {' },
+    { id: 'LA-4', old: 'ask.stateHash(`pair:${key}#${episode}`).slice(0, GOALS_ASK_TOKEN_HEX)', new: '`pair:${key}#${episode}`' },
+    { id: 'LA-5', old: "try { row = ask.arming(ASK_ROW).mode; } catch { row = 'unreadable'; }", new: "row = 'shadow';" },
+    { id: 'LA-6', old: "if (check !== undefined && check.outcome !== 'answered')", new: 'if (check !== undefined)' },
+    { id: 'LA-7', old: 'if (plan.unmeasured > 0) missed.push(', new: 'if (plan.unmeasured > 99) missed.push(' },
+    { id: 'LA-8', old: '.slice(0, GOALS_ASK_TOKEN_HEX)', new: '.slice(0, 8)' },
+  ],
+  suite: (m: OverlapsLaneModule): Record<string, SuiteCase> => Object.fromEntries(LANE_ASK_CASES.map((c) => [c.name, () => c.run(m)])),
+};
+
 export const OVERLAPS_MUTANT_SETS: Record<string, MutantSet<never>> = {
+  [ASK_GOALS_CONFLICT_KEY]: ASK_GOALS_CONFLICT_SET as MutantSet<never>,
   [GOALS_CONFLICT_ASKS_KEY]: GOALS_CONFLICT_ASKS_SET as MutantSet<never>,
   [PAIR_RULING_VERDICT_KEY]: PAIR_RULING_VERDICT_SET as MutantSet<never>,
   [PAIRS_FOR_OPERATOR_KEY]: PAIRS_FOR_OPERATOR_SET as MutantSet<never>,
