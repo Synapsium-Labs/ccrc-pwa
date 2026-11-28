@@ -415,6 +415,7 @@
   "server/src/coord/overlordActViews.ts#actIsCallForOperator": 1,
   "server/src/coord/overlordActViews.ts#actCallClearedAt": 1,
   "server/src/coord/callsFor.ts#callsFor": 1,
+  "server/src/coord/overlordActViews.ts#overlordCallViewOf": 1,
   "server/src/coord/requestShortlist.ts#codeShortlist": 1,
   "server/src/coord/requestShortlist.ts#touchedRequestOf": 1,
   "server/src/coord/requestShortlist.ts#touchedAnswerOf": 1,

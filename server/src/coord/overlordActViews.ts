@@ -4,7 +4,7 @@
 //
 //   actReadArm           which arm of `GET /api/acts` a request gets, from its credential (AR6)
 //   actReadProjection    the coordinator's arm: exactly five fields, none that can carry words (AR5)
-//   actViewOf            the console's arm: the whole row, the Overlord's words masked
+//   actViewOf            the console's arm: its view of the row, the Overlord's words masked
 //   actIsCallForOperator an Overlord answer the operator has yet to see (AR11)
 //   actCallClearedAt     when such an answer left the operator's group (AR2, AR11)
 //   overlordCallViewOf   an answer as "Calls made for you" lists it (AR10)
@@ -66,8 +66,10 @@ function checkViewOf(c: unknown): ActCheckView | null {
   return { row: c.row, band: typeof c.band === 'string' ? c.band : null, outcome: c.outcome };
 }
 
-/** The console's arm (Table 2): the whole row, `summary`, `why`, `reason`, `chosen` and `overturnNote` masked. `overturn` is
- *  null until PR B's `overturnableNow` ships. */
+/** The console's arm (Table 2): its view of the row, `summary`, `why`, `reason`, `chosen` and `overturnNote` masked. It is
+ *  narrower than the row by design (slug `console-arm-narrower-than-the-row`): it leaves out, among others, `dissent`,
+ *  `options`, `recommended`, `citedIds`, `probability`, `model`, `lane`, the staged and performer columns and the op columns;
+ *  any can be added later, in the safe direction. `overturn` is null until PR B's `overturnableNow` ships. */
 export function actViewOf(a: ActRow): ActView {
   return {
     id: a.id, at: a.at, kind: a.kind, effect: a.effect, class: a.class, effectiveClass: a.effectiveClass,

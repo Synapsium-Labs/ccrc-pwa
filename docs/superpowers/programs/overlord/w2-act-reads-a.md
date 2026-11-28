@@ -63,7 +63,18 @@ The plan measured `main` at `1834eb8cd` (2026-11-16). Measured on `main` at `3ee
   composed in `server.ts`, as the label card doors' store is; `waitingViewOf` reads through two one-line `CoordStore` delegates,
   `bigCalls` and `answerActsIn`, beside the call record's own.
 - **`seen-verb-class-view`**: the Seen door's operator row is `view`: an `admin` row must call `identity.operator`, which Seen
-  does not, and the witness POST is the precedent.
+  does not. The precedent is the call Seen door (`POST /api/calls/:id/seen`, D-8126), which records no actor either; it moves no
+  authority. (Corrected in review 4293's round: this line named the witness door, which writes no row at all.)
+- **`move-commit-carried-the-new-fields`** (review 4293 F9): plan section 4, Task A3 step 4 and the instructions file say a move
+  commit changes only what the characterization test imports, and new behaviour is a commit of its own. The move, `cfd135d5d4`,
+  also put the two new wire fields `overlordCalls` and `overlordCallsCleared` on Waiting on you and the run record, and until
+  `f34a7601ab` the run record served the Overlord's answers to the box token too. History only: the characterization suite is
+  byte-identical from `8d26d5f20d` to the tip, so `calls` and `callsCleared` are pinned unchanged across the move.
+- **`console-arm-narrower-than-the-row`** (review 4293 F10): Table 2, AR6 and Task A4 say the console's arm answers the whole
+  row. `ActView` is narrower, by design and in the safe direction: it leaves out, among others, `dissent`, `options`,
+  `recommended`, `citedIds`, `probability`, `model`, `lane`, `stagedUntil`, `stagedOutcome`, the performer columns
+  (`performerSession`, `performedAt`), the op columns, `actorIssuer`, `isolation`, `naturalKey`, `divergedAt` and `pushedAt`,
+  and masks `reason` and `chosen` as well as `summary`, `why` and `overturnNote`. Any can be added later.
 
 ## 3. What was built
 
@@ -93,33 +104,55 @@ at the first merge of `main` after #3656 lands.
 ## 4. Known limits
 
 1. **`overturn` and `measures` are null** on the console's arm, before PR B's `overturnableNow` and M4/M32 ship.
-2. **The Overlord's half of `callsFor` is empty in W2**: no answer door ships before W3. Its cases run on fixture rows.
-3. **The `effective` state is not reached by a case**: no writer of it exists in W2, so the outcome writer's settled rule is
-   exercised on `done` only (and refused on `pending` and `refused`).
+2. **The Overlord's half of `callsFor` is empty in W2**: no answer door ships before W3. Its cases run on fixture rows, and the
+   run record's wiring runs on rows the real writer wrote (review 4293's round).
+3. **No writer of the `effective` state exists in W2**, so the outcome writer's settled rule is exercised on `done` only (and
+   refused on `pending` and `refused`). The listing's settled rule is held over every state, `effective` included, by a table.
 4. **No act exists before `overlord-route-v1`**, so both doors refuse `capability-missing` on every build of today.
-5. **The two-reader case** (the owner reader and its inverse) waits for #3656.
-6. **The digest** still reads `bigCallsIn`; PR B moves it onto `callsFor`.
+5. **The digest** still reads `bigCallsIn`; PR B moves it onto `callsFor`.
+6. **The act read checks no ownership** (AR6, as the coordinator ruled on review 4293): a valid box token reads the five fields
+   of any programme's acts, as the goals read does. An unknown programme answers `[]` and a malformed slug `bad-request`.
+7. **On a dark box, a box-token holder that sends no header reaches the console's arm.** That is what dark means: the plan's
+   sentence that a coordinator never gets the whole row while sign-in is dark holds only because `ccrc-api` always sends the
+   token, which the token-first order then honours.
+8. **The client verb is ungated until the route piece** (Task A5, as the plan has it): `ccrc-api acts list` is sent to a server
+   that lacks `overlord-route-v1`, which answers `capability-missing`. The single prefix gate comes with the route piece's RV6.
+9. **Waiting on you's act read has no case with a row in it.** No writer in the tree sets an act's `class` or `evidenceClass`,
+   so no row the real writers can write is listed there. The one line of wiring is `ledgersRoutes.ts#waitingViewOf`'s
+   `actsInOf(coord.answerActsIn(operatorActsSince(now), Number.MAX_SAFE_INTEGER))`; replacing it with `[]` stays green (measured,
+   below). The coordinator tickets the case for the piece that first writes the class.
+10. **The masks of `chosen` and `reason` are held at the deciders only.** The act writer writes neither column, so no route case
+    can carry a credential in them through the real writer; `actViewOf` and `overlordCallViewOf` hold one mutant per mask.
 
 ## 5. Mutation rows
 
-The six L1 deciders join `MUTANT_SETS` (`server/test/sim/actReadsSets.ts`, cases in `server/test/actReadsCases.ts`), each at
-floor 1. Every mutant is killed:
+The seven L1 deciders join `MUTANT_SETS` (`server/test/sim/actReadsSets.ts`, cases in `server/test/actReadsCases.ts`), each at
+floor 1. Every mutant is killed (the middle column is the first push's, the last review 4293's round's):
 
-| Decider | Before | After |
-|---|---|---|
-| `server/src/coord/overlordActViews.ts#actReadArm` | new | 8 of 8 |
-| `server/src/coord/overlordActViews.ts#actReadProjection` | new | 8 of 8 |
-| `server/src/coord/overlordActViews.ts#actViewOf` | new | 14 of 14 |
-| `server/src/coord/overlordActViews.ts#actIsCallForOperator` | new | 9 of 9 |
-| `server/src/coord/overlordActViews.ts#actCallClearedAt` | new | 9 of 9 |
-| `server/src/coord/callsFor.ts#callsFor` | new | 31 of 31 (one equivalent left out: the `big` filter before `operatorCallRows`, whose predicates already answer "not in the group" for any other class) |
+| Decider | Before | First push | Review round |
+|---|---|---|---|
+| `server/src/coord/overlordActViews.ts#actReadArm` | new | 8 of 8 | 8 of 8 |
+| `server/src/coord/overlordActViews.ts#actReadProjection` | new | 8 of 8 | 8 of 8 |
+| `server/src/coord/overlordActViews.ts#actViewOf` | new | 14 of 14 | 14 of 14 |
+| `server/src/coord/overlordActViews.ts#actIsCallForOperator` | new | 9 of 9 | 11 of 11 (O10 every state but `pending` settled, O11 `effective` not settled) |
+| `server/src/coord/overlordActViews.ts#actCallClearedAt` | new | 9 of 9 | 11 of 11 (A10, A11, the same two) |
+| `server/src/coord/overlordActViews.ts#overlordCallViewOf` | new | none | 7 of 7 (one per mask: summary, why, chosen; the clear time always, never; the reason riding along; Seen and outcome times swapped) |
+| `server/src/coord/callsFor.ts#callsFor` | new | 31 of 31 | 33 of 33 (F32 the run view's answers carry their Seen as a clear time, F33 any target kind but `item`). One equivalent left out: the `big` filter before `operatorCallRows`, whose predicates already answer "not in the group" for any other class |
 
 By hand, each an edit of a scratch copy, run, then restored, never the work tree's file, all killed:
 - The store (Task A1, step 6), against `overlord-acts-outcome.test.ts`: the `outcome IS NULL` compare-and-set dropped (2 red);
   the settled-state rule dropped (1 red); `overturnedAt` written for every outcome (3 red).
-- The doors (Task A4, step 3), against `overlord-act-read.test.ts`: the two arms' projections swapped (5 red); the read's
-  capability check dropped (3 red); Seen's account-gate call dropped (4 red); the run record's field given to the token's arm
-  (2 red). The arm chosen by the auth state instead of the token is `actReadArm`'s set above.
+- The doors (Task A4, step 3), against `overlord-act-read.test.ts`: the two arms' projections swapped (6 red at `d3de5d3343`,
+  measured again in review 4293's round: this line said 5, a count from before the first round's "given no box token" case;
+  8 red on that round's suite); the read's capability check dropped (3 red); Seen's account-gate call dropped (4 red); the run
+  record's field given to the token's arm (2 red). The arm chosen by the auth state instead of the token is `actReadArm`'s set
+  above.
+- Review 4293's round, each in a scratch worktree against the suites named: a failed owner read answered with no owned ids
+  (`overlord-act-read` 2 red, case 5b); the run record's act read replaced by `[]` (2 red, case 8d); the window at thirty-one
+  days (2 red, case 5c); the cap at two hundred and one (1 red, case 5d); `effective` dropped from `ACT_SETTLED_STATES` (the
+  `actIsCallForOperator` and `actCallClearedAt` sets red at their baseline, `calls-for` 1 red). Waiting on you's act read
+  replaced by `[]` stays green on `overlord-act-read` 38, `ledgers-operator-routes` 87 and `calls-for-characterization` 3: known
+  limit 9.
 
 ## 6. The censuses, before and after
 
@@ -142,7 +175,8 @@ Other pieces add routes too, so these move again in the renumbering merge at lan
 ## 7. Proof
 
 Each file alone through the fleet test wrapper, fixture homes only. Green: the four new suites (`overlord-acts-outcome` 16,
-`calls-for` 31, `calls-for-characterization` 3, `overlord-act-read` 30); the act store's and act rows' suites
+`calls-for` 31, `calls-for-characterization` 3, `overlord-act-read` 31, a count review 4293 corrected from the 30 this line
+said before the first round's case); the act store's and act rows' suites
 (`overlord-acts-store`, `overlord-acts`, `overlord-act-writers`, `overlord-act-catalogue`, `overlord-act-compensators`); the
 request store's; the call record's (`coord-calls`, `coord-calls-store`, `coord-calls-route`); the run record's; the digest's
 (`digest`, `digest-routes`); the Waiting screen's server suites (`ledgers-operator-routes`, `ledgers-frame`); `auth-gate`,

@@ -154,7 +154,7 @@ describe('GET /api/acts and POST /api/acts/:id/seen', () => {
     ['a dark box, no credential', { authEnabled: false }],
     ['a dark box given no box token at all, no credential', { authEnabled: false, mailToken: () => null }],
     ['an armed box with a session', { authEnabled: true, sessionAuth: () => SESSION_OK }],
-  ] as const)('2. the console\'s arm on %s: ok, acts, measures null, the whole row, overturn null, newest first, this programme only', async (_n, over) => {
+  ] as const)('2. the console\'s arm on %s: ok, acts, measures null, its view of each row, overturn null, newest first, this programme only', async (_n, over) => {
     const d = await door(over);
     const ids = seedActs(d.db);
     const res = await getActs(d.app, '?programme=prog-a');

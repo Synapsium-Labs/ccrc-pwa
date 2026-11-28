@@ -634,15 +634,18 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   marked one-liners, its row not fenced, so its read ceiling counts every attributed served line; its handler is in
   `server/src/coord/overlordBoardRoutes.ts`, a lane source of its own for the census). The dual-credential reads, including `GET /api/feed`,
   the programme goals read `GET /api/programmes/:slug/goals` (D-8126: a coordinator reads the pin, its definition of done and
-  the open items cookieless through `ccrc-api`, the console with a session), the Overlord's act read `GET /api/acts` (Overlord W2
-  act reads: a coordinator's five fields with the box token, armed or dark; the console's whole row with a session), the landing line's read `GET /api/landing`
+  the open items cookieless through `ccrc-api`, the console with a session), the landing line's read `GET /api/landing`
   (landing order wave 5j, D-9048: a coordinator reads it cookieless through `ccrc-api landing show`, the console with a session),
   the programme lifecycle's two reads
   `GET /api/programmes/:slug/history` and `GET /api/sessions/:id/programme` (W2: a programme's story and a session's one
   programme; the token arm is attributed, and reads the bound coordinator's own programme or the session's own)
   and the update projection read `GET /api/updates/intent/:nodeId` (a fleet node's timer pulls it cookieless from
   update-management W4), call `checkMailToken` only after a session check; `auth/gate.ts`'s EXEMPT reasons — route by route, each
-  with its own argument — are the census, not this bullet. What does need saying here are the
+  with its own argument — are the census, not this bullet. The Overlord's act read `GET /api/acts` (Overlord W2 act reads) is the
+  exception, by design: it asks the box token FIRST, and a valid token wins over a session, so a caller holding both is answered a
+  coordinator's five word-free fields, armed or dark; only a caller with no valid token reaches the console's view, by its session
+  (or with none while sign-in is dark). Never put a session check before it: that order would hand the console's view to a caller
+  holding both. What does need saying here are the
   coordination WRITES that carry no box token at all: `POST /api/sessions/:id/kickoff` (wave 4),
   `POST /api/coord/caps` (wave 6), `POST /api/coord/reclaim-pause` (child-reclamation wave 4),
   `POST /api/coord/stall-watch` (stall-watch settings wave 1), `POST /api/coord/collect-lane`

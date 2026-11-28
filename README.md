@@ -1585,8 +1585,8 @@ history door (`POST /api/overlord/history`, a read whose search words ride the b
 since board B2, so a read is attributed to the Overlord, not proven its own), the
 Overlord's cursor read of the sequence (`GET /api/overlord/sequence`, server words and ids only, behind the same gate, its row not
 fenced), the Overlord's board (`GET /api/overlord/board`, one composed read of the fleet, ids, counts and marked one-liners, behind
-the same gate, its row not fenced), the Overlord's act read (`GET /api/acts`, a coordinator's few word-free fields with the token, the
-console's whole row with a session; its Seen door, `POST /api/acts/:id/seen`, is gated, behind a session), the test box's frames read (`GET /api/testbox/frames`, a session or the token, reduced
+the same gate, its row not fenced), the Overlord's act read (`GET /api/acts`, a coordinator's few word-free fields with the token, asked first, the
+console's view of each row with a session; its Seen door, `POST /api/acts/:id/seen`, is gated, behind a session), the test box's frames read (`GET /api/testbox/frames`, a session or the token, reduced
 frames only; its route is in a file of its own and its box-token check is composed in the coordination routes),
 `/api/notify`, which refuses an absent token like every lane,
 `/api/pools/epoch` and `/api/updates/intent/:nodeId` — the callers are `curl` inside a
