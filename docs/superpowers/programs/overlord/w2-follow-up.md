@@ -32,6 +32,16 @@ dependence on the coding harness.
 | `lastNewsAt` | A column of `overlord_requests` already (request record A); its writer is request ids A's |
 | The act rule | `server/src/coord/store.ts`, the private `lastActReader`, behind `driftOpenRuns` and `runLastMoves` |
 
+### 1.3 Stage 2 (Tasks 3 to 6), re-measured after the one merge of `main` at `34a9b44e33`
+
+| Plan says | The merged tree holds | What this piece does |
+|---|---|---|
+| The migration slot | 138 migrations (`MIGRATIONS.length`, positional) | Entry 139, six nullable columns; #3709 expects 139 too, so this entry moves to 140 in one renumbering merge on the coordinator's word |
+| The lane table | 67 rows, every one `mono` | One row, `followUps` (a minute, `mono`), after the quiz row: 68 |
+| `CoordStore.runsForRequest` | On `main` (request ids A, #3656); it throws on a run it cannot read | The gatherer reads it, once per input |
+| The act rule | Still private (`lastActReader`) | One public delegate, `runLastActAt`, beside it |
+| The ladder's condition inputs | Composed in `server.ts`, behind `deps.ladderInputs ?? …` | Composed once in `index.ts` into `deps.ladderInputs`, read by the doors and the lane alike |
+
 ## 2. What was built
 
 ### 2.1 Stage 1: Tasks 1 and 2
@@ -51,6 +61,39 @@ dependence on the coding harness.
 - **The census line.** The coordination directory's kebab-token census reds on the decider's words (measured: `not-routed`).
   `isFollowUpKebab` admits the four action kinds and L0's seven reasons, and the census gains one guard line, by a packet to
   its holder (done tests B1) and its yes, placed where that holder asked.
+
+### 2.2 Stage 2: Tasks 3 to 6
+
+- **Task 3, the migration and the writer.** `server/src/coord/schema.ts` entry 139: `followedUpAt`, `followUpReason`,
+  `newsResets`, `newsSeenAt`, `movedAt` and `rungUnmeasuredSince` on `overlord_requests`, all nullable, nothing else. The
+  version pins (`coord-db.test.ts`) read 139 and both undo lists (`run-close-switch.test.ts`, `limit-samples-store.test.ts`)
+  drop the six columns first. `recordFollowUpInTx` in `coord/overlordRequestStore.ts` is the one bookkeeping writer: one
+  fixed `UPDATE` of the nine columns it owns, each from the caller's value or the stored one, keyed on the row as read
+  (`WHERE id = ? AND followUpAt IS ? AND nudges = ? AND revision = ?`). It raises no `revision` and stamps no sequence line.
+  It refuses to unclock a clocked state (`unclocks-a-clocked-state`, I12), and it never clears `followedUpAt`, which travels
+  with its reason. Cases: `follow-up-store.test.ts`, among them "recordFollowUpInTx: followedUpAt is written on every
+  follow-up and never reset" (red if a follow-up leaves it unwritten or any input clears it) and the three restart-key terms.
+  The writers map (`writers-map.test.ts`, the follow-up columns case) and the row-revisions census (a bookkeeping row and a
+  raise case) name it.
+- **Task 4, the gatherer.** `server/src/coord/followUpFacts.ts`: every open request with a clock, with its decider inputs.
+  Each input is read in its own `try`, so a throw is that input's `unmeasured` with its reason. A run is passed with its
+  newest act, or its `openedAt` when it has none (`follow-up-facts.test.ts`, "an open run with no act is sent with its
+  opening time, never null"). Movement is a state- or owner-changing move by any actor, or a linked run's newest act through
+  `runLastActAt`, never a raw `run_events` row, so a stall rung the watch records never resets the streak it escalates.
+- **Task 5, the lane.** `server/src/coord/followUpLane.ts`: one transaction per request; a follow-up, a hold and a re-time
+  go through `recordFollowUpInTx`, and the move to `needs-you` through `planRequestMoveInTx` then `applyRequestMoveInTx`, with
+  no act. It sends no mail and raises no item. Its row in `LANE_SCHEDULE`, `followUps`, is its own (a minute, `mono`), never
+  the timers row. `watch.ts` runs the boot pass once on the first sweep (FU9), then the pass. The coordinator's live word is
+  the last fleet broadcast's, and no fleet yet or no row for the id is `unmeasured`, never alive. The port is the typed
+  `followUps` field in `deps.ts`, composed in `index.ts`. Cases: `follow-up-lane.test.ts` and `lane-schedule.test.ts` (68 rows).
+- **Task 6, the words.** One paragraph, "Follow-ups", in `ccd/overlord-skill/references/routing.md`, and one row of the
+  spec's Table 11.5b for `REQUEST_NEWS_EVERY_MS` (by a packet to its holder and its yes). No other spec line.
+- **Packets.** Eight holders were sent a unified diff, and each said yes before its edit: the migration's four files, the
+  request store and `store.ts`, the writers map, `watch.ts`, `index.ts`, the time-port list, the spec, and (after the census
+  run measured it red) the sequence stamp census, where `recordFollowUpInTx` joins the request kind's writers that stamp
+  nothing. Each was applied with the Edit tool and compared byte for byte with its packet.
+- **The coord ring's handle holders.** `core-vocab.test.ts` lists the files of `server/src/coord/` that may name the database
+  handle; the lane joins it in the invariant lane's idiom (`import type`, the handle carried by its port from the root).
 
 ## 3. Departures
 
@@ -84,6 +127,28 @@ Each is a departure from the plan's text, by slug.
   rule that a row not yet due keeps its time is the decider's and is tested there (review focus 5).
 - **`follow-up-reasons-carry-a-line`.** The plan's reason map holds `true`; each reason holds one line of what it means, as
   the request states do, for the skill's reference and band 3.
+- **`ladder-inputs-composed-once`.** The lane needs the Overlord's effective rung, which `ladderRead` answers from a
+  composition of condition inputs that `server.ts` built for itself. Building it a second time for the lane would have been
+  a second copy of one composition. `index.ts` now composes it once into `deps.ladderInputs`, which `server.ts` already reads
+  before its own fallback (kept for tests that build no root), and the lane reads the same object.
+- **`bookkeeping-check-reads-the-set-list`.** The row-revisions census refused any bookkeeping statement that named
+  `revision` anywhere. The follow-up writer reads it in its `WHERE` (the restart key: a move that re-stamped an equal clock is
+  still seen) and never sets it. The check now reads the `SET` list only, with a CONTROL case for both directions.
+- **`runs-for-request-read-per-input`.** The linked runs, the stall observations and the movement each call
+  `runsForRequest` in their own `try`, so one input never reads another's answer. A read that throws therefore makes all
+  three unmeasured, each with its own reason, rather than one.
+- **`stall-key-is-arm-and-rung`.** "The same stall rung twice" is keyed `<arm>:<rung>` per linked run, parsed by the watch's
+  own `parseStallDetail`, never a second parser.
+- **`gatherer-whys-are-sentences`.** The gatherer's reasons for an unmeasured input are plain sentences ("the request has no
+  owner"), so the coordination directory's kebab-token census gains no new words.
+
+### 3.1 Process notes (stage 2)
+
+- The stage 2 implementer, a subagent, made one edit of `laneSchedule.ts` with a short script, then redid it with the Edit
+  tool, and copied the held files into scratch with `cp` to cut the packets from. Every file text in the repository went in
+  through the Edit and Write tools.
+- One mail body to a peer was written into a scratch file through a script rather than the Write tool; every later one went
+  through Write.
 
 ## 4. Mutation rows
 
@@ -100,4 +165,24 @@ every mutant was killed. The plan's seven named mutants are in the sets (F3, F4,
 Two are left out on purpose, each equivalent: dropping `f.state === 'in-progress' &&` from row 12 (only an in-progress request
 reaches it), and sorting `due` in place (it is the filter's own new array).
 
+Stage 2's hand mutations, each made with the Edit tool, run against its suite, and restored byte for byte (a hash of the three
+sources taken before matched after):
+
+| Task | Mutation | Killed by |
+|---|---|---|
+| 3 | Drop the `nudges` term of the restart key | Survived the first run; a new case, "a write that changed nudges ALONE … answers moved", kills it |
+| 3 | Drop the `revision` term | "a move that re-stamped an EQUAL clock … answers moved (the revision term)" |
+| 3 | Drop the unclock guard | "setting followUpAt to null on routed answers unclocks-a-clocked-state and writes nothing" |
+| 4 | Read movement from raw `run_events` | Three facts cases, the stall observation case first |
+| 4 | Count only owner and server moves | Five facts cases, "movement by ANY actor" among them |
+| 5 | A hold moves the request | Three lane cases, the unreadable ladder's hold first |
+| 5 | Skip the streak reset on a hand-back | The facts case "movement by ANY actor" (the lane's F6 case survives it: the `take` before the hand-back is movement too) |
+| 5 | Never reset the streak in the lane | Three lane F6 cases |
+
 ## 5. Known limits
+
+- **The migration's slot.** Entry 139 is this piece's by position on `main` at `34a9b44e33`. #3709 takes 139 too, so
+  whichever lands second renumbers on the coordinator's word (the recipe for 140 is in hand from #3709's worker).
+- **Two shared lines meet another piece.** Done tests B renames the request move writer's row write to `applyMoveRowInTx`.
+  This piece's writers map case for `followUpAt` names `applyRequestMoveInTx SET`, so whichever lands second makes that
+  one-word change.

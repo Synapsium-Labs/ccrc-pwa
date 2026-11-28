@@ -102,6 +102,9 @@ const TIME_PORT_FILES: readonly string[] = [
   'server/src/coord/requestShortlistRead.ts',
   // Overlord W2, the follow-up: the deciders take the pass's wall time and the boot's as arguments and read no clock.
   'server/src/coord/followUp.ts',
+  // The gatherer and the lane (W2 follow-up Tasks 4 and 5): the pass's `now` and the boot's arrive as arguments, never a clock read here.
+  'server/src/coord/followUpFacts.ts',
+  'server/src/coord/followUpLane.ts',
 ];
 const TIME_PORT_SCOPE = { test: (f: string): boolean => TIME_PORT_FAMILIES.test(f) || TIME_PORT_FILES.includes(f) };
 /** The one file allowed to read the ambient sources: the system adapters. */

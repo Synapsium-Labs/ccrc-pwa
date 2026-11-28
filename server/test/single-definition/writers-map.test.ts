@@ -474,8 +474,10 @@ describe(TABLES_PIN, () => {
       // The Overlord's request record (W2 request record A, §5.1): one module owns the three tables. The insert writes the row; the
       // move writer moves it with its one revision raise; the parent's clock is the one bookkeeping writer (F2). The citations are
       // the insert's alone, and the move rows `appendMove`'s alone, for both appliers (F7). Request ids A adds the second
-      // bookkeeping writer, a request's line of news from the mail door (RI5).
-      overlord_requests: ['applyRequestInsertInTx', 'applyRequestMoveInTx', 'setParentClockInTx', 'stampRequestNewsInTx'].map((f) => `server/src/coord/overlordRequestStore.ts#${f}`),
+      // bookkeeping writer, a request's line of news from the mail door (RI5). The follow-up (W2 follow-up, FU2) adds the third,
+      // `recordFollowUpInTx`: every re-time after a follow-up, news, movement and a gap, and the one writer of `nudges`, the six
+      // follow-up columns and `rungUnmeasuredSince`.
+      overlord_requests: ['applyRequestInsertInTx', 'applyRequestMoveInTx', 'recordFollowUpInTx', 'setParentClockInTx', 'stampRequestNewsInTx'].map((f) => `server/src/coord/overlordRequestStore.ts#${f}`),
       overlord_request_messages: ['server/src/coord/overlordRequestStore.ts#applyRequestInsertInTx'],
       overlord_request_moves: ['server/src/coord/overlordRequestStore.ts#appendMove'],
       // The Overlord's act rows (W2 act rows A, §10.1): one module owns the table. The insert and the settle are the journal's two
@@ -943,6 +945,18 @@ describe('operator_messages.offRecord and .sendKey: each written only in recordM
     for (const col of ['lastNewsAt', 'news']) {
       expect(columnWrites(files, 'overlord_requests', col), col).toEqual(['server/src/coord/overlordRequestStore.ts#stampRequestNewsInTx SET']);
     }
+  });
+  // Overlord W2, the follow-up (FU1, FU2, F5): `nudges`, the five follow-up columns and `rungUnmeasuredSince` each have ONE writer,
+  // `recordFollowUpInTx` (no insert and no move names them), and `followUpAt` has the three of FU2 beside the insert. MAY ONLY SHRINK.
+  it('the follow-up columns and nudges are written by recordFollowUpInTx alone, and followUpAt by its three writers', () => {
+    const files = ALL.filter((f) => !rel(f).startsWith('pwa/'));
+    const STORE = 'server/src/coord/overlordRequestStore.ts#';
+    for (const col of ['nudges', 'followedUpAt', 'followUpReason', 'newsResets', 'newsSeenAt', 'movedAt', 'rungUnmeasuredSince']) {
+      expect(columnWrites(files, 'overlord_requests', col), col).toEqual([`${STORE}recordFollowUpInTx SET`]);
+    }
+    expect(columnWrites(files, 'overlord_requests', 'followUpAt')).toEqual([
+      `${STORE}applyRequestInsertInTx INSERT`, `${STORE}applyRequestMoveInTx SET`, `${STORE}recordFollowUpInTx SET`, `${STORE}setParentClockInTx SET`,
+    ]);
   });
 });
 

@@ -14,8 +14,11 @@ import type { RequestActor } from '../../../shared/overlordRequests.js';
 const STORE = 'server/src/coord/overlordRequestStore.ts';
 const PLANNERS = ['planRequestMoveInTx', 'planRequestInsertInTx'] as const;
 
-/** Each calling file's allowed literal actors. Empty in request record A: the doors and lanes add their rows. */
-export const REQUEST_MOVE_CALLERS: Readonly<Record<string, readonly RequestActor[]>> = {};
+/** Each calling file's allowed literal actors. Request record A ships it empty: the doors and lanes add their rows. */
+export const REQUEST_MOVE_CALLERS: Readonly<Record<string, readonly RequestActor[]>> = {
+  // Overlord W2, the follow-up (plan w2-follow-up.md Task 5, F3, F4): a lane file, whose one move is the server's `needs-you`.
+  'server/src/coord/followUpLane.ts': ['server'],
+};
 
 const ACTOR = /\bactor\s*:\s*'([a-z-]+)'/;
 

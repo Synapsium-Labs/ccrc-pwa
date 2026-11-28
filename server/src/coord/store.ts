@@ -6955,6 +6955,9 @@ export class CoordStore {
     };
   }
 
+  /** One run's newest ACT by the act rule above (F7: the follow-up reads a linked run's movement through it); null when it has none. Throws as the read does. */
+  runLastActAt(runId: number): number | null { return this.lastActReader()(runId); }
+
   /** `RunSummary.lastMoveAt` for each of `runIds` (D-7334; programme-boxes spec §2.5): the newer of the run's newest act
    *  (`lastActReader`, the drift reader's rule) and its newest mail naming it from the run's worker, its reviewer or its
    *  coordinator session — the run's `sessionId`, the `sessionId` of a review run whose `reviews` is this run, or its

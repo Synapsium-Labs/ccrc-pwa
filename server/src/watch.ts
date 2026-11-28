@@ -307,7 +307,8 @@ import { remoteSides, statedOf, summaryFromSides, versionSides } from '../../sha
 import { LaneRunner } from './laneRunner.js';
 import { decideParked, decideRecipientAbsent, decideReplayCeiling, decideSendFailure, decideSessionDead, decideTmuxUnknown, MAIL_ARMED_HOLD_MS, MAIL_PARK_PROBE_MS, MAIL_PARK_RETRY_MS, parkNoticeSubject, type ParkNoticeWhat, type SettleAction } from './coord/delivery.js';
 import { revivable } from './coord/mailRevive.js';
-import { CHILD_RECLAIM_SWEEP_MS, COLLECT_OBSERVE_INTERVAL_MS, DIVERGENCE_SWEEP_MS, IDLE_NUDGE_SWEEP_MS, LC_SWEEP_MS, STALL_SWEEP_MS, PR_BACKOFF_MAX_MS, PR_SWEEP_MS, READINESS_SWEEP_MS, LANDING_RADAR_SWEEP_MS, type LaneName } from './laneSchedule.js';
+import { CHILD_RECLAIM_SWEEP_MS, COLLECT_OBSERVE_INTERVAL_MS, DIVERGENCE_SWEEP_MS, IDLE_NUDGE_SWEEP_MS, LC_SWEEP_MS, STALL_SWEEP_MS, PR_BACKOFF_MAX_MS, PR_SWEEP_MS, READINESS_SWEEP_MS, LANDING_RADAR_SWEEP_MS, laneRow, type LaneName } from './laneSchedule.js';
+import { runFollowUpBootPass, runFollowUpPass } from './coord/followUpLane.js';
 // THE TEMP-ROOT COLLECTOR'S LANE (child reclamation wave 9, spec §5.10). A block of its own, so no import line above
 // changes: `ccdargv.js` and `childReclaimSweep.js` are imported a second time here, by name.
 import type { ChildReclaimCollectInput } from './childReclaimSweep.js';
@@ -706,6 +707,8 @@ export class FleetWatcher {
   private readonly frameLatch = changeLatch<string>();   // the `fleet` frame's byte-equality guard
   /** The fleet the last `fleet` broadcast carried — the JSON `frameLatch` last saw, unserialised. */
   private lastFleet: FleetSession[] | null = null;
+  /** The follow-up lane's boot pass (FU9) has run: once per watcher, before its first pass. */
+  private followUpBooted = false;
   /** D-6436: whether the latest tick listed the registry, and when its read began; written by `tick()` alone. */
   private registryTick: { listed: boolean; at: number } | null = null;
   /** Last-reported dialog id per session id. */
@@ -3002,6 +3005,8 @@ export class FleetWatcher {
       void this.sweepResponses().catch(() => { /* one bad sweep must not kill the poll */ });
       // NEVER awaited, the same reasons: the weekly replay QUIZ lane (Overlord §3.3.9 C52, W1a): at most one operator item a week.
       void this.sweepQuiz().catch(() => { /* one bad sweep must not kill the poll */ });
+      // NEVER awaited, the same reasons: the FOLLOW-UP lane (Overlord W2 §5.4): re-times open requests, moves a silent one to needs-you.
+      void this.sweepFollowUps().catch(() => { /* one bad sweep must not kill the poll */ });
       // NEVER awaited, the same reasons: the FORECAST lane (Overlord W2 §5.6): seals each closed wave, scores each seal at its date.
       void this.sweepForecasts().catch(() => { /* one bad sweep must not kill the poll */ });
       // NEVER awaited, the same reasons: the decision model's ANCHOR-SET lane (Overlord W2): a daily pass of asks, each on the 2 s deadline.
@@ -6527,6 +6532,24 @@ export class FleetWatcher {
     const port = this.deps.quiz;
     if (!port) return;
     await this.runLane('quiz', () => { runQuizLane(port, this.deps.time.clock.wall(), (line) => console.warn(line)); });
+  }
+
+  /** The follow-up lane (Overlord W2 §5.4, `coord/followUpLane.ts`): the boot pass once, then one pass on the wall clock read once.
+   *  A coordinator's live word comes from the last fleet broadcast: no fleet yet, or no row for the id, is `unmeasured`, never alive. */
+  async sweepFollowUps(): Promise<void> {
+    const port = this.deps.followUps;
+    if (!port) return;
+    await this.runLane('followUps', () => {
+      const now = this.deps.time.clock.wall();
+      const warn = (line: string): void => console.warn(line);
+      if (!this.followUpBooted) { this.followUpBooted = true; runFollowUpBootPass({ port, bootAt: now, warn }); }
+      const live = (id: string) => {
+        if (this.lastFleet === null) return { kind: 'unmeasured', why: 'no-fleet-yet' } as const;
+        const row = this.lastFleet.find((f) => f.id === id);
+        return row === undefined ? { kind: 'unmeasured', why: 'no-live-row' } as const : { kind: 'measured', word: row.status } as const;
+      };
+      runFollowUpPass({ port, live, laneCadenceMs: laneRow('followUps').cadenceMs, now, warn });
+    });
   }
 
   /** The forecast lane (Overlord W2 forecasts A, `coord/forecastLane.ts`): one seal-and-score pass; a failure logs one line.

@@ -11,15 +11,20 @@
 // ONE WRITER PER FACT. The insert writes the row, its citations and its `open` move. The move writer writes the state, raises
 // `revision` by one (RQ7) and writes its move row with the act id it was given. `setParentClockInTx` is one bookkeeping
 // writer here: a parent's follow-up clock when a child opens or its last open child ends (F2); `stampRequestNewsInTx` is the
-// other, a request's line of news from the mail door (request ids A). `appendMove` is the one writer of
+// other, a request's line of news from the mail door (request ids A). `recordFollowUpInTx` is the third (Overlord W2 follow-up,
+// plan `w2-follow-up.md` FU1, FU2): the follow-up lane's one bookkeeping writer, the ONE writer of `nudges`, of the five follow-up
+// columns (`followedUpAt`, `followUpReason`, `newsResets`, `newsSeenAt`, `movedAt`) and of `rungUnmeasuredSince`, and the third writer of
+// `followUpAt` beside the insert, the move writer and `setParentClockInTx`. It raises no `revision` and stamps no sequence line.
+// `appendMove` is the one writer of
 // the moves table, private, for both appliers (F7). Every state change stamps one `request` line on the sequence, in the same
 // transaction, through `stampRequestLine`; a self-loop changes no state word and stamps nothing.
 //
 // NO OPERATOR WORDS. Message ids and hashes only. The summary and the close note are the Overlord's words, masked at the door.
 import type { DatabaseSync } from 'node:sqlite';
 import {
-  OPEN_REQUEST_STATES, REQUEST_ACTOR_SEQUENCE_KIND, REQUEST_BOUNDS, REQUEST_MOVE_FIELDS, REQUEST_NEWS_CHARS, isRequestState, isTerminalRequestState,
-  type ExpectedPath, type RequestActor, type RequestColumn, type RequestMove, type RequestMoveReason, type RequestOrigin,
+  OPEN_REQUEST_STATES, REQUEST_ACTOR_SEQUENCE_KIND, REQUEST_BOUNDS, REQUEST_MOVE_FIELDS, REQUEST_NEWS_CHARS, UNCLOCKED_REQUEST_STATES,
+  isFollowUpReason, isRequestState, isTerminalRequestState,
+  type ExpectedPath, type FollowUpReason, type RequestActor, type RequestColumn, type RequestMove, type RequestMoveReason, type RequestOrigin,
   type RequestState,
 } from '../../../shared/overlordRequests.js';
 import {
@@ -37,10 +42,18 @@ export interface RequestRow {
   readonly doneTest: string | null;
   readonly expectedPaths: readonly ExpectedPath[]; readonly dependsOn: string | null; readonly takenFrom: string | null;
   readonly openedAt: number; readonly lastNewsAt: number | null; readonly news: string | null; readonly followUpAt: number | null;
+  /** The follow-ups of the current streak (`recordFollowUpInTx` is its one writer). */
   readonly nudges: number;
   /** Opaque JSON text of the counter entries, appended by `counter` (coordinator doors RD6). */
   readonly counters: string;
   readonly closedAt: number | null; readonly closeNote: string | null; readonly revision: number;
+  /** The follow-up's columns (plan FU1), each written by `recordFollowUpInTx` alone; null is "not yet followed up" or "no stamp".
+   *  `followedUpAt` is the latest follow-up's time and is never reset; `followUpReason` is the stored word, carried as it is. */
+  readonly followedUpAt: number | null; readonly followUpReason: string | null;
+  /** The news the current streak has pushed the clock for (NULL reads 0). */
+  readonly newsResets: number; readonly newsSeenAt: number | null;
+  /** The movement mark of the current streak, and when an unreadable ladder first held this request (FU7). */
+  readonly movedAt: number | null; readonly rungUnmeasuredSince: number | null;
 }
 
 /** One move as stored (RQ1): no text. `move` and the states are stored words, carried as they are. */
@@ -86,9 +99,16 @@ export type RequestMovePlanRefusal = 'not-in-transaction' | 'not-found' | 'stale
 const REQUEST_MOVE_PLAN_OWN_REFUSAL_MAP: Record<Exclude<RequestMovePlanRefusal, RequestMoveRefusal>, true> = {
   'not-in-transaction': true, 'not-found': true, 'stale-revision': true, 'bad-field': true,
 };
-/** The store's refusal words, from the two lists above: the coordination directory's kebab-token census admits them here. */
+/** `recordFollowUpInTx`'s answer words when it refuses (Overlord W2 follow-up, FU1, FU2). `moved` is the restart key: the row's clock,
+ *  count or revision is no longer what the caller read, so nothing was written. */
+export type FollowUpWriteRefusal = 'not-in-transaction' | 'not-found' | 'moved' | 'unclocks-a-clocked-state' | 'bad-field';
+const FOLLOW_UP_WRITE_REFUSAL_MAP: Record<FollowUpWriteRefusal, true> = {
+  'not-in-transaction': true, 'not-found': true, moved: true, 'unclocks-a-clocked-state': true, 'bad-field': true,
+};
+/** The store's refusal words, from the three lists above: the coordination directory's kebab-token census admits them here. */
 export const isRequestStoreKebab = (word: string): boolean =>
-  Object.hasOwn(REQUEST_INSERT_REFUSAL_MAP, word) || Object.hasOwn(REQUEST_MOVE_PLAN_OWN_REFUSAL_MAP, word);
+  Object.hasOwn(REQUEST_INSERT_REFUSAL_MAP, word) || Object.hasOwn(REQUEST_MOVE_PLAN_OWN_REFUSAL_MAP, word)
+  || Object.hasOwn(FOLLOW_UP_WRITE_REFUSAL_MAP, word);
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const inTx = (db: DatabaseSync): boolean => { try { return db.isTransaction; } catch { return false; } };
@@ -97,7 +117,8 @@ const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const json = <T>(v: unknown, fallback: T): T => { try { return typeof v === 'string' ? JSON.parse(v) as T : fallback; } catch { return fallback; } };
 
 const ROW_COLS = 'id, origin, summary, owner, parentRequestId, consulted, state, doneTest, expectedPaths, dependsOn, takenFrom, '
-  + 'openedAt, lastNewsAt, news, followUpAt, nudges, counters, closedAt, closeNote, revision';
+  + 'openedAt, lastNewsAt, news, followUpAt, nudges, counters, closedAt, closeNote, revision, '
+  + 'followedUpAt, followUpReason, newsResets, newsSeenAt, movedAt, rungUnmeasuredSince';
 const MOVE_COLS = 'id, requestId, move, actorKind, actor, fromState, toState, reason, actId, revision, at';
 
 function rowOf(r: Record<string, unknown>): RequestRow {
@@ -108,6 +129,8 @@ function rowOf(r: Record<string, unknown>): RequestRow {
     takenFrom: str(r.takenFrom), openedAt: num(r.openedAt) ?? 0, lastNewsAt: num(r.lastNewsAt), news: str(r.news),
     followUpAt: num(r.followUpAt), nudges: num(r.nudges) ?? 0, counters: str(r.counters) ?? '[]', closedAt: num(r.closedAt),
     closeNote: str(r.closeNote), revision: num(r.revision) ?? 0,
+    followedUpAt: num(r.followedUpAt), followUpReason: str(r.followUpReason), newsResets: num(r.newsResets) ?? 0,
+    newsSeenAt: num(r.newsSeenAt), movedAt: num(r.movedAt), rungUnmeasuredSince: num(r.rungUnmeasuredSince),
   };
 }
 function moveOf(r: Record<string, unknown>): RequestMoveRow {
@@ -390,4 +413,78 @@ function stampRequestLine(db: DatabaseSync, line: SequenceLineInput): number {
   const s = stampSequenceInTx(db, line);
   if (!s.ok) throw new Error(`request line refused: ${s.error}: ${s.detail}`);
   return s.seq;
+}
+
+// ── The follow-up writer (Overlord W2, follow-up plan Task 3) ──────────────────────────────────────────────────────────
+
+/** What `recordFollowUpInTx` is asked to write: the row's `followUpAt`, `nudges` and `revision` as the caller read them (the restart
+ *  key, FU1), and the columns to set. A column left out keeps its stored value. `followedUpAt`, `newsSeenAt` and `movedAt` are
+ *  times that are set and never cleared; `followUpAt` and `rungUnmeasuredSince` may be set to null. */
+export interface FollowUpWrite {
+  readonly id: number;
+  readonly expect: { readonly followUpAt: number | null; readonly nudges: number; readonly revision: number };
+  readonly set: {
+    readonly followUpAt?: number | null; readonly nudges?: number; readonly followedUpAt?: number;
+    readonly followUpReason?: FollowUpReason; readonly newsResets?: number; readonly newsSeenAt?: number;
+    readonly movedAt?: number; readonly rungUnmeasuredSince?: number | null;
+  };
+}
+export type FollowUpWriteAnswer = { readonly ok: true } | { readonly ok: false; readonly why: FollowUpWriteRefusal };
+
+/** The columns `FollowUpWrite.set` may name: any other key is a `bad-field`, never ignored. */
+const FOLLOW_UP_SET_KEYS: readonly string[] = ['followUpAt', 'nudges', 'followedUpAt', 'followUpReason', 'newsResets', 'newsSeenAt', 'movedAt',
+  'rungUnmeasuredSince'];
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+const isNullableCount = (v: unknown): boolean => v === null || isCount(v);
+
+/** The first fault of a follow-up write's input, or null. `followedUpAt` is written on every follow-up and NEVER reset: no input
+ *  clears it (a null is a fault), and it travels with its reason. */
+function followUpWriteFault(w: FollowUpWrite): string | null {
+  if (!Number.isSafeInteger(w.id)) return 'id';
+  const e = w.expect;
+  if (!isNullableCount(e?.followUpAt) || !isCount(e?.nudges) || !isCount(e?.revision)) return 'expect';
+  const set = w.set as Readonly<Record<string, unknown>> | undefined;
+  if (set === undefined || set === null || typeof set !== 'object') return 'set';
+  const keys = Object.keys(set).filter((k) => set[k] !== undefined);
+  if (keys.length === 0) return 'set: nothing to write';
+  const stray = keys.find((k) => !FOLLOW_UP_SET_KEYS.includes(k));
+  if (stray !== undefined) return `set: ${stray}`;
+  if ((set.followedUpAt !== undefined) !== (set.followUpReason !== undefined)) return 'followedUpAt and followUpReason are set together';
+  if (set.followedUpAt !== undefined && !isCount(set.followedUpAt)) return 'followedUpAt';
+  if (set.followUpReason !== undefined && !isFollowUpReason(set.followUpReason)) return 'followUpReason';
+  if (set.followUpAt !== undefined && !isNullableCount(set.followUpAt)) return 'followUpAt';
+  if (set.rungUnmeasuredSince !== undefined && !isNullableCount(set.rungUnmeasuredSince)) return 'rungUnmeasuredSince';
+  for (const k of ['nudges', 'newsResets', 'newsSeenAt', 'movedAt']) if (set[k] !== undefined && !isCount(set[k])) return k;
+  return null;
+}
+
+/**
+ * The follow-up's one bookkeeping writer (Overlord W2 follow-up, FU1, FU2, F5, F19; Q5 as amended): the ONE writer of `nudges`, of
+ * `followedUpAt`, `followUpReason`, `newsResets`, `newsSeenAt`, `movedAt` and `rungUnmeasuredSince`, and the third writer of
+ * `followUpAt` beside the insert, the move writer and `setParentClockInTx`. Inside the caller's `tx()` only. ONE `UPDATE` whose
+ * `WHERE` re-checks the row's `followUpAt`, `nudges` and `revision` as the caller read them, so a pass a restart repeats finds the
+ * row already moved and writes nothing, and a move that re-stamped an EQUAL clock is still seen by its revision: `moved`.
+ *
+ * It raises no `revision` (RQ7: a follow-up never makes an Overlord act `operator-has-it`) and stamps no sequence line, since a
+ * re-time is no move. It refuses to set `followUpAt` to null on a state that is open and not in `UNCLOCKED_REQUEST_STATES`
+ * (`unclocks-a-clocked-state`, I12); a stored state word this build cannot name counts as open and clocked. `followedUpAt` is written
+ * on every follow-up and never reset: the move writer's UPDATE never names it and no input here clears it. The statement is one
+ * fixed text that writes every column it owns, each from the caller's value or from the stored one, so a stamp-only write keeps the rest.
+ */
+export function recordFollowUpInTx(db: DatabaseSync, w: FollowUpWrite): FollowUpWriteAnswer {
+  if (!inTx(db)) return { ok: false, why: 'not-in-transaction' };
+  if (followUpWriteFault(w) !== null) return { ok: false, why: 'bad-field' };
+  const row = requestById(db, w.id);
+  if (row === 'absent') return { ok: false, why: 'not-found' };
+  const s = w.set;
+  const unclocked = isRequestState(row.state) && (isTerminalRequestState(row.state) || UNCLOCKED_REQUEST_STATES.includes(row.state));
+  if (s.followUpAt === null && !unclocked) return { ok: false, why: 'unclocks-a-clocked-state' };
+  const pick = <T>(given: T | undefined, stored: T): T => (given === undefined ? stored : given);
+  const done = db.prepare('UPDATE overlord_requests SET followUpAt = ?, nudges = ?, followedUpAt = ?, followUpReason = ?, newsResets = ?, '
+    + 'newsSeenAt = ?, movedAt = ?, rungUnmeasuredSince = ? WHERE id = ? AND followUpAt IS ? AND nudges = ? AND revision = ?')
+    .run(pick(s.followUpAt, row.followUpAt), pick(s.nudges, row.nudges), pick(s.followedUpAt, row.followedUpAt),
+      pick<string | null>(s.followUpReason, row.followUpReason), pick(s.newsResets, row.newsResets), pick(s.newsSeenAt, row.newsSeenAt),
+      pick(s.movedAt, row.movedAt), pick(s.rungUnmeasuredSince, row.rungUnmeasuredSince), w.id, w.expect.followUpAt, w.expect.nudges,
+      w.expect.revision);
+  return Number(done.changes) === 1 ? { ok: true } : { ok: false, why: 'moved' };
 }

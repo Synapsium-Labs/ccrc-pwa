@@ -4905,6 +4905,29 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE programme_modifications ADD COLUMN requestId INTEGER REFERENCES overlord_requests(id);
   CREATE INDEX runs_request ON runs(requestId) WHERE requestId IS NOT NULL;
   `,
+
+  // ── 139: user_version 138 -> 139 ──────────────────────────────────────────
+  // The Overlord's follow-up (spec §5.4; plan `docs/superpowers/plans/2026-11-16-overlord-w2/w2-follow-up.md` Task 3, FU1): the six
+  // nullable columns on `overlord_requests` that the follow-up lane keeps: `followedUpAt` and `followUpReason` (the latest follow-up),
+  // `newsResets` and `newsSeenAt` (the news rule), `movedAt` (the movement mark of the current streak) and `rungUnmeasuredSince`
+  // (the unreadable ladder's hold, FU7). ONE writer, `recordFollowUpInTx` in `coord/overlordRequestStore.ts`. NULL = not yet followed
+  // up, or no stamp. No CHECK and no vocabulary: `shared/overlordRequests.ts` governs every word.
+  //
+  // SIX NULLABLE COLUMNS ON AN EXISTING TABLE, nothing else (entry 138's shape): an older build opening a file at this entry's
+  // version takes rule 3 (it warns, reads as-is and migrates nothing); its statements name their columns and never these.
+  // THIS ENTRY IS SLOT 139 AS WRITTEN, measured against origin/main at the wave's build (138 entries). Slot 139 is expected to be
+  // taken first on main by #3709, so this entry moves to 140 at landing, in one renumbering merge.
+  // RE-MEASURE the slot before the PR and before merge (it must print 138 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE overlord_requests ADD COLUMN followedUpAt INTEGER;
+  ALTER TABLE overlord_requests ADD COLUMN followUpReason TEXT;
+  ALTER TABLE overlord_requests ADD COLUMN newsResets INTEGER;
+  ALTER TABLE overlord_requests ADD COLUMN newsSeenAt INTEGER;
+  ALTER TABLE overlord_requests ADD COLUMN movedAt INTEGER;
+  ALTER TABLE overlord_requests ADD COLUMN rungUnmeasuredSince INTEGER;
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

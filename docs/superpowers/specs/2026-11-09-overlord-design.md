@@ -7940,6 +7940,7 @@ values too. They are values of the renewal triggers' record, keyed by role, and 
 | One hour | The lead time that turns `blocking-by` into a push | W3 | wall |
 | Seven days | The longest "first news due" a read-back may promise | W2 | wall |
 | One hour | How long a request may wait for its next move (a route, a read-back, a re-relay) before a follow-up comes due | W2 | wall |
+| One day (`REQUEST_NEWS_EVERY_MS`) | How far a follow-up, or the first two news without movement, pushes an in-progress request's follow-up clock (the follow-up plan's FU5): an hourly follow-up on work that takes a day would flood the inbox | W2 | wall |
 | 24 hours | How long a message may found a root request before it is spent | W2 | wall |
 | Eight hours | How long a staged answer may wait for its veto window to run out before it falls back to the operator | W3 | wall |
 | 60 seconds a row | The service time admission assumes before it has a measure | W3 | n/a |

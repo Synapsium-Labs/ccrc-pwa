@@ -909,7 +909,11 @@ describe('Build 7 nouns', () => {
       // The Overlord's act rows (W2 act rows A, §10.1): the table's SQL takes the caller's handle inside its transaction, and the
       // count port's composition (`overlordCeilingWiring.ts`) hands the reader the open store's handle for gate step 10; each
       // names it by `import type`.
-      'overlordActsStore.ts', 'overlordCeilingWiring.ts']);
+      'overlordActsStore.ts', 'overlordCeilingWiring.ts',
+      // The follow-up (W2 follow-up, Task 5): the lane runs each request's writes in a transaction of its own over the handle its
+      // port carries from the composition root (`followUpLanePortOf` takes the store's), in the invariant lane's idiom; it names
+      // the handle by `import type`.
+      'followUpLane.ts']);
     const coordFiles = sources(coordDir);
 
     it('visits the whole directory — a moved directory must turn this red, not disarm it', () => {

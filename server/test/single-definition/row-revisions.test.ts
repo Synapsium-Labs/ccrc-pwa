@@ -44,6 +44,9 @@ const REVISION_CLASSES: readonly { table: RevisedTable; writer: string; cls: Rev
   { table: 'overlord_requests', writer: `${REQUESTS}setParentClockInTx`, cls: 'bookkeeping' },
   // Overlord W2, request ids A (RI5): a request's line of news is no move, so it raises no revision (the request record's RQ7).
   { table: 'overlord_requests', writer: `${REQUESTS}stampRequestNewsInTx`, cls: 'bookkeeping' },
+  // Overlord W2, the follow-up (FU2, F19): every re-time, the streak's stamps and the count are no move, so they raise no revision. The
+  // writer READS the revision, in its WHERE (the restart key: a move that re-stamped an equal clock is still seen), and never names it in its SET.
+  { table: 'overlord_requests', writer: `${REQUESTS}recordFollowUpInTx`, cls: 'bookkeeping' },
 ];
 
 /** The one raise, and the re-stamp's conditional raise (question 2: only when `askAt` moves), whitespace folded. */
@@ -122,7 +125,8 @@ const revisionProblems = (writes: readonly SqlWrite[], classes: typeof REVISION_
     }
     const named = assignments(set).filter((a) => /^revision\s*=/.test(a));
     if (row.cls === 'bookkeeping') {
-      if (namesRevision(sql)) problems.push(`${w.writer} is bookkeeping on ${w.table} and names revision: ${sql}`);
+      // Its SET list, not its whole statement: a bookkeeping writer may READ the revision in its WHERE (the follow-up's restart key).
+      if (namesRevision(set)) problems.push(`${w.writer} is bookkeeping on ${w.table} and names revision: ${sql}`);
       continue;
     }
     const want = w.writer === RESTAMP ? RESTAMP_RAISE : RAISE;
@@ -190,12 +194,21 @@ describe('row revisions: every write of asks, operator_items and overlord_reques
       (s) => s.replace(/,\s*revision = revision \+ 1/, '')), /applyRequestMoveInTx raises on overlord_requests/],
     ['a raise in the parent clock stamp', () => swap(real(), `${REQUESTS}setParentClockInTx`, 'overlord_requests',
       (s) => s.replace(' WHERE', ', revision = revision + 1 WHERE')), /setParentClockInTx is bookkeeping on overlord_requests/],
+    ['a raise in the follow-up writer', () => swap(real(), `${REQUESTS}recordFollowUpInTx`, 'overlord_requests',
+      (s) => s.replace(' WHERE', ', revision = revision + 1 WHERE')), /recordFollowUpInTx is bookkeeping on overlord_requests/],
     ['an unclassified UPDATE of overlord_requests', () => [...real(), { table: 'overlord_requests', writer: 'server/src/x.ts#planted',
       sql: "UPDATE overlord_requests SET state = 'done' WHERE id = ?" }], /planted writes overlord_requests and has no class/],
   ];
   it.each(CONTROLS)('CONTROL: %s is red', (_name, plant, why) => {
     const problems = revisionProblems(plant(), REVISION_CLASSES);
     expect(problems.some((p) => why.test(p)), problems.join('\n')).toBe(true);
+  });
+
+  it('CONTROL: a bookkeeping writer may read the revision in its WHERE (the follow-up\'s restart key), and not set it', () => {
+    const bookkeeping: typeof REVISION_CLASSES = [{ table: 'asks', writer: 'S.w', cls: 'bookkeeping' }];
+    const writes = (sql: string): SqlWrite[] => [{ table: 'asks', writer: 'S.w', sql }];
+    expect(revisionProblems(writes("UPDATE asks SET state = 'held' WHERE id = ? AND revision = ?"), bookkeeping)).toEqual([]);
+    expect(revisionProblems(writes("UPDATE asks SET state = 'held', revision = ? WHERE id = ?"), bookkeeping)[0]).toMatch(/is bookkeeping on asks and names revision/);
   });
 
   // Each of these writes one method's statement into a source file and runs it through the scan and the census, as a

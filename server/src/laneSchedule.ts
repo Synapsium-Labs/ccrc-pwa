@@ -224,7 +224,7 @@ export type LaneName =
   | 'claimRenew' | 'claimLapse' | 'stalls' | 'blockWakes' | 'admissionWake' | 'idleNudge' | 'mail' | 'mailHold' | 'inboxWake' | 'asks' | 'approvalPrune' | 'digestBeat' | 'pushOutbox'
   | 'childReclaim' | 'collect' | 'archivedExpiry' | 'deadCoordinator' | 'orphanTrees' | 'delegation'
   | 'sleepRunDone' | 'sleepIdleHours' | 'rollIdle' | 'diskAlarm' | 'diskLaneStall' | 'tmpCensus' | 'staleArchive' | 'runStuck' | 'runUntold' | 'runClose' | 'cases' | 'overlaps' | 'generations'
-  | 'launchProfile' | 'advisorCount' | 'timers' | 'sequenceRetention' | 'quiz' | 'responses' | 'linearPlanSync' | 'linearDrift' | 'linearMigration' | 'forecasts' | 'labelQueue' | 'decisionAnchors' | 'skillInstall' | 'skillRollout' | 'limitSamples' | 'authorityWitness' | 'invariants' | 'overlordReadiness';
+  | 'launchProfile' | 'advisorCount' | 'timers' | 'followUps' | 'sequenceRetention' | 'quiz' | 'responses' | 'linearPlanSync' | 'linearDrift' | 'linearMigration' | 'forecasts' | 'labelQueue' | 'decisionAnchors' | 'skillInstall' | 'skillRollout' | 'limitSamples' | 'authorityWitness' | 'invariants' | 'overlordReadiness';
 
 export interface LaneRow {
   readonly name: LaneName | (string & {});
@@ -459,6 +459,11 @@ export const LANE_SCHEDULE: readonly LaneRow[] = [
   // day and raises at most one operator item an ISO week, keyed by the week (`quiz.ts#quizLaneVerdict`); a thrown pass is
   // caught here. It raises nothing while the record path is absent (`QUIZ_RECORD_READY`).
   { name: 'quiz', cadenceMs: QUIZ_LANE_PERIOD_MS, clock: 'mono', flight: 'skip', warnKey: 'ccrc-server: the quiz lane failed', derivedFrom: null },
+  // The follow-up lane (Overlord W2, plan `w2-follow-up.md` Task 5, FU10, C65): once a minute on the monotonic clock, one pass at a time,
+  // a row of its own and never the timers row (a follow-up is not a timer). It re-times and moves open requests through the request
+  // store's bookkeeping and move writers (`coord/followUpLane.ts`); it sends no mail and raises no item. `followUpAt` is a stored wall
+  // time, so each pass compares it with one `Clock.wall()` reading; the row's clock only governs the cadence. A thrown pass is caught here.
+  { name: 'followUps', cadenceMs: 60_000, clock: 'mono', flight: 'skip', warnKey: 'ccrc-server: the follow-up lane failed', derivedFrom: null },
   // The Linear plan sync (D-8182): one tick at a time. A tick's deadline plus one call's timeout stays under `staleAfterMs`, and
   // a tick restarted as stuck only joins the passes in flight (`planSync.ts`), so a restart never sends a second write.
   { name: 'linearPlanSync', cadenceMs: PLAN_SYNC_BEAT_MS, derivedFrom: null, clock: 'mono', flight: 'skip', staleAfterMs: 120_000, warnKey: 'ccrc-server: linear plan sync failed' },
