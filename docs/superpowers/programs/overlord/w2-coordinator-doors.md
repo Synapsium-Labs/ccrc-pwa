@@ -200,3 +200,23 @@ Each mutant on a scratch copy of the tree, against its door suite. Every one is 
 | An unknown dependency accepted | 2 |
 | The dependency edges read before attribution, outside the transaction (Task 3) | 3, the race cases |
 | A second `'server'` move in the doors' file (Task 4) | the move-callers census, 2 |
+
+### 2.5 The second merge, the held files and the counts
+
+- **The second merge** (the coordinator's order): the probe against `main` at `4566d9819c` (the relay's first part, #3685) was not
+  clean, so `main` was merged once more. Two keep-both conflicts: the request transitions suite (this piece's describe block,
+  then the relay's) and the floors runner (this piece's import and spread, then the relay's).
+- **Held files**, each edited only on its holder's yes, as sent: the request store and `coord/routes.ts` (request ids B), the
+  client suite (the macOS reds piece), the gate, the auth gate suite and the box-token census (overlaps B), the l4 ring row,
+  `README.md` and the closed-client suite (act reads A), `ccd/ccrc-api`, `CLAUDE.md` and the claimant census (overlord-v1), the
+  request-move callers and the core vocabulary (the follow-up). Request ids B declined a second reader of a request's
+  citations, so none was added.
+- **Counts, before and after:** routes 347 to 351 (the HTTP half 344 to 348, exempt-HTTP 120 to 124, gated 224 unchanged); files
+  that register routes 35 to 36; box-token lanes 109 to 113 (machine lanes 106 to 110); client rows 105 to 109; cap-reader calls
+  in the client 7 to 8. #3748 and #3755 move the same route and lane lines and the client count, and the overlord-v1 piece the
+  claimant census's guard line: whichever lands second re-derives them.
+- **Process:** one edit of this note in stage 1 was made by a script (renumbering its headings), against the brief's first
+  sentence. A census subagent edited a scratch copy of the box-token census with `sed`; the file in this tree was edited with the
+  Edit tool from that copy. One mail of mine was refused by the test-slice hook for a word in its text, and was sent again in
+  plain words.
+- **No dependence on the harness:** these doors are the server's own, reached through the product's client.
