@@ -40,7 +40,16 @@ Main against the plan's Task 6 and the server note's section "What the console p
   - `LABEL_READ_REFUSALS` is `ACCOUNT_GATE_REFUSALS` plus `unavailable`; `LABEL_ANSWER_REFUSALS` adds `LABEL_DOOR_REFUSALS`. The
     refusal sentences are a record keyed by that union, so a word either list gains is a compile error.
   - The reader rebuilds each card from its own fields alone, so anything else the wire carried goes no further.
-  - `foldRead`, `goDark`, `sectionDraws` and `sendOutcome` decide; the section only acts.
+  - `foldRead`, `goDark`, `sendOutcome`, the three marks deciders (`marksOnTap`, `marksAfterSend`, `marksAfterRead`) and
+    `sectionView` decide; the section only acts. `sectionView` answers the whole drawing (the title and its count, the cards,
+    whether they take buttons, each card's note, the sentences about cards that left, the held-back and unmeasured sentences), or
+    nothing.
+  - The section draws only over something drawn under the title: a card, the held-back sentence or the unmeasured sentence. The
+    title's count is what the operator can still answer or wait for: the read's `open`, less the cards skipped as `absent` and as
+    having no reader, and less the cards removed here that the read still lists (review 4254, F1; call 2100).
+  - On each applied cards read the section's own marks are pruned (F3): the sign-in note goes (the read answered, so sign-in is
+    on), a note stays only on a card the read draws, a sentence about a card that left goes when the read draws that card again,
+    and every sentence goes when the read draws nothing. A sentence never draws the section by itself.
 - **The client's two calls in `pwa/src/lib/api.ts` (L3):** `fetchLabelCards` and `sendLabelAnswer`, through the file's
   `readAnswer`, so a refusal and a 404 are read and never thrown, and only a request with no answer is `no-answer`. A 401 still
   raises the one login screen through the file's funnel.
@@ -61,7 +70,7 @@ Main against the plan's Task 6 and the server note's section "What the console p
 
 | Where | Words |
 |---|---|
-| Title | "Help the Overlord learn (n)", n the read's `open` |
+| Title | "Help the Overlord learn (n)", n the read's `open` less the cards skipped as `absent` or no-reader, and less those removed here |
 | Answers | "Yes", "No", "None of these", "Not sure"; an option is its own text |
 | Held back | "and n more after these" |
 | Unmeasured (quiet, not an error) | "1 card could not be read just now. It comes back on a later read." / "n cards could not be read just now. They come back on a later read." |
@@ -80,10 +89,15 @@ Main against the plan's Task 6 and the server note's section "What the console p
 
 - **`label-console-auth-off-read-draws-nothing`** (the coordinator's ruling, call 2068, on this run's ask). Plan Task 6's test
   line reads "auth-off shows the dark text and no buttons" for the section. As built: a read refused `auth-off` draws nothing at
-  all, like an older server and a box with no cards, because no row can be put in shadow while sign-in is off and the arm door in
-  Settings already says label cards need it. Only an answer refused `auth-off` (a card was on screen when sign-in went off) keeps
-  the cards, removes every button and shows the dark text on the answered card; the next read then draws nothing. The client
-  still keeps `auth-off` as its own value.
+  all, not even the title, like an older server and a box with no cards. The ruling's reason: a dark console asks nothing; the
+  cards wait on the server and are shown when sign-in returns. Only an answer refused `auth-off` (a card was on screen when
+  sign-in went off) keeps the cards, removes every button and shows the dark text on the answered card; the next read then draws
+  nothing, and a later read of cards clears that text. The client still keeps `auth-off` as its own value.
+- **`label-console-title-counts-what-can-be-answered`** (the coordinator's ruling, call 2100, on review 4254's F1). The brief
+  says the title's count is the read's open count. As built it is the read's `open` less the cards skipped as `absent` (never
+  answered) and as having no reader (never drawn), and less the cards this section removed that the read still lists; unmeasured
+  cards stay in it, since their sentence says why they are not shown. The section draws only over something drawn under the
+  title, so a read whose open cards were all skipped as `absent` draws nothing.
 - **`label-console-reads-after-each-answer`.** The brief says the section reads again after the last drawn card is answered
   when cards are held back. It reads again after every answer that removes a card, which covers that case and keeps the title's
   count the read's own.
@@ -92,23 +106,49 @@ Main against the plan's Task 6 and the server note's section "What the console p
   call in the console as a second path for answering a session's question, so the first push's fast run went red in both. The
   call is `sendLabelAnswer`: a label card is not a session's question, so it stays out of that census rather than widening it.
 - **`label-console-words-own-the-readers`.** The plan names `labelWords.ts` for the words alone. The readers of the two doors'
-  answers and the four deciders live there too, as `decisionModelWords.ts` reads the decision model's answers, so the console
-  has two suites, not three.
+  answers and the deciders live there too, as `decisionModelWords.ts` reads the decision model's answers, so the console has two
+  suites, not three.
+- **`label-console-server-test-carries`** (the brief asked for them). Two server test files change, tests only: the label card
+  routes suite's skip counts are made asymmetric (two unreadable, one absent, one no-reader), so a route that swaps two skip words
+  goes red; and the label sets' draw rule gains a middle input and the `RD5` mutant row. No floor is lowered and no server source
+  changes.
+
+## Known limits
+
+- A row already in shadow keeps being picked while sign-in is off (the lane checks no sign-in state), and the console shows
+  nothing until sign-in is back.
+- The read is whole or not at all, as the decision model's card reads: a card of a shape this console does not know, or an
+  answer word a newer server adds, makes the read unreadable, so the section on an older console draws nothing (or keeps what it
+  showed). A failed first read draws what an empty box draws.
+- Not here, ticketed elsewhere: a sentence for the session gate's wrong-origin refusal, which is console-wide; and the server
+  side of F1, a card whose cited record is gone staying open.
 
 ## Proof
 
-Each file alone through the fleet test wrapper, at most two workers, fixture homes only:
+Each file alone through the fleet test wrapper, at most two workers, fixture homes only. As of fix round 1 (review 4254):
 
-- Console: `label-words` 33, `label-cards` 24, the console's type check clean, the Waiting screen's nine suites (`waiting-screen`
-  118 among them), the api file's four suites, `tap-targets`, `control-census`, `contrast` 378 (and the gate command: every pair
-  passes), `review-contrast`, `theme-catalogue`, the markup, literal, shape, role, skin-axis, fixture and model-name censuses,
-  `quiet-control`, `css-vars`, `button-line-height`, `focus-ring`, `ui-package-boundary`.
+- Console: `label-words` 47, `label-cards` 31, the console's type check clean.
+- The suites that mount the Waiting screen: `waiting-screen` 118, `parked-approvals` 9, `overlord-readiness-line` 11,
+  `overturn-sheet` 14 (with `label-cards` above).
+- The api file's suites: `api` 155, `api-timeout` 28, `api-leaf-identity` 6, `overlord-api` 5.
+- Censuses and gates: `tap-targets` 108, `control-census` 13, `contrast` 378 (the build round also ran the gate's own command:
+  every pair passes; the stylesheet is unchanged since), `review-contrast` 7, `theme-catalogue` 20, the markup 11, literal 5,
+  shape 7, role 10, skin-axis 3, fixture 3 and model-name 3 censuses, `quiet-control` 5, `css-vars` 3, `button-line-height` 4,
+  `focus-ring` 11, `ui-package-boundary` 24.
 - Browser (run locally; a pull request's fast run does not run it): `browser/label-cards.browser.test.ts`, 6 of 6. At 360 px in
   both skins and both themes, the section follows the item, is collapsed, and opened, fits with no sideways scroll, every button
   meets the tap floor and nothing is cut. One tap sends one request and the card leaves. `row-changed` removes the card with its
-  sentence, and `write-failed` keeps it, says so and frees its buttons.
-- Server: `label-card-routes` 23, the floors suite's label keys (14 of 14), the growth check armed (100), the console's rings
-  and the outward edges, and every file in `server/test/single-definition/`.
+  sentence and, after the read that answer started has landed without it, the card is still gone; `write-failed` keeps it, says
+  so and frees its buttons. Chrome puts its singleton socket under `TMPDIR`, and a socket path has a short limit, so a long
+  temporary directory fails to launch with "Socket path too long". It ran under this session's own temporary root (59
+  characters): `ccrc test -- ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/label-cards.browser.test.ts`
+  from `pwa/`. Where `TMPDIR` is longer, set a short one inside the wrapper's command:
+  `ccrc test -- env TMPDIR=<a short directory> ./node_modules/.bin/vitest run --config vitest.browser.config.ts …`.
+- Server: `label-card-routes` 23, the floors suite's label keys (14 of 14), the console's rings (`pwa-one-owner` 42,
+  `pwa-rings` 10), `outward-edges` 8, `census-w7/pwa` 55, and every file in `server/test/single-definition/`. The growth check
+  (100) is armed only when its variable is set inside the wrapper's command, after the `--`:
+  `ccrc test -- env GROWTH_CHECK=1 ./node_modules/.bin/vitest run …`; set outside it, the wrapper drops it and the check reports
+  63 passed, 3 skipped, unarmed.
 
 ## Mutation rows
 
@@ -127,6 +167,28 @@ Each measured red with the mutant and green with it restored.
 | Sign-in off on the read drawn as a line | 1 in `label-words`, 2 in `label-cards` |
 | Carry 1: the route swapping the record-absent and record-unreadable words | main's test: green (survives); carried: red |
 | Carry 2: `RD5`, a refusal at a middle count | main's inputs: survived; with the middle input: killed |
+
+Fix round 1 (review 4254, call 2100). Before: at the reviewed tip the first two rows below survived (24 of 24 green, the
+reviewer's measure), and the others had no case. After: each red with the mutant and green restored, measured on the round's
+tip, in `label-words` and `label-cards` together.
+
+| Mutant | Red cases |
+|---|---|
+| The stale-read check removed (an older read may overwrite a newer one) | 1 |
+| The removed-card filter removed (cards drawn straight from the read) | 4 (2 in each suite) |
+| Every removal mark dropped by any read | 2 (1 in each suite) |
+| The section drawn on the open count alone, the title counting `open` | 8 (6 in `label-words`, 2 in `label-cards`) |
+| The sign-in note kept after a cards read | 2 (1 in each suite) |
+| A sentence about a card that left drawing the section by itself | 1 |
+| A sentence kept after the read draws its card again | 2 (1 in each suite) |
+| Sentences kept when a read draws nothing | 1 |
+| Dark cards keeping their buttons | 2 (1 in each suite) |
+| The removal keyed to the read sequence React reads late (inside the state updater) | 1 |
+| The in-flight guard alone removed (re-measured: the component changed around it) | 1 |
+
+The last-but-one row is a bug the round found: the removal mark read `started.current` inside the state updater, which React
+runs after `read()` has started the next read. So the mark was keyed to the re-read itself, and a card the server still listed
+after a `row-changed` answer stayed hidden until yet another read. The mark now captures the sequence before the re-read starts.
 
 ## What an operator sees at merge
 
