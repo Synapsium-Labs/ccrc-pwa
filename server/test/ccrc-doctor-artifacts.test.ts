@@ -142,6 +142,13 @@ describe('ccrc doctor: artifacts', () => {
     s = said();
     expect(s).toContain(`whether ${EXPOSED_HOST},${HIDDEN},${after} resolves`);
     expect(s).not.toContain(jwtish.slice(3, 15));
+    // A terminal escape before a shaped label is withheld as the shape is, since the server's mask strips the escape and masks
+    // the token (review 4266 A1); the ordinary label beside it is still shown.
+    writeExposureEnv(home, { domain: `${EXPOSED_HOST},\u001b[0m${shaped},${n.b}` });
+    s = said();
+    expect(s).toContain(`whether ${EXPOSED_HOST},${HIDDEN},${n.b} resolves`);
+    expect(s).not.toContain(token);
+    expect(s).not.toContain('\u001b');
     // A withheld host inside another withheld host leaves no part of the outer one shown.
     const outer = `sk-${randomBytes(6).toString('hex')}${shaped}`;
     writeExposureEnv(home, { domain: `${EXPOSED_HOST},${shaped},${outer}` });

@@ -1233,6 +1233,20 @@ describe('ccrc expose artifacts: the console port (X5-FU item 4)', () => {
     expect(e.stderr).not.toContain('remove the CCRC_PORT line');
     expect(bytesAt(exposurePath(envSide))).toBe(expBase);
   }, 60_000);
+
+  it('expose: the Mac arm\'s read of the exposure file prints no path when the file is gone at the read (review 4266 A2)', () => {
+    // Forced without a race: the reader's answer names line 1 of an exposure file that is not there when the line is read.
+    const home = box('ccrc-art-exp-gone-');
+    const gone = join(home, '.ccrc', 'gone.env');
+    const r = spawnSync(BASH, ['-c', [
+      'source "$1"; CCRC_EXPOSURE_FILE=$2',
+      '_box_unit_env() { BEP_LINE=1; BUE_WHY="$CCRC_EXPOSURE_FILE line 1 is not a plain NAME=value line"; return 2; }',
+      '_exp_art_cport; echo "rc=$? fix=$EXP_CPORT_FIX"',
+    ].join('\n'), '_', CCRC_SRC, gone], { env: env(home, { rec: 'ok', extra: FORCE_DARWIN }), cwd: home, encoding: 'utf8' });
+    expect(r.stderr).toBe('');
+    // The line was not read, so it is not the CCRC_PORT remedy: the reader's own one, which the caller prints.
+    expect(r.stdout).toBe(`rc=1 fix=look at what is really there (ls -ld ${gone})\n`);
+  });
 });
 
 // ── the Caddyfile's console port (X5-FU2 item 4) ──────────────────────────
@@ -1259,6 +1273,16 @@ const PORT_CLASSES: Array<[string, string | null, string, string]> = [
   // A later export line wins, or empties the port, as the job's shell has it.
   ['decided on a Mac only (a later export line)', 'CCRC_PORT=9999\nexport CCRC_PORT=8888\n', '9999', '8888'],
   ['decided on a Mac only (a later export line, empty)', 'CCRC_PORT=9999\nexport CCRC_PORT=\n', '9999', '7788'],
+  // A value the server rejects on an export line keeps the old answer on a Mac: config.ts listens on 7788 for it, and the
+  // writer takes the reader's value only when `_art_port` passes it (review 4266 F1); a blank and a brace too (A4).
+  ['a Mac export line the server rejects (abc)', 'export CCRC_PORT=abc\n', '7788', '7788'],
+  ['a Mac export line the server rejects (70000)', 'export CCRC_PORT=70000\n', '7788', '7788'],
+  ['a Mac export line the server rejects (0)', 'export CCRC_PORT=0\n', '7788', '7788'],
+  ['a Mac export line the server rejects (-n)', 'export CCRC_PORT=-n\n', '7788', '7788'],
+  ['a Mac export line the server rejects (after a plain 7788)', 'CCRC_PORT=7788\nexport CCRC_PORT=abc\n', '7788', '7788'],
+  ['a Mac export line the server rejects (a blank and a brace)', "export CCRC_PORT='7790 } x {'\n", '7788', '7788'],
+  // The plain spelling of -n is printed as written on both platforms; the old writer's echo printed an empty port (A3).
+  ['decided alike (-n, printed as written)', 'CCRC_PORT=-n\n', '-n', '-n'],
   ['decided on Linux only (indented)', '  CCRC_PORT=9999\n', '9999', '9999'],
   ['decided on Linux only (CRLF)', 'CCRC_PORT=9999\r\n', '9999', '9999'],
   ['undecided, the plain read finds it (non-ASCII above)', 'NOTE=café\nCCRC_PORT=9999\n', '9999', '9999'],

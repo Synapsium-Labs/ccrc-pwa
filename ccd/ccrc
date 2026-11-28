@@ -7431,9 +7431,11 @@ _art_numeric() { local l=${1##*.}; [[ $l =~ ^[0-9]+$ || $l =~ ^0[xX][0-9a-fA-F]*
 # it covers values the grammar refused too, where an `eyJ` token, an `sk-` after a percent-escape or a backslash escape, or a
 # quoted token field can stand, so it withholds an `sk-` or `eyJ` where a shape could start (the server's SHAPE_STARTED,
 # shapes.ts: not after a letter or digit), and any `%`, backslash or double quote, which every other boundary the mask has
-# needs. The server's boot warning (policy.ts#artifactConfig) withholds a value the mask would alter in every refusal too.
+# needs, and any control character, since a terminal escape before a token hides its boundary here while the server strips
+# it and masks the token (review 4266 A1). The server's boot warning (policy.ts#artifactConfig) withholds a value the mask
+# would alter in every refusal too.
 _ART_HIDDEN="(a value with a credential's shape, not shown)"
-_art_hidden() { local LC_ALL=C; [[ $1 =~ (^|[^A-Za-z0-9])(sk-|eyJ) || $1 == *[%\\\"]* ]]; }
+_art_hidden() { local LC_ALL=C; [[ $1 =~ (^|[^A-Za-z0-9])(sk-|eyJ) || $1 == *[%\\\"[:cntrl:]]* ]]; }
 _art_shown() { if _art_hidden "$1"; then printf '%s' "$_ART_HIDDEN"; else printf '%s' "$1"; fi; }
 _art_q() { local s=$1; _art_hidden "$s" && { printf '%s' "$_ART_HIDDEN"; return 0; }; (( ${#s} > 80 )) && s="${s:0:80}..."; printf '"%s"' "$s"; }
 _art_https() {  # isExactHttpsOrigin
@@ -7832,18 +7834,21 @@ _exp_env_write() {   # <arm> <origin> <rpid> <host> <token> <bind> [<artifact-or
 
 # The console's port for the Caddyfile writer (every console arm and `--off`): the port ccrc.service receives after the
 # arm's own write, which leaves the exposure file with no CCRC_PORT line, so that file is set aside in the tree's spelling,
-# `"$f/."` (an empty name would turn the Linux reader's refusal off). Wherever the one key reader, `_exp_art_cport`, decides,
-# its port (X5-FU2 item 4, the coordinator's way 2: move the value, not the refusal). Where it does not decide, the plain read
+# `"$f/."` (an empty name would turn the Linux reader's refusal off). Wherever the one key reader, `_exp_art_cport`, decides
+# a value `_art_port` passes, its port (X5-FU2 item 4, the coordinator's way 2: move the value, not the refusal; the port
+# check is review 4266 F1's). Where it does not decide, or decides a value that test refuses, the plain read
 # of ccrc.env through `_box_env_value` (D-85's reader), defaulting to 7788 when the file names none, as `cmd_install`'s
 # landing block does: a second reading kept on purpose beside the one-owner rule, so no valid box is newly refused by a
 # console arm. The plan's Results (Follow-up wave X5-FU2, item 4) list the shapes it still answers, a NUL byte among them.
 _exp_console_port() {
   local port=""
-  if CCRC_EXPOSURE_FILE="$CCRC_EXPOSURE_FILE/." _exp_art_cport; then echo "$EXP_CPORT"; return; fi
+  # Only a port `_art_port` passes (the tier's one port test): any other value keeps the old answer, which for a value the
+  # server rejects is 7788, where config.ts listens (review 4266 F1). printf: a value of -n is printed (A3).
+  if CCRC_EXPOSURE_FILE="$CCRC_EXPOSURE_FILE/." _exp_art_cport && _art_port "$EXP_CPORT"; then printf '%s\n' "$EXP_CPORT"; return; fi
   if [ -f "$BOX_ENV_FILE" ] && [ -r "$BOX_ENV_FILE" ]; then
     port="$(_box_env_value "$BOX_ENV_FILE" CCRC_PORT)"
   fi
-  echo "${port:-7788}"
+  printf '%s\n' "${port:-7788}"
 }
 # The console's port as ccrc.service receives it, for the artifact tier's readers (the arm, the carry, doctor) and the
 # Caddyfile writer (`_exp_console_port`, with the exposure file set aside): EXP_CPORT.
@@ -7869,7 +7874,7 @@ _exp_art_cport() {
     # remedy first, then one naming ccrc.env on the next run.
     case "$BUE_WHY" in
       "$CCRC_EXPOSURE_FILE names CCRC_PORT "*) p=1 ;;
-      "$CCRC_EXPOSURE_FILE line $BEP_LINE is not a plain "*) mapfile -t -s "$((BEP_LINE - 1))" -n 1 l < "$CCRC_EXPOSURE_FILE" 2>/dev/null
+      "$CCRC_EXPOSURE_FILE line $BEP_LINE is not a plain "*) mapfile -t -s "$((BEP_LINE - 1))" -n 1 l 2>/dev/null < "$CCRC_EXPOSURE_FILE"
         [[ ${l[0]-} =~ ^[[:blank:]]*(export[[:blank:]]+)?CCRC_PORT[[:blank:]]*= ]] && p=1 ;;
     esac
     [ -z "$p" ] || EXP_CPORT_FIX="remove the CCRC_PORT line from $CCRC_EXPOSURE_FILE and write it in $BOX_ENV_FILE as KEY=value, digits only"
