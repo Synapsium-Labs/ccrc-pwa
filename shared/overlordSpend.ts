@@ -34,6 +34,14 @@ export type OverlordSpend =
   }
   | { readonly kind: 'unmeasured'; readonly why: OverlordSpendUnmeasured };
 
+/** What one request cost (HQ8): forecasts B's spend shape without `perWaveMedian`, summed by `spendOfRuns` over the runs
+ *  that carry the request's id. `total` is null when nothing was measured, never 0; `runsUnmeasured` counts the runs that
+ *  could not be. The coordinator's own session is never summed, and each run's class is the class at its close. */
+export interface RequestSpend {
+  readonly total: number | null; readonly byClass: Readonly<Record<string, number>>; readonly runsUnmeasured: number;
+  readonly attributed: true; readonly coordinatorExcluded: true; readonly classAtClose: true;
+}
+
 /** What the readiness read answers: the readiness piece's wire, and the Overlord's spend beside it when this server carries it. */
 export type ReadinessWithSpend = ReadinessWire & { readonly spend?: OverlordSpend };
 
