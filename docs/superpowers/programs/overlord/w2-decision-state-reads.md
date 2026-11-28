@@ -97,4 +97,10 @@ answer, and a mail read that throws with the body in its message answers `unmeas
 | `decisionModelSets.ts#DECISION_PLAN_SET` (`privateStateHosted`): any row on a hosted host; a private-state row on any host but local; never; every private-state row | 4 (DM-PLAN-20 to -23) | none (new) | 4/4 killed, the set at 23/23, floor 1 kept |
 | The adapter, by hand: an absent message read as unread; a message throw read as absent; no mail store read as absent; an absent mail read as unread; a mail throw read as absent; a no-reader or malformed case handed to the inner reader; the first unread returning before an absent; an unread case answering its partial fields; the dispatch to the inner reader inverted | 9 | none (new) | 9/9 killed by `decision-state-reads.test.ts` |
 | The lane, by hand: the hosted check dropped (only no host bars); every row barred on a hosted host; unread folded into gone; unread left out uncounted | 4 | the first survives main's own case (a private-state row on a hosted host is not asked: no send, so it cannot see a read) | 4/4 killed: the first by the two spy cases, the second by the not-private hosted case and the screen case, the last two by the unread count case and the marker fault case |
-| The census, by hand (after the holder's yes): every store-directory caller counted as listed; no caller recorded | 2 | none (new) | see the wave-done mail |
+| The census, by hand (after the holder's yes): every store-directory caller counted as listed; no caller recorded | 2 | none (new): on main the store's directory is exempt whole, so a second lane reader passes | 2/2 killed: the first by the planted second lane reader, the second by the both-ways case and the control |
+
+## The held files
+
+`server/src/index.ts` and the census were held by the chat B worker (#3632). Both were edited only after its yes to the exact
+diff (sha256 `4c9841ab…`). One seam remains for whoever lands second: chat B adds a reply boot import between the
+`citedMessagesForBoot` import and `readPrivateNameList` in `index.ts`, beside this piece's `privateStateReadsOf` import. Keep both.

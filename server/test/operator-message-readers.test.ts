@@ -11,6 +11,12 @@
 //   4. the opener (`openOperatorModelDb(`) is called nowhere outside `server/src/operatorModel/`, and the store's opener
 //      (`openOperatorModelStore(`) only in `server/src/index.ts`. (The plan said `openOperatorModelDb(` only in `index.ts`: on
 //      this tree `index.ts` opens the store through `openOperatorModelStore`, which calls the opener inside `operatorModel/`.)
+//   5. ONE LANE READER (Overlord W2 state reads, the coordinator's ruling in call 2073). A lane is not a handler, so the rules above
+//      would not let a lane read a message's words; one is allowed, bounded. Inside `server/src/operatorModel/` the by-id read
+//      (`messageById`) is called only by the files in the hand-kept `LANE_READERS`, exactly one: the decision model's state reads
+//      for a message and a mail (`decisionStateReads.ts`), which the anchor-set lane asks only on a host that is not hosted. BOTH
+//      WAYS: every store-directory file found calling it is listed, and every listed file calls it. Rules 1 to 4 are unchanged for
+//      every other file, and the store's other files may still call its other readers (the boot pass does).
 //
 // WHAT THIS SCAN CANNOT SEE: a reader reached through an alias (`const f = store.messageById; f(1)`), a destructured method, a
 // computed member name, a call through `any`, a table name built from pieces (`'operator_' + 'messages'`), a registration made
@@ -44,6 +50,12 @@ const TEXT_READING_DOORS = ['messages'];
 /** Existing callers outside the store that the rule would red, each with its file and reason. None on this tree (measured: every
  *  call of the four readers outside `operatorModel/` is the `messages` handler's). */
 const TEXT_READER_ALLOWLIST: Readonly<Record<string, string>> = {};
+/** The store's by-id read (rule 5). */
+const BY_ID_READER = 'messageById';
+/** The hand-kept lane readers (rule 5): the files inside the store's directory that call the by-id read, each with its reason. */
+const LANE_READERS: Readonly<Record<string, { readonly why: string }>> = {
+  'server/src/operatorModel/decisionStateReads.ts': { why: 'the decision model\'s state reads for a message and a mail (Overlord W2): the anchor-set lane rebuilds a labelled case for a local or zero-retention host, never a hosted one; the text lives only in the answer and the ask (call 2073)' },
+};
 
 const rel = (abs: string): string => path.relative(REPO, abs).split(path.sep).join('/');
 function srcFiles(dir: string): string[] {
@@ -76,17 +88,20 @@ function refusingDoorOf(file: string, reg: string): string | null {
   return null;
 }
 
-interface Scan { readonly violations: string[]; readonly textDoors: Set<string> }
+interface Scan { readonly violations: string[]; readonly textDoors: Set<string>; readonly laneReaders: Set<string> }
 
 /** One file's findings. `file` is repo-relative. */
 export function scanFile(text: string, file: string): Scan {
-  const out: Scan = { violations: [], textDoors: new Set() };
+  const out: Scan = { violations: [], textDoors: new Set(), laneReaders: new Set() };
   const inStore = file.startsWith(STORE_DIR);
   walk(parse(text, file), (n) => {
     if (ts.isCallExpression(n)) {
       const e = n.expression;
       const name = ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : null;
-      if (name === null || inStore) { /* the store's own files are the readers' home */ } else if (TEXT_READERS.has(name)) {
+      if (inStore && name === BY_ID_READER) {
+        if (Object.prototype.hasOwnProperty.call(LANE_READERS, file)) out.laneReaders.add(file);
+        else out.violations.push(`${file}: ${BY_ID_READER}( is called inside ${STORE_DIR} by a file that is no listed lane reader`);
+      } else if (name === null || inStore) { /* the store's own files are the readers' home */ } else if (TEXT_READERS.has(name)) {
         const reg = registrationOf(n);
         const key = reg === null ? null : refusingDoorOf(file, reg);
         if (key !== null) out.textDoors.add(key);
@@ -139,6 +154,16 @@ describe('the operator\'s words are read in one place', () => {
     expect(Object.keys(TEXT_READER_ALLOWLIST)).toEqual([]);
   });
 
+  it('BOTH WAYS: the store-directory files found calling the by-id read are exactly LANE_READERS, one file, each with its reason (rule 5)', () => {
+    const found = new Set(SCANS.flatMap((s) => [...s.scan.laneReaders]));
+    expect([...found].sort()).toEqual(Object.keys(LANE_READERS).sort());
+    expect(Object.keys(LANE_READERS)).toEqual(['server/src/operatorModel/decisionStateReads.ts']);
+    for (const [file, e] of Object.entries(LANE_READERS)) {
+      expect(file.startsWith(STORE_DIR), file).toBe(true);
+      expect(e.why.length, file).toBeGreaterThan(10);
+    }
+  });
+
   it('the store itself writes SQL on both tables (the scan reads them where they live)', () => {
     const store = FILES.filter((f) => f.file.startsWith(STORE_DIR)).map((f) => f.text).join('\n');
     expect(store).toContain('operator_messages');
@@ -180,6 +205,24 @@ describe('CONTROL: each way to break the rule is found, edited in memory and re-
     const planted = `${textOf('server/src/coord/overlordRead.ts')}\nconst q = 'SELECT text FROM operator_messages';\nconst t = \`SELECT count(*) FROM \${'x'} read_ledger\`;\n`;
     const v = scanFile(planted, 'server/src/coord/overlordRead.ts').violations;
     expect(v.filter((x) => /names the private store's tables/.test(x))).toHaveLength(2);
+  });
+
+  it('rule 5: a second lane reader in the store\'s directory reds; the listed one passes, and is lost when its call goes', () => {
+    const LANE = 'server/src/operatorModel/decisionStateReads.ts';
+    expect([...scanFile(textOf(LANE), LANE).laneReaders]).toEqual([LANE]);
+    expect(scanFile(textOf(LANE), LANE).violations).toEqual([]);
+    const second = 'server/src/operatorModel/secondLane.ts';
+    const planted = 'export function laneRead(m: { messageById(i: number): unknown }): unknown { return m.messageById(1); }\n';
+    expect(scanFile(planted, second).violations.join('\n')).toMatch(/secondLane\.ts: messageById\( is called inside server\/src\/operatorModel\/ by a file that is no listed lane reader/);
+    const gone = textOf(LANE).replace(/messages\.messageById\(id\)/g, 'messages.messageFactsById(id)');
+    expect(gone).not.toBe(textOf(LANE));
+    expect([...scanFile(gone, LANE).laneReaders]).toEqual([]);
+  });
+
+  it('rule 5 binds the by-id read alone: the boot pass\'s other readers in the store\'s directory still pass', () => {
+    const BOOT = 'server/src/operatorModel/bootPass.ts';
+    expect(textOf(BOOT)).toContain('store.settledRows()');
+    expect(scanFile(textOf(BOOT), BOOT).violations).toEqual([]);
   });
 
   it('a second opener call, and the store opener outside the composition root', () => {
