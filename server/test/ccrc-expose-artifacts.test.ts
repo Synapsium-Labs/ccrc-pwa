@@ -1189,4 +1189,178 @@ describe('ccrc expose artifacts: the console port (X5-FU item 4)', () => {
       + `write is not that one: move the CCRC_PORT line to ${join(home, '.ccrc', 'ccrc.env')}. Nothing was written.`);
     expect(bytesAt(exposurePath(home))).toBe(base);
   });
+
+  it('expose: an undecided CCRC_PORT line in the exposure file gets the one-step remedy on both platforms (X5-FU2 item 1)', () => {
+    // Linux's unit reader and the Mac's shell reader word an undecided line otherwise; both remedies send it to ccrc.env.
+    const fix = (home: string): string => `remove the CCRC_PORT line from ${exposurePath(home)} and write it in ${join(home, '.ccrc', 'ccrc.env')} `
+      + 'as KEY=value, digits only. Nothing was written.';
+    // The last line's value has a credential's shape: the remedy names the line, never its bytes (the review of item 1).
+    const shaped = `sk-${randomBytes(12).toString('hex')}`;
+    for (const os of [FORCE_LINUX, FORCE_DARWIN]) {
+      for (const line of ['CCRC_PORT =7789\n', 'export CCRC_PORT =7789\n', '  CCRC_PORT\t= 7789\n', `export\tCCRC_PORT= ${shaped}\n`]) {
+        const home = box('ccrc-art-exp-undecided-');
+        const base = byoEnv('https://ccrc.example.test', 'example.test') + line;
+        seedFile(home, base);
+        const r = runPiped(home, flags, { rec: 'ok', extra: os });
+        const what = `${os.OSTYPE} ${JSON.stringify(line)}`;
+        expect(r.code, `${what}: ${r.stderr}`).toBe(1);
+        expect(r.stderr, what).toContain(`: ${fix(home)}`);
+        expect(r.stderr, what).not.toContain('or delete it');
+        expect(r.stdout + r.stderr, what).not.toContain(shaped);
+        expect(bytesAt(exposurePath(home)), what).toBe(base);
+      }
+    }
+    // CONTROL, on a Mac: an undecided line of the exposure file that sets another key keeps the shell reader's own remedy.
+    const other = box('ccrc-art-exp-undecided-other-');
+    const base = byoEnv('https://ccrc.example.test', 'example.test') + 'NOTE=two words\n';
+    seedFile(other, base);
+    const r = runPiped(other, flags, { rec: 'ok', extra: FORCE_DARWIN });
+    expect(r.code, r.stderr).toBe(1);
+    expect(r.stderr).toContain('is not a plain NAME=value line');
+    expect(r.stderr).toContain(`— or delete it (ccrc expose rewrites the exposure file). Nothing was written.`);
+    expect(r.stderr).not.toContain('remove the CCRC_PORT line');
+    expect(bytesAt(exposurePath(other))).toBe(base);
+    // CONTROL, on a Mac: an undecided CCRC_PORT line in ccrc.env keeps the shell reader's own remedy, even when the exposure
+    // file's line of the same number is a CCRC_PORT line (the review of item 1).
+    const envSide = box('ccrc-art-exp-undecided-env-');
+    const expBase = byoEnv('https://ccrc.example.test', 'example.test') + 'CCRC_PORT=7000\n';
+    seedFile(envSide, expBase);
+    writeFileSync(join(envSide, '.ccrc', 'ccrc.env'), 'NOTE_A=1\nNOTE_B=2\nNOTE_C=3\nNOTE_D=4\nCCRC_PORT =7789\n');
+    const e = runPiped(envSide, flags, { rec: 'ok', extra: FORCE_DARWIN });
+    expect(e.code, e.stderr).toBe(1);
+    expect(e.stderr).toContain(`${join(envSide, '.ccrc', 'ccrc.env')} line 5 is not a plain NAME=value line`);
+    expect(e.stderr).toContain(`: rewrite line 5 of ${join(envSide, '.ccrc', 'ccrc.env')} as NAME=value`);
+    expect(e.stderr).not.toContain('remove the CCRC_PORT line');
+    expect(bytesAt(exposurePath(envSide))).toBe(expBase);
+  }, 60_000);
+});
+
+// ── the Caddyfile's console port (X5-FU2 item 4) ──────────────────────────
+// Every console arm (`duckdns`, `byo`, `ip`) and `artifacts --off` writes the Caddyfile through `_exp_caddyfile`, whose
+// console port is `_exp_console_port`'s: the one key reader (`_exp_art_cport`, through `_box_unit_env`), asked for the port
+// ccrc.service receives after the arm's own write, wherever that reader decides, and the plain read of ccrc.env (default
+// 7788) where it does not (the coordinator's ruling, way 2: move the value, not the refusal). The first case pins, for one
+// shape of each class on each platform, with and without a CCRC_PORT line in the exposure file (which the arm's write drops,
+// so it never moves the port), what the writer puts in each console arm's Caddyfile; the second runs each arm end to end on
+// the shapes whose answer depends on the reader. No console arm refuses any of them. The plan's Results (Follow-up wave
+// X5-FU2, item 4) say which of the 25 measured shapes each class stands for.
+
+/** One shape of each class: [class, the ccrc.env bytes (null: no file), the port on Linux, the port on a Mac]. */
+const PORT_CLASSES: Array<[string, string | null, string, string]> = [
+  ['no port line (no file)', null, '7788', '7788'],
+  ['no port line (an empty value)', 'CCRC_PORT=\n', '7788', '7788'],
+  ['decided alike (quoted)', "CCRC_PORT='9999'\n", '9999', '9999'],
+  ['decided alike (written as read)', 'CCRC_PORT=abc\n', 'abc', 'abc'],
+  ['decided, read otherwise (a trailing blank)', 'CCRC_PORT=9999 \n', '9999 ', '9999'],
+  // More than bytes on a Mac (the coordinator's ruling A): the old writer put the quotes, or an empty port, in the proxy line.
+  ['decided, read otherwise (quoted, then a blank)', "CCRC_PORT='9999' \n", "'9999' ", '9999'],
+  ['decided, read otherwise (empty, then a blank)', 'CCRC_PORT= \n', ' ', '7788'],
+  ['decided on a Mac only (export)', 'export CCRC_PORT=9999\n', '7788', '9999'],
+  // A later export line wins, or empties the port, as the job's shell has it.
+  ['decided on a Mac only (a later export line)', 'CCRC_PORT=9999\nexport CCRC_PORT=8888\n', '9999', '8888'],
+  ['decided on a Mac only (a later export line, empty)', 'CCRC_PORT=9999\nexport CCRC_PORT=\n', '9999', '7788'],
+  ['decided on Linux only (indented)', '  CCRC_PORT=9999\n', '9999', '9999'],
+  ['decided on Linux only (CRLF)', 'CCRC_PORT=9999\r\n', '9999', '9999'],
+  ['undecided, the plain read finds it (non-ASCII above)', 'NOTE=café\nCCRC_PORT=9999\n', '9999', '9999'],
+  ['undecided, the plain read finds it (a NUL byte)', 'A=1\u0000\nCCRC_PORT=9999\n', '9999', '9999'],
+  ['undecided, the plain read misses it (a space before =)', 'CCRC_PORT =9999\n', '7788', '7788'],
+  // A file the shell reader does not decide whole keeps the plain read on a Mac, even for a port line bash reads otherwise
+  // (the item's review: a writer reading ccrc.env as bash does, without asking the reader, passed every class above).
+  ['undecided on a Mac, bash reads the line otherwise (export)', 'NOTE=two words\nexport CCRC_PORT=9999\n', '7788', '7788'],
+  ['undecided on a Mac, bash reads the line otherwise (a trailing blank)', 'NOTE=two words\nCCRC_PORT=9999 \n', '9999 ', '9999 '],
+];
+const PLATFORMS: Array<[string, Record<string, string>]> = [['linux', FORCE_LINUX], ['darwin', FORCE_DARWIN]];
+const portCaddyfile = (site: string, port: string, ip = false): string =>
+  `${site} {\n${ip ? '    tls internal\n' : ''}    reverse_proxy 127.0.0.1:${port}\n}\n`;
+
+describe('ccrc expose: the Caddyfile\'s console port (X5-FU2 item 4)', () => {
+  it('the writer: one shape of each class, on each platform, with and without a CCRC_PORT line in the exposure file', () => {
+    const got: string[] = [];
+    const want: string[] = [];
+    for (const [os, extra] of PLATFORMS) {
+      for (const [cls, body, linux, darwin] of PORT_CLASSES) {
+        for (const expLine of [false, true]) {
+          const home = box('ccrc-art-cport-w-');
+          mkdirSync(join(home, '.ccrc'), { recursive: true });
+          if (body !== null) writeFileSync(join(home, '.ccrc', 'ccrc.env'), body);
+          writeFileSync(exposurePath(home), byoEnv('https://ccrc.example.test', 'example.test') + (expLine ? 'CCRC_PORT=7000\n' : ''));
+          // The three console arms' writes, each into a fresh Caddyfile: duckdns and byo name a host, ip an address.
+          const r = spawnSync(BASH, ['-c', [
+            'source "$1"',
+            'for a in duckdns:box.duckdns.test byo:ccrc.example.test ip:198.51.100.7; do',
+            '  rm -f "$CCRC_CADDYFILE"; _exp_caddyfile "${a#*:}" "" "${a%%:*}" >/dev/null || exit 9',
+            '  printf "<%s>" "$(cat "$CCRC_CADDYFILE"; printf .)"',
+            'done',
+          ].join('\n'), '_', CCRC_SRC], { env: env(home, { rec: 'ok', extra }), cwd: home, encoding: 'utf8' });
+          const port = os === 'linux' ? linux : darwin;
+          const what = `${os} | ${cls}${expLine ? ' | exposure CCRC_PORT=7000' : ''}`;
+          got.push(`${what} | ${r.status} | ${r.stderr} | ${r.stdout}`);
+          want.push(`${what} | 0 |  | <${portCaddyfile('box.duckdns.test', port)}.><${portCaddyfile('ccrc.example.test', port)}.>`
+            + `<${portCaddyfile('https://198.51.100.7', port, true)}.>`);
+        }
+      }
+    }
+    expect(got).toEqual(want);
+  }, 120_000);
+
+  it('each console arm end to end, on the shapes whose answer depends on the reader, beside a CCRC_PORT line in the exposure file', async () => {
+    const e2e = ['decided, read otherwise (a trailing blank)', 'decided on a Mac only (export)',
+      'undecided, the plain read misses it (a space before =)'];
+    const shapes = PORT_CLASSES.filter(([cls]) => e2e.includes(cls));
+    expect(shapes).toHaveLength(3);
+    for (const [os, extra] of PLATFORMS) {
+      for (const [cls, body, linux, darwin] of shapes) {
+        const port = os === 'linux' ? linux : darwin;
+        const what = `${os} | ${cls}`;
+        const plant = (home: string, exposure: string): void => {
+          seedFile(home, exposure + 'CCRC_PORT=7000\n');
+          writeFileSync(join(home, '.ccrc', 'ccrc.env'), body ?? '');
+        };
+        // duckdns, byo and ip, on the pty as an operator runs them, over a box first exposed under another name. The DuckDNS
+        // label is built at run time, never a fixed registrable name (the plan's Global Constraints).
+        const sub = genLabel();
+        for (const [arm, entries, site, ip] of [
+          ['duckdns', [sub, TOKEN, ''], `${sub}.duckdns.org`, false],
+          ['byo', ['https://ccrc.example.test', 'example.test', ''], 'ccrc.example.test', false],
+          ['ip', [''], `https://${IP_ADDR}`, true],
+        ] as Array<[string, string[], string, boolean]>) {
+          const home = box(`ccrc-art-cport-${arm}-`);
+          quietSs(home);
+          stubHostname(home, IP_ADDR);
+          plant(home, byoEnv('https://old.example.test', 'example.test'));
+          const r = await runTty(home, [arm], entries, { rec: 'ok', extra });
+          expect(r.code, `${what} | ${arm}: ${r.stdout}`).toBe(0);
+          expect(bytesAt(caddyfilePath(home)), `${what} | ${arm}`).toBe(portCaddyfile(site, port, ip));
+          expect(bytesAt(exposurePath(home)), `${what} | ${arm}`).not.toContain('CCRC_PORT');
+        }
+        // artifacts --off, piped: the console's block alone, at the same port.
+        const home = box('ccrc-art-cport-off-');
+        plant(home, byoEnv('https://ccrc.example.test', 'example.test')
+          + artKeys('https://art.example-a.test', 'https://content.example-b.test'));
+        const r = runPiped(home, ['expose', 'artifacts', '--off'], { rec: 'ok', extra });
+        expect(r.code, `${what} | --off: ${r.stderr}`).toBe(0);
+        expect(bytesAt(caddyfilePath(home)), `${what} | --off`).toBe(portCaddyfile('ccrc.example.test', port));
+      }
+    }
+    // The artifacts arm itself, beside an export line and no CCRC_PORT line in the exposure file: on Linux it refuses as it did
+    // before this item (the reader does not decide the line); on a Mac its Caddyfile now names the port its own check read.
+    for (const [os, extra] of PLATFORMS) {
+      const home = box('ccrc-art-cport-on-');
+      const base = byoEnv('https://ccrc.example.test', 'example.test');
+      seedFile(home, base);
+      writeFileSync(join(home, '.ccrc', 'ccrc.env'), 'export CCRC_PORT=9999\n');
+      const r = runPiped(home, ['expose', 'artifacts', '--artifact-origin', 'https://art.example.invalid', '--content-origin',
+        'https://content.example.invalid'], { rec: 'ok', extra });
+      if (os === 'linux') {
+        expect(r.code, r.stderr).toBe(1);
+        expect(r.stderr).toContain('names CCRC_PORT in a shape this reader does not decide');
+        expect(bytesAt(exposurePath(home))).toBe(base);
+        expect(bytesAt(caddyfilePath(home))).toBeNull();
+      } else {
+        expect(r.code, r.stderr).toBe(0);
+        expect(bytesAt(caddyfilePath(home))).toBe(LOG_BLOCK + portCaddyfile('ccrc.example.test', '9999')
+          + artBlock('art.example.invalid', 'content.example.invalid'));
+      }
+    }
+  }, 120_000);
 });

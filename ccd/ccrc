@@ -7830,18 +7830,23 @@ _exp_env_write() {   # <arm> <origin> <rpid> <host> <token> <bind> [<artifact-or
   fi
 }
 
-# The console's port: CCRC_PORT from ccrc.env through `_box_env_value` (D-85's
-# reader), defaulting to 7788 only when the file names none — the same pair of
-# defaults `cmd_install`'s landing block uses, for the same reason: hardcoding
-# the port would be right on a fresh box and a lie on every edited one.
+# The console's port for the Caddyfile writer (every console arm and `--off`): the port ccrc.service receives after the
+# arm's own write, which leaves the exposure file with no CCRC_PORT line, so that file is set aside in the tree's spelling,
+# `"$f/."` (an empty name would turn the Linux reader's refusal off). Wherever the one key reader, `_exp_art_cport`, decides,
+# its port (X5-FU2 item 4, the coordinator's way 2: move the value, not the refusal). Where it does not decide, the plain read
+# of ccrc.env through `_box_env_value` (D-85's reader), defaulting to 7788 when the file names none, as `cmd_install`'s
+# landing block does: a second reading kept on purpose beside the one-owner rule, so no valid box is newly refused by a
+# console arm. The plan's Results (Follow-up wave X5-FU2, item 4) list the shapes it still answers, a NUL byte among them.
 _exp_console_port() {
   local port=""
+  if CCRC_EXPOSURE_FILE="$CCRC_EXPOSURE_FILE/." _exp_art_cport; then echo "$EXP_CPORT"; return; fi
   if [ -f "$BOX_ENV_FILE" ] && [ -r "$BOX_ENV_FILE" ]; then
     port="$(_box_env_value "$BOX_ENV_FILE" CCRC_PORT)"
   fi
   echo "${port:-7788}"
 }
-# The console's port as ccrc.service receives it, for the artifact tier's readers (the arm, the carry, doctor): EXP_CPORT.
+# The console's port as ccrc.service receives it, for the artifact tier's readers (the arm, the carry, doctor) and the
+# Caddyfile writer (`_exp_console_port`, with the exposure file set aside): EXP_CPORT.
 # `_box_unit_env`, the one model of what the service manager receives, decides the shape and which file names the key
 # (X5-FU item 4): a CCRC_PORT it cannot decide (a space around `=`, an `export`, a CR, a line after one ending in a
 # backslash …) or an exposure file it cannot read is rc 1, with EXP_CPORT_WHY and EXP_CPORT_FIX, never read as the default.
@@ -7850,16 +7855,24 @@ _exp_console_port() {
 # rewrites that file with no CCRC_PORT line, so the port it names is not the console's after the next write, and
 # ccrc.env is the one file a port line is kept in (review 4202 F4: doctor judges as the arm does, and names that file).
 _exp_art_cport() {
-  local rc=0 m=""
+  local rc=0 m="" p="" l=()
   EXP_CPORT="" EXP_CPORT_WHY="" EXP_CPORT_FIX=""
   _box_unit_env CCRC_PORT || rc=$?
   if [ "$rc" -ge 2 ]; then
     EXP_CPORT_WHY=${BUE_WHY:-"$CCRC_EXPOSURE_FILE cannot be read, so the port ccrc.service receives was not measured"}
     EXP_CPORT_FIX=${BUE_FIX:-"look at what is really there (ls -ld $CCRC_EXPOSURE_FILE)"}
-    # A CCRC_PORT line in the exposure file is never rewritten in place: the next write drops it, so its home is ccrc.env. This arm matches the Linux reader's words only: on a Mac an undecided line, and anywhere a file undecided as a whole, gets the reader's own remedy first, then one naming ccrc.env on the next run.
+    # A CCRC_PORT line in the exposure file is never rewritten in place: the next write drops it, so its home is ccrc.env. Both
+    # readers' words for an undecided line count: Linux's names the key, and the Mac's shell reader names the first line that
+    # is not plain, which counts only when that line leads with CCRC_PORT, or `export` and CCRC_PORT, then `=` (X5-FU2 item 1;
+    # a line that sets it some other way, or a CCRC_PORT line below another undecided line, keeps that reader's remedy).
+    # Anywhere, a file undecided as a whole (a carriage return, a NUL byte, on Linux a non-ASCII byte) gets the reader's own
+    # remedy first, then one naming ccrc.env on the next run.
     case "$BUE_WHY" in
-      "$CCRC_EXPOSURE_FILE names CCRC_PORT "*) EXP_CPORT_FIX="remove the CCRC_PORT line from $CCRC_EXPOSURE_FILE and write it in $BOX_ENV_FILE as KEY=value, digits only" ;;
+      "$CCRC_EXPOSURE_FILE names CCRC_PORT "*) p=1 ;;
+      "$CCRC_EXPOSURE_FILE line $BEP_LINE is not a plain "*) mapfile -t -s "$((BEP_LINE - 1))" -n 1 l < "$CCRC_EXPOSURE_FILE" 2>/dev/null
+        [[ ${l[0]-} =~ ^[[:blank:]]*(export[[:blank:]]+)?CCRC_PORT[[:blank:]]*= ]] && p=1 ;;
     esac
+    [ -z "$p" ] || EXP_CPORT_FIX="remove the CCRC_PORT line from $CCRC_EXPOSURE_FILE and write it in $BOX_ENV_FILE as KEY=value, digits only"
     return 1
   fi
   if [ -n "$BUE_SRC" ] && [ "$BUE_SRC" = "$CCRC_EXPOSURE_FILE" ]; then
