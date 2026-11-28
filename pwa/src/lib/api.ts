@@ -59,6 +59,7 @@ import type { LinkingWriteBody, ProjectLinkingWire } from '../../../shared/linki
 import type { DesignateBody, DesignationView, OverlordModelClass, RebindSaw } from '../../../shared/overlord-designation';
 import type { PoolSet } from '../../../shared/poolset';
 import type { LadderWire, NarrowingState, Rung } from '../../../shared/overlord-ladder';
+import type { ActView, RunRecordOverlordCalls } from '../../../shared/overlordActs';
 import type { ReadinessWire } from '../../../shared/overlord-readiness';
 import {
   readChatEarlierAnswer, readChatSendAnswer, readChatThreadAnswer, type ChatEarlierAnswer, type ChatSendAnswer, type ChatThreadAnswer, type GenerationKey,
@@ -912,7 +913,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
       getJson<ProgrammesAnswer>(`/api/programmes?since=${encodeURIComponent(String(Math.max(0, Math.floor(since))))}`, opts),
     /** `GET /api/runs/:id/record` (D-8071, spec 2026-11-04 §11.5): any run's lasting record, open or closed, however old. One
      *  read, no spend, no agent link. */
-    runRecord: (id: number, opts?: ReadOpts) => getJson<RunRecordAnswer>(`/api/runs/${id}/record`, opts),
+    runRecord: (id: number, opts?: ReadOpts) => getJson<RunRecordAnswer & RunRecordOverlordCalls>(`/api/runs/${id}/record`, opts),
     /** `GET /api/runs/:id/items` (spec 2026-11-04 §8.4): the wave's declared ledger. Its first PWA caller is the run page. */
     runItems: (id: number, opts?: ReadOpts) => getJson<RunItemsAnswer>(`/api/runs/${id}/items`, opts),
     /** `GET /api/runs/:id/signals` (spec §8.4): the suite word and the failure kind the worker's last wave-done named. */
@@ -1277,6 +1278,12 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** `POST /api/calls/:id/seen` (D-8126): the operator's Seen on a big call, idempotent. A refusal (`not-big`, `unknown-call`)
      *  rejects with an `ApiError` like every non-2xx. Session-gated when armed. */
     markCallSeen: (id: number) => postJson<{ readonly ok: true; readonly call: CallView | null }>(`/api/calls/${id}/seen`),
+    /** `GET /api/acts?programme=` (Overlord W2 act reads): a programme's acts as the console reads them, the whole row with the
+     *  Overlord's words masked; `measures` and each act's `overturn` are null until PR B. Refuses `capability-missing` until the
+     *  server holds `overlord-route-v1`. */
+    acts: (programme: string) => getJson<{ readonly ok: true; readonly acts: readonly ActView[]; readonly measures: null }>(`/api/acts?programme=${encodeURIComponent(programme)}`),
+    /** `POST /api/acts/:id/seen` (Overlord W2 act reads): the operator's Seen on any act, idempotent, behind the account gate. */
+    markActSeen: (id: number) => postJson<{ readonly ok: true; readonly act: ActView }>(`/api/acts/${id}/seen`),
     /** `GET /api/programmes/:slug/goals` (PL4; PL5b): one programme's Goals, the spec it pins, its "In short" and the dated
      *  list of what changed since approval, as the `waiting` frame carries them. The programme view reads it on arrival.
      *  Session-gated when armed; a programme the box knows nothing of answers an empty view, never a refusal. */

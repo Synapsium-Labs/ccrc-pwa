@@ -304,6 +304,8 @@ describe('the closed route table', () => {
     [['overlord', 'sequence', '--after', '7'], 'GET', '/api/overlord/sequence'],
     // The Overlord's board (Overlord W1, PR B2): no keys of its own, the pane's pair in the query.
     [['overlord', 'board'], 'GET', '/api/overlord/board'],
+    // The Overlord's act read (Overlord W2 act reads A): the programme slug in the query, answered to the box token.
+    [['acts', 'list', '--programme', 'prog-a'], 'GET', '/api/acts'],
   ];
 
   it.each(ROWS)('%s -> %s %s', async (args, method, url, family) => {
@@ -373,7 +375,8 @@ describe('the closed route table', () => {
     // One hundred and three since `overlord.sequence` (Overlord W1, sequence C, the cursor read).
     // One hundred and four since `overlord.board` (Overlord W1, PR B2, the board).
     // One hundred and five since `testbox.frames` (Desktop polish wave 187, the box frames read).
-    expect(keys).toHaveLength(105);
+    // One hundred and six since `acts.list` (Overlord W2 act reads A, the act read).
+    expect(keys).toHaveLength(106);
   });
 
   it('states the row count in prose as the number the table actually holds', () => {
@@ -388,7 +391,7 @@ describe('the closed route table', () => {
       43: 'forty-three', 44: 'forty-four', 45: 'forty-five', 46: 'forty-six', 47: 'forty-seven', 48: 'forty-eight',
       49: 'forty-nine', 50: 'fifty', 51: 'fifty-one', 52: 'fifty-two', 53: 'fifty-three', 54: 'fifty-four', 55: 'fifty-five',
       56: 'fifty-six', 57: 'fifty-seven', 58: 'fifty-eight', 59: 'fifty-nine', 60: 'sixty', 61: 'sixty-one', 62: 'sixty-two', 63: 'sixty-three', 64: 'sixty-four', 65: 'sixty-five', 66: 'sixty-six', 67: 'sixty-seven', 68: 'sixty-eight', 69: 'sixty-nine', 70: 'seventy', 71: 'seventy-one', 72: 'seventy-two', 73: 'seventy-three', 74: 'seventy-four', 75: 'seventy-five', 76: 'seventy-six', 77: 'seventy-seven', 78: 'seventy-eight',
-      79: 'seventy-nine', 80: 'eighty', 81: 'eighty-one', 82: 'eighty-two', 83: 'eighty-three', 84: 'eighty-four', 85: 'eighty-five', 86: 'eighty-six', 87: 'eighty-seven', 88: 'eighty-eight', 89: 'eighty-nine', 90: 'ninety', 91: 'ninety-one', 92: 'ninety-two', 93: 'ninety-three', 94: 'ninety-four', 95: 'ninety-five', 96: 'ninety-six', 97: 'ninety-seven', 98: 'ninety-eight', 99: 'ninety-nine', 100: 'one-hundred', 101: 'one-hundred-and-one', 102: 'one-hundred-and-two', 103: 'one-hundred-and-three', 104: 'one-hundred-and-four', 105: 'one-hundred-and-five',
+      79: 'seventy-nine', 80: 'eighty', 81: 'eighty-one', 82: 'eighty-two', 83: 'eighty-three', 84: 'eighty-four', 85: 'eighty-five', 86: 'eighty-six', 87: 'eighty-seven', 88: 'eighty-eight', 89: 'eighty-nine', 90: 'ninety', 91: 'ninety-one', 92: 'ninety-two', 93: 'ninety-three', 94: 'ninety-four', 95: 'ninety-five', 96: 'ninety-six', 97: 'ninety-seven', 98: 'ninety-eight', 99: 'ninety-nine', 100: 'one-hundred', 101: 'one-hundred-and-one', 102: 'one-hundred-and-two', 103: 'one-hundred-and-three', 104: 'one-hundred-and-four', 105: 'one-hundred-and-five', 106: 'one-hundred-and-six',
     };
     const want = WORDS[n];
     expect(want, `the ROUTES table outgrew this test's word list at ${n}`).toBeDefined();
@@ -552,7 +555,7 @@ describe('the four claimant rows send the question door family, and refuse local
       ['items', 'raise', 'prog-a', '--json', '-'], ['items', 'list', 'prog-a', '--byId', 'demo-ws', '--byUuid', 'u-demo-ws'],
       ['items', 'confirm', '7', '--json', '-'], ['items', 'return', '7', '--json', '-'], ['items', 'withdraw', '7', '--json', '-'],
       ['items', 'block', '7', '--json', '-'], ['goals', 'pin', 'prog-a', '--json', '-'], ['goals', 'modify', 'prog-a', '--json', '-'],
-      ['goals', 'merged', 'prog-a', '--json', '-'], ['goals', 'show', 'prog-a'],
+      ['goals', 'merged', 'prog-a', '--json', '-'], ['goals', 'show', 'prog-a'], ['acts', 'list', '--programme', 'prog-a'],
       ['calls', 'record', 'prog-a', '--json', '-'],
       ['linear', 'workspaces'], ['linear', 'teams', '--workspace', 'ws-a'], ['linear', 'issue', 'AAA-12'],
       ['linear', 'search', '--json', '-'], ['linear', 'comments', 'AAA-12', '--limit', '5'], ['linear', 'statuses', '--team', 'AAA'],

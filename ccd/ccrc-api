@@ -21,7 +21,7 @@
 #     this process's caller does not supply. Absent, it REFUSES; it never guesses
 #     a host. (A worker guessed one on 2026-08-25 and reported success against
 #     nothing.)
-#   * The route comes from ROUTES below, one-hundred-and-five rows, and nothing else; the
+#   * The route comes from ROUTES below, one-hundred-and-six rows, and nothing else; the
 #     four claimant rows name the question door family's template, their only
 #     door since the old ones were retired (D-7324), refused here, unsent, when a
 #     current cap file says the server lacks `questions-v1` (D-7328); `runs
@@ -108,7 +108,7 @@ SAFE_RE='^[A-Za-z0-9_-]+$'
 # (`/api/questions/<ask|approval>-{id}/<rule|release>`): from Q3j it was their
 # fifth field, sent only while the server advertised `questions-v1` (D-7325), and
 # since the old doors were retired it is their path (D-7324). Every row has four.
-# One-hundred-and-five rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
+# One-hundred-and-six rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
 # derives the count from the table below and reds if this line or the bullet at
 # the top of this file states a different one. The original rows were chosen on
 # 2026-08-26 by measuring the skill corpora; the standing executable-corpus
@@ -251,6 +251,9 @@ declare -A ROUTES=(
   # The READ of the pin, `doneWhen` and the open items (autonomy-default wave A2, D-8126): a GET by programme slug, answered to the
   # box token or a session alike. Sent unless a CURRENT cap file omits `goals-read-v1` (the gate beside the claimant rows' below).
   [goals.show]='GET|/api/programmes/{id}/goals|yes|-'
+  # The Overlord's act read (Overlord W2 act reads A): a coordinator checks a claimed act by its five fields, never from a mail's
+  # words. A GET by programme slug in the query, answered to the box token; the pane's pair is not needed, the token is the credential.
+  [acts.list]='GET|/api/acts|no|programme'
   # The coordinator's call record (autonomy-default wave A3, D-8126): a POST by programme slug that the box token, the
   # attribution pair and ownership all gate on the server. Identity is the PANE's: this client splices `byId` and `byUuid` into the
   # body and REFUSES a body that names either, so a caller cannot attribute a call to another coordinator. Sent unless a CURRENT cap
