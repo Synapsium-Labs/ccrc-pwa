@@ -102,7 +102,8 @@ function boundFrom(file: string, p: ParsedFile, name: string, from: readonly str
 /** The operator's own text: the console's prompt route and its dialog's free-text row. An anonymous arrow inside
  *  `app.post` has no symbol, so a site is keyed by its file, its callee, its argument's exact text, and a count. */
 const OPERATOR_TEXT_SITES: ReadonlyArray<{ file: string; callee: string; arg: string; count: number }> = [
-  { file: 'server/src/server.ts', callee: 'sendPrompt', arg: 'body.text', count: 1 },
+  // The console's prompt route sends `body.text` through its tail, `promptSession` (home requests A moved it out of the route).
+  { file: 'server/src/inject/promptSession.ts', callee: 'sendPrompt', arg: 'text', count: 1 },
   // `pressDialogText`'s arrow passes the operator's answer to a dialog's free-text row.
   { file: 'server/src/server.ts', callee: 'answerDialogText', arg: 'text', count: 1 },
   // The paste delivery recipe's driver (Desktop polish wave 178) sends what the console sends for one fixed case, on a test
@@ -296,7 +297,7 @@ describe('the server types only the list and the operator\'s own text', () => {
     it('a sendPrompt naming a file-local INJECTED_PROMPTS, not the imported list (review 2125, F6)', () => red(planted("const INJECTED_PROMPTS = { clear: { text: 'x' } };\nfunction f(d, id) { return sendPrompt(d, id, INJECTED_PROMPTS.clear.text); }")));
     it('a typer called by element access (review 2125, F6)', () => red(planted("async function f(d, id) { await d.tmux['sendLiteral'](id, 'typed'); }"), 'typed'));
     it('an operator site measured above its count (review 2125, F7)', () => {
-      const two = planted('function f(d, id, body) { sendPrompt(d, id, body.text); return sendPrompt(d, id, body.text); }', 'server/src/server.ts');
+      const two = planted('function f(d, id, text) { sendPrompt(d, id, text); return sendPrompt(d, id, text); }', 'server/src/inject/promptSession.ts');
       expect(serverCensus([two]).findings).toContainEqual(expect.stringMatching(/OPERATOR_TEXT_SITES names sendPrompt 1 time\(s\), measured 2/));
     });
     it('a server row no site types (review 2125, F7)', () => {
