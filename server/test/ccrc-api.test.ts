@@ -2523,10 +2523,11 @@ describe('overlord history: one request, two grammars (the shared corpus, ruled 
     ['the old six-byte form', String.raw`\xfc\x84\x80\x80\x80\x80`],
     ['a code point past U+10FFFF', String.raw`\xf4\x90\x80\x80`],
   ];
-  /** Node writes argv as UTF-8, so the raw bytes ride a driver script that passes them to the client. */
-  const historyDriver = (bytes: string): string => {
+  /** Node writes argv as UTF-8, so the raw bytes ride a driver script that passes them to the client, between x and y unless bare. */
+  const historyDriver = (bytes: string, bare = false): string => {
     const driver = path.join(home, 'history-non-utf8');
-    fs.writeFileSync(driver, `#!/bin/bash\nexec ${JSON.stringify(CCRC_API)} overlord history search --all $'x${bytes}y'\n`, { mode: 0o755 });
+    const arg = bare ? bytes : `x${bytes}y`;
+    fs.writeFileSync(driver, `#!/bin/bash\nexec ${JSON.stringify(CCRC_API)} overlord history search --all $'${arg}'\n`, { mode: 0o755 });
     return driver;
   };
   it.each(NOT_UTF8)('%s: refused bad-args here, unsent, on every platform (review 3730 F5, review 3749 F1, issue #3607)', async (_n, bytes) => {
@@ -2552,18 +2553,33 @@ describe('overlord history: one request, two grammars (the shared corpus, ruled 
     expect((JSON.parse(seen[0]!.body) as { args: string[] }).args).toEqual([sent]);
   });
 
+  // The check reads jq's answer through a command substitution, which strips trailing newlines; the `printf .` after jq, cut
+  // off again before the comparison, keeps them, so a valid argument that ends in a newline is not read as changed (review
+  // 4299 F1).
+  const FINAL_NEWLINE: [string, string, string][] = [
+    ['an argument ending in one newline', String.raw`abc\n`, 'abc\n'],
+    ['a newline alone', String.raw`\n`, '\n'],
+  ];
+  it.each(FINAL_NEWLINE)('%s is valid UTF-8 and is sent unchanged, its final newline kept (review 4299 F1)', async (_n, bytes, sent) => {
+    plantPane('demo-ws', 'uuid-7');
+    const r = await runClient(home, [], undefined, pane, historyDriver(bytes, true));
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect((JSON.parse(seen[0]!.body) as { args: string[] }).args).toEqual([sent]);
+  });
+
   it('jq, which the UTF-8 check relies on, keeps valid UTF-8 byte for byte and changes every form the check refuses (issue #3607)', () => {
     // The check is `jq -jn --arg a "$x" '$a'` compared with "$x". A jq that sent an invalid form unchanged, or changed a valid
     // one, would make the check refuse or pass the wrong arguments: this pins that behaviour of the jq on this host's PATH.
     const script = path.join(home, 'jq-keeps-utf8');
-    const forms = [...NOT_UTF8.map(([, b]) => b), String.raw`\xf0\x9f\x98\x80`, String.raw`\xef\xbf\xbd`];
+    const forms = [...NOT_UTF8.map(([, b]) => `x${b}y`), String.raw`x\xf0\x9f\x98\x80y`, String.raw`x\xef\xbf\xbdy`, ...FINAL_NEWLINE.map(([, b]) => b)];
     fs.writeFileSync(script, [
       '#!/bin/bash',
-      ...forms.map((b) => `a=$'x${b}y'; s=$(jq -jn --arg a "$a" '$a'; printf .); if [ "\${s%.}" = "$a" ]; then echo same; else echo changed; fi`),
+      ...forms.map((b) => `a=$'${b}'; s=$(jq -jn --arg a "$a" '$a'; printf .); if [ "\${s%.}" = "$a" ]; then echo same; else echo changed; fi`),
     ].join('\n') + '\n', { mode: 0o755 });
     const version = spawnSync('jq', ['--version'], { encoding: 'utf8' }).stdout.trim();
     const r = spawnSync('bash', [script], { encoding: 'utf8' });
-    expect(r.stdout.trim().split('\n'), `${version}: ${r.stderr}`).toEqual([...NOT_UTF8.map(() => 'changed'), 'same', 'same']);
+    expect(r.stdout.trim().split('\n'), `${version}: ${r.stderr}`)
+      .toEqual([...NOT_UTF8.map(() => 'changed'), 'same', 'same', ...FINAL_NEWLINE.map(() => 'same')]);
   });
 
   it('a typed byId is a search word, never the identity: the pane\'s pair goes last', async () => {

@@ -26,7 +26,7 @@ Read from every red job's log of run 46102328247 (the job, the case, the whole f
 | `server/test/overlord-read-scope.test.ts` | 1 | The same exit 9, where a scope refusal word was expected. | test |
 | `server/test/overlord-read.test.ts` | 8 | The Overlord's read answers `store-refused` `no-store` on darwin, by the same table. #3690 (on `main` since this piece began) added a "touched" block whose nine fixture-store cases meet the same answer; its two cases that read no store run on a Mac. #3690 also gave "writes nothing" (green on the Mac before, with nothing read) a CONTROL that the touched read answers rows, so it needs a store too; the first macOS run of this branch showed it. | test |
 | `server/test/overlord-chat-earlier.test.ts` | 1 | The same `no-store` answer, where rows were expected. | test |
-| `server/test/testbox-admin-user-writes.test.ts` | 15 | The cases run the test box's own programs (`ccd/testbox-user-write`: "the box programs the verb sends over its one way to the box") on this host: `mv -T`, `stat -c`, `setpriv`, `/proc` are GNU or Linux. The verb is Linux only ("LINUX ONLY. On macOS every sub but status answers unsupported-os", `ccd/ccrc-testbox-admin`), and the box's preflight needs systemd, nftables and XFS (connect spec 2026-11-07 section 2.4). | test |
+| `server/test/testbox-admin-user-writes.test.ts` | 18 (from 15 test calls, one an `.each` of four) | The cases run the test box's own programs (`ccd/testbox-user-write`: "the box programs the verb sends over its one way to the box") on this host: `mv -T`, `stat -c`, `setpriv`, `/proc` are GNU or Linux. The verb is Linux only ("LINUX ONLY. On macOS every sub but status answers unsupported-os", `ccd/ccrc-testbox-admin`), and the box's preflight needs systemd, nftables and XFS (connect spec 2026-11-07 section 2.4). | test |
 | `server/test/testbox-admin-connect-retry.test.ts` | 1 | The service token writer `TBA_TOKEN_PUT_SH` is a test box program (the same header; the verb sends it through `_tba_cx_out`), run here: `mv -T`. | test |
 | `server/test/testbox-admin-key-rotate.test.ts` | 17 | The access key file's edits (`TBA_AK_ADD`, `TBA_AK_DROP`) are test box programs run here through the fixture's ssh. | test |
 | `server/test/testbox-admin-acts.test.ts` | 28 | Two causes. 17 cases run the build copy's box programs for real (`mv -fT`, `setpriv`, `/proc`): test box programs. 11 cases stub the box and failed on the fleet side: the fixture forces `CCD_OS=linux` to pass the verb's gate and hands the platform helpers back to the host's arm, but its list named `_plat_mode` and `_plat_sha256`, not `_plat_size`, which `ccd/testbox-build-copy` calls, so every copy read no size on the Mac and refused `build-copy-failed` (even with no connection). | test |
@@ -37,8 +37,12 @@ Read from every red job's log of run 46102328247 (the job, the case, the whole f
 - **The client** (`ccd/ccrc-api`, `parse_overlord_history`): each argument is passed to jq, the tool that builds the body,
   and compared with what jq sends (`jq -jn --arg a "$x" '$a'`); a difference is `bad-args`, unsent, as before. jq keeps a
   valid UTF-8 string's bytes and changes any other byte form to U+FFFD with its own decoder, so the answer is the same on
-  every platform and needs no iconv. Same refusal word, exit code and order on Linux. The file was held by run 4149; its
-  holder said yes to this exact diff (peer packet, sha256 896e8194...).
+  every platform and needs no iconv. On a host with iconv (the fleet box, Linux CI) the refusal word, exit code and order
+  are unchanged; on a host with none they are not (the departure `no-iconv-now-refuses`, below). jq's answer is read
+  through a command substitution, which strips trailing newlines, so a `printf .` after jq, cut off again before the
+  comparison, keeps a valid argument that ends in a newline from reading as changed; two cases pin it (an argument ending in
+  one newline, and a newline alone, each sent unchanged), and the jq pin carries the same two strings (review 4299 F1).
+  The file was held by run 4149; its holder said yes to this exact diff (peer packet, sha256 896e8194...).
 - **jq versions**: the fleet box and the test box carry jq 1.8.1; the Linux CI runner (ubuntu-24.04) jq 1.7; the macOS
   runner (macos-26-arm64, image 20261123.0526) jq 1.8.2. A case in `ccrc-api.test.ts` pins the jq behaviour the check rests
   on, on whatever jq is on PATH, and names its version when it fails.
@@ -68,9 +72,10 @@ Read from every red job's log of run 46102328247 (the job, the case, the whole f
 | `testbox-admin-acts.test.ts` | 11 calls (17 cases with two `.each` of four) | `test-box` |
 | `testbox-admin-user-writes.test.ts` | 15 calls (18 cases with one `.each` of four) | `test-box` |
 | `testbox-admin-connect-retry.test.ts` | 1 case | `test-box` |
-| `testbox-admin-key-rotate.test.ts` | 12 cases and 1 block of 5 | `test-box` |
+| `testbox-admin-key-rotate.test.ts` | 13 calls (12 cases and 1 block of 14: the block had 5 at the daily run's commit, and #3711 split its looped case into an `.each` of ten) | `test-box` |
 
-In all, 25 cases skip on a Mac for `history-store` and 40 calls for `test-box`. The read runner's suite and the scope
+In all, 87 cases skip on a Mac: 25 `history-store` cases (25 calls) and 62 `test-box` cases (from 40 calls), which is
+what vitest reported on the second macOS run, file by file. The censuses count calls. The read runner's suite and the scope
 suite were held by #3690's run; this branch merged `main` once after #3690 landed (the coordinator's licence, not a
 conflict) and then took both, #3690's new cases included.
 
@@ -86,6 +91,16 @@ Python modules, not these TypeScript cases):
 | one history skip turned back into a plain case | the O24 census's count |
 | the counter's pattern loses its `describe` arm | the census CONTROL case |
 | the client's check put back to `iconv` (the code on `main`) | seven "an iconv that takes every byte" cases |
+| the client's `printf .` guard removed (jq's answer compared bare) | the two final-newline cases (refused `bad-args`; measured in a scratch copy of the branch) |
+
+## Departures
+
+- **`no-iconv-now-refuses`.** On `main` the client ran its UTF-8 check only when `iconv` was on PATH. With no iconv, a
+  history argument that is not valid UTF-8 was sent as U+FFFD and the client exited 0. That was pinned on purpose by the
+  old case's second arm ("changed to U+FFFD and sent when it is not", `HAS_ICONV` in `ccrc-api.test.ts`). Now the same
+  argument is refused `bad-args`, exit 2, unsent, on every host. So Linux does move on a host with no iconv, from exit 0 to
+  exit 2. The tightening is intended: the no-iconv path was the hole review 3749 F1 named. Hosts with iconv, the fleet box
+  and Linux CI among them, see no change. The new "on every platform" cases replace the old pin.
 
 ## What differed and what was not measured here
 
@@ -96,4 +111,9 @@ Python modules, not these TypeScript cases):
 - On the fleet's test box runner, five key-revoke cases of `testbox-admin-key-rotate.test.ts` are red on the base file too
   (`revoked-unpair-failed`: the disconnect body logs the box's unpair as unfinished there). Linux CI was green on the same
   cases; not this piece's.
-- The Mac's answer after the fixes is in the wave-done mail of run 4255.
+- The Mac's answer after the fixes: two macOS runs, 46174658784 at `7a660a3a2d` and 46186171257 at `6b9384505c`, whose
+  per-file lines are in the wave-done mail of run 4255. Every touched file is green there, its skips as counted above,
+  except `overlord-chat-earlier.test.ts` in the second run: that run's shard 8 hit the job's 55-minute cap before the file
+  ran, so it is not measured at `6b9384505c` (it was green, one case skipped, in the first run, and its text did not change
+  between them).
+- The two final-newline cases (review 4299 F1) were added after both macOS runs, and are measured on Linux only.
