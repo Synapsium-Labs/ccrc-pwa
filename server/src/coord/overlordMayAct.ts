@@ -19,15 +19,19 @@
 // F2); W3 may split that value. Every answer carries its evidence, by its type and by value: the step, the path and a read that
 // is never empty, the step and the path held against the oracle.
 //
-// EVERY FACT IS READ IN THE POSITIVE FORM (reviews 4213 and 4224): only a fact's passing values go on, so a value outside its
-// type, which only a cast can make, is unread or refused, never an allow; and every read is written through `said`, so a value
-// that cannot be turned into text never makes the decider throw where it answers.
+// EVERY FACT IS READ IN THE POSITIVE FORM (reviews 4213, 4224 and 4231): a fact is held to its type before it is compared,
+// iterated, indexed or coerced, and only its passing values go on. So a value outside its type, which only a cast can make, is
+// unread or refused, never an allow: a strength is a word of the strengths' list (not a value that coerces to one), a list is
+// an array of its element type, an id, an expiry, a limit and the clock are numbers, a model class is a string, and an
+// object-valued fact that is not an object (a null, a primitive) answers `unmeasured`, never a throw. The facts an allow binds
+// (the target, the key, the generation) are held to their types too. `facts` itself is the bag, not a fact: the wrapper builds
+// it field by field. Every read is written through `said`, which renders a value and never throws where the decider answers.
 import {
   CLASS_COVERS, COVER_KINDS, MAY_ACT_WORDS, RUNG_CELL_WORDS, actRow, effectiveClasses, isRungCellWord,
   type ActAuthority, type ActRowLookup, type AllowMode, type ClassMember, type CoverKind, type MayActAllowWord, type MayActWord,
   type OverlordActKind, type OverlordActRow, type RungCellWord,
 } from '../../../shared/overlord.js';
-import { strengthAtLeast, type CallerStrength } from '../../../shared/overlord-identity.js';
+import { CALLER_STRENGTHS, strengthAtLeast, type CallerStrength } from '../../../shared/overlord-identity.js';
 import { ISOLATION_WORDS, type IsolationRead, type IsolationWord } from '../../../shared/isolation.js';
 import type { CeilingVerdict } from './overlordActCeiling.js';
 
@@ -84,10 +88,12 @@ const BLIND_CHECK_MAP = {
 /** The blind check's two words that let the grant path go on: it agrees, or it is not armed (the spec's skipped word). The
  *  unread word and its arm come with W3's gatherer. */
 const BLIND_CHECK_PASSES: readonly (keyof typeof BLIND_CHECK_MAP)[] = ['clear-yes', 'not-armed'];
-/** The measured isolation words under which the command and grant paths go on (step 5): every word but `shared-user`. */
-const ISOLATED_WORDS: readonly IsolationWord[] = ISOLATION_WORDS.filter((w) => w !== 'shared-user');
-/** The cells an act may pass with (step 6): every rung cell word but `refuse`, under which no door asks. */
-const PASSING_CELLS: readonly string[] = RUNG_CELL_WORDS.filter((w) => w !== 'refuse');
+/** The measured isolation words under which the command and grant paths go on (step 5): every word but `shared-user`. Exported
+ *  for the decider suite's exact-list pin (review 4231 M-10). */
+export const ISOLATED_WORDS: readonly IsolationWord[] = ISOLATION_WORDS.filter((w) => w !== 'shared-user');
+/** The cells an act may pass with (step 6): every rung cell word but `refuse`, under which no door asks. Exported for the same
+ *  pin. */
+export const PASSING_CELLS: readonly string[] = RUNG_CELL_WORDS.filter((w) => w !== 'refuse');
 /** The effect's ceiling verdict when the door did not ask the ceiling step. */
 const CEILING_NOT_ASKED = 'not-asked';
 /** The one may-carry word that is not a list of effects (`OverlordActRow['mayCarry']`, `shared/overlord.ts`). */
@@ -199,7 +205,9 @@ const ev = (step: MayActStep, path: MayActPath | null, read: string): MayActEvid
 
 /** What a value that cannot be turned into text reads as. */
 const UNSHOWABLE = 'a value that cannot be shown';
-/** A value as text, never throwing: a Symbol, an object with no prototype or one whose conversion throws reads as a fixed word. */
+/** A value as text, never throwing. `String` renders a Symbol as `Symbol(<description>)`, where a template would throw; it
+ *  renders, it does not replace. An object with no prototype, or one whose conversion throws, reads as a fixed word. The text
+ *  is the value's own, neither bounded nor stripped: a consumer that shows a read bounds and strips it at its own edge. */
 function shown(v: unknown): string {
   try {
     return String(v);
@@ -208,12 +216,41 @@ function shown(v: unknown): string {
   }
 }
 /** THE DECIDER'S ONE WAY TO WRITE A READ (review 4224 F3): a template whose every value goes through `shown`, so a read built
- *  from a cast value never throws where the decider answers. Every interpolation in this file is one of these. */
+ *  from a cast value never throws where the decider answers. Every interpolation in this file is one of these, which the area
+ *  file's template rule holds (review 4231 M-4). */
 function said(parts: TemplateStringsArray, ...values: readonly unknown[]): string {
   return parts.reduce((out, part, i) => out + part + (i < values.length ? shown(values[i]) : ''), '');
 }
 const refused = (word: MayActRefusal, evidence: MayActEvidence): MayActAnswer => ({ kind: 'refused', word, evidence });
 const strongest = (a: CallerStrength, b: CallerStrength): CallerStrength => (strengthAtLeast(a, b) ? a : b);
+
+// The positive form's type tests (review 4231): each holds a fact to its type before the decider compares, iterates, indexes or
+// coerces it.
+/** An object-valued fact read as one: a null or a primitive is not (an array is, where the rule then asks for one). */
+const isObj = (v: unknown): v is object => typeof v === 'object' && v !== null;
+/** A strength is a word of the strengths' list: membership, never an object index, so a value that only coerces to a word is
+ *  not one (review 4231 F-D). */
+const isStrength = (v: unknown): v is CallerStrength => (CALLER_STRENGTHS as readonly unknown[]).includes(v);
+/** A list of numbers: an array whose every element is a number. */
+const isNumberList = (v: unknown): v is readonly number[] => Array.isArray(v) && v.every((n) => typeof n === 'number');
+/** A grant row the decider can read: an object with a number id. */
+const isGrantRecord = (g: unknown): g is GrantFact => isObj(g) && typeof (g as { readonly id: unknown }).id === 'number';
+/** A target's programme, held to its type: none, one with a number id and incarnation, or unread. */
+type ProgrammeRead = { readonly kind: 'none' } | { readonly kind: 'one'; readonly id: number; readonly incarnation: number } | { readonly kind: 'unread' };
+function programmeOf(target: unknown): ProgrammeRead {
+  const p: unknown = isObj(target) ? (target as { readonly programme: unknown }).programme : undefined;
+  if (p === null) return { kind: 'none' };
+  if (!isObj(p)) return { kind: 'unread' };
+  const { id, incarnation } = p as { readonly id: unknown; readonly incarnation: unknown };
+  return typeof id === 'number' && typeof incarnation === 'number' ? { kind: 'one', id, incarnation } : { kind: 'unread' };
+}
+/** Why the facts an allow binds are not of their types, or `null` when they are: the target, the key and the generation. */
+function boundUnread(target: unknown, facts: MayActFacts): string | null {
+  if (programmeOf(target).kind === 'unread') return said`the target, ${target}, is not a target with a numbered programme or none`;
+  if (typeof facts.naturalKey !== 'string') return said`the natural key, ${facts.naturalKey}, is not text`;
+  if (typeof facts.generation !== 'number') return said`the generation, ${facts.generation}, is not a number`;
+  return null;
+}
 
 /** Step 1: why the act may not carry this effect, or `null` when it may (F1). */
 function mayCarryRefusal(row: OverlordActRow | null, effect: string | null, lookup: ActRowLookup): string | null {
@@ -227,6 +264,7 @@ function mayCarryRefusal(row: OverlordActRow | null, effect: string | null, look
     return null;
   }
   if (effect === null) return null;
+  // @anchor may-act-read-effect
   if (!row.mayCarry.includes(effect)) return said`its row does not list the effect ${effect}`;
   if (lookup(effect) === null) return said`the effect ${effect} is not in the catalogue`;
   return null;
@@ -254,33 +292,62 @@ function allowedForEvery(kind: CoverKind, members: readonly ClassMember[], rowOf
  *  programme and incarnation, before `expiresAt`, and every condition holds. A fact a check needs that was not read answers
  *  `unmeasured`; any check that fails answers `no` first. */
 export function grantCovers(g: GrantFact, kind: string, target: ActTarget, facts: MayActFacts, now: number): CoverVerdict {
-  const gf = facts.grantFacts;
+  // @anchor grant-read-facts
+  const gf = isObj(facts.grantFacts) ? facts.grantFacts : null;
   const checks: CoverVerdict[] = [];
   const no = (why: string): CoverVerdict => ({ kind: 'no', why });
   const unread = (fact: string): CoverVerdict => ({ kind: 'unmeasured', fact });
+  // @anchor grant-read-state
   if (g.state !== 'live') checks.push(no(said`grant ${g.id} is ${g.state}`));
+  // @anchor grant-read-suspended
   if (gf === null) checks.push(unread('the grant facts'));
+  else if (!isNumberList(gf.suspendedNow)) checks.push(unread(said`the suspended grants, ${gf.suspendedNow}`));
   else if (gf.suspendedNow.includes(g.id)) checks.push(no(said`grant ${g.id} is suspended now`));
+  // @anchor grant-read-effect
   if (g.effect !== kind) checks.push(no(said`grant ${g.id} covers ${g.effect}, not ${kind}`));
-  const p = target.programme;
-  if (p === null || g.scope.programme !== p.id || g.scope.incarnation !== p.incarnation) checks.push(no(said`grant ${g.id} is scoped to another programme`));
-  if (!(now < g.expiresAt)) checks.push(no(said`grant ${g.id} has expired`));
-  // Each condition's fact is read in the positive form (review 4224): only its passing value covers, a value outside its type
-  // cannot say.
-  for (const c of g.conditions) {
-    if (c.kind === 'operator-started-only') {
-      checks.push(target.startedBy === 'unmeasured' ? unread('who started the programme')
-        : target.startedBy === 'operator' ? COVERS : no('the programme was not started by the operator'));
+  // The scope and the target's programme, each held to numbers before they are compared (review 4231 F-C).
+  // @anchor grant-read-scope
+  const p = programmeOf(target);
+  const s: unknown = g.scope;
+  const scope = isObj(s) ? (s as { readonly programme: unknown; readonly incarnation: unknown }) : null;
+  if (p.kind === 'none') checks.push(no(said`grant ${g.id} is scoped to another programme`));
+  else if (p.kind === 'unread' || scope === null || typeof scope.programme !== 'number' || typeof scope.incarnation !== 'number') {
+    checks.push(unread(said`grant ${g.id}'s scope, or the target's programme`));
+  } else if (scope.programme !== p.id || scope.incarnation !== p.incarnation) checks.push(no(said`grant ${g.id} is scoped to another programme`));
+  // The expiry and the clock, each a number before they are compared (review 4231 M-2).
+  // @anchor grant-read-expiry
+  if (typeof now !== 'number' || typeof g.expiresAt !== 'number') checks.push(unread(said`grant ${g.id}'s expiry, or the clock`));
+  else if (!(now < g.expiresAt)) checks.push(no(said`grant ${g.id} has expired`));
+  // Each condition's fact is read in the positive form (reviews 4224 and 4231): the list is an array and each condition an
+  // object, only a fact's passing value covers, and a value outside its type cannot say.
+  // @anchor grant-read-conditions
+  if (!Array.isArray(g.conditions)) checks.push(unread(said`grant ${g.id}'s conditions, ${g.conditions}`));
+  const conditions: readonly GrantCondition[] = Array.isArray(g.conditions) ? g.conditions : [];
+  for (const c of conditions) {
+    if (!isObj(c)) {
+      checks.push(unread(said`grant ${g.id}'s condition ${c}`));
+    } else if (c.kind === 'operator-started-only') {
+      // @anchor grant-read-started-by
+      const startedBy: unknown = isObj(target) ? target.startedBy : undefined;
+      checks.push(startedBy === 'unmeasured' ? unread('who started the programme')
+        : startedBy === 'operator' ? COVERS : no('the programme was not started by the operator'));
     } else if (c.kind === 'max-per-day') {
-      const uses: unknown = gf === null ? 'unmeasured' : gf.usesToday[g.id];
-      checks.push(typeof uses !== 'number' ? unread(said`grant ${g.id}'s uses today`) : uses < c.n ? COVERS : no(said`grant ${g.id} is used ${uses} of ${c.n} today`));
+      // @anchor grant-read-uses
+      const uses: unknown = gf === null ? 'unmeasured' : isObj(gf.usesToday) ? gf.usesToday[g.id] : undefined;
+      if (typeof c.n !== 'number') checks.push(unread(said`grant ${g.id}'s daily limit, ${c.n}`));
+      else checks.push(typeof uses !== 'number' ? unread(said`grant ${g.id}'s uses today`) : uses < c.n ? COVERS : no(said`grant ${g.id} is used ${uses} of ${c.n} today`));
     } else if (c.kind === 'model-class') {
-      const mc = gf === null ? 'unmeasured' : gf.modelClass;
-      checks.push(mc === 'unmeasured' ? unread("the generation's model class") : mc === c.modelClass ? COVERS : no(said`the model class is ${mc}, not ${c.modelClass}`));
+      // @anchor grant-read-model-class
+      const mc: unknown = gf === null ? 'unmeasured' : gf.modelClass;
+      checks.push(typeof c.modelClass !== 'string' ? unread(said`grant ${g.id}'s model class, ${c.modelClass}`)
+        : typeof mc !== 'string' || mc === 'unmeasured' ? unread("the generation's model class")
+          : mc === c.modelClass ? COVERS : no(said`the model class is ${mc}, not ${c.modelClass}`));
     } else if (c.kind === 'only-when-recommended-by-coordinator') {
+      // @anchor grant-read-recommendation
       const r: unknown = gf === null ? 'unmeasured' : gf.recommendedByCoordinator;
       checks.push(r === true ? COVERS : r === false ? no('the coordinator did not recommend it') : unread("the coordinator's recommendation"));
     } else {
+      // @anchor grant-read-unknown-kind
       // A kind this build does not know cannot say (review 4213 F2): never a cover. W3's reader refuses one first.
       checks.push(unread(said`grant ${g.id}'s condition of kind ${(c as { readonly kind: unknown }).kind}`));
     }
@@ -291,37 +358,52 @@ export function grantCovers(g: GrantFact, kind: string, target: ActTarget, facts
 /** The kind a member comes from: the act, or the effect it carries. */
 const kindOf = (m: ClassMember, act: string, effect: string | null): string => (m.from === 'act' ? act : effect!);
 
-/** Step 3's candidates, in the cover order, each with its verdict over every member. */
+/** A cover that would cover, held to a number id first: an id of another type cannot say (review 4231). A `no` is decided
+ *  before this, so a failing fact still answers no before an unread id. */
+// @anchor may-act-read-cover-id
+const numbered = (id: unknown, what: string): CoverVerdict =>
+  (typeof id === 'number' ? COVERS : { kind: 'unmeasured', fact: said`the id of ${what}, ${id}` });
+
+/** Step 3's candidates, in the cover order, each with its verdict over every member. A cover fact that is not of its type (not
+ *  an object, or of a kind this build does not know) adds no candidate and is pushed to `unreadOut`, which the decider reads as
+ *  an unread cover (review 4231 F-C). `grants` are the readable ones; the decider reads the list itself. */
 function coverVerdicts(act: string, effect: string | null, members: readonly ClassMember[], rowOf: (m: ClassMember) => OverlordActRow,
-  target: ActTarget, grants: readonly GrantFact[], facts: MayActFacts, now: number): { readonly path: MayActPath; readonly verdict: CoverVerdict }[] {
+  target: ActTarget, grants: readonly GrantFact[], facts: MayActFacts, now: number, unreadOut: string[]): { readonly path: MayActPath; readonly verdict: CoverVerdict }[] {
   const out: { path: MayActPath; verdict: CoverVerdict }[] = [];
-  // Each cover's facts are read in the positive form (review 4224): a boolean passes only as `true` (or, for whether a command's
-  // targets moved, `false`), and a value outside its type is unread or no, never a pass.
+  // Each cover's facts are read in the positive form (reviews 4224 and 4231): the fact is an object of a known kind, a boolean
+  // passes only as `true` (or, for whether a command's targets moved, `false`), an id is a number, and a value outside its type
+  // is unread or no, never a pass.
+  // @anchor may-act-read-stated-entry
   const e = facts.statedEntry;
-  if (e.kind === 'cited') {
+  if (!isObj(e) || (e.kind !== 'cited' && (e.kind as unknown) !== 'none')) unreadOut.push(said`the stated entry, ${isObj(e) ? e.kind : e}`);
+  else if (e.kind === 'cited') {
     const barred = allowedForEvery('stated-entry', members, rowOf);
     const holds = e.active === true && e.stated === true && e.restsOnOperatorMessage === true && e.confirmedOrWhole === true
       && e.subjectMatches === true;
     out.push({ path: { cover: 'stated-entry', id: e.id },
-      verdict: barred !== null ? { kind: 'no', why: barred } : holds ? COVERS : { kind: 'no', why: said`entry ${e.id} does not hold` } });
+      verdict: barred !== null ? { kind: 'no', why: barred } : holds ? numbered(e.id, 'the stated entry') : { kind: 'no', why: said`entry ${e.id} does not hold` } });
   }
+  // @anchor may-act-read-request
   const r = facts.request;
-  if (r.kind === 'bound') {
+  if (!isObj(r) || (r.kind !== 'bound' && (r.kind as unknown) !== 'none')) unreadOut.push(said`the request, ${isObj(r) ? r.kind : r}`);
+  else if (r.kind === 'bound') {
     const barred = allowedForEvery('operator-request', members, rowOf);
     const names: unknown = r.namesTarget;
     out.push({ path: { cover: 'operator-request', id: r.id },
       verdict: barred !== null ? { kind: 'no', why: barred } : r.origin !== 'operator' ? { kind: 'no', why: said`request ${r.id} is not the operator's` }
-        : names === true ? COVERS : names === false ? { kind: 'no', why: said`request ${r.id} does not name the target` }
+        : names === true ? numbered(r.id, 'the request') : names === false ? { kind: 'no', why: said`request ${r.id} does not name the target` }
           : { kind: 'unmeasured', fact: said`whether request ${r.id} names the target` } });
   }
+  // @anchor may-act-read-command
   const c = facts.command;
-  if (c !== null) {
+  if (c !== null && !isObj(c)) unreadOut.push(said`the command, ${c}`);
+  else if (c !== null) {
     const barred = allowedForEvery('command', members, rowOf);
     const moved: unknown = c.targetsMoved;
     out.push({ path: { cover: 'command', id: c.id },
       verdict: barred !== null ? { kind: 'no', why: barred } : c.live !== true ? { kind: 'no', why: said`command ${c.id} is not live` }
         : c.forThisProposal !== true ? { kind: 'no', why: said`command ${c.id} is for another proposal` }
-          : moved === false ? COVERS : moved === true ? { kind: 'no', why: said`command ${c.id}'s targets moved` }
+          : moved === false ? numbered(c.id, 'the command') : moved === true ? { kind: 'no', why: said`command ${c.id}'s targets moved` }
             : { kind: 'unmeasured', fact: said`whether command ${c.id}'s targets moved` } });
   }
   for (const g of [...grants].sort((a, b) => a.id - b.id)) {
@@ -352,7 +434,15 @@ function runPath(path: MayActPath, row: OverlordActRow, effRow: OverlordActRow |
   const no = (word: MayActRefusal, step: MayActStep, read: string): PathAnswer => ({ kind: 'refused', word, evidence: ev(step, path, read) });
   const onGrant = path.cover === 'grant';
   const onCommand = path.cover === 'command';
-  // 4. Identity (F11): the stronger of the act's least, the effect's and, on the grant path, the grant's.
+  // 4. Identity (F11): the stronger of the act's least, the effect's and, on the grant path, the grant's. The caller's strength
+  //    and the grant's least are words of the strengths' list (review 4231 F-D): a value that only coerces to a word is not a
+  //    strength, so it refuses here, and step 14's staging only ever reads a real word. The rows' leasts are the catalogue's.
+  // @anchor may-act-read-strengths
+  if (grant !== null && !isStrength(grant.leastStrength)) {
+    return no('identity-too-weak', 'identity', said`grant ${grant.id}'s least strength, ${grant.leastStrength}, is not a strength`);
+  }
+  if (!isStrength(facts.caller)) return no('identity-too-weak', 'identity', said`the caller's strength, ${facts.caller}, is not a strength`);
+  // @anchor may-act-read-row-strengths
   let need = row.leastStrength;
   if (effRow !== null) need = strongest(need, effRow.leastStrength);
   if (grant !== null) need = strongest(need, grant.leastStrength);
@@ -360,7 +450,9 @@ function runPath(path: MayActPath, row: OverlordActRow, effRow: OverlordActRow |
   // 5. Isolation, on the command and grant paths only (H28), in the positive form (review 4224): a measured separate user or
   //    host goes on, `shared-user` refuses, and any other read, the unread one included, is its own word.
   if (onGrant || onCommand) {
+    // @anchor may-act-read-isolation
     const iso = facts.isolation;
+    if (!isObj(iso)) return no('unmeasured', 'isolation', said`the isolation read is not a read: ${iso}`);
     if (iso.kind === 'measured' && iso.word === 'shared-user') return no('server-not-isolated', 'isolation', said`the server is shared-user (${iso.cause})`);
     if (iso.kind !== 'measured' || !ISOLATED_WORDS.includes(iso.word)) {
       const what = iso.kind === 'unmeasured' ? said`unmeasured: ${iso.why}`
@@ -370,10 +462,12 @@ function runPath(path: MayActPath, row: OverlordActRow, effRow: OverlordActRow |
   }
   // 6. The cell (F4), in the positive form (review 4224): a cell outside the four an act may pass with is unread; under
   //    `by-grant` only the grant and command paths go on.
+  // @anchor may-act-read-cell
   if (!PASSING_CELLS.includes(facts.cell)) return no('unmeasured', 'cell', said`the cell is unknown, ${facts.cell}`);
   if (facts.cell === 'by-grant' && !onGrant && !onCommand) return no('operator-only', 'cell', said`the cell is by-grant, and the path is ${path.cover}`);
   // 7. The arming, under `armed`: an arming that is not read as `true` or `false` refuses here, before the blind check can
   //    defer, because a refusal after a `defer` would let a clearer blind check lower the answer (monotonicity).
+  // @anchor may-act-read-arming
   const armedLive: unknown = facts.armedLive;
   if (facts.cell === 'armed' && armedLive !== true && armedLive !== false) return no('unmeasured', 'arming', 'whether the kind is armed is unmeasured');
   // 16. The mode of every allow below: `armed` live or shadow, `proposal` staged as a proposal, otherwise act.
@@ -393,18 +487,22 @@ function runPath(path: MayActPath, row: OverlordActRow, effRow: OverlordActRow |
   // 10. Evidence, for an answer or the grant path. The answer facts' kind is first read here, in the positive form (review 4224
   //     F2): `answer` goes on, `not-an-answer` is an unread fact (or, for a row that is not an answer, too weak), and any other
   //     kind is unread. So steps 11 and 13 below only ever see an `answer`.
+  // @anchor may-act-read-answer
   const a = facts.answer;
   if (row.answer || onGrant) {
+    if (!isObj(a)) return no('unmeasured', 'evidence', said`the answer facts are not a record: ${a}`);
     if (a.kind === 'not-an-answer') {
       if (row.answer) return no('unmeasured', 'evidence', "the answer's verdicts were not gathered");
       return no('evidence-too-weak', 'evidence', 'the grant path needs evidence, and the act carries no answer facts');
     }
     if (a.kind !== 'answer') return no('unmeasured', 'evidence', said`the answer facts are of an unknown kind, ${(a as { readonly kind: unknown }).kind}`);
+    // @anchor may-act-read-evidence
     if (a.evidence === 'unmeasured') return no('unmeasured', 'evidence', 'the evidence verdict is unmeasured');
     if (a.evidence !== 'enough') return no('evidence-too-weak', 'evidence', said`the evidence is ${a.evidence}`);
   }
   // 11. askOrAct, for an answer.
   if (row.answer && a.kind === 'answer') {
+    // @anchor may-act-read-ask-or-act
     if (a.askOrAct === 'unmeasured') return no('unmeasured', 'ask-or-act', 'askOrAct is unmeasured');
     if (a.askOrAct !== 'act') return no('ask-is-cheaper', 'ask-or-act', said`askOrAct says ${a.askOrAct}`);
   }
@@ -414,6 +512,7 @@ function runPath(path: MayActPath, row: OverlordActRow, effRow: OverlordActRow |
   if (path.cover === 'operator-request') return mint('allow', 'by-cover', { kind: 'request', id: path.id }, said`request ${path.id} covers every member`);
   // 13. The blind check, by grant, read in the positive form (review 4213 F1): only a passing word goes on; every other value,
   //     `not-clear`, `shadow` or one this build does not know, defers.
+  // @anchor may-act-read-blind-check
   if (a.kind === 'answer' && !BLIND_CHECK_PASSES.includes(a.blindCheck)) {
     return no('defer', 'blind-check', said`the blind check is ${a.blindCheck}`);
   }
@@ -431,13 +530,16 @@ function runPath(path: MayActPath, row: OverlordActRow, effRow: OverlordActRow |
 /** H24's decider (§6), with a trailing row lookup so a test can run it over synthetic rows (F11). */
 export function overlordMayAct(act: OverlordActKind, effect: string | null, target: ActTarget, grants: readonly GrantFact[],
   facts: MayActFacts, now: number, lookup: ActRowLookup = actRow): MayActAnswer {
+  // @anchor may-act-read-act-kind
   const row = lookup(act);
   // 1. What it may carry (F1).
   const carry = mayCarryRefusal(row, effect, lookup);
   if (carry !== null || row === null) return refused('operator-only', ev('may-carry', null, carry ?? ''));
   const effRow = effect === null ? null : lookup(effect);
-  // 2. The effect's ceiling (F9).
+  // 2. The effect's ceiling (F9). A verdict that is neither `not-asked` nor an object cannot say (review 4231 F-C).
+  // @anchor may-act-read-effect-ceiling
   const ec = facts.effectCeiling;
+  if (ec !== CEILING_NOT_ASKED && !isObj(ec)) return refused('unmeasured', ev('effect-ceiling', null, said`the ceiling verdict, ${ec}, is not a verdict`));
   if (ec === CEILING_NOT_ASKED) {
     if (effRow !== null && effRow.ceiling.kind === 'counted') {
       return { kind: 'ceiling', verdict: { pass: false, word: 'unavailable', group: effRow.ceiling.group, why: "the effect's ceiling was not asked", latch: null },
@@ -455,10 +557,17 @@ export function overlordMayAct(act: OverlordActKind, effect: string | null, targ
   let unread: string | null = null;
   if (members.length === 0) paths = [{ path: { cover: 'none' }, grant: null }];
   else {
-    const vs = coverVerdicts(act, effect, members, rowOf, target, grants, facts, now);
-    unread = vs.map((v) => (v.verdict.kind === 'unmeasured' ? v.verdict.fact : null)).find((f) => f !== null) ?? null;
+    // The grants, read as a list of grant rows (review 4231 F-C): a list that is not an array, or a row that is not an object with
+    // a number id, is an unread cover; the rows that read go on.
+    // @anchor may-act-read-grants
+    const kept: readonly GrantFact[] = Array.isArray(grants) ? grants.filter(isGrantRecord) : [];
+    const shapes: string[] = [];
+    const vs = coverVerdicts(act, effect, members, rowOf, target, kept, facts, now, shapes);
+    if (!Array.isArray(grants)) shapes.push(said`the grants, ${grants}, which are not a list`);
+    else if (kept.length !== grants.length) shapes.push('a grant that is not a row with a numbered id');
+    unread = vs.map((v) => (v.verdict.kind === 'unmeasured' ? v.verdict.fact : null)).find((f) => f !== null) ?? shapes[0] ?? null;
     paths = vs.filter((v) => v.verdict.kind === 'covers')
-      .map((v) => ({ path: v.path, grant: v.path.cover === 'grant' ? grants.find((g) => g.id === (v.path as { id: number }).id)! : null }));
+      .map((v) => ({ path: v.path, grant: v.path.cover === 'grant' ? kept.find((g) => g.id === (v.path as { id: number }).id)! : null }));
     if (paths.length === 0) {
       const named = members.map((m) => m.member).join(', ');
       return unread !== null ? refused('unmeasured', ev('covers', null, said`${unread} is unmeasured`))
@@ -477,10 +586,14 @@ export function overlordMayAct(act: OverlordActKind, effect: string | null, targ
     // stands, because it ranks above `unmeasured` and removing the unread cover would raise the answer back to it.
     return unread !== null && b.word !== 'defer' ? refused('unmeasured', ev('covers', null, said`${unread} is unmeasured`)) : refused(b.word, b.evidence);
   }
-  const p = target.programme;
+  // The facts the allow binds, held to their types (review 4231): one that is not answers `unmeasured` at the step and on the
+  // path that would have allowed.
+  const notBound = boundUnread(target, facts);
+  if (notBound !== null) return refused('unmeasured', ev(b.evidence.step, b.evidence.path, notBound));
+  const p = programmeOf(target);
   return { kind: 'allowed', evidence: b.evidence, allow: mintMayActAllow({
     word: b.word, mode: b.mode, authority: b.authority, act, effect: effect as OverlordActKind | null,
-    target: { programme: p === null ? null : p.id, incarnation: p === null ? null : p.incarnation },
+    target: { programme: p.kind === 'one' ? p.id : null, incarnation: p.kind === 'one' ? p.incarnation : null },
     naturalKey: facts.naturalKey, cell: facts.cell, generation: facts.generation,
   }) };
 }

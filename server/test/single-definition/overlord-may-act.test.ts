@@ -3,13 +3,16 @@
 //
 // - The importer census: no `server/src` file but `overlordMayActW2.ts` imports the decider, `grantCovers`, `GrantFact` or
 //   `CommandFact`, or re-exports the module whole; no file, the wrapper included, re-exports anything of it, whether from the
-//   decider's file (`export … from`) or as a local export of a binding it imported from there (review 4224 F1); the decider's
+//   decider's file (`export … from`) or as a local export of a binding it imported from there (review 4224 F1), or names the
+//   binding in an exported declaration other than as a callee inside a function body (review 4231 F-B); the decider's
 //   file is imported by exactly the files `MAY_ACT_IMPORTERS` names, each for the names its row allows; and `overlordMayActW2.ts` is imported by exactly `W2_IMPORTERS` (none yet: its callers
 //   come with later pieces, each adding its row in its own pull request). W3 lifts the census when it replaces the wrapper.
 // - The allow's census: a `MayActAllow` is made only by `mintMayActAllow` in the decider's file. Outside that function no
 //   `server/src` file casts to it, asserts it, `satisfies` it, writes a literal annotated with it, spreads an allow, copies one
 //   with `Object.assign` or `structuredClone`, names the brand or adds to the registry. A forgery that slips past this text census
 //   still fails `isMayActAllow` at run time, which the decider's suite holds.
+// - Every read the decider writes goes through `said`: no template with an interpolation in its file but a `said` one (review
+//   4231 M-4).
 // - The strengths' order has one home: `CALLER_STRENGTH_RANK` in `shared/overlord-identity.ts`, derived from its one list; no
 //   source file writes a strength's rank by hand.
 import { describe, expect, it } from 'vitest';
@@ -60,10 +63,14 @@ export function importerProblems(file: string, imports: readonly ImportEdge[]): 
   return { problems, decider, w2 };
 }
 
-/** Every local re-export, in one file, of a binding it imported from the decider (review 4224 F1): a named export of the
- *  binding (under its name or another), a default export of it, an exported constant whose value is it (through parentheses,
- *  a cast or a namespace member), a local alias of it exported later, and an exported type that is it. A function that calls
- *  the decider, or a type built from its facts, is not one. Read from the syntax tree here, so the shared parser is unchanged. */
+/** Every local re-export, in one file, of a binding it imported from the decider (review 4224 F1, widened by review 4231
+ *  F-B): a named export of the binding (under its name or another), a default export of it, a local alias or holder of it
+ *  exported later, an exported type that is it, and any exported declaration or default export that names the binding in a
+ *  value position other than as the callee of a call inside a function body (an object literal, an array, a conditional, a
+ *  comma, a call argument such as `.bind`, a function that returns it, or a call made at load time). What the rule sees is
+ *  the syntax of this one file: the binding's value positions, read through its aliases and holders declared at the top
+ *  level. A function that calls the decider, or a type built from its facts, is not one. Read from the syntax tree here, so
+ *  the shared parser is unchanged. */
 export function localReexportProblems(file: string, text: string): string[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const bound = new Set<string>();
@@ -78,26 +85,49 @@ export function localReexportProblems(file: string, text: string): string[] {
     else if (nb !== undefined) for (const el of nb.elements) bound.add(el.name.text);
   }
   if (bound.size === 0 && spaces.size === 0) return [];
-  const unwrap = (e: ts.Expression): ts.Expression => {
-    let x = e;
-    while (ts.isParenthesizedExpression(x) || ts.isAsExpression(x) || ts.isSatisfiesExpression(x) || ts.isNonNullExpression(x)
-      || ts.isTypeAssertionExpression(x)) x = x.expression;
-    return x;
-  };
-  /** The decider's binding an expression is, or `null`. */
-  const named = (e: ts.Expression): string | null => {
-    const x = unwrap(e);
-    if (ts.isIdentifier(x) && (bound.has(x.text) || spaces.has(x.text))) return x.text;
-    if (ts.isPropertyAccessExpression(x) && ts.isIdentifier(x.expression) && spaces.has(x.expression.text)) return x.getText(sf);
-    return null;
-  };
+  /** A wrapper that leaves the value it wraps as it is: parentheses, a cast, an assertion, `satisfies` or `!`. */
+  const isWrapper = (n: ts.Node): boolean => ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n)
+    || ts.isNonNullExpression(n) || ts.isTypeAssertionExpression(n);
   const isExported = (n: ts.Node): boolean =>
     ts.canHaveModifiers(n) && (ts.getModifiers(n) ?? []).some((mod) => mod.kind === ts.SyntaxKind.ExportKeyword);
-  // A local alias (`const d = overlordMayAct`) is a binding of the decider too.
+  /** Whether `n` sits inside a function's body below `top` (an arrow's expression body included). */
+  const inFunctionBody = (n: ts.Node, top: ts.Node): boolean => {
+    for (let p = n.parent; p !== undefined && p !== top.parent; p = p.parent) {
+      if (ts.isFunctionLike(p) && 'body' in p && p.body !== undefined && n.getStart(sf) >= p.body.getStart(sf)) return true;
+    }
+    return false;
+  };
+  /** The first value-position mention of a decider binding under `top` that is not the callee of a call inside a function
+   *  body, or `null`. A type position (an annotation, `typeof` in a type) is not a value position; nor is a property's name. */
+  const heldIn = (top: ts.Node): string | null => {
+    let found: string | null = null;
+    const visit = (n: ts.Node): void => {
+      if (found !== null || ts.isTypeNode(n)) return;
+      let name: string | null = null;
+      let ref: ts.Node = n;
+      if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && spaces.has(n.expression.text)) name = n.getText(sf);
+      else if (ts.isIdentifier(n) && (bound.has(n.text) || spaces.has(n.text))) {
+        const p = n.parent;
+        const isName = (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isPropertyAssignment(p) && p.name === n)
+          || ((ts.isVariableDeclaration(p) || ts.isFunctionDeclaration(p) || ts.isParameter(p) || ts.isBindingElement(p)) && p.name === n);
+        if (!isName) name = n.text;
+      }
+      if (name !== null) {
+        while (isWrapper(ref.parent)) ref = ref.parent;
+        const callee = ts.isCallExpression(ref.parent) && ref.parent.expression === ref;
+        if (!(callee && inFunctionBody(ref, top))) { found = name; return; }
+        if (ts.isPropertyAccessExpression(n)) return;
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(top);
+    return found;
+  };
+  // A local alias or holder (`const d = overlordMayAct`, `const h = { run: overlordMayAct }`) is a binding of the decider too.
   for (const st of sf.statements) {
     if (!ts.isVariableStatement(st)) continue;
     for (const d of st.declarationList.declarations) {
-      if (ts.isIdentifier(d.name) && d.initializer !== undefined && named(d.initializer) !== null) bound.add(d.name.text);
+      if (ts.isIdentifier(d.name) && d.initializer !== undefined && heldIn(d.initializer) !== null) bound.add(d.name.text);
     }
   }
   const problems: string[] = [];
@@ -109,13 +139,15 @@ export function localReexportProblems(file: string, text: string): string[] {
         const local = (el.propertyName ?? el.name).getText(sf);
         if (bound.has(local) || spaces.has(local)) say(el, local);
       }
-    } else if (ts.isExportAssignment(st) && named(st.expression) !== null) {
-      say(st, named(st.expression)!);
+    } else if (ts.isExportAssignment(st) && heldIn(st.expression) !== null) {
+      say(st, heldIn(st.expression)!);
     } else if (ts.isVariableStatement(st) && isExported(st)) {
       for (const d of st.declarationList.declarations) {
-        const n = d.initializer === undefined ? null : named(d.initializer);
+        const n = d.initializer === undefined ? null : heldIn(d.initializer);
         if (n !== null) say(d, n);
       }
+    } else if ((ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st)) && isExported(st) && heldIn(st) !== null) {
+      say(st, heldIn(st)!);
     } else if (ts.isTypeAliasDeclaration(st) && isExported(st) && ts.isTypeReferenceNode(st.type)) {
       const t = st.type.typeName;
       const name = ts.isIdentifier(t) ? t.text : ts.isIdentifier(t.left) && spaces.has(t.left.text) ? t.getText(sf) : null;
@@ -156,6 +188,24 @@ export function allowProblems(file: string, text: string): string[] {
     }
     if (ts.isCallExpression(n) && n.expression.getText(sf) === 'mintedAllows.add' && file === DECIDER && !inMint(n)) {
       problems.push(`${at(n)}: adds to the registry outside the one minter`);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return problems;
+}
+
+/** Every template with an interpolation in one file that is not written through the decider's one helper (review 4231 M-4):
+ *  a template whose `${…}` values reach the text is a `said` template, whose tag is the bare identifier `said`. A plain
+ *  template, another tag, or a template nested inside a `said` value is red; a template with no interpolation is not. */
+export function rawTemplateProblems(file: string, text: string): string[] {
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const problems: string[] = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isTemplateExpression(n)) {
+      const p = n.parent;
+      const viaSaid = ts.isTaggedTemplateExpression(p) && p.template === n && ts.isIdentifier(p.tag) && p.tag.text === 'said';
+      if (!viaSaid) problems.push(`${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: a template with an interpolation outside \`said\``);
     }
     ts.forEachChild(n, visit);
   };
@@ -213,15 +263,34 @@ describe('overlordMayAct has one door (the coordinator\'s items 3 and 4)', () =>
     ['the namespace itself', "import * as m from './overlordMayAct.js';\nexport { m };"],
     ['a type exported under another name', "import type { GrantFact } from './overlordMayAct.js';\nexport type G = GrantFact;"],
     ['a type named in an export list', "import type { GrantFact } from './overlordMayAct.js';\nexport type { GrantFact };"],
+    // The binding named anywhere in an exported initializer, not as a callee inside a function body (review 4231 F-B).
+    ['an object literal holding it', `${IMPORT}export const holder = { run: overlordMayAct };`],
+    ['an object literal holding it by shorthand', `${IMPORT}export const holder = { overlordMayAct };`],
+    ['an array holding it', `${IMPORT}export const list = [overlordMayAct];`],
+    ['a conditional choosing it', `${IMPORT}export const d = Date.now() > 0 ? overlordMayAct : null;`],
+    ['a comma expression ending in it', `${IMPORT}export const d = (0, overlordMayAct);`],
+    ['a bound copy of it', `${IMPORT}export const d = overlordMayAct.bind(null);`],
+    ['a call argument', `${IMPORT}const wrap = <T>(f: T): T => f;\nexport const d = wrap(overlordMayAct);`],
+    ['a function that returns it', `${IMPORT}export function d() { return overlordMayAct; }`],
+    ['an arrow that returns it', `${IMPORT}export const d = () => overlordMayAct;`],
+    ['a default export of an object holding it', `${IMPORT}export default { overlordMayAct };`],
+    ['a local holder, then a named export', `${IMPORT}const h = { run: overlordMayAct };\nexport { h };`],
+    ['a namespace member in an object literal', "import * as m from './overlordMayAct.js';\nexport const h = { run: m.overlordMayAct };"],
+    ['a computed member of a namespace', "import * as m from './overlordMayAct.js';\nexport const h = { run: m['overlordMayAct'] };"],
+    ['a call at load time, outside a function body', `${IMPORT}export const d = [overlordMayAct(null as never, null, null as never, [], null as never, 0)];`],
   ];
   it.each(LOCAL_REEXPORTS)('CONTROL: a local re-export in the wrapper is refused, %s (review 4224 F1)', (_name, src) => {
     expect(localReexportProblems(W2, src).some((p) => /exports .* from the decider/.test(p)), src).toBe(true);
   });
   it('CONTROL: the wrapper\'s own shape, a function that calls the decider and a type built from its facts, is not a re-export', () => {
-    const own = `${IMPORT}import type { MayActFacts } from './overlordMayAct.js';\n`
+    const own = `${IMPORT}import type { MayActFacts, MayActAnswer } from './overlordMayAct.js';\n`
       + 'export interface G { readonly caller: MayActFacts[\'caller\'] }\n'
-      + 'export function mayActW2(): string { return typeof overlordMayAct; }\nexport const N = 1;';
+      + 'export function mayActW2(g: G): MayActAnswer { return overlordMayAct(null as never, null, null as never, [], g as never, 0); }\n'
+      + 'export const viaArrow = (g: G): MayActAnswer => overlordMayAct(null as never, null, null as never, [], g as never, 0);\n'
+      + 'export const N = 1;';
     expect(localReexportProblems(W2, own)).toEqual([]);
+    const spaced = "import * as m from './overlordMayAct.js';\nexport function f(): unknown { return m.overlordMayAct(null as never, null, null as never, [], null as never, 0); }";
+    expect(localReexportProblems(W2, spaced)).toEqual([]);
     expect(localReexportProblems(F, "import { actRow } from '../../../shared/overlord.js';\nexport { actRow };")).toEqual([]);
   });
   it('no server/src file re-exports a binding it imported from the decider (review 4224 F1)', () => {
@@ -272,6 +341,25 @@ describe('a MayActAllow is made only by its one minter (F5, the coordinator\'s i
   it('CONTROL: the minter\'s own cast and add are not red', () => {
     const src = 'function mintMayActAllow(f: F): MayActAllow { const allow = Object.freeze({ ...f }) as MayActAllow; mintedAllows.add(allow); return allow; }';
     expect(allowProblems(DECIDER, src)).toEqual([]);
+  });
+});
+
+describe('every read the decider writes goes through its one helper (review 4231 M-4)', () => {
+  const text = readFileSync(path.join(ccrcRoot, DECIDER), 'utf8');
+  it('the decider has no template with an interpolation but a `said` one', () => {
+    expect(rawTemplateProblems(DECIDER, text)).toEqual([]);
+    expect(text.match(/\bsaid`/g)?.length ?? 0).toBeGreaterThan(0);
+  });
+  it('CONTROL: a plain template planted in a copy of the decider is red', () => {
+    // The first `said` template in the code (a comment's quoted `said` is followed by no interpolation before its closing quote).
+    const planted = text.replace(/\bsaid`(?=[^`\n]*\$\{)/, '`');
+    expect(planted).not.toBe(text);
+    expect(rawTemplateProblems(DECIDER, planted).some((p) => /a template with an interpolation outside `said`/.test(p))).toBe(true);
+  });
+  it('CONTROL: another tag, or a template nested in a `said` value, is red; a template with no interpolation is not', () => {
+    expect(rawTemplateProblems(DECIDER, 'const a = String.raw`x ${1}`;')).toHaveLength(1);
+    expect(rawTemplateProblems(DECIDER, 'const a = said`x ${`y ${1}`}`;')).toHaveLength(1);
+    expect(rawTemplateProblems(DECIDER, 'const a = `plain`; const b = said`x ${1}`;')).toEqual([]);
   });
 });
 
