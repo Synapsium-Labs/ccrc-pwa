@@ -6,10 +6,13 @@
 // `<img>`; old plain prose reads as it was written (the guard); references link in prose and never inside code; a title is
 // inline; and the transcript's own output is unchanged by any of it.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatMarkdown, ItemMarkdown } from '../src/lib/markdown';
 import type { TextLinkRun } from '../src/lib/hastLinkRuns';
+import { CHAT_SYNC_MAX_BYTES } from '../src/lib/markdownLimits';
+import { parseMarkdown } from '../src/lib/markdownParse';
+import type { MarkdownParser } from '../src/lib/markdownRunner';
 import { guardItemTree } from '../src/lib/remarkItemGuard';
 import { withSyncHighlight } from './highlightTestStore';
 
@@ -131,6 +134,29 @@ describe('hostile text is drawn inert', () => {
       ['https://other.example/y', 'https://other.example/y'], ['https://other.example/z', 'https://other.example/z'],
       ['https://same.example/s', 'https://same.example/s'], ['the guide', 'https://other.example/g'],
     ]);
+  });
+
+  // Wave 200 (review 4219 F10): a text past `CHAT_SYNC_MAX_BYTES` is parsed off the main thread, in the item profile, and the
+  // splitter runs over the tree that comes back. 2000 characters of three bytes each is past it, and within an item's bound.
+  it('the long path: a text past the sync bound is parsed in the item profile, and its links follow the host rule there', async () => {
+    const tail = 'Read [the runbook](https://example.com/runbook), [https://good.example/a](https://evil.example/x), <https://example.com/x> and [a script](javascript:void(0)).';
+    const text = `${'日'.repeat(2000 - tail.length - 2)}\n\n${tail}`;
+    expect(text.length).toBe(2000);
+    expect(new TextEncoder().encode(text).length).toBeGreaterThan(CHAT_SYNC_MAX_BYTES);
+    const parser = vi.fn<MarkdownParser>(async (src, opts) => parseMarkdown(src, opts.profile));
+    const box = render(withSyncHighlight(<div className="box"><ItemMarkdown text={text} links={httpsOnly} parser={parser} /></div>)).container;
+    await waitFor(() => expect(box.querySelectorAll('a')).toHaveLength(3));
+    expect(parser).toHaveBeenCalledWith(text, expect.objectContaining({ profile: 'item' }));
+    const drawn = [...box.querySelectorAll('a')].map((a) => {
+      const next = a.nextElementSibling;
+      return [a.textContent, a.getAttribute('href'), next?.classList.contains('wi-link-host') ? next.textContent : null];
+    });
+    expect(drawn).toEqual([
+      ['the runbook', 'https://example.com/runbook', ' (example.com)'],
+      ['https://evil.example/x', 'https://evil.example/x', null],
+      ['https://example.com/x', 'https://example.com/x', null],
+    ]);
+    expect(box.textContent).toContain('a script');
   });
 
   it('a footnote is its words: no footnote section, no back-arrow, no ids (A4)', () => {

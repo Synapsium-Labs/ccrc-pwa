@@ -27,9 +27,10 @@
 // tree that puts the marks back as literal text from the source, so nothing is invented. Pure: no React, no DOM; it runs in
 // the parse worker too (`markdown-purity.test.ts`).
 
-/** The parser constructs the item profile switches off: a block is a fence, and a `#` or `>` line is a sentence. */
+/** The parser constructs the item profile switches off: a block is a fence, and a `#` or `>` line is a sentence. With no
+ *  footnote definition a footnote call cannot resolve, so the call constructs need no entry (wave 200, review 4219 F11). */
 export const ITEM_DISABLED_CONSTRUCTS: readonly string[] = [
-  'codeIndented', 'headingAtx', 'blockQuote', 'definition', 'gfmFootnoteDefinition', 'gfmFootnoteCall', 'gfmPotentialFootnoteCall',
+  'codeIndented', 'headingAtx', 'blockQuote', 'definition', 'gfmFootnoteDefinition',
 ];
 
 /** A node of the parsed tree as this walk reads it. */
