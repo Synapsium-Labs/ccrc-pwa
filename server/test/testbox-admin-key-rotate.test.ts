@@ -17,6 +17,7 @@ import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { ghContainedEnv } from './ccdWsHelpers.js';
+import { describeLinuxOnly, itLinuxOnly } from './platformFixtures.js';
 import { readTestboxAdminStatus } from '../../shared/testbox-admin.js';
 
 removeTmpFixturesEachTest();
@@ -136,7 +137,7 @@ function neverLeaks(h: Home, priv: string[], ...texts: string[]): void {
 const tempDirs = (h: Home): string[] => readdirSync(join(h.home, '.ccrc')).filter((n) => n.startsWith('key.') || n.includes('.tmp.'));
 
 describe.skipIf(!HAS_KEYGEN)('ccrc testbox-admin key-rotate (D-8337)', () => {
-  it('rotate appends the new line with the old key, logs in with the new key alone, switches, then removes the old line with the new key', () => {
+  itLinuxOnly('test-box')('rotate appends the new line with the old key, logs in with the new key alone, switches, then removes the old line with the new key', () => {
     const h = fixture();
     const oldLine = connected(h);
     const oldB64 = pubB64(`${h.key}.pub`);
@@ -176,7 +177,7 @@ describe.skipIf(!HAS_KEYGEN)('ccrc testbox-admin key-rotate (D-8337)', () => {
 
   // The access key file is the login user's own, in that user's home: its edits run as that user and never become root
   // (testbox-admin-hardening, P1); every other command runs under sudo -n, the new key's login included.
-  it('a sudo login edits its access key file as itself, and runs every other box command under sudo -n, the new key\'s login included', () => {
+  itLinuxOnly('test-box')('a sudo login edits its access key file as itself, and runs every other box command under sudo -n, the new key\'s login included', () => {
     const h = fixture();
     connected(h, 'deploy');
     expect(json(verb(h, 'key-rotate'))['ok']).toBe(true);
@@ -191,7 +192,7 @@ describe.skipIf(!HAS_KEYGEN)('ccrc testbox-admin key-rotate (D-8337)', () => {
     expect(sshCalls(h).every((c) => c.includes('deploy@10.0.0.9'))).toBe(true);
   });
 
-  it('a sudo login whose box does not take the new key takes the new line out again as itself', () => {
+  itLinuxOnly('test-box')('a sudo login whose box does not take the new key takes the new line out again as itself', () => {
     const h = fixture();
     connected(h, 'deploy');
     writeFileSync(h.trust, `${pubB64(`${h.key}.pub`)}\n`);
@@ -206,7 +207,7 @@ describe.skipIf(!HAS_KEYGEN)('ccrc testbox-admin key-rotate (D-8337)', () => {
     expect(cmds[1]).toBe('sudo -n -- true');
   });
 
-  it('a sudo login\'s revoke takes ccrc\'s line out as the login user itself', () => {
+  itLinuxOnly('test-box')('a sudo login\'s revoke takes ccrc\'s line out as the login user itself', () => {
     const h = fixture();
     connected(h, 'deploy');
     expect(json(verb(h, 'key-revoke', '--from', 'pwa'))).toEqual({ ok: true });
@@ -217,7 +218,7 @@ describe.skipIf(!HAS_KEYGEN)('ccrc testbox-admin key-rotate (D-8337)', () => {
     expect(akLines(h)).toEqual([OTHER_LINE]);
   });
 
-  it('a box that does not take the new key keeps the old key in place and working, and its own line as it was', () => {
+  itLinuxOnly('test-box')('a box that does not take the new key keeps the old key in place and working, and its own line as it was', () => {
     const h = fixture();
     connected(h);
     const oldB64 = pubB64(`${h.key}.pub`);
@@ -269,7 +270,7 @@ describe.skipIf(!HAS_KEYGEN)('ccrc testbox-admin key-rotate (D-8337)', () => {
     expect(readFileSync(h.ak, 'utf8')).toBe(`${OTHER_LINE}\n`);
   });
 
-  it('an old line that cannot be removed still switches to the new key, and answers old-line-kept with the old key\'s public words', () => {
+  itLinuxOnly('test-box')('an old line that cannot be removed still switches to the new key, and answers old-line-kept with the old key\'s public words', () => {
     const h = fixture();
     connected(h);
     const oldB64 = pubB64(`${h.key}.pub`);
@@ -282,7 +283,7 @@ describe.skipIf(!HAS_KEYGEN)('ccrc testbox-admin key-rotate (D-8337)', () => {
     expect(tempDirs(h)).toEqual([]);
   });
 
-  it('the removal takes out every line of ccrc\'s that is not the new key (one an interrupted rotate left too) and no other line', () => {
+  itLinuxOnly('test-box')('the removal takes out every line of ccrc\'s that is not the new key (one an interrupted rotate left too) and no other line', () => {
     const h = fixture();
     connected(h);
     const stale = join(h.home, 'stale');
@@ -346,7 +347,7 @@ describe.skipIf(!HAS_KEYGEN)('ccrc testbox-admin key-rotate (D-8337)', () => {
 });
 
 describe.skipIf(!HAS_KEYGEN)('ccrc testbox-admin key-revoke (D-8337)', () => {
-  it('revoke takes the pairing apart as Disconnect does, removes ccrc\'s line from the box and deletes the key pair', () => {
+  itLinuxOnly('test-box')('revoke takes the pairing apart as Disconnect does, removes ccrc\'s line from the box and deletes the key pair', () => {
     const h = fixture();
     connected(h);
     const priv = privateBody(h.key);
@@ -395,7 +396,7 @@ describe.skipIf(!HAS_KEYGEN)('ccrc testbox-admin key-revoke (D-8337)', () => {
     expect(sshCalls(h)).toEqual([]);
   });
 
-  it('a box whose unpair does not finish: the key is still deleted, and the answer is revoked-unpair-failed with the line', () => {
+  itLinuxOnly('test-box')('a box whose unpair does not finish: the key is still deleted, and the answer is revoked-unpair-failed with the line', () => {
     const h = fixture();
     connected(h);
     const b64 = pubB64(`${h.key}.pub`);
@@ -440,7 +441,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK)('key-rotate and key-revoke wait for n
 describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK)('a killed key act leaves no private key behind (D-8337)', () => {
   const keyDirs = (h: Home): string[] => readdirSync(join(h.home, '.ccrc')).filter((n) => n.startsWith('key.') || n.startsWith('pushkey.'));
 
-  it('a rotate SIGKILLed at its new-key login leaves its temp directory; the next rotate removes it, and its line on the box', () => {
+  itLinuxOnly('test-box')('a rotate SIGKILLed at its new-key login leaves its temp directory; the next rotate removes it, and its line on the box', () => {
     const h = fixture();
     connected(h);
     const oldB64 = pubB64(`${h.key}.pub`);
@@ -462,7 +463,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK)('a killed key act leaves no private k
     expect(readFileSync(h.lg, 'utf8')).toContain('removed 1 private temp directories an interrupted act left');
   });
 
-  it('after a killed rotate, a revoke that cannot reach the box still removes the left private key', () => {
+  itLinuxOnly('test-box')('after a killed rotate, a revoke that cannot reach the box still removes the left private key', () => {
     const h = fixture();
     connected(h);
     h.env['FAKE_BOX_KILL_AT'] = '2';
@@ -504,7 +505,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK)('a killed key act leaves no private k
 });
 
 describe.skipIf(!HAS_KEYGEN)('a TERM during the switch never leaves a mismatched pair (D-8337)', () => {
-  it('the parent ignores TERM while it renames the pair: the run finishes with the new private and public halves together', () => {
+  itLinuxOnly('test-box')('the parent ignores TERM while it renames the pair: the run finishes with the new private and public halves together', () => {
     const h = fixture();
     connected(h);
     const oldB64 = pubB64(`${h.key}.pub`);
@@ -529,7 +530,7 @@ describe.skipIf(!HAS_KEYGEN)('a TERM during the switch never leaves a mismatched
   });
 });
 
-describe.skipIf(!HAS_KEYGEN)('a line is removed by the key it holds, not only by its comment (D-8337)', () => {
+describeLinuxOnly('test-box', !HAS_KEYGEN)('a line is removed by the key it holds, not only by its comment (D-8337)', () => {
   /** The ways an operator's paste can differ from the line ccrc gave, all of which sshd still takes. */
   const variants = (line: string, b64: string): Record<string, string> => ({
     'a CRLF': `${line}\r`,

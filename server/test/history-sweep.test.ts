@@ -452,6 +452,18 @@ describe('the sweep: skeleton, store open and refusals, and the shim', () => {
     if (files.includes('history-lib.test.ts')) {
       expect(code('history-lib.test.ts')).not.toMatch(/skipOnDarwin\(\)/);
     }
+    // The same rule, by case (issue #3607): a suite outside history-* that reads a store through the CLI or the Overlord's
+    // read (overlord-read*.test.ts, overlord-chat-earlier.test.ts) answers no-store on darwin before any read, so each of its
+    // cases that needs a store skips there through itLinuxOnly('history-store') (platformFixtures.ts), and its other cases
+    // still run on a Mac. Every such skip in server/test is counted here, by file, so a new one changes a count and is seen.
+    const all = fs.readdirSync(dir).filter((n) => n.endsWith('.test.ts'));
+    const byCase = Object.fromEntries(all
+      .map((n) => [n, (code(n).match(/\bitLinuxOnly\('history-store'\)/g) ?? []).length] as const)
+      .filter(([, k]) => k > 0));
+    expect(byCase).toEqual({
+      'overlord-chat-earlier.test.ts': 1,
+      'overlord-read-context.test.ts': 5,
+    });
   });
 });
 
