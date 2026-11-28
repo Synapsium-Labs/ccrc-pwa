@@ -155,3 +155,126 @@ lands second); an inline `style` relies on the console setting no `style-src`, w
 **Shared files.** `readerRenderJob.ts`, `policy.ts`, `markdown-purity.test.ts` and `markdown-worker-built.test.ts` are in the
 tracker-links wave's claim (run 4288); each hunk went to its holder first and was agreed (their answer: apply on this branch; the
 second to land folds the print render's words with their item words into one options object).
+
+## Part 3: drawn figures
+
+**What was built.**
+
+- **The caps**, one constant each in `lib/readerLimits.ts`: `PRINT_FIGURE_PNG_MAX_BYTES` 1 048 576, `PRINT_FIGURE_SIDE_MAX_PX` 2 048,
+  `PRINT_FIGURES_MAX` 64, `PRINT_FIGURES_TOTAL_MAX_BYTES` 16 777 216, each pinned equal to the library's wire cap of the same meaning
+  (`BRIDGE_LIMITS`).
+- **The run** (`print/figureRun.ts`, L1): `acceptFigure(run, { i, n, png })` decides from the text alone, before any decode and before
+  any work proportional to the text: the place (`0 <= i < n`, one `n` a run), the count, the PNG signature, the size from the base64
+  text's length and padding, the run's total (the latest copy of an index counted, as the library replaces it), and only then the
+  text's alphabet. Why the console counts what the library's host parser also counts: the caps bound what the console decodes and
+  keeps, the console is the boundary they protect, and the library is a pinned dependency whose parser this repository does not own
+  (the "legitimately different" reason, written in the module's header).
+- **The figure** (`print/printFigures.ts#checkFigurePng`, L3), in the plan's order: signature; size from the length (at most 1 MiB);
+  the IHDR's width and height through P1.4's `imageHeaderDims`, read from the first 33 bytes alone (44 characters decoded), each at
+  most 2 048; only then the whole text decoded and handed to `createImageBitmap`; the decoded size against the header's; then the
+  bitmap drawn on a console canvas and re-encoded with `toBlob`. It answers the re-encoded blob, so no chunk of the frame's file
+  reaches the print view. The blob the decoder is given and the picture's `blob:` address are made by the one owner of Blobs and
+  object URLs under `docs/`, `objectUrls.ts` (`pngBlob`, `figureObjectUrl`, which refuses any blob that is not `image/png`).
+- **The bridge** (`reader/bridge.ts`): a Docs mount's input may carry `onPrintFigure`, handed to the library (which then seeds the
+  frame to send its figures); the mount's `printFigures()` asks the live frame for a run and answers whether it asked: never before
+  the frame's `ready`, after `destroy`, without `onPrintFigure`, for the reader lab, or for a document the Mermaid gate keeps the
+  diagram engine out of (no scan, no fence, or more than the gate lets in, so a document of 25 figures waits for nothing; the review
+  of Step 0 suggested it). A frame that refuses is warned about.
+- **The body** (`ReaderFrame.tsx`, `print/usePrintFigures.ts`, L4): the reader body's figures hook takes each figure through the run
+  and the check, keeps each picture as a `blob:` URL by index (an earlier copy revoked, all revoked when the body goes), and publishes
+  `figures` with the print source: `ask()`, the pictures, the run's count, and the run's number with whether it is settled.
+- **Print** (`print/usePrint.ts`, `print/printPlan.ts`): the row's press asks the frame first; with a run asked, the press waits for
+  that run to settle (every figure of it came back checked) as it waits for the trees, both bounded by the same deadline from the
+  press (`PRINT_WAIT_MS`), then prints; with none asked it does not wait. `printPlan.ts#figuresSettled` reads `settled` only for the
+  run its press asked (a `settled` left from an earlier run never ends the wait); `figurePicturesOf` maps each `figure.mermaid-figure`
+  of a one-part tree to its picture, only when the run's count is the tree's figure count and the address is `blob:`. Ctrl+P prints
+  the pictures already fetched in this visit and asks for nothing.
+- **The view** (`print/PrintView.tsx`): a figure with a picture prints one `img` of its `blob:` URL in place of its `pre.mermaid`,
+  its caption kept; any other prints its source and, under it, "This figure is shown as its source." (`p.docs-print-figure-note`, a
+  class of its own: `p.docs-print-note` is a part's plain-text reason, which the browser leg's wait reads as "not prepared").
+
+**Where the landed code differs from the plan's text.** The interface's `checkFigurePng` answers `{ ok: true, blob, w, h }` (the
+header's size beside the blob). "The 65th refused": the run's count is at most 64, so a 65th figure is either an index past the run's
+count (refused `place`) or a run that says it has 65 (refused `count`); the case asserts both. "64 figures sent at 16 a second":
+the frame sends about 11 a second (Step 0), so the arrival case models both paces through the parent's token bucket, each inside
+the wait. The plan places drawn figures for the Markdown text the frame shows; a document in parts prints every figure as its
+source with the note (its parts are drawn by frames that publish no print source), and so does the plain view.
+
+**Cases** (`docs-print-figures.test.ts`, new; `docs-print.test.tsx`, `docs-object-urls.test.ts`, `reader-bridge.test.ts`; and one
+browser case): `print figures: non-PNG refused`; `print figures: 1048575 and 1048576 bytes pass the size check, 1048577 refused before
+decode`; `print figures: 2047 and 2048 px a side pass, 2049 refused before createImageBitmap`; `print figures: a PNG declaring 4096 px
+is refused before createImageBitmap`; `print figures: a decoded size that differs from the header refuses`; `print figures: the
+re-encoded bytes are the answer, never the frame's`; `print figures: the 63rd and 64th accepted, the 65th refused`; `print figures:
+16777215 and 16777216 bytes in all accepted, one byte more refused before decode`; `print figures: each figure's own cap, and the
+signature, before decode`; `print figures: Print waits for the run its press asked, never a settled left from an earlier run`; `print
+figures: a picture prints only in its own figure's place: …`; `print figures: 64 figures sent at 16 a second all arrive within
+PRINT_WAIT_MS under BRIDGE_LIMITS`; on the Docs screen, `print figures: Print asks the frame for its figures, waits for them, and
+prints each as a blob: picture of the re-encoded bytes`, `print figures: missing after 10 s prints source with the note`, `… when no
+figure can come, Print does not wait, …`, `… a figure refused by its checks never becomes a picture, and the run still settles`,
+`… a run whose count is not the document's figure count prints every figure as its source`, `… Ctrl+P prints the figures already
+fetched in this visit, and source for the rest`; the bridge's three `print figures (X2 P5.5)` cases; the object-URL owner's two; and
+the browser leg's `print figures: the frame's drawn figures print as pictures the console re-encoded (blob:), and page.pdf holds them
+(X2 P5.5)` (Chromium, the real library: two figures drawn by the frame, two `blob:` pictures loaded and laid out under print media,
+the PDF holding both). Every refusal case holds a spy on the decoder, and on `atob` past the header's 44 characters.
+
+**Mutation rows** (each made with the Edit tool, its file or files run alone, restored with the sha256 of the seven part-3 source
+files equal):
+
+| Row | Mutation | Red case(s) |
+|---|---|---|
+| M11.42 | the PNG signature check off in `checkFigurePng` | `print figures: non-PNG refused` (`expected { Object (ok, blob, ...) } to deeply equal { ok: false, why: 'not-png' }`); first planted against a GIF of 0 by 0, which the header reader refused anyway, so the case gained a JPEG and a GIF that declare 10 by 10 and the row was measured again |
+| M11.43 | the size check moved after the decode | `print figures: 1048575 and 1048576 bytes pass the size check, 1048577 refused before decode` (`expected "vi.fn()" to not be called at all, but actually been called 1 times`) |
+| M11.44 | the answer is the frame's bytes (`pngBlob(bytes)`), not the re-encoded blob | `print figures: the re-encoded bytes are the answer, never the frame's`; `print figures: Print asks the frame for its figures, waits for them, and prints each as a blob: picture of the re-encoded bytes` (`expected 200 to be 3`) |
+| M11.45 | no deadline while a run is asked | `print figures: missing after 10 s prints source with the note` (`expected "bound " to be called 1 times, but got 0 times`) |
+| M11.52 | the side check moved after the decode | `print figures: 2047 and 2048 px a side pass, 2049 refused before createImageBitmap`; `print figures: a PNG declaring 4096 px is refused before createImageBitmap` |
+| M11.67 | `PRINT_FIGURE_PNG_MAX_BYTES` 1 048 575 | the caps case; `… 1048576 bytes pass the size check …` (`1048576 bytes: expected false to be true`); the total case |
+| M11.68 | `PRINT_FIGURE_SIDE_MAX_PX` 2 047 | the caps case; `… 2048 px a side pass …` (`2048 by 2048: expected false to be true`) |
+| M11.69 | `PRINT_FIGURES_MAX` 63 | the caps case; `print figures: the 63rd and 64th accepted, the 65th refused` (`figure 1: count`); the pacing case |
+| M11.70 | `PRINT_FIGURES_TOTAL_MAX_BYTES` 16 777 215 | the caps case; `print figures: 16777215 and 16777216 bytes in all accepted, …` (`figure 16: over-total`) |
+| W68-3a | `figuresSettled` reads `settled` of any run | `print figures: Print waits for the run its press asked, never a settled left from an earlier run` (`expected true to be false`); the Docs-screen cases stayed green under it, since in jsdom the republish lands before the wait reads it, so the unit case is what holds the rule |
+| W68-3b | `figurePicturesOf` without its count check | `print figures: a picture prints only in its own figure's place: …` (`expected 2 to be +0`); `print figures: a run whose count is not the document's figure count prints every figure as its source` |
+| W68-3c | the bridge's `printFigures` without the Mermaid gate | `printFigures asks nothing where no figure can come: …` (`25 fences, past the gate: expected true to be false`) |
+| W68-3d | `figureObjectUrl` accepts any type | `figureObjectUrl makes a blob: address of a PNG the console re-encoded, and refuses any other type` |
+
+**Review of part 3** (one Opus call over the part's diff; it read the new files and the note whole, every other changed file's diff
+with its surrounding logic, the library's host parser and the plan's rows; its context said effort 15, though high was asked). No
+path where the frame's bytes reach the page or an object URL un-re-encoded, and no decode before the caps; no important finding.
+Taken, each with a case red first or a row:
+
+- *The newest copy wins by arrival* (the library can hand an index twice): each taken copy is numbered, a check whose copy was replaced
+  is dropped, and an index counts as come back only for its newest copy (W68-3e).
+- *A new text keeps the old pictures*: the hook takes the body's text as its key, and a new text drops and revokes every picture
+  (W68-3h); the body going revokes them too.
+- *No bound on concurrent decodes*: the checks run one at a time, in arrival order (W68-3i), and the canvas lets its pixels go after
+  `toBlob`.
+- *A replaced picture's URL revoked at once* (a print view mounted then may still be loading it): it is revoked at the next ask, or when
+  the body goes (W68-3g).
+- *`figureObjectUrl`'s comment overstated its check*: it now says the type check guards the type only, and that the re-encode
+  (`checkFigurePng`, held by M11.44) is what keeps the frame's bytes out.
+- *The hook's guards had no case*: four cases now (the replacement and its revoke, an earlier ask's check dropped and one check at a
+  time, a new text and the body going, no figure to come and a refused figure never checked).
+- *A picture with no caption had an empty text alternative*: its alternative is the caption, or "Figure".
+- Recorded, not changed: the pacing case runs a model of the parent's token bucket written in the test (the parser is the library's);
+  the plan's M11.44 case name ("images are blob: URLs of re-encoded bytes") is two landed cases here, named in the rows above.
+
+A finding of this repository's own scan, not the review's: the print sheet's `?raw` import in `PrintView.tsx` broke M8.10 (library
+specifiers in their homes; the frame assets' home is `reader/assets.ts`, which only `ReaderFrame.tsx` loads, lazily). The sheet now
+has one home of its own, `print/printSheet.ts`, carried with the print view (it mounts synchronously at `beforeprint` and cannot wait
+for the lazy loader), and the scan's homes name exactly that asset in exactly that file, before the general rule; a planted case holds
+both directions (the sheet elsewhere, and another asset in its home, are red). Part 2's commit carries the import that broke it; this
+part's commit carries the cure.
+
+| Row | Mutation | Red case(s) |
+|---|---|---|
+| W68-3e | the newest-copy test off (every check counts) | `print figures: the newest copy of an index wins by arrival, …` (`expected [ 'blob:mock/1', 'blob:mock/2', …(2) ] to have a length of 3 but got 4`) |
+| W68-3f | the run-number test off | none: an equivalent mutant (an ask clears the newest-copy map, so that test already drops an earlier run's check); the clause was removed |
+| W68-3g | a replaced URL revoked at once | `print figures: the newest copy of an index wins by arrival, …` (`expected [ 'blob:mock/1' ] to deeply equal []`) |
+| W68-3h | a new text forgets nothing | `print figures: a new text drops and revokes every picture, and so does the body going` (`expected 2 to be +0`) |
+| W68-3i | checks started at once, not queued | `print figures: a check of an earlier ask's run is dropped, and checks run one at a time` (`expected "vi.fn()" to be called 1 times, but got 2 times`) |
+
+**Read with security weight.** Nothing of a figure is used before its signature, size and header checks; no decode before them (the
+spies); the printed image is a `blob:` address of bytes the console re-encoded, never the frame's (M11.44); every cap is checked
+before work proportional to the input (the length-derived size before the alphabet scan, the header from 44 characters). The figures
+ride the library's existing port, its host parser and `BRIDGE_LIMITS`: no new message channel, and no new window `message`,
+`popstate`, `keydown` or `visibilitychange` listener (the diff adds none; searched before the push). `beforeprint` and `afterprint`
+stay as P6.1 placed them.

@@ -29,6 +29,7 @@
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts
 // browser/docs-print.browser.test.ts )`, through `ccrc test`.
 import { createHash } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
 import { Buffer } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -152,6 +153,10 @@ const TEXT_NAME = 'notes.txt';
 const TEXT_BODY = '<b>x</b> & <script>\nsecond line TEXTLEAFTOKEN\n';
 const IMAGE_NAME = 'pic.png';
 const PNG = onePixelPng();
+
+/** Two Mermaid figures, the first with a caption (X2 P5.5, drawn figures). */
+const FIGURES_NAME = 'figures.md';
+const FIGURES_DOC = '# Figures\n\n```mermaid\nflowchart LR\n  A[Alpha] --> B[Beta]\n```\n*Figure 1. Two boxes.*\n\nWords between.\n\n```mermaid\nsequenceDiagram\n  participant P as Console\n  participant F as Frame\n  P->>F: ask\n  F-->>P: picture\n```\n';
 
 const FIXTURE_FILES: readonly Spec[] = [
   { name: FIXTURE_NAME, kind: 'markdown', text: FIXTURE },
@@ -475,6 +480,43 @@ describe('Print in a real Chromium (X2 P6.1 Step 1, browser leg)', () => {
     });
   }, 240_000);
 
+  it('print figures: the frame\'s drawn figures print as pictures the console re-encoded (blob:), and page.pdf holds them (X2 P5.5)', async () => {
+    // Two Mermaid figures through the real library: the Print row asks the frame for its print run, the frame draws each for print
+    // and hands it over as PNG, the console checks, decodes and re-encodes it, and the print view holds a blob: picture per figure.
+    const files: Spec[] = [{ name: FIGURES_NAME, kind: 'markdown', text: FIGURES_DOC }];
+    await withLeaf(PHONE, files, FIGURES_NAME, 'markdown', async ({ page }) => {
+      await waitPrepared(page);
+      await page.evaluate(() => { (window as unknown as { __printed: number }).__printed = 0; window.print = () => { (window as unknown as { __printed: number }).__printed += 1; }; });
+      const tap = Date.now();
+      await (await printRowOf(page)).click();
+      await page.waitForFunction(() => (window as unknown as { __printed: number }).__printed === 1, undefined, { timeout: 30_000 });
+      const tapToPrintMs = Date.now() - tap;
+      await page.emulateMedia({ media: 'print' });
+      const seen = await page.evaluate(() => [...document.querySelectorAll('.docs-print-root figure.mermaid-figure')].map((f) => {
+        const i = f.querySelector(':scope > img') as HTMLImageElement | null;
+        return {
+          src: i === null ? null : i.src.slice(0, 5), natural: i?.naturalWidth ?? 0, shown: i !== null && i.getClientRects().length > 0,
+          source: f.querySelector(':scope > pre.mermaid') !== null, note: f.querySelector(':scope > p.docs-print-figure-note') !== null,
+          caption: f.querySelector('figcaption')?.textContent ?? null,
+        };
+      }));
+      await page.emulateMedia({ media: null });
+      const read = await readPdf(await printPdf(page));
+      console.log(`PRINT-FIGURES ${JSON.stringify({ tapToPrintMs, seen, pages: read.pages, images: read.images })}`);
+      expect(seen, 'two figures in the print view').toHaveLength(2);
+      for (const f of seen) {
+        expect(f.src, 'each figure is a blob: picture').toBe('blob:');
+        expect(f.natural, 'loaded').toBeGreaterThan(0);
+        expect(f.shown, 'laid out under print media').toBe(true);
+        expect(f.source, 'its source is not printed').toBe(false);
+        expect(f.note, 'no note').toBe(false);
+      }
+      expect(seen[0]!.caption).toBe('Figure 1. Two boxes.');
+      expect(tapToPrintMs, 'inside the wait').toBeLessThan(10_000);
+      expect(read.images, 'the PDF holds both pictures').toBeGreaterThanOrEqual(2);
+    });
+  }, 240_000);
+
   it('print: under print media the frame and console chrome are not rendered', async () => {
     await withLeaf({ width: 1280, height: 800, pointer: 'fine' }, FIXTURE_FILES, FIXTURE_NAME, 'markdown', async ({ page }) => {
       await waitPrepared(page);
@@ -768,6 +810,72 @@ describe.runIf(MEASURE)('measurement: the whole print by size (CCRC_MEASURE=1; o
     const { line } = await printWhole(label, text);
     console.log(`PRINT-MEASURE ${JSON.stringify(line)}`);
   }, 900_000);
+
+  // Part by part (X2 P5.5, part 4; D-9163 left it to P5.5): the 3.4 MiB fixture in one browser, every part's tree prepared (as the
+  // print path prepares them), then each part brought on screen in turn and printed alone with `page.pdf()` (over the ceiling, the
+  // view mounts the part on screen): per part its time, pages, elements, the page's heap after a collection, and the browser's resident
+  // peak over that part's print. The first line is the page with every tree prepared and nothing mounted.
+  it('PRINT-PARTS: the 3.4 MiB fixture printed one part at a time', async () => {
+    const out = process.env['CCRC_LAB_OUT'];
+    const say = (s: string): void => { console.log(s); if (out !== undefined && out !== '') appendFileSync(out, s + '\n'); };
+    const marker = `printparts-${process.pid}-${Date.now()}`;
+    const own = await chromium.launch({ executablePath: resolveChrome(), headless: true, args: ['--enable-precise-memory-info', `--ccrc-print-lab=${marker}`] });
+    const watch = rssWatch(marker);
+    try {
+      const name = 'measure-parts.md';
+      const t0 = Date.now();
+      const app = await openLeaf(PHONE, [{ name, kind: 'markdown', text: LAB_TEXT }], name, 'ranged', own);
+      try {
+        const { page } = app;
+        const cdp = await app.ctx.newCDPSession(page);
+        const heap = async (): Promise<number> => {
+          await cdp.send('HeapProfiler.collectGarbage');
+          return page.evaluate(() => (performance as unknown as { memory: { usedJSHeapSize: number } }).memory.usedJSHeapSize);
+        };
+        const heapOpen = await heap();
+        const preparedMs = await waitPrepared(page, 300_000);
+        // Every part prepared: the view holds the part on screen; the trees of all of them are held by the hook.
+        const at = async (): Promise<string> => page.evaluate(() => document.querySelector('.docs-part-at')?.textContent ?? '');
+        const shownAt = await at();
+        const total = Number(/of\s+(\d+)/.exec(shownAt)?.[1] ?? '0');
+        say(`PRINT-PARTS ${JSON.stringify({ phase: 'prepared', bytes: LAB_BYTES, parts: total, openToPreparedMs: Date.now() - t0, preparedMs, heapMiB: { open: mib(heapOpen), prepared: mib(await heap()) }, browserRssMiB: await watch.now() })}`);
+        for (let k = 1; k <= total; k += 1) {
+          if (k > 1) {
+            await page.locator('.docs-part-next').first().click();
+            await page.waitForFunction((want) => (document.querySelector('.docs-part-at')?.textContent ?? '').startsWith(`Part ${want} `), k, { timeout: 120_000, polling: 100 });
+          }
+          await watch.now();
+          const before = watch.peak();
+          const s = Date.now();
+          const elements = await page.evaluate(() => {
+            window.dispatchEvent(new Event('beforeprint'));
+            const n = document.querySelectorAll('.docs-print-root *').length;
+            window.dispatchEvent(new Event('afterprint'));
+            return n;
+          });
+          let line: Record<string, unknown> = { phase: 'part', k, of: total, elements };
+          try {
+            const pdf = await Promise.race([
+              page.pdf(),
+              new Promise<never>((_, rej) => { setTimeout(() => { rej(new Error('page.pdf() did not resolve within 300 s')); }, 300_000); }),
+            ]);
+            line = { ...line, pdfMs: Date.now() - s, pdfPages: await pageCount(pdf).catch(() => -1), pdfBytes: pdf.length };
+          } catch (err) {
+            line = { ...line, error: (err as Error).message };
+          }
+          line = { ...line, heapAfterMiB: mib(await heap()), browserRssNowMiB: await watch.now(), browserRssPeakSoFarMiB: watch.peak(), peakBeforeMiB: before };
+          say(`PRINT-PARTS ${JSON.stringify(line)}`);
+          if (line['error'] !== undefined) break;
+        }
+      } finally {
+        await app.ctx.close().catch(() => undefined);
+      }
+    } finally {
+      watch.stop();
+      say(`PRINT-PARTS ${JSON.stringify({ phase: 'end', browserRssPeakMiB: watch.peak() })}`);
+      await own.close().catch(() => undefined);
+    }
+  }, 1_800_000);
 });
 
 /** The resident set, in MiB, of every process of THIS test's browser (the browser and everything below it), found by the

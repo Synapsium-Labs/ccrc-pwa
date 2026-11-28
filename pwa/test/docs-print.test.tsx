@@ -34,7 +34,9 @@ import { PrintView } from '../src/docs/print/PrintView';
 import { mountPrint, unmountPrint } from '../src/docs/print/printMount';
 import { preparePartsPrint, preparePrintTree, type PrintPart, type PrintRender } from '../src/docs/print/preparePrint';
 import { leafPrintTree, PRINT_WAIT_MS } from '../src/docs/print/printTree';
-import { PRINT_HTML_LINE, PRINT_NOT_READY, PRINT_PDF_LINE, PRINT_PREPARING_LINE, PRINT_ROW_TEXT, PRINT_TOO_LONG } from '../src/docs/print/printWords';
+import {
+  PRINT_FIGURE_SOURCE_NOTE, PRINT_HTML_LINE, PRINT_NOT_READY, PRINT_PDF_LINE, PRINT_PREPARING_LINE, PRINT_ROW_TEXT, PRINT_TOO_LONG,
+} from '../src/docs/print/printWords';
 import { cutMarkdownText, partText, type BlocksJob } from '../src/docs/range/mdParts';
 import { DOCS_PARSE_BUDGET_MS, DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import { PRINT_ELEMENTS, printAllow, type PrintTree } from '../src/lib/printAllow';
@@ -732,7 +734,11 @@ function rig(
   const inputs: ReaderMountInput[] = [];
   const print: { readonly src: string; readonly budgetMs: number }[] = [];
   const landed: string[] = [];
-  const handle = { destroy: vi.fn(), setPrefs: vi.fn(), command: vi.fn(), openAt: vi.fn(), seed: { hosted: false as const }, follow: vi.fn() };
+  const handle = {
+    destroy: vi.fn(), setPrefs: vi.fn(), command: vi.fn(), openAt: vi.fn(), seed: { hosted: false as const }, follow: vi.fn(),
+    // The frame's print run (X2 P5.5): not asked by default, as the bridge answers for a document with no figure; a case sets it.
+    printFigures: vi.fn((): boolean => false),
+  };
   const parser = vi.fn(async () => parseMarkdown('# x', 'docs'));
   const reader: ReaderDeps = {
     render: vi.fn(async (src, o) => {
@@ -746,7 +752,7 @@ function rig(
     mount: vi.fn(async (_el: HTMLElement, input: ReaderMountInput) => { inputs.push(input); return handle as unknown as ReaderMount; }),
     images: vi.fn(images),
   };
-  return { reader, inputs, print, landed, parser };
+  return { reader, inputs, print, landed, parser, handle };
 }
 
 const printRoot = (): HTMLElement | null => document.body.querySelector(':scope > .docs-print-root');
@@ -759,9 +765,10 @@ const printedText = (): string | undefined => {
   if (root === null) return undefined;
   if (root.childNodes.length === 0) return root.textContent ?? '';
   const kids = [...root.childNodes];
-  const isView = (k: ChildNode | undefined): boolean => (k as Element | undefined)?.classList?.contains('docs-print-view') === true;
-  const view = kids.length === 2 && (kids[0] as Element).tagName === 'STYLE' && isView(kids[1]) ? kids[1]
-    : kids.length === 1 && isView(kids[0]) && (kids[0] as Element).querySelector(':scope > p.docs-print-line') !== null ? kids[0] : null;
+  const el = (k: ChildNode | undefined): HTMLElement | null => (k instanceof HTMLElement ? k : null);
+  const isView = (k: ChildNode | undefined): boolean => el(k)?.classList.contains('docs-print-view') === true;
+  const view = kids.length === 2 && el(kids[0])?.tagName === 'STYLE' && isView(kids[1]) ? kids[1]
+    : kids.length === 1 && isView(kids[0]) && el(kids[0])?.querySelector(':scope > p.docs-print-line') != null ? kids[0] : null;
   return view !== null && view !== undefined ? view.textContent ?? '' : `unexpected print root: ${kids.map((k) => k.nodeName).join(',')}`;
 };
 const fire = (name: 'beforeprint' | 'afterprint'): void => { act(() => { window.dispatchEvent(new Event(name)); }); };
@@ -917,6 +924,176 @@ describe('print: from the Docs screen', () => {
     expect(view.children[1]?.querySelector('pre')).not.toBeNull();
     expect(view.children[1]?.classList.contains('docs-print-part')).toBe(true);
   }, 60000);
+
+  // ---- drawn figures (X2 P5.5, stage 2): asked at the press, checked, re-encoded, printed as blob: pictures --------------------------
+
+  /** Two Mermaid figures, the first with a caption. */
+  const FIGURES_DOC = '# Figures\n\n```mermaid\nflowchart LR\n  A-->B\n```\n*Figure 1. One.*\n\nWords.\n\n```mermaid\nflowchart LR\n  C-->D\n```\n';
+  /** A PNG's base64 text whose header declares `w` by `h`: the signature, the IHDR chunk, then zeros, `size` bytes in all. */
+  const figurePng = (size = 200, w = 40, h = 20): string => {
+    const b = new Uint8Array(size);
+    b.set([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+    new DataView(b.buffer).setUint32(16, w);
+    new DataView(b.buffer).setUint32(20, h);
+    return b64Of(b);
+  };
+  /** The browser's decoder and a console canvas, faked: each decode answers `w` by `h`, and each re-encode a new PNG blob of its own
+   *  bytes (never the frame's), kept in `encoded` in order. */
+  function stubFigureCodec(w = 40, h = 20) {
+    const encoded: Blob[] = [];
+    const decode = vi.fn(async (_b: Blob) => ({ width: w, height: h, close: vi.fn() }));
+    vi.stubGlobal('createImageBitmap', decode);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ({ drawImage: vi.fn() })) as never);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb: BlobCallback) => {
+      const b = new Blob([Uint8Array.from([encoded.length + 1, 7, 7])], { type: 'image/png' });
+      encoded.push(b);
+      cb(b);
+    });
+    return { decode, encoded };
+  }
+  /** What the print view held when `window.print` was called: each figure's picture `src` (or null), its source, its note. */
+  function capturePrints() {
+    const seen: { src: (string | null)[]; source: string[]; notes: number; captions: string[] }[] = [];
+    const printed = vi.spyOn(window, 'print').mockImplementation(() => {
+      const figs = [...(printRoot()?.querySelectorAll('figure.mermaid-figure') ?? [])];
+      seen.push({
+        src: figs.map((f) => f.querySelector(':scope > img')?.getAttribute('src') ?? null),
+        source: figs.map((f) => f.querySelector(':scope > pre.mermaid')?.textContent ?? ''),
+        notes: figs.filter((f) => f.querySelector(':scope > p.docs-print-figure-note')?.textContent === PRINT_FIGURE_SOURCE_NOTE).length,
+        captions: figs.map((f) => f.querySelector('figcaption')?.textContent ?? ''),
+      });
+    });
+    return { printed, seen };
+  }
+  /** A reader over the real print render, opened on FIGURES_DOC, its frame ready and its print tree prepared. */
+  async function openFigures() {
+    const r = rig((src) => realRender(src, { budgetMs: 10000, print: true }));
+    // The frame draws these figures: the bridge asks it for a run (the Mermaid gate lets two fences in).
+    r.handle.printFigures.mockReturnValue(true);
+    open('/docs/demo/specs/a.md', leafLoaders('a.md', fileAs('a.md', FIGURES_DOC, 'markdown')), r.reader);
+    await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true });
+    await waitFor(() => expect(r.inputs.length).toBeGreaterThan(0));
+    act(() => { r.inputs[0]!.onReady(); });
+    await waitFor(() => expect(r.landed).toHaveLength(1));
+    await settle();
+    // The row as it stands now (the head drew it again since the page opened).
+    const row = await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true });
+    return { r, row };
+  }
+
+  it('print figures: Print asks the frame for its figures, waits for them, and prints each as a blob: picture of the re-encoded bytes', async () => {
+    const codec = stubFigureCodec();
+    const { printed, seen } = capturePrints();
+    const { r, row } = await openFigures();
+    expect(typeof r.inputs[0]!.onPrintFigure).toBe('function');
+    fireEvent.click(row);
+    expect(r.handle.printFigures).toHaveBeenCalledTimes(1);
+    await settle();
+    // Asked: the press waits for the run, and prints nothing yet.
+    expect(printed).not.toHaveBeenCalled();
+    const sent = [figurePng(200), figurePng(240)];
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 0, n: 2, png: sent[0]! }); });
+    await settle();
+    expect(printed).not.toHaveBeenCalled();
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 1, n: 2, png: sent[1]! }); });
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1));
+    // Each picture's address is the blob: URL of the bytes the console re-encoded, made from that blob and from no other.
+    const made = vi.mocked(URL.createObjectURL).mock.calls.map((c) => c[0]);
+    expect(made).toEqual(codec.encoded);
+    const urls = vi.mocked(URL.createObjectURL).mock.results.map((x) => x.value as string);
+    expect(seen[0]!.src).toEqual(urls);
+    for (const u of seen[0]!.src) expect(u?.startsWith('blob:')).toBe(true);
+    // The decoder was handed the frame's own bytes, once a figure, and those bytes never became an address.
+    expect(codec.decode).toHaveBeenCalledTimes(2);
+    for (const b of made) expect((b as Blob).size).toBe(3);
+    // The picture replaces the source; the caption stays; no note.
+    expect(seen[0]!.source).toEqual(['', '']);
+    expect(seen[0]!.captions[0]).toBe('Figure 1. One.');
+    expect(seen[0]!.notes).toBe(0);
+  });
+
+  it('print figures: missing after 10 s prints source with the note', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    stubFigureCodec();
+    const { printed, seen } = capturePrints();
+    const { r, row } = await openFigures();
+    fireEvent.click(row);
+    expect(r.handle.printFigures).toHaveBeenCalledTimes(1);
+    // One of the two figures comes; the other never does.
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 0, n: 2, png: figurePng() }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(PRINT_WAIT_MS - 1000); });
+    expect(printed).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1));
+    // The one that came prints as its picture; the other as its source, under the note.
+    expect(seen[0]!.src[0]?.startsWith('blob:')).toBe(true);
+    expect(seen[0]!.src[1]).toBeNull();
+    expect(seen[0]!.source[1]).toBe('flowchart LR\n  C-->D\n');
+    expect(seen[0]!.notes).toBe(1);
+  }, 60000);
+
+  it('print figures: when no figure can come, Print does not wait, and every figure prints as its source with the note', async () => {
+    stubFigureCodec();
+    const { printed, seen } = capturePrints();
+    const { r, row } = await openFigures();
+    r.handle.printFigures.mockReturnValue(false);
+    fireEvent.click(row);
+    expect(r.handle.printFigures).toHaveBeenCalledTimes(1);
+    expect(printed).toHaveBeenCalledTimes(1);
+    expect(seen[0]!.src).toEqual([null, null]);
+    expect(seen[0]!.notes).toBe(2);
+  });
+
+  it('print figures: a figure refused by its checks never becomes a picture, and the run still settles', async () => {
+    const codec = stubFigureCodec(4096, 4096);
+    const { printed, seen } = capturePrints();
+    const { r, row } = await openFigures();
+    fireEvent.click(row);
+    // A header declaring 4096 px a side: refused before the decoder; a GIF: refused at its signature; both count as come back.
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 0, n: 2, png: figurePng(200, 4096, 4096) }); });
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 1, n: 2, png: b64Of(Uint8Array.from([71, 73, 70, 56, 57, 97, 0, 0])) }); });
+    await settle();
+    expect(codec.decode).not.toHaveBeenCalled();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    // The GIF never entered the run (its text is no PNG), so the run waits for its index; at the deadline both print as source.
+    expect(printed).not.toHaveBeenCalled();
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 1, n: 2, png: figurePng(200, 4096, 4096) }); });
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1));
+    expect(seen[0]!.src).toEqual([null, null]);
+    expect(seen[0]!.notes).toBe(2);
+  });
+
+  it('print figures: a run whose count is not the document\'s figure count prints every figure as its source', async () => {
+    stubFigureCodec();
+    const { printed, seen } = capturePrints();
+    const { r, row } = await openFigures();
+    fireEvent.click(row);
+    // Three figures for a document of two: no picture can be placed with certainty, so none is.
+    for (let i = 0; i < 3; i += 1) act(() => { r.inputs[0]!.onPrintFigure!({ i, n: 3, png: figurePng() }); });
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1));
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(3);
+    expect(seen[0]!.src).toEqual([null, null]);
+    expect(seen[0]!.notes).toBe(2);
+  });
+
+  it('print figures: Ctrl+P prints the figures already fetched in this visit, and source for the rest', async () => {
+    stubFigureCodec();
+    const { r, row } = await openFigures();
+    vi.spyOn(window, 'print').mockImplementation(() => {});
+    fireEvent.click(row);
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 0, n: 2, png: figurePng() }); });
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 1, n: 2, png: figurePng() }); });
+    await settle();
+    fire('afterprint');
+    // The browser's own Print: it cannot wait, and asks the frame for nothing; it prints what came.
+    r.handle.printFigures.mockClear();
+    fire('beforeprint');
+    expect(r.handle.printFigures).not.toHaveBeenCalled();
+    const srcs = [...(printRoot()?.querySelectorAll('figure.mermaid-figure > img') ?? [])].map((i) => i.getAttribute('src'));
+    expect(srcs).toHaveLength(2);
+    for (const s of srcs) expect(s?.startsWith('blob:')).toBe(true);
+    fire('afterprint');
+  });
 
   it('print: an image leaf prints the URL the leaf shows', async () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>';

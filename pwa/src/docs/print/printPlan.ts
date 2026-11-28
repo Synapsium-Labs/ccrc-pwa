@@ -138,6 +138,38 @@ function withinCeiling(source: PrintSource, parts: readonly PrintPart[]): PrintP
   return { parts, line: null, notice: null };
 }
 
+/** Whether Print has what its press asked the frame for (X2 P5.5): no run asked (`asked` null: no figure can come, or the source has
+ *  no frame), or the source's figures speak of that very run and it is settled. A `settled` left from an earlier run never counts. */
+export function figuresSettled(source: PrintSource | null, asked: number | null): boolean {
+  if (asked === null || source === null || source.kind !== 'markdown' || source.figures === undefined) return true;
+  return source.figures.run === asked && source.figures.settled;
+}
+
+/** The figures a print view draws as pictures (X2 P5.5): each Mermaid figure of the trees (`figure.mermaid-figure`, in document order)
+ *  mapped to the `blob:` picture the frame's run gave its index. Only for a Markdown text the frame shows whole (one part, a tree),
+ *  and only when the run's count is the tree's figure count, so a picture can never print in another figure's place; any other
+ *  figure prints as its source, under its note. */
+export function figurePicturesOf(parts: readonly PrintPart[], source: PrintSource | null): ReadonlyMap<PrintNode, string> {
+  const out = new Map<PrintNode, string>();
+  if (source === null || source.kind !== 'markdown' || source.figures === undefined || parts.length !== 1) return out;
+  const part = parts[0] as PrintPart;
+  if (part.kind !== 'tree') return out;
+  const figures: PrintNode[] = [];
+  const stack: PrintNode[] = [...part.tree.nodes].reverse();
+  for (let n = stack.pop(); n !== undefined; n = stack.pop()) {
+    if (n.t !== 'el') continue;
+    if (n.n === 'figure' && n.a.className?.includes('mermaid-figure') === true) { figures.push(n); continue; }
+    for (let i = n.c.length - 1; i >= 0; i -= 1) stack.push(n.c[i] as PrintNode);
+  }
+  const { pictures, n } = source.figures;
+  if (n === null || n !== figures.length) return out;
+  figures.forEach((f, k) => {
+    const url = pictures.get(k);
+    if (url !== undefined && url.startsWith('blob:')) out.set(f, url);
+  });
+  return out;
+}
+
 /** Whether a prepared part is a part that was let go at its wait (`preparePartsPrint`): it printed as plain text under
  *  `PRINT_NOT_READY`, and the next press asks the worker for it again. */
 export function isNotReady(part: PrintPart | null | undefined): boolean {
