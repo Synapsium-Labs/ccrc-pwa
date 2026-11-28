@@ -53,6 +53,7 @@ import { isDelegationCorrelationKebab } from '../src/coord/delegation-correlatio
 import { isDelegationCensusKebab } from '../src/coord/gitref.js';
 import { isReceiptDrop } from '../../shared/responses.js';
 import { isDecisionModelWord } from '../src/coord/decisionModel.js';
+import { isLabelQueueKebab } from '../src/coord/labelQueue.js';
 import {
   EDGE_KINDS, isEdgePredicate, isEdgeState, isProgrammeHealthWord, isRemainingRefusal, isRunSpendState, isUnforecastableReason,
 } from '../../shared/programmeFacts.js';
@@ -79,6 +80,7 @@ import { isOverlordGateKebab } from '../src/coord/overlordGate.js';
 import { isOverlordInboxKebab } from '../src/coord/overlordInbox.js';
 import { isOverlordHistoryKebab } from '../src/coord/overlordHistory.js';
 import { isLadderKebab } from '../src/coord/overlordLadder.js';
+import { isMayActKebab } from '../src/coord/overlordMayAct.js';
 import { isInvariantKebab } from '../src/coord/invariants.js';
 import { isSequenceDoorKebab } from '../src/coord/overlordSequenceDoor.js';
 import { isBoardKebab } from '../src/coord/overlordBoard.js';
@@ -88,6 +90,7 @@ import { isReadinessKebab } from '../src/coord/overlordReadiness.js';
 import { isRequestKebab } from '../src/coord/overlordRequests.js';
 import { isRequestStoreKebab } from '../src/coord/overlordRequestStore.js';
 import { isActKebab } from '../src/coord/overlordActs.js';
+import { isShortlistKebab } from '../src/coord/requestShortlist.js';
 import { isRelayKebab } from '../src/coord/relay.js';
 import { isOverlapsKebab } from '../src/coord/overlaps.js';
 import { isDoneTestKebab } from '../src/coord/doneTests.js';
@@ -1312,6 +1315,10 @@ describe('the rejection table is total, in both directions', () => {
         // and egress words as literals. A word rides a check or a record, never a `refused` or `reject.code`. Admitted
         // through `coord/decisionModel.ts#isDecisionModelWord`, derived from L0's lists and that file's, never NOT_CODES.
         || isDecisionModelWord(tok)
+        // THE LABEL QUEUE (Overlord W2): `coord/labelQueue.ts` and `coord/labelCards.ts` name an answer word, a card's outcome, a
+        // door refusal and a label source as literals. A word rides a card or its door, never a mail rejection or a run refusal.
+        // Admitted through `coord/labelQueue.ts#isLabelQueueKebab`, derived from L0's lists, never NOT_CODES.
+        || isLabelQueueKebab(tok)
         // THE DESIGNATION (Overlord W1 designation A): `coord/overlordDesignation.ts` names its refusals by their wire words,
         // declared once in L0's `OVERLORD_REFUSALS` and answered by the designate door. Admitted through L0's guard, never NOT_CODES.
         || isOverlordRefusal(tok)
@@ -1413,6 +1420,10 @@ describe('the rejection table is total, in both directions', () => {
         // Each rides a 200's part, never a refusal. Admitted through the module's guard, derived from the wire's and the
         // switchboard's lists, never NOT_CODES.
         || isBoardKebab(tok)
+        // THE MAY-ACT DECIDER (Overlord W2, the act catalogue B): `coord/overlordMayAct.ts` names its answer words, steps, covers,
+        // cell and isolation words, grant condition kinds and an answer's verdicts as literals. An answer word or a step rides an
+        // answer's evidence, never a mail or run code; admitted through the module's guard, derived from its lists and L0's.
+        || isMayActKebab(tok)
         // THE CHAT (Overlord W1 chat A): `coord/overlordChat.ts` names an earlier page's refusal reasons and a thread entry's kinds
         // as literals, and `coord/overlordChatDoor.ts` its doors' ledger outcomes. The earlier door words a reason as `bad-request`'s
         // detail or a thread's `earlier` mark, an entry kind rides a 200's `kind`, and an outcome is a ledger line's; none is a mail
@@ -1432,12 +1443,16 @@ describe('the rejection table is total, in both directions', () => {
         // movers, the target kinds, the journal's record kinds and the writer's and settle's refusals as literals, admitted through
         // `isActKebab`, derived from those declared lists (L0's among them), never NOT_CODES.
         || isActKebab(tok)
+        // THE CODE SHORTLIST (Overlord W2, request record B1): `coord/requestShortlist.ts` names why a touched read is
+        // unmeasured or partial, the reads' kinds and the shortlist's basis as literals. Each rides the shortlist's answer, never
+        // a `refused` or `reject.code`. Admitted through the module's guard, derived from its maps, never NOT_CODES.
+        || isShortlistKebab(tok)
         // THE RELAY (Overlord W2, relay A): `coord/relay.ts` and `coord/relayBody.ts` name the relay verdict's refusal words
         // and details and the body parsers' refusal words as literals. A word rides the verdict or a parser's `bad-request`
         // detail, never a mail rejection or a run refusal. Admitted through `coord/relay.ts#isRelayKebab`, derived from that
         // file's maps and `relayBody.ts`'s, never NOT_CODES.
         || isRelayKebab(tok),
-        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word or act row word`).toBe(true);
+        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, act row word or code shortlist word`).toBe(true);
     }
   });
 });
