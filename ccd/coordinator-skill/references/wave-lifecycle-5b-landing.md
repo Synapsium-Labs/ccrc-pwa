@@ -17,8 +17,6 @@ and lands only when that read's `binding` is `ready` for this run's own entry
 at the head it binds: any other answer lands nothing (**The landing line**,
 below).
 
-An operator's 'Land it (request N, run R, PR #P)' prompt asks for the normal landing gate for that run: re-measure the wave-done, rule on the review report, and enqueue by the repository's route. It never bypasses review or the verdict.
-
 ```bash
 ( # The landing verdict (spec 2026-09-23 §5.7). GETs only: it never merges, enqueues or writes a setting.
 PR=<pr> HC=<handoffCommit>
@@ -429,6 +427,8 @@ GitHub's refusal is the stop, `github-refused`. Route Q is unchanged: its
 enqueue never passes `--admin`, and a repository with a merge queue lands
 through it, never through the door. And `--admin` is never a fallback: a
 fallback is `--admin` after a refusal.
+
+An operator's 'Land it (request N, run R, PR #P)' prompt asks for the normal landing gate for that run: re-measure the wave-done, rule on the review report, and enqueue by the repository's route. It never bypasses review or the verdict.
 
 **On every route** the merge is proven as step 3 proves it: MERGED, or CLOSED
 with `landedInTrain: true` on the PR's row of `ccd pr-state --session

@@ -11,10 +11,14 @@
 import type { PortfolioRun, LiveSpendReading, LiveSpendRow } from '../../../shared/portfolio.js';
 import type { RunSpendRow } from '../../../shared/programmeFacts.js';
 import type { DesignationRead } from '../../../shared/overlord-designation.js';
-import type { OverlordSpend } from '../../../shared/overlordSpend.js';
+import { isOverlordSpendUnmeasured, type OverlordSpend } from '../../../shared/overlordSpend.js';
 import { isOpenRun, runSpendVerdict } from './programmeMeasures.js';
 
 const SPEND_KINDS: readonly string[] = ['work', 'review'];
+
+/** The Overlord's spend words as this file spells them (`shared/overlordSpend.ts`'s unmeasured reasons), for the coordination
+ *  directory's kebab-token census. Each rides an answer's `why`, never a mail or run code. */
+export const isSpendKebab = (word: string): boolean => isOverlordSpendUnmeasured(word);
 
 /** The summed spend of some runs: the total (null when nothing was measured), by model class, and the runs not measured. */
 export interface RunsSpend { readonly total: number | null; readonly byClass: Readonly<Record<string, number>>; readonly runsUnmeasured: number }

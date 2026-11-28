@@ -11,8 +11,15 @@
 // re-runs `nextStepFor`: the operator chose the step (HQ5).
 import { isRequestState, isTerminalRequestState } from '../../../shared/overlordRequests.js';
 import { isRunState, type PrState } from '../../../shared/api.js';
-import type { NextStep, NextStepNone } from '../../../shared/nextSteps.js';
+import { isNextStep, isNextStepNone, type NextStep, type NextStepNone } from '../../../shared/nextSteps.js';
+import { NEXT_STEP_TAP_REFUSALS } from '../../../shared/refusal.js';
 import type { PrQueue } from '../prstate.js';
+
+/** The next steps' words as this directory's files spell them (the steps and the none reasons, L0's maps, and the tap's two
+ *  refusal words), for the coordination directory's kebab-token census. Each rides an answer's `step`, `why` or a tap's
+ *  refusal, never a mail or run code. */
+export const isNextStepKebab = (word: string): boolean =>
+  isNextStep(word) || isNextStepNone(word) || Object.hasOwn(NEXT_STEP_TAP_REFUSALS, word);
 
 /** One linked run, as the facts reader measured it. `runState` is the stored word (a word this build lacks is carried). */
 export interface NextStepRun {

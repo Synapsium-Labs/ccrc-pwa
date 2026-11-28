@@ -10,6 +10,8 @@
 // Each refusal's status is read from `REFUSAL_STATUS` (`shared/refusal.ts`), never spelled here.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { parsedFile } from './scan/symbols.js';
+import { ts } from './scan/parse.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fastify, { type FastifyInstance } from 'fastify';
@@ -495,29 +497,33 @@ describe('nextStepTapPorts', () => {
 });
 
 describe('the next-step tap: censuses of its source', () => {
-  /** The module's text with block comments and line comments removed. */
-  const code = readFileSync(path.join(REPO, 'server', 'src', 'coord', 'nextStepTap.ts'), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|\s)\/\/.*$/gm, '$1');
+  // Keyed on the shared parse (`scan/symbols.ts#parsedFile`, `scan/parse.ts`), never on the module's raw text, so a comment
+  // or a reformatted line can neither satisfy nor break a pin.
+  const TAP = parsedFile('server/src/coord/nextStepTap.ts');
+  /** Every string literal of the module, from its syntax tree (comments are not nodes). */
+  const strings = ((): string[] => {
+    const out: string[] = [];
+    const walk = (n: ts.Node): void => { if (ts.isStringLiteralLike(n)) out.push(n.text); ts.forEachChild(n, walk); };
+    walk(ts.createSourceFile(TAP.path, TAP.text, ts.ScriptTarget.Latest, true));
+    return out;
+  })();
+  const sends = TAP.calls.filter((c) => c.name === 'send');
 
   it("never spells 'not-found', 'no-owner' or 'no-coordinator' as a string literal: the refusal set is tapTargetOf's alone", () => {
-    expect(code.match(/['"`](not-found|no-owner|no-coordinator)['"`]/g) ?? []).toEqual([]);
-    expect(code).toContain('tapTargetOf(');
+    expect(strings.filter((w) => w === 'not-found' || w === 'no-owner' || w === 'no-coordinator')).toEqual([]);
+    expect(TAP.calls.some((c) => c.callee === 'tapTargetOf')).toBe(true);
   });
 
   it('its one text send is `ports.send(<session>, nextStepPrompt(...))`, and every other `.send(` is a reply\'s', () => {
-    expect(code.match(/\bports\.send\(/g)?.length).toBe(1);
-    expect(code).toMatch(/\bports\.send\(\s*[\w.]+\s*,\s*nextStepPrompt\(/);
-    // Every `.send(` has a receiver: `ports`, a `reply`, or a `reply.code(N)` call. No other object is sent text.
-    const receivers = [...code.matchAll(/([\w$]+|\))\.send\(/g)].map((m) => m[1]);
-    for (const r of receivers) expect(['ports', 'reply', ')']).toContain(r);
-    for (const m of code.matchAll(/\)\.send\(/g)) {
-      expect(code.slice(Math.max(0, m.index! - 20), m.index! + 1)).toMatch(/reply\.code\(\d+\)\)?$/);
-    }
+    const portSends = sends.filter((c) => c.callee === 'ports.send');
+    expect(portSends.length).toBe(1);
+    expect(portSends[0]!.args[1]!.text).toMatch(/^nextStepPrompt\(/);
+    for (const c of sends.filter((x) => x.callee !== 'ports.send')) expect(c.head, c.callee).toBe('reply');
   });
 
   it('writes the stamp from the step table, never from the body: `NEXT_STEP_MAP[tap.step].news`', () => {
-    expect(code).toMatch(/stampNews\(\s*tap\.requestId\s*,\s*NEXT_STEP_MAP\[tap\.step\]\.news\s*,/);
+    const stamps = TAP.calls.filter((c) => c.callee === 'ports.stampNews');
+    expect(stamps.map((c) => c.args.map((a) => a.text))).toEqual([['tap.requestId', 'NEXT_STEP_MAP[tap.step].news', 'ports.now()']]);
   });
 });
 
