@@ -73,6 +73,8 @@ import { MAIL_TOKEN_HEADER, checkMailToken } from './coord/token.js';
 import { registerCoordRoutes, sendCloseOutcome, type OperatorDoorWiring } from './coord/routes.js';
 import { registerLedgerOperatorRoutes, waitingViewOf } from './coord/ledgersRoutes.js';
 import { registerDecisionModelRoutes } from './coord/decisionModelRoutes.js';
+import { registerLabelCardRoutes } from './coord/labelCardRoutes.js';
+import { labelCardStoreOf } from './coord/labelQueueStore.js';
 import { registerNameListRoutes } from './operatorModel/nameListRoutes.js';
 import { promptTargetVerdict, type PromptTargetVerdict } from './operatorModel/messages.js';
 import { NO_DESIGNATION, promptRecheck, recordOperatorPrompt } from './operatorModel/promptRecord.js';
@@ -129,8 +131,9 @@ import { registerFaceRoutes } from './face/routes.js';
 import { ccdOverlordBody, stopCreatedOf } from './coord/overlordBody.js';
 import { NO_OVERLORD_STORE, drainOwedStops, overlordLanePortOf, registerOverlordRoutes } from './coord/overlordRoutes.js';
 import { NO_WITNESS_YET, ladderConditionInputs, ladderRead, raiseLatch } from './coord/overlordLadderRead.js';
-import { NOT_WIRED_ACT_COUNT, overlordGateRun, overlordReadGate, type OverlordGateDeps } from './coord/overlordGateRun.js';
+import { overlordGateRun, overlordReadGate, type OverlordGateDeps } from './coord/overlordGateRun.js';
 import { ACT_CEILING_LATCH } from './coord/overlordActCeiling.js';
+import { actCountPort, ceilingLatchPorts } from './coord/overlordCeilingWiring.js';
 import { registerOverlordInboxRoutes } from './coord/overlordInboxRoutes.js';
 import { runOverlordRead } from './coord/overlordRead.js';
 import { registerOverlordHistoryRoutes } from './coord/overlordHistoryRoutes.js';
@@ -339,6 +342,8 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/overlord/board',
   // The chat's thread and an earlier generation's page (W1 chat): the operator's words, and the Overlord's text from its transcript.
   '/api/overlord/chat', '/api/overlord/chat/earlier',
+  // The label cards (Overlord W2 label queue): a card may carry the operator's own cited words and a mail body a session wrote.
+  '/api/labels',
   // The operator's read of the invariant monitor (sequence C): findings' messages and unmeasured reasons carry composed text, a
   // producer's error detail among it, as the ladder's and the readiness word's `why` do.
   '/api/overlord/invariants',
@@ -2343,13 +2348,11 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     // The timer doors' profile read (Overlord W1): the other-lane refusals' one reader; asking its designation first notes the
     // unmeasured episode on their one module-scope latch, so the whole server logs one line an episode.
     profile: (id) => { otherLaneReads.designation(); return otherLaneReads.profile(id); },
-    // W2 act catalogue A: step 10's act counts at their stated default until act rows A wires its store; the ceiling-hit latch
-    // through the ladder's one writer, under the caller's actor, unless one stands.
-    actCount: NOT_WIRED_ACT_COUNT,
-    ceilingLatch: { standing: () => { const r = deps.coord?.ladderRows(); return r === undefined || r.kind === 'unmeasured' ? 'unmeasured' : r.standing.some((l) => l.cause === ACT_CEILING_LATCH); },
-      raise: (detail, actor) => { if (deps.coord === undefined) return;
-        const r = raiseLatch({ coord: deps.coord, journal: deps.overlordAuthority ?? NO_LADDER_AUTHORITY, clock: { wall: () => deps.time.clock.wall() }, entropy: { hex: (n) => deps.time.entropy.hex(n) } }, ACT_CEILING_LATCH, detail, actor);
-        if (!r.ok) console.warn(`ccrc-server: act-ceiling-hit latch not raised: ${'error' in r ? r.error : r.reason}`); } },
+    // Step 10's act counts from the act store (W2 act rows A); the ceiling-hit latch through the ladder's one writer, under the
+    // caller's actor, unless one stands (W2 act catalogue A). Both producers are composed in `overlordCeilingWiring.ts`.
+    actCount: actCountPort(deps.coord),
+    ceilingLatch: ceilingLatchPorts({ rows: () => deps.coord?.ladderRows(), warn: (l) => console.warn(l),
+      raise: deps.coord === undefined ? undefined : (detail, actor) => raiseLatch({ coord: deps.coord!, journal: deps.overlordAuthority ?? NO_LADDER_AUTHORITY, clock: { wall: () => deps.time.clock.wall() }, entropy: { hex: (n) => deps.time.entropy.hex(n) } }, ACT_CEILING_LATCH, detail, actor) }),
   };
   const gate = overlordGateRun(gateDeps);
   // The inbox wake asks the same readers as a read (no fence, no witness, nothing recorded), through its own handle.
@@ -2994,6 +2997,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   });
 
   registerNameListRoutes(app, { store: () => deps.operatorModel, ccrcDir: deps.cfg.ccrcDir, gate: accountGate, identity, time: deps.time, registerSecret: (l, v, o) => deps.masker?.ingestSecret(l, v, o) ?? 'unregistered' });
+  registerLabelCardRoutes(app, { gate: accountGate, store: () => (deps.coord ? labelCardStoreOf(deps.coord.db) : undefined),
+    messages: () => deps.operatorModel, mail: () => deps.coord, now: () => deps.time.clock.wall() });
   registerDecisionModelRoutes(app, {
     store: () => deps.decisions?.store, ccrcDir: deps.cfg.ccrcDir, gate: accountGate, time: deps.time, notice,
     actorOf: consoleActor,
