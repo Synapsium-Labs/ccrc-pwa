@@ -123,3 +123,80 @@ mail routes suite (62), the time-port census (94), the single-definition directo
 (12 files, 135, wire totality and shared imports among them), growth (63), and the floors' six new keys (6 of 460, the rest
 skipped by the filter). The server source type check is clean. The whole tests project was killed by the test slice's memory
 cap, so a project narrowed to the seven changed test files was checked instead, and it is clean.
+
+## 2. Stage 2: Tasks 2 to 5, the four doors
+
+Built on the coordinator's GO, after one merge of `main` at `4245adbdea` (request ids A, #3656, and chat B, #3632, on it). The
+merge met two keep-both conflicts at the end of two files: `shared/overlordRequests.ts` (request ids A's two constants first, this
+piece's block after) and the time-port census (the request shortlist's two entries first, this piece's after).
+
+### 2.1 Step 0 again, on the merged tree
+
+| The plan names | On the merged tree |
+|---|---|
+| `stampRequestNewsInTx`, `requestOwnerOf`, `requestById` | Request ids A's, in `overlordRequestStore.ts`; the owner rule is `requestMail.ts#requestOwnerReadOf`, with its one detail `requestNotYoursDetail` and `REQUEST_UNREAD_DETAIL`. Used as they are. |
+| `planRequestMoveInTx`, `applyRequestMoveInTx(db, plan, actId)` | As the plan says. |
+| `gatherDecisions(deps, { rows, fields, refs })` | Decision model A's, in `decisionModelAsk.ts`; it throws inside a transaction, and it decides off, hosted and shadow itself. Its deps reach `registerCoordRoutes` as `deps.decisions.ask`, so `index.ts` is not touched. |
+| `requestRoutes.ts` | Absent: this piece creates it, with every census site. |
+| `dependencyEdges` | Absent: added to the request store, on its holder's yes. |
+| `claimsProgramme` | It reads the programme's stored binding (programme lifecycle W1, D-8983), not an open run. |
+| `overlord-route-v1` | Not a server capability yet, so every door answers `capability-missing` today. |
+
+### 2.2 What was built
+
+- **L4, `server/src/coord/requestRoutes.ts`:** `registerRequestRoutes` and the four doors, `POST /api/requests/:id/ack`, `decline`,
+  `blocked` and `failed`, in the order of RD1: the box token as each handler's first statement; `overlord-route-v1` in the
+  server's words (501 `capability-missing`); not configured; the path's id and the pair; the masked body through its decider;
+  attribution; for `ack`, the read-back's ask; then one `tx()` that reads the request, holds the caller to its owner, decides
+  and writes. A read that throws inside it is `run-unreadable`; any other throw rolls it back and answers 500 `internal`, logged
+  with ids alone. Registered by one line in `registerCoordRoutes`.
+- **L1, more of `requestAnswers.ts`:** `maskAnswerBody`, `readbackAsk`, `ownerCounterCount`, `declineNewsOf`, `dependsOnNode` and
+  `ownerMoveAnswer` (the one decider of a refused plan's word), so the doors decide nothing.
+- **L3:** `dependencyEdges` in the request store.
+- **The client:** four rows in `ccd/ccrc-api`, `request ack|decline|blocked|failed <id> --json -`, the pane's pair appended last
+  by the `calls.record` rule, and a gate after the timers' gate that refuses them unsent while a current cap file omits
+  `overlord-route-v1`.
+- **The coordinator skill's references:** one paragraph in `ccd/coordinator-skill/references/api.md`, "**Answering a request.**",
+  placed before "**Landing writes.**" (the landing block is pinned whole up to the next heading). No clause of the skill changes.
+  The Overlord skill's references name none of these doors, so nothing there changes.
+- **Tests:** `request-ack-door.test.ts` (48), `request-owner-moves.test.ts` (108) over `requestDoorHarness.ts`, a real
+  `coord.db`; `ccrc-api-request-doors.test.ts` (14), the client's gate and splice.
+
+### 2.3 Departures, by slug
+
+- **`report-before-the-programme-ends`** (RD13). `claimsProgramme` now reads the programme's stored binding, so a run's close no
+  longer ends the coordinator's hold: the doors answer `request-not-yours` once the programme has ended, not after its last run
+  closes. The tests pin both, and the references' line says "before your programme ends".
+- **`cycle-answer-names-no-path`.** RD11 says the cycle is found with its path. The door's answer names no path: a cycle can run
+  through another programme's requests, and a door never says what another programme holds (H23). The decider still returns it.
+- **`readback-reads-citations-through-the-boot-reader`.** The read-back's `request` field is the request's cited message ids, and
+  the catalogue requires it in the fields as well as the refs (an empty list is an empty field). The ids are read through the
+  store's existing reader of every citation, `citedMessagesForBoot`, filtered to the request, because request ids B's one reader of
+  a request's citations, `requestCitationsOf`, is not on `main` yet and its holder asked for no second reader. When it lands, the
+  door's one line swaps to it. An unmeasured read asks nothing and is logged.
+- **`request-doors-hold-the-handle`.** The doors run the request record's in-transaction writers inside one `tx()` over
+  `coord.db`, as the mail door in `routes.ts` does, so `requestRoutes.ts` joins the core vocabulary's handle holders.
+- **`server-caps-defaulted`.** RD2's `serverCaps` is optional and defaults to `SERVER_CAPS`, so the registration in `routes.ts`
+  is one line; a test widens it.
+- **`decline-carve-out-in-the-closed-client`.** The closed-client suite forbids the client text from spelling `/decline` (the
+  operator's item decline, D-8076). The coordinator's own `/api/requests/{id}/decline` is another door, taken out by its whole
+  path before that check.
+- **`own-client-test`.** The client's gate and splice are held by a new suite of their own; the shared client suite gains only
+  its rows, its counts and the paned list.
+
+### 2.4 The mutation rows of the doors
+
+Each mutant on a scratch copy of the tree, against its door suite. Every one is killed.
+
+| Mutant | Cases red |
+|---|---|
+| The owner check removed (Task 2) | 3 |
+| An unknown id answers `not-found` (Task 2) | 1 |
+| The revision not compared (Task 2) | 7 |
+| The decision model asked inside the transaction (Task 2) | 4 |
+| A mark in the answer (Task 2) | 9 |
+| The second counter stays routed | 5 |
+| The cycle not checked | 8 |
+| An unknown dependency accepted | 2 |
+| The dependency edges read before attribution, outside the transaction (Task 3) | 3, the race cases |
+| A second `'server'` move in the doors' file (Task 4) | the move-callers census, 2 |
