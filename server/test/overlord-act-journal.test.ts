@@ -26,7 +26,9 @@ type R = OverlordActRecord;
 const settle = (actId: number, from: 'pending' | 'unknown' | null, to = 'done'): R => ({ ...SETTLE, actId, from, to } as R);
 const intent = (actId: number): R => ({ ...INTENT, actId } as R);
 
-function rig() {
+/** `wall` replaces the clock's wall read; `seen` rewrites what the file shows each check (the call's number, from 1). */
+type RigOpts = { wall?: () => number; seen?: (seen: unknown, call: number) => unknown };
+function rig(opts: RigOpts = {}) {
   const dir = mkTmp('ccrc-actjournal-');
   const leaf = path.join(dir, OVERLORD_ACTS_BASENAME);
   const db = new DatabaseSync(path.join(dir, 'coord.db'));
@@ -56,7 +58,15 @@ function rig() {
   let journal!: OverlordActJournal;
   const guard = new OverlordAuthorityGuard({ healTornTail: () => ({ kind: 'no-tail' }), measure: () => journal.measure(db) });
   const spy = { state: () => guard.state(), writerFailed: (c: AuthorityWriterFailure, j?: OverlordJournalName) => { failures.push([c, j]); guard.writerFailed(c, j); } };
-  journal = new OverlordActJournal(overlordActsFileAt(dir, ops), { clock: fakeTime({ wallMs: Date.parse('2026-11-28T10:00:00.000Z') }).ports.clock }, spy);
+  const real = overlordActsFileAt(dir, ops);
+  let checks = 0;
+  const file = opts.seen === undefined ? real : new Proxy(real, {
+    get: (t, k) => (k === 'appendNext'
+      ? (check: (seen: unknown) => unknown) => t.appendNext(((seen: unknown) => { checks += 1; return check(opts.seen!(seen, checks)); }) as never)
+      : typeof t[k as keyof typeof t] === 'function' ? (t[k as keyof typeof t] as (...a: unknown[]) => unknown).bind(t) : t[k as keyof typeof t]),
+  });
+  const clock = fakeTime({ wallMs: Date.parse('2026-11-28T10:00:00.000Z') }).ports.clock;
+  journal = new OverlordActJournal(file, { clock: opts.wall === undefined ? clock : { ...clock, wall: opts.wall } }, spy);
   guard.bootVerdict(journal.measure(db));
   const order: string[] = [];
   return {
@@ -227,6 +237,35 @@ describe('a failure at or after the append fences at once (F12)', () => {
     const r = rig();
     expect(r.write([settle(1, null)])).toMatchObject({ ok: true });
     expect(r.order).toEqual(['apply after head 1']);
+  });
+
+  // Review 4247 M-A (its mutant M4): a throw after the first record's check passed, before the apply (here the clock), is past the
+  // append's entry, so it fences trailing at once, never journal-unreadable.
+  it('a clock that throws after the first check passed answers journal-append and tells the guard trailing, with no apply', () => {
+    const r = rig({ wall: () => { throw new Error('the clock failed'); } });
+    expect(r.write([settle(1, null)])).toMatchObject({ ok: false, error: 'journal-append' });
+    expect(r.failures).toEqual([['trailing', 'acts']]);
+    expect(r.guard.state()).toStrictEqual({ kind: 'rolled-back', cause: 'trailing', journal: 'acts' });
+    expect(r.order).toEqual([]);
+  });
+
+  // Review 4247 M-B (its mutant M7): the second record's check finds the file's tip at the same sequence with another digest, so
+  // the file was rewritten between two records of one append; only the digest finds it.
+  it('a second record whose check finds the tip at the same sequence with another digest answers journal-append, trailing', () => {
+    const r = rig({
+      seen: (seen, call) => {
+        const s = seen as { kind: string; records?: { digest: string }[] };
+        if (call !== 2 || s.kind !== 'records' || !s.records?.length) return seen;
+        const records = [...s.records];
+        records[records.length - 1] = { ...records[records.length - 1]!, digest: 'f'.repeat(64) };
+        return { ...s, records };
+      },
+    });
+    const out = r.write([settle(1, null), { ...OPEN, actId: 1, requestId: 9 } as R]);
+    expect(out).toMatchObject({ ok: false, error: 'journal-append', detail: 'record 2 of 2 found the file moved; the first may stand' });
+    expect(r.failures).toEqual([['trailing', 'acts']]);
+    expect(r.lines()).toHaveLength(1);
+    expect(r.order).toEqual([]);
   });
 });
 

@@ -158,12 +158,20 @@ describe('doctor: overlord-journals (Table 3)', () => {
       expect(r.out).toMatch(/^ {2}remedy: nothing to do/m);
       expect(r.code).toBe(2);
     });
-    it(`${which}: a malformed file FAILs, naming Confirm the restore`, () => {
+    // Slug act-fail-remedy-waits-for-b (review 4247 C1): until act journal B's adoption, Confirm the restore reads the authority
+    // journal alone and leaves an act fence standing, so a broken act journal's remedy names no Confirm; the authority journal's does.
+    it(`${which}: a malformed file FAILs; ${which === 'authority' ? 'the remedy names Confirm the restore' : 'the remedy says acts are refused until B, and names no Confirm'}`, () => {
       const p = plant('');
       fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/"digest":"[0-9a-f]/, '"digest":"z'));
       const r = check();
       expect(r.out).toMatch(new RegExp(`^FAIL overlord-journals: .*${which}: malformed \\([a-z-]+\\)`, 'm'));
-      expect(r.out).toMatch(/^ {2}remedy: open the console and Confirm the restore/m);
+      if (which === 'authority') {
+        expect(r.out).toMatch(/^ {2}remedy: open the console and Confirm the restore: it sets a malformed authority journal aside/m);
+        expect(r.out).not.toContain('act journal is broken');
+      } else {
+        expect(r.out).toMatch(/^ {2}remedy: the Overlord's acts are refused while the act journal is broken, and this build cannot set it aside: that adoption arrives with the act journal's second part, and Confirm the restore does not clear it; /m);
+        expect(r.out).not.toContain('open the console');
+      }
       expect(r.code).toBe(1);
     });
     it(`${which}: an unreadable file FAILs with its reason`, () => {
@@ -178,7 +186,16 @@ describe('doctor: overlord-journals (Table 3)', () => {
     authority(1, '{');
     const p = acts([SETTLE]);
     fs.writeFileSync(p, 'not json\n');
-    expect(check().out).toMatch(/^FAIL overlord-journals: authority: a torn tail after record 1.*; acts: malformed \(malformed-json\)$/m);
+    const r = check();
+    expect(r.out).toMatch(/^FAIL overlord-journals: authority: a torn tail after record 1.*; acts: malformed \(malformed-json\)$/m);
+    expect(r.out).toMatch(/^ {2}remedy: the Overlord's acts are refused/m);
+  });
+  it('both journals broken: the remedy names Confirm for the authority journal, then the act journal\'s words', () => {
+    fs.writeFileSync(authority(1), 'not json\n');
+    fs.writeFileSync(acts([SETTLE]), 'not json\n');
+    const r = check();
+    expect(r.out).toMatch(/^FAIL overlord-journals: authority: malformed \(malformed-json\); acts: malformed \(malformed-json\)$/m);
+    expect(r.out).toMatch(/^ {2}remedy: open the console and Confirm the restore: it sets a malformed authority journal aside and starts a new chain; the Overlord's acts are refused while the act journal is broken/m);
   });
   it('a missing server build is unmeasured: WARN, never PASS', () => {
     const r = check({ build: false });

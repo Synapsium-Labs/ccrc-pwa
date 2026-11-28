@@ -213,7 +213,7 @@ CCRC_DOCTOR_CHECKS=(
   pools
   pool-sync cap-floor overlord-mods   # one line, as `flock timeout`: _check_cap-floor (Overlord W1 pool set) and then _check_overlord-mods (sandbox A2) are at the END of this file, just before the four model-advance checks
   transcripts transcript_work   # one line, as `flock timeout`: _check_transcript_work is at the END of this file
-  update-sync server-caps approval-verifier-runnable approval-key approval-key-colocated approval-digest-mismatch overlord-journals   # one line, as `flock timeout`: _check_server-caps is APPENDED near the end of this file, just before _check_oom-policy; the four approval checks are at the very END, and _check_overlord-journals (Overlord W2 act journal A) is the last function of this file
+  update-sync server-caps approval-verifier-runnable approval-key approval-key-colocated approval-digest-mismatch overlord-journals   # one line, as `flock timeout`: _check_server-caps is APPENDED near the end of this file, just before _check_oom-policy; the four approval checks are at the very END, and _check_overlord-journals (Overlord W2 act journal A) sits just before _check_overlord-mods
   graphify
   graphify-path playwright browser-mcp   # one line, as `flock timeout`: _check_playwright and then _check_browser-mcp are at the END of this file
   build
@@ -12490,13 +12490,16 @@ _check_cap-floor() {
 # `_check_model-release-lookup` stay the last functions in this file (pinned).
 #
 # The grades (the plan's Table 3): `absent` and `ok` PASS; `torn-tail` WARN;
-# `malformed` and `unreadable` FAIL, naming Confirm the restore; a build that is
-# missing, no node, or a helper that prints anything but its two lines, WARN as
+# `malformed` and `unreadable` FAIL. For the authority journal the remedy names
+# Confirm the restore. For the act journal it names none (slug
+# `act-fail-remedy-waits-for-b`): until act journal B's adoption, Confirm reads
+# the authority journal alone and leaves an act fence standing, so the line says
+# acts are refused and the adoption comes with B. A build that is missing, no node, or a helper that prints anything but its two lines, WARN as
 # unmeasured, never PASS. A tree that ships no helper (one placed before it)
 # reads nothing: SKIP, as `sigstore-root` does with no verifier. A box that
 # records CCRC_ROLE=fleet runs no server and holds neither journal: SKIP.
 _check_overlord-journals() {
-  local tree helper role="" out line re journal_words="" grade=pass
+  local tree helper role="" out line re journal_words="" grade=pass broken_journals="" remedy=""
   tree="$(cd "$CCRC_HERE/.." 2>/dev/null && pwd)" || tree="$CCRC_HERE/.."
   helper="$tree/deploy/overlord-journals-verify.mjs"
   [ -f "${BOX_ENV_FILE:-}" ] && [ -r "${BOX_ENV_FILE:-}" ] && role="$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)"
@@ -12512,7 +12515,7 @@ _check_overlord-journals() {
       absent) journal_words="$journal_words; ${BASH_REMATCH[1]}: no record yet" ;;
       ok) journal_words="$journal_words; ${BASH_REMATCH[1]}: verified to record ${BASH_REMATCH[5]}" ;;
       torn-tail) journal_words="$journal_words; ${BASH_REMATCH[1]}: a torn tail after record ${BASH_REMATCH[5]}, which the server cuts aside at its next boot"; [ "$grade" = pass ] && grade=warn ;;
-      *) journal_words="$journal_words; ${BASH_REMATCH[1]}: ${BASH_REMATCH[2]} (${BASH_REMATCH[5]})"; grade=fail ;;
+      *) journal_words="$journal_words; ${BASH_REMATCH[1]}: ${BASH_REMATCH[2]} (${BASH_REMATCH[5]})"; grade=fail; broken_journals="$broken_journals ${BASH_REMATCH[1]}" ;;
     esac
   done <<< "$out"
   if [[ "$journal_words" != "; authority: "*"; acts: "* ]] || [ "$(grep -c . <<< "$out")" != 2 ]; then
@@ -12521,7 +12524,9 @@ _check_overlord-journals() {
   case "$grade" in
     pass) _dr_pass overlord-journals "${journal_words#; }" ;;
     warn) _dr_warn overlord-journals "${journal_words#; }" "nothing to do: the server's boot heal keeps the cut bytes in a quarantine directory beside the journal; restart ccrc.service to cut it now" ;;
-    *) _dr_fail overlord-journals "${journal_words#; }" "open the console and Confirm the restore: it sets a malformed journal aside and starts a new chain; for an unreadable one, first check that the file in ~/.ccrc is the server user's own, mode 0600"; return 1 ;;
+    *) [[ "$broken_journals" == *authority* ]] && remedy="open the console and Confirm the restore: it sets a malformed authority journal aside and starts a new chain; "
+      [[ "$broken_journals" == *acts* ]] && remedy="${remedy}the Overlord's acts are refused while the act journal is broken, and this build cannot set it aside: that adoption arrives with the act journal's second part, and Confirm the restore does not clear it; "
+      _dr_fail overlord-journals "${journal_words#; }" "${remedy}for an unreadable journal, first check that its file in ~/.ccrc is the server user's own, mode 0600"; return 1 ;;
   esac
 }
 

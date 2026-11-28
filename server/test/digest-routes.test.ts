@@ -9,6 +9,7 @@ import { buildServer } from '../src/server.js';
 import { approvalsFixture, CHILD, PARENT, type Approvals } from './approvalsHarness.js';
 import { DIGEST_CORRECTION_MAX_CHARS, type DigestAnswer } from '../../shared/api.js';
 import type { NewCall } from '../src/coord/coordCalls.js';
+import { recordActHeadInTx } from '../src/coord/overlordActHeadStore.js';
 
 let f: Approvals | undefined;
 afterEach(async () => { if (f) await f.close(); f = undefined; });
@@ -114,6 +115,31 @@ const callOf = (cls: NewCall['class']): NewCall => cls === 'block'
   : { class: cls, runId: null, question: 'Which store?', options: ['sqlite', 'postgres'], chosen: 'sqlite', why: 'one box', reversible: true, wakeOn: null };
 const overturned = (fx: Approvals, id: number): { overturnedAt: number | null; overturnNote: string | null } =>
   fx.coord.db.prepare('SELECT overturnedAt, overturnNote FROM coordinator_calls WHERE id = ?').get(id) as never;
+
+// Overlord W2 act journal A (slug digest-field-rides-an-intersection, review 4247 S5): the digest's `actHead` field, composed in the
+// route, has three arms that must not swap: no head recorded gives no key, a recorded head its shape, an unreadable table `unmeasured`.
+describe('GET /api/digest?day= carries the act journal\'s head (act journal A)', () => {
+  const H = { day: '2026-10-17', sequence: 4, journalId: 'a'.repeat(64), digest: 'b'.repeat(64), signature: null, unsigned: 'shared-user', at: 1 } as const;
+  it('no head recorded: the answer has no actHead key', async () => {
+    f = await approvalsFixture();
+    const d = (await f.app.inject({ method: 'GET', url: `/api/digest?day=${DAY}` })).json() as Record<string, unknown>;
+    expect('actHead' in d).toBe(false);
+  });
+  it('a head recorded at or before the day: actHead is its recorded shape; one after the day is not read', async () => {
+    f = await approvalsFixture();
+    recordActHeadInTx(f.coord.db, H);
+    recordActHeadInTx(f.coord.db, { ...H, day: '2026-10-19', sequence: 9 });
+    const d = (await f.app.inject({ method: 'GET', url: `/api/digest?day=${DAY}` })).json() as Record<string, unknown>;
+    expect(d.actHead).toEqual({ day: '2026-10-17', sequence: 4, journalId: H.journalId, digest: H.digest, signature: null, unsigned: 'shared-user' });
+  });
+  it('a heads table that cannot be read: actHead is unmeasured, never folded into none', async () => {
+    f = await approvalsFixture();
+    f.coord.db.exec('DROP TABLE overlord_act_heads');
+    const res = await f.app.inject({ method: 'GET', url: `/api/digest?day=${DAY}` });
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as Record<string, unknown>).actHead).toBe('unmeasured');
+  });
+});
 
 describe('POST /api/digest/correct on a call row (D-8126)', () => {
   it('mails the coordinator, overturns the call in the same transaction, and the digest reads corrected', async () => {

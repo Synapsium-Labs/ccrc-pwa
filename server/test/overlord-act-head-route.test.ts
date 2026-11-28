@@ -51,6 +51,19 @@ describe('GET /api/overlord/act-head', () => {
     expect((await a.inject({ method: 'GET', url: '/api/overlord/act-head' })).json()).toMatchObject({ head: { sequence: 1 }, at: null });
   });
 
+  // The mask exemption's mechanism (slug act-head-read-is-exempt, review 4247 S1): the answer's keys are exact at the top level, in the
+  // head and in `at`, so a field added anywhere goes red here. A new field needs a mask ruling first: until one exempts it, the route
+  // moves to the masked list (`MASKED_GET_ROUTES`), and this list grows only with that ruling.
+  it('the exempt answer carries exactly these keys: the top level, the recorded head, and at', async () => {
+    const a = app({ acts: 2, headRow: true });
+    const r = (await a.inject({ method: 'GET', url: '/api/overlord/act-head?at=1' })).json() as Record<string, Record<string, unknown>>;
+    expect(Object.keys(r).sort()).toEqual(['at', 'head', 'publicKeyPem', 'v']);
+    expect(Object.keys(r.head!).sort()).toEqual(['day', 'digest', 'journalId', 'sequence', 'signature', 'unsigned']);
+    expect(Object.keys(r.at!).sort()).toEqual(['digest', 'sequence']);
+    const none = (await a.inject({ method: 'GET', url: '/api/overlord/act-head' })).json() as Record<string, unknown>;
+    expect(Object.keys(none).sort()).toEqual(['at', 'head', 'publicKeyPem', 'v']);
+  });
+
   it('before any head: head absent, still 200', async () => {
     expect((await app().inject({ method: 'GET', url: '/api/overlord/act-head' })).json()).toEqual({ v: 1, head: 'absent', publicKeyPem: 'PEM', at: null });
   });
