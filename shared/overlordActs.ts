@@ -115,3 +115,62 @@ export interface ActAnswer {
 /** Table 11.5b: the Overlord's words on an act row, cut whole after the egress mask. */
 export const ACT_SUMMARY_MAX = 200;
 export const ACT_WHY_MAX = 600;
+
+/** Table 10.1a's `outcome` (plan `w2-act-reads.md` AR1): what the operator's later act made of a settled act. One writer,
+ *  `overlordActsStore.ts#setActOutcomeInTx`, writes it once; the first outcome stands. */
+const ACT_OUTCOME_MAP = {
+  overturned: "the operator overturned the act through the correction door (PR B's)",
+  superseded: "the operator's own request door answered over the act",
+  concurred: 'the operator picked what the act picked',
+} as const;
+export type ActOutcome = keyof typeof ACT_OUTCOME_MAP;
+export const ACT_OUTCOMES = Object.keys(ACT_OUTCOME_MAP) as ActOutcome[];
+export function isActOutcome(v: unknown): v is ActOutcome {
+  return typeof v === 'string' && Object.hasOwn(ACT_OUTCOME_MAP, v);
+}
+/** The states an outcome may be written on (AR1): an act that never took effect has nothing to overturn. W3 widens it for a
+ *  `preempted` row's `concurred`. "Calls made for you" lists only these states too (AR11). */
+export const ACT_SETTLED_STATES: readonly ActState[] = ['done', 'effective'];
+
+/** The act read's window (AR4): the last 30 days, newest first, at most 200 rows. */
+export const ACT_READ_WINDOW_MS = 30 * 86_400_000;
+export const ACT_READ_LIMIT = 200;
+
+/** The act read's coordinator arm (§10.1, AR5): exactly these five fields, and nothing that can carry words. `target` is the
+ *  act's natural target (`naturalKind`, `naturalId`, `naturalRevision`; a start's id is its request's, revision 0). */
+export interface ActReadRow {
+  readonly kind: string; readonly target: { readonly kind: string; readonly id: number; readonly revision: number };
+  readonly authority: string; readonly state: string; readonly term: number;
+}
+/** One decision-model answer on the console's arm: its question's id (`DecisionCheck`'s `row`), band and outcome, never an
+ *  answer's text, a verdict or a probability. */
+export interface ActCheckView { readonly row: string; readonly band: string | null; readonly outcome: string }
+/** The act read's console arm (§10.1, Table 2): the whole row, its words masked. `overturn` is PR B's `overturnableNow`
+ *  answer, null in PR A before its decider ships (a known limit, never "nothing to overturn"). */
+export interface ActView {
+  readonly id: number; readonly at: number; readonly kind: string; readonly effect: string | null;
+  readonly class: string | null; readonly effectiveClass: string | null; readonly evidenceClass: string | null;
+  readonly requestId: number | null; readonly targets: readonly ActTargetRef[]; readonly programme: string | null;
+  readonly widenedProgramme: string | null; readonly summary: string; readonly why: string; readonly reason: string | null;
+  readonly authority: string; readonly reversibility: string; readonly state: string; readonly term: number;
+  readonly outcome: string | null; readonly outcomeAt: number | null; readonly overturnedAt: number | null;
+  readonly overturnNote: string | null; readonly seenAt: number | null; readonly dependsSince: number | null;
+  readonly actor: { readonly kind: string; readonly subject: string }; readonly identityStrength: string;
+  readonly chosen: string | null; readonly checks: readonly ActCheckView[]; readonly overturn: null;
+}
+/** `GET /api/acts`' two answers: the coordinator's arm, and the console's (`measures` is PR B's M4 and M32, null in PR A). */
+export type ActReadAnswer =
+  | { readonly ok: true; readonly acts: readonly ActReadRow[] }
+  | { readonly ok: true; readonly acts: readonly ActView[]; readonly measures: null };
+
+/** One of the Overlord's answers as "Calls made for you" lists it (§6, AR10, AR11): its own shape and its own fields, so an
+ *  older console never marks a coordinator call Seen with an act's id. `clearedAt` only on the cleared list. */
+export interface OverlordCallView {
+  readonly id: number; readonly at: number; readonly kind: string; readonly class: string | null;
+  readonly evidenceClass: string | null; readonly summary: string; readonly why: string; readonly chosen: string | null;
+  readonly state: string; readonly seenAt: number | null; readonly outcome: string | null; readonly outcomeAt: number | null;
+  readonly targets: readonly ActTargetRef[]; readonly clearedAt?: number;
+}
+/** The run record's Overlord answers (AR10), a type of its own beside the view because the wire file stands at its cap (slug
+ *  `run-record-field-beside-its-view-type`). ADDITIVE: an older server omits it, and an absent field is "not read". */
+export interface RunRecordOverlordCalls { readonly overlordCalls?: readonly OverlordCallView[] }
