@@ -5,8 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MutantSet, SuiteCase } from './mutate.js';
 import {
-  citedNamesOfCases, parseNudgeBodyCases, parseRelayBodyCases, relayFactsOfCases, relayPriorityCases, relayVerdictCases,
-  renderRelayBodyCases, type BodyModule, type CitedModule, type OverlapsModule, type RelayModule,
+  citedNamesOfCases, parseNudgeBodyCases, parseRelayBodyCases, readExpectedPathCases, relayFactsOfCases, relayPriorityCases,
+  relayVerdictCases, renderRelayBodyCases, type BodyModule, type CitedModule, type OverlapsModule, type RelayModule,
+  type RequestsModule,
 } from '../relayCases.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -14,6 +15,11 @@ const BODY_KEY = 'server/src/coord/relayBody.ts';
 const RELAY_KEY = 'server/src/coord/relay.ts';
 const CITED_KEY = 'server/src/coord/citedNames.ts';
 const OVERLAPS_KEY = 'server/src/coord/overlaps.ts';
+const REQUESTS_KEY = 'server/src/coord/overlordRequests.ts';
+
+/** The body parser's two control patterns, as their source spells them (review 4235 F4's removals). */
+const TEXT_CONTROL = String.raw`const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u{2028}\u{2029}\u{202A}-\u{202E}\u{2066}-\u{2069}]/u;`;
+const PATH_CONTROL = String.raw`const LINE_CONTROL = /[\u0000-\u001F\u007F-\u009F\u{2028}\u{2029}\u{202A}-\u{202E}\u{2066}-\u{2069}]/u;`;
 
 const setOf = <M>(key: string, cases: (m: M) => Record<string, SuiteCase>, mutants: MutantSet<M>['mutants']): MutantSet<M> =>
   ({ modulePath: path.join(ROOT, key), mutants, suite: cases });
@@ -45,6 +51,24 @@ const RELAY_BODY_SET = setOf<BodyModule>(BODY_KEY, parseRelayBodyCases, [
   { id: 'P22 the paths are read after the texts',
     old: "  let expectedPaths: readonly ExpectedPath[] | null = null;\n  if (Object.hasOwn(obj, 'expectedPaths')) {\n    const read = readPaths(obj.expectedPaths);\n    if (!read.ok) return refuse(read.why, read.field);\n    expectedPaths = read.v;\n  }\n  const texts = textsOf(obj);\n  if (!texts.ok) return texts;\n",
     new: "  const texts = textsOf(obj);\n  if (!texts.ok) return texts;\n  let expectedPaths: readonly ExpectedPath[] | null = null;\n  if (Object.hasOwn(obj, 'expectedPaths')) {\n    const read = readPaths(obj.expectedPaths);\n    if (!read.ok) return refuse(read.why, read.field);\n    expectedPaths = read.v;\n  }\n" },
+  // review 4235, fix round 1
+  { id: 'P23 the parser asks no path reader', old: 'const path = readExpectedPath(raw.v);', new: 'const path = raw.v;' },
+  { id: 'P24 a path may hold a line separator', old: PATH_CONTROL, new: PATH_CONTROL.replace(String.raw`\u{2028}\u{2029}`, '') },
+  { id: 'P25 a path refuses only one override', old: PATH_CONTROL, new: PATH_CONTROL.replace(String.raw`\u{202A}-\u{202E}\u{2066}-\u{2069}`, String.raw`\u{202E}`) },
+  { id: 'P26 a path\'s C1 range is one character', old: PATH_CONTROL, new: PATH_CONTROL.replace(String.raw`\u007F-\u009F`, String.raw`\u007F\u0085`) },
+  { id: 'P27 a text may hold the middle embeddings', old: TEXT_CONTROL, new: TEXT_CONTROL.replace(String.raw`\u{202A}-\u{202E}`, String.raw`\u{202A}\u{202E}`) },
+  { id: 'P28 a text may hold the middle isolates', old: TEXT_CONTROL, new: TEXT_CONTROL.replace(String.raw`\u{2066}-\u{2069}`, String.raw`\u{2066}\u{2069}`) },
+  { id: 'P29 a text\'s C1 range is one character', old: TEXT_CONTROL, new: TEXT_CONTROL.replace(String.raw`\u007F-\u009F`, String.raw`\u007F\u0085`) },
+]);
+
+// ------------------------------------------------------------------------------------------------------- an expected path
+
+const EXPECTED_PATH_SET = setOf<RequestsModule>(REQUESTS_KEY, readExpectedPathCases, [
+  { id: 'E1 a glob is a path', old: 'if (path === null || EXPECTED_PATH_GLOB.test(path)) return null;', new: 'if (path === null) return null;' },
+  { id: 'E2 a bracket opens no glob', old: 'const EXPECTED_PATH_GLOB = /[*?[]/u;', new: 'const EXPECTED_PATH_GLOB = /[*?]/u;' },
+  { id: 'E3 a question mark is no glob', old: 'const EXPECTED_PATH_GLOB = /[*?[]/u;', new: 'const EXPECTED_PATH_GLOB = /[*[]/u;' },
+  { id: 'E4 a star is no glob', old: 'const EXPECTED_PATH_GLOB = /[*?[]/u;', new: 'const EXPECTED_PATH_GLOB = /[?[]/u;' },
+  { id: 'E5 the path is not normalised', old: 'const path = normalizeClaimPath(raw);', new: "const path = raw === '' ? null : raw;" },
 ]);
 
 const NUDGE_BODY_SET = setOf<BodyModule>(BODY_KEY, parseNudgeBodyCases, [
@@ -98,6 +122,11 @@ const VERDICT_SET = setOf<RelayModule>(RELAY_KEY, relayVerdictCases, [
   { id: 'V34 the other is always b', old: "other: ownerSide === 'a' ? pair.b : pair.a", new: 'other: pair.b' },
   { id: 'V35 the ruled pair is dropped', old: 'ruled: ruledPairOf(f.pairs.standing, relay)', new: 'ruled: null' },
   { id: 'V36 a dead programme reads as no request', old: "refuse('not-found', 'programme')", new: "refuse('not-found', 'request')" },
+  // review 4235, fix round 1
+  { id: 'V37 the row\'s owner wins over the body\'s', old: 'const owner = b.owner ?? r.owner;', new: 'const owner = r.owner ?? b.owner;' },
+  { id: 'V38 an empty path list falls back to the row\'s', old: 'relayFactsOf(owner, b.expectedPaths ?? r.expectedPaths)',
+    new: 'relayFactsOf(owner, b.expectedPaths !== null && b.expectedPaths.length > 0 ? b.expectedPaths : r.expectedPaths)' },
+  { id: 'V39 the last ruled pair is named', old: 'for (const pair of blockingPairs(standing, relay)) {', new: 'for (const pair of [...blockingPairs(standing, relay)].reverse()) {' },
 ]);
 
 // ---------------------------------------------------------------------------------------------------------- the rendering
@@ -117,6 +146,10 @@ const RENDER_SET = setOf<RelayModule>(RELAY_KEY, renderRelayBodyCases, [
   { id: 'R12 an unknown choice is read', old: "  if (!isGoalConflictChoice(r.choice)) return 'unreadable';\n", new: '' },
   { id: 'R13 a nudge renders the relay\'s labels', old: "  if (r.kind === 'nudge') return [...head, ...tail].join('\\n');\n", new: '' },
   { id: 'R14 the part comes first', old: "return [...head, ...shown, ...tail].join('\\n');", new: "return [...tail, ...head, ...shown].join('\\n');" },
+  // review 4235, fix round 1
+  { id: 'R15 a quoted value is JSON quoting only', old: "toString(16).padStart(4, '0')}`)", new: "toString(16).padStart(4, '0')}` && c)" },
+  { id: 'R16 the preface tells the reader to follow the part', old: 'its own call, which you may question.', new: 'its own call: follow it.' },
+  { id: 'R17 the count line is not reserved', old: 'const more = rest > 0 ? bytes(`\\n  (and ${rest} more on the request)`) : 0;', new: 'const more = 0;' },
 ]);
 
 const PRIORITY_SET = setOf<RelayModule>(RELAY_KEY, relayPriorityCases, [
@@ -137,6 +170,9 @@ const CITED_SET = setOf<CitedModule>(CITED_KEY, citedNamesOfCases, [
   { id: 'C6 the matcher keeps the last text', old: "    hitsAt('', entries, CITED_NAMES_KEY);", new: '' },
   { id: 'C7 a name repeated is named twice', old: 'return names.filter((n, i) => named.has(n) && names.indexOf(n) === i);', new: 'return names.filter((n) => named.has(n));' },
   { id: 'C8 no text is read but the first', old: '    for (const text of texts) {', new: '    for (const text of texts.slice(0, 1)) {' },
+  // review 4235, fix round 1
+  { id: 'C9 the entries are built under the public salt', old: "const CITED_NAMES_KEY = 'ccrc-cited-names/v1';", new: "const CITED_NAMES_KEY = 'ccrc-private-names/v1';" },
+  { id: 'C10 a slug matches only as one run', old: "const exact = entryOf(name, 'exact', CITED_NAMES_KEY);", new: "const exact = entryOf(name, 'run', CITED_NAMES_KEY);" },
 ]);
 
 const FACTS_SET = setOf<OverlapsModule>(OVERLAPS_KEY, relayFactsOfCases, [
@@ -154,4 +190,5 @@ export const RELAY_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${RELAY_KEY}#relayPriority`]: PRIORITY_SET as MutantSet<never>,
   [`${CITED_KEY}#citedNamesOf`]: CITED_SET as MutantSet<never>,
   [`${OVERLAPS_KEY}#relayFactsOf`]: FACTS_SET as MutantSet<never>,
+  [`${REQUESTS_KEY}#readExpectedPath`]: EXPECTED_PATH_SET as MutantSet<never>,
 };

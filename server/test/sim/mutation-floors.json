@@ -411,6 +411,7 @@
   "server/src/coord/relay.ts#relayPriority": 1,
   "server/src/coord/citedNames.ts#citedNamesOf": 1,
   "server/src/coord/overlaps.ts#relayFactsOf": 1,
+  "server/src/coord/overlordRequests.ts#readExpectedPath": 1,
   "server/src/coord/overlordSequenceDoor.ts#readSequenceQuery": 1,
   "server/src/coord/overlordSequenceDoor.ts#restoreGenerationOf": 1,
   "server/src/coord/overlordSequenceDoor.ts#sequenceDoorAnswer": 1,

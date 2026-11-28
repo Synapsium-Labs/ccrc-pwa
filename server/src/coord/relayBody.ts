@@ -10,7 +10,8 @@
 //
 // REBUILT AS A LITERAL. An accepted body is a new object, built field by field from what was read, typed `RelayBody` or
 // `NudgeBody`: a field added to the type is a compile error at the literal until this file computes it, and nothing the caller
-// sent rides along. The done test is `parseDoneTest`'s rebuilt value and each expected path its normalised form.
+// sent rides along. The done test is `parseDoneTest`'s rebuilt value and each expected path the form
+// `overlordRequests.ts#readExpectedPath` answers (a claim path's normal form; a glob is `bad-path`).
 //
 // TEXT IS DATA. The part and the why are bounded and may hold no control character but a line break or a tab, and no
 // line-separator or bidirectional-format character, so nothing in them can move a terminal's cursor or reorder what a reader
@@ -20,8 +21,8 @@ import type { DoneTest } from '../../../shared/doneTests.js';
 import {
   RELAY_BOUNDS, REQUEST_BOUNDS, isRelayMove, type ExpectedPath, type RelayMove,
 } from '../../../shared/overlordRequests.js';
-import { normalizeClaimPath } from './claims.js';
 import { parseDoneTest, type DoneTestRefusal } from './doneTests.js';
+import { readExpectedPath } from './overlordRequests.js';
 
 /** The relay door's body (Table 3), as accepted. `owner` is null only on a `re-relay` that names none (the row's owner stands);
  *  `expectedPaths` is null when absent (the row's stand). */
@@ -137,8 +138,8 @@ type PathRead = { readonly ok: true; readonly v: readonly ExpectedPath[] }
   | { readonly ok: false; readonly why: RelayBodyWhy; readonly field: RelayBodyField };
 
 /** The expected paths (RQ3, RQ16): at most `REQUEST_BOUNDS.expectedPaths` entries of exactly `{ project, path }`, each string
- *  at most `REQUEST_BOUNDS.pathBytes` UTF-8 bytes with no control character, the path normalised as a claim path, no two
- *  alike once normalised. */
+ *  at most `REQUEST_BOUNDS.pathBytes` UTF-8 bytes with no control character, the path read by the request record's one reader
+ *  (`overlordRequests.ts#readExpectedPath`: a claim path's normal form, never a glob), no two alike once read. */
 function readPaths(v: unknown): PathRead {
   const at = (why: RelayBodyWhy, field: RelayBodyField): PathRead => ({ ok: false, why, field });
   if (!Array.isArray(v)) return at('wrong-type', 'expectedPaths');
@@ -153,7 +154,7 @@ function readPaths(v: unknown): PathRead {
     if (!project.ok) return at(project.why, 'expectedPaths.project');
     const raw = readPathText(e.path);
     if (!raw.ok) return at(raw.why, 'expectedPaths.path');
-    const path = normalizeClaimPath(raw.v);
+    const path = readExpectedPath(raw.v);
     if (path === null) return at('bad-path', 'expectedPaths.path');
     if (out.some((x) => x.project === project.v && x.path === path)) return at('repeated', 'expectedPaths');
     out.push({ project: project.v, path });

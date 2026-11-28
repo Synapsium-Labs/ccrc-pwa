@@ -8,8 +8,9 @@
 // go. Three answers stay apart wherever a fact can fail: measured, absent and could not be measured (an unmeasured owner, an
 // unread coordinator, an unread key, a pairs read that failed, a cited message that could not be read) never fold into one.
 //
-// THE NATURAL KEYS ARE NOT HERE (slug `relay-keys-wait-for-act-rows`). `relayNaturalKey` and `nudgeNaturalKey` build act rows A's
-// natural key, which is not on `main` at this tip (#3664). The verdict reads only whether the door found the key taken (row 8).
+// THE NATURAL KEYS ARE NOT HERE (slug `relay-keys-wait-for-act-rows`). Act rows A (#3664, on `main`) owns the natural key
+// (`overlordActs.ts#actNaturalKey`); the relay door (Task A4) builds the relay's and the nudge's keys through it, and this file
+// keeps no copy. The verdict reads only whether the door found the key taken (row 8).
 //
 // THE BODY KEEPS TWO VOICES APART (C13; the coordinator skill's clause on Overlord mail). The operator's words are never in the
 // body: it names the cited message ids, and the server renders those messages at fetch (RL13, request ids B). The Overlord's
@@ -30,8 +31,10 @@ import { untrustedBlock } from './untrusted.js';
 
 // --------------------------------------------------------------------------------------------------------- the verdict's words
 
-/** The words `relayVerdict` refuses with (Table 6), each a refusal word of the wire vocabulary. `act-key-taken` arrives with act
- *  rows A (#3664). */
+/** The words `relayVerdict` refuses with (Table 6). Seven are in the shared refusal file (`shared/refusal.ts`): `not-found`,
+ *  `operator-has-it`, `bad-transition`, `unknown-recipient`, `said-not-operator`, `unavailable` and `goal-conflict-open`.
+ *  `act-key-taken` is not yet: act rows A's writer answers its own word for a taken key (`natural-key-taken`,
+ *  `overlordActs.ts#actWriteVerdict`), and the doors piece makes the two one word, with its spec table row. */
 const RELAY_REFUSAL_WORD_MAP = {
   'not-found': true, 'operator-has-it': true, 'bad-transition': true, 'unknown-recipient': true, 'act-key-taken': true,
   'said-not-operator': true, unavailable: true, 'goal-conflict-open': true,
