@@ -34,6 +34,7 @@ Run 4223 committed items 5, 3 and 2, left item 1 built but uncommitted and item 
 - Run 4223's session ended a turn waiting on a background review agent, and did not come back to finish items 1 and 4.
 - In run 4241 the brief asked for every Agent call in the foreground; the tool started both reviews in the background. The session ended no turn on either: it measured and built beside them, and each reported (item 1's in about 4 minutes, item 4's in about 16).
 - Fixed `<label>.duckdns.org` hosts in item 2's case and Results, this note and item 4's first end-to-end case, which the topology guard refuses, and the two unused reserved numbers in the first records commit, which `deviation-refs` refuses: run 4241's gate found both, and both are fixed. Run 4223's review did not catch the hosts. The topology guard's range half reads every blob a branch adds, so a fix at the tip could not clear the older local commits; the cure was a rebuild of the unpushed branch as one commit before the first push (the coordinator's ruling).
+- Item 5's fixture defines four bash functions in a test string (`_fx_a`, `_fx_b`, `_fx_c`, `_fx_lib`) that the harness integrity guard refuses unless listed as test-local helpers; neither run's gate ran that guard, and the pull request's fast run found it. They are now listed.
 
 ## Supersedes
 
