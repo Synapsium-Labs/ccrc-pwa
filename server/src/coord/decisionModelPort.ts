@@ -6,7 +6,7 @@ import type {
   DecisionBand, DecisionHeldCause, DecisionHostKind, DecisionMalformedWhy, DecisionRowId, DecisionRowSide, DecisionRowState,
   DecisionVerdict,
 } from '../../../shared/decisionModel.js';
-import type { DecisionUsage, DecisionWireRequest } from './decisionModel.js';
+import type { DECISION_STATE_MISSES, DecisionUsage, DecisionWireRequest } from './decisionModel.js';
 import type { LabelledAnswer } from './decisionLines.js';
 
 export type { DecisionWireRequest };
@@ -119,7 +119,7 @@ export interface LabelledCases {
  *  Precedence, when a case's refs answer differently: `unresolvable`, then `off-record`, then `unmeasured`.
  *  The failure contract: `fieldsOf` never throws, and no answer but the fields carries any text it read (no reason, no detail).
  *  The anchor-set lane leaves the three words out of admission and counts each apart. */
-export type DecisionStateMiss = 'unresolvable' | 'off-record' | 'unmeasured';
+export type DecisionStateMiss = (typeof DECISION_STATE_MISSES)[number];
 export interface DecisionStateReads {
   fieldsOf(row: DecisionRowId, refs: Record<string, string | readonly string[]>, inline: Record<string, string> | null):
     Record<string, string | readonly string[]> | DecisionStateMiss;

@@ -72,11 +72,15 @@ export const DECISION_LINES_WORDS = ['not-run', 'already-held', 'key-put', 'key-
 /** What the bound key reader answers beside a value and the read-failure words (`decisionModelHttp.ts#readDecisionModelKey`,
  *  review 2418 F1): a key stored for another origin, or with no record naming one. */
 export const DECISION_KEY_READ_WORDS = ['not-bound'] as const;
+/** The state reads' three answers beside the fields, in the port's precedence; `decisionModelPort.ts#DecisionStateMiss` is derived
+ *  from this list. */
+export const DECISION_STATE_MISSES = ['unresolvable', 'off-record', 'unmeasured'] as const;
 
 const DECISION_MODEL_WORDS: ReadonlySet<string> = new Set<string>([...DECISION_HOST_KINDS, ...DECISION_OUTCOMES,
   ...DECISION_UNAVAILABLE_WHY, ...DECISION_NOT_ASKED_WHY, ...DECISION_MALFORMED_WHY, ...DECISION_BANDS,
   ...DECISION_QUESTION_TYPES, ...DECISION_EGRESS_WORDS, ...DECISION_RECORDED_EGRESS, ...DECISION_HELD_CAUSES,
-  ...DECISION_EFFECT_WORDS, ...DECISION_LINES_WORDS, ...DECISION_KEY_READ_WORDS, ...Object.keys(DECISION_MODEL_REFUSALS)]);
+  ...DECISION_EFFECT_WORDS, ...DECISION_LINES_WORDS, ...DECISION_KEY_READ_WORDS, ...DECISION_STATE_MISSES,
+  ...Object.keys(DECISION_MODEL_REFUSALS)]);
 export const isDecisionModelWord = (w: string): boolean => DECISION_MODEL_WORDS.has(w);
 
 export interface PlanInput {
