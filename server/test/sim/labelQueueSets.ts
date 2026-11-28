@@ -564,11 +564,13 @@ const READ_DRAWS_SET: MutantSet<Queue> = {
     { id: 'RD2', old: 'return drawn < LABEL_CARDS_PER_WEEK;', new: 'return true;' },
     { id: 'RD3', old: 'return drawn < LABEL_CARDS_PER_WEEK;', new: 'return drawn < LABEL_CARDS_PER_WEEK - 1;' },
     { id: 'RD4', old: 'return drawn < LABEL_CARDS_PER_WEEK;', new: 'return drawn > 0 && drawn < LABEL_CARDS_PER_WEEK;' },
+    // A refusal at a middle count (the server half's known limit from review): only the middle input kills it.
+    { id: 'RD5', old: 'return drawn < LABEL_CARDS_PER_WEEK;', new: 'return drawn !== 5 && drawn < LABEL_CARDS_PER_WEEK;' },
   ],
   suite(m): Record<string, SuiteCase> {
     return {
       'draws while fewer than ten are drawn, and stops at ten': () => {
-        expect([0, 1, 9, 10, 11].map((n) => m.readDraws(n))).toEqual([true, true, true, false, false]);
+        expect([0, 1, 5, 9, 10, 11].map((n) => m.readDraws(n))).toEqual([true, true, true, true, false, false]);
       },
     };
   },
