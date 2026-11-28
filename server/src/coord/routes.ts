@@ -156,6 +156,7 @@ import { registerCoordCallsRoute } from './coordCallsRoute.js';
 import { registerProgrammeRemainingRoute } from './programmeRemainingRoute.js';
 import { actsInOf, callsFor } from './callsFor.js';
 import { answerActsForRun } from './overlordActsStore.js';
+import { actReadArm } from './overlordActViews.js';
 import { readOperatorSecretMeta } from './ledgersSecrets.js';
 import type { CoordinatorPresence } from '../../../shared/ledgers.js';
 import {
@@ -3725,6 +3726,8 @@ export function registerCoordRoutes(
     if (!read.ok) return refuseRoute(reply, 'run-unreadable', { detail: read.detail });
     if (read.run === null) return refuseRoute(reply, 'unknown-run');
     const trail = runRecordTrail(deps.coord.runEvents(id));
+    const actArm = actReadArm({ token: checkMailToken(deps.mailToken ?? null, req.headers[MAIL_TOKEN_HEADER], 'GET /api/runs/:id/record'),
+      authEnabled: deps.cfg.authEnabled, session: deps.cfg.authEnabled && sessionAuth(req).reason === 'session' });
     return {
       ok: true,
       run: stampVerdicts(stampLastMoves([toRunSummary(read.run)]))[0]!,
@@ -3732,8 +3735,9 @@ export function registerCoordRoutes(
       reviewedBy: deps.coord.runsReviewing(id),
       olderEvents: trail.olderEvents,
       // "Calls made for you" on the run (Overlord W2 act reads): the calls naming it, and the Overlord's answers in a field of
-      // their own (`callsFor.ts`).
-      ...callsFor({ view: 'run', runId: id }, deps.coord.callsForRun(id), actsInOf(answerActsForRun(deps.coord.db, id)), Date.now()),
+      // their own (`callsFor.ts`), on the console's arm only: the box token's arm carries no act words (`actReadArm`).
+      ...callsFor({ view: 'run', runId: id }, deps.coord.callsForRun(id),
+        actArm === 'console' ? actsInOf(answerActsForRun(deps.coord.db, id)) : 'withheld', Date.now()),
     };
   });
 
