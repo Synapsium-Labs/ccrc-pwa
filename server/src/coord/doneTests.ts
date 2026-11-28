@@ -1,9 +1,10 @@
 // The done-test deciders (Overlord W2 done tests A; plan docs/superpowers/plans/2026-11-16-overlord-w2/w2-done-tests.md
 // §5, Table 3). `parseDoneTest` is the one shape check of a done test (Q2, F8): the relay door stores what it accepts and
 // the coordinator doors' counter validates with it. `targetVerdict` answers one bare target from the facts its one
-// gatherer read (`doneTestRead.ts#readTarget`).
+// gatherer read (`doneTestRead.ts#readTarget`). `doneTestVerdict` (done tests B, Table 4) judges a request's test from one
+// answer per entry, for the done-test lane and the Overlord's close door.
 //
-// Ring: L1, context C5 Coordination. Pure: no clock, no I/O. Both are first match and total, and an answer's evidence is
+// Ring: L1, context C5 Coordination. Pure: no clock, no I/O. Each is first match and total, and an answer's evidence is
 // ids and words only, never text a session wrote. A fact the gatherer could not read never moves an answer to `passed` or
 // `ended` (DT3, the property in `done-tests-policy.test.ts`).
 import { TERMINAL_RUN_STATES, isRunState } from '../../../shared/api.js';
@@ -12,7 +13,7 @@ import { isHead40 } from '../../../shared/landing.js';
 import type { ReadFailure } from '../../../shared/agent-protocol.js';
 import {
   DONE_PREDICATES, DONE_TEST_BOUNDS, MEASURED_PREDICATES,
-  type DonePredicate, type DoneTarget, type DoneTest, type TargetAnswer,
+  type DonePredicate, type DoneTarget, type DoneTest, type DoneVerdict, type TargetAnswer,
 } from '../../../shared/doneTests.js';
 
 /** Why a done test is refused. The relay door and the counter map every one to `bad-request` (DT9). */
@@ -185,6 +186,27 @@ export function targetVerdict(target: DoneTarget, facts: TargetFacts): TargetAns
   if (target.predicate === 'run-closed') return runClosed(target.runId, r);
   if (target.predicate === 'pr-merged') return prMerged(target.runId, target.pr, r);
   return reviewPassed(target.runId, r, facts.reviews);
+}
+
+/** Who asks for a request's verdict: the done-test lane, or the Overlord's close door (DT10). Only the door may close with
+ *  nothing passed. */
+const DONE_TEST_ASK_MAP = { lane: true, door: true } as const;
+export type DoneTestAsk = keyof typeof DONE_TEST_ASK_MAP;
+export const DONE_TEST_ASKS = Object.keys(DONE_TEST_ASK_MAP) as DoneTestAsk[];
+
+/** A request's verdict over its parsed test and one answer per entry (done tests B, Task B1; plan §6, Table 4), first match.
+ *  An `ended` answer is read as `pending` first (DT8: a linked run that failed leaves the work open). An answer list that does
+ *  not match the test entry for entry holds, so a missing answer never reads as a passed one (slug
+ *  `answers-must-match-the-test`). Any `unmeasured` answer holds (row 2): a read that failed now never closes a request. */
+export function doneTestVerdict(test: DoneTestParse, answers: readonly TargetAnswer[], ask: DoneTestAsk): DoneVerdict {
+  if (!test.ok) return 'none';
+  if (answers.length !== test.test.length) return 'hold';
+  const words = answers.map((a) => (a.kind === 'ended' ? 'pending' : a.kind));
+  if (words.includes('unmeasured')) return 'hold';
+  if (words.every((w) => w === 'passed')) return 'close';
+  if (words.includes('pending')) return 'none';
+  if (words.includes('passed')) return 'close-unverified';
+  return ask === 'door' ? 'close-unverified' : 'none';
 }
 
 /** What the drift grace gathers to ask whether a run's PR is merged (Linear hierarchy design §7.3: Linear's GitHub integration

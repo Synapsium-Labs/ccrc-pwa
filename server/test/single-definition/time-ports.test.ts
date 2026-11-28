@@ -89,6 +89,9 @@ const TIME_PORT_FILES: readonly string[] = [
   'shared/doneTests.ts',
   'server/src/coord/doneTests.ts',
   'server/src/coord/doneTestRead.ts',
+  // Overlord W2, done tests B: the follow-on deciders and the request measures take `now` as an argument.
+  'server/src/coord/requestFollowOn.ts',
+  'server/src/coord/requestMeasures.ts',
   // Overlord W2, forecasts A: the deciders take `asOf`, `now` and the seed as arguments, and the lane reads them through
   // `now` and the `Entropy` port, never the ambient clock or `Math.random`.
   'server/src/coord/forecast.ts',

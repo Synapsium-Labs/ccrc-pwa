@@ -3,8 +3,8 @@
 // the real `server/src/coord/doneTests.ts`, and `sim/doneTestSets.ts` runs them against each named mutant. Every expected
 // word is spelled out here, never read from the code the cases judge.
 import { expect } from 'vitest';
-import type { DoneTarget, TargetAnswer } from '../../shared/doneTests.js';
-import type { TargetFacts, TargetRunFacts } from '../src/coord/doneTests.js';
+import type { DonePredicate, DoneTarget, DoneVerdict, TargetAnswer, TargetAnswerWord } from '../../shared/doneTests.js';
+import type { DoneTestAsk, DoneTestParse, DoneTestRefusal, TargetFacts, TargetRunFacts } from '../src/coord/doneTests.js';
 import type { SuiteCase } from './sim/mutate.js';
 
 export type DoneTestDeciders = typeof import('../src/coord/doneTests.js');
@@ -287,6 +287,188 @@ export function targetVerdictCases(m: Pick<DoneTestDeciders, 'targetVerdict'>): 
           if (now.kind === 'passed' || now.kind === 'ended') expect(word(now)).toBe(was);
         }
       }
+    },
+  };
+}
+
+/** One answer of the given word, with fixed neutral evidence or reason words. */
+export const answerOf = (kind: TargetAnswerWord): TargetAnswer =>
+  kind === 'unmeasured' || kind === 'unmeasurable'
+    ? { kind, why: kind === 'unmeasured' ? 'read-failed' : 'no-close-record' }
+    : { kind, evidence: 'pr-7' };
+
+const ANSWER_WORDS: readonly TargetAnswerWord[] = ['passed', 'ended', 'pending', 'unmeasured', 'unmeasurable'];
+const SWEEP_PREDICATES: readonly DonePredicate[] = ['run-closed', 'pr-merged', 'goals-modified'];
+const REFUSALS: readonly DoneTestRefusal[] =
+  ['not-a-list', 'empty', 'too-many', 'unknown-predicate', 'duplicate', 'no-measured-predicate'];
+
+/** The independent oracle: Table 4's first match over answer words, written from the plan alone. */
+function oracleVerdict(parse: DoneTestParse, words: readonly TargetAnswerWord[], ask: DoneTestAsk): DoneVerdict {
+  if (!parse.ok) return 'none';
+  if (words.length !== parse.test.length) return 'hold';
+  const read = words.map((w): TargetAnswerWord => (w === 'ended' ? 'pending' : w));
+  if (read.includes('unmeasured')) return 'hold';
+  if (read.every((w) => w === 'passed')) return 'close';
+  if (read.includes('pending')) return 'none';
+  if (read.includes('passed')) return 'close-unverified';
+  return ask === 'door' ? 'close-unverified' : 'none';
+}
+
+export function doneTestVerdictCases(m: Pick<DoneTestDeciders, 'doneTestVerdict'>): Record<string, SuiteCase> {
+  const ok = (...ps: DonePredicate[]): DoneTestParse => ({ ok: true, test: ps.map((predicate) => ({ predicate })) });
+  const v = (parse: DoneTestParse, words: readonly TargetAnswerWord[], ask: DoneTestAsk): DoneVerdict =>
+    m.doneTestVerdict(parse, words.map(answerOf), ask);
+  /** Every (test, words, ask) of the sweep: k = 1..3, 5^k word combinations, both asks. */
+  const sweep = (): { parse: DoneTestParse; words: TargetAnswerWord[]; ask: DoneTestAsk }[] => {
+    const out: { parse: DoneTestParse; words: TargetAnswerWord[]; ask: DoneTestAsk }[] = [];
+    for (let k = 1; k <= 3; k++) {
+      const parse = ok(...SWEEP_PREDICATES.slice(0, k));
+      let combos: TargetAnswerWord[][] = [[]];
+      for (let i = 0; i < k; i++) combos = combos.flatMap((c) => ANSWER_WORDS.map((w) => [...c, w]));
+      for (const words of combos) for (const ask of ['lane', 'door'] as const) out.push({ parse, words, ask });
+    }
+    return out;
+  };
+  return {
+    'row 1: a test that does not parse is none, for each of the six refusal words, whatever the answers and the ask': () => {
+      for (const why of REFUSALS) {
+        for (const ask of ['lane', 'door'] as const) {
+          expect(m.doneTestVerdict({ ok: false, why }, [], ask)).toBe('none');
+          expect(v({ ok: false, why }, ['passed'], ask)).toBe('none');
+          expect(v({ ok: false, why }, ['unmeasured'], ask)).toBe('none');
+          expect(v({ ok: false, why }, ['pending', 'passed'], ask)).toBe('none');
+          expect(v({ ok: false, why }, ['unmeasurable'], ask)).toBe('none');
+        }
+      }
+    },
+    'addition A: zero answers for a test that parsed is hold, never close': () => {
+      expect(m.doneTestVerdict(ok('run-closed'), [], 'lane')).toBe('hold');
+      expect(m.doneTestVerdict(ok('run-closed'), [], 'door')).toBe('hold');
+      expect(m.doneTestVerdict(ok('run-closed', 'pr-merged'), [], 'door')).toBe('hold');
+    },
+    'addition A: one answer too few or one too many is hold, even when every answer passed': () => {
+      expect(v(ok('run-closed', 'pr-merged'), ['passed'], 'lane')).toBe('hold');
+      expect(v(ok('run-closed', 'pr-merged'), ['passed'], 'door')).toBe('hold');
+      expect(v(ok('run-closed'), ['passed', 'passed'], 'lane')).toBe('hold');
+      expect(v(ok('run-closed'), ['passed', 'passed'], 'door')).toBe('hold');
+      expect(v(ok('run-closed', 'pr-merged', 'goals-modified'), ['passed', 'passed'], 'lane')).toBe('hold');
+      expect(v(ok('run-closed'), ['unmeasurable', 'unmeasurable'], 'door')).toBe('hold');
+      expect(v(ok('run-closed', 'pr-merged'), ['pending'], 'lane')).toBe('hold');
+    },
+    'row 2: any unmeasured is hold, at either ask': () => {
+      for (const ask of ['lane', 'door'] as const) {
+        expect(v(ok('run-closed'), ['unmeasured'], ask)).toBe('hold');
+        expect(v(ok('run-closed', 'pr-merged'), ['unmeasured', 'unmeasurable'], ask)).toBe('hold');
+        expect(v(ok('run-closed', 'pr-merged'), ['passed', 'unmeasured'], ask)).toBe('hold');
+        expect(v(ok('run-closed', 'pr-merged', 'goals-modified'), ['unmeasurable', 'unmeasured', 'unmeasurable'], ask)).toBe('hold');
+      }
+    },
+    'row 3: every answer passed is close, at either ask': () => {
+      for (const ask of ['lane', 'door'] as const) {
+        expect(v(ok('run-closed'), ['passed'], ask)).toBe('close');
+        expect(v(ok('run-closed', 'pr-merged'), ['passed', 'passed'], ask)).toBe('close');
+        expect(v(ok('run-closed', 'pr-merged', 'goals-modified'), ['passed', 'passed', 'passed'], ask)).toBe('close');
+      }
+    },
+    'row 4: any pending is none, at either ask': () => {
+      for (const ask of ['lane', 'door'] as const) {
+        expect(v(ok('run-closed'), ['pending'], ask)).toBe('none');
+        expect(v(ok('run-closed', 'pr-merged'), ['passed', 'pending'], ask)).toBe('none');
+        expect(v(ok('run-closed', 'pr-merged'), ['pending', 'pending'], ask)).toBe('none');
+        expect(v(ok('run-closed', 'pr-merged'), ['pending', 'unmeasurable'], ask)).toBe('none');
+      }
+    },
+    'row 5: none pending, one passed, the rest unmeasurable is close-unverified, at either ask': () => {
+      for (const ask of ['lane', 'door'] as const) {
+        expect(v(ok('run-closed', 'pr-merged'), ['passed', 'unmeasurable'], ask)).toBe('close-unverified');
+        expect(v(ok('run-closed', 'pr-merged'), ['unmeasurable', 'passed'], ask)).toBe('close-unverified');
+        expect(v(ok('run-closed', 'pr-merged', 'goals-modified'), ['passed', 'unmeasurable', 'unmeasurable'], ask))
+          .toBe('close-unverified');
+        expect(v(ok('run-closed', 'pr-merged', 'goals-modified'), ['passed', 'passed', 'unmeasurable'], ask))
+          .toBe('close-unverified');
+      }
+    },
+    'row 6: every answer unmeasurable at the door is close-unverified': () => {
+      expect(v(ok('run-closed'), ['unmeasurable'], 'door')).toBe('close-unverified');
+      expect(v(ok('run-closed', 'pr-merged'), ['unmeasurable', 'unmeasurable'], 'door')).toBe('close-unverified');
+      expect(v(ok('run-closed', 'pr-merged', 'goals-modified'), ['unmeasurable', 'unmeasurable', 'unmeasurable'], 'door'))
+        .toBe('close-unverified');
+    },
+    'row 7: every answer unmeasurable at the lane is none': () => {
+      expect(v(ok('run-closed'), ['unmeasurable'], 'lane')).toBe('none');
+      expect(v(ok('run-closed', 'pr-merged'), ['unmeasurable', 'unmeasurable'], 'lane')).toBe('none');
+      expect(v(ok('run-closed', 'pr-merged', 'goals-modified'), ['unmeasurable', 'unmeasurable', 'unmeasurable'], 'lane'))
+        .toBe('none');
+    },
+    'DT8: an ended answer is read as pending before the table': () => {
+      for (const ask of ['lane', 'door'] as const) {
+        expect(v(ok('run-closed'), ['ended'], ask)).toBe('none');
+        expect(v(ok('run-closed', 'pr-merged'), ['passed', 'ended'], ask)).toBe('none');
+        expect(v(ok('run-closed', 'pr-merged'), ['ended', 'passed'], ask)).toBe('none');
+        expect(v(ok('run-closed', 'pr-merged'), ['ended', 'unmeasurable'], ask)).toBe('none');
+        expect(v(ok('run-closed', 'pr-merged'), ['unmeasurable', 'ended'], ask)).toBe('none');
+        expect(v(ok('run-closed', 'pr-merged'), ['ended', 'ended'], ask)).toBe('none');
+        expect(v(ok('run-closed', 'pr-merged'), ['ended', 'unmeasured'], ask)).toBe('hold');
+      }
+    },
+    'first match: unmeasured beats passed and pending, at either ask': () => {
+      for (const ask of ['lane', 'door'] as const) {
+        expect(v(ok('run-closed', 'pr-merged'), ['passed', 'unmeasured'], ask)).toBe('hold');
+        expect(v(ok('run-closed', 'pr-merged'), ['pending', 'unmeasured'], ask)).toBe('hold');
+        expect(v(ok('run-closed', 'pr-merged', 'goals-modified'), ['passed', 'pending', 'unmeasured'], ask)).toBe('hold');
+        expect(v(ok('run-closed', 'pr-merged'), ['ended', 'unmeasured'], ask)).toBe('hold');
+      }
+    },
+    'first match: pending beats unmeasurable, at the door too': () => {
+      expect(v(ok('run-closed', 'pr-merged'), ['pending', 'unmeasurable'], 'door')).toBe('none');
+      expect(v(ok('run-closed', 'pr-merged'), ['unmeasurable', 'pending'], 'door')).toBe('none');
+      expect(v(ok('run-closed', 'pr-merged', 'goals-modified'), ['unmeasurable', 'unmeasurable', 'pending'], 'door')).toBe('none');
+      expect(v(ok('run-closed', 'pr-merged'), ['ended', 'unmeasurable'], 'door')).toBe('none');
+    },
+    'the verdict does not depend on the evidence or reason words': () => {
+      const t = ok('run-closed', 'pr-merged');
+      const a: TargetAnswer[] = [{ kind: 'passed', evidence: 'pr-9' }, { kind: 'unmeasurable', why: 'lineage-unattributed' }];
+      expect(m.doneTestVerdict(t, a, 'lane')).toBe('close-unverified');
+      expect(m.doneTestVerdict(t, [{ kind: 'passed', evidence: 'x' }, { kind: 'pending', evidence: 'run-4-working' }], 'door'))
+        .toBe('none');
+    },
+    'the sweep: every test of 1 to 3 entries, every answer combination, both asks, against the oracle': () => {
+      let n = 0;
+      for (const { parse, words, ask } of sweep()) {
+        expect(v(parse, words, ask), `${words.join(',')} @${ask}`).toBe(oracleVerdict(parse, words, ask));
+        n++;
+      }
+      expect(n).toBe(2 * (5 + 25 + 125));
+    },
+    'the sweep: a test that does not parse is none for every answer combination and ask': () => {
+      for (const { words, ask } of sweep()) {
+        for (const why of REFUSALS) expect(v({ ok: false, why }, words, ask)).toBe('none');
+      }
+    },
+    'the property: turning any one answer into unmeasured never yields close or close-unverified': () => {
+      let n = 0;
+      for (const { parse, words, ask } of sweep()) {
+        for (let i = 0; i < words.length; i++) {
+          const turned = words.map((w, j): TargetAnswerWord => (j === i ? 'unmeasured' : w));
+          const got = v(parse, turned, ask);
+          expect(got, `${turned.join(',')} @${ask}`).not.toBe('close');
+          expect(got, `${turned.join(',')} @${ask}`).not.toBe('close-unverified');
+          n++;
+        }
+      }
+      expect(n).toBe(2 * (1 * 5 + 2 * 25 + 3 * 125));
+    },
+    'the property: turning any one passed into pending never yields close': () => {
+      let n = 0;
+      for (const { parse, words, ask } of sweep()) {
+        for (let i = 0; i < words.length; i++) {
+          if (words[i] !== 'passed') continue;
+          const turned = words.map((w, j): TargetAnswerWord => (j === i ? 'pending' : w));
+          expect(v(parse, turned, ask), `${turned.join(',')} @${ask}`).not.toBe('close');
+          n++;
+        }
+      }
+      expect(n).toBeGreaterThan(0);
     },
   };
 }
