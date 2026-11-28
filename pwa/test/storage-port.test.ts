@@ -3,7 +3,7 @@
 // and writes nothing; read, write and remove round-trip; and the injectable instance (`memoryStorage`, the one
 // `test/setup.ts` installs when the page's storage is unusable) is a working store.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { memoryStorage, pageStorage, readKey, removeKey, UNREADABLE, writeKey, type StoragePort } from '../src/lib/storage';
+import { memoryStorage, pageStorage, readKey, removeKey, rewritingWrites, UNREADABLE, writeKey, type PortWrite, type StoragePort, type StoredRead } from '../src/lib/storage';
 
 const throwing: StoragePort = {
   getItem: () => { throw new Error('blocked'); },
@@ -86,5 +86,79 @@ describe('the injectable instance', () => {
     const mem = memoryStorage();
     mem.setItem('key-a', 12 as unknown as string);
     expect(mem.getItem('key-a')).toBe('12');
+  });
+});
+
+// X2 P5.1 (I-3, C7l): the one-key write rewrite the reader mount hands the library lives in the port's owner.
+describe('rewritingWrites', () => {
+  /** A rewrite that records what it was asked and answers a set of the act's text plus what is stored, or a removal as a removal. */
+  function recordingRewrite(seen: [PortWrite, StoredRead][]): (act: PortWrite, stored: StoredRead) => PortWrite {
+    return (act, stored) => {
+      seen.push([act, stored]);
+      return act.kind === 'remove' ? act : { kind: 'set', value: `${act.value}+${stored.kind === 'text' ? stored.text : stored.kind}` };
+    };
+  }
+
+  it('rewrites only the named key, from the act and what is stored, and passes every other act through', () => {
+    const mem = memoryStorage();
+    mem.setItem('key-a', 'old');
+    mem.setItem('key-b', 'b0');
+    const seen: [PortWrite, StoredRead][] = [];
+    const port = rewritingWrites(mem, 'key-a', recordingRewrite(seen));
+    port.setItem('key-a', 'new');
+    expect(mem.getItem('key-a')).toBe('new+old');
+    expect(seen).toEqual([[{ kind: 'set', value: 'new' }, { kind: 'text', text: 'old' }]]);
+    port.setItem('key-b', 'b1');
+    expect(mem.getItem('key-b')).toBe('b1');
+    port.removeItem('key-b');
+    expect(mem.getItem('key-b'), 'another key\'s removal is not rewritten').toBeNull();
+    expect(seen).toHaveLength(1);
+    expect(port.getItem('key-a')).toBe('new+old');
+    expect(port.length).toBe(1);
+    expect(port.key(0)).toBe('key-a');
+    port.setItem('key-a', 'fresh');
+    expect(mem.getItem('key-a')).toBe('fresh+new+old');
+  });
+
+  it('asks the rewrite about a removal of the named key too, and does what it answers: a removal, or a write', () => {
+    const mem = memoryStorage();
+    mem.setItem('key-a', 'old');
+    const seen: [PortWrite, StoredRead][] = [];
+    let answer: PortWrite | null = null;
+    const port = rewritingWrites(mem, 'key-a', (act, stored) => { seen.push([act, stored]); return answer ?? act; });
+    port.removeItem('key-a');
+    expect(mem.getItem('key-a'), 'the rewrite answered the removal').toBeNull();
+    expect(seen).toEqual([[{ kind: 'remove' }, { kind: 'text', text: 'old' }]]);
+    // Nothing stored: the rewrite is told `absent`, and a removal it answers as a write is a write.
+    mem.removeItem('key-a');
+    answer = { kind: 'set', value: 'kept' };
+    port.removeItem('key-a');
+    expect(mem.getItem('key-a'), 'the rewrite answered the removal with a write').toBe('kept');
+    expect(seen[1]).toEqual([{ kind: 'remove' }, { kind: 'absent' }]);
+  });
+
+  it('tells the rewrite when the read of the stored value threw, apart from nothing stored, and asks it all the same', () => {
+    const mem = memoryStorage();
+    mem.setItem('key-a', 'old');
+    const reads = { throwing: true };
+    const flaky = {
+      get length() { return mem.length; }, key: (i: number) => mem.key(i), removeItem: (k: string) => mem.removeItem(k),
+      setItem: (k: string, v: string) => mem.setItem(k, v),
+      getItem: (k: string): string | null => { if (reads.throwing) throw new Error('refused'); return mem.getItem(k); },
+    };
+    const seen: [PortWrite, StoredRead][] = [];
+    const port = rewritingWrites(flaky, 'key-a', recordingRewrite(seen));
+    port.setItem('key-a', 'v');
+    expect(mem.getItem('key-a'), 'the rewrite\'s answer is written').toBe('v+unreadable');
+    port.removeItem('key-a');
+    expect(mem.getItem('key-a'), 'the rewrite answered the removal with the removal').toBeNull();
+    expect(seen).toEqual([
+      [{ kind: 'set', value: 'v' }, { kind: 'unreadable' }],
+      [{ kind: 'remove' }, { kind: 'unreadable' }],
+    ]);
+    // A store that reads and has nothing is `absent`, a different word.
+    reads.throwing = false;
+    port.setItem('key-a', 'w');
+    expect(seen[2]).toEqual([{ kind: 'set', value: 'w' }, { kind: 'absent' }]);
   });
 });
