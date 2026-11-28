@@ -37,9 +37,11 @@ one command or one pasteable sequence per block, with nothing in the block that 
 ccrc doctor
 ```
 
-A path or a name inside a sentence takes inline code (backticks), except a document the operator is to open: its
-repository path stays bare, outside backticks, so the console links it to the Docs reader. A How step is one act. A title and an option take
-inline marks only, no blocks, and an option is at most 140 characters. Emphasis uses asterisks, never underscores.
+A path or a name inside a sentence takes inline code (backticks), except what the console links, which stays bare,
+outside backticks, because a backtick stops the link: a document the operator is to open (its repository path, which
+opens in the Docs reader), a console path such as /runs, an https address, and an item reference such as item 129. A
+How step is one act. A title and an option take inline marks only, no blocks, and each is at most 140 characters, marks
+included. Emphasis uses asterisks, never underscores.
 
 - **O1. Irreversible or outward-facing acts.** Acts the repository's SAFETY rules forbid to sessions, and acts on the
   live boxes: reaping, removing, expiring or reclaiming workspaces; touching units or tmux; account management;
