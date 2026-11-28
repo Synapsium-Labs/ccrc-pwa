@@ -18,30 +18,48 @@ export function replyLinksCases(m: ReplyLinksModule): Record<string, SuiteCase> 
   const off = (id: number) => ({ id, verdict: 'off' as const });
   const unverified = (id: number) => ({ id, verdict: 'unverified' as const });
   const w = (id: number, offRecord = false) => ({ id, offRecord });
+  // The session's previous reply, as the store measured it (review 4237 F1): none, its off-the-record fact, or unread.
+  const NONE = { kind: 'none' } as const;
+  const UNREAD = { kind: 'unread' } as const;
+  const was = (offRecord: boolean) => ({ kind: 'measured', offRecord } as const);
   return {
     'a turn that answers no message (no id named, an empty window) is on the record with no link': () => {
-      expect(m.replyLinks([], [], false)).toEqual({ inReplyTo: null, offRecord: false });
+      expect(m.replyLinks([], [], false, NONE)).toEqual({ inReplyTo: null, offRecord: false });
     },
     'inReplyTo is the newest verified named id, whatever the order, and beats the window': () => {
-      expect(m.replyLinks([on(9), on(4), on(12)], [w(30)], false)).toEqual({ inReplyTo: 12, offRecord: false });
+      expect(m.replyLinks([on(9), on(4), on(12)], [w(30)], false, NONE)).toEqual({ inReplyTo: 12, offRecord: false });
     },
     'with no verified named id the window\'s newest links, whatever the order': () => {
-      expect(m.replyLinks([], [w(9), w(4), w(12)], false)).toEqual({ inReplyTo: 12, offRecord: false });
-      expect(m.replyLinks([unverified(50)], [w(3)], false)).toEqual({ inReplyTo: 3, offRecord: true });
+      expect(m.replyLinks([], [w(9), w(4), w(12)], false, NONE)).toEqual({ inReplyTo: 12, offRecord: false });
+      expect(m.replyLinks([unverified(50)], [w(3)], false, NONE)).toEqual({ inReplyTo: 3, offRecord: true });
     },
     'one message off the record, named or in the window, makes the reply off the record, wherever it sits': () => {
-      expect(m.replyLinks([on(1), off(2), on(3)], [], false)).toEqual({ inReplyTo: 3, offRecord: true });
-      expect(m.replyLinks([off(5)], [], false)).toEqual({ inReplyTo: 5, offRecord: true });
-      expect(m.replyLinks([on(7)], [w(1), w(2, true), w(3)], false)).toEqual({ inReplyTo: 7, offRecord: true });
-      expect(m.replyLinks([on(1), on(2)], [w(3), w(4)], false).offRecord).toBe(false);
+      expect(m.replyLinks([on(1), off(2), on(3)], [], false, NONE)).toEqual({ inReplyTo: 3, offRecord: true });
+      expect(m.replyLinks([off(5)], [], false, NONE)).toEqual({ inReplyTo: 5, offRecord: true });
+      expect(m.replyLinks([on(7)], [w(1), w(2, true), w(3)], false, NONE)).toEqual({ inReplyTo: 7, offRecord: true });
+      expect(m.replyLinks([on(1), on(2)], [w(3), w(4)], false, NONE).offRecord).toBe(false);
     },
     'an unverified id makes the reply off the record and is never written as what it answers': () => {
-      expect(m.replyLinks([unverified(7)], [], false)).toEqual({ inReplyTo: null, offRecord: true });
-      expect(m.replyLinks([on(3), unverified(70)], [], false)).toEqual({ inReplyTo: 3, offRecord: true });
+      expect(m.replyLinks([unverified(7)], [], false, NONE)).toEqual({ inReplyTo: null, offRecord: true });
+      expect(m.replyLinks([on(3), unverified(70)], [], false, NONE)).toEqual({ inReplyTo: 3, offRecord: true });
     },
     'a cut list makes the reply off the record, links unchanged': () => {
-      expect(m.replyLinks([on(3)], [], true)).toEqual({ inReplyTo: 3, offRecord: true });
-      expect(m.replyLinks([], [], true)).toEqual({ inReplyTo: null, offRecord: true });
+      expect(m.replyLinks([on(3)], [], true, NONE)).toEqual({ inReplyTo: 3, offRecord: true });
+      expect(m.replyLinks([], [], true, NONE)).toEqual({ inReplyTo: null, offRecord: true });
+    },
+    'a turn that names nothing, with an empty window, takes the previous reply\'s state: off before is off now; on before, or none, is on with no link (review 4237 F1)': () => {
+      expect(m.replyLinks([], [], false, was(true))).toEqual({ inReplyTo: null, offRecord: true });
+      expect(m.replyLinks([], [], false, was(false))).toEqual({ inReplyTo: null, offRecord: false });
+      expect(m.replyLinks([], [], false, NONE)).toEqual({ inReplyTo: null, offRecord: false });
+    },
+    'a previous reply that could not be read falls off the record (review 4237 F1)': () => {
+      expect(m.replyLinks([], [], false, UNREAD)).toEqual({ inReplyTo: null, offRecord: true });
+    },
+    'the previous reply is asked only when nothing is named and the window is empty (review 4237 F1)': () => {
+      expect(m.replyLinks([on(3)], [], false, was(true)), 'a named on-record message decides').toEqual({ inReplyTo: 3, offRecord: false });
+      expect(m.replyLinks([on(3)], [], false, UNREAD)).toEqual({ inReplyTo: 3, offRecord: false });
+      expect(m.replyLinks([], [w(4)], false, was(true)), 'an on-record window message decides').toEqual({ inReplyTo: 4, offRecord: false });
+      expect(m.replyLinks([], [w(4)], false, UNREAD)).toEqual({ inReplyTo: 4, offRecord: false });
     },
   };
 }
@@ -78,6 +96,11 @@ export const REPLY_MUTANT_SETS: Record<string, MutantSet<never>> = {
     { id: 'L7 the cut ignored', old: 'let offRecord = cut;', new: 'let offRecord = false;' },
     { id: 'L8 the window links before a named id', old: 'inReplyTo: verified ?? windowNewest', new: 'inReplyTo: windowNewest ?? verified' },
     { id: 'L9 the oldest window id links', old: '(windowNewest === null || m.id > windowNewest)', new: '(windowNewest === null || m.id < windowNewest)' },
+    // Review 4237 F1: the previous reply's state, asked when the turn names nothing and the window is empty.
+    { id: 'L10 the previous reply ignored', old: "  if (named.length === 0 && window.length === 0 && previous.kind !== 'none' && (previous.kind === 'unread' || previous.offRecord)) offRecord = true;\n", new: '' },
+    { id: 'L11 an unread previous reply read as on the record', old: "(previous.kind === 'unread' || previous.offRecord)", new: "(previous.kind === 'measured' && previous.offRecord)" },
+    { id: 'L12 the previous reply asked although a message is named', old: "named.length === 0 && window.length === 0 && previous", new: 'window.length === 0 && previous' },
+    { id: 'L13 the previous reply asked although the window holds a message', old: "named.length === 0 && window.length === 0 && previous", new: 'named.length === 0 && previous' },
   ]),
   'server/src/operatorModel/replies.ts#replyTargetVerdict': set<ReplyTargetModule>('server/src/operatorModel/replies.ts', replyTargetCases, [
     { id: 'V1 any session records', old: "designation.kind === 'designated' && designation.sessionId === sessionId", new: "designation.kind === 'designated'" },

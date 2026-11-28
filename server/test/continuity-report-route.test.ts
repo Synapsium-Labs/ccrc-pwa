@@ -335,6 +335,54 @@ describe('POST /api/sessions/:id/report: a reply is recorded in the private stor
     expect(res.json()).toMatchObject({ detail: 'answers' });
   });
 
+  /** One of this session's messages, recorded in the store `replyRig` built, on the record or off it. */
+  const actor = attributionIdentity({ attribute: async () => ({ ok: true }), incarnation: async () => ({ kind: 'unmeasured', reason: 'absent' }) })
+    .operator(gateActorOf('Fixture browser', 'abcdef0123456789'));
+  const messageIn = (store: RealOperatorModelStore, offRecord: boolean): number => {
+    const r = store.recordMessage({ at: 500, sessionId: ID, term: 3, actor, text: 'a fixture message', mark: false, composedKey: null, offRecord });
+    if (!r.ok) throw new Error(`message: ${r.error}`);
+    return r.value.id;
+  };
+  const linksOf = (db: DatabaseSync) => db.prepare('SELECT entryUuid, inReplyTo, offRecord FROM overlord_replies ORDER BY id').all().map((x) => ({ ...x }));
+  const E2 = '0f1e2d3c-4b5a-4968-8776-000000000002';
+
+  // Review 4237 F4: the door hands the hook's cut flag on to the store. Ids that verify on the record would make the reply on the record;
+  // the cut alone makes it off.
+  it('the cut flag reaches the store: a cut list whose ids verify on the record records the reply off the record (review 4237 F4)', async () => {
+    const { store, db } = await replyRig();
+    const m = messageIn(store, false);
+    expect((await report(app!, body({ answers: [m], answersCut: true }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: E2, answers: [m] }))).statusCode).toBe(200);
+    expect(linksOf(db), 'cut: off the record; the same id uncut: on the record, so the id verified').toEqual([
+      { entryUuid: ENTRY, inReplyTo: m, offRecord: 1 },
+      { entryUuid: E2, inReplyTo: m, offRecord: 0 },
+    ]);
+  });
+
+  // Review 4237 F1 (call 2071): a turn no prompt opens (a task notice, a typed command, a resume at idle) names no message, and the
+  // window misses what the turn before it answered. Such a reply takes the record state of the session's previous reply.
+  it('THE REVIEW\'S SCENARIO, through the door: message 7 off the record, R1 names it, a notice turn\'s R2 names nothing: R2 is off the record (review 4237 F1)', async () => {
+    const { store, db } = await replyRig();
+    const m = messageIn(store, true);
+    expect((await report(app!, body({ answers: [m] }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: E2, answers: [] }))).statusCode).toBe(200);
+    expect(linksOf(db)).toEqual([
+      { entryUuid: ENTRY, inReplyTo: m, offRecord: 1 },
+      { entryUuid: E2, inReplyTo: null, offRecord: 1 },
+    ]);
+  });
+
+  it('the same with message 7 on the record: R2 stays on the record, with no link (review 4237 F1)', async () => {
+    const { store, db } = await replyRig();
+    const m = messageIn(store, false);
+    expect((await report(app!, body({ answers: [m] }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: E2, answers: [] }))).statusCode).toBe(200);
+    expect(linksOf(db)).toEqual([
+      { entryUuid: ENTRY, inReplyTo: m, offRecord: 0 },
+      { entryUuid: E2, inReplyTo: null, offRecord: 0 },
+    ]);
+  });
+
   it('a response row that cannot be written still answers 200: the record holds, and the log names no text', async () => {
     const { db } = await replyRig({ responseStamp: () => { throw new Error('fixture stamp failure'); } });
     const res = await report(app!, body());

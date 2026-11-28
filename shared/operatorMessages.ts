@@ -275,17 +275,30 @@ export interface OverlordReplyRow {
  *  exists, is this session's and can be read, by its off-the-record fact; `unverified` for any id that fails one of the three. */
 export interface ReplyNamedMessage { readonly id: number; readonly verdict: 'on' | 'off' | 'unverified' }
 
+/** The session's previous reply, as the store measured it from its own rows (review 4237 F1): its off-the-record fact, none (no
+ *  earlier reply of this session), or unread (the row could not be read, or its fact reads neither 0 nor 1). */
+export type ReplyPreviousRecord =
+  | { readonly kind: 'measured'; readonly offRecord: boolean }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'unread' };
+
 /** What a reply links to (total, pure; review 4173 F2, call 1953). A MISTAKE FALLS TOWARD OFF THE RECORD: where what a reply answers
  *  cannot be decided exactly, it is never made more public than the most private message it may answer.
  *  - `named`: the ids the turn's own prompt rows name, verified. They say what was answered.
  *  - `window`: this session's messages picked up (the server's clock) after its previous recorded reply and at or before this record.
  *    It only WIDENS off the record, and links only when no named id is verified.
- *  - `cut`: the hook named more than REPLY_ANSWERS_MAX ids and sent the newest.
- *  `offRecord` is true when the cut stands, or any named id is off the record or unverified, or any window message is off the record.
- *  `inReplyTo` is the newest VERIFIED named id, else the window's newest, else null: an unverified id is never written as what the
- *  reply answers. */
+ *  - `cut`: the hook named more than REPLY_ANSWERS_MAX ids and sent the newest, or could not read a row that may name one.
+ *  - `previous`: the session's previous reply. A turn no prompt opens (a task notice, a typed command, a resume at idle) names no
+ *    message, and its window misses what the turn before it answered, though it may carry that work (review 4237 F1, call 2071,
+ *    amending call 1953's condition 2). So when nothing is named and the window is empty, the reply takes the previous reply's
+ *    record state: off the record before is off the record now, and an unread one falls off the record; on the record before, or
+ *    no earlier reply, is on the record with no link.
+ *  `offRecord` is true when the cut stands, or any named id is off the record or unverified, or any window message is off the record,
+ *  or (nothing named, an empty window) the previous reply is off the record or unread. `inReplyTo` is the newest VERIFIED named id,
+ *  else the window's newest, else null: an unverified id is never written as what the reply answers, and the previous reply's
+ *  state never links. */
 export function replyLinks(named: readonly ReplyNamedMessage[], window: readonly { readonly id: number; readonly offRecord: boolean }[],
-  cut: boolean): { readonly inReplyTo: number | null; readonly offRecord: boolean } {
+  cut: boolean, previous: ReplyPreviousRecord): { readonly inReplyTo: number | null; readonly offRecord: boolean } {
   let verified: number | null = null;
   let windowNewest: number | null = null;
   let offRecord = cut;
@@ -297,5 +310,6 @@ export function replyLinks(named: readonly ReplyNamedMessage[], window: readonly
     if (m.offRecord) offRecord = true;
     if (windowNewest === null || m.id > windowNewest) windowNewest = m.id;
   }
+  if (named.length === 0 && window.length === 0 && previous.kind !== 'none' && (previous.kind === 'unread' || previous.offRecord)) offRecord = true;
   return { inReplyTo: verified ?? windowNewest, offRecord };
 }

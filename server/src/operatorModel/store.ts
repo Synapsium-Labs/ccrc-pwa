@@ -20,7 +20,7 @@ import {
   MESSAGE_STATES, READ_DOORS, READ_OUTCOME_MAX_CHARS, READ_SCOPE_MAX_CHARS, REPLY_ANSWERS_MAX, isGenerationRead, isMessageState, isReadCaller, isReadDoor,
   isReadTurnState, isSettledBy, replyLinks,
   type MessageActor, type MessageEvent, type MessageState, type OperatorMessageRow, type OverlordReplyRow, type ReadCaller, type ReadDoor,
-  type ReadLine, type ReplyNamedMessage,
+  type ReadLine, type ReplyNamedMessage, type ReplyPreviousRecord,
 } from '../../../shared/operatorMessages.js';
 import { capMessageText, messageMove, nextMessageId, sha256Of } from './messages.js';
 import { READ_CEILING_OUTCOME, READ_SERVED_OUTCOME } from '../../../shared/overlordInbox.js';
@@ -293,7 +293,17 @@ export class OperatorModelStore {
           return { id, verdict: row === undefined || row.sessionId !== r.sessionId ? 'unverified'
             : row.offRecord === 0 ? 'on' : row.offRecord === 1 ? 'off' : 'unverified' };
         });
-        const links = replyLinks(named, answered.map((m) => ({ id: m.id, offRecord: m.offRecord !== 0 })), r.answersCut);
+        // The session's previous reply, measured from this store's own rows (review 4237 F1): the decider asks it only when the turn
+        // names nothing and the window is empty. A row that cannot be read, or a fact outside 0 and 1, is `unread`, which falls off
+        // the record.
+        let previousReply: ReplyPreviousRecord;
+        try {
+          const last = this.db.prepare('SELECT offRecord FROM overlord_replies WHERE sessionId = ? ORDER BY id DESC LIMIT 1')
+            .get(r.sessionId) as { offRecord: unknown } | undefined;
+          previousReply = last === undefined ? { kind: 'none' }
+            : last.offRecord === 0 || last.offRecord === 1 ? { kind: 'measured', offRecord: last.offRecord === 1 } : { kind: 'unread' };
+        } catch { previousReply = { kind: 'unread' }; }
+        const links = replyLinks(named, answered.map((m) => ({ id: m.id, offRecord: m.offRecord !== 0 })), r.answersCut, previousReply);
         this.db.prepare('INSERT INTO overlord_replies (id, at, turnAt, sessionId, term, entryUuid, sha256, text, cut, inReplyTo, offRecord) '
           + 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
           .run(issued.id, r.at, r.turnAt, r.sessionId, r.term, r.entryUuid, capped.sha256, capped.text, capped.cut ? 1 : 0,

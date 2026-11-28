@@ -115,22 +115,23 @@ describe('recordReply: one issued-id sequence, through the privacy journal\'s ex
     const unpicked = message(o);
     const r2 = recordReply(o, 2, { at: NOW + 50 });
     expect(r2.ok && [r2.value.inReplyTo, r2.value.offRecord]).toEqual([m3, true]);
-    // The next turn answered nothing new: no inReplyTo, on the record (the earlier off-the-record message is not carried).
+    // The next turn names nothing and its window is empty: no inReplyTo, and it takes the previous reply's record state, off the
+    // record here (review 4237 F1, call 2071: such a turn may carry the work of what the turn before it answered).
     const r3 = recordReply(o, 3, { at: NOW + 60 });
-    expect(r3.ok && [r3.value.inReplyTo, r3.value.offRecord]).toEqual([null, false]);
+    expect(r3.ok && [r3.value.inReplyTo, r3.value.offRecord]).toEqual([null, true]);
     expect(unpicked).toBeGreaterThan(other);
-    expect(replyRows(o).map((r) => [(r as { inReplyTo: number | null }).inReplyTo, (r as { offRecord: number }).offRecord])).toEqual([[m1, 0], [m3, 1], [null, 0]]);
+    expect(replyRows(o).map((r) => [(r as { inReplyTo: number | null }).inReplyTo, (r as { offRecord: number }).offRecord])).toEqual([[m1, 0], [m3, 1], [null, 1]]);
     // Off the record on EVERY reader: the thread's page and the checkpoint's read answer the stored fact, and so does the wire's reader.
     const page = o.store.repliesPage(null, 10);
     const since = o.store.repliesSince(0);
-    expect(page.kind === 'measured' && page.value.rows.map((r) => r.offRecord)).toEqual([false, true, false]);
-    expect(since.kind === 'measured' && since.value.map((r) => r.offRecord)).toEqual([false, true, false]);
+    expect(page.kind === 'measured' && page.value.rows.map((r) => r.offRecord)).toEqual([false, true, true]);
+    expect(since.kind === 'measured' && since.value.map((r) => r.offRecord)).toEqual([false, true, true]);
     if (page.kind !== 'measured') return;
     const wire = readChatThread(JSON.parse(JSON.stringify({ v: 1, designation: 'designated', sessionId: SID, term: 1,
       entries: page.value.rows.map((row) => ({ kind: 'reply', row, response: { kind: 'no-row' } })),
       messages: { kind: 'read', value: { more: false } }, generations: { kind: 'read', value: { count: 0 } }, readiness: { kind: 'read', value: { oldest: null } },
       replies: { kind: 'read', value: { more: false } }, older: null })));
-    expect(wire.ok && wire.thread.entries.map((e) => e.kind === 'reply' && e.row.offRecord)).toEqual([false, true, false]);
+    expect(wire.ok && wire.thread.entries.map((e) => e.kind === 'reply' && e.row.offRecord)).toEqual([false, true, true]);
   });
 
   // THE ANSWERED IDS (review 4173 F2, call 1953): the ids the turn's own prompts name say what was answered, each verified here; the
@@ -178,6 +179,33 @@ describe('recordReply: one issued-id sequence, through the privacy journal\'s ex
       const theirs = message(o, { sessionId: 'lane-b-overlord' });
       const c = recordReply(o, 3, { at: NOW + 40, answers: [theirs] });
       expect(c.ok && [c.value.inReplyTo, c.value.offRecord], 'another session\'s id is never linked, and the reply goes off the record').toEqual([null, true]);
+    });
+
+    // Review 4237 F1 (call 2071, amending call 1953's condition 2): a reply whose turn names no message and whose window is empty takes
+    // the record state of the session's previous reply, read from the store's own rows.
+    it('a turn that names nothing, with an empty window, takes the previous reply\'s record state: three notice turns stay off the record until a turn names an on-record message (review 4237 F1)', () => {
+      const o = open(dirIn());
+      const off = message(o, { offRecord: true });
+      const r1 = recordReply(o, 1, { at: NOW + 10, answers: [off] });
+      expect(r1.ok && [r1.value.inReplyTo, r1.value.offRecord]).toEqual([off, true]);
+      for (const n of [2, 3, 4]) {
+        const r = recordReply(o, n, { at: NOW + 10 * n, answers: [] });
+        expect(r.ok && [r.value.inReplyTo, r.value.offRecord], `notice turn ${n}`).toEqual([null, true]);
+      }
+      const on = message(o);
+      const r5 = recordReply(o, 5, { at: NOW + 50, answers: [on] });
+      expect(r5.ok && [r5.value.inReplyTo, r5.value.offRecord], 'a turn naming an on-record message is on the record').toEqual([on, false]);
+      const r6 = recordReply(o, 6, { at: NOW + 60, answers: [] });
+      expect(r6.ok && [r6.value.inReplyTo, r6.value.offRecord], 'and the notice turn after it follows it on the record').toEqual([null, false]);
+    });
+
+    it('the previous reply is the session\'s own: another session\'s off-the-record reply leaves this one\'s first reply on the record (review 4237 F1)', () => {
+      const o = open(dirIn());
+      const theirs = message(o, { sessionId: 'lane-b-overlord', offRecord: true });
+      const r1 = recordReply(o, 1, { at: NOW + 10, sessionId: 'lane-b-overlord', answers: [theirs] });
+      expect(r1.ok && r1.value.offRecord).toBe(true);
+      const r2 = recordReply(o, 2, { at: NOW + 20, answers: [] });
+      expect(r2.ok && [r2.value.inReplyTo, r2.value.offRecord], 'no earlier reply of this session: on the record, no link').toEqual([null, false]);
     });
 
     it('a cut list makes the reply off the record (condition 5)', () => {
