@@ -7,6 +7,9 @@ import { expect } from 'vitest';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ActAnswer } from '../../shared/overlordActs.js';
+import type { ActRowLookup, OverlordActKind, RungCellWord } from '../../shared/overlord.js';
+import * as mayAct from '../src/coord/overlordMayAct.js';
+import type { MayActAllow } from '../src/coord/overlordMayAct.js';
 import type { LadderLatchCause } from '../../shared/overlord-ladder.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
@@ -28,7 +31,10 @@ type Facts = Parameters<M['actWriteVerdict']>[0];
 const holder = (id: number): ActAnswer => ({ id, kind: 'relay', state: 'done', outcome: null, naturalKey: 'k', targets: [], requestId: null });
 const PASS = { pass: true } as const;
 const facts = (m: M, over: Partial<Facts> = {}): Facts => ({
-  inTransaction: true, state: 'done', natural: m.actNaturalKey('relay', { kind: 'request', id: 7, revision: 2 }), fault: null,
+  inTransaction: true,
+  allow: { kind: 'fresh', act: 'relay', effect: null, programme: 3, incarnation: 2, naturalKey: '["relay","request",7,2]', cell: 'allow', generation: 5 },
+  asked: { act: 'relay', effect: null, programme: { slug: 'prog-a', id: 3, incarnation: 2 }, cell: 'allow', generation: 5, widens: null },
+  state: 'done', natural: m.actNaturalKey('relay', { kind: 'request', id: 7, revision: 2 }), fault: null,
   opKeyHolder: null, naturalKeyHolder: null, ceiling: PASS, ...over,
 });
 const errorOf = (v: ReturnType<M['actWriteVerdict']>): string => (v.ok ? 'ok' : v.error);
@@ -197,6 +203,32 @@ export function writeCountGroupsCases(m: M): Record<string, SuiteCase> {
   };
 }
 
+// ------------------------------------------------------------------------------------------------ an allow the decider minted
+
+/** What a test asks the decider to allow (act rows A, part three). */
+export interface AllowAsk {
+  readonly act: OverlordActKind; readonly effect?: OverlordActKind | null;
+  readonly programme?: { readonly id: number; readonly incarnation: number } | null;
+  readonly cell?: Exclude<RungCellWord, 'refuse'>; readonly naturalKey: string; readonly generation?: number;
+  /** A synthetic row lookup, for a carrier the catalogue's rows do not let carry (the decider's own test seam). */
+  readonly lookup?: ActRowLookup;
+}
+/** A real allow: the decider's own answer, so its registry knows it. Every cover's fact is clear (the operator's strength, a
+ *  separate user, a live command for this proposal, an operator request that names the target, the effect's ceiling passing and
+ *  the arming live), so any row the catalogue lets the act take allows; it throws when the decider refuses. */
+export function allowFor(d: typeof import('../src/coord/overlordMayAct.js'), a: AllowAsk): MayActAllow {
+  const programme = a.programme === undefined ? null : a.programme;
+  const r = d.overlordMayAct(a.act, a.effect ?? null, { programme, startedBy: programme === null ? null : 'operator' }, [], {
+    caller: 'operator', isolation: { kind: 'measured', word: 'separate-user', cause: 'other-user' },
+    command: { id: 31, live: true, forThisProposal: true, targetsMoved: false },
+    request: { kind: 'bound', id: 11, origin: 'operator', namesTarget: true }, statedEntry: { kind: 'none' },
+    answer: { kind: 'not-an-answer' }, grantFacts: null, effectCeiling: { pass: true }, cell: a.cell ?? 'allow', armedLive: true,
+    naturalKey: a.naturalKey, generation: a.generation ?? 2,
+  }, 1, a.lookup);
+  if (r.kind !== 'allowed') throw new Error(`the decider did not allow ${a.act}: ${r.kind} ${r.evidence.step} ${r.evidence.read}`);
+  return r.allow;
+}
+
 // ------------------------------------------------------------------------------------------- the store's two applies (review 4205)
 
 export type ActsStoreModule = typeof import('../src/coord/overlordActsStore.js');
@@ -207,8 +239,9 @@ const actLines = (db: DatabaseSync): { state: string; actor: string; actorKind: 
   db.prepare("SELECT state, actor, actorKind FROM overlord_sequence WHERE kind = 'act' ORDER BY seq").all() as never;
 let applySeed = 0;
 const applyInput = (actor: RecordedActor, id: number, state: 'pending' | 'done'): ActWrite => ({
-  allow: { act: 'relay', effect: null, programme: 'prog-a', incarnation: null, naturalKey: '', cell: 'allow', generationId: 2 },
-  kind: 'relay', state, target: { kind: 'request', id, revision: 0 }, targets: [{ kind: 'request', id: String(id), revision: 0 }],
+  allow: allowFor(mayAct, { act: 'relay', programme: { id: 3, incarnation: 2 }, naturalKey: `["relay","request",${id},0]` }),
+  kind: 'relay', effect: null, programme: { slug: 'prog-a', id: 3, incarnation: 2 }, cell: 'allow',
+  state, target: { kind: 'request', id, revision: 0 }, targets: [{ kind: 'request', id: String(id), revision: 0 }],
   requestId: id, widens: null, opens: null, summary: 'route it', why: 'its owner', authority: 'own', actor,
   identityStrength: 'attributed', isolation: 'shared-user', fence: { term: 1, generationId: 2, model: null, lane: null },
   op: { key: (++applySeed).toString(16).padStart(32, 'a'), door: 'relay', callSha256: 'c'.repeat(64), sessionId: 'overlord-a' },
@@ -314,6 +347,85 @@ export function actApplyCases(m: ActsStoreModule): Record<string, SuiteCase> {
         expect(actLines(db)).toHaveLength(1);
       } finally { db.close(); }
     },
+  };
+}
+
+// -------------------------------------------------------------------------------------- the store's allow (act rows A, part three)
+
+/** The store's side of the allow (Task A6; F5, F1; brief items 2 to 4), over fixture databases: the decider's registry asked at
+ *  run time, a spent allow named, the spend's place (last, inside the apply, after the row), and the effect the row stores. The
+ *  verdict's own arms are `actAllowCases.ts`'s; these hold what the store reads and when it spends. */
+export function actAllowStoreCases(m: ActsStoreModule): Record<string, SuiteCase> {
+  const rows = (db: DatabaseSync): number => (db.prepare('SELECT count(*) AS n FROM overlord_acts').get() as { n: number }).n;
+  /** A double that refuses while `refusal` is set, else appends and runs the apply as the act journal will. */
+  const gate = (): ActJournalPort & { refusal: ReturnType<ActJournalPort['appendInTx']> | null; appends: number } => {
+    const d = {
+      refusal: null as ReturnType<ActJournalPort['appendInTx']> | null, appends: 0,
+      appendInTx(_db: DatabaseSync, records: readonly unknown[], apply: () => void) {
+        if (d.refusal !== null) return d.refusal;
+        d.appends += records.length;
+        try { apply(); } catch (e) { return { ok: false as const, error: 'journal-append' as const, detail: e instanceof Error ? e.message : String(e) }; }
+        return { ok: true as const, sequence: d.appends };
+      },
+    };
+    return d;
+  };
+  const lane = serverActorOf('lane-a');
+  const run = (body: (db: DatabaseSync) => void) => (): void => { const db = storeDb(); try { body(db); } finally { db.close(); } };
+  return {
+    'an allow the decider did not mint is allow-forged, whatever its shape, and nothing is appended': run((db) => {
+      const j = gate();
+      const w = applyInput(lane, 7, 'done');
+      const { allow } = w;
+      for (const copy of [{ ...allow }, Object.assign({}, allow), Object.freeze({ ...allow }), structuredClone(allow)]) {
+        expect(tx(db, () => m.writeActInTx(db, j, { ...w, allow: copy as never }, STORE_AT))).toMatchObject({ ok: false, error: 'allow-forged' });
+      }
+      expect(j.appends).toBe(0);
+      expect(rows(db)).toBe(0);
+    }),
+    'one allow writes once: its second use is allow-spent, not allow-forged, and nothing of it is appended': run((db) => {
+      const j = gate();
+      const w = applyInput(lane, 7, 'done');
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT)).ok).toBe(true);
+      expect(tx(db, () => m.writeActInTx(db, j, { ...w, target: { kind: 'request', id: 8, revision: 0 } }, STORE_AT)))
+        .toEqual({ ok: false, error: 'allow-spent', detail: 'spent by an earlier write' });
+      expect(j.appends).toBe(1);
+      expect(rows(db)).toBe(1);
+    }),
+    'a journal that refuses leaves the allow unspent: the same write then passes': run((db) => {
+      const j = gate();
+      const w = applyInput(lane, 7, 'done');
+      j.refusal = { ok: false, error: 'authority-rolled-back', detail: 'the epoch fell' };
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: false, error: 'authority-rolled-back' });
+      j.refusal = null;
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: true, act: { id: 1 } });
+    }),
+    'an insert that fails after the append leaves the allow unspent: the same write then passes': run((db) => {
+      const j = gate();
+      const w = applyInput(lane, 7, 'done');
+      db.exec("CREATE TRIGGER acts_fail BEFORE INSERT ON overlord_acts BEGIN SELECT RAISE(ABORT, 'disk full'); END;");
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: false, error: 'journal-append' });
+      db.exec('DROP TRIGGER acts_fail');
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: true, act: { id: 1 } });
+    }),
+    'a transaction rolled back after an ok write keeps the spend and loses the row: never two rows from one allow': run((db) => {
+      const j = gate();
+      const w = applyInput(lane, 7, 'done');
+      expect(() => tx(db, () => { expect(m.writeActInTx(db, j, w, STORE_AT).ok).toBe(true); throw new Error('the door failed after'); }))
+        .toThrow('the door failed after');
+      expect(rows(db)).toBe(0);
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: false, error: 'allow-spent' });
+      expect(tx(db, () => m.writeActInTx(db, j, applyInput(lane, 7, 'done'), STORE_AT))).toMatchObject({ ok: true, act: { id: 1 } });
+    }),
+    "the row stores the allow's effect, and a widening relay counts in the effect's group": run((db) => {
+      const j = gate();
+      const base = applyInput(lane, 7, 'done');
+      const allow = allowFor(mayAct, { act: 'relay', effect: 'widen-scope', programme: { id: 3, incarnation: 2 }, naturalKey: '["relay","request",7,0]' });
+      expect(tx(db, () => m.writeActInTx(db, j, { ...base, allow, effect: 'widen-scope', widens: { programme: 'prog-a' } }, STORE_AT)).ok).toBe(true);
+      expect(db.prepare('SELECT effect, programme, widens, widenedProgramme FROM overlord_acts').get())
+        .toEqual({ effect: 'widen-scope', programme: 'prog-a', widens: 1, widenedProgramme: 'prog-a' });
+      expect(m.actCountReader(db).count('o3-effect', 'prog-a', 0)).toEqual({ kind: 'counted', programme: 1, all: 1 });
+    }),
   };
 }
 

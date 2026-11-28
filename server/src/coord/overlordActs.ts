@@ -12,7 +12,9 @@
 // THE ID IS ONE DECIDER'S (slug `act-id-from-one-decider`). `nextActId` answers the next id from the table's highest and the act
 // journal's, never the table's own counter, so a refused or rolled-back write reserves nothing, and a restored floor is the
 // journal's highest (act journal B), as the request record's `nextRequestId` does.
-import { OVERLORD_ACT_KINDS, OVERLORD_ACT_KIND_LIST, actRow, type CeilingGroup, type OverlordActKind } from '../../../shared/overlord.js';
+import {
+  OVERLORD_ACT_KINDS, OVERLORD_ACT_KIND_LIST, actRow, type CeilingGroup, type OverlordActKind, type RungCellWord,
+} from '../../../shared/overlord.js';
 import {
   ACT_STATES, ACT_TARGET_KINDS, ACT_TARGET_REF_KINDS, ACT_MOVERS, actMoveAllowed, isActState,
   type ActAnswer, type ActMover, type ActState, type ActTarget, type ActTargetRef,
@@ -99,8 +101,8 @@ export function writeRecords(body: ActRecordBody, state: 'pending' | 'done', ope
 
 // ------------------------------------------------------------------------------------------------------------------- the write
 
-/** The writer's answers (the plan's `ActWritten`). The four allow words are DECLARED AND UNREACHABLE in this part (slug
- *  `allow-words-declared-unreachable`): the allow is a structural type here, and the may-act decider's part adds their arms. */
+/** The writer's answers (the plan's `ActWritten`). The four allow words are programming errors, never refusals a caller earns:
+ *  a door answers each 500 and logs it (§4.3). */
 const ACT_WRITE_REFUSAL_MAP = {
   'not-in-transaction': 'the write runs only inside the transaction that holds its row',
   'bad-row': 'a state no door enters, a target with no key, or a field out of shape',
@@ -108,19 +110,39 @@ const ACT_WRITE_REFUSAL_MAP = {
   'natural-key-taken': 'another act not settled refused holds this natural key',
   'act-ceiling': "the act's group, or its effect's, is at its ceiling",
   unmeasured: 'a key or a count the write needs could not be read',
-  'allow-forged': 'the allow was not minted by the decider (unreachable in this part)',
-  'allow-spent': 'the allow was used before (unreachable in this part)',
-  'allow-mismatch': "the allow's facts differ from the row (unreachable in this part)",
-  'cell-not-built': "the allow's cell writes a row this build lacks (unreachable in this part)",
+  'allow-forged': 'the allow was not minted by the may-act decider',
+  'allow-spent': 'the allow was spent by an earlier write',
+  'allow-mismatch': "the allow's facts differ from the write's",
+  'cell-not-built': "the allow's cell writes a row this build lacks",
   'authority-rolled-back': "the journal's port answered it",
   'authority-unmeasured': "the journal's port answered it",
   'journal-append': "the journal's port answered it",
 } as const;
 export type ActWriteRefusal = keyof typeof ACT_WRITE_REFUSAL_MAP;
 
+/** The allow as the store read it (act rows A, part three; F5): `forged` when the decider did not mint it (a literal, a copy of
+ *  any kind, another module instance's), `spent` when it was spent before, else `fresh` with the facts it binds. The three words
+ *  are the decider's three-way read (the coordinator's call 2084); the store reads them, and this module decides every answer
+ *  from them, so the read's source can change without touching a rule. */
+export type ActAllowRead =
+  | { readonly kind: 'forged' }
+  | { readonly kind: 'spent' }
+  | { readonly kind: 'fresh'; readonly act: string; readonly effect: string | null; readonly programme: number | null;
+      readonly incarnation: number | null; readonly naturalKey: string; readonly cell: string; readonly generation: number };
+/** What the write itself names, which the allow must equal (F5, F1): its act, the effect the caller asked for, its target
+ *  programme (the slug the row stores and counts by, and the row id and incarnation the allow binds, both null or both set; the
+ *  coordinator's call 2083), its rung cell, its generation and its widening. The natural key is `ActWriteFacts.natural`'s. */
+export interface ActAsked {
+  readonly act: string; readonly effect: string | null;
+  readonly programme: { readonly slug: string; readonly id: number | null; readonly incarnation: number | null } | null;
+  readonly cell: string; readonly generation: number; readonly widens: { readonly programme: string } | null;
+}
+
 /** What the write decides from: every fact read inside the transaction before any record. */
 export interface ActWriteFacts {
   readonly inTransaction: boolean;
+  readonly allow: ActAllowRead;
+  readonly asked: ActAsked;
   readonly state: string;
   readonly natural: ActNaturalKey | null;
   /** The store's shape check of the input: `null` when every field is in shape, else the field. */
@@ -131,20 +153,67 @@ export interface ActWriteFacts {
 }
 export type ActWriteVerdict =
   | { readonly ok: true }
-  | { readonly ok: false; readonly error: 'not-in-transaction' | 'bad-row' | 'unmeasured'; readonly detail: string }
+  | { readonly ok: false; readonly error: 'not-in-transaction' | 'bad-row' | 'unmeasured' | 'allow-forged' | 'allow-spent'
+      | 'allow-mismatch' | 'cell-not-built'; readonly detail: string }
   | { readonly ok: false; readonly error: 'op-key-taken' | 'natural-key-taken'; readonly detail: string; readonly holder: ActAnswer }
   | { readonly ok: false; readonly error: 'act-ceiling'; readonly detail: string; readonly group: CeilingGroup };
 
 const isUnmeasured = (h: ActWriteFacts['opKeyHolder']): h is { readonly unmeasured: string } => h !== null && 'unmeasured' in h;
 
-/** First match: the transaction; the row's shape (a state the door enters from nothing, a target with a key, the fields); the
- *  operation key (a holder is the replay, so it is read before the natural key it also holds); the natural key; then the
- *  ceilings of the act's group and the effect's (an `unavailable` count is `unmeasured`, never a pass). */
+// ---------------------------------------------------------------------------------------------------------------- the allow
+
+/** What an allow's cell writes (F4): `allow` the act row as asked; `armed` the act row with the allow's mode, shadow or live;
+ *  `proposal` a proposal row in the act's place; `by-grant` the act row with the grant's authority. Only `allow` is built in W2:
+ *  the other three answer `cell-not-built` and write nothing until W3 ships their tables and doors, so no act row is ever
+ *  written under a `proposal` allow. */
+export const ALLOW_CELL_WRITES = {
+  allow: { writes: 'the act row as asked', built: true },
+  armed: { writes: "the act row with the allow's mode, shadow or live", built: false },
+  proposal: { writes: "a proposal row in the act's place", built: false },
+  'by-grant': { writes: "the act row with the grant's authority", built: false },
+} as const satisfies Readonly<Record<Exclude<RungCellWord, 'refuse'>, { readonly writes: string; readonly built: boolean }>>;
+
+/** The effect whose allow widens a programme's scope (F1): the write names the widening exactly then. */
+const WIDENING: OverlordActKind = 'widen-scope';
+
+/** The first of the allow's facts that differs from the write's (F5, F1), in a fixed order, or `null`. Each compares with `===`,
+ *  so a value of another type is a difference, never a match. */
+function allowMismatch(a: Extract<ActAllowRead, { kind: 'fresh' }>, w: ActAsked, naturalKey: string): string | null {
+  if (a.act !== w.act) return 'act';
+  if (a.effect !== w.effect) return 'effect';
+  if (a.programme !== (w.programme === null ? null : w.programme.id)) return 'programme';
+  if (a.incarnation !== (w.programme === null ? null : w.programme.incarnation)) return 'incarnation';
+  if (a.naturalKey !== naturalKey) return 'natural key';
+  if (a.cell !== w.cell) return 'cell';
+  if (a.generation !== w.generation) return 'generation';
+  const widening = a.effect === WIDENING;
+  if (widening !== (w.widens !== null)) return 'widens';
+  if (w.widens !== null && (w.programme === null || w.widens.programme !== w.programme.slug)) return 'widens';
+  return null;
+}
+/** Whether a cell's row is built, read in the positive form: a word outside the table is not. */
+const cellBuilt = (cell: string): boolean =>
+  Object.hasOwn(ALLOW_CELL_WRITES, cell) && ALLOW_CELL_WRITES[cell as keyof typeof ALLOW_CELL_WRITES].built === true;
+
+/** First match: the transaction; the allow (one the decider did not mint, then one already spent: a programming error either
+ *  way, decided before anything else is read); the row's shape (a state the door enters from nothing, a target with a key, the
+ *  fields, a programme whose id and incarnation are both null or both set); the allow against the write; the allow's cell; the operation key (a holder is the replay, so it is read before the
+ *  natural key it also holds); the natural key; then the ceilings of the act's group and the effect's (an `unavailable` count is
+ *  `unmeasured`, never a pass). */
 export function actWriteVerdict(f: ActWriteFacts): ActWriteVerdict {
   if (!f.inTransaction) return { ok: false, error: 'not-in-transaction', detail: 'an act is written only inside the transaction that holds its row' };
+  if (f.allow.kind !== 'fresh') {
+    return f.allow.kind === 'spent' ? { ok: false, error: 'allow-spent', detail: 'spent by an earlier write' }
+      : { ok: false, error: 'allow-forged', detail: 'not minted by the may-act decider' };
+  }
   if (!isActState(f.state) || !actMoveAllowed(null, f.state, 'door')) return { ok: false, error: 'bad-row', detail: `state ${f.state}` };
   if (f.natural === null) return { ok: false, error: 'bad-row', detail: 'target' };
   if (f.fault !== null) return { ok: false, error: 'bad-row', detail: f.fault };
+  const p = f.asked.programme;
+  if (p !== null && (p.id === null) !== (p.incarnation === null)) return { ok: false, error: 'bad-row', detail: 'programme' };
+  const differs = allowMismatch(f.allow, f.asked, f.natural.key);
+  if (differs !== null) return { ok: false, error: 'allow-mismatch', detail: differs };
+  if (!cellBuilt(f.allow.cell)) return { ok: false, error: 'cell-not-built', detail: `cell ${f.allow.cell}` };
   if (isUnmeasured(f.opKeyHolder)) return { ok: false, error: 'unmeasured', detail: `operation key: ${f.opKeyHolder.unmeasured}` };
   if (f.opKeyHolder !== null) return { ok: false, error: 'op-key-taken', detail: `act ${f.opKeyHolder.id}`, holder: f.opKeyHolder };
   if (isUnmeasured(f.naturalKeyHolder)) return { ok: false, error: 'unmeasured', detail: `natural key: ${f.naturalKeyHolder.unmeasured}` };
