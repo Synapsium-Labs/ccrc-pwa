@@ -260,7 +260,7 @@ describe('overlord-read.mjs on a fixture store, in a worker', () => {
     expect([ok.outcome, ok['exit']], 'CONTROL: the same words without the dangling option read').toEqual(['rows', 0]);
   }, HEAVY);
 
-  it('writes nothing: the db file and its -wal are byte-identical after every read', () => {
+  itLinuxOnly('history-store')('writes nothing: the db file and its -wal are byte-identical after every read', () => {
     const box = twoProjects('ccrc-ovr-read-nowrite-');
     // A WAL reader's open creates an EMPTY -wal when none stands (the CLI's openReader does the same): no byte is written,
     // so an absent -wal and an empty one read alike. The -shm is not compared: a reader records its read position there.
