@@ -56,11 +56,15 @@ host) is not equal to its serialisation, so it shows the host it opens. An image
 the words it draws (its alt text, or its address when the alt is empty). A console path, a Docs reader path and an item
 reference stay in the console and show none. No list of look-alike spellings is judged: words can say anything ("Approve in
 the console"), so every such link shows its host. A host that repeats what the words already say (a mixed-case host, a
-default port written out, an address in bold) is never a defect. The item's own anchor and image decide it
+default port written out, an address in bold) is never a defect. Two more draw a host that adds nothing, and are left so
+(the safe direction): padded words (`[ https://example.com/x ](https://example.com/x)`, whose drawn text keeps its spaces;
+review 4236 U5), and an image inside a link whose alt is the link's own address (the anchor holds an image, not a run of
+text; review 4251 F3). The item's own anchor and image decide it
 (`drawsItsOwnAddress` and `WithHost`, `markdown.tsx`), from the children and the href they are about to draw, so the decision
 and the drawing cannot disagree; the link step carries no mark for it. The transcript and the Docs reader do not run it, and
-the summary projection never carries the host. As a consequence of the rule, the recommended option's accessible description
-(its why) carries a worded outside link's host; its name, order and act are unchanged (U6). The policy also refuses an
+the summary projection never carries the host. Until wave 200 the choices' accessible description was the recommendation's
+drawn why, so it carried a worded outside link's host (review 4236 U6; name, order and act unchanged); since wave 200 it is
+the why's plain words, the summary projection's, so it carries no host and no copy bar (F7). The policy also refuses an
 address with a userinfo part (`https://github.com@evil.example/`), which reads as one host and opens another (F9).
 
 ### Old prose (the guard)
@@ -164,10 +168,11 @@ title included (fix round 1, F4).
 `ccd/coordinator-skill/references/decision-procedure.md` gains one paragraph after "raise one item". It says:
 - item text is Markdown;
 - every command goes alone in a fenced block;
-- a path or name in a sentence takes inline code, except a document the operator is to open: its repository path stays
-  bare, outside backticks, so the console links it to the Docs reader (the item's link step never links inside code);
+- a path or name in a sentence takes inline code, except what the console links, which stays bare, outside backticks: a
+  document the operator is to open (its repository path, opened in the Docs reader), a console path, an https address and
+  an item reference (the item's link step never links inside code; wave 200, review 4198 F2);
 - a How step is one act;
-- a title and an option take inline marks only;
+- a title and an option take inline marks only, and each is at most 140 characters, marks included (wave 200, F3);
 - emphasis uses asterisks, never underscores.
 
 No clause is edited.
@@ -258,26 +263,71 @@ words. No after picture holds an outside link, so none was re-taken.
 
 ## Fix round 3 (review 4236)
 
-One finding and its question (F-A, R-A), as the coordinator ruled them, and three small items. Each case was red first.
+One finding and its question (F-A, R-A), as the coordinator ruled them, and three small items. Each new behaviour has a case
+that was red first; some cases (the address as plain words, the origin-only ones, the alt less a character) were green
+before and stand as guards and for the mutants.
 
 | finding | the fix | the case, and what was red |
 |---|---|---|
-| F-A the exemption was decided on words the page does not draw (an empty-alt image inside a worded link) | the host is decided in the item's anchor and image on what they draw (see Links); the link step's self mark is gone, so `hastLinkRuns.ts` is round 1's again | `item-view.test.tsx` "fix round 3: …": the reviewer's probe, the address inside code and inside bold (host), the address as plain words and an origin-only address with and without its slash (none), an empty-alt image standing alone (none), an image whose alt is its address less a character (host) |
+| F-A the exemption was decided on words the page does not draw (an empty-alt image inside a worded link) | the host is decided in the item's anchor and image on what they draw (see Links); the link step's self mark is gone, so `hastLinkRuns.ts` is round 1's again | `item-view.test.tsx` "fix round 3: …": the reviewer's probe, the address inside code and inside bold (host), the address as plain words and an origin-only address without its slash, written and bare (none), an empty-alt image standing alone (none), an image whose alt is its address less a character (host) |
 | R-A an address was judged as written | ruled "as resolved": it is compared with the parser's serialisation | the reviewer's backslash-before-an-at-sign probe, bare and as its own words; a mixed-case host and a written default port (the repeated host, intended) |
 | the property | one case reads the drawn page, not the link step, over the F1 corpus and these spellings: every outside anchor holds one text node equal to its href (or that less an origin's slash) or is followed by its host; the count is exact now (U4) | red before; mutants, each red by name: condition 1 dropped (4 cases), condition 2 loosened to as written (5), the slash arm widened to any suffix (2) |
 | U1 | the F9 case adds a password alone before the host, as a written link's address (a bare one is read as a mail address first and never reaches the policy) | red with the check narrowed to the user name |
 | U2 | a one-step list is left as written | "fix round 3, U2": red before, and with the length check removed |
 | U3 | two listed differences more in the parity case: an accepted image with an empty alt, and unequal emphasis runs | both sides pinned |
 
+## Wave 200: the carried findings
+
+Desktop polish wave 200 closes what the five reviews of waves 186 and 199 carried (4251, 4236, 4219, 4189, 4198). Nothing in
+it is a new feature: tests and words, two small cures in the item's renderer (F7, F8), the summary projection's block rules
+(A6), and the guidance paragraph. The transcript and the Docs reader do not change: `markdown.tsx` is not edited, and the
+guard (`remarkItemGuard.ts`) and the hidden description run in the item profile and the item page only.
+
+| finding | what was done | the case, and what was red |
+|---|---|---|
+| 4251 F1 the slash arm's limits had no case | three image rows, each a trailing slash after a path, a query or a fragment, each drawing the host | `item-view.test.tsx` "fix round 3: an image whose alt is its address less a trailing slash after …": the slash arm for any trailing slash reds all three and the property; without its search and hash limits, the query and fragment rows and the property |
+| 4251 F2 the backslash case never reached the accepted arm | measured: a written destination reaches the link step percent-encoded (`%5C`), so a backslash before an at sign is userinfo and refused, escaped or not, and the words are linked by the splitter; elsewhere in a path an escaped backslash reaches the accepted arm and draws as the address it opens | the two backslash-before-an-at-sign rows renamed for what they reach; a row with an escaped backslash in a path (no host) |
+| 4251 F3 an image in its own link, several text nodes | an image inside a link whose alt is the link's address draws its host (one that adds nothing); a link whose words the guard leaves as several text nodes draws its host | "an image inside a link whose alt is the link's own address": red with an image read through as its alt; "an anchor of several text nodes …": red with text runs joined |
+| 4236 the raw node inside an anchor (unmeasured) | measured: raw HTML in a link's words is drawn as its text, inside the anchor, and the host follows | "raw HTML inside a link's words is drawn as text inside the anchor, and its host follows" |
+| 4219 F7 the choices' description carried a copy bar | the radio group is described by a hidden element holding `itemPlainText` of the why; the drawn why keeps its Markdown and loses the id | `item-view.test.tsx` "the choices' description is the reasons as plain words …": red before (`bashCopy` in it), red with the raw why in the hidden element |
+| 4219 F8 a table cell's escaped pipe showed its backslash | the guard reads an escaped pipe in a table cell as the pipe the transcript draws; escapes are read in pairs, and any other escape in a cell stays as written (A2) | `item-markdown.test.tsx` "a table cell's escaped pipe draws as a pipe …": red before, red with the pipe kept, red with the cell flag dropped; the parity row agrees on both sides |
+| 4219 F10 the long path had no case with a splitter | a 2000-character text of three-byte characters (past the 4096-byte sync bound) parsed in the item profile, its links under the host rule | "the long path: …": red with the split off, with the chat profile, and with the host taken off the long path's anchor |
+| 4219 F11 two redundant footnote-call entries | removed; with no definition a call cannot resolve | the footnote case and its parity row stay red with the definition entry removed alone |
+| 4219 F12 the migration note's edge was not measured | a map item whose migration read fails draws the note; its left edge is the strip's and the item's | `item-reading.browser.test.ts` "F12 at 1280/1440/2000 …", both skins: red in Refined at all three widths with the note's wrapper out of the measure rule (Instrument keeps margin 0 by design) |
+| 4189 A5 the bounded case read wall-clock time | `itemPlainTextSteps` counts the scan's steps; the case asserts at most ten steps a character for the linear shapes, at most 410 for a run of link openers (each looks 400 characters ahead) and at most L·√(2L) for rising backtick runs; the header says so | `item-text.test.ts` "itemPlainText: bounded work": red on the glob and bound closers with the closer memo removed |
+| 4189 A6 marks in summaries | a summary drops a thematic break, a setext underline, a table's delimiter row and cell pipes (an escaped pipe is the pipe it holds), and a line-end backslash inside a paragraph (the line form keeps it); a link whose address is longer than the scan's 400-character bound stays as written, as the header says | `item-text.test.ts` "blocks the page draws as no words"; the four parity rows that listed these now agree, with more spellings; each rule's mutant reds its cases |
+| 4189 A10 a CRLF block copies its carriage returns | measured: the transcript's block copies the same bytes (`ccrc doctor\r\nccrc version`), so it is left as it is | "a CRLF block copies the same bytes from the item as from the transcript" |
+| 4189 F4 (R2) the tick lookup | ruled: nothing to build (below) | the existing pins |
+| 4198 F2, F3 the guidance | the paragraph says what the console links stays bare (a document path, a console path, an https address, an item reference), since a backtick stops the link, and that a title has an option's bound, marks included | `item-text-guidance.test.ts`: both sentences pinned, the bound read from `ITEM_TITLE_MAX`; red against main's paragraph |
+
+**The tick mail's lookup (review 4189 F4, ruled (b)).** The stale label and the duplicate-tick guard find an item's newest
+tick mail by the whole subject, and the subject holds the raw title cut to 80 characters (`itemMailSubject`). No build on
+main ever wrote another form: fix round 1 of wave 186 put the subject back to main's. A stored title has no writer after
+the raise: `operator_items.title` is set by the raise's insert alone, no move rewrites it and no migration rebuilds the table
+(measured in `server/src/coord` at wave 200). So the key holds. A later change to how the subject spells the title must
+re-key the lookup by the subject's head (`done: item <id>: `) in the same pull request. The pins are
+`item-text-surfaces.test.ts` "a tick mail queued with the raw-title subject is still found by both readers" and "the waiting
+read finds the tick mail of an item with a marked title …".
+
+**What a summary still shows as written:** a task item's brackets (a listed difference), a list's markers, and a link whose
+address is longer than the scan's bound. The parity case lists every remaining difference with both sides pinned.
+
+**The pictures (unmeasured until now).** No committed picture of the item screen holds an outside link: all 94 under
+`docs/design/2026-10-22-desktop-polish/item-view-reading/` were read at wave 200 (three by the worker, every one by a
+scout), and their item text holds plain words and inline code only; the one link drawn inside the item view is the band's
+programme link, which stays in the console. So the host rule changes no picture, and none was re-taken.
+
+**What was run.** Every new case against main's sources first (red), then a mutant per changed rule on a scratch clone
+(each red by case name, as the table says). The transcript, on its main-thread and worker paths, and the Docs reader were
+drawn over 14 texts of links, images, tables and code (each kind this wave touches, a CRLF fence and an indented block
+among them) at main and at this branch: the two outputs are byte for byte the same, and neither holds a host. Each suite
+alone through the supported runner: the 24 item, Markdown and transcript files under `pwa/test`, the pwa files that read a
+changed file as text and the pwa scanners, the server's surfaces, ledgers, skill and installer files, the tree scanners
+(the public-repo guard with one worker), and the browser files that draw the item view.
+
 ## Follow-ups (not this wave)
 
-- The coordinator's, from review 4219 (one ticket): F7 (the recommendation's why as a radio group's description carries a
-  copy block's bar words), F8 (a table cell's escaped pipe shows its backslash), F10 (the long-text path with a splitter is
-  untested), F11 (two footnote constructs are redundant), F12 (the migration note's edge is not measured). F13 is ruled not
-  this PR's.
-- The coordinator's, from review 4189: A5 (the bounded-time case counts wall time), A6 (tables, setext underlines and
-  the like still show marks in a summary), A10 (a CRLF block copies its `\r`), the other half of A3 (a link whose words
-  imitate a control), and keying the tick mail's lookup by its subject's head.
+- The other half of review 4189's A3 (a link whose words imitate a control).
 - A document path inside inline code that still links to the Docs reader. Today a writer must leave a document to open as a
   bare path, outside backticks; a later change could link a repository document path inside inline code too, and the
   guidance's exception would then go.
