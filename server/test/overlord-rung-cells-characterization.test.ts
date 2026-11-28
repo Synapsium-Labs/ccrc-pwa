@@ -44,6 +44,7 @@ const DOOR_ACTS: Readonly<Record<string, string | null>> = {
   'account-set': 'operator', ladder: 'operator', readiness: 'operator', chat: 'operator', 'chat-earlier': 'operator',
   invariants: 'operator', rung: 'operator', pause: 'operator',
   'latch-clear': 'operator', witness: 'operator', 'restore-read': 'operator', 'restore-confirm': 'operator',
+  'act-seen': 'operator',
   'portfolio-rank': 'operator', 'goals-ratify': 'operator', 'private-names-read': 'operator', 'private-names-write': 'operator',
   card: 'read', 'card-record': 'read', 'notes-write': 'write-note', 'notes-read': 'read', handover: 'write-note',
   'probe-read': 'read', 'probe-answer': 'write-note', 'link-team': 'link-team', inbox: 'read', messages: 'read',

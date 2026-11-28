@@ -17,6 +17,7 @@ import type { GoalsVersion, GoalsView, ItemAct, ItemActor, WrittenSource } from 
 import { ABANDON_REFUSED_PREFIX, ABANDON_REQUESTED_PREFIX } from '../../../shared/ledgers.js';
 import * as ledgers from './ledgersStore.js';
 import * as calls from './coordCallsStore.js';
+import { answerActsIn } from './overlordActsStore.js';
 import * as advisor from './advisorStore.js';
 import type { CoordinatorAdvisorSetting } from '../../../shared/coordinatorAdvisor.js';
 import type { CallRow, NewCall } from './coordCalls.js';
@@ -12012,6 +12013,9 @@ export class CoordStore {
   bigCallsFor(program: string | null, limit: number): CallRow[] { return calls.bigCallsFor(this.db, program, limit); }
   bigCallsIn(fromMs: number, toMs: number): CallRow[] { return calls.bigCallsIn(this.db, fromMs, toMs); }
   callsForOperator(now: number): { open: CallRow[]; cleared: CallRow[] } { return calls.callsForOperator(this.db, now); }
+  bigCalls(): CallRow[] { return calls.bigCalls(this.db); }
+  /** The Overlord's answers made in `[from, to)` (Overlord W2 act reads, `callsFor.ts`), through the act rows' one SQL owner. */
+  answerActsIn(from: number, to: number): ReturnType<typeof answerActsIn> { return answerActsIn(this.db, from, to); }
   liveBlocksOf(madeBy: string, now: number): CallRow[] { return calls.liveBlocksOf(this.db, madeBy, now); }
   blockClaimants(now: number): string[] { return calls.blockClaimants(this.db, now); }
   blocksToWake(madeBy: string, now: number): CallRow[] { return calls.blocksToWake(this.db, madeBy, now); }

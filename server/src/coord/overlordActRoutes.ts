@@ -20,20 +20,27 @@
 // that cannot be read answers 502 `unmeasured`, never "not this programme".
 //
 // The handlers decide nothing: every rule is a decider's (`overlordActViews.ts`), every read a store's.
-import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { shapeProgramSlug } from '../../../shared/api.js';
 import { ACT_READ_LIMIT, ACT_READ_WINDOW_MS } from '../../../shared/overlordActs.js';
 import type { AccountGate } from '../accounts/gate.js';
 import type { GateDecision } from '../auth/gate.js';
 import { refuseRoute } from '../refuse.js';
-import { actReadArm, actReadProjection, actViewOf } from './overlordActViews.js';
-import { actRowById, actsForProgramme, markActSeen } from './overlordActsStore.js';
-import { requestIdsOwnedBy } from './overlordRequestStore.js';
+import { actReadArm, actReadProjection, actViewOf, type ActRow } from './overlordActViews.js';
 import { MAIL_TOKEN_HEADER, checkMailToken, type BoxTokenHolder } from './token.js';
 
 /** The capability word both doors wait for (§11.4). */
 export const ACT_ROUTE_WORD = 'overlord-route-v1';
+
+/** A read that could not be made answers why, never an empty value. */
+type Read<T> = { readonly kind: 'measured'; readonly value: T } | { readonly kind: 'unmeasured'; readonly why: string };
+/** The doors' store, declared here by its consumer and met by `overlordActsStore.ts#actDoorsStoreOf`, so the doors hold no
+ *  database handle. `programmeActs` includes the programme's requests' acts, through the request store's own reader. */
+export interface ActDoorsStore {
+  programmeActs(slug: string, since: number, limit: number): Read<readonly ActRow[]>;
+  seen(id: number, at: number): Read<'seen' | 'already' | 'unknown'>;
+  row(id: number): Read<ActRow | 'absent'>;
+}
 
 export interface OverlordActRouteDeps {
   /** The account gate, for Seen (`cap: null`, no step-up). */
@@ -46,8 +53,8 @@ export interface OverlordActRouteDeps {
   readonly mailToken: () => string | BoxTokenHolder | null;
   /** `SERVER_CAPS`, read at the call. */
   readonly serverWords: () => readonly string[];
-  /** The coordination database, absent on a server with no store (a test server, a script). */
-  readonly db: () => DatabaseSync | undefined;
+  /** The doors' store, absent on a server with no coordination store (a test server, a script). */
+  readonly store: () => ActDoorsStore | undefined;
   readonly now: () => number;
   /** Told after a Seen moved a row: "Calls made for you" may change. */
   readonly changed: () => void;
@@ -79,11 +86,9 @@ export function registerOverlordActRoutes(app: FastifyInstance, deps: OverlordAc
     if (!capable(reply)) return reply;
     const slug = slugOf((req.query as { programme?: unknown }).programme);
     if (slug === null) return refuseRoute(reply, 'bad-request', { detail: 'programme must be a programme slug' });
-    const db = deps.db();
-    if (db === undefined) return refuseRoute(reply, 'not-configured', { detail: NOT_CONFIGURED });
-    const owned = requestIdsOwnedBy(db, slug);
-    if (owned.kind === 'unmeasured') return refuseRoute(reply, 'unmeasured', { detail: `the requests' owners could not be read: ${owned.why}` });
-    const acts = actsForProgramme(db, slug, owned.ids, deps.now() - ACT_READ_WINDOW_MS, ACT_READ_LIMIT);
+    const store = deps.store();
+    if (store === undefined) return refuseRoute(reply, 'not-configured', { detail: NOT_CONFIGURED });
+    const acts = store.programmeActs(slug, deps.now() - ACT_READ_WINDOW_MS, ACT_READ_LIMIT);
     if (acts.kind === 'unmeasured') return refuseRoute(reply, 'unmeasured', { detail: `the acts could not be read: ${acts.why}` });
     return arm === 'coordinator'
       ? reply.code(200).send({ ok: true, acts: acts.value.map(actReadProjection) })
@@ -95,13 +100,13 @@ export function registerOverlordActRoutes(app: FastifyInstance, deps: OverlordAc
     if (!capable(reply)) return reply;
     const id = idOf((req.params as { id?: unknown }).id);
     if (id === null) return refuseRoute(reply, 'bad-request', { detail: 'the act id must be a positive integer' });
-    const db = deps.db();
-    if (db === undefined) return refuseRoute(reply, 'not-configured', { detail: NOT_CONFIGURED });
-    const seen = markActSeen(db, id, deps.now());
+    const store = deps.store();
+    if (store === undefined) return refuseRoute(reply, 'not-configured', { detail: NOT_CONFIGURED });
+    const seen = store.seen(id, deps.now());
     if (seen.kind === 'unmeasured') return refuseRoute(reply, 'unmeasured', { detail: `the act could not be marked: ${seen.why}` });
     if (seen.value === 'unknown') return refuseRoute(reply, 'unknown-act', { detail: `no act ${id}` });
     if (seen.value === 'seen') deps.changed();
-    const row = actRowById(db, id);
+    const row = store.row(id);
     return row.kind === 'unmeasured' || row.value === 'absent'
       ? refuseRoute(reply, 'unmeasured', { detail: `act ${id} could not be read back` })
       : reply.code(200).send({ ok: true, act: actViewOf(row.value) });

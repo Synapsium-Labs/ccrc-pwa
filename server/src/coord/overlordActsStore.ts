@@ -26,6 +26,7 @@ import {
   type ActAnswer, type ActMover, type ActOutcome, type ActTarget, type ActTargetRef,
 } from '../../../shared/overlordActs.js';
 import { ANSWER_ACT_KINDS, type ActRow } from './overlordActViews.js';
+import { requestIdsOwnedBy } from './overlordRequestStore.js';
 import type { CallerStrength } from '../../../shared/overlord-identity.js';
 import { isRecordedActor } from '../auth/attributionIdentity.js';
 import type { RecordedActor } from '../auth/callerIdentity.js';
@@ -459,4 +460,19 @@ export function answerActsIn(db: DatabaseSync, from: number, to: number): ActRea
 export function answerActsForRun(db: DatabaseSync, runId: number): ActRead<readonly ActRow[]> {
   return read(() => (db.prepare(`SELECT ${ACT_ROW_COLS} FROM overlord_acts WHERE kind IN (SELECT value FROM json_each(?)) `
     + `AND ${TARGET_NAMES('run')} ORDER BY at, id`).all(ANSWER_KINDS_JSON, JSON.stringify([String(runId)])) as Record<string, unknown>[]).map(actRowOf));
+}
+
+/** The act doors' store over the open database (`overlordActRoutes.ts` declares its port; `server.ts` composes this), so the
+ *  doors hold no handle: a programme's acts with its requests' acts (the request store's own reader, `requestIdsOwnedBy`; an
+ *  owner that cannot be read answers why), Seen, and one row. */
+export function actDoorsStoreOf(db: DatabaseSync) {
+  return {
+    programmeActs(slug: string, since: number, limit: number): ActRead<readonly ActRow[]> {
+      const owned = requestIdsOwnedBy(db, slug);
+      if (owned.kind === 'unmeasured') return { kind: 'unmeasured', why: `the requests' owners could not be read: ${owned.why}` };
+      return actsForProgramme(db, slug, owned.ids, since, limit);
+    },
+    seen: (id: number, at: number): ActRead<'seen' | 'already' | 'unknown'> => markActSeen(db, id, at),
+    row: (id: number): ActRead<ActRow | 'absent'> => actRowById(db, id),
+  };
 }

@@ -46,8 +46,6 @@ import { TERMINAL_RUN_STATES } from '../../../shared/api.js';
 import { endRequestEndedMail, itemMailSubject, tickMail } from './ledgersMail.js';
 import { callViewOf } from './coordCalls.js';
 import { actsInOf, callsFor, operatorActsSince } from './callsFor.js';
-import { bigCalls } from './coordCallsStore.js';
-import { answerActsIn } from './overlordActsStore.js';
 import { insertSystemMailTx } from './rundefsTx.js';
 import type { PlanStorePort } from './planStore.js';
 import type { PlanEndOutcome } from '../../../shared/plan.js';
@@ -180,8 +178,8 @@ export function waitingViewOf(
   const { open, cleared } = coord.itemsFor(null, now);
   // "Calls made for you" (Overlord W2 act reads, `callsFor.ts`): the coordinators' big calls and the Overlord's answers, decided
   // in one place, the answers in fields of their own.
-  const callLists = callsFor({ view: 'operator' }, bigCalls(coord.db),
-    actsInOf(answerActsIn(coord.db, operatorActsSince(now), Number.MAX_SAFE_INTEGER)), now);
+  const callLists = callsFor({ view: 'operator' }, coord.bigCalls(),
+    actsInOf(coord.answerActsIn(operatorActsSince(now), Number.MAX_SAFE_INTEGER)), now);
   const programmes = [...new Set([...open.map((i) => i.program), ...cleared.map((i) => i.program), ...coord.pinnedProgrammes()])].sort();
   // One read of every listed item's marks; a failed read gives each markable item `unmeasured` and never blocks the list.
   const marks = coord.answerMarksOf('item', [...open, ...cleared].map((r) => r.id));

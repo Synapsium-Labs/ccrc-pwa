@@ -75,6 +75,7 @@ import { registerLedgerOperatorRoutes, waitingViewOf } from './coord/ledgersRout
 import { registerDecisionModelRoutes } from './coord/decisionModelRoutes.js';
 import { registerLabelCardRoutes } from './coord/labelCardRoutes.js';
 import { registerOverlordActRoutes } from './coord/overlordActRoutes.js';
+import { actDoorsStoreOf } from './coord/overlordActsStore.js';
 import { labelCardStoreOf } from './coord/labelQueueStore.js';
 import { registerNameListRoutes } from './operatorModel/nameListRoutes.js';
 import { promptTargetVerdict, type PromptTargetVerdict } from './operatorModel/messages.js';
@@ -3001,7 +3002,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
 
   registerNameListRoutes(app, { store: () => deps.operatorModel, ccrcDir: deps.cfg.ccrcDir, gate: accountGate, identity, time: deps.time, registerSecret: (l, v, o) => deps.masker?.ingestSecret(l, v, o) ?? 'unregistered' });
   registerOverlordActRoutes(app, { gate: accountGate, authEnabled: deps.cfg.authEnabled, sessionAuth, mailToken: () => deps.mailToken ?? null,
-    serverWords: () => SERVER_CAPS, db: () => deps.coord?.db, now: () => deps.time.clock.wall(), changed: () => { bus.emit('waiting'); } });
+    serverWords: () => SERVER_CAPS, store: () => (deps.coord ? actDoorsStoreOf(deps.coord.db) : undefined), now: () => deps.time.clock.wall(),
+    changed: () => { bus.emit('waiting'); } });
   registerLabelCardRoutes(app, { gate: accountGate, store: () => (deps.coord ? labelCardStoreOf(deps.coord.db) : undefined),
     messages: () => deps.operatorModel, mail: () => deps.coord, now: () => deps.time.clock.wall() });
   registerDecisionModelRoutes(app, {

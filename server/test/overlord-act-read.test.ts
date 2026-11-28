@@ -15,7 +15,7 @@ import { tx } from '../src/coord/tx.js';
 import { serverActorOf } from '../src/auth/attributionIdentity.js';
 import { hashLine } from '../src/auth/secret.js';
 import { refuseRoute } from '../src/refuse.js';
-import { writeActInTx, type ActJournalPort, type ActWrite } from '../src/coord/overlordActsStore.js';
+import { actDoorsStoreOf, writeActInTx, type ActJournalPort, type ActWrite } from '../src/coord/overlordActsStore.js';
 import { registerOverlordActRoutes, ACT_ROUTE_WORD, type OverlordActRouteDeps } from '../src/coord/overlordActRoutes.js';
 import { MAIL_TOKEN_HEADER } from '../src/coord/token.js';
 import { NO_SESSION, type GateDecision } from '../src/auth/gate.js';
@@ -85,7 +85,7 @@ async function door(over: Partial<OverlordActRouteDeps> = {}, words: readonly st
   apps.push(app);
   registerOverlordActRoutes(app, {
     gate: (req, reply, ask) => { gateCalls.n += 1; return passGate(req, reply, ask); }, authEnabled: false, sessionAuth: () => NO_SESSION,
-    mailToken: () => ID_GATE_TOKEN, serverWords: () => words, db: () => db, now: () => NOW, changed, ...over,
+    mailToken: () => ID_GATE_TOKEN, serverWords: () => words, store: () => actDoorsStoreOf(db), now: () => NOW, changed, ...over,
   });
   await app.ready();
   return { app, db, changed, gateCalls };
