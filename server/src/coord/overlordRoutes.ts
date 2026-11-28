@@ -48,6 +48,9 @@ import type { ActorRefused, AuthorityAppender, AuthorityRefused, RowUnreadable }
 import { ladderRead, ladderWire, NO_WITNESS_YET, type LadderConditionInputs, type NarrowingWitness } from './overlordLadderRead.js';
 import { isRung, isLadderCauseKey, type Rung } from '../../../shared/overlord-ladder.js';
 import type { ReadinessLane } from './overlordReadinessLane.js';
+import type { SpendUsageRead } from './portfolioStore.js';
+import { overlordSpendOf } from './spend.js';
+import type { ReadinessWithSpend } from '../../../shared/overlordSpend.js';
 import { INVARIANTS_READ_ROWS_MAX, invariantsReadAnswer, type FindingsRead, type InvariantPassFact } from './overlordSequenceDoor.js';
 import type { FindingMode, FindingTally } from './invariantFindingsStore.js';
 import type { SequenceRead } from './overlordSequenceStore.js';
@@ -122,6 +125,9 @@ export interface OverlordRouteDeps {
   readonly ladder?: { readonly coord: Pick<CoordStore, 'ladderRows' | 'ladderRungRead' | 'setRung' | 'clearLatch'>; readonly inputs: LadderConditionInputs; readonly witness?: NarrowingWitness; readonly serverCaps: readonly string[]; readonly journal?: AuthorityAppender };
   /** The readiness word's read (`ReadinessLane.read`, §6.4), called per request; null when no lane is wired (a test, a script). */
   readonly readiness?: () => ReturnType<ReadinessLane['read']> | null;
+  /** The usage sweep's reading of a session, for the Overlord's own spend beside the readiness word (home requests A, HQ9). Absent
+   *  (a test, a script): the readiness answer carries no `spend`, as an older server's does not. */
+  readonly liveSpend?: SpendUsageRead;
   /** The operator's read of the invariant monitor (sequence C): its mode and last pass, and the findings store's reads, each list
    *  asked for one row past the cut so a cut can be told. Absent (no monitor, no store, a test): the read answers 503. */
   readonly invariants?: {
@@ -702,7 +708,11 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
   app.get('/api/overlord/readiness', async (_req, reply) => {
     const read = deps.readiness?.() ?? null;
     if (read === null || !read.ok) return refuseRoute(reply, 'unavailable', { detail: 'the readiness word could not be read' });
-    return read.wire;
+    // The Overlord's own spend beside the word (home requests A, HQ9): additive, decided by `overlordSpendOf`, absent unwired.
+    if (deps.liveSpend === undefined) return read.wire;
+    const d = deps.coord.designationRead();
+    const answer: ReadinessWithSpend = { ...read.wire, spend: overlordSpendOf(d, d.kind === 'designated' ? deps.liveSpend(d.sessionId) : 'not-asked') };
+    return answer;
   });
 
   // The operator's read of the invariant monitor (sequence C; §10.4, question 18): session-gated, no box token, no step-up. Before
