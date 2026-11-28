@@ -84,6 +84,7 @@ import { REPLY_MUTANT_SETS } from './replySets.js';
 import { REQUEST_MUTANT_SETS } from './requestSets.js';
 import { REQUEST_ID_MUTANT_SETS } from './requestIdSets.js';
 import { ACT_ROWS_MUTANT_SETS } from './overlordActsSets.js';
+import { RELAY_MUTANT_SETS } from './relaySets.js';
 import { NEXT_STEP_MUTANT_SETS } from './nextStepSets.js';
 import { SPEND_MUTANT_SETS } from './spendSets.js';
 import { simulate } from './run.js';
@@ -335,6 +336,7 @@ const MUTANT_SETS: Record<string, MutantSet<never>> = {
   ...REQUEST_MUTANT_SETS,
   ...REQUEST_ID_MUTANT_SETS,
   ...ACT_ROWS_MUTANT_SETS,
+  ...RELAY_MUTANT_SETS,
   ...NEXT_STEP_MUTANT_SETS,
   ...SPEND_MUTANT_SETS,
 };

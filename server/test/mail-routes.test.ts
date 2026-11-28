@@ -93,6 +93,7 @@ import { isNextStepKebab } from '../src/coord/nextStep.js';
 import { isSpendKebab } from '../src/coord/spend.js';
 import { isActKebab } from '../src/coord/overlordActs.js';
 import { isShortlistKebab } from '../src/coord/requestShortlist.js';
+import { isRelayKebab } from '../src/coord/relay.js';
 import { isOverlapsKebab } from '../src/coord/overlaps.js';
 import { isDoneTestKebab } from '../src/coord/doneTests.js';
 import { isSequenceStampKebab } from '../src/coord/overlordSequenceStore.js';
@@ -1448,6 +1449,11 @@ describe('the rejection table is total, in both directions', () => {
         // unmeasured or partial, the reads' kinds and the shortlist's basis as literals. Each rides the shortlist's answer, never
         // a `refused` or `reject.code`. Admitted through the module's guard, derived from its maps, never NOT_CODES.
         || isShortlistKebab(tok)
+        // THE RELAY (Overlord W2, relay A): `coord/relay.ts` and `coord/relayBody.ts` name the relay verdict's refusal words
+        // and details and the body parsers' refusal words as literals. A word rides the verdict or a parser's `bad-request`
+        // detail, never a mail rejection or a run refusal. Admitted through `coord/relay.ts#isRelayKebab`, derived from that
+        // file's maps and `relayBody.ts`'s, never NOT_CODES.
+        || isRelayKebab(tok)
         // THE NEXT STEPS AND THE SPEND (Overlord W2, home requests A): `coord/nextStep.ts` and `coord/nextStepTap.ts` name the
         // steps, the none reasons and the tap's two refusal words as literals, and `coord/spend.ts` the Overlord's spend reasons.
         // A step or a reason rides an answer's `step` or `why`, a tap word its refusal, never a mail or run code. Admitted through
