@@ -65,8 +65,9 @@ export function enumerablePageStorage(): EnumerableStoragePort | null {
 export type PortWrite = { readonly kind: 'set'; readonly value: string } | { readonly kind: 'remove' };
 
 /** What the store holds under the key at the moment of a write: its `text`, `absent` for nothing stored, and `unreadable` when the
- *  read threw. Three words, so a rule never folds "the read threw" into "nothing stored" (the layout rule strips on the one and
- *  passes on the other). A tagged union rather than the `UNREADABLE` symbol, so a pure policy can name it with a type import. */
+ *  read threw. Three words, so the port keeps "the read threw" apart from "nothing stored" and a rule never has to guess (today the
+ *  reader's layout rule happens to answer the two alike, for every act). A tagged union rather than the `UNREADABLE` symbol, so a
+ *  pure policy can name it with a type import. */
 export type StoredRead =
   | { readonly kind: 'text'; readonly text: string }
   | { readonly kind: 'absent' }

@@ -47,8 +47,10 @@ import { readerLayoutHandle, setReaderLayoutHandle } from './readerLayoutHandle'
  *  `frame-ready` compares it with the turn in force), focus, the `reading` op, and, for the overlay, the document's title, how
  *  far it has been read, its reading time in minutes (absent when the library gave none) and the frame's own commands
  *  (`command('settings')`). `layout` is the layout the bridge was last ASKED to mount (X2 P5.1, I-1): the Layout row and its note read
- *  it, and so does `r`. `live` is the layout of the frame that stands (review 4233 F2): the mount's own, which moves only when a swap's
- *  frame is mounted. Reader mode is offered only when both allow it (`readerLayoutReadable`), both required. */
+ *  it, and so does `r`. `live` is the layout of the frame that stands (review 4233 F2): the mount's own, as the body last published it,
+ *  which is at the new frame's ready (its republish). Between a cached swap and that ready the context reads the asked-for layout
+ *  against the old `live`, so reader mode is withheld then, the safe side (review 4242 A1). Reader mode is offered only when both allow
+ *  it (`readerLayoutReadable`), both required. */
 export interface ReaderModeFrame {
   readonly ready: boolean;
   readonly layout: ReaderLayout;

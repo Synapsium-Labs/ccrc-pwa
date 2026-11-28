@@ -659,8 +659,11 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
         const f: ReaderModeFrame = {
           ready: true,
           // The layout the bridge was last asked to mount (I-1): the frame is on its way to it while a request loads, and the note and
-          // `r` read it. `live` is the layout of the frame that stands (the mount's own, which moves only when a swap's frame is
-          // mounted), which the offer reads with it (review 4233 F2): neither alone says that reader mode can read.
+          // `r` read it. `live` is the layout of the frame that stands (the mount's own), which the offer reads with it (review 4233
+          // F2): neither alone says that reader mode can read. The published `live` moves at the new frame's ready, whose republish
+          // reads the mount again; between a cached swap and that ready the context holds the asked-for layout against the old
+          // `live`, so reader mode is withheld then (the safe side), and nothing republishes for the swap itself until that ready
+          // (another request, a kept answer or an anchor that moves the asked-for layout republishes as always; review 4242 A1).
           layout: issued,
           live: m.layout ?? issued,
           planned: sentReading,

@@ -289,8 +289,10 @@ export function layoutAllowsReaderMode(layout: ReaderLayout, rule: ReaderLayoutR
 }
 
 /** Whether reader mode can read (review 4233 F2): BOTH the layout asked for (`requested`, which the bridge was last asked to mount, so a
- *  request still loading counts) and the layout of the frame that stands (`live`, the mount's own, which moves only when a swap's frame
- *  is mounted) allow it. Either alone leaves a hole: reader mode offered over the old frame while a swap into `default` loads (and
+ *  request still loading counts) and the layout of the frame that stands (`live`, the mount's own as the body last published it, which
+ *  moves at the new frame's ready: between a cached swap and that ready the asked-for layout is read against the old `live`, so reader
+ *  mode is withheld then, the safe side, review 4242 A1) allow it. Either alone leaves a hole: reader mode offered over the old frame
+ *  while a swap into `default` loads (and
  *  kept, if its texts do not), or over a frame that stands in another layout after a same-page anchor. The one decider of the offer
  *  (`readerModeDrawn`, so `readerModeOffered`) and of the frame's backstop, which asks it of the values it holds now. */
 export function readerLayoutReadable(i: { requested: ReaderLayout; live: ReaderLayout; rule: ReaderLayoutRule }): boolean {

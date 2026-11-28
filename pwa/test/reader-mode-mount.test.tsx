@@ -381,7 +381,14 @@ interface BodyRig {
  *  frame and its layout stay, and the caller is told (`onKept`); `pending` keeps each remount into another layout waiting, as a layout
  *  chunk still loading does (the live layout does not move and nobody is told). A request for the layout the mount carries is the
  *  bridge's same-layout arm in every rig: nothing is mounted, a request waiting is dropped, and the caller is told (`onKept`). */
-function bodyRig(o: { layout?: boolean; gate?: Promise<void>; keep?: boolean; pending?: boolean } = {}): BodyRig {
+function bodyRig(o: {
+  layout?: boolean; gate?: Promise<void>; keep?: boolean; pending?: boolean;
+  /** With `layout`: a holder whose `layout`, once set, is what the mount's live `layout` reads from then on; `null` leaves the mount's
+   *  own. Nothing republishes when it is set. It forces a state no real request reaches: the real mount's layout moves only in a
+   *  `remount`, which the body asks for after a republish that already names it, so a real entry over such a frame is refused by the
+   *  offer first. It exists to pin the reading backstop, defence in depth behind the offer (review 4242 F1). */
+  drift?: { layout: ReaderLayout | null };
+} = {}): BodyRig {
   const inputs: ReaderMountInput[] = [];
   const mounts: BodyMount[] = [];
   const log: string[] = [];
@@ -414,7 +421,7 @@ function bodyRig(o: { layout?: boolean; gate?: Promise<void>; keep?: boolean; pe
       };
       mounts.push(m);
       const handle: Record<string, unknown> = { seed: { hosted: false }, follow: vi.fn(), setPrefs: vi.fn(), ...m };
-      if (o.layout === true) Object.defineProperty(handle, 'layout', { get: () => current, enumerable: true });
+      if (o.layout === true) Object.defineProperty(handle, 'layout', { get: () => o.drift?.layout ?? current, enumerable: true });
       else delete handle['remount'];
       return handle as unknown as ReaderMount;
     },
@@ -1645,6 +1652,56 @@ describe('layouts: the body and reader mode, under the remount rule (X2 P5.1)', 
     await flush();
     expect(rig.mounts[0]!.setReading).toHaveBeenCalledWith('off');
     expect(exits, 'an off ended reader mode').toHaveBeenCalledTimes(1);
+  });
+
+  /** A body ready in default, under the shipped rule, whose published frame is readable; the exit spied. Its mount's live layout reads
+   *  from `drift` once that is set, with no republish: a state forced for the backstop's cases only (see `bodyRig`'s `drift`), since the
+   *  real bridge never moves a mount's layout without a republish naming it first. */
+  async function driftScreen(): Promise<{
+    rig: BodyRig; exits: Mock<() => void>; drift: { layout: ReaderLayout | null }; view: ReturnType<typeof render>;
+  }> {
+    layoutRule.value = 'default-only';
+    const drift: { layout: ReaderLayout | null } = { layout: null };
+    const rig = bodyRig({ layout: true, drift });
+    const exits = vi.fn();
+    const view = render(<Screen doc={KEY_A} rig={rig} bodyKey="k1" places={placesPort()} exitSpy={exits} />);
+    await flush();
+    await frameReady(rig, 0);
+    return { rig, exits, drift, view };
+  }
+
+  it('default-only: the backstop refusing a reading from inside a real entry exits after the entry, not in the middle of it (review 4242 F1)', async () => {
+    // The controller accepts the entry on the published frame (default, readable); the body's backstop reads the mount's layout NOW,
+    // finds one the rule refuses, and asks for the exit. The exit is deferred: run synchronously it would end reader mode inside the
+    // entry's step, and the entry's remaining acts and its final `on` to React would run for a reader mode that is over.
+    const { rig, exits, drift } = await driftScreen();
+    expect(latest.offered, 'CONTROL: the published frame is readable, so the entry is accepted').toBe(true);
+    expect(latest.frame?.live, 'CONTROL: the published live layout is default').toBe('default');
+    drift.layout = 'review';
+    act(() => { latest.enter('button'); });
+    expect(rig.mounts[0]!.setReading.mock.calls.filter((c) => c[0] !== 'off'), 'CONTROL: nothing was sent while the entry ran').toEqual([]);
+    expect(readerModeHandle()?.on(), 'CONTROL: the controller stands on until the deferred exit runs').toBe(true);
+    expect(exits, 'CONTROL: the exit has not run inside the entry').not.toHaveBeenCalled();
+    await flush();
+    expect(exits, 'the refusal asked for the exit once').toHaveBeenCalledTimes(1);
+    expect(readerModeHandle()?.on(), 'the controller still says on').toBe(false);
+    expect(latest.state.on, 'React still says on').toBe(false);
+    expect(document.querySelector('.docs-reading')?.getAttribute('data-reader-mode'), 'the console is still hidden').toBeNull();
+    expect(readsSent(rig), 'a reading was sent to the frame').toEqual([]);
+    expect(document.querySelector('.docs-reading-live')?.textContent, 'the entry was announced for a reader mode that had ended').toBe('');
+  });
+
+  it('default-only: a body that ends between the backstop\'s refusal and its deferred exit runs no exit (review 4242 F1)', async () => {
+    const { exits, drift, view } = await driftScreen();
+    const held = latest.frame!;
+    drift.layout = 'review';
+    // The refusal and the unmount in one synchronous stretch: the exit's microtask has not run when the body's signal is aborted.
+    act(() => {
+      held.setReading('screens');
+      view.unmount();
+    });
+    await flush();
+    expect(exits, 'the exit ran for a body that had ended').not.toHaveBeenCalled();
   });
 
   it('remount: a frame that is kept after a layout chunk fails to load is where the body goes on from', async () => {

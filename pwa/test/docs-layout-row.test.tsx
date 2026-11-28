@@ -455,7 +455,8 @@ describe('the visit\'s variant on the page\'s links (X2 P5.1, I4, M6)', () => {
     await waitFor(() => { expect(layoutSelect()).not.toBeNull(); });
     // The head's own settling is over before the panel is opened: the swap from the row to the one bar (`PhoneHead`'s `wasOneBar`) closes
     // an open panel, so the case waits for the bar the ready frame draws, and for nothing by the clock.
-    await waitFor(() => { expect(document.querySelector('header.docs-head.docs-one-bar'), 'the one bar is drawn').not.toBeNull(); });// The Page details control: the row's button, or the title on the one bar a ready frame draws at this width.
+    await waitFor(() => { expect(document.querySelector('header.docs-head.docs-one-bar'), 'the one bar is drawn').not.toBeNull(); });
+    // The Page details control: the row's button, or the title on the one bar a ready frame draws at this width.
     const moreNow = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('header.docs-head button[aria-controls]')!;
     const panelNow = (): HTMLElement => document.querySelector<HTMLElement>('.docs-more-panel')!;
     expect(moreNow(), 'CONTROL: the phone head draws a Page details control').not.toBeNull();

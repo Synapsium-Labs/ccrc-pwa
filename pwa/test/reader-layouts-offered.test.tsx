@@ -128,6 +128,13 @@ describe('the layouts that are offered are one list (A2)', () => {
     expect([...READER_LAYOUTS], 'the known list is untouched').toEqual(['default', 'classic', 'editorial', 'review', 'guided']);
   });
 
+  it('the real list holds default, whatever else is held back (review 4242, L2-4)', async () => {
+    // Reader mode reads in default and the mount floor falls back to it: a list without it would offer a reader nothing to read in.
+    // The real module, not this file's three-of-five answer.
+    const real = await vi.importActual<typeof import('../src/docs/reader/offeredLayouts')>('../src/docs/reader/offeredLayouts');
+    expect(real.READER_LAYOUTS_OFFERED, 'the real offered list lost default').toContain('default');
+  });
+
   it('the Layout row offers the three layouts, and a choice outside them is not taken', () => {
     atWidth(412);
     render(<Harness frame={fakeFrame('classic')} />);
