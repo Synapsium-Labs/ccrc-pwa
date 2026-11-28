@@ -62,9 +62,10 @@ review 4236 U5), and an image inside a link whose alt is the link's own address 
 text; review 4251 F3). The item's own anchor and image decide it
 (`drawsItsOwnAddress` and `WithHost`, `markdown.tsx`), from the children and the href they are about to draw, so the decision
 and the drawing cannot disagree; the link step carries no mark for it. The transcript and the Docs reader do not run it, and
-the summary projection never carries the host. Until wave 200 the choices' accessible description was the recommendation's
-drawn why, so it carried a worded outside link's host (review 4236 U6; name, order and act unchanged); since wave 200 it is
-the why's plain words, the summary projection's, so it carries no host and no copy bar (F7). The policy also refuses an
+the summary projection never carries the host. The choices' accessible description is the recommendation's drawn why, under
+the same rule, so it carries a worded outside link's host (review 4236 U6; name, order and act unchanged) and names the
+address a link opens, never words that name another. It also carries a fenced block's bar words (its language and Copy): a
+stated limit (review 4219 F7), whose cure belongs to the renderer (wave 200, fix round 1). The policy also refuses an
 address with a userinfo part (`https://github.com@evil.example/`), which reads as one host and opens another (F9).
 
 ### Old prose (the guard)
@@ -169,7 +170,7 @@ title included (fix round 1, F4).
 - item text is Markdown;
 - every command goes alone in a fenced block;
 - a path or name in a sentence takes inline code, except what the console links, which stays bare, outside backticks: a
-  document the operator is to open (its repository path, opened in the Docs reader), a console path, an https address and
+  document the operator is to open (its repository path in one of the Docs reader's sections), a console path, an https address and
   an item reference (the item's link step never links inside code; wave 200, review 4198 F2);
 - a How step is one act;
 - a title and an option take inline marks only, and each is at most 140 characters, marks included (wave 200, F3);
@@ -279,9 +280,10 @@ before and stand as guards and for the mutants.
 ## Wave 200: the carried findings
 
 Desktop polish wave 200 closes what the five reviews of waves 186 and 199 carried (4251, 4236, 4219, 4189, 4198). Nothing in
-it is a new feature: tests and words, two small cures in the item's renderer (F7, F8), the summary projection's block rules
-(A6), and the guidance paragraph. The transcript and the Docs reader do not change: `markdown.tsx` is not edited, and the
-guard (`remarkItemGuard.ts`) and the hidden description run in the item profile and the item page only.
+it is a new feature: tests and words, one small cure in the item's renderer (F8), a step count for the summary projection's
+bounded case, and the guidance paragraph. Two more cures, F7's description and A6's block rules, were built and then taken
+back out in fix round 1 (below): each was worse than what it cured. The transcript and the Docs reader do not change:
+`markdown.tsx` is not edited, and the guard (`remarkItemGuard.ts`) runs in the item profile only.
 
 | finding | what was done | the case, and what was red |
 |---|---|---|
@@ -289,13 +291,13 @@ guard (`remarkItemGuard.ts`) and the hidden description run in the item profile 
 | 4251 F2 the backslash case never reached the accepted arm | measured: a written destination reaches the link step percent-encoded (`%5C`), so a backslash before an at sign is userinfo and refused, escaped or not, and the words are linked by the splitter; elsewhere in a path an escaped backslash reaches the accepted arm and draws as the address it opens | the two backslash-before-an-at-sign rows renamed for what they reach; a row with an escaped backslash in a path (no host) |
 | 4251 F3 an image in its own link, several text nodes | an image inside a link whose alt is the link's address draws its host (one that adds nothing); a link whose words the guard leaves as several text nodes draws its host | "an image inside a link whose alt is the link's own address": red with an image read through as its alt; "an anchor of several text nodes …": red with text runs joined |
 | 4236 the raw node inside an anchor (unmeasured) | measured: raw HTML in a link's words is drawn as its text, inside the anchor, and the host follows | "raw HTML inside a link's words is drawn as text inside the anchor, and its host follows" |
-| 4219 F7 the choices' description carried a copy bar | the radio group is described by a hidden element holding `itemPlainText` of the why; the drawn why keeps its Markdown and loses the id | `item-view.test.tsx` "the choices' description is the reasons as plain words …": red before (`bashCopy` in it), red with the raw why in the hidden element |
-| 4219 F8 a table cell's escaped pipe showed its backslash | the guard reads an escaped pipe in a table cell as the pipe the transcript draws; escapes are read in pairs, and any other escape in a cell stays as written (A2) | `item-markdown.test.tsx` "a table cell's escaped pipe draws as a pipe …": red before, red with the pipe kept, red with the cell flag dropped; the parity row agrees on both sides |
+| 4219 F7 the choices' description carried a copy bar | built, then taken back out (fix round 1, review 4292 F3): a description from the summary projection keeps a link's words and drops where it opens. The description is the drawn why again; the bar words stay a stated limit, a cure for the renderer | `item-view.test.tsx` "the choices' description is the drawn reasons: a link whose words are another address reads the address it opens": red with the description taken from the summary projection |
+| 4219 F8 a table cell's escaped pipe showed its backslash | the guard reads an escaped pipe in a table cell as the pipe the transcript draws; escapes are read in pairs, and any other escape in a cell stays as written (A2) | `item-markdown.test.tsx` "a table cell's escaped pipe draws as a pipe …": red before, red with the pipe kept, red with the cell flag dropped; fix round 1 adds A1's two cases (below). A summary keeps the cell's backslash, as it keeps a table's pipes |
 | 4219 F10 the long path had no case with a splitter | a 2000-character text of three-byte characters (past the 4096-byte sync bound) parsed in the item profile, its links under the host rule | "the long path: …": red with the split off, with the chat profile, and with the host taken off the long path's anchor |
 | 4219 F11 two redundant footnote-call entries | removed; with no definition a call cannot resolve | the footnote case and its parity row stay red with the definition entry removed alone |
 | 4219 F12 the migration note's edge was not measured | a map item whose migration read fails draws the note; its left edge is the strip's and the item's | `item-reading.browser.test.ts` "F12 at 1280/1440/2000 …", both skins: red in Refined at all three widths with the note's wrapper out of the measure rule (Instrument keeps margin 0 by design) |
-| 4189 A5 the bounded case read wall-clock time | `itemPlainTextSteps` counts the scan's steps; the case asserts at most ten steps a character for the linear shapes, at most 410 for a run of link openers (each looks 400 characters ahead) and at most L·√(2L) for rising backtick runs; the header says so | `item-text.test.ts` "itemPlainText: bounded work": red on the glob and bound closers with the closer memo removed |
-| 4189 A6 marks in summaries | a summary drops a thematic break, a setext underline, a table's delimiter row and cell pipes (an escaped pipe is the pipe it holds), and a line-end backslash inside a paragraph (the line form keeps it); a link whose address is longer than the scan's 400-character bound stays as written, as the header says | `item-text.test.ts` "blocks the page draws as no words"; the four parity rows that listed these now agree, with more spellings; each rule's mutant reds its cases |
+| 4189 A5 the bounded case read wall-clock time | `itemPlainTextSteps` counts the scan's steps (the meter's comment says what is a step); the case asserts at most three steps a character for the shapes that do not nest (2.67 measured), at most the depth cap plus two for links nested as deep as the scan reads (7.83 measured at depth 8; the bound follows `MAX_DEPTH`), at most 410 for a run of link openers (each looks 400 characters ahead) and at most L·√(2L) for rising backtick runs; the header says so | `item-text.test.ts` "itemPlainText: bounded work": red on the glob and bound closers with the closer memo removed |
+| 4189 A6 marks in summaries | built, then taken back out (fix round 1, review 4292 F1 and F2): a summary keeps block marks on purpose (below). The parity rows are main's again | `item-text.test.ts` "block marks are kept, so a command's pipes are never lost": the reviewer's two inputs, the kept characters pinned in both forms |
 | 4189 A10 a CRLF block copies its carriage returns | measured: the transcript's block copies the same bytes (`ccrc doctor\r\nccrc version`), so it is left as it is | "a CRLF block copies the same bytes from the item as from the transcript" |
 | 4189 F4 (R2) the tick lookup | ruled: nothing to build (below) | the existing pins |
 | 4198 F2, F3 the guidance | the paragraph says what the console links stays bare (a document path, a console path, an https address, an item reference), since a backtick stops the link, and that a title has an option's bound, marks included | `item-text-guidance.test.ts`: both sentences pinned, the bound read from `ITEM_TITLE_MAX`; red against main's paragraph |
@@ -309,13 +311,39 @@ re-key the lookup by the subject's head (`done: item <id>: `) in the same pull r
 `item-text-surfaces.test.ts` "a tick mail queued with the raw-title subject is still found by both readers" and "the waiting
 read finds the tick mail of an item with a marked title …".
 
-**What a summary still shows as written:** a task item's brackets (a listed difference), a list's markers, and a link whose
-address is longer than the scan's bound. The parity case lists every remaining difference with both sides pinned.
+**What a summary still shows as written:** a task item's brackets, a list's markers, a table's pipes and delimiter row, a
+setext underline, a thematic break, a line-end backslash, and a link whose address is longer than the scan's bound. The
+block marks are kept on purpose: the projection is a line reader over text the page reads with a real parser, with no idea
+of lists, lazy lines or indented fences, so it cannot tell a mark from a command's pipe. Review 4292 found two inputs where
+dropping them lost a command's characters: a list straight after a table with no blank line (`ls | wc -l` read `ls wc -l`),
+and a fence indented four spaces under a nested list item (its pipe and its `---|---` line went, its fence marks showed). A
+summary may show a mark; it never drops a character the page draws as words. The parity case lists every difference with
+both sides pinned.
 
-**The pictures (unmeasured until now).** No committed picture of the item screen holds an outside link: all 94 under
-`docs/design/2026-10-22-desktop-polish/item-view-reading/` were read at wave 200 (three by the worker, every one by a
-scout), and their item text holds plain words and inline code only; the one link drawn inside the item view is the band's
-programme link, which stays in the console. So the host rule changes no picture, and none was re-taken.
+**The pictures.** All 94 under `docs/design/2026-10-22-desktop-polish/item-view-reading/` were read at wave 200 (three by
+the worker, every one by a scout; six more by the reviewers of round 1). Their item text holds plain words, inline code,
+bold and one fenced block (the markdown pairs); the one link drawn inside the item view is the band's programme link, which
+stays in the console. That no picture holds an outside link rests on that reading: the script that drew them is not in the
+tree, and the browser file's fixtures hold outside links the pictures do not show. So the host rule changes no picture as
+read, and none was re-taken.
+
+## Fix round 1 (review 4292)
+
+The coordinator ruled the two cures the review found worse than what they cured out whole, rather than patched:
+
+| finding | what was done | the case |
+|---|---|---|
+| F1, F2 the summary's block rules lost a command's pipes | A6's stripping is gone: `shared/itemText.ts` differs from main only by the step meter, its export and its comments, and the parity rows are main's | `item-text.test.ts` "block marks are kept …": the reviewer's two inputs, in the one-line form and the line form, plus a table, an underline, a break and a line-end backslash as written |
+| F3 the description could name another address than the link opens | F7's hidden description is gone: `ItemView.tsx` is main's | "the choices' description is the drawn reasons …", with the reviewer's first input |
+| A1 cure 2's arms outside a table and inside a mark had no case | two cases | `item-markdown.test.tsx` "an escaped pipe outside a table stays as written …" (red with the cell flag always on) and "an escaped pipe in bold inside a cell draws as a pipe …" (red with the flag not passed down) |
+| A4 the link shape's bound was a fixed ten | the bound follows the depth cap, now exported as `MAX_DEPTH`; the meter's comment says what is counted; the shapes that do not nest are bound at three | `item-text.test.ts` "links nested as deep as the scan reads …" |
+| A8 the line form's doc comment | true again with A6 out: main's comment, unchanged | — |
+| A10 the guidance named any document | "its repository path in one of the Docs reader's sections", the only ones the console links; the pin moved with it | `item-text-guidance.test.ts` |
+| A11 the pictures' words | the paragraph above says what they hold and that the claim rests on a reading | — |
+| A12 item 5's picture would overwrite the decide picture | the F12 case takes no picture (`open(…, false)`); items 3 and 4 still write under the do and decide names, as before this wave | — |
+
+A2, A3, A5, A6, A7 and A9 fall away with the two cures (the table reader, the break's minimum, lazy lines, extra cells, a
+title that is only a break, and the doubled why are all in code that is gone).
 
 **What was run.** Every new case against main's sources first (red), then a mutant per changed rule on a scratch clone
 (each red by case name, as the table says). The transcript, on its main-thread and worker paths, and the Docs reader were
