@@ -1559,13 +1559,12 @@ export function registerCoordRoutes(
     const coord = deps.coord;
     const { id: idParam } = req.params as { id: string };
     const id = parseCanonicalPositiveSafeInteger(idParam);
-    const masker = deps.masker ?? SHAPE_ONLY_MASKER;
     const serve = (row: NonNullable<ReturnType<CoordStore['deliveryEnvelope']>>, quoted: 'operator' | 'recipient' | null) => {
       const attested = quoted === null ? undefined : quoteFor(row, quoteReadsFor(coord, (mid) => (deps.operatorModel === undefined
         ? NO_PRIVATE_STORE : deps.operatorModel.quotedMessage(mid, { at: deps.time.clock.wall(), caller: quoted }))));
       return reply.code(200).send({ ok: true, id: row.id, toId: row.toId, state: row.state,
-        envelope: masker.maskDeep(row.envelope),   // masked before it leaves (D-5513)
-        ...(attested === undefined ? {} : { attested: masker.maskDeep(attested) }) });
+        envelope: (deps.masker ?? SHAPE_ONLY_MASKER).maskDeep(row.envelope),   // masked before it leaves (D-5513)
+        ...(attested === undefined ? {} : { attested: (deps.masker ?? SHAPE_ONLY_MASKER).maskDeep(attested) }) });
     };
     // The console arm first, needing no token: only mail under the recipient rule; any other answer falls to the token below.
     const signedIn = deps.cfg.authEnabled && sessionAuth(req).reason === 'session';

@@ -7,7 +7,7 @@ import { gateActorOf } from '../src/accounts/audit.js';
 import { attributionIdentity } from '../src/auth/attributionIdentity.js';
 import { defaultOperatorModelDbPath, openOperatorModelDb } from '../src/operatorModel/db.js';
 import { OperatorModelStore, readLineFault, type PrivacyIssuer } from '../src/operatorModel/store.js';
-import type { ReadLine } from '../../shared/overlordInbox.js';
+import type { ReadLine } from '../../shared/operatorMessages.js';
 import { mkTmp } from './tmpHelpers.js';
 
 const ACTOR = attributionIdentity({ attribute: async () => ({ ok: true }), incarnation: async () => ({ kind: 'unmeasured', reason: 'absent' }) })

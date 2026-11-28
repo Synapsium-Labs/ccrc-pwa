@@ -108,3 +108,107 @@ at 1). Each was killed on its first run. Q1 and Q2 are the plan's two.
 The sets file is held by request record B1 (#3690) and the floors file by chat B (#3632). Each addition went to its holder
 as a unified diff against `main` before any edit, and each holder said yes. Request record B1 found that the packet's
 constant `UNMEASURED` would redeclare one the file already has, so the applied set names it `QUOTE_UNMEASURED`.
+
+Stage 2 added an eighth read word to the decider, `off-record`, which renders as no longer on record (the coordinator's
+ruling), with two oracle-style cases.
+
+## 3. Stage 2: one merge, and step 0 again
+
+PR A (#3656) merged as `34a9b44e33`, and stage 2 merged that commit once (one conflict, in the request sets file: both
+sides kept). Step 0 on the merged tree confirmed section 1's PR A column: the report row excludes every mail role, and
+`mail.requestId`, `requestMail.ts`, `insertSystemMailTx`'s `requestId` and `CoordStore.requestOwner` are there. One
+thing more was found: the coordination routes already receive the private store and the config directory, so the quote
+needs no edit of the composition root (`server/src/index.ts`, the plan's Task B3 list) and no new dependency.
+
+## 4. Task B1: `overlord` as a sender
+
+- **The row** (`server/src/coord/rundefs.ts`): `SYSTEM_MAIL_SENDER_MAP` gains the designated Overlord's row, keyed by
+  `roleOf.ts#OVERLORD_IDENTITY`. Beside it, `SYSTEM_MAIL_SENDER_PUSH` (exactly as the overlaps plan's Task 5 spells it,
+  `satisfies Record<SystemMailSender, …>`) and `isRecordOnlySystemSender`. `overlord` is `record-only` (RI14).
+- **The push** (`server/src/watch.ts#FleetWatcher.pushNewMail`): the timer name test becomes the predicate.
+- **The readers**, each pinned: `mail-role-senders` (the role set, `unknown-sender` at the mail door, no park notice to a
+  session named `overlord`, the predicate's true and false rows including `__proto__` and `toString`), `run-last-move`
+  (the role set in the map's order; a relay never moves a run), `mail-revive` (a relay parked on a dead coordinator that
+  came back is revived; a case says why the skip list is left alone), `push-copy` and `push-outbox-characterization` (a
+  relay is recorded and never pushed; the timer's pinned cases unchanged).
+- **Mutants** (by hand, each reverted): `overlord` marked `push` reds three cases; `overlord` added to the revive skip
+  list reds four.
+
+## 5. Task B3: the fetch's recipient rule, the quote and the name check
+
+**The rule** (`server/src/coord/requestMail.ts#mailFetchVerdict`, L1): mail from the Overlord's role is served to a
+signed-in console on an armed box, or to its recipient (the box token, the pane's pair attribution-checked, the caller is
+the delivery's recipient); any other caller of such mail reads `unauthenticated`, `bad-kind` or `unknown-recipient`. Every
+other mail is served on the token as before: the characterization commit (`mail-fetch-characterization.test.ts`, 12
+cases, green before the change) pins those answers whole, and they stay green after it.
+
+**The quote** (`server/src/coord/mailFetch.ts`): `quoteFor` is the one renderer both envelope routes call, beside the
+stored envelope, masked as the envelope is, never stored. It reads the request's citations
+(`overlordRequestStore.ts#requestCitationsOf`, the request store's one new reader, with a `CoordStore` delegate), each cited
+message through the private store's new read, `OperatorModelStore#quotedMessage` (the text, its rehash and its time; never
+text for a message off the record, failing closed on any `offRecord` but 0; one read-ledger line under a new door,
+`mail-quote`), the quote's decider, and the name check.
+
+**The name check** (`server/src/operatorModel/quoteNames.ts#quoteNamesOf`, L1): each attested line against the list as
+`readPrivateNameList` reads it at the fetch, through the shared matcher `privateNameHits`, less the entries the recipient
+programme's own names make (the request owner's slug and its home project, through `entriesOf` in every mode, under the
+list's key). A hit is `{ messageId, withheld: true }`; a list never uploaded renders; an unreadable list, or one the matcher
+refuses, withholds every attested line.
+
+**The client** (`ccd/ccrc-api`): `mail fetch` sends the pane's pair when the pane's identity derives (tried in a subshell
+first), and `mail inbox` prints the quote's lines after an entry that carries one. An entry without a quote, and a fetch
+from outside a pane, print exactly as before (`ccrc-api-mail-quote.test.ts`).
+
+**Proof:** the route suite (`mail-fetch-overlord.test.ts`, 15 cases: the recipient, the armed console, the dark box, the
+refusals, ordinary mail, each line kind, the name check, the inbox, nothing written to `mail` or `mail_deliveries`, and the
+census of envelope routes, RI13), the store read's suite (15), the citations reader's (5), the client's (7), and the
+deciders' cases (`quote-names` 26, `mail-fetch-deciders` 26). Mutants: `quoteNamesOf` 7 (QN1 own names not subtracted,
+QN2 an unreadable list renders, QN3 a hit rendered, QN4 to QN7), `mailFetchVerdict` 6, `citedReadOf` 4, all killed, floors
+at 1; by hand, the recipient compare dropped, `authEnabled` dropped from the console arm, `quoteFor` silenced and the
+store's fail-closed test weakened each red a case.
+
+## 6. Task B4: the rollback measurement
+
+Measured on two builds, `v0.0.1516` (the oldest kept) and `v0.0.1543` (the newest release; neither carries PR A), each
+from a scratch worktree under the session's temporary root, against a fixture `coord.db` this branch's migrations wrote
+(schema 138; the builds know 133 and 137). Each case ran that build's own code (`openCoordDb`, `CoordStore`,
+`dueDeliveries`, `mailNudgeOf`, `deliveryEnvelope` and a real `FleetWatcher` mail sweep over a faked pane). Both builds
+answered alike.
+
+| Case | Expected (plan section 6) | Measured |
+|---|---|---|
+| 4. The columns | Boots, ignores `requestId` | Opens with one warning (`coord.db is at schema 138, this build knows 133` or `137`, `reading it as-is and migrating nothing`); the schema stays 138, even after an old-build write; runs, mail, deliveries and goals changes read with no `requestId`; an old-build mail insert writes it null. As expected |
+| 1. A queued relay | Delivered, the generic nudge, the stored envelope with no quote | `dueDeliveries` selects it; one sweep typed the generic nudge once and delivered it; the fetch serves the stored envelope only. As expected |
+| 2. A parked relay | One notice to a session named `overlord`, itself undeliverable, and one push, latched once | As expected (the notice rejected `undeliverable` after 5 attempts, "recipient not in registry"; one push naming `overlord`, latched over 16 sweeps), and one more: past the 24-hour park ceiling the relay is rejected and a second notice, `mail rejected: …`, is queued to `overlord`, which stays queued, with no push. Worse than the expectation by that one undeliverable notice |
+| 3. A held report | An ordinary delivery: the generic nudge, about 21 nudges, a silent `undeliverable` end | 21 identical nudges (`MAIL_REPLAY_MS` ten minutes, `MAIL_REPLAY_MAX_ATTEMPTS` 20), then `rejected` / `undeliverable` with `told: null`: no notice, push or sender mail. As expected |
+
+The exposure of cases 2 and 3 is accepted (RI16): nothing sends `overlord` mail before `overlord-route-v1`, and a rollback is
+the operator's act. Case 2's extra notice is one more undeliverable row of the same kind, and the coordinator rules whether it
+needs a guard before `overlord-route-v1`.
+
+## 7. Stage 2 departures, by slug
+
+- **`name-check-in-this-piece`** (the coordinator's ruling): the relay plan's fetch-time name check is built here (section 5).
+- **`off-record-is-no-longer-on-record`** (the coordinator's ruling): Table 5 has no row for a message off the record; it
+  renders as no longer on record, kept apart from absent as its own read word up to the decider.
+- **`recipient-line-reads-unmeasured`:** the private store's `read_ledger` carries CHECK constraints that keep a null turn
+  and `not-a-session` for the console alone, so a recipient's line could not be written that way without a migration of
+  the private store, which this piece does not carry. A recipient's line records its generation and turn as `unmeasured`
+  (neither is read); the console's line is the console's. It never proves a generation and never opens the Overlord's book.
+- **`fetch-rule-covers-overlord-mail-only`:** the brief's "a mail naming a request" read against RI12's "mail from
+  `overlord`": the rule covers mail from the Overlord's role; a coordinator's mail that names a request carries no operator
+  words and is served as before (a route case pins it).
+- **`console-arm-before-the-token`:** the console arm is asked first and the token path is the route's one
+  `requireMailToken`, so the box-token lanes' count (`coord-token`) stays at twenty and no count line moves.
+- **`client-inbox-prints-the-quote`:** the plan names only the fetch's pair for the client; without the inbox's lines the
+  quote RI13 adds to the inbox would never reach a pane.
+- **`client-tests-in-their-own-file`:** the client's tests are a new file, since the client's test file is held elsewhere.
+- **`own-names-fail-closed`:** when the recipient programme's own names cannot be read, none are subtracted, so the check
+  withholds more, never less.
+- **`rollback-note-in-the-task-note`:** the plan puts the measurement in a file beside the plan, under
+  `docs/superpowers/plans/`, where the ledger guard's layout check refuses a file that is not a dated plan; it is section 6.
+- **`no-composition-root-edit`:** the plan lists `server/src/index.ts`; the routes already hold the private store and the
+  config directory, so it is untouched.
+
+The off-the-record duty from the state reads review (`decision-reads-off-record-fail-closed`) is not in this pull request:
+#3720, which creates that adapter, was not on `main` when this was built, and the coordinator ruled it stays on its ticket.
