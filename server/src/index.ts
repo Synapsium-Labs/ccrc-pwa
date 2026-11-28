@@ -46,6 +46,7 @@ import { bootPassSummary, requestCitations, runOperatorModelBootPass } from './o
 import { citedMessagesForBoot } from './coord/overlordRequestStore.js';
 import { replyBootSummary, runReplyResponseBoot } from './operatorModel/replyBoot.js';
 import { readPrivateNameList } from './operatorModel/nameListRead.js';
+import { privateStateReadsOf } from './operatorModel/decisionStateReads.js';
 import { COORDINATION_RESTORE_MARKER_FILE } from './coord/delegation-checkpoint.js';
 import { CoordStore } from './coord/store.js';
 import { MAIL_HOLD_LANE_ROW } from './coord/mailHoldLane.js';
@@ -449,8 +450,7 @@ const labelledCases: LabelledCases = labelledCasesOf(coordDb, labelMeasured);
 /** The weekly label lane's ports: coord.db, and the owners' facts reads for whether a card's refs still exist. */
 deps.labelQueue = { reads: labelLaneReadsOf(coordDb, labelMeasured), refs: labelRefFactsOf(operatorModel.store, coord) };
 /** State reads over inline fields and `programme` refs (a slug is its own text) only: a `message`, `goals-version` or `mail` ref
- *  reads `unresolvable` here. The label cards read message and mail text in their own door, behind the account gate; a message's
- *  text is read only inside a route handler (`operator-message-readers.test.ts`). */
+ *  reads `unresolvable` here. */
 const inlineStateReads: DecisionStateReads = {
   fieldsOf: (row, refs, inline) => {
     const kindOf = (name: string): string | undefined => DECISION_QUESTIONS[row].fields.find((f) => f.name === name)?.refKind;
@@ -458,6 +458,11 @@ const inlineStateReads: DecisionStateReads = {
     return { ...refs, ...inline };
   },
 };
+/** The lane's state reads (W2 state reads): a `message` or `mail` ref through the one lane reader, over the private store's by-id
+ *  read and the coordination store's one-row mail read, and every other case through the inline reader above. The lane never asks it
+ *  for a private-state row on a hosted host, and an off-the-record message is never returned; a message's text is otherwise read
+ *  only inside a route handler (`operator-message-readers.test.ts`). */
+const decisionStateReads: DecisionStateReads = privateStateReadsOf(operatorModel.store, coord, inlineStateReads);
 const decisionFetch: DecisionFetch = async (url, init) => { const r = await fetch(url, init); return { status: r.status, body: r.body as AsyncIterable<Uint8Array> | null }; };
 const decisionArming = decisionArmingStore(coordDb, overlordAuthority);
 const decisionHostNow = (): { kind: DecisionHostKind; endpoint: string; origin: string; modelId: string } | null => {
@@ -465,7 +470,7 @@ const decisionHostNow = (): { kind: DecisionHostKind; endpoint: string; origin: 
   return h.kind === 'host' ? { kind: h.host.kind, endpoint: h.host.endpoint, origin: h.host.origin, modelId: h.host.modelId } : null;
 };
 deps.decisions = {
-  store: decisionArming, labels: labelledCases, states: inlineStateReads, resolve: decisionResolve,
+  store: decisionArming, labels: labelledCases, states: decisionStateReads, resolve: decisionResolve,
   ask: {
     store: decisionAskStore(coordDb), time,
     arming: (row) => decisionArming.rowSide(row),
