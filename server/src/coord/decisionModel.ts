@@ -124,6 +124,12 @@ export function maintainCap(u: { ceiling: number; serve: number }): number {
   return Math.min(Math.floor(u.ceiling / 2), u.ceiling - u.serve);
 }
 
+/** Index Q10's rule, written once: a private-state row is never asked of a hosted host. `planDecision`'s row 5 asks it, and the
+ *  anchor-set lane asks it before it reads a labelled case's private state, so on a hosted host that state is never read. */
+export function privateStateHosted(row: DecisionRowId, hostKind: DecisionHostKind): boolean {
+  return DECISION_QUESTIONS[row].privateState && hostKind === 'hosted';
+}
+
 /** First match, top to bottom (the plan's table, rows 1 to 15). */
 export function planDecision(input: PlanInput): RowPlan {
   const q = DECISION_QUESTIONS[input.row];
@@ -136,7 +142,7 @@ export function planDecision(input: PlanInput): RowPlan {
   if (host === null) return skip('unavailable', 'host-unset');
   if (!input.keySet) return skip('unavailable', 'no-key');
   // 5. Index Q10: a private-state row is never asked of a hosted host.
-  if (q.privateState && host.kind === 'hosted') return skip('not-asked', 'private-state-hosted');
+  if (privateStateHosted(input.row, host.kind)) return skip('not-asked', 'private-state-hosted');
   // 6. A required field missing, an empty programme.pick shortlist included.
   if (q.fields.some((f) => f.required && isEmpty(input.fields[f.name]))) return skip('not-asked', 'missing-field');
   // 7.

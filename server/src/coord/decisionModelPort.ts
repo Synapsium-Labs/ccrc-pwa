@@ -108,11 +108,17 @@ export interface LabelledCases {
   }[];
 }
 
-/** A case's state, rebuilt from its refs (question 7): the fields, or `unresolvable` when a ref no longer resolves, which drops
- *  the case from admission, counted. */
+/** A case's state, rebuilt from its refs (question 7). Three answers, never folded:
+ *  - the fields;
+ *  - `unresolvable`: the case cannot be rebuilt as asked: a ref proven gone (a message or a mail with no row), a ref this build
+ *    cannot parse, or a ref kind it has no reader for (a goals version);
+ *  - `unmeasured`: a read could not be made (no private store, a store fault, a read that threw). It says nothing of whether the
+ *    case still exists, so it is never counted as gone.
+ *  The failure contract: `fieldsOf` never throws, and no answer but the fields carries any text it read (no reason, no detail).
+ *  The anchor-set lane leaves both words out of admission and counts each apart. */
 export interface DecisionStateReads {
   fieldsOf(row: DecisionRowId, refs: Record<string, string | readonly string[]>, inline: Record<string, string> | null):
-    Record<string, string | readonly string[]> | 'unresolvable';
+    Record<string, string | readonly string[]> | 'unresolvable' | 'unmeasured';
 }
 
 // ── PR B: the arming store, as the doors and the anchor-set lane use it (plan Tasks 6, 7 and 9) ──────────────────────────

@@ -12,7 +12,8 @@
 //   2. ANCHORS. The row's 20 anchors are asked; with all 20 answered, today's bands are written to `decision_days`, and a drift
 //      from the baseline (the armed gate's own line's, else the current line's) holds an armed row (`drift`). A partial set is
 //      never a baseline or a drift reading: one unanswered anchor writes nothing.
-//   3. ADMISSION. Labelled cases are rebuilt through `DecisionStateReads` and asked; `admitLine` admits a line, written with
+//   3. ADMISSION. Labelled cases are rebuilt through `DecisionStateReads` (never for a private-state row on a hosted host: the host
+//      is asked of `privateStateHosted` before any read) and asked; `admitLine` admits a line, written with
 //      today's bands as its baseline. An armed gate is only OFFERED a newer line (the read shows it; the operator's tap takes
 //      it). A gate whose armed line's own bound fails on today's answers is held (`bound`).
 //   4. CANARY. A line whose canary is not complete is asked on: pair `i` is case `floor(i / 5)` with override `i % 5`, up to the
@@ -28,7 +29,7 @@ import {
   admitLine, anchorDrift, armedAndFree, armedLineBoundFails, canaryCrossed, canaryVerdict, heldOnHostChange, isDecisionGate,
   lineUnderKey, type LabelledAnswer,
 } from './decisionLines.js';
-import { decisionDayOf, sameDecisionHost, type DecisionFields } from './decisionModel.js';
+import { decisionDayOf, privateStateHosted, sameDecisionHost, type DecisionFields } from './decisionModel.js';
 import { gatherDecisions, type DecisionAskDeps } from './decisionModelAsk.js';
 import type { DecisionArmingStore, DecisionLineKey, DecisionLineRow, DecisionStateReads, LabelledCases } from './decisionModelPort.js';
 
@@ -106,15 +107,28 @@ async function anchorsStep(deps: DecisionLaneDeps, row: DecisionRowId, key: Deci
   return bands;
 }
 
-/** The row's labelled cases with their states rebuilt, the unresolvable ones left out and counted in one log line. */
+/** The row's labelled cases with their states rebuilt. The host is read first and asked of `privateStateHosted`: a private-state
+ *  row's cases on a hosted host, and any row's with no host to read (it changed since the pass began), are not read at all, since
+ *  no ask could send them. A case that does not rebuild is left out, `unresolvable` (gone) and `unmeasured` (unread) counted
+ *  apart, in one log line of counts only. */
 function rebuiltCases(deps: DecisionLaneDeps, row: DecisionRowId): readonly Rebuilt[] {
   const cases = deps.labels.casesFor(row, DECISION_QUESTIONS[row].revision);
+  if (cases.length === 0) return [];
+  const host = deps.store.hostRead();
+  if (host.kind !== 'host' || privateStateHosted(row, host.host.kind)) {
+    deps.log(`ccrc-server: decision anchors: ${row}: ${cases.length} labelled case(s) not read (host ${host.kind === 'host' ? host.host.kind : host.kind}), left out`);
+    return [];
+  }
   const out: Rebuilt[] = [];
+  let gone = 0;
+  let unread = 0;
   for (const c of cases) {
     const fields = deps.states.fieldsOf(row, c.refs, c.inline);
-    if (fields !== 'unresolvable') out.push({ fields, label: c.label });
+    if (fields === 'unresolvable') gone++;
+    else if (fields === 'unmeasured') unread++;
+    else out.push({ fields, label: c.label });
   }
-  if (out.length < cases.length) deps.log(`ccrc-server: decision anchors: ${row}: ${cases.length - out.length} labelled case(s) unresolvable, left out`);
+  if (gone + unread > 0) deps.log(`ccrc-server: decision anchors: ${row}: ${gone} labelled case(s) unresolvable, ${unread} unread, left out`);
   return out;
 }
 

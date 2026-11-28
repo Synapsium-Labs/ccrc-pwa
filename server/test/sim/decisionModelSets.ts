@@ -24,7 +24,8 @@ const linesSet = (mutants: MutantSet<DecisionLinesModule>['mutants']): MutantSet
 const set = (mutants: MutantSet<DecisionModelModule>['mutants']): MutantSet<DecisionModelModule> =>
   ({ modulePath: DECISION_MODEL_TS, mutants, suite });
 
-const ROW5 = "  if (q.privateState && host.kind === 'hosted') return skip('not-asked', 'private-state-hosted');";
+const ROW5 = "  if (privateStateHosted(input.row, host.kind)) return skip('not-asked', 'private-state-hosted');";
+const PRIVATE_HOSTED = "  return DECISION_QUESTIONS[row].privateState && hostKind === 'hosted';";
 const ROW10 = "  if (!input.fresh && input.record !== null) return { do: 'reuse', recordId: input.record.id };";
 
 export const DECISION_PLAN_SET = set([
@@ -49,6 +50,11 @@ export const DECISION_PLAN_SET = set([
   { id: 'DM-PLAN-17 row 2 for advice rows too', old: "q.direction === 'gate' && side.mode === 'armed' && side.held", new: "side.mode === 'armed' && side.held" },
   { id: 'DM-PLAN-18 row 7 at >=', old: 'input.requestBytes > DECISION_REQUEST_MAX_BYTES', new: 'input.requestBytes >= DECISION_REQUEST_MAX_BYTES' },
   { id: 'DM-PLAN-19 row 13 at >=', old: 'usage.serve + usage.reserved + r > serveCap(usage)', new: 'usage.serve + usage.reserved + r >= serveCap(usage)' },
+  // W2 state reads: row 5's rule, factored into `privateStateHosted` so the anchor-set lane asks the same decider before a read.
+  { id: 'DM-PLAN-20 any row on a hosted host', old: PRIVATE_HOSTED, new: "  return hostKind === 'hosted';" },
+  { id: 'DM-PLAN-21 a private-state row on any host but local', old: PRIVATE_HOSTED, new: "  return DECISION_QUESTIONS[row].privateState && hostKind !== 'local';" },
+  { id: 'DM-PLAN-22 never', old: PRIVATE_HOSTED, new: '  return false;' },
+  { id: 'DM-PLAN-23 every private-state row', old: PRIVATE_HOSTED, new: '  return DECISION_QUESTIONS[row].privateState;' },
 ]);
 
 export const DECISION_SERVE_CAP_SET = set([

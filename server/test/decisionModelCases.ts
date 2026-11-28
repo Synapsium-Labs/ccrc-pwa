@@ -18,7 +18,7 @@ import { CANARY, entriesOf, entryOf } from './private-names.mjs';
 
 export type DecisionModelModule = Pick<typeof DecisionModel, 'planDecision' | 'serveCap' | 'maintainCap' | 'bandOf'
   | 'isPrivateAddress' | 'isLiteralHost' | 'encodeDecisionRequest' | 'decisionRequestGroups' | 'readDecisionAnswers'
-  | 'applyDecision' | 'gateOutcome' | 'decisionEgressOf'>;
+  | 'applyDecision' | 'gateOutcome' | 'decisionEgressOf' | 'privateStateHosted'>;
 
 export interface DecisionModelCase { name: string; run: (m: DecisionModelModule) => void }
 
@@ -110,6 +110,14 @@ export const PLAN_CASES: DecisionModelCase[] = [
     expect(m.planDecision(plan('readback.omits', { host: HOSTED, egress: 'clear', record: { id: 9 } })))
       .toEqual({ do: 'skip', outcome: 'not-asked', why: 'private-state-hosted' });
     expect(m.planDecision(plan('readback.omits', { host: { ...HOSTED, kind: 'zero-retention' }, egress: 'hit' }))).toEqual(ASK);
+  } },
+  { name: 'plan: the private-state rule is one decider, true exactly for a private-state row on a hosted host (W2 state reads)', run: (m) => {
+    for (const row of DECISION_ROW_IDS) {
+      expect(m.privateStateHosted(row, 'hosted'), row).toBe(DECISION_QUESTIONS[row].privateState);
+      expect(m.privateStateHosted(row, 'local'), row).toBe(false);
+      expect(m.privateStateHosted(row, 'zero-retention'), row).toBe(false);
+    }
+    expect(DECISION_ROW_IDS.filter((row) => DECISION_QUESTIONS[row].privateState)).toEqual(['scope.widens', 'readback.omits', 'readback.adds']);
   } },
   { name: 'plan: a hit or an unreadable list is never reused; no-list and clear ask', run: (m) => {
     expect(m.planDecision(plan('relay.method', { host: HOSTED, egress: 'hit', record: { id: 9 } })).do).toBe('skip');

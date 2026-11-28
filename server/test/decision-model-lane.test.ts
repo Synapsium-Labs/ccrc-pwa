@@ -37,6 +37,11 @@ import { nameWrites } from './scan/parse.js';
 import { quietAtTestEnd } from './laneQuiet.js';
 import { PRIVATE_NAMES, matchLine } from './private-names.mjs';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
+import { gateActorOf } from '../src/accounts/audit.js';
+import { attributionIdentity } from '../src/auth/attributionIdentity.js';
+import { defaultOperatorModelDbPath, openOperatorModelDb } from '../src/operatorModel/db.js';
+import { privateStateReadsOf } from '../src/operatorModel/decisionStateReads.js';
+import { OperatorModelStore, type PrivacyIssuer } from '../src/operatorModel/store.js';
 
 afterEach(() => removeTmpFixtures());
 
@@ -422,8 +427,20 @@ describe('admission', () => {
     r.setSide('relay.method', SHADOW);
     r.cases = { row: 'relay.method', count: 30, label: 'yes', gone: new Set([4]) };
     await r.run();
-    expect(r.log).toEqual(['ccrc-server: decision anchors: relay.method: 1 labelled case(s) unresolvable, left out']);
+    expect(r.log).toEqual(['ccrc-server: decision anchors: relay.method: 1 labelled case(s) unresolvable, 0 unread, left out']);
     expect(currentDecisionLine(r.db, 'relay.method', keyFor(r, 'relay.method'))).toMatchObject({ labelled: 29 });
+  });
+
+  it('a case whose read could not be made is unread, counted apart from a gone one, and neither is admitted (W2 state reads)', async () => {
+    const r = rig();
+    r.setSide('relay.method', SHADOW);
+    r.cases = { row: 'relay.method', count: 32, label: 'yes', gone: new Set([4]) };
+    const base = r.deps.states.fieldsOf;
+    r.deps.states = { fieldsOf: (row, refs, inline) => (inline?.['part'] === 'case 5' || inline?.['part'] === 'case 6' ? 'unmeasured' : base(row, refs, inline)) };
+    await r.run();
+    expect(r.log).toEqual(['ccrc-server: decision anchors: relay.method: 1 labelled case(s) unresolvable, 2 unread, left out']);
+    expect(currentDecisionLine(r.db, 'relay.method', keyFor(r, 'relay.method'))).toMatchObject({ labelled: 29 });
+    expect(r.calls.some((c) => /"case [456]"/.test(JSON.stringify(c.req.state)))).toBe(false);
   });
 
   it('a case the screen refuses on a hosted host is not sent, and no line is admitted from a partial set', async () => {
@@ -596,5 +613,123 @@ describe('the wiring', () => {
     expect(laneRow('decisionAnchors').cadenceMs).toBe(DECISION_ANCHOR_PERIOD_MS);
     const writes = nameWrites(parsedFile('server/src/index.ts')).filter((w) => w.name === 'deps' && w.member === 'decisions');
     expect(writes).toHaveLength(1);
+  });
+});
+
+describe('the state reads for a message and a mail (W2 state reads, the coordinator\'s ruling in call 2073)', () => {
+  const READBACK_REFS = (i: number): Record<string, string> => ({ request: String(i + 1), readback: String(100 + i) });
+  const spyStates = (r: Rig): ReturnType<typeof vi.fn> => {
+    const spy = vi.fn(() => 'unresolvable' as const);
+    r.deps.states = { fieldsOf: spy };
+    return spy;
+  };
+  const readbackCases = (r: Rig, count: number, refsOf: (i: number) => Record<string, string> = READBACK_REFS): void => {
+    r.deps.labels = { casesFor: (row) => (row !== 'readback.omits' ? [] : Array.from({ length: count }, (_, i) => ({ refs: refsOf(i), inline: null, label: 'yes' as const }))) };
+  };
+
+  it('on a hosted host a private-state row\'s cases are never read: a spy on the reader sees no call, not only no send', async () => {
+    const r = rig({ host: HOSTED });
+    r.setSide('readback.omits', SHADOW);
+    readbackCases(r, 3);
+    const spy = spyStates(r);
+    await r.run();
+    expect(spy).not.toHaveBeenCalled();
+    expect(r.calls).toHaveLength(0);
+    expect(r.log).toEqual(['ccrc-server: decision anchors: readback.omits: 3 labelled case(s) not read (host hosted), left out']);
+  });
+
+  it('on a local or a zero-retention host the same cases are read, one read per case', async () => {
+    for (const host of [LOCAL, { ...LOCAL, kind: 'zero-retention' as const }]) {
+      const r = rig({ host: host as Host });
+      r.setSide('readback.omits', SHADOW);
+      readbackCases(r, 3);
+      const spy = spyStates(r);
+      await r.run();
+      expect(spy, host.kind).toHaveBeenCalledTimes(3);
+      expect(r.log, host.kind).toEqual(['ccrc-server: decision anchors: readback.omits: 3 labelled case(s) unresolvable, 0 unread, left out']);
+    }
+  });
+
+  it('a row that is not private state is read on a hosted host as before', async () => {
+    const r = rig({ host: HOSTED });
+    r.setSide('relay.method', SHADOW);
+    r.cases = { row: 'relay.method', count: 2, label: 'yes', gone: new Set() };
+    const spy = vi.fn((_row: DecisionRowId, _refs: unknown, inline: Record<string, string> | null) => ({ ...inline }));
+    r.deps.states = { fieldsOf: spy };
+    await r.run();
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  describe('the marker: the text reaches the local host\'s request and nothing else', () => {
+    const MARKER = 'zq-marker-5c1e';
+    const ACTOR = attributionIdentity({ attribute: async () => ({ ok: true }), incarnation: async () => ({ kind: 'unmeasured', reason: 'absent' }) })
+      .operator(gateActorOf('Fixture browser', 'abcdef0123456789'));
+    const issuer = (): PrivacyIssuer => {
+      let k = 0;
+      return { kind: 'ready', issue: (high) => { k = Math.max(k, high ?? 0) + 1; return { ok: true, id: k }; } };
+    };
+    /** A private store in a fixture home holding three messages, and three mails in the rig's coord.db, each carrying the marker. */
+    const stores = (r: Rig): { messages: OperatorModelStore; mail: CoordStore; refs: Record<string, string>[] } => {
+      const home = mkTmp('ccrc-decision-lane-home-');
+      mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+      const messages = new OperatorModelStore(openOperatorModelDb(defaultOperatorModelDbPath(home)), issuer());
+      const refs: Record<string, string>[] = [];
+      for (let i = 0; i < 3; i++) {
+        const m = messages.recordMessage({ at: 1_000 + i, sessionId: 'lane-a-overlord', term: 1, actor: ACTOR, text: `request ${i} ${MARKER}`,
+          mark: false, composedKey: null, offRecord: false });
+        if (!m.ok) throw new Error(m.error);
+        const mailId = (r.db.prepare("INSERT INTO mail (fromId, fromUuid, toId, kind, subject, body, artifacts, at) VALUES ('lane-b', 'u', 'overlord', 'status', 's', ?, '[]', 1) RETURNING id")
+          .get(`readback ${i} ${MARKER}`) as { id: number }).id;
+        refs.push({ request: String(m.value.id), readback: String(mailId) });
+      }
+      return { messages, mail: new CoordStore(r.db), refs };
+    };
+    /** Every row of every coord.db table but `mail` (the mail's own row is where its body lives), as text. */
+    const coordTextBeyondMail = (db: DatabaseSync): string => (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'mail'").all() as { name: string }[])
+      .map((t) => JSON.stringify(db.prepare(`SELECT * FROM "${t.name}"`).all())).join('\n');
+
+    it('a pass on a local host sends the texts to the host, and no coord.db table but the mail\'s own, no log line and no title holds them', async () => {
+      const r = rig();
+      r.setSide('readback.omits', SHADOW);
+      const s = stores(r);
+      readbackCases(r, 3, (i) => s.refs[i]!);
+      r.deps.states = privateStateReadsOf(s.messages, s.mail, { fieldsOf: () => 'unresolvable' });
+      await expect(r.run()).resolves.toBeUndefined();
+      expect(r.calls.filter((c) => JSON.stringify(c.req.state).includes(MARKER)).length).toBeGreaterThan(0);
+      // The pass wrote: its day counts (a maintenance answer is never a record, `decisionModelAsk.ts`).
+      expect(r.maintain('readback.omits')).toBeGreaterThan(0);
+      expect(coordTextBeyondMail(r.db)).not.toContain(MARKER);
+      expect(r.log.join('\n')).not.toContain(MARKER);
+      expect(expect.getState().currentTestName).not.toContain(MARKER);
+    });
+
+    it('stores that fault with the marker in their thrown messages: every case is unread, the pass resolves, and no log line holds it', async () => {
+      const r = rig();
+      r.setSide('readback.omits', SHADOW);
+      const s = stores(r);
+      readbackCases(r, 3, (i) => s.refs[i]!);
+      const thrown: unknown[] = [];
+      const fault = (what: string): never => { const e = new Error(`${what} fault near ${MARKER}`); thrown.push(e); throw e; };
+      r.deps.states = privateStateReadsOf({ messageById: () => fault('message') }, { mailOrigin: () => fault('mail') }, { fieldsOf: () => 'unresolvable' });
+      await expect(r.run()).resolves.toBeUndefined();
+      expect(thrown.length).toBeGreaterThan(0);
+      expect(r.log).toEqual(['ccrc-server: decision anchors: readback.omits: 0 labelled case(s) unresolvable, 3 unread, left out']);
+      expect(r.log.join('\n')).not.toContain(MARKER);
+      expect(coordTextBeyondMail(r.db)).not.toContain(MARKER);
+    });
+
+    it('on a hosted host the real reader is never called: the stores see no read at all', async () => {
+      const r = rig({ host: HOSTED });
+      r.setSide('readback.omits', SHADOW);
+      const s = stores(r);
+      readbackCases(r, 3, (i) => s.refs[i]!);
+      const byId = vi.spyOn(s.messages, 'messageById');
+      const origin = vi.spyOn(s.mail, 'mailOrigin');
+      r.deps.states = privateStateReadsOf(s.messages, s.mail, { fieldsOf: () => 'unresolvable' });
+      await r.run();
+      expect(byId).not.toHaveBeenCalled();
+      expect(origin).not.toHaveBeenCalled();
+      expect(r.calls).toHaveLength(0);
+    });
   });
 });
