@@ -248,6 +248,26 @@ describe('the ruling door\'s refusals', () => {
     expect(res.json()).toMatchObject({ ok: false, error: 'bad-request' });
     expect(ruledCols(r, id).ruled).toBeNull();
   });
+
+  // Fix round 2 (review 4295 M4): the parser's last three branches, each its own detail, each refused before any read.
+  it.each([
+    ['a key and a choice with no episode', { key: GC, choice: 'a-first' }, 'episode is a positive integer'],
+    ['a key and an episode with no choice', { key: GC, episode: 1 }, 'choice is one of'],
+    ['a body that is null', null, 'the body is { key, episode, choice }'],
+    ['a body that is an array', [GC, 1, 'a-first'], 'the body is { key, episode, choice }'],
+  ])('%s is 400 bad-request, before any read', async (_n, payload, detail) => {
+    const r = await rig({ armed: false });
+    const id = open(r, GC);
+    const reads = vi.spyOn(r.coord, 'standingPairs');
+    const res = await r.app.inject({ method: 'POST', url: RULE_URL, headers: { ...headers(r), 'content-type': 'application/json' },
+      payload: JSON.stringify(payload) });
+    expect(res.statusCode, res.body).toBe(400);
+    expect(res.json()).toMatchObject({ ok: false, error: 'bad-request' });
+    expect((res.json() as { detail: string }).detail).toContain(detail);
+    expect(reads).not.toHaveBeenCalled();
+    reads.mockRestore();
+    expect(ruledCols(r, id).ruled).toBeNull();
+  });
 });
 
 describe('the pairs on the portfolio read (question 12)', () => {

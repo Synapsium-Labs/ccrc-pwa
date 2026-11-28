@@ -254,6 +254,9 @@ export const ASK_GOALS_CONFLICT_SET: MutantSet<OverlapsLaneModule> = {
     { id: 'LA-6', old: "if (check !== undefined && check.outcome !== 'answered')", new: 'if (check !== undefined)' },
     { id: 'LA-7', old: 'if (plan.unmeasured > 0) missed.push(', new: 'if (plan.unmeasured > 99) missed.push(' },
     { id: 'LA-8', old: '.slice(0, GOALS_ASK_TOKEN_HEX)', new: '.slice(0, 8)' },
+    // Fix round 2 (review 4295 A): the guard `ask-plan-never-fails-the-pass` unwrapped, so a plan that throws fails the pass.
+    { id: 'LA-9', old: '  try { plan = goalsConflictAsks(opened, row, goalsOf, tokenOf); } catch {',
+      new: '  plan = goalsConflictAsks(opened, row, goalsOf, tokenOf); if (plan === undefined) {' },
   ],
   suite: (m: OverlapsLaneModule): Record<string, SuiteCase> => Object.fromEntries(LANE_ASK_CASES.map((c) => [c.name, () => c.run(m)])),
 };

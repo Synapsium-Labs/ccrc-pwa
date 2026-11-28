@@ -147,4 +147,27 @@ export const LANE_ASK_CASES: OverlapsLaneCase[] = [
       expect(text).toMatch(/"[0-9a-f]{16}: 2 A, B, A claim round trips within 14 days"/);
     },
   },
+  {
+    // Fix round 2 (review 4295 A): the guard `ask-plan-never-fails-the-pass`. Its hash port throws while the ask is planned.
+    name: 'a hash port that throws while the ask is planned: the moves stand, nothing is asked, one warning, the pass completes',
+    run: async (m) => {
+      const { deps, sent } = askOf('shadow', ANSWERED);
+      const broken: DecisionAskDeps = { ...deps, stateHash: () => { throw new Error('the hash port is down'); } };
+      const coord = coordOf(ONE());
+      const spy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const result = await m.overlapsPass({ coord, now: () => NOW, landings: () => new Map(), projectOf: () => 'project-a',
+          radarUnread: () => new Set(), ask: broken });
+        expect(result.opened).toBe(1);
+        expect(result.asked).toBe(0);
+        expect(spy.mock.calls.map((c) => String(c[0])).filter((l) => l.includes(ROW))).toEqual([
+          'ccrc-server: overlaps: goals.conflict: the ask could not be planned; nothing asked, no pair moved']);
+      } finally {
+        spy.mockRestore();
+      }
+      const after = coord.standingPairs();
+      expect(after.ok && after.rows.map((r) => r.kind)).toEqual(['goal-conflict']);
+      expect(sent).toHaveLength(0);
+    },
+  },
 ];

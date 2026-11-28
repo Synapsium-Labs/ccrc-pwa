@@ -867,15 +867,21 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     const newest = coord.newestEpisodes();
     if (!standing.ok || !newest.ok) return refuseRoute(reply, 'runs-unreadable', { detail: !standing.ok ? standing.detail : !newest.ok ? newest.detail : '' });
     const v = pairRulingVerdict(parsed.key, parsed.body.episode, standing, newest.episodes);
-    if (!v.ok && v.why === 'missing') return refuseRoute(reply, 'not-found', { detail: `no pair ${parsed.key}` });
-    if (!v.ok && v.why === 'changed') {
-      return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.pairChanged, { episode: v.standing, detail: v.standing === null
-        ? `no episode of ${parsed.key} stands any more` : `episode ${v.standing} of ${parsed.key} stands now: read it again` });
+    // Each verdict word has its own door word, through an exhaustive switch (review 4295 M6): a new word is a compile error
+    // here, never a fold into another word, as `unreadable` once folded into `pair-not-rulable`.
+    if (!v.ok) {
+      switch (v.why) {
+        case 'missing': return refuseRoute(reply, 'not-found', { detail: `no pair ${parsed.key}` });
+        case 'changed':
+          return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.pairChanged, { episode: v.standing, detail: v.standing === null
+            ? `no episode of ${parsed.key} stands any more` : `episode ${v.standing} of ${parsed.key} stands now: read it again` });
+        case 'unreadable':
+          return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.pairUnreadable, { detail: `${parsed.key} is stored, but this server cannot read its row` });
+        case 'unrulable':
+          return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.pairNotRulable, { detail: `${parsed.key} is not a goal conflict this server can rule` });
+        default: { const unmapped: never = v; return unmapped; }
+      }
     }
-    if (!v.ok && v.why === 'unreadable') {
-      return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.pairUnreadable, { detail: `${parsed.key} is stored, but this server cannot read its row` });
-    }
-    if (!v.ok) return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.pairNotRulable, { detail: `${parsed.key} is not a goal conflict this server can rule` });
     let previous: ReturnType<CoordStore['rulePair']>;
     try { previous = coord.rulePair(v.row.id, parsed.body.choice, actor, deps.now()); } catch (err) {
       return refuseRoute(reply, 'runs-unreadable', { detail: err instanceof Error ? err.message : String(err) });
