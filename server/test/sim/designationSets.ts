@@ -305,13 +305,18 @@ export function designateVerdictCases(m: DesignationModule): Record<string, Suit
     },
     // The shapes production builds (`server.ts` hands the history chooser `[deps.fleetState]`, so at most one link): in remote mode
     // the one link serves the op, or it does not (connected without the op, or down); in local mode the server's own fleet state
-    // is never asked (call 1893, review 4172 F1). `many-agents` needs two links, which no composition builds, so no row asks it.
+    // is never asked (call 1893, review 4172 F1). `many-agents` needs two links, which no composition builds, so no door row asks it;
+    // the pure row below holds the decider's answer to that kind all the same (review 4193 F2, call 1979).
     'E18: in remote mode a link that does not serve the history op is a missing word, the detail saying so; one that serves passes': () => {
       expect(verdict({ historyAgent: 'no-agent' })).toEqual({ act: 'refuse', word: 'capability-missing', needs: ['overlord-history'],
         detail: 'missing: overlord-history; no connected agent advertises overlord-history' });
       expect(refuse(verdict({ historyAgent: 'agent' }))).toBe('create');
       const v = verdict({ historyAgent: 'no-agent', ccdWords: ALL_CCD.filter((w) => w !== 'pool-set') });
       expect(v).toMatchObject({ needs: ['pool-set', 'overlord-history'] });
+    },
+    'E18: in remote mode the chooser\'s many-agents is not served either: the op is missing, the detail naming many agents': () => {
+      expect(verdict({ historyAgent: 'many-agents' })).toEqual({ act: 'refuse', word: 'capability-missing', needs: ['overlord-history'],
+        detail: 'missing: overlord-history; more than one connected agent advertises overlord-history' });
     },
     'E18: in local mode the history op is not asked, whatever the chooser reads over the server\'s own fleet state': () => {
       expect(refuse(verdict({ fleetMode: 'local', historyAgent: 'no-agent' }))).toBe('create');
@@ -584,6 +589,9 @@ const DESIGNATE_SET: MutantSet<DesignationModule> = { modulePath: MODULE, mutant
     { id: 'H1 local mode is asked', old: "f.fleetMode === 'remote' && f.historyAgent !== 'agent'", new: "f.historyAgent !== 'agent'" },
     { id: 'H2 a link that does not serve reads as served', old: "f.fleetMode === 'remote' && f.historyAgent !== 'agent'", new: "f.fleetMode === 'remote' && f.historyAgent === 'many-agents'" },
     { id: 'H3 remote mode is not asked', old: "f.fleetMode === 'remote' && f.historyAgent !== 'agent'", new: "f.fleetMode === 'local' && f.historyAgent !== 'agent'" },
+    // Review 4193 F2 (call 1979): the chooser's third kind, held by a pure row though no composition builds two links today.
+    { id: 'M12 many agents read as served', old: "f.fleetMode === 'remote' && f.historyAgent !== 'agent'", new: "f.fleetMode === 'remote' && f.historyAgent === 'no-agent'" },
+    { id: 'M13 the many-agents detail read as the no-agent sentence', old: 'historyUnreachableText(history)', new: "historyUnreachableText('no-agent')" },
   ], suite: designateVerdictCases };
 const ACCOUNTS_SET: MutantSet<DesignationModule> = { modulePath: MODULE, mutants: [
     { id: 'A1 an API-key lane listed', old: "if (provider !== 'anthropic') return;", new: '' },
