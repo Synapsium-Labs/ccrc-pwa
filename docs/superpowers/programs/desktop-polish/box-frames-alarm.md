@@ -63,12 +63,15 @@ fakes over fixture homes.
 ## 3. Storage and its cost
 
 - **The migration** adds `shape TEXT` to `claude_build_frames` and nothing else, at the first slot `main` leaves free:
-  138. It was cut at 136 on `main` at ee21bf76ce (135 entries). The act rows (#3664) then landed at 136 as 1a2471681e, my
+  139. It was cut at 136 on `main` at ee21bf76ce (135 entries). The act rows (#3664) then landed at 136 as 1a2471681e, my
   merge probe exited 1 on the schema and the two count suites, and I absorbed `main` once and renumbered to 137, the first
   slot `main` left free (the coordinator's notice). The label queue (#3641) then landed at 137 as 1ca7c235e1, the probe
   exited 1 on the same three files, and I absorbed `main` again and renumbered to 138, re-deriving the two count pins and
-  the two undo lists. Another open piece carries a migration, so the number can move once more at landing: whoever lands
-  second renumbers on the merged `main`, the capture owner's rule. An older build opening the file takes rule 3 and never names the column.
+  the two undo lists. After this PR was accepted at 138, the request ids (#3656) went first, by the coordinator's choice,
+  and landed at 138 as 34a9b44e33. I absorbed `main` a third time at that commit and renumbered to 139, behind main's 138,
+  which stays as `main` wrote it; the coordinator gives 139 to this PR by agreement with that programme. The same lines
+  moved again: the entry's banner and its must-print line, both count pins, the two undo lists and the limit samples
+  store's figure. An older build opening the file takes rule 3 and never names the column.
 - **The binding.** The store writes `{version, hash, at}` with the row's own `at`, and reads a shape whose `at` is not the
   row's as none. An older build's upsert does not name the column, so a part it re-records reads unshaped, never as the old
   shape (a case drives that upsert).
