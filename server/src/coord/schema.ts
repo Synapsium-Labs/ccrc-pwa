@@ -4834,6 +4834,58 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 136: user_version 135 -> 136 ──────────────────────────────────────────
+  // The Overlord's act rows (spec §10.1, C25, H24, H27, Table 10.1a; plan `docs/superpowers/plans/2026-11-16-overlord-w2/w2-act-rows.md`
+  // Tasks A2 and A3): `overlord_acts`, one row per act, with every column of Table 10.1a, so W3 adds behaviour and no column (question
+  // 11): the W2 index's `outcomeAt`, the spec's later `reason`, and `programme`, the act's target programme that the ceiling counts
+  // by. ONE owner of its SQL, `coord/overlordActsStore.ts`. The id is issued by `nextActId`, never AUTOINCREMENT, so a refused or
+  // rolled-back write reserves none. `overlord_acts_natural` holds one live act per natural key (I3): a row settled `refused` frees
+  // it. `overlord_acts_op_key` holds one act per operation key in a session's generation. NEW TABLE only: an older build takes rule
+  // 3 and never names it. RE-MEASURE the slot before merge (it must print 135 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE overlord_acts (
+    id INTEGER PRIMARY KEY, at INTEGER NOT NULL, sequence INTEGER NOT NULL, kind TEXT NOT NULL, effect TEXT, class TEXT,
+    effectiveClass TEXT, evidenceClass TEXT, requestId INTEGER, targets TEXT NOT NULL, programme TEXT, naturalKey TEXT NOT NULL,
+    naturalKind TEXT NOT NULL, naturalId INTEGER NOT NULL, naturalRevision INTEGER NOT NULL CHECK (naturalRevision >= 0),
+    widens INTEGER NOT NULL DEFAULT 0 CHECK (widens IN (0, 1)), widenedProgramme TEXT, summary TEXT NOT NULL, why TEXT NOT NULL,
+    reason TEXT, authority TEXT NOT NULL, dissent TEXT, reversibility TEXT NOT NULL, outcome TEXT, outcomeAt INTEGER,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'done', 'refused', 'unknown', 'staged', 'effective', 'vetoed', 'voided', 'preempted', 'shadow')),
+    overturnedAt INTEGER, overturnNote TEXT, seenAt INTEGER, dependsSince INTEGER, divergedAt INTEGER, pushedAt INTEGER,
+    term INTEGER NOT NULL, generationId INTEGER NOT NULL, model TEXT, lane TEXT, actorKind TEXT NOT NULL, actorSubject TEXT NOT NULL,
+    actorIssuer TEXT NOT NULL, identityStrength TEXT NOT NULL, isolation TEXT NOT NULL, opKey TEXT NOT NULL, opDoor TEXT NOT NULL,
+    opCallSha256 TEXT NOT NULL, opSessionId TEXT NOT NULL, opGenerationId INTEGER NOT NULL, options TEXT, chosen TEXT,
+    recommended TEXT, citedIds TEXT, probability REAL, checks TEXT NOT NULL DEFAULT '[]', stagedUntil INTEGER, stagedOutcome TEXT,
+    performerSession TEXT, performedAt INTEGER,
+    CHECK (widens = 1 OR widenedProgramme IS NULL)
+  );
+  CREATE UNIQUE INDEX overlord_acts_natural ON overlord_acts (naturalKey) WHERE state <> 'refused';
+  CREATE UNIQUE INDEX overlord_acts_op_key ON overlord_acts (opSessionId, opGenerationId, opKey);
+  CREATE INDEX overlord_acts_by_state ON overlord_acts (state);
+  CREATE INDEX overlord_acts_by_kind ON overlord_acts (kind, at);
+  CREATE INDEX overlord_acts_by_effect ON overlord_acts (effect, at);
+  `,
+
+  // ── 137: user_version 136 -> 137 ──────────────────────────────────────────
+  // The label queue (Overlord W2, plan `w2-label-queue.md` Task 3; spec §3.7 H6): `label_cards`, the states the weekly lane
+  // picked for the operator, one card per state at a revision (`UNIQUE`); `decision_labels`, the operator's card labels, keyed
+  // by state and never by host or model (LQ7). Ids, words and hashes only, never text. Writers in `labelQueueStore.ts` alone:
+  // `pickLabelCardsInTx` inserts cards, `closeLabelCardInTx` closes one and writes its label. NEW TABLES only: an older build
+  // takes rule 3 and never names them. The slot is the next free one by position on `main` at this branch's last merge of it
+  // (135 and 136 were taken first, by the request record and the act rows). RE-MEASURE the slot before merge (it must print
+  // 136 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE label_cards (id INTEGER PRIMARY KEY, week TEXT NOT NULL, row TEXT NOT NULL, revision TEXT NOT NULL,
+    stateHash TEXT NOT NULL, recordId INTEGER NOT NULL, pickedAt INTEGER NOT NULL, closedAt INTEGER, closedBy TEXT,
+    outcome TEXT CHECK (outcome IN ('labelled', 'not-sure')), UNIQUE (row, revision, stateHash));
+  CREATE TABLE decision_labels (id INTEGER PRIMARY KEY, row TEXT NOT NULL, revision TEXT NOT NULL, stateHash TEXT NOT NULL,
+    label TEXT NOT NULL, source TEXT NOT NULL, cardId INTEGER, actor TEXT NOT NULL, at INTEGER NOT NULL,
+    UNIQUE (row, revision, stateHash, source));
+  `,
+
+  // ── 138: user_version 137 -> 138 ──────────────────────────────────────────
   // The Overlord's request ids (spec §5.5, H22; plan `docs/superpowers/plans/2026-11-16-overlord-w2/w2-request-ids.md` Task
   // A1): `runs.requestId`, `mail.requestId` and `programme_modifications.requestId`, the request a run, a mail or a goals
   // change was made for, and `runs_request` for the reads of a request's runs (`CoordStore.runsForRequest`). ONE writer per
@@ -4843,8 +4895,8 @@ export const MIGRATIONS: readonly string[] = [
   // THREE NULLABLE COLUMNS ON EXISTING TABLES AND ONE PARTIAL INDEX, nothing else (entry 65's shape): an older build opening
   // a file at this entry's version takes rule 3 (it warns, reads as-is and migrates nothing); its INSERTs name their columns
   // and never these, so a row it writes names no request. The slot is the next free one by position on `main` at this
-  // branch's merge base (135 was taken first, by the request record). RE-MEASURE the slot before the PR and before merge
-  // (it must print 135 before this entry is counted):
+  // branch's last merge of it (135, 136 and 137 were taken first, by the request record, the act rows and the label queue).
+  // RE-MEASURE the slot before the PR and before merge (it must print 137 before this entry is counted):
   //     git fetch origin main
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `

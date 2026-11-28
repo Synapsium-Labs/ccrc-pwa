@@ -71,6 +71,7 @@ import { READINESS_MUTANT_SETS } from './readinessSets.js';
 import { SEQUENCE_DOOR_MUTANT_SETS } from './sequenceDoorSets.js';
 import { BOARD_MUTANT_SETS } from './overlordBoardSets.js';
 import { ACCOUNT_LOAD_MUTANT_SETS } from './accountLoadSets.js';
+import { LABEL_QUEUE_MUTANT_SETS } from './labelQueueSets.js';
 import { FORECAST_MUTANT_SETS } from './forecastSets.js';
 import { APPROVAL_DENY_FLOOR_MUTANT_SETS } from './approvalDenyFloorSets.js';
 import { APPROVAL_ENVELOPE_MUTANT_SETS } from './approvalEnvelopeSets.js';
@@ -81,6 +82,7 @@ import { ISOLATION_MUTANT_SETS } from './isolationSets.js';
 import { CHAT_MUTANT_SETS } from './chatSets.js';
 import { REQUEST_MUTANT_SETS } from './requestSets.js';
 import { REQUEST_ID_MUTANT_SETS } from './requestIdSets.js';
+import { ACT_ROWS_MUTANT_SETS } from './overlordActsSets.js';
 import { simulate } from './run.js';
 import {
   CARD_BLOCK_KEY, CARD_BLOCK_SET, CARD_NEVER_EMPTY_KEY, CARD_NEVER_EMPTY_SET, CARD_ONE_LINE_KEY, CARD_ONE_LINE_SET, CARD_TRIM_KEY,
@@ -325,8 +327,10 @@ const MUTANT_SETS: Record<string, MutantSet<never>> = {
   ...ISOLATION_MUTANT_SETS,
   ...CHAT_MUTANT_SETS,
   ...ACCOUNT_LOAD_MUTANT_SETS,
+  ...LABEL_QUEUE_MUTANT_SETS,
   ...REQUEST_MUTANT_SETS,
   ...REQUEST_ID_MUTANT_SETS,
+  ...ACT_ROWS_MUTANT_SETS,
 };
 
 it('rewriteRelativeImports makes ./ and ../ absolute and leaves bare specifiers', () => {
