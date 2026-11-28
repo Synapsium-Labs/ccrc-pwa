@@ -5,7 +5,8 @@ import { ACCOUNT_GATE_REFUSALS } from '../../shared/api';
 import { LABEL_ANSWER_WORDS, LABEL_DOOR_REFUSALS, type CardView, type LabelCardsAnswer } from '../../shared/labelQueue';
 import {
   LABEL_ANSWER_REFUSALS, LABEL_ANSWER_TEXT, LABEL_READ_REFUSALS, LABEL_REFUSAL_TEXT, LABEL_WORDS, answerButtons, answerKey, answerWord,
-  foldRead, goDark, readLabelRead, readLabelSend, sectionDraws, sendOutcome, type LabelShown,
+  NO_MARKS, foldRead, goDark, marksAfterRead, marksAfterSend, marksOnTap, readLabelRead, readLabelSend, sectionView, sendOutcome,
+  type LabelShown,
 } from '../src/labels/labelWords';
 
 const card = (id: number, over: Partial<CardView> = {}): CardView => ({
@@ -13,10 +14,14 @@ const card = (id: number, over: Partial<CardView> = {}): CardView => ({
   fields: [{ name: 'Request', quoted: true, text: 'Please check the build.' }, { name: 'Sessions', quoted: false, text: ['lane-a', 'lane-b'] }],
   answers: ['yes', 'no', 'not-sure'], pickedAt: 1_000, week: '2026-W48', ...over,
 });
-const answer = (over: Partial<LabelCardsAnswer> = {}): LabelCardsAnswer => ({
-  ok: true, cards: [card(1)], open: 1, heldBack: 0, pickedThisWeek: 1, week: '2026-W48',
-  skipped: { absent: 0, unmeasured: 0, noReader: 0 }, ...over,
-});
+/** A read as the route builds it (`server/src/coord/labelCardRoutes.ts`): every card it shows is in `open`, so `open` is the drawn
+ *  cards, the held-back ones and the skipped ones together. No test here sends a read the route cannot send. */
+const answer = (over: Partial<Omit<LabelCardsAnswer, 'open'>> = {}): LabelCardsAnswer => {
+  const a = { ok: true as const, cards: [card(1)], heldBack: 0, pickedThisWeek: 1, week: '2026-W48', skipped: { absent: 0, unmeasured: 0, noReader: 0 }, ...over };
+  return { ...a, open: a.cards.length + a.heldBack + a.skipped.absent + a.skipped.unmeasured + a.skipped.noReader };
+};
+/** Ten drawn cards: the route holds a card back only once ten are drawn. */
+const TEN = Array.from({ length: 10 }, (_, i) => card(i + 1));
 
 describe('the refusal words: one text for every word either door can send', () => {
   it('the read\'s list is the account gate\'s list and unavailable, in that order', () => {
@@ -68,7 +73,7 @@ describe('the answers\' words', () => {
 });
 
 describe('the section\'s sentences', () => {
-  it('the title carries the read\'s open count', () => {
+  it('the title carries its count', () => {
     expect(LABEL_WORDS.title(3)).toBe('Help the Overlord learn (3)');
   });
 
@@ -82,13 +87,101 @@ describe('the section\'s sentences', () => {
     expect(LABEL_WORDS.unmeasured(2)).not.toMatch(/error|fail/i);
   });
 
-  it('draws when anything is open, drawn, held back or unmeasured, and nothing on a fresh box', () => {
-    expect(sectionDraws(answer({ cards: [], open: 0 }))).toBe(false);
-    expect(sectionDraws(answer({ cards: [], open: 0, skipped: { absent: 2, unmeasured: 0, noReader: 3 } }))).toBe(false);
-    expect(sectionDraws(answer())).toBe(true);
-    expect(sectionDraws(answer({ cards: [], open: 2 }))).toBe(true);
-    expect(sectionDraws(answer({ cards: [], open: 0, heldBack: 1 }))).toBe(true);
-    expect(sectionDraws(answer({ cards: [], open: 0, skipped: { absent: 0, unmeasured: 1, noReader: 0 } }))).toBe(true);
+});
+
+describe('sectionView: the section draws only over something drawn, and counts what can still be answered or waited for', () => {
+  const shown = (a: LabelCardsAnswer, kind: 'cards' | 'dark' = 'cards'): LabelShown => ({ kind, answer: a });
+  const skip = (absent: number, unmeasured: number, noReader: number) => ({ absent, unmeasured, noReader });
+
+  it('nothing shown, and a fresh box, draw nothing', () => {
+    expect(sectionView({ kind: 'nothing' }, NO_MARKS)).toBeNull();
+    expect(sectionView(shown(answer({ cards: [] })), NO_MARKS)).toBeNull();
+  });
+
+  it('cards skipped as absent alone draw nothing, not even the title', () => {
+    expect(sectionView(shown(answer({ cards: [], skipped: skip(2, 0, 0) })), NO_MARKS)).toBeNull();
+  });
+
+  it('an absent card beside one drawable card counts one', () => {
+    const v = sectionView(shown(answer({ cards: [card(1)], skipped: skip(1, 0, 0) })), NO_MARKS);
+    expect(v?.title).toBe(LABEL_WORDS.title(1));
+    expect(v?.cards.map((c) => c.id)).toEqual([1]);
+  });
+
+  it('an absent card beside ten drawn and two held back counts twelve, with the held-back sentence', () => {
+    const v = sectionView(shown(answer({ cards: TEN, heldBack: 2, skipped: skip(1, 0, 0) })), NO_MARKS);
+    expect(v?.title).toBe(LABEL_WORDS.title(12));
+    expect(v?.more).toEqual([LABEL_WORDS.heldBack(2)]);
+  });
+
+  it('unmeasured cards alone draw their sentence, and stay in the count', () => {
+    const v = sectionView(shown(answer({ cards: [], skipped: skip(0, 1, 0) })), NO_MARKS);
+    expect(v?.title).toBe(LABEL_WORDS.title(1));
+    expect(v?.cards).toEqual([]);
+    expect(v?.more).toEqual([LABEL_WORDS.unmeasured(1)]);
+  });
+
+  it('cards with no reader leave the count too', () => {
+    expect(sectionView(shown(answer({ cards: [card(1)], skipped: skip(0, 0, 2) })), NO_MARKS)?.title).toBe(LABEL_WORDS.title(1));
+  });
+
+  it('a card removed here is not drawn and leaves the count; the last one removed draws nothing until a read says more', () => {
+    const removed = marksAfterSend(NO_MARKS, 1, { act: 'remove', line: null }, 1);
+    const v = sectionView(shown(answer({ cards: [card(1), card(2)] })), removed);
+    expect(v?.cards.map((c) => c.id)).toEqual([2]);
+    expect(v?.title).toBe(LABEL_WORDS.title(1));
+    expect(sectionView(shown(answer({ cards: [card(1)] })), removed)).toBeNull();
+  });
+
+  it('a sentence about a card that left never draws the section by itself', () => {
+    const lined = marksAfterSend(NO_MARKS, 1, { act: 'remove', line: LABEL_REFUSAL_TEXT['row-changed'] }, 1);
+    expect(sectionView(shown(answer({ cards: [card(1)] })), lined)).toBeNull();
+    expect(sectionView(shown(answer({ cards: [card(1), card(2)] })), lined)?.lines).toEqual([{ id: 1, text: LABEL_REFUSAL_TEXT['row-changed'] }]);
+  });
+
+  it('cards shown take buttons; dark cards take none', () => {
+    expect(sectionView(shown(answer()), NO_MARKS)?.buttons).toBe(true);
+    expect(sectionView(shown(answer(), 'dark'), NO_MARKS)?.buttons).toBe(false);
+  });
+});
+
+describe('the section\'s marks: what an answer leaves, and what an applied cards read prunes', () => {
+  it('a tap clears its card\'s note; a kept answer says why on the card; auth-off puts the dark text on it', () => {
+    const kept = marksAfterSend(NO_MARKS, 1, { act: 'keep', line: LABEL_WORDS.noAnswer }, 1);
+    expect(kept.notes.get(1)).toEqual({ text: LABEL_WORDS.noAnswer, dark: false });
+    expect(marksOnTap(kept, 1).notes.has(1)).toBe(false);
+    expect(marksAfterSend(NO_MARKS, 1, { act: 'dark' }, 1).notes.get(1)).toEqual({ text: LABEL_REFUSAL_TEXT['auth-off'], dark: true });
+  });
+
+  it('a read started before a removal keeps the card hidden; a read started after it drops the mark', () => {
+    const m = marksAfterSend(NO_MARKS, 1, { act: 'remove', line: null }, 2);
+    expect(marksAfterRead(m, answer({ cards: [card(1), card(2)] }), 2).removed.has(1)).toBe(true);
+    expect(marksAfterRead(m, answer({ cards: [card(2)] }), 3).removed.has(1)).toBe(false);
+  });
+
+  it('a cards read clears the sign-in note, so buttons never sit beside it', () => {
+    const dark = marksAfterSend(NO_MARKS, 1, { act: 'dark' }, 1);
+    expect(marksAfterRead(dark, answer({ cards: [card(1)] }), 2).notes.has(1)).toBe(false);
+  });
+
+  it('a cards read keeps a kept answer\'s note on a card it still lists, and drops a note on a card it does not', () => {
+    const kept = marksAfterSend(marksAfterSend(NO_MARKS, 1, { act: 'keep', line: LABEL_WORDS.noAnswer }, 1), 2, { act: 'keep', line: LABEL_WORDS.noAnswer }, 1);
+    const after = marksAfterRead(kept, answer({ cards: [card(1)] }), 2);
+    expect(after.notes.has(1)).toBe(true);
+    expect(after.notes.has(2)).toBe(false);
+  });
+
+  it('a card the server still lists after its row-changed answer is drawn as the server says, without its old sentence', () => {
+    const m = marksAfterSend(NO_MARKS, 1, { act: 'remove', line: LABEL_REFUSAL_TEXT['row-changed'] }, 1);
+    const after = marksAfterRead(m, answer({ cards: [card(1), card(2)] }), 2);
+    expect(after.lines).toEqual([]);
+    expect(sectionView({ kind: 'cards', answer: answer({ cards: [card(1), card(2)] }) }, after)?.cards.map((c) => c.id)).toEqual([1, 2]);
+  });
+
+  it('a cards read that draws nothing drops every sentence, so none comes back over a later card', () => {
+    const m = marksAfterSend(NO_MARKS, 1, { act: 'remove', line: LABEL_REFUSAL_TEXT['row-changed'] }, 1);
+    expect(marksAfterRead(m, answer({ cards: [] }), 2).lines).toEqual([]);
+    expect(marksAfterRead(m, answer({ cards: [card(2)] }), 2).lines).toEqual([{ id: 1, text: LABEL_REFUSAL_TEXT['row-changed'] }]);
   });
 });
 
@@ -99,7 +192,7 @@ describe('readLabelRead: four different values, never one null', () => {
   });
 
   it('no cards is the cards answer with none, not the older server', () => {
-    expect(readLabelRead(200, answer({ cards: [], open: 0 }))).toMatchObject({ kind: 'cards', answer: { cards: [], open: 0 } });
+    expect(readLabelRead(200, answer({ cards: [] }))).toMatchObject({ kind: 'cards', answer: { cards: [], open: 0 } });
   });
 
   it('a 404 on the read is an older server with no label doors', () => {
@@ -187,7 +280,7 @@ describe('foldRead: what the section shows after a read', () => {
   const dark: LabelShown = { kind: 'dark', answer: answer() };
 
   it('a cards answer is shown whatever came before', () => {
-    for (const prev of [nothing, cards, dark]) expect(foldRead(prev, { kind: 'cards', answer: answer({ open: 4 }) })).toEqual({ kind: 'cards', answer: answer({ open: 4 }) });
+    for (const prev of [nothing, cards, dark]) expect(foldRead(prev, { kind: 'cards', answer: answer({ cards: TEN, heldBack: 3 }) })).toEqual({ kind: 'cards', answer: answer({ cards: TEN, heldBack: 3 }) });
   });
 
   it('an older server draws nothing at all, never an error', () => {

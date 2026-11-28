@@ -18,8 +18,8 @@ import type { CardField, CardView, LabelAnswer } from '../../../shared/labelQueu
 import { api } from '../lib/api';
 import { onPageVisible } from '../lib/pageClock';
 import {
-  LABEL_REFUSAL_TEXT, LABEL_WORDS, answerButtons, answerKey, answerWord, foldRead, goDark, sectionDraws, sendOutcome, type LabelRead,
-  type LabelSend, type LabelShown,
+  NO_MARKS, answerButtons, answerKey, answerWord, foldRead, goDark, marksAfterRead, marksAfterSend, marksOnTap, sectionView, sendOutcome,
+  type LabelMarks, type LabelRead, type LabelSend, type LabelShown,
 } from './labelWords';
 import './labels.css';
 
@@ -78,11 +78,9 @@ function Card({ card, held, note, onAnswer }: {
 
 export function LabelCards({ collapsed, doors = API_DOORS }: LabelCardsProps): ReactNode {
   const [shown, setShown] = useState<LabelShown>({ kind: 'nothing' });
-  // A card removed here, keyed to the newest read started when it was removed: a read started before then may still carry it.
-  const [removed, setRemoved] = useState<ReadonlyMap<number, number>>(() => new Map());
+  // The cards removed here, each card's note and the sentences about cards that left: `labelWords.ts` decides what each keeps.
+  const [marks, setMarks] = useState<LabelMarks>(NO_MARKS);
   const [held, setHeld] = useState<ReadonlySet<number>>(() => new Set());
-  const [notes, setNotes] = useState<ReadonlyMap<number, string>>(() => new Map());
-  const [lines, setLines] = useState<readonly { readonly id: number; readonly text: string }[]>([]);
   const inFlight = useRef(new Set<number>());
   const started = useRef(0);
   const applied = useRef(0);
@@ -97,7 +95,7 @@ export function LabelCards({ collapsed, doors = API_DOORS }: LabelCardsProps): R
       if (!live.current || seq < applied.current) return;
       applied.current = seq;
       setShown((prev) => foldRead(prev, r));
-      if (r.kind === 'cards') setRemoved((was) => new Map([...was].filter(([, at]) => at >= seq)));
+      if (r.kind === 'cards') setMarks((was) => marksAfterRead(was, r.answer, seq));
     });
   }, []);
 
@@ -114,45 +112,37 @@ export function LabelCards({ collapsed, doors = API_DOORS }: LabelCardsProps): R
     if (inFlight.current.has(id)) return;
     inFlight.current.add(id);
     setHeld((was) => new Set(was).add(id));
-    setNotes((was) => { if (!was.has(id)) return was; const next = new Map(was); next.delete(id); return next; });
+    setMarks((was) => marksOnTap(was, id));
     void doorsRef.current.send(id, answer).then((s) => {
       inFlight.current.delete(id);
       if (!live.current) return;
       setHeld((was) => { const next = new Set(was); next.delete(id); return next; });
       const out = sendOutcome(s);
-      if (out.act === 'dark') {
-        setShown(goDark);
-        setNotes((was) => new Map(was).set(id, LABEL_REFUSAL_TEXT['auth-off']));
-        return;
-      }
-      if (out.act === 'keep') { setNotes((was) => new Map(was).set(id, out.line)); return; }
-      setRemoved((was) => new Map(was).set(id, started.current));
-      if (out.line !== null) { const text = out.line; setLines((was) => [...was, { id, text }]); }
-      read();
+      // Read now, not inside the updater: React runs that later, after `read()` below has started the next read.
+      const newestRead = started.current;
+      setMarks((was) => marksAfterSend(was, id, out, newestRead));
+      if (out.act === 'dark') setShown(goDark);
+      if (out.act === 'remove') read();
     });
   };
 
-  if (shown.kind === 'nothing') return null;
-  // Keyed by the collapse, so the section folds again when the operator's own items come back.
-  const key = collapsed ? 'behind' : 'free';
-  const a = shown.answer;
-  if (!sectionDraws(a) && lines.length === 0) return null;
-  const cards = a.cards.filter((c) => !removed.has(c.id));
-  // Dark (an answer was refused `auth-off`): the cards stay, and no card keeps a button.
-  const answerFn = shown.kind === 'dark' ? null : onAnswer;
+  const view = sectionView(shown, marks);
+  if (view === null) return null;
   return (
-    <details key={key} className="lq" data-label-cards={shown.kind} open={!collapsed}>
-      <summary className="lq-sum">{LABEL_WORDS.title(a.open)}</summary>
-      {lines.length > 0 && (
-        <ul className="lq-gone-list" role="status">{lines.map((l, i) => <li key={`${l.id}:${i}`} className="lq-gone">{l.text}</li>)}</ul>
+    // Keyed by the collapse, so the section folds again when the operator's own items come back.
+    <details key={collapsed ? 'behind' : 'free'} className="lq" data-label-cards={shown.kind} open={!collapsed}>
+      <summary className="lq-sum">{view.title}</summary>
+      {view.lines.length > 0 && (
+        <ul className="lq-gone-list" role="status">{view.lines.map((l, i) => <li key={`${l.id}:${i}`} className="lq-gone">{l.text}</li>)}</ul>
       )}
-      {cards.length > 0 && (
+      {view.cards.length > 0 && (
         <ul className="lq-cards">
-          {cards.map((c) => <Card key={c.id} card={c} held={held.has(c.id)} note={notes.get(c.id)} onAnswer={answerFn} />)}
+          {view.cards.map((c) => (
+            <Card key={c.id} card={c} held={held.has(c.id)} note={view.notes.get(c.id)} onAnswer={view.buttons ? onAnswer : null} />
+          ))}
         </ul>
       )}
-      {a.heldBack > 0 && <p className="lq-more">{LABEL_WORDS.heldBack(a.heldBack)}</p>}
-      {a.skipped.unmeasured > 0 && <p className="lq-more">{LABEL_WORDS.unmeasured(a.skipped.unmeasured)}</p>}
+      {view.more.map((t) => <p key={t} className="lq-more">{t}</p>)}
     </details>
   );
 }

@@ -17,11 +17,14 @@ const card = (id: number, over: Partial<CardView> = {}): CardView => ({
   fields: [{ name: 'Request', quoted: true, text: `Please check build ${id}.` }, { name: 'Sessions', quoted: false, text: ['lane-a', 'lane-b'] }],
   answers: ['yes', 'no', 'not-sure'], pickedAt: 1_000 + id, week: '2026-W48', ...over,
 });
-const cardsAnswer = (cards: readonly CardView[], over: Partial<LabelCardsAnswer> = {}): LabelCardsAnswer => ({
-  ok: true, cards, open: cards.length, heldBack: 0, pickedThisWeek: cards.length, week: '2026-W48',
-  skipped: { absent: 0, unmeasured: 0, noReader: 0 }, ...over,
-});
-const reads = (cards: readonly CardView[], over: Partial<LabelCardsAnswer> = {}): LabelRead => ({ kind: 'cards', answer: cardsAnswer(cards, over) });
+/** A read as the route builds it: every card it shows is in `open` (drawn, held back or skipped), so no case sends a read the
+ *  route cannot send. */
+const cardsAnswer = (cards: readonly CardView[], over: Partial<Omit<LabelCardsAnswer, 'open' | 'cards'>> = {}): LabelCardsAnswer => {
+  const a = { ok: true as const, cards: [...cards], heldBack: 0, pickedThisWeek: cards.length, week: '2026-W48', skipped: { absent: 0, unmeasured: 0, noReader: 0 }, ...over };
+  return { ...a, open: a.cards.length + a.heldBack + a.skipped.absent + a.skipped.unmeasured + a.skipped.noReader };
+};
+const reads = (cards: readonly CardView[], over: Partial<Omit<LabelCardsAnswer, 'open' | 'cards'>> = {}): LabelRead => ({ kind: 'cards', answer: cardsAnswer(cards, over) });
+const cardsFrom = (first: number, last: number): CardView[] => Array.from({ length: last - first + 1 }, (_, i) => card(first + i));
 
 /** Doors whose reads answer in turn (the last repeats) and whose sends answer `send`. */
 function doors(readSeq: readonly LabelRead[], send: (id: number, a: LabelAnswer) => Promise<LabelSend> = async () => ({ kind: 'answered', changed: true })) {
@@ -30,6 +33,15 @@ function doors(readSeq: readonly LabelRead[], send: (id: number, a: LabelAnswer)
   const sendFn = vi.fn(send);
   return { read, send: sendFn, doors: { read, send: sendFn } satisfies LabelDoors };
 }
+/** Doors whose every read is held open until the case lets it land, in any order. */
+function heldDoors(send: (id: number, a: LabelAnswer) => Promise<LabelSend> = async () => ({ kind: 'answered', changed: true })) {
+  const pending: ((r: LabelRead) => void)[] = [];
+  const read = vi.fn(() => new Promise<LabelRead>((res) => { pending.push(res); }));
+  const sendFn = vi.fn(send);
+  const land = async (i: number, r: LabelRead): Promise<void> => { await act(async () => { pending[i]!(r); }); };
+  return { read, send: sendFn, land, doors: { read, send: sendFn } satisfies LabelDoors };
+}
+const focus = async (): Promise<void> => { await act(async () => { window.dispatchEvent(new Event('focus')); }); };
 const section = (): HTMLElement | null => document.querySelector('.lq');
 const cardEl = (id: number): HTMLElement | null => document.querySelector(`[data-card="${id}"]`);
 const buttonsOf = (id: number): HTMLButtonElement[] => [...cardEl(id)!.querySelectorAll('button')];
@@ -202,23 +214,106 @@ describe('the section', () => {
     expect(screen.queryByText(LABEL_REFUSAL_TEXT['auth-off'])).toBeNull();
   });
 
-  it('cards held back are said in one sentence, and come in after the last drawn card is answered', async () => {
-    const d = doors([reads([card(1)], { open: 3, heldBack: 2 }), reads([card(2), card(3)], { open: 2 })]);
+  it('cards held back are said in one sentence, and come in after a drawn card is answered', async () => {
+    const d = doors([reads(cardsFrom(1, 10), { heldBack: 2 }), reads(cardsFrom(2, 11), { heldBack: 1 })]);
     render(<LabelCards collapsed={false} doors={d.doors} />);
     await waitFor(() => expect(screen.getByText(LABEL_WORDS.heldBack(2))).toBeTruthy());
-    expect(screen.getByText(LABEL_WORDS.title(3))).toBeTruthy();
+    expect(screen.getByText(LABEL_WORDS.title(12))).toBeTruthy();
     fireEvent.click(within(cardEl(1)!).getByText('Yes'));
-    await waitFor(() => expect(cardEl(3)).not.toBeNull());
-    expect(cardEl(2)).not.toBeNull();
+    await waitFor(() => expect(cardEl(11)).not.toBeNull());
+    expect(cardEl(1)).toBeNull();
     expect(screen.queryByText(LABEL_WORDS.heldBack(2))).toBeNull();
-    expect(screen.getByText(LABEL_WORDS.title(2))).toBeTruthy();
+    expect(screen.getByText(LABEL_WORDS.heldBack(1))).toBeTruthy();
+    expect(screen.getByText(LABEL_WORDS.title(11))).toBeTruthy();
   });
 
-  it('cards the server could not read are one quiet sentence; absent and no-reader cards say nothing', async () => {
-    render(<LabelCards collapsed={false} doors={doors([reads([card(1)], { open: 4, skipped: { absent: 2, unmeasured: 1, noReader: 3 } })]).doors} />);
+  it('cards the server could not read are one quiet sentence; absent and no-reader cards say nothing and leave the count', async () => {
+    render(<LabelCards collapsed={false} doors={doors([reads([card(1)], { skipped: { absent: 2, unmeasured: 1, noReader: 3 } })]).doors} />);
     await waitFor(() => expect(screen.getByText(LABEL_WORDS.unmeasured(1))).toBeTruthy());
+    expect(screen.getByText(LABEL_WORDS.title(2))).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(section()!.textContent).not.toMatch(/absent|no-reader|noReader/);
+  });
+
+  it('a read whose cards were all skipped as absent draws nothing, not even the title', async () => {
+    const d = doors([reads([], { skipped: { absent: 2, unmeasured: 0, noReader: 0 } })]);
+    const { container } = render(<LabelCards collapsed={false} doors={d.doors} />);
+    await waitFor(() => expect(d.read).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('an older read that lands after a newer one draws nothing of its own', async () => {
+    const d = heldDoors();
+    render(<LabelCards collapsed={false} doors={d.doors} />);
+    await waitFor(() => expect(d.read).toHaveBeenCalledTimes(1));
+    await focus();
+    expect(d.read).toHaveBeenCalledTimes(2);
+    await d.land(1, reads([card(2)]));
+    expect(cardEl(2)).not.toBeNull();
+    await d.land(0, reads([card(1)]));
+    expect(cardEl(1)).toBeNull();
+    expect(cardEl(2)).not.toBeNull();
+  });
+
+  it('an answered card is gone while the read after it is still open', async () => {
+    const d = heldDoors();
+    render(<LabelCards collapsed={false} doors={d.doors} />);
+    await waitFor(() => expect(d.read).toHaveBeenCalledTimes(1));
+    await d.land(0, reads([card(1), card(2)]));
+    fireEvent.click(within(cardEl(1)!).getByText('Yes'));
+    await waitFor(() => expect(d.read).toHaveBeenCalledTimes(2));
+    expect(cardEl(1)).toBeNull();
+    expect(cardEl(2)).not.toBeNull();
+  });
+
+  it('an older read still in flight that carries an answered card does not bring it back', async () => {
+    const d = heldDoors();
+    render(<LabelCards collapsed={false} doors={d.doors} />);
+    await waitFor(() => expect(d.read).toHaveBeenCalledTimes(1));
+    await d.land(0, reads([card(1), card(2)]));
+    await focus();
+    expect(d.read).toHaveBeenCalledTimes(2);
+    fireEvent.click(within(cardEl(1)!).getByText('Yes'));
+    await waitFor(() => expect(d.read).toHaveBeenCalledTimes(3));
+    await d.land(1, reads([card(1), card(2)]));
+    expect(cardEl(1)).toBeNull();
+    expect(cardEl(2)).not.toBeNull();
+    await d.land(2, reads([card(2)]));
+    expect(cardEl(1)).toBeNull();
+    expect(cardEl(2)).not.toBeNull();
+  });
+
+  it('after sign-in returns, a read of cards brings the buttons back without the sign-in sentence', async () => {
+    const d = doors([reads([card(1), card(2)])], async () => ({ kind: 'refused', word: 'auth-off' }));
+    render(<LabelCards collapsed={false} doors={d.doors} />);
+    await waitFor(() => expect(cardEl(1)).not.toBeNull());
+    fireEvent.click(within(cardEl(1)!).getByText('Yes'));
+    await waitFor(() => expect(within(cardEl(1)!).getByText(LABEL_REFUSAL_TEXT['auth-off'])).toBeTruthy());
+    await focus();
+    await waitFor(() => expect(buttonsOf(1).length).toBeGreaterThan(0));
+    expect(screen.queryByText(LABEL_REFUSAL_TEXT['auth-off'])).toBeNull();
+  });
+
+  it('a sentence about a card that left never draws the section by itself', async () => {
+    const d = doors([reads([card(1)]), reads([])], async () => ({ kind: 'refused', word: 'row-changed' }));
+    const { container } = render(<LabelCards collapsed={false} doors={d.doors} />);
+    await waitFor(() => expect(cardEl(1)).not.toBeNull());
+    fireEvent.click(within(cardEl(1)!).getByText('Yes'));
+    await waitFor(() => expect(d.read).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('a card the server still lists after its row-changed answer is drawn as the server says, without its old sentence', async () => {
+    const d = doors([reads([card(1), card(2)])], async () => ({ kind: 'refused', word: 'row-changed' }));
+    render(<LabelCards collapsed={false} doors={d.doors} />);
+    await waitFor(() => expect(cardEl(1)).not.toBeNull());
+    fireEvent.click(within(cardEl(1)!).getByText('Yes'));
+    await waitFor(() => expect(d.read).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(cardEl(1)).not.toBeNull());
+    expect(screen.queryByText(LABEL_REFUSAL_TEXT['row-changed'])).toBeNull();
+    expect(buttonsOf(1).every((b) => !b.disabled)).toBe(true);
   });
 
   it('a marker planted in a card\'s fields or beside them is drawn only as the field\'s own quoted text', async () => {
@@ -298,7 +393,7 @@ describe('on Waiting on you', () => {
   });
 
   it('no badge and no count beyond the section\'s own title', async () => {
-    vi.spyOn(api, 'fetchLabelCards').mockResolvedValue(reads([card(1)], { open: 7 }));
+    vi.spyOn(api, 'fetchLabelCards').mockResolvedValue(reads(cardsFrom(1, 7)));
     mount([]);
     await waitFor(() => expect(section()).not.toBeNull());
     expect(document.body.textContent!.split('(7)')).toHaveLength(2);

@@ -166,14 +166,24 @@ describe('answering in a real Chrome', () => {
   it('a refusal says why: row-changed removes the card with its sentence, write-failed keeps the card and says so on it', async () => {
     const { ctx, page, errors } = await openApp(browser!, { skin: REFINED, theme: PHOSPHOR, width: 360 }, FIXTURE);
     try {
-      await labelDoors(ctx, [labels([card(1), card(3)])], (path) => (path.endsWith('/1')
+      // The read after the answer no longer lists card 1, as the server's would not. It carries one unmeasured card, so its quiet
+      // sentence on screen shows that read has landed.
+      const after = { ...labels([card(3)]), open: 2, skipped: { absent: 0, unmeasured: 1, noReader: 0 } };
+      const doors = await labelDoors(ctx, [labels([card(1), card(3)]), after], (path) => (path.endsWith('/1')
         ? { status: 409, body: { ok: false, error: 'row-changed' } }
         : { status: 503, body: { ok: false, error: 'write-failed' } }));
       await page.goto(`${server!.origin}/waiting`);
       await page.waitForSelector('.lq', { timeout: 20_000 });
       await page.click('.lq-sum');
+      const readsBefore = doors.reads;
       await page.locator('[data-card="1"] .lq-answer[data-answer="no"]').click();
       await page.waitForSelector('[data-card="1"]', { state: 'detached', timeout: 20_000 });
+      // After the read the answer started has landed, card 1 is still gone and its sentence still stands.
+      await expect.poll(() => doors.reads, { timeout: 20_000 }).toBeGreaterThan(readsBefore);
+      await page.waitForSelector('.lq-more', { timeout: 20_000 });
+      expect(await page.textContent('.lq-more')).toBe('1 card could not be read just now. It comes back on a later read.');
+      expect(await page.textContent('.lq-sum')).toBe('Help the Overlord learn (2)');
+      expect(await page.locator('[data-card="1"]').count()).toBe(0);
       expect(await page.textContent('.lq-gone')).toBe('This card was withdrawn: its question was switched off or changed.');
       await page.locator('[data-card="3"] .lq-answer[data-answer="yes"]').click();
       await page.waitForSelector('[data-card="3"] .lq-note', { timeout: 20_000 });

@@ -45,8 +45,8 @@ export const LABEL_ANSWER_TEXT: Readonly<Record<LabelAnswerWord, string>> = {
 };
 
 export const LABEL_WORDS = {
-  /** The section's title, with the read's open count. */
-  title: (open: number): string => `Help the Overlord learn (${open})`,
+  /** The section's title, with the count `sectionView` decides. */
+  title: (n: number): string => `Help the Overlord learn (${n})`,
   /** The cards past the ten drawn, which the section reads again for after the last drawn card is answered. */
   heldBack: (n: number): string => `and ${n} more after these`,
   /** Cards the server could not read this time: a quiet line, never an error. */
@@ -152,9 +152,9 @@ export type LabelShown =
   | { readonly kind: 'dark'; readonly answer: LabelCardsAnswer };
 
 /** What a read changes. The cards are shown. An older server, and a read refused `auth-off`, draw nothing at all (the
- *  coordinator's ruling for this piece, call 2068: no row can be put in shadow while sign-in is off, and the arm door in Settings
- *  is the place that says label cards need it). Any other refusal, an answer of another shape and no answer leave what is shown
- *  alone, as a failed read of the list does. */
+ *  coordinator's ruling for this piece, call 2068: a dark console asks nothing; the cards wait on the server and are shown when
+ *  sign-in returns). Any other refusal, an answer of another shape and no answer leave what is shown alone, as a failed read of
+ *  the list does. */
 export function foldRead(prev: LabelShown, read: LabelRead): LabelShown {
   if (read.kind === 'cards') return { kind: 'cards', answer: read.answer };
   if (read.kind === 'no-doors' || (read.kind === 'refused' && read.word === 'auth-off')) return { kind: 'nothing' };
@@ -164,9 +164,90 @@ export function foldRead(prev: LabelShown, read: LabelRead): LabelShown {
 /** An answer refused `auth-off`: the cards shown stay, dark. Nothing shown stays nothing. */
 export const goDark = (prev: LabelShown): LabelShown => (prev.kind === 'nothing' ? prev : { kind: 'dark', answer: prev.answer });
 
-/** Whether a cards answer draws the section: anything open, drawn, held back or unmeasured. A fresh box, where no row is asked
- *  until one is switched to shadow, draws nothing. */
-export const sectionDraws = (a: LabelCardsAnswer): boolean => a.open > 0 || a.cards.length > 0 || a.heldBack > 0 || a.skipped.unmeasured > 0;
+/** A card's note: what its last answer said. `dark` marks the sign-in sentence, which a cards read always clears. */
+export interface CardNote { readonly text: string; readonly dark: boolean }
+/** A sentence the section keeps about a card that left it. */
+export interface GoneLine { readonly id: number; readonly text: string }
+/** What the section keeps between reads: the cards removed here (each keyed to the newest read started when it was removed, since
+ *  a read started before then may still carry it), each card's note, and the sentences about cards that left. */
+export interface LabelMarks {
+  readonly removed: ReadonlyMap<number, number>;
+  readonly notes: ReadonlyMap<number, CardNote>;
+  readonly lines: readonly GoneLine[];
+}
+export const NO_MARKS: LabelMarks = { removed: new Map(), notes: new Map(), lines: [] };
+
+/** The cards a read draws: its own, less those removed here. */
+const drawnOf = (a: LabelCardsAnswer, removed: ReadonlyMap<number, number>): CardView[] => a.cards.filter((c) => !removed.has(c.id));
+/** Whether anything is drawn under the title: a card, the held-back sentence or the unmeasured sentence. A sentence about a card
+ *  that left never draws the section by itself. */
+const drawsAny = (drawn: readonly CardView[], a: LabelCardsAnswer): boolean => drawn.length > 0 || a.heldBack > 0 || a.skipped.unmeasured > 0;
+
+/** A tap: its card's old note goes. */
+export function marksOnTap(m: LabelMarks, id: number): LabelMarks {
+  if (!m.notes.has(id)) return m;
+  const notes = new Map(m.notes);
+  notes.delete(id);
+  return { ...m, notes };
+}
+
+/** What an answer's outcome leaves: a kept card says why on itself, a dark answer puts the sign-in sentence on its card, and a
+ *  removed card is marked removed at `newestRead` (the newest read started so far), with its sentence when it has one. */
+export function marksAfterSend(m: LabelMarks, id: number, out: SendOutcome, newestRead: number): LabelMarks {
+  if (out.act === 'dark') return { ...m, notes: new Map(m.notes).set(id, { text: LABEL_REFUSAL_TEXT['auth-off'], dark: true }) };
+  if (out.act === 'keep') return { ...m, notes: new Map(m.notes).set(id, { text: out.line, dark: false }) };
+  const notes = new Map(m.notes);
+  notes.delete(id);
+  return {
+    removed: new Map(m.removed).set(id, newestRead), notes,
+    lines: out.line === null ? m.lines : [...m.lines, { id, text: out.line }],
+  };
+}
+
+/** What an applied cards read, started as read `seq`, keeps. A removal mark goes once a read started after the removal lands (it
+ *  speaks for the card), so a card the server still lists is drawn again. A note stays only on a card the read draws, and the
+ *  sign-in note never stays: the read answered, so sign-in is on. A sentence about a card that left goes when the read draws that
+ *  card again, and every sentence goes when the read draws nothing. */
+export function marksAfterRead(m: LabelMarks, a: LabelCardsAnswer, seq: number): LabelMarks {
+  const removed = new Map([...m.removed].filter(([, at]) => at >= seq));
+  const drawn = drawnOf(a, removed);
+  const ids = new Set(drawn.map((c) => c.id));
+  const notes = new Map([...m.notes].filter(([id, n]) => !n.dark && ids.has(id)));
+  const lines = drawsAny(drawn, a) ? m.lines.filter((l) => !ids.has(l.id)) : [];
+  return { removed, notes, lines };
+}
+
+/** The section as drawn. */
+export interface SectionView {
+  readonly title: string;
+  readonly cards: readonly CardView[];
+  /** False while dark (an answer was refused `auth-off`): no card keeps a button. */
+  readonly buttons: boolean;
+  readonly notes: ReadonlyMap<number, string>;
+  readonly lines: readonly GoneLine[];
+  /** The held-back and unmeasured sentences, in that order, each only when it has a count. */
+  readonly more: readonly string[];
+}
+
+/** The section, or null for nothing at all. It draws only over something drawn under the title. The title's count is what the
+ *  operator can still answer or wait for: the read's open count, less the cards skipped as absent (never answered) or as having
+ *  no reader (never drawn), and less the cards removed here that the read still lists. Unmeasured cards stay in it: their
+ *  sentence says why they are not shown. A fresh box, where no row is asked until one is switched to shadow, draws nothing. */
+export function sectionView(shown: LabelShown, m: LabelMarks): SectionView | null {
+  if (shown.kind === 'nothing') return null;
+  const a = shown.answer;
+  const cards = drawnOf(a, m.removed);
+  if (!drawsAny(cards, a)) return null;
+  const count = Math.max(0, a.open - a.skipped.absent - a.skipped.noReader - (a.cards.length - cards.length));
+  const more = [
+    ...(a.heldBack > 0 ? [LABEL_WORDS.heldBack(a.heldBack)] : []),
+    ...(a.skipped.unmeasured > 0 ? [LABEL_WORDS.unmeasured(a.skipped.unmeasured)] : []),
+  ];
+  return {
+    title: LABEL_WORDS.title(count), cards, buttons: shown.kind === 'cards',
+    notes: new Map([...m.notes].map(([id, n]) => [id, n.text])), lines: m.lines, more,
+  };
+}
 
 /** What an answer does to its card. */
 export type SendOutcome = { readonly act: 'remove'; readonly line: string | null } | { readonly act: 'keep'; readonly line: string } | { readonly act: 'dark' };
