@@ -191,3 +191,18 @@ export const ROOT_FOUND_WINDOW_MS = 24 * 3_600_000;
 export const REQUEST_NEXT_MOVE_MS = 3_600_000;
 /** At most this many candidate programmes in the code shortlist (§5.3). */
 export const SHORTLIST_MAX = 6;
+
+// THE COORDINATOR'S REQUEST DOORS (plan `w2-coordinator-doors.md` Task 1). Their move words are rows of the reason map above;
+// this block holds what only those doors read.
+/** The owner's closed decline reasons (RD9), derived from the reason rows that `decline` may carry. */
+export type DeclineReason = Extract<RequestMoveReason, 'outside-goals' | 'goal-conflict' | 'impossible' | 'duplicate'>;
+export const DECLINE_REASONS = reasonsOfMove('decline') as readonly DeclineReason[];
+export const isDeclineReason = (v: unknown): v is DeclineReason =>
+  typeof v === 'string' && (DECLINE_REASONS as readonly string[]).includes(v);
+/** The read-back's first news is promised within seven days (§5.5, RD5). */
+export const FIRST_NEWS_MAX_MS = 7 * 24 * 3_600_000;
+/** The owner doors' bounds (RD5, RD6, RD9): texts in characters after masking, a counter's proposal in UTF-8 bytes of its
+ *  JSON, and the read-back's first news in whole minutes, derived from `FIRST_NEWS_MAX_MS`. */
+export const READBACK_BOUNDS = {
+  outcomeChars: 200, whyChars: 600, noteChars: 600, proposedBytes: 2_048, firstNewsMinutes: FIRST_NEWS_MAX_MS / 60_000,
+} as const;

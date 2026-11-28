@@ -1,0 +1,102 @@
+# W2 coordinator request doors: task note
+
+The task note of the W2 piece "Coordinator request doors": plan
+[`w2-coordinator-doors.md`](../../plans/2026-11-16-overlord-w2/w2-coordinator-doors.md) Tasks 1 to 5, built in two stages.
+It records what Step 0 measured on `main`, what was built, every departure by slug, and the mutation rows. The coordinator
+folds it into the programme ledger; this pull request edits no plan, spec or ledger.
+
+The design rule of the programme: these doors are the server's own, reached through the product's client, so the piece adds
+no dependence on the coding harness.
+
+## 1. Stage 1: Task 1, the vocabulary and the deciders
+
+### 1.1 Step 0: what `main` held
+
+Measured at `2912d2bfe2` (2026-11-28). The plan is a snapshot of 2026-11-16; where `main` differs, `main` rules.
+
+| The plan's Task 1 item | On `main` |
+|---|---|
+| The four decline words and `two-counters` in `REQUEST_MOVE_REASONS` | Already there: request record A (#3609) added them as rows of `REQUEST_MOVE_REASON_MAP`. Nothing added. |
+| `REQUEST_MOVE_FIELDS.counter` gains `counters` | Already there (#3609). Nothing added. |
+| `dependency-cycle` (409) and `request-not-yours` (403) | Already in `shared/refusal.ts#OVERLORD_REFUSALS`. Nothing added. |
+| `parseDoneTest` and `DoneTest` | Done tests A's, in `server/src/coord/doneTests.ts` and `shared/doneTests.ts`. Called, never restated. |
+| `DECLINE_REASONS`, `READBACK_BOUNDS`, `FIRST_NEWS_MAX_MS` | Absent. Added. |
+| `server/src/coord/requestAnswers.ts` | Absent. Created. |
+| The time-port census | `server/src/coord/**` is not a time-port family, so the new file joins `TIME_PORT_FILES` (`shared/overlord*.ts` already matches a family). |
+
+### 1.2 What was built
+
+- **L0, `shared/overlordRequests.ts`**, one contiguous block at the end of the file and no new import: `DeclineReason` and
+  `DECLINE_REASONS`, derived from the reason rows that `decline` may carry (`reasonsOfMove('decline')`), so the reason map stays
+  their one key map; `isDeclineReason`; `FIRST_NEWS_MAX_MS` (seven days); `READBACK_BOUNDS` (outcome 200 characters, why and
+  note 600, a proposal 2,048 UTF-8 bytes, first news in whole minutes, derived from `FIRST_NEWS_MAX_MS`).
+- **L1, `server/src/coord/requestAnswers.ts`**, pure, with no clock and no I/O: `ackBodyOf`, `declineBodyOf`, `blockedBodyOf`,
+  `failedBodyOf`, `counterVerdict` and `dependencyCycle`, plus `isRequestAnswerKebab`, the kebab census's guard derived from the
+  file's declared lists. A counter's proposal is sized, then parsed by `parseDoneTest`, and the body carries the parse's test.
+- **Tests:** `server/test/requestAnswerCases.ts` (the cases, shared with the mutation harness), `server/test/request-answers.test.ts`,
+  and a new block in `server/test/overlord-requests-transitions.test.ts` (the decline reasons, the bounds, every move into
+  `needs-you` carrying a reason, the counter's field).
+- **Oracle discipline:** the cases' expected answers were written by a subagent from the plan and an interface note, without
+  opening the decider, while the decider was written in parallel. Its first run against the decider was 128 of 128 green. The one
+  disagreement, `counterVerdict(Infinity)`, was found in the subagent's report before that run and fixed in the decider, which
+  answered `needs-you` where the interface says a count that is not finite reads as none.
+- **The censuses:** the time-port census's `TIME_PORT_FILES` row; the coordination directory's kebab-token census (in the mail
+  routes suite) admits the file's words through `isRequestAnswerKebab`; the floors file gains six keys at floor 1.
+
+### 1.3 Departures, by slug
+
+- **`own-sets-file`.** The plan puts the mutant sets in `server/test/sim/requestSets.ts`; they are in a new
+  `server/test/sim/requestAnswerSets.ts`, spread into `MUTANT_SETS` beside the others, as each piece's sets file is.
+- **`answer-detail-words`.** The plan gives each refusal's word only. Each refusal's detail is a kebab word: the field it names
+  (`revision`, `outcome`, `done-test`, `first-news-in`, `why`, `proposed`, `reason`, `duplicate-of`, `note`, `depends-on`), `body`
+  for a body that is not an object, `<field>-not-allowed` for a field the answer does not take, and `done-test-<why>` for a
+  proposal the parser refused (RD6).
+- **`text-bounds-are-too-large`.** A text past its character bound and a proposal past its byte bound answer `too-large`; every
+  other fault, a number out of its range included, answers `bad-request`.
+- **`blank-text-is-bad-request`.** An outcome, why or note that is empty or only white space is `bad-request`, as a missing one is.
+- **`ack-takes-one-answer`.** An accept that also carries a top-level `proposed` is `bad-request` `proposed-not-allowed`, and a
+  counter that also carries `firstNewsIn` is `bad-request` `first-news-in-not-allowed`: the read-back accepts or counters, and a
+  counter carries no promise (RD5).
+- **`cycle-path-is-shortest`.** RD11 says the answer carries the path. It is the blocking request, then the shortest walk from the
+  dependency back to it (breadth first, the block's two added edges read first).
+- **`bounded-visited-mutant`.** The plan's "drop the visited set: the planted cycle case times out or reds" cannot time out: the
+  harness runs a mutant in its own process, so an endless walk would hang the floors run. The mutant drops the set and caps the
+  queue at 5,000 instead, and a diamond ladder case (20 layers, 2^20 walks, the start reached only at the end) reds it.
+- **`counter-entries-in-stage-2`.** RD6's stored entry (`at`, `owner`, `proposed`, `why`) and the count of the current owner's
+  entries are built with the `ack` door, in stage 2.
+
+### 1.4 Mutation rows
+
+Every mutant is killed. Each set's key is `server/src/coord/requestAnswers.ts#<decider>`, at floor 1.
+
+| Decider | Mutants | Killed | The plan's mutant, and the case that reds it |
+|---|---|---|---|
+| `ackBodyOf` | 18 | 18 | A2, a first news of 10,081 minutes: "firstNewsIn of 10080 passes and 10081 is bad-request first-news-in". A1, the proposal not parsed: the `done-test-<why>` cases |
+| `declineBodyOf` | 6 | 6 | |
+| `blockedBodyOf` | 4 | 4 | |
+| `failedBodyOf` | 3 | 3 | |
+| `counterVerdict` | 3 | 3 | C1, `counterVerdict(1)` answers `stay`: "one earlier counter from the owner moves the request to needs-you" |
+| `dependencyCycle` | 5 | 5 | Y1, the owner edge dropped: the own-programme case, then the R1 and R2 case. Y2, the visited set dropped: the diamond ladder |
+
+### 1.5 Held files, edited on their holders' yes
+
+Each hunk went to its holder as a diff against `main` before the file was touched, and was applied as sent.
+
+| File | Holder's yes | What the hunk adds |
+|---|---|---|
+| `shared/overlordRequests.ts` | request ids A (#3656) | The L0 block at the end. #3656 also appends at the end, so the absorb keeps both blocks, theirs first. |
+| `server/test/single-definition/time-ports.test.ts` | done tests B1 | One `TIME_PORT_FILES` entry at the end. |
+| `server/test/mail-routes.test.ts` | done tests B1 | One import and one guard line after the request record's. |
+| `server/test/sim/mutation-floors.test.ts`, `mutation-floors.json` | chat B | One import, one spread, six keys at the end. |
+
+The W2 follow-up piece has a yes for the same places in the time-port, mail routes and floors files; whichever lands second
+keeps every side's lines.
+
+### 1.6 What ran
+
+Each file alone through the fleet test wrapper, two workers, fixture homes only: the new suite (128), the transitions suite
+(32), the request record's policy (79) and store (34) suites, the done test parser's policy (45) and vocabulary (6) suites, the
+mail routes suite (62), the time-port census (94), the single-definition directory (51 files, 1,689), the rings directory
+(12 files, 135, wire totality and shared imports among them), growth (63), and the floors' six new keys (6 of 460, the rest
+skipped by the filter). The server source type check is clean. The whole tests project was killed by the test slice's memory
+cap, so a project narrowed to the seven changed test files was checked instead, and it is clean.
