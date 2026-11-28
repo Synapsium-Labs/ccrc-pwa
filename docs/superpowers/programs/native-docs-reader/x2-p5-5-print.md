@@ -278,3 +278,98 @@ before work proportional to the input (the length-derived size before the alphab
 ride the library's existing port, its host parser and `BRIDGE_LIMITS`: no new message channel, and no new window `message`,
 `popstate`, `keydown` or `visibilitychange` listener (the diff adds none; searched before the push). `beforeprint` and `afterprint`
 stay as P6.1 placed them.
+
+## Part 4: part by part, and the ceiling
+
+**Measured first** (before any build; the browser leg's `PRINT-PARTS`, run only with `CCRC_MEASURE=1`, desktop Chromium headless on
+the fleet box, the 3.4 MiB fixture of P6.1's lab, 3 565 158 bytes, read by range, at the phone width P6.1 measured at). One browser for
+the whole run, found by its own marker; every part's tree prepared first, as the print path prepares them; then each part brought on
+screen in turn and printed alone with `page.pdf()` (over the ceiling the view mounts that part only):
+
+| Phase | Elements in the view | `page.pdf()` | PDF pages | Page heap after a collection | Browser resident, now / peak so far |
+|---|---|---|---|---|---|
+| Opened, every part's tree prepared (7 parts, 2.75 s) | none | | | 20.1 MiB at open, 78.2 MiB prepared | 1 874 MiB |
+| Part 1 | 56 309 | 1 518 ms | 525 | 102.7 MiB | 1 914 / 2 405 MiB |
+| Part 2 | 53 687 | 1 546 ms | 501 | 118.3 MiB | 1 494 / 2 405 MiB |
+| Part 3 | 53 687 | 1 582 ms | 501 | 116.6 MiB | 1 504 / 2 405 MiB |
+| Part 4 | 53 687 | 1 638 ms | 501 | 117.0 MiB | 1 505 / 2 405 MiB |
+| Part 5 | 53 687 | 1 682 ms | 501 | 117.4 MiB | 1 522 / 2 405 MiB |
+| Part 6 | 53 687 | 1 608 ms | 501 | 112.4 MiB | 1 529 / 2 405 MiB |
+| Part 7 | 43 149 | 1 252 ms | 402 | 116.7 MiB | 1 519 / 2 405 MiB |
+
+Against P6.1's measured whole print of the same fixture in one print (`x2-p6-1-print.md`, "Measured"): 367 866 elements, `page.pdf()`
+12.3 s or killed, heap 425 MiB mounted, browser peak 5.5 to 6.0 GiB, killed by the slice's 6 GiB cap in most runs.
+
+**What it says.** One part a print carries the whole document: seven prints of 1.3 to 1.7 s each, 3 432 pages in all, and the
+browser's peak over all seven 2 405 MiB (2.35 GiB), the peak of one part (P6.1's capped print: 2.35 to 2.4 GiB). So an arrangement exists that
+prints the 3.4 MiB fixture whole inside the test slice's memory, and the brief's stop does not apply. Holding every part's tree while
+printing costs about 58 MiB of heap (20 to 78), so trees are kept as prepared, not prepared and released one at a time: the measured
+saving is small against the one-part peak, and the prepared trees are what make each print immediate.
+
+**The ceiling: kept, at 120 000 elements, for ONE print.** The whole print in one print does not scale: P6.1's rows put 115 303
+elements at a 3.8 GiB peak, about 162 000 at 3.6, about 216 000 at 4.1 and 367 866 at 5.5 to 6.0 (killed), all on a desktop, and a
+phone has far less. Lifting the ceiling to any of those buys one dialog instead of a few, at gigabytes of memory, where one part a
+print prints the same document at the one-part peak. So the ceiling stays, and what changes is above it: every part prints, ONE PART A
+PRINT.
+
+**What was built** (`print/printPlan.ts`, `print/usePrint.ts`, `print/printWords.ts`). Over the ceiling a print holds one part: the
+part on screen first, and each print after it the next part (`printPlan.ts#nextPrintPart`, the first after the last), whether the
+print was the row's or the browser's own (Ctrl+P: the hook's `afterprint` leaves the cursor). Every decision is L1's: the cursor a
+print leaves (`cursorAfter`), the part it names for a source (`nextPartOf`: only for the very document's parts and the part on screen
+it was left for), the row's sentence (`printRowNote`); the hook holds the cursor, and drops it when the part on screen changes, so
+turning to a part makes it the next one. Two sentences (`printWords.ts`): at the top of each printed part, "This document is too long
+to print at once, so it prints one part at a time: this is part 2 of 7." (`printByPart`), and below the Print row, "This document is
+too long to print at once: Print prints one part at a time, and the next print is part 3 of 7. Turn to a part to print from it."
+(`printNextPart`), replacing P6.1's "Print prints the part on screen. To print the rest, open each part and print it.". D-9163's entry is
+amended in the plan with this part's commit.
+
+**What a reader still loses above the ceiling** (against spec 4.6's PL3, "every part prints, in order", which holds whole up to the
+ceiling): every part prints, but as one print (one dialog, one PDF) a part, seven for the 3.4 MiB fixture; the parts come in document
+order only from part 1 (from another part they come from there and wrap); and a print the reader cancels moves the next part on as a
+printed one does, since the browser tells Docs of no difference (`afterprint` either way): the row's sentence shows which part comes
+next, and turning to a part starts from it. Where an engine fires no `afterprint`, the next print holds the same part again; where it
+fires `afterprint` before the print is made, nothing changes for the print already mounted. Not measured: Firefox, Safari and the
+phones (the coordinator's device rows).
+
+**Why not every part from one press.** A loop of `window.print()` calls from one press would print every part from one tap where an
+engine's `window.print()` blocks until its dialog closes (desktop Chromium does); where it returns at once (mobile engines are said to),
+the loop would mount the next part before the first is printed. One part a press works the same in every engine, keeps each print a
+user's own act, and costs one tap a part, which the sentence names. Not measured: Firefox, Safari and the phones (the coordinator's
+device rows).
+
+**Cases.** jsdom (`docs-print.test.tsx`): `print: a document over the whole-print ceiling prints the part on screen and says so`
+(now the sentence and the plan's `part`); `print: over the ceiling, Print prints one part a print, starting at the part on screen,
+then the next, every part in n prints (D-9163, X2 P5.5)` (the pure decision); `print: a document over the whole-print ceiling says so
+below the row and at the top of the view, and follows the part on screen` (its last step now prints the next part); `print: over the
+ceiling, each print prints the next part, Ctrl+P or the row alike, and turning the page starts again from the part on screen (X2
+P5.5)`. The two screen cases split their 120 001 elements between the two parts (60 001 and 60 000), since each now prints both parts
+and a 120 000-element part mounted in jsdom, twice in one file, is what the test slice's cap killed. Browser: the three ceiling cases
+name the new sentence; `PRINT-L-3.4MiB-BY-PART: the 3.4 MiB fixture prints every part, one part a print` prints the fixture seven times
+with `page.pdf()`, the page never turned, and holds each print's sentence, every section of the document in exactly one print and in
+order, and the browser's peak under 4 GiB.
+
+**Mutation rows** (Edit tool, the named case run alone, restored with the sha256 of the three files equal):
+
+| Row | Mutation | Red case(s) |
+|---|---|---|
+| W68-4a | `nextPrintPart` answers the same part (no moving on) | `print: over the ceiling, Print prints one part a print, …` (`expected [ 1, 1, 1 ] to deeply equal [ 1, 2, +0 ]`); `print: over the ceiling, each print prints the next part, …` |
+| W68-4b | the plan ignores the next part (the part on screen always) | the same two (`expected { k: +0, n: 3 } to deeply equal { k: 1, n: 3 }`) |
+| W68-4c | turning the page does not drop the next part | `print: over the ceiling, each print prints the next part, …` (the print after the turn holds part 1, not the part on screen) |
+| W68-4d | `afterprint` does not move on | `print: a document over the whole-print ceiling says so below the row …` (the row's sentence never names part 1 again); `print: over the ceiling, each print prints the next part, …` |
+| W68-4e | the cursor without its document check (`cursor.parts === parts`) | `print: the next part counts only for the document and the part on screen it was left for (review of part 4)` (`expected 1 to be null`) |
+
+**Review of part 4** (one Opus call over the part's diff; it read the hook whole, every other file's diff, the plan's D-9163 entry,
+the note's part 4, P6.1's measured table and the raw lines; its context said effort 15, though high was asked). The numbers all match
+the lines and P6.1's table, and keeping the ceiling follows from them. Four important findings, all taken: the cursor was not tied to
+the document (the Docs screen's hook outlives a document, so a print of part 1 of one document left the next print of another, opened
+at its part 1, on part 2): the cursor now carries the document's parts and counts only for them (W68-4e); a cancelled print moves on as
+a printed one does: no engine tells Docs the difference, so the row's sentence now says which part comes next and how to choose
+another, and the note names the loss; the note said PL3 "holds again", where the amendment's honest reading is that it holds in one
+print up to the ceiling and one print a part above it, with the losses above named; and one sentence served the printed part and the
+row: two now. Minor, taken: the cursor's decisions moved to L1 (`cursorAfter`, `nextPartOf`, `printRowNote`), read on every render, so
+no render shows a stale part after a turn; the engines' differing print events named; the by-part browser case's own line recorded
+below; 2.4 GiB written as 2 405 MiB. Nits, recorded: the by-part case checks each PDF's pages, not its text (the capped case reads its
+text); the jsdom row step fires `afterprint` by hand, since the stub opens no dialog.
+
+P6.1's two D-9163 rows (the ceiling's constant, and the count over prepared trees) keep their cases, which still hold the ceiling at
+120 000.

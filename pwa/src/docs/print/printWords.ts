@@ -12,9 +12,17 @@ export const PRINT_NOT_READY = 'This part was not ready in time to print.';
 
 /** The one line the print view holds when Print is asked before any part of the page is ready (spec 4.6: Ctrl+P with no tree ready). */
 export const PRINT_PREPARING_LINE = 'Docs is preparing this page for print; print again in a moment.';
-/** What Print says when the document is too long to print whole (`printPlan.ts#PRINT_WHOLE_MAX_ELEMENTS`): the view holds the part on
- *  screen only, and this sentence is below the Print row and at the top of the printed view. Never a silent short print. */
-export const PRINT_TOO_LONG = 'This document is too long to print whole: Print prints the part on screen. To print the rest, open each part and print it.';
+/** At the top of a printed part when the document is too long to print at once (`printPlan.ts#PRINT_WHOLE_MAX_ELEMENTS`, D-9163 as X2
+ *  P5.5 amended it): which part this print is, `k` of `n` (1-based). Never a silent short print. */
+export function printByPart(k: number, n: number): string {
+  return `This document is too long to print at once, so it prints one part at a time: this is part ${k} of ${n}.`;
+}
+
+/** Below the Print row for the same document: which part the next print holds, `k` of `n` (1-based), and how to choose another (turning
+ *  to a part makes it the next one). Each print moves the next part on by one, the first after the last, a cancelled print too. */
+export function printNextPart(k: number, n: number): string {
+  return `This document is too long to print at once: Print prints one part at a time, and the next print is part ${k} of ${n}. Turn to a part to print from it.`;
+}
 /** Said under a Mermaid figure that prints as its source (X2 P5.5, spec 4.6 "The deadline"): its picture did not come from the frame
  *  in time, or none can (no frame, or more figures than the reader draws). */
 export const PRINT_FIGURE_SOURCE_NOTE = 'This figure is shown as its source.';

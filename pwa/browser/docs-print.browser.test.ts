@@ -43,7 +43,7 @@ import { DOCS_HEAD_TEXT, DOCS_TOOL_TEXT } from '../src/docs/docsText';
 import { READER_FALLBACK_NOTE } from '../src/docs/reader/readerText';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
 import { PRINT_WHOLE_MAX_ELEMENTS } from '../src/docs/print/printPlan';
-import { PRINT_TOO_LONG } from '../src/docs/print/printWords';
+import { printByPart, printNextPart } from '../src/docs/print/printWords';
 import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
 import { openApp, serveDist, sharedDist, type DistServer, type OpenedApp } from './app';
 import { HEAD_MAX, TAP } from './docsHeadBudgets';
@@ -612,16 +612,18 @@ describe('Print in a real Chromium (X2 P6.1 Step 1, browser leg)', () => {
     // The view: the part on screen and the sentence, at the top, after the (absent) banner; the sentence is also below the Print row.
     expect(view!.parts, 'one part: the part on screen').toBe(1);
     expect(view!.plain, 'no part printed as plain text').toBe(0);
-    expect(view!.notice, 'the sentence at the top of the view').toBe(PRINT_TOO_LONG);
+    // One part a print (D-9163 as X2 P5.5 amended it): this print is part 1 of 7; the row's own print does not fire afterprint (the
+    // stub), so the row still names part 1 for the next print, which `page.pdf()` below is.
+    expect(view!.notice, 'the sentence at the top of the view').toBe(printByPart(1, 7));
     expect(view!.noticeFirst, 'and it is the first thing in the view').toBe(true);
-    expect(view!.noteBelowRow, 'the sentence below the Print row').toBe(PRINT_TOO_LONG);
+    expect(view!.noteBelowRow, 'the sentence below the Print row').toBe(printNextPart(1, 7));
     // The PDF: that part's text and the sentence, and no other part's. The dense fixture numbers its sections 1..N in order, so the
     // sections the PDF holds are 1..(the view's sections) and the last one is not there.
     const read = await readPdf(pdf!, false);
     const total = (LAB_TEXT.match(/^## Section \d+$/gm) ?? []).length;
     const printed = [...new Set([...squash(read.text).matchAll(/Section(\d+)/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
     console.log(`PRINT-L-3.4MiB-CAPPED-PDF ${JSON.stringify({ pages: read.pages, sectionsInView: view!.sections, sectionsInPdf: printed.length, first: printed[0], last: printed.at(-1), totalSections: total })}`);
-    expect(holds(read.text, PRINT_TOO_LONG), 'the sentence is in the PDF').toBe(true);
+    expect(holds(read.text, printByPart(1, 7)), 'the sentence is in the PDF').toBe(true);
     expect(view!.sections, 'the view is a part of the document, not the document').toBeLessThan(total);
     expect(printed[0], 'the part on screen opens the document').toBe(1);
     expect(printed.at(-1), 'the PDF ends where the part on screen ends').toBe(view!.sections);
@@ -661,16 +663,69 @@ describe('Print in a real Chromium (X2 P6.1 Step 1, browser leg)', () => {
     expect(error, `the print failed: ${JSON.stringify(line)}`).toBeNull();
     expect(view!.shape, 'read in parts').toBe('parts');
     expect(view!.parts, 'the part on screen only').toBe(1);
-    expect(view!.notice, 'and the sentence').toBe(PRINT_TOO_LONG);
-    expect(view!.noteBelowRow, 'below the row too').toBe(PRINT_TOO_LONG);
+    expect(view!.notice, 'and the sentence').toBe(printByPart(1, 3));
+    expect(view!.noteBelowRow, 'below the row, the next print').toBe(printNextPart(1, 3));
     expect(estimate, 'the whole document is just over the ceiling').toBeGreaterThan(PRINT_WHOLE_MAX_ELEMENTS);
     expect(estimate, 'and near it').toBeLessThanOrEqual(PRINT_WHOLE_MAX_ELEMENTS * 1.1);
     expect(view!.sections, 'fewer sections than the document has').toBeLessThan(106);
     const read = await readPdf(pdf!, false);
     expect(holds(read.text, 'STARTTOKEN'), 'the part on screen is in the PDF').toBe(true);
     expect(holds(read.text, 'ENDTOKEN'), 'the last part is not').toBe(false);
-    expect(holds(read.text, PRINT_TOO_LONG), 'the sentence is').toBe(true);
+    expect(holds(read.text, printByPart(1, 3)), 'the sentence is').toBe(true);
   }, 600_000);
+
+  // Part by part (D-9163 as X2 P5.5 amended it): over the ceiling every part still prints, one part a print. Seven `page.pdf()` calls on
+  // the 3.4 MiB fixture, the page never turned: each print holds the next part, every section of the document is in exactly one of
+  // the seven PDFs, in order, and the browser's resident peak over all seven stays far under the slice's 6 GiB.
+  it('PRINT-L-3.4MiB-BY-PART: the 3.4 MiB fixture prints every part, one part a print', async () => {
+    const marker = `printbypart-${process.pid}-${Date.now()}`;
+    const own = await chromium.launch({ executablePath: resolveChrome(), headless: true, args: ['--enable-precise-memory-info', `--ccrc-print-lab=${marker}`] });
+    const watch = rssWatch(marker);
+    const total = (LAB_TEXT.match(/^## Section \d+$/gm) ?? []).length;
+    try {
+      const name = 'by-part.md';
+      const app = await openLeaf(PHONE, [{ name, kind: 'markdown', text: LAB_TEXT }], name, 'ranged', own);
+      try {
+        const { page } = app;
+        await waitPrepared(page, 300_000);
+        // The prepare probe printed nothing (its beforeprint mounted part 1 and its afterprint moved the next print on): start again
+        // from the part on screen by turning the page and back.
+        await page.locator('.docs-part-next').first().click();
+        await page.locator('.docs-part-prev').first().click();
+        await page.waitForFunction(() => (document.querySelector('.docs-part-at')?.textContent ?? '').startsWith('Part 1 '), undefined, { timeout: 60_000 });
+        // What each print holds, read from the print view as `page.pdf()`'s own `beforeprint` mounts it: a listener the test adds after
+        // the hook's (so it runs once the view is in), recording the view's sentence and its sections' numbers. The PDFs are counted by
+        // their pages only (reading seven 500-page PDFs' text in this process is what the slice's cap kills).
+        await page.evaluate(() => {
+          const w = window as unknown as { __prints: { notice: string; sections: number[] }[] };
+          w.__prints = [];
+          window.addEventListener('beforeprint', () => {
+            const view = document.querySelector('.docs-print-root > .docs-print-view');
+            w.__prints.push({
+              notice: view?.querySelector(':scope > p.docs-print-notice')?.textContent ?? '',
+              sections: [...(view?.querySelectorAll('h2') ?? [])].flatMap((h) => { const m = /Section (\d+)/.exec(h.textContent ?? ''); return m === null ? [] : [Number(m[1])]; }),
+            });
+          });
+        });
+        const pages: number[] = [];
+        for (let k = 1; k <= 7; k += 1) pages.push(await pageCount(await printPdf(page)));
+        const prints = await page.evaluate(() => (window as unknown as { __prints: { notice: string; sections: number[] }[] }).__prints);
+        const line = `PRINT-L-3.4MiB-BY-PART ${JSON.stringify({ pages, parts: prints.map((p) => [p.sections[0], p.sections.at(-1), p.sections.length]), totalSections: total, rssPeakMiB: watch.peak() })}`;
+        console.log(line);
+        const out = process.env['CCRC_LAB_OUT'];
+        if (out !== undefined && out !== '') appendFileSync(out, line + '\n');
+        expect(prints.map((p) => p.notice), 'each print says which part it is').toEqual([1, 2, 3, 4, 5, 6, 7].map((k) => printByPart(k, 7)));
+        expect(prints.flatMap((p) => p.sections), 'every section, in order, each in exactly one print').toEqual(Array.from({ length: total }, (_, i) => i + 1));
+        for (const n of pages) expect(n, 'each print is a document of its own pages').toBeGreaterThan(100);
+        expect(watch.peak(), 'the browser\'s resident peak over the seven prints').toBeLessThan(4096);
+      } finally {
+        await app.ctx.close().catch(() => undefined);
+      }
+    } finally {
+      watch.stop();
+      await own.close().catch(() => undefined);
+    }
+  }, 900_000);
 });
 
 /** `keys` of `o`, for a short log line. */
