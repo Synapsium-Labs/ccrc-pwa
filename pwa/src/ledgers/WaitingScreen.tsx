@@ -33,6 +33,7 @@ import { CALLS_GROUP_WORDS, CALL_TARGET_WORDS, OVERTURN_WORD, SEEN_WORD, callLin
 import { OverturnSheet, type OverturnSend } from './OverturnSheet';
 import { ParkedApprovals } from './ParkedApprovals';
 import { ReadinessLine } from '../overlord/ReadinessLine';
+import { LabelCards } from '../labels/LabelCards';
 import './ledgers.css';
 
 export interface WaitingScreenProps {
@@ -623,6 +624,9 @@ export function WaitingScreen(props: WaitingScreenProps): ReactNode {
             </div>
           </>
         )}
+      {/* The operator's label cards (Overlord W2, the label queue): after the operator's own items, never above them, and
+          collapsed while any of them is open. */}
+      <LabelCards collapsed={!empty} />
       {/* The trail follows the filter (PL11, D-7986): the programme's page lost its own trail, so the list filtered to one
           programme holds that programme's, without naming it on every row, and the sessions in no programme hold only their
           cleared asks (answer marks B). */}

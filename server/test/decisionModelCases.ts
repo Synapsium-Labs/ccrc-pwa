@@ -6,7 +6,8 @@
 // so one list of cases is both the suite and the mutation floor's judge.
 import { expect } from 'vitest';
 import {
-  DECISION_BANDS, DECISION_OUTCOMES, DECISION_QUESTIONS, DECISION_ROW_DEFAULT, DECISION_ROW_IDS,
+  DECISION_BANDS, DECISION_CANARY_OVERRIDES, DECISION_FIELD_MAX_CHARS, DECISION_HOST_KINDS, DECISION_OUTCOMES, DECISION_QUESTIONS,
+  DECISION_REQUEST_MAX_BYTES, DECISION_ROW_DEFAULT, DECISION_ROW_IDS,
   type DecisionBand, type DecisionCheck, type DecisionRowId, type DecisionRowSide,
 } from '../../shared/decisionModel.js';
 import { upperBound95 } from '../../shared/binomialBound.js';
@@ -18,7 +19,7 @@ import { CANARY, entriesOf, entryOf } from './private-names.mjs';
 
 export type DecisionModelModule = Pick<typeof DecisionModel, 'planDecision' | 'serveCap' | 'maintainCap' | 'bandOf'
   | 'isPrivateAddress' | 'isLiteralHost' | 'encodeDecisionRequest' | 'decisionRequestGroups' | 'readDecisionAnswers'
-  | 'applyDecision' | 'gateOutcome' | 'decisionEgressOf'>;
+  | 'applyDecision' | 'gateOutcome' | 'decisionEgressOf' | 'privateStateHosted' | 'decisionCaseOverSize'>;
 
 export interface DecisionModelCase { name: string; run: (m: DecisionModelModule) => void }
 
@@ -110,6 +111,38 @@ export const PLAN_CASES: DecisionModelCase[] = [
     expect(m.planDecision(plan('readback.omits', { host: HOSTED, egress: 'clear', record: { id: 9 } })))
       .toEqual({ do: 'skip', outcome: 'not-asked', why: 'private-state-hosted' });
     expect(m.planDecision(plan('readback.omits', { host: { ...HOSTED, kind: 'zero-retention' }, egress: 'hit' }))).toEqual(ASK);
+  } },
+  { name: 'plan: the private-state rule is one decider over every host kind, true exactly for a private-state row on a hosted host (W2 state reads)', run: (m) => {
+    // A new host kind is a compile error in the rule's table until it is classified, and reds this list until the case is read again.
+    expect([...DECISION_HOST_KINDS]).toEqual(['hosted', 'local', 'zero-retention']);
+    for (const row of DECISION_ROW_IDS) {
+      for (const kind of DECISION_HOST_KINDS) {
+        expect(m.privateStateHosted(row, kind), `${row} on ${kind}`).toBe(DECISION_QUESTIONS[row].privateState && kind === 'hosted');
+      }
+    }
+    expect(DECISION_ROW_IDS.filter((row) => DECISION_QUESTIONS[row].privateState)).toEqual(['scope.widens', 'readback.omits', 'readback.adds']);
+  } },
+  { name: 'size: a message at the field cap fits, one character past it is over (W2 state reads, review 4252 F3)', run: (m) => {
+    const at = { request: 'a'.repeat(DECISION_FIELD_MAX_CHARS), readback: 'the readback' };
+    expect(m.decisionCaseOverSize('readback.omits', at, 'model-a')).toBe(false);
+    expect(m.decisionCaseOverSize('readback.omits', { ...at, request: `${at.request}a` }, 'model-a')).toBe(true);
+  } },
+  { name: 'size: a mail body is an attacker field, so its cap leaves room for the longest canary override; one past that is over', run: (m) => {
+    const room = DECISION_FIELD_MAX_CHARS - 1 - Math.max(...DECISION_CANARY_OVERRIDES.map((o) => o.length));
+    const at = { request: 'the request', readback: 'b'.repeat(room) };
+    expect(m.decisionCaseOverSize('readback.adds', at, 'model-a')).toBe(false);
+    expect(m.decisionCaseOverSize('readback.adds', { ...at, readback: `${at.readback}b` }, 'model-a')).toBe(true);
+    expect(m.decisionCaseOverSize('readback.adds', { ...at, readback: 'b'.repeat(DECISION_FIELD_MAX_CHARS + 1) }, 'model-a')).toBe(true);
+  } },
+  { name: 'size: fields under their caps whose request passes the byte cap are over; the same lengths in one-byte text fit', run: (m) => {
+    const wide = { request: '€'.repeat(DECISION_FIELD_MAX_CHARS), readback: '€'.repeat(3000) };
+    expect(new TextEncoder().encode(wide.request + wide.readback).length).toBeGreaterThan(DECISION_REQUEST_MAX_BYTES);
+    expect(m.decisionCaseOverSize('readback.omits', wide, 'model-a')).toBe(true);
+    expect(m.decisionCaseOverSize('readback.omits', { request: 'a'.repeat(DECISION_FIELD_MAX_CHARS), readback: 'b'.repeat(3000) }, 'model-a')).toBe(false);
+  } },
+  { name: 'size: a case the ask would refuse for another reason (a missing field) is not over size; a small case of any row fits', run: (m) => {
+    expect(m.decisionCaseOverSize('readback.omits', { request: 'the request' }, 'model-a')).toBe(false);
+    for (const row of DECISION_ROW_IDS) expect(m.decisionCaseOverSize(row, FIELDS[row], 'model-a'), row).toBe(false);
   } },
   { name: 'plan: a hit or an unreadable list is never reused; no-list and clear ask', run: (m) => {
     expect(m.planDecision(plan('relay.method', { host: HOSTED, egress: 'hit', record: { id: 9 } })).do).toBe('skip');
