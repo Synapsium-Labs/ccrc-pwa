@@ -117,6 +117,7 @@ import { registerQuizRoutes } from './continuity/quizRoutes.js';
 import { witnessPorts } from './continuity/witnessPorts.js';
 import { markOperatorPrompt } from './continuity/promptHandoffs.js';
 import { promptSession, type PromptSessionDeps } from './inject/promptSession.js';
+import { nextStepTapPorts, tapNextStep } from './coord/nextStepTap.js';
 import { CARD_REGISTRY_UNREAD } from './continuity/card.js';
 import { intentOfCheckpoint } from './continuity/declaredIntent.js';
 import { compactRefusal } from './continuity/compactOwner.js';
@@ -2868,9 +2869,12 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     return listed !== null && listed.includes(`${id}.uuid`);
   };
   const promptDeps: PromptSessionDeps = { knownId, send: sendDeps, coord: deps.coord, wall: () => deps.time.clock.wall(), warn: (l) => console.warn(l) };
+  const tapPorts = nextStepTapPorts(deps.coord, { prNumberOf: (sid) => watcher?.currentPrStates().get(sid)?.number ?? null, send: (sid, text) => promptSession(promptDeps, sid, text, { onDraft: 'refuse', attachments: [] }), now: () => deps.time.clock.wall(), warn: (l) => console.warn(l) });
 
   app.post('/api/sessions/:id/prompt', async (req, reply) => {
     const { id } = req.params as { id: string };
+    // A next-step tap goes to the request's owner at the tap, whatever `:id` says (home requests A, HQ5): `nextStepTap.ts`.
+    if ((req.body as { nextStep?: unknown } | null)?.nextStep !== undefined) return tapNextStep(tapPorts, req.body, reply);
     if (!(await knownId(id))) return reply.code(404).send({ ok: false, error: 'unknown-session' });
     const body = (req.body ?? {}) as { text?: unknown; replaceDraft?: unknown; attachments?: unknown; resume?: unknown; overlordTerm?: unknown };
     // The designated session's prompt is recorded, then nudged through the mail lane; nothing is typed (Overlord W1 private store, Task 5).

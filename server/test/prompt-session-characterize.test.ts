@@ -442,24 +442,25 @@ describe('POST /api/sessions/:id/prompt: the log line', () => {
   });
 });
 
-// ── 10. an unrelated extra field ────────────────────────────────────────────────────────────────────────────────────
+// ── 10. a `nextStep` field ──────────────────────────────────────────────────────────────────────────────────────────
 
-describe('POST /api/sessions/:id/prompt: fields the route does not read', () => {
-  it('an extra `nextStep: {}` beside the text takes today\'s path: 200 {ok:true}, the same keys, the mark written', async () => {
-    const plain = await rig();
-    coordinates(plain.coord, 'prog-a', ID);
-    expect(answer(await post(plain.app, { text: 'hello' }))).toEqual([200, { ok: true }]);
+// AN INTENDED CHANGE (home requests A, stage 2; plan HQ4): a body that carries `nextStep` is the next-step tap's, which
+// refuses one with `text` beside it and one whose `nextStep` is no tap, before anything is typed. Until the tap these two
+// cases pinned the route reading the field as unrelated (200, and the draft refusal).
+const TAP_BAD_REQUEST = [400, { ok: false, error: 'bad-request', detail: 'a tap is { nextStep: { requestId, runId, step } } and no text' }];
+
+describe('POST /api/sessions/:id/prompt: a nextStep field is the tap\'s', () => {
+  it('a `nextStep: {}` beside the text is the tap\'s bad-request: nothing typed, no mark', async () => {
     const extra = await rig();
     coordinates(extra.coord, 'prog-a', ID);
-    expect(answer(await post(extra.app, { text: 'hello', nextStep: {} }))).toEqual([200, { ok: true }]);
-    expect(keysOf(extra.calls)).toEqual(keysOf(plain.calls));
-    expect(marks(extra.coord)).toEqual([{ programme: 'prog-a' }]);
+    expect(answer(await post(extra.app, { text: 'hello', nextStep: {} }))).toEqual(TAP_BAD_REQUEST);
+    expect(keysOf(extra.calls)).toEqual([]);
+    expect(marks(extra.coord)).toEqual([]);
   });
 
-  it('the extra field changes no refusal: a draft still answers draft-present, a missing text bad-request', async () => {
+  it('a draft in the box is not reached: the tap refuses the body first, and a bare `nextStep: {}` is its bad-request too', async () => {
     const { app } = await rig({ draft: DRAFT });
-    const res = await post(app, { text: 'hello', nextStep: {} });
-    expect([res.statusCode, (res.json() as { error: string }).error]).toEqual([409, 'draft-present']);
-    expect(answer(await post(app, { nextStep: {} }))).toEqual(BAD_REQUEST);
+    expect(answer(await post(app, { text: 'hello', nextStep: {} }))).toEqual(TAP_BAD_REQUEST);
+    expect(answer(await post(app, { nextStep: {} }))).toEqual(TAP_BAD_REQUEST);
   });
 });

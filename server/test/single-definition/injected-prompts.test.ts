@@ -103,6 +103,9 @@ function boundFrom(file: string, p: ParsedFile, name: string, from: readonly str
  *  `app.post` has no symbol, so a site is keyed by its file, its callee, its argument's exact text, and a count. */
 const OPERATOR_TEXT_SITES: ReadonlyArray<{ file: string; callee: string; arg: string; count: number }> = [
   // The console's prompt route sends `body.text` through its tail, `promptSession` (home requests A moved it out of the route).
+  // Its next-step tap (`coord/nextStepTap.ts`) adds no call site: it passes one of `shared/nextSteps.ts`'s three fixed
+  // sentences, ids filled in, as the same `text`. The operator chose it, so it is their prompt and never an `INJECTED_PROMPTS`
+  // row, whose readers would draw it as ccrc's own line; `next-step-tap.test.ts` pins that the tap passes no other text.
   { file: 'server/src/inject/promptSession.ts', callee: 'sendPrompt', arg: 'text', count: 1 },
   // `pressDialogText`'s arrow passes the operator's answer to a dialog's free-text row.
   { file: 'server/src/server.ts', callee: 'answerDialogText', arg: 'text', count: 1 },

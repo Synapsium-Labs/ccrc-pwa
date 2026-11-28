@@ -17,6 +17,8 @@ and lands only when that read's `binding` is `ready` for this run's own entry
 at the head it binds: any other answer lands nothing (**The landing line**,
 below).
 
+An operator's 'Land it (request N, run R, PR #P)' prompt asks for the normal landing gate for that run: re-measure the wave-done, rule on the review report, and enqueue by the repository's route. It never bypasses review or the verdict.
+
 ```bash
 ( # The landing verdict (spec 2026-09-23 §5.7). GETs only: it never merges, enqueues or writes a setting.
 PR=<pr> HC=<handoffCommit>
