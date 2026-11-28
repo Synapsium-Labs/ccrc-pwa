@@ -132,7 +132,10 @@ describe('the section', () => {
     const d = doors([reads([card(1)])], () => new Promise<LabelSend>((res) => { finish = res; }));
     render(<LabelCards collapsed={false} doors={d.doors} />);
     await waitFor(() => expect(cardEl(1)).not.toBeNull());
-    fireEvent.click(within(cardEl(1)!).getByText('Yes'));
+    // Two taps inside one batch, before the held buttons are drawn: only the in-flight guard stops the second.
+    const yes = within(cardEl(1)!).getByText('Yes');
+    act(() => { yes.click(); yes.click(); });
+    expect(d.send).toHaveBeenCalledTimes(1);
     fireEvent.click(within(cardEl(1)!).getByText('No'));
     fireEvent.click(within(cardEl(1)!).getByText('Yes'));
     expect(d.send).toHaveBeenCalledTimes(1);
