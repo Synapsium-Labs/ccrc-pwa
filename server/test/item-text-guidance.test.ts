@@ -28,7 +28,7 @@ describe('the item-writing paragraph of the decision procedure', () => {
   // Wave 200 (review 4198 F2): everything the console links stays bare, since a backtick stops the link (`linkRuns`, its four
   // kinds, and no link inside code).
   it('gives a path or a name inside a sentence inline code, except what the console links, which stays bare', () => {
-    expect(flat).toContain('A path or a name inside a sentence takes inline code (backticks), except what the console links, which stays bare, outside backticks, because a backtick stops the link: a document the operator is to open (its repository path, which opens in the Docs reader), a console path such as /runs, an https address, and an item reference such as item 129.');
+    expect(flat).toContain('A path or a name inside a sentence takes inline code (backticks), except what the console links, which stays bare, outside backticks, because a backtick stops the link: a document the operator is to open (its repository path in one of the Docs reader\'s sections), a console path such as /runs, an https address, and an item reference such as item 129.');
   });
   // F3: the title has the option's bound, which the raise route checks on the text as written.
   it('makes a How step one act, and a title and an option inline only, each at most the raise route\'s bound', () => {
