@@ -5,7 +5,7 @@ import { ACCOUNT_GATE_REFUSALS } from '../../shared/api';
 import { LABEL_ANSWER_WORDS, LABEL_DOOR_REFUSALS, type CardView, type LabelCardsAnswer } from '../../shared/labelQueue';
 import {
   LABEL_ANSWER_REFUSALS, LABEL_ANSWER_TEXT, LABEL_READ_REFUSALS, LABEL_REFUSAL_TEXT, LABEL_WORDS, answerButtons, answerKey, answerWord,
-  foldRead, readLabelRead, readLabelSend, sectionDraws, sendOutcome, type LabelShown,
+  foldRead, goDark, readLabelRead, readLabelSend, sectionDraws, sendOutcome, type LabelShown,
 } from '../src/labels/labelWords';
 
 const card = (id: number, over: Partial<CardView> = {}): CardView => ({
@@ -184,7 +184,7 @@ describe('sendOutcome: decided here, acted on by the section', () => {
 describe('foldRead: what the section shows after a read', () => {
   const nothing: LabelShown = { kind: 'nothing' };
   const cards: LabelShown = { kind: 'cards', answer: answer() };
-  const dark: LabelShown = { kind: 'dark' };
+  const dark: LabelShown = { kind: 'dark', answer: answer() };
 
   it('a cards answer is shown whatever came before', () => {
     for (const prev of [nothing, cards, dark]) expect(foldRead(prev, { kind: 'cards', answer: answer({ open: 4 }) })).toEqual({ kind: 'cards', answer: answer({ open: 4 }) });
@@ -194,11 +194,14 @@ describe('foldRead: what the section shows after a read', () => {
     for (const prev of [nothing, cards, dark]) expect(foldRead(prev, { kind: 'no-doors' })).toEqual(nothing);
   });
 
-  it('the read\'s auth-off draws nothing on a section that shows nothing, and turns a shown section dark', () => {
-    const off = { kind: 'refused', word: 'auth-off' } as const;
-    expect(foldRead(nothing, off)).toEqual(nothing);
-    expect(foldRead(cards, off)).toEqual(dark);
-    expect(foldRead(dark, off)).toEqual(dark);
+  it('the read\'s auth-off draws nothing at all, whatever was shown (call 2068)', () => {
+    for (const prev of [nothing, cards, dark]) expect(foldRead(prev, { kind: 'refused', word: 'auth-off' })).toEqual(nothing);
+  });
+
+  it('an answer\'s auth-off keeps the cards shown, dark; nothing shown stays nothing', () => {
+    expect(goDark(cards)).toEqual(dark);
+    expect(goDark(dark)).toEqual(dark);
+    expect(goDark(nothing)).toBe(nothing);
   });
 
   it('any other refusal, an answer of another shape or no answer leaves what is shown alone', () => {

@@ -47,8 +47,6 @@ export const LABEL_ANSWER_TEXT: Readonly<Record<LabelAnswerWord, string>> = {
 export const LABEL_WORDS = {
   /** The section's title, with the read's open count. */
   title: (open: number): string => `Help the Overlord learn (${open})`,
-  /** The title while sign-in is off: no count, because nothing can be answered. */
-  titleDark: 'Help the Overlord learn',
   /** The cards past the ten drawn, which the section reads again for after the last drawn card is answered. */
   heldBack: (n: number): string => `and ${n} more after these`,
   /** Cards the server could not read this time: a quiet line, never an error. */
@@ -146,19 +144,25 @@ export function readLabelSend(status: number, body: unknown): LabelSend {
   return isOneOf(LABEL_ANSWER_REFUSALS, word) ? { kind: 'refused', word } : { kind: 'unreadable', status };
 }
 
-/** What the section shows: nothing, the cards of the last read, or the dark text with no buttons. */
-export type LabelShown = { readonly kind: 'nothing' } | { readonly kind: 'cards'; readonly answer: LabelCardsAnswer } | { readonly kind: 'dark' };
+/** What the section shows: nothing, the cards of the last read, or those cards dark (an answer was refused `auth-off`: the cards
+ *  stay, with no buttons). */
+export type LabelShown =
+  | { readonly kind: 'nothing' }
+  | { readonly kind: 'cards'; readonly answer: LabelCardsAnswer }
+  | { readonly kind: 'dark'; readonly answer: LabelCardsAnswer };
 
-/** What a read changes. The cards are shown; an older server draws nothing at all. The read's `auth-off` draws nothing on a
- *  section that shows nothing (no row can be put in shadow while sign-in is off: the coordinator's ruling for this piece), and
- *  turns a section that was showing cards dark. Any other refusal, an answer of another shape and no answer leave what is shown
+/** What a read changes. The cards are shown. An older server, and a read refused `auth-off`, draw nothing at all (the
+ *  coordinator's ruling for this piece, call 2068: no row can be put in shadow while sign-in is off, and the arm door in Settings
+ *  is the place that says label cards need it). Any other refusal, an answer of another shape and no answer leave what is shown
  *  alone, as a failed read of the list does. */
 export function foldRead(prev: LabelShown, read: LabelRead): LabelShown {
   if (read.kind === 'cards') return { kind: 'cards', answer: read.answer };
-  if (read.kind === 'no-doors') return { kind: 'nothing' };
-  if (read.kind === 'refused' && read.word === 'auth-off') return prev.kind === 'nothing' ? prev : { kind: 'dark' };
+  if (read.kind === 'no-doors' || (read.kind === 'refused' && read.word === 'auth-off')) return { kind: 'nothing' };
   return prev;
 }
+
+/** An answer refused `auth-off`: the cards shown stay, dark. Nothing shown stays nothing. */
+export const goDark = (prev: LabelShown): LabelShown => (prev.kind === 'nothing' ? prev : { kind: 'dark', answer: prev.answer });
 
 /** Whether a cards answer draws the section: anything open, drawn, held back or unmeasured. A fresh box, where no row is asked
  *  until one is switched to shadow, draws nothing. */
@@ -171,7 +175,8 @@ export type SendOutcome = { readonly act: 'remove'; readonly line: string | null
 const REMOVING: readonly LabelAnswerRefusal[] = ['row-changed', 'not-found'];
 
 /** An answer (closed now, or already closed elsewhere) removes the card quietly; `row-changed` and `not-found` remove it with a
- *  line; `auth-off` turns the section dark; every other refusal, an answer of another shape and no answer keep the card and say
+ *  line; `auth-off` turns the section dark (`goDark`: the card stays with the dark text, and no card keeps a button); every other
+ *  refusal, an answer of another shape and no answer keep the card and say
  *  why, and free its buttons. */
 export function sendOutcome(s: LabelSend): SendOutcome {
   if (s.kind === 'answered') return { act: 'remove', line: null };

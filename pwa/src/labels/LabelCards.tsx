@@ -18,8 +18,8 @@ import type { CardField, CardView, LabelAnswer } from '../../../shared/labelQueu
 import { api } from '../lib/api';
 import { onPageVisible } from '../lib/pageClock';
 import {
-  LABEL_REFUSAL_TEXT, LABEL_WORDS, answerButtons, answerKey, answerWord, foldRead, sectionDraws, sendOutcome, type LabelRead, type LabelSend,
-  type LabelShown,
+  LABEL_REFUSAL_TEXT, LABEL_WORDS, answerButtons, answerKey, answerWord, foldRead, goDark, sectionDraws, sendOutcome, type LabelRead,
+  type LabelSend, type LabelShown,
 } from './labelWords';
 import './labels.css';
 
@@ -46,7 +46,7 @@ function FieldText({ field }: { field: CardField }): ReactNode {
 }
 
 function Card({ card, held, note, onAnswer }: {
-  card: CardView; held: boolean; note: string | undefined; onAnswer: (card: CardView, answer: LabelAnswer) => void;
+  card: CardView; held: boolean; note: string | undefined; onAnswer: ((card: CardView, answer: LabelAnswer) => void) | null;
 }): ReactNode {
   return (
     <li className="lq-card" data-card={card.id}>
@@ -61,14 +61,16 @@ function Card({ card, held, note, onAnswer }: {
           ))}
         </dl>
       )}
-      <div className="lq-answers" role="group" aria-label={card.question}>
-        {answerButtons(card.answers).map((a) => (
-          <Button key={answerKey(a)} variant="ghost" size="fit" className="lq-answer" data-answer={answerKey(a)} disabled={held}
-                  onClick={() => onAnswer(card, a)}>
-            {answerWord(a)}
-          </Button>
-        ))}
-      </div>
+      {onAnswer !== null && (
+        <div className="lq-answers" role="group" aria-label={card.question}>
+          {answerButtons(card.answers).map((a) => (
+            <Button key={answerKey(a)} variant="ghost" size="fit" className="lq-answer" data-answer={answerKey(a)} disabled={held}
+                    onClick={() => onAnswer(card, a)}>
+              {answerWord(a)}
+            </Button>
+          ))}
+        </div>
+      )}
       {note !== undefined && <p className="lq-note" role="alert">{note}</p>}
     </li>
   );
@@ -118,7 +120,11 @@ export function LabelCards({ collapsed, doors = API_DOORS }: LabelCardsProps): R
       if (!live.current) return;
       setHeld((was) => { const next = new Set(was); next.delete(id); return next; });
       const out = sendOutcome(s);
-      if (out.act === 'dark') { setShown({ kind: 'dark' }); return; }
+      if (out.act === 'dark') {
+        setShown(goDark);
+        setNotes((was) => new Map(was).set(id, LABEL_REFUSAL_TEXT['auth-off']));
+        return;
+      }
       if (out.act === 'keep') { setNotes((was) => new Map(was).set(id, out.line)); return; }
       setRemoved((was) => new Map(was).set(id, started.current));
       if (out.line !== null) { const text = out.line; setLines((was) => [...was, { id, text }]); }
@@ -129,26 +135,20 @@ export function LabelCards({ collapsed, doors = API_DOORS }: LabelCardsProps): R
   if (shown.kind === 'nothing') return null;
   // Keyed by the collapse, so the section folds again when the operator's own items come back.
   const key = collapsed ? 'behind' : 'free';
-  if (shown.kind === 'dark') {
-    return (
-      <details key={key} className="lq" data-label-cards="dark" open={!collapsed}>
-        <summary className="lq-sum">{LABEL_WORDS.titleDark}</summary>
-        <p className="lq-dark" role="status">{LABEL_REFUSAL_TEXT['auth-off']}</p>
-      </details>
-    );
-  }
   const a = shown.answer;
   if (!sectionDraws(a) && lines.length === 0) return null;
   const cards = a.cards.filter((c) => !removed.has(c.id));
+  // Dark (an answer was refused `auth-off`): the cards stay, and no card keeps a button.
+  const answerFn = shown.kind === 'dark' ? null : onAnswer;
   return (
-    <details key={key} className="lq" data-label-cards="cards" open={!collapsed}>
+    <details key={key} className="lq" data-label-cards={shown.kind} open={!collapsed}>
       <summary className="lq-sum">{LABEL_WORDS.title(a.open)}</summary>
       {lines.length > 0 && (
         <ul className="lq-gone-list" role="status">{lines.map((l, i) => <li key={`${l.id}:${i}`} className="lq-gone">{l.text}</li>)}</ul>
       )}
       {cards.length > 0 && (
         <ul className="lq-cards">
-          {cards.map((c) => <Card key={c.id} card={c} held={held.has(c.id)} note={notes.get(c.id)} onAnswer={onAnswer} />)}
+          {cards.map((c) => <Card key={c.id} card={c} held={held.has(c.id)} note={notes.get(c.id)} onAnswer={answerFn} />)}
         </ul>
       )}
       {a.heldBack > 0 && <p className="lq-more">{LABEL_WORDS.heldBack(a.heldBack)}</p>}

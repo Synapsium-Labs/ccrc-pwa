@@ -177,14 +177,26 @@ describe('the section', () => {
     }
   });
 
-  it('auth-off on an answer shows the dark text and no buttons', async () => {
-    const d = doors([reads([card(1)])], async () => ({ kind: 'refused', word: 'auth-off' }));
+  it('auth-off on an answer: the card stays with the dark text, no card keeps a button, and the next read draws nothing', async () => {
+    const d = doors([reads([card(1), card(2)]), { kind: 'refused', word: 'auth-off' }], async () => ({ kind: 'refused', word: 'auth-off' }));
     render(<LabelCards collapsed={false} doors={d.doors} />);
     await waitFor(() => expect(cardEl(1)).not.toBeNull());
     fireEvent.click(within(cardEl(1)!).getByText('Yes'));
-    await waitFor(() => expect(screen.getByText(LABEL_REFUSAL_TEXT['auth-off'])).toBeTruthy());
+    await waitFor(() => expect(within(cardEl(1)!).getByText(LABEL_REFUSAL_TEXT['auth-off'])).toBeTruthy());
     expect(section()!.querySelectorAll('button')).toHaveLength(0);
-    expect(cardEl(1)).toBeNull();
+    expect(cardEl(2)).not.toBeNull();
+    expect(d.read).toHaveBeenCalledTimes(1);
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(section()).toBeNull());
+  });
+
+  it('the read refusing with auth-off while cards are shown draws nothing, never the dark text (call 2068)', async () => {
+    const d = doors([reads([card(1)]), { kind: 'refused', word: 'auth-off' }]);
+    render(<LabelCards collapsed={false} doors={d.doors} />);
+    await waitFor(() => expect(cardEl(1)).not.toBeNull());
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(section()).toBeNull());
+    expect(screen.queryByText(LABEL_REFUSAL_TEXT['auth-off'])).toBeNull();
   });
 
   it('cards held back are said in one sentence, and come in after the last drawn card is answered', async () => {

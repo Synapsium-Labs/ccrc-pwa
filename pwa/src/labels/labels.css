@@ -23,4 +23,4 @@
 .lq-answers { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .lq .lq-answer { width: auto; min-height: var(--tap-min); padding: 0 var(--sp-3); font-size: var(--fs-meta); }
 .lq-note { margin: 0; font-size: var(--fs-xs); overflow-wrap: anywhere; border-left: 2px solid var(--status-dead); padding-left: var(--sp-2); }
-.lq .lq-gone, .lq .lq-more, .lq .lq-dark { margin: 0; font-size: var(--fs-meta); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.lq .lq-gone, .lq .lq-more { margin: 0; font-size: var(--fs-meta); color: var(--ink-secondary); overflow-wrap: anywhere; }
