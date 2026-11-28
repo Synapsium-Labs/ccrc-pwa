@@ -22,6 +22,15 @@
 //     flag rides a render job only when set (X2 P6.1 Step 0b2): `blocks: true`, the library's block boundaries for
 //     Markdown parts, and `print: true` (X2 P6.1 Step 1), the print tree beside the page, so a render without either posts
 //     exactly as before.
+//   - The tracker job (X2 P5.2, spec 2026-11-18 section 4.5) is the third kind: `trackerLinks()` posts exactly `{id, kind:
+//     'tracker-links', project, values, rules}` and resolves with `TrackerLinksOutcome`. The worker acknowledges it (`{id, ack:
+//     true}`) once the render chunk it rides has loaded, and the job has two clocks. The match budget (250 ms) starts at the
+//     ACKNOWLEDGEMENT, not at the post, so a cold worker's chunk load is not charged to the match: posting the job starts no
+//     budget timer. The acknowledgement deadline (2000 ms) starts at the REQUEST, so time queued counts: a job still queued at
+//     the deadline is removed unposted, and one posted but never acknowledged loses its worker; both answer `timeout` with
+//     that deadline. Only the first acknowledgement of the running job counts, a late acknowledgement or reply reaches nobody
+//     (the id check), and finish, abort, dispose, a boot failure and the unavailable answer all stop the deadline. A job with
+//     no deadline (every parse and render job) behaves as before and ignores an acknowledgement.
 // Messages are received by ASSIGNING `onmessage`, never by adding a listener (refinement (w)).
 //
 // Two module singletons, `docsRunner` and `chatRunner`: a 30 s docs job never delays a chat message. Neither spawns
@@ -46,6 +55,9 @@
 // queue or a terminate with a parse or a render job (the rich-docs spec's A6).
 import type { MarkdownJob, MarkdownProfile, ParseOutcome } from './markdownParse';
 import type { ReaderRenderJob, ReaderRenderOutcome } from './readerRenderJob';
+import type { TrackerLinksJob, TrackerLinksOutcome } from './trackerLinkJob';
+import { trackerJobValues, type TrackerRule } from '../../../shared/docsTrackerRule';
+import { TRACKER_ACK_DEADLINE_MS, TRACKER_MATCH_BUDGET_MS } from './readerLimits';
 import type {
   Highlighter, HighlighterStatus, HighlightJob, HighlightOutcome, HighlightRequest,
 } from './highlightProtocol';
@@ -59,7 +71,7 @@ export type MarkdownParser = (
 ) => Promise<ParseOutcome>;
 
 /** The part of a `Worker` a runner uses; a test hands in a fake. `M` is the message a job posts. */
-export interface WorkerLike<M = MarkdownJob | ReaderRenderJob> {
+export interface WorkerLike<M = MarkdownJob | ReaderRenderJob | TrackerLinksJob> {
   postMessage(message: M): void;
   terminate(): void;
   onmessage: ((e: { data: unknown }) => void) | null;
@@ -67,7 +79,7 @@ export interface WorkerLike<M = MarkdownJob | ReaderRenderJob> {
   onmessageerror: ((e: unknown) => void) | null;
 }
 
-export interface MarkdownRunnerDeps<M = MarkdownJob | ReaderRenderJob> {
+export interface MarkdownRunnerDeps<M = MarkdownJob | ReaderRenderJob | TrackerLinksJob> {
   /** Starts a worker. A throw means no worker can be had here, for good. */
   spawn: () => WorkerLike<M>;
   setTimer: (fn: () => void, ms: number) => unknown;
@@ -78,7 +90,17 @@ export interface MarkdownRunner {
   readonly parse: MarkdownParser;
   /** The reader's render job, on the same queue and budget as `parse`. Resolves with the job's outcome; rejects only
    *  on an abort or `dispose()`. */
-  readonly render: (src: string, o: { budgetMs: number; signal?: AbortSignal; blocks?: true; print?: true }) => Promise<ReaderRenderOutcome>;
+  readonly render: (
+    src: string,
+    o: { budgetMs: number; signal?: AbortSignal; blocks?: true; print?: true; reader?: { itemFields: readonly string[]; itemHeadings: readonly string[] } },
+  ) => Promise<ReaderRenderOutcome>;
+  /** The tracker job (X2 P5.2): the links for a document's item values, on the same queue as `parse` and `render`. It has its own
+   *  two clocks: the match budget runs from the worker's acknowledgement, and a job never acknowledged answers at the
+   *  acknowledgement deadline from this request. Resolves with the job's outcome; rejects only on an abort or `dispose()`. */
+  readonly trackerLinks: (
+    job: { project: string; values: readonly string[]; rules: readonly TrackerRule[] },
+    o?: { signal?: AbortSignal },
+  ) => Promise<TrackerLinksOutcome>;
   /** Spawns the worker now, when there is none, so the first job does not wait for it to start. */
   prewarm(): void;
   /** Terminates the worker and rejects every pending job with an `AbortError`. A later job spawns again. */
@@ -93,6 +115,7 @@ export function defaultSpawn(): WorkerLike {
 /** What a runner reads from one worker message: a reply for the job `id`, the ready handshake, or neither. */
 export type WorkerMessage<O> =
   | { readonly kind: 'reply'; readonly id: unknown; readonly outcome: O }
+  | { readonly kind: 'ack'; readonly id: unknown }
   | { readonly kind: 'ready' }
   | { readonly kind: 'other' };
 
@@ -116,7 +139,7 @@ export interface WorkerRunner<M, O> {
    *  `dispose()`. `onPosted` runs right after the job is posted. */
   run(
     message: (id: number) => M, budgetMs: number,
-    opts?: { readonly signal?: AbortSignal; readonly onPosted?: () => void },
+    opts?: { readonly signal?: AbortSignal; readonly onPosted?: () => void; readonly ackDeadlineMs?: number },
   ): Promise<O>;
   /** Spawns when no worker is live, then answers whether a job can be taken. */
   status(): 'live' | 'unavailable' | 'failed';
@@ -134,6 +157,10 @@ interface Job<M, O> {
   /** The caller's signal; absent when the caller gave none. */
   readonly signal?: AbortSignal;
   readonly onPosted?: () => void;
+  /** With it, the job is acknowledged by its worker: its budget runs from the acknowledgement, and this deadline from the request. */
+  readonly ackDeadlineMs?: number;
+  /** The acknowledgement deadline's timer, while it runs: from the request until the acknowledgement, the answer or the job's end. */
+  deadline?: unknown;
   readonly resolve: (outcome: O) => void;
   readonly reject: (reason: unknown) => void;
   readonly onAbort: () => void;
@@ -159,8 +186,23 @@ export function createWorkerRunner<M, O>(o: WorkerRunnerOptions<M, O>): WorkerRu
   let bootTimer: unknown;
   let nextId = 1;
   const queue: Job<M, O>[] = [];
-  /** The posted job, its timer, and whether it was detached; absent while no job is posted. */
-  let running: { readonly job: Job<M, O>; readonly timer: unknown; detached: boolean } | undefined;
+  /** The posted job, its budget timer, and whether it was detached; absent while no job is posted. The timer of a job with an
+   *  acknowledgement deadline is absent until the worker acknowledges it. */
+  let running: { readonly job: Job<M, O>; timer: unknown; detached: boolean } | undefined;
+
+  /** Stops the job's acknowledgement deadline, when it has one running. Never `clearTimer(undefined)`. */
+  function clearDeadline(job: Job<M, O>): void {
+    if (job.deadline === undefined) return;
+    clearTimer(job.deadline);
+    job.deadline = undefined;
+  }
+
+  /** Stops the running job's budget timer, when one runs (a job still waiting for its acknowledgement has none). */
+  function clearBudget(r: { timer: unknown }): void {
+    if (r.timer === undefined) return;
+    clearTimer(r.timer);
+    r.timer = undefined;
+  }
 
   const sticky = (): boolean => bootFailures >= 2;
 
@@ -196,6 +238,10 @@ export function createWorkerRunner<M, O>(o: WorkerRunnerOptions<M, O>): WorkerRu
         if (!booted) ready();
         return;
       }
+      if (m.kind === 'ack') {
+        if (running !== undefined && m.id === running.job.id) acknowledged(running);
+        return;
+      }
       if (m.kind === 'reply' && running !== undefined && m.id === running.job.id) finish(m.outcome);
     };
     w.onerror = () => fail('error');
@@ -223,8 +269,35 @@ export function createWorkerRunner<M, O>(o: WorkerRunnerOptions<M, O>): WorkerRu
     bootFailures += 1;
     for (const job of queue.splice(0)) {
       job.signal?.removeEventListener('abort', job.onAbort);
+      clearDeadline(job);
       job.resolve(onFailed(error));
     }
+  }
+
+  /** The worker acknowledged the running job (a tracker job: its chunk has loaded): its deadline stops and its budget starts,
+   *  from now. Only the first acknowledgement counts, and a job with no acknowledgement deadline ignores one. */
+  function acknowledged(r: { readonly job: Job<M, O>; timer: unknown }): void {
+    if (r.job.ackDeadlineMs === undefined || r.timer !== undefined) return;
+    clearDeadline(r.job);
+    r.timer = setTimer(() => expire(r.job), r.job.budgetMs);
+  }
+
+  /** The acknowledgement deadline of `job` ran out, from its request. A queued job is removed, unposted. A posted one that was
+   *  never acknowledged loses its worker, as a job over its budget does. Either answers `timeout` with the deadline. */
+  function ackExpire(job: Job<M, O>): void {
+    job.deadline = undefined;
+    const deadlineMs = job.ackDeadlineMs ?? job.budgetMs;
+    if (running?.job === job) {
+      if (running.timer !== undefined) return;
+      drop();
+      finish(onTimeout(deadlineMs));
+      return;
+    }
+    const at = queue.indexOf(job);
+    if (at === -1) return;
+    queue.splice(at, 1);
+    job.signal?.removeEventListener('abort', job.onAbort);
+    job.resolve(onTimeout(deadlineMs));
   }
 
   /** The running job answers `outcome` (nobody hears it when it was detached); the next queued job is posted. */
@@ -232,7 +305,8 @@ export function createWorkerRunner<M, O>(o: WorkerRunnerOptions<M, O>): WorkerRu
     const r = running;
     if (r === undefined) return;
     running = undefined;
-    clearTimer(r.timer);
+    clearBudget(r);
+    clearDeadline(r.job);
     r.job.signal?.removeEventListener('abort', r.job.onAbort);
     if (!r.detached) r.job.resolve(outcome);
     pump();
@@ -265,6 +339,7 @@ export function createWorkerRunner<M, O>(o: WorkerRunnerOptions<M, O>): WorkerRu
       if (job.signal?.aborted) {
         queue.shift();
         job.signal.removeEventListener('abort', job.onAbort);
+        clearDeadline(job);
         job.reject(job.signal.reason);
         continue;
       }
@@ -272,12 +347,14 @@ export function createWorkerRunner<M, O>(o: WorkerRunnerOptions<M, O>): WorkerRu
       if (w === undefined) {
         queue.shift();
         job.signal?.removeEventListener('abort', job.onAbort);
+        clearDeadline(job);
         job.resolve(unavailable ? onUnavailable() : onFailed(BOOT_FAILED));
         continue;
       }
       if (!booted) return;
       queue.shift();
-      running = { job, timer: setTimer(() => expire(job), job.budgetMs), detached: false };
+      // A job with an acknowledgement deadline posts no budget timer: the worker's acknowledgement starts it.
+      running = { job, timer: job.ackDeadlineMs === undefined ? setTimer(() => expire(job), job.budgetMs) : undefined, detached: false };
       try {
         w.postMessage(job.message(job.id));
       } catch (e) {
@@ -296,7 +373,8 @@ export function createWorkerRunner<M, O>(o: WorkerRunnerOptions<M, O>): WorkerRu
         job.reject(reason);
         return;
       }
-      clearTimer(running.timer);
+      clearBudget(running);
+      clearDeadline(job);
       running = undefined;
       drop();
       job.reject(reason);
@@ -307,13 +385,14 @@ export function createWorkerRunner<M, O>(o: WorkerRunnerOptions<M, O>): WorkerRu
     if (at !== -1) {
       // Out of the queue now, not skipped by `pump` at its turn: its source is not held behind a running job.
       queue.splice(at, 1);
+      clearDeadline(job);
       job.reject(reason);
     }
   }
 
   function run(
     message: (id: number) => M, budgetMs: number,
-    opts: { readonly signal?: AbortSignal; readonly onPosted?: () => void } = {},
+    opts: { readonly signal?: AbortSignal; readonly onPosted?: () => void; readonly ackDeadlineMs?: number } = {},
   ): Promise<O> {
     return new Promise<O>((resolve, reject) => {
       const signal = opts.signal;
@@ -324,8 +403,10 @@ export function createWorkerRunner<M, O>(o: WorkerRunnerOptions<M, O>): WorkerRu
       const id = nextId;
       nextId += 1;
       const job: Job<M, O> = {
-        id, message, budgetMs, signal, onPosted: opts.onPosted, resolve, reject, onAbort: () => abort(job),
+        id, message, budgetMs, signal, onPosted: opts.onPosted, ackDeadlineMs: opts.ackDeadlineMs, resolve, reject, onAbort: () => abort(job),
       };
+      // The deadline runs from the request, so time queued behind another job counts against it.
+      if (opts.ackDeadlineMs !== undefined) job.deadline = setTimer(() => ackExpire(job), opts.ackDeadlineMs);
       signal?.addEventListener('abort', job.onAbort, { once: true });
       queue.push(job);
       pump();
@@ -347,12 +428,14 @@ export function createWorkerRunner<M, O>(o: WorkerRunnerOptions<M, O>): WorkerRu
     const r = running;
     running = undefined;
     if (r !== undefined) {
-      clearTimer(r.timer);
+      clearBudget(r);
+      clearDeadline(r.job); // a detached job is not in `pending`, and its deadline would otherwise outlive the runner's worker
       if (!r.detached) pending.unshift(r.job);
     }
     drop();
     for (const job of pending) {
       job.signal?.removeEventListener('abort', job.onAbort);
+      clearDeadline(job);
       job.reject(reason);
     }
   }
@@ -363,15 +446,17 @@ export function createWorkerRunner<M, O>(o: WorkerRunnerOptions<M, O>): WorkerRu
 const realSetTimer = (fn: () => void, ms: number): unknown => setTimeout(fn, ms);
 const realClearTimer = (handle: unknown): void => clearTimeout(handle as ReturnType<typeof setTimeout>);
 
-/** The parse worker's reply: `{id, outcome}`; anything else (a `{ready: true}` included) is not one. */
-function readParseReply(data: unknown): WorkerMessage<ParseOutcome | ReaderRenderOutcome> {
-  const reply = data as { readonly id?: unknown; readonly outcome?: ParseOutcome | ReaderRenderOutcome } | null;
-  if (typeof reply !== 'object' || reply === null || reply.outcome === undefined) return OTHER;
+/** The parse worker's message: a reply `{id, outcome}`, a tracker job's acknowledgement `{id, ack: true}` (no outcome), or
+ *  neither (a `{ready: true}` included). */
+function readParseReply(data: unknown): WorkerMessage<ParseOutcome | ReaderRenderOutcome | TrackerLinksOutcome> {
+  const reply = data as { readonly id?: unknown; readonly ack?: unknown; readonly outcome?: ParseOutcome | ReaderRenderOutcome | TrackerLinksOutcome } | null;
+  if (typeof reply !== 'object' || reply === null) return OTHER;
+  if (reply.outcome === undefined) return reply.ack === true ? { kind: 'ack', id: reply.id } : OTHER;
   return { kind: 'reply', id: reply.id, outcome: reply.outcome };
 }
 
 export function createMarkdownRunner(deps: Partial<MarkdownRunnerDeps> = {}): MarkdownRunner {
-  const core = createWorkerRunner<MarkdownJob | ReaderRenderJob, ParseOutcome | ReaderRenderOutcome>({
+  const core = createWorkerRunner<MarkdownJob | ReaderRenderJob | TrackerLinksJob, ParseOutcome | ReaderRenderOutcome | TrackerLinksOutcome>({
     spawn: deps.spawn ?? defaultSpawn,
     setTimer: deps.setTimer ?? realSetTimer,
     clearTimer: deps.clearTimer ?? realClearTimer,
@@ -389,8 +474,16 @@ export function createMarkdownRunner(deps: Partial<MarkdownRunnerDeps> = {}): Ma
       id, kind: 'render', src,
       ...(opts.blocks === true ? { blocks: true as const } : {}),
       ...(opts.print === true ? { print: true as const } : {}),
+      ...(opts.reader !== undefined ? { reader: { itemFields: [...opts.reader.itemFields], itemHeadings: [...opts.reader.itemHeadings] } } : {}),
     }), opts.budgetMs, { signal: opts.signal }) as Promise<ReaderRenderOutcome>;
-  return { parse, render, prewarm: () => core.prewarm(), dispose: () => core.dispose() };
+  const trackerLinks: MarkdownRunner['trackerLinks'] = (job, o = {}) =>
+    core.run((id) => ({
+      id, kind: 'tracker-links', project: job.project, values: trackerJobValues(job.values),
+      rules: job.rules.map((r) => ({
+        name: r.name, pattern: r.pattern, template: r.template, ...(r.projects !== undefined ? { projects: [...r.projects] } : {}),
+      })),
+    }), TRACKER_MATCH_BUDGET_MS, { signal: o.signal, ackDeadlineMs: TRACKER_ACK_DEADLINE_MS }) as Promise<TrackerLinksOutcome>;
+  return { parse, render, trackerLinks, prewarm: () => core.prewarm(), dispose: () => core.dispose() };
 }
 
 /** The Docs screen's runner (W5 passes `docsRunner.parse` as its default parser). */

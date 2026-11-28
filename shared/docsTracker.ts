@@ -70,11 +70,18 @@ function keysAre(o: Record<string, unknown>, required: readonly string[], option
   return required.every((k) => Object.hasOwn(o, k));
 }
 
+/** Whether `name` is a rule's name: 1 to `TRACKER_NAME_MAX_CHARS` code units with no control character (C0, DEL or C1). The ONE owner
+ *  of the name bound: the shape check below applies it to every stored or PUT rule, and the console's item words
+ *  (`pwa/src/docs/reader/policy.ts#readerItemWords`) apply it before a name is handed to the reader as a word. */
+export function isTrackerRuleName(name: string): boolean {
+  return name.length >= 1 && name.length <= TRACKER_NAME_MAX_CHARS && !CONTROL_RE.test(name);
+}
+
 function parseRule(x: unknown): TrackerRule | string {
   if (!isPlainObject(x)) return 'rule-not-object';
   if (!keysAre(x, ['name', 'pattern', 'template'], ['projects'])) return 'rule-keys';
   const { name, pattern, template } = x;
-  if (typeof name !== 'string' || name.length < 1 || name.length > TRACKER_NAME_MAX_CHARS || CONTROL_RE.test(name)) return 'rule-name';
+  if (typeof name !== 'string' || !isTrackerRuleName(name)) return 'rule-name';
   if (typeof pattern !== 'string' || pattern.length > TRACKER_PATTERN_PARSE_MAX_CHARS) return 'rule-pattern';
   if (typeof template !== 'string' || template.length > TRACKER_TEMPLATE_MAX_CHARS) return 'rule-template';
   const out: TrackerRule = { name, pattern, template };

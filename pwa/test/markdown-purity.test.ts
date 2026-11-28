@@ -38,12 +38,16 @@ const ROOTS: readonly string[] = [
   'renderTree.ts', 'printAllow.ts',
   // The item profile's guard (desktop-polish wave 186): it imports nothing.
   'remarkItemGuard.ts',
+  // The tracker job (X2 P5.2): the render job's chunk carries it, and it imports the rule core alone.
+  'trackerLinkJob.ts',
 ];
 /**
  * The shared kernel files the closure reaches, relative to the package: the one UTF-8 byte counter, which
- * `markdownGuard.ts` re-exports (desktop-polish server carry, row 27). It imports nothing, so it adds no specifier.
+ * `markdownGuard.ts` re-exports (desktop-polish server carry, row 27), and the tracker rule core (X2 P5.2, D-9183),
+ * which `trackerLinkJob.ts` imports and which is split from `shared/docsTracker.ts` so that it can. Both import
+ * nothing, so they add no specifier.
  */
-const SHARED_FILES: readonly string[] = ['../shared/utf8.ts'];
+const SHARED_FILES: readonly string[] = ['../shared/utf8.ts', '../shared/docsTrackerRule.ts'];
 const ALLOWED_PACKAGES: ReadonlySet<string> = new Set([
   'unified', 'remark-parse', 'remark-gfm', 'remark-rehype', 'hast', 'mdast', '@synapsium-labs/pinax-lib/render',
   'hast-util-from-html',
@@ -156,6 +160,14 @@ describe('the parse worker closure', () => {
   it('the HTML parser is imported by renderTree.ts alone (X2 P6.1)', () => {
     const importers = files.filter((f) => scanModule(readFileSync(path.join(PWA, f), 'utf8'), f).specs.includes('hast-util-from-html'));
     expect(importers).toEqual([PARSER_HOME]);
+  });
+
+  it('the tracker rule core imports nothing, and only the tracker job in the closure imports it (X2 P5.2)', () => {
+    const RULE_CORE = '../shared/docsTrackerRule.ts';
+    expect(scanModule(readFileSync(path.join(PWA, RULE_CORE), 'utf8'), RULE_CORE)).toEqual({ specs: [], unprovable: [] });
+    const importers = files.filter((f) => f.startsWith('src/') && scanModule(readFileSync(path.join(PWA, f), 'utf8'), f)
+      .specs.some((s) => /(^|\/)docsTrackerRule$/.test(s)));
+    expect(importers).toEqual(['src/lib/trackerLinkJob.ts']);
   });
 });
 

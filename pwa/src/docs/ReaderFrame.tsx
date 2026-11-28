@@ -44,6 +44,12 @@
 // over the body's own pin and text and answer nothing once the body ends. The document carries no version of its own: the
 // seed is the one carrier. Without `opened` there is no history read and no version list, and the seed is the served hash alone.
 //
+// A body also owns the item links of its document (X2 P5.2, `ReaderDeps.trackerRules` and `trackerLinks`): with rules that apply to the
+// project (`readerItemWords`), the render is asked for the document's item values, and once it lists any the tracker job is started beside
+// the images and the version seed and awaited right before the mount. The mount carries the words and the links only when the job
+// answered links; a timeout, a failure, a rejection or no job runner mounts the rendered document with its items as text, never the
+// plain view. With no rule for the project nothing is asked of the library and no job is made.
+//
 // A body also owns its visit's places (X2 P5.3, D-8763, `reader/places.ts`): it starts the visit as it starts, hands the frame
 // `onPlace` and `onHash`, registers the mounted frame as the host of the pops that close its overlay or return from a jump,
 // and ends the visit with its cleanup when the page has moved to another doc or to a screen that is not a doc.
@@ -55,8 +61,9 @@ import { useContext, useEffect, useMemo, useReducer, useRef, useState, type Reac
 import type { DocPin, DocsPageLocation, DocsShowOk } from '../../../shared/docs';
 import { utf8ByteLength } from '../lib/markdownGuard';
 import { DOCS_PARSE_BUDGET_MS, DOCS_RENDER_GATE_BYTES } from '../lib/markdownLimits';
-import type { MarkdownParser } from '../lib/markdownRunner';
+import type { MarkdownParser, MarkdownRunner } from '../lib/markdownRunner';
 import type { ReaderRenderOutcome } from '../lib/readerRenderJob';
+import type { TrackerRule } from '../../../shared/docsTrackerRule';
 import { onAuthRegained } from '../lib/auth';
 import { navigate, replaceFragment } from '../lib/router';
 import { useThemeChoice } from '../lib/theme';
@@ -83,8 +90,8 @@ import { readerServedHash, readerVersionSeed } from './reader/history';
 import { startReaderHistory } from './readerHistory';
 import { docNow, startPlaces } from './reader/places';
 import {
-  copyDecision, readerBarTitle, readerBodyReducer, readerDocKey, readerMountLayout, readerPrefsOf, routeReaderLink,
-  type ReaderBodyState, type ReaderLayout, type ReaderLink,
+  copyDecision, readerBarTitle, readerBodyReducer, readerDocKey, readerItemWords, readerMountLayout, readerPrefsOf, readerTrackerLinks,
+  readerTrackerWhy, READER_TRACKER_REJECTED, routeReaderLink, type ReaderBodyState, type ReaderLayout, type ReaderLink,
 } from './reader/policy';
 import { READER_FALLBACK_NOTE, type ReaderHiddenChar } from './reader/readerText';
 import { ReaderBarContext, createReaderProgress, usePublishReaderBar, type ReaderBar } from './readerBar';
@@ -109,11 +116,22 @@ const READER_HOLD_FRAMES = 2;
 
 /** What the leaf needs of the reader: the render job, the mount, and the page's images. A test injects all three. */
 export interface ReaderDeps {
-  render(src: string, o: { budgetMs: number; signal?: AbortSignal; blocks?: true; print?: true }): Promise<ReaderRenderOutcome>;
+  render(
+    src: string,
+    o: {
+      budgetMs: number; signal?: AbortSignal; blocks?: true; print?: true;
+      /** The item words (X2 P5.2): asked only for a project that has tracker rules. */
+      reader?: { itemFields: readonly string[]; itemHeadings: readonly string[] };
+    },
+  ): Promise<ReaderRenderOutcome>;
   mount(el: HTMLElement, input: ReaderMountInput): Promise<ReaderMount>;
   images: typeof loadReaderImages;
   /** The doc's commit list (B2's history loader). Absent, no commit list is read. */
   readonly history?: DocsHistoryLoader;
+  /** The tracker rules the console holds now (X2 P5.2), read as each body starts its render. Absent, or empty: no item words, no job. */
+  readonly trackerRules?: () => readonly TrackerRule[];
+  /** The tracker job (the worker's, through the runner): the links for a document's listed item values. Absent, no job is made. */
+  readonly trackerLinks?: MarkdownRunner['trackerLinks'];
 }
 
 /** The default `mount`: the adapter and the frame's texts load on first use, each through its own literal `import()`
@@ -501,9 +519,15 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
         queue: first.assets?.queue ?? null, signal: ac.signal,
         part: first.partCtx === null ? null : { whole: first.partCtx.whole, part: first.partCtx.part },
       });
+      // The item words (X2 P5.2): the names of the rules that apply to this project. With none the render is asked for no items, no job
+      // is made and the mount seeds no link; the rules are the ones the console holds as the body starts.
+      const rules = first.props.reader.trackerRules?.() ?? [];
+      const words = readerItemWords(rules, first.props.link.project);
       let outcome: ReaderRenderOutcome;
       try {
-        outcome = await first.props.reader.render(text, { budgetMs: DOCS_PARSE_BUDGET_MS(bytes), signal: ac.signal });
+        outcome = await first.props.reader.render(text, {
+          budgetMs: DOCS_PARSE_BUDGET_MS(bytes), signal: ac.signal, ...(words === null ? {} : { reader: words }),
+        });
       } catch (e) {
         if (ac.signal.aborted) return;
         console.warn(`ccrc: reader render rejected (${reasonOf(e)})`);
@@ -520,6 +544,30 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
         console.warn(`ccrc: reader not rendered (${reason})`);
         goPlain(reason);
         return;
+      }
+
+      // The tracker job starts as soon as the render has listed the document's item values, beside the images and the version seed, and is
+      // awaited right before the mount. Whatever it answers (a timeout, a failure, a rejection, no worker) only means no links: the
+      // rendered document mounts, never the plain view.
+      const listed = outcome.result.meta.items;
+      const trackerJob = first.props.reader.trackerLinks;
+      let linksJob: Promise<readonly { readonly value: string; readonly href: string }[]> | null = null;
+      if (words !== null && listed !== undefined && listed.length > 0 && trackerJob !== undefined) {
+        try {
+          linksJob = trackerJob({ project: first.props.link.project, values: listed, rules }, { signal: ac.signal }).then(
+            (o) => {
+              const why = readerTrackerWhy(o);
+              if (why !== null && !ac.signal.aborted) console.warn(`ccrc: tracker links (${why})`); // the kind only, never a value or a rule
+              return readerTrackerLinks(o);
+            },
+            () => {
+              if (!ac.signal.aborted) console.warn(`ccrc: tracker links (${READER_TRACKER_REJECTED})`);
+              return [];
+            },
+          );
+        } catch {
+          linksJob = null;
+        }
       }
 
       const second = live.current;
@@ -573,6 +621,9 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
       const seed = history === null
         ? readerVersionSeed(readerServedHash(shown) ?? '', shown.source === 'draft', null, null)
         : await history.seed;
+      if (ac.signal.aborted || landed) return;
+      // The links, bounded by the runner's own deadlines (250 ms of matching, 2 s to be acknowledged); a body that ended meanwhile mounts nothing.
+      const itemLinks = linksJob === null ? [] : await linksJob;
       if (ac.signal.aborted || landed) return;
 
       const cur = live.current;
@@ -722,6 +773,8 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
         // The W8a plan's refinement (k) and Task 12: the commit a committed doc was read at, or the head a draft was read over
         // with its flag, with the doc's commits and the day filter. Absent for a served hash that is not a full commit.
         ...(seed === null ? {} : { version: seed }),
+        // The item words and the links the job resolved (X2 P5.2): only when there is a link to draw.
+        ...(words === null || itemLinks.length === 0 ? {} : { items: { words, links: itemLinks } }),
         ...(history === null ? {} : {
           changes: (sha: string) => history.changes(sha),
           openVersion: (v: { sha?: string; only?: string }) => history.openVersion(v),
