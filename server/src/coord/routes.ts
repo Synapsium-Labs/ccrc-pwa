@@ -19,7 +19,9 @@ import { configDirFor } from '../config.js';
 import { peerDeliverable, archiveContradicted } from './peers.js';
 import { peerMailVerdict, reportMailVerdict } from './peerBound.js';
 import { stampRequestNewsInTx } from './overlordRequestStore.js';
-import { mailDesignationOf, requestMailVerdict, type RequestRefusal } from './requestMail.js';
+import { MAIL_FETCH_DETAIL, isRecipientOnlyMail, mailDesignationOf, mailFetchVerdict, requestMailVerdict, type RequestRefusal } from './requestMail.js';
+import { NO_PRIVATE_STORE, quoteFor, quoteReadsOf, type QuoteSources } from './mailFetch.js';
+import { readPrivateNameList } from '../operatorModel/nameListRead.js';
 import { mailKeyVerdict, type MailKeyVerdict } from './mailKey.js';
 import { claimLivenessProbe, claimMailHint, lapseWindowStart, normalizeClaimPath, rechainTargets, recentlyLapsedClaims, type LivenessVerdict } from './claims.js';
 import { CCD_ARGV, ccdCan, deviceActor, sweepDec } from '../ccdargv.js';
@@ -792,6 +794,10 @@ export function registerCoordRoutes(
   // Overlord W1 other lanes (H10, C48): the one reads instance of these routes. A `lane` named after the attribution
   // passed asks whether the attributed id is the Overlord's body (`refuseOtherLane`); no lane, no change.
   const otherLaneReads = otherLaneReadsOf({ coord: { designationRead: () => deps.coord!.designationRead() }, io: deps.io, cfg: deps.cfg });
+  /** The quote's reads (request ids B): the coordination store, the private store's quote read as each handler writes it, the
+   *  name list's one reader. */
+  const quoteReadsFor = (coord: CoordStore, message: QuoteSources['message']) =>
+    quoteReadsOf({ coord, message, nameList: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir) });
   const requireAttribution = async (
     reply: FastifyReply, whoId: string, whoUuid: string, uuidField: 'byUuid' | 'fromUuid' | 'sessionUuid', lane?: OtherLane,
   ): Promise<boolean> => {
@@ -1516,7 +1522,14 @@ export function registerCoordRoutes(
 
     const rows = coord.inboxFor(fromId);
     const masker = deps.masker ?? SHAPE_ONLY_MASKER;
-    const entries = rows.map((r) => ({ deliveryId: r.deliveryId, text: masker.maskDeep(renderInboxEntry(r.deliveryId, r.envelope)) }));
+    // Request ids B (RI13): the same quote as the fetch's, read as the attributed recipient.
+    const reads = quoteReadsFor(coord, (mid) => (deps.operatorModel === undefined ? NO_PRIVATE_STORE
+      : deps.operatorModel.quotedMessage(mid, { at: deps.time.clock.wall(), caller: 'recipient' })));
+    const entries = rows.map((r) => {
+      const attested = quoteFor(r, reads);
+      return { deliveryId: r.deliveryId, text: masker.maskDeep(renderInboxEntry(r.deliveryId, r.envelope)),
+        ...(attested === undefined ? {} : { attested: masker.maskDeep(attested) }) };
+    });
     const { page, remaining } = pageInbox(entries, MAIL_INBOX_PAGE_MAX_BYTES);
     return reply.code(200).send({ ok: true, deliveries: page, remaining, abandoned: coord.abandonedCount(fromId) });
   });
@@ -1539,21 +1552,36 @@ export function registerCoordRoutes(
    * Fastify's router disambiguates on the literal `/ack` suffix, so there is
    * no ordering hazard between the two route registrations.
    */
+  // Request ids B (RI12): mail from the Overlord's role is served only to its recipient's pane or to a signed-in console
+  // (`mailFetchVerdict`), with its quote rendered beside the envelope (`quoteFor`); every other mail keeps its token-only answers.
   app.get('/api/mail/:id', async (req, reply) => {
     if (!deps.coord) return notConfigured(reply);
-    if (!requireMailToken(req, reply, 'GET /api/mail/:id')) return;
     const coord = deps.coord;
-
     const { id: idParam } = req.params as { id: string };
     const id = parseCanonicalPositiveSafeInteger(idParam);
-    if (id === null) return reply.code(400).send({ ok: false, error: 'bad-request' });
+    const masker = deps.masker ?? SHAPE_ONLY_MASKER;
+    const serve = (row: NonNullable<ReturnType<CoordStore['deliveryEnvelope']>>, quoted: 'operator' | 'recipient' | null) => {
+      const attested = quoted === null ? undefined : quoteFor(row, quoteReadsFor(coord, (mid) => (deps.operatorModel === undefined
+        ? NO_PRIVATE_STORE : deps.operatorModel.quotedMessage(mid, { at: deps.time.clock.wall(), caller: quoted }))));
+      return reply.code(200).send({ ok: true, id: row.id, toId: row.toId, state: row.state,
+        envelope: masker.maskDeep(row.envelope),   // masked before it leaves (D-5513)
+        ...(attested === undefined ? {} : { attested: masker.maskDeep(attested) }) });
+    };
+    // The console arm first, needing no token: only mail under the recipient rule; any other answer falls to the token below.
+    const signedIn = deps.cfg.authEnabled && sessionAuth(req).reason === 'session';
+    const seen = signedIn && id !== null ? coord.deliveryEnvelope(id) : null;
+    if (seen && 'serve' in mailFetchVerdict(seen, { console: true, token: false, pair: 'absent' })) return serve(seen, 'operator');
+    if (!requireMailToken(req, reply, 'GET /api/mail/:id')) return;
 
+    if (id === null) return reply.code(400).send({ ok: false, error: 'bad-request' });
     const row = coord.deliveryEnvelope(id);
     if (!row) return reply.code(404).send({ ok: false, error: 'not-found' });
-    return reply.code(200).send({
-      ok: true, id: row.id, toId: row.toId, state: row.state,
-      envelope: (deps.masker ?? SHAPE_ONLY_MASKER).maskDeep(row.envelope),   // masked before it leaves (D-5513)
-    });
+    const q = req.query as { fromId?: unknown; fromUuid?: unknown };
+    const pair = typeof q.fromId === 'string' && typeof q.fromUuid === 'string' ? { fromId: q.fromId, fromUuid: q.fromUuid } : 'absent';
+    if (isRecipientOnlyMail(row.mailFromId) && pair !== 'absent' && !(await requireAttribution(reply, pair.fromId, pair.fromUuid, 'fromUuid'))) return;
+    const v = mailFetchVerdict(row, { console: signedIn, token: true, pair });
+    if ('refuse' in v) return v.refuse === 'unauthenticated' ? void requireMailToken(req, reply, 'GET /api/mail/:id') : refuseRoute(reply, v.refuse, { detail: MAIL_FETCH_DETAIL[v.refuse] });
+    return serve(row, v.serve === 'as-before' ? null : v.via === 'console' ? 'operator' : 'recipient');
   });
 
   // ── runs (Task 9) ──────────────────────────────────────────────────────

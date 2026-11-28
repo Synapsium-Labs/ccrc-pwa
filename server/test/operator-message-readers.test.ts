@@ -28,7 +28,7 @@ import { OVERLORD_DOORS } from '../src/coord/overlordDoors.js';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SRC = path.join(REPO, 'server', 'src');
 const STORE_DIR = 'server/src/operatorModel/';
-const TEXT_READERS = new Set(['messageById', 'unsettledMessages', 'settledRows', 'unnudged', 'messagesPage']);
+const TEXT_READERS = new Set(['messageById', 'unsettledMessages', 'settledRows', 'unnudged', 'messagesPage', 'quotedMessage']);
 const PRIVATE_TABLES = /\b(?:operator_messages|read_ledger)\b/;
 const VERBS = new Set(['get', 'post', 'put', 'delete']);
 
@@ -38,6 +38,8 @@ const VERBS = new Set(['get', 'post', 'put', 'delete']);
 const OPERATOR_MESSAGE_DOORS: Readonly<Record<string, { readonly file: string; readonly why: string }>> = {
   'GET /api/overlord/chat': { file: 'server/src/coord/overlordRoutes.ts', why: 'the chat\'s thread (Overlord W1 chat): the operator\'s own words, read back to the operator behind the account gate' },
   'GET /api/labels': { file: 'server/src/coord/labelCardRoutes.ts', why: 'the label cards (Overlord W2 label queue): a card\'s cited message, the operator\'s own words, shown to the operator behind the account gate (LQ10)' },
+  'GET /api/mail/:id': { file: 'server/src/coord/routes.ts', why: 'the mail fetch (Overlord W2 request ids B, RI12): the Overlord\'s quote, read at fetch for its recipient\'s pane or a signed-in console only, never text off the record' },
+  'GET /api/mail/inbox': { file: 'server/src/coord/routes.ts', why: 'the inbox read (Overlord W2 request ids B, RI13): the same quote, for the attributed recipient of the Overlord\'s mail only, never text off the record' },
 };
 /** The doors (OVERLORD_DOORS keys) that read a message's text, and no others (both ways). */
 const TEXT_READING_DOORS = ['messages'];
@@ -130,12 +132,12 @@ describe('the operator\'s words are read in one place', () => {
     }
   });
 
-  it('the operator door list names the chat\'s thread (W1 chat) and the label cards\' read (W2 label queue), the allowlist is empty, and each names a registered door', () => {
+  it('the operator door list names the chat\'s thread (W1 chat), the label cards\' read (W2 label queue) and the two mail reads (W2 request ids B), the allowlist is empty, and each names a registered door', () => {
     for (const [reg, e] of Object.entries(OPERATOR_MESSAGE_DOORS)) {
       expect(textOf(e.file), reg).toContain(`'${reg.split(' ')[1]!}'`);
       expect(e.why.length, reg).toBeGreaterThan(10);
     }
-    expect(Object.keys(OPERATOR_MESSAGE_DOORS)).toEqual(['GET /api/overlord/chat', 'GET /api/labels']);
+    expect(Object.keys(OPERATOR_MESSAGE_DOORS)).toEqual(['GET /api/overlord/chat', 'GET /api/labels', 'GET /api/mail/:id', 'GET /api/mail/inbox']);
     expect(Object.keys(TEXT_READER_ALLOWLIST)).toEqual([]);
   });
 

@@ -75,7 +75,7 @@ import * as ladder from './overlordLadderStore.js';
 import * as readiness from './overlordReadinessStore.js';
 import { txWithAuthorityReceipt } from './overlordAuthorityJournal.js';
 import * as sequence from './overlordSequenceStore.js';
-import { openRunRequestRefusalOf, requestOwnerOf } from './overlordRequestStore.js';
+import { openRunRequestRefusalOf, requestCitationsOf, requestOwnerOf } from './overlordRequestStore.js';
 import type { RequestOwnerRead, RequestRefusal } from './requestMail.js';
 import * as outbox from './pushOutboxStore.js';
 import * as census from './approvalCensusStore.js';
@@ -7584,12 +7584,16 @@ export class CoordStore {
    *  at instead of a typed payload. Separate from `delivery()` so that route's
    *  hot path keeps its narrow 4-column select; this one adds only the single
    *  extra column a body-serving route needs. */
-  deliveryEnvelope(id: number): { id: number; toId: string; state: MailDeliveryState; envelope: string } | null {
-    const row = this.db.prepare('SELECT id, toId, state, envelope FROM mail_deliveries WHERE id = ?')
-      .get(id) as { id: number; toId: string; state: string; envelope: string } | undefined;
+  deliveryEnvelope(id: number): { id: number; toId: string; state: MailDeliveryState; envelope: string; mailFromId: string;
+    requestId: number | null } | null {
+    // The mail row's sender and request id ride along (request ids B, RI12): the fetch's recipient rule and its quote read them.
+    const row = this.db.prepare('SELECT d.id, d.toId, d.state, d.envelope, m.fromId AS mailFromId, m.requestId FROM mail_deliveries d '
+      + 'JOIN mail m ON m.id = d.mailId WHERE d.id = ?')
+      .get(id) as { id: number; toId: string; state: string; envelope: string; mailFromId: string; requestId: number | null } | undefined;
     if (!row) return null;
     return { id: row.id, toId: row.toId,
-             state: isMailDeliveryState(row.state) ? row.state : 'unknown', envelope: row.envelope };
+             state: isMailDeliveryState(row.state) ? row.state : 'unknown', envelope: row.envelope,
+             mailFromId: row.mailFromId, requestId: row.requestId ?? null };
   }
 
   /**
@@ -7667,12 +7671,12 @@ export class CoordStore {
    * read predicate alone would print a park-ceiling rejection that the ack door
    * refuses, forever. Pure read: no row changes.
    */
-  inboxFor(toId: string): { deliveryId: number; envelope: string }[] {
+  inboxFor(toId: string): { deliveryId: number; envelope: string; mailFromId: string; requestId: number | null }[] {
     return this.db.prepare(
-      'SELECT d.id AS deliveryId, d.envelope FROM mail_deliveries d JOIN mail m ON m.id = d.mailId ' +
+      'SELECT d.id AS deliveryId, d.envelope, m.fromId AS mailFromId, m.requestId FROM mail_deliveries d JOIN mail m ON m.id = d.mailId ' +
       'LEFT JOIN runs rr ON rr.id = m.runId ' +
       `WHERE d.toId = ? AND ${ACKABLE_OUTSTANDING_SQL.sql} ORDER BY d.id ASC`,
-    ).all(toId, ...ACKABLE_OUTSTANDING_SQL.args) as unknown as { deliveryId: number; envelope: string }[];
+    ).all(toId, ...ACKABLE_OUTSTANDING_SQL.args) as unknown as { deliveryId: number; envelope: string; mailFromId: string; requestId: number | null }[];
   }
 
   /** D-6777: how many deliveries `outstandingMailFor`'s predicate admits that
@@ -7908,6 +7912,8 @@ export class CoordStore {
   /** One request's owner and whether it is open (Overlord W2, request ids A): the doors' one read of it, so no door
    *  outside the store names the database handle. Throws as `requestOwnerOf` does; each caller reads a throw as unmeasured. */
   requestOwner(id: number): RequestOwnerRead { return requestOwnerOf(this.db, id); }
+  /** One request's cited messages and hashes (request ids B, the quote's input): `requestCitationsOf`, thrown as it throws. */
+  requestCitations(id: number): readonly { readonly messageId: number; readonly sha256: string }[] { return requestCitationsOf(this.db, id); }
 
   /** Whether `openRun`'s ownership rungs (`openRunOwnershipOf`, the rule its transaction applies) admit this claimant to the
    *  programme, read outside that transaction for the run door's request gate (Overlord W2, request ids A, review 4216 F2).

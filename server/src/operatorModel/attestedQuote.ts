@@ -8,6 +8,10 @@
 // (`unmeasured`). A failed read is its own line, so a reader never takes a store outage for a withdrawal or a change, and
 // a read this build does not know is `unmeasured` too: nothing unattested is ever shown as the operator's.
 //
+// OFF THE RECORD IS NEVER TEXT (the coordinator's ruling for stage 2, slug `off-record-is-no-longer-on-record`). A message the
+// operator sent off the record reaches this decider as its own read word, with no text, and renders as no longer on record:
+// Table 5 has no row for it, and the reader keeps it apart from absent so no seam folds the two.
+//
 // ONE ORDER: lines come in the messages' record order, ascending id. Message ids come from one increasing sequence, so the id
 // is the order the operator wrote them in; only an attested line has a time, so the time cannot order the others, and a wall
 // clock that stepped back cannot reorder a quote (slug `quote-order-is-record-order`).
@@ -21,6 +25,7 @@ export type CitedRead = {
     | { readonly kind: 'ok'; readonly text: string; readonly sha256: string; readonly at: number }
     | { readonly kind: 'gone' }
     | { readonly kind: 'absent' }
+    | { readonly kind: 'off-record' }
     | { readonly kind: 'unmeasured' };
 };
 
@@ -41,6 +46,7 @@ function lineOf(c: CitedRead): AttestedLine {
     case 'unmeasured': return { messageId, unmeasured: true };
     case 'gone': return { messageId, withdrawn: true };
     case 'absent': return { messageId, noLongerOnRecord: true };
+    case 'off-record': return { messageId, noLongerOnRecord: true };
     case 'ok':
       if (r.sha256 !== c.storedSha) return { messageId, noLongerOnRecord: true };
       return { messageId, at: r.at, text: r.text };

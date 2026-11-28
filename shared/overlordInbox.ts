@@ -92,6 +92,9 @@ export const READ_CEILINGS: Readonly<Record<ReadDoor, { readonly perHour: number
   // W2 request record A: the open door's citation reads, one per cited message: the `request` act group's 30 an hour, at most
   // 8 cites each (plan w2-requests.md RQ13, RQ16).
   'open-request': { perHour: 240 },
+  // W2 request ids B: a mail fetch's quote reads, one per cited message. Recorded for the count only: the fetch never refuses on
+  // it, since a quote it could not read is an unmeasured line, never a failed fetch.
+  'mail-quote': { perHour: 240 },
 };
 
 /** A path id: a positive safe integer, no sign, no leading zero. A refusal's detail never echoes the input. */

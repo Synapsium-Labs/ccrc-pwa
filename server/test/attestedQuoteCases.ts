@@ -18,6 +18,7 @@ const ok = (messageId: number, text: string, sha: string, at: number, storedSha:
 const gone = (messageId: number, storedSha: string = H1): CitedRead => ({ messageId, storedSha, read: { kind: 'gone' } });
 const absent = (messageId: number, storedSha: string = H1): CitedRead => ({ messageId, storedSha, read: { kind: 'absent' } });
 const unmeasured = (messageId: number, storedSha: string = H1): CitedRead => ({ messageId, storedSha, read: { kind: 'unmeasured' } });
+const offRecord = (messageId: number, storedSha: string = H1): CitedRead => ({ messageId, storedSha, read: { kind: 'off-record' } });
 /** A read a newer build could send: a kind none of the four, reached by a cast. */
 const unknownKind = (messageId: number, storedSha: string = H1): CitedRead =>
   ({ messageId, storedSha,
@@ -218,6 +219,18 @@ export function attestedQuoteCases(m: AttestedQuoteModule): Record<string, Suite
     'asking twice of the same cites answers the same quote': () => {
       const cites = deepFreeze([gone(2), ok(1, 'words', H1, 10)]);
       expect(m.attestedQuoteOf(5, cites)).toStrictEqual(m.attestedQuoteOf(5, cites));
+    },
+    'a read of kind off-record is a no-longer-on-record line with exactly the keys messageId and noLongerOnRecord': () => {
+      const q = m.attestedQuoteOf(5, [offRecord(11)]);
+      expect(q).toStrictEqual({ requestId: 5, lines: [{ messageId: 11, noLongerOnRecord: true }] });
+      expect(keysOf(q.lines[0]!)).toEqual(['messageId', 'noLongerOnRecord']);
+    },
+    'an off-record read is never withdrawn and never unmeasured': () => {
+      const line = m.attestedQuoteOf(5, [offRecord(11)]).lines[0]!;
+      expect('withdrawn' in line).toBe(false);
+      expect('unmeasured' in line).toBe(false);
+      expect('text' in line).toBe(false);
+      expect('at' in line).toBe(false);
     },
   };
 }
