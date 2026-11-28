@@ -220,3 +220,19 @@ Each mutant on a scratch copy of the tree, against its door suite. Every one is 
   Edit tool from that copy. One mail of mine was refused by the test-slice hook for a word in its text, and was sent again in
   plain words.
 - **No dependence on the harness:** these doors are the server's own, reached through the product's client.
+
+### 2.6 The fast run's two reds, the closed-client suite and the judge
+
+- **Two census suites not run before the first push**, both red on its fast run and both this piece's defects:
+  `overlord-other-lanes-census` (every write door in exactly one class: the four doors gain `programme-ownership` rows) and
+  `token-shared` (the seven-day holders: `FIRST_NEWS_MAX_MS` joins as the twenty-third separate quantity, ruled separate by the
+  coordinator, on its holder's yes). Both are fixed in the second push, and every census and single-definition file was run
+  alone before it.
+- **The closed-client suite, exactly:** two edits. The route count moves 105 to 109, with one sentence naming the four rows. The
+  check that the client text never spells `/decline` now reads the text with the one whole path `/api/requests/{id}/decline`
+  taken out first: that path is the coordinator's own decline of a request it owns, not the operator's item decline (D-8076).
+  No assertion was removed or loosened: the row check (no client row reaches `/api/items/:id/act` or `/decline`) is unchanged,
+  and the text check still refuses `/decline` and `/act` anywhere else in the client.
+- **The judge's `rules-mixed`:** the doors, the instructions file's sentence the box-token census checks against them, and the
+  reference that tells a coordinator how to call them are one change, so this pull request is not split (the coordinator's
+  ruling).
