@@ -25,11 +25,12 @@
 // but nothing in it needs Windows, so CI on ubuntu exercises the same code the
 // Windows box runs.
 import { createServer } from 'node:http';
-import { spawn, execFile, execFileSync } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import {
   mkdirSync, writeFileSync, chmodSync, openSync, writeSync, closeSync, readFileSync, readdirSync, rmSync, statSync,
 } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { killDescendantsExceptTmux } from './treekill.mjs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -773,6 +774,7 @@ class Unit {
     // Not a transient unit either: none has a unit file, and the fleet's tmux server is one (`ccrc-tmux-server.scope`).
     const cap = process.platform === 'win32' && !ipc && !this.name.startsWith('claude-session@') ? memoryMax(this.name) : null;
     if (cap !== null) [cmd, args] = [SHELL, ['-c', 'read -r _; exec "$0" "$@"', path.isAbsolute(cmd) ? msys(cmd) : cmd, ...args]];
+    const startedAt = Date.now();   // no later than the process's creation: the tree kill's root time
     const child = spawn(cmd, args, {
       env: childEnv(this.name),
       stdio: [cap !== null ? 'pipe' : 'ignore', out, out, ...(ipc ? ['ipc'] : [])],
@@ -780,6 +782,7 @@ class Unit {
       windowsHide: true,
       ...(tr?.cwd ? { cwd: tr.cwd } : {}),
     });
+    child.startedAt = startedAt;
     if (out !== log && typeof out === 'number') child.on('spawn', () => closeSync(out));
     child.on('spawn', () => closeSync(log));
     child.on('error', () => { try { closeSync(log); } catch { /* closed on spawn */ } });
@@ -871,7 +874,7 @@ class Unit {
         setTimeout(bound, 3000).unref?.();
       }, asked ? 6000 : 3000);
       // Released after the descendants' kill, so a start queued behind it never overlaps what this process left.
-      c.once('exit', () => { exited = true; clearTimeout(t); killDescendantsExceptTmux(c.pid).then(() => { ended(); done(true); }); });
+      c.once('exit', () => { exited = true; clearTimeout(t); killDescendantsExceptTmux(c.pid, c.startedAt, slog).then(() => { ended(); done(true); }); });
       if (!asked) { try { c.kill('SIGTERM'); } catch { clearTimeout(t); ended(); done(true); } }
     });
     return entry.ended;
@@ -1075,34 +1078,9 @@ const server = createServer((req, res) => {
  * froze the whole manager for 0.7-4 s idle and 2-8.3 s loaded (measured), so no
  * query was answered, past 5 s the shim's curl gave up and `is-active` printed
  * `inactive` for every unit, and every other unit's timers waited behind it.
+ * The walk and the kills are in ./treekill.mjs, with the pid-reuse guards an
+ * asynchronous walk needs.
  */
-function killDescendantsExceptTmux(rootPid) {
-  if (process.platform !== 'win32' || !rootPid) return Promise.resolve();
-  return new Promise((done) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }'],
-  { encoding: 'utf8', timeout: 15000 }, (err, rows) => { if (!err) killTree(rootPid, rows); done(); }));
-}
-
-/** The kill half of `killDescendantsExceptTmux`, over one `<pid> <ppid> <name>` listing. */
-function killTree(rootPid, rows) {
-  const kids = new Map();
-  const name = new Map();
-  for (const line of rows.split(/\r?\n/)) {
-    const m = /^(\d+) (\d+) (.+)$/.exec(line.trim());
-    if (!m) continue;
-    name.set(Number(m[1]), m[3]);
-    if (!kids.has(Number(m[2]))) kids.set(Number(m[2]), []);
-    kids.get(Number(m[2])).push(Number(m[1]));
-  }
-  const queue = [...(kids.get(rootPid) ?? [])];
-  while (queue.length) {
-    const pid = queue.shift();
-    if (/^tmux(\.exe)?$/i.test(name.get(pid) ?? '')) { slog(`tree-kill root=${rootPid}: keep ${pid} ${name.get(pid)} (substrate)`); continue; }
-    for (const k of kids.get(pid) ?? []) queue.push(k);
-    slog(`tree-kill root=${rootPid}: kill ${pid} ${name.get(pid) ?? '?'}`);
-    try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
-  }
-}
 
 /**
  * What systemd does at `default.target`: start every unit somebody enabled.

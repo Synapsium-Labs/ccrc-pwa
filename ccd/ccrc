@@ -18197,7 +18197,7 @@ _inst_win_manager() {   # the Windows port only: its systemd stand-in, which no 
   # launcher cannot run. A new manager copy takes effect when the manager restarts: nothing restarts the manager.
   local wlib="$HOME/.local/lib/ccrc" wf
   mkdir -p "$wlib" || _ccrc_die "cannot create $wlib"
-  for wf in ccrc-supervisor.mjs ccrc-supervisor.cmd ccrc-supervisor-hidden.vbs ccd-window.cmd make-app-shortcut.mjs; do
+  for wf in ccrc-supervisor.mjs treekill.mjs ccrc-supervisor.cmd ccrc-supervisor-hidden.vbs ccd-window.cmd make-app-shortcut.mjs; do
     _inst_atomic "$tree/win/$wf" "$wlib/$wf" 644
   done
   for wf in systemctl systemd-run journalctl loginctl; do _inst_atomic "$tree/win/bin/$wf" "$bin/$wf" 755; done

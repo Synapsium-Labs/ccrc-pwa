@@ -35,6 +35,7 @@ import { resolveBash } from '../src/exec.js';
 // caught the comment that said so QUOTING them, which is a second copy as far
 // as a text scanner is concerned. Hence this paragraph names neither.
 import { CCD, ghContainedEnv } from './ccdWsHelpers.js';
+import { treeSteps, killChecked } from '../../win/treekill.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SHIM_BIN = path.join(root, 'win', 'bin');
@@ -545,18 +546,53 @@ describe('transient units and the systemctl verbs ccd asks of them (account sign
     // Measured on Windows: the PowerShell process walk after a unit's exit took 0.7-4 s idle and 2-8.3 s loaded, run
     // synchronously, so the manager answered nothing meanwhile; past 5 s the shim's curl gives up and `is-active`
     // printed `inactive` for every unit, running or not. Read from the source: no synchronous child process in it.
+    const walk = readFileSync(path.join(root, 'win', 'treekill.mjs'), 'utf8');
+    expect(walk).toMatch(/export function killDescendantsExceptTmux\(/);
+    expect(walk).not.toMatch(/\b(execFileSync|spawnSync|execSync)\b/);
     const src = readFileSync(SUPERVISOR, 'utf8');
-    const at = src.indexOf('function killDescendantsExceptTmux(');
-    expect(at).toBeGreaterThan(0);
-    const body = src.slice(at);
-    expect(body.slice(0, body.indexOf('\n}\n'))).not.toMatch(/\b(execFileSync|spawnSync|execSync)\b/);
+    expect(src).toMatch(/import \{ killDescendantsExceptTmux \} from '\.\/treekill\.mjs';/);
     // And the stop waits for it: released (a start queued behind it may run) only once the walk is done, and its bound
     // never fires after the exit. Without that guard, the grace timer that `exit` leaves running fired during the walk
     // and refused the restart queued behind the stop (measured: a 409 on `systemctl restart ccrc.service`).
     const stop = src.slice(src.indexOf('\n  stop() {'), src.indexOf('return entry.ended;'));
     expect(stop).toMatch(/const bound = \(\) => \{ if \(exited\) return;/);
-    expect(stop).toMatch(/c\.once\('exit', \(\) => \{ exited = true;[^\n]*killDescendantsExceptTmux\(c\.pid\)\.then\(\(\) => \{ ended\(\); done\(true\); \}\)/);
+    expect(stop).toMatch(/c\.once\('exit', \(\) => \{ exited = true;[^\n]*killDescendantsExceptTmux\(c\.pid, [^)]*\)\.then\(\(\) => \{ ended\(\); done\(true\); \}\)/);
   });
+
+  it('the tree kill takes no process by pid alone: a row is a child only if created after its parent, and a reused root pid has no children', () => {
+    // FILETIME-like creation times; the root (pid 100) exited after starting at 1000.
+    const steps = treeSteps(100, 1000n, [
+      '200 100 1100 bash.exe',      // the root's child: killed
+      '210 200 1200 sleep.exe',     // its child: killed
+      '300 100 900 old.exe',        // names pid 100 as parent but predates the root: another process's child
+      '220 200 0 unknown.exe',      // creation time unreadable: no one's child
+      '230 200 1150 tmux.exe',      // the substrate: kept, and its subtree is not visited
+      '240 230 1160 pane.exe',
+      '100 7 5000 newcomer.exe',    // pid 100 reused since the exit, at 5000
+      '400 100 5100 its-child.exe', // the newcomer's child, not the root's
+    ].join('\n'));
+    expect(steps.map((s) => `${s.keep ? 'keep' : 'kill'} ${s.pid}`)).toEqual(['kill 200', 'kill 210', 'keep 230']);
+  });
+
+  it.skipIf(process.platform !== 'win32')('a kill re-checks the creation time: a pid that now names another process is left alone', async () => {
+    // A reused pid is a live process whose creation time is not the snapshot's: so a live process and a wrong time.
+    const victim = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    try {
+      await waitFor(() => victim.pid !== undefined);
+      const pid = victim.pid as number;
+      const ps = `$t = (Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CreationDate.ToFileTimeUtc(); $t - ($t % 10)`;
+      const created = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8' }).trim();
+      expect(created).toMatch(/^\d+$/);
+      const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+      const wrong = String(BigInt(created) - 10n);
+      expect((await killChecked([{ pid, created: wrong }])).get(pid)).toBe('reused');
+      expect(alive()).toBe(true);
+      expect((await killChecked([{ pid, created }])).get(pid)).toBe('killed');
+      await waitFor(() => !alive(), 10_000);
+    } finally {
+      victim.kill();
+    }
+  }, 60_000);
 
   it('show-environment answers (a user manager is there), with the environment units get', () => {
     const r = shim(home, 'systemctl', ['--user', 'show-environment']);
