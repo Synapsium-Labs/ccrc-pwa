@@ -15,6 +15,8 @@ import {
   codeShortlistCases, touchedAnswerCases, touchedReadCases, touchedRequestCases, type ShortlistModule,
 } from '../shortlistCases.js';
 import { attestedQuoteCases, type AttestedQuoteModule } from '../attestedQuoteCases.js';
+import { quoteNamesCases, type QuoteNamesModule } from '../quoteNamesCases.js';
+import { citedReadCases, mailFetchVerdictCases, type CitedReadModule, type MailFetchVerdictModule } from '../mailFetchCases.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const MODULE = path.join(ROOT, 'server/src/coord/overlordRequests.ts');
@@ -327,6 +329,43 @@ const READ_SET = shortSet(touchedReadCases, [
   { id: 'R3 a partial read is measured', old: "answer.partial.length === 0 ? { kind: 'measured', hits }", new: "true ? { kind: 'measured', hits }" },
 ]);
 
+// The request ids B fetch's three deciders (Task B3): the fetch-time name check, the recipient rule and the store read's mapping.
+// Their cases are `quoteNamesCases.ts` and `mailFetchCases.ts`. QN1 to QN3 are the coordinator's three for the name check.
+const NAMES_MODULE = path.join(ROOT, 'server/src/operatorModel/quoteNames.ts');
+const NAMES_KEY = 'server/src/operatorModel/quoteNames.ts';
+const NAMES_VERDICT = 'return hits.some((h) => !own.has(h)) ? withheld(l.messageId) : l;';
+const NAMES_UNREADABLE = 'quote.lines.map((l) => (isAttested(l) ? withheld(l.messageId) : l))';
+const NAMES_SET: MutantSet<QuoteNamesModule> = { modulePath: NAMES_MODULE, suite: quoteNamesCases, mutants: [
+  { id: 'QN1 the own names are not subtracted', old: NAMES_VERDICT, new: 'return hits.length > 0 ? withheld(l.messageId) : l;' },
+  { id: 'QN2 an unreadable list renders', old: NAMES_UNREADABLE, new: 'quote.lines' },
+  { id: 'QN3 a hit is rendered', old: NAMES_VERDICT, new: 'return hits.some((h) => !own.has(h)) ? l : l;' },
+  { id: 'QN4 a list never uploaded withholds', old: "  if (list.state === 'none') return { requestId: quote.requestId, lines: quote.lines };\n", new: '' },
+  { id: 'QN5 a list the matcher refuses renders', old: 'catch { return withheld(l.messageId); }', new: 'catch { return l; }' },
+  { id: 'QN6 the own names hashed under the salt', old: 'entriesOf(name, mode, key)', new: 'entriesOf(name, mode)' },
+  { id: 'QN7 an unreadable list withholds every line', old: NAMES_UNREADABLE, new: 'quote.lines.map((l) => withheld(l.messageId))' },
+] };
+const FETCH_MODULE = path.join(ROOT, 'server/src/coord/requestMail.ts');
+const FETCH_KEY = 'server/src/coord/requestMail.ts';
+const FETCH_SET: MutantSet<MailFetchVerdictModule> = { modulePath: FETCH_MODULE, suite: mailFetchVerdictCases, mutants: [
+  { id: 'MF1 the recipient is not compared', old: "  if (c.pair.fromId !== mail.toId) return { refuse: 'unknown-recipient' };\n", new: '' },
+  { id: 'MF2 the console widens ordinary mail', old: "return c.token ? { serve: 'as-before' }", new: "return c.token || c.console ? { serve: 'as-before' }" },
+  { id: 'MF3 no console arm', old: "  if (c.console) return { serve: 'quoted', via: 'console' };\n", new: '' },
+  { id: 'MF4 no pair needed', old: "  if (c.pair === 'absent') return { refuse: 'bad-kind' };\n", new: '' },
+  { id: 'MF5 no token needed', old: "  if (!c.token) return { refuse: 'unauthenticated' };\n", new: '' },
+  { id: 'MF6 every mail is under the rule', old: '(mailFromId: string): boolean => mailFromId === OVERLORD_IDENTITY;',
+    new: "(mailFromId: string): boolean => mailFromId !== '';" },
+] };
+const CITED_MODULE = path.join(ROOT, 'server/src/coord/mailFetch.ts');
+const CITED_KEY = 'server/src/coord/mailFetch.ts';
+const CITED_SET: MutantSet<CitedReadModule> = { modulePath: CITED_MODULE, suite: citedReadCases, mutants: [
+  { id: 'CR1 off the record is absent', old: "return { messageId, storedSha, read: { kind: 'off-record' } };",
+    new: "return { messageId, storedSha, read: { kind: 'absent' } };" },
+  { id: 'CR2 unmeasured is absent', old: "if (r.kind === 'unmeasured') return { messageId, storedSha, read: { kind: 'unmeasured' } };",
+    new: "if (r.kind === 'unmeasured') return { messageId, storedSha, read: { kind: 'absent' } };" },
+  { id: 'CR3 the stored hash stands for the rehash', old: 'sha256: v.rehash', new: 'sha256: storedSha' },
+  { id: 'CR4 off the record read as on it', old: "if (v.kind === 'on-record')", new: "if (v.kind !== 'absent')" },
+] };
+
 /** One entry per decider, keyed `<path>#<function>`; `mutation-floors.test.ts` spreads it into `MUTANT_SETS`. */
 export const REQUEST_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${KEY}#nextRequestState`]: NEXT_SET as MutantSet<never>,
@@ -344,4 +383,7 @@ export const REQUEST_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${SHORTLIST_KEY}#touchedAnswerOf`]: ANSWER_SET as MutantSet<never>,
   [`${SHORTLIST_KEY}#touchedReadOf`]: READ_SET as MutantSet<never>,
   [`${QUOTE_KEY}#attestedQuoteOf`]: QUOTE_SET as MutantSet<never>,
+  [`${NAMES_KEY}#quoteNamesOf`]: NAMES_SET as MutantSet<never>,
+  [`${FETCH_KEY}#mailFetchVerdict`]: FETCH_SET as MutantSet<never>,
+  [`${CITED_KEY}#citedReadOf`]: CITED_SET as MutantSet<never>,
 };
