@@ -357,6 +357,10 @@ export function dependencyMoveCases(m: Pick<FollowOnDeciders, 'dependencyMove'>)
       expect(dm('request:4', UNREADABLE)).toBeNull();
       expect(dm('programme:p', UNREADABLE)).toBeNull();
     },
+    'row 1: a target with no row (absent) moves nothing, for either prefix (stage 2: absent and unreadable stay apart)': () => {
+      expect(dm('request:4', { kind: 'absent' })).toBeNull();
+      expect(dm('programme:p', { kind: 'absent' })).toBeNull();
+    },
     'row 1b: a prefix that disagrees with the target kind moves nothing': () => {
       expect(dm('programme:p', reqT('done'))).toBeNull();
       expect(dm('programme:p', reqT('failed'))).toBeNull();

@@ -79,9 +79,87 @@ for a state no terminal parent holds), and reading row 5 over every child (a chi
 
 The census guard was proved by hand: dropping `no-reopen-link` from the measures' map reds the kebab census; restored.
 
-## 5. Process
+## 5. Process (stage 1)
 
 - One shell call was refused by the session hook because its search pattern held a word the hook reads as printing the
   environment; it was redone once without that word.
 - The tests project's type check reports eight errors, all in `agent/` (its socket module is not installed on this box);
   none in `server/`. The server's own type check is clean.
+
+## 6. Step 0: what `main` held (stage 2)
+
+Measured at `34a9b44e33` (2026-11-28), after request ids A (#3656) merged; stage 1 was merged with it once.
+
+| Question | Answer on `main` |
+|---|---|
+| The modifications reader | `modificationsForRequest` returned a count. `goals-modified` needs each one's `pr` and `mergedAt` (F12), so the one reader now returns the rows; its count case became a rows case. |
+| A request's linked runs | `CoordStore#runsForRequest(id, owner)`, request ids A's, read as it is. |
+| A programme's end | `CoordStore#programmeLive` reads the state column alone (`!isEnded`); the decided end is `shared/programmeLifecycle.ts#endRecorded` (the state ended and `planEnd` the same word). |
+| The lane table | `LANE_SCHEDULE` had 67 rows; the `doneTests` row makes 68. That is the lane-schedule test's pin, not a gate count line. |
+| The coordination handle | A coord file other than the handle holders may not import `node:sqlite`; the lane names the handle as `CoordStore['db']`. |
+
+## 7. What was built (stage 2)
+
+- **B1, the reader** (`server/src/coord/doneTestRead.ts`, `doneTests.ts`): `readDoneTest` gathers a request's facts (its
+  owner's linked work runs through `readTarget`, or its owner's modifications citing it, or no owner, or a read that threw)
+  and `requestAnswer` (L1) answers each predicate; `laneMoveOf` (L1) turns the lane's verdict into a move. The server's two
+  mover ids (`done-tests`, `follow-on`) are declared once there.
+- **B2, the follow-on step** (`server/src/coord/overlordRequestStore.ts`, by packets to its holder): `applyRequestMoveInTx`
+  writes the move through `applyMoveRowInTx`, then walks the parent and dependency moves it causes, depth-first, under the
+  savepoint `request_follow_on`, as actor `server` with no act, capped at 16; `remeasureFollowOnsInTx` is the same walk from
+  given rows. Readers: `childrenOf`, `blockedOn`, `openParents`, `blockedRequests`, `parentFactsOf`, `dependencyTargetOf`,
+  behind the `FollowOnReads` port.
+- **B3, the lane** (`server/src/coord/doneTestLane.ts`, wired in `laneSchedule.ts`, `deps.ts`, `watch.ts` and `index.ts`):
+  each pass closes `in-progress` and `done-unverified` requests whose test says so, then re-measures every blocked request and
+  open parent; the boot pass re-measures only. One summary line a pass, counts only.
+- **B5, the store read** (`requestMeasuresRead`): every move of each request that moved in the window, to `requestMeasures`.
+- **Suites:** `done-test-request` (the answers, the verdict, the lane move), `request-follow-on-store` (26 cases),
+  `done-test-lane` (23), `request-measures-read` (5), `request-id-readers` (the rows), and one I12 case with the step.
+
+## 8. Departures (stage 2)
+
+| Slug | What the plan says | What the code does, and why |
+|---|---|---|
+| `modifications-reader-returns-rows` | Count the citing modifications | The one reader returns the rows (`id`, `pr`, `mergedAt`); a second reader would be a second definition |
+| `dependency-target-absent` | Table 6 row 1: the read failed | A `dependsOn` naming no row is its own kind, `absent`, apart from `unreadable`; both move nothing |
+| `programme-done-reads-the-decided-end` | `planEnd` set, `programmeLive` false | `programmeLive` now reads the state column, so the end is `endRecorded` (state ended, `planEnd` the same word), plus no open run: a kept end with `planEnd` null unblocks nothing (F9) |
+| `request-answer-is-a-decider` | The reader answers each predicate | `requestAnswer` (L1) decides over the gathered facts; `readDoneTest` only reads |
+| `lane-move-is-a-decider` | The lane moves on `close` and `close-unverified` | `laneMoveOf` (L1): `close` from `in-progress` or `done-unverified`, `close-unverified` from `in-progress` only, never on `hold` or `none` |
+| `server-mover-ids-declared-once` | `done-tests` and `follow-on` | One map in `doneTests.ts`, so the kebab census admits them in one place |
+| `follow-on-row-write-is-its-own-function` | The step inside the move writer | `applyMoveRowInTx` is the row write; the caller's apply and each follow-on move call it, so the walk does not nest. The writers map, the row-revisions and sequence-stamp censuses name it (packets to their holders) |
+| `apply-returns-the-callers-row` | — | `row` and `move` are the caller's move's; `followOns` lists what followed; the row's state after the step is read back |
+| `remeasure-shares-the-walk` | The lane re-measures (F11) | Through `remeasureFollowOnsInTx`, the same walk and savepoint, one transaction a pass |
+| `record-a-pins-run-the-writer-alone` | — | Record A's guard and parent-clock pins and the I12 clock pin pass a read double that moves nothing, since the step now moves those parents; the step's own moves are pinned in `request-follow-on-store` and one I12 case |
+| `boot-pass-is-a-flag` | A boot pass once | A flag in `watch.ts#sweepDoneTests`: the first tick runs the re-measure only |
+| `lane-counts-unreadable-tests` | — | An unreadable test is counted in the pass's line, not logged once a minute per request |
+| `measures-read-omits-request-rows` | `requestMeasures(rows, moves, now)` | The read passes moves only (stage 1's `measures-read-moves-only`) |
+| `journal-agreement-pinned-database-side` | "the act journal and the database agree" | The act journal is not on `main`; the throwing-read case pins the database side (the caller's move stands, the step rolled back) |
+| `lane-names-the-store-handle` | — | The lane's port types its handle as `CoordStore['db']`, not `node:sqlite`, so it holds no handle of its own |
+
+**Known limits.** If SQLite has aborted the whole transaction, `ROLLBACK TO` itself throws and the caller's move is lost
+with it. The cap cannot be reached by a chain of parents (a child has no children), so its case uses a fan of 18. A step
+that rolls back still leaves the parent's `followUpAt` as the caller's move set it (F2).
+
+**No migration, no route, no gate count line, no `shared/api.ts` change.**
+
+## 9. Mutation rows (stage 2)
+
+| Decider | Mutants | Before | After |
+|---|---|---|---|
+| `doneTests.ts#requestAnswer` | 12 | not registered | 1 |
+| `doneTests.ts#laneMoveOf` | 4 | not registered | 1 |
+
+Stage 1's six sets still kill every mutant. `requestAnswer`'s parameter is `read`, not `facts`, so its lines are not word
+for word PR A's `targetVerdict` lines (a mutant's old text must occur once).
+
+By hand, each restored after: removing the follow-on call reds 15 store cases; dropping the rollback to the savepoint reds
+the throw-after-a-move case; reading the state column without `planEnd` reds the three kept-end rows; letting the lane move
+on `hold` reds the throwing-read case; dropping `blockedRequests` from the pass reds five lane cases. Counting a child that
+failed before the answer is the floors' `DT-PM-1` and `DT-PM-13`.
+
+## 10. Process (stage 2)
+
+- The kebab census's merge conflict was resolved by a script, not the edit tools; the result was checked against both sides.
+- `requestAnswer` and `laneMoveOf` were written before their oracle cases (a subagent wrote those cases without the code).
+- Every held file went by packet: the store and the delegate (request ids B), the lane wiring (follow-up, overlaps B, chat B),
+  the floors (chat B) and the three censuses (act journal A, act reads A, follow-up).

@@ -5,7 +5,9 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MutantSet } from './mutate.js';
-import { doneTestVerdictCases, parseDoneTestCases, targetVerdictCases, type DoneTestDeciders } from '../doneTestCases.js';
+import {
+  doneTestVerdictCases, laneMoveOfCases, parseDoneTestCases, requestAnswerCases, targetVerdictCases, type DoneTestDeciders,
+} from '../doneTestCases.js';
 import {
   dependencyMoveCases, followOnAdmitCases, followOnCandidatesCases, parentMoveCases, type FollowOnDeciders,
 } from '../requestFollowOnCases.js';
@@ -93,6 +95,43 @@ export const DONE_TEST_VERDICT_SET: MutantSet<DoneTestDeciders> = {
     { id: 'DT-DV-8', old: "if (words.every((w) => w === 'passed')) return 'close';", new: "if (words.includes('passed')) return 'close';" },
     { id: 'DT-DV-9', old: "(a.kind === 'ended' ? 'pending' : a.kind)", new: 'a.kind' },
     { id: 'DT-DV-10', old: "return ask === 'door' ? 'close-unverified' : 'none';", new: "return ask === 'door' ? 'none' : 'close-unverified';" },
+  ],
+};
+
+// Stage 2: a request's answer over its linked rows, and the lane's move on a verdict.
+export const REQUEST_ANSWER_KEY = 'server/src/coord/doneTests.ts#requestAnswer';
+export const REQUEST_ANSWER_SET: MutantSet<DoneTestDeciders> = {
+  modulePath: DECIDER_TS,
+  suite: requestAnswerCases,
+  mutants: [
+    // The plan's (Task B1): read unmeasured as pending, count an ended run as passed, count a modification whose PR has not merged.
+    { id: 'DT-RA-1', old: 'if (held !== undefined) return held;', new: "if (held !== undefined) return pending('held');" },
+    { id: 'DT-RA-2', old: "const won = as.find((a) => a.kind === 'passed');", new: "const won = as.find((a) => a.kind === 'passed' || a.kind === 'ended');" },
+    { id: 'DT-RA-3', old: 'const counted = read.mods.find((m) => m.pr === null || m.mergedAt !== null);', new: 'const counted = read.mods[0];' },
+    // The other rows.
+    { id: 'DT-RA-4', old: "if (predicate === 'operator-confirms') return unmeasurable('no-linked-item');", new: '' },
+    { id: 'DT-RA-5', old: "if (read.kind === 'threw') return unmeasured(read.why);", new: "if (read.kind === 'threw') return pending(read.why);" },
+    { id: 'DT-RA-6', old: "if (read.kind === 'no-owner') return pending('no-owner');", new: "if (read.kind === 'no-owner') return unmeasurable('no-owner');" },
+    { id: 'DT-RA-7', old: "if (predicate === 'pr-merged' && won !== undefined) return won;", new: '' },
+    { id: 'DT-RA-8', old: 'if (won !== undefined && open.length === 0) return won;', new: 'if (won !== undefined) return won;' },
+    { id: 'DT-RA-9', old: "if (as.length === 0) return pending('no-linked-run');", new: "if (as.length === 0) return passed('no-linked-run');" },
+    { id: 'DT-RA-10', old: 'if (cannot !== undefined) return cannot;', new: '' },
+    { id: 'DT-RA-11', old: "if (open.length > 0) return pending(joined([...open, ...as.filter((a) => a.kind === 'ended')]));", new: '' },
+    { id: 'DT-RA-12', old: "if (read.kind !== 'runs') return unmeasurable('facts-mismatch');", new: '' },
+  ],
+};
+
+export const LANE_MOVE_OF_KEY = 'server/src/coord/doneTests.ts#laneMoveOf';
+export const LANE_MOVE_OF_SET: MutantSet<DoneTestDeciders> = {
+  modulePath: DECIDER_TS,
+  suite: laneMoveOfCases,
+  mutants: [
+    // The plan's (Task B3): let the lane move a request whose verdict is `hold`.
+    { id: 'DT-LM-1', old: "if (verdict === 'close' && (state", new: "if ((verdict === 'close' || verdict === 'hold') && (state" },
+    // The other rows.
+    { id: 'DT-LM-2', old: "if (verdict === 'close-unverified' && state === 'in-progress')", new: "if (verdict === 'close-unverified')" },
+    { id: 'DT-LM-3', old: "(state === 'in-progress' || state === 'done-unverified')) return 'close';", new: "state === 'in-progress') return 'close';" },
+    { id: 'DT-LM-4', old: "if (verdict === 'close-unverified' && state === 'in-progress') return 'close-unverified';", new: '' },
   ],
 };
 
@@ -212,4 +251,6 @@ export const DONE_TEST_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [PARENT_MOVE_KEY]: PARENT_MOVE_SET as MutantSet<never>,
   [DEPENDENCY_MOVE_KEY]: DEPENDENCY_MOVE_SET as MutantSet<never>,
   [REQUEST_MEASURES_KEY]: REQUEST_MEASURES_SET as MutantSet<never>,
+  [REQUEST_ANSWER_KEY]: REQUEST_ANSWER_SET as MutantSet<never>,
+  [LANE_MOVE_OF_KEY]: LANE_MOVE_OF_SET as MutantSet<never>,
 };

@@ -87,11 +87,25 @@ export const isPermanentTargetWhy = (why: string): boolean => Object.hasOwn(PERM
 
 /** Every kebab word this context spells, for `mail-routes.test.ts`'s code scan: a predicate, a done test's refusal and why
  *  a target is unmeasurable. None is a mail rejection or a run refusal: a refusal is `bad-request` at its door (DT9). */
+/** The words a request's answer spells that no bare target does (done tests B, `requestAnswer`). */
+const REQUEST_ANSWER_WORD_MAP = {
+  'no-owner': true, 'no-linked-run': true, 'no-linked-item': true, 'no-modification': true,
+} as const satisfies Record<string, true>;
+type RequestAnswerWord = keyof typeof REQUEST_ANSWER_WORD_MAP;
+
+/** The `actorId`s the server's request moves carry (done tests B): the done-test lane's and the move writer's follow-on step's,
+ *  never a session's. Spelled once, here. */
+const SERVER_MOVER_MAP = { 'done-tests': true, 'follow-on': true } as const;
+type ServerMover = keyof typeof SERVER_MOVER_MAP;
+export const DONE_TEST_LANE_ACTOR_ID: ServerMover = 'done-tests';
+export const FOLLOW_ON_ACTOR_ID: ServerMover = 'follow-on';
+
 export const isDoneTestKebab = (tok: string): boolean => (DONE_PREDICATES as readonly string[]).includes(tok)
-  || Object.hasOwn(DONE_TEST_REFUSAL_MAP, tok) || Object.hasOwn(TARGET_WHY_MAP, tok);
+  || Object.hasOwn(DONE_TEST_REFUSAL_MAP, tok) || Object.hasOwn(TARGET_WHY_MAP, tok) || Object.hasOwn(REQUEST_ANSWER_WORD_MAP, tok)
+  || Object.hasOwn(SERVER_MOVER_MAP, tok);
 
 const unmeasured = (why: string): TargetAnswer => ({ kind: 'unmeasured', why });
-const unmeasurable = (why: TargetWhy): TargetAnswer => ({ kind: 'unmeasurable', why });
+const unmeasurable = (why: TargetWhy | RequestAnswerWord): TargetAnswer => ({ kind: 'unmeasurable', why });
 
 const isTerminal = (s: string): boolean => (TERMINAL_RUN_STATES as readonly string[]).includes(s);
 const isItemState = (s: string): s is ItemState => (ITEM_STATES as readonly string[]).includes(s);
@@ -188,6 +202,48 @@ export function targetVerdict(target: DoneTarget, facts: TargetFacts): TargetAns
   return reviewPassed(target.runId, r, facts.reviews);
 }
 
+/** What a request's one predicate reads, as its gatherer (`doneTestRead.ts#readDoneTest`) read it (plan §6, DT6): the bare
+ *  answers of its owner's linked work runs, its owner's modifications that cite it, no owner yet, or a read that threw. */
+export type RequestAnswerFacts =
+  | { kind: 'threw'; why: string }
+  | { kind: 'no-owner' }
+  | { kind: 'runs'; answers: readonly TargetAnswer[] }
+  | { kind: 'modifications'; mods: readonly { id: number; pr: number | null; mergedAt: number | null }[] };
+
+const evidenceOf = (a: TargetAnswer): string => ('evidence' in a ? a.evidence : a.why);
+const joined = (as: readonly TargetAnswer[]): string => as.map(evidenceOf).join(',');
+
+/** A request's answer for one predicate of its test (plan §6), first match. A read that threw holds (`unmeasured`) before any
+ *  other row, so a transient failure never passes or ends anything. Over the linked work runs: `run-closed` passes when one
+ *  passed and none is open; `pr-merged` passes when one's own PR merged; `review-passed` reads each run's review. An open run, no
+ *  run, or a run that failed or closed unmerged is `pending` with its evidence (DT8: a request answer never reads `ended`), and
+ *  `unmeasurable` stands only when nothing is open or passed. `goals-modified` passes on a modification with no PR or with its PR
+ *  merged (F12). A request's `operator-confirms` has no linked item before W3 (DT5). */
+export function requestAnswer(predicate: DonePredicate, read: RequestAnswerFacts): TargetAnswer {
+  if (predicate === 'operator-confirms') return unmeasurable('no-linked-item');
+  if (read.kind === 'threw') return unmeasured(read.why);
+  if (read.kind === 'no-owner') return pending('no-owner');
+  if (predicate === 'goals-modified') {
+    if (read.kind !== 'modifications') return unmeasurable('facts-mismatch');
+    const counted = read.mods.find((m) => m.pr === null || m.mergedAt !== null);
+    if (counted !== undefined) return passed(`modification-${counted.id}`);
+    return pending(read.mods.length === 0 ? 'no-modification' : read.mods.map((m) => `modification-${m.id}-unmerged`).join(','));
+  }
+  if (read.kind !== 'runs') return unmeasurable('facts-mismatch');
+  const as = read.answers;
+  const held = as.find((a) => a.kind === 'unmeasured');
+  if (held !== undefined) return held;
+  if (as.length === 0) return pending('no-linked-run');
+  const open = as.filter((a) => a.kind === 'pending');
+  const won = as.find((a) => a.kind === 'passed');
+  if (predicate === 'pr-merged' && won !== undefined) return won;
+  if (won !== undefined && open.length === 0) return won;
+  if (open.length > 0) return pending(joined([...open, ...as.filter((a) => a.kind === 'ended')]));
+  const cannot = as.find((a) => a.kind === 'unmeasurable');
+  if (cannot !== undefined) return cannot;
+  return pending(joined(as.filter((a) => a.kind === 'ended')));
+}
+
 /** Who asks for a request's verdict: the done-test lane, or the Overlord's close door (DT10). Only the door may close with
  *  nothing passed. */
 const DONE_TEST_ASK_MAP = { lane: true, door: true } as const;
@@ -207,6 +263,15 @@ export function doneTestVerdict(test: DoneTestParse, answers: readonly TargetAns
   if (words.includes('pending')) return 'none';
   if (words.includes('passed')) return 'close-unverified';
   return ask === 'door' ? 'close-unverified' : 'none';
+}
+
+/** The move the done-test lane makes for a request in `state` on its verdict (§8, done tests B Task B3): `close` from
+ *  `in-progress` or `done-unverified`; `close-unverified` from `in-progress` only, since a request already `done-unverified` can
+ *  only close (Table 4's caption); nothing for any other verdict or state, a word this build lacks included. */
+export function laneMoveOf(state: string, verdict: DoneVerdict): 'close' | 'close-unverified' | null {
+  if (verdict === 'close' && (state === 'in-progress' || state === 'done-unverified')) return 'close';
+  if (verdict === 'close-unverified' && state === 'in-progress') return 'close-unverified';
+  return null;
 }
 
 /** What the drift grace gathers to ask whether a run's PR is merged (Linear hierarchy design §7.3: Linear's GitHub integration

@@ -277,6 +277,8 @@
   "server/src/coord/doneTests.ts#parseDoneTest": 1,
   "server/src/coord/doneTests.ts#targetVerdict": 1,
   "server/src/coord/doneTests.ts#doneTestVerdict": 1,
+  "server/src/coord/doneTests.ts#requestAnswer": 1,
+  "server/src/coord/doneTests.ts#laneMoveOf": 1,
   "server/src/coord/requestFollowOn.ts#followOnCandidates": 1,
   "server/src/coord/requestFollowOn.ts#followOnAdmit": 1,
   "server/src/coord/requestFollowOn.ts#parentMove": 1,

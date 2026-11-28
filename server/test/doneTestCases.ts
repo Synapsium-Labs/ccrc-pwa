@@ -3,6 +3,7 @@
 // the real `server/src/coord/doneTests.ts`, and `sim/doneTestSets.ts` runs them against each named mutant. Every expected
 // word is spelled out here, never read from the code the cases judge.
 import { expect } from 'vitest';
+import { REQUEST_STATES } from '../../shared/overlordRequests.js';
 import type { DonePredicate, DoneTarget, DoneVerdict, TargetAnswer, TargetAnswerWord } from '../../shared/doneTests.js';
 import type { DoneTestAsk, DoneTestParse, DoneTestRefusal, TargetFacts, TargetRunFacts } from '../src/coord/doneTests.js';
 import type { SuiteCase } from './sim/mutate.js';
@@ -469,6 +470,320 @@ export function doneTestVerdictCases(m: Pick<DoneTestDeciders, 'doneTestVerdict'
         }
       }
       expect(n).toBeGreaterThan(0);
+    },
+  };
+}
+
+// ── requestAnswer (done tests B, Task B1; plan §6): one predicate of a request over its linked rows ────────────────────────
+
+type RequestAnswerFacts = import('../src/coord/doneTests.js').RequestAnswerFacts;
+type ReqMod = { id: number; pr: number | null; mergedAt: number | null };
+
+const RUN_PREDICATES: readonly DonePredicate[] = ['run-closed', 'pr-merged', 'review-passed'];
+const EVERY_PREDICATE: readonly DonePredicate[] = ['run-closed', 'pr-merged', 'goals-modified', 'review-passed', 'operator-confirms'];
+
+/** One answer of a kind, with fixed neutral words; a slot number tags the words so a sweep can tell which answer came back. */
+const slotAnswer = (kind: TargetAnswerWord, slot?: number): TargetAnswer => {
+  const t = slot === undefined ? '' : `-s${slot}`;
+  switch (kind) {
+    case 'passed': return { kind, evidence: `pr-7${t}` };
+    case 'ended': return { kind, evidence: `pr-8-not-merged${t}` };
+    case 'pending': return { kind, evidence: `run-4-working${t}` };
+    case 'unmeasured': return { kind, why: `SqliteError${t}` };
+    case 'unmeasurable': return { kind, why: `no-close-record${t}` };
+  }
+};
+const wordOf = (a: TargetAnswer): string => ('evidence' in a ? a.evidence : a.why);
+
+/** Every list of 0 to 3 answer words drawn from the five kinds: 1 + 5 + 25 + 125 lists. */
+const kindLists = (): TargetAnswerWord[][] => {
+  const out: TargetAnswerWord[][] = [[]];
+  let layer: TargetAnswerWord[][] = [[]];
+  for (let k = 1; k <= 3; k++) {
+    layer = layer.flatMap((c) => ANSWER_WORDS.map((w) => [...c, w]));
+    out.push(...layer);
+  }
+  return out;
+};
+
+/** The independent oracle for a run predicate: the plan's rule 5, sub-rules a to g, first match. */
+function oracleRunAnswer(predicate: DonePredicate, answers: readonly TargetAnswer[]): TargetAnswer {
+  const first = (k: TargetAnswerWord): TargetAnswer | undefined => answers.find((a) => a.kind === k);
+  const unmeasured = first('unmeasured');
+  if (unmeasured !== undefined) return unmeasured;
+  if (answers.length === 0) return { kind: 'pending', evidence: 'no-linked-run' };
+  const passed = first('passed');
+  const pendings = answers.filter((a) => a.kind === 'pending');
+  if (predicate === 'pr-merged' && passed !== undefined) return passed;
+  if (passed !== undefined && pendings.length === 0) return passed;
+  const endeds = answers.filter((a) => a.kind === 'ended');
+  if (pendings.length > 0) return { kind: 'pending', evidence: [...pendings, ...endeds].map(wordOf).join(',') };
+  const unmeasurable = first('unmeasurable');
+  if (unmeasurable !== undefined) return unmeasurable;
+  return { kind: 'pending', evidence: endeds.map(wordOf).join(',') };
+}
+
+/** The independent oracle for goals-modified over its modifications (rule 4). */
+function oracleModifications(mods: readonly ReqMod[]): TargetAnswer {
+  const hit = mods.find((x) => x.pr === null || x.mergedAt !== null);
+  if (hit !== undefined) return { kind: 'passed', evidence: `modification-${hit.id}` };
+  return { kind: 'pending', evidence: mods.length === 0 ? 'no-modification' : mods.map((x) => `modification-${x.id}-unmerged`).join(',') };
+}
+
+export function requestAnswerCases(m: Pick<DoneTestDeciders, 'requestAnswer'>): Record<string, SuiteCase> {
+  const ra = (p: DonePredicate, f: RequestAnswerFacts): TargetAnswer => m.requestAnswer(p, f);
+  const runs = (...answers: TargetAnswer[]): RequestAnswerFacts => ({ kind: 'runs', answers });
+  const mods = (...list: ReqMod[]): RequestAnswerFacts => ({ kind: 'modifications', mods: list });
+  const passed = (e: string): TargetAnswer => ({ kind: 'passed', evidence: e });
+  const ended = (e: string): TargetAnswer => ({ kind: 'ended', evidence: e });
+  const pending = (e: string): TargetAnswer => ({ kind: 'pending', evidence: e });
+  const unmeasured = (w: string): TargetAnswer => ({ kind: 'unmeasured', why: w });
+  const unmeasurable = (w: string): TargetAnswer => ({ kind: 'unmeasurable', why: w });
+  const threw: RequestAnswerFacts = { kind: 'threw', why: 'SqliteError' };
+  const noOwner: RequestAnswerFacts = { kind: 'no-owner' };
+  /** The sweep's lists, each answer tagged by its slot when `tag`. */
+  const answerLists = (tag: boolean): TargetAnswer[][] => kindLists().map((ws) => ws.map((w, i) => slotAnswer(w, tag ? i : undefined)));
+  return {
+    'rule 1: operator-confirms is unmeasurable no-linked-item, whatever the facts': () => {
+      const want = unmeasurable('no-linked-item');
+      const every = [threw, noOwner, runs(), runs(passed('pr-7')), runs(unmeasured('x')), mods(),
+        mods({ id: 1, pr: null, mergedAt: null })];
+      for (const f of every) {
+        expect(ra('operator-confirms', f)).toEqual(want);
+      }
+    },
+    'rule 2: a read that threw is unmeasured with its word, for every other predicate': () => {
+      for (const p of EVERY_PREDICATE) {
+        if (p !== 'operator-confirms') expect(ra(p, { kind: 'threw', why: 'SqliteError' })).toEqual(unmeasured('SqliteError'));
+      }
+      expect(ra('run-closed', { kind: 'threw', why: 'thrown' })).toEqual(unmeasured('thrown'));
+    },
+    'rule 3: no owner is pending no-owner, for every other predicate': () => {
+      for (const p of EVERY_PREDICATE) if (p !== 'operator-confirms') expect(ra(p, noOwner)).toEqual(pending('no-owner'));
+    },
+    'rule 4: goals-modified with facts that are not modifications is unmeasurable facts-mismatch': () => {
+      expect(ra('goals-modified', runs())).toEqual(unmeasurable('facts-mismatch'));
+      expect(ra('goals-modified', runs(passed('pr-7')))).toEqual(unmeasurable('facts-mismatch'));
+    },
+    'rule 4: no modification at all is pending no-modification': () => {
+      expect(ra('goals-modified', mods())).toEqual(pending('no-modification'));
+    },
+    'rule 4: a modification that names no PR counts at once': () => {
+      expect(ra('goals-modified', mods({ id: 3, pr: null, mergedAt: null }))).toEqual(passed('modification-3'));
+    },
+    'rule 4: a modification naming a PR counts once mergedAt is set, and not before': () => {
+      expect(ra('goals-modified', mods({ id: 5, pr: 41, mergedAt: null }))).toEqual(pending('modification-5-unmerged'));
+      expect(ra('goals-modified', mods({ id: 5, pr: 41, mergedAt: 500 }))).toEqual(passed('modification-5'));
+    },
+    'rule 4: several unmerged modifications are pending with every one named, joined by a comma, in list order': () => {
+      expect(ra('goals-modified', mods({ id: 5, pr: 41, mergedAt: null }, { id: 2, pr: 42, mergedAt: null })))
+        .toEqual(pending('modification-5-unmerged,modification-2-unmerged'));
+    },
+    'rule 4: the first counting modification in list order names the evidence, not the lowest id': () => {
+      const third = { id: 4, pr: null, mergedAt: null };
+      expect(ra('goals-modified', mods({ id: 9, pr: 41, mergedAt: null }, { id: 8, pr: 42, mergedAt: 7 }, third)))
+        .toEqual(passed('modification-8'));
+      expect(ra('goals-modified', mods({ id: 9, pr: null, mergedAt: null }, { id: 8, pr: 42, mergedAt: 7 })))
+        .toEqual(passed('modification-9'));
+    },
+    'rule 4: a PR-less modification with a merge time counts too': () => {
+      expect(ra('goals-modified', mods({ id: 6, pr: null, mergedAt: 9 }))).toEqual(passed('modification-6'));
+    },
+    'rule 5: a run predicate with facts that are not runs is unmeasurable facts-mismatch': () => {
+      for (const p of RUN_PREDICATES) {
+        expect(ra(p, mods())).toEqual(unmeasurable('facts-mismatch'));
+        expect(ra(p, mods({ id: 1, pr: null, mergedAt: null }))).toEqual(unmeasurable('facts-mismatch'));
+      }
+    },
+    'rule 5a: the first unmeasured answer is returned as it is, even beside a passed one': () => {
+      for (const p of RUN_PREDICATES) {
+        expect(ra(p, runs(unmeasured('a'), unmeasured('b')))).toEqual(unmeasured('a'));
+        expect(ra(p, runs(passed('pr-7'), unmeasured('SqliteError'), pending('run-4-working')))).toEqual(unmeasured('SqliteError'));
+        expect(ra(p, runs(pending('run-4-working'), unmeasurable('x'), unmeasured('b'), unmeasured('c')))).toEqual(unmeasured('b'));
+      }
+    },
+    'rule 5b: no linked run is pending no-linked-run': () => {
+      for (const p of RUN_PREDICATES) expect(ra(p, runs())).toEqual(pending('no-linked-run'));
+    },
+    'rule 5c: pr-merged with any passed answer is the first passed answer, even with open runs': () => {
+      expect(ra('pr-merged', runs(pending('run-4-working'), passed('pr-9'), passed('pr-7')))).toEqual(passed('pr-9'));
+      expect(ra('pr-merged', runs(ended('pr-8-not-merged'), unmeasurable('no-close-record'), passed('pr-7')))).toEqual(passed('pr-7'));
+      expect(ra('pr-merged', runs(passed('pr-7'), pending('run-5-planned')))).toEqual(passed('pr-7'));
+    },
+    'rule 5c does not apply to the other run predicates: an open run holds them pending': () => {
+      for (const p of ['run-closed', 'review-passed'] as const) {
+        expect(ra(p, runs(pending('run-4-working'), passed('pr-7')))).toEqual(pending('run-4-working'));
+        expect(ra(p, runs(passed('pr-7'), pending('run-5-planned')))).toEqual(pending('run-5-planned'));
+      }
+    },
+    'rule 5d: a passed answer and no pending one is the first passed answer, ended and unmeasurable beside it': () => {
+      for (const p of RUN_PREDICATES) {
+        expect(ra(p, runs(passed('pr-9'), passed('pr-7')))).toEqual(passed('pr-9'));
+        expect(ra(p, runs(ended('pr-8-not-merged'), passed('pr-7')))).toEqual(passed('pr-7'));
+        expect(ra(p, runs(unmeasurable('no-close-record'), passed('pr-7'), ended('pr-8-not-merged')))).toEqual(passed('pr-7'));
+      }
+    },
+    'rule 5e: a pending answer is pending, with the pending words then the ended words, joined by a comma': () => {
+      for (const p of RUN_PREDICATES) {
+        expect(ra(p, runs(pending('run-4-working')))).toEqual(pending('run-4-working'));
+        expect(ra(p, runs(ended('pr-8-not-merged'), pending('run-4-working'), pending('run-5-planned'))))
+          .toEqual(pending('run-4-working,run-5-planned,pr-8-not-merged'));
+        expect(ra(p, runs(ended('abandon'), pending('run-4-working'), ended('failed'))))
+          .toEqual(pending('run-4-working,abandon,failed'));
+        expect(ra(p, runs(unmeasurable('no-close-record'), pending('run-4-working')))).toEqual(pending('run-4-working'));
+      }
+    },
+    'rule 5e: the words of a passed answer and an unmeasurable one are left out of the evidence': () => {
+      expect(ra('run-closed', runs(passed('pr-7'), unmeasurable('x'), pending('run-4-working'), ended('pr-8-not-merged'))))
+        .toEqual(pending('run-4-working,pr-8-not-merged'));
+    },
+    'rule 5f: an unmeasurable answer with no passed or pending one is the first unmeasurable answer': () => {
+      for (const p of RUN_PREDICATES) {
+        expect(ra(p, runs(unmeasurable('no-close-record')))).toEqual(unmeasurable('no-close-record'));
+        expect(ra(p, runs(unmeasurable('a'), unmeasurable('b')))).toEqual(unmeasurable('a'));
+        expect(ra(p, runs(ended('pr-8-not-merged'), unmeasurable('b')))).toEqual(unmeasurable('b'));
+      }
+    },
+    'rule 5g: all ended is pending, with the ended words joined by a comma': () => {
+      for (const p of RUN_PREDICATES) {
+        expect(ra(p, runs(ended('pr-8-not-merged')))).toEqual(pending('pr-8-not-merged'));
+        expect(ra(p, runs(ended('abandon'), ended('pr-8-not-merged')))).toEqual(pending('abandon,pr-8-not-merged'));
+      }
+    },
+    'first match: operator-confirms beats every other fact, even a throw or no owner': () => {
+      expect(ra('operator-confirms', threw)).toEqual(unmeasurable('no-linked-item'));
+      expect(ra('operator-confirms', noOwner)).toEqual(unmeasurable('no-linked-item'));
+    },
+    'first match: a throw beats a facts mismatch, and no owner beats it too': () => {
+      expect(ra('goals-modified', threw)).toEqual(unmeasured('SqliteError'));
+      expect(ra('run-closed', threw)).toEqual(unmeasured('SqliteError'));
+      expect(ra('goals-modified', noOwner)).toEqual(pending('no-owner'));
+      expect(ra('pr-merged', noOwner)).toEqual(pending('no-owner'));
+    },
+    'first match: unmeasured (5a) beats the empty list, passed (5c, 5d), pending and unmeasurable': () => {
+      expect(ra('pr-merged', runs(passed('pr-7'), unmeasured('SqliteError')))).toEqual(unmeasured('SqliteError'));
+      expect(ra('run-closed', runs(unmeasurable('x'), unmeasured('SqliteError')))).toEqual(unmeasured('SqliteError'));
+    },
+    'first match: passed (5d) beats unmeasurable (5f), and pending (5e) beats unmeasurable (5f) and passed': () => {
+      expect(ra('run-closed', runs(unmeasurable('x'), passed('pr-7')))).toEqual(passed('pr-7'));
+      expect(ra('run-closed', runs(unmeasurable('x'), pending('run-4-working')))).toEqual(pending('run-4-working'));
+      expect(ra('review-passed', runs(passed('pr-7'), pending('run-4-working')))).toEqual(pending('run-4-working'));
+    },
+    'the sweep: each run predicate over every list of 0 to 3 answers of the five kinds, against the oracle': () => {
+      let n = 0;
+      for (const tag of [false, true]) {
+        for (const p of RUN_PREDICATES) {
+          for (const list of answerLists(tag)) {
+            expect(ra(p, runs(...list)), `${p}: ${list.map(word).join(' | ')}`).toEqual(oracleRunAnswer(p, list));
+            n++;
+          }
+        }
+      }
+      expect(n).toBe(2 * 3 * (1 + 5 + 25 + 125));
+    },
+    'the sweep: goals-modified over every list of 0 to 3 modifications of four shapes, against the oracle': () => {
+      const shapes = [{ pr: null, mergedAt: null }, { pr: null, mergedAt: 5 }, { pr: 41, mergedAt: null }, { pr: 41, mergedAt: 500 }];
+      let lists: ReqMod[][] = [[]];
+      let layer: ReqMod[][] = [[]];
+      for (let k = 1; k <= 3; k++) {
+        layer = layer.flatMap((c) => shapes.map((s) => [...c, { id: 10 + c.length, ...s }]));
+        lists = [...lists, ...layer];
+      }
+      for (const list of lists) expect(ra('goals-modified', mods(...list)), JSON.stringify(list)).toEqual(oracleModifications(list));
+      expect(lists.length).toBe(1 + 4 + 16 + 64);
+    },
+    'the sweep: operator-confirms, a throw and no owner over every predicate and list answer as their rule': () => {
+      for (const list of answerLists(true)) {
+        expect(ra('operator-confirms', runs(...list))).toEqual(unmeasurable('no-linked-item'));
+        for (const p of RUN_PREDICATES) {
+          expect(ra(p, threw)).toEqual(unmeasured('SqliteError'));
+          expect(ra(p, noOwner)).toEqual(pending('no-owner'));
+        }
+      }
+    },
+    'the property: turning any one answer into unmeasured never yields passed, and no answer is ever ended': () => {
+      let turnedCount = 0;
+      for (const p of RUN_PREDICATES) {
+        for (const list of answerLists(true)) {
+          expect(ra(p, runs(...list)).kind, `${p}: ${list.map(word).join(' | ')}`).not.toBe('ended');
+          for (let i = 0; i < list.length; i++) {
+            const turned = list.map((a, j): TargetAnswer => (j === i ? unmeasured('turned') : a));
+            const got = ra(p, runs(...turned));
+            expect(got.kind, `${p}: ${turned.map(word).join(' | ')}`).not.toBe('passed');
+            expect(got.kind, `${p}: ${turned.map(word).join(' | ')}`).not.toBe('ended');
+            expect(got.kind, `${p}: ${turned.map(word).join(' | ')}`).toBe('unmeasured');
+            turnedCount++;
+          }
+        }
+      }
+      expect(turnedCount).toBe(3 * (1 * 5 + 2 * 25 + 3 * 125));
+    },
+  };
+}
+
+// ── laneMoveOf (done tests B, Task B3; plan §8): the lane's move on a verdict ───────────────────────────────────────────────
+
+type LaneMove = 'close' | 'close-unverified' | null;
+const VERDICTS: readonly DoneVerdict[] = ['close', 'close-unverified', 'hold', 'none'];
+
+/** The independent oracle, written from the plan's rule alone: `close` moves an in-progress or done-unverified request;
+ *  `close-unverified` moves an in-progress one only (a done-unverified request can only close); anything else is no move. */
+function oracleLaneMove(state: string, verdict: DoneVerdict): LaneMove {
+  if (verdict === 'close') return state === 'in-progress' || state === 'done-unverified' ? 'close' : null;
+  if (verdict === 'close-unverified') return state === 'in-progress' ? 'close-unverified' : null;
+  return null;
+}
+
+export function laneMoveOfCases(m: Pick<DoneTestDeciders, 'laneMoveOf'>): Record<string, SuiteCase> {
+  return {
+    'a close verdict closes an in-progress request': () => {
+      expect(m.laneMoveOf('in-progress', 'close')).toBe('close');
+    },
+    'a close verdict closes a done-unverified request': () => {
+      expect(m.laneMoveOf('done-unverified', 'close')).toBe('close');
+    },
+    'a close-unverified verdict closes an in-progress request unverified': () => {
+      expect(m.laneMoveOf('in-progress', 'close-unverified')).toBe('close-unverified');
+    },
+    'a close-unverified verdict moves a done-unverified request nowhere: it can only close': () => {
+      expect(m.laneMoveOf('done-unverified', 'close-unverified')).toBeNull();
+    },
+    'a hold or a none verdict moves no request, in either open state': () => {
+      for (const s of ['in-progress', 'done-unverified']) {
+        expect(m.laneMoveOf(s, 'hold')).toBeNull();
+        expect(m.laneMoveOf(s, 'none')).toBeNull();
+      }
+    },
+    'every other request state moves nowhere, whatever the verdict': () => {
+      for (const s of ['received', 'routed', 'blocked', 'declined', 'needs-you', 'done', 'failed', 'dropped']) {
+        for (const v of VERDICTS) expect(m.laneMoveOf(s, v), `${s} @${v}`).toBeNull();
+      }
+    },
+    'an unknown state word moves nowhere, whatever the verdict': () => {
+      for (const s of ['gone', '', 'bogus', 'In-Progress', 'DONE-UNVERIFIED', 'in-progress ', 'done-unverified\n']) {
+        for (const v of VERDICTS) expect(m.laneMoveOf(s, v), `${JSON.stringify(s)} @${v}`).toBeNull();
+      }
+    },
+    'the sweep: every request state and an unknown one, over the four verdicts, against the oracle': () => {
+      let n = 0;
+      for (const s of [...REQUEST_STATES, 'gone']) {
+        for (const v of VERDICTS) {
+          expect(m.laneMoveOf(s, v), `${s} @${v}`).toBe(oracleLaneMove(s, v));
+          n++;
+        }
+      }
+      expect(n).toBe(11 * 4);
+    },
+    'the property: no verdict but close or close-unverified ever moves a request, and only from an open state': () => {
+      for (const s of [...REQUEST_STATES, 'gone']) {
+        for (const v of VERDICTS) {
+          const got = m.laneMoveOf(s, v);
+          if (got === null) continue;
+          expect(['close', 'close-unverified']).toContain(v);
+          expect(['in-progress', 'done-unverified']).toContain(s);
+          expect(got).toBe(v);
+        }
+      }
     },
   };
 }

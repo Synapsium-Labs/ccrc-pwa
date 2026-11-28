@@ -81,11 +81,12 @@ export function parentMove(p: ParentFacts): ParentMove | null {
 
 // -------------------------------------------------------------------------------------------------------------- a dependency
 
-/** What `dependsOn` names, as the reader read it: the request's state, the programme's stored state with whether its plan is
- *  still live and how many runs it has open, or a read that failed. */
+/** What `dependsOn` names, as the reader read it: the request's state, the programme's stored state with whether it is still
+ *  live (not ended) and how many runs it has open, no such row, or a read that failed. Absent and unreadable stay two words. */
 export type DependencyTarget =
   | { readonly kind: 'request'; readonly state: RequestState }
   | { readonly kind: 'programme'; readonly state: string; readonly live: boolean; readonly openRuns: number }
+  | { readonly kind: 'absent' }
   | { readonly kind: 'unreadable' };
 export type DependencyMove =
   | { readonly move: 'unblock'; readonly reason: null }
@@ -98,12 +99,13 @@ const UNBLOCK: DependencyMove = { move: 'unblock', reason: null };
 const dependsOnKind = (v: string): 'request' | 'programme' | null =>
   /^request:./.test(v) ? 'request' : /^programme:./.test(v) ? 'programme' : null;
 
-/** Table 6, first match, for a request in `blocked`. A failed read moves nothing (the next pass measures again), and a target
+/** Table 6, first match, for a request in `blocked`. A failed read moves nothing (the next pass measures again), nor does a
+ *  target with no row (a request or programme that does not exist: the follow-up notices a request that stops moving), and a target
  *  whose kind is not the one `dependsOn` names moves nothing (slug `dependency-kind-must-match`). "Programme done" is the durable
  *  end, its plan ended with no open run, never the state column alone (F9): any open run, or a live plan, holds. */
 export function dependencyMove(d: { readonly dependsOn: string; readonly target: DependencyTarget }): DependencyMove | null {
   const t = d.target;
-  if (t.kind === 'unreadable') return null;
+  if (t.kind === 'unreadable' || t.kind === 'absent') return null;
   if (dependsOnKind(d.dependsOn) !== t.kind) return null;
   if (t.kind === 'request') {
     if (t.state === 'done') return UNBLOCK;
