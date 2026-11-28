@@ -463,6 +463,8 @@ describe('the sweep: skeleton, store open and refusals, and the shim', () => {
     expect(byCase).toEqual({
       'overlord-chat-earlier.test.ts': 1,
       'overlord-read-context.test.ts': 5,
+      'overlord-read-scope.test.ts': 1,
+      'overlord-read.test.ts': 17,
     });
   });
 });

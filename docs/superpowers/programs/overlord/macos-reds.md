@@ -24,7 +24,7 @@ Read from every red job's log of run 46102328247 (the job, the case, the whole f
 | `server/test/ccrc-api.test.ts` | 2 | The client checked a history argument with `iconv -f UTF-8 -t UTF-16LE`; the Mac's iconv converted a code point past U+10FFFF and the old five-byte form without complaint, so the client sent them there and refused them on Linux. | product (`ccd/ccrc-api`) |
 | `server/test/overlord-read-context.test.ts` | 6 | The history CLI answers exit 9, no store on this box, on darwin before any read (history spec 2026-10-05 section 8.3's table; section 9.5 "macOS installs no sweep ... the CLI answers exit 9"; ruling Q10; O24 "CLI tests skip on darwin except the Darwin row"). Five cases need a store; the sixth pinned `darwin: false` for the reach measure. | test |
 | `server/test/overlord-read-scope.test.ts` | 1 | The same exit 9, where a scope refusal word was expected. | test |
-| `server/test/overlord-read.test.ts` | 8 | The Overlord's read answers `store-refused` `no-store` on darwin, by the same table. | test |
+| `server/test/overlord-read.test.ts` | 8 | The Overlord's read answers `store-refused` `no-store` on darwin, by the same table. #3690 (on `main` since this piece began) added a "touched" block whose nine fixture-store cases meet the same answer; its two cases that read no store run on a Mac. | test |
 | `server/test/overlord-chat-earlier.test.ts` | 1 | The same `no-store` answer, where rows were expected. | test |
 | `server/test/testbox-admin-user-writes.test.ts` | 15 | The cases run the test box's own programs (`ccd/testbox-user-write`: "the box programs the verb sends over its one way to the box") on this host: `mv -T`, `stat -c`, `setpriv`, `/proc` are GNU or Linux. The verb is Linux only ("LINUX ONLY. On macOS every sub but status answers unsupported-os", `ccd/ccrc-testbox-admin`), and the box's preflight needs systemd, nftables and XFS (connect spec 2026-11-07 section 2.4). | test |
 | `server/test/testbox-admin-connect-retry.test.ts` | 1 | The service token writer `TBA_TOKEN_PUT_SH` is a test box program (the same header; the verb sends it through `_tba_cx_out`), run here: `mv -T`. | test |
@@ -63,12 +63,16 @@ Read from every red job's log of run 46102328247 (the job, the case, the whole f
 |---|---|---|
 | `overlord-read-context.test.ts` | 5 cases | `history-store` |
 | `overlord-chat-earlier.test.ts` | 1 case | `history-store` |
+| `overlord-read.test.ts` | 17 cases (the 8 red rows, and 9 of #3690's touched block) | `history-store` |
+| `overlord-read-scope.test.ts` | 1 case | `history-store` |
 | `testbox-admin-acts.test.ts` | 11 calls (17 cases with two `.each` of four) | `test-box` |
 | `testbox-admin-user-writes.test.ts` | 15 calls (18 cases with one `.each` of four) | `test-box` |
 | `testbox-admin-connect-retry.test.ts` | 1 case | `test-box` |
 | `testbox-admin-key-rotate.test.ts` | 12 cases and 1 block of 5 | `test-box` |
 
-The read runner's own suite and the scope suite take theirs once their holder's pull request (#3690) merges.
+In all, 24 cases skip on a Mac for `history-store` and 40 calls for `test-box`. The read runner's suite and the scope
+suite were held by #3690's run; this branch merged `main` once after #3690 landed (the coordinator's licence, not a
+conflict) and then took both, #3690's new cases included.
 
 ## Guards and their mutants
 
