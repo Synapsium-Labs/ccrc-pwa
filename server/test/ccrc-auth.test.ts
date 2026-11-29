@@ -1364,7 +1364,10 @@ describe('ccrc auth: the install takes a link at the unit\'s path away, and refu
     const h = home('ccrc-auth-own-file blank ');
     mkdirSync(dest(h));
     const { out } = install(h);
-    const quoted = dest(h).replace(/ /g, '\\ ');
+    const q = spawnSyncGroup(BASH, ['-c', 'printf %q "$1"', '_', dest(h)], { encoding: 'utf8', timeout: 10_000 });
+    expect(q.status, q.stderr).toBe(0);
+    const quoted = q.stdout;
+    expect(quoted).toContain('\\ ');
     expect(out).toContain(`${dest(h)} is not a regular file (ls -ld ${quoted}), and ccrc installs a file of its own there`);
     const ls = spawnSyncGroup(BASH, ['-c', `ls -ld ${quoted}`], { encoding: 'utf8', timeout: 10_000 });
     expect(ls.status, ls.stderr).toBe(0);
