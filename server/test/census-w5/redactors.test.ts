@@ -121,10 +121,13 @@ describe('inlineUserinfoStrips: userinfo strips outside a counted function, in b
     expect(inlineUserinfoStrips(edited).map((s) => s.name)).toEqual(['ccd/sibling#fx_redact']);
   });
 
-  it('REAL: 0, may only shrink: doctor\'s release base shows its origin through _upd_url_origin, no inline strip (D-7918)', () => {
+  // Kit W1 A6: ONE recorded site, `ccd/ccd#_kit_marketplaces`, legitimately different (a security boundary: the census line
+  // leaves ccd over the agent link, so a marketplace location loses its userinfo, query and fragment where it is read, and the
+  // kit store needs the path, which `_upd_url_origin`'s origin-only answer drops). Doctor's release base stays at no inline strip (D-7918).
+  it('REAL: 1, may only shrink: doctor\'s release base shows its origin through _upd_url_origin (D-7918); the one site left is the kit census\'s marketplace location (Kit W1 A6)', () => {
     const sites = inlineUserinfoStrips();
     show('inlineUserinfoStrips', sites);
-    expect(sites.map((s) => s.name)).toEqual([]);
+    expect(sites.map((s) => s.name)).toEqual(['ccd/ccd#_kit_marketplaces']);
   });
 });
 

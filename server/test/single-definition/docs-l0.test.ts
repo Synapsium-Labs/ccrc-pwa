@@ -468,8 +468,12 @@ describe('logLineRedactors() equals [ccd/ccrc#_upd_redact], may only shrink (C5i
     expect(c5iLogLineRedactors().map((s) => s.name)).toEqual(['ccd/ccrc#_upd_redact']);
   });
 
-  it('inlineUserinfoStrips() is empty: doctor\'s release-base row goes through _upd_url_origin (D-7918)', () => {
-    expect(c5iInlineUserinfoStrips().map((s) => s.name)).toEqual([]);
+  // Kit W1 A6 adds ONE site, `ccd/ccd#_kit_marketplaces`, and it is legitimately different (a security boundary): the census
+  // verb's line leaves ccd over the agent link, so a marketplace location loses its userinfo, query and fragment where it is
+  // read. `_upd_url_origin` is no stand-in: it keeps the origin only and refuses (rc 1) what it cannot show, where the kit
+  // store needs the path of a source's location, and `ccd/ccrc` is another program that `ccd/ccd` does not source.
+  it('inlineUserinfoStrips() is [ccd/ccd#_kit_marketplaces]: doctor\'s release-base row goes through _upd_url_origin (D-7918), and the kit census strips its own marketplace locations where they are read (Kit W1 A6)', () => {
+    expect(c5iInlineUserinfoStrips().map((s) => s.name)).toEqual(['ccd/ccd#_kit_marketplaces']);
   });
 });
 

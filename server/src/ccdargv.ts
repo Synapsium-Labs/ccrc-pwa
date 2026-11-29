@@ -1091,6 +1091,11 @@ export const CCD_ARGV = {
                               ? ['--section', read.section, '--path', read.path, '--pin', read.pin]
                               : ['--section', read.section, '--path', read.path, '--pin', read.pin,
                                  '--snapshot', read.snapshot, '--offset', String(read.offset), '--length', String(read.length)])]),
+
+  /** The census of the rostered account homes (Kit W1 A6, context C12): one JSON line of names only, the `CensusLine` of
+   *  `shared/kit.ts`, under the grant `['kit-homes','--all']` (enrolled in `REQUIRED_VERB_FLAG` on `--all`, as `docs-index`
+   *  is), behind `KIT_HOMES_CAP`. Read-only: ccd opens home files and writes nothing. */
+  kitHomes: () => argv(['kit-homes', '--all']),
 } as const;
 
 /** The four reads `CCD_ARGV.docsFolderRead` writes, discriminated by `op` (the argv's own `--op` word). */
@@ -1426,6 +1431,11 @@ export const DOCS_RANGE_CAP = 'docs-range-v1';
  *  docs gate's tri-state. */
 export const DOCS_FOLDERS_CAP = 'docs-folders-v1';
 
+/** The `ccd caps` token that says this box's ccd has `kit-homes` at exactly the argv `kitHomes` builds (Kit W1 A6).
+ *  Spelled ONCE in `server/src`; ccd's `echo kit-homes-v1` and `ccdCapTokens.ts` are the other two spellings. Read through
+ *  `ccdCan`'s `kitHomes` row (refuses on no evidence). */
+export const KIT_HOMES_CAP = 'kit-homes-v1';
+
 /** The `ccd caps` token that says this box has the child temp-root collector (child reclamation spec 2026-09-22 §5.10,
  *  §8's wave 7): `ws-audit --collect`, `ws-collect`, the `collect` journal act and the quarantine record — one ccd
  *  inode. Spelled ONCE in `server/src`; ccd's `echo collect-v1` and `ccd-archive.test.ts`'s `KNOWN_CAPABILITY_TOKENS`
@@ -1693,6 +1703,7 @@ export const CCD_CAN = {
   docsShowRange: capRow(DOCS_RANGE_CAP),
   docsFolderList: capRow(DOCS_FOLDERS_CAP), docsFolderAdd: capRow(DOCS_FOLDERS_CAP), docsFolderRemove: capRow(DOCS_FOLDERS_CAP),
   docsFolderRead: capRow(DOCS_FOLDERS_CAP),
+  kitHomes: capRow(KIT_HOMES_CAP),
 } as const satisfies Record<keyof typeof CCD_ARGV, CanRow>;
 
 /** A `CCD_ARGV` row name: what `ccdCan` is asked about. */

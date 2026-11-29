@@ -175,4 +175,6 @@ export const CCD_ARGV_SAMPLES: Record<keyof typeof CCD_ARGV, unknown[]> = {
   // X2 P2.2: one builder, four argv shapes, its own grant `['docs-folder-read','--label']`. The sample is the tree;
   // `whitelist-subset.test.ts` pins the other three shapes token for token.
   docsFolderRead: ['notes', { op: 'tree' }],
+  // Kit W1 A6: the census of the account homes takes no argument.
+  kitHomes: [],
 };

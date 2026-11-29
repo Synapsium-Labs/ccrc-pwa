@@ -9561,6 +9561,7 @@ EOF
   echo docs-show-range; echo docs-range-v1   # native Docs parity X2 P1.2 (spec 2026-11-18 section 4.3): one file read by range, a snapshot prepare then frames; the verb, and the token that says it takes exactly these four argv shapes; the server sends it only behind the token
   echo docs-folder; echo docs-folders-v1   # native Docs parity X2 P2.1 (spec 2026-11-18 section 4.1): the outside-folder registry verb, and the token that says this ccd takes its three shapes (--list, --add --path, --remove) and `docs-folder-read`, which P2.2 adds beside it; the server sends either only behind the token
   echo docs-folder-read   # native Docs parity X2 P2.2 (spec 2026-11-18 section 4.1 "Reading"): the read verb of a registered outside folder, its four ops (tree, show, prepare, range); the token above covers it
+  echo kit-homes; echo kit-homes-v1   # Kit W1 A6: the read-only census of the account homes (`ccd kit-homes --all`, one JSON line of names only), and the token that says this ccd takes exactly that argv; the server sends it only behind the token
   # ws-title-v1 / ws-wrapper-v1 — this ccd takes `--title <text>` and `--wrapper <lane>` on `ws-add` (named workspaces S1,
   # design 2026-10-20 §4.1). Two tokens, because the two flags are separable: the server sends each only behind its own
   # word, and PLACES IT BEFORE THE PROJECT. An older ccd binds an unknown `--` token as a positional (D-6164): leading,
@@ -45544,6 +45545,152 @@ cmd_docs_folder_read() {   # --label L --op (tree | show --section S --path X --
   _docs_folder_py docs-folder-read "$@"
 }
 
+cmd_kit_homes() {   # --all
+  # The read-only census of the rostered account homes (Kit W1 A6, context C12): what each home installs and enables, as
+  # names only, in ONE JSON line, the `CensusLine` of `shared/kit.ts`. The server composes it through the agent to seed the
+  # kit store and to measure drift. It opens home files read-only: it writes nothing, takes no lock, never names the secret
+  # directory, and never prints a command, an argument, an environment or a URL's userinfo, query or fragment. A hook is its
+  # event and the first 12 hex of the sha256 of its command string; ccd does not decide whose it is (the server compares).
+  # Walks the roster as `_docs_folder_py` does. A part that is not there is `absent`, one that cannot be read `unreadable`,
+  # one that read but is not the expected shape `malformed`; none stops another part or another home.
+  [[ $# -eq 1 && "${1-}" == --all ]] || die "usage: ccd kit-homes --all"
+  command -v jq >/dev/null 2>&1 || die "kit-homes: jq is not installed"
+  local acct dir homes=()
+  for acct in "${CCRC_ACCOUNTS[@]}"; do
+    dir=$(_ccrc_cfg_dir "$acct")
+    homes+=("$(_kit_home "$acct" "$dir")")
+  done
+  printf '%s\n' ${homes[@]+"${homes[@]}"} | jq -sc '{v: 1, verb: "kit-homes", ok: true, homes: .}'
+}
+
+_kit_present() {   # path -> rc 0 there, 1 absent, 2 unmeasured (its parent cannot be searched: absent is not a guess)
+  [[ -e "$1" || -L "$1" ]] && return 0
+  [[ -d "${1%/*}" && ! -x "${1%/*}" ]] && return 2
+  return 1
+}
+
+_kit_json() {   # file default-json jq-program -> _KIT_ST (read|absent|unreadable|malformed) and _KIT_V (the program's one value, else the default)
+  local f="$1"; _KIT_V="$2"
+  _kit_present "$f"
+  case $? in 1) _KIT_ST=absent; return 0 ;; 2) _KIT_ST=unreadable; return 0 ;; esac
+  if [[ ! -f "$f" ]] || ! { : < "$f"; } 2>/dev/null; then _KIT_ST=unreadable; return 0; fi
+  local out
+  if out=$(jq -c "$3" < "$f" 2>/dev/null) && [[ -n "$out" ]]; then _KIT_ST="read"; _KIT_V="$out"; else _KIT_ST=malformed; fi
+}
+
+_kit_names() {   # dir dirs|mds -> _KIT_ST and _KIT_V (the sorted names of its sub-directories, or the stems of its `*.md` files)
+  local d="$1" e names=()
+  _KIT_V='[]'
+  _kit_present "$d"
+  case $? in 1) _KIT_ST=absent; return 0 ;; 2) _KIT_ST=unreadable; return 0 ;; esac
+  [[ -d "$d" ]] || { _KIT_ST=malformed; return 0; }
+  [[ -r "$d" && -x "$d" ]] || { _KIT_ST=unreadable; return 0; }
+  for e in "$d"/*; do
+    [[ -e "$e" ]] || continue
+    if [[ "$2" == dirs ]]; then [[ -d "$e" ]] && names+=("${e##*/}")
+    else [[ -f "$e" && "$e" == *.md ]] && names+=("$(basename "$e" .md)"); fi
+  done
+  _KIT_ST="read"
+  _KIT_V=$(printf '%s\n' ${names[@]+"${names[@]}"} | jq -Rsc 'split("\n") | map(select(length != 0)) | sort')
+}
+
+_kit_settings() {   # file -> _KIT_ST and _KIT_V = {enabled: {key: bool}, hooks: [{event, fingerprint}]}
+  local line fp hooks=()
+  # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
+  _kit_json "$1" '{"enabled":{},"hooks":[]}' '
+    if type == "object" then {
+      enabled: ((.enabledPlugins // {}) | if type == "object" then with_entries(select(.value | type == "boolean")) else error("shape") end),
+      hooks: [ (.hooks // {}) | (if type == "object" then to_entries[] else error("shape") end) | .key as $ev
+        | (.value | if type == "array" then .[] else error("shape") end)
+        | (if type == "object" and has("hooks") then (.hooks | if type == "array" then .[] else error("shape") end) else . end)
+        | (if type == "object" then (.command // "") else error("shape") end)
+        | (if type == "string" then . else error("shape") end)
+        | {event: $ev, b64: @base64} ] }
+    else error("shape") end'
+  [[ "$_KIT_ST" == read ]] || return 0
+  # The fingerprint is the sha256 of exactly the bytes of the command value (a hook with no command is the empty string).
+  while IFS= read -r line; do
+    fp=$(jq -r '.b64' <<<"$line" | base64 -d 2>/dev/null | _plat_sha256 | cut -c1-12)
+    hooks+=("$(jq -c --arg fp "$fp" '{event: .event, fingerprint: $fp}' <<<"$line")")
+  done < <(jq -c '.hooks[]' <<<"$_KIT_V")
+  _KIT_V=$(jq -c --argjson hooks "$(printf '%s\n' ${hooks[@]+"${hooks[@]}"} | jq -sc '.')" '{enabled: .enabled, hooks: $hooks}' <<<"$_KIT_V")
+}
+
+_kit_plugin_parts() {   # install-path -> the plugin's parts as one JSON value, or "unreadable" (its install path cannot be read)
+  local p="$1" sk ag mc hk
+  [[ "$p" == /* && -d "$p" && -r "$p" && -x "$p" ]] || { printf '"unreadable"'; return 0; }
+  _kit_names "$p/skills" dirs
+  [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
+  sk="$_KIT_V"
+  _kit_names "$p/agents" mds
+  [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
+  ag="$_KIT_V"
+  _kit_json "$p/.mcp.json" '[]' '(if (.mcpServers | type) == "object" then .mcpServers else . end) | if type == "object" then keys else error("shape") end'
+  [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
+  mc="$_KIT_V"
+  _kit_json "$p/hooks/hooks.json" '[]' '(.hooks // {}) | if type == "object" then keys else error("shape") end'
+  [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
+  hk="$_KIT_V"
+  jq -nc --argjson sk "$sk" --argjson ag "$ag" --argjson mc "$mc" --argjson hk "$hk" '{skills: $sk, agents: $ag, mcpServers: $mc, hookEvents: $hk}'
+}
+
+_kit_plugins() {   # installed_plugins.json -> _KIT_ST and _KIT_V = [{key, version, parts}] (both file shapes: one object per key, or a list of installs per key)
+  local line parts items=()
+  # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
+  _kit_json "$1" '[]' '
+    (.plugins // {}) | if type == "object" then to_entries | sort_by(.key) | map(
+      (.value | if type == "array" then (.[0] // {}) else . end | if type == "object" then . else error("shape") end) as $v
+      | {key: .key, version: (($v.version // "") | tostring), path: (($v.installPath // "") | tostring)})
+    else error("shape") end'
+  [[ "$_KIT_ST" == read ]] || return 0
+  while IFS= read -r line; do
+    parts=$(_kit_plugin_parts "$(jq -r '.path' <<<"$line")")
+    items+=("$(jq -c --argjson parts "$parts" '{key: .key, version: .version, parts: $parts}' <<<"$line")")
+  done < <(jq -c '.[]' <<<"$_KIT_V")
+  _KIT_V=$(printf '%s\n' ${items[@]+"${items[@]}"} | jq -sc '.')
+}
+
+_kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name, kind, location}], the location without userinfo, query or fragment
+  # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
+  _kit_json "$1" '[]' '
+    def clean: (if test("^[A-Za-z][A-Za-z0-9+.-]*://") then (index("://") as $i | .[0:$i + 3] + (.[$i + 3:] | sub("^[^/]*@"; "")))
+                else sub("^[^/@:]+:[^/@]*@"; "") end) | sub("[?#].*$"; "");
+    if type == "object" then to_entries | sort_by(.key) | map(
+      (.value | if type == "object" then . else error("shape") end) as $v
+      | ($v.source | if type == "object" then . elif type == "string" then {source: "other", url: .} else {} end) as $s
+      | (($s.source // "") | tostring) as $k
+      | {name: .key, kind: (if (["github", "git", "url", "directory"] | index($k)) != null then $k else "other" end),
+         location: ((if $k == "github" then $s.repo elif $k == "directory" then $s.path else ($s.url // $s.path // $s.repo) end) // "" | tostring | clean)})
+    else error("shape") end'
+}
+
+_kit_home() {   # account config-dir -> one home object (a JSON line)
+  local acct="$1" dir="$2" detail="" sS sL sP sM sK sA sU vS vL vP vM vK vA vU
+  if [[ -z "$dir" ]]; then detail=config-dir-unset
+  elif [[ -d "$dir" && -r "$dir" && -x "$dir" ]]; then :
+  elif [[ -e "$dir" || -L "$dir" ]]; then detail=config-dir-unreadable
+  else detail=config-dir-missing; fi
+  if [[ -n "$detail" ]]; then
+    jq -nc --arg acct "$acct" --arg detail "$detail" '{account: $acct, state: "unreadable", detail: $detail,
+      parts: {settings: "unreadable", settingsLocal: "unreadable", installedPlugins: "unreadable", marketplaces: "unreadable", skills: "unreadable", agents: "unreadable", userConfig: "unreadable"},
+      enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], agents: [], mcpServers: [], hooks: []}'
+    return 0
+  fi
+  _kit_settings "$dir/settings.json"; sS="$_KIT_ST"; vS="$_KIT_V"
+  _kit_settings "$dir/settings.local.json"; sL="$_KIT_ST"; vL="$_KIT_V"
+  _kit_plugins "$dir/plugins/installed_plugins.json"; sP="$_KIT_ST"; vP="$_KIT_V"
+  _kit_marketplaces "$dir/plugins/known_marketplaces.json"; sM="$_KIT_ST"; vM="$_KIT_V"
+  _kit_names "$dir/skills" dirs; sK="$_KIT_ST"; vK="$_KIT_V"
+  _kit_names "$dir/agents" mds; sA="$_KIT_ST"; vA="$_KIT_V"
+  # Only the MCP server NAMES of the user config: the rest of that file (the account block, the projects) is never read.
+  _kit_json "$dir/.claude.json" '[]' '(.mcpServers // {}) | if type == "object" then keys else error("shape") end'; sU="$_KIT_ST"; vU="$_KIT_V"
+  jq -nc --arg acct "$acct" --arg sS "$sS" --arg sL "$sL" --arg sP "$sP" --arg sM "$sM" --arg sK "$sK" --arg sA "$sA" --arg sU "$sU" \
+    --argjson S "$vS" --argjson L "$vL" --argjson P "$vP" --argjson M "$vM" --argjson K "$vK" --argjson A "$vA" --argjson U "$vU" \
+    '{account: $acct, state: "read", detail: null,
+      parts: {settings: $sS, settingsLocal: $sL, installedPlugins: $sP, marketplaces: $sM, skills: $sK, agents: $sA, userConfig: $sU},
+      enabledPlugins: ($S.enabled + $L.enabled), installedPlugins: $P, marketplaces: $M, skills: $K, agents: $A, mcpServers: $U, hooks: ($S.hooks + $L.hooks)}'
+}
+
 _docs_py() {   # verb projects_root worktrees_root reg [verb argv...]; the Docs helper (spec 2026-10-01 §2)
   # Embedded for `_pr_py`'s reason: ~/.local/bin/ccd is a COPY, so a sibling
   # file would be a second deployment step, and a way for `ccd caps` to
@@ -51322,7 +51469,8 @@ case "${1:-}" in
   docs-show-range) shift; cmd_docs_show_range "$@" ;;
   docs-folder) shift; cmd_docs_folder "$@" ;;
   docs-folder-read) shift; cmd_docs_folder_read "$@" ;;
+  kit-homes) shift; cmd_kit_homes "$@" ;;
   version)   shift; cmd_version "$@" ;;
-  *) echo "usage: ccd {start|ensure|supervise|enable|stop|forget|hibernate|swap|swap-self|carry-dedupe|prefer|ls|menu|attach|clip|caps|ws-add|ws-rm|ws-rename|ws-gc|ws-archive|ws-restore|ws-attic|ws-audit|path-users|ws-reap|ws-reclaim|ws-expire|ws-collect|ws-orphan|scratch-rescue|ws-shed-deps|ws-lease-mark|ws-lease-audit|ws-hold|ws-release|ws-title|coord-pause|reclaim-pause|testbox-remote|pane-scope-stop|scope-sweep-busy|delegation-adopt|keep-awake|limit-watchdog|limit-wait|win-size|account-pane|project-pool|project-add|skill-ensure|route|pool-answer|pr-landing|repo-visibility|pr-template|pr-open|pr-admin-merge|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-show-range|docs-folder|docs-folder-read|version} <args>" >&2; exit 1 ;;
+  *) echo "usage: ccd {start|ensure|supervise|enable|stop|forget|hibernate|swap|swap-self|carry-dedupe|prefer|ls|menu|attach|clip|caps|ws-add|ws-rm|ws-rename|ws-gc|ws-archive|ws-restore|ws-attic|ws-audit|path-users|ws-reap|ws-reclaim|ws-expire|ws-collect|ws-orphan|scratch-rescue|ws-shed-deps|ws-lease-mark|ws-lease-audit|ws-hold|ws-release|ws-title|coord-pause|reclaim-pause|testbox-remote|pane-scope-stop|scope-sweep-busy|delegation-adopt|keep-awake|limit-watchdog|limit-wait|win-size|account-pane|project-pool|project-add|skill-ensure|route|pool-answer|pr-landing|repo-visibility|pr-template|pr-open|pr-admin-merge|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-show-range|docs-folder|docs-folder-read|kit-homes|version} <args>" >&2; exit 1 ;;
 esac
 fi

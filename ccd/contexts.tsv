@@ -849,6 +849,15 @@ cmd_docs_show_range	C9
 cmd_docs_folder	C9
 _docs_folder_py	C9
 cmd_docs_folder_read	C9
+cmd_kit_homes	C12
+_kit_present	C12
+_kit_json	C12
+_kit_names	C12
+_kit_settings	C12
+_kit_plugin_parts	C12
+_kit_plugins	C12
+_kit_marketplaces	C12
+_kit_home	C12
 _docs_py	C9
 _ws_title	C1
 _ws_title_check	C1
