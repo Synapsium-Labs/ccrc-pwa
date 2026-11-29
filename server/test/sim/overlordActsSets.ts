@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type { MutantSet, SuiteCase } from './mutate.js';
 import { actWriteAllowCases } from '../actAllowCases.js';
 import {
-  actAllowStoreCases, actApplyCases, actNaturalKeyCases, actSettleVerdictCases, actWriteVerdictCases, ceilingStandingCases, countReadableCases, nextActIdCases,
+  actAllowStoreCases, actApplyCases, actSettleLineCases, actNaturalKeyCases, actSettleVerdictCases, actWriteVerdictCases, ceilingStandingCases, countReadableCases, nextActIdCases,
   writeCountGroupsCases, type ActsModule, type ActsStoreModule, type CeilingModule, type CeilingWiringModule,
 } from '../actCases.js';
 
@@ -191,8 +191,11 @@ const PLAN_WRITE_SET: MutantSet<ActsStoreModule> = {
     { id: 'P6 the programme\'s shape arm dropped', old: "  if (w.programme !== null && (typeof w.programme !== 'object'", new: "  if (false && (typeof w.programme !== 'object'" },
   ],
 };
+// The settle set also holds the other transitions' settle lines (its A3 to A5 are about those lines); the write's apply set does
+// not, so its late-killed mutants do not run them (the coordinator's ruling on that set's floor time).
+const applyAndSettleLines = (m: ActsStoreModule): Record<string, SuiteCase> => ({ ...actApplyCases(m), ...actSettleLineCases(m) });
 const APPLY_SETTLE_SET: MutantSet<ActsStoreModule> = {
-  modulePath: path.join(ROOT, STORE_KEY), suite: actApplyCases,
+  modulePath: path.join(ROOT, STORE_KEY), suite: applyAndSettleLines,
   mutants: [
     { id: 'A2 the settle\'s apply does not compare its from', old: ' || again.plan.record.from !== plan.record.from) {', new: ') {' },
     { id: 'A3 every door settle\'s line is the server\'s', old: "const own = plan.by === 'door' && (a.kind === 'session' || a.kind === 'operator');", new: 'const own = false;' },

@@ -16,7 +16,7 @@ import {
 import { actNaturalKey, type ActJournalRecord } from '../src/coord/overlordActs.js';
 import { ACT_CEILING_WINDOW_MS, actRow, type ActRowLookup, type OverlordActKind } from '../../shared/overlord.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
-import { actAllowStoreCases, actApplyCases, allowFor, type AllowAsk } from './actCases.js';
+import { actAllowStoreCases, actApplyCases, actSettleLineCases, allowFor, type AllowAsk } from './actCases.js';
 import * as store from '../src/coord/overlordActsStore.js';
 import * as mayAct from '../src/coord/overlordMayAct.js';
 
@@ -270,6 +270,10 @@ describe('the settle', () => {
 // each red without its check. The cases are `actCases.ts`'s, shared with `sim/overlordActsSets.ts`.
 describe('the applies (review 4205)', () => {
   for (const [name, run] of Object.entries(actApplyCases(store))) it(name, run);
+});
+// The first part's carry: the server's settle line on the other transitions, a group of its own (shared with the settle set).
+describe('the settle lines on the other transitions (act-rows-settle-line-other-transitions)', () => {
+  for (const [name, run] of Object.entries(actSettleLineCases(store))) it(name, run);
 });
 
 describe('the readers', () => {

@@ -269,6 +269,40 @@ const sessionActor = async (): Promise<RecordedActor> => {
 };
 const operatorActor = (): RecordedActor => IDENTITY.operator(gateActorOf('Fixture browser', 'abcdef0123456789'));
 
+/** Review 4218 F1, the other side of the same line: a row a session or the operator wrote, settled by the lane or the boot pass
+ *  along `path` (`ACT_TRANSITIONS` lets both move `pending`, and on from `unknown`), keeps its first line and writes the server's
+ *  on each settle. */
+async function serverSettleLineOf(m: ActsStoreModule, actor: RecordedActor, by: 'lane' | 'boot',
+  path: readonly ('done' | 'refused' | 'unknown')[] = ['done']): Promise<void> {
+  const db = storeDb();
+  try {
+    const j = doubleWith();
+    expect(tx(db, () => m.writeActInTx(db, j, applyInput(actor, 7, 'pending'), STORE_AT))).toMatchObject({ ok: true, act: { id: 1 } });
+    path.forEach((to, i) => {
+      expect(tx(db, () => m.settleActInTx(db, j, 1, to, by, STORE_AT + 1 + i))).toMatchObject({ ok: true, act: { state: to } });
+    });
+    expect(actLines(db)).toEqual([{ state: 'pending', actor: actor.subject, actorKind: actor.kind },
+      ...path.map((state) => ({ state, actor: 'server', actorKind: 'server' }))]);
+  } finally { db.close(); }
+}
+
+/** The first part's carry (ticket act-rows-settle-line-other-transitions): the server's line on the other transitions a lane or
+ *  the boot pass may make of a session's or an operator's row, to refused and to unknown, and on from unknown. A group of its
+ *  own, held by the store suite and the settle set, out of the write's apply set (the coordinator's ruling on its floor time). */
+export function actSettleLineCases(m: ActsStoreModule): Record<string, SuiteCase> {
+  const OTHER_PATHS = [['refused'], ['unknown'], ['unknown', 'done'], ['unknown', 'refused']] as const;
+  const cases: Record<string, SuiteCase> = {};
+  for (const [who, actorOf] of [['a session\'s', sessionActor], ['an operator\'s', async () => operatorActor()]] as const) {
+    for (const by of ['lane', 'boot'] as const) {
+      for (const path of OTHER_PATHS) {
+        cases[`a ${by} settle of ${who} row ${path.join(' then ')} writes the server's line on each`] =
+          async () => { await serverSettleLineOf(m, await actorOf(), by, path); };
+      }
+    }
+  }
+  return cases;
+}
+
 /** The apply re-makes its plan and throws when a fact changed under it (F3), and a door settle's act line is its act's own
  *  actor's (F1): one case per actor kind the door can carry. A lane's or the boot pass's settle of such a row writes the server's
  *  line (review 4218 F1): one case per actor kind and mover. */
@@ -283,32 +317,7 @@ export function actApplyCases(m: ActsStoreModule): Record<string, SuiteCase> {
         { state: 'pending', actor: actor.subject, actorKind: actor.kind }, { state: 'done', actor: actor.subject, actorKind: actor.kind }]);
     } finally { db.close(); }
   };
-  /** Review 4218 F1, the other side of the same line: a row a session or the operator wrote, settled by the lane or the boot pass
-   *  (`ACT_TRANSITIONS` lets both move `pending`), keeps its first line and writes the server's on the settle's. */
-  const serverSettleLine = async (actor: RecordedActor, by: 'lane' | 'boot', path: readonly ('done' | 'refused' | 'unknown')[] = ['done']): Promise<void> => {
-    const db = storeDb();
-    try {
-      const j = doubleWith();
-      expect(tx(db, () => m.writeActInTx(db, j, applyInput(actor, 7, 'pending'), STORE_AT))).toMatchObject({ ok: true, act: { id: 1 } });
-      path.forEach((to, i) => {
-        expect(tx(db, () => m.settleActInTx(db, j, 1, to, by, STORE_AT + 1 + i))).toMatchObject({ ok: true, act: { state: to } });
-      });
-      expect(actLines(db)).toEqual([{ state: 'pending', actor: actor.subject, actorKind: actor.kind },
-        ...path.map((state) => ({ state, actor: 'server', actorKind: 'server' }))]);
-    } finally { db.close(); }
-  };
-  // The first part's carry (ticket act-rows-settle-line-other-transitions): the same line on the other transitions a lane or the
-  // boot pass may make of a session's or an operator's row, to refused and to unknown, and on from unknown.
-  const OTHER_PATHS = [['refused'], ['unknown'], ['unknown', 'done'], ['unknown', 'refused']] as const;
-  const otherSettleLines: Record<string, SuiteCase> = {};
-  for (const [who, actorOf] of [['a session\'s', sessionActor], ['an operator\'s', async () => operatorActor()]] as const) {
-    for (const by of ['lane', 'boot'] as const) {
-      for (const path of OTHER_PATHS) {
-        otherSettleLines[`a ${by} settle of ${who} row ${path.join(' then ')} writes the server's line on each`] =
-          async () => { await serverSettleLine(await actorOf(), by, path); };
-      }
-    }
-  }
+  const serverSettleLine = (actor: RecordedActor, by: 'lane' | 'boot'): Promise<void> => serverSettleLineOf(m, actor, by);
   return {
     'a door settle\'s line carries a session actor\'s own subject and kind': async () => { await doorSettleLine(await sessionActor()); },
     'a door settle\'s line carries an operator actor\'s own subject and kind': async () => { await doorSettleLine(operatorActor()); },
@@ -316,7 +325,6 @@ export function actApplyCases(m: ActsStoreModule): Record<string, SuiteCase> {
     'a boot settle of a session\'s row writes the server\'s line': async () => { await serverSettleLine(await sessionActor(), 'boot'); },
     'a lane settle of an operator\'s row writes the server\'s line': async () => { await serverSettleLine(operatorActor(), 'lane'); },
     'a boot settle of an operator\'s row writes the server\'s line': async () => { await serverSettleLine(operatorActor(), 'boot'); },
-    ...otherSettleLines,
     'the write\'s apply throws when the highest id moved between the append and the apply: journal-append, no row, no line': () => {
       const db = storeDb();
       try {

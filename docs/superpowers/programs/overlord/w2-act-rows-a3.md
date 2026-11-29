@@ -203,7 +203,9 @@ plan read the allow as spent, so the apply disagrees and throws. That is the app
   None was left. The plan set's P5 (the check dropped) and P6 (the programme arm alone dropped) are each killed by this table
   (measured, 6 of 6 in the set).
 - **Known limit 3** names the unread word and mode of the allow.
-- **The first part's carry** (ticket `act-rows-settle-line-other-transitions`), in `actApplyCases`:
+- **The first part's carry** (ticket `act-rows-settle-line-other-transitions`), in its own group, `actSettleLineCases`. The store
+  suite and the settle set's suite hold it. The write's apply set does not: with the cases inside its suite that set took 87 s of
+  the floors suite's 120 s in CI, so the coordinator ruled the move.
   - A lane's and a boot pass's settle of a session's and an operator's row write the server's line on each transition: to
     refused, to unknown, unknown then done, and unknown then refused. That is sixteen cases.
   - The natural-key case of the write's apply asserts its detail: `act write apply disagrees with its plan (natural-key-taken)`.
