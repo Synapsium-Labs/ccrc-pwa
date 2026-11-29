@@ -1575,9 +1575,8 @@ export function registerCoordRoutes(
     const pair = typeof q.fromId === 'string' && typeof q.fromUuid === 'string' ? { fromId: q.fromId, fromUuid: q.fromUuid } : 'absent';
     if (isRecipientOnlyMail(row.mailFromId) && pair !== 'absent' && !(await requireAttribution(reply, pair.fromId, pair.fromUuid, 'fromUuid'))) return;
     const v = mailFetchVerdict(row, { console: signedIn, token: true, pair });
-    // `unauthenticated` cannot come back here (the token was proved above), so it answers its own 401 rather than hang (A3).
-    if ('refuse' in v) return v.refuse === 'unauthenticated' ? reply.code(401).send({ ok: false, error: 'unauthenticated', detail: 'no box token presented' })
-      : refuseRoute(reply, v.refuse, { detail: MAIL_FETCH_DETAIL[v.refuse] });
+    // `unauthenticated` cannot come back here (the token was proved above); it still answers its own 401 rather than hang (A3).
+    if ('refuse' in v) return refuseRoute(reply, v.refuse, { detail: v.refuse === 'unauthenticated' ? 'no box token presented' : MAIL_FETCH_DETAIL[v.refuse] });
     return serve(row, v.serve === 'as-before' ? null : v.via === 'console' ? 'operator' : 'recipient');
   });
 

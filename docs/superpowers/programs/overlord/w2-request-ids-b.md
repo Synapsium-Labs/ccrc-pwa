@@ -290,6 +290,8 @@ their words at the same two spots; it keeps both.
   each line, and each text's UTF-8 bytes) never pass its reserve, so the page's real bytes stay within the budget. The cost:
   an Overlord entry with a citation takes most of a page, so such entries usually come one to a page. The first entry
   always rides, as before.
+  The size function is a parameter of `pageInbox` in `envelope.ts`, the inbox's one pager, so no second pager grows beside
+  it; the review judge reads that file as a rules file (`rules-mixed`), and the coordinator accepted the reason (call 2239).
 - **F3, the quote builders' seam gets its proof.**
   - `server/test/quoteReadsCases.ts`, run by `server/test/mail-quote-reads.test.ts`, has 16 cases:
     - stub reads that throw (the citations read, the own-names read, the name-list read);
@@ -311,7 +313,9 @@ their words at the same two spots; it keeps both.
   one reason text in the gate's exempt table and no count. The gate's own sweeps still cover the route, and the new
   behaviour is pinned by the route suite's cases 2, 3 and 3b. So the gate suite is not edited.
 - **A3:** the fetch's `unauthenticated` branch, unreachable after the token check, sends its own 401, so a later edit cannot
-  leave the request hanging.
+  leave the request hanging. It answers through `refuseRoute`, at the 401 the shared table gives the word: the first push sent
+  it inline, and the round's first fast run went red on the inline-send ratchet (`server/test/refusal-status.test.ts`),
+  which reads the branch's diff and was not in the proof run before that push.
 - **A4:** the client indents a quoted text's later lines four spaces under its line (`ccd/ccrc-api`, its holder's yes
   first). `server/test/ccrc-api-mail-quote.test.ts` adds a multi-line case and a backtick case, both red before.
 - **A6:** route cases 13 (the list changed between two fetches: rendered, then withheld) and 14 (the list unreadable at
