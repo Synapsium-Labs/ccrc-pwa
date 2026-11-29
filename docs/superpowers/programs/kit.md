@@ -1,0 +1,53 @@
+# Program: kit
+
+Spec: `docs/superpowers/specs/2026-11-27-kit-design.md`   Plan (wave 0): `docs/superpowers/plans/2026-11-29-kit-w0-launch-measurements.md`
+Workspace: `ccrc-pwa-flows-helper` (coordinator)
+
+## Goals and definition of done
+
+ccrc becomes the one owner of what a session is equipped with: plugins, skills, MCP servers, hooks and agents come from
+ccrc's store by role, then project, then the programme's flow, pinned per session and composed at launch on every lane,
+extending the launch profiles. Logins stay on the server, reached through one ccrc MCP gateway, each launch carrying its
+own credential. The homes are never edited, so Claude Code run by hand beside ccrc keeps working. The operator's goal:
+"for the user everything becomes ultra easy and centralised while remaining secure". Pinned 2026-11-29 from the spec
+the operator approved that day.
+
+**Definition of done: DRAFT, awaiting the operator** (the spec states none; this draft guides routine calls only):
+
+1. Every lane launches every ccrc session with the kit its role, project and flow decide, and the console shows it.
+2. A swap, a resume, a rescue or a supervisor restart relaunches a session on its pinned kit, measured on the fleet.
+3. A session's kit no longer depends on which account home it runs in: the drift report reads zero differences that a
+   home causes.
+4. Claude Code run by hand in a home behaves as before Kit; `ccrc run` starts a hand session with the plain kit.
+5. Linear and at least one remote OAuth service work through the gateway with no credential on the fleet box.
+6. A pinned flow's required packages reach its sessions' kits.
+
+## Waves
+
+| # | scope | PRs | state | epic |
+|---|---|---|---|---|
+| 1 | W0: measure what a launch can switch off and add, in the launch rig | — | planned | launch-kit |
+| 2 | W1: store, layers, decider, shadow drift report | — | planned | launch-kit |
+| 3 | W2: the `ccrc` package and one lane live, with the pin | — | planned | launch-kit |
+| 4 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
+| 5 | W4: the gateway and the launch credential, Linear first | — | planned | gateway |
+| 6 | W5: OAuth passthrough and the console sign-in | — | planned | gateway |
+| 7 | W6: a flow's requires joins the kit | — | planned | flow-layer |
+
+## Decisions & deviations
+
+- Rulings R1 to R7 are in the spec's §1 table; decisions K1 to K16 in its §3 (the operator approved the spec, with
+  K6 to K16, on 2026-11-29).
+- Wave 0 measures in the launch rig (fixture home, mock API, private tmux), not on the test box: the rig already
+  measures ccd's launch without a real account, and the test box carries no account to launch with. The spec's §8 says so.
+- Issued deviation block: D-9187 to D-9194.
+
+## Carried constraints
+
+- R7: no wave edits a home. A finding that something cannot be switched off without editing a home stops at the
+  coordinator and goes to the operator.
+- Flows wave 6 shrinks to Kit's wave 7 (K16); the Flows spec owes an amendment saying so.
+
+## Next-wave brief
+
+Wave 0 (programme wave 1): the plan above, Tasks 1 to 3. Execution skill: `superpowers:executing-plans`.

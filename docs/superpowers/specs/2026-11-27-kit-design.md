@@ -185,7 +185,7 @@ process, which calls the server with the box token and the session's identity; o
 
 ```mermaid
 flowchart LR
-  W0["W0 Measure<br/>on the test box"] --> W1["W1 Store, layers,<br/>shadow drift report"]
+  W0["W0 Measure<br/>in the launch rig"] --> W1["W1 Store, layers,<br/>shadow drift report"]
   W1 --> W2["W2 ccrc package;<br/>live on one lane"]
   W2 --> W3["W3 All lanes live;<br/>homes untouched"]
   W2 --> W4["W4 Gateway:<br/>Linear first"]
@@ -195,7 +195,7 @@ flowchart LR
 *Figure 3. The waves and what each waits for: the gateway (W4) starts once one lane runs live (W2), beside W3; the
 flow layer (W6) waits for W3 and for the Flows stack to land.*
 
-0. **Measure**, on the test box, never the fleet, starting from what the Overlord sandbox's wave 0 already measured:
+0. **Measure**, in the launch rig (`server/test/delegation-rig`: a mock API, a fixture home and a private tmux server; never a live home), starting from what the Overlord sandbox's wave 0 already measured:
    whether a home's own plugins, hooks, skills, agents and MCP servers can be switched off **while the home's `user`
    settings still carry the lane's env and status line** (for example by overriding `enabledPlugins` in the launch's
    `--settings`), or only by dropping the `user` source, in which case the lane env moves into the launch's one
