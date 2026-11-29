@@ -457,5 +457,6 @@
   "server/src/coord/followUp.ts#followUpDue": 1,
   "server/src/coord/followUp.ts#followUpStreak": 1,
   "server/src/coord/followUp.ts#nextFollowUpAt": 1,
-  "server/src/coord/followUp.ts#spreadAfterBoot": 1
+  "server/src/coord/followUp.ts#spreadAfterBoot": 1,
+  "server/src/coord/followUp.ts#rungStampFrom": 1
 }

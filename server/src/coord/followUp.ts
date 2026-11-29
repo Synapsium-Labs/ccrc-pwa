@@ -135,6 +135,14 @@ export function followUpStreak(f: StreakFacts): StreakStamps {
   return { nudgesReset, movedAt, newsSeenAt, newsResets, followUpAt };
 }
 
+/** The unreadable ladder's stamp a pass starts from (FU7; review 4305 F4, F6): null when the rung is measured (a measured pass
+ *  clears it) or when movement reset the streak in this pass (a new streak counts its own unreadable passes); otherwise the stamp
+ *  as stored. A parked request is not gathered, so its stamp stays until it is clocked again and moves. */
+export function rungStampFrom(f: { readonly rung: FollowUpRead<Rung>; readonly stamp: number | null; readonly streakReset: boolean }):
+  number | null {
+  return f.rung.kind === 'measured' || f.streakReset ? null : f.stamp;
+}
+
 /** FU9: after a server gap, every follow-up that came due by the boot is re-timed, the `i`-th by time then id at the grace plus
  *  `i` steps; one not yet due keeps its time and is not in the answer. */
 export function spreadAfterBoot(rows: readonly { readonly id: number; readonly followUpAt: number }[], bootAt: number):

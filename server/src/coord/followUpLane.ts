@@ -7,14 +7,19 @@
 //
 // WHAT IT NEVER DOES: send mail, push the operator, write an act row or raise an item (index question 28: before W3 a move to
 // `needs-you` is the whole act). The Overlord's `nudge-owner` is its own act through the relay door; it reads `nudges` and never
-// writes it. EACH ROW IS ONE TRANSACTION of its own, and every write re-checks the row as it was read (`followUpAt`, `nudges`,
-// `revision`), so a row a door moved meanwhile is left for the next pass, a refused or stale write is that row's alone, and a pass
-// a restart repeats writes once. A log line carries ids, words and counts, never a request's text.
+// writes it. EACH ROW IS ONE TRANSACTION of its own. Every bookkeeping write re-checks the row as it was read (`followUpAt`,
+// `nudges`, `revision`), so a row a door moved meanwhile is left for the next pass, a refused or stale write is that row's alone, and
+// a pass a restart repeats writes once. The move to `needs-you` re-checks the revision only (`planRequestMoveInTx` takes one
+// `expectRevision`). That is enough today: one pass gathers and acts in one synchronous call, with no `await` between the read and
+// the write, so nothing else writes the row in between (review 4305 F7). A log line carries ids, words and counts, never a
+// request's text.
 //
 // The pass's `now` is an argument (the caller reads `Clock.wall()` once); nothing here reads a clock.
 import type { DatabaseSync } from 'node:sqlite';
 import type { Rung } from '../../../shared/overlord-ladder.js';
-import { followUpDue, followUpStreak, nextFollowUpAt, spreadAfterBoot, type FollowUpFacts, type FollowUpRead, type StreakStamps } from './followUp.js';
+import {
+  followUpDue, followUpStreak, nextFollowUpAt, rungStampFrom, spreadAfterBoot, type FollowUpFacts, type FollowUpRead, type StreakStamps,
+} from './followUp.js';
 import {
   followUpFactsOf, stallRepeatedSince, type FollowUpGathered, type FollowUpReadPort, type LiveWordPort,
 } from './followUpFacts.js';
@@ -72,7 +77,7 @@ function stampDiff(row: RequestRow, stamps: StreakStamps): FollowUpSet {
   return set;
 }
 
-interface PassInput {
+export interface PassInput {
   readonly port: FollowUpLanePort;
   readonly live: LiveWordPort;
   readonly laneCadenceMs: number;
@@ -87,7 +92,11 @@ function actOnRow(p: PassInput, g: FollowUpGathered): void {
   const row = g.row;
   const stamps = followUpStreak(g.streak);
   const nudges = stamps.nudgesReset ? 0 : row.nudges;
-  const facts: FollowUpFacts = { ...g.due, nudges, followUpAt: stamps.followUpAt, stallRepeated: stallRepeatedSince(g.stalls, stamps.movedAt) };
+  // The unreadable ladder's stamp this pass starts from: the decider's rule (F4, F6), and the one the decider then reads.
+  const since = rungStampFrom({ rung: g.due.rung, stamp: row.rungUnmeasuredSince, streakReset: stamps.nudgesReset });
+  const facts: FollowUpFacts = {
+    ...g.due, nudges, followUpAt: stamps.followUpAt, rungUnmeasuredSince: since, stallRepeated: stallRepeatedSince(g.stalls, stamps.movedAt),
+  };
   const action = followUpDue(facts, p.now);
   const expect = { followUpAt: row.followUpAt, nudges: row.nudges, revision: row.revision };
   const record = (set: FollowUpSet): void => {
@@ -100,7 +109,7 @@ function actOnRow(p: PassInput, g: FollowUpGathered): void {
         newsResets: stamps.newsResets };
       const next = nextFollowUpAt(g.due.state, p.now);
       if (next !== null) set.followUpAt = next;
-      if (row.rungUnmeasuredSince !== null) set.rungUnmeasuredSince = null;
+      if (since !== row.rungUnmeasuredSince) set.rungUnmeasuredSince = since;
       record(set);
     } else if (action.kind === 'needs-you') {
       const plan = planRequestMoveInTx(db, { id: row.id, move: 'needs-you', actor: 'server', actorId: FOLLOW_UP_ACTOR_ID, at: p.now,
@@ -109,11 +118,12 @@ function actOnRow(p: PassInput, g: FollowUpGathered): void {
       applyRequestMoveInTx(db, plan.plan, null);
     } else if (action.kind === 'hold') {
       const set = stampDiff(row, stamps);
-      if (action.stampSince !== null) set.rungUnmeasuredSince = action.stampSince;
+      const stamp = action.stampSince ?? since;
+      if (stamp !== row.rungUnmeasuredSince) set.rungUnmeasuredSince = stamp;
       if (Object.keys(set).length > 0) record(set);
     } else {
       const set = stampDiff(row, stamps);
-      if (facts.rung.kind === 'measured' && row.rungUnmeasuredSince !== null) set.rungUnmeasuredSince = null;
+      if (since !== row.rungUnmeasuredSince) set.rungUnmeasuredSince = since;
       if (Object.keys(set).length > 0) record(set);
     }
   });
@@ -126,6 +136,16 @@ export function runFollowUpPass(p: PassInput): void {
   for (const g of gathered) {
     try { actOnRow(p, g); } catch { p.warn(`ccrc-server: follow-up of request ${g.row.id} failed and was left for the next pass`); }
   }
+}
+
+/** One watcher's runner (FU9; review 4305 F5): the boot pass once, then the pass, on each tick. The boot is marked done only after
+ *  its pass returns, so a boot pass whose read throws runs again on the next tick, and no pass runs before it has. */
+export function followUpRunner(): (p: PassInput) => void {
+  let booted = false;
+  return (p) => {
+    if (!booted) { runFollowUpBootPass({ port: p.port, bootAt: p.now, warn: p.warn }); booted = true; }
+    runFollowUpPass(p);
+  };
 }
 
 /** FU9, after a server gap: every request whose follow-up came due by the boot is re-timed, spread after it; one not yet due keeps its

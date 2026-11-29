@@ -68,7 +68,7 @@ dependence on the coding harness.
   `newsResets`, `newsSeenAt`, `movedAt` and `rungUnmeasuredSince` on `overlord_requests`, all nullable, nothing else. The
   version pins (`coord-db.test.ts`) read 139 and both undo lists (`run-close-switch.test.ts`, `limit-samples-store.test.ts`)
   drop the six columns first. `recordFollowUpInTx` in `coord/overlordRequestStore.ts` is the one bookkeeping writer: one
-  fixed `UPDATE` of the nine columns it owns, each from the caller's value or the stored one, keyed on the row as read
+  fixed `UPDATE` of the eight columns it owns, each from the caller's value or the stored one, keyed on the row as read
   (`WHERE id = ? AND followUpAt IS ? AND nudges = ? AND revision = ?`). It raises no `revision` and stamps no sequence line.
   It refuses to unclock a clocked state (`unclocks-a-clocked-state`, I12), and it never clears `followedUpAt`, which travels
   with its reason. Cases: `follow-up-store.test.ts`, among them "recordFollowUpInTx: followedUpAt is written on every
@@ -84,7 +84,7 @@ dependence on the coding harness.
   go through `recordFollowUpInTx`, and the move to `needs-you` through `planRequestMoveInTx` then `applyRequestMoveInTx`, with
   no act. It sends no mail and raises no item. Its row in `LANE_SCHEDULE`, `followUps`, is its own (a minute, `mono`), never
   the timers row. `watch.ts` runs the boot pass once on the first sweep (FU9), then the pass. The coordinator's live word is
-  the last fleet broadcast's, and no fleet yet or no row for the id is `unmeasured`, never alive. The port is the typed
+  its presence in the current listing (since fix round 1, below). The port is the typed
   `followUps` field in `deps.ts`, composed in `index.ts`. Cases: `follow-up-lane.test.ts` and `lane-schedule.test.ts` (68 rows).
 - **Task 6, the words.** One paragraph, "Follow-ups", in `ccd/overlord-skill/references/routing.md`, and one row of the
   spec's Table 11.5b for `REQUEST_NEWS_EVERY_MS` (by a packet to its holder and its yes). No other spec line.
@@ -94,6 +94,33 @@ dependence on the coding harness.
   nothing. Each was applied with the Edit tool and compared byte for byte with its packet.
 - **The coord ring's handle holders.** `core-vocab.test.ts` lists the files of `server/src/coord/` that may name the database
   handle; the lane joins it in the invariant lane's idiom (`import type`, the handle carried by its port from the root).
+
+### 2.3 Fix round 1 (review 4305, ruled by the coordinator)
+
+- **F1.** Stands as built; ledgered below as `movement-counts-a-move-that-may-set-the-owner`.
+- **F2.** `follow-up-store.test.ts`, "a child that opened between the read and the write cleared ONLY the parent's clock: the
+  write answers moved (the clock term)": the parent-clock setter's path, so the restart key's clock term has a case of its own.
+- **F3, F8.** The owner coordinator reads dead only when its presence is `dead`. An asleep coordinator is woken by mail and reads
+  as an alive one does; a presence of `unknown`, one the listing does not say, a tick with no current listing and an id with no
+  row are the input's unmeasured word. `watch.ts` hands the lane `liveWordOfListing(currentFleetListing())`, the accessor the
+  board's route hands over, never the kept last fleet. No new reason word. Cases in `follow-up-facts.test.ts`, by name: "dead",
+  "asleep", "unknown", "no current listing", the unsaid presence and the missing row.
+- **F4, F6.** The stamp rule is `rungStampFrom` in `followUp.ts` (L1): a measured rung clears the unreadable ladder's stamp, and
+  so does movement that reset the streak; otherwise it stays. The lane reads it once per request and writes only what changed, so
+  its header sentence is true again. Cases: `follow-up-policy.test.ts`'s `rungStampFrom` block, and the lane's "F4: parked on an
+  unreadable ladder, moved back out" (the stamp stays while parked, the movement clears it, and a new hold counts from its own
+  pass). One mutant set at floor 1, three mutants.
+- **F5.** `followUpRunner` in the lane marks the boot done only after the boot pass returns; `watch.ts` holds the runner. Case:
+  "F5: the runner marks the boot done only after its pass returns".
+- **F7.** The lane's header says the move to `needs-you` re-checks the revision only, and why one synchronous pass makes that
+  enough today. The move input is not widened.
+- **F9.** The Task 4 interface departures are ledgered below. Both comments that called the follow-up writer the third writer of
+  the clock now say one of four (a packet to the store's holder).
+- **F10.** Section 2.2 now says eight columns.
+- **Not built, by ruling:** the list of skipped inputs and the evidence text on the move to `needs-you`. No column can carry
+  them; a ticket carries them for the band that shows follow-ups.
+- **Packets.** `watch.ts` (overlaps B), the store's two comments (request ids B) and the floors key (done tests B), each with a
+  yes before the edit, each applied with the Edit tool and checked against its packet.
 
 ## 3. Departures
 
@@ -141,6 +168,24 @@ Each is a departure from the plan's text, by slug.
   own `parseStallDetail`, never a second parser.
 - **`gatherer-whys-are-sentences`.** The gatherer's reasons for an unmeasured input are plain sentences ("the request has no
   owner"), so the coordination directory's kebab-token census gains no new words.
+- **`movement-counts-a-move-that-may-set-the-owner`** (review 4305 F1, ruled). FU6 and F6 count a move that changes the state
+  or the owner. The move row has no owner column, so the gatherer counts a move whose field list may set the owner (a route, a
+  re-relay, a route elsewhere); a re-relay with the same owner therefore counts. A re-relay is a fresh instruction from the
+  Overlord, and the escalation bound still holds (two counters escalate by their own rule). No column is added.
+- **`gatherer-takes-the-cadence-and-a-rung`** (F9). The plan's `followUpFactsOf(read, live, rung: LadderRead, now)` takes the
+  lane's cadence and the narrower `FollowUpRead<Rung>` instead: the deciders need the cadence for the 30-pass hold, the rung read
+  is mapped once in the lane's port, and the gatherer needs no time.
+- **`the-read-port-names-the-coordinator`** (F9). `FollowUpReadPort` adds `programmeCoordinator`, the store's reader that the
+  coordinator's live word starts from.
+- **`open-requests-filtered-in-the-gatherer`** (F9). The plan's `clockedOpenRequests()` is the request store's `openRequests()`,
+  with the clock filter in the gatherer's loop, so the store gains no second reader of the same rows.
+- **`due-is-a-partial-record`** (F9). The gatherer hands `due` without `nudges`, `followUpAt` and `stallRepeated`: those three
+  follow from the streak's stamps, which the lane asks for first.
+- **`one-rung-twice-is-counted-in-the-lane`** (F9). The gatherer hands the stall observations; `stallRepeatedSince`, called by
+  the lane, counts them since the streak's stamped movement mark, which exists only after `followUpStreak` has answered.
+- **`the-live-word-is-presence`** (F3, F8, ruled). The plan's live word is the fleet's status (`idle`, `busy`, `shell`, `dead`),
+  as the board reads it. That status is `dead` for a sleeping coordinator too, so the port carries the presence instead, from the
+  current listing.
 
 ### 3.1 Process notes (stage 2)
 
@@ -161,6 +206,7 @@ every mutant was killed. The plan's seven named mutants are in the sets (F3, F4,
 | `followUpStreak` | 14 | not registered | 1 |
 | `nextFollowUpAt` | 5 | not registered | 1 |
 | `spreadAfterBoot` | 7 | not registered | 1 |
+| `rungStampFrom` (fix round 1, F6) | 3 | not registered: the rule was one line of the lane, which no set reached | 1, all three killed |
 
 Two are left out on purpose, each equivalent: dropping `f.state === 'in-progress' &&` from row 12 (only an in-progress request
 reaches it), and sorting `due` in place (it is the filter's own new array).
@@ -178,6 +224,7 @@ sources taken before matched after):
 | 5 | A hold moves the request | Three lane cases, the unreadable ladder's hold first |
 | 5 | Skip the streak reset on a hand-back | The facts case "movement by ANY actor" (the lane's F6 case survives it: the `take` before the hand-back is movement too) |
 | 5 | Never reset the streak in the lane | Three lane F6 cases |
+| FR1, F2 | Drop the `followUpAt` term of the restart key | Before: nothing reds (the store suite with the new case left out: 18 pass, 1 skipped; review 4305 measured the same over four suites). After: the new clock-term case reds |
 
 ## 5. Known limits
 

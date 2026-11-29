@@ -6,11 +6,13 @@
 // ONE INPUT, ONE TRY. Each input is read in a `try` of its own, so a read that throws is THAT input's `unmeasured`, with its reason,
 // and never another's: the owner inputs are independent, and `followUpDue` skips an unmeasured one by name instead of reading it as
 // false. An absent live row is `unmeasured` too, never alive (a coordinator the fleet does not show has not been measured dead).
+// The coordinator is dead only when its presence in the CURRENT listing is `dead`; asleep is not dead, and a presence in doubt, or
+// a tick with no current listing, is unmeasured (review 4305 F3, F8).
 //
 // The ports are declared here, by their consumer. `CoordStore` is named only as a type, for its readers. The time is an argument of
 // every caller of these functions; nothing here reads a clock.
 import type { Rung } from '../../../shared/overlord-ladder.js';
-import { TERMINAL_RUN_STATES } from '../../../shared/api.js';
+import { TERMINAL_RUN_STATES, type FleetSession, type Presence } from '../../../shared/api.js';
 import { REQUEST_MOVE_FIELDS, isRequestMove, isRequestState } from '../../../shared/overlordRequests.js';
 import type { FollowUpFacts, FollowUpLinkedRun, FollowUpRead, StreakFacts } from './followUp.js';
 import type { RequestMoveRow, RequestRow } from './overlordRequestStore.js';
@@ -24,8 +26,23 @@ export type FollowUpReadPort = Pick<CoordStore, 'runsForRequest' | 'runLastActAt
   openRequests(): readonly RequestRow[];
   movesOf(id: number): readonly RequestMoveRow[];
 };
-/** A session's live word from the fleet read model (`idle`, `busy`, `shell`, `dead`, ...), or why it could not be read. */
-export type LiveWordPort = (sessionId: string) => { readonly kind: 'measured'; readonly word: string } | { readonly kind: 'unmeasured'; readonly why: string };
+/** A session's presence in the CURRENT listing of the fleet (`FleetSession.presence`: alive, asleep, dead or unknown; absent from an
+ *  older server), or why it could not be read: no current listing, or no row for the id (review 4305 F3, F8). */
+export type LiveWordPort = (sessionId: string) =>
+  { readonly kind: 'measured'; readonly presence: Presence | undefined } | { readonly kind: 'unmeasured'; readonly why: string };
+
+/** The current listing of the fleet as the board's route hands it over (`currentFleetListing()`): null when the latest tick could
+ *  not list the registry, so a row kept from an older tick is never read as measured. */
+export type FleetListing = { readonly sessions: readonly Pick<FleetSession, 'id' | 'presence'>[] } | null;
+
+/** The live word port over one current listing: the row's presence as it is, never narrowed here. */
+export function liveWordOfListing(listing: FleetListing): LiveWordPort {
+  return (id) => {
+    if (listing === null) return { kind: 'unmeasured', why: WHY.noListing };
+    const row = listing.sessions.find((s) => s.id === id);
+    return row === undefined ? { kind: 'unmeasured', why: WHY.noLiveRow } : { kind: 'measured', presence: row.presence };
+  };
+}
 
 /** One stall observation of a linked run: the run, the observation's rung key (its arm and rung, never its epoch) and when. */
 export interface StallObservation { readonly runId: number; readonly rung: string; readonly at: number }
@@ -43,6 +60,10 @@ export interface FollowUpGathered {
 const WHY = {
   noOwner: 'the request has no owner',
   noCoordinator: 'the owner has no coordinator',
+  noListing: 'the fleet has no current listing',
+  noLiveRow: 'the current listing has no row for the coordinator',
+  presenceUnknown: 'the coordinator\'s presence is in doubt',
+  presenceUnsaid: 'the listing does not say the coordinator\'s presence',
 } as const;
 
 const unmeasured = <T>(why: string): FollowUpRead<T> => ({ kind: 'unmeasured', why });
@@ -69,7 +90,13 @@ function coordinatorDeadOf(row: RequestRow, read: FollowUpReadPort, live: LiveWo
   const id = coordinator.value;
   const word = attempt(() => live(id));
   if (word.kind === 'unmeasured') return word;
-  return word.value.kind === 'unmeasured' ? unmeasured(word.value.why) : { kind: 'measured', value: word.value.word === 'dead' };
+  const r = word.value;
+  if (r.kind === 'unmeasured') return unmeasured(r.why);
+  // Dead ONLY when the presence is dead (review 4305 F3): an asleep coordinator is woken by mail, so it reads as an idle one does;
+  // a presence in doubt, or one the listing does not say, is this input's unmeasured word, never dead.
+  if (r.presence === 'dead') return { kind: 'measured', value: true };
+  if (r.presence === 'alive' || r.presence === 'asleep') return { kind: 'measured', value: false };
+  return unmeasured(r.presence === 'unknown' ? WHY.presenceUnknown : WHY.presenceUnsaid);
 }
 
 /** Every request with a follow-up clock, with the decider inputs of each. A failed `openRequests` throws to the lane (the pass is

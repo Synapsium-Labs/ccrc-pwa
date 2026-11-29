@@ -308,7 +308,8 @@ import { LaneRunner } from './laneRunner.js';
 import { decideParked, decideRecipientAbsent, decideReplayCeiling, decideSendFailure, decideSessionDead, decideTmuxUnknown, MAIL_ARMED_HOLD_MS, MAIL_PARK_PROBE_MS, MAIL_PARK_RETRY_MS, parkNoticeSubject, type ParkNoticeWhat, type SettleAction } from './coord/delivery.js';
 import { revivable } from './coord/mailRevive.js';
 import { CHILD_RECLAIM_SWEEP_MS, COLLECT_OBSERVE_INTERVAL_MS, DIVERGENCE_SWEEP_MS, IDLE_NUDGE_SWEEP_MS, LC_SWEEP_MS, STALL_SWEEP_MS, PR_BACKOFF_MAX_MS, PR_SWEEP_MS, READINESS_SWEEP_MS, LANDING_RADAR_SWEEP_MS, laneRow, type LaneName } from './laneSchedule.js';
-import { runFollowUpBootPass, runFollowUpPass } from './coord/followUpLane.js';
+import { followUpRunner } from './coord/followUpLane.js';
+import { liveWordOfListing } from './coord/followUpFacts.js';
 // THE TEMP-ROOT COLLECTOR'S LANE (child reclamation wave 9, spec §5.10). A block of its own, so no import line above
 // changes: `ccdargv.js` and `childReclaimSweep.js` are imported a second time here, by name.
 import type { ChildReclaimCollectInput } from './childReclaimSweep.js';
@@ -707,8 +708,9 @@ export class FleetWatcher {
   private readonly frameLatch = changeLatch<string>();   // the `fleet` frame's byte-equality guard
   /** The fleet the last `fleet` broadcast carried — the JSON `frameLatch` last saw, unserialised. */
   private lastFleet: FleetSession[] | null = null;
-  /** The follow-up lane's boot pass (FU9) has run: once per watcher, before its first pass. */
-  private followUpBooted = false;
+  /** The follow-up lane's runner (FU9): its boot pass once per watcher, before its first pass, marked done only after it returns
+   *  (review 4305 F5). */
+  private readonly followUpRun = followUpRunner();
   /** D-6436: whether the latest tick listed the registry, and when its read began; written by `tick()` alone. */
   private registryTick: { listed: boolean; at: number } | null = null;
   /** Last-reported dialog id per session id. */
@@ -6534,21 +6536,15 @@ export class FleetWatcher {
     await this.runLane('quiz', () => { runQuizLane(port, this.deps.time.clock.wall(), (line) => console.warn(line)); });
   }
 
-  /** The follow-up lane (Overlord W2 §5.4, `coord/followUpLane.ts`): the boot pass once, then one pass on the wall clock read once.
-   *  A coordinator's live word comes from the last fleet broadcast: no fleet yet, or no row for the id, is `unmeasured`, never alive. */
+  /** The follow-up lane (Overlord W2 §5.4, `coord/followUpLane.ts`): the runner's boot pass once, then one pass on the wall clock read
+   *  once. A coordinator's live word is its presence in the CURRENT listing of the fleet, the one the board's route reads (review 4305
+   *  F8): a tick with no current listing is `unmeasured`, never the kept last fleet. */
   async sweepFollowUps(): Promise<void> {
     const port = this.deps.followUps;
     if (!port) return;
     await this.runLane('followUps', () => {
-      const now = this.deps.time.clock.wall();
-      const warn = (line: string): void => console.warn(line);
-      if (!this.followUpBooted) { this.followUpBooted = true; runFollowUpBootPass({ port, bootAt: now, warn }); }
-      const live = (id: string) => {
-        if (this.lastFleet === null) return { kind: 'unmeasured', why: 'no-fleet-yet' } as const;
-        const row = this.lastFleet.find((f) => f.id === id);
-        return row === undefined ? { kind: 'unmeasured', why: 'no-live-row' } as const : { kind: 'measured', word: row.status } as const;
-      };
-      runFollowUpPass({ port, live, laneCadenceMs: laneRow('followUps').cadenceMs, now, warn });
+      this.followUpRun({ port, live: liveWordOfListing(this.currentFleetListing()), laneCadenceMs: laneRow('followUps').cadenceMs,
+        now: this.deps.time.clock.wall(), warn: (line) => console.warn(line) });
     });
   }
 

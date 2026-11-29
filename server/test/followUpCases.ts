@@ -748,3 +748,30 @@ export function spreadAfterBootCases(m: M): Record<string, SuiteCase> {
     },
   };
 }
+
+// ---------------------------------------------------------------------------------------------------------- rungStampFrom
+// Added in fix round 1 (review 4305 F4, F6), written from the ruling: a measured rung clears the stamp, and so does movement that
+// reset the streak; otherwise the stamp stays as stored.
+
+export function rungStampFromCases(m: M): Record<string, SuiteCase> {
+  const STAMP = NOW - 5 * CAD; // a stamp five passes old
+  const measured = { kind: 'measured', value: 'full' } as const;
+  const unreadable = { kind: 'unmeasured', why: 'the ladder could not be read' } as const;
+  return {
+    'a measured rung clears a standing stamp, with or without a reset': () => {
+      expect(m.rungStampFrom({ rung: measured, stamp: STAMP, streakReset: false })).toBeNull();
+      expect(m.rungStampFrom({ rung: measured, stamp: STAMP, streakReset: true })).toBeNull();
+    },
+    'an unreadable ladder keeps the stamp while the streak goes on': () => {
+      expect(m.rungStampFrom({ rung: unreadable, stamp: STAMP, streakReset: false })).toBe(STAMP);
+    },
+    'movement that reset the streak clears the stamp even while the ladder is unreadable': () => {
+      expect(m.rungStampFrom({ rung: unreadable, stamp: STAMP, streakReset: true })).toBeNull();
+    },
+    'no stamp stays no stamp': () => {
+      for (const rung of [measured, unreadable]) for (const streakReset of [false, true]) {
+        expect(m.rungStampFrom({ rung, stamp: null, streakReset })).toBeNull();
+      }
+    },
+  };
+}

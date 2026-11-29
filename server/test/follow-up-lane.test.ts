@@ -6,7 +6,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Rung } from '../../shared/overlord-ladder.js';
 import { FOLLOW_UP_BOOT_GRACE_MS, FOLLOW_UP_BOOT_STEP_MS, FOLLOW_UP_RUNG_HOLD_PASSES, REQUEST_NEWS_EVERY_MS } from '../../shared/overlordRequests.js';
-import { followUpLanePortOf, runFollowUpBootPass, runFollowUpPass, type FollowUpLanePort } from '../src/coord/followUpLane.js';
+import { followUpLanePortOf, followUpRunner, runFollowUpBootPass, runFollowUpPass, type FollowUpLanePort } from '../src/coord/followUpLane.js';
 import type { FollowUpRead } from '../src/coord/followUp.js';
 import type { LiveWordPort } from '../src/coord/followUpFacts.js';
 import { movesOf, stampRequestNewsInTx } from '../src/coord/overlordRequestStore.js';
@@ -39,7 +39,7 @@ interface Rig { readonly f: Fixture; rung: FollowUpRead<Rung>; live: LiveWordPor
 const rig = (): Rig => {
   const f = openFixture(template);
   const r: Rig = {
-    f, rung: { kind: 'measured', value: 'full' }, live: () => ({ kind: 'measured', word: 'idle' }), lines: [],
+    f, rung: { kind: 'measured', value: 'full' }, live: () => ({ kind: 'measured', presence: 'alive' }), lines: [],
     port: { ...followUpLanePortOf({ coord: f.coord, ladder: () => ({ kind: 'unmeasured', why: 'unused' }) }), rung: () => r.rung },
   };
   return r;
@@ -253,6 +253,23 @@ describe('the rung (FU7, F13)', () => {
     pass(r, D1 + MIN);
     expect(row(r, id)).toMatchObject({ rungUnmeasuredSince: null, nudges: 0, followUpAt: D1 + MIN / 2 + HOUR });
   });
+
+  it('F4: parked on an unreadable ladder, moved back out: the movement clears the stamp, and a new hold counts from its own pass', () => {
+    const r = rig();
+    r.rung = { kind: 'unmeasured', why: 'locked' };
+    const id = routedRequest(r.f.db);
+    for (let k = 0; k <= FOLLOW_UP_RUNG_HOLD_PASSES; k++) pass(r, D1 + k * MIN);
+    expect(row(r, id)).toMatchObject({ state: 'needs-you', rungUnmeasuredSince: D1 });   // parked: the stamp stays while it sits
+    const out = D1 + FOLLOW_UP_RUNG_HOLD_PASSES * MIN + 10 * MIN;
+    moveRequest(r.f.db, id, 'answer-recorded', { at: out });
+    moveRequest(r.f.db, id, 'route-elsewhere', { at: out + 1000 });
+    expect(row(r, id)).toMatchObject({ state: 'routed', rungUnmeasuredSince: D1 });
+    pass(r, out + 1000 + MIN);                       // the ladder is still unreadable; nothing is due; the movement is seen
+    expect(row(r, id)).toMatchObject({ state: 'routed', rungUnmeasuredSince: null, movedAt: out + 1000 });
+    const due = out + 1000 + HOUR;
+    pass(r, due);                                    // due again on an unreadable ladder: held, stamped now, not parked at once
+    expect(row(r, id)).toMatchObject({ state: 'routed', rungUnmeasuredSince: due, nudges: 0 });
+  });
 });
 
 describe('a refused or stale write is that request\'s alone', () => {
@@ -323,6 +340,24 @@ describe('the boot pass (FU9)', () => {
     const once = snapshot(r);
     runFollowUpBootPass({ port: r.port, bootAt: AT + 2 * HOUR, warn: (l) => r.lines.push(l) });
     expect(snapshot(r)).toBe(once);
+  });
+
+  it('F5: the runner marks the boot done only after its pass returns: a boot read that throws once is run again on the next tick', () => {
+    const r = rig();
+    const id = routedRequest(r.f.db);
+    const now = D1 + 2 * HOUR;                       // the row is long overdue
+    let fail = 1;
+    const read = { ...r.port.read, openRequests: () => { if (fail-- > 0) throw new Error('the read failed'); return r.port.read.openRequests(); } };
+    const port: FollowUpLanePort = { ...r.port, read };
+    const run = followUpRunner();
+    const input = { port, live: r.live, laneCadenceMs: MIN, now, warn: (l: string) => r.lines.push(l) };
+    expect(() => run(input)).toThrow('the read failed');
+    expect(row(r, id)).toMatchObject({ followUpAt: D1, nudges: 0 });   // nothing ran: no pass before the boot
+    run(input);
+    // The boot spread ran on the next tick, so the overdue row got its grace instead of a follow-up at once.
+    expect(row(r, id)).toMatchObject({ followUpAt: now + FOLLOW_UP_BOOT_GRACE_MS, nudges: 0, followedUpAt: null });
+    run({ ...input, now: now + MIN });               // the boot is not run twice: a pass only, the row not yet due
+    expect(row(r, id)).toMatchObject({ followUpAt: now + FOLLOW_UP_BOOT_GRACE_MS, nudges: 0 });
   });
 });
 

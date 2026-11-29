@@ -108,6 +108,24 @@ describe('recordFollowUpInTx: one write against the row as it was read (the rest
     expect(row(db, id).nudges).toBe(0);
   });
 
+  it('a child that opened between the read and the write cleared ONLY the parent\'s clock: the write answers moved (the clock term)', () => {
+    const db = openDb();
+    const id = routedRequest(db);
+    const read = keysOf(row(db, id));
+    tx(db, () => {   // the parent-clock setter's path: a child's insert clears the parent's clock, with no revision and no count change
+      const p = planRequestInsertInTx(db, { origin: 'overlord', summary: 'a child', parentRequestId: id, consulted: [], expectedPaths: [], cites: [],
+        journalHighest: null, actor: 'overlord', actorId: 'overlord-a', at: AT + 20 });
+      if (!p.ok) throw new Error(p.why);
+      applyRequestInsertInTx(db, p.plan);
+    });
+    const after = row(db, id);
+    expect(after.followUpAt).toBeNull();
+    expect(after.nudges).toBe(read.nudges);
+    expect(after.revision).toBe(read.revision);
+    expect(write(db, id, read, { nudges: 1, followedUpAt: AT + 2 * HOUR, followUpReason: 'no-ack' })).toEqual({ ok: false, why: 'moved' });
+    expect(row(db, id)).toMatchObject({ followUpAt: null, nudges: 0, followedUpAt: null });
+  });
+
   it('a write that changed nudges ALONE between the read and the write answers moved (the nudges term)', () => {
     const db = openDb();
     const id = routedRequest(db);

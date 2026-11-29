@@ -13,8 +13,8 @@
 // writer here: a parent's follow-up clock when a child opens or its last open child ends (F2); `stampRequestNewsInTx` is the
 // other, a request's line of news from the mail door (request ids A). `recordFollowUpInTx` is the third (Overlord W2 follow-up,
 // plan `w2-follow-up.md` FU1, FU2): the follow-up lane's one bookkeeping writer, the ONE writer of `nudges`, of the five follow-up
-// columns (`followedUpAt`, `followUpReason`, `newsResets`, `newsSeenAt`, `movedAt`) and of `rungUnmeasuredSince`, and the third writer of
-// `followUpAt` beside the insert, the move writer and `setParentClockInTx`. It raises no `revision` and stamps no sequence line.
+// columns (`followedUpAt`, `followUpReason`, `newsResets`, `newsSeenAt`, `movedAt`) and of `rungUnmeasuredSince`, and one of the four
+// writers of `followUpAt`, with the insert, the move writer and `setParentClockInTx`. It raises no `revision` and stamps no sequence line.
 // `appendMove` is the one writer of
 // the moves table, private, for both appliers (F7). Every state change stamps one `request` line on the sequence, in the same
 // transaction, through `stampRequestLine`; a self-loop changes no state word and stamps nothing.
@@ -460,8 +460,8 @@ function followUpWriteFault(w: FollowUpWrite): string | null {
 
 /**
  * The follow-up's one bookkeeping writer (Overlord W2 follow-up, FU1, FU2, F5, F19; Q5 as amended): the ONE writer of `nudges`, of
- * `followedUpAt`, `followUpReason`, `newsResets`, `newsSeenAt`, `movedAt` and `rungUnmeasuredSince`, and the third writer of
- * `followUpAt` beside the insert, the move writer and `setParentClockInTx`. Inside the caller's `tx()` only. ONE `UPDATE` whose
+ * `followedUpAt`, `followUpReason`, `newsResets`, `newsSeenAt`, `movedAt` and `rungUnmeasuredSince`, and one of the four writers of
+ * `followUpAt`, with the insert, the move writer and `setParentClockInTx`. Inside the caller's `tx()` only. ONE `UPDATE` whose
  * `WHERE` re-checks the row's `followUpAt`, `nudges` and `revision` as the caller read them, so a pass a restart repeats finds the
  * row already moved and writes nothing, and a move that re-stamped an EQUAL clock is still seen by its revision: `moved`.
  *

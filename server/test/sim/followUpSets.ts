@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MutantSet } from './mutate.js';
 import {
-  followUpDueCases, followUpStreakCases, nextFollowUpAtCases, spreadAfterBootCases, type FollowUpModule,
+  followUpDueCases, followUpStreakCases, nextFollowUpAtCases, rungStampFromCases, spreadAfterBootCases, type FollowUpModule,
 } from '../followUpCases.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -108,10 +108,19 @@ const BOOT_SET = set(spreadAfterBootCases, [
   { id: 'B7 the steps start at one', old: 'i * FOLLOW_UP_BOOT_STEP_MS', new: '(i + 1) * FOLLOW_UP_BOOT_STEP_MS' },
 ]);
 
+// Fix round 1 (review 4305 F4, F6): the stamp rule the lane used to spell itself.
+const STAMP_RULE = "  return f.rung.kind === 'measured' || f.streakReset ? null : f.stamp;";
+const STAMP_SET = set(rungStampFromCases, [
+  { id: 'R1 a measured rung keeps the stamp', old: STAMP_RULE, new: '  return f.streakReset ? null : f.stamp;' },
+  { id: 'R2 a streak reset keeps the stamp', old: STAMP_RULE, new: "  return f.rung.kind === 'measured' ? null : f.stamp;" },
+  { id: 'R3 the stamp is never cleared', old: STAMP_RULE, new: '  return f.stamp;' },
+]);
+
 /** One entry per decider, keyed `<path>#<function>`; `mutation-floors.test.ts` spreads it into `MUTANT_SETS`. */
 export const FOLLOW_UP_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${KEY}#followUpDue`]: DUE_SET as MutantSet<never>,
   [`${KEY}#followUpStreak`]: STREAK_SET as MutantSet<never>,
   [`${KEY}#nextFollowUpAt`]: NEXT_SET as MutantSet<never>,
   [`${KEY}#spreadAfterBoot`]: BOOT_SET as MutantSet<never>,
+  [`${KEY}#rungStampFrom`]: STAMP_SET as MutantSet<never>,
 };

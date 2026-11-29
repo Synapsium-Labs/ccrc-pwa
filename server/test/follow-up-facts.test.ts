@@ -2,7 +2,10 @@
 // A fixture coord.db with real requests, moves, runs and run events; the live word is a stub port, and a throwing port stands for an
 // unreadable read. Fixture homes in temp dirs only, neutral names.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { followUpFactsOf, stallRepeatedSince, type FollowUpGathered, type FollowUpReadPort, type LiveWordPort } from '../src/coord/followUpFacts.js';
+import type { Presence } from '../../shared/api.js';
+import {
+  followUpFactsOf, liveWordOfListing, stallRepeatedSince, type FollowUpGathered, type FollowUpReadPort, type LiveWordPort,
+} from '../src/coord/followUpFacts.js';
 import { followUpLanePortOf } from '../src/coord/followUpLane.js';
 import type { FollowUpRead } from '../src/coord/followUp.js';
 import { removeTmpFixtures } from './tmpHelpers.js';
@@ -16,7 +19,7 @@ beforeAll(() => { template = makeTemplate('ccrc-follow-up-facts-template-'); });
 afterEach(closeFixtures);
 afterAll(() => removeTmpFixtures());
 
-const alive: LiveWordPort = () => ({ kind: 'measured', word: 'idle' });
+const alive: LiveWordPort = () => ({ kind: 'measured', presence: 'alive' });
 const rung: FollowUpRead<'full'> = { kind: 'measured', value: 'full' };
 const CADENCE = 60_000;
 
@@ -190,8 +193,11 @@ describe('movement (FU6, F6, F7)', () => {
   });
 });
 
-describe('the owner\'s coordinator (F13: never read as alive when it cannot be measured)', () => {
-  const dead: LiveWordPort = () => ({ kind: 'measured', word: 'dead' });
+describe('the owner\'s coordinator (F13, review 4305 F3 and F8: dead only when its presence in the current listing is dead)', () => {
+  const COORDINATOR = 'lane-a'; // the harness's run claimant, the programme's coordinator
+  const dead: LiveWordPort = () => ({ kind: 'measured', presence: 'dead' });
+  const listed = (presence: Presence | undefined): LiveWordPort =>
+    liveWordOfListing({ sessions: [{ id: 'lane-b', presence: 'dead' }, { id: COORDINATOR, presence }] });
   const setup = (): Fixture => {
     const f = openFixture(template);
     const id = routedRequest(f.db);
@@ -199,25 +205,38 @@ describe('the owner\'s coordinator (F13: never read as alive when it cannot be m
     return f;
   };
 
-  it('a live row that says dead reads true, and any other word reads false', () => {
-    const f = setup();
-    expect(only(f, {}, dead).due.coordinatorDead).toEqual({ kind: 'measured', value: true });
-    for (const word of ['idle', 'busy', 'shell']) {
-      expect(only(f, {}, () => ({ kind: 'measured', word })).due.coordinatorDead, word).toEqual({ kind: 'measured', value: false });
-    }
+  it('dead: a coordinator whose presence in the current listing is dead reads true', () => {
+    expect(only(setup(), {}, listed('dead')).due.coordinatorDead).toEqual({ kind: 'measured', value: true });
   });
 
-  it('a coordinator with no live row reads unmeasured, never alive', () => {
+  it('asleep: a sleeping coordinator is not dead (mail wakes it); it reads false, as an alive one does', () => {
     const f = setup();
-    const read = only(f, {}, () => ({ kind: 'unmeasured', why: 'no live row' })).due.coordinatorDead;
-    expect(read).toEqual({ kind: 'unmeasured', why: 'no live row' });
+    expect(only(f, {}, listed('asleep')).due.coordinatorDead).toEqual({ kind: 'measured', value: false });
+    expect(only(f, {}, listed('alive')).due.coordinatorDead).toEqual({ kind: 'measured', value: false });
+  });
+
+  it('unknown: a presence in doubt is unmeasured, never dead and never alive', () => {
+    expect(only(setup(), {}, listed('unknown')).due.coordinatorDead).toEqual({ kind: 'unmeasured', why: 'the coordinator\'s presence is in doubt' });
+  });
+
+  it('a presence the listing does not say (an older server) is unmeasured too', () => {
+    expect(only(setup(), {}, listed(undefined)).due.coordinatorDead.kind).toBe('unmeasured');
+  });
+
+  it('no current listing: a tick that could not list the fleet is unmeasured, never the last fleet kept', () => {
+    expect(only(setup(), {}, liveWordOfListing(null)).due.coordinatorDead).toEqual({ kind: 'unmeasured', why: 'the fleet has no current listing' });
+  });
+
+  it('a coordinator with no row in the current listing reads unmeasured, never alive', () => {
+    const read = only(setup(), {}, liveWordOfListing({ sessions: [{ id: 'lane-b', presence: 'dead' }] })).due.coordinatorDead;
+    expect(read).toEqual({ kind: 'unmeasured', why: 'the current listing has no row for the coordinator' });
   });
 
   it('no coordinator (no open claimed run) reads unmeasured, and the live port is not asked', () => {
     const f = openFixture(template);
     routedRequest(f.db);
     let asked = 0;
-    const g = only(f, {}, () => { asked += 1; return { kind: 'measured', word: 'dead' }; });
+    const g = only(f, {}, () => { asked += 1; return { kind: 'measured', presence: 'dead' }; });
     expect(g.due.coordinatorDead.kind).toBe('unmeasured');
     expect(asked).toBe(0);
   });
@@ -226,7 +245,7 @@ describe('the owner\'s coordinator (F13: never read as alive when it cannot be m
     const f = openFixture(template);
     insertRequest(f.db);
     let asked = 0;
-    expect(only(f, {}, () => { asked += 1; return { kind: 'measured', word: 'dead' }; }).due.coordinatorDead.kind).toBe('unmeasured');
+    expect(only(f, {}, () => { asked += 1; return dead(COORDINATOR); }).due.coordinatorDead.kind).toBe('unmeasured');
     expect(asked).toBe(0);
   });
 });
