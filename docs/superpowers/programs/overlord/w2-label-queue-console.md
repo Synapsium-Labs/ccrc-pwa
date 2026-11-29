@@ -96,11 +96,13 @@ Main against the plan's Task 6 and the server note's section "What the console p
 - **`label-console-title-counts-what-can-be-answered`** (the coordinator's ruling, call 2100, on review 4254's F1). The brief
   says the title's count is the read's open count. As built it is the read's `open` less the cards skipped as `absent` (never
   answered) and as having no reader (never drawn), and less the cards this section removed that the read still lists; unmeasured
-  cards stay in it, since their sentence says why they are not shown. The section draws only over something drawn under the
-  title, so a read whose open cards were all skipped as `absent` draws nothing.
+  cards stay in it, since their sentence says why they are not shown (a card whose record or text cannot be read is in `open`; a
+  card whose row mode cannot be read is counted unmeasured but is not). The section draws only over something drawn under the
+  title, so a read whose open cards were all skipped as `absent` draws nothing, and so does a read after the only card on screen
+  was answered and refused (the last card, see Known limits).
 - **`label-console-reads-after-each-answer`.** The brief says the section reads again after the last drawn card is answered
-  when cards are held back. It reads again after every answer that removes a card, which covers that case and keeps the title's
-  count the read's own.
+  when cards are held back. It reads again after every answer that removes a card, which covers that case. The title's count is
+  derived in the words module (the read's `open` less what cannot be answered, as the departure above says), not the read's own.
 - **`label-console-send-label-answer`.** The plan names the answer call `answerLabelCard`. The console's one-answer-path census
   (`server/test/census-w7/pwa.ts#answerPathsIn`, pinned by `rings/pwa-one-owner` and `census-w7/pwa`) counts every `.answerX(…)`
   call in the console as a second path for answering a session's question, so the first push's fast run went red in both. The
@@ -120,6 +122,12 @@ Main against the plan's Task 6 and the server note's section "What the console p
 - The read is whole or not at all, as the decision model's card reads: a card of a shape this console does not know, or an
   answer word a newer server adds, makes the read unreadable, so the section on an older console draws nothing (or keeps what it
   showed). A failed first read draws what an empty box draws.
+- **The last card's refused answer.** When the only card on screen is answered and the server refuses `row-changed` or
+  `not-found`, the sentence about the card is recorded, but nothing is drawn under the title, so the section unmounts and the
+  sentence is never seen: the operator sees the card go, as after an accepted answer. This follows from the ruled draw rule
+  (the section draws only over something drawn under the title) and is pinned on purpose; the sentence could not outlive the
+  re-read that follows. The plan's line "`row-changed` removes the card with a line" holds when something else keeps the
+  section drawn. It is recorded here, not changed in code (review 4270, F5).
 - Not here, ticketed elsewhere: a sentence for the session gate's wrong-origin refusal, which is console-wide; and the server
   side of F1, a card whose cited record is gone staying open.
 
@@ -194,3 +202,14 @@ after a `row-changed` answer stayed hidden until yet another read. The mark now 
 
 Nothing. No row is asked until a row is switched to shadow, so the read answers no cards and the section draws nothing on a fresh
 box, and nothing on a box whose sign-in is off.
+
+## Corrected on the programme's ledger PR after review 4270 (2026-11-29)
+
+The second review (round 2, narrow, at 40f05212ce) was accepted with a LAND call (call 2123). These wording points are
+corrected here:
+
+- The departure `label-console-reads-after-each-answer` no longer says the title's count is "the read's own" (F4).
+- The last card's refused answer is recorded under Known limits and named in the title departure (F5).
+- The departure on the title's count says which unmeasured cards are in `open` and which are not (F6).
+- Not folded: F1, F2, F3 and F7 are gaps in tests and test comments (code), and the note's claim that every test read is built
+  from the route's own arithmetic is left as the review leaves it, true for two branches and not for the row-mode one.

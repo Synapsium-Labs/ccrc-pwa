@@ -18,7 +18,10 @@ conflict.
   `goals.conflict` row is asked behind each new goal conflict, in shadow, and its answer changes nothing.
 - The relay refuses `goal-conflict-open` while a goal conflict it would deepen stands unruled. That refusal is reachable
   only after `overlord-route-v1`, last of all, and the firing rate measured before then gates it. The operator rules on
-  the pair from the home, through one session-gated door, `POST /api/programme-pairs/:key/rule`.
+  the pair from the home, through one session-gated door, `POST /api/programme-pairs/:key/rule`. (Corrected
+  2026-11-29, review 4287 F3: as built in #3748 the door is `POST /api/programme-pairs/rule`, and the pair key rides the
+  body, `{ key, episode, choice }`, because a key can pass the path parameter's length limit. The home's ruling control
+  sends the key in the body. Every later mention of the path form in this plan reads the same way.)
 
 **Why:** H23 (§5.5): "No coordinator sees across programmes. The Overlord does, so cross-programme overlap is put where
 it routes." H38 (§5.6): goal conflicts are "found by code first", and "until the operator rules, the Overlord relays

@@ -248,6 +248,8 @@ Each is a departure from the plan's text, by slug.
   doubt is unmeasured. Fix round 1 compared the presence with `dead` itself. That was a second copy of a rule `rowStanding`
   already owns, and it missed two of that rule's doubts: a row whose identity field is unmeasured reads doubt whatever its
   presence says, and `alive` with lifecycle `restarting` reads doubt too. One owner per rule, so the input reads the standing.
+  Round 2 changed one answer the other way: presence `unknown` over lifecycle `unmeasurable` reads dead (it read unmeasured),
+  because `rowStanding` rules that row gone. Only the recorded reason word and the skipped list move with it.
 
 ### 3.1 Process notes (stage 2)
 
@@ -300,3 +302,12 @@ sources taken before matched after):
   and the request measures' kebab guard. The writers map now names `applyMoveRowInTx`, done tests B's rename, as the move's
   writer of `followUpAt`. Home requests A's next-step and spend guards and floor keys, request ids B's mail-fetch guard and
   words, and act rows A part two's migration 141 and op-key floors set.
+
+## Corrected on the programme's ledger PR after review 4346 (2026-11-29)
+
+The third review (round 3, narrow, last, at 45de6ff7fc) found nothing that held the landing (call 2261). These wording points
+are corrected here:
+
+- F2: the departure `the-live-word-is-the-standing` now records the one answer that moved the other way (unknown over an
+  unmeasurable lifecycle reads dead). The inline comment in `followUpFacts.ts` that lists a pane that says nothing among the
+  unmeasured doubts is code, so it is not edited here.

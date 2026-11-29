@@ -69,7 +69,7 @@ read tool, and `overlord-gate.test.ts` at the gate (no act key: `stale-generatio
 
 **Carries from B1's reviews.** The four that are done:
 - 3749 F1: the client's UTF-8 check converts to UTF-16LE. That refuses a code point past U+10FFFF and the old five-byte form, which
-  a UTF-8 to UTF-8 pass let through. The test pins the no-iconv path too (R3).
+  a UTF-8 to UTF-8 pass let through. The test pins the no-iconv path too (R3). (Corrected 2026-11-29: since #3738 the client decides with `jq` and refuses an argument it cannot encode, with exit 2; it never sends the replacement character.)
 - 3749 F2: `name_ok` is anchored with `\A` and `\z`, and the corpus gains a project and a session with a trailing newline.
 - 3749 F3: the history route's comment says `not-started` before the frame is sent and `lost` after it.
 - 3749 F4 and F6: the read runner picks a refusal's `cause` and `refusal` by name instead of spreading `extra`, and

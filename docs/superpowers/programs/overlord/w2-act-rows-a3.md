@@ -93,8 +93,8 @@ passes, as its write's `allow`, an allow the same function took from its own cal
 controls: a literal allow, an allow from a parameter, from a parameter's answer, from a module variable, from the decider called
 past its door, from the door called in a nested function, a destructured allow, a write object from a parameter, a write with no
 allow, a call at module scope, a settle call and a writer passed on; four passing shapes are controls too. `settleActInTx` keeps its
-no-caller pin until the settling lane. **At merge no production caller exists**: the census holds that, and act journal A wires the
-first caller (part one's note, section 6).
+no-caller pin until the settling lane. **At merge no production caller exists**: the census holds that, and the first production
+caller of the act writer waits for act journal B (part one's note, section 6, said act journal A; ruled on call 2231).
 
 **The writer keeps no record of its own** (call 2084). The same file's second block holds the store to the decider's read: it
 builds no `Set`, `Map`, `WeakSet` or `WeakMap`, names neither `'spent'` nor `'forged'` itself, and its `allowRead` takes the state
@@ -185,7 +185,7 @@ plan read the allow as spent, so the apply disagrees and throws. That is the app
    grant, with an id); nothing in W2 compares the two or stores the allow's. The `by-grant` row of `ALLOW_CELL_WRITES` is where W3
    writes the grant's authority. Likewise the writer reads the allow's cell and never its word or its mode, so once grants exist a
    staged allow under a built cell would be written as a performed act. Latent in W2: no grant is passed (review 4296, call 2181).
-4. **No production caller** (section 5), so no door answers anything new at merge. No grant is passed by any door here: W2's door
+4. **No production caller** (section 5): the first one waits for act journal B, so no door answers anything new at merge. No grant is passed by any door here: W2's door
    into the decider passes none.
 5. **The whole test project's type check** is killed by the test slice's memory cap on this box (exit 137); it was run narrowed to
    the changed test files and their imports, clean, and the server's own type check ran whole, clean.
@@ -213,5 +213,13 @@ plan read the allow as spent, so the apply disagrees and throws. That is the app
 ## 10. What a running box gains at merge, and the design rule
 
 Nothing at merge: no production caller writes an act row yet, so no answer of any door moves. The writer is ready for act journal
-A's first door. This piece adds no dependence on the coding harness: it is the product's own writer over the product's own decider,
+B's first caller. This piece adds no dependence on the coding harness: it is the product's own writer over the product's own decider,
 read by the server.
+
+## Corrected on the programme's ledger PR after review 4326 and call 2231 (2026-11-29)
+
+The second review (round 2, narrow, at 1d1e7fea20) found nothing that held the landing (call 2230). The coordinator's call
+2231 ruled one wording point. It is corrected here:
+
+- Call 2231: sections 5, 8 (known limit 4) and 10 no longer say act journal A wires the first caller of the act writer. The first
+  production caller waits for act journal B, as the census test's name and the store header now say.

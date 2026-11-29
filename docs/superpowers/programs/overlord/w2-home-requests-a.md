@@ -132,8 +132,8 @@ Stage 2's departures, measured against `main` at `ec0c856580`:
     - A stale `open` reading of such a run counts as open. Beside another open pull request it reads `several-prs`.
       When it is the request's only open one and its checks read `fail`, it reads `fix-checks`, offered on a pull
       request that has since merged or closed.
-    - Nothing calls the reader yet. The age-out is ticketed for the wave that adds its first caller, and the watcher is
-      not changed here.
+    - Nothing calls the reader yet. The age-out of closed readings is ticketed as `request-facts-age-out-closed-readings`
+      and deferred to PR B, the wave that adds the reader's first caller. The watcher is not changed here.
   - **The keep rule sits in the reader** (fix round 2, review 4342 D):
     - Which closed runs reach the decider is decided in this L3 reader, not in `nextStepFor`, because the plan's ports
       put the decider's inputs, "a request's linked runs", in the reader (Task 2's interface). The decider stays a
@@ -359,3 +359,11 @@ One spend mutant was left out as equivalent: widening the rows' filter to every 
 looked up by a listed run's id. In this workspace the floors test's two `pwa/src/face/mood.ts` keys fail their baseline
 with `Cannot find package '@ccrc/ui'` (the pwa and ui packages are not installed here or on the test box's checkout); they
 do not touch this piece.
+
+## Corrected on the programme's ledger PR after review 4349 (2026-11-29)
+
+The third review (round 3, narrow, last, at c2c32afd87) found nothing that held the landing (call 2266). This wording point
+is corrected here:
+
+- F2: the note said the closed readings' age-out was "ticketed for the wave that adds its first caller" and named no ticket. It
+  now says the age-out is ticketed as `request-facts-age-out-closed-readings` and deferred to PR B.

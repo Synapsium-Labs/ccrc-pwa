@@ -38,8 +38,8 @@ Measured at `2912d2bfe2` (2026-11-28).
   server moves to `needs-you` by reason, and reopened as `unmeasured`, `no-reopen-link`. Not the store read: stage 2.
 - **The oracles.** Each decider's expected answers were written from the plan's tables by a subagent that did not open the
   decider: `doneTestCases.ts#doneTestVerdictCases`, `requestFollowOnCases.ts` and `requestMeasuresCases.ts`, each with an
-  exhaustive sweep against an oracle function of its own (310 inputs for the verdict, 118,640 parent facts, 175 dependency (245 since fix round 1 added the two bare prefixes)
-  inputs, 40 candidate inputs) and the plan's properties.
+  exhaustive sweep against an oracle function of its own (310 inputs for the verdict, 118,640 parent facts, 175 dependency inputs (245 since fix round 1 added the two bare prefixes),
+  40 candidate inputs) and the plan's properties.
 - **The censuses.** The two new files join `time-ports.test.ts`'s list; `mail-routes.test.ts`'s kebab census admits the
   measures' words through `isRequestMeasuresKebab`, derived from the module's map.
 
@@ -132,7 +132,7 @@ Measured at `34a9b44e33` (2026-11-28), after request ids A (#3656) merged; stage
 | `record-a-pins-run-the-writer-alone` | — | Record A's guard and parent-clock pins and the I12 clock pin pass a read double that moves nothing, since the step now moves those parents; the step's own moves are pinned in `request-follow-on-store` and one I12 case. No `expect` line changed; the cases are listed one by one below the table |
 | `boot-pass-is-a-flag` | A boot pass once | A flag in `watch.ts#sweepDoneTests`: the first tick runs the re-measure only |
 | `lane-counts-unreadable-tests` | — | A stored test that does not parse is counted `unreadable` in the pass's summary line; a request with no test at all (a parent that `start-parent` moved, or a route that set none) is not unreadable: the lane skips it and counts nothing, so the line is not written once a minute for it (review 4306 A1) |
-| `close-waits-for-open-children` | The plan and the record's note are silent | `close` and `close-unverified` join the record's refusal set `NO_OPEN_CHILD_MOVES` beside `close-unowned`, `drop` and `escalate` (`has-open-children`), so no caller closes a request on its own test while a child is open; the parent closes on Table 5's `close-parent` when its last counting child closes. The lane counts such a request as `waiting`, with no line of its own and no summary line (review 4306 F1, ruled, call 2207) |
+| `close-waits-for-open-children` | The plan and the record's note are silent | `close` and `close-unverified` join the record's refusal set `NO_OPEN_CHILD_MOVES` beside `close-unowned`, `drop` and `escalate` (`has-open-children`), so no caller closes a request on its own test while a child is open; the parent closes on Table 5's `close-parent` when its last counting child closes. The lane counts such a request as `waiting`, with no line of its own and no summary line (review 4306 F1, ruled, call 2207). Record A's guard 7 sweep (the loop over the other moves, which asserts each allowed with open children) now leaves out all five guarded moves; `close` and `close-unverified` are asserted refused in the guard 7 case above it |
 | `done-unverified-stays-in-w2` | Task B3: a `done-unverified` request whose second predicate is later measured closes `done` | No predicate can go from `unmeasurable` to measured in W2: a request's `operator-confirms` has no linked item before W3 (`no-linked-item`), and a done review has no recorded verdict (`verdict-not-recorded`). So the case pins the reachable reading, a `done-unverified` request that the next pass leaves there; `done-unverified` to `done` is pinned from a pending run instead (review 4306 A4) |
 | `cap-proved-by-a-fan` | "a planted cycle of parents stops at the cap and logs" | A cycle cannot be built through the store (a child cannot be a parent, and a dependency loop moves nothing), so the cap's case is a fan of 18 dependents, which stops at 16 and logs. The visited set's stop is a bare skip with no line; both stops are pinned at the decider (review 4306 A5) |
 | `store-file-is-the-callers-census-exemption` | This piece adds the census row for the follow-on caller | The move callers census exempts the store file, so a row for the step would never be read; the step's actor is pinned by the store cases' `actorKind: 'server'` assertions instead |
@@ -210,3 +210,12 @@ failed before the answer is the floors' `DT-PM-1` and `DT-PM-13`.
   fixed in the second push.
 - Every held file went by packet: the store and the delegate (request ids B), the lane wiring (follow-up, overlaps B, chat B),
   the floors (chat B) and the three censuses (act journal A, act reads A, follow-up).
+
+## Corrected on the programme's ledger PR after review 4331 (2026-11-29)
+
+The second review (round 2, narrow, at f842bbd72f) found nothing that held the landing (call 2237). These wording points
+are corrected here:
+
+- F1: the departure `close-waits-for-open-children` now says that record A's guard 7 sweep leaves out all five guarded moves, and
+  that `close` and `close-unverified` are asserted refused in the guard 7 case above it.
+- F4: the parenthetical about the 245 dependency inputs moves after "inputs", so the sentence reads straight.

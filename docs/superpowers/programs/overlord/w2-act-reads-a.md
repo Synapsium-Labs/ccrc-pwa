@@ -46,7 +46,7 @@ The plan measured `main` at `1834eb8cd` (2026-11-16). Measured on `main` at `3ee
   owned request.
 - **`outcome-writer-answers-two-more-words`**: `setActOutcomeInTx` answers `not-in-transaction` outside the caller's
   transaction and `unmeasured` on a failed statement, beside the plan's four; it writes nothing on either.
-- **`act-row-by-id-for-seen`**: Seen answers the whole row (`{ ok, act }`), so the store gains `actRowById`.
+- **`act-row-by-id-for-seen`**: Seen answers the act's console view (`{ ok, act }`, through `actViewOf`), so the store gains `actRowById` to read the row first.
 - **`credential-before-capability`**: each door asks its credential before the capability word (the read its arm, Seen the
   account gate), so an anonymous caller on an armed box gets 401 and learns nothing of the server's words; the plan's Figure 1
   asks the word first. The auth gate's suite requires a route's own 401 there.
@@ -181,9 +181,9 @@ each of those suites passes with the figures above unchanged. The coord-token ca
 
 ## 7. Proof
 
-Each file alone through the fleet test wrapper, fixture homes only. Green: the four new suites (`overlord-acts-outcome` 16,
-`calls-for` 31, `calls-for-characterization` 3, `overlord-act-read` 31, a count review 4293 corrected from the 30 this line
-said before the first round's case); the act store's and act rows' suites
+Each file alone through the fleet test wrapper, fixture homes only. Green: the four new suites (`overlord-acts-outcome` 17,
+`calls-for` 31, `calls-for-characterization` 3, `overlord-act-read` 38: the counts at the tip of review 4293's round, section 9;
+the first push held 16 and 31); the act store's and act rows' suites
 (`overlord-acts-store`, `overlord-acts`, `overlord-act-writers`, `overlord-act-catalogue`, `overlord-act-compensators`); the
 request store's; the call record's (`coord-calls`, `coord-calls-store`, `coord-calls-route`); the run record's; the digest's
 (`digest`, `digest-routes`); the Waiting screen's server suites (`ledgers-operator-routes`, `ledgers-frame`); `auth-gate`,
@@ -286,3 +286,11 @@ Since #3759 the writer widens only into the act's own programme. The read's wide
 wrote, which the schema still allows. The outcome suite's widened row is therefore a real widening through the writer, its
 widened programme then moved by one `UPDATE`, standing for that row (the coordinator's yes). Hand mutant: with the read's
 widened arm off, that case alone goes red, so it is the arm's only guard.
+
+## Corrected on the programme's ledger PR after review 4323 (2026-11-29)
+
+The second review (round 2, narrow, at f2fbf5e573) found nothing that held the landing (call 2241). These wording points
+are corrected here:
+
+- F2: section 2's `act-row-by-id-for-seen` no longer says Seen answers "the whole row"; it answers the console's view of it.
+- F3: section 7's counts now read 17 and 38 (the tip's), with the first push's 16 and 31 named as such.

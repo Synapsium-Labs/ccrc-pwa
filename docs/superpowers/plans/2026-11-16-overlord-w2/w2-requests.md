@@ -1053,7 +1053,12 @@ never a refusal word.
     - it writes exactly one read-ledger line, under `open-request`, per call;
     - its answer type has no field that carries text: a type-level test fails if one is added.
   - **Boot:**
-    - a root-cited row in `settled` answers `spend`, and a cited row in `delivered` settles as a `cite`;
+    - a root-cited row in `settled` answers `spend`, and a cited row in `delivered` settles as a `cite`; (Corrected
+      2026-11-29, call 1970, review 4190 F5, departure `non-root-citation-not-settled-at-boot`: a cited `delivered` row
+      does not settle as a `cite` at boot, since W1's actor map lets only the citing door settle. The spend arm takes
+      every root-cited row from any state, and the insert's decider refuses a child citation its root does not cite
+      (RQ9's `not-in-root`), so every cited row a door can write is covered. The decider holds that subset, not the
+      store.)
     - a `spent` row with no root citation stays `spent`;
     - with `restoreFloor` 40, rows up to 40 answer `spend` and row 41 does not;
     - with `restoreFloor` null, nothing is spent by the floor;

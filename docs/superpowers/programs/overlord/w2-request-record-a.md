@@ -140,9 +140,9 @@ One mutant is left out on purpose: dropping the entry rule from the reason guard
 move that enters `needs-you` already carries a reason word. It becomes killable when one does not.
 
 Task A3's store mutations, each made by hand, run against the store test and restored byte for byte (measured with
-`git diff`): the root check dropped from the insert plan (3 of 33 red, before the unique index is reached); the
+`git diff`): the root check dropped from the insert plan (3 of 34 red, before the unique index is reached); the
 revision raise removed (5 red); the parent's clock stamp removed (3 red, the F2 cases); the stamp call removed from the
-move writer (the stamp census reds, and 4 store cases).
+move writer (the stamp census reds, and 5 store cases).
 
 Hand mutations on the guards (each reds, then restored): `hand-back-blocked` pointed at `routed` (two cases red);
 `done` added to `withdraw`'s `from` (three red); the revision raise removed from the move writer, a raise added to the
@@ -210,3 +210,12 @@ round above already committed. The two land in one push.
   - The gate's count lines stay at `main`'s, since this piece adds no route: 345 scanned, 342 HTTP, 222 gated, 120 exempt,
     over 34 route files. This piece changes no route file and registers no route. The auth gate suite asserts the 345
     and states the other four in its comments.
+
+## Corrected on the programme's ledger PR after review 4156 (2026-11-29)
+
+The review (round 1, at 27326c30f0) found nothing that held the acceptance (call 1906). These wording points are corrected
+here:
+
+- F1: the dropped root check reds 3 of 34 store cases (the store suite has 34 since the kebab case was added after this note was
+  first written), and the move writer's dropped stamp call reds the stamp census and 5 store cases, not 4.
+- F2 (a test title that says six columns where the case asserts seven) is a test title: not folded, no test edited.

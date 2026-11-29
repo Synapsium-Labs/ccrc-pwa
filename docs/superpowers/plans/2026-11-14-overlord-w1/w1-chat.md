@@ -993,6 +993,9 @@ any row a crash between the two commits left out.*
    - it asks `nextReplyId`: the larger of the store's highest reply id and the privacy journal's, plus one, so a reply
      id is never used twice across a wipe and a restore, as a message id is not (§9.4 rule 12);
    - it appends the privacy journal's `privacy-reply-issued` record, `{ kind, id, at }`, which holds no words;
+     (Corrected 2026-11-29, call 1888: no new journal kind is built. A server below PR B would read a journal holding a
+     new kind as malformed. A reply takes its id from the journal's one issued-id sequence and is recorded with the
+     existing kind, `privacy-message-issued`; the store's highest id is the larger over messages and replies.)
    - it reads this session's operator messages picked up after its previous reply's `at` and at or before this one's,
      and asks `replyLinks` (L1, pure) for `inReplyTo`, the newest of their ids or null, and `offRecord`, true when any
      of them is off the record: a reply to a message sent off the record is off the record too (§9.4 rule 9);
@@ -1036,6 +1039,7 @@ CREATE INDEX overlord_replies_at ON overlord_replies (at);
 - Modify: `server/src/operatorModel/` (the migration, `recordReply`, `nextReplyId`, the readers `repliesPage` and
   `repliesSince`, and the boot pass's reply arm)
 - Modify: `server/src/operatorModel/privacyJournal.ts` (`privacy-reply-issued`, and the highest reply id read at boot)
+  (Corrected 2026-11-29, call 1888: no new kind; a reply's id is recorded with the existing `privacy-message-issued`.)
 - Modify: `shared/continuity-reports.ts` (`HOOK_REPORT_KIND_MAP` gains `reply`, and `HookReport` its arm) and
   `server/src/continuity/hookReports.ts` (`hookReportOf`'s `reply` arm: a uuid, an integer time, a string of at most
   `REPLY_REPORT_MAX_BYTES`, a boolean and an optional count)
@@ -1219,7 +1223,8 @@ numbers.
   - lane C's continuity store: `generationsOf` (`server/src/continuity/continuityStore.ts`);
   - lane F and W1a share `pwa/src/session/Composer.tsx`, whose new props are opt-in;
   - PR B, in lane D's private store: the `overlord_replies` migration, `recordReply`, `nextReplyId`, `repliesPage`,
-    `repliesSince`, the privacy journal's `privacy-reply-issued` kind and the boot pass's reply arm;
+    `repliesSince`, the privacy journal's `privacy-reply-issued` kind and the boot pass's reply arm (corrected
+    2026-11-29, call 1888: no new kind is built; a reply's id is recorded with the existing `privacy-message-issued`);
   - PR B, in door process B1's files: the report kind `reply` (`shared/continuity-reports.ts`,
     `server/src/continuity/hookReports.ts`), the report door's `reply` arm (`server/src/continuity/routes.ts`), and the
     hook's `Stop` arm with its spool (`ccd/session-hook.sh`, `ccd/lib/transcript.jq`);

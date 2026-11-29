@@ -96,15 +96,40 @@ Workspace: the Overlord programme's coordinator (slug `overlord`); issue #2491
 | W1 | Home B: the Overlord's place, its readiness word on three rows, the place-visible mark | #3457; run 3960 | merged (3fda0fc9b1, 2026-11-27 02:49:25Z) after reviews 3998 and 4021 |
 | W1 | Home C: Settings, the account facts and Clear, the place's carried words, the forced rebind's pair | #3489; run 4037 | merged (539aa48b11, 2026-11-27 15:21:49Z) after reviews 4056, 4065, 4074 and 4093 (the last on the merge after a send-back for a conflict) |
 | W1 | Chat A: the chat's thread, its two read doors and the client's calls | #3488; run 3961 | merged (07e8cc51e1, 2026-11-27 21:27:45Z) after reviews 4070, 4084, 4120 and 4130 (the last two past the cap of three, extended for one named scope, calls 1845 and 1865) |
-| W1 | Chat B: the chat's second PR (plan `w1-chat.md`, Task 5 on); its brief carries tickets `chat-pages-operator-messages-past-100` and `chat-ceiling-retry-delay-unbounded` | run 4148, wave 249 | building since 2026-11-27 (call 1883) |
-| W1 | The `overlord-v1` build (plan `2026-11-25-overlord-w1-overlord-v1.md`) | run 4149, wave 250 | building beside chat B (call 1883); its PR is a draft until chat B is on `main`; its merge waits for chat B and its entry checklist |
+| W1 | Chat B: each reply recorded in the private store when its turn ends, with the chat's reply rows (plan `w1-chat.md`, Task 5 on) | #3632; run 4148 | merged (4245adbdea, 2026-11-28 21:10:01Z) after reviews 4173, 4237 and 4268 (the last at the cap, big call 2121) |
+| W1 | Chat B's carries: a reply is never more public than the turn that opened it or the task it carries | #3769; run 4294 | merged (d3fd986c06, 2026-11-29 06:19:25Z) after reviews 4320 and 4345; it landed before the `overlord-v1` build, by call 2211 |
+| W1 | The `overlord-v1` build: the word, the Overlord's W1 card, the client gate and the lane guard `overlord-lanes-unarmed` (plan `2026-11-25-overlord-w1-overlord-v1.md`) | #3629; run 4149 | merged (5c3d670ae1, 2026-11-29 09:32:09Z) after reviews 4172, 4193 and 4314 (big calls 1887 and 1941) |
 | W1 | The Overlord clause (§11.4), clause 24 | #3354; plan `docs/superpowers/plans/2026-11-25-overlord-w1-coordinator-clause.md` | merged (1ec2db8ec3); D-9022 to D-9025 |
 | W2 plans | The index, one plan per piece, the fold: #2917; #2921 to #2925, #2928, #2930 to #2933, #2935 to #2938; #2952. Plans in `docs/superpowers/plans/2026-11-16-overlord-w2/` | those PRs | merged |
 | W2 | The pieces that need nothing from W1, built first: the vocabulary, row revisions, private names (A, B), the decision-model port and its arming (A, B), overlaps A, remaining work (A, B), done tests A, forecasts and health (A, B) | #2939; #2965; #2940, #2961; #2948, #2990; #2949; #2951, #3002; #2964; #2987, #3003 | merged |
-| W2 | The act catalogue, PR A (plan `w2-act-catalogue.md`, Tasks A1 to A4) | #3608; run 4112 | draft; wave-done verified at 78fb992661; review 4135 ruled (call 1874); fix round 1 with the merge of main 07e8cc51e1 building; a narrow round 2 follows |
-| W2 | The request record, PR A (plan `w2-requests.md`, Tasks A1 to A3 here; Task A4 is a later run, wave 257, call 1826); it carries one migration | #3609; run 4113 | draft; the first fast run was red in three of its own server shards; fix round and the merge of main 07e8cc51e1 building; no review yet |
-| W2 | W2 Settings: the decision model's cards and the private-name list (plan `w2-settings.md`) | #3612; run 4114 | draft; wave-done verified at af6b399fdd; review 4139 ruled (call 1876); fix round 1 with the merge of main 07e8cc51e1 building |
-| W2 | Route and follow up, the rest: the act catalogue B, act rows, journal and reads, the request record B and ids, the coordinator and operator doors, relay, follow-up, inbox band 3, label queue, the board's and home's W2 parts, overlaps B, done tests B, `overlord-route-v1` | plans merged | planned; the label queue A (wave 254) is ready and waits for a builder slot; briefs are ready for the act catalogue B (wave 255) and request ids A (wave 256); the others wait on the pieces above, in the W2 index's order |
+| W2 | The act catalogue, PR A (plan `w2-act-catalogue.md`, Tasks A1 to A4) | #3608; run 4112 | merged (9d3a88b0eb, 2026-11-28 03:31:52Z) after reviews 4135 and 4158 |
+| W2 | The request record, PR A, first part (plan `w2-requests.md`, Tasks A1 to A3); migration 135 | #3609; run 4113 | merged (1efcbe78cb, 2026-11-28 02:15:37Z) after review 4156 |
+| W2 | The request record, PR A, second part (Task A4): the citing reader, the boot pass's spend arm and restore floor, and I12 | #3647; run 4175, wave 257 | merged (ac09ad60da, 2026-11-28 07:44:12Z) after reviews 4190 and 4199 |
+| W2 | W2 Settings: the decision model's cards and the private-name list (plan `w2-settings.md`) | #3612; run 4114 | merged (cc113350db, 2026-11-28 05:56:40Z) after reviews 4139, 4167, 4183 and 4191 (the last past the cap, extended for one named scope) |
+| W2 | The act catalogue B: `overlordMayAct`, its bound allow, its one W2 door and the policy port | #3660; run 4181, wave 255 | merged (90249eede7, 2026-11-28 15:05:18Z) after reviews 4213, 4224 and 4231 (the last at the cap, big call 2058) |
+| W2 | The act catalogue B's carries: every fact the may-act decider reads held to its type, and the allow's three-way read | #3723; run 4248, wave 266 | merged (15059a621f, 2026-11-28 20:05:57Z) after review 4258 |
+| W2 | Act rows A, first part: the act rows, their one writer and the count at gate step 10; migration 136 | #3664; run 4182, wave 258 | merged (1a2471681e, 2026-11-28 11:02:26Z) after reviews 4205 and 4218 |
+| W2 | Act rows A, first part's carries: the lane and boot settle lines, the port's doc | #3699; run 4226, wave 264 | merged (1dc881aa6d, 2026-11-28 14:13:11Z) after review 4229 |
+| W2 | Act rows A, third part: the act writer takes the may-act decider's allow | #3759; run 4249, wave 269 | merged (4c60f2874f, 2026-11-29 03:30:18Z) after reviews 4296 and 4326 |
+| W2 | Act rows A, second part: the operation key at step 7k, `op-key-reused` and the retried witness; migration 141 | #3795; run 4297, wave 280 | merged (40168e4b68, 2026-11-29 13:05:38Z) after reviews 4336, 4347 and 4352 |
+| W2 | The act journal A: the journal, its daily signed head and the doctor check over both journals; migration 140 | #3700; run 4207, wave 260 | merged (64fdbe6e92, 2026-11-29 08:24:19Z) after reviews 4247, 4330 and 4338 |
+| W2 | The act reads and Seen, PR A: the act read's two arms, the Seen door, the outcome and Seen writers, `callsFor` | #3755; run 4273, wave 276 | merged (9654ea9375, 2026-11-29 16:19:19Z) after reviews 4293 and 4323 |
+| W2 | The label queue, PR A (server): the weekly pick, label cards and labels, the two doors; migration 137 | #3641; run 4163, wave 254 | merged (1ca7c235e1, 2026-11-28 13:43:28Z) after reviews 4185, 4210, 4220 and 4230 (the last extended for the renumbering merge alone) |
+| W2 | The label queue, console piece: the label cards on Waiting on you and the client's two calls | #3717; run 4239, wave 267 | merged (ec0c856580, 2026-11-28 21:39:05Z) after reviews 4254 and 4270 |
+| W2 | The decision model's state reads gain a message and a mail reader (one bounded lane reader) | #3720; run 4243, wave 268 | merged (ef44da889a, 2026-11-28 22:10:28Z) after reviews 4252 and 4276 (big call 2073) |
+| W2 | Request ids A: request ids on runs, mail and goals changes; the run gate, the Overlord recipient, the report's hold; migration 138 | #3656; run 4174, wave 256 | merged (34a9b44e33, 2026-11-28 20:36:55Z) after reviews 4216, 4246 and 4278 |
+| W2 | Request ids B: the overlord sender, the fetch's recipient rule and the attested quote | #3781; run 4264, wave 274 | merged (98dac8ecd2, 2026-11-29 12:32:42Z) after reviews 4319, 4343 and 4351 |
+| W2 | The request record B, first part (Tasks B1, B2): the code shortlist, its reader, and touched on the history op | #3690; run 4208, wave 261 | merged (3eeff5c5d6, 2026-11-28 17:34:56Z) after reviews 4232 and 4244 |
+| W2 | The request record B1's carries: the bound at the grammar in literals, the refused-path shapes, the lost-answer words | #3815; run 4271, wave 271 | merged (e18052bf9f, 2026-11-29 06:53:48Z) after review 4344 |
+| W2 | Relay A, first part (Tasks A1 to A3): the body grammar, the relay's verdict and facts, the cited-name match | #3685; run 4209, wave 262 | merged (4566d9819c, 2026-11-28 22:41:54Z) after reviews 4235, 4245 and 4281 |
+| W2 | Overlaps B, first part (Tasks 6 and 7): the goal-conflict ask in shadow, the ruling door, the pairs on the portfolio read | #3748; run 4274, wave 277 | merged (33eb67a4ae, 2026-11-29 01:34:07Z) after reviews 4287, 4295 and 4310 (Task 5, the pair mail, is ticket `w2-overlaps-b-pair-mail`, big call 2129) |
+| W2 | Done tests B, first part (B1, B2, B3, B5): the request verdict, the follow-on step, the done-test lane, the measures read | #3765; run 4259, wave 272 | merged (b7380fcb70, 2026-11-29 04:06:58Z) after reviews 4306 and 4331 |
+| W2 | The follow-up: the server's clock on each open request, its one writer, the gatherer and the lane; migration 142 | #3768; run 4262, wave 273 | merged (be6b2741be, 2026-11-29 15:45:54Z) after reviews 4305, 4334 and 4346 |
+| W2 | The coordinator's request doors: ack, decline, blocked and failed | #3778; run 4269, wave 275 | merged (1881624caf, 2026-11-29 14:20:13Z) after reviews 4327 and 4339 |
+| W2 | Home requests A: the Home's next steps, the tap and spend, on the server | #3792; run 4279, wave 278 | merged (70c1b05200, 2026-11-29 11:23:10Z) after reviews 4322, 4342 and 4349 |
+| W2 | Carries, three batches: the test box admin tests search only known text (#3667) and a Settings card stays held until its retry is sent; the boot line's words, the admin routes case's clock hold, the bridge case's known-text search; one case per verb and variant in the key-rotate file (#3646) | #3674, #3696, #3711; runs 4200, 4222, 4234 | merged (058409de83, deab719c7a, 2912d2bfe2, 2026-11-28) after reviews 4206, 4227 and 4240 |
+| W2 | The macOS-only reds of this programme's suites, made portable or named Linux-only (issue #3607) | #3738; run 4255, wave 270 | merged (00c22730f0, 2026-11-29 02:07:40Z) after reviews 4299 and 4311 |
+| W2 | Not built yet: inbox band 3, the operator's request doors, the board's W2 part, the label queue B, overlaps B's pair mail, the act reads B, the request record B3 to B5, relay A4 to A6, done tests B4, the act journal B, `overlord-route-v1` | plans merged | blocked; "Since #3624" says what each waits on |
 | D-8126 | A4 calls made for you, Overturn and Seen; A5 the decide-by-default clause 21; A6 the detectors that act; A7 the server owns its faults; A9 the rule after compaction | #3072, #3100, #3080, #3079, #3146 | merged (taken into this programme by the operator's direction of 2026-11-19). A10 is a measurement due about 30 days after A9's rollout mail; A8 and the cap counting are not this programme's |
 | Capacity | Waiting workers sleep and hold no slot: the design and plan (D-8789 to D-8793); an own-run hold passes the run-done sleep; an idle worker sleeps after 30 minutes, in shadow; a run holds a dispatch slot only while its worker works; a refused coordinator is mailed when a slot frees; follow-up round 1; the in-place bind (W1-4b, D-6096) | #3091, #3092, #3101, #3103, #3117, #3133, #3134 | merged. W1-5 (D-6097) not built |
 | Mid-turn mail | The design and plan; PR 0 (the rig check); PR 1 (delivery times on `MailSummary`); PR 2 (urgent mail's sender rule); PR 3 (the `mailhold` route field); PR 4 (the projection and its decider); PR 5 (the notice line and refusal, shadow); PR 6 (the subagent ack refusal, shadow); PR 2b and 4b (urgent mail at the ingress, the reclaim repoint) | #3054, #3059; #3063; #3065; #3073; #3064; #3087; #3067; #3083; #3147 | merged |
@@ -1781,6 +1806,258 @@ bullets differ from the subsections above, these are the rule now.
   `decision-model-view-drops-an-unknown-row-not-the-view` and `macos-reds-history-arg-and-capture-env`. Dropped as done
   by #3599: `spec-rule-prefer-mechanisms-ccrc-owns`.
 
+### Since #3624 (2026-11-27 21:35Z to 2026-11-29 17:00Z)
+
+Every Overlord pull request open at the start of the period landed, and so did every piece dispatched during it: 32 pull
+requests between 02:15Z on 2026-11-28 and 16:19Z on 2026-11-29. The calls cited below are this coordinator's. The big ones, raised to the operator, are 1887 and 1941 (the `overlord-v1` guard), 1888 (a reply's id),
+1952, 2071, 2121 and 2161 (chat B and its carries), 2058 (the act catalogue B at the cap), 2073 (one lane reader of
+operator text), 2129 (the pair mail is held) and 2164 (how reviewers count suites); the rest are routine. Where these
+bullets differ from the subsections above, these are the rule now.
+
+- **What landed, in order.** Each through the merge queue at its reviewed head, after a landing entry pinned at that
+  head. Coordination-database migrations are named where a piece took one.
+  - 2026-11-27 and 28: #3624 (this ledger's last PR; 9ccb5f19c2, 23:06Z on the 27th); the request record A's first
+    part #3609 (1efcbe78cb, 02:15Z; migration 135); the act catalogue A #3608 (9d3a88b0eb, 03:31Z, on its second queue run); W2
+    Settings #3612 (cc113350db, 05:56Z); the request record A's Task A4 #3647 (ac09ad60da, 07:44Z); carries batch 1 #3674
+    (058409de83, 08:56Z; closes #3667); act rows A's first part #3664 (1a2471681e, 11:02Z; migration 136); carries batch
+    2 #3696 (deab719c7a, 13:13Z, after one re-enqueue); the label queue A #3641 (1ca7c235e1, 13:43Z; migration 137); act
+    rows A's first carries #3699 (1dc881aa6d, 14:13Z); the act catalogue B #3660 (90249eede7, 15:05Z, after one
+    re-enqueue); carries batch 3 #3711 (2912d2bfe2, 16:09Z; fixes #3646); the request record B's first part #3690
+    (3eeff5c5d6, 17:34Z, on its third queue run); the catalogue B's carries #3723 (15059a621f, 20:05Z); request ids A
+    #3656 (34a9b44e33, 20:36Z; migration 138); chat B #3632 (4245adbdea, 21:10Z; its own private-store migration, none in
+    the coordination database); the label console #3717 (ec0c856580, 21:39Z); the decision model's state reads #3720
+    (ef44da889a, 22:10Z); relay A's first part #3685 (4566d9819c, 22:41Z).
+  - 2026-11-29: overlaps B's first part #3748 (33eb67a4ae, 01:34Z); the macOS reds #3738 (00c22730f0, 02:07Z); act rows
+    A's third part #3759 (4c60f2874f, 03:30Z); done tests B's first part #3765 (b7380fcb70, 04:06Z); chat B's carries
+    #3769 (d3fd986c06, 06:19Z); the request record B1's carries #3815 (e18052bf9f, 06:53Z); the act journal A #3700
+    (64fdbe6e92, 08:24Z; migration 140); the `overlord-v1` build #3629 (5c3d670ae1, 09:32Z); home requests A #3792
+    (70c1b05200, 11:23Z); request ids B #3781 (98dac8ecd2, 12:32Z); act rows A's second part #3795 (40168e4b68, 13:05Z;
+    migration 141); the coordinator's request doors #3778 (1881624caf, 14:20Z); the follow-up #3768 (be6b2741be, 15:45Z;
+    migration 142); the act reads A #3755 (9654ea9375, 16:19Z).
+  - Other programmes' landings this programme waited on or answered: Desktop polish's frames width follow-up #3613 (the
+    capture gate opens on its side; call 1959: nothing to wire here), its fix of the `ccrc-update-kept` flake #3640
+    (#3528), its box frames alarm #3709 (migration 139, by the slot rule in the Next-wave brief), and the Native Docs reader's #3687, which
+    cured the reader render-job flake #3645. The landing-order programme's #3796 fixed the landing census timeout #3775.
+  - The count lines on `main` are now 355 scanned, 352 HTTP, 227 gated, 125 exempt and 37 route files, with 114 box-token
+    lanes. Each piece that moved them gave the Desktop polish and Native Docs reader coordinators the figures before its
+    enqueue and at its merge, and so did each piece with a migration (the Kit programme's coordinator too, for the last
+    ones, once its first wave held a migration of its own).
+- **Chat B (#3632) and its carries (#3769).**
+  - Call 1888 (big): a reply takes its id from the privacy journal's one issued-id sequence and is recorded with the
+    existing kind. The plan's new kind would make a server below the PR read the journal as malformed and refuse every
+    operator message until the file was moved aside by hand. An older-reader characterization is the proof.
+  - Review 4173 (round 1, full, at b6818981f6) found that a turn opened at idle by a notice or a command row took in the
+    previous turn, so an earlier reply was recorded again, on the record even when the first was off it (F1), and that a
+    late spooled body could take later messages (F2). Call 1952: fix round 1 with one merge of main, under one rule:
+    every doubt about a reply's links falls toward off the record. The hook stayed at its growth cap; new logic went into
+    the transcript library. F2's second half was proposed first and accepted: the reply report names the message ids its
+    own turn's prompt rows name (at most 64; a cut list is off the record), the server verifies each id before linking,
+    and the fleet's and the server's clocks are never compared. Ticket `reply-response-window-and-acted-rule`.
+  - Review 4237 (round 2, narrow) held the landing on F1, a reply whose turn names no message and whose window is empty.
+    Call 2071 (big, amending call 1952): such a reply takes the record state of the session's previous reply, decided
+    server-side in the pure links decider, and an unreadable previous reply is off the record; absorbed mid-turn messages are named in the transcript library; one turn-bound definition is shared by the
+    console and the hook. Two code-scanning alerts on test lines were fixed before the round; every wave-done since checks
+    that no code-scanning thread is open.
+  - Review 4268 (round 3, the cap) found the privacy residual of call 2071: three shapes stored on the record (a notice
+    turn absorbing an on-record message; a one-step inheritance; nothing named with an on-record-only window). Call 2121
+    (big): land at the cap with Known limits, and a carries piece follows at once, before an Overlord is designated on any
+    box (tickets `chat-b-record-state-carries` and `chat-b-words-and-pins-carries`).
+  - The carries (run 4294, wave 279). Its first question was ruled by call 2161 (big): a turn a notice opened is tied, by
+    the notice's tool-use id, to the turn that launched it and takes that reply's state; any doubt, and more than 64 keys,
+    is off the record; the five rules stand beside the tie, which only adds privacy; the previous reply is the store's
+    newest, whatever the session. Its first push held 9 of the ruling's 13 points; it was sent back for one completion
+    push before review. Review 4320 (call 2226) and review 4345 (call 2258: land) followed. The store's row mapper now
+    fails closed on the off-the-record fact (ticket `private-store-off-record-mapper-fail-open`). Known limit
+    `one-lost-reply-without-a-signal` and ticket `chat-absorbed-name-asks-previous`.
+- **The `overlord-v1` build (#3629).**
+  - Call 1887 (big): a guard joins the piece. The designate door refuses a Start while any of the continuity, launch
+    profile and anchor-slot lanes is not live, naming the lanes. The builder's proposal was accepted with three changes:
+    the word is `overlord-lanes-unarmed` (409); the wire carries lane names and `shadow`, `gated` or `unread` only, and
+    store detail goes to the server log. The guard's commits came first, and a standing designation is unchanged. The
+    merge no longer waited on a hand-read entry checklist.
+  - The refusal row rides the feature PR. The refusal-table guard holds the spec's Table 11.6 two ways, and its code-only
+    list may only shrink, so a new word needs its spec row in the same PR. This is standing for every later piece that
+    coins a refusal word: **this ledger adds no refusal rows**, which replaces the "Still owed" line of "Since #3599" on
+    spec refusal rows. `op-key-reused` (#3795) rode its PR the same way.
+  - Review 4172 (round 1, full) held on F1: in local mode the Start refused for good, because the guard read an empty
+    link list that production never builds. Call 1941 (big, amending call 1887): the fleet mode is the fact, with
+    production-shaped cases in both modes; Restart reads the anchor slot only and refuses with the same word when it is
+    not live; F2 (a lane lowered after a Start is not reported) is a Known limit and ticket
+    `overlord-lowered-lane-after-start-is-reported`. Ticket `overlord-history-door-in-local-mode`.
+  - Review 4193 (round 2, narrow): the fix round held. Its F1 (readiness's `restartable` passes no anchor view) is a
+    reworded Known limit, added to the same ticket; its F2 pin rode the merge round after chat B (call 1979).
+  - Review 4314 (round 3, the last, at 1b1cff9f0c) found no behaviour defect. The pull request's body was stale and was
+    rewritten before the ready mark. It confirmed that the designate door reads only `continuity-v1`, so a designation
+    made through the door alone records replies on `main` today, and this PR adds no condition to that path. Call 2211:
+    accepted, landing only after chat B's carries were on `main`. Ticket `overlord-v1-carries-3`.
+- **The act spine** (the catalogue, the rows, the journal, the reads).
+  - The act catalogue A: review 4158 (round 2, narrow) found nine minor points, none holding; call 1909: land. Ticket
+    `act-ceiling-raise-throw-line-and-scan-edges` went into act rows A's brief.
+  - The act catalogue B: reviews 4213 (call 2029) and 4224 (call 2043) sent back positive-form reads of every fact, a
+    policy ask that never throws and forwards no thrown text, and an answer kind read positively. Review 4231 (round 3,
+    the cap) found no defect at well-typed input; its survivors were cast values on a grant path that is dormant in W2.
+    Call 2058 (big): land at the cap with Known limits, and its carries go to a fresh worker (#3723: every fact the
+    decider reads held to its type, and `mayActAllowState`, the allow's three-way read, fresh, spent or forged). The
+    spec's port table owes a ring correction for the default policy adapter (departure `default-adapter-reads-l1`).
+  - Act rows A was cut in three (call 1950, after a read of the plan against the catalogue B). Part 1 (#3664): review
+    4205 (call 2006) and review 4218; call 2036 landed it first at slot 136, because the longest chain waited on it. Its
+    carries (#3699) went to a fresh worker (call 2045). Part 3 (#3759) was built on an interim for the allow's state and
+    swapped at its merge (calls 2083 and 2084): the write names its programme by `{slug, id, incarnation}` or null, and
+    in W2 the allow binds no programme (Known limit `allow-binds-programme-by-row-id-only`; ticket
+    `act-allow-binds-programme-slug`). Reviews 4296 (call 2181) and 4326 (call 2230: land). Part 2 (#3795): its first
+    question was ruled yes to all (the key at step 7k; the derived no-act rule for fenced reads; the first-retry helper);
+    reviews 4336 (call 2244), 4347 (call 2264: the witness verdict prefers the call's own spent witness) and 4352
+    (call 2274: accept).
+  - No act writer has a production caller yet. The first caller waits for the act journal B's adoption, a duty checked in
+    every act-spine brief and review (ticket `act-journal-b-confirm-adopts-case`).
+  - The act journal A (#3700) was built in three stages: stage 1 and a middle stage locally on an interim port, the last
+    stage on the go after act rows A's first part merged. Review 4247 (round 1) sat behind the fleet's test queue for
+    hours and reported unmeasured suites (a stale dependency install in its worktree); call 2162: a fix round, and round 2
+    re-ran what round 1 left unmeasured from a fresh install. Reviews 4330 (call 2228) and 4338 (call 2250: land). The
+    head read is exempt in the mask census, a departure the reviews read closely.
+  - The act reads A (#3755): every needs-first had been on `main` since 11:02Z on 2026-11-28, but no brief named it until
+    17:50Z (call 2117). Review 4293 (call 2174) found that the plan's AR6 stands: the act read has no ownership check, and
+    the brief's premise was wrong. Review 4323 (call 2241: accept, with one landing merge).
+- **The request record, request ids, the doors and the follow-up.**
+  - The request record A: review 4156 (round 1, full) confirmed nothing; call 1906: land. Its Task A4 (#3647): review
+    4190 (call 1970) corrected the coordinator's own brief (I12 is the follow-up clock, not three citation verdicts) and
+    ruled the departure `non-root-citation-not-settled-at-boot`; review 4199 (call 1987: land).
+  - Request ids A (#3656): the fixed-line mail table's shape was ruled (one optional hold column, `card` or
+    `until-acked`, with no rename on any wire); the mail door's Overlord arm is lifted only for the owner of an open
+    request with an Overlord designated. Reviews 4216 (call 2051: a held report survives a run's close; a non-owner gets
+    `main`'s answer byte for byte), 4246 (the request verdict inside the open-run transaction) and 4278 (call 2136:
+    land).
+  - Request ids B (#3781), built in two stages: call 2113 put the fetch-time private-name check, a private-store read
+    for the mail fetch, and one reader of a request's cited ids in this piece; an off-the-record message is never text.
+    Reviews 4319 (call 2219), 4343 (call 2262) and 4351 (call 2270: accept). The reviewer traced the code-scanning
+    path-injection alerts open on `main` and found no reachable flow added; nothing was dismissed.
+  - The request record B's first part (#3690): the history coordinator kept the header line's refusal of the Overlord
+    read kind as a deliberate guard, and a third pin holds it (ticket `touched-runner-reserves-without-the-header`).
+    Reviews 4232 (call 2062: one path bound on both sides) and 4244 (call 2085: land). Its carries (#3815): review 4344
+    (call 2259: land).
+  - Relay A's first part (#3685): reviews 4235 (one expected-path reader, asked later by the request door and the
+    shortlist: ticket `expected-path-reader-one-definition`), 4245 (call 2087) and 4281 (call 2131: land).
+  - Done tests B's first part (#3765), built in two stages: review 4306 (call 2207) found the lane could close a parent
+    with open children; `close` and `close-unverified` joined the record's moves that refuse an open child, not a skip in
+    the lane. Review 4331 (call 2237: land).
+  - The follow-up (#3768), built in two stages: review 4305 (call 2202) ruled the presence table (dead only when
+    presence is dead; asleep reads like idle; no current listing is unmeasured); reviews 4334 (call 2243) and 4346 (call
+    2261: accept). Ticket `board-live-word-reads-presence`: the board shows a hibernated coordinator as dead too.
+  - The coordinator's request doors (#3778): reviews 4327 (call 2229) and 4339 (call 2253: accept). Four landing merges
+    followed, one per conflicting landing ahead of it.
+  - Home requests A (#3792): reviews 4322 (call 2227), 4342 (call 2255) and 4349 (call 2266: accept). The facts'
+    age-out of closed readings is ticket `request-facts-age-out-closed-readings`, deferred to PR B.
+- **The label queue, the state reads, overlaps B, the carries and the macOS piece.**
+  - The label queue A (#3641) hit the size bar and was split (call 1919): the server PR here, the console piece next
+    (#3717). Its unresolved references were ruled (call 1913): the message and mail readers are built, the goals-version
+    reader is not (ticket `label-card-goals-version-reader`). Review 4185 (call 1975): the read hands over at most ten
+    shown cards and answers a held-back count. Reviews 4210, 4220 (accepted at the cap) and 4230 (the cap extended for
+    the renumbering merge alone).
+  - The state reads (#3720). Call 2073 (big): one lane reader of operator message text, inside the operator model's
+    folder, named in the readers' census with a control, asked only off a hosted host, the text never stored or logged.
+    Review 4252 (call 2098, which narrows 2073): an off-the-record message is never read for a rebuild. Review 4276
+    (call 2126: land, with "never returned" as built). Ticket `decision-reads-off-record-fail-closed` went into request
+    ids B.
+  - Overlaps B's first part (#3748). Call 2129 (big): the PR ships Tasks 6 and 7; Task 5, the pair mail, leaves the run
+    and is held, never typed, served later as an inbox row (ticket `w2-overlaps-b-pair-mail`, after request ids B).
+    Review 4287 (call 2150) moved the pair key out of the URL path into the body. Reviews 4295 (call 2167) and 4310 (call
+    2198: land).
+  - The carries batches: Settings' hold until its retry is sent and the test box admin routes flake (#3674, review 4206,
+    call 2010); the boot line's words and the admin routes case's clock hold (#3696, review 4227, call 2054); one case
+    per verb and variant in the key-rotate suite (#3711, review 4240, call 2072).
+  - The macOS piece (#3738): the daily run had found 20 server suites red on the Mac, seven of them this programme's. The
+    client's code-point check was a real defect (it relied on the platform's `iconv`) and now decides with `jq`; the
+    other suites are skipped by case, with a reason, where the behaviour is Linux-only by design. Reviews 4299 (call
+    2173: the no-iconv path refuses, departure `no-iconv-now-refuses`) and 4311 (call 2206: land).
+- **Migration slots** (the rule is under "Standing rules a coordinator keeps"). Four pieces were written at slot 136 at
+  once, and three at 139. A ruling to "take 140" while 139 did not yet exist was wrong; the worker built at 139 by
+  position. Desktop polish's #3709 took 139 first, by the same rule, and the Kit programme's first wave takes the next
+  free slot after 142.
+- **The landing line after a big merge** (the rule is under "Standing rules a coordinator keeps"). After #3700 landed,
+  all six waiting Overlord entries conflicted with `main` and were ejected; the next Overlord landing was
+  `overlord-v1`, which still merged clean. Call 2325 swapped two pieces: act rows A's second part landed before the
+  follow-up, which then took slot 142. The landing line gives one turn per merge, so five ready pieces land about thirty
+  minutes apart; the landing coordinator recorded a proposal to give turns at enqueue as #3762, and it is the operator's
+  item 746.
+- **Ways of working, this period.**
+  - Two-stage dispatch: a piece blocked by one open pull request builds its pure deciders on `main` locally, pushes
+    nothing, reports "stage 1 built", and takes stage 2 on the coordinator's go at the blocking merge. Five pieces went
+    out this way and took their go from request ids A's merge on, as builder slots allowed.
+  - At every merge, the "needs first" of every undispatched W2 plan is read again, not only the pieces already on the
+    go list (the act reads A waited nearly seven hours for want of this).
+  - A brief's proof names the whole census family that reads coordination source for words and counts; four pieces
+    first went red on a census they had not run.
+  - Call 2164 (big; the operator asked for speed without losing quality, and the fleet's test slots were the measured
+    bottleneck): a reviewer counts a suite as measured from the pull request's own check logs, read by itself, and runs
+    locally only what the logs do not show, the mutants and the base-side runs, after a fresh dependency install. A review
+    silent for 90 minutes gets a status mail. The capacity raise itself is the operator's item 745.
+  - A known flake that dequeues a piece gets one re-enqueue and a sighting on its issue; a second loss on the same case
+    is a hold and a question to the file's owner, or a fix piece first. Filed or met this period: #3645, #3646, #3667, #3680,
+    #3730, #3732, #3775 and #3786; #3528, #3645, #3646, #3667 and #3775 are fixed on `main`.
+  - A coordinator's mail is checked for a non-empty body before it is sent: four rulings once went out with empty bodies
+    and the workers acted on the subjects alone; each was resent and checked against what the worker had built.
+- **What the operator has been asked and answered.** Item 661 was dismissed (the failing lane works again). The rebrand:
+  item 752 confirmed the brand codes, item 755 keeps today's icons, and the operator accepted the design with the dark
+  lord as the default character. Items 745 (test capacity) and 746 (landing turns at enqueue) wait on the operator.
+- **Corrections made on this ledger PR.**
+  - Plans: the chat plan's three sentences naming a new privacy-journal kind (call 1888); the request plan's boot
+    case for a cited `delivered` row (call 1970); the pair ruling door's path in the overlaps plan, the W2 index and the
+    home requests plan (review 4287 F3).
+  - Task notes, with a "Corrected on the programme's ledger PR" section in each: done tests B, act rows A's second and
+    third parts (call 2231's wording on the first caller), the act reads A (F2, F3), the coordinator doors, the
+    follow-up, the request record B1's carries (F1, F2), chat B's carries, home requests A (F2), request ids B (A1 to
+    A4), overlaps B (the goals text, the three branches), the macOS piece (its figures across two runs), W2 Settings
+    (the corrections the first carries batch wrote for it, and review 4206 F3), the second carries batch (review 4227),
+    act rows A's first carries (review 4229), the request record A (two counts, review 4156), the request record B1
+    (review 4244), the act catalogue B and its carries (reviews 4231 and 4258), the label queue A's merge sentences
+    (review 4230), the label console (review 4270) and the state reads (review 4276).
+  - The no-iconv sentence in the board's two older notes (history B1, board B2), dated.
+- **Still owed.**
+  - Code comments and test titles that the reviews named and no document carries: they ride the carries pieces their
+    tickets name. So does review 4323 F5, a sentence in the repository's instructions file on the act read's credential
+    order, which this ledger PR does not edit.
+  - The spec: Table 11.5's row for the card snapshot's persisted `messages` field and the plan's "What the merge arms"
+    readiness line (review 4172 F5 and F6), and the port table's ring for the default policy adapter (departure
+    `default-adapter-reads-l1`). Spec text goes through the Overlord goals.
+  - The older list under "Since #3599" and in the Next-wave brief stands, less its line on spec refusal rows (now ridden
+    by feature PRs) and its retry of one tracker link (dropped after a fourth refusal; the sync links a later PR).
+  - The unbuilt W2 pieces, and what each was waiting on. Now on `main`: the follow-up and request ids A, for inbox band 3
+    (which also serves held server pair mail as a row); the act reads A's outcome words, for the operator's request
+    doors; overlaps B, the request doors and act rows A, for the label queue B (which carries
+    `label-card-absent-stays-open` and `label-console-draw-rule-cases`); request ids B, for overlaps B's pair mail. Still
+    waiting: the board's W2 part (after inbox band 3), and the act spine's next pieces, the act reads B, the request
+    record B3 to B5, relay A4 to A6 and done tests B4, each read against its plan's "needs first" before its brief.
+- **Tickets.** Added: the piece tickets `w2-act-catalogue-b`, `w2-request-ids-a`, `w2-label-queue-a`,
+  `w2-label-queue-a-console`, `w2-act-rows-a1`, `w2-act-rows-a2`, `w2-act-journal-a`, `w2-act-reads-a`,
+  `w2-request-record-b1`, `w2-relay-a1`, `w2-request-ids-b`, `w2-done-tests-b1`, `w2-follow-up`,
+  `w2-coordinator-doors`, `w2-home-requests-a`, `w2-overlaps-b`, `w2-overlaps-b-pair-mail` and the carries tickets
+  `w2-carries-1`, `w2-carries-3-key-rotate-flake`, `act-rows-a1-carries`, `act-catalogue-b-carries`,
+  `request-record-b1-carries`, `chat-b-record-state-carries` and `chat-b-words-and-pins-carries`; and the follow-ups
+  `reply-response-window-and-acted-rule`, `overlord-history-door-in-local-mode`,
+  `overlord-lowered-lane-after-start-is-reported`, `overlord-v1-carries-3`, `request-store-plans-run-the-stamp-check`,
+  `act-ceiling-raise-throw-line-and-scan-edges`, `label-card-goals-version-reader`,
+  `decision-model-state-reads-for-message-and-mail`, `settings-hold-until-the-retry-is-sent`,
+  `testbox-admin-routes-port-digits-flake`, `cited-message-absent-has-no-invariant`, `request-record-a4-wording-carries`,
+  `w2-carries-1-wording-carries`, `act-and-request-writers-precheck-the-stamp`, `touched-runner-reserves-without-the-header`,
+  `touched-joins-the-read-tool-and-the-client`, `label-queue-a-test-advisories`, `label-queue-a-merge-note-sentences`,
+  `request-owner-first-writer-takes-the-mutex`, `w2-carries-2-note-sentences-folded-corrected`,
+  `act-rows-settle-line-other-transitions`, `expected-path-reader-one-definition`,
+  `relay-doors-duplicate-word-longest-slug`, `testbox-admin-slow-cases-follow-up`, `act-allow-binds-programme-slug`,
+  `coord-db-any-statement-case-slow`, `decision-reads-mail-ref-scope`, `label-card-absent-stays-open`,
+  `console-wrong-origin-refusal-text`, `label-console-draw-rule-cases`, `request-ids-a-carries`,
+  `request-ids-a-carries-2`, `may-act-grant-on-its-path`, `may-act-evidence-text-case`,
+  `decision-reads-off-record-fail-closed`, `decision-reads-small-carries`, `relay-a1-census-controls`,
+  `overlaps-b-part1-carries`, `overlaps-b-door-default-fails-closed`, `act-journal-b-confirm-adopts-case`,
+  `act-journal-b-malformed-vs-ruling-10`, `overlord-mail-older-server-guard`, `private-store-off-record-mapper-fail-open`,
+  `chat-absorbed-name-asks-previous`, `platform-skip-census-widen`, `client-jq-pin-reads-the-client`,
+  `act-reads-a-carries`, `act-reads-settled-table-held-to-states`, `acts-store-column-folds-unmeasured`,
+  `act-rows-a3-carries`, `act-rows-fault-table-per-condition`, `op-key-race-arm-compares-before-replay`,
+  `op-key-note-counts-and-ordering-case`, `follow-up-carries`, `follow-up-no-listing-fallback-case`,
+  `board-live-word-reads-presence`, `done-tests-b1-carries`, `insert-door-refuses-owned-parent-child`,
+  `request-ids-b-carries`, `request-ids-qr5-case-and-wordings`, `request-row-after-reroute-projection`,
+  `coord-doors-reference-carries`, `home-requests-census-discrimination`, `request-facts-age-out-closed-readings`,
+  `authority-widening-residual-vs-doctor` and `door-process-failed-fetch-race`.
+
 ## Carried constraints
 
 - **Characterization first.** Every foundation that moves code pins today's behaviour first, green on the old code.
@@ -1908,6 +2185,15 @@ request ids A (wave 256) at #3609's merge; the request record's Task A4 (wave 25
 (wave 258) after the catalogue A, after two rulings; and the label queue A (wave 254) when a builder slot frees, after
 its ruling on unresolved references.
 
+**Update, 2026-11-29 17:00Z** ("Since #3624" has the detail). Main is at 9654ea9375 (#3755 merged at 16:19:19Z). Every
+open Overlord pull request has landed: chat B and its carries, the `overlord-v1` build, and 29 W2 pieces, carries and
+fixes, through #3755. The coordination database's migrations end at 142. No Overlord work run is open; run 3009 is a
+planned placeholder. Next: this ledger PR, the rebrand's design (the operator accepted the design with the dark lord
+as the default character), then the next W2 pieces in the W2 index's order, each read against `main` first: inbox band
+3, the operator's request doors, the label queue B and overlaps B's pair mail are unblocked; the board's W2 part
+follows inbox band 3; the act spine's next pieces follow their plans' "needs first". Before an Overlord is designated on
+any box, the three lanes the `overlord-v1` guard names must be live; the guard refuses a Start until they are.
+
 - **Where to start.** Read the spec's "In short", §14 (the build order) and "Where things stand". Then read the plan
   of the piece you take, and its task note if it has one. Each plan is self-contained.
 - **Done.** W0 (#2632, #2711), the W1a foundations, and the W1a machine (the `continuity-v1` word is on main). The recall clause (#2919) and the Overlord
@@ -1994,7 +2280,14 @@ its ruling on unresolved references.
     too, and a holder silent for thirty minutes is taken to its coordinator.
   - A migration pull request takes its final number at its last merge of main before the queue and never enters the
     queue behind another migration pull request; the other coordinators with one in flight are mailed before the
-    enqueue and at merge or dequeue. So is a pull request that moves the gate's count lines: the Desktop polish and the
+    enqueue and at merge or dequeue. **Coordination-database migrations are positional** (2026-11-28): the version is
+    the list's length, so two pieces cannot both hold the same slot. Whichever lands first takes the next free slot and
+    says so in its notices; the other moves up at its landing merge. A slot can only be built once the one before it
+    exists.
+  - **After a big merge, every waiting piece that conflicts is sent back at the head of the line** with a `conflict`
+    ejection naming the new base, and returns only after its landing merge is verified against both parents and its
+    entry re-pinned. A later piece that still merges clean may be landed first (call 2325 swapped two pieces). Order
+    edges are set only on the coordinator's own entries. So is a pull request that moves the gate's count lines: the Desktop polish and the
     Docs reader coordinators get the figures before the enqueue and at the merge.
   - The judge's check never holds a pull request for `rules-mixed`, `proof-not-built` or an outside-author approval (calls
     1526, 1649 and 1659); the reviews read every edited test instead.

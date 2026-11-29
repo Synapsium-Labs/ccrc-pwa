@@ -72,7 +72,7 @@ sends neither field: `other` and none (rule 5).
   `launch-walk-stops-at-the-next-prompt`.
 - **`launch-walk-stops-at-the-next-prompt`** (review 4320 D1, the coordinator's ruling): the walk from the launch to its first
   `end_turn` stops at a main-thread prompt row, or at an assistant row whose stop reason is neither `tool_use` nor `end_turn` (a
-  max-tokens, refusal or stop-sequence ending). Either one means the next `end_turn` is a later turn's, so there is no end and the
+  max-tokens, refusal, stop-sequence or pause-turn ending, which is any stop reason that is neither of those; only max-tokens has a case). Either one means the next `end_turn` is a later turn's, so there is no end and the
   notice raises the doubt. Whether Claude Code fires its Stop after such an ending is unmeasured; the bound costs at most a doubt
   (off) on a launch that did end there. An interrupted launching turn (no Stop, then a prompt) now raises the doubt too, where before
   the next turn's span covered it; both fall off the record.
@@ -190,8 +190,8 @@ end in one. The condition was removed and the reason written beside the rule.
   command's turn with `droppedBefore` 1, reads off; the same with `droppedBefore` 0 or null keeps today's answer (on); a prompt turn
   naming an on message still decides by what it names. Store case "a bad droppedBefore is refused, naming the field". Route case "a
   lost reply through the door".
-- **F2** (tests only): two `replyLinks` rows (a notice turn naming an on message with carried replies all on: previous off reads
-  off; previous on, or none, reads on) and the store case "SHAPE B with rule 3 (review 4320 F2)" for the second. The review's M1 and
+- **F2** (tests only): three `replyLinks` rows (a notice turn naming an on message with carried replies all on: previous off reads
+  off; previous on, or none, reads on; the third row names no message, so it adds nothing for rule 3 but still kills L20) and the store case "SHAPE B with rule 3 (review 4320 F2)" for the second. The review's M1 and
   M2 are L19 and L20 in the set.
 - **F3** (tests only): the fail-closed case now goes on after the planted 2. A prompt turn naming an on message and carrying the
   planted reply's key is off (the carried read's `unread` arm). The planted value on the newest reply, then a turn that asks the
@@ -253,8 +253,21 @@ end in one. The condition was removed and the reason written beside the rule.
 - **`one-lost-reply-without-a-signal`** (review 4320 F1): a body the server refuses for good (a permanent 4xx) is dropped without
   a count, and the hook does not send the previous reply's key, so the next reply reads the store's newest row as its previous one.
   A reply off only by its doubt, a carried off key or its opener can then be followed by an on reply that asks the previous reply.
-  Only a spool overflow is counted (`droppedBefore`).
+  Only a spool overflow is counted (`droppedBefore`). This includes a count an earlier overflow put on the refused body: it
+  is lost with that body.
 - **A name only an absorbed row supplies** (review 4320 D2, pre-existing): a prompt turn whose only named message comes from a
   message absorbed mid-turn decides under rule 2, so a bare prompt turn can be stored on after an off reply.
 - **A notice beside a tool result in one row** (review 4320 C5): a user row that holds a tool result and a notice as text is skipped
   with the row, so that notice is not tied. No transcript measured shows such a row.
+
+## Corrected on the programme's ledger PR after review 4345 (2026-11-29)
+
+The second review (round 2, narrow, at cb6b81d9bb) found nothing that held the landing (call 2258). These wording points
+are corrected here:
+
+- F1: the known limit `one-lost-reply-without-a-signal` now says a count an earlier overflow put on a refused body is lost with it.
+- F3: the stop-reason bound names pause-turn too and says it is any stop reason that is neither `tool_use` nor `end_turn`, and that
+  only max-tokens has a case.
+- F4: "two `replyLinks` rows" is three; the third names no message, adds nothing for rule 3 and still kills L20.
+- F2 is a test title (`server/test/operator-model-replies.test.ts`, "writing nothing" with no row-count check): code, not edited
+  here, not folded.

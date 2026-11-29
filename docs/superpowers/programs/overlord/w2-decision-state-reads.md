@@ -16,7 +16,9 @@ learn; no plan, spec or ledger text is edited here. No deviation number was allo
   the console.
 - **Never a private-state row on a hosted host.** The lane asks `decisionModel.ts#privateStateHosted` before any read; there the
   reader is never called.
-- **An off-the-record message is never a source.** Its case is left out whole, and none of its text comes back.
+- **An off-the-record message is never a source.** Its case is left out whole, and none of its text is returned. As built, the by-id read selects the text and the
+  off-the-record fact in one answer (the store has no text-free reader that carries the fact), so the text is in the adapter's
+  memory for one call; it reaches no answer, log, throw or request (review 4276 F1, a reading of call 2098).
 - **The port keeps every distinction.** `DecisionStateReads` answers the fields, `unresolvable`, `off-record` or `unmeasured`. The
   lane leaves the three words out of admission, leaves out a case the ask would refuse for its size, and counts the four apart.
 - No door, route, gate row, migration, count line or shared word.
@@ -42,8 +44,8 @@ learn; no plan, spec or ledger text is edited here. No deviation number was allo
 
 | The case's refs | Answer |
 |---|---|
-| Every ref read | the fields: the message's text, the mail's body, programme refs as their slug, then any inline field |
-| A message or a mail with no row | `unresolvable`, whatever another ref answered |
+| Every ref read, and none absent | the fields: the message's text, the mail's body, programme refs as their slug, then any inline field |
+| A message or a mail with no row | `unresolvable`, whatever another ref answered; the loop returns at the first absent ref, so refs after it are not read |
 | An id that is not one, or a name the row does not cite | `unresolvable`, with no read |
 | A goals version beside a message (`scope.widens`) | `unresolvable`, with no read, as before |
 | A message sent off the record | `off-record`, unless a ref is proven absent; the case is left out whole, never in part |
@@ -63,7 +65,7 @@ The lane's line calls it that, never "gone".
   the lane's lines hold counts only.
 - The marker cases (`decision-model-lane.test.ts`, the last describe) use one marker per store and kind. A pass on a local host
   sends the message marker and the mail marker to the host; neither is in any coord.db table but the mail's own, in any log line, in
-  any console call (every method spied) or in the test's title. A second case makes both stores throw with their markers in their
+  any console call (the six logging methods spied: log, info, warn, error, debug and trace) or in the test's title. A second case makes both stores throw with their markers in their
   messages: both reads are tried for every case, every case is unread, the pass resolves, and no log line or console call holds a
   marker. A third plants an off-the-record marker: its case is left out and counted, and the marker is in no answer, request, log
   line, console call, thrown value or table. A fourth, on a hosted host, spies on both real stores: no read at all.
@@ -84,6 +86,13 @@ answer, and a mail read that throws with the body in its message answers `unmeas
 - **A lost private store file reads as absent, not unread.** The store opens a missing file as a fresh empty database that reads as
   coherent, so every message then answers a measured absent and the lane counts its case `unresolvable`. That is the store's case,
   not this piece's. A store that is closed, faults or throws answers `unmeasured`, as built.
+- **A rebuilt case the ask refuses as `missing-field` is not counted as over size.** An empty mail body or empty message text
+  makes the ask refuse the case, and `decisionCaseOverSize` counts only `over-size` by design, so such a case could stall its
+  row's admission each pass. No producer writes a message or mail ref into a record yet, and an empty message cannot be stored,
+  so it cannot happen today; the piece that first writes such refs owns it (review 4276, dropped by the refute pass).
+- **What the census cannot see of a console.** Its console rule matches an identifier named `console`; `globalThis['console']`,
+  `process.stdout.write` and a logging helper the adapter imports pass it. The adapter's imports contain none, and the one
+  console call on its path, in the ask, carries no text (review 4276 F3).
 - **A mail of another programme is readable by id.** No record carries a mail ref yet; the rule for which mail a row may name belongs
   to the piece that first writes such records (the coordinator has ticketed it as that piece's duty, call 2098). The label card door
   reads the same way.
@@ -128,8 +137,8 @@ Committed sets (re-run by the floors suite, floor 1 each, none lowered):
 | `decisionModel.ts#decisionCaseOverSize` (`DECISION_CASE_SIZE_SET`, new key): no canary states; never over size; a missing field counted over size; the encoder's byte cap dropped; the perturbation drops its newline; only the first override | DM-SIZE-1 to -6 | none (new) | 6/6 killed |
 | `decisionStateReads.ts#privateStateReadsOf` (`DECISION_STATE_READS_SET`, new key, judged by `decisionStateReadsCases.ts`): the nine hand mutants of round 1, plus the off-the-record fact ignored, off the record yielding to an earlier unread, off the record returning before an absent, an absent ref read as unread | SR-1 to SR-13 | SR-1 to SR-9 by hand only (round 1, 9/9) | 13/13 killed, committed |
 
-By hand (the runner cannot take them: the lane's cases need the vitest rig, with a fixture coord.db, the authority journal and spies,
-and a census is itself a test file, not a module the runner loads):
+By hand (the runner cannot take them: the lane's cases are inline `describe` and `it` bodies in a test file, which the runner does not
+load as a module, and a census is a test file too; a designation set could open a fixture coord.db, so that was not the obstacle):
 
 | Where | Mutant | Before | After |
 |---|---|---|---|
@@ -149,3 +158,18 @@ edited only after its yes to the exact diff: round 1's packet (sha256 `4c9841abâ
 1's packet (sha256 `f1976d5bâ€¦`) for the comment, the console rule and the two floor keys. One seam remains for whoever lands
 second: chat B adds a reply boot import between the `citedMessagesForBoot` import and `readPrivateNameList` in `index.ts`, beside
 this piece's `privateStateReadsOf` import. Keep both, and keep both sides' floor keys.
+
+## Corrected on the programme's ledger PR after review 4276 (2026-11-29)
+
+The second review (round 2, narrow, at 6a4f0353d6) was accepted with a LAND call (call 2126). These wording points are
+corrected here:
+
+- "Never read for a rebuild" is what was built as "never returned": the text is selected with the fact in one answer and
+  returned to nothing (F1).
+- "Every method spied" now names the six logging methods, and the census's blind spots are a Known limit (F3).
+- The adapter's answers say the loop stops at the first absent ref, as the code does (F4). The code's doc comment ("Every ref is
+  read") is code and is not edited here.
+- The hand mutants' reason is that the cases are inline test bodies, not that they need a fixture coord.db (F5 d).
+- A Known limit names the `missing-field` case the size rule does not count.
+- Not folded: F2 (the off-the-record test's truthiness) is code; the header now says only an exact `false` lets text through.
+  F5 a to c are test gaps.
