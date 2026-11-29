@@ -615,7 +615,11 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   `POST /api/coord/programmes/:slug/calls` (D-8126; its handler is in `server/src/coord/coordCallsRoute.ts`, a lane source of its own
   for the census, attribution- then ownership-checked the same way, and in the EXEMPT table) and the remaining-work door
   `POST /api/coord/programmes/:slug/remaining` (Overlord W2; its handler is in `server/src/coord/programmeRemainingRoute.ts`,
-  a lane source of its own, checked the same way and in the EXEMPT table) and the programme lifecycle's end proposal
+  a lane source of its own, checked the same way and in the EXEMPT table) and the coordinator's request doors
+  `POST /api/requests/:id/ack`, `POST /api/requests/:id/decline`, `POST /api/requests/:id/blocked` and
+  `POST /api/requests/:id/failed` (Overlord W2; their handlers are in `server/src/coord/requestRoutes.ts`, a lane source of
+  its own for the census, attribution- then ownership-checked by the request's owning programme, and in the EXEMPT table)
+  and the programme lifecycle's end proposal
   `POST /api/programmes/:slug/end-proposal` (W2, D-8987: the bound coordinator proposes its programme's end with evidence;
   registered in `server/src/coord/ledgersRoutes.ts`, attribution- then ownership-checked by the binding, and in the EXEMPT
   table) all call

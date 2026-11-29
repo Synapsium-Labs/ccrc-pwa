@@ -912,7 +912,12 @@ describe('Build 7 nouns', () => {
       'overlordActsStore.ts', 'overlordCeilingWiring.ts',
       // The Overlord act journal (W2 act journal A, §7.6): the writer's head row and the signed heads' SQL take the caller's handle,
       // and the lane and the head read carry the one the composition root gives them; each by `import type`.
-      'overlordActJournal.ts', 'overlordActHeadStore.ts', 'overlordActHeadLane.ts']);
+      'overlordActJournal.ts', 'overlordActHeadStore.ts', 'overlordActHeadLane.ts',
+      // The coordinator's request doors (Overlord W2 coordinator doors, plan RD1): `requestRoutes.ts` runs each door's reads and
+      // its one move in a single `tx(coord.db, …)` through the request record's in-transaction writers (`planRequestMoveInTx`,
+      // `applyRequestMoveInTx`, `stampRequestNewsInTx`), as `routes.ts` does for the run doors, so it imports `./db.js` for `tx`
+      // and names the handle on its `CoordStore`. A recorded departure from "a routes file never holds the handle".
+      'requestRoutes.ts']);
     const coordFiles = sources(coordDir);
 
     it('visits the whole directory — a moved directory must turn this red, not disarm it', () => {

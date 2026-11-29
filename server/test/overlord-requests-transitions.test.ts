@@ -2,6 +2,7 @@
 // pure: the expected table below is spelled out here once, independently of the table it checks, and compared row by row.
 import { describe, expect, it } from 'vitest';
 import {
+  DECLINE_REASONS, FIRST_NEWS_MAX_MS, READBACK_BOUNDS, isDeclineReason,
   ESCALATE_REASONS, OPEN_REQUEST_STATES, REQUEST_ACTORS, REQUEST_ACTOR_SEQUENCE_KIND, REQUEST_BOUNDS, REQUEST_CITATION_DETAILS,
   REQUEST_COLUMNS, REQUEST_MOVES, isRequestCitationDetail,
   REQUEST_MOVE_FIELDS, REQUEST_MOVE_REASONS, REQUEST_MOVE_REASON_MAP, REQUEST_MOVE_REQUIRED_FIELDS, REQUEST_NEXT_MOVE_MS,
@@ -267,6 +268,45 @@ describe('the citation details (plan Table 6)', () => {
     for (const bad of ['', 'too-large', 'said-not-operator', 'constructor', 'toString', '__proto__', null, undefined, 1]) {
       expect(isRequestCitationDetail(bad), String(bad)).toBe(false);
     }
+  });
+});
+
+// The coordinator doors' vocabulary (plan docs/superpowers/plans/2026-11-16-overlord-w2/w2-coordinator-doors.md Task 1: RD5, RD6,
+// RD7, RD9), spelled out here independently of the lists and bounds it checks.
+describe('the coordinator doors\' vocabulary (w2-coordinator-doors Task 1)', () => {
+  const FOUR = ['outside-goals', 'goal-conflict', 'impossible', 'duplicate'];
+
+  it('DECLINE_REASONS is the decline move\'s reason words, exactly the four of RD9', () => {
+    expect([...DECLINE_REASONS]).toEqual([...reasonsOfMove('decline')]);
+    expect([...DECLINE_REASONS]).toEqual(FOUR);
+  });
+
+  it('isDeclineReason is true for each of the four and false for any other word or type', () => {
+    for (const r of FOUR) expect(isDeclineReason(r), r).toBe(true);
+    for (const bad of ['two-counters', 'dropped', 'needs-start', 'Duplicate', ' duplicate', '', 1, null, undefined, {}, ['duplicate']]) {
+      expect(isDeclineReason(bad), String(bad)).toBe(false);
+    }
+  });
+
+  it('FIRST_NEWS_MAX_MS is seven days in milliseconds', () => {
+    expect(FIRST_NEWS_MAX_MS).toBe(604_800_000);
+  });
+
+  it('READBACK_BOUNDS holds the five bounds of RD5, RD6 and RD9, and its minutes are FIRST_NEWS_MAX_MS', () => {
+    expect(READBACK_BOUNDS).toEqual({ outcomeChars: 200, whyChars: 600, noteChars: 600, proposedBytes: 2048, firstNewsMinutes: 10080 });
+    expect(READBACK_BOUNDS.firstNewsMinutes * 60_000).toBe(FIRST_NEWS_MAX_MS);
+  });
+
+  it('every move that enters needs-you carries at least one reason, with the second counter\'s among needs-you\'s', () => {
+    for (const move of REQUEST_MOVES.filter((x) => requestMoveEntersNeedsYou(x))) {
+      expect(reasonsOfMove(move).length, move).toBeGreaterThan(0);
+    }
+    expect(reasonsOfMove('needs-you')).toContain('two-counters');
+    expect(isRequestMoveReason('two-counters')).toBe(true);
+  });
+
+  it('the counter move may set the counters column and nothing else (RD6)', () => {
+    expect([...REQUEST_MOVE_FIELDS.counter]).toEqual(['counters']);
   });
 });
 
