@@ -15,18 +15,23 @@
 //
 // It reads the chrome's store (`useFleetChrome`), the one `FleetScreen` itself checks it was handed, so the cards and
 // the screen around them always describe one fleet.
+//
+// THE PROJECTS WITH NO SESSIONS (desktop polish wave 206): the cards the rollup's `splitNoSessions` answers have nothing
+// live to draw go into one disclosure at the foot of the list, closed by default and kept per device in the fold set
+// (`NO_SESSIONS_FOLD_KEY`). Open, it draws those cards exactly as the list does, their doors unchanged.
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import { fleetTree } from './fleetTree';
+import { BareRow } from '@ccrc/ui';
+import { fleetTree, type FleetTreeGroup } from './fleetTree';
 import { ProjectCard } from './ProjectCard';
 import { isRunClosed } from './runWords';
-import { useFolded, useLandingLineOpen, useRollupPrefs } from './foldState';
+import { NO_SESSIONS_FOLD_KEY, useFolded, useLandingLineOpen, useRollupPrefs } from './foldState';
 import { useHoldView } from './useHoldView';
 import { useLandingLines } from './useLandingLines';
 import { landingLineHoldPart } from './landingLineView';
 import { useBoxClock } from './useBoxClock';
 import { cardBoxes, foldedCard } from './programmeBoxes';
-import { prunePrefs, rollupFleet, toggleChildren, toggleProject } from './rollup';
+import { noSessionsTitle, prunePrefs, rollupFleet, splitNoSessions, toggleChildren, toggleProject } from './rollup';
 import type { FleetSession } from '../../../shared/api';
 import { useProjectedHome } from './useProjectedHome';
 import { useFleetChrome } from './FleetChrome';
@@ -88,6 +93,13 @@ export function FleetCards({ selectedId, onOpen }: {
   const landingLine = useLandingLines({ projects: tree.map((g) => g.project) });
   // Desktop polish wave 192: which blocks the operator opened (`foldState.ts`); a block's height, so its hold part, follows it.
   const landingLineOpen = useLandingLineOpen();
+  // Wave 206: which cards go into the section of projects with no sessions (`splitNoSessions`), and whether it is open.
+  const adding = projects.adding;
+  const split = useMemo(() => splitNoSessions(tree, (p) => ({
+    landingLine: landingLine.states.get(p)?.kind === 'line',
+    adding: adding.has(p),
+  }), selectedId), [tree, landingLine.states, adding, selectedId]);
+  const noSessionsOpen = folded.has(NO_SESSIONS_FOLD_KEY);
   // Rule 4's reset: a stored ▾ made in the other activity class, or an open worker line whose coordinator left, is
   // dropped — from a FRESH frame only, never from a cached snapshot (`fleetFrameSeen`). `prunePrefs` answers null when
   // nothing changes, so this writes nothing on an ordinary frame.
@@ -119,8 +131,13 @@ export function FleetCards({ selectedId, onOpen }: {
       const part = landingLineHoldPart(landingLine.states.get(p), landingLineOpen.has(p));
       return part === '' ? '' : `~${part}`;
     };
-    return [...rollup.cards].map(([p, c]) => `${p}:${c.collapsed ? `-${kept(p)}` : c.rows.length}${line(p)}`).join('|');
-  }, [tree, rollup, boxNow, stallQuietMs, coordPaused, landingLine.states, landingLineOpen]);
+    // Wave 206: a card moving into or out of the section moves every card below its old place, so the section's members
+    // and its fold join the key as a segment of their own, and the view holds across that move as across a roll-up. With
+    // no such project the key is today's, byte for byte.
+    const section = split.noSessions.length === 0 ? ''
+      : `|#no-sessions:${noSessionsOpen ? 'open' : 'closed'}:${split.noSessions.map((g) => g.project).join(',')}`;
+    return [...rollup.cards].map(([p, c]) => `${p}:${c.collapsed ? `-${kept(p)}` : c.rows.length}${line(p)}`).join('|') + section;
+  }, [tree, rollup, boxNow, stallQuietMs, coordPaused, landingLine.states, landingLineOpen, split, noSessionsOpen]);
   useHoldView(listRef, holdKey);
   // "Archive all" in a card's Released fold (workspace lifecycle spec §5.1):
   // the cards read the loop's in-flight set, which the chrome holds (D-5468).
@@ -143,13 +160,10 @@ export function FleetCards({ selectedId, onOpen }: {
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s] as const)), [sessions]);
   const coordOf = useCallback((id: string): FleetSession | null => byId.get(id) ?? null, [byId]);
 
-  return (
-    <div
-      className="fleet-list"
-      ref={listRef}
-      data-delegation={delegation === null ? 'unavailable' : 'measured'}
-    >
-      {tree.map((g) => (
+  const onToggleNoSessions = useCallback((): void => toggleFold(NO_SESSIONS_FOLD_KEY), [toggleFold]);
+
+  // ONE spelling of a card, drawn in the list and in the section alike.
+  const card = (g: FleetTreeGroup): ReactNode => (
         <ProjectCard
           key={g.project}
           group={g}
@@ -230,7 +244,25 @@ export function FleetCards({ selectedId, onOpen }: {
           landingLine={landingLine.states.get(g.project)}
           onLandingLineReload={landingLine.reload}
         />
-      ))}
+  );
+
+  return (
+    <div
+      className="fleet-list"
+      ref={listRef}
+      data-delegation={delegation === null ? 'unavailable' : 'measured'}
+    >
+      {split.listed.map(card)}
+      {split.noSessions.length > 0 && (
+        /* Wave 206: after every other card, one disclosure, closed by default. Its cards are the list's own. */
+        <section className="fleet-no-sessions" data-open={noSessionsOpen || undefined}>
+          <BareRow className="fleet-no-sessions-toggle" aria-expanded={noSessionsOpen} onClick={onToggleNoSessions}>
+            <span className="proj-card-chevron" aria-hidden="true">{noSessionsOpen ? '▾' : '▸'}</span>
+            {noSessionsTitle(split.noSessions.length)}
+          </BareRow>
+          {noSessionsOpen && <div className="fleet-no-sessions-body">{split.noSessions.map(card)}</div>}
+        </section>
+      )}
     </div>
   );
 }

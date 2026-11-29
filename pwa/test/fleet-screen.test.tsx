@@ -159,9 +159,19 @@ const seed = (store: FleetStore, patch: Partial<ReturnType<FleetStore['getState'
 
 /** D-6088: a project with no live member is rolled up by default; a case about what its body holds opens it first,
  *  as the operator would, with the card's own ▾. */
+/** Desktop polish wave 206: a project with no live row (archived rows only, or none) sits in the section of projects
+ *  with no sessions, closed by default; this opens it. */
+const openNoSessions = (): void => {
+  const t = document.querySelector<HTMLElement>('.fleet-no-sessions-toggle');
+  if (t !== null && t.getAttribute('aria-expanded') === 'false') fireEvent.click(t);
+};
+
 const expandProject = (project: string): void => {
-  const card = [...document.querySelectorAll('.proj-card')]
+  const cardOf = (): Element | undefined => [...document.querySelectorAll('.proj-card')]
     .find((c) => c.querySelector('.proj-card-name')?.textContent === project);
+  // Wave 206: a card not in the list may be in the section of projects with no sessions.
+  if (cardOf() === undefined) openNoSessions();
+  const card = cardOf();
   const toggle = card?.querySelector<HTMLElement>('.proj-card-toggle');
   if (!toggle) throw new Error(`no card toggle for ${project}`);
   fireEvent.click(toggle);
@@ -1522,10 +1532,13 @@ describe('FleetScreen', () => {
     const store = makeStore();
     renderFleet(<FleetScreen store={store} />);
     seed(store, { conn: 'open', sessions: [session()], pools: { listed: true, byProject: {}, enforcement: 'enforced' } });
-    await waitFor(() => {
-      const names = [...document.querySelectorAll('.proj-card-name')].map((n) => n.textContent);
-      expect(names).toEqual(['ProjectC', 'ghost']);
-    });
+    // Desktop polish wave 206: the known project with no session is a card in the section of projects with no sessions,
+    // after every other card and closed by default; open, its card is drawn there.
+    const names = (): (string | null)[] => [...document.querySelectorAll('.proj-card-name')].map((n) => n.textContent);
+    const toggle = await screen.findByRole('button', { name: '1 project with no sessions' });
+    expect(names()).toEqual(['ProjectC']);
+    fireEvent.click(toggle);
+    expect(names()).toEqual(['ProjectC', 'ghost']);
   });
 
   it('creates a workspace on the tapped project', async () => {

@@ -7,8 +7,9 @@ import { withRunBinding } from './runBindingFixture';
 import type { FleetSession, RunSummary } from '../../shared/api';
 import { fleetTree } from '../src/fleet/fleetTree';
 import {
-  NO_ROLLUP_PREFS, ROLLUP_RECENT_MS, nextRollupBoundary, operatorAsk, prunePrefs, rollupCard, rollupFleet as rollupFleetOf,
-  toggleChildren, toggleProject, type CardRollup, type RolledRow, type RollupPrefs,
+  NO_ROLLUP_PREFS, ROLLUP_RECENT_MS, nextRollupBoundary, noSessionsCard, noSessionsTitle, operatorAsk, prunePrefs, rollupCard,
+  rollupFleet as rollupFleetOf, splitNoSessions, toggleChildren, toggleProject, type CardExtras, type CardRollup, type RolledRow,
+  type RollupPrefs,
 } from '../src/fleet/rollup';
 import { fingerprint, type Recorded } from './characterise';
 
@@ -310,5 +311,103 @@ describe('W4-U0: today\'s rollup, characterised before delegation rows (delegati
       expect(c.args[0].rows.filter((r) => r.kind !== 'session' && r.kind !== 'pending')).toEqual([]);
       expect(JSON.stringify(rollupCard(...c.args))).toBe(c.json);
     }
+  });
+});
+
+// Desktop polish wave 206: the projects with no sessions, the one rule both skins' lists read (`splitNoSessions`).
+describe('rollup — the projects with no sessions (wave 206)', () => {
+  const NONE: CardExtras = { landingLine: false, adding: false };
+  /** The tree over `sessions` and `runs`, with `known` projects that may have no row at all. */
+  const tree = (sessions: FleetSession[], known: string[], runs: RunSummary[] = []) =>
+    fleetTree(withRunBinding(sessions, runs), known, runs);
+  const split = (
+    sessions: FleetSession[], known: string[], runs: RunSummary[] = [],
+    extras: (p: string) => CardExtras = () => NONE, selectedId: string | null = null,
+  ): { listed: string[]; noSessions: string[] } => {
+    const s = splitNoSessions(tree(sessions, known, runs), extras, selectedId);
+    return { listed: s.listed.map((g) => g.project), noSessions: s.noSessions.map((g) => g.project) };
+  };
+
+  it('no rows: a known project with no session row goes into the section', () => {
+    expect(split([sess('a1', 'project-a')], ['project-a', 'project-e'])).toEqual({ listed: ['project-a'], noSessions: ['project-e'] });
+  });
+
+  it('one row: a project with one session row stays in the list, however quiet', () => {
+    const quiet = sess('e1', 'project-e', { status: 'dead', lifecycle: DEAD_LIFECYCLE, bucket: 'dead' });
+    expect(split([quiet], ['project-e']).noSessions).toEqual([]);
+  });
+
+  it('a pending spawn: a project whose only row is a spawn being dispatched stays in the list', () => {
+    // A spawn whose coordinator is not a row of the fleet is drawn on the run's own project (`runCard`): its only row.
+    const spawn = run(9, 'coord-gone', null, { project: 'project-p', state: 'planned', dispatchStartedAt: NOW - MIN });
+    const card = tree([], ['project-p'], [spawn]).find((g) => g.project === 'project-p')!;
+    expect([card.sessions.length, card.rows.map((r) => r.kind)]).toEqual([0, ['pending']]);
+    expect(noSessionsCard(card, NONE, null)).toBe(false);
+    expect(split([], ['project-p'], [spawn]).noSessions).toEqual([]);
+  });
+
+  it('an open landing entry: a project with no rows but a landing block stays in the list', () => {
+    const extras = (p: string): CardExtras => ({ landingLine: p === 'project-e', adding: false });
+    expect(split([], ['project-e', 'project-f'], [], extras)).toEqual({ listed: ['project-e'], noSessions: ['project-f'] });
+  });
+
+  it('a programme box: a coordinator with an open run keeps its project in the list', () => {
+    const { sessions, runs } = coordinatorFleet({});
+    expect(split(sessions, ['project-c', 'project-e'], runs)).toEqual({ listed: ['project-c'], noSessions: ['project-e'] });
+  });
+
+  it('a released row: a project whose only row is in its Released fold stays in the list', () => {
+    const released = sess('r1', 'project-r', {
+      bucket: 'idle', releasedFrom: { runId: 1, program: 'port-api', programTitle: null, claimedBy: 'coord', closedAt: NOW - HOUR, child: true },
+    });
+    const t = tree([released], ['project-r']);
+    expect(t[0]!.released.map((s) => s.id)).toEqual(['r1']);
+    expect(split([released], ['project-r']).noSessions).toEqual([]);
+  });
+
+  it('an elsewhere line: a project whose workspaces render under another project stays in the list', () => {
+    const away = sess('b1', 'project-b', { role: 'child', boardProject: 'project-a' });
+    const t = tree([away], ['project-a', 'project-b']);
+    expect(t.find((g) => g.project === 'project-b')!.elsewhere).toEqual([{ project: 'project-a', count: 1 }]);
+    expect(split([away], ['project-a', 'project-b']).noSessions).toEqual([]);
+  });
+
+  it('an abroad line: a project that is the home of a run working elsewhere stays in the list', () => {
+    const { sessions, runs } = coordinatorFleet({});
+    const homed = runs.map((r) => ({ ...r, homeProject: 'project-h' }));
+    const t = tree(sessions, ['project-c', 'project-h'], homed);
+    expect(t.find((g) => g.project === 'project-h')!.abroad.length).toBeGreaterThan(0);
+    expect(split(sessions, ['project-c', 'project-h'], homed).noSessions).toEqual([]);
+  });
+
+  it('the add in flight: a project whose + is being dispatched stays in the list', () => {
+    const extras = (p: string): CardExtras => ({ landingLine: false, adding: p === 'project-e' });
+    expect(split([], ['project-e'], [], extras).noSessions).toEqual([]);
+  });
+
+  it('archived rows only: a project whose rows are all archived goes into the section', () => {
+    const gone = sess('z1', 'project-z', { archivedAt: Math.floor((NOW - HOUR) / 1000) });
+    const t = tree([gone], ['project-z']);
+    expect(t[0]!.archived.map((s) => s.id)).toEqual(['z1']);
+    expect(split([gone], ['project-z']).noSessions).toEqual(['project-z']);
+  });
+
+  it('the selected row (D-6090): a card holding the open session never moves into the section while it is open', () => {
+    const gone = sess('z1', 'project-z', { archivedAt: Math.floor((NOW - HOUR) / 1000) });
+    expect(split([gone], ['project-z'], [], () => NONE, 'z1').noSessions).toEqual([]);
+    // Once the selection leaves, it goes.
+    expect(split([gone], ['project-z'], [], () => NONE, 'other').noSessions).toEqual(['project-z']);
+  });
+
+  it('leaves and comes back: the section follows the sources, and the list keeps the tree\'s order', () => {
+    const known = ['project-a', 'project-e', 'project-f'];
+    expect(split([], known).noSessions).toEqual(['project-a', 'project-e', 'project-f']);
+    expect(split([sess('e1', 'project-e')], known)).toEqual({ listed: ['project-e'], noSessions: ['project-a', 'project-f'] });
+    expect(split([], known).listed).toEqual([]);
+  });
+
+  it('the title names what the section holds and how many', () => {
+    expect(noSessionsTitle(1)).toBe('1 project with no sessions');
+    expect(noSessionsTitle(12)).toBe('12 projects with no sessions');
   });
 });

@@ -168,6 +168,52 @@ export function rollupFleet(
   return { cards: new Map(groups.map((g) => [g.project, rollupCard(g, prefs, now, selectedId)] as const)) };
 }
 
+// THE PROJECTS WITH NO SESSIONS (desktop polish wave 206): one section at the foot of the list, collapsed by default,
+// holds every project whose card has nothing live to draw. Decided here, once, for both skins' lists (`FleetCards`).
+//
+// A card draws live work from these sources, and any one keeps the project in the list above the section:
+//   • a session row or a spawn being dispatched (the tree's rows; a programme box sits around a session row, so a card
+//     with a box has rows);
+//   • a row in its Released fold (a released row is live, `groupFleet`);
+//   • an abroad line (a run homed here working on another card) or an elsewhere line (this project's workspaces drawn
+//     under another project);
+//   • an open landing entry (the card's landing block) or its own `+` in flight (the operator's spawn).
+// Archived rows do not: they are folded out of the live list, and a project whose only rows are archived draws the
+// same rolled-up head as one that never had a session. Its card in the section keeps its Archived fold.
+//
+// D-6090's exception: a card holding the open session never moves into the section while that session is open (the
+// operator reads a row that is archived under them); it moves once the selection leaves. A project leaves the section
+// the moment one source appears, and comes back when the last one goes.
+
+/** What a card draws besides what the fleet tree carries: its landing block and its own add in flight. */
+export interface CardExtras {
+  /** The card's landing block is drawn: the project has an open landing entry (`LandingCardState`'s `line`). */
+  readonly landingLine: boolean;
+  /** The card's `+` is in flight (the chrome's `adding`). */
+  readonly adding: boolean;
+}
+
+/** Whether a card has nothing live to draw and is not holding the open session: it goes into the section. */
+export function noSessionsCard(g: FleetTreeGroup, extras: CardExtras, selectedId: string | null): boolean {
+  if (g.sessions.length > 0 || g.rows.length > 0 || g.released.length > 0) return false;
+  if (g.abroad.length > 0 || g.elsewhere.length > 0) return false;
+  if (extras.landingLine || extras.adding) return false;
+  return !(selectedId !== null && g.archived.some((s) => s.id === selectedId));
+}
+
+/** The tree split for drawing: the cards the list draws as before, in the tree's order, and the cards of the section. */
+export function splitNoSessions<G extends FleetTreeGroup>(
+  groups: readonly G[], extrasOf: (project: string) => CardExtras, selectedId: string | null,
+): { readonly listed: readonly G[]; readonly noSessions: readonly G[] } {
+  const listed: G[] = [];
+  const noSessions: G[] = [];
+  for (const g of groups) (noSessionsCard(g, extrasOf(g.project), selectedId) ? noSessions : listed).push(g);
+  return { listed, noSessions };
+}
+
+/** The section's title: what it holds and how many. */
+export const noSessionsTitle = (n: number): string => `${n} ${n === 1 ? 'project' : 'projects'} with no sessions`;
+
 /** The operator's ▾ on a project (rule 4): stored with the current class; a toggle back to the default removes the
  *  entry. A card held open by a question is left alone (rule 5). */
 export function toggleProject(prefs: RollupPrefs, card: CardRollup, project: string): RollupPrefs {
