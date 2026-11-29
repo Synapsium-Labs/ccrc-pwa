@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { FLEET_ROLE_NAMES, FLEET_ROLES, type FleetRole } from '../../shared/fleetRoles.js';
 import {
   KIT_CCRC_PACKAGE, KIT_REFUSALS, type CensusHome, type CensusPartState, type CensusPlugin, type KitDecision, type KitEntry, type KitPackageParts,
 } from '../../shared/kit.js';
 import { userSourceLoads } from '../src/kit/decideKit.js';
-import { driftOf, type DriftSession } from '../src/kit/driftOf.js';
+import { driftOf, OWN_HOOK_FINGERPRINT, type DriftSession } from '../src/kit/driftOf.js';
 
 const EMPTY: KitPackageParts = { skills: [], agents: [], mcpServers: [], hookEvents: [] };
 const plugin = (key: string): CensusPlugin => ({ key, version: '1.0.0', parts: EMPTY });
@@ -77,7 +78,7 @@ describe('driftOf: measured rows', () => {
     expect(userSourceLoads(FLEET_ROLES.overlord.launchProfile)).toBe(false);
     const h = home('acct-a', {
       installedPlugins: [plugin('pkg-a@market-a')], enabledPlugins: enabled('pkg-a@market-a'),
-      skills: ['skill-a'], agents: ['agent-a'], mcpServers: ['mcp-a'], hooks: [{ event: 'Stop', own: false, fingerprint: 'abc' }],
+      skills: ['skill-a'], agents: ['agent-a'], mcpServers: ['mcp-a'], hooks: [{ event: 'Stop', fingerprint: 'abc' }],
     });
     const row = driftOf(session('overlord'), censusOf(h), () => kitOf(), true);
     expect(row).toMatchObject({
@@ -106,8 +107,8 @@ describe('driftOf: homeOnly', () => {
   const rich = home('acct-a', {
     skills: ['skill-b', 'skill-a'], agents: ['agent-a'], mcpServers: ['mcp-b', 'mcp-a'],
     hooks: [
-      { event: 'Stop', own: true, fingerprint: 'a' }, { event: 'Stop', own: false, fingerprint: 'b' },
-      { event: 'PreToolUse', own: false, fingerprint: 'c' },
+      { event: 'Stop', fingerprint: OWN_HOOK_FINGERPRINT }, { event: 'Stop', fingerprint: 'b' },
+      { event: 'PreToolUse', fingerprint: 'c' },
     ],
   });
 
@@ -120,8 +121,15 @@ describe('driftOf: homeOnly', () => {
     expect(driftOf(session(userRole), censusOf(rich), () => kitOf(), true).state).toBe('same');
   });
 
+  it('OWN_HOOK_FINGERPRINT is 12 hex of the installer\'s command, and a hook with any other fingerprint is foreign', () => {
+    expect(OWN_HOOK_FINGERPRINT).toMatch(/^[0-9a-f]{12}$/);
+    expect(OWN_HOOK_FINGERPRINT).toBe(createHash('sha256').update('bash "$HOME/.cc-sessions/session-hook.sh"').digest('hex').slice(0, 12));
+    const h = home('acct-a', { hooks: [{ event: 'Stop', fingerprint: OWN_HOOK_FINGERPRINT.toUpperCase() }, { event: 'Stop', fingerprint: '' }] });
+    expect(driftOf(session(userRole), censusOf(h), () => kitOf(), true).homeOnly.foreignHooks).toBe(2);
+  });
+
   it('a home with only ccrc\'s own hooks has no foreign hooks', () => {
-    const h = home('acct-a', { hooks: [{ event: 'Stop', own: true, fingerprint: 'a' }] });
+    const h = home('acct-a', { hooks: [{ event: 'Stop', fingerprint: OWN_HOOK_FINGERPRINT }] });
     expect(driftOf(session(userRole), censusOf(h), () => kitOf(), true).homeOnly.foreignHooks).toBe(0);
   });
 });
@@ -132,7 +140,7 @@ describe('driftOf: unmeasured', () => {
     homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 0 },
   };
   const rich = home('acct-a', {
-    installedPlugins: [plugin('pkg-a@market-a')], enabledPlugins: enabled('pkg-a@market-a'), skills: ['skill-a'], hooks: [{ event: 'Stop', own: false, fingerprint: 'a' }],
+    installedPlugins: [plugin('pkg-a@market-a')], enabledPlugins: enabled('pkg-a@market-a'), skills: ['skill-a'], hooks: [{ event: 'Stop', fingerprint: 'a' }],
   });
 
   it('not-seeded: nothing else is asked, whatever the role, account or home', () => {

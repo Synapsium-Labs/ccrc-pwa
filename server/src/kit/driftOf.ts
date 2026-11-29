@@ -4,12 +4,19 @@
 // `user` settings source), and names the difference, or why it cannot be measured. Unmeasured is never empty (spec §4): an
 // unmeasured row carries empty lists and a word, never a guessed set. The census verb and the door that serves these rows
 // are other tasks'; nothing here reads a file.
+import { createHash } from 'node:crypto';
 import { FLEET_ROLES, type FleetRole } from '../../../shared/fleetRoles.js';
 import {
   KIT_CCRC_PACKAGE, type CensusHome, type CensusPart, type DriftRow, type DriftUnmeasured, type KitDecision,
 } from '../../../shared/kit.js';
+import { LAUNCH_HOOK_COMMAND } from '../continuity/launchProfile.js';
 import { userSourceLoads } from './decideKit.js';
 import { HOME_PLUGIN_PARTS, homePartsMeasured } from './seedOf.js';
+
+/** The fingerprint the census prints for ccrc's own hook: the first 12 hex of the sha256 of `LAUNCH_HOOK_COMMAND`, the exact
+ *  bytes the installer registers. A hook whose fingerprint differs is foreign. Computed once, here: the census verb only
+ *  fingerprints (it never decides ownership), and this is the one place a fingerprint is compared. */
+export const OWN_HOOK_FINGERPRINT: string = createHash('sha256').update(LAUNCH_HOOK_COMMAND).digest('hex').slice(0, 12);
 
 export interface DriftSession {
   sessionId: string;
@@ -50,7 +57,7 @@ export function driftOf(
   const missing = sorted([...kitNames].filter((n) => !loaded.has(n)));
   const extra = sorted(loadsNow.filter((n) => !kitNames.has(n)));
   const homeOnly: DriftRow['homeOnly'] = loads
-    ? { skills: sorted(home.skills), agents: sorted(home.agents), mcpServers: sorted(home.mcpServers), foreignHooks: home.hooks.filter((h) => !h.own).length }
+    ? { skills: sorted(home.skills), agents: sorted(home.agents), mcpServers: sorted(home.mcpServers), foreignHooks: home.hooks.filter((h) => h.fingerprint !== OWN_HOOK_FINGERPRINT).length }
     : NO_HOME_ONLY;
 
   return {

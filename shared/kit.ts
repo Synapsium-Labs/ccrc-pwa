@@ -90,10 +90,10 @@ export type KitDecision =
 /** How one part of a home was measured. Unmeasured is never empty: `unreadable` and `malformed` are answers. */
 export type CensusPartState = 'read' | 'malformed' | ReadFailure;
 
-/** One hook of a home: its event, whether ccrc owns it, and the first 12 hex of the sha256 of its command. */
+/** One hook of a home: its event and the first 12 hex of the sha256 of its command string. The census never decides
+ *  whether a hook is ccrc's own (`OWN_HOOK_FINGERPRINT`, `server/src/kit/driftOf.ts`, is the one comparison). */
 export interface CensusHook {
   event: string;
-  own: boolean;
   fingerprint: string;
 }
 
