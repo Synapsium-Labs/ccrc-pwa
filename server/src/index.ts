@@ -70,7 +70,10 @@ import { planStorePort } from './coord/planStore.js';
 import { COORDINATOR_SKILL_REVISION } from './coord/skillRollout.js';
 import { quizLanePortOf } from './continuity/quizStore.js';
 import { QUIZ_RECORD_READY } from './continuity/quiz.js';
-import { canonicalJson } from '../../shared/api.js';
+import { SERVER_CAPS, canonicalJson } from '../../shared/api.js';
+import { followUpLanePortOf } from './coord/followUpLane.js';
+import { NO_WITNESS_YET, ladderConditionInputs, ladderRead } from './coord/overlordLadderRead.js';
+import { loadFactsOf } from './accountLoad.js';
 import { DECISION_QUESTIONS, type DecisionHostKind } from '../../shared/decisionModel.js';
 import { decisionEgressOf, isPrivateAddress } from './coord/decisionModel.js';
 import { createHttpDecisionModel, readDecisionModelKey } from './coord/decisionModelHttp.js';
@@ -443,6 +446,14 @@ deps.linearJournal = linearJournal;
 deps.plan = planStorePort(coord.db);
 // The weekly replay quiz lane's port (Overlord W1a), over the same coord.db; it raises nothing until the record path ships.
 deps.quiz = quizLanePortOf(coord, QUIZ_RECORD_READY);
+// The ladder's condition inputs, composed ONCE here, at the composition root, for every reader of the effective rung: the ladder's
+// doors and the gate in `server.ts` take `deps.ladderInputs` before their own fallback (kept for tests that build no root), and the
+// follow-up lane reads the same object. Each input reads its source at call time, so the witness wired later is seen.
+const ladderInputs = deps.ladderInputs ?? ladderConditionInputs({ coord, serverCaps: deps.ladderServerCaps ?? SERVER_CAPS, sidecar: (id) => watcher.currentUsage().get(id), isolation: deps.isolation, accountFacts: () => { const l = watcher.currentLimits(); return l === null ? null : loadFactsOf(cfg.roster, l.limits, coord.accountPoolEdges(), Math.floor(deps.time.clock.wall() / 1000), coord.accountHolds()); }, noWitnessSinceBoot: () => deps.overlordAuthorityExchange?.noWitnessSinceBoot() ?? 'unmeasured' });
+deps.ladderInputs = ladderInputs;
+// The follow-up lane's port (Overlord W2 follow-up): the request store's readers and transactions over the same coord.db, and the
+// ladder read over the one composition above for the Overlord's effective rung.
+deps.followUps = followUpLanePortOf({ coord, ladder: () => ladderRead(coord, ladderInputs, deps.ladderWitness ?? deps.overlordAuthorityExchange ?? NO_WITNESS_YET, deps.ladderServerCaps ?? SERVER_CAPS) });
 // The forecast lane's port (Overlord W2 forecasts A): the store's own delegates, over the same coord.db.
 deps.forecasts = coord;
 // The done-test lane's port (Overlord W2 done tests B): the same coord.db, and the store as the reader's port.

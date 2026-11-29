@@ -30,6 +30,7 @@ import type { DriftPass } from './linear/driftPass.js';
 import type { LinearMigration } from './linear/migration.js';
 import type { ClaudeCodeOwnLists } from '../../shared/overlord-sandbox.js';
 import type { SettleOutcome } from './continuity/routes.js';
+import type { FollowUpLanePort } from './coord/followUpLane.js';
 import type { QuizLanePort } from './continuity/quizLane.js';
 import type { DoneTestLanePort } from './coord/doneTestLane.js';
 import type { ForecastLanePort } from './coord/forecastLane.js';
@@ -230,6 +231,9 @@ export interface Deps {
   linearJournal?: LinearJournal;
   /** D-8181: the plan tables through their port (`planStorePort(coord.db)`), built once in `index.ts`; the plan routes' store. Absent (a test, a script): they answer `unavailable`. */
   plan?: PlanStorePort;
+  /** The follow-up lane's port (Overlord W2 follow-up, `coord/followUpLane.ts#followUpLanePortOf`), built once in `index.ts` over the
+   *  coordination database. Absent (a test, a script): the lane does not run. */
+  followUps?: FollowUpLanePort;
   /** The weekly replay quiz lane's port (Overlord W1a, `continuity/quizStore.ts#quizLanePortOf`), built once in `index.ts`.
    *  Absent (a test, a script): the lane does not run. */
   quiz?: QuizLanePort;

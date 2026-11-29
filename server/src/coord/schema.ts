@@ -4962,13 +4962,36 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 142: user_version 141 -> 142 ──────────────────────────────────────────
+  // The Overlord's follow-up (spec §5.4; plan `docs/superpowers/plans/2026-11-16-overlord-w2/w2-follow-up.md` Task 3, FU1): the six
+  // nullable columns on `overlord_requests` that the follow-up lane keeps: `followedUpAt` and `followUpReason` (the latest follow-up),
+  // `newsResets` and `newsSeenAt` (the news rule), `movedAt` (the movement mark of the current streak) and `rungUnmeasuredSince`
+  // (the unreadable ladder's hold, FU7). ONE writer, `recordFollowUpInTx` in `coord/overlordRequestStore.ts`. NULL = not yet followed
+  // up, or no stamp. No CHECK and no vocabulary: `shared/overlordRequests.ts` governs every word.
+  //
+  // SIX NULLABLE COLUMNS ON AN EXISTING TABLE, nothing else (entry 138's shape): an older build opening a file at this entry's
+  // version takes rule 3 (it warns, reads as-is and migrates nothing); its statements name their columns and never these.
+  // THIS ENTRY IS SLOT 142, the first free one by position on `main` at this branch's last merge of it (139, 140 and 141 were
+  // taken first, by the box frames alarm, #3709, the act journal, #3700, and act rows A part two, #3795). RE-MEASURE the slot
+  // before merge (it must print 141 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE overlord_requests ADD COLUMN followedUpAt INTEGER;
+  ALTER TABLE overlord_requests ADD COLUMN followUpReason TEXT;
+  ALTER TABLE overlord_requests ADD COLUMN newsResets INTEGER;
+  ALTER TABLE overlord_requests ADD COLUMN newsSeenAt INTEGER;
+  ALTER TABLE overlord_requests ADD COLUMN movedAt INTEGER;
+  ALTER TABLE overlord_requests ADD COLUMN rungUnmeasuredSince INTEGER;
+  `,
+
+  // ── 143: user_version 142 -> 143 ──────────────────────────────────────────
   // The kit store (Kit W1 Task A5; plan docs/superpowers/plans/2026-11-29-kit-w1-store.md): four new tables, the packages and
   // marketplace sources a session's kit is composed from, the role and project layers that name packages, and the event record
   // of every write. ONE writer of all four, `kit/kitStore.ts` (`applySeed`, `setLayer`, `setSourceTrust`); `parts` and a
   // layer's `packages` are JSON, a source's `trusted` is 0 or 1, and `origin` says whether the seed or the operator wrote a row.
   // FOUR NEW TABLES only: an older build opening a file at this entry's version takes rule 3, never names them, and boots. The
-  // slot is the first free one by position on `main` at this branch's last merge of it (origin/main held 141 entries when the
-  // slot was measured). RE-MEASURE the slot before merge (it must print 141 before this entry is counted):
+  // slot is the first free one by position on `main` at this branch's last merge of it (origin/main held 142 entries when the
+  // slot was measured). RE-MEASURE the slot before merge (it must print 142 before this entry is counted):
   //     git fetch origin main
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `

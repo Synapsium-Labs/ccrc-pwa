@@ -190,6 +190,21 @@ export const isRelayMove = (v: unknown): v is RelayMove => typeof v === 'string'
  *  `REQUEST_BOUNDS`' (RQ16) and its done test `DONE_TEST_BOUNDS`'; neither is restated. */
 export const RELAY_BOUNDS = { partChars: 1_500, whyChars: 600, entries: 16 } as const;
 
+/** Why a due request got a follow-up (§5.4, the follow-up plan's FU3 and FU4), in the order `followUpDue` reads them: an ownerless
+ *  request's one reason first, then §5.4's six, ending at `no-news`, which always holds for an owned request that came due. */
+const FOLLOW_UP_REASON_MAP = {
+  'not-routed': 'it has no owner: received and not routed, or declined and not routed elsewhere',
+  'coordinator-dead': "its owner's coordinator measures dead",
+  'stall-repeated': 'one stall rung was recorded twice for a linked run in this streak',
+  'no-ack': 'routed, and its owner has not acknowledged it',
+  'run-quiet': 'a linked run is open and has not acted within the interval',
+  'no-linked-work': 'in progress, with no linked run',
+  'no-news': 'no news that counts arrived in its window',
+} as const;
+export type FollowUpReason = keyof typeof FOLLOW_UP_REASON_MAP;
+export const FOLLOW_UP_REASONS = Object.keys(FOLLOW_UP_REASON_MAP) as FollowUpReason[];
+export const isFollowUpReason = (v: unknown): v is FollowUpReason => typeof v === 'string' && Object.hasOwn(FOLLOW_UP_REASON_MAP, v);
+
 /** One expected path (RQ3): the project it is in and a path, normalised by `normalizeClaimPath`, never a glob. */
 export interface ExpectedPath { readonly project: string; readonly path: string }
 
@@ -211,6 +226,16 @@ export const isRequestCitationDetail = (v: unknown): v is RequestCitationDetail 
 export const ROOT_FOUND_WINDOW_MS = 24 * 3_600_000;
 /** The follow-up clock a move into a clocked state sets (Table 11.5b's "One hour"). */
 export const REQUEST_NEXT_MOVE_MS = 3_600_000;
+/** How far a follow-up or news pushes an in-progress request's clock (the follow-up plan's FU5; a Table 11.5b row, wall): a day. */
+export const REQUEST_NEWS_EVERY_MS = 86_400_000;
+/** After a server gap, the first re-timed follow-up waits this long past the boot (FU9): ten minutes. */
+export const FOLLOW_UP_BOOT_GRACE_MS = 600_000;
+/** After a server gap, each later re-timed follow-up waits this much more than the one before it (FU9): thirty seconds. */
+export const FOLLOW_UP_BOOT_STEP_MS = 30_000;
+/** §5.4's "two nudges": a request due again after this many follow-ups with no movement goes to the operator (FU8). */
+export const FOLLOW_UP_SILENT_LIMIT = 2;
+/** The lane passes an unreadable ladder holds a due request before it parks it with `due-unarmed` (FU7, ruled F13). */
+export const FOLLOW_UP_RUNG_HOLD_PASSES = 30;
 /** At most this many candidate programmes in the code shortlist (§5.3). */
 export const SHORTLIST_MAX = 6;
 /** A coordinator's reports to the Overlord in one hour (C14, Table 11.5b; request ids A, RI8): mail to the role skips the peer
