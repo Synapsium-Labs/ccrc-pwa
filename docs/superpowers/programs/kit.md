@@ -27,8 +27,8 @@ the operator approved that day.
 | # | scope | PRs | state | epic |
 |---|---|---|---|---|
 | 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | done (merged 2026-11-29) | launch-kit |
-| 2 | W1, PR A: model, decider, store, doors, read-only census of the homes | #3823 | accepted after review round 2, landing (run 4354) | launch-kit |
-| 3 | W1, PR B: the console Kit place and its drift report | — | planned | launch-kit |
+| 2 | W1, PR A: model, decider, store, doors, read-only census of the homes | #3823 | done (merged 2026-11-29) | launch-kit |
+| 3 | W1, PR B: the console Kit place and its drift report | — | opened (run 4383) | launch-kit |
 | 4 | W2: the `ccrc` package and one lane live, with the pin | — | planned | launch-kit |
 | 5 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
 | 6 | W4: the gateway and the launch credential, Linear first | — | planned | gateway |
@@ -68,6 +68,11 @@ the operator approved that day.
   go to wave 3 as carried work, because none is a secret or a launch risk and the census verb's growth waiver has no
   headroom left in PR A. Big call, 2026-11-29: a package whose marketplace no read home lists is left out of the seeded
   layers and shown in the preview as not seeded, never seeded only to read refused.
+- Wave 2 landing (2026-11-29): three landing merges of `main` (other programmes' migrations 141 and 142 and route
+  count lines); Kit's migration landed as 143. The first merge had a review of its own (run 4378, no finding); the
+  review cap of three rounds was then reached, and the last two merges landed without a fourth review (routine call:
+  each differs from a plain merge of its parents only in its conflicted files, and the fast run on the exact head
+  passed). Merged as #3823 through the merge queue.
 
 ## Carried constraints
 
