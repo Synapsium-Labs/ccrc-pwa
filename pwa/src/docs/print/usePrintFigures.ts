@@ -16,17 +16,25 @@
 // never at once, since a print view mounted now may still be loading it. A check already queued from an earlier ask's run is dropped
 // at a new ask; a figure that ARRIVES after a new ask carries no run of its own (`{i, n, png}`), so it is taken into the new run: for
 // one text, that is the same figure of the same index (review 4301 A4).
+// A check that throws (a fault of the decoder, the canvas or the bitmap's release, past `checkFigurePng`'s own refusals) and an address
+// the browser will not make (`figureObjectUrl`) count as a refusal of that copy, and nothing more: the copy comes back checked with no
+// picture, an earlier copy's picture stays as a refused copy leaves it, and the queue goes on to the next figure (review 4335 F3).
 // The run is `settled` once each of its `n` figures has come back checked (a picture or a refusal), or when no run was asked.
 // `key` names what the figures are of (the body's text): when it changes, every picture is dropped and revoked, so a picture of
-// another text never prints.
+// another text never prints, and the state publishes a new `ask`: one `ask` names one text's figures for the body's life, so Print
+// tells a run its press asked of an earlier text (or of another body) from a run still to come, by that identity rather than by a
+// run's number (review 4335 F2, `printPlan.ts#figuresSettled`).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { figureObjectUrl } from '../objectUrls';
 import { acceptFigure, EMPTY_FIGURE_RUN, type FigureRun, type PrintFigure } from './figureRun';
-import { checkFigurePng } from './printFigures';
+import { checkFigurePng, type FigureCheck } from './printFigures';
 
 /** What a reader body publishes of its drawn figures, for Print (`printSource.ts`'s `markdown` arm). */
 export interface PrintFiguresState {
-  /** Asks the frame for a print run now, and answers the run's number; `null` when no figure can come (that run is settled). */
+  /** Asks the frame for a print run now, and answers the run's number; `null` when no figure can come (that run is settled). The same
+   *  function for one text's figures, and a new one when the text changes or another body publishes: its identity names the figures
+   *  a run's number counts within, so a run asked of one `ask` is never answered by another's `run` and `settled`. Pass it on as it
+   *  is: a wrapper made per render would read as new figures on every render and end Print's wait at once. */
   readonly ask: () => number | null;
   /** The pictures that came, by figure index: `blob:` URLs of the bytes the console re-encoded. */
   readonly pictures: ReadonlyMap<number, string>;
@@ -39,19 +47,21 @@ export interface PrintFiguresState {
 }
 
 interface Seen {
+  /** The text's `ask`: made when its figures start (the first text, then each new one), kept by every ask and figure until then. */
+  readonly ask: () => number | null;
   readonly pictures: ReadonlyMap<number, string>;
   readonly n: number | null;
   readonly run: number;
   readonly settled: boolean;
 }
 
-const NOTHING_YET: Seen = { pictures: new Map(), n: null, run: 0, settled: true };
-
 export function usePrintFigures(askFrame: () => boolean, key: string): {
   readonly state: PrintFiguresState;
   readonly onPrintFigure: (f: PrintFigure) => void;
 } {
-  const [seen, setSeen] = useState<Seen>(NOTHING_YET);
+  /** Nothing seen yet, for a text whose figures start now: its own `ask`, a new function each time (see `PrintFiguresState.ask`). */
+  const startText = (): Seen => ({ ask: () => handlers.askNow(), pictures: new Map(), n: null, run: 0, settled: true });
+  const [seen, setSeen] = useState<Seen>(startText);
   const ask = useRef(askFrame);
   ask.current = askFrame;
   /** The run in force, its ask's number, the newest copy's number by index, the indexes whose newest copy came back checked. */
@@ -90,7 +100,7 @@ export function usePrintFigures(askFrame: () => boolean, key: string): {
       revokeRetired();
       let asked = false;
       try { asked = ask.current(); } catch { asked = false; }
-      setSeen((s) => ({ pictures: s.pictures, n: s.n, run: mine, settled: !asked }));
+      setSeen((s) => ({ ask: s.ask, pictures: s.pictures, n: s.n, run: mine, settled: !asked }));
       return asked ? mine : null;
     };
     const onPrintFigure = (f: PrintFigure): void => {
@@ -107,27 +117,37 @@ export function usePrintFigures(askFrame: () => boolean, key: string): {
       const current = (): boolean => !gone.current && newest.current.get(f.i) === thisCopy;
       queue.current = queue.current.then(async () => {
         if (!current()) return;
-        const r = await checkFigurePng(f.png);
+        // The figure's own work, and only it, is guarded: a throw there is this copy's refusal (see the header), never the queue's.
+        let r: FigureCheck;
+        try { r = await checkFigurePng(f.png); } catch { r = { ok: false, why: 'decode' }; }
         if (!current()) return;
         checked.current.add(f.i);
         if (r.ok) {
-          const was = urls.current.get(f.i);
-          urls.current.set(f.i, figureObjectUrl(r.blob));
-          if (was !== undefined) retired.current.push(was);
+          let made: string | null;
+          try { made = figureObjectUrl(r.blob); } catch { made = null; }
+          if (made !== null) {
+            const was = urls.current.get(f.i);
+            urls.current.set(f.i, made);
+            if (was !== undefined) retired.current.push(was);
+          }
         }
         const n = run.current.n;
-        setSeen({ pictures: new Map(urls.current), n, run: mine, settled: n !== null && checked.current.size >= n });
+        const pictures = new Map(urls.current);
+        const settled = n !== null && checked.current.size >= n;
+        setSeen((s) => ({ ask: s.ask, pictures, n, run: mine, settled }));
       });
     };
     return { askNow, onPrintFigure, forget };
   }, []);
 
-  // A new text: nothing of the old one's figures may print.
+  // A new text: nothing of the old one's figures may print, and its figures start again under an `ask` of their own.
   const firstKey = useRef(true);
   useEffect(() => {
     if (firstKey.current) { firstKey.current = false; return; }
     handlers.forget();
-    setSeen(NOTHING_YET);
+    setSeen(startText());
+    // `startText` reads only `handlers`, which is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, handlers]);
 
   useEffect(() => {
@@ -139,8 +159,8 @@ export function usePrintFigures(askFrame: () => boolean, key: string): {
   }, [handlers]);
 
   const state = useMemo<PrintFiguresState>(
-    () => ({ ask: handlers.askNow, pictures: seen.pictures, n: seen.n, run: seen.run, settled: seen.settled }),
-    [handlers, seen],
+    () => ({ ask: seen.ask, pictures: seen.pictures, n: seen.n, run: seen.run, settled: seen.settled }),
+    [seen],
   );
   return { state, onPrintFigure: handlers.onPrintFigure };
 }

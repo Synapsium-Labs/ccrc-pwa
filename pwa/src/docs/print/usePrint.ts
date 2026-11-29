@@ -44,7 +44,7 @@ import { PrintView } from './PrintView';
 import { loadedImageOf } from './printImages';
 import {
   bannerFor, figurePicturesOf, figuresSettled, imagesFor, imgRefsOf, isNotReady, prepKeyOf, prepSettled, prepStarted, printLinkTarget,
-  printPlanFor, printProgress, printTotal, type Prepared,
+  printPlanFor, printProgress, printTotal, type AskedFigures, type Prepared,
 } from './printPlan';
 import { clearPrint, mountPrint, unmountPrint } from './printMount';
 import type { PrintSource } from './printSource';
@@ -171,8 +171,9 @@ export function usePrint(i: UsePrintInput): PrintControl | null {
   // The row's action.
   const [waiting, setWaiting] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  /** The print run of drawn figures the row's press asked the frame for (X2 P5.5), or `null` for none: its wait ends with the rest. */
-  const [askedRun, setAskedRun] = useState<number | null>(null);
+  /** The print run of drawn figures the row's press asked the frame for (X2 P5.5), or `null` for none: its wait ends with the rest, or
+   *  when the figures it was asked of are gone (`printPlan.ts#figuresSettled`). */
+  const [askedRun, setAskedRun] = useState<AskedFigures | null>(null);
   /** When the row was pressed: the deadline of its wait is measured from here and from nothing else. */
   const pressedAt = useRef(0);
   const done = source !== null && prepSettled(source, prepared) && figuresSettled(source, askedRun);
@@ -222,7 +223,9 @@ export function usePrint(i: UsePrintInput): PrintControl | null {
       const have = preparedRef.current;
       const stale = have.flatMap((p, k) => (isNotReady(p) ? [k] : []));
       // The frame's figures are asked for first (X2 P5.5, spec 4.6 stage 2); `null`: none can come, so nothing to wait for.
-      const asked = source.kind === 'markdown' && source.figures !== undefined ? source.figures.ask() : null;
+      const figures = source.kind === 'markdown' ? source.figures : undefined;
+      const run = figures === undefined ? null : figures.ask();
+      const asked = figures === undefined || run === null ? null : { ask: figures.ask, run };
       setAskedRun(asked);
       if (stale.length === 0 && prepSettled(source, have) && asked === null) { printNow(); return; }
       pressedAt.current = Date.now();
