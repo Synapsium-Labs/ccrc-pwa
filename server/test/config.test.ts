@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
+import { matchesShape, SHAPE_MASK } from '../src/accounts/shapes.js';
 import {
   configDirFor, deriveRole, derivedRoleNote, loadConfig, parseReleaseSource, readReleaseSource,
   DEFAULT_RELEASE_API_URL, DEFAULT_UPDATE_DEADLINE_MS,
@@ -336,6 +338,51 @@ describe('loadConfig', () => {
       const saidLater = warn.mock.calls.flat().join(' ');
       expect(saidLater).not.toContain('CCRC_PORT');
       expect(saidLater).not.toContain('7788');
+    } finally { warn.mockRestore(); }
+  });
+
+  it('a rejected CCRC_PORT with a credential\'s shape is named by its key only; an ordinary bad value is still quoted (X5-FU2 item 3)', () => {
+    // Built per run: `sk-` and twelve token characters, which the shape half of the answer mask matches.
+    const shaped = 'sk-' + randomBytes(6).toString('hex');
+    expect(matchesShape(shaped), 'CONTROL: the value has a credential\'s shape').toBe(true);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(loadConfig({ CCRC_HOME: '/h', CCRC_ACCOUNTS: ROSTER_PATH, CCRC_PORT: shaped }).port).toBe(7788);
+      const said = warn.mock.calls.flat().join(' ');
+      expect(said).toContain('CCRC_PORT=(a value with a credential\'s shape, not shown) is not a TCP port');
+      expect(said).toContain('7788');
+      expect(said).not.toContain(shaped.slice(3));   // no part of the token, quoted or not
+      // Judged on the whole value: a token that starts before the 40th character and is cut there is withheld too.
+      warn.mockClear();
+      loadConfig({ CCRC_HOME: '/h', CCRC_ACCOUNTS: ROSTER_PATH, CCRC_PORT: `${'9'.repeat(35)}-${shaped}` });
+      const cut = warn.mock.calls.flat().join(' ');
+      expect(cut).toContain('CCRC_PORT=(a value with a credential\'s shape, not shown) is not a TCP port');
+      expect(cut).not.toContain('9'.repeat(35));
+      // The whole shape half, escapes stripped: a token split by a terminal escape is withheld, though the raw text
+      // matches no shape.
+      const split = `sk-abc\x1b[0m${randomBytes(4).toString('hex')}`;
+      expect(matchesShape(split), 'CONTROL: the raw text matches no shape').toBe(false);
+      expect(SHAPE_MASK.maskDeep(split), 'CONTROL: the shape half alters it').not.toBe(split);
+      warn.mockClear();
+      loadConfig({ CCRC_HOME: '/h', CCRC_ACCOUNTS: ROSTER_PATH, CCRC_PORT: split });
+      expect(warn.mock.calls.flat().join(' ')).toContain('CCRC_PORT=(a value with a credential\'s shape, not shown) is not a TCP port');
+      // A value longer than a port's few characters that no shape knows is described by its length, never quoted.
+      const long = randomBytes(20).toString('hex');
+      expect(SHAPE_MASK.maskDeep(long), 'CONTROL: no shape alters it').toBe(long);
+      warn.mockClear();
+      loadConfig({ CCRC_HOME: '/h', CCRC_ACCOUNTS: ROSTER_PATH, CCRC_PORT: long });
+      const described = warn.mock.calls.flat().join(' ');
+      expect(described).toContain('CCRC_PORT=(a value of 40 characters, not shown) is not a TCP port');
+      expect(described).not.toContain(long.slice(0, 9));
+      // An ordinary short bad value is quoted, as before; eight characters is the longest quoted.
+      warn.mockClear();
+      loadConfig({ CCRC_HOME: '/h', CCRC_ACCOUNTS: ROSTER_PATH, CCRC_PORT: '7790x' });
+      loadConfig({ CCRC_HOME: '/h', CCRC_ACCOUNTS: ROSTER_PATH, CCRC_PORT: '7790/tcp' });
+      loadConfig({ CCRC_HOME: '/h', CCRC_ACCOUNTS: ROSTER_PATH, CCRC_PORT: '7790/tcp6' });
+      const plain = warn.mock.calls.flat().join(' ');
+      expect(plain).toContain('CCRC_PORT="7790x" is not a TCP port');
+      expect(plain).toContain('CCRC_PORT="7790/tcp" is not a TCP port');
+      expect(plain).toContain('CCRC_PORT=(a value of 9 characters, not shown) is not a TCP port');
     } finally { warn.mockRestore(); }
   });
 

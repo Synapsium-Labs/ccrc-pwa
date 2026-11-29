@@ -2513,24 +2513,76 @@ describe('overlord history: one request, two grammars (the shared corpus, ruled 
     expect(seen).toEqual([]);
   });
 
-  // Review 3749 F1: the check converts to UTF-16LE, which refuses the two forms a UTF-8 to UTF-8 pass of glibc's iconv let
-  // through (a code point past U+10FFFF, F4 90 80 80; the old five-byte form, F8 88 80 80 80). Without iconv on PATH the client
-  // cannot tell, and jq changes each to U+FFFD and sends it: the note's known difference, pinned on its own path (R3).
-  const HAS_ICONV = spawnSync('sh', ['-c', 'command -v iconv'], { stdio: 'ignore' }).status === 0;
-  it.each([['a lone FF byte', String.raw`\xff`], ['a code point past U+10FFFF', String.raw`\xf4\x90\x80\x80`], ['the old five-byte form', String.raw`\xf8\x88\x80\x80\x80`]])
-  ('%s: refused bad-args here, unsent, when iconv is on PATH; changed to U+FFFD and sent when it is not (review 3730 F5, review 3749 F1)', async (_n, bytes) => {
-    plantPane('demo-ws', 'uuid-7');
-    // Node writes argv as UTF-8, so the raw bytes ride a driver script that passes them to the client.
+  // Review 3749 F1, then issue #3607: an argument that is not valid UTF-8 cannot reach the server as typed (jq, which builds the
+  // body, changes it to U+FFFD), so it is refused bad-args, unsent. The check asks jq itself whether it would send the argument
+  // byte for byte, so the refusal no longer rests on a platform's iconv: the Mac's converted a code point past U+10FFFF and the
+  // old five-byte form to UTF-16LE without complaint, and the client sent them there while Linux refused them.
+  const NOT_UTF8: [string, string][] = [
+    ['a lone FF byte', String.raw`\xff`],
+    ['a truncated sequence', String.raw`\xe2\x82`],
+    ['an overlong form', String.raw`\xc0\xaf`],
+    ['a lone surrogate half', String.raw`\xed\xa0\x80`],
+    ['the old five-byte form', String.raw`\xf8\x88\x80\x80\x80`],
+    ['the old six-byte form', String.raw`\xfc\x84\x80\x80\x80\x80`],
+    ['a code point past U+10FFFF', String.raw`\xf4\x90\x80\x80`],
+  ];
+  /** Node writes argv as UTF-8, so the raw bytes ride a driver script that passes them to the client, between x and y unless bare. */
+  const historyDriver = (bytes: string, bare = false): string => {
     const driver = path.join(home, 'history-non-utf8');
-    fs.writeFileSync(driver, `#!/bin/bash\nexec ${JSON.stringify(CCRC_API)} overlord history search --all $'x${bytes}y'\n`, { mode: 0o755 });
-    const r = await runClient(home, [], undefined, pane, driver);
-    if (HAS_ICONV) {
-      expect([r.status, errorOf(r)], r.stdout + r.stderr).toEqual([2, 'bad-args']);
-      expect(seen).toEqual([]);
-    } else {
-      expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect((JSON.parse(seen[0]!.body) as { args: string[] }).args[0]).toContain('\ufffd');
-    }
+    const arg = bare ? bytes : `x${bytes}y`;
+    fs.writeFileSync(driver, `#!/bin/bash\nexec ${JSON.stringify(CCRC_API)} overlord history search --all $'${arg}'\n`, { mode: 0o755 });
+    return driver;
+  };
+  it.each(NOT_UTF8)('%s: refused bad-args here, unsent, on every platform (review 3730 F5, review 3749 F1, issue #3607)', async (_n, bytes) => {
+    plantPane('demo-ws', 'uuid-7');
+    const r = await runClient(home, [], undefined, pane, historyDriver(bytes));
+    expect([r.status, errorOf(r)], r.stdout + r.stderr).toEqual([2, 'bad-args']);
+    expect(seen).toEqual([]);
+  });
+
+  it.each(NOT_UTF8)('%s: still refused bad-args, unsent, under an iconv that takes every byte, as the Mac\'s took two (issue #3607)', async (_n, bytes) => {
+    plantPane('demo-ws', 'uuid-7');
+    fs.writeFileSync(path.join(harnessBin(home), 'iconv'), '#!/bin/sh\ncat\n', { mode: 0o755 });
+    const r = await runClient(home, [], undefined, pane, historyDriver(bytes));
+    expect([r.status, errorOf(r)], r.stdout + r.stderr).toEqual([2, 'bad-args']);
+    expect(seen).toEqual([]);
+  });
+
+  it.each([['a valid four-byte character (U+1F600)', String.raw`\xf0\x9f\x98\x80`, 'x\u{1F600}y'], ['a typed U+FFFD', String.raw`\xef\xbf\xbd`, 'x\ufffdy']])
+  ('%s is sent byte for byte (issue #3607)', async (_n, bytes, sent) => {
+    plantPane('demo-ws', 'uuid-7');
+    const r = await runClient(home, [], undefined, pane, historyDriver(bytes));
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect((JSON.parse(seen[0]!.body) as { args: string[] }).args).toEqual([sent]);
+  });
+
+  // The check reads jq's answer through a command substitution, which strips trailing newlines; the `printf .` after jq, cut
+  // off again before the comparison, keeps them, so a valid argument that ends in a newline is not read as changed (review
+  // 4299 F1).
+  const FINAL_NEWLINE: [string, string, string][] = [
+    ['an argument ending in one newline', String.raw`abc\n`, 'abc\n'],
+    ['a newline alone', String.raw`\n`, '\n'],
+  ];
+  it.each(FINAL_NEWLINE)('%s is valid UTF-8 and is sent unchanged, its final newline kept (review 4299 F1)', async (_n, bytes, sent) => {
+    plantPane('demo-ws', 'uuid-7');
+    const r = await runClient(home, [], undefined, pane, historyDriver(bytes, true));
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect((JSON.parse(seen[0]!.body) as { args: string[] }).args).toEqual([sent]);
+  });
+
+  it('jq, which the UTF-8 check relies on, keeps valid UTF-8 byte for byte and changes every form the check refuses (issue #3607)', () => {
+    // The check is `jq -jn --arg a "$x" '$a'` compared with "$x". A jq that sent an invalid form unchanged, or changed a valid
+    // one, would make the check refuse or pass the wrong arguments: this pins that behaviour of the jq on this host's PATH.
+    const script = path.join(home, 'jq-keeps-utf8');
+    const forms = [...NOT_UTF8.map(([, b]) => `x${b}y`), String.raw`x\xf0\x9f\x98\x80y`, String.raw`x\xef\xbf\xbdy`, ...FINAL_NEWLINE.map(([, b]) => b)];
+    fs.writeFileSync(script, [
+      '#!/bin/bash',
+      ...forms.map((b) => `a=$'${b}'; s=$(jq -jn --arg a "$a" '$a'; printf .); if [ "\${s%.}" = "$a" ]; then echo same; else echo changed; fi`),
+    ].join('\n') + '\n', { mode: 0o755 });
+    const version = spawnSync('jq', ['--version'], { encoding: 'utf8' }).stdout.trim();
+    const r = spawnSync('bash', [script], { encoding: 'utf8' });
+    expect(r.stdout.trim().split('\n'), `${version}: ${r.stderr}`)
+      .toEqual([...NOT_UTF8.map(() => 'changed'), 'same', 'same', ...FINAL_NEWLINE.map(() => 'same')]);
   });
 
   it('a typed byId is a search word, never the identity: the pane\'s pair goes last', async () => {

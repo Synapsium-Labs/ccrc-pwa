@@ -137,6 +137,16 @@ describe('pythonRedactorTables: python (pattern, suffix) tables fed to re.compil
     expect(pythonRedactorTables(t).map((s) => s.name)).toEqual(['ccd/ccd#_fx_py:RULES', 'ccd/tool.py:TABLE']);
   });
 
+  // #3666: the scan reads each file once, by the file a body's lines are in (a library body's own file, never `ccd/ccd`).
+  it('FIXTURE: a later body\'s table counts, and a table only another file compiles does not, a library file\'s included (#3666)', () => {
+    const t = tree({
+      'ccd/aaa': `${SH}_fx_a() {\n  python3 /dev/fd/3 3<<'FX'\nONLY_THERE=((r'a','b'),)\nFX\n}\n`,
+      'ccd/ccd': `${SH}_fx_b() {\n  echo b\n}\n_fx_c() {\n  python3 /dev/fd/3 3<<'FX'\nLATE=((r'c','d'),)\nPATS = [re.compile(p) for p, _ in LATE]\nX = [re.compile(p) for p, _ in ONLY_THERE]\nY = [re.compile(p) for p, _ in IN_LIB]\nFX\n}\n`,
+      'ccd/lib/pool-set.sh': `_fx_lib() {\n  python3 /dev/fd/3 3<<'FX'\nLIBT=((r'e','f'),)\nQ = [re.compile(p) for p, _ in LIBT]\nIN_LIB=((r'g','h'),)\nFX\n}\n`,
+    });
+    expect(pythonRedactorTables(t).map((s) => s.name)).toEqual(['ccd/ccd#_fx_c:LATE', 'ccd/ccd#_fx_lib:LIBT']);
+  });
+
   it('REAL: reported by name (1 at base, `ccd/ccd#_docs_py:REDACT_RULES`; C5h takes it to 0)', () => {
     const sites = pythonRedactorTables();
     show('pythonRedactorTables', sites);

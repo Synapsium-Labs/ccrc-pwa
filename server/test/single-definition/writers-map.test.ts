@@ -448,9 +448,10 @@ describe(TABLES_PIN, () => {
       response_settings: ['server/src/coord/responsesStore.ts#setResponseRetention', 'server/src/coord/schema.ts#(module)'],
       // Overlaps and goal conflicts (Overlord W2, plan w2-overlaps.md Task 3): a refused claim's record, prune included, written
       // only after the claim's own transaction committed; the pairs' rows by the arm's apply, and their goals stamps by the one
-      // stamp writer (the ruling joins it in PR B). `mailedAt` and `ruled` get column cases in PR B.
+      // stamp writer, and the operator's ruling by `rulePair` (PR B), whose columns get their own case below. `mailedAt`'s is PR
+      // B's stage 2.
       claim_collisions: ['server/src/coord/claimCollisions.ts#recordCollisions'],
-      programme_pairs: ['applyPairMoves', 'stampPairGoalsInTx'].map((f) => `server/src/coord/programmePairsStore.ts#${f}`),
+      programme_pairs: ['applyPairMoves', 'rulePair', 'stampPairGoalsInTx'].map((f) => `server/src/coord/programmePairsStore.ts#${f}`),
       // The renewal hand-offs (Overlord W1a): the Renew now door's request, the prompt route's mark and the lane's quiet of it.
       continuity_renew_requests: ['server/src/continuity/continuityStore.ts#insertRenewRequest'],
       operator_marks: ['server/src/continuity/continuityStore.ts#putOperatorMark'],
@@ -890,19 +891,19 @@ describe('the private store\'s tables: every SQL write is an OperatorModelStore 
 // off-the-record fact, and `sendKey`, the composed message's dedupe key, are each written by `recordMessage`'s INSERT alone. A column
 // is written by an INSERT that lists it (or lists no columns) and by an UPDATE that assigns it. MAY ONLY SHRINK. KNOWN WIDTH: a
 // statement split from its verb across string pieces is not seen, as in the censuses above.
+const columnWrites = (files: readonly string[], table: string, col: string): string[] => {
+  const insert = new RegExp(`\\b(INSERT|REPLACE)(?:\\s+OR\\s+\\w+)?\\s+INTO\\s+${tableRefSource(table)}\\s*(?:\\(([^)]*)\\))?`, 'i');
+  const column = new RegExp(`^["\`\\[]?${col}["\`\\]]?$`, 'i');
+  const assignment = new RegExp(`(?:\\bSET\\s+|,\\s*)["\`\\[]?${col}["\`\\]]?\\s*=`, 'i');
+  return sqlWrites(files, [table]).flatMap(({ writer, sql }) => {
+    const m = insert.exec(sql);
+    const sites: string[] = [];
+    if (m !== null && (m[3] === undefined || m[3].split(',').some((c) => column.test(c.trim())))) sites.push(`${writer} ${m[1]!.toUpperCase()}`);
+    if ((m === null ? /^UPDATE\b/i.test(sql) : /\bDO\s+UPDATE\s+SET\b/i.test(sql)) && assignment.test(sql)) sites.push(`${writer} SET`);
+    return sites;
+  }).sort();
+};
 describe('operator_messages.offRecord and .sendKey: each written only in recordMessage\'s INSERT', () => {
-  const columnWrites = (files: readonly string[], table: string, col: string): string[] => {
-    const insert = new RegExp(`\\b(INSERT|REPLACE)(?:\\s+OR\\s+\\w+)?\\s+INTO\\s+${tableRefSource(table)}\\s*(?:\\(([^)]*)\\))?`, 'i');
-    const column = new RegExp(`^["\`\\[]?${col}["\`\\]]?$`, 'i');
-    const assignment = new RegExp(`(?:\\bSET\\s+|,\\s*)["\`\\[]?${col}["\`\\]]?\\s*=`, 'i');
-    return sqlWrites(files, [table]).flatMap(({ writer, sql }) => {
-      const m = insert.exec(sql);
-      const sites: string[] = [];
-      if (m !== null && (m[3] === undefined || m[3].split(',').some((c) => column.test(c.trim())))) sites.push(`${writer} ${m[1]!.toUpperCase()}`);
-      if ((m === null ? /^UPDATE\b/i.test(sql) : /\bDO\s+UPDATE\s+SET\b/i.test(sql)) && assignment.test(sql)) sites.push(`${writer} SET`);
-      return sites;
-    }).sort();
-  };
   const plant = async (text: string, check: (f: string) => void): Promise<void> => {
     const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
@@ -946,6 +947,18 @@ describe('operator_messages.offRecord and .sendKey: each written only in recordM
     for (const col of ['lastNewsAt', 'news']) {
       expect(columnWrites(files, 'overlord_requests', col), col).toEqual(['server/src/coord/overlordRequestStore.ts#stampRequestNewsInTx SET']);
     }
+  });
+});
+
+// Overlaps B (Overlord W2, plan w2-overlaps.md Task 7): the operator's ruling has one writer, `rulePair`'s UPDATE, and the goals
+// stamps one, `stampPairGoalsInTx`'s UPDATE, which the arm's apply and the ruling both call (the review's F2). The arm's INSERT
+// lists neither. MAY ONLY SHRINK; the same known width as above.
+describe('programme_pairs\' ruled and goals columns: each written by its one writer alone', () => {
+  const store = 'server/src/coord/programmePairsStore.ts';
+  it('ruled, ruledAt and ruledBy are set by rulePair alone; goalsA and goalsB by stampPairGoalsInTx alone', () => {
+    const files = ALL.filter((f) => !rel(f).startsWith('pwa/'));
+    for (const col of ['ruled', 'ruledAt', 'ruledBy']) expect(columnWrites(files, 'programme_pairs', col), col).toEqual([`${store}#rulePair SET`]);
+    for (const col of ['goalsA', 'goalsB']) expect(columnWrites(files, 'programme_pairs', col), col).toEqual([`${store}#stampPairGoalsInTx SET`]);
   });
 });
 
