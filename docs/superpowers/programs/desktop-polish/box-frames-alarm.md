@@ -685,3 +685,20 @@ Neither earlier value of this branch (`b99d2d96ff79c72a`, `98742f3f5818492b`) wa
 
   P17 to P21 in section 12.1 now name these narrow take-backs.
 - **F7.** Item 2's old-version paragraph now gives #3709's merge time, 2026-11-29 00:10:20Z.
+
+**Evidence (fix round 2).** Every run went through the test slice, one file at a time, at this round's code commit, on a box
+at load 5 to 10.
+- Mutants on the scratch clone, against a scratch case pinning `0c5ce52bcb608c17`: P01 to P68 all red, with P17 to P21 as
+  their narrow take-backs; P45 throws when the module loads. N01 to N04 (N04a to N04c) all green, as they must be.
+  Against `frames-shape.test.ts`, P61 to P68 and the narrow P17 to P21 each red: P66 first through "a blank row is B,
+  and B| …", P21 through "a glyph row is G" and eight more, the rest through the literal pin. N04a to N04c leave it
+  40 of 40.
+- `FRAMES_RECIPE_VERSION` still prints `497e2fd1732fcb5d`, and `DELIVERY_RECIPE_VERSION` `da16fe2f55551e0b`. A scratch case
+  pins both, with the new shape version beside them.
+- The three alarm suites: shape 40 of 40, standing 32 of 32, standing route 10 of 10.
+- The frames lane (capture 32 of 32, decider 10 of 10), store (35 of 35), capture (14 of 14), capture frames (24 of 24),
+  reduce (157 of 157) and result (54 of 54) suites; `pane-glyph` 4 of 4; the W7 census 55 of 55.
+- `rings`, 12 files (135 cases); `single-definition`, 54 files (1,732 cases).
+- The same 86 guard suites as in sections 12 and 12.1: 85 green. The other is `feed-writers-pin`, the same 10 of 61 that
+  `main` fails (section 12). `mail-revive`, `secret-mask` and `delegation-wave3.integration` were green this time.
+- The public-repo guards, one worker: `topology-clean` 62 of 62, `public-text` 20 of 20.
