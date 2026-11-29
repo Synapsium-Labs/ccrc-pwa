@@ -1,0 +1,1 @@
+PASS auth: CCRC_AUTH=on in <home>/.ccrc/ccrc.env, and <home>/.ccrc/auth.scrypt holds a usable passphrase (N=65536,r=8,p=1,gen=1) — logins are gated

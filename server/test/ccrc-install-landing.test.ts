@@ -8,6 +8,7 @@ import path, { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { scaled } from './timeScale.js';
 import { itLinux, itDarwin, IS_DARWIN } from './platformFixtures.js';
+import { golden } from './authGolden.js';
 import { GPT_LANE_BINS } from './codexLaneFixture.js';
 import { here, REPO, BASH, PYTHON3, treeRoot, ccrcIn, treeFile, placed, FIXTURE_BINS, freshBox, freshBoxNoUpstream, ccrcEnv, replantDoctorStubs, runInstall, read, mtime, preexisting, strays, FIVE_ACCOUNT_ROSTER, gitInit, unitDir, UNIT_FILES, systemctlCalls, loginctlCalls, type Result } from './ccrc-installFixture.js';
 
@@ -759,7 +760,8 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
   // Fix round 3 (ruling 2): on a Mac the launchd job sources ccrc.env with bash, where `CCRC_HOST ="127.0.0.1"` is a
   // command, so no key of the file is decided and the gate line says so, not measured; the verb is not offered on
   // either. The Linux answer (systemd decides CCRC_AUTH, the hand route) is unchanged.
-  const NOT_PLAIN_GATE = /^install: gate: this box has NO PWA passphrase, and .*\/\.ccrc\/ccrc\.env line 1 is not a plain NAME=value line, and on macOS the launchd job sources both env files with bash, so that line can change what they set, so whether CCRC_AUTH is on was not measured — ccrc doctor's auth check says what to do$/;
+  // Wave 204 (ticket auth-readers-one-reader): the path is asked first, so an undecided line is the path's not-measured line.
+  const NOT_PLAIN_GATE = /^install: gate: .*\/\.ccrc\/ccrc\.env line 1 is not a plain NAME=value line, and on macOS the launchd job sources both env files with bash, so that line can change what they set, so which passphrase file the server reads was not measured — ccrc doctor's auth check says what to do$/;
   it.each([
     ['CCRC_ROLE=fleet recorded in ccrc.env', 'CCRC_ROLE=fleet\n', null],
     ['a CCRC_HOST the unit reader cannot decide', 'CCRC_HOST ="127.0.0.1"\n', NOT_PLAIN_GATE],
@@ -792,7 +794,7 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
       expect(w.status, w.stderr).toBe(0);
       writeFileSync(join(agents, 'app.ccrc.ccrc.plist'), w.stdout, 'latin1');
       const text = readFileSync(SRC, 'utf8');
-      const from = text.indexOf('  local gsec grc urc=0 fits=0\n');
+      const from = text.indexOf('  local gsec grc=0 urc=0 fits=0\n');   // wave 204: grc starts at 0 (the path is read outside `$(…)`)
       const to = text.indexOf('  _inst_doctor_tail\n', from);
       expect(from).toBeGreaterThan(0);
       expect(to).toBeGreaterThan(from);
@@ -864,7 +866,9 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
   // own: the exposure file there and unreadable (rc 2) — "not measured", as the present-passphrase arm says — and
   // the exposure file deciding the flag (`BUE_SRC` is the exposure file), whose arming remedy names that file, as
   // that arm's `gate_how` already does. The fresh-box line (the pin above) is byte-identical in every other case.
-  it.skipIf(IS_DARWIN || process.getuid?.() === 0)('G2g: no passphrase and an UNREADABLE exposure file — "not measured", naming the file, never the fresh-box arming line (wave 9 R10b)', () => {
+  it.skipIf(IS_DARWIN || process.getuid?.() === 0)('G2g: no passphrase and an UNREADABLE exposure file — now the path\'s "not measured" line (wave 204), naming the file, never the fresh-box arming line (wave 9 R10b)', () => {
+    // Wave 204 (ticket auth-readers-one-reader): the path is read as the unit receives it, so an exposure file that
+    // cannot be read leaves the PATH unmeasured, and the line says that, before any word about the flag.
     const home = freshBox('ccrc-install-gate-nopass-exp-unreadable-');
     const exposure = join(home, '.ccrc', 'exposure.env');
     preexisting(home, 'exposure.env', 'CCRC_ORIGIN=https://box.example.com\nCCRC_RP_ID=box.example.com\nCCRC_AUTH=on\n');
@@ -872,8 +876,70 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     const r = runInstall(home);
     const line = gateLine(r.stdout);
     expect(line, r.stdout).toBe(
-      `install: gate: this box has NO PWA passphrase, and ${exposure} is there and cannot be read, so whether CCRC_AUTH is on (and the gate failing shut) was not measured — ccrc doctor's auth check says what to do`);
+      `install: gate: ${exposure} is there and cannot be read, so the CCRC_AUTH_SECRET_PATH ccrc.service receives was not read, so which passphrase file the server reads was not measured — ccrc doctor's auth check says what to do`);
     expect(line).not.toContain('To arm the gate');
+    expect(line).not.toContain('NO PWA passphrase');
+  });
+
+  // Wave 204 (ticket auth-readers-one-reader): the path as ccrc.service receives it. systemd trims whitespace around an
+  // unquoted value, so install's gate line names the path without a trailing space or tab, and finds the file there.
+  it.each([['trailing spaces', '   '], ['a trailing tab', '\t']])('wave 204: an absolute CCRC_AUTH_SECRET_PATH with %s in ccrc.env — the gate line names the path without them', (_name, tail) => {
+    const home = freshBox('ccrc-install-gate-trailing-');
+    const dir = join(home, 'secrets');
+    const elsewhere = join(dir, 'gate.scrypt');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(elsewhere, 'fixture-not-a-real-secret\n');
+    preexisting(home, 'ccrc.env', `CCRC_AUTH_SECRET_PATH=${elsewhere}${tail}\n`);
+    const r = runInstall(home);
+    const line = gateLine(r.stdout);
+    expect(line, r.stdout).toContain(`a PWA passphrase file is at ${elsewhere}`);
+    expect(line).not.toContain(`${elsewhere}${tail}`);
+    expect(line).not.toContain('NO PWA passphrase');
+    expect(readdirSync(dir).filter((n) => /\s$/.test(n))).toEqual([]);
+  });
+
+  // Wave 204 fix round 1, A1: three shapes main's plain reader of ccrc.env refused as RELATIVE, which systemd's
+  // EnvironmentFile= accepts and which the one reader now takes as systemd does. Linux only: a Mac's launchd job sources
+  // the file with bash, where `KEY= /abs` is a command.
+  itLinux.each([
+    ['a blank after the `=`: systemd strips the value\'s leading whitespace', (abs: string) => `CCRC_AUTH_SECRET_PATH= ${abs}\n`, true],
+    ['blanks only after the `=`: an empty value, so the DEFAULT path, not a relative one', () => 'CCRC_AUTH_SECRET_PATH=   \n', false],
+    ['one whole single-quote pair, then two trailing blanks', (abs: string) => `CCRC_AUTH_SECRET_PATH='${abs}'  \n`, true],
+  ] as const)('wave 204 fix round 1, A1: a shape systemd accepts that the old plain reader called relative — %s: the gate line names the path', (_name, line, redirected) => {
+    const home = freshBox('ccrc-install-gate-systemd-shape-');
+    const dir = join(home, 'secrets');
+    const elsewhere = join(dir, 'gate.scrypt');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(elsewhere, 'fixture-not-a-real-secret\n');
+    if (!redirected) preexisting(home, 'auth.scrypt', 'fixture-not-a-real-secret\n');
+    preexisting(home, 'ccrc.env', line(elsewhere));
+    const r = runInstall(home);
+    const gl = gateLine(r.stdout);
+    expect(gl, r.stdout).not.toContain('RELATIVE');
+    expect(gl).not.toContain('NO PWA passphrase');
+    if (redirected) {
+      expect(gl).toContain(`a PWA passphrase file is at ${elsewhere}`);
+      expect(gl).not.toContain(join(home, '.ccrc', 'auth.scrypt'));
+      expect(readdirSync(dir).filter((n) => /\s$/.test(n))).toEqual([]);
+    } else {
+      expect(gl).toContain(`a PWA passphrase file is at ${join(home, '.ccrc', 'auth.scrypt')}`);
+      expect(gl).not.toContain(elsewhere);
+    }
+  });
+
+  it('wave 204: CCRC_AUTH_SECRET_PATH set only in the exposure file (readable, 0600), absolute — the gate line names that path', () => {
+    const home = freshBox('ccrc-install-gate-exp-only-path-');
+    const dir = join(home, 'secrets');
+    const elsewhere = join(dir, 'gate.scrypt');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(elsewhere, 'fixture-not-a-real-secret\n');
+    preexisting(home, 'exposure.env', `CCRC_AUTH_SECRET_PATH=${elsewhere}\n`);
+    chmodSync(join(home, '.ccrc', 'exposure.env'), 0o600);
+    const r = runInstall(home);
+    const line = gateLine(r.stdout);
+    expect(line, r.stdout).toContain(`a PWA passphrase file is at ${elsewhere}`);
+    expect(line).not.toContain('NO PWA passphrase');
+    expect(line).not.toContain(join(home, '.ccrc', 'auth.scrypt'));
   });
 
   it('G2h: no passphrase and the exposure file CCRC_AUTH=off — the arming remedy names the exposure file, which overrides ccrc.env, not ccrc.env alone (wave 9 R10b)', () => {
@@ -888,6 +954,38 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
         join(home, '.ccrc', 'ccrc.env').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(ccrc expose writes it with CCRC_RP_ID and CCRC_ORIGIN\\), then: .+$`));
     expect(line).not.toContain('together with CCRC_RP_ID and CCRC_ORIGIN in');
     expect(line).not.toContain('not measured');
+  });
+
+  // Wave 204 (ticket auth-readers-one-reader): a box in order prints byte for byte what main printed (e81212c826). The
+  // gate line alone, the fixture home normalised, against `fixtures/auth-in-order/install-*.txt` recorded from main's
+  // `ccd/ccrc` over these same boxes (`authGolden.ts` says how).
+  describe('a box in order prints what main printed (wave 204): the gate line', () => {
+    const gate = (prefix: string, setup: (home: string) => void): void => {
+      const home = freshBox(prefix);
+      setup(home);
+      const r = runInstall(home);
+      const line = gateLine(r.stdout);
+      expect(line, r.stdout).not.toBe('');
+      golden(prefix.replace(/^ccrc-install-gold-/, 'install-').replace(/-$/, ''), home, line);
+    };
+    itLinux('(a) no passphrase and the gate off', () => { gate('ccrc-install-gold-no-passphrase-gate-off-', () => undefined); });
+    itLinux('(b) a usable passphrase and the gate off', () => {
+      gate('ccrc-install-gold-passphrase-gate-off-', (h) => preexisting(h, 'auth.scrypt', 'fixture-not-a-real-secret\n'));
+    });
+    itLinux('(c) a usable passphrase and the gate armed, with CCRC_RP_ID and CCRC_ORIGIN', () => {
+      gate('ccrc-install-gold-passphrase-armed-', (h) => {
+        preexisting(h, 'auth.scrypt', 'fixture-not-a-real-secret\n');
+        preexisting(h, 'ccrc.env', 'CCRC_FLEET=local\nCCRC_HOST=127.0.0.1\nCCRC_PORT=7788\nCCRC_AUTH=on\nCCRC_RP_ID=localhost\nCCRC_ORIGIN=http://localhost:7788\n');
+      });
+    });
+    itLinux('(d) an absolute CCRC_AUTH_SECRET_PATH in ccrc.env, with a passphrase there', () => {
+      gate('ccrc-install-gold-absolute-override-', (h) => {
+        const elsewhere = join(h, 'secrets', 'gate.scrypt');
+        mkdirSync(join(h, 'secrets'), { recursive: true });
+        writeFileSync(elsewhere, 'fixture-not-a-real-secret\n');
+        preexisting(h, 'ccrc.env', `CCRC_AUTH_SECRET_PATH=${elsewhere}\n`);
+      });
+    });
   });
 
   // ── wave 9 R10e (D-3823): a SECOND unmeasured state, rc 3 ─────────────────

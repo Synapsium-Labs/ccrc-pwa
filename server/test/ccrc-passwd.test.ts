@@ -33,7 +33,9 @@ import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as pty from 'node-pty';
 import { mkTmp } from './tmpHelpers.js';
+import { golden } from './authGolden.js';
 import { ccrcContainedEnv } from './ccrcContainment.js';
+import { itLinux, itDarwin } from './platformFixtures.js';
 import { plantAuthHelper, plantAuthModule, type FixtureParams } from './authFixtures.js';
 import { readAuthSecret, verifyPassphrase, DEFAULT_PARAMS, INITIAL_GENERATION } from '../src/auth/secret.js';
 
@@ -699,6 +701,196 @@ describe('ccrc passwd', () => {
     expect(r.code, r.stdout).toBe(0);
     expect(readAuthSecret(secretPath(home))).not.toBeNull();
     expect(r.stdout).not.toContain('CCRC_AUTH_SECRET_PATH');
+  });
+
+  // Wave 204 (ticket auth-readers-one-reader): a box in order prints byte for byte what main printed (e81212c826). The
+  // whole terminal transcript of a successful run (prompts, the note, the closing lines), the fixture home normalised,
+  // against `fixtures/auth-in-order/passwd-*.txt` recorded from main's `ccd/ccrc` over these same boxes (`authGolden.ts`
+  // says how). The transcript never holds a passphrase or a hash: the row asserts that before it compares.
+  it('a default box in order prints what main printed (wave 204)', async () => {
+    const home = box('ccrc-passwd-gold-default-');
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.stdout).not.toContain(PASS);
+    expect(r.stdout).not.toContain('scrypt$');
+    golden('passwd-default', home, r.stdout);
+  });
+
+  it('an absolute override in ccrc.env prints what main printed, note included (wave 204)', async () => {
+    const home = box('ccrc-passwd-gold-override-');
+    const elsewhere = join(home, 'secrets', 'gate.scrypt');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'ccrc.env'), `CCRC_AUTH_SECRET_PATH=${elsewhere}\n`);
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.stdout).not.toContain(PASS);
+    expect(r.stdout).not.toContain('scrypt$');
+    golden('passwd-absolute-override', home, r.stdout);
+  });
+
+  // Wave 204 (ticket auth-readers-one-reader): `passwd` reads the path as ccrc.service receives it. systemd trims
+  // whitespace around an unquoted value, so the passphrase goes to the path without a trailing space or tab; the plain
+  // reader kept it, and a rotation landed in a file the server never reads.
+  it.each([['trailing spaces', '   '], ['a trailing tab', '\t']])('wave 204: an absolute override with %s in ccrc.env writes the path without them', async (_name, tail) => {
+    const home = box('ccrc-passwd-override-trailing-');
+    const dir = join(home, 'secrets');
+    const elsewhere = join(dir, 'gate.scrypt');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'ccrc.env'), `CCRC_AUTH_SECRET_PATH=${elsewhere}${tail}\n`);
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(0);
+    const secret = readAuthSecret(elsewhere);
+    expect(secret, r.stdout).not.toBeNull();
+    expect(await verifyPassphrase(secret!, PASS)).toBe(true);
+    expect(readdirSync(dir).filter((n) => /\s$/.test(n))).toEqual([]);
+    expect(bytesAt(secretPath(home))).toBeNull();
+    expect(r.stdout).toContain(elsewhere);
+  });
+
+  // Wave 204 fix round 1, A1: three shapes main's plain reader of ccrc.env refused as RELATIVE, which systemd's
+  // EnvironmentFile= accepts and which the one reader now takes as systemd does. Linux rows: a Mac's launchd job sources
+  // the file with bash, and the darwin arm answers as bash reads each (fix round 2, review 4382 M-d): `KEY= /abs` runs
+  // `/abs` as a command, so the path is not measured (rc 4, a refusal before any prompt); `KEY=` with blanks only is
+  // empty, so the default file; `KEY='/abs'` with blanks after the quote is `/abs`, as on Linux.
+  itLinux.each([
+    ['a blank after the `=`: systemd strips the value\'s leading whitespace', (abs: string) => `CCRC_AUTH_SECRET_PATH= ${abs}\n`, true],
+    ['blanks only after the `=`: an empty value, so the DEFAULT path, not a relative one', () => 'CCRC_AUTH_SECRET_PATH=   \n', false],
+    ['one whole single-quote pair, then two trailing blanks', (abs: string) => `CCRC_AUTH_SECRET_PATH='${abs}'  \n`, true],
+  ] as const)('wave 204 fix round 1, A1: a shape systemd accepts that the old plain reader called relative — %s', async (_name, line, redirected) => {
+    const home = box('ccrc-passwd-override-systemd-shape-');
+    const dir = join(home, 'secrets');
+    const elsewhere = join(dir, 'gate.scrypt');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'ccrc.env'), line(elsewhere));
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.stdout).not.toMatch(/RELATIVE/);
+    if (redirected) {
+      const secret = readAuthSecret(elsewhere);
+      expect(secret, r.stdout).not.toBeNull();
+      expect(await verifyPassphrase(secret!, PASS)).toBe(true);
+      expect(readdirSync(dir).filter((n) => /\s$/.test(n))).toEqual([]);
+      expect(bytesAt(secretPath(home))).toBeNull();
+      expect(r.stdout).toContain(elsewhere);
+    } else {
+      const secret = readAuthSecret(secretPath(home));
+      expect(secret, r.stdout).not.toBeNull();
+      expect(await verifyPassphrase(secret!, PASS)).toBe(true);
+      expect(existsSync(dir)).toBe(false);
+      expect(r.stdout).not.toContain('CCRC_AUTH_SECRET_PATH');
+    }
+  });
+
+  // Wave 204 fix round 1, M4: the remedy's "remove it" clause names what then decides. With the relative value in
+  // ccrc.env alone the words are the old ones, byte for byte; with it in the exposure file (which wins) and an absolute
+  // one in ccrc.env, removing the exposure file's line leaves ccrc.env's line deciding, and the words say so. Main's
+  // words were static (`and the box uses <default>`), false in the second box.
+  it('wave 204 fix round 1, M4 control: a RELATIVE value in ccrc.env alone — the remedy still says the box uses the default', async () => {
+    const home = box('ccrc-passwd-rel-env-remedy-');
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(envFile, 'CCRC_AUTH_SECRET_PATH=rel/auth.scrypt\n');
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(1);
+    const flat = r.stdout.replace(/\r?\n/g, ' ');
+    expect(flat).toContain(`${envFile} sets CCRC_AUTH_SECRET_PATH to a RELATIVE path (rel/auth.scrypt)`);
+    expect(flat).toContain(`(or remove it, and the box uses ${secretPath(home)}), then re-run. Nothing was written.`);
+    expect(r.stdout).not.toMatch(/New passphrase/);
+    expect(bytesAt(secretPath(home))).toBeNull();
+  });
+
+  it('wave 204 fix round 1, M4: a RELATIVE value in the exposure file over an absolute one in ccrc.env — refused before any prompt, and the remedy says ccrc.env\'s line then decides', async () => {
+    const home = box('ccrc-passwd-rel-exposure-remedy-');
+    const elsewhere = join(home, 'secrets', 'gate.scrypt');
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    const exposure = join(home, '.ccrc', 'exposure.env');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(envFile, `CCRC_AUTH_SECRET_PATH=${elsewhere}\n`);
+    writeFileSync(exposure, 'CCRC_AUTH_SECRET_PATH=rel/auth.scrypt\n', { mode: 0o600 });
+    chmodSync(exposure, 0o600);
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(1);
+    const flat = r.stdout.replace(/\r?\n/g, ' ');
+    expect(flat).toContain(`${exposure} sets CCRC_AUTH_SECRET_PATH to a RELATIVE path (rel/auth.scrypt)`);
+    expect(flat).toContain(`(or remove it, and ${envFile}'s line decides (${elsewhere})), then re-run. Nothing was written.`);
+    expect(flat).not.toContain('and the box uses');
+    expect(r.stdout).not.toMatch(/New passphrase/);       // refused BEFORE the prompt
+    expect(bytesAt(secretPath(home))).toBeNull();
+    expect(existsSync(elsewhere)).toBe(false);
+  });
+
+  // Fix round 2 (review 4382 F1): the clause's other two answers, decided from ccrc.env's own read. A line the reader
+  // does not decide (a space before `=`) prints the third answer, never the default; no line there prints the default.
+  it.each([
+    ['an UNDECIDED line in ccrc.env', (abs: string) => `CCRC_AUTH_SECRET_PATH = ${abs}\n`, (envFile: string) => `what ${envFile} gives is not decided here`],
+    ['no line for the key in ccrc.env', () => 'CCRC_FLEET=local\n', (_e: string, home: string) => `the box uses ${secretPath(home)}`],
+  ] as const)('wave 204 fix round 2, F1: a RELATIVE value in the exposure file over %s — the remedy says what then decides', async (_name, envLine, words) => {
+    const home = box('ccrc-passwd-rel-exposure-else-');
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    const exposure = join(home, '.ccrc', 'exposure.env');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(envFile, envLine(join(home, 'secrets', 'gate.scrypt')));
+    writeFileSync(exposure, 'CCRC_AUTH_SECRET_PATH=rel/auth.scrypt\n', { mode: 0o600 });
+    chmodSync(exposure, 0o600);
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(1);
+    const flat = r.stdout.replace(/\r?\n/g, ' ');
+    expect(flat).toContain(`${exposure} sets CCRC_AUTH_SECRET_PATH to a RELATIVE path (rel/auth.scrypt)`);
+    expect(flat).toContain(`(or remove it, and ${words(envFile, home)}), then re-run. Nothing was written.`);
+    expect(r.stdout).not.toMatch(/New passphrase/);
+    expect(bytesAt(secretPath(home))).toBeNull();
+  });
+
+  it('wave 204: CCRC_AUTH_SECRET_PATH set only in the exposure file (readable, 0600), absolute — followed, and the note names the exposure file', async () => {
+    const home = box('ccrc-passwd-override-exposure-');
+    const elsewhere = join(home, 'secrets', 'gate.scrypt');
+    const exposure = join(home, '.ccrc', 'exposure.env');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(exposure, `CCRC_AUTH_SECRET_PATH=${elsewhere}\n`, { mode: 0o600 });
+    chmodSync(exposure, 0o600);
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(0);
+    const secret = readAuthSecret(elsewhere);
+    expect(secret, r.stdout).not.toBeNull();
+    expect(await verifyPassphrase(secret!, PASS)).toBe(true);
+    expect(bytesAt(secretPath(home))).toBeNull();
+    // The note names the file that decided, in the words the verb always used for ccrc.env.
+    expect(r.stdout.replace(/\r?\n/g, ' ')).toContain(`${exposure} redirects this box's secret with CCRC_AUTH_SECRET_PATH, so the passphrase goes to ${elsewhere}`);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('wave 204: an exposure file that is there and cannot be read refuses BEFORE any prompt — the path was not measured, and nothing is written', async () => {
+    // A chmod 000 is read through by root, so this row is skipped there, not weakened.
+    const home = box('ccrc-passwd-exposure-unreadable-');
+    const exposure = join(home, '.ccrc', 'exposure.env');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(exposure, 'CCRC_AUTH=on\n', { mode: 0o600 });
+    chmodSync(exposure, 0o000);
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(1);
+    const flat = r.stdout.replace(/\r?\n/g, ' ');
+    expect(flat).toContain(`${exposure} is there and cannot be read, so the CCRC_AUTH_SECRET_PATH ccrc.service receives was not read, so which file the server reads its passphrase from was not measured`);
+    expect(flat).toContain('Nothing was written.');
+    expect(r.stdout).not.toMatch(/New passphrase/);       // refused BEFORE the prompt
+    expect(bytesAt(secretPath(home))).toBeNull();
+    expect(existsSync(join(home, 'secrets'))).toBe(false);
+  });
+
+  // Wave 204 fix round 1, M3: on a Mac the launchd job sources both env files with bash, so a line that is not a plain
+  // NAME=value line (here an inner blank, which bash reads as a command) can change what the file sets: the path is not
+  // measured, and the verb refuses before any prompt. Runs only on a real Mac (`itDarwin`); the Linux reader decides it.
+  itDarwin('wave 204 fix round 1, M3: on a Mac a ccrc.env line that is not a plain NAME=value line refuses BEFORE any prompt — the path was not measured, and nothing is written', async () => {
+    const home = box('ccrc-passwd-mac-notplain-');
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(envFile, 'CCRC_FLEET=lo cal\n');
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(1);
+    const flat = r.stdout.replace(/\r?\n/g, ' ');
+    expect(flat).toContain(`${envFile} line 1 is not a plain NAME=value line`);
+    expect(flat).toContain('so which file the server reads its passphrase from was not measured');
+    expect(flat).toContain('Nothing was written.');
+    expect(r.stdout).not.toMatch(/New passphrase/);       // refused BEFORE the prompt
+    expect(bytesAt(secretPath(home))).toBeNull();
   });
 
   it('refuses a box with NO SERVER BUILD before prompting, not after two entries', async () => {

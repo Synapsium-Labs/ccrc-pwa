@@ -3,10 +3,11 @@
 // `strace -f`; the fixtures the parts share are in `ccrc-doctorFixture.ts`.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { writeFileSync, readFileSync, mkdirSync, rmSync, chmodSync, copyFileSync, existsSync } from 'node:fs';
+import { writeFileSync, readFileSync, mkdirSync, rmSync, chmodSync, copyFileSync, existsSync, readdirSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { fixtureSecretLine } from './authFixtures.js';
+import { golden } from './authGolden.js';
 import { itLinux, itDarwin } from './platformFixtures.js';
 import { installDoctorHooks, REPO, CCRC_SRC, CHECKS_SRC, BASH, writeAuthSecret, unstub, shq, stub, stubBin, writeCcrcEnv, unitDirOf, writeUnitFile, removeUnitFile, sysCaddyfile, runDoctor, doctorEnv, healthy, lineFor, expectUndecided, UnitEnvAnswer, remedyFor } from './ccrc-doctorFixture.js';
 
@@ -171,7 +172,9 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
   // Fix round 3 (ruling 2): on a Mac the launchd job sources ccrc.env with bash, where `CCRC_HOST ="127.0.0.1"` is a
   // command, so no key of the file is decided and doctor says so, not measured; the verb is not offered on either. The
   // Linux answer (systemd decides CCRC_AUTH, the hand route) is unchanged.
-  const NOT_PLAIN = (n: number): RegExp => new RegExp(`^WARN auth: there is no passphrase file at .*, and .*/\\.ccrc/ccrc\\.env line ${n} is not a plain NAME=value line, and on macOS the launchd job sources both env files with bash, so that line can change what they set, so whether the gate is armed \\(and failing shut\\) was not measured`);
+  // Wave 204 (ticket auth-readers-one-reader): the path is asked first, and on a Mac an undecided line makes it not
+  // measured, so the WARN is the path's: which passphrase file the server reads was not measured.
+  const NOT_PLAIN = (n: number): RegExp => new RegExp(`^WARN auth: .*/\\.ccrc/ccrc\\.env line ${n} is not a plain NAME=value line, and on macOS the launchd job sources both env files with bash, so that line can change what they set, so which passphrase file the server reads was not measured$`);
   it.each([
     ['CCRC_ROLE=fleet in ccrc.env', 'CCRC_FLEET=local\nCCRC_HOST=127.0.0.1\nCCRC_PORT=7788\nCCRC_ROLE=fleet\n', false, null],
     ['no ccrc.service installed', undefined, true, null],
@@ -273,6 +276,18 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
       expect(line).toMatch(/^PASS auth: /);
       expect(line).toContain('CCRC_AUTH=on');
       expect(line).not.toContain('ccrc auth on');
+    });
+
+  // Wave 204 (review 4332 A1): one host rule. `ccrc auth on` refuses a bind to `::1` or another 127 address than
+  // 127.0.0.1, so doctor does not offer it there; 127.0.0.1 is the control.
+  itLinux.each([['::1', false], ['127.0.0.2', false], ['127.0.0.1', true]] as const)(
+    'wave 204: with CCRC_HOST=%s the dark remedy offers ccrc auth only where on accepts the bind', (host, offered) => {
+      const home = unexposedBox('ccrc-doctor-auth-host-', `CCRC_FLEET=local\nCCRC_HOST=${host}\nCCRC_PORT=7788\n`);
+      rmSync(join(home, '.ccrc', 'auth.scrypt'), { force: true });
+      const line = authLine(runDoctor(home).stdout);
+      expect(line).toMatch(/^PASS auth: /);
+      if (offered) expect(line).toMatch(/to arm the gate: ccrc passwd, then ccrc auth on$/);
+      else { expect(line).not.toContain('ccrc auth on'); expect(line).toContain('CCRC_AUTH=on'); }
     });
 
   it('FAILS when the gate is ARMED and there is no passphrase — the fail-shut state, made visible', () => {
@@ -394,6 +409,19 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
     expect(remedy).toContain('CCRC_SESSIONS_PATH');
   });
 
+  // Wave 204 (ticket auth-readers-one-reader): the session file read as ccrc.service receives it. A line the unit reader
+  // does not decide names no file either: the plain reader took `KEY =…` for no line and named the default.
+  itLinux('names NO session file when the unit reader does not decide CCRC_SESSIONS_PATH (wave 204)', () => {
+    const home = healthy('ccrc-doctor-auth-sessund-');
+    writeAuthSecret(home, 'PLANTED-SECRET-4c1a$b$c$d$e\n');
+    writeCcrcEnv(home, `${readFileSync(join(home, '.ccrc', 'ccrc.env'), 'utf8')
+      }CCRC_SESSIONS_PATH =/srv/ccrc/sessions.json\n`);
+    const remedy = remedyFor(runDoctor(home).stdout, 'auth');
+    expect(remedy).toContain("rm -f <this box's session file>");
+    expect(remedy).toContain('which file CCRC_SESSIONS_PATH names was not measured');
+    expect(remedy).not.toContain(join(home, '.ccrc', 'sessions.json'));
+  });
+
   it('names NO session file at all when CCRC_SESSIONS_PATH is relative', () => {
     // The `_box_auth_path` rule for a relative override, reached by the same
     // code: the server resolves it against systemd's working directory and this
@@ -484,6 +512,39 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
     expect(r.stdout).not.toMatch(/ccrc passwd/);
   });
 
+  // Wave 204 (ticket auth-readers-one-reader): a box in order prints byte for byte what main printed (e81212c826). The
+  // auth check's own line and its remedy line, the fixture home normalised, against `fixtures/auth-in-order/doctor-*.txt`
+  // recorded from main's `ccd/ccrc` and `ccd/ccrc-doctor-checks` over these same boxes (`authGolden.ts` says how).
+  describe('a box in order prints what main printed (wave 204): the auth check', () => {
+    const transcript = (home: string): string => {
+      const out = runDoctor(home).stdout;
+      const remedy = remedyFor(out, 'auth');
+      return `${authLine(out)}\n${remedy}`;
+    };
+    const ENV = 'CCRC_FLEET=local\nCCRC_HOST=127.0.0.1\nCCRC_PORT=7788\n';
+    itLinux('(a) no passphrase and the gate off', () => {
+      const home = unexposedBox('ccrc-doctor-auth-gold-a-');
+      rmSync(join(home, '.ccrc', 'auth.scrypt'), { force: true });
+      golden('doctor-no-passphrase-gate-off', home, transcript(home));
+    });
+    itLinux('(b) a usable passphrase and the gate off', () => {
+      const home = unexposedBox('ccrc-doctor-auth-gold-b-');
+      golden('doctor-passphrase-gate-off', home, transcript(home));
+    });
+    itLinux('(c) a usable passphrase and the gate armed, with CCRC_RP_ID and CCRC_ORIGIN', () => {
+      const home = unexposedBox('ccrc-doctor-auth-gold-c-', `${ENV}CCRC_AUTH=on\nCCRC_RP_ID=localhost\nCCRC_ORIGIN=http://localhost:7788\n`);
+      golden('doctor-passphrase-armed', home, transcript(home));
+    });
+    itLinux('(d) an absolute CCRC_AUTH_SECRET_PATH in ccrc.env, with a usable passphrase there', () => {
+      const home = unexposedBox('ccrc-doctor-auth-gold-d-');
+      const elsewhere = join(home, 'secrets', 'gate.scrypt');
+      mkdirSync(join(home, 'secrets'), { recursive: true });
+      writeFileSync(elsewhere, fixtureSecretLine(), { mode: 0o600 });
+      writeCcrcEnv(home, `${ENV}CCRC_AUTH_SECRET_PATH=${elsewhere}\n`);
+      golden('doctor-absolute-override', home, transcript(home));
+    });
+  });
+
   // ── CCRC_AUTH_SECRET_PATH: the override, and the silent no-op it would be ──
   // `config.ts#loadConfig` is `env.CCRC_AUTH_SECRET_PATH || <default>`, so a box can
   // redirect the gate's secret. A doctor that measured the DEFAULT on such a
@@ -531,6 +592,123 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
     expect(authLine(r.stdout)).toMatch(/^PASS auth: /);
     expect(authLine(r.stdout)).toContain(join(home, '.ccrc', 'auth.scrypt'));
     expect(authLine(r.stdout)).not.toContain('CCRC_AUTH_SECRET_PATH');
+  });
+
+  // Wave 204 (ticket auth-readers-one-reader): the path as ccrc.service receives it. systemd trims whitespace around an
+  // unquoted value, so a trailing space or tab in ccrc.env is not part of the path; the plain reader kept it, and doctor
+  // measured (and `ccrc passwd` wrote) a file the server never reads.
+  it.each([['trailing spaces', '   '], ['a trailing tab', '\t']])('wave 204: an absolute CCRC_AUTH_SECRET_PATH with %s in ccrc.env is the path without them', (_name, tail) => {
+    const home = healthy('ccrc-doctor-auth-trailing-');
+    const dir = join(home, 'secrets');
+    const elsewhere = join(dir, 'gate.scrypt');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(elsewhere, fixtureSecretLine(), { mode: 0o600 });
+    // The default path holds something unusable: a doctor still reading it would FAIL.
+    writeAuthSecret(home, 'not a secret line at all\n');
+    writeCcrcEnv(home, `${readFileSync(join(home, '.ccrc', 'ccrc.env'), 'utf8')}CCRC_AUTH_SECRET_PATH=${elsewhere}${tail}\n`);
+    const r = runDoctor(home);
+    expect(authLine(r.stdout)).toMatch(/^PASS auth: /);
+    expect(authLine(r.stdout)).toContain(elsewhere);
+    expect(authLine(r.stdout)).not.toContain(`${elsewhere}${tail}`);
+    expect(readdirSync(dir).filter((n) => /\s$/.test(n))).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  // Wave 204 fix round 1, A1: three shapes main's plain reader of ccrc.env refused as RELATIVE, which systemd's
+  // EnvironmentFile= accepts and which the one reader now takes as systemd does. Linux only: a Mac's launchd job sources
+  // the file with bash, where `KEY= /abs` is a command.
+  itLinux.each([
+    ['a blank after the `=`: systemd strips the value\'s leading whitespace', (abs: string) => `CCRC_AUTH_SECRET_PATH= ${abs}\n`, true],
+    ['blanks only after the `=`: an empty value, so the DEFAULT path, not a relative one', () => 'CCRC_AUTH_SECRET_PATH=   \n', false],
+    ['one whole single-quote pair, then two trailing blanks', (abs: string) => `CCRC_AUTH_SECRET_PATH='${abs}'  \n`, true],
+  ] as const)('wave 204 fix round 1, A1: a shape systemd accepts that the old plain reader called relative — %s', (_name, line, redirected) => {
+    const home = healthy('ccrc-doctor-auth-systemd-shape-');
+    const dir = join(home, 'secrets');
+    const elsewhere = join(dir, 'gate.scrypt');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(elsewhere, fixtureSecretLine(), { mode: 0o600 });
+    if (redirected) writeAuthSecret(home, 'not a secret line at all\n');   // a doctor still reading the default would FAIL
+    writeCcrcEnv(home, `${readFileSync(join(home, '.ccrc', 'ccrc.env'), 'utf8')}${line(elsewhere)}`);
+    const r = runDoctor(home);
+    expect(authLine(r.stdout)).toMatch(/^PASS auth: /);
+    expect(r.stdout).not.toContain('RELATIVE');
+    if (redirected) {
+      expect(authLine(r.stdout)).toContain(elsewhere);
+      expect(authLine(r.stdout)).toContain('CCRC_AUTH_SECRET_PATH');
+      expect(readdirSync(dir).filter((n) => /\s$/.test(n))).toEqual([]);
+    } else {
+      expect(authLine(r.stdout)).toContain(join(home, '.ccrc', 'auth.scrypt'));
+      expect(authLine(r.stdout)).not.toContain('CCRC_AUTH_SECRET_PATH');
+    }
+    expect(r.code).toBe(0);
+  });
+
+  // Wave 204 fix round 1, M4: the FAIL's remedy names what decides once the offending line is removed. With the relative
+  // value in ccrc.env alone the words are the old ones, byte for byte; with it in the exposure file (which wins) and an
+  // absolute one in ccrc.env, removing the exposure file's line leaves ccrc.env's line deciding, and the words say so.
+  // Main's words were static (`let the box use <default>`), false in the second box.
+  it('wave 204 fix round 1, M4 control: a RELATIVE value in ccrc.env alone — the remedy still says to let the box use the default', () => {
+    const home = healthy('ccrc-doctor-auth-rel-env-remedy-');
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    writeCcrcEnv(home, `${readFileSync(envFile, 'utf8')}CCRC_AUTH_SECRET_PATH=rel/auth.scrypt\n`);
+    const r = runDoctor(home);
+    expect(authLine(r.stdout)).toMatch(/^FAIL auth: .*RELATIVE path \(rel\/auth\.scrypt\)/);
+    expect(authLine(r.stdout)).toContain(`${envFile} sets CCRC_AUTH_SECRET_PATH`);
+    expect(remedyFor(r.stdout, 'auth')).toContain(`make it absolute in ${envFile}, or remove the line and let the box use ${join(home, '.ccrc', 'auth.scrypt')} — then re-run doctor`);
+    expect(r.code).toBe(1);
+  });
+
+  it('wave 204 fix round 1, M4: a RELATIVE value in the exposure file over an absolute one in ccrc.env — FAIL naming the exposure file, and the remedy says ccrc.env\'s line then decides', () => {
+    const home = healthy('ccrc-doctor-auth-rel-exposure-remedy-');
+    const elsewhere = join(home, 'secrets', 'gate.scrypt');
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    const exp = join(home, '.ccrc', 'exposure.env');
+    writeCcrcEnv(home, `${readFileSync(envFile, 'utf8')}CCRC_AUTH_SECRET_PATH=${elsewhere}\n`);
+    writeFileSync(exp, `${readFileSync(exp, 'utf8')}CCRC_AUTH_SECRET_PATH=rel/auth.scrypt\n`, { mode: 0o600 });
+    chmodSync(exp, 0o600);
+    const r = runDoctor(home);
+    expect(authLine(r.stdout)).toMatch(/^FAIL auth: .*RELATIVE path \(rel\/auth\.scrypt\)/);
+    expect(authLine(r.stdout)).toContain(`${exp} sets CCRC_AUTH_SECRET_PATH`);
+    const remedy = remedyFor(r.stdout, 'auth');
+    expect(remedy).toContain(`make it absolute in ${exp}, or remove the line and ${envFile}'s line decides (${elsewhere}) — then re-run doctor`);
+    expect(remedy).not.toContain('let the box use');
+    expect(r.code).toBe(1);
+  });
+
+  // Fix round 2 (review 4382 F1): the clause's other two answers, decided from ccrc.env's own read. A line the reader
+  // does not decide (a space before `=`) prints the third answer, never the default; no line there prints the default.
+  it.each([
+    ['an UNDECIDED line in ccrc.env', (abs: string) => `CCRC_AUTH_SECRET_PATH = ${abs}\n`, (envFile: string) => `what ${envFile} gives is not decided here`],
+    ['no line for the key in ccrc.env', () => '', (_e: string, home: string) => `the box uses ${join(home, '.ccrc', 'auth.scrypt')}`],
+  ] as const)('wave 204 fix round 2, F1: a RELATIVE value in the exposure file over %s — the remedy says what then decides', (_name, envLine, words) => {
+    const home = healthy('ccrc-doctor-auth-rel-exposure-else-');
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    const exp = join(home, '.ccrc', 'exposure.env');
+    writeCcrcEnv(home, `${readFileSync(envFile, 'utf8')}${envLine(join(home, 'secrets', 'gate.scrypt'))}`);
+    writeFileSync(exp, `${readFileSync(exp, 'utf8')}CCRC_AUTH_SECRET_PATH=rel/auth.scrypt\n`, { mode: 0o600 });
+    chmodSync(exp, 0o600);
+    const r = runDoctor(home);
+    expect(authLine(r.stdout)).toMatch(/^FAIL auth: .*RELATIVE path \(rel\/auth\.scrypt\)/);
+    const remedy = remedyFor(r.stdout, 'auth');
+    expect(remedy).toContain(`make it absolute in ${exp}, or remove the line and ${words(envFile, home)} — then re-run doctor`);
+    expect(r.code).toBe(1);
+  });
+
+  it('wave 204: CCRC_AUTH_SECRET_PATH set only in the exposure file (readable, 0600), absolute — followed, and the line names the exposure file', () => {
+    const home = healthy('ccrc-doctor-auth-exp-only-path-');
+    const dir = join(home, 'secrets');
+    const elsewhere = join(dir, 'gate.scrypt');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(elsewhere, fixtureSecretLine(), { mode: 0o600 });
+    writeAuthSecret(home, 'not a secret line at all\n');
+    const exp = join(home, '.ccrc', 'exposure.env');
+    writeFileSync(exp, `${readFileSync(exp, 'utf8')}CCRC_AUTH_SECRET_PATH=${elsewhere}\n`, { mode: 0o600 });
+    chmodSync(exp, 0o600);
+    const r = runDoctor(home);
+    expect(authLine(r.stdout)).toMatch(/^PASS auth: /);
+    expect(authLine(r.stdout)).toContain(elsewhere);
+    expect(authLine(r.stdout)).toContain(`CCRC_AUTH_SECRET_PATH in ${exp} redirects it here`);
+    expect(r.code).toBe(0);
   });
 
   // ── the two layers that keep a byte of the file off the screen ───────────
@@ -644,7 +822,7 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
     // rc 2" measurement); the class this check answers with is WARN, and
     // that class is observable only through the verdict word on the line —
     // there is no separate "rc 2" annotation doctor prints per check.
-    'D4: an exposure file that is there and cannot be read is UNMEASURED — one WARN, naming the file, with a usable passphrase', () => {
+    'D4: an exposure file that is there and cannot be read is UNMEASURED — one WARN, naming the file, with a usable passphrase; since wave 204 the WARN is the path\'s "which passphrase file the server reads was not measured"', () => {
       const home = healthy('ccrc-doctor-auth-exp-unread-');
       chmodSync(join(home, '.ccrc', 'exposure.env'), 0o000);
       const r = runDoctor(home);
@@ -652,6 +830,10 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
       expect(warnLines.length, r.stdout).toBe(1);
       expect(warnLines[0]).toContain(join(home, '.ccrc', 'exposure.env'));
       expect(warnLines[0]).toMatch(/was not measured/);
+      // Wave 204 (ticket auth-readers-one-reader): the path is read as the unit receives it, so the unreadable file
+      // makes the PATH unmeasured, before the flag is asked.
+      expect(warnLines[0]).toContain('so which passphrase file the server reads was not measured');
+      expect(r.stdout).not.toMatch(/^(PASS|FAIL) auth: /m);
       expect(authLine(r.stdout)).toMatch(/^WARN auth: /);
       // Fix round 1 item 3 / review 196 F4: the verdict no longer claims which
       // file would have won — what the service manager does with an
@@ -673,7 +855,7 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
     // "PASS auth: … the gate is OFF …" on a box whose real armed state
     // nothing here measured. Root reads through a chmod 000, so this case
     // cannot run as uid 0 — skipped there, not weakened.
-    'D4b: the SAME unreadable exposure file with NO passphrase file either is still UNMEASURED — one WARN, never the false "gate is OFF" PASS', () => {
+    'D4b: the SAME unreadable exposure file with NO passphrase file either is still UNMEASURED — one WARN, never the false "gate is OFF" PASS; since wave 204 the path\'s own WARN and remedy', () => {
       const home = healthy('ccrc-doctor-auth-exp-unread-nofile-');
       chmodSync(join(home, '.ccrc', 'exposure.env'), 0o000);
       rmSync(join(home, '.ccrc', 'auth.scrypt'), { force: true });
@@ -685,36 +867,78 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
       expect(r.stdout).not.toMatch(/^PASS auth: /m);
       // Wave 181 (review of wave 180): a bare `ccrc expose` exits 2 (missing subcommand); the file cannot be read, so
       // the remedy names every arm and leaves the choice to the operator, who knows which one exposed this box.
-      expect(remedyFor(r.stdout, 'auth')).toContain('re-run the arm this box was exposed with: ccrc expose duckdns, ccrc expose byo or ccrc expose ip;');
+      // Wave 204 (ticket auth-readers-one-reader): the path's remedy is the reader's own one, which names the file to look
+      // at and leaves the arm to the operator, who knows which one exposed this box (no bare `ccrc expose` either).
+      expect(remedyFor(r.stdout, 'auth')).toContain(`ls -ld ${join(home, '.ccrc', 'exposure.env')}`);
+      expect(remedyFor(r.stdout, 'auth')).toContain('re-run the arm this box was exposed with, which rewrites it 0600 — then re-run ccrc doctor');
       expect(remedyFor(r.stdout, 'auth')).not.toMatch(/ccrc expose(?! (?:duckdns|byo|ip|status)\b)/);
     });
 
   it.skipIf(process.getuid?.() === 0)(
-    'D5: the same unreadable exposure file with a GARBLED auth.scrypt is still a FAIL (rc 4 is flag-independent) — no WARN auth: line', () => {
+    'D5: the same unreadable exposure file with a GARBLED auth.scrypt is now the path\'s not-measured WARN (wave 204), never a FAIL about a file the server may not read', () => {
+      // Wave 204 (ticket auth-readers-one-reader): before, the path was read from ccrc.env alone, so the default
+      // auth.scrypt was judged (a FAIL) although the exposure file, which could not be read, may redirect the server to
+      // another file. Now the path is unmeasured first: one WARN, naming the exposure file, and no verdict on the file
+      // at the default path. The garbled file that IS the server's still FAILs (the rows after D6).
       const home = healthy('ccrc-doctor-auth-exp-unread-garbled-');
       chmodSync(join(home, '.ccrc', 'exposure.env'), 0o000);
       writeAuthSecret(home, 'not a secret line at all\n');
       const r = runDoctor(home);
-      expect(authLine(r.stdout)).toMatch(/^FAIL auth: /);
-      // rc 4's third tense (unmeasured=1): the armed-vs-unarmed wording
-      // never applies here — neither ccrc.env nor the exposure file's
-      // CCRC_AUTH is knowable, so the sentence hedges on the condition
-      // itself rather than asserting either state.
-      expect(authLine(r.stdout)).toContain('if CCRC_AUTH is on (');
-      expect(r.stdout).not.toMatch(/^WARN auth: /m);
-      // Fix round 1 item 3 / review 196 F4: the hedge no longer names the
-      // exposure file as the one "which decides it" — which file would win
-      // was never measured either.
+      const warnLines = r.stdout.split('\n').filter((l) => l.startsWith('WARN auth: '));
+      expect(warnLines.length, r.stdout).toBe(1);
+      expect(warnLines[0]).toContain(join(home, '.ccrc', 'exposure.env'));
+      expect(warnLines[0]).toContain('so which passphrase file the server reads was not measured');
+      expect(r.stdout).not.toMatch(/^(PASS|FAIL) auth: /m);
       expect(authLine(r.stdout)).not.toContain('which decides it');
+      expect(authLine(r.stdout)).not.toContain('if CCRC_AUTH is on (');
     });
 
   it.skipIf(process.getuid?.() === 0)(
-    'D6: the same unreadable exposure file with the helper MISSING is still the helper FAIL — no WARN auth: line', () => {
+    'D6: the same unreadable exposure file with the helper MISSING is now the path\'s not-measured WARN (wave 204), which comes before the helper FAIL — one WARN, naming the exposure file, no PASS', () => {
+      // Wave 204 (ticket auth-readers-one-reader): the path is asked first, so with the exposure file unreadable the
+      // helper check is not reached. D6's own point (the helper FAIL is not hidden by a path WARN) is kept by the next row,
+      // where the exposure file is readable.
       const home = healthy('ccrc-doctor-auth-exp-unread-nohelper-');
       chmodSync(join(home, '.ccrc', 'exposure.env'), 0o000);
       rmSync(join(home, 'ccrc', 'deploy', 'gen-auth-hash.mjs'), { force: true });
       const r = runDoctor(home);
+      const warnLines = r.stdout.split('\n').filter((l) => l.startsWith('WARN auth: '));
+      expect(warnLines.length, r.stdout).toBe(1);
+      expect(warnLines[0]).toContain(join(home, '.ccrc', 'exposure.env'));
+      expect(warnLines[0]).toContain('so which passphrase file the server reads was not measured');
+      expect(r.stdout).not.toMatch(/^(PASS|FAIL) auth: /m);
+    });
+
+    // Wave 204 (ticket auth-readers-one-reader): D6's own point kept. With an exposure file that is READABLE and sets
+    // nothing about the path, the path is measured (the default), so the missing helper is the FAIL and no path WARN hides it.
+    it('D6b: a READABLE exposure file and the helper MISSING — the helper FAIL is printed and no path WARN hides it', () => {
+      const home = healthy('ccrc-doctor-auth-exp-read-nohelper-');
+      rmSync(join(home, 'ccrc', 'deploy', 'gen-auth-hash.mjs'), { force: true });
+      const r = runDoctor(home);
       expect(authLine(r.stdout)).toMatch(/^FAIL auth: the passphrase helper is missing/);
+      expect(r.stdout).not.toMatch(/^WARN auth: /m);
+    });
+
+    // Wave 204 (ticket auth-readers-one-reader): a garbled passphrase file that IS the server's still FAILs as before,
+    // at the default path and at an absolute override the unit reader decides.
+    it('D5b: a GARBLED passphrase file at the default path, with readable env files, is still a FAIL', () => {
+      const home = healthy('ccrc-doctor-auth-garbled-default-');
+      writeAuthSecret(home, 'not a secret line at all\n');
+      const r = runDoctor(home);
+      expect(authLine(r.stdout)).toMatch(/^FAIL auth: .*exists and this box cannot use it/);
+      expect(authLine(r.stdout)).toContain(join(home, '.ccrc', 'auth.scrypt'));
+      expect(r.stdout).not.toMatch(/^WARN auth: /m);
+    });
+
+    it('D5c: a GARBLED passphrase file at an absolute CCRC_AUTH_SECRET_PATH the unit reader decides is still a FAIL, naming that path', () => {
+      const home = healthy('ccrc-doctor-auth-garbled-override-');
+      const elsewhere = join(home, 'secrets', 'gate.scrypt');
+      mkdirSync(join(home, 'secrets'), { recursive: true });
+      writeFileSync(elsewhere, 'not a secret line at all\n', { mode: 0o600 });
+      writeCcrcEnv(home, `${readFileSync(join(home, '.ccrc', 'ccrc.env'), 'utf8')}CCRC_AUTH_SECRET_PATH=${elsewhere}\n`);
+      const r = runDoctor(home);
+      expect(authLine(r.stdout)).toMatch(/^FAIL auth: .*exists and this box cannot use it/);
+      expect(authLine(r.stdout)).toContain(elsewhere);
       expect(r.stdout).not.toMatch(/^WARN auth: /m);
     });
 
@@ -909,9 +1133,24 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
       expect(r.code).toBe(1);
     });
 
-    it('E6b: the export arm\'s control — `export CCRC_AUTH_SECRET_PATH=…` is another key, so `CCRC_AUTH=off` after it is MEASURED (OFF), on both platforms', () => {
+    // Wave 204 (ticket auth-readers-one-reader): the PATH is now read as the unit receives it, and systemd does not take
+    // `export CCRC_AUTH_SECRET_PATH=…` (E6), so on Linux that line names the path key in a shape the reader does not
+    // decide: the path is not measured, naming ccrc.env, instead of the flag being measured (OFF) around it. The flag
+    // reader's own control (the `CCRC_AUTH` answer past that line) stays pinned in the unit-env table below.
+    itLinux('E6b: `export CCRC_AUTH_SECRET_PATH=…` names the path key in a shape systemd does not take — since wave 204 the PATH is not measured, naming ccrc.env, never a PASS about the default file', () => {
       const missing = join(mkTmp('ccrc-doctor-auth-e6b-secret-'), 'no-such-secret');
       const home = unexposedBox('ccrc-doctor-auth-e6b-');
+      writeCcrcEnv(home, `${readEnv(home)}export CCRC_AUTH_SECRET_PATH=${missing}\nCCRC_AUTH=off\n`);
+      const r = runDoctor(home);
+      expectOneUndecidedWarn(r.stdout, envPath(home));
+      expect(authLine(r.stdout)).toContain('so which passphrase file the server reads was not measured');
+    });
+
+    // PLATFORM-ONLY: on a Mac bash takes `export NAME=value` as a plain assignment, so the path is decided (a file that
+    // is not there) and the flag after it is MEASURED (OFF) — the row E6b was before wave 204. Its Linux twin is E6b.
+    itDarwin('E6bd: the same lines on macOS — `export CCRC_AUTH_SECRET_PATH=…` is a plain assignment, so `CCRC_AUTH=off` after it is MEASURED (OFF)', () => {
+      const missing = join(mkTmp('ccrc-doctor-auth-e6bd-secret-'), 'no-such-secret');
+      const home = unexposedBox('ccrc-doctor-auth-e6bd-');
       writeCcrcEnv(home, `${readEnv(home)}export CCRC_AUTH_SECRET_PATH=${missing}\nCCRC_AUTH=off\n`);
       const r = runDoctor(home);
       expect(authLine(r.stdout)).toMatch(/^PASS auth: /);
@@ -1011,6 +1250,8 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
       expect(warns[0], label).toContain(file);
       expect(warns[0], label).toContain(phrase);
       expect(warns[0], label).toContain('was not measured');
+      // Wave 204 (ticket auth-readers-one-reader): a file systemd splits or skips whole makes the path unmeasured first.
+      if (process.platform !== 'darwin') expect(warns[0], label).toContain('so which passphrase file the server reads was not measured');
       expect(warns[0], label).not.toContain('cannot be read');
       expect(out, label).not.toMatch(/^(PASS|FAIL) auth: /m);
     };

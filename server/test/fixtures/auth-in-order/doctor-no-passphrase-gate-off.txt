@@ -1,0 +1,1 @@
+PASS auth: no passphrase file at <home>/.ccrc/auth.scrypt, and the gate is OFF (CCRC_AUTH is not "on" in <home>/.ccrc/ccrc.env) — the shipped default, so nothing is gated and anyone who can reach this box can drive it; to arm the gate: ccrc passwd, then ccrc auth on

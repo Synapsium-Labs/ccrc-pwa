@@ -20,6 +20,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path, { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -122,4 +123,28 @@ export function plantAuthHelper(tree: string): void {
   const dest = join(tree, 'deploy', 'gen-auth-hash.mjs');
   mkdirSync(dirname(dest), { recursive: true });
   copyFileSync(join(REPO, 'deploy', 'gen-auth-hash.mjs'), dest);
+}
+
+/** Wave 204 (review 3971 A4): the console's unit as ccrc installs it into a fixture home, the tree's
+ *  `deploy/ccrc.service` and the installed copy (on a Mac, the job the installer's writer prints for this home), so
+ *  `ccrc auth off`'s own checks that need no service manager pass, and `ccrc expose`'s "run ccrc auth off first" may be
+ *  said. The expose suites plant it where that hint is the point. */
+export function plantConsoleUnit(home: string): void {
+  const unit = join(REPO, 'deploy', 'ccrc.service');
+  mkdirSync(join(home, 'ccrc', 'deploy'), { recursive: true });
+  copyFileSync(unit, join(home, 'ccrc', 'deploy', 'ccrc.service'));
+  if (process.platform !== 'darwin') {
+    mkdirSync(join(home, '.config', 'systemd', 'user'), { recursive: true });
+    copyFileSync(unit, join(home, '.config', 'systemd', 'user', 'ccrc.service'));
+    return;
+  }
+  const dir = join(home, 'Library', 'LaunchAgents');
+  mkdirSync(dir, { recursive: true });
+  // The shipped writer stays the one writer of the job's format, so bash runs it; the script is a constant, the file it
+  // sources rides the environment, and node writes the bytes it prints (the label on the first line, the job after).
+  const r = spawnSyncGroup('bash', ['-c', '. "$CCRC_PLANT_SRC"; l="$(_svc_label ccrc.service)"; printf "%s\\n" "$l"; _inst_plist_server "$l" "$HOME/.ccrc/logs/$l.log" server /usr/bin:/bin Background'],
+    { env: { HOME: home, PATH: process.env['PATH'] ?? '/usr/bin:/bin', CCRC_PLANT_SRC: join(REPO, 'ccd', 'ccrc') }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const nl = r.stdout.indexOf('\n');
+  if (r.status !== 0 || nl <= 0) throw new Error(`plantConsoleUnit: the job writer failed (status ${String(r.status)}): ${r.stderr}`);
+  writeFileSync(join(dir, `${r.stdout.slice(0, nl)}.plist`), r.stdout.slice(nl + 1));
 }

@@ -1,0 +1,6 @@
+auth: sign-in is on — CCRC_AUTH=on, CCRC_RP_ID=localhost, CCRC_ORIGIN=http://localhost:<port> and CCRC_COOKIE_INSECURE=on in <home>/.ccrc/ccrc.env
+auth: ccrc.service restarted, and the server at 127.0.0.1:<port> answers with sign-in on (v9.8.7)
+auth: open http://localhost:<port>/ — exactly that address. http://127.0.0.1:<port> is a different origin: the console signs in and loads there, but every change is refused
+auth: sign in with the passphrase you set with ccrc passwd. From another machine, tunnel the port and open the same address there: ssh -L <port>:127.0.0.1:<port> <this box>, then http://localhost:<port>/
+auth: running Claude Code sessions are not processes of ccrc.service (they run in their own units and tmux scope), so the restart left them running
+auth: if this console is reached under any other name (a proxy of your own), it signs in there but cannot act: run ccrc auth off, then use the README's hand route ('The session gate')

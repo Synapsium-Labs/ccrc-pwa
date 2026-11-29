@@ -1,0 +1,3 @@
+auth: sign-in is off — the lines ccrc auth on writes are gone from <home>/.ccrc/ccrc.env
+auth: ccrc.service restarted, and the server at 127.0.0.1:<port> answers with sign-in off (v9.8.7)
+auth: anyone who can reach http://localhost:<port> on this box can drive the console now — the shipped default. ccrc auth on turns sign-in back on
