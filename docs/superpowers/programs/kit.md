@@ -53,6 +53,11 @@ the operator approved that day.
 - R7: no wave edits a home. A finding that something cannot be switched off without editing a home stops at the
   coordinator and goes to the operator.
 - Flows wave 6 shrinks to Kit's wave 7 (K16); the Flows spec owes an amendment saying so.
+- Before wave 3 (the spec's W2) launches anything live: measure that a home plugin's own tool server stays off under
+  Route B, on a setup where a plugin's server loads at all (the rig loads none). Recorded as a routine call on
+  2026-11-29; wave 2 needs no live launch.
+- Wave 0's PR stays one PR although the review judge reads its diff over its editorial bound (routine call,
+  2026-11-29: the judge is not a required check, and the wave's parts only make sense together).
 
 ## Next-wave brief
 
