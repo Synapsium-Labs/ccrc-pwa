@@ -13,12 +13,17 @@ import { CENSUS_PARTS, type CensusHome, type CensusLine, type KitPackage } from 
 import { KIT_DOOR_REFUSALS, REFUSAL_STATUS } from '../../shared/refusal.js';
 import { gateActorOf } from '../src/accounts/audit.js';
 import type { AccountGate, AccountGateAsk } from '../src/accounts/gate.js';
+import { Bus } from '../src/bus.js';
 import { KIT_HOMES_CAP } from '../src/ccdargv.js';
 import { openCoordDb } from '../src/coord/db.js';
+import { CoordStore } from '../src/coord/store.js';
 import type { CcdResult, RunCcd } from '../src/coord/ports.js';
 import { applySeed, kitEvents, kitStoreView, setLayer } from '../src/kit/kitStore.js';
 import { registerKitRoutes, type KitProfileRoles, type KitRouteDeps } from '../src/kit/routes.js';
-import { answerMasked, MASKED_GET_ROUTES } from '../src/server.js';
+import { answerMasked, buildServer, MASKED_GET_ROUTES } from '../src/server.js';
+import { FleetWatcher } from '../src/watch.js';
+import { testDeps } from './helpers.js';
+import { quietWatcher } from './laneQuiet.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
 const ACTOR = gateActorOf('Fixture browser', 'abcdef0123456789');
@@ -145,11 +150,13 @@ describe('GET /api/kit', () => {
 });
 
 describe('GET /api/kit/seed and POST /api/kit/seed', () => {
-  it('the preview answers the plan and the counts to expect, and writes nothing', async () => {
+  const previewExpectation = async (r: Rig) => (await json(r, 'GET', '/api/kit/seed')).body['expect'];
+  const digest = '0'.repeat(64); // Syntactically valid input for a refusal that precedes plan comparison.
+  it('the preview answers the plan, both counts and a plan digest, and writes nothing', async () => {
     const r = await rig();
     const { status, body } = await json(r, 'GET', '/api/kit/seed');
     expect(status).toBe(200);
-    expect(body).toMatchObject({ ok: true, seeded: false, expect: { homesRead: 2, homesUnread: 1 } });
+    expect(body).toMatchObject({ ok: true, seeded: false, expect: { homesRead: 2, homesUnread: 1, digest: expect.stringMatching(/^[a-f0-9]{64}$/) } });
     expect(body['plan'].homesUnread).toEqual(['acct-c']);
     expect(body['plan'].packages.map((p: KitPackage) => p.name)).toEqual(['pkg-a@market-a', 'pkg-h@market-a']);
     expect(kitEvents(r.db, 10)).toEqual([]);
@@ -162,9 +169,9 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
     expect(r.runs).toBe(0);
   });
 
-  it('apply with the counts the preview gave seeds the store, asks the gate with the census cap and a step-up, and records the actor', async () => {
+  it('apply with the preview expectation seeds the store, asks the gate with the census cap and a step-up, and records the actor', async () => {
     const r = await rig();
-    const { status, body } = await json(r, 'POST', '/api/kit/seed', { expect: { homesRead: 2, homesUnread: 1 } });
+    const { status, body } = await json(r, 'POST', '/api/kit/seed', { expect: await previewExpectation(r) });
     expect(status).toBe(200);
     expect(body).toEqual({ ok: true, seeded: true, packages: 2, sources: 1, layers: 7 });
     expect(r.asks).toEqual([{ cap: KIT_HOMES_CAP, stepUp: true }]);
@@ -174,9 +181,10 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
 
   it('apply again refuses already-seeded (409), before the census is read, and writes nothing more', async () => {
     const r = await rig();
-    await json(r, 'POST', '/api/kit/seed', { expect: { homesRead: 2, homesUnread: 1 } });
+    const payload = { expect: await previewExpectation(r) };
+    await json(r, 'POST', '/api/kit/seed', payload);
     const runs = r.runs;
-    const again = await json(r, 'POST', '/api/kit/seed', { expect: { homesRead: 2, homesUnread: 1 } });
+    const again = await json(r, 'POST', '/api/kit/seed', payload);
     expect(again).toMatchObject({ status: 409, body: { ok: false, error: 'already-seeded' } });
     expect(r.runs).toBe(runs);
     expect(kitEvents(r.db, 10)).toHaveLength(1);
@@ -184,7 +192,8 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
 
   it('stale counts refuse census-changed (409) naming the counts now, and write nothing, either count', async () => {
     const r = await rig();
-    for (const stale of [{ homesRead: 3, homesUnread: 1 }, { homesRead: 2, homesUnread: 0 }]) {
+    const { digest: current } = await previewExpectation(r);
+    for (const stale of [{ homesRead: 3, homesUnread: 1, digest: current }, { homesRead: 2, homesUnread: 0, digest: current }]) {
       const res = await json(r, 'POST', '/api/kit/seed', { expect: stale });
       expect(res).toMatchObject({ status: 409, body: { ok: false, error: 'census-changed', now: { homesRead: 2, homesUnread: 1 } } });
     }
@@ -192,9 +201,26 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
     expect(storeOf(r.db).packages.size).toBe(0);
   });
 
-  it('a body that is not { expect: { homesRead, homesUnread } } is 400 bad-request before the census is read', async () => {
+  it('equal counts with different rows refuse census-changed and write nothing', async () => {
     const r = await rig();
-    for (const bad of [undefined, {}, { expect: {} }, { expect: { homesRead: '2', homesUnread: 1 } }, { expect: { homesRead: -1, homesUnread: 1 } }, { expect: { homesRead: 2.5, homesUnread: 1 } }]) {
+    const expected = await previewExpectation(r);
+    const first = CENSUS.homes[0]!;
+    const homes = [{ ...first, marketplaces: [...first.marketplaces, { name: 'market-new', kind: 'github', location: 'org-a/market-new' }] },
+      ...CENSUS.homes.slice(1)];
+    r.census.value = ran(JSON.stringify({ ...CENSUS, homes }));
+    const response = await json(r, 'POST', '/api/kit/seed', { expect: expected });
+    expect(response).toMatchObject({ status: 409, body: { error: 'census-changed', now: { homesRead: 2, homesUnread: 1 } } });
+    expect(kitEvents(r.db, 10)).toEqual([]);
+    const store = storeOf(r.db);
+    expect([store.packages.size, store.sources.size, store.layers.length]).toEqual([0, 0, 0]);
+  });
+
+  it('a body without both counts and a digest is 400 bad-request before the census is read', async () => {
+    const r = await rig();
+    for (const bad of [undefined, {}, { expect: {} }, { expect: { homesRead: 2, homesUnread: 1 } },
+      { expect: { homesRead: 2, homesUnread: 1, digest: 'not-a-digest' } },
+      { expect: { homesRead: '2', homesUnread: 1, digest } }, { expect: { homesRead: -1, homesUnread: 1, digest } },
+      { expect: { homesRead: 2.5, homesUnread: 1, digest } }]) {
       expect((await json(r, 'POST', '/api/kit/seed', bad)).status, JSON.stringify(bad)).toBe(400);
     }
     expect(r.runs).toBe(0);
@@ -203,13 +229,13 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
   it('a census with no readable home refuses no-homes-read (409), on the preview and on the apply', async () => {
     const r = await rig({ line: { ...CENSUS, homes: [{ ...homeOf('acct-c'), state: 'unreadable', detail: 'home-missing' }] } });
     expect(await json(r, 'GET', '/api/kit/seed')).toMatchObject({ status: 409, body: { error: 'no-homes-read' } });
-    expect(await json(r, 'POST', '/api/kit/seed', { expect: { homesRead: 0, homesUnread: 1 } })).toMatchObject({ status: 409, body: { error: 'no-homes-read' } });
+    expect(await json(r, 'POST', '/api/kit/seed', { expect: { homesRead: 0, homesUnread: 1, digest } })).toMatchObject({ status: 409, body: { error: 'no-homes-read' } });
   });
 
   it('a gate that refuses answers and nothing is read or written', async () => {
     const r = await rig();
     r.gate.refuse = true;
-    expect((await json(r, 'POST', '/api/kit/seed', { expect: { homesRead: 2, homesUnread: 1 } })).status).toBe(403);
+    expect((await json(r, 'POST', '/api/kit/seed', { expect: { homesRead: 2, homesUnread: 1, digest } })).status).toBe(403);
     expect(r.runs).toBe(0);
     expect(kitEvents(r.db, 10)).toEqual([]);
   });
@@ -219,7 +245,7 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
     r.census.value = ran('', { ok: false, stderr: 'ccd: kit-homes: no roster' });
     expect(await json(r, 'GET', '/api/kit/seed')).toMatchObject({ status: 503, body: { error: 'census-unreadable', detail: expect.stringContaining('no roster') } });
     r.state.value = { ccdVerbs: ['caps'] };
-    expect(await json(r, 'POST', '/api/kit/seed', { expect: { homesRead: 2, homesUnread: 1 } })).toMatchObject({ status: 503, body: { error: 'ccd-too-old' } });
+    expect(await json(r, 'GET', '/api/kit/seed')).toMatchObject({ status: 503, body: { error: 'ccd-too-old' } });
   });
 
   it('a store write that throws answers write-failed (503), logs it, and leaves no half-seed', async () => {
@@ -227,7 +253,7 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     // The seed's event insert fails inside its one transaction (the reads, which only select, are unaffected).
     r.db.exec("CREATE TRIGGER kit_events_refuse BEFORE INSERT ON kit_events BEGIN SELECT RAISE(ABORT, 'refused by the fixture'); END");
-    const res = await json(r, 'POST', '/api/kit/seed', { expect: { homesRead: 2, homesUnread: 1 } });
+    const res = await json(r, 'POST', '/api/kit/seed', { expect: await previewExpectation(r) });
     expect(res).toMatchObject({ status: 503, body: { ok: false, error: 'write-failed' } });
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^ccrc-server: kit: the seed write failed: /));
     expect((r.db.prepare('SELECT count(*) AS c FROM kit_packages').get() as { c: number }).c).toBe(0);
@@ -407,7 +433,7 @@ describe('GET /api/kit/drift', () => {
     expect((await json(r, 'GET', '/api/kit/drift')).body['census']).toEqual({ homesRead: 2, homesUnread: 3 });
     // the seed's own count of the same line differs: a, b and e read; c and d not
     const fresh = await rig({ line: { v: 1, verb: 'kit-homes', ok: true, homes } });
-    expect((await json(fresh, 'GET', '/api/kit/seed')).body['expect']).toEqual({ homesRead: 3, homesUnread: 2 });
+    expect((await json(fresh, 'GET', '/api/kit/seed')).body['expect']).toMatchObject({ homesRead: 3, homesUnread: 2 });
   });
 
   it('a role the lane did not decide, or no pass at all, is unmeasured: the role is never guessed', async () => {
@@ -472,6 +498,38 @@ describe('GET /api/kit/drift', () => {
     const r = await rig({ seeded: true });
     r.fleet.sessions = null;
     expect(await json(r, 'GET', '/api/kit/drift')).toMatchObject({ status: 503, body: { error: 'fleet-unmeasured' } });
+  });
+
+  it('the server refuses the last broadcast rows after an unsuccessful current listing', async () => {
+    const home = mkTmp('ccrc-kit-drift-listing-');
+    const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
+    const deps = {
+      ...testDeps(home), coord, runCcd: async () => ran(JSON.stringify(CENSUS)),
+      fleetState: { connected: true, downSince: null, ccdVerbs: [KIT_HOMES_CAP], rosterFp: null, build: null },
+    };
+    const bus = new Bus();
+    const watcher = new FleetWatcher(deps, bus);
+    const prior = [session('acct-a-project-a', 'acct-a', 'project-a')];
+    vi.spyOn(watcher, 'currentFleet').mockReturnValue(prior);
+    const listing = vi.spyOn(watcher, 'currentFleetListing').mockReturnValue({ sessions: prior, listedAt: 4_000 });
+    let app: FastifyInstance | undefined;
+    try {
+      const liveApp = await buildServer(deps, bus, watcher);
+      app = liveApp;
+      const get = () => liveApp.inject({ method: 'GET', url: '/api/kit/drift' });
+      const read = await get();
+      expect(read.statusCode).toBe(200);
+      expect(read.json().rows).toMatchObject([{ sessionId: 'acct-a-project-a' }]);
+      listing.mockReturnValue(null);
+      const failed = await get();
+      expect(failed.statusCode).toBe(503);
+      expect(failed.json()).toMatchObject({ error: 'fleet-unmeasured' });
+      expect(failed.json().rows).toBeUndefined();
+    } finally {
+      await app?.close();
+      await quietWatcher(watcher);
+      coord.db.close();
+    }
   });
 
   it('an unreadable store answers 503 store-unreadable before ccd is asked', async () => {

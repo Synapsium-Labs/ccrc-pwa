@@ -29,8 +29,8 @@ export interface KitPackage {
   /** The name of the `KitSource` it comes from. */
   source: string;
   kind: KitPackageKind;
-  /** `'unmeasured'`: the census could not read what the package carries (every sighting's parts were `unreadable`). It is never
-   *  empty parts: a package whose hooks were never measured may carry one (spec §10 fails closed, `mayCarryHook`). */
+  /** `'unmeasured'`: a sighting at the selected version had unreadable parts. It is never empty parts: unmeasured parts
+   *  may conceal a hook (spec §10 fails closed, `mayCarryHook`). */
   parts: KitPackageParts | 'unmeasured';
 }
 

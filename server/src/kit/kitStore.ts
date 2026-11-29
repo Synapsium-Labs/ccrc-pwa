@@ -1,4 +1,4 @@
-// L3 adapter, context C12 (Kit): the kit store in coord.db, migration 140 (Kit W1, Task A5). Functions over the `DatabaseSync`
+// L3 adapter, context C12 (Kit): the kit store in coord.db (migration in schema.ts; Kit W1, Task A5). Functions over the `DatabaseSync`
 // that `CoordStore.db` carries, synchronous, one `tx()` per write, as `continuity/quizStore.ts` is. THE ONE WRITER of every
 // kit table, and `kit-store.test.ts` scans `server/src` for any other statement that writes one:
 // - `kit_packages`: `applySeed` alone (the seed's packages, origin 'seed');
@@ -11,14 +11,14 @@
 //   for bad JSON, an unknown kind, a trusted value outside 0 and 1, a layer scope outside the two words, and a `packages`
 //   value that is not an array of strings; a query that throws (a table missing on a file too old to have it) is `unreadable`
 //   too. It never answers a store without the row, and it never throws: the decider turns `unreadable` into `store-unreadable`.
-// - A PACKAGE'S `parts` IS EITHER THE FOUR NAME LISTS OR THE JSON TEXT `"unmeasured"` (every sighting's parts were unreadable); it is
-//   never stored as empty lists, since the Overlord's no-hook rule fails closed on it (`mayCarryHook`).
+// - A PACKAGE'S `parts` IS EITHER THE FOUR NAME LISTS OR THE JSON TEXT `"unmeasured"` (a selected-version sighting was unreadable);
+//   unreadable parts never become empty lists, since the Overlord's no-hook rule fails closed on them (`mayCarryHook`).
 // - THE MAPS ARE KEYED BY THE ROW'S OWN `name`, so a key always equals the value's `name`.
 // - THE SEED RUNS ONCE: `applySeed` refuses `already-seeded`, writing nothing, when any `kit_packages` row exists or a 'seed' event
 //   was recorded (the two readings `seededOf` counts, so a seed of homes with no plugin is not seeded twice). It never
 //   overwrites a source or a layer an operator wrote before it ran (`ON CONFLICT DO NOTHING`).
 // - `setLayer` never overwrites a row it cannot read: the event's `before` would be a lie, and a null `before` means "no row".
-// - NO CREDENTIAL AND NO HOME PATH reaches a row or an event: the inputs hold names, versions and a source's location only.
+// - Census rows hold names, versions and sanitized source locations, not credentials or directory marketplace paths.
 import type { DatabaseSync } from 'node:sqlite';
 import { tx } from '../coord/tx.js';
 import type { KitStoreView } from './decideKit.js';

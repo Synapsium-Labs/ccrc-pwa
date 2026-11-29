@@ -3,8 +3,9 @@
 // the trusted sources and one layer per role, for the operator to trim later (K15: "listed as trusted at the seed, for
 // the operator to review"). The Overlord's layer is empty: its profile drops the `user` source, and it takes no package
 // with a hook (spec §10). An unreadable home is counted and named, never folded into the denominator (spec §4).
+import { createHash } from 'node:crypto';
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles.js';
-import type { CensusHome, CensusLine, CensusPart, CensusPlugin, KitLayer, KitPackage, KitPackageParts, KitSource } from '../../../shared/kit.js';
+import type { CensusHome, CensusLine, CensusPart, KitLayer, KitPackage, KitPackageParts, KitSource } from '../../../shared/kit.js';
 
 export interface SeedPlan {
   homesRead: number;
@@ -20,18 +21,45 @@ export type SeedRefusal = 'no-homes-read';
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const INTEGER_PART = /^\d+$/;
+const sortedUnique = (values: readonly string[]): string[] => [...new Set(values)].sort(compare);
 
-/** Dot-separated integer parts compare numerically; a version with any other part falls back to string order. */
-// Not semver-aware: a pre-release such as 1.0.0-beta sorts above 1.0.0. Rolling a version properly is later work.
+/** Numeric releases sort above nonnumeric strings; equal numeric values use the full string as a tie-break. */
 export function compareVersions(a: string, b: string): number {
   const pa = a.split('.');
   const pb = b.split('.');
-  if (!pa.every((p) => INTEGER_PART.test(p)) || !pb.every((p) => INTEGER_PART.test(p))) return compare(a, b);
+  const na = pa.every((p) => INTEGER_PART.test(p));
+  const nb = pb.every((p) => INTEGER_PART.test(p));
+  if (na !== nb) return na ? 1 : -1;
+  if (!na) return compare(a, b);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = Number(pa[i] ?? '0') - Number(pb[i] ?? '0');
-    if (d !== 0) return d < 0 ? -1 : 1;
+    // Compare normalized digit strings, not Number: a part may be arbitrarily large.
+    const aa = (pa[i] ?? '0').replace(/^0+/, '') || '0';
+    const bb = (pb[i] ?? '0').replace(/^0+/, '') || '0';
+    if (aa.length !== bb.length) return aa.length < bb.length ? -1 : 1;
+    const c = compare(aa, bb);
+    if (c !== 0) return c;
   }
-  return 0;
+  return compare(a, b);
+}
+
+/** Preview identity: counts plus a digest of the seed's proposed store rows, not census or display metadata. */
+export interface SeedExpectation { homesRead: number; homesUnread: number; digest: string }
+
+export function seedExpectationOf(plan: SeedPlan): SeedExpectation {
+  // Row-specific tuples fix field order independently of object insertion order. Like kitDigestOf in decideKit,
+  // hash sorted JSON; this projection is different because it covers the seed's three row types and package parts.
+  const rows = {
+    packages: plan.packages.map((p) => [p.name, p.version, p.source, p.kind, p.parts === 'unmeasured' ? p.parts :
+      [p.parts.skills, p.parts.agents, p.parts.mcpServers, p.parts.hookEvents]]).sort((a, b) => compare(JSON.stringify(a), JSON.stringify(b))),
+    sources: plan.sources.map((s) => [s.name, s.kind, s.location, s.trusted]).sort((a, b) => compare(JSON.stringify(a), JSON.stringify(b))),
+    roleLayers: plan.roleLayers.map((l) => [l.scope, l.key, sortedUnique(l.packages)]).sort((a, b) => compare(JSON.stringify(a), JSON.stringify(b))),
+  };
+  return { homesRead: plan.homesRead, homesUnread: plan.homesUnread.length,
+    digest: createHash('sha256').update(JSON.stringify(rows)).digest('hex') };
+}
+
+export function seedExpectationMatches(expected: SeedExpectation, current: SeedExpectation): boolean {
+  return expected.homesRead === current.homesRead && expected.homesUnread === current.homesUnread && expected.digest === current.digest;
 }
 
 /** The marketplace a plugin key names: the part after its last `@`. A key with no `@` names none (`''`) and is kept whole. */
@@ -50,6 +78,15 @@ export function homePartsMeasured(home: CensusHome, parts: readonly CensusPart[]
 
 interface Seen { version: string; parts: KitPackageParts | 'unreadable' }
 
+/** All sightings at the selected version contribute; any unreadable sighting may conceal a hook. */
+function unionParts(a: Seen['parts'], b: Seen['parts']): Seen['parts'] {
+  if (a === 'unreadable' || b === 'unreadable') return 'unreadable';
+  return {
+    skills: sortedUnique([...a.skills, ...b.skills]), agents: sortedUnique([...a.agents, ...b.agents]),
+    mcpServers: sortedUnique([...a.mcpServers, ...b.mcpServers]), hookEvents: sortedUnique([...a.hookEvents, ...b.hookEvents]),
+  };
+}
+
 /** The homes the seed measures and the accounts whose home it could not, from one census: the ONE count of both, which the seed
  *  and the doors' census-changed check share (Kit W1 A8). Unmeasured is never empty: a home with a part that did not read is not
  *  a home that installs and enables nothing. */
@@ -66,26 +103,26 @@ export function seedOf(census: CensusLine): SeedPlan | { kind: 'refused'; refusa
   const { read, homesUnread } = seedHomesOf(census);
   if (read.length === 0) return { kind: 'refused', refusal: 'no-homes-read' };
 
-  // The best sighting of each plugin key: the highest version, its parts from a home that holds that version (a home
-  // whose parts are unreadable yields to one whose parts read).
+  // Pick the highest exact version, combining every sighting of that version and no lower version.
   const best = new Map<string, Seen>();
   const enabledIn = new Map<string, number>();
   for (const home of read) {
-    const installed = new Map<string, CensusPlugin>();
-    for (const p of home.installedPlugins) installed.set(p.key, p);
-    for (const [key, p] of installed) {
-      const cur = best.get(key);
+    const installed = new Set<string>();
+    for (const p of home.installedPlugins) {
+      installed.add(p.key);
+      const cur = best.get(p.key);
       const c = cur === undefined ? 1 : compareVersions(p.version, cur.version);
-      if (cur === undefined || c > 0 || (c === 0 && cur.parts === 'unreadable' && p.parts !== 'unreadable')) {
-        best.set(key, { version: p.version, parts: p.parts });
-      }
+      if (cur === undefined || c > 0) best.set(p.key, { version: p.version, parts: p.parts });
+      else if (c === 0) best.set(p.key, { version: cur.version, parts: unionParts(cur.parts, p.parts) });
+    }
+    for (const key of installed) {
       if (home.enabledPlugins[key] === true) enabledIn.set(key, (enabledIn.get(key) ?? 0) + 1);
     }
   }
 
   const packages: KitPackage[] = [...best.entries()].map(([name, seen]) => ({
     name, version: seen.version, source: sourceOfKey(name), kind: 'claude-code-plugin' as const,
-    // Every sighting unreadable: the package's hooks were never measured, so it is `unmeasured`, never empty parts (spec §10).
+    // Any selected-version sighting unreadable: a hook may be concealed, so fail closed (spec §10).
     parts: seen.parts === 'unreadable' ? 'unmeasured' as const : seen.parts,
   })).sort((a, b) => compare(a.name, b.name));
 

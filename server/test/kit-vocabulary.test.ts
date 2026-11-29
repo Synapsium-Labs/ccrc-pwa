@@ -2,13 +2,14 @@
 // the type is checked against, the refusals are the five words of the plan, and the file's one import is a type-only one (L0).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CENSUS_PARTS, KIT_CCRC_PACKAGE, KIT_LAYER_SCOPES, KIT_PACKAGE_KINDS, KIT_REFUSALS } from '../../shared/kit.js';
+import { CENSUS_PARTS, KIT_CCRC_PACKAGE, KIT_LAYER_SCOPES, KIT_PACKAGE_KINDS, KIT_REFUSALS, KIT_SOURCE_KINDS } from '../../shared/kit.js';
 
 const SRC = readFileSync(new URL('../../shared/kit.ts', import.meta.url), 'utf8');
 
 describe('shared/kit.ts, the Kit vocabulary', () => {
   it('names one package kind, two layer scopes, the five refusals and the seven census parts', () => {
     expect([...KIT_PACKAGE_KINDS]).toEqual(['claude-code-plugin']);
+    expect([...KIT_SOURCE_KINDS]).toEqual(['github', 'git', 'url', 'directory', 'other']);
     expect([...KIT_LAYER_SCOPES]).toEqual(['role', 'project']);
     expect([...KIT_REFUSALS]).toEqual(['unknown-package', 'untrusted-source', 'overlord-hook', 'role-unmeasured', 'store-unreadable']);
     expect([...CENSUS_PARTS]).toEqual(['settings', 'settingsLocal', 'installedPlugins', 'marketplaces', 'skills', 'agents', 'userConfig']);
@@ -16,7 +17,8 @@ describe('shared/kit.ts, the Kit vocabulary', () => {
 
   it('derives every list from a Record typed against its union, not a hand-kept array', () => {
     for (const [list, map] of [
-      ['KIT_PACKAGE_KINDS', 'KIT_PACKAGE_KIND_MAP'], ['KIT_LAYER_SCOPES', 'KIT_LAYER_SCOPE_MAP'],
+      ['KIT_PACKAGE_KINDS', 'KIT_PACKAGE_KIND_MAP'], ['KIT_SOURCE_KINDS', 'KIT_SOURCE_KIND_MAP'],
+      ['KIT_LAYER_SCOPES', 'KIT_LAYER_SCOPE_MAP'],
       ['KIT_REFUSALS', 'KIT_REFUSAL_MAP'], ['CENSUS_PARTS', 'CENSUS_PART_MAP'],
     ] as const) {
       expect(SRC, list).toMatch(new RegExp(`export const ${list}: readonly \\w+\\[\\] = Object\\.keys\\(${map}\\) as \\w+\\[\\];`));

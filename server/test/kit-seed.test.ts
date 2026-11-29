@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FLEET_ROLE_NAMES } from '../../shared/fleetRoles.js';
 import type { CensusHome, CensusLine, CensusPart, CensusPartState, CensusPlugin, KitPackageParts } from '../../shared/kit.js';
-import { compareVersions, HOME_PLUGIN_PARTS, homePartsMeasured, seedOf, type SeedPlan } from '../src/kit/seedOf.js';
+import { compareVersions, HOME_PLUGIN_PARTS, homePartsMeasured, seedExpectationMatches, seedExpectationOf, seedOf, type SeedPlan } from '../src/kit/seedOf.js';
 
 const EMPTY: KitPackageParts = { skills: [], agents: [], mcpServers: [], hookEvents: [] };
 const plugin = (key: string, version = '1.0.0', parts: CensusPlugin['parts'] = EMPTY): CensusPlugin => ({ key, version, parts });
@@ -74,12 +74,43 @@ describe('seedOf', () => {
     expect(p.packages[0]?.version).toBe('1.10.0');
   });
 
-  it('compareVersions: numeric parts, missing parts as zero, string order when a part is not an integer', () => {
+  it('orders numeric releases above other strings, exactly and with a string tie-break', () => {
     expect(compareVersions('1.10.0', '1.9.2')).toBe(1);
     expect(compareVersions('1.9.2', '1.10.0')).toBe(-1);
-    expect(compareVersions('1.2', '1.2.0')).toBe(0);
+    expect(compareVersions('1.2', '1.2.0')).toBe(-1);
     expect(compareVersions('1.0.0-beta', '1.0.0-alpha')).toBe(1);
-    expect(compareVersions('abc', '1.0.0')).toBe(1);
+    expect(compareVersions('abc', '1.0.0')).toBe(-1);
+    expect(compareVersions('9007199254740993', '9007199254740992')).toBe(1);
+    expect(compareVersions('0'.repeat(400) + '2', '9'.repeat(399))).toBe(-1);
+    expect(compareVersions('01', '1')).toBe(-1);
+    expect(compareVersions('1', '1')).toBe(0);
+  });
+
+  it('selects the same highest version regardless of mixed-version sighting order', () => {
+    for (const versions of [['2', '10', '1x'], ['1x', '10', '2'], ['10', '2', '1x']]) {
+      const p = plan(census(...versions.map((v, i) => home(`acct-${i}`, { installedPlugins: [plugin('same@market-a', v)] }))));
+      expect(p.packages.find((x) => x.name === 'same@market-a')?.version).toBe('10');
+    }
+  });
+
+  it('unions measured parts at the exact selected version, never from lower versions', () => {
+    const a: KitPackageParts = { skills: ['b'], agents: ['a'], mcpServers: ['server-b'], hookEvents: [] };
+    const b: KitPackageParts = { skills: ['a'], agents: ['b'], mcpServers: ['server-a'], hookEvents: ['PreToolUse'] };
+    const old: KitPackageParts = { skills: ['old'], agents: [], mcpServers: [], hookEvents: ['Old'] };
+    const homes = [home('acct-a', { installedPlugins: [plugin('pkg@market-a', '2', a)] }),
+      home('acct-b', { installedPlugins: [plugin('pkg@market-a', '2', b)] }),
+      home('acct-c', { installedPlugins: [plugin('pkg@market-a', '1', old)] })];
+    const parts = { skills: ['a', 'b'], agents: ['a', 'b'], mcpServers: ['server-a', 'server-b'], hookEvents: ['PreToolUse'] };
+    expect(plan(census(...homes)).packages[0]?.parts).toEqual(parts);
+    expect(plan(census(home('acct-a', { installedPlugins: [plugin('pkg@market-a', '2', b)] }),
+      home('acct-b', { installedPlugins: [plugin('pkg@market-a', '2', a)] }), homes[2]!)).packages[0]?.parts).toEqual(parts);
+  });
+
+  it('does not combine numeric-equal but differently spelled versions', () => {
+    const a: KitPackageParts = { ...EMPTY, hookEvents: ['Old'] };
+    const p = plan(census(home('acct-a', { installedPlugins: [plugin('pkg@market-a', '1', a)] }),
+      home('acct-b', { installedPlugins: [plugin('pkg@market-a', '1.0', EMPTY)] })));
+    expect(p.packages[0]).toMatchObject({ version: '1.0', parts: EMPTY });
   });
 
   it('a package takes its parts from the home that holds the highest version', () => {
@@ -92,23 +123,27 @@ describe('seedOf', () => {
     expect(p.packages[0]?.parts).toEqual(newer);
   });
 
-  it('a home whose parts are unreadable contributes none; another home at the same version supplies them', () => {
+  it('an unreadable sibling at the selected version makes even readable hook-free parts unmeasured', () => {
     const parts: KitPackageParts = { skills: ['s-a'], agents: [], mcpServers: [], hookEvents: [] };
-    const p = plan(census(
-      home('acct-a', { installedPlugins: [plugin('pkg-a@market-a', '1.0.0', 'unreadable')] }),
-      home('acct-b', { installedPlugins: [plugin('pkg-a@market-a', '1.0.0', parts)] }),
-    ));
-    expect(p.packages[0]?.parts).toEqual(parts);
+    for (const reverse of [false, true]) {
+      const homes = [home('acct-a', { installedPlugins: [plugin('pkg-a@market-a', '1.0.0', 'unreadable')] }),
+        home('acct-b', { installedPlugins: [plugin('pkg-a@market-a', '1.0.0', parts)] })];
+      if (reverse) {
+        homes[0] = home('acct-a', { installedPlugins: [plugin('pkg-a@market-a', '1.0.0', parts)] });
+        homes[1] = home('acct-b', { installedPlugins: [plugin('pkg-a@market-a', '1.0.0', 'unreadable')] });
+      }
+      expect(plan(census(...homes)).packages[0]?.parts).toBe('unmeasured');
+    }
   });
 
   it('when no home reads the parts, the package is still seeded, with parts unmeasured and never empty (spec 10 fails closed)', () => {
     const p = plan(census(home('acct-a', { installedPlugins: [plugin('pkg-a@market-a', '1.0.0', 'unreadable')] })));
     expect(p.packages).toHaveLength(1);
     expect(p.packages[0]?.parts).toBe('unmeasured');
-    // one home that reads the parts at the same version is a measurement: the package is not unmeasured then
+    // An unreadable lower version cannot contaminate the selected version.
     const q = plan(census(
       home('acct-a', { installedPlugins: [plugin('pkg-a@market-a', '1.0.0', 'unreadable')] }),
-      home('acct-b', { installedPlugins: [plugin('pkg-a@market-a', '1.0.0', EMPTY)] }),
+      home('acct-b', { installedPlugins: [plugin('pkg-a@market-a', '2.0.0', EMPTY)] }),
     ));
     expect(q.packages[0]?.parts).toEqual(EMPTY);
   });
@@ -166,6 +201,37 @@ describe('seedOf', () => {
     expect(p.roleLayers.find((l) => l.key === 'worker')?.packages).toEqual(['pkg-a@market-a', 'pkg-b@market-b']);
     expect(p.homesUnread).toEqual(['acct-d', 'acct-z']);
     expect(plan(census(...[...homes].reverse()))).toEqual(p);
+  });
+
+  it('seed expectation is stable across row order and ignores non-row plan details', () => {
+    const p = plan(threeRead);
+    const expected = seedExpectationOf(p);
+    expect(expected).toMatchObject({ homesRead: 3, homesUnread: 1 });
+    expect(expected.digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(seedExpectationOf({ ...p, packages: [...p.packages].reverse(), sources: [...p.sources].reverse(),
+      roleLayers: [...p.roleLayers].reverse(), majority: ['irrelevant'], homesUnread: ['other'] })).toEqual(expected);
+    expect(seedExpectationMatches(expected, seedExpectationOf(p))).toBe(true);
+  });
+
+  it('seed expectation changes for each written row kind and for counts', () => {
+    const p = plan(threeRead);
+    const expected = seedExpectationOf(p);
+    const pkg = p.packages[0]!;
+    const variants: SeedPlan[] = [
+      { ...p, packages: [{ ...pkg, version: 'new' }, ...p.packages.slice(1)] },
+      { ...p, packages: [{ ...pkg, parts: { ...EMPTY, hookEvents: ['PreToolUse'] } }, ...p.packages.slice(1)] },
+      { ...p, sources: [{ ...p.sources[0]!, trusted: false }, ...p.sources.slice(1)] },
+      { ...p, sources: [...p.sources, { name: 'untrusted', kind: 'other', location: '', trusted: false }] },
+      { ...p, roleLayers: [{ ...p.roleLayers[0]!, packages: ['different'] }, ...p.roleLayers.slice(1)] },
+    ];
+    for (const changed of variants) {
+      const actual = seedExpectationOf(changed);
+      expect(actual.digest).not.toBe(expected.digest);
+      expect(seedExpectationMatches(expected, actual)).toBe(false);
+    }
+    expect(seedExpectationMatches(expected, { ...expected, homesRead: 4 })).toBe(false);
+    expect(seedExpectationMatches(expected, { ...expected, homesUnread: 2 })).toBe(false);
+    expect(seedExpectationMatches(expected, { ...expected, digest: '0'.repeat(64) })).toBe(false);
   });
 
   it('zero read homes is refused, with or without unreadable homes', () => {

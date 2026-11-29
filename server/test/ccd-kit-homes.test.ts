@@ -172,11 +172,28 @@ describe('ccd kit-homes: one part\'s failure never stops the others', () => {
   });
 
   it.each([
+    ['settings.json', 'settings', '{"enabledPlugins":null}'],
+    ['settings.json', 'settings', '{"enabledPlugins":false}'],
+    ['settings.json', 'settings', '{"hooks":null}'],
+    ['settings.json', 'settings', '{"hooks":{"Stop":[{"command":null}]}}'],
+    ['plugins/installed_plugins.json', 'installedPlugins', '{"plugins":{"p@m":{"version":null}}}'],
+    ['plugins/installed_plugins.json', 'installedPlugins', '{"plugins":{"p@m":{"installPath":null}}}'],
+    ['plugins/installed_plugins.json', 'installedPlugins', 'null'],
+    ['plugins/installed_plugins.json', 'installedPlugins', '{"plugins":null}'],
+    ['plugins/installed_plugins.json', 'installedPlugins', '{"version":null}'],
+    ['plugins/installed_plugins.json', 'installedPlugins', '{"version":"wrong"}'],
+    ['plugins/installed_plugins.json', 'installedPlugins', '{"version":2,"pkg-a@market-a":[]}'],
+    ['.claude.json', 'userConfig', '{"mcpServers":null}'],
+    ['.claude.json', 'userConfig', 'null'],
     ['settings.json', 'settings', '[1,2]'],
     ['settings.json', 'settings', '{"enabledPlugins":[true]}'],
     ['settings.json', 'settings', '{"hooks":{"Stop":"x"}}'],
     ['settings.local.json', 'settingsLocal', '"text"'],
     ['plugins/installed_plugins.json', 'installedPlugins', '{"plugins":[]}'],
+    ['plugins/known_marketplaces.json', 'marketplaces', '{"m":{"source":null}}'],
+    ['plugins/known_marketplaces.json', 'marketplaces', '{"m":{"source":{"source":"git","url":null}}}'],
+    ['plugins/known_marketplaces.json', 'marketplaces', '{"m":{"source":{"source":false}}}'],
+    ['plugins/installed_plugins.json', 'installedPlugins', '{"plugins":{"p@m":[null]}}'],
     ['plugins/known_marketplaces.json', 'marketplaces', '[]'],
     ['plugins/known_marketplaces.json', 'marketplaces', '{"market-a":"x"}'],
     ['.claude.json', 'userConfig', '{"mcpServers":[1]}'],
@@ -260,6 +277,48 @@ describe('ccd kit-homes: one part\'s failure never stops the others', () => {
     ]);
   });
 
+  it('refuses install paths outside the owning plugin root, including symlink escapes and the root itself', () => {
+    const outside = mkdir('acct-a', 'outside');
+    put('acct-a', 'outside/hooks/hooks.json', { hooks: { Stop: [] } });
+    const plugins = mkdir('acct-a', 'plugins');
+    fs.symlinkSync(outside, path.join(plugins, 'escape'));
+    const inside = mkdir('acct-a', 'plugins/cache/good');
+    put('acct-a', 'plugins/installed_plugins.json', { plugins: {
+      'outside@market-a': { installPath: outside }, 'escape@market-a': { installPath: path.join(plugins, 'escape') },
+      'root@market-a': { installPath: plugins }, 'good@market-a': { installPath: inside },
+    } });
+    const parts = homeOf(census().line, 'acct-a').installedPlugins;
+    expect(parts.map((p) => [p.key, p.parts])).toEqual([
+      ['escape@market-a', 'unreadable'], ['good@market-a', { skills: [], agents: [], mcpServers: [], hookEvents: [] }],
+      ['outside@market-a', 'unreadable'], ['root@market-a', 'unreadable'],
+    ]);
+  });
+
+  it('refuses a plugins root linked outside the owning config directory', () => {
+    const outside = mkdir('acct-b', 'outside/plugins');
+    const pkg = path.join(outside, 'cache', 'pkg');
+    fs.mkdirSync(pkg, { recursive: true });
+    const config = mkdir('acct-a', '.');
+    fs.symlinkSync(outside, path.join(config, 'plugins'));
+    fs.writeFileSync(path.join(outside, 'installed_plugins.json'), JSON.stringify({ plugins: { 'pkg@market-a': { installPath: pkg } } }));
+    expect(homeOf(census().line, 'acct-a').installedPlugins).toEqual([{ key: 'pkg@market-a', version: '', parts: 'unreadable' }]);
+  });
+
+  it.skipIf(process.platform !== 'linux')('an oversized plugin part is unreadable, never silently dropped', () => {
+    const pkg = mkdir('acct-a', 'plugins/cache/large');
+    for (let i = 0; i < 1000; i++) fs.mkdirSync(path.join(pkg, 'skills', `skill-${i}-${'x'.repeat(145)}`), { recursive: true });
+    put('acct-a', 'plugins/installed_plugins.json', { plugins: { 'large@market-a': { installPath: pkg } } });
+    const a = homeOf(census().line, 'acct-a');
+    expect(a.parts.installedPlugins === 'unreadable' || a.installedPlugins[0]?.parts === 'unreadable').toBe(true);
+  }, 60_000);
+
+  it('an empty install list does not list a plugin', () => {
+    put('acct-a', 'plugins/installed_plugins.json', { plugins: { 'pkg-a@market-a': [] } });
+    const a = homeOf(census().line, 'acct-a');
+    expect(a.parts.installedPlugins).toBe('read');
+    expect(a.installedPlugins).toEqual([]);
+  });
+
   it('the older installed_plugins shape (one object per key) reads too', () => {
     const pkg = path.join(dirOf('acct-a'), 'plugins', 'cache', 'pkg-a');
     fs.mkdirSync(pkg, { recursive: true });
@@ -322,6 +381,28 @@ describe('ccd kit-homes: a plugin manifest that declares hooks or MCP servers in
       const { run, line } = census();
       expect(homeOf(line, 'acct-a').installedPlugins[0]?.parts, manifest).toBe('unreadable');
       expect(run.stdout).not.toContain('KITCANARY');
+    }
+  });
+
+  it.each([
+    ['hooks/hooks.json', 'null'],
+    ['hooks/hooks.json', '{"hooks":null}'],
+    ['hooks/hooks.json', '{"Stop":[]}'],
+    ['hooks/hooks.json', '{"hooks":{},"Stop":[]}'],
+    ['hooks/hooks.json', '{"hooks":{"Stop":"wrong"}}'],
+    ['hooks/hooks.json', '{"hooks":{"Stop":[null]}}'],
+    ['hooks/hooks.json', '{"hooks":{"Stop":[{"hooks":null}]}}'],
+    ['.mcp.json', '{"mcpServers":null}'],
+  ])('wrong-shaped %s makes plugin parts unreadable', (file, text) => {
+    plantPlugin(null);
+    put('acct-a', `plugins/cache/market-a/pkg-a/1.0.0/${file}`, text);
+    expect(partsOf()).toBe('unreadable');
+  });
+
+  it('a manifest hook event of the wrong shape is unreadable', () => {
+    for (const hooks of [{ Stop: 'wrong' }, { Stop: [null] }, { Stop: [{ hooks: null }] }]) {
+      plantPlugin(JSON.stringify({ hooks }));
+      expect(partsOf()).toBe('unreadable');
     }
   });
 
@@ -402,16 +483,27 @@ describe('ccd kit-homes: what never leaves ccd', () => {
       { name: 'm1', kind: 'git', location: 'https://host.example/o/r.git' },
       { name: 'm2', kind: 'url', location: 'https://host.example/m.json' },
       { name: 'm3', kind: 'git', location: 'https://host.example/o/r.git' },
-      { name: 'm4', kind: 'directory', location: '/srv/market-a' },
+      { name: 'm4', kind: 'directory', location: '' },
       { name: 'm5', kind: 'git', location: 'host.example:o/r.git' },
       { name: 'm6', kind: 'other', location: 'https://host.example/x' },
       { name: 'm7', kind: 'git', location: 'host.example:o/r.git' },
     ]);
   });
 
-  it('a relative directory location containing @ keeps its full path', () => {
+  it('never exposes credentials in ambiguous URL spellings', () => {
+    const urls = ['https:/u:KITCANARY9@host.example/x', ' https://u:KITCANARY9@host.example/x',
+      '\thttps://u:KITCANARY9@host.example/x', 'https:u:KITCANARY9@host.example/x',
+      'user:KITCANARY9@host.example/path', 'https:\\\\u:KITCANARY9@host.example/x',
+      'https:///u:KITCANARY9@host.example/x'];
+    put('acct-a', 'plugins/known_marketplaces.json', Object.fromEntries(urls.map((url, i) => [`m${i}`, { source: { source: 'git', url } }])));
+    const { run, line } = census();
+    expect(run.stdout).not.toContain('KITCANARY9');
+    expect(homeOf(line, 'acct-a').marketplaces.map((m) => m.location)).toEqual(urls.map(() => ''));
+  });
+
+  it('a directory marketplace retains only its name, not its relative location', () => {
     put('acct-a', 'plugins/known_marketplaces.json', { m1: { source: { source: 'directory', path: 'team@mirror/catalog' } } });
-    expect(homeOf(census().line, 'acct-a').marketplaces).toEqual([{ name: 'm1', kind: 'directory', location: 'team@mirror/catalog' }]);
+    expect(homeOf(census().line, 'acct-a').marketplaces).toEqual([{ name: 'm1', kind: 'directory', location: '' }]);
   });
 
   it('an scp-form location loses any userinfo before its @, a bare token included', () => {
@@ -461,10 +553,10 @@ describe('ccd kit-homes: the verb is read-only and takes exactly --all', () => {
     const walk = (d: string): void => {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, e.name);
-        // The harness's own contained-tool stubs (`.local/bin`) are re-planted by every contained run: not the verb's.
-        if (p === path.join(h.home, '.local')) continue;
         const st = fs.lstatSync(p);
-        out.push(`${p}\t${st.mode}\t${st.size}\t${st.mtimeMs}`);
+        // The harness rewrites exactly this poison on each run; compare its bytes and mode, not its mtime.
+        if (p === path.join(h.home, '.local', 'bin', 'gh')) out.push(`${p}\t${st.mode}\t${fs.readFileSync(p, 'base64')}`);
+        else out.push(`${p}\t${st.mode}\t${st.size}\t${st.mtimeMs}`);
         if (e.isDirectory()) walk(p);
       }
     };
@@ -472,8 +564,17 @@ describe('ccd kit-homes: the verb is read-only and takes exactly --all', () => {
     return out.sort();
   };
 
+  it('the snapshot detects writes under .local, including outside the harness bin', () => {
+    const before = snapshot(h.home);
+    const local = path.join(h.home, '.local', 'state');
+    fs.mkdirSync(local, { recursive: true });
+    fs.writeFileSync(path.join(local, 'changed'), 'x');
+    expect(snapshot(h.home)).not.toEqual(before);
+  });
+
   it('writes nothing anywhere under the fixture HOME (no file made, none changed)', () => {
     plantFullHome();
+    census(); // Plant the harness tools before measuring the verb's next run.
     const before = snapshot(h.home);
     census();
     expect(snapshot(h.home)).toEqual(before);

@@ -3,7 +3,7 @@
 //   GET  /api/kit                      the store view (packages, sources, layers) and the newest 50 events
 //   GET  /api/kit/drift                every live session's home against the kit it would get, with the census counts
 //   GET  /api/kit/seed                 the seed's preview, which writes nothing; `{ seeded: true }` once the store was seeded
-//   POST /api/kit/seed                 the seed, apply: re-reads the census and refuses `census-changed` when a count moved
+//   POST /api/kit/seed                 the seed, apply: re-reads the census and refuses `census-changed` when a count or the plan digest moved
 //   PUT  /api/kit/layers/:scope/:key   one layer's package names (role: a `FleetRole`; project: the registry's project grammar)
 //   PUT  /api/kit/sources/:name        one source's trust
 //
@@ -38,12 +38,12 @@ import { KIT_HOMES_CAP } from '../ccdargv.js';
 import type { RunCcd } from '../coord/ports.js';
 import type { FleetState } from '../fleetstate.js';
 import { refuseRoute } from '../refuse.js';
-import { rowStanding, type RowStandingFacts } from '../sessionReading.js';
+import { measuredWrapperOf, rowStanding, type RowStandingFacts } from '../sessionReading.js';
 import { decideKit, layerRefusalOf, layerWidens, seededOf, type KitStoreView } from './decideKit.js';
 import { driftHomesOf, driftOf, type DriftSession } from './driftOf.js';
 import { readHomeCensus } from './homeCensus.js';
 import { applySeed, kitEvents, kitStoreView, setLayer, setSourceTrust, type KitRead } from './kitStore.js';
-import { seedOf } from './seedOf.js';
+import { seedExpectationMatches, seedExpectationOf, seedOf } from './seedOf.js';
 
 /** How many of the newest events `GET /api/kit` answers. */
 export const KIT_EVENTS_SHOWN = 50;
@@ -57,7 +57,7 @@ export interface KitRouteDeps {
   readonly db: () => DatabaseSync | undefined;
   readonly runCcd: RunCcd;
   readonly fleetState: () => Pick<FleetState, 'ccdVerbs'> | undefined;
-  /** The fleet the watcher last broadcast, or null when none has been (`fleet-unmeasured`). */
+  /** The current measured fleet listing, or null when the latest listing failed or is not available (`fleet-unmeasured`). */
   readonly fleet: () => readonly (Pick<FleetSession, 'id' | 'wrapper' | 'project' | 'unmeasured'> & RowStandingFacts)[] | null;
   readonly profileRoles: () => KitProfileRoles | null;
   readonly now: () => number;
@@ -119,15 +119,13 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const line = await censusOf(reply);
     if (line === null) return reply;
     const fleet = deps.fleet();
-    if (fleet === null) return refuseRoute(reply, 'fleet-unmeasured', { detail: 'the fleet has not been listed yet' });
+    if (fleet === null) return refuseRoute(reply, 'fleet-unmeasured', { detail: 'no current fleet listing could be measured' });
     const lane = deps.profileRoles();
     const census = new Map<string, CensusHome>(line.homes.map((h) => [h.account, h]));
     const seeded = seededOf(view);
     const layerOf = (scope: KitLayerScope, key: string): KitLayer | null => view.layers.find((l) => l.scope === scope && l.key === key) ?? null;
     const rows = fleet.filter((s) => rowStanding(s) !== 'gone').map((s) => {
-      // A wrapper the registry could not read is `''` on the wire: it is the session's own unmeasured word, never an account.
-      const account = s.unmeasured.includes('wrapper') ? null : s.wrapper;
-      const session: DriftSession = { sessionId: s.id, account, project: s.project, role: lane?.roles.get(s.id) ?? 'unmeasured' };
+      const session: DriftSession = { sessionId: s.id, account: measuredWrapperOf(s), project: s.project, role: lane?.roles.get(s.id) ?? 'unmeasured' };
       return driftOf(session, census, (role) => decideKit({
         role, profile: FLEET_ROLES[role].launchProfile, roleLayer: layerOf('role', role), projectLayer: layerOf('project', s.project),
         flowPackages: [], store: view,
@@ -145,16 +143,17 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     if (line === null) return reply;
     const plan = seedOf(line);
     if ('kind' in plan) return refuseRoute(reply, 'no-homes-read', { detail: 'no account home could be read, so there is nothing to seed from' });
-    return { ok: true, seeded: false, plan, expect: { homesRead: plan.homesRead, homesUnread: plan.homesUnread.length } };
+    return { ok: true, seeded: false, plan, expect: seedExpectationOf(plan) };
   });
 
   app.post('/api/kit/seed', async (req, reply) => {
     const gate = deps.gate(req, reply, { cap: KIT_HOMES_CAP, stepUp: true });
     if (!gate.pass) return reply;
     const body = isRecord(req.body) ? req.body : {};
-    const expect = body['expect'];
-    if (!isRecord(expect) || !isCount(expect['homesRead']) || !isCount(expect['homesUnread'])) {
-      return refuseRoute(reply, 'bad-request', { detail: 'the body is { expect: { homesRead, homesUnread } }, two counts' });
+    const expected = body['expect'];
+    const { homesRead, homesUnread, digest } = isRecord(expected) ? expected : {};
+    if (!isCount(homesRead) || !isCount(homesUnread) || typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) {
+      return refuseRoute(reply, 'bad-request', { detail: 'expected the counts and digest from the seed preview' });
     }
     const got = viewOf(reply);
     if (got === null) return reply;
@@ -164,8 +163,9 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     if (line === null) return reply;
     const plan = seedOf(line);
     if ('kind' in plan) return refuseRoute(reply, 'no-homes-read', { detail: 'no account home could be read, so there is nothing to seed from' });
-    if (plan.homesRead !== expect['homesRead'] || plan.homesUnread.length !== expect['homesUnread']) {
-      return refuseRoute(reply, 'census-changed', { now: { homesRead: plan.homesRead, homesUnread: plan.homesUnread.length } });
+    const now = seedExpectationOf(plan);
+    if (!seedExpectationMatches({ homesRead, homesUnread, digest }, now)) {
+      return refuseRoute(reply, 'census-changed', { now: { homesRead: now.homesRead, homesUnread: now.homesUnread } });
     }
     const w = storeWrite(reply, 'seed', () => applySeed(got.db, plan, String(gate.actor), deps.now()));
     if (!w.ok) return reply;

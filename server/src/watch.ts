@@ -151,7 +151,7 @@ import {
   type DelegationObservationInterval, type DelegationRecoveryState,
 } from './coord/delegation-model.js';
 import { claimExpiry, claimLivenessProbe, type LivenessProbe } from './coord/claims.js';
-import { readSession, type RowStandingFacts } from './sessionReading.js';
+import { measuredWrapperOf, readSession, type RowStandingFacts } from './sessionReading.js';
 import { claimantMeasuredDead, measureClaimant, measureClaimantHeld } from './coord/reclaim.js';
 import { heldFor } from './coord/heldFor.js';
 import { buildDigest, digestDayFor, digestPushCopy, digestWindow, readDigestHour } from './coord/digest.js';
@@ -6454,7 +6454,7 @@ export class FleetWatcher {
           raise: (id, key, body) => this.pushOne({ kind: 'coord', sessionId: id, project: '', title: 'The Overlord is down while the builds differ', body, runId: null, recordAlways: true, dedupeKey: key }, this.activeProjects),
         },
         now: () => this.deps.time.clock.wall(),
-      }, records.map((r) => ({ id: r.id, child: r.child, route: r.route, wrapper: r.unmeasured.includes('wrapper') ? null : r.wrapper,
+      }, records.map((r) => ({ id: r.id, child: r.child, route: r.route, wrapper: measuredWrapperOf(r),
         ...(r.advisorSpawn === undefined ? {} : { advisorSpawn: r.advisorSpawn }) })));
       this.profileRolesRead = { at: this.deps.time.clock.wall(), roles: pass.roles };
     });

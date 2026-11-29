@@ -35,16 +35,19 @@ verb reads only.
   `server/test/growth-waivers/D-9191-ccd-ccd.json`.
 - The census does not decide "ccrc's own hook": the server does, against `LAUNCH_HOOK_COMMAND`'s fingerprint.
 - The drift read takes each session's role from the launch-profile lane instead of assembling role facts.
-- A home the census could not fully read never votes in the seed and never reads as "no plugins" in the drift.
-- A plugin manifest's explicitly present non-object hooks or tool-server declaration, including `null`, is unreadable.
-  If no sighting of the selected version has readable parts, the seed stores `unmeasured` and the Overlord refuses the
-  package as it would a hooked package.
+- A home the census could not measure for seed never votes. An unread home stays unmeasured for drift unless the
+  role does not load user settings. The Overlord is that exception (D-9192 in the plan); its launch profile is unchanged.
+- A present hooks or tool-server declaration of the wrong shape, including `null`, is unreadable. Any unreadable
+  sighting at the selected version makes the stored parts `unmeasured`, and the Overlord refuses the package as it
+  would a hooked package. Measured sightings at the same exact version are combined; a lower version contributes no parts.
+- The seed preview supplies both counts and a digest of the proposed rows. Apply refuses a changed plan even when the
+  counts are unchanged. Drift refuses a failed current listing rather than showing the last broadcast fleet.
 - The box-token section names all six Kit doors. The Kit census pins the method and path in both directions without
   changing any coordination-write count.
 - The fast-CI fix round adds those six routes to the auth sweep without changing the exemption map. It also preserves
   the Docs dispatcher usage sequence, reuses `RowStandingFacts`, and makes the measured runner's not-ran check explicit.
-  The redactor census counts the Kit-specific jq field projection without changing the one-site pin. The update
-  launcher's origin-only redactor cannot preserve repository paths or return SCP sources.
+  The redactor census now pins exactly one Kit-specific jq projection, up from no inline sites. The update launcher's
+  origin-only redactor cannot preserve repository paths or return SCP sources.
 
 ## For the ledger and the next waves
 
@@ -56,6 +59,6 @@ verb reads only.
 - **Wave 3 inherits:** the kit's projection into `launch-profiles.json` (and so its digest); the `ccrc` package as a real
   store row; version rolls (K10); the Overlord's hook approval (§10); and the measurements wave 0 owed (a plugin's own tool
   server).
-- Small items the final review left standing: a string-order version fallback (not semver-aware), three local
-  comparators, a malformed plugin part reported as unreadable on the wire, and no trace in the seed's event of an operator
-  row the seed kept.
+- Version selection is not semver-aware: dotted numeric releases sort above nonnumeric strings, with string order
+  for nonnumeric versions and numeric ties. A malformed plugin part is reported as unreadable on the wire; the seed
+  event does not trace operator rows the seed kept.

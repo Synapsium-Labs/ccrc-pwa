@@ -181,6 +181,11 @@ export interface RowStandingFacts {
   readonly presence?: Presence; readonly lifecycle?: SessionLifecycle | null; readonly unmeasured?: readonly IdentityField[];
 }
 
+/** A session's measured account, or null when the registry could not read its wrapper. */
+export function measuredWrapperOf(row: Pick<RowStandingFacts, 'unmeasured'> & { readonly wrapper: string }): string | null {
+  return unmeasuredFields(row).includes('wrapper') ? null : row.wrapper;
+}
+
 /** D-6908, on the wire's `presence` rather than the old `status === 'dead'`, which is every pane tmux did not call live.
  *  A row with no `presence` said nothing, and nothing said is doubt (an older row; `shared/api.ts` on `presence`).
  *

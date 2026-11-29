@@ -45602,40 +45602,41 @@ _kit_names() {   # dir dirs|mds -> _KIT_ST and _KIT_V (the sorted names of its s
 }
 
 _kit_settings() {   # file -> _KIT_ST and _KIT_V = {enabled: {key: bool}, hooks: [{event, fingerprint}]}
-  local line fp hooks=()
+  local line fp item hooks=()
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
   _kit_json "$1" '{"enabled":{},"hooks":[]}' '
     if type == "object" then {
-      enabled: ((.enabledPlugins // {}) | if type == "object" then with_entries(select(.value | type == "boolean")) else error("shape") end),
-      hooks: [ (.hooks // {}) | (if type == "object" then to_entries[] else error("shape") end) | .key as $ev
+      enabled: ((if has("enabledPlugins") then .enabledPlugins else {} end) | if type == "object" then with_entries(select(.value | type == "boolean")) else error("shape") end),
+      hooks: [ (if has("hooks") then .hooks else {} end) | (if type == "object" then to_entries[] else error("shape") end) | .key as $ev
         | (.value | if type == "array" then .[] else error("shape") end)
         | (if type == "object" and has("hooks") then (.hooks | if type == "array" then .[] else error("shape") end) else . end)
-        | (if type == "object" then (.command // "") else error("shape") end)
+        | (if type == "object" then (if has("command") then .command else "" end) else error("shape") end)
         | (if type == "string" then . else error("shape") end)
         | {event: $ev, b64: @base64} ] }
     else error("shape") end'
   [[ "$_KIT_ST" == read ]] || return 0
   # The fingerprint is the sha256 of exactly the bytes of the command value (a hook with no command is the empty string).
   while IFS= read -r line; do
-    fp=$(jq -r '.b64' <<<"$line" | base64 -d 2>/dev/null | _plat_sha256 | cut -c1-12)
-    hooks+=("$(jq -c --arg fp "$fp" '{event: .event, fingerprint: $fp}' <<<"$line")")
+    fp=$(set -o pipefail; jq -r '.b64' <<<"$line" | base64 -d 2>/dev/null | _plat_sha256 | cut -c1-12) &&
+      item=$(jq -c --arg fp "$fp" '{event: .event, fingerprint: $fp}' <<<"$line") || { _KIT_ST=unreadable; _KIT_V='{"enabled":{},"hooks":[]}'; return 0; }; hooks+=("$item")
   done < <(jq -c '.hooks[]' <<<"$_KIT_V")
-  _KIT_V=$(jq -c --argjson hooks "$(printf '%s\n' ${hooks[@]+"${hooks[@]}"} | jq -sc '.')" '{enabled: .enabled, hooks: $hooks}' <<<"$_KIT_V")
+  _KIT_V=$(jq -c --argjson hooks "$(printf '%s\n' ${hooks[@]+"${hooks[@]}"} | jq -sc '.')" '{enabled: .enabled, hooks: $hooks}' <<<"$_KIT_V") || { _KIT_ST=unreadable; _KIT_V='{"enabled":{},"hooks":[]}'; }
 }
 
-_kit_plugin_parts() {   # install-path -> the plugin's parts as one JSON value, or "unreadable" (its install path cannot be read)
-  local p="$1" sk ag mc hk
-  [[ "$p" == /* && -d "$p" && -r "$p" && -x "$p" ]] || { printf '"unreadable"'; return 0; }
+_kit_plugin_parts() {   # install-path plugins-root -> the plugin's parts, or "unreadable" when confinement or measurement fails
+  local hook_map='type == "object" and all(.[]; type == "array" and all(.[]; type == "object" and (if has("hooks") then (.hooks | type == "array" and all(.[]; type == "object")) else true end)))'
+  local p="$1" root config sk ag mc hk; [[ "$p" == /* && -d "$p" && -r "$p" && -x "$p" ]] || { printf '"unreadable"'; return 0; }
+  config=$(cd -P -- "${2%/*}" 2>/dev/null && pwd -P) && root=$(cd -P -- "$2" 2>/dev/null && pwd -P) && p=$(cd -P -- "$p" 2>/dev/null && pwd -P) && [[ "$root" == "$config"/* && "$p" == "$root"/* ]] || { printf '"unreadable"'; return 0; }
   _kit_names "$p/skills" dirs
   [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
   sk="$_KIT_V"
   _kit_names "$p/agents" mds
   [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
   ag="$_KIT_V"
-  _kit_json "$p/.mcp.json" '[]' '(if (.mcpServers | type) == "object" then .mcpServers else . end) | if type == "object" then keys else error("shape") end'
+  _kit_json "$p/.mcp.json" '[]' 'if type == "object" then (if has("mcpServers") then .mcpServers else . end) | if type == "object" then keys else error("shape") end else error("shape") end'
   [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
   mc="$_KIT_V"
-  _kit_json "$p/hooks/hooks.json" '[]' '(.hooks // {}) | if type == "object" then keys else error("shape") end'
+  _kit_json "$p/hooks/hooks.json" '[]' 'if type == "object" and has("hooks") and ((keys - ["hooks", "description"]) | length == 0) then .hooks | if ('"$hook_map"') then keys else error("shape") end else error("shape") end'
   [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
   hk="$_KIT_V"
   # The plugin's own manifest may declare hooks or MCP servers inline: an object contributes its KEYS (names only); any other value
@@ -45644,7 +45645,7 @@ _kit_plugin_parts() {   # install-path -> the plugin's parts as one JSON value, 
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
   _kit_json "$p/.claude-plugin/plugin.json" '{"hooks":[],"mcp":[],"other":false}' '
     if type == "object" then . as $o
-      | (["hooks", "mcpServers"] | map(. as $k | if ($o | has($k)) then ($o[$k] | if type == "object" then [keys, false] else [[], true] end) else [[], false] end)) as $d
+      | (["hooks", "mcpServers"] | map(. as $k | if ($o | has($k)) then ($o[$k] | if type == "object" and ($k != "hooks" or ('"$hook_map"')) then [keys, false] else [[], true] end) else [[], false] end)) as $d
       | {hooks: $d[0][0], mcp: $d[1][0], other: ($d[0][1] or $d[1][1])}
     else error("shape") end'
   [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
@@ -45655,22 +45656,22 @@ _kit_plugin_parts() {   # install-path -> the plugin's parts as one JSON value, 
 }
 
 _kit_plugins() {   # installed_plugins.json -> _KIT_ST and _KIT_V = [{key, version, parts}] (both file shapes: one object per key, or a list of installs per key)
-  local line parts items=()
+  local line parts item items=()
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
   # Several installs of one plugin (one per scope): the `user` scope entry, else the first. Only a STRING version goes out.
   _kit_json "$1" '[]' '
-    (.plugins // {}) | if type == "object" then to_entries | sort_by(.key) | map(
-      (.value | if type == "array" then ((map(select(type == "object" and .scope == "user")) | .[0]) // .[0] // {}) else . end
+    (if type != "object" then error("shape") elif has("version") and (.version | type != "number") then error("shape") elif has("plugins") then .plugins elif ((keys - ["version"]) | length) == 0 then {} else error("shape") end) | if type == "object" then to_entries | sort_by(.key) | map(select(.value != [])) | map(
+      (.value | if type == "array" then (if all(.[]; type == "object") then ((map(select(.scope == "user")) | .[0]) // .[0]) else error("shape") end) else . end
         | if type == "object" then . else error("shape") end) as $v
-      | (($v.version // "") | if type == "string" then . else error("shape") end) as $ver
-      | {key: .key, version: $ver, path: (($v.installPath // "") | tostring)})
+      | ((if $v | has("version") then $v.version else "" end) | if type == "string" then . else error("shape") end) as $ver
+      | {key: .key, version: $ver, path: ((if $v | has("installPath") then $v.installPath else "" end) | if type == "string" then . else error("shape") end)})
     else error("shape") end'
   [[ "$_KIT_ST" == read ]] || return 0
   while IFS= read -r line; do
-    parts=$(_kit_plugin_parts "$(jq -r '.path' <<<"$line")")
-    items+=("$(jq -c --argjson parts "$parts" '{key: .key, version: .version, parts: $parts}' <<<"$line")")
+    parts=$(_kit_plugin_parts "$(jq -r '.path' <<<"$line")" "${1%/*}") && [[ -n "$parts" ]] &&
+      item=$(jq -c --argjson parts "$parts" '{key: .key, version: .version, parts: $parts}' <<<"$line") || { _KIT_ST=unreadable; _KIT_V='[]'; return 0; }; items+=("$item")
   done < <(jq -c '.[]' <<<"$_KIT_V")
-  _KIT_V=$(printf '%s\n' ${items[@]+"${items[@]}"} | jq -sc '.')
+  _KIT_V=$(printf '%s\n' ${items[@]+"${items[@]}"} | jq -sc '.') || { _KIT_ST=unreadable; _KIT_V='[]'; }
 }
 
 _kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name, kind, location}], the location without userinfo, query or fragment
@@ -45678,15 +45679,14 @@ _kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name
   # inside a password is not stripped: neither git nor the WHATWG URL parser reads text after the first `/` as userinfo.
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
   _kit_json "$1" '[]' '
-    def clean: (if test("^[A-Za-z][A-Za-z0-9+.-]*://") then (index("://") as $i | .[0:$i + 3] + (.[$i + 3:] | sub("^[^/]*@"; "")))
-                else sub("^[^/]*@(?=[^/:@]+:)"; "") end) | sub("[?#].*$"; "");
+    def clean: (if test("[[:space:]\\\\]") then "" elif test("^[A-Za-z][A-Za-z0-9+.-]*://[^/]") then (index("://") as $i | .[0:$i + 3] + (.[$i + 3:] | sub("^[^/]*@"; "")))
+                elif test("^[^/:@]+@[^/:@]+:") then sub("^[^/]*@(?=[^/:@]+:)"; "") elif contains("@") then "" else . end) | sub("[?#].*$"; "");
     if type == "object" then to_entries | sort_by(.key) | map(
       (.value | if type == "object" then . else error("shape") end) as $v
-      | ($v.source | if type == "object" then . elif type == "string" then {source: "other", url: .} else {} end) as $s
-      | (($s.source // "") | tostring) as $k
-      | {name: .key, kind: (if (["github", "git", "url", "directory"] | index($k)) != null then $k else "other" end),
-         location: ((if $k == "github" then $s.repo elif $k == "directory" then $s.path else ($s.url // $s.path // $s.repo) end) // ""
-                    | if type == "string" then clean else error("shape") end)})
+      | (if $v | has("source") then $v.source | if type == "object" then . elif type == "string" then {source: "other", url: .} else error("shape") end else {} end) as $s
+      | (if $s | has("source") then $s.source | if type == "string" then . else error("shape") end else "" end) as $k
+      | (if $k == "github" then "repo" elif $k == "directory" then "path" elif $s | has("url") then "url" elif $s | has("path") then "path" else "repo" end) as $field
+      | {name: .key, kind: (if (["github", "git", "url", "directory"] | index($k)) != null then $k else "other" end), location: ((if $s | has($field) then $s[$field] else "" end) | if type == "string" then (if $k == "directory" then "" else clean end) else error("shape") end)})
     else error("shape") end'
 }
 
@@ -45712,7 +45712,7 @@ _kit_home() {   # account config-dir -> one home object (a JSON line)
   # Only the MCP server NAMES of the user config: the rest of that file (the account block, the projects) is never read.
   # The default home, `$HOME/.claude` (no config-dir override), keeps that file at `$HOME/.claude.json`, beside it.
   uc="$dir/.claude.json"; [[ "${dir%/}" == "$HOME/.claude" ]] && uc="$HOME/.claude.json"
-  _kit_json "$uc" '[]' '(.mcpServers // {}) | if type == "object" then keys else error("shape") end'; sU="$_KIT_ST"; vU="$_KIT_V"
+  _kit_json "$uc" '[]' 'if type == "object" then (if has("mcpServers") then .mcpServers else {} end) | if type == "object" then keys else error("shape") end else error("shape") end'; sU="$_KIT_ST"; vU="$_KIT_V"
   jq -nc --arg acct "$acct" --arg sS "$sS" --arg sL "$sL" --arg sP "$sP" --arg sM "$sM" --arg sK "$sK" --arg sA "$sA" --arg sU "$sU" \
     --argjson S "$vS" --argjson L "$vL" --argjson P "$vP" --argjson M "$vM" --argjson K "$vK" --argjson A "$vA" --argjson U "$vU" \
     '{account: $acct, state: "read", detail: null,
