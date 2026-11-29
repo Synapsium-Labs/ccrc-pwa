@@ -199,8 +199,8 @@ export interface CardExtras {
 /** Whether a card goes into the section: it has nothing live to draw, or, holding the open session, it was there on the
  *  last draw (`wasIn`). */
 export function noSessionsCard(g: FleetTreeGroup, extras: CardExtras, selectedId: string | null, wasIn = false): boolean {
-  const holdsSelection = selectedId !== null
-    && [g.sessions, g.released, g.archived].some((list) => list.some((s) => s.id === selectedId));
+  const open = (s: FleetSession): boolean => s.id === selectedId;
+  const holdsSelection = selectedId !== null && (g.sessions.some(open) || g.released.some(open) || g.archived.some(open));
   if (holdsSelection) return wasIn;
   if (g.sessions.length > 0 || g.rows.length > 0 || g.released.length > 0) return false;
   if (g.abroad.length > 0 || g.elsewhere.length > 0) return false;

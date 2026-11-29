@@ -90,5 +90,9 @@ unchanged, because the section's part is a segment of its own.
 Searched across the tree: pwa tests and browser files that read `.proj-card`, `.fleet-list`, the fold state or a card's
 `+`, and server tests that read the changed pwa sources as text (`fleet-health.test.ts` and
 `delegation-wave3.integration.test.ts` list `FleetCards.tsx` and `rollup.ts` among the files they scan; the growth caps
-list `fleet.css`). The contrast audit registers the section's toggle on the page ground (`pwa/design/audit.mjs`,
+list `fleet.css`). One text reader was missed before the first push: `pwa/test/archive-partial.test.ts` scans `pwa/src`
+for any read of `.archived` without a member access (the wire answer's flag has one reader, `lib/wireReaders.ts`), and
+the rule's first spelling, `[g.sessions, g.released, g.archived].some(…)`, read the Archived fold's list that way. The
+pull request's fast run caught it; the rule now reads `g.archived.some(…)`, the form that scan allows for the fold's
+list. The contrast audit registers the section's toggle on the page ground (`pwa/design/audit.mjs`,
 `INHERITED_GROUNDS`): `--ink-secondary` over `--bg-page`, the list's own ground in both skins.
