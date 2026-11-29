@@ -291,6 +291,12 @@ const ANSWER_SET = shortSet(touchedAnswerCases, [
   { id: "A22 a refused path's index and path are not checked",
     old: "  if (file === undefined || v['file'] !== file) return null;\n  if (v['pathRefused'] === true) return 'path-refused';\n",
     new: "  if (v['pathRefused'] === true) return 'path-refused';\n  if (file === undefined || v['file'] !== file) return null;\n" },
+  // The carries of review 4244 (F3, F6): a refused path at a later index and beside a cut, and the forged item that marks a
+  // path refused and carries sessions, whose answer is pinned as measured behaviour.
+  { id: 'A23 a refused path is taken at the first index only', old: "  if (v['pathRefused'] === true) return 'path-refused';\n", new: "  if (v['pathRefused'] === true && i === 0) return 'path-refused';\n" },
+  { id: 'A24 a refused path hides the budget', old: "(w === 'budget' && budget)", new: "(w === 'budget' && budget && !pathRefused)" },
+  { id: 'A25 a refused path that carries sessions is read', old: "  if (v['pathRefused'] === true) return 'path-refused';\n", new: "  if (v['pathRefused'] === true && !Array.isArray(v['sessions'])) return 'path-refused';\n" },
+  { id: 'A26 a refused path that carries sessions is refused', old: "  if (v['pathRefused'] === true) return 'path-refused';\n", new: "  if (v['pathRefused'] === true) return Array.isArray(v['sessions']) ? null : 'path-refused';\n" },
 ]);
 
 const READ_SET = shortSet(touchedReadCases, [

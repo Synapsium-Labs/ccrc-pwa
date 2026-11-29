@@ -7,9 +7,9 @@
 //   decider's run-time check inside the write (`overlord-acts-store.test.ts`).
 // - `settleActInTx` has no caller in `server/src` outside the store: the settling lane and its boot pass (act rows B) add the
 //   first, and replace that half of this pin.
-// - AT MERGE NO PRODUCTION CALLER EXISTS. The act journal (act journal A) implements the writer's port and wires its first caller
-//   (part one's note, section 6); the census holds that there is none today, and holds every caller to the rule above once
-//   there is one.
+// - AT MERGE NO PRODUCTION CALLER EXISTS. The act journal (act journal A) implements the writer's port, and the first caller
+//   waits for act journal B: no act writer gains a production caller before B's adoption is on main (act journal A's note,
+//   section 8, limit 7). The census holds that there is none today, and holds every caller to the rule above once there is one.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { ALL, rel } from './single-definition/helpers.js';
@@ -112,7 +112,7 @@ describe('every act write passes the allow its own function took from the decide
     expect(SERVER_SRC.length).toBeGreaterThan(200);
     expect(SERVER_SRC.flatMap((f) => writerProblems(rel(f), readFileSync(f, 'utf8')))).toEqual([]);
   });
-  it('at merge no production caller exists: act journal A wires the first', () => {
+  it('at merge no production caller exists: the first caller waits for act journal B', () => {
     const callers = SERVER_SRC.filter((f) => rel(f) !== STORE && NAMED.test(readFileSync(f, 'utf8'))).map(rel);
     expect(callers).toEqual([]);
   });

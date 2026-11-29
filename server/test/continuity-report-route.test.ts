@@ -352,8 +352,8 @@ describe('POST /api/sessions/:id/report: a reply is recorded in the private stor
     const { store, db } = await replyRig();
     const m = messageIn(store, false);
     expect((await report(app!, body({ answers: [m], answersCut: true }))).statusCode).toBe(200);
-    expect((await report(app!, body({ entryUuid: E2, answers: [m] }))).statusCode).toBe(200);
-    expect(linksOf(db), 'cut: off the record; the same id uncut: on the record, so the id verified').toEqual([
+    expect((await report(app!, body({ entryUuid: E2, answers: [m], opener: 'prompt' }))).statusCode).toBe(200);
+    expect(linksOf(db), 'cut: off the record; the same id uncut, in a prompt turn: on the record, so the id verified').toEqual([
       { entryUuid: ENTRY, inReplyTo: m, offRecord: 1 },
       { entryUuid: E2, inReplyTo: m, offRecord: 0 },
     ]);
@@ -381,6 +381,51 @@ describe('POST /api/sessions/:id/report: a reply is recorded in the private stor
       { entryUuid: ENTRY, inReplyTo: m, offRecord: 0 },
       { entryUuid: E2, inReplyTo: null, offRecord: 0 },
     ]);
+  });
+
+  // Chat B carries: the opener and the launching keys ride the body to the store (rules 3 and 5, shape B).
+  const E3 = '0f1e2d3c-4b5a-4968-8776-000000000003';
+  it('SHAPE A through the door: after an off-the-record reply, a notice turn naming an on-record message is off; a prompt turn is on', async () => {
+    const { store, db } = await replyRig();
+    const off = messageIn(store, true);
+    const on = messageIn(store, false);
+    expect((await report(app!, body({ answers: [off], opener: 'prompt' }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: E2, answers: [on], opener: 'other' }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: E3, answers: [on], opener: 'prompt' }))).statusCode).toBe(200);
+    expect(linksOf(db)).toEqual([
+      { entryUuid: ENTRY, inReplyTo: off, offRecord: 1 },
+      { entryUuid: E2, inReplyTo: on, offRecord: 1 },
+      { entryUuid: E3, inReplyTo: on, offRecord: 0 },
+    ]);
+  });
+
+  it('an older hook\'s body (no opener) reads as no prompt turn: after an off-the-record reply it is off though it names an on-record message (rule 5)', async () => {
+    const { store, db } = await replyRig();
+    const off = messageIn(store, true);
+    const on = messageIn(store, false);
+    expect((await report(app!, body({ answers: [off] }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: E2, answers: [on] }))).statusCode).toBe(200);
+    expect(linksOf(db)[1]).toEqual({ entryUuid: E2, inReplyTo: on, offRecord: 1 });
+  });
+
+  it('SHAPE B through the door: a prompt turn carrying the off-the-record reply\'s launching key is off; carrying the on one, on', async () => {
+    const { store, db } = await replyRig();
+    const off = messageIn(store, true);
+    const on = messageIn(store, false);
+    expect((await report(app!, body({ answers: [off], opener: 'prompt' }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: E2, answers: [on], opener: 'prompt' }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: E3, answers: [on], opener: 'prompt', carries: [ENTRY] }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: '0f1e2d3c-4b5a-4968-8776-000000000004', answers: [on], opener: 'prompt', carries: [E2] }))).statusCode).toBe(200);
+    expect(linksOf(db).map((r) => r['offRecord'])).toEqual([1, 0, 1, 0]);
+  });
+
+  it('a lost reply through the door: after a body the hook dropped (droppedBefore 1), a typed command\'s turn is off; with none counted (the field absent), on (review 4320 F1)', async () => {
+    const { store, db } = await replyRig();
+    const on = messageIn(store, false);
+    expect((await report(app!, body({ answers: [on], opener: 'prompt' }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: E2, opener: 'other' }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: E3, opener: 'other', droppedBefore: 1 }))).statusCode).toBe(200);
+    expect(linksOf(db).map((r) => r['offRecord'])).toEqual([0, 0, 1]);
   });
 
   it('a response row that cannot be written still answers 200: the record holds, and the log names no text', async () => {

@@ -18,10 +18,11 @@
 // apply spends it last, after the row is inserted (`applyWrite`'s note says what each refusal leaves).
 //
 // NO PRODUCTION CALLER YET (the coordinator's item 3). `ActJournalPort` is declared here by its consumer and implemented by the
-// act journal (act journal A), which wires the writer. Until then the writers have no caller outside this file and the tests,
-// and the tests bind the port to a double. `overlord-act-writers.test.ts` holds that every call of `writeActInTx` in
-// `server/src` passes an allow its own function took from the decider's W2 door. The count reader IS wired: gate step 10 reads
-// it (`overlordCeilingWiring.ts`).
+// act journal (act journal A); the first caller waits for act journal B, whose adoption must be on main before any act writer
+// gains a production caller (act journal A's note, section 8, limit 7). Until then the writers have no caller outside this file
+// and the tests, and the tests bind the port to a double. `overlord-act-writers.test.ts` holds that every call of
+// `writeActInTx` in `server/src` passes an allow its own function took from the decider's W2 door. The count reader IS wired:
+// gate step 10 reads it (`overlordCeilingWiring.ts`).
 //
 // NO OPERATOR WORDS. The row keeps ids, kinds and states, and the Overlord's own `summary` and `why`, masked by the egress
 // profile and cut whole. The journal's records carry ids, kinds and states only.

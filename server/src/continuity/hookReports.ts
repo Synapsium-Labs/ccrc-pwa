@@ -10,7 +10,7 @@ import {
   AGENT_TYPE_MAX, DOOR_TOOL_NAME_RE, DOOR_TOOL_PREFIX, REPORT_MODEL_MAX, WITNESS_KEY_SHAPE, isAgentId, isHookReportKind,
   isModelSwitchHow, READER_STALE_MS, WITNESS_WINDOW_MS, type HookReport, type ModelSwitchHow,
 } from '../../../shared/continuity-reports.js';
-import { REPLY_ANSWERS_MAX, REPLY_REPORT_MAX_BYTES } from '../../../shared/operatorMessages.js';
+import { REPLY_ANSWERS_MAX, REPLY_CARRIES_MAX, REPLY_REPORT_MAX_BYTES } from '../../../shared/operatorMessages.js';
 import { utf8Bytes } from '../../../shared/utf8.js';
 import type { WitnessVerdict } from '../coord/overlordGate.js';
 
@@ -95,7 +95,18 @@ export function hookReportOf(body: Record<string, unknown>): HookReportVerdict {
       if (!Array.isArray(answers) || answers.length > REPLY_ANSWERS_MAX || !answers.every(isPos)) return no('answers');
       const answersCut = opt(body['answersCut'], (x): x is boolean => typeof x === 'boolean');
       if (answersCut === undefined) return no('answersCut');
-      return { ok: true, report: { kind, entryUuid, turnAt, text, truncated, droppedBefore, answers: answers as number[], answersCut: answersCut === true, at } };
+      // What opened the turn (chat B carries, rule 1), read here and nowhere else: only the word `prompt` is a prompt. An absent field
+      // (an older hook) or any other word reads `other`, never a refusal, because the hook drops a refused body for good and a lost
+      // reply is worse than one taken off the record (rule 5).
+      const opener = body['opener'] === 'prompt' ? 'prompt' : 'other';
+      // The launching turns' keys (shape B): optional (an older hook carries none), else at most REPLY_CARRIES_MAX entry keys. Given
+      // a doubt, no key list is read at all (ruling 2161): the reply is off the record whatever the keys say, and keys beside a doubt
+      // (an older hook's truncated list) are dropped, never refused, because a refused body is a lost reply.
+      const carries = answersCut === true ? []
+        : opt(body['carries'], (x): x is string[] => Array.isArray(x) && x.length <= REPLY_CARRIES_MAX && x.every(isEntryUuid));
+      if (carries === undefined) return no('carries');
+      return { ok: true, report: { kind, entryUuid, turnAt, text, truncated, droppedBefore, answers: answers as number[], answersCut: answersCut === true,
+        opener, carries: carries ?? [], at } };
     }
   }
 }

@@ -16,7 +16,7 @@ Measured on `main` at `ec0c856580`; the coordinator answered the status mail (ye
 | The plan says | `main` holds | What this part did |
 |---|---|---|
 | `actByOpKey` answers the hit with its door and call hash | It answers the act's projection only | A reader beside it, `actOpKeyHit`, by packet to part three's worker (yes) |
-| The witness checks table gains the consuming key in part one's migration | No key column (an always-NULL `witnessKey` only) | One migration, entry 140 on this tree (139 before the second merge): `continuity_witness_checks.opKey` (§6) |
+| The witness checks table gains the consuming key in part one's migration | No key column (an always-NULL `witnessKey` only) | One migration, entry 141 on this tree (139 before the second merge, 140 before the landing merge): `continuity_witness_checks.opKey` (§6) |
 | A malformed header refuses `bad-request` before the gate | No stage refuses a header before the gate | An arm of the pure key verdict, at step 7k (the coordinator's default) |
 | "A read is no-act" | Some fenced reads are catalogue acts of kind `read` with `write` set | One derived rule (§3), no hand list |
 | A first call "refused at steps 8 to 11", then retried, meets a used witness | The runner spends the witness only after every step passes and the counter advances; a refusal at 8, 9 or 10 records no witness | The arm is built for the sequences that do reach it (§4), departure `retried-witness-arises-after-the-spend` |
@@ -102,19 +102,23 @@ Since fix round 2 the own-key spend is decided before any other witness of the k
 
 ## 6. The migration's slot
 
-Entry 140 on this tree. Main at `ec0c856580` and at `4566d9819c` held 138; #3709 (the box frames alarm) then landed its own entry
-139, so main at `a67a0f3ab7` holds 139 and this entry moved to 140 in the second merge below, with every pin and both undo lists:
-`coord-db` twice (the version and the length to 140, the entry named as `MIGRATIONS[139]`), the run-close undo comment (undo 140
-and 139, replay 54 through 140), and the limit samples undo list (fourteen undone, fifteen replayed, its figure to
-`COORD_SCHEMA_VERSION - 15`, the `opKey` drop kept). **The number may change once more at landing:** the act journal and the W2
-follow-up (#3768) are moving to 140 on their own trees too, and whoever lands later renumbers on the coordinator's word.
+Entry 141 on this tree. Main at `ec0c856580` and at `4566d9819c` held 138; #3709 (the box frames alarm) then landed its own entry
+139, so main at `a67a0f3ab7` held 139 and this entry moved to 140 in the second merge below. The act journal (#3700) then landed
+its entry 140, so main at `64fdbe6e92` holds 140 and this entry moved to 141 in the landing merge, with every pin and both undo
+lists: `coord-db` twice (the version and the length to 141, the entry named as `MIGRATIONS[140]`), the run-close undo comment
+(undo 141, 140 and 139, replay 54 through 141), and the limit samples undo list (fifteen undone, sixteen replayed, its figure to
+`COORD_SCHEMA_VERSION - 16`, the `opKey` drop and the act journal's two drops kept). **The number may change once more:** the
+list is positional (`COORD_SCHEMA_VERSION` is `MIGRATIONS.length`), and the W2 follow-up (#3768) builds on 141 too, so if it
+lands first this entry moves to 142 in one more small merge, on the coordinator's word.
 
 **The merges.** The probe before the first push conflicted in one file, the floors list's import and spread
 (`server/test/sim/mutation-floors.test.ts`), where main had added the relay sets beside this change's operation key sets. On the
 coordinator's go, one `git merge` of main at `4566d9819c` kept both sides' lines and dropped nothing. Before the push, on the
 coordinator's second word, one more `git merge` of main at `a67a0f3ab7` took #3709's migration 139: the schema's list and the three
-pin files conflicted on the same slot, resolved by keeping 139 as main's and adding this entry as 140. Every count below is
-re-derived on the twice-merged tree.
+pin files conflicted on the same slot, resolved by keeping 139 as main's and adding this entry as 140. A third merge, of main at
+`b7380fcb70`, was clean (§11). The landing merge, of main at `64fdbe6e92` on the coordinator's landing GO, conflicted in the same
+four files on slot 140, resolved by keeping 140 as main's (the act journal's two tables, its undo drops kept in both lists) and
+adding this entry as 141. Every count below is re-derived on the merged tree.
 
 ## 7. Counts, before and after
 
@@ -124,12 +128,12 @@ re-derived on the twice-merged tree.
 | Header constants in `shared/continuity-door.ts`, held equal to the client's by `door-tools-argv.test.ts` | 4 | 5 |
 | The door program's digest pin (`__CCD_DOOR_SHA256`) | `stamp-at-install` | unchanged: rendered at install by `ccd/ccd-entry-install.py` from the installed bytes (`REDACT_PINS`), so no committed digest moves |
 | Shell lint findings of `ccd/ccrc-api` (`-S warning`, the ratchet's arguments), baseline 0 | 0 | 0 |
-| Mutation floors (`mutation-floors.json`, packet, yes) | 461 keys at `ec0c856580`; 471 at `4566d9819c` (the relay sets) | 466 before the merge; 476 on the merged tree, all five new at 1; no floor lowered |
-| Coordination database migrations | 138 at `ec0c856580`; 139 at `a67a0f3ab7` | 140 |
+| Mutation floors (`mutation-floors.json`, packet, yes) | 461 keys at `ec0c856580`; 494 at `64fdbe6e92` | 499 on the merged tree: main's 494 and this change's five, all five at 1; no floor lowered |
+| Coordination database migrations | 138 at `ec0c856580`; 140 at `64fdbe6e92` | 141 |
 | Spec Table 11.6 rows (new: `op-key-reused` and `act-key-taken`; `bad-request` existed already and gains no row) | 98 | 100 |
 | The refusal table's W2 group (the same two words) | 12 words | 14 |
 | The gate's words (`GateWord`: `op-key-reused` and `bad-request` join it) | 15 | 17 |
-| Growth against the merge base `a67a0f3ab7`: `schema.ts` +18 −0 (3 of code), `server.ts` +3 −1 (2 of code), `store.ts` and `shared/api.ts` 0 | | `growth-check.test.ts` green |
+| Growth against the merge base `64fdbe6e92`: `schema.ts` +18 −0 (3 of code), `server.ts` +3 −1 (2 of code), `store.ts` and `shared/api.ts` 0 | | `growth-check.test.ts` green |
 
 ## 8. Mutation rows
 
@@ -266,3 +270,8 @@ under the same key also reads retried": under the mutant the retry reads `used` 
   built its allow by hand. On the coordinator's word, a third `git merge` of main at `b7380fcb70` (clean; main still ends at
   migration 139, so this entry stays 140), then the fixture mints a fresh allow per write through the act cases' `allowFor`, as
   the act store suite does; its racing test door uses the same fixture. No assertion changed.
+- Landing merge (review 4352 accepted the PR; the coordinator's landing GO after #3700 merged): one `git merge` of main at
+  `64fdbe6e92`. It conflicted on slot 140 in the schema, `coord-db` and both undo lists, and this entry moved to 141 (§6); the
+  GO named 142, for the W2 follow-up (#3768) ahead in the line, but the list is positional and #3768 had not landed, so 141 is
+  the only slot this tree can hold, put to the coordinator before the push. The note's floor count and growth base, stale since
+  the earlier merges (review 4352, F1), are re-derived on the merged tree.
