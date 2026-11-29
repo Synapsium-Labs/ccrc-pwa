@@ -30,8 +30,9 @@ describe('acknowledgeVerdict: settle, already or absent', () => {
 });
 describe('inboxWakeVerdict: the holds in their order, then the rows with no nudge of their own', () => {
   for (const [name, run] of Object.entries(inboxWakeVerdictCases(inbox))) it(name, run);
-  // W2 act catalogue A adds the fifteenth, `act-ceiling` (gate step 10's ceiling half).
-  it('the gate words the cases walk are the gate\'s own fifteen', () => { expect(GATE_WORD_LIST).toHaveLength(15); });
+  // W2 act catalogue A adds the fifteenth, `act-ceiling` (gate step 10's ceiling half); W2 act rows A part two the sixteenth and
+  // seventeenth, `op-key-reused` and `bad-request` (gate step 7k, the operation key).
+  it('the gate words the cases walk are the gate\'s own seventeen', () => { expect(GATE_WORD_LIST).toHaveLength(17); });
 });
 
 describe('isOverlordInboxKebab: the words this piece spells, and no others', () => {

@@ -5,6 +5,10 @@
 //   const g = await gate(req, reply, '<row key>', { … });
 //   if (g.kind === 'refused') return reply;
 //
+// A door that looks its operation key up (W2 act rows A part two, `overlordOpKey.ts#opKeyLooked`, the derived no-act rule) can
+// also meet a replay, which the runner answers itself, so its stop must be `if (g.kind === 'refused' || g.kind === 'replay')
+// return reply;`; any door may use that form.
+//
 // The card door's recording page asks a second row, `card-record`, before anything is written (before its `insertSnapshot` and
 // its `insertCardRead` calls), and stops on `refused` the same way (review 2803 F3, N7). A new Overlord door that forgets the
 // call, names another row, goes on after a refusal or reads the store first turns this red.
@@ -25,7 +29,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ts } from './scan/parse.js';
-import { OVERLORD_DOORS } from '../src/coord/overlordDoors.js';
+import { OVERLORD_DOORS, doorRow, type OverlordDoorRow } from '../src/coord/overlordDoors.js';
+import { opKeyLooked } from '../src/coord/overlordOpKey.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CONTINUITY = 'server/src/continuity/routes.ts';
@@ -109,9 +114,18 @@ export function overlordRowsOf(file: string): Map<string, string[]> {
   return by;
 }
 
+/** `<name>.kind === '<word>'`. */
+const isKindIs = (e: ts.Expression, name: string, word: string): boolean => ts.isBinaryExpression(e)
+  && e.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken && ts.isPropertyAccessExpression(e.left)
+  && ts.isIdentifier(e.left.expression) && e.left.expression.text === name && e.left.name.text === 'kind'
+  && ts.isStringLiteralLike(e.right) && e.right.text === word;
+
 /** Whether the statement after a gate call's `const <name> = await gate(…)` declaration is `if (<name>.kind === 'refused')` whose
- *  branch ends in a `return`. With `top` set the declaration must be a top-level statement of that block. */
-function stopViolations(call: ts.CallExpression, label: string, top: ts.Block | null): string[] {
+ *  branch ends in a `return`, or `if (<name>.kind === 'refused' || <name>.kind === 'replay')` (W2 act rows A part two: the runner
+ *  answers a replay itself too). With `top` set the declaration must be a top-level statement of that block. With `actDoor` set (a
+ *  door that looks its operation key up, `overlordOpKey.ts#opKeyLooked`) the condition must be the second form: such a door can
+ *  meet a replay, and going on would answer twice. */
+function stopViolations(call: ts.CallExpression, label: string, top: ts.Block | null, actDoor = false): string[] {
   const aw = call.parent;
   const decl = aw !== undefined && ts.isAwaitExpression(aw) ? aw.parent : undefined;
   const stmt = decl !== undefined && ts.isVariableDeclaration(decl) ? decl.parent?.parent : undefined;
@@ -124,10 +138,11 @@ function stopViolations(call: ts.CallExpression, label: string, top: ts.Block | 
   const next = block.statements[at + 1];
   const name = decl.name.text;
   const cond = next !== undefined && ts.isIfStatement(next) ? next.expression : undefined;
-  const stops = cond !== undefined && ts.isBinaryExpression(cond) && cond.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken
-    && ts.isPropertyAccessExpression(cond.left) && ts.isIdentifier(cond.left.expression) && cond.left.expression.text === name && cond.left.name.text === 'kind'
-    && ts.isStringLiteralLike(cond.right) && cond.right.text === 'refused';
+  const withReplay = cond !== undefined && ts.isBinaryExpression(cond) && cond.operatorToken.kind === ts.SyntaxKind.BarBarToken
+    && isKindIs(cond.left, name, 'refused') && isKindIs(cond.right, name, 'replay');
+  const stops = cond !== undefined && (isKindIs(cond, name, 'refused') || withReplay);
   if (!stops) return [`${label}: the statement after the gate( declaration is not \`if (${name}.kind === 'refused') …\``];
+  if (actDoor && !withReplay) return [`${label}: an act door's stop is not \`if (${name}.kind === 'refused' || ${name}.kind === 'replay') …\``];
   const then = (next as ts.IfStatement).thenStatement;
   const last = ts.isBlock(then) ? then.statements[then.statements.length - 1] : then;
   return last === undefined || !ts.isReturnStatement(last) ? [`${label}: the 'refused' branch does not return`] : [];
@@ -164,7 +179,7 @@ export function violationsOfRegistration(r: Reg | undefined, keys: readonly stri
   const first = gates[0]!;
   if (keyOf(first) !== own) bad.push(`${own}: the first gate( call does not name its own row (it names ${JSON.stringify(keyOf(first))})`);
   // The first call is a top-level `const g = await gate(...)` and the next statement stops on `refused`.
-  bad.push(...stopViolations(first, own, body));
+  bad.push(...stopViolations(first, own, body, opKeyLooked(doorRow(own) as OverlordDoorRow)));
   // Before the first `coord` or `deps.coord` use (an identifier named coord, a property access included).
   let firstCoord = Number.POSITIVE_INFINITY;
   walk(body, (n) => { if (ts.isIdentifier(n) && n.text === 'coord') firstCoord = Math.min(firstCoord, n.getStart()); });
@@ -313,7 +328,7 @@ describe('every overlord door asks the one gate, with its own row, before the st
 
 describe('CONTROL: the census goes red on each way to break the form (edited in memory, re-scanned)', () => {
   it('a handler that skips the gate call (the handover door)', () => {
-    const t = mutate(CONTINUITY_TEXT, /const g = await gate\(req, reply, 'handover'[^\n]*\n\s*if \(g\.kind === 'refused'\) return reply;\n/, '');
+    const t = mutate(CONTINUITY_TEXT, /const g = await gate\(req, reply, 'handover'[^\n]*\n\s*if \(g\.kind === 'refused' \|\| g\.kind === 'replay'\) return reply;\n/, '');
     expect(violationsOf(t, CONTINUITY).join('\n')).toMatch(/handover: the handler never calls gate\(/);
   });
 
@@ -325,8 +340,13 @@ describe('CONTROL: the census goes red on each way to break the form (edited in 
   });
 
   it('a handler that goes on after refused (the probe answer door has no return)', () => {
-    const t = mutate(CONTINUITY_TEXT, /(await gate\(req, reply, 'probe-answer'[^\n]*\n\s*)if \(g\.kind === 'refused'\) return reply;/, "$1if (g.kind === 'refused') void 0;");
+    const t = mutate(CONTINUITY_TEXT, /(await gate\(req, reply, 'probe-answer'[^\n]*\n\s*)if \(g\.kind === 'refused' \|\| g\.kind === 'replay'\) return reply;/, "$1if (g.kind === 'refused' || g.kind === 'replay') void 0;");
     expect(violationsOf(t, CONTINUITY).join('\n')).toMatch(/probe-answer: the 'refused' branch does not return/);
+  });
+
+  it('an act door that stops on refused alone, and would answer a replay twice (W2 act rows A part two: the notes write door)', () => {
+    const t = mutate(CONTINUITY_TEXT, /(await gate\(req, reply, 'notes-write'[^\n]*\n\s*)if \(g\.kind === 'refused' \|\| g\.kind === 'replay'\) return reply;/, "$1if (g.kind === 'refused') return reply;");
+    expect(violationsOf(t, CONTINUITY).join('\n')).toMatch(/notes-write: an act door's stop is not `if \(g\.kind === 'refused' \|\| g\.kind === 'replay'\) …`/);
   });
 
   it('a handler whose refused branch is a block that does not return', () => {

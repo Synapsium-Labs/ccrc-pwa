@@ -92,7 +92,8 @@ describe('the store: three states per group, default shadow', () => {
     const file = path.join(mkTmp('ccrc-runclose-migrate-'), 'coord.db');
     const fresh = openCoordDb(file);
     fresh.prepare("UPDATE run_close_settings SET neverStarted = 'on', claimantCrashed = 'off', updatedAt = 9").run();
-    // Back to version 53: undo migrations 141 (kit_packages, kit_sources, kit_layers and kit_events, Kit W1 A5),
+    // Back to version 53: undo migrations 142 (kit_packages, kit_sources, kit_layers and kit_events, Kit W1 A5),
+    // 141 (continuity_witness_checks.opKey, Overlord W2 act rows A, gone with continuity_witness_checks below),
     // 140 (overlord_act_journal_head and overlord_act_heads, the Overlord act journal, W2),
     // 139 (claude_build_frames.shape, the box frames alarm, Desktop polish wave 198,
     // gone with claude_build_frames below), 138 (runs.requestId, mail.requestId, programme_modifications.requestId and
@@ -118,10 +119,10 @@ describe('the store: three states per group, default shadow', () => {
     // D-8395), 61 (nodes.reportedSweep, D-8386), 60 (claude_builds, D-8289), 59 (the plan model, D-8181), 58 (practice_cases,
     // Overlord W1a), 57 (testbox_events, D-8166), 56 (lane_arm_settings, D-8274) and 55 (coordinator_calls, D-8126) as well
     // as 54 (100, the replay quiz run's state and counts, goes with continuity_quiz_runs), so the reopen replays
-    // 54 through 141, including the unseeded Docs settings singleton (131, X2 P4.3), the readiness word's two tables (132),
+    // 54 through 142, including the unseeded Docs settings singleton (131, X2 P4.3), the readiness word's two tables (132),
     // the account holds (133), the box frames table (134), the request record's three tables (135), the act rows (136),
     // the label queue's two tables (137), the request ids (138), the frames' shape column (139), the act journal's two
-    // tables (140) and the kit store's four tables (141).
+    // tables (140), the witness checks' operation key (141), and the kit store's four tables (142).
     fresh.exec('DROP TABLE kit_events; DROP TABLE kit_layers; DROP TABLE kit_sources; DROP TABLE kit_packages;');
     fresh.exec('DROP TABLE overlord_act_heads; DROP TABLE overlord_act_journal_head;');
     fresh.exec('DROP INDEX runs_request; ALTER TABLE runs DROP COLUMN requestId; ALTER TABLE mail DROP COLUMN requestId; ALTER TABLE programme_modifications DROP COLUMN requestId;');

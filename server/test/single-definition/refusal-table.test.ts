@@ -186,6 +186,8 @@ const W2_GROUP: Readonly<Record<string, number>> = {
   'act-ceiling': 429, 'dependency-cycle': 409, 'egress-refused': 403, 'goal-conflict-open': 409, 'identity-too-weak': 403,
   'operator-has-it': 409, 'operator-only': 403, 'policy-refused': 403, 'relay-carries-method': 400, 'request-not-yours': 403,
   'said-not-operator': 409, 'server-not-isolated': 409,
+  // The operation key's two words (act rows A, part two; the plan's §5 and the coordinator's ruling on review 2275, F8).
+  'op-key-reused': 409, 'act-key-taken': 409,
 };
 
 const data = (): Data => JSON.parse(readFileSync(path.join(ccrcRoot, DATA), 'utf8')) as Data;

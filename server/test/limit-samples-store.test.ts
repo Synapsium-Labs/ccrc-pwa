@@ -72,13 +72,14 @@ describe('the migration (the plan\'s F15)', () => {
     const first = openCoordDb(file);
     first.exec("CREATE TABLE kept_fixture (x TEXT); INSERT INTO kept_fixture VALUES ('kept')");
     first.exec('DROP TABLE limit_samples');
-    // Undo the fifteen later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
+    // Undo the sixteen later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
     // paste delivery (130), Docs settings (131), the readiness word's two tables (132), the account holds (133), box
     // frames (134), the request record's three tables (135), the act rows (136), the label queue (137), the request
     // ids' three columns and index (138), the frames' shape column (139, gone with the box frames table), the act
-    // journal's two tables (140) and the kit store's four tables (141). The reopen replays all sixteen from the version
-    // before limit samples.
+    // journal's two tables (140), the witness checks' operation key (141), and the kit store's four tables (142).
+    // The reopen replays all seventeen from the version before limit samples.
     first.exec('DROP TABLE kit_events; DROP TABLE kit_layers; DROP TABLE kit_sources; DROP TABLE kit_packages;');
+    first.exec('ALTER TABLE continuity_witness_checks DROP COLUMN opKey;');
     first.exec('DROP TABLE overlord_act_heads; DROP TABLE overlord_act_journal_head;');
     first.exec('DROP INDEX runs_request; ALTER TABLE runs DROP COLUMN requestId; ALTER TABLE mail DROP COLUMN requestId; ALTER TABLE programme_modifications DROP COLUMN requestId;');
     first.exec('DROP TABLE decision_labels; DROP TABLE label_cards;');
@@ -95,7 +96,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 16);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 17);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);

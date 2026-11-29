@@ -20,11 +20,19 @@
 //
 // ONE CALL AT A TIME (ruled, F7): every call, the claim and the delta's refresh included, runs through one promise chain, so at
 // most one claim is in flight and writes reach the server in counter order. The counter rises by one before each fenced send and
-// is never reused, even after a send that got no answer.
+// is never reused, even after a send that got no answer: it rises again before the one retry of a write (below).
 //
-// Node built-ins only: `node:child_process`, `node:crypto`, `node:fs`, `node:path` and `node:url` (`node:crypto` is B1's witness key).
+// THE OPERATION KEY (Overlord W2, act rows A). It is the transport's dedupe for ONE write tool call: 16 random bytes as 32
+// lowercase hex, minted per write call (a row of class `operate`; a `view` row is a read and gets none), handed to that call's
+// child only, in its environment as `CCRC_OP_KEY` (the client puts it on curl's stdin as a header), and never to any other child.
+// When that child exits 3 (the client's `transport` exit: no response arrived), the call is sent ONCE more after one second with
+// the SAME operation key and the SAME witness key, and a NEW counter when it is fenced and a key is held. A response of any
+// status is final and never retried, and so is a read. The key is never logged and never in a tool result.
+//
+// Node built-ins only: `node:child_process`, `node:crypto`, `node:fs`, `node:path` and `node:url` (`node:crypto` is B1's witness
+// key digest and the operation key's random mint).
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -285,6 +293,13 @@ function namesAttribution(v) {
   return Object.keys(v).some((k) => ATTRIBUTION_FIELDS.includes(k) || namesAttribution(v[k]));
 }
 
+/** The one retry's wait: one second (a write whose child exited 3). */
+export const WRITE_RETRY_MS = 1_000;
+/** The client's `transport` exit: no response arrived. */
+const EXIT_TRANSPORT = 3;
+const mintOpKeyDefault = () => randomBytes(16).toString('hex');
+const sleepDefault = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /** One child of the client: its stdout, its exit code (`null` for a signal or a spawn failure) and nothing else. */
 function runClient(api, argv, env, stdin) {
   return new Promise((resolve) => {
@@ -317,9 +332,10 @@ export function witnessKeyOf(name, input, env = process.env) {
 
 /** The door: its state and its one chain. `opts`: `api` (the client's path), `self` (this session's id), `nonce`, `dir` (the
  *  delta cache's directory, or none), `env` (the children's base environment, the nonce already gone), `now` and `log`
- *  (a fixed line to stderr; never a value this process holds). */
+ *  (a fixed line to stderr; never a value this process holds), `mintOpKey` (a function returning one operation key; a test's) and
+ *  `sleep` (the one retry's wait, `(ms) => Promise`; a test's). */
 export function createDoor(opts) {
-  const { api, self, dir, env, now = () => Date.now(), log = () => {} } = opts;
+  const { api, self, dir, env, now = () => Date.now(), log = () => {}, mintOpKey = mintOpKeyDefault, sleep = sleepDefault } = opts;
   const st = { nonce: HEX64.test(opts.nonce ?? '') ? opts.nonce : null, key: null, generation: null, counter: 0,
     nextClaimAt: 0, backoff: CLAIM_RETRY_MIN_MS, who: null, refused: false, nextWhoAt: 0, whoBackoff: CLAIM_RETRY_MIN_MS,
     refreshQueued: false };
@@ -329,7 +345,7 @@ export function createDoor(opts) {
   /** A child's environment: the base with no nonce and no fence variable, then only the fence this call carries. */
   const childEnv = (extra) => {
     const e = { ...env };
-    delete e.CCRC_DOOR_NONCE; delete e.CCRC_ACT_KEY; delete e.CCRC_ACT_GENERATION; delete e.CCRC_ACT_COUNTER; delete e.CCRC_WITNESS_KEY;
+    delete e.CCRC_DOOR_NONCE; delete e.CCRC_ACT_KEY; delete e.CCRC_ACT_GENERATION; delete e.CCRC_ACT_COUNTER; delete e.CCRC_WITNESS_KEY; delete e.CCRC_OP_KEY;
     return { ...e, ...extra };
   };
 
@@ -430,7 +446,16 @@ export function createDoor(opts) {
           extra = { ...extra, CCRC_ACT_KEY: st.key, CCRC_ACT_GENERATION: String(st.generation), CCRC_ACT_COUNTER: String(st.counter) };
         }
       }
-      const r = await runClient(api, argv, childEnv(extra), body);
+      const write = row.class === 'operate';
+      if (write) extra = { ...extra, CCRC_OP_KEY: mintOpKey() };   // one key for this call, resent unchanged on the one retry
+      let r = await runClient(api, argv, childEnv(extra), body);
+      if (write && r.code === EXIT_TRANSPORT) {
+        // No response arrived: send once more, same operation key and witness key, a new counter (never reused). Any answer is final.
+        log('door: no answer from the client; the write is sent once more with the same operation key');
+        await sleep(WRITE_RETRY_MS);
+        if (extra.CCRC_ACT_KEY !== undefined) { st.counter += 1; extra = { ...extra, CCRC_ACT_COUNTER: String(st.counter) }; }
+        r = await runClient(api, argv, childEnv(extra), body);
+      }
       const j = parseJson(r.stdout);
       const isError = r.code !== 0 || (j !== undefined && j !== null && typeof j === 'object' && j.ok === false);
       return { text: r.stdout, isError };

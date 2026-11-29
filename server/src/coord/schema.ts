@@ -4944,13 +4944,31 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 141: user_version 140 -> 141 ──────────────────────────────────────────
+  // The operation key a witness check was made under (Overlord W2, act rows A part two; plan
+  // `docs/superpowers/plans/2026-11-16-overlord-w2/w2-act-rows.md` question 4, Task A5): `continuity_witness_checks.opKey`, the
+  // call's `x-ccrc-op-key` when it carried a well-formed one, so a used witness spent under the call's own key reads `retried`
+  // and the latch does not count the first. ONE writer, `hookReportStore.ts#recordWitnessCheck`, in the insert it already makes.
+  // NULL = a check made with no key, which is every row written before this entry and every row an older server writes.
+  //
+  // ONE NULLABLE COLUMN ON AN EXISTING TABLE, nothing else (entry 65's shape): an older build opening a file at this entry's
+  // version takes rule 3 (it warns, reads as-is and migrates nothing); its INSERT names its columns and never this one. The slot
+  // is the next free one by position on `main` at 64fdbe6e92 (139 and 140 were taken first, by the box frames alarm and the act
+  // journal); the W2 follow-up (#3768) builds on 141 too, so whoever lands later renumbers on the coordinator's word.
+  // RE-MEASURE the slot before merge (it must print 140 before this entry):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE continuity_witness_checks ADD COLUMN opKey TEXT;
+  `,
+
+  // ── 142: user_version 141 -> 142 ──────────────────────────────────────────
   // The kit store (Kit W1 Task A5; plan docs/superpowers/plans/2026-11-29-kit-w1-store.md): four new tables, the packages and
   // marketplace sources a session's kit is composed from, the role and project layers that name packages, and the event record
   // of every write. ONE writer of all four, `kit/kitStore.ts` (`applySeed`, `setLayer`, `setSourceTrust`); `parts` and a
   // layer's `packages` are JSON, a source's `trusted` is 0 or 1, and `origin` says whether the seed or the operator wrote a row.
   // FOUR NEW TABLES only: an older build opening a file at this entry's version takes rule 3, never names them, and boots. The
-  // slot is the first free one by position on `main` at this branch's last merge of it (origin/main held 140 entries when the
-  // slot was measured). RE-MEASURE the slot before merge (it must print 140 before this entry is counted):
+  // slot is the first free one by position on `main` at this branch's last merge of it (origin/main held 141 entries when the
+  // slot was measured). RE-MEASURE the slot before merge (it must print 141 before this entry is counted):
   //     git fetch origin main
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `

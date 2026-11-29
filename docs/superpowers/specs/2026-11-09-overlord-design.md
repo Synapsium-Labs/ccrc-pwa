@@ -7671,8 +7671,11 @@ one fixed order, so the first refusal is the same on every door.
   4. the `off` rung (`overlord-off`), and at an answer door `mail-disabled`;
   5. `stale-designation`, at a write door;
   6. `launch-profile-unmet`;
-  7. `stale-generation`, at a write door. Right after it, step 7a, a write must also have a matching call reported by the
-     hook (`unwitnessed`);
+  7. `stale-generation`, at a write door. Right after it, step 7k, a write door whose act writes an act row looks up the
+     call's operation key (§10.1): a key the live generation already used for the same door, path parameters and body
+     answers that act again, a key used for another call is refused `op-key-reused`, a malformed one `bad-request` and
+     an unreadable lookup `unmeasured`. Then step 7a, a write must also have a matching call reported by the hook
+     (`unwitnessed`);
   8. `card-unread`;
   9. the generation in `draining`, `checkpointed`, `clearing`, `carded` or `probing`, or the designation `pending`,
      while generation 1 is starting (`renewing`). A `degraded` generation passes, and step 10 reads it as the `chat`
@@ -7720,7 +7723,11 @@ one fixed order, so the first refusal is the same on every door.
 - **After the gates.** Write doors refuse `unwitnessed` right after the fence (step 7a), so a reader started before a
   renewal, or a forked copy of an old body, never counts against the ladder: those are the callers the fence refuses
   as `stale-generation`. A missing witness key reads `none`, and an unreadable witness store answers `unmeasured`
-  and is not counted (the gates plan, question 1). A refused `stale-generation` write at an Overlord door is
+  and is not counted (the gates plan, question 1). The operation key's lookup sits between the two (step 7k), under the
+  session and the generation the fence has just proven: a key from an ended generation never matches, because its call
+  is refused at step 7, and a replay answers the stored act before any witness is spent. A call with no key reads no
+  row. A witness spent under the same operation key reads `retried`: refused `unwitnessed`, and not counted the first
+  time. A refused `stale-generation` write at an Overlord door is
   recorded as a counted fact in `overlord_fence_refusals`, for a later cause row. The egress check runs on the body after
   `overlordMayAct` allows. Then the policy port is asked: it allows everything by default, and an outside authoriser can
   only refuse what `overlordMayAct` allowed.
@@ -8065,7 +8072,9 @@ The egress refusal is the one exception, because a detailed answer there is an o
 | `stale-generation` | Every Overlord write door | The generation number or its act key is wrong, the counter is not above the stored one, or the generation has ended (detail `fork`). At the act-key claim door, a spent nonce, a start that is not the newest, or an ended generation (details `nonce-spent`, `superseded`, `generation-ended`) | H12 |
 | `card-unread` | Every Overlord door but card, probe and note | This generation has not read the current card hash or rules version | H11, C40 |
 | `renewing` | Every Overlord door but card, probe and note; the act-key claim door; in W1a, the console's prompt route | The act-key claim is for a start whose generation is not minted yet (detail `start-unreported`). The generation is between `draining` and `probing`, the designation is `pending` while generation 1 starts, or the boot pass has not yet re-seeded the holds. At the W1a prompt route: in `clearing` or `carded`, and the console keeps the draft; from W1 never for the designated session, whose message the private store records (§3.3.11) | H12 |
-| `unwitnessed` | Every Overlord write door | The hook reported no matching call before it | H25, H28 |
+| `unwitnessed` | Every Overlord write door | The hook reported no matching call before it. With the reason `retried`, the hook did report this call, and its witness was spent by an earlier send under the call's own operation key: that first send may have been applied and its answer lost, so the caller reads what the act would have changed before it acts again, and never redoes the act blind | H25, H28 |
+| `op-key-reused` | Every Overlord door that writes an act row | The call's operation key already names an act of this session and generation, made by another door, on another target or with another body. Nothing is done | H24 |
+| `act-key-taken` | Every Overlord door that writes an act row | Another act already holds this act's natural key (its target at this revision) and is not settled `refused`. Nothing is done | H24 |
 | `unknown-message` | The report door's picked-up report | The message id names no operator message on record | H1, §3.6 |
 | `overlord-uses-its-doors` | Peer mail (every send, run mail included), item raise, claims, the claimant's question door, coordinator intent, the landing writes, the Linear proxy's writes, the plan doors | The designated session used a lane that is not its door | H10 |
 | `overlord-not-a-coordinator` | Run open, run reclaim, the archive door's hand-over | The designated session tried to open a run, to reclaim one or to take one as heir | C48 |

@@ -86,6 +86,12 @@ unset CCRC_ACT_KEY CCRC_ACT_GENERATION CCRC_ACT_COUNTER
 unset WITNESS_KEY
 WITNESS_KEY="${CCRC_WITNESS_KEY-}"
 unset CCRC_WITNESS_KEY
+# THE OPERATION KEY LEAVES TOO (Overlord W2, act rows A): the dedupe key the door process mints for one write tool call (and
+# sends again unchanged on its one retry) is copied and unset the same way, and `send_request` puts it on curl's stdin as one
+# header when it holds 32 lowercase hex and the method is not GET.
+unset OP_KEY
+OP_KEY="${CCRC_OP_KEY-}"
+unset CCRC_OP_KEY
 
 # `~/.local/bin` is NOT on the `claude-session@` unit PATH (measured 2026-08-26),
 # so the corpora invoke this by explicit path. That is a caller's problem, not
@@ -832,6 +838,8 @@ ACT_GENERATION_HEADER='x-ccrc-act-generation'
 ACT_COUNTER_HEADER='x-ccrc-act-counter'
 # The witness key's header name (shared/continuity-door.ts, `WITNESS_KEY_HEADER`; held equal by door-tools-argv.test.ts).
 WITNESS_KEY_HEADER='x-ccrc-witness-key'
+# The operation key's header name (shared/continuity-door.ts, `OP_KEY_HEADER`; held equal by door-tools-argv.test.ts).
+OP_KEY_HEADER='x-ccrc-op-key'
 send_request() {   # method, url, body -> REQ_CODE / REQ_RC / $REQ_OUT; 0 = an answer, 3 = no response
   local method="$1" url="$2" body="$3" code
   : > "$REQ_OUT"
@@ -861,6 +869,11 @@ send_request() {   # method, url, body -> REQ_CODE / REQ_RC / $REQ_OUT; 0 = an a
     cfg+=$'\n'"header = \"$ACT_COUNTER_HEADER: $FENCE_COUNTER\""
   fi
   [[ "$WITNESS_KEY" =~ ^[0-9a-f]{64}$ ]] && cfg+=$'\n'"header = \"$WITNESS_KEY_HEADER: $WITNESS_KEY\""   # B1: any other value adds none
+  # W2 act rows A: the operation key, on any request that is not a GET; any other value adds none. A few reads are POSTs (the
+  # history read, so its search words ride the body), and one would carry a key the variable held. That is harmless: the door
+  # process mints a key for its write rows only and drops the variable from every other child, and an unfenced read door never
+  # reads the header.
+  [[ "$method" != GET && "$OP_KEY" =~ ^[0-9a-f]{32}$ ]] && cfg+=$'\n'"header = \"$OP_KEY_HEADER: $OP_KEY\""
   if [[ -n "$body" ]]; then
     esc=${body//\\/\\\\}; esc=${esc//\"/\\\"}; esc=${esc//$'\n'/\\n}; esc=${esc//$'\r'/\\r}
     args+=(-H 'content-type: application/json')

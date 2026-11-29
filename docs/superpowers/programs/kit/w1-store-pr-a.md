@@ -15,7 +15,7 @@
   always added, then the policy: unknown package, untrusted source, a package that may carry a hook on the Overlord's
   role), `seedOf` (the census to the store's starting packages, trusted sources and role layers; "most homes" is strictly
   more than half of the homes measured), `driftOf` (one session's kit beside what its home loads, or why it cannot say).
-- **The store** (`kitStore.ts`, L3; migration 141): `kit_packages`, `kit_sources`, `kit_layers`, `kit_events`, one writer
+- **The store** (`kitStore.ts`, L3; migration 142): `kit_packages`, `kit_sources`, `kit_layers`, `kit_events`, one writer
   each, one transaction per write with its event row.
 - **The census** (`ccd kit-homes --all`, read-only, cap word `kit-homes-v1`, enrolled on `--all` in the agent's
   whitelist) and its adapter (`homeCensus.ts`, L3). It reports names, versions, sanitized source locations, read states
@@ -51,7 +51,7 @@ verb reads only.
 
 ## For the ledger and the next waves
 
-- **Migration slot:** 141 was the next slot on main when this draft was verified. Re-measure before landing and move
+- **Migration slot:** 142 was the next slot on main at the draft's migration conflict sync. Re-measure before landing and move
   Kit after any migrations that land first; this draft does not reserve the slot.
 - **PR B** (the console's Kit place at `/kit` and its browser check) is a new run, per the coordinator's ruling.
 - **Before PR B polls the drift read:** time one census on a fixture of realistic size (homes × plugins × agents); the
