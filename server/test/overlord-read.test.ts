@@ -27,6 +27,7 @@ import {
 } from './historyHelpers.js';
 import { userRow, assistantRow, boundaryRow, summaryRow, type Row } from './historyFixtures.js';
 import { removeTmpFixturesEachTest } from './tmpHelpers.js';
+import { itLinuxOnly } from './platformFixtures.js';
 
 removeTmpFixturesEachTest();
 
@@ -156,7 +157,7 @@ function readInWorker(box: HistoryBox, request: object): { answer: Answer; stder
 const read = (box: HistoryBox, request: object): Answer => readInWorker(box, request).answer;
 
 describe('overlord-read.mjs on a fixture store, in a worker', () => {
-  it('reads across projects: search with target all finds project-b; the CLI inside project-a does not', () => {
+  itLinuxOnly('history-store')('reads across projects: search with target all finds project-b; the CLI inside project-a does not', () => {
     const box = twoProjects('ccrc-ovr-read-across-');
     const a = read(box, { verb: 'search', target: { kind: 'all' }, agents: false, args: ['zqbravo'] });
     expect(a.outcome, JSON.stringify(a).slice(0, 400)).toBe('rows');
@@ -171,7 +172,7 @@ describe('overlord-read.mjs on a fixture store, in a worker', () => {
     expect([own.outcome, own['exit'], own['total']], 'a project-a target does not reach project-b').toEqual(['rows', 3, 0]);
   }, HEAVY);
 
-  it("a rows answer carries exactly exit, items, shown, total and scope; every item is untrusted; the scope names overlord and the canonical target", () => {
+  itLinuxOnly('history-store')("a rows answer carries exactly exit, items, shown, total and scope; every item is untrusted; the scope names overlord and the canonical target", () => {
     const box = twoProjects('ccrc-ovr-read-fields-');
     const a = read(box, { verb: 'search', target: { kind: 'project', project: 'project-b' }, agents: false, args: ['zqbravo'] });
     expect(Object.keys(a).sort()).toEqual(['exit', 'items', 'outcome', 'scope', 'shown', 'total']);
@@ -182,7 +183,7 @@ describe('overlord-read.mjs on a fixture store, in a worker', () => {
     expect(a['scope']).toMatchObject({ kind: 'overlord', id: 'project:project-b', project: 'project-b', families_total: 1 });
   }, HEAVY);
 
-  it("describe and expand of a project-b node answer what the CLI's own JSON carries in project-b, minus next", () => {
+  itLinuxOnly('history-store')("describe and expand of a project-b node answer what the CLI's own JSON carries in project-b, minus next", () => {
     const box = twoProjects('ccrc-ovr-read-describe-');
     const db = new DatabaseSync(dbFile(box), { readOnly: true });
     let node: string;
@@ -201,7 +202,7 @@ describe('overlord-read.mjs on a fixture store, in a worker', () => {
     }
   }, HEAVY);
 
-  it("the belt is the store's recorded pairs: a recorded value is masked, never carried", () => {
+  itLinuxOnly('history-store')("the belt is the store's recorded pairs: a recorded value is masked, never carried", () => {
     const box = twoProjects('ccrc-ovr-read-belt-');
     const db = new DatabaseSync(dbFile(box));
     try {
@@ -216,7 +217,7 @@ describe('overlord-read.mjs on a fixture store, in a worker', () => {
     expect(text).toContain('[redacted]');
   }, HEAVY);
 
-  it('store refusals: absent, unreadable, a damaged table, and no store at all', () => {
+  itLinuxOnly('history-store')('store refusals: absent, unreadable, a damaged table, and no store at all', () => {
     const absent = makeHistoryBox('ccrc-ovr-read-absent-');
     expect(read(absent, { verb: 'search', target: { kind: 'all' }, agents: false, args: ['x'] })).toEqual({ outcome: 'store-refused', word: 'store-absent' });
     const none = makeHistoryBox('ccrc-ovr-read-none-', { shim: false });
@@ -231,7 +232,7 @@ describe('overlord-read.mjs on a fixture store, in a worker', () => {
     expect(read(box, { verb: 'search', target: { kind: 'all' }, agents: false, args: ['x'] })).toEqual({ outcome: 'store-refused', word: 'store-unmeasured' });
   }, HEAVY);
 
-  it("verb refusals: an unindexed target, a bad id, a well-formed id not found (rows, no items), a bad argument", () => {
+  itLinuxOnly('history-store')("verb refusals: an unindexed target, a bad id, a well-formed id not found (rows, no items), a bad argument", () => {
     const box = twoProjects('ccrc-ovr-read-verb-');
     expect(read(box, { verb: 'search', target: { kind: 'project', project: 'project-z' }, agents: false, args: ['x'] }))
       .toEqual({ outcome: 'verb-refused', word: 'not-indexed' });
@@ -247,7 +248,7 @@ describe('overlord-read.mjs on a fixture store, in a worker', () => {
       .toEqual({ outcome: 'request-refused', word: 'regex' });
   }, HEAVY);
 
-  it("no --json is appended (review 2126 F3): a bare -- that reached the module is refused, and a trailing value-taking option is the verb's bad-args", () => {
+  itLinuxOnly('history-store')("no --json is appended (review 2126 F3): a bare -- that reached the module is refused, and a trailing value-taking option is the verb's bad-args", () => {
     const box = twoProjects('ccrc-ovr-read-sep-');
     expect(read(box, { verb: 'search', target: { kind: 'all' }, agents: false, args: ['--', 'zqbravo'] }), 'a bare --')
       .toEqual({ outcome: 'request-refused', word: 'separator' });
@@ -259,7 +260,7 @@ describe('overlord-read.mjs on a fixture store, in a worker', () => {
     expect([ok.outcome, ok['exit']], 'CONTROL: the same words without the dangling option read').toEqual(['rows', 0]);
   }, HEAVY);
 
-  it('writes nothing: the db file and its -wal are byte-identical after every read', () => {
+  itLinuxOnly('history-store')('writes nothing: the db file and its -wal are byte-identical after every read', () => {
     const box = twoProjects('ccrc-ovr-read-nowrite-');
     // A WAL reader's open creates an EMPTY -wal when none stands (the CLI's openReader does the same): no byte is written,
     // so an absent -wal and an empty one read alike. The -shm is not compared: a reader records its read position there.
@@ -278,7 +279,7 @@ describe('overlord-read.mjs on a fixture store, in a worker', () => {
 });
 
 describe('no credential file is opened (R1), in a child process under the open spy (review 2126 F4)', () => {
-  it('search, describe and expand open no ~/.cc-secrets file, no box token and no ccrc.env, by any fs form, and still answer', () => {
+  itLinuxOnly('history-store')('search, describe and expand open no ~/.cc-secrets file, no box token and no ccrc.env, by any fs form, and still answer', () => {
     const box = twoProjects('ccrc-ovr-read-spy-');
     fs.mkdirSync(path.join(box.home, '.cc-secrets'), { recursive: true });
     fs.writeFileSync(path.join(box.home, '.cc-secrets', 'sentinel.env'), 'SENTINEL_KEY=sentinel-value-1\n');
@@ -387,7 +388,7 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
     for (const kind of lib.SCOPE_KINDS) expect(() => lib.headerLine({ ...h, kind }), kind).not.toThrow();
   });
 
-  it("pin 1: the copy is the header's alone: under each of the three targets the rows are that target's", () => {
+  itLinuxOnly('history-store')("pin 1: the copy is the header's alone: under each of the three targets the rows are that target's", () => {
     const { box, plant } = touchedBox('ccrc-ovr-touched-targets-');
     plant('Lpin1a', T0 + 1000, ['ccd/both.mjs'], 'a');
     plant('Lpin1b', T0 + 2000, ['ccd/both.mjs'], 'b');
@@ -405,7 +406,7 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
     expect(ids({ kind: 'session', session: ID_A })).toEqual([ID_A]);
   }, HEAVY);
 
-  it('pin 2: nothing of the header leaves: ids and times only, the scope record the real one, no planted marker', () => {
+  itLinuxOnly('history-store')('pin 2: nothing of the header leaves: ids and times only, the scope record the real one, no planted marker', () => {
     const MARK = 'zqhdrmarker';
     const { box, plant } = touchedBox('ccrc-ovr-touched-header-', `root-${MARK}`);
     plant(`L${MARK}1`, T0 + 1000, ['ccd/one.mjs', `ccd/${MARK}.mjs`]);
@@ -422,7 +423,7 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
     }
   }, HEAVY);
 
-  it('one item per path, in order: the asked index and path, whole, each session once at its newest time; no gist, no ref', () => {
+  itLinuxOnly('history-store')('one item per path, in order: the asked index and path, whole, each session once at its newest time; no gist, no ref', () => {
     const { box, plant } = touchedBox('ccrc-ovr-touched-');
     plant('Lt0uch1', T0 + 1000, ['ccd/one.mjs']);
     plant('Lt0uch2', T0 + 5000, ['ccd/one.mjs', 'ccd/two.mjs']);
@@ -441,7 +442,7 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
     expect([none.outcome, none['exit'], (none['items'] as unknown[]).length], 'nothing found is exit 3 with its item').toEqual(['rows', 3, 1]);
   }, HEAVY);
 
-  it('a path whose rows pass the read limit is not whole', () => {
+  itLinuxOnly('history-store')('a path whose rows pass the read limit is not whole', () => {
     const { box, plant } = touchedBox('ccrc-ovr-touched-cut-');
     for (let k = 0; k < 51; k += 1) plant(`Lcut${k.toString(36).padStart(3, '0')}`, T0 + k, ['ccd/many.mjs']);
     const a = read(box, { verb: 'touched', target: { kind: 'all' }, agents: false, args: ['ccd/many.mjs'] });
@@ -449,7 +450,7 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
     expect([a.outcome, items[0]!.whole, items[0]!.sessions.length]).toEqual(['rows', false, 1]);
   }, HEAVY);
 
-  it('a path off the CLI grammar is refused alone: its own item says so, and its neighbours are read; a regex is still refused', () => {
+  itLinuxOnly('history-store')('a path off the CLI grammar is refused alone: its own item says so, and its neighbours are read; a regex is still refused', () => {
     const { box, plant } = touchedBox('ccrc-ovr-touched-args-');
     plant('Lt0uch1', T0 + 1000, ['ccd/one.mjs']);
     // A path with a line suffix is built from its parts, so the citation guard does not read it as a numeric line citation.
@@ -465,7 +466,7 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
       .toEqual({ outcome: 'request-refused', word: 'regex' });
   }, HEAVY);
 
-  it('one path bound on both sides: at the last accepted length the path is read, one past it is refused alone, and the server asks exactly what the runner reads', () => {
+  itLinuxOnly('history-store')('one path bound on both sides: at the last accepted length the path is read, one past it is refused alone, and the server asks exactly what the runner reads', () => {
     // The runner asks the CLI grammar for `./<path>`, which reads at most 512 characters (lib.mjs#classifyRef), so the bound
     // is declared once in shared/overlordHistory.ts and copied here; the server's path rule reads the shared one.
     expect(TOUCHED_PATH_MAX).toBe(OVERLORD_HISTORY_TOUCHED_PATH_MAX);
@@ -485,7 +486,7 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
     for (const p of [last, over]) expect(touchedPathOk(p), String(p.length)).toBe(runnerReads(p));
   }, HEAVY);
 
-  it('a path touched by more sessions than the bound is cut to the bound, newest first, and the item is not whole', () => {
+  itLinuxOnly('history-store')('a path touched by more sessions than the bound is cut to the bound, newest first, and the item is not whole', () => {
     const { box, plant } = touchedBox('ccrc-ovr-touched-crowd-', 'work-root', TOUCHED_SESSIONS_MAX);
     plant('Lcrowda', T0 + 100, ['ccd/crowd.mjs']);
     for (let k = 0; k < TOUCHED_SESSIONS_MAX; k += 1) plant(`Lcr${k.toString(36).padStart(3, '0')}`, T0 + 1000 + k, ['ccd/crowd.mjs'], `m${k}`);
@@ -497,7 +498,7 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
     expect(item.sessions.map((s) => s.ccrcId)).not.toContain(ID_A);
   }, HEAVY);
 
-  it('a ranked row whose session has no id is named by no session, and the item is not whole', () => {
+  itLinuxOnly('history-store')('a ranked row whose session has no id is named by no session, and the item is not whole', () => {
     const { box, plant } = touchedBox('ccrc-ovr-touched-unnamed-');
     plant('Lnamed1', T0 + 1000, ['ccd/one.mjs']);
     plant('Lnoname', T0 + 2000, ['ccd/one.mjs'], 'b');
@@ -508,7 +509,7 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
       .toEqual({ asked: 0, file: 'ccd/one.mjs', whole: false, sessions: [{ ccrcId: ID_A, latestMs: T0 + 1000 }], trust: 'untrusted' });
   }, HEAVY);
 
-  it('the budget: it stops between paths once TOUCHED_OPEN_BUDGET_MS has passed, answers what it read, and its worker exits', () => {
+  itLinuxOnly('history-store')('the budget: it stops between paths once TOUCHED_OPEN_BUDGET_MS has passed, answers what it read, and its worker exits', () => {
     const { box, plant } = touchedBox('ccrc-ovr-touched-budget-');
     plant('Lbudg1', T0 + 1000, ['ccd/one.mjs']);
     const probe = path.join(box.home, 'budget.mjs');

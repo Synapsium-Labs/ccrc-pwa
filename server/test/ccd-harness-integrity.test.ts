@@ -141,8 +141,9 @@ const TEST_LOCAL_HELPERS: Readonly<Record<string, readonly string[]>> = {
   // disagreement row still has two names to disagree. Its lock-runner fixture (D-7076) defines `${R}_not`, a longer
   // name that is no call of the runner, and this scanner reads the part after the interpolation, `_not`.
   'census-w5/ccdHelpers.test.ts': ['_not', '_reap_refuse', '_ws_collect_refuse'],
-  // The redactor census's fixture function: a python table in a bash heredoc, which the scanner must name.
-  'census-w5/redactors.test.ts': ['_fx_py'],
+  // The redactor census's fixture functions: a python table in a bash heredoc, which the scanner must name, and the
+  // one-read fixture's bodies across three files (#3666): a later body, a table only another file compiles, a library's.
+  'census-w5/redactors.test.ts': ['_fx_a', '_fx_b', '_fx_c', '_fx_lib', '_fx_py'],
   'collectFixture.ts': ['_t'],
   // The guard seam's BASH_ENV function: the rewritten guard line calls it once per read (delegation broker wave 4, PR4).
   'hookGuardSeam.ts': ['_w4_seam'],

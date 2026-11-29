@@ -1666,6 +1666,11 @@ export interface StallSessionInput {
   /** The session's role is long-lived (Table 3.3.9a, from `roleFactsOf`): the restarted arm's rung 1 reaches it run-less too
    *  (Overlord W1a, the renewal hand-offs, Task 7). Absent: not long-lived. */
   readonly longLived?: boolean;
+  /** The ids of `deliveries` the fixed-line table holds until acked (a report to the Overlord; Overlord W2, request ids A),
+   *  read by the caller through `heldDeliveryIdsOf` (envelope.ts): neither mail-stuck nor the coordinator-blocked arm
+   *  (`stallCoordHeld`) reads one as stuck, and the run close's cancel, the held set's third reader, leaves one outstanding
+   *  (`CoordStore#cancelOutstandingDeliveries`). Absent: none is held. */
+  readonly heldDeliveryIds?: ReadonlySet<number>;
 }
 
 /** The one gate word mail-stuck reads. It is typed against Task 10's Record, so a rename there is a compile error
@@ -1940,8 +1945,10 @@ function stallMailStuckInner(input: StallSessionInput, d: StallDeliveryRow, now:
 /** For run workers and coordinators: one verdict per `queued` delivery addressed to the session, in id order. */
 export function stallMailStuckVerdicts(input: StallSessionInput, now: number): StallVerdict[] {
   if (input.role === 'other') return [];
+  // A delivery the fixed-line table holds until acked (a report to the Overlord, request ids A) is waiting by design, never
+  // stuck: the caller reads the same rule the mail sweep holds it by (`heldDeliveryIdsOf`, envelope.ts) into the input.
   return input.deliveries
-    .filter((d) => d.toId === input.sessionId && d.state === 'queued')
+    .filter((d) => d.toId === input.sessionId && d.state === 'queued' && !(input.heldDeliveryIds?.has(d.id) ?? false))
     .sort((a, b) => a.id - b.id)
     .map((d) => stallMailDisabledHold(stallMailStuckInner(input, d, now), input.arming));
 }
@@ -2046,12 +2053,15 @@ export function stallCoordBusySince(input: StallSessionInput): number | null {
   return m !== null && m.state === 'working' && m.turnAt !== null && m.turnAt < live.since ? m.turnAt : live.since;
 }
 
-/** Every queued delivery to the coordinator whose mail this read holds, longest held first. */
+/** Every queued delivery to the coordinator whose mail this read holds, longest held first. A delivery the fixed-line table
+ *  holds until acked (`heldDeliveryIds`, a report to the Overlord; Overlord W2, request ids A, review 4216 F3) is waiting by
+ *  design, never blocked mail, as the mail-stuck arm reads it. */
 export function stallCoordHeld(input: StallSessionInput): StallCoordHeld[] {
   const out: StallCoordHeld[] = [];
   for (const d of input.deliveries) {
     if (d.toId !== input.sessionId) continue;
     if (d.state !== 'queued') continue;
+    if (input.heldDeliveryIds?.has(d.id) ?? false) continue;
     const mail = input.mail.find((m) => m.id === d.mailId);
     if (mail !== undefined) out.push({ delivery: d, mail, since: mail.at });
   }

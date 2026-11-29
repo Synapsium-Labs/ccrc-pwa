@@ -439,17 +439,19 @@ describe(TABLES_PIN, () => {
       // nothing deletes a receipt; the boot's record.
       // Responses B adds the Waiting on you rows' insert (in the reach's move), the digest lines' (in the digest's claim), the
       // lane's one seal, the handled door's one mark, and the deleter by time, which also removes receipts and older boots.
-      operator_responses: ['deleteResponsesThroughInTx', 'insertDigestResponsesInTx', 'insertPushResponseInTx', 'insertWaitingResponseInTx',
-        'landPushVerdictInTx', 'markResponseHandled', 'sealResponse'].map((f) => `server/src/coord/responsesStore.ts#${f}`),
+      // The chat's PR B adds a reply's row (the report door's reply arm, after the reply's record commits, and the reply boot arm).
+      operator_responses: ['deleteResponsesThroughInTx', 'insertDigestResponsesInTx', 'insertPushResponseInTx', 'insertReplyResponse',
+        'insertWaitingResponseInTx', 'landPushVerdictInTx', 'markResponseHandled', 'sealResponse'].map((f) => `server/src/coord/responsesStore.ts#${f}`),
       response_receipts: ['deleteResponsesThroughInTx', 'insertReceipt'].map((f) => `server/src/coord/responsesStore.ts#${f}`),
       response_boots: ['deleteResponsesThroughInTx', 'recordResponseBoot'].map((f) => `server/src/coord/responsesStore.ts#${f}`),
       // The retention setting (responses B): its seed row, and the retention door's one writer.
       response_settings: ['server/src/coord/responsesStore.ts#setResponseRetention', 'server/src/coord/schema.ts#(module)'],
       // Overlaps and goal conflicts (Overlord W2, plan w2-overlaps.md Task 3): a refused claim's record, prune included, written
       // only after the claim's own transaction committed; the pairs' rows by the arm's apply, and their goals stamps by the one
-      // stamp writer (the ruling joins it in PR B). `mailedAt` and `ruled` get column cases in PR B.
+      // stamp writer, and the operator's ruling by `rulePair` (PR B), whose columns get their own case below. `mailedAt`'s is PR
+      // B's stage 2.
       claim_collisions: ['server/src/coord/claimCollisions.ts#recordCollisions'],
-      programme_pairs: ['applyPairMoves', 'stampPairGoalsInTx'].map((f) => `server/src/coord/programmePairsStore.ts#${f}`),
+      programme_pairs: ['applyPairMoves', 'rulePair', 'stampPairGoalsInTx'].map((f) => `server/src/coord/programmePairsStore.ts#${f}`),
       // The renewal hand-offs (Overlord W1a): the Renew now door's request, the prompt route's mark and the lane's quiet of it.
       continuity_renew_requests: ['server/src/continuity/continuityStore.ts#insertRenewRequest'],
       operator_marks: ['server/src/continuity/continuityStore.ts#putOperatorMark'],
@@ -473,8 +475,9 @@ describe(TABLES_PIN, () => {
       overlord_account_holds: ['clearAccountHold', 'holdAccount'].map((f) => `server/src/continuity/accountHolds.ts#${f}`),
       // The Overlord's request record (W2 request record A, §5.1): one module owns the three tables. The insert writes the row; the
       // move writer moves it with its one revision raise; the parent's clock is the one bookkeeping writer (F2). The citations are
-      // the insert's alone, and the move rows `appendMove`'s alone, for both appliers (F7).
-      overlord_requests: ['applyRequestInsertInTx', 'applyRequestMoveInTx', 'setParentClockInTx'].map((f) => `server/src/coord/overlordRequestStore.ts#${f}`),
+      // the insert's alone, and the move rows `appendMove`'s alone, for both appliers (F7). Request ids A adds the second
+      // bookkeeping writer, a request's line of news from the mail door (RI5).
+      overlord_requests: ['applyRequestInsertInTx', 'applyRequestMoveInTx', 'setParentClockInTx', 'stampRequestNewsInTx'].map((f) => `server/src/coord/overlordRequestStore.ts#${f}`),
       overlord_request_messages: ['server/src/coord/overlordRequestStore.ts#applyRequestInsertInTx'],
       overlord_request_moves: ['server/src/coord/overlordRequestStore.ts#appendMove'],
       // The Overlord's act rows (W2 act rows A, §10.1): one module owns the table. The insert and the settle are the journal's two
@@ -848,7 +851,7 @@ describe(CAPS_PIN, () => {
 // one owner, `OperatorModelStore`: `recordMessage` is the one INSERT of a message, `moveMessage` the one writer of its state and
 // stamps (by the message moves table), and `recordRead` the one writer of the read ledger; `replacePrivateNames` is the one
 // writer of the uploaded name list's two tables (Overlord W2, private names B). MAY ONLY SHRINK.
-const PRIVATE_TABLES = ['operator_messages', 'read_ledger', 'private_name_list', 'private_name_entries'] as const;
+const PRIVATE_TABLES = ['operator_messages', 'read_ledger', 'private_name_list', 'private_name_entries', 'overlord_replies'] as const;
 describe('the private store\'s tables: every SQL write is an OperatorModelStore method, by name, may only shrink', () => {
   it('CONTROL: a second UPDATE of operator_messages in another function is named, beside the store\'s own', async () => {
     const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
@@ -865,7 +868,7 @@ describe('the private store\'s tables: every SQL write is an OperatorModelStore 
       ].join('\n'));
       const w = tableWriters([f], PRIVATE_TABLES);
       expect(Object.fromEntries(Object.entries(w).map(([t, ws]) => [t, ws.map((s) => s.replace(/^.*#/, ''))])))
-        .toEqual({ operator_messages: ['OperatorModelStore.moveMessage', 'sneak'], read_ledger: [], private_name_list: [], private_name_entries: [] });
+        .toEqual({ operator_messages: ['OperatorModelStore.moveMessage', 'sneak'], read_ledger: [], private_name_list: [], private_name_entries: [], overlord_replies: [] });
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
 
@@ -877,6 +880,7 @@ describe('the private store\'s tables: every SQL write is an OperatorModelStore 
       read_ledger: [`${S}recordRead`],
       private_name_list: [`${S}replacePrivateNames`],
       private_name_entries: [`${S}replacePrivateNames`],
+      overlord_replies: [`${S}recordReply`],
     });
   });
 });
@@ -886,19 +890,19 @@ describe('the private store\'s tables: every SQL write is an OperatorModelStore 
 // off-the-record fact, and `sendKey`, the composed message's dedupe key, are each written by `recordMessage`'s INSERT alone. A column
 // is written by an INSERT that lists it (or lists no columns) and by an UPDATE that assigns it. MAY ONLY SHRINK. KNOWN WIDTH: a
 // statement split from its verb across string pieces is not seen, as in the censuses above.
+const columnWrites = (files: readonly string[], table: string, col: string): string[] => {
+  const insert = new RegExp(`\\b(INSERT|REPLACE)(?:\\s+OR\\s+\\w+)?\\s+INTO\\s+${tableRefSource(table)}\\s*(?:\\(([^)]*)\\))?`, 'i');
+  const column = new RegExp(`^["\`\\[]?${col}["\`\\]]?$`, 'i');
+  const assignment = new RegExp(`(?:\\bSET\\s+|,\\s*)["\`\\[]?${col}["\`\\]]?\\s*=`, 'i');
+  return sqlWrites(files, [table]).flatMap(({ writer, sql }) => {
+    const m = insert.exec(sql);
+    const sites: string[] = [];
+    if (m !== null && (m[3] === undefined || m[3].split(',').some((c) => column.test(c.trim())))) sites.push(`${writer} ${m[1]!.toUpperCase()}`);
+    if ((m === null ? /^UPDATE\b/i.test(sql) : /\bDO\s+UPDATE\s+SET\b/i.test(sql)) && assignment.test(sql)) sites.push(`${writer} SET`);
+    return sites;
+  }).sort();
+};
 describe('operator_messages.offRecord and .sendKey: each written only in recordMessage\'s INSERT', () => {
-  const columnWrites = (files: readonly string[], table: string, col: string): string[] => {
-    const insert = new RegExp(`\\b(INSERT|REPLACE)(?:\\s+OR\\s+\\w+)?\\s+INTO\\s+${tableRefSource(table)}\\s*(?:\\(([^)]*)\\))?`, 'i');
-    const column = new RegExp(`^["\`\\[]?${col}["\`\\]]?$`, 'i');
-    const assignment = new RegExp(`(?:\\bSET\\s+|,\\s*)["\`\\[]?${col}["\`\\]]?\\s*=`, 'i');
-    return sqlWrites(files, [table]).flatMap(({ writer, sql }) => {
-      const m = insert.exec(sql);
-      const sites: string[] = [];
-      if (m !== null && (m[3] === undefined || m[3].split(',').some((c) => column.test(c.trim())))) sites.push(`${writer} ${m[1]!.toUpperCase()}`);
-      if ((m === null ? /^UPDATE\b/i.test(sql) : /\bDO\s+UPDATE\s+SET\b/i.test(sql)) && assignment.test(sql)) sites.push(`${writer} SET`);
-      return sites;
-    }).sort();
-  };
   const plant = async (text: string, check: (f: string) => void): Promise<void> => {
     const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
@@ -931,6 +935,29 @@ describe('operator_messages.offRecord and .sendKey: each written only in recordM
     const only = ['server/src/operatorModel/store.ts#OperatorModelStore.recordMessage INSERT'];
     expect(columnWrites(files, 'operator_messages', 'offRecord')).toEqual(only);
     expect(columnWrites(files, 'operator_messages', 'sendKey')).toEqual(only);
+  });
+  // Overlord W2, request ids A (Task A1, RI5): the three `requestId` columns, each written by the insert it rides in alone, and a
+  // request's line of news (`lastNewsAt`, `news`) by the news writer alone, never by a move. MAY ONLY SHRINK.
+  it('the request ids\' three columns are each written by their one insert, and a request\'s news by its one writer', () => {
+    const files = ALL.filter((f) => !rel(f).startsWith('pwa/'));
+    expect(columnWrites(files, 'runs', 'requestId')).toEqual(['server/src/coord/store.ts#CoordStore.openRun INSERT']);
+    expect(columnWrites(files, 'mail', 'requestId')).toEqual(['server/src/coord/store.ts#CoordStore.insertMail INSERT']);
+    expect(columnWrites(files, 'programme_modifications', 'requestId')).toEqual(['server/src/coord/ledgersStore.ts#addModification.insert INSERT']);
+    for (const col of ['lastNewsAt', 'news']) {
+      expect(columnWrites(files, 'overlord_requests', col), col).toEqual(['server/src/coord/overlordRequestStore.ts#stampRequestNewsInTx SET']);
+    }
+  });
+});
+
+// Overlaps B (Overlord W2, plan w2-overlaps.md Task 7): the operator's ruling has one writer, `rulePair`'s UPDATE, and the goals
+// stamps one, `stampPairGoalsInTx`'s UPDATE, which the arm's apply and the ruling both call (the review's F2). The arm's INSERT
+// lists neither. MAY ONLY SHRINK; the same known width as above.
+describe('programme_pairs\' ruled and goals columns: each written by its one writer alone', () => {
+  const store = 'server/src/coord/programmePairsStore.ts';
+  it('ruled, ruledAt and ruledBy are set by rulePair alone; goalsA and goalsB by stampPairGoalsInTx alone', () => {
+    const files = ALL.filter((f) => !rel(f).startsWith('pwa/'));
+    for (const col of ['ruled', 'ruledAt', 'ruledBy']) expect(columnWrites(files, 'programme_pairs', col), col).toEqual([`${store}#rulePair SET`]);
+    for (const col of ['goalsA', 'goalsB']) expect(columnWrites(files, 'programme_pairs', col), col).toEqual([`${store}#stampPairGoalsInTx SET`]);
   });
 });
 
