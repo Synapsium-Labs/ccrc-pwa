@@ -14,8 +14,7 @@
 // go as typed text.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ClipboardEvent, KeyboardEvent, ReactNode } from 'react';
-import { AttachButton, AttachTray, Button, Icon, KeyHint, Sheet, Well } from '@ccrc/ui';
-import { PALETTE_KEYS } from '../command/CommandLayer';
+import { AttachButton, AttachTray, Button, Icon, Sheet, Well } from '@ccrc/ui';
 import type { PendingAttachment, PendingSend } from '../stores/session';
 import { ATTACH_ACCEPT, clipboardFiles, isAttachable, useStagedImages } from './useAttachImage';
 import { api, sendErrorText } from '../lib/api';
@@ -84,22 +83,15 @@ interface DraftConflict {
   draft: string;
 }
 
-/** Where the key hints show: a desk-width pane with a physical keyboard. */
-const KEY_HINTS_QUERY = `${DESK_QUERY} and (pointer: fine)`;
-
-/** The hints, in the order a reader reaches for them. Esc is the session screen's interrupt (`useEscapeInterrupt`);
- *  ⌘K the command palette's. */
-const KEY_HINTS: readonly { keys: readonly string[]; word: string }[] = [
-  { keys: ['⏎'], word: 'send' },
-  { keys: ['⇧', '⏎'], word: 'newline' },
-  { keys: ['Esc'], word: 'stop' },
-  { keys: PALETTE_KEYS, word: 'commands' },
-];
+/** Where the keys are spoken: a desk-width pane with a physical keyboard. */
+const KEYS_SPOKEN_QUERY = `${DESK_QUERY} and (pointer: fine)`;
 
 /** The way out of the hold from the draft-conflict sheet, whose modal keeps the chip row's undo and dismiss out of reach. */
 const BROKEN_SHEET_WAY = 'Cancel, then undo the last edit or dismiss the markers.';
 
-/** The hints line in words, for a screen reader. */
+/** The composer's keys in words, for a screen reader. Esc is the session screen's interrupt (`useEscapeInterrupt`), ⌘K
+ *  the command palette's. The visible strip of the same keys went in desktop polish wave 205 (the operator: wasted
+ *  space); this sentence takes none, so it stays. */
 const KEY_HINTS_SPOKEN = 'Keys: Enter sends, Shift Enter adds a newline, Escape stops the turn, Command K opens commands.';
 
 /** The range a word delete from a collapsed caret would remove, as the browser itself measures a word: its selection is
@@ -487,9 +479,9 @@ export function Composer({
   // built for. Shift+Enter is a newline in BOTH modes — near-universal, present
   // on on-screen keyboards, and free to honour where Enter already means newline.
   const finePointer = useMediaQuery('(pointer: fine)');
-  // W2 Task S7c (D-5471; spec §6): one quiet line of keys under the composer, where a keyboard exists and the pane
-  // is wide enough for it. Refined shows key hints here only.
-  const keyHints = useMediaQuery(KEY_HINTS_QUERY);
+  // W2 Task S7c (D-5471; spec §6) drew one quiet line of keys under the composer here; desktop polish wave 205 took the
+  // line away and kept its spoken sentence, where a keyboard exists and the pane is wide enough for one.
+  const keysSpoken = useMediaQuery(KEYS_SPOKEN_QUERY);
 
   // Opening a session should put the cursor here, not leave the user to
   // click again — the exact friction reported: tapping a fleet row (or
@@ -697,21 +689,7 @@ export function Composer({
         )}
       </div>
 
-      {keyHints && (
-        <>
-          {/* The glyphs read badly aloud (⏎ as "return symbol"), so the line is for the eye and one plain sentence
-              says the same to a screen reader. */}
-          <p className="composer-hints" aria-hidden="true">
-            {KEY_HINTS.map(({ keys, word }) => (
-              <span key={word} className="composer-hint">
-                <KeyHint keys={keys} />
-                {word}
-              </span>
-            ))}
-          </p>
-          <p className="sr-only">{KEY_HINTS_SPOKEN}</p>
-        </>
-      )}
+      {keysSpoken && <p className="sr-only">{KEY_HINTS_SPOKEN}</p>}
 
       <Sheet
         open={conflict !== null}

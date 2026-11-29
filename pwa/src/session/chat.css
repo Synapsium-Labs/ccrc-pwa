@@ -2017,8 +2017,9 @@ button.metachip:active {
 }
 
 /* ------------------------------------------------------------------ *
- *  W2 Task S7c (D-5471) — the strips' container, the reading column   *
- *  and the key hints.                                                 *
+ *  W2 Task S7c (D-5471) — the strips' container and the reading       *
+ *  column (its key hints under the composer went in desktop polish    *
+ *  wave 205).                                                         *
  * ------------------------------------------------------------------ */
 /* The mail, workflow and task strips in ONE container under the transcript,
    in both skins, until S8 and S12 place them by width. Layout only.
@@ -2026,7 +2027,8 @@ button.metachip:active {
    composer does. With the header's details and the Helpers section both open,
    the header, the open section (at most half the viewport, H2) and the
    composer were taller than the pane, the transcript already at nothing: at a
-   desk the chat's `overflow: hidden` cut the composer's key-hint row at the
+   desk the chat's `overflow: hidden` cut the composer's key-hint row (gone
+   since desktop polish wave 205) at the
    pane's foot, under Instrument's status bar (measured: 22 and 24 px at 1280
    and 1600), and on a phone the composer fell below the window (48 to 83 px
    at 360 and 390).
@@ -2099,26 +2101,6 @@ button.metachip:active {
 .metachip-glyph svg {
   width: 1em;
   height: 1em;
-}
-/* The key hints: one quiet line of keys under the composer (spec §6). Only
-   rendered at ≥900 under a fine pointer (`Composer`'s query). The page
-   ground `.chat` paints behind the composer is restated here, so the
-   contrast gate measures the pair. */
-.composer-hints {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  column-gap: var(--sp-4);
-  row-gap: var(--sp-1);
-  margin: var(--sp-2) 0 0;
-  font: var(--weight-regular) var(--fs-2xs) / 1 var(--family-mono);
-  color: var(--ink-tertiary);
-  background: var(--bg-page);
-}
-.composer-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
 }
 
 /* ------------------------------------------------------------------ *
@@ -2265,8 +2247,8 @@ button.metachip:active {
   overflow-wrap: anywhere;
 }
 /* Send held while a question is up (Composer's `askUp`): the refusal's own sentence, ABOVE the field (R93), so the field
-   does not move when it appears: the gap is below the sentence. The page ground the composer sits on is restated, as
-   `.composer-hints` does, so the contrast gate measures the pair. */
+   does not move when it appears: the gap is below the sentence. The page ground the composer sits on is restated here,
+   so the contrast gate measures the pair. */
 .composer-refusal {
   margin: 0 0 var(--sp-2);
   font: var(--weight-regular) var(--fs-sm) / var(--lh-normal) var(--family-ui);

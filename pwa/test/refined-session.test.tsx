@@ -1,9 +1,9 @@
 // Refined's session (W2 Task S7c, D-5471; spec §5.3, Session, phone and laptop rows): the short header with ONE chip
-// rail, the reading column, and the key hints under the composer.
+// rail, the reading column, and the keys under the composer (spoken only since desktop polish wave 205).
 //
 // RED FIRST, and what each case catches:
 //   Refined's set without a chrome, or a chrome drawing the esc cap ....... "one chip rail from the view, no esc"
-//   the hints line without the pointer query .............................. "…under a fine pointer only"
+//   the key-hint strip drawn again, or the sentence without its query ..... "no key-hint strip at any width or pointer…"
 //   the column a fixed `width: var(--measure-chat)` ....................... "…reads min(var(--measure-chat), 100%)"
 //   the chat prose rule moved out of the column's ≥900 block (D-8059) ..... "the prose rule sits inside the same ≥900 block family…"
 //   a sheet or an Escape binding moved into the chrome ..................... "the chrome holds no sheet and no Escape effect"
@@ -128,24 +128,25 @@ describe("Refined's session chrome", () => {
   });
 });
 
-describe('the key hints under the composer', () => {
+describe('the keys under the composer, spoken only (desktop polish wave 205)', () => {
   const composer = (): void => { render(<Composer onSend={vi.fn()} pending={[]} id="lane-a-project-a" />); };
+  const SPOKEN = /^Keys: Enter sends, Shift Enter adds a newline, Escape stops the turn, Command K opens commands\.$/;
 
-  it('the hints line renders at ≥900 under a fine pointer only', () => {
-    for (const [wide, fine, shown] of [[true, true, true], [true, false, false], [false, true, false], [false, false, false]] as const) {
+  // The operator, 2026-11-29: the visible key-hint strip under the message box was wasted space, so it went. What the
+  // strip's case guarded before (one quiet line at ≥900 under a fine pointer, keys and never controls, glyphs hidden from
+  // a screen reader) is now: no visible line at any width or pointer, no key cap drawn in the composer, and the one
+  // spoken sentence still at ≥900 under a fine pointer, where a keyboard exists, and nowhere else.
+  it('no key-hint strip at any width or pointer; the spoken sentence at ≥900 under a fine pointer only', () => {
+    for (const [wide, fine, spoken] of [[true, true, true], [true, false, false], [false, true, false], [false, false, false]] as const) {
       stubMedia({ wide, fine });
       composer();
-      const line = document.querySelector('.composer-hints');
-      expect(line !== null, `wide ${wide}, fine ${fine}`).toBe(shown);
-      if (line !== null) {
-        for (const word of ['send', 'newline', 'stop', 'commands']) expect(line.textContent).toContain(word);
-        // Keys, not controls: a hint is never a tab stop.
-        expect(line.querySelectorAll('kbd').length).toBeGreaterThanOrEqual(4);
-        expect(line.querySelectorAll('button')).toHaveLength(0);
-        // The glyphs are for the eye; a screen reader hears one sentence in words.
-        expect(line).toHaveAttribute('aria-hidden', 'true');
-        expect(line.nextElementSibling?.textContent).toMatch(/Enter sends.*Shift Enter.*Escape.*Command K/);
-      }
+      const at = `wide ${wide}, fine ${fine}`;
+      expect(document.querySelector('.composer-hints'), `${at}: no strip`).toBeNull();
+      expect(document.querySelectorAll('.composer kbd'), `${at}: no key cap drawn in the composer`).toHaveLength(0);
+      const sentences = [...document.querySelectorAll('.composer .sr-only')].filter((p) => SPOKEN.test(p.textContent ?? ''));
+      expect(sentences, `${at}: the spoken sentence`).toHaveLength(spoken ? 1 : 0);
+      // Spoken, never drawn: the sentence is the screen reader's, so it carries no aria-hidden and takes no space.
+      for (const p of sentences) expect(p).not.toHaveAttribute('aria-hidden');
       cleanup();
       vi.unstubAllGlobals();
     }

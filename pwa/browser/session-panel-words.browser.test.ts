@@ -13,8 +13,10 @@
 //   - session helpers HF2 (D-8877, review 3123 F3 and F6): below the desk a worktree's path takes its row's full width on a
 //     line of its own, at a desk it shares its row's line (review 3184 F2), and at every width it breaks only after a `/`
 //     unless a segment is wider than its line; and a raw worktree's `inferred` and `Bash call …` chips sit side by side; and
-//     the composer, its key-hint row included, lies inside the session's pane and the window (F5, F7), the Helpers strip
-//     giving way, never past its head.
+//     the composer lies inside the session's pane and the window (F5, F7), the Helpers strip giving way, never past its
+//     head (the key-hint row it once measured beside the composer is gone since desktop polish wave 205, below).
+//   - desktop polish wave 205: at a desk with a fine pointer, in each skin and theme, the composer draws no key-hint strip
+//     and ends at its field (no row and no height left under it), and the keys' one spoken sentence is still there.
 // With `CCRC_SHOTS=<dir>` it saves one picture per view, before its assertions, so the same file run over `origin/main`
 // gives the matrix's "before" column.
 //
@@ -157,13 +159,12 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
               door: box('.chat-details-toggle'),
               helpersHead: box('.chat-strips .helpers-strip > * > button[aria-expanded]') || box('.chat-strips .helpers-strip button[aria-expanded]'),
               line2Overflow: [...document.querySelectorAll('.helper-line2')].filter((l) => l.scrollWidth > l.clientWidth + 1).length,
-              // HF2 (review 3123 F5 and F7): with every door open the composer, its key-hint row included, still lies inside the
-              // session's pane and the window: the strips give way before it does.
+              // HF2 (review 3123 F5 and F7): with every door open the composer still lies inside the session's pane and the
+              // window: the strips give way before it does. The key-hint row this once measured beside the composer went in
+              // desktop polish wave 205, so the composer's own box, whose foot is now its field's, is the whole subject.
               composerIn: (() => {
                 const chat = document.querySelector('.chat')!.getBoundingClientRect();
-                const composer = document.querySelector('.composer')!.getBoundingClientRect();
-                const hints = document.querySelector('.composer-hints')?.getBoundingClientRect() ?? null;
-                const bottom = Math.max(composer.bottom, hints?.bottom ?? 0);
+                const bottom = document.querySelector('.composer')!.getBoundingClientRect().bottom;
                 return { inPane: bottom <= chat.bottom + 0.5, inWindow: bottom <= window.innerHeight + 0.5, over: Math.round(bottom - Math.min(chat.bottom, window.innerHeight)) };
               })(),
               helpersHeadShown: (() => {
@@ -229,8 +230,8 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
               }),
             };
           });
-          // HF2's record (review 3123 F5 and F7), measured and written down, never asserted here: where the composer, its key-hint
-          // row and the details end against the viewport and the status bar, with every door open.
+          // HF2's record (review 3123 F5 and F7), measured and written down, never asserted here: where the composer and the
+          // details end against the viewport and the status bar, with every door open (the key-hint row went in wave 205).
           const measureTo = process.env['CCRC_MEASURE'];
           if (measureTo !== undefined && measureTo !== '') {
             const m = await page.evaluate(() => {
@@ -243,7 +244,7 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
               return {
                 vh: window.innerHeight, scrollH: document.documentElement.scrollHeight, head: rect('.chat-head'),
                 worktrees: rect('.sess-worktrees'), strips: rect('.chat-strips'), composer: rect('.composer'),
-                hints: rect('.composer-hints'), statusBar: rect('.ins-status'), list: rect('.chat-list'),
+                statusBar: rect('.ins-status'), list: rect('.chat-list'),
                 pane: rect('.shell-detail'), statusRow: rect('.shell-status'), chat: rect('.chat'), body: rect('.chat-body'),
               };
             });
@@ -258,7 +259,7 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
           expect(read.worktrees, 'the worktrees section, once').toBe(1);
           expect(read.paths, 'each worktree path starts on the screen and is drawn whole').toEqual([true, true]);
           expect(read.line2Overflow, 'no Helpers line 2 runs past its row').toBe(0);
-          expect(read.composerIn, 'the composer and its key hints inside the pane and the window').toMatchObject({ inPane: true, inWindow: true });
+          expect(read.composerIn, 'the composer inside the pane and the window').toMatchObject({ inPane: true, inWindow: true });
           expect(read.helpersHeadShown, 'the Helpers strip never gives way past its head').toBe(true);
           expect(read.chipPairs.length, 'the raw worktree draws both chips').toBe(1);
           expect(read.chipPairs, 'inferred and its Bash call, side by side (D-6999)').toEqual([true]);
@@ -278,6 +279,67 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
             if (read.door > 0) expect(read.door, 'the details door takes the tap floor').toBeGreaterThanOrEqual(44);
             if (read.helpersHead > 0) expect(read.helpersHead, 'the Helpers head takes the tap floor').toBeGreaterThanOrEqual(44);
           }
+          expect(errors).toEqual([]);
+        } finally {
+          await ctx.close();
+        }
+      }, 60_000);
+    }
+  }
+});
+
+// Desktop polish wave 205 (the operator, 2026-11-29: the key-hint strip under the message box was wasted space): at a desk
+// with a fine pointer, where the strip used to draw, the composer draws none, in each skin and theme. Its last in-flow
+// child is the field's bar and the composer ends at that bar plus its own bottom padding, so no empty row and no reserved
+// height is left under the field; and the keys' spoken sentence is still in the composer for a screen reader. With
+// `CCRC_SHOTS=<dir>` it saves the composer's foot at 1600 per skin and theme, before its assertions, so the same file run
+// over `origin/main` gives the "before" picture.
+describe('the composer at a desk draws no key-hint strip (desktop polish wave 205)', () => {
+  for (const skin of SKINS) {
+    for (const theme of THEMES) {
+      it(`${skin}, ${theme} at 1600 under a fine pointer: no strip, no row under the field, the spoken sentence kept`, async () => {
+        const { ctx, page, errors } = await openApp(browser!, { skin, theme, width: 1600 }, FIXTURE);
+        try {
+          await page.goto(`${server!.origin}/s/${ID}`);
+          await page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
+          await page.waitForSelector('.composer .inputbar', { timeout: 20_000 });
+          await page.evaluate(async () => { await document.fonts.ready; });
+          await page.waitForTimeout(400);
+          const shots = process.env['CCRC_SHOTS'];
+          if (shots !== undefined && shots !== '') {
+            const foot = await page.locator('.composer').boundingBox();
+            if (foot !== null) {
+              const top = Math.max(0, foot.y - 120);
+              await page.screenshot({ path: `${shots}/composer-${skin}-${theme}-1600.png`, clip: { x: 0, y: top, width: 1600, height: 900 - top } });
+            }
+          }
+          const read = await page.evaluate(() => {
+            const composer = document.querySelector<HTMLElement>('.composer')!;
+            const style = getComputedStyle(composer);
+            const inFlow = [...composer.children].filter((c) => {
+              const s = getComputedStyle(c);
+              return s.display !== 'none' && s.position !== 'absolute' && s.position !== 'fixed';
+            });
+            const last = inFlow.at(-1) ?? null;
+            const box = composer.getBoundingClientRect();
+            const foot = box.bottom - parseFloat(style.paddingBottom) - parseFloat(style.borderBottomWidth);
+            return {
+              fine: matchMedia('(pointer: fine)').matches,
+              strip: document.querySelectorAll('.composer-hints').length,
+              caps: composer.querySelectorAll('kbd').length,
+              lastIsField: last?.classList.contains('inputbar') === true,
+              gap: last === null ? null : Math.round((foot - last.getBoundingClientRect().bottom) * 10) / 10,
+              spoken: [...composer.querySelectorAll('.sr-only')].map((p) => p.textContent ?? ''),
+            };
+          });
+          expect(read.fine, 'a fine pointer, where the strip used to draw').toBe(true);
+          expect(read.strip, 'no key-hint strip').toBe(0);
+          expect(read.caps, 'no key cap drawn in the composer').toBe(0);
+          expect(read.lastIsField, "the field's bar is the composer's last row").toBe(true);
+          expect(read.gap, 'the field measured').not.toBeNull();
+          expect(Math.abs(read.gap!), 'no height left under the field').toBeLessThanOrEqual(0.5);
+          expect(read.spoken, 'the keys still spoken to a screen reader')
+            .toContain('Keys: Enter sends, Shift Enter adds a newline, Escape stops the turn, Command K opens commands.');
           expect(errors).toEqual([]);
         } finally {
           await ctx.close();

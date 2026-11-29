@@ -205,6 +205,40 @@ describe('the single keys', () => {
     expect(screen.getByText('Next session')).toBeTruthy();
   });
 
+  // Desktop polish wave 205 (the coordinator's ruling): the composer's key-hint strip went, so the sheet names the
+  // message box's keys and the stop key, as rows of its own (keys, not commands: none is offered in the palette). They are
+  // listed where they act, as every other row is: on a session screen under a fine pointer, where Enter sends and Escape
+  // stops a turn (`Composer`, `useEscapeInterrupt`). On glass Enter is a newline and no Escape is bound, so none is listed.
+  it("the sheet lists Send, New line and Stop the turn on a session at a desk, and nowhere they do not act", () => {
+    const rowsOf = (): string[] => within(shortcutsSheet()!).getAllByRole('listitem').map((li) =>
+      `${li.firstElementChild?.textContent ?? ''}: ${[...li.querySelectorAll('kbd')].map((k) => k.textContent).join('+')}`);
+    const OWN = ['Send: Enter', 'New line: Shift+Enter', 'Stop the turn: Esc'];
+    for (const [fine, onSession, listed] of [[true, true, true], [false, true, false], [true, false, false]] as const) {
+      stubPointer(fine);
+      const at = `fine ${fine}, on a session ${onSession}`;
+      render(onSession
+        ? <><SessionHeaderHost {...headerProps()} layer={false} /><CommandLayer openNewSession={vi.fn()} /></>
+        : <CommandLayer openNewSession={vi.fn()} />);
+      fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
+      expect(shortcutsSheet(), `${at}: the sheet opens`).not.toBeNull();
+      const rows = rowsOf();
+      for (const row of OWN) expect(rows.includes(row), `${at}: ${row}`).toBe(listed);
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+    // Keys, not commands: the palette offers none of the three, by title or by key.
+    stubPointer(true);
+    render(<><SessionHeaderHost {...headerProps()} layer={false} /><CommandLayer openNewSession={vi.fn()} /></>);
+    const input = openPalette();
+    const optionKeys = screen.getAllByRole('option').flatMap((o) => [...o.querySelectorAll('kbd')].map((k) => k.textContent));
+    expect(optionKeys.filter((k) => k === 'Enter' || k === 'Shift' || k === 'Esc'), 'no option bound to Enter, Shift or Esc').toEqual([]);
+    for (const word of ['Send', 'New line', 'Stop the turn']) {
+      fireEvent.change(input, { target: { value: word } });
+      expect(screen.queryAllByRole('option').map((o) => o.textContent ?? '').filter((t) => t.startsWith(word)), `no "${word}" command`)
+        .toEqual([]);
+    }
+  });
+
   it('a single key with Ctrl, Alt or Meta held fires nothing', () => {
     render(<CommandLayer openNewSession={vi.fn()} />);
     for (const mod of ['ctrlKey', 'altKey', 'metaKey'] as const) {

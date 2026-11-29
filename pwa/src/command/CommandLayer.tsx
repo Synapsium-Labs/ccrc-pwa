@@ -8,6 +8,7 @@ import {
 } from '@ccrc/ui';
 import { useAuthLost } from '../lib/auth';
 import { useLocation } from '../lib/router';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { useFollowLink } from '../lib/useTabLink';
 import { setSkin } from '../lib/skin';
 import { setTheme } from '../lib/theme';
@@ -36,9 +37,19 @@ function isPage(r: void | CommandPage): r is CommandPage {
   return typeof r === 'object' && r !== null;
 }
 
-/** The palette's chord, which the layer owns (`useShortcuts` binds it). The shortcut sheet lists it, and the composer's key
- *  hints show it (W2 Task S7c). */
-export const PALETTE_KEYS: readonly string[] = [COMMAND_KEY, 'K'];
+/** The palette's chord, which the layer owns (`useShortcuts` binds it). The shortcut sheet lists it. The composer's key
+ *  hints showed it too (W2 Task S7c) until desktop polish wave 205 removed them, so the layer is its one reader. */
+const PALETTE_KEYS: readonly string[] = [COMMAND_KEY, 'K'];
+
+/** The session screen's own keys, which are no commands: the message box's Enter and Shift+Enter (`Composer`) and the
+ *  screen's Escape interrupt (`useEscapeInterrupt`). The sheet lists them, as rows of its own, where they act: on a session
+ *  under a fine pointer, where Enter sends and Escape stops a turn. On glass Enter is a newline and no Escape is bound.
+ *  The composer's key-hint strip named them until desktop polish wave 205 took it away (the coordinator's ruling). */
+const SESSION_KEYS: readonly { id: string; title: string; keys: readonly string[] }[] = [
+  { id: 'send', title: 'Send', keys: ['Enter'] },
+  { id: 'newline', title: 'New line', keys: ['Shift', 'Enter'] },
+  { id: 'stop', title: 'Stop the turn', keys: ['Esc'] },
+];
 
 /** What the layer needs from the shell: the fleet flows' New session door
  *  (`useFleetFlows().openNewSession`), handed down by `app.tsx`. */
@@ -126,6 +137,8 @@ export function CommandLayer({ openNewSession }: CommandLayerProps): ReactNode {
   const session = useSessionCommandTarget();
   // The inspector rail's flip (desktop polish T3e, D-6385), while a part places one.
   const inspector = useInspectorCommandTarget();
+  // Where the session screen's own keys act (`SESSION_KEYS`): a keyboard is likely.
+  const finePointer = useMediaQuery('(pointer: fine)');
   // The home and the word (Overlord W1 home, Task 3): "Go home" and the wordmark read where the home is, and "Go to Overlord"
   // is offered only while the server advertises the word.
   const home = useHome();
@@ -214,9 +227,11 @@ export function CommandLayer({ openNewSession }: CommandLayerProps): ReactNode {
   // commands offered in this context, plus the one chord the layer itself
   // owns. `useShortcuts` binds every key everywhere, but a single key skips
   // `when` and its run does nothing where its command is not offered (the
-  // inspector's `i` with no rail placed), so such a key is not listed.
+  // inspector's `i` with no rail placed), so such a key is not listed. The
+  // session screen's own keys follow the same rule (`SESSION_KEYS`).
   const rows: { id: string; title: string; keys: readonly string[] }[] = [
     { id: 'palette', title: 'Open the command palette', keys: PALETTE_KEYS },
+    ...(session !== null && finePointer ? SESSION_KEYS : []),
     ...available(commands, ctx).flatMap((c) => (c.keys === undefined ? [] : [{ id: c.id, title: c.title, keys: c.keys }])),
   ];
 
