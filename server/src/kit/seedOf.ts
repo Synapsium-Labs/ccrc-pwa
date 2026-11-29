@@ -19,7 +19,6 @@ export interface SeedPlan {
 export type SeedRefusal = 'no-homes-read';
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-const NO_PARTS: KitPackageParts = { skills: [], agents: [], mcpServers: [], hookEvents: [] };
 const INTEGER_PART = /^\d+$/;
 
 /** Dot-separated integer parts compare numerically; a version with any other part falls back to string order. */
@@ -86,7 +85,8 @@ export function seedOf(census: CensusLine): SeedPlan | { kind: 'refused'; refusa
 
   const packages: KitPackage[] = [...best.entries()].map(([name, seen]) => ({
     name, version: seen.version, source: sourceOfKey(name), kind: 'claude-code-plugin' as const,
-    parts: seen.parts === 'unreadable' ? NO_PARTS : seen.parts,
+    // Every sighting unreadable: the package's hooks were never measured, so it is `unmeasured`, never empty parts (spec §10).
+    parts: seen.parts === 'unreadable' ? 'unmeasured' as const : seen.parts,
   })).sort((a, b) => compare(a.name, b.name));
 
   const sourceByName = new Map<string, KitSource>();

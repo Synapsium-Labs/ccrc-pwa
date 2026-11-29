@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FLEET_ROLES, type FleetRole } from '../../shared/fleetRoles.js';
 import type { KitEntry, KitLayer, KitPackage, KitSource } from '../../shared/kit.js';
-import { decideKit, kitDigestOf, layerRefusalOf, layerWidens, seededOf, userSourceLoads, type KitInputs, type KitStoreView } from '../src/kit/decideKit.js';
+import { decideKit, kitDigestOf, layerRefusalOf, layerWidens, mayCarryHook, seededOf, userSourceLoads, type KitInputs, type KitStoreView } from '../src/kit/decideKit.js';
 
 const pkg = (name: string, version: string, over: Partial<KitPackage> = {}): KitPackage => ({
   name, version, source: 'market-a', kind: 'claude-code-plugin',
@@ -33,14 +33,15 @@ describe('decideKit', () => {
     const d = decideKit(inputs({
       roleLayer: layer('role', 'worker', ['pkg-b@market-a', 'pkg-a@market-a']),
       projectLayer: layer('project', 'project-a', ['pkg-b@market-a', 'pkg-c@market-a']),
-      flowPackages: ['pkg-a@market-a'],
-      store: store([pkg('pkg-a@market-a', '1.0.0'), pkg('pkg-b@market-a', '2.0.0'), pkg('pkg-c@market-a', '3.0.0')]),
+      flowPackages: ['pkg-d@market-a', 'pkg-a@market-a'],   // pkg-d is in the flow alone: dropping the flow union loses it
+      store: store([pkg('pkg-a@market-a', '1.0.0'), pkg('pkg-b@market-a', '2.0.0'), pkg('pkg-c@market-a', '3.0.0'), pkg('pkg-d@market-a', '4.0.0')]),
     }));
     expect(d).toEqual({ kind: 'kit', kit: expect.objectContaining({ entries: [
       CCRC,
       { name: 'pkg-a@market-a', version: '1.0.0', builtin: false },
       { name: 'pkg-b@market-a', version: '2.0.0', builtin: false },
       { name: 'pkg-c@market-a', version: '3.0.0', builtin: false },
+      { name: 'pkg-d@market-a', version: '4.0.0', builtin: false },
     ] }) });
   });
 
@@ -87,6 +88,14 @@ describe('decideKit', () => {
     const base = { roleLayer: layer('role', 'x', ['pkg-h@market-a']), store: store([hooked]) };
     expect(decideKit(inputs({ role: 'overlord', ...base })))
       .toEqual({ kind: 'refused', refusal: 'overlord-hook', packages: ['pkg-h@market-a'] });
+    expect(decideKit(inputs({ role: 'worker', ...base })).kind).toBe('kit');
+  });
+
+  it('the Overlord refuses a package whose parts were never measured (spec 10 fails closed), while a worker takes it', () => {
+    const unmeasured = pkg('pkg-u@market-a', '1.0.0', { parts: 'unmeasured' });
+    const base = { roleLayer: layer('role', 'x', ['pkg-u@market-a']), store: store([unmeasured]) };
+    expect(decideKit(inputs({ role: 'overlord', ...base })))
+      .toEqual({ kind: 'refused', refusal: 'overlord-hook', packages: ['pkg-u@market-a'] });
     expect(decideKit(inputs({ role: 'worker', ...base })).kind).toBe('kit');
   });
 
@@ -163,6 +172,18 @@ describe('layerRefusalOf (Kit W1 A8: what a layer write may name, decided before
   it('is null for names the store holds', () => {
     expect(layerRefusalOf(layer('role', 'worker', ['pkg-a@market-a', 'pkg-h@market-a']), st)).toBeNull();
     expect(layerRefusalOf(layer('role', 'worker', []), st)).toBeNull();
+  });
+  it('refuses a package whose parts were never measured in the Overlord role layer alone, as it refuses a hook', () => {
+    const unmeasured = pkg('pkg-u@market-a', '1.0.0', { parts: 'unmeasured' });
+    const sv = store([pkg('pkg-a@market-a', '1.0.0'), unmeasured]);
+    expect(layerRefusalOf(layer('role', 'overlord', ['pkg-a@market-a', 'pkg-u@market-a']), sv))
+      .toEqual({ word: 'overlord-hook', packages: ['pkg-u@market-a'] });
+    expect(layerRefusalOf(layer('role', 'worker', ['pkg-u@market-a']), sv)).toBeNull();
+  });
+  it('mayCarryHook: unmeasured parts or any hook event; empty measured parts do not', () => {
+    expect(mayCarryHook(pkg('p', '1', { parts: 'unmeasured' }))).toBe(true);
+    expect(mayCarryHook(pkg('p', '1', { parts: { skills: [], agents: [], mcpServers: [], hookEvents: ['Stop'] } }))).toBe(true);
+    expect(mayCarryHook(pkg('p', '1'))).toBe(false);
   });
   it('names the packages the store does not hold, the built-in ccrc among them (it is built in, never a layer entry)', () => {
     expect(layerRefusalOf(layer('project', 'project-a', ['pkg-z@market-a', 'ccrc', 'pkg-a@market-a']), st))

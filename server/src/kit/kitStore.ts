@@ -11,6 +11,8 @@
 //   for bad JSON, an unknown kind, a trusted value outside 0 and 1, a layer scope outside the two words, and a `packages`
 //   value that is not an array of strings; a query that throws (a table missing on a file too old to have it) is `unreadable`
 //   too. It never answers a store without the row, and it never throws: the decider turns `unreadable` into `store-unreadable`.
+// - A PACKAGE'S `parts` IS EITHER THE FOUR NAME LISTS OR THE JSON TEXT `"unmeasured"` (every sighting's parts were unreadable); it is
+//   never stored as empty lists, since the Overlord's no-hook rule fails closed on it (`mayCarryHook`).
 // - THE MAPS ARE KEYED BY THE ROW'S OWN `name`, so a key always equals the value's `name`.
 // - THE SEED RUNS ONCE: `applySeed` refuses `already-seeded`, writing nothing, when any `kit_packages` row exists or a 'seed' event
 //   was recorded (the two readings `seededOf` counts, so a seed of homes with no plugin is not seeded twice). It never
@@ -44,8 +46,9 @@ function jsonOf(table: string, row: string, field: string, raw: unknown): unknow
   try { return JSON.parse(raw) as unknown; } catch { return bad(table, row, `${field} is not JSON`); }
 }
 
-function partsOf(table: string, row: string, raw: unknown): KitPackageParts {
+function partsOf(table: string, row: string, raw: unknown): KitPackageParts | 'unmeasured' {
   const v = jsonOf(table, row, 'parts', raw);
+  if (v === 'unmeasured') return 'unmeasured';
   const o = (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : bad(table, row, 'parts is not an object')) as Record<string, unknown>;
   const field = (k: keyof KitPackageParts): string[] => {
     const x = o[k];

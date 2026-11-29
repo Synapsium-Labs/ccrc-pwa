@@ -81,6 +81,17 @@ describe('applySeed', () => {
     db.close();
   });
 
+  it('a package whose parts were never measured is stored as the word unmeasured and reads back as it', () => {
+    const db = openFresh();
+    const unmeasured: KitPackage = { ...pkgA, name: 'pkg-u@market-a', parts: 'unmeasured' };
+    expect(applySeed(db, plan({ packages: [pkgA, unmeasured] }), 'actor-a', 1000)).toBe('seeded');
+    expect(db.prepare('SELECT parts FROM kit_packages WHERE name = ?').get('pkg-u@market-a')).toEqual({ parts: '"unmeasured"' });
+    const r = kitStoreView(db);
+    expect(r.kind === 'read' && r.value.packages.get('pkg-u@market-a')?.parts).toBe('unmeasured');
+    expect(r.kind === 'read' && r.value.packages.get('pkg-a@market-a')?.parts).toEqual(pkgA.parts);
+    db.close();
+  });
+
   it('a seed of homes with no plugin is not seeded twice: the seed event alone refuses the second apply', () => {
     const db = openFresh();
     const empty = plan({ packages: [], roleLayers: [] });
@@ -204,6 +215,13 @@ describe('kitStoreView answers unreadable, never a store missing the row and nev
     const detail = unreadable(db);
     expect(detail).toContain('kit_packages');
     expect(detail).toContain('pkg-b@market-a');
+    db.close();
+  });
+
+  it('a package whose parts are any other string than unmeasured is unreadable', () => {
+    const db = seeded();
+    db.prepare(`UPDATE kit_packages SET parts = '"empty"' WHERE name = 'pkg-a@market-a'`).run();
+    expect(unreadable(db)).toContain('pkg-a@market-a');
     db.close();
   });
 

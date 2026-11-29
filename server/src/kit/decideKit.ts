@@ -39,6 +39,12 @@ export function userSourceLoads(profile: LaunchProfile): boolean {
   return profile.surface === null || (profile.surface.settingSources as readonly string[]).includes('user');
 }
 
+/** True when a package may carry a hook: its hook events name one, or they were never measured (`parts: 'unmeasured'`). The ONE
+ *  predicate the Overlord's no-hook rule (spec §10) asks, in `decideKit` and in `layerRefusalOf`: unmeasured fails closed. */
+export function mayCarryHook(p: KitPackage): boolean {
+  return p.parts === 'unmeasured' || p.parts.hookEvents.length > 0;
+}
+
 export function decideKit(i: KitInputs): KitDecision {
   const names = new Set<string>([...(i.roleLayer?.packages ?? []), ...(i.projectLayer?.packages ?? []), ...i.flowPackages]);
   names.delete(KIT_CCRC_PACKAGE);
@@ -55,7 +61,7 @@ export function decideKit(i: KitInputs): KitDecision {
   if (untrusted.length > 0) return refused('untrusted-source', untrusted);
 
   if (i.role === 'overlord') {
-    const hooked = [...known.values()].filter((p) => p.parts.hookEvents.length > 0).map((p) => p.name);
+    const hooked = [...known.values()].filter(mayCarryHook).map((p) => p.name);
     if (hooked.length > 0) return refused('overlord-hook', hooked);
   }
 
@@ -84,11 +90,13 @@ export function seededOf(view: { packages: ReadonlyMap<string, KitPackage>; seed
  *  so it is unknown here too: every kit holds it already, K12), or, in the Overlord's role layer, a package with a hook (§10).
  *  Decided before any write, so a refused layer is never stored (`decideKit` still refuses what a stored layer names that later
  *  moved). Unknown outranks the hook: a name the store lacks has no parts to read. */
-export function layerRefusalOf(layer: KitLayer, store: KitStoreView): { word: 'unknown-package' | 'overlord-hook'; packages: readonly string[] } | null {
+export function layerRefusalOf(
+  layer: KitLayer, store: KitStoreView,
+): { word: Extract<KitRefusal, 'unknown-package' | 'overlord-hook'>; packages: readonly string[] } | null {
   const unknown = [...new Set(layer.packages.filter((n) => !store.packages.has(n)))].sort(compare);
   if (unknown.length > 0) return { word: 'unknown-package', packages: unknown };
   if (layer.scope === 'role' && layer.key === 'overlord') {
-    const hooked = [...new Set(layer.packages.filter((n) => (store.packages.get(n)?.parts.hookEvents.length ?? 0) > 0))].sort(compare);
+    const hooked = [...new Set(layer.packages.filter((n) => { const p = store.packages.get(n); return p !== undefined && mayCarryHook(p); }))].sort(compare);
     if (hooked.length > 0) return { word: 'overlord-hook', packages: hooked };
   }
   return null;

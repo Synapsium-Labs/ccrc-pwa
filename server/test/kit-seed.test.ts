@@ -101,10 +101,16 @@ describe('seedOf', () => {
     expect(p.packages[0]?.parts).toEqual(parts);
   });
 
-  it('when no home reads the parts, the package is still seeded with empty parts', () => {
+  it('when no home reads the parts, the package is still seeded, with parts unmeasured and never empty (spec 10 fails closed)', () => {
     const p = plan(census(home('acct-a', { installedPlugins: [plugin('pkg-a@market-a', '1.0.0', 'unreadable')] })));
     expect(p.packages).toHaveLength(1);
-    expect(p.packages[0]?.parts).toEqual(EMPTY);
+    expect(p.packages[0]?.parts).toBe('unmeasured');
+    // one home that reads the parts at the same version is a measurement: the package is not unmeasured then
+    const q = plan(census(
+      home('acct-a', { installedPlugins: [plugin('pkg-a@market-a', '1.0.0', 'unreadable')] }),
+      home('acct-b', { installedPlugins: [plugin('pkg-a@market-a', '1.0.0', EMPTY)] }),
+    ));
+    expect(q.packages[0]?.parts).toEqual(EMPTY);
   });
 
   it('a package comes from the marketplace after its last @, and every listed marketplace is a trusted source', () => {
