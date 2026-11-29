@@ -45665,7 +45665,7 @@ _kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name
 }
 
 _kit_home() {   # account config-dir -> one home object (a JSON line)
-  local acct="$1" dir="$2" detail="" sS sL sP sM sK sA sU vS vL vP vM vK vA vU
+  local acct="$1" dir="$2" detail="" uc sS sL sP sM sK sA sU vS vL vP vM vK vA vU
   if [[ -z "$dir" ]]; then detail=config-dir-unset
   elif [[ -d "$dir" && -r "$dir" && -x "$dir" ]]; then :
   elif [[ -e "$dir" || -L "$dir" ]]; then detail=config-dir-unreadable
@@ -45683,7 +45683,9 @@ _kit_home() {   # account config-dir -> one home object (a JSON line)
   _kit_names "$dir/skills" dirs; sK="$_KIT_ST"; vK="$_KIT_V"
   _kit_names "$dir/agents" mds; sA="$_KIT_ST"; vA="$_KIT_V"
   # Only the MCP server NAMES of the user config: the rest of that file (the account block, the projects) is never read.
-  _kit_json "$dir/.claude.json" '[]' '(.mcpServers // {}) | if type == "object" then keys else error("shape") end'; sU="$_KIT_ST"; vU="$_KIT_V"
+  # The default home, `$HOME/.claude` (no config-dir override), keeps that file at `$HOME/.claude.json`, beside it.
+  uc="$dir/.claude.json"; [[ "${dir%/}" == "$HOME/.claude" ]] && uc="$HOME/.claude.json"
+  _kit_json "$uc" '[]' '(.mcpServers // {}) | if type == "object" then keys else error("shape") end'; sU="$_KIT_ST"; vU="$_KIT_V"
   jq -nc --arg acct "$acct" --arg sS "$sS" --arg sL "$sL" --arg sP "$sP" --arg sM "$sM" --arg sK "$sK" --arg sA "$sA" --arg sU "$sU" \
     --argjson S "$vS" --argjson L "$vL" --argjson P "$vP" --argjson M "$vM" --argjson K "$vK" --argjson A "$vA" --argjson U "$vU" \
     '{account: $acct, state: "read", detail: null,

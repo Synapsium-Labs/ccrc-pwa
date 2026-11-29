@@ -253,6 +253,36 @@ describe('ccd kit-homes: one part\'s failure never stops the others', () => {
   });
 });
 
+describe('ccd kit-homes: the default home keeps its user config beside it', () => {
+  const DEFAULT_ROSTER = {
+    version: 1,
+    accounts: [{ id: 'acct-d', label: 'acct-d', configDirSuffix: '.claude', exec: { kind: 'upstream' }, homeAble: true, hue: 'cyan', telemetry: 'anthropic' }],
+  };
+
+  it('an account on $HOME/.claude reads its MCP server names from $HOME/.claude.json, not from inside the directory', () => {
+    seedAccountsSh(h.home, DEFAULT_ROSTER);
+    fs.mkdirSync(path.join(h.home, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(h.home, '.claude.json'), JSON.stringify({ mcpServers: { 'mcp-default': { command: 'c' } }, userID: 'KITCANARY4' }));
+    // A decoy at the config-directory spelling: the default home never reads it.
+    fs.writeFileSync(path.join(h.home, '.claude', '.claude.json'), JSON.stringify({ mcpServers: { 'mcp-decoy': {} } }));
+    const { run, line } = census();
+    const d = homeOf(line, 'acct-d');
+    expect(d.parts.userConfig).toBe('read');
+    expect(d.mcpServers).toEqual(['mcp-default']);
+    expect(run.stdout).not.toContain('KITCANARY');
+  });
+
+  it('the default home with no $HOME/.claude.json is userConfig: absent, and a non-default home still reads inside its own directory', () => {
+    seedAccountsSh(h.home, DEFAULT_ROSTER);
+    fs.mkdirSync(path.join(h.home, '.claude'), { recursive: true });
+    expect(homeOf(census().line, 'acct-d').parts.userConfig).toBe('absent');
+    seedAccountsSh(h.home, ROSTER);
+    fs.writeFileSync(path.join(h.home, '.claude.json'), JSON.stringify({ mcpServers: { 'mcp-top': {} } }));
+    put('acct-a', '.claude.json', { mcpServers: { 'mcp-own': {} } });
+    expect(homeOf(census().line, 'acct-a').mcpServers).toEqual(['mcp-own']);
+  });
+});
+
 describe('ccd kit-homes: what never leaves ccd', () => {
   it('prints none of the five canaries: an MCP server\'s env, a foreign hook\'s command, a URL\'s password, the account block and the secret directory', () => {
     plantFullHome();
