@@ -234,9 +234,10 @@ describe('the hash and the shape version (plan 2.5)', () => {
   });
   // Wave 202 fix round 1 (review 4340 F9 1 and F6; the coordinator's ruling): the version at its literal. A stored shape
   // keeps the version it was shaped at and is never shaped again, so a rule change that moved no version would compare an
-  // older build's hash with a hash of the new rule. This case makes a moved version a deliberate act.
+  // older build's hash with a hash of the new rule. This case makes a moved version a deliberate act. Fix round 2 (review
+  // 4353) moved it once more, before anything landed.
   it('the shape version is held at its literal: a rule change needs a probe row that shows it, and a new literal here', () => {
-    expect(FRAME_SHAPE_VERSION, 'the shape rule changed what it answers on its probes: add a probe row for the change if none shows it, and set the new literal here (every stored shape at the old version then compares nothing)').toBe('98742f3f5818492b');
+    expect(FRAME_SHAPE_VERSION, 'the shape rule changed what it answers on its probes: add a probe row for the change if none shows it, and set the new literal here (every stored shape at the old version then compares nothing)').toBe('0c5ce52bcb608c17');
   });
   it('the version is computed from the rule\'s answers on its probes: 16 hex, and a rule that answers otherwise has another', () => {
     expect(FRAME_SHAPE_VERSION).toMatch(FRAMES_VERSION_SHAPE);

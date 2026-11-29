@@ -210,6 +210,17 @@ export function frameShapeVersionOf(shape: typeof frameShape): string {
     [boxed(rule, '\x1b[48;5;2m  frames row 001 of 003 abc', '\x1b[58;5;2m  frames row 002 of 003 abc', '\x1b[38;2;2;2;2m  earlier turn ZQX',
       '\x1b[38:5:2;2m  frames row 001 of 003 abc', '\x1b[2m\x1b[0m  frames row 002 of 003 abc', '\x1b[2m\x1b[m  earlier turn ZQX',
       '\x1b[2m  \x1b[22mframes row 001 of 003 abc', '\x1b[2m\t\x1b[22mframes row 002 of 003 abc', '\x1b[2:1m  frames row 002 of 003 abc', '\x1b[38;9;2m  earlier turn ZQX'), null],
+    // Wave 202 fix round 2 (review 4353, round 2): the rule-parts round 1's table still left without a row.
+    // A `]` before the paste label (an image chip, then a paste chip): the bracket is searched for from the label.
+    [boxed(rule, '❯ [Image #1] [Pasted text #2 +3 lines]'), null],
+    // One blank row per corner of the border set (the lone `╰` is above, the side `│` in the class probe).
+    [boxed(rule, '❯ frames row 001 of 003 abc', '   ╭   ', '   ╮   ', '   ╯   '), null],
+    // A no-break space before the glyph: the glyph is found after any whitespace, not only a space.
+    [boxed(rule, ' ❯ frames row 001 of 003 abc'), null],
+    // A digit outside ASCII in the chip's number: a chip needs a digit of any script.
+    [boxed(rule, '❯ [Pasted text #١ +3 lines]'), null],
+    // A rule row that is also the part's own text (its own `ours` holds the run of `─`): the rule wins over our text.
+    [boxed('─'.repeat(10) + ' rule words', '❯ frames row 001 of 003 abc'), null, ['─'.repeat(10) + ' rule words']],
   ];
   return hex16(JSON.stringify(probes.map(([t, c, o]) => shape(t, c, o ?? ours))));
 }

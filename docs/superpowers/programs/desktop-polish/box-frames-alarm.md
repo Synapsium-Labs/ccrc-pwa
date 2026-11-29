@@ -33,7 +33,8 @@ fakes over fixture homes.
   then moved it on `main`, and on this branch merged with that `main` it prints `497e2fd1732fcb5d`, as `main` does.
   `FRAME_SHAPE_VERSION` printed `63995109e58f3505` before and after that merge. With the border kept (fix round 1) it
   prints `1e927e9e1f7e0592`; no shape was ever stored, so the move costs nothing. Wave 202's probe rows move it once more,
-  to `98742f3f5818492b` (section 12).
+  to `0c5ce52bcb608c17` (section 12; the branch's earlier values `b99d2d96ff79c72a` and `98742f3f5818492b` were never on
+  `main`).
 
 ## 2. What the status read carries, and when
 
@@ -420,9 +421,9 @@ grammar whose take-back changes a token has a probe row, and a mutant that takes
 join `frameShapeVersionOf`'s table: an other row with edge characters from the top rule down (`  ⎿  some words here`), a
 glyph row in the older glyph (`>`), a rule label with whitespace runs inside it (`12   of<tab>345`) and a chip with no
 closing bracket.
-- **The version moves once: `1e927e9e1f7e0592` on `main` before, `98742f3f5818492b` after** (fix round 1 below widened the
-  table to the whole grammar before anything landed). The wave's first push printed `b99d2d96ff79c72a`; that value was
-  never on `main`, and no shape was ever stored at it. The two import swaps of item 4 move nothing: with the four rows
+- **The version moves once: `1e927e9e1f7e0592` on `main` before, `0c5ce52bcb608c17` after** (fix rounds 1 and 2 below
+  widened the table to the whole grammar before anything landed). The wave's first push printed `b99d2d96ff79c72a`, and
+  fix round 1's push `98742f3f5818492b`; neither value was ever on `main`, and no shape was ever stored at either. The two import swaps of item 4 move nothing: with the four rows
   dropped, the version still prints `1e927e9e1f7e0592` (measured on the scratch clone).
 - Measured on the scratch clone, before the rows: each of the four take-backs (S26 edges, S27 the older glyph, S28 whitespace
   in a label, S29 an open chip) left the version at `1e927e9e1f7e0592`; a control (dim taken back) moved it. After the
@@ -437,7 +438,7 @@ closing bracket.
   never `same-form`, read back through the status read's one reader (with a newest build that is not complete it would be
   `incomplete`, as for any build). The case exercises the decider and the one reader, not the route. T23 (a comparison
   that also took the old version) reds it and is green on the old suite. **As of 2026-11-28 no frame was on record**
-  (section 2). #3709 landed late on 2026-11-28 with the recipe's hold on; the lane never shapes a row again. So a build
+  (section 2). #3709 merged at 2026-11-29 00:10:20Z with the recipe's hold on; the lane never shapes a row again. So a build
   framed between #3709 and this wave keeps its shapes at `1e927e9e1f7e0592`, and as the older side it compares nothing
   (`not-compared`) until a newer complete build replaces it as `against` (review 4340 F4). That errs toward "could not
   compare", never toward `same-form`.
@@ -470,9 +471,10 @@ rule stays as written, and this wave's probe table meets it for the whole gramma
 
 **F1, the whole grammar.** Below is every rule-part of `shared/framesShape.ts`, worked from the code rather than from the
 review's list. For each: the probe row that shows it, and the take-back mutant that moves the version, or why no take-back
-of it can change a token. Every P mutant was applied on a scratch clone and run twice: against a scratch case pinning
-`98742f3f5818492b`, where each of the 60 reds it, and against `frames-shape.test.ts`, where each reds the literal pin
-below and often a class case too, named in the last column. P45 throws when the module loads, so the whole suite reds. The
+of it can change a token. Every P mutant was applied on a scratch clone and run twice: against a scratch case pinning the
+version, where each reds it, and against `frames-shape.test.ts`, where each reds the literal pin below and often a class
+case too, named in the last column. Round 1 ran P01 to P60 against `98742f3f5818492b`; fix round 2 (section 12.2) added
+P61 to P68, made P17 to P21 narrow, and re-ran all 68 against `0c5ce52bcb608c17`. P45 throws when the module loads, so the whole suite reds. The
 rows come from the table's probes, not from the class cases; every probe row named here is in `frameShapeVersionOf`.
 
 | Rule-part | Probe row that shows it | Take-back (mutant) | First red case in the shape suite |
@@ -493,11 +495,11 @@ rows come from the table's probes, not from the class cases; every probe row nam
 | glyph: spaces stripped | the same row (a space after `│`) | P14 spaces only stripped | a glyph row is G, the older glyph too |
 | glyph: `│` stripped | the same row | P15 `│` only stripped | a glyph row is G, the older glyph too |
 | glyph: the older `>` | `> frames row 001 …` | P16 (S27) | a glyph row is G, the older glyph too |
-| class order: rule before chip | a rule row holding `[Pasted text #3` (new) | P17 chip first | the literal pin |
-| class order: rule before glyph | `❯ ────…` (new) | P18 glyph first | the literal pin |
-| class order: rule before our text | a rule row holding our text (new) | P19 our text first | a glyph row is G (and eight more) |
-| class order: chip before our text | a chip whose words are the part's own text, with its own `ours` (new) | P20 our text first | a glyph row is G (and eight more) |
-| class order: glyph before our text | `❯ frames row 001 …` (every probe) | P21 our text first | a glyph row is G (and eight more) |
+| class order: rule before chip | a rule row holding `[Pasted text #3` (new) | P17 a rule that is a chip is not a rule (round 2: narrow) | the literal pin |
+| class order: rule before glyph | `❯ ────…` (new) | P18 a rule that starts with the glyph is not a rule (round 2: narrow) | the literal pin |
+| class order: rule before our text | `────────── rule words`, whose own `ours` is that row (round 2; round 1's rule row holding our text could not show it) | P19 a rule that is our text is not a rule (round 2: narrow) | the literal pin |
+| class order: chip before our text | a chip whose words are the part's own text, with its own `ours` (new) | P20 a chip that is our text is not a chip (round 2: narrow) | the literal pin |
+| class order: glyph before our text | `❯ frames row 001 …` (every probe) | P21 a glyph row that is our text is not a glyph row (round 2: narrow) | a glyph row is G (and eight more) |
 | dim mark on a chip | `\e[2m  [Pasted text #6 +1 lines]` (new) | P22 dropped | a row with a content character drawn dim is marked ~ |
 | dim mark on a glyph row | `❯ \e[2mTry "write a test"` | P23 dropped | a row with a content character drawn dim is marked ~ |
 | dim mark on our text | `\e[1;2m  frames row 001 …` | P24 dropped | a row with a content character drawn dim is marked ~ |
@@ -537,12 +539,28 @@ rows come from the table's probes, not from the class cases; every probe row nam
 | decoration is not content | `\e[2m❯\e[22m …` | P58 (S14) | dim on decoration only is not dim |
 | whitespace is not content | `\e[2m<tab>\e[22mframes row 002 …` (new; a space is decoration, so a tab shows it) | P59 counted | the literal pin |
 | the SGR read | every dim probe | P60 not read | a row with a content character drawn dim is marked ~ |
+| chip label: its bracket searched for from the label (round 2) | `❯ [Image #1] [Pasted text #2 +3 lines]` | P61 searched from the row's start | the literal pin |
+| blank: `╭` is a border (round 2) | `   ╭   ` | P62 `╭` taken out | the literal pin |
+| blank: `╮` is a border (round 2) | `   ╮   ` | P63 `╮` taken out | the literal pin |
+| blank: `╰` is a border (round 2) | `   ╰   ` (round 1's row) | P64 `╰` taken out | the literal pin |
+| blank: `╯` is a border (round 2) | `   ╯   ` | P65 `╯` taken out | the literal pin |
+| blank: `│` is a border (round 2) | `│          │` and the welcome box's blank row | P66 `│` taken out | a blank row is B, and B\| … |
+| glyph: any whitespace before it, not only a space (round 2) | a no-break space, then `❯ frames row 001 …` | P67 a space only | the literal pin |
+| chip: a digit of any script (round 2) | `❯ [Pasted text #١ +3 lines]` | P68 ASCII digits only | the literal pin |
 
 No take-back of these can change a token, and their controls stay green against the pin:
 - **N01**, `dimAfter`'s early return on an empty sequence: without it, the loop reads the one empty parameter as `0`, which
   turns dim off just the same.
 - **N02**, an empty head read as `0`: `Number('')` is `0`.
 - **N03**, the anchor's `>= 2`: with exactly two rule rows, the rule above the lowest is the first one either way.
+- **N04** (round 2, review 4353 F5), the dim reader's escape handling: the sticky match at the ESC (N04a, the match not
+  sticky), the fall-through when an ESC starts no SGR sequence (N04b, such an ESC skipped instead), and an ESC counted as a
+  content character (N04c, not counted). The shape never meets such an ESC. Its only production caller,
+  `framesShapeToStore` (`shared/framesStanding.ts`), shapes a frame only when its check is `clear` and it was drawn. Such a
+  frame passed `frameTextFits` (`shared/framesResult.ts`) on that very text: the server's check, `checkReducedFrame`,
+  runs it first, and so does the result's reader, `readFramesFrame`. That check strips every SGR
+  sequence and refuses any control character left, ESC among them. So every ESC in a shaped frame starts an SGR sequence,
+  which the sticky match reads at that ESC, and no ESC reaches the content test.
 - The order of our text, blank and other rows: a row of our text has content, a blank row has none, and an other row is
   what is left, so no row meets two of them.
 - The hash: the version is the hash of the shapes, so any change to the hash rule moves it, but it changes no token.
@@ -551,7 +569,8 @@ No take-back of these can change a token, and their controls stay green against 
   reds the literal pin (review 4340 F6). That is the dependency's only mechanism here; its prose is above.
 
 **F9 (1) and F6, the pin.** "the shape version is held at its literal: a rule change needs a probe row that shows it, and
-a new literal here" holds `FRAME_SHAPE_VERSION` at `98742f3f5818492b`, with a message that says what to do. It does not pin
+a new literal here" holds `FRAME_SHAPE_VERSION` at its literal (`98742f3f5818492b` in round 1, `0c5ce52bcb608c17` since
+fix round 2), with a message that says what to do. It does not pin
 the frames recipe version, which the parallel wave moves. F9 (4), the tab in the label probe: a skeleton that collapsed
 spaces but not tabs now reds the pin.
 
@@ -630,3 +649,39 @@ error: graphify gate: this tree has a knowledge graph (101933 nodes, fresh) and 
 Search tools open after one graph query that answers — run: `PATH="$HOME/.local/bin:$PATH" graphify query "<your
 question in plain words>"` … Denial 1 of 3; after 3 the gate opens anyway." I ran the one graph query it names (clause 12
 of the worker skill asks the same), and the search after it ran.
+
+### 12.2 Fix round 2 (review 4353, round 2 of 3)
+
+The review found nothing unsafe: both wrong directions hold, and `98742f3f5818492b` reproduced. It named seven gaps in
+section 12.1's table, F1 to F7, and the coordinator asked for all seven closed in this pull request. The version is on no
+`main` yet, so one more move costs nothing. **The version moves once more: `98742f3f5818492b` to `0c5ce52bcb608c17`.**
+Neither earlier value of this branch (`b99d2d96ff79c72a`, `98742f3f5818492b`) was ever on `main`. `main` still prints
+`1e927e9e1f7e0592`, so this pull request moves it once. Five probe rows join the table, and the rule-part table in section
+12.1 gains P61 to P68 and N04.
+- **F1, the chip label's bracket search starts at the label.** Row `❯ [Image #1] [Pasted text #2 +3 lines]`. P61, the
+  search from the row's start, moves the version through that row alone: its label goes empty, `Cg:`.
+- **F2, every member of the border set.** Blank rows `   ╭   `, `   ╮   ` and `   ╯   ` join round 1's `   ╰   `. P62 to
+  P65 each take one corner out, and each moves the version through its own row. P66 takes out `│`; it moves the version
+  through the class probe's `│          │` and the welcome box's blank row, and reds "a blank row is B, and B| …" too.
+- **F3, the glyph after any whitespace.** Row: a no-break space, then `❯ frames row 001 …`. P67, a space only, moves the
+  version through that row: the row turns from G to T.
+- **F4, a chip's digit of any script.** Row `❯ [Pasted text #١ +3 lines]`. P68, ASCII digits only, moves the version
+  through that row: the row turns from C to G.
+- **F5, the dim reader's escape handling** is N04 in section 12.1, with the argument the review's refuter checked
+  (`framesShapeToStore`, `frameTextFits`). Its three controls (N04a to N04c) leave the version at `0c5ce52bcb608c17` and
+  the shape suite green.
+- **F6, the class order, each part through its own row.** Round 1's P19 probe, a rule row holding our text, could not show
+  its part. `rowIsOurs` keeps the run of `─` as content, and no `ours` in the table held one, so that row was never our
+  text. Round 1's broad mutant moved the version only through the glyph rows. The new row is `────────── rule words`, with
+  its own `ours` holding that row. Its ten `─` stay under the bottom rule's twelve, so the bottom rule is not our text. I
+  checked every row of the group the same way. Each part's NARROW take-back (the earlier class no longer wins when the
+  later one also matches) was applied on the scratch clone, and a scratch case printed each probe's tokens, to see which
+  probes it changes:
+  - P17 (rule over chip): only the rule row holding `[Pasted text #3`;
+  - P18 (rule over glyph): only `❯ ────…`;
+  - P19 (rule over our text): only the new row (round 1's row is unchanged, as the review found);
+  - P20 (chip over our text): only the chip with its own `ours`;
+  - P21 (glyph over our text): the 21 probes holding a glyph row of our text, its named row among them.
+
+  P17 to P21 in section 12.1 now name these narrow take-backs.
+- **F7.** Item 2's old-version paragraph now gives #3709's merge time, 2026-11-29 00:10:20Z.

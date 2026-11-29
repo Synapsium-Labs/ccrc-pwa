@@ -132,8 +132,12 @@ column, or `@-` when the frame carries no cursor.
   every rule-part of the grammar whose take-back changes a token has a probe row, and the version moves once) adds the rows
   the grammar needs: the trailing-line pop and its guard, a frame with no rule row, a digit outside ASCII, the class order
   where two classes meet, the chip's digit, cut and dim mark, the blank and other rows' whitespace, edges and indent, and
-  the dim reader's other forms. It prints `98742f3f5818492b`, held at that literal by a case of `frames-shape.test.ts`.
-  The task note's section 12 lists every rule-part with its row and its mutant. A shape stored at `1e927e9e1f7e0592`
+  the dim reader's other forms. Fix round 2 (review 4353) adds the rows round 1's table still lacked: a `]` before the
+  paste label, a blank row per corner, a no-break space before the glyph, a digit outside ASCII in the chip's number, and
+  a rule row that is also the part's own text. It prints `0c5ce52bcb608c17`, held at that literal by a case of
+  `frames-shape.test.ts`. The values the branch printed before it, `b99d2d96ff79c72a` and `98742f3f5818492b`, were never
+  on `main`, and no shape was ever stored at either. The task note's section 12 lists every rule-part with its row and its
+  mutant. A shape stored at `1e927e9e1f7e0592`
   compares nothing (section 7).
 
 ### 2.6 Three worked examples
