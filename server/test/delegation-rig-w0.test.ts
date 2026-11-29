@@ -489,6 +489,13 @@ const KIT_CANARIES = ['PLUGIN-SKILL', 'PLUGIN-AGENT', 'PLUGIN-HOOK', 'PLUGIN-MCP
 const MARKET = 'rig-market/rig-plugin/';
 const CACHE = 'fixhome/cfg/plugins/cache/rig-market/rig-plugin/0.0.1/';
 type KitFile = { in: string; path: string; text?: string; link?: string };
+/** Where apply_launch_files writes a launch file, relative to the run root, for each `in` (rig.sh's cmd_setup layout). */
+const LAUNCH_FILE_BASE: Record<string, string> = { root: '', cfg: 'fixhome/cfg', cfg2: 'fixhome/cfg2', repo: 'repo' };
+/** The fixture config's settings file, before and after a swapConfig: the file ccrc's installer registers its hook in. */
+const FIXTURE_SETTINGS = ['fixhome/cfg/settings.json', 'fixhome/cfg2/settings.json'];
+/** The launch files whose normalised destination is the fixture's settings file, whatever their `in` and spelling. */
+const writesFixtureSettings = (files: KitFile[]): KitFile[] => files.filter((x) =>
+  FIXTURE_SETTINGS.includes(path.posix.normalize(path.posix.join(LAUNCH_FILE_BASE[x.in] ?? `<${x.in}>`, x.path))));
 const readKit = (n: string): Record<string, any> => JSON.parse(fs.readFileSync(path.join(RIG, 'scenarios-overlord', `${n}.json`), 'utf8'));
 
 describe('the kit scenarios (Kit wave 0)', () => {
@@ -521,16 +528,15 @@ describe('the kit scenarios (Kit wave 0)', () => {
       expect(args.filter((a) => !BYPASS_RE.test(a)), n).toEqual(KIT_LAUNCH[n]);
       // One fixture: the scenarios differ by their launch alone.
       expect(strip(s), n).toEqual(strip(base));
+      // One scan of the whole scenario (launch, steps, entries, default and the rest), less the marketplace's source
+      // copy of the plugin, which a row below holds to the installed cache: each canary is planted exactly once.
+      const scanned = structuredClone(s);
+      scanned.launch.files = (s.launch.files as KitFile[]).filter((x) => !x.path.startsWith(MARKET));
+      const planted = JSON.stringify(scanned);
+      for (const c of KIT_CANARIES) expect(planted.split(c).length - 1, `${n}: ${c}`).toBe(1);
+      expect(planted, `${n}: no canary outside the set`).not.toMatch(/KIT-W0-(?!(?:[A-Z]+-)+CANARY)/);
+      expect((planted.match(/KIT-W0-[A-Z-]+?-CANARY/g) ?? []).sort(), n).toEqual([...KIT_CANARIES].sort());
     }
-    const files = base.launch.files as KitFile[];
-    const planted = [
-      ...files.filter((x) => !x.path.startsWith(MARKET)).map((x) => x.text ?? ''),
-      JSON.stringify(base.launch.settings),
-      ...Object.values(KIT_LAUNCH).flat(),
-    ].join('\n');
-    for (const c of KIT_CANARIES) expect(planted.split(c).length - 1, c).toBe(1);
-    expect(planted, 'no canary outside the set').not.toMatch(/KIT-W0-(?!(?:[A-Z]+-)+CANARY)/);
-    expect((planted.match(/KIT-W0-[A-Z-]+?-CANARY/g) ?? []).sort()).toEqual([...KIT_CANARIES].sort());
   });
 
   it('the marketplace copy of rig-plugin mirrors the installed cache file for file, so the plugin canaries count once', () => {
@@ -541,13 +547,30 @@ describe('the kit scenarios (Kit wave 0)', () => {
     expect([...market.entries()].sort()).toEqual([...cache.entries()].sort());
   });
 
-  it('ccrc\'s own hook stays the installer\'s: no kit scenario writes the config\'s settings or names the session hook (⟦D:kit-w0-ccrc-hook-no-token⟧)', () => {
+  it('ccrc\'s own hook stays the installer\'s: no kit scenario\'s launch file lands on the fixture\'s settings file, by any `in` or spelling, and none names the session hook (⟦D:kit-w0-ccrc-hook-no-token⟧)', () => {
     for (const n of KIT_SCENARIOS) {
       const s = readKit(n);
-      const files = s.launch.files as KitFile[];
-      expect(files.filter((x) => x.in === 'cfg' && x.path === 'settings.json'), n).toEqual([]);
+      expect(writesFixtureSettings(s.launch.files as KitFile[]), n).toEqual([]);
       expect(JSON.stringify(s), n).not.toContain('session-hook.sh');
     }
+  });
+
+  it.each([
+    ['under the run root', { in: 'root', path: 'fixhome/cfg/settings.json', text: '{}' }],
+    ['with a ./ segment under the config', { in: 'cfg', path: './settings.json', text: '{}' }],
+    ['under the swapped config', { in: 'cfg2', path: 'settings.json', text: '{}' }],
+  ])('the settings-file guard catches a launch file that check-scenario accepts %s (review 4333 F4)', (_w, file) => {
+    const base = readKit('kit-baseline');
+    // A copy outside the rig's own directory, so without the permission bypass, which check-scenario refuses there.
+    const launch = { ...base.launch, args: [], files: [...base.launch.files, file] };
+    const f = scen('scenarios-overlord', 'hookover', base.steps, { ...base, launch });
+    expect(rigsh(['check-scenario', f]).status, 'the premise: the rig takes this spelling').toBe(0);
+    expect(writesFixtureSettings([...base.launch.files, file] as KitFile[])).toEqual([file]);
+  }, 60_000);
+
+  it('the settings-file guard leaves the repository\'s own settings file alone', () => {
+    expect(writesFixtureSettings([{ in: 'repo', path: '.claude/settings.json', text: '{}' },
+      { in: 'root', path: 'repo/.claude/settings.json', text: '{}' }])).toEqual([]);
   });
 
   it('the kit scenarios approve the tail of the key rig_key makes, so a change to it fails here, not as a dialog mid-run', () => {
