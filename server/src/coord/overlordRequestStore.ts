@@ -11,8 +11,8 @@
 // ONE WRITER PER FACT. The insert writes the row, its citations and its `open` move. The move writer writes the state, raises
 // `revision` by one (RQ7) and writes its move row with the act id it was given. `setParentClockInTx` is one bookkeeping
 // writer here: a parent's follow-up clock when a child opens or its last open child ends (F2); `stampRequestNewsInTx` is the
-// other, a request's line of news from the mail door (request ids A). `appendMove` is the one writer of
-// the moves table, private, for both appliers (F7). Every state change stamps one `request` line on the sequence, in the same
+// other, a request's line of news from the mail door (request ids A) and the coordinator's request doors. `appendMove` is
+// the one writer of the moves table, private, for both appliers (F7). Every state change stamps one `request` line on the sequence, in the same
 // transaction, through `stampRequestLine`; a self-loop changes no state word and stamps nothing.
 //
 // NO OPERATOR WORDS. Message ids and hashes only. The summary and the close note are the Overlord's words, masked at the door.
@@ -372,11 +372,12 @@ export type RequestNewsStamp = 'stamped' | 'closed' | 'absent' | 'not-in-transac
 
 /**
  * The one writer of `lastNewsAt` and `news` (H22 "stamps the time and one line of news on it, in its own transaction"; RI5): the
- * mail door's, inside the mail's transaction, only while the request is open. `line` is the mail's subject, masked by the door
- * before the transaction; it is cut here at `REQUEST_NEWS_CHARS` characters, never mid-character. Bookkeeping: it raises no
- * revision (RQ7) and stamps no sequence line, since news is no move. A stored state word this build cannot name reads as open,
- * as `openRequests` counts it. Its one caller, the mail door, ignores the answer by design (RI5): a mail about a closed or
- * absent request still sends and stamps nothing, and the answer words exist for its tests, unlike the plan and apply pairs.
+ * mail door's, inside the mail's transaction, and the coordinator's request doors', inside each door's move transaction, only
+ * while the request is open. `line` is the mail's subject or the door's masked text, masked before the transaction; it is cut here
+ * at `REQUEST_NEWS_CHARS` characters, never mid-character. Bookkeeping: it raises no revision (RQ7) and stamps no sequence line,
+ * since news is no move. A stored state word this build cannot name reads as open, as `openRequests` counts it. Its callers ignore
+ * the answer by design (RI5): a mail about a closed or absent request still sends and stamps nothing, a door's move has already
+ * been planned and applied, and the answer words exist for its tests, unlike the plan and apply pairs.
  */
 export function stampRequestNewsInTx(db: DatabaseSync, id: number, line: string, at: number): RequestNewsStamp {
   if (!inTx(db)) return 'not-in-transaction';

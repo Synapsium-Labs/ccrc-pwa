@@ -474,9 +474,9 @@ export const EXEMPT: ReadonlyMap<string, string> = new Map([
     'then `claimsProgramme` ownership); a worker, or another programme\'s coordinator, is refused 403 and nothing is written'],
   ['POST /api/requests/:id/ack',
     'box-token machine lane, box token and attribution checked (Overlord W2 coordinator doors). The owning coordinator reads a ' +
-    'relayed request back in its own words and records it as acknowledged (`requireMailToken`, `requireAttribution`, then ' +
-    '`claimsProgramme` ownership of the request\'s programme); an unknown, unowned or foreign request is refused 403 ' +
-    '`request-not-yours` and nothing is written'],
+    'relayed request back in its own words: an accept records it as acknowledged, and a counter moves it to counter, or to ' +
+    'needs-you on the owner\'s second (`requireMailToken`, `requireAttribution`, then `claimsProgramme` ownership of the ' +
+    'request\'s programme); an unknown, unowned or foreign request is refused 403 `request-not-yours` and nothing is written'],
   ['POST /api/requests/:id/decline',
     'box-token machine lane, box token and attribution checked (Overlord W2 coordinator doors). The owning coordinator declines a ' +
     'relayed request, with a reason (`requireMailToken`, `requireAttribution`, then `claimsProgramme` ownership of the request\'s ' +
