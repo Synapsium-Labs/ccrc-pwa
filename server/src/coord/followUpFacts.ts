@@ -33,7 +33,7 @@ export type LiveWordPort = (sessionId: string) =>
 
 /** The current listing of the fleet as the board's route hands it over (`currentFleetListing()`): null when the latest tick could
  *  not list the registry, so a row kept from an older tick is never read as measured. */
-export type FleetListing = { readonly sessions: readonly Pick<FleetSession, 'id' | 'presence'>[] } | null;
+export type FleetListing = { readonly sessions: readonly { readonly id: FleetSession['id']; readonly presence?: Presence }[] } | null;
 
 /** The live word port over one current listing: the row's presence as it is, never narrowed here. */
 export function liveWordOfListing(listing: FleetListing): LiveWordPort {
