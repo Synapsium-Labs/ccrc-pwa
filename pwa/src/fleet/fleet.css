@@ -257,6 +257,21 @@
      around this list already reserves that, so the bar's height is reserved once (desktop-polish PL10, review 1466 F19). */
   padding-bottom: calc(max(56px, var(--phone-nav-h)) + var(--sp-6) + env(safe-area-inset-bottom, 0px));
 }
+/* Desktop polish wave 206: the projects with no sessions, one disclosure after every other card (`FleetCards`). Its
+   toggle is the card folds' disclosure (`.proj-archived-toggle`) at list scale, on the list's own ground; open, its
+   cards keep the list's gap. A row of the list, so it takes the tap floor. */
+.fleet-no-sessions { display: grid; gap: var(--sp-3); min-width: 0; }
+.fleet-no-sessions-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: var(--tap-min);
+  padding: 0;
+  font-family: var(--family-mono);
+  font-size: var(--fs-xs);
+  color: var(--ink-secondary);
+}
+.fleet-no-sessions-body { display: grid; gap: var(--sp-3); min-width: 0; }
 /* Offline / cold-start hydration used to fade the whole card list here:
      .fleet[data-conn='down'] .fleet-list,
      .fleet[data-conn='connecting'] .fleet-list:not([data-loading='true'])

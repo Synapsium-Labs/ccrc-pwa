@@ -34,6 +34,11 @@ export function saveFolded(folded: ReadonlySet<string>): void {
   writeKey(KEY, JSON.stringify([...folded]));
 }
 
+/** Desktop polish wave 206: the section of projects with no sessions, kept in the set above under this key. Presence
+ *  means OPEN, the inversion the `<project>::released` and `<project>::archived` keys use, so the section starts closed
+ *  on a first run, a cleared store and a corrupt one. No project is named by an empty string, so the key names none. */
+export const NO_SESSIONS_FOLD_KEY = '::no-sessions';
+
 /** The collapsed set plus a toggle that persists. The initializer is lazy, so
  *  storage is read once per mount rather than on every render. */
 export function useFolded(): [ReadonlySet<string>, (project: string) => void] {

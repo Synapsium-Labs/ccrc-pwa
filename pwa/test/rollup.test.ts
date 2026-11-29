@@ -7,8 +7,9 @@ import { withRunBinding } from './runBindingFixture';
 import type { FleetSession, RunSummary } from '../../shared/api';
 import { fleetTree } from '../src/fleet/fleetTree';
 import {
-  NO_ROLLUP_PREFS, ROLLUP_RECENT_MS, nextRollupBoundary, operatorAsk, prunePrefs, rollupCard, rollupFleet as rollupFleetOf,
-  toggleChildren, toggleProject, type CardRollup, type RolledRow, type RollupPrefs,
+  FIRST_DRAW, NO_ROLLUP_PREFS, ROLLUP_RECENT_MS, landedAdds, nextRollupBoundary, noSessionsCard, noSessionsTitle, operatorAsk,
+  prunePrefs, rollupCard, rollupFleet as rollupFleetOf, selectionHolder, splitNoSessions, toggleChildren, toggleProject,
+  type CardExtras, type CardRollup, type LastDraw, type RolledRow, type RollupPrefs,
 } from '../src/fleet/rollup';
 import { fingerprint, type Recorded } from './characterise';
 
@@ -310,5 +311,159 @@ describe('W4-U0: today\'s rollup, characterised before delegation rows (delegati
       expect(c.args[0].rows.filter((r) => r.kind !== 'session' && r.kind !== 'pending')).toEqual([]);
       expect(JSON.stringify(rollupCard(...c.args))).toBe(c.json);
     }
+  });
+});
+
+// Desktop polish wave 206: the projects with no sessions, the one rule both skins' lists read (`splitNoSessions`).
+describe('rollup — the projects with no sessions (wave 206)', () => {
+  const NONE: CardExtras = { landingLine: false, adding: false };
+  /** The tree over `sessions` and `runs`, with `known` projects that may have no row at all. */
+  const tree = (sessions: FleetSession[], known: string[], runs: RunSummary[] = []) =>
+    fleetTree(withRunBinding(sessions, runs), known, runs);
+  const split = (
+    sessions: FleetSession[], known: string[], runs: RunSummary[] = [],
+    extras: (p: string) => CardExtras = () => NONE, selectedId: string | null = null,
+  ): { listed: string[]; noSessions: string[] } => {
+    const s = splitNoSessions(tree(sessions, known, runs), extras, selectedId);
+    return { listed: s.listed.map((g) => g.project), noSessions: s.noSessions.map((g) => g.project) };
+  };
+
+  it('no rows: a known project with no session row goes into the section', () => {
+    expect(split([sess('a1', 'project-a')], ['project-a', 'project-e'])).toEqual({ listed: ['project-a'], noSessions: ['project-e'] });
+  });
+
+  it('one row: a project with one session row stays in the list, however quiet', () => {
+    const quiet = sess('e1', 'project-e', { status: 'dead', lifecycle: DEAD_LIFECYCLE, bucket: 'dead' });
+    expect(split([quiet], ['project-e']).noSessions).toEqual([]);
+  });
+
+  it('a pending spawn: a project whose only row is a spawn being dispatched stays in the list', () => {
+    // A spawn whose coordinator is not a row of the fleet is drawn on the run's own project (`runCard`): its only row.
+    const spawn = run(9, 'coord-gone', null, { project: 'project-p', state: 'planned', dispatchStartedAt: NOW - MIN });
+    const card = tree([], ['project-p'], [spawn]).find((g) => g.project === 'project-p')!;
+    expect([card.sessions.length, card.rows.map((r) => r.kind)]).toEqual([0, ['pending']]);
+    expect(noSessionsCard(card, NONE, null)).toBe(false);
+    expect(split([], ['project-p'], [spawn]).noSessions).toEqual([]);
+  });
+
+  it('an open landing entry: a project with no rows but a landing block stays in the list', () => {
+    const extras = (p: string): CardExtras => ({ landingLine: p === 'project-e', adding: false });
+    expect(split([], ['project-e', 'project-f'], [], extras)).toEqual({ listed: ['project-e'], noSessions: ['project-f'] });
+  });
+
+  it('a programme box: a coordinator with an open run keeps its project in the list', () => {
+    const { sessions, runs } = coordinatorFleet({});
+    expect(split(sessions, ['project-c', 'project-e'], runs)).toEqual({ listed: ['project-c'], noSessions: ['project-e'] });
+  });
+
+  it('a released row: a project whose only row is in its Released fold stays in the list', () => {
+    const released = sess('r1', 'project-r', {
+      bucket: 'idle', releasedFrom: { runId: 1, program: 'port-api', programTitle: null, claimedBy: 'coord', closedAt: NOW - HOUR, child: true },
+    });
+    const t = tree([released], ['project-r']);
+    expect(t[0]!.released.map((s) => s.id)).toEqual(['r1']);
+    expect(split([released], ['project-r']).noSessions).toEqual([]);
+  });
+
+  it('an elsewhere line: a project whose workspaces render under another project stays in the list', () => {
+    const away = sess('b1', 'project-b', { role: 'child', boardProject: 'project-a' });
+    const t = tree([away], ['project-a', 'project-b']);
+    expect(t.find((g) => g.project === 'project-b')!.elsewhere).toEqual([{ project: 'project-a', count: 1 }]);
+    expect(split([away], ['project-a', 'project-b']).noSessions).toEqual([]);
+  });
+
+  it('an abroad line: a project that is the home of a run working elsewhere stays in the list', () => {
+    const { sessions, runs } = coordinatorFleet({});
+    const homed = runs.map((r) => ({ ...r, homeProject: 'project-h' }));
+    const t = tree(sessions, ['project-c', 'project-h'], homed);
+    expect(t.find((g) => g.project === 'project-h')!.abroad.length).toBeGreaterThan(0);
+    expect(split(sessions, ['project-c', 'project-h'], homed).noSessions).toEqual([]);
+  });
+
+  it('the add in flight: a project whose + is being dispatched stays in the list', () => {
+    const extras = (p: string): CardExtras => ({ landingLine: false, adding: p === 'project-e' });
+    expect(split([], ['project-e'], [], extras).noSessions).toEqual([]);
+  });
+
+  it('archived rows only: a project whose rows are all archived goes into the section', () => {
+    const gone = sess('z1', 'project-z', { archivedAt: Math.floor((NOW - HOUR) / 1000) });
+    const t = tree([gone], ['project-z']);
+    expect(t[0]!.archived.map((s) => s.id)).toEqual(['z1']);
+    expect(split([gone], ['project-z']).noSessions).toEqual(['project-z']);
+  });
+
+  const gone = sess('z1', 'project-z', { archivedAt: Math.floor((NOW - HOUR) / 1000) });
+  const live = sess('z2', 'project-z');
+  const at = (sessions: FleetSession[], selectedId: string | null, last: LastDraw, hand: string | null = null): string[] =>
+    splitNoSessions(tree(sessions, ['project-z']), () => NONE, selectedId, last, hand).noSessions.map((g) => g.project);
+  const drawn = (selectedId: string | null, holder: string | null, section: string[]): LastDraw =>
+    ({ selectedId, holder, section: new Set(section) });
+
+  it('the selected row (D-6090): a card that held the same open session on the last draw stays where it was drawn', () => {
+    // In the list, the row read is archived under the operator: the card stays in the list.
+    expect(at([gone], 'z1', drawn('z1', 'project-z', []))).toEqual([]);
+    // In the section (the operator opened its row there), a session starts in it: it stays in the section.
+    expect(at([gone, live], 'z1', drawn('z1', 'project-z', ['project-z']))).toEqual(['project-z']);
+    // Once the selection leaves, the rule alone places it, whatever its last place.
+    expect(at([gone], 'other', drawn('z1', 'project-z', []))).toEqual(['project-z']);
+    expect(at([gone, live], null, drawn('z1', 'project-z', ['project-z']))).toEqual([]);
+  });
+
+  it('the selected row (review 4380 F1): a card that did not hold the same open session on the last draw is drawn in the list', () => {
+    // A first draw, a deep link.
+    expect(at([gone], 'z1', FIRST_DRAW)).toEqual([]);
+    // The selection arrived before its row: the last draw had the same id open but no card holding it.
+    expect(at([gone], 'z1', drawn('z1', null, ['project-z']))).toEqual([]);
+    // Another session was open on the last draw.
+    expect(at([gone], 'z1', drawn('a1', 'project-a', ['project-z']))).toEqual([]);
+    // Review 4384 E1: the card sat in the open section holding z1, and the selection moved to z2 in the same card with no
+    // press: the card held the open session last draw, but not this one, so it is drawn in the list.
+    expect(at([gone, live], 'z2', drawn('z1', 'project-z', ['project-z']))).toEqual([]);
+    expect(selectionHolder(tree([gone], ['project-z']), 'z1')).toBe('project-z');
+    expect(selectionHolder(tree([gone], ['project-z']), 'nobody')).toBeNull();
+  });
+
+  it('the hand (review 4380 F2, F3): a card the operator\'s focus or open sheet is on stays where it was drawn, first of the holds', () => {
+    // In the section, a session starts in it: it stays.
+    expect(at([gone, live], null, drawn(null, null, ['project-z']), 'project-z')).toEqual(['project-z']);
+    // In the list, its last source goes: it stays.
+    expect(at([gone], null, drawn(null, null, []), 'project-z')).toEqual([]);
+    // Over the selection: the operator opened its row in the section, so the selection arrives with the hand on it.
+    expect(at([gone], 'z1', drawn(null, null, ['project-z']), 'project-z')).toEqual(['project-z']);
+    // A hand on another card holds nothing here.
+    expect(at([gone, live], null, drawn(null, null, ['project-z']), 'project-a')).toEqual([]);
+  });
+
+  it('the count (review 4380 A3): only the section\'s cards that hold nothing live are counted', () => {
+    const s = splitNoSessions(tree([gone, live], ['project-f', 'project-z']), () => NONE, null, drawn(null, null, ['project-z']), 'project-z');
+    expect([s.noSessions.map((g) => g.project).sort(), s.quiet]).toEqual([['project-f', 'project-z'], 1]);
+  });
+
+  it('the add\'s bridge ends when its card first draws a live row', () => {
+    const t = tree([live], ['project-e', 'project-z']);
+    expect(landedAdds(t, new Set(['project-e', 'project-z']))).toEqual(['project-z']);
+    expect(landedAdds(t, new Set())).toEqual([]);
+  });
+
+  it('leaves and comes back: the section follows the sources, and the list keeps the tree\'s order', () => {
+    const known = ['project-a', 'project-e', 'project-f'];
+    expect(split([], known).noSessions).toEqual(['project-a', 'project-e', 'project-f']);
+    expect(split([sess('e1', 'project-e')], known)).toEqual({ listed: ['project-e'], noSessions: ['project-a', 'project-f'] });
+    expect(split([], known).listed).toEqual([]);
+  });
+
+  it('the title names what the section holds and how many', () => {
+    expect(noSessionsTitle(1)).toBe('1 project with no sessions');
+    expect(noSessionsTitle(12)).toBe('12 projects with no sessions');
+    expect(noSessionsTitle(2, 0)).toBe('2 projects with no sessions');
+  });
+
+  it('the title never says a false number (review 4384 T1): cards a hold keeps with something live are named apart', () => {
+    // At zero quiet: the only card is held there with something live.
+    expect(noSessionsTitle(0, 1)).toBe('1 project in use');
+    expect(noSessionsTitle(0, 2)).toBe('2 projects in use');
+    // At a mixed count.
+    expect(noSessionsTitle(1, 1)).toBe('1 project with no sessions, 1 in use');
+    expect(noSessionsTitle(3, 2)).toBe('3 projects with no sessions, 2 in use');
   });
 });

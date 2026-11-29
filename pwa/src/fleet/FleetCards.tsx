@@ -15,18 +15,25 @@
 //
 // It reads the chrome's store (`useFleetChrome`), the one `FleetScreen` itself checks it was handed, so the cards and
 // the screen around them always describe one fleet.
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import type { ReactNode } from 'react';
-import { fleetTree } from './fleetTree';
+//
+// THE PROJECTS WITH NO SESSIONS (desktop polish wave 206): the cards the rollup's `splitNoSessions` answers have nothing
+// live to draw go into one disclosure at the foot of the list, closed by default and kept per device in the fold set
+// (`NO_SESSIONS_FOLD_KEY`). Open, it draws those cards exactly as the list does, their doors unchanged.
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { ReactNode, RefObject } from 'react';
+import { BareRow } from '@ccrc/ui';
+import { fleetTree, type FleetTreeGroup } from './fleetTree';
 import { ProjectCard } from './ProjectCard';
 import { isRunClosed } from './runWords';
-import { useFolded, useLandingLineOpen, useRollupPrefs } from './foldState';
+import { NO_SESSIONS_FOLD_KEY, useFolded, useLandingLineOpen, useRollupPrefs } from './foldState';
 import { useHoldView } from './useHoldView';
 import { useLandingLines } from './useLandingLines';
 import { landingLineHoldPart } from './landingLineView';
 import { useBoxClock } from './useBoxClock';
 import { cardBoxes, foldedCard } from './programmeBoxes';
-import { prunePrefs, rollupFleet, toggleChildren, toggleProject } from './rollup';
+import {
+  FIRST_DRAW, landedAdds, noSessionsTitle, prunePrefs, rollupFleet, splitNoSessions, toggleChildren, toggleProject, type LastDraw,
+} from './rollup';
 import type { FleetSession } from '../../../shared/api';
 import { useProjectedHome } from './useProjectedHome';
 import { useFleetChrome } from './FleetChrome';
@@ -88,6 +95,24 @@ export function FleetCards({ selectedId, onOpen }: {
   const landingLine = useLandingLines({ projects: tree.map((g) => g.project) });
   // Desktop polish wave 192: which blocks the operator opened (`foldState.ts`); a block's height, so its hold part, follows it.
   const landingLineOpen = useLandingLineOpen();
+  // Wave 206: which cards go into the section of projects with no sessions (`splitNoSessions`), and whether it is open.
+  // The rule's holds read the last committed draw (a ref, written after each commit, so a draw never re-runs the split
+  // for its own answer) and the card the operator's hand is on (`useCardHand`). A `+` in flight counts from the request
+  // until the new row lands or the add fails (`awaitingRow`, review 4380 F3).
+  const { adding, awaitingRow, rowLanded } = projects;
+  const lastDraw = useRef<LastDraw>(FIRST_DRAW);
+  const listRef = useRef<HTMLDivElement>(null);
+  const hand = useCardHand(listRef);
+  const split = useMemo(() => splitNoSessions(tree, (p) => ({
+    landingLine: landingLine.states.get(p)?.kind === 'line',
+    adding: adding.has(p) || awaitingRow.has(p),
+  }), selectedId, lastDraw.current, hand), [tree, landingLine.states, adding, awaitingRow, selectedId, hand]);
+  useEffect(() => {
+    lastDraw.current = { selectedId, holder: split.holder, section: new Set(split.noSessions.map((g) => g.project)) };
+  }, [split, selectedId]);
+  // The add's bridge ends when its card first draws a live row (`landedAdds`).
+  useEffect(() => { for (const p of landedAdds(tree, awaitingRow)) rowLanded(p); }, [tree, awaitingRow, rowLanded]);
+  const noSessionsOpen = folded.has(NO_SESSIONS_FOLD_KEY);
   // Rule 4's reset: a stored ▾ made in the other activity class, or an open worker line whose coordinator left, is
   // dropped — from a FRESH frame only, never from a cached snapshot (`fleetFrameSeen`). `prunePrefs` answers null when
   // nothing changes, so this writes nothing on an ordinary frame.
@@ -99,8 +124,8 @@ export function FleetCards({ selectedId, onOpen }: {
     updateRollup((p) => prunePrefs(p, rollup, ids) ?? p);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `pruneKey` is the dependency: it names every input read.
   }, [fleetFrameSeen, pruneKey, updateRollup]);
-  // D-6090: a card rolled up or out on its own must not move the one the operator is reading (`useHoldView`).
-  const listRef = useRef<HTMLDivElement>(null);
+  // D-6090: a card rolled up or out on its own must not move the one the operator is reading (`useHoldView`); the list
+  // itself is declared above, where the section's hand reads it.
   // A stall boundary can change which boxes a folded card keeps (spec §2.3) with no frame (Task G1b), so its part of the
   // key counts the kept boxes, by the composition the card itself draws (`cardBoxes`); an open card's is its rows. It counts
   // what a BOUNDARY moves and nothing else: a frame that grows a kept box's tray, or the more-line from 0 to 1, with the
@@ -119,8 +144,13 @@ export function FleetCards({ selectedId, onOpen }: {
       const part = landingLineHoldPart(landingLine.states.get(p), landingLineOpen.has(p));
       return part === '' ? '' : `~${part}`;
     };
-    return [...rollup.cards].map(([p, c]) => `${p}:${c.collapsed ? `-${kept(p)}` : c.rows.length}${line(p)}`).join('|');
-  }, [tree, rollup, boxNow, stallQuietMs, coordPaused, landingLine.states, landingLineOpen]);
+    // Wave 206: a card moving into or out of the section moves every card below its old place, so the section's members
+    // and its fold join the key as a segment of their own, and the view holds across that move as across a roll-up. With
+    // no such project the key is today's, byte for byte.
+    const section = split.noSessions.length === 0 ? ''
+      : `|#no-sessions:${noSessionsOpen ? 'open' : 'closed'}:${split.noSessions.map((g) => g.project).join(',')}`;
+    return [...rollup.cards].map(([p, c]) => `${p}:${c.collapsed ? `-${kept(p)}` : c.rows.length}${line(p)}`).join('|') + section;
+  }, [tree, rollup, boxNow, stallQuietMs, coordPaused, landingLine.states, landingLineOpen, split, noSessionsOpen]);
   useHoldView(listRef, holdKey);
   // "Archive all" in a card's Released fold (workspace lifecycle spec §5.1):
   // the cards read the loop's in-flight set, which the chrome holds (D-5468).
@@ -143,13 +173,10 @@ export function FleetCards({ selectedId, onOpen }: {
   const byId = useMemo(() => new Map(sessions.map((s) => [s.id, s] as const)), [sessions]);
   const coordOf = useCallback((id: string): FleetSession | null => byId.get(id) ?? null, [byId]);
 
-  return (
-    <div
-      className="fleet-list"
-      ref={listRef}
-      data-delegation={delegation === null ? 'unavailable' : 'measured'}
-    >
-      {tree.map((g) => (
+  const onToggleNoSessions = useCallback((): void => toggleFold(NO_SESSIONS_FOLD_KEY), [toggleFold]);
+
+  // ONE spelling of a card, drawn in the list and in the section alike.
+  const card = (g: FleetTreeGroup): ReactNode => (
         <ProjectCard
           key={g.project}
           group={g}
@@ -230,7 +257,91 @@ export function FleetCards({ selectedId, onOpen }: {
           landingLine={landingLine.states.get(g.project)}
           onLandingLineReload={landingLine.reload}
         />
-      ))}
+  );
+
+  return (
+    <div
+      className="fleet-list"
+      ref={listRef}
+      data-delegation={delegation === null ? 'unavailable' : 'measured'}
+    >
+      {split.listed.map(card)}
+      {split.noSessions.length > 0 && (
+        /* Wave 206: after every other card, one disclosure, closed by default. Its cards are the list's own. */
+        <section className="fleet-no-sessions" data-open={noSessionsOpen || undefined}>
+          <BareRow className="fleet-no-sessions-toggle" aria-expanded={noSessionsOpen} onClick={onToggleNoSessions}>
+            <span className="proj-card-chevron" aria-hidden="true">{noSessionsOpen ? '▾' : '▸'}</span>
+            {noSessionsTitle(split.quiet, split.noSessions.length - split.quiet)}
+          </BareRow>
+          {noSessionsOpen && <div className="fleet-no-sessions-body">{split.noSessions.map(card)}</div>}
+        </section>
+      )}
     </div>
   );
+}
+
+/** Review 4380 F2, F3: the card the operator's hand is on, read from the page for the rule's first hold
+ *  (`noSessionsCard`): focus or a press inside a card of this list names it; focus moving into an open sheet keeps the
+ *  card the sheet was opened from; focus or a press anywhere else, with no sheet open, ends it. A card is named by its
+ *  head's project name (`ProjectCardHead`'s `.proj-card-name`, the card's project verbatim), so the card's markup is
+ *  unchanged. A focus that leaves for nowhere (a blur to the page) is read once the browser has settled where it went.
+ *  Review 4384 P1: while a press is down nothing changes the hand; what the press and any focus it moved say is applied
+ *  once its click has landed, so a held card moves on the first draw after the tap, never under the pointer between
+ *  the press and its click. A press the browser cancels (a touch scroll) changes nothing: a scroll is no act on a card. */
+function useCardHand(list: RefObject<HTMLElement | null>): string | null {
+  const [hand, setHand] = useState<string | null>(null);
+  useEffect(() => {
+    const cardOf = (el: EventTarget | null): string | null => {
+      const root = list.current;
+      if (root === null || !(el instanceof Element) || !root.contains(el)) return null;
+      return el.closest('section.proj-card')?.querySelector('.proj-card-name')?.textContent ?? null;
+    };
+    /** What a read of `el` says: a card, no card (null), or keep the hand (`undefined`: outside every card, a sheet open). */
+    const readOf = (el: EventTarget | null): string | null | undefined => {
+      const card = cardOf(el);
+      if (card !== null) return card;
+      return document.querySelector('[role="dialog"][data-state="open"]') === null ? null : undefined;
+    };
+    /** The press that is down: what it, and any focus it moved, say so far. */
+    let press: { next: string | null | undefined } | null = null;
+    const read = (el: EventTarget | null): void => {
+      const next = readOf(el);
+      if (press === null) { if (next !== undefined) setHand(next); }
+      else if (next !== undefined) press.next = next;
+    };
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    let landed: ReturnType<typeof setTimeout> | undefined;
+    const onFocusIn = (e: FocusEvent): void => { read(e.target); };
+    const onFocusOut = (): void => {
+      clearTimeout(settle);
+      settle = setTimeout(() => { read(document.activeElement); }, 0);
+    };
+    const onPress = (e: PointerEvent): void => { clearTimeout(landed); press = { next: readOf(e.target) }; };
+    const onCancel = (): void => { press = null; };
+    // After the click's own handlers have run: the tap has landed where it was aimed.
+    const onClick = (): void => {
+      if (press === null) return;
+      clearTimeout(landed);
+      landed = setTimeout(() => {
+        const next = press?.next;
+        press = null;
+        if (next !== undefined) setHand(next);
+      }, 0);
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    document.addEventListener('pointerdown', onPress, true);
+    document.addEventListener('pointercancel', onCancel, true);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      clearTimeout(settle);
+      clearTimeout(landed);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      document.removeEventListener('pointerdown', onPress, true);
+      document.removeEventListener('pointercancel', onCancel, true);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, [list]);
+  return hand;
 }

@@ -1009,6 +1009,10 @@ export const INHERITED_GROUNDS = {
     under: ['var(--bg-surface)'],
     why: "the card's fold toggles (workspace lifecycle spec §5.1), and since D-6088 the coordinator's folded-workers line, which sits in .proj-card-body on the same card ground; rekeyed when that selector joined the rule. Siblings of .proj-card-body inside the card, on the card's own ground. Rekeyed again when the delegation broker's two group headers (wave 4) joined it: the same disclosure, on the same ground. ONE rule since both became <BareRow>: they had declared the same seven declarations as each other as well as the six the component carries, and this key moved with them — a rule key is `<basename> <selector>`, so merging two selectors rekeys, which the gate said out loud rather than passing quietly. Neither sets a background of its own and the selector names no ancestor, so no route could ground it",
   },
+  '.fleet-no-sessions-toggle': {
+    under: ['var(--bg-page)'],
+    why: "the toggle of the section of projects with no sessions (desktop polish wave 206), a row of .fleet-list after the last card. .fleet-list and .fleet-no-sessions paint no background of their own, and both skins place the list on the page: Refined's fleet column and Instrument's .ins-table paint nothing, so the ground is body's --bg-page. The selector names no ancestor, so no route could ground it",
+  },
   '.proj-released-heading, .proj-released-note': {
     under: ['var(--bg-surface)'],
     why: "the Released fold's programme headings and its children note, inside .proj-released-body on the same card ground as the toggle above, same register. A grouped selector names no painted ancestor, so it needs its own registration",
