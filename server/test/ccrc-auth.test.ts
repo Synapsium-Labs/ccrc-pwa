@@ -1185,6 +1185,8 @@ describe('ccrc auth: the helper that offers the verb, function by function (wave
     ['a CCRC_COOKIE_INSECURE that on would not write', (d: string): void => { writeFileSync(envAt(d), 'CCRC_HOST=127.0.0.1\nCCRC_PORT=7788\nCCRC_COOKIE_INSECURE=off\n'); }],
     ['a ccrc.env that is a symlink', (d: string): void => { renameSync(envAt(d), join(d, 'real.env')); symlinkSync(join(d, 'real.env'), envAt(d)); }],
     ['a copy a run left beside ccrc.env', (d: string): void => { writeFileSync(`${envAt(d)}.auth-restore.4242`, 'CCRC_HOST=127.0.0.1\n'); }],
+    // Fix round 1 (review 4332 A5): a leftover that is a link naming nothing, which `-e` alone does not see.
+    ['a dangling link a run left beside ccrc.env', (d: string): void => { symlinkSync(join(d, 'nowhere'), `${envAt(d)}.auth-restore.4243`); }],
     ['an installed unit that is a link to an equal file', (d: string): void => {
       const u = join(d, '.config', 'systemd', 'user', 'ccrc.service');
       renameSync(u, join(d, 'ccrc.service.real')); symlinkSync(join(d, 'ccrc.service.real'), u);
@@ -1365,13 +1367,28 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
     expect(readFileSync(join(b.home, 'launchctl-argv'), 'utf8')).not.toMatch(/^print /m);
   });
 
-  it('refuses as not measured a job file it cannot read', async () => {
+  // Wave 201 fix round 1 (review 4332 F1): each of these names a way on. The install's rename replaces an unreadable
+  // file, and lands nothing over a directory, which is taken away first.
+  it('refuses as not measured a job file it cannot read, naming the install as the way on', async () => {
     const b = box('ccrc-auth-mac-unread-', portLines());
     chmodSync(macJobFile(b.home), 0o000);
     try {
-      await expectRefused(b, await runTty(b.home, ['auth', 'on']), bytes(envFile(b.home)),
+      const r = await runTty(b.home, ['auth', 'on']);
+      await expectRefused(b, r, bytes(envFile(b.home)),
         /app\.ccrc\.ccrc\.plist cannot be read, so whether it is the job ccrc installs was not measured/);
+      expect(r.out).toMatch(/To go on: ccrc install --role <role> writes the shipped job in its place and loads it into launchd .*; or set the keys by hand \(the README's 'The session gate'\)/);
     } finally { chmodSync(macJobFile(b.home), 0o644); }
+  });
+
+  it('refuses on and off a job file that is a directory, naming its removal and the install as the way on', async () => {
+    const b = box('ccrc-auth-mac-dir-', portLines());
+    rmSync(macJobFile(b.home)); mkdirSync(macJobFile(b.home));
+    for (const sub of ['on', 'off']) {
+      const r = await runTty(b.home, ['auth', sub]);
+      await expectRefused(b, r, bytes(envFile(b.home)),
+        /app\.ccrc\.ccrc\.plist cannot be read, so whether it is the job ccrc installs was not measured/);
+      expect(r.out).toMatch(/To go on: take it away, then ccrc install --role <role> writes the shipped job in its place and loads it into launchd .*; or set the keys by hand \(the README's 'The session gate'\)/);
+    }
   });
 
   // A4: the role printed in a way on is the clamped one, on a Mac too. (A role holding a control byte never gets that

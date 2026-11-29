@@ -6383,7 +6383,8 @@ _auth_want() {   # <key> <port> -> the value `ccrc auth on` writes for it
 # configured for another address (no CCRC_ORIGIN or CCRC_RP_ID other than what `on` writes, each measured; review 3934
 # A5: the typical gate-off box behind a proxy of its own, where the verb refuses), and (wave 201, review 4154 R5) holds
 # no CCRC_COOKIE_INSECURE `on` would not write, a CCRC_PORT of 1 to 65535, a ccrc.env that is no symlink and no copy a
-# run left beside it: where `on` refuses, it is no remedy. The readers `cmd_auth` refuses on,
+# run left beside it: where `on` refuses for one of those, it is no remedy. Not yet for the host: `_box_reach` accepts
+# `::1` and any 127 address, `on` only none, 127.0.0.1 or localhost (wave 201 A1, carried). The readers `cmd_auth` refuses on,
 # asked as one yes for the words that name the verb: doctor's `auth` check, install's gate line. It asks whether the
 # installed unit is the tree's file (`_auth_unit_cmp`, wave 190 A4), which needs no service manager; not the unit's
 # other sources (`_auth_unit_sources`) or what systemd loaded, which do: the verb refuses there itself, by name.
@@ -6623,7 +6624,11 @@ _auth_job_cmp() {   # <unit dir> <recorded role or "">
     AUO_FIX="ccrc install --role $AIR_ROLE writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"
     return 1
   fi
-  if [ ! -f "$jf" ] || [ ! -r "$jf" ]; then AUO_WHY="$jf cannot be read, so whether it is the job ccrc installs was not measured"; return 2; fi
+  # Unreadable, or not a regular file (wave 201 fix round 1, F1): the install's rename replaces an unreadable file, and
+  # lands nothing over a directory or anything else, which is taken away first.
+  if [ ! -f "$jf" ] || [ ! -r "$jf" ]; then AUO_WHY="$jf cannot be read, so whether it is the job ccrc installs was not measured"
+    v=""; [ -e "$jf" ] && [ ! -f "$jf" ] && v="take it away, then "
+    AUO_FIX="${v}ccrc install --role $AIR_ROLE writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"; return 2; fi
   exp="$(_inst_plist_server "$label" "$HOME/.ccrc/logs/$label.log" server "$AUTH_JOB_SPATH" "$AUTH_JOB_SCLASS" 2>/dev/null)" \
     || { AUO_WHY="the job ccrc installs could not be printed here, so whether $jf is that job was not measured"; return 2; }
   mapfile -t ajc_want <<< "$exp"
@@ -6819,7 +6824,8 @@ _auth_read_server() {   # <host:port>
 
 # Restart ccrc.service and wait, within the update health window, for the unit to be active AND the server to answer
 # the wanted mode: `armed` is passphrase or locked-out, `off` is off. rc 0 proved; rc 1 not, AUTH_WHY saying what was
-# last measured. An answer of the OLD mode is not proof: it is the old server, or a server that did not read the file.
+# last measured; rc 2 the restart command itself failed, AUTH_WHY saying so (wave 201: the restore says it could NOT be
+# restarted again). An answer of the OLD mode is not proof: it is the old server, or a server that did not read the file.
 AUTH_WHY=""
 _auth_restart_prove() {   # <armed|off> <host:port>
   local want="$1" addr="$2" st="" end
