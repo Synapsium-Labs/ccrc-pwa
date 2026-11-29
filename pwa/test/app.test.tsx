@@ -455,6 +455,8 @@ describe('ROUTES and the ladder, both ways', () => {
     '/settings/security', '/settings/integrations', '/settings/overlord', '/settings/bogus', '/settings/a/b', '/settings/measure-highlighting',
     // The reader lab (the reader lab plan, Task 10).
     '/settings/reader-lab',
+    // The Kit place (Kit W1 B1).
+    '/kit', '/kit/',
     // One run's page (the runs rebuild, D-8072): a canonical number, its slash form, and the addresses that are no run page.
     '/runs/410', '/runs/410/', '/runs/advanced', '/runs/advanced/', '/runs/0', '/runs/007', '/runs/99999999999999999999', '/runs/x',
   ];
@@ -513,6 +515,19 @@ describe('ROUTES and the ladder, both ways', () => {
       render(<App />);
       const detail = document.querySelector('.shell-detail')!;
       expect(await within(detail as HTMLElement).findByRole('heading', { level: 1, name: 'Reader lab' }, { timeout: LAZY_WAIT_MS })).toBeInTheDocument();
+      expect(within(detail as HTMLElement).queryByRole('navigation', { name: 'Settings sections' })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('`/kit` renders the Kit place, not the Settings frame or the placeholder (Kit W1 B1)', { timeout: LAZY_CEILING_MS }, async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    try {
+      navigate('/kit');
+      render(<App />);
+      const detail = document.querySelector('.shell-detail')!;
+      expect(await within(detail as HTMLElement).findByRole('heading', { level: 1, name: 'Kit' }, { timeout: LAZY_WAIT_MS })).toBeInTheDocument();
       expect(within(detail as HTMLElement).queryByRole('navigation', { name: 'Settings sections' })).toBeNull();
     } finally {
       vi.unstubAllGlobals();

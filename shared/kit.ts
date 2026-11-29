@@ -152,3 +152,52 @@ export interface DriftRow {
   homeOnly: { skills: readonly string[]; agents: readonly string[]; mcpServers: readonly string[]; foreignHooks: number };
   userSourceLoads: boolean;
 }
+
+// ─── The seed and the doors' read answers (Task B1: the console reads them, so the PWA imports no server file) ────────
+
+/** The seed's proposal, decided from one census by `seedOf` (`server/src/kit/seedOf.ts`) and served by `GET /api/kit/seed`. */
+export interface SeedPlan {
+  homesRead: number;
+  /** The accounts whose home the seed could not measure (unreadable, or a plugin part that did not read), sorted. */
+  homesUnread: readonly string[];
+  packages: readonly KitPackage[];
+  sources: readonly KitSource[];
+  roleLayers: readonly KitLayer[];
+  /** The package names the role layers carry: enabled and installed in strictly more than half of the read homes, and whose
+   *  source is trusted by the seed (a package of an untrusted source is in `leftOut` instead). */
+  majority: readonly string[];
+  /** The packages the majority rule would have put in a layer but whose source is untrusted (no read home lists its marketplace,
+   *  or its key has no `@`), sorted by name. They stay in `packages`; no seeded layer names them, since `decideKit` would
+   *  refuse every kit that did (`untrusted-source`). */
+  leftOut: readonly { name: string; reason: 'untrusted-source' }[];
+}
+
+/** Preview identity: counts plus a digest of the seed's proposed store rows, not census or display metadata. */
+export interface SeedExpectation { homesRead: number; homesUnread: number; digest: string }
+
+/** One recorded store event, as `GET /api/kit` lists the newest (`detail` is the parsed JSON of the row). */
+export interface KitEventWire { at: number; actor: string; act: string; detail: unknown }
+
+/** `GET /api/kit`: the store and its newest events. */
+export interface KitStoreAnswer {
+  ok: true;
+  seeded: boolean;
+  seededAt: number | null;
+  packages: readonly KitPackage[];
+  sources: readonly KitSource[];
+  layers: readonly KitLayer[];
+  events: readonly KitEventWire[];
+}
+
+/** `GET /api/kit/drift`: every live session against the kit it would get, and the drift's own count of homes. */
+export interface KitDriftAnswer {
+  ok: true;
+  rows: readonly DriftRow[];
+  census: { homesRead: number; homesUnread: number };
+  rolesAt: number | null;
+}
+
+/** `GET /api/kit/seed`: seeded already, or the preview (which writes nothing) with the roles whose stored layers make Apply refuse. */
+export type KitSeedAnswer =
+  | { ok: true; seeded: true }
+  | { ok: true; seeded: false; plan: SeedPlan; expect: SeedExpectation; roleLayersHeld: readonly string[] };

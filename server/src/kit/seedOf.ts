@@ -6,23 +6,12 @@
 // with a hook (spec §10). An unreadable home is counted and named, never folded into the denominator (spec §4).
 import { createHash } from 'node:crypto';
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles.js';
-import type { CensusHome, CensusLine, CensusPart, KitLayer, KitPackage, KitPackageParts, KitSource } from '../../../shared/kit.js';
+import type {
+  CensusHome, CensusLine, CensusPart, KitLayer, KitPackage, KitPackageParts, KitSource, SeedExpectation, SeedPlan,
+} from '../../../shared/kit.js';
 
-export interface SeedPlan {
-  homesRead: number;
-  /** The accounts whose home the seed could not measure (unreadable, or a plugin part that did not read), sorted. */
-  homesUnread: readonly string[];
-  packages: readonly KitPackage[];
-  sources: readonly KitSource[];
-  roleLayers: readonly KitLayer[];
-  /** The package names the role layers carry: enabled and installed in strictly more than half of the read homes, and whose
-   *  source is trusted by the seed (a package of an untrusted source is in `leftOut` instead). */
-  majority: readonly string[];
-  /** The packages the majority rule would have put in a layer but whose source is untrusted (no read home lists its marketplace,
-   *  or its key has no `@`), sorted by name. They stay in `packages`; no seeded layer names them, since `decideKit` would
-   *  refuse every kit that did (`untrusted-source`). */
-  leftOut: readonly { name: string; reason: 'untrusted-source' }[];
-}
+// The two shapes the console reads are declared once in `shared/kit.ts` (Task B1); re-exported so the server's importers stay.
+export type { SeedExpectation, SeedPlan };
 export type SeedRefusal = 'no-homes-read';
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -47,9 +36,6 @@ export function compareVersions(a: string, b: string): number {
   }
   return compare(a, b);
 }
-
-/** Preview identity: counts plus a digest of the seed's proposed store rows, not census or display metadata. */
-export interface SeedExpectation { homesRead: number; homesUnread: number; digest: string }
 
 export function seedExpectationOf(plan: SeedPlan): SeedExpectation {
   // Row-specific tuples fix field order independently of object insertion order. Like kitDigestOf in decideKit,

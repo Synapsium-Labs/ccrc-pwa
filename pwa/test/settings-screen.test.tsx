@@ -2438,14 +2438,14 @@ describe('SettingsScreen — stall watch: the section (design 2026-10-05 §13)',
     expect(rows).toEqual(['updates', 'appearance', 'notifications', 'automation', 'security', 'integrations']);
   });
 
-  it('the index\'s two diagnostic rows follow the six sections and open their pages on a click; a modified click opens nothing here', () => {
+  it('the index\'s three diagnostic-style rows (the Kit place, Kit W1 B1, last) follow the six sections and open their pages on a click; a modified click opens nothing here', () => {
     vi.spyOn(api, 'updates').mockReturnValue(new Promise(() => {}));
     navigate('/settings');
     render(<><SettingsDataProvider active><SettingsScreen /></SettingsDataProvider><CommandLayer openNewSession={vi.fn()} /></>);
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
     expect(Array.from(nav.querySelectorAll('a[data-diagnostic]')).map((a) => a.getAttribute('href')))
-      .toEqual(['/settings/reader-lab', '/settings/measure-highlighting']);
-    expect(within(nav).getAllByRole('link')).toHaveLength(8);
+      .toEqual(['/settings/reader-lab', '/settings/measure-highlighting', '/kit']);
+    expect(within(nav).getAllByRole('link')).toHaveLength(9);
     for (const mod of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey'] as const) {
       fireEvent.click(within(nav).getByRole('link', { name: /^Reader lab/ }), { [mod]: true });
       expect(location.pathname, mod).toBe('/settings');
@@ -2455,6 +2455,9 @@ describe('SettingsScreen — stall watch: the section (design 2026-10-05 §13)',
     navigate('/settings');
     fireEvent.click(within(nav).getByRole('link', { name: /^Measure highlighting/ }));
     expect(location.pathname).toBe('/settings/measure-highlighting');
+    navigate('/settings');
+    fireEvent.click(within(nav).getByRole('link', { name: /^Kit/ }));
+    expect(location.pathname).toBe('/kit');
   });
 
   it('LOADING state: the Automation page is Stall watch, Overrides in force (D-8382), Temp root collector, Shadow lanes (D-8274), Dispatches that never came back, Cleanup pause, Browser tools (D-8121), Roll idle sessions (D-7453), Auto memory for plain sessions (Overlord W1a), Coordinator advisor (D-8967), When soft renewals happen (Overlord W1a hand-offs), Stop leftovers (D-7902), Leftover processes (D-7994), Worktrees left behind (D-8114), Backups (D-7860), Work in transcript folders (D-7898), then Test box (D-7412), each a card under the page heading', async () => {

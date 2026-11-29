@@ -1,0 +1,280 @@
+// The console's Kit place (Kit W1 B1; `kit/KitScreen.tsx`, ring L4): four parts drawn from three reads (`GET /api/kit`, `/drift`, `/seed`),
+// each read once on open and again only on Read again, never polled. The console sends and the doors decide: a layer or a source
+// is written through the card door, and a refusal reads as a sentence from `kitWords.ts`, never as its wire word. The api object is
+// spied; neutral names only (the repository is public).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { FLEET_ROLE_NAMES } from '../../shared/fleetRoles';
+import type { DriftRow, KitDriftAnswer, KitPackage, KitSeedAnswer, KitStoreAnswer, SeedPlan } from '../../shared/kit';
+import { ApiError, api } from '../src/lib/api';
+import { KitScreen } from '../src/kit/KitScreen';
+
+const pkg = (name: string, over: Partial<KitPackage> = {}): KitPackage => ({
+  name, version: '1.2.0', source: 'market-a', kind: 'claude-code-plugin',
+  parts: { skills: ['skill-a'], agents: [], mcpServers: [], hookEvents: [] }, ...over,
+});
+const LONG = 'a-very-long-package-name-that-must-wrap-on-a-phone-and-never-scroll-the-page@market-a';
+const storeOf = (over: Partial<KitStoreAnswer> = {}): KitStoreAnswer => ({
+  ok: true, seeded: true, seededAt: 5,
+  packages: [pkg('pkg-a@market-a'), pkg('pkg-b@market-a', { parts: { skills: [], agents: [], mcpServers: [], hookEvents: ['PreToolUse'] } }), pkg('pkg-c@market-a', { parts: 'unmeasured' }), pkg(LONG), pkg('ccrc', { source: 'builtin' })],
+  sources: [{ name: 'market-a', kind: 'github', location: 'org-a/market-a', trusted: true }, { name: 'market-b', kind: 'git', location: 'org-b/market-b', trusted: false }],
+  layers: [{ scope: 'role', key: 'worker', packages: ['pkg-a@market-a', 'pkg-b@market-a'] }, { scope: 'project', key: 'project-a', packages: ['pkg-a@market-a'] }],
+  events: [], ...over,
+});
+const row = (over: Partial<DriftRow> = {}): DriftRow => ({
+  sessionId: 's1', account: 'acct-a', project: 'project-a', role: 'worker', state: 'same', why: null, kit: [], loadsNow: [], missing: [], extra: [],
+  homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 0 }, userSourceLoads: false, ...over,
+});
+const driftOf = (rows: DriftRow[] = [], over: Partial<KitDriftAnswer> = {}): KitDriftAnswer => ({ ok: true, rows, census: { homesRead: 2, homesUnread: 0 }, rolesAt: 1, ...over });
+const plan = (over: Partial<SeedPlan> = {}): SeedPlan => ({
+  homesRead: 3, homesUnread: ['acct-c'], packages: [], sources: [], roleLayers: [], majority: ['pkg-a@market-a'],
+  leftOut: [{ name: 'pkg-z@market-z', reason: 'untrusted-source' }], ...over,
+});
+const EXPECT = { homesRead: 3, homesUnread: 1, digest: 'ab'.repeat(32) };
+const preview = (held: string[] = [], p: SeedPlan = plan()): KitSeedAnswer => ({ ok: true, seeded: false, plan: p, expect: EXPECT, roleLayersHeld: held });
+const SEEDED: KitSeedAnswer = { ok: true, seeded: true };
+
+const client = () => ({
+  stepUpStart: vi.fn().mockResolvedValue({ allowCredentialIdsB64url: [] }),
+  stepUpFinish: vi.fn(),
+  stepUpPassphrase: vi.fn().mockResolvedValue({ stepUpFreshUntil: Date.now() + 300_000 }),
+});
+const refused = (status: number, error: string): ApiError => new ApiError(status, { ok: false, error });
+
+let kitSpy: ReturnType<typeof vi.spyOn>;
+let driftSpy: ReturnType<typeof vi.spyOn>;
+let seedSpy: ReturnType<typeof vi.spyOn>;
+let layerSpy: ReturnType<typeof vi.spyOn>;
+let trustSpy: ReturnType<typeof vi.spyOn>;
+let applySpy: ReturnType<typeof vi.spyOn>;
+
+const settle = async (): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+async function open(o: { store?: KitStoreAnswer; drift?: KitDriftAnswer; seed?: KitSeedAnswer } = {}): Promise<void> {
+  kitSpy.mockResolvedValue(o.store ?? storeOf());
+  driftSpy.mockResolvedValue(o.drift ?? driftOf());
+  seedSpy.mockResolvedValue(o.seed ?? SEEDED);
+  render(<KitScreen stepUpDeps={{ client: client() }} />);
+  await settle();
+}
+const part = (name: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-kit-part="${name}"]`);
+const layerRow = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[data-kit-layer="${id}"]`)!;
+
+beforeEach(() => {
+  kitSpy = vi.spyOn(api, 'kitStore');
+  driftSpy = vi.spyOn(api, 'kitDrift');
+  seedSpy = vi.spyOn(api, 'kitSeedPreview');
+  layerSpy = vi.spyOn(api, 'setKitLayer').mockResolvedValue({ ok: true, widened: false });
+  trustSpy = vi.spyOn(api, 'setKitSourceTrust').mockResolvedValue({ ok: true });
+  applySpy = vi.spyOn(api, 'applyKitSeed').mockResolvedValue({ ok: true, seeded: true });
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+describe('the four parts, in order, from the three reads', () => {
+  it('draws Drift, Layers, Packages and sources and Seed, in that order, while unseeded', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview() });
+    const names = Array.from(document.querySelectorAll('[data-kit-part]')).map((e) => e.getAttribute('data-kit-part'));
+    expect(names).toEqual(['drift', 'layers', 'packages', 'seed']);
+    expect(screen.getByRole('heading', { level: 1, name: 'Kit' })).toBeInTheDocument();
+  });
+
+  it('reads each door once on open and never polls', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await open();
+      await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000); });
+      expect(kitSpy).toHaveBeenCalledTimes(1);
+      expect(driftSpy).toHaveBeenCalledTimes(1);
+      expect(seedSpy).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('Read again reads all three once more', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
+    await settle();
+    expect(kitSpy).toHaveBeenCalledTimes(2);
+    expect(driftSpy).toHaveBeenCalledTimes(2);
+    expect(seedSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('a server without the kit draws one sentence and no part', async () => {
+    kitSpy.mockResolvedValue({ absent: true });
+    driftSpy.mockResolvedValue({ absent: true });
+    seedSpy.mockResolvedValue({ absent: true });
+    render(<KitScreen stepUpDeps={{ client: client() }} />);
+    await settle();
+    expect(document.querySelectorAll('[data-kit-part]')).toHaveLength(0);
+    expect(document.querySelector('[data-kit-absent]')).not.toBeNull();
+  });
+});
+
+describe('Drift', () => {
+  it('says N of M sessions differ, K unmeasured, and one row per session with its account, project, role, state and names', async () => {
+    const rows = [
+      row({ sessionId: 'a', state: 'differs', missing: ['pkg-a@market-a'], extra: ['pkg-x@market-x'] }),
+      row({ sessionId: 'b', state: 'same', account: 'acct-b', project: 'project-b' }),
+      row({ sessionId: 'c', state: 'unmeasured', why: 'home-unread', account: 'acct-c' }),
+    ];
+    await open({ drift: driftOf(rows) });
+    const drift = part('drift')!;
+    expect(drift.querySelector('[data-kit-drift-summary]')!.textContent).toBe('1 of 3 sessions differ, 1 unmeasured');
+    const a = drift.querySelector<HTMLElement>('[data-kit-drift-row="a"]')!;
+    expect(a.textContent).toContain('acct-a');
+    expect(a.textContent).toContain('project-a');
+    expect(a.textContent).toContain('worker');
+    expect(a.getAttribute('data-kit-state')).toBe('differs');
+    expect(a.textContent).toContain('Differs');
+    expect(a.textContent).toContain('pkg-a@market-a');
+    expect(a.textContent).toContain('pkg-x@market-x');
+    expect(drift.querySelectorAll('[data-kit-drift-row]')).toHaveLength(3);
+  });
+
+  it('an unmeasured row says why in words, and a null account shows its reason, never a guessed account or the wire word', async () => {
+    const rows = [
+      row({ sessionId: 'c', state: 'unmeasured', why: 'account-unmeasured', account: null }),
+      row({ sessionId: 'd', state: 'unmeasured', why: 'kit-refused:untrusted-source' }),
+    ];
+    await open({ drift: driftOf(rows) });
+    const c = document.querySelector<HTMLElement>('[data-kit-drift-row="c"]')!;
+    const why = c.querySelector('[data-kit-why]')!.textContent!;
+    expect(why.length).toBeGreaterThan(10);
+    expect(why).not.toContain('account-unmeasured');
+    expect(c.querySelector('[data-kit-account]')!.textContent).toBe('Account unknown');
+    expect(document.querySelector('[data-kit-drift-row="d"] [data-kit-why]')!.textContent).not.toContain('kit-refused');
+    expect(document.body.textContent).not.toContain('untrusted-source');
+  });
+
+  it('a drift read that failed says so and keeps the other parts', async () => {
+    kitSpy.mockResolvedValue(storeOf());
+    driftSpy.mockRejectedValue(new ApiError(503, { ok: false, error: 'census-unreadable' }));
+    seedSpy.mockResolvedValue(SEEDED);
+    render(<KitScreen stepUpDeps={{ client: client() }} />);
+    await settle();
+    expect(part('drift')!.querySelector('[data-kit-unread]')).not.toBeNull();
+    expect(document.body.textContent).not.toContain('census-unreadable');
+    expect(part('layers')).not.toBeNull();
+  });
+});
+
+describe('Layers', () => {
+  it('one row per role in the fleet-role order, then the stored project layers', async () => {
+    await open();
+    const ids = Array.from(part('layers')!.querySelectorAll('[data-kit-layer]')).map((e) => e.getAttribute('data-kit-layer'));
+    expect(ids).toEqual([...FLEET_ROLE_NAMES.map((r) => `role:${r}`), 'project:project-a']);
+  });
+
+  it('Remove sends the layer without that name through the layer door', async () => {
+    await open();
+    fireEvent.click(within(layerRow('role:worker')).getByRole('button', { name: /^Remove pkg-b@market-a/ }));
+    await settle();
+    expect(layerSpy).toHaveBeenCalledWith('role', 'worker', ['pkg-a@market-a']);
+    expect(kitSpy.mock.calls.length, 'the screen reads again after a save').toBeGreaterThan(1);
+  });
+
+  it('the add picker offers store packages not in the layer, never ccrc, and Add sends the layer with the pick', async () => {
+    await open();
+    const row = layerRow('role:worker');
+    const select = within(row).getByRole('combobox') as HTMLSelectElement;
+    const options = Array.from(select.options).map((o) => o.value).filter((v) => v !== '');
+    expect(options).toEqual([LONG, 'pkg-c@market-a'].sort());
+    expect(options).not.toContain('ccrc');
+    expect(options).not.toContain('pkg-a@market-a');
+    fireEvent.change(select, { target: { value: 'pkg-c@market-a' } });
+    fireEvent.click(within(row).getByRole('button', { name: /^Add/ }));
+    await settle();
+    expect(layerSpy).toHaveBeenCalledWith('role', 'worker', ['pkg-a@market-a', 'pkg-b@market-a', 'pkg-c@market-a']);
+  });
+
+  it('a refusal reads as a sentence, never its wire word', async () => {
+    await open();
+    layerSpy.mockRejectedValue(refused(400, 'unknown-package'));
+    fireEvent.click(within(layerRow('role:worker')).getByRole('button', { name: /^Remove pkg-b@market-a/ }));
+    await settle();
+    const text = document.querySelector('[data-settings-refusal="layer:role:worker"]')!.textContent!;
+    expect(text.length).toBeGreaterThan(10);
+    expect(text).not.toContain('unknown-package');
+  });
+
+  it('a widening the gate asks to confirm shows the confirm beside the layer, and the layer is not changed until it is pressed again', async () => {
+    await open();
+    layerSpy.mockRejectedValueOnce(refused(403, 'step-up-required'));
+    const row = layerRow('role:worker');
+    fireEvent.change(within(row).getByRole('combobox'), { target: { value: 'pkg-c@market-a' } });
+    fireEvent.click(within(row).getByRole('button', { name: /^Add/ }));
+    await settle();
+    expect(layerSpy).toHaveBeenCalledTimes(1);
+    expect(within(row).getByLabelText('Passphrase')).toBeInTheDocument();
+  });
+});
+
+describe('Packages and sources', () => {
+  it('each package shows its version, source and parts, and a hook, or parts that may conceal one, gets a warning line', async () => {
+    await open();
+    const a = document.querySelector<HTMLElement>('[data-kit-package="pkg-a@market-a"]')!;
+    expect(a.textContent).toContain('1.2.0');
+    expect(a.textContent).toContain('market-a');
+    expect(a.textContent).toContain('skill-a');
+    expect(a.querySelector('[data-kit-hook-warning]')).toBeNull();
+    const b = document.querySelector<HTMLElement>('[data-kit-package="pkg-b@market-a"]')!;
+    expect(b.querySelector('[data-kit-hook-warning]')!.textContent).toContain('PreToolUse');
+    const c = document.querySelector<HTMLElement>('[data-kit-package="pkg-c@market-a"]')!;
+    expect(c.querySelector('[data-kit-hook-warning]')).not.toBeNull();
+  });
+
+  it('a source shows its trust, and the toggle sends the opposite through the source door', async () => {
+    await open();
+    const b = document.querySelector<HTMLElement>('[data-kit-source="market-b"]')!;
+    expect(b.textContent).toContain('Not trusted');
+    fireEvent.click(within(b).getByRole('button', { name: 'Trust market-b' }));
+    await settle();
+    expect(trustSpy).toHaveBeenCalledWith('market-b', true);
+    const a = document.querySelector<HTMLElement>('[data-kit-source="market-a"]')!;
+    expect(a.textContent).toContain('Trusted');
+    fireEvent.click(within(a).getByRole('button', { name: 'Stop trusting market-a' }));
+    await settle();
+    expect(trustSpy).toHaveBeenCalledWith('market-a', false);
+  });
+});
+
+describe('Seed', () => {
+  it('while unseeded shows the counts, the majority set and the packages left out with their reason in words', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview() });
+    const seed = part('seed')!;
+    expect(seed.textContent).toContain('3 homes read');
+    expect(seed.textContent).toContain('1 home not read');
+    expect(seed.textContent).toContain('pkg-a@market-a');
+    const left = seed.querySelector('[data-kit-left-out]')!;
+    expect(left.textContent).toContain('pkg-z@market-z');
+    expect(left.textContent).not.toContain('untrusted-source');
+  });
+
+  it('is not drawn once seeded', async () => {
+    await open({ seed: SEEDED });
+    expect(part('seed')).toBeNull();
+  });
+
+  it('Apply sends the preview\'s expectation unchanged, then reads again', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview() });
+    fireEvent.click(within(part('seed')!).getByRole('button', { name: 'Apply the seed' }));
+    await settle();
+    expect(applySpy).toHaveBeenCalledWith(EXPECT);
+    expect(seedSpy.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('names the roles whose stored layers stand and disables Apply', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview(['worker', 'reviewer']) });
+    const seed = part('seed')!;
+    expect(seed.querySelector('[data-kit-roles-held]')!.textContent).toContain('worker, reviewer');
+    expect(within(seed).getByRole('button', { name: 'Apply the seed' })).toBeDisabled();
+  });
+
+  it('a refused apply reads as a sentence, never its wire word', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview() });
+    applySpy.mockRejectedValue(refused(409, 'census-changed'));
+    fireEvent.click(within(part('seed')!).getByRole('button', { name: 'Apply the seed' }));
+    await settle();
+    const text = document.querySelector('[data-settings-refusal="seed"]')!.textContent!;
+    expect(text).not.toContain('census-changed');
+    expect(text.length).toBeGreaterThan(10);
+  });
+});

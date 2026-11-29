@@ -20,6 +20,7 @@ import type { DelegationAdoptRequest, DelegationAdoptView } from '../../../share
 import type { RotateAnswer } from '../../../shared/box-token';
 import type { RosterFactsChange } from '../../../shared/rosterFacts';
 import type { DecisionHostKind, DecisionRowId, DecisionRowSide } from '../../../shared/decisionModel';
+import type { KitLayerScope, SeedExpectation } from '../../../shared/kit';
 import type { NameListUpload } from '../../../shared/privateNames';
 import type { ResolveRead } from '../fleet/workspaceNameWords';
 import type { PaneScopeStopState } from '../fleet/paneScopeStopWords';
@@ -426,6 +427,18 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     setDecisionKey: async (body: { readonly kind: DecisionHostKind; readonly endpoint: string; readonly modelId: string; readonly key?: string }) =>
       (await request('/api/decision-model/key', { ...jsonInit(body), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
     removeDecisionKey: async () => (await request('/api/decision-model/key', { method: 'DELETE' })).json().catch(() => 'unreadable') as Promise<unknown>,
+    /** The Kit place's six doors (Kit W1 B1; `server/src/kit/routes.ts`): three reads, which answer `{ absent: true }` on a server without
+     *  the kit, and three writes, each behind the account gate (sign-in dark, and the step-up a widening asks). Every answer is
+     *  `unknown`, and a 2xx whose body is not JSON is `'unreadable'`: `kit/kitWords.ts` reads them, and a refusal rejects with its
+     *  `ApiError`, which `kitRefusalText` reads. A drift or preview read runs a census on the fleet box, so the screen asks for each once. */
+    kitStore: () => getJsonOrAbsent<unknown>('/api/kit'),
+    kitDrift: () => getJsonOrAbsent<unknown>('/api/kit/drift'),
+    kitSeedPreview: () => getJsonOrAbsent<unknown>('/api/kit/seed'),
+    applyKitSeed: (expect: SeedExpectation) => postJsonOr<unknown>('/api/kit/seed', 'unreadable', { expect }),
+    setKitLayer: async (scope: KitLayerScope, key: string, packages: readonly string[]) =>
+      (await request(`/api/kit/layers/${encodeURIComponent(scope)}/${encodeURIComponent(key)}`, { ...jsonInit({ packages }), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
+    setKitSourceTrust: async (name: string, trusted: boolean) =>
+      (await request(`/api/kit/sources/${encodeURIComponent(name)}`, { ...jsonInit({ trusted }), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
     privateNameList: () => getJsonOrAbsent<unknown>('/api/overlord/private-names'),
     uploadPrivateNames: async (body: NameListUpload) =>
       (await request('/api/overlord/private-names', { ...jsonInit(body), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
