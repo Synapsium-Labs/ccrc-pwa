@@ -35,26 +35,51 @@ the list above the section:
 | A row in the Released fold | `group.released` (a released row is live) | added |
 | An abroad line | `group.abroad` (a run homed here, working on another card) | added |
 | An elsewhere line | `group.elsewhere` (this project's workspaces drawn under another project) | added |
-| The card's `+` in flight | the chrome's `adding` set (the operator's own spawn) | added |
+| The card's `+` in flight | the chrome's `adding` set, then its `awaitingRow` set from the answer until the card first draws a live row (the operator's own spawn) | added |
 
 **Archived rows alone do not keep a project out.** They are folded out of the live list, and a project whose only rows are
 archived draws the same rolled-up head as one that never had a session. Its card in the section keeps its Archived fold.
 The coordinator confirmed this reading and the four added sources (the reply to the source survey, 2026-11-29).
 
-A project leaves the section the moment one source appears, and comes back when the last one goes.
+A project leaves the section the moment one source appears, and comes back when the last one goes. In the rule's first
+test, `g.sessions.length > 0 || g.rows.length > 0 || …`, the sessions arm is implied by the rows arm (the rows are
+`nestFleet(g.sessions, …)`), so a mutant dropping that arm alone is equivalent (review 4380 A7). It stays for the
+reader.
 
-**The selected row (D-6090's rule).** A card holding the open session, in any fold and archived included, stays where it
-was drawn last while that session is open, in either direction: in the list, when the row read is archived under the
-operator (it would move in); in the open section, when the operator opens an archived row of a card there and a session
-then starts in that project (it would move out). It moves once the selection leaves. The rule takes the section's
-members on the last draw as an input (`FleetCards` keeps them in a ref, written after each committed draw), and a card
-with no last place (a first draw, a deep link) is drawn in the list, so the open row is in view. A first version of the
-rule kept only the first direction: opening an archived row in the section pulled its card up into the list. The
-rendered case for the second direction was written red against it.
+**The `+` in flight counts until the new row lands or the add fails** (review 4380 F3, A1, A5). `adding` clears when the
+HTTP answer lands, and the new row arrives on a later fleet frame, so a card counted as live only while `adding` held
+moved up, back down, and up again for one tap. The project-rows plane now keeps an answered add in `awaitingRow`, set
+in the same update that clears `adding`, so no draw sees neither; a refusal never sets it. `FleetCards` ends it
+(`rowLanded`) when the card first draws a live row (`landedAdds`). One tap moves a card once.
 
-The view-hold key (`useHoldView`) carries the section's members and its fold as a segment of its own, so a card moving
-into or out of the section does not move the row being read. A fleet with no such project keeps today's key byte for
-byte.
+**The holds.** Moving a card between the list and the section remounts it (a new React parent), so three facts keep a
+card where the last committed draw put it, in this order, and it moves on the first draw after the one that held it:
+
+1. **The operator's hand is on it** (review 4380 F2, F3): focus or a press is inside it, or a sheet opened from it is
+   open. `FleetCards` reads this from the page (`useCardHand`): a `focusin` or `pointerdown` inside a card of the list
+   names that card (by its head's `.proj-card-name`, so the card's markup, which `older-server-render` compares byte for
+   byte, is unchanged); focus moving into an open sheet (`[role="dialog"][data-state="open"]`) keeps the card it was
+   opened from; focus or a press anywhere else, with no sheet open, ends it. So the withdraw sheet of a listed project's
+   last landing entry keeps its answer and its focus when the re-read empties the line, and the add sheet opened from
+   the `+` of a card in the open section returns focus to that `+`.
+2. **It holds the open session, and held that same session on the last draw** (D-6090: the row read never moves). The
+   rule records, after each committed draw, the open session then and the card holding it (`LastDraw`). A card that holds
+   the open session but did not on the last draw (a first draw, a deep link, a selection that arrived before its row, as
+   the New session sheet's named path can) is drawn in the list, so the open row is in view (review 4380 F1). Before this
+   round the rule read only where the card was last drawn, whatever was open then, so a card in the section before its
+   session's row existed stayed in the closed section once the row arrived.
+3. Otherwise the sources decide.
+
+Opening an archived row of a card in the open section goes through the first hold: the press puts the operator's hand
+on that card. A hold can keep a card with a live row in the section, so the section's title counts only its cards that
+hold nothing live (`quiet`, review 4380 A3).
+
+**The view hold** (review 4380 A2). The hold key (`useHoldView`) carries the section's members and its fold as a segment
+of its own, so the hook re-anchors when a card moves into or out of the section, and a fleet with no such project keeps
+today's key byte for byte. The hook anchors on the first visible direct child of `.fleet-list`; when that child is the
+card moving into the section, it is unmounted, the hook finds its anchor gone and holds nothing, and on an engine with no
+scroll anchoring of its own (WebKit) the cards below move up by that card's height. Chromium's scroll anchoring holds
+them. A card moving out of the section lands above the section, so a reader anchored on a card above it does not move.
 
 ## 3. Tests
 
@@ -71,6 +96,20 @@ Red first, by row name, measured on `main`'s sources and green after:
 - `pwa/browser/fleet-empty-projects.browser.test.ts`: both skins at 1440 and 390 in a real Chrome: the section is the list's
   last row, closed by default, its toggle at the tap floor and inside the column, open with its three cards and their `+`,
   and nothing running sideways closed or open.
+
+Fix round 1 (review 4380), red first on the round's base (`6c26239175`) and green after:
+
+- `fleet-empty-projects.test.tsx`, red there: the selection arriving before its row; a deep link to a session newer than
+  the snapshot; withdrawing the last landing entry of a listed project with no sessions (the sheet's answer and its
+  focus survive); the `+` on a project in the open section (the add sheet's focus return finds its opener); the `+` in
+  flight with the answer before the frame (one move); the title not counting a card a hold keeps. Passing there and kept
+  as pins: an open landing entry keeps a project listed, a failed add puts the card back, and a card in the open section
+  that focus is in stays when its row is opened and a session starts in it.
+- Mutants of the rule's extras as `FleetCards` feeds them (F4), each hardcoded to `false`, each run through
+  `fleet-empty-projects.test.tsx` and restored: the landing extra reds "withdrawing the last landing entry…" and "an open
+  landing entry keeps…"; the add extra reds "the `+` in flight keeps the card listed…" and "a failed add…".
+- `rollup.test.ts`: the selected row in the ruled order (same session last draw, a first draw, a selection that arrived
+  before its row, another session open last draw), the hand first of the holds, the quiet count, and the bridge's end.
 
 Moved with the change, each keeping its subject:
 

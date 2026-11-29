@@ -122,6 +122,11 @@ export interface ProjectRowsPlane {
   poolFor: (project: string) => ProjectPoolWire | null;
   repoFor: (project: string) => ProjectRepoWire | undefined;
   adding: ReadonlySet<string>;
+  /** Desktop polish wave 206 (review 4380 F3): the projects whose add was answered and whose new row has not landed yet
+   *  (the row arrives on the next fleet frame, not with the answer). The fleet list counts them as a `+` in flight, so
+   *  one tap moves a card once; `rowLanded` ends one, when its card first draws a live row. */
+  awaitingRow: ReadonlySet<string>;
+  rowLanded: (project: string) => void;
   /** Creates a workspace on `project`: today's bodyless request when `name` is absent or blank, the named one when
    *  it is not. Keeps the class the chooser holds, and refreshes the rows after a success. */
   addWorkspace: (project: string, opts?: { name?: string }) => Promise<AddOutcome>;
@@ -175,6 +180,17 @@ export function useProjectRows(
   // used to allow — and a settle that runs out is now a REPORT against a
   // workspace that exists, is claimed and is supervised, not an orphan.
   const [adding, setAdding] = useState<ReadonlySet<string>>(() => new Set());
+  // Wave 206: an answered add whose row has not landed (`awaitingRow` above). Set on the answer, in the same update as
+  // `adding`'s clear, so no draw sees neither; a refusal never sets it.
+  const [awaitingRow, setAwaitingRow] = useState<ReadonlySet<string>>(() => new Set());
+  const rowLanded = useCallback((project: string): void => {
+    setAwaitingRow((s) => {
+      if (!s.has(project)) return s;
+      const next = new Set(s);
+      next.delete(project);
+      return next;
+    });
+  }, []);
 
   // `/api/projects` performs one agent round trip per project, so this lifecycle
   // has no timer. Pools-frame identity and visible-page return invalidate it;
@@ -319,6 +335,7 @@ export function useProjectRows(
         ...(opts.name === undefined ? {} : { name: opts.name }),
       });
       void refreshProjects();
+      setAwaitingRow((s) => new Set(s).add(project));
       return { kind: 'added', answer };
     } catch (error) {
       return { kind: 'refused', error };
@@ -388,6 +405,8 @@ export function useProjectRows(
     poolFor,
     repoFor,
     adding,
+    awaitingRow,
+    rowLanded,
     addWorkspace,
     addingProject,
     addProject,
@@ -397,7 +416,7 @@ export function useProjectRows(
     closePool,
     notePoolWrite,
   }), [
-    projectRows, classFilter, chooseClass, placementFor, poolFor, repoFor, adding, addWorkspace, addingProject, addProject,
-    poolSelection, poolOpen, openPool, closePool, notePoolWrite,
+    projectRows, classFilter, chooseClass, placementFor, poolFor, repoFor, adding, awaitingRow, rowLanded, addWorkspace,
+    addingProject, addProject, poolSelection, poolOpen, openPool, closePool, notePoolWrite,
   ]);
 }

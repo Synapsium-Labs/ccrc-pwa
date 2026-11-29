@@ -6,11 +6,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { INSTRUMENT, REFINED, type SkinId } from '@ccrc/ui';
+import type { ReactNode } from 'react';
 import type { FleetSession, UpdatesView } from '../../shared/api';
 import { FleetCards } from '../src/fleet/FleetCards';
-import { NO_SESSIONS_FOLD_KEY } from '../src/fleet/foldState';
+import { useFleetChrome } from '../src/fleet/FleetChrome';
+import { NO_SESSIONS_FOLD_KEY, resetLandingLineOpen } from '../src/fleet/foldState';
+import type { LandingCardState } from '../src/fleet/landingLineView';
+import { LINE_TITLE, SHEET_DONE } from '../src/fleet/landingWords';
+import type { AddOutcome } from '../src/fleet/useProjectRows';
 import { createFleetStore, type FleetState, type FleetStore } from '../src/stores/fleet';
 import { renderFleet } from './fleetHost';
+import { NONE, deferred, e as entry, onlyView, stateOf, withdrawn } from './landingLineFixture';
 import { HOUR, NOW, sess } from './rollupFixture';
 
 const { App } = await import('../src/app');
@@ -35,6 +41,9 @@ vi.mock('../src/fleet/useHoldView', async (load) => {
   const real = await load<typeof import('../src/fleet/useHoldView')>();
   return { useHoldView: (...args: Parameters<typeof real.useHoldView>): void => { holdKeys.push(args[1]); real.useHoldView(...args); } };
 });
+// Each card's landing line as a case sets it (empty unless a case says so), as `landing-line-hold.test.tsx` mocks it.
+const lines = vi.hoisted(() => ({ states: new Map<string, unknown>() as ReadonlyMap<string, unknown>, reload: (): void => {} }));
+vi.mock('../src/fleet/useLandingLines', () => ({ LANDING_LINE_POLL_MS: 60_000, useLandingLines: () => lines }));
 
 const makeStore = (): FleetStore => createFleetStore({
   makeSocket: () => ({ onopen: null, onmessage: null, onclose: null, onerror: null, close(): void {} }) as unknown as WebSocket,
@@ -48,7 +57,9 @@ beforeEach(() => {
   document.documentElement.removeAttribute('data-skin');
   initSkin();
   resetAcks();
+  resetLandingLineOpen();
   holdKeys.length = 0;
+  lines.states = new Map();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   stubDesk();
@@ -174,38 +185,174 @@ describe('the selected row (D-6090) and the view-hold key', () => {
   /** project-z's one row, archived: the operator was reading it when it was archived. */
   const ARCHIVED = sess('z-one', 'project-z', { archivedAt: Math.floor((NOW - HOUR) / 1000) });
 
-  const draw = async (selectedId: string | null, sessions: FleetSession[]) => {
-    vi.spyOn(api, 'projects').mockResolvedValue({ roots: [], projects: [{ name: 'project-a', workdir: '/w/a' }, { name: 'project-z', workdir: '/w/z' }] });
+  /** `FleetCards` alone, over `sessions`, with `known` from `/api/projects` once it lands, and `extra` drawn beside it. */
+  const draw = async (
+    selectedId: string | null, sessions: FleetSession[], known: string[] = ['project-a', 'project-z'], extra: ReactNode = null,
+  ) => {
+    vi.spyOn(api, 'projects').mockResolvedValue({ roots: [], projects: known.map((name) => ({ name, workdir: `/w/${name}` })) });
     const store = makeStore();
     act(() => { store.setState({ ...OPEN, sessions }); });
-    const view = renderFleet(<FleetCards selectedId={selectedId} onOpen={noop} />, store);
-    // project-z's card comes from its own row, so the list needs no `/api/projects` answer; let that read settle.
+    const view = renderFleet(<><FleetCards selectedId={selectedId} onOpen={noop} />{extra}</>, store);
     await vi.waitFor(() => expect(vi.mocked(api.projects)).toHaveBeenCalled());
-    await act(async () => { await Promise.resolve(); });
-    return { store, view };
+    await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+    const redraw = (id: string | null): void => { view.rerender(<><FleetCards selectedId={id} onOpen={noop} />{extra}</>); };
+    return { store, view, redraw };
+  };
+  const flush = async (): Promise<void> => { await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); }); };
+  /** A control inside `project`'s card, wherever it is drawn. */
+  const plusOf = (project: string): HTMLElement => screen.getByRole('button', { name: new RegExp(`New workspace on ${project}`, 'i') });
+  /** Focus leaves every card for the page, as a tap on nothing does. */
+  const leave = async (): Promise<void> => {
+    act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   };
 
   it('a card holding the open session stays in the list while it is open, and moves into the section once it is not', async () => {
-    const { view } = await draw('z-one', [FLEET[0]!, ARCHIVED]);
+    const { redraw } = await draw('z-one', [FLEET[0]!, ARCHIVED]);
     expect(listedNames()).toContain('project-z');
     expect(section()).toBeNull();
-    view.rerender(<FleetCards selectedId={null} onOpen={noop} />);
+    redraw(null);
     expect(listedNames()).not.toContain('project-z');
     expect(toggle().textContent).toContain('1 project with no sessions');
   });
 
-  it('a card in the open section whose row is opened stays in the section, even when a session starts in it, until the selection leaves', async () => {
-    const { store, view } = await draw(null, [FLEET[0]!, ARCHIVED]);
+  // Review 4380 F1: the hold honours the last place only for the card that held the same open session on the last draw.
+  it('the selection arriving before its row (the New session sheet\'s named path): the card is drawn in the list once its row lands', async () => {
+    const { store, redraw } = await draw(null, [FLEET[0]!], ['project-a', 'project-b']);
+    expect(sectionNames()).toEqual([]);
+    expect(toggle().textContent).toContain('1 project with no sessions');
+    // The sheet navigates on the answer: the id is open before any row carries it.
+    redraw('b-new');
+    act(() => { store.setState({ sessions: [FLEET[0]!, sess('b-new', 'project-b', { archivedAt: Math.floor(NOW / 1000) })] }); });
+    redraw('b-new');
+    expect(listedNames()).toContain('project-b');
+    expect(section()).toBeNull();
+  });
+
+  it('a deep link to a session newer than the snapshot: the card is drawn in the list once its row lands', async () => {
+    const { store, redraw } = await draw('z-new', [FLEET[0]!, ARCHIVED]);
+    expect(listedNames()).not.toContain('project-z');
+    act(() => { store.setState({ sessions: [FLEET[0]!, ARCHIVED, sess('z-new', 'project-z', { archivedAt: Math.floor(NOW / 1000) })] }); });
+    redraw('z-new');
+    expect(listedNames()).toContain('project-z');
+  });
+
+  // Review 4380 F2, F3: a card does not move between the list and the section while focus is inside it or a sheet opened
+  // from it is open; it moves on the first draw after.
+  it('a card in the open section that focus is in stays there when its row is opened and a session starts in it, and moves once focus leaves', async () => {
+    const { store, redraw } = await draw(null, [FLEET[0]!, ARCHIVED]);
     fireEvent.click(toggle());
-    expect(sectionNames()).toEqual(['project-z']);
-    view.rerender(<FleetCards selectedId="z-one" onOpen={noop} />);
+    act(() => { plusOf('project-z').focus(); });
+    redraw('z-one');
     expect(sectionNames()).toEqual(['project-z']);
     act(() => { store.setState({ sessions: [FLEET[0]!, ARCHIVED, sess('z-two', 'project-z')] }); });
-    view.rerender(<FleetCards selectedId="z-one" onOpen={noop} />);
+    redraw('z-one');
     expect(sectionNames()).toEqual(['project-z']);
-    view.rerender(<FleetCards selectedId={null} onOpen={noop} />);
+    await leave();
+    redraw(null);
     expect(listedNames()).toContain('project-z');
     expect(section()).toBeNull();
+  });
+
+  it('withdrawing the last landing entry of a listed project with no sessions: the sheet\'s answer and its focus survive', async () => {
+    const only = entry(104, { project: 'project-e' });
+    lines.states = new Map<string, LandingCardState>([['project-e', stateOf(onlyView([only], { project: 'project-e' }))]]);
+    vi.spyOn(api, 'landingWithdraw').mockResolvedValue(withdrawn(only));
+    const { redraw } = await draw(null, [FLEET[0]!], ['project-a', 'project-e']);
+    expect(listedNames()).toContain('project-e');
+    const region = screen.getByRole('region', { name: 'Landing line of project-e' });
+    fireEvent.click(within(region).getByRole('button', { name: LINE_TITLE }));
+    const door = within(region).getByRole('button', { name: 'Withdraw #104 from project-e\'s landing line' });
+    act(() => { door.focus(); });
+    fireEvent.click(door);
+    const dialog = screen.getByRole('dialog', { name: 'Withdraw #104?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Withdraw #104' }));
+    await flush();
+    // The re-read answers no open entry.
+    lines.states = new Map<string, LandingCardState>([['project-e', NONE]]);
+    redraw(null);
+    expect(screen.getByRole('dialog', { name: 'Withdraw #104?' }).textContent).toContain(SHEET_DONE(104));
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(listedNames()).toContain('project-e');
+    // Done: focus falls back to the card, which is still drawn; it moves into the section once focus leaves it.
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Withdraw #104?' })).getByRole('button', { name: 'Done' }));
+    await flush();
+    expect((document.activeElement as HTMLElement | null)?.isConnected).toBe(true);
+    expect(document.activeElement?.closest('section.proj-card')?.querySelector('.proj-card-name')?.textContent).toBe('project-e');
+    await leave();
+    redraw(null);
+    expect(listedNames()).not.toContain('project-e');
+  });
+
+  it('the + on a project in the open section: the add sheet\'s focus return finds its opener', async () => {
+    const answer = deferred<{ named: false }>();
+    vi.spyOn(api, 'workspaceAdd').mockReturnValue(answer.promise as never);
+    await draw(null, [FLEET[0]!], ['project-a', 'project-e']);
+    fireEvent.click(toggle());
+    act(() => { plusOf('project-e').focus(); });
+    fireEvent.click(plusOf('project-e'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add workspace' }));
+    await flush();
+    await act(async () => { answer.resolve({ named: false }); });
+    await flush();
+    expect(screen.queryByText('Add a workspace to project-e')).toBeNull();
+    expect(document.activeElement).toBe(plusOf('project-e'));
+    expect(sectionNames()).toEqual(['project-e']);
+  });
+
+  // Review 4380 F4 and F3: the rule's extras as FleetCards feeds them, rendered; and one tap moves a card once.
+  it('an open landing entry keeps a project with no sessions in the list; once the entry is gone it goes into the section', async () => {
+    lines.states = new Map<string, LandingCardState>([['project-e', stateOf(onlyView([entry(104, { project: 'project-e' })], { project: 'project-e' }))]]);
+    const { redraw } = await draw(null, [FLEET[0]!], ['project-a', 'project-e']);
+    expect(listedNames()).toContain('project-e');
+    lines.states = new Map<string, LandingCardState>([['project-e', NONE]]);
+    redraw(null);
+    expect(listedNames()).not.toContain('project-e');
+  });
+
+  /** The chrome's own add, called as the New session sheet calls it: no card's sheet, no focus in a card. */
+  const adder: { add: ((p: string) => Promise<AddOutcome>) | null } = { add: null };
+  function AddProbe(): ReactNode { adder.add = useFleetChrome().projects.addWorkspace; return null; }
+
+  it('the + in flight keeps the card listed, and an answer before the frame keeps it listed until the row lands (one move)', async () => {
+    const answer = deferred<{ named: false }>();
+    vi.spyOn(api, 'workspaceAdd').mockReturnValue(answer.promise as never);
+    const { store } = await draw(null, [FLEET[0]!], ['project-a', 'project-e'], <AddProbe />);
+    expect(listedNames()).not.toContain('project-e');
+    let added: Promise<AddOutcome> | null = null;
+    act(() => { added = adder.add!('project-e'); });
+    expect(listedNames()).toContain('project-e');
+    await act(async () => { answer.resolve({ named: false }); await added; });
+    expect(listedNames()).toContain('project-e');
+    act(() => { store.setState({ sessions: [FLEET[0]!, sess('e-one', 'project-e')] }); });
+    expect(listedNames()).toContain('project-e');
+    // The bridge ended with the row: once the row goes, the card goes back into the section.
+    act(() => { store.setState({ sessions: [FLEET[0]!] }); });
+    expect(listedNames()).not.toContain('project-e');
+  });
+
+  it('a failed add puts the card back into the section', async () => {
+    const answer = deferred<{ named: false }>();
+    vi.spyOn(api, 'workspaceAdd').mockReturnValue(answer.promise as never);
+    await draw(null, [FLEET[0]!], ['project-a', 'project-e'], <AddProbe />);
+    let added: Promise<AddOutcome> | null = null;
+    act(() => { added = adder.add!('project-e'); });
+    expect(listedNames()).toContain('project-e');
+    await act(async () => { answer.reject(new Error('refused')); await added; });
+    expect(listedNames()).not.toContain('project-e');
+  });
+
+  // Review 4380 A3: the title counts only the cards in the section that hold nothing live.
+  it('the title does not count a card the hold keeps in the section while a session runs in it', async () => {
+    const { store, redraw } = await draw(null, [FLEET[0]!, ARCHIVED], ['project-a', 'project-f', 'project-z']);
+    fireEvent.click(toggle());
+    expect(toggle().textContent).toContain('2 projects with no sessions');
+    act(() => { plusOf('project-z').focus(); });
+    act(() => { store.setState({ sessions: [FLEET[0]!, ARCHIVED, sess('z-two', 'project-z')] }); });
+    redraw(null);
+    // The tree's order: the card with a live row ranks first.
+    expect(sectionNames().sort()).toEqual(['project-f', 'project-z']);
+    expect(toggle().textContent).toContain('1 project with no sessions');
   });
 
   it('the hold key carries the section\'s members and its fold, and a fleet with no such project keeps today\'s key', async () => {

@@ -157,8 +157,6 @@ const seed = (store: FleetStore, patch: Partial<ReturnType<FleetStore['getState'
   });
 };
 
-/** D-6088: a project with no live member is rolled up by default; a case about what its body holds opens it first,
- *  as the operator would, with the card's own ▾. */
 /** Desktop polish wave 206: a project with no live row (archived rows only, or none) sits in the section of projects
  *  with no sessions, closed by default; this opens it. */
 const openNoSessions = (): void => {
@@ -166,6 +164,8 @@ const openNoSessions = (): void => {
   if (t !== null && t.getAttribute('aria-expanded') === 'false') fireEvent.click(t);
 };
 
+/** D-6088: a project with no live member is rolled up by default; a case about what its body holds opens it first,
+ *  as the operator would, with the card's own ▾. */
 const expandProject = (project: string): void => {
   const cardOf = (): Element | undefined => [...document.querySelectorAll('.proj-card')]
     .find((c) => c.querySelector('.proj-card-name')?.textContent === project);

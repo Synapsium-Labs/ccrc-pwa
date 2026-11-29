@@ -183,40 +183,80 @@ export function rollupFleet(
 //
 // A project leaves the section the moment one source appears, and comes back when the last one goes.
 //
-// D-6090's exception: a card holding the open session stays where it was drawn last while that session is open, in
-// either direction: the operator reads a row archived under them (it would move in), or opens an archived row of a card
-// in the open section and a session then starts there (it would move out). It moves once the selection leaves. A card
-// with no last place (a first draw, a deep link) is drawn in the list, so the open row is in view.
+// THE HOLDS: a card moving between the list and the section is remounted, so three facts keep a card where the last
+// draw put it, in this order, and it moves on the first draw after the one that held it:
+//   1. the operator's hand is on it: focus is inside it, or a sheet opened from it is open (review 4380 F2, F3; the sheet
+//      and its focus return outlive the move it would have made);
+//   2. it holds the open session and held that same session on the last draw (D-6090: the row read never moves). A card
+//      that holds the open session but did not on the last draw (a first draw, a deep link, a selection that arrived
+//      before its row) is drawn in the list, so the open row is in view (review 4380 F1);
+//   3. otherwise the sources decide.
 
 /** What a card draws besides what the fleet tree carries: its landing block and its own add in flight. */
 export interface CardExtras {
   /** The card's landing block is drawn: the project has an open landing entry (`LandingCardState`'s `line`). */
   readonly landingLine: boolean;
-  /** The card's `+` is in flight (the chrome's `adding`). */
+  /** The card's `+` is in flight: the chrome's add, from its request until the new row lands or the add fails. */
   readonly adding: boolean;
 }
 
-/** Whether a card goes into the section: it has nothing live to draw, or, holding the open session, it was there on the
- *  last draw (`wasIn`). */
-export function noSessionsCard(g: FleetTreeGroup, extras: CardExtras, selectedId: string | null, wasIn = false): boolean {
-  const open = (s: FleetSession): boolean => s.id === selectedId;
-  const holdsSelection = selectedId !== null && (g.sessions.some(open) || g.released.some(open) || g.archived.some(open));
-  if (holdsSelection) return wasIn;
+/** Whether a card has nothing live to draw (the sources above). Archived rows are not a source. */
+export function quietCard(g: FleetTreeGroup, extras: CardExtras): boolean {
   if (g.sessions.length > 0 || g.rows.length > 0 || g.released.length > 0) return false;
   if (g.abroad.length > 0 || g.elsewhere.length > 0) return false;
   return !(extras.landingLine || extras.adding);
 }
 
-/** The tree split for drawing: the cards the list draws as before, in the tree's order, and the cards of the section.
- *  `last` is the section's projects on the last draw (empty on a first), which only a card holding the open session reads. */
+/** What the last committed draw placed: the open session then, the card that held it, and the section's cards. */
+export interface LastDraw {
+  readonly selectedId: string | null;
+  readonly holder: string | null;
+  readonly section: ReadonlySet<string>;
+}
+export const FIRST_DRAW: LastDraw = { selectedId: null, holder: null, section: new Set() };
+
+/** The card holding the open session (in its rows, its Released fold or its Archived fold), or null. */
+export function selectionHolder(groups: readonly FleetTreeGroup[], selectedId: string | null): string | null {
+  if (selectedId === null) return null;
+  const open = (s: FleetSession): boolean => s.id === selectedId;
+  return groups.find((g) => g.sessions.some(open) || g.released.some(open) || g.archived.some(open))?.project ?? null;
+}
+
+/** Whether a card is drawn in the section: the holds, then the sources. `hand` is the card the operator's focus or open
+ *  sheet is on, or null. */
+export function noSessionsCard(
+  g: FleetTreeGroup, extras: CardExtras, selectedId: string | null, last: LastDraw = FIRST_DRAW, hand: string | null = null,
+  holder: string | null = selectionHolder([g], selectedId),
+): boolean {
+  const wasIn = last.section.has(g.project);
+  if (hand === g.project) return wasIn;
+  if (holder === g.project) return selectedId === last.selectedId && last.holder === g.project && wasIn;
+  return quietCard(g, extras);
+}
+
+/** The tree split for drawing: the cards the list draws as before, in the tree's order, and the cards of the section;
+ *  `quiet`, how many of the section's cards hold nothing live (a hold can keep a card with a live row there, review 4380
+ *  A3); and the card holding the open session, which the next draw's `LastDraw` records. */
 export function splitNoSessions<G extends FleetTreeGroup>(
   groups: readonly G[], extrasOf: (project: string) => CardExtras, selectedId: string | null,
-  last: ReadonlySet<string> = new Set(),
-): { readonly listed: readonly G[]; readonly noSessions: readonly G[] } {
+  last: LastDraw = FIRST_DRAW, hand: string | null = null,
+): { readonly listed: readonly G[]; readonly noSessions: readonly G[]; readonly quiet: number; readonly holder: string | null } {
+  const holder = selectionHolder(groups, selectedId);
   const listed: G[] = [];
   const noSessions: G[] = [];
-  for (const g of groups) (noSessionsCard(g, extrasOf(g.project), selectedId, last.has(g.project)) ? noSessions : listed).push(g);
-  return { listed, noSessions };
+  let quiet = 0;
+  for (const g of groups) {
+    const extras = extrasOf(g.project);
+    if (!noSessionsCard(g, extras, selectedId, last, hand, holder)) { listed.push(g); continue; }
+    noSessions.push(g);
+    if (quietCard(g, extras)) quiet += 1;
+  }
+  return { listed, noSessions, quiet, holder };
+}
+
+/** The answered adds whose card now draws a live row: their bridge (`CardExtras.adding`) ends. */
+export function landedAdds(groups: readonly FleetTreeGroup[], awaitingRow: ReadonlySet<string>): string[] {
+  return groups.filter((g) => awaitingRow.has(g.project) && (g.sessions.length > 0 || g.released.length > 0)).map((g) => g.project);
 }
 
 /** The section's title: what it holds and how many. */
