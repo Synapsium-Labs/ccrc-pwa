@@ -7,14 +7,14 @@ import {
   CAPTURE_EVENTS, CAPTURE_WRITE_COMMAND, HOOK_COMMON_RULES, HOOK_EVENT_RULES, STATUSLINE_RULES, STATUS_FILE_RULES, readCaptureRecords, replayCapture,
   type CaptureFieldRule, type CaptureRecord, type CaptureRecording,
 } from '../../shared/claudeBuildCapture.js';
-import { BUILD_CAPTURE_OUTPUT_MAX } from '../../shared/claudeBuildTrust.js';
+import { BUILD_CAPTURE_OUTPUT_MAX, CAPTURE_RUNNER_REVISION, captureRunnerRevisionOf } from '../../shared/claudeBuildTrust.js';
 import { isHookEvent } from '../../shared/hook-events.js';
 
 const BUILD = '2.1.320';
 const CD = '/scratch/capture/work/sub';
 
 /** A sample value of each kind a rule names. */
-const SAMPLE: Record<CaptureFieldRule['type'], unknown> = { string: 's', number: 1, boolean: true, object: {}, present: 'x' };
+const SAMPLE: Record<CaptureFieldRule['type'], unknown> = { string: 's', number: 1, 'number-or-null': 1, boolean: true, object: {}, present: 'x' };
 /** An object built from the required rules (dotted paths nest), so it is exactly what the grammar needs and no more. */
 function built(rules: readonly CaptureFieldRule[]): Record<string, unknown> {
   const o: Record<string, unknown> = {};
@@ -31,7 +31,10 @@ const status = (over: Record<string, unknown> = {}): Record<string, unknown> => 
 const hook = (event: string, over: Record<string, unknown> = {}): CaptureRecord => ({
   kind: 'hook', event, payload: { ...built([...HOOK_COMMON_RULES, ...(isHookEvent(event) ? HOOK_EVENT_RULES[event] : [])]), hook_event_name: event, ...over }, status: status(),
 });
-const statusline = (): CaptureRecord => ({ kind: 'statusline', payload: built(STATUSLINE_RULES), status: status() });
+/** A statusline as a build gives it after its first answer: the required fields, and the context window's used percentage as
+ *  a number, which the grammar's floor asks of at least one statusline (overlord wave 281). */
+const statusline = (contextWindow: unknown = { used_percentage: 0 }): CaptureRecord =>
+  ({ kind: 'statusline', payload: { ...built(STATUSLINE_RULES), context_window: contextWindow }, status: status() });
 /** The drive's write, as the build's tool call carries it (spec Table 1, step 2). */
 const WRITE = { tool_name: 'Bash', tool_input: { command: CAPTURE_WRITE_COMMAND } };
 /** The write's permission prompt, as the recorder records it: raised in the `cd` directory, answered `allow`. */
@@ -274,6 +277,74 @@ describe('replayCapture: what a pass needs', () => {
     expect(r.pass).toBe(false);
     expect(r.output).toHaveLength(BUILD_CAPTURE_OUTPUT_MAX);
     expect(outputOf(r).at(-1)).toBe('verdict: fail');
+  });
+});
+
+// Builds from 2.1.330 (overlord wave 281, the coordinator's ruling: each row loosened keeps a positive floor). Measured on
+// 2.1.330 to 2.1.332: the status file's copy taken at SessionStart has no `status` key yet (it is written about 60 ms later),
+// and the statusline gives `context_window.used_percentage` as null until the build's first answer, then a number.
+describe('replayCapture: the shapes of builds from 2.1.330, each with its floor', () => {
+  const at = (records: CaptureRecord[], event: string, f: (r: CaptureRecord) => CaptureRecord): CaptureRecord[] =>
+    records.map((r) => (r.kind === 'hook' && r.event === event ? f(r) : r));
+  const noStatus = (r: CaptureRecord): CaptureRecord => { const s = { ...(r.status as Record<string, unknown>) }; delete s['status']; return { ...r, status: s }; };
+
+  it('the SessionStart copy without a status key passes', () => {
+    const r = replayCapture(rec(at(goodRecords(), 'SessionStart', noStatus)), BUILD);
+    expect(r).toMatchObject({ pass: true, cwd: true });
+  });
+  it('only the SessionStart copy is excused: a later copy without a status key still fails, by name', () => {
+    const r = replayCapture(rec(at(goodRecords(), 'Stop', noStatus)), BUILD);
+    expect(r.pass).toBe(false);
+    expect(r.output).toContain('Stop status file: status: missing');
+  });
+  it('the SessionStart copy is excused a missing key only: a status that is not a string still fails', () => {
+    const r = replayCapture(rec(at(goodRecords(), 'SessionStart', (x) => ({ ...x, status: status({ status: 4 }) }))), BUILD);
+    expect(r.pass).toBe(false);
+    expect(r.output).toContain('SessionStart status file: status: not a string');
+  });
+  it('the floor: a recording where no copy carries status as a string fails, by name', () => {
+    const records = [...goodRecords().filter((x) => x.kind === 'hook' && x.event === 'SessionStart').map(noStatus),
+      ...goodRecords().filter((x) => !(x.kind === 'hook' && x.event === 'SessionStart')).map((x) => ({ ...x, status: null }))];
+    const r = replayCapture(rec(records), BUILD);
+    expect(r.pass).toBe(false);
+    expect(r.output).toContain('status file: no copy carries status as a string');
+  });
+
+  it('a statusline whose used percentage is null passes beside one that carries a number', () => {
+    const r = replayCapture(rec([statusline({ used_percentage: null }), ...goodRecords()]), BUILD);
+    expect(r).toMatchObject({ pass: true, cwd: true });
+  });
+  it('the floor: null everywhere fails, by name', () => {
+    const r = replayCapture(rec(goodRecords().map((x) => (x.kind === 'statusline' ? statusline({ used_percentage: null }) : x))), BUILD);
+    expect(r.pass).toBe(false);
+    expect(r.output).toContain('statusline: no copy carries context_window.used_percentage as a number');
+  });
+  it('the floor: a missing key everywhere fails, by name', () => {
+    const r = replayCapture(rec(goodRecords().map((x) => (x.kind === 'statusline' ? statusline({}) : x))), BUILD);
+    expect(r.pass).toBe(false);
+    expect(r.output).toContain('statusline: no copy carries context_window.used_percentage as a number');
+  });
+  it.each([['a string', '5'], ['a boolean', true]])('a used percentage that is %s still fails, by name', (_n, v) => {
+    const r = replayCapture(rec([statusline({ used_percentage: v }), ...goodRecords()]), BUILD);
+    expect(r.pass).toBe(false);
+    expect(r.output).toContain('statusline: context_window.used_percentage: not a number or null');
+  });
+  it('the 2.1.332 recording\'s shape, reduced: both null statuslines and the status-less SessionStart copy pass together', () => {
+    const records = [...at(goodRecords(), 'SessionStart', noStatus), statusline({ used_percentage: null }), statusline({ used_percentage: null })];
+    expect(replayCapture(rec(records), BUILD)).toMatchObject({ pass: true, cwd: true });
+  });
+});
+
+describe('replayCapture: the output names the runner revision that judged it (overlord wave 281)', () => {
+  it('one line, just before the verdict, on a pass and on a fail', () => {
+    for (const r of [replayCapture(rec(goodRecords()), BUILD), replayCapture(rec(goodRecords(), { finished: false }), BUILD)]) {
+      expect(outputOf(r).at(-2)).toBe(`runner: revision ${CAPTURE_RUNNER_REVISION}`);
+      expect(captureRunnerRevisionOf(r.output)).toBe(CAPTURE_RUNNER_REVISION);
+    }
+  });
+  it('an output cut to its tail keeps it', () => {
+    const records = [...goodRecords(), ...Array.from({ length: 400 }, (_, i) => hook('Stop', { session_id: i }))];
+    expect(captureRunnerRevisionOf(replayCapture(rec(records), BUILD).output)).toBe(CAPTURE_RUNNER_REVISION);
   });
 });
 

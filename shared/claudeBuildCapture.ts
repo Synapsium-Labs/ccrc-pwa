@@ -11,7 +11,7 @@
 // the `BuildCaptureResult` the record stores. A build that started and did not finish the drive FAILS here
 // (`finished: false`, departure `stalled-build-fails`); only a capture that could not start is no verdict, and the lane keeps
 // that build queued.
-import { readBuildCaptureResult, type BuildCaptureResult } from './claudeBuildTrust.js';
+import { CAPTURE_RUNNER_REVISION, captureRunnerLine, readBuildCaptureResult, type BuildCaptureResult } from './claudeBuildTrust.js';
 import type { DeliveryCaptureResult } from './deliveryResult.js';
 import type { FramesCaptureResult } from './framesResult.js';
 import { HOOK_EVENTS, hookEventIs, isHookEvent, type HookEvent } from './hook-events.js';
@@ -164,14 +164,22 @@ export function readCaptureRecords(text: string): { readonly records: CaptureRec
  *  for a pass. */
 export const CAPTURE_EVENTS: readonly HookEvent[] = HOOK_EVENTS;
 
-/** A JSON value's kind, as a rule names it. `present` admits any value but `undefined`. */
-export type CaptureFieldType = 'string' | 'number' | 'boolean' | 'object' | 'present';
-export const CAPTURE_FIELD_TYPE_MAP: Record<CaptureFieldType, true> = { string: true, number: true, boolean: true, object: true, present: true };
+/** A JSON value's kind, as a rule names it. `present` admits any value but `undefined`. `number-or-null` admits a finite
+ *  number or null (overlord wave 281: a value a build gives as null until it can measure it). */
+export type CaptureFieldType = 'string' | 'number' | 'number-or-null' | 'boolean' | 'object' | 'present';
+export const CAPTURE_FIELD_TYPE_MAP: Record<CaptureFieldType, true> = {
+  string: true, number: true, 'number-or-null': true, boolean: true, object: true, present: true,
+};
 export const CAPTURE_FIELD_TYPES: readonly CaptureFieldType[] = Object.keys(CAPTURE_FIELD_TYPE_MAP) as CaptureFieldType[];
 
 /** One field a reader relies on: its dotted path, its kind, and whether the reader needs it (an optional field is checked
  *  only for its kind when present). */
 export interface CaptureFieldRule { readonly path: string; readonly type: CaptureFieldType; readonly required: boolean }
+
+/** The statusline field the replay's floor reads (one spelling for the rule and the floor). */
+const STATUSLINE_USED_PERCENTAGE = 'context_window.used_percentage';
+/** The status file field the SessionStart copy may lack and the replay's floor reads. */
+const STATUS_FILE_STATUS = 'status';
 
 const req = (path: string, type: CaptureFieldType): CaptureFieldRule => ({ path, type, required: true });
 const opt = (path: string, type: CaptureFieldType): CaptureFieldRule => ({ path, type, required: false });
@@ -199,20 +207,27 @@ export const HOOK_EVENT_RULES: Readonly<Record<HookEvent, readonly CaptureFieldR
   PostModelSwitch: [req('from_model', 'present'), req('to_model', 'present')],
 });
 
-/** What `server/src/livestate.ts` reads from Claude Code's live status file (`<config>/sessions/<pid>.json`). */
+/** What `server/src/livestate.ts` reads from Claude Code's live status file (`<config>/sessions/<pid>.json`). One field is
+ *  excused in one place: from 2.1.330 the copy taken at SessionStart may lack `status`, which the build writes about 60 ms
+ *  after the file (overlord wave 281). The replay excuses that copy a MISSING `status` only, and its floor asks that at least
+ *  one copy carry it as a string. Every reader copes with the absence: `livestate.ts` reads it as `''`, never `idle` (D-77),
+ *  and ccd's byte grep finds no word. */
 export const STATUS_FILE_RULES: readonly CaptureFieldRule[] = Object.freeze([
-  req('pid', 'number'), req('sessionId', 'string'), req('cwd', 'string'), req('status', 'string'), req('version', 'string'),
+  req('pid', 'number'), req('sessionId', 'string'), req('cwd', 'string'), req(STATUS_FILE_STATUS, 'string'), req('version', 'string'),
   opt('name', 'string'), opt('nameSource', 'string'), opt('statusUpdatedAt', 'number'), opt('startedAt', 'number'),
   opt('waitingFor', 'string'),
 ]);
 
 /** What `ccd/statusline-command.sh` and `server/src/pane/statusline.ts` read from the statusline JSON. The rate-limit
- *  fields appear only for a signed-in subscription account, so they are optional (spec §2.6). */
+ *  fields appear only for a signed-in subscription account, so they are optional (spec §2.6). From 2.1.330 the used
+ *  percentage is null until the build's first answer (overlord wave 281), so it may be a number or null, and the replay's
+ *  floor asks that at least one statusline carry it as a number. Every reader copes with null: `statusline-command.sh`
+ *  reads it through jq's `// empty` and `// null`, and the usage reader keeps only a finite number. */
 export const STATUSLINE_RULES: readonly CaptureFieldRule[] = Object.freeze([
   req('session_id', 'string'), req('model', 'object'), req('model.id', 'string'), req('workspace', 'object'),
   req('workspace.current_dir', 'string'), req('cost', 'object'),
   opt('model.display_name', 'string'), opt('cwd', 'string'), opt('cost.total_cost_usd', 'number'),
-  opt('context_window', 'object'), opt('context_window.used_percentage', 'number'), opt('rate_limits', 'object'),
+  opt('context_window', 'object'), opt(STATUSLINE_USED_PERCENTAGE, 'number-or-null'), opt('rate_limits', 'object'),
 ]);
 
 function at(v: unknown, path: string): unknown {
@@ -230,18 +245,24 @@ function fits(v: unknown, type: CaptureFieldType): boolean {
     case 'present': return v !== undefined;
     case 'object': return typeof v === 'object' && v !== null && !Array.isArray(v);
     case 'number': return typeof v === 'number' && Number.isFinite(v);
+    case 'number-or-null': return v === null || (typeof v === 'number' && Number.isFinite(v));
     default: return typeof v === type;
   }
 }
 
-/** Each rule `v` breaks, as one clause naming the field. */
-export function ruleBreaks(v: unknown, rules: readonly CaptureFieldRule[]): string[] {
+/** How a break names a kind. */
+const kindWords = (type: CaptureFieldType): string =>
+  type === 'object' ? 'an object' : type === 'number-or-null' ? 'a number or null' : `a ${type}`;
+
+/** Each rule `v` breaks, as one clause naming the field. `excusedMissing`: paths whose absence is not a break here (a
+ *  required field's kind is still checked when present). */
+export function ruleBreaks(v: unknown, rules: readonly CaptureFieldRule[], excusedMissing: readonly string[] = []): string[] {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return ['not an object'];
   const out: string[] = [];
   for (const r of rules) {
     const x = at(v, r.path);
-    if (x === undefined) { if (r.required) out.push(`${r.path}: missing`); continue; }
-    if (!fits(x, r.type)) out.push(`${r.path}: not ${r.type === 'object' ? 'an object' : `a ${r.type}`}`);
+    if (x === undefined) { if (r.required && !excusedMissing.includes(r.path)) out.push(`${r.path}: missing`); continue; }
+    if (!fits(x, r.type)) out.push(`${r.path}: not ${kindWords(r.type)}`);
   }
   return out;
 }
@@ -301,6 +322,9 @@ export function replayCapture(rec: CaptureRecording, build: string): BuildCaptur
   let statuslines = 0;
   let statuses = 0;
   let versionSeen = false;
+  // The floors of the two fields a build from 2.1.330 may leave unmeasured on some copies (overlord wave 281).
+  let statusCarried = false;
+  let usedCarried = false;
   rec.records.forEach((r, i) => {
     const where = r.kind === 'hook' ? `#${i + 1} ${r.event}` : `#${i + 1} statusline`;
     if (r.kind === 'hook') {
@@ -314,21 +338,30 @@ export function replayCapture(rec: CaptureRecording, build: string): BuildCaptur
     } else {
       statuslines++;
       for (const b of ruleBreaks(r.payload, STATUSLINE_RULES)) lines.push(`${where}: ${b}`);
+      if (fits(at(r.payload, STATUSLINE_USED_PERCENTAGE), 'number')) usedCarried = true;
     }
     if (r.status !== null && r.status !== undefined) {
       statuses++;
-      for (const b of ruleBreaks(r.status, STATUS_FILE_RULES)) lines.push(`${where} status file: ${b}`);
+      // The copy taken at SessionStart may lack `status` (STATUS_FILE_RULES); any other copy may not.
+      const excused = r.kind === 'hook' && hookEventIs(r.event, 'SessionStart') ? [STATUS_FILE_STATUS] : [];
+      for (const b of ruleBreaks(r.status, STATUS_FILE_RULES, excused)) lines.push(`${where} status file: ${b}`);
       if (at(r.status, 'version') === build) versionSeen = true;
+      if (fits(at(r.status, STATUS_FILE_STATUS), 'string')) statusCarried = true;
     }
   });
   for (const e of CAPTURE_EVENTS) if (!seen.has(e)) lines.push(`event ${e}: never recorded`);
   const write = writeEvidence(rec.records, rec.cdDir);
   if (write.broken !== null) lines.push(write.broken);
   if (statuslines === 0) lines.push('statusline: never recorded');
+  else if (!usedCarried) lines.push(`statusline: no copy carries ${STATUSLINE_USED_PERCENTAGE} as a number`);
   if (statuses === 0) lines.push('status file: never recorded');
-  else if (!versionSeen) lines.push(`status file: no copy names version ${build}`);
+  else {
+    if (!versionSeen) lines.push(`status file: no copy names version ${build}`);
+    if (!statusCarried) lines.push(`status file: no copy carries ${STATUS_FILE_STATUS} as a string`);
+  }
   const pass = lines.length === 0;
   lines.push(`cwd: ${write.cwd ? "the write's permission prompt names the directory the shell moved into" : 'not proved'}`);
+  lines.push(captureRunnerLine(CAPTURE_RUNNER_REVISION));
   lines.push(pass ? `verdict: pass (${rec.records.length} records)` : 'verdict: fail');
   // Through the verdict's one reader, so what the box sends is what the lane will accept (the output keeps its tail).
   return readBuildCaptureResult({ build, pass, cwd: pass && write.cwd, output: lines.join('\n') }, build)!;
