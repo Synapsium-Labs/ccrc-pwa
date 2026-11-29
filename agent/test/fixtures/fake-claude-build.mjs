@@ -12,7 +12,9 @@
 // It behaves as builds from 2.1.330 do (overlord wave 281, each measured on 2.1.330 to 2.1.332): every request ends with a
 // `system`-role message after the user's turn; the status file's first write has no `status` key; the statusline's
 // `context_window.used_percentage` is null until the first answer, then a number; and with no `permissions.defaultMode` in
-// its settings it runs in `auto`, which asks no permission for the drive's write.
+// its settings it runs in `auto`, which asks no permission for the drive's write. A patch of 329 behaves as builds BEFORE
+// 2.1.330 did, in all four respects (fix round 1 F8): no trailing `system` message, `status` in the status file's first
+// write, a numeric used percentage from the first statusline, and `default` when its settings name no mode.
 // It is written as CommonJS on purpose: the copy has no extension (its name is the version), and Node reads such a file as
 // CommonJS; it is only ever run from that copy.
 const { spawnSync } = require('node:child_process');
@@ -30,8 +32,11 @@ const sessionId = randomUUID();
 const startedAt = Date.now();
 const statusFile = path.join(config, 'sessions', `${process.pid}.json`);
 let shellCwd = process.cwd();
-/** The permission mode: the settings' `permissions.defaultMode`, or `auto` when they name none (as builds from 2.1.330). */
-const mode = settings.permissions?.defaultMode ?? 'auto';
+/** Whether this copy behaves as a build before 2.1.330 (its patch is 329). */
+const before330 = patch === '329';
+/** The permission mode: the settings' `permissions.defaultMode`, or, when they name none, `auto` (as builds from 2.1.330) or
+ *  `default` (as builds before). */
+const mode = settings.permissions?.defaultMode ?? (before330 ? 'default' : 'auto');
 /** Whether the model has answered yet: until then the statusline's used percentage is null. */
 let answered = false;
 
@@ -58,7 +63,7 @@ function statusline() {
   if (c !== undefined) {
     sh(c, {
       session_id: sessionId, model: { id: 'fake-model', display_name: 'Fake' }, workspace: { current_dir: shellCwd }, cwd: shellCwd, cost: { total_cost_usd: 0 },
-      context_window: { used_percentage: answered ? 0 : null },
+      context_window: { used_percentage: answered || before330 ? 0 : null },
     });
   }
 }
@@ -69,7 +74,7 @@ const ENVIRONMENT = { role: 'system', content: [{ type: 'text', text: '# Environ
 async function post(messages, tools) {
   const r = await fetch(`${base}/v1/messages?beta=true`, {
     method: 'POST', signal: AbortSignal.timeout(20_000), headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_AUTH_TOKEN ?? '' },
-    body: JSON.stringify({ model: 'fake-model', max_tokens: 64, stream: false, messages: [...messages, ENVIRONMENT], tools }),
+    body: JSON.stringify({ model: 'fake-model', max_tokens: 64, stream: false, messages: before330 ? messages : [...messages, ENVIRONMENT], tools }),
   });
   if (r.status === 200) answered = true;
   return { status: r.status, body: await r.json() };
@@ -123,7 +128,7 @@ async function compact() {
 }
 
 async function main() {
-writeStatus(undefined);
+writeStatus(before330 ? 'idle' : undefined);
 hook('SessionStart', { source: 'startup' });
 writeStatus('idle');
 statusline();

@@ -52,11 +52,12 @@ drive, record every event, and the write's prompt names the `cd` directory. Only
 |---|---|---|
 | `agent/src/testbox/capture.ts#standInReply` | The rule reads the conversation less every message whose role is neither `user` nor `assistant` | Drive (stand-in) |
 | `agent/src/testbox/capture.ts#captureSettings` | The seeded settings pin `permissions.defaultMode: "default"` (`CAPTURE_PERMISSION_MODE`); the recorder's PermissionRequest hook still answers `allow` | Drive (seeded config) |
-| `shared/claudeBuildCapture.ts#replayCapture` | The SessionStart copy is excused a *missing* `status` only; floor: at least one copy carries `status` as a string | Grammar, ruled YES (coordinator, mail 44113) |
+| `shared/claudeBuildCapture.ts#replayCapture` | The copy at the SessionStart whose `source` is `startup` is excused a *missing* `status` only; floor: at least one copy carries `status` as a string | Grammar, ruled YES (coordinator, mail 44113) |
 | `shared/claudeBuildCapture.ts#STATUSLINE_RULES` | `context_window.used_percentage` is `number-or-null` (a new field kind); floor: at least one statusline carries it as a number | Grammar, ruled YES (same ruling) |
-| `shared/claudeBuildTrust.ts` | `CAPTURE_RUNNER_REVISION` (2), stamped as `runner: revision N` just before every verdict line; `capturesToRetryForRunner` | Re-capture rule (section 4) |
+| `shared/claudeBuildTrust.ts` | `CAPTURE_RUNNER_REVISION` (2), stamped as `runner: revision N` just before every verdict line; `capturesToRetryForRunner`; `givenUpToTell` tells only of a give-up the current runner judged | Re-capture rule (section 4) |
 | `shared/claudeBuildTrust.ts#nextCaptureJob`, `#captureBlockedBy` | Only builds a session runs are sent; the blocked line reads the queue's newest try on any row | Stale line (section 5) |
 | `server/src/buildCaptureLane.ts` | Each pass requeues the builds `capturesToRetryForRunner` names (a fresh ladder), and passes the sessions' builds to `nextCaptureJob` | Lane |
+| `server/src/coord/routes.ts` (Capture again), `pwa/src/fleet/TestBoxBuilds.tsx` | The door's answer (`detail`, and its feed line) and the page's result line say the build is sent on the next pass while a session runs it | Words (section 5) |
 
 **Design rule of the programme, in one line:** this adds no reliance on the harness and removes one. The capture now pins
 the permission mode itself instead of inheriting the build's default, and the re-capture of a build the runner fell behind
@@ -67,13 +68,20 @@ is ccrc's own rule instead of the operator's Capture again.
 The coordinator's ruling: each row loosened keeps a positive floor, and a recording without it still fails by name.
 
 **Departure `capture-status-excused-at-start`.** The status file's `status` stays required on every copy but the one taken
-at SessionStart, which may lack it (a `status` there that is not a string still fails). A recording in which no copy carries
-it fails: `status file: no copy carries status as a string`. The readers of the live status file's `status`:
+at the session's start, the SessionStart whose `source` is `startup`, which may lack it (a `status` there that is not a
+string still fails). A SessionStart raised by `/compact` is not excused: in the local recordings of 2.1.330, 2.1.331 and
+2.1.332 the first SessionStart is labelled `startup` and is the only copy without `status`, while the one at `/compact`
+carries it. A recording in which no copy carries it fails: `status file: no copy carries status as a string`. The readers of
+the live status file's `status`:
 
 - `server/src/livestate.ts#readLiveStateMeasured`: a file with no `status` reads as `''`, never `idle` (D-77), so the
   unknown case fails toward work. It copes.
-- ccd's `_ws_status` greps the file's bytes for `"status":"<word>"`; with no key it finds no word, the same as a file
-  written mid-update. It copes.
+- ccd's `_ws_status` greps the file's bytes for `"status":"<word>"`; with no key it answers that the status cannot be read
+  (a non-zero exit), the same as a file written mid-update. It copes.
+- ccd's `_swap_idle_gate` and `_idle_for_keystroke` read the session as not at an idle turn boundary when the status is not
+  `idle`, so a missing one holds the move or the keystroke. They cope.
+- `server/src/coord/archiveDoor.ts` takes the status as `readLiveStateMeasured` answers it, and a status that is not a
+  measured `busy` or `idle` refuses the archive (`status-unknown`). It copes.
 - The session hook reads hook payloads, not this file.
 
 **Departure `capture-used-percentage-null`.** `context_window.used_percentage` may be a number or `null`; a string, a
@@ -85,6 +93,12 @@ The readers of that field:
   drawn) and `// null` for the usage record's `ctxPct`. It copes.
 - `server/src/usage.ts` reads that record's `ctxPct` through `num()`, which keeps only a finite number. It copes.
 - `server/src/pane/statusline.ts` parses the drawn status line in the pane, not this JSON, so it never sees the null.
+
+**Departure `capture-used-percentage-required-once`.** The floor tightens a field that was optional. Before this change
+`context_window` was checked only for its type when present, so a recording whose statuslines carried no `context_window` at
+all passed; now it fails by the floor's name. No real build is known to write a statusline without it (builds since at least
+2.1.270 document it), and the runner suites' scripted build carried none until this change, which is how the tightening
+showed. The spec's Table 4 caption now says so.
 
 ## 4. The three given-up builds are captured again with no operator step
 
@@ -102,9 +116,18 @@ the lane requeues, with a fresh ladder, every given-up build that meets three co
 
 The requeue settles the build's open Waiting on you item in the same pass, as the operator's Capture again does. Once the
 current runner has judged the build, its output names the current revision and the rule is done with it, pass or fail.
-The wait bounds a test box that still runs the older runner (a rollout half done): it judges the build again under that
-runner and gives up again, so the cost is one ladder of three captures about every seven hours, never a loop, until the
-box runs the newer release.
+
+**A give-up only the current runner judged tells the operator** (fix round 1 F2, the coordinator's ruling B, call 2364).
+`givenUpToTell` now also asks that the verdict name the current runner revision, so the push and the Waiting on you item are
+raised only for such a give-up. A give-up an older or unnamed runner judged raises neither, and settles nothing it did not
+raise. A test box that still runs the older runner (a rollout half done) judges the build again under that runner and gives
+up again, so the ladder repeats about every seven hours while the box runs an older runner, silently. A box that never takes
+the newer release re-runs the ladder for as long as it lags, and that cost is test box time only. No migration: the row has
+no column that survives a ladder to hold a once-per-revision mark (mail 44150).
+
+**A build mid-ladder when the revision is raised** (one or two failures under the older runner, not yet given up) keeps its
+ladder: its remaining tries run under the newer runner, and if they fail it is given up under the newer revision, so this
+rule leaves it and the operator's Capture again starts a full ladder.
 
 So the three builds go back once the server runs this change and their last verdicts are four hours old; the operator
 does nothing.
@@ -118,7 +141,10 @@ queued row. Meanwhile the three current builds were not queued (given up), so th
 
 **Departure `capture-queue-sends-run-builds-only`.** `nextCaptureJob` now takes the sessions' builds and sends only those,
 as `capturesToRetry` already did for retries (review 3234 F5). A queued build the fleet dropped stays queued and untried,
-and a session that runs it again sends it.
+and a session that runs it again sends it. This covers the operator's Capture again too: on a failed build no live session
+runs, the door still accepts it and queues it, but nothing is sent until a session runs the build. So the door's answer
+(its `detail`, and the feed line) and the page's result line now say "the test box gets it on the next pass while a session
+runs this build" (fix round 1 F1).
 
 **Departure `capture-blocked-by-newest-try`.** `captureBlockedBy` reads the queue's newest try on any row, not only on
 queued rows. A sent try whose row has since got its verdict is still the newest act. Read as no try (the earlier rule,
@@ -127,9 +153,10 @@ earned its verdict. That pin's expectation is changed in this pull request, with
 
 ## 6. Finding: from 2.1.330 a build with no configured mode starts in permission mode auto
 
-One reader of the hook payload's `permission_mode` exists: the Overlord sandbox check
-(`server/src/continuity/sandboxCheck.ts`), which reads `bypassPermissions` as held and every other word as failed, so
-`auto` reads exactly as `default` does today. `ccd` and the session hook read no such field. A session ccd spawns passes
+One chain reads the permission mode: ccd's transcript reader (`ccd/lib/transcript.jq`) takes `permission_mode` into the
+loads report's `permissionMode`, which `server/src/continuity/startLoads.ts` narrows and passes to the Overlord sandbox
+check (`server/src/continuity/sandboxCheck.ts`). That check reads `bypassPermissions` as held and every other word as
+failed, so `auto` reads exactly as `default` does today. The session hook reads no such field. A session ccd spawns passes
 the bypass flag, so it never starts in `auto`. Nothing is fixed there in this piece.
 
 ## 7. Tests and mutation rows
@@ -139,16 +166,22 @@ Red first, each against `main`'s code:
 | Suite | Cases | Red on `main` |
 |---|---|---|
 | `agent/test/testbox-capture-new-builds.test.ts` (new) | The stand-in with the trailing system message, at every step; another role skipped; the seeded mode | 6 of 7 (the seventh, a conversation ending with the assistant, is a guard against over-skipping) |
-| `agent/test/fixtures/fake-claude-build.mjs` (the runner suites' scripted build) | Now behaves as 2.1.330 does in all four respects, so the runner suite drives the new shapes end to end | Mutants A1, A3, G2 and G6b red it |
-| `server/test/claude-build-capture.test.ts` | Each row's passing shape, its floor, the still-failing kinds, the runner line | 10 |
-| `server/test/claude-build-trust.test.ts` | The runner rule, the revision reader, the queue's sessions' builds, the blocked line | 3 (the queue rules); the runner rule's cases by their mutants |
-| `server/test/build-capture-lane.test.ts` | The three builds captured again and their items settled; the fresh ladder; a box still on the older runner, never in a loop; a dropped build not sent and the line cleared | all (the new exports and the queue's new argument) |
+| `agent/test/fixtures/fake-claude-build.mjs` (the runner suites' scripted build) | Now behaves as 2.1.330 does in all four respects, so the runner suite drives the new shapes end to end; a patch of 329 behaves as builds before 2.1.330 did (fix round 1 F8) | Mutants A1, A3, G2 and G6b red it |
+| `agent/test/testbox-capture-runner.test.ts` | A build before 2.1.330 (the scripted build's older shape) still passes end to end (fix round 1 F8) | Its mutant R7 |
+| `server/test/claude-build-capture.test.ts` | Each row's passing shape, its floor, the still-failing kinds, the runner line; a SessionStart at `/compact` without `status` fails (fix round 1 F4) | 10, and the `/compact` case by its mutant R5 |
+| `server/test/claude-build-trust.test.ts` | The runner rule, the revision reader, the queue's sessions' builds, the blocked line; a give-up tells only when the current runner judged it (fix round 1 F2) | 3 (the queue rules); the runner rule's cases by their mutants |
+| `server/test/build-capture-lane.test.ts` | The three builds captured again and their older items settled; the fresh ladder; a box still on the older runner repeating its ladder silently; an older runner's give-up raising no push and no item, the current one's both; a dropped build not sent and the line cleared | all (the new exports and the queue's new argument) |
+| `server/test/testbox-builds-route.test.ts` | Capture again on a failed build no session runs: queued, and the answer says it goes only while a session runs it (fix round 1 F1) | 1, and its mutant R1 |
+| `pwa/src/fleet/TestBoxBuilds.test.tsx` | The page's result line after Capture again says the same (fix round 1 F1) | 1, and its mutant R2 |
+| `server/test/untrustedBuildItemCases.ts`, `approval-untrusted-build.test.ts`, `push-outbox-characterization.test.ts` | Their failing verdicts now name the current runner, as a real one's does; an older runner's give-up raises no item (a new case) | The new case by mutant R3 |
 
 The box's fake answers in the lane suite now name the current runner, as a real box at this revision does; an answer with
 no runner line is the older runner's (`OLD_FAIL_OUT`).
 
 Mutation rows: each mutant was applied to a scratch copy of the tree, never the work tree, and the named suites ran alone.
-24 mutants, 24 killed:
+The first round measured 24 mutants, 24 killed, at the first tip: 22 mutants, two of them (G2 and G6) run again against a
+second suite as G2b and G6b, now rows of their own. Fix round 1 adds R1 to R7, all killed, so 31 rows in all. G1's text
+changed with F4; R5 measures the same mutant on the new code.
 
 | Id | Mutant | Killed by |
 |---|---|---|
@@ -157,11 +190,13 @@ Mutation rows: each mutant was applied to a scratch copy of the tree, never the 
 | A3 | The seeded settings name no permission mode | new-builds 1 red; runner 5 red |
 | A4 | The seeded mode is `auto` | new-builds 1 red; runner 5 red |
 | G1 | `status` excused on every copy | replay 1 red |
-| G2 | `status` excused on no copy | runner 4 red; replay 2 red (G2b) |
+| G2 | `status` excused on no copy | runner 4 red |
+| G2b | The same mutant, against the replay suite | replay 2 red |
 | G3 | The status floor dropped | replay 1 red |
 | G4 | The used-percentage floor dropped | replay 2 red |
 | G5 | `number-or-null` admits any value | replay 2 red |
-| G6 | The used percentage back to `number` only | replay 4 red; runner 4 red (G6b) |
+| G6 | The used percentage back to `number` only | replay 4 red |
+| G6b | The same mutant, against the runner suite | runner 4 red |
 | G7 | The used floor counts a `null` | replay 1 red |
 | G8 | The runner line dropped | replay 2 red |
 | T1 | The runner rule ignores the revision | trust 1 red (the lane suite printed no summary within the run's bound: unmeasured there) |
@@ -174,15 +209,37 @@ Mutation rows: each mutant was applied to a scratch copy of the tree, never the 
 | L1 | The lane re-judges with the old ladder kept | lane 3 red |
 | L2 | The lane never re-judges | lane 3 red |
 | L3 | The lane sends every queued build | lane 1 red |
+| R1 | The door's answer names no condition | route 1 red |
+| R2 | The page's words back to "on the next pass" | page 1 red |
+| R3 | An older runner's give-up tells the operator (the revision not read) | trust 1 red; lane 2 red; approval 1 red |
+| R4 | Only a newer runner's give-up tells (`>` for `>=`) | trust 1 red; lane 5 red; approval 3 red |
+| R5 | The `status` excuse on every SessionStart, any source | replay 1 red |
+| R6 | The `status` excuse on no copy | replay 2 red |
+| R7 | The stand-in drops the last message whatever its role (breaks builds before 2.1.330) | runner 1 red (the older-shape case) |
 
 ## 8. Known limits
 
 - **The revision is raised by hand.** `CAPTURE_RUNNER_REVISION` must go up by one whenever the drive, the stand-in, the
   seeded config or the grammar changes what a capture can judge; nothing measures that it did. A forgotten raise leaves a
   build the old runner gave up waiting on the operator's Capture again, as before this change.
-- **A box on the older runner** costs a ladder of captures every seven hours or so per given-up build until it updates
-  (section 4), and each ladder that gives up raises its push again (keyed by attempt).
+- **A box on the older runner:** the ladder repeats about every seven hours while the box runs an older runner, silently
+  (no push, no item; section 4). A box that never takes the newer release re-runs the ladder for as long as it lags, and
+  that cost is test box time only.
+- **The page's amber row** for a build given up under an older runner still reads "ccrc has stopped retrying" during the
+  four-hour wait before the runner rule sends it again; the page reads the rows alone and does not know the sessions'
+  builds. The item and the push are no longer raised for it.
 - **Queued builds no session runs stay queued** in the record, untried. They no longer cost a try or shape the console's
   line; removing them is not this piece's.
-- **The PWA's page suite** was not run locally (its packages were not installed here); its fixtures keep `lastAttemptAt`
-  null on every verdict row, so the new blocked rule reads them as before. CI's fast run reaches it for a `shared/` change.
+
+## 9. Fix round 1 (review 4392, the coordinator's rulings of calls 2363 and 2364)
+
+| Finding | Where it went |
+|---|---|
+| F1, Capture again on a build no session runs | The door's `detail` and feed line, the page's result line (section 5); a door case and a page case (section 7) |
+| F2, the older runner's ladder repeats | Ruling B: no migration; a give-up tells only when the current runner judged it (section 4); the lane test renamed for what holds; cases and mutants R3, R4 |
+| F3 residue | The two comments in `shared/claudeBuildTrust.ts` that said only the operator's Capture again sends a given-up build |
+| F4, the `status` excuse | Narrowed to the SessionStart whose `source` is `startup`, as measured on the three builds (section 3); a `/compact` case; mutants R5, R6 |
+| F5, the mutation count | Section 7: G2b and G6b as rows of their own |
+| F6, the note | (a) the permission-mode chain through the transcript reader (section 6); (b) the three more status readers and `_ws_status`'s own answer (section 3); (c) the page file's header now describes the blocked rule |
+| F7, a build mid-ladder at a raise | Section 4 |
+| F8, older builds | The scripted build's pre-2.1.330 mode and its runner case, mutant R7; departure `capture-used-percentage-required-once` (section 3); the spec's Table 4 caption |

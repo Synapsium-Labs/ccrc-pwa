@@ -186,7 +186,11 @@ trust input today; one that becomes one joins the table first. The table holds, 
 | live status file | `server/src/livestate.ts` | `pid`, `sessionId`, `cwd`, `status`, `version` (and the optional fields as their types) |
 | statusline JSON | `ccd/statusline-command.sh`, `server/src/pane/statusline.ts` | `session_id`, `model.id`, `workspace.current_dir`, `cost` |
 
-*Table 4. The grammar of what trust gates on. A field ccrc reads as optional is checked only for its type when present.*
+*Table 4. The grammar of what trust gates on. A field ccrc reads as optional is checked only for its type when present, with
+one exception since overlord wave 281: the statusline's `context_window.used_percentage` may be a number or null, and at
+least one statusline in a recording must carry it as a number (a once optional field now required once). The same wave lets
+the status file's copy taken at the session's start lack `status`, and asks that at least one copy carry it as a string
+(`docs/superpowers/programs/overlord/capture-new-builds.md`).*
 
 A capture **passes** when every event of Table 1 was recorded, each record fits the table, the status file's `version` names
 the build, and the recording ends cleanly. It **proves `cwd`** when the PermissionRequest payload's `cwd` is the `sub`

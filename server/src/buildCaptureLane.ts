@@ -9,16 +9,18 @@
 // `docs/superpowers/programs/overlord/claude-release-unattended.md`, slug capture-retry-ceiling). Each pass first puts every
 // failed build whose time has come and that a session still runs back in the queue (`capturesToRetry`: an hour after its
 // first failure, two after its second), through the same writer as the operator's Capture again, keeping its count and its
-// last output (`keepLadder`). Only the failed verdict that reaches the ceiling on a build a session runs (`givenUpToTell`)
-// tells the operator, with one push; a build no session runs gives up quietly. Each pass raises the Waiting on you item
+// last output (`keepLadder`). Only the failed verdict that reaches the ceiling on a build a session runs, judged by the
+// current runner (`givenUpToTell`), tells the operator, with one push; a build no session runs gives up quietly. Each pass raises the Waiting on you item
 // naming the act only the operator can do for any such build that has none (`untrustedBuildItemsToRaise`), and settles
 // every other open item (`untrustedBuildItemsToSettle`).
 //
 // A BUILD GIVEN UP UNDER AN OLDER RUNNER IS JUDGED AGAIN (overlord wave 281). Every verdict's output names the runner revision
 // that judged it; each pass also puts back every given-up build a session runs whose verdict names an older revision, once the
 // wait has passed (`capturesToRetryForRunner`), with a fresh ladder, so a runner that fell behind a new Claude Code build
-// leaves no chore once it is fixed. Only builds a session runs are sent (`nextCaptureJob`): a queued build the fleet no
-// longer holds stays queued and untried.
+// leaves no chore once it is fixed. A give-up an older or unnamed runner judged tells nobody (`givenUpToTell` reads the
+// revision): a test box still on an older runner repeats the ladder about every seven hours while it lags, silently, at the
+// cost of test box time only. Only builds a session runs are sent (`nextCaptureJob`): a queued build the fleet no longer
+// holds stays queued and untried, the operator's Capture again included, until a session runs it.
 //
 // THE COPY (capture runner spec 2026-11-22 §2.2, D7). A box that holds no checked copy of the build refuses the capture
 // `build-absent`; the pass then copies the fleet's own copy over the admin lane (`BuildCopyTransport`) and sends the capture

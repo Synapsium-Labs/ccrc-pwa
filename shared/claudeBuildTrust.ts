@@ -149,7 +149,8 @@ export function captureRetryAfterMs(fails: number): number {
 
 /** Where a build's capture stands for the operator: `trusted`; `queued` (ccrc is capturing it); `retrying` (its capture
  *  failed and ccrc captures it again `at`, the `fails`-th of {@link BUILD_CAPTURE_FAIL_CEILING}); `given-up` (ccrc has stopped
- *  retrying, so only the operator's Capture again sends it). Only `given-up` waits on the operator. */
+ *  retrying: the operator's Capture again sends it, and ccrc sends it once more by itself only when its verdict names an
+ *  older runner, {@link capturesToRetryForRunner}). Only `given-up` waits on the operator. */
 export type CaptureStanding =
   | { readonly kind: 'trusted' | 'queued' }
   | { readonly kind: 'retrying'; readonly fails: number; readonly at: number }
@@ -164,7 +165,8 @@ export function captureStandingOf(r: ClaudeBuildRecord): CaptureStanding {
   return { kind: 'retrying', fails: r.fails, at: (r.verdictAt ?? 0) + captureRetryAfterMs(r.fails) };
 }
 
-/** Whether ccrc has stopped capturing the build by itself: only the operator's Capture again sends it now. */
+/** Whether ccrc has stopped capturing the build by itself: the operator's Capture again sends it now, or, when its verdict
+ *  names an older runner, {@link capturesToRetryForRunner}. */
 export function captureGivenUp(r: ClaudeBuildRecord): boolean {
   return captureStandingOf(r).kind === 'given-up';
 }
@@ -195,8 +197,9 @@ export function captureRunnerRevisionOf(output: string | null): number {
 
 /** How long after a given-up verdict under an older runner the build waits before it is captured again: four hours, the
  *  ladder's next step after its last (an hour, then two). A test box still running the older runner (a rollout half done)
- *  judges it again under that runner and gives up again; the wait makes that one ladder of captures per seven hours or so,
- *  never a loop, until the box runs the newer runner. */
+ *  judges it again under that runner and gives up again, so the ladder repeats about every seven hours while the box runs
+ *  an older runner, silently: such a give-up raises no push and no item ({@link givenUpToTell}). A box that never takes the
+ *  newer release re-runs the ladder for as long as it lags, and that cost is test box time only. */
 export const CAPTURE_RUNNER_RETRY_MS = captureRetryAfterMs(BUILD_CAPTURE_FAIL_CEILING);
 
 /** The given-up builds ccrc captures again at `now` by itself because an older runner judged them: given up, a session still
@@ -217,10 +220,12 @@ export function capturesToRetry(records: readonly ClaudeBuildRecord[], now: numb
     .map((r) => r.build).sort(newestFirst);
 }
 
-/** Whether ccrc tells the operator it gave up on `r`: given up, and a session still runs the build. One no session runs gives
- *  up quietly, with no push and no item (review 3234 F5). */
+/** Whether ccrc tells the operator it gave up on `r`: given up, a session still runs the build, and the verdict names the
+ *  current runner revision. One no session runs gives up quietly, with no push and no item (review 3234 F5); so does one an
+ *  older or unnamed runner judged (overlord wave 281, fix round 1 F2), which {@link capturesToRetryForRunner} sends again:
+ *  a test box still on an older runner costs test box time only, never the operator's attention. */
 export function givenUpToTell(r: ClaudeBuildRecord, versions: readonly (string | null)[]): boolean {
-  return captureGivenUp(r) && versions.includes(r.build);
+  return captureGivenUp(r) && versions.includes(r.build) && captureRunnerRevisionOf(r.output) >= CAPTURE_RUNNER_REVISION;
 }
 
 // ── one pass's acts (spec §2.2, D7) ─────────────────────────────────────────────────────────────────────────────

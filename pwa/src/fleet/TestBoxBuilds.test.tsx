@@ -74,6 +74,17 @@ describe('the build list (D-8289)', () => {
     expect(screen.getByText(T.queuedAgain)).toBeInTheDocument();
   });
 
+  it('Capture again says the build goes only while a session runs it, never just "on the next pass" (slug capture-queue-sends-run-builds-only)', async () => {
+    stub((url) => (url.endsWith('/capture')
+      ? json({ ok: true, claudeBuilds: [rec('2.1.321'), ...BUILDS.slice(1)] })
+      : json({ ok: true, claudeBuilds: BUILDS })));
+    render(<TestBoxBuilds band="laptop" />);
+    await settle();
+    fireEvent.click(within(rowOf('2.1.321')).getByRole('button', { name: T.again }));
+    await settle();
+    expect(screen.getByText('Queued again: the test box gets it on the next pass while a session runs this build.')).toBeInTheDocument();
+  });
+
   it('a refusal says the server\'s detail, and the list stays as it was', async () => {
     stub((url) => (url.endsWith('/capture')
       ? json({ ok: false, error: 'conflict', detail: 'build 2.1.321 has not failed its capture' }, 409)

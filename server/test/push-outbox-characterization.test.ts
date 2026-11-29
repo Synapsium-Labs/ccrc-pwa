@@ -57,7 +57,9 @@ import type { LandingAdvance } from '../src/coord/landingEntry.js';
 import { DRIFT_PUSH_LIVE_MARKER } from '../../shared/switches.js';
 import { FLEET_SCOPE, type FleetSession, type NodeRole, type UpdateChannel } from '../../shared/api.js';
 import { PR_STATE_PR_CAP } from '../src/ccdargv.js';
-import { BUILD_CAPTURE_FAIL_CEILING, captureRetryAfterMs, type BuildCaptureJob } from '../../shared/claudeBuildTrust.js';
+import {
+  BUILD_CAPTURE_FAIL_CEILING, CAPTURE_RUNNER_REVISION, captureRetryAfterMs, captureRunnerLine, type BuildCaptureJob,
+} from '../../shared/claudeBuildTrust.js';
 import { seedRoster, testDeps, withFakeClock } from './helpers.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 import { quietAtTestEnd } from './laneQuiet.js';
@@ -308,8 +310,9 @@ const DISK_WARN: PushPayload = {
 
 // ── #20 BuildCaptureLane.pushGivenUp ──────────────────────────────────────────────────────────────────────────────
 
+// The verdict names the current runner, as every runner's does: one an older runner judged pushes nothing (overlord wave 281).
 const failCapture = (job: BuildCaptureJob): BuildCaptureAnswer =>
-  ({ kind: 'answered', result: { build: job.build, pass: false, cwd: true, output: 'replay: 1 failed' } });
+  ({ kind: 'answered', result: { build: job.build, pass: false, cwd: true, output: `replay: 1 failed\n${captureRunnerLine(CAPTURE_RUNNER_REVISION)}\nverdict: fail` } });
 const captureSite = async (e: Env): Promise<Record<string, number>> => {
   const home = mkTmp('ccrc-pushchar-');
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));

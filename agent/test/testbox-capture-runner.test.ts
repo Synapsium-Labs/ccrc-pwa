@@ -21,6 +21,8 @@ const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixture
 const RECORDER = [process.execPath, '--experimental-strip-types', '--no-warnings', recorderPath()];
 const NODE_DIR = path.dirname(process.execPath);
 const GOOD = '2.1.100';
+/** The fake build in the shape of builds before 2.1.330 (its patch, 329, chooses it). */
+const BEFORE_330 = '2.1.329';
 const NO_SUBAGENT_STOP = '2.1.999';
 const HANGS = '2.1.998';
 const NEVER_EXITS = '2.1.997';
@@ -75,6 +77,15 @@ describe('a capture of a good build', () => {
     expect(r.result?.output).toContain('verdict: pass');
     expect(r.result).toMatchObject({ build: GOOD, pass: true, cwd: true });
     expect(gone(root, 'good', GOOD)).toBe(true);
+  }, 120_000);
+
+  it('a build before 2.1.330 (the fake build in its older shape) still passes end to end, so the newer drive breaks no older build', async () => {
+    const root = freshRoot();
+    place(root, BEFORE_330);
+    const r = await runner(root).run('older', BEFORE_330);
+    expect(r.detail).toBeNull();
+    expect(r.result?.output).toContain('verdict: pass');
+    expect(r.result).toMatchObject({ build: BEFORE_330, pass: true, cwd: true });
   }, 120_000);
 
   it('through a symlinked root still proves cwd (the runner compares against the work folder\'s real path)', async () => {

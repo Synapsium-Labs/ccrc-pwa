@@ -18,7 +18,7 @@ import {
   captureRetryAfterMs, captureRunnerLine, type BuildCaptureJob,
 } from '../../shared/claudeBuildTrust.js';
 import type { NotifyEvent } from '../../shared/api.js';
-import { UNTRUSTED_BUILD_ITEM_PROGRAMME } from '../src/coord/untrustedBuildItem.js';
+import { UNTRUSTED_BUILD_ITEM_PROGRAMME, untrustedBuildItemOf } from '../src/coord/untrustedBuildItem.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
 afterEach(removeTmpFixtures);
@@ -216,7 +216,7 @@ describe('the capture queue (D-8289)', () => {
     s.coord.noteClaudeBuildsSeen(['2.1.330'], s.now());
     for (let k = 0; k < BUILD_CAPTURE_FAIL_CEILING; k++) {
       if (k > 0) s.coord.requeueClaudeBuild('2.1.330', { keepLadder: true });
-      s.coord.recordClaudeBuildVerdict({ build: '2.1.330', pass: false, cwd: false, output: 'red' }, s.now());
+      s.coord.recordClaudeBuildVerdict({ build: '2.1.330', pass: false, cwd: false, output: FAIL_OUT }, s.now());
     }
     expect(buildItems(s.coord, s.now()), 'the verdict was written past the lane (a lost raise)').toEqual([]);
     await s.lane.sweep(['2.1.330']);
@@ -292,12 +292,16 @@ describe('a build given up under an older runner is captured again by itself (ov
   it('the three given-up builds are captured again with no step by the operator, and their items settle', async () => {
     const t = trustOnly(pass);
     const s = await setup(t);
-    for (const b of live) givenUpOld(s.coord, b, s.now());
+    for (const b of live) {
+      givenUpOld(s.coord, b, s.now());
+      // The item a server before this runner raised when it gave up (the live fleet's three); this server raises none for it.
+      s.coord.raiseItem(untrustedBuildItemOf(new Set(), row(s.coord, b)!)!, s.now(), 'ccrc');
+    }
     await s.lane.sweep(live);
     expect(t.jobs, 'not before the wait').toEqual([]);
-    const raised = buildItems(s.coord, s.now()).map((i) => i.action);
-    expect(raised).toHaveLength(live.length);
-    expect(raised).toEqual(expect.arrayContaining(live.map((build) => ({ verb: 'untrusted-build', build }))));
+    const open = buildItems(s.coord, s.now()).map((i) => i.action);
+    expect(open, 'the older items stand, and no second is raised').toHaveLength(live.length);
+    expect(open).toEqual(expect.arrayContaining(live.map((build) => ({ verb: 'untrusted-build', build }))));
     s.tick(CAPTURE_RUNNER_RETRY_MS);
     for (let m = 0; m < 3; m++) { await s.lane.sweep(live); s.tick(BUILD_CAPTURE_SWEEP_MS); }
     expect(t.jobs, 'newest first, one a pass').toEqual(['2.1.332', '2.1.331', '2.1.330']);
@@ -324,7 +328,7 @@ describe('a build given up under an older runner is captured again by itself (ov
     expect(t.jobs, 'judged by the current runner: nothing more by itself').toHaveLength(BUILD_CAPTURE_FAIL_CEILING);
   });
 
-  it('a test box still on the older runner gives it up again, and is asked again only after the wait, never in a loop', async () => {
+  it('a test box still on the older runner: the ladder repeats about every seven hours while it lags, after the wait each time, silently', async () => {
     const t = trustOnly(oldFail);
     const s = await setup(t);
     givenUpOld(s.coord, '2.1.332', s.now());
@@ -336,7 +340,25 @@ describe('a build given up under an older runner is captured again by itself (ov
     expect(t.jobs, 'inside the wait').toHaveLength(BUILD_CAPTURE_FAIL_CEILING);
     s.tick(BUILD_CAPTURE_SWEEP_MS);
     await s.lane.sweep(['2.1.332']);
-    expect(t.jobs).toHaveLength(BUILD_CAPTURE_FAIL_CEILING + 1);
+    expect(t.jobs, 'the next ladder, after the wait').toHaveLength(BUILD_CAPTURE_FAIL_CEILING + 1);
+    expect(s.notices, 'an older runner\'s give-up pushes nothing').toHaveLength(0);
+    expect(buildItems(s.coord, s.now()), 'and raises no item').toEqual([]);
+  });
+
+  it('a give-up an older runner judged raises no push and no item; one the current runner judged raises both', async () => {
+    const ladder = async (answer: (job: BuildCaptureJob) => BuildCaptureAnswer) => {
+      const t = trustOnly(answer);
+      const s = await setup(t);
+      await s.lane.sweep(['2.1.331']);
+      for (let k = 1; k < BUILD_CAPTURE_FAIL_CEILING; k++) { s.tick(captureRetryAfterMs(k)); await s.lane.sweep(['2.1.331']); }
+      expect(t.jobs).toHaveLength(BUILD_CAPTURE_FAIL_CEILING);
+      expect(row(s.coord, '2.1.331')).toMatchObject({ capture: 'fail', fails: BUILD_CAPTURE_FAIL_CEILING });
+      s.tick(BUILD_CAPTURE_SWEEP_MS);
+      await s.lane.sweep(['2.1.331']);
+      return { notices: s.notices.length, items: buildItems(s.coord, s.now()).map((i) => i.action) };
+    };
+    expect(await ladder(oldFail), 'older runner').toEqual({ notices: 0, items: [] });
+    expect(await ladder(fail), 'current runner').toEqual({ notices: 1, items: [{ verb: 'untrusted-build', build: '2.1.331' }] });
   });
 
   it('a queued build no session runs is not sent, and the console line names the newest try, not a build the fleet dropped', async () => {

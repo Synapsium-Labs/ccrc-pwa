@@ -178,8 +178,10 @@ export interface CaptureFieldRule { readonly path: string; readonly type: Captur
 
 /** The statusline field the replay's floor reads (one spelling for the rule and the floor). */
 const STATUSLINE_USED_PERCENTAGE = 'context_window.used_percentage';
-/** The status file field the SessionStart copy may lack and the replay's floor reads. */
+/** The status file field the copy at the session's start may lack and the replay's floor reads. */
 const STATUS_FILE_STATUS = 'status';
+/** The SessionStart `source` of the session's start, the one copy whose missing `status` is excused (a /compact's is not). */
+const SESSION_START_STARTUP = 'startup';
 
 const req = (path: string, type: CaptureFieldType): CaptureFieldRule => ({ path, type, required: true });
 const opt = (path: string, type: CaptureFieldType): CaptureFieldRule => ({ path, type, required: false });
@@ -208,10 +210,11 @@ export const HOOK_EVENT_RULES: Readonly<Record<HookEvent, readonly CaptureFieldR
 });
 
 /** What `server/src/livestate.ts` reads from Claude Code's live status file (`<config>/sessions/<pid>.json`). One field is
- *  excused in one place: from 2.1.330 the copy taken at SessionStart may lack `status`, which the build writes about 60 ms
- *  after the file (overlord wave 281). The replay excuses that copy a MISSING `status` only, and its floor asks that at least
- *  one copy carry it as a string. Every reader copes with the absence: `livestate.ts` reads it as `''`, never `idle` (D-77),
- *  and ccd's byte grep finds no word. */
+ *  excused in one place: from 2.1.330 the copy taken at the SessionStart whose `source` is `startup` may lack `status`, which
+ *  the build writes about 60 ms after the file (overlord wave 281; measured on 2.1.330 to 2.1.332, whose SessionStart at
+ *  /compact carries it). The replay excuses that copy a MISSING `status` only, and its floor asks that at least one copy
+ *  carry it as a string. Every reader copes with the absence: `livestate.ts` reads it as `''`, never `idle` (D-77), and
+ *  ccd's readers answer that it cannot be read or that the session is not idle. */
 export const STATUS_FILE_RULES: readonly CaptureFieldRule[] = Object.freeze([
   req('pid', 'number'), req('sessionId', 'string'), req('cwd', 'string'), req(STATUS_FILE_STATUS, 'string'), req('version', 'string'),
   opt('name', 'string'), opt('nameSource', 'string'), opt('statusUpdatedAt', 'number'), opt('startedAt', 'number'),
@@ -342,8 +345,10 @@ export function replayCapture(rec: CaptureRecording, build: string): BuildCaptur
     }
     if (r.status !== null && r.status !== undefined) {
       statuses++;
-      // The copy taken at SessionStart may lack `status` (STATUS_FILE_RULES); any other copy may not.
-      const excused = r.kind === 'hook' && hookEventIs(r.event, 'SessionStart') ? [STATUS_FILE_STATUS] : [];
+      // The copy taken at the session's start may lack `status` (STATUS_FILE_RULES); any other copy may not, a SessionStart
+      // raised by /compact included.
+      const excused = r.kind === 'hook' && hookEventIs(r.event, 'SessionStart') && at(r.payload, 'source') === SESSION_START_STARTUP
+        ? [STATUS_FILE_STATUS] : [];
       for (const b of ruleBreaks(r.status, STATUS_FILE_RULES, excused)) lines.push(`${where} status file: ${b}`);
       if (at(r.status, 'version') === build) versionSeen = true;
       if (fits(at(r.status, STATUS_FILE_STATUS), 'string')) statusCarried = true;

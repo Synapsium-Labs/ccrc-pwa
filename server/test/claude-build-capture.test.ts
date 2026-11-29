@@ -47,7 +47,8 @@ const writeRan = (over: Record<string, unknown> = {}): CaptureRecord => hook('Po
 /** Every event once, in the drive's order (the write's PreToolUse, its prompt, then its PostToolUse), and one statusline. */
 const goodRecords = (): CaptureRecord[] => [
   ...CAPTURE_EVENTS.filter((e) => e !== 'PostToolUse').flatMap((e) => (
-    e === 'PreToolUse' ? [writeCalled()] : e === 'PermissionRequest' ? [writeAsked(), writeRan()] : [hook(e)])),
+    e === 'PreToolUse' ? [writeCalled()] : e === 'PermissionRequest' ? [writeAsked(), writeRan()]
+      : e === 'SessionStart' ? [hook(e, { source: 'startup' })] : [hook(e)])),
   statusline(),
 ];
 const rec = (records: readonly CaptureRecord[], over: Partial<CaptureRecording> = {}): CaptureRecording => ({ records, unreadable: 0, cdDir: CD, finished: true, ...over });
@@ -296,6 +297,12 @@ describe('replayCapture: the shapes of builds from 2.1.330, each with its floor'
     const r = replayCapture(rec(at(goodRecords(), 'Stop', noStatus)), BUILD);
     expect(r.pass).toBe(false);
     expect(r.output).toContain('Stop status file: status: missing');
+  });
+  it('only the copy at the session\'s start is excused: a SessionStart raised by /compact without a status key fails, by name', () => {
+    const compact: CaptureRecord = noStatus(hook('SessionStart', { source: 'compact' }));
+    const r = replayCapture(rec([...goodRecords(), compact]), BUILD);
+    expect(r.pass).toBe(false);
+    expect(r.output).toContain(`#${goodRecords().length + 1} SessionStart status file: status: missing`);
   });
   it('the SessionStart copy is excused a missing key only: a status that is not a string still fails', () => {
     const r = replayCapture(rec(at(goodRecords(), 'SessionStart', (x) => ({ ...x, status: status({ status: 4 }) }))), BUILD);

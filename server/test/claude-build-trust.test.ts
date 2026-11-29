@@ -239,11 +239,15 @@ describe('a failed capture is captured again before anyone is told (slug capture
     expect(capturesToRetry(records, late, [])).toEqual([]);
   });
 
-  it('givenUpToTell: given up, and a session still runs the build; one no session runs gives up quietly (review 3234 F5)', () => {
-    expect(givenUpToTell(failed('2.1.320', 3), ['2.1.320'])).toBe(true);
-    expect(givenUpToTell(failed('2.1.320', 3), ['2.1.321', null])).toBe(false);
-    expect(givenUpToTell(failed('2.1.320', 2), ['2.1.320'])).toBe(false);
+  it('givenUpToTell: given up, a session still runs the build, and the current runner judged it; any other gives up quietly (review 3234 F5; overlord wave 281 fix round 1 F2)', () => {
+    const current = (r: ClaudeBuildRecord): ClaudeBuildRecord => ({ ...r, output: `replay: 1 failed\n${captureRunnerLine(CAPTURE_RUNNER_REVISION)}\nverdict: fail` });
+    expect(givenUpToTell(current(failed('2.1.320', 3)), ['2.1.320'])).toBe(true);
+    expect(givenUpToTell(current(failed('2.1.320', 3)), ['2.1.321', null])).toBe(false);
+    expect(givenUpToTell(current(failed('2.1.320', 2)), ['2.1.320'])).toBe(false);
     expect(givenUpToTell(rec('2.1.320', { capture: 'pass' }), ['2.1.320'])).toBe(false);
+    expect(givenUpToTell(failed('2.1.320', 3), ['2.1.320']), 'an output naming no runner: an older one judged it').toBe(false);
+    expect(givenUpToTell({ ...failed('2.1.320', 3), output: `x\n${captureRunnerLine(CAPTURE_RUNNER_REVISION - 1)}` }, ['2.1.320']), 'an older revision').toBe(false);
+    expect(givenUpToTell({ ...failed('2.1.320', 3), output: `x\n${captureRunnerLine(CAPTURE_RUNNER_REVISION + 1)}` }, ['2.1.320']), 'a newer revision (a box ahead of the server)').toBe(true);
   });
 
   it('one rule for "a passed capture is trusted": buildTrustOf and captureStandingOf agree on every row (review 3234 F16)', () => {
