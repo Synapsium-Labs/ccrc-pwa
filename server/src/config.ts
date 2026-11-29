@@ -13,8 +13,8 @@ import { DISPATCH_ABANDON_DEFAULT_MS } from '../../shared/dispatch-abandon.js';
 import { backupStaleHoursOf } from '../../shared/backup.js';
 import { privateTrackerKeysOf } from './linking/publicTextClasses.js';
 import type { FingerprintAnswer } from './accounts/mask.js';
-import { matchesShape } from './accounts/shapes.js';
-import { artifactConfig, type ArtifactConfig } from './artifacts/policy.js';
+import { matchesShape, SHAPE_MASK } from './accounts/shapes.js';
+import { artifactConfig, MASKED_VALUE, type ArtifactConfig } from './artifacts/policy.js';
 import { DEPS_SHED_AFTER_HOURS_DEFAULT, DEPS_SHED_PER_PASS_DEFAULT } from './depsShed.js';
 import {
   WAKE_GATE_DEFAULT, WAKE_HEADROOM_MIN_GIB_DEFAULT, WAKE_HEADROOM_MIN_GIB_MAX, WAKE_PRESSURE_GATES, type WakeGateConfig, type WakePressureGate,
@@ -58,6 +58,9 @@ export type ReleaseSourceRead =
 /** The releases API root (design 2026-09-20 §7) — the sibling of `ccd/ccrc`'s
  *  `CCRC_RELEASE_BASE_URL`, so a fixture server stands in for GitHub in tests. */
 export const DEFAULT_RELEASE_API_URL = 'https://api.github.com';
+/** The longest rejected CCRC_PORT value the boot warning quotes (X5-FU2 item 3): a port's five digits and a typo's few
+ *  more; a longer value is described by its length, never quoted. */
+const PORT_QUOTE_MAX = 8;
 /** How long an update may run before the server calls it failed (§10). Stored
  *  from W2; nothing reads it until W4's dispatcher. */
 export const DEFAULT_UPDATE_DEADLINE_MS = 15 * 60_000;
@@ -556,7 +559,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CcrcConfig {
   const portNum = Number(env.CCRC_PORT);
   const portOk = Number.isInteger(portNum) && portNum > 0 && portNum <= 65535;
   if (!portOk && env.CCRC_PORT !== undefined && env.CCRC_PORT !== '') {
-    console.warn(`ccrc-server: CCRC_PORT=${JSON.stringify(env.CCRC_PORT.slice(0, 40))} is not a ` +
+    // X5-FU2 item 3: a value the answer mask's shape half would alter (`SHAPE_MASK`, escapes stripped and PEM blocks
+    // included, judged on the whole value) is named by its key only, in `artifactConfig`'s phrase. Any other value is
+    // quoted only up to PORT_QUOTE_MAX characters: a port is five digits, and a longer value may be a credential no shape
+    // knows (a 40-character token would have been printed whole), so it is described by its length.
+    const v = env.CCRC_PORT;
+    const shownPort = SHAPE_MASK.maskDeep(v) !== v ? MASKED_VALUE
+      : v.length <= PORT_QUOTE_MAX ? JSON.stringify(v) : `(a value of ${v.length} characters, not shown)`;
+    console.warn(`ccrc-server: CCRC_PORT=${shownPort} is not a ` +
       'TCP port (want an integer 1-65535); falling back to 7788. Both the listening port AND the ' +
       'default CCRC_ORIGIN come from this value.');
   }

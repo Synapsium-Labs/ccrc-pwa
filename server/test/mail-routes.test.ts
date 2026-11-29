@@ -92,6 +92,7 @@ import { isRequestStoreKebab } from '../src/coord/overlordRequestStore.js';
 import { isFollowUpKebab } from '../src/coord/followUp.js';
 import { isActKebab } from '../src/coord/overlordActs.js';
 import { isShortlistKebab } from '../src/coord/requestShortlist.js';
+import { isRelayKebab } from '../src/coord/relay.js';
 import { isOverlapsKebab } from '../src/coord/overlaps.js';
 import { isDoneTestKebab } from '../src/coord/doneTests.js';
 import { isSequenceStampKebab } from '../src/coord/overlordSequenceStore.js';
@@ -1450,7 +1451,12 @@ describe('the rejection table is total, in both directions', () => {
         // THE CODE SHORTLIST (Overlord W2, request record B1): `coord/requestShortlist.ts` names why a touched read is
         // unmeasured or partial, the reads' kinds and the shortlist's basis as literals. Each rides the shortlist's answer, never
         // a `refused` or `reject.code`. Admitted through the module's guard, derived from its maps, never NOT_CODES.
-        || isShortlistKebab(tok),
+        || isShortlistKebab(tok)
+        // THE RELAY (Overlord W2, relay A): `coord/relay.ts` and `coord/relayBody.ts` name the relay verdict's refusal words
+        // and details and the body parsers' refusal words as literals. A word rides the verdict or a parser's `bad-request`
+        // detail, never a mail rejection or a run refusal. Admitted through `coord/relay.ts#isRelayKebab`, derived from that
+        // file's maps and `relayBody.ts`'s, never NOT_CODES.
+        || isRelayKebab(tok),
         `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, follow-up word, act row word or code shortlist word`).toBe(true);
     }
   });

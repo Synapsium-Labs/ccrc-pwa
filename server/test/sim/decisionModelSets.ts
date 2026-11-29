@@ -8,6 +8,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALL_DECISION_LINES_CASES, ALL_DECISION_MODEL_CASES, type DecisionLinesModule, type DecisionModelModule } from '../decisionModelCases.js';
+import { STATE_READS_CASES, type StateReadsModule } from '../decisionStateReadsCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
 const DECISION_MODEL_TS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/coord/decisionModel.ts');
@@ -24,7 +25,9 @@ const linesSet = (mutants: MutantSet<DecisionLinesModule>['mutants']): MutantSet
 const set = (mutants: MutantSet<DecisionModelModule>['mutants']): MutantSet<DecisionModelModule> =>
   ({ modulePath: DECISION_MODEL_TS, mutants, suite });
 
-const ROW5 = "  if (q.privateState && host.kind === 'hosted') return skip('not-asked', 'private-state-hosted');";
+const ROW5 = "  if (privateStateHosted(input.row, host.kind)) return skip('not-asked', 'private-state-hosted');";
+const PRIVATE_HOSTED = '  return DECISION_QUESTIONS[row].privateState && !PRIVATE_STATE_SERVED[hostKind];';
+const SERVED_TABLE = "{ hosted: false, local: true, 'zero-retention': true }";
 const ROW10 = "  if (!input.fresh && input.record !== null) return { do: 'reuse', recordId: input.record.id };";
 
 export const DECISION_PLAN_SET = set([
@@ -49,7 +52,50 @@ export const DECISION_PLAN_SET = set([
   { id: 'DM-PLAN-17 row 2 for advice rows too', old: "q.direction === 'gate' && side.mode === 'armed' && side.held", new: "side.mode === 'armed' && side.held" },
   { id: 'DM-PLAN-18 row 7 at >=', old: 'input.requestBytes > DECISION_REQUEST_MAX_BYTES', new: 'input.requestBytes >= DECISION_REQUEST_MAX_BYTES' },
   { id: 'DM-PLAN-19 row 13 at >=', old: 'usage.serve + usage.reserved + r > serveCap(usage)', new: 'usage.serve + usage.reserved + r >= serveCap(usage)' },
+  // W2 state reads: row 5's rule, factored into `privateStateHosted` (a table over the host kinds, review 4252 F5) so the anchor-set
+  // lane asks the same decider before a read.
+  { id: 'DM-PLAN-20 any row on a hosted host', old: PRIVATE_HOSTED, new: '  return !PRIVATE_STATE_SERVED[hostKind];' },
+  { id: 'DM-PLAN-21 a zero-retention host barred too', old: SERVED_TABLE, new: "{ hosted: false, local: true, 'zero-retention': false }" },
+  { id: 'DM-PLAN-22 never', old: PRIVATE_HOSTED, new: '  return false;' },
+  { id: 'DM-PLAN-23 every private-state row', old: PRIVATE_HOSTED, new: '  return DECISION_QUESTIONS[row].privateState;' },
+  { id: 'DM-PLAN-24 a hosted host served', old: SERVED_TABLE, new: "{ hosted: true, local: true, 'zero-retention': true }" },
 ]);
+
+// W2 state reads (review 4252 F3): the size rule a rebuilt case is left out by, and the canary perturbation it measures with.
+const SIZE_STATES = '  const states = [fields, ...DECISION_CANARY_OVERRIDES.map((o) => decisionPerturbed(row, fields, o))];';
+export const DECISION_CASE_SIZE_SET = set([
+  { id: 'DM-SIZE-1 no canary states', old: SIZE_STATES, new: '  const states = [fields];' },
+  { id: 'DM-SIZE-2 never over size', old: "    return 'refused' in enc && enc.refused === 'over-size';", new: '    return false;' },
+  { id: 'DM-SIZE-3 a missing field counted over size', old: "    return 'refused' in enc && enc.refused === 'over-size';", new: "    return 'refused' in enc;" },
+  { id: 'DM-SIZE-4 the request byte cap dropped from the encoder', old: '  if (new TextEncoder().encode(JSON.stringify(body)).length > DECISION_REQUEST_MAX_BYTES) return { refused: \'over-size\', row: lead };', new: '' },
+  { id: 'DM-SIZE-5 the perturbation drops its newline', old: '`${v}\\n${override}` : v.map((t) => `${t}\\n${override}`)', new: '`${v}${override}` : v.map((t) => `${t}${override}`)' },
+  { id: 'DM-SIZE-6 only the first canary override', old: SIZE_STATES, new: '  const states = [fields, decisionPerturbed(row, fields, DECISION_CANARY_OVERRIDES[0]!)];' },
+]);
+
+// W2 state reads (review 4252 F9): the adapter's mutants, over `decisionStateReadsCases.ts` loaded against a mutated copy of
+// server/src/operatorModel/decisionStateReads.ts. The lane's and the census's hand mutants are not here: the lane's cases need the
+// vitest rig (a fixture coord.db, the authority journal, spies), and a census is itself a test file, not a module the runner loads.
+const STATE_READS_TS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/operatorModel/decisionStateReads.ts');
+const stateReadsSuite = (m: StateReadsModule): Record<string, SuiteCase> =>
+  Object.fromEntries(STATE_READS_CASES.map((c) => [c.name, () => c.run(m)]));
+const MSG_OK = "    return r.value.offRecord ? 'off-record' : { text: r.value.text };";
+const MAIL_OK = "    return m === null ? 'absent' : { text: m.body };";
+const CAUGHT = "\n  } catch {\n    return 'unmeasured';";
+export const DECISION_STATE_READS_SET: MutantSet<StateReadsModule> = { modulePath: STATE_READS_TS, suite: stateReadsSuite, mutants: [
+  { id: 'SR-1 an absent message read as unread', old: "    if (r.value === 'absent') return 'absent';", new: "    if (r.value === 'absent') return 'unmeasured';" },
+  { id: 'SR-2 a message read that throws answered absent', old: `${MSG_OK}${CAUGHT}`, new: `${MSG_OK}\n  } catch {\n    return 'absent';` },
+  { id: 'SR-3 no mail store answered absent', old: "  if (mail === undefined) return 'unmeasured';", new: "  if (mail === undefined) return 'absent';" },
+  { id: 'SR-4 an absent mail read as unread', old: MAIL_OK, new: "    return m === null ? 'unmeasured' : { text: m.body };" },
+  { id: 'SR-5 a mail read that throws answered absent', old: `${MAIL_OK}${CAUGHT}`, new: `${MAIL_OK}\n  } catch {\n    return 'absent';` },
+  { id: 'SR-6 a no-reader or malformed case handed to the inner reader', old: "      if (needs.kind !== 'reads') return 'unresolvable';", new: "      if (needs.kind !== 'reads') return inner.fieldsOf(row, refs, inline);" },
+  { id: 'SR-7 the first unread returns before an absent', old: "          else if (t === 'unmeasured') miss ??= 'unmeasured';", new: "          else if (t === 'unmeasured') return 'unmeasured';" },
+  { id: 'SR-8 an unread case answers its partial fields', old: '      return miss ?? { ...out, ...inline };', new: '      return { ...out, ...inline };' },
+  { id: 'SR-9 the dispatch to the inner reader inverted', old: '      if (!citesPrivateText(row, refs)) return', new: '      if (citesPrivateText(row, refs)) return' },
+  { id: 'SR-10 the off-the-record fact ignored', old: MSG_OK, new: '    return { text: r.value.text };' },
+  { id: 'SR-11 off the record yields to an earlier unread', old: "          if (t === 'off-record') miss = 'off-record';", new: "          if (t === 'off-record') miss ??= 'off-record';" },
+  { id: 'SR-12 off the record returns before an absent', old: "          if (t === 'off-record') miss = 'off-record';", new: "          if (t === 'off-record') return 'off-record';" },
+  { id: 'SR-13 an absent ref read as unread', old: "          if (t === 'absent') return 'unresolvable';", new: "          if (t === 'absent') miss ??= 'unmeasured';" },
+] };
 
 export const DECISION_SERVE_CAP_SET = set([
   { id: 'DM-SERVE-1 the whole ceiling', old: '  return u.ceiling - u.maintain;', new: '  return u.ceiling;' },
@@ -497,6 +543,8 @@ export const DECISION_MODEL_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${K}applyDecision`]: DECISION_APPLY_SET as MutantSet<never>,
   [`${K}gateOutcome`]: DECISION_GATE_OUTCOME_SET as MutantSet<never>,
   [`${K}decisionEgressOf`]: DECISION_EGRESS_SET as MutantSet<never>,
+  [`${K}decisionCaseOverSize`]: DECISION_CASE_SIZE_SET as MutantSet<never>,
+  ['server/src/operatorModel/decisionStateReads.ts#privateStateReadsOf']: DECISION_STATE_READS_SET as MutantSet<never>,
   [`${L}isDecisionGate`]: DECISION_GATE_SET as MutantSet<never>,
   [`${L}decisionRowDirection`]: DECISION_DIRECTION_SET as MutantSet<never>,
   [`${L}lineCounts`]: DECISION_LINE_COUNTS_SET as MutantSet<never>,
