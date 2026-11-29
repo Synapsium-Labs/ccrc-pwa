@@ -59,8 +59,8 @@ and little else, and its output must be filtered hard. Sourced; neither paper me
   [318](https://github.com/google-antigravity/antigravity-cli/issues/318), closed as obsolete while three users said
   it still happened). The changelog lists fixes (1.1.1, 1.1.23, 1.1.24, 1.5.5, 1.5.8). Reported, so section 3
   measures it.
-- Plans publish no numbers. Paid personal plans get a quota "refreshed every five hours", with a weekly limit;
-  free plans get one "refreshed weekly"; and "more complex tasks consume more quota". The Settings page shows
+- Plans publish no numbers. Ultra and paid Pro get a quota "refreshed every five hours", Pro "until the weekly
+  limit is reached"; Free and Plus get one "refreshed weekly"; and "more complex tasks consume more quota". The Settings page shows
   usage ([plans](https://antigravity.google/docs/plans)). The changelog names `/usage` and `/quota` commands;
   whether they answer in print mode is measured in section 3.
 
@@ -95,9 +95,10 @@ flowchart TD
 One command owns every fact about calling the outside tool: `ccrc outside-lens review`. It follows the shape of
 `ccrc history`, which hands over to a Node program beside it (`ccd/history/cli.mjs`). The new program lives in
 `ccd/outside-lens/`, with its decisions in pure functions that tests drive. Its child-process handling is not a
-second copy: `deploy/history-quiz-unattended.mjs#runChild` (a child with a time limit, a kill at the limit, an
-environment passed by name, standard input closed) moves to a module both programs import, behind a
-characterization test, as the repository's consolidation rule asks.
+second copy: `deploy/history-quiz-unattended.mjs#runChild` (a child with a time limit, a kill at the limit,
+standard input closed unless input is given, and an environment of fixed names, today `HOME`, `LANG` and `PATH`,
+which the move turns into a parameter) moves to a module both programs import, behind a characterization test, as
+the repository's consolidation rule asks.
 
 It takes the reviewer's worktree, the base and tip commits, the plan path and the review run's id. It answers with
 exactly one status word, an exit code of its own for each word, and, for `ran`, a findings file.
@@ -213,21 +214,22 @@ What stays exactly as it is:
   `CLAUDE.md`, and a test that the session hook's account arm refuses the path-qualified form.
 - ccrc never installs, updates or signs in the tool. It is the owner's tool, in the sense the roster already uses
   for an executable "ccrc records but never touches".
-- The build also places the new directory in the release tarball and the install spine, adds the `ccrc` dispatch
-  line, and enters the program in `ccd/contexts.tsv`.
+- The build also places the new directory in the release tarball and the install spine, and adds the `ccrc`
+  dispatch line. Like `ccd/history/`, the Node program takes no row in `ccd/contexts.tsv`, which maps the shell
+  functions of `ccd/ccd` and its libraries; a row is added only if the build adds such a function.
 
 ## 3. Proof on the box, before the build plan is final
 
 These are measured once the owner has signed the tool in. They take a handful of runs, and they are run from a
 session's own shell, with no terminal and standard input closed, because that is how the lens will call the tool.
 Each result is written into this spec before the plan is cut. Each can change a detail of section 2 and not its
-shape, with one exception: if P3 cannot be met, the lens does not ship in this form.
+shape, with one exception: if neither of the two forms P3 names can be confined, the lens does not ship.
 
 | # | Question | Decides |
 |---|---|---|
 | P1 | Does a signed-in `agy -p` return its JSON from a session's shell, with standard input closed, and exit within the time limit? | Whether the command needs a pseudo-terminal around the tool; the two reported hangs |
 | P2 | What does `--json-schema` return on success, and what on a mismatch? | The `invalid` word's test |
-| P3 | With the hand-over directory as the workspace, can the tool be kept from writing, from running a command, and from reading a planted file elsewhere in the home? | The confinement recipe (`--mode`, `--sandbox`, `--settings`). If the tool's own settings cannot confine reads, the text is handed over on standard input with every tool refused |
+| P3 | With the hand-over directory as the workspace, can the tool be kept from writing, from running a command, and from reading a planted file elsewhere in the home? | The confinement recipe (`--mode`, `--sandbox`, `--settings`). If the tool's own settings cannot confine reads, a second form is tried: the text handed over on standard input with every tool refused, measured under P1 again first, since an open input pipe is reported to hang the tool |
 | P4 | How long does a real range take, and how many tokens? | The time limits and the size limit |
 | P5 | What text, status and exit code does a quota or rate limit give, and does the measured signed-out text hold? | The `quota` and `signed-out` tests |
 | P6 | Where is the sign-in kept: a file (its name only, never its contents) or a keyring? Can a session's shell reach it? | The deny-list entry; whether P1 needs anything more |
