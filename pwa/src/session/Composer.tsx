@@ -71,6 +71,9 @@ export interface ComposerProps {
   /** With `onRecord`: told when a record's answer really cleared the box (a `clear` answer with the draft unedited), never on
    *  `keep`, a throw or an edited draft, so a caller's state tied to the sent draft (the chat's toggle) follows the box. */
   onRecordCleared?: () => void;
+  /** The page binds the Escape interrupt (`useEscapeInterrupt`, the session screen's), so the spoken sentence names Escape.
+   *  Absent where no interrupt is bound (the Overlord chat): the sentence then says nothing of Escape. */
+  escapeInterrupt?: boolean;
 }
 
 /** After a send empties the draft during a busy turn, the danger Stop takes Send's spot at once; it ignores taps for
@@ -89,10 +92,13 @@ const KEYS_SPOKEN_QUERY = `${DESK_QUERY} and (pointer: fine)`;
 /** The way out of the hold from the draft-conflict sheet, whose modal keeps the chip row's undo and dismiss out of reach. */
 const BROKEN_SHEET_WAY = 'Cancel, then undo the last edit or dismiss the markers.';
 
-/** The composer's keys in words, for a screen reader. Esc is the session screen's interrupt (`useEscapeInterrupt`), ⌘K
- *  the command palette's. The visible strip of the same keys went in desktop polish wave 205 (the operator: wasted
- *  space); this sentence takes none, so it stays. */
-const KEY_HINTS_SPOKEN = 'Keys: Enter sends, Shift Enter adds a newline, Escape stops the turn, Command K opens commands.';
+/** The composer's keys in words, for a screen reader. Esc is the session screen's interrupt (`useEscapeInterrupt`), which
+ *  stands down inside a text field, so the sentence says it acts outside the message box, and names it only where the
+ *  page binds it (`escapeInterrupt`); ⌘K is the command palette's. The visible strip of the same keys went in desktop
+ *  polish wave 205 (the operator: wasted space); this sentence takes none, so it stays. */
+const keysSpokenSentence = (escapeInterrupt: boolean): string =>
+  `Keys: Enter sends, Shift Enter adds a newline, ${escapeInterrupt ? 'Escape outside the message box stops the turn, ' : ''}`
+  + 'Command K opens commands.';
 
 /** The range a word delete from a collapsed caret would remove, as the browser itself measures a word: its selection is
  *  extended by one word and read back, then put back as it was. A textarea's `beforeinput` exposes no target range
@@ -125,6 +131,7 @@ export function Composer({
   onRecord,
   leading,
   onRecordCleared,
+  escapeInterrupt = false,
 }: ComposerProps): ReactNode {
   // Paste chips (wave 169). The field's value is the draft, chips included (pasteChips.ts header): the live chips are a
   // parse of it after every change, so nothing about them is tracked between changes. `valueNow` mirrors the state for
@@ -689,7 +696,7 @@ export function Composer({
         )}
       </div>
 
-      {keysSpoken && <p className="sr-only">{KEY_HINTS_SPOKEN}</p>}
+      {keysSpoken && <p className="sr-only">{keysSpokenSentence(escapeInterrupt)}</p>}
 
       <Sheet
         open={conflict !== null}

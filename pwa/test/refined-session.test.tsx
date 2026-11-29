@@ -129,8 +129,8 @@ describe("Refined's session chrome", () => {
 });
 
 describe('the keys under the composer, spoken only (desktop polish wave 205)', () => {
-  const composer = (): void => { render(<Composer onSend={vi.fn()} pending={[]} id="lane-a-project-a" />); };
-  const SPOKEN = /^Keys: Enter sends, Shift Enter adds a newline, Escape stops the turn, Command K opens commands\.$/;
+  const composer = (): void => { render(<Composer onSend={vi.fn()} pending={[]} id="lane-a-project-a" escapeInterrupt />); };
+  const SPOKEN = /^Keys: Enter sends, Shift Enter adds a newline, Escape outside the message box stops the turn, Command K opens commands\.$/;
 
   // The operator, 2026-11-29: the visible key-hint strip under the message box was wasted space, so it went. What the
   // strip's case guarded before (one quiet line at ≥900 under a fine pointer, keys and never controls, glyphs hidden from
@@ -150,6 +150,19 @@ describe('the keys under the composer, spoken only (desktop polish wave 205)', (
       cleanup();
       vi.unstubAllGlobals();
     }
+  });
+
+  // Fix round 1 (review F1 and A2): the Escape interrupt stands down in a text field, so the sentence says Escape acts
+  // outside the message box; and a composer whose page binds no Escape interrupt (the Overlord chat's) says nothing of
+  // Escape at all. The composer learns which from its caller, `escapeInterrupt`, which only the session screen passes.
+  it('the spoken sentence names Escape only where the page binds it, and says it acts outside the message box', () => {
+    stubMedia({ wide: true, fine: true });
+    const spoken = (): string => [...document.querySelectorAll('.composer .sr-only')].map((p) => p.textContent ?? '').join(' | ');
+    render(<Composer onSend={vi.fn()} pending={[]} id="lane-a-project-a" escapeInterrupt />);
+    expect(spoken()).toBe('Keys: Enter sends, Shift Enter adds a newline, Escape outside the message box stops the turn, Command K opens commands.');
+    cleanup();
+    render(<Composer onSend={vi.fn()} pending={[]} placeholder="Message the Overlord" />);
+    expect(spoken(), 'no Escape interrupt bound: no Escape clause').toBe('Keys: Enter sends, Shift Enter adds a newline, Command K opens commands.');
   });
 });
 

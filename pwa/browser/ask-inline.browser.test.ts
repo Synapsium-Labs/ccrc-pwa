@@ -248,7 +248,9 @@ describe('the inline ask scrolls in its question region and leaves the transcrip
 // pane, less the composer's key-hint row since desktop polish wave 205 took it away, so: at 1920x1080 every answer row
 // is in view and the surface is whole, in both skins; in every shorter window the header, the question's floor, the tab row and the first option are,
 // and the other rows are in the surface's own scroll, every one of them reachable there. In a window under 700px tall
-// (THE SHORT-WINDOW RULE, Task T1d: at 1280x600 two lines and 48px left about 4px of the first option) the floors yield: the transcript to none and the question to one line, so the header, a
+// (THE SHORT-WINDOW RULE, Task T1d: at 1280x600 two lines and 48px left about 4px of the first option, measured before
+// desktop polish wave 205 gave the pane the key-hint row's height; the rule and its bound are unchanged, and the "card
+// takes the room by the priority order" case still holds it) the floors yield: the transcript to none and the question to one line, so the header, a
 // line of the question, the tab row and the first option are whole there; 1280x699 and 1280x700 stand on either side of
 // that bound. Each skin and palette, at 1280 and 1920 in a 900px window, 1920x1080, 1280x700, 1280x699 and 1280x600.
 interface T1dView extends AppView {
@@ -569,14 +571,17 @@ describe('the question region is at most 40% of the pane (T1d)', () => {
 // The clip (Task T1d). In a very short window the card's room is less than its header and the question's one-line floor, so
 // the question's slot overflows the card's body; the body clips it at its own edge, which lies inside the card, so the
 // question never paints past the card's border. What shows of the question is its region cut at the body's edge, and its
-// bottom is inside the card's. Measured in Chrome with fixture 1: at 1280x500 the card still holds the line (the region
-// ends about 65px above the card's edge), so the case holds there with or without the clip; at 1280x`CLIP_BINDS` the region
-// runs past the card's edge while the header still sits inside the card (both premises asserted below), so only the clip
-// holds it. That window was 1280x425 (the region past the edge by about 8px in Refined and 13px in Instrument, the header
-// past the card below about 415px) until desktop polish wave 205 gave the pane the composer's key-hint row's height: at 425
-// the region then ended about 22 to 24px inside the card and the case no longer bound, so the window moved down to 398,
-// where both premises hold again in each skin and palette.
-const CLIP_BINDS = 398;
+// bottom is inside the card's. Measured in Chrome with fixture 1: at 1280x500 the card still holds the line (before desktop
+// polish wave 205 the region ended about 65px above the card's edge, and the wave's taller pane only adds room), so the case
+// holds there with or without the clip; at 1280x`CLIP_BINDS` the region runs past the card's edge while the header still
+// sits inside the card (both premises asserted below), so only the clip holds it. That window was 1280x425 (the region
+// past the edge by about 8px in Refined and 13px in Instrument, the header past the card below about 415px) until wave 205
+// gave the pane the composer's key-hint row's height: at 425 the region then ended 24.1px (Refined) and 21.6px
+// (Instrument) inside the card and the case no longer bound. The region's and the header's bottoms do not move with the
+// window's height, the card's edge does, so the window moved down to 390, measured in each skin and palette (wave 205, fix
+// round 1): the region ends 10.9px (Refined) and 13.4px (Instrument) past the card's inner edge, and the header 19.6px and
+// 15.6px inside it, margins like 425's before the wave. (At 398 the region passed the edge by only 2.9px and 5.4px.)
+const CLIP_BINDS = 390;
 describe('in a very short window the question never paints past the card (T1d)', () => {
   for (const view of [REFINED, INSTRUMENT].flatMap((skin) => [PHOSPHOR, 'light'].flatMap((theme): T1dView[] => [500, CLIP_BINDS].map((height) => (
     { skin, theme, width: 1280, height, every: false, scrolls: true }))))) {

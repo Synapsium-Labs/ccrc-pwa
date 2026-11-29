@@ -329,6 +329,12 @@ describe('the composer at a desk draws no key-hint strip (desktop polish wave 20
               caps: composer.querySelectorAll('kbd').length,
               lastIsField: last?.classList.contains('inputbar') === true,
               gap: last === null ? null : Math.round((foot - last.getBoundingClientRect().bottom) * 10) / 10,
+              // Fix round 1 (review A10): the gap above is measured inside the padding, so a strip's height kept as extra
+              // bottom padding would pass it. The whole height under the field is pinned too: the composer's own bottom
+              // padding (`--sp-3` plus `--safe-bottom`, which is 0 at a desk), and nothing else.
+              padBottom: parseFloat(style.paddingBottom),
+              sp3: parseFloat(style.getPropertyValue('--sp-3')),
+              underField: last === null ? null : Math.round((box.bottom - last.getBoundingClientRect().bottom) * 10) / 10,
               spoken: [...composer.querySelectorAll('.sr-only')].map((p) => p.textContent ?? ''),
             };
           });
@@ -338,8 +344,12 @@ describe('the composer at a desk draws no key-hint strip (desktop polish wave 20
           expect(read.lastIsField, "the field's bar is the composer's last row").toBe(true);
           expect(read.gap, 'the field measured').not.toBeNull();
           expect(Math.abs(read.gap!), 'no height left under the field').toBeLessThanOrEqual(0.5);
+          expect(read.sp3, 'the spacing token read').toBeGreaterThan(0);
+          expect(Math.abs(read.padBottom - read.sp3), `the composer's bottom padding (${read.padBottom}px) is --sp-3 (${read.sp3}px), no more`)
+            .toBeLessThanOrEqual(0.5);
+          expect(read.underField! - read.sp3, `under the field: its padding and border only (${read.underField}px)`).toBeLessThanOrEqual(1.5);
           expect(read.spoken, 'the keys still spoken to a screen reader')
-            .toContain('Keys: Enter sends, Shift Enter adds a newline, Escape stops the turn, Command K opens commands.');
+            .toContain('Keys: Enter sends, Shift Enter adds a newline, Escape outside the message box stops the turn, Command K opens commands.');
           expect(errors).toEqual([]);
         } finally {
           await ctx.close();

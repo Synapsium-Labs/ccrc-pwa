@@ -42,13 +42,16 @@ function isPage(r: void | CommandPage): r is CommandPage {
 const PALETTE_KEYS: readonly string[] = [COMMAND_KEY, 'K'];
 
 /** The session screen's own keys, which are no commands: the message box's Enter and Shift+Enter (`Composer`) and the
- *  screen's Escape interrupt (`useEscapeInterrupt`). The sheet lists them, as rows of its own, where they act: on a session
- *  under a fine pointer, where Enter sends and Escape stops a turn. On glass Enter is a newline and no Escape is bound.
- *  The composer's key-hint strip named them until desktop polish wave 205 took it away (the coordinator's ruling). */
+ *  screen's Escape interrupt (`useEscapeInterrupt`). The sheet lists them, as rows of its own, on a session screen under a
+ *  fine pointer, at any width, whatever the session's state: the gate is the screen and the pointer only, so a dead,
+ *  asleep or idle session, or one with an inline ask up (Enter held, Escape standing down), lists them too. On glass Enter
+ *  is a newline and no Escape is bound, so none is listed. Escape stands down inside a text field, so its row says it acts
+ *  outside the message box. The composer's key-hint strip named these keys until desktop polish wave 205 took it away (the
+ *  coordinator's ruling). */
 const SESSION_KEYS: readonly { id: string; title: string; keys: readonly string[] }[] = [
   { id: 'send', title: 'Send', keys: ['Enter'] },
   { id: 'newline', title: 'New line', keys: ['Shift', 'Enter'] },
-  { id: 'stop', title: 'Stop the turn', keys: ['Esc'] },
+  { id: 'stop', title: 'Stop the turn, outside the message box', keys: ['Esc'] },
 ];
 
 /** What the layer needs from the shell: the fleet flows' New session door
@@ -228,10 +231,12 @@ export function CommandLayer({ openNewSession }: CommandLayerProps): ReactNode {
   // owns. `useShortcuts` binds every key everywhere, but a single key skips
   // `when` and its run does nothing where its command is not offered (the
   // inspector's `i` with no rail placed), so such a key is not listed. The
-  // session screen's own keys follow the same rule (`SESSION_KEYS`).
+  // session screen's own keys (`SESSION_KEYS`) have a gate of their own: a
+  // session screen under a fine pointer, not the session's state.
+  const sessionKeys = session !== null && finePointer;
   const rows: { id: string; title: string; keys: readonly string[] }[] = [
     { id: 'palette', title: 'Open the command palette', keys: PALETTE_KEYS },
-    ...(session !== null && finePointer ? SESSION_KEYS : []),
+    ...(sessionKeys ? SESSION_KEYS : []),
     ...available(commands, ctx).flatMap((c) => (c.keys === undefined ? [] : [{ id: c.id, title: c.title, keys: c.keys }])),
   ];
 
@@ -261,8 +266,12 @@ export function CommandLayer({ openNewSession }: CommandLayerProps): ReactNode {
           ))}
         </ul>
         <p className="mt-3 font-ui text-sm text-ink-secondary">
-          Ctrl+K opens the palette too. The single keys work outside text fields, with no Ctrl, Alt or {COMMAND_KEY} held;
-          an empty message box passes [, ] and ? on, and keeps the g chords as text.
+          {/* Beside the session's own rows the footnote is true of each of them: Send and New line act in the message box, and
+              the single keys it speaks of are the others, Esc among them (review A1, fix round 1). */}
+          {sessionKeys && 'Send and New line act in the message box. '}
+          Ctrl+K opens the palette too. {sessionKeys ? 'Every other single key works' : 'The single keys work'} outside text
+          fields, with no Ctrl, Alt or {COMMAND_KEY} held; an empty message box passes [, ] and ? on, and keeps the g chords as
+          text.
           {/* D-5457: the empty-composer rule, useShortcuts.ts. */}
         </p>
       </Sheet>
