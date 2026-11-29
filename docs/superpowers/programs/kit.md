@@ -26,8 +26,8 @@ the operator approved that day.
 
 | # | scope | PRs | state | epic |
 |---|---|---|---|---|
-| 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | review round 2 (run 4337) | launch-kit |
-| 2 | W1: store, layers, decider, shadow drift report | — | planned | launch-kit |
+| 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | done (merged 2026-11-29) | launch-kit |
+| 2 | W1: store, layers, decider, shadow drift report | — | dispatched (run 4354), plan first | launch-kit |
 | 3 | W2: the `ccrc` package and one lane live, with the pin | — | planned | launch-kit |
 | 4 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
 | 5 | W4: the gateway and the launch credential, Linear first | — | planned | gateway |
@@ -40,7 +40,7 @@ the operator approved that day.
   K6 to K16, on 2026-11-29).
 - Wave 0 measures in the launch rig (fixture home, mock API, private tmux), not on the test box: the rig already
   measures ccd's launch without a real account, and the test box carries no account to launch with. The spec's §8 says so.
-- Issued deviation block: D-9187 to D-9194. Wave 0 used D-9187, D-9188 and D-9189 (defined in its plan).
+- Issued deviation blocks: D-9187 to D-9194, and D-9195 to D-9204 (2026-11-29, for wave 2 on). Wave 0 used D-9187, D-9188 and D-9189 (defined in its plan).
 - Wave 0's wave-done (2026-11-29): Route B on both measured builds (2.1.332, 2.1.330): a home's own skill, agent and
   hook stay on in every measured launch that keeps the `user` source, so a launch uses `--setting-sources project`.
   That source also drops the lane env, the status line and ccrc's own hook, so the later waves must move each into the
@@ -70,4 +70,6 @@ the operator approved that day.
 
 ## Next-wave brief
 
-Wave 0 (programme wave 1): the plan above, Tasks 1 to 3. Execution skill: `superpowers:executing-plans`.
+Wave 2 (the spec's W1), run 4354: the worker writes `docs/superpowers/plans/2026-11-29-kit-w1-store.md` first and
+waits for the coordinator's yes; then builds it with `superpowers:subagent-driven-development`. Scope: the spec's
+§8 wave 1, the Carried constraints above, and wave 0's results note (`docs/superpowers/programs/kit/w0-launch-measurements.md`).
