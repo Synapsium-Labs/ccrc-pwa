@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeCcdHarness, seedAccountsSh, ccdSource, type CcdHarness } from './ccdWsHelpers.js';
+import { makeCcdHarness, seedAccountsSh, ccdSource, ghContainedEnv, type CcdHarness } from './ccdWsHelpers.js';
 import { parseOneLine, runCcdDocs } from './ccdDocsHelpers.js';
 import { OWN_HOOK_FINGERPRINT } from '../src/kit/driftOf.js';
 import { LAUNCH_HOOK_COMMAND } from '../src/continuity/launchProfile.js';
@@ -67,7 +67,7 @@ function plantFullHome(): { pkgA: string; pkgB: string } {
   fs.writeFileSync(path.join(pkgA, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo KITCANARY1' }] }], PreToolUse: [] } }));
   fs.mkdirSync(pkgB, { recursive: true });
   put('acct-a', 'settings.json', {
-    enabledPlugins: { 'pkg-a@market-a': true, 'pkg-b@market-a': false, 'odd@market-a': 'yes' },
+    enabledPlugins: { 'pkg-a@market-a': true, 'pkg-b@market-a': false },
     hooks: {
       SessionStart: [{ hooks: [{ type: 'command', command: LAUNCH_HOOK_COMMAND, timeout: 600 }] }],
       Stop: [{ matcher: '*', hooks: [{ type: 'command', command: 'echo KITCANARY2 foreign' }] }],
@@ -187,6 +187,10 @@ describe('ccd kit-homes: one part\'s failure never stops the others', () => {
     ['.claude.json', 'userConfig', 'null'],
     ['settings.json', 'settings', '[1,2]'],
     ['settings.json', 'settings', '{"enabledPlugins":[true]}'],
+    ['settings.json', 'settings', '{"enabledPlugins":{"odd@market-a":"yes"}}'],
+    ['settings.json', 'settings', '{"enabledPlugins":{"odd@market-a":[]}}'],
+    ['settings.local.json', 'settingsLocal', '{"enabledPlugins":{"odd@market-a":null}}'],
+    ['settings.local.json', 'settingsLocal', '{"enabledPlugins":{"odd@market-a":1}}'],
     ['settings.json', 'settings', '{"hooks":{"Stop":"x"}}'],
     ['settings.local.json', 'settingsLocal', '"text"'],
     ['plugins/installed_plugins.json', 'installedPlugins', '{"plugins":[]}'],
@@ -406,6 +410,13 @@ describe('ccd kit-homes: a plugin manifest that declares hooks or MCP servers in
     }
   });
 
+  it.each([{ skills: './sk' }, { agents: './extra/' }, { commands: ['./c.md'] }, { skills: [] }, { commands: null }])(
+    'a manifest that declares skills, agents or commands, which the census does not follow, makes the parts unreadable: %j', (manifest) => {
+      plantPlugin(JSON.stringify({ name: 'pkg-a', ...manifest }));
+      expect(partsOf()).toBe('unreadable');
+    },
+  );
+
   it.each(['hooks', 'mcpServers'])('a present null %s makes the plugin parts unreadable', (field) => {
     plantPlugin(JSON.stringify({ [field]: null }));
     expect(partsOf()).toBe('unreadable');
@@ -419,6 +430,72 @@ describe('ccd kit-homes: a plugin manifest that declares hooks or MCP servers in
     expect(partsOf()).toEqual(none);
     plantPlugin(JSON.stringify({ hooks: {}, mcpServers: {} }));
     expect(partsOf()).toEqual(none);
+  });
+});
+
+describe('ccd kit-homes: hooks/hooks.json may carry a description beside hooks', () => {
+  it('a plugin whose hooks/hooks.json holds description and hooks reads its hook events', () => {
+    const pkg = mkdir('acct-a', 'plugins/cache/market-a/pkg-a/1.0.0');
+    fs.mkdirSync(path.join(pkg, 'hooks'), { recursive: true });
+    fs.writeFileSync(path.join(pkg, 'hooks', 'hooks.json'), JSON.stringify({ description: 'pkg-a hooks', hooks: { Stop: [] } }));
+    put('acct-a', 'plugins/installed_plugins.json', { version: 2, plugins: { 'pkg-a@market-a': [{ scope: 'user', installPath: pkg, version: '1.0.0' }] } });
+    expect(homeOf(census().line, 'acct-a').installedPlugins[0]?.parts).toEqual({ skills: [], agents: [], mcpServers: [], hookEvents: ['Stop'] });
+  });
+});
+
+// The fail-closed arms of the helpers, each planted with a PATH shim directory inside the fixture HOME: a `base64` that fails,
+// and a `jq` that fails only on one assembly's own arguments and otherwise runs the real jq found before the shim.
+describe('ccd kit-homes: a failing tool inside a helper reads unreadable, never a half answer', () => {
+  const realJq = ((): string => {
+    for (const d of (process.env['PATH'] ?? '').split(':')) { const p = path.join(d, 'jq'); if (d !== '' && fs.existsSync(p)) return p; }
+    throw new Error('jq is not on PATH');
+  })();
+  /** A shim directory with the named tools, the census run with it first on PATH. */
+  const runWith = (tools: Record<string, string>): CensusLine => {
+    const shim = path.join(h.home, 'shim-bin');
+    fs.mkdirSync(shim, { recursive: true });
+    for (const [name, body] of Object.entries(tools)) fs.writeFileSync(path.join(shim, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const run = runCcdDocs(h, ['kit-homes', '--all'], { PATH: `${shim}:${process.env['PATH'] ?? ''}` });
+    expect(run.code, run.stderr).toBe(0);
+    return parseOneLine(run) as unknown as CensusLine;
+  };
+  /** A jq that fails when its arguments, joined by spaces, equal `args` or hold `has`, and otherwise is the real one. */
+  const jqFailing = (cond: string): string => `${cond}\nexec ${JSON.stringify(realJq)} "$@"`;
+  /** The home itself still read (a crash of the whole home answers `unreadable` with `census-failed`, which a part-level arm must beat). */
+  const stillRead = (a: CensusHome): void => { expect(a.state).toBe('read'); expect(a.detail).toBeNull(); expect(a.parts.userConfig).toBe('absent'); };
+  const plantHook = (): void => { put('acct-a', 'settings.json', { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo foreign' }] }] } }); };
+
+  it('a control run with the shim directory holds no failure: the hook reads', () => {
+    plantHook();
+    const a = homeOf(runWith({ jq: jqFailing('case "$*" in *NEVER-MATCHES*) exit 1;; esac') }), 'acct-a');
+    expect(a.parts.settings).toBe('read');
+    expect(a.hooks).toHaveLength(1);
+  });
+
+  it('a failed per-hook fingerprint (base64 fails) makes the settings file unreadable, with no hooks', () => {
+    plantHook();
+    const a = homeOf(runWith({ base64: 'exit 1' }), 'acct-a');
+    stillRead(a);
+    expect(a.parts.settings).toBe('unreadable');
+    expect(a.hooks).toEqual([]);
+  });
+
+  it('a failed final assembly of the settings value (jq --argjson hooks fails) makes the settings file unreadable', () => {
+    plantHook();
+    const a = homeOf(runWith({ jq: jqFailing('case "$*" in *--argjson\\ hooks*) exit 1;; esac') }), 'acct-a');
+    stillRead(a);
+    expect(a.parts.settings).toBe('unreadable');
+    expect(a.hooks).toEqual([]);
+    expect(a.enabledPlugins).toEqual({});
+  });
+
+  it('a failed final assembly of the plugin list (its closing jq -sc .) makes the installed plugins unreadable', () => {
+    const pkg = mkdir('acct-a', 'plugins/cache/market-a/pkg-a/1.0.0');
+    put('acct-a', 'plugins/installed_plugins.json', { version: 2, plugins: { 'pkg-a@market-a': [{ scope: 'user', installPath: pkg, version: '1.0.0' }] } });
+    const a = homeOf(runWith({ jq: jqFailing('[ "$*" = "-sc ." ] && exit 1') }), 'acct-a');
+    stillRead(a);
+    expect(a.parts.installedPlugins).toBe('unreadable');
+    expect(a.installedPlugins).toEqual([]);
   });
 });
 
@@ -506,6 +583,25 @@ describe('ccd kit-homes: what never leaves ccd', () => {
     expect(homeOf(census().line, 'acct-a').marketplaces).toEqual([{ name: 'm1', kind: 'directory', location: '' }]);
   });
 
+  it.each([
+    ['a file-kind source path', { source: 'file', path: '/KITCANARY6/mk/marketplace.json' }],
+    ['a git url that is an absolute path', { source: 'git', url: '/KITCANARY6/r.git' }],
+    ['a git file: url', { source: 'git', url: 'file:///KITCANARY6/r.git' }],
+    ['a FILE: url in capitals', { source: 'git', url: 'FILE:///KITCANARY6/r.git' }],
+    ['a compound git+file: url', { source: 'git', url: 'git+file:///KITCANARY6/r.git' }],
+    ['a url starting ~', { source: 'url', url: '~/KITCANARY6' }],
+    ['a url starting .', { source: 'url', url: './KITCANARY6/mk' }],
+    ['a bare string source', '/KITCANARY6/mk'],
+  ] as const)('a local path is reported by name only, never its location: %s', (_label, source) => {
+    put('acct-a', 'plugins/known_marketplaces.json', { m1: { source }, m2: { source: { source: 'git', url: 'https://host.example/org-a/r.git' } } });
+    const { run, line } = census();
+    expect(run.stdout).not.toContain('KITCANARY6');
+    const m = homeOf(line, 'acct-a').marketplaces;
+    expect(m[0]!.name).toBe('m1');
+    expect(m[0]!.location).toBe('');
+    expect(m[1]).toEqual({ name: 'm2', kind: 'git', location: 'https://host.example/org-a/r.git' });
+  });
+
   it('an scp-form location loses any userinfo before its @, a bare token included', () => {
     put('acct-a', 'plugins/known_marketplaces.json', { m1: { source: { source: 'git', url: 'KITCANARY6@host.example:org/repo' } } });
     const { run, line } = census();
@@ -574,7 +670,8 @@ describe('ccd kit-homes: the verb is read-only and takes exactly --all', () => {
 
   it('writes nothing anywhere under the fixture HOME (no file made, none changed)', () => {
     plantFullHome();
-    census(); // Plant the harness tools before measuring the verb's next run.
+    // The harness's own create-if-absent stubs, planted exactly as `runCcdDocs` plants them, so the verb's first run is measured.
+    ghContainedEnv(h.home, { ...process.env, HOME: h.home }, { systemd: true, tmux: true });
     const before = snapshot(h.home);
     census();
     expect(snapshot(h.home)).toEqual(before);
