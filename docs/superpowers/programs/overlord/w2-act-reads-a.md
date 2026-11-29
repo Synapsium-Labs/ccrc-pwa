@@ -174,6 +174,11 @@ Re-derived from `main` at `3eeff5c5d6`, by the suites themselves:
 
 Other pieces add routes too, so these move again in the renumbering merge at landing.
 
+Re-derived again in review 4293's round, on the merge with `main` at `4566d9819c`: between `3eeff5c5d6` and `4566d9819c`, `main`
+changed none of the files that carry these counts (the auth gate's suite and `gate.ts`, the box-token census, the README and
+the instructions file, the client and its two suites, the doors table and its census, `coord-token`), and on the merged tree
+each of those suites passes with the figures above unchanged. The coord-token call sites stay 20.
+
 ## 7. Proof
 
 Each file alone through the fleet test wrapper, fixture homes only. Green: the four new suites (`overlord-acts-outcome` 16,
@@ -218,3 +223,38 @@ Run alone before the second push, the whole census family: `mail-routes`, `coord
 `mutation-floors`: every set of this piece is killed whole; the suite's two `pwa/src/face/mood.ts` sets fail their baseline on
 the test box with `Cannot find package '@ccrc/ui'` (the box's checkout resolves no design-system package), which this change
 does not touch.
+
+## 9. Review 4293's round
+
+Review 4293 read `d3de5d3343` and found no behaviour defect; the coordinator ruled the round (call 2174): proofs around the
+deciders, true sentences, one merge of `main` and the two-reader case. Each item, with its file and case:
+
+| Item | What | Where |
+|---|---|---|
+| F1 | A failed owner read answers `unmeasured` (502) on both arms, never an empty list | `overlord-act-read.test.ts` 5b (the requests table dropped) |
+| F2 | The Overlord's answers on Calls made for you masked, one mutant per mask, `chosen` included | `actReadsCases.ts#overlordCallViewOfCases`, the `overlordCallViewOf` set in `sim/actReadsSets.ts` (C1 to C7), its floor at 1 |
+| F3 | The run record's wiring with rows the real writer wrote: listed for the console, never for the box token | `overlord-act-read.test.ts` 8d (dark and armed); Waiting on you is known limit 9 |
+| F4 | The thirty-day window, its start included, and the two-hundred-row cap at one over | `overlord-act-read.test.ts` 5c (both arms), 5d |
+| F5 | The settled rule over every act state, `effective` included | `actReadsCases.ts#SETTLED_BY_STATE`, in both window deciders' cases; mutants O10, O11, A10, A11 |
+| F6 | The run view's two survivors killed | `actReadsCases.ts` callsFor cases "carries no clear time" and "only a run target names the run"; mutants F32, F33 |
+| F7 | The note's counts | sections 5 and 7 |
+| F8 | The instructions file: the act read asks the token first, by design | `CLAUDE.md`, the sentence after the dual-credential list |
+| F9 | The move commit's new fields | slug `move-commit-carried-the-new-fields` |
+| F10 | The console's view is narrower than the row | slug `console-arm-narrower-than-the-row`; `overlordActViews.ts`, the README, the client's comment |
+| Rulings | No ownership check, the dark box, the ungated verb, the Seen class's precedent | known limits 6 to 8; slug `seen-verb-class-view` |
+| Merge | `main` at `4566d9819c`, once | one conflict, `server/test/sim/mutation-floors.test.ts`: both sides' sets kept, as its holder approved |
+| Two readers | `requestIdsOwnedBy` held to `requestOwnerOf` | `overlord-acts-outcome.test.ts`, "agrees with request ids A's owner reader" (red on a reader that also lists unrouted requests) |
+
+Every held file went by packet first and was applied as approved: the floors test's merge resolution, the floors file's one
+line, the instructions file's sentence and the client's comment.
+
+Run alone on the merged tree, each file or directory by itself through the fleet test wrapper, all green: `mail-routes` 62,
+`coord-token` 44, `sequence-stamp-census` 8, `consolidation-census` 33, `box-token-census` 94, `auth-gate` 441, `secret-mask` 98,
+`writers-map` 53, `row-revisions` 27, `growth-check` 63, `growth-caps` 12; every other `*-census` suite of the server (25 files);
+the census directories (`census-kernel`, `census-w2` to `census-w5`, `census-w7`, `census-w8`), `rings/` 135 and
+`single-definition/` 1733; `overlord-act-read` 38, `calls-for` 31, `calls-for-characterization` 3, `overlord-acts-outcome` 17;
+the floors' seven act reads sets with the two checks that the floors and the sets agree and that no floor fell; `ccrc-api` 424,
+`ccrc-api-closed` 52, `coordinator-skill` 291, `overlord-rung-cells-characterization` 3, `consolidation-path-guard` 6; the docs
+guards (`anchors`, `citations`, `dtbd`, `docs-grammar`, `topology-clean`, and `deviation-refs` after a fetch of `main`). The
+server's type check whole, the tests project's narrowed to the changed test files (the whole one meets the slice's memory cap),
+and the console's, each clean.

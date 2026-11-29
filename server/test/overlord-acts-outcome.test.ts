@@ -214,7 +214,8 @@ describe('requestIdsOwnedBy', () => {
       const ownedPerRequest = ids.filter((id) => { const r = requestOwnerOf(db, id); return r.kind === 'owned' && r.owner === slug; });
       expect(listed.ids, slug).toEqual(ownedPerRequest);
     }
-    expect((requestIdsOwnedBy(db, 'prog-a') as { ids: number[] }).ids).toHaveLength(2);
+    const progA = requestIdsOwnedBy(db, 'prog-a');
+    expect(progA.kind === 'measured' ? progA.ids.length : 'unmeasured').toBe(2);
   });
 
   it('answers unmeasured, never an empty list, when the read throws', () => {
