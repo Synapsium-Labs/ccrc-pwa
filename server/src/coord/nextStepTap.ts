@@ -2,14 +2,17 @@
 // `docs/superpowers/plans/2026-11-16-overlord-w2/w2-home-requests.md` Task 3, HQ4 to HQ7). Ring L4, context C5
 // (Coordination): a body branch of the console's prompt route, `POST /api/sessions/:id/prompt` with `{ nextStep }`.
 //
-// IT DECIDES NOTHING. `./nextStep.ts#tapTargetOf` (L1) answers whether a tap can be addressed and every refusal of that
-// set; `shared/nextSteps.ts#nextStepPrompt` (L0) composes the one fixed text; `inject/promptSession.ts#promptSession` is the
+// IT DECIDES NO REFUSAL OF THE SET. `./nextStep.ts#tapTargetOf` (L1) answers whether a tap can be addressed and every
+// refusal of that set; `shared/nextSteps.ts#nextStepPrompt` (L0) composes the one fixed text; `inject/promptSession.ts#promptSession` is the
 // prompt route's own tail (the known id, `renewing`, the draft rule, the send, the refusal log line and W1a's
 // `operator-at-programme` mark). This file reads, calls them in order, stamps the news line and answers.
 //
 // THE OWNER AT THE TAP (HQ5). The tap goes to the request's owning programme's coordinator as it stands now, whatever the
 // path's `:id` says, and the decider is not re-run: the operator chose the step. A run that does not carry the request is
-// refused `bad-request` by this file's own word, before anything is sent.
+// refused `bad-request` by this file's own word, before anything is sent, as HQ4 puts that check in the route's branch.
+// Which of its two sentences it carries (a run the request never had, or a run that carries it for its earlier owner) is
+// chosen here too (review 4342, H). Only the detail text varies: the word, its status and the fact that nothing is sent are
+// the same either way, so no outcome is decided in this delivery code.
 //
 // SEND FIRST, STAMP SECOND (HQ6). The news line says what happened, so it is stamped only after a sent prompt; a stamp that
 // fails answers `newsStamped: false` and the prompt is never sent again. No `operator_messages` row, no inbox row.
@@ -30,8 +33,9 @@ export interface NextStepTapPorts {
   readonly request: (id: number) => { readonly state: string; readonly owner: string | null } | 'absent';
   /** The runs of `programme` that carry `requestId`, each with its session (`CoordStore#runsForRequest`). */
   readonly runsForRequest: (requestId: number, programme: string) => readonly { readonly id: number; readonly sessionId: string | null }[];
-  /** The programme a run belongs to, or `absent` when no run has that id (`CoordStore#run`). */
-  readonly runProgramme: (runId: number) => string | 'absent';
+  /** The programme a run belongs to, or `absent` when no run has that id (`CoordStore#run`). An object, so a programme
+   *  whose slug is the word `absent` is still a programme (review 4342, G). */
+  readonly runProgramme: (runId: number) => { readonly programme: string } | 'absent';
   /** The programme's coordinator session, or null when it has none (`CoordStore#programmeCoordinator`). */
   readonly coordinatorOf: (programme: string) => string | null;
   /** The pull-request number the watcher reads for a session now, or null with no reading or no number. */
@@ -90,8 +94,8 @@ export async function tapNextStep(ports: NextStepTapPorts, body: unknown, reply:
     // earlier read, so the detail says to read again, apart from a body that names a run the request never had.
     let earlier: boolean;
     try {
-      const programme = ports.runProgramme(tap.runId);
-      earlier = programme !== 'absent' && ports.runsForRequest(tap.requestId, programme).some((r) => r.id === tap.runId);
+      const of = ports.runProgramme(tap.runId);
+      earlier = of !== 'absent' && ports.runsForRequest(tap.requestId, of.programme).some((r) => r.id === tap.runId);
     } catch {
       return refuseRoute(reply, 'unmeasured', { detail: 'the runs of the request could not be read' });
     }
@@ -124,7 +128,7 @@ export function nextStepTapPorts(
     runProgramme: (runId) => {
       const r = store().run(runId);
       if (!r.ok) throw new Error(r.detail);
-      return r.run === null ? 'absent' : r.run.program;
+      return r.run === null ? 'absent' : { programme: r.run.program };
     },
     coordinatorOf: (programme) => store().programmeCoordinator(programme),
     stampNews: (requestId, line, at) => { const db = store().db; return tx(db, () => stampRequestNewsInTx(db, requestId, line, at)); },

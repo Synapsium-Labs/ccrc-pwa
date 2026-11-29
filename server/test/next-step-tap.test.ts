@@ -87,7 +87,7 @@ function stub(o: PortOverrides = {}): Rig {
       reads.push(`runs ${id} ${programme}`);
       return o.runsForRequest ? o.runsForRequest(id, programme) : [{ id: 7, sessionId: WORKER }];
     },
-    runProgramme: (id) => { reads.push(`run ${id}`); return o.runProgramme ? o.runProgramme(id) : id === 7 ? OWNER : 'absent'; },
+    runProgramme: (id) => { reads.push(`run ${id}`); return o.runProgramme ? o.runProgramme(id) : id === 7 ? { programme: OWNER } : 'absent'; },
     coordinatorOf: (programme) => { reads.push(`coordinator ${programme}`); return o.coordinatorOf ? o.coordinatorOf(programme) : programme === OWNER ? COORDINATOR : null; },
     prNumberOf: (sid) => { reads.push(`pr ${sid}`); return o.prNumberOf ? o.prNumberOf(sid) : sid === WORKER ? 123 : null; },
     send: async (sessionId, text) => { sends.push({ sessionId, text }); return o.send ? o.send(sessionId, text) : { ok: true }; },
@@ -321,7 +321,7 @@ describe('the next-step tap: bad-request, sending nothing', () => {
   // Review 4322, F3: a run that carries the request for its earlier owner is a stale read, not a body the caller got wrong.
   it('a run that carries the request for the programme that owned it before: its own detail, to read the request again', async () => {
     const rig = stub({
-      runProgramme: (id) => (id === 7 ? 'prog-b' : 'absent'),
+      runProgramme: (id) => (id === 7 ? { programme: 'prog-b' } : 'absent'),
       runsForRequest: (id, programme) => (programme === 'prog-b' ? [{ id: 7, sessionId: WORKER }] : [{ id: 8, sessionId: WORKER }]),
     });
     const body = await bad(tapBody(), rig);
@@ -351,6 +351,14 @@ describe('the next-step tap: a store read that throws', () => {
   it('request: unmeasured', () => unreadable({ request: boom }, ['request 42']));
   it('coordinatorOf: unmeasured', () => unreadable({ coordinatorOf: boom }, ['request 42', `coordinator ${OWNER}`]));
   it('runsForRequest: unmeasured', () => unreadable({ runsForRequest: boom }, ['request 42', `coordinator ${OWNER}`, `runs 42 ${OWNER}`]));
+  // Review 4342, E: the earlier-owner read has its own failure scope. Its two mutants are killed by name.
+  it('the earlier-owner read, runProgramme throwing: unmeasured, never a 500 (kills "the try and catch removed")', () =>
+    unreadable({ runsForRequest: () => [], runProgramme: boom }, ['request 42', `coordinator ${OWNER}`, `runs 42 ${OWNER}`, 'run 7']));
+  it('the earlier-owner read, its second runsForRequest throwing: unmeasured, never bad-request (kills "earlier forced false" and "the try and catch removed")', () =>
+    unreadable({
+      runProgramme: () => ({ programme: 'prog-b' }),
+      runsForRequest: (_id, programme) => (programme === 'prog-b' ? boom() : []),
+    }, ['request 42', `coordinator ${OWNER}`, `runs 42 ${OWNER}`, 'run 7', 'runs 42 prog-b']));
   it('the detail never carries the store\'s own message', async () => {
     const rig = stub({ request: boom });
     const out = await tap(rig, tapBody());
@@ -501,8 +509,11 @@ describe('nextStepTapPorts', () => {
     expect(ports.runsForRequest(42, OWNER).map((r) => r.sessionId)).toEqual([WORKER]);
     expect(ports.runsForRequest(42, 'prog-b')).toEqual([]);
     const runId = ports.runsForRequest(42, OWNER)[0]!.id;
-    expect(ports.runProgramme(runId)).toBe(OWNER);
+    expect(ports.runProgramme(runId)).toEqual({ programme: OWNER });
     expect(ports.runProgramme(runId + 1000)).toBe('absent');
+    // Review 4342, E: a run row the store cannot read throws from the adapter, which the tap answers as unmeasured.
+    coord.db.prepare("UPDATE runs SET wave = 'not-a-number' WHERE id = ?").run(runId);
+    expect(() => ports.runProgramme(runId)).toThrow();
     expect(ports.stampNews(42, 'a line', NOW)).toBe('stamped');
     expect(requestRow(coord, 42)).toMatchObject({ news: 'a line', lastNewsAt: NOW, revision: 0 });
     expect(ports.stampNews(43, 'a line', NOW)).toBe('absent');

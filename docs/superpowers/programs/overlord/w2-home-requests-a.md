@@ -124,10 +124,22 @@ Stage 2's departures, measured against `main` at `ec0c856580`:
   - **What it drops, and why.** Row 2 read over a closed run with no reading would hold the request at `pr-unmeasured`
     for good, because a closed run's session is often gone. A closed run with a merged pull request is history.
   - **Spend** still sums every linked run, as `spendOfRuns` decides.
-  - **Known limit.** The watcher keeps each session's last reading and never forgets one when a run closes, so a closed
-    run's reading can be as old as its session's last sweep. A stale `open` reading of a closed run whose pull request
-    has since closed reads as a second open pull request (`several-prs`, which offers nothing) until the watcher reads it
-    again. The watcher is not changed here.
+  - **Known limit** (corrected in fix round 2, review 4342 C):
+    - The watcher sets a session's reading on each sweep and never forgets one: nothing deletes from its map. A sweep
+      reads only the registry rows that are listed and have a workspace.
+    - So a closed run whose registry row is gone keeps its last reading for the server's lifetime, not only until the
+      next sweep.
+    - A stale `open` reading of such a run counts as open. Beside another open pull request it reads `several-prs`.
+      When it is the request's only open one and its checks read `fail`, it reads `fix-checks`, offered on a pull
+      request that has since merged or closed.
+    - Nothing calls the reader yet. The age-out is ticketed for the wave that adds its first caller, and the watcher is
+      not changed here.
+  - **The keep rule sits in the reader** (fix round 2, review 4342 D):
+    - Which closed runs reach the decider is decided in this L3 reader, not in `nextStepFor`, because the plan's ports
+      put the decider's inputs, "a request's linked runs", in the reader (Task 2's interface). The decider stays a
+      function of what it is given.
+    - The reader's header now says it applies this one rule and decides no next step.
+    - Its open phases are the decider's one list: `nextStep.ts#OPEN_PHASES`, exported and imported, not a second copy.
 - **`tap-words-in-their-own-group`**: `no-owner` and `no-coordinator` live in a group of their own,
   `shared/refusal.ts#NEXT_STEP_TAP_REFUSALS` (409 each), spread into `REFUSAL_STATUS`. They are not in the designated
   session's groups, which the refusal-table suite holds against the spec's Table 11.6: a tap is the operator's prompt
@@ -141,8 +153,15 @@ Stage 2's departures, measured against `main` at `ec0c856580`:
   "run R carries request N for the programme that owned it before; read the request again". It is told from a body that
   names a run the request never had ("run R does not carry request N") by one read of the run's own programme and its
   runs for the request. A read that fails there is `unmeasured`.
+  - The choice between the two sentences is made in the tap, L4 (review 4342 H). Only the detail text varies; the word,
+    its status and the fact that nothing is sent are the same either way. HQ4 puts the "run does not carry the request"
+    check in the route's branch.
+  - `runProgramme` answers `{ programme }` or `absent`, so a programme whose slug is the word `absent` is still a
+    programme (review 4342 G).
 - **`owned-parent-taps-its-owner`** (review 4322 F4): `tapTargetOf` answers `no-owner` only for a request with no owner (a
-  root not yet routed) and for an ended one. Plan HQ5 also lists "a parent".
+  root not yet routed) and for an ended one. The plan also lists "a parent" in three places: HQ5's refusal set, Task 1's
+  test line for `tapTargetOf`, and Task 3 Step 4's refusal cases. The oracle case's title now says the same as this
+  departure.
   - Nothing makes a parent ownerless: a root routed before its first child keeps its owner. So an owned, open parent is
     tapped to its owning programme's coordinator.
   - That is safe: the coordinator owns the parent's programme, so it is a real addressee for the operator's own prompt.
@@ -213,9 +232,9 @@ One merge of `main` at `ec0c856580`, which brought in #3656, #3632 and #3717 wit
      path's known-id check.
    - Its two refusal words, `no-owner` and `no-coordinator`, are 409 each. Their sentences are in `refusalWords.ts`.
    - It sends one of the three fixed texts through `promptSession`, then stamps the step's news line.
-   - `next-step-tap.test.ts` has 75 cases (73 at the first push; fix round 1 adds the stale-run case and splits the case that
-     built two servers into one case per server, review 4322 F5). 57 are on the module with stub ports. 18 go through the
-     real server: the
+   - `next-step-tap.test.ts` has 77 cases (73 at the first push; fix round 1 adds the stale-run case and splits the case that
+     built two servers into one case per server, review 4322 F5; fix round 2 adds the earlier-owner read's two failure
+     cases, review 4342 E). 59 are on the module with stub ports. 18 go through the real server: the
      send, the moved owner, `renewing`, the draft refusal, the mark, no message row, and today's path.
    - The prompt route's characterization changes two pinned answers in the same commit, as an intended change (HQ4).
      A body with `nextStep` beside `text`, or a `nextStep` that is no tap, is now the tap's `bad-request`, where the
@@ -245,12 +264,23 @@ byte for byte:
 | A third caller of `promptSession` with a template string, in `server.ts` | `single-definition/injected-prompts` | 1 (the census) |
 | The old filter: every closed run out, whatever it reads | `request-facts` | 2 |
 | Every closed run in, whatever it reads | `request-facts` | 4 |
-| No earlier-owner detail for a stale `runId` | `next-step-tap` | 1 |
+| No earlier-owner detail for a stale `runId` (the one edit `earlier = false` before the sentence's choice; reverting the file whole to `73a372d34b` reds 3) | `next-step-tap` | 1 |
 
 The census's planted control for a third caller is named "a third caller with a template string", and it goes red on its
 own.
 
-**The tap's text and the injected-prompts census**, written down before the build and built as written:
+**Fix round 2's red checks** (review 4342):
+
+| Mutant | Where it is killed | How |
+|---|---|---|
+| M3: a template-string `tapPorts.send` call in `server.ts` | `single-definition/injected-prompts` | The planted control "M3: a template-string tapPorts.send call"; the real tree's closure census. |
+| M4: `promptSession` imported under another name and called through it | `single-definition/injected-prompts` | The planted control "M4: …", the alias rule. |
+| The earlier-owner read with `earlier` forced false (the programme read kept) | `next-step-tap` | 2 red: "the earlier-owner read, its second runsForRequest throwing …" (it answers `bad-request`, not `unmeasured`) and the stale-run case. |
+| The earlier-owner read's try and catch removed | `next-step-tap` | 2 red: both earlier-owner read cases (each answers a 500, not `unmeasured`). |
+
+**The tap's text and the injected-prompts census**, written down before the build. *Superseded in part by fix rounds 1
+and 2 (the next two paragraphs and the two below them): the entry's count and comment changed, and `promptSession`'s
+callers and the tap's closure are now counted. What stands is the reason the text stays out of `INJECTED_PROMPTS`.*
 
 The census (`single-definition/injected-prompts.test.ts`) checks every `sendPrompt` call site. Each site's text must
 either reference `INJECTED_PROMPTS` or be one of the `OPERATOR_TEXT_SITES`. The tap adds no call site: `nextStepTap.ts`
@@ -272,7 +302,8 @@ numbers. Even so, it is the operator's prompt, and so it does not go into `INJEC
 To keep the census from losing the distinction, stage 2 adds one pin: the only text `nextStepTap.ts` passes to
 `promptSession` is a `nextStepPrompt(...)` call. With it, the tap cannot send free text through the operator site.
 
-**The move made the operator site a wrapper (fix round 1, review 4322 F1).**
+**The move made the operator site a wrapper (fix rounds 1 and 2, review 4322 F1 and review 4342 A and B; slug
+`prompt-tail-callers-are-counted`).**
 - Before the move, the census counted the operator's text where the route called `sendPrompt` with `body.text`. A new
   sender of composed text needed a new `sendPrompt` call, which went red.
 - After the move, the counted site is `promptSession`'s own parameter, so a new caller of `promptSession` added nothing
@@ -282,12 +313,29 @@ To keep the census from losing the distinction, stage 2 adds one pin: the only t
   - the typed path's `body.text`;
   - the tap's send closure's `text`, which must sit inside the `nextStepTapPorts(...)` call. Only `nextStepPrompt` feeds
     it, as `next-step-tap.test.ts` pins.
-- What now holds the operator path is those two entries, not the wrapper's site. Planted controls go red for:
+- Fix round 2 closes the two gaps review 4342 found one step further out:
+  - **The tap's closure.** The closure is kept as `tapPorts.send`, so a caller of `tapPorts.send` would reach a session
+    without a counted `promptSession` call. The census's `CLOSURE_SITES` now pins `tapPorts` in `server.ts` to its two
+    uses: built by `nextStepTapPorts(...)`, and handed to `tapNextStep(...)` as its first argument. A third reference,
+    or either use missing, is a finding.
+  - **Renamed specifiers.** A renamed import or re-export of a typer name (`{ promptSession as tail }`) is an alias
+    finding. The rule covers all five typer names, so the four older ones (`sendPrompt`, `sendLiteral`, `sendKey`,
+    `answerDialogText`) are now held against a rename too. The file's header says five names.
+- What now holds the operator path, all three together:
+  - the two counted `promptSession` sites;
+  - the closure census;
+  - the alias rule, renames included.
+- Planted controls go red for:
   - a third caller with a template string;
-  - a caller in a file no site names;
+  - a caller in a file no site names, which now plants `body.text` so that only the file condition can red it
+    (review 4342 I);
   - the tap's `text` passed outside `nextStepTapPorts`;
   - a second typed caller;
-  - an alias.
+  - a value alias;
+  - M3, a `tapPorts.send` call;
+  - the closure built twice;
+  - M4, a renamed import;
+  - a renamed re-export.
 
 **What a running box gains at merge, both stages.**
 - The readiness read carries the Overlord's spend.

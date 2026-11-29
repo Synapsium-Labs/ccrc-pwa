@@ -723,7 +723,7 @@ export const TAP_TARGET_CASES: readonly Case[] = [
   c('tap: the terminal states are exactly done, failed and dropped (guard on the vocabulary the cases rest on)', () => {
     expect([...TERMINAL_REQUEST_STATES].sort()).toEqual(['dropped', 'done', 'failed'].sort());
   }),
-  c('tap: an open request with owner null is no-owner (a parent, or one not routed)', (m) => {
+  c('tap: an open request with owner null is no-owner (a root not yet routed; an owned parent is tapped to its owner, departure owned-parent-taps-its-owner)', (m) => {
     for (const state of OPEN_REQUEST_STATES) {
       expect(m.tapTargetOf({ state, owner: null }, COORD), state).toMatchObject({ ok: false, error: 'no-owner' });
       expect(m.tapTargetOf({ state, owner: null }, UNRESOLVED), state).toMatchObject({ ok: false, error: 'no-owner' });

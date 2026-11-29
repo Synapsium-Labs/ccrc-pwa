@@ -48,7 +48,8 @@ export type NextStepAnswer =
 
 /** The phases a measured reading can carry; anything else (`unknown`, `unchecked`, a word this build lacks) is not measured. */
 const MEASURED_PHASES: readonly string[] = ['none', 'no-commits', 'open', 'draft', 'merged', 'closed'];
-const OPEN_PHASES: readonly string[] = ['open', 'draft'];
+/** The phases of a pull request that is open: the one list, which the facts reader's keep rule imports (review 4342, D). */
+export const OPEN_PHASES: readonly string[] = ['open', 'draft'];
 /** The queue words that leave the pull request landable: measured, and not in the queue or landed by it. */
 const LANDABLE_QUEUE: readonly string[] = ['none', 'dequeued'];
 /** The queue words that are no evidence: nothing was asked (`absent`), or asked and not answered (`unmeasured`). */

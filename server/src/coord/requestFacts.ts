@@ -1,7 +1,9 @@
 // A request's facts: its linked runs as the next-step decider reads them, and what the request cost (Overlord spec §5.4 and
 // §5.6; plan `docs/superpowers/plans/2026-11-16-overlord-w2/w2-home-requests.md` Task 2, HQ1, HQ8; F2, F5). Ring L3,
-// context C5 (Coordination). It decides nothing: `./nextStep.ts#nextStepFor` (L1) reads `nextStepInput`, and
-// `./spend.ts#spendOfRuns` (L1) is the one summation.
+// context C5 (Coordination). It decides no next step and sums nothing itself: `./nextStep.ts#nextStepFor` (L1) reads
+// `nextStepInput`, and `./spend.ts#spendOfRuns` (L1) is the one summation. The one rule it applies is the keep rule below,
+// which runs reach the decider. It sits here because the plan's ports put the decider's inputs, "a request's linked runs",
+// in this reader (Task 2's interface), and it reads its open phases from the decider's one list (`OPEN_PHASES`).
 //
 // PORTS THIS FILE DECLARES. Every read goes through `RequestFactsPorts`, and its consumer wires them: the store's
 // `runsForRequest`, `runEvents` and `runsReviewing`, the watcher's pull-request reading, and the spend rows with their live
@@ -19,15 +21,19 @@
 // rows 3 and 4 count it beside the open runs: a closed run with no reading, or with a merged, closed or absent pull request,
 // is history and never holds the request. Spend reads every linked run, as `spendOfRuns` decides which count.
 //
-// A KNOWN LIMIT. The watcher keeps the last reading of every session it has swept and never forgets one when a run closes, so
-// a closed run's reading can be as old as that session's last sweep. A stale `open` reading of a closed run whose pull request
-// has since closed reads as a second open pull request (`several-prs`, which offers nothing) until the watcher reads it again.
+// A KNOWN LIMIT (review 4342, C). The watcher sets a session's reading on each sweep and never forgets one: nothing deletes
+// from its map, and a sweep reads only the registry rows that are listed and have a workspace. So a closed run whose
+// registry row is gone keeps its last reading for the server's lifetime. A stale `open` reading of such a run then counts
+// as open. Beside another open pull request it reads `several-prs`. When it is the request's only open one and its checks
+// read `fail`, it reads `fix-checks`, offered on a pull request that has since merged or closed. The age-out is the wave's
+// that adds this reader's first caller; nothing calls it yet.
+
 import type { PrState, RunKind } from '../../../shared/api.js';
 import { TERMINAL_RUN_STATES } from '../../../shared/api.js';
 import type { LiveSpendRow, PortfolioRun } from '../../../shared/portfolio.js';
 import type { RunSpendRow } from '../../../shared/programmeFacts.js';
 import type { RequestSpend } from '../../../shared/overlordSpend.js';
-import type { NextStepInput, NextStepRun } from './nextStep.js';
+import { OPEN_PHASES, type NextStepInput, type NextStepRun } from './nextStep.js';
 import { spendOfRuns } from './spend.js';
 import type { PrQueue } from '../prstate.js';
 
@@ -63,8 +69,6 @@ export type RequestFactsAnswer =
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const isTerminal = (state: string): boolean => (TERMINAL_RUN_STATES as readonly string[]).includes(state);
-/** The phases of a pull request that is still open, which keep a closed run before the decider. */
-const OPEN_PHASES: readonly string[] = ['open', 'draft'];
 
 /** When the run last moved into `awaiting-review` (null: never), and its latest review run, or `unmeasured` on a failed read. */
 function reviewOf(ports: RequestFactsPorts, runId: number): NextStepRun['review'] {
