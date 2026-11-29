@@ -184,9 +184,11 @@ export function rollupFleet(
 // A project leaves the section the moment one source appears, and comes back when the last one goes.
 //
 // THE HOLDS: a card moving between the list and the section is remounted, so three facts keep a card where the last
-// draw put it, in this order, and it moves on the first draw after the one that held it:
-//   1. the operator's hand is on it: focus is inside it, or a sheet opened from it is open (review 4380 F2, F3; the sheet
-//      and its focus return outlive the move it would have made);
+// draw put it, in this order, and it moves on the first draw after the last of them lets go (a card the hand leaves while
+// it still holds the open session stays until the selection leaves too, review 4384 A1):
+//   1. the operator's hand is on it: focus or a finished press is inside it, or a sheet opened from it is open (review
+//      4380 F2, F3; the sheet and its focus return outlive the move it would have made). The hand changes only once a
+//      press has finished, so no card moves under the pointer (review 4384 P1);
 //   2. it holds the open session and held that same session on the last draw (D-6090: the row read never moves). A card
 //      that holds the open session but did not on the last draw (a first draw, a deep link, a selection that arrived
 //      before its row) is drawn in the list, so the open row is in view (review 4380 F1);
@@ -201,7 +203,7 @@ export interface CardExtras {
 }
 
 /** Whether a card has nothing live to draw (the sources above). Archived rows are not a source. */
-export function quietCard(g: FleetTreeGroup, extras: CardExtras): boolean {
+function quietCard(g: FleetTreeGroup, extras: CardExtras): boolean {
   if (g.sessions.length > 0 || g.rows.length > 0 || g.released.length > 0) return false;
   if (g.abroad.length > 0 || g.elsewhere.length > 0) return false;
   return !(extras.landingLine || extras.adding);
@@ -259,8 +261,14 @@ export function landedAdds(groups: readonly FleetTreeGroup[], awaitingRow: Reado
   return groups.filter((g) => awaitingRow.has(g.project) && (g.sessions.length > 0 || g.released.length > 0)).map((g) => g.project);
 }
 
-/** The section's title: what it holds and how many. */
-export const noSessionsTitle = (n: number): string => `${n} ${n === 1 ? 'project' : 'projects'} with no sessions`;
+/** The section's title: what it holds and how many, never a false number (review 4384 T1). `quiet` counts its cards that
+ *  hold nothing live; `held`, the cards a hold keeps there although something live is on them. */
+export function noSessionsTitle(quiet: number, held = 0): string {
+  const n = (k: number): string => `${k} ${k === 1 ? 'project' : 'projects'}`;
+  if (held === 0) return `${n(quiet)} with no sessions`;
+  if (quiet === 0) return `${n(held)} in use`;
+  return `${n(quiet)} with no sessions, ${held} in use`;
+}
 
 /** The operator's ▾ on a project (rule 4): stored with the current class; a toggle back to the default removes the
  *  entry. A card held open by a question is left alone (rule 5). */

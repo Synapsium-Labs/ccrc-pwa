@@ -105,7 +105,7 @@ async function mount(skin: SkinId, sessions: FleetSession[] = FLEET, mode: 'proj
 
 const list = (): HTMLElement => document.querySelector<HTMLElement>('.fleet-list')!;
 const section = (): HTMLElement | null => list().querySelector<HTMLElement>(':scope > .fleet-no-sessions');
-const toggle = (): HTMLElement => within(section()!).getByRole('button', { name: /with no sessions$/ });
+const toggle = (): HTMLElement => section()!.querySelector<HTMLElement>(':scope > .fleet-no-sessions-toggle')!;
 /** The names of the cards drawn in the list itself, and in the section. */
 const listedNames = (): string[] => [...list().querySelectorAll(':scope > .proj-card .proj-card-name')].map((n) => n.textContent ?? '');
 const sectionNames = (): string[] => [...(section()?.querySelectorAll('.proj-card .proj-card-name') ?? [])].map((n) => n.textContent ?? '');
@@ -182,6 +182,9 @@ describe('Instrument\'s Status view', () => {
 
 describe('the selected row (D-6090) and the view-hold key', () => {
   const noop = (): void => {};
+  /** The rows a case's taps opened, in order. */
+  const opened: string[] = [];
+  const onOpen = (id: string): void => { opened.push(id); };
   /** project-z's one row, archived: the operator was reading it when it was archived. */
   const ARCHIVED = sess('z-one', 'project-z', { archivedAt: Math.floor((NOW - HOUR) / 1000) });
 
@@ -190,12 +193,13 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     selectedId: string | null, sessions: FleetSession[], known: string[] = ['project-a', 'project-z'], extra: ReactNode = null,
   ) => {
     vi.spyOn(api, 'projects').mockResolvedValue({ roots: [], projects: known.map((name) => ({ name, workdir: `/w/${name}` })) });
+    opened.length = 0;
     const store = makeStore();
     act(() => { store.setState({ ...OPEN, sessions }); });
-    const view = renderFleet(<><FleetCards selectedId={selectedId} onOpen={noop} />{extra}</>, store);
+    const view = renderFleet(<><FleetCards selectedId={selectedId} onOpen={onOpen} />{extra}</>, store);
     await vi.waitFor(() => expect(vi.mocked(api.projects)).toHaveBeenCalled());
     await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
-    const redraw = (id: string | null): void => { view.rerender(<><FleetCards selectedId={id} onOpen={noop} />{extra}</>); };
+    const redraw = (id: string | null): void => { view.rerender(<><FleetCards selectedId={id} onOpen={onOpen} />{extra}</>); };
     return { store, view, redraw };
   };
   const flush = async (): Promise<void> => { await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); }); };
@@ -204,8 +208,19 @@ describe('the selected row (D-6090) and the view-hold key', () => {
   /** Focus leaves every card for the page, as a tap on nothing does. */
   const leave = async (): Promise<void> => {
     act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    await settled();
   };
+  const settled = async (): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+  /** A pointer tap with no focus call, as a browser that does not focus on a press sends it: press, release, click. */
+  const tap = async (el: HTMLElement): Promise<void> => {
+    fireEvent.pointerDown(el);
+    fireEvent.pointerUp(el);
+    fireEvent.click(el);
+    await settled();
+  };
+  /** `project`'s card head toggle, wherever the card is drawn. */
+  const headOf = (project: string): HTMLElement => [...document.querySelectorAll('section.proj-card')]
+    .find((c) => c.querySelector('.proj-card-name')?.textContent === project)!.querySelector<HTMLElement>('.proj-card-toggle')!;
 
   it('a card holding the open session stays in the list while it is open, and moves into the section once it is not', async () => {
     const { redraw } = await draw('z-one', [FLEET[0]!, ARCHIVED]);
@@ -238,8 +253,9 @@ describe('the selected row (D-6090) and the view-hold key', () => {
   });
 
   // Review 4380 F2, F3: a card does not move between the list and the section while focus is inside it or a sheet opened
-  // from it is open; it moves on the first draw after.
-  it('a card in the open section that focus is in stays there when its row is opened and a session starts in it, and moves once focus leaves', async () => {
+  // from it is open; it moves on the first draw after the last hold lets go (review 4384 A1: here, focus and then the
+  // selection, which the card also holds once its row is opened).
+  it('a card in the open section that focus is in stays there when its row is opened and a session starts in it, and moves once focus and the selection have both left it', async () => {
     const { store, redraw } = await draw(null, [FLEET[0]!, ARCHIVED]);
     fireEvent.click(toggle());
     act(() => { plusOf('project-z').focus(); });
@@ -249,9 +265,65 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     redraw('z-one');
     expect(sectionNames()).toEqual(['project-z']);
     await leave();
+    redraw('z-one');
+    expect(sectionNames()).toEqual(['project-z']);
     redraw(null);
     expect(listedNames()).toContain('project-z');
     expect(section()).toBeNull();
+  });
+
+  // Review 4384 E2: the press arm alone names the hand (WebKit moves no focus on a press of a button).
+  it('a pointer press on a card\'s control, with no focus moved, puts the hand on that card', async () => {
+    const { store, redraw } = await draw(null, [FLEET[0]!, ARCHIVED]);
+    fireEvent.click(toggle());
+    await tap(headOf('project-z'));
+    expect(document.activeElement).toBe(document.body);
+    act(() => { store.setState({ sessions: [FLEET[0]!, ARCHIVED, sess('z-two', 'project-z')] }); });
+    redraw(null);
+    expect(sectionNames()).toEqual(['project-z']);
+  });
+
+  // Review 4384 P1: a card the hand held moves on the first draw after a tap has landed, never between the press and its
+  // click, so nothing moves under the pointer.
+  const BUSY = { status: 'busy', bucket: 'working', bucketSince: NOW - HOUR } as const;
+  const twoCards = [sess('y-one', 'project-y', BUSY), sess('x-one', 'project-x', BUSY)];
+  const archiveY = [sess('y-one', 'project-y', { archivedAt: Math.floor(NOW / 1000) }), twoCards[1]!];
+
+  it('archive the last row of a listed card from inside it, then tap a row in the card below: the tap opens that row, and the card moves after it', async () => {
+    const { store } = await draw(null, twoCards, ['project-x', 'project-y']);
+    await tap(screen.getByText('y-one'));
+    act(() => { store.setState({ sessions: archiveY }); });
+    expect(listedNames()).toContain('project-y');
+    const row = screen.getByText('x-one');
+    fireEvent.pointerDown(row);
+    // The press is down: nothing has moved under it.
+    expect(listedNames()).toContain('project-y');
+    expect(row.isConnected).toBe(true);
+    fireEvent.pointerUp(row);
+    fireEvent.click(row);
+    expect(opened).toEqual(['y-one', 'x-one']);
+    await settled();
+    expect(listedNames()).not.toContain('project-y');
+    expect(listedNames()).toContain('project-x');
+  });
+
+  it('a touch scroll that starts on another card changes nothing: the held card stays, and the first tap after it lands', async () => {
+    const { store } = await draw(null, twoCards, ['project-x', 'project-y']);
+    await tap(screen.getByText('y-one'));
+    act(() => { store.setState({ sessions: archiveY }); });
+    const row = screen.getByText('x-one');
+    // The browser takes the touch for a scroll and cancels the press.
+    fireEvent.pointerDown(row);
+    fireEvent.pointerCancel(row);
+    await settled();
+    expect(listedNames()).toContain('project-y');
+    fireEvent.pointerDown(row);
+    expect(listedNames()).toContain('project-y');
+    fireEvent.pointerUp(row);
+    fireEvent.click(row);
+    expect(opened).toEqual(['y-one', 'x-one']);
+    await settled();
+    expect(listedNames()).not.toContain('project-y');
   });
 
   it('withdrawing the last landing entry of a listed project with no sessions: the sheet\'s answer and its focus survive', async () => {
@@ -352,7 +424,20 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     redraw(null);
     // The tree's order: the card with a live row ranks first.
     expect(sectionNames().sort()).toEqual(['project-f', 'project-z']);
+    // Review 4384 T1: the held card is named apart, so no number is false.
+    expect(toggle().textContent).toContain('1 project with no sessions, 1 in use');
+  });
+
+  it('the title at zero: the only card in the section is held there with a session running, and the title says so', async () => {
+    const { store, redraw } = await draw(null, [FLEET[0]!, ARCHIVED]);
+    fireEvent.click(toggle());
     expect(toggle().textContent).toContain('1 project with no sessions');
+    act(() => { plusOf('project-z').focus(); });
+    act(() => { store.setState({ sessions: [FLEET[0]!, ARCHIVED, sess('z-two', 'project-z')] }); });
+    redraw(null);
+    expect(sectionNames()).toEqual(['project-z']);
+    expect(toggle().textContent).toContain('1 project in use');
+    expect(toggle().textContent).not.toMatch(/\d+ projects? with no sessions/);
   });
 
   it('the hold key carries the section\'s members and its fold, and a fleet with no such project keeps today\'s key', async () => {

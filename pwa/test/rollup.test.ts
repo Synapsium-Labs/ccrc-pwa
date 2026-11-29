@@ -416,6 +416,9 @@ describe('rollup — the projects with no sessions (wave 206)', () => {
     expect(at([gone], 'z1', drawn('z1', null, ['project-z']))).toEqual([]);
     // Another session was open on the last draw.
     expect(at([gone], 'z1', drawn('a1', 'project-a', ['project-z']))).toEqual([]);
+    // Review 4384 E1: the card sat in the open section holding z1, and the selection moved to z2 in the same card with no
+    // press: the card held the open session last draw, but not this one, so it is drawn in the list.
+    expect(at([gone, live], 'z2', drawn('z1', 'project-z', ['project-z']))).toEqual([]);
     expect(selectionHolder(tree([gone], ['project-z']), 'z1')).toBe('project-z');
     expect(selectionHolder(tree([gone], ['project-z']), 'nobody')).toBeNull();
   });
@@ -452,5 +455,15 @@ describe('rollup — the projects with no sessions (wave 206)', () => {
   it('the title names what the section holds and how many', () => {
     expect(noSessionsTitle(1)).toBe('1 project with no sessions');
     expect(noSessionsTitle(12)).toBe('12 projects with no sessions');
+    expect(noSessionsTitle(2, 0)).toBe('2 projects with no sessions');
+  });
+
+  it('the title never says a false number (review 4384 T1): cards a hold keeps with something live are named apart', () => {
+    // At zero quiet: the only card is held there with something live.
+    expect(noSessionsTitle(0, 1)).toBe('1 project in use');
+    expect(noSessionsTitle(0, 2)).toBe('2 projects in use');
+    // At a mixed count.
+    expect(noSessionsTitle(1, 1)).toBe('1 project with no sessions, 1 in use');
+    expect(noSessionsTitle(3, 2)).toBe('3 projects with no sessions, 2 in use');
   });
 });

@@ -271,7 +271,7 @@ export function FleetCards({ selectedId, onOpen }: {
         <section className="fleet-no-sessions" data-open={noSessionsOpen || undefined}>
           <BareRow className="fleet-no-sessions-toggle" aria-expanded={noSessionsOpen} onClick={onToggleNoSessions}>
             <span className="proj-card-chevron" aria-hidden="true">{noSessionsOpen ? '▾' : '▸'}</span>
-            {noSessionsTitle(split.quiet)}
+            {noSessionsTitle(split.quiet, split.noSessions.length - split.quiet)}
           </BareRow>
           {noSessionsOpen && <div className="fleet-no-sessions-body">{split.noSessions.map(card)}</div>}
         </section>
@@ -284,7 +284,10 @@ export function FleetCards({ selectedId, onOpen }: {
  *  (`noSessionsCard`): focus or a press inside a card of this list names it; focus moving into an open sheet keeps the
  *  card the sheet was opened from; focus or a press anywhere else, with no sheet open, ends it. A card is named by its
  *  head's project name (`ProjectCardHead`'s `.proj-card-name`, the card's project verbatim), so the card's markup is
- *  unchanged. A focus that leaves for nowhere (a blur to the page) is read once the browser has settled where it went. */
+ *  unchanged. A focus that leaves for nowhere (a blur to the page) is read once the browser has settled where it went.
+ *  Review 4384 P1: while a press is down nothing changes the hand; what the press and any focus it moved say is applied
+ *  once its click has landed, so a held card moves on the first draw after the tap, never under the pointer between
+ *  the press and its click. A press the browser cancels (a touch scroll) changes nothing: a scroll is no act on a card. */
 function useCardHand(list: RefObject<HTMLElement | null>): string | null {
   const [hand, setHand] = useState<string | null>(null);
   useEffect(() => {
@@ -293,26 +296,51 @@ function useCardHand(list: RefObject<HTMLElement | null>): string | null {
       if (root === null || !(el instanceof Element) || !root.contains(el)) return null;
       return el.closest('section.proj-card')?.querySelector('.proj-card-name')?.textContent ?? null;
     };
-    const read = (el: EventTarget | null): void => {
+    /** What a read of `el` says: a card, no card (null), or keep the hand (`undefined`: outside every card, a sheet open). */
+    const readOf = (el: EventTarget | null): string | null | undefined => {
       const card = cardOf(el);
-      if (card !== null) setHand(card);
-      else if (document.querySelector('[role="dialog"][data-state="open"]') === null) setHand(null);
+      if (card !== null) return card;
+      return document.querySelector('[role="dialog"][data-state="open"]') === null ? null : undefined;
+    };
+    /** The press that is down: what it, and any focus it moved, say so far. */
+    let press: { next: string | null | undefined } | null = null;
+    const read = (el: EventTarget | null): void => {
+      const next = readOf(el);
+      if (press === null) { if (next !== undefined) setHand(next); }
+      else if (next !== undefined) press.next = next;
     };
     let settle: ReturnType<typeof setTimeout> | undefined;
+    let landed: ReturnType<typeof setTimeout> | undefined;
     const onFocusIn = (e: FocusEvent): void => { read(e.target); };
     const onFocusOut = (): void => {
       clearTimeout(settle);
       settle = setTimeout(() => { read(document.activeElement); }, 0);
     };
-    const onPress = (e: PointerEvent): void => { read(e.target); };
+    const onPress = (e: PointerEvent): void => { clearTimeout(landed); press = { next: readOf(e.target) }; };
+    const onCancel = (): void => { press = null; };
+    // After the click's own handlers have run: the tap has landed where it was aimed.
+    const onClick = (): void => {
+      if (press === null) return;
+      clearTimeout(landed);
+      landed = setTimeout(() => {
+        const next = press?.next;
+        press = null;
+        if (next !== undefined) setHand(next);
+      }, 0);
+    };
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
     document.addEventListener('pointerdown', onPress, true);
+    document.addEventListener('pointercancel', onCancel, true);
+    document.addEventListener('click', onClick, true);
     return () => {
       clearTimeout(settle);
+      clearTimeout(landed);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
       document.removeEventListener('pointerdown', onPress, true);
+      document.removeEventListener('pointercancel', onCancel, true);
+      document.removeEventListener('click', onClick, true);
     };
   }, [list]);
   return hand;
