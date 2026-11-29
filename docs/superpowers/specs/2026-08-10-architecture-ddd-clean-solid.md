@@ -132,8 +132,10 @@ written. That is the whole DDD argument, measured rather than asserted.
    or a project adds), **kit** (the union of the layers and the built-in `ccrc` package, with its digest), **census** (what
    a home's files hold, read-only, names and fingerprints only) and **drift** (how a session's loaded set differs from its
    kit). Layers only add: a deny is a policy applied after the union, never a layer. Allowed dependencies: L0
-   (`shared/kit.ts`, `api.ts`'s types); K's `canonical.ts` and the `Clock`; context 5's `coord/tx.ts`; context 1's registry
-   readers for the account names a census answers. Its reason to be a context is one composer: a launch, the store's doors
+   (`shared/kit.ts`, `fleetRoles.ts`, `slug.ts`, `agent-protocol.ts`'s read-failure words, `api.ts`'s types); K's
+   `refuse.ts`; context 1's account gate (`accounts/gate.ts`, at its routes), `fleetstate.ts` and `sessionReading.ts`'s
+   `rowStanding`; context 2's `ccdargv.ts` for the census verb; context 3's `continuity/launchProfile.ts` (the hook command
+   whose fingerprint is ccrc's own); context 5's `coord/ports.ts` (the ccd runner port) and `coord/tx.ts`. Its reason to be a context is one composer: a launch, the store's doors
    and the drift read all ask the same decider.
 
 Every non-test file under `server/src` and `pwa/src` maps to exactly one of the first nine
