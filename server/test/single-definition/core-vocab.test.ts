@@ -910,6 +910,9 @@ describe('Build 7 nouns', () => {
       // count port's composition (`overlordCeilingWiring.ts`) hands the reader the open store's handle for gate step 10; each
       // names it by `import type`.
       'overlordActsStore.ts', 'overlordCeilingWiring.ts',
+      // The Overlord act journal (W2 act journal A, §7.6): the writer's head row and the signed heads' SQL take the caller's handle,
+      // and the lane and the head read carry the one the composition root gives them; each by `import type`.
+      'overlordActJournal.ts', 'overlordActHeadStore.ts', 'overlordActHeadLane.ts',
       // The coordinator's request doors (Overlord W2 coordinator doors, plan RD1): `requestRoutes.ts` runs each door's reads and
       // its one move in a single `tx(coord.db, …)` through the request record's in-transaction writers (`planRequestMoveInTx`,
       // `applyRequestMoveInTx`, `stampRequestNewsInTx`), as `routes.ts` does for the run doors, so it imports `./db.js` for `tx`

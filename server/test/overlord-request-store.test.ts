@@ -8,8 +8,8 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import { openCoordDb } from '../src/coord/db.js';
 import { tx } from '../src/coord/tx.js';
 import {
-  applyRequestInsertInTx, applyRequestMoveInTx, highestRequestId, isRequestStoreKebab, movesOf, openRequests, planRequestInsertInTx,
-  planRequestMoveInTx, requestById, type RequestInsertInput, type RequestMoveInput,
+  applyRequestInsertInTx, applyRequestMoveInTx, FOLLOW_ON_READS, highestRequestId, isRequestStoreKebab, movesOf, openRequests, parentFactsOf,
+  planRequestInsertInTx, planRequestMoveInTx, requestById, type FollowOnReads, type RequestInsertInput, type RequestMoveInput,
 } from '../src/coord/overlordRequestStore.js';
 import { nextRequestId } from '../src/coord/overlordRequests.js';
 import { REQUEST_ACTOR_SEQUENCE_KIND, REQUEST_BOUNDS, REQUEST_NEXT_MOVE_MS, type RequestActor, type RequestMove } from '../../shared/overlordRequests.js';
@@ -66,15 +66,25 @@ const moveInput = (id: number, move: RequestMove, over: Partial<RequestMoveInput
   return { id, move, actor, actorId: ACTOR_ID[actor], at: AT + 10, expectRevision: null, reason: null, promiseAt: null, set: {}, ...over };
 };
 /** Plan and apply one move in one transaction; a refusal is returned, and nothing was written. */
-const tryMove = (db: DatabaseSync, id: number, move: RequestMove, over: Partial<RequestMoveInput> = {}, actId: number | null = null) => tx(db, () => {
+const tryMove = (db: DatabaseSync, id: number, move: RequestMove, over: Partial<RequestMoveInput> = {}, actId: number | null = null,
+  reads: FollowOnReads = FOLLOW_ON_READS) => tx(db, () => {
   const p = planRequestMoveInTx(db, moveInput(id, move, over));
-  return p.ok ? { ok: true as const, ...applyRequestMoveInTx(db, p.plan, actId) } : p as Refusal;
+  return p.ok ? { ok: true as const, ...applyRequestMoveInTx(db, p.plan, actId, reads) } : p as Refusal;
 });
-const mv = (db: DatabaseSync, id: number, move: RequestMove, over: Partial<RequestMoveInput> = {}, actId: number | null = null) => {
-  const r = tryMove(db, id, move, over, actId);
+const mv = (db: DatabaseSync, id: number, move: RequestMove, over: Partial<RequestMoveInput> = {}, actId: number | null = null,
+  reads: FollowOnReads = FOLLOW_ON_READS) => {
+  const r = tryMove(db, id, move, over, actId, reads);
   if (!r.ok) throw new Error(`${move} refused: ${r.why}`);
   return r;
 };
+/** The move writer alone (done tests B): the follow-on step sees no children, no dependents and no dependency, so it moves
+ *  nothing. Record A's pins of one move's own effect (the guards, the parent's clock) run through it; the step's own moves are
+ *  pinned in `request-follow-on-store.test.ts`. */
+const WRITER_ALONE: FollowOnReads = {
+  childrenOf: () => [], blockedOn: () => [], dependencyTarget: () => ({ kind: 'unreadable' }),
+  parentFacts: (db, p) => { const f = parentFactsOf(db, p); return f === 'unreadable' ? f : { ...f, children: [] }; },
+};
+const mvAlone = (db: DatabaseSync, id: number, move: RequestMove, over: Partial<RequestMoveInput> = {}) => mv(db, id, move, over, null, WRITER_ALONE);
 
 const REASON: Partial<Record<RequestMove, RequestMoveInput['reason']>> = {
   escalate: 'needs-start', drop: 'dropped', take: 'operator-took-it', 'needs-you': 'two-counters',
@@ -450,7 +460,7 @@ describe('planRequestMoveInTx and applyRequestMoveInTx', () => {
     const before = snap(db);
     expect((tryMove(db, id, 're-relay', { set: { owner: 'project-c' } }) as Refusal).why).toBe('has-children');
     expect(snap(db)).toBe(before);
-    mv(db, child, 'drop', { reason: 'dropped', set: CLOSE });
+    mvAlone(db, child, 'drop', { reason: 'dropped', set: CLOSE });
     expect((tryMove(db, id, 're-relay', { set: { owner: 'project-c' } }) as Refusal).why).toBe('has-children');
 
     const fresh = open(db);
@@ -462,7 +472,7 @@ describe('planRequestMoveInTx and applyRequestMoveInTx', () => {
     mv(db, declined, 'decline', { reason: 'impossible' });
     const kid = open(db, { parentRequestId: declined });
     expect((tryMove(db, declined, 'route-elsewhere', { set: { owner: 'project-b' } }) as Refusal).why).toBe('has-children');
-    mv(db, kid, 'close-unowned', { set: CLOSE });
+    mvAlone(db, kid, 'close-unowned', { set: CLOSE });
     expect((tryMove(db, declined, 'route-elsewhere', { set: { owner: 'project-b' } }) as Refusal).why).toBe('has-children');
   });
 
@@ -475,7 +485,7 @@ describe('planRequestMoveInTx and applyRequestMoveInTx', () => {
     expect((tryMove(db, parent, 'close-unowned', { set: CLOSE }) as Refusal).why).toBe('has-open-children');
     expect((tryMove(db, parent, 'escalate', { reason: 'needs-start' }) as Refusal).why).toBe('has-open-children');
     expect(snap(db)).toBe(before);
-    mv(db, child, 'drop', { reason: 'dropped', set: CLOSE });
+    mvAlone(db, child, 'drop', { reason: 'dropped', set: CLOSE });
     expect(mv(db, parent, 'drop', { reason: 'dropped', set: CLOSE }).row.state).toBe('dropped');
   });
 });
@@ -484,8 +494,8 @@ describe('planRequestMoveInTx and applyRequestMoveInTx', () => {
 
 describe('the parent\'s clock when its last open child ends (F2)', () => {
   const ending: [string, string, (db: DatabaseSync, child: number) => void][] = [
-    ['dropped', 'dropped', (db, c) => { mv(db, c, 'drop', { reason: 'dropped', set: CLOSE, at: AT + 500 }); }],
-    ['closed unowned', 'done', (db, c) => { mv(db, c, 'close-unowned', { set: CLOSE, at: AT + 500 }); }],
+    ['dropped', 'dropped', (db, c) => { mvAlone(db, c, 'drop', { reason: 'dropped', set: CLOSE, at: AT + 500 }); }],
+    ['closed unowned', 'done', (db, c) => { mvAlone(db, c, 'close-unowned', { set: CLOSE, at: AT + 500 }); }],
   ];
   for (const [name, childState, end] of ending) {
     it(`a child ${name}, when it is the last open one, stamps the parent's followUpAt an hour on, raises no revision and adds no parent line`, () => {
@@ -510,14 +520,14 @@ describe('the parent\'s clock when its last open child ends (F2)', () => {
     const p1 = open(db);
     const c1 = open(db, { parentRequestId: p1 });
     mv(db, p1, 'start-parent');
-    mv(db, c1, 'close-unowned', { set: CLOSE, at: AT + 700 });
+    mvAlone(db, c1, 'close-unowned', { set: CLOSE, at: AT + 700 });
     expect(requestById(db, p1)).toMatchObject({ state: 'in-progress', followUpAt: AT + 700 + HOUR });
 
     const p2 = open(db);
     const c2 = open(db, { parentRequestId: p2 });
     mv(db, p2, 'start-parent');
     mv(db, p2, 'needs-you', { reason: 'child-ended' });
-    mv(db, c2, 'drop', { reason: 'dropped', set: CLOSE, at: AT + 800 });
+    mvAlone(db, c2, 'drop', { reason: 'dropped', set: CLOSE, at: AT + 800 });
     expect(requestById(db, p2)).toMatchObject({ state: 'needs-you', followUpAt: null });
   });
 
@@ -525,8 +535,8 @@ describe('the parent\'s clock when its last open child ends (F2)', () => {
     const db = openDb();
     const parent = open(db);
     const child = open(db, { parentRequestId: parent });
-    mv(db, child, 'route', { set: { owner: 'project-a' } });
-    mv(db, child, 're-relay', { set: { owner: 'project-b' } });
+    mvAlone(db, child, 'route', { set: { owner: 'project-a' } });
+    mvAlone(db, child, 're-relay', { set: { owner: 'project-b' } });
     expect(requestById(db, parent)).toMatchObject({ followUpAt: null, revision: 0 });
   });
 });

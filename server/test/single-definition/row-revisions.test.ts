@@ -40,7 +40,8 @@ const REVISION_CLASSES: readonly { table: RevisedTable; writer: string; cls: Rev
   { table: 'operator_items', writer: `${LEDGERS}moveItemInTx`, cls: 'raises' },
   { table: 'operator_items', writer: `${LEDGERS}setBlocking`, cls: 'bookkeeping' },
   { table: 'operator_items', writer: REACH, cls: 'bookkeeping' },
-  { table: 'overlord_requests', writer: `${REQUESTS}applyRequestMoveInTx`, cls: 'raises' },
+  // The move writer's row write (done tests B: `applyRequestMoveInTx` calls it, then the follow-on step, whose moves call it too).
+  { table: 'overlord_requests', writer: `${REQUESTS}applyMoveRowInTx`, cls: 'raises' },
   { table: 'overlord_requests', writer: `${REQUESTS}setParentClockInTx`, cls: 'bookkeeping' },
   // Overlord W2, request ids A (RI5): a request's line of news is no move, so it raises no revision (the request record's RQ7).
   { table: 'overlord_requests', writer: `${REQUESTS}stampRequestNewsInTx`, cls: 'bookkeeping' },
@@ -186,8 +187,8 @@ describe('row revisions: every write of asks, operator_items and overlord_reques
       /insertAsk: an INSERT names revision/],
     ['a stale row', () => real().filter((w) => !(w.writer === `${LEDGERS}setBlocking` && w.table === 'operator_items')),
       /stale REVISION_CLASSES row: .*setBlocking on operator_items/],
-    ['a raise missing from the request move writer', () => swap(real(), `${REQUESTS}applyRequestMoveInTx`, 'overlord_requests',
-      (s) => s.replace(/,\s*revision = revision \+ 1/, '')), /applyRequestMoveInTx raises on overlord_requests/],
+    ['a raise missing from the request move writer', () => swap(real(), `${REQUESTS}applyMoveRowInTx`, 'overlord_requests',
+      (s) => s.replace(/,\s*revision = revision \+ 1/, '')), /applyMoveRowInTx raises on overlord_requests/],
     ['a raise in the parent clock stamp', () => swap(real(), `${REQUESTS}setParentClockInTx`, 'overlord_requests',
       (s) => s.replace(' WHERE', ', revision = revision + 1 WHERE')), /setParentClockInTx is bookkeeping on overlord_requests/],
     ['an unclassified UPDATE of overlord_requests', () => [...real(), { table: 'overlord_requests', writer: 'server/src/x.ts#planted',

@@ -4,7 +4,9 @@
 // next body's effect, and the slot always ends on the body on screen.
 //   - `markdown`: a Markdown source shown by the reader frame (or its plain view): its text and whether the frame has reported `ready`.
 //     Print asks the worker for the print tree only once `ready` is true. `images`: the `data:` URLs the frame's own images came to,
-//     under the ref the render gave each, which the print view prints (an image not in it prints its alt text);
+//     under the ref the render gave each, which the print view prints (an image not in it prints its alt text). `figures` (X2 P5.5):
+//     the frame's drawn figures for print (`usePrintFigures.ts`), which Print asks for at its press and the view prints in place of
+//     a figure's source; absent where no frame draws (the plain view, a part of a document in parts);
 //   - `markdown-parts`: a Markdown text read in parts (`MarkdownParts`): each part's text as it mounts, whether the cut is whole, and
 //     `at`, the 0-based part the page shows now (the part a document too long to print whole prints, `printPlan.ts`);
 //   - `text`: a text leaf, whole (one part) or in parts (`SourceParts`), with the file's name and `at`, the part on screen;
@@ -15,9 +17,13 @@
 //
 // Ring L4 (a hook and a context).
 import { createContext, createElement, useContext, useEffect, type ReactNode } from 'react';
+import type { PrintFiguresState } from './usePrintFigures';
 
 export type PrintSource =
-  | { readonly kind: 'markdown'; readonly text: string; readonly ready: boolean; readonly images?: Readonly<Record<string, string>> }
+  | {
+    readonly kind: 'markdown'; readonly text: string; readonly ready: boolean; readonly images?: Readonly<Record<string, string>>;
+    readonly figures?: PrintFiguresState;
+  }
   | { readonly kind: 'markdown-parts'; readonly parts: readonly string[]; readonly complete: boolean; readonly at: number }
   | { readonly kind: 'text'; readonly parts: readonly string[]; readonly name: string; readonly at: number }
   | { readonly kind: 'image'; readonly src: string; readonly name: string }

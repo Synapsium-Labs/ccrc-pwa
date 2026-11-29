@@ -203,3 +203,48 @@ describe('scan/symbols.ts parsedFile never reads a transient `__` mutant (D-8140
     expect(parsedFile(real).calls.map((c) => c.callee)).toEqual(['markLeaseCarrier']);
   });
 });
+
+// Wave 5p (#3775): a census calls `sqlStatementsInFile` for every source file once per case, and each call parsed the
+// file again. The statements of one parsed text are derived once and served from the scan's cache; a file whose text
+// changes is a new parse, so it is scanned again.
+describe('scan/symbols.ts derives one text\'s SQL statements once (wave 5p)', () => {
+  const original = [
+    'export function f(db: { prepare(s: string): unknown }): void {',
+    "  db.prepare('UPDATE runs SET state = ? WHERE id = ?');",
+    '}',
+    '',
+  ].join('\n');
+  const rewritten = [
+    'export function f(db: { prepare(s: string): unknown }): void {',
+    '  const unused = 1;',
+    "  db.prepare('DELETE FROM mail WHERE id = ?');",
+    '}',
+    '',
+  ].join('\n');
+
+  it('a second read of an unchanged file returns the same statement objects', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'scan-symbols-'));
+    try {
+      const file = path.join(dir, 'once.ts');
+      writeFileSync(file, original);
+      const a = sqlStatementsInFile(file);
+      const b = sqlStatementsInFile(file);
+      expect(a).toHaveLength(1);
+      expect(b).not.toBe(a); // a new array each call
+      expect(b[0]).toBe(a[0]); // the same statement object: derived once
+      const sym = symbolOf(file, 'f');
+      expect(sqlStatementsIn(sym)[0]).toBe(a[0]); // the span read is served from the same list
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('a file rewritten between two reads is scanned again', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'scan-symbols-'));
+    try {
+      const file = path.join(dir, 'rewritten.ts');
+      writeFileSync(file, original);
+      expect(sqlStatementsInFile(file).map((q) => `${q.verb} ${q.table}`)).toEqual(['UPDATE runs']);
+      writeFileSync(file, rewritten);
+      expect(sqlStatementsInFile(file).map((q) => `${q.verb} ${q.table}`)).toEqual(['DELETE mail']);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});

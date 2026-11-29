@@ -23,6 +23,7 @@ import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { ghContainedEnv } from './ccdWsHelpers.js';
+import { itLinuxOnly } from './platformFixtures.js';
 import {
   TESTBOX_BOX_KEYS, TESTBOX_FLEET_EDITABLE, TESTBOX_PAIRED_BOX_KEYS, TESTBOX_RUN_SHAPING, parityArmable, parityCurrentOf, readTestboxAdminStatus,
 } from '../../shared/testbox-admin.js';
@@ -45,8 +46,20 @@ const SHA = 'a1'.repeat(32);
 const BOXENV = '/etc/ccrc-testbox/ccrc.env';
 /** A regular expression matching `s` literally (every metacharacter, the backslash too, escaped). */
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// The verb answers unsupported-os off Linux, so SRC passes its gate with CCD_OS=linux and hands the platform helpers the acts
+// call back to this host's own arm (REAL_OS). A helper missing here runs its Linux arm on a Mac: `_plat_size` was, so every
+// build copy read no size there and refused build-copy-failed (issue #3607); the census case below holds the list.
 const SRC = '. "$1" || exit 90; shift; REAL_OS=$CCD_OS; CCD_OS=linux; '
-  + 'for f in _plat_mode _plat_sha256; do eval "$(declare -f $f | sed "1s/^$f/${f}_real/")"; eval "$f() { local CCD_OS=\\$REAL_OS; ${f}_real \\"\\$@\\"; }"; done; ';
+  + 'for f in _plat_mode _plat_size _plat_sha256; do eval "$(declare -f $f | sed "1s/^$f/${f}_real/")"; eval "$f() { local CCD_OS=\\$REAL_OS; ${f}_real \\"\\$@\\"; }"; done; ';
+
+describe('the fixture\'s platform layer (issue #3607)', () => {
+  it('SRC hands every platform helper the build copy calls to this host\'s own arm', () => {
+    const called = [...new Set(readFileSync(join(REPO, 'ccd', 'testbox-build-copy'), 'utf8').match(/\b_plat_[a-z0-9_]+/g) ?? [])];
+    expect(called, 'CONTROL: the build copy calls a platform helper').toContain('_plat_size');
+    const wrapped = /for f in ([^;]+); do/.exec(SRC)?.[1].split(' ') ?? [];
+    for (const f of called) expect(wrapped, f).toContain(f);
+  });
+});
 const b64url = (s: string): string => Buffer.from(s).toString('base64url');
 const ROW = {
   name: 'project-a', fetchUrl: 'https://testbox.invalid/project-a.git', mirrorPath: '/srv/mirror/project-a.git',
@@ -1550,7 +1563,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK || !HAS_NODE)('ccrc testbox-admin buil
       expect(readdirSync(b.tmp)).toEqual([]);
     };
 
-    it('installs the bytes read only at the build\'s name, prints installed, and leaves no stage and no temporary file', () => {
+    itLinuxOnly('test-box')('installs the bytes read only at the build\'s name, prints installed, and leaves no stage and no temporary file', () => {
       const b = box();
       const r = runCopy(b);
       expect(r.rc, r.err).toBe(0);
@@ -1565,7 +1578,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK || !HAS_NODE)('ccrc testbox-admin buil
     // What a pass comes to after the capture desk reads a build as absent (capture runner PR 3b): a build that holds a second
     // name (a hard link of another version) is replaced by a file of its own, one stream, and the other version keeps its
     // bytes; a link at the build's name is replaced by the build itself, its target untouched (the link cases below).
-    it('a build that holds a second name is replaced by a file of its own, and the other name keeps its bytes', () => {
+    itLinuxOnly('test-box')('a build that holds a second name is replaced by a file of its own, and the other name keeps its bytes', () => {
       const b = box();
       mkdirSync(builds(b));
       const other = join(builds(b), '2.1.99');
@@ -1579,7 +1592,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK || !HAS_NODE)('ccrc testbox-admin buil
       expect(shimLog(b).filter((l) => l === 'cat 0')).toHaveLength(1);
     });
 
-    it('a build already there is replaced by the new bytes', () => {
+    itLinuxOnly('test-box')('a build already there is replaced by the new bytes', () => {
       const b = box();
       mkdirSync(builds(b));
       writeFileSync(join(builds(b), V), 'OLDER\n', { mode: 0o555 });
@@ -1588,7 +1601,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK || !HAS_NODE)('ccrc testbox-admin buil
     });
 
     // P1: every write under the box root is the owner of captures' own act, through the drop, and root changes no owner.
-    it('P1: hands over through setpriv as the owner of results, groups cleared, no inheritable capability, a reset environment', () => {
+    itLinuxOnly('test-box')('P1: hands over through setpriv as the owner of results, groups cleared, no inheritable capability, a reset environment', () => {
       const b = box();
       expect(runCopy(b).rc).toBe(0);
       const st = statSync(join(b.root, 'results'));
@@ -1605,7 +1618,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK || !HAS_NODE)('ccrc testbox-admin buil
       for (const l of underRoot) expect(l, l).toMatch(/^\w+ 1 /);
     });
 
-    it('P1: the writer is started holding neither of the copy\'s two reads, and works in the box root', () => {
+    itLinuxOnly('test-box')('P1: the writer is started holding neither of the copy\'s two reads, and works in the box root', () => {
       const b = box();
       expect(runCopy(b).rc).toBe(0);
       const log = shimLog(b);
@@ -1619,7 +1632,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK || !HAS_NODE)('ccrc testbox-admin buil
 
     // P2: the stage is root's alone (mode 0700, in a parent that is root's or sticky, outside the box root), and is gone
     // before the hash and the hand-over.
-    it('P2: stages in a 0700 directory of root\'s temporary folder, already removed when the bytes are hashed and handed over', () => {
+    itLinuxOnly('test-box')('P2: stages in a 0700 directory of root\'s temporary folder, already removed when the bytes are hashed and handed over', () => {
       const b = box();
       expect(runCopy(b).rc).toBe(0);
       const log = shimLog(b);
@@ -1628,7 +1641,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK || !HAS_NODE)('ccrc testbox-admin buil
       expect(log).toContain('stages-at-handover 0');
     });
 
-    it('P2: a stage parent that is root\'s but not sticky is accepted', () => {
+    itLinuxOnly('test-box')('P2: a stage parent that is root\'s but not sticky is accepted', () => {
       const b = box();
       chmodSync(b.tmp, 0o755);
       const r = runCopy(b, { env: { TB_LS_TMP: 'drwxr-xr-x 2 0 0 4096 Jan  1 00:00 x' } });
@@ -1775,7 +1788,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK || !HAS_NODE)('ccrc testbox-admin buil
       expect(handedOver(b)).toEqual([]);
     });
 
-    it('P3: a link planted at the staged file before its path is removed is not followed: the build\'s own bytes are installed', () => {
+    itLinuxOnly('test-box')('P3: a link planted at the staged file before its path is removed is not followed: the build\'s own bytes are installed', () => {
       const b = box();
       const r = runCopy(b, { env: { TB_PLANT: '1' } });
       expect(shimLog(b)).toContain('planted');
@@ -1831,7 +1844,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK || !HAS_NODE)('ccrc testbox-admin buil
 
     // The backfill (programme call 868): an absent captures is made by root, before the stream, only directly inside a box root
     // just proved root's, with the installer's mode and the owner of results; then the copy goes on as usual.
-    it('backfill: captures absent under a root-owned box root is made 0750, owned as results is, and the copy succeeds', () => {
+    itLinuxOnly('test-box')('backfill: captures absent under a root-owned box root is made 0750, owned as results is, and the copy succeeds', () => {
       const b = box();
       rmSync(join(b.root, 'captures'), { recursive: true });
       const r = runCopy(b);
@@ -1948,7 +1961,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK || !HAS_NODE)('ccrc testbox-admin buil
       expect([st.isFile(), st.nlink, st.mode & 0o777, readFileSync(f, 'utf8')]).toEqual([true, 1, 0o555, BYTES]);
       expect(readdirSync(builds(b)).filter((n) => n.startsWith('.copy.'))).toEqual([]);
     };
-    it.each(LINKS)('heal: %s at the build\'s name is replaced by the build in one stream, its target untouched, and the copy says so', (_n, arrange) => {
+    itLinuxOnly('test-box').each(LINKS)('heal: %s at the build\'s name is replaced by the build in one stream, its target untouched, and the copy says so', (_n, arrange) => {
       const b = box();
       const { was } = arrange(b);
       const before = was();
@@ -1960,7 +1973,7 @@ describe.skipIf(!HAS_KEYGEN || !HAS_FLOCK || !HAS_NODE)('ccrc testbox-admin buil
       expect(shimLog(b).filter((l) => l === 'cat 0')).toHaveLength(1);
       expect(checked(b)).toHaveLength(1);
     });
-    it.each(LINKS)('heal: %s appearing after the check is replaced by the writer when it writes, its target untouched', (_n, arrange) => {
+    itLinuxOnly('test-box').each(LINKS)('heal: %s appearing after the check is replaced by the writer when it writes, its target untouched', (_n, arrange) => {
       const b = box();
       const { was } = arrange(b);
       const before = was();
