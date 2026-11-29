@@ -2356,6 +2356,9 @@ _check_cert() {
 # table never runs without ccrc loaded first — sourced-by-ccrc is already its
 # standing premise (`_box_env_value`, and every check's own loaded-guard).
 
+# A host of CCRC_DDNS_DOMAIN as `name` prints it (X5-FU2 item 2): one with a credential's shape is named by its key only, in
+# the artifacts arm's words (`_art_hidden`, `_ART_HIDDEN`, ccrc). Fails closed: a host is shown only on `_art_hidden`'s rc 1.
+_dr_host_shown() { local r=0; _art_hidden "$1" || r=$?; if [ "$r" -eq 1 ]; then printf '%s' "$1"; else printf 'a host of CCRC_DDNS_DOMAIN %s' "${_ART_HIDDEN-}"; fi; }
 _check_name() {
   if [ -z "${CCRC_EXPOSURE_FILE:-}" ] || [ -z "${CCRC_DDNS_UNIT:-}" ] || ! declare -F _box_env_value >/dev/null 2>&1; then
     _dr_fail name "ccrc's own exposure constants are not loaded, so whether this box's name resolves was never asked" \
@@ -2385,16 +2388,19 @@ _check_name() {
       "re-run: ccrc expose duckdns — it rewrites the file with the whole duckdns set"
     return 1
   fi
+  # CCRC_DDNS_DOMAIN may be `<console host>,<artifact host>,<content host>`: every host must resolve, the
+  # first (the console's) is the one compared with this box's addresses below. Every host is printed through
+  # `_dr_host_shown`, field by field with every empty field kept (a trailing one too), so an ordinary list reads exactly
+  # as written; never by replacing a host's text in the value, which a host inside another would leave half shown.
+  local -a hosts=()
+  local out="" rc o h more="" shown="" rest="$domain"
+  IFS=, read -ra hosts <<< "$domain"
+  while :; do shown+="$(_dr_host_shown "${rest%%,*}")"; [[ $rest == *,* ]] || break; shown+=,; rest="${rest#*,}"; done
   if ! command -v getent >/dev/null 2>&1; then
-    _dr_warn name "getent is not on PATH, so whether $domain resolves was never measured" \
-      "install it (glibc's libc-bin ships it) — until then check from any box: getent hosts $domain"
+    _dr_warn name "getent is not on PATH, so whether $shown resolves was never measured" \
+      "install it (glibc's libc-bin ships it) — until then check from any box: getent hosts $shown"
     return 2
   fi
-  # CCRC_DDNS_DOMAIN may be `<console host>,<artifact host>,<content host>`: every host must resolve, the
-  # first (the console's) is the one compared with this box's addresses below.
-  local -a hosts=()
-  local out="" rc o h more=""
-  IFS=, read -ra hosts <<< "$domain"
   for h in "${hosts[@]}"; do
     [ -n "$h" ] || continue   # a hand-edited `a,,b` names no third host
     o="$(getent hosts "$h" 2>/dev/null)"; rc=$?
@@ -2408,11 +2414,11 @@ _check_name() {
       else
         _upd_hint="check the updater: systemctl --user status $CCRC_DDNS_UNIT.timer (and journalctl --user -u $CCRC_DDNS_UNIT.service -n 20)"
       fi
-      _dr_fail name "$h does not resolve — the duckdns update has not landed (a record created moments ago, or a timer that never fired)" \
+      _dr_fail name "$(_dr_host_shown "$h") does not resolve — the duckdns update has not landed (a record created moments ago, or a timer that never fired)" \
         "$_upd_hint; a fresh record can also just need a minute"
       return 1
     fi
-    if [ -z "$out" ]; then out="$o" domain="$h"; else more+="${more:+, }$h"; fi
+    if [ -z "$out" ]; then out="$o" domain="$(_dr_host_shown "$h")"; else more+="${more:+, }$(_dr_host_shown "$h")"; fi
   done
   [ -z "$more" ] || more=" (and $more resolve)"
   # First field of every answer line is an address the name resolves to.
