@@ -18,6 +18,7 @@ import type { WitnessVerdict } from '../src/coord/overlordGate.js';
 import type { DesignationRead } from '../../shared/overlord-designation.js';
 import { ACT_COUNTER_HEADER, ACT_GENERATION_HEADER, ACT_KEY_HEADER, WITNESS_KEY_HEADER } from '../../shared/continuity-door.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
+import { GATE_WORD_LIST } from './sim/overlordInboxSets.js';
 
 const NOW = 1_800_000_000_000;
 const BODY = 'lane-a-overlord';
@@ -410,8 +411,14 @@ describe('the runner holds no gate word', () => {
   it('overlordGateRun.ts, comments stripped, spells none of the gate words as a string literal', () => {
     const src = readFileSync(path.join(import.meta.dirname, '..', 'src', 'coord', 'overlordGateRun.ts'), 'utf8');
     const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-    const words = ['not-the-overlord', 'stale-designation', 'stale-generation', 'card-unread', 'unwitnessed', 'renewing', 'overlord-off',
-      'rung-below', 'launch-profile-unmet', 'authority-rolled-back', 'capability-missing'];
+    // The gate's own words, derived from the one exhaustive record (`GATE_WORD_LIST`, a `Record<GateWord, true>`), so a word the
+    // gate gains is scanned here without an edit. Two are spelled by the runner as other things and are left out by name:
+    // `unmeasured` is also every read port's fact kind (and step 1's own refusal word), and `registry-unmeasurable` is the
+    // identity port's error word.
+    const SPELLED_AS_FACTS = ['unmeasured', 'registry-unmeasurable'];
+    expect(SPELLED_AS_FACTS.filter((w) => !(GATE_WORD_LIST as readonly string[]).includes(w))).toEqual([]);
+    const words = GATE_WORD_LIST.filter((w) => !SPELLED_AS_FACTS.includes(w));
+    expect(words.length).toBe(GATE_WORD_LIST.length - SPELLED_AS_FACTS.length);
     const spelled = words.filter((w) => new RegExp(`['"\`]${w}['"\`]`).test(code));
     expect(spelled).toEqual([]);
     // Control: the scan sees a literal when one is there.

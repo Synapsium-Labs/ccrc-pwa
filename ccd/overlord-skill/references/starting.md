@@ -98,4 +98,4 @@ connected, so do not retry: leave the candidate for the operator and tell them i
 | `class-unstated` | State the classes you see, then answer again (clause 17). |
 | `identity-too-weak` | Bring the act to the operator. |
 | `server-not-isolated` | The server shares a user with fleet sessions. Bring the act to the operator. |
-| `unwitnessed` | The hook saw no matching call. Retry on the next turn. |
+| `unwitnessed` | The hook saw no matching call. Retry on the next turn. When the detail ends `retried`, the hook did see this call: its first send may have been applied and its answer lost. Read what the act would have changed before you act again, and never redo the act blind. |

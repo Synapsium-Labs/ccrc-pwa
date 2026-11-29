@@ -343,6 +343,26 @@ describe('the retried witness, with the real witness store (plan question 4; kno
     expect(json(await post(r, 'acknowledge', headers(gen, key, 4, K2)))).toMatchObject({ error: 'unwitnessed', detail: 'no matching hook report: used' });
     expect(unwitnessedCountedSince(s.db, BODY, 0)).toEqual({ ok: true, value: 2 });
   });
+  // Departure `witness-gets-the-key-at-every-fenced-write`: a no-act door (a timer write) looks no key up, but its witness is
+  // still handed the call's well-formed key. Review 4336's mutant (the key handed to the witness at act doors only) reds here.
+  it('at timer-set, a no-act door, a retry under the same key also reads retried, its first not counted, with the key on both checks', async () => {
+    const { gen, key, startAt } = fresh();
+    let n = 0;
+    const ports = witnessPorts({ coord: s, fleetState: () => ({ ccdVerbs: [DOOR_WITNESS_CAP] }), journal: NO_LADDER_AUTHORITY,
+      clock: { wall: () => NOW + 900 }, entropy: { hex: () => { n += 1; return String(n).padStart(32, '0'); } }, push: () => {} });
+    const r = await rig(ports);
+    const wk = 'w'.repeat(64);
+    if (!insertHookReport(s.db, BODY, { kind: 'witness', key: wk, tool: 'mcp__door__timer_set', agentId: null, at: startAt }, startAt).ok) throw new Error('witness');
+    expect(json(await post(r, 'timer-set', headers(gen, key, 1, K1)))).toEqual({ ok: true, gate: 'pass' });
+    const retry = await post(r, 'timer-set', headers(gen, key, 2, K1));
+    expect(retry.statusCode).toBe(409);
+    expect(json(retry)).toMatchObject({ ok: false, error: 'unwitnessed', step: '7a', detail: 'no matching hook report: retried' });
+    expect(retry.body).not.toContain(K1);
+    expect(unwitnessedCountedSince(s.db, BODY, 0)).toEqual({ ok: true, value: 0 });
+    expect(r.lookups()).toBe(0);   // the lookup itself still ignores the key at a no-act door
+    const stored = s.db.prepare('SELECT outcome, opKey FROM continuity_witness_checks ORDER BY id').all() as { outcome: string; opKey: string | null }[];
+    expect(stored.map((c) => [c.outcome, c.opKey])).toEqual([['used', K1], ['unwitnessed', K1]]);
+  });
 });
 // Every act door's handler stops on a replay as on a refusal: `overlord-gate-census.test.ts` owns that check (the stop form), over
 // the doors the derived rule names.

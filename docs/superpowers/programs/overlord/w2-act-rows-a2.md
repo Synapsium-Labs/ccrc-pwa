@@ -124,9 +124,10 @@ re-derived on the twice-merged tree.
 | Shell lint findings of `ccd/ccrc-api` (`-S warning`, the ratchet's arguments), baseline 0 | 0 | 0 |
 | Mutation floors (`mutation-floors.json`, packet, yes) | 461 keys at `ec0c856580`; 471 at `4566d9819c` (the relay sets) | 466 before the merge; 476 on the merged tree, all five new at 1; no floor lowered |
 | Coordination database migrations | 138 at `ec0c856580`; 139 at `a67a0f3ab7` | 140 |
-| Spec Table 11.6 rows | 98 | 100 |
-| The refusal table's W2 group | 12 words | 14 |
-| Growth: `schema.ts` +17 lines (3 of code), `server.ts` +3 −1 (2 of code), `store.ts` and `shared/api.ts` 0 | | `growth-check.test.ts` green |
+| Spec Table 11.6 rows (new: `op-key-reused` and `act-key-taken`; `bad-request` existed already and gains no row) | 98 | 100 |
+| The refusal table's W2 group (the same two words) | 12 words | 14 |
+| The gate's words (`GateWord`: `op-key-reused` and `bad-request` join it) | 15 | 17 |
+| Growth against the merge base `a67a0f3ab7`: `schema.ts` +18 −0 (3 of code), `server.ts` +3 −1 (2 of code), `store.ts` and `shared/api.ts` 0 | | `growth-check.test.ts` green |
 
 ## 8. Mutation rows
 
@@ -146,6 +147,10 @@ a replay spending the witness (the row 4 case reads the witness port's calls and
 `opGenerationId`); a key reused across calls, a retry on a refusal, and the variable left in another child's environment (the door
 process suite, each by an edit reverted at once); a retried witness counted the first time (W16, R1, and the latch case).
 
+Review 4336's mutant, **the key handed to the witness at act doors only** (`presentedOpKey` set only where `opKeyLooked(door)`),
+survived the first round's suites; fix round 1 kills it through the op key suite's case "at timer-set, a no-act door, a retry
+under the same key also reads retried": under the mutant the retry reads `used` and is counted, and its check stores no key.
+
 ## 9. Departures, by slug
 
 - **`retried-witness-arises-after-the-spend`**: §4.
@@ -154,7 +159,13 @@ process suite, each by an edit reverted at once); a retried witness counted the 
 - **`no-act-by-the-catalogues-verb-class`**: the plan's "the reads read `no-act`" is the derived rule of §3.
 - **`witness-gets-the-key-at-every-fenced-write`**: the witness port is handed the call's well-formed key at every fenced write,
   a no-act door's included (the timer doors), so a transport retry of a timer write reads `retried` too and is not counted the
-  first time; the lookup itself still ignores the key there.
+  first time; the lookup itself still ignores the key there. Pinned since fix round 1 by the keyed `timer-set` case (§8).
+- **`first-retry-keyed-on-the-op-key`**: plan question 4 (F17) says a retry is "not counted the first time" of its witness; the
+  build leaves out the first `retried` check of each **operation key** (`uncountedRetries`). The two agree on every sequence the
+  door process makes, because it sends one witness key per operation key, for the first send and its one retry. The operation key
+  is chosen because an `unwitnessed` check row carries no witness id, so the key is the only identity that row has; and the
+  difference falls the safe way: a client that presents one spent witness under fresh operation keys reads `used` on each, and
+  every one is counted.
 - **`gate-facts-op-key-optional`**: `GateFacts.opKey` is optional (absent reads `no-act`) where the plan makes it required, so no
   existing caller or test literal changed.
 - **`replay-before-steps-8-to-10`**: a replay returns at step 7k, before the card, the generation state and the rung and ceiling
@@ -167,14 +178,26 @@ process suite, each by an edit reverted at once); a retried witness counted the 
 
 1. **In W2 a door-process retry of a write that passed and lost its answer is refused** (the coordinator's point 1). No door writes
    an act row, so the retry's lookup reads `none` and it meets the witness the first send spent: the caller sees `409 unwitnessed`
-   with the detail `no matching hook report: retried`, though the first try succeeded. Nothing is done twice, and the first such
-   refusal is not counted toward the unwitnessed latch. The doors: every write door the door process sends with a key and retries,
-   `notes-write`, `handover`, `probe-answer`, `link-team`, `acknowledge`, `timer-set` and `timer-cancel`. The replay that would
-   answer it arrives when the doors write act rows. Its case: `overlord-op-key.test.ts`, "the retried witness, with the real
-   witness store".
+   with the detail `no matching hook report: retried`, though the first try may have succeeded. The transport retry itself does
+   nothing twice, and the first such refusal is not counted toward the unwitnessed latch. The doors: every write door the door
+   process sends with a key and retries, `notes-write`, `handover`, `probe-answer`, `link-team`, `acknowledge`, `timer-set` and
+   `timer-cancel`. The replay that would answer it arrives when the doors write act rows. Its cases: `overlord-op-key.test.ts`,
+   "the retried witness, with the real witness store", at `acknowledge` and at `timer-set`.
+
+   **What can be done twice** (review 4336, A1): an Overlord that meets this refusal and makes the act again as a new call carries
+   a new key and a new witness, so that call passes. At `timer-set` it makes a second timer (the door does not dedupe), and at a
+   `notes-write` of a new note it writes a second note; the other doors are idempotent on a repeat or refuse it, as the review's
+   refuters traced. So the skill's refusal row and spec Table 11.6's `unwitnessed` row give `retried` its own sentence: the first
+   send may have been applied and its answer lost, so read what the act would have changed before acting again, and never redo it
+   blind.
 2. **The whole test project's type check** is killed by the test slice's memory cap on this box (exit 137), as part one measured;
-   it was run narrowed to the 81 test files that import any changed module, clean, and the server's own type check ran whole,
-   clean. The agent's and the console's type checks are left to the pull request's run (no installed dependencies here); neither
+   it was run narrowed to 81 test files, clean, and the server's own type check ran whole, clean. The 81 were counted by a text
+   search of `server/test` (less `test/types/`) for an import specifier naming one of nine changed source modules
+   (`overlordGate`, `overlordGateRun`, `hookReports`, `hookReportStore`, `witnessPorts`, `shared/refusal`, `continuity-door`,
+   `overlordActsStore`, `overlordCeilingWiring`). That set is narrower than every test that imports a changed module: it left out
+   the new module, the changed test helpers (the sim sets) and their importers; review 4336 counted 372 test files importing a
+   changed file directly. The pull request's whole test type check (`typecheck-tests`) is the measure that covers them, green on
+   both pushes. The agent's and the console's type checks are left to the pull request's run (no installed dependencies here); neither
    keeps an exhaustive map over the refusal words (the console's one map is `Partial`).
 3. **The shell lint ratchet suite** is killed on the test box (exit 143) both times it ran; its one input this change moves,
    `ccd/ccrc-api`, was measured directly with the ratchet's own arguments: 0 findings before and after.
@@ -182,6 +205,15 @@ process suite, each by an edit reverted at once); a retried witness counted the 
    in the test box's checkout (an environment gap; this change touches neither).
 5. **A call outside the canonical encoder's domain** (an unsafe integer, a lone surrogate in its body) with a well-formed key reads
    as an unmeasured lookup (502): its hash cannot be made, and a call with no key is untouched by this.
+6. **A lost refusal at step 7a counts twice** (review 4336, M1). A write whose first send was refused `unwitnessed` at step 7a (the
+   hook late, reason `none`) and whose refusal answer was lost is retried by the door process with the same keys; the retry is
+   refused at 7a again, and both refusals count toward the unwitnessed latch (three trip it), because only `retried` checks are left
+   out of the count and the key stored on every unwitnessed check is read by nothing else. No exemption is built (the coordinator's
+   ruling): the arm is held to the sequences past the spend, as plan question 4 limits it.
+7. **A read sent as a POST would carry a key** (review 4336, M6). The client sends the key on any request that is not a GET, and a
+   few reads are POSTs (the history read, so its search words ride the body). That is harmless: the door process mints a key for
+   its write (`operate`) rows only and drops the variable from every other child, and a no-act door ignores any key it is sent.
+   The client's comment now says so.
 
 ## 11. Process
 
@@ -193,7 +225,15 @@ process suite, each by an edit reverted at once); a retried witness counted the 
   Read tool instead), and a `diff` of relative paths after a `cd` (redone with absolute paths).
 - The first fast run (at `6eef0a5814`) was red on two pinned lists of the gate's words that this change had not re-derived: the
   Overlord skill's starting reference had no `op-key-reused` row in its refusal table, which a check holds to the spec's gate
-  order, and the inbox deciders' count of the gate's words still read fifteen (now seventeen). Neither test imports a module this
-  change touched (one reads the spec as text, the other counts the word list), so neither was in the file-by-file set. Both are
-  fixed in the second push, on the coordinator's go; a sweep of the server tests and the skill references for the gate's word list
-  and step 7k found no other such list.
+  order, and the inbox deciders' count of the gate's words still read fifteen (now seventeen). Neither was in the file-by-file
+  set: the skill check reads the spec as text and imports no changed module, and the inbox deciders import the gate's word list
+  from a sim set this change did edit (`overlordInboxSets.ts`), an importer of a changed test helper that the set did not follow
+  (review 4336, M8). Both are fixed in the second push, on the coordinator's go. The sweep of the server tests and the skill
+  references for the gate's word list and step 7k said "no other such list"; that was wrong (review 4336, M7): the gate run
+  suite's scan that the runner spells no gate word as a literal kept a hand list of 11 of the 17 words. Fix round 1 derives it from
+  `GATE_WORD_LIST`, less two words the runner spells as other things (`unmeasured`, every read port's fact kind, and
+  `registry-unmeasurable`, the identity port's error word), each named.
+- Fix round 1 (review 4336): the `retried` sentence in the skill's `unwitnessed` row and in spec Table 11.6 (A1); the keyed
+  `timer-set` case (R1); known limits 1, 6 and 7; the departure `first-retry-keyed-on-the-op-key`; the client's comment; and the
+  counts above. The spec row and the client's comment are in files another piece holds: they went to their holder as one exact
+  packet of two diffs, answered yes, and were applied byte for byte.
