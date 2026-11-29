@@ -36,7 +36,7 @@ import { mkTmp } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { golden } from './authGolden.js';
 import { ccrcContainedEnv } from './ccrcContainment.js';
-import { itLinux, itDarwin } from './platformFixtures.js';
+import { itLinux, itDarwin, IS_DARWIN } from './platformFixtures.js';
 import { plantAuthHelper, plantAuthModule, type FixtureParams } from './authFixtures.js';
 import { readAuthSecret, verifyPassphrase, DEFAULT_PARAMS, INITIAL_GENERATION } from '../src/auth/secret.js';
 
@@ -111,11 +111,11 @@ function runHelper(home: string, args: string[], stdin = ''): Result {
  * hash is ~100ms of scrypt and the prompts are the only synchronisation that
  * cannot go stale.
  */
-function runPasswdTty(home: string, entries: string[], args: string[] = []): Promise<Result> {
+function runPasswdTty(home: string, entries: string[], args: string[] = [], extra: NodeJS.ProcessEnv = {}): Promise<Result> {
   return new Promise((resolve) => {
     const p = pty.spawn(BASH, [ccrcIn(home), 'passwd', ...args], {
       name: 'xterm-color', cols: 200, rows: 40, cwd: home,
-      env: env(home) as Record<string, string>,
+      env: { ...env(home), ...extra } as Record<string, string>,
     });
     let out = '';
     let sent = 0;
@@ -862,13 +862,17 @@ describe('ccrc passwd', () => {
   });
 
   // Wave 207 (review 4386 A1): a ccrc.env that is there and is not a readable regular file prints the third answer,
-  // never the default. Linux rows: on a Mac the outer read refuses such a file first (it cannot be held to plain lines).
-  itLinux.each([
-    ['unreadable (mode 000)', (f: string): void => { writeFileSync(f, 'CCRC_AUTH_SECRET_PATH=/abs/gate.scrypt\n'); chmodSync(f, 0o000); }],
+  // never the default. Both platforms (fix round 1, F2): a Mac's shell reader does not refuse such a file either (it reads
+  // it as unreadable and goes on to the exposure file), and the helper's darwin arm prints the same words. The Mac leg runs
+  // as itself on a Mac and as a simulated darwin (OSTYPE) on Linux; the mode-000 rows are skipped under root, which reads
+  // through a chmod 000.
+  const ENVBAD_UNREADABLE = ['unreadable (mode 000)', (f: string): void => { writeFileSync(f, 'CCRC_AUTH_SECRET_PATH=/abs/gate.scrypt\n'); chmodSync(f, 0o000); }] as const;
+  const ENVBAD_OTHER = [
     ['a directory', (f: string): void => { mkdirSync(f); }],
     ['a fifo', (f: string): void => { expect(spawnSyncGroup('mkfifo', [f], { encoding: 'utf8', timeout: 10_000 }).status).toBe(0); }],
-  ] as const)('wave 207: a RELATIVE value in the exposure file over a ccrc.env that is %s — the remedy says what ccrc.env gives is not decided here', async (name, plant) => {
-    if (name.startsWith('unreadable') && process.getuid?.() === 0) return;   // root reads through a chmod 000
+  ] as const;
+  const IS_ROOT = process.getuid?.() === 0;
+  const envBadRefused = async (extra: NodeJS.ProcessEnv, plant: (f: string) => void): Promise<void> => {
     const home = box('ccrc-passwd-rel-exposure-envbad-');
     const envFile = join(home, '.ccrc', 'ccrc.env');
     const exposure = join(home, '.ccrc', 'exposure.env');
@@ -877,11 +881,16 @@ describe('ccrc passwd', () => {
     writeFileSync(exposure, 'CCRC_AUTH_SECRET_PATH=rel/auth.scrypt\n', { mode: 0o600 });
     chmodSync(exposure, 0o600);
     try {
-      const r = await runPasswdTty(home, [PASS, PASS]);
+      const r = await runPasswdTty(home, [PASS, PASS], [], extra);
       relOverElseRefused(home, exposure, r, `what ${envFile} gives is not decided here`);
       expect(r.stdout).not.toContain('the box uses');
-    } finally { if (name.startsWith('unreadable')) chmodSync(envFile, 0o600); }
-  });
+    } finally { if (lstatSync(envFile, { throwIfNoEntry: false })?.isFile()) chmodSync(envFile, 0o600); }
+  };
+  const ENVBAD_TITLE = 'a RELATIVE value in the exposure file over a ccrc.env that is %s — the remedy says what ccrc.env gives is not decided here';
+  it.skipIf(IS_DARWIN || IS_ROOT).each([ENVBAD_UNREADABLE])(`wave 207, on linux: ${ENVBAD_TITLE}`, async (_name, plant) => { await envBadRefused({}, plant); });
+  itLinux.each(ENVBAD_OTHER)(`wave 207, on linux: ${ENVBAD_TITLE}`, async (_name, plant) => { await envBadRefused({}, plant); });
+  it.skipIf(IS_ROOT).each([ENVBAD_UNREADABLE])(`wave 207, on darwin: ${ENVBAD_TITLE}`, async (_name, plant) => { await envBadRefused({ OSTYPE: 'darwin' }, plant); });
+  it.each(ENVBAD_OTHER)(`wave 207, on darwin: ${ENVBAD_TITLE}`, async (_name, plant) => { await envBadRefused({ OSTYPE: 'darwin' }, plant); });
 
   // Wave 207 (review 4386 A1, A2 and A3): the helper itself, asked directly in a bash that sourced ccrc with the platform
   // set after sourcing, so both of its read modes run on every platform (a simulated darwin on Linux).
@@ -898,15 +907,13 @@ describe('ccrc passwd', () => {
   };
   const OSES = ['linux', 'darwin'] as const;
 
-  it.each(OSES.flatMap((os) => ([
-    ['unreadable (mode 000)', (f: string): void => { writeFileSync(f, 'CCRC_AUTH_SECRET_PATH=/abs/gate.scrypt\n'); chmodSync(f, 0o000); }],
-    ['a directory', (f: string): void => { mkdirSync(f); }],
-    ['a fifo', (f: string): void => { expect(spawnSyncGroup('mkfifo', [f], { encoding: 'utf8', timeout: 10_000 }).status).toBe(0); }],
-  ] as const).map(([name, plant]) => [os, name, plant] as const)))('wave 207, A1: the helper on %s over a ccrc.env that is %s says what it gives is not decided here, never the default', (os, name, plant) => {
-    if (name.startsWith('unreadable') && process.getuid?.() === 0) return;   // root reads through a chmod 000
+  const A1_TITLE = 'wave 207, A1: the helper on %s over a ccrc.env that is %s says what it gives is not decided here, never the default';
+  const a1 = (os: 'linux' | 'darwin', plant: (f: string) => void): void => {
     const { out, envFile } = elseSaid(os, plant);
     expect(out).toBe(`what ${envFile} gives is not decided here|rc=0\n`);
-  });
+  };
+  it.skipIf(IS_ROOT).each(OSES.map((os) => [os, ...ENVBAD_UNREADABLE] as const))(A1_TITLE, (os, _name, plant) => { a1(os, plant); });
+  it.each(OSES.flatMap((os) => ENVBAD_OTHER.map(([name, plant]) => [os, name, plant] as const)))(A1_TITLE, (os, _name, plant) => { a1(os, plant); });
 
   it.each(OSES)('wave 207: the helper on %s, a plain absolute line decides and no file is the default (its two other answers)', (os) => {
     const a = elseSaid(os, (f) => { writeFileSync(f, 'CCRC_FLEET=local\nCCRC_AUTH_SECRET_PATH=/abs/gate.scrypt\n'); });
@@ -999,9 +1006,10 @@ describe('ccrc passwd', () => {
     expect(existsSync(join(home, 'secrets'))).toBe(false);
   });
 
-  // Wave 207 (review 4377 A3): the way on names the three arms and, after them, this verb; followed in the fixture (the
-  // arm's rewrite stood in for by its effect, the file 0600 again), the verb then writes the passphrase.
-  it.skipIf(process.getuid?.() === 0)('wave 207: the unreadable exposure file\'s way on names the arms and this verb after them, and followed, ccrc passwd writes', async () => {
+  // Wave 207 (review 4377 A3): the way on names the three arms and, after them, a re-run of this verb, unconditional as
+  // the verb's other refusals are (fix round 1, A4: the passphrase clause the other callers print is true there, not
+  // here); followed in the fixture (the arm's rewrite stood in for by its effect, the file 0600 again), the verb writes.
+  it.skipIf(process.getuid?.() === 0)('wave 207: the unreadable exposure file\'s way on names the arms and a re-run after them, and followed, ccrc passwd writes', async () => {
     const home = box('ccrc-passwd-exposure-unreadable-wayon-');
     const exposure = join(home, '.ccrc', 'exposure.env');
     mkdirSync(join(home, '.ccrc'), { recursive: true });
@@ -1009,7 +1017,8 @@ describe('ccrc passwd', () => {
     chmodSync(exposure, 0o000);
     const r = await runPasswdTty(home, [PASS, PASS]);
     expect(r.code, r.stdout).toBe(1);
-    expect(r.stdout.replace(/\r?\n/g, ' ')).toContain(`look at what is really there (ls -ld ${exposure}), then re-run the arm this box was exposed with (ccrc expose duckdns, ccrc expose byo or ccrc expose ip), which rewrites it 0600; if the gate is meant to be armed and has no passphrase yet, run ccrc passwd after that. Nothing was written.`);
+    expect(r.stdout.replace(/\r?\n/g, ' ')).toContain(`look at what is really there (ls -ld ${exposure}), then re-run the arm this box was exposed with (ccrc expose duckdns, ccrc expose byo or ccrc expose ip), which rewrites it 0600, then re-run. Nothing was written.`);
+    expect(r.stdout).not.toContain('no passphrase yet');
     chmodSync(exposure, 0o600);
     const again = await runPasswdTty(home, [PASS, PASS]);
     expect(again.code, again.stdout).toBe(0);

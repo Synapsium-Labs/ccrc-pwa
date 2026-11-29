@@ -740,6 +740,15 @@ export function stubSystemctl(home: string): void {
     + '  if [ -f "$f" ]; then IFS= read -r v < "$f"; echo "$v"; case "$v" in enabled|enabled-runtime) exit 0 ;; esac; exit 1; fi\n'
     + '  echo "Failed to get unit file state for $2.service: No such file or directory" >&2; exit 1\n'
     + 'fi\n'
+    // Fix round 1 (review 4394 A2): SYSTEM-scope `disable [--now] [--runtime] <unit>`, so a row can run the remedy doctor
+    // printed. As systemd: a plain disable clears `enabled` and leaves `enabled-runtime`; `--runtime` clears only that.
+    + 'if [ "$1" = "disable" ]; then\n'
+    + '  shift; rt=""; u=""\n'
+    + '  for a in "$@"; do case "$a" in --now) ;; --runtime) rt=1 ;; -*) echo "fixture systemctl: unexpected flag $a" >&2; exit 90 ;; *) u="$a" ;; esac; done\n'
+    + '  f="$HOME/fixture-system-enabled-$u"; v=""; [ -f "$f" ] && IFS= read -r v < "$f"\n'
+    + '  case "$v:$rt" in enabled:|enabled-runtime:1) echo disabled > "$f" ;; esac\n'
+    + '  exit 0\n'
+    + 'fi\n'
     + 'echo "fixture systemctl: unexpected argv: $*" >&2; exit 90');
   stubLaunchctl(home);
 }

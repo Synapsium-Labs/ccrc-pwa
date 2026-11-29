@@ -12,7 +12,8 @@ import { describeLinux, itLinux, itDarwin, IS_DARWIN } from './platformFixtures.
 import { fixClock, fixedNow } from './fixedClock.js';
 import { writeShippedTimer } from './shippedTimers.js';
 import { DOCS_INDEX_READY, DOCS_INDEX_UNREADABLE, DOCS_HELPER_UNAVAILABLE_MISSING_LINE, docsIndexStubScript } from './docsIndexFixtures.js';
-import { installDoctorHooks, here, REPO, CCRC_SRC, CHECKS_SRC, BASH, Result, installCcrc, stub, stubBin, unstub, linkReal, stubNodeModelsExit, stubNodeModelsWeirdStatus, RosterEntry, writeRoster, writeRawRoster, rawRoster, installModelsOp, entry, writeWrapper, shq, HEALTHY_SHA, curlCalls, writeCcrcEnv, unitDirOf, unitFileOf, writeUnitFile, removeUnitFile, EXPOSED_HOST, writeExposureEnv, containedPath, doctorEnv, plantScope, sysCaddyfile, DOCTOR_DEADLINE_BIN, runDoctorBounded, runDoctor, registrationHooks, plantHookRegistration, plantSpoolDir, healthy, healthyCodexBox, broken, tableNames, lineFor, anyVerdictFor, HEALTHY_SKIPS, expectUndecided, skipLineFor, remedyFor, noRunnerBugLine, plantSession } from './ccrc-doctorFixture.js';
+import { installDoctorHooks, here, REPO, CCRC_SRC, CHECKS_SRC, BASH, Result, installCcrc, stub, stubBin, unstub, linkReal, stubNodeModelsExit, stubNodeModelsWeirdStatus, RosterEntry, writeRoster, writeRawRoster, rawRoster, installModelsOp, entry, writeWrapper, shq, HEALTHY_SHA, curlCalls, writeCcrcEnv, unitDirOf, unitFileOf, writeUnitFile, removeUnitFile, EXPOSED_HOST, writeExposureEnv, containedPath, doctorEnv, plantScope, sysCaddyfile, DOCTOR_DEADLINE_BIN, runDoctorBounded, runDoctor, registrationHooks, plantHookRegistration, plantSpoolDir, healthy, healthyCodexBox, broken, tableNames, lineFor, anyVerdictFor, HEALTHY_SKIPS, expectUndecided, skipLineFor, remedyFor, noRunnerBugLine, plantSession, unstubManager } from './ccrc-doctorFixture.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 
 // Each case's homes go when the case ends, not in a file-wide end sweep (R100, review 518's S1): that sweep overran vitest's 20 s
 // hook timeout on the one file this family was split from. Registered before `installDoctorHooks()`'s root `afterEach` (the codex
@@ -377,7 +378,19 @@ describe('ccrc doctor: caddy, once the exposure file is gone (wave 207)', () => 
     expect(skipLineFor(out, 'caddyfile'), out).toBeTruthy();   // one cause, one line: the caddyfile check keeps its SKIP
   };
   const DISABLE = 'sudo systemctl disable --now caddy';
-  const rm = (home: string): string => `sudo rm ${sysCaddyfile(home)} (the copy the expose verb's root steps installed)`;
+  const DISABLE_RT = 'sudo systemctl disable --now --runtime caddy';   // fix round 1, A2: what clears a runtime enablement
+  // Fix round 1, A8: the path is printed quoted for a shell, as bash's own printf %q quotes it.
+  const q = (p: string): string => {
+    const r = spawnSyncGroup(BASH, ['-c', 'printf %q "$1"', '_', p], { encoding: 'utf8', timeout: 10_000 });
+    expect(r.status, r.stderr).toBe(0);
+    return r.stdout;
+  };
+  const rm = (home: string, sys = sysCaddyfile(home)): string => `sudo rm ${q(sys)} (the copy the expose verb's root steps installed)`;
+  const systemctl = (home: string, way: string): void => {   // a printed `sudo systemctl …` step, run on the fixture's systemctl
+    const r = spawnSyncGroup(join(stubBin(home), 'systemctl'), way.replace(/^sudo systemctl /, '').split(' '),
+      { env: doctorEnv(home), encoding: 'utf8', timeout: 10_000 });
+    expect(r.status, r.stderr).toBe(0);
+  };
 
   itLinux('WARNs when Caddy is still enabled, naming that alone', () => {
     const home = dark('ccrc-doctor-caddy-dark-enabled-', { enabled: 'enabled' });
@@ -389,9 +402,52 @@ describe('ccrc doctor: caddy, once the exposure file is gone (wave 207)', () => 
     warned(home, runDoctor(home).stdout, `${sysCaddyfile(home)} still stands`, rm(home));
   });
 
-  itLinux('WARNs naming both when both are left (enabled-runtime counts as enabled)', () => {
+  itLinux('WARNs naming both when both are left (enabled-runtime counts as enabled, and its way on is the runtime disable)', () => {
     const home = dark('ccrc-doctor-caddy-dark-both-', { enabled: 'enabled-runtime', sys: 'file' });
-    warned(home, runDoctor(home).stdout, `the caddy system unit is enabled; ${sysCaddyfile(home)} still stands`, `${DISABLE}; ${rm(home)}`);
+    warned(home, runDoctor(home).stdout, `the caddy system unit is enabled; ${sysCaddyfile(home)} still stands`, `${DISABLE_RT}; ${rm(home)}`);
+  });
+
+  itLinux('fix round 1, A2: enabled-runtime — a plain disable leaves it WARNing; the runtime disable the way on names, run in the fixture, gives main\'s SKIP', () => {
+    const home = dark('ccrc-doctor-caddy-dark-runtime-', { enabled: 'enabled-runtime' });
+    warned(home, runDoctor(home).stdout, 'the caddy system unit is enabled', DISABLE_RT);
+    systemctl(home, DISABLE);                                                 // the persistent link only: not this answer's
+    expect(lineFor(runDoctor(home).stdout, 'caddy')).toMatch(/^WARN caddy: /);
+    systemctl(home, DISABLE_RT);                                              // the way on, as printed
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  itLinux('fix round 1, A8: a system copy at a path with a blank in it is named in the remedy quoted for a shell', () => {
+    const home = dark('ccrc-doctor-caddy-dark-blank-');
+    const sys = join(home, 'etc caddy', 'Caddyfile');
+    mkdirSync(join(home, 'etc caddy'), { recursive: true });
+    writeFileSync(sys, 'example.test {\n  reverse_proxy 127.0.0.1:7788\n}\n');
+    expect(q(sys)).toContain('\\ ');
+    const out = runDoctor(home, ['doctor'], { CCRC_CADDY_SYSTEM_FILE: sys }).stdout;
+    expect(remedyFor(out, 'caddy')).toContain(`finish the README's going-dark route: ${rm(home, sys)};`);
+  });
+
+  it.skipIf(IS_DARWIN || process.getuid?.() === 0)('fix round 1, F1: a ccrc.env that cannot be read is not a gate measured dark: main\'s SKIP, though Caddy is enabled and the copy stands', () => {
+    const home = dark('ccrc-doctor-caddy-dark-envunread-', { enabled: 'enabled', sys: 'file' });
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    chmodSync(envFile, 0o000);
+    try {
+      skipped(home, runDoctor(home).stdout);
+    } finally { chmodSync(envFile, 0o600); }
+  });
+
+  itLinux('fix round 1, A6: a box with no systemctl keeps main\'s SKIP, though the copy stands', () => {
+    const home = dark('ccrc-doctor-caddy-dark-nosystemctl-', { enabled: 'enabled', sys: 'file' });
+    unstubManager(home);
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  // Fix round 1, A7: the Mac row's twin on Linux, as a simulated darwin (OSTYPE), with the console's job where a Mac keeps
+  // it, so the darwin guard is measured off a Mac too.
+  itLinux('fix round 1, A7: a simulated darwin keeps main\'s SKIP, though Caddy is enabled, the copy stands and the console\'s job is there', () => {
+    const home = dark('ccrc-doctor-caddy-dark-simmac-', { enabled: 'enabled', sys: 'file' });
+    mkdirSync(join(home, 'Library', 'LaunchAgents'), { recursive: true });
+    writeFileSync(join(home, 'Library', 'LaunchAgents', 'app.ccrc.ccrc.plist'), '<!-- fixture job for ccrc.service -->\n');
+    skipped(home, runDoctor(home, ['doctor'], { OSTYPE: 'darwin' }).stdout);
   });
 
   itLinux('WARNs when a link stands at the system path, even one that names nothing', () => {

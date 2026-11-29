@@ -3982,7 +3982,7 @@ _box_reach() {   # <unit dir>
 # tools which touch a file must not each hold their own opinion about which
 # file it is. `_box_auth_path` and `_box_sessions_path` are now the same code
 # with a different key and a different default, so they cannot disagree.
-BPF_PATH=""; BPF_SRC=""; BPF_WHY=""; BPF_FIX=""
+BPF_PATH=""; BPF_SRC=""; BPF_WHY=""; BPF_FIX=""; BPF_PASSWD="; if the gate is meant to be armed and has no passphrase yet, run ccrc passwd after that"
 _box_path_for() {   # $1 = env key, $2 = the default when it is unset or empty
   local v="" rc=0 sv="$BUE_VAL" ss="$BUE_SRC" sn="$BUE_NAMED" se="$BUE_ENV" sx="$BUE_EXP" sw="$BUE_WHY" sf="$BUE_FIX"
   BPF_PATH=""; BPF_SRC=""; BPF_WHY=""; BPF_FIX=""
@@ -3991,7 +3991,7 @@ _box_path_for() {   # $1 = env key, $2 = the default when it is unset or empty
   if [ "$rc" -ne 0 ]; then
     # Wave 207 (review 4377 A3): the unreadable exposure file's way on names the arms and, after them, the passphrase
     # verb, as wave 181's did: a bare `ccrc expose` exits 2, and `ccrc passwd` refuses until the file reads.
-    BPF_SRC=""; BPF_FIX="${BUE_FIX:-look at what is really there (ls -ld $CCRC_EXPOSURE_FILE), then re-run the arm this box was exposed with (ccrc expose duckdns, ccrc expose byo or ccrc expose ip), which rewrites it 0600; if the gate is meant to be armed and has no passphrase yet, run ccrc passwd after that}"
+    BPF_SRC=""; BPF_FIX="${BUE_FIX:-look at what is really there (ls -ld $CCRC_EXPOSURE_FILE), then re-run the arm this box was exposed with (ccrc expose duckdns, ccrc expose byo or ccrc expose ip), which rewrites it 0600$BPF_PASSWD}"
     BPF_WHY="${BUE_WHY:-$CCRC_EXPOSURE_FILE is there and cannot be read, so the $1 ccrc.service receives was not read}"
   fi
   BUE_VAL="$sv"; BUE_SRC="$ss"; BUE_NAMED="$sn"; BUE_ENV="$se"; BUE_EXP="$sx"; BUE_WHY="$sw"; BUE_FIX="$sf"
@@ -6251,7 +6251,8 @@ cmd_passwd() {
   case "$apath_rc" in
     0) ;;
     2) printf '%s\n' "$PROG: note: $BPF_SRC redirects this box's secret with CCRC_AUTH_SECRET_PATH, so the passphrase goes to $target" >&2 ;;
-    4) _ccrc_die "$BPF_WHY, so which file the server reads its passphrase from was not measured${BPF_FIX:+ — $BPF_FIX}. Nothing was written." ;;
+    4) local fx="${BPF_FIX/"$BPF_PASSWD"/, then re-run}"   # fix round 1, A4: passwd's own refusal re-runs, unconditionally
+       _ccrc_die "$BPF_WHY, so which file the server reads its passphrase from was not measured${fx:+ — $fx}. Nothing was written." ;;
     *) _ccrc_die "$BPF_SRC sets CCRC_AUTH_SECRET_PATH to a RELATIVE path ($target), and nothing can say which file that is: the server resolves it against the working directory systemd gives ccrc.service, and this command would resolve it against yours. Make it absolute (or remove it, and $rmw), then re-run. Nothing was written." ;;
   esac
 

@@ -1402,9 +1402,9 @@ box or a live home, and no passphrase file was read.
 2. **Review 4386's carries.**
    - A1: rows ask `_box_auth_path_else` directly, in both read modes (`CCD_OS` set after sourcing): a `ccrc.env` that is
      unreadable (mode 000), a directory or a fifo gives the third answer ("what … gives is not decided here"); a plain
-     absolute line decides, and no file is the default. Passwd rows run the same three shapes through the verb (Linux;
-     on a Mac the outer read refuses such a file first). The reviewer's mutant (`else rc=2` to `rc=1`) now reds nine
-     rows.
+     absolute line decides, and no file is the default. Passwd rows run the same three shapes through the verb, on both
+     platforms (8.4, F2: a Mac's shell reader does not refuse such a file either; it reads it as unreadable and the
+     helper's darwin arm prints the same words). The reviewer's mutant (`else rc=2` to `rc=1`) now reds nine rows.
    - A2: the value the helper prints goes through `_box_said`, as this file's other values from a file do; a row with
      an escape byte in the path prints the held words and no escape.
    - A3: on a Mac the helper holds `ccrc.env` to plain lines itself (`_box_env_shell_plain`) before its shell-mode read,
@@ -1487,3 +1487,39 @@ box or a live home, and no passphrase file was read.
 - The claim widened five times as knock-on suites turned up (the doctor fixture, the fleet, install-units, install-role
   and codex-direct suites, the generated library); each was taken before its edit. `ccd/ccd` was held by another
   session and was not touched.
+- Code scanning read one open alert on the first head (`js/incomplete-sanitization`: A6's row escaped blanks only in
+  its expected path). With the coordinator's leave, a second push made the row ask bash's own `printf %q`, through
+  `spawnSyncGroup`; the alert closed on that head.
+
+### 8.4 Fix round 1 (review 4394, the coordinator's call 2368)
+
+Where this section and 8.1 disagree, this section wins.
+
+- **F1, option (a).** Doctor's caddy WARN is silent where `ccrc.env` is there and cannot be read (`BUE_ENV`
+  unreadable), as it is for an undecided gate line: a gate not measured is not dark. Main's SKIP there. Row: a dark
+  fixture with `ccrc.env` at mode 000, Caddy enabled and the system copy standing, reads SKIP and no WARN (skipped
+  under root).
+- **F2.** Passwd's three `ccrc.env` rows (mode 000, a directory, a fifo) run on both platforms: Linux as before, and a
+  Mac leg that runs as itself on a Mac and as a simulated darwin (`OSTYPE=darwin`) on Linux, asserting the Mac's own
+  words, which are the same third answer. The reason the rows were Linux-only was false (8.1 corrected).
+- **A2.** For an `is-enabled` answer of `enabled-runtime` the way on is `sudo systemctl disable --now --runtime caddy`
+  (a plain disable removes only the persistent link); `enabled` keeps `sudo systemctl disable --now caddy`. The
+  fixture's systemctl now answers system-scope `disable [--now] [--runtime]` as systemd does, and a row runs the
+  printed steps: the plain disable leaves the WARN, the runtime one gives main's SKIP.
+- **A4.** Passwd's own refusal for an unreadable exposure file ends "which rewrites it 0600, then re-run", unconditional
+  as its other refusals are; the conditional passphrase clause stays in the default way on that `auth on` and doctor
+  print, where it is true (`BPF_PASSWD`, one spelling).
+- **A5.** The mode-000 rows (passwd's verb rows and the helper's A1 rows) are `it.skipIf` under root, as the suite's
+  others are, not an early return.
+- **A6.** A row pins that a box with no systemctl keeps main's SKIP, the copy standing.
+- **A7.** The caddy Mac row has a simulated-darwin twin on Linux, with the console's job planted where a Mac keeps it.
+- **A8.** The remedy's `rm` path is printed with `printf %q`, as the guard's `ls -ld` path is; a row with a blank in
+  `CCRC_CADDY_SYSTEM_FILE` pins the quoting.
+- **Not in this round** (ticket auth-guard-review-4394-carries): A1, an unmeasured `is-enabled` answer or copy stat
+  folding into SKIP; A3, a dark box that runs Caddy for other sites.
+- **Mutants**, seven, on the scratch clone, each restored equal: F1's check dropped (its row red), the runtime way back
+  to the plain disable (two rows), the systemctl presence dropped (A6's row), the darwin guard dropped (A7's twin), the
+  `rm` path unquoted (A8's row), passwd printing the conditional clause again (the way-on row), and the else-helper's
+  `rc=2` to `rc=1` (the three darwin verb rows). Every one killed.
+- **Growth** against `5efc405234`: `ccd/ccrc` +5, `ccd/ccrc-doctor-checks` +15, the settings library +2, `ccd/ccd` +0.
+  Shellcheck counts as at the base.
