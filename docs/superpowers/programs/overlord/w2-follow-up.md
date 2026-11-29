@@ -36,7 +36,7 @@ dependence on the coding harness.
 
 | Plan says | The merged tree holds | What this piece does |
 |---|---|---|
-| The migration slot | 138 migrations (`MIGRATIONS.length`, positional) | Entry 139, six nullable columns; #3709 expects 139 too, so this entry moves to 140 in one renumbering merge on the coordinator's word |
+| The migration slot | 138 migrations (`MIGRATIONS.length`, positional) | Entry 139 at stage 2; fix round 1's one merge of `main` at `a67a0f3ab7`, after #3709 took 139, moved it to 140 (`main` holds 139 migrations there) |
 | The lane table | 67 rows, every one `mono` | One row, `followUps` (a minute, `mono`), after the quiz row: 68 |
 | `CoordStore.runsForRequest` | On `main` (request ids A, #3656); it throws on a run it cannot read | The gatherer reads it, once per input |
 | The act rule | Still private (`lastActReader`) | One public delegate, `runLastActAt`, beside it |
@@ -64,9 +64,9 @@ dependence on the coding harness.
 
 ### 2.2 Stage 2: Tasks 3 to 6
 
-- **Task 3, the migration and the writer.** `server/src/coord/schema.ts` entry 139: `followedUpAt`, `followUpReason`,
+- **Task 3, the migration and the writer.** `server/src/coord/schema.ts` entry 140 (139 until fix round 1's merge): `followedUpAt`, `followUpReason`,
   `newsResets`, `newsSeenAt`, `movedAt` and `rungUnmeasuredSince` on `overlord_requests`, all nullable, nothing else. The
-  version pins (`coord-db.test.ts`) read 139 and both undo lists (`run-close-switch.test.ts`, `limit-samples-store.test.ts`)
+  version pins (`coord-db.test.ts`) read 140 and both undo lists (`run-close-switch.test.ts`, `limit-samples-store.test.ts`)
   drop the six columns first. `recordFollowUpInTx` in `coord/overlordRequestStore.ts` is the one bookkeeping writer: one
   fixed `UPDATE` of the eight columns it owns, each from the caller's value or the stored one, keyed on the row as read
   (`WHERE id = ? AND followUpAt IS ? AND nudges = ? AND revision = ?`). It raises no `revision` and stamps no sequence line.
@@ -228,8 +228,10 @@ sources taken before matched after):
 
 ## 5. Known limits
 
-- **The migration's slot.** Entry 139 is this piece's by position on `main` at `34a9b44e33`. #3709 takes 139 too, so
-  whichever lands second renumbers on the coordinator's word (the recipe for 140 is in hand from #3709's worker).
+- **The migration's slot.** Entry 140 is this piece's by position on `main` at `a67a0f3ab7` (139 migrations). Another of the
+  programme's pieces that lands at 140 first moves this one again at the landing merge, on the coordinator's word.
+- **Landing points promised to peers** (whoever lands second keeps both sides): the coordinator doors' request move callers row
+  and handle holder entry; act journal A's lane, which makes the `LaneName` line name both lanes and the monotonic count 69.
 - **Two shared lines meet another piece.** Done tests B renames the request move writer's row write to `applyMoveRowInTx`.
   This piece's writers map case for `followUpAt` names `applyRequestMoveInTx SET`, so whichever lands second makes that
   one-word change.
