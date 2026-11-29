@@ -26,11 +26,29 @@ Each new case was written first and run red against a mutant it is meant to kill
 |---|---|---|
 | `requestShortlist.ts#touchedAnswerOf` (the set, `sim/requestSets.ts`) | 21 mutants, all killed; the four below absent | 25, all killed, floor 1 unchanged. A23 a refused path is taken at the first index only; A24 a refused path hides the budget; A25 a refused path that carries sessions is read; A26 a refused path that carries sessions is refused. Each was added to the set first and run against the old cases: all four survived. With the new cases, all four are killed |
 | The four shortlist sets together | 53 mutants (18 + 11 + 21 + 3) | 57 |
-RUNNER_ROWS
+| The runner, by hand (Edit, run `overlord-read.test.ts` alone, revert), on the merged tree | 40 cases | 44 cases; each mutant below ran against both |
+| M-F4a both copies of the bound moved to 509 (the shared constant and the runner's hand copy) | survived, 40/40 green (as the review measured) | killed: the literal pin and the boundary case |
+| M-F3a the runner reads at most seven paths | survived, 40/40 | killed: the eight-path case |
+| M-F3b a refused path counts as found (the exit) | survived, 40/40 | killed: the every-path-refused case and the refused-and-cut case |
+| M-F3c a refused path is answered before the budget is read | survived, 40/40 | killed: the refused-and-cut case |
+| M-X the runner's own length check deleted | survived (the review's equivalent mutant) | survives, 44/44: equivalent while the grammar cuts at 510 too, as the comment at the check now says |
 
 ## 3. Departures, by slug
 
-DEPARTURES
+- **`runner-cases-after-the-macos-piece`.** The runner's suite and the skip count were another run's (the macOS piece, #3738)
+  when this wave started, so the decider's half was built first and the runner's half after #3738 landed, on one merge of
+  main at `00c22730f0`. Each new case that reads a fixture store is spelled `itLinuxOnly('history-store')`, that piece's
+  convention, and the history-store census in `history-sweep.test.ts` moves `overlord-read.test.ts` from 18 to 21, the
+  count the census measures on the merged tree. The brief said 17; main held 18 when #3738 landed.
+- **`the-runner-suite-asks-the-server-reading`.** F3 asks for the server's reading of the runner's every-refused and
+  refused-and-cut answers. The runner's suite asks it of the server's one decider, `requestShortlist.ts#touchedAnswerOf`,
+  over the real answer read back through `readOverlordHistoryAnswer`; the suite already imported `touchedPathOk` from the
+  same module. The decider's own cases hold the same shapes without a store.
+- **`the-forged-item-pinned-both-ways`.** F6's pin is held by two mutants, one per direction a later change could take: A25
+  reads the forged item's sessions, A26 refuses the item. Either change reds the case, so it is made by changing the case.
+- **`runner-mutants-by-hand`.** The mutation helper the skill names runs Python modules only, so the runner's mutants are
+  applied by hand (Edit, run the suite alone, revert), as #3690's were. The shortlist's mutants ride their set.
+- **Process slip.** The first status mail named timer 4366; the timer set was 4372 (then a 35-minute renewal chain).
 
 ## 4. Corrections for the w2-request-record-b1 note
 
@@ -50,7 +68,20 @@ Existing programme notes are not edited; the coordinator folds these into `w2-re
 
 ## 5. Tests
 
-TESTS
+Each file alone through the fleet test wrapper, at most two workers, fixture homes only, on the merged tree:
+
+- the changed suites: `overlord-read` 44/44, `request-shortlist` 47/47, `history-sweep` 58/58 (the history-store census);
+- the platform skip census `testbox-linux-only-skips` 2/2;
+- the shortlist's reader and the history op on the server: `request-shortlist-read` 24/24, `overlord-read-scope` 10/10,
+  `overlord-read-context` 12/12, `overlord-read-runner` 23/23, `overlord-read-gate` 6/6, `overlord-read-doors-wiring` 10/10,
+  `overlord-history-door` 77/77, `history-op` 130/130;
+- the floors' keys for the four shortlist sets (`mutation-floors -t requestShortlist`): 4 passed;
+- rings (`shared-imports`, `mjs-node`, `host-imports`, `outward-edges`, `coord-policy-rings`), every `single-definition`
+  file (54 files), `growth-check`, `growth-caps`, `anchors`, `citations` and `ccd-contexts`: green.
+
+Type checks: the server's `tsconfig.json` is clean. The whole tests project was killed by the test slice's 6G memory cap
+(exit 137); a project extending it, narrowed to the six changed test files, is clean. That narrowed check found one real
+error first, the answer helper's `exit` parameter typed too wide, fixed before the push.
 
 ## 6. Known limits
 

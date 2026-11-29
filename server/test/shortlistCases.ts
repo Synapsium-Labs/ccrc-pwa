@@ -215,7 +215,7 @@ function propertyCases(m: M): Record<string, SuiteCase> {
 // ------------------------------------------------------------------------------------------- the request and the answer
 
 const req = (m: M, ...paths: string[]) => m.touchedRequestOf(paths.map((p) => ep(p)))!;
-const rows = (items: unknown[], shown = items.length, total = items.length, exit = 0): HistoryReadOutcome => ({
+const rows = (items: unknown[], shown = items.length, total = items.length, exit: 0 | 3 = 0): HistoryReadOutcome => ({
   kind: 'answer',
   answer: { outcome: 'rows', exit, items: items as never, shown, total,
     scope: { kind: 'overlord', id: 'all', project: null, families: [], families_total: 0, transcripts: 1 } },
