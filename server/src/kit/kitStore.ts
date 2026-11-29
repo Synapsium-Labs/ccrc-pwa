@@ -12,7 +12,8 @@
 //   value that is not an array of strings; a query that throws (a table missing on a file too old to have it) is `unreadable`
 //   too. It never answers a store without the row, and it never throws: the decider turns `unreadable` into `store-unreadable`.
 // - THE MAPS ARE KEYED BY THE ROW'S OWN `name`, so a key always equals the value's `name`.
-// - THE SEED RUNS ONCE: `applySeed` refuses `already-seeded`, writing nothing, when any `kit_packages` row exists. It never
+// - THE SEED RUNS ONCE: `applySeed` refuses `already-seeded`, writing nothing, when any `kit_packages` row exists or a 'seed' event
+//   was recorded (the two readings `seededOf` counts, so a seed of homes with no plugin is not seeded twice). It never
 //   overwrites a source or a layer an operator wrote before it ran (`ON CONFLICT DO NOTHING`).
 // - `setLayer` never overwrites a row it cannot read: the event's `before` would be a lie, and a null `before` means "no row".
 // - NO CREDENTIAL AND NO HOME PATH reaches a row or an event: the inputs hold names, versions and a source's location only.
@@ -130,11 +131,13 @@ function appendEvent(db: DatabaseSync, at: number, actor: string, act: 'seed' | 
 }
 
 /** THE ONE WRITER of `kit_packages` and the seed's `kit_sources` / `kit_layers` rows; refuses 'already-seeded' when any
- *  `kit_packages` row exists, and then writes nothing. Packages, sources, role layers and the 'seed' event are ONE transaction.
+ *  `kit_packages` row exists or a 'seed' event was recorded (the same two readings as `seededOf`), and then writes nothing. Packages, sources, role layers and the 'seed' event are ONE transaction.
  *  A source or a layer an operator wrote before the seed stands (`kit_layers` has no origin column: the seed never replaces a row). */
 export function applySeed(db: DatabaseSync, plan: SeedPlan, actor: string, at: number): 'seeded' | 'already-seeded' {
   return tx(db, () => {
-    const held = db.prepare('SELECT 1 AS held FROM kit_packages LIMIT 1').get();
+    const held = db.prepare(
+      "SELECT 1 AS held WHERE EXISTS (SELECT 1 FROM kit_packages) OR EXISTS (SELECT 1 FROM kit_events WHERE act = 'seed')",
+    ).get();
     if (held !== undefined) return 'already-seeded';
     const putPackage = db.prepare('INSERT INTO kit_packages (name, version, source, kind, parts, origin, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?)');
     for (const p of plan.packages) putPackage.run(p.name, p.version, p.source, p.kind, JSON.stringify(p.parts), 'seed', at);

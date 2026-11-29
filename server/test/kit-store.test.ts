@@ -81,9 +81,20 @@ describe('applySeed', () => {
     db.close();
   });
 
+  it('a seed of homes with no plugin is not seeded twice: the seed event alone refuses the second apply', () => {
+    const db = openFresh();
+    const empty = plan({ packages: [], roleLayers: [] });
+    expect(applySeed(db, empty, 'actor-a', 1000)).toBe('seeded');
+    expect(count(db, 'kit_packages')).toBe(0);
+    expect(applySeed(db, empty, 'actor-b', 2000)).toBe('already-seeded');
+    expect(count(db, 'kit_events')).toBe(1);
+    expect(db.prepare("SELECT count(*) AS n FROM kit_events WHERE act = 'seed'").get()).toEqual({ n: 1 });
+    db.close();
+  });
+
   it('is one transaction: a failing write leaves no package, source, layer or event behind', () => {
     const db = openFresh();
-    // A second source row with the same name breaks the primary key part way through the plan's writes.
+    // The same package twice breaks the primary key part way through the plan's writes.
     const broken = plan({ packages: [pkgA, pkgA] });
     expect(() => applySeed(db, broken, 'actor-a', 1000)).toThrow();
     for (const t of ['kit_packages', 'kit_sources', 'kit_layers', 'kit_events']) expect(count(db, t)).toBe(0);
