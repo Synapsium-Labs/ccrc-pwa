@@ -1093,3 +1093,9 @@ Measured on this tree, each alone through `ccrc test --local`: the verb's suite 
 settings census 22; `macos-platform` 134 passed, 11 skipped; `ccrc-doctor-core-auth` 77 passed, 10 skipped; the armed
 growth check (`ccd/ccrc` +29 net code lines against the merge base, under the limit of 40; this round +2; `ccd/ccd`
 +0); and the docs guards. Shellcheck finds 59 warnings in `ccd/ccrc`, the pin.
+
+The round's first push (`c247e65c9c`) went red on the fast run's `server 11/12`. The spawn census
+(`spawn-group-pin`) counted the landing helper's bash spawn as a new timed spawn outside `spawnSyncGroup`. As the
+coordinator ruled, a second commit runs it through `spawnSyncGroup` and keeps its timeout: a link to a fifo blocks the
+helper's compare, and the group lets a timeout end the whole child. The census passes alone (12), as does the verb's
+suite (370 passed, 15 skipped).

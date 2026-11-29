@@ -32,6 +32,7 @@ import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as pty from 'node-pty';
 import { mkTmp } from './tmpHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 import { ccrcContainedEnv } from './ccrcContainment.js';
 import { loopbackCurlFront } from './containedTools.js';
 import { fixtureSecretLine, plantAuthHelper, plantAuthModule } from './authFixtures.js';
@@ -1148,7 +1149,8 @@ describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, a
 // and leaves it; to a directory its rename puts its file inside and reports success. A file it cannot read it replaces.
 describe('ccrc auth: the install lands the unit or job file as the ways on say (wave 201 fix round 2)', () => {
   const land = (h: string): { rc: number; out: string } => {
-    const r = spawnSync(BASH, ['-c', '. "$1"; _inst_atomic "$2" "$3" 644; echo "rc=$?"', 'land', CCRC_SRC, join(h, 'shipped'), join(h, 'dest')],
+    // In a group of its own with a bound (fix round 2's spawn ruling): a link to a fifo blocks the helper's compare.
+    const r = spawnSyncGroup(BASH, ['-c', '. "$1"; _inst_atomic "$2" "$3" 644; echo "rc=$?"', 'land', CCRC_SRC, join(h, 'shipped'), join(h, 'dest')],
       { env: { HOME: h, PATH: process.env['PATH'] ?? '' }, encoding: 'utf8', timeout: 20_000 });
     return { rc: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
   };
