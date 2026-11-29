@@ -4907,6 +4907,21 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 139: user_version 138 -> 139 ──────────────────────────────────────────
+  // The box frames alarm (Desktop polish wave 198; plan docs/superpowers/plans/2026-11-28-box-frames-alarm.md section 4):
+  // one added column, `claude_build_frames.shape`, a frame's shape version and hash with the row's `at`, as JSON, never its
+  // tokens (the capture owner's change A, call 1963). ONE writer, `coord/claudeBuildFramesStore.ts#recordFrames`, the capture
+  // lane its one caller; read only when its `at` is the row's, so a part an older build re-records (its upsert does not name
+  // the column) reads unshaped. AN ADDED COLUMN only: an older build opening a file at this entry's version takes rule 3,
+  // never names the column, and boots. The slot is the first free one by position on `main` at this branch's last merge of
+  // it (136, 137 and 138 were taken first, by the act rows, the label queue and the request ids). RE-MEASURE the slot before
+  // merge (it must print 138 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE claude_build_frames ADD COLUMN shape TEXT;
+  `,
+
+  // ── 140: user_version 139 -> 140 ──────────────────────────────────────────
   // The operation key a witness check was made under (Overlord W2, act rows A part two; plan
   // `docs/superpowers/plans/2026-11-16-overlord-w2/w2-act-rows.md` question 4, Task A5): `continuity_witness_checks.opKey`, the
   // call's `x-ccrc-op-key` when it carried a well-formed one, so a used witness spent under the call's own key reads `retried`
@@ -4915,8 +4930,9 @@ export const MIGRATIONS: readonly string[] = [
   //
   // ONE NULLABLE COLUMN ON AN EXISTING TABLE, nothing else (entry 65's shape): an older build opening a file at this entry's
   // version takes rule 3 (it warns, reads as-is and migrates nothing); its INSERT names its columns and never this one. The slot
-  // is the next free one by position on `main` at ec0c856580; other open pieces build on 139 too, so whoever lands second
-  // renumbers on the coordinator's go. RE-MEASURE the slot before the PR and before merge (it must print 138 before this entry):
+  // is the next free one by position on `main` at a67a0f3ab7 (139 was taken first, by the box frames alarm); other open pieces
+  // build on 140 too, so whoever lands later renumbers on the coordinator's word. RE-MEASURE the slot before merge (it must
+  // print 139 before this entry):
   //     git fetch origin main
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `

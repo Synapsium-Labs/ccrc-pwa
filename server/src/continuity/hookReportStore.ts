@@ -131,7 +131,7 @@ export function modelSwitchesSince(db: DatabaseSync, sessionId: string, since: n
 // spent once: a second use is REFUSED (never a throw, and apart from a write that failed). An `unwitnessed` row carries a null
 // witness id and its reason. The door a check came from and the witness key are not stored: the key is a call digest, and the
 // table has no door column. Reads keep unmeasured apart from none, as every read in this file does.
-// Since W2 act rows A (migration 139) a check also keeps the call's operation key (`opKey`, NULL for a call with none): the key
+// Since W2 act rows A (migration 140) a check also keeps the call's operation key (`opKey`, NULL for a call with none): the key
 // a `used` witness was spent under, or the key of an `unwitnessed` call, so a retry under the same key reads `retried` and the
 // latch's count leaves the first `retried` of each key out (`unwitnessedCountedSince`).
 
