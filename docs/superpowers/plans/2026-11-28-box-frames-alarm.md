@@ -128,10 +128,13 @@ column, or `@-` when the frame carries no cursor.
   with and without the glyph, a cursor above the box and none, and, from fix round 1, a rounded box of our rows with no
   cursor). A change in what the shape does changes the version; a change in how it is spelled does not. It printed
   `63995109e58f3505` at the first push; with the border kept (fix round 1) it prints `1e927e9e1f7e0592`. No shape was ever
-  stored anywhere, so the move costs nothing. Wave 202 (review 4267 F2, the coordinator's ruling: every rule of the grammar
-  whose take-back changes a token has a probe row) adds four rows, an other row with edge characters from the top rule
-  down, the older glyph, whitespace runs inside a rule label and a chip with no closing bracket, and it prints
-  `b99d2d96ff79c72a`. A shape stored at `1e927e9e1f7e0592` compares nothing (section 7).
+  stored anywhere, so the move costs nothing. Wave 202 (review 4267 F2 and review 4340 F1, the coordinator's rulings:
+  every rule-part of the grammar whose take-back changes a token has a probe row, and the version moves once) adds the rows
+  the grammar needs: the trailing-line pop and its guard, a frame with no rule row, a digit outside ASCII, the class order
+  where two classes meet, the chip's digit, cut and dim mark, the blank and other rows' whitespace, edges and indent, and
+  the dim reader's other forms. It prints `98742f3f5818492b`, held at that literal by a case of `frames-shape.test.ts`.
+  The task note's section 12 lists every rule-part with its row and its mutant. A shape stored at `1e927e9e1f7e0592`
+  compares nothing (section 7).
 
 ### 2.6 Three worked examples
 
@@ -258,9 +261,11 @@ Over the newest build's current parts: `refused` are those whose outcome is `ref
 | one or more | one or more | `refused-and-over-cap` |
 
 An `unsettled` frame is not compared. With a check that was `clear` it is in neither list, and the frames read shows it;
-with a check that refused, or one the store cannot read, it is listed in `refused`, as every frame whose check was not
-`clear` is (wave 202, review 4267 F4: the decider errs toward a refusal, and the case "an unsettled frame whose check
-refused is listed refused, and is not compared" pins it).
+with a check that refused, or one the store cannot read, it is listed in `refused`, as is every frame whose check was not
+`clear`, other than an over-cap frame, which goes to `overCap` first (in practice an over-cap frame carries no text, so
+its check is `clear`). Wave 202, review 4267 F4 and review 4340 F7: the decider errs toward a refusal, and the case "an
+unsettled frame whose check refused is listed refused, and is not compared" pins it, with a stored shape on the frame so
+that the comparison's own guards keep it out.
 
 ### 3.4 The four kinds and the one reader
 
@@ -416,6 +421,10 @@ It says "changed", never "fine".
 - `against` is the newest older COMPLETE build: a build superseded before its 52 parts finished is never compared.
 - (Wave 202, review 4267 F9 a and b.) `same-form` does not say how many frames were compared: one compared frame alike, and
   every other frame on one side or the other refused, over the cap, unsettled or unshaped, is `same-form` too.
+- (Wave 202, review 4340 F3.) `same-form` counts only the frames compared at this side's shape version. A build framed
+  partly before a shape version move and partly after holds frames of both versions; its old-version frames compare
+  nothing, whatever form they show, so the word rests on the others (case "a side mixed across a shape version move: only
+  the frames at this version are compared").
 - A newest frame that is drawn and cleared but carries no shape (an older build's re-record, or a shape that does not read
   whole), and an unsettled newest frame whose check was `clear`, are named in no list: neither `differing`, `refused` nor
   `overCap` holds them.

@@ -15,7 +15,7 @@ import { newestTrustedBuild } from '../../shared/deliveryLane.js';
 import { FRAMES_RECIPE_VERSION, framesOurs } from '../../shared/framesCapture.js';
 import { FRAMES_PARTS, frameSize, framesFrameId, type FramesCaptureResult } from '../../shared/framesResult.js';
 import { frameShape } from '../../shared/framesShape.js';
-import { framesShapeToStore, framesStandingBuilds, readFramesStandingAnswer } from '../../shared/framesStanding.js';
+import { framesShapeToStore, framesStandingBuilds, readFramesStandingAnswer, type FramesStoredShape } from '../../shared/framesStanding.js';
 import { testDeps } from './helpers.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 
@@ -60,9 +60,10 @@ function resultFor(build: string, part: number, text: string = TEXT): FramesCapt
 const OTHER = [`──── ↑ 9 more ${RULE}`, '  frames row 002 of 003 abcdefghij', RULE, '  ccrc capture'].join('\n') + '\n';
 const ID = (p: number): string => framesFrameId(FRAMES_PARTS[p]!);
 let at = 100;
-/** One result recorded through the store as the lane records it: the check word given, the shape the lane would store. */
-function recordOne(coord: CoordStore, r: FramesCaptureResult, checked: 'clear' | 'private-name'): void {
-  expect(coord.recordFrames(r, checked, at++, [], checked === 'clear' ? framesShapeToStore(r, 'clear') : null)).toBe(true);
+/** One result recorded through the store: the check word given, and the shape the lane would store unless one is named
+ *  (a writer other than the lane's, review 4340 F8). */
+function recordOne(coord: CoordStore, r: FramesCaptureResult, checked: 'clear' | 'private-name', shape?: FramesStoredShape): void {
+  expect(coord.recordFrames(r, checked, at++, [], shape ?? (checked === 'clear' ? framesShapeToStore(r, 'clear') : null))).toBe(true);
 }
 /** All 52 parts of `build`, drawn as {@link TEXT} and cleared. */
 const recordAll = (coord: CoordStore, build: string): void => { for (let p = 0; p < FRAMES_PARTS.length; p++) recordOne(coord, resultFor(build, p), 'clear'); };
@@ -148,7 +149,9 @@ describe('the status read carries frames beside delivery', () => {
     const [build, older] = framesStandingBuilds(coord.claudeBuilds());
     recordAll(coord, older!);
     recordAll(coord, build!);
-    recordOne(coord, resultFor(build!, 5, OTHER), 'private-name');
+    // The refused frame carries a stored shape of another form, so the comparison's check-word guard is what keeps it out.
+    const other = resultFor(build!, 5, OTHER);
+    recordOne(coord, other, 'private-name', framesShapeToStore(other, 'clear')!);
     expect(readFramesStandingAnswer((await get()).json().frames)).toEqual({
       kind: 'standing', standing: { build, against: older, word: 'same-form', differing: [], refusals: 'refused', refused: [ID(5)], overCap: [] },
     });

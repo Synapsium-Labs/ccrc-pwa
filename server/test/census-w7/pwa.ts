@@ -297,10 +297,12 @@ export const paneTextDecisions = (): W7Site[] => overPwa(paneTextDecisionsIn);
  *  that read pane text for it: the drawer's view (`pwa/src/session/drawerView.ts#PROMPT_GLYPH`, which `showsPrompt` and
  *  `anchorRow` read), the server's dialog parser (`server/src/pane/dialog.ts#startsWithPromptGlyph`), and the one
  *  spelling C7i adds under OA-C16 (a) (`shared/pane-glyph.ts`, D-7187). 2 on the base (one per reader); 1 since C7i,
- *  the shared spelling, which both readers import. KNOWN WIDTH: string expressions only, in the listed files: the
+ *  the shared spelling, which both readers import. Since Desktop polish wave 202 (review 4340 F2) it also reads the box
+ *  frames shape (`shared/framesShape.ts#FRAME_GLYPHS`, which imports the shared spelling), so the literal glyph put back
+ *  there is a second spelling and reds the census. KNOWN WIDTH: string expressions only, in the listed files: the
  *  glyph inside a regular expression (`dialog.ts`'s option and busy patterns, the parser's verdicts) and the PWA's
  *  rendered `❯` glyphs (a menu's cursor drawn in JSX) are not pane-text spellings and are not read. */
-export const PROMPT_GLYPH_FILES: readonly string[] = ['shared/pane-glyph.ts', 'pwa/src/session/drawerView.ts', 'server/src/pane/dialog.ts'];
+export const PROMPT_GLYPH_FILES: readonly string[] = ['shared/pane-glyph.ts', 'pwa/src/session/drawerView.ts', 'server/src/pane/dialog.ts', 'shared/framesShape.ts'];
 export const promptGlyphSpellingsIn = (p: ParsedFile, file: string): W7Site[] =>
   stringExpressions(p.text, file).filter((e) => e.text === '\u276f').map((e) => site(p, file, e.start, e.line, p.text.slice(e.start, e.end)));
 export const promptGlyphSpellings = (): W7Site[] => PROMPT_GLYPH_FILES
