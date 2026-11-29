@@ -86,6 +86,8 @@ import { REQUEST_MUTANT_SETS } from './requestSets.js';
 import { REQUEST_ID_MUTANT_SETS } from './requestIdSets.js';
 import { ACT_ROWS_MUTANT_SETS } from './overlordActsSets.js';
 import { RELAY_MUTANT_SETS } from './relaySets.js';
+import { NEXT_STEP_MUTANT_SETS } from './nextStepSets.js';
+import { SPEND_MUTANT_SETS } from './spendSets.js';
 import { simulate } from './run.js';
 import {
   CARD_BLOCK_KEY, CARD_BLOCK_SET, CARD_NEVER_EMPTY_KEY, CARD_NEVER_EMPTY_SET, CARD_ONE_LINE_KEY, CARD_ONE_LINE_SET, CARD_TRIM_KEY,
@@ -337,6 +339,8 @@ const MUTANT_SETS: Record<string, MutantSet<never>> = {
   ...REQUEST_ID_MUTANT_SETS,
   ...ACT_ROWS_MUTANT_SETS,
   ...RELAY_MUTANT_SETS,
+  ...NEXT_STEP_MUTANT_SETS,
+  ...SPEND_MUTANT_SETS,
 };
 
 it('rewriteRelativeImports makes ./ and ../ absolute and leaves bare specifiers', () => {

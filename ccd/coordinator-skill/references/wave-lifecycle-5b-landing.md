@@ -428,6 +428,8 @@ enqueue never passes `--admin`, and a repository with a merge queue lands
 through it, never through the door. And `--admin` is never a fallback: a
 fallback is `--admin` after a refusal.
 
+An operator's 'Land it (request N, run R, PR #P)' prompt asks for the normal landing gate for that run: re-measure the wave-done, rule on the review report, and enqueue by the repository's route. It never bypasses review or the verdict.
+
 **On every route** the merge is proven as step 3 proves it: MERGED, or CLOSED
 with `landedInTrain: true` on the PR's row of `ccd pr-state --session
 <sessionId>`, with `headRefOid` equal to `handoffCommit`. A refused merge on

@@ -8,7 +8,7 @@ import { ARCHIVE_REFUSALS, type ArchiveRefusal } from '../../../shared/api';
 import { SWAP_REFUSALS, TESTBOX_ADMIN_ROUTE_REFUSALS, TESTBOX_PARITY_REQUIRED_SENTENCE, type SwapRefusal, type TestboxAdminRouteRefusal } from '../../../shared/api';
 import { TESTBOX_ADMIN_CODE_SENTENCE, readTestboxBusyHolder } from '../../../shared/testbox-admin';
 import type { LinkingRefusal } from '../../../shared/linking';
-import type { DecisionModelRefusal, HandoffRefusal, RouteRefusal } from '../../../shared/refusal';
+import type { DecisionModelRefusal, HandoffRefusal, NextStepTapRefusal, RouteRefusal } from '../../../shared/refusal';
 import { ANSWER_MAX, type LinearItemAct } from '../../../shared/ledgers';
 import { LANE_ARM_TEXT, isLaneArmLane } from '../../../shared/lane-arm';
 import { ApiError } from './apiError';
@@ -92,6 +92,12 @@ export const sendErrorText = (code: string, submittable?: boolean): string =>
 export const RENEW_NOW_REFUSAL_TEXT: Readonly<Record<Exclude<HandoffRefusal, 'renewing'>, string>> = {
   'renew-not-long-lived': 'This session has no long-lived conversation to renew.',
   'renew-pending': 'A Renew now for this session is already waiting.',
+};
+/** The next-step tap's two words of its own (W2 home requests A, HQ5), keyed by the L0 words: nothing was sent, because the
+ *  request cannot be addressed at the tap. The tap's other answers are the prompt route's own (`sendErrorText`). */
+export const NEXT_STEP_TAP_REFUSAL_TEXT: Readonly<Record<NextStepTapRefusal, string>> = {
+  'no-owner': 'That request has ended or no programme owns it, so nothing was sent.',
+  'no-coordinator': "That request's programme has no coordinator right now, so nothing was sent.",
 };
 export const RENEW_NOW_RECORDED_TEXT = 'Renew now recorded: the session renews once its turn ends.';
 /** The door's answer for a press while the `continuity` row is shadow (review 2312 F1, F5): recorded, and nothing renews. */
