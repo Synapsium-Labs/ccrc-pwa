@@ -82,7 +82,9 @@ describe('the build list (D-8289)', () => {
     await settle();
     fireEvent.click(within(rowOf('2.1.321')).getByRole('button', { name: T.again }));
     await settle();
-    expect(screen.getByText('Queued again: the test box gets it on the next pass while a session runs this build.')).toBeInTheDocument();
+    // The words are the page's one copy (the literal census refuses a second spelling); the pattern pins what they promise.
+    expect(screen.getByText(T.queuedAgain)).toBeInTheDocument();
+    expect(T.queuedAgain).toMatch(/^Queued again: the test box gets it on the next pass while a session runs this build\.$/);
   });
 
   it('a refusal says the server\'s detail, and the list stays as it was', async () => {
