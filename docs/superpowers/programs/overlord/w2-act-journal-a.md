@@ -93,9 +93,10 @@ the cache's key is the SHA-256 of the held prefix.
    no box token, no step-up. Its census lines, derived on `main` at `ac09ad60da`: the auth gate's scanned routes 345 -> 346, its
    HTTP half 342 -> 343, the gated count 222 -> 223, the exempt count stays 120 (the suite and `gate.ts`'s docstring); the box-token
    census's `OVERLORD_OPERATOR_DOORS` gains it and its count 18 -> 19; the mask census lists it EXEMPT with its reason (slug
-   `act-head-read-is-exempt`); `CLAUDE.md`'s sentence of session-gated Overlord reads names it. Re-derived on the merged tree at
-   the last stage: #3664 adds no route, so every line stands as written, and the gate, box-token, mask and lane suites read them
-   green there. **What the answer holds:** the act journal's newest head and nothing else: a version, the head (a day, a
+   `act-head-read-is-exempt`); `CLAUDE.md`'s sentence of session-gated Overlord reads names it. The gate's lines moved again
+   with each landing merge (§3). As they stand after the third, of `main` at `33eb67a4ae` (overlaps B's ruling door landed first),
+   the gate's census on the merged tree reads 349 scanned, 346 HTTP, 226 gated and 120 exempt, and the box-token count of the
+   Overlord doors file stays 19. **What the answer holds:** the act journal's newest head and nothing else: a version, the head (a day, a
    sequence, the journal id, a hex digest, and a base64 signature or a closed unsigned word) or absent, the server key's PEM
    public half or null, and the asked sequence with its hex digest or a closed word. No session-written text and no other field
    rides that answer. The console checks the signature against the head and the key byte for byte, so a mask that rewrote any
@@ -111,7 +112,8 @@ the cache's key is the SHA-256 of the held prefix.
    at merge) a pass reads today's row, finds no record, writes nothing and logs nothing; the head read answers `head: 'absent'`; the
    digest has no `actHead` field and draws no line. Pinned: the lane plan's `no-record` case, the lane pass's "no record writes
    nothing and logs nothing" case, the head read's "before any head" case and the digest line's "no field" case.
-8. **The doctor file's growth:** +30 code lines by the repo's own counter, within 40. The other growth-checked files: `schema.ts`
+8. **The doctor file's growth:** +31 code lines by the repo's own counter (7513 to 7544, as review 4330 counted it three ways;
+   an earlier count here said +30), within 40. Fix round 3 changes no line count there. The other growth-checked files: `schema.ts`
    +10, `server.ts` +4, `watch.ts` +5, `pwa/src/lib/api.ts` +3.
 9. **The programme's design rule.** Everything here is the product's own: its journal file, its kernel, its server build's file
    adapter run by a Node helper, its doctor, its signing key, its lane table and its console. Nothing depends on a surface one agent
@@ -194,13 +196,29 @@ the cache's key is the SHA-256 of the held prefix.
   | File | Before (this branch / `main`) | After |
   |---|---|---|
   | `server/src/coord/schema.ts` | entry 139 here; `main` 139 (the box frames alarm's shape column) | `main`'s 139 kept whole, this entry 140 after it: banner `140: user_version 139 -> 140`, its slot sentence (137, 138 and 139 taken first), must-print 139 |
-  | `server/test/coord-db.test.ts`, both version pins | 139 / 139 | 140, each comment naming `MIGRATIONS[138]` (the shape column) and `MIGRATIONS[139]` (this entry) |
+  | `server/test/coord-db.test.ts`, the three version pins in two cases | 139 / 139 | 140, each comment naming `MIGRATIONS[138]` (the shape column) and `MIGRATIONS[139]` (this entry) |
   | `server/test/limit-samples-store.test.ts` | `- 14` / `- 14` | `- 15`; undoes 140 (this entry's two tables, dropped) and 139 (the shape column, gone with the box frames table), "fourteen later, fifteen replayed" |
   | `server/test/run-close-switch.test.ts`, both undo lists | 139, 138 / 139, 138 | 140, 139, 138 in the comment and "54 through 140"; this entry's drop kept |
   | `server/src/auth/gate.ts`, `server/test/auth-gate.test.ts` | 348 scanned, 345 HTTP, 225 gated, 120 exempt | unchanged: #3709 adds no route |
   | `server/test/box-token-census.test.ts` | the Overlord doors file's routes: 19 | unchanged |
   | `server/src/laneSchedule.ts`, `server/test/lane-schedule.test.ts` | 68 of 68 | unchanged: #3709 adds no lane row |
   | `server/test/single-definition/writers-map.test.ts` | the table list as after the first landing merge | unchanged, merged without conflict |
+- **Fix round 3 (review 4330, ruled at call 2228).** F1: the doctor's remedy for a broken authority journal no longer names
+  Confirm the restore as a cure (§4 `authority-malformed-has-no-confirm-cure`); the malformed and both-broken cases of
+  `ccrc-doctor-overlord-journals.test.ts` pin the new words and refuse the old ones, and the old wording put back turns both red.
+  The act line is unchanged and still true. m2: known limit 7 names the two act writers, limit 8 names the direct append, and the
+  act writers test's header says what its replacement census must carry. m3: point 8's count is +31, and point 5 gives the gate's
+  lines as they stand now. m5: §6 records the holder's answer for each doctor edit and where the lint count is read.
+- **The third landing merge (the coordinator's word, call 2228).** One merge of `main` at `33eb67a4ae`, which carries overlaps B
+  (#3748) and its one new route. One file conflicted, `server/test/auth-gate.test.ts`, in its count comment; no run held the
+  gate's files, and this run claimed them before the edit. The gate's lines were read from the gate's census on the merged tree
+  (with the old numbers left in place, the census named the ones it derives), not added up:
+
+  | File | Before (this branch / `main`) | After |
+  |---|---|---|
+  | `server/src/auth/gate.ts`, `server/test/auth-gate.test.ts` | 348 scanned, 345 HTTP, 225 gated, 120 exempt / the same (overlaps B's door in place of the head read) | 349 scanned, 346 HTTP, 226 gated, 120 exempt: `ROUTES.length`, the scanner-meta comment, the property loop, the third probe and the docstring; both doors' comments kept, main's first |
+  | `server/test/box-token-census.test.ts` | this branch's head read in the Overlord doors list / overlaps B's door in the ledger operator doors list | merged without conflict, both kept; the census, green on the merged tree (93 cases), checks each list against its routes file in both directions |
+  | The migration and its pins | 140 | unchanged: overlaps B adds no migration |
 
 ## 4. Departures, by slug
 
@@ -238,11 +256,20 @@ the cache's key is the SHA-256 of the held prefix.
   journal, "open the console and Confirm the restore". At PR A that is true of the authority journal only: Confirm reads the
   authority journal alone (the restore state is wired to it), so after an act fence it finds that file coherent, raises the
   generation, applies the stricter restore and sets the guard coherent, and the next act append fences again on the same file.
-  The doctor's remedy now names Confirm for a broken authority journal only; for a broken act journal it says the Overlord's
-  acts are refused, that this build cannot set the journal aside because that adoption comes with act journal B, and that
-  Confirm does not clear it. Act journal B's adoption (`adoptHeadInTx`, Task B3) brings back the plan's words for the act
+  Fix round 2 made the doctor's remedy name Confirm for a broken authority journal only (fix round 3 took that out too, next
+  slug); for a broken act journal it says the Overlord's acts are refused, that this build cannot set the journal aside because
+  that adoption comes with act journal B, and that Confirm does not clear it. Act journal B's adoption (`adoptHeadInTx`, Task B3) brings back the plan's words for the act
   journal; its red-first case "Confirm after an act fence, then the next act append succeeds" is B's (ticket
   `act-journal-b-confirm-adopts-case`), not built here.
+- **`authority-malformed-has-no-confirm-cure`** (review 4330 F1, ruled at call 2228): the plan's Table 3 gives "open the console
+  and Confirm the restore" for a malformed journal, and fix round 2 kept those words for the authority journal. They are not true
+  of this build. Confirm refuses a malformed authority journal and writes nothing (`overlordRestore.ts#confirmRestorePlan`, row
+  4), the journal's own comment says Confirm never sets the whole file aside, and W1's ruling 10 keeps a malformed journal's bytes
+  where they are. No backup copies the file, and no step of the product sets it aside or replaces it. The guard holds
+  `rolled-back` with cause `malformed`, so every widening of the Overlord's authority refuses. The doctor now says: "every
+  widening of the Overlord's authority is refused while the authority journal is broken; Confirm the restore refuses a malformed
+  authority journal and writes nothing, and this build has no step that sets it aside or replaces it: its bytes stay where they
+  are, and no backup holds a copy". The unreadable-file advice after it is unchanged.
 - **`doctor-suite-sources-the-check`**: the doctor suite sources `ccd/ccrc` and the checks file in a fixture HOME, as
   `approvals-doctor.test.ts` does, rather than through `makeCcdHarness`; it runs no `ccd`.
 - **Process.** Two slips against the brief, both corrected: an edit of the doctor file before its holder answered (reverted at
@@ -298,6 +325,12 @@ The doctor file's run owner adds one: its holder's own hunks there (the cert and
 both move lines under the file's shell lint pin of 34, so whoever lands second measures that count on the merged tree before
 the push that absorbs `main`.
 
+Fix round 2's edit of the doctor file (the remedy split and the comment) and fix round 3's (the authority remedy's words and the
+check's header comment) were made under this run's own claim on the file (8005). The earlier holder's claim had ended by then and
+no other run held the file, so neither needed a packet. The doctor file's lint count on the tree of the third landing merge is
+read through that push's fast run, whose ratchet leg holds the pin of 34; the ratchet was not started locally. The wave-done
+gives what that leg showed.
+
 ## 7. What PR B and the request doors read
 
 - **Act journal B:** `OverlordActJournal.measure` (Table 7.6a over the head row) for its boot arm; `readVerified` and
@@ -322,5 +355,11 @@ the push that absorbs `main`.
 7. **Until act journal B, Confirm the restore does not clear an act fence** (slug `act-fail-remedy-waits-for-b`, review 4247 C1).
    An act writer's failure moves the one shared guard and raises the restore latch, but Confirm reads the authority journal
    alone: it spends a restore generation and the stricter restore, sets the guard coherent, and leaves the act file as it was, so
-   the next act append fences again. The act file's adoption is B's (`adoptHeadInTx`, Task B3). So no act writer may get a
-   production caller before act journal B's adoption is on `main`. Today none has one (limit 2), so the loop is latent.
+   the next act append fences again. The act file's adoption is B's (`adoptHeadInTx`, Task B3). So no act writer, neither
+   `writeActInTx` nor `settleActInTx` (act rows A's store), may get a production caller before act journal B's adoption is on
+   `main`. Today neither has one (limit 2), so the loop is latent; `overlord-act-writers.test.ts` reds on a production reference
+   to either, and its header says the census that replaces it must carry "the first caller waits for act journal B".
+8. **A direct call of the journal's append bypasses the store.** `OverlordActJournal.appendInTx` has one caller, the act store
+   (`overlordActsStore.ts`), which asks its door's allow first. A new `server/src` file calling the journal's `appendInTx`
+   directly would pass the writers test above (it names the two writers, not the append) and skip that allow. Nothing does so
+   today; no test pins it.

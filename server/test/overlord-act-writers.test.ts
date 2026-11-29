@@ -1,7 +1,8 @@
 // THE ACT WRITERS' CALLERS (Overlord W2, act rows A; the coordinator's item 3). At merge nothing in production calls the act
-// writers: the act journal implements their port and its piece wires the first door. So `writeActInTx` and `settleActInTx` have no
-// caller and no reference in `server/src` outside their own file. A door that calls one is a later piece's, which replaces this
-// pin with the census of Task A6 (every call passes the allow its door's decider answered).
+// writers: the act journal implements their port, and the first caller waits for act journal B. So `writeActInTx` and
+// `settleActInTx` have no caller and no reference in `server/src` outside their own file. A door that calls one is a later piece's,
+// which replaces this pin with the census of Task A6 (every call passes the allow its door's decider answered). That census must
+// carry "the first caller waits for act journal B": no act writer gains a production caller before B's adoption is on main.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { ALL, rel } from './single-definition/helpers.js';
