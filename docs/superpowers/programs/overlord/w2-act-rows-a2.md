@@ -191,3 +191,9 @@ process suite, each by an edit reverted at once); a retried witness counted the 
 - Two scratch type-check configurations were written outside the work tree with a shell redirect.
 - Two hook refusals, each redone once in plain words: a search whose pattern was the bare word for the environment (read with the
   Read tool instead), and a `diff` of relative paths after a `cd` (redone with absolute paths).
+- The first fast run (at `6eef0a5814`) was red on two pinned lists of the gate's words that this change had not re-derived: the
+  Overlord skill's starting reference had no `op-key-reused` row in its refusal table, which a check holds to the spec's gate
+  order, and the inbox deciders' count of the gate's words still read fifteen (now seventeen). Neither test imports a module this
+  change touched (one reads the spec as text, the other counts the word list), so neither was in the file-by-file set. Both are
+  fixed in the second push, on the coordinator's go; a sweep of the server tests and the skill references for the gate's word list
+  and step 7k found no other such list.

@@ -87,6 +87,7 @@ connected, so do not retry: leave the candidate for the operator and tell them i
 | `stale-designation` | A newer designation exists. Stop acting. |
 | `launch-profile-unmet` | This session does not run the `overlord` profile. Stop, and tell the operator. |
 | `stale-generation` | A newer generation exists. Stop acting. |
+| `op-key-reused` | The call's operation key already names another act, made by another door, on another target or with another body. Nothing was applied. Do not resend it under that key: make the act again as a new call, which carries a fresh key; that is the only remedy. |
 | `card-unread` | Read your card first (step 2). |
 | `renewing` | The generation is still starting: go back to step 3. |
 | `rung-below` | Do the act's lower form, or bring it to the operator. |
