@@ -376,7 +376,7 @@ describe('recordReply: one issued-id sequence, through the privacy journal\'s ex
         expect(recordReply(o, 1, { answers }), JSON.stringify(answers).slice(0, 20)).toMatchObject({ ok: false, error: 'refused', detail: expect.stringMatching(/^answers:/) });
       }
       expect(o.store.recordReply({ at: NOW, turnAt: NOW, sessionId: SID, term: 1, entryUuid: uuidOf(1), text: 't', answers: [], answersCut: 'yes' as never,
-        opener: 'prompt', carries: [] }))
+        opener: 'prompt', carries: [], droppedBefore: null }))
         .toMatchObject({ ok: false, error: 'refused', detail: 'answersCut: not a boolean' });
       // Chat B carries: the opener is one of its two words and the launching keys are bounded, non-empty strings.
       for (const opener of ['Prompt', '', 'notice']) {

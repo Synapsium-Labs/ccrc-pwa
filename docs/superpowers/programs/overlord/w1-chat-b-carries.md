@@ -215,6 +215,10 @@ end in one. The condition was removed and the reason written beside the rule.
   second owner (the consolidation catalogue accepts jq and TypeScript readers of one grammar held by pins). Its read is pinned by the
   library's own cases (the head-only read, J5). No parity case feeds the same envelopes to the hook's decoder; that stays advisory.
 - **A2**: the two stale sentences are fixed (Step 0's hook bullet; `replySets`' "no reply of this session bears the key").
+- **The second push** (call 2242): the first fast run of this round missed nothing in behaviour but went red on typecheck-tests: the
+  store suite's direct store call in its refusal step lacked the new required `droppedBefore`. The tests-project type check cannot
+  run locally (it is killed for memory in the shared test slice), so only CI could see it. The call now says `droppedBefore: null`,
+  and the field stays required in the store input: every caller must say whether bodies were lost.
 
 | Where | Mutant | Before this round (d3838ba2bd) | After |
 |---|---|---|---|
