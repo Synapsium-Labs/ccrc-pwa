@@ -185,6 +185,33 @@ worker that counts a timer as its wake (worker clause 17) binds it to the run
 only when the run's close should end the wait too; a coordinator that briefs a
 worker to wait on a timer says which.
 
+**Answering a request.** A request the Overlord relays to your programme is
+answered through its doors, never through free mail, each with `<id> --json -`
+and the identity the client appends:
+- `ccrc-api request ack`, the read-back: the `revision` you read, the
+  `outcome` in one line (at most 200 characters), and `doneTest` as either
+  `"accept"` with `firstNewsIn` (whole minutes, 1 to 10,080), or
+  `{"counter":{"proposed":[…],"why":"…"}}` (the proposed done test, at most
+  2,048 bytes; the why, at most 600 characters) with no `firstNewsIn`.
+- `request decline`: the `revision` you read, a `reason` of `outside-goals`,
+  `goal-conflict`, `impossible` or `duplicate`, an optional `duplicateOf`
+  (a request id, with `duplicate` only) and an optional `note` (at most 600
+  characters).
+- `request blocked`: `dependsOn` as `request:<id>` or `programme:<slug>`; one
+  that names nothing is refused `reference-unknown`, and one that would close a
+  cycle `dependency-cycle`.
+- `request failed`: a `note` (at most 600 characters).
+
+A second counter of yours moves the request to the operator. A text past its
+bound is refused `too-large`, and any other fault in a body `bad-request`. A
+stale `revision`, or a request in a state the door does not take, is
+`bad-transition`: read the request it hands back and answer again. A request
+that is not your programme's, or none at all, is `request-not-yours`, and so is
+every request once your programme has ended: report the end of each request,
+or fail it, before then. Until the server advertises `overlord-route-v1`, each
+verb is refused `capability-missing`: by the client, unsent, when its cap file
+is current, and otherwise by the server, which writes nothing.
+
 **Landing writes.** `fixesMain` is the coordinator's or the operator's to set
 or clear, never a worker's. For a PR with no run, use
 `POST /api/landing/entries`; to replace its order edges or `fixesMain`, use

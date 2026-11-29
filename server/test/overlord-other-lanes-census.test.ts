@@ -288,6 +288,12 @@ const NOT_REFUSED: Readonly<Record<string, readonly [DoorClass, string]>> = {
   'POST /api/programmes/:slug/end-proposal': ['programme-ownership', 'attribution, then `claimsProgramme`'],
   'POST /api/coord/programmes/:slug/calls': ['programme-ownership', 'attribution, then `claimsProgramme`'],
   'POST /api/coord/programmes/:slug/remaining': ['programme-ownership', 'attribution, then `claimsProgramme` (measured; after the plan)'],
+  // The coordinator's request doors (Overlord W2): the caller must coordinate the request's owning programme, read inside the
+  // move's transaction; an unknown, unowned or foreign request is `request-not-yours`.
+  'POST /api/requests/:id/ack': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
+  'POST /api/requests/:id/decline': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
+  'POST /api/requests/:id/blocked': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
+  'POST /api/requests/:id/failed': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
   'POST /api/leases/:lease/retain': ['lease-ownership', '`decideRetain` refuses `not-lease-parent`'],
   'POST /api/runs/:id/dispatch': ['launch-profile', 'box token only; the body carries no caller identity (residual, question 8)'],
   'POST /api/runs/:id/close': ['launch-profile', 'box token only; no caller identity (residual)'],

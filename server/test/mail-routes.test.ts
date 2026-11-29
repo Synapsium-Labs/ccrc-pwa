@@ -92,6 +92,7 @@ import { isReadinessKebab } from '../src/coord/overlordReadiness.js';
 import { isRequestKebab } from '../src/coord/overlordRequests.js';
 import { isRequestStoreKebab } from '../src/coord/overlordRequestStore.js';
 import { isFollowUpKebab } from '../src/coord/followUp.js';
+import { isRequestAnswerKebab } from '../src/coord/requestAnswers.js';
 import { isNextStepKebab } from '../src/coord/nextStep.js';
 import { isSpendKebab } from '../src/coord/spend.js';
 import { isActKebab } from '../src/coord/overlordActs.js';
@@ -1456,6 +1457,8 @@ describe('the rejection table is total, in both directions', () => {
         // reasons as literals. Each rides the decider's answer to its lane, never a mail or run code; admitted through
         // `isFollowUpKebab`, derived from the kind map and L0's reasons, never NOT_CODES.
         || isFollowUpKebab(tok)
+        // The coordinator's request doors (W2): `coord/requestAnswers.ts` names its body details, verdicts and cycle answers.
+        || isRequestAnswerKebab(tok)
         // THE ACT ROWS (Overlord W2, act rows A): `coord/overlordActs.ts` and `coord/overlordActsStore.ts` name the act states, the
         // movers, the target kinds, the journal's record kinds and the writer's and settle's refusals as literals, admitted through
         // `isActKebab`, derived from those declared lists (L0's among them), never NOT_CODES.
