@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. This plan dispatches nothing itself: the wave is built by a worker the coordinator dispatches.
 
-**Status:** written by the programme's coordinator on 2026-11-28 for the build run it opens once this plan is merged (programme `landing-order`). The case is issue #3775. One independent read checked this text against the code before it merged, and its seven points are applied; there was no plan review run.
+**Status:** written by the programme's coordinator on 2026-11-28 for the build run it opens once this plan is merged (programme `landing-order`). The case is issue #3775. One independent read checked this text against the code before it merged, and its seven points are applied; there was no plan review run. **Built and merged as #3796 on 2026-11-29 after one review round (run 4325) and no fix round; section 6 says what the build and its review found, and wins over every section before it.**
 
 **Goal:** `server/test/landing-entry-census.test.ts` asserts exactly what it asserts today, and no case of it runs near the suite's 20 s limit: the SQL statements of one file's text are derived once, a symbol's span in the store is looked up once, and the one-time read of the tree runs under a bound of its own.
 
@@ -182,6 +182,21 @@ A row that comes out redder or greener than predicted is reported as measured, w
 - [ ] **Step 1:** write the note: before and after (the file's duration, its three slowest cases, the load average of each run), each mutation row with its command, what it measured and the restored sha256, and the suites run with their counts.
 - [ ] **Step 2:** run alone, one file per process: the other five test files that call `sqlStatementsInFile` (`coord-store`, `mail-hardening`, `run-binding-bind-records`, `single-definition/time-ports` and `switches`) and the one more that imports `sqlStatementsIn` (`run-binding-census`); the server's test typecheck once; `anchors`, `citations` and `deviation-refs` from `server/`. Expected: green, with no edit to any of those files. A red is reported as measured, with the file run alone a second time before it is called a break.
 - [ ] **Step 3:** check mail, probe the merge against `main`, push once as a draft pull request, wait for the pull request's run on that exact head, and send the wave-done.
+
+## 6. As built (run 4317, review run 4325)
+
+The coordinator's record, written after #3796 merged (`fb7af7429b5ee9b251377a981d3ce529211c584f`, 2026-11-29 05:48Z). It wins over every section before it.
+
+- **The change is the plan's.** Four files, nothing under `server/src/`, `scan/parse.ts` untouched. The builder dropped the private `statementsOf`'s `from` and `to` parameters, because the span test now lives in `sqlStatementsIn`; the review read its body as byte for byte the same apart from that moved span test. The builder's one reading of the plan's wording: T1 and T2 each make and remove their own fixture directory, where the file's older cases share one.
+- **Red first.** With T1 and T2 added and `symbols.ts` unchanged, T1 failed at its shared-object line and the other 13 cases passed.
+- **Times, the census alone.** The builder, through the fleet's test slice at a load average of about 5: 64.55 s and 11.67 s for the file, 15.7 s and 0.16 s for the case that had timed out. The review, on the test box, with the fleet box's load average at about 15 for the run before and 14 to 12 for the run after: 63.7 s and 11.9 s for the file; 15.3 s for the case that had timed out, before; 1.13 s for the slowest case after, which is another case. In the pull request's shard the 40 cases took 7.0 s. Section 3.4's figures were of the same order.
+- **The rows.** All five came out as section 5 predicted, in both the builder's and the review's runs, the two predicted partly by reading (M-pathkey's older case and M-nospan) included. The review added three mutants of its own: `sqlStatementsInFile` returning the cached array itself (T1 red) and a span memo keyed on a constant (8 census cases red) are caught; a cache keyed on the path and refreshed by text length leaves every case of `scan-symbols` green.
+- **M-nohook, the pair section 5 asked for.** The note compares the first case without the hook with another case with it. The review measured the pair: 8.88 s without the hook and 79 ms with it, at a load average of about 3. The note's rows also name no command line.
+- **Known limits, carried with no wave** (call 2246). No case pins a rewrite of the same length (Review Focus 2), and the shared statements are a comment, not frozen objects (Review Focus 1). The code is correct on both: `parsedFile` returns a new object whenever a file's text differs, and the builder and the review each read every caller and found none that writes a statement.
+- **A limit no call covers.** The span memo of section 3.3 has the same kind of limit (Review Focus 6): a case that rewrote the store would read a stale span. No case of the census rewrites it.
+- **The test typecheck.** The builder's local run of the whole server test typecheck was stopped twice at the test slice's memory cap; the pull request's hosted run passed it.
+- **The checks.** The pull request's fast run on its head `18f942b7` ran and passed every file the review's brief named, each listed in one of its twelve shards. The review judge read `proof-not-built` as its one blocking reason; by the operator's standing rulings it holds no pull request here.
+- **The rulings.** The coordinator accepted the tip with no fix round (call 2245). The missing M-nohook pair and command lines are recorded in this section and in the ledger; the note is not changed.
 
 ## What this does not claim
 
