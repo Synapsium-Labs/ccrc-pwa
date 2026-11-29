@@ -12074,8 +12074,9 @@ export class CoordStore {
   setSpecPin(program: string, specPath: string, inShort: string, now: number, doneWhen: readonly string[] | null, source: WrittenSource): void { ledgers.setSpecPin(this.db, program, specPath, inShort, now, doneWhen, source); }
   setDoneWhen(program: string, doneWhen: readonly string[], now: number, modId: number): void { ledgers.setDoneWhen(this.db, program, doneWhen, now, modId); }
   addModification(program: string, m: { text: string; ruling: string | null; itemId: number | null; pr: number | null; doneWhen?: readonly string[] | null; requestId?: number | null }, now: number): number { return ledgers.addModification(this.db, program, m, now); }
-  /** The count of this programme's modifications that name `requestId` (request ids A): `ledgers.modificationsForRequest`. */
-  modificationsForRequest(requestId: number, program: string): number { return ledgers.modificationsForRequest(this.db, requestId, program); }
+  /** This programme's modifications that name `requestId`, with each one's `pr` and `mergedAt` (request ids A; done tests B):
+   *  `ledgers.modificationsForRequest`. */
+  modificationsForRequest(requestId: number, program: string): readonly ledgers.RequestModification[] { return ledgers.modificationsForRequest(this.db, requestId, program); }
   ratifyGoalsVersion(program: string, version: GoalsVersion, now: number, actor: string): ledgers.RatifyResult { return ledgers.ratifyGoalsVersion(this.db, program, version, now, actor); }
   markModificationsMerged(program: string, pr: number, mergedAt: number): number { return ledgers.markModificationsMerged(this.db, program, pr, mergedAt); }
   goalsFor(program: string): GoalsView { return ledgers.goalsFor(this.db, program); }

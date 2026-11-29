@@ -11,7 +11,9 @@ import {
 } from '../../shared/docs';
 import type { DocsFileAnswer, DocsLoaders, DocsRasterAnswer } from '../src/docs/failures';
 import { DOCS_SHOW_NO_BYTES } from '../src/docs/docsText';
-import { DOCS_SAVE_REVOKE_MS, downloadDocFile, downloadExport, rasterObjectUrl, saveBytes, showBytes } from '../src/docs/objectUrls';
+import {
+  DOCS_SAVE_REVOKE_MS, downloadDocFile, downloadExport, figureObjectUrl, pngBlob, rasterObjectUrl, saveBytes, showBytes,
+} from '../src/docs/objectUrls';
 import { COMMIT_A, SERVED, failedAnswer, fileResponse } from './docsFixtures';
 
 let clicks: HTMLAnchorElement[] = [];
@@ -65,6 +67,29 @@ describe('rasterObjectUrl (spec 5.4; M5.17)', () => {
       expect(() => rasterObjectUrl(rasterBytes('png'), mime as RasterMime)).toThrow(/is not a raster type/);
       expect(URL.createObjectURL).not.toHaveBeenCalled();
     });
+});
+
+describe('a drawn figure for print (X2 P5.5): its bytes for the decoder, and the re-encoded picture\'s address', () => {
+  it('pngBlob types the frame\'s bytes image/png, from the table, and makes no object URL', async () => {
+    const bytes = rasterBytes('png');
+    const b = pngBlob(bytes);
+    expect(b.type).toBe(DOCS_RASTER_TYPES.png.mime);
+    expect(await bytesOf(b)).toEqual([...bytes]);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('figureObjectUrl makes a blob: address of a PNG the console re-encoded, and refuses any other type', () => {
+    const encoded = new Blob([Uint8Array.from([1, 2])], { type: 'image/png' });
+    const url = figureObjectUrl(encoded);
+    expect(url).toBe(urlOf(0));
+    expect(url.startsWith('blob:')).toBe(true);
+    expect(blobs()).toEqual([encoded]);
+    // (A Blob lowercases its type, so `IMAGE/PNG` is `image/png` by then.)
+    for (const type of ['image/svg+xml', 'text/html', '', 'image/png;x=1', 'image/jpeg']) {
+      expect(() => figureObjectUrl(new Blob(['x'], { type }))).toThrow(/is not a re-encoded PNG/);
+    }
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('saveBytes (spec 5.4; M5.17; refinement (t))', () => {

@@ -16,8 +16,11 @@ import {
   applyRequestInsertInTx, applyRequestMoveInTx, highestRequestId, planRequestInsertInTx, planRequestMoveInTx, requestIdsOwnedBy,
   requestOwnerOf,
 } from '../src/coord/overlordRequestStore.js';
-import type { OverlordActKind } from '../../shared/overlord.js';
+import { actRow, type OverlordActKind } from '../../shared/overlord.js';
 import type { ActOutcome } from '../../shared/overlordActs.js';
+import { actNaturalKey } from '../src/coord/overlordActs.js';
+import * as mayAct from '../src/coord/overlordMayAct.js';
+import { allowFor } from './actCases.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
 let template = '';
@@ -62,15 +65,26 @@ const forbiddenPort = (): ActJournalPort & { calls: number } => {
 let opSeed = 0;
 const opKey = (): string => (++opSeed).toString(16).padStart(32, '0');
 let nextTarget = 100;
+/** One write, with a fresh allow the decider minted for exactly that write (#3759: the writer refuses any other). A programme is
+ *  named by its slug alone, its row id and incarnation null, so the allow binds no programme row; an answer passes clear verdicts. */
 const input = (over: Partial<ActWrite> = {}, kind: OverlordActKind = 'relay'): ActWrite => {
   const n = nextTarget++;
-  return {
-    allow: { act: kind, effect: null, programme: null, incarnation: null, naturalKey: '', cell: 'allow', generationId: 2 },
-    kind, state: 'done', target: { kind: 'request', id: n, revision: 0 }, targets: [{ kind: 'request', id: String(n), revision: 0 }],
+  const isAnswer = actRow(kind)?.answer === true;
+  const base: Omit<ActWrite, 'allow'> = {
+    // An answer carries its question's effect (the catalogue's `question-effect`); `acknowledge` stands in for it here.
+    kind, effect: actRow(kind)?.mayCarry === 'question-effect' ? 'acknowledge' : null, programme: null, cell: 'allow',
+    state: 'done', target: { kind: 'request', id: n, revision: 0 }, targets: [{ kind: 'request', id: String(n), revision: 0 }],
     requestId: n, widens: null, opens: null, summary: 'route it', why: 'its owner', authority: 'own', actor: ACTOR,
     identityStrength: 'attributed', isolation: 'shared-user', fence: { term: 1, generationId: 2, model: null, lane: null },
     op: { key: opKey(), door: 'relay', callSha256: 'c'.repeat(64), sessionId: 'overlord-a' }, checks: [], journalHighest: null, ...over,
   };
+  const allow = over.allow ?? allowFor(mayAct, { act: base.kind, effect: base.effect, programme: null, cell: 'allow',
+    naturalKey: actNaturalKey(base.kind, base.target)?.key ?? 'no-key', generation: base.fence.generationId,
+    answer: isAnswer ? { kind: 'answer', evidence: 'enough', askOrAct: 'act', blindCheck: 'clear-yes' } : undefined,
+    statedEntry: actRow(kind)?.covers.includes('stated-entry') === true
+      ? { kind: 'cited', id: 41, active: true, stated: true, restsOnOperatorMessage: true, confirmedOrWhole: true, subjectMatches: true }
+      : undefined });
+  return { ...base, allow };
 };
 /** Writes one act through the store's writer and returns its id. */
 const write = (db: DatabaseSync, over: Partial<ActWrite> = {}, at = AT, kind: OverlordActKind = 'relay'): number => {
@@ -78,7 +92,7 @@ const write = (db: DatabaseSync, over: Partial<ActWrite> = {}, at = AT, kind: Ov
   if (!r.ok) throw new Error(`write refused: ${r.error} ${r.detail}`);
   return r.act.id;
 };
-const inProgramme = (programme: string): Partial<ActWrite> => ({ allow: { ...input().allow, programme } });
+const inProgramme = (programme: string): Partial<ActWrite> => ({ programme: { slug: programme, id: null, incarnation: null } });
 const outcome = (id: number, o: ActOutcome, over: Partial<ActOutcomeWrite> = {}): ActOutcomeWrite =>
   ({ id, outcome: o, note: null, actor: { kind: 'operator', subject: 'acct:operator-a' }, opKey: opKey(), at: AT + 50, ...over });
 const set = (db: DatabaseSync, w: ActOutcomeWrite) => tx(db, () => setActOutcomeInTx(db, journal(), w));
@@ -233,7 +247,11 @@ describe('actsForProgramme', () => {
     const owned = openRequest(db, 'prog-a'); const foreign = openRequest(db, 'prog-b'); const unrouted = openRequest(db, null);
     const byStored = write(db, inProgramme('prog-a'), AT + 1);
     const byTarget = write(db, { targets: [{ kind: 'programme', id: 'prog-a', revision: 0 }] }, AT + 2);
-    const byWidened = write(db, { widens: { programme: 'prog-a' }, ...inProgramme('prog-b') }, AT + 3);
+    // Since #3759 the writer widens only into the act's own programme, so a row widened into another is one an older build
+    // wrote, which the schema still allows: a real widening through the writer, its widened programme then moved as that build
+    // would have left it. This row is the only guard on the read's widened arm (with that arm off, this case alone goes red).
+    const byWidened = write(db, { effect: 'widen-scope', widens: { programme: 'prog-b' }, ...inProgramme('prog-b') }, AT + 3);
+    db.prepare("UPDATE overlord_acts SET widenedProgramme = 'prog-a' WHERE id = ?").run(byWidened);
     const byRequest = write(db, { targets: [{ kind: 'request', id: String(owned), revision: 0 }] }, AT + 4);
     const other = write(db, { ...inProgramme('prog-b'), targets: [{ kind: 'request', id: String(foreign), revision: 0 }] }, AT + 5);
     const never = write(db, { targets: [{ kind: 'request', id: String(unrouted), revision: 0 }] }, AT + 6);

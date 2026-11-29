@@ -87,6 +87,9 @@ export const OVERLORD_DOORS: Readonly<Record<string, DoorRow>> = {
   // The operator's read of the invariant monitor (sequence C, §10.4, question 18): the last pass, the findings of both modes and
   // the counts, where the shadow record is read before the row is armed; session-gated, no box token, no step-up.
   invariants: operator('GET', '/api/overlord/invariants', OVERLORD, 'view'),
+  // The act journal's signed head (W2 act journal A, §7.6 H27): the operator's read of the newest head, the server key's public
+  // half and one record's digest; session-gated, no box token, no step-up; it writes nothing.
+  'act-head': operator('GET', '/api/overlord/act-head', OVERLORD, 'view'),
   rung: operator('POST', '/api/overlord/rung', OVERLORD, 'admin'),
   pause: operator('POST', '/api/overlord/pause', OVERLORD, 'admin'),
   'latch-clear': operator('POST', '/api/overlord/latches/:cause/clear', OVERLORD, 'admin'),

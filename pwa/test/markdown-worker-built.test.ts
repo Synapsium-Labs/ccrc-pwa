@@ -213,7 +213,7 @@ describe('the built render job is its own lazily loaded worker chunk (W8a Task 4
     expect(result.replies![0]!.outcome.blocks?.map((b) => [b.from, b.to, b.kind])).toEqual([[0, 1, 'heading'], [2, 3, 'other'], [4, 5, 'other']]);
   }, 90_000);
 
-  it('the render chunk answers a print job with a print tree whose first node is the heading, with no DOM (X2 P6.1 Step 1)', () => {
+  it('the render chunk answers a print job with a print tree whose first node is print mode\'s root holding the heading, with no DOM (X2 P6.1 Step 1, X2 P5.5)', () => {
     const chunk = readdirSync(assets()).find((n) => /^readerRenderJob-[\w-]+\.js$/.test(n));
     expect(chunk).toBeDefined();
     const result = answer(chunk!, 'print');
@@ -223,7 +223,8 @@ describe('the built render job is its own lazily loaded worker chunk (W8a Task 4
     // The reader's own answer is there beside the tree, and the tree's heading id carries the print prefix.
     expect(result.replies![0]!.outcome.result?.meta.title).toBe('T');
     const nodes = result.replies![0]!.outcome.printTree?.nodes;
-    expect(nodes?.[0]).toMatchObject({ t: 'el', n: 'h1', a: { id: 'docs-print-t' } });
+    expect(nodes?.[0]).toMatchObject({ t: 'el', n: 'div', a: { className: ['docreader-print'] } });
+    expect((nodes?.[0] as { c?: readonly unknown[] } | undefined)?.c?.[0]).toMatchObject({ t: 'el', n: 'h1', a: { id: 'docs-print-t' } });
   }, 90_000);
 
   it('exactly one emitted chunk holds the renderer, it is not the worker entry, and the entry imports it lazily', () => {

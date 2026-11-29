@@ -99,10 +99,20 @@ const TABLE_OF: Record<string, RegExp> = {
   UPDATE: /^\s*UPDATE\s+(?:OR\s+\w+\s+)?(\w+)/i, DELETE: /^\s*DELETE\s+FROM\s+(\w+)/i,
 };
 
-const statementsOf = (parsed: ParsedFile, from: number, to: number): SqlStatement[] => {
+/** The whole-file statement list of a parsed file, derived once (wave 5p, #3775). The key is the object `parsedFile`
+ *  returns: the same object while a path's text is unchanged, a new one when it differs, so a rewritten file is scanned
+ *  again. A `__`-prefixed path gets a new empty parse on every call, so it is never served from here. */
+const STATEMENTS = new WeakMap<ParsedFile, SqlStatement[]>();
+
+const allStatementsOf = (parsed: ParsedFile): SqlStatement[] => {
+  let all = STATEMENTS.get(parsed);
+  if (all === undefined) { all = statementsOf(parsed); STATEMENTS.set(parsed, all); }
+  return all;
+};
+
+const statementsOf = (parsed: ParsedFile): SqlStatement[] => {
   const out: SqlStatement[] = [];
   for (const e of stringExpressions(parsed.text, parsed.path)) {
-    if (e.start < from || e.end > to) continue;
     // One expression can hold several statements (`'DELETE …; UPDATE …'`): each `;`-separated piece is classified on its
     // own, and every piece keeps the expression's span, line and source.
     for (const text of e.text.split(';')) {
@@ -123,13 +133,14 @@ const statementsOf = (parsed: ParsedFile, from: number, to: number): SqlStatemen
  *  whose `set` is cut at the gap and whose conditional piece opens no statement of its own: read `source` (the whole
  *  chain's raw text) when a census asks which COLUMNS a writer sets. */
 export function sqlStatementsIn(symbol: SourceSymbol): SqlStatement[] {
-  return statementsOf(parsedFile(symbol.file), symbol.start, symbol.end);
+  return allStatementsOf(parsedFile(symbol.file)).filter((q) => q.start >= symbol.start && q.end <= symbol.end);
 }
 
-/** Every SQL statement in `file` (the whole census); compare `start` with a symbol's span to ask which symbol holds it. */
+/** Every SQL statement in `file` (the whole census); compare `start` with a symbol's span to ask which symbol holds it.
+ *  The array is new on every call and a caller may sort or filter it; the statement objects in it are SHARED between
+ *  calls (derived once per parsed text, wave 5p), so a caller must not change one. */
 export function sqlStatementsInFile(file: string): SqlStatement[] {
-  const parsed = parsedFile(file);
-  return statementsOf(parsed, 0, parsed.text.length);
+  return [...allStatementsOf(parsedFile(file))];
 }
 
 /** `symbol`'s text with each same-class helper it calls (`this.helper(…)`, transitively) spliced in just before its

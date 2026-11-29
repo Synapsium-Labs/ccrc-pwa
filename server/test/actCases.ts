@@ -7,6 +7,9 @@ import { expect } from 'vitest';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ActAnswer } from '../../shared/overlordActs.js';
+import type { ActRowLookup, OverlordActKind, RungCellWord } from '../../shared/overlord.js';
+import * as mayAct from '../src/coord/overlordMayAct.js';
+import type { MayActAllow, MayActFacts } from '../src/coord/overlordMayAct.js';
 import type { LadderLatchCause } from '../../shared/overlord-ladder.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
@@ -28,7 +31,10 @@ type Facts = Parameters<M['actWriteVerdict']>[0];
 const holder = (id: number): ActAnswer => ({ id, kind: 'relay', state: 'done', outcome: null, naturalKey: 'k', targets: [], requestId: null });
 const PASS = { pass: true } as const;
 const facts = (m: M, over: Partial<Facts> = {}): Facts => ({
-  inTransaction: true, state: 'done', natural: m.actNaturalKey('relay', { kind: 'request', id: 7, revision: 2 }), fault: null,
+  inTransaction: true,
+  allow: { kind: 'fresh', act: 'relay', effect: null, programme: 3, incarnation: 2, naturalKey: '["relay","request",7,2]', cell: 'allow', generation: 5 },
+  asked: { act: 'relay', effect: null, programme: { slug: 'prog-a', id: 3, incarnation: 2 }, cell: 'allow', generation: 5, widens: null },
+  state: 'done', natural: m.actNaturalKey('relay', { kind: 'request', id: 7, revision: 2 }), fault: null,
   opKeyHolder: null, naturalKeyHolder: null, ceiling: PASS, ...over,
 });
 const errorOf = (v: ReturnType<M['actWriteVerdict']>): string => (v.ok ? 'ok' : v.error);
@@ -197,6 +203,36 @@ export function writeCountGroupsCases(m: M): Record<string, SuiteCase> {
   };
 }
 
+// ------------------------------------------------------------------------------------------------ an allow the decider minted
+
+/** What a test asks the decider to allow (act rows A, part three). */
+export interface AllowAsk {
+  readonly act: OverlordActKind; readonly effect?: OverlordActKind | null;
+  readonly programme?: { readonly id: number; readonly incarnation: number } | null;
+  readonly cell?: Exclude<RungCellWord, 'refuse'>; readonly naturalKey: string; readonly generation?: number;
+  /** A synthetic row lookup, for a carrier the catalogue's rows do not let carry (the decider's own test seam). */
+  readonly lookup?: ActRowLookup;
+  /** An answer's verdicts, which an answer act must pass: with none, as by default, the decider answers an answer row unmeasured. */
+  readonly answer?: MayActFacts['answer'];
+  /** The stated entry a `stated-entry` cover reads (`state-a-fact`'s only cover); none by default. */
+  readonly statedEntry?: MayActFacts['statedEntry'];
+}
+/** A real allow: the decider's own answer, so its registry knows it. Every cover's fact is clear (the operator's strength, a
+ *  separate user, a live command for this proposal, an operator request that names the target, the effect's ceiling passing and
+ *  the arming live), so any row the catalogue lets the act take allows; it throws when the decider refuses. */
+export function allowFor(d: typeof import('../src/coord/overlordMayAct.js'), a: AllowAsk): MayActAllow {
+  const programme = a.programme === undefined ? null : a.programme;
+  const r = d.overlordMayAct(a.act, a.effect ?? null, { programme, startedBy: programme === null ? null : 'operator' }, [], {
+    caller: 'operator', isolation: { kind: 'measured', word: 'separate-user', cause: 'other-user' },
+    command: { id: 31, live: true, forThisProposal: true, targetsMoved: false },
+    request: { kind: 'bound', id: 11, origin: 'operator', namesTarget: true }, statedEntry: a.statedEntry ?? { kind: 'none' },
+    answer: a.answer ?? { kind: 'not-an-answer' }, grantFacts: null, effectCeiling: { pass: true }, cell: a.cell ?? 'allow', armedLive: true,
+    naturalKey: a.naturalKey, generation: a.generation ?? 2,
+  }, 1, a.lookup);
+  if (r.kind !== 'allowed') throw new Error(`the decider did not allow ${a.act}: ${r.kind} ${r.evidence.step} ${r.evidence.read}`);
+  return r.allow;
+}
+
 // ------------------------------------------------------------------------------------------- the store's two applies (review 4205)
 
 export type ActsStoreModule = typeof import('../src/coord/overlordActsStore.js');
@@ -207,8 +243,9 @@ const actLines = (db: DatabaseSync): { state: string; actor: string; actorKind: 
   db.prepare("SELECT state, actor, actorKind FROM overlord_sequence WHERE kind = 'act' ORDER BY seq").all() as never;
 let applySeed = 0;
 const applyInput = (actor: RecordedActor, id: number, state: 'pending' | 'done'): ActWrite => ({
-  allow: { act: 'relay', effect: null, programme: 'prog-a', incarnation: null, naturalKey: '', cell: 'allow', generationId: 2 },
-  kind: 'relay', state, target: { kind: 'request', id, revision: 0 }, targets: [{ kind: 'request', id: String(id), revision: 0 }],
+  allow: allowFor(mayAct, { act: 'relay', programme: { id: 3, incarnation: 2 }, naturalKey: `["relay","request",${id},0]` }),
+  kind: 'relay', effect: null, programme: { slug: 'prog-a', id: 3, incarnation: 2 }, cell: 'allow',
+  state, target: { kind: 'request', id, revision: 0 }, targets: [{ kind: 'request', id: String(id), revision: 0 }],
   requestId: id, widens: null, opens: null, summary: 'route it', why: 'its owner', authority: 'own', actor,
   identityStrength: 'attributed', isolation: 'shared-user', fence: { term: 1, generationId: 2, model: null, lane: null },
   op: { key: (++applySeed).toString(16).padStart(32, 'a'), door: 'relay', callSha256: 'c'.repeat(64), sessionId: 'overlord-a' },
@@ -236,6 +273,40 @@ const sessionActor = async (): Promise<RecordedActor> => {
 };
 const operatorActor = (): RecordedActor => IDENTITY.operator(gateActorOf('Fixture browser', 'abcdef0123456789'));
 
+/** Review 4218 F1, the other side of the same line: a row a session or the operator wrote, settled by the lane or the boot pass
+ *  along `path` (`ACT_TRANSITIONS` lets both move `pending`, and on from `unknown`), keeps its first line and writes the server's
+ *  on each settle. */
+async function serverSettleLineOf(m: ActsStoreModule, actor: RecordedActor, by: 'lane' | 'boot',
+  path: readonly ('done' | 'refused' | 'unknown')[] = ['done']): Promise<void> {
+  const db = storeDb();
+  try {
+    const j = doubleWith();
+    expect(tx(db, () => m.writeActInTx(db, j, applyInput(actor, 7, 'pending'), STORE_AT))).toMatchObject({ ok: true, act: { id: 1 } });
+    path.forEach((to, i) => {
+      expect(tx(db, () => m.settleActInTx(db, j, 1, to, by, STORE_AT + 1 + i))).toMatchObject({ ok: true, act: { state: to } });
+    });
+    expect(actLines(db)).toEqual([{ state: 'pending', actor: actor.subject, actorKind: actor.kind },
+      ...path.map((state) => ({ state, actor: 'server', actorKind: 'server' }))]);
+  } finally { db.close(); }
+}
+
+/** The first part's carry (ticket act-rows-settle-line-other-transitions): the server's line on the other transitions a lane or
+ *  the boot pass may make of a session's or an operator's row, to refused and to unknown, and on from unknown. A group of its
+ *  own, held by the store suite and the settle set, out of the write's apply set (the coordinator's ruling on its floor time). */
+export function actSettleLineCases(m: ActsStoreModule): Record<string, SuiteCase> {
+  const OTHER_PATHS = [['refused'], ['unknown'], ['unknown', 'done'], ['unknown', 'refused']] as const;
+  const cases: Record<string, SuiteCase> = {};
+  for (const [who, actorOf] of [['a session\'s', sessionActor], ['an operator\'s', async () => operatorActor()]] as const) {
+    for (const by of ['lane', 'boot'] as const) {
+      for (const path of OTHER_PATHS) {
+        cases[`a ${by} settle of ${who} row ${path.join(' then ')} writes the server's line on each`] =
+          async () => { await serverSettleLineOf(m, await actorOf(), by, path); };
+      }
+    }
+  }
+  return cases;
+}
+
 /** The apply re-makes its plan and throws when a fact changed under it (F3), and a door settle's act line is its act's own
  *  actor's (F1): one case per actor kind the door can carry. A lane's or the boot pass's settle of such a row writes the server's
  *  line (review 4218 F1): one case per actor kind and mover. */
@@ -250,18 +321,7 @@ export function actApplyCases(m: ActsStoreModule): Record<string, SuiteCase> {
         { state: 'pending', actor: actor.subject, actorKind: actor.kind }, { state: 'done', actor: actor.subject, actorKind: actor.kind }]);
     } finally { db.close(); }
   };
-  /** Review 4218 F1, the other side of the same line: a row a session or the operator wrote, settled by the lane or the boot pass
-   *  (`ACT_TRANSITIONS` lets both move `pending`), keeps its first line and writes the server's on the settle's. */
-  const serverSettleLine = async (actor: RecordedActor, by: 'lane' | 'boot'): Promise<void> => {
-    const db = storeDb();
-    try {
-      const j = doubleWith();
-      expect(tx(db, () => m.writeActInTx(db, j, applyInput(actor, 7, 'pending'), STORE_AT))).toMatchObject({ ok: true, act: { id: 1 } });
-      expect(tx(db, () => m.settleActInTx(db, j, 1, 'done', by, STORE_AT + 1))).toMatchObject({ ok: true, act: { state: 'done' } });
-      expect(actLines(db)).toEqual([
-        { state: 'pending', actor: actor.subject, actorKind: actor.kind }, { state: 'done', actor: 'server', actorKind: 'server' }]);
-    } finally { db.close(); }
-  };
+  const serverSettleLine = (actor: RecordedActor, by: 'lane' | 'boot'): Promise<void> => serverSettleLineOf(m, actor, by);
   return {
     'a door settle\'s line carries a session actor\'s own subject and kind': async () => { await doorSettleLine(await sessionActor()); },
     'a door settle\'s line carries an operator actor\'s own subject and kind': async () => { await doorSettleLine(operatorActor()); },
@@ -296,7 +356,7 @@ export function actApplyCases(m: ActsStoreModule): Record<string, SuiteCase> {
         // re-made plan refuses natural-key-taken and the apply must not insert row 2.
         const taken = doubleWith(() => { db.prepare("UPDATE overlord_acts SET state = 'done' WHERE id = 1").run(); });
         expect(tx(db, () => m.writeActInTx(db, taken, applyInput(serverActorOf('lane-a'), 9, 'done'), STORE_AT)))
-          .toMatchObject({ ok: false, error: 'journal-append' });
+          .toEqual({ ok: false, error: 'journal-append', detail: 'act write apply disagrees with its plan (natural-key-taken)' });
         expect(m.actById(db, 2)).toEqual({ kind: 'measured', value: 'absent' });
         expect(actLines(db)).toHaveLength(2);
       } finally { db.close(); }
@@ -314,6 +374,139 @@ export function actApplyCases(m: ActsStoreModule): Record<string, SuiteCase> {
         expect(actLines(db)).toHaveLength(1);
       } finally { db.close(); }
     },
+  };
+}
+
+// -------------------------------------------------------------------------------------- the store's allow (act rows A, part three)
+
+/** The store's side of the allow (Task A6; F5, F1; brief items 2 to 4), over fixture databases: the decider's registry asked at
+ *  run time, a spent allow named, the spend's place (last, inside the apply, after the row), and the effect the row stores. The
+ *  verdict's own arms are `actAllowCases.ts`'s; these hold what the store reads and when it spends. */
+export function actAllowStoreCases(m: ActsStoreModule): Record<string, SuiteCase> {
+  const rows = (db: DatabaseSync): number => (db.prepare('SELECT count(*) AS n FROM overlord_acts').get() as { n: number }).n;
+  /** A double that refuses while `refusal` is set, else appends and runs the apply as the act journal will. */
+  const gate = (): ActJournalPort & { refusal: ReturnType<ActJournalPort['appendInTx']> | null; appends: number } => {
+    const d = {
+      refusal: null as ReturnType<ActJournalPort['appendInTx']> | null, appends: 0,
+      appendInTx(_db: DatabaseSync, records: readonly unknown[], apply: () => void) {
+        if (d.refusal !== null) return d.refusal;
+        d.appends += records.length;
+        try { apply(); } catch (e) { return { ok: false as const, error: 'journal-append' as const, detail: e instanceof Error ? e.message : String(e) }; }
+        return { ok: true as const, sequence: d.appends };
+      },
+    };
+    return d;
+  };
+  const lane = serverActorOf('lane-a');
+  const run = (body: (db: DatabaseSync) => void) => (): void => { const db = storeDb(); try { body(db); } finally { db.close(); } };
+  return {
+    'an allow the decider did not mint is allow-forged, whatever its shape, and nothing is appended': run((db) => {
+      const j = gate();
+      const w = applyInput(lane, 7, 'done');
+      const { allow } = w;
+      for (const copy of [{ ...allow }, Object.assign({}, allow), Object.freeze({ ...allow }), structuredClone(allow)]) {
+        expect(tx(db, () => m.writeActInTx(db, j, { ...w, allow: copy as never }, STORE_AT))).toMatchObject({ ok: false, error: 'allow-forged' });
+      }
+      expect(j.appends).toBe(0);
+      expect(rows(db)).toBe(0);
+    }),
+    'one allow writes once: its second use is allow-spent, not allow-forged, and nothing of it is appended': run((db) => {
+      const j = gate();
+      const w = applyInput(lane, 7, 'done');
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT)).ok).toBe(true);
+      expect(tx(db, () => m.writeActInTx(db, j, { ...w, target: { kind: 'request', id: 8, revision: 0 } }, STORE_AT)))
+        .toEqual({ ok: false, error: 'allow-spent', detail: 'spent by an earlier write' });
+      expect(j.appends).toBe(1);
+      expect(rows(db)).toBe(1);
+    }),
+    'a journal that refuses leaves the allow unspent: the same write then passes': run((db) => {
+      const j = gate();
+      const w = applyInput(lane, 7, 'done');
+      j.refusal = { ok: false, error: 'authority-rolled-back', detail: 'the epoch fell' };
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: false, error: 'authority-rolled-back' });
+      j.refusal = null;
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: true, act: { id: 1 } });
+    }),
+    'an insert that fails after the append leaves the allow unspent: the same write then passes': run((db) => {
+      const j = gate();
+      const w = applyInput(lane, 7, 'done');
+      db.exec("CREATE TRIGGER acts_fail BEFORE INSERT ON overlord_acts BEGIN SELECT RAISE(ABORT, 'disk full'); END;");
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: false, error: 'journal-append' });
+      db.exec('DROP TRIGGER acts_fail');
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: true, act: { id: 1 } });
+    }),
+    'a spend that answers false after a fresh read is a fault, never a pass: journal-append, no row and no line': run((db) => {
+      const j = gate();
+      const w = applyInput(lane, 7, 'done');
+      // A SQL function the insert's trigger calls spends the allow inside the apply, after its re-made plan read it fresh and
+      // before the apply's own spend, which then answers false.
+      db.function('spend_the_allow', () => (mayAct.spendMayActAllow(w.allow) ? 1 : 0));
+      db.exec('CREATE TRIGGER acts_spend BEFORE INSERT ON overlord_acts BEGIN SELECT spend_the_allow(); END;');
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: false, error: 'journal-append' });
+      expect(rows(db)).toBe(0);
+      expect(actLines(db)).toEqual([]);
+    }),
+    'a transaction rolled back after an ok write keeps the spend and loses the row: never two rows from one allow': run((db) => {
+      const j = gate();
+      const w = applyInput(lane, 7, 'done');
+      expect(() => tx(db, () => { expect(m.writeActInTx(db, j, w, STORE_AT).ok).toBe(true); throw new Error('the door failed after'); }))
+        .toThrow('the door failed after');
+      expect(rows(db)).toBe(0);
+      expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT))).toMatchObject({ ok: false, error: 'allow-spent' });
+      expect(tx(db, () => m.writeActInTx(db, j, applyInput(lane, 7, 'done'), STORE_AT))).toMatchObject({ ok: true, act: { id: 1 } });
+    }),
+    "the row stores the allow's effect, and a widening relay counts in the effect's group": run((db) => {
+      const j = gate();
+      const base = applyInput(lane, 7, 'done');
+      const allow = allowFor(mayAct, { act: 'relay', effect: 'widen-scope', programme: { id: 3, incarnation: 2 }, naturalKey: '["relay","request",7,0]' });
+      expect(tx(db, () => m.writeActInTx(db, j, { ...base, allow, effect: 'widen-scope', widens: { programme: 'prog-a' } }, STORE_AT)).ok).toBe(true);
+      expect(db.prepare('SELECT effect, programme, widens, widenedProgramme FROM overlord_acts').get())
+        .toEqual({ effect: 'widen-scope', programme: 'prog-a', widens: 1, widenedProgramme: 'prog-a' });
+      expect(m.actCountReader(db).count('o3-effect', 'prog-a', 0)).toEqual({ kind: 'counted', programme: 1, all: 1 });
+    }),
+    "the ceilings are re-run inside the write, per programme slug and for the effect's group (F6)": run((db) => {
+      const j = gate();
+      for (let id = 1; id <= 6; id++) expect(tx(db, () => m.writeActInTx(db, j, applyInput(lane, id, 'done'), STORE_AT)).ok).toBe(true);
+      expect(tx(db, () => m.writeActInTx(db, j, applyInput(lane, 7, 'done'), STORE_AT)))
+        .toEqual({ ok: false, error: 'act-ceiling', detail: 'relay programme 6', group: 'relay' });
+      const widen = (id: number) => ({ ...applyInput(lane, id, 'done'), programme: { slug: 'prog-b', id: 3, incarnation: 2 },
+        allow: allowFor(mayAct, { act: 'relay', effect: 'widen-scope', programme: { id: 3, incarnation: 2 }, naturalKey: `["relay","request",${id},0]` }),
+        effect: 'widen-scope' as const, widens: { programme: 'prog-b' } });
+      expect(tx(db, () => m.writeActInTx(db, j, widen(8), STORE_AT)).ok).toBe(true);
+      expect(tx(db, () => m.writeActInTx(db, j, widen(9), STORE_AT))).toMatchObject({ ok: false, error: 'act-ceiling', group: 'o3-effect' });
+    }),
+    // Review 4296 F1 (call 2181): the write's fault check, a row per shape arm, each refused bad-row with its arm's word as the
+    // detail, under a fresh allow, before any append; the allow stays fresh.
+    'the write\'s fault check refuses each malformed field bad-row with its word, and the allow stays fresh': run((db) => {
+      const j = gate();
+      const rowsOf: readonly (readonly [string, (w: ActWrite) => ActWrite])[] = [
+        ['programme', (w) => ({ ...w, programme: { slug: '', id: null, incarnation: null } })],
+        ['programme', (w) => ({ ...w, programme: 'prog-a' as never })],
+        ['programme', (w) => ({ ...w, programme: { slug: 'prog-a', id: -1, incarnation: 2 } })],
+        ['programme', (w) => ({ ...w, programme: { slug: 'prog-a', id: 1.5, incarnation: 2 } })],
+        ['programme', (w) => ({ ...w, programme: { slug: 'prog-a', id: 3, incarnation: -2 } })],
+        ['actor', (w) => ({ ...w, actor: { ...w.actor } })],
+        ['op.key', (w) => ({ ...w, op: { ...w.op, key: 'not-a-key' } })],
+        ['op', (w) => ({ ...w, op: { ...w.op, door: '' } })],
+        ['op', (w) => ({ ...w, op: { ...w.op, sessionId: '' } })],
+        ['fence', (w) => ({ ...w, fence: { ...w.fence, term: -1 } })],
+        ['requestId', (w) => ({ ...w, requestId: 1.5 })],
+        ['opens', (w) => ({ ...w, opens: -1 })],
+        ['targets', (w) => ({ ...w, targets: [{ kind: 'no-such-kind' as never, id: '7', revision: 0 }] })],
+        ['targets', (w) => ({ ...w, targets: 'request 7' as never })],
+        ['text', (w) => ({ ...w, authority: '' })],
+        ['text', (w) => ({ ...w, summary: 7 as never })],
+        ['widens', (w) => ({ ...w, widens: { programme: '' } })],
+        ['checks', (w) => ({ ...w, checks: 'none' as never })],
+      ];
+      for (const [word, bend] of rowsOf) {
+        const w = bend(applyInput(lane, 7, 'done'));
+        expect(tx(db, () => m.writeActInTx(db, j, w, STORE_AT)), word).toEqual({ ok: false, error: 'bad-row', detail: word });
+        expect(mayAct.mayActAllowState(w.allow), word).toBe('fresh');
+      }
+      expect(j.appends).toBe(0);
+      expect(rows(db)).toBe(0);
+    }),
   };
 }
 

@@ -20,7 +20,7 @@ import {
   HISTORY_REASON_WORDS, OVERLORD_HISTORY_ANSWER_MAX_BYTES, OVERLORD_HISTORY_SCOPE_ARGS, OVERLORD_HISTORY_TOUCHED_PATH_MAX,
   OVERLORD_HISTORY_TOUCHED_SESSIONS_MAX, readOverlordHistoryAnswer, readOverlordHistoryRequest, overlordTargetId,
 } from '../../shared/overlordHistory.js';
-import { touchedPathOk } from '../src/coord/requestShortlist.js';
+import { touchedAnswerOf, touchedPathOk, type TouchedRequest } from '../src/coord/requestShortlist.js';
 import { requestReaderCases, answerReaderCases } from './sim/overlordHistorySets.js';
 import {
   makeHistoryBox, runSweep, runCli, withPane, seedFamily, preloadOptions, REPO, type HistoryBox,
@@ -466,14 +466,26 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
       .toEqual({ outcome: 'request-refused', word: 'regex' });
   }, HEAVY);
 
+  // The bound at the grammar itself (review 4244 F4), in literals: a case built from the constant moves with it, so these
+  // read the grammar's own query at a literal 510 and 511, and pin both copies of the bound to the literal 510.
+  it('the bound at the grammar itself, in literals: the grammar reads a 510-character path and refuses a 511-character one, and both copies of the bound are 510', () => {
+    expect([OVERLORD_HISTORY_TOUCHED_PATH_MAX, TOUCHED_PATH_MAX]).toEqual([510, 510]);
+    const at = `ccd/${'x'.repeat(506)}`;
+    const past = `ccd/${'x'.repeat(507)}`;
+    expect([at.length, past.length]).toEqual([510, 511]);
+    expect(lib.touchedQuery(`./${at}`)).toEqual({ kind: 'path', file: at });
+    expect(lib.touchedQuery(`./${past}`)).toBe(null);
+  });
+
   itLinuxOnly('history-store')('one path bound on both sides: at the last accepted length the path is read, one past it is refused alone, and the server asks exactly what the runner reads', () => {
     // The runner asks the CLI grammar for `./<path>`, which reads at most 512 characters (lib.mjs#classifyRef), so the bound
-    // is declared once in shared/overlordHistory.ts and copied here; the server's path rule reads the shared one.
+    // is declared once in shared/overlordHistory.ts and copied here; the server's path rule reads the shared one. The paths
+    // are literal lengths (review 4244 F4), so a bound moved on both sides reds here too, not only on the server side.
     expect(TOUCHED_PATH_MAX).toBe(OVERLORD_HISTORY_TOUCHED_PATH_MAX);
     const { box, plant } = touchedBox('ccrc-ovr-touched-bound-');
-    const last = `ccd/${'x'.repeat(TOUCHED_PATH_MAX - 4)}`;
-    const over = `ccd/${'x'.repeat(TOUCHED_PATH_MAX - 3)}`;
-    expect([last.length, over.length]).toEqual([TOUCHED_PATH_MAX, TOUCHED_PATH_MAX + 1]);
+    const last = `ccd/${'x'.repeat(506)}`;
+    const over = `ccd/${'x'.repeat(507)}`;
+    expect([last.length, over.length]).toEqual([510, 511]);
     plant('Lb0und1', T0 + 1000, [last, 'ccd/one.mjs']);
     const a = read(box, { verb: 'touched', target: { kind: 'all' }, agents: false, args: [last, over, 'ccd/one.mjs'] });
     expect([a.outcome, a['shown'], a['total']], JSON.stringify(a).slice(0, 300)).toEqual(['rows', 3, 3]);
@@ -530,5 +542,67 @@ describe('touched: one CLI read per path, ids and times only, under its own budg
     expect([whole!['shown'], whole!['total']], 'CONTROL: under the budget every path is read').toEqual([2, 2]);
     // The worker's own exit: the agent's run of the same request in a file worker answers and the thread exits.
     expect(readInWorker(box, { verb: 'touched', target: { kind: 'all' }, agents: false, args: ['ccd/one.mjs'] }).answer.outcome).toBe('rows');
+  }, HEAVY);
+
+  // The shapes the loop reads alike, each cased (review 4244 F3). A path off the CLI grammar stands for any path the runner
+  // refuses; the server's reading of an answer is its one decider, `requestShortlist.ts#touchedAnswerOf`.
+  const offGrammar = 'a b.ts';
+  const askedFor = (args: string[]): TouchedRequest =>
+    ({ request: { verb: 'touched', target: { kind: 'all' }, agents: false, args }, paths: args, partial: [] });
+  const serverReads = (a: Answer, args: string[]) => {
+    const answer = readOverlordHistoryAnswer(a);
+    expect(answer, JSON.stringify(a).slice(0, 300)).not.toBe('off-shape');
+    return touchedAnswerOf({ kind: 'answer', answer: answer as never }, askedFor(args), false);
+  };
+
+  itLinuxOnly('history-store')('eight paths with the refused path at index 0, at a middle index and at index 7: the other seven are read and answered at their own indexes', () => {
+    const { box, plant } = touchedBox('ccrc-ovr-touched-eight-');
+    const good = Array.from({ length: 8 }, (_x, k) => `ccd/p${k}.mjs`);
+    plant('Leight1', T0 + 1000, good);
+    for (const at of [0, 3, 7]) {
+      const args = good.map((p, k) => (k === at ? offGrammar : p));
+      const a = read(box, { verb: 'touched', target: { kind: 'all' }, agents: false, args });
+      expect([a.outcome, a['exit'], a['shown'], a['total']], `refused at ${at}`).toEqual(['rows', 0, 8, 8]);
+      expect(a['items'], `refused at ${at}`).toEqual(args.map((p, k) => (k === at
+        ? { asked: k, file: p, pathRefused: true, trust: 'untrusted' }
+        : { asked: k, file: p, whole: true, sessions: [{ ccrcId: ID_A, latestMs: T0 + 1000 }], trust: 'untrusted' })));
+    }
+  }, HEAVY);
+
+  itLinuxOnly('history-store')('every path refused: the runner answers rows at exit 3 with one refused item per path, and the server reads a partial read naming path-refused, never measured and never nothing touched', () => {
+    const { box, plant } = touchedBox('ccrc-ovr-touched-allrefused-');
+    plant('Lallref', T0 + 1000, ['ccd/one.mjs']);
+    const args = [offGrammar, 'a:b', 'a*'];
+    const a = read(box, { verb: 'touched', target: { kind: 'all' }, agents: false, args });
+    expect([a.outcome, a['exit'], a['shown'], a['total']], JSON.stringify(a).slice(0, 300)).toEqual(['rows', 3, 3, 3]);
+    expect(a['items']).toEqual(args.map((p, k) => ({ asked: k, file: p, pathRefused: true, trust: 'untrusted' })));
+    expect(serverReads(a, args)).toEqual({ kind: 'rows', rows: [], partial: ['path-refused'] });
+  }, HEAVY);
+
+  itLinuxOnly('history-store')('a refused path and the budget cut: a cut path is neither refused nor read and is reported as the budget\'s; a refused path before the cut is its own item', () => {
+    const { box, plant } = touchedBox('ccrc-ovr-touched-refcut-');
+    plant('Lrefcut', T0 + 1000, ['ccd/one.mjs']);
+    const cutArgs = ['ccd/one.mjs', offGrammar, 'ccd/two.mjs'];
+    const firstArgs = [offGrammar, 'ccd/one.mjs'];
+    const probe = path.join(box.home, 'refcut.mjs');
+    fs.writeFileSync(probe, [
+      `import { overlordRead, TOUCHED_OPEN_BUDGET_MS } from ${JSON.stringify(pathToFileURL(READ).href)};`,
+      // The clock reads 0 at the start, then the budget exactly at the first check between paths.
+      'const clock = () => { const ticks = [0, TOUCHED_OPEN_BUDGET_MS]; return () => ticks.shift() ?? 1e12; };',
+      `const a = await overlordRead(${JSON.stringify(box.home)}, { verb: 'touched', target: { kind: 'all' }, agents: false, args: ${JSON.stringify(cutArgs)} }, Date.now(), clock());`,
+      `const b = await overlordRead(${JSON.stringify(box.home)}, { verb: 'touched', target: { kind: 'all' }, agents: false, args: ${JSON.stringify(firstArgs)} }, Date.now(), clock());`,
+      'process.stdout.write(JSON.stringify([a, b]));',
+    ].join('\n'));
+    const r = spawnSync(process.execPath, ['--no-warnings', probe], { encoding: 'utf8', timeout: 120_000, env: box.env });
+    expect(r.status, r.stderr).toBe(0);
+    const [cut, first] = JSON.parse(r.stdout) as Answer[];
+    // The refused path at index 1 is past the cut: it is not answered as refused, and the server names the budget alone.
+    expect([cut!.outcome, cut!['shown'], cut!['total']]).toEqual(['rows', 1, 3]);
+    expect(cut!['items']).toEqual([{ asked: 0, file: 'ccd/one.mjs', whole: true, sessions: [{ ccrcId: ID_A, latestMs: T0 + 1000 }], trust: 'untrusted' }]);
+    expect(serverReads(cut!, cutArgs)).toEqual({ kind: 'rows', rows: [{ path: 'ccd/one.mjs', ccrcId: ID_A, latestMs: T0 + 1000 }], partial: ['budget'] });
+    // The refused path at index 0 is before the cut: its item stands, the read path after it is cut, and both words are named.
+    expect([first!['exit'], first!['shown'], first!['total']]).toEqual([3, 1, 2]);
+    expect(first!['items']).toEqual([{ asked: 0, file: offGrammar, pathRefused: true, trust: 'untrusted' }]);
+    expect(serverReads(first!, firstArgs)).toEqual({ kind: 'rows', rows: [], partial: ['path-refused', 'budget'] });
   }, HEAVY);
 });

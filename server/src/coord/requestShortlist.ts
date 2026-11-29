@@ -29,8 +29,10 @@ import type { HistoryReadOutcome } from './overlordHistory.js';
 // ---------------------------------------------------------------------------------------------------------------- the words
 
 /** Why a touched read could not be measured. Each is its own condition, never folded into another or into an empty read.
- *  `link-down` is the link (no frame left, or no agent while a link is down); `answer-lost` is a send whose answer never read:
- *  a reply off the answer reader's grammar, or an agent error that is not a bad request (the port's `lost`). */
+ *  `link-down` is a request that never started (no frame left, or no agent while a link is down). `answer-lost` is the port's
+ *  `lost`, every loss after the request left (`remote/io.ts`, the `overlordHistory` adapter): a reply off the answer reader's
+ *  grammar, an agent error that is not a bad request, the agent's own timeout, an abort, and a link that drops after the
+ *  send, which the adapter cannot tell from an agent error. So `answer-lost` can be the link too, once the frame has left. */
 export type TouchedUnmeasuredWhy =
   | 'busy' | 'deadline' | 'not-served' | 'link-down' | 'answer-lost' | 'many-agents' | 'history-unreadable' | 'refused'
   | 'runs-unreadable';
@@ -189,7 +191,7 @@ export function touchedAnswerOf(o: HistoryReadOutcome, asked: TouchedRequest, li
     case 'no-agent': return no(linkDown ? 'link-down' : 'not-served');
     case 'many-agents': return no('many-agents');
     case 'unsupported': return no('not-served');
-    // A frame that never left is the link; a send whose answer never read is not.
+    // A frame that never left is the link; a send whose answer never read is every loss after the send, a dropped link included.
     case 'not-started': return no('link-down');
     case 'lost': return no('answer-lost');
     case 'timeout': return no('deadline');

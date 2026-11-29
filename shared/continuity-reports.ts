@@ -57,7 +57,18 @@ export type HookReport =
        *  more than it may send and sent the newest (an absent flag reads false). They say what the reply answered; the server
        *  verifies each, and its own window only widens off the record (`replyLinks`). */
       readonly answers: readonly number[]; readonly answersCut: boolean;
+      /** What opened the turn (chat B carries, rule 1), and the keys of the replies of the turns that launched the background tasks
+       *  whose notices the turn holds (shape B). An older hook sends neither: `other` and none (`hookReportOf`). */
+      readonly opener: ReplyOpener; readonly carries: readonly string[];
       readonly at: number };
+
+/** What OPENED a reply's turn, as the hook's reader reports it (chat B carries, rule 1): `prompt` when a real prompt row did, `other`
+ *  for anything else (a task notice, a typed command, a scheduled wake, a resume at idle, a message absorbed alone, or a turn the
+ *  reader bounded by no reported key). `hookReportOf` is its one reader: an absent field (an older hook) or any other word reads
+ *  `other`, so a mistake there falls off the record (`replyLinks`). */
+export type ReplyOpener = 'prompt' | 'other';
+/** Whether a value is one of the two words (the store's input check; the parser reads any other value as `other` itself). */
+export const isReplyOpener = (v: unknown): v is ReplyOpener => v === 'prompt' || v === 'other';
 
 /** The witness key (plan question 6, slug `witness-key-is-the-call-digest`): the sha256, as 64 lowercase hex, of the tool's full
  *  name (`mcp__door__<name>`), one newline, and the tool input printed by `jq -cS` with its trailing newline removed (`{}` for

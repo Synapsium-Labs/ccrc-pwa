@@ -19,7 +19,10 @@ import { actDoorsStoreOf, writeActInTx, type ActJournalPort, type ActWrite } fro
 import { registerOverlordActRoutes, ACT_ROUTE_WORD, type OverlordActRouteDeps } from '../src/coord/overlordActRoutes.js';
 import { MAIL_TOKEN_HEADER } from '../src/coord/token.js';
 import { NO_SESSION, type GateDecision } from '../src/auth/gate.js';
-import type { OverlordActKind } from '../../shared/overlord.js';
+import { actRow, type OverlordActKind } from '../../shared/overlord.js';
+import { actNaturalKey } from '../src/coord/overlordActs.js';
+import * as mayAct from '../src/coord/overlordMayAct.js';
+import { allowFor } from './actCases.js';
 import { ID_GATE_TOKEN, recorder } from './idGateFixture.js';
 import { testDeps } from './helpers.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
@@ -47,18 +50,27 @@ const journal = (): ActJournalPort => ({
 let opSeed = 0;
 const opKey = (): string => (++opSeed).toString(16).padStart(32, '0');
 let nextTarget = 100;
+/** One write, with a fresh allow the decider minted for exactly that write (#3759: the writer refuses any other). A programme is
+ *  named by its slug alone, its row id and incarnation null, so the allow binds no programme row. */
 const input = (over: Partial<ActWrite> = {}, kind: OverlordActKind = 'relay'): ActWrite => {
   const n = nextTarget++;
-  return {
-    allow: { act: kind, effect: null, programme: null, incarnation: null, naturalKey: '', cell: 'allow', generationId: 2 },
-    kind, state: 'done', target: { kind: 'request', id: n, revision: 0 }, targets: [{ kind: 'request', id: String(n), revision: 0 }],
+  const base: Omit<ActWrite, 'allow'> = {
+    // An answer carries its question's effect (the catalogue's `question-effect`); `acknowledge` stands in for it here.
+    kind, effect: actRow(kind)?.mayCarry === 'question-effect' ? 'acknowledge' : null, programme: null, cell: 'allow',
+    state: 'done', target: { kind: 'request', id: n, revision: 0 }, targets: [{ kind: 'request', id: String(n), revision: 0 }],
     requestId: n, widens: null, opens: null, summary: 'route it', why: 'its owner', authority: 'own', actor: ACTOR,
     identityStrength: 'attributed', isolation: 'shared-user', fence: { term: 1, generationId: 2, model: null, lane: null },
     op: { key: opKey(), door: 'relay', callSha256: 'c'.repeat(64), sessionId: 'overlord-a' }, checks: [], journalHighest: null, ...over,
   };
+  const answer = actRow(kind)?.answer === true
+    ? { kind: 'answer' as const, evidence: 'enough' as const, askOrAct: 'act' as const, blindCheck: 'clear-yes' as const }
+    : undefined;
+  const allow = over.allow ?? allowFor(mayAct, { act: base.kind, effect: base.effect, programme: null, cell: 'allow',
+    naturalKey: actNaturalKey(base.kind, base.target)?.key ?? 'no-key', generation: base.fence.generationId, answer });
+  return { ...base, allow };
 };
 const write = (db: DatabaseSync, programme: string | null, at: number, over: Partial<ActWrite> = {}, kind: OverlordActKind = 'relay'): number => {
-  const w = input({ ...over, allow: { ...input({}, kind).allow, programme } }, kind);
+  const w = input({ ...over, programme: programme === null ? null : { slug: programme, id: null, incarnation: null } }, kind);
   const r = tx(db, () => writeActInTx(db, journal(), w, at));
   if (!r.ok) throw new Error(`write refused: ${r.error} ${r.detail}`);
   return r.act.id;

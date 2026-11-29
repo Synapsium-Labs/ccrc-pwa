@@ -44,9 +44,12 @@ const NEXT_SET = set(nextRequestStateCases, [
   { id: 'N11 a hand back needs any taken state', old: 'HAND_BACK_MOVES.includes(move) && row.to !== ctx.takenFrom', new: 'HAND_BACK_MOVES.includes(move) && ctx.takenFrom === null' },
   { id: 'N12 an answer needs no acknowledgement', old: "  if (move === 'answer' && !ctx.ownerAcknowledged) return refuse('not-acknowledged');\n", new: '' },
   { id: 'N13 the recorded answer needs the acknowledgement', old: "move === 'answer' && !ctx.ownerAcknowledged", new: "(move === 'answer' || move === 'answer-recorded') && !ctx.ownerAcknowledged" },
-  { id: 'N14 close-unowned ignores open children', old: "['close-unowned', 'drop', 'escalate']", new: "['drop', 'escalate']" },
-  { id: 'N15 drop ignores open children', old: "['close-unowned', 'drop', 'escalate']", new: "['close-unowned', 'escalate']" },
-  { id: 'N16 escalate ignores open children', old: "['close-unowned', 'drop', 'escalate']", new: "['close-unowned', 'drop']" },
+  { id: 'N14 close-unowned ignores open children', old: "['close-unowned', 'drop', 'escalate', ", new: "['drop', 'escalate', " },
+  { id: 'N15 drop ignores open children', old: "['close-unowned', 'drop', 'escalate', ", new: "['close-unowned', 'escalate', " },
+  { id: 'N16 escalate ignores open children', old: "['close-unowned', 'drop', 'escalate', ", new: "['close-unowned', 'drop', " },
+  // Done tests B (review 4306 F1): a request's own close, verified or not, waits for its open children too.
+  { id: 'N37 close ignores open children', old: "'escalate', 'close', 'close-unverified']", new: "'escalate', 'close-unverified']" },
+  { id: 'N38 close-unverified ignores open children', old: "'escalate', 'close', 'close-unverified']", new: "'escalate', 'close']" },
   { id: 'N17 two open children are needed', old: 'ctx.openChildren > 0', new: 'ctx.openChildren > 1' },
   { id: 'N18 no children is open children', old: 'ctx.openChildren > 0', new: 'ctx.openChildren >= 0' },
   { id: 'N19 an open child is read for every move', old: 'NO_OPEN_CHILD_MOVES.includes(move) && ctx.openChildren > 0', new: 'ctx.openChildren > 0' },
@@ -288,6 +291,12 @@ const ANSWER_SET = shortSet(touchedAnswerCases, [
   { id: "A22 a refused path's index and path are not checked",
     old: "  if (file === undefined || v['file'] !== file) return null;\n  if (v['pathRefused'] === true) return 'path-refused';\n",
     new: "  if (v['pathRefused'] === true) return 'path-refused';\n  if (file === undefined || v['file'] !== file) return null;\n" },
+  // The carries of review 4244 (F3, F6): a refused path at a later index and beside a cut, and the forged item that marks a
+  // path refused and carries sessions, whose answer is pinned as measured behaviour.
+  { id: 'A23 a refused path is taken at the first index only', old: "  if (v['pathRefused'] === true) return 'path-refused';\n", new: "  if (v['pathRefused'] === true && i === 0) return 'path-refused';\n" },
+  { id: 'A24 a refused path hides the budget', old: "(w === 'budget' && budget)", new: "(w === 'budget' && budget && !pathRefused)" },
+  { id: 'A25 a refused path that carries sessions is read', old: "  if (v['pathRefused'] === true) return 'path-refused';\n", new: "  if (v['pathRefused'] === true && !Array.isArray(v['sessions'])) return 'path-refused';\n" },
+  { id: 'A26 a refused path that carries sessions is refused', old: "  if (v['pathRefused'] === true) return 'path-refused';\n", new: "  if (v['pathRefused'] === true) return Array.isArray(v['sessions']) ? null : 'path-refused';\n" },
 ]);
 
 const READ_SET = shortSet(touchedReadCases, [

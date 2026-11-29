@@ -6,8 +6,10 @@
 // Ring: L3, context C5 Coordination. It reads through its port alone, decides nothing (the answer is `targetVerdict`'s,
 // or `runPrMergedSeen`'s), and reads no clock and no fleet box: only stored columns, and, for `runPrMerged`, the session's
 // listed PR its caller hands it.
-import type { DoneTarget, TargetAnswer } from '../../../shared/doneTests.js';
-import { runPrMergedSeen, targetVerdict, type TargetFacts } from './doneTests.js';
+import type { DonePredicate, DoneTarget, TargetAnswer } from '../../../shared/doneTests.js';
+import {
+  parseDoneTest, requestAnswer, runPrMergedSeen, targetVerdict, type DoneTestParse, type RequestAnswerFacts, type TargetFacts,
+} from './doneTests.js';
 import type { CoordStore } from './store.js';
 
 /** What the reader needs of coordination, declared by this consumer: one run, the runs that review it, one item. */
@@ -44,6 +46,47 @@ export function readTarget(coord: TargetReadPort, target: DoneTarget): TargetAns
     facts = { kind: 'threw', why: thrownWord(err) };
   }
   return targetVerdict(target, facts);
+}
+
+/** What a request's test needs of coordination, declared by this consumer (done tests B, Task B1; F10): the target reads, plus
+ *  request ids A's two readers of a programme's runs and goals modifications that carry a request id. */
+export type DoneTestReadPort = TargetReadPort & Pick<CoordStore, 'runsForRequest' | 'modificationsForRequest'>;
+
+/** One predicate of a request's test with its answer. */
+export interface DoneTestAnswer { readonly predicate: DonePredicate; readonly answer: TargetAnswer }
+
+/** The stored `doneTest` (JSON text, the relay's) as a value for `parseDoneTest`: text that is not JSON parses as nothing. */
+const storedTest = (v: unknown): unknown => {
+  if (typeof v !== 'string') return v;
+  try { return JSON.parse(v) as unknown; } catch { return undefined; }
+};
+
+/** The facts one predicate reads: its owner's linked work runs (each answered as a bare target by `readTarget`) or its owner's
+ *  modifications. A read that throws is caught as `threw`, never folded into "none". */
+function requestFacts(coord: DoneTestReadPort, id: number, owner: string | null, predicate: DonePredicate): RequestAnswerFacts {
+  if (predicate === 'operator-confirms') return { kind: 'runs', answers: [] };
+  if (owner === null) return { kind: 'no-owner' };
+  try {
+    if (predicate === 'goals-modified') return { kind: 'modifications', mods: coord.modificationsForRequest(id, owner) };
+    const runs = coord.runsForRequest(id, owner).filter((r) => r.kind === 'work');
+    const bare = (runId: number): DoneTarget => (predicate === 'review-passed' ? { predicate, runId } : { predicate: 'run-closed', runId });
+    return { kind: 'runs', answers: runs.map((r) => readTarget(coord, bare(r.id))) };
+  } catch (err) {
+    return { kind: 'threw', why: thrownWord(err) };
+  }
+}
+
+/** A request's test and one answer per entry (plan §6, DT6): the stored test parsed by `parseDoneTest`, then each predicate bound
+ *  to its CURRENT owner's rows that carry the request's id (another programme's runs with the same id never count), answered by
+ *  `requestAnswer`. A test that does not parse has no answers; `doneTestVerdict` reads it as `none`. */
+export function readDoneTest(coord: DoneTestReadPort, r: { readonly id: number; readonly owner: string | null; readonly doneTest: unknown }):
+  { readonly test: DoneTestParse; readonly answers: readonly DoneTestAnswer[] } {
+  const test = parseDoneTest(storedTest(r.doneTest));
+  if (!test.ok) return { test, answers: [] };
+  return {
+    test,
+    answers: test.test.map((e) => ({ predicate: e.predicate, answer: requestAnswer(e.predicate, requestFacts(coord, r.id, r.owner, e.predicate)) })),
+  };
 }
 
 /** A session's PR as the newest fleet listing shows it, with the branch the session is on; null when the listing has no row

@@ -258,3 +258,31 @@ the floors' seven act reads sets with the two checks that the floors and the set
 guards (`anchors`, `citations`, `dtbd`, `docs-grammar`, `topology-clean`, and `deviation-refs` after a fetch of `main`). The
 server's type check whole, the tests project's narrowed to the changed test files (the whole one meets the slice's memory cap),
 and the console's, each clean.
+
+## 10. The landing merges (review 4323 accepted)
+
+Two merges of `main`, each keeping both sides, each count re-derived from the census on the merged tree:
+
+| Count | `00c22730f0` | first merge | `64fdbe6e92` | second merge |
+|---|---|---|---|---|
+| routes scanned | 348 | 350 | 349 | 351 |
+| HTTP half | 345 | 347 | 346 | 348 |
+| gated | 225 | 226 | 226 | 227 |
+| exempt-HTTP | 120 | 121 | 120 | 121 |
+| route files | 35 | 36 | 35 | 36 |
+| box-token lanes | 109 | 110 | 109 | 110 |
+| machine lanes | 106 | 107 | 106 | 107 |
+| client rows | 105 | 106 | 105 | 106 |
+| door rows (not doors) | 39 (13) | 40 (14) | 40 (13) | 41 (14) |
+| coord-token call sites | 20 | 20 | 20 | 20 |
+
+The second merge brought #3759 (act rows A3): the act writer refuses an allow the may-act decider did not mint. So the two
+suites that write acts, `overlord-act-read` and `overlord-acts-outcome`, now mint each write's allow through `allowFor`
+(`server/test/actCases.ts`), as the store's own suite does. `AllowAsk` gained two optional fields, `answer` and `statedEntry`,
+defaulting to what was hard-coded before, so an answer act and `state-a-fact` can be minted too. The answer kinds carry
+`acknowledge` as their question's effect, a fixture choice.
+
+Since #3759 the writer widens only into the act's own programme. The read's widened arm still matters for a row an older build
+wrote, which the schema still allows. The outcome suite's widened row is therefore a real widening through the writer, its
+widened programme then moved by one `UPDATE`, standing for that row (the coordinator's yes). Hand mutant: with the read's
+widened arm off, that case alone goes red, so it is the arm's only guard.

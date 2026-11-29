@@ -402,8 +402,11 @@ describe('the reply report: sent at a main Stop, spooled and resent (the one rep
     const rs = reports();
     expect(rs).toHaveLength(1);
     // `fromUuid` last: the hook adds the event's own session id at the send, never in the body it builds or spools (review 4173 F3).
-    expect(Object.keys(rs[0]!)).toEqual(['kind', 'entryUuid', 'turnAt', 'text', 'truncated', 'answers', 'fromId', 'at', 'fromUuid']);
+    expect(Object.keys(rs[0]!)).toEqual(['kind', 'entryUuid', 'turnAt', 'text', 'truncated', 'answers', 'opener', 'carries', 'fromId', 'at', 'fromUuid']);
     expect(rs[0]!['answers'], 'a prompt that is no nudge names no message').toEqual([]);
+    // Chat B carries: the library's two record-state fields ride the body as built. The session's first reply has no reported key,
+    // so its start is not proven: `other`; no notice, so nothing carried.
+    expect([rs[0]!['opener'], rs[0]!['carries']]).toEqual(['other', []]);
     expect(rs[0]).toMatchObject({ kind: 'reply', entryUuid: TU(7), text: 'the answer\n\nwith two paragraphs', truncated: false, fromId: ID, fromUuid: UUID });
     for (const k of ['turnAt', 'at']) {
       expect(Number.isInteger(rs[0]![k]), k).toBe(true);
