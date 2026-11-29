@@ -5,7 +5,14 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MutantSet } from './mutate.js';
-import { parseDoneTestCases, targetVerdictCases, type DoneTestDeciders } from '../doneTestCases.js';
+import {
+  doneTestVerdictCases, laneMoveOfCases, parseDoneTestCases, readDoneTestCases, requestAnswerCases, targetVerdictCases,
+  type DoneTestDeciders, type DoneTestReaderModule,
+} from '../doneTestCases.js';
+import {
+  dependencyMoveCases, followOnAdmitCases, followOnCandidatesCases, parentMoveCases, type FollowOnDeciders,
+} from '../requestFollowOnCases.js';
+import { requestMeasuresCases, type MeasuresDeciders } from '../requestMeasuresCases.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const DECIDER_TS = path.join(ROOT, 'server/src/coord/doneTests.ts');
@@ -70,7 +77,195 @@ export const TARGET_VERDICT_SET: MutantSet<DoneTestDeciders> = {
   ],
 };
 
+// Done tests B (Tasks B1, B2 and B5): `doneTestVerdict`, the four follow-on deciders and the request measures, each against
+// the cases its oracle wrote from the plan's tables without opening the decider. The plan's named mutants come first in each.
+export const DONE_TEST_VERDICT_KEY = 'server/src/coord/doneTests.ts#doneTestVerdict';
+export const DONE_TEST_VERDICT_SET: MutantSet<DoneTestDeciders> = {
+  modulePath: DECIDER_TS,
+  suite: doneTestVerdictCases,
+  mutants: [
+    // The plan's: unmeasured read as pending, the lane closing with nothing passed, an ended answer counted as passed.
+    { id: 'DT-DV-1', old: "if (words.includes('unmeasured')) return 'hold';", new: '' },
+    { id: 'DT-DV-2', old: "return ask === 'door' ? 'close-unverified' : 'none';", new: "return 'close-unverified';" },
+    { id: 'DT-DV-3', old: "(a.kind === 'ended' ? 'pending' : a.kind)", new: "(a.kind === 'ended' ? 'passed' : a.kind)" },
+    // The other rows.
+    { id: 'DT-DV-4', old: "if (answers.length !== test.test.length) return 'hold';", new: '' },
+    { id: 'DT-DV-5', old: "if (!test.ok) return 'none';", new: "if (!test.ok) return 'hold';" },
+    { id: 'DT-DV-6', old: "if (words.includes('pending')) return 'none';", new: '' },
+    { id: 'DT-DV-7', old: "if (words.includes('passed')) return 'close-unverified';", new: '' },
+    { id: 'DT-DV-8', old: "if (words.every((w) => w === 'passed')) return 'close';", new: "if (words.includes('passed')) return 'close';" },
+    { id: 'DT-DV-9', old: "(a.kind === 'ended' ? 'pending' : a.kind)", new: 'a.kind' },
+    { id: 'DT-DV-10', old: "return ask === 'door' ? 'close-unverified' : 'none';", new: "return ask === 'door' ? 'none' : 'close-unverified';" },
+  ],
+};
+
+// Stage 2: a request's answer over its linked rows, and the lane's move on a verdict.
+export const REQUEST_ANSWER_KEY = 'server/src/coord/doneTests.ts#requestAnswer';
+export const REQUEST_ANSWER_SET: MutantSet<DoneTestDeciders> = {
+  modulePath: DECIDER_TS,
+  suite: requestAnswerCases,
+  mutants: [
+    // The plan's (Task B1): read unmeasured as pending, count an ended run as passed, count a modification whose PR has not merged.
+    { id: 'DT-RA-1', old: 'if (held !== undefined) return held;', new: "if (held !== undefined) return pending('held');" },
+    { id: 'DT-RA-2', old: "const won = as.find((a) => a.kind === 'passed');", new: "const won = as.find((a) => a.kind === 'passed' || a.kind === 'ended');" },
+    { id: 'DT-RA-3', old: 'const counted = read.mods.find((m) => m.pr === null || m.mergedAt !== null);', new: 'const counted = read.mods[0];' },
+    // The other rows.
+    { id: 'DT-RA-4', old: "if (predicate === 'operator-confirms') return unmeasurable('no-linked-item');", new: '' },
+    { id: 'DT-RA-5', old: "if (read.kind === 'threw') return unmeasured(read.why);", new: "if (read.kind === 'threw') return pending(read.why);" },
+    { id: 'DT-RA-6', old: "if (read.kind === 'no-owner') return pending('no-owner');", new: "if (read.kind === 'no-owner') return unmeasurable('no-owner');" },
+    { id: 'DT-RA-7', old: "if (predicate === 'pr-merged' && won !== undefined) return won;", new: '' },
+    { id: 'DT-RA-8', old: 'if (won !== undefined && open.length === 0) return won;', new: 'if (won !== undefined) return won;' },
+    { id: 'DT-RA-9', old: "if (as.length === 0) return pending('no-linked-run');", new: "if (as.length === 0) return passed('no-linked-run');" },
+    { id: 'DT-RA-10', old: 'if (cannot !== undefined) return cannot;', new: '' },
+    { id: 'DT-RA-11', old: "if (open.length > 0) return pending(joined([...open, ...as.filter((a) => a.kind === 'ended')]));", new: '' },
+    { id: 'DT-RA-12', old: "if (read.kind !== 'runs') return unmeasurable('facts-mismatch');", new: '' },
+  ],
+};
+
+export const LANE_MOVE_OF_KEY = 'server/src/coord/doneTests.ts#laneMoveOf';
+export const LANE_MOVE_OF_SET: MutantSet<DoneTestDeciders> = {
+  modulePath: DECIDER_TS,
+  suite: laneMoveOfCases,
+  mutants: [
+    // The plan's (Task B3): let the lane move a request whose verdict is `hold`.
+    { id: 'DT-LM-1', old: "if (verdict === 'close' && (state", new: "if ((verdict === 'close' || verdict === 'hold') && (state" },
+    // The other rows.
+    { id: 'DT-LM-2', old: "if (verdict === 'close-unverified' && state === 'in-progress')", new: "if (verdict === 'close-unverified')" },
+    { id: 'DT-LM-3', old: "(state === 'in-progress' || state === 'done-unverified')) return 'close';", new: "state === 'in-progress') return 'close';" },
+    { id: 'DT-LM-4', old: "if (verdict === 'close-unverified' && state === 'in-progress') return 'close-unverified';", new: '' },
+  ],
+};
+
+const FOLLOW_ON_TS = path.join(ROOT, 'server/src/coord/requestFollowOn.ts');
+export const FOLLOW_ON_CANDIDATES_KEY = 'server/src/coord/requestFollowOn.ts#followOnCandidates';
+export const FOLLOW_ON_ADMIT_KEY = 'server/src/coord/requestFollowOn.ts#followOnAdmit';
+export const PARENT_MOVE_KEY = 'server/src/coord/requestFollowOn.ts#parentMove';
+export const DEPENDENCY_MOVE_KEY = 'server/src/coord/requestFollowOn.ts#dependencyMove';
+
+export const FOLLOW_ON_CANDIDATES_SET: MutantSet<FollowOnDeciders> = {
+  modulePath: FOLLOW_ON_TS,
+  suite: followOnCandidatesCases,
+  mutants: [
+    { id: 'DT-FC-1', old: "if (moved.parentRequestId !== null) out.push({ id: moved.parentRequestId, ask: 'parent' });", new: '' },
+    { id: 'DT-FC-2', old: "if (moved.isParent) out.push({ id: moved.id, ask: 'parent' });", new: '' },
+    { id: 'DT-FC-3', old: "if (moved.to === 'blocked')", new: "if (moved.to === 'needs-you')" },
+    { id: 'DT-FC-4', old: 'if (isTerminalRequestState(moved.to)) out.push', new: "if (moved.to === 'done') out.push" },
+    { id: 'DT-FC-5', old: "out.push({ id: moved.id, ask: 'dependents' });", new: "out.push({ id: moved.id, ask: 'dependency' });" },
+    {
+      id: 'DT-FC-6',
+      old: "if (moved.parentRequestId !== null) out.push({ id: moved.parentRequestId, ask: 'parent' });\n  if (moved.isParent) out.push({ id: moved.id, ask: 'parent' });",
+      new: "if (moved.isParent) out.push({ id: moved.id, ask: 'parent' });\n  if (moved.parentRequestId !== null) out.push({ id: moved.parentRequestId, ask: 'parent' });",
+    },
+  ],
+};
+
+export const FOLLOW_ON_ADMIT_SET: MutantSet<FollowOnDeciders> = {
+  modulePath: FOLLOW_ON_TS,
+  suite: followOnAdmitCases,
+  mutants: [
+    { id: 'DT-FA-1', old: 'if (s.moves >= FOLLOW_ON_CAP)', new: 'if (s.moves > FOLLOW_ON_CAP)' },
+    { id: 'DT-FA-2', old: "if (s.seen) return 'seen';", new: '' },
+    {
+      id: 'DT-FA-3',
+      old: "if (s.moves >= FOLLOW_ON_CAP) return 'capped';\n  if (s.seen) return 'seen';",
+      new: "if (s.seen) return 'seen';\n  if (s.moves >= FOLLOW_ON_CAP) return 'capped';",
+    },
+    { id: 'DT-FA-4', old: 'export const FOLLOW_ON_CAP = 16;', new: 'export const FOLLOW_ON_CAP = 17;' },
+  ],
+};
+
+// Two mutants are left out on purpose, being equivalent: dropping the terminal clause of row 1 (rows 2 to 5 each ask for a
+// state no terminal parent holds), and reading row 5 over every child rather than the counting ones (a child that does not
+// count has ended, so it is never open).
+export const PARENT_MOVE_SET: MutantSet<FollowOnDeciders> = {
+  modulePath: FOLLOW_ON_TS,
+  suite: parentMoveCases,
+  mutants: [
+    // The plan's: count a child that failed before the operator's answer.
+    { id: 'DT-PM-1', old: '!(endedBadly(c.state) && c.endedAt !== null && p.answeredAt !== null && c.endedAt < p.answeredAt)', new: 'true' },
+    // The other rows.
+    { id: 'DT-PM-2', old: 'c.endedAt < p.answeredAt', new: 'c.endedAt <= p.answeredAt' },
+    { id: 'DT-PM-3', old: 'if (isTerminalRequestState(p.state) || p.takenFrom !== null) return null;', new: 'if (isTerminalRequestState(p.state)) return null;' },
+    { id: 'DT-PM-5', old: "&& leaves('needs-you', p.state)) return", new: "&& p.state !== 'needs-you') return" },
+    { id: 'DT-PM-6', old: 'if (counting.length > 0 && counting.every', new: 'if (counting.every' },
+    { id: 'DT-PM-7', old: "counting.every((c) => c.state === 'done')", new: "counting.every((c) => c.state !== 'failed')" },
+    { id: 'DT-PM-8', old: "(p.state === 'in-progress' || answeredNeedsYou)) {", new: "p.state === 'in-progress') {" },
+    { id: 'DT-PM-9', old: "const answeredNeedsYou = p.state === 'needs-you' && p.answered;", new: "const answeredNeedsYou = p.state === 'needs-you';" },
+    { id: 'DT-PM-10', old: 'p.children.some((c) => c.routed)', new: 'p.children.length > 0' },
+    { id: 'DT-PM-12', old: "const endedBadly = (s: RequestState): boolean => s === 'failed' || s === 'dropped';", new: "const endedBadly = (s: RequestState): boolean => s === 'failed';" },
+    { id: 'DT-PM-13', old: "if (counting.some((c) => endedBadly(c.state)) && leaves('needs-you', p.state))", new: "if (p.children.some((c) => endedBadly(c.state)) && leaves('needs-you', p.state))" },
+  ],
+};
+
+export const DEPENDENCY_MOVE_SET: MutantSet<FollowOnDeciders> = {
+  modulePath: FOLLOW_ON_TS,
+  suite: dependencyMoveCases,
+  mutants: [
+    // The plan's: read the programme's state column without its durable end.
+    { id: 'DT-DM-1', old: 'if (t.live || t.openRuns !== 0) return null;', new: 'if (t.openRuns !== 0) return null;' },
+    // The other rows.
+    { id: 'DT-DM-2', old: 'if (t.live || t.openRuns !== 0) return null;', new: 'if (t.live) return null;' },
+    { id: 'DT-DM-3', old: 'if (dependsOnKind(d.dependsOn) !== t.kind) return null;', new: '' },
+    { id: 'DT-DM-4', old: "if (t.state === 'done') return UNBLOCK;\n    if (endedBadly", new: "if (t.state === 'done' || t.state === 'done-unverified') return UNBLOCK;\n    if (endedBadly" },
+    { id: 'DT-DM-5', old: 'if (endedBadly(t.state)) return ENDED;', new: '' },
+    { id: 'DT-DM-6', old: "if (t.state === 'abandoned') return ENDED;", new: '' },
+    { id: 'DT-DM-7', old: "  if (t.state === 'done') return UNBLOCK;\n  if (t.state === 'abandoned')", new: "  if (t.state === 'abandoned')" },
+    { id: 'DT-DM-8', old: "/^request:./.test(v) ? 'request'", new: "v.startsWith('request') ? 'request'" },
+    { id: 'DT-DM-9', old: "/^programme:./.test(v) ? 'programme'", new: "v.startsWith('programme') ? 'programme'" },
+    // Review 4306 A6: a bare prefix names no row, so the character after the colon is required.
+    { id: 'DT-DM-10', old: "/^request:./.test(v)", new: "/^request:/.test(v)" },
+    { id: 'DT-DM-11', old: "/^programme:./.test(v)", new: "/^programme:/.test(v)" },
+  ],
+};
+
+const MEASURES_TS = path.join(ROOT, 'server/src/coord/requestMeasures.ts');
+export const REQUEST_MEASURES_KEY = 'server/src/coord/requestMeasures.ts#requestMeasures';
+export const REQUEST_MEASURES_SET: MutantSet<MeasuresDeciders> = {
+  modulePath: MEASURES_TS,
+  suite: requestMeasuresCases,
+  mutants: [
+    // The plan's: drop the counter from the read-back, count `close-unverified` as done.
+    { id: 'DT-RM-1', old: "const READ_BACK_MOVES: readonly string[] = ['acknowledge', 'counter'];", new: "const READ_BACK_MOVES: readonly string[] = ['acknowledge'];" },
+    { id: 'DT-RM-2', old: "if (ending.toState === 'done') done += 1;", new: "if (ending.toState === 'done' || ending.toState === 'done-unverified') done += 1;" },
+    // The other rows.
+    { id: 'DT-RM-3', old: 'const inWindow = (at: number): boolean => at >= from && at <= now;', new: 'const inWindow = (at: number): boolean => at > from && at <= now;' },
+    { id: 'DT-RM-4', old: 'samples.push(Math.max(0, back.at - route.at));', new: 'samples.push(back.at - route.at);' },
+    { id: 'DT-RM-5', old: 'const back = list.slice(routeAt + 1).find', new: 'const back = list.find' },
+    { id: 'DT-RM-6', old: 'for (const m of [...moves].sort((a, b) => a.id - b.id)) {', new: 'for (const m of [...moves]) {' },
+    { id: 'DT-RM-7', old: 'p85Ms: percentile(samples, 85)', new: 'p85Ms: percentile(samples, 90)' },
+    { id: 'DT-RM-8', old: "if (m.move !== 'needs-you' || m.actorKind !== 'server') continue;", new: "if (m.move !== 'needs-you') continue;" },
+    { id: 'DT-RM-9', old: "const ENDING_STATES: readonly RequestState[] = ['done', 'done-unverified', 'failed', 'dropped'];", new: "const ENDING_STATES: readonly RequestState[] = ['done', 'done-unverified', 'failed'];" },
+    { id: 'DT-RM-10', old: "const readBack: Quantiles = samples.length === 0 ? { kind: 'no-data' }", new: "const readBack: Quantiles = samples.length < 0 ? { kind: 'no-data' }" },
+    { id: 'DT-RM-11', old: '(of === 0 ? { kind: \'no-data\' }', new: '(of < 0 ? { kind: \'no-data\' }' },
+    { id: 'DT-RM-12', old: 'if (back === undefined) awaiting += 1;', new: 'if (back === undefined) awaiting += 0;' },
+    { id: 'DT-RM-13', old: 'if (route !== undefined && inWindow(route.at)) {', new: 'if (route !== undefined) {' },
+    { id: 'DT-RM-14', old: 'if (ending !== undefined && inWindow(ending.at)) {', new: 'if (ending !== undefined) {' },
+    { id: 'DT-RM-15', old: "declines: windowed.filter((m) => m.move === 'decline').length", new: "declines: moves.filter((m) => m.move === 'decline').length" },
+    { id: 'DT-RM-16', old: "if (m.reason === null) unreasoned += 1;", new: "if (m.reason === null) unreasoned += 0;" },
+    { id: 'DT-RM-17', old: 'medianMs: percentile(samples, 50)', new: 'medianMs: percentile(samples, 51)' },
+  ],
+};
+
+// Review 4306 A7: the request reader reads only an owner's work runs that carry the request's id.
+export const READ_DONE_TEST_KEY = 'server/src/coord/doneTestRead.ts#readDoneTest';
+export const READ_DONE_TEST_SET: MutantSet<DoneTestReaderModule> = {
+  modulePath: path.join(ROOT, 'server/src/coord/doneTestRead.ts'),
+  suite: readDoneTestCases,
+  mutants: [
+    { id: 'DT-RD-1', old: ".filter((r) => r.kind === 'work')", new: '' },
+  ],
+};
+
 export const DONE_TEST_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [PARSE_DONE_TEST_KEY]: PARSE_DONE_TEST_SET as MutantSet<never>,
   [TARGET_VERDICT_KEY]: TARGET_VERDICT_SET as MutantSet<never>,
+  [DONE_TEST_VERDICT_KEY]: DONE_TEST_VERDICT_SET as MutantSet<never>,
+  [FOLLOW_ON_CANDIDATES_KEY]: FOLLOW_ON_CANDIDATES_SET as MutantSet<never>,
+  [FOLLOW_ON_ADMIT_KEY]: FOLLOW_ON_ADMIT_SET as MutantSet<never>,
+  [PARENT_MOVE_KEY]: PARENT_MOVE_SET as MutantSet<never>,
+  [DEPENDENCY_MOVE_KEY]: DEPENDENCY_MOVE_SET as MutantSet<never>,
+  [REQUEST_MEASURES_KEY]: REQUEST_MEASURES_SET as MutantSet<never>,
+  [REQUEST_ANSWER_KEY]: REQUEST_ANSWER_SET as MutantSet<never>,
+  [LANE_MOVE_OF_KEY]: LANE_MOVE_OF_SET as MutantSet<never>,
+  [READ_DONE_TEST_KEY]: READ_DONE_TEST_SET as MutantSet<never>,
 };

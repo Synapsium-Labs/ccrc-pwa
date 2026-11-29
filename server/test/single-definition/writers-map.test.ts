@@ -476,8 +476,9 @@ describe(TABLES_PIN, () => {
       // The Overlord's request record (W2 request record A, §5.1): one module owns the three tables. The insert writes the row; the
       // move writer moves it with its one revision raise; the parent's clock is the one bookkeeping writer (F2). The citations are
       // the insert's alone, and the move rows `appendMove`'s alone, for both appliers (F7). Request ids A adds the second
-      // bookkeeping writer, a request's line of news from the mail door (RI5).
-      overlord_requests: ['applyRequestInsertInTx', 'applyRequestMoveInTx', 'setParentClockInTx', 'stampRequestNewsInTx'].map((f) => `server/src/coord/overlordRequestStore.ts#${f}`),
+      // bookkeeping writer, a request's line of news from the mail door (RI5). Done tests B moves the move writer's row write into
+      // `applyMoveRowInTx`, which `applyRequestMoveInTx` and the follow-on step's own moves both call.
+      overlord_requests: ['applyMoveRowInTx', 'applyRequestInsertInTx', 'setParentClockInTx', 'stampRequestNewsInTx'].map((f) => `server/src/coord/overlordRequestStore.ts#${f}`),
       overlord_request_messages: ['server/src/coord/overlordRequestStore.ts#applyRequestInsertInTx'],
       overlord_request_moves: ['server/src/coord/overlordRequestStore.ts#appendMove'],
       // The Overlord's act rows (W2 act rows A, §10.1): one module owns the table. The insert and the settle are the journal's two

@@ -12,7 +12,8 @@ import {
   INVARIANT_MAP, i12FollowUpClock, invariantVerdict, type FactsRead, type I12Facts, type InvariantInput, type InvariantVerdict,
 } from '../src/coord/invariants.js';
 import {
-  applyRequestInsertInTx, applyRequestMoveInTx, planRequestInsertInTx, planRequestMoveInTx, requestById, type RequestInsertInput, type RequestMoveInput,
+  applyRequestInsertInTx, applyRequestMoveInTx, FOLLOW_ON_READS, parentFactsOf, planRequestInsertInTx, planRequestMoveInTx, requestById,
+  type FollowOnReads, type RequestInsertInput, type RequestMoveInput,
 } from '../src/coord/overlordRequestStore.js';
 import { REQUEST_NEXT_MOVE_MS, UNCLOCKED_REQUEST_STATES, OPEN_REQUEST_STATES, type RequestMove } from '../../shared/overlordRequests.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
@@ -158,17 +159,23 @@ const open = (db: DatabaseSync, over: Partial<RequestInsertInput> = {}): number 
   if (!p.ok) throw new Error(`insert refused: ${p.why}`);
   return applyRequestInsertInTx(db, p.plan).row.id;
 });
-const mv = (db: DatabaseSync, id: number, move: RequestMove, over: Partial<RequestMoveInput> = {}): void => {
+const mv = (db: DatabaseSync, id: number, move: RequestMove, over: Partial<RequestMoveInput> = {}, reads: FollowOnReads = FOLLOW_ON_READS): void => {
   const actor = over.actor ?? (['drop', 'route', 'escalate'].includes(move) ? 'overlord' : 'server');
   tx(db, () => {
     const p = planRequestMoveInTx(db, { id, move, actor, actorId: actor === 'overlord' ? 'overlord-a' : 'server', at: T + 1_000, expectRevision: null, reason: null,
       promiseAt: null, set: {}, ...over });
     if (!p.ok) throw new Error(`${move} refused: ${p.why}`);
-    applyRequestMoveInTx(db, p.plan, null);
+    applyRequestMoveInTx(db, p.plan, null, reads);
   });
 };
-const dropIt = (db: DatabaseSync, id: number): void => { mv(db, id, 'drop', { reason: 'dropped', set: { closeNote: 'n' } }); };
-const closeIt = (db: DatabaseSync, id: number): void => { mv(db, id, 'close-unowned', { set: { closeNote: 'n' } }); };
+/** The move writer alone (done tests B): the follow-on step sees no children, no dependents and no dependency, so it moves
+ *  nothing, and the parent's clock (F2) is read as the writer leaves it. One case below runs the step too. */
+const WRITER_ALONE: FollowOnReads = {
+  childrenOf: () => [], blockedOn: () => [], dependencyTarget: () => ({ kind: 'unreadable' }),
+  parentFacts: (db, p) => { const f = parentFactsOf(db, p); return f === 'unreadable' ? f : { ...f, children: [] }; },
+};
+const dropIt = (db: DatabaseSync, id: number): void => { mv(db, id, 'drop', { reason: 'dropped', set: { closeNote: 'n' } }, WRITER_ALONE); };
+const closeIt = (db: DatabaseSync, id: number): void => { mv(db, id, 'close-unowned', { set: { closeNote: 'n' } }, WRITER_ALONE); };
 
 describe('I12 over the real request store', () => {
   it('an empty migrated database holds, and a freshly opened request holds through its own clock', () => {
@@ -217,6 +224,15 @@ describe('I12 over the real request store', () => {
       expect(subjects(i12(db))).toEqual([`request:${parent}`]);
     });
   }
+
+  it('with the follow-on step (done tests B): a parent whose last child was dropped moves to needs-you, unclocked, and holds', () => {
+    const db = openDb();
+    const parent = open(db);
+    const child = open(db, { parentRequestId: parent });
+    mv(db, child, 'drop', { reason: 'dropped', set: { closeNote: 'n' } });
+    expect(requestById(db, parent)).toMatchObject({ state: 'needs-you', followUpAt: null, revision: 1 });
+    expect(i12(db)).toEqual({ kind: 'holds' });
+  });
 
   it('a parent in needs-you with no clock holds, and a request whose move left it in an unclocked state holds', () => {
     const db = openDb();

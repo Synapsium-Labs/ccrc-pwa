@@ -192,6 +192,7 @@ import { runOverlordAttempt, type OverlordLanePort } from './continuity/renewalA
 import { renewalReadingsOf } from './continuity/renewalReadingsWiring.js';
 import { runTimersLane, timerListingOf } from './continuity/timerLane.js';
 import { runQuizLane } from './continuity/quizLane.js';
+import { runDoneTestBootPass, runDoneTestPass } from './coord/doneTestLane.js';
 import { runSequenceRetentionLane } from './coord/sequenceRetentionLane.js';
 import { runForecastLane, spendReadingOf } from './coord/forecastLane.js';
 import { limitSamplePass } from './limitSampler.js';
@@ -3002,6 +3003,7 @@ export class FleetWatcher {
       void this.sweepResponses().catch(() => { /* one bad sweep must not kill the poll */ });
       // NEVER awaited, the same reasons: the weekly replay QUIZ lane (Overlord §3.3.9 C52, W1a): at most one operator item a week.
       void this.sweepQuiz().catch(() => { /* one bad sweep must not kill the poll */ });
+      void this.sweepDoneTests().catch(() => { /* one bad sweep must not kill the poll */ }); // the done-test lane (Overlord W2 §5.5)
       // NEVER awaited, the same reasons: the FORECAST lane (Overlord W2 §5.6): seals each closed wave, scores each seal at its date.
       void this.sweepForecasts().catch(() => { /* one bad sweep must not kill the poll */ });
       // NEVER awaited, the same reasons: the decision model's ANCHOR-SET lane (Overlord W2): a daily pass of asks, each on the 2 s deadline.
@@ -6528,6 +6530,18 @@ export class FleetWatcher {
     const port = this.deps.quiz;
     if (!port) return;
     await this.runLane('quiz', () => { runQuizLane(port, this.deps.time.clock.wall(), (line) => console.warn(line)); });
+  }
+
+  /** The done-test lane (Overlord W2 done tests B, `coord/doneTestLane.ts`): the boot pass once, then one pass a minute. */
+  private doneTestsBooted = false;
+  async sweepDoneTests(): Promise<void> {
+    const port = this.deps.doneTests;
+    if (!port) return;
+    await this.runLane('doneTests', () => {
+      const log = (line: string): void => { console.warn(line); };
+      if (!this.doneTestsBooted) { runDoneTestBootPass(port, this.deps.time.clock.wall(), log); this.doneTestsBooted = true; }
+      runDoneTestPass(port, this.deps.time.clock.wall(), log);
+    });
   }
 
   /** The forecast lane (Overlord W2 forecasts A, `coord/forecastLane.ts`): one seal-and-score pass; a failure logs one line.
