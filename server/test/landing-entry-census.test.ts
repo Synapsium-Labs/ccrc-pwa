@@ -5,7 +5,7 @@
 // step. `advanceLanding` stays the owner of pin, repin, ejection and the verified-pin witness; replay writes none of
 // them; the journal-derived overlay (subjects, authority, cursor) has one SQL writer, the private
 // `applyLandingRecord`; and one allocator (`nextId`, in `landingEntry.ts`) names every new entry id.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
@@ -18,15 +18,26 @@ const ROUTES = 'server/src/coord/routes.ts';
 const WRITER = 'CoordStore.advanceLanding';
 const ADVANCE_ACT = 'registerCoordRoutes.advanceAct';
 const FILES = walkSrc({ roots: ['server/src'], min: 150 });
+// Wave 5p (#3775): the one parse of the tree, outside any case's 20 s limit. Every later pass over FILES is served
+// from the scan's cache (`scan/symbols.ts`); it still reads each file's text from disk to compare it.
+beforeAll(() => { for (const f of FILES) sqlStatementsInFile(f); }, 120_000);
+const SPANS = new Map<string, { start: number; end: number }>();
+/** A symbol's span in the store, looked up once per name for this file's run (wave 5p, #3775): `symbolOf` reads the
+ *  store from disk on every call, and the cases below ask per statement. No case rewrites the store. */
+const storeSpan = (name: string): { start: number; end: number } => {
+  let s = SPANS.get(name);
+  if (s === undefined) { s = symbolOf(STORE, name); SPANS.set(name, s); }
+  return s;
+};
 const inWriter = (q: { file: string; start: number }) => {
-  const s = symbolOf(STORE, WRITER);
+  const s = storeSpan(WRITER);
   return q.file.endsWith(STORE) && q.start >= s.start && q.start < s.end;
 };
 const AUTHORITY = 'CoordStore.writeLandingAuthority';
 const REPLAY = 'CoordStore.replayLandingJournal';
 const APPLY = 'CoordStore.applyLandingRecord';
 const inSymbol = (name: string) => (q: { file: string; start: number }) => {
-  const s = symbolOf(STORE, name);
+  const s = storeSpan(name);
   return q.file.endsWith(STORE) && q.start >= s.start && q.start < s.end;
 };
 /** Migration 39 (and any later one) is DDL and the overlay's one seed row, in `schema.ts` template text that the
