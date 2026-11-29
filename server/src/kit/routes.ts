@@ -38,7 +38,7 @@ import { KIT_HOMES_CAP } from '../ccdargv.js';
 import type { RunCcd } from '../coord/ports.js';
 import type { FleetState } from '../fleetstate.js';
 import { refuseRoute } from '../refuse.js';
-import { rowStanding } from '../sessionReading.js';
+import { rowStanding, type RowStandingFacts } from '../sessionReading.js';
 import { decideKit, layerRefusalOf, layerWidens, seededOf, type KitStoreView } from './decideKit.js';
 import { driftHomesOf, driftOf, type DriftSession } from './driftOf.js';
 import { readHomeCensus } from './homeCensus.js';
@@ -58,7 +58,7 @@ export interface KitRouteDeps {
   readonly runCcd: RunCcd;
   readonly fleetState: () => Pick<FleetState, 'ccdVerbs'> | undefined;
   /** The fleet the watcher last broadcast, or null when none has been (`fleet-unmeasured`). */
-  readonly fleet: () => readonly Pick<FleetSession, 'id' | 'wrapper' | 'project' | 'presence' | 'lifecycle' | 'unmeasured'>[] | null;
+  readonly fleet: () => readonly (Pick<FleetSession, 'id' | 'wrapper' | 'project' | 'unmeasured'> & RowStandingFacts)[] | null;
   readonly profileRoles: () => KitProfileRoles | null;
   readonly now: () => number;
 }

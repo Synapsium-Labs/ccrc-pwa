@@ -388,7 +388,7 @@ describe('ccd kit-homes: what never leaves ccd', () => {
 
   it('a marketplace location loses its userinfo, query and fragment, however the password is spelled', () => {
     put('acct-a', 'plugins/known_marketplaces.json', {
-      m1: { source: { source: 'git', url: 'https://u:p@w@host.example/o/r.git' } },
+      m1: { source: { source: 'git', url: 'https://u:p@KITCANARY8@host.example/o/r.git' } },
       m2: { source: { source: 'url', url: 'https://host.example/m.json?sig=KITCANARY3#top' } },
       m3: { source: { source: 'git', url: 'https://u:pa#ss@host.example/o/r.git' } },
       m4: { source: { source: 'directory', path: '/srv/market-a' } },

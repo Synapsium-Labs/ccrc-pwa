@@ -459,8 +459,8 @@ describe('pythonRedactorTables() equals [], may only shrink (C5h, D-7077)', () =
 // ccd/ccrc's `_upd_redact`. ccd/ccd-update-sync carries it as shared/hook-helpers.mjs's generated log-line region, a byte
 // copy the census counts zero, and its own `redact` is gone. The census is census-w5/redactors.ts#logLineRedactors (2 at
 // C5i's base, `ccd/ccrc#_upd_redact` and `ccd/ccd-update-sync#redact`); it may only shrink, and a name leaves it in the
-// commit that removes its function. `inlineUserinfoStrips()` is empty since D-7918: `_check_box-settings` shows the
-// release base through `_upd_url_origin`, so no inline userinfo strip is left in doctor.
+// commit that removes its function. `_check_box-settings` shows the release base through `_upd_url_origin` (D-7918),
+// so no inline userinfo strip is left in doctor. The single remaining inline site is Kit's field projection below.
 import { inlineUserinfoStrips as c5iInlineUserinfoStrips, logLineRedactors as c5iLogLineRedactors } from '../census-w5/redactors.js';
 
 describe('logLineRedactors() equals [ccd/ccrc#_upd_redact], may only shrink (C5i, D-7078)', () => {
@@ -470,8 +470,8 @@ describe('logLineRedactors() equals [ccd/ccrc#_upd_redact], may only shrink (C5i
 
   // Kit W1 A6 adds ONE site, `ccd/ccd#_kit_marketplaces`, and it is legitimately different (a security boundary): the census
   // verb's line leaves ccd over the agent link, so a marketplace location loses its userinfo, query and fragment where it is
-  // read. `_upd_url_origin` is no stand-in: it keeps the origin only and refuses (rc 1) what it cannot show, where the kit
-  // store needs the path of a source's location, and `ccd/ccrc` is another program that `ccd/ccd` does not source.
+  // read. `_upd_url_origin` is no stand-in: it keeps the origin only and cannot return an SCP source, where Kit needs
+  // the repository path and SCP support. See Task A6 in docs/superpowers/plans/2026-11-29-kit-w1-store.md.
   it('inlineUserinfoStrips() is [ccd/ccd#_kit_marketplaces]: doctor\'s release-base row goes through _upd_url_origin (D-7918), and the kit census strips its own marketplace locations where they are read (Kit W1 A6)', () => {
     expect(c5iInlineUserinfoStrips().map((s) => s.name)).toEqual(['ccd/ccd#_kit_marketplaces']);
   });

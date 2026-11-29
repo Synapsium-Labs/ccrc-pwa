@@ -92,7 +92,7 @@ export async function readHomeCensus(runCcd: RunCcd, fleetState: Pick<FleetState
   } catch (e) {
     return { kind: 'unreadable', detail: cut(`ccd-threw: ${e instanceof Error ? e.message : String(e)}`) };
   }
-  if (!res.ran) return { kind: 'unreadable', detail: cut(`ccd-not-run: ${res.stderr}`) };
+  if (res.ran === false) return { kind: 'unreadable', detail: cut(`ccd-not-run: ${res.stderr}`) };
   if (!res.ok) return { kind: 'unreadable', detail: cut(`ccd-failed: ${res.stderr}`) };
   const text = res.stdout.trim();
   if (text === '') return { kind: 'unreadable', detail: 'empty-output' };

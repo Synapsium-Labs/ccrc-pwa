@@ -41,6 +41,10 @@ verb reads only.
   package as it would a hooked package.
 - The box-token section names all six Kit doors. The Kit census pins the method and path in both directions without
   changing any coordination-write count.
+- The fast-CI fix round adds those six routes to the auth sweep without changing the exemption map. It also preserves
+  the Docs dispatcher usage sequence, reuses `RowStandingFacts`, and makes the measured runner's not-ran check explicit.
+  The redactor census counts the Kit-specific jq field projection without changing the one-site pin. The update
+  launcher's origin-only redactor cannot preserve repository paths or return SCP sources.
 
 ## For the ledger and the next waves
 

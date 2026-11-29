@@ -108,7 +108,8 @@ function scanRoutes(file: string): ScannedRoute[] {
     .map((m) => ({ method: m[1]!.toUpperCase(), routePath: m[2]!, file }));
 }
 
-/** THIRTY-FIVE files register routes since the label card doors (`server/src/coord/labelCardRoutes.ts`, Overlord W2 label queue:
+/** THIRTY-SIX files register routes since Kit (`server/src/kit/routes.ts`: six session-gated routes, registered from `server.ts`);
+ *  THIRTY-FIVE since the label card doors (`server/src/coord/labelCardRoutes.ts`, Overlord W2 label queue:
  *  its two session-gated routes, registered from `server.ts`); THIRTY-FOUR since the box frames read (`server/src/testboxFramesRoutes.ts`, Desktop polish wave 187:
  *  its one box-token route, registered from `registerCoordRoutes`); THIRTY-THREE since the Overlord's board (`server/src/coord/overlordBoardRoutes.ts`, Overlord W1 PR B2: its one
  *  box-token route); THIRTY-TWO since the Overlord's cursor read of the sequence (`server/src/coord/overlordSequenceRoutes.ts`,
@@ -163,6 +164,7 @@ const ROUTES: ScannedRoute[] = [
   ...scanRoutes('poolRunwayRoute.ts'),
   ...scanRoutes('testboxFramesRoutes.ts'),
   ...scanRoutes('coord/labelCardRoutes.ts'),
+  ...scanRoutes('kit/routes.ts'),
 ];
 
 /** The three websocket upgrades — the same registrations, told apart by their
@@ -877,10 +879,13 @@ describe('the scanner is looking at something', () => {
     // 349 with the act journal's head read (Overlord W2, act journal A), `GET /api/overlord/act-head` in `coord/overlordRoutes.ts`:
     // session-gated and NOT EXEMPT, no box token. The HTTP half 345 -> 346, the gated count 225 -> 226 (346 - 120), the exempt-HTTP
     // count stays 120.
+    // 355 with Kit's six routes, session-gated and NOT EXEMPT; its writes also ask the account gate. The HTTP half
+    // 346 -> 352, the gated count 226 -> 232 (352 - 120), the exempt-HTTP count stays 120.
     expect(scanRoutes('coord/overlordBoardRoutes.ts').length).toBe(1);
     expect(scanRoutes('testboxFramesRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/labelCardRoutes.ts').length).toBe(2);
-    expect(ROUTES.length).toBe(349);
+    expect(scanRoutes('kit/routes.ts').length).toBe(6);
+    expect(ROUTES.length).toBe(355);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -975,6 +980,9 @@ describe('the scanner is looking at something', () => {
       'POST /api/continuity/quiz-runs/:id/confirm', 'POST /api/continuity/quiz-baseline/live', 'POST /api/continuity/quiz-status',
       // …and review 3232's withdraw.
       'POST /api/continuity/quiz-runs/:id/withdraw',
+      // Kit's six, lost together if the sweep stopped reading its routes file.
+      'GET /api/kit', 'GET /api/kit/drift', 'GET /api/kit/seed',
+      'POST /api/kit/seed', 'PUT /api/kit/layers/:scope/:key', 'PUT /api/kit/sources/:name',
     ]) expect(keys, `${k} was not found by the scanner`).toContain(k);
     // Both a GET and a POST on the same path, which is the case a path-only
     // exempt table would get wrong (the POST is a box-token machine lane, the
@@ -1072,7 +1080,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 349 scanned + the static wildcard when the bundle is built.
+    // 355 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -1834,9 +1842,14 @@ describe('with CCRC_AUTH off — the shipped default', () => {
     // The label card doors (Overlord W2 label queue): the account gate with `cap: null` and no step-up, refused while sign-in is off
     // before any read, so dark each answers `auth-off` (501): BY DESIGN (index F14: a label comes from an event under the cookie).
     'GET /api/labels', 'POST /api/labels/:id',
+    // Kit's layer and source writes take the account gate with `cap: null`: dark they answer `auth-off` (501), but an
+    // authenticated request without a body reaches validation (400). They still take the anonymous probe below.
+    // The seed apply stays in the comparison: the sweep's fleet does not advertise its cap, so dark `auth-off` and
+    // authenticated `unsupported` are both 501.
+    'PUT /api/kit/layers/:scope/:key', 'PUT /api/kit/sources/:name',
   ]);
 
-  it('FLAG_AWARE is exactly those forty-three — joining it is how a route leaves the sweep', () => {
+  it('FLAG_AWARE is exactly those forty-five — joining it is how a route leaves the sweep', () => {
     // Review F2. The set is self-checking in ONE direction (a member is held to an
     // exact 501 dark) and nothing pinned its size, so a future route — Task 8's
     // passkey endpoints plausibly 501 when the gate is dark — could join it and
@@ -1892,6 +1905,8 @@ describe('with CCRC_AUTH off — the shipped default', () => {
       'POST /api/programmes/:slug/coordinator',
       'PUT /api/decision-model/key',
       'PUT /api/items/:id/secret',
+      'PUT /api/kit/layers/:scope/:key',
+      'PUT /api/kit/sources/:name',
       'PUT /api/linear/connection',
       'PUT /api/overlord/private-names',
     ]);
@@ -1902,7 +1917,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 346 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 352 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -1966,7 +1981,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 346 HTTP routes, not the 120 exempt.
+          //    is not itself flag-aware — the assertion that covers all 352 HTTP routes, not the 120 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)
