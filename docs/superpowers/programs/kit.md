@@ -27,7 +27,7 @@ the operator approved that day.
 | # | scope | PRs | state | epic |
 |---|---|---|---|---|
 | 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | done (merged 2026-11-29) | launch-kit |
-| 2 | W1, PR A: model, decider, store, doors, read-only census of the homes | #3823 | building (run 4354), plan approved | launch-kit |
+| 2 | W1, PR A: model, decider, store, doors, read-only census of the homes | #3823 | accepted after review round 2, landing (run 4354) | launch-kit |
 | 3 | W1, PR B: the console Kit place and its drift report | — | planned | launch-kit |
 | 4 | W2: the `ccrc` package and one lane live, with the pin | — | planned | launch-kit |
 | 5 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
@@ -60,6 +60,15 @@ the operator approved that day.
   Neither, because the one unmeasured row (a home plugin's own tool server) is inferred off and no launch changes
   before wave 3, which owes that measurement. Wave 0 also used D-9190.
 
+- Review 4367 (2026-11-29, round 1 of wave 2): 0 critical, 4 important, 9 minor; one fix round. The census reads a
+  wrong-shaped home file as malformed, never as empty; the seed apply binds to a digest of the plan the preview showed
+  (big call, 2026-11-29); the Overlord's drift row reads `same` for an unread home, kept as D-9192.
+- Review 4374 (2026-11-29, round 2 of wave 2): 0 critical, 0 important, 8 minor; every round-1 ruling holds but one,
+  partly (a local path in a non-directory marketplace location). Accepted (routine call): the minors and advisories
+  go to wave 3 as carried work, because none is a secret or a launch risk and the census verb's growth waiver has no
+  headroom left in PR A. Big call, 2026-11-29: a package whose marketplace no read home lists is left out of the seeded
+  layers and shown in the preview as not seeded, never seeded only to read refused.
+
 ## Carried constraints
 
 - R7: no wave edits a home. A finding that something cannot be switched off without editing a home stops at the
@@ -74,6 +83,11 @@ the operator approved that day.
 
 ## Next-wave brief
 
-Wave 2 (the spec's W1), run 4354: the worker writes `docs/superpowers/plans/2026-11-29-kit-w1-store.md` first and
-waits for the coordinator's yes; then builds it with `superpowers:subagent-driven-development`. Scope: the spec's
-§8 wave 1, the Carried constraints above, and wave 0's results note (`docs/superpowers/programs/kit/w0-launch-measurements.md`).
+Wave 3 (the spec's W1, PR B): the console's Kit place and its drift report, plan Tasks B1 to B3, plus review 4374's
+carried work first (its report is the reviewer's; the coordinator's brief lists each item): every local path in a
+marketplace location blanked (name only); the seed leaves out a package whose source no read home lists and the
+preview names it; a manifest that declares skills, agents or commands paths reads those parts unmeasured; a seed
+refuses when a role layer already exists; a non-boolean `enabledPlugins` value reads that settings file malformed;
+the untested fail-closed arms, the `description` key of a hooks file and ccd's own source-kind list each get a test
+that goes red; the slash-in-project-name pin; the stale migration and task text; the plan's open choice 4 worded as
+Task A3 is. A new growth waiver if the census verb grows again.
