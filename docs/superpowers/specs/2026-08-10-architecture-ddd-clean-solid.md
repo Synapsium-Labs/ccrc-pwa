@@ -126,9 +126,18 @@ written. That is the whole DDD argument, measured rather than asserted.
    `accounts/audit.ts`) and the egress mask (`SecretMasker`), at the route's act; the designation's reader. Nothing
    outside it reads a message's text but through the store's own readers, and the note-key reader (context 3) is handed a
    text-free port. Its reason to be a context is privacy: one store, one reader, one deny path.
+12. **Kit** (Kit W1) — `server/src/kit/` and its vocabulary, `shared/kit.ts`: the per-session kit of packages (Claude
+   Code plugins) ccrc composes for a session at launch, and the store of its sources, packages and layers. Language:
+   **package** (one plugin by name and version), **source** (a marketplace, trusted or not), **layer** (the packages a role
+   or a project adds), **kit** (the union of the layers and the built-in `ccrc` package, with its digest), **census** (what
+   a home's files hold, read-only, names and fingerprints only) and **drift** (how a session's loaded set differs from its
+   kit). Layers only add: a deny is a policy applied after the union, never a layer. Allowed dependencies: L0
+   (`shared/kit.ts`, `api.ts`'s types); K's `canonical.ts` and the `Clock`; context 5's `coord/tx.ts`; context 1's registry
+   readers for the account names a census answers. Its reason to be a context is one composer: a launch, the store's doors
+   and the drift read all ask the same decider.
 
 Every non-test file under `server/src` and `pwa/src` maps to exactly one of the first nine
-contexts or C11 Operator Model, or to **K**, the shared kernels and platform files (the composition root,
+contexts, C11 Operator Model or C12 Kit, or to **K**, the shared kernels and platform files (the composition root,
 `server.ts`, `watch.ts`, the generic adapters, the PWA shell), which hold no aggregate.
 The map is the table in "Deciding a file's ring and context" below.
 
@@ -270,6 +279,7 @@ never name one file. Paths are relative to the package's `src/`.
 | C8 Auth & box token | `auth/**`, `token/**` | `accounts/**`, `components/LoginScreen.tsx`, `fleet/PasskeyNotice.tsx`, `lib/auth.ts`, `lib/passkey.ts`, `screens/settings/SecuritySection.tsx`, `screens/settings/boxTokenWords.ts`, `screens/settings/SignInGateCard.tsx`, `screens/settings/YourSignInCard.tsx`, `screens/settings/ThisSessionCard.tsx`, `screens/settings/signInGate.ts` |
 | C9 Docs | `docs/**`, `readerLab/**`, `review/**`, `artifacts/**` | `docs/**`, `screens/DocsScreen.tsx`, `screens/HighlightMeasure.tsx`, `screens/highlightMeasureRun.tsx`, `readerLab/**`, `screens/ReaderLab.tsx`, `review/**` |
 | C11 Operator Model | `operatorModel/**` | (none) |
+| C12 Kit | `kit/**` | (none) |
 | K Kernels and platform | `index.ts`, `server.ts`, `overridesRead.ts`, `deps.ts`, `watch.ts`, `io.ts`, `refuse.ts`, `pwaStatic.ts`, `shutdownseal.ts`, `bounded.ts`, `remote/client.ts`, `remote/io.ts`, `remote/errors.ts`, `changeLatch.ts`, `laneRunner.ts`, `laneSchedule.ts`, `disk.ts`, `diskAlarmLane.ts`, `diskepisode.ts`, `pressure.ts`, `pressureLane.ts`, `backupLane.ts`, `tmpSweep.ts`, `tmpSweepLane.ts`, `unmeasured.ts`, `journalKernel.ts`, `canonical.ts`, `chainedJournal.ts`, `appendOnlyFile.ts`, `chainedJournalFile.ts`, `sqliteFile.ts`, `perf/**`, `time/**` | `main.tsx`, `app.tsx`, `command/**`, `components/**`, `styles/**`, `lib/**`, `screens/AppearanceRow.tsx`, `screens/SkinFieldset.tsx`, `skins/**`, `screens/settings/**`, `fleet/DiskBanner.tsx`, `fleet/diskWords.ts`, `fleet/PressureBanner.tsx`, `fleet/pressureWords.ts`, `fleet/BackupBanner.tsx`, `fleet/backupWords.ts`, `fleet/BackupSection.tsx`, `fleet/OverridesSection.tsx`, `fleet/overridesWords.ts`, `fleet/useOverridesView.ts` |
 <!-- ring-context-map:end -->
 

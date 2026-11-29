@@ -1,0 +1,35 @@
+// Kit W1 Task A1: the L0 vocabulary of context C12 Kit (`shared/kit.ts`). Each derived list is the key list of the map
+// the type is checked against, the refusals are the five words of the plan, and the file imports nothing (L0).
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { CENSUS_PARTS, KIT_CCRC_PACKAGE, KIT_LAYER_SCOPES, KIT_PACKAGE_KINDS, KIT_REFUSALS } from '../../shared/kit.js';
+
+const SRC = readFileSync(new URL('../../shared/kit.ts', import.meta.url), 'utf8');
+
+describe('shared/kit.ts, the Kit vocabulary', () => {
+  it('names one package kind, two layer scopes, the five refusals and the seven census parts', () => {
+    expect([...KIT_PACKAGE_KINDS]).toEqual(['claude-code-plugin']);
+    expect([...KIT_LAYER_SCOPES]).toEqual(['role', 'project']);
+    expect([...KIT_REFUSALS]).toEqual(['unknown-package', 'untrusted-source', 'overlord-hook', 'role-unmeasured', 'store-unreadable']);
+    expect([...CENSUS_PARTS]).toEqual(['settings', 'settingsLocal', 'installedPlugins', 'marketplaces', 'skills', 'agents', 'userConfig']);
+  });
+
+  it('derives every list from a Record typed against its union, not a hand-kept array', () => {
+    for (const [list, map] of [
+      ['KIT_PACKAGE_KINDS', 'KIT_PACKAGE_KIND_MAP'], ['KIT_LAYER_SCOPES', 'KIT_LAYER_SCOPE_MAP'],
+      ['KIT_REFUSALS', 'KIT_REFUSAL_MAP'], ['CENSUS_PARTS', 'CENSUS_PART_MAP'],
+    ] as const) {
+      expect(SRC, list).toMatch(new RegExp(`export const ${list}: readonly \\w+\\[\\] = Object\\.keys\\(${map}\\) as \\w+\\[\\];`));
+      expect(SRC, map).toMatch(new RegExp(`const ${map}: Record<\\w+, true> =`));
+    }
+  });
+
+  it('holds the built-in package every kit has (K12) as the name ccrc', () => {
+    expect(KIT_CCRC_PACKAGE).toBe('ccrc');
+  });
+
+  it('is L0: no import line at all', () => {
+    expect(SRC).not.toMatch(/^import /m);
+    expect(SRC).not.toMatch(/\bfrom ['"]/);
+  });
+});
