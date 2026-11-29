@@ -69,7 +69,7 @@ export interface ReadinessFacts {
   readonly proofAt: Fact<number | null>;
   /** The `at` of the first row after the newest `ready` row, or null (the word never left `ready`, or was never `ready`). */
   readonly leftReadyAt: number | null;
-  /** Designation B's `restartVerdict(...).ok`: the Restart door would act. */
+  /** Designation B's `restartVerdict(...).ok`: the Restart door would act, except while the anchor slot is lowered. */
   readonly restartable: boolean;
 }
 

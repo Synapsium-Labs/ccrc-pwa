@@ -46,6 +46,10 @@
 // seed none), and a mount whose input has `changesBase` hands the library the tab's comparison base for the doc as its `changesBase`
 // adapter, read at each library mount, when the policy admits it (`readerSeedChangesBase`). Nothing here decides either.
 //
+// Item links (X2 P5.2): a mount whose input has `items` seeds the item words in the vocabulary (`readerFeatures`' third argument) and hands
+// the library its `items` adapter, which answers the links the tracker job resolved. It is built once and reads nothing, so every library
+// mount (the first, `openAt`'s and each `remount` into any layout) carries the same words and links. A click goes through `onLink`.
+//
 // The storage port handed to the library is wrapped (`layoutKeepingPort`): the frame writes its whole prefs snapshot back on any
 // prefs change, so every write of the prefs key keeps the `layout` stored at that moment (`policy.ts#withStoredLayoutKept`), and the
 // device's layout has one writer, `layoutPref.ts` (I-3).
@@ -74,7 +78,7 @@ import {
   READER_E17_MERMAID, READER_PREFS_KEY, isHostedMount, readerFeatures, readerMountAsks, readerMountFocusFor, readerMountPlan,
   readerSeedChangesBase, withStoredLayoutKept,
   type ReaderChrome, type ReaderCommand, type ReaderE17Reading, type ReaderFeatures, type ReaderLayout, type ReaderLink,
-  type ReaderMountProfile, type ReaderReading, type ReaderAct,
+  type ReaderMountProfile, type ReaderReading, type ReaderAct, type ReaderItemWords,
 } from './policy';
 import { readerAnchorRidesSwap } from './readerMode';
 import { loadMermaidAsset, loadReaderAssets, loadReaderFonts } from './assets';
@@ -150,6 +154,10 @@ export interface ReaderMountInput {
    *  none (X2 P5.4). Passed on as the library's `changesBase` only when it is a full sha and the mount carries history
    *  (`policy.ts#readerSeedChangesBase`); the reader lab's mounts never pass it on. */
   readonly changesBase?: () => string | null;
+  /** The item words the document was rendered with and the links the tracker job resolved for its listed values (X2 P5.2). Given only
+   *  when there is at least one link: the words go to the library as the vocabulary's `itemFields` and `itemHeadings`, and the links
+   *  answer its `items` adapter at every library mount. Absent: neither is seeded, as before item links. */
+  readonly items?: { readonly words: ReaderItemWords; readonly links: readonly { readonly value: string; readonly href: string }[] };
 }
 
 export interface ReaderMountDeps {
@@ -262,6 +270,15 @@ function readerLinkOf(l: HostLink): ReaderLink {
     case 'external':
       return { kind: 'external', url: l.url, scheme: l.scheme, host: l.host };
   }
+}
+
+/** The library's `items` adapter over the links the console resolved: for the values the library asks about (the document's listed item
+ *  values), the links whose value is one of them, each a fresh plain object. */
+function itemLinksFor(links: readonly { readonly value: string; readonly href: string }[]): NonNullable<HostAdapters['items']> {
+  return (values) => {
+    const wanted = new Set(values);
+    return links.filter((l) => wanted.has(l.value)).map((l) => ({ value: l.value, href: l.href }));
+  };
 }
 
 /** The document with its version cut to `{sha, draft}` for a full commit, and with no version otherwise: the commit
@@ -404,6 +421,9 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
     ...(features === null ? {} : { features }),
     // The tab's comparison base for this doc, read now (each library mount reads it afresh), only a full sha and only with history.
     ...(changesBaseNow === null ? {} : { changesBase: changesBaseNow }),
+    // The links the tracker job resolved, answered for whichever of the document's listed values the library asks for (at each library
+    // mount, in every layout): fresh plain objects, since the library holds what it is handed. Only a mount whose input has links.
+    ...(input.items === undefined ? {} : { items: itemLinksFor(input.items.links) }),
     // A `default` mount names no layout, so its adapters are exactly what they were before layouts (X2 P5.1).
     ...(layout === 'default' ? {} : { layout }),
     // A `host-bar` mount always did; any other Docs mount does when its input listens (the reader's body always does now).
@@ -427,7 +447,7 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
   });
   // Decided in the policy, read at each library mount: the flags (a fresh object each time) and the comparison base the tab holds.
   const adaptersNow = (): HostAdapters => adaptersFor(
-    readerFeatures(input.profile, plan.chrome), readerSeedChangesBase(plan.history, input.changesBase?.() ?? null),
+    readerFeatures(input.profile, plan.chrome, input.items?.words), readerSeedChangesBase(plan.history, input.changesBase?.() ?? null),
   );
 
   const mountFrame = deps.mount ?? mountDocFrame;

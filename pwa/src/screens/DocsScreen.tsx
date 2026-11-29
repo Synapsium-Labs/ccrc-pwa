@@ -7,12 +7,13 @@
 // that parsed, and `DocsBanners` on a page with a listing; so a tree failure keeps the crumbs and a file failure keeps
 // the header and the truth line (spec 4.7's placement, M4.F4). Its stylesheet is docs/docs.css (spec 4.14), which
 // also holds the fleet header's Docs door: this static import, through app.tsx's, puts it in the main stylesheet.
-import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import {
   DOCS_PAGE_PREFIX, docsPageUrl, docsResolvedRefLocation, isDocsFolderLocation, parseDocsPage, parseDocsRef,
   type DocPin, type DocsPageLocation, type DocsProjectsResponse, type DocsRefSpec, type DocsTreeOk,
 } from '../../../shared/docs';
 import { parseDocsSettings, type DocsSettings, type DocsSettingsResponse } from '../../../shared/docsTracker';
+import type { TrackerRule } from '../../../shared/docsTrackerRule';
 import { DocsAssetContext, type DocsAssetContextValue } from '../docs/DocImage';
 import { DocsBanners } from '../docs/DocsBanners';
 import { DOCS_COMPACT_QUERY, DocsHead, soonUntil, type FreshChipState } from '../docs/DocsHead';
@@ -68,7 +69,11 @@ const DEFAULT_READER: ReaderDeps = {
   mount: lazyMountReader,
   images: loadReaderImages,
   history: api.docs,
+  // The tracker job (X2 P5.2) runs in the parse worker, through the same runner as the render.
+  trackerLinks: (job, o) => docsRunner.trackerLinks(job, o),
 };
+/** No tracker rule: what the reader is told until Settings has been read (a document rendered before then has no item words). */
+const NO_RULES: readonly TrackerRule[] = [];
 
 /** The render job Print asks for its trees when the screen has no reader deps (no `Worker` here, or a caller that chose none): the
  *  render job is never asked (the screen's pin `reader-frame.test.tsx`: no reader, no `docsRunner.render`), and the page prints as its
@@ -294,9 +299,17 @@ export function DocsScreen(p: {
   const readSettings = p.readSettings ?? (loaders === DEFAULT_DOCS_LOADERS ? api.docs.settings.read : undefined);
   const needsSettings = page !== null && (page.kind === 'index'
     || (page.ref?.kind === 'bare' && (page.kind !== 'path' || page.at === null)));
+  // The same read also serves a document page's tracker rules (X2 P5.2): `wantsSettings` is `needsSettings` or a path page under a reader.
+  // Only `needsSettings` makes a page wait (`waitingSettings`): a document never waits for it, so one rendered before the read lands has
+  // no item words, and the rules read later reach the next document.
+  const wantsSettings = needsSettings || (page !== null && page.kind === 'path' && reader !== null);
   const [settings, setSettings] = useState<{ value?: DocsSettings } | null>(null);
+  const rulesRef = useRef<readonly TrackerRule[]>(NO_RULES);
+  useLayoutEffect(() => { rulesRef.current = settings?.value?.rules ?? NO_RULES; }, [settings]);
+  const trackerReader = useMemo<ReaderDeps | null>(
+    () => (reader === null ? null : { ...reader, trackerRules: () => rulesRef.current }), [reader]);
   useEffect(() => {
-    if (!needsSettings || readSettings === undefined || settings !== null) return undefined;
+    if (!wantsSettings || readSettings === undefined || settings !== null) return undefined;
     const abort = new AbortController();
     void readSettings(abort.signal).then((a) => {
       if (abort.signal.aborted) return;
@@ -304,7 +317,7 @@ export function DocsScreen(p: {
       setSettings(checked?.ok ? { value: checked.settings } : {});
     }, () => { if (!abort.signal.aborted) setSettings({}); });
     return () => abort.abort();
-  }, [needsSettings, readSettings, settings]);
+  }, [wantsSettings, readSettings, settings]);
   useEffect(() => onAuthRegained(() => setSettings(null)), []);
   // The outside folders' labels (X2 P2.4): one read per visit of the index, after a sign-in again when it was refused. It is
   // the ONLY folder read the index makes (the paths door is Settings'), and a refusal is one quiet line, never a banner.
@@ -425,7 +438,7 @@ export function DocsScreen(p: {
       const leaf = page.kind === 'path' && !page.dirSlash
         && docsPathKind(t, page.section, page.path, page.ref === null ? 'default' : 'ref').kind === 'leaf';
       body = leaf && page.kind === 'path'
-        ? <DocsLeaf visit={visit} tree={t} page={page} parser={parser} reader={plainAt === here ? null : reader} onLeafImage={setLeafImage} />
+        ? <DocsLeaf visit={visit} tree={t} page={page} parser={parser} reader={plainAt === here ? null : trackerReader} onLeafImage={setLeafImage} />
         : <DocsTreeView tree={t} page={page} />;
     } else if (isOwnedElsewhere(slot) && typeof slot.body.owner === 'string' && !looped) {
       body = <p className="docs-loading">{fillSentence(DOCS_VIEW_TEXT.redirecting, { owner: slot.body.owner })}</p>;
