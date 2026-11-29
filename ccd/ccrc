@@ -4004,12 +4004,20 @@ _box_path_for() {   # $1 = env key, $2 = the default when it is unset or empty
   esac
 }
 
-# What decides the passphrase path once the exposure file's line naming it is removed (wave 204 fix round 1, M4):
-# ccrc.env's line if it has one, else the default. Words for a remedy, asked inside `$(…)`, so the reader's out-params
-# it moves stay there.
+# What decides the passphrase path once the exposure file's line naming it is removed (wave 204 fix rounds 1 and 2,
+# M4 and F1): ccrc.env's own read, in the platform's mode (the caller's read already held a Mac file to plain lines),
+# decides: its value, the default when it names none, or "not decided here" when it is undecided or unreadable.
 _box_auth_path_else() {
-  CCRC_EXPOSURE_FILE="" _box_unit_env CCRC_AUTH_SECRET_PATH || { printf '%s' "what $BOX_ENV_FILE gives is not decided here"; return 0; }
-  if [ -n "$BUE_VAL" ]; then printf '%s' "$BOX_ENV_FILE's line decides ($BUE_VAL)"; else printf '%s' "the box uses $BOX_AUTH_FILE"; fi
+  local v="" rc=0 m=unit LC_ALL=C
+  [ "${CCD_OS:-linux}" != darwin ] || m=shell
+  if [ ! -e "$BOX_ENV_FILE" ]; then rc=1
+  elif [ -f "$BOX_ENV_FILE" ] && [ -r "$BOX_ENV_FILE" ]; then v="$(_box_env_value "$BOX_ENV_FILE" CCRC_AUTH_SECRET_PATH "$m")" || rc=$?
+  else rc=2; fi
+  case "$rc:$v" in
+    0:?*) printf '%s' "$BOX_ENV_FILE's line decides ($v)" ;;
+    0:|1:) printf '%s' "the box uses $BOX_AUTH_FILE" ;;
+    *) printf '%s' "what $BOX_ENV_FILE gives is not decided here" ;;
+  esac
 }
 _box_auth_path()     { _box_path_for CCRC_AUTH_SECRET_PATH "$BOX_AUTH_FILE"; }
 _box_sessions_path() { _box_path_for CCRC_SESSIONS_PATH "$BOX_SESSIONS_FILE"; }

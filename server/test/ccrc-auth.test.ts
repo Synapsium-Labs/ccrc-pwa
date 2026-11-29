@@ -1405,15 +1405,60 @@ describe('ccrc auth: the install takes a link at the unit\'s path away, and refu
     expect(readFileSync(t, 'utf8')).toBe('theirs\n');
   });
 
-  // Fix round 1 (review 4377 A2): the guard also covers the fleet role's own job, the agent's, on the same call site.
-  it('on a fleet box, takes a link at the agent\'s job away too and lands the job as a file (simulated darwin)', () => {
+  // Fix round 2 (review 4382 M-c): the same failing check with no link at the path keeps main's words.
+  it('on a Mac, a job that fails its plist check with no link at the path keeps main\'s words (simulated darwin)', () => {
+    const h = mkTmp('ccrc-auth-own-file-mac-failed-nolink-');
+    const bin = join(h, 'bin'); mkdirSync(bin);
+    writeFileSync(join(bin, 'plutil'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const out = installMac(h, 'server', bin);
+    expect(out).toContain('the generated app.ccrc.ccrc job is not a valid plist — refusing to install it. This is a bug in ccrc, not in this box; nothing was placed.');
+    expect(out).not.toContain('the link that stood at');
+  });
+
+  // Fix rounds 1 and 2 (review 4377 A2, review 4382 F2): the guard covers the fleet role's own unit and job, the
+  // agent's, on the same two call sites. Each row links the path to an EQUAL file outside the home, the case the guard
+  // exists for: without it the landing helper compares through the link, keeps it, and chmods the file it names.
+  const equalOutside = (bytes: Buffer): string => {
+    const t = join(mkTmp('ccrc-auth-own-file-fleet-elsewhere-'), 'equal');
+    writeFileSync(t, bytes, { mode: 0o600 }); chmodSync(t, 0o600);
+    return t;
+  };
+  const untouched = (t: string, bytes: Buffer): void => {
+    expect(readFileSync(t).equals(bytes)).toBe(true);
+    expect(statSync(t).mode & 0o777).toBe(0o600);
+  };
+
+  it('on a fleet box, takes a link to an equal file at the agent\'s job away and lands the job as a file (simulated darwin)', () => {
     const h = mkTmp('ccrc-auth-own-file-fleet-');
-    const t = macLink(h, 'app.ccrc.ccrc-agent');
+    // The job the installer prints for this home and role, so the link names an equal file.
+    const job = spawnSyncGroup(BASH, ['-c', '. "$1"; CCD_OS=darwin; _inst_plist_server app.ccrc.ccrc-agent "$HOME/.ccrc/logs/app.ccrc.ccrc-agent.log" fleet', 'job', CCRC_SRC],
+      { env: { HOME: h, PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 20_000 });
+    expect(job.status, job.stderr).toBe(0);
+    const bytes = Buffer.from(job.stdout, 'utf8');
+    const t = equalOutside(bytes);
+    mkdirSync(join(h, 'Library', 'LaunchAgents'), { recursive: true });
+    symlinkSync(t, macJob(h, 'app.ccrc.ccrc-agent'));
     const out = installMac(h, 'fleet');
     expect(out).toContain('units=0');
     expect(lstatSync(macJob(h, 'app.ccrc.ccrc-agent')).isFile()).toBe(true);
-    expect(readFileSync(macJob(h, 'app.ccrc.ccrc-agent'), 'utf8')).toContain('<string>app.ccrc.ccrc-agent</string>');
-    expect(readFileSync(t, 'utf8')).toBe('theirs\n');
+    expect(readFileSync(macJob(h, 'app.ccrc.ccrc-agent')).equals(bytes)).toBe(true);
+    untouched(t, bytes);
+  });
+
+  it.skipIf(process.platform === 'darwin')('on a fleet box, takes a link to an equal file at the agent\'s unit away and lands the unit as a file (Linux, the real unit step)', () => {
+    const h = mkTmp('ccrc-auth-own-file-fleet-linux-');
+    const shipped = readFileSync(join(REPO, 'deploy', 'ccrc-agent.service'));
+    const t = equalOutside(shipped);
+    const dir = join(h, 'units');
+    mkdirSync(dir, { recursive: true });
+    symlinkSync(t, join(dir, 'ccrc-agent.service'));
+    // The repository is the tree, read only; the unit step calls no service manager.
+    const r = spawnSyncGroup(BASH, ['-c', '. "$1"; CCD_OS=linux; INST_ROLE=fleet; BOX_TREE_DIR="$2"; BOX_UNIT_DIR="$HOME/units"; _inst_units; echo "units=$?"', 'install', CCRC_SRC, REPO],
+      { env: { HOME: h, PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 60_000 });
+    expect(`${r.stdout}${r.stderr}`).toContain('units=0');
+    expect(lstatSync(join(dir, 'ccrc-agent.service')).isFile()).toBe(true);
+    expect(readFileSync(join(dir, 'ccrc-agent.service')).equals(shipped)).toBe(true);
+    untouched(t, shipped);
   });
 });
 

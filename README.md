@@ -695,15 +695,15 @@ verb writes two ccrc-owned files and prints the rest:
   run while `ccrc.env` still sets any of `CCRC_ORIGIN`, `CCRC_RP_ID` or `CCRC_AUTH`, naming both
   files. **Set the passphrase first** (`ccrc passwd`): an armed gate with no `~/.ccrc/auth.scrypt`
   refuses every request, yours included, and the verb prints `expose: DEGRADED` when it finds none.
-  To take the box dark again, clear everything the verb and its root steps put in place. Stop and disable Caddy first
+  To take the box dark again, clear everything that serves the box. Stop and disable Caddy first
   (`sudo systemctl disable --now caddy`), because the restart at the end disarms the gate the verb armed, and a Caddy
   that is only stopped starts again at the next boot. Delete the system copy the root steps made
   (`sudo rm /etc/caddy/Caddyfile`), then `~/.ccrc/exposure.env` and `~/.ccrc/Caddyfile`. On the DuckDNS arm,
   also run `systemctl --user disable --now ccrc-ddns.timer` and delete
   `ccrc-ddns.service` and `ccrc-ddns.timer` from `~/.config/systemd/user` (on macOS, boot out and delete its one
-  launchd job, `app.ccrc.ccrc-ddns`). Then restart `ccrc.service`. Once `exposure.env` is gone, doctor and
-  `ccrc auth`'s reach check no longer see an enabled Caddy or the system copy of the Caddyfile: they read only the
-  files under `~/.ccrc`, so those two steps are yours to check. Deleting `exposure.env` alone leaves the
+  launchd job, `app.ccrc.ccrc-ddns`). Then restart `ccrc.service`. Neither doctor nor
+  `ccrc auth`'s reach check reads the system copy of the Caddyfile or asks whether Caddy is enabled, so those two
+  steps are yours to check. Deleting `exposure.env` alone leaves the
   Caddyfile and its site blocks behind, and `ccrc auth` and doctor's `update-exposure` check read that file, and a
   `ccrc-ddns` unit, as a box reached from elsewhere.
 - **`~/.ccrc/Caddyfile`**, regenerated whole on every run: the host, the

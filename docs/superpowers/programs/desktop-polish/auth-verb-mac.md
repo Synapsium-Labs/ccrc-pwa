@@ -1130,12 +1130,17 @@ read.
    reach); a directory and a fifo at the path, refused without blocking; and the two call sites read from the source,
    with no third. The landing helper's own four rows of section 6.6 stand unchanged.
    Fix round 1 (review 4377): the two call sites land the role's own unit or job, so on a fleet box the guard covers the
-   agent's (`ccrc-agent.service`, and its Mac job) as well as the console's; the guard's comment says so, and a row
-   takes a link at the agent's Mac job away (M2 and A2). A landing that fails after the guard took a link away (the
+   agent's (`ccrc-agent.service`, and its Mac job) as well as the console's; the guard's comment says so (M2 and A2).
+   Fix round 2 (review 4382 F2): round 1's fleet row linked the job to a different file, which the landing helper's
+   rename replaces with no guard at all, so the row could not fail. Two rows now link the agent's job (simulated Mac)
+   and the agent's unit (Linux, through the real unit step with the repository as its tree) to an EQUAL file outside
+   the home at mode 0600, and assert the link gone, a file landed, and the target's bytes and mode untouched; deleting
+   either guard call turns its row red (measured). A landing that fails after the guard took a link away (the
    shipped unit unreadable on Linux, a job that fails its plist check on a Mac) now says "the link that stood at <path>
    was taken away before this, so nothing is at that path now; re-run the install", in place of "nothing at that path
    was replaced" or "nothing was placed", which were false there; every other path keeps main's words (M1; a Linux row
-   with a control, and a simulated-Mac row). A residual, recorded and not closed: the check and the landing are two
+   with a control, and a simulated-Mac row, which has its own control since fix round 2, review 4382 M-c: no link
+   there keeps "nothing was placed"). A residual, recorded and not closed: the check and the landing are two
    steps, so a link made at the path between them, by the same user, is followed by the landing helper as on main.
    There is no privilege boundary between the two, and main has no guard at all, so it is no worse than main; on a Mac
    the window is wider, since the job is generated and checked between them (M2).
@@ -1204,8 +1209,11 @@ read.
      measured. Doctor's auth line and install's gate line then print "which passphrase file the server reads was not
      measured" in place of the flag's words (`NOT_PLAIN` and `NOT_PLAIN_GATE` in their suites), and `ccrc passwd` on a
      Mac refuses before any prompt (a new passwd row, Mac only). Stricter, never wider. On Linux, passwd now also refuses
-     a `ccrc.env` that systemd would not take whole, such as one with a UTF-8 byte in an unrelated value, which the
-     verb and doctor already refused on main.
+     a `ccrc.env` that this reader does not decide, such as one with a UTF-8 byte in an unrelated value, which the
+     verb and doctor already refused on main (worded in fix round 2, review 4382 M-e: systemd takes valid UTF-8; the
+     refusal is this reader's). On a Mac the three shapes below answer as bash reads them: `KEY= /abs` runs `/abs` as a
+     command, so the path is not measured; `KEY=` with blanks only is the default file; `KEY='/abs'` with blanks after
+     the quote is `/abs` (read from the darwin arm on scratch files; the rows are Linux rows).
    - **Now accepted, as systemd reads them.** Three shapes main's plain reader answered RELATIVE (passwd refused,
      doctor FAILed) are now read as `ccrc.service` receives them: `CCRC_AUTH_SECRET_PATH= /abs` (the blank after `=` is
      trimmed: the absolute path), `CCRC_AUTH_SECRET_PATH=` followed by blanks only (an empty value: the default file),
@@ -1217,7 +1225,13 @@ read.
      then decides: `ccrc.env`'s line with its value, the default when `ccrc.env` has none, or that what `ccrc.env` gives
      is not decided here (`_box_auth_path_else`, asked only for a line in the exposure file, so a `ccrc.env` line keeps
      main's words byte for byte). A row in passwd and in doctor: a relative path in the exposure file and an absolute
-     one in `ccrc.env`.
+     one in `ccrc.env`. Fix round 2 (review 4382 F1): the third answer could not print, since the helper asked the
+     two-file reader with the exposure path emptied, and that reader's undecided test compares the deciding file with
+     the exposure path, so an undecided `ccrc.env` line read as no line and the words said the default. The helper now
+     reads `ccrc.env` alone, in the platform's mode, and decides from that read's own exit: a value, the default when
+     the key is not named or empty, or "not decided here" when the read is undecided or the file cannot be read. Rows
+     in passwd and doctor for the undecided line (a space before `=`: the third answer, never the default) and for no
+     line (the default); a mutant that prints the default for the third answer turns both undecided rows red.
 5. **Going dark (ticket go-dark-clears-proxy).** Only `_exp_caddyfile` writes `~/.ccrc/Caddyfile`; the reach proof,
    doctor's caddy, caddyfile and artifacts checks, and the artifacts arm only read it. A header in the generated file
    would change every exposed box's bytes, so its next `ccrc expose` would keep a backup and print "the Caddyfile
@@ -1228,9 +1242,14 @@ read.
    Fix round 1 (review 4377 R1): a Caddy that is only stopped starts again at the next boot, and the system copy the
    expose verb's printed root steps install (`/etc/caddy/Caddyfile`, `CCRC_CADDY_SYSTEM_FILE`'s default) stayed in
    place, so the route left the box public after a reboot. It now disables Caddy as well (`sudo systemctl disable --now
-   caddy`), deletes the system copy, and says that once `exposure.env` is gone neither doctor nor the verb's reach check
-   sees an enabled Caddy or the system copy, since they read only the files under `~/.ccrc`. The holder said yes to
-   that hunk first as well. Whether doctor should flag a Caddy left enabled is the coordinator's follow-up.
+   caddy`), deletes the system copy, and says that neither doctor nor the verb's reach check reads the system copy of
+   the Caddyfile or asks whether Caddy is enabled, so those two steps are the operator's to check. The holder said yes
+   to that hunk first as well. Fix round 2 (review 4382 M-a and M-b) worded it so: the route clears "everything that
+   serves the box" (the caddy package, its trust step and its data stay, and none of them serves the box), and the
+   sentence on what the checks do not read replaced "no longer see … they read only the files under `~/.ccrc`" (the
+   reach check also reads the ddns units, and doctor never asked whether Caddy is enabled). The holder's session had
+   ended with its PR merged, so this run claimed README.md (claim 8219) before that edit. Whether doctor should flag a
+   Caddy left enabled is the coordinator's follow-up.
 6. **Review 4366 F5**: section 6.6's mutant line now counts four rows, as the review measured.
 
 ### 7.2 A box in order, against main's output
@@ -1336,3 +1355,20 @@ A6 and a doctor check for a Caddy left enabled are the coordinator's follow-ups.
 - **Not run, by a hook.** The session hook refused one call that named the account-auth test file among the text
   readers, as an account-management act; per the rule, it was reported and not run another way. That file and the
   roster account suite beside it were left to CI.
+
+### 7.6 Fix round 2 (review 4382)
+
+Review 4382 read the round 1 delta at `11ee9b7073`: nothing must stay out of main on safety grounds. The coordinator
+ruled F1, F2, M-c and the words M-a, M-b, M-d and M-e into this round, and runs the macOS legs on the next head for the
+Mac passwd row (M-f). Section 7.1 carries each under its item; the README path the route deletes stays as it is
+(it says it is the default).
+
+- **Mutants**, each one edit on the scratch clone holding this round's files, restored from the tree and checked equal
+  after each: the Mac guard call deleted (the simulated-Mac fleet row red); the Linux guard call deleted (the Linux
+  fleet row red); the else-helper's third answer printing the default (the undecided rows in passwd and doctor red,
+  the default rows green); the Mac plist-check die always printing the link sentence (its new no-link control red).
+- **Growth**, by the guard's counter against the merge base: `ccd/ccrc` +36, `ccd/ccrc-doctor-checks` +8, `ccd/ccd` +0.
+- **Each alone through `ccrc test`:** the verb's suite 412 passed, 15 skipped; doctor's auth suite 98 passed, 11
+  skipped; passwd 54 passed, 1 skipped (the Mac row); install landing 53 passed, 1 failed, 1 skipped (the
+  `browser-mcp` row, as before); the settings census 22; `raw-spawn-census` 7; `spawn-group-pin` 12; every file under
+  `single-definition` (55 files, 1767 passed, 1 skipped); the docs guards; the changed test files typecheck clean.

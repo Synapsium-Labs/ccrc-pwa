@@ -675,6 +675,25 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
     expect(r.code).toBe(1);
   });
 
+  // Fix round 2 (review 4382 F1): the clause's other two answers, decided from ccrc.env's own read. A line the reader
+  // does not decide (a space before `=`) prints the third answer, never the default; no line there prints the default.
+  it.each([
+    ['an UNDECIDED line in ccrc.env', (abs: string) => `CCRC_AUTH_SECRET_PATH = ${abs}\n`, (envFile: string) => `what ${envFile} gives is not decided here`],
+    ['no line for the key in ccrc.env', () => '', (_e: string, home: string) => `the box uses ${join(home, '.ccrc', 'auth.scrypt')}`],
+  ] as const)('wave 204 fix round 2, F1: a RELATIVE value in the exposure file over %s — the remedy says what then decides', (_name, envLine, words) => {
+    const home = healthy('ccrc-doctor-auth-rel-exposure-else-');
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    const exp = join(home, '.ccrc', 'exposure.env');
+    writeCcrcEnv(home, `${readFileSync(envFile, 'utf8')}${envLine(join(home, 'secrets', 'gate.scrypt'))}`);
+    writeFileSync(exp, `${readFileSync(exp, 'utf8')}CCRC_AUTH_SECRET_PATH=rel/auth.scrypt\n`, { mode: 0o600 });
+    chmodSync(exp, 0o600);
+    const r = runDoctor(home);
+    expect(authLine(r.stdout)).toMatch(/^FAIL auth: .*RELATIVE path \(rel\/auth\.scrypt\)/);
+    const remedy = remedyFor(r.stdout, 'auth');
+    expect(remedy).toContain(`make it absolute in ${exp}, or remove the line and ${words(envFile, home)} — then re-run doctor`);
+    expect(r.code).toBe(1);
+  });
+
   it('wave 204: CCRC_AUTH_SECRET_PATH set only in the exposure file (readable, 0600), absolute — followed, and the line names the exposure file', () => {
     const home = healthy('ccrc-doctor-auth-exp-only-path-');
     const dir = join(home, 'secrets');
