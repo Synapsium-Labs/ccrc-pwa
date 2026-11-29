@@ -26,7 +26,7 @@ the operator approved that day.
 
 | # | scope | PRs | state | epic |
 |---|---|---|---|---|
-| 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | fix round 1 (review 4333) | launch-kit |
+| 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | review round 2 (run 4337) | launch-kit |
 | 2 | W1: store, layers, decider, shadow drift report | — | planned | launch-kit |
 | 3 | W2: the `ccrc` package and one lane live, with the pin | — | planned | launch-kit |
 | 4 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
