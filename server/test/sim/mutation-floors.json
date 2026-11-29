@@ -498,5 +498,9 @@
   "server/src/coord/requestAnswers.ts#blockedBodyOf": 1,
   "server/src/coord/requestAnswers.ts#failedBodyOf": 1,
   "server/src/coord/requestAnswers.ts#counterVerdict": 1,
-  "server/src/coord/requestAnswers.ts#dependencyCycle": 1
+  "server/src/coord/requestAnswers.ts#dependencyCycle": 1,
+  "server/src/coord/nextStep.ts#nextStepFor": 1,
+  "server/src/coord/nextStep.ts#tapTargetOf": 1,
+  "server/src/coord/spend.ts#spendOfRuns": 1,
+  "server/src/coord/spend.ts#overlordSpendOf": 1
 }

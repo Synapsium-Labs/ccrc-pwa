@@ -92,6 +92,8 @@ import { isReadinessKebab } from '../src/coord/overlordReadiness.js';
 import { isRequestKebab } from '../src/coord/overlordRequests.js';
 import { isRequestStoreKebab } from '../src/coord/overlordRequestStore.js';
 import { isRequestAnswerKebab } from '../src/coord/requestAnswers.js';
+import { isNextStepKebab } from '../src/coord/nextStep.js';
+import { isSpendKebab } from '../src/coord/spend.js';
 import { isActKebab } from '../src/coord/overlordActs.js';
 import { isShortlistKebab } from '../src/coord/requestShortlist.js';
 import { isRelayKebab } from '../src/coord/relay.js';
@@ -1466,7 +1468,12 @@ describe('the rejection table is total, in both directions', () => {
         // THE REQUEST MEASURES (Overlord W2, done tests B): `coord/requestMeasures.ts` names an empty sample (`'no-data'`) and why
         // "reopened" is unmeasured (`'no-reopen-link'`) as literals. Each rides a figure's `kind` or `why`, never a refusal;
         // admitted through the module's guard, derived from its map, never NOT_CODES.
-        || isRequestMeasuresKebab(tok),
+        || isRequestMeasuresKebab(tok)
+        // THE NEXT STEPS AND THE SPEND (Overlord W2, home requests A): `coord/nextStep.ts` and `coord/nextStepTap.ts` name the
+        // steps, the none reasons and the tap's two refusal words as literals, and `coord/spend.ts` the Overlord's spend reasons.
+        // A step or a reason rides an answer's `step` or `why`, a tap word its refusal, never a mail or run code. Admitted through
+        // each module's guard, derived from L0's maps, never NOT_CODES.
+        || isNextStepKebab(tok) || isSpendKebab(tok),
         `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, act row word, code shortlist word or request measures word`).toBe(true);
     }
   });

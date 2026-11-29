@@ -245,7 +245,7 @@ interface Site { file: string; fn: string; policy: Policy }
  *  here. The definition in `inject/send.ts` is not a call. */
 const CALL_SITES: readonly Site[] = [
   { file: 'inject/send.ts', fn: 'clearSender', policy: 'stash' },                 // the wave N>=2 `/clear`, dispatch's `sendClear` port (ARCH-22)
-  { file: 'server.ts', fn: 'POST /api/sessions/:id/prompt', policy: 'refuse-or-replace' },   // the PWA's human send
+  { file: 'inject/promptSession.ts', fn: 'promptSession', policy: 'refuse-or-replace' },   // the PWA's human send (the prompt route's tail)
   { file: 'watch.ts', fn: 'idleNudgeOne', policy: 'stash' },                     // the idle compact nudge
   { file: 'watch.ts', fn: 'mailPass', policy: 'stash' },                        // every mail
   // The renewal host's two first prompts, one call per `RenewalPrompt` row (Overlord W1a; the Overlord's own row, designation).

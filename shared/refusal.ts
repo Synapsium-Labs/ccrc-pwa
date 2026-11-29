@@ -258,6 +258,14 @@ export type TimerRefusal = keyof typeof TIMER_REFUSALS;
  *  session's waits for the generations lane. */
 export const HANDOFF_REFUSALS = { renewing: 409, 'renew-not-long-lived': 409, 'renew-pending': 409 } as const;
 export type HandoffRefusal = keyof typeof HANDOFF_REFUSALS;
+/** The next-step tap's two words (W2 home requests A, plan `w2-home-requests.md` HQ5 and F16), each with its one status,
+ *  spread into `REFUSAL_STATUS` (`TIMER_REFUSALS`' idiom). A tap is the operator's own prompt to a coordinator (spec §3.8),
+ *  through the console's prompt route, so this group is that route's and stays out of the designated session's groups and
+ *  Table 11.6. CHOSEN, not measured: 409 for each, a state of the world. `no-owner`: the request has ended, or no programme
+ *  owns it. `no-coordinator`: its programme has no coordinator to send to. Decided by
+ *  `server/src/coord/nextStep.ts#tapTargetOf`. */
+export const NEXT_STEP_TAP_REFUSALS = { 'no-owner': 409, 'no-coordinator': 409 } as const;
+export type NextStepTapRefusal = keyof typeof NEXT_STEP_TAP_REFUSALS;
 /** The Overlord's W1 and W2 refusal words (Overlord W1 and W2, the vocabulary pieces; spec §11.6 and Table 11.6), grouped
  *  by door, each with its one status, declared once here and spread into `REFUSAL_STATUS` (`TIMER_REFUSALS`' idiom). A
  *  word is declared before its door: each W1 and W2 piece ships its door and reads its word from here, and no W2 door sends
@@ -407,6 +415,8 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | DispatchAbandonRefusal
   // The renewal hand-offs (Overlord W1a): the prompt route's `renewing` and the Renew now door's two words.
   | HandoffRefusal
+  // The next-step tap (W2 home requests A): its two words, `no-owner` and `no-coordinator`.
+  | NextStepTapRefusal
   // The run-close switch door (D-8077, Task 26): its two words of its own, a lane held by a pause and a registry that would not list.
   | RunCloseRefusal
   // The programme ledgers' coordinator routes (plan PL3): an item move's four words, declared once in `ledgers.ts`.
@@ -694,6 +704,7 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // sends one until its piece lands.
   ...OVERLORD_REFUSALS,
   ...HANDOFF_REFUSALS,
+  ...NEXT_STEP_TAP_REFUSALS,
   ...DECISION_MODEL_REFUSALS,
   // D-8126: CHOSEN, not measured. 400 for both: the coordinator sent a list of the wrong shape, or a change with nothing
   // to stand on; either is theirs to fix, as `bad-in-short`.

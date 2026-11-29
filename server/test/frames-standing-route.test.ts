@@ -12,10 +12,10 @@ import { Bus } from '../src/bus.js';
 import type { Deps } from '../src/server.js';
 import type { GateDecision } from '../src/auth/gate.js';
 import { newestTrustedBuild } from '../../shared/deliveryLane.js';
-import { FRAMES_RECIPE_VERSION } from '../../shared/framesCapture.js';
-import { FRAMES_PARTS, frameSize, type FramesCaptureResult } from '../../shared/framesResult.js';
+import { FRAMES_RECIPE_VERSION, framesOurs } from '../../shared/framesCapture.js';
+import { FRAMES_PARTS, frameSize, framesFrameId, type FramesCaptureResult } from '../../shared/framesResult.js';
 import { frameShape } from '../../shared/framesShape.js';
-import { framesShapeToStore, readFramesStandingAnswer } from '../../shared/framesStanding.js';
+import { framesShapeToStore, framesStandingBuilds, readFramesStandingAnswer, type FramesStoredShape } from '../../shared/framesStanding.js';
 import { testDeps } from './helpers.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 
@@ -55,6 +55,18 @@ function resultFor(build: string, part: number, text: string = TEXT): FramesCapt
     frame: { outcome: 'drawn', refusal: null, ...frameSize(text), cursor: [2, 1], replaced: { cwd: 0, path: 0, model: 0, account: 0 }, text },
   };
 }
+
+/** Another form of the box: a counted top rule and no glyph row, so its shape differs from {@link TEXT}'s for every part. */
+const OTHER = [`──── ↑ 9 more ${RULE}`, '  frames row 002 of 003 abcdefghij', RULE, '  ccrc capture'].join('\n') + '\n';
+const ID = (p: number): string => framesFrameId(FRAMES_PARTS[p]!);
+let at = 100;
+/** One result recorded through the store: the check word given, and the shape the lane would store unless one is named
+ *  (a writer other than the lane's, review 4340 F8). */
+function recordOne(coord: CoordStore, r: FramesCaptureResult, checked: 'clear' | 'private-name', shape?: FramesStoredShape): void {
+  expect(coord.recordFrames(r, checked, at++, [], shape ?? (checked === 'clear' ? framesShapeToStore(r, 'clear') : null))).toBe(true);
+}
+/** All 52 parts of `build`, drawn as {@link TEXT} and cleared. */
+const recordAll = (coord: CoordStore, build: string): void => { for (let p = 0; p < FRAMES_PARTS.length; p++) recordOne(coord, resultFor(build, p), 'clear'); };
 
 /** The route over a fresh store (`wrap` replaces a read), armed or not, with a session or without. */
 async function route(o: { wrap?: (c: CoordStore) => CoordStore | undefined; armed?: boolean; session?: boolean } = {}) {
@@ -114,6 +126,54 @@ describe('the status read carries frames beside delivery', () => {
     for (const t of frameShape(MARKED, [2, 1], ['ccrc frames: ok']).tokens) if (t.length > 3) expect(res.body).not.toContain(t);
   });
 
+  // Review 4267 F1 and F7: the cases above never reach an older complete build, so a wiring that read only the newest build,
+  // or made the store call and passed no rows, answered them all the same. These record two complete builds through the
+  // store, so `against`, the compared word, a refused check word and a marker in a compared frame are read at the wire.
+  it('two complete builds recorded through the store: same-form against the older, and new-form naming the one frame drawn otherwise', async () => {
+    const { coord, get } = await route();
+    const [build, older] = framesStandingBuilds(coord.claudeBuilds());
+    expect(older).toBeDefined();
+    recordAll(coord, older!);
+    recordAll(coord, build!);
+    expect(readFramesStandingAnswer((await get()).json().frames)).toEqual({
+      kind: 'standing', standing: { build, against: older, word: 'same-form', differing: [], refusals: 'none', refused: [], overCap: [] },
+    });
+    recordOne(coord, resultFor(build!, 3, OTHER), 'clear');
+    expect(readFramesStandingAnswer((await get()).json().frames)).toEqual({
+      kind: 'standing', standing: { build, against: older, word: 'new-form', differing: [ID(3)], refusals: 'none', refused: [], overCap: [] },
+    });
+  });
+
+  it('a frame of the newest build whose check refused: the refusals word and its frame id at the wire, and the frame not compared', async () => {
+    const { coord, get } = await route();
+    const [build, older] = framesStandingBuilds(coord.claudeBuilds());
+    recordAll(coord, older!);
+    recordAll(coord, build!);
+    // The refused frame carries a stored shape of another form, so the comparison's check-word guard is what keeps it out.
+    const other = resultFor(build!, 5, OTHER);
+    recordOne(coord, other, 'private-name', framesShapeToStore(other, 'clear')!);
+    expect(readFramesStandingAnswer((await get()).json().frames)).toEqual({
+      kind: 'standing', standing: { build, against: older, word: 'same-form', differing: [], refusals: 'refused', refused: [ID(5)], overCap: [] },
+    });
+  });
+
+  it('a marker in a rule label of a COMPARED frame: the frame is named new-form, and the marker, the tokens and the hash reach no answer', async () => {
+    const { coord, get } = await route();
+    const [build, older] = framesStandingBuilds(coord.claudeBuilds());
+    recordAll(coord, older!);
+    recordAll(coord, build!);
+    const r = resultFor(build!, 0, MARKED);
+    const shape = framesShapeToStore(r, 'clear')!;
+    recordOne(coord, r, 'clear');
+    const res = await get();
+    expect(readFramesStandingAnswer(res.json().frames)).toMatchObject({ kind: 'standing', standing: { against: older, word: 'new-form', differing: [ID(0)] } });
+    expect(res.body).not.toContain(MARK);
+    expect(res.body).not.toContain(shape.hash);
+    expect(res.body).not.toContain(framesShapeToStore(resultFor(older!, 0), 'clear')!.hash);
+    const p = FRAMES_PARTS[0]!;
+    for (const t of frameShape(MARKED, [2, 1], framesOurs(p.case, p.pane)).tokens) if (t.length > 3) expect(res.body).not.toContain(t);
+  });
+
   it('no coordination store: the key is absent, which the one reader takes as unknown', async () => {
     const { get } = await route({ wrap: () => undefined });
     const body = (await get()).json() as Record<string, unknown>;
@@ -126,18 +186,33 @@ describe('the status read carries frames beside delivery', () => {
     expect((await get()).json()).toMatchObject({ frames: { kind: 'no-trusted-build' }, delivery: { kind: 'no-trusted-build' } });
   });
 
-  it('the recipe held: held, and neither store read is made, so a throwing store answers held, not unreadable', async () => {
-    hold.complete = false;
-    try {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      const boom = (): never => { throw new Error('disk I/O error'); };
-      const { get } = await route({ wrap: (c) => over(c, { claudeBuildFrameShapes: boom }) });
-      const body = (await get()).json() as Record<string, unknown>;
-      expect(body['frames']).toEqual({ kind: 'held' });
-      expect(readFramesStandingAnswer(body['frames'])).toEqual({ kind: 'held' });
-      expect(body['delivery']).toMatchObject({ kind: 'standing' });
-      expect(warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('frames standing'))).toEqual([]);
-    } finally { hold.complete = true; }
+  // Review 4267 F6: the case once proved only that a throwing shapes read is not reached. It now counts both store reads the
+  // frames standing makes. The trust records are read by delivery's standing too, so the held count is delivery's one read,
+  // and the same route with the hold up makes one more of each.
+  it('the recipe held: held, and the frames standing asks neither store read (the records only by delivery\'s own), so a throwing shapes read answers held', async () => {
+    const counted = async (complete: boolean) => {
+      hold.complete = complete;
+      try {
+        const asked = { records: 0, shapes: 0 };
+        const { get } = await route({
+          wrap: (c) => over(c, {
+            claudeBuilds: () => { asked.records++; return c.claudeBuilds(); },
+            claudeBuildFrameShapes: () => { asked.shapes++; throw new Error('disk I/O error'); },
+          }),
+        });
+        return { body: (await get()).json() as Record<string, unknown>, asked };
+      } finally { hold.complete = true; }
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const held = await counted(false);
+    expect(held.body['frames']).toEqual({ kind: 'held' });
+    expect(readFramesStandingAnswer(held.body['frames'])).toEqual({ kind: 'held' });
+    expect(held.body['delivery']).toMatchObject({ kind: 'standing' });
+    expect(held.asked).toEqual({ records: 1, shapes: 0 });
+    expect(warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('frames standing'))).toEqual([]);
+    const up = await counted(true);
+    expect(up.body['frames']).toEqual({ kind: 'unreadable' });
+    expect(up.asked).toEqual({ records: 2, shapes: 1 });
   });
 
   it('a shapes read that throws: unreadable, one log line the wire does not carry, the block and delivery still answered', async () => {
