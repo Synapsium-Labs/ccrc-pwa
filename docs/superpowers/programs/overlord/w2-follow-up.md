@@ -106,7 +106,8 @@ dependence on the coding harness.
   board's route hands over, never the kept last fleet. No new reason word. Cases in `follow-up-facts.test.ts`, by name: "dead",
   "asleep", "unknown", "no current listing", the unsaid presence and the missing row. The listing's type declares the presence
   property rather than picking it by its quoted name, so the W7 census of carried presence words stays at 20 (measured red at 21
-  first, on the census run).
+  first, on the census run). The compare with `dead` is a new reader for the hibernation census, which gains its row
+  (`consults`: the presence word already reads a hibernated row `asleep`); the pull request's fast run measured it red first.
 - **F4, F6.** The stamp rule is `rungStampFrom` in `followUp.ts` (L1): a measured rung clears the unreadable ladder's stamp, and
   so does movement that reset the streak; otherwise it stays. The lane reads it once per request and writes only what changed, so
   its header sentence is true again. Cases: `follow-up-policy.test.ts`'s `rungStampFrom` block, and the lane's "F4: parked on an

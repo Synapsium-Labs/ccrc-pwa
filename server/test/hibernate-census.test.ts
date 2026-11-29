@@ -60,6 +60,10 @@ const CENSUS: readonly Row[] = [
     why: 'that same rung: `lc === \'stopped\' && f.hibernatedAt !== null` reads asleep' },
   { source: 'tmux-verdict', file: 'server/src/sessionReading.ts', hits: 1, stances: ['consults'],
     why: '`PaneFact` mirrors the verdict\'s words; `gone` falls to the hibernated rung' },
+  { source: 'dead-compare', file: 'server/src/coord/followUpFacts.ts', hits: 1, stances: ['consults'],
+    why: 'the follow-up\'s coordinator-dead input reads the listing\'s presence, which `readSession` words `asleep` for '
+      + 'a hibernated row: only `dead` is dead, `asleep` reads as an idle coordinator (woken by mail), and `unknown` or '
+      + 'an unsaid presence is unmeasured (review 4305 F3)' },
   { source: 'dead-compare', file: 'server/src/fleet.ts', hits: 1, stances: ['consults'],
     why: 'the frame row hands `readSession` the turn word and keeps it only while the row is not dead; a sleeping row '
       + 'reads asleep there, so it carries no turn' },
