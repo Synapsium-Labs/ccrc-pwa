@@ -26,7 +26,7 @@ the operator approved that day.
 
 | # | scope | PRs | state | epic |
 |---|---|---|---|---|
-| 1 | W0: measure what a launch can switch off and add, in the launch rig | — | planned | launch-kit |
+| 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | in review (run 4321, review 4333) | launch-kit |
 | 2 | W1: store, layers, decider, shadow drift report | — | planned | launch-kit |
 | 3 | W2: the `ccrc` package and one lane live, with the pin | — | planned | launch-kit |
 | 4 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
@@ -40,7 +40,13 @@ the operator approved that day.
   K6 to K16, on 2026-11-29).
 - Wave 0 measures in the launch rig (fixture home, mock API, private tmux), not on the test box: the rig already
   measures ccd's launch without a real account, and the test box carries no account to launch with. The spec's §8 says so.
-- Issued deviation block: D-9187 to D-9194.
+- Issued deviation block: D-9187 to D-9194. Wave 0 used D-9187, D-9188 and D-9189 (defined in its plan).
+- Wave 0's wave-done (2026-11-29): Route B on both measured builds (2.1.332, 2.1.330): a home's own skill, agent and
+  hook stay on whenever the `user` source is kept, so a launch uses `--setting-sources project` and the lane env, the
+  status line and ccrc's own hooks move into the launch's one `--settings`. `--plugin-dir` loads a kit package's
+  skill, agent and hook; `--strict-mcp-config` with `--mcp-config` keeps the kit's server and drops the home's. A
+  plugin's own tool server is unmeasured (the rig cannot load one); under Route B it is inferred off. No home needed
+  editing (R7 holds).
 
 ## Carried constraints
 

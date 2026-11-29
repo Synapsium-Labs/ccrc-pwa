@@ -127,4 +127,13 @@ guard tests.
 
 ## Deviations found
 
-Issued block for the programme: D-9187 to D-9194 (none defined yet).
+Issued block for the programme: D-9187 to D-9194.
+
+- **D-9187** (kit-w0-plugin-dir-flag): `rig.sh`'s launch flag list lacked `--plugin-dir`, so two kit scenarios failed
+  `check-scenario`. Added with exactly one value, with a guard row (wave 0, PR #3805).
+- **D-9188** (kit-w0-ccrc-hook-no-token): the `CCRC-HOOK` canary has no token of its own in a file: it is ccrc's
+  installer's registration of the session hook, read from the hook's capture. A row holds that no kit scenario writes
+  the home's settings file or names the session hook; the other canaries are planted once each (wave 0, PR #3805).
+- **D-9189** (kit-w0-wait-ready-bypass): the rig's ready wait did not know the permission-bypass footer, so every
+  bypass run waited 60 s and noted a failure, which would have left every cell unmeasured. Fixed with a guard row
+  before the runs (wave 0, PR #3805).
