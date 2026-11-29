@@ -181,9 +181,12 @@ export function rollupFleet(
 // Archived rows do not: they are folded out of the live list, and a project whose only rows are archived draws the
 // same rolled-up head as one that never had a session. Its card in the section keeps its Archived fold.
 //
-// D-6090's exception: a card holding the open session never moves into the section while that session is open (the
-// operator reads a row that is archived under them); it moves once the selection leaves. A project leaves the section
-// the moment one source appears, and comes back when the last one goes.
+// A project leaves the section the moment one source appears, and comes back when the last one goes.
+//
+// D-6090's exception: a card holding the open session stays where it was drawn last while that session is open, in
+// either direction: the operator reads a row archived under them (it would move in), or opens an archived row of a card
+// in the open section and a session then starts there (it would move out). It moves once the selection leaves. A card
+// with no last place (a first draw, a deep link) is drawn in the list, so the open row is in view.
 
 /** What a card draws besides what the fleet tree carries: its landing block and its own add in flight. */
 export interface CardExtras {
@@ -193,21 +196,26 @@ export interface CardExtras {
   readonly adding: boolean;
 }
 
-/** Whether a card has nothing live to draw and is not holding the open session: it goes into the section. */
-export function noSessionsCard(g: FleetTreeGroup, extras: CardExtras, selectedId: string | null): boolean {
+/** Whether a card goes into the section: it has nothing live to draw, or, holding the open session, it was there on the
+ *  last draw (`wasIn`). */
+export function noSessionsCard(g: FleetTreeGroup, extras: CardExtras, selectedId: string | null, wasIn = false): boolean {
+  const holdsSelection = selectedId !== null
+    && [g.sessions, g.released, g.archived].some((list) => list.some((s) => s.id === selectedId));
+  if (holdsSelection) return wasIn;
   if (g.sessions.length > 0 || g.rows.length > 0 || g.released.length > 0) return false;
   if (g.abroad.length > 0 || g.elsewhere.length > 0) return false;
-  if (extras.landingLine || extras.adding) return false;
-  return !(selectedId !== null && g.archived.some((s) => s.id === selectedId));
+  return !(extras.landingLine || extras.adding);
 }
 
-/** The tree split for drawing: the cards the list draws as before, in the tree's order, and the cards of the section. */
+/** The tree split for drawing: the cards the list draws as before, in the tree's order, and the cards of the section.
+ *  `last` is the section's projects on the last draw (empty on a first), which only a card holding the open session reads. */
 export function splitNoSessions<G extends FleetTreeGroup>(
   groups: readonly G[], extrasOf: (project: string) => CardExtras, selectedId: string | null,
+  last: ReadonlySet<string> = new Set(),
 ): { readonly listed: readonly G[]; readonly noSessions: readonly G[] } {
   const listed: G[] = [];
   const noSessions: G[] = [];
-  for (const g of groups) (noSessionsCard(g, extrasOf(g.project), selectedId) ? noSessions : listed).push(g);
+  for (const g of groups) (noSessionsCard(g, extrasOf(g.project), selectedId, last.has(g.project)) ? noSessions : listed).push(g);
   return { listed, noSessions };
 }
 

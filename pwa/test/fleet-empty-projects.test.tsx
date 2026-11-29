@@ -9,7 +9,7 @@ import { INSTRUMENT, REFINED, type SkinId } from '@ccrc/ui';
 import type { FleetSession, UpdatesView } from '../../shared/api';
 import { FleetCards } from '../src/fleet/FleetCards';
 import { NO_SESSIONS_FOLD_KEY } from '../src/fleet/foldState';
-import { createFleetStore, type FleetStore } from '../src/stores/fleet';
+import { createFleetStore, type FleetState, type FleetStore } from '../src/stores/fleet';
 import { renderFleet } from './fleetHost';
 import { HOUR, NOW, sess } from './rollupFixture';
 
@@ -74,10 +74,10 @@ const FLEET: FleetSession[] = [
 ];
 
 /** An open fleet with its frames seen; the pools frame is what starts the `/api/projects` read (`useProjectRows`). */
-const OPEN = {
+const OPEN: Partial<FleetState> = {
   conn: 'open', fleetFrameSeen: true, runsFrameSeen: true, runs: [],
   pools: { listed: true, byProject: {}, enforcement: 'enforced' },
-} as const;
+};
 
 /** The app at a desk in `skin` over `sessions`, once `/api/projects` has landed: each skin's own fleet list, Instrument's
  *  table in `mode` (project unless a case says status). */
@@ -192,6 +192,20 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     view.rerender(<FleetCards selectedId={null} onOpen={noop} />);
     expect(listedNames()).not.toContain('project-z');
     expect(toggle().textContent).toContain('1 project with no sessions');
+  });
+
+  it('a card in the open section whose row is opened stays in the section, even when a session starts in it, until the selection leaves', async () => {
+    const { store, view } = await draw(null, [FLEET[0]!, ARCHIVED]);
+    fireEvent.click(toggle());
+    expect(sectionNames()).toEqual(['project-z']);
+    view.rerender(<FleetCards selectedId="z-one" onOpen={noop} />);
+    expect(sectionNames()).toEqual(['project-z']);
+    act(() => { store.setState({ sessions: [FLEET[0]!, ARCHIVED, sess('z-two', 'project-z')] }); });
+    view.rerender(<FleetCards selectedId="z-one" onOpen={noop} />);
+    expect(sectionNames()).toEqual(['project-z']);
+    view.rerender(<FleetCards selectedId={null} onOpen={noop} />);
+    expect(listedNames()).toContain('project-z');
+    expect(section()).toBeNull();
   });
 
   it('the hold key carries the section\'s members and its fold, and a fleet with no such project keeps today\'s key', async () => {

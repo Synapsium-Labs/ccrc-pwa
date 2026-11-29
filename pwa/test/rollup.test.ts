@@ -392,11 +392,20 @@ describe('rollup — the projects with no sessions (wave 206)', () => {
     expect(split([gone], ['project-z']).noSessions).toEqual(['project-z']);
   });
 
-  it('the selected row (D-6090): a card holding the open session never moves into the section while it is open', () => {
+  it('the selected row (D-6090): a card holding the open session stays where it was drawn last while it is open', () => {
     const gone = sess('z1', 'project-z', { archivedAt: Math.floor((NOW - HOUR) / 1000) });
-    expect(split([gone], ['project-z'], [], () => NONE, 'z1').noSessions).toEqual([]);
-    // Once the selection leaves, it goes.
-    expect(split([gone], ['project-z'], [], () => NONE, 'other').noSessions).toEqual(['project-z']);
+    const live = sess('z2', 'project-z');
+    const at = (sessions: FleetSession[], selectedId: string | null, last: string[]): string[] =>
+      splitNoSessions(tree(sessions, ['project-z']), () => NONE, selectedId, new Set(last)).noSessions.map((g) => g.project);
+    // In the list, the row read is archived under the operator: the card stays in the list. A first draw (no last place,
+    // a deep link) draws it in the list too, so the open row is in view.
+    expect(at([gone], 'z1', [])).toEqual([]);
+    // In the open section, the operator opens its archived row and a session starts there: the card stays in the section.
+    expect(at([gone], 'z1', ['project-z'])).toEqual(['project-z']);
+    expect(at([gone, live], 'z1', ['project-z'])).toEqual(['project-z']);
+    // Once the selection leaves, the rule alone places it, whatever its last place.
+    expect(at([gone], 'other', [])).toEqual(['project-z']);
+    expect(at([gone, live], null, ['project-z'])).toEqual([]);
   });
 
   it('leaves and comes back: the section follows the sources, and the list keeps the tree\'s order', () => {

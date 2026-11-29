@@ -94,11 +94,15 @@ export function FleetCards({ selectedId, onOpen }: {
   // Desktop polish wave 192: which blocks the operator opened (`foldState.ts`); a block's height, so its hold part, follows it.
   const landingLineOpen = useLandingLineOpen();
   // Wave 206: which cards go into the section of projects with no sessions (`splitNoSessions`), and whether it is open.
+  // The section's members on the last draw are the rule's input for a card holding the open session, which stays where
+  // it was (D-6090); a ref, so a new draw never re-runs the split for its own answer.
   const adding = projects.adding;
+  const lastNoSessions = useRef<ReadonlySet<string>>(new Set());
   const split = useMemo(() => splitNoSessions(tree, (p) => ({
     landingLine: landingLine.states.get(p)?.kind === 'line',
     adding: adding.has(p),
-  }), selectedId), [tree, landingLine.states, adding, selectedId]);
+  }), selectedId, lastNoSessions.current), [tree, landingLine.states, adding, selectedId]);
+  useEffect(() => { lastNoSessions.current = new Set(split.noSessions.map((g) => g.project)); }, [split]);
   const noSessionsOpen = folded.has(NO_SESSIONS_FOLD_KEY);
   // Rule 4's reset: a stored ▾ made in the other activity class, or an open worker line whose coordinator left, is
   // dropped — from a FRESH frame only, never from a cached snapshot (`fleetFrameSeen`). `prunePrefs` answers null when
