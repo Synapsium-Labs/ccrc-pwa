@@ -42,11 +42,15 @@ the operator approved that day.
   measures ccd's launch without a real account, and the test box carries no account to launch with. The spec's §8 says so.
 - Issued deviation block: D-9187 to D-9194. Wave 0 used D-9187, D-9188 and D-9189 (defined in its plan).
 - Wave 0's wave-done (2026-11-29): Route B on both measured builds (2.1.332, 2.1.330): a home's own skill, agent and
-  hook stay on whenever the `user` source is kept, so a launch uses `--setting-sources project` and the lane env, the
-  status line and ccrc's own hooks move into the launch's one `--settings`. `--plugin-dir` loads a kit package's
-  skill, agent and hook; `--strict-mcp-config` with `--mcp-config` keeps the kit's server and drops the home's. A
-  plugin's own tool server is unmeasured (the rig cannot load one); under Route B it is inferred off. No home needed
-  editing (R7 holds).
+  hook stay on in every measured launch that keeps the `user` source, so a launch uses `--setting-sources project`.
+  That source also drops the lane env, the status line and ccrc's own hook, so the later waves must move each into the
+  launch's one `--settings` and measure that it arrives (not measured here). `--plugin-dir` loads a kit package's
+  skill, agent and hook; `--strict-mcp-config` drops the home's server and keeps the one `--mcp-config` names (the
+  package's own `.mcp.json`, so a `--plugin-dir` package's own server under strict mode is not shown). A plugin's own
+  tool server is unmeasured (the rig loads none); under Route B it is inferred off. No home needed editing (R7 holds).
+- Review 4337, round 2 (2026-11-29): every ruled fix holds. Landed with known limits (routine call): the settings-file
+  guard misses a path reached through a symbolic link (no kit scenario has one); one bare "wave 3" in the note; one
+  table for both builds.
 - Review 4333 (2026-11-29): every one of the 180 table cells reproduces; fix round 1 for wording (F1 to F3, F5, A1 to
   A3) and one guard (F4). Big call, 2026-11-29: Route B is accepted although the plan's rule, as written, lands on
   Neither, because the one unmeasured row (a home plugin's own tool server) is inferred off and no launch changes
@@ -57,9 +61,10 @@ the operator approved that day.
 - R7: no wave edits a home. A finding that something cannot be switched off without editing a home stops at the
   coordinator and goes to the operator.
 - Flows wave 6 shrinks to Kit's wave 7 (K16); the Flows spec owes an amendment saying so.
-- Before wave 3 (the spec's W2) launches anything live: measure that a home plugin's own tool server stays off under
-  Route B, on a setup where a plugin's server loads at all (the rig loads none). Recorded as a routine call on
-  2026-11-29; wave 2 needs no live launch.
+- Before wave 3 (the spec's W2) launches anything live, each of these is built or measured (wave 0's results note):
+  a home plugin's own tool server stays off under Route B, on a setup where a plugin's server loads at all (the rig
+  loads none); a `--plugin-dir` package's own server stays on under `--strict-mcp-config`; and the lane env (by value),
+  the status line and ccrc's own hook each arrive through the launch's one `--settings`. Wave 2 needs no live launch.
 - Wave 0's PR stays one PR although the review judge reads its diff over its editorial bound (routine call,
   2026-11-29: the judge is not a required check, and the wave's parts only make sense together).
 
