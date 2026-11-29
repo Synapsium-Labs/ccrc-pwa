@@ -44,6 +44,8 @@ verb reads only.
 
 ## For the ledger and the next waves
 
+- **Migration slot:** 141 was the next slot on main when this draft was verified. Re-measure before landing and move
+  Kit after any migrations that land first; this draft does not reserve the slot.
 - **PR B** (the console's Kit place at `/kit` and its browser check) is a new run, per the coordinator's ruling.
 - **Before PR B polls the drift read:** time one census on a fixture of realistic size (homes × plugins × agents); the
   verb has no row in the remote runner's timeout table (it takes the flat default) and the door has no single-flight.
