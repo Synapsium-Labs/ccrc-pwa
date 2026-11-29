@@ -16,7 +16,7 @@ Measured on `main` at `ec0c856580`; the coordinator answered the status mail (ye
 | The plan says | `main` holds | What this part did |
 |---|---|---|
 | `actByOpKey` answers the hit with its door and call hash | It answers the act's projection only | A reader beside it, `actOpKeyHit`, by packet to part three's worker (yes) |
-| The witness checks table gains the consuming key in part one's migration | No key column (an always-NULL `witnessKey` only) | One migration, entry 139 on this tree: `continuity_witness_checks.opKey` (§6) |
+| The witness checks table gains the consuming key in part one's migration | No key column (an always-NULL `witnessKey` only) | One migration, entry 140 on this tree (139 before the second merge): `continuity_witness_checks.opKey` (§6) |
 | A malformed header refuses `bad-request` before the gate | No stage refuses a header before the gate | An arm of the pure key verdict, at step 7k (the coordinator's default) |
 | "A read is no-act" | Some fenced reads are catalogue acts of kind `read` with `write` set | One derived rule (§3), no hand list |
 | A first call "refused at steps 8 to 11", then retried, meets a used witness | The runner spends the witness only after every step passes and the counter advances; a refusal at 8, 9 or 10 records no witness | The arm is built for the sequences that do reach it (§4), departure `retried-witness-arises-after-the-spend` |
@@ -100,16 +100,19 @@ second under the same key is (F17), and a used witness under another key, or for
 
 ## 6. The migration's slot
 
-Entry 139 on this tree (main at `ec0c856580`, and at `4566d9819c` after the merge, holds 138). The list is positional, so no
-piece can build at 140 while main ends at 138: the entry stays at 139 here, on the coordinator's word. A peer piece (#3709, the box
-frames alarm) is accepted and lands at 139 first, and the W2 follow-up (#3768) is in review at 139 on its own tree. **So the number
-changes at landing:** whichever lands later renumbers in one small merge on the coordinator's word, at its fix round or its landing
-merge, with the four pins (`coord-db` twice, the run-close undo comment, the limit samples undo line and its figure) re-derived then.
+Entry 140 on this tree. Main at `ec0c856580` and at `4566d9819c` held 138; #3709 (the box frames alarm) then landed its own entry
+139, so main at `a67a0f3ab7` holds 139 and this entry moved to 140 in the second merge below, with every pin and both undo lists:
+`coord-db` twice (the version and the length to 140, the entry named as `MIGRATIONS[139]`), the run-close undo comment (undo 140
+and 139, replay 54 through 140), and the limit samples undo list (fourteen undone, fifteen replayed, its figure to
+`COORD_SCHEMA_VERSION - 15`, the `opKey` drop kept). **The number may change once more at landing:** the act journal and the W2
+follow-up (#3768) are moving to 140 on their own trees too, and whoever lands later renumbers on the coordinator's word.
 
-**The merge.** The probe before the first push conflicted in one file, the floors list's import and spread
+**The merges.** The probe before the first push conflicted in one file, the floors list's import and spread
 (`server/test/sim/mutation-floors.test.ts`), where main had added the relay sets beside this change's operation key sets. On the
-coordinator's go, one `git merge` of main at `4566d9819c` kept both sides' lines and dropped nothing; every count below is
-re-derived on the merged tree.
+coordinator's go, one `git merge` of main at `4566d9819c` kept both sides' lines and dropped nothing. Before the push, on the
+coordinator's second word, one more `git merge` of main at `a67a0f3ab7` took #3709's migration 139: the schema's list and the three
+pin files conflicted on the same slot, resolved by keeping 139 as main's and adding this entry as 140. Every count below is
+re-derived on the twice-merged tree.
 
 ## 7. Counts, before and after
 
@@ -120,7 +123,7 @@ re-derived on the merged tree.
 | The door program's digest pin (`__CCD_DOOR_SHA256`) | `stamp-at-install` | unchanged: rendered at install by `ccd/ccd-entry-install.py` from the installed bytes (`REDACT_PINS`), so no committed digest moves |
 | Shell lint findings of `ccd/ccrc-api` (`-S warning`, the ratchet's arguments), baseline 0 | 0 | 0 |
 | Mutation floors (`mutation-floors.json`, packet, yes) | 461 keys at `ec0c856580`; 471 at `4566d9819c` (the relay sets) | 466 before the merge; 476 on the merged tree, all five new at 1; no floor lowered |
-| Coordination database migrations | 138 | 139 |
+| Coordination database migrations | 138 at `ec0c856580`; 139 at `a67a0f3ab7` | 140 |
 | Spec Table 11.6 rows | 98 | 100 |
 | The refusal table's W2 group | 12 words | 14 |
 | Growth: `schema.ts` +17 lines (3 of code), `server.ts` +3 −1 (2 of code), `store.ts` and `shared/api.ts` 0 | | `growth-check.test.ts` green |
