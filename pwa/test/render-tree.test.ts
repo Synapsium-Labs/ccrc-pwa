@@ -8,7 +8,7 @@ import { parseRendered, renderedBlocks, type MdBlock } from '../src/lib/renderTr
 const blocksOf = (md: string): readonly MdBlock[] => {
   const r = render(md, { highlight: false });
   if (r.outcome !== 'rendered') throw new Error(`fixture: ${r.outcome}`);
-  return renderedBlocks(parseRendered(r.html));
+  return renderedBlocks(parseRendered(r.html), md);
 };
 
 /** A block as the cases write it: from, to, kind, and the same of its items. */
@@ -148,10 +148,10 @@ describe('render tree', () => {
   it('render tree: overlapping blocks merge into one', () => {
     const root = parseRendered('<p data-line="1-3">a</p><p data-line="3-4">b</p><h2 data-line="9-9">c</h2><p data-line="2-2">d</p>');
     // 1-3 and 3-4 share line 3, and 2-2 lies inside 1-3 (the tree order is not the source order): one merged block, no items.
-    expect(renderedBlocks(root).map(flat)).toEqual([[0, 4, 'other'], [8, 9, 'heading']]);
+    expect(renderedBlocks(root, '').map(flat)).toEqual([[0, 4, 'other'], [8, 9, 'heading']]);
     // A list whose block overlaps a fence is merged too, and takes `other`.
     const merged = parseRendered('<ul data-line="1-5"><li data-line="1-5">x</li></ul><div class="codehilite" data-line="4-6"></div>');
-    expect(renderedBlocks(merged).map(flat)).toEqual([[0, 6, 'other']]);
+    expect(renderedBlocks(merged, '').map(flat)).toEqual([[0, 6, 'other']]);
   });
 
   it('render tree: a malformed or missing data-line is ignored, and an element with one is not searched for more', () => {
@@ -159,6 +159,114 @@ describe('render tree', () => {
       '<p data-line="x">a</p><p data-line="3-">b</p><p data-line="0-2">c</p><p data-line="5-4">d</p><p>e</p>',
       '<div data-line="7-9"><p data-line="8-8">inner</p></div><section><p data-line="12-12">deep</p></section>',
     ].join(''));
-    expect(renderedBlocks(root).map((b) => [b.from, b.to, b.kind])).toEqual([[6, 9, 'other'], [11, 12, 'other']]);
+    expect(renderedBlocks(root, '').map((b) => [b.from, b.to, b.kind])).toEqual([[6, 9, 'other'], [11, 12, 'other']]);
+  });
+});
+
+// A footnote definition is drawn at the end of the page with no mark of its own, so its block was the span of its drawn blocks.
+// When its first line draws nothing (an empty `[^1]:`, a comment, a `<details>` line, a link definition), that span began at an
+// indented line, and a part cut there reads as indented code. The block now starts at the definition's label line.
+describe('a footnote definition\'s block starts at its label line (ticket x2-fu-footnote-item-block-start)', () => {
+  const span = (md: string): unknown[] => blocksOf(md).map((b) => [b.from, b.to, b.kind]);
+  const FN_HTML = '<section class="footnotes"><ol><li class="footnote-item">';
+  const FN_END = '</li></ol></section>';
+
+  // Each: the source, then the blocks. The definition's label line is the second block's `from` (checked against the source).
+  const FIRST_LINE_EMPTY: ReadonlyArray<readonly [string, string, unknown[]]> = [
+    ['an empty first line', 'See[^1].\n\n[^1]:\n    para\n\nafter\n', [[0, 1, 'other'], [2, 4, 'other'], [5, 6, 'other']]],
+    ['an empty first line and a blank', 'See[^1].\n\n[^1]:\n\n    para\n\nafter\n', [[0, 1, 'other'], [2, 5, 'other'], [6, 7, 'other']]],
+    ['a tab-indented body', 'See[^1].\n\n[^1]:\n\tpara\n\nafter\n', [[0, 1, 'other'], [2, 4, 'other'], [5, 6, 'other']]],
+    ['a comment first line', 'See[^1].\n\n[^1]: <!-- a -->\n\n    para\n\nafter\n', [[0, 1, 'other'], [2, 5, 'other'], [6, 7, 'other']]],
+    ['a link definition first line', 'See[^1].\n\n[^1]: [a]: /u\n\n    para\n\nafter\n', [[0, 1, 'other'], [2, 5, 'other'], [6, 7, 'other']]],
+    ['a details first line', 'See[^1].\n\n[^1]: <details>\n    para\n\nafter\n', [[0, 1, 'other'], [2, 4, 'other'], [5, 6, 'other']]],
+    ['a closing details first line', 'See[^1].\n\n[^1]: </details>\n    para\n\nafter\n', [[0, 1, 'other'], [2, 4, 'other'], [5, 6, 'other']]],
+    ['a summary first line', 'See[^1].\n\n[^1]: <summary>x</summary>\n    para\n\nafter\n', [[0, 1, 'other'], [2, 4, 'other'], [5, 6, 'other']]],
+    ['a label of other characters', 'See[^a.b_c-1].\n\n[^a.b_c-1]:\n    para\n\nafter\n', [[0, 1, 'other'], [2, 4, 'other'], [5, 6, 'other']]],
+    ['a label line indented one space', 'See[^1].\n\n [^1]:\n    para\n\nafter\n', [[0, 1, 'other'], [2, 4, 'other'], [5, 6, 'other']]],
+    ['a label line indented three spaces', 'See[^1].\n\n   [^1]:\n    para\n\nafter\n', [[0, 1, 'other'], [2, 4, 'other'], [5, 6, 'other']]],
+  ];
+  for (const [name, md, want] of FIRST_LINE_EMPTY) {
+    it(`render tree footnote: ${name} starts at the label line`, () => {
+      expect(span(md)).toEqual(want);
+    });
+  }
+
+  it('render tree footnote: a nested definition first: the library draws no block for the outer one, so there is nothing to move', () => {
+    // Measured: the outer item holds only its back link, and `para` is an ordinary top-level paragraph (line 6, 1-based).
+    expect(span('See[^1].\n\n[^1]:\n    [^2]: x\n\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [5, 6, 'other'], [7, 8, 'other']]);
+  });
+
+  it('render tree footnote: a first line that draws a block is unchanged', () => {
+    expect(span('See[^1].\n\n[^1]: note\n\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [2, 5, 'other'], [6, 7, 'other']]);
+  });
+
+  it('render tree footnote: reversed reference order, each block starts at its own label line', () => {
+    // The page draws [^2]'s definition first (reference order); the source order is the other way.
+    expect(span('See[^2] and [^1].\n\n[^1]:\n    one\n\n[^2]:\n    two\n\nafter\n')).toEqual([
+      [0, 1, 'other'], [2, 4, 'other'], [5, 7, 'other'], [8, 9, 'other'],
+    ]);
+  });
+
+  it('render tree footnote: adjacent definitions stay two blocks, the second starts at its label line', () => {
+    expect(span('See[^1][^2].\n\n[^1]: a\n[^2]:\n    b\n')).toEqual([[0, 1, 'other'], [2, 3, 'other'], [3, 5, 'other']]);
+  });
+
+  it('render tree footnote: a definition-looking line in a fence or in indented code is left alone', () => {
+    const md = '```\n[^1]:\n```\n\n    [^1]:\n\nSee[^1].\n\n[^1]:\n    para\n';
+    expect(span(md)).toEqual([[0, 3, 'fence'], [4, 5, 'code'], [6, 7, 'other'], [8, 10, 'other']]);
+  });
+
+  it('render tree footnote: ambiguity keeps the first drawn line', () => {
+    // (i) the label-like line lies under another block's mark: the scan stops at that block's end.
+    const covered = parseRendered(`<pre data-line="1-2">c</pre>${FN_HTML}<p data-line="4-4">x</p>${FN_END}`);
+    expect(renderedBlocks(covered, '    c\n[^1]:\n\n    x\n').map((b) => [b.from, b.to, b.kind])).toEqual([[0, 2, 'code'], [3, 4, 'other']]);
+    // (ii) a plain unindented line between: not a label, not blank, not indented.
+    const plain = parseRendered(`${FN_HTML}<p data-line="3-3">x</p>${FN_END}`);
+    expect(renderedBlocks(plain, '[^1]:\nplain\n    x\n').map((b) => [b.from, b.to, b.kind])).toEqual([[2, 3, 'other']]);
+    // (iii) no label at all.
+    expect(renderedBlocks(plain, 'a\n\n    x\n').map((b) => [b.from, b.to, b.kind])).toEqual([[2, 3, 'other']]);
+    // A label indented four columns is code, never the label.
+    expect(renderedBlocks(plain, '    [^1]:\n\n    x\n').map((b) => [b.from, b.to, b.kind])).toEqual([[2, 3, 'other']]);
+    // A label whose first line is the first drawn line: nothing to move.
+    const own = parseRendered(`${FN_HTML}<p data-line="1-1">x</p>${FN_END}`);
+    expect(renderedBlocks(own, '[^1]: x\n').map((b) => [b.from, b.to, b.kind])).toEqual([[0, 1, 'other']]);
+    // Marks that name a line past the source's end: nothing to read, the span stays (a source whose own lines would otherwise lead
+    // a scan to its label line).
+    const past = parseRendered(`${FN_HTML}<p data-line="6-6">x</p>${FN_END}`);
+    expect(renderedBlocks(past, '    a\n[^1]:\n').map((b) => [b.from, b.to, b.kind])).toEqual([[5, 6, 'other']]);
+  });
+
+  it('render tree footnote: a definition whose first line is its first drawn line keeps it, though an earlier definition draws nothing', () => {
+    // [^1] draws nothing (a closed comment), so no mark lies between it and [^2]: the scan must not run from [^2]'s own label line.
+    expect(span('See[^1][^2].\n\n[^1]: <!-- c -->\n[^2]: x\n')).toEqual([[0, 1, 'other'], [3, 4, 'other']]);
+  });
+
+  it('render tree footnote: a label-like line inside a comment the scan cannot see closed before it keeps the first drawn line', () => {
+    // The comment carries no mark, so the floor does not cover it; a label-like line inside it is not this definition's label
+    // (review of wave 70, measured: the start landed on `[^2]: -->`, inside the comment [^1] opened).
+    expect(span('See[^1].\n\n[^1]: <!--\n[^2]: -->\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [4, 5, 'other'], [6, 7, 'other']]);
+    expect(span('See[^1].\n\n[^1]: <!--\n[^2]: y\n    hidden -->\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [5, 6, 'other'], [7, 8, 'other']]);
+    // A comment closed before the label is no doubt: the start moves.
+    expect(span('See[^1].\n\n<!-- c -->\n[^1]:\n    para\n\nafter\n')).toEqual([[0, 1, 'other'], [3, 5, 'other'], [6, 7, 'other']]);
+  });
+
+  it('render tree footnote: a definition inside a list item or a quote keeps its span', () => {
+    expect(span('- See[^1].\n\n  [^1]: note\n')).toEqual([[0, 3, 'other']]);
+    expect(span('> See[^1].\n>\n> [^1]: note\n')).toEqual([[0, 3, 'other']]);
+    // A first line that draws nothing, inside the container: the container's mark covers the lines above the first drawn one, so
+    // the scan never runs, and the definition's block merges into the container's.
+    expect(span('- See[^1].\n\n  [^1]:\n      para\n\nafter\n')).toEqual([[0, 5, 'other'], [5, 6, 'other']]);
+    expect(span('> See[^1].\n>\n> [^1]:\n>     para\n\nafter\n')).toEqual([[0, 4, 'other'], [5, 6, 'other']]);
+  });
+
+  it('render tree footnote: CRLF and lone CR line ends give the same lines', () => {
+    const want = [[0, 1, 'other'], [2, 4, 'other']];
+    expect(span('See[^1].\r\n\r\n[^1]:\r\n    para\r\n')).toEqual(want);
+    expect(span('See[^1].\r\r[^1]:\r    para\r')).toEqual(want);
+  });
+
+  it('render tree footnote: an item with no marked descendant yields no block', () => {
+    const root = parseRendered(`${FN_HTML}<p>x</p>${FN_END}`);
+    expect(renderedBlocks(root, '[^1]:\n    x\n')).toEqual([]);
   });
 });
