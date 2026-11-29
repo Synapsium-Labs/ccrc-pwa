@@ -137,3 +137,5 @@ Issued block for the programme: D-9187 to D-9194.
 - **D-9189** (kit-w0-wait-ready-bypass): the rig's ready wait did not know the permission-bypass footer, so every
   bypass run waited 60 s and noted a failure, which would have left every cell unmeasured. Fixed with a guard row
   before the runs (wave 0, PR #3805).
+- **D-9190** (kit-w0-build-census): the plan names the builds as read from the update results; the wave counted the
+  binaries the fleet's live sessions execute instead (the same fact, measured directly). Review 4333 F5.

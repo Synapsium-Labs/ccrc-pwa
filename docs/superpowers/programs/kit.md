@@ -26,7 +26,7 @@ the operator approved that day.
 
 | # | scope | PRs | state | epic |
 |---|---|---|---|---|
-| 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | in review (run 4321, review 4333) | launch-kit |
+| 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | fix round 1 (review 4333) | launch-kit |
 | 2 | W1: store, layers, decider, shadow drift report | — | planned | launch-kit |
 | 3 | W2: the `ccrc` package and one lane live, with the pin | — | planned | launch-kit |
 | 4 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
@@ -47,6 +47,10 @@ the operator approved that day.
   skill, agent and hook; `--strict-mcp-config` with `--mcp-config` keeps the kit's server and drops the home's. A
   plugin's own tool server is unmeasured (the rig cannot load one); under Route B it is inferred off. No home needed
   editing (R7 holds).
+- Review 4333 (2026-11-29): every one of the 180 table cells reproduces; fix round 1 for wording (F1 to F3, F5, A1 to
+  A3) and one guard (F4). Big call, 2026-11-29: Route B is accepted although the plan's rule, as written, lands on
+  Neither, because the one unmeasured row (a home plugin's own tool server) is inferred off and no launch changes
+  before wave 3, which owes that measurement. Wave 0 also used D-9190.
 
 ## Carried constraints
 
