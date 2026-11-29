@@ -2153,6 +2153,25 @@ _check_caddy() {
     return 1
   fi
   if [ ! -e "$CCRC_EXPOSURE_FILE" ]; then
+    # Wave 207 (review 4377 R1, the coordinator's ruling 44121): going dark half done. On a Linux console box whose gate
+    # is dark as ccrc.service receives it, a Caddy left enabled, or the system copy the root steps installed left
+    # standing, can serve the console again (at the next boot, for an enabled one). Asked, never read: is-enabled in
+    # system scope, and a stat of the copy. A box serving on purpose is silent: exposed by the verb, this arm never
+    # runs; armed by hand, CCRC_AUTH is on. An undecided gate is not dark, so it is silent too.
+    local sys="${CCRC_CADDY_SYSTEM_FILE:-}" en="" left=() way=()
+    if [ "${CCD_OS:-linux}" != darwin ] && command -v systemctl >/dev/null 2>&1 \
+      && [ -f "$CCRC_UNIT_DIR/$(_dr_unit_file ccrc.service)" ] && _box_unit_env CCRC_AUTH && [ "$BUE_VAL" != on ]; then
+      en="$(systemctl is-enabled caddy 2>/dev/null)" || true
+      case "$en" in enabled|enabled-runtime) left+=("the caddy system unit is enabled"); way+=("sudo systemctl disable --now caddy") ;; esac
+      if [ -n "$sys" ] && { [ -e "$sys" ] || [ -L "$sys" ]; }; then
+        left+=("$sys still stands"); way+=("sudo rm $sys (the copy the expose verb's root steps installed)")
+      fi
+    fi
+    if [ "${#left[@]}" -gt 0 ]; then
+      _dr_warn caddy "no exposure configured (no $CCRC_EXPOSURE_FILE) and the console's gate is dark (CCRC_AUTH is not on for ccrc.service), but $(_dr_join "${left[@]}") — if that Caddy proxies to this box's console, it answers whoever reaches it with the gate dark (now, or after the next boot); doctor does not read $sys, so it cannot tell what that Caddy serves, and if it serves only other sites, nothing here is ccrc's" \
+        "to keep this box dark, finish the README's going-dark route: $(_dr_join "${way[@]}"); or, if this box should serve, arm the gate: ccrc expose duckdns, ccrc expose byo or ccrc expose ip — then re-run ccrc doctor"
+      return 2
+    fi
     _dr_skip caddy "no exposure configured (no $CCRC_EXPOSURE_FILE), so no proxy is owed on this box"
     return 3
   fi

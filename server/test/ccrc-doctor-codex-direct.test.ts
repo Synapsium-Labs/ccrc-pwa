@@ -1558,8 +1558,10 @@ describe('ccrc doctor: box-settings reads the box\'s ccrc.env alone (wave 24, D-
     const r = runBsOs(home, os);
     expect(r.stdout, r.stderr).toMatch(/^WARN box-settings: CCRC_BACKUP_KEEP cannot be measured: ~\/\.ccrc\/ccrc\.env line 3 /m);
     expect(remedyOf(r)).toMatch(os === 'linux'
-      ? /^ {2}remedy: save ~\/\.ccrc\/ccrc\.env with one line ending per line \(LF, or CRLF\) and no bare carriage return inside a line /
-      : /^ {2}remedy: save ~\/\.ccrc\/ccrc\.env without carriage returns /);
+      ? /^ {2}remedy: save ~\/\.ccrc\/ccrc\.env with one line ending per line \(LF, or CRLF\) and no bare carriage return inside a line\b/
+      : /^ {2}remedy: save ~\/\.ccrc\/ccrc\.env without carriage returns\b/);
+    // Wave 207 (review 4377 A5): the expose verb never writes ccrc.env, so its cause's fix no longer names it.
+    expect(remedyOf(r)).not.toContain('ccrc expose rewrites the exposure file');
     expect(remedyOf(r)).not.toContain(PLAIN_REMEDY);
     expect(r.stdout).not.toMatch(/NOTE|=5/);
     expect(r.code).toBe(2);

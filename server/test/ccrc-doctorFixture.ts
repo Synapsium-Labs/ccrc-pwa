@@ -733,6 +733,13 @@ export function stubSystemctl(home: string): void {
     + '  if [ -f "$f" ]; then IFS= read -r v < "$f"; echo "$v"; [ "$v" = active ] && exit 0; exit 3; fi\n'
     + '  echo inactive; exit 3\n'
     + 'fi\n'
+    // Wave 207 (review 4377 R1): SYSTEM-scope `is-enabled <unit>` answers from `<home>/fixture-system-enabled-<unit>`
+    // (`enabled` exits 0, any other word 1); with the file absent it answers as systemd does for a unit it has no file for.
+    + 'if [ "$1" = "is-enabled" ] && [ -n "$2" ] && [ -z "$3" ]; then\n'
+    + '  f="$HOME/fixture-system-enabled-$2"\n'
+    + '  if [ -f "$f" ]; then IFS= read -r v < "$f"; echo "$v"; case "$v" in enabled|enabled-runtime) exit 0 ;; esac; exit 1; fi\n'
+    + '  echo "Failed to get unit file state for $2.service: No such file or directory" >&2; exit 1\n'
+    + 'fi\n'
     + 'echo "fixture systemctl: unexpected argv: $*" >&2; exit 90');
   stubLaunchctl(home);
 }

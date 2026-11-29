@@ -315,7 +315,7 @@ describe('ccrc install --role: the refusals and the default', () => {
       // Reads dropped, mutations kept — see the sibling assertion above for why
       // `list-units` is one of them.
       .filter((c) => !c.argv.includes('is-active') && !c.argv.includes('show')
-        && !c.argv.includes('list-units'))
+        && !c.argv.includes('list-units') && !c.argv.includes('is-enabled'))   // wave 207: doctor's caddy read
       .map((c) => c.argv);
     expect(calls).toEqual([
       '--user daemon-reload',
