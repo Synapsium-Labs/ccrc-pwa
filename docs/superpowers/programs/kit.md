@@ -12,7 +12,7 @@ own credential. The homes are never edited, so Claude Code run by hand beside cc
 "for the user everything becomes ultra easy and centralised while remaining secure". Pinned 2026-11-29 from the spec
 the operator approved that day.
 
-**Definition of done: DRAFT, awaiting the operator** (the spec states none; this draft guides routine calls only):
+**Definition of done** (the operator approved this draft as written on 2026-11-29; recorded on the goals pin):
 
 1. Every lane launches every ccrc session with the kit its role, project and flow decide, and the console shows it.
 2. A swap, a resume, a rescue or a supervisor restart relaunches a session on its pinned kit, measured on the fleet.
