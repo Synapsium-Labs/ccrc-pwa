@@ -128,7 +128,10 @@ column, or `@-` when the frame carries no cursor.
   with and without the glyph, a cursor above the box and none, and, from fix round 1, a rounded box of our rows with no
   cursor). A change in what the shape does changes the version; a change in how it is spelled does not. It printed
   `63995109e58f3505` at the first push; with the border kept (fix round 1) it prints `1e927e9e1f7e0592`. No shape was ever
-  stored anywhere, so the move costs nothing.
+  stored anywhere, so the move costs nothing. Wave 202 (review 4267 F2, the coordinator's ruling: every rule of the grammar
+  whose take-back changes a token has a probe row) adds four rows, an other row with edge characters from the top rule
+  down, the older glyph, whitespace runs inside a rule label and a chip with no closing bracket, and it prints
+  `b99d2d96ff79c72a`. A shape stored at `1e927e9e1f7e0592` compares nothing (section 7).
 
 ### 2.6 Three worked examples
 
@@ -254,7 +257,10 @@ Over the newest build's current parts: `refused` are those whose outcome is `ref
 | empty | one or more | `over-cap` |
 | one or more | one or more | `refused-and-over-cap` |
 
-An `unsettled` frame is in neither list and is not compared; the frames read shows it.
+An `unsettled` frame is not compared. With a check that was `clear` it is in neither list, and the frames read shows it;
+with a check that refused, or one the store cannot read, it is listed in `refused`, as every frame whose check was not
+`clear` is (wave 202, review 4267 F4: the decider errs toward a refusal, and the case "an unsettled frame whose check
+refused is listed refused, and is not compared" pins it).
 
 ### 3.4 The four kinds and the one reader
 
@@ -408,6 +414,14 @@ It says "changed", never "fine".
   `first-form`. Across a shape version change, the same: a stored shape at another shape version compares nothing, and
   rows recorded before this migration have no shape.
 - `against` is the newest older COMPLETE build: a build superseded before its 52 parts finished is never compared.
+- (Wave 202, review 4267 F9 a and b.) `same-form` does not say how many frames were compared: one compared frame alike, and
+  every other frame on one side or the other refused, over the cap, unsettled or unshaped, is `same-form` too.
+- A newest frame that is drawn and cleared but carries no shape (an older build's re-record, or a shape that does not read
+  whole), and an unsettled newest frame whose check was `clear`, are named in no list: neither `differing`, `refused` nor
+  `overCap` holds them.
+- The glyph row's own text is never seen by the shape: a row that starts with the prompt glyph is `G`, with its dim and
+  border marks only, so a build that draws other words after the glyph reads the same (a chip on that row makes it a
+  `C` row, whose label is kept).
 
 ## 8. Departures to record (each "legitimately different", for the ledger)
 

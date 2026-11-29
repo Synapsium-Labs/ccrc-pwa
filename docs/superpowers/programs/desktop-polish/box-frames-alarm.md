@@ -32,7 +32,8 @@ fakes over fixture homes.
   reducer's answers as they were: `FRAMES_RECIPE_VERSION` printed the same before and after its edits. Wave 197 (#3686)
   then moved it on `main`, and on this branch merged with that `main` it prints `497e2fd1732fcb5d`, as `main` does.
   `FRAME_SHAPE_VERSION` printed `63995109e58f3505` before and after that merge. With the border kept (fix round 1) it
-  prints `1e927e9e1f7e0592`; no shape was ever stored, so the move costs nothing.
+  prints `1e927e9e1f7e0592`; no shape was ever stored, so the move costs nothing. Wave 202's probe rows move it once more,
+  to `b99d2d96ff79c72a` (section 12).
 
 ## 2. What the status read carries, and when
 
@@ -52,8 +53,9 @@ fakes over fixture homes.
 - A frame compares when, in both builds, its part is current, its outcome is `drawn`, the receiver's check was `clear`, and
   its stored shape is at this side's shape version.
 - The refusals word reads the newest build's current parts only: `refused` holds a frame the box's reducer or the server's
-  check refused (a check word the store cannot read counts as refused), `overCap` one over the cap. An unsettled frame is in
-  neither and is not compared; the frames read shows it.
+  check refused (a check word the store cannot read counts as refused), `overCap` one over the cap. An unsettled frame is not
+  compared; with a clear check it is in neither list, and the frames read shows it, and with a check that refused it is in
+  `refused` (wave 202, section 12).
 - **Measured on 2026-11-28 by the capture owner:** no frame is on record yet, so the read meets `no-trusted-build`,
   `incomplete` and `first-form` long before two full sets. Each has its own cases: no row at all, attempts only, another
   recipe version, rows of an untrusted build, a complete newest build alone, one whose older complete build is past the
@@ -83,7 +85,8 @@ fakes over fixture homes.
   then `first-form`, `against` null. **Its cost, measured** (2026-11-28, the fleet box at load 6.5, a fixture store of 20
   framed builds of 52 parts, each frame 20 KiB): the read and the decider together took a median of 2.2 ms, 2.9 ms at the
   90th percentile and 3.2 ms at most over 30 runs, reading 260 of 1,040 rows; the answer was 144 bytes. The whole-table
-  read with text, for comparison, took 86 ms.
+  read with text, for comparison, took 86 ms: **indicative only** (wave 202, review 4267 F8), because no script for it was
+  committed and review 4267 measured about 19 ms on a like fixture. The design rests on the bound, not on this figure.
 
 ## 4. The recipe's hold
 
@@ -209,6 +212,13 @@ breaks, its file, the test file run, and the first case named red.
 
 So the table now holds 64 live mutants, 64 killed.
 
+**Wave 202 (section 12), measured on a scratch clone:** ten new mutants, 10 killed; the table now holds 74 live mutants, 74
+killed. R05, R06, H05, T22 and T23 were each run against the file's suite as it stood before the wave too, and stayed green
+there. S26 to S29 take back the four rules the probe table left out: on the old probe table each kept the version
+(a scratch case pinning `1e927e9e1f7e0592` stayed green), and on the new one each moves it (a scratch case pinning
+`b99d2d96ff79c72a` goes red); the class cases named here red them too. S30 drops the four probe rows and reds the new
+version case. T08 (compare at any version) was run again and reds the old-version case as well as its own.
+
 | Mutant | File | Test file | Red case (first named) |
 |---|---|---|---|
 | S01-rule-class | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a rule row is R with its label skeleton |
@@ -246,7 +256,7 @@ So the table now holds 64 live mutants, 64 killed.
 | T08-compare-any-version | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | an older complete build that compares nothing: not-compared |
 | T09-refused-by-check | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | a refusal by the server's check counts as refused |
 | T10-unreadable-check-not-refused | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | a refusal by the server's check counts as refused (the `checked: null` row) |
-| T10-over-cap | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | none, refused, over-cap, both |
+| T21-over-cap (named T10 until wave 202, review 4267 F3) | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | none, refused, over-cap, both |
 | T11-stale-news | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | only the newest build's current parts count |
 | T12-reader-against-older | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | refuses a standing whose keys, builds, words or lists are wrong |
 | T13-reader-new-form-iff | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | refuses a standing whose keys, builds, words or lists are wrong |
@@ -276,6 +286,16 @@ So the table now holds 64 live mutants, 64 killed.
 | A01-box-hold | `agent/src/testbox/captureDesk.ts` | `agent/test/testbox-capture-desk-frames.test.ts` | a box at a held tree refuses the submission at the frame, and runs nothing |
 | A02-settings-status-line | `agent/src/testbox/captureRunner.ts` | `agent/test/testbox-capture-runner.test.ts` | a capture of a good build passes (five cases) |
 | A02b-settings-case-alone | `agent/src/testbox/captureRunner.ts` | `agent/test/testbox-capture-runner.test.ts` | the settings.json the runner writes names the recorder for every event and the status line |
+| R05-route-newest-only (wave 202) | `server/src/coord/routes.ts` | `server/test/frames-standing-route.test.ts` | two complete builds recorded through the store: same-form against the older, and new-form naming the one frame drawn otherwise |
+| R06-route-rows-dropped (wave 202) | `server/src/coord/routes.ts` | `server/test/frames-standing-route.test.ts` | two complete builds recorded through the store: same-form against the older, and new-form naming the one frame drawn otherwise |
+| H05-held-after-records (wave 202) | `shared/framesStanding.ts` | `server/test/frames-standing-route.test.ts` | the recipe held: held, and the frames standing asks neither store read |
+| S26-x-edges-taken-back (wave 202) | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | any other row is X with its indent and edge characters, and none of its words |
+| S27-old-glyph-taken-back (wave 202) | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a glyph row is G, the older glyph too |
+| S28-label-whitespace-taken-back (wave 202) | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a rule row is R with its label skeleton |
+| S29-open-chip-taken-back (wave 202) | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a chip row is C with its skeleton, g when it is on the glyph row |
+| S30-probe-rows-dropped (wave 202) | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | the four rules the probe table once left out each move the version when taken back |
+| T22-unsettled-check-in-neither (wave 202) | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | an unsettled frame whose check refused is listed refused, and is not compared |
+| T23-old-version-compared (wave 202) | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | a stored shape at the shape version before wave 202 compares nothing |
 
 ## 10. Evidence
 
@@ -358,3 +378,110 @@ memory on most of the longer files. By the coordinator's ruling, the evidence is
   token's letters. The frames shape and standing suites read the tokens as strings only.
 - **Lesson:** a worker who adds a test under `agent/test`, or exports a type from `shared`, runs those two guard files
   before the first push.
+
+## 12. Wave 202: the carried findings of reviews 4267 and 4298
+
+Desktop polish wave 202 closes the two test gaps and seven small points that #3709's second review (4267) and third review
+(4298) left to a wave of their own. Nothing here is new behaviour: the five words, what the store writes, the status read's
+key, the migration and the capture are as #3709 landed them. No route, wire field, migration, agent file, capture lane or
+frames store file changed, and `shared/framesReduce.ts` was not touched. Every case below was run red first against its
+mutant, on a scratch clone, never the tree.
+
+**Item 1, the route's read of the stored rows (4267 F1, F7, F6).** Three route cases record two complete builds through
+the store (`recordFrames`, all 52 parts each, the newest trusted build and the one before it), so the wiring's rows reach
+the decider:
+- "two complete builds recorded through the store: same-form against the older, and new-form naming the one frame drawn
+  otherwise" asserts `same-form` with `against` at the wire, then re-records one part in another form and asserts
+  `new-form` naming it;
+- "a frame of the newest build whose check refused: the refusals word and its frame id at the wire, and the frame not
+  compared" asserts `refusals: refused` and the frame's id;
+- "a marker in a rule label of a COMPARED frame: the frame is named new-form, and the marker, the tokens and the hash
+  reach no answer" (F7) proves the frame was compared (it is the one `differing` id) and that neither the marker, a token
+  nor either build's hash is on the wire.
+
+The two mutants review 4267 found green, R05 (the wiring reads only the newest build) and R06 (it makes the store call and
+passes no rows), each red three of the ten cases and stay green on the suite as it was (seven of seven). F6: the held case
+now counts both store reads through a store wrapper. Held, the trust records are read once, by delivery's own standing, and
+the shapes never; with the hold up, the same route reads the records twice and the shapes once. It is renamed "the recipe
+held: held, and the frames standing asks neither store read (the records only by delivery's own), so a throwing shapes
+read answers held". H05 (the hold answered after the records read) reds it and is green on the old case.
+
+**Item 2, a probe for every shape rule (4267 F2, the coordinator's design-level ruling).** The rule: every rule of the shape
+grammar whose take-back changes a token has a probe row, and a mutant that takes the rule back moves the version. Four rows
+join `frameShapeVersionOf`'s table: an other row with edge characters from the top rule down (`  ⎿  some words here`), a
+glyph row in the older glyph (`>`), a rule label with whitespace runs inside it (`12   of<tab>345`) and a chip with no
+closing bracket.
+- **The version moves once: `1e927e9e1f7e0592` before, `b99d2d96ff79c72a` after.** The two import swaps of item 4 move
+  nothing: with the four rows dropped, the version still prints `1e927e9e1f7e0592` (measured on the scratch clone).
+- Measured on the scratch clone, before the rows: each of the four take-backs (S26 edges, S27 the older glyph, S28 whitespace
+  in a label, S29 an open chip) left the version at `1e927e9e1f7e0592`; a control (dim taken back) moved it. After the
+  rows, each of the four moves it off `b99d2d96ff79c72a`.
+- In the suite, "the four rules the probe table once left out each move the version when taken back: edges, the older
+  glyph, whitespace in a label, an open chip" holds four mutants of the rules, each shown to act where its rule applies
+  and nowhere else, and each must move the version; S30 (the four rows dropped) reds it.
+- **A shape stored at the old version.** `comparable` takes a stored shape only at this side's `FRAME_SHAPE_VERSION`, so a
+  shape stored at `1e927e9e1f7e0592` compares nothing. The case "a stored shape at the shape version before wave 202
+  compares nothing: not-compared, never same-form" stores the old version on the older build, on the newest, and on both,
+  with hashes that would agree, and the status read answers `not-compared` with `against` naming the older build in all
+  three, never `same-form` (with a newest build that is not complete it would be `incomplete`, as for any build). T23 (a
+  comparison that also took the old version) reds it and is green on the old suite. No shape has been stored at
+  `1e927e9e1f7e0592` on the fleet as far as this note knows (no frame was on record on 2026-11-28, section 2).
+
+**Item 3, an unsettled frame whose check refuses (4267 F4).** The behaviour stays: the decider lists it `refused` (it errs
+toward a refusal) and does not compare it. The case "an unsettled frame whose check refused is listed refused, and is not
+compared" pins it for a refused, a masked and an unreadable check word. T22 (an unsettled frame kept out of both lists, the
+plan's old wording) reds it and is green on the old suite. The plan's sentence was in section 3.3, not section 7 as the
+brief had it, and section 2 of this note had the same sentence; both are corrected.
+
+**Item 4, one spelling (4267 F5 and F9 c).** `FRAME_SHAPE_HEX`, the second spelling of the 16 hex pattern, is gone: the
+standing's reader (`isFramesStoredShape`) and the shape suite use `framesResult.ts#FRAMES_VERSION_SHAPE`. The glyph pair is
+`[PROMPT_GLYPH, '>']`, with `PROMPT_GLYPH` from `shared/pane-glyph.ts`, whose header now names the shape as a reader. No
+rings or single-definition rule forbids either import (both directories green below). `shared/framesReduce.ts` still spells
+the pair; it belongs to the parallel wave and is not touched.
+
+**Item 5, words (4267 F3, F8, F9 a and b; 4298 A1).** The second T10 row is now T21-over-cap. The 86 ms figure of section 3
+is labelled indicative (no script was committed; review 4267 measured about 19 ms on a like fixture); the bounded read's own
+figures were not measured again. Plan section 7 gains three lines: `same-form` does not say how many frames were compared;
+an unshaped drawn or unsettled newest frame is named in no list; the glyph row's own text is never seen by the shape. The
+evidence line for slot 139 is below.
+
+**Departures.** The five departures from the plan (4267 F9 d) are the coordinator's to number, and this wave numbers
+nothing.
+
+**Evidence (wave 202).** Every run went through the test slice, one file at a time, at the wave's head (`main` at
+`a67a0f3ab7` plus this wave), on a box at load 10 to 15 whose slice killed workers for memory several times.
+`FRAMES_RECIPE_VERSION` still prints `497e2fd1732fcb5d` and `DELIVERY_RECIPE_VERSION` `da16fe2f55551e0b` (a scratch case
+pinning both, with the new shape version beside them).
+- The three alarm suites: shape 39 of 39, standing 30 of 30, standing route 10 of 10.
+- The frames lane (capture 32 of 32, decider 10 of 10), store (35 of 35), capture (14 of 14), capture frames (24 of 24) and
+  reduce (157 of 157) suites; `pane-glyph` (4 of 4) and the W7 census of the PWA (55 of 55).
+- **Slot 139 (review 4298 A1):** `coord-db`, alone, 154 of 155: its count pins at 139 (`COORD_SCHEMA_VERSION` and
+  `MIGRATIONS.length` both 139, and the third pin in the user_version 10 case) green. The one red is the timeout `main`
+  shares, the delegation tables' failure-at-any-statement case, at 137.8 s against its 120 s bound (section 10 records
+  129.9 s for it on `main`), no assertion failed.
+- `rings`, all 12 files (135 cases, `wire-totality` among them), and `single-definition`, all 54 files (1,732 cases).
+- The type gate over the tests: its agent and PWA arms green; its four server cases failed because the slice's 6 GB cap
+  killed the tests-inclusive compile (exit -1, no output), as in wave 198. In its place, on a scratch clone at the same
+  files: the server's own project and a narrow project of the six frames suites and `pane-glyph` over `shared/`, both exit 0.
+  CI's `typecheck (server)` is the reading for the whole directory.
+- The public-repo guards, one worker: `topology-clean` 62 of 62, `public-text` 20 of 20.
+- Every guard suite a fast run carries that reads `docs/` or `shared/` (86 files, chosen from `fast-plan.mjs#guardTests`
+  by their source; `anchors`, `citations`, `deviation-refs`, `docs-grammar`, `crossrepo-prose`, `ci-ledger-guard`,
+  `growth-check`, `file-split-pin`, `ownership` and `source-bytes` among them): 82 green. The other four:
+  - `feed-writers-pin`, 10 of 61 red, the same ten red on plain `main` at `a67a0f3ab7` (measured here, by their two
+    describe blocks): `main`'s, as review 4267 found;
+  - `mail-revive`, one case ("every dead lifecycle word is a lifecycle park") over its 20 s bound twice (23.4 s, 23.2 s),
+    25.2 s on `main`;
+  - `secret-mask`, killed for memory twice, then 96 of 99 with two timing cases of "the drawer echoes at once" over 20 s,
+    the same two timing out on `main`;
+  - `delegation-wave3.integration`, killed for memory once, then 35 of 36, one case at 21.2 s against 20 s; not measured
+    on `main`.
+- Left to the pull request's fast run and the merge queue: the other 127 guard suites a fast run carries, outside `rings`
+  and `single-definition`. Their source names neither `docs/` nor `shared/` as a tree, except `run-routes`,
+  `push-outbox-characterization`, `history-replay` and `expire-archived`, which name a `docs/` path only in a comment.
+
+**Process.** One hook refusal, reported word for word: a search of the test tree was refused with "PreToolUse:Bash hook
+error: graphify gate: this tree has a knowledge graph (101933 nodes, fresh) and this session has no answer from it yet.
+Search tools open after one graph query that answers — run: `PATH="$HOME/.local/bin:$PATH" graphify query "<your
+question in plain words>"` … Denial 1 of 3; after 3 the gate opens anyway." I ran the one graph query it names (clause 12
+of the worker skill asks the same), and the search after it ran.
