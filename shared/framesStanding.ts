@@ -12,9 +12,10 @@ import { newestTrustedBuild } from './deliveryLane.js';
 import { FRAMES_RECIPE_COMPLETE, framesOurs } from './framesCapture.js';
 import { isCurrentFrames } from './framesLane.js';
 import {
-  FRAMES_PARTS, FRAMES_PART_COUNT, framesFrameId, framesPartOfId, type FramesCaptureResult, type FramesRefusal, type FramesWord,
+  FRAMES_PARTS, FRAMES_PART_COUNT, FRAMES_VERSION_SHAPE, framesFrameId, framesPartOfId, type FramesCaptureResult, type FramesRefusal,
+  type FramesWord,
 } from './framesResult.js';
-import { FRAME_SHAPE_HEX, FRAME_SHAPE_VERSION, frameShape } from './framesShape.js';
+import { FRAME_SHAPE_VERSION, frameShape } from './framesShape.js';
 
 // ── what is stored, and whether to store it ─────────────────────────────────────────────────────────────────────
 
@@ -22,11 +23,12 @@ import { FRAME_SHAPE_HEX, FRAME_SHAPE_VERSION, frameShape } from './framesShape.
  *  change A, call 1963): they hold a rule label's and a chip's words, which would outlive the build's set-aside text. */
 export interface FramesStoredShape { readonly version: string; readonly hash: string }
 
-/** Whether a stored shape is whole: two 16 hex words. */
+/** Whether a stored shape is whole: two 16 hex words, by the frames recipe's one spelling of that pattern
+ *  (`framesResult.ts#FRAMES_VERSION_SHAPE`, review 4267 F5). */
 export const isFramesStoredShape = (v: unknown): v is FramesStoredShape =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).sort().join() === 'hash,version'
-  && typeof (v as FramesStoredShape).version === 'string' && FRAME_SHAPE_HEX.test((v as FramesStoredShape).version)
-  && typeof (v as FramesStoredShape).hash === 'string' && FRAME_SHAPE_HEX.test((v as FramesStoredShape).hash);
+  && typeof (v as FramesStoredShape).version === 'string' && FRAMES_VERSION_SHAPE.test((v as FramesStoredShape).version)
+  && typeof (v as FramesStoredShape).hash === 'string' && FRAMES_VERSION_SHAPE.test((v as FramesStoredShape).hash);
 
 /** THE ONE DECISION of whether a stored frame is shaped (plan 3.5): exactly a `drawn` frame with its text whose receiver
  *  check was `clear`, at this side's shape version; null for an unsettled, over-cap or refused frame, or one the server's

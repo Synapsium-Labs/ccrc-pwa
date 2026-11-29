@@ -9,9 +9,12 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { MarkdownJob, ParseOutcome } from '../src/lib/markdownParse';
 import type { ReaderRenderJob, ReaderRenderOutcome } from '../src/lib/readerRenderJob';
+import type { TrackerLinksJob, TrackerLinksOutcome } from '../src/lib/trackerLinkJob';
+import type { TrackerRule } from '../../shared/docsTrackerRule';
+import { TRACKER_ACK_DEADLINE_MS, TRACKER_MATCH_BUDGET_MS } from '../src/lib/readerLimits';
 import type { HighlightJob, HighlightOutcome, HighlightRequest, HighlightResult } from '../src/lib/highlightProtocol';
 import {
-  chatHighlighter, chatRunner, createHighlighter, createMarkdownRunner, defaultSpawn, docsHighlighter, docsRunner,
+  chatHighlighter, chatRunner, createHighlighter, createMarkdownRunner, createWorkerRunner, defaultSpawn, docsHighlighter, docsRunner,
   type MarkdownRunner, type WorkerLike,
 } from '../src/lib/markdownRunner';
 import {
@@ -19,8 +22,9 @@ import {
   HIGHLIGHT_BOOT_BUDGET_MS,
 } from '../src/lib/markdownLimits';
 
-/** What a fake worker records of a job: a parse job's three fields, or a render job's `kind`. */
-type Posted = Partial<Pick<MarkdownJob, 'profile'>> & Pick<MarkdownJob, 'id' | 'src'> & { readonly kind?: 'render' };
+/** What a fake worker records of a job: a parse job's three fields, or a render job's `kind` (a tracker job, `kind:
+ *  'tracker-links'`, is read through `trackerPosts` below, so a case sees its own fields). */
+type Posted = Partial<Pick<MarkdownJob, 'profile'>> & Pick<MarkdownJob, 'id' | 'src'> & { readonly kind?: 'render' | 'tracker-links' };
 
 class FakeWorker implements WorkerLike {
   onmessage: ((e: { data: unknown }) => void) | null = null;
@@ -31,9 +35,19 @@ class FakeWorker implements WorkerLike {
   /** When set, `postMessage` throws it instead of recording the job. */
   throwOnPost: unknown = undefined;
 
-  postMessage(job: MarkdownJob | ReaderRenderJob): void {
+  postMessage(job: MarkdownJob | ReaderRenderJob | TrackerLinksJob): void {
     if (this.throwOnPost !== undefined) throw this.throwOnPost;
-    this.posts.push(job);
+    this.posts.push(job as Posted);
+  }
+
+  /** The tracker jobs posted so far, as the worker received them. */
+  get trackerPosts(): TrackerLinksJob[] {
+    return this.posts.filter((p) => p.kind === 'tracker-links') as unknown as TrackerLinksJob[];
+  }
+
+  /** The worker acknowledges job `id` (the tracker job's first message). */
+  ack(id: number): void {
+    this.send({ id, ack: true });
   }
 
   terminate(): void {
@@ -94,11 +108,11 @@ class FakeClock {
 /** A promise's state, readable synchronously once `flush()` has run. */
 interface Tracked {
   state: 'pending' | 'resolved' | 'rejected';
-  value?: ParseOutcome | ReaderRenderOutcome;
+  value?: ParseOutcome | ReaderRenderOutcome | TrackerLinksOutcome;
   reason?: unknown;
 }
 
-function track(p: Promise<ParseOutcome | ReaderRenderOutcome>): Tracked {
+function track(p: Promise<ParseOutcome | ReaderRenderOutcome | TrackerLinksOutcome>): Tracked {
   const t: Tracked = { state: 'pending' };
   p.then(
     (value) => { t.state = 'resolved'; t.value = value; },
@@ -1020,5 +1034,319 @@ describe('W5h-a: the highlighter (createWorkerRunner with a ready handshake and 
     const literal = "new Worker(new URL('./markdownHighlightWorker.ts', import.meta.url), { type: 'module' })";
     expect(src.split(literal)).toHaveLength(2);
     expect(src).toMatch(/export function spawnHighlightWorker\(\): WorkerLike<HighlightJob> \{\n\s+return new Worker\(new URL\('\.\/markdownHighlightWorker\.ts'/);
+  });
+});
+
+// X2 P5.2 (spec 2026-11-18 section 4.5 "Tracker links"): the third job kind rides the same runner. It posts its own shape,
+// and it has two clocks. The worker acknowledges the job (`{id, ack: true}`) once its chunk has loaded, so a cold worker's
+// load is not charged to the match: the 250 ms budget starts at the acknowledgement, and a job never acknowledged is
+// answered at 2000 ms from the request (time queued counts). The fake worker and clock are this file's own.
+const TRACKER_RULE: TrackerRule = { name: 'Tracker', pattern: '[A-Z]+-[0-9]+', template: 'https://tracker.example/browse/{0}' };
+const TRACKER = { project: 'project-a', values: ['ABC-12'], rules: [TRACKER_RULE] };
+const LINKS: TrackerLinksOutcome = { kind: 'links', links: [{ value: 'ABC-12', href: 'https://tracker.example/browse/ABC-12' }] };
+
+describe('X2 P5.2: a tracker-links job on the same runner', () => {
+  it('the limits: the match budget is 250 ms and the acknowledgement deadline 2000 ms', () => {
+    expect(TRACKER_MATCH_BUDGET_MS).toBe(250);
+    expect(TRACKER_ACK_DEADLINE_MS).toBe(2000);
+  });
+
+  it('a tracker job posts exactly {id, kind, project, values, rules}, the rules copied field by field', () => {
+    const { runner, workers } = harness();
+    const withProjects: TrackerRule = { ...TRACKER_RULE, projects: ['project-a'] };
+    const extra = { ...TRACKER_RULE, extra: 1 } as TrackerRule;
+    void runner.trackerLinks({ project: 'project-a', values: ['ABC-12'], rules: [TRACKER_RULE, withProjects, extra] });
+    const post = workers[0]!.trackerPosts[0]!;
+    expect(post).toEqual({
+      id: expect.any(Number), kind: 'tracker-links', project: 'project-a', values: ['ABC-12'],
+      rules: [{ ...TRACKER_RULE }, { ...withProjects }, { ...TRACKER_RULE }],
+    });
+    expect(Object.keys(post).sort()).toEqual(['id', 'kind', 'project', 'rules', 'values']);
+    expect(Object.keys(post.rules[0]!).sort()).toEqual(['name', 'pattern', 'template']);
+    expect(Object.keys(post.rules[1]!).sort()).toEqual(['name', 'pattern', 'projects', 'template']);
+    expect(Object.keys(post.rules[2]!).sort()).toEqual(['name', 'pattern', 'template']);
+    expect(post.rules[0]).not.toBe(TRACKER_RULE);
+    expect(post.rules[1]!.projects).not.toBe(withProjects.projects);
+  });
+
+  it('a tracker job posts no budget timer: only the acknowledgement deadline runs until the worker acknowledges', () => {
+    const { runner, clock, workers } = harness();
+    void runner.trackerLinks(TRACKER);
+    expect(clock.pending).toBe(1);
+    workers[0]!.ack(workers[0]!.trackerPosts[0]!.id);
+    expect(clock.pending).toBe(1);
+  });
+
+  it('tracker: on a cold worker the budget starts after the chunk is loaded', async () => {
+    const { runner, clock, workers } = harness();
+    const job = track(runner.trackerLinks(TRACKER));
+    const w = workers[0]!;
+    const id = w.trackerPosts[0]!.id;
+    clock.advance(1500); // the chunk is loading: nothing is charged to the match
+    w.ack(id);
+    clock.advance(200);
+    w.send({ id, outcome: LINKS });
+    await flush();
+    expect(job).toEqual({ state: 'resolved', value: LINKS });
+    expect(w.terminated).toBe(0);
+    expect(clock.pending).toBe(0);
+  });
+
+  it('tracker: past 250 ms after the acknowledgement the job answers timeout and the worker is terminated', async () => {
+    const { runner, clock, workers, spawn } = harness();
+    const job = track(runner.trackerLinks(TRACKER));
+    const w = workers[0]!;
+    clock.advance(100);
+    w.ack(w.trackerPosts[0]!.id);
+    clock.advance(249);
+    await flush();
+    expect(job.state).toBe('pending');
+    expect(w.terminated).toBe(0);
+    clock.advance(1);
+    await flush();
+    expect(job).toEqual({ state: 'resolved', value: { kind: 'timeout', budgetMs: 250 } });
+    expect(w.terminated).toBe(1);
+    expect(clock.pending).toBe(0);
+    void runner.trackerLinks(TRACKER);
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
+
+  it('tracker: no acknowledgement at 1999 ms still waits; at 2000 ms it answers timeout and terminates; a late ack and reply change nothing', async () => {
+    const { runner, clock, workers, spawn } = harness();
+    const job = track(runner.trackerLinks(TRACKER));
+    const w = workers[0]!;
+    const id = w.trackerPosts[0]!.id;
+    clock.advance(1999);
+    await flush();
+    expect(job.state).toBe('pending');
+    expect(w.terminated).toBe(0);
+    clock.advance(1);
+    await flush();
+    expect(job).toEqual({ state: 'resolved', value: { kind: 'timeout', budgetMs: 2000 } });
+    expect(w.terminated).toBe(1);
+    expect(clock.pending).toBe(0);
+    w.ack(id);
+    w.send({ id, outcome: LINKS });
+    clock.advance(10000);
+    await flush();
+    expect(job).toEqual({ state: 'resolved', value: { kind: 'timeout', budgetMs: 2000 } });
+    // The next job spawns a fresh worker, and the dropped one's late words reach nobody.
+    const next = track(runner.trackerLinks(TRACKER));
+    expect(spawn).toHaveBeenCalledTimes(2);
+    w.ack(workers[1]!.trackerPosts[0]!.id);
+    w.send({ id: workers[1]!.trackerPosts[0]!.id, outcome: LINKS });
+    await flush();
+    expect(next.state).toBe('pending');
+  });
+
+  it('an acknowledgement for another id starts nothing, and a second one restarts nothing', async () => {
+    const { runner, clock, workers } = harness();
+    const job = track(runner.trackerLinks(TRACKER));
+    const w = workers[0]!;
+    const id = w.trackerPosts[0]!.id;
+    w.ack(id + 1000);
+    clock.advance(1999);
+    await flush();
+    expect(job.state).toBe('pending');
+    clock.advance(1);
+    await flush();
+    expect(job.value).toEqual({ kind: 'timeout', budgetMs: 2000 });
+
+    const again = track(runner.trackerLinks(TRACKER));
+    const w2 = workers[1]!;
+    const id2 = w2.trackerPosts[0]!.id;
+    w2.ack(id2);
+    clock.advance(200);
+    w2.ack(id2); // the budget runs from the FIRST acknowledgement
+    clock.advance(49);
+    await flush();
+    expect(again.state).toBe('pending');
+    clock.advance(1);
+    await flush();
+    expect(again.value).toEqual({ kind: 'timeout', budgetMs: 250 });
+  });
+
+  it('a tracker job queued behind a render job past 2000 ms from its request is removed unposted and answers timeout', async () => {
+    const { runner, clock, workers } = harness();
+    const render = track(runner.render('# T', RENDER));
+    const tracker = track(runner.trackerLinks(TRACKER));
+    const w = workers[0]!;
+    expect(w.posts.map((j) => j.kind)).toEqual(['render']);
+    clock.advance(1999);
+    await flush();
+    expect(tracker.state).toBe('pending');
+    clock.advance(1);
+    await flush();
+    expect(tracker).toEqual({ state: 'resolved', value: { kind: 'timeout', budgetMs: 2000 } });
+    expect(w.terminated).toBe(0);
+    expect(clock.pending).toBe(1); // the render job's own budget alone
+    w.send({ id: w.posts[0]!.id, outcome: NOT_RENDERED });
+    await flush();
+    expect(render.value).toEqual(NOT_RENDERED);
+    expect(w.posts.map((j) => j.kind)).toEqual(['render']); // the removed job is never posted
+    expect(clock.pending).toBe(0);
+  });
+
+  it('a reply with no acknowledgement answers the job and clears the deadline; an error before the acknowledgement answers worker-failed', async () => {
+    const { runner, clock, workers } = harness();
+    const a = track(runner.trackerLinks(TRACKER));
+    clock.advance(100);
+    workers[0]!.send({ id: workers[0]!.trackerPosts[0]!.id, outcome: LINKS });
+    await flush();
+    expect(a.value).toEqual(LINKS);
+    expect(clock.pending).toBe(0);
+    const b = track(runner.trackerLinks(TRACKER));
+    workers[0]!.fail('error');
+    await flush();
+    expect(b.value).toEqual({ kind: 'worker-failed', error: 'error' });
+    expect(clock.pending).toBe(0);
+  });
+
+  it('an abort clears the deadline, or the budget, of a posted tracker job; a queued one leaves the render timer alone', async () => {
+    const { runner, clock, workers } = harness();
+    const unacked = new AbortController();
+    const a = track(runner.trackerLinks(TRACKER, { signal: unacked.signal }));
+    expect(clock.pending).toBe(1);
+    unacked.abort();
+    await flush();
+    expect(a.state).toBe('rejected');
+    expect(clock.pending).toBe(0);
+    expect(workers[0]!.terminated).toBe(1);
+
+    const acked = new AbortController();
+    const b = track(runner.trackerLinks(TRACKER, { signal: acked.signal }));
+    workers[1]!.ack(workers[1]!.trackerPosts[0]!.id);
+    expect(clock.pending).toBe(1);
+    acked.abort();
+    await flush();
+    expect(b.state).toBe('rejected');
+    expect(clock.pending).toBe(0);
+
+    void runner.render('# T', RENDER).catch(() => undefined);
+    const queued = new AbortController();
+    const c = track(runner.trackerLinks(TRACKER, { signal: queued.signal }));
+    expect(clock.pending).toBe(2); // the render's budget, and the queued tracker job's deadline from its request
+    queued.abort();
+    await flush();
+    expect(c.state).toBe('rejected');
+    expect(clock.pending).toBe(1);
+  });
+
+  it('a spawn that throws answers a tracker job worker-unavailable at once, and the deadline is cleared, so no timer is left pending', async () => {
+    const clock = new FakeClock();
+    const spawn = vi.fn((): WorkerLike => { throw new Error('no worker here'); });
+    const runner = createMarkdownRunner({ spawn, setTimer: clock.setTimer, clearTimer: clock.clearTimer });
+    const job = track(runner.trackerLinks(TRACKER));
+    const queued = track(runner.trackerLinks(TRACKER));
+    await flush(); // no clock advance: the answer is not the deadline's
+    expect(job).toEqual({ state: 'resolved', value: { kind: 'worker-unavailable' } });
+    expect(queued).toEqual({ state: 'resolved', value: { kind: 'worker-unavailable' } });
+    expect(clock.pending, 'the deadlines of both jobs were cleared').toBe(0);
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a runner that detaches an aborted running job and holds an acknowledgement deadline (no console runner is one today)', () => {
+    function detaching() {
+      const clock = new FakeClock();
+      const workers: FakeWorker[] = [];
+      const core = createWorkerRunner<MarkdownJob | ReaderRenderJob | TrackerLinksJob, TrackerLinksOutcome>({
+        spawn: () => { const w = new FakeWorker(); workers.push(w); return w; },
+        setTimer: clock.setTimer, clearTimer: clock.clearTimer,
+        read: (data) => {
+          const d = data as { id?: unknown; ack?: unknown; outcome?: TrackerLinksOutcome };
+          if (d.outcome !== undefined) return { kind: 'reply', id: d.id, outcome: d.outcome };
+          return d.ack === true ? { kind: 'ack', id: d.id } : { kind: 'other' };
+        },
+        onTimeout: (budgetMs) => ({ kind: 'timeout', budgetMs }),
+        onFailed: (error) => ({ kind: 'worker-failed', error }),
+        onUnavailable: () => ({ kind: 'worker-unavailable' }),
+        abortRunning: 'detach',
+      });
+      const job = (signal?: AbortSignal) => core.run(
+        (id) => ({ id, kind: 'tracker-links', project: 'project-a', values: [], rules: [] }), 250, { signal, ackDeadlineMs: 2000 },
+      );
+      return { clock, workers, core, job };
+    }
+
+    it('dispose clears the deadline of a detached running job too', async () => {
+      const { clock, core, job } = detaching();
+      const ac = new AbortController();
+      const a = track(job(ac.signal));
+      ac.abort();
+      await flush();
+      expect(a.state).toBe('rejected');
+      // The deadline keeps running for a detached job: it is what bounds the queue behind it (an abort must not wedge the FIFO).
+      expect(clock.pending).toBe(1);
+      core.dispose();
+      expect(clock.pending, 'dispose leaves no timer of the detached job').toBe(0);
+    });
+
+    it('an aborted, detached job that was never acknowledged still ends at its deadline, and the next job is then posted', async () => {
+      const { clock, workers, job } = detaching();
+      const ac = new AbortController();
+      void job(ac.signal).catch(() => undefined);
+      const next = job();
+      void next.catch(() => undefined);
+      ac.abort();
+      await flush();
+      expect(workers).toHaveLength(1);
+      expect(workers[0]!.posts).toHaveLength(1); // the next job waits behind the detached one
+      clock.advance(2000);
+      expect(workers).toHaveLength(2); // the deadline dropped the worker and the next job went to a fresh one
+      expect(workers[1]!.posts).toHaveLength(1);
+    });
+  });
+
+  it('dispose clears the deadline and the budget of every tracker job, posted or queued', async () => {
+    const { runner, clock } = harness();
+    const running = track(runner.trackerLinks(TRACKER));
+    const queued = track(runner.trackerLinks(TRACKER));
+    expect(clock.pending).toBe(2);
+    runner.dispose();
+    await flush();
+    expect(running.state).toBe('rejected');
+    expect(queued.state).toBe('rejected');
+    expect(clock.pending).toBe(0);
+  });
+
+  it('a render job with a reader posts {id, kind, src, reader}, and one without has no reader key', () => {
+    const { runner, workers } = harness();
+    const reader = { itemFields: ['Tracker'], itemHeadings: ['Promise delta'] };
+    void runner.render('# T', { ...RENDER, reader });
+    void runner.render('# U', RENDER);
+    void runner.render('# V', { ...RENDER, reader: undefined });
+    expect(workers[0]!.posts[0]).toEqual({ id: expect.any(Number), kind: 'render', src: '# T', reader });
+    expect(Object.keys(workers[0]!.posts[0]!).sort()).toEqual(['id', 'kind', 'reader', 'src']);
+    workers[0]!.send({ id: workers[0]!.posts[0]!.id, outcome: NOT_RENDERED });
+    expect(Object.keys(workers[0]!.posts[1]!).sort()).toEqual(['id', 'kind', 'src']);
+    workers[0]!.send({ id: workers[0]!.posts[1]!.id, outcome: NOT_RENDERED });
+    expect(Object.keys(workers[0]!.posts[2]!).sort()).toEqual(['id', 'kind', 'src']);
+  });
+
+  it('a render job and a parse job ignore an acknowledgement: their one timer is the budget from post, and the reply answers', async () => {
+    const { runner, clock, workers } = harness();
+    const r = track(runner.render('# T', RENDER));
+    const w = workers[0]!;
+    w.ack(w.posts[0]!.id);
+    expect(clock.pending).toBe(1);
+    clock.advance(RENDER.budgetMs - 1);
+    await flush();
+    expect(r.state).toBe('pending');
+    w.send({ id: w.posts[0]!.id, outcome: NOT_RENDERED });
+    await flush();
+    expect(r.value).toEqual(NOT_RENDERED);
+    const p = track(runner.parse('x', CHAT));
+    w.ack(w.posts[1]!.id);
+    expect(clock.pending).toBe(1);
+    clock.advance(CHAT_PARSE_BUDGET_MS);
+    await flush();
+    expect(p.value).toEqual({ kind: 'timeout', budgetMs: CHAT_PARSE_BUDGET_MS });
+  });
+
+  it('markdownRunner.ts takes only types from trackerLinkJob: the main thread never loads the job', () => {
+    const src = readFileSync(path.join(import.meta.dirname, '..', 'src', 'lib', 'markdownRunner.ts'), 'utf8');
+    const imports = [...src.matchAll(/^import\b[^;]*?\bfrom\s*'\.\/trackerLinkJob';/gms)].map((m) => m[0]);
+    expect(imports.length).toBeGreaterThan(0);
+    for (const i of imports) expect(i).toMatch(/^import type\b/);
   });
 });

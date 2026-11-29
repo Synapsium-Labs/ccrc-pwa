@@ -497,5 +497,9 @@
   "server/src/coord/followUp.ts#followUpStreak": 1,
   "server/src/coord/followUp.ts#nextFollowUpAt": 1,
   "server/src/coord/followUp.ts#spreadAfterBoot": 1,
-  "server/src/coord/followUp.ts#rungStampFrom": 1
+  "server/src/coord/followUp.ts#rungStampFrom": 1,
+  "server/src/coord/nextStep.ts#nextStepFor": 1,
+  "server/src/coord/nextStep.ts#tapTargetOf": 1,
+  "server/src/coord/spend.ts#spendOfRuns": 1,
+  "server/src/coord/spend.ts#overlordSpendOf": 1
 }

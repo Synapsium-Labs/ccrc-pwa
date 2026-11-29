@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { framesOurs } from '../../shared/framesCapture.js';
 import { isRuleRow, oursSquashed, rowIsOurs } from '../../shared/framesReduce.js';
-import { FRAMES_PARTS } from '../../shared/framesResult.js';
+import { FRAMES_PARTS, FRAMES_VERSION_SHAPE } from '../../shared/framesResult.js';
 import {
-  FRAME_CHIP_LABEL, FRAME_SHAPE_HEX, FRAME_SHAPE_VERSION, dimAfter, frameShape, frameShapeVersionOf, rowIsDim,
+  FRAME_CHIP_LABEL, FRAME_SHAPE_VERSION, dimAfter, frameShape, frameShapeVersionOf, rowIsDim,
 } from '../../shared/framesShape.js';
 
 const RULE = '─'.repeat(40);
@@ -225,15 +225,22 @@ describe('the border: a rounded box and an open box differ, with no cursor (plan
 describe('the hash and the shape version (plan 2.5)', () => {
   it('the hash is 16 hex, equal for equal tokens and different for different ones', () => {
     const a = frameShape(box('❯').join('\n'), null, OURS);
-    expect(a.hash).toMatch(FRAME_SHAPE_HEX);
+    expect(a.hash).toMatch(FRAMES_VERSION_SHAPE);
     expect(frameShape(box('❯').join('\n'), null, OURS).hash).toBe(a.hash);
     expect(frameShape(box('❯', '').join('\n'), null, OURS).hash).not.toBe(a.hash);
   });
   it('a trailing empty line, as a pane read ends, is not a row', () => {
     expect(frameShape(box('❯').join('\n') + '\n', null, OURS)).toEqual(frameShape(box('❯').join('\n'), null, OURS));
   });
+  // Wave 202 fix round 1 (review 4340 F9 1 and F6; the coordinator's ruling): the version at its literal. A stored shape
+  // keeps the version it was shaped at and is never shaped again, so a rule change that moved no version would compare an
+  // older build's hash with a hash of the new rule. This case makes a moved version a deliberate act. Fix round 2 (review
+  // 4353) moved it once more, before anything landed.
+  it('the shape version is held at its literal: a rule change needs a probe row that shows it, and a new literal here', () => {
+    expect(FRAME_SHAPE_VERSION, 'the shape rule changed what it answers on its probes: add a probe row for the change if none shows it, and set the new literal here (every stored shape at the old version then compares nothing)').toBe('0c5ce52bcb608c17');
+  });
   it('the version is computed from the rule\'s answers on its probes: 16 hex, and a rule that answers otherwise has another', () => {
-    expect(FRAME_SHAPE_VERSION).toMatch(FRAME_SHAPE_HEX);
+    expect(FRAME_SHAPE_VERSION).toMatch(FRAMES_VERSION_SHAPE);
     expect(frameShapeVersionOf(frameShape)).toBe(FRAME_SHAPE_VERSION);
     const noDim: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => x.replace('~', '')) }; };
     const noCursor: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.slice(0, -1) }; };
@@ -241,6 +248,21 @@ describe('the hash and the shape version (plan 2.5)', () => {
     const noCorners: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => (x.startsWith('R:') ? x.replace(/[╭╮╰╯]/gu, '') : x)) }; };
     const noSide: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => (/^[GT]/.test(x) ? x.replaceAll('|', '') : x)) }; };
     for (const m of [noDim, noCursor, noCollapse, noCorners, noSide]) expect(frameShapeVersionOf(m)).not.toBe(FRAME_SHAPE_VERSION);
+  });
+  // Wave 202 (review 4267 F2; the coordinator's ruling: every rule of the grammar whose take-back changes a token has a probe
+  // row, and a mutant that takes the rule back moves the version). Before the four rows these four kept the version.
+  it('the four rules the probe table once left out each move the version when taken back: edges, the older glyph, whitespace in a label, an open chip', () => {
+    const noEdges: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => (/^X\d+\|/u.test(x) ? x.replace(/\|.*$/u, '|') : x)) }; };
+    const noOldGlyph: typeof frameShape = (t, c, o) => frameShape(t.replace(/^([\s│]*)>/gmu, '$1<'), c, o);
+    const labelRuns: typeof frameShape = (t, c, o) => frameShape(t.split('\n').map((r) => (isRuleRow(r) ? r.replace(/(?<=[^\s─])\s{2,}(?=[^\s─])/gu, (w) => ` ${'_'.repeat(w.length - 1)}`) : r)).join('\n'), c, o);
+    const noOpenChip: typeof frameShape = (t, c, o) => { const s = frameShape(t, c, o); return { ...s, tokens: s.tokens.map((x) => (/^C/u.test(x) && !x.endsWith(']') ? x.replace(/:.*$/u, ':') : x)) }; };
+    // Each takes its rule back where it applies, and nowhere else.
+    expect(noEdges(box('  ⎿  words').join('\n'), null, OURS).tokens[1]).toBe('X2|');
+    expect(noOldGlyph(box('> frames row 001 of 003 abcdefghij').join('\n'), null, OURS).tokens[1]).not.toBe('G');
+    expect(labelRuns(['─── 12   of 345 ' + RULE, '❯', RULE, STATUS].join('\n'), null, OURS).tokens[0]).not.toBe('R:9 of 9');
+    expect(noOpenChip(box('  [Pasted text #2').join('\n'), null, OURS).tokens[1]).toBe('C:');
+    for (const m of [noEdges, noOldGlyph, labelRuns, noOpenChip]) expect(frameShape(box('❯ [Pasted text #1]', 'hint').join('\n'), null, OURS)).toEqual(m(box('❯ [Pasted text #1]', 'hint').join('\n'), null, OURS));
+    for (const m of [noEdges, noOldGlyph, labelRuns, noOpenChip]) expect(frameShapeVersionOf(m)).not.toBe(FRAME_SHAPE_VERSION);
   });
 });
 
