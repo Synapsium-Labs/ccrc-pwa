@@ -329,7 +329,7 @@ describe('the server types only the list and the operator\'s own text', () => {
       ].join('\n'), 'server/src/server.ts');
       const { findings } = serverCensus([three]);
       // The planted server.ts carries no dialog site, so only the tail's findings are read here.
-      expect(findings.filter((m) => m.includes('promptSession'))).toEqual([expect.stringMatching(/server\/src\/server\.ts:3 .*promptSession's text is no OPERATOR_TEXT_SITES entry/)]);
+      expect(findings.filter((m) => m.includes('promptSession'))).toEqual([expect.stringMatching(/ third: promptSession's text is no OPERATOR_TEXT_SITES entry/)]);
       for (const m of findings) expect(m).not.toContain('hey');
     });
     it('a promptSession in a file no site names', () => red(planted("function f(d, id) { return promptSession(d, id, 'typed', {}); }"), 'typed'));
@@ -339,7 +339,7 @@ describe('the server types only the list and the operator\'s own text', () => {
         'function send(sid, text) { return promptSession(d, sid, text, {}); }',
       ].join('\n'), 'server/src/server.ts');
       const { findings } = serverCensus([off]);
-      expect(findings).toContainEqual(expect.stringMatching(/server\/src\/server\.ts:2 .*promptSession's text is no OPERATOR_TEXT_SITES entry/));
+      expect(findings).toContainEqual(expect.stringMatching(/ send: promptSession's text is no OPERATOR_TEXT_SITES entry/));
       expect(findings).toContainEqual(expect.stringMatching(/OPERATOR_TEXT_SITES names promptSession 1 time\(s\), measured 2/));
       expect(findings).toContainEqual(expect.stringMatching(/OPERATOR_TEXT_SITES names promptSession 1 time\(s\), measured 0/));
     });
