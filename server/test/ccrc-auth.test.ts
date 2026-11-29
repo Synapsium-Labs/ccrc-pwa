@@ -1100,13 +1100,17 @@ describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, a
 
   // Wave 201 item 4: the installed unit's type is held where it is compared. The compare followed a link to an equal
   // file, and only the read of what systemd loaded could refuse it; a link, or anything that is not a regular file,
-  // refuses on and off with words of its own, before any other read of the unit.
-  const LINK_FIX = /To go on: ccrc install --role <role> writes the shipped file in its place and reloads systemd \(an update does not, on a box already on its version; this box records no role, and a bare install takes role both\); or set the keys by hand/;
+  // refuses on and off with words of its own, before any other read of the unit. Fix round 2 (review 4348 N1, A1): the
+  // install does not replace a link (the landing helper's rows below), so a link is taken away first too.
+  const LINK_FIX = /To go on: take it away, then ccrc install --role <role> writes the shipped file in its place and reloads systemd \(an update does not, on a box already on its version; this box records no role, and a bare install takes role both\); or set the keys by hand/;
+  const LINKED = /ccrc\.service is a symlink, and ccrc installs the unit there as a file of its own, so this verb does not take what it names for its own/;
   for (const [name, plant, words, fix] of [
     ['a link to an equal file', (h: string) => { copyFileSync(SHIPPED_UNIT_SRC, join(h, 'elsewhere.service')); rmSync(installed(h)); symlinkSync(join(h, 'elsewhere.service'), installed(h)); },
-      /ccrc\.service is a symlink, and ccrc installs the unit there as a file of its own, so this verb does not take what it names for its own/, LINK_FIX],
+      LINKED, LINK_FIX],
     ['a link to a different file', (h: string) => { writeFileSync(join(h, 'elsewhere.service'), SHIPPED_UNIT.replace('RestartSec=3', 'RestartSec=4')); rmSync(installed(h)); symlinkSync(join(h, 'elsewhere.service'), installed(h)); },
-      /ccrc\.service is a symlink, and ccrc installs the unit there as a file of its own, so this verb does not take what it names for its own/, LINK_FIX],
+      LINKED, LINK_FIX],
+    ['a link to a directory', (h: string) => { mkdirSync(join(h, 'elsewhere.d')); rmSync(installed(h)); symlinkSync(join(h, 'elsewhere.d'), installed(h)); },
+      LINKED, LINK_FIX],
     ['a directory', (h: string) => { rmSync(installed(h)); mkdirSync(installed(h)); },
       /ccrc\.service is not a regular file, and ccrc installs the unit there as a file of its own, so this verb does not take what it names for its own/,
       /To go on: take it away, then ccrc install --role <role> writes the shipped file in its place and reloads systemd/],
@@ -1122,6 +1126,64 @@ describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, a
       }
     });
   }
+
+  // Fix round 2 (review 4348 A5): a unit file it cannot read refuses with a way on, the install alone, since its rename
+  // replaces such a file (the landing helper's rows below show it).
+  it('refuses on and off an installed unit it cannot read, naming the install as the way on', async () => {
+    const b = box('ccrc-auth-own-unread-', portLines());
+    chmodSync(installed(b.home), 0o000);
+    try {
+      for (const sub of ['on', 'off']) {
+        const r = await runTty(b.home, ['auth', sub]);
+        await expectRefused(b, r, bytes(envFile(b.home)), /ccrc\.service cannot be read, so whether it is .*ccrc\/deploy\/ccrc\.service was not measured/);
+        expect(r.out).toMatch(/To go on: ccrc install --role <role> writes the shipped file in its place and reloads systemd \(an update does not, on a box already on its version; this box records no role, and a bare install takes role both\); or set the keys by hand/);
+        expect(r.out).not.toMatch(/take it away/);
+      }
+    } finally { chmodSync(installed(b.home), 0o644); }
+  });
+});
+
+// Fix round 2 (review 4348 N1, A1, A5): what the install's file-landing helper does with each shape a way on above names,
+// so those words are pinned to the mechanism. It does not replace a link: to an equal file it compares through the link
+// and leaves it; to a directory its rename puts its file inside and reports success. A file it cannot read it replaces.
+describe('ccrc auth: the install lands the unit or job file as the ways on say (wave 201 fix round 2)', () => {
+  const land = (h: string): { rc: number; out: string } => {
+    const r = spawnSync(BASH, ['-c', '. "$1"; _inst_atomic "$2" "$3" 644; echo "rc=$?"', 'land', CCRC_SRC, join(h, 'shipped'), join(h, 'dest')],
+      { env: { HOME: h, PATH: process.env['PATH'] ?? '' }, encoding: 'utf8', timeout: 20_000 });
+    return { rc: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
+  };
+  const plant = (prefix: string): string => { const h = mkTmp(prefix); writeFileSync(join(h, 'shipped'), 'shipped bytes\n'); return h; };
+
+  it('leaves a link to an equal file a link', () => {
+    const h = plant('ccrc-auth-land-link-eq-');
+    copyFileSync(join(h, 'shipped'), join(h, 'target')); symlinkSync(join(h, 'target'), join(h, 'dest'));
+    expect(land(h).out).toContain('rc=0');
+    expect(lstatSync(join(h, 'dest')).isSymbolicLink()).toBe(true);
+  });
+
+  it('leaves a link to a directory a link, its file put inside the directory', () => {
+    const h = plant('ccrc-auth-land-link-dir-');
+    mkdirSync(join(h, 'target')); symlinkSync(join(h, 'target'), join(h, 'dest'));
+    expect(land(h).out).toContain('rc=0');
+    expect(lstatSync(join(h, 'dest')).isSymbolicLink()).toBe(true);
+    expect(readdirSync(join(h, 'target'))).toHaveLength(1);
+  });
+
+  it('puts its file inside a directory and reports success', () => {
+    const h = plant('ccrc-auth-land-dir-');
+    mkdirSync(join(h, 'dest'));
+    expect(land(h).out).toContain('rc=0');
+    expect(statSync(join(h, 'dest')).isDirectory()).toBe(true);
+    expect(readdirSync(join(h, 'dest'))).toHaveLength(1);
+  });
+
+  it('replaces a file it cannot read with the shipped one', () => {
+    const h = plant('ccrc-auth-land-unread-');
+    writeFileSync(join(h, 'dest'), 'other bytes\n'); chmodSync(join(h, 'dest'), 0o000);
+    expect(land(h).out).toContain('rc=0');
+    expect(lstatSync(join(h, 'dest')).isFile()).toBe(true);
+    expect(readFileSync(join(h, 'dest'), 'utf8')).toBe('shipped bytes\n');
+  });
 });
 
 // ── review 3971 R1(d), the coordinator's ruling B: not on a Mac yet ──────────────────────────────────────────────
@@ -1156,6 +1218,14 @@ describe('ccrc auth: the helper that offers the verb, function by function (wave
     return { rc: r.status ?? -1, err: r.stderr, env: bytes(join(dir, '.ccrc', 'ccrc.env')), calls,
       lock: existsSync(join(dir, '.ccrc', 'update.lock')) };
   }
+  // Fix round 2 (review 4348 A4): on a Mac, the job ccrc installs not printed here is not measured, with the hand route.
+  it('names the hand route when the job ccrc installs cannot be printed here', () => {
+    const r = asFunction('darwin', ['d="$HOME/jobs"; mkdir -p "$d"; printf x > "$d/$(_svc_label ccrc.service).plist"',
+      '_inst_plist_server() { return 1; }', '_auth_job_cmp "$d" ""; echo "rc=$? why=$AUO_WHY fix=$AUO_FIX" >&2'].join('\n'));
+    expect(r.err).toMatch(/rc=2 why=the job ccrc installs could not be printed here, so whether .*\.plist is that job was not measured fix=\S/);
+    expect(r.err).toContain("set the keys by hand (the README's 'The session gate')");
+  });
+
   // Doctor's `auth` line and install's gate line ask only this helper, so it decides for both surfaces.
   // Wave 190 A4: the helper asks the installer's-unit proof's compare half, which needs no service manager, so doctor and
   // install no longer offer the verb on a Linux box whose installed unit is not the tree's file. One row per reason it
@@ -1354,18 +1424,26 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
   // A3 (ruled: option 1, the Mac only): launchd loads the file a link names, which this verb did not read. The link
   // refuses at the job-file proof, before launchd is asked what it holds; the regular file the box plants passes (the
   // first row of this describe).
-  it('refuses on and off a job file that is a link, even to an equal file, before asking launchd', async () => {
-    const b = box('ccrc-auth-mac-link-', portLines());
-    renameSync(macJobFile(b.home), join(b.home, 'job-elsewhere.plist'));
-    symlinkSync(join(b.home, 'job-elsewhere.plist'), macJobFile(b.home));
-    for (const sub of ['on', 'off']) {
-      const r = await runTty(b.home, ['auth', sub]);
-      await expectRefused(b, r, bytes(envFile(b.home)),
-        /app\.ccrc\.ccrc\.plist is a symlink, and launchd loads the job from the file it names, which this verb did not read/);
-      expect(r.out).toMatch(/To go on: ccrc install --role <role> writes the shipped job in its place and loads it into launchd/);
-    }
-    expect(readFileSync(join(b.home, 'launchctl-argv'), 'utf8')).not.toMatch(/^print /m);
-  });
+  // Fix round 2 (review 4348 N1, A1): the install does not replace a link (the landing helper's rows), so every link is
+  // taken away first: to an equal file, to a different one, to a directory.
+  for (const [name, plant] of [
+    ['an equal file', (h: string) => { renameSync(macJobFile(h), join(h, 'job-elsewhere.plist')); }],
+    ['a different file', (h: string) => { writeFileSync(join(h, 'job-elsewhere.plist'), `${readFileSync(macJobFile(h), 'latin1')}<!-- edited -->\n`); rmSync(macJobFile(h)); }],
+    ['a directory', (h: string) => { mkdirSync(join(h, 'job-elsewhere.plist')); rmSync(macJobFile(h)); }],
+  ] as const) {
+    it(`refuses on and off a job file that is a link to ${name}, before asking launchd, naming its removal first`, async () => {
+      const b = box('ccrc-auth-mac-link-', portLines());
+      plant(b.home);
+      symlinkSync(join(b.home, 'job-elsewhere.plist'), macJobFile(b.home));
+      for (const sub of ['on', 'off']) {
+        const r = await runTty(b.home, ['auth', sub]);
+        await expectRefused(b, r, bytes(envFile(b.home)),
+          /app\.ccrc\.ccrc\.plist is a symlink, and launchd loads the job from the file it names, which this verb did not read/);
+        expect(r.out).toMatch(/To go on: take it away, then ccrc install --role <role> writes the shipped job in its place and loads it into launchd/);
+      }
+      expect(readFileSync(join(b.home, 'launchctl-argv'), 'utf8')).not.toMatch(/^print /m);
+    });
+  }
 
   // Wave 201 fix round 1 (review 4332 F1): each of these names a way on. The install's rename replaces an unreadable
   // file, and lands nothing over a directory, which is taken away first.
@@ -1389,6 +1467,33 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
         /app\.ccrc\.ccrc\.plist cannot be read, so whether it is the job ccrc installs was not measured/);
       expect(r.out).toMatch(/To go on: take it away, then ccrc install --role <role> writes the shipped job in its place and loads it into launchd .*; or set the keys by hand \(the README's 'The session gate'\)/);
     }
+  });
+
+  // Fix round 2 (review 4348 A3): the role clause and the bare-install clause of that way on, and a fifo, which is not a
+  // regular file and not a directory either.
+  it('names the recorded role in the way on, and no bare-install clause', async () => {
+    const b = box('ccrc-auth-mac-dir-role-', `CCRC_ROLE=server\n${portLines()}`);
+    rmSync(macJobFile(b.home)); mkdirSync(macJobFile(b.home));
+    const r = await runTty(b.home, ['auth', 'on']);
+    await expectRefused(b, r, bytes(envFile(b.home)), /app\.ccrc\.ccrc\.plist cannot be read/);
+    expect(r.out).toContain('To go on: take it away, then ccrc install --role server writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version); or set the keys by hand');
+  });
+
+  it('says a bare install takes role both when the box records no role', async () => {
+    const b = box('ccrc-auth-mac-dir-norole-', portLines());
+    rmSync(macJobFile(b.home)); mkdirSync(macJobFile(b.home));
+    const r = await runTty(b.home, ['auth', 'on']);
+    await expectRefused(b, r, bytes(envFile(b.home)), /app\.ccrc\.ccrc\.plist cannot be read/);
+    expect(r.out).toContain('(an update does not, on a box already on its version; this box records no role, and a bare install takes role both); or set the keys by hand');
+  });
+
+  it('refuses a job file that is a fifo, naming its removal first, without opening it', async () => {
+    const b = box('ccrc-auth-mac-fifo-', portLines());
+    rmSync(macJobFile(b.home));
+    expect(spawnSync('mkfifo', [macJobFile(b.home)]).status).toBe(0);
+    const r = await runTty(b.home, ['auth', 'on']);
+    await expectRefused(b, r, bytes(envFile(b.home)), /app\.ccrc\.ccrc\.plist cannot be read, so whether it is the job ccrc installs was not measured/);
+    expect(r.out).toMatch(/To go on: take it away, then ccrc install --role <role> writes the shipped job in its place/);
   });
 
   // A4: the role printed in a way on is the clamped one, on a Mac too. (A role holding a control byte never gets that

@@ -6384,7 +6384,8 @@ _auth_want() {   # <key> <port> -> the value `ccrc auth on` writes for it
 # A5: the typical gate-off box behind a proxy of its own, where the verb refuses), and (wave 201, review 4154 R5) holds
 # no CCRC_COOKIE_INSECURE `on` would not write, a CCRC_PORT of 1 to 65535, a ccrc.env that is no symlink and no copy a
 # run left beside it: where `on` refuses for one of those, it is no remedy. Not yet for the host: `_box_reach` accepts
-# `::1` and any 127 address, `on` only none, 127.0.0.1 or localhost (wave 201 A1, carried). The readers `cmd_auth` refuses on,
+# `::1` (bare or bracketed) and 127.0.0.1 to 127.255.255.254, `on` only none, 127.0.0.1 or localhost (wave 201 A1,
+# carried; fix round 2 A6). The readers `cmd_auth` refuses on,
 # asked as one yes for the words that name the verb: doctor's `auth` check, install's gate line. It asks whether the
 # installed unit is the tree's file (`_auth_unit_cmp`, wave 190 A4), which needs no service manager; not the unit's
 # other sources (`_auth_unit_sources`) or what systemd loaded, which do: the verb refuses there itself, by name.
@@ -6534,22 +6535,25 @@ _auth_install_role() {   # <recorded role, "" or a newline>
 }
 _auth_unit_cmp() {   # <unit dir> <recorded role or "">
   [ "${CCD_OS:-linux}" != darwin ] || { _auth_job_cmp "$@"; return; }
-  local uf tf crc=0 t="not a regular file" fix=""
+  local uf tf crc=0 t="not a regular file"
   AUO_WHY=""; AUO_FIX=""
   uf="$1/$(_box_unit_file ccrc.service)"
   tf="$BOX_TREE_DIR/deploy/ccrc.service"
-  # Wave 201 item 4: the type, before the compare, which follows a link: the installer lands a file of its own there
-  # (`_inst_atomic`'s rename replaces a link with a file, and lands nothing over a directory: that one is taken away first).
+  # Wave 201 item 4: the type, before the compare, which follows a link. The install does not replace a link (fix round
+  # 2, review 4348 N1): `_inst_atomic` compares through one to an equal file and leaves it, and its rename follows one to
+  # a directory; over a directory the rename puts its file inside and reports success. So each is taken away first.
   if [ -L "$uf" ] || { [ -e "$uf" ] && [ ! -f "$uf" ]; }; then
-    _auth_install_role "${2:-}"; [ ! -L "$uf" ] && fix="take it away, then " || t="a symlink"
+    _auth_install_role "${2:-}"; [ ! -L "$uf" ] || t="a symlink"
     AUO_WHY="$uf is $t, and ccrc installs the unit there as a file of its own, so this verb does not take what it names for its own"
-    AUO_FIX="${fix}ccrc install --role $AIR_ROLE writes the shipped file in its place and reloads systemd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"
+    AUO_FIX="take it away, then ccrc install --role $AIR_ROLE writes the shipped file in its place and reloads systemd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"
     return 1
   fi
   if [ ! -f "$tf" ] || [ ! -r "$tf" ]; then
     AUO_WHY="$tf, the unit file ccrc installs, cannot be read, so whether $uf is that file was not measured"; return 2
   fi
-  if [ ! -f "$uf" ] || [ ! -r "$uf" ]; then AUO_WHY="$uf cannot be read, so whether it is $tf was not measured"; return 2; fi
+  # A file it cannot read (fix round 2, A5): the install's rename replaces it.
+  if [ ! -f "$uf" ] || [ ! -r "$uf" ]; then AUO_WHY="$uf cannot be read, so whether it is $tf was not measured"; _auth_install_role "${2:-}"
+    AUO_FIX="ccrc install --role $AIR_ROLE writes the shipped file in its place and reloads systemd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"; return 2; fi
   command -v cmp >/dev/null 2>&1 \
     || { AUO_WHY="cmp is not on PATH, so whether $uf is $tf was not measured"; return 2; }
   cmp -s -- "$tf" "$uf" || crc=$?
@@ -6621,16 +6625,18 @@ _auth_job_cmp() {   # <unit dir> <recorded role or "">
   _auth_install_role "${2:-}"
   if [ -L "$jf" ]; then
     AUO_WHY="$jf is a symlink, and launchd loads the job from the file it names, which this verb did not read"
-    AUO_FIX="ccrc install --role $AIR_ROLE writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"
+    # The install does not replace a link (fix round 2, N1): see `_auth_unit_cmp`'s type arm.
+    AUO_FIX="take it away, then ccrc install --role $AIR_ROLE writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"
     return 1
   fi
-  # Unreadable, or not a regular file (wave 201 fix round 1, F1): the install's rename replaces an unreadable file, and
-  # lands nothing over a directory or anything else, which is taken away first.
+  # Unreadable, or not a regular file (wave 201 fix round 1, F1): the install's rename replaces an unreadable file; over a
+  # directory it puts its file inside and reports success, and a fifo blocks its compare, so those are taken away first.
   if [ ! -f "$jf" ] || [ ! -r "$jf" ]; then AUO_WHY="$jf cannot be read, so whether it is the job ccrc installs was not measured"
     v=""; [ -e "$jf" ] && [ ! -f "$jf" ] && v="take it away, then "
     AUO_FIX="${v}ccrc install --role $AIR_ROLE writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version$AIR_NONE); or set the keys by hand (the README's 'The session gate')"; return 2; fi
   exp="$(_inst_plist_server "$label" "$HOME/.ccrc/logs/$label.log" server "$AUTH_JOB_SPATH" "$AUTH_JOB_SCLASS" 2>/dev/null)" \
-    || { AUO_WHY="the job ccrc installs could not be printed here, so whether $jf is that job was not measured"; return 2; }
+    || { AUO_WHY="the job ccrc installs could not be printed here, so whether $jf is that job was not measured"
+      AUO_FIX="this verb cannot prove the job on this box without that print; set the keys by hand (the README's 'The session gate')"; return 2; }
   mapfile -t ajc_want <<< "$exp"
   # The read stops at a NUL, so it answering 0 (a NUL found) is a difference whatever follows (fix round 3, ruling 4b:
   # the installer's bytes, a NUL, then anything compared equal); 1 is the end of the file, with no NUL in it.
@@ -6938,10 +6944,10 @@ cmd_auth() {
   local uf; uf="$BOX_UNIT_DIR/$(_box_unit_file ccrc.service)"
   [ -e "$uf" ] || [ -L "$uf" ] \
     || _ccrc_die "auth: $(_box_unit_file ccrc.service) is not installed in $BOX_UNIT_DIR, so there is no console service here to restart (a dev checkout runs its server by hand: set the keys in the README's 'The session gate' yourself). Nothing was changed."
-  # Wave 201 item 4: on Linux a unit that is a link or not a regular file refuses here, with the compare's words, before
-  # the readings below read through it (a Mac's job file has its own arm in `_auth_job_cmp`).
-  if [ "${CCD_OS:-linux}" != darwin ] && { [ -L "$uf" ] || [ ! -f "$uf" ]; } && ! _auth_unit_cmp "$BOX_UNIT_DIR" "$role"; then
-    _ccrc_die "auth $sub: $AUO_WHY. To go on: $AUO_FIX. Nothing was changed."
+  # Wave 201 item 4: on Linux a unit that is a link, not a regular file or (fix round 2, A5) not readable refuses here,
+  # with the compare's words, before the readings below read through it (a Mac's job file has its own arm).
+  if [ "${CCD_OS:-linux}" != darwin ] && { [ -L "$uf" ] || [ ! -f "$uf" ] || [ ! -r "$uf" ]; } && ! _auth_unit_cmp "$BOX_UNIT_DIR" "$role"; then
+    _ccrc_die "auth $sub: $AUO_WHY${AUO_FIX:+. To go on: $AUO_FIX}. Nothing was changed."
   fi
 
   # Held from here to the end of the act, so an update cannot restart or measure this unit in between.

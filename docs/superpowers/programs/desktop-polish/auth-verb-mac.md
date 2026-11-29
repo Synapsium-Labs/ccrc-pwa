@@ -860,7 +860,8 @@ read.
      65535, a `CCRC_COOKIE_INSECURE` other than what `on` writes, a `ccrc.env` that is a symlink, a copy a run left
      beside it (a file, or a link naming nothing: fix round 1's row, review 4332 A5). Every caller of the helper offers
      `on` (doctor's two lines, install's gate line), so `on`'s refusals are the rule. Not yet for the host (review 4332
-     A1): the helper asks `_box_reach`, which accepts `::1` and any 127 address, while `on` accepts only none,
+     A1): the helper asks `_box_reach`, which accepts `::1` (bare or bracketed) and 127.0.0.1 to 127.255.255.254
+     (a dotted quad with no leading zero; review 4348 A6), while `on` accepts only none,
      127.0.0.1 or localhost, so a box bound to `::1` or `127.0.0.2` with the gate off is still offered `on`, which then
      refuses. Closing that gap is the next auth wave's (ticket auth-verb-remedy-dead-ends). Rows: one per reason, and
      controls at ports 1 and 65535 and a cookie line holding `on`.
@@ -874,8 +875,8 @@ read.
      platform block, which `ccd/ccd` carries byte for byte, so its copy there reads the same field (section 6.4).
 4. **The Linux unit's type.** `_auth_unit_cmp` holds the type before the compare: a link, or anything that is not a
    regular file, refuses with words of its own ("is a symlink" or "is not a regular file", "and ccrc installs the unit
-   there as a file of its own"); the way on for a link is the install, whose rename replaces a link with a file, and
-   for anything else "take it away, then" the install. So the helper no longer offers the verb for a link to an equal
+   there as a file of its own"); the way on for each is "take it away, then" the install (fix round 2, review 4348 N1:
+   the install does not replace a link, section 6.6). So the helper no longer offers the verb for a link to an equal
    file either. The verb's first check ("is not installed") now asks for the file in any form, and on Linux a unit that
    is a link or not a regular file refuses right there with the compare's words, before the readings that would read
    through it. Two Mac answers move with that first check, both still refusals: a job file that is a dangling link
@@ -887,6 +888,8 @@ read.
    same without "take it away, then" for a file it cannot read (chmod 000), since the install's rename replaces that
    file. Rows: on Linux, a link to an equal file (accepted before this wave), a link to a different file, a directory,
    on and off; on the Mac, a job file that is a directory (on and off) and one it cannot read, each asserting its way on.
+   Fix round 2 (section 6.6) makes every link's way on "take it away, then" the install, on both platforms, and gives a
+   Linux unit file it cannot read the install as its way on.
 5. **The inherited section (issue #3654 limit 2).** The recorded prints settle its grammar: the hosted Mac's print
    held `inherited environment` at one tab with arrow lines (`SSH_AUTH_SOCK`), in the job's own block's shape, and the
    suite's fixture print records it so; the real launchd case passed with it read as a block. The reader now reads
@@ -994,7 +997,7 @@ read.
 
 ### 6.5 Fix round 1 (review 4332 of `a94fa6881b`)
 
-The coordinator's ruling fixes F1 in this PR and takes six advisories as words, a header and a row. Each item, its
+The coordinator's ruling fixes F1 in this PR and takes seven advisories as words, a header and a row. Each item, its
 row and its mutant:
 
 - **F1, a refusal's way on.** On a Mac, a job file that is a directory had come to end in "cannot be read … not
@@ -1004,7 +1007,8 @@ row and its mutant:
   a box already on its version); or set the keys by hand (the README's 'The session gate')". For a regular file it
   cannot read (chmod 000) it is the same without "take it away, then". The install lands the job through
   `_inst_atomic`, whose `cmp` fails on a file it cannot read and whose `mv -f` then replaces that file; over a directory
-  it would land nothing at the path. The refusal stays the same refusal, rc 2 (not measured), with the same first
+  its rename puts its file inside the directory and reports success, so the directory is taken away first (review 4348
+  A2). The refusal stays the same refusal, rc 2 (not measured), with the same first
   words. Rows (the Mac describe): a job file that is a directory, on and off, and the unreadable row, each asserting its
   way on. On the previous code (`a94fa6881b`) both rows fail. Mutants: the remedy cleared (both rows red); "take it
   away" dropped (the directory row red).
@@ -1013,7 +1017,8 @@ row and its mutant:
   nothing, which `-e` alone does not see. It passes on the previous code too (A5 found a missing row, not a missing
   check). Mutant: the loop reduced to `[ ! -e "$f" ] || return 1` (the row red).
 - **A1, words.** The helper's comment and section 6.1 item 3 now say the helper answers no for the four reasons it
-  names, and not yet for the host: `_box_reach` accepts `::1` and any 127 address, `on` only none, 127.0.0.1 or
+  names, and not yet for the host: `_box_reach` accepts `::1` (bare or bracketed) and 127.0.0.1 to 127.255.255.254
+  (review 4348 A6), `on` only none, 127.0.0.1 or
   localhost. Closing the gap is the next auth wave's (ticket auth-verb-remedy-dead-ends).
 - **A2, words.** Sections 2.2 and 3 each say where wave 201 changed them: a block of a name no measured print held,
   and a second block of one name, now refuse, the inherited section is read to refuse, and the default section is still
@@ -1033,3 +1038,58 @@ growth check 100 passed (`ccd/ccrc` +27 net code lines against the merge base, 1
 `ccd-line-citations` 2 and `ci-ledger-guard` 32; and the public-repo guard `topology-clean` 62. Shellcheck finds 59
 warnings in `ccd/ccrc`, the pin, with the first push's codes. The README is unchanged in this round, so its holder was
 not asked again; `ccd/ccrc`'s earlier holder had released it, and this run claims it now.
+
+The PR's fast run on `2b69a70445` (run 46216410825) was red on its first attempt on one shard only, `server 7/12`: two
+land-probe cases of `ccrc-doctor-core-state` timed out at 20 s, in a file this PR does not change, which passed alone on
+this tree (74 passed). The coordinator re-ran the failed jobs once, and the second attempt was green throughout (review
+4348 A7).
+
+### 6.6 Fix round 2 (review 4348 of `2b69a70445`)
+
+The coordinator's ruling fixes N1 and A1 in this PR, with A2 to A7. The rule: a refusal whose way on cannot clear it
+breaks the wave's rule as much as one with no way on. The install itself does not change; its link behaviour goes to
+the next auth wave (ticket auth-verb-remedy-dead-ends).
+
+- **N1 and A1, the link shapes.** The install lands the unit or job file through `_inst_atomic`. That helper does not
+  replace a link. For a link to an equal file, its `cmp` compares through the link, finds the bytes equal and leaves the
+  link. For a link to a directory, its rename puts the file inside that directory. For a link to a fifo, the compare
+  blocks. So "the install writes the shipped file in its place" was false for every link. On both platforms the link
+  arm's way on now reads "take it away, then ccrc install …", as the directory arm already did, and the Linux arm's
+  `fix` variable is gone. Rows: on Linux, a link to an equal file, to a different file and to a directory, on and off;
+  on a Mac, the same three, on and off, each asserting the way on and that launchd was not asked for a print. A new
+  describe runs `_inst_atomic` itself in a fixture home, so the words are pinned to the mechanism. A link to an equal
+  file stays a link. A link to a directory stays a link, with the file put inside the directory. A directory gets the
+  file inside it, and the helper reports success. A file it cannot read is replaced with the shipped one. Mutants: the
+  Linux link arm without "take it away" (its three link rows red); the Mac link arm without it (its three link rows red).
+- **A2, words.** The comments on both arms, and section 6.5, now say that over a directory the rename puts its file
+  inside and reports success, so the directory is taken away first.
+- **A3, rows for three surviving mutants.** On a Mac, a job file that is a directory on a box recording `CCRC_ROLE=server`
+  asserts `--role server` and no bare-install clause; the same on a box recording no role asserts "this box records no
+  role, and a bare install takes role both"; and a job file that is a fifo asserts "take it away, then" (a fifo is not
+  a regular file and not a directory). Mutants, each now killed: `$AIR_NONE` dropped from the way on (the no-role row
+  red); `--role $AIR_ROLE` replaced by the literal `--role <role>` (the role row red); the test `[ -e ] && [ ! -f ]`
+  narrowed to `[ -d ]` (the fifo row red).
+- **A4, the hand route.** On a Mac, the arm "the job ccrc installs could not be printed here" now names a way on: this
+  verb cannot prove the job on this box without that print, so set the keys by hand (the README's 'The session gate').
+  Row (function level): `_inst_plist_server` stubbed to fail, the job compare answering 2 with that way on. Mutant: the
+  way on cleared (the row red).
+- **A5, a Linux unit file it cannot read.** Such a unit used to refuse first at the other-sources read, which names no
+  way on. It now refuses at the verb's first check, as the type arm does: the check also asks whether the unit is
+  readable, and the compare's unreadable arm names the install as the way on, without "take it away". The landing
+  helper's row above shows that the install replaces such a file. The first check's message prints "To go on" only
+  when there is a way on. Row: a unit file at mode 000, on and off. Mutants: the way on cleared (the row red); the
+  readable test dropped from the first check (the row red, because the other-sources read refuses first again).
+- **A6, words.** Section 6.5 now counts seven advisories. Wherever it is named (the helper's comment, section 6.1
+  item 3 and section 6.5), `_box_reach`'s range is stated from its code: `::1` bare or bracketed, and 127.0.0.1 to
+  127.255.255.254 as a dotted quad with no leading zero.
+- **A7, words.** Section 6.5 records CI's red first attempt and the re-run.
+
+Red first: on `2b69a70445` with this round's rows, the verb's suite reads 8 failed, 362 passed, 15 skipped (385). The
+eight are the three Linux link rows, the Linux unreadable unit, the A4 row and the three Mac link rows. The A3 rows and
+the landing helper's rows pass on that code, because they pin behaviour that already held. Every accepted box is as
+before, and only refusals' ways on, and where one refusal is reached, change.
+
+Measured on this tree, each alone through `ccrc test --local`: the verb's suite 370 passed, 15 skipped (385); the
+settings census 22; `macos-platform` 134 passed, 11 skipped; `ccrc-doctor-core-auth` 77 passed, 10 skipped; the armed
+growth check (`ccd/ccrc` +29 net code lines against the merge base, under the limit of 40; this round +2; `ccd/ccd`
++0); and the docs guards. Shellcheck finds 59 warnings in `ccd/ccrc`, the pin.
