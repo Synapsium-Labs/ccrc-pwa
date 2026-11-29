@@ -3,7 +3,8 @@
 Task P5.5 of the parity plan (`docs/superpowers/plans/2026-11-18-native-docs-parity.md`): the library's print mode, drawn figures, and
 the part-by-part print D-9163 left to this task. Read at `main` `d84e856e27` (the layouts wave #3705 and comments in parts #3687
 merged). Library `@synapsium-labs/pinax-lib` 1.2.0, the pin unchanged. This note is the wave's full record; the plan's Results
-section "Wave P5.5" is the summary the ledger needs.
+section "Wave P5.5" is the summary the ledger needs. Part 4, the part-by-part print, was withdrawn from the shipped scope in fix round
+2 (the last section) and is ticket `x2-fu-print-bounded-sequence`; its sections stay below as the record of what was built and measured.
 
 ## Step 0: lab PRINT-L1 (before any build)
 
@@ -280,6 +281,10 @@ ride the library's existing port, its host parser and `BRIDGE_LIMITS`: no new me
 stay as P6.1 placed them.
 
 ## Part 4: part by part, and the ceiling
+
+*Superseded by fix round 2 (the last section).* This part's code, its cases and its amendment of D-9163 are withdrawn: above the
+ceiling Print prints the part on screen again, as P6.1 left it, and D-9163 stands as P6.1 wrote it. What follows is kept as the record
+of what was built and measured, with fix round 1's corrections.
 
 **Measured first** (before any build; the browser leg's `PRINT-PARTS`, run only with `CCRC_MEASURE=1`, desktop Chromium headless on
 the fleet box, the 3.4 MiB fixture of P6.1's lab, 3 565 158 bytes, read by range, at the phone width P6.1 measured at). One browser for
@@ -573,3 +578,144 @@ On the round's final code, each check through the test wrapper, one command a ru
   - the anchors, citations, deviation-refs, ledger-guard, docs-parity, docs-shared, private-names and topology-clean files, 8 (567).
 - **The merge probe** of the committed tip against `origin/main` at `70ba678b7c`: clean (exit 0).
 - **Not run here, and why:** a hosted run (the coordinator dispatches it). Firefox, Safari and the phones, as before.
+
+## Fix round 2 (separation, the coordinator's ruling)
+
+The draft was frozen at fix round 1's tip, `638a28bb88ff66e5fe517bd465eed4bbc47773e9`. The coordinator's hosted full CI run at that tip
+(run 46203415894, shard 3, job 141160531870) was red on `PRINT-L-3.4MiB-BY-PART` again. Its line, in short:
+
+```text
+PRINT-L-3.4MiB-BY-PART: browser 158.0.8127.36; pages 525, 501 x5, 402; printMs 4777, 5469, 5939, 5096, 4995, 5977, 4450; plain 0 x7;
+prep 7 asked, 7 trees, 8.5 s, none at open; views 7 added, 7 removed; RSS initial 1 210, prepared 2 063,
+peak after each print 2 842, 3 510, 3 996, 3 996, 4 247, 4 976, 4 976; node RSS 250.
+```
+
+Every part, section, page and view assertion held; the memory assertion did not. In the same job the capped print peaked at 2 555 MiB
+and the whole print of 115 303 elements at 3 840, in line with the fleet box.
+
+### The evidence, original and corrected
+
+| Record | What it measured | Where | Peak (summed browser RSS) |
+|---|---|---|---|
+| Part 4's commit and first record (original) | the lab's arrangement: the page turned to each part, a collection forced after every print | fleet box, Chromium 153 | 2 405 MiB over seven prints |
+| Fix round 1's correction | the shipped case: seven prints back to back, the page still | hosted, at `e420b8fe4b` | 4 940 MiB |
+| the same | the same | fleet box, Chromium 153 | 3 835 MiB |
+| Fix round 1's fixed case (readiness read, not made) | the same seven prints | fleet box, Chromium 153, three runs | 3 712 to 3 799 MiB |
+| the same | the same | hosted, at `638a28bb88`, Google Chrome 158.0.8127.36 | 4 976 MiB, reached at the sixth print, no plateau |
+
+The original record's 2 405 MiB was never the shipped path's; fix round 1 corrected D-9163's amendment and the Results row to say so.
+The hosted runner printed about 2.3 times slower than the fleet box (4.5 to 6.0 s a print against 1.96 to 2.61 s). Its sampler records
+peaks only, so retained memory cannot be told from it there. The fleet box's diagnosis (fix round 1) found the growth over back-to-back
+prints to be each print's emptied view not yet collected; that is shown on Chromium 153 only.
+
+A read-only assessment followed (mail to the coordinator, no source edited, no browser run): no production change could be defended as
+a cure: the view's elements are the document's content, and reusing the mounted view or printing from another document was unmeasured
+and costly. The coordinator ruled this round without a layout change, mount reuse, engine probe, loosened cap, library move, sleep or
+forced collection.
+
+### The ruling
+
+- **Withdrawn from the shipped scope:** part 4's automatic advance above the 120 000-element whole-print ceiling: the print cursor
+  (`cursorAfter`, `nextPartOf`, `nextPrintPart`, `partOnScreen`, `partsOf`, `printRowNote` and `PrintPlan.part` in `printPlan.ts`; the
+  cursor state and the `afterprint` advance in `usePrint.ts`), its two sentences (`printByPart`, `printNextPart`), its jsdom cases and
+  the browser's `PRINT-L-3.4MiB-BY-PART` case. D-9163's amendment is withdrawn and the entry stands as P6.1 wrote it, which this note
+  supersedes explicitly. Deferred to ticket `x2-fu-print-bounded-sequence`.
+- **Restored, as on `main`:** above the ceiling the print holds the part on screen under P6.1's sentence (`PRINT_TOO_LONG`), from the
+  Print row and from the browser's own Print alike. A print, printed or cancelled (the browser fires the same `afterprint`), selects and
+  advances no part and leaves no view mounted. `usePrint.ts` and `printWords.ts` are byte for byte their state after part 3
+  (`db0ea44e03`); `printPlan.ts` differs from it in comments only (the header and the ceiling's constant name the ticket, and
+  `withinCeiling` keeps review 4301 A2's sentence).
+- **Kept:** print mode, the print sheet, drawn figures and their source fallback, D-9185 and D-9186, the whole-print ceiling's cases
+  (at 120 000 and one over in jsdom, just under and just over in the browser), the capped 3.4 MiB print of the part on screen, the
+  rule that a source of one part is never held to the ceiling (review 4301 A2, unchanged), the figures' exact byte edge (W68-FR1b), every trust boundary,
+  and the lab `PRINT-PARTS` (opt-in), whose `aligned` flag now reads P6.1's sentence and the part's first section. The lab turns to each
+  part and prints it, as a reader does by hand: it measures, asserts nothing, and is no proof of a bounded sequence.
+- **Not claimed:** that printing many parts quickly by hand is bounded in memory. That sequence is unmeasured on the hosted runner.
+- **No new deviation.** The library pin, the ceiling and its 4 096 MiB bound on the open ticket are unchanged.
+
+### Still open: ticket `x2-fu-print-bounded-sequence`
+
+Printing every part above the ceiling, one part a print, comes back only with its gate passed on the hosted runner: seven real prints
+of the 3.4 MiB fixture back to back, with no forced collection, pause or narrower accounting; every section once and in order; no part
+printed plain; every view emptied; and the browser's summed resident peak under 4 096 MiB. Removing the cursor does not pass that gate:
+it removes the feature the gate was for.
+
+### What changed
+
+- `printPlan.ts`, `usePrint.ts`, `printWords.ts`: as above.
+- `docs-print.test.tsx`: the two ceiling cases back to their state after part 3, each strengthened: the plan asked twice is the same
+  plan, and the row prints the very text Ctrl+P printed. One new case, "over the ceiling, every print holds the part on screen, Ctrl+P
+  and the row alike, and no print moves to another part": the document's second part on screen (its first holds 120 000 elements, which
+  would mount only if a print left the part on screen), three Ctrl+P prints and two from the row, each holding part 2 under the
+  sentence, the root emptied after each, and the page still on part 2. The cursor's two cases are removed.
+- `docs-print.browser.test.ts`: the capped 3.4 MiB case and the just-over case read P6.1's sentence again, in the view, below the row
+  and in the PDF. `PRINT-L-3.4MiB-BY-PART` is removed with its helper `nodeRssMiB`. One new case, "over the ceiling, a chosen middle part
+  prints by Ctrl+P and by the row, the same part each time, the view emptied after each": the just-over document (three parts), read
+  until the worker has answered every part's tree with no view mounted, the reader turned to part 2 (neither first nor last), then two
+  real prints (`page.pdf()`, the browser's own print path, which Ctrl+P takes), one from the row (`window.print` stubbed, the stub
+  recording what the view holds at the call) and a third real print. Each holds the same run of sections, the middle part's, under the
+  sentence; the first PDF, read whole, holds exactly those sections and neither the first part's nor the last's token, and the three
+  PDFs have the same page count; the view is emptied after each real print, the page stays on part 2, and no page error. (The first
+  draft read all three PDFs' text; under the shared test slice's memory cap that was killed five times running, so the second and third
+  are counted by pages. Which part each print held is the per-print record either way, and row W68-FR2b was re-run on the final case.) The header's note on the probe says
+  which cases read readiness instead.
+- The plan: D-9163 back to `main`'s text, and Results "Wave P5.5" says part 4 was withdrawn, with a "Fix round 2" subsection. The
+  holder of the plan's claim (run 4288) agreed to the exact packet before the edit; the diff's changed lines equal the packet's.
+
+### Red first and mutation rows (each made with the Edit tool, its case or cases run alone, reverted; the sources' sha256 equal after)
+
+**Red first.** The restored and new jsdom cases were written while the cursor code was still in place (only `PRINT_TOO_LONG` put back
+in `printWords.ts`), and all three ceiling cases that print over it were red: the plan case on the sentence (`expected 'This document is
+too long to print at…' to be 'This document is too long to print wh…'`), the row case on the sentence below the row (`Unable to find
+an element with the text: This document is too long to print whole: …`), and the new case at its first print
+(`Ctrl+P print 1: the part on screen: expected { …(2) } to deeply equal { …(2) }`). That red is on the sentence; the advance itself is
+what row W68-FR2b holds. The browser case was written after the code was restored, so its control is the three rows below.
+
+| Row | Mutation | jsdom (the ceiling's describe) | Browser (the chosen-part case) |
+|---|---|---|---|
+| W68-FR2a | the part over the ceiling is always the first (`withinCeiling` takes `0`, not `source.at`) | red, 3 cases: the plan case (`at 2: expected [ … ] to deeply equal [ … ]`), the row case (`expected …(120001) to have a length of 3 but got 120001`), the new case (`Ctrl+P print 1: the part on screen`) | red: `the middle part: not the first part: expected 1 to be greater than 1` |
+| W68-FR2b | a hidden advance like the withdrawn one: each `afterprint` moves a module-level count on, and the view mounts the part on screen plus that count, wrapping after the last | red, 2 cases: the row case (`the row prints the part on screen, as Ctrl+P did`), and the new case at its first print (the count carried over from the case before it, module state) | red: `every real print holds the same part: expected [ …(3) ] to deeply equal [ …(3) ]`, on the first draft and again on the final case |
+| W68-FR2c | `afterprint` leaves the view mounted (its listener does nothing) | red, the new case: `after Ctrl+P print 1: no view left mounted: expected false to be true` | red: `Ctrl+P print 1: the view emptied after the print: expected 2 to be +0` |
+
+Rows W68-4a to W68-4e, part 4's, are withdrawn with the code they guarded.
+
+### Review of the round
+
+One fresh Opus call over the round's uncommitted diff, read-only, asked for high effort; its context reported effort 15 (low).
+- **No critical finding.** It checked the source against `main` and against `db0ea44e03`, found no leftover cursor name anywhere in the
+  tree, D-9163 identical to `main`'s, no private name, and no ring, single-definition or one-writer issue. It read both new cases as
+  non-vacuous: the middle part is held from both sides, an empty section list cannot pass, and the PDF's sections must equal the view's.
+- **One important finding, I1:** the plan points at this note's review and gate, which were not written yet. Taken: this section and
+  the next, before the commit.
+- **Minor, M1:** fix round 1's plan bullet "The hosted result at the fixed tip: not yet run" reads as current. Recorded, not taken: the
+  plan's hunks are the exact packet the plan's claim holder agreed to, and the "Fix round 2" subsection beside it gives the result.
+- **Minor, M2:** "single-part" in "Kept" could be read as the new cases. Taken: the A2 rule is named.
+- **Nits:** a test comment still said the observer "moves no cursor" (taken: "selects no part"); two source comments narrated the fix
+  rounds (taken: they name the ticket and D-9163 only); and D-9163's own text on `main` still ends "Part-by-part printing and lifting the
+  ceiling are P5.5's", which the ruling keeps as written, the supersession being in Results and this note (recorded for the coordinator).
+
+### The gate of the round
+
+On the round's final code, each check through the test wrapper, one command a run, in the foreground. The test slice is shared with
+other sessions' runs, and its memory cap killed runs of mine six times; each was re-run alone, as below.
+- **The pwa jsdom suite whole**, four shards with two workers: 178, 178, 178 and 177 files green (6 904 and 2 skipped; 6 590; 4 682;
+  5 620), the suite's type tests with no errors. After the review's comment-only edits, `docs-print` and `docs-print-figures` again: 79.
+- **Compile checks:** the pwa typecheck (its project includes the browser files), clean on its re-run alone after the cap killed the
+  first (exit 137), and again after the browser case's last edit; the ui typecheck, clean.
+- **Browser files, one group per run:** `docs-print`'s trigger, PR1 and PR2, the two leaves, drawn figures and print media, 5; the
+  capped 3.4 MiB print, 1; just under the ceiling, 1, and just over, 1 (each alone, after the cap killed the run that held both and the
+  chosen case); the four head widths, 4; the chosen-part case, alone, green on its final form (its first form was green once alone, then
+  killed by the cap five times); `docs-print-figures` (its lab skipped), 1; `reader-frame`, 61. The lab `PRINT-PARTS` was not run: it
+  changed only in its `aligned` flag and comment, and it asserts nothing.
+- **The server's guards:** the anchors, citations, deviation-refs, ledger-guard, docs-parity, docs-shared, private-names and
+  topology-clean files, 8 (567 cases); the rings and single-definition files, 64 (1 827); every census file, 45 (1 093, 1 skipped).
+- **The merge probe** against `origin/main` at `3473885b96`: clean (exit 0), and `main` has changed none of this round's files since the
+  base. The plan's changed lines against `main` equal the agreed packet's.
+- **Private-name scan** of the diff, the commit message and the PR body: no hit.
+- **Not run here, and why:** a hosted run (the coordinator runs the hosted full browser proof of the kept scope); Firefox, Safari and
+  the phones, as before.
+
+### Slips of the round
+
+None found. The plan's hunks waited for the claim holder's yes; every file text went through the edit tools; the mutations were made
+and reverted with them, and the sources' sha256 matched after each.

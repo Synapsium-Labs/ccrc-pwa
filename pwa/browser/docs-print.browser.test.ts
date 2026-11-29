@@ -22,9 +22,9 @@
 // Which print trigger Chromium fires: `page.pdf()` fires `beforeprint` and then `afterprint` on the page itself (measured by the
 // `trigger` case below), so the cases need no synthetic event for the print; the ONE synthetic dispatch is `waitPrepared`'s probe
 // of whether the worker has finished the tree (the hook shows no state of its own), which mounts and empties the view through
-// the hook's own listeners. The part-by-part case and its lab (`PRINT-L-3.4MiB-BY-PART`, `PRINT-PARTS`) use no probe: over the
-// ceiling a probe's `afterprint` moves the print cursor and each probe mounts a part, so they read readiness from the worker's own
-// answers instead (`observePrintPrep`, `waitAllPrepared`; review 4301 F1). `window.print` is stubbed only where a case taps the Print row, because a headless Chromium's
+// the hook's own listeners. The chosen-part case and the lab (`PRINT-PARTS`) use no probe: they read readiness from the worker's own
+// answers (`observePrintPrep`, `waitAllPrepared`; review 4301 F1), so no view mounts before their first real print and their records
+// count real prints only. `window.print` is stubbed only where a case taps the Print row, because a headless Chromium's
 // `window.print()` has no dialog to answer.
 //
 // The PDF's text is read with pdfjs-dist's legacy build in this node process. Chromium only on this box (`resolveChrome`).
@@ -45,7 +45,7 @@ import { DOCS_HEAD_TEXT, DOCS_TOOL_TEXT } from '../src/docs/docsText';
 import { READER_FALLBACK_NOTE } from '../src/docs/reader/readerText';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
 import { PRINT_WHOLE_MAX_ELEMENTS } from '../src/docs/print/printPlan';
-import { printByPart, printNextPart } from '../src/docs/print/printWords';
+import { PRINT_TOO_LONG } from '../src/docs/print/printWords';
 import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
 import { openApp, serveDist, sharedDist, type DistServer, type OpenedApp } from './app';
 import { HEAD_MAX, TAP } from './docsHeadBudgets';
@@ -331,7 +331,7 @@ interface PrepLog { readonly asked: number; readonly trees: number; readonly oth
 
 /** Installed before the page loads (review 4301 F1, X2 P5.5 fix round 1), as an observer only: it wraps the page's `Worker` so every
  *  print job the console posts, and the worker's answer to it, is counted, and watches the document for print views (`.docs-print-view`)
- *  added and removed. It fires no print event, mounts nothing and moves no cursor: the hook prepares every part by itself once the cut
+ *  added and removed. It fires no print event, mounts nothing and selects no part: the hook prepares every part by itself once the cut
  *  is whole, and this reads that exchange as it happens. Test code, in the page's top frame only (an init script runs in every frame;
  *  the reader's own frame posts no print job), with no production listener or channel. A worker terminated under a job (the runner's
  *  answer to a part let go at its wait) is counted too, so the wait fails at once with its cause. */
@@ -418,7 +418,6 @@ async function recordPrints(page: Page): Promise<void> {
   });
 }
 const printsOf = async (page: Page): Promise<PrintRecord[]> => page.evaluate(() => (window as unknown as { __prints: PrintRecord[] }).__prints);
-const nodeRssMiB = (): number => Math.round(process.memoryUsage().rss / 1048576);
 
 /** Counts what the page's own print path fires, over one `page.pdf()`. */
 async function countPrintEvents(page: Page): Promise<void> {
@@ -710,18 +709,16 @@ describe('Print in a real Chromium (X2 P6.1 Step 1, browser leg)', () => {
     // The view: the part on screen and the sentence, at the top, after the (absent) banner; the sentence is also below the Print row.
     expect(view!.parts, 'one part: the part on screen').toBe(1);
     expect(view!.plain, 'no part printed as plain text').toBe(0);
-    // One part a print (D-9163 as X2 P5.5 amended it): this print is part 1 of 7; the row's own print does not fire afterprint (the
-    // stub), so the row still names part 1 for the next print, which `page.pdf()` below is.
-    expect(view!.notice, 'the sentence at the top of the view').toBe(printByPart(1, 7));
+    expect(view!.notice, 'the sentence at the top of the view').toBe(PRINT_TOO_LONG);
     expect(view!.noticeFirst, 'and it is the first thing in the view').toBe(true);
-    expect(view!.noteBelowRow, 'the sentence below the Print row').toBe(printNextPart(1, 7));
+    expect(view!.noteBelowRow, 'the sentence below the Print row').toBe(PRINT_TOO_LONG);
     // The PDF: that part's text and the sentence, and no other part's. The dense fixture numbers its sections 1..N in order, so the
     // sections the PDF holds are 1..(the view's sections) and the last one is not there.
     const read = await readPdf(pdf!, false);
     const total = (LAB_TEXT.match(/^## Section \d+$/gm) ?? []).length;
     const printed = [...new Set([...squash(read.text).matchAll(/Section(\d+)/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
     console.log(`PRINT-L-3.4MiB-CAPPED-PDF ${JSON.stringify({ pages: read.pages, sectionsInView: view!.sections, sectionsInPdf: printed.length, first: printed[0], last: printed.at(-1), totalSections: total })}`);
-    expect(holds(read.text, printByPart(1, 7)), 'the sentence is in the PDF').toBe(true);
+    expect(holds(read.text, PRINT_TOO_LONG), 'the sentence is in the PDF').toBe(true);
     expect(view!.sections, 'the view is a part of the document, not the document').toBeLessThan(total);
     expect(printed[0], 'the part on screen opens the document').toBe(1);
     expect(printed.at(-1), 'the PDF ends where the part on screen ends').toBe(view!.sections);
@@ -761,82 +758,100 @@ describe('Print in a real Chromium (X2 P6.1 Step 1, browser leg)', () => {
     expect(error, `the print failed: ${JSON.stringify(line)}`).toBeNull();
     expect(view!.shape, 'read in parts').toBe('parts');
     expect(view!.parts, 'the part on screen only').toBe(1);
-    expect(view!.notice, 'and the sentence').toBe(printByPart(1, 3));
-    expect(view!.noteBelowRow, 'below the row, the next print').toBe(printNextPart(1, 3));
+    expect(view!.notice, 'and the sentence').toBe(PRINT_TOO_LONG);
+    expect(view!.noteBelowRow, 'below the row too').toBe(PRINT_TOO_LONG);
     expect(estimate, 'the whole document is just over the ceiling').toBeGreaterThan(PRINT_WHOLE_MAX_ELEMENTS);
     expect(estimate, 'and near it').toBeLessThanOrEqual(PRINT_WHOLE_MAX_ELEMENTS * 1.1);
     expect(view!.sections, 'fewer sections than the document has').toBeLessThan(106);
     const read = await readPdf(pdf!, false);
     expect(holds(read.text, 'STARTTOKEN'), 'the part on screen is in the PDF').toBe(true);
     expect(holds(read.text, 'ENDTOKEN'), 'the last part is not').toBe(false);
-    expect(holds(read.text, printByPart(1, 3)), 'the sentence is').toBe(true);
+    expect(holds(read.text, PRINT_TOO_LONG), 'the sentence is').toBe(true);
   }, 600_000);
 
-  // Part by part (D-9163 as X2 P5.5 amended it): over the ceiling every part still prints, one part a print. Seven `page.pdf()` calls on
-  // the 3.4 MiB fixture, one after the other with nothing between them, the page never turned: each print holds the next part, every
-  // section of the document is in exactly one of the seven PDFs, in order, and the browser's resident peak (every process of this
-  // test's browser, summed from `ps`) stays under 4 GiB. Readiness is read, never made (review 4301 F1): the worker's own print-tree
-  // answers for all seven parts, counted by `observePrintPrep`, with no print event fired, no view mounted and no cursor moved before the
-  // first real print; the per-print records show no part printed plain, so readiness is not papered over.
-  it('PRINT-L-3.4MiB-BY-PART: the 3.4 MiB fixture prints every part, one part a print', async () => {
-    const marker = `printbypart-${process.pid}-${Date.now()}`;
-    const own = await chromium.launch({ executablePath: resolveChrome(), headless: true, args: ['--enable-precise-memory-info', `--ccrc-print-lab=${marker}`] });
-    const watch = rssWatch(marker);
-    const total = (LAB_TEXT.match(/^## Section \d+$/gm) ?? []).length;
+  // The chosen part (X2 P5.5 fix round 2, the coordinator's separation round). Over the ceiling, the part the reader turned to is what
+  // every print holds, and no print selects or moves to another part. The document is the "just over" one's three parts, and the reader
+  // turns to the middle part, neither the first nor the last. Two real prints (`page.pdf()`, the browser's own print path, which Ctrl+P
+  // takes), then the Print row's (`window.print` stubbed: the stub records what the view holds at the call), then a third real print:
+  // each holds the middle part's sections and P6.1's sentence (the first PDF read whole: those sections and no other part's text; the
+  // three PDFs the same length), the view is emptied
+  // after each real print and the page stays on part 2. Readiness is read from the worker's own answers, as in the lab, so no view
+  // mounts before the first print. Automatic advance is ticket x2-fu-print-bounded-sequence; this case bounds no memory over many prints.
+  it('print: over the ceiling, a chosen middle part prints by Ctrl+P and by the row, the same part each time, the view emptied after each (X2 P5.5 fix round 2)', async () => {
+    const name = 'chosen.md';
+    const app = await openLeaf(PHONE, [{ name, kind: 'markdown', text: weighted(106) }], name, 'ranged', browser!, installPrepObserver);
     try {
-      const name = 'by-part.md';
-      const app = await openLeaf(PHONE, [{ name, kind: 'markdown', text: LAB_TEXT }], name, 'ranged', own, installPrepObserver);
-      try {
-        const { page } = app;
-        const initialMiB = await watch.now();
-        const parts = await partsOf(page);
-        expect(parts, 'the fixture is read in seven parts').toBe(7);
-        const atOpen = await prepLog(page);
-        const ready = await waitAllPrepared(page, parts, 300_000);
-        expect({ asked: ready.log.asked, trees: ready.log.trees }, 'one print job a part, each answered with its tree').toEqual({ asked: parts, trees: parts });
-        const preparedMiB = await watch.now();
-        const preparePeakMiB = watch.peak();
-        expect(ready.log.added, 'no print view was mounted before the first print').toBe(0);
-        expect(await page.evaluate(() => (document.querySelector('.docs-part-at')?.textContent ?? '').startsWith('Part 1 ')), 'part 1 on screen').toBe(true);
-        // The PDFs are counted by their pages only (reading seven 500-page PDFs' text in this process is what the slice's cap kills).
-        await recordPrints(page);
-        const pages: number[] = [];
-        const peakAfter: number[] = [];
-        const printMs: number[] = [];
-        for (let k = 1; k <= 7; k += 1) {
-          const t = Date.now();
-          const pdf = await printPdf(page);
-          printMs.push(Date.now() - t);
+      const { page } = app;
+      const parts = await partsOf(page);
+      expect(parts, 'the document is read in three parts').toBe(3);
+      const ready = await waitAllPrepared(page, parts, 300_000);
+      expect({ asked: ready.log.asked, trees: ready.log.trees, added: ready.log.added }, 'every part prepared, no view mounted before the first print').toEqual({ asked: 3, trees: 3, added: 0 });
+      const onPart2 = async (): Promise<boolean> => page.evaluate(() => (document.querySelector('.docs-part-at')?.textContent ?? '').startsWith('Part 2 '));
+      await page.locator('.docs-part-next').first().click();
+      await page.waitForFunction(() => (document.querySelector('.docs-part-at')?.textContent ?? '').startsWith('Part 2 '), undefined, { timeout: 120_000, polling: 100 });
+      await recordPrints(page);
+      const rootKids = async (): Promise<number> => page.evaluate(() => document.querySelector('.docs-print-root')?.childElementCount ?? -1);
+      const sectionsIn = (pdfText: string): number[] => [...new Set([...squash(pdfText).matchAll(/Section(\d+)/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
+      // The first PDF's text is read whole; the others by their page count only (reading three such PDFs' text in this process is what
+      // the test slice's memory cap kills). Which part each real print held is the per-print record (`recordPrints`), read in the page.
+      let firstText = '';
+      const pages: number[] = [];
+      const realPrint = async (label: string): Promise<void> => {
+        const pdf = await printPdf(page);
+        if (pages.length === 0) {
+          const read = await readPdf(pdf, false);
+          firstText = squash(read.text);
+          pages.push(read.pages);
+        } else {
           pages.push(await pageCount(pdf));
-          peakAfter.push(watch.peak());
         }
-        const prints = await printsOf(page);
-        const after = await prepLog(page);
-        const line = `PRINT-L-3.4MiB-BY-PART ${JSON.stringify({
-          browser: own.version(), pages, printMs, parts: prints.map((p) => [p.sections[0], p.sections.at(-1), p.sections.length]),
-          elements: prints.map((p) => p.elements), plain: prints.map((p) => p.plain), totalSections: total,
-          prep: { treesWhenOpened: atOpen.trees, ms: ready.ms, asked: ready.log.asked, trees: ready.log.trees }, views: { added: after.added, removed: after.removed },
-          browserRssMiB: { initial: initialMiB, prepared: preparedMiB, preparePeak: preparePeakMiB, peakAfterEachPrint: peakAfter },
-          rssPeakMiB: watch.peak(), nodeRssMiB: nodeRssMiB(),
-        })}`;
-        console.log(line);
-        const out = process.env['CCRC_LAB_OUT'];
-        if (out !== undefined && out !== '') appendFileSync(out, line + '\n');
-        expect(prints.map((p) => p.plain), 'every print is of a prepared tree: no part printed plain, no preparing line').toEqual([0, 0, 0, 0, 0, 0, 0]);
-        expect(prints.map((p) => p.notice), 'each print says which part it is').toEqual([1, 2, 3, 4, 5, 6, 7].map((k) => printByPart(k, 7)));
-        expect(prints.flatMap((p) => p.sections), 'every section, in order, each in exactly one print').toEqual(Array.from({ length: total }, (_, i) => i + 1));
-        for (const n of pages) expect(n, 'each print is a document of its own pages').toBeGreaterThan(100);
-        expect({ added: after.added, removed: after.removed }, 'one view a print, each emptied after it').toEqual({ added: 7, removed: 7 });
-        expect(await page.evaluate(() => document.querySelector('.docs-print-root')?.childElementCount ?? -1), 'the print root is empty after the last print').toBe(0);
-        expect(watch.peak(), 'the browser\'s resident peak over the seven prints').toBeLessThan(4096);
-      } finally {
-        await app.ctx.close().catch(() => undefined);
-      }
+        expect(await rootKids(), `${label}: the view emptied after the print`).toBe(0);
+        expect(await onPart2(), `${label}: the page still on part 2`).toBe(true);
+      };
+      await realPrint('Ctrl+P print 1');
+      await realPrint('Ctrl+P print 2');
+      // The row: Page details opened, the tap, the stub's record of the view.
+      const row = await printRowOf(page);
+      expect(await page.evaluate(() => document.querySelector('.docs-head p.docs-note[role="status"]')?.textContent ?? null), 'the sentence below the Print row').toBe(PRINT_TOO_LONG);
+      await page.evaluate(() => {
+        const w = window as unknown as { __rowPrints: { notice: string; sections: number[] }[] };
+        w.__rowPrints = [];
+        window.print = () => {
+          const view = document.querySelector('.docs-print-root > .docs-print-view');
+          w.__rowPrints.push({
+            notice: view?.querySelector(':scope > p.docs-print-notice')?.textContent ?? '',
+            sections: [...(view?.querySelectorAll('h2') ?? [])].flatMap((h) => { const m = /Section (\d+)/.exec(h.textContent ?? ''); return m === null ? [] : [Number(m[1])]; }),
+          });
+        };
+      });
+      await row.click();
+      await page.waitForFunction(() => (window as unknown as { __rowPrints: unknown[] }).__rowPrints.length === 1, undefined, { timeout: 120_000, polling: 100 });
+      // The stub fires no `afterprint`; the next real print mounts again and empties after itself.
+      await realPrint('Ctrl+P print 3, after the row');
+      const prints = await printsOf(page);
+      const rowPrints = await page.evaluate(() => (window as unknown as { __rowPrints: { notice: string; sections: number[] }[] }).__rowPrints);
+      const after = await prepLog(page);
+      const middle = prints[0]!.sections;
+      console.log(`PRINT-CHOSEN ${JSON.stringify({ parts, sections: [middle[0], middle.at(-1), middle.length], prints: prints.length, row: rowPrints.length, views: { added: after.added, removed: after.removed }, pages, pdfSections: sectionsIn(firstText).length })}`);
+      expect(prints.map((p) => p.notice), 'every real print says P6.1\'s sentence').toEqual([PRINT_TOO_LONG, PRINT_TOO_LONG, PRINT_TOO_LONG]);
+      expect(prints.map((p) => p.plain), 'no part printed plain').toEqual([0, 0, 0]);
+      expect(middle[0], 'the middle part: not the first part').toBeGreaterThan(1);
+      expect(middle.at(-1), 'the middle part: not the last part').toBeLessThan(106);
+      expect(middle, 'one run of sections').toEqual(Array.from({ length: middle.length }, (_, i) => middle[0]! + i));
+      expect(prints.map((p) => p.sections), 'every real print holds the same part').toEqual([middle, middle, middle]);
+      expect(rowPrints, 'the row prints the same part under the same sentence').toEqual([{ notice: PRINT_TOO_LONG, sections: middle }]);
+      expect(sectionsIn(firstText), 'the first PDF: exactly the middle part\'s sections').toEqual(middle);
+      expect(firstText.includes(squash(PRINT_TOO_LONG)), 'the first PDF: the sentence').toBe(true);
+      expect(firstText.includes('STARTTOKEN') || firstText.includes('ENDTOKEN'), 'the first PDF: no first or last part').toBe(false);
+      expect(pages[0], 'the first PDF has pages').toBeGreaterThan(0);
+      expect(pages, 'the three PDFs are the same length').toEqual([pages[0], pages[0], pages[0]]);
+      expect(after.added, 'every view mounted was emptied').toBe(after.removed);
+      expect(await rootKids(), 'the print root is empty at the end').toBe(0);
+      expect(app.errors, 'no page error').toEqual([]);
     } finally {
-      watch.stop();
-      await own.close().catch(() => undefined);
+      await app.ctx.close().catch(() => undefined);
     }
-  }, 900_000);
+  }, 600_000);
 });
 
 /** `keys` of `o`, for a short log line. */
@@ -981,9 +996,11 @@ describe.runIf(MEASURE)('measurement: the whole print by size (CCRC_MEASURE=1; o
   // prepared by the hook itself (read, never made: `observePrintPrep` and `waitAllPrepared`, no print event before the first real print),
   // then each part brought on screen in turn and printed alone with `page.pdf()` (over the ceiling, the view mounts the part on screen).
   // What each print held is read inside that print's own `beforeprint` (`recordPrints`), so a row's elements, index and pages are of the
-  // same print; `aligned` says the record is the k-th, names part k, and is no part printed plain. No collection is forced (the heap is
-  // read as it stands; review 4301 F2: the first table's figures were taken with a collection after every print). The first line is the
-  // page with every tree prepared and nothing mounted.
+  // same print; `aligned` says the record is the k-th, holds the part on screen under P6.1's sentence (its first section past the last
+  // one printed before it), and is no part printed plain. No collection is forced (the heap is read as it stands; review 4301 F2: the
+  // first table's figures were taken with a collection after every print). The first line is the page with every tree prepared and
+  // nothing mounted. A measurement only, asserting nothing: it is how a reader prints every part by hand since fix round 2 withdrew the
+  // automatic sequence (ticket x2-fu-print-bounded-sequence), and no bound on that sequence's memory is claimed from it.
   it('PRINT-PARTS: the 3.4 MiB fixture printed one part at a time', async () => {
     const out = process.env['CCRC_LAB_OUT'];
     const say = (s: string): void => { console.log(s); if (out !== undefined && out !== '') appendFileSync(out, s + '\n'); };
@@ -1021,7 +1038,8 @@ describe.runIf(MEASURE)('measurement: the whole print by size (CCRC_MEASURE=1; o
             const prints = await printsOf(page);
             const rec = prints.at(-1);
             line = { ...line, elements: rec?.elements ?? -1, sections: rec === undefined ? null : [rec.sections[0], rec.sections.at(-1), rec.sections.length],
-              aligned: prints.length === k && rec !== undefined && rec.notice === printByPart(k, total) && rec.plain === 0,
+              aligned: prints.length === k && rec !== undefined && rec.notice === PRINT_TOO_LONG && rec.plain === 0
+                && (rec.sections[0] ?? 0) === (k === 1 ? 1 : (prints.at(-2)?.sections.at(-1) ?? -1) + 1),
               pdfMs, pdfPages: await pageCount(pdf).catch(() => -1), pdfBytes: pdf.length };
           } catch (err) {
             line = { ...line, error: (err as Error).message };

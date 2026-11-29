@@ -43,8 +43,8 @@ import { preparePartsPrint, type PrintRender } from './preparePrint';
 import { PrintView } from './PrintView';
 import { loadedImageOf } from './printImages';
 import {
-  bannerFor, cursorAfter, figurePicturesOf, figuresSettled, imagesFor, imgRefsOf, isNotReady, nextPartOf, partOnScreen, prepKeyOf,
-  prepSettled, prepStarted, printLinkTarget, printPlanFor, printProgress, printRowNote, printTotal, type Prepared, type PrintCursor,
+  bannerFor, figurePicturesOf, figuresSettled, imagesFor, imgRefsOf, isNotReady, prepKeyOf, prepSettled, prepStarted, printLinkTarget,
+  printPlanFor, printProgress, printTotal, type Prepared,
 } from './printPlan';
 import { clearPrint, mountPrint, unmountPrint } from './printMount';
 import type { PrintSource } from './printSource';
@@ -61,8 +61,7 @@ export interface PrintControl {
   readonly disabledWhy: string | null;
   /** A failed download, said under the row; `null`: none. */
   readonly note: string | null;
-  /** Said under the row when the document is too long to print at once and Print prints one part a print: which part the next print
-   *  holds (`printPlan.ts#printRowNote`); `null`: none. */
+  /** Said under the row when the document is too long to print whole and Print prints the part on screen (`PRINT_TOO_LONG`); `null`: none. */
   readonly tooLong: string | null;
   readonly press: () => void;
 }
@@ -109,17 +108,6 @@ export function usePrint(i: UsePrintInput): PrintControl | null {
   preparedRef.current = prepared;
   /** The run in flight for the live key: the background one, and a retry's, ended together when the key changes. */
   const runs = useRef<AbortController | null>(null);
-  /** Over the whole-print ceiling (D-9163, X2 P5.5): the cursor the last print of one part left (`printPlan.ts#cursorAfter`); it counts
-   *  only for that document and part on screen (`nextPartOf`, read on every render). The reader turning the page also drops it, so turning
-   *  back starts from the part on screen rather than reviving it. */
-  const [cursor, setCursor] = useState<PrintCursor | null>(null);
-  const next = nextPartOf(cursor, source);
-  const nextRef = useRef(next);
-  nextRef.current = next;
-  const onScreen = partOnScreen(source);
-  useEffect(() => { setCursor(null); }, [onScreen]);
-  /** The one part the mounted view holds, over the ceiling; `afterprint` moves on from it. */
-  const mountedPart = useRef<{ readonly k: number; readonly n: number } | null>(null);
 
   /** Asks the worker for the parts `todo` of `texts` (indices), one at a time, filling their slots as they land; the slots start empty. */
   const runPrep = (key: string | readonly string[], texts: readonly string[], todo: readonly number[], signal: AbortSignal): void => {
@@ -151,8 +139,7 @@ export function usePrint(i: UsePrintInput): PrintControl | null {
   const mountNow = useRef(noop);
   mountNow.current = (): void => {
     const cur = latest.current;
-    const plan = printPlanFor(cur.source, prepared, nextRef.current);
-    mountedPart.current = plan?.part ?? null;
+    const plan = printPlanFor(cur.source, prepared);
     // Nothing published: no view. A view mounted before (no `afterprint` came) is emptied, so it can never print.
     if (plan === null) { unmountPrint(); return; }
     const link = linkContextOf(cur.page, cur.tree);
@@ -171,13 +158,7 @@ export function usePrint(i: UsePrintInput): PrintControl | null {
   };
   useEffect(() => {
     const before = (): void => mountNow.current();
-    const after = (): void => {
-      unmountPrint();
-      // A print of one part is over (the row's or the browser's own, printed or cancelled): the next print holds the part after it.
-      const left = cursorAfter(mountedPart.current, latest.current.source);
-      mountedPart.current = null;
-      if (left !== null) setCursor(left);
-    };
+    const after = (): void => unmountPrint();
     window.addEventListener('beforeprint', before);
     window.addEventListener('afterprint', after);
     return () => {
@@ -216,7 +197,7 @@ export function usePrint(i: UsePrintInput): PrintControl | null {
   }, [waiting, done, started, total, hasSource]);
 
   // The ceiling's sentence for the row: counted from what is prepared, once per change of it (not per render).
-  const tooLong = useMemo(() => printRowNote(printPlanFor(source, prepared, next)), [source, prepared, next]);
+  const tooLong = useMemo(() => printPlanFor(source, prepared)?.notice ?? null, [source, prepared]);
   if (source === null) return null;
   const file = i.visit.file;
   const page = i.page;

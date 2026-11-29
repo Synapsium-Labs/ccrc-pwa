@@ -11,11 +11,11 @@
 // print; print again in a moment."; a part not yet prepared, beside a prepared one, prints as its plain text under
 // `PRINT_NOT_READY`.
 //
-// THE WHOLE-PRINT CEILING (D-9163, amended by X2 P5.5). A document in parts prints every part in ONE print (PL3) while the prepared
-// trees hold at most `PRINT_WHOLE_MAX_ELEMENTS` elements; above it, every part still prints, ONE PART A PRINT: a print holds one part,
-// the part on screen first, and the print after it the next part (`nextPrintPart`, the first after the last), with `notice` saying which
-// part this is and which the next print holds, so Print is never a silent short print and never the tap that kills the tab. The measure
-// is counted here, from what is prepared, before anything mounts; which part comes next is `usePrint`'s state, decided here.
+// THE WHOLE-PRINT CEILING (D-9163). A document in parts prints every part (PL3) only while the prepared trees hold at most
+// `PRINT_WHOLE_MAX_ELEMENTS` elements; above it the plan holds the part on screen alone, with `notice` saying so and how to print the
+// rest, so Print is never a silent short print and never the tap that kills the tab. The measure is counted here, from what is
+// prepared, before anything mounts. Printing every part above it, one part a print, is ticket x2-fu-print-bounded-sequence (D-9163);
+// no print selects or moves to another part.
 import type { DocListPin, DocPin, DocsPageLocation, DocsTreeOk } from '../../../../shared/docs';
 import type { PrintNode } from '../../lib/printAllow';
 import type { DocLinkContextValue } from '../DocLink';
@@ -25,7 +25,7 @@ import type { DocsVisit } from '../useDocsVisit';
 import type { PrintPart } from './preparePrint';
 import type { PrintSource } from './printSource';
 import { leafPrintTree } from './printTree';
-import { PRINT_HTML_LINE, PRINT_NOT_READY, PRINT_PDF_LINE, PRINT_PREPARING_LINE, printByPart, printNextPart } from './printWords';
+import { PRINT_HTML_LINE, PRINT_NOT_READY, PRINT_PDF_LINE, PRINT_PREPARING_LINE, PRINT_TOO_LONG } from './printWords';
 
 /** One slot a part; `null` while the part is not prepared. */
 export type Prepared = readonly (PrintPart | null)[];
@@ -34,21 +34,17 @@ export type Prepared = readonly (PrintPart | null)[];
  *  367 866 elements, heap 425 MiB mounted and a resident peak of 5.5 to 6 GiB, which the 6 GiB test slice kills in most runs; the cost
  *  scales with the elements, about 54 000 a render gate (2 parts, about 110 000 elements, 140 MiB mounted, peak about 3.0 GiB; 4 parts,
  *  about 216 000, 258 MiB, about 4.1 GiB). So Print must never be the tap that kills the tab: at or below this a document prints every
- *  part in one print (PL3); above it, one part a print (`printByPart`). Kept by X2 P5.5 (D-9163's entry): printed one part a print, the
- *  same 3.4 MiB fixture's seven parts printed in turn at 1.3 to 1.7 s each with the browser's resident peak 2.4 GiB over all seven, so
- *  one part a print carries every document, and no ceiling the one-print measurements carry (3.8 GiB at 115 303, 4.1 GiB at about
- *  216 000) is worth its cost on a phone. */
+ *  part (PL3); above it, only the part on screen, with a sentence that says so (`PRINT_TOO_LONG`). Part-by-part printing above it is
+ *  ticket x2-fu-print-bounded-sequence (D-9163). */
 export const PRINT_WHOLE_MAX_ELEMENTS = 120000;
 
 export interface PrintPlan {
   readonly parts: readonly PrintPart[];
   /** The one line the view holds instead of a document, or `null`. */
   readonly line: string | null;
-  /** Said at the top of the view and below the Print row when the document is too long to print at once (`parts` is then one part,
-   *  `part`), else `null`. */
+  /** Said at the top of the view and below the Print row when the document is too long to print whole (`parts` is then the one part on
+   *  screen), else `null`. */
   readonly notice: string | null;
-  /** Over the ceiling, the one part this print holds: `k` (0-based) of `n`; `null` when the print holds the whole document. */
-  readonly part: { readonly k: number; readonly n: number } | null;
 }
 
 /** The elements (`el` nodes) of the trees among `parts`: the measure of a whole print's weight. Iterative; a plain part holds none. */
@@ -120,77 +116,29 @@ export function printProgress(source: PrintSource, prepared: Prepared): { readon
   return { k: Math.min(n, have + 1), n };
 }
 
-/** The view's inputs for what is published and prepared; `null` when nothing is published (no print view is mounted). `next`: over the
- *  ceiling, the part the last print said comes next (`nextPrintPart`), or `null` to start from the part on screen. */
-export function printPlanFor(source: PrintSource | null, prepared: Prepared, next: number | null = null): PrintPlan | null {
+/** The view's inputs for what is published and prepared; `null` when nothing is published (no print view is mounted). */
+export function printPlanFor(source: PrintSource | null, prepared: Prepared): PrintPlan | null {
   if (source === null) return null;
   if (source.kind === 'download-to-print') {
-    return { parts: [], line: source.cls === 'pdf' ? PRINT_PDF_LINE : PRINT_HTML_LINE, notice: null, part: null };
+    return { parts: [], line: source.cls === 'pdf' ? PRINT_PDF_LINE : PRINT_HTML_LINE, notice: null };
   }
   const leaf = leafPrepared(source);
-  if (leaf !== null) return withinCeiling(source, leaf, next);
+  if (leaf !== null) return withinCeiling(source, leaf);
   const texts = source.kind === 'markdown' ? [source.text] : source.kind === 'markdown-parts' ? source.parts : [];
-  if (!texts.some((_, k) => (prepared[k] ?? null) !== null)) return { parts: [], line: PRINT_PREPARING_LINE, notice: null, part: null };
-  return withinCeiling(source, texts.map((text, k): PrintPart => prepared[k] ?? { kind: 'plain', text, why: PRINT_NOT_READY }), next);
+  if (!texts.some((_, k) => (prepared[k] ?? null) !== null)) return { parts: [], line: PRINT_PREPARING_LINE, notice: null };
+  return withinCeiling(source, texts.map((text, k): PrintPart => prepared[k] ?? { kind: 'plain', text, why: PRINT_NOT_READY }));
 }
 
-/** Every part, in one print, when the whole print is at most `PRINT_WHOLE_MAX_ELEMENTS` elements (PL3); above it ONE part a print (D-9163
- *  as X2 P5.5 amended it): `next`, the part the last print said comes next, or else the part on screen (`source.at`), with the
- *  sentence that says which and what the next print holds, decided here before anything mounts. A source with one part has no part to
- *  choose, so it is never held to the ceiling: one part, a one-part Markdown text or any part printed alone, is bounded by the render
- *  gate and the HTML cap its render ran under, not by this count (review 4301 A2). */
-function withinCeiling(source: PrintSource, parts: readonly PrintPart[], next: number | null): PrintPlan {
+/** Every part when the whole print is at most `PRINT_WHOLE_MAX_ELEMENTS` elements (PL3); above it, the part on screen alone (`source.at`)
+ *  and the sentence that says so, decided here before anything mounts. A source with one part has no part to choose, so it is never
+ *  held to the ceiling: one part, a one-part Markdown text or the part on screen printed alone, is bounded by the render gate and the
+ *  HTML cap its render ran under, not by this count (review 4301 A2). */
+function withinCeiling(source: PrintSource, parts: readonly PrintPart[]): PrintPlan {
   if ((source.kind === 'markdown-parts' || source.kind === 'text') && parts.length > 1 && printElementCount(parts) > PRINT_WHOLE_MAX_ELEMENTS) {
-    const n = parts.length;
-    const k = Math.min(Math.max(0, next ?? source.at), n - 1);
-    return { parts: [parts[k] as PrintPart], line: null, notice: printByPart(k + 1, n), part: { k, n } };
+    const at = Math.min(Math.max(0, source.at), parts.length - 1);
+    return { parts: [parts[at] as PrintPart], line: null, notice: PRINT_TOO_LONG };
   }
-  return { parts, line: null, notice: null, part: null };
-}
-
-/** The part on screen of a source read in parts (0-based); 0 for any other. */
-export function partOnScreen(source: PrintSource | null): number {
-  return source !== null && (source.kind === 'markdown-parts' || source.kind === 'text') ? source.at : 0;
-}
-
-/** The parts a source prints as, as an identity: a new document, or a new cut of the same one, is a new array. `null` for a source
- *  that is not read in parts. */
-export function partsOf(source: PrintSource | null): readonly string[] | null {
-  return source !== null && (source.kind === 'markdown-parts' || source.kind === 'text') ? source.parts : null;
-}
-
-/** The part the print after `part` holds: the next one, the first after the last; `null` for a print that held the whole document. */
-export function nextPrintPart(part: { readonly k: number; readonly n: number } | null): number | null {
-  return part === null ? null : (part.k + 1) % part.n;
-}
-
-/** Over the ceiling, the part the next print holds, as the print before it left it: for one document's parts (`partsOf`) and one part
- *  on screen. `usePrint` holds it; every reading of it goes through `nextPartOf`. */
-export interface PrintCursor {
-  readonly parts: readonly string[];
-  readonly at: number;
-  readonly k: number;
-}
-
-/** The part the next print holds for `source` (0-based), or `null` to start from the part on screen: a cursor counts only for the very
- *  document and part on screen it was left for, so another document, a new cut, or the reader on another part starts again. */
-export function nextPartOf(cursor: PrintCursor | null, source: PrintSource | null): number | null {
-  const parts = partsOf(source);
-  return cursor !== null && parts !== null && cursor.parts === parts && cursor.at === partOnScreen(source) ? cursor.k : null;
-}
-
-/** The cursor a print of one part (`part`, the view's) leaves for `source`: the next part; `null` after a print of the whole document.
- *  A print the reader cancelled moves it on too (the browser tells Docs of no difference); the sentence below the row says which part
- *  the next print holds, and turning to a part starts from it. */
-export function cursorAfter(part: { readonly k: number; readonly n: number } | null, source: PrintSource | null): PrintCursor | null {
-  const parts = partsOf(source);
-  const k = nextPrintPart(part);
-  return parts === null || k === null ? null : { parts, at: partOnScreen(source), k };
-}
-
-/** The sentence below the Print row: over the ceiling, which part the next print holds; else `null`. */
-export function printRowNote(plan: PrintPlan | null): string | null {
-  return plan?.part == null ? null : printNextPart(plan.part.k + 1, plan.part.n);
+  return { parts, line: null, notice: null };
 }
 
 /** Whether Print has what its press asked the frame for (X2 P5.5): no run asked (`asked` null: no figure can come, or the source has

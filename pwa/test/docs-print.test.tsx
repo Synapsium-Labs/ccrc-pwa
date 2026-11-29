@@ -26,10 +26,7 @@ import { pinFor } from '../src/docs/useDocsVisit';
 import { planImageRef, rasterDataUrl, SVG_DATA_PREFIX } from '../src/docs/DocImage';
 import { createExportAssets, type ExportAssets } from '../src/docs/export/exportAssets';
 import { loadedImageOf } from '../src/docs/print/printImages';
-import {
-  cursorAfter, fromWorker, imagesFor, nextPartOf, nextPrintPart, prepKeyOf, prepStarted, printElementCount, printPlanFor, printRowNote,
-  PRINT_WHOLE_MAX_ELEMENTS,
-} from '../src/docs/print/printPlan';
+import { fromWorker, imagesFor, prepKeyOf, prepStarted, printElementCount, printPlanFor, PRINT_WHOLE_MAX_ELEMENTS } from '../src/docs/print/printPlan';
 import type { PrintSource } from '../src/docs/print/printSource';
 import { docLinkTarget } from '../src/docs/docsLinks';
 import { exportProvenance } from '../src/docs/export/provenance';
@@ -38,8 +35,7 @@ import { mountPrint, unmountPrint } from '../src/docs/print/printMount';
 import { preparePartsPrint, preparePrintTree, type PrintPart, type PrintRender } from '../src/docs/print/preparePrint';
 import { leafPrintTree, PRINT_WAIT_MS } from '../src/docs/print/printTree';
 import {
-  PRINT_FIGURE_SOURCE_NOTE, PRINT_HTML_LINE, PRINT_NOT_READY, PRINT_PDF_LINE, PRINT_PREPARING_LINE, PRINT_ROW_TEXT, printByPart,
-  printNextPart,
+  PRINT_FIGURE_SOURCE_NOTE, PRINT_HTML_LINE, PRINT_NOT_READY, PRINT_PDF_LINE, PRINT_PREPARING_LINE, PRINT_ROW_TEXT, PRINT_TOO_LONG,
 } from '../src/docs/print/printWords';
 import { cutMarkdownText, partText, type BlocksJob } from '../src/docs/range/mdParts';
 import { DOCS_PARSE_BUDGET_MS, DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
@@ -551,78 +547,31 @@ describe('print: the whole-print ceiling (printPlan.PRINT_WHOLE_MAX_ELEMENTS, D-
     for (const at of [0, 1, 2]) {
       const plan = printPlanFor(source(at), prepared);
       expect(plan?.parts, `at ${at}`).toEqual([prepared[at]]);
-      expect(plan?.notice).toBe(printByPart(at + 1, 3));
-      expect(plan?.part).toEqual({ k: at, n: 3 });
+      expect(plan?.notice).toBe(PRINT_TOO_LONG);
       expect(plan?.line).toBeNull();
+      // Asked again, the plan is the same: it is decided from the part on screen and what is prepared, and nothing else.
+      expect(printPlanFor(source(at), prepared), `at ${at}, asked again`).toEqual(plan);
     }
     // A part index past the end is the last part; a text leaf in parts follows the same decision.
     expect(printPlanFor(source(9), prepared)?.parts).toEqual([prepared[2]]);
-    expect(printByPart(2, 3)).toBe('This document is too long to print at once, so it prints one part at a time: this is part 2 of 3.');
-    expect(printNextPart(3, 3)).toBe('This document is too long to print at once: Print prints one part at a time, and the next print is part 3 of 3. Turn to a part to print from it.');
-    expect(printRowNote(printPlanFor(source(1), prepared))).toBe(printNextPart(2, 3));
+    expect(PRINT_TOO_LONG).toBe('This document is too long to print whole: Print prints the part on screen. To print the rest, open each part and print it.');
     // A part not prepared yet counts nothing and prints plain: the decision is over what is prepared.
     const lightly = printPlanFor(source(0), [elements(40000), null, elements(40000)]);
     expect(lightly?.notice).toBeNull();
     expect(lightly?.parts).toHaveLength(3);
-    expect(lightly?.part).toBeNull();
-  });
-
-  it('print: over the ceiling, Print prints one part a print, starting at the part on screen, then the next, every part in n prints (D-9163, X2 P5.5)', () => {
-    const prepared = [elements(40000), elements(40000), elements(40001)];
-    // The next part a print holds, once one has printed: it wins over the part on screen; past the end it is the last part.
-    for (const [at, next, k] of [[0, 1, 1], [0, 2, 2], [2, 0, 0], [1, null, 1], [0, 7, 2]] as const) {
-      const plan = printPlanFor(source(at), prepared, next);
-      expect(plan?.parts, `at ${at}, next ${String(next)}`).toEqual([prepared[k]]);
-      expect(plan?.part).toEqual({ k, n: 3 });
-      expect(plan?.notice).toBe(printByPart(k + 1, 3));
-    }
-    // Every part, in three prints from part 2: 2, 3, 1.
-    const seen: number[] = [];
-    let next: number | null = null;
-    for (let i = 0; i < 3; i += 1) {
-      const plan = printPlanFor(source(1), prepared, next);
-      seen.push(plan!.part!.k);
-      next = nextPrintPart(plan!.part);
-    }
-    expect(seen).toEqual([1, 2, 0]);
-    expect(nextPrintPart(null)).toBeNull();
-    expect(nextPrintPart({ k: 2, n: 3 })).toBe(0);
-    // At or under the ceiling a next part means nothing: every part prints, in one print, and the row says nothing.
-    const under = printPlanFor(source(0), [elements(40000), elements(40000), elements(40000)], 2);
-    expect(under?.parts).toHaveLength(3);
-    expect(under?.part).toBeNull();
-    expect(printRowNote(under)).toBeNull();
-    expect(cursorAfter(null, source(0))).toBeNull();
-  });
-
-  it('print: the next part counts only for the document and the part on screen it was left for (review of part 4)', () => {
-    const at0 = source(0);
-    const left = cursorAfter({ k: 0, n: 3 }, at0);
-    expect(left).toEqual({ parts, at: 0, k: 1 });
-    expect(nextPartOf(left, at0)).toBe(1);
-    // The reader on another part: from that part.
-    expect(nextPartOf(left, source(2))).toBeNull();
-    // Another document (or a new cut of this one) at the same part on screen: another parts array, from the part on screen.
-    expect(nextPartOf(left, { kind: 'markdown-parts', parts: ['a', 'b', 'c'], complete: true, at: 0 })).toBeNull();
-    expect(nextPartOf(left, { kind: 'markdown', text: 'a', ready: true })).toBeNull();
-    expect(nextPartOf(null, at0)).toBeNull();
-    // A source not read in parts leaves no cursor.
-    expect(cursorAfter({ k: 0, n: 3 }, { kind: 'markdown', text: 'a', ready: true })).toBeNull();
-    // After the last part, the first.
-    expect(cursorAfter({ k: 2, n: 3 }, at0)?.k).toBe(0);
   });
 
   it('print: a document over the whole-print ceiling says so below the row and at the top of the view, and follows the part on screen', async () => {
     const printed: string[] = [];
     vi.spyOn(window, 'print').mockImplementation(() => { printed.push(printedText() ?? '<empty>'); });
     const text = `# Head\n\n${sized(DOCS_RENDER_GATE_BYTES + 1)}`;
-    // 120 001 elements in all, split between the two parts, since this case prints both (each print mounts one part in jsdom).
-    const r = rig((src) => Promise.resolve(renderedWith(src.startsWith('# Head') ? elementsOf(60001) : elementsOf(60000))));
+    // Part 1 is the heavy one (120 000 elements, never mounted here); part 2 is two small elements: 120 002 in all.
+    const r = rig((src) => Promise.resolve(renderedWith(src.startsWith('# Head') ? elementsOf(120000) : elementsOf(2))));
     open('/docs/demo/specs/a.md', leafLoaders('a.md', fileAs('a.md', text, 'markdown')), r.reader);
     await waitFor(() => expect(r.landed).toHaveLength(2), { timeout: 20000 });
     await settle();
-    // Below the row: the sentence, in the head, once the parts are prepared: the next print is part 1, the part on screen.
-    expect((await screen.findByText(printNextPart(1, 2))).closest('.docs-head')).not.toBeNull();
+    // Below the row: the sentence, in the head, once the parts are prepared.
+    expect((await screen.findByText(PRINT_TOO_LONG)).closest('.docs-head')).not.toBeNull();
     // The page turns to part 2: that is the part Print (and Ctrl+P) holds.
     fireEvent.click(await screen.findByText('Next part'));
     await waitFor(() => expect(screen.getByText('Part 2 of 2')).toBeTruthy());
@@ -630,53 +579,63 @@ describe('print: the whole-print ceiling (printPlan.PRINT_WHOLE_MAX_ELEMENTS, D-
     fire('beforeprint');
     const view = printRoot()?.querySelector('.docs-print-view') as HTMLElement;
     expect(view.firstElementChild?.tagName).toBe('P');
-    expect(view.firstElementChild?.textContent).toBe(printByPart(2, 2));
+    expect(view.firstElementChild?.textContent).toBe(PRINT_TOO_LONG);
     expect(view.firstElementChild?.classList.contains('docs-print-notice')).toBe(true);
-    expect(view.querySelectorAll('p')).toHaveLength(1 + 60000);
+    expect(view.querySelectorAll('p')).toHaveLength(1 + 2);
     expect(view.querySelector('.docs-print-part'), 'one part only').toBeNull();
+    const chosen = printedText();
     fire('afterprint');
-    // That print over, the next one is part 1 (part 2 was the last): the row says so, and prints it.
-    expect((await screen.findByText(printNextPart(1, 2))).closest('.docs-head')).not.toBeNull();
+    // The row prints the same view.
     fireEvent.click(await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true }));
     expect(printed).toHaveLength(1);
-    expect(printed[0]!.startsWith(printByPart(1, 2))).toBe(true);
+    expect(printed[0]!.startsWith(PRINT_TOO_LONG)).toBe(true);
+    expect(printed[0], 'the row prints the part on screen, as Ctrl+P did').toBe(chosen);
   }, 90000);
 
-  it('print: over the ceiling, each print prints the next part, Ctrl+P or the row alike, and turning the page starts again from the part on screen (X2 P5.5)', async () => {
+  // The chosen part, X2 P5.5 fix round 2 (the coordinator's separation round): a print over the ceiling, printed or cancelled (the
+  // browser fires the same `afterprint` for both), selects and advances no part and leaves no view mounted. Each print after it, by
+  // Ctrl+P or the row, prints the part on screen again, under the same sentence, until the reader turns the page. Automatic advance is
+  // deferred to ticket x2-fu-print-bounded-sequence.
+  it('print: over the ceiling, every print holds the part on screen, Ctrl+P and the row alike, and no print moves to another part (X2 P5.5 fix round 2)', async () => {
     const text = `# Head\n\n${sized(DOCS_RENDER_GATE_BYTES + 1)}`;
-    // 120 001 elements in all, split so that no print mounts more than about half of them in jsdom (each part here is printed).
-    const r = rig((src) => Promise.resolve(renderedWith(src.startsWith('# Head') ? elementsOf(60001) : elementsOf(60000))));
+    // Part 1 is the heavy one (120 000 elements, mounted only if a print ever left the part on screen); part 2 is two small elements.
+    const r = rig((src) => Promise.resolve(renderedWith(src.startsWith('# Head') ? elementsOf(120000) : elementsOf(2))));
     // A document of its own: the page keeps the part on screen per document, and the case before turned `a.md` to part 2.
-    open('/docs/demo/specs/parts.md', leafLoaders('parts.md', fileAs('parts.md', text, 'markdown')), r.reader);
+    open('/docs/demo/specs/chosen.md', leafLoaders('chosen.md', fileAs('chosen.md', text, 'markdown')), r.reader);
     await waitFor(() => expect(r.landed).toHaveLength(2), { timeout: 20000 });
     await settle();
-    const notice = (): string | null | undefined => printRoot()?.querySelector('.docs-print-view > p.docs-print-notice')?.textContent;
-    const printOnce = async (): Promise<string | null | undefined> => {
-      fire('beforeprint');
-      const said = notice();
-      fire('afterprint');
-      await settle();
-      return said;
-    };
-    // From part 1 (on screen): 1, 2, 1, 2: every part, in turn, by Ctrl+P alone.
-    expect(screen.getByText('Part 1 of 2')).toBeTruthy();
-    expect([await printOnce(), await printOnce(), await printOnce()]).toEqual([printByPart(1, 2), printByPart(2, 2), printByPart(1, 2)]);
-    // The row prints the part the next print holds (the browser's own afterprint, which a real print fires, is fired here by hand,
-    // since the stub opens no dialog), and the row then names the part after it.
-    const printed: string[] = [];
-    vi.spyOn(window, 'print').mockImplementation(() => { printed.push(notice() ?? '<none>'); });
-    expect(await screen.findByText(printNextPart(2, 2))).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true }));
-    expect(printed).toEqual([printByPart(2, 2)]);
-    fire('afterprint');
-    await settle();
-    expect(await screen.findByText(printNextPart(1, 2))).toBeTruthy();
-    // The reader turns to part 2: the next print is the part on screen again.
     fireEvent.click(await screen.findByText('Next part'));
     await waitFor(() => expect(screen.getByText('Part 2 of 2')).toBeTruthy());
     await settle();
-    expect(await printOnce()).toBe(printByPart(2, 2));
-    expect(await printOnce()).toBe(printByPart(1, 2));
+    /** What a print held: the sentence at the top of the view and its paragraphs (the sentence and part 2's two). */
+    const held = (): { readonly notice: string | null | undefined; readonly ps: number | undefined } => ({
+      notice: printRoot()?.querySelector('.docs-print-view > p.docs-print-notice')?.textContent,
+      ps: printRoot()?.querySelector('.docs-print-view')?.querySelectorAll('p').length,
+    });
+    const part2 = { notice: PRINT_TOO_LONG, ps: 1 + 2 };
+    const rootEmpty = (): boolean => (printRoot()?.childElementCount ?? -1) === 0;
+    // Ctrl+P three times: the part on screen each time, the root emptied after each.
+    for (let i = 1; i <= 3; i += 1) {
+      fire('beforeprint');
+      expect(held(), `Ctrl+P print ${i}: the part on screen`).toEqual(part2);
+      fire('afterprint');
+      await settle();
+      expect(rootEmpty(), `after Ctrl+P print ${i}: no view left mounted`).toBe(true);
+      expect(screen.getByText('Part 2 of 2'), `after Ctrl+P print ${i}: the page did not move`).toBeTruthy();
+    }
+    // The row twice (the stub opens no dialog, so the browser's own `afterprint`, which a real print fires, is fired by hand).
+    const printed: { readonly notice: string | null | undefined; readonly ps: number | undefined }[] = [];
+    vi.spyOn(window, 'print').mockImplementation(() => { printed.push(held()); });
+    for (let i = 1; i <= 2; i += 1) {
+      fireEvent.click(await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true }));
+      expect(printed, `the row's print ${i}: the part on screen`).toEqual(Array.from({ length: i }, () => part2));
+      fire('afterprint');
+      await settle();
+      expect(rootEmpty(), `after the row's print ${i}: no view left mounted`).toBe(true);
+    }
+    // Below the row, the same sentence throughout; the page still on part 2.
+    expect((await screen.findByText(PRINT_TOO_LONG)).closest('.docs-head')).not.toBeNull();
+    expect(screen.getByText('Part 2 of 2')).toBeTruthy();
   }, 90000);
 });
 
