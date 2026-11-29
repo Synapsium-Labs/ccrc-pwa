@@ -219,6 +219,20 @@ the cache's key is the SHA-256 of the held prefix.
   | `server/src/auth/gate.ts`, `server/test/auth-gate.test.ts` | 348 scanned, 345 HTTP, 225 gated, 120 exempt / the same (overlaps B's door in place of the head read) | 349 scanned, 346 HTTP, 226 gated, 120 exempt: `ROUTES.length`, the scanner-meta comment, the property loop, the third probe and the docstring; both doors' comments kept, main's first |
   | `server/test/box-token-census.test.ts` | this branch's head read in the Overlord doors list / overlaps B's door in the ledger operator doors list | merged without conflict, both kept; the census, green on the merged tree (93 cases), checks each list against its routes file in both directions |
   | The migration and its pins | 140 | unchanged: overlaps B adds no migration |
+- **The fourth landing merge (the coordinator's GO after #3759 landed, call 2250, the wording call 2231).** One merge of `main`
+  at `4c60f2874f`, which carries act rows A's third part (#3759). One file conflicted, `server/test/overlord-act-writers.test.ts`:
+  #3759 rewrote the pin whole into the census of Task A6. Its census is kept as written, with no assertion changed; this run's
+  sentence moved into it: the header's "no production caller" bullet and the case name now say the first caller waits for act
+  journal B, and so does `overlordActsStore.ts`'s header comment. Both files' holder had released at #3759's merge, and this run
+  claimed them first. #3759 adds no route and no migration: the gate's census still reads 349 / 346 / 226 / 120, the box-token
+  census is green, and the migration stays at 140.
+- **The fifth landing merge (main moved to `b7380fcb70`, #3765, before the fourth was pushed).** A second merge commit on top
+  of the fourth, so this round ends at `b7380fcb70`. Two files conflicted, `server/src/laneSchedule.ts` and
+  `server/test/lane-schedule.test.ts`, only on the lane rows: #3765 added the done-test lane and this branch the act journal's
+  head-signing lane. Both sides are kept, as a diff the files' holder read and said yes to under its claim: the union names
+  `doneTests` then `actHeadSign`, and the monotonic case reads 69 of 69, the count read from the merged file (69 rows on the
+  monotonic clock, none on the wall clock). #3765 adds no route and no migration: the gate's census still reads
+  349 / 346 / 226 / 120, and the migration stays at 140.
 
 ## 4. Departures, by slug
 
@@ -357,8 +371,9 @@ gives what that leg showed.
    alone: it spends a restore generation and the stricter restore, sets the guard coherent, and leaves the act file as it was, so
    the next act append fences again. The act file's adoption is B's (`adoptHeadInTx`, Task B3). So no act writer, neither
    `writeActInTx` nor `settleActInTx` (act rows A's store), may get a production caller before act journal B's adoption is on
-   `main`. Today neither has one (limit 2), so the loop is latent; `overlord-act-writers.test.ts` reds on a production reference
-   to either, and its header says the census that replaces it must carry "the first caller waits for act journal B".
+   `main`. Today neither has one (limit 2), so the loop is latent. `overlord-act-writers.test.ts`, act rows A's census since #3759,
+   reds on a production caller of either; its header, its "no production caller" case and the store's header comment say the
+   first caller waits for act journal B.
 8. **A direct call of the journal's append bypasses the store.** `OverlordActJournal.appendInTx` has one caller, the act store
    (`overlordActsStore.ts`), which asks its door's allow first. A new `server/src` file calling the journal's `appendInTx`
    directly would pass the writers test above (it names the two writers, not the append) and skip that allow. Nothing does so
