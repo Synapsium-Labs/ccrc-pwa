@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { FLEET_ROLES, type FleetRole } from '../../../shared/fleetRoles.js';
 import {
-  KIT_CCRC_PACKAGE, type CensusHome, type CensusPart, type DriftRow, type DriftUnmeasured, type KitDecision,
+  KIT_CCRC_PACKAGE, type CensusHome, type CensusLine, type CensusPart, type DriftRow, type DriftUnmeasured, type KitDecision,
 } from '../../../shared/kit.js';
 import { LAUNCH_HOOK_COMMAND } from '../continuity/launchProfile.js';
 import { userSourceLoads } from './decideKit.js';
@@ -28,6 +28,13 @@ export interface DriftSession {
 
 /** Every part of a home the row reports on when the user source loads: the plugin parts, and the lists it names as the home's own. */
 const DRIFT_HOME_PARTS: readonly CensusPart[] = [...HOME_PLUGIN_PARTS, 'skills', 'agents', 'userConfig'];
+
+/** How many homes of one census the drift can measure and how many it cannot, by the drift's own test (`DRIFT_HOME_PARTS`: the
+ *  parts a row reports on), not the seed's: the two read different parts, so the two counts can differ for one census. */
+export function driftHomesOf(census: CensusLine): { homesRead: number; homesUnread: number } {
+  const homesRead = census.homes.filter((h) => homePartsMeasured(h, DRIFT_HOME_PARTS)).length;
+  return { homesRead, homesUnread: census.homes.length - homesRead };
+}
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const sorted = (xs: Iterable<string>): string[] => [...new Set(xs)].sort(compare);

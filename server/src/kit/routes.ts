@@ -40,10 +40,10 @@ import type { FleetState } from '../fleetstate.js';
 import { refuseRoute } from '../refuse.js';
 import { rowStanding } from '../sessionReading.js';
 import { decideKit, layerRefusalOf, layerWidens, seededOf, type KitStoreView } from './decideKit.js';
-import { driftOf, type DriftSession } from './driftOf.js';
+import { driftHomesOf, driftOf, type DriftSession } from './driftOf.js';
 import { readHomeCensus } from './homeCensus.js';
 import { applySeed, kitEvents, kitStoreView, setLayer, setSourceTrust, type KitRead } from './kitStore.js';
-import { seedHomesOf, seedOf } from './seedOf.js';
+import { seedOf } from './seedOf.js';
 
 /** How many of the newest events `GET /api/kit` answers. */
 export const KIT_EVENTS_SHOWN = 50;
@@ -133,8 +133,8 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
         flowPackages: [], store: view,
       }), seeded);
     });
-    const homes = seedHomesOf(line);
-    return { ok: true, rows, census: { homesRead: homes.read.length, homesUnread: homes.homesUnread.length }, rolesAt: lane?.at ?? null };
+    // The drift's own count of its homes (the parts a row reports on), not the seed's.
+    return { ok: true, rows, census: driftHomesOf(line), rolesAt: lane?.at ?? null };
   });
 
   app.get('/api/kit/seed', async (_req, reply) => {

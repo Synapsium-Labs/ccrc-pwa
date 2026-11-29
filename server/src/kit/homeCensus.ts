@@ -8,7 +8,7 @@
 //   and lacking the `kit-homes-v1` cap word (`KIT_HOMES_CAP`) is `ccd-too-old`. Two conditions, two answers: unmeasured is never "too old".
 // - IT NEVER NARROWS a distinction it received. A non-zero exit, a ccd that did not run, empty output, output that is not
 //   JSON and a line that fails the shape check are each their own `unreadable` detail; a home whose own `state` is
-//   `unreadable` is the verb's answer and passes through untouched, needing only its account, state and detail.
+//   `unreadable` is the verb's answer and passes through untouched, but it carries the full `CensusHome` shape like any other.
 // - THE SHAPE CHECK IS STRICT, FIELD BY FIELD, and a failing home makes the whole line `unreadable`: a half-parsed census
 //   would fold a broken home into a smaller fleet. The detail names the account (or the home's position) and the field.
 //   An unknown extra field is tolerated and kept (additive wire); a missing or wrongly typed known field is not.
@@ -50,8 +50,8 @@ const badHook = (h: unknown): boolean => !isRec(h) || !isStr(h.event) || !isStr(
 function badHomeField(h: Rec): string | null {
   if (h.state !== 'read' && h.state !== 'unreadable') return 'state';
   if (h.detail !== null && !isStr(h.detail)) return 'detail';
-  // The verb's own answer for a home it could not read: nothing more is required of it.
-  if (h.state === 'unreadable') return null;
+  // No exemption for a home the verb itself marked unreadable: `_kit_home_unread` prints the full `CensusHome` shape (every part
+  // `unreadable`, every list empty), so the type a caller reads is the type that was checked, with no cast over absent fields.
   if (!isRec(h.parts)) return 'parts';
   for (const part of CENSUS_PARTS) {
     if (!PART_STATES.includes(h.parts[part] as string)) return `parts.${part}`;

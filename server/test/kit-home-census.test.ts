@@ -180,10 +180,22 @@ describe('readHomeCensus: the shape check is strict and names the account and fi
 });
 
 describe('readHomeCensus: what passes through untouched', () => {
-  it('a home the verb itself called unreadable passes as is, needing only account, state and detail', async () => {
+  it('a home the verb itself called unreadable passes as is, carrying the full CensusHome shape', async () => {
+    const full = { ...unreadableHome(), parts: Object.fromEntries(CENSUS_PARTS.map((p) => [p, 'unreadable'])) };
+    const r = await readHomeCensus(lineRunner(lineOf([goodHome(), full])), CAPS);
+    expect(r).toEqual({ kind: 'read', line: lineOf([goodHome(), full]) as unknown as CensusLine });
+  });
+  it('a bare unreadable home (account, state and detail only) is a bad line naming its first missing field, never a cast', async () => {
     const bare = { account: 'acct-b', state: 'unreadable', detail: 'home-missing' };
     const r = await readHomeCensus(lineRunner(lineOf([goodHome(), bare])), CAPS);
-    expect(r).toEqual({ kind: 'read', line: lineOf([goodHome(), bare]) as unknown as CensusLine });
+    expect(r).toEqual({ kind: 'unreadable', detail: expect.stringContaining('acct-b field parts') });
+  });
+  it('every home field of an unreadable home is required too', async () => {
+    for (const f of ['parts', 'enabledPlugins', 'installedPlugins', 'marketplaces', 'skills', 'agents', 'mcpServers', 'hooks']) {
+      const h = unreadableHome() as unknown as Record<string, unknown>;
+      delete h[f];
+      expect((await readHomeCensus(lineRunner(lineOf([h])), CAPS)).kind, f).toBe('unreadable');
+    }
   });
   it('an unreadable home with a non-string detail is still a bad line', async () => {
     const r = await readHomeCensus(lineRunner(lineOf([{ account: 'acct-b', state: 'unreadable', detail: 9 }])), CAPS);

@@ -395,6 +395,21 @@ describe('GET /api/kit/drift', () => {
     expect((await json(r, 'GET', '/api/kit/drift')).body['rows'].map((x: { sessionId: string }) => x.sessionId)).toEqual(['acct-a-project-a']);
   });
 
+  it('the census counts use the drift\'s own measured-home test, which reads parts the seed does not (and the reverse)', async () => {
+    const homes = [
+      homeOf('acct-a', { parts: { ...READ, skills: 'unreadable' } }),   // the drift cannot measure it (skills); the seed can
+      homeOf('acct-e', { parts: { ...READ, agents: 'unreadable' } }),   // likewise (agents)
+      homeOf('acct-b'),
+      { ...homeOf('acct-c'), state: 'unreadable' as const, detail: 'home-missing' },
+      homeOf('acct-d', { parts: { ...READ, marketplaces: 'unreadable' } }),   // the seed cannot measure it; the drift can
+    ];
+    const r = await rig({ seeded: true, line: { v: 1, verb: 'kit-homes', ok: true, homes } });
+    expect((await json(r, 'GET', '/api/kit/drift')).body['census']).toEqual({ homesRead: 2, homesUnread: 3 });
+    // the seed's own count of the same line differs: a, b and e read; c and d not
+    const fresh = await rig({ line: { v: 1, verb: 'kit-homes', ok: true, homes } });
+    expect((await json(fresh, 'GET', '/api/kit/seed')).body['expect']).toEqual({ homesRead: 3, homesUnread: 2 });
+  });
+
   it('a role the lane did not decide, or no pass at all, is unmeasured: the role is never guessed', async () => {
     const r = await rig({ seeded: true });
     r.fleet.sessions = [session('acct-a-project-a', 'acct-a', 'project-a'), session('acct-b-project-a', 'acct-b', 'project-a')];
