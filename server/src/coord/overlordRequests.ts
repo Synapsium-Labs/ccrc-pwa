@@ -13,6 +13,22 @@ import {
   reasonsOfMove, requestMoveEntersNeedsYou, requestTransition,
   type RequestActor, type RequestCitationDetail, type RequestColumn, type RequestMove, type RequestMoveReason, type RequestState,
 } from '../../../shared/overlordRequests.js';
+import { normalizeClaimPath } from './claims.js';
+
+// ------------------------------------------------------------------------------------------------------- an expected path
+
+/** A glob's openers: a star, a question mark, an opening bracket. */
+const EXPECTED_PATH_GLOB = /[*?[]/u;
+
+/** The one reader of a request's expected path (RQ3: "never a glob"; review 4235 F1): the claim path's normal form
+ *  (`claims.ts#normalizeClaimPath`) holding no star, question mark or opening bracket, or null. Null is one refusal, which each
+ *  caller answers with its own closed word (`bad-path`): a glob would walk past the goal-conflict row, whose overlap is a
+ *  plain-text prefix test. Callers: the relay's body parser (`relayBody.ts`), and the request record's open door when it lands. */
+export function readExpectedPath(raw: string): string | null {
+  const path = normalizeClaimPath(raw);
+  if (path === null || EXPECTED_PATH_GLOB.test(path)) return null;
+  return path;
+}
 
 // ------------------------------------------------------------------------------------------------------------------ the move
 

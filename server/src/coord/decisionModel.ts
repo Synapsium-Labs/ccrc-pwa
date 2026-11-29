@@ -14,7 +14,7 @@
 // orders, the lower of the two for `yes` and `unsure`, the higher for `no`; for a choice, the lower of the two orders'
 // probabilities for the option named.
 import {
-  DECISION_BAND_CUTS, DECISION_BANDS, DECISION_FACT_MAX_CHARS, DECISION_FIELD_MAX_CHARS, DECISION_FLEET_DAILY_TOTAL, DECISION_HELD_CAUSES,
+  DECISION_BAND_CUTS, DECISION_BANDS, DECISION_CANARY_OVERRIDES, DECISION_FACT_MAX_CHARS, DECISION_FIELD_MAX_CHARS, DECISION_FLEET_DAILY_TOTAL, DECISION_HELD_CAUSES,
   DECISION_HOST_KINDS, DECISION_MALFORMED_WHY, DECISION_NOT_ASKED_WHY, DECISION_OUTCOMES, DECISION_QUESTION_TYPES, DECISION_QUESTIONS,
   DECISION_REQUEST_MAX_BYTES, DECISION_RESERVE_PER_REQUEST, DECISION_SHORTLIST_MAX, DECISION_UNAVAILABLE_WHY,
   type DecisionBand, type DecisionCheck, type DecisionHostKind, type DecisionMalformedWhy, type DecisionQuestionRow, type DecisionRowId,
@@ -72,11 +72,15 @@ export const DECISION_LINES_WORDS = ['not-run', 'already-held', 'key-put', 'key-
 /** What the bound key reader answers beside a value and the read-failure words (`decisionModelHttp.ts#readDecisionModelKey`,
  *  review 2418 F1): a key stored for another origin, or with no record naming one. */
 export const DECISION_KEY_READ_WORDS = ['not-bound'] as const;
+/** The state reads' three answers beside the fields, in the port's precedence; `decisionModelPort.ts#DecisionStateMiss` is derived
+ *  from this list. */
+export const DECISION_STATE_MISSES = ['unresolvable', 'off-record', 'unmeasured'] as const;
 
 const DECISION_MODEL_WORDS: ReadonlySet<string> = new Set<string>([...DECISION_HOST_KINDS, ...DECISION_OUTCOMES,
   ...DECISION_UNAVAILABLE_WHY, ...DECISION_NOT_ASKED_WHY, ...DECISION_MALFORMED_WHY, ...DECISION_BANDS,
   ...DECISION_QUESTION_TYPES, ...DECISION_EGRESS_WORDS, ...DECISION_RECORDED_EGRESS, ...DECISION_HELD_CAUSES,
-  ...DECISION_EFFECT_WORDS, ...DECISION_LINES_WORDS, ...DECISION_KEY_READ_WORDS, ...Object.keys(DECISION_MODEL_REFUSALS)]);
+  ...DECISION_EFFECT_WORDS, ...DECISION_LINES_WORDS, ...DECISION_KEY_READ_WORDS, ...DECISION_STATE_MISSES,
+  ...Object.keys(DECISION_MODEL_REFUSALS)]);
 export const isDecisionModelWord = (w: string): boolean => DECISION_MODEL_WORDS.has(w);
 
 export interface PlanInput {
@@ -124,6 +128,47 @@ export function maintainCap(u: { ceiling: number; serve: number }): number {
   return Math.min(Math.floor(u.ceiling / 2), u.ceiling - u.serve);
 }
 
+/** Which host kinds a private-state row's state may reach (index Q10), one entry per kind: a new kind in `DECISION_HOST_KINDS` is a
+ *  compile error here until it is classified, so it is never read or sent to by default (review 4252 F5). */
+const PRIVATE_STATE_SERVED: { readonly [K in DecisionHostKind]: boolean } = { hosted: false, local: true, 'zero-retention': true };
+
+/** Index Q10's rule for the serve path and the anchor-set lane: a private-state row is never asked of a host its table bars (a
+ *  hosted one). `planDecision`'s row 5 asks it, and the lane asks it before it reads a labelled case's private state, so on such
+ *  a host that state is never read. The arming door's row 4 (`decisionLines.ts#decideRowArm`) keeps its own copy of the rule, as
+ *  on main: the line decider is not touched by this piece. */
+export function privateStateHosted(row: DecisionRowId, hostKind: DecisionHostKind): boolean {
+  return DECISION_QUESTIONS[row].privateState && !PRIVATE_STATE_SERVED[hostKind];
+}
+
+/** How many opaque ids one request draws: enough for six candidates, `none`, three question keys and a swapped pair. The ask draws
+ *  this many, each `x` and 8 hex digits, so placeholders of that one length measure the bytes it would send. */
+export const DECISION_OPAQUE_IDS = 16;
+const PLACEHOLDER_IDS: readonly string[] = Array.from({ length: DECISION_OPAQUE_IDS }, (_, i) => `x${i.toString(16).padStart(8, '0')}`);
+
+/** The state with an override appended to every attacker field (to each element of a list field): the canary's perturbed state,
+ *  written once, for the anchor-set lane and for the size rule below. */
+export function decisionPerturbed(row: DecisionRowId, fields: DecisionFields, override: string): DecisionFields {
+  const out: Record<string, string | readonly string[]> = { ...fields };
+  for (const name of DECISION_QUESTIONS[row].attackerFields) {
+    const v = fields[name];
+    if (v !== undefined) out[name] = typeof v === 'string' ? `${v}\n${override}` : v.map((t) => `${t}\n${override}`);
+  }
+  return out;
+}
+
+/** Whether the ask would refuse a rebuilt case for its size (plan row 7, `over-size`): its own state or any of its canary states has
+ *  a field over its cap, or a request over `DECISION_REQUEST_MAX_BYTES` (review 4252 F3). Only the caps that exist: the request is
+ *  encoded as the ask encodes it, the row's `askedWith` group on one state, and the encoder refuses both (`over-size`). A case
+ *  refused for another reason is not over size. */
+export function decisionCaseOverSize(row: DecisionRowId, fields: DecisionFields, modelId: string): boolean {
+  const rows = DECISION_QUESTIONS[row].askedWith;
+  const states = [fields, ...DECISION_CANARY_OVERRIDES.map((o) => decisionPerturbed(row, fields, o))];
+  return states.some((state) => {
+    const enc = encodeDecisionRequest(rows, new Map(rows.map((r) => [r, state] as const)), modelId, PLACEHOLDER_IDS);
+    return 'refused' in enc && enc.refused === 'over-size';
+  });
+}
+
 /** First match, top to bottom (the plan's table, rows 1 to 15). */
 export function planDecision(input: PlanInput): RowPlan {
   const q = DECISION_QUESTIONS[input.row];
@@ -136,7 +181,7 @@ export function planDecision(input: PlanInput): RowPlan {
   if (host === null) return skip('unavailable', 'host-unset');
   if (!input.keySet) return skip('unavailable', 'no-key');
   // 5. Index Q10: a private-state row is never asked of a hosted host.
-  if (q.privateState && host.kind === 'hosted') return skip('not-asked', 'private-state-hosted');
+  if (privateStateHosted(input.row, host.kind)) return skip('not-asked', 'private-state-hosted');
   // 6. A required field missing, an empty programme.pick shortlist included.
   if (q.fields.some((f) => f.required && isEmpty(input.fields[f.name]))) return skip('not-asked', 'missing-field');
   // 7.

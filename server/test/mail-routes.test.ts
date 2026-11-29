@@ -91,6 +91,7 @@ import { isRequestKebab } from '../src/coord/overlordRequests.js';
 import { isRequestStoreKebab } from '../src/coord/overlordRequestStore.js';
 import { isActKebab } from '../src/coord/overlordActs.js';
 import { isShortlistKebab } from '../src/coord/requestShortlist.js';
+import { isRelayKebab } from '../src/coord/relay.js';
 import { isRequestMeasuresKebab } from '../src/coord/requestMeasures.js';
 import { isOverlapsKebab } from '../src/coord/overlaps.js';
 import { isDoneTestKebab } from '../src/coord/doneTests.js';
@@ -1447,6 +1448,11 @@ describe('the rejection table is total, in both directions', () => {
         // unmeasured or partial, the reads' kinds and the shortlist's basis as literals. Each rides the shortlist's answer, never
         // a `refused` or `reject.code`. Admitted through the module's guard, derived from its maps, never NOT_CODES.
         || isShortlistKebab(tok)
+        // THE RELAY (Overlord W2, relay A): `coord/relay.ts` and `coord/relayBody.ts` name the relay verdict's refusal words
+        // and details and the body parsers' refusal words as literals. A word rides the verdict or a parser's `bad-request`
+        // detail, never a mail rejection or a run refusal. Admitted through `coord/relay.ts#isRelayKebab`, derived from that
+        // file's maps and `relayBody.ts`'s, never NOT_CODES.
+        || isRelayKebab(tok)
         // THE REQUEST MEASURES (Overlord W2, done tests B): `coord/requestMeasures.ts` names an empty sample (`'no-data'`) and why
         // "reopened" is unmeasured (`'no-reopen-link'`) as literals. Each rides a figure's `kind` or `why`, never a refusal;
         // admitted through the module's guard, derived from its map, never NOT_CODES.
