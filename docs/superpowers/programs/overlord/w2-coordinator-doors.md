@@ -271,3 +271,15 @@ Each mutant on a scratch copy of the tree, against its door suite. Every one is 
 - **The ack's ownership read before the read-back** (N8, slug `readback-asks-only-for-an-owned-request`): the ack door reads the
   request's owner once outside its transaction to ask the read-back only for a request the caller owns, and the transaction
   holds the caller to its owner again (a TOCTOU re-check, not a second rule).
+
+## 4. The landing merge (the coordinator's GO, after #3700)
+
+- **One merge** of `main` at `64fdbe6e92` (#3700, the act journal, and done tests B before it): five keep-both conflicts. The gate's
+  count lines, re-derived and confirmed by the censuses on the merged tree: routes 349 to 353, the HTTP half 346 to 350, exempt-HTTP
+  120 to 124, gated 226 unchanged. The seven-day census: done tests B's request measures window is the twenty-third, the
+  first-news bound the twenty-fourth. The move callers: done tests B's lane row beside the doors' row and carve-out. The core
+  vocabulary: the act journal's three files beside `requestRoutes.ts`.
+- **Done tests B under the doors:** the move writer now runs its follow-on step after each move, so a block on a dependency that
+  has already ended is carried on by the server in the same transaction (a request that ended badly takes it to `needs-you` with
+  `dependency-ended`), as RD10 left to done tests. The owner-moves case for an ended dependency now asserts that. A door's answer
+  lists its own moves; the row it returns is read after the follow-on, so it shows the state the request reached.

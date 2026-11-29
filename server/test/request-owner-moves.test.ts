@@ -270,7 +270,11 @@ describe('blocked (RD10, RD11)', () => {
     expect(rowOf(rig, r2).state).toBe('failed');
     const onRequest = await call(rig, 'blocked', r1, BLOCK(`request:${r2}`));
     expect(onRequest.statusCode, onRequest.body).toBe(200);
-    expect(rowOf(rig, r1)).toMatchObject({ state: 'blocked', dependsOn: `request:${r2}` });
+    // The door's own move is the block; done tests B's follow-on step (DT11) then carries a request blocked on one that ended
+    // badly to needs-you in the same transaction, as RD10 leaves to it.
+    expect(answerOf(onRequest).moves!.map((m) => m.move)).toEqual(['block']);
+    expect(rowOf(rig, r1)).toMatchObject({ state: 'needs-you', dependsOn: `request:${r2}` });
+    expect(movesOfRequest(rig, r1).map((m) => [m.move, m.reason]).slice(-2)).toEqual([['block', null], ['needs-you', 'dependency-ended']]);
     const r4 = seedInProgress(rig);
     endProgramme(rig, 'prog-b');
     const onProgramme = await call(rig, 'blocked', r4, BLOCK('programme:prog-b'));
