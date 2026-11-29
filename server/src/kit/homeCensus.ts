@@ -11,7 +11,8 @@
 //   `unreadable` is the verb's answer and passes through untouched, but it carries the full `CensusHome` shape like any other.
 // - THE SHAPE CHECK IS STRICT, FIELD BY FIELD, and a failing home makes the whole line `unreadable`: a half-parsed census
 //   would fold a broken home into a smaller fleet. The detail names the account (or the home's position) and the field.
-//   An unknown extra field is tolerated and kept (additive wire); a missing or wrongly typed known field is not.
+//   An unknown extra field is tolerated and kept (additive wire); a missing or wrongly typed known field is not, with ONE
+//   exception: `ccrcSkills` is optional (absent from an older ccd, read as none), and present it must be a string list.
 // - It never throws: a runner that throws or rejects is `unreadable` with its message.
 import { CCD_ARGV, ccdCan } from '../ccdargv.js';
 import type { RunCcd } from '../coord/ports.js';
@@ -61,6 +62,8 @@ function badHomeField(h: Rec): string | null {
   if (!Array.isArray(h.marketplaces) || h.marketplaces.some(badMarketplace)) return 'marketplaces';
   for (const f of ['skills', 'agents', 'mcpServers'] as const) if (!isStrList(h[f])) return f;
   if (!Array.isArray(h.hooks) || h.hooks.some(badHook)) return 'hooks';
+  // Optional (an older ccd omits it, and absent stays absent: the drift reads it as none); present, it is a string list.
+  if ('ccrcSkills' in h && !isStrList(h.ccrcSkills)) return 'ccrcSkills';
   return null;
 }
 

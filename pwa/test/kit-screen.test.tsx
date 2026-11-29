@@ -359,6 +359,88 @@ describe('a second act before the re-read lands is not offered', () => {
     expect(within(layerRow('role:worker')).getByRole('button', { name: /^Remove pkg-a@market-a/ }), 'Remove is offered again').toBeEnabled();
   });
 
+  // N2: a row is freed by an APPLIED store read, never by its own read's call returning when a newer read dropped its answer.
+  it('a write on one row, then a write on another before the first re-read lands: no row is offered again until the newest read is drawn', async () => {
+    await open();
+    const writeA = deferred<{ ok: true; widened: false }>();
+    layerSpy.mockImplementationOnce(() => writeA.promise).mockResolvedValueOnce({ ok: true, widened: false });
+    const read1 = deferred<KitRead<KitStoreAnswer>>();
+    const read2 = deferred<KitRead<KitStoreAnswer>>();
+    kitSpy.mockImplementationOnce(() => read1.promise).mockImplementationOnce(() => read2.promise);
+    // Write A (the worker row) is sent and left pending; write B (the project row) lands first and starts the first store read.
+    fireEvent.click(within(layerRow('role:worker')).getByRole('button', { name: /^Remove pkg-b@market-a/ }));
+    await settle();
+    fireEvent.click(within(layerRow('project:project-a')).getByRole('button', { name: /^Remove pkg-a@market-a/ }));
+    await settle();
+    expect(layerSpy).toHaveBeenCalledTimes(2);
+    expect(kitSpy).toHaveBeenCalledTimes(2); // the open read, then B's
+    await act(async () => { writeA.land({ ok: true, widened: false }); });
+    await settle();
+    expect(kitSpy).toHaveBeenCalledTimes(3); // A's, the newest
+    // The first re-read answers, and its answer is dropped for the newer one: the project row must stay held.
+    await act(async () => { read1.land(view(storeOf())); });
+    await settle();
+    const projectRemove = within(layerRow('project:project-a')).queryByRole('button', { name: /^Remove pkg-a@market-a/ });
+    expect(projectRemove === null || (projectRemove as HTMLButtonElement).disabled, 'the project row is held while the newest read is in flight').toBe(true);
+    for (const b of within(layerRow('role:worker')).getAllByRole('button')) expect(b, 'the worker row is held too').toBeDisabled();
+    await act(async () => { read2.land(view(storeOf({ layers: [{ scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }, { scope: 'project', key: 'project-a', packages: [] }] }))); });
+    await settle();
+    expect(within(layerRow('role:worker')).getByRole('button', { name: /^Remove pkg-a@market-a/ })).toBeEnabled();
+  });
+
+  // A1: the hold is RELEASED, not only taken.
+  it('Apply is offered again after a refused apply once the re-reads land', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview() });
+    applySpy.mockRejectedValueOnce(refused(409, 'census-changed'));
+    fireEvent.click(within(part('seed')!).getByRole('button', { name: 'Apply the seed' }));
+    await settle();
+    expect(applySpy).toHaveBeenCalledTimes(1);
+    expect(within(part('seed')!).getByRole('button', { name: /Apply/ })).toBeEnabled();
+  });
+
+  it('a source toggle is offered again once the re-read lands', async () => {
+    await open();
+    const rereadStore = deferred<KitRead<KitStoreAnswer>>();
+    kitSpy.mockImplementation(() => rereadStore.promise);
+    const toggle = within(document.querySelector<HTMLElement>('[data-kit-source="market-b"]')!).getByRole('button', { name: 'Trust market-b' });
+    fireEvent.click(toggle);
+    await settle();
+    expect(toggle).toBeDisabled();
+    await act(async () => { rereadStore.land(view(storeOf())); });
+    await settle();
+    expect(within(document.querySelector<HTMLElement>('[data-kit-source="market-b"]')!).getByRole('button', { name: /^(Trust|Stop trusting) market-b/ })).toBeEnabled();
+  });
+
+  // A2: a row settles on the store read; the drift census runs unawaited.
+  it('a saved row is offered again when the store read lands, though the drift read is still in flight', async () => {
+    await open();
+    const rereadStore = deferred<KitRead<KitStoreAnswer>>();
+    const rereadDrift = deferred<KitRead<KitDriftAnswer>>();
+    kitSpy.mockImplementation(() => rereadStore.promise);
+    driftSpy.mockImplementation(() => rereadDrift.promise);
+    fireEvent.click(within(layerRow('role:worker')).getByRole('button', { name: /^Remove pkg-b@market-a/ }));
+    await settle();
+    await act(async () => { rereadStore.land(view(storeOf())); });
+    await settle();
+    expect(within(layerRow('role:worker')).getByRole('combobox')).toBeEnabled();
+    await act(async () => { rereadDrift.land(view(driftOf())); });
+  });
+
+  // A3: Apply's label follows the hold.
+  it('Apply reads Applying while it is held, not a disabled "Apply the seed"', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview() });
+    const rereadStore = deferred<KitRead<KitStoreAnswer>>();
+    const rereadSeed = deferred<KitRead<KitSeedAnswer>>();
+    kitSpy.mockImplementation(() => rereadStore.promise);
+    seedSpy.mockImplementation(() => rereadSeed.promise);
+    fireEvent.click(within(part('seed')!).getByRole('button', { name: 'Apply the seed' }));
+    await settle();
+    const apply = within(part('seed')!).getByRole('button', { name: /Appl/ });
+    expect(apply).toBeDisabled();
+    expect(apply.textContent).toBe('Applying…');
+    await act(async () => { rereadStore.land(view(storeOf())); rereadSeed.land(view(SEEDED)); });
+  });
+
   it('a source toggle is held until the store is read again', async () => {
     await open();
     const rereadStore = deferred<KitRead<KitStoreAnswer>>();
@@ -415,7 +497,20 @@ describe('the console\'s smaller readings', () => {
   it('M3: a role row whose layer is held says the held sentence, not "apply the seed first"', async () => {
     await open({ store: storeOf({ seeded: false }), seed: preview(['worker']) });
     expect(layerRow('role:worker').querySelector('[data-kit-roles-from-seed]')!.textContent).toContain('already stored');
-    expect(layerRow('role:reviewer').querySelector('[data-kit-roles-from-seed]')!.textContent).toContain('Apply the seed first');
+    const other = layerRow('role:reviewer').querySelector('[data-kit-roles-from-seed]')!.textContent!;
+    expect(other, 'A4: Apply is disabled for the whole store, so every role row says so, naming the held role').toContain('stored for worker');
+    expect(other).not.toContain('Apply the seed first');
+    expect(other).not.toContain('A layer for this role');
+  });
+
+  it('A4: while the seed read is refused, the stored role layers hold, and every role row says the held sentence', async () => {
+    kitSpy.mockResolvedValue(view(storeOf({ seeded: false })));
+    driftSpy.mockResolvedValue(view(driftOf()));
+    seedSpy.mockResolvedValue(refusedRead('ccd-too-old'));
+    render(<KitScreen stepUpDeps={{ client: client() }} />);
+    await settle();
+    expect(layerRow('role:worker').querySelector('[data-kit-roles-from-seed]')!.textContent).toContain('A layer for this role is already stored');
+    expect(layerRow('role:reviewer').querySelector('[data-kit-roles-from-seed]')!.textContent).toContain('stored for worker');
   });
 
   it('M4: a failed store read is said in the Packages part too, not drawn as empty', async () => {

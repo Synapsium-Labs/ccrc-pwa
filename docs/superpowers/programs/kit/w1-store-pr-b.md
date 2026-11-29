@@ -11,8 +11,9 @@ B3) · Spec: `docs/superpowers/specs/2026-11-27-kit-design.md` §4, §7, §8 wav
     `kit_sources` or any answer. After review 4391 (F1, F2) the rule fails closed: a location is kept only as a URL
     whose scheme is `https`, `http`, `ssh`, `git`, `git+https` or `git+ssh` (userinfo, query and fragment removed), an
     SCP source written with a user (the user removed), or a bare `owner/repo` from a bare string source or a `repo`
-    field. A `path` field's value is blank whatever the kind, a scheme URL with no host is blank, and so is everything
-    else. Each arm has its own canary.
+    field. A `path` field's value is blank whatever the kind; a scheme URL needs a real host, a run that starts with a
+    letter or a digit and holds no `/`, `:` or `@`, before an optional `:port` (review 4393 N1); everything else is
+    blank. Each arm has its own canary.
   - C2: the seed leaves a package whose marketplace no read home lists, or whose key has no `@`, out of every seeded role
     layer. The store still holds it, and the preview lists it in `leftOut` with the reason `untrusted-source`. A worker's
     drift row after the seed is not refused for it.
@@ -41,18 +42,22 @@ B3) · Spec: `docs/superpowers/specs/2026-11-27-kit-design.md` §4, §7, §8 wav
   Apply carrying the preview's expectation; a seeded store says so). Every wire and refusal word maps through
   `kitWords.ts` (L1), which also decides what to mark untrusted, what the picker offers, a drift row's label and
   home-only lines, whether the Seed part shows and what a held role row says. A refused or unreadable read says which
-  part failed, in words. A layer write, Apply and a source's Trust toggle hold their controls until the re-read after
-  them lands. The screen reads on open and on
-  Read again (held while a read is in flight); it never polls, since each drift or preview read runs one census on the
-  fleet box.
+  part failed, in words. Every write row, Apply and every Trust toggle are held while any store read is in flight, so a
+  superseded read never frees a row early (review 4393 N2); the drift read after a write runs unawaited. The screen
+  reads on open and on Read again (held while a read is in flight); it never polls, since each drift or preview read
+  runs one census on the fleet box.
+- **ccrc's own skills leave the home-only list** (review 4393 N3, K12): the census reports per home `ccrcSkills`, the
+  skills named `ccrc-<x>` whose tree the install spine staged at `~/.cc-sessions/<x>-skill` (the doctor's own naming
+  rule; no second list of names), and `driftOf` leaves them out of `homeOnly`. An older ccd without the field reads them
+  as home-only, as before.
 - **The doors' answer shapes** the console reads (`SeedPlan`, `SeedExpectation` and the three read answers) are in
   `shared/kit.ts`; `seedOf.ts` re-exports the first two, so the PWA imports no server file.
 - **The browser check** (`pwa/browser/kit-screen.browser.test.ts`) at 390x844 and 1440x900: the screen loads from mocked
   reads, nothing scrolls sideways (the page and the Kit place itself), the drift rows are reachable, and the layer editor
   sends the expected bodies; at 390x844 it also draws an unseeded store's Seed part and a refused read.
 
-No launch changes, no home is written, no coord.db migration is added, and `ccd/ccd` grows by no net line (the census
-edits stay inside its existing jq lines), so this PR needs no growth waiver.
+No launch changes, no home is written, no coord.db migration is added, and `ccd/ccd` grows by a few net lines (the
+`ccrcSkills` helper of review 4393 N3), within the growth check's per-PR limit, so this PR needs no growth waiver.
 
 ## Departures from the plan
 
@@ -71,6 +76,9 @@ edits stay inside its existing jq lines), so this PR needs no growth waiver.
   seeded: no door removes a layer. No box has seeded, so none is known to hold one.
 - A bare string source or a `repo` field holding a one-slash relative path (`dir/file`) cannot be told from
   `owner/repo` and is kept; the same text in a `path` field or a `git` url is blanked.
+- An SCP source written with a user keeps its remote path, so `u@localhost:/home/x` reads `localhost:/home/x`; and a
+  scheme URL whose password holds a raw `/` keeps the text before it, since neither git nor the WHATWG URL parser reads
+  text after the first `/` as userinfo (review 4393 A7).
 - Two devices writing the same layer at once: the door replaces the whole list (as PR A built it), so the later write
   wins. The Kit place holds its own controls until its re-read lands, which covers one device only.
 
@@ -84,6 +92,10 @@ edits stay inside its existing jq lines), so this PR needs no growth waiver.
   `GET /api/kit` still answers `events`, which the shared answer type does not describe and the console does not read.
 - Display predicates still in the screen (`KitScreen.tsx`, L4) rather than `kitWords.ts`, each over a field of the
   wire: a role row is read-only while the store is unseeded (a restatement of the door's `seed-first` rule, so a change to
-  that rule changes in two places), a source with an empty name has no Trust control and draws the unnamed-source label,
-  and a missing preview counts as no held role layers. Moving them into `kitWords.ts` is a later cleanup.
+  that rule changes in two places), and a source with an empty name has no Trust control. Moving them into `kitWords.ts`
+  is a later cleanup. The held role layers have one owner, `roleLayersHeldOf` in `shared/kit.ts`, which the server's
+  seed preview and the console's stored-layer reading both call.
+- The staged-tree rule for ccrc's own skills also claims a home skill `ccrc-overlord` (its tree is staged too), and an
+  unsearchable `~/.cc-sessions` reads as "not ccrc's" for every skill: the conservative direction, so those skills show
+  as home-only.
 - Every role with no packages draws its own empty picker, which makes the page long on a phone.

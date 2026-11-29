@@ -161,6 +161,11 @@ describe('readHomeCensus: the shape check is strict and names the account and fi
     await unreadableWith(withBad((h) => { h.marketplaces = [{ name: 3, kind: 'git', location: 'x' }]; }), 'acct-a', 'marketplaces');
     await unreadableWith(withBad((h) => { h.marketplaces = [{ name: 'm', kind: 'git' }]; }), 'acct-a', 'marketplaces');
   });
+  it('ccrcSkills that is not a string list makes the whole line unreadable, naming the account and field', async () => {
+    for (const bad of ['ccrc-worker', ['ok', 3], null, {}]) {
+      await unreadableWith(withBad((h) => { h.ccrcSkills = bad; }), 'acct-a', 'ccrcSkills');
+    }
+  });
   it('a hook with a non-string event or fingerprint is unreadable', async () => {
     await unreadableWith(withBad((h) => { h.hooks = [{ event: 'Stop', fingerprint: 12 }]; }), 'acct-a', 'hooks');
     await unreadableWith(withBad((h) => { h.hooks = [{ event: null, fingerprint: 'ab' }]; }), 'acct-a', 'hooks');
@@ -208,6 +213,14 @@ describe('readHomeCensus: what passes through untouched', () => {
     (h.hooks as Record<string, unknown>[])[0]!.extra = 'x';
     const line = lineOf([h], { newTop: 1 });
     expect(await readHomeCensus(lineRunner(line), CAPS)).toEqual({ kind: 'read', line: line as unknown as CensusLine });
+  });
+  it('ccrcSkills: present as a string list it passes through; absent (an older ccd) is read and stays absent', async () => {
+    const withIt = withBad((h) => { h.ccrcSkills = ['ccrc-worker']; });
+    expect(await readHomeCensus(lineRunner(withIt), CAPS)).toEqual({ kind: 'read', line: withIt as unknown as CensusLine });
+    const without = lineOf([goodHome()]);
+    const r = await readHomeCensus(lineRunner(without), CAPS);
+    expect(r.kind).toBe('read');
+    if (r.kind === 'read') expect(r.line.homes[0]!.ccrcSkills).toBeUndefined();
   });
   it('an empty home list is a read census of no homes, not unreadable', async () => {
     expect(await readHomeCensus(lineRunner(lineOf([])), CAPS)).toEqual({ kind: 'read', line: lineOf([]) as unknown as CensusLine });

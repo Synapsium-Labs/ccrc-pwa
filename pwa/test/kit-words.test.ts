@@ -9,7 +9,7 @@ import {
   DOOR_REFUSAL_WORDS, DRIFT_STATE_LABEL, DRIFT_UNMEASURED_WORDS, KIT_WORDS as W, SOURCE_KIND_LABEL, addChoicesOf, driftAnswerOf, driftLabelOf, driftRoleWords, driftSummary,
   hookWarningOf, homeOnlyLinesOf, kitAnswerOf, KIT_PART_NAMES, kitReadWords, kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, readKitDrift,
   readKitSeed, readKitStore, doorWordText, roleRowWords, seedAnswerOf, seedEmptyMajorityWords, seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows,
-  trustNoticeOf, unmeasuredWords,
+  trustNoticeOf, unmeasuredWords, heldRolesOf, sourceNameWords,
 } from '../src/kit/kitWords';
 
 const row = (over: Partial<DriftRow> = {}): DriftRow => ({
@@ -280,8 +280,31 @@ describe('the answers are read whole or not at all', () => {
   it('a role row says the held sentence when its role is held, and the seed-first one otherwise', () => {
     expect(roleRowWords('worker', ['worker'])).toContain('already stored');
     expect(roleRowWords('worker', ['worker'])).not.toContain('Apply the seed first');
-    expect(roleRowWords('worker', ['reviewer'])).toBe(W.rolesFromSeed);
     expect(roleRowWords('worker', [])).toBe(W.rolesFromSeed);
+  });
+
+  // A4: with any role layer held Apply is disabled for the whole store, so every role row says the held sentence.
+  it('with any role held, every role row says the held store\'s sentence', () => {
+    expect(roleRowWords('reviewer', ['reviewer'])).toBe(W.roleHeld);
+    const other = roleRowWords('worker', ['reviewer', 'plain']);
+    expect(other).toContain('stored for reviewer, plain');
+    expect(other).not.toContain('Apply the seed first');
+    expect(other).not.toBe(W.roleHeld);
+    expect(other).not.toContain('A layer for this role');
+  });
+
+  it('the held set is the preview\'s when it is in hand, else the stored role layers while unseeded, else none', () => {
+    const layers: KitLayer[] = [{ scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }, { scope: 'project', key: 'project-a', packages: [] }];
+    expect(heldRolesOf(['reviewer'], layers, false)).toEqual(['reviewer']);
+    expect(heldRolesOf([], layers, false), 'a preview that holds nothing wins over the stored layers').toEqual([]);
+    expect(heldRolesOf(null, layers, false)).toEqual(['worker']);
+    expect(heldRolesOf(null, layers, true)).toEqual([]);
+  });
+
+  // A6: the unnamed-source predicate lives here.
+  it('a source with no name says so, and a named one is its name', () => {
+    expect(sourceNameWords('')).toBe(W.unnamedSource);
+    expect(sourceNameWords('market-a')).toBe('market-a');
   });
 
   // M9: whether the Seed part shows is decided here, from the two reads.

@@ -198,7 +198,7 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', 
     ok: true, seeded: false, roleLayersHeld: held,
     expect: { homesRead: 3, homesUnread: 2, digest: 'ab'.repeat(32) },
     plan: {
-      homesRead: 3, homesUnread: ['acct-c', 'acct-d'], packages: [...PACKAGES, pkg(LEFT_OUT)], sources: [], roleLayers: [],
+      homesRead: 3, homesUnread: ['acct-c', 'acct-d'], packages: [...PACKAGES, pkg(LEFT_OUT), { ...pkg('pkg-q'), source: '' }], sources: [], roleLayers: [],
       majority: ['pkg-a@market-a', LONG], leftOut: [{ name: LEFT_OUT, reason: 'untrusted-source' }, { name: 'pkg-q', reason: 'untrusted-source' }],
     },
   });

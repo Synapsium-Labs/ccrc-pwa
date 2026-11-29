@@ -22,7 +22,8 @@ import { api } from '../lib/api';
 import { navigate } from '../lib/router';
 import { DoorLines, useCardDoor, type SectionCtx } from '../screens/settings/overlordCards';
 import {
-  SOURCE_KIND_LABEL, KIT_WORDS as W, addChoicesOf, driftLabelOf, driftRoleWords, driftSummary, homeOnlyLinesOf, hookWarningOf, kitReadWords,
+  SOURCE_KIND_LABEL, KIT_WORDS as W, addChoicesOf, driftLabelOf, driftRoleWords, driftSummary, heldRolesOf, homeOnlyLinesOf, hookWarningOf, kitReadWords,
+  sourceNameWords,
   kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, roleRowWords, seedAppliedWords, seedCountsLine, seedEmptyMajorityWords,
   seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows, sourceSavedWords, trustNoticeOf, unmeasuredWords, type KitRead, type LayerRow,
   KIT_PART_NAMES,
@@ -33,7 +34,6 @@ const NO_STEP_UP_DEPS: StepUpDeps = {};
 /** The screen acts first and shows the step on `step-up-required` (`useStepUp`'s rule): the server's gate is the authority. */
 const ASSUME_FRESH = Infinity;
 const refuse = (err: unknown): string => kitRefusalText(err);
-const NO_ROLES: readonly string[] = [];
 
 /** One of the three reads, kept as its `KitRead` (every answer read, a refusal and a 404 included, so the part can say which read
  *  failed and why). `null` is the read in flight. It is `useCardRead`'s idiom without its `T | null` parse: that reader would need a
@@ -121,9 +121,9 @@ function DriftItem({ row }: { readonly row: DriftRow }): ReactNode {
 
 /** The door refuses a role write before the seed (`seed-first`); the screen shows that row read-only and says why. A separate
  *  component from the editable row so the editable row's hooks never come and go with `seeded`. */
-function LayerItem({ ctx, row, store, sources, seeded, held, reread }: {
+function LayerItem({ ctx, row, store, sources, seeded, held, reading, reread }: {
   readonly ctx: SectionCtx; readonly row: LayerRow; readonly store: readonly KitPackage[]; readonly sources: readonly KitSource[]; readonly seeded: boolean;
-  readonly held: readonly string[]; readonly reread: (done: boolean) => Promise<void>;
+  readonly held: readonly string[]; readonly reading: boolean; readonly reread: (done: boolean) => Promise<void>;
 }): ReactNode {
   if (row.scope === 'role' && !seeded) {
     return (
@@ -135,7 +135,7 @@ function LayerItem({ ctx, row, store, sources, seeded, held, reread }: {
       </li>
     );
   }
-  return <EditableLayerItem ctx={ctx} row={row} store={store} sources={sources} reread={reread} />;
+  return <EditableLayerItem ctx={ctx} row={row} store={store} sources={sources} reading={reading} reread={reread} />;
 }
 
 /** F4: one warning per package of the layer whose source is not trusted, from `layerNoticesOf` (L1). */
@@ -145,16 +145,16 @@ function TrustNotices({ names, store, sources }: { readonly names: readonly stri
   ));
 }
 
-function EditableLayerItem({ ctx, row, store, sources, reread }: {
+function EditableLayerItem({ ctx, row, store, sources, reading, reread }: {
   readonly ctx: SectionCtx; readonly row: LayerRow; readonly store: readonly KitPackage[]; readonly sources: readonly KitSource[];
-  readonly reread: (done: boolean) => Promise<void>;
+  readonly reading: boolean; readonly reread: (done: boolean) => Promise<void>;
 }): ReactNode {
   const card = `layer:${row.scope}:${row.key}`;
   const door = useCardDoor(ctx, card, refuse);
   const hold = useSettling();
   const [pick, setPick] = useState('');
   const choices = addChoicesOf(store, row.packages, sources);
-  const off = door.busy || hold.settling || ctx.held(card);
+  const off = door.busy || hold.settling || reading || ctx.held(card);
   const save = (next: readonly string[], then?: () => void): void => {
     hold.hold();
     void door.run(() => api.setKitLayer(row.scope, row.key, next), layerSavedWords, async (o) => { if (o === 'done') then?.(); await hold.settle(() => reread(o === 'done')); });
@@ -205,7 +205,7 @@ function PackageItem({ pkg, sources }: { readonly pkg: KitPackage; readonly sour
     <li className="kit-item" data-kit-package={pkg.name}>
       <div className="kit-item-head">
         <span className="kit-name">{pkg.name}</span>
-        <span className="kit-note">{pkg.version} · {pkg.source === '' ? W.unnamedSource : pkg.source}</span>
+        <span className="kit-note">{pkg.version} · {sourceNameWords(pkg.source)}</span>
       </div>
       <p className="kit-note">{partsLine(pkg)}</p>
       {notice !== null && <p className="kit-warning" data-kit-untrusted={pkg.name}>{notice}</p>}
@@ -214,17 +214,17 @@ function PackageItem({ pkg, sources }: { readonly pkg: KitPackage; readonly sour
   );
 }
 
-function SourceItem({ ctx, source, reread }: {
-  readonly ctx: SectionCtx; readonly source: KitSource; readonly reread: (done: boolean) => Promise<void>;
+function SourceItem({ ctx, source, reading, reread }: {
+  readonly ctx: SectionCtx; readonly source: KitSource; readonly reading: boolean; readonly reread: (done: boolean) => Promise<void>;
 }): ReactNode {
   const card = `source:${source.name}`;
   const door = useCardDoor(ctx, card, refuse);
   const hold = useSettling();
-  const off = door.busy || hold.settling || ctx.held(card);
+  const off = door.busy || hold.settling || reading || ctx.held(card);
   return (
     <li className="kit-item" data-kit-source={source.name}>
       <div className="kit-item-head">
-        <span className="kit-name">{source.name === '' ? W.unnamedSource : source.name}</span>
+        <span className="kit-name">{sourceNameWords(source.name)}</span>
         <span className="kit-note">{source.location === '' ? SOURCE_KIND_LABEL[source.kind] : `${SOURCE_KIND_LABEL[source.kind]} · ${source.location}`}</span>
         <span className="kit-note" data-kit-trust>{source.trusted ? W.trusted : W.notTrusted}</span>
       </div>
@@ -249,9 +249,9 @@ function SourceItem({ ctx, source, reread }: {
 
 // ── Seed ──
 
-function SeedPart({ ctx, plan, expect, held, reread }: {
+function SeedPart({ ctx, plan, expect, held, reading, reread }: {
   readonly ctx: SectionCtx; readonly plan: SeedPlan; readonly expect: SeedExpectation; readonly held: readonly string[];
-  readonly reread: (done: boolean) => Promise<void>;
+  readonly reading: boolean; readonly reread: (done: boolean) => Promise<void>;
 }): ReactNode {
   const card = 'seed';
   const door = useCardDoor(ctx, card, refuse);
@@ -276,13 +276,13 @@ function SeedPart({ ctx, plan, expect, held, reread }: {
       {heldLine !== null && <p className="kit-warning" data-kit-roles-held>{heldLine}</p>}
       <div className="kit-actions">
         <Button
-          variant="primary" size="fit" disabled={door.busy || hold.settling || heldLine !== null || ctx.held(card)}
+          variant="primary" size="fit" disabled={door.busy || hold.settling || reading || heldLine !== null || ctx.held(card)}
           onClick={() => {
             hold.hold();
             void door.run(() => api.applyKitSeed(expect), seedAppliedWords, async (o) => { await hold.settle(() => reread(o === 'done')); });
           }}
         >
-          {door.busy ? W.applying : W.apply}
+          {door.busy || hold.settling ? W.applying : W.apply}
         </Button>
       </div>
       {ctx.confirmFor(card)}
@@ -304,10 +304,12 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
   const ctx: SectionCtx = { stepUp, gate: { kind: 'absent' }, confirmFor, ask, held: (card) => asking === card && stepUp.needed };
 
   const readAll = async (): Promise<void> => { await Promise.all([store.reread(), drift.reread(), seed.reread()]); };
-  /** After a layer or a source act: a save moved the store and what drifts from it; a refusal only the store. A step-up moved nothing. */
-  const afterWrite = async (done: boolean): Promise<void> => { await (done ? Promise.all([store.reread(), drift.reread()]) : store.reread()); };
-  /** After the seed: it moved all three; a refusal (the homes changed, already seeded) re-reads the preview and the store. */
-  const afterSeed = async (done: boolean): Promise<void> => { await (done ? readAll() : Promise.all([store.reread(), seed.reread()])); };
+  /** After a layer or a source act: a save moved the store and what drifts from it; a refusal only the store. A step-up moved nothing.
+   *  A row settles on the store read; the drift census runs unawaited (A2), so a slow fleet box never keeps a row greyed. */
+  const afterWrite = async (done: boolean): Promise<void> => { if (done) void drift.reread(); await store.reread(); };
+  /** After the seed: it moved all three; a refusal (the homes changed, already seeded) re-reads the preview and the store. Apply
+   *  settles on the store and the preview; the drift census runs unawaited. */
+  const afterSeed = async (done: boolean): Promise<void> => { if (done) void drift.reread(); await Promise.all([store.reread(), seed.reread()]); };
 
   const kit = store.read?.kind === 'view' ? store.read.view : null;
   const driftV = drift.read?.kind === 'view' ? drift.read.view : null;
@@ -351,7 +353,7 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
                 {layerRowsOf(kit.layers).map((r) => (
                   <LayerItem
                     key={`${r.scope}:${r.key}`} ctx={ctx} row={r} store={kit.packages} sources={kit.sources} seeded={kit.seeded}
-                    held={preview === null ? NO_ROLES : preview.roleLayersHeld} reread={afterWrite}
+                    held={heldRolesOf(preview === null ? null : preview.roleLayersHeld, kit.layers, kit.seeded)} reading={store.reading} reread={afterWrite}
                   />
                 ))}
               </ul>
@@ -367,7 +369,7 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
                   <ul className="kit-list">{kit.packages.map((p) => <PackageItem key={p.name} pkg={p} sources={kit.sources} />)}</ul>
                 )}
                 {kit.sources.length === 0 ? <p className="kit-note">{W.noSources}</p> : (
-                  <ul className="kit-list">{kit.sources.map((s) => <SourceItem key={s.name} ctx={ctx} source={s} reread={afterWrite} />)}</ul>
+                  <ul className="kit-list">{kit.sources.map((s) => <SourceItem key={s.name} ctx={ctx} source={s} reading={store.reading} reread={afterWrite} />)}</ul>
                 )}
               </>
             )}
@@ -377,7 +379,7 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
           <Section level={2} title={W.seedTitle} purpose={W.seedPurpose} data-kit-part="seed">
             <div className="kit-part">
               <ReadNote part="seed" read={seed.read} />
-              {preview !== null && <SeedPart ctx={ctx} plan={preview.plan} expect={preview.expect} held={preview.roleLayersHeld} reread={afterSeed} />}
+              {preview !== null && <SeedPart ctx={ctx} plan={preview.plan} expect={preview.expect} held={preview.roleLayersHeld} reading={store.reading} reread={afterSeed} />}
             </div>
           </Section>
         )}

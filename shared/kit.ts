@@ -1,7 +1,7 @@
 // Context C12 Kit, L0 vocabulary (Kit W1, Task A1). A kit is the set of packages (plugins) ccrc composes for one session
 // at launch: a role layer and a project layer, only ever added together (K2), plus the built-in `ccrc` package (K12).
-// This file is pure vocabulary: types and literals, and one type-only import (the read-failure words, declared once in
-// `agent-protocol.ts`). The PWA bundles it, and the deciders, the store, the census reader and the doors of the
+// This file is pure vocabulary: types and literals, one pure rule both sides call (`roleLayersHeldOf`), and one
+// type-only import (the read-failure words, declared once in `agent-protocol.ts`). The PWA bundles it, and the deciders, the store, the census reader and the doors of the
 // following tasks all declare their shapes here, once.
 
 import type { ReadFailure } from './agent-protocol.js';
@@ -59,6 +59,13 @@ export interface KitLayer {
   scope: KitLayerScope;
   key: string;
   packages: readonly string[];
+}
+
+/** The role keys of the stored role layers, sorted: what the seed would otherwise sit beside (`applySeed` refuses
+ *  `role-layers-exist` over any of them; a project layer never blocks it). The one owner of the rule: the server's preview and the
+ *  console's stored-layers reading both call it. */
+export function roleLayersHeldOf(layers: readonly KitLayer[]): string[] {
+  return layers.filter((l) => l.scope === 'role').map((l) => l.key).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /** The built-in every kit holds (K12); wave 3 makes it a store package. */
@@ -120,6 +127,9 @@ export interface CensusHome {
   installedPlugins: readonly CensusPlugin[];
   marketplaces: readonly { name: string; kind: KitSourceKind; location: string }[];
   skills: readonly string[];
+  /** Which of `skills` are ccrc's own (the ccrc package's, K12): the `ccrc-<x>` names with a staged tree. Optional: an older ccd
+   *  does not send it, and absent reads as none (the skills stay home-only, never unmeasured). */
+  ccrcSkills?: readonly string[];
   agents: readonly string[];
   mcpServers: readonly string[];
   hooks: readonly CensusHook[];

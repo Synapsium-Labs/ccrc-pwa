@@ -116,9 +116,20 @@ describe('ccd kit-homes: the census of a full home', () => {
         { name: 'market-a', kind: 'github', location: 'org-a/market-a' },
         { name: 'market-b', kind: 'git', location: 'https://host.example/org-a/repo-a.git' },
       ],
-      skills: ['loose-skill'], agents: ['loose-agent'], mcpServers: ['mcp-user'],
+      skills: ['loose-skill'], ccrcSkills: [], agents: ['loose-agent'], mcpServers: ['mcp-user'],
       hooks: [{ event: 'SessionStart', fingerprint: OWN_HOOK_FINGERPRINT }, { event: 'Stop', fingerprint: foreignFp }],
     });
+  });
+
+  it('ccrcSkills names the home\'s ccrc-<x> skills whose staged tree ~/.cc-sessions/<x>-skill exists, and no others', () => {
+    // `worker` has a staged tree too, but it is no `ccrc-` name: the prefix is part of the rule.
+    for (const s of ['ccrc-worker', 'ccrc-history', 'skill-op', 'worker']) mkdir('acct-a', `skills/${s}`);
+    fs.mkdirSync(path.join(h.home, '.cc-sessions', 'worker-skill'), { recursive: true });
+    const a = homeOf(census().line, 'acct-a');
+    expect(a.skills).toEqual(['ccrc-history', 'ccrc-worker', 'skill-op', 'worker']);
+    expect(a.ccrcSkills).toEqual(['ccrc-worker']);
+    // An unreadable home (its directory is missing) answers an empty list, never an absent field.
+    expect(homeOf(census().line, 'acct-c').ccrcSkills).toEqual([]);
   });
 
   it('ccrc\'s own hook, planted as the installer registers it, prints the fingerprint the drift decider compares', () => {
@@ -148,7 +159,7 @@ describe('ccd kit-homes: the census of a full home', () => {
     const a = homeOf(census().line, 'acct-a');
     expect(a).toEqual({
       account: 'acct-a', state: 'read', detail: null, parts: Object.fromEntries(CENSUS_PARTS.map((p) => [p, 'absent'])),
-      enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], agents: [], mcpServers: [], hooks: [],
+      enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: [],
     });
   });
 });
@@ -237,7 +248,7 @@ describe('ccd kit-homes: one part\'s failure never stops the others', () => {
     expect(line.homes.map((x) => x.account)).toEqual(['acct-a', 'acct-b', 'acct-c']);
     expect(homeOf(line, 'acct-b')).toEqual({
       account: 'acct-b', state: 'unreadable', detail: 'census-failed', parts: Object.fromEntries(CENSUS_PARTS.map((p) => [p, 'unreadable'])),
-      enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], agents: [], mcpServers: [], hooks: [],
+      enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: [],
     });
     expect(homeOf(line, 'acct-a').state).toBe('read');
   }, 60_000);
@@ -337,7 +348,7 @@ describe('ccd kit-homes: one part\'s failure never stops the others', () => {
     const c = homeOf(census().line, 'acct-c');
     expect(c).toEqual({
       account: 'acct-c', state: 'unreadable', detail: 'config-dir-missing', parts: Object.fromEntries(CENSUS_PARTS.map((p) => [p, 'unreadable'])),
-      enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], agents: [], mcpServers: [], hooks: [],
+      enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: [],
     });
     expect(homeOf(census().line, 'acct-a').state).toBe('read');
   });
@@ -553,6 +564,7 @@ describe('ccd kit-homes: what never leaves ccd', () => {
       m5: { source: { source: 'git', url: 'git@host.example:o/r.git' } },
       m7: { source: { source: 'git', url: 'KITCANARY6@host.example:o/r.git' } },
       m6: { source: { source: 'somethingnew', url: 'https://tok@host.example/x' } },
+      m8: { source: { source: 'git', url: 'ssh://git@host.example:22/org-a/r.git' } },
     });
     const { run, line } = census();
     expect(run.stdout).not.toContain('KITCANARY');
@@ -564,6 +576,7 @@ describe('ccd kit-homes: what never leaves ccd', () => {
       { name: 'm5', kind: 'git', location: 'host.example:o/r.git' },
       { name: 'm6', kind: 'other', location: 'https://host.example/x' },
       { name: 'm7', kind: 'git', location: 'host.example:o/r.git' },
+      { name: 'm8', kind: 'git', location: 'ssh://host.example:22/org-a/r.git' },
     ]);
   });
 
@@ -601,6 +614,15 @@ describe('ccd kit-homes: what never leaves ccd', () => {
     ['an https url with an empty host after userinfo', { source: 'url', url: 'https://@/KITCANARY9/mk' }],
     ['an https url with an empty authority', { source: 'url', url: 'https:///KITCANARY9/mk' }],
     ['an ssh url with a user and an empty host', { source: 'url', url: 'ssh://u@/KITCANARY9/mk' }],
+    // A real host: a host character (letter, digit or `[`) before an optional :port. A bare port, a dot, a colon is no host.
+    ['an https url with a user and a bare port', { source: 'url', url: 'https://u@:1/KITCANARY10/mk' }],
+    ['an https url with a bare port', { source: 'url', url: 'https://:1/KITCANARY10/mk' }],
+    ['an ssh url with a user and a lone colon', { source: 'url', url: 'ssh://u@:/KITCANARY10/mk' }],
+    ['an https url whose host is a lone dot', { source: 'url', url: 'https://./KITCANARY10/mk' }],
+    ['an https url with an at sign and a lone colon', { source: 'url', url: 'https://@:/KITCANARY10/mk' }],
+    ['an https url whose host is a lone bracket', { source: 'url', url: 'https://[/KITCANARY10/mk' }],
+    ['an https url with a user and a lone bracket host', { source: 'url', url: 'https://u@[/KITCANARY10/mk' }],
+    ['a bare https scheme with nothing after it', { source: 'url', url: 'https://' }],
     // The path-field blank: a location read from a path field is a path, whatever it looks like.
     ['a file source path that is a two-segment relative path', { source: 'file', path: 'KITCANARY6/secret' }],
     ['a file source path written as an https url', { source: 'file', path: 'https://host.example/KITCANARY6' }],
@@ -749,7 +771,7 @@ describe('ccd kit-homes: the verb is read-only and takes exactly --all', () => {
 
 // The body scan: the verb and its helpers, cut out of ccd/ccd as `ccd-limit-no-keys.test.ts` cuts bodies, hold no write and
 // never name the secret directory. A function renamed or removed fails its "found" row, so the scan cannot go vacuous.
-const GUARDED = ['cmd_kit_homes', '_kit_present', '_kit_json', '_kit_names', '_kit_settings', '_kit_plugin_parts', '_kit_plugins', '_kit_marketplaces', '_kit_home_unread', '_kit_home'];
+const GUARDED = ['cmd_kit_homes', '_kit_present', '_kit_json', '_kit_names', '_kit_settings', '_kit_plugin_parts', '_kit_plugins', '_kit_marketplaces', '_kit_home_unread', '_kit_ccrc_skills', '_kit_home'];
 function body(src: string, name: string): string | null {
   const open = src.indexOf(`\n${name}() {`);
   if (open < 0) return null;

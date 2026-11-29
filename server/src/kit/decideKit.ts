@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import type { FleetRole, LaunchProfile } from '../../../shared/fleetRoles.js';
 import {
-  KIT_CCRC_PACKAGE, type Kit, type KitDecision, type KitEntry, type KitLayer, type KitPackage, type KitRefusal, type KitSource,
+  KIT_CCRC_PACKAGE, roleLayersHeldOf, type Kit, type KitDecision, type KitEntry, type KitLayer, type KitPackage, type KitRefusal, type KitSource,
 } from '../../../shared/kit.js';
 
 /** What the store holds, read whole: the decider never reads a file. */
@@ -86,11 +86,8 @@ export function seededOf(view: { packages: ReadonlyMap<string, KitPackage>; seed
   return view.seededAt !== null || view.packages.size > 0;
 }
 
-/** The role keys of the stored role layers, sorted: what the seed would otherwise sit beside (`applySeed` refuses
- *  `role-layers-exist` over any of them; a project layer never blocks it). The preview's reading, decided here, not in the door. */
-export function roleLayersHeldOf(layers: readonly KitLayer[]): string[] {
-  return layers.filter((l) => l.scope === 'role').map((l) => l.key).sort(compare);
-}
+// The preview's reading of the stored role layers is `shared/kit.ts`'s one owner, re-exported for the doors.
+export { roleLayersHeldOf };
 
 /** `seed-first` when a ROLE layer is written before the store is seeded, else null. A stored role layer makes the seed refuse
  *  `role-layers-exist` and no door removes one, so the role layers come from the seed first; a project layer never blocks the

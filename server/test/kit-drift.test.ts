@@ -128,6 +128,24 @@ describe('driftOf: homeOnly', () => {
     expect(driftOf(session(userRole), censusOf(h), () => kitOf(), true).homeOnly.foreignHooks).toBe(2);
   });
 
+  describe('ccrc\'s own skills (K12: the ccrc package\'s, never the home\'s)', () => {
+    const FIVE = ['ccrc-coordinator', 'ccrc-worker', 'ccrc-reviewer', 'ccrc-history', 'ccrc-linear'];
+    const realistic = (over: Partial<CensusHome> = {}): CensusHome => home('acct-a', { skills: [...FIVE, 'skill-op'], ...over });
+
+    it('a realistic home reads plain same, with the operator\'s one skill as the only home-only skill', () => {
+      const row = driftOf(session(userRole), censusOf(realistic({ ccrcSkills: FIVE })), () => kitOf(), true);
+      expect(row.state).toBe('same');
+      expect(row.homeOnly.skills).toEqual(['skill-op']);
+    });
+
+    it('an older ccd that sends no ccrcSkills reads every skill as home-only, and the row is measured, never unmeasured', () => {
+      const row = driftOf(session(userRole), censusOf(realistic()), () => kitOf(), true);
+      expect(row.state).toBe('same');
+      expect(row.why).toBeNull();
+      expect(row.homeOnly.skills).toEqual([...FIVE, 'skill-op'].sort());
+    });
+  });
+
   it('a home with only ccrc\'s own hooks has no foreign hooks', () => {
     const h = home('acct-a', { hooks: [{ event: 'Stop', fingerprint: OWN_HOOK_FINGERPRINT }] });
     expect(driftOf(session(userRole), censusOf(h), () => kitOf(), true).homeOnly.foreignHooks).toBe(0);

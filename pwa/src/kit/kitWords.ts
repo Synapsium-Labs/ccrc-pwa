@@ -12,7 +12,7 @@
 // order, the picker's choices and the sentences.
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles';
 import {
-  KIT_CCRC_PACKAGE, KIT_REFUSALS, KIT_SOURCE_KINDS, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
+  KIT_CCRC_PACKAGE, KIT_REFUSALS, KIT_SOURCE_KINDS, roleLayersHeldOf, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
   type KitPackage, type KitPackageParts, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind, type KitStoreAnswer, type SeedExpectation, type SeedPlan,
 } from '../../../shared/kit';
 import type { KitDoorRefusal } from '../../../shared/refusal';
@@ -258,9 +258,25 @@ export function addChoicesOf(store: readonly KitPackage[], inLayer: readonly str
     .sort((a, b) => compare(a.name, b.name));
 }
 
-/** The role row's note before the seed: the held sentence when the preview holds this role's stored layer, else "from the seed". */
+/** The roles whose stored layers the seed would not run over (A4). The preview's `roleLayersHeld` when it is in hand; else, while the
+ *  store is unseeded, the role layers the store view itself lists (the preview read is in flight or refused); seeded, none. */
+export function heldRolesOf(previewHeld: readonly string[] | null, layers: readonly KitLayer[], seeded: boolean): readonly string[] {
+  if (previewHeld !== null) return previewHeld;
+  if (seeded) return [];
+  return roleLayersHeldOf(layers);
+}
+
+/** The role row's note before the seed. With any role layer held Apply is disabled for the whole store, so EVERY role row says the
+ *  held store's sentence; otherwise the roles come from the seed. */
 export function roleRowWords(role: string, held: readonly string[]): string {
-  return held.includes(role) ? KIT_WORDS.roleHeld : KIT_WORDS.rolesFromSeed;
+  if (held.length === 0) return KIT_WORDS.rolesFromSeed;
+  if (held.includes(role)) return KIT_WORDS.roleHeld;
+  return `Role layers are already stored for ${held.join(', ')}, so the seed does not run and this role gets no layer from it. This console cannot remove a stored layer.`;
+}
+
+/** A source's name as drawn: a source with no name says so (A6). */
+export function sourceNameWords(name: string): string {
+  return name === '' ? KIT_WORDS.unnamedSource : name;
 }
 
 /** A source's kind in words, never the wire word. */
