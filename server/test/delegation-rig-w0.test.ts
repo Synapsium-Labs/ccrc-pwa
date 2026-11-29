@@ -481,7 +481,7 @@ const KIT_LAUNCH: Record<(typeof KIT_SCENARIOS)[number], string[]> = (() => {
   };
 })();
 /** The canaries a scenario plants itself. ccrc's own hook (CCRC-HOOK) is not among them: it is the registration the rig's
- *  setup makes with ccrc's own installer, read from the hook capture arm, so a scenario never writes it (D-9188). */
+ *  setup makes with ccrc's own installer, read from the hook capture arm, so a scenario never writes it (⟦D:kit-w0-ccrc-hook-no-token⟧). */
 const KIT_CANARIES = ['PLUGIN-SKILL', 'PLUGIN-AGENT', 'PLUGIN-HOOK', 'PLUGIN-MCP', 'USER-SKILL', 'USER-AGENT', 'USER-MCP',
   'USER-HOOK', 'LANE-ENV', 'STATUS', 'REPO-HOOK', 'REPO-SKILL', 'REPO-AGENT', 'KIT-SKILL', 'KIT-AGENT', 'KIT-HOOK', 'KIT-MCP']
   .map((c) => `KIT-W0-${c}-CANARY`);
@@ -492,7 +492,7 @@ type KitFile = { in: string; path: string; text?: string; link?: string };
 const readKit = (n: string): Record<string, any> => JSON.parse(fs.readFileSync(path.join(RIG, 'scenarios-overlord', `${n}.json`), 'utf8'));
 
 describe('the kit scenarios (Kit wave 0)', () => {
-  it('wait_ready reads the bypass footer of ccd\'s launch as ready, and a pane with no footer as not ready (D-9189)', () => {
+  it('wait_ready reads the bypass footer of ccd\'s launch as ready, and a pane with no footer as not ready (⟦D:kit-w0-wait-ready-bypass⟧)', () => {
     const ready = (paneText: string): number | null => spawnSyncGroup('bash', ['-c',
       `${rigText('wait_ready')}\npane() { printf '%s\\n' ${shq(paneText)}; }\nwait_ready 1`], { encoding: 'utf8', timeout: 60_000 }).status;
     expect(ready('❯ \n  w0 status\n  ⏵⏵ bypass permissions on (shift+tab to cycle)')).toBe(0);
@@ -541,7 +541,7 @@ describe('the kit scenarios (Kit wave 0)', () => {
     expect([...market.entries()].sort()).toEqual([...cache.entries()].sort());
   });
 
-  it('ccrc\'s own hook stays the installer\'s: no kit scenario writes the config\'s settings or names the session hook (D-9188)', () => {
+  it('ccrc\'s own hook stays the installer\'s: no kit scenario writes the config\'s settings or names the session hook (⟦D:kit-w0-ccrc-hook-no-token⟧)', () => {
     for (const n of KIT_SCENARIOS) {
       const s = readKit(n);
       const files = s.launch.files as KitFile[];

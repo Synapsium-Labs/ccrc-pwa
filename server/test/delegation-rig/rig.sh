@@ -38,7 +38,7 @@ SESSION=cc-rig-hookcap
 VERBS='waitReady type keys waitLabels probeLabels answerDialog sleep kill9 swapConfig relaunch snapshot sessionsSnap paneSnap'
 # The Overlord's W0 launch block (plan 2026-11-10-overlord/w0-spike.md, Task 2): the ONLY flags a scenario's launch.args may
 # carry, and the ONLY env names its launch.env may set. Each flag is in Claude Code's CLI reference (W0 Task 1 Step 2).
-# `--plugin-dir` (one directory per occurrence) is Kit wave 0's, read from the `--help` of 2.1.330 and 2.1.332 (D-9187).
+# `--plugin-dir` (one directory per occurrence) is Kit wave 0's, read from the `--help` of 2.1.330 and 2.1.332 (⟦D:kit-w0-plugin-dir-flag⟧).
 RIG_LAUNCH_FLAGS='--setting-sources --settings --mcp-config --strict-mcp-config --agents --allowedTools --disallowedTools --permission-mode --dangerously-skip-permissions --model --tools --autocompact --append-system-prompt --disable-slash-commands --remote-control --plugin-dir'
 # Of those, the ones that take no value (CLI reference, W0 Task 1); every other one takes exactly one, the next argument.
 RIG_LAUNCH_BARE_FLAGS='--strict-mcp-config --dangerously-skip-permissions --disable-slash-commands'
@@ -363,7 +363,7 @@ wait_text() {
 }
 # The ready prompt's footer: "? for shortcuts" on older builds, a "<mode> on" line on newer ones
 # (2.1.289: "manual mode on"), and under ccd's permission bypass "bypass permissions on" (2.1.330 and 2.1.332, Kit wave 0,
-# D-9189). The version banner alone is not ready: the input box follows it.
+# ⟦D:kit-w0-wait-ready-bypass⟧). The version banner alone is not ready: the input box follows it.
 wait_ready() {
   local end=$(( $(date +%s) + $1 ))
   while (( $(date +%s) <= end )); do pane | grep -qE '\? for shortcuts|(manual|plan|auto) mode on|accept edits on|bypass permissions on' && return 0; sleep 0.25; done
