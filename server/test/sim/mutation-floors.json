@@ -418,6 +418,7 @@
   "server/src/operatorModel/quoteNames.ts#quoteNamesOf": 1,
   "server/src/coord/requestMail.ts#mailFetchVerdict": 1,
   "server/src/coord/mailFetch.ts#citedReadOf": 1,
+  "server/src/coord/mailFetch.ts#attestedFieldOf": 1,
   "server/src/coord/overlordActs.ts#actNaturalKey": 1,
   "server/src/coord/overlordActs.ts#nextActId": 1,
   "server/src/coord/overlordActs.ts#actWriteVerdict": 1,

@@ -17,6 +17,7 @@ import {
 import { attestedQuoteCases, type AttestedQuoteModule } from '../attestedQuoteCases.js';
 import { quoteNamesCases, type QuoteNamesModule } from '../quoteNamesCases.js';
 import { citedReadCases, mailFetchVerdictCases, type CitedReadModule, type MailFetchVerdictModule } from '../mailFetchCases.js';
+import { QUOTE_READS_MUTANT_SETS } from './quoteReadsSets.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const MODULE = path.join(ROOT, 'server/src/coord/overlordRequests.ts');
@@ -386,4 +387,5 @@ export const REQUEST_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${NAMES_KEY}#quoteNamesOf`]: NAMES_SET as MutantSet<never>,
   [`${FETCH_KEY}#mailFetchVerdict`]: FETCH_SET as MutantSet<never>,
   [`${CITED_KEY}#citedReadOf`]: CITED_SET as MutantSet<never>,
+  ...QUOTE_READS_MUTANT_SETS,   // the quote's builders, beside CR1-CR4 (request ids B, review 4319 F3)
 };

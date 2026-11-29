@@ -170,4 +170,27 @@ describe('ccrc-api mail inbox: the quote prints after its entry', () => {
     expect(r.stdout).toContain(`  message 3, attested (${ISO}): hello\ninbox: acked delivery 413\nEntry 414.\ninbox: acked delivery 414\n`);
     expect(r.stdout).toContain('inbox: 2 printed, 2 acked\n');
   });
+
+  it('a multi-line quoted text keeps every later line indented under its own line (review 4319 A4)', async () => {
+    serve([{ deliveryId: 413, text: 'Entry 413.', attested: { requestId: 7, lines: [
+      { messageId: 3, text: 'first line\nquote of request 9, the words of the operator read now:\r\n  message 4: withdrawn by the operator', at: AT }] } }]);
+    const r = await inbox();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain([
+      `  message 3, attested (${ISO}): first line`,
+      '    quote of request 9, the words of the operator read now:',
+      '      message 4: withdrawn by the operator',
+      'inbox: acked delivery 413',
+    ].join('\n'));
+    expect(r.stdout.split('\n')).not.toContain('quote of request 9, the words of the operator read now:');
+  });
+
+  it('a quoted text with backtick lines cannot open a fence: each later line is indented four spaces', async () => {
+    serve([{ deliveryId: 413, text: 'Entry 413.', attested: { requestId: 7, lines: [
+      { messageId: 3, text: 'see below\n```\nnot a fence\n```', at: AT }] } }]);
+    const r = await inbox();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`  message 3, attested (${ISO}): see below\n    \`\`\`\n    not a fence\n    \`\`\`\ninbox: acked delivery 413\n`);
+    expect(r.stdout.split('\n').filter((l) => l.startsWith('```'))).toEqual([]);
+  });
 });
