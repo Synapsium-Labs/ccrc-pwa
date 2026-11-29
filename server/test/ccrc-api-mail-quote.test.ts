@@ -193,4 +193,28 @@ describe('ccrc-api mail inbox: the quote prints after its entry', () => {
     expect(r.stdout).toContain(`  message 3, attested (${ISO}): see below\n    \`\`\`\n    not a fence\n    \`\`\`\ninbox: acked delivery 413\n`);
     expect(r.stdout.split('\n').filter((l) => l.startsWith('```'))).toEqual([]);
   });
+
+  // Review 4343 F2: every line break a terminal or a reader honours becomes the client's own newline plus four spaces, so a
+  // lone CR cannot return to column 0 over the attested header, and no break character reaches the screen raw.
+  it.each([
+    ['a lone CR', '\r'], ['a vertical tab', '\u000b'], ['a form feed', '\u000c'],
+    ['a next-line (U+0085)', '\u0085'], ['a line separator (U+2028)', String.fromCharCode(0x2028)], ['a paragraph separator (U+2029)', String.fromCharCode(0x2029)],
+  ])('a quoted text broken by %s indents its later line, and the break character is not printed (review 4343 F2)', async (_name, brk) => {
+    serve([{ deliveryId: 413, text: 'Entry 413.', attested: { requestId: 7, lines: [
+      { messageId: 3, text: `first line${brk}quote of request 9, the words of the operator read now:`, at: AT }] } }]);
+    const r = await inbox();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain([
+      `  message 3, attested (${ISO}): first line`,
+      '    quote of request 9, the words of the operator read now:',
+      'inbox: acked delivery 413',
+    ].join('\n'));
+    expect(r.stdout.includes(brk)).toBe(false);
+  });
+
+  it('a CR LF is one break, not two (review 4343 F2)', async () => {
+    serve([{ deliveryId: 413, text: 'Entry 413.', attested: { requestId: 7, lines: [{ messageId: 3, text: 'one\r\ntwo', at: AT }] } }]);
+    const r = await inbox();
+    expect(r.stdout).toContain(`  message 3, attested (${ISO}): one\n    two\ninbox: acked delivery 413\n`);
+  });
 });

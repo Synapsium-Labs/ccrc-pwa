@@ -521,6 +521,35 @@ describe('GET /api/mail/inbox: the page is cut before anything is quoted (review
       deliveries: [{ deliveryId: ordinary.deliveryId, text: renderInboxEntry(ordinary.deliveryId, ordinary.envelope) }] });
     expect(quoteLines(r)).toEqual([]);
   });
+
+  it('case 15: a coordinator\'s mail naming a request is listed with no quote: no attested key, its words nowhere, no ledger line (review 4343 F1)', async () => {
+    const r = await rig();
+    const mid = say(r, RELAY_WORDS);
+    const rid = request(r, [{ messageId: mid, sha256: sha256Of(RELAY_WORDS) }]);
+    const named = queue(r, OTHER, rid, 'finding');
+    const res = await inbox(r.app, PAIR);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toStrictEqual({ ok: true, remaining: 0, abandoned: 0,
+      deliveries: [{ deliveryId: named.deliveryId, text: renderInboxEntry(named.deliveryId, named.envelope) }] });
+    expect(res.body).not.toContain(RELAY_WORDS);
+    expect(quoteLines(r)).toEqual([]);
+  });
+
+  it('case 16: the same mail fetched, by its recipient\'s pair and by a signed-in console, carries no quote and reads nothing (review 4343 F1)', async () => {
+    const r = await rig({ armed: true });
+    const mid = say(r, RELAY_WORDS);
+    const rid = request(r, [{ messageId: mid, sha256: sha256Of(RELAY_WORDS) }]);
+    const named = queue(r, OTHER, rid, 'finding');
+    const want = { ok: true, id: named.deliveryId, toId: COORD, state: 'queued', envelope: named.envelope };
+    const byPair = await fetchMail(r.app, named.deliveryId, { pair: PAIR });
+    expect(byPair.statusCode).toBe(200);
+    expect(byPair.json()).toStrictEqual(want);
+    const byConsole = await fetchMail(r.app, named.deliveryId, { cookie: r.cookie });
+    expect(byConsole.statusCode).toBe(200);
+    expect(byConsole.json()).toStrictEqual(want);
+    expect(byPair.body + byConsole.body).not.toContain(RELAY_WORDS);
+    expect(quoteLines(r)).toEqual([]);
+  });
 });
 
 describe('the name check at the route, as the list reads at each fetch (review 4319 A6)', () => {
@@ -552,6 +581,23 @@ describe('the name check at the route, as the list reads at each fetch (review 4
     expect((res.json() as { attested: unknown }).attested).toStrictEqual({ requestId: rid,
       lines: [{ messageId: mid, withheld: true }, { messageId: 9_999, noLongerOnRecord: true }] });
     expect(res.body).not.toContain(WORDS);
+  });
+
+  it('case 17: the owner programme\'s home project, looked up by the owner\'s slug, is one of its own names: a line naming it renders (review 4343 F5)', async () => {
+    const r = await rig({ armed: true });
+    await r.putList([{ text: 'qq-home', mode: 'part' }, { text: 'zz-alpha', mode: 'part' }]);
+    r.coord.db.prepare("INSERT INTO programs (slug, title, createdAt, state, homeProject) VALUES ('prog-a', 'P', 1, 'active', 'qq-home')").run();
+    const HOME_WORDS = 'deploy to qq-home first';
+    const OTHER_WORDS = 'then tell zz-alpha';
+    const m1 = say(r, HOME_WORDS);
+    const m2 = say(r, OTHER_WORDS);
+    const rid = request(r, [{ messageId: m1, sha256: sha256Of(HOME_WORDS) }, { messageId: m2, sha256: sha256Of(OTHER_WORDS) }], 'prog-a');
+    const d = queue(r, 'overlord', rid);
+    const res = await fetchMail(r.app, d.deliveryId, { pair: PAIR });
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as { attested: unknown }).attested).toStrictEqual({ requestId: rid,
+      lines: [{ messageId: m1, at: 1_000, text: HOME_WORDS }, { messageId: m2, withheld: true }] });
+    expect(res.body).not.toContain(OTHER_WORDS);
   });
 });
 

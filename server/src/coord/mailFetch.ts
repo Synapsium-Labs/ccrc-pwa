@@ -103,12 +103,16 @@ export function quoteFor(mail: QuotedMail, reads: QuoteReads): AttestedField | u
 // writes the read-ledger line, so the page cannot be cut by a quote's real size without reading entries it then cuts. It
 // reserves each quote's ceiling instead: a fixed head, and per cited message a fixed line and the store's own cap on a
 // message's text. The citations come from the coordination store, which writes no ledger line. Only the page's rows are then
-// quoted, so an entry the page cuts reads nothing from the private store, and the page's real bytes stay within its budget.
+// quoted, so an entry the page cuts reads nothing from the private store. Every entry after the first fits the budget with its
+// quote's reserve; the first entry always rides (`pageInbox`), so a first entry whose text and reserve pass the budget is
+// served whole, its quote with it, and that page passes its budget (review 4343 F3).
 /** The fixed bytes of a quote's head, and of each line beside its text, as the page counts them. */
 export const QUOTE_HEAD_BYTES = 96;
 export const QUOTE_LINE_BYTES = 96;
 
-/** The bytes a rendered quote takes in the inbox's page: its head, and each line with its text if it carries one. */
+/** The bytes a rendered quote takes in the inbox's page: its head, and each line with its text if it carries one. No source code
+ *  calls it: it is the measure the reserve is proven against (a quote at the store's cap takes exactly its reserve), in
+ *  `quoteReadsCases.ts` and mutant QR9. */
 export function attestedBytes(f: AttestedField): number {
   if (!('lines' in f)) return QUOTE_HEAD_BYTES;
   return f.lines.reduce((n, l) => n + QUOTE_LINE_BYTES + ('text' in l ? Buffer.byteLength(l.text, 'utf8') : 0), QUOTE_HEAD_BYTES);

@@ -934,9 +934,11 @@ inbox_ack() {   # delivery id
 # one stay unacked, and the failure is named on stderr. A failed ack is that entry's line and the loop goes on. Exit 0
 # when the read answered, whatever happened to the acks; 3 when the read got no response.
 # The quote's words (request ids B): one line per cited message, by the server's line words; a word this client does not know is
-# said to be unknown, never shown as the operator's. A quoted text's later lines are indented under its line (review 4319 A4),
-# so none of them can pass for a line of the client's own, and four spaces keep a backtick line from opening a fence.
-INBOX_QUOTE_JQ='def qline: if has("text") then "  message \(.messageId), attested (\((.at / 1000) | floor | todate)): \(.text | gsub("\r?\n"; "\n    "))"
+# said to be unknown, never shown as the operator's. A quoted text's later lines are indented under its line (review 4319 A4):
+# every break a terminal or a reader honours (CR LF as one, LF, a lone CR, VT, FF, U+0085, U+2028, U+2029) becomes this
+# client's own newline plus four spaces (review 4343 F2), so no later line starts at column 0 and no break reaches the screen
+# raw, and four spaces keep a backtick line from opening a fence.
+INBOX_QUOTE_JQ='def qline: if has("text") then "  message \(.messageId), attested (\((.at / 1000) | floor | todate)): \(.text | gsub("\r\n|[\n\r\u000b\u000c\u0085\\x{2028}\\x{2029}]"; "\n    "))"
   elif .withdrawn == true then "  message \(.messageId): withdrawn by the operator"
   elif .noLongerOnRecord == true then "  message \(.messageId): message no longer on record"
   elif .withheld == true then "  message \(.messageId): withheld: names a private name"

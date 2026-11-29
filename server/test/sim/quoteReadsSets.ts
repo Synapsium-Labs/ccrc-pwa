@@ -38,6 +38,12 @@ const QUOTE_READS_SET: MutantSet<QuoteReadsModule> = { modulePath: path.join(ROO
     new: '  for (const e of entries) quoteFor(e.row, reads);\n  const { page, remaining } = pageInbox(entries, budget,' },
   // 'entries that fit share a page: an ordinary entry carries no quote field, and each quote is masked'
   { id: 'QR12 a quote served unmasked', old: '{ attested: masker.maskDeep(attested) }', new: '{ attested }' },
+  // 'a coordinator\'s mail naming a request is never quoted: no quote field, and no citation or message read (review 4343 F1)'
+  { id: 'QR13 the quote\'s role term dropped: any mail naming a request is quoted',
+    old: 'return isRecipientOnlyMail(mail.mailFromId) && mail.requestId !== null ? attestedFieldOf(reads, mail.requestId) : undefined;',
+    new: 'return mail.requestId !== null ? attestedFieldOf(reads, mail.requestId) : undefined;' },
+  // 'the home project is looked up by the owner\'s slug, never by the request id (review 4343 F5)'
+  { id: 'QR14 the home looked up by the request id', old: 'const home = s.coord.programHome(o.owner);', new: 'const home = s.coord.programHome(String(id));' },
 ] };
 
 /** Spread into `requestSets.ts#REQUEST_MUTANT_SETS`, keyed `<path>#<function>`. */

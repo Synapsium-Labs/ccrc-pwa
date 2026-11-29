@@ -178,7 +178,9 @@ this branch's migrations wrote. Each case ran that build's own code (`openCoordD
   draft of this section called `v0.0.1543` the newest release. It was not: `v0.0.1549` and later carry PR A and were already
   tagged (review 4319 F2).
 - **Round 2 (fix round 1):**
-  - `v0.0.1556`, the newest release when measured, which carries PR A (34a9b44e33) and not this piece;
+  - `v0.0.1556`, a release that carries PR A (34a9b44e33) and not this piece. An earlier wording called it the newest when
+    measured; no measurement time was recorded, and `v0.0.1557` was cut before this note's commit, so that is not claimed
+    (review 4343 F8);
   - `v0.0.1521`, the oldest build kept on this box;
   - against a fixture at schema 139, written after this round's merge of `main`.
 
@@ -208,6 +210,12 @@ The guard belongs to the piece that first lets a server advertise the route word
 unsent, a relay to a server that does not advertise it. The coordinator tickets it there. A client-side guard cannot reach
 relays already queued when a server is rolled back (review 4319 A7): those meet the old build as the table says. Nothing
 sends mail to the Overlord in production before `overlord-route-v1`.
+
+**Known limit (review 4343 F8): cases 1 to 3 cannot be re-run from the tree.** The harness was a throwaway file in the
+session's temporary root, and cases 1 to 3 need a fleet watcher's mail sweep run per build, so a reader can re-run only
+case 4. Review 4343 re-ran case 4 on `v0.0.1521`'s own `server/src` over a fixture the tip wrote, and it agrees: one
+`this build knows 134 … reading it as-is` warning, the schema stays at 139, a new mail's `requestId` is null, and the
+stored id is kept.
 
 ## 7. Stage 2 departures, by slug
 
@@ -287,9 +295,13 @@ their words at the same two spots; it keeps both.
   read writes the ledger line. So the page reserves each quote's ceiling before any read: a fixed head (96 bytes), and per
   cited message a fixed line (96 bytes) and the store's own cap on a message's text (`MESSAGE_TEXT_MAX_BYTES`, 16 KiB). The
   citations come from the coordination store, which writes no ledger line. A quote's real bytes (`attestedBytes`: the head,
-  each line, and each text's UTF-8 bytes) never pass its reserve, so the page's real bytes stay within the budget. The cost:
-  an Overlord entry with a citation takes most of a page, so such entries usually come one to a page. The first entry
-  always rides, as before.
+  each line, and each text's UTF-8 bytes) never pass its reserve, so every entry after the first fits the budget with its
+  quote; the first entry always rides, so a first entry whose text and reserve pass the budget is served whole and that page
+  passes its budget (review 4343 F3). The cost: an Overlord entry with a citation takes most of a page, so such entries
+  usually come one to a page. The two sizing numbers, `QUOTE_HEAD_BYTES` and `QUOTE_LINE_BYTES`, live in
+  `server/src/coord/mailFetch.ts` beside the page: they are the server's byte budget, not request vocabulary, so they stay out
+  of L0's `shared/overlordRequests.ts` (review 4343 F7). `attestedBytes` has no source caller: it is the measure the reserve
+  is proven against, in `quoteReadsCases.ts` and mutant QR9.
   The size function is a parameter of `pageInbox` in `envelope.ts`, the inbox's one pager, so no second pager grows beside
   it; the review judge reads that file as a rules file (`rules-mixed`), and the coordinator accepted the reason (call 2239).
 - **F3, the quote builders' seam gets its proof.**
@@ -315,10 +327,53 @@ their words at the same two spots; it keeps both.
 - **A3:** the fetch's `unauthenticated` branch, unreachable after the token check, sends its own 401, so a later edit cannot
   leave the request hanging. It answers through `refuseRoute`, at the 401 the shared table gives the word: the first push sent
   it inline, and the round's first fast run went red on the inline-send ratchet (`server/test/refusal-status.test.ts`),
-  which reads the branch's diff and was not in the proof run before that push.
+  which reads the branch's diff and was not in the proof run before that push. Before this round the branch sent nothing:
+  the handler resolved without a reply, so there is no earlier byte string to match. It now sends status 401 and
+  `{"ok":false,"error":"unauthenticated","detail":"no box token presented"}`. The branch stays unreachable: the route asks
+  the verdict with a literal `token: true`, and the verdict answers `unauthenticated` only without the token (review 4343
+  F4).
 - **A4:** the client indents a quoted text's later lines four spaces under its line (`ccd/ccrc-api`, its holder's yes
   first). `server/test/ccrc-api-mail-quote.test.ts` adds a multi-line case and a backtick case, both red before.
 - **A6:** route cases 13 (the list changed between two fetches: rendered, then withheld) and 14 (the list unreadable at
   fetch: every attested line withheld, the other lines kept, 200).
 - **A1:** in section 7, the recipient's line is written before the hash compare and the name check.
 - **The merge:** one merge of `main` at 3473885b96, clean.
+
+## 10. Fix round 2 (review 4343, ruled in call 2262)
+
+- **F1, the quote's role test gets its killing case.** `quoteFor` quotes only mail from the Overlord's role. On the inbox
+  nothing gates it first, so dropping that test would put the operator's words beside a coordinator's mail that names a
+  request.
+  - `server/test/quoteReadsCases.ts`: "a coordinator's mail naming a request is never quoted: no quote field, and no
+    citation or message read (review 4343 F1)", which calls `quoteFor` and `quotedInboxPage` directly. It kills mutant QR13,
+    the role term dropped, which is new in `QUOTE_READS_SET`.
+  - `server/test/mail-fetch-overlord.test.ts`, case 15 (inbox): the same mail is listed with no `attested` key, its words
+    nowhere and no ledger line. With QR13 applied by hand, it and the direct case go red.
+  - Case 16 (fetch) asks the same mail by its recipient's pair and by a signed-in console: no quote and no ledger line. On
+    the fetch, the verdict's own role term gates the quote before `quoteFor` runs, and each of the two role terms covers the
+    other, both measured by hand:
+    - QR13 alone leaves case 16 green (the verdict answers `as-before`, with no quote);
+    - the verdict's role term dropped alone reds cases 2 and 5 and leaves case 16 green (`quoteFor` still refuses);
+    - both dropped red cases 2, 5, 15 and 16.
+- **F2, every line break in a quoted text is indented.** The client turns each break (CR LF as one, LF, a lone CR, VT, FF,
+  U+0085, U+2028 and U+2029) into its own newline plus four spaces, rather than printing a visible escape. A lone CR then
+  cannot return to column 0 over the attested header, and no break character reaches the screen raw. The pattern is plain
+  ASCII in `ccd/ccrc-api`, changed after its holder's yes. `server/test/ccrc-api-mail-quote.test.ts` has one case per
+  character, the six that were red before, and a CR LF case. The comment that said no later line could pass for the
+  client's own now says what the pattern catches.
+- **F5, the home's lookup key is pinned.** The quote-reads stub now finds a programme row by the owner's slug alone, as the
+  store keys it.
+  - New case: "the home project is looked up by the owner's slug, never by the request id (review 4343 F5)". It kills
+    mutant QR14, the home looked up by the request id, which is new in `QUOTE_READS_SET`.
+  - Route case 17 gives the owner a real programme row with a home on the list. A line naming the home renders, and a line
+    naming another listed name is withheld. QR14 applied by hand reds it.
+- **F3:** the budget wording is corrected in `mailFetch.ts`'s comment and in section 9. `attestedBytes` stays: it has no
+  source caller and is the measure the reserve is proven against (section 9).
+- **F4:** what the 401 sends now, and that it sent nothing before, is in section 9's A3.
+- **F6:** the two test comments now name `sim/quoteReadsSets.ts` as the set's home.
+- **F7:** the sizing constants' home is in section 9.
+- **F8:** section 6 says the harness was a throwaway, gives review 4343's agreeing re-run of case 4 on `v0.0.1521`, and adds
+  the known limit that cases 1 to 3 cannot be re-run from the tree.
+- **A1:** the ledger line for a quote whose hash changed, or that the name check withholds, stays as section 7 documents it.
+- **Mutants:** `QUOTE_READS_SET` is 14, all killed (QR1 to QR12 as before; QR13 and QR14 new), floor 1. Each mutant's
+  killing case is named beside it.

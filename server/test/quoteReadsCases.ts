@@ -1,6 +1,8 @@
-// The quote's builders over its reads (Overlord W2, request ids B; review 4319 F1 and F3): `attestedFieldOf`, `quoteReadsOf`,
-// `quoteReserveOf`, `attestedBytes` and `quotedInboxPage` in `server/src/coord/mailFetch.ts`, over stub reads that throw or
-// answer, written once here for `mail-quote-reads.test.ts` and for the mutant set `QUOTE_READS_SET` (sim/requestSets.ts).
+// The quote's builders over its reads (Overlord W2, request ids B; review 4319 F1 and F3, review 4343 F1 and F5):
+// `attestedFieldOf`, `quoteReadsOf`, `quoteFor`, `quoteReserveOf`, `attestedBytes` and `quotedInboxPage` in
+// `server/src/coord/mailFetch.ts`, over stub reads that throw or answer, written once here for `mail-quote-reads.test.ts` and for
+// the mutant set `QUOTE_READS_SET` (defined in `sim/quoteReadsSets.ts`, spread into `sim/requestSets.ts`'s registry).
+// - Only mail from the Overlord's role is quoted: a coordinator's mail naming a request carries no quote and reads nothing.
 // - A failed citations read is the whole quote unmeasured, and reads no message (A7's departure, `quote-unmeasured-whole`).
 // - A failed own-names read subtracts no names, so a hit on the owner's name is withheld (`own-names-fail-closed`).
 // - A failed name-list read withholds every attested line.
@@ -15,7 +17,8 @@ import type { QuoteMessageRead, QuoteReads, QuoteSources } from '../src/coord/ma
 import type { SuiteCase } from './sim/mutate.js';
 
 export type QuoteReadsModule = Pick<typeof import('../src/coord/mailFetch.js'),
-  'attestedFieldOf' | 'quoteReadsOf' | 'quoteReserveOf' | 'attestedBytes' | 'quotedInboxPage' | 'QUOTE_HEAD_BYTES' | 'QUOTE_LINE_BYTES'>;
+  'attestedFieldOf' | 'quoteReadsOf' | 'quoteFor' | 'quoteReserveOf' | 'attestedBytes' | 'quotedInboxPage' | 'QUOTE_HEAD_BYTES'
+  | 'QUOTE_LINE_BYTES'>;
 
 const KEY = 'quote-reads-test-key-0123456789';
 const OWNER = 'yarnwick';
@@ -53,11 +56,13 @@ function stub(o: {
     nameList: () => { if (o.listThrow) throw new Error('name list read failed'); return o.list ?? { state: 'none' }; },
   };
 }
-/** The coordination store's three reads, for `quoteReadsOf`. */
+/** The coordination store's three reads, for `quoteReadsOf`. The programme row (and so its home) is the owner's slug's alone,
+ *  as the store keys it, so a lookup by any other key finds no row (review 4343 F5). `asked` lists every slug looked up. */
 function sources(owner: { kind: 'owned'; owner: string } | { kind: 'unowned' | 'absent' }, home: string | null,
-  s: Stub, list: NameListVerdict): QuoteSources {
+  s: Stub, list: NameListVerdict, asked: string[] = []): QuoteSources {
   return {
-    coord: { requestCitations: (id) => s.citations(id), requestOwner: () => owner, programHome: () => home },
+    coord: { requestCitations: (id) => s.citations(id), requestOwner: () => owner,
+      programHome: (slug) => { asked.push(slug); return owner.kind === 'owned' && slug === owner.owner ? home : null; } },
     message: s.message,
     nameList: () => list,
   };
@@ -105,6 +110,20 @@ export function quoteReadsCases(m: QuoteReadsModule): Record<string, SuiteCase> 
       const s = stub({ cites: { 5: [3] }, texts: { 3: `deploy to ${OTHER} first` } });
       const reads = m.quoteReadsOf(sources({ kind: 'owned', owner: OWNER }, HOME, s, listOf([OTHER])));
       expect(m.attestedFieldOf(reads, 5)).toStrictEqual({ requestId: 5, lines: [{ messageId: 3, withheld: true }] });
+    },
+    'the home project is looked up by the owner\'s slug, never by the request id (review 4343 F5)': () => {
+      const asked: string[] = [];
+      const reads = m.quoteReadsOf(sources({ kind: 'owned', owner: OWNER }, HOME, stub(), { state: 'none' }, asked));
+      expect(reads.ownNames(5)).toEqual([OWNER, HOME]);
+      expect(asked).toEqual([OWNER]);
+    },
+    'a coordinator\'s mail naming a request is never quoted: no quote field, and no citation or message read (review 4343 F1)': () => {
+      const s = stub({ cites: { 5: [3] }, texts: { 3: 'the operator words' } });
+      expect(m.quoteFor({ mailFromId: 'coordinator-a', requestId: 5 }, s)).toBeUndefined();
+      const out = m.quotedInboxPage([entry(11, 'hello', 'coordinator-a', 5)], s, BUDGET, masker);
+      expect(out).toStrictEqual({ page: [{ deliveryId: 11, text: 'hello' }], remaining: 0 });
+      expect(s.cited).toEqual([]);
+      expect(s.read).toEqual([]);
     },
     'an owner with no programme row exempts its slug alone; an unowned or absent request exempts nothing': () => {
       const s = stub();
