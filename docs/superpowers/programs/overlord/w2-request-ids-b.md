@@ -29,7 +29,7 @@ the code rules where they differ.
 | B3 | `mail.requestId` exists | Absent | Present (`insertMail`, `insertSystemMailTx`) |
 | B3 | `GET /api/mail/:id` checks the box token only | As assumed: token, then `deliveryEnvelope`, masked by `maskDeep` | Unchanged |
 | B3 | `ccd/ccrc-api` `mail.fetch` sends no pair | As assumed: `[mail.fetch]='GET|/api/mail/{id}|yes|-'` | Unchanged |
-| B4 | The oldest kept build and the newest release without this piece | This box keeps `v0.0.1516` to `v0.0.1539`; the newest tag is `v0.0.1543` | — |
+| B4 | The oldest kept build and the newest release without this piece | This box kept `v0.0.1516` to `v0.0.1539`; this row named `v0.0.1543` the newest tag, which was stale (`v0.0.1544` existed). Section 6 has the corrected measurement; the other box was not read | — |
 
 **Seams for stage 2, found in step 0, and the coordinator's rulings on them** (stage 1 status, the coordinator's answer):
 
@@ -169,33 +169,45 @@ store's fail-closed test weakened each red a case.
 
 ## 6. Task B4: the rollback measurement
 
-Measured on two builds, `v0.0.1516` (the oldest kept) and `v0.0.1543` (the newest release; neither carries PR A), each
-from a scratch worktree under the session's temporary root, against a fixture `coord.db` this branch's migrations wrote
-(schema 138; the builds know 133 and 137). Each case ran that build's own code (`openCoordDb`, `CoordStore`,
-`dueDeliveries`, `mailNudgeOf`, `deliveryEnvelope` and a real `FleetWatcher` mail sweep over a faked pane). Both builds
-answered alike.
+Measured in two rounds, each build from a scratch worktree under the session's temporary root, against a fixture `coord.db`
+this branch's migrations wrote. Each case ran that build's own code (`openCoordDb`, `CoordStore`, `dueDeliveries`,
+`mailNudgeOf`, `deliveryEnvelope` and a real `FleetWatcher` mail sweep over a faked pane). The harness is a throwaway file
+(not in the tree), so it cannot be re-run from here (review 4319 A8).
 
-| Case | Expected (plan section 6) | Measured |
-|---|---|---|
-| 4. The columns | Boots, ignores `requestId` | Opens with one warning (`coord.db is at schema 138, this build knows 133` or `137`, `reading it as-is and migrating nothing`); the schema stays 138, even after an old-build write; runs, mail, deliveries and goals changes read with no `requestId`; an old-build mail insert writes it null. As expected |
-| 1. A queued relay | Delivered, the generic nudge, the stored envelope with no quote | `dueDeliveries` selects it; one sweep typed the generic nudge once and delivered it; the fetch serves the stored envelope only. As expected |
-| 2. A parked relay | One notice to a session named `overlord`, itself undeliverable, and one push, latched once | As expected (the notice rejected `undeliverable` after 5 attempts, "recipient not in registry"; one push naming `overlord`, latched over 16 sweeps), and one more: past the 24-hour park ceiling the relay is rejected and a second notice, `mail rejected: …`, is queued to `overlord`, which stays queued, with no push. Worse than the expectation by that one undeliverable notice |
-| 3. A held report | An ordinary delivery: the generic nudge, about 21 nudges, a silent `undeliverable` end | 21 identical nudges (`MAIL_REPLAY_MS` ten minutes, `MAIL_REPLAY_MAX_ATTEMPTS` 20), then `rejected` / `undeliverable` with `told: null`: no notice, push or sender mail. As expected |
+- **Round 1 (stage 2):** `v0.0.1516` and `v0.0.1543`, neither carrying PR A, against a fixture at schema 138. The first
+  draft of this section called `v0.0.1543` the newest release. It was not: `v0.0.1549` and later carry PR A and were already
+  tagged (review 4319 F2).
+- **Round 2 (fix round 1):**
+  - `v0.0.1556`, the newest release when measured, which carries PR A (34a9b44e33) and not this piece;
+  - `v0.0.1521`, the oldest build kept on this box;
+  - against a fixture at schema 139, written after this round's merge of `main`.
+
+  The oldest build kept on the other box (the server box) was not read: it cannot be reached from a session.
+
+| Case | Expected (plan section 6) | Builds without PR A: `v0.0.1516`, `v0.0.1521`, `v0.0.1543` | `v0.0.1556` (PR A, not this piece) |
+|---|---|---|---|
+| 4. The columns | Boots, ignores `requestId` | A true rollback: each opens the file with one warning (`coord.db is at schema 139, this build knows 134`, and on round 1 `138`/`133` or `137`, `reading it as-is and migrating nothing`). The schema stays put after an old-build write. Runs, mail, deliveries and goals read with no `requestId`. An old-build mail insert writes it null, and the stored ids stay. As expected | Not a rollback: that build knows schema 139, the fixture's own, so it opens it with no warning and nothing to refuse. It reads runs with no `requestId` key and writes a new mail's `requestId` null. The stored ids stay |
+| 1. A queued relay | Delivered, the generic nudge, the stored envelope with no quote | One sweep typed the generic nudge once and delivered it; the fetch serves the stored envelope only. As expected | The same |
+| 2. A parked relay | One notice to a session named `overlord`, itself undeliverable, and one push, latched once | As expected (the notice rejected `undeliverable` after 5 attempts, "recipient not in registry"; one push naming `overlord`, latched), and one more: past the 24-hour park ceiling the relay is rejected ("parked 24 h, never delivered") and a second notice, `mail rejected: …`, is queued to `overlord` and never delivered, with no push. Worse than the expectation by that one undeliverable notice | The same, notice for notice |
+| 3. A held report (to `overlord`) | An ordinary delivery: the generic nudge, about 21 nudges, a silent `undeliverable` end | 21 identical generic nudges, then `rejected` at the replay ceiling, with no notice, push or sender mail. As expected | Held, by PR A's report hold: its own line ("A report on a request waits in your inbox."), 0 nudges typed over 21 sweeps, and the delivery stays `queued` (attempts 0, replays 0), with no notice and no push. Better than the expectation: nothing is typed, and nothing is dropped |
 
 The exposure of cases 2 and 3 is accepted (RI16): nothing sends `overlord` mail before `overlord-route-v1`, and a rollback is
 the operator's act.
 
-**Known limit (the coordinator's ruling: no guard in this piece).** On `v0.0.1516` and `v0.0.1543` alike, a
-relay from the Overlord that a build without this piece reads:
+**Known limit (the coordinator's ruling: no guard in this piece).** A build without this piece reads a relay from the
+Overlord as measured above:
 
-- case 1, queued: is delivered as the generic nudge, and its envelope is served with no quote;
-- case 2, parked: raises one undeliverable notice to a session named `overlord` and one latched push, and past the 24-hour
-  park ceiling one more notice, `mail rejected: …`, queued to `overlord` and never delivered, with no push;
-- case 3, a held report: is nudged 21 times, then ends `undeliverable` in silence.
+- **case 1, queued, every build measured:** delivered as the generic nudge, its envelope served with no quote;
+- **case 2, parked, every build measured:** one undeliverable notice to a session named `overlord` and one latched push.
+  Past the 24-hour park ceiling there is one more notice, `mail rejected: …`, queued to `overlord` and never delivered, with
+  no push.
+- **case 3, a report to the Overlord:** a build without PR A nudges it 21 times, then drops it in silence. A build with PR A
+  (`v0.0.1556`) holds it, unnudged and queued.
 
-The guard belongs to the piece that first lets a server advertise the route word: the client refuses, unsent, a relay to a
-server that does not advertise it. The coordinator tickets it there. Nothing sends mail to the Overlord in production before
-that.
+The guard belongs to the piece that first lets a server advertise the route word, `overlord-route-v1`: the client refuses,
+unsent, a relay to a server that does not advertise it. The coordinator tickets it there. A client-side guard cannot reach
+relays already queued when a server is rolled back (review 4319 A7): those meet the old build as the table says. Nothing
+sends mail to the Overlord in production before `overlord-route-v1`.
 
 ## 7. Stage 2 departures, by slug
 
@@ -212,7 +224,9 @@ that.
   with `count` 0). What it cannot tell: which session or programme fetched it (the line carries no recipient id; the
   delivery's own rows say who it was addressed to), which Overlord generation was in effect, or the recipient's turn. Nor
   does it move the Overlord's last served read: `lastServedReadAt` matches a generation, and this line's is null (a case
-  pins it).
+  pins it). The line is written by the store's read, before the hash compare and the name check (review 4319 A1): a quote
+  whose text changed or that the name check withholds still leaves its one line, `rows` with `count` 1, which says the store
+  served the row to the fetch, not that its words reached the pane.
 - **`fetch-rule-covers-overlord-mail-only`:** the brief's "a mail naming a request" read against RI12's "mail from
   `overlord`": the rule covers mail from the Overlord's role; a coordinator's mail that names a request carries no operator
   words and is served as before (a route case pins it).
@@ -222,7 +236,8 @@ that.
   quote RI13 adds to the inbox would never reach a pane.
 - **`client-tests-in-their-own-file`:** the client's tests are a new file, since the client's test file is held elsewhere.
 - **`own-names-fail-closed`:** when the recipient programme's own names cannot be read, none are subtracted, so the check
-  withholds more, never less.
+  withholds more, never less. Its case (review 4319 F3): "an own-names read that throws subtracts no names: a line naming
+  the owner is withheld (own-names-fail-closed)", in `server/test/quoteReadsCases.ts`, killing mutant QR2.
 - **`rollback-note-in-the-task-note`:** the plan puts the measurement in a file beside the plan, under
   `docs/superpowers/plans/`, where the ledger guard's layout check refuses a file that is not a dated plan; it is section 6.
 - **`no-composition-root-edit`:** the plan lists `server/src/index.ts`; the routes already hold the private store and the
@@ -253,3 +268,53 @@ truthy test again, failing open) and SR-15 (only `true` counts); both are killed
 
 The second merge of `main`, at relay A's merge (#3685), conflicted in the mail routes census only, where both pieces admit
 their words at the same two spots; it keeps both.
+
+## 9. Fix round 1 (review 4319, ruled in call 2219)
+
+- **F1, the inbox pages before it quotes.** The inbox built a quote for every outstanding Overlord entry before the page
+  was cut, so an entry the page cut still read the private store and left a `rows` ledger line, and the quote sat outside
+  the page's 20 KiB budget. Now `server/src/coord/mailFetch.ts#quotedInboxPage` cuts the page first through the one pager,
+  `server/src/coord/envelope.ts#pageInbox`, which takes a size for each entry: its text's bytes and its quote's reserve
+  (`quoteReserveOf`). Only then are the page's rows quoted. Route cases in `server/test/mail-fetch-overlord.test.ts`:
+  - "case 11: two pages of Overlord entries: the ledger lines are exactly the page's quoted messages, and the cut entry
+    reads nothing";
+  - "case 12: a page whose budget the quote would pass: the Overlord entry waits for the next page, and its message is not
+    read".
+
+  Cases 7, 11 and 12 went red on the old behaviour, measured with a hand mutation. Case 7's inbox part now reads its two
+  relays as two pages.
+- **`quote-reserves-its-ceiling`** (departure): a quote's real size is known only from the private store's read, and that
+  read writes the ledger line. So the page reserves each quote's ceiling before any read: a fixed head (96 bytes), and per
+  cited message a fixed line (96 bytes) and the store's own cap on a message's text (`MESSAGE_TEXT_MAX_BYTES`, 16 KiB). The
+  citations come from the coordination store, which writes no ledger line. A quote's real bytes (`attestedBytes`: the head,
+  each line, and each text's UTF-8 bytes) never pass its reserve, so the page's real bytes stay within the budget. The cost:
+  an Overlord entry with a citation takes most of a page, so such entries usually come one to a page. The first entry
+  always rides, as before.
+- **F3, the quote builders' seam gets its proof.**
+  - `server/test/quoteReadsCases.ts`, run by `server/test/mail-quote-reads.test.ts`, has 16 cases:
+    - stub reads that throw (the citations read, the own-names read, the name-list read);
+    - a programme row whose home project is on the list;
+    - the own names reaching no wider than the owner and its home;
+    - the reserve, the byte measure and the page.
+  - Mutant set `QUOTE_READS_SET`, in `server/test/sim/quoteReadsSets.ts` and registered beside CR1-CR4, has floor 1. Each
+    of its mutants names its killing case: QR1 to QR12, 12 of 12 killed (new; nothing before).
+- **F2, the rollback measured again.** The four cases were re-run on `v0.0.1556`, the newest release carrying PR A and not
+  this piece, and on `v0.0.1521`, the oldest build kept on this box. Section 6 now gives the answer per build, and its Known
+  limit is rewritten from those answers.
+  - The other box's oldest kept build was not read.
+  - On `v0.0.1556`, case 3 is held, with no nudge and nothing dropped.
+  - On `v0.0.1556`, case 4 is no rollback at schema 139.
+- **`quote-unmeasured-whole`** (departure, A7): a citations read that fails answers the whole quote as the request id with
+  `unmeasured`. Table 5 has per-line answers only; with no citations there are no lines to answer. The client prints it as
+  "its citations could not be read". The first case of `quoteReadsCases.ts` pins it.
+- **`gate-suite-untouched`** (departure, A5): the plan's Task B3 lists `server/test/auth-gate.test.ts`. This piece changes
+  one reason text in the gate's exempt table and no count. The gate's own sweeps still cover the route, and the new
+  behaviour is pinned by the route suite's cases 2, 3 and 3b. So the gate suite is not edited.
+- **A3:** the fetch's `unauthenticated` branch, unreachable after the token check, sends its own 401, so a later edit cannot
+  leave the request hanging.
+- **A4:** the client indents a quoted text's later lines four spaces under its line (`ccd/ccrc-api`, its holder's yes
+  first). `server/test/ccrc-api-mail-quote.test.ts` adds a multi-line case and a backtick case, both red before.
+- **A6:** route cases 13 (the list changed between two fetches: rendered, then withheld) and 14 (the list unreadable at
+  fetch: every attested line withheld, the other lines kept, 200).
+- **A1:** in section 7, the recipient's line is written before the hash compare and the name check.
+- **The merge:** one merge of `main` at 3473885b96, clean.
