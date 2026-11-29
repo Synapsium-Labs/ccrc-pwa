@@ -175,6 +175,10 @@ dependence on the coding harness.
   words, and the floors runner keeps #3795's op-key set beside the follow-up's.
 - **The held files**, by one packet to Kit W1 and its yes: `schema.ts`, `coord-db.test.ts`, `limit-samples-store.test.ts`
   and `run-close-switch.test.ts`, each applied with the Edit tool and checked byte-equal to the packet's resolution.
+- **One merge** of `main` at `1881624caf`, after the coordinator's request doors (#3778) landed. Six files conflicted, all
+  keep-both: the request store's header (#3778's words, then the follow-up writer's sentence), the mail routes census (the
+  request-answer guard beside the follow-up's), the floors' keys and sets, request-move-callers (the follow-up lane's row beside
+  the doors' row and carve-out) and time-ports. The migration stays 142 and the lanes 70: #3778 adds neither.
 
 ## 3. Departures
 
@@ -290,9 +294,8 @@ sources taken before matched after):
 - **The migration's slot.** Entry 142 is this piece's by position on `main` at `40168e4b68` (141 migrations), by the
   coordinator's change of order: act rows A part two (#3795) landed first at 141. Kit W1 moves to the next free slot at its
   own landing (its yes to this piece's packet says so).
-- **Landing points promised to peers** (whoever lands second keeps both sides): the coordinator doors' request move callers row,
-  carve-out and handle holder entry, its request-answer kebab guard, its six floor keys and its floors set (#3778), still to
-  come.
+- **Landing points promised to peers** (whoever lands second keeps both sides): act reads A's floor keys, floors set and
+  request store read (#3755), still to come. The coordinator doors' (#3778) are kept since its landing.
 - **Kept at the landing merges.** Act journal A's lane and its three core-vocab files, done tests B's lane and request move row,
   and the request measures' kebab guard. The writers map now names `applyMoveRowInTx`, done tests B's rename, as the move's
   writer of `followUpAt`. Home requests A's next-step and spend guards and floor keys, request ids B's mail-fetch guard and
