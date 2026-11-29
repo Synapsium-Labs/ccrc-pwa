@@ -423,6 +423,7 @@ export const REQUIRED_VERB_FLAG = {
   'docs-index': '--all', 'docs-tree': '--project', 'docs-show': '--project', 'docs-fetch': '--project', 'docs-log': '--project',
   'docs-show-range': '--project',
   'docs-folder-read': '--label',
+  'kit-homes': '--all',
   'ws-collect': '--expect',
   'ws-orphan': '--expect',
   'ws-title': '--session',
@@ -759,6 +760,9 @@ export const EXEC_WHITELIST = {
     // or a frame, read-only, ENROLLED above on `--label`; ccd resolves the label from its registry and dies with usage on any
     // other shape.
     ['docs-folder-read', '--label'],
+    // The census of the rostered account homes (Kit W1 A6, behind `kit-homes-v1`): read-only, one JSON line of names only,
+    // ENROLLED above on `--all` as `docs-index` is; ccd dies with usage on any other shape and writes nothing.
+    ['kit-homes', '--all'],
     // THE CHILD TEMP-ROOT COLLECTOR (child reclamation spec 2026-09-22 §5.10): the fourth destructive verb, and the third
     // the SERVER sends with no human in the path — on a witnessed child temp root whose workspace is gone. Granted on its
     // confirmation token for ws-reclaim's reason, ENROLLED in `REQUIRED_VERB_FLAG` above (g20), and its audit rides

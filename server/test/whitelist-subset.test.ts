@@ -740,6 +740,8 @@ describe('layer 2c — exact argv, not just prefix compliance (mutation-sweep fi
     docsFolderRemove: ['docs-folder', '--remove', 'notes'],
     // X2 P2.2: the tree, 5 tokens after the verb; the other three shapes are pinned below.
     docsFolderRead: ['docs-folder-read', '--label', 'notes', '--op', 'tree'],
+    // Kit W1 A6: the read-only census of the account homes, `--all` its one flag.
+    kitHomes: ['kit-homes', '--all'],
   };
 
   it.each(Object.keys(CCD_ARGV) as (keyof typeof CCD_ARGV)[])('%s builds the exact argv, token for token', (key) => {

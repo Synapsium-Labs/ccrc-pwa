@@ -451,7 +451,7 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   timer is a deadline inside one adapter call when its handle is a local of that call or is not kept at all; a
   timer whose handle is stored on an object field or at module scope is a scheduler or poller. PWA: `*Words.ts`, policy and pure lib
   modules are L1; `lib/api.ts` is L3; stores, hooks, components and screens are L4. Every `server/src` and
-  `pwa/src` file has one ring and one of contexts C1–C9, C11 or K, decided by the spec's "Deciding a file's ring and
+  `pwa/src` file has one ring and one of contexts C1–C9, C11, C12 or K, decided by the spec's "Deciding a file's ring and
   context" rules and table. No account-name list in ANY shipped source file. **No overloaded null at a seam** — two conditions a caller handles differently must not
   collapse to the same value; that's a defect, not style. The server runs `Fastify({ logger: false })`, so `req.log.*` is a silent no-op — a server log line is `console.warn('ccrc-server: …')`, never `req.log`.
 - **Single-source-of-truth values are enumerated once and derived:** runtime lists come from the type
@@ -763,6 +763,11 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   the server sent over the agent link, never by the token it hands out) and `POST /api/token/rotate` (session-only,
   the console's "Rotate now") consult no box token either; they register from `server/src/token/routes.ts`, which
   the census reads as a lane source of its own and checks against `CODE_DOORS` and `TOKEN_DOORS` in both directions.
+  Kit's reads, `GET /api/kit`, `GET /api/kit/drift` and `GET /api/kit/seed`, are session-gated when armed. Its writes,
+  `POST /api/kit/seed`, `PUT /api/kit/layers/:scope/:key` and `PUT /api/kit/sources/:name`, ask the account gate,
+  with step-up for applying the seed or widening a layer or source trust. None consults the box token. All six register
+  from `server/src/kit/routes.ts`, which the census checks against `KIT_DOOR_KEYS` in both directions, outside the
+  coordination-write counts.
   Don't assume — read the guards.
 - **The dispatch cap counts ACTIVE runs** (`ACTIVE_RUN_STATES` in `shared/api.ts`: `dispatched`, `working`,
   `unknown`) — a run at `awaiting-review`/`merging`/`closing`/`planned` holds no slot, and `advance -> working`

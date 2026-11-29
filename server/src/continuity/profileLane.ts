@@ -35,7 +35,7 @@
 import { CONTINUITY_LANE, LAUNCH_PROFILE_LANE, laneArmGate, type LaneArmLane } from '../../../shared/lane-arm.js';
 import { ROUTE_WRITABLE_FIELDS, isRegistryId, type BuildAgreement, type ChildMark, type RouteField, type RouteFields, type RunKind } from '../../../shared/api.js';
 import { HISTORY_STEER_ON_DIR, type ReadFailure } from '../../../shared/agent-protocol.js';
-import { FLEET_ROLES } from '../../../shared/fleetRoles.js';
+import { FLEET_ROLES, type FleetRole } from '../../../shared/fleetRoles.js';
 import { ADVISOR_ROUTE_CAP, CCD_ARGV, capSupported, ccdCan, sweepDec } from '../ccdargv.js';
 import { routeSetOutcome } from '../routeSetOutcome.js';
 import type { CoordStore } from '../coord/store.js';
@@ -160,6 +160,11 @@ export interface ProfileLaneResult {
   readonly memoryUnread: number;
   /** Coordinators whose `advisor` was left alone because a fact `advisorFor` needs could not be read. */
   readonly advisorUnread: number;
+  /** The role each row's pass decided (Kit W1 A8: the kit's drift read asks the lane that decides a session's launch profile, and
+   *  assembles no role facts of its own). Shadow or live alike; a row skipped before its role is decided (the designation or the
+   *  open runs unmeasured, a bad id, a route that could not be read, a coordinator-or-plain reading) is absent, and so is a row
+   *  whose reading is only undecided (worker-or-reviewer, which the profile reads as worker): absent means unmeasured. */
+  readonly roles: ReadonlyMap<string, FleetRole>;
 }
 
 const zeroFields = (): Record<ProfileField, number> => ({ profile: 0, automem: 0, compact: 0, compactwindow: 0, profiledigest: 0, advisor: 0 });
@@ -191,6 +196,7 @@ export async function profilePass(deps: ProfileLaneDeps, rows: readonly ProfileR
   let counts: ReadonlyMap<string, AdvisorDay> | 'unmeasured' = 'unmeasured';
   if (advisorCap) { try { counts = coord.advisorDayCounts(day); } catch { counts = 'unmeasured'; } }
   let advisorUnread = 0;
+  const roles = new Map<string, FleetRole>();
   const byField = zeroFields();
   let would = 0; let written = 0; let failed = 0; let deferred = 0; let unsupported = 0;
   let routeUnread = 0; let roleUnread = 0; let steered = 0; let steerUnread = 0; let memoryUnread = 0;
@@ -208,6 +214,7 @@ export async function profilePass(deps: ProfileLaneDeps, rows: readonly ProfileR
       ? await deps.reads.declaredIntent(r.id) : 'unmeasured';
     const reading = roleOf(roleFactsOf(r.id, { child: r.child, childRunKind: runKind(r.child), openCoordinators, intentDeclared: intent, designation }));
     if (reading.kind === 'undecided' && reading.between === 'coordinator-or-plain') { roleUnread += 1; continue; }
+    if (reading.kind === 'role') roles.set(r.id, reading.role);
     let want = profileFor(reading, memory ?? 'off', null, continuityLive);
     const row = FLEET_ROLES[want.profile].launchProfile;
     if (continuityLive && row.compaction !== null) want = profileFor(reading, memory ?? 'off', windowOf(await deps.reads.usage(r.id)), true);
@@ -262,7 +269,7 @@ export async function profilePass(deps: ProfileLaneDeps, rows: readonly ProfileR
   }
   const result: ProfileLaneResult = {
     live, continuityLive, would, byField, written, failed, deferred, unsupported, routeUnread, roleUnread, steered, steerUnread,
-    memoryUnread, advisorUnread,
+    memoryUnread, advisorUnread, roles,
   };
   logPass(deps, result, failures);
   skewPass(deps, rows, designationRaw, builds);

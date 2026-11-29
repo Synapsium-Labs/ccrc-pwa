@@ -4983,6 +4983,27 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE overlord_requests ADD COLUMN movedAt INTEGER;
   ALTER TABLE overlord_requests ADD COLUMN rungUnmeasuredSince INTEGER;
   `,
+
+  // ── 143: user_version 142 -> 143 ──────────────────────────────────────────
+  // The kit store (Kit W1 Task A5; plan docs/superpowers/plans/2026-11-29-kit-w1-store.md): four new tables, the packages and
+  // marketplace sources a session's kit is composed from, the role and project layers that name packages, and the event record
+  // of every write. ONE writer of all four, `kit/kitStore.ts` (`applySeed`, `setLayer`, `setSourceTrust`); `parts` and a
+  // layer's `packages` are JSON, a source's `trusted` is 0 or 1, and `origin` says whether the seed or the operator wrote a row.
+  // FOUR NEW TABLES only: an older build opening a file at this entry's version takes rule 3, never names them, and boots. The
+  // slot is the first free one by position on `main` at this branch's last merge of it (origin/main held 142 entries when the
+  // slot was measured). RE-MEASURE the slot before merge (it must print 142 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE kit_packages (name TEXT PRIMARY KEY, version TEXT NOT NULL, source TEXT NOT NULL,
+    kind TEXT NOT NULL, parts TEXT NOT NULL, origin TEXT NOT NULL, addedAt INTEGER NOT NULL);
+  CREATE TABLE kit_sources (name TEXT PRIMARY KEY, kind TEXT NOT NULL, location TEXT NOT NULL,
+    trusted INTEGER NOT NULL CHECK (trusted IN (0,1)), origin TEXT NOT NULL, changedAt INTEGER NOT NULL, changedBy TEXT NOT NULL);
+  CREATE TABLE kit_layers (scope TEXT NOT NULL CHECK (scope IN ('role','project')), key TEXT NOT NULL,
+    packages TEXT NOT NULL, updatedAt INTEGER NOT NULL, updatedBy TEXT NOT NULL, PRIMARY KEY (scope, key));
+  CREATE TABLE kit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL,
+    act TEXT NOT NULL CHECK (act IN ('seed','layer','trust')), detail TEXT NOT NULL);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

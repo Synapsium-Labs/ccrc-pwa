@@ -83,6 +83,8 @@ const ID_BUILDERS = {
   // X2 P2: the outside-folder builders take a folder label (the server checks `DOCS_FOLDER_LABEL_RE` before any exec, and ccd
   // checks it again) and a path or a pin, never a registry id.
   docsFolderList: 'no-id', docsFolderAdd: 'no-id', docsFolderRemove: 'no-id', docsFolderRead: 'no-id',
+  // Kit W1 A6: the census of the account homes takes no id.
+  kitHomes: 'no-id',
 } as const satisfies Record<keyof typeof CCD_ARGV, 'id' | 'no-id'>;
 
 type IdBuilder = {

@@ -800,9 +800,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[138] (claude_build_frames.shape, the box frames alarm, Desktop polish wave 198),
     // and MIGRATIONS[139] (overlord_act_journal_head and overlord_act_heads, the Overlord act journal's head row and signed heads, W2),
     // and MIGRATIONS[140] (continuity_witness_checks.opKey, the operation key a witness check was made under, Overlord W2 act rows A),
-    // and MIGRATIONS[141] (the follow-up's six columns on overlord_requests, Overlord W2 follow-up).
-    expect(COORD_SCHEMA_VERSION).toBe(142);
-    expect(MIGRATIONS.length).toBe(142);
+    // and MIGRATIONS[141] (the follow-up's six columns on overlord_requests, Overlord W2 follow-up),
+    // and MIGRATIONS[142] (kit_packages, kit_sources, kit_layers and kit_events, the kit store, Kit W1 A5).
+    expect(COORD_SCHEMA_VERSION).toBe(143);
+    expect(MIGRATIONS.length).toBe(143);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -971,8 +972,9 @@ describe('coord.db: migration 11 — runs.kind and runs.reviews (design 2026-09-
     // and MIGRATIONS[138] (the box frames alarm's shape column),
     // and MIGRATIONS[139] (the Overlord act journal's head row and signed heads),
     // and MIGRATIONS[140] (the witness checks' operation key),
-    // and MIGRATIONS[141] (the follow-up's six columns); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(142);
+    // and MIGRATIONS[141] (the follow-up's six columns),
+    // and MIGRATIONS[142] (the kit store's four tables, Kit W1 A5); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(143);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();

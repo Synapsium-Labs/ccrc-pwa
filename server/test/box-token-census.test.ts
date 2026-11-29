@@ -1841,3 +1841,72 @@ describe('the frames read: a helper-registered route whose box-token check is co
     expect(COORD_SRC.match(/\bregisterTestboxFramesRoute\(app\b/g), 'the helper is called once in coord/routes.ts').toHaveLength(1);
   });
 });
+
+// ── the kit surface (Kit W1 Task A8; the kit's six operator doors) ──────────────────────────────────────────────────────
+//
+// `server/src/kit/routes.ts` registers the kit's doors: three reads under the session gate, and three writes behind the
+// account gate (a step-up for the seed, a widening layer and a trusted source). Like the accounts doors they are session-only
+// operator acts, never a box token, and they change no coordination state a coordinator reads, so the census is the accounts
+// surface's: every registration is a door in `KIT_DOOR_KEYS`, in both directions; no file under `server/src/kit/` consults the
+// box token; none is EXEMPT; a planted call is SEEN; and the doors join neither `SESSION_ONLY_ALL` nor `ALL_LANES`.
+// CLAUDE.md's box-token bullet names them separately, without changing the coordination-write counts.
+describe('the kit surface: six session-only doors, no box token (Kit W1 A8)', () => {
+  const KIT_SRC = read('server/src/kit/routes.ts');
+  /** Every source file of the kit context, by listing the directory, so a file added there is read without an edit here. */
+  const KIT_FILES = readdirSync(path.join(REPO, 'server', 'src', 'kit'))
+    .filter((f) => f.endsWith('.ts')).sort().map((f) => `server/src/kit/${f}`);
+  /** The doors, by method and path. Hand-kept for the NAMES only: the cases below derive the same set from the file. */
+  const KIT_DOOR_KEYS = ['GET /api/kit', 'GET /api/kit/drift', 'GET /api/kit/seed', 'POST /api/kit/seed',
+    'PUT /api/kit/layers/:scope/:key', 'PUT /api/kit/sources/:name'];
+  const KIT_DOORS = KIT_DOOR_KEYS.map((k) => k.slice(k.indexOf(' ') + 1));
+  const REGISTERED = registrationsIn(KIT_SRC).map((r) => r.key);
+  const pathOf = (k: string): string => k.slice(k.indexOf(' ') + 1);
+  const SOURCES_LINE = "app.put('/api/kit/sources/:name', async (req, reply) => {";
+
+  it('kit/routes.ts registers what the checks below reason over, each once, and every kit file is read', () => {
+    expect(REGISTERED.length, 'the kit scan collapsed — this describe is over nothing').toBe(KIT_DOOR_KEYS.length);
+    expect(new Set(REGISTERED).size, 'a kit route is registered twice').toBe(REGISTERED.length);
+    expect(KIT_FILES, 'the kit directory listing lost a file this census must read').toEqual(expect.arrayContaining([
+      'server/src/kit/decideKit.ts', 'server/src/kit/kitStore.ts', 'server/src/kit/routes.ts',
+    ]));
+  });
+
+  it('KIT_DOOR_KEYS is exactly what kit/routes.ts registers, method and path, in both directions', () => {
+    expect([...REGISTERED].sort(), 'kit/routes.ts and KIT_DOOR_KEYS disagree — a route was added or removed on one side only')
+      .toEqual([...KIT_DOOR_KEYS].sort());
+  });
+
+  it("CLAUDE.md's box-token bullet names every Kit door by method and path", () => {
+    const bullet = passage('CLAUDE.md, the box-token bullet', CLAUDE_MD,
+      '- **Box token gates every coordination WRITE**', '\n- **');
+    expect(bullet.match(/`(?:GET|POST|PUT|PATCH|DELETE) \/api\/kit(?:[\/][^`]+)?`/g)?.sort())
+      .toEqual(REGISTERED.map((key) => `\`${key}\``).sort());
+  });
+  it('no kit file consults the box token, and no kit door is EXEMPT (gate.ts, read as text)', () => {
+    for (const rel of KIT_FILES) {
+      const src = read(rel);
+      for (const re of GATE_PATTERNS) {
+        expect(re.test(src), `${rel} consults the box token (${re.source}) — a kit door would be gated by it`).toBe(false);
+      }
+    }
+    expect(lanesIn(KIT_SRC)).toEqual([]);
+    for (const k of KIT_DOOR_KEYS) expect(GATE_SRC, `${k} became EXEMPT`).not.toContain(`  ['${k}',`);
+  });
+
+  it('a box-token call planted after the sources registration is SEEN — the lane source is live', () => {
+    expect(KIT_SRC, 'the sources registration line moved — re-point this control at it').toContain(SOURCES_LINE);
+    for (const call of ['requireMailToken(req, reply);', 'checkMailToken(deps.mailToken ?? null, undefined);']) {
+      const planted = KIT_SRC.replace(SOURCES_LINE, `${SOURCES_LINE}\n    ${call}`);
+      expect(GATE_PATTERNS.some((re) => re.test(planted)), `a planted ${call} went unseen by the file scan`).toBe(true);
+    }
+    expect(lanesIn(KIT_SRC.replace(SOURCES_LINE, `${SOURCES_LINE}\n    requireMailToken(req, reply);`)), 'a planted lane went unseen by the lane slicer')
+      .toEqual(['PUT /api/kit/sources/:name']);
+  });
+
+  it('KIT_DOORS joins neither the session-only coordination writes nor the box-token lanes', () => {
+    for (const door of KIT_DOORS) {
+      expect(SESSION_ONLY_ALL, `${door} was counted as a coordination write`).not.toContain(door);
+      expect(ALL_LANES.map(pathOf), `${door} was counted as a box-token lane`).not.toContain(door);
+    }
+  });
+});

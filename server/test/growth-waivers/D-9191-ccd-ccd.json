@@ -1,0 +1,8 @@
+{
+  "file": "ccd/ccd",
+  "maxDelta": 142,
+  "d": "D-9191",
+  "reason": "Kit W1's read-only census of the account homes, `ccd kit-homes --all` (cmd_kit_homes and nine helpers, _kit_present, _kit_json, _kit_names, _kit_settings, _kit_plugin_parts, _kit_plugins, _kit_marketplaces, _kit_home_unread and _kit_home): per rostered home, names, versions, event names and hook fingerprints only, one JSON line; it writes nothing and never prints a command, an environment or a URL's userinfo, query or fragment; measured +142 net code lines against the merge-base (the final review's fixes added the plugin manifest's inline hooks and servers to _kit_plugin_parts); kept in ccd/ccd because ccd is the one component that names Claude Code's on-disk layout, and a new installed library would add an install-spine change for one read verb",
+  "added": "2026-11-29",
+  "createdAt": "2026-11-29"
+}

@@ -15,17 +15,19 @@ import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import type { FleetIO, MeasuredStat } from '../src/io.js';
 import { FleetWatcher } from '../src/watch.js';
+import { fakeTime } from './fakeTime.js';
 import { seedRoster, testDeps } from './helpers.js';
 import { quietWatcher } from './laneQuiet.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
 const ID = 'lane-a-project-a';
+const PASS_AT = 1_786_000_012_345;
 
 afterEach(removeTmpFixtures);
 
 /** One shadow pass over one never-routed plain session, with the fleet io's `stat` answered by `answer` (or the real
- *  file system when it is null); returns the paths `stat` was asked and the lane's line. */
-async function pass(answer: MeasuredStat | 'throw' | null, plant = false): Promise<{ asked: string[]; line: string; ccrcDir: string }> {
+ *  file system when it is null); returns the probed paths, the lane's line and the watcher's published role reading. */
+async function pass(answer: MeasuredStat | 'throw' | null, plant = false) {
   const home = mkTmp('ccrc-profile-watch-');
   seedRoster(home);
   mkdirSync(path.join(home, '.cc-sessions'), { recursive: true });
@@ -50,18 +52,25 @@ async function pass(answer: MeasuredStat | 'throw' | null, plant = false): Promi
       return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v;
     },
   }) as FleetIO;
-  const w = new FleetWatcher({ ...base, cfg, coord, io } as never, new Bus(), 10_000);
+  const w = new FleetWatcher({ ...base, cfg, coord, io, time: fakeTime({ wallMs: PASS_AT }).ports }, new Bus(), 10_000);
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   try {
+    const before = w.lastProfileRoles();
     await w.sweepLaunchProfile([{ id: ID, child: { kind: 'none' }, route: null, wrapper: 'lane-a', unmeasured: [] } as never]);
     const line = warn.mock.calls.flat().map(String).find((l) => l.startsWith('ccrc-server: launch-profile')) ?? '';
-    return { asked, line, ccrcDir: cfg.ccrcDir };
+    return { asked, line, ccrcDir: cfg.ccrcDir, before, after: w.lastProfileRoles() };
   } finally {
     warn.mockRestore();
     await quietWatcher(w);
     coord.db.close();
   }
 }
+
+it('publishes the shadow pass\'s decided roles and wall time, not a reading before the pass', async () => {
+  const { before, after } = await pass(null);
+  expect(before).toBeNull();
+  expect(after).toEqual({ at: PASS_AT, roles: new Map([[ID, 'plain']]) });
+});
 
 describe('the watcher\'s steer-marker read (review 2024 F1)', () => {
   it('asks the fleet io for <ccrcDir>/history/steer-on/<id>, and a proven absence lets the pass count its write', async () => {

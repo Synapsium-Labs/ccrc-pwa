@@ -4,9 +4,8 @@
 // (`reportRow.ts#expectReportRow`), because their tasks move them: `pythonRedactorTables()` 1 at base (C5h takes it to 0)
 // and `logLineRedactors()` 2 (C5i takes it to 1). Each prints its sites and holds only that every name is a base site or
 // the plan's target, each once, and that the query still finds one where the target keeps a site; the exact
-// may-only-shrink pin lands in that task's ratchet commit. `inlineUserinfoStrips()` is 0 since D-7918: `ccd/ccrc-doctor-checks#_check_box-settings` no longer strips a
-// setting's displayed value inline (CCRC_RELEASE_BASE_URL shows its origin through `_upd_url_origin`), so it is pinned
-// empty and may only stay so.
+// may-only-shrink pin lands in that task's ratchet commit. Doctor's release base uses `_upd_url_origin` (D-7918), so
+// `inlineUserinfoStrips()` pins only the Kit marketplace field projection described beside its row below.
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -121,10 +120,19 @@ describe('inlineUserinfoStrips: userinfo strips outside a counted function, in b
     expect(inlineUserinfoStrips(edited).map((s) => s.name)).toEqual(['ccd/sibling#fx_redact']);
   });
 
-  it('REAL: 0, may only shrink: doctor\'s release base shows its origin through _upd_url_origin, no inline strip (D-7918)', () => {
+  it('FIXTURE: an anchored greedy jq userinfo strip is inline; an unanchored non-userinfo substitution is not', () => {
+    const t = tree({ 'ccd/ccd': `${SH}strip_remote() {\n  jq 'sub("^[^/]*@"; "")'\n}\nstrip_scp() {\n  jq 'sub("^[^/]*@(?=[^/:@]+:)"; "")'\n}\nstrip_label() {\n  jq 'sub("[^/]*#"; "")'\n}\n` });
+    expect(inlineUserinfoStrips(t).map((s) => s.name)).toEqual(['ccd/ccd#strip_remote', 'ccd/ccd#strip_scp']);
+  });
+
+  // Kit W1 A6: ONE recorded site, `ccd/ccd#_kit_marketplaces`, legitimately different (a security boundary: the census line
+  // leaves ccd over the agent link, so a marketplace location loses its userinfo, query and fragment where it is read, and the
+  // kit store needs repository paths and SCP sources, which `_upd_url_origin` cannot supply). See Task A6 in
+  // docs/superpowers/plans/2026-11-29-kit-w1-store.md. Doctor's release base stays at no inline strip (D-7918).
+  it('REAL: 1, may only shrink: doctor\'s release base shows its origin through _upd_url_origin (D-7918); the one site left is the kit census\'s marketplace location (Kit W1 A6)', () => {
     const sites = inlineUserinfoStrips();
     show('inlineUserinfoStrips', sites);
-    expect(sites.map((s) => s.name)).toEqual([]);
+    expect(sites.map((s) => s.name)).toEqual(['ccd/ccd#_kit_marketplaces']);
   });
 });
 

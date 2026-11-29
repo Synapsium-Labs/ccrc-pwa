@@ -77,6 +77,7 @@ import { registerLabelCardRoutes } from './coord/labelCardRoutes.js';
 import { registerOverlordActRoutes } from './coord/overlordActRoutes.js';
 import { actDoorsStoreOf } from './coord/overlordActsStore.js';
 import { labelCardStoreOf } from './coord/labelQueueStore.js';
+import { registerKitRoutes } from './kit/routes.js';
 import { registerNameListRoutes } from './operatorModel/nameListRoutes.js';
 import { promptTargetVerdict, type PromptTargetVerdict } from './operatorModel/messages.js';
 import { NO_DESIGNATION, promptRecheck, recordOperatorPrompt } from './operatorModel/promptRecord.js';
@@ -360,6 +361,8 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   // The box frames read (Desktop polish wave 187): a frame is text a build drew, reduced at source and checked again before it
   // is served; a text the masker would change is refused there, so this hook never changes a frame it passes.
   '/api/testbox/frames',
+  // The kit's three reads (Kit W1 A8): a census `detail` is ccd's own words, and a name is what a home or an operator wrote.
+  '/api/kit', '/api/kit/drift', '/api/kit/seed',
 ]);
 /** Whether the one answer hook masks a route's answer (D-5995). */
 export const answerMasked = (method: string, url: string | undefined): boolean =>
@@ -3024,6 +3027,9 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     changed: () => { bus.emit('waiting'); } });
   registerLabelCardRoutes(app, { gate: accountGate, store: () => (deps.coord ? labelCardStoreOf(deps.coord.db) : undefined),
     messages: () => deps.operatorModel, mail: () => deps.coord, now: () => deps.time.clock.wall() });
+  // The kit's six operator doors (Kit W1 A8): the store is coord.db's, the fleet and the launch-profile lane's roles are the watcher's.
+  registerKitRoutes(app, { gate: accountGate, db: () => deps.coord?.db, runCcd: deps.runCcd, fleetState: () => deps.fleetState,
+    fleet: () => watcher?.currentFleetListing()?.sessions ?? null, profileRoles: () => watcher?.lastProfileRoles() ?? null, now: () => deps.time.clock.wall() });
   registerDecisionModelRoutes(app, {
     store: () => deps.decisions?.store, ccrcDir: deps.cfg.ccrcDir, gate: accountGate, time: deps.time, notice,
     actorOf: consoleActor,
