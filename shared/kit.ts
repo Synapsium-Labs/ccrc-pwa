@@ -34,6 +34,8 @@ export interface KitPackage {
 
 /** Where a source's packages come from. */
 export type KitSourceKind = 'github' | 'git' | 'url' | 'directory' | 'other';
+const KIT_SOURCE_KIND_MAP: Record<KitSourceKind, true> = { github: true, git: true, url: true, directory: true, other: true };
+export const KIT_SOURCE_KINDS: readonly KitSourceKind[] = Object.keys(KIT_SOURCE_KIND_MAP) as KitSourceKind[];
 
 /** One marketplace the operator has registered. */
 export interface KitSource {
