@@ -432,6 +432,21 @@ describe('the recommendation on a decide item (plan PL9; spec §3.2, D24)', () =
     expect(screen.queryByRole('region', { name: 'Why it is recommended' })).toBeNull();
   });
 
+  // Wave 200, fix round 1 (review 4292 F3): the choices are described by the reasons as drawn, with the page's link rule, so
+  // the description names the address a link opens, never words that name another. (A fenced block's bar words also reach
+  // it: review 4219 F7, a stated limit whose cure belongs to the renderer.)
+  it('the choices\' description is the drawn reasons: a link whose words are another address reads the address it opens', () => {
+    show(decide({ recommendedWhy: 'Read [https://good.example/a](https://evil.example/x) first.' }));
+    const group = screen.getByRole('group', { name: 'Your decision' });
+    const described = document.getElementById(group.getAttribute('aria-describedby') ?? '');
+    const region = screen.getByRole('region', { name: 'Why it is recommended' });
+    const link = within(region).getByRole('link');
+    expect(link.getAttribute('href')).toBe('https://evil.example/x');
+    expect(described?.contains(link)).toBe(true);
+    expect(described?.textContent).toBe('Read https://evil.example/x first.');
+    expect(described?.textContent).not.toContain('good.example');
+  });
+
   it('a long reason and six options all draw, the mark on the sixth', () => {
     const six = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'];
     show(decide({ options: six, recommended: 5, recommendedWhy: 'x'.repeat(2000) }));
@@ -968,7 +983,14 @@ describe('fix round 2: an outside link says where it goes', () => {
   const ROUND_3: ReadonlyArray<readonly [string, string, string | null]> = [
     ['an empty-alt image inside a worded link (the reviewer\'s probe)', '[https://github.co![](m/org/repo)](https://github.co)', ' (github.co)'],
     ['a backslash before an at sign, bare (the reviewer\'s probe)', 'https://evil.example\\@github.com/x', ' (evil.example)'],
-    ['a backslash before an at sign, as its own words', '[https://evil.example\\@github.com/x](https://evil.example\\@github.com/x)', ' (evil.example)'],
+    // Markdown decodes `\@` in a destination, so this link reads as userinfo and is refused (F9); the anchor drawn is the
+    // splitter's, over its words, as the bare probe above (wave 200, review 4251 F2).
+    ['a backslash before an at sign as its own words: refused as userinfo, its words linked by the splitter', '[https://evil.example\\@github.com/x](https://evil.example\\@github.com/x)', ' (evil.example)'],
+    // An escaped backslash stays one in the destination, but the destination reaches the link step percent-encoded (`%5C`),
+    // so before an at sign it is userinfo too and refused; the words, which keep their source, are linked by the splitter.
+    ['an escaped backslash before an at sign as its own words: refused as userinfo too, its words linked by the splitter', '[https://evil.example\\\\@good.example/x](https://evil.example\\\\@good.example/x)', ' (evil.example)'],
+    // Anywhere else an escaped backslash reaches the accepted-link arm, and the link draws where it opens, percent-encoded.
+    ['an escaped backslash in a path as its own words: the accepted link, drawn as the address it opens', '[https://example.com/a\\\\b](https://example.com/a\\\\b)', null],
     ['the address inside code', '[`https://example.com/x`](https://example.com/x)', ' (example.com)'],
     ['the address inside bold', '[**https://example.com/x**](https://example.com/x)', ' (example.com)'],
     ['the address as plain words', '[https://example.com/x](https://example.com/x)', null],
@@ -978,12 +1000,38 @@ describe('fix round 2: an outside link says where it goes', () => {
     ['a written default port (a repeated host, intended)', '[https://example.com:443/x](https://example.com:443/x)', ' (example.com)'],
     ['an image whose alt is its address less a character', '![https://example.com/a](https://example.com/ab)', ' (example.com)'],
     ['an empty-alt image standing alone draws its address', '![](https://example.com/i.png)', null],
+    // Wave 200 (review 4251 F1): the slash arm is an origin's lone slash only. An image is the one way to reach it with more
+    // than an origin (a written link is rewritten first): a path, a query or a fragment before the slash draws the host.
+    ['an image whose alt is its address less a trailing slash after a path', '![https://example.com/a](https://example.com/a/)', ' (example.com)'],
+    ['an image whose alt is its address less a trailing slash after a query', '![https://example.com/?a=](https://example.com/?a=/)', ' (example.com)'],
+    ['an image whose alt is its address less a trailing slash after a fragment', '![https://example.com/#](https://example.com/#/)', ' (example.com)'],
+    // Review 4251 F3: what is drawn decides, not what it reads as. A mark the guard puts back as text leaves the anchor several
+    // text nodes that together read as its own address: it is not one plain run, so its host follows.
+    ['an anchor of several text nodes that read as its own address', '[https://example.com/a*b*](https://example.com/a*b*)', ' (example.com)'],
   ];
   it.each(ROUND_3)('fix round 3: %s', (_name, text, host) => {
     show(itemView({ why: `Read ${text} first.` }), PROG);
     expect(anchors(), drawn()).toHaveLength(1);
     expect(hostAfter(), drawn()).toEqual([host]);
     expect(holds(anchors()[0]!), drawn()).toBe(true);
+  });
+
+  // Review 4251 F3: an image inside a link draws its alt as the link's words. Here the alt is the link's own address, so the
+  // page reads as one plain run, but what the anchor was handed is an image, not a run of text: it fails closed and its host
+  // follows, a host that adds nothing (the safe direction; the DOM oracle above would call it its own address).
+  it('an image inside a link whose alt is the link\'s own address: the host follows', () => {
+    show(itemView({ why: 'Read [![https://example.com/x](https://example.com/i.png)](https://example.com/x) first.' }), PROG);
+    expect(outside(), drawn()).toEqual([{ words: 'https://example.com/x', href: 'https://example.com/x', host: '(example.com)' }]);
+  });
+
+  // Review 4236's unmeasured path, measured (wave 200): raw HTML inside a link's words is drawn as its text, inside the anchor,
+  // and the host follows, since the anchor holds more than one plain run.
+  it('raw HTML inside a link\'s words is drawn as text inside the anchor, and its host follows', () => {
+    show(itemView({ why: 'Read [https://example.com/<b>x</b>](https://example.com/x) first.' }), PROG);
+    expect(anchors(), drawn()).toHaveLength(1);
+    expect(anchors()[0]!.textContent, drawn()).toBe('https://example.com/<b>x</b>');
+    expect(anchors()[0]!.querySelector('b'), drawn()).toBeNull();
+    expect(hostAfter(), drawn()).toEqual([' (example.com)']);
   });
 
   it('fix round 3: the property, read off the drawn page, over the F1 corpus and these spellings', () => {

@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ITEM_TITLE_MAX } from '../../shared/ledgers.js';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const procedure = readFileSync(path.join(root, 'ccd/coordinator-skill/references/decision-procedure.md'), 'utf8');
@@ -24,12 +25,15 @@ describe('the item-writing paragraph of the decision procedure', () => {
     expect(flat).toContain('Every command the operator is to run goes alone in a fenced block, one command or one pasteable sequence per block, with nothing in the block that is not to be pasted');
     expect(paragraph).toMatch(/```sh\n[^`]+\n```/);
   });
-  it('gives a path or a name inside a sentence inline code', () => {
-    expect(flat).toContain('A path or a name inside a sentence takes inline code (backticks), except a document the operator is to open: its repository path stays bare, outside backticks, so the console links it to the Docs reader.');
+  // Wave 200 (review 4198 F2): everything the console links stays bare, since a backtick stops the link (`linkRuns`, its four
+  // kinds, and no link inside code).
+  it('gives a path or a name inside a sentence inline code, except what the console links, which stays bare', () => {
+    expect(flat).toContain('A path or a name inside a sentence takes inline code (backticks), except what the console links, which stays bare, outside backticks, because a backtick stops the link: a document the operator is to open (its repository path in one of the Docs reader\'s sections), a console path such as /runs, an https address, and an item reference such as item 129.');
   });
-  it('makes a How step one act, and a title and an option inline only, an option at most 140 characters', () => {
+  // F3: the title has the option's bound, which the raise route checks on the text as written.
+  it('makes a How step one act, and a title and an option inline only, each at most the raise route\'s bound', () => {
     expect(flat).toContain('A How step is one act.');
-    expect(flat).toContain('A title and an option take inline marks only, no blocks, and an option is at most 140 characters.');
+    expect(flat).toContain(`A title and an option take inline marks only, no blocks, and each is at most ${ITEM_TITLE_MAX} characters, marks included.`);
   });
   it('uses asterisks for emphasis, never underscores', () => {
     expect(flat).toContain('Emphasis uses asterisks, never underscores.');
