@@ -492,6 +492,14 @@ type KitFile = { in: string; path: string; text?: string; link?: string };
 const readKit = (n: string): Record<string, any> => JSON.parse(fs.readFileSync(path.join(RIG, 'scenarios-overlord', `${n}.json`), 'utf8'));
 
 describe('the kit scenarios (Kit wave 0)', () => {
+  it('wait_ready reads the bypass footer of ccd\'s launch as ready, and a pane with no footer as not ready (D-9189)', () => {
+    const ready = (paneText: string): number | null => spawnSyncGroup('bash', ['-c',
+      `${rigText('wait_ready')}\npane() { printf '%s\\n' ${shq(paneText)}; }\nwait_ready 1`], { encoding: 'utf8', timeout: 60_000 }).status;
+    expect(ready('❯ \n  w0 status\n  ⏵⏵ bypass permissions on (shift+tab to cycle)')).toBe(0);
+    expect(ready('❯ \n  ? for shortcuts'), 'the older footer still reads ready').toBe(0);
+    expect(ready('  WARNING: Claude Code running in Bypass Permissions mode\n  ❯ No, exit\n    Yes, I accept')).toBe(1);
+  }, 60_000);
+
   it('the kit scenarios share one canary set and pass check-scenario', () => {
     const base = readKit('kit-baseline');
     const strip = (s: Record<string, any>): Record<string, any> => {

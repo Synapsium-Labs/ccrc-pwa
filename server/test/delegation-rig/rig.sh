@@ -362,10 +362,11 @@ wait_text() {
   return 1
 }
 # The ready prompt's footer: "? for shortcuts" on older builds, a "<mode> on" line on newer ones
-# (2.1.289: "manual mode on"). The version banner alone is not ready: the input box follows it.
+# (2.1.289: "manual mode on"), and under ccd's permission bypass "bypass permissions on" (2.1.330 and 2.1.332, Kit wave 0,
+# D-9189). The version banner alone is not ready: the input box follows it.
 wait_ready() {
   local end=$(( $(date +%s) + $1 ))
-  while (( $(date +%s) <= end )); do pane | grep -qE '\? for shortcuts|(manual|plan|auto) mode on|accept edits on' && return 0; sleep 0.25; done
+  while (( $(date +%s) <= end )); do pane | grep -qE '\? for shortcuts|(manual|plan|auto) mode on|accept edits on|bypass permissions on' && return 0; sleep 0.25; done
   return 1
 }
 wait_labels() {
