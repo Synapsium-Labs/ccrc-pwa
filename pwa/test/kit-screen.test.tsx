@@ -285,6 +285,22 @@ describe('Packages and sources', () => {
   });
 });
 
+describe('role layers before the seed', () => {
+  it('unseeded: a role layer has no add or remove control and says role layers come from the seed; a project layer stays editable', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview() });
+    const worker = layerRow('role:worker');
+    expect(within(worker).queryByRole('button')).toBeNull();
+    expect(worker.querySelector('[data-kit-roles-from-seed]')!.textContent).toContain('Apply the seed first');
+    expect(within(layerRow('project:project-a')).getAllByRole('button').length).toBeGreaterThan(0);
+  });
+  it('seeded: the role layer has its controls and no such sentence', async () => {
+    await open();
+    const worker = layerRow('role:worker');
+    expect(within(worker).getAllByRole('button').length).toBeGreaterThan(0);
+    expect(worker.querySelector('[data-kit-roles-from-seed]')).toBeNull();
+  });
+});
+
 describe('a source with no name or no location', () => {
   it('has no Trust toggle without a name, and shows its kind alone without a location', async () => {
     await open({ store: storeOf({ sources: [{ name: '', kind: 'other', location: '', trusted: false }, { name: 'market-b', kind: 'git', location: '', trusted: false }] }) });

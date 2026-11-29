@@ -39,7 +39,7 @@ import type { RunCcd } from '../coord/ports.js';
 import type { FleetState } from '../fleetstate.js';
 import { refuseRoute } from '../refuse.js';
 import { measuredWrapperOf, rowStanding, type RowStandingFacts } from '../sessionReading.js';
-import { decideKit, layerRefusalOf, layerWidens, roleLayersHeldOf, seededOf, type KitStoreView } from './decideKit.js';
+import { decideKit, layerRefusalOf, layerSeedRefusalOf, layerWidens, roleLayersHeldOf, seededOf, type KitStoreView } from './decideKit.js';
 import { driftHomesOf, driftOf, type DriftSession } from './driftOf.js';
 import { readHomeCensus } from './homeCensus.js';
 import { applySeed, kitEvents, kitStoreView, setLayer, setSourceTrust, type KitRead } from './kitStore.js';
@@ -187,6 +187,8 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const got = viewOf(reply);
     if (got === null) return reply;
     const after: KitLayer = { scope: scope as KitLayerScope, key, packages };
+    const seedFirst = layerSeedRefusalOf(after, got.view);
+    if (seedFirst !== null) return refuseRoute(reply, seedFirst);
     const refusal = layerRefusalOf(after, got.view);
     if (refusal !== null) return refuseRoute(reply, refusal.word, { packages: refusal.packages });
     const before = got.view.layers.find((l) => l.scope === after.scope && l.key === after.key) ?? null;

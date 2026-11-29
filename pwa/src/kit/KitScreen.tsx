@@ -89,7 +89,25 @@ function DriftItem({ row }: { readonly row: DriftRow }): ReactNode {
 
 // ── Layers ──
 
-function LayerItem({ ctx, row, store, reread }: {
+/** The door refuses a role write before the seed (`seed-first`); the screen shows that row read-only and says why. A separate
+ *  component from the editable row so the editable row's hooks never come and go with `seeded`. */
+function LayerItem({ ctx, row, store, seeded, reread }: {
+  readonly ctx: SectionCtx; readonly row: LayerRow; readonly store: readonly KitPackage[]; readonly seeded: boolean;
+  readonly reread: (done: boolean) => Promise<void>;
+}): ReactNode {
+  if (row.scope === 'role' && !seeded) {
+    return (
+      <li className="kit-item" data-kit-layer={`${row.scope}:${row.key}`}>
+        <p className="kit-name">{`Role: ${row.key}`}</p>
+        {row.packages.length === 0 ? <p className="kit-note">{W.emptyLayer}</p> : <Names names={row.packages} />}
+        <p className="kit-note" data-kit-roles-from-seed>{W.rolesFromSeed}</p>
+      </li>
+    );
+  }
+  return <EditableLayerItem ctx={ctx} row={row} store={store} reread={reread} />;
+}
+
+function EditableLayerItem({ ctx, row, store, reread }: {
   readonly ctx: SectionCtx; readonly row: LayerRow; readonly store: readonly KitPackage[]; readonly reread: (done: boolean) => Promise<void>;
 }): ReactNode {
   const card = `layer:${row.scope}:${row.key}`;
@@ -275,7 +293,7 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
             <ReadNote part="store" read={store.read} />
             {kit !== null && (
               <ul className="kit-list">
-                {layerRowsOf(kit.layers).map((r) => <LayerItem key={`${r.scope}:${r.key}`} ctx={ctx} row={r} store={kit.packages} reread={afterWrite} />)}
+                {layerRowsOf(kit.layers).map((r) => <LayerItem key={`${r.scope}:${r.key}`} ctx={ctx} row={r} store={kit.packages} seeded={kit.seeded} reread={afterWrite} />)}
               </ul>
             )}
           </div>

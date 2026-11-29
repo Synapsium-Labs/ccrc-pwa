@@ -92,6 +92,15 @@ export function roleLayersHeldOf(layers: readonly KitLayer[]): string[] {
   return layers.filter((l) => l.scope === 'role').map((l) => l.key).sort(compare);
 }
 
+/** `seed-first` when a ROLE layer is written before the store is seeded, else null. A stored role layer makes the seed refuse
+ *  `role-layers-exist` and no door removes one, so the role layers come from the seed first; a project layer never blocks the
+ *  seed and is unaffected. Decided here beside the seed's other refusals, with `seededOf` as the one reading of "seeded". */
+export function layerSeedRefusalOf(
+  layer: KitLayer, view: { packages: ReadonlyMap<string, KitPackage>; seededAt: number | null },
+): 'seed-first' | null {
+  return layer.scope === 'role' && !seededOf(view) ? 'seed-first' : null;
+}
+
 /** Why a layer write may not name what it names, or null: a name the store does not hold (the built-in `ccrc` is no store package,
  *  so it is unknown here too: every kit holds it already, K12), or, in the Overlord's role layer, a package with a hook (§10).
  *  Decided before any write, so a refused layer is never stored (`decideKit` still refuses what a stored layer names that later

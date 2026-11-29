@@ -17,7 +17,9 @@ B3) · Spec: `docs/superpowers/specs/2026-11-27-kit-design.md` §4, §7, §8 wav
     stores them `unmeasured`), never as empty.
   - C4: the seed apply refuses `role-layers-exist` (409) when any role layer is stored, writing nothing. The check runs
     inside the writer's transaction, after `already-seeded`. The preview answers `roleLayersHeld`, so the console says
-    so before Apply. A project layer never blocks the seed.
+    so before Apply. A project layer never blocks the seed. No door removes a layer, so the coordinator ruled (a): the
+    layer door refuses a role-scope write while the store is unseeded (`seed-first`, 409), decided in L1 beside
+    `seededOf`, and the console shows role layers without controls until the seed. A project write is unaffected.
   - C5: a non-boolean `enabledPlugins` value makes its settings file `malformed`. The full-home case that pinned the old
     drop changed on purpose; the odd value now has malformed cases of its own.
   - C6: guards that go red: the `description` key of a plugin hooks file, the fail-closed arms of the settings reader and
@@ -53,6 +55,13 @@ edits stay inside its existing jq lines), so this PR needs no growth waiver.
   edges (the settings cards' door hook and section context, and the step-up's confirm).
 - `/kit` has no "Go to" palette command: the palette offers top routes and pages under one, so the Settings index row is
   its door.
+
+## Known limits
+
+- A store that already holds a role layer written before the seed (possible only before `seed-first`) can never be
+  seeded: no door removes a layer. No box has seeded, so none is known to hold one.
+- The census blanks a marketplace location unless it is a scheme URL (with its userinfo, query and fragment removed),
+  an SCP source or a bare `owner/repo`; anything else, local paths included, is reported by name only.
 
 ## For the ledger and the next waves
 

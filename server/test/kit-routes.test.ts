@@ -314,6 +314,25 @@ describe('PUT /api/kit/layers/:scope/:key', () => {
     expect(kitEvents(r.db, 1)[0]).toMatchObject({ act: 'layer', actor: ACTOR_TEXT, at: 5_000 });
   });
 
+  it('a role write before any seed is 409 seed-first and stores nothing; the seed still applies after it', async () => {
+    const r = await rig();
+    expect(await put(r, 'role', 'worker', { packages: [] })).toMatchObject({ status: 409, body: { ok: false, error: 'seed-first' } });
+    expect(layers(r)).toEqual([]);
+    expect(kitEvents(r.db, 10)).toEqual([]);
+    const pre = await json(r, 'GET', '/api/kit/seed');
+    expect(pre.body['roleLayersHeld']).toEqual([]);
+    expect((await json(r, 'POST', '/api/kit/seed', { expect: pre.body['expect'] })).status).toBe(200);
+  });
+
+  it('a project write before the seed is stored; a role write after the seed works', async () => {
+    const r = await rig();
+    expect((await put(r, 'project', 'project-a', { packages: [] })).status).toBe(200);
+    expect(layers(r)).toEqual([{ scope: 'project', key: 'project-a', packages: [] }]);
+    const pre = await json(r, 'GET', '/api/kit/seed');
+    expect((await json(r, 'POST', '/api/kit/seed', { expect: pre.body['expect'] })).status).toBe(200);
+    expect((await put(r, 'role', 'reviewer', { packages: [] })).status).toBe(200);
+  });
+
   it('a write that only narrows (or keeps) asks the gate with no step-up, at every ask', async () => {
     const r = await rig({ seeded: true });
     expect((await put(r, 'role', 'worker', { packages: [] })).body).toMatchObject({ ok: true, widened: false, packages: [] });
