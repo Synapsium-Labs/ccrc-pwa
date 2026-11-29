@@ -788,6 +788,7 @@
   .docs-print-root .docs-print-part { break-before: page; }
   .docs-print-root .docs-print-banner { margin: 0 0 var(--sp-3); padding: var(--sp-2); border: 1px solid currentColor; }
   .docs-print-root .docs-print-note, .docs-print-root .docs-print-notice { margin: 0 0 var(--sp-2); }
+  .docs-print-root .docs-print-figure-note { margin: var(--sp-1) 0 0; font-style: italic; }
   .docs-print-root details::details-content { content-visibility: visible; }
 }
 
