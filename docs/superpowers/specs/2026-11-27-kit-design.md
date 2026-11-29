@@ -30,6 +30,8 @@ ruled, in one conversation:
 | R3 | How does a kit item that needs a login get its credential? | Ruled: ccrc holds one credential per service; sessions reach it through ccrc |
 | R4 | How is it built? | Ruled: ccrc composes the kit at each launch (approach A, §6); three parts in the order of §8 |
 | R5 | Start it as a programme, coordinated by this coordinator | Ruled: "Get the programme started" |
+| R6 | Does session identity need strengthening, even for one person? | Ruled (2026-11-29): yes, "it might be useful"; each launch gets its own credential (§5) |
+| R7 | Must Claude Code still run by hand beside ccrc? | Ruled (2026-11-29): yes, "people will want to check stuff"; homes are never emptied (§8) |
 
 ## 2. Measured today
 
@@ -140,8 +142,15 @@ process, which calls the server with the box token and the session's identity; o
   reached by **passthrough**: the gateway forwards MCP calls to that server with the held token, so one adapter serves
   them all. A service ccrc already proxies keeps its one owner: the gateway's Linear tools call the server's existing
   Linear proxy, and `ccrc-api linear` stays beside them for scripts. A service with neither gets its own adapter.
-- **Every call is attributed and checked**: the session's identity, its kit (a session whose kit does not name the
-  service is refused), the outbound masker, and a per-service rate budget.
+- **Every call carries the session's own launch credential** (R6): ccd mints one per launch, hands it to that session
+  alone, and the server records it beside the session's pin. The gateway checks it, then the session's kit (a session
+  whose kit does not name the service is refused), the outbound masker and a per-service rate budget. A Claude Code
+  started by hand has no launch credential, so it never reaches the gateway; `ccrc run` (§7) gives it one.
+- **What the launch credential is, honestly.** On one box under one Unix user, a process can read another's
+  environment, so it is no wall against a session that goes looking. It makes a cross-session use impossible by
+  accident, makes every call attributable to one launch rather than to a name any session can type, and is the
+  shape the enterprise edition's per-user isolation makes a real boundary. Widening it to mail, claims and approvals is
+  later work of its own (§11).
 - **Fallback, visible.** Until a service has an adapter, it keeps its per-home sign-in, and the console shows it as
   "signed in on N of M homes".
 
@@ -167,6 +176,8 @@ process, which calls the server with the box token and the session's identity; o
   `--setting-sources`; nothing else does.
 - **The store's files** live on the fleet box under `~/.ccrc/kit/` (packages by name and version, immutable once
   written), written only by the store's own `ccd` verb, server-composed, never a session's.
+- **`ccrc run`** (fleet box): the hand-run door, `ccrc run [--role plain] [--project <p>]`, which composes a kit the
+  same way and starts Claude Code in the person's terminal; plain `claude` stays exactly as it is.
 - **The console**: one Kit place: the packages; the layers per role and per project; the services and where each is
   signed in; and per session, the kit it launched with beside what it would get now.
 
@@ -176,7 +187,7 @@ process, which calls the server with the box token and the session's identity; o
 flowchart LR
   W0["W0 Measure<br/>on the test box"] --> W1["W1 Store, layers,<br/>shadow drift report"]
   W1 --> W2["W2 ccrc package;<br/>live on one lane"]
-  W2 --> W3["W3 All lanes live;<br/>homes emptied"]
+  W2 --> W3["W3 All lanes live;<br/>homes untouched"]
   W2 --> W4["W4 Gateway:<br/>Linear first"]
   W4 --> W5["W5 OAuth passthrough:<br/>Figma, Atlassian"]
   W3 --> W6["W6 Flow layer<br/>(Flows wave 6)"]
@@ -196,9 +207,10 @@ flow layer (W6) waits for W3 and for the Flows stack to land.*
    report**: per session, the kit it would get beside what it has. Nothing changes any launch.
 2. **The `ccrc` package and one lane live.** ccrc's skills and hooks become one package; ccd composes the kit on one
    lane behind a switch (shadow, then live), with the pin.
-3. **All lanes live; homes emptied.** Every lane composes its kit; the homes' own plugins, skills and foreign hooks are
-   removed **only on the operator's confirmation**, because it is the step that is hard to undo. `overlord-mods`
-   becomes "a home holds something ccrc did not put there".
+3. **All lanes live; homes untouched** (R7). Every lane composes its kit and switches the home's own items off at
+   launch; the homes themselves are never edited, so Claude Code run by hand in them works as before. `overlord-mods`
+   reads what a ccrc launch actually loads, not what a home holds. `ccrc run` starts a hand session with the plain
+   role's kit and a launch credential, for when a person wants the kit by hand.
 4. **The gateway, Linear first**: `ccrc-mcp`, the server side, attribution, the kit check and the masker, proved on the
    one service whose credential ccrc already holds.
 5. **OAuth passthrough**: the console's sign-in for a remote MCP service, then Figma and Atlassian, one at a time.
@@ -216,7 +228,8 @@ The design has failed, even if it works, if:
 - a session can widen its own kit, install a package, trust a source or read a stored credential;
 - the server gains a way to run arbitrary commands on the fleet box (the exec surface stays closed);
 - the Overlord launches with a hook its profile did not approve;
-- a session launches with no kit, or the home's old set, because the kit could not be read.
+- a session launches with no kit, or the home's old set, because the kit could not be read;
+- Claude Code run by hand in a home stops working or changes, because ccrc edited the home.
 
 ## 10. Security
 
@@ -233,15 +246,15 @@ The design has failed, even if it works, if:
 
 **Agreed**
 - R1 to R5 (§1): layers role, project, flow; the whole kit; credentials held by ccrc; compose at launch; a programme.
+- R6 (2026-11-29): each session gets its own launch credential, useful on a single-person install too.
+- R7 (2026-11-29): running Claude Code by hand beside ccrc stays fully supported; the homes are never emptied.
 
 **Waiting on you**
 - K6 to K16 (§3) are this design's calls; approve them with the design, or change any.
-- Q1. How strong must the gateway's per-session check be? The fleet's identity is attribution, not authentication, so
-  without a per-session credential minted at launch, any session on the fleet box could reach any service the
-  operator signed in to. The credential itself never leaves the server either way.
-- Q2. Are the homes used by hand, outside ccrc? If wave 0 shows a home's own items can be switched off at launch,
-  the homes need not be emptied at all and stay usable by hand; emptying (wave 3) is then dropped.
+- If wave 0 finds a home's own items cannot be switched off at launch without editing the home, that comes back to you
+  as a decision, because R7 rules out emptying the homes.
 
 **Later**
+- The launch credential for mail, claims and approvals, beside the gateway.
 - Another harness's launch step, once the harness adapter seam exists.
 - An organisation's managed kit, in the enterprise edition.
