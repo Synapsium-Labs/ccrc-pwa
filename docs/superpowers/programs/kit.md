@@ -27,12 +27,13 @@ the operator approved that day.
 | # | scope | PRs | state | epic |
 |---|---|---|---|---|
 | 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | done (merged 2026-11-29) | launch-kit |
-| 2 | W1: store, layers, decider, shadow drift report | — | dispatched (run 4354), plan first | launch-kit |
-| 3 | W2: the `ccrc` package and one lane live, with the pin | — | planned | launch-kit |
-| 4 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
-| 5 | W4: the gateway and the launch credential, Linear first | — | planned | gateway |
-| 6 | W5: OAuth passthrough and the console sign-in | — | planned | gateway |
-| 7 | W6: a flow's requires joins the kit | — | planned | flow-layer |
+| 2 | W1, PR A: model, decider, store, doors, read-only census of the homes | #3823 | building (run 4354), plan approved | launch-kit |
+| 3 | W1, PR B: the console Kit place and its drift report | — | planned | launch-kit |
+| 4 | W2: the `ccrc` package and one lane live, with the pin | — | planned | launch-kit |
+| 5 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
+| 6 | W4: the gateway and the launch credential, Linear first | — | planned | gateway |
+| 7 | W5: OAuth passthrough and the console sign-in | — | planned | gateway |
+| 8 | W6: a flow's requires joins the kit | — | planned | flow-layer |
 
 ## Decisions & deviations
 
@@ -40,7 +41,10 @@ the operator approved that day.
   K6 to K16, on 2026-11-29).
 - Wave 0 measures in the launch rig (fixture home, mock API, private tmux), not on the test box: the rig already
   measures ccd's launch without a real account, and the test box carries no account to launch with. The spec's §8 says so.
-- Issued deviation blocks: D-9187 to D-9194, and D-9195 to D-9204 (2026-11-29, for wave 2 on). Wave 0 used D-9187, D-9188 and D-9189 (defined in its plan).
+- Issued deviation blocks: D-9187 to D-9194, and D-9195 to D-9204 (2026-11-29, for wave 2 on).
+- Wave 2's plan (`docs/superpowers/plans/2026-11-29-kit-w1-store.md`, approved 2026-11-29) splits the spec's W1 into
+  PR A (this run) and PR B (the console, a new run and the new wave 3), because a dispatched child carries one PR;
+  the programme plan gained the wave and its ticket, so the later waves moved up by one (8 in all). Wave 0 used D-9187, D-9188 and D-9189 (defined in its plan).
 - Wave 0's wave-done (2026-11-29): Route B on both measured builds (2.1.332, 2.1.330): a home's own skill, agent and
   hook stay on in every measured launch that keeps the `user` source, so a launch uses `--setting-sources project`.
   That source also drops the lane env, the status line and ccrc's own hook, so the later waves must move each into the
@@ -61,10 +65,10 @@ the operator approved that day.
 - R7: no wave edits a home. A finding that something cannot be switched off without editing a home stops at the
   coordinator and goes to the operator.
 - Flows wave 6 shrinks to Kit's wave 7 (K16); the Flows spec owes an amendment saying so.
-- Before wave 3 (the spec's W2) launches anything live, each of these is built or measured (wave 0's results note):
+- Before wave 4 (the spec's W2) launches anything live, each of these is built or measured (wave 0's results note):
   a home plugin's own tool server stays off under Route B, on a setup where a plugin's server loads at all (the rig
   loads none); a `--plugin-dir` package's own server stays on under `--strict-mcp-config`; and the lane env (by value),
-  the status line and ccrc's own hook each arrive through the launch's one `--settings`. Wave 2 needs no live launch.
+  the status line and ccrc's own hook each arrive through the launch's one `--settings`. Waves 2 and 3 need no live launch.
 - Wave 0's PR stays one PR although the review judge reads its diff over its editorial bound (routine call,
   2026-11-29: the judge is not a required check, and the wave's parts only make sense together).
 
