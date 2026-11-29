@@ -117,6 +117,19 @@ describe('no trusted build, incomplete and first-form, cased as carefully as new
     const olderRefused = ALL.map((p) => row('2.1.331', p, FORM_B, 'over-cap'));
     expect(standingOf(framesStandingAnswerOf(records, [...olderRefused, ...full('2.1.332')]))).toMatchObject({ word: 'not-compared', against: '2.1.331', refusals: 'none' });
   });
+  // Wave 202 moved the shape version once (review 4267 F2's probe rows): 1e927e9e1f7e0592 before, FRAME_SHAPE_VERSION after.
+  // A shape stored at the old version, on either side or both, with hashes that would agree, compares nothing.
+  it('a stored shape at the shape version before wave 202 compares nothing: not-compared, never same-form', () => {
+    const OLD = '1e927e9e1f7e0592';
+    expect(FRAME_SHAPE_VERSION).not.toBe(OLD);
+    const records = [rec('2.1.331'), rec('2.1.332')];
+    const atOld = (rows: FramesShapeRow[]): FramesShapeRow[] => rows.map((r) => ({ ...r, shape: { version: OLD, hash: r.shape!.hash } }));
+    for (const rows of [[...atOld(full('2.1.331')), ...atOld(full('2.1.332'))], [...atOld(full('2.1.331')), ...full('2.1.332')], [...full('2.1.331'), ...atOld(full('2.1.332'))]]) {
+      const s = standingOf(framesStandingAnswerOf(records, rows));
+      expect(s).toEqual({ build: '2.1.332', against: '2.1.331', word: 'not-compared', differing: [], refusals: 'none', refused: [], overCap: [] });
+      expect(wire({ kind: 'standing', standing: s })).toEqual({ kind: 'standing', standing: s });
+    }
+  });
 });
 
 describe('same-form and new-form (plan 3.2)', () => {
@@ -175,6 +188,15 @@ describe('the refusals word (plan 3.3, the coordinator\'s addition)', () => {
     expect(standingOf(framesStandingAnswerOf(records, with_({ 7: row('2.1.332', 7, FORM_A, 'drawn', { checked: 'masked' }) })))).toMatchObject({ refusals: 'refused', refused: [ID(7)] });
     // A current row whose check word the store cannot read (`checked: null`) counts as refused too (review 4238 M2).
     expect(standingOf(framesStandingAnswerOf(records, with_({ 8: row('2.1.332', 8, FORM_A, 'drawn', { checked: null }) })))).toMatchObject({ refusals: 'refused', refused: [ID(8)] });
+  });
+  // Review 4267 F4: the plan once said an unsettled frame is in neither list. With a check that refused, it is listed refused
+  // (the decider errs toward a refusal; the coordinator kept the behaviour and corrected the plan), and it is still not compared.
+  it('an unsettled frame whose check refused is listed refused, and is not compared', () => {
+    const two = [rec('2.1.331'), rec('2.1.332')];
+    for (const checked of ['private-name', 'masked', null] as const) {
+      const s = standingOf(framesStandingAnswerOf(two, [...full('2.1.331'), ...with_({ 5: row('2.1.332', 5, FORM_B, 'unsettled', { checked }) })]));
+      expect(s, String(checked)).toEqual({ build: '2.1.332', against: '2.1.331', word: 'same-form', differing: [], refusals: 'refused', refused: [ID(5)], overCap: [] });
+    }
   });
   it('only the newest build\'s current parts count: an older build\'s refusals and a stale row are not news', () => {
     const two = [rec('2.1.331'), rec('2.1.332')];

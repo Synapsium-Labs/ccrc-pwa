@@ -10,9 +10,10 @@
 import { fnv1a } from './framesCapture.js';
 import { FRAMES_DECORATION, isRuleRow, oursSquashed, rowIsOurs, spans } from './framesReduce.js';
 import { stripFrameSgr } from './framesResult.js';
+import { PROMPT_GLYPH } from './pane-glyph.js';
 
-/** The prompt glyph, and its older form, as a row of the box starts with it. */
-export const FRAME_GLYPHS: readonly string[] = Object.freeze(['❯', '>']);
+/** The prompt glyph (`pane-glyph.ts`, its one spelling), and its older form, as a row of the box starts with it. */
+export const FRAME_GLYPHS: readonly string[] = Object.freeze([PROMPT_GLYPH, '>']);
 
 /** The border characters a blank row may hold: the vertical border and the four rounded corners, which a rule label keeps. */
 export const FRAME_BORDERS: readonly string[] = Object.freeze(['│', '╭', '╮', '╰', '╯']);
@@ -119,9 +120,6 @@ export interface FrameShape { readonly tokens: readonly string[]; readonly hash:
  *  two seeds. */
 const hex16 = (text: string): string => [0x811c9dc5, 0x9e3779b9].map((s) => fnv1a(text, s).toString(16).padStart(8, '0')).join('');
 
-/** The 16 hex shape a hash and a shape version have. */
-export const FRAME_SHAPE_HEX = /^[0-9a-f]{16}$/;
-
 /** THE SHAPE RULE (plan section 2). `text`: a reduced frame. `cursor`: its `[column, row]`, or null. `ours`: the part's own
  *  fixed texts (`framesCapture.ts#framesOurs`). One token per row; above the box's top rule (the rule row above the lowest
  *  one, or the only one) each run of other rows is one `X+` and each run of blank rows one `B+`; then one cursor token,
@@ -173,6 +171,13 @@ export function frameShapeVersionOf(shape: typeof frameShape): string {
     // The anchor (the coordinator's ruling 1 on step 1): one rule row, and three (a separator inside the box).
     [['zz', 'qq', '❯ frames row 001 of 003 abc', rule, status].join('\n'), null],
     [['zz', rule, 'hint words', '❯ frames row 001 of 003 abc', rule, 'more words', rule, status].join('\n'), [1, 3]],
+    // Wave 202 (review 4267 F2, the coordinator's ruling: every rule whose take-back changes a token has a probe row): an
+    // other row with edge characters from the top rule down, the older glyph, whitespace runs inside a rule label, and a
+    // chip with no closing bracket.
+    [boxed(rule, '❯ frames row 001 of 003 abc', '  ⎿  some words here'), null],
+    [boxed(rule, '> frames row 001 of 003 abc'), null],
+    [[rule.slice(0, 4) + ' 12   of\t345 ' + rule, '❯ frames row 001 of 003 abc', rule, status].join('\n'), null],
+    [boxed(rule, '❯ [Pasted text #2 +5 lines'), null],
   ];
   return hex16(JSON.stringify(probes.map(([t, c]) => shape(t, c, ours))));
 }
