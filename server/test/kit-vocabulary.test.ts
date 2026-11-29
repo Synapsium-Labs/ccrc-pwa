@@ -1,5 +1,5 @@
 // Kit W1 Task A1: the L0 vocabulary of context C12 Kit (`shared/kit.ts`). Each derived list is the key list of the map
-// the type is checked against, the refusals are the five words of the plan, and the file imports nothing (L0).
+// the type is checked against, the refusals are the five words of the plan, and the file's one import is a type-only one (L0).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CENSUS_PARTS, KIT_CCRC_PACKAGE, KIT_LAYER_SCOPES, KIT_PACKAGE_KINDS, KIT_REFUSALS } from '../../shared/kit.js';
@@ -28,8 +28,9 @@ describe('shared/kit.ts, the Kit vocabulary', () => {
     expect(KIT_CCRC_PACKAGE).toBe('ccrc');
   });
 
-  it('is L0: no import line at all', () => {
-    expect(SRC).not.toMatch(/^import /m);
-    expect(SRC).not.toMatch(/\bfrom ['"]/);
+  it('is L0: its only import is the type-only import of the read-failure words', () => {
+    expect(SRC).not.toMatch(/^import (?!type )/m);
+    expect(SRC.match(/^import .*$/gm)).toEqual(["import type { ReadFailure } from './agent-protocol.js';"]);
+    expect(SRC).toContain("export type CensusPartState = 'read' | 'malformed' | ReadFailure;");
   });
 });

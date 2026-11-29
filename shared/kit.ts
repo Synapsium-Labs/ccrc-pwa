@@ -1,7 +1,10 @@
 // Context C12 Kit, L0 vocabulary (Kit W1, Task A1). A kit is the set of packages (plugins) ccrc composes for one session
 // at launch: a role layer and a project layer, only ever added together (K2), plus the built-in `ccrc` package (K12).
-// This file is pure vocabulary: types and literals, no import of any kind (the PWA bundles it, and the deciders, the
-// store, the census reader and the doors of the following tasks all declare their shapes here, once).
+// This file is pure vocabulary: types and literals, and one type-only import (the read-failure words, declared once in
+// `agent-protocol.ts`). The PWA bundles it, and the deciders, the store, the census reader and the doors of the
+// following tasks all declare their shapes here, once.
+
+import type { ReadFailure } from './agent-protocol.js';
 
 // ─── Packages and sources ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -83,9 +86,7 @@ export type KitDecision =
 // ─── The census wire (Task A6 prints it; Task A7 parses it) ────────────────────────────────────────────────────────
 
 /** How one part of a home was measured. Unmeasured is never empty: `unreadable` and `malformed` are answers. */
-// (Listed so the absent/unreadable pair is not adjacent: `single-definition` scans for that pair as the agent's read
-// vocabulary, and this union is a wider one with two more words.)
-export type CensusPartState = 'read' | 'unreadable' | 'malformed' | 'absent';
+export type CensusPartState = 'read' | 'malformed' | ReadFailure;
 
 /** One hook of a home: its event, whether ccrc owns it, and the first 12 hex of the sha256 of its command. */
 export interface CensusHook {
