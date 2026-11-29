@@ -209,6 +209,8 @@ const TOKEN_DOORS = ['/api/token/rotate'];
 const LEDGER_OPERATOR_DOORS = ['/api/waiting', '/api/items/:id', '/api/items/:id/tick', '/api/items/:id/dismiss', '/api/items/:id/act', '/api/items/:id/decline', '/api/calls/:id/seen', '/api/items/:id/secret', '/api/programmes/:slug/secrets', '/api/programmes/:slug/secrets/:slot',
   // The portfolio (Overlord W1): the operator's read and the rank door.
   '/api/portfolio', '/api/portfolio/rank',
+  // The goal-conflict ruling door (Overlord W2 overlaps B): the operator rules a pair; it works dark and records `flag-off`.
+  '/api/programme-pairs/rule',
   // The answer marks (Overlord W1): the operator's two marks on a Waiting on you row; they work dark and record `flag-off`.
   '/api/answer-marks',
   // The ratify door (Overlord W1, portfolio B): the operator ratifies a goals version; it takes the account gate, so dark it refuses.

@@ -457,7 +457,10 @@ describe('the scanner is looking at something', () => {
     // 31 since programme lifecycle W3: `POST /api/programmes/decisions`, the backfill door, session-gated and NOT EXEMPT, no
     // box token; its apply takes the step-up, and it reads its body first, so a bodiless request answers the same dark or
     // signed in and it is not in FLAG_AWARE.
-    expect(scanRoutes('coord/ledgersRoutes.ts').length).toBe(31);
+    // 32 since overlaps B (Overlord W2): `POST /api/programme-pairs/rule`, the operator's ruling of a goal-conflict pair,
+    // the same registration, session-gated and NOT EXEMPT, no box token; like the rank door it works dark (`flag-off`) and
+    // reads its body before any gate, so it is not in FLAG_AWARE.
+    expect(scanRoutes('coord/ledgersRoutes.ts').length).toBe(32);
     // 1 in `coord/coordCallsRoute.ts` (D-8126, wave A3): `POST /api/coord/programmes/:slug/calls`, a box-token machine lane IN EXEMPT.
     expect(scanRoutes('coord/coordCallsRoute.ts').length).toBe(1);
     // 1 in `coord/programmeRemainingRoute.ts` (Overlord W2 remaining work A): `POST /api/coord/programmes/:slug/remaining`, a
@@ -873,13 +876,16 @@ describe('the scanner is looking at something', () => {
     // 347 with the label card doors (Overlord W2 label queue), `GET /api/labels` and `POST /api/labels/:id`, in
     // `coord/labelCardRoutes.ts`, a routes file of its own: session-gated and NOT EXEMPT, behind the account gate, no box token.
     // The HTTP half 342 -> 344, the gated count 222 -> 224 (344 - 120), the exempt-HTTP count stays 120.
-    // 351 with the coordinator's request doors (Overlord W2 coordinator doors), `POST /api/requests/:id/ack`, `/decline`, `/blocked`
+    // 348 with overlaps B's ruling door (Overlord W2), `POST /api/programme-pairs/rule` in `coord/ledgersRoutes.ts`,
+    // session-gated and NOT EXEMPT, no box token: the HTTP half 344 -> 345, the gated count 224 -> 225 (345 - 120), the
+    // exempt-HTTP count stays 120.
+    // 352 with the coordinator's request doors (Overlord W2 coordinator doors), `POST /api/requests/:id/ack`, `/decline`, `/blocked`
     // and `/failed`, in `coord/requestRoutes.ts`, a routes file of its own: four box-token machine lanes IN EXEMPT. The HTTP half
-    // 344 -> 348, the gated count stays 224 (348 - 124), the exempt-HTTP count 120 -> 124.
+    // 345 -> 349, the gated count stays 225 (349 - 124), the exempt-HTTP count 120 -> 124.
     expect(scanRoutes('coord/overlordBoardRoutes.ts').length).toBe(1);
     expect(scanRoutes('testboxFramesRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/labelCardRoutes.ts').length).toBe(2);
-    expect(ROUTES.length).toBe(351);
+    expect(ROUTES.length).toBe(352);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -1073,7 +1079,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 351 scanned + the static wildcard when the bundle is built.
+    // 352 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -1905,7 +1911,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 348 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 349 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -1969,7 +1975,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 348 HTTP routes, not the 124 exempt.
+          //    is not itself flag-aware — the assertion that covers all 349 HTTP routes, not the 124 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)
