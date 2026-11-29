@@ -64,10 +64,11 @@ dependence on the coding harness.
 
 ### 2.2 Stage 2: Tasks 3 to 6
 
-- **Task 3, the migration and the writer.** `server/src/coord/schema.ts` entry 141 (139 until fix round 1's merge, 140 until the landing merge): `followedUpAt`, `followUpReason`,
+- **Task 3, the migration and the writer.** `server/src/coord/schema.ts` entry 142 (139 until fix round 1's merge, 140 until the first landing merge, 141 until
+  #3795 landed first): `followedUpAt`, `followUpReason`,
   `newsResets`, `newsSeenAt`, `movedAt` and `rungUnmeasuredSince` on `overlord_requests`, all nullable, nothing else. The
-  version pins (`coord-db.test.ts`) read 141 and both undo lists (`run-close-switch.test.ts`, `limit-samples-store.test.ts`)
-  drop the six columns first, then the act journal's two tables (140). `recordFollowUpInTx` in `coord/overlordRequestStore.ts` is the one bookkeeping writer: one
+  version pins (`coord-db.test.ts`) read 142 and both undo lists (`run-close-switch.test.ts`, `limit-samples-store.test.ts`)
+  drop the six columns first, then the witness checks' operation key (141), then the act journal's two tables (140). `recordFollowUpInTx` in `coord/overlordRequestStore.ts` is the one bookkeeping writer: one
   fixed `UPDATE` of the eight columns it owns, each from the caller's value or the stored one, keyed on the row as read
   (`WHERE id = ? AND followUpAt IS ? AND nudges = ? AND revision = ?`). It raises no `revision` and stamps no sequence line.
   It refuses to unclock a clocked state (`unclocks-a-clocked-state`, I12), and it never clears `followedUpAt`, which travels
@@ -162,6 +163,18 @@ dependence on the coding harness.
 - **The held files**, by one packet to their holder (Kit W1) and its yes: `schema.ts`, `watch.ts`, `coord-db.test.ts`,
   `limit-samples-store.test.ts` and `run-close-switch.test.ts`. Each was applied with the Edit tool and checked byte-equal to
   the packet's resolution.
+
+### 2.6 The ejections and the merges after them
+
+- **Ejected at `70c1b05200`** (#3792, home requests A): one merge. The mail routes census keeps the next-step and spend guards
+  beside the follow-up's, and the floors keep every key of both sides. The migration stayed 141.
+- **Ejected at `98dac8ecd2`** (#3781, request ids B), then a change of order: act rows A part two (#3795) landed first, at 141.
+- **One merge** of `main` at `40168e4b68`. Six files conflicted, all keep-both. The migration moves to 142, after #3795's
+  141. The pins and both undo lists are re-derived from the merged tree: version 142, sixteen later migrations and seventeen
+  replayed, and 54 through 142. The lanes stay 70 of 70 `mono`. The mail routes census keeps #3781's mail-fetch guard and
+  words, and the floors runner keeps #3795's op-key set beside the follow-up's.
+- **The held files**, by one packet to Kit W1 and its yes: `schema.ts`, `coord-db.test.ts`, `limit-samples-store.test.ts`
+  and `run-close-switch.test.ts`, each applied with the Edit tool and checked byte-equal to the packet's resolution.
 
 ## 3. Departures
 
@@ -274,11 +287,13 @@ sources taken before matched after):
 
 ## 5. Known limits
 
-- **The migration's slot.** Entry 141 is this piece's by position on `main` at `64fdbe6e92` (140 migrations), by the
-  coordinator's ruling at the landing merge. Kit W1 also meant 141 and moves to the next free slot at its own merge (its yes to
-  this piece's packet says so); request part 2 (#3795) takes 142.
+- **The migration's slot.** Entry 142 is this piece's by position on `main` at `40168e4b68` (141 migrations), by the
+  coordinator's change of order: act rows A part two (#3795) landed first at 141. Kit W1 moves to the next free slot at its
+  own landing (its yes to this piece's packet says so).
 - **Landing points promised to peers** (whoever lands second keeps both sides): the coordinator doors' request move callers row,
-  carve-out and handle holder entry (#3778), still to come.
-- **Kept at the landing merge.** Act journal A's lane and its three core-vocab files, done tests B's lane and request move row,
+  carve-out and handle holder entry, its request-answer kebab guard, its six floor keys and its floors set (#3778), still to
+  come.
+- **Kept at the landing merges.** Act journal A's lane and its three core-vocab files, done tests B's lane and request move row,
   and the request measures' kebab guard. The writers map now names `applyMoveRowInTx`, done tests B's rename, as the move's
-  writer of `followUpAt`.
+  writer of `followUpAt`. Home requests A's next-step and spend guards and floor keys, request ids B's mail-fetch guard and
+  words, and act rows A part two's migration 141 and op-key floors set.
