@@ -28,6 +28,9 @@ import type { DesignationRead } from '../../shared/overlord-designation.js';
 import { ACT_COUNTER_HEADER, ACT_GENERATION_HEADER, ACT_KEY_HEADER, OP_KEY_HEADER, WITNESS_KEY_HEADER } from '../../shared/continuity-door.js';
 import { heldKeyAnswerCases, opCallSha256Cases, opKeyLookedCases, opKeyVerdictCases } from './sim/overlordOpKeySets.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
+import { allowFor } from './actCases.js';
+import { actNaturalKey } from '../src/coord/overlordActs.js';
+import * as mayAct from '../src/coord/overlordMayAct.js';
 
 const NOW = 1_800_000_000_000;
 const BODY = 'lane-a-overlord';
@@ -96,17 +99,22 @@ const JOURNAL: ActJournalPort = {
   },
 };
 let target = 100;
-/** One act row, as a door would write it after the gate passed: its op key, door and call hash, under the session's generation. */
+/** One act row, as a door would write it after the gate passed: its op key, door and call hash, under the session's generation,
+ *  with a fresh allow the may-act decider minted for exactly that write (#3759: the writer refuses one it did not mint, and each
+ *  allow is spent once), as the act store suite mints its own. */
 function actInput(o: { gen: GenRow; opKey: string; door: string; id?: string; body?: unknown; session?: string; naturalId?: number }): ActWrite {
   const naturalId = o.naturalId ?? ++target;
-  return {
-    allow: { act: 'acknowledge', effect: null, programme: null, incarnation: null, naturalKey: '', cell: 'allow', generationId: o.gen.id },
-    kind: 'acknowledge', state: 'done', target: { kind: 'message', id: naturalId, revision: 0 }, targets: [{ kind: 'message', id: String(naturalId), revision: 0 }],
+  const base: Omit<ActWrite, 'allow'> = {
+    kind: 'acknowledge', effect: null, programme: null, cell: 'allow', state: 'done', target: { kind: 'message', id: naturalId, revision: 0 },
+    targets: [{ kind: 'message', id: String(naturalId), revision: 0 }],
     requestId: null, widens: null, opens: null, summary: 'acknowledged', why: 'read', authority: 'own', actor: serverActorOf('lane-a'),
     identityStrength: 'attributed', isolation: 'shared-user', fence: { term: 1, generationId: o.gen.id, model: null, lane: null },
     op: { key: o.opKey, door: o.door, callSha256: opCallSha256(o.door, { door: o.door, id: o.id ?? '7' }, o.body ?? CALL)!, sessionId: o.session ?? BODY },
     checks: [], journalHighest: null,
-  } as ActWrite;
+  };
+  const allow = allowFor(mayAct, { act: base.kind, effect: base.effect, programme: null, cell: base.cell,
+    naturalKey: actNaturalKey(base.kind, base.target)?.key ?? 'no-key', generation: base.fence.generationId });
+  return { ...base, allow };
 }
 function writeAct(o: Parameters<typeof actInput>[0]): { id: number } {
   const w = tx(s.db, () => writeActInTx(s.db, JOURNAL, actInput(o), NOW));

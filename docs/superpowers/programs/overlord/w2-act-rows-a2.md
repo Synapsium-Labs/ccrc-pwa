@@ -261,3 +261,8 @@ under the same key also reads retried": under the mutant the retry reads `used` 
   `retry-prefers-its-own-spent-witness`), with its cases written red first (four failed on the old verdict) and W16 to W20; known
   limits 1, 6 and 7 reworded; the client's comment in the review's wording (A2); the gate run test's comment. `hookReports.ts` and
   the client are held by other pieces: each went to its holder as an exact packet, answered yes, and was applied byte for byte.
+- Fix round 2's fast run was red on the operation key suite alone, though the probe was clean: main's #3759 made the act writer
+  take only an allow the may-act decider minted (`allow-forged` otherwise) and changed the write's type, and the suite's fixture
+  built its allow by hand. On the coordinator's word, a third `git merge` of main at `b7380fcb70` (clean; main still ends at
+  migration 139, so this entry stays 140), then the fixture mints a fresh allow per write through the act cases' `allowFor`, as
+  the act store suite does; its racing test door uses the same fixture. No assertion changed.
