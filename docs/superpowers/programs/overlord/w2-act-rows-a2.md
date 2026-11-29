@@ -100,10 +100,16 @@ second under the same key is (F17), and a used witness under another key, or for
 
 ## 6. The migration's slot
 
-Entry 139 on this tree (main at `ec0c856580` held 138). The schema's holder (#3709, the box frames alarm) reports that it carries
-its own entry 139, accepted and in the landing line, and that the W2 follow-up (run 4262) plans 140. So this entry will take 140
-or 141 at landing: one renumbering merge on the coordinator's go, with the four pins (`coord-db` twice, the run-close undo comment,
-the limit samples undo line and its figure) re-derived then.
+Entry 139 on this tree (main at `ec0c856580`, and at `4566d9819c` after the merge, holds 138). The list is positional, so no
+piece can build at 140 while main ends at 138: the entry stays at 139 here, on the coordinator's word. A peer piece (#3709, the box
+frames alarm) is accepted and lands at 139 first, and the W2 follow-up (#3768) is in review at 139 on its own tree. **So the number
+changes at landing:** whichever lands later renumbers in one small merge on the coordinator's word, at its fix round or its landing
+merge, with the four pins (`coord-db` twice, the run-close undo comment, the limit samples undo line and its figure) re-derived then.
+
+**The merge.** The probe before the first push conflicted in one file, the floors list's import and spread
+(`server/test/sim/mutation-floors.test.ts`), where main had added the relay sets beside this change's operation key sets. On the
+coordinator's go, one `git merge` of main at `4566d9819c` kept both sides' lines and dropped nothing; every count below is
+re-derived on the merged tree.
 
 ## 7. Counts, before and after
 
@@ -113,7 +119,7 @@ the limit samples undo line and its figure) re-derived then.
 | Header constants in `shared/continuity-door.ts`, held equal to the client's by `door-tools-argv.test.ts` | 4 | 5 |
 | The door program's digest pin (`__CCD_DOOR_SHA256`) | `stamp-at-install` | unchanged: rendered at install by `ccd/ccd-entry-install.py` from the installed bytes (`REDACT_PINS`), so no committed digest moves |
 | Shell lint findings of `ccd/ccrc-api` (`-S warning`, the ratchet's arguments), baseline 0 | 0 | 0 |
-| Mutation floors (`mutation-floors.json`, packet, yes) | 461 keys | 466 keys, all five new at 1; no floor lowered |
+| Mutation floors (`mutation-floors.json`, packet, yes) | 461 keys at `ec0c856580`; 471 at `4566d9819c` (the relay sets) | 466 before the merge; 476 on the merged tree, all five new at 1; no floor lowered |
 | Coordination database migrations | 138 | 139 |
 | Spec Table 11.6 rows | 98 | 100 |
 | The refusal table's W2 group | 12 words | 14 |
@@ -169,7 +175,7 @@ process suite, each by an edit reverted at once); a retried witness counted the 
    keeps an exhaustive map over the refusal words (the console's one map is `Partial`).
 3. **The shell lint ratchet suite** is killed on the test box (exit 143) both times it ran; its one input this change moves,
    `ccd/ccrc-api`, was measured directly with the ratchet's own arguments: 0 findings before and after.
-4. **The mutation floors suite** answers 473 of 475 here; the two reds are the console's mood sets, which cannot load `@ccrc/ui`
+4. **The mutation floors suite** answers 473 of 475 here before the merge, and 483 of 485 on the merged tree; the two reds are the console's mood sets, which cannot load `@ccrc/ui`
    in the test box's checkout (an environment gap; this change touches neither).
 5. **A call outside the canonical encoder's domain** (an unsafe integer, a lone surrogate in its body) with a well-formed key reads
    as an unmeasured lookup (502): its hash cannot be made, and a call with no key is untouched by this.
