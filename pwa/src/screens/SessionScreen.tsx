@@ -781,6 +781,8 @@ export function SessionScreen({
           busy={effectiveStatus === 'busy'}
           onInterrupt={(source) => void interrupt(source)}
           askUp={askInline}
+          // This screen binds the Escape interrupt (`useEscapeInterrupt`, above), so the composer's spoken sentence names it.
+          escapeInterrupt
         />
       </div>
 

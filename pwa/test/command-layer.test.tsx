@@ -6,7 +6,7 @@ import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@t
 import { INSTRUMENT, SKINS, Sheet } from '@ccrc/ui';
 import { AUTH_VERDICTS, type RunSummary } from '../../shared/api';
 import { CommandLayer } from '../src/command/CommandLayer';
-import { fleetOrder } from '../src/command/commands';
+import { baseCommands, fleetOrder } from '../src/command/commands';
 import { COMMAND_FIELD_WORDS, SEARCH_EMPTY } from '../src/command/registry';
 import { actionDoor, commandDoor, doorMark } from '../src/command/door';
 import { CHORD_MS } from '../src/command/useShortcuts';
@@ -203,6 +203,60 @@ describe('the single keys', () => {
     fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
     expect(shortcutsSheet()).not.toBeNull();
     expect(screen.getByText('Next session')).toBeTruthy();
+  });
+
+  // Desktop polish wave 205 (the coordinator's ruling): the composer's key-hint strip went, so the sheet names the
+  // message box's keys and the stop key, as rows of its own (keys, not commands: none is offered in the palette). They are
+  // listed on a session screen under a fine pointer, at any width: that is where Enter sends and Escape stops a turn
+  // (`Composer`, `useEscapeInterrupt`). On glass Enter is a newline and no Escape is bound, so none is listed. Escape
+  // stands down inside a text field, so its row says it acts outside the message box, and the footnote under the rows
+  // says the message box is where Send and New line act (fix round 1, review F1 and A1).
+  it('the sheet lists Send, New line and Stop the turn on a session under a fine pointer at any width, and nowhere else', () => {
+    const rowsOf = (): string[] => within(shortcutsSheet()!).getAllByRole('listitem').map((li) =>
+      `${li.firstElementChild?.textContent ?? ''}: ${[...li.querySelectorAll('kbd')].map((k) => k.textContent).join('+')}`);
+    const footOf = (): string => shortcutsSheet()!.querySelector('ul + p')?.textContent ?? '';
+    const OWN = ['Send: Enter', 'New line: Shift+Enter', 'Stop the turn, outside the message box: Esc'];
+    const cases = [
+      [true, true, true, true], [true, true, false, true], [false, true, true, false], [true, false, true, false],
+    ] as const;
+    for (const [fine, onSession, wide, listed] of cases) {
+      vi.stubGlobal('matchMedia', (q: string) => ({
+        // As `stubPointer`, plus the width: a query naming a fine pointer or a min-width answers by those, any other false.
+        matches: (q.includes('pointer: fine') || q.includes('min-width'))
+          && (q.includes('pointer: fine') ? fine : true) && (q.includes('min-width') ? wide : true),
+        media: q, addEventListener: () => {}, removeEventListener: () => {},
+        addListener: () => {}, removeListener: () => {}, onchange: null, dispatchEvent: () => false,
+      }));
+      const at = `fine ${fine}, on a session ${onSession}, wide ${wide}`;
+      render(onSession
+        ? <><SessionHeaderHost {...headerProps()} layer={false} /><CommandLayer openNewSession={vi.fn()} /></>
+        : <CommandLayer openNewSession={vi.fn()} />);
+      fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
+      expect(shortcutsSheet(), `${at}: the sheet opens`).not.toBeNull();
+      const rows = rowsOf();
+      for (const row of OWN) expect(rows.includes(row), `${at}: ${row}`).toBe(listed);
+      // The footnote is true of every row it sits under: beside the three, the message box is where Send and New line act,
+      // and the single keys it speaks of are the others; without them, it speaks of the single keys as before.
+      const foot = footOf();
+      expect(foot.includes('Send and New line act in the message box.'), `${at}: the footnote names where Send acts`).toBe(listed);
+      expect(foot.includes('Every other single key works outside text fields'), `${at}: "every other single key"`).toBe(listed);
+      expect(foot.includes('The single keys work outside text fields'), `${at}: "the single keys"`).toBe(!listed);
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+    // Keys, not commands: no command in the list is bound to Enter or Escape (by the key's own name, the one `useShortcuts`
+    // matches) or Shift, whether or not the palette offers it here; and the palette offers none of the three by title.
+    const bound = baseCommands().flatMap((c) => c.keys ?? []);
+    expect(bound.length, 'the list carries keys to scan').toBeGreaterThan(0);
+    expect(bound.filter((k) => ['Enter', 'Escape', 'Esc', 'Shift'].includes(k)), 'no command bound to Enter, Escape or Shift').toEqual([]);
+    stubPointer(true);
+    render(<><SessionHeaderHost {...headerProps()} layer={false} /><CommandLayer openNewSession={vi.fn()} /></>);
+    const input = openPalette();
+    for (const word of ['Send', 'New line', 'Stop the turn']) {
+      fireEvent.change(input, { target: { value: word } });
+      expect(screen.queryAllByRole('option').map((o) => o.textContent ?? '').filter((t) => t.startsWith(word)), `no "${word}" command`)
+        .toEqual([]);
+    }
   });
 
   it('a single key with Ctrl, Alt or Meta held fires nothing', () => {
