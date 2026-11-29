@@ -204,7 +204,9 @@ describe('ccd kit-homes: one part\'s failure never stops the others', () => {
     expect(a.parts).toMatchObject({ settings: 'malformed', skills: 'read' });
   });
 
-  it('a home the census cannot assemble is that account\'s own answer, unreadable with census-failed, never silence', () => {
+  // Linux only: the forced failure is Linux's per-argument limit (E2BIG); macOS has none, so the assembly succeeds there. The
+  // fallback's own code path is platform-neutral.
+  it.skipIf(process.platform !== 'linux')('a home the census cannot assemble is that account\'s own answer, unreadable with census-failed, never silence', () => {
     // 5000 skill names of 40 characters make one jq argument past the kernel's per-argument limit: the assembly fails.
     const skills = path.join(dirOf('acct-b'), 'skills');
     fs.mkdirSync(skills, { recursive: true });
