@@ -25,7 +25,7 @@ re-measured each row at `1a2471681e` (#3664 merged), and only the first and the 
 | The shipped tree carries `server/dist/` beside `deploy/` (question 9, Task A4 Step 1) | Yes: `deploy/build-release.sh` stages `server/dist` with the tracked `deploy/` | The helper stays in `deploy/`, importing `../server/dist/server/src/` |
 | `ApprovalSigner` has `signRuling` and `publicKeyPem` | As written; the signer is loaded lazily in the coordination routes | Gains `signActHead` (question 7); the lane loads the same key through the same module, once, on first use |
 | `CCRC_DOCTOR_CHECKS` and the doctor's verdict helpers | As written; the array's lines are cited by number elsewhere | The check's name joins an existing array line, so no cited line moves |
-| `MIGRATIONS` | 135 entries; 136 at the last stage (#3664's act rows) | One migration at the next free slot: 136 when written, 137 after the merge of `main`, 139 after the landing merge (§2, point 6; §3) |
+| `MIGRATIONS` | 135 entries; 136 at the last stage (#3664's act rows) | One migration at the next free slot: 136 when written, 137 after the merge of `main`, 139 after the landing merge, 140 after the second landing merge (§2, point 6; §3) |
 | `DigestAnswer` and the digest view | In `shared/api.ts`, which the brief keeps out of this PR | The digest's head line rides `DigestAnswer & DigestActHead`, declared in `shared/actJournalHead.ts` |
 
 **The plan's measurement (Task A2 Step 1, question 10, F16; review 4247 S2).** One append (the writer's `appendInTx` inside a
@@ -104,7 +104,8 @@ the cache's key is the SHA-256 of the held prefix.
    of `main`, where #3664's act rows hold 136): `overlord_act_journal_head` and `overlord_act_heads`. Its pins: the coordination
    database's two version pins and their comments, and the two undo lists (the run-close switch's, and the limit samples store's,
    whose count was then `COORD_SCHEMA_VERSION - 12`). **This PR carries a migration.** The label queue (137) and request ids A
-   (138) landed before it; the landing merge (§3) renumbered this entry to **139** and re-derived those pins.
+   (138) landed before it; the landing merge (§3) renumbered this entry to **139** and re-derived those pins. The box frames
+   alarm (#3709) then took 139, and the second landing merge (§3) renumbered this entry to **140** and re-derived them again.
 7. **The lane rides the lane schedule's table:** `actHeadSign` (hourly, `startsDue`, monotonic, `ACT_HEAD_SIGN_BEAT_MS` beside the
    digest's beat), run by the watcher's `sweepActHeadSign` beside `sweepDigest`; no timer of its own. With no act written (every box
    at merge) a pass reads today's row, finds no record, writes nothing and logs nothing; the head read answers `head: 'absent'`; the
@@ -184,6 +185,22 @@ the cache's key is the SHA-256 of the held prefix.
 
   Whoever lands after this keeps both sides: #3709's migration also targets 139 (the coordinators agreed the first to land keeps
   it), follow-up's lane makes 69 of 69, and overlaps B's door makes 349 scanned, 346 HTTP, 226 gated.
+- **The second landing merge (the coordinator's GO after #3709 landed).** #3709 reached `main` first (`f1980c5c51`) and kept
+  position 139 for the box frames alarm's shape column. One merge of `main` at `a67a0f3ab7` moved this entry to 140. Only the
+  four files of the position conflicted; their holder's claim had ended with #3709's merge, and this run claimed them before the
+  edit. Lines both branches had written the same way (the three version pins at 139, the offset `- 14`) merged without a
+  conflict and were corrected by hand. Before and after, each re-derived on the merged tree:
+
+  | File | Before (this branch / `main`) | After |
+  |---|---|---|
+  | `server/src/coord/schema.ts` | entry 139 here; `main` 139 (the box frames alarm's shape column) | `main`'s 139 kept whole, this entry 140 after it: banner `140: user_version 139 -> 140`, its slot sentence (137, 138 and 139 taken first), must-print 139 |
+  | `server/test/coord-db.test.ts`, both version pins | 139 / 139 | 140, each comment naming `MIGRATIONS[138]` (the shape column) and `MIGRATIONS[139]` (this entry) |
+  | `server/test/limit-samples-store.test.ts` | `- 14` / `- 14` | `- 15`; undoes 140 (this entry's two tables, dropped) and 139 (the shape column, gone with the box frames table), "fourteen later, fifteen replayed" |
+  | `server/test/run-close-switch.test.ts`, both undo lists | 139, 138 / 139, 138 | 140, 139, 138 in the comment and "54 through 140"; this entry's drop kept |
+  | `server/src/auth/gate.ts`, `server/test/auth-gate.test.ts` | 348 scanned, 345 HTTP, 225 gated, 120 exempt | unchanged: #3709 adds no route |
+  | `server/test/box-token-census.test.ts` | the Overlord doors file's routes: 19 | unchanged |
+  | `server/src/laneSchedule.ts`, `server/test/lane-schedule.test.ts` | 68 of 68 | unchanged: #3709 adds no lane row |
+  | `server/test/single-definition/writers-map.test.ts` | the table list as after the first landing merge | unchanged, merged without conflict |
 
 ## 4. Departures, by slug
 
