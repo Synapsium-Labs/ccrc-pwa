@@ -44,6 +44,10 @@ export const CALLS_SRC = read('server/src/coord/coordCallsRoute.ts');
  *  `POST /api/coord/programmes/:slug/remaining`, a box-token machine lane. Handled like the call record's file: registered from
  *  `registerCoordRoutes`, written in a file of its own, so a scan of `coord/routes.ts` alone would not see it. */
 export const REMAINING_SRC = read('server/src/coord/programmeRemainingRoute.ts');
+/** A further file that registers routes and lane source (Overlord W2 coordinator doors): the coordinator's request doors' four,
+ *  `POST /api/requests/:id/ack`, `/decline`, `/blocked` and `/failed`, box-token machine lanes. Handled like the remaining-work
+ *  door's file: registered from `registerCoordRoutes`, written in a file of its own. */
+export const REQUEST_SRC = read('server/src/coord/requestRoutes.ts');
 /** The TWELFTH file that registers routes and the ninth lane source (D-8181): the plan verbs' seven. `plan show` is a session-or-token
  *  read and the six writes are box-token lanes, every one consulting `checkMailToken` in its own registration. */
 export const PLAN_SRC = read('server/src/coord/planRoutes.ts');

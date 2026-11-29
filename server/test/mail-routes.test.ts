@@ -91,6 +91,7 @@ import { isGenerationRead, isReadDoor } from '../../shared/operatorMessages.js';
 import { isReadinessKebab } from '../src/coord/overlordReadiness.js';
 import { isRequestKebab } from '../src/coord/overlordRequests.js';
 import { isRequestStoreKebab } from '../src/coord/overlordRequestStore.js';
+import { isRequestAnswerKebab } from '../src/coord/requestAnswers.js';
 import { isNextStepKebab } from '../src/coord/nextStep.js';
 import { isSpendKebab } from '../src/coord/spend.js';
 import { isActKebab } from '../src/coord/overlordActs.js';
@@ -1451,6 +1452,8 @@ describe('the rejection table is total, in both directions', () => {
         // door's answers and the store's refusals as literals. Each is admitted through its module's guard, derived from its
         // declared list (L0's maps among them), never NOT_CODES.
         || isRequestKebab(tok) || isRequestStoreKebab(tok)
+        // The coordinator's request doors (W2): `coord/requestAnswers.ts` names its body details, verdicts and cycle answers.
+        || isRequestAnswerKebab(tok)
         // THE ACT ROWS (Overlord W2, act rows A): `coord/overlordActs.ts` and `coord/overlordActsStore.ts` name the act states, the
         // movers, the target kinds, the journal's record kinds and the writer's and settle's refusals as literals, admitted through
         // `isActKebab`, derived from those declared lists (L0's among them), never NOT_CODES.
