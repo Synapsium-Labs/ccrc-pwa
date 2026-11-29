@@ -183,6 +183,19 @@ export function dependencyEdges(db: DatabaseSync): readonly { readonly from: str
   return edges;
 }
 
+/** One request's cited messages and the hash each was cited at (Overlord W2, request ids B, Task B3): the quote's input, in
+ *  message id order, `[]` for a request that cites nothing (the Overlord's own) or no request at all. A row whose message id
+ *  or hash this build cannot read throws, as does a failed read: the caller answers it as its own unmeasured case. */
+export function requestCitationsOf(db: DatabaseSync, requestId: number): readonly { readonly messageId: number; readonly sha256: string }[] {
+  const rows = db.prepare('SELECT messageId, sha256 FROM overlord_request_messages WHERE requestId = ? ORDER BY messageId')
+    .all(requestId) as { messageId: unknown; sha256: unknown }[];
+  return rows.map((r) => {
+    const messageId = num(r.messageId);
+    if (messageId === null || typeof r.sha256 !== 'string' || r.sha256 === '') throw new Error('a citation row this build cannot read');
+    return { messageId, sha256: r.sha256 };
+  });
+}
+
 /** One citation row's two ids, for the boot pass's line naming citations that meet no message row (review 4190 F4). */
 export interface CitationPair { readonly requestId: number; readonly messageId: number }
 /** The citations the private store's boot pass reads (Task A4): every cited message id, the root-cited ones, and each row's

@@ -17,12 +17,14 @@ const UUID = '11111111-2222-3333-4444-555555555555';
 const NONCE = '0123456789abcdef'.repeat(4);
 const KEY = 'fedcba9876543210'.repeat(4);
 const HASH = 'abcdef0123456789'.repeat(4);
+/** An operation key the process itself holds in its own environment: no child may inherit it. */
+const STALE_OP_KEY = 'ef'.repeat(16);
 
 type Entry = { argv: string[]; stdin: string; verb: string; nonce: string | null; key: string | null; gen: string | null;
-  counter: string | null; wit: string | null; s: number; e: number };
+  counter: string | null; wit: string | null; opk: string | null; s: number; e: number };
 
 /** The stub client. Verb names: `whoami`, `sessions-act-key`, `delta` (card --anchor), else argv[0]. Files in its dir:
- *  ans.<verb> (stdout), rc.<verb> (exit code), delay.<verb> (seconds to sleep). One JSON line a call goes to `log`, at the end. */
+ *  ans.<verb> (stdout), rc.<verb> (exit code), rcseq.<verb> (one exit code a line, one consumed a call), delay.<verb> (seconds to sleep). One JSON line a call goes to `log`, at the end. */
 function writeStub(dir: string): string {
   const file = path.join(dir, 'client.sh');
   fs.writeFileSync(file, [
@@ -39,9 +41,11 @@ function writeStub(dir: string): string {
     'v() { if [ -n "${!1+x}" ]; then jq -Rn --arg v "${!1}" \'$v\'; else echo null; fi; }',
     'argv=$(printf \'%s\\n\' "$@" | jq -Rn \'[inputs]\')',
     'jq -cn --argjson argv "$argv" --arg stdin "$in" --arg verb "$verb" --argjson nonce "$(v CCRC_DOOR_NONCE)" \\',
-    '  --argjson key "$(v CCRC_ACT_KEY)" --argjson gen "$(v CCRC_ACT_GENERATION)" --argjson counter "$(v CCRC_ACT_COUNTER)" --argjson wit "$(v CCRC_WITNESS_KEY)" \\',
-    '  --argjson s "$s" --argjson e "$e" \'{argv:$argv,stdin:$stdin,verb:$verb,nonce:$nonce,key:$key,gen:$gen,counter:$counter,wit:$wit,s:$s,e:$e}\' >> "$D/log"',
+    '  --argjson key "$(v CCRC_ACT_KEY)" --argjson gen "$(v CCRC_ACT_GENERATION)" --argjson counter "$(v CCRC_ACT_COUNTER)" --argjson wit "$(v CCRC_WITNESS_KEY)" --argjson opk "$(v CCRC_OP_KEY)" \\',
+    '  --argjson s "$s" --argjson e "$e" \'{argv:$argv,stdin:$stdin,verb:$verb,nonce:$nonce,key:$key,gen:$gen,counter:$counter,wit:$wit,opk:$opk,s:$s,e:$e}\' >> "$D/log"',
     'rc=0; [ -f "$D/rc.$verb" ] && rc=$(cat "$D/rc.$verb")',
+    // rcseq.<verb>: one exit code a line, the first line consumed by each call; it rules while it has a line left.
+    'if [ -s "$D/rcseq.$verb" ]; then rc=$(head -n 1 "$D/rcseq.$verb"); tail -n +2 "$D/rcseq.$verb" > "$D/rcseq.$verb.n"; mv "$D/rcseq.$verb.n" "$D/rcseq.$verb"; fi',
     'if [ -f "$D/ans.$verb" ]; then cat "$D/ans.$verb"; else',
     `  case "$verb" in whoami) echo '{"id":"${ID}","uuid":"${UUID}"}';; *) echo '{"ok":true}';; esac`,
     'fi',
@@ -84,7 +88,7 @@ class Proc {
     const env: Record<string, string> = {
       PATH: process.env['PATH'] ?? '', HOME: dir, CCRC_SESSION_ID: ID, CCRC_API: stub, CCRC_DOOR_NONCE: NONCE,
       // Stale fence variables in the process's own environment: no child may inherit them.
-      CCRC_ACT_KEY: 'ab'.repeat(32), CCRC_ACT_GENERATION: '77', CCRC_ACT_COUNTER: '99', CCRC_WITNESS_KEY: 'cd'.repeat(32),
+      CCRC_ACT_KEY: 'ab'.repeat(32), CCRC_ACT_GENERATION: '77', CCRC_ACT_COUNTER: '99', CCRC_WITNESS_KEY: 'cd'.repeat(32), CCRC_OP_KEY: STALE_OP_KEY,
     };
     if (opts.doorDir !== undefined) env['CCRC_DOOR_DIR'] = opts.doorDir;
     this.child = spawn('node', [opts.program ?? PROGRAM], { env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -359,12 +363,12 @@ describe('the door process: the claim and the fence', () => {
   it('a call that gets no usable claim is served without a key and takes no counter; the failed send\'s counter is never reused', async () => {
     const p = new Proc();
     await p.call('note_add', {});            // counter 1
-    put('rc.note', '3');                     // the next send gets no answer
+    put('rc.note', '3');                     // the next send gets no answer: sent once more (counters 2 and 3), after one second
     const failed = await p.call('note_add', {});
     expect(failed.isError).toBe(true);
     put('rc.note', '0');
     await p.call('note_add', {});
-    expect(of('note').map((e) => e.counter)).toEqual(['1', '2', '3']);
+    expect(of('note').map((e) => e.counter)).toEqual(['1', '2', '3', '4']);
   });
 });
 
@@ -688,6 +692,152 @@ describe('the claim\'s answers (in-process, a fake clock)', () => {
     now += CLAIM_RETRY_MIN_MS;
     await d.call('note_add', {});
     expect(of('sessions-act-key')).toHaveLength(2);      // the nonce was kept, so it asked again
+  });
+});
+
+describe('the door process: the operation key (Overlord W2, act rows A)', () => {
+  const OPK = /^[0-9a-f]{32}$/;
+  const sleeps: number[] = [];
+  const lines: string[] = [];
+  /** An in-process door with the one second's wait injected (nothing waits for real) and a log collector; the base environment
+   *  holds a stale operation key that no child may inherit. */
+  const mk = (over: Record<string, unknown> = {}, withDelta = false) => {
+    sleeps.length = 0; lines.length = 0;
+    const cache = path.join(dir, 'opkdir');
+    if (withDelta) fs.mkdirSync(cache, { mode: 0o700 });
+    return createDoor({ api: stub, self: ID, nonce: NONCE, dir: withDelta ? cache : null, env: { PATH: process.env['PATH'] ?? '', HOME: dir, CCRC_OP_KEY: STALE_OP_KEY },
+      log: (l: string) => { lines.push(l); }, sleep: async (ms: number) => { sleeps.push(ms); }, ...over });
+  };
+  const notes = (): Entry[] => of('note').filter((e) => e.argv[1] === 'add');
+
+  it('every write tool call gets a fresh 32-hex key; a view call, the whoami, the claim and the delta refresh get none', async () => {
+    answer('delta', { ok: true, part: 'anchor', form: 'delta', hash: 'h', text: 'ccrc-delta: t' });
+    const d = mk({}, true);
+    await d.call('note_add', {});
+    await d.call('note_add', {});
+    await d.call('timer_cancel', { id: 4 });
+    await d.call('acknowledge', { id: 2 });
+    await d.call('note_list', {});
+    await d.call('inbox', {});
+    await d.call('timer_list', {});
+    await d.call('card', {});
+    await d.refreshDelta();
+    const isWrite = (e: Entry): boolean => (e.verb === 'note' && e.argv[1] === 'add') || (e.verb === 'timer' && e.argv[1] === 'cancel') || (e.verb === 'overlord' && e.argv[1] === 'acknowledge');
+    const writes = log().filter(isWrite);
+    expect(writes).toHaveLength(4);
+    for (const e of writes) expect(e.opk, `${e.argv.join(' ')}`).toMatch(OPK);
+    expect(new Set(writes.map((e) => e.opk)).size, 'four calls, four different keys').toBe(4);
+    const others = log().filter((e) => !isWrite(e));
+    expect(others.map((e) => e.verb)).toEqual(expect.arrayContaining(['whoami', 'sessions-act-key', 'delta', 'card']));
+    for (const e of others) expect(e.opk, `${e.verb} ${e.argv.join(' ')} carries an operation key`).toBeNull();
+    expect(log().some((e) => e.opk === STALE_OP_KEY), 'the base environment\'s own key reached a child').toBe(false);
+  });
+
+  it('the mint is injectable: each write takes the next key the mint gives', async () => {
+    const keys = ['aa'.repeat(16), 'bb'.repeat(16)];
+    const d = mk({ mintOpKey: () => keys.shift() });
+    await d.call('note_add', {});
+    await d.call('timer_cancel', { id: 1 });
+    expect(log().filter((e) => e.opk !== null).map((e) => e.opk)).toEqual(['aa'.repeat(16), 'bb'.repeat(16)]);
+  });
+
+  it('a write whose child exits 3 is sent once more after one second: same operation key, same witness key, a counter one higher; the second answer is the result', async () => {
+    put('rcseq.note', '3\n');
+    answer('note', { ok: true, second: true });
+    const d = mk();
+    const r = await d.call('note_add', { kind: 'thread' });
+    const sent = notes();
+    expect(sent).toHaveLength(2);
+    expect(sent[0]!.opk).toMatch(OPK);
+    expect(sent[1]!.opk).toBe(sent[0]!.opk);
+    expect(sent[0]!.wit).toMatch(/^[0-9a-f]{64}$/);
+    expect(sent[1]!.wit).toBe(sent[0]!.wit);
+    expect([sent[0]!.counter, sent[1]!.counter]).toEqual(['1', '2']);
+    expect(sent[1]!.stdin).toBe(sent[0]!.stdin);
+    expect(sleeps).toEqual([1000]);
+    expect(r).toEqual({ text: '{"ok":true,"second":true}', isError: false });
+    expect(d.state().counter).toBe(2);
+  });
+
+  it('a write with no act key held is resent with the same operation key and takes no counter', async () => {
+    answer('sessions-act-key', { ok: false, error: 'unmeasured' });
+    put('rcseq.note', '3\n');
+    const d = mk();
+    const r = await d.call('note_add', {});
+    const sent = notes();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.opk).toBe(sent[0]!.opk);
+    expect([sent[0]!.counter, sent[1]!.counter]).toEqual([null, null]);
+    expect(r!.isError).toBe(false);
+  });
+
+  it('a write whose child exits 3 twice is sent twice in all, and answers as an error', async () => {
+    put('rcseq.note', '3\n3\n');
+    const d = mk();
+    const r = await d.call('note_add', {});
+    expect(notes()).toHaveLength(2);
+    expect(r!.isError).toBe(true);
+    expect(sleeps).toEqual([1000]);
+    expect(notes().map((e) => e.counter)).toEqual(['1', '2']);
+    await d.call('timer_list', {});
+    expect(notes(), 'nothing else is sent later').toHaveLength(2);
+  });
+
+  it.each([
+    ['exit 1', { rc: '1' }],
+    ['exit 2', { rc: '2' }],
+    ['exit 0 with ok:false', { ans: { ok: false, error: 'refused' } }],
+    ['exit 1 with ok:false', { rc: '1', ans: { ok: false, error: 'refused' } }],
+  ])('a write that got a response (%s) is final: sent once, never retried', async (_w, how: { rc?: string; ans?: unknown }) => {
+    if (how.rc !== undefined) put('rc.note', how.rc);
+    if (how.ans !== undefined) answer('note', how.ans);
+    const d = mk();
+    const r = await d.call('note_add', {});
+    expect(notes()).toHaveLength(1);
+    expect(r!.isError).toBe(true);
+    expect(sleeps).toEqual([]);
+  });
+
+  it('a read whose child exits 3 is never retried, a fenced view included', async () => {
+    put('rc.timer', '3');
+    put('rc.overlord', '3');
+    put('rc.note', '3');
+    const d = mk();
+    for (const [tool, args] of [['timer_list', {}], ['inbox', {}], ['note_list', {}]] as const) {
+      const r = await d.call(tool, args);
+      expect(r!.isError, tool).toBe(true);
+    }
+    expect(of('timer')).toHaveLength(1);
+    expect(of('overlord')).toHaveLength(1);
+    expect(of('note')).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+  });
+
+  it('the key is in no log line and no tool result, retry included', async () => {
+    put('rcseq.note', '3\n');
+    const d = mk();
+    const results = [await d.call('note_add', {}), await d.call('timer_cancel', { id: 3 }), await d.call('note_list', {})];
+    const keys = log().map((e) => e.opk).filter((k): k is string => k !== null);
+    expect(keys.length).toBeGreaterThanOrEqual(3);
+    expect(lines.some((l) => l.includes('sent once more')), 'the retry logged its fixed line').toBe(true);
+    for (const k of new Set(keys)) {
+      expect(lines.some((l) => l.includes(k)), 'a log line carries the key').toBe(false);
+      expect(results.some((r) => r!.text.includes(k)), 'a tool result carries the key').toBe(false);
+    }
+  });
+
+  it('as a program, no stderr or stdout byte carries the key', async () => {
+    put('rcseq.note', '3\n');
+    const p = new Proc();
+    await p.call('note_add', {});
+    const keys = of('note').map((e) => e.opk);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(OPK);
+    await p.end();
+    const all = collected.join('\n');
+    expect(all).not.toContain(keys[0]!);
+    expect(all).not.toContain(STALE_OP_KEY);
+    expect(p.err).toContain('sent once more');
   });
 });
 

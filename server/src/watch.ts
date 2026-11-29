@@ -72,7 +72,7 @@ import { ASKS_DISABLED_MARKER, MAIL_DISABLED_MARKER, PANE_SCOPE_STOP_LIVE_MARKER
 // `single-definition.test.ts` pins that this file holds no copy.
 import {
   COORDINATOR_PAUSE_MARKER, MAIL_ROLE_IDS, RECLAIM_PAUSE_MARKER, isApprovalNudgeMail, isAskNudgeMail,
-  survivorOf,
+  isRecordOnlySystemSender, survivorOf,
 } from './coord/rundefs.js';
 import { stallCoordBallMailStep } from './coord/coordBall.js';
 import { ballOnlySubjects, coordBallInputOf, idleNudgeOpenRunOf, r7BreachNotice, type StallCoordinatorSubject } from './coord/coordBallLane.js';
@@ -198,7 +198,6 @@ import { runForecastLane, spendReadingOf } from './coord/forecastLane.js';
 import { limitSamplePass } from './limitSampler.js';
 import { runDecisionAnchorLane } from './coord/decisionModelLane.js';
 import { runLabelQueueLane } from './coord/labelQueueLane.js';
-import { TIMER_MAIL_SENDER } from '../../shared/continuity-timers.js';
 import { LAUNCH_PROFILE_LANE_ROW, profilePass, steerMarkerOf, type ProfileLaneMemory } from './continuity/profileLane.js';
 import { skewRunningOf } from './continuity/sandboxCheck.js';
 import { ADVISOR_COUNT_LANE_ROW, advisorCountPass } from './continuity/advisorLane.js';
@@ -3541,10 +3540,10 @@ export class FleetWatcher {
         runId: m.runId,
         tag: `mail-${m.toId}-${m.mailId}`,
         recordAlways: true,
-        // A fired timer is the session's own reminder, never news for the operator (review 2053 F2): recorded, never pushed. A
+        // A system sender marked `record-only` (a fired timer, review 2053 F2; the Overlord's relay, C16) is recorded, never pushed. A
         // provider retry is another: the outage has one notice of its own (`providerRetryLane.ts`). A row of the fixed-line table
         // that says `record-only` (a report to the Overlord, request ids A, C16) is read from that row, the one rule its hold reads.
-        ...(isAskNudgeMail(m) || isApprovalNudgeMail(m) || isOperatorMessageMail(m) || isInboxWakeMail(m) || isProviderRetryMail(m) || stall === 'check' || stall === 'reply' || stall === 'self-wake' || isUntoldNotice(m.subject) || isRunCloseWarning(m.subject) || isSkillRolloutMail(m) || m.fromId === TIMER_MAIL_SENDER || fixedLinePushOf(m) === 'record-only' ? { recordOnly: true } : {}),
+        ...(isAskNudgeMail(m) || isApprovalNudgeMail(m) || isOperatorMessageMail(m) || isInboxWakeMail(m) || isProviderRetryMail(m) || stall === 'check' || stall === 'reply' || stall === 'self-wake' || isUntoldNotice(m.subject) || isRunCloseWarning(m.subject) || isSkillRolloutMail(m) || isRecordOnlySystemSender(m.fromId) || fixedLinePushOf(m) === 'record-only' ? { recordOnly: true } : {}),
       }, projects);
       this.lastMailNotifyId = m.deliveryId;
     }

@@ -13,7 +13,9 @@
 // is already sent on other rows.
 //
 // AN OFF-THE-RECORD MESSAGE IS NEVER A SOURCE (the chat's rule 9; review 4252 F6, ruled in call 2098). Its row's own fact, read in
-// the same by-id read, makes the case `off-record`: no text of that case is returned, whatever its other refs answer.
+// the same by-id read, makes the case `off-record`: no text of that case is returned, whatever its other refs answer. It fails
+// closed (duty `decision-reads-off-record-fail-closed`): only a fact read as exactly `false` lets the text through, so a row whose
+// fact is missing or is any other value is off the record, never a source.
 //
 // THE TEXT GOES NOWHERE BUT THE ANSWER. A message's text and a mail's body live only in the fields this returns to the lane's
 // rebuild, and from there in the request the existing ask makes of a host the rule allows. Nothing here stores, logs, prints or
@@ -46,7 +48,7 @@ function messageText(messages: StateReadMessages | undefined, id: number): Read 
     const r = messages.messageById(id);
     if (r.kind === 'unmeasured') return 'unmeasured';
     if (r.value === 'absent') return 'absent';
-    return r.value.offRecord ? 'off-record' : { text: r.value.text };
+    return r.value.offRecord !== false ? 'off-record' : { text: r.value.text };
   } catch {
     return 'unmeasured';
   }

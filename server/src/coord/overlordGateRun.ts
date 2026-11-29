@@ -11,9 +11,17 @@
 //
 // SECRETS: the act key is read from its header, handed to the `actKey` port (which compares digests) and dropped. It never
 // enters a decider, a refusal's detail, a recorded row or a log line.
+//
+// THE OPERATION KEY (W2 act rows A part two, step 7k): read from its header only at a door that looks it up
+// (`overlordOpKey.ts#opKeyLooked`), shape-checked here, and handed to the `opKey` port with the session and the live generation.
+// An absent header reads `none` with NO store read, so a caller that sends no key meets exactly the gate it met before the key
+// existed. The key reaches no decider, detail or log line: a thrown lookup reads as a fixed `unmeasured` text. The witness port is
+// handed it too (any fenced write's well-formed key), so a used witness spent under the same key reads `retried`, and the spend
+// records it on the check row.
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { refuseRoute } from '../refuse.js';
-import { ACT_COUNTER_HEADER, ACT_GENERATION_HEADER, ACT_KEY_HEADER, WITNESS_KEY_HEADER } from '../../../shared/continuity-door.js';
+import { ACT_COUNTER_HEADER, ACT_GENERATION_HEADER, ACT_KEY_HEADER, OP_KEY_HEADER, OP_KEY_SHAPE, WITNESS_KEY_HEADER } from '../../../shared/continuity-door.js';
+import { opCallSha256, opKeyLooked, opKeyVerdict, type OpKeyFact, type OpKeyRead } from './overlordOpKey.js';
 import type { DesignationRead } from '../../../shared/overlord-designation.js';
 import type { CallerIdentity, SessionCaller } from '../auth/callerIdentity.js';
 import { effectiveGeneration, type CardReadRead, type GenRow, type GenerationsRead } from '../continuity/continuityStore.js';
@@ -42,6 +50,13 @@ export interface ActCountReader {
  *  reaches a count, because every W1 door's kind has its bound held by an owner, or names none (`gateReads`' `ceiling`). */
 export const NOT_WIRED_ACT_COUNT: ActCountReader = { count: () => ({ kind: 'unmeasured', why: 'not-wired' }) };
 
+/** Step 7k's lookup (W2 act rows A part two): the act an operation key names in the session's proven generation, with its stored
+ *  door and call hash. Its producer is the act store (`overlordActsStore.ts#actOpKeyHit`), composed by
+ *  `overlordCeilingWiring.ts#opKeyPort`. Asked only with a well-formed presented key. */
+export type OpKeyLookup = (sessionId: string, generationId: number, key: string) => OpKeyRead;
+/** The stated default where no store is open: every presented key reads `unmeasured` (502). A call with no key never asks it. */
+export const NOT_WIRED_OP_KEY: OpKeyLookup = () => ({ kind: 'unmeasured', why: 'not-wired' });
+
 /** The ceiling-hit latch's two ports (plan question 3): whether a latch for the cause stands, and its raise through the
  *  ladder's one writer (`overlordLadderRead.ts#raiseLatch`, bound at L5). */
 export interface CeilingLatchPorts {
@@ -57,6 +72,8 @@ export interface WitnessCheck {
   /** The attributed caller whose write was checked: the actor of a latch the checks raise (a brake takes only a minted actor,
    *  and the server has none of its own; slug latch-raised-under-the-callers-actor). */
   readonly actor: SessionCaller['actor'];
+  /** The call's well-formed operation key, or null (W2 act rows A part two): the key a witness was spent under, or the retry's. */
+  readonly opKey?: string | null;
 }
 
 /** The facts the runner reads and records, each a port filled at L5 (`server.ts`). */
@@ -77,8 +94,8 @@ export interface OverlordGateDeps {
   readonly actKey: (generationId: number, presentedKey: string | null) => ActKeyFact;
   /** The guarded compare-and-set (`overlordGateStore.ts#advanceCounterGuarded`). */
   readonly counter: (generationId: number, counter: number) => CounterAnswer;
-  /** Door process B's witness lookup. */
-  readonly witness: (sessionId: string, generationId: number, witnessKey: string | null) => WitnessVerdict;
+  /** Door process B's witness lookup; `opKey` is the call's well-formed operation key or null (the `retried` arm). */
+  readonly witness: (sessionId: string, generationId: number, witnessKey: string | null, opKey?: string | null) => WitnessVerdict;
   /** Door process B's `recordWitnessCheck`: true when the check was recorded, false when it was not (a witness already used, or
    *  a write that failed). On a passing write a false answer refuses it, as a throw does (review 2803 F2-a). */
   readonly recordWitness: (check: WitnessCheck) => boolean;
@@ -96,12 +113,16 @@ export interface OverlordGateDeps {
   readonly actCount?: ActCountReader;
   /** The ceiling-hit latch. Absent: no latch is raised (the refusal still refuses). */
   readonly ceilingLatch?: CeilingLatchPorts;
+  /** Step 7k's operation-key lookup. Absent: `NOT_WIRED_OP_KEY`, the stated default, which refuses a presented key. */
+  readonly opKey?: OpKeyLookup;
 }
 
+/** `refused` and `replay` are both answered by the runner: the door returns the reply and is not entered. */
 export type GateRun =
   | { readonly kind: 'pass'; readonly caller: SessionCaller; readonly generation: { readonly id: number; readonly n: number; readonly term: number } | null }
   | { readonly kind: 'hook'; readonly caller: SessionCaller }
-  | { readonly kind: 'refused' };
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'replay' };
 
 export interface GateClaim { readonly sessionId: string; readonly uuid: string; readonly uuidField: 'byUuid' | 'fromUuid' }
 
@@ -228,14 +249,14 @@ export function overlordGateRun(deps: OverlordGateDeps):
     void refuseRoute(reply, v.word, { detail: v.detail, step: v.step });
     return { kind: 'refused' };
   };
-  const recordWitness = (r: WitnessRecord | null, live: GenRow | null, caller: SessionCaller, door: string): void => {
+  const recordWitness = (r: WitnessRecord | null, live: GenRow | null, caller: SessionCaller, door: string, opKey: string | null): void => {
     if (r === null || live === null) return;
-    attempt(() => deps.recordWitness({ sessionId: caller.sessionId, generationId: live.id, door, ...r, at: deps.now(), actor: caller.actor }), () => false);
+    attempt(() => deps.recordWitness({ sessionId: caller.sessionId, generationId: live.id, door, ...r, at: deps.now(), actor: caller.actor, opKey }), () => false);
   };
   /** The witness spend on a passing write: true when the recorder answered that it recorded, false when it answered not or
    *  threw (which refuses). */
-  const spendWitness = (r: WitnessRecord | null, live: GenRow, caller: SessionCaller, door: string): boolean =>
-    r === null || attempt(() => deps.recordWitness({ sessionId: caller.sessionId, generationId: live.id, door, ...r, at: deps.now(), actor: caller.actor }), () => false);
+  const spendWitness = (r: WitnessRecord | null, live: GenRow, caller: SessionCaller, door: string, opKey: string | null): boolean =>
+    r === null || attempt(() => deps.recordWitness({ sessionId: caller.sessionId, generationId: live.id, door, ...r, at: deps.now(), actor: caller.actor, opKey }), () => false);
   const refusedFence = (reply: FastifyReply, v: FenceVerdict, step: GateStep): GateRun => {
     if (v.kind === 'refuse') void refuseRoute(reply, v.word, { detail: v.detail, step });
     return { kind: 'refused' };
@@ -281,6 +302,8 @@ export function overlordGateRun(deps: OverlordGateDeps):
     const { ladder, card, authority, serverWords, ceiling } = plainFacts(deps, door, live);
     let fence: GateFacts['fence'] = 'read-door';
     let witness: GateFacts['witness'] = 'read-door';
+    let opKey: OpKeyFact = 'no-act';
+    let presentedOpKey: string | null = null;
     let presented: FencePresented = { generation: null, counter: null, key: false };
     if (reads.fence) {
       const presentedKey = headerOf(req, ACT_KEY_HEADER);
@@ -294,21 +317,48 @@ export function overlordGateRun(deps: OverlordGateDeps):
       }
       fence = { presented, facts };
       // @anchor op-key-slot
-      // W2's operation-key lookup is read here and decided right after step 7, before step 7a (the act rows piece adds its
-      // port and its arm; its hash binds the door, the path parameters and the body).
-      witness = live === null ? { kind: 'unmeasured', why: 'no live generation' }
+      // W2's operation key (act rows A part two): read here, decided at step 7k, right after step 7 and before step 7a. An absent
+      // header reads `none` with no store read; a malformed one reads no row; the hash binds the door, the path parameters and
+      // the body. A key the lookup decides (a replay, a reuse, a malformed or unread key) leaves the witness unread: 7a is never
+      // reached, and a replay spends none.
+      const rawOpKey = headerOf(req, OP_KEY_HEADER);
+      presentedOpKey = rawOpKey !== null && OP_KEY_SHAPE.test(rawOpKey) ? rawOpKey : null;
+      if (opKeyLooked(door)) {
+        const callSha256 = presentedOpKey === null ? null : opCallSha256(key, req.params, req.body);
+        const read: OpKeyRead = rawOpKey === null ? { kind: 'none' }
+          : presentedOpKey === null ? { kind: 'malformed' }
+          : live === null ? { kind: 'unmeasured', why: 'no live generation' }
+          : callSha256 === null ? { kind: 'unmeasured', why: 'the call could not be hashed' }
+          // A thrown lookup's message never reaches the detail: the key may be in it.
+          : attempt<OpKeyRead>(() => (deps.opKey ?? NOT_WIRED_OP_KEY)(claim.sessionId, live!.id, presentedOpKey!), () => ({ kind: 'unmeasured', why: 'the operation key lookup failed' }));
+        opKey = { read, door: key, callSha256: callSha256 ?? '' };
+      }
+      witness = opKeyVerdict(opKey) !== null ? { kind: 'unmeasured', why: 'not read: the operation key decided the call' }
+        : live === null ? { kind: 'unmeasured', why: 'no live generation' }
         // A thrown lookup's message never reaches the detail: the witness key may be in it (review 2803 N3).
-        : attempt<WitnessVerdict>(() => deps.witness(claim.sessionId, live!.id, headerOf(req, WITNESS_KEY_HEADER)), () => ({ kind: 'unmeasured', why: 'the witness lookup failed' }));
+        : attempt<WitnessVerdict>(() => deps.witness(claim.sessionId, live!.id, headerOf(req, WITNESS_KEY_HEADER), presentedOpKey), () => ({ kind: 'unmeasured', why: 'the witness lookup failed' }));
     }
 
-    const verdict = overlordGate({ door, standing, serverWords, authority, ladder, term, fence, witness, card, generation, ceiling });
+    const verdict = overlordGate({ door, standing, serverWords, authority, ladder, term, fence, witness, card, generation, ceiling, opKey });
     if (verdict.kind === 'refuse') {
       if (verdict.record === 'fence-refusal') recordFence(claim.sessionId, live?.id ?? null, key, verdict.why);
-      recordWitness(witnessRecordOf(verdict, witness), live, caller, key);
+      recordWitness(witnessRecordOf(verdict, witness), live, caller, key, presentedOpKey);
       raiseCeilingLatch(verdict, caller);
       return refused(reply, verdict);
     }
     if (verdict.kind === 'hook') return { kind: 'hook', caller };
+    // Step 7k's replay (Table 3, row 4): the counter advances, because the retry was a send and a counter that never moved would
+    // let a forked copy reuse it; no witness is read or spent; the stored act is answered and the door is never entered.
+    if (verdict.kind === 'replay') {
+      if (live === null) return refusedFence(reply, fenceVerdict('generation', presented, term, { kind: 'read', live: null }), '7');
+      const counted = counterVerdict(attempt<CounterAnswer>(() => deps.counter(live!.id, presented.counter ?? 0), () => 'unmeasured'));
+      if (counted.kind === 'refuse') {
+        recordFence(claim.sessionId, live.id, key, counted.why);
+        return refusedFence(reply, counted, '7');
+      }
+      void reply.code(200).send({ ok: true, replayed: true, act: verdict.act });
+      return { kind: 'replay' };
+    }
     if (!door.write) return { kind: 'pass', caller, generation: live === null ? null : { id: live.id, n: live.n, term: live.term } };
     // A write with no live generation is the fence's to refuse; the decider refused it at step 5, and this answers the same
     // if that ever changed (review 2803 N1).
@@ -321,7 +371,7 @@ export function overlordGateRun(deps: OverlordGateDeps):
       recordFence(claim.sessionId, live.id, key, counted.why);
       return refusedFence(reply, counted, '7');
     }
-    const spent = spendVerdict(spendWitness(witnessRecordOf(verdict, witness), live, caller, key));
+    const spent = spendVerdict(spendWitness(witnessRecordOf(verdict, witness), live, caller, key, presentedOpKey));
     if (spent.kind === 'refuse') return refused(reply, spent);
     return { kind: 'pass', caller, generation: { id: live.id, n: live.n, term: live.term } };
   };

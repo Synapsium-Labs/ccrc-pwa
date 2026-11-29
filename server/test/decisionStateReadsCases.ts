@@ -18,8 +18,10 @@ export const OFF_RECORD_MARKER = 'marker-d40b-off-the-record-words';
 
 type Refs = Record<string, string | readonly string[]>;
 
-/** A message store double: 1 holds MESSAGE_MARKER, 2 holds other words, 5 holds OFF_RECORD_MARKER sent off the record; an id in
- *  `faults` answers unmeasured, with the marker in its reason; any other id is absent. `calls` lists every id read. */
+/** A message store double: 1 holds MESSAGE_MARKER, 2 holds other words, 5 holds OFF_RECORD_MARKER sent off the record; 6 and 7
+ *  hold OFF_RECORD_MARKER with an off-the-record fact that is not a boolean (missing, and the number 2: a store this adapter
+ *  cannot name); an id in `faults` answers unmeasured, with the marker in its reason; any other id is absent. `calls` lists every
+ *  id read. */
 export function messages(o: { faults?: number[]; throws?: boolean } = {}): StateReadMessages & { calls: number[] } {
   const calls: number[] = [];
   return {
@@ -31,6 +33,8 @@ export function messages(o: { faults?: number[]; throws?: boolean } = {}): State
       if (id === 1) return { kind: 'measured', value: { text: MESSAGE_MARKER, offRecord: false } };
       if (id === 2) return { kind: 'measured', value: { text: 'second words', offRecord: false } };
       if (id === 5) return { kind: 'measured', value: { text: OFF_RECORD_MARKER, offRecord: true } };
+      if (id === 6) return { kind: 'measured', value: { text: OFF_RECORD_MARKER } as unknown as { text: string; offRecord: boolean } };
+      if (id === 7) return { kind: 'measured', value: { text: OFF_RECORD_MARKER, offRecord: 2 } as unknown as { text: string; offRecord: boolean } };
       return { kind: 'measured', value: 'absent' };
     },
   };
@@ -88,6 +92,14 @@ export const STATE_READS_CASES: StateReadsCase[] = [
   { name: 'an off-the-record message alone is off-record, and no text of it comes back (review 4252 F6)', run: (m) => {
     const a = m.privateStateReadsOf(messages(), mail(), inner()).fieldsOf('readback.omits', { request: '5', readback: '10' }, null);
     expect(a).toBe('off-record');
+  } },
+  { name: 'fails closed: an off-the-record fact that is missing or not a boolean is off-record, and no text of it comes back', run: (m) => {
+    const reads = m.privateStateReadsOf(messages(), mail(), inner());
+    for (const request of ['6', '7']) {
+      const a = reads.fieldsOf('readback.omits', { request, readback: '10' }, null);
+      expect(a, request).toBe('off-record');
+      expect(JSON.stringify(a)).not.toContain('marker');
+    }
   } },
   { name: 'an off-the-record message beside a readable one leaves the case out whole: off-record, no partial fields', run: (m) => {
     const reads = m.privateStateReadsOf(messages(), mail(), inner());

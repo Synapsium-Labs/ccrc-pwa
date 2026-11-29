@@ -268,7 +268,7 @@ export const EXEMPT: ReadonlyMap<string, string> = new Map([
   ['GET /api/mail',
     "a session's own outstanding mail — box-token gated (requireMailToken)"],
   ['GET /api/mail/:id',
-    'the envelope body channel the nudge points a worker at — box-token gated'],
+    'the envelope body channel the nudge points a worker at — box-token gated; mail from the Overlord\'s role only to its recipient\'s attributed pair or a signed-in console (request ids B)'],
   ['GET /api/mail/inbox',
     'a session reading its own mail before it acks it: box-token gated and attribution-checked'],
   ['POST /api/runs',
