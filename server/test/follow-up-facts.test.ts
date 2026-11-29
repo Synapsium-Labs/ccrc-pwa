@@ -6,6 +6,7 @@ import type { Presence } from '../../shared/api.js';
 import {
   followUpFactsOf, liveWordOfListing, stallRepeatedSince, type FollowUpGathered, type FollowUpReadPort, type LiveWordPort,
 } from '../src/coord/followUpFacts.js';
+import type { RowStandingFacts } from '../src/sessionReading.js';
 import { followUpLanePortOf } from '../src/coord/followUpLane.js';
 import type { FollowUpRead } from '../src/coord/followUp.js';
 import { removeTmpFixtures } from './tmpHelpers.js';
@@ -193,11 +194,16 @@ describe('movement (FU6, F6, F7)', () => {
   });
 });
 
-describe('the owner\'s coordinator (F13, review 4305 F3 and F8: dead only when its presence in the current listing is dead)', () => {
+describe('the owner\'s coordinator (F13, review 4305 F3 and F8, review 4334 F1: dead only when its row in the current listing stands gone)', () => {
   const COORDINATOR = 'lane-a'; // the harness's run claimant, the programme's coordinator
   const dead: LiveWordPort = () => ({ kind: 'measured', presence: 'dead' });
-  const listed = (presence: Presence | undefined): LiveWordPort =>
-    liveWordOfListing({ sessions: [{ id: 'lane-b', presence: 'dead' }, { id: COORDINATOR, presence }] });
+  const listed = (presence: Presence | undefined, more: Omit<RowStandingFacts, 'presence'> = {}): LiveWordPort =>
+    liveWordOfListing({ sessions: [{ id: 'lane-b', presence: 'dead' }, { id: COORDINATOR, presence, ...more }] });
+  /** The doubt reason for a row, in the gatherer's words and counts. */
+  const doubt = (presence: string, lifecycle: string, fields: number): FollowUpRead<boolean> => ({
+    kind: 'unmeasured',
+    why: `the coordinator's standing is in doubt: presence ${presence}, lifecycle ${lifecycle}, ${fields} identity fields unmeasured`,
+  });
   const setup = (): Fixture => {
     const f = openFixture(template);
     const id = routedRequest(f.db);
@@ -216,11 +222,23 @@ describe('the owner\'s coordinator (F13, review 4305 F3 and F8: dead only when i
   });
 
   it('unknown: a presence in doubt is unmeasured, never dead and never alive', () => {
-    expect(only(setup(), {}, listed('unknown')).due.coordinatorDead).toEqual({ kind: 'unmeasured', why: 'the coordinator\'s presence is in doubt' });
+    expect(only(setup(), {}, listed('unknown')).due.coordinatorDead).toEqual(doubt('unknown', 'unsaid', 0));
   });
 
-  it('a presence the listing does not say (an older server) is unmeasured too', () => {
-    expect(only(setup(), {}, listed(undefined)).due.coordinatorDead.kind).toBe('unmeasured');
+  it('a presence the listing does not say (an older server) is unmeasured too, with its own reason', () => {
+    expect(only(setup(), {}, listed(undefined)).due.coordinatorDead).toEqual(doubt('unsaid', 'unsaid', 0));
+  });
+
+  it('a row with presence dead and an unmeasured identity field reads unmeasured, never dead (rowStanding: doubt first)', () => {
+    expect(only(setup(), {}, listed('dead', { unmeasured: ['uuid'] })).due.coordinatorDead).toEqual(doubt('dead', 'unsaid', 1));
+  });
+
+  it('alive with lifecycle restarting reads unmeasured: a supervisor beating over a gone pane is doubt, never here', () => {
+    expect(only(setup(), {}, listed('alive', { lifecycle: 'restarting' })).due.coordinatorDead).toEqual(doubt('alive', 'restarting', 0));
+  });
+
+  it('unknown over an unmeasurable lifecycle reads dead, as rowStanding rules it gone (a torn stamp over a pane tmux proved gone)', () => {
+    expect(only(setup(), {}, listed('unknown', { lifecycle: 'unmeasurable' })).due.coordinatorDead).toEqual({ kind: 'measured', value: true });
   });
 
   it('no current listing: a tick that could not list the fleet is unmeasured, never the last fleet kept', () => {

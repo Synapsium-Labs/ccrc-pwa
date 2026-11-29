@@ -20,7 +20,7 @@ dependence on the coding harness.
 | The rung's four words | `shared/overlord-ladder.ts#Rung` (`off`, `chat`, `advise`, `full`) | The decider takes its rung as `Rung`, not a restated union |
 | `LadderRead` | `server/src/coord/overlordLadderRead.ts#LadderRead`, `measured` with `effective` or `unmeasured` with `why` | The decider reads its own narrow `Read<Rung>`; the gatherer (stage 2) maps the ladder read onto it |
 | The time-port census | `coord/followUp.ts` is not in a family (`coord/` is not one, and the name does not start with `overlord`) | Joins `TIME_PORT_FILES` by name (a packet: the file is held) |
-| The floors registry | `REQUEST_MUTANT_SETS` and its eight deciders at floor 1 | `FOLLOW_UP_MUTANT_SETS` and four keys at floor 1 (a packet: both files are held) |
+| The floors registry | `REQUEST_MUTANT_SETS` and its eight deciders at floor 1 | `FOLLOW_UP_MUTANT_SETS` and its keys at floor 1, four at stage 1 and five since fix round 1 added `rungStampFrom` (a packet each time: both files are held) |
 
 ### 1.2 For stage 2, as seen at `2912d2bfe2` (re-measured after the merge of `main`)
 
@@ -32,7 +32,7 @@ dependence on the coding harness.
 | `lastNewsAt` | A column of `overlord_requests` already (request record A); its writer is request ids A's |
 | The act rule | `server/src/coord/store.ts`, the private `lastActReader`, behind `driftOpenRuns` and `runLastMoves` |
 
-### 1.3 Stage 2 (Tasks 3 to 6), re-measured after the one merge of `main` at `34a9b44e33`
+### 1.3 Stage 2 (Tasks 3 to 6), re-measured after stage 2's merge of `main` at `34a9b44e33` (fix round 1 merged `main` again, at `a67a0f3ab7`)
 
 | Plan says | The merged tree holds | What this piece does |
 |---|---|---|
@@ -83,8 +83,9 @@ dependence on the coding harness.
 - **Task 5, the lane.** `server/src/coord/followUpLane.ts`: one transaction per request; a follow-up, a hold and a re-time
   go through `recordFollowUpInTx`, and the move to `needs-you` through `planRequestMoveInTx` then `applyRequestMoveInTx`, with
   no act. It sends no mail and raises no item. Its row in `LANE_SCHEDULE`, `followUps`, is its own (a minute, `mono`), never
-  the timers row. `watch.ts` runs the boot pass once on the first sweep (FU9), then the pass. The coordinator's live word is
-  its presence in the current listing (since fix round 1, below). The port is the typed
+  the timers row. The lane's runner, `followUpRunner`, which `watch.ts` holds, runs the boot pass once (FU9), marked done only
+  after that pass returns (fix round 1, F5), then the pass. The coordinator's live word is its row's standing in the current
+  listing, read through `rowStanding` (fix rounds 1 and 2, below). The port is the typed
   `followUps` field in `deps.ts`, composed in `index.ts`. Cases: `follow-up-lane.test.ts` and `lane-schedule.test.ts` (68 rows).
 - **Task 6, the words.** One paragraph, "Follow-ups", in `ccd/overlord-skill/references/routing.md`, and one row of the
   spec's Table 11.5b for `REQUEST_NEWS_EVERY_MS` (by a packet to its holder and its yes). No other spec line.
@@ -106,8 +107,9 @@ dependence on the coding harness.
   board's route hands over, never the kept last fleet. No new reason word. Cases in `follow-up-facts.test.ts`, by name: "dead",
   "asleep", "unknown", "no current listing", the unsaid presence and the missing row. The listing's type declares the presence
   property rather than picking it by its quoted name, so the W7 census of carried presence words stays at 20 (measured red at 21
-  first, on the census run). The compare with `dead` is a new reader for the hibernation census, which gains its row
+  first, on the census run). The compare with `dead` was a new reader for the hibernation census, which gained its row
   (`consults`: the presence word already reads a hibernated row `asleep`); the pull request's fast run measured it red first.
+  Fix round 2 replaced the compare with `rowStanding`, and the row went with it (section 2.4).
 - **F4, F6.** The stamp rule is `rungStampFrom` in `followUp.ts` (L1): a measured rung clears the unreadable ladder's stamp, and
   so does movement that reset the streak; otherwise it stays. The lane reads it once per request and writes only what changed, so
   its header sentence is true again. Cases: `follow-up-policy.test.ts`'s `rungStampFrom` block, and the lane's "F4: parked on an
@@ -186,9 +188,13 @@ Each is a departure from the plan's text, by slug.
   follow from the streak's stamps, which the lane asks for first.
 - **`one-rung-twice-is-counted-in-the-lane`** (F9). The gatherer hands the stall observations; `stallRepeatedSince`, called by
   the lane, counts them since the streak's stamped movement mark, which exists only after `followUpStreak` has answered.
-- **`the-live-word-is-presence`** (F3, F8, ruled). The plan's live word is the fleet's status (`idle`, `busy`, `shell`, `dead`),
-  as the board reads it. That status is `dead` for a sleeping coordinator too, so the port carries the presence instead, from the
-  current listing.
+- **`the-live-word-is-the-standing`** (review 4305 F3 and F8, review 4334 F1, ruled; fix round 1 named it
+  `the-live-word-is-presence`). The plan's live word is the fleet's status (`idle`, `busy`, `shell`, `dead`), as the board
+  reads it. That status is `dead` for a sleeping coordinator too, so the port carries the current listing's row instead, and
+  the input reads that row's standing through `rowStanding` (`sessionReading.ts`): gone is dead, here and asleep are not, and
+  doubt is unmeasured. Fix round 1 compared the presence with `dead` itself. That was a second copy of a rule `rowStanding`
+  already owns, and it missed two of that rule's doubts: a row whose identity field is unmeasured reads doubt whatever its
+  presence says, and `alive` with lifecycle `restarting` reads doubt too. One owner per rule, so the input reads the standing.
 
 ### 3.1 Process notes (stage 2)
 

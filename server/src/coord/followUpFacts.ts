@@ -1,19 +1,26 @@
 // L3 adapter, context Coordination (C5): the follow-up's gatherer (Overlord W2 follow-up plan `docs/superpowers/plans/2026-11-16-overlord-w2/
 // w2-follow-up.md`, Task 4, spec §5.4). It reads every open request that has a follow-up clock, and for each one the inputs of
 // `followUp.ts`'s two deciders: the owner coordinator's live word, the request's linked runs and their newest acts, their stall
-// observations, and the latest movement. It decides nothing: `followUpStreak` and `followUpDue` (L1) rule on what it hands over.
+// observations, and the latest movement. What it does itself (review 4334 F3):
+//   - it reads each input in a `try` of its own and keeps a failed read as that input's `unmeasured`, with its reason;
+//   - it reads which moves are movement (a state change, or a move L0's field table says may set the owner), which linked runs are
+//     open (L0's terminal run states), and, in `stallRepeatedSince`, whether one stall rung was recorded twice since a mark;
+//   - it maps the coordinator's standing onto the dead input: gone is dead, here and asleep are not, doubt is unmeasured.
+// Whether the coordinator is here, asleep, gone or in doubt is `rowStanding`'s rule (`sessionReading.ts`), read here and never
+// restated (review 4334 F1). Whether a request is followed up, held or moved is `followUpStreak`'s and `followUpDue`'s (L1).
 //
 // ONE INPUT, ONE TRY. Each input is read in a `try` of its own, so a read that throws is THAT input's `unmeasured`, with its reason,
 // and never another's: the owner inputs are independent, and `followUpDue` skips an unmeasured one by name instead of reading it as
 // false. An absent live row is `unmeasured` too, never alive (a coordinator the fleet does not show has not been measured dead).
-// The coordinator is dead only when its presence in the CURRENT listing is `dead`; asleep is not dead, and a presence in doubt, or
-// a tick with no current listing, is unmeasured (review 4305 F3, F8).
+// The coordinator is dead only when its row in the CURRENT listing stands `gone`; `here` and `asleep` are not dead, and `doubt`,
+// or a tick with no current listing, is unmeasured (review 4305 F3, F8; review 4334 F1).
 //
 // The ports are declared here, by their consumer. `CoordStore` is named only as a type, for its readers. The time is an argument of
 // every caller of these functions; nothing here reads a clock.
 import type { Rung } from '../../../shared/overlord-ladder.js';
-import { TERMINAL_RUN_STATES, type FleetSession, type Presence } from '../../../shared/api.js';
+import { TERMINAL_RUN_STATES, unmeasuredFields, type FleetSession } from '../../../shared/api.js';
 import { REQUEST_MOVE_FIELDS, isRequestMove, isRequestState } from '../../../shared/overlordRequests.js';
+import { rowStanding, type RowStandingFacts } from '../sessionReading.js';
 import type { FollowUpFacts, FollowUpLinkedRun, FollowUpRead, StreakFacts } from './followUp.js';
 import type { RequestMoveRow, RequestRow } from './overlordRequestStore.js';
 import { parseStallDetail } from './stall.js';
@@ -26,21 +33,22 @@ export type FollowUpReadPort = Pick<CoordStore, 'runsForRequest' | 'runLastActAt
   openRequests(): readonly RequestRow[];
   movesOf(id: number): readonly RequestMoveRow[];
 };
-/** A session's presence in the CURRENT listing of the fleet (`FleetSession.presence`: alive, asleep, dead or unknown; absent from an
- *  older server), or why it could not be read: no current listing, or no row for the id (review 4305 F3, F8). */
+/** A session's row in the CURRENT listing of the fleet, as the facts `rowStanding` reads (its presence, its lifecycle and its
+ *  unmeasured identity fields, each absent from an older server), or why it could not be read: no current listing, or no row for
+ *  the id (review 4305 F3, F8; review 4334 F1). */
 export type LiveWordPort = (sessionId: string) =>
-  { readonly kind: 'measured'; readonly presence: Presence | undefined } | { readonly kind: 'unmeasured'; readonly why: string };
+  ({ readonly kind: 'measured' } & RowStandingFacts) | { readonly kind: 'unmeasured'; readonly why: string };
 
 /** The current listing of the fleet as the board's route hands it over (`currentFleetListing()`): null when the latest tick could
  *  not list the registry, so a row kept from an older tick is never read as measured. */
-export type FleetListing = { readonly sessions: readonly { readonly id: FleetSession['id']; readonly presence?: Presence }[] } | null;
+export type FleetListing = { readonly sessions: readonly ({ readonly id: FleetSession['id'] } & RowStandingFacts)[] } | null;
 
-/** The live word port over one current listing: the row's presence as it is, never narrowed here. */
+/** The live word port over one current listing: the row as it is, never narrowed here. */
 export function liveWordOfListing(listing: FleetListing): LiveWordPort {
   return (id) => {
     if (listing === null) return { kind: 'unmeasured', why: WHY.noListing };
     const row = listing.sessions.find((s) => s.id === id);
-    return row === undefined ? { kind: 'unmeasured', why: WHY.noLiveRow } : { kind: 'measured', presence: row.presence };
+    return row === undefined ? { kind: 'unmeasured', why: WHY.noLiveRow } : { ...row, kind: 'measured' };
   };
 }
 
@@ -62,9 +70,12 @@ const WHY = {
   noCoordinator: 'the owner has no coordinator',
   noListing: 'the fleet has no current listing',
   noLiveRow: 'the current listing has no row for the coordinator',
-  presenceUnknown: 'the coordinator\'s presence is in doubt',
-  presenceUnsaid: 'the listing does not say the coordinator\'s presence',
 } as const;
+
+/** Why a coordinator's standing is `doubt`, in words and counts: what its row says, never a second reading of it. */
+const doubtWhy = (row: RowStandingFacts): string =>
+  `the coordinator's standing is in doubt: presence ${row.presence ?? 'unsaid'}, lifecycle ${row.lifecycle ?? 'unsaid'}, `
+  + `${unmeasuredFields(row).length} identity fields unmeasured`;
 
 const unmeasured = <T>(why: string): FollowUpRead<T> => ({ kind: 'unmeasured', why });
 
@@ -92,11 +103,15 @@ function coordinatorDeadOf(row: RequestRow, read: FollowUpReadPort, live: LiveWo
   if (word.kind === 'unmeasured') return word;
   const r = word.value;
   if (r.kind === 'unmeasured') return unmeasured(r.why);
-  // Dead ONLY when the presence is dead (review 4305 F3): an asleep coordinator is woken by mail, so it reads as an idle one does;
-  // a presence in doubt, or one the listing does not say, is this input's unmeasured word, never dead.
-  if (r.presence === 'dead') return { kind: 'measured', value: true };
-  if (r.presence === 'alive' || r.presence === 'asleep') return { kind: 'measured', value: false };
-  return unmeasured(r.presence === 'unknown' ? WHY.presenceUnknown : WHY.presenceUnsaid);
+  // The standing is `rowStanding`'s, the one reader of whether a session is still there (review 4334 F1). Gone is dead. Here is
+  // not, and neither is asleep: an asleep coordinator is woken by mail, so it reads as an idle one does (review 4305 F3). Doubt
+  // (an identity field unmeasured, a pane that says nothing, a supervisor beating over a gone pane, a presence the row does not
+  // say) is this input's unmeasured word, never dead.
+  switch (rowStanding(r)) {
+    case 'gone': return { kind: 'measured', value: true };
+    case 'here': case 'asleep': return { kind: 'measured', value: false };
+    case 'doubt': return unmeasured(doubtWhy(r));
+  }
 }
 
 /** Every request with a follow-up clock, with the decider inputs of each. A failed `openRequests` throws to the lane (the pass is

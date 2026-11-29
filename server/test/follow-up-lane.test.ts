@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Rung } from '../../shared/overlord-ladder.js';
+import type { Presence } from '../../shared/api.js';
 import { FOLLOW_UP_BOOT_GRACE_MS, FOLLOW_UP_BOOT_STEP_MS, FOLLOW_UP_RUNG_HOLD_PASSES, REQUEST_NEWS_EVERY_MS } from '../../shared/overlordRequests.js';
 import { followUpLanePortOf, followUpRunner, runFollowUpBootPass, runFollowUpPass, type FollowUpLanePort } from '../src/coord/followUpLane.js';
 import type { FollowUpRead } from '../src/coord/followUp.js';
@@ -366,24 +367,48 @@ describe('the watcher\'s wiring (the quiz lane\'s model)', () => {
   const watcher = (deps: Record<string, unknown>): FleetWatcher =>
     quietAtTestEnd(new FleetWatcher(withFakeClock({ ...testDeps(mkTmp('ccrc-follow-up-w-')), ...deps, time: fakeTime({ wallMs: NOW }).ports }) as never, new Bus(), 2000));
 
-  it('sweepFollowUps runs the boot pass once, then the pass, on the wall clock read once; with no port it does nothing', async () => {
+  /** A watcher over one routed request whose programme has an open run, so its coordinator (`lane-a`, the run's claimant) is asked
+   *  of the live port. The watcher's CURRENT listing says `current`; the fleet it keeps from an older tick says `alive`, so a
+   *  wiring that read the kept fleet, no listing or a constant would answer otherwise (review 4334 F2). */
+  const listedWatcher = (current: Presence): { r: Rig; id: number; w: FleetWatcher } => {
     const r = rig();
     const id = routedRequest(r.f.db);
+    openRunFor(r.f, id, AT + 100);
     r.f.db.prepare('UPDATE overlord_requests SET followUpAt = ? WHERE id = ?').run(NOW - 1, id);
     const w = watcher({ coord: r.f.coord, followUps: r.port });
-    await w.sweepFollowUps();
-    // The boot pass re-timed the due row past the boot, and the pass that followed found it not yet due.
-    expect(row(r, id)).toMatchObject({ followUpAt: NOW + FOLLOW_UP_BOOT_GRACE_MS, nudges: 0 });
+    const session = (presence: Presence) => ({ id: 'lane-a', presence, lifecycle: null, unmeasured: [] }) as never;
+    (w as unknown as { lastFleet: unknown[] }).lastFleet = [session('alive')];
+    vi.spyOn(w, 'currentFleetListing').mockReturnValue({ sessions: [session(current)], listedAt: NOW });
+    return { r, id, w };
+  };
+  const dueAgain = async ({ r, id, w }: { r: Rig; id: number; w: FleetWatcher }): Promise<void> => {
     r.f.db.prepare('UPDATE overlord_requests SET followUpAt = ? WHERE id = ?').run(NOW - 1, id);
     w.kick('followUps');   // the row's cadence is a minute on the monotonic clock, and the fake one stands still
     await w.sweepFollowUps();
-    // No second boot pass: the row, due again, got its follow-up. No fleet has been broadcast, so the coordinator is unmeasured, not alive.
-    expect(row(r, id)).toMatchObject({ nudges: 1, followedUpAt: NOW, followUpReason: 'no-ack' });
+  };
+
+  it('sweepFollowUps runs the boot pass once, then the pass, on the wall clock read once; with no port it does nothing', async () => {
+    const x = listedWatcher('dead');
+    const { r, id, w } = x;
+    await w.sweepFollowUps();
+    // The boot pass re-timed the due row past the boot, and the pass that followed found it not yet due.
+    expect(row(r, id)).toMatchObject({ followUpAt: NOW + FOLLOW_UP_BOOT_GRACE_MS, nudges: 0 });
+    await dueAgain(x);
+    // No second boot pass: the row, due again, got its follow-up. Its coordinator is dead in the current listing the watcher
+    // holds, so the reason is coordinator-dead: no listing, the kept fleet (alive) or an alive constant would read no-ack.
+    expect(row(r, id)).toMatchObject({ nudges: 1, followedUpAt: NOW, followUpReason: 'coordinator-dead' });
     const none = rig();
     const other = routedRequest(none.f.db);
     none.f.db.prepare('UPDATE overlord_requests SET followUpAt = ? WHERE id = ?').run(NOW - 1, other);
     await watcher({ coord: none.f.coord }).sweepFollowUps();
     expect(row(none, other)).toMatchObject({ followUpAt: NOW - 1, nudges: 0 });
+  });
+
+  it('the lane reads the coordinator from the current listing the watcher holds: alive there reads no-ack, never a constant dead', async () => {
+    const x = listedWatcher('alive');
+    await x.w.sweepFollowUps();
+    await dueAgain(x);
+    expect(row(x.r, x.id)).toMatchObject({ nudges: 1, followedUpAt: NOW, followUpReason: 'no-ack' });
   });
 
   it('tick() dispatches the follow-up lane', async () => {
