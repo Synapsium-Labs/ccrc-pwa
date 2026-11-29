@@ -1,4 +1,4 @@
-// Kit W1, Task A5: the kit store in coord.db (migration 140) and its one writer, `server/src/kit/kitStore.ts`. Every case runs
+// Kit W1, Task A5: the kit store in coord.db (migration 141) and its one writer, `server/src/kit/kitStore.ts`. Every case runs
 // over a fresh `openCoordDb` in a tmp dir. Each rule has a case that goes red without it: the seed's one-time write, the
 // before-row a layer write returns, trust on an absent source, the `unreadable` answers that never fold into a smaller store,
 // the map keys that equal the row's own name, and the one-writer census over `server/src`.
