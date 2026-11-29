@@ -31,8 +31,9 @@ export const BODY_CONTROLS: Readonly<Record<DesignationState['kind'], readonly B
   unmeasured: [],
 };
 
-/** Whether the door would act: the readiness read's own `restartable`, from an answered or stale read; any other read
- *  (loading, unmeasured, absent) offers nothing, because nothing unmeasured reads as a value. Never keyed on the word. */
+/** Whether the door would act, except while the anchor slot is lowered: the readiness read's own `restartable`, from an
+ *  answered or stale read; any other read (loading, unmeasured, absent) offers nothing, because nothing unmeasured reads as a
+ *  value. Never keyed on the word. */
 export function restartableOf(readiness: ReadState<ReadinessWire>): boolean {
   return (readiness.state === 'answered' || readiness.state === 'stale') && readiness.value.restartable === true;
 }

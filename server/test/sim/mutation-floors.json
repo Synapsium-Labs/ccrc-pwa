@@ -497,5 +497,9 @@
   "server/src/coord/labelQueue.ts#pickRowFactsOf": 1,
   "server/src/coord/labelQueue.ts#handOverOrder": 1,
   "server/src/coord/labelQueue.ts#readDraws": 1,
-  "server/src/coord/labelCards.ts#cardFieldsOf": 1
+  "server/src/coord/labelCards.ts#cardFieldsOf": 1,
+  "server/src/coord/nextStep.ts#nextStepFor": 1,
+  "server/src/coord/nextStep.ts#tapTargetOf": 1,
+  "server/src/coord/spend.ts#spendOfRuns": 1,
+  "server/src/coord/spend.ts#overlordSpendOf": 1
 }

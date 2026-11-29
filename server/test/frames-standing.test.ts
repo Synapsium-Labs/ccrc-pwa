@@ -9,7 +9,7 @@ import { nextFramesJob } from '../../shared/framesLane.js';
 import { FRAMES_PARTS, FRAMES_PART_COUNT, framesFrameId, type FramesCaptureResult, type FramesOutcome } from '../../shared/framesResult.js';
 import { FRAME_SHAPE_VERSION, frameShape } from '../../shared/framesShape.js';
 import {
-  FRAMES_STANDING_OLDER, framesShapeToStore, framesStandingAnswerOf, framesStandingBuilds, framesStandingReadOf, readFramesStandingAnswer,
+  FRAMES_STANDING_OLDER, framesShapeToStore, framesStandingAnswerOf, framesStandingBuilds, framesStandingReadOf, isFramesStoredShape, readFramesStandingAnswer,
   type FramesShapeRow, type FramesStanding, type FramesStandingAnswer,
 } from '../../shared/framesStanding.js';
 
@@ -43,6 +43,18 @@ const full = (build: string, text: string = FORM_A): FramesShapeRow[] => ALL.map
 const standingOf = (a: FramesStandingAnswer): FramesStanding => { expect(a.kind).toBe('standing'); return (a as { standing: FramesStanding }).standing; };
 /** The answer through JSON and the one reader: what a reader of the status read gets. */
 const wire = (a: FramesStandingAnswer): unknown => readFramesStandingAnswer(JSON.parse(JSON.stringify(a)));
+
+// Review 4340 F2 (2): the stored shape's reader holds both words to the frames recipe's 16 hex pattern.
+describe('a stored shape reads whole only as two 16 hex words (isFramesStoredShape)', () => {
+  it('a hash or a version off the pattern, a missing or extra key, or another type is refused', () => {
+    const good = { version: FRAME_SHAPE_VERSION, hash: '0123456789abcdef' };
+    expect(isFramesStoredShape(good)).toBe(true);
+    for (const bad of [
+      { ...good, hash: '0123456789abcde' }, { ...good, hash: '0123456789ABCDEF' }, { ...good, hash: 'g123456789abcdef' }, { ...good, hash: 7 },
+      { ...good, version: 'v1' }, { ...good, version: null }, { hash: good.hash }, { ...good, tokens: [] }, null, [good], 'x',
+    ]) expect(isFramesStoredShape(bad), JSON.stringify(bad)).toBe(false);
+  });
+});
 
 describe('whether to shape (plan 3.5): exactly a drawn frame with its text whose check was clear', () => {
   it('a drawn, cleared frame is shaped at this shape version, with the hash of the part\'s own shape', () => {
@@ -117,6 +129,28 @@ describe('no trusted build, incomplete and first-form, cased as carefully as new
     const olderRefused = ALL.map((p) => row('2.1.331', p, FORM_B, 'over-cap'));
     expect(standingOf(framesStandingAnswerOf(records, [...olderRefused, ...full('2.1.332')]))).toMatchObject({ word: 'not-compared', against: '2.1.331', refusals: 'none' });
   });
+  // Wave 202 moved the shape version once (review 4267 F2's probe rows): 1e927e9e1f7e0592 before, FRAME_SHAPE_VERSION after.
+  // A shape stored at the old version, on either side or both, with hashes that would agree, compares nothing.
+  it('a stored shape at the shape version before wave 202 compares nothing: not-compared, never same-form', () => {
+    const OLD = '1e927e9e1f7e0592';
+    expect(FRAME_SHAPE_VERSION).not.toBe(OLD);
+    const records = [rec('2.1.331'), rec('2.1.332')];
+    const atOld = (rows: FramesShapeRow[]): FramesShapeRow[] => rows.map((r) => ({ ...r, shape: { version: OLD, hash: r.shape!.hash } }));
+    for (const rows of [[...atOld(full('2.1.331')), ...atOld(full('2.1.332'))], [...atOld(full('2.1.331')), ...full('2.1.332')], [...full('2.1.331'), ...atOld(full('2.1.332'))]]) {
+      const s = standingOf(framesStandingAnswerOf(records, rows));
+      expect(s).toEqual({ build: '2.1.332', against: '2.1.331', word: 'not-compared', differing: [], refusals: 'none', refused: [], overCap: [] });
+      expect(wire({ kind: 'standing', standing: s })).toEqual({ kind: 'standing', standing: s });
+    }
+  });
+  // Review 4340 F3: a build part-framed across a version move holds frames of both versions. Only the frames at this
+  // version are compared, so the old-version frames of another form say nothing, and same-form counts the others.
+  it('a side mixed across a shape version move: only the frames at this version are compared', () => {
+    const records = [rec('2.1.331'), rec('2.1.332')];
+    const mixed = full('2.1.331').map((r) => (r.part % 2 === 0 ? { ...row('2.1.331', r.part, FORM_B), shape: { version: '1e927e9e1f7e0592', hash: row('2.1.331', r.part, FORM_B).shape!.hash } } : r));
+    expect(standingOf(framesStandingAnswerOf(records, [...mixed, ...full('2.1.332')]))).toMatchObject({ word: 'same-form', against: '2.1.331', differing: [] });
+    const oddOther = full('2.1.332').map((r) => (r.part === 1 ? row('2.1.332', 1, FORM_B) : r));
+    expect(standingOf(framesStandingAnswerOf(records, [...mixed, ...oddOther]))).toMatchObject({ word: 'new-form', differing: [ID(1)] });
+  });
 });
 
 describe('same-form and new-form (plan 3.2)', () => {
@@ -175,6 +209,20 @@ describe('the refusals word (plan 3.3, the coordinator\'s addition)', () => {
     expect(standingOf(framesStandingAnswerOf(records, with_({ 7: row('2.1.332', 7, FORM_A, 'drawn', { checked: 'masked' }) })))).toMatchObject({ refusals: 'refused', refused: [ID(7)] });
     // A current row whose check word the store cannot read (`checked: null`) counts as refused too (review 4238 M2).
     expect(standingOf(framesStandingAnswerOf(records, with_({ 8: row('2.1.332', 8, FORM_A, 'drawn', { checked: null }) })))).toMatchObject({ refusals: 'refused', refused: [ID(8)] });
+  });
+  // Review 4267 F4: the plan once said an unsettled frame is in neither list. With a check that refused, it is listed refused
+  // (the decider errs toward a refusal; the coordinator kept the behaviour and corrected the plan), and it is still not compared.
+  // Review 4340 F8: the frame carries a stored shape of another form (a writer other than the lane's), so it is the
+  // comparison's own guards that keep it out, not a missing shape. With a clear check it is in neither list (F7's note).
+  it('an unsettled frame whose check refused is listed refused, and is not compared', () => {
+    const two = [rec('2.1.331'), rec('2.1.332')];
+    const otherForm = framesShapeToStore(result('2.1.332', 5, FORM_B), 'clear');
+    for (const checked of ['private-name', 'masked', null] as const) {
+      const s = standingOf(framesStandingAnswerOf(two, [...full('2.1.331'), ...with_({ 5: row('2.1.332', 5, FORM_B, 'unsettled', { checked, shape: otherForm }) })]));
+      expect(s, String(checked)).toEqual({ build: '2.1.332', against: '2.1.331', word: 'same-form', differing: [], refusals: 'refused', refused: [ID(5)], overCap: [] });
+    }
+    const clear = standingOf(framesStandingAnswerOf(two, [...full('2.1.331'), ...with_({ 5: row('2.1.332', 5, FORM_B, 'unsettled', { checked: 'clear', shape: otherForm }) })]));
+    expect(clear).toEqual({ build: '2.1.332', against: '2.1.331', word: 'same-form', differing: [], refusals: 'none', refused: [], overCap: [] });
   });
   it('only the newest build\'s current parts count: an older build\'s refusals and a stale row are not news', () => {
     const two = [rec('2.1.331'), rec('2.1.332')];
