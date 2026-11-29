@@ -86,6 +86,12 @@ export function seededOf(view: { packages: ReadonlyMap<string, KitPackage>; seed
   return view.seededAt !== null || view.packages.size > 0;
 }
 
+/** The role keys of the stored role layers, sorted: what the seed would otherwise sit beside (`applySeed` refuses
+ *  `role-layers-exist` over any of them; a project layer never blocks it). The preview's reading, decided here, not in the door. */
+export function roleLayersHeldOf(layers: readonly KitLayer[]): string[] {
+  return layers.filter((l) => l.scope === 'role').map((l) => l.key).sort(compare);
+}
+
 /** Why a layer write may not name what it names, or null: a name the store does not hold (the built-in `ccrc` is no store package,
  *  so it is unknown here too: every kit holds it already, K12), or, in the Overlord's role layer, a package with a hook (§10).
  *  Decided before any write, so a refused layer is never stored (`decideKit` still refuses what a stored layer names that later

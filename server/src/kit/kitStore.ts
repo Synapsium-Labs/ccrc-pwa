@@ -15,8 +15,9 @@
 //   unreadable parts never become empty lists, since the Overlord's no-hook rule fails closed on them (`mayCarryHook`).
 // - THE MAPS ARE KEYED BY THE ROW'S OWN `name`, so a key always equals the value's `name`.
 // - THE SEED RUNS ONCE: `applySeed` refuses `already-seeded`, writing nothing, when any `kit_packages` row exists or a 'seed' event
-//   was recorded (the two readings `seededOf` counts, so a seed of homes with no plugin is not seeded twice). It never
-//   overwrites a source or a layer an operator wrote before it ran (`ON CONFLICT DO NOTHING`).
+//   was recorded (the two readings `seededOf` counts, so a seed of homes with no plugin is not seeded twice). It then refuses
+//   `role-layers-exist`, writing nothing, when an operator stored any role layer before it ran (a project layer does not block
+//   it). It never overwrites a source an operator wrote before it ran (`ON CONFLICT DO NOTHING`).
 // - `setLayer` never overwrites a row it cannot read: the event's `before` would be a lie, and a null `before` means "no row".
 // - Census rows hold names, versions and sanitized source locations, not credentials or directory marketplace paths.
 import type { DatabaseSync } from 'node:sqlite';
@@ -134,14 +135,19 @@ function appendEvent(db: DatabaseSync, at: number, actor: string, act: 'seed' | 
 }
 
 /** THE ONE WRITER of `kit_packages` and the seed's `kit_sources` / `kit_layers` rows; refuses 'already-seeded' when any
- *  `kit_packages` row exists or a 'seed' event was recorded (the same two readings as `seededOf`), and then writes nothing. Packages, sources, role layers and the 'seed' event are ONE transaction.
- *  A source or a layer an operator wrote before the seed stands (`kit_layers` has no origin column: the seed never replaces a row). */
-export function applySeed(db: DatabaseSync, plan: SeedPlan, actor: string, at: number): 'seeded' | 'already-seeded' {
+ *  `kit_packages` row exists or a 'seed' event was recorded (the same two readings as `seededOf`), and then writes nothing. Then,
+ *  after that, it refuses 'role-layers-exist' when any role layer is stored (the operator's, since the seed has not run), and
+ *  writes nothing. Packages, sources, role layers and the 'seed' event are ONE transaction.
+ *  A source an operator wrote before the seed stands (`ON CONFLICT DO NOTHING`); a project layer never blocks the seed. */
+export function applySeed(db: DatabaseSync, plan: SeedPlan, actor: string, at: number): 'seeded' | 'already-seeded' | 'role-layers-exist' {
   return tx(db, () => {
     const held = db.prepare(
       "SELECT 1 AS held WHERE EXISTS (SELECT 1 FROM kit_packages) OR EXISTS (SELECT 1 FROM kit_events WHERE act = 'seed')",
     ).get();
     if (held !== undefined) return 'already-seeded';
+    // Checked after already-seeded, in this transaction: a role layer the operator stored first would keep the seed's own out
+    // (ON CONFLICT DO NOTHING) while the preview's digest covered it, so the seed refuses and writes nothing.
+    if (db.prepare("SELECT 1 AS held FROM kit_layers WHERE scope = 'role' LIMIT 1").get() !== undefined) return 'role-layers-exist';
     const putPackage = db.prepare('INSERT INTO kit_packages (name, version, source, kind, parts, origin, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?)');
     for (const p of plan.packages) putPackage.run(p.name, p.version, p.source, p.kind, JSON.stringify(p.parts), 'seed', at);
     const putSource = db.prepare(

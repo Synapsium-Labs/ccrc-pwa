@@ -1,7 +1,8 @@
 // L1 policy, context C12 (Kit): `seedOf`, the store's starting point from a census of the account homes (Kit W1, Task A3).
 // Pure: the census arrives as an argument. It reads what each home installs and enables today and answers the packages,
 // the trusted sources and one layer per role, for the operator to trim later (K15: "listed as trusted at the seed, for
-// the operator to review"). The Overlord's layer is empty: its profile drops the `user` source, and it takes no package
+// the operator to review"). A package whose source no read home lists (or whose key has no `@`) is stored with an untrusted
+// placeholder source and named by no seeded layer: it is listed in `leftOut` for the operator to trust and add. The Overlord's layer is empty: its profile drops the `user` source, and it takes no package
 // with a hook (spec §10). An unreadable home is counted and named, never folded into the denominator (spec §4).
 import { createHash } from 'node:crypto';
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles.js';
@@ -14,8 +15,13 @@ export interface SeedPlan {
   packages: readonly KitPackage[];
   sources: readonly KitSource[];
   roleLayers: readonly KitLayer[];
-  /** The package names the role layers carry: enabled and installed in strictly more than half of the read homes. */
+  /** The package names the role layers carry: enabled and installed in strictly more than half of the read homes, and whose
+   *  source is trusted by the seed (a package of an untrusted source is in `leftOut` instead). */
   majority: readonly string[];
+  /** The packages the majority rule would have put in a layer but whose source is untrusted (no read home lists its marketplace,
+   *  or its key has no `@`), sorted by name. They stay in `packages`; no seeded layer names them, since `decideKit` would
+   *  refuse every kit that did (`untrusted-source`). */
+  leftOut: readonly { name: string; reason: 'untrusted-source' }[];
 }
 export type SeedRefusal = 'no-homes-read';
 
@@ -137,10 +143,13 @@ export function seedOf(census: CensusLine): SeedPlan | { kind: 'refused'; refusa
   }
   const sources = [...sourceByName.values()].sort((a, b) => compare(a.name, b.name));
 
-  const majority = [...enabledIn.entries()].filter(([, n]) => n * 2 > read.length).map(([name]) => name).sort(compare);
+  const wanted = [...enabledIn.entries()].filter(([, n]) => n * 2 > read.length).map(([name]) => name).sort(compare);
+  const trustedSource = (name: string): boolean => sourceByName.get(sourceOfKey(name))?.trusted === true;
+  const majority = wanted.filter(trustedSource);
+  const leftOut = wanted.filter((name) => !trustedSource(name)).map((name) => ({ name, reason: 'untrusted-source' as const }));
   const roleLayers: KitLayer[] = FLEET_ROLE_NAMES.map((role) => ({
     scope: 'role' as const, key: role, packages: role === 'overlord' ? [] : majority,
   }));
 
-  return { homesRead: read.length, homesUnread, packages, sources, roleLayers, majority };
+  return { homesRead: read.length, homesUnread, packages, sources, roleLayers, majority, leftOut };
 }

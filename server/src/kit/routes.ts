@@ -2,7 +2,7 @@
 //
 //   GET  /api/kit                      the store view (packages, sources, layers) and the newest 50 events
 //   GET  /api/kit/drift                every live session's home against the kit it would get, with the census counts
-//   GET  /api/kit/seed                 the seed's preview, which writes nothing; `{ seeded: true }` once the store was seeded
+//   GET  /api/kit/seed                 the seed's preview, which writes nothing, with `roleLayersHeld` (the apply refuses `role-layers-exist` over any); `{ seeded: true }` once seeded
 //   POST /api/kit/seed                 the seed, apply: re-reads the census and refuses `census-changed` when a count or the plan digest moved
 //   PUT  /api/kit/layers/:scope/:key   one layer's package names (role: a `FleetRole`; project: the registry's project grammar)
 //   PUT  /api/kit/sources/:name        one source's trust
@@ -16,7 +16,7 @@
 // which no one can know before the stored row is read. No door consults the box token.
 //
 // DECIDE IN L1, ACT HERE. The handlers read (the store, the census, the live fleet, the launch-profile lane's roles), ask the
-// deciders (`seededOf`, `layerWidens`, `layerRefusalOf`, `seedOf`, `driftOf`, `decideKit`) and pass the verdict to the store's
+// deciders (`seededOf`, `roleLayersHeldOf`, `layerWidens`, `layerRefusalOf`, `seedOf`, `driftOf`, `decideKit`) and pass the verdict to the store's
 // writers, which are the only writers of a kit table (`kitStore.ts`). A store write that throws answers the table's
 // `write-failed`, logged as `ccrc-server: …`; a stored row that no longer parses answers `store-unreadable`, never a smaller store.
 //
@@ -39,7 +39,7 @@ import type { RunCcd } from '../coord/ports.js';
 import type { FleetState } from '../fleetstate.js';
 import { refuseRoute } from '../refuse.js';
 import { measuredWrapperOf, rowStanding, type RowStandingFacts } from '../sessionReading.js';
-import { decideKit, layerRefusalOf, layerWidens, seededOf, type KitStoreView } from './decideKit.js';
+import { decideKit, layerRefusalOf, layerWidens, roleLayersHeldOf, seededOf, type KitStoreView } from './decideKit.js';
 import { driftHomesOf, driftOf, type DriftSession } from './driftOf.js';
 import { readHomeCensus } from './homeCensus.js';
 import { applySeed, kitEvents, kitStoreView, setLayer, setSourceTrust, type KitRead } from './kitStore.js';
@@ -143,7 +143,7 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     if (line === null) return reply;
     const plan = seedOf(line);
     if ('kind' in plan) return refuseRoute(reply, 'no-homes-read', { detail: 'no account home could be read, so there is nothing to seed from' });
-    return { ok: true, seeded: false, plan, expect: seedExpectationOf(plan) };
+    return { ok: true, seeded: false, plan, expect: seedExpectationOf(plan), roleLayersHeld: roleLayersHeldOf(got.view.layers) };
   });
 
   app.post('/api/kit/seed', async (req, reply) => {
@@ -170,6 +170,7 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const w = storeWrite(reply, 'seed', () => applySeed(got.db, plan, String(gate.actor), deps.now()));
     if (!w.ok) return reply;
     if (w.value === 'already-seeded') return refuseRoute(reply, 'already-seeded');
+    if (w.value === 'role-layers-exist') return refuseRoute(reply, 'role-layers-exist');
     return { ok: true, seeded: true, packages: plan.packages.length, sources: plan.sources.length, layers: plan.roleLayers.length };
   });
 

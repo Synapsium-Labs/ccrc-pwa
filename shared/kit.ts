@@ -132,7 +132,7 @@ export interface CensusLine {
   homes: readonly CensusHome[];
 }
 
-// ─── The drift wire (Task A5 decides it; Task A8 serves it) ────────────────────────────────────────────────────────
+// ─── The drift wire (Task A4 decides it; Task A8 serves it) ────────────────────────────────────────────────────────
 
 export type DriftUnmeasured =
   | 'role-unmeasured' | 'account-unmeasured' | 'home-unread' | 'account-not-in-census' | 'not-seeded' | `kit-refused:${KitRefusal}`;
