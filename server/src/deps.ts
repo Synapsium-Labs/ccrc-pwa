@@ -31,6 +31,7 @@ import type { LinearMigration } from './linear/migration.js';
 import type { ClaudeCodeOwnLists } from '../../shared/overlord-sandbox.js';
 import type { SettleOutcome } from './continuity/routes.js';
 import type { QuizLanePort } from './continuity/quizLane.js';
+import type { DoneTestLanePort } from './coord/doneTestLane.js';
 import type { ForecastLanePort } from './coord/forecastLane.js';
 import type { LimitSampleStore } from './limitSampler.js';
 import type { DecisionDeps } from './coord/decisionModelLane.js';
@@ -235,6 +236,9 @@ export interface Deps {
   /** The forecast lane's port (Overlord W2 forecasts A, `coord/forecastLane.ts`): the coordination store itself, set in
    *  `index.ts`. Absent: the lane does not run. */
   forecasts?: ForecastLanePort;
+  /** The done-test lane's port (Overlord W2 done tests B, `coord/doneTestLane.ts`): the coordination database and the store as
+   *  the reader's port, set in `index.ts`. Absent (a test, a script): the lane does not run. */
+  doneTests?: DoneTestLanePort;
   /** The limit sampler's store (Overlord W1 serviceability PR B, `limitSampler.ts`): the coordination store, set in `index.ts`.
    *  Absent: the `limitSamples` lane does not run. */
   limitSamples?: LimitSampleStore;

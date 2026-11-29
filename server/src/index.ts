@@ -445,6 +445,8 @@ deps.plan = planStorePort(coord.db);
 deps.quiz = quizLanePortOf(coord, QUIZ_RECORD_READY);
 // The forecast lane's port (Overlord W2 forecasts A): the store's own delegates, over the same coord.db.
 deps.forecasts = coord;
+// The done-test lane's port (Overlord W2 done tests B): the same coord.db, and the store as the reader's port.
+deps.doneTests = { db: coord.db, reads: coord };
 // The limit sampler's store (Overlord W1 serviceability PR B): `limit_samples` over the same coord.db.
 deps.limitSamples = coord;
 // The decision model's anchor-set lane and its ports (Overlord W2, plan `w2-decision-model.md` Task 9), over the same coord.db and

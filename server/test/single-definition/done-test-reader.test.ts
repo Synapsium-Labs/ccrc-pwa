@@ -143,6 +143,16 @@ describe('the done-test reader: one gatherer, one decider, and no other reader o
     expect(callersOf(SRC, 'parseDoneTest').filter((f) => !allowed.includes(f))).toEqual([]);
   });
 
+  // Done tests B (§5, §9): a request's answers are decided by `requestAnswer`, asked only by the gatherer, and its verdict by
+  // `doneTestVerdict`, asked only by the done-test lane (and, once it is built, the Overlord's close door).
+  it('requestAnswer is called only from doneTestRead.ts', () => {
+    expect(callersOf(SRC, 'requestAnswer')).toEqual([`${C}doneTestRead.ts`]);
+  });
+
+  it('doneTestVerdict is called only from the done-test lane', () => {
+    expect(callersOf(SRC, 'doneTestVerdict')).toEqual([`${C}doneTestLane.ts`]);
+  });
+
   it('a run\'s closePr is read only by the store, the gatherer and the decider', () => {
     expect(readersOf(SRC, 'closePr')).toEqual([`${C}doneTestRead.ts`, `${C}doneTests.ts`, `${C}store.ts`]);
   });
