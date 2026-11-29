@@ -61,11 +61,18 @@ edits stay inside its existing jq lines), so this PR needs no growth waiver.
 - A store that already holds a role layer written before the seed (possible only before `seed-first`) can never be
   seeded: no door removes a layer. No box has seeded, so none is known to hold one.
 - The census blanks a marketplace location unless it is a scheme URL (with its userinfo, query and fragment removed),
-  an SCP source or a bare `owner/repo`; anything else, local paths included, is reported by name only.
+  an SCP source written with a user (the user removed) or a bare `owner/repo`; anything else, a userless `host:path`
+  included, is reported by name only. A one-slash relative path (`dir/file`) cannot be told from `owner/repo` and is
+  kept.
 
 ## For the ledger and the next waves
 
 - Review 4374's A2 (a plugin's hooks declared in skill or agent frontmatter are not read by the census) is not in this
   PR: the coordinator named it worth a ruling for the later waves, before any lane composes the Overlord's kit.
+- Left for a later wave (the final review's minors, not fixed here): the console tells a package that names no
+  marketplace by re-reading its key (`hasNoMarketplace`, a copy of the seed's rule); a `no-marketplace` left-out reason
+  decided in the seed would give that rule one owner. Two display predicates sit in the screen rather than in
+  `kitWords.ts` (a role row is read-only before the seed; an empty-named source has no Trust control). `GET /api/kit`
+  still answers `events`, which the shared answer type does not describe and the console does not read.
 - Small things the task reviews left for later: the Packages part draws nothing when the store read fails (the reason is
   shown once, under Layers); every role with no packages draws its own empty picker, which makes the page long on a phone.

@@ -4,7 +4,7 @@
 //   GET  /api/kit/drift                every live session's home against the kit it would get, with the census counts
 //   GET  /api/kit/seed                 the seed's preview, which writes nothing, with `roleLayersHeld` (the apply refuses `role-layers-exist` over any); `{ seeded: true }` once seeded
 //   POST /api/kit/seed                 the seed, apply: re-reads the census and refuses `census-changed` when a count or the plan digest moved
-//   PUT  /api/kit/layers/:scope/:key   one layer's package names (role: a `FleetRole`; project: the registry's project grammar)
+//   PUT  /api/kit/layers/:scope/:key   one layer's package names (role: a `FleetRole`, refused `seed-first` before the seed; project: the registry's project grammar)
 //   PUT  /api/kit/sources/:name        one source's trust
 //
 // THE GATES. The three reads carry no account gate: the server's session gate covers them while sign-in is armed, and they work
@@ -16,7 +16,7 @@
 // which no one can know before the stored row is read. No door consults the box token.
 //
 // DECIDE IN L1, ACT HERE. The handlers read (the store, the census, the live fleet, the launch-profile lane's roles), ask the
-// deciders (`seededOf`, `roleLayersHeldOf`, `layerWidens`, `layerRefusalOf`, `seedOf`, `driftOf`, `decideKit`) and pass the verdict to the store's
+// deciders (`seededOf`, `roleLayersHeldOf`, `layerWidens`, `layerRefusalOf`, `layerSeedRefusalOf`, `seedOf`, `driftOf`, `decideKit`) and pass the verdict to the store's
 // writers, which are the only writers of a kit table (`kitStore.ts`). A store write that throws answers the table's
 // `write-failed`, logged as `ccrc-server: …`; a stored row that no longer parses answers `store-unreadable`, never a smaller store.
 //
