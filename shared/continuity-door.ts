@@ -21,6 +21,14 @@ export const ACT_GENERATION_HEADER = 'x-ccrc-act-generation';
  *  looks up (door process B binds the lookup; gates B reads the header). A missing one reads `none`. It is not the
  *  operation key (`x-ccrc-op-key`, W2's), which is a header of its own. */
 export const WITNESS_KEY_HEADER = 'x-ccrc-witness-key';
+/** The operation key (Overlord W2, act rows A; spec §10.1 "Two keys", §11.2 step 7k): the transport's dedupe. The door process
+ *  mints a fresh one for each write tool call and sends it again unchanged on its one retry; the gate looks it up under the
+ *  session and the generation the fence has just proven. Any client that sends it gets the same answer: the server does not care
+ *  who minted it. An absent one reads `none`, and one that is present and not `OP_KEY_SHAPE` is refused `bad-request`. It is
+ *  not a secret, but it is never logged either. */
+export const OP_KEY_HEADER = 'x-ccrc-op-key';
+/** An operation key: 16 random bytes as 32 lowercase hex. */
+export const OP_KEY_SHAPE = /^[0-9a-f]{32}$/;
 
 /** A launch nonce's sha256, as the start report carries it and the claim door hashes the nonce: 64 lowercase hex. The nonce
  *  itself is the same shape (32 random bytes as hex), and the hash is taken over that 64-character hex TEXT as UTF-8, with

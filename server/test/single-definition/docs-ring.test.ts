@@ -599,3 +599,87 @@ describe('docs-ring: only docsApi builds the folder paths URL, only pwa/src/lib/
     expect(BUILDER.test(stallCodeText('// docsApi.folderPaths() in prose'))).toBe(false);
   });
 });
+
+
+// X2 P5.2 (spec 2026-11-18 section 4.5, D-9183): `resolveItemLink` and `resolveItemLinks` (the list form, one check of each rule for
+// all the values) run a rule's pattern against a document's item value, and nothing may do that on a main thread, so ONE file imports
+// either: the tracker job, which runs in the parse worker under its own budget. The scan is textual over the four roots, on comment-stripped text. A file imports it when an import or export-from
+// statement (single- or multi-line) names it in braces, aliased or not, a re-export included; when a namespace import of the
+// rule core uses it as a member (`T.resolveItemLink`, `T['resolveItemLink']`); or when it does `export *` from the rule core.
+// `shared/docsTracker.ts` re-exports every other name of the core, never this one, so no importer reaches it by that file.
+// Its definition is in the rule core alone. Tests are not in the four roots and import it freely.
+describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P5.2)', () => {
+  /** Both names of the rule runner: the single-value form and the list form. */
+  const NAMES = ['resolveItemLink', 'resolveItemLinks'] as const;
+  /** The pattern that matches either name, whole (`resolveItemLinks` is not `resolveItemLink` plus a suffix to `\b`). */
+  const ANY = 'resolveItemLinks?';
+  const JOB = 'pwa/src/lib/trackerLinkJob.ts';
+  const CORE = 'shared/docsTrackerRule.ts';
+  type Text = readonly [string, string];
+  const CORE_SPEC = /(?:^|\/)docsTrackerRule(?:\.js)?$/;
+  /** Every `import ... from 'x'` and `export ... from 'x'` statement of comment-stripped code: its clause, and its specifier. */
+  const statements = (code: string): { clause: string; spec: string }[] =>
+    [...code.matchAll(/^\s*(?:import|export)\b([^;]*?)\bfrom\s*(['"])([^'"\n]+)\2/gm)].map((m) => ({ clause: m[1]!, spec: m[3]! }));
+  const importsIt = (code: string): boolean => statements(code).some(({ clause, spec }) => {
+    if (new RegExp(`\\b${ANY}\\b`).test(clause)) return true;
+    if (!CORE_SPEC.test(spec)) return false;
+    if (/^\s*\*\s*$/.test(clause)) return true; // `export * from '.../docsTrackerRule'`
+    const ns = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(clause)?.[1];
+    return ns !== undefined && new RegExp(`\\b${ns}\\s*(?:\\.\\s*${ANY}\\b|\\[\\s*['"\`]${ANY}['"\`]\\s*\\])`).test(code);
+  });
+  const importers = (files: readonly Text[]): string[] => files.filter(([, t]) => importsIt(stallCodeText(t))).map(([n]) => n);
+  const DEFINITION = new RegExp(`\\bfunction\\s+${ANY}\\b|\\b(?:const|let|var)\\s+${ANY}\\b`);
+  const definers = (files: readonly Text[]): string[] => files.filter(([, t]) => DEFINITION.test(stallCodeText(t))).map(([n]) => n);
+  const LIVE: readonly Text[] = ALL.map((f) => [rel(f), readFileSync(f, 'utf8')] as const);
+
+  it('across the four roots, the tracker job is the one file that imports it', () => {
+    expect(LIVE.length).toBeGreaterThan(100);
+    expect(importers(LIVE)).toEqual([JOB]);
+  });
+
+  it('its definition is in the rule core alone', () => {
+    expect(definers(LIVE)).toEqual([CORE]);
+  });
+
+  it('CONTROL: each import spelling is seen, and prose, other names and a bare namespace import are not', () => {
+    // Every spelling, for each of the two names: the control sees the list form as it sees the single-value form.
+    const SPELLINGS = NAMES.flatMap((NAME) => [
+      `import { ${NAME} } from '../../../shared/docsTrackerRule';`,
+      `import { type TrackerRule, ${NAME} } from '../../../shared/docsTrackerRule.js';`,
+      `import { ${NAME} as run } from '../../../shared/docsTrackerRule';`,
+      `import {\n  checkTrackerRule,\n  ${NAME},\n} from '../../shared/docsTrackerRule.js';`,
+      `import * as Rule from '../../../shared/docsTrackerRule';\nexport const f = () => Rule.${NAME}([], 'p', 'v');`,
+      `import * as Rule from '../../../shared/docsTrackerRule';\nexport const f = () => Rule['${NAME}']([], 'p', 'v');`,
+      `export { ${NAME} } from '../../../shared/docsTrackerRule';`,
+      `export { ${NAME} as other } from './docsTrackerRule.js';`,
+      `export * from './docsTrackerRule.js';`,
+      `import { ${NAME} } from './somewhereElse';`,
+    ]);
+    for (const s of SPELLINGS) expect(importers([['planted.ts', s]]), s).toEqual(['planted.ts']);
+    const FINE = [
+      ...NAMES.flatMap((NAME) => [
+        `// import { ${NAME} } from '../../../shared/docsTrackerRule';`,
+        ` * import { ${NAME} } from './docsTrackerRule.js' is named here in prose only`,
+        `export const ${NAME}Words = 1;`,
+      ]),
+      `import { checkTrackerRule } from '../../../shared/docsTrackerRule';`,
+      `import * as Rule from '../../../shared/docsTrackerRule';\nexport const c = Rule.checkTrackerRule;`,
+      `import type { TrackerRule } from '../../../shared/docsTracker';`,
+      `export { checkTrackerRule, checkTrackerRules } from './docsTrackerRule.js';`,
+    ];
+    for (const s of FINE) expect(importers([['planted.ts', s]]), s).toEqual([]);
+    // A planted import beside the live corpus is the only new importer, whichever name it takes.
+    for (const NAME of NAMES) {
+      const plant = `import { ${NAME} } from '../../../shared/docsTrackerRule';`;
+      expect(importers([...LIVE, ['pwa/src/lib/planted.ts', plant] as const]), NAME).toEqual([JOB, 'pwa/src/lib/planted.ts']);
+    }
+  });
+
+  it('CONTROL: a second definition is seen', () => {
+    for (const NAME of NAMES) {
+      expect(definers([...LIVE, ['planted.ts', `export function ${NAME}(): null { return null; }`]]), NAME).toEqual([CORE, 'planted.ts']);
+      expect(definers([...LIVE, ['planted.ts', `export const ${NAME} = (): null => null;`]]), NAME).toEqual([CORE, 'planted.ts']);
+      expect(definers([['planted.ts', `// function ${NAME}() is named here in prose only`]]), NAME).toEqual([]);
+    }
+  });
+});

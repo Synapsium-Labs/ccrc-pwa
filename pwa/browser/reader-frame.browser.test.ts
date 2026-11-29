@@ -39,8 +39,10 @@ import { chromium, type Browser, type BrowserContext, type Frame, type Page, typ
 import { INSTRUMENT, REFINED, SKINS } from '@ccrc/ui';
 import { FRAME_MANIFEST, frameCsp } from '@synapsium-labs/pinax-lib/frame';
 import {
-  DOC_SECTION_SLUGS, DOCS_MAX_IMAGES_PER_PAGE, DOCS_RASTER_TYPES, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_RESPONSE_HEADERS, sniffRaster,
+  DOC_SECTION_SLUGS, DOCS_MAX_IMAGES_PER_PAGE, DOCS_RASTER_TYPES, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_RESPONSE_HEADERS, docsApi,
+  sniffRaster,
 } from '../../shared/docs';
+import { EMPTY_DOCS_SETTINGS } from '../../shared/docsTracker';
 import { DOCS_HEAD_TEXT } from '../src/docs/docsText';
 import { READER_E17_MERMAID, docsDrawFor } from '../src/docs/reader/policy';
 import { READER_FALLBACK_NOTE } from '../src/docs/reader/readerText';
@@ -617,6 +619,10 @@ const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 /** What `/api/docs/demo/tree` and `/api/docs/demo/file` answer: the listing of FILES, and each file by its `path`. */
 function docsAnswer(url: URL): Answer {
   const json = 'application/json; charset=utf-8';
+  // A document page reads the docs settings for its tracker rules (X2 P5.2): the console's door answers, here with none.
+  if (url.pathname === docsApi.settings()) {
+    return { status: 200, headers: { 'content-type': json }, body: enc(JSON.stringify({ ok: true, settings: EMPTY_DOCS_SETTINGS })) };
+  }
   if (url.pathname.endsWith('/tree')) {
     const entries = [...FILES].map(([path, body]) => entry(SECTION, path, { committed: { kind: 'file', blob: blobOf(path), size: sizeOf(body) } }));
     return { status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': json }, body: enc(JSON.stringify(treeResponse(treeOk({ entries })))) };

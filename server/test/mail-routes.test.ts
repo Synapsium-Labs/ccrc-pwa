@@ -91,8 +91,13 @@ import { isGenerationRead, isReadDoor } from '../../shared/operatorMessages.js';
 import { isReadinessKebab } from '../src/coord/overlordReadiness.js';
 import { isRequestKebab } from '../src/coord/overlordRequests.js';
 import { isRequestStoreKebab } from '../src/coord/overlordRequestStore.js';
+import { isRequestAnswerKebab } from '../src/coord/requestAnswers.js';
+import { isNextStepKebab } from '../src/coord/nextStep.js';
+import { isSpendKebab } from '../src/coord/spend.js';
 import { isActKebab } from '../src/coord/overlordActs.js';
 import { isShortlistKebab } from '../src/coord/requestShortlist.js';
+import { isMailFetchKebab } from '../src/coord/requestMail.js';
+import { isQuoteReadKebab } from '../src/coord/mailFetch.js';
 import { isRelayKebab } from '../src/coord/relay.js';
 import { isRequestMeasuresKebab } from '../src/coord/requestMeasures.js';
 import { isOverlapsKebab } from '../src/coord/overlaps.js';
@@ -1447,6 +1452,8 @@ describe('the rejection table is total, in both directions', () => {
         // door's answers and the store's refusals as literals. Each is admitted through its module's guard, derived from its
         // declared list (L0's maps among them), never NOT_CODES.
         || isRequestKebab(tok) || isRequestStoreKebab(tok)
+        // The coordinator's request doors (W2): `coord/requestAnswers.ts` names its body details, verdicts and cycle answers.
+        || isRequestAnswerKebab(tok)
         // THE ACT ROWS (Overlord W2, act rows A): `coord/overlordActs.ts` and `coord/overlordActsStore.ts` name the act states, the
         // movers, the target kinds, the journal's record kinds and the writer's and settle's refusals as literals, admitted through
         // `isActKebab`, derived from those declared lists (L0's among them), never NOT_CODES.
@@ -1460,11 +1467,20 @@ describe('the rejection table is total, in both directions', () => {
         // detail, never a mail rejection or a run refusal. Admitted through `coord/relay.ts#isRelayKebab`, derived from that
         // file's maps and `relayBody.ts`'s, never NOT_CODES.
         || isRelayKebab(tok)
+        // THE MAIL FETCH (Overlord W2, request ids B): `coord/requestMail.ts` names how a fetch is served and `coord/mailFetch.ts`
+        // the quote read's kinds of a present row as literals. A served word picks the answer's shape and a kind rides the quote's
+        // input, never a `refused` or `reject.code`. Admitted through each module's guard, derived from its map, never NOT_CODES.
+        || isMailFetchKebab(tok) || isQuoteReadKebab(tok)
         // THE REQUEST MEASURES (Overlord W2, done tests B): `coord/requestMeasures.ts` names an empty sample (`'no-data'`) and why
         // "reopened" is unmeasured (`'no-reopen-link'`) as literals. Each rides a figure's `kind` or `why`, never a refusal;
         // admitted through the module's guard, derived from its map, never NOT_CODES.
-        || isRequestMeasuresKebab(tok),
-        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, act row word, code shortlist word or request measures word`).toBe(true);
+        || isRequestMeasuresKebab(tok)
+        // THE NEXT STEPS AND THE SPEND (Overlord W2, home requests A): `coord/nextStep.ts` and `coord/nextStepTap.ts` name the
+        // steps, the none reasons and the tap's two refusal words as literals, and `coord/spend.ts` the Overlord's spend reasons.
+        // A step or a reason rides an answer's `step` or `why`, a tap word its refusal, never a mail or run code. Admitted through
+        // each module's guard, derived from L0's maps, never NOT_CODES.
+        || isNextStepKebab(tok) || isSpendKebab(tok),
+        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, act row word, code shortlist word, mail fetch word, request measures word, next-step word or spend word`).toBe(true);
     }
   });
 });

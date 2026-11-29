@@ -11,8 +11,8 @@
 // ONE WRITER PER FACT. The insert writes the row, its citations and its `open` move. The move writer writes the state, raises
 // `revision` by one (RQ7) and writes its move row with the act id it was given. `setParentClockInTx` is one bookkeeping
 // writer here: a parent's follow-up clock when a child opens or its last open child ends (F2); `stampRequestNewsInTx` is the
-// other, a request's line of news from the mail door (request ids A). `appendMove` is the one writer of
-// the moves table, private, for both appliers (F7). Every state change stamps one `request` line on the sequence, in the same
+// other, a request's line of news from the mail door (request ids A) and the coordinator's request doors. `appendMove` is
+// the one writer of the moves table, private, for both appliers (F7). Every state change stamps one `request` line on the sequence, in the same
 // transaction, through `stampRequestLine`; a self-loop changes no state word and stamps nothing.
 //
 // NO OPERATOR WORDS. Message ids and hashes only. The summary and the close note are the Overlord's words, masked at the door.
@@ -176,6 +176,37 @@ export function requestIdsOwnedBy(db: DatabaseSync, slug: string): RequestIdsRea
     const ids = rows.map((r) => num(r.id));
     return ids.every((n): n is number => n !== null) ? { kind: 'measured', ids } : { kind: 'unmeasured', why: 'a request id read back no integer' };
   } catch (e) { return { kind: 'unmeasured', why: errText(e) }; }
+}
+
+/** The waits `dependencyCycle` walks (coordinator doors RD11): each `blocked` request to what it depends on, and its owner's
+ *  programme to it. The owner doors read it inside the move's transaction, so two racing blocks cannot both pass. Throws on an
+ *  unreadable database, which the door answers as unmeasured. */
+export function dependencyEdges(db: DatabaseSync): readonly { readonly from: string; readonly to: string }[] {
+  const rows = db.prepare("SELECT id, owner, dependsOn FROM overlord_requests WHERE state = 'blocked' ORDER BY id").all() as
+    Record<string, unknown>[];
+  const edges: { from: string; to: string }[] = [];
+  for (const r of rows) {
+    const id = num(r.id);
+    if (id === null) continue;
+    const dep = str(r.dependsOn);
+    const owner = str(r.owner);
+    if (dep !== null) edges.push({ from: `request:${id}`, to: dep });
+    if (owner !== null) edges.push({ from: `programme:${owner}`, to: `request:${id}` });
+  }
+  return edges;
+}
+
+/** One request's cited messages and the hash each was cited at (Overlord W2, request ids B, Task B3): the quote's input, in
+ *  message id order, `[]` for a request that cites nothing (the Overlord's own) or no request at all. A row whose message id
+ *  or hash this build cannot read throws, as does a failed read: the caller answers it as its own unmeasured case. */
+export function requestCitationsOf(db: DatabaseSync, requestId: number): readonly { readonly messageId: number; readonly sha256: string }[] {
+  const rows = db.prepare('SELECT messageId, sha256 FROM overlord_request_messages WHERE requestId = ? ORDER BY messageId')
+    .all(requestId) as { messageId: unknown; sha256: unknown }[];
+  return rows.map((r) => {
+    const messageId = num(r.messageId);
+    if (messageId === null || typeof r.sha256 !== 'string' || r.sha256 === '') throw new Error('a citation row this build cannot read');
+    return { messageId, sha256: r.sha256 };
+  });
 }
 
 /** One citation row's two ids, for the boot pass's line naming citations that meet no message row (review 4190 F4). */
@@ -549,11 +580,13 @@ export type RequestNewsStamp = 'stamped' | 'closed' | 'absent' | 'not-in-transac
 
 /**
  * The one writer of `lastNewsAt` and `news` (H22 "stamps the time and one line of news on it, in its own transaction"; RI5): the
- * mail door's, inside the mail's transaction, only while the request is open. `line` is the mail's subject, masked by the door
- * before the transaction; it is cut here at `REQUEST_NEWS_CHARS` characters, never mid-character. Bookkeeping: it raises no
- * revision (RQ7) and stamps no sequence line, since news is no move. A stored state word this build cannot name reads as open,
- * as `openRequests` counts it. Its one caller, the mail door, ignores the answer by design (RI5): a mail about a closed or
- * absent request still sends and stamps nothing, and the answer words exist for its tests, unlike the plan and apply pairs.
+ * mail door's, inside the mail's transaction, and the coordinator's request doors', inside each door's move transaction, only
+ * while the request is open. `line` is the mail's subject or the door's masked text, masked before the transaction; it is cut here
+ * at `REQUEST_NEWS_CHARS` characters, never mid-character. Bookkeeping: it raises no revision (RQ7) and stamps no sequence line,
+ * since news is no move. A stored state word this build cannot name reads as open, as `openRequests` counts it. The mail door and
+ * the request doors ignore the answer by design (RI5): a mail about a closed or absent request still sends and stamps nothing, and
+ * a door's move has already been planned and applied. The next-step tap (home requests A) reads it as its `newsStamped`, after a
+ * sent prompt.
  */
 export function stampRequestNewsInTx(db: DatabaseSync, id: number, line: string, at: number): RequestNewsStamp {
   if (!inTx(db)) return 'not-in-transaction';

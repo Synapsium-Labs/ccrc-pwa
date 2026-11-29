@@ -397,8 +397,8 @@ describe('the rotation interval: declared once in L0, pinned by name and by valu
     expect(sevenDayHolders(ALL).filter((h) => h in OWN_FACTS)).toEqual(Object.keys(OWN_FACTS).sort());
   });
 
-  it('the holders across shared, server/src, pwa/src and agent/src are exactly the twenty-three separate seven-day quantities', () => {
-    // A weekly interval anywhere else must import the one in shared/box-token.ts. These twenty-three are separate
+  it('the holders across shared, server/src, pwa/src and agent/src are exactly the twenty-four separate seven-day quantities', () => {
+    // A weekly interval anywhere else must import the one in shared/box-token.ts. These twenty-four are separate
     // quantities (the coordinator confirmed them, Q2); a new, unrelated seven-day quantity needs a ruling to join.
     // The delegation health window, spec §5.3's seven-day observation window, is a separate quantity ruled in by delegation wave 3
     // (R81), and it does not import the token interval. The review-child ceiling (D-5942) is the separate quantity
@@ -447,6 +447,9 @@ describe('the rotation interval: declared once in L0, pinned by name and by valu
     // The request measures' window (Overlord W2 done tests B, Task B5: M20 reads the request moves "within seven days") is the
     // twenty-third, ruled a separate quantity by the coordinator (2026-11-28, run 4259): a reporting window unrelated to token
     // rotation, and it does not import the token interval.
+    // The read-back's first-news bound (Overlord W2, the coordinator's request doors, RD5; spec §5.5's "first news within seven
+    // days") is the twenty-fourth, ruled a separate quantity by the coordinator (2026-11-29, run 4269): the longest promise a
+    // coordinator may make before its first news on a request, unrelated to token rotation, and it does not import the token interval.
     expect(sevenDayHolders(ALL).filter((h) => !(h in OWN_FACTS)), HOLDERS_MESSAGE).toEqual([
       'pwa/src/screens/usePrograms.ts:QUIET_AFTER_MS',
       'server/src/childReclaimSweep.ts:CHILD_RECLAIM_LEAF_KEPT_HORIZON_MS',
@@ -469,6 +472,7 @@ describe('the rotation interval: declared once in L0, pinned by name and by valu
       'shared/continuity-reports.ts:REPORT_KEEP_MS',
       'shared/docsReview.ts:REVIEW_IDLE_MS',
       'shared/docsReview.ts:REVIEW_TOMBSTONE_MS',
+      'shared/overlordRequests.ts:FIRST_NEWS_MAX_MS',
       'shared/push-outbox.ts:OUTBOX_KEEP_MS',
       'shared/responses.ts:WAITING_WINDOW_MS',
     ]);

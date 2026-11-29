@@ -157,6 +157,7 @@ const READ_DOOR_MAP = {
   chat: "the operator's read of the Overlord's chat thread",
   'chat-history': "the operator's read of one page of an earlier generation",
   'open-request': "the open door's citation read: a message's state, time and hash match, never its text (W2)",
+  'mail-quote': "a mail fetch's quote read: a cited message's text, rehash and time, never text off the record (W2)",
 } as const;   // W4 adds model, feed
 export type ReadDoor = keyof typeof READ_DOOR_MAP;
 export const READ_DOORS = Object.keys(READ_DOOR_MAP) as ReadDoor[];
@@ -167,6 +168,7 @@ const READ_CALLER_MAP = {
   overlord: 'the designated session',
   reader: 'one of its readers, through the door process',
   operator: "the operator's signed-in console",
+  recipient: "a mail's recipient, reading the Overlord's quote at fetch: its generation and turn are not read, so unmeasured (W2)",
 } as const;
 export type ReadCaller = keyof typeof READ_CALLER_MAP;
 export const READ_CALLERS = Object.keys(READ_CALLER_MAP) as ReadCaller[];

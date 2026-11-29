@@ -1476,33 +1476,35 @@ hand), on a box whose `ccrc.service` can take its bind or a sign-in key from any
 file (a drop-in, an `Environment=` line, another environment file, the service manager's own environment), on a box
 whose `ccrc.service` is not, byte for byte, the unit file ccrc installs (any hand edit of it, an `ExecStart=` one
 included: `ccrc install --role <the role ccrc.env records>` puts the shipped file back and reloads systemd, which an
-update does not do on a box already on its version; name the role, since a bare install takes role `both`), or is not
-the file systemd loaded (a unit of the same name earlier on its search path), or has not been
-reloaded since it changed, while an update or rollback holds `~/.ccrc/update.lock`, and inside a Claude Code session,
-without a terminal or in a fleet session's pane. Those last three are speed bumps, not walls: `env -u CLAUDECODE` runs
-past the session refusal, a terminal made with `script` past the terminal refusal and an unset `TMUX_PANE` past the pane
-refusal, so they stop a session that arms or disarms the gate by accident, never one that sets out to. The hand edit
-above stays the route for a box behind a TLS-terminating proxy of your own, and `ccrc auth off` refuses a box whose
-`CCRC_ORIGIN` or `CCRC_RP_ID` holds a value it did not write:
-that box looks armed for another address, and turning sign-in off there is a hand edit too. Such a box that has not yet
-set `CCRC_ORIGIN` looks loopback-only to the verb; armed for localhost, it signs in through the proxy but cannot act, so
-run `ccrc auth off` there and use the hand edit. On a Mac (issue #3475) the verb acts on the console's launchd job when
-the job file is what `ccrc install` writes for this home, but for the two fields the install takes from its own moment:
-its `PATH` must be plain absolute directories in printable ASCII only (no `<`, `>`, `&`, quote or backslash, no empty or relative entry) and its
-`ProcessType` one of launchd's four classes. An edited job, a link, a re-saved or binary plist and a job an older
-install wrote all refuse, naming the file, with `ccrc install --role <the recorded role>` as the way on; a `PATH` the
-verb does not read refuses with the way on that cures it, an install from a shell whose `PATH` is plain, in printable
-ASCII only. launchd must hold that file as it is (`launchctl print`: its path, program, arguments and environment). In
-the job's own environment block and in the lines read once, a shape the verb does not read (a key printed twice among
-them) refuses as not measured; the print's other blocks are not read, and a value that opened a block of another name
-after a closing line would be passed over as that block. That case, and every shape a held newline would
-make, rests on whether a real print escapes a newline in a value, which nobody has measured. The caller's launchd domain must set none of the verb's keys and no
-`BASH_ENV`, and `ccrc.env` must be plain `NAME=value` lines, since the job sources it with bash. That domain read
+update does not do on a box already on its version; name the role, since a bare install takes role `both`), or is a
+link or anything but a regular file, or is not the file systemd loaded (a unit of the same name earlier on its search
+path), or has not been reloaded since it changed, while an update or rollback holds `~/.ccrc/update.lock`, and inside
+a Claude Code session, without a terminal or in a fleet session's pane. Those last three are speed bumps, not walls:
+`env -u CLAUDECODE` runs past the session refusal, a terminal made with `script` past the terminal refusal and an unset
+`TMUX_PANE` past the pane refusal, so they stop a session that arms or disarms the gate by accident, never one that sets
+out to. The hand edit above stays the route for a box behind a TLS-terminating proxy of your own, and `ccrc auth off`
+refuses a box whose `CCRC_ORIGIN` or `CCRC_RP_ID` holds a value it did not write: that box looks armed for another
+address, and turning sign-in off there is a hand edit too. Such a box that has not yet set `CCRC_ORIGIN` looks
+loopback-only to the verb; armed for localhost, it signs in through the proxy but cannot act, so run `ccrc auth off`
+there and use the hand edit. On a Mac (issue #3475) the verb acts on the console's launchd job when the job file is what
+`ccrc install` writes for this home, but for the two fields the install takes from its own moment: its `PATH` must be
+plain absolute directories in printable ASCII only (no `<`, `>`, `&`, quote or backslash, no empty or relative entry)
+and its `ProcessType` one of launchd's four classes. An edited job, a link, a re-saved or binary plist and a job an
+older install wrote all refuse, naming the file, with `ccrc install --role <the recorded role>` as the way on; a `PATH`
+the verb does not read refuses with the way on that cures it, an install from a shell whose `PATH` is plain, in
+printable ASCII only. launchd must hold that file as it is (`launchctl print`: its path, program, arguments and
+environment). In the job's own environment block and in the lines read once, a shape the verb does not read (a key
+printed twice among them, a block of a name no real print held, or a second block of one name) refuses as not measured.
+Of the print's other blocks only the inherited environment is read, and only to refuse: a key of the verb's there whose
+value is not the one the verb proved refuses. Every shape a held newline would make rests on whether a real print
+escapes a newline in a value, which nobody has measured. The caller's launchd domain must set none of the verb's keys
+and no `BASH_ENV`, and `ccrc.env` must be plain `NAME=value` lines, since the job sources it with bash. That domain read
 answers for the domain of the shell the verb runs in, while the job and its restart are the desktop session's: from a
 login session other than the desktop's (an SSH login, say) a value set in the desktop's domain may read as unset, which
-is unmeasured. The one key that is dangerous there is `CCRC_HOST`, on `off`. These limits (the caller's domain, the
-inherited and default sections, the unmeasured escaping and the arguments block) are issue #3654. A home whose path holds a character outside
-letters, digits and `._/@:+,%=~-[]` refuses before anything is read.
+is unmeasured. The one key that is dangerous there is `CCRC_HOST`, on `off`. These limits (the caller's domain, whether
+the inherited section shows a value set in the desktop's domain, the unmeasured escaping and the arguments block) are
+issue #3654. A home whose path holds a character outside letters, digits and `._/@:+,%=~-[]` refuses before anything is
+read.
 Anywhere else on a Mac the hand edit above is the route. It cannot see a drop-in placed outside the user unit
 directory that systemd has not loaded yet, or anything that changes what node runs before the server reads its keys: a
 node option such as `NODE_OPTIONS`, or a `PATH` that finds another `node` first (the unit starts node through
@@ -1557,14 +1559,15 @@ step 10 of
      named here, derived from `gate.ts`'s own EXEMPT reasons (D-1233/D-1234). -->
 
 What is gated, and what is not: **everything except** `/health` (deploy's own
-liveness gate reads the shipped sha out of it), the one hundred and ten machine lanes the
+liveness gate reads the shipped sha out of it), the one hundred and fourteen machine lanes the
 fleet host reaches (thirty-nine box-token-consulting coordination routes plus
 the Linear proxy's routes under `/api/linear/proxy/`, which a session's `ccrc-api linear`
 verbs call and which refuse any call without the token whatever `CCRC_AUTH` says,
 the programme ledgers' item and goal routes (`/api/programmes/:slug/{items,spec,modifications,modifications/merged}`
 and `/api/items/:id/{confirm,return,withdraw,blocking}`),
 the programme doors (`POST /api/coord/programmes/:slug/calls`, the coordinator's call record, and
-`POST /api/coord/programmes/:slug/remaining`, what a programme says is left),
+`POST /api/coord/programmes/:slug/remaining`, what a programme says is left, and the coordinator's request doors,
+`POST /api/requests/:id/{ack,decline,blocked,failed}`, attributed and owned),
 the programme lifecycle's end proposal (`POST /api/programmes/:slug/end-proposal`, the bound coordinator's, attributed and owned)
 and its reads (`GET /api/programmes/:slug/history` and `GET /api/sessions/:id/programme`),
 the plan verbs' routes (`POST /api/programmes/:slug/plan` and `/api/programmes/:slug/plan/{met,tickets,tickets/move,tickets/done,phases/refs,epics/drop,close,take}`, and the inbound triage `POST /api/teams/:team/plan/triage`),

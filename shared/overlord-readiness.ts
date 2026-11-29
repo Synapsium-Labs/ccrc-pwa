@@ -114,7 +114,8 @@ export interface ReadinessWire {
   /** For `renewing`: the generation's deadline. For `restarting`: the first sighting plus the bound. Otherwise null. */
   readonly until: number | null;
   readonly questionsGo: QuestionsGo;
-  /** Designation B's `restartVerdict(...).ok` at the row's write: the door would act. Only `dead` can be true. */
+  /** Designation B's `restartVerdict(...).ok` at the row's write: the door would act, except while the anchor slot is lowered.
+   *  Only `dead` can be true. */
   readonly restartable: boolean;
   readonly strandCause: StrandCause | null;
 }

@@ -176,6 +176,8 @@ const W1_GROUP: Readonly<Record<string, number>> = {
   'overlord-attempt-pending': 409, 'authority-unrecorded': 503,
   'authority-rolled-back': 503, 'stale-designation': 409, 'stale-generation': 409, 'card-unread': 409, 'unwitnessed': 409, 'unknown-message': 404,
   'overlord-uses-its-doors': 403, 'overlord-not-a-coordinator': 403, 'history-unreachable': 503, 'read-ceiling': 429,
+  // overlord-v1's lane guard on Start and Rebind (call 1887): a state of the world the operator changes, so 409.
+  'overlord-lanes-unarmed': 409,
 };
 
 /** The W2 group, as the W2 vocabulary plan's Table V1 gives it, with the policy port's `policy-refused` from the spec's
@@ -184,6 +186,8 @@ const W2_GROUP: Readonly<Record<string, number>> = {
   'act-ceiling': 429, 'dependency-cycle': 409, 'egress-refused': 403, 'goal-conflict-open': 409, 'identity-too-weak': 403,
   'operator-has-it': 409, 'operator-only': 403, 'policy-refused': 403, 'relay-carries-method': 400, 'request-not-yours': 403,
   'said-not-operator': 409, 'server-not-isolated': 409,
+  // The operation key's two words (act rows A, part two; the plan's §5 and the coordinator's ruling on review 2275, F8).
+  'op-key-reused': 409, 'act-key-taken': 409,
 };
 
 const data = (): Data => JSON.parse(readFileSync(path.join(ccrcRoot, DATA), 'utf8')) as Data;

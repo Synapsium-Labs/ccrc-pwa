@@ -212,7 +212,9 @@ cannot be made; it no longer stands where it can.
   truncated print, a line with no arrow and a line with no key were each read as the job ccrc installs (each a row,
   red on the tip before the round). Whether a real `launchctl print` escapes control bytes in a value is unmeasured;
   that premise, the passed-over block and a stray line inside the arguments block (which the reader passes over, with
-  no effect today) are issue #3654.
+  no effect today) are issue #3654. (Wave 201 changed this paragraph's first half: a top-level block whose name no
+  measured print held now refuses, as does a second block of one name, and the inherited section is read to refuse;
+  section 6.1, items 2 and 5.)
 - **What a real launchd printed** (the first full run, 46033893311, on the hosted image `macos-26-arm64`, 2026-11-27;
   headings and key names only). The four keys printed the same on both builds of that image the four full runs drew:
   20261123.0526.1 (runs 1 and 3) and 20261117.0516.1 (runs 2 and 4). The job: `arguments`; `inherited environment` (`SSH_AUTH_SOCK`); `default environment`
@@ -245,7 +247,8 @@ cannot be made; it no longer stands where it can.
   has measured which domain answers there, nor that the job's inherited block shows such a value. The one dangerous key
   is `CCRC_HOST`, on `off`: the others fail shut. Both stronger measures, a read pinned to the desktop's domain and a
   refusing-only read of the job's inherited list, go on issue #3654 (the ticket `auth-verb-mac-inherited-section`)
-  with this scenario, not in this wave (ruling 3).
+  with this scenario, not in this wave (ruling 3). (Wave 201 built the second: the inherited section is now read, to
+  refuse only. The default section is still not read. Section 6.1, item 5.)
 - **What stays outside (B2), once:** any other variable of the domain (a preload variable, a node option, an exported
   shell function) reaches the job as it reaches the unit on Linux. It is the class the wave-181 note states (anything
   that changes what node runs before the server reads its keys), named here for the Mac: the verb reads only its own
@@ -343,7 +346,9 @@ print`'s shape on another release (inside the job's own environment block, and f
 refuses a shape it does not know as not measured, so a change there refuses; lines it does not use, and other blocks,
 it passes over, section 2.2), whether `getenv` tells an empty value from an unset key, and which `node` the job's `PATH`
 finds first. The reader's limits (the caller's domain, the inherited and default sections, the unmeasured escaping of a
-value, and the arguments block) are issue #3654.
+value, and the arguments block) are issue #3654. (Wave 201 changed two of these: a top-level block of a name no measured
+print held, or a second block of one name, now refuses rather than being passed over, and the inherited section is read
+to refuse; the default section is still passed over. Section 6.1, items 2 and 5.)
 
 ## 4. Mutants of Part 2
 
@@ -776,7 +781,7 @@ is the evidence for the whole suite.
   the planted file is never compared and `launchctl` is asked nothing. So the reach refusal there needs no job the
   proof accepts. This branch changes that case's Darwin expectation to the reach refusal (red on the merge before the
   change, as measured), under claim 7602, so the case now shows the Mac reach check is reached.
-- Growth: `ccd/ccrc` grows by 140 code lines against the merge-base (26 of them Part 1's, 9 fix round 1's key table,
+- Growth: `ccd/ccrc` grows by 140 code lines against the merge-base (+26 for the follow-ups, 9 fix round 1's key table,
   7 fix round 3's, 2 fix round 4's), past the per-PR limit of 40, under D-9158's waiver
   (`server/test/growth-waivers/D-9158-ccd-ccrc.json`, its limit the measured 140, by the growth check's own counter:
   15126 code lines at the merge base, 15266 at this round's tree). The nine are the cost of the coordinator's ruling on the fourth key (mail 40092), not growth of this
@@ -798,3 +803,299 @@ is the evidence for the whole suite.
 - `ccrc-install-landing`'s "ends with doctor, and a fresh box ends green" is red on this box on main's code too
   (measured): its doctor reads this box's own processes, and a browser MCP server here makes it WARN. On the fleet test
   box, where `ccrc test` ran it for section 4.4, it is green.
+
+## 6. Wave 201: the proof reads, the carried findings (desktop polish run 4284)
+
+The reviews of waves 181 and 193 (4154 and 4195) carried findings on the reads that make the verb's proof. This wave
+closes four tickets of them. Nothing changes for a box in order: every item makes a read refuse where it could be
+fooled, or gives a refusal a row. Every run is a fixture home with stubbed service tools; nobody ran `ccrc auth`,
+`ccrc passwd`, `ccrc expose`, a restart or the Mac job tool against this box or a live home, and no passphrase file was
+read.
+
+### 6.1 What changed, item by item
+
+1. **The block-close arm (review 4195 F2).** The arm that closed a block of the job print matched any line ending in
+   the closing shape, so a key line whose value ended that way closed the environment block and skipped the key
+   grammar, the repeat check and the key table. It now names the states it closes (`args`, `env`, `other`, and item
+   5's `inh`), so only a line that is the closing line closes a block. Row: a key line whose value ends in the closing
+   shape, then a block opened after it, refuses with "not a key, => and a value".
+2. **A key printed twice (4195 F1, F3).** F3: a row repeats a key outside the table (`NODE_OPTIONS` twice), refusing
+   with the repeat words; the reviewer's mutant that applies the repeat check to the table's keys only is now red. F1,
+   the passed-over block: **the refusing direction, by name.** A top-level block whose name is not one of the seven a
+   real print held (`arguments`, `inherited environment`, `default environment`, `environment`, `resource coalition`,
+   `jetsam coalition`, `resource limits`; section 2.2's measurement) refuses as not measured, and so does a second
+   block of any one name (the two "second arguments/environment block" refusals were that rule for two names). Why
+   this and not reading every block: the other blocks' lines were never printed (the measurement printed headings and
+   arrow lines only, and none of theirs held an arrow), so reading them would need a grammar nobody has measured; a
+   rule on names needs only the measured headings. Why both halves: once each alone lets a value open a block of a
+   new name, and the name list alone lets it open a measured name before the print's own. The coordinator ruled it in
+   (mail 42213) with three conditions, all built: the refusal names the block it did not know, only in a closed form
+   (lowercase letters and spaces, 48 at most; any other name is "a block whose name this verb does not print"), and
+   gives a way on of its own, "this verb cannot prove the job on this box until a print holding that block is
+   measured: set the keys by hand (the README's 'The session gate'), and report the block's name (never the print,
+   which holds values) in a ccrc issue, so it can be measured", printing no value beyond a block name in that
+   alphabet (review 4332 A3: such a name can be text from inside a held value, as the row whose name comes from the
+   `HOME` value shows, so the alphabet is what is guaranteed, not that no held text is printed); a row for it, and rows that each of
+   the seven names, alone beside the recorded print and all together, still passes; and the stated cost below.
+   **The stated cost:** a launchd that prints a block not among these seven refuses as not measured. The seven were
+   measured on one system only, GitHub's hosted runner image `macos-26-arm64` (macOS 26), on its builds
+   `20261123.0526.1` and `20261117.0516.1` (wave 193's four full runs, section 2.2). A print from another system that
+   holds another block is added as a fixture beside the recorded print and its name to the list, not argued about.
+   What is left: on a print that leaves out one of the seven, that name is still a block a held value could open once;
+   it needs a newline in a value (#3654 limit 3). Rows: a block a newer launchd might add (`event triggers`), a block of
+   another name opened through a value and hiding a second `PATH`, a name outside the closed form, a second
+   `inherited environment` block and a `jetsam coalition` block opened before the print's own (each of the last two
+   through a value and hiding a second `PATH`), each accepted before this wave, each on and off; and the seven names
+   pass, each alone and all together (the three the fixture's print leaves
+   out stand empty there, as the measurement allows: it printed their headings and no arrow line of theirs).
+   The six wording nits: N1, the reader's comment, rewritten with the two cures; N2, the held copy is "a file beside
+   ccrc.env whose name this verb does not print", so the sentence says "copy" once; N3 is a sentence of the plan's
+   D-9158 entry ("PATH is printable ASCII only and holds none", where "none" has nothing to refer to), which a worker
+   does not edit: for the ledger pull request, "PATH is printable ASCII only and holds no `<`, `>`, `&`, quote or
+   backslash"; N4, the README's three long lines rewrapped at 120 columns; N5, section 5's growth line now names the
+   26 lines as the waiver does, "+26 for the follow-ups"; N6, a row pins that a copy with an empty suffix is described,
+   not named.
+3. **Three older lines (review 4154; ticket auth-verb-review-4154-older-lines).**
+   - The fits-here helper (R5) now answers no where `on` refuses for these four reasons: a `CCRC_PORT` outside 1 to
+     65535, a `CCRC_COOKIE_INSECURE` other than what `on` writes, a `ccrc.env` that is a symlink, a copy a run left
+     beside it (a file, or a link naming nothing: fix round 1's row, review 4332 A5). Every caller of the helper offers
+     `on` (doctor's two lines, install's gate line), so `on`'s refusals are the rule. Not yet for the host (review 4332
+     A1): the helper asks `_box_reach`, which accepts `::1` (bare or bracketed) and 127.0.0.1 to 127.255.255.254
+     (a dotted quad with no leading zero; review 4348 A6), while `on` accepts only none,
+     127.0.0.1 or localhost, so a box bound to `::1` or `127.0.0.2` with the gate off is still offered `on`, which then
+     refuses. Closing that gap is the next auth wave's (ticket auth-verb-remedy-dead-ends). Rows: one per reason, and
+     controls at ports 1 and 65535 and a cookie line holding `on`.
+   - The sentence after a failed restart (R6): the restart-and-prove helper answers 2 when the restart command itself
+     failed, and the restore's sentence then says "ccrc.service could NOT be restarted again: the restart command
+     failed (…)", never "was restarted again". Row: both restart commands fail; the file is back all the same.
+   - The Mac active check (R7): `_svc_is_active`'s Mac arm reads `active` only from the job's own `state` field, the
+     line of one tab `state = running`, never those words elsewhere in the print. Every launchctl stub of the ccrc
+     suites prints that line with its tab (searched). Rows: function level, the field running (active), and the words
+     inside a block's value and on a line of two tabs while the job is not running (not active). The function sits in the
+     platform block, which `ccd/ccd` carries byte for byte, so its copy there reads the same field (section 6.4).
+4. **The Linux unit's type.** `_auth_unit_cmp` holds the type before the compare: a link, or anything that is not a
+   regular file, refuses with words of its own ("is a symlink" or "is not a regular file", "and ccrc installs the unit
+   there as a file of its own"); the way on for each is "take it away, then" the install (fix round 2, review 4348 N1:
+   the install does not replace a link, section 6.6). So the helper no longer offers the verb for a link to an equal
+   file either. The verb's first check ("is not installed") now asks for the file in any form, and on Linux a unit that
+   is a link or not a regular file refuses right there with the compare's words, before the readings that would read
+   through it. Two Mac answers move with that first check, both still refusals: a job file that is a dangling link
+   now gets the job compare's "is a symlink" (review 4154 A5 noted it got "not installed"), and one that is a directory
+   gets "cannot be read, so … not measured". The second had lost its way on (review 4332 F1): the job compare's
+   unreadable arm set none, and "not installed" had named the hand route. Fix round 1 gives that arm one: "take it
+   away, then ccrc install --role <role> writes the shipped job in its place and loads it into launchd (…); or set the
+   keys by hand (the README's 'The session gate')" for a directory or anything else that is not a regular file, and the
+   same without "take it away, then" for a file it cannot read (chmod 000), since the install's rename replaces that
+   file. Rows: on Linux, a link to an equal file (accepted before this wave), a link to a different file, a directory,
+   on and off; on the Mac, a job file that is a directory (on and off) and one it cannot read, each asserting its way on.
+   Fix round 2 (section 6.6) makes every link's way on "take it away, then" the install, on both platforms, and gives a
+   Linux unit file it cannot read the install as its way on.
+5. **The inherited section (issue #3654 limit 2).** The recorded prints settle its grammar: the hosted Mac's print
+   held `inherited environment` at one tab with arrow lines (`SSH_AUTH_SOCK`), in the job's own block's shape, and the
+   suite's fixture print records it so; the real launchd case passed with it read as a block. The reader now reads
+   that section to refuse only: each line `KEY => value` whose key is one of the verb's (`AUTH_SOURCE_KEYS` and
+   `BASH_ENV`, the domain read's set) is kept, and after every other check each kept value must be the one the verb
+   proves: `BASH_ENV` none (the domain read's rule), any other key what ccrc.env and the exposure file give
+   ccrc.service (`_box_unit_env`). The job's `set -a` sourcing puts a file's value over an inherited one, and an
+   inherited one stands where no file sets the key, so that is the value the server would start with. An empty value
+   is no value, as the server reads it, and agrees with a key no file sets; a key the reader cannot decide agrees with
+   nothing. It refuses naming the key, never a value, with the way on "remove KEY from the environment launchd gives
+   its jobs (launchctl unsetenv, or the profile that sets it)". Every other line of the section is passed over, and
+   the section absent or empty changes nothing. No print shape was invented. Rows: a job that inherits `CCRC_HOST`
+   (ccrc.env sets another), `CCRC_ORIGIN` (ccrc.env sets none), `BASH_ENV`, and `CCRC_AUTH` twice, the second other
+   than the proved value, each on and off; and acts with no section, an empty one, `CCRC_PORT` and `CCRC_HOST` holding
+   the proved values, `CCRC_ORIGIN` empty, and lines of the section that are not key lines. What stays unmeasured is
+   whether a real print's inherited section shows a value set in the desktop's domain from another login session
+   (limit 1): the read refuses on what the print shows, and nobody has measured what it shows there.
+
+### 6.2 Red first, mutants, growth
+
+- On main's code (`8deddacefe`), with this wave's rows (the test file at `a94fa6881b`), the verb's suite reads 27
+  failed, 329 passed, 15 skipped (371), measured again in fix round 1 with `ccd/ccrc` and `ccd/ccd` at `8deddacefe`, as
+  review 4332 measured it (A4). This line first said 25 failed, 326 passed, 15 skipped (366) plus the ruling's three
+  block rows failing apart; it was not the whole file's run on this file, and the re-measure is the figure. The failing rows are every new
+  row that changes a result (items 1, 2's F1 and its block rows, 3, 4 and 5, N2's two rows on both platforms). The rows
+  that pin what main already does pass there: `NODE_OPTIONS` twice (F3), the seven names, and the five prints item 5
+  acts on. With the cures: 356 passed, 15 skipped (371); before this wave 317 passed, 15 skipped (332).
+- Twenty-two mutants, each one edit taken back alone on a scratch clone (each mutated file checked with `bash -n`
+  first), each run against its own rows through `ccrc test --local`, every one killed: the close arm back to the suffix
+  match; the name list open; the block's name printed raw; the block's own way on dropped; the repeat of a
+  block dropped (four rows: the new two and the old second arguments and environment blocks); the repeat check on the
+  table's keys only (L3); the inherited compare skipped; `BASH_ENV` out of its set; the first inherited line only; any
+  inherited value refusing; the proved value ignored; the helper's port range, cookie, symlink and leftover arms each
+  dropped; the restart helper answering 1 for a failed command; the active check matching anywhere; the type check
+  out of the compare; the verb's early type refusal dropped; its first check back to a regular file only; N2's words
+  back.
+- Growth: `ccd/ccrc` grows by +25 net code lines against the merge-base (the growth check's own counter, armed:
+  15306 at the merge base, 15331 at this tree), under the per-PR limit of 40, so no waiver.
+- Lint: shellcheck finds 59 warnings in `ccd/ccrc` with main's codes, the ratchet's pin (two new ones, an unquoted
+  section word and a local assigned from a command, were cured). Measured outside the test slice: the ratchet's own run
+  of shellcheck on this 31k-line file was killed by the slice's memory cap, as review 4154 found too.
+- Each suite through `ccrc test --local`: the verb's suite (356 passed, 15 skipped); the settings census (22, with its
+  two new rows); the doctor and install suites that read the verb and the expose suites (`ccrc-doctor-core-auth`,
+  `ccrc-install-landing`, `ccrc-expose`, `ccrc-expose-artifacts`, `ccd-harness-integrity`, `ccrc-darwin-job-helpers`,
+  `ccrc-doctor-codex-fix`: all green but install-landing's "ends with doctor, and a fresh box ends green", whose doctor
+  WARNs `browser-mcp` for a browser MCP server on this box, section 5's note); every file under `single-definition`
+  (52 files, 1691 passed); the 59 other server tests that read `ccd/ccrc` as text (all green but `ccrc-test-wrapper`,
+  which fails the same 16 cases on main's code inside the test slice, so it is the slice and not this change;
+  `update-converge`, which timed out twice under load in its batch, passed alone, 85 of 85); the docs and
+  tree guards (`deviation-refs`, `anchors`, `citations`, `ccd-line-citations`, `ci-ledger-guard`, `ownership`,
+  `coord-policy-rings`, `oss-metadata`, `growth-caps`, `box-token-census`, `consolidation-census`, `install-census`,
+  the armed growth check), and the public-repo guard `topology-clean` alone with one worker (62 passed). The
+  private-name scan of the tree is clean. The tests' typecheck of the whole test project exceeds the slice's memory
+  cap, so the two changed test files were typechecked through a project that extends it: clean.
+- The Mac rows ran on Linux as a simulated darwin against the recorded prints (section 2.6): the item 1, 2 and 5 rows
+  and the Mac active check's function rows, and every `[darwin, simulated]` twin; the macOS legs of CI run only in a
+  full run, and are advisory.
+
+### 6.3 Notes
+
+- `ccd/ccrc` is held by another run's claim and `README.md` by a third's; each holder was sent the exact diff against
+  main before this branch touched the file, and said yes to it as sent.
+- The settings census (`ccrc-settings-census.test.ts`, C8) holds every body that hands the unit reader a key in a
+  variable to its table, so two rows join it: the fits-here helper's loop over the three keys `on` writes for an
+  address, and the inherited-section compare over the verb's own keys.
+- The session's search gate refused one read-only search in the scratch clone until one graph query answered; the
+  query it named was run and the same search repeated unchanged.
+- Issue #3654's text still lists limit 2 and the two additions to limit 3 as open; after this lands, limit 2 is built
+  as far as the print shows (limit 1 remains), 3b is cured, and 3a is narrowed to a print that leaves out a measured
+  block.
+
+### 6.4 The first push's fast run, and the platform block's second copy
+
+- The first push (`a4c0c17686`) went red in its fast run on one test: `macos-platform`'s "is byte-identical in ccd and
+  ccrc". Item 3's Mac active check changed `_svc_is_active`, which sits in the platform block, and `ccd/ccd` carries
+  that block byte for byte. Only the `ccd/ccrc` copy had changed. The second push puts the same three lines in
+  `ccd/ccd`'s copy, on the coordinator's ruling and with the yes of the run holding `ccd/ccd`. Growth on `ccd/ccd`: +0
+  net code lines (the armed growth check: 23961 at the merge base and at this tree).
+- Every caller gets one word, and the function's only print is its own `launchctl print` of the job, so no caller reads
+  another kind of print. `ccd/ccd`'s callers (`cmd_ws_archive`'s no-pane check, `_ws_reclaim_tail`,
+  `_ws_expire_presence`, and a fourth that the first list missed, review 4332 A6: `_ws_shed_asleep_why` in
+  `ccd/lib/disk-retention.sh`, which `ws-shed-deps` reaches) act only on `inactive` or `failed`, or read launchd
+  themselves after a `failed` stamp, outside the block. The fourth sheds only a session whose pane is gone and whose
+  unit answers `inactive` or `failed`, and keeps it on any other answer, an empty one included. On a Mac the narrower read can only turn `active` into an empty answer for a loaded job, never into
+  `inactive`, so each still refuses toward keeping. The two test stubs that print the words without a tab
+  (`ccd-child-reclaim-verb`, `ccd-ws-expire-ladder`) both answer through the stamp, before this read.
+- How section 6.2's list missed the file: it matched only a `readFileSync` of a named `ccd/ccrc` path, and
+  `macos-platform` builds that path from the directory of the shared `CCD` constant. The list was rebuilt two ways:
+  a search for each file's path string under `server/test` and `agent/test` (236 files for `ccd/ccd`, 269 for
+  `ccd/ccrc`), and a search for readers of the platform block by its banner line (4 files): 432 files merged.
+- Of those 432, 179 test files ran alone, one at a time, on a scratch clone of this tree, before the coordinator cut
+  the sweep (the slice was loaded). The rest are left to the full run on this head. Also run alone: the four banner
+  readers (`macos-platform`, `hook-helpers-generated`, `ccrc-models-advance`, `raw-spawn-census`), the verb's suite,
+  the settings census, and the suites of the three callers (`ccd-ws-archive-if-no-pane`, `ccd-child-reclaim-verb`,
+  `ccd-child-reclaim-verb-tail`, `ccd-ws-expire-ladder`). All green, except seven files that went red. Each was
+  re-run alone, and none of the seven is this change:
+  - `ccd-docs-helper-redactor`, `ccrc-doctor-fleet-box` and `ccrc-doctor-exposure`: red while the slice's memory cap
+    killed processes (two of them only while two loops ran at once); each passed alone (61, 69, and 195 with 4 skipped).
+  - `coord-db`: two timeouts in the delegation tables (20 s and 120 s), the same alone, while the slice's cap killed
+    processes 60 times in that run. It names `ccd/ccd` only as a claim path in a fixture and never reads the file.
+  - `ccrc-containment`: one case expects curl to refuse a `--url=` argument with exit 2; this box's curl (8.18)
+    accepts it and exits 7. It fails the same alone.
+  - `ccrc-install-codex` (two cases) and `ccrc-install-landing` ("a fresh box ends green"): doctor's `browser-mcp`
+    WARN for a browser MCP server running on this box (section 5's note). They fail the same alone.
+
+### 6.5 Fix round 1 (review 4332 of `a94fa6881b`)
+
+The coordinator's ruling fixes F1 in this PR and takes seven advisories as words, a header and a row. Each item, its
+row and its mutant:
+
+- **F1, a refusal's way on.** On a Mac, a job file that is a directory had come to end in "cannot be read … not
+  measured" with no "To go on" (item 4, section 6.1). `_auth_job_cmp`'s arm for a job file that is not a regular file
+  or cannot be read now sets one. For a directory or anything else that is not a regular file it is "take it away,
+  then ccrc install --role <role> writes the shipped job in its place and loads it into launchd (an update does not, on
+  a box already on its version); or set the keys by hand (the README's 'The session gate')". For a regular file it
+  cannot read (chmod 000) it is the same without "take it away, then". The install lands the job through
+  `_inst_atomic`, whose `cmp` fails on a file it cannot read and whose `mv -f` then replaces that file; over a directory
+  its rename puts its file inside the directory and reports success, so the directory is taken away first (review 4348
+  A2). The refusal stays the same refusal, rc 2 (not measured), with the same first
+  words. Rows (the Mac describe): a job file that is a directory, on and off, and the unreadable row, each asserting its
+  way on. On the previous code (`a94fa6881b`) both rows fail. Mutants: the remedy cleared (both rows red); "take it
+  away" dropped (the directory row red).
+- **A7, the restart helper's header**, now names rc 2, the restart command itself failing.
+- **A5, a row.** The fits-here helper's leftover loop gains a row for a link a run left beside `ccrc.env` that names
+  nothing, which `-e` alone does not see. It passes on the previous code too (A5 found a missing row, not a missing
+  check). Mutant: the loop reduced to `[ ! -e "$f" ] || return 1` (the row red).
+- **A1, words.** The helper's comment and section 6.1 item 3 now say the helper answers no for the four reasons it
+  names, and not yet for the host: `_box_reach` accepts `::1` (bare or bracketed) and 127.0.0.1 to 127.255.255.254
+  (review 4348 A6), `on` only none, 127.0.0.1 or
+  localhost. Closing the gap is the next auth wave's (ticket auth-verb-remedy-dead-ends).
+- **A2, words.** Sections 2.2 and 3 each say where wave 201 changed them: a block of a name no measured print held,
+  and a second block of one name, now refuse, the inherited section is read to refuse, and the default section is still
+  not read.
+- **A3, words.** Section 6.1 item 2 says "printing no value beyond a block name in that alphabet": such a name can be
+  text from inside a held value. The README makes no claim that a refusal prints no value, so it is unchanged.
+- **A4, the count.** Section 6.2's red-first figure, measured again: 27 failed, 329 passed, 15 skipped (371), as the
+  review measured it.
+- **A6, the caller.** Section 6.4 names the active check's fourth `ccd/ccd` caller, `_ws_shed_asleep_why`
+  (`ccd/lib/disk-retention.sh`, reached by `ws-shed-deps`). It sheds only on a gone pane and an `inactive` or
+  `failed` unit, so the conclusion holds.
+
+Measured on this tree, each alone through `ccrc test --local`: the verb's suite 358 passed, 15 skipped (373); the
+settings census 22; `macos-platform` 134 passed, 11 skipped; `ccrc-doctor-core-auth` 77 passed, 10 skipped; the armed
+growth check 100 passed (`ccd/ccrc` +27 net code lines against the merge base, 15306 to 15333, under the limit of 40;
+`ccd/ccd` +0); `growth-caps` 12; the docs guards `deviation-refs` 35, `anchors` 9, `citations` 4,
+`ccd-line-citations` 2 and `ci-ledger-guard` 32; and the public-repo guard `topology-clean` 62. Shellcheck finds 59
+warnings in `ccd/ccrc`, the pin, with the first push's codes. The README is unchanged in this round, so its holder was
+not asked again; `ccd/ccrc`'s earlier holder had released it, and this run claims it now.
+
+The PR's fast run on `2b69a70445` (run 46216410825) was red on its first attempt on one shard only, `server 7/12`: two
+land-probe cases of `ccrc-doctor-core-state` timed out at 20 s, in a file this PR does not change, which passed alone on
+this tree (74 passed). The coordinator re-ran the failed jobs once, and the second attempt was green throughout (review
+4348 A7).
+
+### 6.6 Fix round 2 (review 4348 of `2b69a70445`)
+
+The coordinator's ruling fixes N1 and A1 in this PR, with A2 to A7. The rule: a refusal whose way on cannot clear it
+breaks the wave's rule as much as one with no way on. The install itself does not change; its link behaviour goes to
+the next auth wave (ticket auth-verb-remedy-dead-ends).
+
+- **N1 and A1, the link shapes.** The install lands the unit or job file through `_inst_atomic`. That helper does not
+  replace a link. For a link to an equal file, its `cmp` compares through the link, finds the bytes equal and leaves the
+  link. For a link to a directory, its rename puts the file inside that directory. For a link to a fifo, the compare
+  blocks. So "the install writes the shipped file in its place" was false for every link. On both platforms the link
+  arm's way on now reads "take it away, then ccrc install …", as the directory arm already did, and the Linux arm's
+  `fix` variable is gone. Rows: on Linux, a link to an equal file, to a different file and to a directory, on and off;
+  on a Mac, the same three, on and off, each asserting the way on and that launchd was not asked for a print. A new
+  describe runs `_inst_atomic` itself in a fixture home, so the words are pinned to the mechanism. A link to an equal
+  file stays a link. A link to a directory stays a link, with the file put inside the directory. A directory gets the
+  file inside it, and the helper reports success. A file it cannot read is replaced with the shipped one. Mutants: the
+  Linux link arm without "take it away" (its three link rows red); the Mac link arm without it (its three link rows red).
+- **A2, words.** The comments on both arms, and section 6.5, now say that over a directory the rename puts its file
+  inside and reports success, so the directory is taken away first.
+- **A3, rows for three surviving mutants.** On a Mac, a job file that is a directory on a box recording `CCRC_ROLE=server`
+  asserts `--role server` and no bare-install clause; the same on a box recording no role asserts "this box records no
+  role, and a bare install takes role both"; and a job file that is a fifo asserts "take it away, then" (a fifo is not
+  a regular file and not a directory). Mutants, each now killed: `$AIR_NONE` dropped from the way on (the no-role row
+  red); `--role $AIR_ROLE` replaced by the literal `--role <role>` (the role row red); the test `[ -e ] && [ ! -f ]`
+  narrowed to `[ -d ]` (the fifo row red).
+- **A4, the hand route.** On a Mac, the arm "the job ccrc installs could not be printed here" now names a way on: this
+  verb cannot prove the job on this box without that print, so set the keys by hand (the README's 'The session gate').
+  Row (function level): `_inst_plist_server` stubbed to fail, the job compare answering 2 with that way on. Mutant: the
+  way on cleared (the row red).
+- **A5, a Linux unit file it cannot read.** Such a unit used to refuse first at the other-sources read, which names no
+  way on. It now refuses at the verb's first check, as the type arm does: the check also asks whether the unit is
+  readable, and the compare's unreadable arm names the install as the way on, without "take it away". The landing
+  helper's row above shows that the install replaces such a file. The first check's message prints "To go on" only
+  when there is a way on. Row: a unit file at mode 000, on and off. Mutants: the way on cleared (the row red); the
+  readable test dropped from the first check (the row red, because the other-sources read refuses first again).
+- **A6, words.** Section 6.5 now counts seven advisories. Wherever it is named (the helper's comment, section 6.1
+  item 3 and section 6.5), `_box_reach`'s range is stated from its code: `::1` bare or bracketed, and 127.0.0.1 to
+  127.255.255.254 as a dotted quad with no leading zero.
+- **A7, words.** Section 6.5 records CI's red first attempt and the re-run.
+
+Red first: on `2b69a70445` with this round's rows, the verb's suite reads 8 failed, 362 passed, 15 skipped (385). The
+eight are the three Linux link rows, the Linux unreadable unit, the A4 row and the three Mac link rows. The A3 rows and
+the landing helper's rows pass on that code, because they pin behaviour that already held. Every accepted box is as
+before, and only refusals' ways on, and where one refusal is reached, change.
+
+Measured on this tree, each alone through `ccrc test --local`: the verb's suite 370 passed, 15 skipped (385); the
+settings census 22; `macos-platform` 134 passed, 11 skipped; `ccrc-doctor-core-auth` 77 passed, 10 skipped; the armed
+growth check (`ccd/ccrc` +29 net code lines against the merge base, under the limit of 40; this round +2; `ccd/ccd`
++0); and the docs guards. Shellcheck finds 59 warnings in `ccd/ccrc`, the pin.
+
+The round's first push (`c247e65c9c`) went red on the fast run's `server 11/12`. The spawn census
+(`spawn-group-pin`) counted the landing helper's bash spawn as a new timed spawn outside `spawnSyncGroup`. As the
+coordinator ruled, a second commit runs it through `spawnSyncGroup` and keeps its timeout: a link to a fifo blocks the
+helper's compare, and the group lets a timeout end the whole child. The census passes alone (12), as does the verb's
+suite (370 passed, 15 skipped).

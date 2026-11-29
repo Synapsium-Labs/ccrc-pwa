@@ -8,7 +8,8 @@
 // four caps on the frame's drawn figures (X2 P5.5, the parity plan's Global Constraints): `PRINT_FIGURE_PNG_MAX_BYTES`,
 // `PRINT_FIGURE_SIDE_MAX_PX`, `PRINT_FIGURES_MAX` and `PRINT_FIGURES_TOTAL_MAX_BYTES`.
 // `READER_IMAGE_BUDGET_BYTES` equals the shared Markdown library's own image budget and section 4.3's 5 MiB; Task 10
-// may lower it by measurement. Nothing else restates these values.
+// may lower it by measurement. Nothing else restates these values. The tracker job's two clocks, `TRACKER_MATCH_BUDGET_MS`
+// and `TRACKER_ACK_DEADLINE_MS` (X2 P5.2), are declared here for the same reason.
 
 /** The most UTF-8 bytes of rendered html the reader accepts for one page (4 MiB). The render job passes it as the
  *  library's `maxHtmlBytes`; a page past it is `not-rendered` `output-over-limit`. */
@@ -51,6 +52,16 @@ export const READER_COPY_SHEET_MARKERS_MAX = 64;
  *  inside it, so a slow phone's draw is timed rather than cut off. Never the Docs reader's: `readerMountPlan` gives it to
  *  the `lab-draw` profile only. Within the library's own ceiling of 120 000 ms. */
 export const READER_LAB_DRAW_WATCHDOG_MS = 60000;
+
+/** The tracker job's budget (X2 P5.2): the most time the worker may take to match a document's item values, from the worker's
+ *  acknowledgement of the job, so a cold worker's chunk load is not charged to the match. Past it the runner terminates the
+ *  worker and the job answers `timeout`; the document stays rendered and its items stay text. */
+export const TRACKER_MATCH_BUDGET_MS = 250;
+
+/** The most time from the console's request for a tracker job to the worker's acknowledgement of it (X2 P5.2); time queued
+ *  behind another job counts. Past it the job answers `timeout` (a queued job is removed unposted, a posted one's worker is
+ *  terminated), and the document stays rendered with its items as text. */
+export const TRACKER_ACK_DEADLINE_MS = 2000;
 
 /** The most bytes one drawn figure's PNG may be, for print (1 MiB; X2 P5.5). A size is the PNG's bytes, computed from its base64
  *  text's length and padding before any decode (`docs/print/figureRun.ts`). The library's wire cap equals it (a test pins both). */

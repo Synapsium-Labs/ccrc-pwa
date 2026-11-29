@@ -221,6 +221,8 @@ const VAR_KEY_BODIES: Record<string, string> = {
   _box_path_for: 'the server\'s path overrides, one key per caller',
   cmd_expose: 'its shadow-key loop over the console\'s three keys and the three artifact keys (`for k in CCRC_ORIGIN CCRC_RP_ID CCRC_AUTH CCRC_ARTIFACT_…`)',
   cmd_auth: 'its `for k in "${AUTH_KEYS[@]}"` loops over the four keys it writes and removes (desktop polish wave 181)',
+  _auth_fits_here: 'its `for k in CCRC_RP_ID CCRC_ORIGIN CCRC_COOKIE_INSECURE` loop over the keys `ccrc auth on` writes for an address (desktop polish wave 201)',
+  _auth_job_loaded: 'its compare of what the launchd job inherits, over the verb\'s own keys (`AUTH_SOURCE_KEYS`) as the job print names them (desktop polish wave 201)',
   _ccrc_knob: 'the one reader of a setting',
 };
 
@@ -600,6 +602,7 @@ const SIBLING_ENV_ONLY: Record<string, { cls: EnvOnlyClass; why: string }> = {
   CCRC_ACT_GENERATION: { cls: 'per-run', why: 'ccrc-api reads it as the generation the door process hands one fenced call\'s child, sent beside the act key.' },
   CCRC_ACT_COUNTER: { cls: 'per-run', why: 'ccrc-api reads it as the counter the door process raises before one fenced call and hands that call\'s child.' },
   CCRC_WITNESS_KEY: { cls: 'per-run', why: 'ccrc-api reads it as the witness key (the call digest) the door process hands one fenced call\'s child, sent only as a header on curl\'s stdin config (Overlord W1 door process B1).' },
+  CCRC_OP_KEY: { cls: 'per-run', why: 'ccrc-api reads it as the operation key the door process mints for one write tool call and sends again unchanged on its one retry, sent only as a header on curl\'s stdin config for a write (Overlord W2 act rows A).' },
 };
 
 /** The graph settings ccd-graph-sweep read by its own `: "${NAME:=default}"` line between the graphify r2 wave's GR2 and

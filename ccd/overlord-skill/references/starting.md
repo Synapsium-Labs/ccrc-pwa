@@ -87,6 +87,7 @@ connected, so do not retry: leave the candidate for the operator and tell them i
 | `stale-designation` | A newer designation exists. Stop acting. |
 | `launch-profile-unmet` | This session does not run the `overlord` profile. Stop, and tell the operator. |
 | `stale-generation` | A newer generation exists. Stop acting. |
+| `op-key-reused` | The call's operation key already names another act, made by another door, on another target or with another body. Nothing was applied. Do not resend it under that key: make the act again as a new call, which carries a fresh key; that is the only remedy. |
 | `card-unread` | Read your card first (step 2). |
 | `renewing` | The generation is still starting: go back to step 3. |
 | `rung-below` | Do the act's lower form, or bring it to the operator. |
@@ -97,4 +98,4 @@ connected, so do not retry: leave the candidate for the operator and tell them i
 | `class-unstated` | State the classes you see, then answer again (clause 17). |
 | `identity-too-weak` | Bring the act to the operator. |
 | `server-not-isolated` | The server shares a user with fleet sessions. Bring the act to the operator. |
-| `unwitnessed` | The hook saw no matching call. Retry on the next turn. |
+| `unwitnessed` | The hook saw no matching call. Retry on the next turn. When the detail ends `retried`, the hook did see this call: its first send may have been applied and its answer lost. Read what the act would have changed before you act again, and never redo the act blind. |

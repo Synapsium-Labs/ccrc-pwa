@@ -19,8 +19,9 @@ import {
 import { NEVER_STARTED_DETAIL } from '../../../shared/programmes.js';
 import { percentile } from '../perf/stats.js';
 import {
-  doneCycles, earliestDispatch, isOpenRun, rebuiltWave, runSpendVerdict, waveSpend, wavesOf, type Wave,
+  doneCycles, earliestDispatch, isOpenRun, rebuiltWave, waveSpend, wavesOf, type Wave,
 } from './programmeMeasures.js';
+import { spendOfRuns } from './spend.js';
 import { EDGE_CLEARING_SHIPPED, type ProgrammeEdge, type RunSpendRow, type SealedForecast } from '../../../shared/programmeFacts.js';
 import type { PortfolioW2Facts } from '../../../shared/portfolio.js';
 import { forecastCalibration, type ScoredSeal } from './forecast.js';
@@ -196,38 +197,12 @@ function forecastEntry(seal: SealedForecast | undefined): PortfolioEntry['foreca
   return { kind: 'forecast', medianAt: f.medianAt, p85At: f.p85At, n: f.n, source: f.source, sealedAt: seal.sealedAt, outcome: seal.outcome };
 }
 
-const SPEND_KINDS: readonly string[] = ['work', 'review'];
-
-/** The index's question 22 over one programme (question 10, ruled): measured `run_spend` rows, plus each open run's live
- *  reading judged as the spend arm judges a closed run, by `runSpendVerdict` as of now (fix round 1, F1: the window, the
- *  session's turns, a later dispatch, the dispatch conversation and the `/clear`), once per session. A run never dispatched
- *  has spent nothing and is skipped. A closed run with no measured row, a dispatched open run with no session, and an open
- *  run whose reading is not `measured` count in `runsUnmeasured`, never as 0. `total` is null when nothing was measured
- *  (F4), never 0. */
+/** The index's question 22 over one programme (question 10, ruled): the one summation, `spend.ts#spendOfRuns` (moved there
+ *  unchanged by home requests A, slug `request-spend-reads-run-spend`), and the per-wave median over the same rows. */
 function spendEntry(runs: readonly PortfolioRun[], waves: readonly Wave[], w2: PortfolioW2Facts, now: number): NonNullable<PortfolioEntry['spend']> {
+  const { total, byClass, runsUnmeasured } = spendOfRuns(runs, w2.spend, w2.live, now);
   const ids = new Set(runs.map((r) => r.id));
   const rows = new Map<number, RunSpendRow>(w2.spend.filter((r) => ids.has(r.runId)).map((r) => [r.runId, r] as const));
-  const byClass: Record<string, number> = {};
-  let total: number | null = null, runsUnmeasured = 0;
-  const add = (cls: string | null, cost: number): void => { total = (total ?? 0) + cost; const k = cls ?? 'unknown'; byClass[k] = (byClass[k] ?? 0) + cost; };
-  for (const r of runs) {
-    if (!SPEND_KINDS.includes(r.kind) || isOpenRun(r)) continue;
-    const row = rows.get(r.id);
-    if (row !== undefined && row.state === 'measured' && row.cost !== null) add(row.class, row.cost); else runsUnmeasured += 1;
-  }
-  const counted = new Set<string>();
-  const live = new Map(w2.live.map((l) => [l.runId, l] as const));
-  for (const r of runs) {
-    if (!SPEND_KINDS.includes(r.kind) || !isOpenRun(r) || r.dispatchedAt === null) continue;
-    const l = live.get(r.id);
-    const reading = l?.reading.kind === 'reading' ? l.reading : null;
-    const v = l === undefined ? null : runSpendVerdict({ sessionId: l.sessionId, dispatchedAt: r.dispatchedAt, closedAt: now,
-      redispatched: l.redispatched, resumed: l.resumed, clearedAt: l.clearedAt, conversation: l.conversation }, reading);
-    if (l === undefined || v === null || v.state !== 'measured' || v.cost === null) { runsUnmeasured += 1; continue; }
-    if (counted.has(l.sessionId)) continue;
-    counted.add(l.sessionId);
-    add(v.class, v.cost);
-  }
   const perWave = waveSpend(waves, runs, rows, now - WINDOW_MS, now);
   return { total, byClass, perWaveMedian: perWave.medianPerWave, wavesMeasured: perWave.measured, wavesUnmeasured: perWave.unmeasured,
     runsUnmeasured, attributed: true, coordinatorExcluded: true, classAtClose: true };

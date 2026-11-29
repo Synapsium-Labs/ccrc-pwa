@@ -14,6 +14,10 @@ import { bootSpendCases, citedMessagesForBootCases, type BootSpendModule, type C
 import {
   codeShortlistCases, touchedAnswerCases, touchedReadCases, touchedRequestCases, type ShortlistModule,
 } from '../shortlistCases.js';
+import { attestedQuoteCases, type AttestedQuoteModule } from '../attestedQuoteCases.js';
+import { quoteNamesCases, type QuoteNamesModule } from '../quoteNamesCases.js';
+import { citedReadCases, mailFetchVerdictCases, type CitedReadModule, type MailFetchVerdictModule } from '../mailFetchCases.js';
+import { QUOTE_READS_MUTANT_SETS } from './quoteReadsSets.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const MODULE = path.join(ROOT, 'server/src/coord/overlordRequests.ts');
@@ -222,6 +226,36 @@ const SPEND_SET: MutantSet<BootSpendModule> = { modulePath: MESSAGES_MODULE, sui
   { id: 'S9 the floor is not read', old: `  ${FLOOR}\n`, new: '' },
 ] };
 
+// The attested quote's decider (request ids B, Task B2, Table 5), in the private store's context; its cases are the oracle's,
+// written from Table 5 without the decider (`attestedQuoteCases.ts`). Q1 and Q2 are the plan's two mutants.
+const QUOTE_MODULE = path.join(ROOT, 'server/src/operatorModel/attestedQuote.ts');
+const QUOTE_KEY = 'server/src/operatorModel/attestedQuote.ts';
+const HASH_GUARD = '      if (r.sha256 !== c.storedSha) return { messageId, noLongerOnRecord: true };\n';
+const QUOTE_UNMEASURED = "case 'unmeasured': return { messageId, unmeasured: true };";
+const UNKNOWN = 'default: return { messageId, unmeasured: true };';
+const QUOTE_SET: MutantSet<AttestedQuoteModule> = { modulePath: QUOTE_MODULE, suite: attestedQuoteCases, mutants: [
+  { id: 'Q1 a hash mismatch passes', old: 'if (r.sha256 !== c.storedSha)', new: 'if (r.sha256 === c.storedSha)' },
+  { id: 'Q2 unmeasured is withdrawn', old: QUOTE_UNMEASURED, new: "case 'unmeasured': return { messageId, withdrawn: true };" },
+  { id: 'Q3 unmeasured is no longer on record', old: QUOTE_UNMEASURED, new: "case 'unmeasured': return { messageId, noLongerOnRecord: true };" },
+  { id: 'Q4 the hash is not read', old: HASH_GUARD, new: '' },
+  { id: 'Q5 gone is no longer on record', old: "case 'gone': return { messageId, withdrawn: true };",
+    new: "case 'gone': return { messageId, noLongerOnRecord: true };" },
+  { id: 'Q6 absent is withdrawn', old: "case 'absent': return { messageId, noLongerOnRecord: true };",
+    new: "case 'absent': return { messageId, withdrawn: true };" },
+  { id: 'Q7 an unknown read is withdrawn', old: UNKNOWN, new: 'default: return { messageId, withdrawn: true };' },
+  { id: 'Q8 the input order is kept', old: '[...cites].sort((a, b) => a.messageId - b.messageId).map(lineOf)', new: 'cites.map(lineOf)' },
+  { id: 'Q9 the newest first', old: 'a.messageId - b.messageId', new: 'b.messageId - a.messageId' },
+  { id: 'Q10 the request id is lost', old: 'return { requestId, lines };', new: 'return { requestId: 0, lines };' },
+  { id: 'Q11 an attested line loses its time', old: 'return { messageId, at: r.at, text: r.text };',
+    new: 'return { messageId, at: 0, text: r.text };' },
+  { id: 'Q12 the input is sorted in place', old: '[...cites].sort(', new: '(cites as CitedRead[]).sort(' },
+  { id: 'Q13 the compare ignores case', old: 'if (r.sha256 !== c.storedSha)', new: 'if (r.sha256.toLowerCase() !== c.storedSha.toLowerCase())' },
+  { id: 'Q14 a prefix of the stored hash passes', old: 'if (r.sha256 !== c.storedSha)', new: 'if (!c.storedSha.startsWith(r.sha256))' },
+  { id: 'Q15 a changed text keeps its words', old: HASH_GUARD,
+    new: '      if (r.sha256 !== c.storedSha) return { messageId, at: r.at, text: r.text };\n' },
+  { id: 'Q16 an unknown read is attested', old: UNKNOWN, new: "default: return { messageId, at: 0, text: '' };" },
+] };
+
 // The code shortlist (Tasks B1 and B2, §7): its four deciders, in `requestShortlist.ts`, with the cases of `shortlistCases.ts`.
 const SHORTLIST_MODULE = path.join(ROOT, 'server/src/coord/requestShortlist.ts');
 const SHORTLIST_KEY = 'server/src/coord/requestShortlist.ts';
@@ -305,6 +339,43 @@ const READ_SET = shortSet(touchedReadCases, [
   { id: 'R3 a partial read is measured', old: "answer.partial.length === 0 ? { kind: 'measured', hits }", new: "true ? { kind: 'measured', hits }" },
 ]);
 
+// The request ids B fetch's three deciders (Task B3): the fetch-time name check, the recipient rule and the store read's mapping.
+// Their cases are `quoteNamesCases.ts` and `mailFetchCases.ts`. QN1 to QN3 are the coordinator's three for the name check.
+const NAMES_MODULE = path.join(ROOT, 'server/src/operatorModel/quoteNames.ts');
+const NAMES_KEY = 'server/src/operatorModel/quoteNames.ts';
+const NAMES_VERDICT = 'return hits.some((h) => !own.has(h)) ? withheld(l.messageId) : l;';
+const NAMES_UNREADABLE = 'quote.lines.map((l) => (isAttested(l) ? withheld(l.messageId) : l))';
+const NAMES_SET: MutantSet<QuoteNamesModule> = { modulePath: NAMES_MODULE, suite: quoteNamesCases, mutants: [
+  { id: 'QN1 the own names are not subtracted', old: NAMES_VERDICT, new: 'return hits.length > 0 ? withheld(l.messageId) : l;' },
+  { id: 'QN2 an unreadable list renders', old: NAMES_UNREADABLE, new: 'quote.lines' },
+  { id: 'QN3 a hit is rendered', old: NAMES_VERDICT, new: 'return hits.some((h) => !own.has(h)) ? l : l;' },
+  { id: 'QN4 a list never uploaded withholds', old: "  if (list.state === 'none') return { requestId: quote.requestId, lines: quote.lines };\n", new: '' },
+  { id: 'QN5 a list the matcher refuses renders', old: 'catch { return withheld(l.messageId); }', new: 'catch { return l; }' },
+  { id: 'QN6 the own names hashed under the salt', old: 'entriesOf(name, mode, key)', new: 'entriesOf(name, mode)' },
+  { id: 'QN7 an unreadable list withholds every line', old: NAMES_UNREADABLE, new: 'quote.lines.map((l) => withheld(l.messageId))' },
+] };
+const FETCH_MODULE = path.join(ROOT, 'server/src/coord/requestMail.ts');
+const FETCH_KEY = 'server/src/coord/requestMail.ts';
+const FETCH_SET: MutantSet<MailFetchVerdictModule> = { modulePath: FETCH_MODULE, suite: mailFetchVerdictCases, mutants: [
+  { id: 'MF1 the recipient is not compared', old: "  if (c.pair.fromId !== mail.toId) return { refuse: 'unknown-recipient' };\n", new: '' },
+  { id: 'MF2 the console widens ordinary mail', old: "return c.token ? { serve: 'as-before' }", new: "return c.token || c.console ? { serve: 'as-before' }" },
+  { id: 'MF3 no console arm', old: "  if (c.console) return { serve: 'quoted', via: 'console' };\n", new: '' },
+  { id: 'MF4 no pair needed', old: "  if (c.pair === 'absent') return { refuse: 'bad-kind' };\n", new: '' },
+  { id: 'MF5 no token needed', old: "  if (!c.token) return { refuse: 'unauthenticated' };\n", new: '' },
+  { id: 'MF6 every mail is under the rule', old: '(mailFromId: string): boolean => mailFromId === OVERLORD_IDENTITY;',
+    new: "(mailFromId: string): boolean => mailFromId !== '';" },
+] };
+const CITED_MODULE = path.join(ROOT, 'server/src/coord/mailFetch.ts');
+const CITED_KEY = 'server/src/coord/mailFetch.ts';
+const CITED_SET: MutantSet<CitedReadModule> = { modulePath: CITED_MODULE, suite: citedReadCases, mutants: [
+  { id: 'CR1 off the record is absent', old: "return { messageId, storedSha, read: { kind: 'off-record' } };",
+    new: "return { messageId, storedSha, read: { kind: 'absent' } };" },
+  { id: 'CR2 unmeasured is absent', old: "if (r.kind === 'unmeasured') return { messageId, storedSha, read: { kind: 'unmeasured' } };",
+    new: "if (r.kind === 'unmeasured') return { messageId, storedSha, read: { kind: 'absent' } };" },
+  { id: 'CR3 the stored hash stands for the rehash', old: 'sha256: v.rehash', new: 'sha256: storedSha' },
+  { id: 'CR4 off the record read as on it', old: "if (v.kind === 'on-record')", new: "if (v.kind !== 'absent')" },
+] };
+
 /** One entry per decider, keyed `<path>#<function>`; `mutation-floors.test.ts` spreads it into `MUTANT_SETS`. */
 export const REQUEST_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${KEY}#nextRequestState`]: NEXT_SET as MutantSet<never>,
@@ -321,4 +392,9 @@ export const REQUEST_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${SHORTLIST_KEY}#touchedRequestOf`]: REQUEST_SET as MutantSet<never>,
   [`${SHORTLIST_KEY}#touchedAnswerOf`]: ANSWER_SET as MutantSet<never>,
   [`${SHORTLIST_KEY}#touchedReadOf`]: READ_SET as MutantSet<never>,
+  [`${QUOTE_KEY}#attestedQuoteOf`]: QUOTE_SET as MutantSet<never>,
+  [`${NAMES_KEY}#quoteNamesOf`]: NAMES_SET as MutantSet<never>,
+  [`${FETCH_KEY}#mailFetchVerdict`]: FETCH_SET as MutantSet<never>,
+  [`${CITED_KEY}#citedReadOf`]: CITED_SET as MutantSet<never>,
+  ...QUOTE_READS_MUTANT_SETS,   // the quote's builders, beside CR1-CR4 (request ids B, review 4319 F3)
 };

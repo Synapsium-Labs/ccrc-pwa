@@ -646,6 +646,37 @@ export class OperatorModelStore {
     }
   }
 
+  /** The mail fetch's quote read (W2 request ids B, Task B3; the coordinator's ruling for stage 2): one cited message's text, the
+   *  rehash of that text (`sha256Of`, the store's own, never the stored column taken on trust) and its time, or `off-record` with
+   *  no text at all for a message sent off the record, or `absent`. Only a row whose `offRecord` reads exactly 0 is on the record:
+   *  any other value, a later build's included, is off the record (fail closed). Every call leaves exactly one read-ledger line
+   *  under the door `mail-quote`, in the read's own transaction: the console's as the console's lines are, and a mail recipient's
+   *  with its generation and turn `unmeasured` (neither is read, and the ledger's checks keep `not-a-session` and a null turn for
+   *  the console), so it never proves a generation (`lastServedReadAt` reads `generation = ?`) and never opens the Overlord's book
+   *  (`readsBetween` names its callers). A line that cannot be written makes the read `unmeasured`, never served. */
+  quotedMessage(id: number, reader: { readonly at: number; readonly caller: 'operator' | 'recipient' }):
+    StoreRead<'absent' | { readonly kind: 'off-record' } | { readonly kind: 'on-record'; readonly text: string; readonly rehash: string; readonly at: number }> {
+    if (!this.db.isOpen) return { kind: 'unmeasured', why: 'the private store is not open' };
+    try {
+      return tx(this.db, () => {
+        const r = this.db.prepare('SELECT at, text, offRecord FROM operator_messages WHERE id = ?').get(id) as
+          { at: number; text: string; offRecord: unknown } | undefined;
+        const value = r === undefined ? 'absent' as const : r.offRecord !== 0 ? { kind: 'off-record' as const }
+          : { kind: 'on-record' as const, text: r.text, rehash: sha256Of(r.text), at: r.at };
+        // An off-the-record row served no text, so its line says so rather than counting as a served read.
+        const outcome = value === 'absent' ? 'absent' : value.kind === 'off-record' ? 'off-record' : READ_SERVED_OUTCOME;
+        const wrote = this.recordRead({ at: reader.at, caller: reader.caller, door: 'mail-quote', scope: `message:${id}`,
+          count: value === 'absent' || value.kind === 'off-record' ? 0 : 1, outcome, generation: null,
+          ...(reader.caller === 'operator' ? { generationRead: 'not-a-session', turnState: null } as const
+            : { generationRead: 'unmeasured', turnState: 'unmeasured' } as const) });
+        if (!wrote.ok) throw new StoreStop({ error: wrote.error, detail: wrote.detail });
+        return { kind: 'measured', value } as const;
+      });
+    } catch (err) {
+      return { kind: 'unmeasured', why: err instanceof StoreStop ? `the read ledger refused its line: ${err.answer.detail}` : message(err) };
+    }
+  }
+
   /** The rows among `ids` whose state is not `spent`: the boot pass's spend arm, for the root-cited ids (W2 request record A). */
   unspentAmong(ids: readonly number[]): StoreRead<readonly { readonly id: number; readonly state: MessageState | 'unknown' }[]> {
     return this.read(() => (this.db.prepare("SELECT id, state FROM operator_messages WHERE id IN (SELECT value FROM json_each(?)) "

@@ -615,7 +615,11 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   `POST /api/coord/programmes/:slug/calls` (D-8126; its handler is in `server/src/coord/coordCallsRoute.ts`, a lane source of its own
   for the census, attribution- then ownership-checked the same way, and in the EXEMPT table) and the remaining-work door
   `POST /api/coord/programmes/:slug/remaining` (Overlord W2; its handler is in `server/src/coord/programmeRemainingRoute.ts`,
-  a lane source of its own, checked the same way and in the EXEMPT table) and the programme lifecycle's end proposal
+  a lane source of its own, checked the same way and in the EXEMPT table) and the coordinator's request doors
+  `POST /api/requests/:id/ack`, `POST /api/requests/:id/decline`, `POST /api/requests/:id/blocked` and
+  `POST /api/requests/:id/failed` (Overlord W2; their handlers are in `server/src/coord/requestRoutes.ts`, a lane source of
+  its own for the census, attribution- then ownership-checked by the request's owning programme, and in the EXEMPT table)
+  and the programme lifecycle's end proposal
   `POST /api/programmes/:slug/end-proposal` (W2, D-8987: the bound coordinator proposes its programme's end with evidence;
   registered in `server/src/coord/ledgersRoutes.ts`, attribution- then ownership-checked by the binding, and in the EXEMPT
   table) all call
@@ -821,6 +825,9 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   brief exactly as the worker's does. A skill reaches a home through `ccrc update`'s install spine (`_inst_skills`,
   every rostered home) — never assume a server-only deploy carried it; doctor's `skills` check measures every home
   against the shipped tree, and `ccrc doctor --fix` cures it from the same tree.
+- **So does the Overlord** (`ccd/overlord-skill/SKILL.md`, `ccrc-overlord`, twenty-two clauses pinned by
+  `server/test/overlord-skill.test.ts`). It goes in no home: it is staged at `~/.cc-sessions/overlord-skill`, only the
+  `overlord` launch profile loads it, and it acts only while the server advertises `overlord-v1`.
 
 ## Open on `main` — do NOT assume these are fixed
 `MailDeliveryState` terminality: since **D-5997** (#532) `server/src/coord/store.ts` writes `mail_deliveries` in ONE

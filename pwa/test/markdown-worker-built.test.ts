@@ -264,6 +264,63 @@ describe('the built render job is its own lazily loaded worker chunk (W8a Task 4
   }, 90_000);
 });
 
+// X2 P5.2 (spec 2026-11-18 section 4.5 "Tracker links"): the tracker job rides the render job's lazy chunk, so a
+// `tracker-links` message to the worker entry loads that chunk, is acknowledged first and then answered with links, in a
+// plain node child with no DOM. The job is statically imported by the render job, so no emitted file is named after
+// it, and the rule core (named by one of its sentinels) is in the render chunk and in no other emitted file.
+const TRACKER_LOADER = `
+import { pathToFileURL } from 'node:url';
+const [chunk, payload] = process.argv.slice(1);
+const replies = [];
+globalThis.self = { postMessage: (r) => replies.push(r) };
+const report = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+try {
+  await import(pathToFileURL(chunk).href);
+} catch (e) {
+  report({ load: 'threw', name: e?.name, message: String(e?.message).slice(0, 200), document: typeof document });
+  process.exit(0);
+}
+if (typeof self.onmessage !== 'function') { report({ load: 'no-onmessage' }); process.exit(0); }
+self.onmessage({ data: JSON.parse(payload) });
+// The answer comes after the chunk's dynamic import: wait for the acknowledgement and the answer, not for a fixed time.
+const deadline = Date.now() + 30000;
+while (replies.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+report({ load: 'ok', document: typeof document, window: typeof window, replies });
+`;
+
+describe('the built worker answers a tracker-links message through the render chunk (X2 P5.2)', () => {
+  const assets = (): string => path.join(out, 'assets');
+  const RULE_MARKER = 'ZqXsentinelA7';
+  const message = {
+    id: 11, kind: 'tracker-links', project: 'project-a', values: ['ABC-12', 'zzz'],
+    rules: [{ name: 'Tracker', pattern: '[A-Z]+-[0-9]+', template: 'https://tracker.example/browse/{0}' }],
+  };
+
+  it('loads the render chunk, acknowledges first, then answers links for the matching value, with no DOM', () => {
+    const entry = readdirSync(assets()).find((n) => /^markdownWorker-[\w-]+\.js$/.test(n));
+    expect(entry).toBeDefined();
+    const stdout = execFileSync(
+      process.execPath,
+      ['--input-type=module', '-e', TRACKER_LOADER, path.join(assets(), entry!), JSON.stringify(message)],
+      { encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '' }, timeout: 60_000 },
+    );
+    const result = JSON.parse(stdout.trim().split('\n').at(-1)!) as { load: string; document?: string; window?: string; replies?: unknown[] };
+    expect(result).toMatchObject({ load: 'ok', document: 'undefined', window: 'undefined' });
+    expect(result.replies).toEqual([
+      { id: 11, ack: true },
+      { id: 11, outcome: { kind: 'links', links: [{ value: 'ABC-12', href: 'https://tracker.example/browse/ABC-12' }] } },
+    ]);
+  }, 90_000);
+
+  it('no emitted chunk is named after the tracker job, and the rule core is in the render chunk alone', () => {
+    const files = readdirSync(assets()).filter((n) => n.endsWith('.js'));
+    expect(files.filter((n) => /trackerLinkJob/i.test(n))).toEqual([]);
+    const holders = files.filter((n) => readFileSync(path.join(assets(), n), 'utf8').includes(RULE_MARKER));
+    expect(holders).toHaveLength(1);
+    expect(holders[0]).toMatch(/^readerRenderJob-[\w-]+\.js$/);
+  });
+});
+
 // Docs W5h-a Task 8 (base spec 2026-10-01 section 7.10's M7.11 and section 4.10's M4.H4, built half; the W5h-a
 // plan's refinement (f)). The production build emits the highlight worker as its own chunk; a plain node child with no
 // DOM loads it, sees `{ready: true}`, and gets spans for a typescript job; the built `sw.js` precaches it beside the

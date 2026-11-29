@@ -78,7 +78,7 @@ export const DECISION_CASE_SIZE_SET = set([
 const STATE_READS_TS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/operatorModel/decisionStateReads.ts');
 const stateReadsSuite = (m: StateReadsModule): Record<string, SuiteCase> =>
   Object.fromEntries(STATE_READS_CASES.map((c) => [c.name, () => c.run(m)]));
-const MSG_OK = "    return r.value.offRecord ? 'off-record' : { text: r.value.text };";
+const MSG_OK = "    return r.value.offRecord !== false ? 'off-record' : { text: r.value.text };";
 const MAIL_OK = "    return m === null ? 'absent' : { text: m.body };";
 const CAUGHT = "\n  } catch {\n    return 'unmeasured';";
 export const DECISION_STATE_READS_SET: MutantSet<StateReadsModule> = { modulePath: STATE_READS_TS, suite: stateReadsSuite, mutants: [
@@ -95,6 +95,8 @@ export const DECISION_STATE_READS_SET: MutantSet<StateReadsModule> = { modulePat
   { id: 'SR-11 off the record yields to an earlier unread', old: "          if (t === 'off-record') miss = 'off-record';", new: "          if (t === 'off-record') miss ??= 'off-record';" },
   { id: 'SR-12 off the record returns before an absent', old: "          if (t === 'off-record') miss = 'off-record';", new: "          if (t === 'off-record') return 'off-record';" },
   { id: 'SR-13 an absent ref read as unread', old: "          if (t === 'absent') return 'unresolvable';", new: "          if (t === 'absent') miss ??= 'unmeasured';" },
+  { id: 'SR-14 the off-the-record fact read as truthy (fails open)', old: MSG_OK, new: "    return r.value.offRecord ? 'off-record' : { text: r.value.text };" },
+  { id: 'SR-15 only a true fact is off the record', old: MSG_OK, new: "    return r.value.offRecord === true ? 'off-record' : { text: r.value.text };" },
 ] };
 
 export const DECISION_SERVE_CAP_SET = set([

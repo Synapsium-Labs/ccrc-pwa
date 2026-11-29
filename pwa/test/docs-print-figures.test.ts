@@ -256,14 +256,25 @@ describe('print figures: what Print waits for, and which figures print as pictur
   });
 
   it('print figures: Print waits for the run its press asked, never a settled left from an earlier run', () => {
-    expect(figuresSettled(figuresOf({ run: 1, settled: true }), null)).toBe(true);
-    expect(figuresSettled(figuresOf({ run: 1, settled: true }), 2)).toBe(false);
-    expect(figuresSettled(figuresOf({ run: 2, settled: false }), 2)).toBe(false);
-    expect(figuresSettled(figuresOf({ run: 2, settled: true }), 2)).toBe(true);
+    const ask = (): number | null => null;
+    expect(figuresSettled(figuresOf({ ask, run: 1, settled: true }), null)).toBe(true);
+    expect(figuresSettled(figuresOf({ ask, run: 1, settled: true }), { ask, run: 2 })).toBe(false);
+    expect(figuresSettled(figuresOf({ ask, run: 2, settled: false }), { ask, run: 2 })).toBe(false);
+    expect(figuresSettled(figuresOf({ ask, run: 2, settled: true }), { ask, run: 2 })).toBe(true);
     // A source with no frame's figures has nothing to wait for.
-    expect(figuresSettled({ kind: 'markdown', text: 'x', ready: true }, 3)).toBe(true);
-    expect(figuresSettled({ kind: 'text', parts: ['x'], name: 'a.txt', at: 0 }, 3)).toBe(true);
-    expect(figuresSettled(null, 3)).toBe(true);
+    expect(figuresSettled({ kind: 'markdown', text: 'x', ready: true }, { ask, run: 3 })).toBe(true);
+    expect(figuresSettled({ kind: 'text', parts: ['x'], name: 'a.txt', at: 0 }, { ask, run: 3 })).toBe(true);
+    expect(figuresSettled(null, { ask, run: 3 })).toBe(true);
+  });
+
+  it('print figures: figures under another ask are not the ones the press asked of, whatever their run number (review 4335 F2)', () => {
+    const ask = (): number | null => null;
+    const another = (): number | null => null;
+    // A new text, or another body: its own figures, at the very run number asked and not settled, or settled; neither is waited for.
+    expect(figuresSettled(figuresOf({ ask: another, run: 2, settled: false }), { ask, run: 2 })).toBe(true);
+    expect(figuresSettled(figuresOf({ ask: another, run: 0, settled: true }), { ask, run: 2 })).toBe(true);
+    // The same figures behind the ask (the body has not published it yet) are still the ones asked of: wait.
+    expect(figuresSettled(figuresOf({ ask, run: 1, settled: true }), { ask, run: 2 })).toBe(false);
   });
 
   it('print figures: a picture prints only in its own figure\'s place: one part, the run\'s count the tree\'s, a blob: address', () => {
@@ -348,13 +359,19 @@ describe('print figures: the reader body\'s figures hook (usePrintFigures, L4)',
   it('print figures: a new text drops and revokes every picture, and so does the body going', async () => {
     stubDecodeEncode();
     const h = renderHook(({ text }) => usePrintFigures(() => true, text), { initialProps: { text: 'a' } });
+    const askAtFirst = h.result.current.state.ask;
     act(() => { h.result.current.state.ask(); });
     act(() => { h.result.current.onPrintFigure({ i: 0, n: 2, png: png(1) }); h.result.current.onPrintFigure({ i: 1, n: 2, png: png(2) }); });
     await settle();
     await settle();
     expect(h.result.current.state.pictures.size).toBe(2);
     const shown = urlsMade();
+    // One `ask` for the text's whole life: an ask and its figures keep it; a new text answers another, so Print can tell its press's
+    // run belonged to the old one (review 4335 F2).
+    const askOfA = h.result.current.state.ask;
+    expect(askOfA).toBe(askAtFirst);
     h.rerender({ text: 'b' });
+    expect(h.result.current.state.ask).not.toBe(askOfA);
     expect(h.result.current.state.pictures.size).toBe(0);
     expect(h.result.current.state.n).toBeNull();
     expect(revoked().sort()).toEqual([...shown].sort());
@@ -377,6 +394,48 @@ describe('print figures: the reader body\'s figures hook (usePrintFigures, L4)',
     act(() => { h.result.current.onPrintFigure({ i: 0, n: 65, png: png(1) }); });
     await settle();
     expect(s.decode).not.toHaveBeenCalled();
+  });
+
+  it('print figures: a check that throws, or a picture whose address cannot be made, is a refusal, and the figures after it still settle', async () => {
+    // Faults injected here (review 4335 F3), none of them a frame's: a bitmap that cannot be let go makes the check itself throw, and
+    // an address the browser will not make throws where the picture is kept. Neither may escape or stop the checks after it.
+    const escaped: unknown[] = [];
+    const onEscape = (e: unknown): void => { escaped.push(e); };
+    process.on('unhandledRejection', onEscape);
+    try {
+      const s = stubDecodeEncode();
+      const ok = async () => ({ width: 10, height: 10, close: vi.fn() });
+      const stuck = vi.fn();
+      stuck.mockImplementation(() => { throw new Error('release failed'); });
+      const made = (): string[] => vi.mocked(URL.createObjectURL).mock.results.filter((x) => x.type === 'return').map((x) => x.value as string);
+      const h = renderHook(() => usePrintFigures(() => true, 'a'));
+      // Run 1: figure 0's check throws, figure 1's address cannot be made, figure 2 passes.
+      s.decode.mockImplementationOnce(async () => ({ width: 10, height: 10, close: stuck }));
+      vi.mocked(URL.createObjectURL).mockImplementationOnce(() => { throw new Error('no address'); });
+      act(() => { h.result.current.state.ask(); });
+      act(() => { for (let i = 0; i < 3; i += 1) h.result.current.onPrintFigure({ i, n: 3, png: png(i) }); });
+      for (let k = 0; k < 4; k += 1) await settle();
+      expect(s.decode).toHaveBeenCalledTimes(3);
+      expect(stuck).toHaveBeenCalledTimes(1);
+      expect(h.result.current.state).toMatchObject({ run: 1, n: 3, settled: true });
+      expect([...h.result.current.state.pictures.keys()]).toEqual([2]);
+      const kept = h.result.current.state.pictures.get(2);
+      // Run 2: figure 2's next copy throws in its check. Like a refused copy, it leaves the picture its earlier copy made; the others pass.
+      s.decode.mockImplementationOnce(ok).mockImplementationOnce(ok).mockImplementationOnce(async () => ({ width: 10, height: 10, close: stuck }));
+      act(() => { h.result.current.state.ask(); });
+      act(() => { for (let i = 0; i < 3; i += 1) h.result.current.onPrintFigure({ i, n: 3, png: png(10 + i) }); });
+      for (let k = 0; k < 4; k += 1) await settle();
+      expect(s.decode).toHaveBeenCalledTimes(6);
+      expect(h.result.current.state).toMatchObject({ run: 2, n: 3, settled: true });
+      expect(h.result.current.state.pictures.get(2)).toBe(kept);
+      expect(h.result.current.state.pictures.size).toBe(3);
+      // Every address made is let go when the body goes, and nothing escaped.
+      h.unmount();
+      expect(revoked().sort()).toEqual(made().sort());
+      expect(escaped).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onEscape);
+    }
   });
 });
 
