@@ -20,6 +20,7 @@ import {
   openProgrammes, openRequest, rowOf, movesOfRequest, SECRET, seedBlocked, seedInProgress, seedRouted, sequenceLinesOf, snapshot,
   useRigs, type Door, type Rig,
 } from './requestDoorHarness.js';
+import { REQUEST_BOUNDS } from '../../shared/overlordRequests.js';
 
 useRigs();
 
@@ -344,6 +345,21 @@ describe('failed', () => {
     expect(res.statusCode).toBe(status);
     expect(answerOf(res)).toMatchObject({ ok: false, error, detail: 'note' });
     expect(snapshot(rig, id)).toEqual(before);
+  });
+
+  it('takes a note of exactly the store\'s close-note bound, and answers one character more too-large, never 500 (review 4327 A1)', async () => {
+    const rig = await rigged();
+    const over = seedInProgress(rig);
+    const before = snapshot(rig, over);
+    const longer = await call(rig, 'failed', over, { note: 'n'.repeat(REQUEST_BOUNDS.closeNoteChars + 1) });
+    expect(longer.statusCode).toBe(413);
+    expect(answerOf(longer)).toMatchObject({ ok: false, error: 'too-large', detail: 'note' });
+    expect(snapshot(rig, over)).toEqual(before);
+    const id = seedInProgress(rig);
+    const note = 'n'.repeat(REQUEST_BOUNDS.closeNoteChars);
+    const res = await call(rig, 'failed', id, { note });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(rowOf(rig, id)).toMatchObject({ state: 'failed', closeNote: note });
   });
 
   it('answers a failure of a routed request bad-transition not-from, writing nothing', async () => {

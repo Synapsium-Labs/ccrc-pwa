@@ -254,6 +254,26 @@ describe('ack: counter (RD6, RD7)', () => {
     expect(rowOf(rig, id).state).toBe('needs-you');
   });
 
+  it('answers a new owner the whole row as built: the earlier owner\'s counter entries stay, and only its own are counted (review 4327 N1)', async () => {
+    const rig = await rigged();
+    const id = seedRouted(rig);
+    expect((await call(rig, 'ack', id, COUNTER(rowOf(rig, id).revision))).statusCode).toBe(200);
+    const decline = await call(rig, 'decline', id, { revision: rowOf(rig, id).revision, reason: 'impossible', note: 'Not ours' });
+    expect(decline.statusCode, decline.body).toBe(200);
+    moveRequest(rig, id, 'route-elsewhere', { set: { owner: 'prog-b' } });
+    const first = await call(rig, 'ack', id, COUNTER(rowOf(rig, id).revision), { as: 'lane-b' });
+    expect(first.statusCode, first.body).toBe(200);
+    const a = answerOf(first);
+    // The plan's answer is the row and its moves: the whole row, as stored.
+    expect(a.request).toEqual(rowOf(rig, id));
+    // The earlier owner's entry stays in the row the new owner is answered, beside its own.
+    const entries = JSON.parse((a.request as { counters: string }).counters) as { owner: string }[];
+    expect(entries.map((e) => e.owner)).toEqual(['prog-a', 'prog-b']);
+    // Only the current owner's entries are counted: one, so this counter stays routed.
+    expect(a.moves!.map((m) => m.move)).toEqual(['counter']);
+    expect((a.request as { state: string }).state).toBe('routed');
+  });
+
   it('rolls apply 1 back and answers 500 when plan 2 refuses, writing nothing (the store double)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const rig = await rigged();

@@ -7,7 +7,7 @@
 // a detail word, never the text it refused. A counter's proposal goes through done tests A's `parseDoneTest`, the one shape check
 // of a done test (review 2282, F8): nothing here restates it.
 import {
-  DECLINE_REASONS, READBACK_BOUNDS, isDeclineReason, type DeclineReason,
+  DECLINE_REASONS, READBACK_BOUNDS, REQUEST_BOUNDS, isDeclineReason, type DeclineReason,
 } from '../../../shared/overlordRequests.js';
 import type { DoneTest } from '../../../shared/doneTests.js';
 import { isSlotSlug } from '../../../shared/ledgers.js';
@@ -130,10 +130,11 @@ export function blockedBodyOf(raw: unknown): { ok: true; dependsOn: DependsOn } 
   return bad('depends-on');
 }
 
-/** The `failed` door's body: the owner's note, required, which becomes the close note. */
+/** The `failed` door's body: the owner's note, required, which becomes the close note, so it is bounded by the store's own
+ *  close-note bound (`REQUEST_BOUNDS.closeNoteChars`): a note the door takes is one the store takes. */
 export function failedBodyOf(raw: unknown): { ok: true; note: string } | BodyRefusal {
   if (!isObj(raw)) return bad('body');
-  const n = textOf(raw.note, READBACK_BOUNDS.noteChars, 'note');
+  const n = textOf(raw.note, REQUEST_BOUNDS.closeNoteChars, 'note');
   return n.ok ? { ok: true, note: n.text } : n;
 }
 

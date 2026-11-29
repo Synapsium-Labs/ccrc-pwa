@@ -60,7 +60,7 @@ Measured at `2912d2bfe2` (2026-11-28). The plan is a snapshot of 2026-11-16; whe
 - **`cycle-path-is-shortest`.** RD11 says the answer carries the path. It is the blocking request, then the shortest walk from the
   dependency back to it (breadth first, the block's two added edges read first).
 - **`bounded-visited-mutant`.** The plan's "drop the visited set: the planted cycle case times out or reds" cannot time out: the
-  harness runs a mutant in its own process, so an endless walk would hang the floors run. The mutant drops the set and caps the
+  harness imports each mutant into the same process as the floors run, so an endless walk would hang the floors run. The mutant drops the set and caps the
   queue at 5,000 instead, and a diamond ladder case (20 layers, 2^20 walks, the start reached only at the end) reds it.
 - **`counter-entries-in-stage-2`.** RD6's stored entry (`at`, `owner`, `proposed`, `why`) and the count of the current owner's
   entries are built with the `ack` door, in stage 2.
@@ -118,7 +118,7 @@ keeps every side's lines.
 ### 1.7 What ran
 
 Each file alone through the fleet test wrapper, two workers, fixture homes only: the new suite (128), the transitions suite
-(32), the request record's policy (79) and store (34) suites, the done test parser's policy (45) and vocabulary (6) suites, the
+(32 at stage 1; 36 since the second merge brought the relay's four), the request record's policy (79) and store (34) suites, the done test parser's policy (45) and vocabulary (6) suites, the
 mail routes suite (62), the time-port census (94), the single-definition directory (51 files, 1,689), the rings directory
 (12 files, 135, wire totality and shared imports among them), growth (63), and the floors' six new keys (6 of 460, the rest
 skipped by the filter). The server source type check is clean. The whole tests project was killed by the test slice's memory
@@ -236,3 +236,38 @@ Each mutant on a scratch copy of the tree, against its door suite. Every one is 
 - **The judge's `rules-mixed`:** the doors, the instructions file's sentence the box-token census checks against them, and the
   reference that tells a coordinator how to call them are one change, so this pull request is not split (the coordinator's
   ruling).
+
+## 3. Fix round 1 (review 4327, ruled)
+
+- **F1:** the coordinator skill reference's "Answering a request" paragraph names `revision` for the decline door, and was read
+  again against the four body deciders: every field of each door, required or optional, its bound, and each refusal word a door
+  answers (`too-large`, `bad-request`, `bad-transition`, `request-not-yours`, `reference-unknown`, `dependency-cycle`,
+  `capability-missing`). It now says `capability-missing` comes from the client, unsent, on a current cap file, and otherwise
+  from the server, which writes nothing.
+- **A1:** the failed door's note is bounded by the store's own `REQUEST_BOUNDS.closeNoteChars`, no second literal; a door case
+  sends a note of exactly that bound (it passes) and one character longer (`too-large`, never 500). The failed decider's mutant
+  F2 now mutates that bound.
+- **A2:** three stale lines: the request store's news writer names both its callers (header and doc); the gate's exempt reason
+  for the ack door says an accept records it and a counter moves it to `counter`, or to `needs-you` on the second; the client's
+  header names the request rows among the cap-gated families.
+- **A3:** the two figures of this note corrected above (the transitions suite's count, and how the floors harness loads a
+  mutant).
+- **The landing merge:** `main` at `33eb67a4ae` (#3748), keep-both on the count lines of the gate and the auth gate suite, every
+  count re-derived and confirmed by its census on the merged tree: routes 348 to 352, the HTTP half 345 to 349, exempt-HTTP 120 to
+  124, gated 225 unchanged; box-token lanes 109 to 113; client rows 105 to 109.
+
+### 3.1 Known limits
+
+- **A new owner sees the earlier owner's entries** (N1). A door answers the whole request row, as the plan specifies, so after a
+  route elsewhere the new owner's answers carry the earlier owner's counter entries (each with its owner, its masked why and its
+  proposed test) and, until the new owner's own news replaces it, the earlier owner's news line. The counter rule counts only the
+  current owner's entries (a case pins both). Whether a projection is wanted is the coordinator's ticket.
+- **A read-back ask can precede a refusal** (N2). The ack door asks the read-back before its transaction, as the plan orders, and
+  checks the revision and the state inside it, so a stale ack, or one on a request that is not `routed`, still asks the
+  read-back when a row is armed in shadow (a reservation and a record, then 409). Every row ships off.
+- **A decline's note is cut in the news** (N3). A decline note may hold 600 characters (RD9), and the one news writer cuts the
+  line at `REQUEST_NEWS_CHARS` (200); a decline that names `duplicateOf` with no note writes "duplicate of request <id>" alone.
+  This piece reads RD9's "led by" as covering that bare line.
+- **The ack's ownership read before the read-back** (N8, slug `readback-asks-only-for-an-owned-request`): the ack door reads the
+  request's owner once outside its transaction to ask the read-back only for a request the caller owns, and the transaction
+  holds the caller to its owner again (a TOCTOU re-check, not a second rule).

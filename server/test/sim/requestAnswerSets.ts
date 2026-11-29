@@ -68,10 +68,10 @@ const BLOCKED_SET = set(blockedBodyOfCases, [
   { id: 'B4 no programme form', old: '  if (d.startsWith(PROGRAMME_PREFIX)) {', new: '  if (false) {' },
 ]);
 
-const FAILED_NOTE = "  const n = textOf(raw.note, READBACK_BOUNDS.noteChars, 'note');\n  return n.ok";
+const FAILED_NOTE = "  const n = textOf(raw.note, REQUEST_BOUNDS.closeNoteChars, 'note');\n  return n.ok";
 const FAILED_SET = set(failedBodyOfCases, [
   { id: 'F1 the note is optional', old: FAILED_NOTE, new: "  if (raw.note === undefined) return { ok: true, note: '' };\n" + FAILED_NOTE },
-  { id: 'F2 a note of 601 characters', old: FAILED_NOTE, new: FAILED_NOTE.replace('READBACK_BOUNDS.noteChars', 'READBACK_BOUNDS.noteChars + 1') },
+  { id: 'F2 a note of 601 characters', old: FAILED_NOTE, new: FAILED_NOTE.replace('REQUEST_BOUNDS.closeNoteChars', 'REQUEST_BOUNDS.closeNoteChars + 1') },
   { id: 'F3 a body that is not an object reaches the note', old: "  if (!isObj(raw)) return bad('body');\n  const n", new: '  const n' },
 ]);
 
