@@ -462,7 +462,23 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | PlanRefusal
   // The Shadow lanes card's own words, `lane-arm.ts#LANE_ARM_REFUSALS`: Live refused while a row's gate stands (review 2003
   // F3), and Live on a W1a row before the replay quiz's baseline is recorded (Overlord W1a, W0-28).
-  | Extract<LaneArmRefusal, 'lane-gated' | 'baseline-missing'>;
+  | Extract<LaneArmRefusal, 'lane-gated' | 'baseline-missing'>
+  // The kit doors' words (Kit W1 A8): declared once, `KIT_DOOR_REFUSALS` below, each with its status.
+  | KitDoorRefusal;
+
+/** The kit doors' (`server/src/kit/routes.ts`, Kit W1 A8) own words, each with its one status, declared once here and spread
+ *  into `REFUSAL_STATUS` (`DECISION_MODEL_REFUSALS`' idiom). CHOSEN, not measured, new words. 400 for a body or a path the
+ *  operator can fix (`bad-project` and `bad-request` are the table's own, reused); 404 for a source the store does not hold;
+ *  409 for a state of the world (the store was seeded, the census moved since it was read, no home read); 503 for a read this
+ *  server could not make, each its own word because each has its own remedy. A failed store write answers the table's
+ *  `write-failed`. */
+export const KIT_DOOR_REFUSALS = {
+  'bad-scope': 400, 'bad-role': 400, 'unknown-package': 400, 'overlord-hook': 400,
+  'unknown-source': 404,
+  'census-changed': 409, 'already-seeded': 409, 'no-homes-read': 409,
+  'store-unavailable': 503, 'store-unreadable': 503, 'census-unreadable': 503, 'ccd-too-old': 503, 'fleet-unmeasured': 503,
+} as const;
+export type KitDoorRefusal = keyof typeof KIT_DOOR_REFUSALS;
 
 /** The landing family's statuses, declared once (wave 5f, shared contract §5): every infrastructure word is 503, a
  *  missing thing 404, a refused graph or identity 409, an unreadable dependency 503. Spread into `REFUSAL_STATUS` and
@@ -692,6 +708,8 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   ...OVERLORD_REFUSALS,
   ...HANDOFF_REFUSALS,
   ...DECISION_MODEL_REFUSALS,
+  // The kit doors (Kit W1 A8): CHOSEN, not measured, each status declared once in `KIT_DOOR_REFUSALS`.
+  ...KIT_DOOR_REFUSALS,
   // D-8126: CHOSEN, not measured. 400 for both: the coordinator sent a list of the wrong shape, or a change with nothing
   // to stand on; either is theirs to fix, as `bad-in-short`.
   [LEDGER_ROUTE_REFUSALS.badDoneWhen]: 400, [LEDGER_ROUTE_REFUSALS.doneWhenNeedsRuling]: 400,
