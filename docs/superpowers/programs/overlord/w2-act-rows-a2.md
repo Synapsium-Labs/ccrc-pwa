@@ -66,6 +66,8 @@ A refusal at steps 8, 9 or 10, or by the counter's compare-and-set, spends nothi
 witnessed: the plan's "refused at steps 8 to 11" scenario does not reach the arm for 8 to 10 (departure
 `retried-witness-arises-after-the-spend`). The first `retried` check under a key is not counted toward the unwitnessed latch; a
 second under the same key is (F17), and a used witness under another key, or for a call with no key, reads `used` as before.
+Since fix round 2 the own-key spend is decided before any other witness of the key is weighed (departure
+`retry-prefers-its-own-spent-witness`, known limit 1).
 
 ## 5. What was built
 
@@ -138,7 +140,7 @@ re-derived on the twice-merged tree.
 | `server/src/coord/overlordOpKey.ts#heldKeyAnswer` | new | 2 of 2 |
 | `server/src/coord/overlordOpKey.ts#opCallSha256` | new | 5 of 5 (S1 the hash without the path parameters; S2 without the door; S3 without the body; S4 a call outside the domain hashed; S5 the router's parameters object hashed as it is) |
 | `server/src/continuity/hookReports.ts#uncountedRetries` | new | 5 of 5 (R1 every retry uncounted; R2 a keyless row uncounted; R3, R4 the window; R5 a first outside the window freeing a later one) |
-| `server/src/continuity/hookReports.ts#witnessVerdict` | 15 of 15 | 19 of 19: W11 and W14 re-anchored on the moved text; W16 the retried arm removed (a retry counted the first time); W17 a keyless call matching a keyless spend; W18 retried below used; W19 any key matching |
+| `server/src/continuity/hookReports.ts#witnessVerdict` | 15 of 15 | 20 of 20 since fix round 2: W11 and W14 re-anchored on the moved text; **W16 the own-key check removed** (a retry takes another unspent witness, or reads used); W17 a keyless call matching a keyless spend; W18 the own-key check held to the window (a retry past it reads stale); W19 any key matching; W20 a key named for an unspent witness read as a spend |
 | `server/src/coord/overlordGate.ts#overlordGate` | 26 of 26 | 30 of 30 with Table 3's cases in gates B's set: O-27 the fact ignored; O-28 a replay read as a pass; O-29 a 7k refusal labelled 7; O-30 the lookup before step 7 |
 
 The plan's hand mutants, each red through a case: the lookup before the generation step (O-30, and the stale-generation case);
@@ -160,6 +162,12 @@ under the same key also reads retried": under the mutant the retry reads `used` 
 - **`witness-gets-the-key-at-every-fenced-write`**: the witness port is handed the call's well-formed key at every fenced write,
   a no-act door's included (the timer doors), so a transport retry of a timer write reads `retried` too and is not counted the
   first time; the lookup itself still ignores the key there. Pinned since fix round 1 by the keyed `timer-set` case (§8).
+- **`retry-prefers-its-own-spent-witness`** (fix round 2, review 4347 F1 and A1): the plan's retried arm reads `retried` only when
+  no unspent witness stands. The build decides it first: a call whose operation key has already spent a witness of the call's
+  key reads `retried`, whatever unspent witness of the key stands and whatever the window or the generation start say of the spent
+  one. The plan's form let a retry pass on another call's unspent witness with the same input and apply the act twice (known limit
+  1), and let a retry past the window read `stale`, whose row says retry. Both are reachable in the verdict as built, and each has
+  a case and a mutant (W16, W18).
 - **`first-retry-keyed-on-the-op-key`**: plan question 4 (F17) says a retry is "not counted the first time" of its witness; the
   build leaves out the first `retried` check of each **operation key** (`uncountedRetries`). The two agree on every sequence the
   door process makes, because it sends one witness key per operation key, for the first send and its one retry. The operation key
@@ -177,12 +185,22 @@ under the same key also reads retried": under the mutant the retry reads `used` 
 ## 10. Known limits
 
 1. **In W2 a door-process retry of a write that passed and lost its answer is refused** (the coordinator's point 1). No door writes
-   an act row, so the retry's lookup reads `none` and it meets the witness the first send spent: the caller sees `409 unwitnessed`
-   with the detail `no matching hook report: retried`, though the first try may have succeeded. The transport retry itself does
-   nothing twice, and the first such refusal is not counted toward the unwitnessed latch. The doors: every write door the door
-   process sends with a key and retries, `notes-write`, `handover`, `probe-answer`, `link-team`, `acknowledge`, `timer-set` and
-   `timer-cancel`. The replay that would answer it arrives when the doors write act rows. Its cases: `overlord-op-key.test.ts`,
-   "the retried witness, with the real witness store", at `acknowledge` and at `timer-set`.
+   an act row, so at the five act doors the retry's lookup reads `none` (the two timer doors look no key up at all), and the retry
+   meets the witness its own first send spent: the caller sees `409 unwitnessed` with the detail `no matching hook report:
+   retried`, though the first try may have succeeded. The first such refusal is not counted toward the unwitnessed latch. The
+   doors: every write door the door process sends with a key and retries, `notes-write`, `handover`, `probe-answer`, `link-team`,
+   `acknowledge`, `timer-set` and `timer-cancel`. The replay that would answer it arrives when the doors write act rows.
+
+   **What holds since fix round 2** (review 4347, F1; departure `retry-prefers-its-own-spent-witness`): the transport retry never
+   applies the act a second time. Two calls with the same input share one witness key (the call's digest), so before fix round 2
+   a retry could pass on ANOTHER call's unspent witness: call A refused at step 8, 9 or 10 leaves its witness unspent, call B with
+   the same input passes under a fresh key and loses its answer, and B's retry took A's witness and ran the act again. The
+   verdict now reads `retried` whenever a witness of the call's key was already spent under the call's own operation key,
+   whatever other unspent witness of the key stands, and before the window or the generation start class it. Only a call whose
+   own key has spent nothing (a first send) may take an unspent witness, and a caller with no key reads as before. What this
+   does not cover: a caller other than the door process that reuses one key across calls with different inputs (another
+   witness key) is not refused until the doors write act rows and step 7k's reuse arm can see the first call. Its cases: `overlord-op-key.test.ts`, "the retried witness, with the real witness store", at
+   `acknowledge`, at `timer-set`, and the refused-then-passed sequence; and the witness verdict's shared oracle.
 
    **What can be done twice** (review 4336, A1): an Overlord that meets this refusal and makes the act again as a new call carries
    a new key and a new witness, so that call passes. At `timer-set` it makes a second timer (the door does not dedupe), and at a
@@ -206,14 +224,16 @@ under the same key also reads retried": under the mutant the retry reads `used` 
 5. **A call outside the canonical encoder's domain** (an unsafe integer, a lone surrogate in its body) with a well-formed key reads
    as an unmeasured lookup (502): its hash cannot be made, and a call with no key is untouched by this.
 6. **A lost refusal at step 7a counts twice** (review 4336, M1). A write whose first send was refused `unwitnessed` at step 7a (the
-   hook late, reason `none`) and whose refusal answer was lost is retried by the door process with the same keys; the retry is
-   refused at 7a again, and both refusals count toward the unwitnessed latch (three trip it), because only `retried` checks are left
+   hook late, reason `none`) and whose refusal answer was lost is retried by the door process with the same keys; while the hook
+   is still late the retry is refused at 7a again, and both refusals count toward the unwitnessed latch (three trip it): the
+   direction is an overcount, never an undercount, because only `retried` checks are left
    out of the count and the key stored on every unwitnessed check is read by nothing else. No exemption is built (the coordinator's
    ruling): the arm is held to the sequences past the spend, as plan question 4 limits it.
 7. **A read sent as a POST would carry a key** (review 4336, M6). The client sends the key on any request that is not a GET, and a
    few reads are POSTs (the history read, so its search words ride the body). That is harmless: the door process mints a key for
-   its write (`operate`) rows only and drops the variable from every other child, and a no-act door ignores any key it is sent.
-   The client's comment now says so.
+   its write (`operate`) rows only and drops the variable from every other child, and an unfenced read door never reads the
+   header (review 4347, A2: a fenced no-act write, a timer door, does hand the key to the witness, as the departure
+   `witness-gets-the-key-at-every-fenced-write` says). The client's comment now says so.
 
 ## 11. Process
 
@@ -237,3 +257,7 @@ under the same key also reads retried": under the mutant the retry reads `used` 
   `timer-set` case (R1); known limits 1, 6 and 7; the departure `first-retry-keyed-on-the-op-key`; the client's comment; and the
   counts above. The spec row and the client's comment are in files another piece holds: they went to their holder as one exact
   packet of two diffs, answered yes, and were applied byte for byte.
+- Fix round 2 (review 4347): the witness verdict decides the own-key spend first (F1 and A1, departure
+  `retry-prefers-its-own-spent-witness`), with its cases written red first (four failed on the old verdict) and W16 to W20; known
+  limits 1, 6 and 7 reworded; the client's comment in the review's wording (A2); the gate run test's comment. `hookReports.ts` and
+  the client are held by other pieces: each went to its holder as an exact packet, answered yes, and was applied byte for byte.

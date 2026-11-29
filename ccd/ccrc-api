@@ -870,7 +870,8 @@ send_request() {   # method, url, body -> REQ_CODE / REQ_RC / $REQ_OUT; 0 = an a
   [[ "$WITNESS_KEY" =~ ^[0-9a-f]{64}$ ]] && cfg+=$'\n'"header = \"$WITNESS_KEY_HEADER: $WITNESS_KEY\""   # B1: any other value adds none
   # W2 act rows A: the operation key, on any request that is not a GET; any other value adds none. A few reads are POSTs (the
   # history read, so its search words ride the body), and one would carry a key the variable held. That is harmless: the door
-  # process mints a key for its write rows only and drops the variable from every other child, and a no-act door ignores it.
+  # process mints a key for its write rows only and drops the variable from every other child, and an unfenced read door never
+  # reads the header.
   [[ "$method" != GET && "$OP_KEY" =~ ^[0-9a-f]{32}$ ]] && cfg+=$'\n'"header = \"$OP_KEY_HEADER: $OP_KEY\""
   if [[ -n "$body" ]]; then
     esc=${body//\\/\\\\}; esc=${esc//\"/\\\"}; esc=${esc//$'\n'/\\n}; esc=${esc//$'\r'/\\r}

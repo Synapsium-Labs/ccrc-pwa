@@ -229,10 +229,14 @@ type WitnessMiss = Extract<WitnessVerdict, { kind: 'unwitnessed' }>['why'];
 const newer = (a: Witness, b: Witness): boolean =>
   a.receivedAt > b.receivedAt || (a.receivedAt === b.receivedAt && a.id > b.id);
 
-// THE RETRIED ARM (W2 act rows A, plan question 4; slug a-retried-witness-is-not-unwitnessed): a used witness whose spending
-// check carried this call's own operation key (`usedUnder`, the key each used witness was spent under) is the transport's retry
-// of a call that passed and lost its answer, and reads `retried`, nearer than `used`. A call with no key, or a witness spent under
-// another key or none, reads `used` as before.
+// THE RETRIED ARM (W2 act rows A, plan question 4; slugs a-retried-witness-is-not-unwitnessed and, from fix round 2,
+// retry-prefers-its-own-spent-witness): when the call carries an operation key and a witness of this call's key was already
+// spent under that same key (`usedUnder`, the key each used witness was spent under), the call is the transport's retry of a
+// send that passed and lost its answer, and reads `retried` FIRST. It is decided before any other unspent witness of the key may
+// stand for the call (a refused call's, whose input was the same, would otherwise let the retry apply the act a second time),
+// and before the window or the generation start class the spent one (so a retry past the window reads `retried`, not `stale`).
+// Only a call whose own key has spent nothing may take an unspent witness. A call with no key, or a witness spent under another
+// key or none, reads as before: `used` among the misses.
 export function witnessVerdict(i: {
   readonly witnesses: Read<readonly Witness[]>; readonly used: Read<ReadonlySet<number>>;
   readonly key: string | null; readonly generationStartedAt: number; readonly now: number;
@@ -241,6 +245,12 @@ export function witnessVerdict(i: {
   if (i.key === null) return { kind: 'unwitnessed', why: 'none' };
   if (!i.witnesses.ok) return { kind: 'unmeasured', why: i.witnesses.detail };
   if (!i.used.ok) return { kind: 'unmeasured', why: i.used.detail };
+  const spent = i.used.value;
+  const own = i.opKey ?? null;
+  const under = i.usedUnder;
+  if (own !== null && under !== undefined && i.witnesses.value.some((w) => spent.has(w.id) && under.get(w.id) === own)) {
+    return { kind: 'unwitnessed', why: 'retried' };
+  }
   const miss = new Set<WitnessMiss>();
   let best: Witness | null = null;
   for (const w of i.witnesses.value) {
@@ -248,14 +258,13 @@ export function witnessVerdict(i: {
     if (w.receivedAt < i.now - WITNESS_WINDOW_MS) { miss.add('stale'); continue; }
     if (w.receivedAt < i.generationStartedAt) { miss.add('before-generation'); continue; }
     if (i.used.value.has(w.id)) {
-      const under = i.usedUnder?.get(w.id) ?? null;
-      miss.add(i.opKey != null && under === i.opKey ? 'retried' : 'used');
+      miss.add('used');
       continue;
     }
     if (best === null || newer(w, best)) best = w;
   }
   if (best !== null) return { kind: 'witnessed', witnessId: best.id };
-  for (const why of ['retried', 'used', 'before-generation', 'stale', 'reader-scope'] as const) {
+  for (const why of ['used', 'before-generation', 'stale', 'reader-scope'] as const) {
     if (miss.has(why)) return { kind: 'unwitnessed', why };
   }
   return { kind: 'unwitnessed', why: 'none' };

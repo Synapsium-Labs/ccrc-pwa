@@ -363,6 +363,38 @@ describe('the retried witness, with the real witness store (plan question 4; kno
     const stored = s.db.prepare('SELECT outcome, opKey FROM continuity_witness_checks ORDER BY id').all() as { outcome: string; opKey: string | null }[];
     expect(stored.map((c) => [c.outcome, c.opKey])).toEqual([['used', K1], ['unwitnessed', K1]]);
   });
+  // Review 4347 F1 (fix round 2, departure `retry-prefers-its-own-spent-witness`): a call refused at step 8 leaves its witness
+  // unspent; a later call with the same input (so the same witness key) passes under a fresh key and loses its answer. The retry
+  // of that call must read retried and apply nothing, never take the refused call's witness.
+  it('a refused call leaves an unspent witness; the retry of a later passed call with the same input reads retried and applies nothing', async () => {
+    const { gen, key, startAt } = fresh();
+    let n = 0;
+    let cardCurrent = false;
+    const ports = witnessPorts({ coord: s, fleetState: () => ({ ccdVerbs: [DOOR_WITNESS_CAP] }), journal: NO_LADDER_AUTHORITY,
+      clock: { wall: () => NOW + 900 }, entropy: { hex: () => { n += 1; return String(n).padStart(32, '0'); } }, push: () => {} });
+    const r = await rig({ ...ports, cardRead: () => ({ ok: true, read: { current: cardCurrent } as never }) });
+    const wk = 'w'.repeat(64);
+    const report = (at: number): void => {
+      if (!insertHookReport(s.db, BODY, { kind: 'witness', key: wk, tool: 'mcp__door__acknowledge', agentId: null, at }, at).ok) throw new Error('witness');
+    };
+    const K3 = '00112233445566778899aabbccddeeff';
+    report(startAt);
+    // Call A: refused at step 8; its witness was read, never spent, and the counter did not move.
+    expect(json(await post(r, 'acknowledge', headers(gen, key, 1, K1)))).toMatchObject({ ok: false, error: 'card-unread' });
+    cardCurrent = true;
+    report(startAt + 1);
+    // Call B: the same input, a fresh key; it passes and spends the newest unspent witness, its own.
+    expect(json(await post(r, 'acknowledge', headers(gen, key, 2, K2)))).toEqual({ ok: true, gate: 'pass' });
+    expect(storedCounter(gen)).toBe(2);
+    // B's answer is lost, and the door process re-sends it under K2: retried, and nothing passes.
+    const retry = await post(r, 'acknowledge', headers(gen, key, 3, K2));
+    expect(retry.statusCode).toBe(409);
+    expect(json(retry)).toMatchObject({ ok: false, error: 'unwitnessed', step: '7a', detail: 'no matching hook report: retried' });
+    expect(storedCounter(gen)).toBe(2);
+    expect(unwitnessedCountedSince(s.db, BODY, 0)).toEqual({ ok: true, value: 0 });
+    // A's witness still stands unspent: a first send under a key that has spent nothing still takes it.
+    expect(json(await post(r, 'acknowledge', headers(gen, key, 4, K3)))).toEqual({ ok: true, gate: 'pass' });
+  });
 });
 // Every act door's handler stops on a replay as on a refusal: `overlord-gate-census.test.ts` owns that check (the stop form), over
 // the doors the derived rule names.

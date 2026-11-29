@@ -99,12 +99,36 @@ export function witnessVerdictCases(m: HookReportsModule): Record<string, SuiteC
       expect(v({ witnesses: ws, used: u, opKey: null, usedUnder: new Map([[7, null]]) })).toEqual({ kind: 'unwitnessed', why: 'used' });
       expect(v({ witnesses: ws, used: u, usedUnder: new Map([[7, null]]) })).toEqual({ kind: 'unwitnessed', why: 'used' });
     },
-    'retried is the nearest miss: ahead of used, and an unused witness still stands': () => {
+    'retried is decided first: ahead of used, and ahead of an unused witness of the same key (fix round 2)': () => {
       const u = ok(new Set([7, 8]));
       const under = new Map<number, string | null>([[7, 'k2'], [8, 'k1']]);
       expect(v({ witnesses: ok([w(7, NOW - 500), w(8, NOW - 1000)]), used: u, opKey: 'k1', usedUnder: under })).toEqual({ kind: 'unwitnessed', why: 'retried' });
       expect(v({ witnesses: ok([w(7, NOW - 500), w(8, NOW - 1000), w(9, NOW - 2000)]), used: u, opKey: 'k1', usedUnder: under }))
-        .toEqual({ kind: 'witnessed', witnessId: 9 });
+        .toEqual({ kind: 'unwitnessed', why: 'retried' });
+    },
+    // Review 4347 F1: call A (input X) was refused at step 8, 9 or 10, so its witness 1 stands unspent; call B (the same X, a
+    // fresh key K2) passed and spent its own witness 2, and its answer was lost. B's retry must not take A's witness.
+    'the retry of a passed call reads retried, though a refused call with the same input left an unspent witness': () => {
+      const ws = ok([w(2, NOW - 1000), w(1, NOW - 5000)]);
+      const u = ok(new Set([2]));
+      const under = new Map<number, string | null>([[2, 'K2']]);
+      expect(v({ witnesses: ws, used: u, opKey: 'K2', usedUnder: under })).toEqual({ kind: 'unwitnessed', why: 'retried' });
+      // A first send under a fresh key, whose own key has spent nothing, still takes the newest unspent witness.
+      expect(v({ witnesses: ws, used: u, opKey: 'K3', usedUnder: under })).toEqual({ kind: 'witnessed', witnessId: 1 });
+      // A keyless caller keeps today's answer.
+      expect(v({ witnesses: ws, used: u })).toEqual({ kind: 'witnessed', witnessId: 1 });
+      expect(v({ witnesses: ws, used: u, opKey: null, usedUnder: under })).toEqual({ kind: 'witnessed', witnessId: 1 });
+    },
+    // Review 4347 A1: a retry whose own spent witness has aged past the window reads retried, not stale.
+    'a witness spent under the call\'s own key past the window reads retried, not stale; under another key it reads stale': () => {
+      const ws = ok([w(7, NOW - W - 1000)]);
+      const u = ok(new Set([7]));
+      expect(v({ witnesses: ws, used: u, opKey: 'k1', usedUnder: new Map([[7, 'k1']]) })).toEqual({ kind: 'unwitnessed', why: 'retried' });
+      expect(v({ witnesses: ws, used: u, opKey: 'k1', usedUnder: new Map([[7, 'k2']]) })).toEqual({ kind: 'unwitnessed', why: 'stale' });
+    },
+    'a key the spent-under map names for a witness the used read does not hold is no spend': () => {
+      expect(v({ witnesses: ok([w(7, NOW - 1000)]), used: ok(NONE), opKey: 'k1', usedUnder: new Map([[7, 'k1']]) }))
+        .toEqual({ kind: 'witnessed', witnessId: 7 });
     },
   };
 }
@@ -165,13 +189,14 @@ const MUTANTS = [
   { id: 'W11 the used set ignored', old: '    if (i.used.value.has(w.id)) {\n', new: '    if (false) {\n' },
   { id: 'W12 the oldest qualifying witness taken, not the newest', old: 'best === null || newer(w, best)', new: 'best === null' },
   { id: 'W13 the tie on receipt time broken to the lower id', old: 'a.receivedAt > b.receivedAt || (a.receivedAt === b.receivedAt && a.id > b.id)', new: 'a.receivedAt > b.receivedAt || (a.receivedAt === b.receivedAt && a.id < b.id)' },
-  { id: 'W14 the reason precedence reversed (reader-scope first)', old: "  for (const why of ['retried', 'used', 'before-generation', 'stale', 'reader-scope'] as const) {", new: "  for (const why of ['reader-scope', 'stale', 'before-generation', 'used', 'retried'] as const) {" },
+  { id: 'W14 the reason precedence reversed (reader-scope first)', old: "  for (const why of ['used', 'before-generation', 'stale', 'reader-scope'] as const) {", new: "  for (const why of ['reader-scope', 'stale', 'before-generation', 'used'] as const) {" },
   { id: 'W15 no witness at all not none (reads stale)', old: "  return { kind: 'unwitnessed', why: 'none' };\n}", new: "  return { kind: 'unwitnessed', why: 'stale' };\n}" },
-  // The retried arm (W2 act rows A, plan question 4).
-  { id: 'W16 the retried arm removed (a retry reads used)', old: "i.opKey != null && under === i.opKey ? 'retried' : 'used'", new: "'used'" },
-  { id: 'W17 a call with no key matches a witness spent with none', old: 'i.opKey != null && under === i.opKey', new: 'under === (i.opKey ?? null)' },
-  { id: 'W18 retried below used in the precedence', old: "['retried', 'used', 'before-generation',", new: "['used', 'retried', 'before-generation'," },
-  { id: 'W19 any used witness under any key reads retried', old: "i.opKey != null && under === i.opKey ? 'retried'", new: "i.opKey != null ? 'retried'" },
+  // The retried arm (W2 act rows A, plan question 4; fix round 2, retry-prefers-its-own-spent-witness).
+  { id: 'W16 the own-key check removed (a retry takes another unspent witness, or reads used)', old: "    return { kind: 'unwitnessed', why: 'retried' };\n", new: '' },
+  { id: 'W17 a call with no key matches a witness spent with none', old: 'own !== null && under !== undefined && ', new: 'under !== undefined && ' },
+  { id: 'W18 the own-key check held to the window (a retry past it reads stale)', old: 'i.witnesses.value.some((w) => spent.has(w.id)', new: 'i.witnesses.value.some((w) => w.receivedAt >= i.now - WITNESS_WINDOW_MS && spent.has(w.id)' },
+  { id: 'W19 any used witness under any key reads retried', old: 'under.get(w.id) === own', new: 'under.has(w.id)' },
+  { id: 'W20 a key named for an unspent witness read as a spend', old: 'spent.has(w.id) && under.get(w.id) === own', new: 'under.get(w.id) === own' },
 ] as const;
 
 const RETRY_MUTANTS = [
