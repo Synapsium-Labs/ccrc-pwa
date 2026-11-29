@@ -1,6 +1,6 @@
 # Outside review lens: a second model reads each review, through a CLI the owner installed
 
-**Spec** · 2026-11-29 · Status: Draft · Owner: the repository owner · Linear: none · Related: `docs/superpowers/specs/2026-09-14-review-runs-design.md`, `ccd/coordinator-skill/references/review-panel.md`
+**Spec** · 2026-11-29 · Status: Approved 2026-11-29 · Owner: the repository owner · Linear: none · Related: `docs/superpowers/specs/2026-09-14-review-runs-design.md`, `ccd/coordinator-skill/references/review-panel.md`
 
 ## In short
 
@@ -11,8 +11,9 @@ files that diff changes and the plan, and nothing else on the box. What it finds
 finding must quote the code it is about, and it then goes through the panel's own refute pass before the coordinator
 sees it. The lens is off until the owner switches it on for a project, it has a fixed daily cap, and when it is off,
 missing, signed out, out of quota or slow, the review goes on exactly as it does today. Nothing on the server
-changes in this first version. Please check section 5 (the outside tool's terms, and which side of them this design
-is on), the on-the-box proof in section 3, and the rule for keeping or dropping the lens in section 7.
+changes in this first version. The owner approved this design on 2026-11-29, having read section 5 (the outside
+tool's terms, and which side of them this design is on). The on-the-box proof in section 3 waits on the tool's
+sign-in, and nothing is built before it.
 
 ## 1. Context
 
@@ -237,20 +238,20 @@ shape, with one exception: if P3 cannot be met, the lens does not ship in this f
 
 ## 4. Decisions
 
-Each row is a choice this design makes. The owner rules on the ones marked Proposed by approving the spec.
+Each row is a choice this design makes. The owner agreed to all of them by approving the spec on 2026-11-29.
 
 | # | Decision | Options considered | Chosen, and why | Status |
 |---|---|---|---|---|
-| L1 | Who calls the tool | A timer or CI job; the coordinator; the reviewer | The reviewer. It already holds a worktree at the measured commit and already runs the refute pass. The coordinator's contract says it never reads the diff itself | Proposed |
-| L2 | What its findings are worth | Reported as they come; filtered | Candidates only: a checked quote, then the panel's own refuters | Proposed |
-| L3 | Can it block a wave | Yes; no | Its absence or failure never does. A candidate that survives the refuters is a finding like any other | Proposed |
-| L4 | Where the switch lives | A console setting; a command; a hand-made file | A hand-made file per project in the lens's own directory, for the trial. A console setting follows if the lens is kept | Proposed |
-| L5 | The cap | A setting; a fixed number | Fixed at 60 tool starts a day per box | Proposed |
-| L6 | The model | A named model; the tool's default | The default, so it moves with the vendor; recorded per run | Proposed |
-| L7 | Server changes | A table, routes and a console row now; none now | None now. The journal on the box is enough to judge the trial | Proposed |
-| L8 | Who installs and signs in | ccrc; the owner | The owner, once. ccrc only detects | Proposed |
-| L9 | The trial's project | Any; this repository | This repository: it is public, so the hand-over holds nothing that is not already published, and it has the most reviews | Proposed |
-| L10 | What the tool may see | The worktree; the whole home; a hand-over directory | A hand-over directory with the diff, the changed files and the plan. An agent that can read the box and is steered by text in a diff must not be near credentials | Proposed |
+| L1 | Who calls the tool | A timer or CI job; the coordinator; the reviewer | The reviewer. It already holds a worktree at the measured commit and already runs the refute pass. The coordinator's contract says it never reads the diff itself | Agreed |
+| L2 | What its findings are worth | Reported as they come; filtered | Candidates only: a checked quote, then the panel's own refuters | Agreed |
+| L3 | Can it block a wave | Yes; no | Its absence or failure never does. A candidate that survives the refuters is a finding like any other | Agreed |
+| L4 | Where the switch lives | A console setting; a command; a hand-made file | A hand-made file per project in the lens's own directory, for the trial. A console setting follows if the lens is kept | Agreed |
+| L5 | The cap | A setting; a fixed number | Fixed at 60 tool starts a day per box | Agreed |
+| L6 | The model | A named model; the tool's default | The default, so it moves with the vendor; recorded per run | Agreed |
+| L7 | Server changes | A table, routes and a console row now; none now | None now. The journal on the box is enough to judge the trial | Agreed |
+| L8 | Who installs and signs in | ccrc; the owner | The owner, once. ccrc only detects | Agreed |
+| L9 | The trial's project | Any; this repository | This repository: it is public, so the hand-over holds nothing that is not already published, and it has the most reviews | Agreed |
+| L10 | What the tool may see | The worktree; the whole home; a hand-over directory | A hand-over directory with the diff, the changed files and the plan. An agent that can read the box and is steered by text in a diff must not be near credentials | Agreed |
 
 ## 5. The outside tool's terms and data
 
@@ -314,9 +315,9 @@ computed from the journal:
 | Precision | Candidates that survived the refuters, out of candidates kept |
 | Value | Review runs whose record line shows at least one survivor that no Opus lens found, out of review runs with a `ran` line |
 
-**Keep or drop (judgement, proposed).** Keep the lens if the value measure is at least 1 review run in 10 and the
-failure rate is under 1 in 5. Otherwise switch it off and say why. If it is kept, the items under Later become the
-next piece of work.
+**Keep or drop (judgement, agreed with the design).** Keep the lens if the value measure is at least 1 review run
+in 10 and the failure rate is under 1 in 5. Otherwise switch it off and say why. If it is kept, the items under Later
+become the next piece of work.
 
 ## 8. Rejected
 
@@ -341,13 +342,13 @@ next piece of work.
   2026-11-29).
 - Version 1.5.19 of the tool runs on a Linux fleet box and answers without a terminal when signed out (measured,
   2026-11-29).
+- This design as written: the ten decisions in section 4, the fixed cap of 60 tool starts a day, and the keep-or-drop
+  rule in section 7 (owner, 2026-11-29).
 
 ### Waiting on you
 
 - Sign the tool in once on the fleet box, and create the switch file for the trial's project in the same sitting.
   Everything in section 3 waits on the sign-in.
-- Approve this design, or say what to change: above all L2, L3 and L10 (candidates only, never blocking, and the
-  tool sees only the hand-over), the fixed cap of 60 a day, and the keep-or-drop rule in section 7.
 
 ### Later
 
