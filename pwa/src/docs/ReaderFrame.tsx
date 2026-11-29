@@ -99,6 +99,7 @@ import { leafName } from './docsTree';
 import { copyText } from './share';
 import { READER_BODY, usePublishExportBody } from './exportBody';
 import { usePublishPrintSource } from './print/printSource';
+import { usePrintFigures } from './print/usePrintFigures';
 
 type LinkBase = Omit<DocLinkContextValue, 'urls'>;
 
@@ -255,16 +256,22 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
   // What Print draws from (spec 4.6): this text, ready once the frame has reported `ready` (or when the body is not the frame: the
   // plain view and its fallback, which the worker's print render answers for as for any text). Published while mounted.
   const printReady = state.s === 'ready' || state.s === 'fallback' || state.s === 'plain';
+  const mountRef = useRef<ReaderMount | null>(null);
+  // The frame's drawn figures for print (X2 P5.5): Print asks the live mount for a run at its press; a frame that is not up (the
+  // plain view, a fallback) answers that none can come.
+  const printFigures = usePrintFigures(() => (state.s === 'ready' ? mountRef.current?.printFigures?.() ?? false : false), text);
+  const figuresState = printFigures.state;
   usePublishPrintSource(useMemo(
-    () => ({ kind: 'markdown' as const, text, ready: printReady, ...(printImages === null ? {} : { images: printImages }) }),
-    [text, printReady, printImages]));
+    () => ({
+      kind: 'markdown' as const, text, ready: printReady, ...(printImages === null ? {} : { images: printImages }), figures: figuresState,
+    }),
+    [text, printReady, printImages, figuresState]));
   /** The bar this body's frame publishes once ready; `null`: its frame is on its own bar, or not mounted yet. */
   const [bar, setBar] = useState<ReaderBar | null>(null);
   const barSlot = useContext(ReaderBarContext);
   /** Reader mode's context; `null` outside a Docs screen, which reads as reader mode off. */
   const readerMode = useContext(ReaderModeContext);
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const mountRef = useRef<ReaderMount | null>(null);
   /** The frame theme the frame was last given: the mount's seed, then each `setPrefs`. */
   const seededPrefs = useRef<ReaderThemePref['theme'] | null>(null);
   /** The latest props, for the callbacks the frame holds for its whole life. */
@@ -795,6 +802,8 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
           live.current.readerMode?.setFigure(kind === 'overlay');
           live.current.readerMode?.activity();
         },
+        // The frame's drawn figures for print (X2 P5.5), to the body's figures hook, which checks each before anything uses it.
+        onPrintFigure: printFigures.onPrintFigure,
         copy: onCopy,
         reading,
         layout: mountLayout,

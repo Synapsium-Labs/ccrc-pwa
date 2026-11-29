@@ -36,6 +36,8 @@ const ROOTS: readonly string[] = [
   'chatMarks.ts', 'remarkChatMarks.ts',
   // Print and the block-boundary cutter (X2 P6.1): the render job's HTML parse, which alone imports the parser.
   'renderTree.ts', 'printAllow.ts',
+  // Print mode's words (X2 P5.5): the reader's addressees and qualifiers, one set for the frame and the print render; it imports nothing.
+  'readerVocabulary.ts',
   // The item profile's guard (desktop-polish wave 186): it imports nothing.
   'remarkItemGuard.ts',
   // The tracker job (X2 P5.2): the render job's chunk carries it, and it imports the rule core alone.

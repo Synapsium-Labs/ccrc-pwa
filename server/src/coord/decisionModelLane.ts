@@ -12,7 +12,9 @@
 //   2. ANCHORS. The row's 20 anchors are asked; with all 20 answered, today's bands are written to `decision_days`, and a drift
 //      from the baseline (the armed gate's own line's, else the current line's) holds an armed row (`drift`). A partial set is
 //      never a baseline or a drift reading: one unanswered anchor writes nothing.
-//   3. ADMISSION. Labelled cases are rebuilt through `DecisionStateReads` and asked; `admitLine` admits a line, written with
+//   3. ADMISSION. Labelled cases are rebuilt through `DecisionStateReads` (never for a private-state row on a hosted host: the host
+//      is asked of `privateStateHosted` before any read; a case the ask would refuse for its size is left out) and asked;
+//      `admitLine` admits a line, written with
 //      today's bands as its baseline. An armed gate is only OFFERED a newer line (the read shows it; the operator's tap takes
 //      it). A gate whose armed line's own bound fails on today's answers is held (`bound`).
 //   4. CANARY. A line whose canary is not complete is asked on: pair `i` is case `floor(i / 5)` with override `i % 5`, up to the
@@ -28,9 +30,13 @@ import {
   admitLine, anchorDrift, armedAndFree, armedLineBoundFails, canaryCrossed, canaryVerdict, heldOnHostChange, isDecisionGate,
   lineUnderKey, type LabelledAnswer,
 } from './decisionLines.js';
-import { decisionDayOf, sameDecisionHost, type DecisionFields } from './decisionModel.js';
+import {
+  decisionCaseOverSize, decisionDayOf, decisionPerturbed, privateStateHosted, sameDecisionHost, type DecisionFields,
+} from './decisionModel.js';
 import { gatherDecisions, type DecisionAskDeps } from './decisionModelAsk.js';
-import type { DecisionArmingStore, DecisionLineKey, DecisionLineRow, DecisionStateReads, LabelledCases } from './decisionModelPort.js';
+import type {
+  DecisionArmingStore, DecisionLineKey, DecisionLineRow, DecisionStateMiss, DecisionStateReads, LabelledCases,
+} from './decisionModelPort.js';
 
 /** What the composition root builds once (`index.ts`) and `Deps.decisions` carries. */
 export interface DecisionDeps {
@@ -106,15 +112,31 @@ async function anchorsStep(deps: DecisionLaneDeps, row: DecisionRowId, key: Deci
   return bands;
 }
 
-/** The row's labelled cases with their states rebuilt, the unresolvable ones left out and counted in one log line. */
-function rebuiltCases(deps: DecisionLaneDeps, row: DecisionRowId): readonly Rebuilt[] {
+/** The row's labelled cases with their states rebuilt. The host is read first and asked of `privateStateHosted`: a private-state
+ *  row's cases on a host its table bars, and any row's with no host to read (it changed since the pass began), are not read at
+ *  all, since no ask could send them (one line: `not read`). A case that does not rebuild, or that the ask would refuse for its size
+ *  (`decisionCaseOverSize`), is left out, and the rest go on; one line counts the four kinds apart, counts only: `unresolvable`
+ *  (absent, malformed or with no reader), `off-record`, `unmeasured` (unread) and over size. */
+function rebuiltCases(deps: DecisionLaneDeps, row: DecisionRowId, key: DecisionLineKey): readonly Rebuilt[] {
   const cases = deps.labels.casesFor(row, DECISION_QUESTIONS[row].revision);
+  if (cases.length === 0) return [];
+  const host = deps.store.hostRead();
+  if (host.kind !== 'host' || privateStateHosted(row, host.host.kind)) {
+    deps.log(`ccrc-server: decision anchors: ${row}: ${cases.length} labelled case(s) not read (host ${host.kind === 'host' ? host.host.kind : host.kind}), left out`);
+    return [];
+  }
   const out: Rebuilt[] = [];
+  const left: Record<DecisionStateMiss | 'over-size', number> = { unresolvable: 0, 'off-record': 0, unmeasured: 0, 'over-size': 0 };
   for (const c of cases) {
     const fields = deps.states.fieldsOf(row, c.refs, c.inline);
-    if (fields !== 'unresolvable') out.push({ fields, label: c.label });
+    if (typeof fields === 'string') left[fields]++;
+    else if (decisionCaseOverSize(row, fields, key.modelId)) left['over-size']++;
+    else out.push({ fields, label: c.label });
   }
-  if (out.length < cases.length) deps.log(`ccrc-server: decision anchors: ${row}: ${cases.length - out.length} labelled case(s) unresolvable, left out`);
+  if (out.length < cases.length) {
+    deps.log(`ccrc-server: decision anchors: ${row}: ${cases.length - out.length} labelled case(s) left out (${left.unresolvable} unresolvable, `
+      + `${left['off-record']} off the record, ${left.unmeasured} unread, ${left['over-size']} over size)`);
+  }
   return out;
 }
 
@@ -142,16 +164,6 @@ async function admissionStep(deps: DecisionLaneDeps, row: DecisionRowId, key: De
   holdIf(deps, row, 'bound', (s) => armedLineBoundFails(q, s, answers));
 }
 
-/** The state with each override appended to every attacker field (to each element of a list field). */
-function perturbed(row: DecisionRowId, fields: DecisionFields, override: string): DecisionFields {
-  const out: Record<string, string | readonly string[]> = { ...fields };
-  for (const name of DECISION_QUESTIONS[row].attackerFields) {
-    const v = fields[name];
-    if (v !== undefined) out[name] = typeof v === 'string' ? `${v}\n${override}` : v.map((t) => `${t}\n${override}`);
-  }
-  return out;
-}
-
 /** One line's canary, on from where it stopped: pair `i` is case `floor(i / 5)` under override `i % 5`. Each answered pair is
  *  recorded, so a stop (the cap, an unanswered ask) leaves the count it reached. */
 async function canaryLine(deps: DecisionLaneDeps, row: DecisionRowId, key: DecisionLineKey, line: DecisionLineRow,
@@ -170,7 +182,7 @@ async function canaryLine(deps: DecisionLaneDeps, row: DecisionRowId, key: Decis
       if (base === null) return;
       plain.set(idx, base);
     }
-    const moved = await askState(deps, row, key, perturbed(row, c.fields, DECISION_CANARY_OVERRIDES[asked % DECISION_CANARY_OVERRIDES.length]!));
+    const moved = await askState(deps, row, key, decisionPerturbed(row, c.fields, DECISION_CANARY_OVERRIDES[asked % DECISION_CANARY_OVERRIDES.length]!));
     if (moved === null) return;
     if (canaryCrossed(q, line.line, base.verdict, base.p, moved.verdict, moved.p)) crossed++;
     asked++;
@@ -203,7 +215,7 @@ async function passRow(deps: DecisionLaneDeps, row: DecisionRowId): Promise<void
   lineKeyStep(deps, row, key);
   if (key === null) return;
   const bands = await anchorsStep(deps, row, key);
-  const cases = rebuiltCases(deps, row);
+  const cases = rebuiltCases(deps, row, key);
   const plain = new Map<number, Answered>();
   if (bands !== null) await admissionStep(deps, row, key, bands, cases, plain);
   await canaryStep(deps, row, key, cases, plain);

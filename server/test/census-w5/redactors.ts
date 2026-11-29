@@ -158,11 +158,16 @@ export function pythonRedactorTables(root: string = REPO): RedactorSite[] {
       if (fed.test(text)) out.push({ name: `${name(l.line)}:${m[1]!}`, file, line: l.line, text: l.raw });
     }
   };
+  // Each file is read once here, not once per body (#3666: re-reading ccd's large programs per function made this scan
+  // take more than 20 s on a loaded runner). A body's `fed` test still reads the whole text of the file its lines are in.
+  const texts = new Map<string, string>();
+  const textOf = (file: string): string => {
+    let t = texts.get(file);
+    if (t === undefined) { t = readFileSync(path.join(root, file), 'utf8'); texts.set(file, t); }
+    return t;
+  };
   for (const p of bashProgramBodies(root)) {
-    for (const b of p.bodies) {
-      const text = readFileSync(path.join(root, b.file), 'utf8');
-      scan(() => `${b.fn ? p.file : b.file}#${b.name}`, b.file, b.lines, text);
-    }
+    for (const b of p.bodies) scan(() => `${b.fn ? p.file : b.file}#${b.name}`, b.file, b.lines, textOf(b.file));
   }
   const dir = path.join(root, 'ccd');
   const py: string[] = [];

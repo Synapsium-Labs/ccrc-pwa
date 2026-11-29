@@ -95,8 +95,9 @@ function httpsHostOf(origin: string): { hostname: string; host: string } {
 type Checked = { ok: true; host: string } | { ok: false; detail: string };
 
 /** What a refusal's detail says in place of a value the answer mask would alter, and in place of a site rule sentence that would
- *  name such a host or suffix (X5-FU, the coordinator's ruling on item 3): the setup command's words, `ccd/ccrc#_art_q`. */
-const MASKED_VALUE = '(a value with a credential\'s shape, not shown)';
+ *  name such a host or suffix (X5-FU, the coordinator's ruling on item 3): the setup command's words, `ccd/ccrc#_art_q`.
+ *  `config.ts`'s CCRC_PORT warning says `MASKED_VALUE` too (X5-FU2 item 3), so one phrase stands for a withheld value. */
+export const MASKED_VALUE = '(a value with a credential\'s shape, not shown)';
 const MASKED_SITE = 'it fails the site rule against the console\'s host (a name with a credential\'s shape is not shown)';
 /** A detail's quoter under `masks`: the value as written (`quoted`), or `MASKED_VALUE` for one the mask would alter. */
 const shownUnder = (masks: (s: string) => boolean) => (v: string): string => (masks(v) ? MASKED_VALUE : quoted(v));

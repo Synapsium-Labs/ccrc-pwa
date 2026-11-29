@@ -13,7 +13,7 @@ import {
   type ActRowLookup, type ClassMember, type CoverKind, type OverlordActKind, type OverlordActRow,
 } from '../../../shared/overlord.js';
 import { ISOLATION_UNMEASURED, type IsolationRead } from '../../../shared/isolation.js';
-import type { CallerStrength } from '../../../shared/overlord-identity.js';
+import { CALLER_STRENGTHS, type CallerStrength } from '../../../shared/overlord-identity.js';
 import type { CeilingVerdict } from '../../src/coord/overlordActCeiling.js';
 import type { ActTarget, CommandFact, GrantFact, MayActAnswer, MayActFacts } from '../../src/coord/overlordMayAct.js';
 import path from 'node:path';
@@ -62,43 +62,74 @@ type Verdict = 'covers' | 'no' | 'unmeasured';
 type PathKind = 'none' | 'stated-entry' | 'operator-request' | 'command' | 'grant';
 interface Candidate { readonly kind: PathKind; readonly id: number | null; readonly v: Verdict; readonly grant: GrantFact | null }
 
-/** The rule list's grant test: any failing check is `no`, else any unread fact is `unmeasured`, else it covers. */
+// Small readers for the positive form: a value outside its declared type (only a cast makes one) is never a pass.
+type Obj = Readonly<Record<string, unknown>>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null;
+const isNum = (v: unknown): v is number => typeof v === 'number';
+/** A membership test on the strengths list: a string that is one of its words, and nothing that merely coerces to one. */
+const isStrength = (v: unknown): v is CallerStrength => (CALLER_STRENGTHS as readonly unknown[]).includes(v);
+
+/** The rule list's grant test: any failing check is `no`, else any unread fact is `unmeasured`, else it covers. Every check
+ *  reads its facts in the positive form: a fact that is not of its type is unread, and an object-valued fact that is not an
+ *  object never throws. */
 function oracleGrant(g: GrantFact, kind: string, target: ActTarget, f: MayActFacts, now: number): Verdict {
   let no = false;
   let unread = false;
-  const gf = f.grantFacts;
+  const gfRaw: unknown = f.grantFacts;
+  const gf: Obj | null = isObj(gfRaw) ? gfRaw : null;
   if (g.state !== 'live') no = true;
+  // Positive form: the suspended list is read only when it is an array of numbers; any other value is unread.
   if (gf === null) unread = true;
-  else if (gf.suspendedNow.includes(g.id)) no = true;
+  else if (!Array.isArray(gf.suspendedNow) || !(gf.suspendedNow as readonly unknown[]).every(isNum)) unread = true;
+  else if ((gf.suspendedNow as readonly number[]).includes(g.id)) no = true;
   if (g.effect !== kind) no = true;
-  const p = target.programme;
-  if (p === null || p.id !== g.scope.programme || p.incarnation !== g.scope.incarnation) no = true;
-  if (!(now < g.expiresAt)) no = true;
-  for (const c of g.conditions) {
-    if (c.kind === 'operator-started-only') {
-      if (target.startedBy === 'unmeasured') unread = true;
-      else if (target.startedBy !== 'operator') no = true;
-    } else if (c.kind === 'max-per-day') {
-      // Read in the positive form: only a number is a reading; absent, `unmeasured` or any other value is unread.
-      const used: unknown = gf === null ? 'unmeasured' : gf.usesToday[g.id] ?? 'unmeasured';
-      if (typeof used !== 'number') unread = true;
-      else if (!(used < c.n)) no = true;
-    } else if (c.kind === 'model-class') {
-      const mc = gf === null ? 'unmeasured' : gf.modelClass;
-      if (mc === 'unmeasured') unread = true;
-      else if (mc !== c.modelClass) no = true;
-    } else if (c.kind === 'only-when-recommended-by-coordinator') {
-      // Positive form: exactly `true` covers, exactly `false` is `no`, any other value (`unmeasured` included) is unread.
-      const rec: unknown = gf === null ? 'unmeasured' : gf.recommendedByCoordinator;
-      if (rec === true) { /* covers */ }
-      else if (rec === false) no = true;
-      else unread = true;
-    } else {
-      // A kind this build does not know (cast in by a test, so the type calls it unreachable): an unread fact, never a pass
-      // and never a `no` by itself. The kind is read through a widened type, which `never` would not allow.
-      const unknown: { readonly kind: string } = c;
-      void unknown.kind;
-      unread = true;
+  // Positive form: the target's programme is read only when it is an object with a number `id` and `incarnation`; a `null`
+  // programme is `no`; a programme or a scope not of its type is unread; then a mismatch is `no`.
+  const tgt: unknown = target;
+  const p: unknown = isObj(tgt) ? tgt.programme : undefined;
+  const sc: unknown = g.scope;
+  const pRead = p !== null && isObj(p) && isNum(p.id) && isNum(p.incarnation);
+  const scRead = isObj(sc) && isNum(sc.programme) && isNum(sc.incarnation);
+  if (p === null) no = true;
+  else if (!pRead || !scRead) unread = true;
+  else if ((p as Obj).id !== (sc as Obj).programme || (p as Obj).incarnation !== (sc as Obj).incarnation) no = true;
+  // Positive form: expiry needs two numbers, else it is unread.
+  const exp: unknown = g.expiresAt;
+  const nowV: unknown = now;
+  if (!isNum(nowV) || !isNum(exp)) unread = true;
+  else if (!(nowV < exp)) no = true;
+  // Positive form: the conditions are read only as an array, and an element only as an object.
+  const conds: unknown = g.conditions;
+  if (!Array.isArray(conds)) unread = true;
+  else {
+    for (const cv of conds as readonly unknown[]) {
+      if (!isObj(cv)) { unread = true; continue; }
+      if (cv.kind === 'operator-started-only') {
+        const sb: unknown = isObj(tgt) ? tgt.startedBy : undefined;
+        if (sb === 'unmeasured') unread = true;
+        else if (sb !== 'operator') no = true;
+      } else if (cv.kind === 'max-per-day') {
+        // Positive form: `n` must be a number; the use count is read only from an object, and only a number there is a reading.
+        const uses: unknown = gf === null ? undefined : gf.usesToday;
+        const used: unknown = isObj(uses) ? uses[g.id] : undefined;
+        if (!isNum(cv.n) || !isNum(used)) unread = true;
+        else if (!(used < cv.n)) no = true;
+      } else if (cv.kind === 'model-class') {
+        // Positive form: both class words must be strings and the fleet's not `unmeasured`; then equal covers, else `no`.
+        const mc: unknown = gf === null ? undefined : gf.modelClass;
+        if (typeof cv.modelClass !== 'string' || typeof mc !== 'string' || mc === 'unmeasured') unread = true;
+        else if (mc !== cv.modelClass) no = true;
+      } else if (cv.kind === 'only-when-recommended-by-coordinator') {
+        // Positive form: exactly `true` covers, exactly `false` is `no`, any other value (`unmeasured` included) is unread.
+        const rec: unknown = gf === null ? 'unmeasured' : gf.recommendedByCoordinator;
+        if (rec === true) { /* covers */ }
+        else if (rec === false) no = true;
+        else unread = true;
+      } else {
+        // A kind this build does not know (cast in by a test, so the type calls it unreachable): an unread fact, never a pass
+        // and never a `no` by itself.
+        unread = true;
+      }
     }
   }
   return no ? 'no' : unread ? 'unmeasured' : 'covers';
@@ -112,15 +143,22 @@ function oraclePath(c: Candidate, row: OverlordActRow, effRow: OverlordActRow | 
   const pathText = c.kind === 'none' ? 'none' : `${c.kind}:${c.id}`;
   const refusal = (word: string, step: string): Expected => refusalAt(word, step, pathText);
   // 4
+  // Positive form: the caller's strength, and the grant's least strength on the grant path, must each be one of the strengths
+  // list's words (a membership test: a non-string, or an object that only coerces to a word, is not one), else too weak.
+  const grantStrength: unknown = c.grant === null ? undefined : (c.grant as { readonly leastStrength?: unknown }).leastStrength;
+  if (!isStrength(f.caller) || (c.grant !== null && !isStrength(grantStrength))) return refusal('identity-too-weak', 'identity');
   let need = strengthRank(row.leastStrength);
   if (effRow !== null) need = Math.max(need, strengthRank(effRow.leastStrength));
-  if (c.grant !== null) need = Math.max(need, strengthRank(c.grant.leastStrength));
+  if (isStrength(grantStrength)) need = Math.max(need, strengthRank(grantStrength));
   if (strengthRank(f.caller) < need) return refusal('identity-too-weak', 'identity');
   // 5
   if (onCommand || onGrant) {
-    // Positive form: a measured separate user or host goes on, a measured shared user is `server-not-isolated`, and anything
-    // else (any other kind or word included) is `unmeasured`. Read through a widened type, so a cast-in value is not unreachable.
-    const iso: { readonly kind: unknown; readonly word?: unknown } = f.isolation;
+    // Positive form: an isolation read that is not an object is `unmeasured`; a measured separate user or host goes on, a
+    // measured shared user is `server-not-isolated`, and anything else (any other kind or word included) is `unmeasured`.
+    // Read through a widened type, so a cast-in value is not unreachable.
+    const isoRaw: unknown = f.isolation;
+    if (!isObj(isoRaw)) return refusal('unmeasured', 'isolation');
+    const iso = isoRaw as { readonly kind: unknown; readonly word?: unknown };
     if (iso.kind === 'measured' && (iso.word === 'separate-user' || iso.word === 'separate-host')) { /* goes on */ }
     else if (iso.kind === 'measured' && iso.word === 'shared-user') return refusal('server-not-isolated', 'isolation');
     else return refusal('unmeasured', 'isolation');
@@ -150,7 +188,9 @@ function oraclePath(c: Candidate, row: OverlordActRow, effRow: OverlordActRow | 
   // 9
   const a = f.answer;
   if (row.answer || onGrant) {
-    // Positive form: kind exactly `answer` goes on, exactly `not-an-answer` is as before, any other kind is `unmeasured`.
+    // Positive form: answer facts that are not an object are `unmeasured`; kind exactly `answer` goes on, exactly
+    // `not-an-answer` is as before, any other kind is `unmeasured`.
+    if (!isObj(a as unknown)) return refusal('unmeasured', 'evidence');
     const ak: unknown = a.kind;
     if (ak === 'not-an-answer') return refusal(row.answer ? 'unmeasured' : 'evidence-too-weak', 'evidence');
     if (ak !== 'answer' || a.kind !== 'answer') return refusal('unmeasured', 'evidence');
@@ -193,6 +233,8 @@ export function mayActOracle(act: string, effect: string | null, target: ActTarg
   const effRow = effect === null ? null : lookup(effect);
   // 2
   const ec = f.effectCeiling;
+  // Positive form: a verdict that is neither `not-asked` nor an object is `unmeasured`, before the other rules.
+  if ((ec as unknown) !== 'not-asked' && !isObj(ec as unknown)) return refusal('unmeasured', 'effect-ceiling');
   if (ec === 'not-asked') {
     if (effRow !== null && effRow.ceiling.kind === 'counted') {
       return { kind: 'ceiling', word: 'ceiling', mode: null, authority: null, step: 'effect-ceiling', path: null,
@@ -209,46 +251,59 @@ export function mayActOracle(act: string, effect: string | null, target: ActTarg
     members.some((m) => !CLASS_COVERS[m.member].includes(kind) || !rowOf(m).covers.includes(kind));
   const kindOf = (m: ClassMember): string => (m.from === 'act' ? act : effect!);
   const cands: Candidate[] = [];
+  // An unread cover fact: one that is not of its type, so it adds no candidate but is as unread as an `unmeasured` candidate.
+  let unreadFact = false;
+  // A candidate's id must be a number: `no` beats `unmeasured` beats `covers`, and a non-number id is one more `unmeasured`.
+  const withId = (v: Verdict, id: unknown): Verdict => (v === 'covers' && !isNum(id) ? 'unmeasured' : v);
+  const idOf = (id: unknown): number | null => (isNum(id) ? id : null);
   if (members.length === 0) cands.push({ kind: 'none', id: null, v: 'covers', grant: null });
   else {
-    const e = f.statedEntry;
-    if (e.kind === 'cited') {
+    // Positive form: each cover fact is read as an object first; only `none` or its candidate kind is a reading.
+    const e: unknown = f.statedEntry;
+    if (isObj(e) && e.kind === 'none') { /* adds nothing */ }
+    else if (isObj(e) && e.kind === 'cited') {
       // Positive form: the entry holds only when each of the five booleans is exactly `true`.
       const bits: readonly unknown[] = [e.active, e.stated, e.restsOnOperatorMessage, e.confirmedOrWhole, e.subjectMatches];
       const holds = bits.every((b) => b === true);
-      cands.push({ kind: 'stated-entry', id: e.id, v: barred('stated-entry') || !holds ? 'no' : 'covers', grant: null });
-    }
-    const r = f.request;
-    if (r.kind === 'bound') {
+      cands.push({ kind: 'stated-entry', id: idOf(e.id), v: withId(barred('stated-entry') || !holds ? 'no' : 'covers', e.id), grant: null });
+    } else unreadFact = true;
+    const r: unknown = f.request;
+    if (isObj(r) && r.kind === 'none') { /* adds nothing */ }
+    else if (isObj(r) && r.kind === 'bound') {
       // Positive form: origin exactly `operator`; then `namesTarget` exactly `true` covers, exactly `false` is `no`, any other
       // value (`unmeasured` included) is `unmeasured`.
       const names: unknown = r.namesTarget;
       const v: Verdict = barred('operator-request') || r.origin !== 'operator' ? 'no'
         : names === true ? 'covers' : names === false ? 'no' : 'unmeasured';
-      cands.push({ kind: 'operator-request', id: r.id, v, grant: null });
-    }
-    const c = f.command;
-    if (c !== null) {
+      cands.push({ kind: 'operator-request', id: idOf(r.id), v: withId(v, r.id), grant: null });
+    } else unreadFact = true;
+    const c: unknown = f.command;
+    if (c === null) { /* adds nothing */ }
+    else if (isObj(c)) {
       // Positive form: `live` and `forThisProposal` exactly `true`, else `no`; then `targetsMoved` exactly `false` covers,
       // exactly `true` is `no`, any other value (`unmeasured` included) is `unmeasured`.
-      const live: unknown = c.live;
-      const forThis: unknown = c.forThisProposal;
-      const moved: unknown = c.targetsMoved;
-      const v: Verdict = barred('command') || live !== true || forThis !== true ? 'no'
-        : moved === false ? 'covers' : moved === true ? 'no' : 'unmeasured';
-      cands.push({ kind: 'command', id: c.id, v, grant: null });
-    }
-    for (const g of [...grants].sort((x, y) => x.id - y.id)) {
-      let v: Verdict = 'covers';
-      if (barred('grant')) v = 'no';
-      else {
-        const vs = members.map((m) => oracleGrant(g, kindOf(m), target, f, now));
-        v = vs.includes('no') ? 'no' : vs.includes('unmeasured') ? 'unmeasured' : 'covers';
+      const v: Verdict = barred('command') || c.live !== true || c.forThisProposal !== true ? 'no'
+        : c.targetsMoved === false ? 'covers' : c.targetsMoved === true ? 'no' : 'unmeasured';
+      cands.push({ kind: 'command', id: idOf(c.id), v: withId(v, c.id), grant: null });
+    } else unreadFact = true;
+    // Positive form: grants that are not an array add no candidate and are unread; an element that is not an object or has a
+    // non-number id is dropped and unread. A grant path uses the FIRST kept element with its id, in the kept list's own order.
+    if (!Array.isArray(grants)) unreadFact = true;
+    else {
+      const kept = (grants as readonly unknown[]).filter((x): x is GrantFact => isObj(x) && isNum(x.id));
+      if (kept.length !== grants.length) unreadFact = true;
+      for (const g of [...kept].sort((x, y) => x.id - y.id)) {
+        let v: Verdict = 'covers';
+        if (barred('grant')) v = 'no';
+        else {
+          const vs = members.map((m) => oracleGrant(g, kindOf(m), target, f, now));
+          v = vs.includes('no') ? 'no' : vs.includes('unmeasured') ? 'unmeasured' : 'covers';
+        }
+        cands.push({ kind: 'grant', id: g.id, v, grant: kept.find((k) => k.id === g.id)! });
       }
-      cands.push({ kind: 'grant', id: g.id, v, grant: g });
     }
   }
-  const unread = cands.some((c) => c.v === 'unmeasured');
+  const unread = unreadFact || cands.some((c) => c.v === 'unmeasured');
   const paths = cands.filter((c) => c.v === 'covers');
   if (paths.length === 0) return unread ? refusal('unmeasured', 'covers') : refusal('operator-only', 'covers');
   // 4 to 15 on each path, and the best answers (R-d)
@@ -259,6 +314,15 @@ export function mayActOracle(act: string, effect: string | null, target: ActTarg
   }
   // An unread cover turns only a plain refusal into `unmeasured`, never a `defer`, which ranks above it.
   if (best!.kind === 'refused' && best!.word !== 'defer' && unread) return refusal('unmeasured', 'covers');
+  if (best!.kind === 'allowed') {
+    // Positive form: the allow binds the target, the key and the generation, so each must be of its type; if one is not, the
+    // answer is `unmeasured` at the step and path the allow would have answered on.
+    const tgt: unknown = target;
+    const tp: unknown = isObj(tgt) ? tgt.programme : undefined;
+    const bound = isObj(tgt) && (tp === null || (isObj(tp) && isNum(tp.id) && isNum(tp.incarnation)))
+      && typeof (f.naturalKey as unknown) === 'string' && isNum(f.generation as unknown);
+    if (!bound) return refusalAt('unmeasured', best!.step, best!.path);
+  }
   return best!;
 }
 
@@ -841,6 +905,43 @@ function namedCases(m: MayActModule): Record<string, SuiteCase> {
       expect(m.spendMayActAllow({ ...b.allow } as typeof b.allow)).toBe(false);
       expect(m.isMayActAllow(b.allow)).toBe(true);
     },
+    // ---- the allow's three states (act rows part three, call 2084): one read, which changes neither registry
+    'mayActAllowState answers fresh for an allow minted here and not spent, and reading it changes nothing': () => {
+      const a = go(m, 'rekick-coordinator', null);
+      if (a.kind !== 'allowed') throw new Error('expected an allow');
+      for (let i = 0; i < 3; i += 1) expect(m.mayActAllowState(a.allow)).toBe('fresh');
+      expect(m.isMayActAllow(a.allow)).toBe(true);
+      expect(m.spendMayActAllow(a.allow)).toBe(true);
+    },
+    'mayActAllowState answers spent once spent, and spent stays spent': () => {
+      const a = go(m, 'rekick-coordinator', null);
+      if (a.kind !== 'allowed') throw new Error('expected an allow');
+      expect(m.spendMayActAllow(a.allow)).toBe(true);
+      expect(m.mayActAllowState(a.allow)).toBe('spent');
+      expect(m.spendMayActAllow(a.allow)).toBe(false);
+      expect(m.mayActAllowState(a.allow)).toBe('spent');
+      expect(m.isMayActAllow(a.allow)).toBe(false);
+    },
+    'mayActAllowState answers forged for a frozen clone, a spread copy, a parsed copy and a value that is not an object, and forged never becomes fresh': () => {
+      const a = go(m, 'rekick-coordinator', null);
+      if (a.kind !== 'allowed') throw new Error('expected an allow');
+      const clone = Object.freeze({ ...a.allow });
+      const copies: readonly unknown[] = [clone, { ...a.allow }, JSON.parse(JSON.stringify(a.allow)), null, undefined, 7, 'fresh', {}];
+      for (const v of copies) expect(m.mayActAllowState(v), String(v)).toBe('forged');
+      expect(m.spendMayActAllow(clone as typeof a.allow)).toBe(false);
+      expect(m.mayActAllowState(clone)).toBe('forged');
+      expect(m.isMayActAllow(clone)).toBe(false);
+      // The original is untouched by every read of its copies.
+      expect(m.mayActAllowState(a.allow)).toBe('fresh');
+    },
+    'the allow\'s three words are exactly fresh, spent and forged, and isMayActAllow is mayActAllowState read as fresh': () => {
+      expect(m.MAY_ACT_ALLOW_STATES).toEqual(['fresh', 'spent', 'forged']);
+      const a = go(m, 'rekick-coordinator', null);
+      if (a.kind !== 'allowed') throw new Error('expected an allow');
+      for (const v of [a.allow, { ...a.allow }, null]) expect(m.isMayActAllow(v), String(v)).toBe(m.mayActAllowState(v) === 'fresh');
+      m.spendMayActAllow(a.allow);
+      expect(m.isMayActAllow(a.allow)).toBe(m.mayActAllowState(a.allow) === 'fresh');
+    },
     // ---- the grant path
     'a grant that covers, evidence enough, a clear blind check and an operator caller is allow-by-grant': () => {
       isAllowed(go(m, 'approve-spec', null, GRANT_FACTS, [grant('approve-spec')]), 'allow-by-grant', 'act', 'grant:21', 'by-grant');
@@ -889,8 +990,10 @@ function namedCases(m: MayActModule): Record<string, SuiteCase> {
       const oddAnswer = odd<typeof ANS>({ ...ANS, kind: 'answr', askOrAct: 'ask', blindCheck: 'not-clear' });
       isRefused(go(m, 'approve-spec', null, { ...GRANT_FACTS, answer: oddAnswer }, [grant('approve-spec')]), 'unmeasured', 'evidence');
       isRefused(go(m, 'syn-ans-none', null, { answer: oddAnswer }, [], { lookup: lookupSyn }), 'unmeasured', 'evidence');
-      // An entry's booleans, a request's naming and a command's facts.
-      isRefused(go(m, 'state-a-fact', null, { statedEntry: odd({ ...ENTRY, active: 'yes' }), answer: ANS }), 'operator-only', 'covers');
+      // An entry's five booleans, each cast in turn (review 4231 F-A), a request's naming and a command's facts.
+      for (const key of ['active', 'stated', 'restsOnOperatorMessage', 'confirmedOrWhole', 'subjectMatches'] as const) {
+        isRefused(go(m, 'state-a-fact', null, { statedEntry: odd({ ...ENTRY, [key]: 'yes' }), answer: ANS }), 'operator-only', 'covers');
+      }
       isRefused(go(m, 'relay', 'widen-scope', { request: odd({ ...REQ, namesTarget: 'yes' }) }), 'unmeasured', 'covers');
       isRefused(go(m, 'approve-spec', null, { command: odd({ ...CMD, live: 'yes' }) }), 'operator-only', 'covers');
       isRefused(go(m, 'approve-spec', null, { command: odd({ ...CMD, forThisProposal: 1 }) }), 'operator-only', 'covers');
@@ -902,6 +1005,75 @@ function namedCases(m: MayActModule): Record<string, SuiteCase> {
       isRefused(go(m, 'read', null, { cell: 'armed', armedLive: odd('yes') }), 'unmeasured', 'arming');
       const c = go(m, 'relay', 'widen-scope', { request: REQ, effectCeiling: odd({ pass: 'yes', word: 'act-ceiling', group: 'relay' }) });
       expect(c.kind).toBe('ceiling');
+    },
+    'a strength that only coerces to a strength word is not one: the caller and a grant\'s least refuse at identity (review 4231 F-D)': () => {
+      const odd = <T>(v: unknown): T => v as T;
+      const coerced: readonly unknown[] = [['attributed'], { toString: () => 'attributed' }, ['operator'], { toString: () => 'operator' }, 'admin'];
+      for (const caller of coerced) {
+        isRefused(go(m, 'approve-spec', null, { ...GRANT_FACTS, caller: odd(caller) }, [grant('approve-spec')]), 'identity-too-weak', 'identity');
+      }
+      for (const least of coerced) {
+        isRefused(go(m, 'approve-spec', null, GRANT_FACTS, [grant('approve-spec', { leastStrength: odd(least) })]), 'identity-too-weak', 'identity');
+      }
+    },
+    'an object-valued fact that is not an object is unread, never a throw and never an allow (review 4231 F-C, M-5)': () => {
+      const odd = <T>(v: unknown): T => v as T;
+      const answered = (f: () => MayActAnswer): MayActAnswer => {
+        let a: MayActAnswer | undefined;
+        expect(() => { a = f(); }).not.toThrow();
+        return a!;
+      };
+      // The effect's ceiling: neither `not-asked` nor a verdict.
+      for (const v of [null, undefined, 0, 'nope']) {
+        isRefused(answered(() => go(m, 'relay', 'widen-scope', { request: REQ, effectCeiling: odd(v) })), 'unmeasured', 'effect-ceiling');
+      }
+      // The cover facts, read only when the class has members.
+      for (const v of [null, 7, 'cited', { kind: 'cite' }]) {
+        isRefused(answered(() => go(m, 'state-a-fact', null, { statedEntry: odd(v), answer: ANS })), 'unmeasured', 'covers');
+        isRefused(answered(() => go(m, 'relay', 'widen-scope', { request: odd(v) })), 'unmeasured', 'covers');
+      }
+      for (const v of [undefined, 7, 'cmd']) isRefused(answered(() => go(m, 'approve-spec', null, { command: odd(v) })), 'unmeasured', 'covers');
+      for (const v of [null, 'ab', {}, 21]) isRefused(answered(() => go(m, 'approve-spec', null, GRANT_FACTS, odd(v))), 'unmeasured', 'covers');
+      for (const v of [null, 'g', { ...grant('approve-spec'), id: '21' }]) {
+        isRefused(answered(() => go(m, 'approve-spec', null, GRANT_FACTS, [odd(v)])), 'unmeasured', 'covers');
+      }
+      // An allow beside an unread cover stands.
+      isAllowed(answered(() => go(m, 'approve-spec', null, GRANT_FACTS, [grant('approve-spec'), odd(null)])), 'allow-by-grant', 'act', 'grant:21');
+      // The isolation read and the answer facts.
+      isRefused(answered(() => go(m, 'approve-spec', null, { command: CMD, isolation: odd(null) })), 'unmeasured', 'isolation');
+      for (const v of [null, 'answer']) {
+        isRefused(answered(() => go(m, 'approve-spec', null, { ...GRANT_FACTS, answer: odd(v) }, [grant('approve-spec')])), 'unmeasured', 'evidence');
+        isRefused(answered(() => go(m, 'syn-ans-none', null, { answer: odd(v) }, [], { lookup: lookupSyn })), 'unmeasured', 'evidence');
+      }
+    },
+    'an id that is not a number never covers: an entry, a request and a command answer unmeasured (review 4231)': () => {
+      const odd = <T>(v: unknown): T => v as T;
+      isRefused(go(m, 'state-a-fact', null, { statedEntry: odd({ ...ENTRY, id: '12' }), answer: ANS }), 'unmeasured', 'covers');
+      isRefused(go(m, 'relay', 'widen-scope', { request: odd({ ...REQ, id: '11' }) }), 'unmeasured', 'covers');
+      isRefused(go(m, 'approve-spec', null, { command: odd({ ...CMD, id: null }) }), 'unmeasured', 'covers');
+      // A failing fact still answers no before an unread id.
+      isRefused(go(m, 'state-a-fact', null, { statedEntry: odd({ ...ENTRY, id: '12', active: false }), answer: ANS }), 'operator-only', 'covers');
+    },
+    'the facts an allow binds are held to their types: a cast key, generation or target is unmeasured where the allow was (review 4231)': () => {
+      const odd = <T>(v: unknown): T => v as T;
+      // Called directly, so a `null` target is passed as it is (the `go` helper reads a missing target as its default).
+      const read = (target: unknown): MayActAnswer => m.overlordMayAct('read', null, odd(target), [], facts(), NOW);
+      isAllowed(go(m, 'read', null), 'allow', 'act', 'none', 'not-an-answer');
+      isRefused(go(m, 'read', null, { naturalKey: odd(7) }), 'unmeasured', 'not-an-answer');
+      isRefused(go(m, 'read', null, { generation: odd('5') }), 'unmeasured', 'not-an-answer');
+      for (const target of [null, 'p', { programme: undefined, startedBy: null }, { programme: { id: '3', incarnation: 2 }, startedBy: 'operator' },
+        { programme: { id: 3, incarnation: null }, startedBy: 'operator' }]) {
+        isRefused(read(target), 'unmeasured', 'not-an-answer');
+      }
+      isAllowed(read({ programme: null, startedBy: null }), 'allow', 'act', 'none');
+      // On the request path the read is at its own step and path.
+      const a = go(m, 'relay', 'widen-scope', { request: REQ, naturalKey: odd(null) });
+      isRefused(a, 'unmeasured', 'not-an-answer');
+      expect(a.evidence.path).toEqual({ cover: 'operator-request', id: 11 });
+    },
+    'the two lists built by subtraction are exactly what the rule names (review 4231 M-10)': () => {
+      expect(m.ISOLATED_WORDS).toEqual(['separate-user', 'separate-host']);
+      expect(m.PASSING_CELLS).toEqual(['allow', 'proposal', 'armed', 'by-grant']);
     },
     'a value that cannot be turned into text is still answered: the decider never throws on a cast read (review 4224 F3)': () => {
       for (const v of [Symbol('cast'), Object.create(null) as object]) {
@@ -1082,6 +1254,64 @@ export function grantCoversCases(m: MayActModule): Record<string, SuiteCase> {
         expect(v).toBe('unmeasured');
       }
     },
+    'a fact list that is not a list of its type cannot say: suspended grants and conditions (review 4231 F-C)': () => {
+      const odd = <T>(v: unknown): T => v as T;
+      for (const s of ['', 'abc', null, {}, 21, ['21'], [21, '22']]) {
+        let v: string | undefined;
+        expect(() => { v = gc(m, g(), { gf: { ...GF, suspendedNow: odd(s) } }); }, String(s)).not.toThrow();
+        expect(v, JSON.stringify(s)).toBe('unmeasured');
+      }
+      for (const conditions of ['', 'x', null, {}, 5, [null], ['operator-started-only']]) {
+        let v: string | undefined;
+        expect(() => { v = gc(m, g({ conditions: odd(conditions) })); }, String(conditions)).not.toThrow();
+        expect(v, JSON.stringify(conditions)).toBe('unmeasured');
+        expect(gc(m, g({ conditions: odd(conditions), state: 'revoked' })), JSON.stringify(conditions)).toBe('no');
+      }
+      expect(gc(m, g(), { gf: { ...GF, suspendedNow: [22, 23] } })).toBe('covers');
+    },
+    'grant facts, a scope or a target programme that is not of its type cannot say, never a throw (review 4231 F-C, M-5)': () => {
+      const odd = <T>(v: unknown): T => v as T;
+      const said = (f: () => string): string => {
+        let v: string | undefined;
+        expect(() => { v = f(); }).not.toThrow();
+        return v!;
+      };
+      for (const gf of [7, 'x', true]) expect(said(() => gc(m, g(), { gf: odd(gf) })), String(gf)).toBe('unmeasured');
+      // Grant facts left undefined, called directly (the `gc` helper reads a missing value as its default).
+      expect(said(() => m.grantCovers(g(), GKIND, TARGET, facts({ grantFacts: odd(undefined) }), NOW).kind)).toBe('unmeasured');
+      for (const scope of [null, undefined, 'p', { programme: '3', incarnation: '2' }, { programme: 3 }]) {
+        expect(said(() => gc(m, g({ scope: odd(scope) }))), JSON.stringify(scope)).toBe('unmeasured');
+      }
+      // Two casts that would be equal as text: neither is a number, so neither is compared.
+      const textual = odd<ActTarget>({ programme: { id: '3', incarnation: '2' }, startedBy: 'operator' });
+      expect(said(() => gc(m, g({ scope: odd({ programme: '3', incarnation: '2' }) }), { target: textual }))).toBe('unmeasured');
+      // Called directly, so a `null` target is passed as it is (the `gc` helper reads a missing target as its default).
+      const direct = (grantRow: GrantFact, target: unknown): string => m.grantCovers(grantRow, GKIND, odd(target), facts({ grantFacts: GF }), NOW).kind;
+      for (const target of [null, 'p', { programme: undefined, startedBy: 'operator' }, { programme: { id: '3', incarnation: 2 }, startedBy: 'operator' }]) {
+        expect(said(() => direct(g(), target)), JSON.stringify(target)).toBe('unmeasured');
+      }
+      // Who started it, read from a `null` target, is not the operator: a `no`, which beats the unread programme, and no throw.
+      expect(said(() => direct(g({ conditions: [{ kind: 'operator-started-only' }] }), null))).toBe('no');
+    },
+    'an expiry, a clock, a limit or a model class not of its type cannot say (review 4231 M-2)': () => {
+      const odd = <T>(v: unknown): T => v as T;
+      for (const expiresAt of ['1e20', null, '999999999']) expect(gc(m, g({ expiresAt: odd(expiresAt) })), String(expiresAt)).toBe('unmeasured');
+      // Called directly, so a `null` clock is passed as it is.
+      for (const now of ['5', null]) expect(m.grantCovers(g(), GKIND, TARGET, facts({ grantFacts: GF }), odd(now)).kind, String(now)).toBe('unmeasured');
+      expect(gc(m, g({ conditions: [{ kind: 'max-per-day', n: odd('5') }] }), { gf: { ...GF, usesToday: { 21: 1 } } })).toBe('unmeasured');
+      for (const usesToday of [null, 'abc', 7]) {
+        let v: string | undefined;
+        expect(() => { v = gc(m, g({ conditions: [{ kind: 'max-per-day', n: 3 }] }), { gf: { ...GF, usesToday: odd(usesToday) } }); }).not.toThrow();
+        expect(v, String(usesToday)).toBe('unmeasured');
+      }
+      const model = (want: unknown, have: unknown): string =>
+        gc(m, g({ conditions: [{ kind: 'model-class', modelClass: odd(want) }] }), { gf: { ...GF, modelClass: odd(have) } });
+      expect(model(undefined, undefined)).toBe('unmeasured');
+      expect(model(5, 5)).toBe('unmeasured');
+      expect(model('class-a', 5)).toBe('unmeasured');
+      expect(model(5, 'class-a')).toBe('unmeasured');
+      expect(model('class-a', 'class-a')).toBe('covers');
+    },
     'every condition must hold: one that fails among holding ones is no': () => {
       const c = g({ conditions: [{ kind: 'operator-started-only' }, { kind: 'model-class', modelClass: 'class-a' }, { kind: 'only-when-recommended-by-coordinator' }, { kind: 'max-per-day', n: 2 }] });
       const gf = { ...GF, usesToday: { 21: 1 } };
@@ -1133,12 +1363,12 @@ export const MAY_ACT_SET: MutantSet<MayActModule> = {
     { id: 'D69 an entry boolean read as truthy (review 4224)', old: 'const holds = e.active === true &&', new: 'const holds = !!e.active &&' },
     { id: 'D11 an overlord request covers', old: ": r.origin !== 'operator' ? {", new: ': false ? {' },
     { id: 'D12 an unread naming reads as named', old: ": { kind: 'unmeasured', fact: said`whether request ${r.id} names the target` } });", new: ': COVERS });' },
-    { id: 'D13 a request not naming the target covers', old: ': names === true ? COVERS : names === false ? {', new: ': names === true || names === false ? COVERS : names === false ? {' },
+    { id: 'D13 a request not naming the target covers', old: ": names === true ? numbered(r.id, 'the request') : names === false ? {", new: ": names === true || names === false ? numbered(r.id, 'the request') : names === false ? {" },
     { id: 'D14 a command not live covers', old: ': c.live !== true ? {', new: ': false ? {' },
     { id: 'D70 a live of another type read as live (review 4224)', old: ': c.live !== true ? {', new: ': !c.live ? {' },
     { id: 'D15 a command for another proposal covers', old: ': c.forThisProposal !== true ? {', new: ': false ? {' },
     { id: 'D71 a proposal match of another type read as a match (review 4224)', old: ': c.forThisProposal !== true ? {', new: ': !c.forThisProposal ? {' },
-    { id: 'D16 a command whose targets moved covers', old: ": moved === true ? { kind: 'no'", new: ": false ? { kind: 'no'" },
+    { id: 'D16 a command whose targets moved reads as unread, not as no (review 4231 M-6)', old: ": moved === true ? { kind: 'no'", new: ": false ? { kind: 'no'" },
     { id: 'D17 an unread command reads as unmoved', old: ": { kind: 'unmeasured', fact: said`whether command ${c.id}'s targets moved` } });", new: ': COVERS });' },
     { id: 'D18 no path and an unread cover is operator-only', old: "return unread !== null ? refused('unmeasured', ev('covers', null, said`${unread} is unmeasured`))\n", new: "return false ? refused('unmeasured', ev('covers', null, said`${unread} is unmeasured`))\n" },
     // 4 to 7. identity, isolation, the cell, the arming
@@ -1147,7 +1377,7 @@ export const MAY_ACT_SET: MutantSet<MayActModule> = {
     { id: 'D21 identity not checked', old: '  if (!strengthAtLeast(facts.caller, need)) return', new: '  if (false) return' },
     { id: 'D22 isolation skipped on the command path', old: '  if (onGrant || onCommand) {', new: '  if (onGrant) {' },
     { id: 'D23 an unmeasured isolation passes', old: "    if (iso.kind !== 'measured' || !ISOLATED_WORDS.includes(iso.word)) {", new: '    if (false) {' },
-    { id: 'D24 an unmeasured isolation read as shared-user', old: "return no('unmeasured', 'isolation'", new: "return no('server-not-isolated', 'isolation'" },
+    { id: 'D24 an unmeasured isolation read as shared-user', old: "return no('unmeasured', 'isolation', said`the isolation read is ${what}`", new: "return no('server-not-isolated', 'isolation', said`the isolation read is ${what}`" },
     { id: 'D25 a shared-user server passes', old: "    if (iso.kind === 'measured' && iso.word === 'shared-user') return", new: '    if (false) return' },
     { id: 'D72 an isolation of an unknown kind passes (review 4224)', old: "if (iso.kind !== 'measured' ||", new: "if (iso.kind === 'unmeasured' ||" },
     { id: 'D73 an isolation word this build does not know passes (review 4224)', old: ' || !ISOLATED_WORDS.includes(iso.word)) {', new: ') {' },
@@ -1193,17 +1423,49 @@ export const MAY_ACT_SET: MutantSet<MayActModule> = {
     { id: 'D51 the key not bound', old: '    naturalKey: facts.naturalKey,', new: "    naturalKey: ''," },
     { id: 'D52 the generation not bound', old: 'generation: facts.generation,', new: 'generation: 0,' },
     { id: 'D53 the cell not bound', old: 'cell: facts.cell, generation', new: "cell: 'allow', generation" },
-    { id: 'D54 the programme not bound', old: 'programme: p === null ? null : p.id,', new: 'programme: null,' },
-    { id: 'D55 the incarnation not bound', old: 'incarnation: p === null ? null : p.incarnation', new: 'incarnation: null' },
+    { id: 'D54 the programme not bound', old: "programme: p.kind === 'one' ? p.id : null,", new: 'programme: null,' },
+    { id: 'D55 the incarnation not bound', old: "incarnation: p.kind === 'one' ? p.incarnation : null }", new: 'incarnation: null }' },
     { id: 'D56 the effect not bound', old: 'effect: effect as OverlordActKind | null,', new: 'effect: null,' },
     { id: 'D57 the allow not frozen', old: '  const allow = Object.freeze({', new: '  const allow = ({' },
     { id: 'D58 the authority not frozen', old: 'authority: Object.freeze({ ...f.authority })', new: 'authority: { ...f.authority }' },
     { id: 'D59 the target not frozen', old: 'target: Object.freeze({ ...f.target })', new: 'target: { ...f.target }' },
     { id: 'D60 minted outside the registry', old: '  mintedAllows.add(allow);\n', new: '' },
-    { id: 'D61 a spent allow still reads as one', old: ' && mintedAllows.has(v) && !spentAllows.has(v);', new: ' && mintedAllows.has(v);' },
-    { id: 'D62 any object reads as an allow', old: ' && mintedAllows.has(v) && !spentAllows.has(v);', new: ' && !spentAllows.has(v);' },
+    { id: 'D61 a spent allow still reads as one', old: "return spentAllows.has(v) ? 'spent' : 'fresh';", new: "return 'fresh';" },
+    { id: 'D62 any object reads as an allow', old: " || !mintedAllows.has(v)) return 'forged';", new: ") return 'forged';" },
+    // the allow's three-way read (act rows part three, call 2084): each arm, and the check derived from it
+    { id: 'D101 the forged arm answers fresh (call 2084)', old: "!mintedAllows.has(v)) return 'forged';", new: "!mintedAllows.has(v)) return 'fresh';" },
+    { id: 'D102 the spent arm answers forged (call 2084)', old: "? 'spent' : 'fresh';", new: "? 'forged' : 'fresh';" },
+    { id: 'D103 the fresh arm answers spent (call 2084)', old: "? 'spent' : 'fresh';", new: "? 'spent' : 'spent';" },
+    { id: 'D104 the run-time check derived from the registries, not the read (call 2084)', old: "  return mayActAllowState(v) === 'fresh';", new: '  return typeof v === \'object\' && v !== null && mintedAllows.has(v);' },
+    { id: 'D105 the run-time check reads every minted allow as fresh (call 2084)', old: "mayActAllowState(v) === 'fresh'", new: "mayActAllowState(v) !== 'forged'" },
     { id: 'D63 an allow spent twice', old: '  if (!mintedAllows.has(a) || spentAllows.has(a)) return false;', new: '  if (!mintedAllows.has(a)) return false;' },
     { id: 'D64 a forgery spent', old: '  if (!mintedAllows.has(a) || spentAllows.has(a)) return false;', new: '  if (spentAllows.has(a)) return false;' },
+    // review 4231 F-A: each of the four other entry booleans read as truthy
+    { id: 'D79 an entry\'s stated read as truthy (review 4231 F-A)', old: 'e.stated === true', new: '!!e.stated' },
+    { id: 'D80 an entry\'s operator message read as truthy (review 4231 F-A)', old: 'e.restsOnOperatorMessage === true', new: '!!e.restsOnOperatorMessage' },
+    { id: 'D81 an entry\'s confirmation read as truthy (review 4231 F-A)', old: 'e.confirmedOrWhole === true', new: '!!e.confirmedOrWhole' },
+    { id: 'D82 an entry\'s subject match read as truthy (review 4231 F-A)', old: 'e.subjectMatches === true', new: '!!e.subjectMatches' },
+    // review 4231 F-D: a strength that only coerces to a word
+    { id: 'D83 a caller that coerces to a strength passes (review 4231 F-D)', old: '  if (!isStrength(facts.caller)) return', new: '  if (false) return' },
+    { id: 'D84 a grant least that coerces to a strength passes (review 4231 F-D)', old: '  if (grant !== null && !isStrength(grant.leastStrength)) {', new: '  if (false) {' },
+    // review 4231 F-C and M-5: an object-valued fact that is not an object, a cover of an unknown kind, an id of another type
+    { id: 'D85 a stated entry that is not an object read as one (review 4231)', old: "if (!isObj(e) || (e.kind !== 'cited'", new: "if ((e.kind !== 'cited'" },
+    { id: 'D86 a stated entry of an unknown kind adds nothing (review 4231)', old: "(e.kind as unknown) !== 'none')) unreadOut", new: 'false)) unreadOut' },
+    { id: 'D87 a request that is not an object read as one (review 4231)', old: "if (!isObj(r) || (r.kind !== 'bound'", new: "if ((r.kind !== 'bound'" },
+    { id: 'D88 a request of an unknown kind adds nothing (review 4231)', old: "(r.kind as unknown) !== 'none')) unreadOut", new: 'false)) unreadOut' },
+    { id: 'D89 a command that is not an object read as one (review 4231)', old: '  if (c !== null && !isObj(c)) unreadOut.push', new: '  if (false) unreadOut.push' },
+    { id: 'D90 grants that are not a list add nothing (review 4231)', old: '    if (!Array.isArray(grants)) shapes.push(', new: '    if (false) shapes.push(' },
+    { id: 'D91 a grant row of another shape dropped silently (review 4231)', old: '    else if (kept.length !== grants.length) shapes.push(', new: '    else if (false) shapes.push(' },
+    { id: 'D92 a grant row of another shape read (review 4231)', old: 'grants.filter(isGrantRecord)', new: 'grants.filter(() => true)' },
+    { id: 'D93 an id of another type covers (review 4231)', old: "(typeof id === 'number' ? COVERS :", new: '(true ? COVERS :' },
+    { id: 'D94 an isolation read that is not a read is read (review 4231)', old: '    if (!isObj(iso)) return no(', new: '    if (false) return no(' },
+    { id: 'D95 answer facts that are not a record are read (review 4231)', old: '    if (!isObj(a)) return no(', new: '    if (false) return no(' },
+    { id: 'D96 a ceiling verdict that is not a verdict is read (review 4231)', old: '  if (ec !== CEILING_NOT_ASKED && !isObj(ec)) return', new: '  if (false) return' },
+    // review 4231: the facts an allow binds
+    { id: 'D97 the bound facts not held to their types (review 4231)', old: '  if (notBound !== null) return', new: '  if (false) return' },
+    { id: 'D98 a key of another type bound (review 4231)', old: "  if (typeof facts.naturalKey !== 'string') return", new: '  if (false) return' },
+    { id: 'D99 a generation of another type bound (review 4231)', old: "  if (typeof facts.generation !== 'number') return", new: '  if (false) return' },
+    { id: 'D100 a programme with ids of another type bound (review 4231)', old: "return typeof id === 'number' && typeof incarnation === 'number' ? { kind: 'one'", new: "return true ? { kind: 'one'" },
   ],
 };
 
@@ -1215,18 +1477,18 @@ export const GRANT_COVERS_SET: MutantSet<MayActModule> = {
     { id: 'G2 a suspended grant covers', old: '  else if (gf.suspendedNow.includes(g.id)) checks.push', new: '  else if (false) checks.push' },
     { id: 'G3 grant facts not gathered pass', old: "  if (gf === null) checks.push(unread('the grant facts'));", new: '' },
     { id: 'G4 a grant for another kind covers', old: '  if (g.effect !== kind) checks.push', new: '  if (false) checks.push' },
-    { id: 'G5 another incarnation covers', old: ' || g.scope.incarnation !== p.incarnation)', new: ')' },
-    { id: 'G6 another programme covers', old: ' || g.scope.programme !== p.id ||', new: ' ||' },
-    { id: 'G7 no programme covers', old: 'if (p === null || g.scope', new: 'if (p !== null && g.scope' },
+    { id: 'G5 another incarnation covers', old: ' || scope.incarnation !== p.incarnation)', new: ')' },
+    { id: 'G6 another programme covers', old: 'scope.programme !== p.id || ', new: '' },
+    { id: 'G7 no programme covers', old: "if (p.kind === 'none') checks.push(no(said`grant ${g.id} is scoped to another programme`));", new: "if (p.kind === 'none') checks.push(COVERS);" },
     { id: 'G8 expiry read with <=', old: 'if (!(now < g.expiresAt))', new: 'if (!(now <= g.expiresAt))' },
-    { id: 'G9 who started it unread reads as the operator', old: "target.startedBy === 'unmeasured' ? unread(", new: 'false ? unread(' },
-    { id: 'G10 who started it ignored', old: ": target.startedBy === 'operator' ? COVERS", new: ': true ? COVERS' },
+    { id: 'G9 who started it unread reads as the operator', old: "checks.push(startedBy === 'unmeasured' ? unread(", new: 'checks.push(false ? unread(' },
+    { id: 'G10 who started it ignored', old: ": startedBy === 'operator' ? COVERS", new: ': true ? COVERS' },
     { id: 'G11 the uses read with <=', old: 'uses < c.n ? COVERS', new: 'uses <= c.n ? COVERS' },
     { id: 'G12 unread uses read as a number', old: "checks.push(typeof uses !== 'number' ? unread(", new: 'checks.push(false ? unread(' },
-    { id: 'G13 absent uses read as zero', old: 'gf.usesToday[g.id];', new: 'gf.usesToday[g.id] ?? 0;' },
+    { id: 'G13 absent uses read as zero', old: 'gf.usesToday[g.id] :', new: 'gf.usesToday[g.id] ?? 0 :' },
     { id: 'G22 a use count of another type read as a number (review 4224)', old: "checks.push(typeof uses !== 'number' ? unread(", new: "checks.push(uses === 'unmeasured' || uses === undefined ? unread(" },
     { id: 'G14 the model class ignored', old: 'mc === c.modelClass ? COVERS', new: 'true ? COVERS' },
-    { id: 'G15 an unread model class passes', old: "checks.push(mc === 'unmeasured' ? unread(", new: 'checks.push(false ? unread(' },
+    { id: 'G15 an unread model class passes', old: "|| mc === 'unmeasured' ? unread(", new: '|| false ? unread(' },
     { id: 'G16 the recommendation ignored', old: "r === true ? COVERS : r === false ? no('the coordinator did not recommend it')", new: "true ? COVERS : r === false ? no('the coordinator did not recommend it')" },
     { id: 'G17 an unread recommendation reads as yes', old: ": unread(\"the coordinator's recommendation\"));", new: ': COVERS);' },
     { id: 'G23 a recommendation of another type read as yes (review 4224)', old: 'checks.push(r === true ? COVERS', new: "checks.push(r === 'unmeasured' ? unread('x') : r ? COVERS" },
@@ -1234,5 +1496,24 @@ export const GRANT_COVERS_SET: MutantSet<MayActModule> = {
     { id: 'G19 an unread check covers', old: "?? vs.find((v) => v.kind === 'unmeasured') ?? COVERS;", new: '?? COVERS;' },
     { id: 'G20 an unknown kind read as the recommendation (review 4213 F2)', old: "} else if (c.kind === 'only-when-recommended-by-coordinator') {", new: '} else if (true) {' },
     { id: 'G21 an unknown kind covers', old: "checks.push(unread(said`grant ${g.id}'s condition of kind", new: "checks.push(COVERS); void ((said`grant ${g.id}'s condition of kind" },
+    // review 4231 F-C: the fact lists read as lists of their type
+    { id: 'G24 suspended grants that are not a list read as one (review 4231 F-C)', old: '  else if (!isNumberList(gf.suspendedNow)) checks.push(', new: '  else if (false) checks.push(' },
+    { id: 'G25 a suspended list of another element type read (review 4231 F-C)', old: "Array.isArray(v) && v.every((n) => typeof n === 'number')", new: 'Array.isArray(v)' },
+    { id: 'G26 conditions that are not a list read as none (review 4231 F-C)', old: '  if (!Array.isArray(g.conditions)) checks.push(', new: '  if (false) checks.push(' },
+    { id: 'G27 a condition that is not an object read as one (review 4231 F-C)', old: '    if (!isObj(c)) {', new: '    if (false) {' },
+    // review 4231 F-C and M-5: grant facts, scope and the target's programme
+    { id: 'G28 grant facts that are not an object read (review 4231)', old: 'const gf = isObj(facts.grantFacts) ? facts.grantFacts : null;', new: 'const gf = facts.grantFacts;' },
+    { id: 'G29 a scope of another type compared (review 4231)', old: "scope === null || typeof scope.programme !== 'number' || typeof scope.incarnation !== 'number'", new: 'scope === null' },
+    { id: 'G30 a scope that is not an object read (review 4231)', old: 'isObj(s) ? (s as { readonly programme: unknown; readonly incarnation: unknown }) : null', new: '(s as { readonly programme: unknown; readonly incarnation: unknown })' },
+    { id: 'G31 an unread target programme compared (review 4231)', old: "p.kind === 'unread' || scope === null", new: 'scope === null' },
+    { id: 'G32 a target programme with ids of another type compared (review 4231)', old: "return typeof id === 'number' && typeof incarnation === 'number' ? { kind: 'one'", new: "return true ? { kind: 'one'" },
+    { id: 'G33 who started it read from a target that is not an object (review 4231)', old: 'isObj(target) ? target.startedBy : undefined', new: 'target.startedBy' },
+    // review 4231 M-2: an expiry, a clock, a limit, a use count and a model class held to their types
+    { id: 'G34 an expiry of another type compared (review 4231 M-2)', old: "|| typeof g.expiresAt !== 'number') checks.push(", new: ') checks.push(' },
+    { id: 'G35 a clock of another type compared (review 4231 M-2)', old: "  if (typeof now !== 'number' || ", new: '  if (' },
+    { id: 'G36 a limit of another type compared (review 4231 M-2)', old: "      if (typeof c.n !== 'number') checks.push(", new: '      if (false) checks.push(' },
+    { id: 'G37 uses read from a value that is not an object (review 4231)', old: 'isObj(gf.usesToday) ? gf.usesToday[g.id] : undefined', new: 'gf.usesToday[g.id]' },
+    { id: 'G38 a condition\'s model class of another type compared (review 4231 M-2)', old: "checks.push(typeof c.modelClass !== 'string' ? unread(", new: 'checks.push(false ? unread(' },
+    { id: 'G39 a generation\'s model class of another type compared (review 4231 M-2)', old: ": typeof mc !== 'string' || mc === 'unmeasured'", new: ": mc === 'unmeasured'" },
   ],
 };

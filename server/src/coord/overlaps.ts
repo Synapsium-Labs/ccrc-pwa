@@ -10,6 +10,8 @@
 //   - `pairBlocks` says whether one standing pair blocks one relay (question 7); `blockingPairs` is its ONLY non-test
 //     caller, and the relay's verdict (`relayConflictVerdict`) and the operator's requests read both go through it, so the
 //     two cannot disagree. The console imports nothing from `server/src`; it reads the answer off the wire.
+//   - PR B: `goalsConflictAsks` gates the `goals.conflict` ask (Task 6), `pairRulingVerdict` is the ruling door's verdict,
+//     and `pairsForOperator` and `pairRateOf` shape the portfolio read's pairs and firing rate (Task 7).
 //
 // HONESTY RULES: a side the arm cannot attribute is counted `unattributed`, one whose bindings could not be read is counted
 // `unread`; neither makes a pair and neither closes one. A fact that is `'unmeasured'` moves nothing for its key. A stored
@@ -17,9 +19,11 @@
 import { pathsOverlap } from './claims.js';
 import {
   GOAL_CONFLICT_CHOICES, GOAL_CONFLICT_STEPS_MAX, GOAL_CONFLICT_TRIPLES_MIN, GOAL_CONFLICT_WINDOW_DAYS,
-  HOT_PATH_PROGRAMMES, isPairClosedWhy, isPairKind, isPairSource, OVERLAP_LAPSE_HOURS, PAIR_PATHS_MAX, pairKeyOf, parsePairKey,
-  type GoalConflictChoice, type PairClosedWhy, type PairEvidence, type PairKind, type PairSource,
+  HOT_PATH_PROGRAMMES, isPairClosedWhy, isPairKind, isPairSource, OVERLAP_LAPSE_HOURS, PAIR_KINDS, PAIR_PATHS_MAX, PAIR_RATE_WEEKS,
+  pairKeyOf, parsePairKey,
+  type GoalConflictChoice, type PairClosedWhy, type PairEvidence, type PairKind, type PairRateWire, type PairSource,
 } from '../../../shared/programmeFacts.js';
+import type { DecisionRowMode } from '../../../shared/decisionModel.js';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -433,6 +437,16 @@ export function pairMoves(
 
 export interface RelayFacts { target: string; expectedPaths: readonly string[] }
 
+/** The one place a request's expected paths lose their project (W2 relay plan RL4, slug `relay-paths-drop-their-project`): the
+ *  relay's verdict and the operator's requests read (`blockedBy`) both build their `RelayFacts` here, so the two cannot
+ *  disagree. A path two projects share is kept once, at its first place, and the order is kept. Dropping the project can only
+ *  make a pair match more paths, so it only ever adds a refusal. First caller: the relay door's facts (relay plan Task A4). */
+export function relayFactsOf(target: string, paths: readonly { readonly project: string; readonly path: string }[]): RelayFacts {
+  const expectedPaths: string[] = [];
+  for (const p of paths) if (!expectedPaths.includes(p.path)) expectedPaths.push(p.path);
+  return { target, expectedPaths };
+}
+
 /** Question 7: the pair is a goal conflict, the relay's target is one of its programmes, the evidence is `unreadable`
  *  (fail closed) or shows at least `GOAL_CONFLICT_TRIPLES_MIN` triples (question 5: the refusal reads only pairs that
  *  pass the stricter signal, whatever build wrote the row), and either `expectedPaths` is empty (the relay cannot show it
@@ -488,4 +502,125 @@ export function relayConflictVerdict(
     return refuse(landed === false ? 'waits-for-landing' : 'landing-unmeasured');
   }
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// PR B, Task 6: `goals.conflict` in shadow. Which episodes this pass asks the decision model about, and with what state.
+
+/** The length, in hex characters, of the signal's token: 64 bits of a hash of `pair:<key>#<episode>`. */
+export const GOALS_ASK_TOKEN_HEX = 16;
+/** The `goals.conflict` row's state as the arm read it; a read that threw is `unreadable`. */
+export type AskRowRead = DecisionRowMode | 'unreadable';
+/** One programme's goals as the ask sends them (`CoordStore#goalsFor`'s `inShort` and stored `doneWhen`). */
+export interface ProgrammeGoalsFact { readonly inShort: string | null; readonly doneWhen: readonly string[] | null }
+/** One ask: the row's state (`a`, `b`, `signal`) and its ref fields (the two slugs), for the decision model's one caller. */
+export interface GoalsConflictAsk {
+  readonly key: string; readonly episode: number;
+  readonly fields: { readonly a: string; readonly b: string; readonly signal: string };
+  readonly refs: { readonly a: string; readonly b: string };
+}
+
+const goalsText = (g: ProgrammeGoalsFact): string =>
+  [...(g.inShort === null ? [] : [g.inShort]), ...(g.doneWhen ?? []).map((d) => `Done when: ${d}`)].join('\n');
+
+/**
+ * The ask's gating (Task 6): while the row reads `shadow` or `armed`, one ask per goal-conflict episode the pass OPENED, in
+ * `opened`'s order; `off` or `unreadable` asks nothing and reads nothing. An episode whose either side's goals read
+ * `unmeasured` is not asked, and counted. Nothing the model reads names a programme or the code's verdict (review 4287 F1,
+ * call 2150): the goals go under the caller's opaque labels, the slugs ride the un-sent refs, and the signal carries
+ * `tokenOf(key, episode)`, a fixed-length hash of the plan's key `pair:<key>#<episode>`, and the round-trip count. The token
+ * keeps two episodes from sharing a state, so the caller's record keeps one per episode; the caller has no un-sent field that
+ * keys a record.
+ */
+export function goalsConflictAsks(
+  opened: PairMoves['open'], row: AskRowRead, goalsOf: (slug: string) => Fact<ProgrammeGoalsFact>,
+  tokenOf: (key: string, episode: number) => string,
+): { asks: GoalsConflictAsk[]; unmeasured: number } {
+  const asks: GoalsConflictAsk[] = [];
+  let unmeasured = 0;
+  if (row !== 'shadow' && row !== 'armed') return { asks, unmeasured };
+  for (const o of opened) {
+    const s = o.sighting;
+    if (s.kind !== 'goal-conflict') continue;
+    const ga = goalsOf(s.a);
+    const gb = goalsOf(s.b);
+    if (ga === 'unmeasured' || gb === 'unmeasured') { unmeasured += 1; continue; }
+    asks.push({
+      key: s.key, episode: o.episode, refs: { a: s.a, b: s.b },
+      fields: {
+        a: goalsText(ga), b: goalsText(gb),
+        signal: `${tokenOf(s.key, o.episode)}: ${s.evidence.triples} A, B, A claim round trips within ${GOAL_CONFLICT_WINDOW_DAYS} days`,
+      },
+    });
+  }
+  return { asks, unmeasured };
+}
+
+/** The `goals.conflict` row's `operator-answer` label for a ruling (Task 6): the choice table's `conflict` column; no label
+ *  while the pair is unruled or its ruling unreadable. */
+export function pairOperatorAnswer(ruled: StandingPairRow['ruled']): boolean | null {
+  return ruled === null || ruled === 'unreadable' ? null : GOAL_CONFLICT_CHOICES[ruled.choice].conflict;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// PR B, Task 7: the ruling door's verdict, and the pairs and their firing rate on the portfolio read.
+
+export type PairRulingVerdict =
+  | { ok: true; row: StandingPairRow }
+  | { ok: false; why: 'missing' }
+  | { ok: false; why: 'changed'; standing: number | null }
+  | { ok: false; why: 'unreadable' }
+  | { ok: false; why: 'unrulable' };
+
+/**
+ * The ruling door's verdict over the pair as read (question 13), first match: a key the table never held is `missing`; a
+ * standing row this build cannot read is `unreadable` (its own answer: unread is never "no pair", nor "cannot be ruled",
+ * review 4287 A2); no standing episode, or a standing one other than `episode`, is `changed` with the standing episode or
+ * null; a standing overlap is `unrulable`; else the row, ruled or not.
+ */
+export function pairRulingVerdict(
+  key: string, episode: number,
+  standing: { rows: readonly StandingPairRow[]; unreadable: readonly { key: string }[] },
+  newest: ReadonlyMap<string, number>,
+): PairRulingVerdict {
+  const row = standing.rows.find((r) => r.key === key);
+  const unreadable = standing.unreadable.some((u) => u.key === key);
+  if (row === undefined && !unreadable && !newest.has(key)) return { ok: false, why: 'missing' };
+  if (unreadable) return { ok: false, why: 'unreadable' };
+  if (row === undefined) return { ok: false, why: 'changed', standing: null };
+  if (row.episode !== episode) return { ok: false, why: 'changed', standing: row.episode };
+  if (row.kind !== 'goal-conflict') return { ok: false, why: 'unrulable' };
+  return { ok: true, row };
+}
+
+const readablyRuled = (r: StandingPairRow): boolean => r.ruled !== null && r.ruled !== 'unreadable';
+
+/** The operator's order of the standing pairs (question 12): goal conflicts first, unruled first, then oldest first. */
+export function pairsForOperator(rows: readonly StandingPairRow[]): StandingPairRow[] {
+  return [...rows].sort((x, y) => Number(x.kind !== 'goal-conflict') - Number(y.kind !== 'goal-conflict')
+    || Number(readablyRuled(x)) - Number(readablyRuled(y)) || x.firstSeenAt - y.firstSeenAt || cmpStr(x.key, y.key));
+}
+
+const WEEK_DAYS = 7;
+/** A count of whole days before `now`. The weeks below are counted in days, so no seven-day millisecond value is spelled
+ *  (`token-shared.test.ts`'s census). */
+const daysBefore = (now: number, days: number): number => now - days * DAY_MS;
+/** The earliest `firstSeenAt` the firing rate can count, for the read that gathers its rows. */
+export const pairRateSince = (now: number): number => daysBefore(now, PAIR_RATE_WEEKS * WEEK_DAYS);
+
+/** The firing rate (question 12): the episodes of each kind opened in each of the last `PAIR_RATE_WEEKS` weeks, newest week
+ *  first. A row's week is its whole days of age divided by seven; a negative age, an older week or an unknown kind counts
+ *  nowhere. */
+export function pairRateOf(rows: readonly { kind: string; firstSeenAt: number }[], now: number): PairRateWire[] {
+  const weeks = Array.from({ length: PAIR_RATE_WEEKS }, (_, i) => ({
+    weekEndsAt: daysBefore(now, i * WEEK_DAYS), opened: Object.fromEntries(PAIR_KINDS.map((k) => [k, 0])) as Record<PairKind, number>,
+  }));
+  for (const r of rows) {
+    if (!isPairKind(r.kind)) continue;
+    const days = Math.floor((now - r.firstSeenAt) / DAY_MS);
+    const week = Math.floor(days / WEEK_DAYS);
+    if (days < 0 || week >= PAIR_RATE_WEEKS) continue;
+    weeks[week]!.opened[r.kind] += 1;
+  }
+  return weeks;
 }

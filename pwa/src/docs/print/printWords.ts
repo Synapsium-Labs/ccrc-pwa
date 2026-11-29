@@ -15,6 +15,9 @@ export const PRINT_PREPARING_LINE = 'Docs is preparing this page for print; prin
 /** What Print says when the document is too long to print whole (`printPlan.ts#PRINT_WHOLE_MAX_ELEMENTS`): the view holds the part on
  *  screen only, and this sentence is below the Print row and at the top of the printed view. Never a silent short print. */
 export const PRINT_TOO_LONG = 'This document is too long to print whole: Print prints the part on screen. To print the rest, open each part and print it.';
+/** Said under a Mermaid figure that prints as its source (X2 P5.5, spec 4.6 "The deadline"): its picture did not come from the frame
+ *  in time, or none can (no frame, or more figures than the reader draws). */
+export const PRINT_FIGURE_SOURCE_NOTE = 'This figure is shown as its source.';
 /** The one line a PDF prints (PL4): its file prints from the browser's own viewer, the console's window cannot. */
 export const PRINT_PDF_LINE = "This PDF prints from its file: download it, then print it from the browser's viewer.";
 /** The one line an HTML page prints (PL5), with the warning about opening it. */

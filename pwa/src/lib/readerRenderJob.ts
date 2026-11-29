@@ -1,6 +1,6 @@
 // The reader's render job, worker side (native Docs reader, W8a Task 4; the rich-docs spec's (amended 2026-10-31) A6 and
 // M8.21, base design section 4.10's worker and timeout outcome). Ring L1: it makes no I/O, and it imports only
-// `readerLimits`, `markdownLimits`, `markdownGuard`, `renderTree` (the html parser), `printAllow` (the print allow-list), `trackerLinkJob` (the tracker job, X2 P5.2), types from `markdownParse`, and the shared
+// `readerLimits`, `markdownLimits`, `markdownGuard`, `renderTree` (the html parser), `printAllow` (the print allow-list), `readerVocabulary` (the reader's words), `trackerLinkJob` (the tracker job, X2 P5.2), types from `markdownParse`, and the shared
 // Markdown library's renderer entry (the one import of that library in `pwa/src/lib`). It is the worker's LAZY chunk: `markdownWorker.ts`
 // reaches it through one literal `import('./readerRenderJob')` on the first `kind: 'render'` message, so the parse
 // chunk carries none of the renderer, and on the main thread it is reached only through `import type`.
@@ -21,23 +21,29 @@
 //
 // A job may carry `reader` (X2 P5.2, spec 2026-11-18 section 4.5), the item words `{itemFields, itemHeadings}` the library's
 // `render` reads for `meta.items`, the item values the document names (the console sends them only for a project with tracker
-// rules). `renderOutcome` gives them to the reader's render alone, never to the blocks read, and a render the library refuses
-// BECAUSE of them is made once more without them: a word it refuses costs the items, never the document. The tracker job, which
-// matches those values to links, rides this chunk too: `trackerLinkJob.ts` is imported here and `answerTrackerMessage` is
-// re-exported, so the worker entry's one `import()` reaches both.
+// rules). `renderOutcome` gives them to the reader's render alone, never to the blocks read, beside print mode's own words on a
+// print job (never in their place), and a render the library refuses BECAUSE of them is made once more without them alone: a word
+// it refuses costs the items, never the document, the print flag or print's words. The tracker job, which matches those values to
+// links, rides this chunk too: `trackerLinkJob.ts` is imported here and `answerTrackerMessage` is re-exported, so the worker
+// entry's one `import()` reaches both.
 //
-// A job with `print: true` (and no `blocks`; X2 P6.1 Step 1, spec 4.6) is the reader's render EXACTLY (`renderOutcome`: the same
-// pre-scan, the same caps, one render path), and on `rendered` its answer carries one more field, `printTree`: the html of that
-// very render parsed by `renderTree.ts#parseRendered` and passed through `printAllow` (`printAllow.ts`, imported statically, so it
-// rides this chunk and the parse runs here, never on the main thread). A parse that throws answers `threw` as any throw does.
-// A refusal or a render that did not render answers as for any job, with no tree. A job without `print` (only `true` counts) is
-// answered exactly as before, with no `printTree` key; a job with both flags is a `blocks` job.
+// A job with `print: true` (and no `blocks`; X2 P6.1 Step 1, spec 4.6) runs the same pre-scan and the same caps, and the library's
+// `render` in its PRINT MODE (X2 P5.5, spec 4.6 rows PR3 to PR8 and PR13 to PR15): `print: true`, with the reader's own words and
+// `rules` on (`readerVocabulary.ts#printReaderVocabulary`, the set the frame is seeded with, so print counts as the screen does),
+// which writes statically the blocks the reader builds on the frame's DOM (the facts panel, the byline, the eyebrow, the boxes,
+// section numbers, status labels, the review strip, a plan's marks, rule paragraphs and the rules index) inside one
+// `div.docreader-print`. On `rendered` its answer carries one more field, `printTree`: that render's html parsed by
+// `renderTree.ts#parseRendered` and passed through `printAllow` (`printAllow.ts`, imported statically, so it rides this chunk and
+// the parse runs here, never on the main thread); its `result.html` is the print mode's html. A parse that throws answers `threw`
+// as any throw does. A refusal or a render that did not render answers as for any job, with no tree. A job without `print` (only
+// `true` counts) is answered exactly as before, with no `printTree` key; a job with both flags is a `blocks` job.
 import { render, scanRefs, type FrontEntry, type Heading, type ScanRefsResult } from '@synapsium-labs/pinax-lib/render';
 import { prescanMarkdown } from './markdownGuard';
 import { DOCS_RENDER_GATE_BYTES } from './markdownLimits';
 import type { ParseOutcome } from './markdownParse';
 import { printAllow, type PrintTree } from './printAllow';
 import { READER_BLOCKS_HTML_MAX_BYTES, READER_BLOCKS_MAX_BYTES, READER_HTML_MAX_BYTES } from './readerLimits';
+import { printReaderVocabulary } from './readerVocabulary';
 import { parseRendered, renderedBlocks, type MdBlock } from './renderTree';
 import { answerTrackerMessage } from './trackerLinkJob';
 
@@ -119,13 +125,19 @@ function renderOutcome(src: string, blocks: boolean, print: boolean, reader?: Re
   const scan = prescanMarkdown(src);
   if (!scan.ok) return { kind: 'refused', why: scan.why, line: scan.line, value: scan.value };
   if (blocks) return blocksOutcome(src);
-  const caps = { maxBytes: DOCS_RENDER_GATE_BYTES, maxHtmlBytes: READER_HTML_MAX_BYTES };
+  // One options object: print mode's flag, words and rules (`printReaderVocabulary`) when `print`, and the item words beside them
+  // when the job carries `reader`. The item words never replace print's words, and the retry drops only them.
+  const base = print
+    ? { maxBytes: DOCS_RENDER_GATE_BYTES, maxHtmlBytes: READER_HTML_MAX_BYTES, print: true, reader: printReaderVocabulary() }
+    : { maxBytes: DOCS_RENDER_GATE_BYTES, maxHtmlBytes: READER_HTML_MAX_BYTES };
   let rendered: ReturnType<typeof render>;
   try {
-    rendered = reader === undefined ? render(src, caps) : render(src, { ...caps, reader: { itemFields: [...reader.itemFields], itemHeadings: [...reader.itemHeadings] } });
+    rendered = reader === undefined
+      ? render(src, base)
+      : render(src, { ...base, reader: { ...('reader' in base ? base.reader : {}), itemFields: [...reader.itemFields], itemHeadings: [...reader.itemHeadings] } });
   } catch (e) {
     if (reader === undefined) throw e;
-    rendered = render(src, caps); // a word the library refuses costs the items, never the document
+    rendered = render(src, base); // a word the library refuses costs the items, never the document (nor print's words)
   }
   if (rendered.outcome !== 'rendered') return { kind: 'not-rendered', why: rendered.outcome };
   const refs = scanRefs(src, { maxBytes: DOCS_RENDER_GATE_BYTES });
@@ -144,7 +156,7 @@ function renderOutcome(src: string, blocks: boolean, print: boolean, reader?: Re
     mermaid: refs.mermaid,
     images: refs.images,
     imagesTruncated: refs.imagesTruncated,
-    ...(print ? { printTree: printAllow(parseRendered(rendered.html)) } : {}),
+    ...(print ? { printTree: printAllow(parseRendered(rendered.html), { source: src }) } : {}),
   };
 }
 

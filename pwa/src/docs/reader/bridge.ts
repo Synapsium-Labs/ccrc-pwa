@@ -12,6 +12,9 @@
 // held, the latest only, and sent at `ready`, since the library drops such a command (a close then is dropped: a fresh
 // frame has no overlay open); a mount made without `onPlace` passes none and does none of them (the library throws for
 // such a host).
+// A mount whose input has `onPrintFigure` (Print stage 2, X2 P5.5) hands it to the library, which then seeds the frame to send its
+// drawn figures; the mount's `printFigures` asks the live frame for a run once it is ready, and answers `false` where no figure can
+// come (the Mermaid gate kept the diagram engine out of the frame). The reader lab's mounts never pass it on.
 // Reader mode (X6 XR1.4 with XR2.1, D-8975, D-8805): every Docs mount asks for `onProgress` (`policy.ts#readerMountAsks`'s
 // `progress`, on either bar) and, when the input has `onReader`, for the frame's `reader` acts (its `reader`); neither is the lab's. `setReading` is in place,
 // never a remount, and `focus` focuses the live iframe; each library mount is sent the bridge's current reading before its `ready`.
@@ -112,6 +115,10 @@ export interface ReaderMountInput {
    *  frame for places (the seed's `bridge.places`) and makes `closeOverlay` and `goto` of the mount live. The reader lab
    *  passes none. */
   readonly onPlace?: (kind: PlaceKind) => void;
+  /** One drawn figure of a print run (X2 P5.5), as the library's host parsed it: `i` of `n`, `png` base64 text, nothing decoded.
+   *  Giving it asks the frame for print figures (the seed's `bridge.printFigures`) and makes the mount's `printFigures` live. A Docs
+   *  mount only: the reader lab's mounts never pass it on. */
+  readonly onPrintFigure?: (f: { readonly i: number; readonly n: number; readonly png: string }) => void;
   readonly copy: (text: string, hidden: readonly HiddenChar[]) => void;
   readonly onReady: () => void;
   readonly onFallback: (r: FallbackReason) => void;
@@ -193,6 +200,12 @@ export interface ReaderMount {
   /** Takes the frame to the top of the document, as Back from a jump whose reader was at the top (no `from`): `goto(id,
    *  TOP_TOKEN)`. Does nothing, as `goto` does nothing. */
   gotoTop?(id: string): void;
+  /** Asks the live frame for a print run of its drawn figures (X2 P5.5), which come back through the input's `onPrintFigure`, and
+   *  answers whether it asked. `false`, asking nothing: after `destroy`, before the live frame's `ready`, on a mount made without
+   *  `onPrintFigure` or for the reader lab, and for a document the Mermaid gate keeps the diagram engine out of (no scan, no fence,
+   *  or more than the gate lets in), whose frame draws no figure at all. A frame that refuses is warned about and answers `false`.
+   *  Absent: this mount has no frame. */
+  printFigures?(): boolean;
   /** Sets reader mode's reading in place, with no remount: records it as the reading every later library mount of this mount
    *  (`openAt`'s) is sent, and calls the live frame's `setReading`, which the library queues before `ready` (the latest wins).
    *  Does nothing after `destroy`; a frame that refuses is warned about and ignored. Absent: this mount has no frame. */
@@ -380,6 +393,7 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
     return reading.outcome.value;
   };
   const onPlace = input.onPlace;
+  const onPrintFigure = input.profile === undefined ? input.onPrintFigure : undefined;
   // The library drops a command sent before its frame's `ready` and queues nothing, so a Back decided in that window is held
   // here (the latest only) and sent at `ready`. `mountGen` names the live frame: a stale frame's ready changes nothing.
   type Held = { readonly what: string; readonly run: (f: ReturnType<typeof mountDocFrame>) => void };
@@ -425,6 +439,8 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
       ? input.onHash(id)
       : input.onHash(id, { push: entry.push, from: entry.from, inGrammar: frameLibrary.isFragmentId(id) })),
     ...(onPlace === undefined ? {} : { onPlace: (kind: PlaceKind) => onPlace(kind) }),
+    // A Docs mount's print figures (X2 P5.5): passed on as the library parsed them, the lab's never asked for.
+    ...(onPrintFigure === undefined ? {} : { onPrintFigure: (f: { i: number; n: number; png: string }) => onPrintFigure({ i: f.i, n: f.n, png: f.png }) }),
     copy: (text, check) => input.copy(text, check.hidden),
     onReady: readyOf(mountGen),
     onFallback: (r) => input.onFallback(r),
@@ -638,6 +654,19 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
     },
     gotoTop(id) {
       send({ what: 'goto', run: (f) => f.goto(id, TOP_TOKEN) });
+    },
+    printFigures() {
+      if (destroyed || onPrintFigure === undefined || !isReady) return false;
+      // The gate the frame applies: with no diagram engine in it, it draws no figure, so none can come.
+      const scan = document.scan;
+      if (scan === undefined || scan.mermaid.fences === 0 || !mermaidGate(scan.mermaid).inline) return false;
+      try {
+        frame.printFigures();
+        return true;
+      } catch (e) {
+        console.warn('ccrc-reader: the frame refused printFigures', e);
+        return false;
+      }
     },
   };
 }

@@ -31,9 +31,12 @@ import type { PrintSource } from '../src/docs/print/printSource';
 import { docLinkTarget } from '../src/docs/docsLinks';
 import { exportProvenance } from '../src/docs/export/provenance';
 import { PrintView } from '../src/docs/print/PrintView';
+import { mountPrint, unmountPrint } from '../src/docs/print/printMount';
 import { preparePartsPrint, preparePrintTree, type PrintPart, type PrintRender } from '../src/docs/print/preparePrint';
 import { leafPrintTree, PRINT_WAIT_MS } from '../src/docs/print/printTree';
-import { PRINT_HTML_LINE, PRINT_NOT_READY, PRINT_PDF_LINE, PRINT_PREPARING_LINE, PRINT_ROW_TEXT, PRINT_TOO_LONG } from '../src/docs/print/printWords';
+import {
+  PRINT_FIGURE_SOURCE_NOTE, PRINT_HTML_LINE, PRINT_NOT_READY, PRINT_PDF_LINE, PRINT_PREPARING_LINE, PRINT_ROW_TEXT, PRINT_TOO_LONG,
+} from '../src/docs/print/printWords';
 import { cutMarkdownText, partText, type BlocksJob } from '../src/docs/range/mdParts';
 import { DOCS_PARSE_BUDGET_MS, DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import { PRINT_ELEMENTS, printAllow, type PrintTree } from '../src/lib/printAllow';
@@ -146,7 +149,7 @@ describe('print: the drafts banner (spec 4.6 row PR12)', () => {
     expect(committed).toBeNull();
     const plain = view({ parts, banner: committed });
     expect(plain.container.querySelector('.docs-print-banner')).toBeNull();
-    expect(plain.container.textContent).toBe('body');
+    expect(plain.container.querySelector('.docs-print-view')?.textContent).toBe('body');
   });
 
   it('print: a stat-pinned draft prints the banner with its snapshot digest', () => {
@@ -319,9 +322,10 @@ describe('print: Markdown parts at the render gate and the fixtures', () => {
       expect(printed).toHaveLength(parts.length);
       expect(kinds.filter((k) => k !== 'tree'), `${bytes} bytes: no part printed plain`).toEqual([]);
       expect(elements).toBeGreaterThan(parts.length * 1000);
-      // The first part starts at the first heading and its id is prefixed.
+      // The first part starts at the first heading and its id is prefixed, inside print mode's one root (X2 P5.5).
       const first = printed[0] as Extract<PrintPart, { kind: 'tree' }>;
-      expect(first.tree.nodes[0]).toMatchObject({ t: 'el', n: 'h2', a: { id: 'docs-print-section-1' } });
+      expect(first.tree.nodes[0]).toMatchObject({ t: 'el', n: 'div', a: { className: ['docreader-print'] } });
+      expect((first.tree.nodes[0] as { c: readonly unknown[] }).c[0]).toMatchObject({ t: 'el', n: 'h2', a: { id: 'docs-print-section-1' } });
     }
   }, 300_000);
 
@@ -396,10 +400,8 @@ describe('print view', () => {
       expect(root_.textContent, gone).not.toContain(gone);
       expect(root_.innerHTML, gone).not.toContain(gone);
     }
-    // Only a checkbox input, disabled, read-only and checked; the text input is gone; the id is prefixed.
-    const inputs = [...root_.querySelectorAll('input')];
-    expect(inputs).toHaveLength(1);
-    expect(inputs[0]).toMatchObject({ type: 'checkbox', disabled: true, readOnly: true, checked: true });
+    // No input of any kind (X2 P5.5: print mode writes a task's box as text, so the allow-list names no input); the id is prefixed.
+    expect(root_.querySelectorAll('input')).toHaveLength(0);
     expect(root_.querySelector('p')?.id).toBe('docs-print-a b');
     expect(root_.querySelector('p')?.getAttribute('data-line')).toBe('1-1');
     // Every element drawn has a tag the allow-list names, or the view's own wrappers.
@@ -464,17 +466,42 @@ describe('print view', () => {
     expect(r.container.querySelector('svg, img, canvas')).toBeNull();
   });
 
-  it('print view: a task list prints disabled checkboxes, and one line replaces the document when a line is given', async () => {
+  it('print view: a task list prints its boxes as text, and one line replaces the document when a line is given', async () => {
     const tree = await treeOfMd('- [x] done\n- [ ] todo\n');
     const r = view({ parts: [{ kind: 'tree', tree }], banner: 'a banner' });
-    const boxes = [...r.container.querySelectorAll('input')];
-    expect(boxes.map((b) => [b.type, b.disabled, b.checked])).toEqual([['checkbox', true, true], ['checkbox', true, false]]);
+    // Print mode writes each box as the text of its box (X2 P5.5), never as an input.
+    expect(r.container.querySelectorAll('input')).toHaveLength(0);
+    expect([...r.container.querySelectorAll('span.task-check')].map((b) => b.textContent)).toEqual(['☑', '☐']);
     cleanup();
     const one = view({ parts: [{ kind: 'tree', tree }], banner: 'a banner', line: 'Docs is preparing this page for print; print again in a moment.' });
     const box = one.container.querySelector('.docs-print-view') as HTMLElement;
     expect(box.children).toHaveLength(1);
     expect(box.firstElementChild?.tagName).toBe('P');
     expect(box.textContent).toBe('Docs is preparing this page for print; print again in a moment.');
+  });
+
+  it('print mode: the library\'s scoped print stylesheet is loaded under the print root only', async () => {
+    const sheet = readFileSync(path.join(import.meta.dirname, '..', 'node_modules', '@synapsium-labs', 'pinax-lib', 'assets', 'print.css'), 'utf8');
+    // The library's own promise: every rule of its print sheet is under the root class print mode writes.
+    const rules = sheet.replace(/\/\*[\s\S]*?\*\//g, '').split('}').map((r) => r.trim()).filter((r) => r !== '' && !r.startsWith('@'));
+    expect(rules.length).toBeGreaterThan(5);
+    for (const r of rules) {
+      const selectors = r.slice(0, r.indexOf('{')).split(',').map((s) => s.trim());
+      for (const s of selectors) if (s !== '' && !/^\d/.test(s) && !s.startsWith('from') && !s.startsWith('to')) expect(s.startsWith('.docreader-print'), s).toBe(true);
+    }
+    const sheetsNow = (): HTMLStyleElement[] => [...document.querySelectorAll('style')].filter((s) => s.textContent === sheet);
+    expect(sheetsNow()).toHaveLength(0);
+    const tree = await treeOfMd('# Title\n\nWords.\n');
+    expect((tree.nodes[0] as { a: { className?: readonly string[] } }).a.className).toEqual(['docreader-print']);
+    // Mounted the way beforeprint mounts it: the sheet is in the print root, beside the view, and nowhere else (not in head).
+    act(() => { mountPrint(<PrintView parts={[{ kind: 'tree', tree }]} banner={null} images={NO_IMAGES} linkTarget={NO_LINKS} line={null} />); });
+    const held = sheetsNow();
+    expect(held).toHaveLength(1);
+    expect((held[0] as HTMLStyleElement).parentElement?.classList.contains('docs-print-root')).toBe(true);
+    // The view itself holds no style element (the hostile-tree case's rule), and the sheet goes with the view.
+    expect(document.querySelector('.docs-print-view style')).toBeNull();
+    act(() => { unmountPrint(); });
+    expect(sheetsNow()).toHaveLength(0);
   });
 
   it('print view: a plain part prints its reason in a note and its text in one pre', () => {
@@ -522,6 +549,8 @@ describe('print: the whole-print ceiling (printPlan.PRINT_WHOLE_MAX_ELEMENTS, D-
       expect(plan?.parts, `at ${at}`).toEqual([prepared[at]]);
       expect(plan?.notice).toBe(PRINT_TOO_LONG);
       expect(plan?.line).toBeNull();
+      // Asked again, the plan is the same: it is decided from the part on screen and what is prepared, and nothing else.
+      expect(printPlanFor(source(at), prepared), `at ${at}, asked again`).toEqual(plan);
     }
     // A part index past the end is the last part; a text leaf in parts follows the same decision.
     expect(printPlanFor(source(9), prepared)?.parts).toEqual([prepared[2]]);
@@ -534,7 +563,7 @@ describe('print: the whole-print ceiling (printPlan.PRINT_WHOLE_MAX_ELEMENTS, D-
 
   it('print: a document over the whole-print ceiling says so below the row and at the top of the view, and follows the part on screen', async () => {
     const printed: string[] = [];
-    vi.spyOn(window, 'print').mockImplementation(() => { printed.push(printRoot()?.textContent ?? '<empty>'); });
+    vi.spyOn(window, 'print').mockImplementation(() => { printed.push(printedText() ?? '<empty>'); });
     const text = `# Head\n\n${sized(DOCS_RENDER_GATE_BYTES + 1)}`;
     // Part 1 is the heavy one (120 000 elements, never mounted here); part 2 is two small elements: 120 002 in all.
     const r = rig((src) => Promise.resolve(renderedWith(src.startsWith('# Head') ? elementsOf(120000) : elementsOf(2))));
@@ -554,11 +583,59 @@ describe('print: the whole-print ceiling (printPlan.PRINT_WHOLE_MAX_ELEMENTS, D-
     expect(view.firstElementChild?.classList.contains('docs-print-notice')).toBe(true);
     expect(view.querySelectorAll('p')).toHaveLength(1 + 2);
     expect(view.querySelector('.docs-print-part'), 'one part only').toBeNull();
+    const chosen = printedText();
     fire('afterprint');
     // The row prints the same view.
     fireEvent.click(await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true }));
     expect(printed).toHaveLength(1);
     expect(printed[0]!.startsWith(PRINT_TOO_LONG)).toBe(true);
+    expect(printed[0], 'the row prints the part on screen, as Ctrl+P did').toBe(chosen);
+  }, 90000);
+
+  // The chosen part, X2 P5.5 fix round 2 (the coordinator's separation round): a print over the ceiling, printed or cancelled (the
+  // browser fires the same `afterprint` for both), selects and advances no part and leaves no view mounted. Each print after it, by
+  // Ctrl+P or the row, prints the part on screen again, under the same sentence, until the reader turns the page. Automatic advance is
+  // deferred to ticket x2-fu-print-bounded-sequence.
+  it('print: over the ceiling, every print holds the part on screen, Ctrl+P and the row alike, and no print moves to another part (X2 P5.5 fix round 2)', async () => {
+    const text = `# Head\n\n${sized(DOCS_RENDER_GATE_BYTES + 1)}`;
+    // Part 1 is the heavy one (120 000 elements, mounted only if a print ever left the part on screen); part 2 is two small elements.
+    const r = rig((src) => Promise.resolve(renderedWith(src.startsWith('# Head') ? elementsOf(120000) : elementsOf(2))));
+    // A document of its own: the page keeps the part on screen per document, and the case before turned `a.md` to part 2.
+    open('/docs/demo/specs/chosen.md', leafLoaders('chosen.md', fileAs('chosen.md', text, 'markdown')), r.reader);
+    await waitFor(() => expect(r.landed).toHaveLength(2), { timeout: 20000 });
+    await settle();
+    fireEvent.click(await screen.findByText('Next part'));
+    await waitFor(() => expect(screen.getByText('Part 2 of 2')).toBeTruthy());
+    await settle();
+    /** What a print held: the sentence at the top of the view and its paragraphs (the sentence and part 2's two). */
+    const held = (): { readonly notice: string | null | undefined; readonly ps: number | undefined } => ({
+      notice: printRoot()?.querySelector('.docs-print-view > p.docs-print-notice')?.textContent,
+      ps: printRoot()?.querySelector('.docs-print-view')?.querySelectorAll('p').length,
+    });
+    const part2 = { notice: PRINT_TOO_LONG, ps: 1 + 2 };
+    const rootEmpty = (): boolean => (printRoot()?.childElementCount ?? -1) === 0;
+    // Ctrl+P three times: the part on screen each time, the root emptied after each.
+    for (let i = 1; i <= 3; i += 1) {
+      fire('beforeprint');
+      expect(held(), `Ctrl+P print ${i}: the part on screen`).toEqual(part2);
+      fire('afterprint');
+      await settle();
+      expect(rootEmpty(), `after Ctrl+P print ${i}: no view left mounted`).toBe(true);
+      expect(screen.getByText('Part 2 of 2'), `after Ctrl+P print ${i}: the page did not move`).toBeTruthy();
+    }
+    // The row twice (the stub opens no dialog, so the browser's own `afterprint`, which a real print fires, is fired by hand).
+    const printed: { readonly notice: string | null | undefined; readonly ps: number | undefined }[] = [];
+    vi.spyOn(window, 'print').mockImplementation(() => { printed.push(held()); });
+    for (let i = 1; i <= 2; i += 1) {
+      fireEvent.click(await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true }));
+      expect(printed, `the row's print ${i}: the part on screen`).toEqual(Array.from({ length: i }, () => part2));
+      fire('afterprint');
+      await settle();
+      expect(rootEmpty(), `after the row's print ${i}: no view left mounted`).toBe(true);
+    }
+    // Below the row, the same sentence throughout; the page still on part 2.
+    expect((await screen.findByText(PRINT_TOO_LONG)).closest('.docs-head')).not.toBeNull();
+    expect(screen.getByText('Part 2 of 2')).toBeTruthy();
   }, 90000);
 });
 
@@ -707,7 +784,11 @@ function rig(
   const inputs: ReaderMountInput[] = [];
   const print: { readonly src: string; readonly budgetMs: number }[] = [];
   const landed: string[] = [];
-  const handle = { destroy: vi.fn(), setPrefs: vi.fn(), command: vi.fn(), openAt: vi.fn(), seed: { hosted: false as const }, follow: vi.fn() };
+  const handle = {
+    destroy: vi.fn(), setPrefs: vi.fn(), command: vi.fn(), openAt: vi.fn(), seed: { hosted: false as const }, follow: vi.fn(),
+    // The frame's print run (X2 P5.5): not asked by default, as the bridge answers for a document with no figure; a case sets it.
+    printFigures: vi.fn((): boolean => false),
+  };
   const parser = vi.fn(async () => parseMarkdown('# x', 'docs'));
   const reader: ReaderDeps = {
     render: vi.fn(async (src, o) => {
@@ -721,10 +802,25 @@ function rig(
     mount: vi.fn(async (_el: HTMLElement, input: ReaderMountInput) => { inputs.push(input); return handle as unknown as ReaderMount; }),
     images: vi.fn(images),
   };
-  return { reader, inputs, print, landed, parser };
+  return { reader, inputs, print, landed, parser, handle };
 }
 
 const printRoot = (): HTMLElement | null => document.body.querySelector(':scope > .docs-print-root');
+/** What the print root prints: the view's text (the library's print sheet beside it is a `style`, not printed text, X2 P5.5); the
+ *  root's own text (empty) when no view is mounted; `undefined` with no root. A mounted root holds exactly the sheet and one view
+ *  (or the one view alone, when it holds its one line and no document), and nothing else (no second view, no stray text): any other
+ *  shape answers a sentence that says so, which no case expects. */
+const printedText = (): string | undefined => {
+  const root = printRoot();
+  if (root === null) return undefined;
+  if (root.childNodes.length === 0) return root.textContent ?? '';
+  const kids = [...root.childNodes];
+  const el = (k: ChildNode | undefined): HTMLElement | null => (k instanceof HTMLElement ? k : null);
+  const isView = (k: ChildNode | undefined): boolean => el(k)?.classList.contains('docs-print-view') === true;
+  const view = kids.length === 2 && el(kids[0])?.tagName === 'STYLE' && isView(kids[1]) ? kids[1]
+    : kids.length === 1 && isView(kids[0]) && el(kids[0])?.querySelector(':scope > p.docs-print-line') != null ? kids[0] : null;
+  return view !== null && view !== undefined ? view.textContent ?? '' : `unexpected print root: ${kids.map((k) => k.nodeName).join(',')}`;
+};
 const fire = (name: 'beforeprint' | 'afterprint'): void => { act(() => { window.dispatchEvent(new Event(name)); }); };
 const settle = async (): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); };
 const b64Of = (b: Uint8Array): string => { let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); };
@@ -750,7 +846,7 @@ describe('print: from the Docs screen', () => {
     // Ctrl+P now asks the worker for nothing: the handler only mounts, and what it mounts is the one line.
     fire('beforeprint');
     expect(r.print).toHaveLength(0);
-    expect(printRoot()?.textContent).toBe(PRINT_PREPARING_LINE);
+    expect(printedText()).toBe(PRINT_PREPARING_LINE);
     fire('afterprint');
     // Ready: exactly one print render of this very text, asked of the worker through the reader's own render job.
     act(() => { r.inputs[0]!.onReady(); });
@@ -762,7 +858,7 @@ describe('print: from the Docs screen', () => {
     fire('afterprint');
     fire('beforeprint');
     expect(r.print).toHaveLength(1);
-    expect(printRoot()?.textContent).toBe('PRINTED # A');
+    expect(printedText()).toBe('PRINTED # A');
     // And no print tree was parsed on the main thread: the screen's own parser was never asked.
     expect(r.parser).not.toHaveBeenCalled();
   });
@@ -786,7 +882,7 @@ describe('print: from the Docs screen', () => {
     expect(root?.childElementCount).toBe(0);
     fire('beforeprint');
     expect(document.body.querySelectorAll('.docs-print-root')).toHaveLength(1);
-    expect(root?.textContent).toBe('PRINTED # A');
+    expect(printedText()).toBe('PRINTED # A');
     fire('afterprint');
     expect(root?.childElementCount).toBe(0);
     // A page that publishes nothing (a listing) mounts no view: the browser prints it as it is.
@@ -801,7 +897,7 @@ describe('print: from the Docs screen', () => {
     open('/docs/demo/specs/a.md', leafLoaders('a.md', fileAs('a.md', '# A', 'markdown')), r.reader);
     await waitFor(() => expect(r.inputs.length).toBeGreaterThan(0));
     fire('beforeprint');
-    expect(printRoot()?.textContent).toBe('Docs is preparing this page for print; print again in a moment.');
+    expect(printedText()).toBe('Docs is preparing this page for print; print again in a moment.');
     expect(printRoot()?.querySelectorAll('.docs-print-view >*')).toHaveLength(1);
     expect(printRoot()?.querySelector('.docs-print-view >p.docs-print-line')).not.toBeNull();
     fire('afterprint');
@@ -809,7 +905,7 @@ describe('print: from the Docs screen', () => {
     act(() => { r.inputs[0]!.onReady(); });
     await waitFor(() => expect(r.print).toHaveLength(1));
     fire('beforeprint');
-    expect(printRoot()?.textContent).toBe(PRINT_PREPARING_LINE);
+    expect(printedText()).toBe(PRINT_PREPARING_LINE);
   });
 
   it('print: a PDF or an HTML page offers Download to print, and Ctrl+P prints the one line', async () => {
@@ -830,7 +926,7 @@ describe('print: from the Docs screen', () => {
     expect(row).toHaveClass('docs-action', 'docs-print');
     expect(screen.queryByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true })).toBeNull();
     fire('beforeprint');
-    expect(printRoot()?.textContent).toBe(PRINT_PDF_LINE);
+    expect(printedText()).toBe(PRINT_PDF_LINE);
     fire('afterprint');
     // The row starts the page's own download of the file (the one the leaf's Download button makes).
     fireEvent.click(row);
@@ -843,7 +939,7 @@ describe('print: from the Docs screen', () => {
     open('/docs/demo/specs/a.html', leafLoaders('a.html', html), null);
     expect(await screen.findByRole('button', { name: PRINT_ROW_TEXT.downloadToPrint, hidden: true })).toBeEnabled();
     fire('beforeprint');
-    expect(printRoot()?.textContent).toBe(PRINT_HTML_LINE);
+    expect(printedText()).toBe(PRINT_HTML_LINE);
     expect(PRINT_HTML_LINE).toContain("Opening it runs it outside Docs' protections.");
     fire('afterprint');
   });
@@ -878,6 +974,176 @@ describe('print: from the Docs screen', () => {
     expect(view.children[1]?.querySelector('pre')).not.toBeNull();
     expect(view.children[1]?.classList.contains('docs-print-part')).toBe(true);
   }, 60000);
+
+  // ---- drawn figures (X2 P5.5, stage 2): asked at the press, checked, re-encoded, printed as blob: pictures --------------------------
+
+  /** Two Mermaid figures, the first with a caption. */
+  const FIGURES_DOC = '# Figures\n\n```mermaid\nflowchart LR\n  A-->B\n```\n*Figure 1. One.*\n\nWords.\n\n```mermaid\nflowchart LR\n  C-->D\n```\n';
+  /** A PNG's base64 text whose header declares `w` by `h`: the signature, the IHDR chunk, then zeros, `size` bytes in all. */
+  const figurePng = (size = 200, w = 40, h = 20): string => {
+    const b = new Uint8Array(size);
+    b.set([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+    new DataView(b.buffer).setUint32(16, w);
+    new DataView(b.buffer).setUint32(20, h);
+    return b64Of(b);
+  };
+  /** The browser's decoder and a console canvas, faked: each decode answers `w` by `h`, and each re-encode a new PNG blob of its own
+   *  bytes (never the frame's), kept in `encoded` in order. */
+  function stubFigureCodec(w = 40, h = 20) {
+    const encoded: Blob[] = [];
+    const decode = vi.fn(async (_b: Blob) => ({ width: w, height: h, close: vi.fn() }));
+    vi.stubGlobal('createImageBitmap', decode);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ({ drawImage: vi.fn() })) as never);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb: BlobCallback) => {
+      const b = new Blob([Uint8Array.from([encoded.length + 1, 7, 7])], { type: 'image/png' });
+      encoded.push(b);
+      cb(b);
+    });
+    return { decode, encoded };
+  }
+  /** What the print view held when `window.print` was called: each figure's picture `src` (or null), its source, its note. */
+  function capturePrints() {
+    const seen: { src: (string | null)[]; source: string[]; notes: number; captions: string[] }[] = [];
+    const printed = vi.spyOn(window, 'print').mockImplementation(() => {
+      const figs = [...(printRoot()?.querySelectorAll('figure.mermaid-figure') ?? [])];
+      seen.push({
+        src: figs.map((f) => f.querySelector(':scope > img')?.getAttribute('src') ?? null),
+        source: figs.map((f) => f.querySelector(':scope > pre.mermaid')?.textContent ?? ''),
+        notes: figs.filter((f) => f.querySelector(':scope > p.docs-print-figure-note')?.textContent === PRINT_FIGURE_SOURCE_NOTE).length,
+        captions: figs.map((f) => f.querySelector('figcaption')?.textContent ?? ''),
+      });
+    });
+    return { printed, seen };
+  }
+  /** A reader over the real print render, opened on FIGURES_DOC, its frame ready and its print tree prepared. */
+  async function openFigures() {
+    const r = rig((src) => realRender(src, { budgetMs: 10000, print: true }));
+    // The frame draws these figures: the bridge asks it for a run (the Mermaid gate lets two fences in).
+    r.handle.printFigures.mockReturnValue(true);
+    open('/docs/demo/specs/a.md', leafLoaders('a.md', fileAs('a.md', FIGURES_DOC, 'markdown')), r.reader);
+    await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true });
+    await waitFor(() => expect(r.inputs.length).toBeGreaterThan(0));
+    act(() => { r.inputs[0]!.onReady(); });
+    await waitFor(() => expect(r.landed).toHaveLength(1));
+    await settle();
+    // The row as it stands now (the head drew it again since the page opened).
+    const row = await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true });
+    return { r, row };
+  }
+
+  it('print figures: Print asks the frame for its figures, waits for them, and prints each as a blob: picture of the re-encoded bytes', async () => {
+    const codec = stubFigureCodec();
+    const { printed, seen } = capturePrints();
+    const { r, row } = await openFigures();
+    expect(typeof r.inputs[0]!.onPrintFigure).toBe('function');
+    fireEvent.click(row);
+    expect(r.handle.printFigures).toHaveBeenCalledTimes(1);
+    await settle();
+    // Asked: the press waits for the run, and prints nothing yet.
+    expect(printed).not.toHaveBeenCalled();
+    const sent = [figurePng(200), figurePng(240)];
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 0, n: 2, png: sent[0]! }); });
+    await settle();
+    expect(printed).not.toHaveBeenCalled();
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 1, n: 2, png: sent[1]! }); });
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1));
+    // Each picture's address is the blob: URL of the bytes the console re-encoded, made from that blob and from no other.
+    const made = vi.mocked(URL.createObjectURL).mock.calls.map((c) => c[0]);
+    expect(made).toEqual(codec.encoded);
+    const urls = vi.mocked(URL.createObjectURL).mock.results.map((x) => x.value as string);
+    expect(seen[0]!.src).toEqual(urls);
+    for (const u of seen[0]!.src) expect(u?.startsWith('blob:')).toBe(true);
+    // The decoder was handed the frame's own bytes, once a figure, and those bytes never became an address.
+    expect(codec.decode).toHaveBeenCalledTimes(2);
+    for (const b of made) expect((b as Blob).size).toBe(3);
+    // The picture replaces the source; the caption stays; no note.
+    expect(seen[0]!.source).toEqual(['', '']);
+    expect(seen[0]!.captions[0]).toBe('Figure 1. One.');
+    expect(seen[0]!.notes).toBe(0);
+  });
+
+  it('print figures: missing after 10 s prints source with the note', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    stubFigureCodec();
+    const { printed, seen } = capturePrints();
+    const { r, row } = await openFigures();
+    fireEvent.click(row);
+    expect(r.handle.printFigures).toHaveBeenCalledTimes(1);
+    // One of the two figures comes; the other never does.
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 0, n: 2, png: figurePng() }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(PRINT_WAIT_MS - 1000); });
+    expect(printed).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1));
+    // The one that came prints as its picture; the other as its source, under the note.
+    expect(seen[0]!.src[0]?.startsWith('blob:')).toBe(true);
+    expect(seen[0]!.src[1]).toBeNull();
+    expect(seen[0]!.source[1]).toBe('flowchart LR\n  C-->D\n');
+    expect(seen[0]!.notes).toBe(1);
+  }, 60000);
+
+  it('print figures: when no figure can come, Print does not wait, and every figure prints as its source with the note', async () => {
+    stubFigureCodec();
+    const { printed, seen } = capturePrints();
+    const { r, row } = await openFigures();
+    r.handle.printFigures.mockReturnValue(false);
+    fireEvent.click(row);
+    expect(r.handle.printFigures).toHaveBeenCalledTimes(1);
+    expect(printed).toHaveBeenCalledTimes(1);
+    expect(seen[0]!.src).toEqual([null, null]);
+    expect(seen[0]!.notes).toBe(2);
+  });
+
+  it('print figures: a figure refused by its checks never becomes a picture, and the run still settles', async () => {
+    const codec = stubFigureCodec(4096, 4096);
+    const { printed, seen } = capturePrints();
+    const { r, row } = await openFigures();
+    fireEvent.click(row);
+    // A header declaring 4096 px a side: refused before the decoder; a GIF: refused at its signature; both count as come back.
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 0, n: 2, png: figurePng(200, 4096, 4096) }); });
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 1, n: 2, png: b64Of(Uint8Array.from([71, 73, 70, 56, 57, 97, 0, 0])) }); });
+    await settle();
+    expect(codec.decode).not.toHaveBeenCalled();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    // The GIF never entered the run (its text is no PNG), so the run waits for its index; at the deadline both print as source.
+    expect(printed).not.toHaveBeenCalled();
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 1, n: 2, png: figurePng(200, 4096, 4096) }); });
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1));
+    expect(seen[0]!.src).toEqual([null, null]);
+    expect(seen[0]!.notes).toBe(2);
+  });
+
+  it('print figures: a run whose count is not the document\'s figure count prints every figure as its source', async () => {
+    stubFigureCodec();
+    const { printed, seen } = capturePrints();
+    const { r, row } = await openFigures();
+    fireEvent.click(row);
+    // Three figures for a document of two: no picture can be placed with certainty, so none is.
+    for (let i = 0; i < 3; i += 1) act(() => { r.inputs[0]!.onPrintFigure!({ i, n: 3, png: figurePng() }); });
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1));
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(3);
+    expect(seen[0]!.src).toEqual([null, null]);
+    expect(seen[0]!.notes).toBe(2);
+  });
+
+  it('print figures: Ctrl+P prints the figures already fetched in this visit, and source for the rest', async () => {
+    stubFigureCodec();
+    const { r, row } = await openFigures();
+    vi.spyOn(window, 'print').mockImplementation(() => {});
+    fireEvent.click(row);
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 0, n: 2, png: figurePng() }); });
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 1, n: 2, png: figurePng() }); });
+    await settle();
+    fire('afterprint');
+    // The browser's own Print: it cannot wait, and asks the frame for nothing; it prints what came.
+    r.handle.printFigures.mockClear();
+    fire('beforeprint');
+    expect(r.handle.printFigures).not.toHaveBeenCalled();
+    const srcs = [...(printRoot()?.querySelectorAll('figure.mermaid-figure > img') ?? [])].map((i) => i.getAttribute('src'));
+    expect(srcs).toHaveLength(2);
+    for (const s of srcs) expect(s?.startsWith('blob:')).toBe(true);
+    fire('afterprint');
+  });
 
   it('print: an image leaf prints the URL the leaf shows', async () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>';
@@ -943,7 +1209,7 @@ describe('print: from the Docs screen', () => {
     await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true });
     fire('beforeprint');
     expect(printRoot()?.querySelector('.docs-print-banner')).toBeNull();
-    expect(printRoot()?.textContent).not.toContain('Draft, not committed');
+    expect(printedText()).not.toContain('Draft, not committed');
     expect(printRoot()?.querySelector('pre')?.textContent).toBe('body text');
   });
 
@@ -999,7 +1265,7 @@ describe('print: from the Docs screen', () => {
     await settle();
     // Ctrl+P still prints the PDF's one line.
     fire('beforeprint');
-    expect(printRoot()?.textContent).toBe(PRINT_PDF_LINE);
+    expect(printedText()).toBe(PRINT_PDF_LINE);
   }, 90000);
 
   it('print: a doc link prints its in-app target as text, any other link prints nothing', async () => {
@@ -1011,7 +1277,7 @@ describe('print: from the Docs screen', () => {
     await waitFor(() => expect(r.landed).toHaveLength(1));
     await settle();
     fire('beforeprint');
-    const text = printRoot()?.textContent ?? '';
+    const text = printedText() ?? '';
     // The doc link: its words, then the page it opens in Docs, as text (never a link: the view makes none for it).
     expect(text).toContain(`the doc (${location.origin}/docs/demo/specs/other.md#part)`);
     expect(printRoot()?.querySelectorAll('a[href]')).toHaveLength(0);
@@ -1024,7 +1290,7 @@ describe('print: from the Docs screen', () => {
   it('print: the Print row prints the view, not the console', async () => {
     // The window's print is called with the print view already in the document: what it holds at that moment is what prints.
     const seen: string[] = [];
-    vi.spyOn(window, 'print').mockImplementation(() => { seen.push(printRoot()?.textContent ?? '<empty>'); });
+    vi.spyOn(window, 'print').mockImplementation(() => { seen.push(printedText() ?? '<empty>'); });
     const done = (): void => { seen.length = 0; fire('afterprint'); cleanup(); };
 
     // A prepared Markdown doc: the press prints at once, in the tap itself.
@@ -1079,7 +1345,7 @@ describe('print: from the Docs screen', () => {
     const imgs = [...(printRoot()?.querySelectorAll('img') ?? [])];
     expect(imgs.map((i) => i.getAttribute('src'))).toEqual(['data:image/png;base64,QUJD']);
     expect(imgs[0]?.getAttribute('alt')).toBe('Loaded');
-    expect(printRoot()?.textContent).toContain('[Foreign]');
+    expect(printedText()).toContain('[Foreign]');
     expect(printRoot()?.innerHTML).not.toContain('other.example');
   });
 
@@ -1087,7 +1353,7 @@ describe('print: from the Docs screen', () => {
     open('/docs/demo/specs/x.txt', leafLoaders('x.txt', fileAs('x.txt', 'stale text', 'text')), null);
     await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true });
     fire('beforeprint');
-    expect(printRoot()?.textContent).toBe('stale text');
+    expect(printedText()).toBe('stale text');
     // No afterprint came; the page moves on to a listing, which publishes nothing.
     act(() => { navigate('/docs/demo/specs/'); });
     await settle();
@@ -1127,7 +1393,7 @@ describe('print: from the Docs screen', () => {
   it('print: a part that was not ready in time is asked again at the next press', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const printed: string[] = [];
-    vi.spyOn(window, 'print').mockImplementation(() => { printed.push(printRoot()?.textContent ?? '<empty>'); });
+    vi.spyOn(window, 'print').mockImplementation(() => { printed.push(printedText() ?? '<empty>'); });
     // The docs queue was busy: the first ask never comes back in time; the second answers.
     let asks = 0;
     const r = rig(() => { asks += 1; return asks === 1 ? new Promise<never>(() => {}) : Promise.resolve(renderedWith(textTree('RETRIED'))); });
@@ -1138,7 +1404,7 @@ describe('print: from the Docs screen', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(PRINT_WAIT_MS + 100); });
     // For the rest of the visit Ctrl+P would print the part as plain text under its sentence...
     fire('beforeprint');
-    expect(printRoot()?.textContent).toContain(PRINT_NOT_READY);
+    expect(printedText()).toContain(PRINT_NOT_READY);
     fire('afterprint');
     // ...but the row asks again, and prints the tree.
     fireEvent.click(await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true }));
@@ -1347,12 +1613,12 @@ describe('print: from the Docs screen', () => {
     await settle();
     fire('beforeprint');
     // The target is an absolute address on the page's origin, so the page's own path and query are what is read.
-    expect(printRoot()?.textContent, 'CONTROL: before a choice a printed doc link names the variant').toContain('/docs/demo/specs/other.md?variant=B)');
+    expect(printedText(), 'CONTROL: before a choice a printed doc link names the variant').toContain('/docs/demo/specs/other.md?variant=B)');
     fire('afterprint');
     act(() => { chooseReaderLayout('guided'); });
     fire('beforeprint');
-    expect(printRoot()?.textContent, 'after a choice a printed doc link still names the variant').toContain('/docs/demo/specs/other.md)');
-    expect(printRoot()?.textContent).not.toContain('variant');
+    expect(printedText(), 'after a choice a printed doc link still names the variant').toContain('/docs/demo/specs/other.md)');
+    expect(printedText()).not.toContain('variant');
     fire('afterprint');
   });
 

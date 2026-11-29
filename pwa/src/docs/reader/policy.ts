@@ -23,6 +23,7 @@ import type { TrackerLinksOutcome } from '../../lib/trackerLinkJob';
 import type { ReaderHiddenChar } from './readerText';
 import type { ReaderReading } from './readerMode';
 import { READER_LAYOUTS_OFFERED } from './offeredLayouts';
+import { READER_ADDRESSEES, READER_QUALIFIERS } from '../../lib/readerVocabulary';
 import type { PortWrite, StoredRead } from '../../lib/storage';
 
 /** The reader's layouts (X2 P5.1, D-8762): defined once, in `shared/docs.ts` (the page grammar's `?variant=` map names them too), and
@@ -322,21 +323,9 @@ export function readerMountPlan(
     : { draw: docsDrawFor(e17), watchdogMs: readerWatchdogMs(bytes), store: true, chrome, history: true, appearance: true };
 }
 
-/** The words the reader's attention marks and ID rule skip before an ID (the review strip's "you or operator" row addresses, and the
- *  ID qualifiers: `programme`, `program`, `at-scale`, `addendum`, and the version words `v1` to `v20`, each as itself, with `'s` and
- *  with the typographic `’s` (U+2019); 64 words, the library's cap being 200 and a word's being 64 code units, X2 P5.4).
- *  D-9176: the standalone reader's qualifier was a PATTERN for any version word (`v\d[\w.]*`, with an optional possessive), and the
- *  library takes plain words only (measured 2026-11-28: it matches each listed word whole, case-insensitive; `v2.1` and `v21` are not
- *  matched by `v2` or `v1`), so a version above `v20` or with a dot (`v2.1`, `v1.2.0`) before an ID no longer stops that ID from
- *  linking. The list is the whole set; widening it is one edit here. */
-export const READER_QUALIFIERS: readonly string[] = (() => {
-  const words = ['programme', 'program', 'at-scale', 'addendum'];
-  for (let n = 1; n <= 20; n += 1) words.push(`v${n}`, `v${n}'s`, `v${n}’s`);
-  return words;
-})();
-
-/** The addressees the review strip's attention marks answer to: `you` (the library's default) and `operator`. */
-const READER_ADDRESSEES: readonly string[] = ['you', 'operator'];
+// The reader's words (the ID qualifiers and the addressees, X2 P5.4) live in `lib/readerVocabulary.ts` (X2 P5.5), so print mode in the
+// worker reads the very set the frame is seeded with; re-exported here for the callers that read them from the policy.
+export { READER_QUALIFIERS } from '../../lib/readerVocabulary';
 
 /** What a Docs mount's `features` object holds (X2 P5.4, parity spec 5.6): the reading-layer flags (`rules`, the In short switch and
  *  the vocabulary) beside, on ccrc's bar, the chrome switches (the frame's bar off, its top space trimmed), in one object. */

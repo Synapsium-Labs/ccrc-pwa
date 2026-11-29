@@ -44,6 +44,7 @@ const ROWS: Record<RequestMove, { actor: RequestActor; from: readonly RequestSta
   'resume-parent': { actor: 'server', from: ['needs-you'], to: 'in-progress' },
   unblock: { actor: 'server', from: ['blocked'], to: 'in-progress' },
   'needs-you': { actor: 'server', from: ROUTED_NEEDS, to: 'needs-you' },
+  'relay-held': { actor: 'server', from: ['received', 'declined', 'needs-you'], to: 'needs-you' },
   answer: { actor: 'operator', from: ['needs-you'], to: 'in-progress' },
   'answer-recorded': { actor: 'operator', from: ['needs-you'], to: 'needs-you' },
   take: { actor: 'operator', from: ['routed', 'in-progress', 'blocked'], to: 'needs-you' },
@@ -63,16 +64,17 @@ const FIELDS: Record<RequestMove, readonly RequestColumn[]> = {
   open: [], route: ['owner', 'doneTest', 'expectedPaths'], 're-relay': ['owner', 'doneTest', 'expectedPaths'],
   'route-elsewhere': ['owner', 'doneTest', 'expectedPaths'], drop: ['closeNote'], escalate: [], acknowledge: [], counter: ['counters'],
   decline: [], block: ['dependsOn'], fail: ['closeNote'], close: ['closeNote'], 'close-unowned': ['closeNote'], 'close-unverified': [],
-  'start-parent': [], 'close-parent': ['closeNote'], 'resume-parent': [], unblock: [], 'needs-you': [], answer: [],
+  'start-parent': [], 'close-parent': ['closeNote'], 'resume-parent': [], unblock: [], 'needs-you': [], 'relay-held': [], answer: [],
   'answer-recorded': [], take: [], 'hand-back-routed': [], 'hand-back-in-progress': [], 'hand-back-blocked': [],
   confirm: ['closeNote'], withdraw: ['closeNote'],
 };
 const REASONS: Record<RequestMoveReason, readonly RequestMove[]> = {
-  'needs-start': ['escalate'], 'needs-proposal': ['escalate'], 'unnamed-widening': ['escalate'], dropped: ['drop'],
+  'needs-start': ['escalate'], 'needs-proposal': ['escalate'], 'unnamed-widening': ['escalate', 'relay-held'], dropped: ['drop'],
   'outside-goals': ['decline'], 'goal-conflict': ['decline'], impossible: ['decline'], duplicate: ['decline'],
   'two-counters': ['needs-you'], 'two-silent-nudges': ['needs-you'], 'due-unarmed': ['needs-you'], 'off-before-ack': ['needs-you'],
   'off-after-decline': ['needs-you'], restore: ['needs-you'], 'child-ended': ['needs-you'], 'dependency-ended': ['needs-you'],
-  'operator-took-it': ['take'],
+  'operator-took-it': ['take'], 'widening-unclear': ['relay-held'], 'quote-private-name': ['relay-held'],
+  'quote-unchecked': ['relay-held'],
 };
 const REASON_WORDS = Object.keys(REASONS) as RequestMoveReason[];
 const reasonsOf = (m: RequestMove): RequestMoveReason[] => REASON_WORDS.filter((r) => REASONS[r].includes(m));
@@ -256,6 +258,13 @@ export function nextRequestStateCases(m: M): Record<string, SuiteCase> {
     // Guard 7: an open child ends nothing and hands nothing off.
     'guard 7: close-unowned, drop and escalate with an open child are has-open-children': () => {
       expect(next('received', 'close-unowned', 'server', base({ openChildren: 1, fields: ['closeNote'] }))).toEqual(refused('has-open-children'));
+      // Done tests B (review 4306 F1): a request's own close, verified or not, waits for its open children too; the parent closes
+      // on `close-parent` once the last counting child has closed.
+      expect(next('in-progress', 'close', 'server', base({ openChildren: 1 }))).toEqual(refused('has-open-children'));
+      expect(next('in-progress', 'close-unverified', 'server', base({ openChildren: 2 }))).toEqual(refused('has-open-children'));
+      expect(next('done-unverified', 'close', 'server', base({ openChildren: 1 }))).toEqual(refused('has-open-children'));
+      expect(next('in-progress', 'close', 'server', base({ openChildren: 0 }))).toEqual(ok('done'));
+      expect(next('in-progress', 'close-unverified', 'server', base({ openChildren: 0 }))).toEqual(ok('done-unverified'));
       expect(next('received', 'drop', 'overlord', base({ openChildren: 1, fields: ['closeNote'], reason: 'dropped' }))).toEqual(refused('has-open-children'));
       expect(next('received', 'escalate', 'overlord', base({ openChildren: 3, reason: 'needs-start' }))).toEqual(refused('has-open-children'));
       expect(next('declined', 'escalate', 'overlord', base({ openChildren: 1, reason: 'needs-proposal' }))).toEqual(refused('has-open-children'));
@@ -269,7 +278,7 @@ export function nextRequestStateCases(m: M): Record<string, SuiteCase> {
       expect(next('received', 'close-unowned', 'overlord', base({ openChildren: 1 }))).toEqual(refused('wrong-actor'));
     },
     'guard 7 reads the open count only: the other moves answer whatever it holds': () => {
-      for (const move of MOVES.filter((x) => !['close-unowned', 'drop', 'escalate', 'open'].includes(x))) {
+      for (const move of MOVES.filter((x) => !['close-unowned', 'drop', 'escalate', 'close', 'close-unverified', 'open'].includes(x))) {
         const row = ROWS[move];
         const want = ok(row.to);
         expect(next(row.from[0]!, move, row.actor, neutral(move, { openChildren: 4 })), move).toEqual(want);

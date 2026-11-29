@@ -4,7 +4,9 @@
 // The caps: `READER_HTML_MAX_BYTES`, `READER_BLOCKS_MAX_BYTES` and `READER_BLOCKS_HTML_MAX_BYTES` (the blocks read of the Markdown
 // parts' cutter, X2 P6.1 Step 0b2), `READER_IMAGE_BUDGET_BYTES`, `READER_STORE_PREFIX`, `READER_COPY_WRITE_MAX_BYTES`
 // (M8.19: the most text the reader writes to the clipboard without asking), `READER_DOC_KEY_MAX_UNITS` (A15/G7:
-// the longest per-doc key) and `READER_COPY_SHEET_MARKERS_MAX` (the most hidden characters the copy sheet names).
+// the longest per-doc key) and `READER_COPY_SHEET_MARKERS_MAX` (the most hidden characters the copy sheet names); and Print stage 2's
+// four caps on the frame's drawn figures (X2 P5.5, the parity plan's Global Constraints): `PRINT_FIGURE_PNG_MAX_BYTES`,
+// `PRINT_FIGURE_SIDE_MAX_PX`, `PRINT_FIGURES_MAX` and `PRINT_FIGURES_TOTAL_MAX_BYTES`.
 // `READER_IMAGE_BUDGET_BYTES` equals the shared Markdown library's own image budget and section 4.3's 5 MiB; Task 10
 // may lower it by measurement. Nothing else restates these values. The tracker job's two clocks, `TRACKER_MATCH_BUDGET_MS`
 // and `TRACKER_ACK_DEADLINE_MS` (X2 P5.2), are declared here for the same reason.
@@ -60,3 +62,18 @@ export const TRACKER_MATCH_BUDGET_MS = 250;
  *  behind another job counts. Past it the job answers `timeout` (a queued job is removed unposted, a posted one's worker is
  *  terminated), and the document stays rendered with its items as text. */
 export const TRACKER_ACK_DEADLINE_MS = 2000;
+
+/** The most bytes one drawn figure's PNG may be, for print (1 MiB; X2 P5.5). A size is the PNG's bytes, computed from its base64
+ *  text's length and padding before any decode (`docs/print/figureRun.ts`). The library's wire cap equals it (a test pins both). */
+export const PRINT_FIGURE_PNG_MAX_BYTES = 1048576;
+
+/** The most pixels either side of a drawn figure may have, for print (X2 P5.5): read from the PNG's IHDR header before any decode,
+ *  and checked again against the decoded image (`docs/print/printFigures.ts#checkFigurePng`). */
+export const PRINT_FIGURE_SIDE_MAX_PX = 2048;
+
+/** The most drawn figures one print run may carry (X2 P5.5): the largest `n` of a figure the console takes. */
+export const PRINT_FIGURES_MAX = 64;
+
+/** The most bytes all the drawn figures of one print run may be together (16 MiB; X2 P5.5), each counted as its latest copy, from
+ *  its base64 text's length before any decode. */
+export const PRINT_FIGURES_TOTAL_MAX_BYTES = 16777216;

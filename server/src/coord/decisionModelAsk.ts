@@ -26,14 +26,14 @@ import {
 } from '../../../shared/decisionModel.js';
 import type { TimePorts } from '../time/ports.js';
 import {
-  decisionCallMiss, decisionDayOf, decisionInlineOf, decisionLineGen, decisionMissCheck, decisionTexts, egressWordOf,
+  DECISION_OPAQUE_IDS, decisionCallMiss, decisionDayOf, decisionInlineOf, decisionLineGen, decisionMissCheck, decisionTexts, egressWordOf,
   decisionRequestGroups, encodeDecisionRequest, planDecision, readDecisionAnswers, sameDecisionHost,
   type DecisionEgressWord, type DecisionFields, type RowPlan,
 } from './decisionModel.js';
 import type { DecisionAskStore, DecisionModel, DecisionRecordRead } from './decisionModelPort.js';
 
-/** Opaque ids drawn per request: enough for six candidates, `none`, three question keys and a swapped pair. */
-const OPAQUE_IDS = 16;
+/** Opaque ids drawn per request: `decisionModel.ts#DECISION_OPAQUE_IDS`, which the size rule measures with (W2 state reads). */
+const OPAQUE_IDS = DECISION_OPAQUE_IDS;
 
 export interface DecisionAskDeps {
   /** The records and day counts (`decisionModelStore.ts#decisionAskStore`). */

@@ -13,6 +13,22 @@ import {
   reasonsOfMove, requestMoveEntersNeedsYou, requestTransition,
   type RequestActor, type RequestCitationDetail, type RequestColumn, type RequestMove, type RequestMoveReason, type RequestState,
 } from '../../../shared/overlordRequests.js';
+import { normalizeClaimPath } from './claims.js';
+
+// ------------------------------------------------------------------------------------------------------- an expected path
+
+/** A glob's openers: a star, a question mark, an opening bracket. */
+const EXPECTED_PATH_GLOB = /[*?[]/u;
+
+/** The one reader of a request's expected path (RQ3: "never a glob"; review 4235 F1): the claim path's normal form
+ *  (`claims.ts#normalizeClaimPath`) holding no star, question mark or opening bracket, or null. Null is one refusal, which each
+ *  caller answers with its own closed word (`bad-path`): a glob would walk past the goal-conflict row, whose overlap is a
+ *  plain-text prefix test. Callers: the relay's body parser (`relayBody.ts`), and the request record's open door when it lands. */
+export function readExpectedPath(raw: string): string | null {
+  const path = normalizeClaimPath(raw);
+  if (path === null || EXPECTED_PATH_GLOB.test(path)) return null;
+  return path;
+}
 
 // ------------------------------------------------------------------------------------------------------------------ the move
 
@@ -52,8 +68,10 @@ type RequestMoveVerdict =
 const refuse = (why: RequestMoveRefusal): RequestMoveVerdict => ({ ok: false, why });
 
 const HAND_BACK_MOVES: readonly RequestMove[] = REQUEST_MOVES.filter((m) => m.startsWith('hand-back-'));
-/** The moves that end or hand off a parent's request while a child is still open. */
-const NO_OPEN_CHILD_MOVES: readonly RequestMove[] = ['close-unowned', 'drop', 'escalate'];
+/** The moves that end or hand off a parent's request while a child is still open. `close` and `close-unverified` are among
+ *  them (done tests B, review 4306 F1): a parent closes on Table 5's `close-parent` once its last counting child has closed,
+ *  never on its own test while a child is open, whoever asks. */
+const NO_OPEN_CHILD_MOVES: readonly RequestMove[] = ['close-unowned', 'drop', 'escalate', 'close', 'close-unverified'];
 /** The relay moves, which change an owner: a request with any child keeps the owner its children were made under. */
 const CHILDLESS_ONLY_MOVES: readonly RequestMove[] = ['route', 're-relay', 'route-elsewhere'];
 
