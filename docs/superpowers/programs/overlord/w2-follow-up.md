@@ -64,10 +64,10 @@ dependence on the coding harness.
 
 ### 2.2 Stage 2: Tasks 3 to 6
 
-- **Task 3, the migration and the writer.** `server/src/coord/schema.ts` entry 140 (139 until fix round 1's merge): `followedUpAt`, `followUpReason`,
+- **Task 3, the migration and the writer.** `server/src/coord/schema.ts` entry 141 (139 until fix round 1's merge, 140 until the landing merge): `followedUpAt`, `followUpReason`,
   `newsResets`, `newsSeenAt`, `movedAt` and `rungUnmeasuredSince` on `overlord_requests`, all nullable, nothing else. The
-  version pins (`coord-db.test.ts`) read 140 and both undo lists (`run-close-switch.test.ts`, `limit-samples-store.test.ts`)
-  drop the six columns first. `recordFollowUpInTx` in `coord/overlordRequestStore.ts` is the one bookkeeping writer: one
+  version pins (`coord-db.test.ts`) read 141 and both undo lists (`run-close-switch.test.ts`, `limit-samples-store.test.ts`)
+  drop the six columns first, then the act journal's two tables (140). `recordFollowUpInTx` in `coord/overlordRequestStore.ts` is the one bookkeeping writer: one
   fixed `UPDATE` of the eight columns it owns, each from the caller's value or the stored one, keyed on the row as read
   (`WHERE id = ? AND followUpAt IS ? AND nudges = ? AND revision = ?`). It raises no `revision` and stamps no sequence line.
   It refuses to unclock a clocked state (`unclocks-a-clocked-state`, I12), and it never clears `followedUpAt`, which travels
@@ -86,7 +86,7 @@ dependence on the coding harness.
   the timers row. The lane's runner, `followUpRunner`, which `watch.ts` holds, runs the boot pass once (FU9), marked done only
   after that pass returns (fix round 1, F5), then the pass. The coordinator's live word is its row's standing in the current
   listing, read through `rowStanding` (fix rounds 1 and 2, below). The port is the typed
-  `followUps` field in `deps.ts`, composed in `index.ts`. Cases: `follow-up-lane.test.ts` and `lane-schedule.test.ts` (68 rows).
+  `followUps` field in `deps.ts`, composed in `index.ts`. Cases: `follow-up-lane.test.ts` and `lane-schedule.test.ts` (68 rows at stage 2; 70 since the landing merge, with act journal A's and done tests B's lanes).
 - **Task 6, the words.** One paragraph, "Follow-ups", in `ccd/overlord-skill/references/routing.md`, and one row of the
   spec's Table 11.5b for `REQUEST_NEWS_EVERY_MS` (by a packet to its holder and its yes). No other spec line.
 - **Packets.** Eight holders were sent a unified diff, and each said yes before its edit: the migration's four files, the
@@ -152,6 +152,16 @@ dependence on the coding harness.
   The pull request's body is fixed too.
 - **The merge.** None. The probe against `main` at `00c22730f0` was clean, and `main` holds 139 migrations, so this piece's
   entry stays 140.
+
+### 2.5 The landing merge (the coordinator's GO, after #3765 and #3700)
+
+- **One merge** of `main` at `64fdbe6e92`. Eleven files conflicted, all keep-both. The migration moves to 141, after the act
+  journal's 140. The pins and both undo lists are re-derived from the merged tree: version 141, fifteen later migrations and
+  sixteen replayed, and 54 through 141. The lanes are 70 of 70 `mono`.
+- **The writers map** names `applyMoveRowInTx`, done tests B's row writer, for the move's `followUpAt`.
+- **The held files**, by one packet to their holder (Kit W1) and its yes: `schema.ts`, `watch.ts`, `coord-db.test.ts`,
+  `limit-samples-store.test.ts` and `run-close-switch.test.ts`. Each was applied with the Edit tool and checked byte-equal to
+  the packet's resolution.
 
 ## 3. Departures
 
@@ -264,10 +274,11 @@ sources taken before matched after):
 
 ## 5. Known limits
 
-- **The migration's slot.** Entry 140 is this piece's by position on `main` at `a67a0f3ab7` (139 migrations). Another of the
-  programme's pieces that lands at 140 first moves this one again at the landing merge, on the coordinator's word.
-- **Landing points promised to peers** (whoever lands second keeps both sides): the coordinator doors' request move callers row
-  and handle holder entry; act journal A's lane, which makes the `LaneName` line name both lanes and the monotonic count 69.
-- **Two shared lines meet another piece.** Done tests B renames the request move writer's row write to `applyMoveRowInTx`.
-  This piece's writers map case for `followUpAt` names `applyRequestMoveInTx SET`, so whichever lands second makes that
-  one-word change.
+- **The migration's slot.** Entry 141 is this piece's by position on `main` at `64fdbe6e92` (140 migrations), by the
+  coordinator's ruling at the landing merge. Kit W1 also meant 141 and moves to the next free slot at its own merge (its yes to
+  this piece's packet says so); request part 2 (#3795) takes 142.
+- **Landing points promised to peers** (whoever lands second keeps both sides): the coordinator doors' request move callers row,
+  carve-out and handle holder entry (#3778), still to come.
+- **Kept at the landing merge.** Act journal A's lane and its three core-vocab files, done tests B's lane and request move row,
+  and the request measures' kebab guard. The writers map now names `applyMoveRowInTx`, done tests B's rename, as the move's
+  writer of `followUpAt`.
