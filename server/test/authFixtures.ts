@@ -20,6 +20,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path, { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp } from './tmpHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -139,6 +140,11 @@ export function plantConsoleUnit(home: string): void {
   }
   const dir = join(home, 'Library', 'LaunchAgents');
   mkdirSync(dir, { recursive: true });
-  execFileSync('bash', ['-c', '. "$1"; l="$(_svc_label ccrc.service)"; _inst_plist_server "$l" "$HOME/.ccrc/logs/$l.log" server /usr/bin:/bin Background > "$2/$l.plist"',
-    'plant', join(REPO, 'ccd', 'ccrc'), dir], { env: { HOME: home, PATH: process.env['PATH'] ?? '/usr/bin:/bin' }, stdio: ['ignore', 'ignore', 'pipe'] });
+  // The shipped writer stays the one writer of the job's format, so bash runs it; the script is a constant, the file it
+  // sources rides the environment, and node writes the bytes it prints (the label on the first line, the job after).
+  const r = spawnSyncGroup('bash', ['-c', '. "$CCRC_PLANT_SRC"; l="$(_svc_label ccrc.service)"; printf "%s\\n" "$l"; _inst_plist_server "$l" "$HOME/.ccrc/logs/$l.log" server /usr/bin:/bin Background'],
+    { env: { HOME: home, PATH: process.env['PATH'] ?? '/usr/bin:/bin', CCRC_PLANT_SRC: join(REPO, 'ccd', 'ccrc') }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const nl = r.stdout.indexOf('\n');
+  if (r.status !== 0 || nl <= 0) throw new Error(`plantConsoleUnit: the job writer failed (status ${String(r.status)}): ${r.stderr}`);
+  writeFileSync(join(dir, `${r.stdout.slice(0, nl)}.plist`), r.stdout.slice(nl + 1));
 }

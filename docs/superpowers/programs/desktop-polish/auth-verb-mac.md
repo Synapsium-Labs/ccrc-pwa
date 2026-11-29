@@ -1245,6 +1245,13 @@ and the file tools trim them.
 
 - One edit of `ccd/ccrc` (the unit compare's tidy-up, four exact replacements) was made with an interpreter rather than
   the file tools, against the brief's rule; every other edit went through the file tools.
+- `server/test/authFixtures.ts` was edited in the first push without a claim on it (no other session held it). A claim
+  on it was taken before the second edit.
+- The second edit closes code scanning's alert 338 (a shell command built from paths) on the console unit helper's Mac
+  arm. The shipped job writer stays the one writer of the job's format, so bash still runs it, but the script is a
+  constant: the file it sources rides the environment, it prints the label and the job, and node writes the job file.
+  It starts through the test tree's group-spawn helper. On a scratch home, as a simulated darwin, the old form's file and
+  the new form's bytes are equal.
 - Item 4's rows in the doctor, install and passwd suites, and their in-order transcripts, were written by a Sonnet
   implementer under this run; a Sonnet reviewer then read the whole diff and found no defect. Its two low notes, kept as
   stated: the transcript compare drops a line's trailing blanks (section 7.2 says why), so a change only in trailing
