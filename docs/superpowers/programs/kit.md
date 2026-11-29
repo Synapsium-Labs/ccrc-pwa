@@ -41,7 +41,7 @@ the operator approved that day.
   K6 to K16, on 2026-11-29).
 - Wave 0 measures in the launch rig (fixture home, mock API, private tmux), not on the test box: the rig already
   measures ccd's launch without a real account, and the test box carries no account to launch with. The spec's §8 says so.
-- Issued deviation blocks: D-9187 to D-9194, and D-9195 to D-9204 (2026-11-29, for wave 2 on).
+- Deviation numbers come from blocks the coordinator was issued on 2026-11-29 and names in each brief; tracked text names only numbers a plan defines (the allocator floor guard).
 - Wave 2's plan (`docs/superpowers/plans/2026-11-29-kit-w1-store.md`, approved 2026-11-29) splits the spec's W1 into
   PR A (this run) and PR B (the console, a new run and the new wave 3), because a dispatched child carries one PR;
   the programme plan gained the wave and its ticket, so the later waves moved up by one (8 in all). Wave 0 used D-9187, D-9188 and D-9189 (defined in its plan).

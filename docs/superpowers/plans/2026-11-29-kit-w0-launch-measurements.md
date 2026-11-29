@@ -127,7 +127,7 @@ guard tests.
 
 ## Deviations found
 
-Issued block for the programme: D-9187 to D-9194.
+The programme coordinator holds the issued blocks; this wave used the four numbers below.
 
 - **D-9187** (kit-w0-plugin-dir-flag): `rig.sh`'s launch flag list lacked `--plugin-dir`, so two kit scenarios failed
   `check-scenario`. Added with exactly one value, with a guard row (wave 0, PR #3805).
