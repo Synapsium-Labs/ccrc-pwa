@@ -45584,7 +45584,7 @@ _kit_json() {   # file default-json jq-program -> _KIT_ST (read|absent|unreadabl
 }
 
 _kit_names() {   # dir dirs|mds -> _KIT_ST and _KIT_V (the sorted names of its sub-directories, or the stems of its `*.md` files)
-  local d="$1" e names=()
+  local d="$1" e n names=()
   _KIT_V='[]'
   _kit_present "$d"
   case $? in 1) _KIT_ST=absent; return 0 ;; 2) _KIT_ST=unreadable; return 0 ;; esac
@@ -45595,7 +45595,7 @@ _kit_names() {   # dir dirs|mds -> _KIT_ST and _KIT_V (the sorted names of its s
   for e in "$d"/*; do
     [[ -e "$e" ]] || continue
     if [[ "$2" == dirs ]]; then [[ -d "$e" ]] && names+=("${e##*/}")
-    else [[ -f "$e" && "$e" == *.md ]] && names+=("$(basename "$e" .md)"); fi
+    else [[ -f "$e" && "$e" == *.md ]] && { n="${e##*/}"; names+=("${n%.md}"); }; fi
   done
   _KIT_ST="read"
   _KIT_V=$(printf '%s\n' ${names[@]+"${names[@]}"} | jq -Rsc 'split("\n") | map(select(length != 0)) | sort')
@@ -45638,6 +45638,19 @@ _kit_plugin_parts() {   # install-path -> the plugin's parts as one JSON value, 
   _kit_json "$p/hooks/hooks.json" '[]' '(.hooks // {}) | if type == "object" then keys else error("shape") end'
   [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
   hk="$_KIT_V"
+  # The plugin's own manifest may declare hooks or MCP servers inline: an object contributes its KEYS (names only); any other value
+  # (a path to a file, an array, a scalar) is something this census does not follow, so the plugin's parts are `unreadable` and
+  # the server fails closed on it. An absent manifest changes nothing; a manifest that is not one JSON object is `malformed`.
+  # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
+  _kit_json "$p/.claude-plugin/plugin.json" '{"hooks":[],"mcp":[],"other":false}' '
+    if type == "object" then . as $o
+      | (["hooks", "mcpServers"] | map(. as $k | if ($o | has($k)) then ($o[$k] | if type == "object" then [keys, false] elif type == "null" then [[], false] else [[], true] end) else [[], false] end)) as $d
+      | {hooks: $d[0][0], mcp: $d[1][0], other: ($d[0][1] or $d[1][1])}
+    else error("shape") end'
+  [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
+  [[ "$(jq -r '.other' <<<"$_KIT_V")" == false ]] || { printf '"unreadable"'; return 0; }
+  hk=$(jq -c --argjson m "$_KIT_V" '. + $m.hooks | unique' <<<"$hk")
+  mc=$(jq -c --argjson m "$_KIT_V" '. + $m.mcp | unique' <<<"$mc")
   jq -nc --argjson sk "$sk" --argjson ag "$ag" --argjson mc "$mc" --argjson hk "$hk" '{skills: $sk, agents: $ag, mcpServers: $mc, hookEvents: $hk}'
 }
 
@@ -45666,7 +45679,7 @@ _kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
   _kit_json "$1" '[]' '
     def clean: (if test("^[A-Za-z][A-Za-z0-9+.-]*://") then (index("://") as $i | .[0:$i + 3] + (.[$i + 3:] | sub("^[^/]*@"; "")))
-                else sub("^[^/@:]+:[^/@]*@"; "") end) | sub("[?#].*$"; "");
+                else sub("^[^/@]*@"; "") end) | sub("[?#].*$"; "");
     if type == "object" then to_entries | sort_by(.key) | map(
       (.value | if type == "object" then . else error("shape") end) as $v
       | ($v.source | if type == "object" then . elif type == "string" then {source: "other", url: .} else {} end) as $s

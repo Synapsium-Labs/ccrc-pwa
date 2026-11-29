@@ -287,6 +287,55 @@ describe('ccd kit-homes: one part\'s failure never stops the others', () => {
   });
 });
 
+describe('ccd kit-homes: a plugin manifest that declares hooks or MCP servers inline (spec 10 fails closed)', () => {
+  /** acct-a with one plugin whose install directory holds the given manifest text (or none when `manifest` is null). */
+  const plantPlugin = (manifest: string | null): void => {
+    const pkg = mkdir('acct-a', 'plugins/cache/market-a/pkg-a/1.0.0');
+    if (manifest !== null) {
+      fs.mkdirSync(path.join(pkg, '.claude-plugin'), { recursive: true });
+      fs.writeFileSync(path.join(pkg, '.claude-plugin', 'plugin.json'), manifest);
+    }
+    put('acct-a', 'plugins/installed_plugins.json', { version: 2, plugins: { 'pkg-a@market-a': [{ scope: 'user', installPath: pkg, version: '1.0.0' }] } });
+  };
+  const partsOf = (): unknown => homeOf(census().line, 'acct-a').installedPlugins[0]?.parts;
+
+  it('an inline hooks object contributes its event names, merged with hooks/hooks.json and sorted, and an inline mcpServers its server names', () => {
+    plantPlugin(JSON.stringify({ name: 'pkg-a', hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'echo KITCANARY7' }] }] }, mcpServers: { 'mcp-inline': { command: 'c', env: { T: 'KITCANARY7' } } } }));
+    const pkg = path.join(dirOf('acct-a'), 'plugins/cache/market-a/pkg-a/1.0.0');
+    fs.mkdirSync(path.join(pkg, 'hooks'), { recursive: true });
+    fs.writeFileSync(path.join(pkg, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [] } }));
+    const { run, line } = census();
+    expect(homeOf(line, 'acct-a').installedPlugins[0]?.parts).toEqual({ skills: [], agents: [], mcpServers: ['mcp-inline'], hookEvents: ['Stop', 'UserPromptSubmit'] });
+    expect(run.stdout).not.toContain('KITCANARY');
+  });
+
+  it('a hooks or mcpServers value that is not an inline object (a path, an array, a scalar) makes the plugin\'s parts unreadable', () => {
+    for (const manifest of [{ hooks: './hooks/extra.json' }, { hooks: ['./a.json'] }, { mcpServers: './.mcp.json' }, { mcpServers: false }, { hooks: 7 }]) {
+      plantPlugin(JSON.stringify(manifest));
+      expect(partsOf(), JSON.stringify(manifest)).toBe('unreadable');
+    }
+  });
+
+  it('a manifest that is not one JSON object makes the parts unreadable, and its text never prints', () => {
+    for (const manifest of ['{oops KITCANARY7', '[]', '"KITCANARY7"', '{} {}']) {
+      plantPlugin(manifest);
+      const { run, line } = census();
+      expect(homeOf(line, 'acct-a').installedPlugins[0]?.parts, manifest).toBe('unreadable');
+      expect(run.stdout).not.toContain('KITCANARY');
+    }
+  });
+
+  it('an absent manifest, or one that declares neither, changes nothing; a null value is not a declaration', () => {
+    const none = { skills: [], agents: [], mcpServers: [], hookEvents: [] };
+    plantPlugin(null);
+    expect(partsOf()).toEqual(none);
+    plantPlugin(JSON.stringify({ name: 'pkg-a', version: '1.0.0' }));
+    expect(partsOf()).toEqual(none);
+    plantPlugin(JSON.stringify({ hooks: null, mcpServers: {} }));
+    expect(partsOf()).toEqual(none);
+  });
+});
+
 describe('ccd kit-homes: the default home keeps its user config beside it', () => {
   const DEFAULT_ROSTER = {
     version: 1,
@@ -339,6 +388,7 @@ describe('ccd kit-homes: what never leaves ccd', () => {
       m3: { source: { source: 'git', url: 'https://u:pa#ss@host.example/o/r.git' } },
       m4: { source: { source: 'directory', path: '/srv/market-a' } },
       m5: { source: { source: 'git', url: 'git@host.example:o/r.git' } },
+      m7: { source: { source: 'git', url: 'KITCANARY6@host.example:o/r.git' } },
       m6: { source: { source: 'somethingnew', url: 'https://tok@host.example/x' } },
     });
     const { run, line } = census();
@@ -348,9 +398,17 @@ describe('ccd kit-homes: what never leaves ccd', () => {
       { name: 'm2', kind: 'url', location: 'https://host.example/m.json' },
       { name: 'm3', kind: 'git', location: 'https://host.example/o/r.git' },
       { name: 'm4', kind: 'directory', location: '/srv/market-a' },
-      { name: 'm5', kind: 'git', location: 'git@host.example:o/r.git' },
+      { name: 'm5', kind: 'git', location: 'host.example:o/r.git' },
       { name: 'm6', kind: 'other', location: 'https://host.example/x' },
+      { name: 'm7', kind: 'git', location: 'host.example:o/r.git' },
     ]);
+  });
+
+  it('an scp-form location loses any userinfo before its @, a bare token included', () => {
+    put('acct-a', 'plugins/known_marketplaces.json', { m1: { source: { source: 'git', url: 'KITCANARY6@host.example:org/repo' } } });
+    const { run, line } = census();
+    expect(run.stdout).not.toContain('KITCANARY');
+    expect(homeOf(line, 'acct-a').marketplaces).toEqual([{ name: 'm1', kind: 'git', location: 'host.example:org/repo' }]);
   });
 
   it('only a string leaves as a location or a version: an object value is malformed and its text never prints', () => {
@@ -449,6 +507,8 @@ describe('ccd kit-homes: the body scan', () => {
     expect(b!.length, `${name} is empty`).toBeGreaterThan(40);
     const code = codeOf(b!);
     expect(code).not.toMatch(/cc-secrets/);
+    // A name is cut with parameter expansion, never a `basename` forked per file.
+    if (name === '_kit_names') expect(code).not.toMatch(/\bbasename\b/);
     // Any `>` must be `>/dev/null` or `>&n` (a descriptor copy), never a file in a home.
     expect(code.replace(/\d?>\s*\/dev\/null/g, '').replace(/\d?>&\d/g, '')).not.toMatch(/>/);
     expect(code).not.toMatch(/(?<![\w-])(?:mv|cp|rm|touch|tee|mkdir|ln|chmod|dd|install|sed\s+-i)(?![\w-])/);
