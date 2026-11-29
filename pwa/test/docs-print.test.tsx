@@ -7,8 +7,8 @@
 import type { Element, ElementContent, Root } from 'hast';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { ReactNode } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useMemo, type ReactNode } from 'react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { docsApi, type DocPin, type DocsFileResponse, type DocsPageLocation } from '../../shared/docs';
 import type { ReaderDeps } from '../src/docs/ReaderFrame';
@@ -31,6 +31,8 @@ import type { PrintSource } from '../src/docs/print/printSource';
 import { docLinkTarget } from '../src/docs/docsLinks';
 import { exportProvenance } from '../src/docs/export/provenance';
 import { PrintView } from '../src/docs/print/PrintView';
+import { usePrint, type PrintControl, type UsePrintInput } from '../src/docs/print/usePrint';
+import { usePrintFigures, type PrintFiguresState } from '../src/docs/print/usePrintFigures';
 import { mountPrint, unmountPrint } from '../src/docs/print/printMount';
 import { preparePartsPrint, preparePrintTree, type PrintPart, type PrintRender } from '../src/docs/print/preparePrint';
 import { leafPrintTree, PRINT_WAIT_MS } from '../src/docs/print/printTree';
@@ -39,7 +41,7 @@ import {
 } from '../src/docs/print/printWords';
 import { cutMarkdownText, partText, type BlocksJob } from '../src/docs/range/mdParts';
 import { DOCS_PARSE_BUDGET_MS, DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
-import { PRINT_ELEMENTS, printAllow, type PrintTree } from '../src/lib/printAllow';
+import { PRINT_ELEMENTS, printAllow, type PrintNode, type PrintTree } from '../src/lib/printAllow';
 import { answerRenderJob, type ReaderRenderOutcome } from '../src/lib/readerRenderJob';
 import {
   COMMIT_A, COMMIT_B, FP_1, SERVED, draftOf, entry, failedAnswer, fakeLoaders, fileResponse, holder, okTree, pageAt, servingLoader, treeOk,
@@ -1144,6 +1146,161 @@ describe('print: from the Docs screen', () => {
     for (const s of srcs) expect(s?.startsWith('blob:')).toBe(true);
     fire('afterprint');
   });
+
+  it('print figures: a figure whose check throws prints as its source, and the figures after it still come in and end the wait', async () => {
+    const codec = stubFigureCodec();
+    // A fault injected here, not one a frame can cause: the first figure's bitmap cannot be let go, so its check throws past its own
+    // refusals (review 4335 F3). The second figure is a good one.
+    const stuck = vi.fn();
+    stuck.mockImplementation(() => { throw new Error('release failed'); });
+    codec.decode.mockImplementationOnce(async () => ({ width: 40, height: 20, close: stuck }));
+    const { printed, seen } = capturePrints();
+    const { r, row } = await openFigures();
+    fireEvent.click(row);
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 0, n: 2, png: figurePng(200) }); });
+    act(() => { r.inputs[0]!.onPrintFigure!({ i: 1, n: 2, png: figurePng(240) }); });
+    // Both came back checked, so the run settles and Print prints without waiting for its deadline.
+    await waitFor(() => expect(printed).toHaveBeenCalledTimes(1));
+    expect(codec.decode).toHaveBeenCalledTimes(2);
+    expect(stuck).toHaveBeenCalledTimes(1);
+    // The failed copy is a refusal: its figure prints as its source, under the note; the next copy is its picture.
+    expect(seen[0]!.src[0]).toBeNull();
+    expect(seen[0]!.source[0]).toBe('flowchart LR\n  A-->B\n');
+    expect(seen[0]!.src[1]?.startsWith('blob:')).toBe(true);
+    expect(seen[0]!.notes).toBe(1);
+  });
+
+  // ---- a Print waiting on figures when the body or its text changes (review 4335 F2), at the usePrint seam ------------------------
+
+  /** A print tree with the text's own line and two Mermaid figures, so a picture could print in each figure's place. */
+  const twoFigureTree = (t: string): PrintTree => ({
+    nodes: [
+      { t: 'el', n: 'p', a: {}, c: [{ t: 'text', v: `PRINTED ${t}` }] },
+      ...[0, 1].map((k): PrintNode => ({
+        t: 'el', n: 'figure', a: { className: ['mermaid-figure'] },
+        c: [{ t: 'el', n: 'pre', a: { className: ['mermaid'] }, c: [{ t: 'text', v: `${t} source ${k}` }] }],
+      })),
+    ],
+  });
+  const twoFigureRender: PrintRender = async (src) => renderedWith(twoFigureTree(src));
+  /** The visit as `usePrint` reads it: no page, so no banner and no download; nothing else of it is read. */
+  const NO_VISIT = { file: { s: 'loading' }, rangeOpened: null } as unknown as UsePrintInput['visit'];
+  /** A `printWindow` that records what the print view held when it was called: its text and each figure's picture (or null). */
+  function printWindowSpy() {
+    const seen: { text: string | undefined; src: (string | null)[] }[] = [];
+    const printWindow = vi.fn(() => {
+      const figs = [...(printRoot()?.querySelectorAll('figure.mermaid-figure') ?? [])];
+      seen.push({ text: printedText(), src: figs.map((f) => f.querySelector(':scope > img')?.getAttribute('src') ?? null) });
+    });
+    return { printWindow, seen };
+  }
+  const mdSource = (text: string, figures: PrintFiguresState): PrintSource => ({ kind: 'markdown', text, ready: true, figures });
+  /** A body's published figures, made by hand: `ask` is the body's, the rest as given. */
+  const figuresBy = (ask: () => number | null, o: Partial<PrintFiguresState> = {}): PrintFiguresState => ({
+    ask, pictures: new Map(), n: null, run: 0, settled: true, ...o,
+  });
+  const usePrintOver = (source: PrintSource, printWindow: () => void): PrintControl | null => usePrint({
+    source, page: null, tree: null, visit: NO_VISIT, render: twoFigureRender, assets: null, loaders: undefined, printWindow,
+  });
+  /** Fake time moved on in short steps, each its own act, so what lands in a step (a tree prepared) is drawn, and its effects run,
+   *  before the clock moves again. */
+  const stepTime = async (ms: number, step = 50): Promise<void> => {
+    for (let t = 0; t < ms; t += step) await act(async () => { await vi.advanceTimersByTimeAsync(Math.min(step, ms - t)); });
+  };
+  /** CONTROL: the page's tree is prepared before the press, so a press that waits is waiting for figures alone. */
+  const expectPrepared = (text: string): void => {
+    fire('beforeprint');
+    expect(printedText(), 'CONTROL: the tree is prepared before the press').toContain(`PRINTED ${text}`);
+    fire('afterprint');
+  };
+
+  it('print figures: another body ends the wait on the run the press asked of the old one; Print prints the new page once prepared, once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { printWindow, seen } = printWindowSpy();
+    const askA = vi.fn((): number | null => 1);
+    const h = renderHook(({ source }) => usePrintOver(source, printWindow), { initialProps: { source: mdSource('A', figuresBy(askA)) } });
+    await stepTime(200);
+    expectPrepared('A');
+    act(() => { h.result.current!.press(); });
+    expect(askA).toHaveBeenCalledTimes(1);
+    // The body publishes the run it was asked: one figure of two came; the press waits for the other.
+    h.rerender({ source: mdSource('A', figuresBy(askA, { run: 1, settled: false, n: 2, pictures: new Map([[0, 'blob:mock/a-0']]) })) });
+    await stepTime(1000);
+    expect(printWindow).not.toHaveBeenCalled();
+    // Another body takes the page. Its figures carry the same run number, not settled: they are another body's, not the run asked.
+    const askB = vi.fn((): number | null => 1);
+    h.rerender({ source: mdSource('B', figuresBy(askB, { run: 1, settled: false })) });
+    await stepTime(500);
+    // The old run can never finish, so Print waits only for the new page's tree, well before the press's deadline.
+    expect(printWindow).toHaveBeenCalledTimes(1);
+    expect(seen[0]!.text).toContain('PRINTED B');
+    expect(seen[0]!.text).not.toContain('PRINTED A');
+    expect(seen[0]!.src).toEqual([null, null]);
+    expect(askB).not.toHaveBeenCalled();
+    // No second print when the old deadline passes.
+    await stepTime(PRINT_WAIT_MS * 2, 500);
+    expect(printWindow).toHaveBeenCalledTimes(1);
+  }, 60000);
+
+  it('print figures: a new text in the same body ends the wait on its old run; Print prints the new text once prepared, with no old picture', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    stubFigureCodec();
+    const { printWindow, seen } = printWindowSpy();
+    const askFrame = vi.fn(() => true);
+    // The body as `ReaderFrame.tsx` builds it: its figures hook keyed by its text, and the source it publishes from both.
+    const h = renderHook(({ text }) => {
+      const f = usePrintFigures(askFrame, text);
+      const source = useMemo(() => mdSource(text, f.state), [text, f.state]);
+      return { f, control: usePrintOver(source, printWindow) };
+    }, { initialProps: { text: 'A' } });
+    await stepTime(200);
+    expectPrepared('A');
+    act(() => { h.result.current.control!.press(); });
+    expect(askFrame).toHaveBeenCalledTimes(1);
+    // One figure of the run's two comes and becomes a picture; the press waits for the other.
+    act(() => { h.result.current.f.onPrintFigure({ i: 0, n: 2, png: figurePng() }); });
+    await stepTime(200);
+    const oldPicture = h.result.current.f.state.pictures.get(0);
+    expect(oldPicture?.startsWith('blob:')).toBe(true);
+    expect(printWindow).not.toHaveBeenCalled();
+    // The text changes: the body's figures start again, so the run the press asked can never finish.
+    h.rerender({ text: 'B' });
+    await stepTime(500);
+    expect(printWindow).toHaveBeenCalledTimes(1);
+    expect(seen[0]!.text).toContain('PRINTED B');
+    expect(seen[0]!.src).toEqual([null, null]);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(oldPicture);
+    // The frame is not asked again, and the old deadline brings no second print.
+    expect(askFrame).toHaveBeenCalledTimes(1);
+    await stepTime(PRINT_WAIT_MS * 2, 500);
+    expect(printWindow).toHaveBeenCalledTimes(1);
+  }, 60000);
+
+  it('print figures: a run still current keeps the press waiting to its deadline, through a republish that lags the ask', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { printWindow } = printWindowSpy();
+    const ask = vi.fn((): number | null => 3);
+    // Before the press the body's figures speak of an earlier ask, run 2, settled.
+    const h = renderHook(({ source }) => usePrintOver(source, printWindow), {
+      initialProps: { source: mdSource('A', figuresBy(ask, { run: 2, settled: true })) },
+    });
+    await stepTime(200);
+    expectPrepared('A');
+    act(() => { h.result.current!.press(); });
+    expect(ask).toHaveBeenCalledTimes(1);
+    // A republish from before the body saw the ask: the same body, still on run 2 and settled. That is not the run asked.
+    h.rerender({ source: mdSource('A', figuresBy(ask, { run: 2, settled: true })) });
+    await stepTime(1000);
+    expect(printWindow).not.toHaveBeenCalled();
+    // The body on run 3, which never settles: the press waits until its deadline from the press, then prints once.
+    h.rerender({ source: mdSource('A', figuresBy(ask, { run: 3, settled: false })) });
+    await stepTime(PRINT_WAIT_MS - 2000, 500);
+    expect(printWindow).not.toHaveBeenCalled();
+    await stepTime(1500);
+    expect(printWindow).toHaveBeenCalledTimes(1);
+    await stepTime(PRINT_WAIT_MS * 2, 500);
+    expect(printWindow).toHaveBeenCalledTimes(1);
+  }, 60000);
 
   it('print: an image leaf prints the URL the leaf shows', async () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>';

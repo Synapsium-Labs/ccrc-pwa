@@ -141,11 +141,21 @@ function withinCeiling(source: PrintSource, parts: readonly PrintPart[]): PrintP
   return { parts, line: null, notice: null };
 }
 
+/** The run a press asked the frame for (X2 P5.5): the `ask` it called, which names the figures it asked of, and the run's number. */
+export interface AskedFigures {
+  readonly ask: () => number | null;
+  readonly run: number;
+}
+
 /** Whether Print has what its press asked the frame for (X2 P5.5): no run asked (`asked` null: no figure can come, or the source has
- *  no frame), or the source's figures speak of that very run and it is settled. A `settled` left from an earlier run never counts. */
-export function figuresSettled(source: PrintSource | null, asked: number | null): boolean {
+ *  no frame), or the source's figures speak of that very run and it is settled. A `settled` left from an earlier run never counts.
+ *  Figures published under another `ask` (the body's text changed, or another body took the page) are no longer the ones asked of:
+ *  that run can never finish, so Print has nothing more to wait for from it (review 4335 F2). The test is that identity, never a run's
+ *  number, which another text's or body's figures may repeat, and which lags the ask until the body publishes it. */
+export function figuresSettled(source: PrintSource | null, asked: AskedFigures | null): boolean {
   if (asked === null || source === null || source.kind !== 'markdown' || source.figures === undefined) return true;
-  return source.figures.run === asked && source.figures.settled;
+  if (source.figures.ask !== asked.ask) return true;
+  return source.figures.run === asked.run && source.figures.settled;
 }
 
 /** The figures a print view draws as pictures (X2 P5.5): each Mermaid figure of the trees (`figure.mermaid-figure`, in document order)
