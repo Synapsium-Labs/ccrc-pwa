@@ -19,6 +19,8 @@ export const REQUEST_MOVE_CALLERS: Readonly<Record<string, readonly RequestActor
   // Done tests B (plan w2-done-tests.md §8, F4): the done-test lane, a lane file, moves as the server only. The move writer's own
   // follow-on step lives in the store, the one exempt file, and passes the literal `'server'` too.
   'server/src/coord/doneTestLane.ts': ['server'],
+  // Overlord W2, the follow-up (plan w2-follow-up.md Task 5, F3, F4): a lane file, whose one move is the server's `needs-you`.
+  'server/src/coord/followUpLane.ts': ['server'],
   // The coordinator's request doors (Overlord W2 coordinator doors): the owner, with one recorded carve-out below.
   'server/src/coord/requestRoutes.ts': ['owner'],
 };

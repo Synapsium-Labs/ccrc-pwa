@@ -51,6 +51,10 @@ to a request yet. So a test needs at least one of `run-closed`, `pr-merged` or `
 that also names an unmeasurable one closes `done-unverified`, for the operator to confirm with one tap. An item's
 `operator-confirms` passes only at a firm `done`: a tick (`checking`) can still be returned, so it waits.
 
+## Follow-ups
+
+When a request's clock comes due, the server marks it followed up on its row and names a reason; read it, and act once on each follow-up. `not-routed`: it has no owner, so route it, route it elsewhere, or tell the operator. `coordinator-dead`, `stall-repeated`, `no-ack`, `run-quiet`, `no-linked-work` and `no-news`: its owner has gone quiet, so nudge the owner with `nudge-owner`, route it elsewhere, or put a word to the operator. The server counts the follow-ups of a streak and you never write that count. A request due a third time after two follow-ups with no movement in between goes to the operator on the server's own move, without you; so does one that falls due while the rung is `chat` or `off`.
+
 ## The doors
 
 **The doors.** `relay`, `close-request`, `drop-request` and `nudge-owner` (`overlord-route-v1`); `start` (`overlord-start-v1`).

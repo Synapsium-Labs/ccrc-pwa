@@ -105,6 +105,11 @@ const TIME_PORT_FILES: readonly string[] = [
   // the time port (`Clock`, `Scheduler`), never the ambient clock or a timer of its own.
   'server/src/coord/requestShortlist.ts',
   'server/src/coord/requestShortlistRead.ts',
+  // Overlord W2, the follow-up: the deciders take the pass's wall time and the boot's as arguments and read no clock.
+  'server/src/coord/followUp.ts',
+  // The gatherer and the lane (W2 follow-up Tasks 4 and 5): the pass's `now` and the boot's arrive as arguments, never a clock read here.
+  'server/src/coord/followUpFacts.ts',
+  'server/src/coord/followUpLane.ts',
   // Overlord W2, the coordinator's request doors: the deciders read no clock (the door passes `now`).
   'server/src/coord/requestAnswers.ts',
 ];
