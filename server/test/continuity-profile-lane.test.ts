@@ -341,6 +341,26 @@ describe('the launch-profile lane, one pass (Task 5)', () => {
     expect(r.roleUnread).toBe(1);
   });
 
+  it('reports the role each row decided, shadow or live alike; a row skipped before its role is decided, or only undecided, is absent (Kit W1 A8)', async () => {
+    const world = { coordinators: ['lane-a-project-a'], intent: { 'lane-a-project-d': 'unmeasured' as const }, runKinds: { 7: 'review' as const } };
+    const ids = ['lane-a-project-a', 'lane-a-project-b', 'lane-a-project-d', 'lane-a-project-e', 'lane-a-project-f'];
+    const rows = [row(ids[0]!, null), row(ids[1]!, null), row(ids[2]!, null), row(ids[3]!, null, { child: { kind: 'child', runId: 7 } as ChildMark }),
+      row(ids[4]!, null, { child: { kind: 'unreadable' } })];
+    for (const lanes of [undefined, LIVE]) {
+      const h = harness({ ...world, ...(lanes === undefined ? {} : { lanes }) });
+      const r = await profilePass(h.deps, rows);
+      expect([...r.roles.entries()].sort()).toEqual([
+        ['lane-a-project-a', 'coordinator'], ['lane-a-project-b', 'plain'], ['lane-a-project-e', 'reviewer'],
+      ]);
+      expect(r.roleUnread).toBe(1);   // project-d: the declared intent is unmeasured; project-f is only undecided (worker-or-reviewer)
+    }
+  });
+
+  it('an unmeasured designation decides no role: the map is empty (Kit W1 A8)', async () => {
+    const h = harness({ designation: 'throws' });
+    expect((await profilePass(h.deps, [row('lane-a-project-a', null)])).roles.size).toBe(0);
+  });
+
   it('a child\'s intent is never read', async () => {
     const h = harness({ lanes: LIVE, runKinds: { 7: 'work' } });
     await profilePass(h.deps, [row('lane-a-project-a', null, { child: { kind: 'child', runId: 7 } })]);

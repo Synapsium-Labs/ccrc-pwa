@@ -199,6 +199,7 @@ import { limitSamplePass } from './limitSampler.js';
 import { runDecisionAnchorLane } from './coord/decisionModelLane.js';
 import { runLabelQueueLane } from './coord/labelQueueLane.js';
 import { TIMER_MAIL_SENDER } from '../../shared/continuity-timers.js';
+import type { FleetRole } from '../../shared/fleetRoles.js';
 import { LAUNCH_PROFILE_LANE_ROW, profilePass, steerMarkerOf, type ProfileLaneMemory } from './continuity/profileLane.js';
 import { skewRunningOf } from './continuity/sandboxCheck.js';
 import { ADVISOR_COUNT_LANE_ROW, advisorCountPass } from './continuity/advisorLane.js';
@@ -2131,6 +2132,8 @@ export class FleetWatcher {
   private readonly generationsHoldsSettled = new Set<number>();
   /** The launch-profile lane's last logged line (`ProfileLaneMemory`): a log throttle, never a decision's memory. */
   private readonly launchProfileMemory: ProfileLaneMemory = { lastLine: null };
+  /** The roles the launch-profile lane's last pass decided, with the wall time it finished (Kit W1 A8): null before the first pass. */
+  private profileRolesRead: { at: number; roles: ReadonlyMap<string, FleetRole> } | null = null;
   private readonly mailHoldMemory: MailHoldLaneMemory = { failing: new Set(), lastLine: null, storeUnread: false, generation: 0 };
   private delegationLane(): DelegationLane {
     this.delegationLaneMemo ??= new DelegationLane(this.deps, () => this.delegationCensus, this.lanes, () => this.listedIds);
@@ -6414,6 +6417,9 @@ export class FleetWatcher {
     });
   }
 
+  /** The roles the launch-profile lane's last pass decided (Kit W1 A8), read-only: the kit's drift read takes them from here. */
+  lastProfileRoles(): { at: number; roles: ReadonlyMap<string, FleetRole> } | null { return this.profileRolesRead; }
+
   /** The launch-profile lane (Overlord §3.6 H1, W1a launch profiles PR B): each row's route diffed against its role's launch
    *  profile, written through `routeSet` only once the `launch-profile` row is live. The usage read takes the time ports'
    *  wall clock; the W3 steer marker is read on the fleet node under `ccrcDir`, as the session hook reads it (`steerMarkerOf`). */
@@ -6422,7 +6428,7 @@ export class FleetWatcher {
     if (!coord) return;
     await this.runLane(LAUNCH_PROFILE_LANE_ROW, async () => {
       const { io, cfg } = this.deps;
-      await profilePass({
+      const pass = await profilePass({
         coord, log: (line) => console.warn(line), memory: this.launchProfileMemory,
         act: { runCcd: this.deps.runCcd, fleetState: this.deps.fleetState },
         reads: {
@@ -6448,6 +6454,7 @@ export class FleetWatcher {
         now: () => this.deps.time.clock.wall(),
       }, records.map((r) => ({ id: r.id, child: r.child, route: r.route, wrapper: r.unmeasured.includes('wrapper') ? null : r.wrapper,
         ...(r.advisorSpawn === undefined ? {} : { advisorSpawn: r.advisorSpawn }) })));
+      this.profileRolesRead = { at: this.deps.time.clock.wall(), roles: pass.roles };
     });
   }
 
