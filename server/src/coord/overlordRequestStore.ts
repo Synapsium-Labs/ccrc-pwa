@@ -189,6 +189,19 @@ export function highestRequestId(db: DatabaseSync): number | null {
   return num((db.prepare('SELECT max(id) AS m FROM overlord_requests').get() as { m: unknown }).m);
 }
 
+/** The ids of every request a programme owns, ascending (Overlord W2 act reads, plan `w2-act-reads.md` AR4): the act read's
+ *  direction of the `owner` column, which holds one programme slug, or null before routing, so a request never routed is owned
+ *  by none. A read that fails answers why, never an empty list: an owner that cannot be read is unmeasured, never "not this
+ *  programme". */
+export type RequestIdsRead = { readonly kind: 'measured'; readonly ids: readonly number[] } | { readonly kind: 'unmeasured'; readonly why: string };
+export function requestIdsOwnedBy(db: DatabaseSync, slug: string): RequestIdsRead {
+  try {
+    const rows = db.prepare('SELECT id FROM overlord_requests WHERE owner = ? ORDER BY id').all(slug) as { id: unknown }[];
+    const ids = rows.map((r) => num(r.id));
+    return ids.every((n): n is number => n !== null) ? { kind: 'measured', ids } : { kind: 'unmeasured', why: 'a request id read back no integer' };
+  } catch (e) { return { kind: 'unmeasured', why: errText(e) }; }
+}
+
 /** The waits `dependencyCycle` walks (coordinator doors RD11): each `blocked` request to what it depends on, and its owner's
  *  programme to it. The owner doors read it inside the move's transaction, so two racing blocks cannot both pass. Throws on an
  *  unreadable database, which the door answers as unmeasured. */

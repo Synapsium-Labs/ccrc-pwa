@@ -29,7 +29,9 @@ const HISTORY_ROUTES = 'server/src/coord/overlordHistoryRoutes.ts';
 // The Overlord's cursor read of the sequence (W1 sequence C): a routes file of its own beside the history's.
 const SEQUENCE_ROUTES = 'server/src/coord/overlordSequenceRoutes.ts';
 const BOARD_ROUTES = 'server/src/coord/overlordBoardRoutes.ts';
-const FILES = [OVERLORD_ROUTES, CONTINUITY_ROUTES, LEDGERS_ROUTES, NAME_LIST_ROUTES, LINKING_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES] as const;
+// The Overlord's act read and its Seen door (Overlord W2, act reads A): a routes file of its own; the Seen door is an operator row, the read a NOT_OVERLORD_DOORS entry.
+const ACT_ROUTES = 'server/src/coord/overlordActRoutes.ts';
+const FILES = [OVERLORD_ROUTES, CONTINUITY_ROUTES, LEDGERS_ROUTES, NAME_LIST_ROUTES, LINKING_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES, ACT_ROUTES] as const;
 /** Table 11.1d's server words (the later waves' words join here when their pieces land). */
 const SERVER_WORDS = ['continuity-v1', 'timers-v1', 'overlord-v1'];
 const VERBS = new Set(['get', 'post', 'put', 'delete']);
@@ -64,7 +66,7 @@ describe('the door table against the routes files', () => {
       expect(regs[r.file], key).toContain(rowRegistration(r));
     }
   });
-  for (const f of [OVERLORD_ROUTES, CONTINUITY_ROUTES, NAME_LIST_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES]) {
+  for (const f of [OVERLORD_ROUTES, CONTINUITY_ROUTES, NAME_LIST_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES, ACT_ROUTES]) {
     it(`${f}: every registration has a row or a NOT_OVERLORD_DOORS entry`, () => {
       expect(unaccounted(f, regs[f]!)).toEqual([]);
     });
@@ -80,7 +82,7 @@ describe('the door table against the routes files', () => {
     }
   });
   it('CONTROL: a planted registration with no row or entry is found, in each exhaustively scanned file', () => {
-    for (const f of [OVERLORD_ROUTES, CONTINUITY_ROUTES, NAME_LIST_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES]) {
+    for (const f of [OVERLORD_ROUTES, CONTINUITY_ROUTES, NAME_LIST_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES, ACT_ROUTES]) {
       const planted = `${sourceOf(f)}\napp.post('/api/planted/door', async () => 1);\n`;
       expect(unaccounted(f, registrationsOf(planted, f)), f).toEqual(['POST /api/planted/door']);
     }
@@ -130,6 +132,8 @@ describe('the table itself', () => {
       // Confirm the restore (authority journal C): the guard's state, and the door.
       'restore-read', 'restore-confirm',
       'portfolio-rank', 'goals-ratify', 'private-names-read', 'private-names-write',
+      // The operator's Seen on an act (W2 act reads A).
+      'act-seen',
       'card', 'card-record', 'notes-write', 'notes-read', 'handover', 'probe-read', 'probe-answer',
       // D-8809: the Overlord's team link, the first Overlord door of class `other`.
       'link-team',

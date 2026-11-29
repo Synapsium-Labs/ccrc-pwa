@@ -467,7 +467,9 @@ describe('the client stays closed', () => {
     // `testbox.frames` (Desktop polish wave 187: a read with two query values held to their own grammars, no body, no splice,
     // no fill) to one hundred and five. `request.ack`, `request.decline`, `request.blocked` and `request.failed` (Overlord W2, the
     // coordinator's request doors: the `calls.record` fill's rule, the pane's pair appended last) to one hundred and nine.
-    expect(routeKeys().size).toBe(109);
+    // `acts.list` (Overlord W2 act reads A: the act read, the slug in the query, no body, no splice, no fill) to one hundred
+    // and ten.
+    expect(routeKeys().size).toBe(110);
     // The call record's fill is the one that REFUSES a caller's identity (D-8126): it tests the stripped copy for both keys and
     // refuses, then derives the pair from the pane and appends it LAST, byId then byUuid (review 2039 F7, review 3245 A2). Each
     // slice below ends at its own block's closing `fi`, so a later block's splice (`runs.review-rounds`) cannot satisfy it

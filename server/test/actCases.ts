@@ -9,7 +9,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { ActAnswer } from '../../shared/overlordActs.js';
 import type { ActRowLookup, OverlordActKind, RungCellWord } from '../../shared/overlord.js';
 import * as mayAct from '../src/coord/overlordMayAct.js';
-import type { MayActAllow } from '../src/coord/overlordMayAct.js';
+import type { MayActAllow, MayActFacts } from '../src/coord/overlordMayAct.js';
 import type { LadderLatchCause } from '../../shared/overlord-ladder.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
@@ -212,6 +212,10 @@ export interface AllowAsk {
   readonly cell?: Exclude<RungCellWord, 'refuse'>; readonly naturalKey: string; readonly generation?: number;
   /** A synthetic row lookup, for a carrier the catalogue's rows do not let carry (the decider's own test seam). */
   readonly lookup?: ActRowLookup;
+  /** An answer's verdicts, which an answer act must pass: with none, as by default, the decider answers an answer row unmeasured. */
+  readonly answer?: MayActFacts['answer'];
+  /** The stated entry a `stated-entry` cover reads (`state-a-fact`'s only cover); none by default. */
+  readonly statedEntry?: MayActFacts['statedEntry'];
 }
 /** A real allow: the decider's own answer, so its registry knows it. Every cover's fact is clear (the operator's strength, a
  *  separate user, a live command for this proposal, an operator request that names the target, the effect's ceiling passing and
@@ -221,8 +225,8 @@ export function allowFor(d: typeof import('../src/coord/overlordMayAct.js'), a: 
   const r = d.overlordMayAct(a.act, a.effect ?? null, { programme, startedBy: programme === null ? null : 'operator' }, [], {
     caller: 'operator', isolation: { kind: 'measured', word: 'separate-user', cause: 'other-user' },
     command: { id: 31, live: true, forThisProposal: true, targetsMoved: false },
-    request: { kind: 'bound', id: 11, origin: 'operator', namesTarget: true }, statedEntry: { kind: 'none' },
-    answer: { kind: 'not-an-answer' }, grantFacts: null, effectCeiling: { pass: true }, cell: a.cell ?? 'allow', armedLive: true,
+    request: { kind: 'bound', id: 11, origin: 'operator', namesTarget: true }, statedEntry: a.statedEntry ?? { kind: 'none' },
+    answer: a.answer ?? { kind: 'not-an-answer' }, grantFacts: null, effectCeiling: { pass: true }, cell: a.cell ?? 'allow', armedLive: true,
     naturalKey: a.naturalKey, generation: a.generation ?? 2,
   }, 1, a.lookup);
   if (r.kind !== 'allowed') throw new Error(`the decider did not allow ${a.act}: ${r.kind} ${r.evidence.step} ${r.evidence.read}`);

@@ -13826,7 +13826,7 @@ export const DIGEST_COMMAND_CHARS = 160;
  *                       minted released): there is no coordinator to correct.
  *  `digest-unreadable`  the asks or approvals rows could not be read back.
  *  `unknown-call`       a correction on a `call` row that does not exist (D-8126). */
-export const DIGEST_REFUSALS = ['not-coordinator', 'digest-unreadable', 'unknown-call'] as const;
+export const DIGEST_REFUSALS = ['not-coordinator', 'digest-unreadable', 'unknown-call', 'unknown-act', 'not-overturnable'] as const;
 export type DigestRefusal = (typeof DIGEST_REFUSALS)[number];
 
 /** The server box's override of the digest hour, under its `~/.ccrc`: one integer, 0 to 23 (UTC). */

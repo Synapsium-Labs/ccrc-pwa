@@ -16,6 +16,7 @@ import { DOC_SECTIONS, DOC_SECTION_SLUGS } from './docs.js';
 import { utf8Bytes } from './utf8.js';
 import { PLAN_END_OUTCOMES, type PlanEndOutcome } from './plan.js';
 import type { AnswerMarksView, AskMarkRow } from './answerMarks.js';
+import type { OverlordCallView } from './overlordActs.js';
 
 /** What the operator is asked to do. `decide` and `value` carry an answer; `do` needs none, and its tick may carry the
  *  operator's optional note as its answer (D-8931); a `secret`'s value goes to its slot, never through the
@@ -485,6 +486,11 @@ export interface WaitingView {
    *  Recently cleared window. OPTIONAL on the wire: an older server omits both. ADDITIVE. */
   calls?: CallView[];
   callsCleared?: CallView[];
+  /** Overlord W2 act reads (AR10): the Overlord's answers the operator has yet to see, and those cleared inside the window, in
+   *  fields of their own so an older console never marks a coordinator call Seen with an act's id. OPTIONAL and ADDITIVE:
+   *  absent means an older server, or a read of the acts that failed; empty in W2, before any answer door ships. */
+  overlordCalls?: OverlordCallView[];
+  overlordCallsCleared?: OverlordCallView[];
   /** Overlord W1, answer marks B: the asks the operator has, each with its two marks. `asks` are the live ones, whose boxes sit
    *  on their child's question row; `asksCleared` the rest, rows of Recently cleared. OPTIONAL and ADDITIVE: absent means this
    *  server cannot mark an ask (an older one, or its read of the asks failed), so the console draws no ask box. */

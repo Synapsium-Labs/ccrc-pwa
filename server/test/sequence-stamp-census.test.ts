@@ -101,10 +101,13 @@ export const STAMPED_TABLES: Readonly<Record<SequenceKind, StampedTable>> = {
   },
   act: {
     table: 'overlord_acts',
-    // The journal's two applies (act rows A): the insert stamps the state it writes, and the settle the state it reaches. Every
-    // write of the table is a state change, so none stamps nothing; PR B's column writers join `nothing` with their reasons.
+    // The journal's two applies (act rows A): the insert stamps the state it writes, and the settle the state it reaches. The act
+    // reads (A) add two column writers that change no state word, so neither stamps a line.
     stampers: [`${AS}#applySettle`, `${AS}#applyWrite`],
-    nothing: {},
+    nothing: {
+      [`${AS}#setActOutcomeInTx`]: "the outcome columns only (outcome, outcomeAt, overturnedAt, overturnNote): an act's state word does not move",
+      [`${AS}#markActSeen`]: "the operator's Seen mark only (seenAt): an act's state word does not move",
+    },
   },
 };
 

@@ -490,8 +490,9 @@ describe(TABLES_PIN, () => {
       overlord_request_messages: ['server/src/coord/overlordRequestStore.ts#applyRequestInsertInTx'],
       overlord_request_moves: ['server/src/coord/overlordRequestStore.ts#appendMove'],
       // The Overlord's act rows (W2 act rows A, §10.1): one module owns the table. The insert and the settle are the journal's two
-      // applies, each run inside the act journal's call after its record; nothing else writes a row (C25, H24).
-      overlord_acts: ['applySettle', 'applyWrite'].map((f) => `server/src/coord/overlordActsStore.ts#${f}`),
+      // applies, each run inside the act journal's call after its record; nothing else writes a row (C25, H24). The act reads (A)
+      // add the outcome's one writer, whose replay arm is the same function, and Seen's; their columns are pinned below.
+      overlord_acts: ['applySettle', 'applyWrite', 'markActSeen', 'setActOutcomeInTx'].map((f) => `server/src/coord/overlordActsStore.ts#${f}`),
       // The daily backstop (Overlord W1 renewal readings A): its seed row, and its door's one writer.
       renewal_backstop_settings: ['server/src/continuity/continuityStore.ts#setBackstop', 'server/src/coord/schema.ts#(module)'],
       // What a programme says is left (Overlord W2 remaining work A): one writer of both tables, reached only from the
@@ -1034,6 +1035,45 @@ describe('coordinator_calls: one writer per column, every write in coordCallsSto
       overturnedAt: [`${F}overturnCallTx`],
       seenAt: [`${F}markCallSeen`],
       wokenAt: [`${F}markBlockWoken`],
+    });
+  });
+});
+
+// THE OVERLORD'S ACT ROWS' LATER COLUMNS (W2 act reads A, plan `w2-act-reads.md` AR1, AR8): `setActOutcomeInTx` the only
+// writer of `outcome`, `outcomeAt`, `overturnedAt` and `overturnNote` (its replay arm is the same function), `markActSeen` of
+// `seenAt`, `applySettle` of `state` and `applyWrite` the only INSERT. MAY ONLY SHRINK, as the call record's census above.
+describe('overlord_acts: one writer per column, every write in overlordActsStore.ts', () => {
+  const writes = (files: readonly string[]): Record<string, string[]> => {
+    const out: Record<string, Set<string>> = {};
+    const verb = /(INSERT(?:\s+OR\s+\w+)?\s+INTO\s+overlord_acts\b|UPDATE\s+overlord_acts\s+SET\s+([^'"`]*?)\s+WHERE|DELETE\s+FROM\s+overlord_acts\b)/g;
+    for (const f of files) {
+      const text = readFileSync(f, 'utf8').replace(/^\s*(?:\*|\/\*|\/\/).*$/gm, (l) => ' '.repeat(l.length));
+      if (!text.includes('overlord_acts')) continue;
+      const syms = parseFile(f).symbols;
+      for (const m of text.matchAll(verb)) {
+        const at = m.index!;
+        const inner = syms.filter((s) => s.start <= at && at < s.end).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0];
+        const who = `${rel(f)}#${inner?.name ?? '(module)'}`;
+        const keys = m[2] === undefined
+          ? [m[1]!.startsWith('DELETE') ? 'DELETE' : 'INSERT']
+          : [...m[2].matchAll(/(\w+)\s*=/g)].map((c) => c[1]!);
+        for (const k of keys) (out[k] ??= new Set()).add(who);
+      }
+    }
+    return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)).map(([k, s]) => [k, [...s].sort()]));
+  };
+
+  it('each column\'s writer, by name', () => {
+    const files = ALL.filter((f) => !rel(f).startsWith('pwa/'));
+    const F = 'server/src/coord/overlordActsStore.ts#';
+    expect(writes(files)).toEqual({
+      INSERT: [`${F}applyWrite`],
+      outcome: [`${F}setActOutcomeInTx`],
+      outcomeAt: [`${F}setActOutcomeInTx`],
+      overturnNote: [`${F}setActOutcomeInTx`],
+      overturnedAt: [`${F}setActOutcomeInTx`],
+      seenAt: [`${F}markActSeen`],
+      state: [`${F}applySettle`],
     });
   });
 });
