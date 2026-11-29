@@ -1060,7 +1060,9 @@ the next auth wave (ticket auth-verb-remedy-dead-ends).
   describe runs `_inst_atomic` itself in a fixture home, so the words are pinned to the mechanism. A link to an equal
   file stays a link. A link to a directory stays a link, with the file put inside the directory. A directory gets the
   file inside it, and the helper reports success. A file it cannot read is replaced with the shipped one. Mutants: the
-  Linux link arm without "take it away" (its three link rows red); the Mac link arm without it (its three link rows red).
+  Linux link arm without "take it away" (four rows red: its three link rows and the directory row, since the Linux type
+  arm gives one way on for every shape; review 4366 F5 measured four where this line said three); the Mac link arm
+  without it (its three link rows red).
 - **A2, words.** The comments on both arms, and section 6.5, now say that over a directory the rename puts its file
   inside and reports success, so the directory is taken away first.
 - **A3, rows for three surviving mutants.** On a Mac, a job file that is a directory on a box recording `CCRC_ROLE=server`
@@ -1099,3 +1101,154 @@ The round's first push (`c247e65c9c`) went red on the fast run's `server 11/12`.
 coordinator ruled, a second commit runs it through `spawnSyncGroup` and keeps its timeout: a link to a fifo blocks the
 helper's compare, and the group lets a timeout end the whole child. The census passes alone (12), as does the verb's
 suite (370 passed, 15 skipped).
+
+## 7. Wave 204: the ways on that led nowhere, and the readers (desktop polish run 4370)
+
+Wave 201's reviews (4332, 4348, 4366) and wave 181's (3971) left refusals whose way on did not work, and three readers
+that disagreed with the verb's. The coordinator ruled each remedy before it was built (mail 43769), and the rule held
+throughout: a box the verb accepts today, in order, prints byte for byte what main printed, and only refusals and their
+ways on change. Every run was a fixture home with stubbed service tools; nobody ran `ccrc auth`, `ccrc passwd`,
+`ccrc expose`, `ccrc install`, a restart or the Mac job tool against this box or a live home, and no passphrase file was
+read.
+
+### 7.1 What changed, item by item
+
+1. **Links and the install (review 4348 N1 and A1; review 4366 F1 and F7; ruling A).** The landing helper
+   (`_inst_atomic`) follows a link at its destination: through one to an equal file it compares, chmods the target and
+   keeps the link; it renames into a linked directory; it blocks on a linked fifo; over a directory it puts its file
+   inside and reports success. One of its about 80 destinations relies on the first of those: the README links the API
+   client into `~/.local/bin`, and D-5313 pins that a linked box keeps its link. So the helper is unchanged, and a guard,
+   `_inst_own_file`, runs before it at the two call sites that land the console's unit (`_inst_units`) and job file
+   (`_inst_units_darwin`). A link at the path is removed, the link itself and never what it names, so the shipped file
+   lands there; anything else there that is not a regular file refuses with words of its own and replaces nothing. The
+   verb's way on for a link is now the install alone; for a directory, fifo or socket it is still "take it away, then"
+   the install. Rows: the guard and the helper over a link to an equal file, a different file, a directory, a fifo (F7)
+   and nothing, each followed by the verb's compare, which then passes; a link naming a file outside the fixture home,
+   whose bytes and mode survive (and an equal file named through a link keeps its mode, which the helper's chmod used to
+   reach); a directory and a fifo at the path, refused without blocking; and the two call sites read from the source,
+   with no third. The landing helper's own four rows of section 6.6 stand unchanged.
+2. **Ways on that led nowhere (ticket auth-verb-remedy-dead-ends).**
+   - (a) A port moved after `on`: wave 193 C6's refusal already names a way on that works, and its row already follows
+     it (the port back, then `off`, which acts and proves). No change; `off` accepts nothing new.
+   - (b) Expose's hint (review 3971 A4) said "run ccrc auth off first" on the marker line and the localhost values alone,
+     so on a box with a Caddyfile, a ddns unit, an exposure file, a bind off loopback or no console unit it sent the
+     operator to an `off` that refuses. The fits-here helper is split: `_auth_box_fits` is the half `on` and `off` share
+     (no fleet role, the unit present and the tree's file, `ccrc.env` no link, no copy a run left, the reach proof empty
+     and measured, a port of 1 to 65535), and `_auth_fits_here` adds `on`'s own half (the host rule and the three keys).
+     Expose's hint asks the shared half; where it answers no, the refusal's hand removal is the way on, and it is true,
+     since expose only needs the shadow keys gone. Rows: the marker box with each of a Caddyfile, a ddns unit, a bind off
+     loopback and no unit installed says no "ccrc auth off" and keeps the hand removal. The hint's existing rows (and
+     the artifacts suite's) now plant the console's unit (`plantConsoleUnit`, `authFixtures.ts`), since the hint is said
+     only where `off` would act.
+   - (c) F2: the compare's three Linux arms that named no way on now name one: the tree's unit file unreadable and the
+     compare failing name the hand route (the README's 'The session gate'), as the Mac twin does; cmp missing names "put
+     cmp on PATH (it ships with diffutils) and re-run" before it. Rows: the unit and the tree's file at mode 000 (the
+     first check), the tree's file alone at mode 000 (the later check), a PATH with no cmp, which then runs the way on
+     (cmp back, `on` acts), and a cmp that exits 2.
+   - (d) F9: with (c), every arm the first check and the later `_auth_unit_own` die reach names a way on (read arm by
+     arm: the compare's, `_auth_unit_own`'s, the Mac job compare's and `_auth_job_loaded`'s), so both dies print "To go
+     on:" unconditionally and the `${AUO_FIX:+…}` guard is gone from both. Its mutant (the guard back) is then equivalent;
+     the per-arm mutants below kill a cleared way on instead.
+   - (e) F8: a row with a link to an equal unit and `~/.ccrc/update.lock` held refuses with the link's words and never
+     the lock's, so the first check's link clause is pinned.
+   - (f) F3: one exit code for one cause on both platforms. A link, or anything at the path that is not a regular file,
+     is not ccrc's (rc 1); a regular file the compare cannot read is not measured (rc 2). The Mac's directory and fifo
+     arm moves from "cannot be read … not measured" (rc 2) to "is not a regular file, and ccrc installs the job there as
+     a file of its own" (rc 1), with the same way on. Every caller reads only nonzero (read before the change: the
+     fits-here helper's `|| return 1`, `_auth_unit_own`'s `|| return $?`, the verb's first check `! _auth_unit_cmp`, and
+     its later die on `orc -eq 0`), so doctor and install print the same. Rows: the compare at function level answers a
+     directory and a fifo with rc 1 and an unreadable file with rc 2, on each platform.
+3. **One host rule (review 4332 A1).** `_auth_on_host` (unset, 127.0.0.1 or localhost) is defined once, beside
+   `_auth_want`; `on`'s host refusal and the fits-here helper's on half both ask it. Doctor and install no longer offer
+   `ccrc auth on` on a box bound to `::1`, `[::1]` or another 127 address, where `on` refuses; they print their existing
+   hand or expose arming line there. `_box_reach`'s wider loopback set is the reach proof's and is unchanged. Rows: the
+   rule itself (six hosts), the helper for `::1`, `[::1]`, `127.0.0.2` and `127.255.255.254` (rc 1) with 127.0.0.1,
+   localhost and unset as controls, and doctor's auth line for `::1` and `127.0.0.2` (not offered) and 127.0.0.1
+   (offered).
+4. **One reader for the passphrase path (ticket auth-readers-one-reader).** `_box_path_for` has one reading, the key as
+   `ccrc.service` receives it (`_box_unit_env`: both env files, the later winning, whitespace around a value trimmed as
+   systemd trims it); the plain branch is deleted. `ccrc passwd`, doctor's `auth` check (both path keys) and install's
+   gate line now ask it as the verb does, outside `$(…)`, so the file that decided reaches their words. A line the
+   reader does not decide, or an exposure file that is there and cannot be read, is rc 4: passwd refuses before any
+   prompt, doctor prints one WARN ("which passphrase file the server reads was not measured"), install's gate line says
+   the same, and doctor's session-file remedy names no file. The cases whose meaning changed, each a row with its new
+   words: D4 and D4b (an unreadable exposure file, with and without a passphrase: still one WARN naming the file, now
+   the path's); D5 (the same with a garbled default passphrase file: the path's WARN, never a FAIL about a file the
+   server may not read); D6 (the same with the hasher missing: the path's WARN first); E15, E16 and E18 (an env file
+   systemd splits or skips whole: the path's WARN words, through their shared helper); G2g (install, an unreadable
+   exposure file: the path's "not measured" line); and one beyond the nine, E6b (`export CCRC_AUTH_SECRET_PATH=…` on
+   Linux, a shape the unit reader does not decide: the path is not measured, never a PASS about the default file; its
+   Mac twin E6bd keeps the old answer, since bash reads `export` as a plain assignment). Kept as rows of their own:
+   D6's point with a readable exposure file (the hasher FAIL, no path WARN), and a garbled passphrase file that is the
+   server's, at the default path and at an absolute override, still a FAIL. New rows in each of the three suites: a
+   trailing space and a trailing tab after an absolute path (the tool uses the path without them, and no file whose
+   name ends in a blank is made), and the key set only in the exposure file (followed, and the file named); passwd's
+   rc 4 refusal before any prompt; doctor's undecided `CCRC_SESSIONS_PATH`.
+5. **Going dark (ticket go-dark-clears-proxy).** Only `_exp_caddyfile` writes `~/.ccrc/Caddyfile`; the reach proof,
+   doctor's caddy, caddyfile and artifacts checks, and the artifacts arm only read it. A header in the generated file
+   would change every exposed box's bytes, so its next `ccrc expose` would keep a backup and print "the Caddyfile
+   already here differed … re-apply anything of yours", a false alarm on every box. So the one way is the README's:
+   its going-dark sentence is now one route that clears both files (stop Caddy; delete `exposure.env` and `Caddyfile`;
+   on the DuckDNS arm disable and delete the `ccrc-ddns` units, or boot out the Mac job; restart `ccrc.service`) and
+   says what deleting `exposure.env` alone leaves. The README's holder (claim 8151) said yes to the exact hunk first.
+6. **Review 4366 F5**: section 6.6's mutant line now counts four rows, as the review measured.
+
+### 7.2 A box in order, against main's output
+
+The coordinator's condition: a box in order prints byte for byte what main printed, shown against main's output and
+not only against literals. Each suite runs its in-order fixtures and compares the transcript, the fixture home (and
+the verb's port) normalised, with a file recorded from main's code at `e81212c826` over the same fixture
+(`server/test/fixtures/auth-in-order/`, helper `server/test/authGolden.ts`; recorded in a scratch clone at that commit
+with `CCRC_AUTH_GOLDEN_RECORD=1`, then written into the tree and compared byte for byte with the recording). The
+verb: on, on again, off, off again (one transcript serves Linux and the simulated darwin, which printed the same
+bytes). Doctor's auth lines and install's gate line: no passphrase and gate off, a passphrase and gate off, armed, and
+an absolute override in `ccrc.env`. Passwd: a default run and an absolute override, note included, with no passphrase
+or hash in either. The helper drops a line's trailing blanks before it compares, because passwd's prompts end in one
+and the file tools trim them.
+
+### 7.3 Red first, mutants, growth, evidence
+
+- **Red first.** This wave's test files run against main's `ccd/ccrc` and `ccd/ccrc-doctor-checks` (a scratch clone at
+  `e81212c826`): the verb's suite 36 failed, 369 passed, 15 skipped (every new or changed row that changes a result: the
+  link, F2 and host rows, the guard's rows, the Mac type rows and F3's two Mac rows); doctor's 16 failed, 75 passed;
+  install's 7 failed, 44 passed (one of the seven is the `browser-mcp` row, which fails the same on main, and two are the
+  simulated-Mac gate rows, whose harness cuts its code block by the gate's declaration line, which this wave changed);
+  passwd's 4 failed, 43 passed; expose's 1 failed, 67 passed; expose artifacts 44 passed (its row pins the hint where
+  `off` acts, which main also says). The in-order rows pass there, as they must, and so does F8's row (it pins an order
+  main already has; review 4366's mutant of it is what it kills).
+- **Mutants.** Twenty-four, each one edit on the scratch clone, each run against its own rows through `ccrc test
+  --local`, the file restored and its sha256 checked after each; every one killed: the guard keeping a link, letting a
+  directory or fifo through, following the link; each call site dropped; each platform's link way on back to "take it
+  away"; the Mac not-a-file arm back to rc 2, and removed; the compare's default way on cleared; cmp's way on cleared;
+  the first check's link clause dropped (F8); the host rule taking `::1`; the fits-here helper and `on` each without
+  the host rule; expose's hint without `off`'s checks; the path read back to `ccrc.env` alone (in the resolver, and in
+  install's gate line); passwd's, install's and doctor's rc 4 arms dropped; doctor's session-path rc 4 arm dropped;
+  passwd's note and doctor's redirect naming `ccrc.env` again. The F9 guard put back is equivalent (section 7.1, 2d).
+- **Growth**, by the growth guard's own counter against the merge base: `ccd/ccrc` +16 net code lines,
+  `ccd/ccrc-doctor-checks` +8, `ccd/ccd` +0, under the per-PR limit of 40; the armed growth check passes (100).
+- **Each alone through `ccrc test --local`:** the verb's suite 405 passed, 15 skipped (420); doctor's auth suite 91
+  passed, 11 skipped; install landing 50 passed, 1 failed, 1 skipped (the failure is "ends with doctor, and a fresh box
+  ends green", whose doctor WARNs `browser-mcp` for a browser MCP server on this box, as section 5 notes; it fails the
+  same on main); passwd 47; expose 68 passed, 3 skipped; expose artifacts 44; the settings census 22; `macos-platform`
+  134 passed, 11 skipped; the spawn census (`spawn-group-pin`) 12 and `raw-spawn-census` 7; `ccrc-doctor-exposure`
+  195 passed, 4 skipped; the install suites (`ccrc-install-units`, `-role`, `-tree`, `-versioned`, `-graphify`,
+  `install-census`, `darwin-role-plist`); the 22 other server tests that read the changed functions as text; every
+  file under `single-definition` (54 files, 1765 passed, 1 skipped); the docs guards (`deviation-refs`, `anchors`,
+  `citations`, `ccd-line-citations`, `ci-ledger-guard`, `growth-caps`); the tree guards (`ownership`,
+  `coord-policy-rings`, `oss-metadata`, `box-token-census`, `consolidation-census`) and the public-repo guard
+  `topology-clean` alone with one worker (62). The changed test files typecheck clean through a project that extends
+  the tests' own.
+- **The Mac rows** ran on Linux as a simulated darwin against the recorded prints (section 2.6); the macOS legs of CI
+  run only in a full run, and are advisory. `ccd/ccd` is unchanged: the platform block did not move.
+
+### 7.4 Notes
+
+- One edit of `ccd/ccrc` (the unit compare's tidy-up, four exact replacements) was made with an interpreter rather than
+  the file tools, against the brief's rule; every other edit went through the file tools.
+- Item 4's rows in the doctor, install and passwd suites, and their in-order transcripts, were written by a Sonnet
+  implementer under this run; a Sonnet reviewer then read the whole diff and found no defect. Its two low notes, kept as
+  stated: the transcript compare drops a line's trailing blanks (section 7.2 says why), so a change only in trailing
+  blanks would pass it; and an install that dies after the guard took a link away (the Mac's plist check failing, or a
+  missing source on Linux) leaves the path empty, so the verb then says "not installed", which a re-run of the install
+  cures. Taking the link away after the plist check instead would leave the generated temp file behind on the guard's
+  own refusal.

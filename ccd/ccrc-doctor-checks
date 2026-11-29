@@ -1565,15 +1565,20 @@ _check_auth() {
   # the server resolves it against systemd's working directory and this tool
   # against the operator's, and no verdict about "the secret" is possible when
   # nothing can say which file that is.
-  local secret apath_rc
-  secret="$(_box_auth_path)"; apath_rc=$?
+  # Wave 204: read as ccrc.service receives it (`_box_path_for`'s one reading), outside `$(…)` for its out-params.
+  local secret apath_rc=0
+  _box_auth_path >/dev/null || apath_rc=$?
+  secret="$BPF_PATH"
   local via=""
   case "$apath_rc" in
     0) ;;
-    2) via=" (CCRC_AUTH_SECRET_PATH in $BOX_ENV_FILE redirects it here)" ;;
+    2) via=" (CCRC_AUTH_SECRET_PATH in $BPF_SRC redirects it here)" ;;
+    4)
+      _dr_warn auth "$BPF_WHY, so which passphrase file the server reads was not measured" "$BPF_FIX — then re-run ccrc doctor"
+      return 2 ;;
     *)
-      _dr_fail auth "$BOX_ENV_FILE sets CCRC_AUTH_SECRET_PATH to a RELATIVE path ($secret), so nothing on this box can say which file the gate's secret is: the server resolves it against the working directory systemd gives ccrc.service, and every tool that reads it resolves it against its own" \
-        "make it absolute in $BOX_ENV_FILE, or remove the line and let the box use $BOX_AUTH_FILE — then re-run doctor"
+      _dr_fail auth "$BPF_SRC sets CCRC_AUTH_SECRET_PATH to a RELATIVE path ($secret), so nothing on this box can say which file the gate's secret is: the server resolves it against the working directory systemd gives ccrc.service, and every tool that reads it resolves it against its own" \
+        "make it absolute in $BPF_SRC, or remove the line and let the box use $BOX_AUTH_FILE — then re-run doctor"
       return 1 ;;
   esac
   # `= on` and nothing else, because `config.ts:331` is `env.CCRC_AUTH === 'on'`
@@ -1711,17 +1716,21 @@ _check_auth() {
       # setting `CCRC_SESSIONS_PATH` it told the operator to delete a file
       # nothing reads, leaving the sessions the fresh generation-1 secret is
       # about to revalidate exactly where they were.
-      local sess sess_rc sessvia="" rmclause
-      sess="$(_box_sessions_path)"; sess_rc=$?
+      local sess sess_rc=0 sessvia="" rmclause
+      _box_sessions_path >/dev/null || sess_rc=$?
+      sess="$BPF_PATH"
       rmclause="rm -f $sess"
       case "$sess_rc" in
-        2) sessvia=" — CCRC_SESSIONS_PATH in $BOX_ENV_FILE redirects the session file there, so that is the one to delete" ;;
+        2) sessvia=" — CCRC_SESSIONS_PATH in $BPF_SRC redirects the session file there, so that is the one to delete" ;;
         3) # No `rm` at all rather than a wrong one: relative, the server resolves
            # it against systemd's working directory and this tool against the
            # operator's, so nothing on this box can name the file. Saying so beats
            # printing a path that deletes something else.
            rmclause="rm -f <this box's session file>"
-           sessvia=" — CCRC_SESSIONS_PATH in $BOX_ENV_FILE is RELATIVE, so nothing here can say which file the session store is; make it absolute (or remove the line) and re-run doctor" ;;
+           sessvia=" — CCRC_SESSIONS_PATH in $BPF_SRC is RELATIVE, so nothing here can say which file the session store is; make it absolute (or remove the line) and re-run doctor" ;;
+        4) # Wave 204: as ccrc.service receives it, and that was not measured: name no file, as for a relative one.
+           rmclause="rm -f <this box's session file>"
+           sessvia=" — which file CCRC_SESSIONS_PATH names was not measured ($BPF_WHY): $BPF_FIX, then re-run doctor" ;;
       esac
       _dr_fail auth "$secret$via exists and this box cannot use it (it does not parse as a scrypt secret line, or it cannot be read at all) — $when" \
         "move it aside and set a fresh one: mv $secret $secret.broken && $rmclause && ccrc passwd (ccrc passwd refuses to overwrite a file it cannot read; the fresh file restarts at generation 1, which is why the session store goes with it)$sessvia"

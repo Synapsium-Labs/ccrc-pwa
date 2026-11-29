@@ -1,0 +1,1 @@
+PASS auth: <home>/.ccrc/auth.scrypt holds a usable passphrase (N=65536,r=8,p=1,gen=1), but the gate is OFF (CCRC_AUTH is not "on" in <home>/.ccrc/ccrc.env), so no request is gated yet; to arm it: ccrc auth on

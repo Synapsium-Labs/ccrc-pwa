@@ -1,0 +1,1 @@
+install: gate: this box has NO PWA passphrase — install never writes one. To arm the gate: ccrc passwd, then ccrc auth on (it writes the sign-in lines and restarts the server itself)

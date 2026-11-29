@@ -33,6 +33,7 @@ import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as pty from 'node-pty';
 import { mkTmp } from './tmpHelpers.js';
+import { golden } from './authGolden.js';
 import { ccrcContainedEnv } from './ccrcContainment.js';
 import { plantAuthHelper, plantAuthModule, type FixtureParams } from './authFixtures.js';
 import { readAuthSecret, verifyPassphrase, DEFAULT_PARAMS, INITIAL_GENERATION } from '../src/auth/secret.js';
@@ -699,6 +700,84 @@ describe('ccrc passwd', () => {
     expect(r.code, r.stdout).toBe(0);
     expect(readAuthSecret(secretPath(home))).not.toBeNull();
     expect(r.stdout).not.toContain('CCRC_AUTH_SECRET_PATH');
+  });
+
+  // Wave 204 (ticket auth-readers-one-reader): a box in order prints byte for byte what main printed (e81212c826). The
+  // whole terminal transcript of a successful run (prompts, the note, the closing lines), the fixture home normalised,
+  // against `fixtures/auth-in-order/passwd-*.txt` recorded from main's `ccd/ccrc` over these same boxes (`authGolden.ts`
+  // says how). The transcript never holds a passphrase or a hash: the row asserts that before it compares.
+  it('a default box in order prints what main printed (wave 204)', async () => {
+    const home = box('ccrc-passwd-gold-default-');
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.stdout).not.toContain(PASS);
+    expect(r.stdout).not.toContain('scrypt$');
+    golden('passwd-default', home, r.stdout);
+  });
+
+  it('an absolute override in ccrc.env prints what main printed, note included (wave 204)', async () => {
+    const home = box('ccrc-passwd-gold-override-');
+    const elsewhere = join(home, 'secrets', 'gate.scrypt');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'ccrc.env'), `CCRC_AUTH_SECRET_PATH=${elsewhere}\n`);
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.stdout).not.toContain(PASS);
+    expect(r.stdout).not.toContain('scrypt$');
+    golden('passwd-absolute-override', home, r.stdout);
+  });
+
+  // Wave 204 (ticket auth-readers-one-reader): `passwd` reads the path as ccrc.service receives it. systemd trims
+  // whitespace around an unquoted value, so the passphrase goes to the path without a trailing space or tab; the plain
+  // reader kept it, and a rotation landed in a file the server never reads.
+  it.each([['trailing spaces', '   '], ['a trailing tab', '\t']])('wave 204: an absolute override with %s in ccrc.env writes the path without them', async (_name, tail) => {
+    const home = box('ccrc-passwd-override-trailing-');
+    const dir = join(home, 'secrets');
+    const elsewhere = join(dir, 'gate.scrypt');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'ccrc.env'), `CCRC_AUTH_SECRET_PATH=${elsewhere}${tail}\n`);
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(0);
+    const secret = readAuthSecret(elsewhere);
+    expect(secret, r.stdout).not.toBeNull();
+    expect(await verifyPassphrase(secret!, PASS)).toBe(true);
+    expect(readdirSync(dir).filter((n) => /\s$/.test(n))).toEqual([]);
+    expect(bytesAt(secretPath(home))).toBeNull();
+    expect(r.stdout).toContain(elsewhere);
+  });
+
+  it('wave 204: CCRC_AUTH_SECRET_PATH set only in the exposure file (readable, 0600), absolute — followed, and the note names the exposure file', async () => {
+    const home = box('ccrc-passwd-override-exposure-');
+    const elsewhere = join(home, 'secrets', 'gate.scrypt');
+    const exposure = join(home, '.ccrc', 'exposure.env');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(exposure, `CCRC_AUTH_SECRET_PATH=${elsewhere}\n`, { mode: 0o600 });
+    chmodSync(exposure, 0o600);
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(0);
+    const secret = readAuthSecret(elsewhere);
+    expect(secret, r.stdout).not.toBeNull();
+    expect(await verifyPassphrase(secret!, PASS)).toBe(true);
+    expect(bytesAt(secretPath(home))).toBeNull();
+    // The note names the file that decided, in the words the verb always used for ccrc.env.
+    expect(r.stdout.replace(/\r?\n/g, ' ')).toContain(`${exposure} redirects this box's secret with CCRC_AUTH_SECRET_PATH, so the passphrase goes to ${elsewhere}`);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('wave 204: an exposure file that is there and cannot be read refuses BEFORE any prompt — the path was not measured, and nothing is written', async () => {
+    // A chmod 000 is read through by root, so this row is skipped there, not weakened.
+    const home = box('ccrc-passwd-exposure-unreadable-');
+    const exposure = join(home, '.ccrc', 'exposure.env');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(exposure, 'CCRC_AUTH=on\n', { mode: 0o600 });
+    chmodSync(exposure, 0o000);
+    const r = await runPasswdTty(home, [PASS, PASS]);
+    expect(r.code, r.stdout).toBe(1);
+    const flat = r.stdout.replace(/\r?\n/g, ' ');
+    expect(flat).toContain(`${exposure} is there and cannot be read, so the CCRC_AUTH_SECRET_PATH ccrc.service receives was not read, so which file the server reads its passphrase from was not measured`);
+    expect(flat).toContain('Nothing was written.');
+    expect(r.stdout).not.toMatch(/New passphrase/);       // refused BEFORE the prompt
+    expect(bytesAt(secretPath(home))).toBeNull();
+    expect(existsSync(join(home, 'secrets'))).toBe(false);
   });
 
   it('refuses a box with NO SERVER BUILD before prompting, not after two entries', async () => {

@@ -1,0 +1,1 @@
+install: gate: CCRC_AUTH=on in <home>/.ccrc/ccrc.env, and a PWA passphrase file is at <home>/.ccrc/auth.scrypt (arming also needs CCRC_RP_ID and CCRC_ORIGIN beside the flag; ccrc doctor's auth check measures whether the file is usable)

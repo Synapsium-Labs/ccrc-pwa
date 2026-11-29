@@ -695,8 +695,13 @@ verb writes two ccrc-owned files and prints the rest:
   run while `ccrc.env` still sets any of `CCRC_ORIGIN`, `CCRC_RP_ID` or `CCRC_AUTH`, naming both
   files. **Set the passphrase first** (`ccrc passwd`): an armed gate with no `~/.ccrc/auth.scrypt`
   refuses every request, yours included, and the verb prints `expose: DEGRADED` when it finds none.
-  Deleting `exposure.env` and restarting `ccrc.service` takes the box dark again — and disarms the
-  gate it armed, so stop Caddy first.
+  To take the box dark again, clear everything the verb wrote. Stop Caddy first (`sudo systemctl stop caddy`),
+  because the restart at the end disarms the gate the verb armed. Delete `~/.ccrc/exposure.env` and
+  `~/.ccrc/Caddyfile`. On the DuckDNS arm, also run `systemctl --user disable --now ccrc-ddns.timer` and delete
+  `ccrc-ddns.service` and `ccrc-ddns.timer` from `~/.config/systemd/user` (on macOS, boot out and delete its one
+  launchd job, `app.ccrc.ccrc-ddns`). Then restart `ccrc.service`. Deleting `exposure.env` alone leaves the
+  Caddyfile and its site blocks behind, and `ccrc auth` and doctor's `update-exposure` check read that file, and a
+  `ccrc-ddns` unit, as a box reached from elsewhere.
 - **`~/.ccrc/Caddyfile`**, regenerated whole on every run: the host, the
   chosen `bind` if any, and `reverse_proxy 127.0.0.1:<CCRC_PORT>`, nothing else. It needs no `encode` line: the
   PWA's build writes a Brotli and a gzip copy beside each script, stylesheet and SVG under `/assets/`, and the server

@@ -33,6 +33,7 @@ import { mkTmp } from './tmpHelpers.js';
 import { ghContainedEnv } from './ccdWsHelpers.js';
 import { ledgerHitLine, takeExpectedPoison } from './containedTools.js';
 import { itLinux, itDarwin } from './platformFixtures.js';
+import { plantConsoleUnit as plantUnit } from './authFixtures.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -408,6 +409,7 @@ describe('ccrc expose: the shadow refusal', () => {
   it('wave 181: when the keys are the lines ccrc auth on wrote, the refusal names ccrc auth off first — and only then', () => {
     const home = box('ccrc-expose-shadow-auth-on-');
     mkdirSync(join(home, '.ccrc'), { recursive: true });
+    plantUnit(home);
     writeFileSync(envFilePath(home), "# ccrc auth on: sign-in at http://localhost:7788 ('ccrc auth off' removes these lines)\n"
       + 'CCRC_AUTH=on\nCCRC_RP_ID=localhost\nCCRC_ORIGIN=http://localhost:7788\nCCRC_COOKIE_INSECURE=on\n');
     const r = runPiped(home, ['expose', 'duckdns'], `${SUB}\n${TOKEN}\n`);
@@ -444,6 +446,7 @@ describe('ccrc expose: the shadow refusal', () => {
     const lines = 'CCRC_AUTH=on\nCCRC_RP_ID=localhost\nCCRC_ORIGIN=http://localhost:7788\nCCRC_COOKIE_INSECURE=on\n';
     const moved = box('ccrc-expose-shadow-moved-');
     mkdirSync(join(moved, '.ccrc'), { recursive: true });
+    plantUnit(moved);
     writeFileSync(envFilePath(moved), `CCRC_PORT=7799\n${marker}${lines}`);
     const r = runPiped(moved, ['expose', 'duckdns'], `${SUB}\n${TOKEN}\n`);
     expect(r.code).toBe(1);
@@ -454,10 +457,40 @@ describe('ccrc expose: the shadow refusal', () => {
     // The same port, spelled with a leading zero, has not moved: the plain hint.
     const same = box('ccrc-expose-shadow-samepad-');
     mkdirSync(join(same, '.ccrc'), { recursive: true });
+    plantUnit(same);
     writeFileSync(envFilePath(same), `CCRC_PORT=07788\n${marker}${lines}`);
     const s = runPiped(same, ['expose', 'duckdns'], `${SUB}\n${TOKEN}\n`);
     expect(s.code).toBe(1);
     expect(s.stderr).toContain('These are the lines ccrc auth on writes: run ccrc auth off first');
+  });
+
+  // Wave 204 (review 3971 A4): the hint names `ccrc auth off` only where off's own checks that need no service manager
+  // pass. A box reached from elsewhere (a Caddyfile, a ddns unit, a bind off loopback), or one with no console unit
+  // installed, makes off refuse, so the hand removal is the way on there, and it is still said.
+  it('wave 204: the lines ccrc auth on wrote on a box off refuses: no "run ccrc auth off", the hand removal instead', () => {
+    const marker = "# ccrc auth on: sign-in at http://localhost:7788 ('ccrc auth off' removes these lines)\n";
+    const lines = 'CCRC_AUTH=on\nCCRC_RP_ID=localhost\nCCRC_ORIGIN=http://localhost:7788\nCCRC_COOKIE_INSECURE=on\n';
+    const ddns = (h: string): string => (process.platform === 'darwin'
+      ? join(h, 'Library', 'LaunchAgents', 'app.ccrc.ccrc-ddns.plist') : join(h, '.config', 'systemd', 'user', 'ccrc-ddns.timer'));
+    for (const [label, plant, pre] of [
+      ['a Caddyfile left behind', (h: string): void => { writeFileSync(caddyfilePath(h), `${HOST} {\n    reverse_proxy 127.0.0.1:7788\n}\n`); }, ''],
+      ['a ddns unit left behind', (h: string): void => { writeFileSync(ddns(h), '# a unit ccrc expose duckdns installed\n'); }, ''],
+      ['a bind off loopback', (): void => {}, 'CCRC_HOST=0.0.0.0\n'],
+      ['no console unit installed', (h: string): void => {
+        rmSync(process.platform === 'darwin' ? join(h, 'Library', 'LaunchAgents', 'app.ccrc.ccrc.plist') : join(h, '.config', 'systemd', 'user', 'ccrc.service'));
+      }, ''],
+    ] as const) {
+      const h = box(`ccrc-expose-shadow-offrefuses-${label.split(' ').slice(0, 2).join('-')}-`);
+      mkdirSync(join(h, '.ccrc'), { recursive: true });
+      plantUnit(h);
+      plant(h);
+      writeFileSync(envFilePath(h), `${pre}${marker}${lines}`);
+      const r = runPiped(h, ['expose', 'duckdns'], `${SUB}\n${TOKEN}\n`);
+      expect(r.code, label).toBe(1);
+      expect(r.stderr, label).toContain('Remove those keys from');
+      expect(r.stderr, label).not.toContain('ccrc auth off');
+      expect(existsSync(exposurePath(h)), label).toBe(false);
+    }
   });
 
   it('a bare KEY= line in ccrc.env is NOT a shadow — empty is unset, the || rule', async () => {

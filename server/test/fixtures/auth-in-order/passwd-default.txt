@@ -1,0 +1,7 @@
+ccrc: setting the PWA passphrase in <home>/.ccrc/auth.scrypt (nothing is echoed; Ctrl-C aborts)
+New passphrase (at least 12 characters):
+Repeat it:
+gen-auth-hash: wrote <home>/.ccrc/auth.scrypt (0600, scrypt N=65536,r=8,p=1, generation 1 — first passphrase on this box); read back and verified before installing
+ccrc: the gate is still OFF until CCRC_AUTH=on is set in <home>/.ccrc/ccrc.env and ccrc.service is restarted — a passphrase on its own changes nothing
+ccrc: set CCRC_RP_ID and CCRC_ORIGIN in the SAME edit that arms CCRC_AUTH — with the flag on and those two wrong, every /ws/* upgrade and every non-exempt write is refused from the real origin, and the server prints no warning about it at boot
+ccrc: every logged-in session is now expired. ENROLLED PASSKEYS ARE NOT — they keep working across a rotation, by design. For a lost device: revoke its passkey in the PWA first, THEN run this

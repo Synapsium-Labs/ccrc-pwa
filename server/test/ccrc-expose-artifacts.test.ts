@@ -21,6 +21,7 @@ import * as pty from 'node-pty';
 import { mkTmp } from './tmpHelpers.js';
 import { ghContainedEnv } from './ccdWsHelpers.js';
 import { ledgerHitLine, takeExpectedPoison } from './containedTools.js';
+import { plantConsoleUnit } from './authFixtures.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '..', '..');
@@ -678,6 +679,8 @@ describe('ccrc expose artifacts: the arm', () => {
     for (const [extra, said] of [['', true], ['CCRC_ARTIFACT_PORT=7790\n', false]] as const) {
       const home = box('ccrc-art-hint-');
       mkdirSync(join(home, '.ccrc'), { recursive: true });
+      // Wave 204 (review 3971 A4): the hint is said only where `ccrc auth off` would act, so the console's unit stands.
+      plantConsoleUnit(home);
       writeFileSync(join(home, '.ccrc', 'ccrc.env'), authLines + extra);
       const r = runPiped(home, ['expose', 'byo']);
       expect(r.code, r.stderr).toBe(1);

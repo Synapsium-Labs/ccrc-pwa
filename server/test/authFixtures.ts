@@ -123,3 +123,22 @@ export function plantAuthHelper(tree: string): void {
   mkdirSync(dirname(dest), { recursive: true });
   copyFileSync(join(REPO, 'deploy', 'gen-auth-hash.mjs'), dest);
 }
+
+/** Wave 204 (review 3971 A4): the console's unit as ccrc installs it into a fixture home, the tree's
+ *  `deploy/ccrc.service` and the installed copy (on a Mac, the job the installer's writer prints for this home), so
+ *  `ccrc auth off`'s own checks that need no service manager pass, and `ccrc expose`'s "run ccrc auth off first" may be
+ *  said. The expose suites plant it where that hint is the point. */
+export function plantConsoleUnit(home: string): void {
+  const unit = join(REPO, 'deploy', 'ccrc.service');
+  mkdirSync(join(home, 'ccrc', 'deploy'), { recursive: true });
+  copyFileSync(unit, join(home, 'ccrc', 'deploy', 'ccrc.service'));
+  if (process.platform !== 'darwin') {
+    mkdirSync(join(home, '.config', 'systemd', 'user'), { recursive: true });
+    copyFileSync(unit, join(home, '.config', 'systemd', 'user', 'ccrc.service'));
+    return;
+  }
+  const dir = join(home, 'Library', 'LaunchAgents');
+  mkdirSync(dir, { recursive: true });
+  execFileSync('bash', ['-c', '. "$1"; l="$(_svc_label ccrc.service)"; _inst_plist_server "$l" "$HOME/.ccrc/logs/$l.log" server /usr/bin:/bin Background > "$2/$l.plist"',
+    'plant', join(REPO, 'ccd', 'ccrc'), dir], { env: { HOME: home, PATH: process.env['PATH'] ?? '/usr/bin:/bin' }, stdio: ['ignore', 'ignore', 'pipe'] });
+}
