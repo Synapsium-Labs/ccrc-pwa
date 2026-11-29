@@ -180,12 +180,44 @@ describe('ccd kit-homes: one part\'s failure never stops the others', () => {
     ['plugins/known_marketplaces.json', 'marketplaces', '[]'],
     ['plugins/known_marketplaces.json', 'marketplaces', '{"market-a":"x"}'],
     ['.claude.json', 'userConfig', '{"mcpServers":[1]}'],
+    // Exactly ONE JSON document per file: two, or none, is malformed (I1: two documents used to make the home vanish).
+    ['settings.json', 'settings', '{} {}'],
+    ['settings.local.json', 'settingsLocal', '{"enabledPlugins":{}}\n{"enabledPlugins":{}}'],
+    ['plugins/installed_plugins.json', 'installedPlugins', '{"plugins":{}} {"plugins":{}}'],
+    ['plugins/known_marketplaces.json', 'marketplaces', '{} {}'],
+    ['.claude.json', 'userConfig', '{"mcpServers":{}} {"mcpServers":{}}'],
+    ['settings.json', 'settings', ''],
   ] as const)('%s holding %s is %s: malformed (JSON of the wrong shape, as well as no JSON)', (file, part, text) => {
     put('acct-a', file, text);
     const a = homeOf(census().line, 'acct-a');
     expect(a.parts[part]).toBe('malformed');
     expect(a.state).toBe('read');
   });
+
+  it('a file holding two JSON documents leaves its home in the census, with its other parts read', () => {
+    fs.mkdirSync(path.join(dirOf('acct-a'), 'skills', 'skill-x'), { recursive: true });
+    put('acct-a', 'settings.json', '{} {}');
+    const { line } = census();
+    expect(line.homes.map((x) => x.account)).toEqual(['acct-a', 'acct-b', 'acct-c']);
+    const a = homeOf(line, 'acct-a');
+    expect(a).toMatchObject({ state: 'read', skills: ['skill-x'] });
+    expect(a.parts).toMatchObject({ settings: 'malformed', skills: 'read' });
+  });
+
+  it('a home the census cannot assemble is that account\'s own answer, unreadable with census-failed, never silence', () => {
+    // 5000 skill names of 40 characters make one jq argument past the kernel's per-argument limit: the assembly fails.
+    const skills = path.join(dirOf('acct-b'), 'skills');
+    fs.mkdirSync(skills, { recursive: true });
+    for (let i = 0; i < 5000; i++) fs.mkdirSync(path.join(skills, `skill-${String(i).padStart(5, '0')}-${'x'.repeat(28)}`));
+    plantFullHome();
+    const { line } = census();
+    expect(line.homes.map((x) => x.account)).toEqual(['acct-a', 'acct-b', 'acct-c']);
+    expect(homeOf(line, 'acct-b')).toEqual({
+      account: 'acct-b', state: 'unreadable', detail: 'census-failed', parts: Object.fromEntries(CENSUS_PARTS.map((p) => [p, 'unreadable'])),
+      enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], agents: [], mcpServers: [], hooks: [],
+    });
+    expect(homeOf(line, 'acct-a').state).toBe('read');
+  }, 60_000);
 
   it('a skills directory with no permissions is skills: unreadable, and agents still read', () => {
     fs.mkdirSync(path.join(dirOf('acct-b'), 'skills', 'hidden-skill'), { recursive: true });
@@ -319,6 +351,32 @@ describe('ccd kit-homes: what never leaves ccd', () => {
     ]);
   });
 
+  it('only a string leaves as a location or a version: an object value is malformed and its text never prints', () => {
+    put('acct-a', 'plugins/known_marketplaces.json', { m1: { source: { source: 'git', url: { tok: 'KITOBJ1' } } } });
+    put('acct-a', 'plugins/installed_plugins.json', { plugins: { 'pkg-a@market-a': [{ scope: 'user', version: { tok: 'KITOBJ2' }, installPath: '/nowhere' }] } });
+    put('acct-b', 'plugins/known_marketplaces.json', { m2: { source: { source: 'github', repo: 7 } } });
+    const { run, line } = census();
+    expect(run.stdout).not.toContain('KITOBJ');
+    const a = homeOf(line, 'acct-a');
+    expect(a.parts).toMatchObject({ marketplaces: 'malformed', installedPlugins: 'malformed' });
+    expect(a.marketplaces).toEqual([]);
+    expect(a.installedPlugins).toEqual([]);
+    expect(homeOf(line, 'acct-b').parts.marketplaces).toBe('malformed');
+  });
+
+  it('with several installs of one plugin the user-scope entry is read, else the first', () => {
+    put('acct-a', 'plugins/installed_plugins.json', {
+      version: 2,
+      plugins: {
+        'pkg-a@market-a': [{ scope: 'project', version: '9.9.9' }, { scope: 'user', version: '1.0.0' }, { scope: 'local', version: '5.0.0' }],
+        'pkg-b@market-a': [{ scope: 'project', version: '3.0.0' }, { scope: 'local', version: '4.0.0' }],
+      },
+    });
+    expect(homeOf(census().line, 'acct-a').installedPlugins.map((p) => [p.key, p.version])).toEqual([
+      ['pkg-a@market-a', '1.0.0'], ['pkg-b@market-a', '3.0.0'],
+    ]);
+  });
+
   it('reads nothing of .claude.json but the MCP server names', () => {
     put('acct-a', '.claude.json', { mcpServers: { zeta: {}, alpha: {} }, projects: { '/p': { allowedTools: ['KITCANARY4'] } }, userID: 'KITCANARY4' });
     const { run, line } = census();
@@ -371,7 +429,7 @@ describe('ccd kit-homes: the verb is read-only and takes exactly --all', () => {
 
 // The body scan: the verb and its helpers, cut out of ccd/ccd as `ccd-limit-no-keys.test.ts` cuts bodies, hold no write and
 // never name the secret directory. A function renamed or removed fails its "found" row, so the scan cannot go vacuous.
-const GUARDED = ['cmd_kit_homes', '_kit_present', '_kit_json', '_kit_names', '_kit_settings', '_kit_plugin_parts', '_kit_plugins', '_kit_marketplaces', '_kit_home'];
+const GUARDED = ['cmd_kit_homes', '_kit_present', '_kit_json', '_kit_names', '_kit_settings', '_kit_plugin_parts', '_kit_plugins', '_kit_marketplaces', '_kit_home_unread', '_kit_home'];
 function body(src: string, name: string): string | null {
   const open = src.indexOf(`\n${name}() {`);
   if (open < 0) return null;

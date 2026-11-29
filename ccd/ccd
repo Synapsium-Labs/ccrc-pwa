@@ -45555,10 +45555,14 @@ cmd_kit_homes() {   # --all
   # one that read but is not the expected shape `malformed`; none stops another part or another home.
   [[ $# -eq 1 && "${1-}" == --all ]] || die "usage: ccd kit-homes --all"
   command -v jq >/dev/null 2>&1 || die "kit-homes: jq is not installed"
-  local acct dir homes=()
+  local acct dir home homes=()
   for acct in "${CCRC_ACCOUNTS[@]}"; do
     dir=$(_ccrc_cfg_dir "$acct")
-    homes+=("$(_kit_home "$acct" "$dir")")
+    home=$(_kit_home "$acct" "$dir")
+    # A home never drops out of the census: one that did not come back as exactly one object (a jq failure, an argument too
+    # long) is that account's own answer, `unreadable`, never an empty line that the final jq would silently skip.
+    jq -es 'length == 1 and (.[0] | type == "object" and (.account | type == "string"))' >/dev/null 2>&1 <<<"$home" || home=$(_kit_home_unread "$acct" census-failed)
+    homes+=("$home")
   done
   printf '%s\n' ${homes[@]+"${homes[@]}"} | jq -sc '{v: 1, verb: "kit-homes", ok: true, homes: .}'
 }
@@ -45575,7 +45579,8 @@ _kit_json() {   # file default-json jq-program -> _KIT_ST (read|absent|unreadabl
   case $? in 1) _KIT_ST=absent; return 0 ;; 2) _KIT_ST=unreadable; return 0 ;; esac
   if [[ ! -f "$f" ]] || ! { : < "$f"; } 2>/dev/null; then _KIT_ST=unreadable; return 0; fi
   local out
-  if out=$(jq -c "$3" < "$f" 2>/dev/null) && [[ -n "$out" ]]; then _KIT_ST="read"; _KIT_V="$out"; else _KIT_ST=malformed; fi
+  # A file holds exactly ONE JSON document: none, or two (`{} {}`), is `malformed`, never two lines in the value.
+  if out=$(jq -cs 'if length == 1 then .[0] | ('"$3"') else error("one document") end' < "$f" 2>/dev/null) && [[ -n "$out" ]]; then _KIT_ST="read"; _KIT_V="$out"; else _KIT_ST=malformed; fi
 }
 
 _kit_names() {   # dir dirs|mds -> _KIT_ST and _KIT_V (the sorted names of its sub-directories, or the stems of its `*.md` files)
@@ -45585,6 +45590,8 @@ _kit_names() {   # dir dirs|mds -> _KIT_ST and _KIT_V (the sorted names of its s
   case $? in 1) _KIT_ST=absent; return 0 ;; 2) _KIT_ST=unreadable; return 0 ;; esac
   [[ -d "$d" ]] || { _KIT_ST=malformed; return 0; }
   [[ -r "$d" && -x "$d" ]] || { _KIT_ST=unreadable; return 0; }
+  # A symlink under the home is followed (`-d`, `-f`, `-e` read through it) and only its NAME comes out. A name that holds a
+  # newline splits into two names: a garbled listing, never an injection (a name is data in a JSON string, not a command).
   for e in "$d"/*; do
     [[ -e "$e" ]] || continue
     if [[ "$2" == dirs ]]; then [[ -d "$e" ]] && names+=("${e##*/}")
@@ -45637,10 +45644,13 @@ _kit_plugin_parts() {   # install-path -> the plugin's parts as one JSON value, 
 _kit_plugins() {   # installed_plugins.json -> _KIT_ST and _KIT_V = [{key, version, parts}] (both file shapes: one object per key, or a list of installs per key)
   local line parts items=()
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
+  # Several installs of one plugin (one per scope): the `user` scope entry, else the first. Only a STRING version goes out.
   _kit_json "$1" '[]' '
     (.plugins // {}) | if type == "object" then to_entries | sort_by(.key) | map(
-      (.value | if type == "array" then (.[0] // {}) else . end | if type == "object" then . else error("shape") end) as $v
-      | {key: .key, version: (($v.version // "") | tostring), path: (($v.installPath // "") | tostring)})
+      (.value | if type == "array" then ((map(select(type == "object" and .scope == "user")) | .[0]) // .[0] // {}) else . end
+        | if type == "object" then . else error("shape") end) as $v
+      | (($v.version // "") | if type == "string" then . else error("shape") end) as $ver
+      | {key: .key, version: $ver, path: (($v.installPath // "") | tostring)})
     else error("shape") end'
   [[ "$_KIT_ST" == read ]] || return 0
   while IFS= read -r line; do
@@ -45651,6 +45661,8 @@ _kit_plugins() {   # installed_plugins.json -> _KIT_ST and _KIT_V = [{key, versi
 }
 
 _kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name, kind, location}], the location without userinfo, query or fragment
+  # Only a STRING location goes out, through `clean`; any other value (an object, a number) makes the part `malformed`. A raw `/`
+  # inside a password is not stripped: neither git nor the WHATWG URL parser reads text after the first `/` as userinfo.
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
   _kit_json "$1" '[]' '
     def clean: (if test("^[A-Za-z][A-Za-z0-9+.-]*://") then (index("://") as $i | .[0:$i + 3] + (.[$i + 3:] | sub("^[^/]*@"; "")))
@@ -45660,8 +45672,15 @@ _kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name
       | ($v.source | if type == "object" then . elif type == "string" then {source: "other", url: .} else {} end) as $s
       | (($s.source // "") | tostring) as $k
       | {name: .key, kind: (if (["github", "git", "url", "directory"] | index($k)) != null then $k else "other" end),
-         location: ((if $k == "github" then $s.repo elif $k == "directory" then $s.path else ($s.url // $s.path // $s.repo) end) // "" | tostring | clean)})
+         location: ((if $k == "github" then $s.repo elif $k == "directory" then $s.path else ($s.url // $s.path // $s.repo) end) // ""
+                    | if type == "string" then clean else error("shape") end)})
     else error("shape") end'
+}
+
+_kit_home_unread() {   # account detail -> the object of a home that could not be read, every part `unreadable`
+  jq -nc --arg acct "$1" --arg detail "$2" '{account: $acct, state: "unreadable", detail: $detail,
+    parts: {settings: "unreadable", settingsLocal: "unreadable", installedPlugins: "unreadable", marketplaces: "unreadable", skills: "unreadable", agents: "unreadable", userConfig: "unreadable"},
+    enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], agents: [], mcpServers: [], hooks: []}'
 }
 
 _kit_home() {   # account config-dir -> one home object (a JSON line)
@@ -45670,12 +45689,7 @@ _kit_home() {   # account config-dir -> one home object (a JSON line)
   elif [[ -d "$dir" && -r "$dir" && -x "$dir" ]]; then :
   elif [[ -e "$dir" || -L "$dir" ]]; then detail=config-dir-unreadable
   else detail=config-dir-missing; fi
-  if [[ -n "$detail" ]]; then
-    jq -nc --arg acct "$acct" --arg detail "$detail" '{account: $acct, state: "unreadable", detail: $detail,
-      parts: {settings: "unreadable", settingsLocal: "unreadable", installedPlugins: "unreadable", marketplaces: "unreadable", skills: "unreadable", agents: "unreadable", userConfig: "unreadable"},
-      enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], agents: [], mcpServers: [], hooks: []}'
-    return 0
-  fi
+  if [[ -n "$detail" ]]; then _kit_home_unread "$acct" "$detail"; return 0; fi
   _kit_settings "$dir/settings.json"; sS="$_KIT_ST"; vS="$_KIT_V"
   _kit_settings "$dir/settings.local.json"; sL="$_KIT_ST"; vL="$_KIT_V"
   _kit_plugins "$dir/plugins/installed_plugins.json"; sP="$_KIT_ST"; vP="$_KIT_V"
