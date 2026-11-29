@@ -143,12 +143,14 @@ export function renderInboxEntry(deliveryId: number, storedEnvelope: string): st
 }
 
 /** D-6778 (spec §3.3 step 4): take entries in order while the running byte total fits `budget`, and always at
- *  least one, so one oversized entry still goes out. `remaining` is how many the budget left out. Pure. */
-export function pageInbox<T extends { text: string }>(entries: readonly T[], budget: number): { page: T[]; remaining: number } {
+ *  least one, so one oversized entry still goes out. `remaining` is how many the budget left out. Pure. An entry's size is
+ *  its text's bytes unless `sizeOf` says more: the inbox adds the bytes a quote may take (request ids B, review 4319 F1). */
+export function pageInbox<T extends { text: string }>(entries: readonly T[], budget: number,
+  sizeOf: (e: T) => number = (e) => Buffer.byteLength(e.text, 'utf8')): { page: T[]; remaining: number } {
   const page: T[] = [];
   let used = 0;
   for (const e of entries) {
-    const n = Buffer.byteLength(e.text, 'utf8');
+    const n = sizeOf(e);
     if (page.length > 0 && used + n > budget) break;
     page.push(e);
     used += n;

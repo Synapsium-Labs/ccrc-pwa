@@ -757,6 +757,30 @@ export function overlordGateCases(m: OverlordGateModule): Record<string, SuiteCa
       expect(g(passFacts(door('acknowledge'), { ceiling: { kind: 'unmeasured', why: 'u' } }))).toEqual({ kind: 'pass' });
       expect(g(passFacts(door('link-team'), { ceiling: { kind: 'counted', programme: 99, all: 99 } }))).toEqual({ kind: 'pass' });
     },
+    // W2 act rows A part two: step 7k, the operation key (plan Table 3), right after step 7 and before step 7a.
+    'step 7k: Table 3 at its place, with no-act and an absent fact passing as before': () => {
+      const d = door('acknowledge');
+      const act = { id: 4, kind: 'acknowledge', state: 'done', outcome: null, naturalKey: 'k', targets: [], requestId: null };
+      const k = (read: unknown, door2 = 'acknowledge', hash = 'h') => ({ read, door: door2, callSha256: hash });
+      expect(g(passFacts(d))).toEqual({ kind: 'pass' });
+      expect(g(passFacts(d, { opKey: 'no-act' }))).toEqual({ kind: 'pass' });
+      expect(g(passFacts(d, { opKey: k({ kind: 'none' }) }))).toEqual({ kind: 'pass' });
+      const at = (o: GateOut) => [o.kind, o.word, o.step, o.record];
+      expect(at(g(passFacts(d, { opKey: k({ kind: 'malformed' }) })))).toEqual(['refuse', 'bad-request', '7k', null]);
+      expect(at(g(passFacts(d, { opKey: k({ kind: 'unmeasured', why: 'u' }) })))).toEqual(['refuse', 'unmeasured', '7k', null]);
+      expect(g(passFacts(d, { opKey: k({ kind: 'hit', act, door: 'acknowledge', callSha256: 'h' }) }))).toEqual({ kind: 'replay', act });
+      expect(at(g(passFacts(d, { opKey: k({ kind: 'hit', act, door: 'notes-write', callSha256: 'h' }) })))).toEqual(['refuse', 'op-key-reused', '7k', null]);
+    },
+    'step 7k comes after step 7 and before step 7a, and a replay skips 7a to 10': () => {
+      const d = door('acknowledge');
+      const act = { id: 4, kind: 'acknowledge', state: 'done', outcome: null, naturalKey: 'k', targets: [], requestId: null };
+      const hit = { read: { kind: 'hit', act, door: 'acknowledge', callSha256: 'h' }, door: 'acknowledge', callSha256: 'h' };
+      const stale = g(passFacts(d, { opKey: hit, fence: { presented: { ...PRES, generation: 2 }, facts: readOf(LIVE) } })) as GateOut;
+      expect([stale.word, stale.step]).toEqual(['stale-generation', '7']);
+      const malformedFirst = g(passFacts(d, { opKey: { ...hit, read: { kind: 'malformed' } }, witness: { kind: 'unwitnessed', why: 'none' } })) as GateOut;
+      expect([malformedFirst.word, malformedFirst.step]).toEqual(['bad-request', '7k']);
+      expect(g(passFacts(d, { opKey: hit, witness: { kind: 'unwitnessed', why: 'none' }, card: 'none' }))).toEqual({ kind: 'replay', act });
+    },
   };
 }
 
@@ -854,6 +878,12 @@ export const OVERLORD_GATE_SET: MutantSet<OverlordGateModule> = {
     G('O-24', 'ceiling: !start && cell !== null', 'ceiling: cell !== null'),
     G('O-25', "cell.kind === 'counted' ? cell.group : null", "cell.kind === 'held-by' ? 'relay' : cell.kind === 'counted' ? cell.group : null"),
     G('O-26', "if (!ceiling.pass && ceiling.word === 'act-ceiling') {", "if (!ceiling.pass && ceiling.word === 'unavailable') {"),
+    // W2 act rows A part two: step 7k.
+    G('O-27', "    const key = opKeyVerdict(f.opKey ?? 'no-act');\n    if (key !== null) return", "    const key = opKeyVerdict('no-act');\n    if (key !== null) return"),
+    G('O-28', "if (key !== null) return key.kind === 'replay' ? key : refuse(key.word, '7k', key.detail);", "if (key !== null && key.kind !== 'replay') return refuse(key.word, '7k', key.detail);"),
+    G('O-29', "refuse(key.word, '7k', key.detail)", "refuse(key.word, '7', key.detail)"),
+    G('O-30', "    if (gen.kind === 'refuse') return refuse(gen.word, '7', gen.detail, gen.word === 'stale-generation' ? 'fence-refusal' : null, gen.why);\n    // Step 7k",
+      "    const key0 = opKeyVerdict(f.opKey ?? 'no-act');\n    if (key0 !== null && key0.kind === 'replay') return key0;\n    if (gen.kind === 'refuse') return refuse(gen.word, '7', gen.detail, gen.word === 'stale-generation' ? 'fence-refusal' : null, gen.why);\n    // Step 7k"),
   ],
 };
 

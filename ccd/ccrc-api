@@ -86,6 +86,12 @@ unset CCRC_ACT_KEY CCRC_ACT_GENERATION CCRC_ACT_COUNTER
 unset WITNESS_KEY
 WITNESS_KEY="${CCRC_WITNESS_KEY-}"
 unset CCRC_WITNESS_KEY
+# THE OPERATION KEY LEAVES TOO (Overlord W2, act rows A): the dedupe key the door process mints for one write tool call (and
+# sends again unchanged on its one retry) is copied and unset the same way, and `send_request` puts it on curl's stdin as one
+# header when it holds 32 lowercase hex and the method is not GET.
+unset OP_KEY
+OP_KEY="${CCRC_OP_KEY-}"
+unset CCRC_OP_KEY
 
 # `~/.local/bin` is NOT on the `claude-session@` unit PATH (measured 2026-08-26),
 # so the corpora invoke this by explicit path. That is a caller's problem, not
@@ -832,6 +838,8 @@ ACT_GENERATION_HEADER='x-ccrc-act-generation'
 ACT_COUNTER_HEADER='x-ccrc-act-counter'
 # The witness key's header name (shared/continuity-door.ts, `WITNESS_KEY_HEADER`; held equal by door-tools-argv.test.ts).
 WITNESS_KEY_HEADER='x-ccrc-witness-key'
+# The operation key's header name (shared/continuity-door.ts, `OP_KEY_HEADER`; held equal by door-tools-argv.test.ts).
+OP_KEY_HEADER='x-ccrc-op-key'
 send_request() {   # method, url, body -> REQ_CODE / REQ_RC / $REQ_OUT; 0 = an answer, 3 = no response
   local method="$1" url="$2" body="$3" code
   : > "$REQ_OUT"
@@ -861,6 +869,11 @@ send_request() {   # method, url, body -> REQ_CODE / REQ_RC / $REQ_OUT; 0 = an a
     cfg+=$'\n'"header = \"$ACT_COUNTER_HEADER: $FENCE_COUNTER\""
   fi
   [[ "$WITNESS_KEY" =~ ^[0-9a-f]{64}$ ]] && cfg+=$'\n'"header = \"$WITNESS_KEY_HEADER: $WITNESS_KEY\""   # B1: any other value adds none
+  # W2 act rows A: the operation key, on any request that is not a GET; any other value adds none. A few reads are POSTs (the
+  # history read, so its search words ride the body), and one would carry a key the variable held. That is harmless: the door
+  # process mints a key for its write rows only and drops the variable from every other child, and an unfenced read door never
+  # reads the header.
+  [[ "$method" != GET && "$OP_KEY" =~ ^[0-9a-f]{32}$ ]] && cfg+=$'\n'"header = \"$OP_KEY_HEADER: $OP_KEY\""
   if [[ -n "$body" ]]; then
     esc=${body//\\/\\\\}; esc=${esc//\"/\\\"}; esc=${esc//$'\n'/\\n}; esc=${esc//$'\r'/\\r}
     args+=(-H 'content-type: application/json')
@@ -934,6 +947,19 @@ inbox_ack() {   # delivery id
 # NOTHING IS ACKED WHOSE WRITE FAILED: a failed write (`>&-`, a full disk) stops the loop, that entry and every later
 # one stay unacked, and the failure is named on stderr. A failed ack is that entry's line and the loop goes on. Exit 0
 # when the read answered, whatever happened to the acks; 3 when the read got no response.
+# The quote's words (request ids B): one line per cited message, by the server's line words; a word this client does not know is
+# said to be unknown, never shown as the operator's. A quoted text's later lines are indented under its line (review 4319 A4):
+# every break a terminal or a reader honours (CR LF as one, LF, a lone CR, VT, FF, U+0085, U+2028, U+2029) becomes this
+# client's own newline plus four spaces (review 4343 F2), so no later line starts at column 0 and no break reaches the screen
+# raw, and four spaces keep a backtick line from opening a fence.
+INBOX_QUOTE_JQ='def qline: if has("text") then "  message \(.messageId), attested (\((.at / 1000) | floor | todate)): \(.text | gsub("\r\n|[\n\r\u000b\u000c\u0085\\x{2028}\\x{2029}]"; "\n    "))"
+  elif .withdrawn == true then "  message \(.messageId): withdrawn by the operator"
+  elif .noLongerOnRecord == true then "  message \(.messageId): message no longer on record"
+  elif .withheld == true then "  message \(.messageId): withheld: names a private name"
+  elif .unmeasured == true then "  message \(.messageId): the private store could not be read"
+  else "  message \(.messageId): a line this client does not know" end;
+def quote: if (has("lines") | not) then "quote of request \(.requestId): its citations could not be read"
+  else "quote of request \(.requestId), the words of the operator read now:" + ([.lines[] | "\n" + qline] | join("")) end; '
 cmd_inbox() {   # url of the read
   local show_only=0 shape remaining abandoned n i id printed=0 nacked=0 acked=''
   [[ /dev/stdout -ef /dev/null || -p /dev/stdout ]] && show_only=1
@@ -960,7 +986,9 @@ cmd_inbox() {   # url of the read
     remaining="${BASH_REMATCH[1]}"; abandoned="${BASH_REMATCH[2]}"; n="${BASH_REMATCH[3]}"
     # Read whole before the first ack: each ack's answer is written over this same temp file.
     mapfile -t ids < <(jq -r '.deliveries[].deliveryId' "$REQ_OUT" 2>/dev/null)
-    mapfile -d '' texts < <(jq -j '.deliveries[] | .text, "\u0000"' "$REQ_OUT" 2>/dev/null)
+    # A mail from the Overlord's role carries its quote beside the text (request ids B, RI13): printed after the entry, one line
+    # per cited message, its NULs dropped; an entry with no quote prints exactly its text, as before.
+    mapfile -d '' texts < <(jq -j "$INBOX_QUOTE_JQ"'.deliveries[] | .text, (if (.attested | type) == "object" then "\n" + (.attested | quote | gsub("\u0000"; "")) else "" end), "\u0000"' "$REQ_OUT" 2>/dev/null)
   fi
   if [[ "$shape" == 'bad' || "${#ids[@]}" != "${n:-x}" || "${#texts[@]}" != "${n:-x}" ]]; then
     TOKEN=""
@@ -1526,6 +1554,12 @@ main() {
   fi
   # `mail inbox` reads with the pair its argument check derived (D-6780), the `approvals show` shape.
   [[ "$key" != 'mail.inbox' ]] || query="fromId=$DERIVED_ID&fromUuid=$DERIVED_UUID"
+  # `mail fetch` sends the pane's pair when this pane has one (request ids B, RI12: the Overlord's mail is served to its
+  # recipient's pane), tried first in a subshell so a call from outside a session's pane reads as it always did.
+  if [[ "$key" == 'mail.fetch' ]] && ( derive_identity ) >/dev/null 2>&1; then
+    derive_identity
+    query="fromId=$DERIVED_ID&fromUuid=$DERIVED_UUID"
+  fi
 
   # Every Linear row (D-7669, #1444) carries the pane's identity, GETs and POSTs alike, and it rides the QUERY, after
   # the declared keys, the way `approvals show` builds `fromId`/`fromUuid`. THIS BLOCK NEVER READS OR EDITS THE BODY:
