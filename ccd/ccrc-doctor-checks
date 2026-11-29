@@ -1578,7 +1578,7 @@ _check_auth() {
       return 2 ;;
     *)
       _dr_fail auth "$BPF_SRC sets CCRC_AUTH_SECRET_PATH to a RELATIVE path ($secret), so nothing on this box can say which file the gate's secret is: the server resolves it against the working directory systemd gives ccrc.service, and every tool that reads it resolves it against its own" \
-        "make it absolute in $BPF_SRC, or remove the line and let the box use $BOX_AUTH_FILE — then re-run doctor"
+        "make it absolute in $BPF_SRC, or remove the line and $(if [ "$BPF_SRC" = "$CCRC_EXPOSURE_FILE" ]; then _box_auth_path_else; else printf '%s' "let the box use $BOX_AUTH_FILE"; fi) — then re-run doctor"
       return 1 ;;
   esac
   # `= on` and nothing else, because `config.ts:331` is `env.CCRC_AUTH === 'on'`

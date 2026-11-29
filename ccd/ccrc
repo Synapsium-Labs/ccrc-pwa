@@ -4004,6 +4004,13 @@ _box_path_for() {   # $1 = env key, $2 = the default when it is unset or empty
   esac
 }
 
+# What decides the passphrase path once the exposure file's line naming it is removed (wave 204 fix round 1, M4):
+# ccrc.env's line if it has one, else the default. Words for a remedy, asked inside `$(…)`, so the reader's out-params
+# it moves stay there.
+_box_auth_path_else() {
+  CCRC_EXPOSURE_FILE="" _box_unit_env CCRC_AUTH_SECRET_PATH || { printf '%s' "what $BOX_ENV_FILE gives is not decided here"; return 0; }
+  if [ -n "$BUE_VAL" ]; then printf '%s' "$BOX_ENV_FILE's line decides ($BUE_VAL)"; else printf '%s' "the box uses $BOX_AUTH_FILE"; fi
+}
 _box_auth_path()     { _box_path_for CCRC_AUTH_SECRET_PATH "$BOX_AUTH_FILE"; }
 _box_sessions_path() { _box_path_for CCRC_SESSIONS_PATH "$BOX_SESSIONS_FILE"; }
 
@@ -6221,14 +6228,15 @@ cmd_passwd() {
     || _ccrc_die "the hasher cannot load the server's own secret reader — read the line above. The passphrase file is only meaningful on the box that runs the server. Nothing was written."
 
   # Read as ccrc.service receives it (wave 204): outside `$(…)`, so the file that decided reaches the words.
-  local target apath_rc=0
+  local target apath_rc=0 rmw
   _box_auth_path >/dev/null || apath_rc=$?
-  target="$BPF_PATH"
+  target="$BPF_PATH" rmw="the box uses $BOX_AUTH_FILE"
+  [ "$apath_rc" -ne 3 ] || [ "$BPF_SRC" != "$CCRC_EXPOSURE_FILE" ] || rmw="$(_box_auth_path_else)"
   case "$apath_rc" in
     0) ;;
     2) printf '%s\n' "$PROG: note: $BPF_SRC redirects this box's secret with CCRC_AUTH_SECRET_PATH, so the passphrase goes to $target" >&2 ;;
     4) _ccrc_die "$BPF_WHY, so which file the server reads its passphrase from was not measured${BPF_FIX:+ — $BPF_FIX}. Nothing was written." ;;
-    *) _ccrc_die "$BPF_SRC sets CCRC_AUTH_SECRET_PATH to a RELATIVE path ($target), and nothing can say which file that is: the server resolves it against the working directory systemd gives ccrc.service, and this command would resolve it against yours. Make it absolute (or remove it, and the box uses $BOX_AUTH_FILE), then re-run. Nothing was written." ;;
+    *) _ccrc_die "$BPF_SRC sets CCRC_AUTH_SECRET_PATH to a RELATIVE path ($target), and nothing can say which file that is: the server resolves it against the working directory systemd gives ccrc.service, and this command would resolve it against yours. Make it absolute (or remove it, and $rmw), then re-run. Nothing was written." ;;
   esac
 
   # 12, and the number is a floor rather than a policy. Online guessing is
@@ -19314,7 +19322,9 @@ _inst_atomic() {   # <src> <dest> <mode>
   tmp="$dest.tmp.$$"
   if ! { cp -- "$src" "$tmp" && chmod "$mode" "$tmp" && mv -f -- "$tmp" "$dest"; }; then
     rm -f -- "$tmp"
-    _ccrc_die "could not install $dest — nothing at that path was replaced"
+    local said="nothing at that path was replaced"
+    [ "$dest" != "${INST_LINK_GONE:-}" ] || said="$INST_LINK_SAID"
+    _ccrc_die "could not install $dest — $said"
   fi
   rm -f -- "$dest.tmp."*
 }
@@ -19323,10 +19333,19 @@ _inst_atomic() {   # <src> <dest> <mode>
 # `_inst_atomic` follows a link at its destination: through one to an equal file it compares, chmods the target and keeps
 # the link; into a linked directory it renames; on a linked fifo it blocks; and over a directory it puts its file inside
 # and reports success. Every other destination keeps that (a linked API client in ~/.local/bin keeps its link, D-5313).
-# The two call sites that land the unit `ccrc auth` proves run this first: a link at the path is removed, the link
-# itself and never what it names, so the shipped file lands there; anything else there but a regular file refuses.
+# The two call sites that land the role's own unit (Linux) or job (Mac) run this first: the console's, which `ccrc auth`
+# proves, and on a fleet box the agent's. A link at the path is removed, the link itself and never what it names, so the
+# shipped file lands there; anything else there but a regular file refuses. Check and landing are two steps (a residual:
+# a link made between them, by the same user, is followed as on main). A landing that then fails says the link is gone.
+# The path and the words go in two variables the dies read inline, so `_inst_atomic` stays whole on its own (doctor's
+# `--fix` loads it by name, and tests cut it out of this file).
+INST_LINK_GONE="" INST_LINK_SAID=""
 _inst_own_file() {   # <dest>
-  if [ -L "$1" ]; then rm -f -- "$1" || _ccrc_die "could not take the link at $1 away, so the shipped file was not installed there"; return 0; fi
+  if [ -L "$1" ]; then
+    rm -f -- "$1" || _ccrc_die "could not take the link at $1 away, so the shipped file was not installed there"
+    INST_LINK_GONE="$1" INST_LINK_SAID="the link that stood at $1 was taken away before this, so nothing is at that path now; re-run the install"
+    return 0
+  fi
   [ ! -e "$1" ] || [ -f "$1" ] \
     || _ccrc_die "$1 is not a regular file (ls -ld $1), and ccrc installs a file of its own there: take it away, then re-run. Nothing at that path was replaced."
 }
@@ -20383,7 +20402,7 @@ _inst_units_darwin() {
   # system and reads the file this run just wrote.
   if command -v plutil >/dev/null 2>&1; then
     plutil -lint "$gen" >/dev/null 2>&1 \
-      || { rm -f -- "$gen"; _ccrc_die "the generated $label job is not a valid plist — refusing to install it. This is a bug in ccrc, not in this box; nothing was placed."; }
+      || { rm -f -- "$gen"; _ccrc_die "the generated $label job is not a valid plist — refusing to install it. This is a bug in ccrc, not in this box; $([ "$dir/$label.plist" = "${INST_LINK_GONE:-}" ] && printf '%s' "$INST_LINK_SAID" || printf 'nothing was placed')."; }
   fi
   _inst_atomic "$gen" "$dir/$label.plist" 644
   rm -f -- "$gen"

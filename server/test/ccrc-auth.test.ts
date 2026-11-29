@@ -1353,6 +1353,68 @@ describe('ccrc auth: the install takes a link at the unit\'s path away, and refu
     expect(lstatSync(dest(h)).isFile()).toBe(false);
     if (name === 'a directory') expect(readdirSync(dest(h))).toEqual(['inside']);
   });
+
+  // Fix round 1 (review 4377 M1): a landing that fails after the guard took a link away says so, and that the install
+  // is to be re-run; it never says nothing was replaced. Every other path keeps main's words (the control).
+  it.skipIf(process.getuid?.() === 0)('a landing that fails after the link was taken away says the link is gone, never that nothing was replaced', () => {
+    const h = home('ccrc-auth-own-file-failed-');
+    const outside = mkTmp('ccrc-auth-own-file-failed-elsewhere-');
+    writeFileSync(join(outside, 'kept.service'), 'theirs\n');
+    symlinkSync(join(outside, 'kept.service'), dest(h));
+    chmodSync(join(h, 'ccrc', 'deploy', UNIT), 0o000);
+    try {
+      const { out } = install(h);
+      expect(out).toContain(`could not install ${dest(h)} — the link that stood at ${dest(h)} was taken away before this, so nothing is at that path now; re-run the install`);
+      expect(out).not.toContain('nothing at that path was replaced');
+      expect(lstatSync(dest(h), { throwIfNoEntry: false })).toBeUndefined();
+      expect(readFileSync(join(outside, 'kept.service'), 'utf8')).toBe('theirs\n');
+      // The control: no link was there, so main's words stand.
+      const h2 = home('ccrc-auth-own-file-failed-nolink-');
+      chmodSync(join(h2, 'ccrc', 'deploy', UNIT), 0o000);
+      try {
+        expect(install(h2).out).toContain(`could not install ${dest(h2)} — nothing at that path was replaced`);
+      } finally { chmodSync(join(h2, 'ccrc', 'deploy', UNIT), 0o644); }
+    } finally { chmodSync(join(h, 'ccrc', 'deploy', UNIT), 0o644); }
+  });
+
+  /** The Mac arm of the install's unit step, as a simulated darwin in a fixture home (the job writer runs under bash). */
+  const installMac = (h: string, role: 'server' | 'fleet', bin?: string): string => {
+    const script = [`. "$1"`, 'CCD_OS=darwin; INST_ROLE="$2"; BOX_UNIT_DIR="$HOME/Library/LaunchAgents"', '_inst_units_darwin; echo "units=$?"'].join('\n');
+    const r = spawnSyncGroup(BASH, ['-c', script, 'install', CCRC_SRC, role],
+      { env: { HOME: h, PATH: `${bin ? `${bin}:` : ''}/usr/bin:/bin` }, encoding: 'utf8', timeout: 20_000 });
+    return `${r.stdout}${r.stderr}rc=${r.status ?? -1}`;
+  };
+  const macJob = (h: string, label: string): string => join(h, 'Library', 'LaunchAgents', `${label}.plist`);
+  const macLink = (h: string, label: string): string => {
+    mkdirSync(join(h, 'Library', 'LaunchAgents'), { recursive: true });
+    const t = join(mkTmp('ccrc-auth-own-file-mac-elsewhere-'), 'kept.plist');
+    writeFileSync(t, 'theirs\n');
+    symlinkSync(t, macJob(h, label));
+    return t;
+  };
+
+  it('on a Mac, a job that fails its plist check after the link was taken away says the link is gone (simulated darwin)', () => {
+    const h = mkTmp('ccrc-auth-own-file-mac-failed-');
+    const t = macLink(h, 'app.ccrc.ccrc');
+    const bin = join(h, 'bin'); mkdirSync(bin);
+    writeFileSync(join(bin, 'plutil'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const out = installMac(h, 'server', bin);
+    expect(out).toContain(`the generated app.ccrc.ccrc job is not a valid plist — refusing to install it. This is a bug in ccrc, not in this box; the link that stood at ${macJob(h, 'app.ccrc.ccrc')} was taken away before this, so nothing is at that path now; re-run the install.`);
+    expect(out).not.toContain('nothing was placed');
+    expect(lstatSync(macJob(h, 'app.ccrc.ccrc'), { throwIfNoEntry: false })).toBeUndefined();
+    expect(readFileSync(t, 'utf8')).toBe('theirs\n');
+  });
+
+  // Fix round 1 (review 4377 A2): the guard also covers the fleet role's own job, the agent's, on the same call site.
+  it('on a fleet box, takes a link at the agent\'s job away too and lands the job as a file (simulated darwin)', () => {
+    const h = mkTmp('ccrc-auth-own-file-fleet-');
+    const t = macLink(h, 'app.ccrc.ccrc-agent');
+    const out = installMac(h, 'fleet');
+    expect(out).toContain('units=0');
+    expect(lstatSync(macJob(h, 'app.ccrc.ccrc-agent')).isFile()).toBe(true);
+    expect(readFileSync(macJob(h, 'app.ccrc.ccrc-agent'), 'utf8')).toContain('<string>app.ccrc.ccrc-agent</string>');
+    expect(readFileSync(t, 'utf8')).toBe('theirs\n');
+  });
 });
 
 // ── review 3971 R1(d), the coordinator's ruling B: not on a Mac yet ──────────────────────────────────────────────
@@ -1405,6 +1467,17 @@ describe('ccrc auth: the helper that offers the verb, function by function (wave
     const r = asFunction(os, ['d="$HOME/units"; mkdir -p "$d"', `f="$d/$(_box_unit_file ccrc.service)"; ${make}`,
       'BOX_TREE_DIR="$HOME/ccrc"; _auth_unit_cmp "$d" ""; echo "rc=$?" >&2', 'chmod 644 "$f" 2>/dev/null; true'].join('\n'));
     expect(r.err).toMatch(new RegExp(`(^|\\n)rc=${want}\\n?$`));
+  });
+
+  // Wave 204 fix round 1 (review 4377 A4): the Linux compare's two arms where the compare itself could not run answer
+  // rc 2, not measured, as on main, and each names a way on.
+  it.each([
+    ['no cmp on PATH', (d: string): string => pathWithout(d, 'cmp'), undefined],
+    ['cmp exiting 2', undefined, (d: string): void => { writeFileSync(join(d, 'bin', 'cmp'), '#!/bin/sh\nexit 2\n', { mode: 0o755 }); }],
+  ] as const)('the compare, on linux, answers rc 2 with %s', (_name, path, plant) => {
+    const r = asFunction('linux', ['BOX_TREE_DIR="$HOME/ccrc"; _auth_unit_cmp "$HOME/.config/systemd/user" ""',
+      'echo "rc=$? fix=$AUO_FIX" >&2'].join('\n'), { ...(path ? { path } : {}), ...(plant ? { plant } : {}) });
+    expect(r.err).toMatch(/(^|\n)rc=2 fix=\S/);
   });
 
   // Doctor's `auth` line and install's gate line ask only this helper, so it decides for both surfaces.

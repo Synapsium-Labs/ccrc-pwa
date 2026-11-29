@@ -614,6 +614,67 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
     expect(r.code).toBe(0);
   });
 
+  // Wave 204 fix round 1, A1: three shapes main's plain reader of ccrc.env refused as RELATIVE, which systemd's
+  // EnvironmentFile= accepts and which the one reader now takes as systemd does. Linux only: a Mac's launchd job sources
+  // the file with bash, where `KEY= /abs` is a command.
+  itLinux.each([
+    ['a blank after the `=`: systemd strips the value\'s leading whitespace', (abs: string) => `CCRC_AUTH_SECRET_PATH= ${abs}\n`, true],
+    ['blanks only after the `=`: an empty value, so the DEFAULT path, not a relative one', () => 'CCRC_AUTH_SECRET_PATH=   \n', false],
+    ['one whole single-quote pair, then two trailing blanks', (abs: string) => `CCRC_AUTH_SECRET_PATH='${abs}'  \n`, true],
+  ] as const)('wave 204 fix round 1, A1: a shape systemd accepts that the old plain reader called relative — %s', (_name, line, redirected) => {
+    const home = healthy('ccrc-doctor-auth-systemd-shape-');
+    const dir = join(home, 'secrets');
+    const elsewhere = join(dir, 'gate.scrypt');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(elsewhere, fixtureSecretLine(), { mode: 0o600 });
+    if (redirected) writeAuthSecret(home, 'not a secret line at all\n');   // a doctor still reading the default would FAIL
+    writeCcrcEnv(home, `${readFileSync(join(home, '.ccrc', 'ccrc.env'), 'utf8')}${line(elsewhere)}`);
+    const r = runDoctor(home);
+    expect(authLine(r.stdout)).toMatch(/^PASS auth: /);
+    expect(r.stdout).not.toContain('RELATIVE');
+    if (redirected) {
+      expect(authLine(r.stdout)).toContain(elsewhere);
+      expect(authLine(r.stdout)).toContain('CCRC_AUTH_SECRET_PATH');
+      expect(readdirSync(dir).filter((n) => /\s$/.test(n))).toEqual([]);
+    } else {
+      expect(authLine(r.stdout)).toContain(join(home, '.ccrc', 'auth.scrypt'));
+      expect(authLine(r.stdout)).not.toContain('CCRC_AUTH_SECRET_PATH');
+    }
+    expect(r.code).toBe(0);
+  });
+
+  // Wave 204 fix round 1, M4: the FAIL's remedy names what decides once the offending line is removed. With the relative
+  // value in ccrc.env alone the words are the old ones, byte for byte; with it in the exposure file (which wins) and an
+  // absolute one in ccrc.env, removing the exposure file's line leaves ccrc.env's line deciding, and the words say so.
+  // Main's words were static (`let the box use <default>`), false in the second box.
+  it('wave 204 fix round 1, M4 control: a RELATIVE value in ccrc.env alone — the remedy still says to let the box use the default', () => {
+    const home = healthy('ccrc-doctor-auth-rel-env-remedy-');
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    writeCcrcEnv(home, `${readFileSync(envFile, 'utf8')}CCRC_AUTH_SECRET_PATH=rel/auth.scrypt\n`);
+    const r = runDoctor(home);
+    expect(authLine(r.stdout)).toMatch(/^FAIL auth: .*RELATIVE path \(rel\/auth\.scrypt\)/);
+    expect(authLine(r.stdout)).toContain(`${envFile} sets CCRC_AUTH_SECRET_PATH`);
+    expect(remedyFor(r.stdout, 'auth')).toContain(`make it absolute in ${envFile}, or remove the line and let the box use ${join(home, '.ccrc', 'auth.scrypt')} — then re-run doctor`);
+    expect(r.code).toBe(1);
+  });
+
+  it('wave 204 fix round 1, M4: a RELATIVE value in the exposure file over an absolute one in ccrc.env — FAIL naming the exposure file, and the remedy says ccrc.env\'s line then decides', () => {
+    const home = healthy('ccrc-doctor-auth-rel-exposure-remedy-');
+    const elsewhere = join(home, 'secrets', 'gate.scrypt');
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    const exp = join(home, '.ccrc', 'exposure.env');
+    writeCcrcEnv(home, `${readFileSync(envFile, 'utf8')}CCRC_AUTH_SECRET_PATH=${elsewhere}\n`);
+    writeFileSync(exp, `${readFileSync(exp, 'utf8')}CCRC_AUTH_SECRET_PATH=rel/auth.scrypt\n`, { mode: 0o600 });
+    chmodSync(exp, 0o600);
+    const r = runDoctor(home);
+    expect(authLine(r.stdout)).toMatch(/^FAIL auth: .*RELATIVE path \(rel\/auth\.scrypt\)/);
+    expect(authLine(r.stdout)).toContain(`${exp} sets CCRC_AUTH_SECRET_PATH`);
+    const remedy = remedyFor(r.stdout, 'auth');
+    expect(remedy).toContain(`make it absolute in ${exp}, or remove the line and ${envFile}'s line decides (${elsewhere}) — then re-run doctor`);
+    expect(remedy).not.toContain('let the box use');
+    expect(r.code).toBe(1);
+  });
+
   it('wave 204: CCRC_AUTH_SECRET_PATH set only in the exposure file (readable, 0600), absolute — followed, and the line names the exposure file', () => {
     const home = healthy('ccrc-doctor-auth-exp-only-path-');
     const dir = join(home, 'secrets');

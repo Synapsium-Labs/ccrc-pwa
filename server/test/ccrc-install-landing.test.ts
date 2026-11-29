@@ -898,6 +898,35 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     expect(readdirSync(dir).filter((n) => /\s$/.test(n))).toEqual([]);
   });
 
+  // Wave 204 fix round 1, A1: three shapes main's plain reader of ccrc.env refused as RELATIVE, which systemd's
+  // EnvironmentFile= accepts and which the one reader now takes as systemd does. Linux only: a Mac's launchd job sources
+  // the file with bash, where `KEY= /abs` is a command.
+  itLinux.each([
+    ['a blank after the `=`: systemd strips the value\'s leading whitespace', (abs: string) => `CCRC_AUTH_SECRET_PATH= ${abs}\n`, true],
+    ['blanks only after the `=`: an empty value, so the DEFAULT path, not a relative one', () => 'CCRC_AUTH_SECRET_PATH=   \n', false],
+    ['one whole single-quote pair, then two trailing blanks', (abs: string) => `CCRC_AUTH_SECRET_PATH='${abs}'  \n`, true],
+  ] as const)('wave 204 fix round 1, A1: a shape systemd accepts that the old plain reader called relative — %s: the gate line names the path', (_name, line, redirected) => {
+    const home = freshBox('ccrc-install-gate-systemd-shape-');
+    const dir = join(home, 'secrets');
+    const elsewhere = join(dir, 'gate.scrypt');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(elsewhere, 'fixture-not-a-real-secret\n');
+    if (!redirected) preexisting(home, 'auth.scrypt', 'fixture-not-a-real-secret\n');
+    preexisting(home, 'ccrc.env', line(elsewhere));
+    const r = runInstall(home);
+    const gl = gateLine(r.stdout);
+    expect(gl, r.stdout).not.toContain('RELATIVE');
+    expect(gl).not.toContain('NO PWA passphrase');
+    if (redirected) {
+      expect(gl).toContain(`a PWA passphrase file is at ${elsewhere}`);
+      expect(gl).not.toContain(join(home, '.ccrc', 'auth.scrypt'));
+      expect(readdirSync(dir).filter((n) => /\s$/.test(n))).toEqual([]);
+    } else {
+      expect(gl).toContain(`a PWA passphrase file is at ${join(home, '.ccrc', 'auth.scrypt')}`);
+      expect(gl).not.toContain(elsewhere);
+    }
+  });
+
   it('wave 204: CCRC_AUTH_SECRET_PATH set only in the exposure file (readable, 0600), absolute — the gate line names that path', () => {
     const home = freshBox('ccrc-install-gate-exp-only-path-');
     const dir = join(home, 'secrets');
