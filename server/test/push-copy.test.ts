@@ -1810,6 +1810,17 @@ describe('the stall watch on the phone — pushNewMail\'s stall classes', () => 
     expect(sent.filter((p) => p.tag?.startsWith('mail-')).map((p) => p.body)).toEqual(['timer: 1 due (7)']);
   });
 
+  it('a relay from the role overlord is recorded, never pushed, as the role timer\'s is; the same mail from a session is pushed (Overlord W2, request ids B)', async () => {
+    const { sent, log, w, mail } = await stallRig();
+    mail('overlord', 'cc-a', 'cc-a', 'relay: a note');
+    await w.tick();
+    expect(sent.filter((p) => p.tag?.startsWith('mail-'))).toEqual([]);
+    expect(log.seq).toBeGreaterThanOrEqual(1);
+    mail('cc-b', 'cc-a', 'cc-a', 'relay: a note');
+    await w.tick();
+    expect(sent.filter((p) => p.tag?.startsWith('mail-')).map((p) => p.body)).toEqual(['relay: a note']);
+  });
+
   it('a BOUND reply (the run\'s worker, after the first check on that run) is recorded, never pushed', async () => {
     const { sent, log, w, mail, check } = await stallRig();
     check();
