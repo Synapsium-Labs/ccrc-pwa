@@ -418,6 +418,16 @@ describe('GET /api/kit/drift', () => {
     expect((await json(r, 'GET', '/api/kit/drift')).body['rows'].map((x: { why: string }) => x.why)).toEqual(['home-unread', 'account-not-in-census']);
   });
 
+  it('a session whose registry could not read its wrapper reads account-unmeasured with a null account, never account-not-in-census', async () => {
+    const r = await rig({ seeded: true });
+    const blind = { ...session('acct-a-project-a', '', 'project-a'), unmeasured: ['wrapper'] } as unknown as FleetSession;
+    r.fleet.sessions = [blind, session('acct-a-project-b', 'acct-a', 'project-a')];
+    r.roles.value = roles({ 'acct-a-project-a': 'worker', 'acct-a-project-b': 'worker' });
+    const rows = (await json(r, 'GET', '/api/kit/drift')).body['rows'];
+    expect(rows[0]).toMatchObject({ state: 'unmeasured', why: 'account-unmeasured', account: null });
+    expect(rows[1]).toMatchObject({ account: 'acct-a', why: null });
+  });
+
   it('a kit the decider refuses (a layer naming a package the store lost) is a row that says why, never an empty kit', async () => {
     const r = await rig({ seeded: true });
     r.db.prepare("INSERT INTO kit_layers (scope, key, packages, updatedAt, updatedBy) VALUES ('project', 'project-a', '[\"pkg-gone@market-a\"]', 1, 'x')").run();

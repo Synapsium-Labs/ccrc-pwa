@@ -125,7 +125,9 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const seeded = seededOf(view);
     const layerOf = (scope: KitLayerScope, key: string): KitLayer | null => view.layers.find((l) => l.scope === scope && l.key === key) ?? null;
     const rows = fleet.filter((s) => rowStanding(s) !== 'gone').map((s) => {
-      const session: DriftSession = { sessionId: s.id, account: s.wrapper, project: s.project, role: lane?.roles.get(s.id) ?? 'unmeasured' };
+      // A wrapper the registry could not read is `''` on the wire: it is the session's own unmeasured word, never an account.
+      const account = s.unmeasured.includes('wrapper') ? null : s.wrapper;
+      const session: DriftSession = { sessionId: s.id, account, project: s.project, role: lane?.roles.get(s.id) ?? 'unmeasured' };
       return driftOf(session, census, (role) => decideKit({
         role, profile: FLEET_ROLES[role].launchProfile, roleLayer: layerOf('role', role), projectLayer: layerOf('project', s.project),
         flowPackages: [], store: view,

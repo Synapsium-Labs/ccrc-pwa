@@ -21,7 +21,7 @@ const entry = (name: string): KitEntry => ({ name, version: '1.0.0', builtin: fa
 const ccrcEntry: KitEntry = { name: KIT_CCRC_PACKAGE, version: 'builtin', builtin: true };
 const kitOf = (...names: string[]): KitDecision =>
   ({ kind: 'kit', kit: { entries: [ccrcEntry, ...names.map(entry)], digest: 'd' } });
-const session = (role: DriftSession['role'] = 'worker', account = 'acct-a'): DriftSession =>
+const session = (role: DriftSession['role'] = 'worker', account: string | null = 'acct-a'): DriftSession =>
   ({ sessionId: 'sess-1', account, project: 'project-a', role });
 const enabled = (...keys: string[]): Record<string, boolean> => Object.fromEntries(keys.map((k) => [k, true]));
 
@@ -157,6 +157,19 @@ describe('driftOf: unmeasured', () => {
 
   it('role-unmeasured comes before account-not-in-census', () => {
     expect(driftOf(session('unmeasured', 'acct-x'), censusOf(), () => kitOf(), true).why).toBe('role-unmeasured');
+  });
+
+  it('account-unmeasured: a session whose registry could not read its wrapper is its own word, never an account the census lacks', () => {
+    const row = driftOf(session(userRole, null), censusOf(rich), () => kitOf(), true);
+    expect(row).toMatchObject({ ...unmeasuredShape, why: 'account-unmeasured', account: null, role: userRole });
+  });
+
+  it('account-unmeasured comes after role-unmeasured and before account-not-in-census and kit-refused', () => {
+    expect(driftOf(session('unmeasured', null), censusOf(rich), () => kitOf(), true).why).toBe('role-unmeasured');
+    const refused: KitDecision = { kind: 'refused', refusal: 'unknown-package', packages: ['pkg-q@market-a'] };
+    expect(driftOf(session(userRole, null), censusOf(), () => refused, true).why).toBe('account-unmeasured');
+    // an empty-string account is a (wrong) account: it reads as one the census lacks, which is the fold the null removes
+    expect(driftOf(session(userRole, ''), censusOf(rich), () => kitOf(), true).why).toBe('account-not-in-census');
   });
 
   it('account-not-in-census: an account the census did not list', () => {

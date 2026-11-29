@@ -133,11 +133,12 @@ export interface CensusLine {
 // ─── The drift wire (Task A5 decides it; Task A8 serves it) ────────────────────────────────────────────────────────
 
 export type DriftUnmeasured =
-  | 'role-unmeasured' | 'home-unread' | 'account-not-in-census' | 'not-seeded' | `kit-refused:${KitRefusal}`;
+  | 'role-unmeasured' | 'account-unmeasured' | 'home-unread' | 'account-not-in-census' | 'not-seeded' | `kit-refused:${KitRefusal}`;
 
 export interface DriftRow {
   sessionId: string;
-  account: string;
+  /** null when the registry could not read the session's wrapper (`why: 'account-unmeasured'`): never `''`, never a guessed account. */
+  account: string | null;
   project: string;
   role: string;
   state: 'same' | 'differs' | 'unmeasured';

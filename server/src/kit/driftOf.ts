@@ -20,7 +20,8 @@ export const OWN_HOOK_FINGERPRINT: string = createHash('sha256').update(LAUNCH_H
 
 export interface DriftSession {
   sessionId: string;
-  account: string;
+  /** null when the registry could not read the session's wrapper: its own answer (`account-unmeasured`), never `''`. */
+  account: string | null;
   project: string;
   role: FleetRole | 'unmeasured';
 }
@@ -43,6 +44,7 @@ export function driftOf(
 
   if (!seeded) return unmeasured('not-seeded');
   if (s.role === 'unmeasured') return unmeasured('role-unmeasured');
+  if (s.account === null) return unmeasured('account-unmeasured');
   const home = census.get(s.account);
   if (home === undefined) return unmeasured('account-not-in-census');
   // A home the launch never reads cannot make a row unreadable: with the user source off the Overlord loads nothing from it.
