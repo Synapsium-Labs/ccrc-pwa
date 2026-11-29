@@ -40,6 +40,7 @@ import { seedRoster } from './helpers.js';
 import { fakeTime, FAKE_T0 } from './fakeTime.js';
 import { sourceFiles } from './consolidationCensus.js';
 import { codeOnly } from './sourceScan.js';
+import { itLinuxOnly } from './platformFixtures.js';
 
 removeTmpFixturesEachTest();
 
@@ -90,7 +91,7 @@ describe('Task 3 Step 1: which verb pages one conversation (the characterization
   // first page is refused. `expand --around <entry>` does page one transcript, and its items carry `uuid`, `role`, `type`,
   // `ts_ms` and `text`, and NO conversation id: when paging joins (the history door's cursor), the ledger scope names the
   // `around` (step 7's second arm).
-  it('a conversation id names no entry and no node; --around pages one transcript, and its items carry no conversation id', () => {
+  itLinuxOnly('history-store')('a conversation id names no entry and no node; --around pages one transcript, and its items carry no conversation id', () => {
     const box = makeHistoryBox('ccrc-chat-earlier-measure-');
     seedFamily(box, { id: ID_A, project: 'project-a', uuid: TA, generation: GA, rows: turns(TA, 3) });
     expect(runSweep(box).code).toBe(0);

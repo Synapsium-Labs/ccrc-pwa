@@ -39,6 +39,9 @@ export const QUIZ_LANE_PERIOD_MS = 86_400_000;
 /** The forecast lane's look (Overlord W2 forecasts A): once a minute, so a seal lands within a minute of its boundary, and
  *  forecasts B's spend arm reads a closed run's session before its workspace is reclaimed. */
 export const FORECAST_LANE_PERIOD_MS = 60_000;
+/** The done-test lane's look (Overlord W2 done tests B, DT12): once a minute, so news (a run's close stamps none) is seen
+ *  within a minute, and a blocked request or an open parent a failed read held is measured again within one. */
+export const DONE_TEST_LANE_PERIOD_MS = 60_000;
 /** The invariant monitor's cadence (Overlord spec §10.4; `invariants` row): a minute, and the table invariants' own sweep, ten
  *  minutes, for the rows whose tables stamp no line. Starting values. */
 export const INVARIANT_SWEEP_MS = 60_000;
@@ -224,7 +227,7 @@ export type LaneName =
   | 'claimRenew' | 'claimLapse' | 'stalls' | 'blockWakes' | 'admissionWake' | 'idleNudge' | 'mail' | 'mailHold' | 'inboxWake' | 'asks' | 'approvalPrune' | 'digestBeat' | 'pushOutbox'
   | 'childReclaim' | 'collect' | 'archivedExpiry' | 'deadCoordinator' | 'orphanTrees' | 'delegation'
   | 'sleepRunDone' | 'sleepIdleHours' | 'rollIdle' | 'diskAlarm' | 'diskLaneStall' | 'tmpCensus' | 'staleArchive' | 'runStuck' | 'runUntold' | 'runClose' | 'cases' | 'overlaps' | 'generations'
-  | 'launchProfile' | 'advisorCount' | 'timers' | 'sequenceRetention' | 'quiz' | 'responses' | 'linearPlanSync' | 'linearDrift' | 'linearMigration' | 'forecasts' | 'labelQueue' | 'decisionAnchors' | 'skillInstall' | 'skillRollout' | 'limitSamples' | 'authorityWitness' | 'invariants' | 'overlordReadiness';
+  | 'launchProfile' | 'advisorCount' | 'timers' | 'sequenceRetention' | 'quiz' | 'responses' | 'linearPlanSync' | 'linearDrift' | 'linearMigration' | 'forecasts' | 'labelQueue' | 'decisionAnchors' | 'skillInstall' | 'skillRollout' | 'limitSamples' | 'authorityWitness' | 'invariants' | 'overlordReadiness' | 'doneTests';
 
 export interface LaneRow {
   readonly name: LaneName | (string & {});
@@ -482,6 +485,10 @@ export const LANE_SCHEDULE: readonly LaneRow[] = [
   // once a minute, on the monotonic clock (no row is on the wall clock; review 2265, F4). It seals each closed work run at its
   // boundary and scores each seal at its 85% date (`coord/forecastLane.ts`); a thrown pass is caught here.
   { name: 'forecasts', cadenceMs: FORECAST_LANE_PERIOD_MS, clock: 'mono', flight: 'skip', warnKey: 'ccrc-server: the forecast lane failed', derivedFrom: null },
+  // The done-test lane (Overlord W2 done tests B; plan `w2-done-tests.md` §8, DT12): one pass at a time, once a minute, on the
+  // monotonic clock. It closes a request whose done test passed and re-measures every blocked request and open parent through the
+  // move writer's follow-on walk (`coord/doneTestLane.ts`); it moves nothing but through that writer. A thrown pass is caught here.
+  { name: 'doneTests', cadenceMs: DONE_TEST_LANE_PERIOD_MS, clock: 'mono', flight: 'skip', warnKey: 'ccrc-server: the done-test lane failed', derivedFrom: null },
   // The label lane (Overlord W2, plan `w2-label-queue.md` Task 4, Q16, LQ1): once a day on the quiz lane's period by reference,
   // due at boot, it picks at most ten cards a UTC ISO week for the operator (`coord/labelQueueLane.ts`). It sends no mail and
   // pushes nothing, and every row ships `off`, so it picks nothing until the operator switches a row to shadow. A thrown pass is

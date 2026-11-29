@@ -27,6 +27,8 @@ const W2 = 'server/src/coord/overlordMayActW2.ts';
 export const MAY_ACT_IMPORTERS: Readonly<Record<string, 'any' | readonly string[]>> = {
   [W2]: 'any',
   'server/src/coord/overlordPolicy.ts': ['MayActAllow'],
+  // The act writer (act rows A part three): it takes the allow's type, reads its state and spends it.
+  'server/src/coord/overlordActsStore.ts': ['MayActAllow', 'mayActAllowState', 'spendMayActAllow'],
 };
 /** `overlordMayActW2.ts`'s importers: none until a door calls it. */
 export const W2_IMPORTERS: readonly string[] = [];
@@ -69,8 +71,9 @@ export function importerProblems(file: string, imports: readonly ImportEdge[]): 
  *  value position other than as the callee of a call inside a function body (an object literal, an array, a conditional, a
  *  comma, a call argument such as `.bind`, a function that returns it, or a call made at load time). What the rule sees is
  *  the syntax of this one file: the binding's value positions, read through its aliases and holders declared at the top
- *  level. A function that calls the decider, or a type built from its facts, is not one. Read from the syntax tree here, so
- *  the shared parser is unchanged. */
+ *  level (a function, class or namespace declared there and exported later is a holder too, as is an exported namespace;
+ *  the coordinator's call 2111). A function that calls the decider, or a type built from its facts, is not one. Read from
+ *  the syntax tree here, so the shared parser is unchanged. */
 export function localReexportProblems(file: string, text: string): string[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const bound = new Set<string>();
@@ -123,8 +126,11 @@ export function localReexportProblems(file: string, text: string): string[] {
     visit(top);
     return found;
   };
-  // A local alias or holder (`const d = overlordMayAct`, `const h = { run: overlordMayAct }`) is a binding of the decider too.
+  // A local alias or holder (`const d = overlordMayAct`, `const h = { run: overlordMayAct }`) is a binding of the decider too,
+  // and so is a function, class or namespace declared at the top level that holds it (call 2111, point 2), exported later.
   for (const st of sf.statements) {
+    if ((ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isModuleDeclaration(st))
+      && st.name !== undefined && ts.isIdentifier(st.name) && heldIn(st) !== null) bound.add(st.name.text);
     if (!ts.isVariableStatement(st)) continue;
     for (const d of st.declarationList.declarations) {
       if (ts.isIdentifier(d.name) && d.initializer !== undefined && heldIn(d.initializer) !== null) bound.add(d.name.text);
@@ -146,7 +152,7 @@ export function localReexportProblems(file: string, text: string): string[] {
         const n = d.initializer === undefined ? null : heldIn(d.initializer);
         if (n !== null) say(d, n);
       }
-    } else if ((ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st)) && isExported(st) && heldIn(st) !== null) {
+    } else if ((ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isModuleDeclaration(st)) && isExported(st) && heldIn(st) !== null) {
       say(st, heldIn(st)!);
     } else if (ts.isTypeAliasDeclaration(st) && isExported(st) && ts.isTypeReferenceNode(st.type)) {
       const t = st.type.typeName;
@@ -278,7 +284,23 @@ describe('overlordMayAct has one door (the coordinator\'s items 3 and 4)', () =>
     ['a namespace member in an object literal', "import * as m from './overlordMayAct.js';\nexport const h = { run: m.overlordMayAct };"],
     ['a computed member of a namespace', "import * as m from './overlordMayAct.js';\nexport const h = { run: m['overlordMayAct'] };"],
     ['a call at load time, outside a function body', `${IMPORT}export const d = [overlordMayAct(null as never, null, null as never, [], null as never, 0)];`],
+    // The class arm and the getter forms (the coordinator's call 2111, point 1): each held by the arm its statement reaches.
+    ['an exported class holding it as a static member', `${IMPORT}export class H { static run = overlordMayAct; }`],
+    ['an exported class handing it out through a getter', `${IMPORT}export class H { get run() { return overlordMayAct; } }`],
+    ['an exported class handing it out through a static getter', `${IMPORT}export class H { static get run() { return overlordMayAct; } }`],
+    ['an exported object handing it out through a getter', `${IMPORT}export const h = { get run() { return overlordMayAct; } };`],
+    // A declaration first, exported after (call 2111, point 2): the declaration is a holder of the binding as an alias is.
+    ['a function declared, then named in an export list', `${IMPORT}function f() { return overlordMayAct; }\nexport { f };`],
+    ['a function declared, then exported as the default', `${IMPORT}function f() { return overlordMayAct; }\nexport default f;`],
+    ['a class declared, then named in an export list', `${IMPORT}class C { static run = overlordMayAct; }\nexport { C };`],
+    ['a declaration inside an exported namespace', `${IMPORT}export namespace N { export const run = overlordMayAct; }`],
+    ['a namespace declared, then named in an export list', `${IMPORT}namespace N { export const run = overlordMayAct; }\nexport { N };`],
   ];
+  /** The class arm's own controls: removing `ts.isClassDeclaration` from the exported-declaration arm reds exactly these. */
+  const CLASS_ARM = LOCAL_REEXPORTS.filter(([name]) => name.startsWith('an exported class'));
+  it('CONTROL: the class arm has controls of its own (call 2111, point 1)', () => {
+    expect(CLASS_ARM.map(([name]) => name)).toHaveLength(3);
+  });
   it.each(LOCAL_REEXPORTS)('CONTROL: a local re-export in the wrapper is refused, %s (review 4224 F1)', (_name, src) => {
     expect(localReexportProblems(W2, src).some((p) => /exports .* from the decider/.test(p)), src).toBe(true);
   });
@@ -292,6 +314,11 @@ describe('overlordMayAct has one door (the coordinator\'s items 3 and 4)', () =>
     const spaced = "import * as m from './overlordMayAct.js';\nexport function f(): unknown { return m.overlordMayAct(null as never, null, null as never, [], null as never, 0); }";
     expect(localReexportProblems(W2, spaced)).toEqual([]);
     expect(localReexportProblems(F, "import { actRow } from '../../../shared/overlord.js';\nexport { actRow };")).toEqual([]);
+    // A function declared first that only CALLS the decider is not a holder, whether exported later by name or as the default.
+    const calls = 'function f(): unknown { return overlordMayAct(null as never, null, null as never, [], null as never, 0); }\n';
+    expect(localReexportProblems(W2, `${IMPORT}${calls}export { f };`)).toEqual([]);
+    expect(localReexportProblems(W2, `${IMPORT}${calls}export default f;`)).toEqual([]);
+    expect(localReexportProblems(W2, `${IMPORT}export namespace N { export function g(): unknown { return overlordMayAct(null as never, null, null as never, [], null as never, 0); } }`)).toEqual([]);
   });
   it('no server/src file re-exports a binding it imported from the decider (review 4224 F1)', () => {
     expect(SERVER_SRC.flatMap((f) => localReexportProblems(rel(f), readFileSync(f, 'utf8')))).toEqual([]);

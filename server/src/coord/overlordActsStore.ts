@@ -12,10 +12,16 @@
 // word's other arm). It is a programming error, never a refusal: `DatabaseSync` is synchronous, so what the plan read is still
 // true when the apply runs.
 //
+// THE ALLOW (part three; F5, F1). The write takes the may-act decider's own `MayActAllow`. The verdict refuses an allow the
+// decider did not mint (`allow-forged`), one this writer spent (`allow-spent`), one whose facts differ from the write
+// (`allow-mismatch`) and one whose cell writes a row this build lacks (`cell-not-built`), before any key or count is read. The
+// apply spends it last, after the row is inserted (`applyWrite`'s note says what each refusal leaves).
+//
 // NO PRODUCTION CALLER YET (the coordinator's item 3). `ActJournalPort` is declared here by its consumer and implemented by the
-// act journal (act journal A), which wires the writer. Until then the writers have no caller outside this file and the tests
-// (`overlord-act-writers.test.ts` pins it), and the tests bind the port to a double. The count reader IS wired: gate step 10
-// reads it (`overlordCeilingWiring.ts`).
+// act journal (act journal A), which wires the writer. Until then the writers have no caller outside this file and the tests,
+// and the tests bind the port to a double. `overlord-act-writers.test.ts` holds that every call of `writeActInTx` in
+// `server/src` passes an allow its own function took from the decider's W2 door. The count reader IS wired: gate step 10 reads
+// it (`overlordCeilingWiring.ts`).
 //
 // NO OPERATOR WORDS. The row keeps ids, kinds and states, and the Overlord's own `summary` and `why`, masked by the egress
 // profile and cut whole. The journal's records carry ids, kinds and states only.
@@ -28,12 +34,14 @@ import {
 import type { CallerStrength } from '../../../shared/overlord-identity.js';
 import { isRecordedActor } from '../auth/attributionIdentity.js';
 import type { RecordedActor } from '../auth/callerIdentity.js';
-import { actCeilingStep, type GroupCount } from './overlordActCeiling.js';
+import { actCeilingStep, type CeilingVerdict, type GroupCount } from './overlordActCeiling.js';
 import type { ActCountReader } from './overlordGateRun.js';
 import {
   actNaturalKey, actSettleVerdict, actWriteVerdict, groupKinds, nextActId, recordNatural, sortedTargets, writeCountGroups,
-  writeRecords, type ActJournalRecord, type ActNaturalKey, type ActRecordBody, type ActSettleRefusal, type ActWriteRefusal,
+  writeRecords, type ActAllowRead, type ActJournalRecord, type ActNaturalKey, type ActRecordBody, type ActSettleRefusal,
+  type ActWriteRefusal,
 } from './overlordActs.js';
+import { mayActAllowState, spendMayActAllow, type MayActAllow } from './overlordMayAct.js';
 import { redactCommand } from './redact.js';
 import { cutWhole } from './reviewcap.js';
 import { stampSequenceInTx } from './overlordSequenceStore.js';
@@ -64,21 +72,23 @@ export type ActJournalAppend =
 
 // --------------------------------------------------------------------------------------------------------------------- the input
 
-/** The facts the write's allow carries (the coordinator's item 1): the act, its effect, the target programme and its
- *  incarnation, the natural key, the rung cell and the generation the allow was minted for. A local structural type, consumed by
- *  nothing in this part: the may-act decider's part replaces it with its own allow type and adds the checks (slug
- *  `allow-is-a-structural-type-until-the-decider`). The row stores `effect` and `programme` from it. */
-export interface ActAllowFacts {
-  readonly act: OverlordActKind; readonly effect: string | null; readonly programme: string | null;
-  readonly incarnation: string | null; readonly naturalKey: string; readonly cell: RungCellWord; readonly generationId: number;
-}
-
 /** One act to write (the plan's `ActWrite`). */
 export interface ActWrite {
-  readonly allow: ActAllowFacts;
+  /** The may-act decider's own allow for this act (F5): checked to be one it minted and nobody spent, compared with this write,
+   *  and spent once, by this writer, inside the apply after the row is inserted. Its `effect` is what the row stores. */
+  readonly allow: MayActAllow;
   readonly kind: OverlordActKind; readonly state: 'pending' | 'done'; readonly target: ActTarget;
+  /** The effect the caller asks for; it must equal the allow's, and the row stores the allow's, never this one. */
+  readonly effect: OverlordActKind | null;
+  /** The act's target programme (the coordinator's call 2083): the slug the row stores and counts by, and the row id and
+   *  incarnation the allow binds, both null or both set (one alone is a bad row); `null` when the act targets no programme. In W2
+   *  no reader gives a programme a row id or an incarnation, so every caller passes null for both (slug
+   *  `allow-binds-programme-by-row-id-only`). */
+  readonly programme: { readonly slug: string; readonly id: number | null; readonly incarnation: number | null } | null;
+  /** The rung cell the gate's step 10 read for this act; it must equal the allow's. */
+  readonly cell: Exclude<RungCellWord, 'refuse'>;
   readonly targets: readonly ActTargetRef[]; readonly requestId: number | null;
-  /** Set exactly when the allow's effect is `widen-scope`, naming its target (F1); the may-act decider's part checks that. */
+  /** Set exactly when the allow's effect is `widen-scope`, naming the write's target programme (F1). */
   readonly widens: { readonly programme: string } | null;
   /** The open door's new request id: an `act-open-request` record follows the first. */
   readonly opens: number | null;
@@ -200,7 +210,8 @@ const isText = (s: unknown): boolean => typeof s === 'string' && s !== '';
 /** The input's shape: the first field out of shape, or `null`. */
 function writeFault(w: ActWrite): string | null {
   if (!isRecordedActor(w.actor)) return 'actor';
-  if (w.allow === null || typeof w.allow !== 'object' || w.allow.act !== w.kind) return 'allow';
+  if (w.programme !== null && (typeof w.programme !== 'object' || !isText(w.programme.slug)
+    || (w.programme.id !== null && !isCount(w.programme.id)) || (w.programme.incarnation !== null && !isCount(w.programme.incarnation)))) return 'programme';
   if (!OP_KEY.test(w.op.key)) return 'op.key';
   if (!isText(w.op.door) || !isText(w.op.callSha256) || !isText(w.op.sessionId)) return 'op';
   if (!isCount(w.fence.term) || !isCount(w.fence.generationId)) return 'fence';
@@ -222,23 +233,39 @@ type WritePlanAnswer = { readonly ok: true; readonly plan: WritePlan } | Exclude
 const holderOf = (r: ActRead<ActAnswer | null>): ActAnswer | null | { readonly unmeasured: string } =>
   r.kind === 'unmeasured' ? { unmeasured: r.why } : r.value;
 
-/** Read-only, inside the caller's `tx()`: every fact the write decides from, and the decider's answer (§4.3). */
+/** The allow as the verdict reads it: the decider's own three-way read (`mayActAllowState`, the coordinator's call 2084), and
+ *  for a fresh allow the facts it binds. Read-only: this writer keeps no record of its own of which allows it spent. */
+function allowRead(a: MayActAllow): ActAllowRead {
+  const state = mayActAllowState(a);
+  if (state !== 'fresh') return { kind: state };
+  return { kind: 'fresh', act: a.act, effect: a.effect, programme: a.target.programme, incarnation: a.target.incarnation,
+    naturalKey: a.naturalKey, cell: a.cell, generation: a.generation };
+}
+
+/** Read-only, inside the caller's `tx()`: every fact the write decides from, and the decider's answer (§4.3). Nothing is read
+ *  under an allow that is not fresh: the verdict refuses it before any key or count. The counts read the allow's act and effect
+ *  (F1, F6), and the write's programme slug. */
 function planWrite(db: DatabaseSync, w: ActWrite, at: number): WritePlanAnswer {
   const inTransaction = inTx(db);
+  const allow = allowRead(w.allow);
   const natural = actNaturalKey(w.kind, w.target);
   const fault = writeFault(w);
-  const shapeOk = inTransaction && natural !== null && fault === null;
+  const shapeOk = inTransaction && natural !== null && fault === null && allow.kind === 'fresh';
   const opKeyHolder = shapeOk ? holderOf(actByOpKey(db, w.op.sessionId, w.fence.generationId, w.op.key)) : null;
   const naturalKeyHolder = shapeOk && natural !== null ? holderOf(actByNaturalKey(db, natural.key)) : null;
-  const groups = writeCountGroups(w.kind, w.allow?.effect ?? null);
   const reader = actCountReader(db);
   const since = at - ACT_CEILING_WINDOW_MS;
-  const programme = w.allow?.programme ?? null;
-  const ceiling = shapeOk ? actCeilingStep(w.kind, w.allow.effect, {
-    act: groups.act === null ? 'not-asked' : reader.count(groups.act, programme, since),
-    effect: groups.effect === null ? 'not-asked' : reader.count(groups.effect, programme, since),
-  }) : { pass: true as const };
-  const v = actWriteVerdict({ inTransaction, state: w.state, natural, fault, opKeyHolder, naturalKeyHolder, ceiling });
+  const programme = w.programme?.slug ?? null;
+  let ceiling: CeilingVerdict = { pass: true };
+  if (shapeOk) {
+    const groups = writeCountGroups(w.allow.act, w.allow.effect);
+    ceiling = actCeilingStep(w.allow.act, w.allow.effect, {
+      act: groups.act === null ? 'not-asked' : reader.count(groups.act, programme, since),
+      effect: groups.effect === null ? 'not-asked' : reader.count(groups.effect, programme, since),
+    });
+  }
+  const asked = { act: w.kind, effect: w.effect, programme: w.programme, cell: w.cell, generation: w.fence.generationId, widens: w.widens };
+  const v = actWriteVerdict({ inTransaction, allow, asked, state: w.state, natural, fault, opKeyHolder, naturalKeyHolder, ceiling });
   if (!v.ok) return v;
   const highest = highestActId(db);
   if (highest.kind === 'unmeasured') return { ok: false, error: 'unmeasured', detail: `highest act id: ${highest.why}` };
@@ -266,11 +293,16 @@ function applyWrite(db: DatabaseSync, plan: WritePlan): number {
   const { w, at, id, natural } = plan;
   const seq = stampActLine(db, id, w.state, w.actor.subject, w.actor.kind, at);
   db.prepare(`INSERT INTO overlord_acts (${ROW_COLS}) VALUES (${ROW_COLS.split(', ').map(() => '?').join(', ')})`).run(
-    id, at, seq, w.kind, w.allow.effect, w.requestId, JSON.stringify(sortedTargets(w.targets)), w.allow.programme, natural.key, natural.kind,
+    id, at, seq, w.kind, w.allow.effect, w.requestId, JSON.stringify(sortedTargets(w.targets)), w.programme?.slug ?? null, natural.key, natural.kind,
     natural.id, natural.revision, w.widens === null ? 0 : 1, w.widens?.programme ?? null, plan.summary, plan.why, w.authority,
     OVERLORD_ACT_KINDS[w.kind].reversibility, w.state, w.fence.term, w.fence.generationId, w.fence.model, w.fence.lane, w.actor.kind,
     w.actor.subject, w.actor.issuer, w.identityStrength, w.isolation, w.op.key, w.op.door, w.op.callSha256, w.op.sessionId,
     w.fence.generationId, JSON.stringify(w.checks));
+  // THE SPEND, last (brief item 3; slug `the-allow-is-spent-with-its-row`): inside the apply's savepoint, after the row is in.
+  // Every refusal before it (the verdict's, the journal's) and an insert that fails leave the allow fresh; a spend that fails
+  // throws, so the savepoint undoes the row. A transaction the door rolls back after this keeps the spend (it lives in memory) and
+  // loses the row: never two rows from one allow, and a retry asks the decider again.
+  if (!spendMayActAllow(w.allow)) throw new Error('act write apply could not spend its allow');
   return seq;
 }
 

@@ -6,10 +6,13 @@
 // `<img>`; old plain prose reads as it was written (the guard); references link in prose and never inside code; a title is
 // inline; and the transcript's own output is unchanged by any of it.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatMarkdown, ItemMarkdown } from '../src/lib/markdown';
 import type { TextLinkRun } from '../src/lib/hastLinkRuns';
+import { CHAT_SYNC_MAX_BYTES } from '../src/lib/markdownLimits';
+import { parseMarkdown } from '../src/lib/markdownParse';
+import type { MarkdownParser } from '../src/lib/markdownRunner';
 import { guardItemTree } from '../src/lib/remarkItemGuard';
 import { withSyncHighlight } from './highlightTestStore';
 
@@ -52,6 +55,27 @@ describe('each mark is drawn', () => {
     expect(box.querySelector('.md-table-wrap > table td')?.textContent).toBe('1');
   });
 
+  // Wave 200 (review 4219 F8): in a table an escaped pipe is how a cell holds a pipe, not old prose, so it reads as the
+  // transcript draws it; any other backslash in the cell stays as written (A2).
+  it('a table cell\'s escaped pipe draws as a pipe, as the transcript draws it; another escape there stays as written', () => {
+    const text = '| a \\| b | c\\.d |\n|---|---|\n| 1 | 2 |';
+    const cells = [...draw(text).querySelectorAll('th')].map((c) => c.textContent);
+    expect(cells).toEqual(['a | b', 'c\\.d']);
+    expect(chatHtml(text)).toContain('<th>a | b</th>');
+  });
+
+  // Fix round 1 (review 4292 A1): the cure stays inside a table, and reaches a cell's text nested in a mark.
+  it('an escaped pipe outside a table stays as written, even right after a table', () => {
+    const box = draw('| a |\n|---|\n| 1 |\n\nkeep a \\| b here');
+    expect(box.querySelector('p')?.textContent).toBe('keep a \\| b here');
+  });
+
+  it('an escaped pipe in bold inside a cell draws as a pipe, as the transcript draws it', () => {
+    const text = '| **a \\| b** |\n|---|\n| 1 |';
+    expect(draw(text).querySelector('th strong')?.textContent).toBe('a | b');
+    expect(chatHtml(text)).toContain('<strong>a | b</strong>');
+  });
+
   it('the inline form (a title, an option) keeps marks inside one line and drops every block', () => {
     const box = draw('Run `ccrc doctor` **now**\n\n- a list\n\n```\nblock\n```', { inline: true });
     expect(box.querySelector('p, ul, li, pre, .code-block')).toBeNull();
@@ -73,6 +97,25 @@ describe('a fenced block is a copy block', () => {
     await act(async () => { fireEvent.click(button); await Promise.resolve(); });
     expect(writeText).toHaveBeenCalledWith(BLOCK);
     expect(button.querySelector('[aria-live="polite"]')?.textContent).toBe('Copied');
+  });
+
+  // Wave 200 (review 4189 A10): a block written with CRLF line ends copies what the transcript's block copies, byte for byte;
+  // the item adds nothing of its own to the shared code block.
+  it('a CRLF block copies the same bytes from the item as from the transcript', async () => {
+    const crlf = 'Run this:\r\n\r\n```bash\r\nccrc doctor\r\nccrc version\r\n```';
+    const copied = async (box: HTMLElement): Promise<unknown> => {
+      const writeText = vi.fn((_t: string) => Promise.resolve());
+      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+      await act(async () => { fireEvent.click(box.querySelector('button.code-block-copy') as HTMLButtonElement); await Promise.resolve(); });
+      vi.unstubAllGlobals();
+      return writeText.mock.calls[0]?.[0];
+    };
+    const fromItem = await copied(draw(crlf));
+    cleanup();
+    const fromChat = await copied(render(withSyncHighlight(<div className="box"><ChatMarkdown text={crlf} /></div>)).container);
+    // Both keep the writer's carriage returns (the drawn block shows a line feed); left as the transcript has it.
+    expect(fromChat).toBe('ccrc doctor\r\nccrc version');
+    expect(fromItem).toBe(fromChat);
   });
 
   it('a refused write says Copy failed', async () => {
@@ -122,6 +165,29 @@ describe('hostile text is drawn inert', () => {
       ['https://other.example/y', 'https://other.example/y'], ['https://other.example/z', 'https://other.example/z'],
       ['https://same.example/s', 'https://same.example/s'], ['the guide', 'https://other.example/g'],
     ]);
+  });
+
+  // Wave 200 (review 4219 F10): a text past `CHAT_SYNC_MAX_BYTES` is parsed off the main thread, in the item profile, and the
+  // splitter runs over the tree that comes back. 2000 characters of three bytes each is past it, and within an item's bound.
+  it('the long path: a text past the sync bound is parsed in the item profile, and its links follow the host rule there', async () => {
+    const tail = 'Read [the runbook](https://example.com/runbook), [https://good.example/a](https://evil.example/x), <https://example.com/x> and [a script](javascript:void(0)).';
+    const text = `${'日'.repeat(2000 - tail.length - 2)}\n\n${tail}`;
+    expect(text.length).toBe(2000);
+    expect(new TextEncoder().encode(text).length).toBeGreaterThan(CHAT_SYNC_MAX_BYTES);
+    const parser = vi.fn<MarkdownParser>(async (src, opts) => parseMarkdown(src, opts.profile));
+    const box = render(withSyncHighlight(<div className="box"><ItemMarkdown text={text} links={httpsOnly} parser={parser} /></div>)).container;
+    await waitFor(() => expect(box.querySelectorAll('a')).toHaveLength(3));
+    expect(parser).toHaveBeenCalledWith(text, expect.objectContaining({ profile: 'item' }));
+    const drawn = [...box.querySelectorAll('a')].map((a) => {
+      const next = a.nextElementSibling;
+      return [a.textContent, a.getAttribute('href'), next?.classList.contains('wi-link-host') ? next.textContent : null];
+    });
+    expect(drawn).toEqual([
+      ['the runbook', 'https://example.com/runbook', ' (example.com)'],
+      ['https://evil.example/x', 'https://evil.example/x', null],
+      ['https://example.com/x', 'https://example.com/x', null],
+    ]);
+    expect(box.textContent).toContain('a script');
   });
 
   it('a footnote is its words: no footnote section, no back-arrow, no ids (A4)', () => {

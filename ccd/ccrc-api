@@ -751,9 +751,10 @@ parse_timer() {   # verb, then the verb's arguments
 # string's length in code points where the reader counts UTF-16 units, so an argument of astral characters near the length
 # bound passes here and is refused by the server; jq's `tojson` writes the delete character (U+007F) as six bytes where the
 # reader's JSON writes one, so a request of many such characters near the byte bound is refused here as `oversize` where
-# the server would take it; and an argument that is not valid UTF-8, which jq would change to U+FFFD, is refused here as
-# `bad-args` (it cannot reach the server as typed), when `iconv` is on PATH to tell: it converts to UTF-16LE, a target that
-# refuses the two forms a UTF-8 to UTF-8 pass let through (a code point past U+10FFFF, the old five-byte form; review 3749 F1).
+# the server would take it. An argument that is not valid UTF-8, which jq would change to U+FFFD, is refused here as
+# `bad-args` (it cannot reach the server as typed; review 3749 F1): jq itself is asked whether it sends the argument byte for
+# byte, so the answer is jq's own decoder on every platform, never a platform's iconv (the Mac's converted a code point past
+# U+10FFFF and the old five-byte form without complaint, issue #3607); ccrc-api.test.ts pins the jq behaviour it rests on.
 # A project or session name is anchored at both ends of the string (`\A`, `\z`), so a name with a trailing newline is refused
 # here as the server's reader refuses it (review 3749 F2; jq's `$` also matched before a final newline). The pane's
 # pair goes LAST (review 2039 F7), and nothing else of it is taken: a flag that is not the grammar's is an argument.
@@ -763,7 +764,7 @@ OVERLORD_HISTORY_ARGS_MAX=32
 OVERLORD_HISTORY_ARG_MAX_CHARS=1024
 HISTORY_BODY=''
 parse_overlord_history() {   # the verb, then the target, --agents and the verb's arguments
-  local verb="${1-}" kind="" name="" agents=false flag verdict i body=""
+  local verb="${1-}" kind="" name="" agents=false flag verdict i body="" sent
   local -a named=()
   (( $# >= 1 )) && shift
   # The head: one target and one `--agents`, in either order. A second of either, or a `--project`/`--session` with no value,
@@ -781,12 +782,12 @@ parse_overlord_history() {   # the verb, then the target, --agents and the verb'
     fi
   done
   command -v jq >/dev/null 2>&1 || refuse 'no-jq' 'overlord history builds its body with jq, and jq is not on PATH; nothing was sent'
-  if command -v iconv >/dev/null 2>&1; then
-    for flag in "$@"; do
-      printf '%s' "$flag" | iconv -f UTF-8 -t UTF-16LE >/dev/null 2>&1 \
-        || refuse 'bad-args' 'overlord history: an argument is not valid UTF-8, and would not be sent as typed; nothing was sent'
-    done
-  fi
+  for flag in "$@"; do
+    # jq keeps a valid UTF-8 string's bytes and changes any other to U+FFFD; the trailing `.` keeps a final newline.
+    sent=$(jq -jn --arg a "$flag" '$a'; printf .)
+    [ "${sent%.}" = "$flag" ] \
+      || refuse 'bad-args' 'overlord history: an argument is not valid UTF-8, and would not be sent as typed; nothing was sent'
+  done
   for (( i = 1; i <= $#; i += 1 )); do named+=(--arg "a$i" "${!i}"); done
   verdict=$(jq -cn --arg verb "$verb" --arg kind "$kind" --arg name "$name" --argjson agents "$agents" --argjson n "$#" \
     --argjson maxBytes "$OVERLORD_HISTORY_REQUEST_MAX_BYTES" --argjson maxArgs "$OVERLORD_HISTORY_ARGS_MAX" \

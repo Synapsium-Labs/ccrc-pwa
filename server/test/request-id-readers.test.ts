@@ -50,14 +50,26 @@ describe('runsForRequest', () => {
 });
 
 describe('modificationsForRequest', () => {
-  it('counts the same way, 0 for none', () => {
+  it("returns the request's modifications of that programme in id order, [] for none", () => {
     const coord = build();
     const r = request(coord, 1); const other = request(coord, 2);
     run(coord, 'a', 1); run(coord, 'b', 1);
-    mod(coord, 'a', r); mod(coord, 'a', r); mod(coord, 'a'); mod(coord, 'a', other); mod(coord, 'b', r);
-    expect(coord.modificationsForRequest(r, 'a')).toBe(2);
-    expect(coord.modificationsForRequest(r, 'b')).toBe(1);
-    expect(coord.modificationsForRequest(99, 'a')).toBe(0);
+    const m1 = mod(coord, 'a', r); const m2 = mod(coord, 'a', r); mod(coord, 'a'); mod(coord, 'a', other); const b1 = mod(coord, 'b', r);
+    expect(coord.modificationsForRequest(r, 'a').map((x) => x.id)).toEqual([m1, m2]);
+    expect(coord.modificationsForRequest(r, 'b').map((x) => x.id)).toEqual([b1]);
+    expect(coord.modificationsForRequest(99, 'a')).toEqual([]);
+  });
+  it("carries each one's spec PR and when it merged (done tests B, F12)", () => {
+    const coord = build();
+    const r = request(coord, 1);
+    run(coord, 'a', 1);
+    const none = mod(coord, 'a', r);
+    const named = coord.addModification('a', { text: 't', ruling: null, itemId: null, pr: 41, requestId: r }, 1);
+    expect(coord.modificationsForRequest(r, 'a')).toEqual([
+      { id: none, pr: null, mergedAt: null }, { id: named, pr: 41, mergedAt: null }]);
+    expect(coord.markModificationsMerged('a', 41, 500)).toBe(1);
+    expect(coord.modificationsForRequest(r, 'a')).toEqual([
+      { id: none, pr: null, mergedAt: null }, { id: named, pr: 41, mergedAt: 500 }]);
   });
 });
 

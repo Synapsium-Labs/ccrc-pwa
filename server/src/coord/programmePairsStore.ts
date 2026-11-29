@@ -8,9 +8,10 @@
 //   `overlaps.ts#pairMoves`' answer and decides nothing: a close of a row that no longer stands, a refresh of one, or an
 //   open the standing index refuses throws and rolls the whole pass back.
 // - `goalsA` and `goalsB`: `stampPairGoalsInTx`, inside its caller's transaction, called by `applyPairMoves` (an open, and
-//   an unruled refresh) and, from PR B, by the ruling's own stamp. One function writes the columns, so two callers cannot
+//   an unruled refresh) and by `rulePair`, the ruling's own stamp. One function writes the columns, so two callers cannot
 //   disagree on how a stamp is written.
-// `mailedAt` and `ruled`/`ruledAt`/`ruledBy` are PR B's (Tasks 5 and 7): this file writes none of them.
+// - `ruled`, `ruledAt` and `ruledBy`: `rulePair`, called only by the ruling door (PR B, Task 7).
+// `mailedAt` is PR B's Task 5.
 //
 // THE READS keep every distinction they read. A stored `kind` outside `PAIR_KIND_MAP` is listed apart, never read as a
 // known kind; an `evidence` that does not parse to the shape reads `'unreadable'`; a `ruled` word outside
@@ -20,7 +21,7 @@ import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { RunState } from '../../../shared/api.js';
 import {
-  isGoalConflictChoice, isPairKind, isPairSource, parsePairKey, type PairEvidence,
+  isGoalConflictChoice, isPairKind, isPairSource, parsePairKey, type GoalConflictChoice, type PairEvidence,
 } from '../../../shared/programmeFacts.js';
 import { goalsFor } from './ledgersStore.js';
 import type { ClaimHistoryRow, Fact, PairMoves, StandingPairRow } from './overlaps.js';
@@ -167,6 +168,36 @@ export function goalsStamp(db: DatabaseSync, slug: string): string {
   const g = goalsFor(db, slug);
   const mods = [...g.modifications].sort((x, y) => x.id - y.id).map((m) => [m.id, m.ruling, m.merged]);
   return createHash('sha256').update(JSON.stringify([g.inShortAt, g.doneWhen, mods])).digest('hex').slice(0, 16);
+}
+
+/**
+ * The operator's ruling (PR B, Task 7): the one writer of `ruled`, `ruledAt` and `ruledBy`, called only by the ruling door,
+ * after `overlaps.ts#pairRulingVerdict` passed the row as read. One transaction: both programmes' goals are stamped again
+ * through `stampPairGoalsInTx` (the stamps are the goals the operator ruled on, the review's F2), then the ruling is written.
+ * A stamp read that throws, or a row that no longer stands, throws and rolls the whole ruling back. Answers the ruling it
+ * replaced, read as `standingPairs` reads one.
+ */
+export function rulePair(db: DatabaseSync, id: number, choice: GoalConflictChoice, actor: string, now: number): StandingPairRow['ruled'] {
+  return tx(db, () => {
+    const r = db.prepare('SELECT progA, progB, ruled, ruledAt, ruledBy FROM programme_pairs WHERE id = ? AND closedAt IS NULL')
+      .get(id) as unknown as Pick<PairDbRow, 'progA' | 'progB' | 'ruled' | 'ruledAt' | 'ruledBy'> | undefined;
+    if (r === undefined) throw new Error(`programme_pairs: row ${id} does not stand, not ruled`);
+    stampPairGoalsInTx(db, id, goalsStamp(db, r.progA), goalsStamp(db, r.progB));
+    if (Number(db.prepare('UPDATE programme_pairs SET ruled = ?, ruledAt = ?, ruledBy = ? WHERE id = ? AND closedAt IS NULL')
+      .run(choice, now, actor, id).changes) !== 1) throw new Error(`programme_pairs: row ${id} does not stand, not ruled`);
+    return rulingOf(r as PairDbRow);
+  });
+}
+
+export type PairsOpenedRead = { ok: true; rows: readonly { kind: string; firstSeenAt: number }[] } | { ok: false; detail: string };
+/** Every episode first seen at or after `since`, closed ones included, as stored (the firing rate's rows, question 12). */
+export function pairsOpenedSince(db: DatabaseSync, since: number): PairsOpenedRead {
+  try {
+    return { ok: true, rows: db.prepare('SELECT kind, firstSeenAt FROM programme_pairs WHERE firstSeenAt >= ?')
+      .all(since) as unknown as { kind: string; firstSeenAt: number }[] };
+  } catch (e) {
+    return { ok: false, detail: detailOf(e) };
+  }
 }
 
 const LANDED: RunState = 'done';
