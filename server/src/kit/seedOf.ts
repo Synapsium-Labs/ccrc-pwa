@@ -4,11 +4,11 @@
 // the operator to review"). The Overlord's layer is empty: its profile drops the `user` source, and it takes no package
 // with a hook (spec §10). An unreadable home is counted and named, never folded into the denominator (spec §4).
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles.js';
-import type { CensusHome, CensusLine, CensusPlugin, KitLayer, KitPackage, KitPackageParts, KitSource } from '../../../shared/kit.js';
+import type { CensusHome, CensusLine, CensusPart, CensusPlugin, KitLayer, KitPackage, KitPackageParts, KitSource } from '../../../shared/kit.js';
 
 export interface SeedPlan {
   homesRead: number;
-  /** The accounts whose home could not be read, sorted. */
+  /** The accounts whose home the seed could not measure (unreadable, or a plugin part that did not read), sorted. */
   homesUnread: readonly string[];
   packages: readonly KitPackage[];
   sources: readonly KitSource[];
@@ -23,6 +23,7 @@ const NO_PARTS: KitPackageParts = { skills: [], agents: [], mcpServers: [], hook
 const INTEGER_PART = /^\d+$/;
 
 /** Dot-separated integer parts compare numerically; a version with any other part falls back to string order. */
+// Not semver-aware: a pre-release such as 1.0.0-beta sorts above 1.0.0. Rolling a version properly is later work.
 export function compareVersions(a: string, b: string): number {
   const pa = a.split('.');
   const pb = b.split('.');
@@ -40,12 +41,22 @@ const sourceOfKey = (key: string): string => {
   return at < 0 ? '' : key.slice(at + 1);
 };
 
+/** The parts of a home the seed reads for plugins: what is enabled (both settings files) and what is installed. */
+export const HOME_PLUGIN_PARTS: readonly CensusPart[] = ['settings', 'settingsLocal', 'installedPlugins'];
+
+/** True iff the home read and every named part is `read` or `absent` (a file that is not there is measured: nothing set). */
+export function homePartsMeasured(home: CensusHome, parts: readonly CensusPart[]): boolean {
+  return home.state === 'read' && parts.every((p) => home.parts[p] === 'read' || home.parts[p] === 'absent');
+}
+
 interface Seen { version: string; parts: KitPackageParts | 'unreadable' }
 
 export function seedOf(census: CensusLine): SeedPlan | { kind: 'refused'; refusal: SeedRefusal } {
   const homes: readonly CensusHome[] = [...census.homes].sort((a, b) => compare(a.account, b.account));
-  const read = homes.filter((h) => h.state === 'read');
-  const homesUnread = homes.filter((h) => h.state !== 'read').map((h) => h.account).sort(compare);
+  // Unmeasured is never empty: a home with a part that did not read is not a home that installs and enables nothing.
+  const seedParts: readonly CensusPart[] = [...HOME_PLUGIN_PARTS, 'marketplaces'];
+  const read = homes.filter((h) => homePartsMeasured(h, seedParts));
+  const homesUnread = homes.filter((h) => !homePartsMeasured(h, seedParts)).map((h) => h.account).sort(compare);
   if (read.length === 0) return { kind: 'refused', refusal: 'no-homes-read' };
 
   // The best sighting of each plugin key: the highest version, its parts from a home that holds that version (a home
