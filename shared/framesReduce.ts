@@ -123,12 +123,16 @@ const spaced = (s: string): string => s.replace(/[^\S\n]+/g, ' ');
  *  in the strings, made one space, so a string whose whitespace is drawn differently inside one row (two spaces, a
  *  no-break space, an ideographic space) is still the string, as it already was across two rows (the wrap rule's
  *  squashed reading). It joins no words, so the whole-word rule of a short name holds on it. Its recorded cost is 0 of
- *  the 147 recorded panes the recipe meets. This reading only replaces. */
+ *  the 147 recorded panes the recipe meets. This reading only replaces.
+ *  The marks-removed reading is spaced AFTER its marks are removed (review 4358's F3), so a mark standing alone between
+ *  two blanks leaves one space, not two, and does not hide the string. */
 export const holdsPrivate = (text: string, privates: readonly string[]): boolean =>
   [false, true].some((sp) => {
-    const t = sp ? spaced(text) : text;
-    const ps = sp ? privates.map(spaced) : privates;
-    return ps.some((p) => privateAt(t, p).length > 0) || ps.map(lessMarks).some((p) => p !== '' && privateAt(lessMarks(t), p).length > 0);
+    const read = (s: string): string => (sp ? spaced(s) : s);
+    const t = read(text);
+    const bare = read(lessMarks(text));
+    return privates.some((p) => privateAt(t, read(p)).length > 0)
+      || privates.some((p) => { const q = read(lessMarks(p)); return q !== '' && privateAt(bare, q).length > 0; });
   });
 
 /** A row less the decoration at its end, and a row less the decoration at its start. */
@@ -545,13 +549,15 @@ export const PRIVATE_SHAPES: readonly RegExp[] = Object.freeze([
  *  border): with nothing at each break, and with one space, since a word wrap takes out the space it breaks at (the two-
  *  and three-word account words, a credential field's value). The rows as drawn are not a third reading: they differ from
  *  the first only by the decoration at the breaks, which no check needs (a lead of one space is the second reading). Each
- *  reading is read as drawn and less its marks. */
-type WrapChain = { readonly rows: readonly string[]; readonly readings: readonly string[] };
+ *  reading is read as drawn and less its marks.
+ *  The card end is one ASCII space and the border: a card whose content is followed by a no-break space before its border
+ *  (U+00A0 is decoration to `spans`) is not chained by the card arm, and a wrap inside it is kept (a stated limit). */
+type WrapChain = readonly string[];
 const CARD_END = /^ ?│$/;
 function wrapsInto(a: string, b: string, pane: FramesPane): boolean {
   if (runsToTheEdge(a, b, pane)) return true;
   const [sa, sb] = [spans(a), spans(b)];
-  return sa.content !== '' && sa.lead.includes('│') && CARD_END.test(sa.tail) && sb.lead.includes('│')
+  return sa.lead.includes('│') && CARD_END.test(sa.tail) && sb.lead.includes('│')
     && !sa.content.includes('│') && !sb.content.includes('│');
 }
 function wrapChains(rows: readonly string[], pane: FramesPane): WrapChain[] {
@@ -560,18 +566,29 @@ function wrapChains(rows: readonly string[], pane: FramesPane): WrapChain[] {
     if (!wrapsInto(rows[i]!, rows[i + 1]!, pane)) continue;
     let k = i + 1;
     while (k + 1 < rows.length && wrapsInto(rows[k]!, rows[k + 1]!, pane)) k++;
-    const chain = rows.slice(i, k + 1);
-    const last = chain.length - 1;
-    const pieces = chain.map((r, j) => { const s = spans(r); return j === 0 ? s.lead + s.content : j === last ? s.content + s.tail : s.content; });
-    out.push({ rows: chain, readings: [pieces.join(''), pieces.join(' ')] });
+    out.push(rows.slice(i, k + 1));
     i = k - 1;
   }
   return out;
 }
-/** Whether a reading of a chain hits a check that no row of the chain hits alone: a shape wholly inside one row keeps
- *  its own rule (rules 5 and 6 replace that row, rule 9 refuses), so this reads only what straddles a break. */
-const acrossTheBreak = (chains: readonly WrapChain[], hit: (t: string) => boolean): boolean =>
-  chains.some((c) => !c.rows.some(hit) && c.readings.some(hit));
+/** A run of rows read joined, the decoration at its breaks stripped: with nothing and with one space at each break. */
+function joinedReadings(rows: readonly string[]): string[] {
+  const last = rows.length - 1;
+  const pieces = rows.map((r, j) => { const s = spans(r); return j === 0 ? s.lead + s.content : j === last ? s.content + s.tail : s.content; });
+  return [pieces.join(''), pieces.join(' ')];
+}
+/** Whether a check hits across a break of a chain. A row that hits the check on its own keeps its own rule (rules 5 and
+ *  6 replace that row, rule 9 refuses), and joined with its neighbours it would hit every reading, so it is left out: the
+ *  chain is read in the WINDOWS between such rows, each window of two rows or more joined (review 4358's F1, the
+ *  coordinator's ruling: per hit and per break). One such row excuses only the two breaks beside it, never the chain's
+ *  other breaks; a shape across a break beside it is kept (a stated limit). */
+function acrossTheBreak(chains: readonly WrapChain[], hit: (t: string) => boolean): boolean {
+  return chains.some((c) => {
+    const windows: string[][] = [[]];
+    for (const r of c) if (hit(r)) windows.push([]); else windows[windows.length - 1]!.push(r);
+    return windows.some((w) => w.length > 1 && joinedReadings(w).some(hit));
+  });
+}
 
 /** RULE 9's masker shapes on the test box: the product masker's credential shapes, from their one home. */
 const CREDENTIAL_RES: readonly RegExp[] = CREDENTIAL_MASKS.map((m) => new RegExp(m.source));
@@ -761,6 +778,10 @@ export function reducerFingerprint(): string {
     // row hitting alone is no wrap, are held by cases only: this table's scan answers no, and its rows of ours hold no shape.
     'x'.repeat(28) + ' host 10.20.\n30.40 rest', 'x'.repeat(36) + ' Son\nn' + String.fromCodePoint(0x0301) + 'et 4 here',
     '│ the Son     │\n│ net 4 here  │', '│ x │ the Son │\n│ net 4 │ y     │', 'the Son │\n│ net 4 │', '│ the Son │\nnet 4 here',
+    // Wave 203's fix round 1 (review 4358), one probe per changed rule, none asking the engine: F1 (a chain of three rows
+    // whose last row hits the account check alone, an account word across its first break, refused), and F3 (a box string
+    // with a mark standing alone between two blanks, replaced).
+    'x'.repeat(33) + ' Claude\nMax tier ' + 'x'.repeat(31) + '\nmy plan here', 'we saw Ann ' + String.fromCodePoint(0x0301) + ' Lee here',
   ];
   // Each probe drawn as a box draws it: between two rules, the capture's status row under the lower one (rule 8). And the
   // status rule's own probes: no rule, another status text, the text twice.
