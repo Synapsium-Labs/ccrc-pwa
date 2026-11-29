@@ -20,7 +20,7 @@ import { peerDeliverable, archiveContradicted } from './peers.js';
 import { peerMailVerdict, reportMailVerdict } from './peerBound.js';
 import { stampRequestNewsInTx } from './overlordRequestStore.js';
 import { MAIL_FETCH_DETAIL, isRecipientOnlyMail, mailDesignationOf, mailFetchVerdict, requestMailVerdict, type RequestRefusal } from './requestMail.js';
-import { NO_PRIVATE_STORE, quoteFor, quoteReadsOf, type QuoteSources } from './mailFetch.js';
+import { NO_PRIVATE_STORE, quoteFor, quotedInboxPage, quoteReadsOf, type QuoteSources } from './mailFetch.js';
 import { readPrivateNameList } from '../operatorModel/nameListRead.js';
 import { mailKeyVerdict, type MailKeyVerdict } from './mailKey.js';
 import { claimLivenessProbe, claimMailHint, lapseWindowStart, normalizeClaimPath, rechainTargets, recentlyLapsedClaims, type LivenessVerdict } from './claims.js';
@@ -47,7 +47,7 @@ import type { WatcherCoordPort } from './ports.js';
 import { coordinatorOfRun, runsTouching, workerOfRun } from './bindingReads.js';
 import { readSessionSpendMeasured } from '../shares.js';
 import { boundSessionsOf, joinRunSpend } from './runSpend.js';
-import { pageInbox, renderEnvelope, renderInboxEntry } from './envelope.js';
+import { renderEnvelope, renderInboxEntry } from './envelope.js';
 import { MAIL_TOKEN_HEADER, checkMailToken } from './token.js';
 import { attributionVerdict } from './attribution.js';
 import { childReclaimGenerationRead } from './childReclaim.js';
@@ -1520,17 +1520,12 @@ export function registerCoordRoutes(
     const fromId = q.fromId;
     if (!(await requireAttribution(reply, fromId, q.fromUuid, 'fromUuid'))) return;
 
-    const rows = coord.inboxFor(fromId);
     const masker = deps.masker ?? SHAPE_ONLY_MASKER;
-    // Request ids B (RI13): the same quote as the fetch's, read as the attributed recipient.
+    // Request ids B (RI13): the same quote as the fetch's, read as the attributed recipient, for the page's rows only (F1).
     const reads = quoteReadsFor(coord, (mid) => (deps.operatorModel === undefined ? NO_PRIVATE_STORE
       : deps.operatorModel.quotedMessage(mid, { at: deps.time.clock.wall(), caller: 'recipient' })));
-    const entries = rows.map((r) => {
-      const attested = quoteFor(r, reads);
-      return { deliveryId: r.deliveryId, text: masker.maskDeep(renderInboxEntry(r.deliveryId, r.envelope)),
-        ...(attested === undefined ? {} : { attested: masker.maskDeep(attested) }) };
-    });
-    const { page, remaining } = pageInbox(entries, MAIL_INBOX_PAGE_MAX_BYTES);
+    const entries = coord.inboxFor(fromId).map((r) => ({ deliveryId: r.deliveryId, row: r, text: masker.maskDeep(renderInboxEntry(r.deliveryId, r.envelope)) }));
+    const { page, remaining } = quotedInboxPage(entries, reads, MAIL_INBOX_PAGE_MAX_BYTES, masker);
     return reply.code(200).send({ ok: true, deliveries: page, remaining, abandoned: coord.abandonedCount(fromId) });
   });
 
@@ -1579,7 +1574,9 @@ export function registerCoordRoutes(
     const pair = typeof q.fromId === 'string' && typeof q.fromUuid === 'string' ? { fromId: q.fromId, fromUuid: q.fromUuid } : 'absent';
     if (isRecipientOnlyMail(row.mailFromId) && pair !== 'absent' && !(await requireAttribution(reply, pair.fromId, pair.fromUuid, 'fromUuid'))) return;
     const v = mailFetchVerdict(row, { console: signedIn, token: true, pair });
-    if ('refuse' in v) return v.refuse === 'unauthenticated' ? void requireMailToken(req, reply, 'GET /api/mail/:id') : refuseRoute(reply, v.refuse, { detail: MAIL_FETCH_DETAIL[v.refuse] });
+    // `unauthenticated` cannot come back here (the token was proved above), so it answers its own 401 rather than hang (A3).
+    if ('refuse' in v) return v.refuse === 'unauthenticated' ? reply.code(401).send({ ok: false, error: 'unauthenticated', detail: 'no box token presented' })
+      : refuseRoute(reply, v.refuse, { detail: MAIL_FETCH_DETAIL[v.refuse] });
     return serve(row, v.serve === 'as-before' ? null : v.via === 'console' ? 'operator' : 'recipient');
   });
 

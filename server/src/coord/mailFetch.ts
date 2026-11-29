@@ -10,6 +10,8 @@
 import { attestedQuoteOf, type CitedRead } from '../operatorModel/attestedQuote.js';
 import { quoteNamesOf, type RenderedQuote } from '../operatorModel/quoteNames.js';
 import type { NameListVerdict } from '../operatorModel/nameListState.js';
+import { MESSAGE_TEXT_MAX_BYTES } from '../../../shared/operatorMessages.js';
+import { pageInbox } from './envelope.js';
 import { isRecipientOnlyMail } from './requestMail.js';
 
 /** The quote read's kinds of a present row: each word once, here, so the coordination word census admits them through
@@ -90,7 +92,49 @@ export function quoteReadsOf(s: QuoteSources): QuoteReads {
   };
 }
 
+type QuotedMail = { readonly mailFromId: string; readonly requestId: number | null };
+
 /** The one renderer every envelope route calls: a quote only for mail from the Overlord's role that names a request. */
-export function quoteFor(mail: { readonly mailFromId: string; readonly requestId: number | null }, reads: QuoteReads): AttestedField | undefined {
+export function quoteFor(mail: QuotedMail, reads: QuoteReads): AttestedField | undefined {
   return isRecipientOnlyMail(mail.mailFromId) && mail.requestId !== null ? attestedFieldOf(reads, mail.requestId) : undefined;
+}
+
+// THE INBOX PAGES BEFORE IT QUOTES (review 4319 F1). A quote's size is known only from the private store's read, and that read
+// writes the read-ledger line, so the page cannot be cut by a quote's real size without reading entries it then cuts. It
+// reserves each quote's ceiling instead: a fixed head, and per cited message a fixed line and the store's own cap on a
+// message's text. The citations come from the coordination store, which writes no ledger line. Only the page's rows are then
+// quoted, so an entry the page cuts reads nothing from the private store, and the page's real bytes stay within its budget.
+/** The fixed bytes of a quote's head, and of each line beside its text, as the page counts them. */
+export const QUOTE_HEAD_BYTES = 96;
+export const QUOTE_LINE_BYTES = 96;
+
+/** The bytes a rendered quote takes in the inbox's page: its head, and each line with its text if it carries one. */
+export function attestedBytes(f: AttestedField): number {
+  if (!('lines' in f)) return QUOTE_HEAD_BYTES;
+  return f.lines.reduce((n, l) => n + QUOTE_LINE_BYTES + ('text' in l ? Buffer.byteLength(l.text, 'utf8') : 0), QUOTE_HEAD_BYTES);
+}
+
+/** What the page reserves for a mail's quote before any private read: none for a mail that is not quoted; the head alone when
+ *  the citations cannot be read (the quote is then the unmeasured head); else the head and each cited message at its cap. */
+export function quoteReserveOf(mail: QuotedMail, reads: QuoteReads): number {
+  if (!isRecipientOnlyMail(mail.mailFromId) || mail.requestId === null) return 0;
+  let n: number;
+  try { n = reads.citations(mail.requestId).length; } catch { return QUOTE_HEAD_BYTES; }
+  return QUOTE_HEAD_BYTES + n * (QUOTE_LINE_BYTES + MESSAGE_TEXT_MAX_BYTES);
+}
+
+/** One inbox page with its quotes: cut first, each entry sized as its text and its quote's reserve, then only the page's rows
+ *  quoted, each quote masked. */
+export function quotedInboxPage<E extends { readonly deliveryId: number; readonly text: string; readonly row: QuotedMail }>(
+  entries: readonly E[], reads: QuoteReads, budget: number, masker: { maskDeep<T>(v: T): T },
+): { page: { deliveryId: number; text: string; attested?: AttestedField }[]; remaining: number } {
+  const reserve = new Map(entries.map((e) => [e, quoteReserveOf(e.row, reads)]));
+  const { page, remaining } = pageInbox(entries, budget, (e) => Buffer.byteLength(e.text, 'utf8') + reserve.get(e)!);
+  return {
+    page: page.map((e) => {
+      const attested = quoteFor(e.row, reads);
+      return { deliveryId: e.deliveryId, text: e.text, ...(attested === undefined ? {} : { attested: masker.maskDeep(attested) }) };
+    }),
+    remaining,
+  };
 }

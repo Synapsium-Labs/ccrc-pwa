@@ -146,8 +146,8 @@ const request = (r: Rig, cites: readonly { messageId: number; sha256: string }[]
 };
 
 /** A mail queued to `toId` from `fromId`, the way `insertSystemMailTx` queues one: the row, the delivery, the stored envelope. */
-const queue = (r: Rig, fromId: string, requestId: number | null, kind: 'status' | 'finding' = 'status', toId = COORD) => {
-  const subject = 'a relayed request'; const body = 'the relay body';
+const queue = (r: Rig, fromId: string, requestId: number | null, kind: 'status' | 'finding' = 'status', toId = COORD, body = 'the relay body') => {
+  const subject = 'a relayed request';
   const m = r.coord.insertMail({ fromId, fromUuid: fromId, toId, runId: null, kind, subject, body, artifacts: [], requestId });
   const d = r.coord.queueDelivery(m.id, toId, '', null, null);
   const envelope = renderEnvelope({ id: d.id, fromId, toId, runId: null, program: null, wave: null, waveOf: null, kind, subject, body, artifacts: [] });
@@ -421,14 +421,23 @@ describe('the fetch-time name check', () => {
       attested: { requestId: owned, lines: [{ messageId: ids.other, withheld: true }, { messageId: named2, at: 1_000, text: NAMED2 }] } });
     expect(res2.body).not.toContain('zq-bravo-x9');
 
-    // The inbox applies the same check.
+    // The inbox applies the same check. Each relay reserves its quote's ceiling, so each is a page of its own (review 4319 F1):
+    // the first page, then the second once the first entry is acked.
     const box = await inbox(r.app, PAIR);
     expect(box.statusCode).toBe(200);
-    expect(box.body).not.toContain('zq-bravo-x9');
+    expect(box.body).not.toContain('zz-alpha');
     const entries = (box.json() as { deliveries: { deliveryId: number; attested?: unknown }[] }).deliveries;
-    expect(entries.find((e) => e.deliveryId === d1.deliveryId)?.attested).toStrictEqual(
+    expect(entries.map((e) => e.deliveryId)).toEqual([d1.deliveryId]);
+    expect(entries[0]!.attested).toStrictEqual(
       { requestId: unowned, lines: [{ messageId: ids.named, withheld: true }, { messageId: ids.clean, at: 1_000, text: CLEAN }] });
-    expect(entries.find((e) => e.deliveryId === d2.deliveryId)?.attested).toStrictEqual(
+    const ack = await r.app.inject({ method: 'POST', url: `/api/mail/${d1.deliveryId}/ack`,
+      headers: { 'x-ccrc-mail-token': TOKEN, 'content-type': 'application/json' }, payload: JSON.stringify(PAIR) });
+    expect(ack.statusCode, ack.body).toBe(200);
+    const box2 = await inbox(r.app, PAIR);
+    expect(box2.body).not.toContain('zq-bravo-x9');
+    const entries2 = (box2.json() as { deliveries: { deliveryId: number; attested?: unknown }[] }).deliveries;
+    expect(entries2.map((e) => e.deliveryId)).toEqual([d2.deliveryId]);
+    expect(entries2[0]!.attested).toStrictEqual(
       { requestId: owned, lines: [{ messageId: ids.other, withheld: true }, { messageId: named2, at: 1_000, text: NAMED2 }] });
   });
 
@@ -472,6 +481,80 @@ describe('GET /api/mail/inbox: the quote beside the entry', () => {
   });
 });
 
+describe('GET /api/mail/inbox: the page is cut before anything is quoted (review 4319 F1)', () => {
+  const quoteLines = (r: Rig) => r.db.prepare("SELECT scope, caller, outcome FROM read_ledger WHERE door = 'mail-quote' ORDER BY id").all();
+  type Page = { deliveries: { deliveryId: number }[]; remaining: number };
+
+  it('case 11: two pages of Overlord entries: the ledger lines are exactly the page\'s quoted messages, and the cut entry reads nothing', async () => {
+    const r = await rig();
+    const W1 = 'the first relayed words';
+    const W2 = 'the second relayed words';
+    const m1 = say(r, W1);
+    const m2 = say(r, W2);
+    const d1 = queue(r, 'overlord', request(r, [{ messageId: m1, sha256: sha256Of(W1) }]));
+    const d2 = queue(r, 'overlord', request(r, [{ messageId: m2, sha256: sha256Of(W2) }]));
+    const first = await inbox(r.app, PAIR);
+    expect(first.statusCode).toBe(200);
+    expect((first.json() as Page).deliveries.map((e) => e.deliveryId)).toEqual([d1.deliveryId]);
+    expect((first.json() as Page).remaining).toBe(1);
+    expect(first.body).not.toContain(W2);
+    expect(quoteLines(r)).toEqual([{ scope: `message:${m1}`, caller: 'recipient', outcome: 'rows' }]);
+    // The first entry acked, the second page is that entry alone, and only now is its message read.
+    const ack = await r.app.inject({ method: 'POST', url: `/api/mail/${d1.deliveryId}/ack`,
+      headers: { 'x-ccrc-mail-token': TOKEN, 'content-type': 'application/json' }, payload: JSON.stringify(PAIR) });
+    expect(ack.statusCode, ack.body).toBe(200);
+    const second = await inbox(r.app, PAIR);
+    expect((second.json() as Page).deliveries.map((e) => e.deliveryId)).toEqual([d2.deliveryId]);
+    expect((second.json() as Page).remaining).toBe(0);
+    expect(quoteLines(r)).toEqual([
+      { scope: `message:${m1}`, caller: 'recipient', outcome: 'rows' }, { scope: `message:${m2}`, caller: 'recipient', outcome: 'rows' }]);
+  });
+
+  it('case 12: a page whose budget the quote would pass: the Overlord entry waits for the next page, and its message is not read', async () => {
+    const r = await rig();
+    const mid = say(r, RELAY_WORDS);
+    const ordinary = queue(r, OTHER, null, 'finding', COORD, 'o'.repeat(5000));
+    queue(r, 'overlord', request(r, [{ messageId: mid, sha256: sha256Of(RELAY_WORDS) }]));
+    const res = await inbox(r.app, PAIR);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toStrictEqual({ ok: true, remaining: 1, abandoned: 0,
+      deliveries: [{ deliveryId: ordinary.deliveryId, text: renderInboxEntry(ordinary.deliveryId, ordinary.envelope) }] });
+    expect(quoteLines(r)).toEqual([]);
+  });
+});
+
+describe('the name check at the route, as the list reads at each fetch (review 4319 A6)', () => {
+  it('case 13: the list changed between two fetches: a line it did not name renders, then is withheld once it does', async () => {
+    const r = await rig({ armed: true });
+    await r.putList([{ text: 'zz-alpha', mode: 'part' }]);
+    const WORDS = 'ask qq-delta about the next wave';
+    const mid = say(r, WORDS);
+    const d = queue(r, 'overlord', request(r, [{ messageId: mid, sha256: sha256Of(WORDS) }]));
+    const before = await fetchMail(r.app, d.deliveryId, { pair: PAIR });
+    expect((before.json() as { attested: unknown }).attested).toStrictEqual({ requestId: expect.any(Number), lines: [{ messageId: mid, at: 1_000, text: WORDS }] });
+    await r.putList([{ text: 'qq-delta', mode: 'part' }]);
+    const after = await fetchMail(r.app, d.deliveryId, { pair: PAIR });
+    expect(after.statusCode).toBe(200);
+    expect((after.json() as { attested: unknown }).attested).toStrictEqual({ requestId: expect.any(Number), lines: [{ messageId: mid, withheld: true }] });
+    expect(after.body).not.toContain('qq-delta');
+  });
+
+  it('case 14: a list that cannot be read at fetch withholds every attested line, keeps the other lines, and the fetch still answers 200', async () => {
+    const r = await rig({ armed: true });
+    await r.putList([{ text: 'zz-alpha', mode: 'part' }]);
+    const WORDS = 'a sentence with no listed name in it';
+    const mid = say(r, WORDS);
+    const rid = request(r, [{ messageId: mid, sha256: sha256Of(WORDS) }, { messageId: 9_999, sha256: sha256Of('gone') }]);
+    const d = queue(r, 'overlord', rid);
+    r.db.exec('ALTER TABLE private_name_list RENAME TO private_name_list_gone');
+    const res = await fetchMail(r.app, d.deliveryId, { pair: PAIR });
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as { attested: unknown }).attested).toStrictEqual({ requestId: rid,
+      lines: [{ messageId: mid, withheld: true }, { messageId: 9_999, noLongerOnRecord: true }] });
+    expect(res.body).not.toContain(WORDS);
+  });
+});
+
 describe('the quote is rendered, never stored', () => {
   it('case 9: after fetches (recipient and console) and the inbox read, no column of mail or mail_deliveries holds the quoted text, and no row changed', async () => {
     const r = await rig({ armed: true });
@@ -498,7 +581,7 @@ describe('the quote is rendered, never stored', () => {
 });
 
 describe('the census (RI13): every route that reads an envelope also reads the quote', () => {
-  it('case 10: the routes of routes.ts that call deliveryEnvelope( or inboxFor( are exactly the two mail readers, and each calls quoteFor(', () => {
+  it('case 10: the routes of routes.ts that call deliveryEnvelope( or inboxFor( are exactly the two mail readers, and each calls quoteFor( or the inbox page that calls it', () => {
     const src = readFileSync(fileURLToPath(new URL('../src/coord/routes.ts', import.meta.url)), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     const reg = /\bapp\.(get|post|put|patch|delete)\(\s*(['"`])([^'"`]+)\2/g;
@@ -507,7 +590,9 @@ describe('the census (RI13): every route that reads an envelope also reads the q
     const chunks = marks.map((m, i) => ({ route: m.route, text: src.slice(m.at, marks[i + 1]?.at ?? src.length) }));
     const readers = chunks.filter((c) => /\bdeliveryEnvelope\(/.test(c.text) || /\binboxFor\(/.test(c.text));
     expect(readers.map((c) => c.route).sort()).toEqual(['GET /api/mail/:id', 'GET /api/mail/inbox']);
-    const without = readers.filter((c) => !/\bquoteFor\(/.test(c.text)).map((c) => c.route);
+    // The inbox reads through `quotedInboxPage(`, which quotes the page's rows through `quoteFor(` (review 4319 F1; its cases
+    // and mutant QR11 hold that it quotes nothing the page cuts).
+    const without = readers.filter((c) => !/\b(?:quoteFor|quotedInboxPage)\(/.test(c.text)).map((c) => c.route);
     expect(without).toEqual([]);
   });
 });
