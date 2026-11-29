@@ -215,9 +215,9 @@ function propertyCases(m: M): Record<string, SuiteCase> {
 // ------------------------------------------------------------------------------------------- the request and the answer
 
 const req = (m: M, ...paths: string[]) => m.touchedRequestOf(paths.map((p) => ep(p)))!;
-const rows = (items: unknown[], shown = items.length, total = items.length): HistoryReadOutcome => ({
+const rows = (items: unknown[], shown = items.length, total = items.length, exit: 0 | 3 = 0): HistoryReadOutcome => ({
   kind: 'answer',
-  answer: { outcome: 'rows', exit: 0, items: items as never, shown, total,
+  answer: { outcome: 'rows', exit, items: items as never, shown, total,
     scope: { kind: 'overlord', id: 'all', project: null, families: [], families_total: 0, transcripts: 1 } },
 });
 const item = (asked: number, file: string, sessions: unknown[], whole = true) =>
@@ -266,7 +266,8 @@ export function touchedAnswerCases(m: M): Record<string, SuiteCase> {
       expect(no({ kind: 'many-agents' })).toEqual({ kind: 'unmeasured', why: 'many-agents' });
       expect(no({ kind: 'unsupported' })).toEqual({ kind: 'unmeasured', why: 'not-served' });
       expect(no({ kind: 'not-started' })).toEqual({ kind: 'unmeasured', why: 'link-down' });
-      // The port's lost is an answer off the reader's grammar or an agent error after the send, not the link being down.
+      // The port's lost is every loss after the send (an off-grammar reply, an agent error, the agent's timeout, an abort, a link
+      // that drops after the send); link-down is only a request that never started.
       expect(no({ kind: 'lost' })).toEqual({ kind: 'unmeasured', why: 'answer-lost' });
       expect(no({ kind: 'timeout' })).toEqual({ kind: 'unmeasured', why: 'deadline' });
       expect(no(ans({ outcome: 'busy' }))).toEqual({ kind: 'unmeasured', why: 'busy' });
@@ -326,6 +327,33 @@ export function touchedAnswerCases(m: M): Record<string, SuiteCase> {
     },
     'a path the runner refused costs that path alone: path-refused, and its neighbour stands': () => {
       const a = no(rows([{ asked: 0, file: 'a/x.ts', pathRefused: true, trust: 'untrusted' }, item(1, 'a/y.ts', [s('lane-b')])]));
+      expect(a).toEqual({ kind: 'rows', partial: ['path-refused'], rows: [{ path: 'a/y.ts', ccrcId: 'lane-b', latestMs: T }] });
+    },
+    // The carries of review 4244 (F3): the shapes the loop reads alike, each cased.
+    'a path the runner refused at a later index costs that path alone: the neighbours on both sides stand': () => {
+      const three = req(m, 'a/x.ts', 'a/y.ts', 'a/z.ts');
+      const refusedAt = (k: number) => ({ asked: k, file: three.paths[k], pathRefused: true, trust: 'untrusted' });
+      const middle = m.touchedAnswerOf(rows([item(0, 'a/x.ts', [s('lane-a')]), refusedAt(1), item(2, 'a/z.ts', [s('lane-c')])]), three, false);
+      expect(middle).toEqual({ kind: 'rows', partial: ['path-refused'], rows: [
+        { path: 'a/x.ts', ccrcId: 'lane-a', latestMs: T }, { path: 'a/z.ts', ccrcId: 'lane-c', latestMs: T }] });
+      const last = m.touchedAnswerOf(rows([item(0, 'a/x.ts', [s('lane-a')]), item(1, 'a/y.ts', [s('lane-b')]), refusedAt(2)]), three, false);
+      expect(last).toEqual({ kind: 'rows', partial: ['path-refused'], rows: [
+        { path: 'a/x.ts', ccrcId: 'lane-a', latestMs: T }, { path: 'a/y.ts', ccrcId: 'lane-b', latestMs: T }] });
+    },
+    'a path the runner refused beside a short items list: both path-refused and budget are named, in their order': () => {
+      const three = req(m, 'a/x.ts', 'a/y.ts', 'a/z.ts');
+      const a = m.touchedAnswerOf(rows([item(0, 'a/x.ts', [s('lane-a')]), { asked: 1, file: 'a/y.ts', pathRefused: true }], 2, 3), three, false);
+      expect(a).toEqual({ kind: 'rows', partial: ['path-refused', 'budget'], rows: [{ path: 'a/x.ts', ccrcId: 'lane-a', latestMs: T }] });
+    },
+    'every path the runner refused: a partial read naming path-refused, never measured and never nothing touched': () => {
+      // The runner answers exit 3 (nothing found) when no path was read; the decider reads its items, not its exit.
+      const a = no(rows([{ asked: 0, file: 'a/x.ts', pathRefused: true }, { asked: 1, file: 'a/y.ts', pathRefused: true }], 2, 2, 3));
+      expect(a).toEqual({ kind: 'rows', partial: ['path-refused'], rows: [] });
+      expect(m.touchedReadOf(a, { kind: 'measured', runs: new Map() })).toEqual({ kind: 'partial', hits: [], why: ['path-refused'] });
+    },
+    'measured behaviour, kept as a choice (review 4244 F6): a forged item that marks its path refused and carries sessions is read as a refused path, and its sessions are dropped': () => {
+      const forged = { ...item(0, 'a/x.ts', [s('lane-a')]), pathRefused: true };
+      const a = no(rows([forged, item(1, 'a/y.ts', [s('lane-b')])]));
       expect(a).toEqual({ kind: 'rows', partial: ['path-refused'], rows: [{ path: 'a/y.ts', ccrcId: 'lane-b', latestMs: T }] });
     },
     'thirty-two sessions on an item are taken': () => {

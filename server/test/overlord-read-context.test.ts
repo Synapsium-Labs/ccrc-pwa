@@ -23,6 +23,7 @@ import { identifierReferences, parseSource, type ParsedFile } from './scan/parse
 import { removeTmpFixturesEachTest, mkTmp } from './tmpHelpers.js';
 import { rewriteRelativeImports } from './sim/mutate.js';
 import { measureReachCases, type ReadContextModule } from './sim/overlordHistorySets.js';
+import { IS_DARWIN, itLinuxOnly } from './platformFixtures.js';
 
 removeTmpFixturesEachTest();
 
@@ -75,7 +76,7 @@ const stable = (j: Record<string, unknown> | null): Record<string, unknown> => {
 };
 
 describe('Task 1 characterization: what the moved helpers decide, through the CLI in a child process', () => {
-  it('an absent store', () => {
+  itLinuxOnly('history-store')('an absent store', () => {
     const box = makeHistoryBox('ccrc-ovr-rc-absent-');
     const r = tree(box);
     expect([r.code, r.json?.['reason'] ?? null, r.json?.['store_id'] ?? null], r.stderr).toEqual([6, null, null]);
@@ -86,7 +87,7 @@ describe('Task 1 characterization: what the moved helpers decide, through the CL
     expect(r.stdout.trim().split('\n')).toHaveLength(1);
   }, HEAVY);
 
-  it('an unreadable store: a page destroyed past the header is store-unmeasured, with its store id', () => {
+  itLinuxOnly('history-store')('an unreadable store: a page destroyed past the header is store-unmeasured, with its store id', () => {
     const box = makeHistoryBox('ccrc-ovr-rc-unreadable-');
     seedFamily(box, { id: ID, project: PROJECT, uuid: TA, generation: G1, rows: cycles(TA, 1) });
     const db = new DatabaseSync(dbFile(box));
@@ -107,7 +108,7 @@ describe('Task 1 characterization: what the moved helpers decide, through the CL
     expect(fs.existsSync(path.join(box.home, 'tmux-calls')), 'answered before any identity read').toBe(false);
   }, HEAVY);
 
-  it('a damaged table answers exit 5, store-read-failed, with its store id', () => {
+  itLinuxOnly('history-store')('a damaged table answers exit 5, store-read-failed, with its store id', () => {
     const box = makeHistoryBox('ccrc-ovr-rc-damaged-');
     seedFamily(box, { id: ID, project: PROJECT, uuid: TA, generation: G1, rows: cycles(TA, 1) });
     const db = new DatabaseSync(dbFile(box), { enableForeignKeyConstraints: false });
@@ -118,7 +119,7 @@ describe('Task 1 characterization: what the moved helpers decide, through the CL
     expect(r.stderr).toContain('ccrc history: store-read-failed: no such table: redact_hashes');
   }, HEAVY);
 
-  it("a good read names the store's id", () => {
+  itLinuxOnly('history-store')("a good read names the store's id", () => {
     const box = makeHistoryBox('ccrc-ovr-rc-good-');
     seedFamily(box, { id: ID, project: PROJECT, uuid: TA, generation: G1, rows: cycles(TA, 2) });
     expect(runSweep(box).code).toBe(0);
@@ -134,7 +135,7 @@ describe('Task 1 characterization: what the moved helpers decide, through the CL
     });
   }, HEAVY);
 
-  it('a value masked through a recorded pair (the pair index the read builds from redact_hashes)', () => {
+  itLinuxOnly('history-store')('a value masked through a recorded pair (the pair index the read builds from redact_hashes)', () => {
     const box = makeHistoryBox('ccrc-ovr-rc-pair-');
     seedFamily(box, { id: ID, project: PROJECT, uuid: TA, generation: G1, rows: cycles(TA, 2) });
     expect(runSweep(box).code).toBe(0);
@@ -227,9 +228,12 @@ describe('Task 1: read-context.mjs loads in a worker, has no side effects and re
       env: { ...box.env, OVERLORD_TEST_OPENSPY: spy, NODE_OPTIONS: preloadOptions([OPENSPY]) },
     });
     expect(r.status, r.stderr).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual({ role: '', darwin: false, statSettled: true });
+    // On a Mac the Darwin row answers first, before any read (history spec section 8.3's table, O24's Darwin row), so the
+    // spy records no read of the store there; on Linux it records the store reads (issue #3607).
+    expect(JSON.parse(r.stdout)).toEqual({ role: '', darwin: IS_DARWIN, statSettled: true });
     const opened = fs.existsSync(spy) ? fs.readFileSync(spy, 'utf8') : '';
-    expect(opened, 'CONTROL: the spy recorded the store reads').not.toBe('');
+    if (IS_DARWIN) expect(opened, 'the Darwin row reads nothing of the store').not.toContain(box.root);
+    else expect(opened, 'CONTROL: the spy recorded the store reads').not.toBe('');
     expect(opened).not.toContain('ccrc.env');
   }, HEAVY);
 });

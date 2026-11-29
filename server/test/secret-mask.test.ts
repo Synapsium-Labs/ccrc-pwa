@@ -1269,7 +1269,7 @@ describe('the rulings: every egress of session-derived text goes through the mas
     '/api/coord/scope-sweep': "the sweep's two switches, each a marker state word (D-7994)",
     '/api/coord/delegation-adopt': "the adoption switch's marker state, two capability words, refusal words, and the lane's counts and kept worktrees' projects, names and parent sessions: no session text (D-8112, D-8114)",
     '/api/coord/delegation-backfill': "the one-time pass's dry run: counts by kind and age, a mode word, an instant and the basis's fixed words: no session text, no record id (D-8874)",
-    '/api/testbox': "the test box's state and reasons, the two hosts' tool versions and the run counts, and the newest trusted build's delivery standing (fixed words, counts, a release tag and a time per part, never a case or its text): no session text (D-7411; wave 184)",
+    '/api/testbox': "the test box's state and reasons, the two hosts' tool versions and the run counts, and the newest trusted build's delivery standing (fixed words, counts, a release tag and a time per part, never a case or its text) and frames standing (fixed words, build names and frame ids, never a frame's text, token or hash): no session text (D-7411; wave 184; wave 198)",
     '/api/testbox/admin': "the test box's connection state, pin fingerprint and act ledger: no address, no secret, no session text (D-8166)",
     '/api/testbox/builds': "each Claude Code build's capture verdict, its times and counts and the test box's replay output: no session text (D-8289)",
     '/api/approvals/:id/ruling': 'a signed ruling read by the fleet box (a mask would break the signature); its input is shape-redacted at write',
@@ -1319,6 +1319,7 @@ describe('the rulings: every egress of session-derived text goes through the mas
     // state word, an actor label and its kind, a time and a seq; the page's facts are integers; no session-written text.
     '/api/overlord/sequence': "the sequence's lines (closed kinds and state words, server-minted ids, actor labels and kinds, times and seqs), the cursor, the head, the prune floor and the restore generation, and its refusals' fixed phrases (its 503 says only that the sequence could not be read, never the store's text: review 3978 F4): no session-written text (Overlord W1 sequence C)",
     '/api/overlord/restore': "the authority guard's state: one of three closed words and a closed cause or reason word (AUTHORITY_STATE_WORDS, AUTHORITY_STATE_CAUSES, AUTHORITY_STATE_WHYS); no session-written text (Overlord W1 authority journal C)",
+    '/api/overlord/act-head': "the act journal's newest head and nothing else: a version, the head (a day, a sequence, the journal id, a hex digest, and a base64 signature or a closed unsigned word) or absent, the server key's PEM public half or null, and the asked sequence with its hex digest or a closed word. No session-written text and no other field rides that answer. The console checks the signature against the head and the key byte for byte, so a mask that rewrote any run of them would break that check (Overlord W2, act journal A)",
     '/api/linking': "the caller's project name, the operator's team key and override, and the measured visibility: closed words, a repository slug, a time; no session text (D-8147)",
   };
 

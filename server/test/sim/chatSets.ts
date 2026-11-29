@@ -570,6 +570,33 @@ export function historyItemsCases(m: ChatWordsModule): Record<string, SuiteCase>
       expect(rowShape(rows)).toEqual(['history-text', 'pane-turn', 'r8']);
       expect(m.historyItemsToChat([{ uuid: 'e2', role: 'user', text: 'typed in the pane', trust: 'untrusted' }], [e]).map((r) => r.kind)).toEqual(['pane-turn']);
     },
+    // Review 4268: the earlier-generation walk follows the turn's one definition (`replyTurnStart`), pinned here as the live walk is.
+    'an earlier page bounds a reply\'s turn by its previous reply\'s key: a prompt mid-turn does not move the start': () => {
+      const prev = replyEntry(7, T0, { entryUuid: 'e0' });
+      const e = replyEntry(8, T0 + 1, { entryUuid: 'e2', previousEntryUuid: 'e0' });
+      const rows = m.historyItemsToChat([
+        { uuid: 'e0', role: 'assistant', text: 'the reply before', trust: 'untrusted' },
+        { uuid: 'u1', role: 'user', text: 'go', trust: 'untrusted' },
+        { uuid: 'e1', role: 'assistant', text: 'the turn\'s early text', trust: 'untrusted' },
+        { uuid: 'u2', role: 'user', text: 'a prompt taken mid-turn', trust: 'untrusted' },
+        { uuid: 'e1b', role: 'assistant', text: 'the turn\'s later text', trust: 'untrusted' },
+        { uuid: 'e2', role: 'assistant', text: 'the recorded one', trust: 'untrusted' },
+      ], [prev, e]);
+      expect(rowShape(rows)).toEqual(['r7', 'pane-turn', 'pane-turn', 'r8']);
+    },
+    'with no previous key an earlier page bounds the turn at its newest opening item: a notice or a typed command inside it opens none': () => {
+      const e = replyEntry(8, T0, { entryUuid: 'e2' });
+      const rows = m.historyItemsToChat([
+        { uuid: 'u1', role: 'user', text: 'go', trust: 'untrusted' },
+        { uuid: 'e1', role: 'assistant', text: 'the turn\'s early text', trust: 'untrusted' },
+        { uuid: 'n1', role: 'user', text: '<task-notification><task-id>b1</task-id></task-notification>', trust: 'untrusted' },
+        { uuid: 'c1', role: 'user', text: '<command-name>/status</command-name>', trust: 'untrusted' },
+        { uuid: 'e1b', role: 'assistant', text: 'the turn\'s later text', trust: 'untrusted' },
+        { uuid: 'e2', role: 'assistant', text: 'the recorded one', trust: 'untrusted' },
+      ], [e]);
+      expect(rows.some((r) => r.kind === 'history-text'), 'every assistant item of the turn is the reply\'s').toBe(false);
+      expect(rowShape(rows).at(-1)).toBe('r8');
+    },
   };
 }
 
@@ -715,6 +742,9 @@ export const CHAT_MUTANT_SETS: Record<string, MutantSet<never>> = {
     // PR B.
     { id: 'H3 a recorded reply drawn as its history text', old: "const recorded = typeof it['uuid'] === 'string' ? byEntry.get(it['uuid']) : undefined;", new: 'const recorded = undefined as ReplyEntry | undefined;' },
     { id: 'H4 a recorded reply drawn once per block', old: '      if (drawn.has(recorded.row.id)) return [];\n', new: '' },
+    // Review 4268: the earlier-generation walk's bound and opener.
+    { id: 'H5 the previous reply\'s key replaced by none', old: "byEntry.get(uuid)!.row.previousEntryUuid ?? null)", new: 'null)' },
+    { id: 'H6 every user item opens a turn', old: "opens: it['role'] === 'user' && typeof it['text'] === 'string' && replyTurnOpens(it['text']),", new: "opens: it['role'] === 'user'," },
   ]),
   'pwa/src/overlord/chatWords.ts#ceilingNotBefore': set<ChatWordsModule>(WORDS, ceilingNotBeforeCases, [
     { id: 'CB1 the wait not capped', old: 'Math.min(retryAfterS * 1000, CEILING_WAIT_MAX_MS)', new: 'retryAfterS * 1000' },

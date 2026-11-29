@@ -51,6 +51,7 @@ import type { ReadinessLane } from './overlordReadinessLane.js';
 import type { SpendUsageRead } from './portfolioStore.js';
 import { overlordSpendOf } from './spend.js';
 import type { ReadinessWithSpend } from '../../../shared/overlordSpend.js';
+import type { readActHeadAnswer } from './overlordActHeadLane.js';
 import { INVARIANTS_READ_ROWS_MAX, invariantsReadAnswer, type FindingsRead, type InvariantPassFact } from './overlordSequenceDoor.js';
 import type { FindingMode, FindingTally } from './invariantFindingsStore.js';
 import type { SequenceRead } from './overlordSequenceStore.js';
@@ -129,6 +130,9 @@ export interface OverlordRouteDeps {
   /** The usage sweep's reading of a session, for the Overlord's own spend beside the readiness word (home requests A, HQ9). Absent
    *  (a test, a script): the readiness answer carries no `spend`, as an older server's does not. */
   readonly liveSpend?: SpendUsageRead;
+  /** The act journal's signed head read (W2 act journal A, `coord/overlordActHeadLane.ts#readActHeadAnswer`); absent when the
+   *  journal is not wired (a test, a script), and the door answers `unavailable`. */
+  readonly actHead?: (at: number | null) => ReturnType<typeof readActHeadAnswer>;
   /** The operator's read of the invariant monitor (sequence C): its mode and last pass, and the findings store's reads, each list
    *  asked for one row past the cut so a cut can be told. Absent (no monitor, no store, a test): the read answers 503. */
   readonly invariants?: {
@@ -727,6 +731,16 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
     const d = deps.coord.designationRead();
     const answer: ReadinessWithSpend = { ...read.wire, spend: overlordSpendOf(d, d.kind === 'designated' ? deps.liveSpend(d.sessionId) : 'not-asked') };
     return answer;
+  });
+
+  // The act journal's signed head (W2 act journal A, §7.6): session-gated, no box token, no step-up, a read that writes nothing.
+  // `at` is the head the console kept; its digest is answered, `absent` past the head, or `unmeasured`. Ids, words and hashes only.
+  app.get('/api/overlord/act-head', async (req, reply) => {
+    const q = (req.query ?? {}) as { at?: unknown };
+    if (q.at !== undefined && (typeof q.at !== 'string' || !/^[1-9][0-9]{0,15}$/.test(q.at))) return refuseRoute(reply, 'bad-request');
+    const read = deps.actHead?.(q.at === undefined ? null : Number(q.at)) ?? null;
+    if (read === null || !read.ok) return refuseRoute(reply, 'unavailable', { detail: read === null ? 'the act journal is not wired on this server' : read.why });
+    return read.wire;
   });
 
   // The operator's read of the invariant monitor (sequence C; §10.4, question 18): session-gated, no box token, no step-up. Before

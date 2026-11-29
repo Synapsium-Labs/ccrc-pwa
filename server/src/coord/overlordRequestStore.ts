@@ -27,6 +27,13 @@ import {
   type RequestMoveRefusal,
 } from './overlordRequests.js';
 import { stampSequenceInTx, type SequenceLineInput } from './overlordSequenceStore.js';
+import { endRecorded } from '../../../shared/programmeLifecycle.js';
+import { FOLLOW_ON_ACTOR_ID } from './doneTests.js';
+import { programmeRowOf, runFactsOf } from './programmeLifecycleStore.js';
+import {
+  dependencyMove, followOnAdmit, followOnCandidates, parentMove, type DependencyTarget, type FollowOnAsk, type ParentFacts,
+} from './requestFollowOn.js';
+import { REQUEST_MEASURES_WINDOW_MS, requestMeasures, type RequestMeasures } from './requestMeasures.js';
 import { programmeRequestVerdict, REQUEST_UNREAD_DETAIL, requestOwnerReadOf, type RequestOwnerRead, type RequestRefusal } from './requestMail.js';
 
 /** One request as stored. `state` is the stored word: a word this build lacks is carried as it is, and no move leaves it. */
@@ -304,9 +311,25 @@ export function planRequestMoveInTx(db: DatabaseSync, m: RequestMoveInput): Move
   };
 }
 
+/** One server move the follow-on step made after a caller's move (done tests B, DT11). */
+export interface FollowOnApplied { readonly id: number; readonly move: RequestMove; readonly seq: number | null }
+
 /** Applies a plan made in the same `tx()`: the row (with its one revision raise), the move row with the act id, a parent's clock
- *  when this move ends its last open child (F2), and the stamp when the state word changed. Throws when the plan no longer holds. */
-export function applyRequestMoveInTx(db: DatabaseSync, plan: RequestMovePlan, actId: number | null):
+ *  when this move ends its last open child (F2), and the stamp when the state word changed. Throws when the plan no longer holds.
+ *  Then the follow-on step (done tests B, DT11): the parent and dependency moves this move causes, as actor `server`, under a
+ *  savepoint, so the caller's move stands whatever the step does (RQ18). `reads` is the step's read port, the store's own by
+ *  default. */
+export function applyRequestMoveInTx(db: DatabaseSync, plan: RequestMovePlan, actId: number | null, reads: FollowOnReads = FOLLOW_ON_READS):
+  { readonly row: RequestRow; readonly move: RequestMoveRow; readonly seq: number | null; readonly followOns: readonly FollowOnApplied[] } {
+  const applied = applyMoveRowInTx(db, plan, actId);
+  const moved = { id: applied.row.id, to: plan.to, parentRequestId: applied.row.parentRequestId };
+  const followOns = followOnWalkInTx(db, moved.id, () => followOnCandidates({ ...moved, isParent: reads.childrenOf(db, moved.id).length > 0 }),
+    plan.input.at, reads);
+  return { ...applied, followOns };
+}
+
+/** The move itself, with no follow-on: the caller's move, and each move the follow-on step makes (which walks its own). */
+function applyMoveRowInTx(db: DatabaseSync, plan: RequestMovePlan, actId: number | null):
   { readonly row: RequestRow; readonly move: RequestMoveRow; readonly seq: number | null } {
   const again = planRequestMoveInTx(db, plan.input);
   if (!again.ok || again.plan.to !== plan.to || again.plan.revisionBefore !== plan.revisionBefore
@@ -345,6 +368,165 @@ export function applyRequestMoveInTx(db: DatabaseSync, plan: RequestMovePlan, ac
   const row = requestById(db, m.id);
   if (row === 'absent') throw new Error(`request ${m.id} not read back after its move`);
   return { row, move, seq };
+}
+
+// ── The follow-on step (Overlord W2, done tests B, Task B2; plan w2-done-tests.md §7, DT11) ─────────────────────────────────
+//
+// After a move, the parent and dependency moves it causes run here, inside the same transaction, so a parent closes in the
+// transaction that closes its last child and a request unblocks at the event (§5.5). `requestFollowOn.ts` (L1) decides every
+// step: which rows to look at, whether the walk goes on (the cap and the visited set) and each row's move. This code reads the
+// facts it asks for and makes each move through the one move writer, as actor `server` with no act. The whole step runs under a
+// SAVEPOINT: a throw from its reads rolls back to it and is logged, and a follow-on plan that refuses is a returned value, logged
+// too. Either way the caller's move stands (RQ18), and the done-test lane's next pass measures again (DT12).
+
+/** The children of one request, oldest first. */
+export function childrenOf(db: DatabaseSync, id: number): readonly RequestRow[] {
+  return (db.prepare(`SELECT ${ROW_COLS} FROM overlord_requests WHERE parentRequestId = ? ORDER BY id`).all(id) as Record<string, unknown>[])
+    .map(rowOf);
+}
+/** The requests in `blocked` that wait on request `id` (`dependsOn` is `request:<id>`), oldest first. */
+export function blockedOn(db: DatabaseSync, id: number): readonly RequestRow[] {
+  return (db.prepare(`SELECT ${ROW_COLS} FROM overlord_requests WHERE state = 'blocked' AND dependsOn = ? ORDER BY id`)
+    .all(`request:${id}`) as Record<string, unknown>[]).map(rowOf);
+}
+/** Every open request with at least one child, oldest first (a word this build lacks counts as open, as `openRequests` does). */
+export function openParents(db: DatabaseSync): readonly RequestRow[] {
+  return (db.prepare(`SELECT ${ROW_COLS} FROM overlord_requests WHERE id IN `
+    + '(SELECT parentRequestId FROM overlord_requests WHERE parentRequestId IS NOT NULL) ORDER BY id').all() as Record<string, unknown>[])
+    .map(rowOf).filter((r) => !(isRequestState(r.state) && isTerminalRequestState(r.state)));
+}
+/** Every request in `blocked`, oldest first. */
+export function blockedRequests(db: DatabaseSync): readonly RequestRow[] {
+  return (db.prepare(`SELECT ${ROW_COLS} FROM overlord_requests WHERE state = 'blocked' ORDER BY id`).all() as Record<string, unknown>[])
+    .map(rowOf);
+}
+
+/** What `parentMove` reads of one parent, or `unreadable` when a state word this build lacks stands on it or a child. */
+export function parentFactsOf(db: DatabaseSync, p: RequestRow): ParentFacts | 'unreadable' {
+  if (!isRequestState(p.state)) return 'unreadable';
+  const takenFrom = p.takenFrom === null ? null : isRequestState(p.takenFrom) ? p.takenFrom : 'needs-you';
+  const moves = movesOf(db, p.id);
+  const answers = moves.filter((x) => x.move === 'answer-recorded' || x.move === 'answer');
+  const children: ParentFacts['children'][number][] = [];
+  for (const c of childrenOf(db, p.id)) {
+    if (!isRequestState(c.state)) return 'unreadable';
+    children.push({ state: c.state, endedAt: c.closedAt, routed: movesOf(db, c.id).some((x) => x.move === 'route') });
+  }
+  return { state: p.state, takenFrom, answered: answeredSinceNeedsYou(moves), answeredAt: answers.at(-1)?.at ?? null, children };
+}
+
+/** What a request's `dependsOn` names: the request's state, the programme's stored state with whether it is live and its open
+ *  runs (`runFactsOf`), no such row, or `unreadable` (a value of neither form, a state word this build lacks). A programme is
+ *  live until its end is decided (`endRecorded`: the state ended and `planEnd` saying the same), never on the state column
+ *  alone (plan Table 6, F9): a kept end with `planEnd` null unblocks nothing, since no reopen undoes an unblock. */
+export function dependencyTargetOf(db: DatabaseSync, dependsOn: string): DependencyTarget {
+  const req = /^request:([1-9][0-9]*)$/.exec(dependsOn);
+  if (req !== null) {
+    const r = requestById(db, Number(req[1]));
+    if (r === 'absent') return { kind: 'absent' };
+    return isRequestState(r.state) ? { kind: 'request', state: r.state } : { kind: 'unreadable' };
+  }
+  const prog = /^programme:(.+)$/.exec(dependsOn);
+  if (prog === null) return { kind: 'unreadable' };
+  const p = programmeRowOf(db, prog[1]!);
+  if (p === null) return { kind: 'absent' };
+  return { kind: 'programme', state: p.state, live: !endRecorded(p.state, p.planEnd), openRuns: runFactsOf(db, p.slug).open };
+}
+
+/** The step's read port: the store's readers by default, a double in a test. */
+export interface FollowOnReads {
+  readonly childrenOf: (db: DatabaseSync, id: number) => readonly RequestRow[];
+  readonly blockedOn: (db: DatabaseSync, id: number) => readonly RequestRow[];
+  readonly parentFacts: (db: DatabaseSync, p: RequestRow) => ParentFacts | 'unreadable';
+  readonly dependencyTarget: (db: DatabaseSync, dependsOn: string) => DependencyTarget;
+}
+export const FOLLOW_ON_READS: FollowOnReads = {
+  childrenOf, blockedOn, parentFacts: parentFactsOf, dependencyTarget: dependencyTargetOf,
+};
+
+const followOnLog = (line: string): void => { console.warn(`ccrc-server: request follow-on: ${line}`); };
+/** A throw's class as one word, never its message (a message can carry text). */
+const thrownClass = (err: unknown): string => {
+  const name = err instanceof Error ? err.name : null;
+  return name !== null && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(name) ? name : 'thrown';
+};
+
+/** One row's move, decided and then planned and applied through the one writer; null when nothing moves or the plan refuses. */
+function followOnMoveOf(db: DatabaseSync, c: { id: number; ask: FollowOnAsk }, at: number, reads: FollowOnReads):
+  { readonly row: RequestRow; readonly plan: RequestMovePlan } | null {
+  const row = requestById(db, c.id);
+  if (row === 'absent') return null;
+  let decided: { move: RequestMove; reason: RequestMoveReason | null } | null = null;
+  if (c.ask === 'parent') {
+    const facts = reads.parentFacts(db, row);
+    if (facts === 'unreadable') { followOnLog(`request ${row.id} parent unreadable`); return null; }
+    decided = parentMove(facts);
+  } else if (c.ask === 'dependency' && row.state === 'blocked' && row.dependsOn !== null) {
+    decided = dependencyMove({ dependsOn: row.dependsOn, target: reads.dependencyTarget(db, row.dependsOn) });
+  }
+  if (decided === null) return null;
+  const planned = planRequestMoveInTx(db, { id: row.id, move: decided.move, actor: 'server', actorId: FOLLOW_ON_ACTOR_ID, at,
+    expectRevision: row.revision, reason: decided.reason, promiseAt: null, set: {} });
+  if (!planned.ok) { followOnLog(`request ${row.id} ${decided.move} refused: ${planned.why}`); return null; }
+  return { row, plan: planned.plan };
+}
+
+/** The re-measure (done tests B, DT12, F11): the same walk from given rows, with no move first, for the done-test lane's pass
+ *  and its boot pass (each blocked request asked its dependency, each open parent its parent move), so a read that failed or a
+ *  cascade the cap cut short is measured again within a minute. Inside the caller's `tx()`, under the step's savepoint. */
+export function remeasureFollowOnsInTx(db: DatabaseSync, start: readonly { readonly id: number; readonly ask: FollowOnAsk }[], at: number,
+  reads: FollowOnReads = FOLLOW_ON_READS): readonly FollowOnApplied[] {
+  return followOnWalkInTx(db, start[0]?.id ?? 0, () => start, at, reads);
+}
+
+/** The walk, depth-first, under one savepoint: each candidate admitted by `followOnAdmit`, its move made, and the moved row's own
+ *  candidates looked at next. A throw (its first candidates' read included) rolls the walk back to its savepoint and is logged;
+ *  the caller's move is not touched. `origin` names the row the log lines speak of. */
+function followOnWalkInTx(db: DatabaseSync, origin: number, first: () => readonly { readonly id: number; readonly ask: FollowOnAsk }[],
+  at: number, reads: FollowOnReads): readonly FollowOnApplied[] {
+  db.exec('SAVEPOINT request_follow_on');
+  try {
+    const applied: FollowOnApplied[] = [];
+    const seen = new Set<string>();
+    const stack = [...first()].reverse();
+    while (stack.length > 0) {
+      const c = stack.pop()!;
+      if (c.ask === 'dependents') {
+        for (const b of [...reads.blockedOn(db, c.id)].reverse()) stack.push({ id: b.id, ask: 'dependency' });
+        continue;
+      }
+      const key = `${c.ask}:${c.id}`;
+      const admit = followOnAdmit({ moves: applied.length, seen: seen.has(key) });
+      if (admit === 'capped') { followOnLog(`request ${origin} cascade capped at ${applied.length} moves`); break; }
+      if (admit === 'seen') continue;
+      seen.add(key);
+      const next = followOnMoveOf(db, c, at, reads);
+      if (next === null) continue;
+      const done = applyMoveRowInTx(db, next.plan, null);
+      applied.push({ id: next.row.id, move: next.plan.input.move, seq: done.seq });
+      const more = followOnCandidates({ id: next.row.id, to: next.plan.to, parentRequestId: next.row.parentRequestId,
+        isParent: reads.childrenOf(db, next.row.id).length > 0 });
+      for (const x of [...more].reverse()) stack.push(x);
+    }
+    db.exec('RELEASE request_follow_on');
+    return applied;
+  } catch (err) {
+    db.exec('ROLLBACK TO request_follow_on');
+    db.exec('RELEASE request_follow_on');
+    followOnLog(`request ${origin} rolled back: ${thrownClass(err)}`);
+    return [];
+  }
+}
+
+// ── The measures' read (Overlord W2, done tests B, Task B5) ─────────────────────────────────────────────────────────────────
+
+/** M5 and M20 (`requestMeasures.ts`) over every move of each request that moved in the window, so a request's first route or
+ *  first ending is read even when it came before the window. For the board's W2 parts and the digest; it adds no route. */
+export function requestMeasuresRead(db: DatabaseSync, now: number): RequestMeasures {
+  const rows = (db.prepare(`SELECT ${MOVE_COLS} FROM overlord_request_moves WHERE requestId IN `
+    + '(SELECT requestId FROM overlord_request_moves WHERE at >= ?) ORDER BY id').all(now - REQUEST_MEASURES_WINDOW_MS) as Record<string, unknown>[])
+    .map(moveOf);
+  return requestMeasures(rows, now);
 }
 
 // ── The news writer (Overlord W2, request ids A) ───────────────────────────────────────────────────────────────────────

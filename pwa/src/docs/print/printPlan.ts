@@ -14,7 +14,8 @@
 // THE WHOLE-PRINT CEILING (D-9163). A document in parts prints every part (PL3) only while the prepared trees hold at most
 // `PRINT_WHOLE_MAX_ELEMENTS` elements; above it the plan holds the part on screen alone, with `notice` saying so and how to print the
 // rest, so Print is never a silent short print and never the tap that kills the tab. The measure is counted here, from what is
-// prepared, before anything mounts. Part-by-part printing and lifting the ceiling are P5.5's (D-9163).
+// prepared, before anything mounts. Printing every part above it, one part a print, is ticket x2-fu-print-bounded-sequence (D-9163);
+// no print selects or moves to another part.
 import type { DocListPin, DocPin, DocsPageLocation, DocsTreeOk } from '../../../../shared/docs';
 import type { PrintNode } from '../../lib/printAllow';
 import type { DocLinkContextValue } from '../DocLink';
@@ -33,8 +34,8 @@ export type Prepared = readonly (PrintPart | null)[];
  *  367 866 elements, heap 425 MiB mounted and a resident peak of 5.5 to 6 GiB, which the 6 GiB test slice kills in most runs; the cost
  *  scales with the elements, about 54 000 a render gate (2 parts, about 110 000 elements, 140 MiB mounted, peak about 3.0 GiB; 4 parts,
  *  about 216 000, 258 MiB, about 4.1 GiB). So Print must never be the tap that kills the tab: at or below this a document prints every
- *  part (PL3); above it, only the part on screen, with a sentence that says so (`PRINT_TOO_LONG`). Part-by-part printing and lifting
- *  this ceiling are P5.5's (D-9163). */
+ *  part (PL3); above it, only the part on screen, with a sentence that says so (`PRINT_TOO_LONG`). Part-by-part printing above it is
+ *  ticket x2-fu-print-bounded-sequence (D-9163). */
 export const PRINT_WHOLE_MAX_ELEMENTS = 120000;
 
 export interface PrintPlan {
@@ -129,13 +130,47 @@ export function printPlanFor(source: PrintSource | null, prepared: Prepared): Pr
 }
 
 /** Every part when the whole print is at most `PRINT_WHOLE_MAX_ELEMENTS` elements (PL3); above it, the part on screen alone (`source.at`)
- *  and the sentence that says so, decided here before anything mounts. A source with one part has no part to choose. */
+ *  and the sentence that says so, decided here before anything mounts. A source with one part has no part to choose, so it is never
+ *  held to the ceiling: one part, a one-part Markdown text or the part on screen printed alone, is bounded by the render gate and the
+ *  HTML cap its render ran under, not by this count (review 4301 A2). */
 function withinCeiling(source: PrintSource, parts: readonly PrintPart[]): PrintPlan {
   if ((source.kind === 'markdown-parts' || source.kind === 'text') && parts.length > 1 && printElementCount(parts) > PRINT_WHOLE_MAX_ELEMENTS) {
     const at = Math.min(Math.max(0, source.at), parts.length - 1);
     return { parts: [parts[at] as PrintPart], line: null, notice: PRINT_TOO_LONG };
   }
   return { parts, line: null, notice: null };
+}
+
+/** Whether Print has what its press asked the frame for (X2 P5.5): no run asked (`asked` null: no figure can come, or the source has
+ *  no frame), or the source's figures speak of that very run and it is settled. A `settled` left from an earlier run never counts. */
+export function figuresSettled(source: PrintSource | null, asked: number | null): boolean {
+  if (asked === null || source === null || source.kind !== 'markdown' || source.figures === undefined) return true;
+  return source.figures.run === asked && source.figures.settled;
+}
+
+/** The figures a print view draws as pictures (X2 P5.5): each Mermaid figure of the trees (`figure.mermaid-figure`, in document order)
+ *  mapped to the `blob:` picture the frame's run gave its index. Only for a Markdown text the frame shows whole (one part, a tree),
+ *  and only when the run's count is the tree's figure count, so a picture can never print in another figure's place; any other
+ *  figure prints as its source, under its note. */
+export function figurePicturesOf(parts: readonly PrintPart[], source: PrintSource | null): ReadonlyMap<PrintNode, string> {
+  const out = new Map<PrintNode, string>();
+  if (source === null || source.kind !== 'markdown' || source.figures === undefined || parts.length !== 1) return out;
+  const part = parts[0] as PrintPart;
+  if (part.kind !== 'tree') return out;
+  const figures: PrintNode[] = [];
+  const stack: PrintNode[] = [...part.tree.nodes].reverse();
+  for (let n = stack.pop(); n !== undefined; n = stack.pop()) {
+    if (n.t !== 'el') continue;
+    if (n.n === 'figure' && n.a.className?.includes('mermaid-figure') === true) { figures.push(n); continue; }
+    for (let i = n.c.length - 1; i >= 0; i -= 1) stack.push(n.c[i] as PrintNode);
+  }
+  const { pictures, n } = source.figures;
+  if (n === null || n !== figures.length) return out;
+  figures.forEach((f, k) => {
+    const url = pictures.get(k);
+    if (url !== undefined && url.startsWith('blob:')) out.set(f, url);
+  });
+  return out;
 }
 
 /** Whether a prepared part is a part that was let go at its wait (`preparePartsPrint`): it printed as plain text under

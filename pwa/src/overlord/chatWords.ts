@@ -180,9 +180,12 @@ const assistantUuidOf = (item: ChatItem): string | null => (item.kind === 'messa
 const keyUuidOf = (item: ChatItem): string | null => assistantUuidOf(item) ?? (item.kind === 'tool' ? item.use.uuid : null);
 
 /** Whether a live item opens a turn (review 4237 F3): a user turn whose text is a prompt by the one rule the hook's reader uses
- *  (`replyTurnOpens`), and not the compaction recap. A notice, a tool call, a divider or a typed command's echo opens none. A message
- *  Claude Code absorbed mid-turn reads here as a user row like any other (the live event carries no mark of it); with the previous
- *  reply's key as the bound, that never matters. */
+ *  (`replyTurnOpens`), and not the compaction recap. A notice, a tool call, a divider or a typed command's echo opens none.
+ *  THE FALLBACK'S LIMIT (review 4268): this reads a live item's TEXT by the prompt rule alone, so four row shapes open a turn here
+ *  where the hook's reader opens none: a message Claude Code absorbed mid-turn (the live event carries no mark of it), the server's
+ *  idle-compaction nudge, a user row that holds a tool result beside its text, and a legacy typed mail envelope. It matters only when
+ *  the reply names no previous key the list holds (a session's first reply, or a key before the list's start); every later reply
+ *  carries the key, which bounds the turn instead. It decides what is drawn, never a record state. */
 function opensTurn(item: ChatItem): boolean {
   if (item.kind === 'mail-prompt') return replyTurnOpens(item.event.text);
   if (item.kind === 'mail-prompts') return item.members.some((m) => m.kind === 'mail-prompt' && replyTurnOpens(m.event.text));

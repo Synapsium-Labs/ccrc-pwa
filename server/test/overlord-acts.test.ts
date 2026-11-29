@@ -6,6 +6,7 @@ import * as ceiling from '../src/coord/overlordActCeiling.js';
 import {
   actNaturalKeyCases, actSettleVerdictCases, actWriteVerdictCases, countReadableCases, nextActIdCases, writeCountGroupsCases,
 } from './actCases.js';
+import { actWriteAllowCases } from './actAllowCases.js';
 
 const run = (name: string, cases: Record<string, () => void>): void => {
   describe(name, () => { for (const [title, fn] of Object.entries(cases)) it(title, fn); });
@@ -13,6 +14,7 @@ const run = (name: string, cases: Record<string, () => void>): void => {
 run('actNaturalKey', actNaturalKeyCases(acts));
 run('nextActId', nextActIdCases(acts));
 run('actWriteVerdict', actWriteVerdictCases(acts));
+run('actWriteVerdict, the allow and the cell (written apart from the verdict)', actWriteAllowCases(acts));
 run('actSettleVerdict', actSettleVerdictCases(acts));
 run('the count groups a write reads', writeCountGroupsCases(acts));
 run('the wired count\'s guard (actCeilingStep)', countReadableCases(ceiling));

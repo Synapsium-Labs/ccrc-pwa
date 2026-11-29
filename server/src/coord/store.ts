@@ -54,6 +54,7 @@ import type { DeliveryRow } from '../../../shared/deliveryLane.js';
 import type { DeliveryCaptureResult, DeliveryNotSent } from '../../../shared/deliveryResult.js';
 import type { FramesRow } from '../../../shared/framesLane.js';
 import type { FramesCaptureResult, FramesRefusal } from '../../../shared/framesResult.js';
+import type { FramesShapeRow, FramesStoredShape } from '../../../shared/framesStanding.js';
 import type { LinkingWriteBody, ProjectLinkingWire } from '../../../shared/linking.js';
 import { openPracticeCase, practiceCaseNewest, type PracticeCaseNewestRead, type PracticeCaseOpen } from './practiceCasesStore.js';
 import type { CaseDue } from './practiceCases.js';
@@ -5779,6 +5780,9 @@ export class CoordStore {
   claimHistory(since: number, cap: number): pairs.ClaimHistoryRead { return pairs.claimHistory(this.db, since, cap); }
   goalsStamp(slug: string): string { return pairs.goalsStamp(this.db, slug); }
   programmeLandedSince(slug: string, at: number): boolean | 'unmeasured' { return pairs.programmeLandedSince(this.db, slug, at); }
+  // Overlaps B (plan Task 7): the ruling door's one writer and the firing rate's rows.
+  rulePair(id: number, choice: Parameters<typeof pairs.rulePair>[2], actor: string, now: number): ReturnType<typeof pairs.rulePair> { return pairs.rulePair(this.db, id, choice, actor, now); }
+  pairsOpenedSince(since: number): pairs.PairsOpenedRead { return pairs.pairsOpenedSince(this.db, since); }
 
   /** Count of this program's runs still in a NON-terminal state — the
    *  question `setProgramState`'s caller (the close route, D-51) needs
@@ -6759,8 +6763,13 @@ export class CoordStore {
   claudeBuildFrames(): FramesRow[] { return framesStore.claudeBuildFrames(this.db); }
   /** The capture lane tried one frames part: a job went out, or why none could. */
   markFramesAttempt(build: string, part: number, now: number, tried: 'sent' | DeliveryNotSent): boolean { return framesStore.markFramesAttempt(this.db, build, part, now, tried); }
-  /** One part's current result with the receiver's word, and the texts of `drop` set aside, in one savepoint. */
-  recordFrames(r: FramesCaptureResult, checked: 'clear' | FramesRefusal, now: number, drop: readonly string[]): boolean { return framesStore.recordFrames(this.db, r, checked, now, drop); }
+  /** One part's current result with the receiver's word and its shape (wave 198), and the texts of `drop` set aside, in one
+   *  savepoint. */
+  recordFrames(r: FramesCaptureResult, checked: 'clear' | FramesRefusal, now: number, drop: readonly string[], shape: FramesStoredShape | null): boolean {
+    return framesStore.recordFrames(this.db, r, checked, now, drop, shape);
+  }
+  /** The status read's text-free rows of `builds` only, with their shapes (wave 198). Throws when the table cannot be read. */
+  claudeBuildFrameShapes(builds: readonly string[]): FramesShapeRow[] { return framesStore.claudeBuildFrameShapes(this.db, builds); }
 
   // ── stall watch settings (design 2026-10-05 §8, §11) ───────────────────────
 
@@ -12064,8 +12073,9 @@ export class CoordStore {
   setSpecPin(program: string, specPath: string, inShort: string, now: number, doneWhen: readonly string[] | null, source: WrittenSource): void { ledgers.setSpecPin(this.db, program, specPath, inShort, now, doneWhen, source); }
   setDoneWhen(program: string, doneWhen: readonly string[], now: number, modId: number): void { ledgers.setDoneWhen(this.db, program, doneWhen, now, modId); }
   addModification(program: string, m: { text: string; ruling: string | null; itemId: number | null; pr: number | null; doneWhen?: readonly string[] | null; requestId?: number | null }, now: number): number { return ledgers.addModification(this.db, program, m, now); }
-  /** The count of this programme's modifications that name `requestId` (request ids A): `ledgers.modificationsForRequest`. */
-  modificationsForRequest(requestId: number, program: string): number { return ledgers.modificationsForRequest(this.db, requestId, program); }
+  /** This programme's modifications that name `requestId`, with each one's `pr` and `mergedAt` (request ids A; done tests B):
+   *  `ledgers.modificationsForRequest`. */
+  modificationsForRequest(requestId: number, program: string): readonly ledgers.RequestModification[] { return ledgers.modificationsForRequest(this.db, requestId, program); }
   ratifyGoalsVersion(program: string, version: GoalsVersion, now: number, actor: string): ledgers.RatifyResult { return ledgers.ratifyGoalsVersion(this.db, program, version, now, actor); }
   markModificationsMerged(program: string, pr: number, mergedAt: number): number { return ledgers.markModificationsMerged(this.db, program, pr, mergedAt); }
   goalsFor(program: string): GoalsView { return ledgers.goalsFor(this.db, program); }

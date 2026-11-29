@@ -4905,6 +4905,43 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE programme_modifications ADD COLUMN requestId INTEGER REFERENCES overlord_requests(id);
   CREATE INDEX runs_request ON runs(requestId) WHERE requestId IS NOT NULL;
   `,
+
+  // ── 139: user_version 138 -> 139 ──────────────────────────────────────────
+  // The box frames alarm (Desktop polish wave 198; plan docs/superpowers/plans/2026-11-28-box-frames-alarm.md section 4):
+  // one added column, `claude_build_frames.shape`, a frame's shape version and hash with the row's `at`, as JSON, never its
+  // tokens (the capture owner's change A, call 1963). ONE writer, `coord/claudeBuildFramesStore.ts#recordFrames`, the capture
+  // lane its one caller; read only when its `at` is the row's, so a part an older build re-records (its upsert does not name
+  // the column) reads unshaped. AN ADDED COLUMN only: an older build opening a file at this entry's version takes rule 3,
+  // never names the column, and boots. The slot is the first free one by position on `main` at this branch's last merge of
+  // it (136, 137 and 138 were taken first, by the act rows, the label queue and the request ids). RE-MEASURE the slot before
+  // merge (it must print 138 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE claude_build_frames ADD COLUMN shape TEXT;
+  `,
+
+  // ── 140: user_version 139 -> 140 ──────────────────────────────────────────
+  // The Overlord act journal's two tables (spec §7.6 H27; plan `docs/superpowers/plans/2026-11-16-overlord-w2/w2-act-journal.md`
+  // Tasks A2 and A3): `overlord_act_journal_head`, the singleton head row of `~/.ccrc/overlord-acts.jsonl` (the sequence, journal
+  // id and digest of the last record whose act row committed, and the request floor only Confirm's adopt writes, act journal B),
+  // whose one writer in PR A is `coord/overlordActJournal.ts`'s append step; and `overlord_act_heads`, one signed (or unsigned,
+  // with its word) head a day, whose one writer is `coord/overlordActHeadStore.ts#recordActHeadInTx`. Neither holds a word of the
+  // operator's. NEW TABLES only: an older build takes rule 3 and never names them. The slot is the next free one by position on
+  // `main` at this branch's last merge of it (137, 138 and 139 were taken first, by the label queue, the request ids and the box
+  // frames alarm's shape column). RE-MEASURE the slot before merge (it must print 139 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE overlord_act_journal_head (
+    id INTEGER PRIMARY KEY CHECK (id = 1), sequence INTEGER NOT NULL, journalId TEXT NOT NULL, digest TEXT NOT NULL,
+    at INTEGER NOT NULL, requestFloor INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE overlord_act_heads (
+    day TEXT PRIMARY KEY, sequence INTEGER NOT NULL, journalId TEXT NOT NULL, digest TEXT NOT NULL, signature TEXT, unsigned TEXT,
+    at INTEGER NOT NULL, CHECK ((signature IS NULL) <> (unsigned IS NULL))
+  );
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

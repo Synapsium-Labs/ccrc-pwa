@@ -8,6 +8,7 @@ import { DOCS_RENDER_GATE_BYTES, MD_MAX_DELIMITER_RUN } from '../src/lib/markdow
 import { READER_BLOCKS_HTML_MAX_BYTES, READER_BLOCKS_MAX_BYTES, READER_HTML_MAX_BYTES } from '../src/lib/readerLimits';
 import { printAllow } from '../src/lib/printAllow';
 import { answerRenderJob, type ReaderRenderReply } from '../src/lib/readerRenderJob';
+import { printReaderVocabulary } from '../src/lib/readerVocabulary';
 import { parseRendered } from '../src/lib/renderTree';
 
 /** When set, the html parse of the render output throws (the print job's one new failure). */
@@ -181,14 +182,28 @@ describe('answerRenderJob', () => {
     expect(out[0]!.id).toBe(41);
     const outcome = out[0]!.outcome;
     if (outcome.kind !== 'rendered' || plain.kind !== 'rendered') throw new Error(`expected rendered, got ${outcome.kind}`);
-    // One render path: the same render call, and the answer is the reader's own answer with the tree beside it.
-    expect(renderCalls).toEqual(plainCalls);
+    // One render a job: the print job's is the reader's render with the same caps, in the library's print mode, with the reader's
+    // own words and `rules` on (X2 P5.5), and the tree is that render's html under the allow-list.
     expect(renderCalls).toHaveLength(1);
+    expect(renderCalls).toEqual([{ ...(plainCalls[0] as object), print: true, reader: printReaderVocabulary() }]);
+    // The words themselves, stated here and not read back from the function under test: the reader's addressees, its 64
+    // qualifiers, and rules on.
+    const words = (renderCalls[0] as { reader: { addressees: string[]; qualifiers: string[]; rules: boolean } }).reader;
+    expect(words.addressees).toEqual(['you', 'operator']);
+    expect(words.qualifiers).toHaveLength(64);
+    expect(words.qualifiers.slice(0, 7)).toEqual(['programme', 'program', 'at-scale', 'addendum', 'v1', "v1's", 'v1’s']);
+    expect(words.rules).toBe(true);
     const { printTree, ...rest } = outcome;
-    expect(rest).toEqual(plain);
+    // The answer is the screen job's but for the print mode's html: the same meta, Mermaid counts and image refs.
+    expect(rest.result.meta).toEqual(plain.result.meta);
+    expect(rest.mermaid).toEqual(plain.mermaid);
+    expect(rest.images).toEqual(plain.images);
+    expect(rest.imagesTruncated).toBe(plain.imagesTruncated);
+    expect(rest.result.html.startsWith('<div class="docreader-print">')).toBe(true);
     expect(printTree).toEqual(printAllow(parseRendered(outcome.result.html)));
     const first = printTree!.nodes[0]!;
-    expect(first).toMatchObject({ t: 'el', n: 'h1', a: { id: 'docs-print-t' } });
+    expect(first).toMatchObject({ t: 'el', n: 'div', a: { className: ['docreader-print'] } });
+    expect((first as { c: readonly unknown[] }).c[0]).toMatchObject({ t: 'el', n: 'h1', a: { id: 'docs-print-t' } });
     // The tree is plain data: it survives a structured clone untouched.
     expect(structuredClone(printTree)).toEqual(printTree);
   });

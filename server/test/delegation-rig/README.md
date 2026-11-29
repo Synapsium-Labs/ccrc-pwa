@@ -79,6 +79,18 @@ subagent metadata — measured per installed binary, so the delegation broker (s
   row holds `BYPASS_JSON_DEPTH` at two or more, with no row telling three levels from four or a fifth passing. node,
   compiling the marker, inherits the caller's environment, `NODE_OPTIONS` included: that is the operator's environment,
   which a scenario cannot set, not scenario data.
+- `scenarios-overlord/kit-*.json` — Kit's wave 0 (plan `docs/superpowers/plans/2026-11-29-kit-w0-launch-measurements.md`;
+  results in `docs/superpowers/programs/kit/w0-launch-measurements.md`): five launches of ONE fixture, which differ by
+  their `launch.args` alone (a test holds that). The fixture plants one canary per item, `KIT-W0-<ITEM>-CANARY`: a home
+  plugin's skill, agent, hook and tool server; the home's own skill, agent, tool server (`.claude.json`) and foreign hook;
+  the lane's env entry (`CCRC_KIT_W0_LANE_ENV`) and status line in the home's settings; the repository's own hook, skill
+  and agent; and a kit package's skill, agent, hook and tool server under `@RIG_ROOT@/kit-store/kit-pkg`. ccrc's own hook
+  carries no canary: it is the one the rig's setup registers with ccrc's installer, read from the hook capture arm. A hook
+  canary is the log directory its `transcript-snap.mjs` writes, the status line's is its log file, the lane env's is the
+  variable's name in a hook's env list, and every other canary is read from the request dumps. Each scenario answers the
+  bypass dialog, sends one prompt whose scripted reply calls one tool (so `PreToolUse` hooks fire), and exits. The launch
+  flag `--plugin-dir` is on `RIG_LAUNCH_FLAGS` for them. Run them as every `scenarios-overlord` file is run: by hand,
+  one at a time, nothing committed.
 - `recapture.sh` — the corpus's one re-capture script: the steps below, in order (spec §8.2).
 - `sanitize.mjs` — raw run bundles → `server/test/fixtures/delegation/<version>/<scenario>.json`, fail-closed on any
   residue of a real path, user or host.

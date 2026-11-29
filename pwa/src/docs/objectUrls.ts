@@ -28,6 +28,21 @@ export function rasterObjectUrl(bytes: Uint8Array<ArrayBuffer>, mime: RasterMime
   return URL.createObjectURL(new Blob([bytes], { type }));
 }
 
+/** A drawn figure's bytes as a Blob for the image decoder (X2 P5.5, `print/printFigures.ts#checkFigurePng`, after the figure's
+ *  signature, size and header checks): typed `image/png` from the table, never made an object URL. */
+export function pngBlob(bytes: Uint8Array<ArrayBuffer>): Blob {
+  return new Blob([bytes], { type: DOCS_RASTER_TYPES.png.mime });
+}
+
+/** The address a drawn figure prints from (X2 P5.5): a `blob:` URL of the PNG the console re-encoded on its own canvas. Its one
+ *  caller hands it only `print/printFigures.ts#checkFigurePng`'s answer, whose re-encode is what keeps the frame's bytes out of the
+ *  print view (M11.44 holds that); the type check here guards the TYPE only (a blob of any type but `image/png` THROWS, a programming
+ *  error), so no SVG, HTML or other active type is ever made an address. The caller revokes it when the figure goes. */
+export function figureObjectUrl(encoded: Blob): string {
+  if (encoded.type !== DOCS_RASTER_TYPES.png.mime) throw new Error(`figureObjectUrl: '${encoded.type}' is not a re-encoded PNG`);
+  return URL.createObjectURL(encoded);
+}
+
 /** THE save primitive (spec 5.4, amended 2026-10-13): `bytes` as an `application/octet-stream` blob, clicked through a
  *  detached `<a download=name>` synchronously inside this call (no `await` anywhere before the click, so a click
  *  handler that calls it keeps its user activation), the URL revoked `DOCS_SAVE_REVOKE_MS` later. */

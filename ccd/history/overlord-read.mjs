@@ -54,6 +54,10 @@ const TOUCHED_ROWS_READ = 50;
 /** A request path as the CLI's touched query reads it: within TOUCHED_PATH_MAX, `./<path>` parses as a path whose file is the
  *  path itself; else the path is off the CLI's grammar (null). */
 function touchedPathOf(arg) {
+  // Equivalent to the grammar today (`./` plus 510 characters is the grammar's 512), so no case can tell this check from
+  // the grammar's own, and deleting it changes no answer. It is a guard against the grammar's bound moving: if the grammar
+  // widens, this check keeps the declared bound, and overlord-read.test.ts's literal pin (the grammar refuses a 511-character
+  // path) reds first; if it narrows, the same pin's 510-character half reds.
   if (arg.length > TOUCHED_PATH_MAX) return null;
   const q = touchedQuery(`./${arg}`);
   return q !== null && q.kind === 'path' && q.file === arg ? arg : null;

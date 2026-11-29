@@ -796,9 +796,11 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[134] (overlord_requests, overlord_request_messages and overlord_request_moves, the Overlord's request record, W2),
     // and MIGRATIONS[135] (overlord_acts, the Overlord's act rows, W2),
     // and MIGRATIONS[136] (label_cards and decision_labels, the label queue, Overlord W2),
-    // and MIGRATIONS[137] (the request ids on runs, mail and programme_modifications, and runs_request, Overlord W2 request ids A).
-    expect(COORD_SCHEMA_VERSION).toBe(138);
-    expect(MIGRATIONS.length).toBe(138);
+    // and MIGRATIONS[137] (the request ids on runs, mail and programme_modifications, and runs_request, Overlord W2 request ids A),
+    // and MIGRATIONS[138] (claude_build_frames.shape, the box frames alarm, Desktop polish wave 198),
+    // and MIGRATIONS[139] (overlord_act_journal_head and overlord_act_heads, the Overlord act journal's head row and signed heads, W2).
+    expect(COORD_SCHEMA_VERSION).toBe(140);
+    expect(MIGRATIONS.length).toBe(140);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -963,8 +965,10 @@ describe('coord.db: migration 11 — runs.kind and runs.reviews (design 2026-09-
     // and MIGRATIONS[134] (the Overlord's request record),
     // and MIGRATIONS[135] (the Overlord's act rows),
     // and MIGRATIONS[136] (the label queue, Overlord W2),
-    // and MIGRATIONS[137] (the request ids); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(138);
+    // and MIGRATIONS[137] (the request ids),
+    // and MIGRATIONS[138] (the box frames alarm's shape column),
+    // and MIGRATIONS[139] (the Overlord act journal's head row and signed heads); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(140);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
