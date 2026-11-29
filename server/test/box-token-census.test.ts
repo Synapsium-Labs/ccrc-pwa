@@ -206,6 +206,8 @@ const TOKEN_DOORS = ['/api/token/rotate'];
 const LEDGER_OPERATOR_DOORS = ['/api/waiting', '/api/items/:id', '/api/items/:id/tick', '/api/items/:id/dismiss', '/api/items/:id/act', '/api/items/:id/decline', '/api/calls/:id/seen', '/api/items/:id/secret', '/api/programmes/:slug/secrets', '/api/programmes/:slug/secrets/:slot',
   // The portfolio (Overlord W1): the operator's read and the rank door.
   '/api/portfolio', '/api/portfolio/rank',
+  // The goal-conflict ruling door (Overlord W2 overlaps B): the operator rules a pair; it works dark and records `flag-off`.
+  '/api/programme-pairs/rule',
   // The answer marks (Overlord W1): the operator's two marks on a Waiting on you row; they work dark and record `flag-off`.
   '/api/answer-marks',
   // The ratify door (Overlord W1, portfolio B): the operator ratifies a goals version; it takes the account gate, so dark it refuses.
@@ -243,6 +245,8 @@ const OVERLORD_OPERATOR_DOORS = ['/api/overlord/designation', '/api/overlord/des
   '/api/overlord/ladder', '/api/overlord/readiness',
   // the operator's read of the invariant monitor (Overlord W1 sequence C): the session gate, no box token, no step-up
   '/api/overlord/invariants',
+  // the act journal's signed head (Overlord W2, act journal A): the session gate, no box token, no step-up, a read that writes nothing
+  '/api/overlord/act-head',
   '/api/overlord/rung', '/api/overlord/pause', '/api/overlord/latches/:cause/clear',
   // the console's witness exchange (Overlord W1 authority journal, Task 6): the account gate, no step-up, no box token
   '/api/overlord/witness',
@@ -601,7 +605,7 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
     expect([...new Set(regs.map((k) => k.slice(k.indexOf(' ') + 1)))].sort(),
       'overlordRoutes.ts and OVERLORD_OPERATOR_DOORS disagree — a door was registered, or a name listed, on one side only')
       .toEqual([...OVERLORD_OPERATOR_DOORS].sort());
-    expect(regs.length, 'the Overlord doors file registers eighteen routes (seven designation, four ladder, two restore, the witness exchange, the readiness read, the invariants read and the chat\'s two reads)').toBe(18);
+    expect(regs.length, 'the Overlord doors file registers nineteen routes (seven designation, four ladder, two restore, the witness exchange, the readiness read, the invariants read, the chat\'s two reads and the act journal\'s head read)').toBe(19);
     expect(lanesIn(OVERLORD_SRC), 'a designation door consults the box token — they are the operator\'s').toEqual([]);
     for (const key of regs) expect(GATE_SRC, `${key} is EXEMPT — the operator's doors sit behind the auth gate`).not.toContain(`  ['${key}',`);
     for (const door of OVERLORD_OPERATOR_DOORS) {

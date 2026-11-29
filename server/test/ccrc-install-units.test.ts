@@ -7,7 +7,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync, readdirSync, rmSync, symlinkSync, utimesSync, lstatSync, readlinkSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
-import { scaled } from './timeScale.js';
+import { scaled, platformDeadline } from './timeScale.js';
 import { describeLinux, describeDarwin, itLinux } from './platformFixtures.js';
 import { installFixtureTree, installVersionedTree } from './installTreeFixture.js';
 import { takeExpectedPoison } from './containedTools.js';
@@ -332,7 +332,12 @@ describe('ccrc install: workspace build-artifact excludes (_inst_ws_build_exclud
     const r2 = runInstall(home, ['install']);
     expect(r2.code, r2.stderr).toBe(0);
     expect(readFileSync(excludeFile, 'utf8')).toBe(first);
-  });
+    // AN EXPLICIT BOUND, as the node-id case in ccrc-install-role.test.ts: two whole install spines plus the git and
+    // symlink checks. 11.8 s in a green fast PR run, 8.0 s in a full-suite shard and 10.6 s in a queue shard, but
+    // 23.8 s and 26.2 s in one fast PR run's two red attempts, past the 20 s Linux default with no assertion
+    // mismatch. The cause was not isolated (runner load and co-running typechecks are plausible, not proved).
+    // The 60 s is a Linux figure, so it goes through `platformDeadline` (D-8398): macOS keeps its longer deadline.
+  }, platformDeadline(60_000));
 
   it('retrofits a repository reachable only through $HOME/worktrees', () => {
     const home = freshBox('ccrc-install-ws-excl-worktree-only-');

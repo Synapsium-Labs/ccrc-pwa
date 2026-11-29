@@ -192,6 +192,7 @@ import { runOverlordAttempt, type OverlordLanePort } from './continuity/renewalA
 import { renewalReadingsOf } from './continuity/renewalReadingsWiring.js';
 import { runTimersLane, timerListingOf } from './continuity/timerLane.js';
 import { runQuizLane } from './continuity/quizLane.js';
+import { runDoneTestBootPass, runDoneTestPass } from './coord/doneTestLane.js';
 import { runSequenceRetentionLane } from './coord/sequenceRetentionLane.js';
 import { runForecastLane, spendReadingOf } from './coord/forecastLane.js';
 import { limitSamplePass } from './limitSampler.js';
@@ -3001,6 +3002,7 @@ export class FleetWatcher {
       void this.sweepResponses().catch(() => { /* one bad sweep must not kill the poll */ });
       // NEVER awaited, the same reasons: the weekly replay QUIZ lane (Overlord §3.3.9 C52, W1a): at most one operator item a week.
       void this.sweepQuiz().catch(() => { /* one bad sweep must not kill the poll */ });
+      void this.sweepDoneTests().catch(() => { /* one bad sweep must not kill the poll */ }); // the done-test lane (Overlord W2 §5.5)
       // NEVER awaited, the same reasons: the FORECAST lane (Overlord W2 §5.6): seals each closed wave, scores each seal at its date.
       void this.sweepForecasts().catch(() => { /* one bad sweep must not kill the poll */ });
       // NEVER awaited, the same reasons: the decision model's ANCHOR-SET lane (Overlord W2): a daily pass of asks, each on the 2 s deadline.
@@ -3040,6 +3042,8 @@ export class FleetWatcher {
       this.sweepQuestions(registryRead);
       // D-5300 (plan Task 17): the daily digest's beat. Synchronous, guarded inside, and throttled to once a minute.
       this.sweepDigest();
+      // The act journal's head-signing beat (Overlord W2, act journal A): synchronous, never throws, at most once an hour.
+      this.sweepActHeadSign();
       // NEVER awaited, same reasoning as `sweepDivergences` above: in remote
       // mode this is one agent-WS `readdir` plus one `readFileFrom` per live
       // generation per sweep. Awaiting it would put the dialog detector and
@@ -6352,7 +6356,8 @@ export class FleetWatcher {
     const projects = new Map([...radarRowsOf(records, (r) => ({ id: r.id, branch: null, pr: null })).byProject]
       .flatMap(([project, rows]) => rows.map((r) => [r.id, project] as const)));
     await this.runLane('overlaps', () => overlapsPass({ coord, now: () => this.deps.time.clock.wall(),
-      landings: () => this.currentLandings(), projectOf: (id) => projects.get(id) ?? null, radarUnread: () => this.radarUnread() }));
+      landings: () => this.currentLandings(), projectOf: (id) => projects.get(id) ?? null, radarUnread: () => this.radarUnread(),
+      ask: this.deps.decisions?.ask }));
   }
 
   /** When the node's current ccrc install completed (`~/.ccrc/installed`'s time): the roll's release read and the
@@ -6526,6 +6531,18 @@ export class FleetWatcher {
     const port = this.deps.quiz;
     if (!port) return;
     await this.runLane('quiz', () => { runQuizLane(port, this.deps.time.clock.wall(), (line) => console.warn(line)); });
+  }
+
+  /** The done-test lane (Overlord W2 done tests B, `coord/doneTestLane.ts`): the boot pass once, then one pass a minute. */
+  private doneTestsBooted = false;
+  async sweepDoneTests(): Promise<void> {
+    const port = this.deps.doneTests;
+    if (!port) return;
+    await this.runLane('doneTests', () => {
+      const log = (line: string): void => { console.warn(line); };
+      if (!this.doneTestsBooted) { runDoneTestBootPass(port, this.deps.time.clock.wall(), log); this.doneTestsBooted = true; }
+      runDoneTestPass(port, this.deps.time.clock.wall(), log);
+    });
   }
 
   /** The forecast lane (Overlord W2 forecasts A, `coord/forecastLane.ts`): one seal-and-score pass; a failure logs one line.
@@ -10288,6 +10305,12 @@ export class FleetWatcher {
     const coord = this.deps.coord;
     if (!coord) return;
     this.runLaneSync('digestBeat', () => this.digestBeat(coord, now));
+  }
+
+  /** The act journal's signed head (`coord/overlordActHeadLane.ts`): one pass on the wall clock; absent, nothing runs. */
+  sweepActHeadSign(): void {
+    const lane = this.deps.actHead;
+    if (lane) this.runLaneSync('actHeadSign', () => { lane.pass(this.deps.time.clock.wall()); });
   }
 
   private digestBeat(coord: WatcherCoordPort, now: number): void {

@@ -48,6 +48,19 @@ describe('the door table the gate reads', () => {
       expect(readerWitness, `${k}: a reader's witness`).toMatchObject({ kind: 'refuse', word: 'unwitnessed' });
     }
   });
+  // Overlord W2 act journal A (question 12, review 4247 S4): step 3's refusal detail names the journal that fenced the guard,
+  // the authority journal by absence.
+  it('step 3\'s refusal detail names the journal: the act journal, or the authority journal when none is named', () => {
+    const door = doorRow('inbox') as never;
+    const detail = (authority: unknown): unknown => {
+      const v = gate.overlordGate(passFacts(door, { authority }));
+      return [v.kind, (v as { word?: string }).word, (v as { step?: string }).step, (v as { detail?: string }).detail];
+    };
+    expect(detail({ kind: 'rolled-back', cause: 'behind', journal: 'acts' })).toEqual(['refuse', 'authority-rolled-back', '3', 'the act journal rolled back: behind']);
+    expect(detail({ kind: 'rolled-back', cause: 'behind' })).toEqual(['refuse', 'authority-rolled-back', '3', 'the authority journal rolled back: behind']);
+    expect(detail({ kind: 'unmeasured', why: 'journal', journal: 'acts' })).toEqual(['refuse', 'authority-rolled-back', '3', 'the act journal reads unmeasured: journal']);
+    expect(detail({ kind: 'unmeasured', why: 'rows' })).toEqual(['refuse', 'authority-rolled-back', '3', 'the authority journal reads unmeasured: rows']);
+  });
   it('a passing fact set passes at every row', () => {
     for (const k of GATE_DOOR_KEYS) expect(gate.overlordGate(passFacts(doorRow(k) as never)), k).toEqual({ kind: 'pass' });
   });

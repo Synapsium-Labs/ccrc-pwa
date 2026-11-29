@@ -456,9 +456,16 @@ export function addModification(
   return tx(db, () => { const id = insert(); setDoneWhen(db, program, doneWhen, now, id); return id; });
 }
 
-/** How many of this programme's modifications name `requestId` (Overlord W2, request ids A); 0 for none. Does not catch. */
-export function modificationsForRequest(db: DatabaseSync, requestId: number, program: string): number {
-  return (db.prepare('SELECT COUNT(*) AS n FROM programme_modifications WHERE requestId = ? AND program = ?').get(requestId, program) as { n: number }).n;
+/** One modification a request links: its id, the spec PR it names (null for none) and when that PR merged (null while open). */
+export interface RequestModification { readonly id: number; readonly pr: number | null; readonly mergedAt: number | null }
+
+/** This programme's modifications that name `requestId` (Overlord W2, request ids A), in id order; `[]` for none. Each carries
+ *  its `pr` and `mergedAt`, which done tests B's `goals-modified` reads (F12: one naming a PR counts once it merged). Does not
+ *  catch. */
+export function modificationsForRequest(db: DatabaseSync, requestId: number, program: string): readonly RequestModification[] {
+  return (db.prepare('SELECT id, pr, mergedAt FROM programme_modifications WHERE requestId = ? AND program = ? ORDER BY id')
+    .all(requestId, program) as { id: number; pr: number | null; mergedAt: number | null }[])
+    .map((r) => ({ id: Number(r.id), pr: r.pr === null ? null : Number(r.pr), mergedAt: r.mergedAt === null ? null : Number(r.mergedAt) }));
 }
 
 /** The spec PR merged: marks this programme's still-pending modifications of that PR, once (a marked one keeps its first

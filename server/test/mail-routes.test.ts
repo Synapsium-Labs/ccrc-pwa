@@ -45,6 +45,8 @@ import { LANDING_INFRASTRUCTURE_CODES, LANDING_MUTATION_CODES } from '../../shar
 import { isDelegationModelKebab } from '../src/coord/delegation-model.js';
 import { isDelegationJournalKebab } from '../src/coord/delegation-journal.js';
 import { isOverlordAuthorityKebab } from '../src/coord/overlordAuthorityJournal.js';
+import { isOverlordActsKebab } from '../src/coord/overlordActRecords.js';
+import { isActHeadKebab } from '../src/coord/overlordActHead.js';
 import { isWitnessKebab } from '../src/coord/overlordAuthorityWitness.js';
 import { isWitnessLinkKebab } from '../src/coord/overlordAuthorityWitnessLink.js';
 import { isDelegationCheckpointKebab } from '../src/coord/delegation-durability.js';
@@ -94,6 +96,7 @@ import { isShortlistKebab } from '../src/coord/requestShortlist.js';
 import { isMailFetchKebab } from '../src/coord/requestMail.js';
 import { isQuoteReadKebab } from '../src/coord/mailFetch.js';
 import { isRelayKebab } from '../src/coord/relay.js';
+import { isRequestMeasuresKebab } from '../src/coord/requestMeasures.js';
 import { isOverlapsKebab } from '../src/coord/overlaps.js';
 import { isDoneTestKebab } from '../src/coord/doneTests.js';
 import { isSequenceStampKebab } from '../src/coord/overlordSequenceStore.js';
@@ -1155,6 +1158,11 @@ describe('the rejection table is total, in both directions', () => {
         // typed tables (or from `shared/api.ts`'s delegation vocabularies, read and never re-spelled), never NOT_CODES, for the
         // reason every union above gives.
         || isDelegationModelKebab(tok) || isDelegationJournalKebab(tok) || isDelegationCheckpointKebab(tok) || isOverlordAuthorityKebab(tok)
+        // OVERLORD W2, THE ACT JOURNAL (PR A): `coord/overlordActRecords.ts` spells its record kinds and its file stems (`overlord-acts`,
+        // `overlord-acts-torn`), and `coord/overlordActHead.ts` the words a head is recorded unsigned with. None is a mail rejection or a
+        // run refusal: they ride the journal file and the head's row. Admitted through each file's own exported guard, derived from its
+        // tables, never NOT_CODES.
+        || isOverlordActsKebab(tok) || isActHeadKebab(tok)
         || isDelegationIngestKebab(tok) || isDelegationCorrelationKebab(tok) || isDelegationCensusKebab(tok)
         // THE AUTHORITY WITNESS (Overlord W1 authority journal, Task 6): `coord/overlordAuthorityWitness.ts` names where a witness lives
         // (`'other-host'`), its verdict (`'no-witness'`) and whether a narrowing is held (`'not-yet'`); its link adapter names its
@@ -1453,11 +1461,16 @@ describe('the rejection table is total, in both directions', () => {
         // and details and the body parsers' refusal words as literals. A word rides the verdict or a parser's `bad-request`
         // detail, never a mail rejection or a run refusal. Admitted through `coord/relay.ts#isRelayKebab`, derived from that
         // file's maps and `relayBody.ts`'s, never NOT_CODES.
+        || isRelayKebab(tok)
         // THE MAIL FETCH (Overlord W2, request ids B): `coord/requestMail.ts` names how a fetch is served and `coord/mailFetch.ts`
         // the quote read's kinds of a present row as literals. A served word picks the answer's shape and a kind rides the quote's
         // input, never a `refused` or `reject.code`. Admitted through each module's guard, derived from its map, never NOT_CODES.
-        || isRelayKebab(tok) || isMailFetchKebab(tok) || isQuoteReadKebab(tok),
-        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, act row word, code shortlist word or mail fetch word`).toBe(true);
+        || isMailFetchKebab(tok) || isQuoteReadKebab(tok)
+        // THE REQUEST MEASURES (Overlord W2, done tests B): `coord/requestMeasures.ts` names an empty sample (`'no-data'`) and why
+        // "reopened" is unmeasured (`'no-reopen-link'`) as literals. Each rides a figure's `kind` or `why`, never a refusal;
+        // admitted through the module's guard, derived from its map, never NOT_CODES.
+        || isRequestMeasuresKebab(tok),
+        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, act row word, code shortlist word, mail fetch word or request measures word`).toBe(true);
     }
   });
 });
