@@ -1,13 +1,15 @@
 // The Kit place's words (Kit W1 B1; `kit/kitWords.ts`, ring L1). Every expectation is derived from the vocabulary lists, so a word
 // added to a list without its label is red here, and no raw wire or refusal word can reach the screen.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { FLEET_ROLE_NAMES } from '../../shared/fleetRoles';
-import { KIT_REFUSALS, type DriftRow, type KitPackage, type KitLayer } from '../../shared/kit';
-import { KIT_DOOR_REFUSALS } from '../../shared/refusal';
+import { KIT_REFUSALS, KIT_SOURCE_KINDS, type DriftRow, type KitPackage, type KitLayer, type KitSource, type KitStoreAnswer, type KitSeedAnswer } from '../../shared/kit';
+import { KIT_DOOR_REFUSALS, type KitDoorRefusal } from '../../shared/refusal';
 import { ApiError } from '../src/lib/apiError';
 import {
-  DRIFT_STATE_LABEL, DRIFT_UNMEASURED_WORDS, KIT_WORDS as W, addChoicesOf, driftAnswerOf, driftSummary, hookWarningOf, kitAnswerOf,
-  KIT_PART_NAMES, kitReadWords, kitRefusalText, layerRowsOf, layerSavedWords, partsLine, readKitDrift, readKitSeed, readKitStore, doorWordText, seedAnswerOf, seedEmptyMajorityWords, seedLeftOutLines, seedRoleLayersHeldLine, sortDriftRows, unmeasuredWords,
+  DOOR_REFUSAL_WORDS, DRIFT_STATE_LABEL, DRIFT_UNMEASURED_WORDS, KIT_WORDS as W, SOURCE_KIND_LABEL, addChoicesOf, driftAnswerOf, driftLabelOf, driftRoleWords, driftSummary,
+  hookWarningOf, homeOnlyLinesOf, kitAnswerOf, KIT_PART_NAMES, kitReadWords, kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, readKitDrift,
+  readKitSeed, readKitStore, doorWordText, roleRowWords, seedAnswerOf, seedEmptyMajorityWords, seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows,
+  trustNoticeOf, unmeasuredWords,
 } from '../src/kit/kitWords';
 
 const row = (over: Partial<DriftRow> = {}): DriftRow => ({
@@ -57,6 +59,22 @@ describe('every wire word has a sentence', () => {
   it('every drift state has a label', () => {
     expect(Object.keys(DRIFT_STATE_LABEL).sort()).toEqual(['differs', 'same', 'unmeasured']);
   });
+
+  // M6: the door map is typed over the kit doors' own words, so a refusal word without a sentence is a compile error (`tsc`).
+  it('the door words map is keyed by every kit door refusal: a word added without a sentence does not compile', () => {
+    expectTypeOf<KitDoorRefusal>().toExtend<keyof typeof DOOR_REFUSAL_WORDS>();
+    expectTypeOf<string>().not.toExtend<keyof typeof DOOR_REFUSAL_WORDS>();
+    for (const word of Object.keys(KIT_DOOR_REFUSALS)) expect(Object.hasOwn(DOOR_REFUSAL_WORDS, word), word).toBe(true);
+  });
+
+  // M5: no raw wire word: a source's kind and a drift row's unmeasured role go through words.
+  it('each source kind has a label that is not the wire word, and the unmeasured role reads in words', () => {
+    expect(Object.keys(SOURCE_KIND_LABEL).sort()).toEqual([...KIT_SOURCE_KINDS].sort());
+    for (const k of KIT_SOURCE_KINDS) { expect(SOURCE_KIND_LABEL[k], k).not.toBe(k); expect(SOURCE_KIND_LABEL[k].length).toBeGreaterThan(2); }
+    expect(driftRoleWords('unmeasured')).toBe('role not measured');
+    expect(driftRoleWords('unmeasured')).not.toContain('unmeasured');
+    expect(driftRoleWords('worker')).toBe('worker');
+  });
 });
 
 describe('the drift rows', () => {
@@ -93,9 +111,36 @@ describe('the layers', () => {
     expect(rows.slice(FLEET_ROLE_NAMES.length).map((r) => `${r.scope}:${r.key}`)).toEqual(['project:project-a', 'project:project-b']);
   });
 
+  const trustedA: KitSource = { name: 'market-a', kind: 'github', location: 'org-a/market-a', trusted: true };
+  const untrustedB: KitSource = { name: 'market-b', kind: 'git', location: '', trusted: false };
+  const noName: KitSource = { name: '', kind: 'other', location: '', trusted: false };
+
   it('the add picker offers store packages not already in the layer, never ccrc, sorted', () => {
     const store = [pkg({ name: 'pkg-c@market-a' }), pkg({ name: 'ccrc' }), pkg({ name: 'pkg-a@market-a' }), pkg({ name: 'pkg-b@market-a' })];
-    expect(addChoicesOf(store, ['pkg-b@market-a'])).toEqual(['pkg-a@market-a', 'pkg-c@market-a']);
+    expect(addChoicesOf(store, ['pkg-b@market-a'], [trustedA]).map((c) => c.name)).toEqual(['pkg-a@market-a', 'pkg-c@market-a']);
+  });
+
+  // F4: an untrusted package is marked in the picker, and a package that names no marketplace is never offered.
+  it('the picker marks a package of an untrusted source and never offers one whose key names no marketplace', () => {
+    const store = [pkg({ name: 'pkg-a@market-a' }), pkg({ name: 'pkg-b@market-b', source: 'market-b' }), pkg({ name: 'pkg-q', source: '' }), pkg({ name: 'pkg-u@market-u', source: 'market-u' })];
+    const choices = addChoicesOf(store, [], [trustedA, untrustedB, noName]);
+    expect(choices.map((c) => c.name)).toEqual(['pkg-a@market-a', 'pkg-b@market-b', 'pkg-u@market-u']);
+    expect(choices[0]!.label).toBe('pkg-a@market-a');
+    expect(choices[1]!.label).toContain('not trusted');
+    expect(choices[2]!.label, 'a source the store does not list is not trusted').toContain('not trusted');
+  });
+
+  it('one sentence marks an untrusted package and points at the source\'s Trust control; a nameless source says it cannot be trusted here', () => {
+    expect(trustNoticeOf(pkg({ source: 'market-a' }), [trustedA])).toBeNull();
+    const n = trustNoticeOf(pkg({ name: 'pkg-b@market-b', source: 'market-b' }), [trustedA, untrustedB])!;
+    expect(n).toContain('market-b');
+    expect(n).toContain('Trust');
+    expect(n.match(/\./g)).toHaveLength(1);
+    const none = trustNoticeOf(pkg({ name: 'pkg-q', source: '' }), [noName])!;
+    expect(none).toContain('no marketplace');
+    expect(none).not.toContain('press Trust');
+    expect(layerNoticesOf(['pkg-a@market-a', 'pkg-b@market-b', 'gone'], [pkg(), pkg({ name: 'pkg-b@market-b', source: 'market-b' })], [trustedA, untrustedB]))
+      .toEqual([{ name: 'pkg-b@market-b', text: n }]);
   });
 
   it('a saved layer says Saved, and a widened one says the step-up was part of it', () => {
@@ -192,8 +237,8 @@ describe('the answers are read whole or not at all', () => {
     expect(seedAnswerOf({ ...preview, seeded: 'maybe' })).toBeNull();
   });
   it('the seed part words: left-out packages with their reason, and the held roles', () => {
-    expect(seedLeftOutLines([{ name: 'pkg-z@market-z', reason: 'untrusted-source' }])).toEqual(['pkg-z@market-z: its source is not trusted yet.']);
-    expect(seedLeftOutLines([])).toEqual([]);
+    expect(seedLeftOutLines([{ name: 'pkg-z@market-z', reason: 'untrusted-source' }], [pkg({ name: 'pkg-z@market-z', source: 'market-z' })])).toEqual(['pkg-z@market-z: its source is not trusted yet.']);
+    expect(seedLeftOutLines([], [])).toEqual([]);
     expect(seedRoleLayersHeldLine([])).toBeNull();
     const line = seedRoleLayersHeldLine(['worker', 'reviewer']);
     expect(line).toContain('worker, reviewer');
@@ -203,9 +248,56 @@ describe('the answers are read whole or not at all', () => {
     expect(doorWordText('role-layers-exist')).not.toMatch(/clear/i);
     expect(doorWordText('role-layers-exist')).toContain('cannot remove a stored layer');
   });
-  it('a package that names no marketplace says so, not that its source is untrusted', () => {
-    expect(seedLeftOutLines([{ name: 'pkg-q', reason: 'untrusted-source' }])).toEqual(['pkg-q: the package names no marketplace.']);
-    expect(seedLeftOutLines([{ name: 'pkg-q@', reason: 'untrusted-source' }])).toEqual(['pkg-q@: the package names no marketplace.']);
+  // M8: the preview's own `packages[].source === ''` decides, not a copy of the seed's key rule.
+  it('a package whose preview source is empty says it names no marketplace; one with a source never does, whatever its key looks like', () => {
+    const q = pkg({ name: 'pkg-q', source: '' });
+    expect(seedLeftOutLines([{ name: 'pkg-q', reason: 'untrusted-source' }], [q])).toEqual(['pkg-q: the package names no marketplace.']);
+    expect(seedLeftOutLines([{ name: 'odd@', reason: 'untrusted-source' }], [pkg({ name: 'odd@', source: 'market-x' })])).toEqual(['odd@: its source is not trusted yet.']);
+    expect(seedLeftOutLines([{ name: 'pkg-z@market-z', reason: 'untrusted-source' }], [pkg({ name: 'pkg-z@market-z', source: '' })])).toEqual(['pkg-z@market-z: the package names no marketplace.']);
+  });
+
+  // M7: a drift row draws its home-only names, and a row with some never reads plain "Same".
+  it('home-only names are lines, and a same row that carries some does not read Same', () => {
+    const plain = row();
+    expect(homeOnlyLinesOf(plain)).toEqual([]);
+    expect(driftLabelOf(plain)).toBe('Same');
+    const own = row({ homeOnly: { skills: ['skill-h'], agents: ['agent-h', 'agent-i'], mcpServers: ['mcp-h'], foreignHooks: 2 } });
+    const lines = homeOnlyLinesOf(own);
+    expect(lines).toHaveLength(4);
+    expect(lines.join('|')).toContain('skill-h');
+    expect(lines.join('|')).toContain('agent-h, agent-i');
+    expect(lines.join('|')).toContain('mcp-h');
+    expect(lines.join('|')).toMatch(/2 hooks/);
+    expect(homeOnlyLinesOf(row({ homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 1 } }))).toHaveLength(1);
+    expect(driftLabelOf(own)).not.toBe('Same');
+    expect(driftLabelOf(own)).toContain('own');
+    expect(driftLabelOf(row({ state: 'differs', homeOnly: own.homeOnly }))).toBe('Differs');
+    expect(driftLabelOf(row({ state: 'unmeasured' }))).toBe('Unmeasured');
+    expect(homeOnlyLinesOf(row({ state: 'unmeasured', why: 'home-unread', homeOnly: own.homeOnly })), 'an unmeasured row answers no lines').toEqual([]);
+  });
+
+  // M3: the held role says the held sentence.
+  it('a role row says the held sentence when its role is held, and the seed-first one otherwise', () => {
+    expect(roleRowWords('worker', ['worker'])).toContain('already stored');
+    expect(roleRowWords('worker', ['worker'])).not.toContain('Apply the seed first');
+    expect(roleRowWords('worker', ['reviewer'])).toBe(W.rolesFromSeed);
+    expect(roleRowWords('worker', [])).toBe(W.rolesFromSeed);
+  });
+
+  // M9: whether the Seed part shows is decided here, from the two reads.
+  it('the Seed part: shown for a preview or a failed seed read of an unseeded or unread store, a words-only note when seeded, hidden while reading', () => {
+    const storeView = (seeded: boolean) => ({ kind: 'view', view: { ok: true, seeded, seededAt: null, packages: [], sources: [], layers: [] } as KitStoreAnswer }) as const;
+    const seedView = (seeded: boolean) => ({ kind: 'view', view: (seeded ? { ok: true, seeded: true } : { ok: true, seeded: false, plan: {}, expect: {}, roleLayersHeld: [] }) as KitSeedAnswer }) as const;
+    const failed = { kind: 'refused', word: 'ccd-too-old' } as const;
+    expect(seedPartOf(storeView(false), seedView(false))).toBe('show');
+    expect(seedPartOf(storeView(true), seedView(true))).toBe('seeded');
+    expect(seedPartOf(storeView(true), failed)).toBe('seeded');
+    expect(seedPartOf(storeView(false), null), 'unseeded store, preview in flight').toBe('show');
+    expect(seedPartOf(storeView(false), failed)).toBe('show');
+    expect(seedPartOf(failed, failed), 'both reads failed: the seed failure is said').toBe('show');
+    expect(seedPartOf(null, null)).toBe('hidden');
+    expect(seedPartOf(failed, null)).toBe('hidden');
+    expect(seedPartOf(null, seedView(false))).toBe('show');
   });
   it('an empty majority reads by whether anything was left out', () => {
     const p = { homesRead: 1, homesUnread: [], packages: [], sources: [], roleLayers: [], majority: [], leftOut: [] };

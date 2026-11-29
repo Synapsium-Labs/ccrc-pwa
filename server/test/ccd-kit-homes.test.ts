@@ -592,6 +592,27 @@ describe('ccd kit-homes: what never leaves ccd', () => {
     ['a url starting ~', { source: 'url', url: '~/KITCANARY6' }],
     ['a url starting .', { source: 'url', url: './KITCANARY6/mk' }],
     ['a bare string source', '/KITCANARY6/mk'],
+    // The scheme allowlist: a scheme off the named list is blank, whatever follows it.
+    ['a file://localhost url (non-empty authority)', { source: 'git', url: 'file://localhost/KITCANARY6/r.git' }],
+    ['a git+file://host url (compound, non-empty authority)', { source: 'git', url: 'git+file://host/KITCANARY6/r.git' }],
+    ['a drive path spelled as a scheme url', { source: 'git', url: 'C://KITCANARY6/mk' }],
+    ['a file+git scheme url', { source: 'git', url: 'file+git://host/KITCANARY6/r.git' }],
+    // The host rule: a scheme url with no host after its userinfo is no remote url.
+    ['an https url with an empty host after userinfo', { source: 'url', url: 'https://@/KITCANARY9/mk' }],
+    ['an https url with an empty authority', { source: 'url', url: 'https:///KITCANARY9/mk' }],
+    ['an ssh url with a user and an empty host', { source: 'url', url: 'ssh://u@/KITCANARY9/mk' }],
+    // The path-field blank: a location read from a path field is a path, whatever it looks like.
+    ['a file source path that is a two-segment relative path', { source: 'file', path: 'KITCANARY6/secret' }],
+    ['a file source path written as an https url', { source: 'file', path: 'https://host.example/KITCANARY6' }],
+    ['a file source path written as an scp source', { source: 'file', path: 'user@host.example:KITCANARY6' }],
+    // The owner/repo restriction: a git url field is never read as owner/repo.
+    ['a git url that is a two-segment relative path', { source: 'git', url: 'KITCANARY6/secret' }],
+    ['a url-kind url that is a two-segment relative path', { source: 'url', url: 'KITCANARY6/secret' }],
+    // The dot guard: a bare string or a repo field starting with a dot is a path, not owner/repo.
+    ['a bare string ./ path', './KITCANARY6'],
+    ['a bare string ../ path', '../KITCANARY6'],
+    ['a repo field ../ path', { source: 'github', repo: '../KITCANARY6' }],
+    ['a repo field ./ path', { source: 'github', repo: './KITCANARY6' }],
   ] as const)('a local path is reported by name only, never its location: %s', (_label, source) => {
     put('acct-a', 'plugins/known_marketplaces.json', { m1: { source }, m2: { source: { source: 'git', url: 'https://host.example/org-a/r.git' } } });
     const { run, line } = census();
@@ -604,7 +625,8 @@ describe('ccd kit-homes: what never leaves ccd', () => {
 
   it.each([
     ['a several-plus compound scheme', 'git+ssh+file:///KITCANARY7/r.git'],
-    ['a relative path with a slash', 'mk/KITCANARY7/marketplace.json'],
+    ['a three-segment relative path', 'mk/KITCANARY7/marketplace.json'],
+    ['a userless host:path', 'host.example:KITCANARY7/r'],
     ['a $HOME path', '$HOME/KITCANARY7'],
     ['a drive path', 'C:/Users/KITCANARY7/mk'],
   ] as const)('a location that is not a URL, an scp source or owner/repo fails closed: %s', (_label, url) => {
@@ -614,6 +636,22 @@ describe('ccd kit-homes: what never leaves ccd', () => {
     const m = homeOf(line, 'acct-a').marketplaces;
     expect(m[0]!.location).toBe('');
     expect(m[1]).toEqual({ name: 'm2', kind: 'github', location: 'org-a/repo-a' });
+  });
+
+  it('a bare string source and a repo field keep a plain owner/repo, a scheme in any case keeps its url', () => {
+    put('acct-a', 'plugins/known_marketplaces.json', {
+      m1: { source: 'org-a/market-a' },
+      m2: { source: { source: 'github', repo: 'org-a/market-b' } },
+      m3: { source: { source: 'git', url: 'HTTPS://u:p@host.example/o/r.git' } },
+      m4: { source: { source: 'git', url: 'git+ssh://git@host.example/o/r.git' } },
+      m5: { source: { source: 'git', url: 'http://host.example/o/r.git' } },
+      m6: { source: { source: 'git', url: 'git://host.example/o/r.git' } },
+      m7: { source: { source: 'git', url: 'ssh://git@host.example/o/r.git' } },
+      m8: { source: { source: 'git', url: 'git+https://host.example/o/r.git' } },
+    });
+    expect(homeOf(census().line, 'acct-a').marketplaces.map((m) => m.location)).toEqual([
+      'org-a/market-a', 'org-a/market-b', 'HTTPS://host.example/o/r.git', 'git+ssh://host.example/o/r.git',
+      'http://host.example/o/r.git', 'git://host.example/o/r.git', 'ssh://host.example/o/r.git', 'git+https://host.example/o/r.git']);
   });
 
   it('an scp-form location loses any userinfo before its @, a bare token included', () => {

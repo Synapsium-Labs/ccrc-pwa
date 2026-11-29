@@ -7,9 +7,12 @@ B3) · Spec: `docs/superpowers/specs/2026-11-27-kit-design.md` §4, §7, §8 wav
 ## What landed
 
 - **The carries of review 4374** (the coordinator's rulings, each with its failing test first):
-  - C1: the census reports a marketplace whose location is a local path (absolute, `~`, `.`, a `file:` URL in any case or
-    behind a compound scheme such as `git+file:`, or a bare string path) by name only, so no such path reaches
-    `kit_sources` or any answer. Canaries cover the file, git, url and bare-string shapes.
+  - C1: the census reports a marketplace whose location could be a local path by name only, so no such path reaches
+    `kit_sources` or any answer. After review 4391 (F1, F2) the rule fails closed: a location is kept only as a URL
+    whose scheme is `https`, `http`, `ssh`, `git`, `git+https` or `git+ssh` (userinfo, query and fragment removed), an
+    SCP source written with a user (the user removed), or a bare `owner/repo` from a bare string source or a `repo`
+    field. A `path` field's value is blank whatever the kind, a scheme URL with no host is blank, and so is everything
+    else. Each arm has its own canary.
   - C2: the seed leaves a package whose marketplace no read home lists, or whose key has no `@`, out of every seeded role
     layer. The store still holds it, and the preview lists it in `leftOut` with the reason `untrusted-source`. A worker's
     drift row after the seed is not refused for it.
@@ -29,18 +32,24 @@ B3) · Spec: `docs/superpowers/specs/2026-11-27-kit-design.md` §4, §7, §8 wav
   - C8: stale text in the store test, the vocabulary header and the plan (migration 143, D-9192's exception, the
     `account-unmeasured` word, open choice 4 worded as Task A3 is).
 - **The console's Kit place** (`/kit`, context C12, opened from a door row on the Settings index, not a counted section):
-  Drift (per session: account, project, role, state, missing and extra, a reason in words for every unmeasured row, and
-  the summary line), Layers (per role, then per stored project layer: remove, and add from the store's packages), Packages
-  and sources (version, source, parts, a warning line for a hook or unmeasured parts, a trust toggle per source), and Seed
-  (only while unseeded: the counts, the majority, the left-out packages, the held role layers, and Apply carrying the
-  preview's expectation). Every wire and refusal word maps through `kitWords.ts` (L1), and a refused or unreadable read
-  says which part failed, in words. The screen reads on open and on Read again; it never polls, since each drift or
-  preview read runs one census on the fleet box.
+  Drift (per session: account, project, role, state, missing and extra, its home-only names, a reason in words for every
+  unmeasured row, and the summary line; a session with home-only items never reads "Same"), Layers (per role, then per
+  stored project layer: remove, and add from the store's packages; a package whose source is not trusted is marked, with
+  a sentence pointing at that source's Trust control, and a package whose key names no marketplace is never offered),
+  Packages and sources (version, source, parts, a warning line for a hook or unmeasured parts, a trust toggle per
+  source), and Seed (only while unseeded: the counts, the majority, the left-out packages, the held role layers, and
+  Apply carrying the preview's expectation; a seeded store says so). Every wire and refusal word maps through
+  `kitWords.ts` (L1), which also decides what to mark untrusted, what the picker offers, a drift row's label and
+  home-only lines, whether the Seed part shows and what a held role row says. A refused or unreadable read says which
+  part failed, in words. A layer write, Apply and a source's Trust toggle hold their controls until the re-read after
+  them lands. The screen reads on open and on
+  Read again (held while a read is in flight); it never polls, since each drift or preview read runs one census on the
+  fleet box.
 - **The doors' answer shapes** the console reads (`SeedPlan`, `SeedExpectation` and the three read answers) are in
   `shared/kit.ts`; `seedOf.ts` re-exports the first two, so the PWA imports no server file.
 - **The browser check** (`pwa/browser/kit-screen.browser.test.ts`) at 390x844 and 1440x900: the screen loads from mocked
   reads, nothing scrolls sideways (the page and the Kit place itself), the drift rows are reachable, and the layer editor
-  sends the expected bodies.
+  sends the expected bodies; at 390x844 it also draws an unseeded store's Seed part and a refused read.
 
 No launch changes, no home is written, no coord.db migration is added, and `ccd/ccd` grows by no net line (the census
 edits stay inside its existing jq lines), so this PR needs no growth waiver.
@@ -60,19 +69,21 @@ edits stay inside its existing jq lines), so this PR needs no growth waiver.
 
 - A store that already holds a role layer written before the seed (possible only before `seed-first`) can never be
   seeded: no door removes a layer. No box has seeded, so none is known to hold one.
-- The census blanks a marketplace location unless it is a scheme URL (with its userinfo, query and fragment removed),
-  an SCP source written with a user (the user removed) or a bare `owner/repo`; anything else, a userless `host:path`
-  included, is reported by name only. A one-slash relative path (`dir/file`) cannot be told from `owner/repo` and is
-  kept.
+- A bare string source or a `repo` field holding a one-slash relative path (`dir/file`) cannot be told from
+  `owner/repo` and is kept; the same text in a `path` field or a `git` url is blanked.
+- Two devices writing the same layer at once: the door replaces the whole list (as PR A built it), so the later write
+  wins. The Kit place holds its own controls until its re-read lands, which covers one device only.
 
 ## For the ledger and the next waves
 
 - Review 4374's A2 (a plugin's hooks declared in skill or agent frontmatter are not read by the census) is not in this
   PR: the coordinator named it worth a ruling for the later waves, before any lane composes the Overlord's kit.
-- Left for a later wave (the final review's minors, not fixed here): the console tells a package that names no
-  marketplace by re-reading its key (`hasNoMarketplace`, a copy of the seed's rule); a `no-marketplace` left-out reason
-  decided in the seed would give that rule one owner. Two display predicates sit in the screen rather than in
-  `kitWords.ts` (a role row is read-only before the seed; an empty-named source has no Trust control). `GET /api/kit`
-  still answers `events`, which the shared answer type does not describe and the console does not read.
-- Small things the task reviews left for later: the Packages part draws nothing when the store read fails (the reason is
-  shown once, under Layers); every role with no packages draws its own empty picker, which makes the page long on a phone.
+- The fuller drift view, a session's kit beside what its home loads now (spec §7), is a later wave's; this PR draws
+  missing, extra and home-only names (plan open choice 4).
+- A `no-marketplace` left-out reason decided in the seed would let the console stop testing `source === ''` itself.
+  `GET /api/kit` still answers `events`, which the shared answer type does not describe and the console does not read.
+- Display predicates still in the screen (`KitScreen.tsx`, L4) rather than `kitWords.ts`, each over a field of the
+  wire: a role row is read-only while the store is unseeded (a restatement of the door's `seed-first` rule, so a change to
+  that rule changes in two places), a source with an empty name has no Trust control and draws the unnamed-source label,
+  and a missing preview counts as no held role layers. Moving them into `kitWords.ts` is a later cleanup.
+- Every role with no packages draws its own empty picker, which makes the page long on a phone.

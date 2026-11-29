@@ -35,5 +35,9 @@
   background: var(--bg-surface); color: var(--ink-primary);
 }
 
+/* M1: the chip's button never wraps its label; the name beside it is the part that wraps. */
+.kit-chip > span { min-width: 0; }
+.kit-chip > button { white-space: nowrap; flex: none; }
+
 /* A hook's warning line: the attention tone on its own ground. */
 .kit-warning { margin: 0; padding: var(--sp-1); border-radius: var(--r-md); font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--status-attention-tint); color: var(--status-attention-text); }

@@ -80,7 +80,20 @@ const overflowInside = (): string[] => {
   return bad;
 };
 
-async function openKit(width: number) {
+/** What a case answers instead of the seeded fixture (M2): an unseeded store with its preview, a refused read. */
+interface KitCase {
+  readonly store?: KitStoreAnswer;
+  /** The body of `GET /api/kit/seed`; absent: seeded. */
+  readonly seed?: unknown;
+  /** What `POST /api/kit/seed` answers; absent: ok. */
+  readonly apply?: { readonly status: number; readonly body: unknown };
+  /** What `GET /api/kit/drift` answers; absent: the fixture's three rows. */
+  readonly drift?: { readonly status: number; readonly body: unknown };
+  /** The selectors that say the screen has drawn. */
+  readonly ready?: readonly string[];
+}
+
+async function openKit(width: number, kase: KitCase = {}) {
   const worker = ['pkg-a@market-a', 'pkg-b@market-a'];
   const fixture: AppFixture = {
     fleetFrames: [{ type: 'fleet', sessions: [] }],
@@ -89,11 +102,16 @@ async function openKit(width: number) {
   const opened = await openApp(browser!, { skin: 'refined', theme: 'light', width }, fixture);
   const puts: { url: string; method: string; body: unknown }[] = [];
   let stored: readonly string[] = worker;
-  const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
   // A later route takes precedence over the harness's own: the store answers from what the last PUT left, the others are fixed.
-  await opened.ctx.route('**/api/kit', (route) => route.fulfill(json(storeOf(stored))));
-  await opened.ctx.route('**/api/kit/drift', (route) => route.fulfill(json(DRIFT)));
-  await opened.ctx.route('**/api/kit/seed', (route) => route.fulfill(json({ ok: true, seeded: true })));
+  await opened.ctx.route('**/api/kit', (route) => route.fulfill(json(kase.store ?? storeOf(stored))));
+  // The step-up the screen shows after a `step-up-required` refusal reads its options here: no passkey enrolled, so the passphrase arm.
+  await opened.ctx.route('**/api/auth/step-up/start', (route) => route.fulfill(json({ allowCredentialIdsB64url: [] })));
+  await opened.ctx.route('**/api/kit/drift',(route) => route.fulfill(kase.drift === undefined ? json(DRIFT) : json(kase.drift.body, kase.drift.status)));
+  await opened.ctx.route('**/api/kit/seed', (route) => {
+    if (route.request().method() === 'POST') return route.fulfill(json(kase.apply?.body ?? { ok: true, seeded: true }, kase.apply?.status ?? 200));
+    return route.fulfill(json(kase.seed ?? { ok: true, seeded: true }));
+  });
   await opened.ctx.route('**/api/kit/layers/role/worker', async (route) => {
     const req = route.request();
     const body = JSON.parse(req.postData() ?? 'null') as { packages: string[] };
@@ -102,8 +120,7 @@ async function openKit(width: number) {
     await route.fulfill(json({ ok: true, widened: false }));
   });
   await opened.page.goto(server!.origin + '/kit');
-  await opened.page.waitForSelector('[data-kit-drift-row]', { timeout: 20_000 });
-  await opened.page.waitForSelector('[data-kit-layer="role:worker"]', { timeout: 20_000 });
+  for (const sel of kase.ready ?? ['[data-kit-drift-row]', '[data-kit-layer="role:worker"]']) await opened.page.waitForSelector(sel, { timeout: 20_000 });
   await opened.page.evaluate(async () => { await document.fonts.ready; });
   await opened.page.waitForTimeout(250);
   return { ...opened, puts };
@@ -125,6 +142,12 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', 
       expect(await page.$('[data-kit-part="seed"]'), 'a seeded store draws no seed part').toBeNull();
       expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
       expect(await page.evaluate(overflowInside), 'overflow inside the place').toEqual([]);
+      // M1: a chip's button never wraps its label: nowrap, and every chip button is as tall as the shortest (one line).
+      const buttons = await page.$$eval('.kit-chip > button', (bs) => bs.map((b) => ({ ws: getComputedStyle(b).whiteSpace, h: b.getBoundingClientRect().height })));
+      expect(buttons.length, 'chips carry buttons').toBeGreaterThan(0);
+      expect(buttons.map((b) => b.ws), 'a chip button never wraps its label').toEqual(buttons.map(() => 'nowrap'));
+      const oneLine = Math.min(...buttons.map((b) => b.h));
+      expect(buttons.filter((b) => b.h > oneLine + 1), 'no chip button is taller than one line').toEqual([]);
       expect(await page.$$eval('[data-kit-layer="project:project-a"] [data-kit-layer-package]', (e) => e.map((x) => x.getAttribute('data-kit-layer-package'))), 'the long name is drawn').toContain(LONG);
       expect(await page.$$eval('[data-kit-names="missing"] .kit-chip', (e) => e.map((x) => x.textContent))).toContain(LONG);
       const vw = await page.evaluate(() => document.documentElement.clientWidth);
@@ -158,6 +181,93 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', 
       expect(puts.map((p) => p.body)).toEqual([{ packages: ['pkg-b@market-a'] }, { packages: ['pkg-b@market-a', 'pkg-a@market-a'] }]);
       expect(await page.evaluate(sideways), 'sideways scroll after the writes').toBe(0);
       expect(await page.evaluate(overflowInside), 'overflow inside the place after the writes').toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  // M2: the Seed part of an unseeded store (counts, left-out list, held roles, Apply) and a refused read, drawn and measured.
+  const LEFT_OUT = `${'q'.repeat(50)}-left@market-z`;
+  const unseededStore: KitStoreAnswer = {
+    ok: true, seeded: false, seededAt: null, packages: PACKAGES,
+    sources: [{ name: 'market-a', kind: 'github', location: 'org-a/market-a', trusted: true }],
+    layers: [{ scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }, { scope: 'project', key: 'project-a', packages: ['pkg-a@market-a', LONG] }],
+  };
+  const preview = (held: string[]) => ({
+    ok: true, seeded: false, roleLayersHeld: held,
+    expect: { homesRead: 3, homesUnread: 2, digest: 'ab'.repeat(32) },
+    plan: {
+      homesRead: 3, homesUnread: ['acct-c', 'acct-d'], packages: [...PACKAGES, pkg(LEFT_OUT)], sources: [], roleLayers: [],
+      majority: ['pkg-a@market-a', LONG], leftOut: [{ name: LEFT_OUT, reason: 'untrusted-source' }, { name: 'pkg-q', reason: 'untrusted-source' }],
+    },
+  });
+  const seedReady = ['[data-kit-drift-row]', '[data-kit-part="seed"] [data-kit-seed-counts]'] as const;
+
+  it('the Seed part of an unseeded store: counts, left-out list and held roles are drawn, Apply is held and reachable, and nothing overflows', async () => {
+    const { ctx, page, errors } = await openKit(width, { store: unseededStore, seed: preview(['worker', 'reviewer']), ready: seedReady });
+    try {
+      expect(await page.textContent('[data-kit-seed-counts]')).toBe('3 homes read, 2 homes not read (acct-c, acct-d)');
+      expect(await page.$$eval('[data-kit-left-out] li', (e) => e.length), 'two left out').toBe(2);
+      expect(await page.textContent('[data-kit-left-out]')).toContain(LEFT_OUT);
+      expect(await page.textContent('[data-kit-roles-held]')).toContain('worker, reviewer');
+      const apply = page.locator('[data-kit-part="seed"] button', { hasText: 'Apply the seed' });
+      await apply.scrollIntoViewIfNeeded();
+      expect(await apply.isDisabled(), 'Apply is held while a role layer stands').toBe(true);
+      const vw = await page.evaluate(() => document.documentElement.clientWidth);
+      const box = (await apply.boundingBox())!;
+      expect(box.x, 'Apply starts inside the page').toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, 'Apply ends inside the page').toBeLessThanOrEqual(vw + 0.5);
+      expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
+      expect(await page.evaluate(overflowInside), 'overflow inside the place').toEqual([]);
+      const shots = process.env['CCRC_SHOTS'];
+      if (shots !== undefined && shots !== '') await page.screenshot({ path: `${shots}/kit-screen-${width}-unseeded.png`, fullPage: true });
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('Apply of an unseeded store asks to confirm it is you, and the confirm fits the page', async () => {
+    const { ctx, page, errors } = await openKit(width, {
+      store: unseededStore, seed: preview([]), ready: seedReady, apply: { status: 403, body: { ok: false, error: 'step-up-required' } },
+    });
+    try {
+      const apply = page.locator('[data-kit-part="seed"] button', { hasText: 'Apply the seed' });
+      await apply.scrollIntoViewIfNeeded();
+      expect(await apply.isEnabled()).toBe(true);
+      await apply.click();
+      await page.waitForSelector('[data-kit-part="seed"] [data-step-up]', { timeout: 20_000 });
+      const field = page.locator('[data-kit-part="seed"] [data-step-up]');
+      await field.scrollIntoViewIfNeeded();
+      const vw = await page.evaluate(() => document.documentElement.clientWidth);
+      const box = (await field.boundingBox())!;
+      expect(box.x, 'the confirm starts inside the page').toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, 'the confirm ends inside the page').toBeLessThanOrEqual(vw + 0.5);
+      expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
+      expect(await page.evaluate(overflowInside), 'overflow inside the place').toEqual([]);
+      const shots = process.env['CCRC_SHOTS'];
+      if (shots !== undefined && shots !== '') await page.screenshot({ path: `${shots}/kit-screen-${width}-unseeded-confirm.png`, fullPage: true });
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('a refused read says which read failed in words, drawn inside the page, with the other parts still there', async () => {
+    const { ctx, page, errors } = await openKit(width, {
+      drift: { status: 503, body: { ok: false, error: 'census-unreadable' } }, ready: ['[data-kit-unread="drift"]', '[data-kit-layer="role:worker"]'],
+    });
+    try {
+      const note = (await page.textContent('[data-kit-unread="drift"]'))!;
+      expect(note).toContain('drift');
+      expect(note).not.toContain('census-unreadable');
+      expect(await page.$$('[data-kit-drift-row]'), 'no drift row is drawn').toHaveLength(0);
+      expect(await page.$$('[data-kit-package]'), 'the packages are still drawn').toHaveLength(3);
+      expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
+      expect(await page.evaluate(overflowInside), 'overflow inside the place').toEqual([]);
+      const shots = process.env['CCRC_SHOTS'];
+      if (shots !== undefined && shots !== '') await page.screenshot({ path: `${shots}/kit-screen-${width}-refused.png`, fullPage: true });
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();

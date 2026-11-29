@@ -19,7 +19,7 @@
 //   `role-layers-exist`, writing nothing, when an operator stored any role layer before it ran (a project layer does not block
 //   it). It never overwrites a source an operator wrote before it ran (`ON CONFLICT DO NOTHING`).
 // - `setLayer` never overwrites a row it cannot read: the event's `before` would be a lie, and a null `before` means "no row".
-// - Census rows hold names, versions and sanitized source locations, not credentials, and no local path (ccd blanks every location that is not a URL, an scp source written with a user, or an owner/repo).
+// - Census rows hold names, versions and sanitized source locations, not credentials, and no local path (ccd keeps a location only as an https/http/ssh/git/git+https/git+ssh URL, an scp source written with a user, or an owner/repo from a bare string source or a repo field; a path field's value and every other form is blank).
 import type { DatabaseSync } from 'node:sqlite';
 import { tx } from '../coord/tx.js';
 import type { KitStoreView } from './decideKit.js';

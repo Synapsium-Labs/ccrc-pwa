@@ -285,6 +285,184 @@ describe('Packages and sources', () => {
   });
 });
 
+/** A read that stays in flight until the test lets it land. */
+function deferred<T>(): { promise: Promise<T>; land: (v: T) => void } {
+  let land!: (v: T) => void;
+  const promise = new Promise<T>((r) => { land = r; });
+  return { promise, land };
+}
+
+// F3: a row and Apply stay held until the re-read after a write has landed, so a second act is never sent from the old list.
+describe('a second act before the re-read lands is not offered', () => {
+  it('a layer row holds Remove, Add and the picker until the store is read again, then offers them', async () => {
+    await open();
+    const rereadStore = deferred<KitRead<KitStoreAnswer>>();
+    kitSpy.mockImplementation(() => rereadStore.promise);
+    const row = layerRow('role:worker');
+    fireEvent.click(within(row).getByRole('button', { name: /^Remove pkg-b@market-a/ }));
+    await settle();
+    expect(layerSpy).toHaveBeenCalledTimes(1);
+    for (const b of within(row).getAllByRole('button')) expect(b, b.getAttribute('aria-label') ?? '').toBeDisabled();
+    expect(within(row).getByRole('combobox')).toBeDisabled();
+    fireEvent.click(within(row).getByRole('button', { name: /^Remove pkg-a@market-a/ }));
+    await settle();
+    expect(layerSpy, 'the second act was not sent').toHaveBeenCalledTimes(1);
+    await act(async () => { rereadStore.land(view(storeOf({ layers: [{ scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }] }))); });
+    await settle();
+    expect(within(layerRow('role:worker')).getByRole('button', { name: /^Remove pkg-a@market-a/ })).toBeEnabled();
+  });
+
+  it('Apply and a source toggle are held the same way', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview() });
+    const rereadSeed = deferred<KitRead<KitSeedAnswer>>();
+    const rereadStore = deferred<KitRead<KitStoreAnswer>>();
+    seedSpy.mockImplementation(() => rereadSeed.promise);
+    kitSpy.mockImplementation(() => rereadStore.promise);
+    const apply = within(part('seed')!).getByRole('button', { name: 'Apply the seed' });
+    fireEvent.click(apply);
+    await settle();
+    expect(applySpy).toHaveBeenCalledTimes(1);
+    expect(apply).toBeDisabled();
+    fireEvent.click(apply);
+    await settle();
+    expect(applySpy, 'a second Apply was not sent').toHaveBeenCalledTimes(1);
+    await act(async () => { rereadSeed.land(view(SEEDED)); rereadStore.land(view(storeOf())); });
+    await settle();
+    expect(part('seed')).toBeNull();
+  });
+
+  // A refusal and a step-up are answers too: the row is freed once the re-read after them lands.
+  it.each([
+    ['a refused write', refused(400, 'unknown-package'), false],
+    ['a write answered with the step-up', refused(403, 'step-up-required'), true],
+  ])('%s frees the row once the re-read lands', async (_name, failure, step) => {
+    await open();
+    layerSpy.mockRejectedValueOnce(failure);
+    const rereadStore = deferred<KitRead<KitStoreAnswer>>();
+    kitSpy.mockImplementation(() => rereadStore.promise);
+    const row = layerRow('role:worker');
+    fireEvent.click(within(row).getByRole('button', { name: /^Remove pkg-b@market-a/ }));
+    await settle();
+    expect(layerSpy).toHaveBeenCalledTimes(1);
+    expect(within(row).getByRole('combobox'), 'held until the re-read lands').toBeDisabled();
+    await act(async () => { rereadStore.land(view(storeOf())); });
+    await settle();
+    const after = layerRow('role:worker');
+    if (step) {
+      // The step-up itself holds the row while its confirm stands; once it is answered the row must not stay held by the write.
+      expect(within(after).getByLabelText('Passphrase'), 'the confirm stands').toBeInTheDocument();
+      fireEvent.change(within(after).getByLabelText('Passphrase'), { target: { value: 'pass' } });
+      fireEvent.click(within(after).getByRole('button', { name: 'Confirm with passphrase' }));
+      await settle();
+    }
+    expect(within(layerRow('role:worker')).getByRole('combobox'), 'the picker is offered again').toBeEnabled();
+    expect(within(layerRow('role:worker')).getByRole('button', { name: /^Remove pkg-a@market-a/ }), 'Remove is offered again').toBeEnabled();
+  });
+
+  it('a source toggle is held until the store is read again', async () => {
+    await open();
+    const rereadStore = deferred<KitRead<KitStoreAnswer>>();
+    kitSpy.mockImplementation(() => rereadStore.promise);
+    const b = document.querySelector<HTMLElement>('[data-kit-source="market-b"]')!;
+    const toggle = within(b).getByRole('button', { name: 'Trust market-b' });
+    fireEvent.click(toggle);
+    await settle();
+    expect(toggle).toBeDisabled();
+    fireEvent.click(toggle);
+    await settle();
+    expect(trustSpy).toHaveBeenCalledTimes(1);
+    await act(async () => { rereadStore.land(view(storeOf())); });
+  });
+});
+
+// F4: an untrusted package is marked in the layer lists, the picker and the packages, with one sentence pointing at the source's Trust control.
+describe('a package whose source is not trusted', () => {
+  const store = (): KitStoreAnswer => storeOf({
+    packages: [pkg('pkg-a@market-a'), pkg('pkg-b@market-b', { source: 'market-b' }), pkg('pkg-q', { source: '' }), pkg('ccrc', { source: 'builtin' })],
+    layers: [{ scope: 'role', key: 'worker', packages: ['pkg-b@market-b'] }, { scope: 'project', key: 'project-a', packages: [] }],
+  });
+
+  it('is marked in the layer that holds it, naming the source and its Trust control', async () => {
+    await open({ store: store() });
+    const note = layerRow('role:worker').querySelector('[data-kit-untrusted="pkg-b@market-b"]')!;
+    expect(note.textContent).toContain('pkg-b@market-b');
+    expect(note.textContent).toContain('market-b');
+    expect(note.textContent).toContain('Trust');
+    expect(layerRow('role:reviewer').querySelector('[data-kit-untrusted]')).toBeNull();
+    const item = document.querySelector<HTMLElement>('[data-kit-package="pkg-b@market-b"]')!;
+    expect(item.querySelector('[data-kit-untrusted]')).not.toBeNull();
+    expect(document.querySelector('[data-kit-package="pkg-a@market-a"] [data-kit-untrusted]')).toBeNull();
+  });
+
+  it('is offered in the picker with the mark, and a package with no marketplace is not offered at all', async () => {
+    await open({ store: store() });
+    const select = within(layerRow('project:project-a')).getByRole('combobox') as HTMLSelectElement;
+    const byValue = Object.fromEntries(Array.from(select.options).filter((o) => o.value !== '').map((o) => [o.value, o.textContent]));
+    expect(Object.keys(byValue).sort()).toEqual(['pkg-a@market-a', 'pkg-b@market-b']);
+    expect(byValue['pkg-a@market-a']).toBe('pkg-a@market-a');
+    expect(byValue['pkg-b@market-b']).toContain('not trusted');
+  });
+
+  it('a package with no marketplace already in a layer says its source cannot be trusted here', async () => {
+    await open({ store: storeOf({ ...store(), layers: [{ scope: 'project', key: 'project-a', packages: ['pkg-q'] }] }) });
+    const note = layerRow('project:project-a').querySelector('[data-kit-untrusted="pkg-q"]')!;
+    expect(note.textContent).toContain('no marketplace');
+  });
+});
+
+// M3, M4, M5, M7, M9
+describe('the console\'s smaller readings', () => {
+  it('M3: a role row whose layer is held says the held sentence, not "apply the seed first"', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview(['worker']) });
+    expect(layerRow('role:worker').querySelector('[data-kit-roles-from-seed]')!.textContent).toContain('already stored');
+    expect(layerRow('role:reviewer').querySelector('[data-kit-roles-from-seed]')!.textContent).toContain('Apply the seed first');
+  });
+
+  it('M4: a failed store read is said in the Packages part too, not drawn as empty', async () => {
+    kitSpy.mockResolvedValue(refusedRead('store-unreadable'));
+    driftSpy.mockResolvedValue(view(driftOf()));
+    seedSpy.mockResolvedValue(view(SEEDED));
+    render(<KitScreen stepUpDeps={{ client: client() }} />);
+    await settle();
+    expect(part('packages')!.querySelector('[data-kit-unread="store"]')!.textContent).toContain(doorWordText('store-unreadable'));
+  });
+
+  it('M5: an unmeasured role in a drift row reads in words, never the wire word', async () => {
+    await open({ drift: driftOf([row({ sessionId: 'r', state: 'unmeasured', why: 'role-unmeasured', role: 'unmeasured' })]) });
+    const head = document.querySelector<HTMLElement>('[data-kit-drift-row="r"] .kit-item-head')!;
+    expect(head.textContent).toContain('project-a · role not measured');
+    expect(head.textContent).not.toMatch(/ · unmeasured/);
+  });
+
+  it('M7: a drift row draws its home-only names, and a same row that carries some does not read Same', async () => {
+    const own = { skills: ['skill-h'], agents: [], mcpServers: [], foreignHooks: 1 };
+    await open({ drift: driftOf([row({ sessionId: 'h', homeOnly: own }), row({ sessionId: 'p' })]) });
+    const h = document.querySelector<HTMLElement>('[data-kit-drift-row="h"]')!;
+    expect(h.querySelector('[data-kit-state-label]')!.textContent).not.toBe('Same');
+    expect(h.querySelector('[data-kit-home-only]')!.textContent).toContain('skill-h');
+    expect(h.textContent).toMatch(/1 hook/);
+    const p = document.querySelector<HTMLElement>('[data-kit-drift-row="p"]')!;
+    expect(p.querySelector('[data-kit-state-label]')!.textContent).toBe('Same');
+    expect(p.querySelector('[data-kit-home-only]')).toBeNull();
+  });
+
+  it('M9: Read again is held while a read is in flight, so a second press stacks no census', async () => {
+    await open();
+    const pending = deferred<KitRead<KitDriftAnswer>>();
+    driftSpy.mockImplementation(() => pending.promise);
+    const again = screen.getByRole('button', { name: 'Read again' });
+    fireEvent.click(again);
+    await settle();
+    expect(again).toBeDisabled();
+    fireEvent.click(again);
+    await settle();
+    expect(driftSpy, 'one read on open and one on the first press').toHaveBeenCalledTimes(2);
+    await act(async () => { pending.land(view(driftOf())); });
+    await settle();
+    expect(screen.getByRole('button', { name: 'Read again' })).toBeEnabled();
+  });
+});
+
 describe('role layers before the seed', () => {
   it('unseeded: a role layer has no add or remove control and says role layers come from the seed; a project layer stays editable', async () => {
     await open({ store: storeOf({ seeded: false }), seed: preview() });
@@ -307,8 +485,9 @@ describe('a source with no name or no location', () => {
     const none = document.querySelector<HTMLElement>('[data-kit-source=""]')!;
     expect(within(none).queryByRole('button')).toBeNull();
     const b = document.querySelector<HTMLElement>('[data-kit-source="market-b"]')!;
-    expect(b.textContent).not.toContain('git ·');
-    expect(b.textContent).toContain('git');
+    expect(b.textContent).not.toContain('Git ·');
+    expect(b.textContent).toContain('Git');
+    expect(b.textContent, 'the kind is a label, never the wire word').not.toMatch(/\bgit\b/);
     expect(within(b).getByRole('button', { name: 'Trust market-b' })).toBeTruthy();
   });
 });
@@ -336,15 +515,26 @@ describe('Seed', () => {
   });
 
   it('a package with no marketplace is left out with that said, not "not trusted yet"', async () => {
-    await open({ store: storeOf({ seeded: false }), seed: preview([], plan({ leftOut: [{ name: 'pkg-q', reason: 'untrusted-source' }] })) });
+    await open({ store: storeOf({ seeded: false }), seed: preview([], plan({ leftOut: [{ name: 'pkg-q', reason: 'untrusted-source' }], packages: [pkg('pkg-q', { source: '' })] })) });
     const left = part('seed')!.querySelector('[data-kit-left-out]')!;
     expect(left.textContent).toContain('names no marketplace');
     expect(left.textContent).not.toContain('not trusted yet');
   });
 
-  it('is not drawn once seeded', async () => {
+  it('is not drawn once seeded, and the store says it is seeded in words', async () => {
     await open({ seed: SEEDED });
     expect(part('seed')).toBeNull();
+    expect(document.querySelector('[data-kit-seeded]')!.textContent).toBe('The store is seeded.');
+  });
+
+  // M9: a failed seed read is said even when the store read failed too; it never vanishes with the part.
+  it('says a failed seed read when the store read failed as well', async () => {
+    kitSpy.mockResolvedValue({ kind: 'no-answer' });
+    driftSpy.mockResolvedValue(view(driftOf()));
+    seedSpy.mockResolvedValue(refusedRead('ccd-too-old'));
+    render(<KitScreen stepUpDeps={{ client: client() }} />);
+    await settle();
+    expect(part('seed')!.querySelector('[data-kit-unread="seed"]')!.textContent).toContain(doorWordText('ccd-too-old'));
   });
 
   it('Apply sends the preview\'s expectation unchanged, then reads again', async () => {

@@ -4,7 +4,7 @@
 //
 // NO RAW WORD IS EVER SHOWN. Every drift reason, every kit refusal and every door refusal (the kit doors' own words, the account
 // gate's, the step-up's) has one sentence here, keyed so that a word the vocabulary lists gain without a sentence is a compile error
-// (the maps are `Record`s over the lists' types) and `kit-words.test.ts` holds each list to its sentences. A word with no sentence, a
+// (the maps are `Record`s over the lists' types; the door map is keyed by `KitDoorRefusal` plus the gate words) and `kit-words.test.ts` holds each list to its sentences. A word with no sentence, a
 // body with no word and a failure that is no refusal read as ONE generic sentence, never as the server's text.
 //
 // THE CONSOLE NEVER DECIDES WHAT A DOOR DECIDES. Nothing here says whether a layer widens or a seed is stale: the screen sends the
@@ -13,8 +13,9 @@
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles';
 import {
   KIT_CCRC_PACKAGE, KIT_REFUSALS, KIT_SOURCE_KINDS, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
-  type KitPackage, type KitPackageParts, type KitRefusal, type KitSeedAnswer, type KitSource, type KitStoreAnswer, type SeedExpectation, type SeedPlan,
+  type KitPackage, type KitPackageParts, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind, type KitStoreAnswer, type SeedExpectation, type SeedPlan,
 } from '../../../shared/kit';
+import type { KitDoorRefusal } from '../../../shared/refusal';
 import { ApiError } from '../lib/apiError';
 import { isCount, isOneOf, isRecord } from '../lib/wire';
 
@@ -47,6 +48,13 @@ export const KIT_WORDS = {
   extra: 'Extra',
   emptyLayer: 'No packages.',
   rolesFromSeed: 'Role layers come from the seed. Apply the seed first, then change a role layer here.',
+  roleHeld: 'A layer for this role is already stored, so the seed does not run over it. This console cannot remove a stored layer.',
+  homeOnly: 'Only in its home',
+  sameWithOwn: 'Same, with items of its own',
+  roleNotMeasured: 'role not measured',
+  untrustedSource: (source: string) => `Its source, ${source}, is not trusted yet: press Trust on that source below, or a session given this package is refused its kit.`,
+  noMarketplace: 'It names no marketplace, so its source cannot be trusted from this screen, and a session given this package is refused its kit.',
+  notTrustedMark: 'source not trusted',
   addChoose: 'Add a package…',
   add: 'Add',
   remove: 'Remove',
@@ -108,8 +116,12 @@ export function unmeasuredWords(why: string | null): string {
 
 export const DRIFT_STATE_LABEL: Readonly<Record<DriftRow['state'], string>> = { same: 'Same', differs: 'Differs', unmeasured: 'Unmeasured' };
 
-/** The kit doors' refusal words (`KIT_DOOR_REFUSALS`) and the words the account gate, the step-up and the shared body checks add. */
-const DOOR_REFUSAL_WORDS: Readonly<Record<string, string>> = {
+/** The words the account gate, the step-up and the shared body checks add to the kit doors' own. */
+type GateWord = 'bad-project' | 'bad-request' | 'write-failed' | 'auth-off' | 'insecure-origin' | 'unauthenticated' | 'unsupported' | 'step-up-required' | 'step-up-locked';
+
+/** The kit doors' refusal words (`KIT_DOOR_REFUSALS`) and the gate's: a `Record` over both, so a kit door word without a sentence
+ *  is a compile error. */
+export const DOOR_REFUSAL_WORDS: Readonly<Record<KitDoorRefusal | GateWord, string>> = {
   'bad-scope': 'That is not a kind of layer the kit has.',
   'bad-role': 'That is not a role the fleet knows.',
   'bad-project': 'That is not a project name the registry accepts.',
@@ -146,7 +158,8 @@ function bodyWordOf(body: unknown): string | null {
 /** A refusal word in words: its sentence, or the generic one for a word this console does not know or no word at all. The raw
  *  word and the server's text are never drawn. */
 export function doorWordText(word: string | null): string {
-  return word !== null && Object.hasOwn(DOOR_REFUSAL_WORDS, word) ? DOOR_REFUSAL_WORDS[word]! : KIT_WORDS.refusedGeneric;
+  const words: Readonly<Record<string, string>> = DOOR_REFUSAL_WORDS;
+  return word !== null && Object.hasOwn(words, word) ? words[word]! : KIT_WORDS.refusedGeneric;
 }
 
 /** A write's refusal in words: the sentence of the word its `ApiError` carries, or the generic one for a body with none and a
@@ -162,6 +175,31 @@ export function driftSummary(rows: readonly DriftRow[]): string {
   const differ = rows.filter((r) => r.state === 'differs').length;
   const unmeasured = rows.filter((r) => r.state === 'unmeasured').length;
   return `${differ} of ${rows.length} sessions differ, ${unmeasured} unmeasured`;
+}
+
+/** A drift row's role: the server sends the word `unmeasured` for a session whose role it could not read, which is drawn in words. */
+export function driftRoleWords(role: string): string {
+  return role === 'unmeasured' ? KIT_WORDS.roleNotMeasured : role;
+}
+
+/** Whether the row's session carries anything of its own that the kit does not give it: home-only skills, agents or MCP servers, or hooks that are not ccrc's. */
+const hasHomeOnly = (r: DriftRow): boolean => homeOnlyLinesOf(r).length > 0;
+
+/** The row's state word. A row that reads `same` but carries home-only items never reads plain "Same": the kit matches and the session has more. */
+export function driftLabelOf(r: DriftRow): string {
+  return r.state === 'same' && hasHomeOnly(r) ? KIT_WORDS.sameWithOwn : DRIFT_STATE_LABEL[r.state];
+}
+
+/** One line per kind of home-only item the session carries, by name; foreign hooks are counted (the census never names a command). */
+export function homeOnlyLinesOf(r: DriftRow): string[] {
+  const h = r.homeOnly;
+  const lines: string[] = [];
+  if (r.state === 'unmeasured') return lines; // nothing was compared, so nothing is said to be home-only
+  if (h.skills.length > 0) lines.push(`Skills: ${h.skills.join(', ')}`);
+  if (h.agents.length > 0) lines.push(`Agents: ${h.agents.join(', ')}`);
+  if (h.mcpServers.length > 0) lines.push(`MCP servers: ${h.mcpServers.join(', ')}`);
+  if (h.foreignHooks > 0) lines.push(`${h.foreignHooks} ${h.foreignHooks === 1 ? 'hook' : 'hooks'} that ${h.foreignHooks === 1 ? 'is' : 'are'} not ccrc's own`);
+  return lines;
 }
 
 const STATE_RANK: Readonly<Record<DriftRow['state'], number>> = { differs: 0, unmeasured: 1, same: 2 };
@@ -187,11 +225,48 @@ export function layerRowsOf(layers: readonly KitLayer[]): LayerRow[] {
   return [...roles, ...projects];
 }
 
-/** The picker's choices: store packages not already in the layer, never the built-in `ccrc`, sorted. */
-export function addChoicesOf(store: readonly KitPackage[], inLayer: readonly string[]): string[] {
-  const held = new Set(inLayer);
-  return store.map((p) => p.name).filter((n) => n !== KIT_CCRC_PACKAGE && !held.has(n)).sort(compare);
+/** A package's source as the store's sources list it: a package whose key names no marketplace (its source is `''`) can never be
+ *  trusted from this screen; one whose source is not listed or not trusted is not trusted yet. */
+function trustOf(p: KitPackage, sources: readonly KitSource[]): 'trusted' | 'untrusted' | 'no-marketplace' {
+  if (p.name === KIT_CCRC_PACKAGE) return 'trusted'; // the built-in has no source to trust
+  if (p.source === '') return 'no-marketplace';
+  return sources.some((s) => s.name === p.source && s.trusted) ? 'trusted' : 'untrusted';
 }
+
+/** The one sentence that marks a package whose source is not trusted (spec §10), or null: it names the source and points at its Trust
+ *  control, or says that the package's source cannot be trusted from here. */
+export function trustNoticeOf(p: KitPackage, sources: readonly KitSource[]): string | null {
+  const t = trustOf(p, sources);
+  return t === 'trusted' ? null : t === 'no-marketplace' ? KIT_WORDS.noMarketplace : KIT_WORDS.untrustedSource(p.source);
+}
+
+/** The notices for the packages a layer names: one per package of the store whose source is not trusted. */
+export function layerNoticesOf(names: readonly string[], store: readonly KitPackage[], sources: readonly KitSource[]): { name: string; text: string }[] {
+  return names.flatMap((name) => {
+    const p = store.find((x) => x.name === name);
+    const text = p === undefined ? null : trustNoticeOf(p, sources);
+    return text === null ? [] : [{ name, text }];
+  });
+}
+
+/** The picker's choices: store packages not already in the layer, never the built-in `ccrc` and never a package that names no
+ *  marketplace (its source can never be trusted from this screen), sorted. A package of an untrusted source is offered, marked. */
+export function addChoicesOf(store: readonly KitPackage[], inLayer: readonly string[], sources: readonly KitSource[]): { name: string; label: string }[] {
+  const held = new Set(inLayer);
+  return store.filter((p) => p.name !== KIT_CCRC_PACKAGE && !held.has(p.name) && trustOf(p, sources) !== 'no-marketplace')
+    .map((p) => ({ name: p.name, label: trustOf(p, sources) === 'trusted' ? p.name : `${p.name} (${KIT_WORDS.notTrustedMark})` }))
+    .sort((a, b) => compare(a.name, b.name));
+}
+
+/** The role row's note before the seed: the held sentence when the preview holds this role's stored layer, else "from the seed". */
+export function roleRowWords(role: string, held: readonly string[]): string {
+  return held.includes(role) ? KIT_WORDS.roleHeld : KIT_WORDS.rolesFromSeed;
+}
+
+/** A source's kind in words, never the wire word. */
+export const SOURCE_KIND_LABEL: Readonly<Record<KitSourceKind, string>> = {
+  github: 'GitHub', git: 'Git', url: 'Web address', directory: 'Folder', other: 'Other',
+};
 
 /** A layer door's answer in words. A widening's step-up was asked and answered before the answer came, so both read as Saved. An
  *  answer it cannot read says nothing: the screen reads again either way. */
@@ -228,12 +303,21 @@ export function hookWarningOf(p: KitPackage): string | null {
 const LEFT_OUT_REASON: Readonly<Record<SeedPlan['leftOut'][number]['reason'], string>> = { 'untrusted-source': 'its source is not trusted yet' };
 
 /** One line per package the majority rule would have layered but whose source is untrusted. */
-export function seedLeftOutLines(leftOut: SeedPlan['leftOut']): string[] {
-  return leftOut.map((l) => `${l.name}: ${hasNoMarketplace(l.name) ? 'the package names no marketplace' : (LEFT_OUT_REASON[l.reason] ?? 'it was left out')}.`);
+export function seedLeftOutLines(leftOut: SeedPlan['leftOut'], packages: SeedPlan['packages']): string[] {
+  // The preview's own word: a package whose `source` is empty names no marketplace (the seed decided that; this console does not parse a key).
+  const namesNone = (name: string): boolean => packages.find((p) => p.name === name)?.source === '';
+  return leftOut.map((l) => `${l.name}: ${namesNone(l.name) ? 'the package names no marketplace' : (LEFT_OUT_REASON[l.reason] ?? 'it was left out')}.`);
 }
 
-/** A plugin key names its marketplace after its last `@`; one with none (or nothing after it) names none, and its source has no name. */
-const hasNoMarketplace = (key: string): boolean => key.slice(key.lastIndexOf('@') + 1) === '' || !key.includes('@');
+/** Whether the Seed part is drawn, from the two reads that bear on it. `show`: the preview, or the seed read's failure, or an unseeded
+ *  store while the preview is in flight; `seeded`: no part, and the screen says the store is seeded; `hidden`: not known yet. A
+ *  failed seed read is shown unless the store itself is seeded, so it is never lost behind a failed store read. */
+export function seedPartOf(store: KitRead<KitStoreAnswer> | null, seed: KitRead<KitSeedAnswer> | null): 'show' | 'seeded' | 'hidden' {
+  const storeView = store?.kind === 'view' ? store.view : null;
+  if (seed?.kind === 'view') return seed.view.seeded ? 'seeded' : 'show';
+  if (seed === null) return storeView === null ? 'hidden' : storeView.seeded ? 'seeded' : 'show';
+  return storeView?.seeded === true ? 'seeded' : 'show';
+}
 
 /** The sentence for a preview whose majority is empty: the rule found nothing, or found packages that were all left out. */
 export function seedEmptyMajorityWords(plan: SeedPlan): string {
