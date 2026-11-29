@@ -70,6 +70,7 @@ interface Rig {
 type PortOverrides = Partial<{
   request: NextStepTapPorts['request']; runsForRequest: NextStepTapPorts['runsForRequest'];
   coordinatorOf: NextStepTapPorts['coordinatorOf']; prNumberOf: NextStepTapPorts['prNumberOf'];
+  runProgramme: NextStepTapPorts['runProgramme'];
   send: (sessionId: string, text: string) => PromptSessionAnswer; stampNews: NextStepTapPorts['stampNews'];
 }>;
 
@@ -86,6 +87,7 @@ function stub(o: PortOverrides = {}): Rig {
       reads.push(`runs ${id} ${programme}`);
       return o.runsForRequest ? o.runsForRequest(id, programme) : [{ id: 7, sessionId: WORKER }];
     },
+    runProgramme: (id) => { reads.push(`run ${id}`); return o.runProgramme ? o.runProgramme(id) : id === 7 ? OWNER : 'absent'; },
     coordinatorOf: (programme) => { reads.push(`coordinator ${programme}`); return o.coordinatorOf ? o.coordinatorOf(programme) : programme === OWNER ? COORDINATOR : null; },
     prNumberOf: (sid) => { reads.push(`pr ${sid}`); return o.prNumberOf ? o.prNumberOf(sid) : sid === WORKER ? 123 : null; },
     send: async (sessionId, text) => { sends.push({ sessionId, text }); return o.send ? o.send(sessionId, text) : { ok: true }; },
@@ -313,7 +315,18 @@ describe('the next-step tap: bad-request, sending nothing', () => {
     const body = await bad(tapBody('fix-checks', { runId: 99 }), rig);
     expect(String(body.detail)).toContain('99');
     expect(String(body.detail)).toContain('42');
-    expect(rig.reads).toEqual(['request 42', `coordinator ${OWNER}`, `runs 42 ${OWNER}`]);
+    expect(rig.reads).toEqual(['request 42', `coordinator ${OWNER}`, `runs 42 ${OWNER}`, 'run 99']);
+  });
+
+  // Review 4322, F3: a run that carries the request for its earlier owner is a stale read, not a body the caller got wrong.
+  it('a run that carries the request for the programme that owned it before: its own detail, to read the request again', async () => {
+    const rig = stub({
+      runProgramme: (id) => (id === 7 ? 'prog-b' : 'absent'),
+      runsForRequest: (id, programme) => (programme === 'prog-b' ? [{ id: 7, sessionId: WORKER }] : [{ id: 8, sessionId: WORKER }]),
+    });
+    const body = await bad(tapBody(), rig);
+    expect(String(body.detail)).toBe('run 7 carries request 42 for the programme that owned it before; read the request again');
+    expect(rig.reads).toEqual(['request 42', `coordinator ${OWNER}`, `runs 42 ${OWNER}`, 'run 7', 'runs 42 prog-b']);
   });
 
   it('a request that has no run at all is the same refusal', async () => {
@@ -487,6 +500,9 @@ describe('nextStepTapPorts', () => {
     expect(ports.coordinatorOf('prog-b')).toBeNull();
     expect(ports.runsForRequest(42, OWNER).map((r) => r.sessionId)).toEqual([WORKER]);
     expect(ports.runsForRequest(42, 'prog-b')).toEqual([]);
+    const runId = ports.runsForRequest(42, OWNER)[0]!.id;
+    expect(ports.runProgramme(runId)).toBe(OWNER);
+    expect(ports.runProgramme(runId + 1000)).toBe('absent');
     expect(ports.stampNews(42, 'a line', NOW)).toBe('stamped');
     expect(requestRow(coord, 42)).toMatchObject({ news: 'a line', lastNewsAt: NOW, revision: 0 });
     expect(ports.stampNews(43, 'a line', NOW)).toBe('absent');
@@ -687,13 +703,14 @@ describe('POST /api/sessions/:id/prompt with { nextStep }: the tap through the r
     expect(r.typedInto(OTHER_ID)).toBeUndefined();
   });
 
-  it("with :id naming the coordinator itself, or an id the registry does not list, the tap goes to the coordinator all the same", async () => {
-    for (const id of [COORD_ID, 'lane-z-unlisted']) {
+  // Review 4322, F5: one real server per case, so each stays inside the default case budget on a loaded box.
+  for (const [label, id] of [['the coordinator itself', COORD_ID], ['an id the registry does not list', 'lane-z-unlisted']] as const) {
+    it(`with :id naming ${label}, the tap goes to the coordinator all the same`, async () => {
       const r = await rig2();
       expect(answer(await post(r, tapFor(r, 'fix-checks'), id))[0]).toBe(200);
       expect(r.sessionsTyped()).toEqual([COORD_ID]);
-    }
-  });
+    });
+  }
 
   it('a coordinator whose registry row is gone: 404 unknown-session, nothing typed, nothing stamped', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

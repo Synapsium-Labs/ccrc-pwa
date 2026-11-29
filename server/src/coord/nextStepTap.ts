@@ -30,6 +30,8 @@ export interface NextStepTapPorts {
   readonly request: (id: number) => { readonly state: string; readonly owner: string | null } | 'absent';
   /** The runs of `programme` that carry `requestId`, each with its session (`CoordStore#runsForRequest`). */
   readonly runsForRequest: (requestId: number, programme: string) => readonly { readonly id: number; readonly sessionId: string | null }[];
+  /** The programme a run belongs to, or `absent` when no run has that id (`CoordStore#run`). */
+  readonly runProgramme: (runId: number) => string | 'absent';
   /** The programme's coordinator session, or null when it has none (`CoordStore#programmeCoordinator`). */
   readonly coordinatorOf: (programme: string) => string | null;
   /** The pull-request number the watcher reads for a session now, or null with no reading or no number. */
@@ -83,7 +85,20 @@ export async function tapNextStep(ports: NextStepTapPorts, body: unknown, reply:
   } catch {
     return refuseRoute(reply, 'unmeasured', { detail: 'the runs of the request could not be read' });
   }
-  if (run === undefined) return refuseRoute(reply, 'bad-request', { detail: `run ${tap.runId} does not carry request ${tap.requestId}` });
+  if (run === undefined) {
+    // A run that carries the request for the programme that owned it before (review 4322, F3): the tap was built from an
+    // earlier read, so the detail says to read again, apart from a body that names a run the request never had.
+    let earlier: boolean;
+    try {
+      const programme = ports.runProgramme(tap.runId);
+      earlier = programme !== 'absent' && ports.runsForRequest(tap.requestId, programme).some((r) => r.id === tap.runId);
+    } catch {
+      return refuseRoute(reply, 'unmeasured', { detail: 'the runs of the request could not be read' });
+    }
+    return refuseRoute(reply, 'bad-request', { detail: earlier
+      ? `run ${tap.runId} carries request ${tap.requestId} for the programme that owned it before; read the request again`
+      : `run ${tap.runId} does not carry request ${tap.requestId}` });
+  }
   const pr = run.sessionId === null ? null : ports.prNumberOf(run.sessionId);
   const res = await ports.send(target.sessionId, nextStepPrompt(tap.step, { requestId: tap.requestId, runId: tap.runId, pr }));
   if (!res.ok && res.error === 'unknown-session') return reply.code(404).send(res);
@@ -106,6 +121,11 @@ export function nextStepTapPorts(
     ...rest,
     request: (id) => requestById(store().db, id),
     runsForRequest: (requestId, programme) => store().runsForRequest(requestId, programme),
+    runProgramme: (runId) => {
+      const r = store().run(runId);
+      if (!r.ok) throw new Error(r.detail);
+      return r.run === null ? 'absent' : r.run.program;
+    },
     coordinatorOf: (programme) => store().programmeCoordinator(programme),
     stampNews: (requestId, line, at) => { const db = store().db; return tx(db, () => stampRequestNewsInTx(db, requestId, line, at)); },
   };

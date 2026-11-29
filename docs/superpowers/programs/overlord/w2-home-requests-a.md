@@ -110,11 +110,24 @@ Stage 2's departures, measured against `main` at `ec0c856580`:
   - the live spend rows: they are read inline in `portfolioStore.ts#w2Facts`, and PR B moves that read out to share it.
 
   Building either here would have been an adapter with no caller.
-- **`next-step-reads-open-work-runs-with-a-session`**: the decider sees a request's open work runs that have a session.
-  - Table 1's row 2 ("any linked run's PR is not measured") read over every linked run would hold a request at
-    `pr-unmeasured` for good. A closed run's session is often gone, a review run has no pull request, and a run with no
-    session has opened none.
-  - Spend still sums every linked run, as `spendOfRuns` decides.
+- **`next-step-reads-work-runs-with-a-session-and-open-terminal-prs`** (was `next-step-reads-open-work-runs-with-a-session`;
+  fix round 1, review 4322 F2, option b):
+  - **Which runs the decider sees.** Every work run of the request that has a session, with two kinds of closed run left
+    out:
+    - a closed (`done` or `failed`) run with no measured reading;
+    - a closed run whose pull request reads merged, closed or absent.
+    So a closed run whose reading is measured and reads open or draft stays in.
+  - **What is left out entirely.** Review runs have no pull request, and a run with no session has opened none.
+  - **What it keeps, and why.** Table 1 says "any linked run" and "more than one linked run". A failed run whose pull
+    request is still open, beside a working run with failing checks, is two open pull requests: `several-prs` (row 4),
+    never `fix-checks`.
+  - **What it drops, and why.** Row 2 read over a closed run with no reading would hold the request at `pr-unmeasured`
+    for good, because a closed run's session is often gone. A closed run with a merged pull request is history.
+  - **Spend** still sums every linked run, as `spendOfRuns` decides.
+  - **Known limit.** The watcher keeps each session's last reading and never forgets one when a run closes, so a closed
+    run's reading can be as old as its session's last sweep. A stale `open` reading of a closed run whose pull request
+    has since closed reads as a second open pull request (`several-prs`, which offers nothing) until the watcher reads it
+    again. The watcher is not changed here.
 - **`tap-words-in-their-own-group`**: `no-owner` and `no-coordinator` live in a group of their own,
   `shared/refusal.ts#NEXT_STEP_TAP_REFUSALS` (409 each), spread into `REFUSAL_STATUS`. They are not in the designated
   session's groups, which the refusal-table suite holds against the spec's Table 11.6: a tap is the operator's prompt
@@ -123,6 +136,25 @@ Stage 2's departures, measured against `main` at `ec0c856580`:
 - **`tap-unreadable-is-unmeasured`**: a store read the tap cannot make (the request, its programme's coordinator, its
   runs) answers the existing `unmeasured` (502), never `no-owner` or `no-coordinator`. So no owner, no coordinator,
   unmeasured and a bad body stay four answers.
+- **`tap-stale-run-has-its-own-detail`** (fix round 1, review 4322 F3): a `runId` that carries the request for the
+  programme that owned it before is a tap built from an earlier read. It is still `bad-request`, with its own sentence:
+  "run R carries request N for the programme that owned it before; read the request again". It is told from a body that
+  names a run the request never had ("run R does not carry request N") by one read of the run's own programme and its
+  runs for the request. A read that fails there is `unmeasured`.
+- **`owned-parent-taps-its-owner`** (review 4322 F4): `tapTargetOf` answers `no-owner` only for a request with no owner (a
+  root not yet routed) and for an ended one. Plan HQ5 also lists "a parent".
+  - Nothing makes a parent ownerless: a root routed before its first child keeps its owner. So an owned, open parent is
+    tapped to its owning programme's coordinator.
+  - That is safe: the coordinator owns the parent's programme, so it is a real addressee for the operator's own prompt.
+  - The tap still sends only one of three fixed sentences, and the coordinator still re-measures and rules as its skill
+    says.
+- **`spend-cases-in-overlord-spend-test`** (review 4322 F7): Task 2 named `request-spend.test.ts`. The spend cases live in
+  `overlord-spend.test.ts`, with their builders in `spendCases.ts`, and a request's spend is tested in
+  `request-facts.test.ts`.
+- **`readiness-wire-checked-against-a-local-stub`** (review 4322 F7): the readiness route case in `overlord-spend.test.ts`
+  checks that `spend` sits beside an unchanged wire, using a local stub of `ReadinessWire`. The wire's own W1 fields stay
+  pinned by `overlord-readiness-route.test.ts`, which this piece does not touch. No single case runs the real readiness
+  lane with `liveSpend` wired.
 - **`tap-ports-beside-the-tap`**: the store adapter of the tap's ports, `nextStepTapPorts`, lives in `nextStepTap.ts`, so
   `server.ts` gains four lines: the import, the ports beside `promptDeps`, the branch and its comment. The tap module sits
   under `coord/**`, C5, so the architecture spec's path table needs no edit.
@@ -154,12 +186,12 @@ Seven local commits on `ws/overlord-w2-home-requests-a`, nothing pushed:
 1. The portfolio's spend answers pinned (`portfolio-spend-characterize.test.ts`, 45 cases, green on `main`'s code).
 2. The move: `portfolio.ts#spendEntry`'s summation to `spend.ts#spendOfRuns`, unchanged; the 45 cases and the portfolio
    suite (80) pass unchanged.
-3. The prompt route's answers pinned (`prompt-session-characterize.test.ts`, 41 cases through HTTP alone, green on `main`'s
+3. The prompt route's answers pinned (`prompt-session-characterize.test.ts`, 42 cases through HTTP alone (41 `it` lines, one of them a loop), green on `main`'s
    code).
 4. Task 1: `shared/nextSteps.ts` (the three texts, `nextStepPrompt`, the none reasons) and `coord/nextStep.ts`
    (`nextStepFor`, `tapTargetOf`). The cases (`next-step-cases.ts`: 118 for the decider, 14 for the tap target, with an
    independent reader of the table over every combination) were written by a subagent that never opened the decider.
-5. The move: the prompt route's tail to `inject/promptSession.ts#promptSession`; the 41 cases and every prompt route suite
+5. The move: the prompt route's tail to `inject/promptSession.ts#promptSession`; the 42 cases and every prompt route suite
    pass unchanged. `server.ts`: 9 lines in, 10 out against `main`, the readiness wiring included.
 6. Task 2's spend half: `overlordSpendOf`, `shared/overlordSpend.ts` (the wire type, the unmeasured words, the one reader),
    and `spend` beside the readiness wire on `GET /api/overlord/readiness`, additive: with no usage read wired the answer is
@@ -174,13 +206,16 @@ carries the Overlord's spend; nothing else a session or the console sees changes
 One merge of `main` at `ec0c856580`, which brought in #3656, #3632 and #3717 with no conflict, then:
 
 1. The facts reader, `coord/requestFacts.ts#requestFacts`, over `RequestFactsPorts`, with `RequestSpend` in
-   `shared/overlordSpend.ts`. `request-facts.test.ts` has 36 cases, five of them over a real coordination store.
+   `shared/overlordSpend.ts`. `request-facts.test.ts` has 41 cases, five of them over a real coordination store (36 at the first push, plus fix round
+   1's five closed-run cases).
 2. The tap, `coord/nextStepTap.ts`:
    - It is a body branch of the prompt route: a body that carries `nextStep` goes to `tapNextStep`, before the typed
      path's known-id check.
    - Its two refusal words, `no-owner` and `no-coordinator`, are 409 each. Their sentences are in `refusalWords.ts`.
    - It sends one of the three fixed texts through `promptSession`, then stamps the step's news line.
-   - `next-step-tap.test.ts` has 73 cases. 56 are on the module with stub ports. 17 go through the real server: the
+   - `next-step-tap.test.ts` has 75 cases (73 at the first push; fix round 1 adds the stale-run case and splits the case that
+     built two servers into one case per server, review 4322 F5). 57 are on the module with stub ports. 18 go through the
+     real server: the
      send, the moved owner, `renewing`, the draft refusal, the mark, no message row, and today's path.
    - The prompt route's characterization changes two pinned answers in the same commit, as an intended change (HQ4).
      A body with `nextStep` beside `text`, or a `nextStep` that is no tap, is now the tap's `bad-request`, where the
@@ -201,13 +236,21 @@ reverted byte for byte:
 | Pass `promptSession` no coordination store (no `renewing`, no mark) | 4 |
 | Decide `no-owner` in the tap instead of `tapTargetOf` | 2, the refusal-set census among them |
 
-**The tap's text and the injected-prompts census**, written down before the build and built as written:
+**Fix round 1's red checks** (review 4322), each applied by hand to the real tree, run against its suite, then reverted
+byte for byte:
 
-The census (`single-definition/injected-prompts.test.ts`) checks every `sendPrompt` call site. Each site's text must
-either reference `INJECTED_PROMPTS` or be one of the `OPERATOR_TEXT_SITES`. The tap adds no call site: `nextStepTap.ts`
-passes `nextStepPrompt(step, …)` as `promptSession`'s `text`. So the census names it under the existing site,
-`inject/promptSession.ts`'s `sendPrompt(text)`, and that entry's count stays 1. Stage 2 widens only the entry's comment,
-to say both callers: the typed body and the tap.
+| Red check | Suite | Cases red |
+|---|---|---|
+| The tap's send closure passes a template string to `promptSession` | `single-definition/injected-prompts` | 1 (the census) |
+| A third caller of `promptSession` with a template string, in `server.ts` | `single-definition/injected-prompts` | 1 (the census) |
+| The old filter: every closed run out, whatever it reads | `request-facts` | 2 |
+| Every closed run in, whatever it reads | `request-facts` | 4 |
+| No earlier-owner detail for a stale `runId` | `next-step-tap` | 1 |
+
+The census's planted control for a third caller is named "a third caller with a template string", and it goes red on its
+own.
+
+**The tap's text and the injected-prompts census**, written down before the build and built as written:
 
 The census (`single-definition/injected-prompts.test.ts`) checks every `sendPrompt` call site. Each site's text must
 either reference `INJECTED_PROMPTS` or be one of the `OPERATOR_TEXT_SITES`. The tap adds no call site: `nextStepTap.ts`
@@ -228,6 +271,23 @@ numbers. Even so, it is the operator's prompt, and so it does not go into `INJEC
 
 To keep the census from losing the distinction, stage 2 adds one pin: the only text `nextStepTap.ts` passes to
 `promptSession` is a `nextStepPrompt(...)` call. With it, the tap cannot send free text through the operator site.
+
+**The move made the operator site a wrapper (fix round 1, review 4322 F1).**
+- Before the move, the census counted the operator's text where the route called `sendPrompt` with `body.text`. A new
+  sender of composed text needed a new `sendPrompt` call, which went red.
+- After the move, the counted site is `promptSession`'s own parameter, so a new caller of `promptSession` added nothing
+  the census counted.
+- Fix round 1 makes `promptSession` a counted callee of the same census. It is in `TYPER_NAMES`, so an alias of it is a
+  finding. It also has two `OPERATOR_TEXT_SITES` entries in `server.ts`, each pinned by what it passes and counted once:
+  - the typed path's `body.text`;
+  - the tap's send closure's `text`, which must sit inside the `nextStepTapPorts(...)` call. Only `nextStepPrompt` feeds
+    it, as `next-step-tap.test.ts` pins.
+- What now holds the operator path is those two entries, not the wrapper's site. Planted controls go red for:
+  - a third caller with a template string;
+  - a caller in a file no site names;
+  - the tap's `text` passed outside `nextStepTapPorts`;
+  - a second typed caller;
+  - an alias.
 
 **What a running box gains at merge, both stages.**
 - The readiness read carries the Overlord's spend.

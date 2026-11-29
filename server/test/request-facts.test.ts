@@ -13,6 +13,7 @@ import {
   requestFacts, type RequestFactsPorts, type RequestFactsRequest, type RequestFactsRun, type RequestFacts,
 } from '../src/coord/requestFacts.js';
 import { spendOfRuns } from '../src/coord/spend.js';
+import { nextStepFor } from '../src/coord/nextStep.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 
 removeTmpFixturesEachTest();
@@ -99,7 +100,7 @@ describe('requestFacts: a request reads only the runs that carry its id', () => 
 });
 
 describe('requestFacts: which runs the decider sees', () => {
-  it('only open work runs with a session reach nextStepInput.runs, and every linked run reaches the spend sum', () => {
+  it('open work runs with a session reach nextStepInput.runs, closed runs with no reading and review or sessionless runs stay out, and every linked run reaches the spend sum', () => {
     const runs: RequestFactsRun[] = [
       run(1, { state: 'working' }),                                                   // in
       run(2, { state: 'awaiting-review' }),                                           // in, dispatched, no live row: unmeasured
@@ -119,6 +120,62 @@ describe('requestFacts: which runs the decider sees', () => {
     const f = factsOf(ports, [request(1)], 1);
     expect(f.nextStepInput.runs.map((r) => [r.runId, r.runState])).toEqual([[1, 'working'], [2, 'awaiting-review'], [7, 'merging']]);
     expect(f.spend).toEqual({ total: 10.5, byClass: { opus: 10, sonnet: 0.5 }, runsUnmeasured: 2, ...FLAGS });
+  });
+});
+
+describe('requestFacts: a closed work run is read when its pull request still reads open (review 4322 F2, option b)', () => {
+  /** Readings by session: the closed run 7's PR #10 open, the working run 8's PR #11 open with failing checks. */
+  const prBy = (m: Record<string, PrState>): RequestFactsPorts['prOf'] => (sessionId) => {
+    const st = m[sessionId];
+    return st === undefined ? 'unmeasured' : { state: st, queue: 'none' };
+  };
+  const open10: PrState = { ...PR, number: 10 };
+  const failing11: PrState = { ...PR, number: 11, checks: 'fail' };
+
+  it('a failed run whose PR reads open beside a working run with failing checks: both reach the decider, which answers several-prs (Table 1, row 4)', () => {
+    const runs = [closedRun(7, { state: 'failed', sessionId: 's7' }), run(8, { sessionId: 's8' })];
+    const { ports } = stubPorts({
+      runsForRequest: () => runs,
+      prOf: prBy({ s7: open10, s8: failing11 }),
+    });
+    const f = factsOf(ports, [request(1)], 1);
+    expect(f.nextStepInput.runs.map((r) => [r.runId, r.runState])).toEqual([[7, 'failed'], [8, 'working']]);
+    expect(f.nextStepInput.runs[0]!.pr).toEqual({ state: open10, queue: 'none' });
+    expect(nextStepFor(f.nextStepInput)).toEqual({ step: null, why: 'several-prs' });
+  });
+
+  it('a draft PR keeps a done run too', () => {
+    const { ports } = stubPorts({
+      runsForRequest: () => [closedRun(7, { sessionId: 's7' })],
+      prOf: prBy({ s7: { ...PR, phase: 'draft' } }),
+    });
+    expect(factsOf(ports, [request(1)], 1).nextStepInput.runs.map((r) => r.runId)).toEqual([7]);
+  });
+
+  it('a failed run with no reading is dropped, and does not hold the request at pr-unmeasured', () => {
+    const runs = [closedRun(7, { state: 'failed', sessionId: 's7' }), run(8, { sessionId: 's8' })];
+    const { ports } = stubPorts({ runsForRequest: () => runs, prOf: prBy({ s8: failing11 }) as RequestFactsPorts['prOf'] });
+    const f = factsOf(ports, [request(1)], 1);
+    expect(f.nextStepInput.runs.map((r) => r.runId)).toEqual([8]);
+    expect(nextStepFor(f.nextStepInput)).toEqual({ step: 'fix-checks', runId: 8, pr: 11 });
+  });
+
+  it('a done run with a merged PR is dropped, and so are closed and absent PRs', () => {
+    for (const phase of ['merged', 'closed', 'none'] as const) {
+      const { ports } = stubPorts({
+        runsForRequest: () => [closedRun(7, { sessionId: 's7' }), run(8, { sessionId: 's8' })],
+        prOf: prBy({ s7: { ...PR, phase, number: 10 }, s8: failing11 }),
+      });
+      expect(factsOf(ports, [request(1)], 1).nextStepInput.runs.map((r) => r.runId), phase).toEqual([8]);
+    }
+  });
+
+  it('a closed review run with an open reading still stays out: a review run has no pull request', () => {
+    const { ports } = stubPorts({
+      runsForRequest: () => [closedRun(7, { kind: 'review', reviews: 8, sessionId: 's7' }), run(8, { sessionId: 's8' })],
+      prOf: prBy({ s7: open10, s8: failing11 }),
+    });
+    expect(factsOf(ports, [request(1)], 1).nextStepInput.runs.map((r) => r.runId)).toEqual([8]);
   });
 });
 

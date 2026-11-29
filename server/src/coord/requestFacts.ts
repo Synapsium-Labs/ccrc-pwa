@@ -12,9 +12,16 @@
 // `pr: 'unmeasured'`, a failed read of its events or its review runs is `review: 'unmeasured'` (never `latest: null`, which
 // means "reviewed by nothing"), and review comments are always `'unmeasured'` (HQ2).
 //
-// WHICH RUNS THE DECIDER SEES (slug `next-step-reads-open-work-runs-with-a-session`). The decider reads the request's open
-// work runs that have a session: a closed run's pull request is history, a review run has none, and a run with no session
-// has opened none. Spend reads every linked run, as `spendOfRuns` decides which count.
+// WHICH RUNS THE DECIDER SEES (slug `next-step-reads-work-runs-with-a-session-and-open-terminal-prs`). The decider reads the
+// request's work runs that have a session (a review run has no pull request; a run with no session has opened none). An open
+// run is read whatever its reading says, so an unmeasured one holds the request at `pr-unmeasured` (Table 1, row 2). A closed
+// (`done` or `failed`) run is read only when its reading is measured and its pull request is open or a draft, so Table 1's
+// rows 3 and 4 count it beside the open runs: a closed run with no reading, or with a merged, closed or absent pull request,
+// is history and never holds the request. Spend reads every linked run, as `spendOfRuns` decides which count.
+//
+// A KNOWN LIMIT. The watcher keeps the last reading of every session it has swept and never forgets one when a run closes, so
+// a closed run's reading can be as old as that session's last sweep. A stale `open` reading of a closed run whose pull request
+// has since closed reads as a second open pull request (`several-prs`, which offers nothing) until the watcher reads it again.
 import type { PrState, RunKind } from '../../../shared/api.js';
 import { TERMINAL_RUN_STATES } from '../../../shared/api.js';
 import type { LiveSpendRow, PortfolioRun } from '../../../shared/portfolio.js';
@@ -56,6 +63,8 @@ export type RequestFactsAnswer =
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const isTerminal = (state: string): boolean => (TERMINAL_RUN_STATES as readonly string[]).includes(state);
+/** The phases of a pull request that is still open, which keep a closed run before the decider. */
+const OPEN_PHASES: readonly string[] = ['open', 'draft'];
 
 /** When the run last moved into `awaiting-review` (null: never), and its latest review run, or `unmeasured` on a failed read. */
 function reviewOf(ports: RequestFactsPorts, runId: number): NextStepRun['review'] {
@@ -99,10 +108,12 @@ export function requestFacts(ports: RequestFactsPorts, requests: readonly Reques
         return { ok: false, reason: `request ${q.id}: ${errText(e)}` };
       }
     }
-    const linked = runs.filter((r) => r.kind === 'work' && !isTerminal(r.state) && r.sessionId !== null);
-    const nextStepRuns: NextStepRun[] = linked.map((r) => ({
-      runId: r.id, runState: r.state, pr: prOf(ports, r.sessionId!), review: reviewOf(ports, r.id),
-    }));
+    const nextStepRuns: NextStepRun[] = runs.flatMap((r) => {
+      if (r.kind !== 'work' || r.sessionId === null) return [];
+      const pr = prOf(ports, r.sessionId);
+      if (isTerminal(r.state) && (pr === 'unmeasured' || !OPEN_PHASES.includes(pr.state.phase))) return [];
+      return [{ runId: r.id, runState: r.state, pr, review: reviewOf(ports, r.id) }];
+    });
     const sum = spendOfRuns(runs.map(portfolioRunOf), spendFacts.spend, spendFacts.live, now);
     byRequest.set(q.id, {
       nextStepInput: { requestState: q.state, runs: nextStepRuns, comments: 'unmeasured' },
