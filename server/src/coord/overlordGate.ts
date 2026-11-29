@@ -15,13 +15,15 @@
 //   - `counterVerdict`: the guarded compare-and-set's answer, mapped (slug `act-counter-is-door-process-as`).
 //   - `overlordGate`: the order, first refusal wins, composing the ladder's `offStep` (step 4), its `readBy` (step 6) and
 //     `rungStep` (step 10). The witness is step 7a, right after the fence (slug `witness-after-the-fence`). W2's operation
-//     key lookup is an arm of its own between them, added by the act rows piece (the runner's `@op-key-slot`).
+//     key is step 7k between them (`overlordOpKey.ts#opKeyVerdict`, act rows A; the runner reads it at `@op-key-slot`).
 //
 // This is the one `server/src` file that spells the Overlord-only gate words (`not-the-overlord`, `stale-designation`,
 // `card-unread`), held there by `single-definition/core-vocab.test.ts`. Every word is typed as a `RouteRefusal`, so a word
 // `shared/refusal.ts` does not hold is a compile error, never a second spelling.
 import { offStep, rungStep } from './overlordLadder.js';
 import { actCeilingStep, type CeilingVerdict, type GroupCount } from './overlordActCeiling.js';
+import { opKeyVerdict, type OpKeyFact } from './overlordOpKey.js';
+import type { ActAnswer } from '../../../shared/overlordActs.js';
 import { OVERLORD_ACT_KINDS, type CeilingGroup } from '../../../shared/overlord.js';
 import { designationFactFrom, designationFactOf } from '../roleOf.js';
 import type { DoorClass, EffectiveRung } from './overlordLadder.js';
@@ -152,8 +154,8 @@ export function counterVerdict(answer: 'advanced' | 'not-above' | 'ended' | 'unm
   return fenceRefuse('unavailable', 'the act counter could not be advanced');
 }
 
-/** Why a witness did not stand (door process B's reasons). */
-const WITNESS_WHY_MAP = { none: true, stale: true, used: true, 'reader-scope': true, 'before-generation': true } as const;
+/** Why a witness did not stand (door process B's reasons; `retried`: spent under the call's own operation key, W2 act rows A). */
+const WITNESS_WHY_MAP = { none: true, stale: true, used: true, 'reader-scope': true, 'before-generation': true, retried: true } as const;
 /** Door process B's witness verdict (ruled, F5). Declared here until door process B lands, which then imports it from here.
  *  `witnessed` carries the witness row; a missing witness key reads `none`; an unreadable witness store is `unmeasured`. */
 export type WitnessVerdict =
@@ -194,21 +196,25 @@ export interface GateFacts {
   /** The act's group count over the window (step 10's ceiling half), read only when `gateReads` says so: a door that is not a
    *  start door and whose act's ceiling is counted; `not-asked` otherwise (W2 act catalogue A). */
   readonly ceiling: GroupCount | 'not-asked';
+  /** Step 7k's operation key (W2 act rows A): its lookup, with this call's door and call hash; `no-act` for a door that writes
+   *  no act row (`overlordOpKey.ts#opKeyLooked`), and absent read as `no-act`. */
+  readonly opKey?: OpKeyFact;
 }
 
 /** The words the order answers, every one a `RouteRefusal` (so `shared/refusal.ts` holds each). */
 export type GateWord = Extract<RouteRefusal,
   | 'not-the-overlord' | 'unavailable' | 'registry-unmeasurable' | 'renewing' | 'capability-missing' | 'authority-rolled-back'
   | 'overlord-off' | 'stale-designation' | 'launch-profile-unmet' | 'stale-generation' | 'unwitnessed' | 'unmeasured'
-  | 'card-unread' | 'rung-below' | 'act-ceiling'>;
+  | 'card-unread' | 'rung-below' | 'act-ceiling' | 'op-key-reused' | 'bad-request'>;
 /** Step 1's word as a value, for the one other door that refuses by the same rule: the report door's `reply` arm (Overlord W1 chat,
  *  PR B, `server/src/operatorModel/replies.ts#replyTargetVerdict`), where only the designated session records a reply. Spelled here only. */
 export const NOT_THE_OVERLORD = 'not-the-overlord' satisfies GateWord;
-export type GateStep = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '7a' | '8' | '9' | '10';
+export type GateStep = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '7k' | '7a' | '8' | '9' | '10';
 export type GateRecord = 'fence-refusal' | 'witness-unwitnessed' | null;
 export type GateVerdict =
   | { readonly kind: 'pass' }
   | { readonly kind: 'hook' }   // a start door, and the caller is another session: served as before
+  | { readonly kind: 'replay'; readonly act: ActAnswer }   // step 7k: this call's operation key already names this act
   | { readonly kind: 'refuse'; readonly word: GateWord; readonly detail: string; readonly step: GateStep;
       readonly record: GateRecord; readonly why: FenceWhy | null;
       /** The latch cause the refusal names for the runner to raise (step 10's `act-ceiling`, F15); absent on every other. */
@@ -225,8 +231,8 @@ const COUNTER_ANSWER_MAP = {
   advanced: true, 'not-above': true, ended: true, unmeasured: true,
 } as const satisfies Record<Parameters<typeof counterVerdict>[0], true>;
 const FACT_ARM_MAP = {
-  'not-asked': true, 'read-door': true, 'start-door': true, 'read-current': true, 'read-stale': true,
-} as const satisfies Record<'not-asked' | Extract<GateFacts['fence'] | GateFacts['ladder'], string>
+  'not-asked': true, 'read-door': true, 'start-door': true, 'read-current': true, 'read-stale': true, 'no-act': true,
+} as const satisfies Record<'not-asked' | Extract<GateFacts['fence'] | GateFacts['ladder'] | OpKeyFact, string>
   | Exclude<Extract<GateFacts['card'], string>, 'none'>, true>;
 /** A door row's `unmeasuredDesignation` column (the timer doors, Overlord W1). */
 const UNMEASURED_DESIGNATION_MAP = { refuse: true, 'by-profile': true } as const satisfies Record<OverlordDoorRow['unmeasuredDesignation'], true>;
@@ -333,6 +339,10 @@ export function overlordGate(f: GateFacts): GateVerdict {
     // Step 7: the generation, the key and the counter.
     const gen = fenceVerdict('generation', fence.presented, f.term, fence.facts);
     if (gen.kind === 'refuse') return refuse(gen.word, '7', gen.detail, gen.word === 'stale-generation' ? 'fence-refusal' : null, gen.why);
+    // Step 7k: the operation key (W2 act rows A, Table 3), under the generation step 7 has just proven: a replay answers the
+    // stored act and spends no witness; a reused, malformed or unread key refuses here, recorded nowhere.
+    const key = opKeyVerdict(f.opKey ?? 'no-act');
+    if (key !== null) return key.kind === 'replay' ? key : refuse(key.word, '7k', key.detail);
     // Step 7a: the witness (ruled, F5).
     const w = f.witness;
     if (w === 'read-door') return refuse('unmeasured', '7a', 'the witness was not read');

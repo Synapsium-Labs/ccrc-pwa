@@ -6,12 +6,13 @@ import { attributionIdentity } from '../src/auth/attributionIdentity.js';
 import { describe, it, expect, afterEach, afterAll, beforeAll, vi } from 'vitest';
 import path from 'node:path';
 import * as hookReports from '../src/continuity/hookReports.js';
-import { unwitnessedLatchCases, witnessVerdictCases } from './sim/witnessSets.js';
+import { uncountedRetriesCases, unwitnessedLatchCases, witnessVerdictCases } from './sim/witnessSets.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import { genExpectOf, type MintInput } from '../src/continuity/continuityStore.js';
 import {
-  insertHookReport, recordWitnessCheck, startReceivedAtOf, unwitnessedSince, usedWitnesses, type WitnessCheckInput,
+  insertHookReport, recordWitnessCheck, startReceivedAtOf, unwitnessedCountedSince, unwitnessedSince, usedWitnesses, witnessesSpentUnder,
+  type WitnessCheckInput,
 } from '../src/continuity/hookReportStore.js';
 import { witnessPorts } from '../src/continuity/witnessPorts.js';
 import { DOOR_WITNESS_CAP } from '../src/ccdargv.js';
@@ -40,6 +41,9 @@ describe('witnessVerdict: the shared oracle (the mutation floor runs the same ca
 });
 describe('unwitnessedLatchDue and latchWindowStart: the shared oracle', () => {
   for (const [name, fn] of Object.entries(unwitnessedLatchCases(hookReports))) it(name, fn);
+});
+describe('uncountedRetries: the shared oracle (W2 act rows A)', () => {
+  for (const [name, fn] of Object.entries(uncountedRetriesCases(hookReports))) it(name, fn);
 });
 
 const WIPED = ['continuity_witness_checks', 'continuity_hook_reports', 'overlord_latches', 'continuity_generations', 'continuity_act_keys', 'continuity_starts'];
@@ -346,5 +350,65 @@ describe('the unwitnessed latch', () => {
       r.ports.recordWitness({ sessionId: SESSION, generationId: r.g, door: 'd', outcome: 'used', witnessId: id, why: null, at: NOW + i, actor: caller.actor });
     }
     expect(latchRows(r.s)).toEqual([]);
+  });
+});
+
+// W2 act rows A part two (plan question 4): the operation key a check was made under, the retried arm and the latch's count.
+describe('the operation key on the witness checks (W2 act rows A)', () => {
+  const OP = '0123456789abcdef0123456789abcdef';
+  const OTHER = 'fedcba9876543210fedcba9876543210';
+  const used = (r: Rig, id: number, opKey: string | null, at = NOW): boolean =>
+    r.ports.recordWitness({ sessionId: SESSION, generationId: r.g, door: 'acknowledge', outcome: 'used', witnessId: id, why: null, at, actor: caller.actor, opKey });
+  const retried = (r: Rig, opKey: string | null, at: number): boolean =>
+    r.ports.recordWitness({ sessionId: SESSION, generationId: r.g, door: 'acknowledge', outcome: 'unwitnessed', witnessId: null, why: 'retried', at, actor: caller.actor, opKey });
+  const keyed = (s: CoordStore): (string | null)[] =>
+    (s.db.prepare('SELECT opKey FROM continuity_witness_checks ORDER BY id').all() as { opKey: string | null }[]).map((x) => x.opKey);
+
+  it('a check keeps the key it was made under, and a check made with none (or an older caller) keeps NULL', () => {
+    const r = rig();
+    const a = witnessRow(r.s, NOW - 1000);
+    const b = witnessRow(r.s, NOW - 900);
+    expect(used(r, a, OP)).toBe(true);
+    expect(r.ports.recordWitness({ sessionId: SESSION, generationId: r.g, door: 'd', outcome: 'used', witnessId: b, why: null, at: NOW, actor: caller.actor })).toBe(true);
+    expect(keyed(r.s)).toEqual([OP, null]);
+    expect(witnessesSpentUnder(r.s.db, [a, b, 999])).toEqual({ ok: true, value: new Map([[a, OP], [b, null]]) });
+    expect(witnessesSpentUnder(r.s.db, [])).toEqual({ ok: true, value: new Map() });
+  });
+  it('the port: a used witness spent under the call\'s own key reads retried; under another key, or for a call with none, used', () => {
+    const r = rig();
+    const id = witnessRow(r.s, NOW - 1000);
+    expect(used(r, id, OP)).toBe(true);
+    expect(r.ports.witness(SESSION, r.g, KEY, OP)).toEqual({ kind: 'unwitnessed', why: 'retried' });
+    expect(r.ports.witness(SESSION, r.g, KEY, OTHER)).toEqual({ kind: 'unwitnessed', why: 'used' });
+    expect(r.ports.witness(SESSION, r.g, KEY, null)).toEqual({ kind: 'unwitnessed', why: 'used' });
+    expect(r.ports.witness(SESSION, r.g, KEY)).toEqual({ kind: 'unwitnessed', why: 'used' });
+  });
+  it('the spent-under read of a table it cannot read is unmeasured, never an empty map', () => {
+    const r = rig();
+    gone(r.s, 'continuity_witness_checks');
+    expect(witnessesSpentUnder(r.s.db, [1])).toMatchObject({ ok: false, detail: expect.stringContaining('continuity_witness_checks read failed') });
+  });
+  it('the latch\'s count leaves out the first retried check under each key, and counts a second', () => {
+    const r = rig();
+    expect(retried(r, OP, NOW)).toBe(true);
+    expect(unwitnessedSince(r.s.db, SESSION, 0)).toEqual({ ok: true, value: 1 });
+    expect(unwitnessedCountedSince(r.s.db, SESSION, 0)).toEqual({ ok: true, value: 0 });
+    expect(retried(r, OP, NOW + 1)).toBe(true);
+    expect(unwitnessedCountedSince(r.s.db, SESSION, 0)).toEqual({ ok: true, value: 1 });
+    expect(retried(r, OTHER, NOW + 2)).toBe(true);
+    expect(unw(r, r.ports, NOW + 3)).toBe(true);
+    expect(unwitnessedCountedSince(r.s.db, SESSION, 0)).toEqual({ ok: true, value: 2 });
+    gone(r.s, 'continuity_witness_checks');
+    expect(unwitnessedCountedSince(r.s.db, SESSION, 0)).toMatchObject({ ok: false });
+  });
+  it('THE LATCH: three retried checks, each the first under its key, raise nothing; the third counted unwitnessed raises it', () => {
+    const r = rig();
+    for (let i = 0; i < 3; i += 1) expect(retried(r, `${i}`.repeat(32), NOW + i)).toBe(true);
+    expect(latchRows(r.s)).toEqual([]);
+    expect(retried(r, '0'.repeat(32), NOW + 3)).toBe(true);   // a second under the first key: counted (1)
+    expect(unw(r, r.ports, NOW + 4)).toBe(true);              // counted (2)
+    expect(latchRows(r.s)).toEqual([]);
+    expect(unw(r, r.ports, NOW + 5)).toBe(true);              // counted (3): the latch
+    expect(latchRows(r.s)).toHaveLength(1);
   });
 });

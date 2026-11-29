@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DOOR_TOOLS } from '../../ccd/door-process.mjs';
 import { OVERLORD_DOORS } from '../src/coord/overlordDoors.js';
-import { ACT_COUNTER_HEADER, ACT_GENERATION_HEADER, ACT_KEY_HEADER, WITNESS_KEY_HEADER } from '../../shared/continuity-door.js';
+import { ACT_COUNTER_HEADER, ACT_GENERATION_HEADER, ACT_KEY_HEADER, OP_KEY_HEADER, WITNESS_KEY_HEADER } from '../../shared/continuity-door.js';
 import { harnessBin } from './ccdWsHelpers.js';
 import { runClient, writeClientHome, type Run } from './ccrcApiClient.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
@@ -31,7 +31,7 @@ const REAL_SH = onPath('sh');
 /** A recording stub's first lines (review 2756 F4): it marks that it ran in a file of its own, and appends the NAMES, never
  *  the values, of every FENCE_ or CCRC_ACT_ variable it inherited. */
 const RECORD = (name: string): string[] => [
-  '#!/bin/bash', `: > "$HOME/ran.${name}"`, 'compgen -e | grep -E \'^(FENCE_|CCRC_ACT_|WITNESS_KEY|CCRC_WITNESS_)\' >> "$HOME/fence.seen" || true',
+  '#!/bin/bash', `: > "$HOME/ran.${name}"`, 'compgen -e | grep -E \'^(FENCE_|CCRC_ACT_|WITNESS_KEY|CCRC_WITNESS_|OP_KEY|CCRC_OP_KEY)\' >> "$HOME/fence.seen" || true',
 ];
 
 let home: string;
@@ -468,5 +468,73 @@ describe('the witness key rides curl\'s stdin config too (Overlord W1 door proce
   it('the client\'s header name is shared/continuity-door.ts\'s', () => {
     const text = fs.readFileSync(path.join(ROOT, 'ccd/ccrc-api'), 'utf8');
     expect(new RegExp("^WITNESS_KEY_HEADER='([^']+)'$", 'm').exec(text)?.[1]).toBe(WITNESS_KEY_HEADER);
+  });
+});
+
+describe('the operation key rides curl\'s stdin config on a write only (Overlord W2, act rows A)', () => {
+  const OPK = '0123456789abcdef0123456789abcdef';
+  const FENCE = { CCRC_ACT_KEY: KEY, CCRC_ACT_GENERATION: '3', CCRC_ACT_COUNTER: '12' };
+  const fenceSeen = (): string => { const f = path.join(home, 'fence.seen'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
+
+  it('32 lowercase hex on a write verb adds one header line on the stdin config, never the argv, and it reaches the server', async () => {
+    const r = await door('note_close', { revises: 5 }, { ...FENCE, CCRC_OP_KEY: OPK });
+    expect(r.status, r.stderr).toBe(0);
+    expect(stdin()).toContain(`header = "${OP_KEY_HEADER}: ${OPK}"`);
+    expect(cmdline()).not.toContain(OPK);
+    expect(cmdline().toLowerCase()).not.toContain('op-key');
+    expect(seen[0]!.method).toBe('POST');
+    expect(seen[0]!.headers[OP_KEY_HEADER]).toBe(OPK);
+  });
+
+  it('acknowledge, a POST on the Overlord\'s own route, carries it too', async () => {
+    const r = await door('acknowledge', { id: 4 }, { ...FENCE, CCRC_OP_KEY: OPK });
+    expect(r.status, r.stderr).toBe(0);
+    expect(seen[0]!.method).toBe('POST');
+    expect(seen[0]!.headers[OP_KEY_HEADER]).toBe(OPK);
+  });
+
+  it.each([['note_list', {}], ['inbox', {}], ['timer_list', {}]])('a read verb (%s, a GET) with the variable set sends no header', async (name, input) => {
+    const r = await door(name, input, { CCRC_OP_KEY: OPK });
+    expect(r.status, r.stderr).toBe(0);
+    expect(seen[0]!.method).toBe('GET');
+    expect(stdin().toLowerCase()).not.toContain('op-key');
+    expect(cmdline()).not.toContain(OPK);
+    expect(seen[0]!.headers[OP_KEY_HEADER]).toBeUndefined();
+  });
+
+  it.each([
+    ['31 hex digits', OPK.slice(1)], ['33 hex digits', `${OPK}0`], ['64 hex digits', OPK + OPK], ['uppercase', OPK.toUpperCase()],
+    ['a non-hex digit', `${OPK.slice(1)}g`], ['empty', ''], ['a quote and a header line', `${OPK}"\nx-evil: 1`], ['spaces', ` ${OPK} `],
+  ])('%s adds none', async (_w, bad) => {
+    const r = await door('note_close', { revises: 5 }, { ...FENCE, CCRC_OP_KEY: bad });
+    expect(r.status, r.stderr).toBe(0);
+    expect(stdin().toLowerCase()).not.toContain('op-key');
+    expect(stdin().toLowerCase()).not.toContain('x-evil');
+    expect(cmdline().toLowerCase()).not.toContain('op-key');
+    expect(seen[0]!.headers[OP_KEY_HEADER]).toBeUndefined();
+  });
+
+  it('it stands alone: no fence needed, and a call without it sends none', async () => {
+    const a = await door('timer_cancel', { id: 3 }, { CCRC_OP_KEY: OPK });
+    expect(a.status, a.stderr).toBe(0);
+    expect(seen[0]!.headers[OP_KEY_HEADER]).toBe(OPK);
+    expect(seen[0]!.headers[ACT_KEY_HEADER]).toBeUndefined();
+    seen.length = 0;
+    const b = await door('timer_cancel', { id: 3 }, FENCE);
+    expect(b.status, b.stderr).toBe(0);
+    expect(seen[0]!.headers[OP_KEY_HEADER]).toBeUndefined();
+  });
+
+  it('no child of the client inherits it: tmux, jq and curl see no OP_KEY name', async () => {
+    const r = await door('timer_set', { after: '90m', note: 'n' }, { ...FENCE, CCRC_OP_KEY: OPK });
+    expect(r.status, r.stderr).toBe(0);
+    expect(stdin()).toContain(`${OP_KEY_HEADER}: ${OPK}`);
+    for (const n of ['tmux', 'jq', 'curl']) expect(fs.existsSync(path.join(home, `ran.${n}`)), n).toBe(true);
+    expect(fenceSeen()).toBe('');
+  });
+
+  it('the client\'s header name is shared/continuity-door.ts\'s', () => {
+    const text = fs.readFileSync(path.join(ROOT, 'ccd/ccrc-api'), 'utf8');
+    expect(new RegExp("^OP_KEY_HEADER='([^']+)'$", 'm').exec(text)?.[1]).toBe(OP_KEY_HEADER);
   });
 });

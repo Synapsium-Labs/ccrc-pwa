@@ -22,7 +22,7 @@ import { raiseLatch } from '../coord/overlordLadderRead.js';
 import { latchLastClearedAt, type AuthorityAppender } from '../coord/overlordLadderStore.js';
 import type { CoordStore } from '../coord/store.js';
 import { latchWindowStart, unwitnessedLatchDue, witnessVerdict } from './hookReports.js';
-import { recordWitnessCheck, startReceivedAtOf, unwitnessedSince, usedWitnesses, witnessesFor } from './hookReportStore.js';
+import { recordWitnessCheck, startReceivedAtOf, unwitnessedCountedSince, usedWitnesses, witnessesFor, witnessesSpentUnder } from './hookReportStore.js';
 
 /** The ladder cause this file raises (a row of `LADDER_CAUSE_MAP`). */
 const CAUSE = 'unwitnessed-third';
@@ -54,7 +54,8 @@ export function witnessPorts(deps: WitnessPortDeps): Pick<OverlordGateDeps, 'wit
     try {
       const cleared = latchLastClearedAt(coord.db, CAUSE);
       if (cleared.kind === 'unmeasured') return warn('the last clear could not be read', cleared.why);
-      const count = unwitnessedSince(coord.db, sessionId, latchWindowStart({ now, clearedAt: cleared.at }));
+      // The first `retried` check under each operation key is not counted (W2 act rows A, question 4).
+      const count = unwitnessedCountedSince(coord.db, sessionId, latchWindowStart({ now, clearedAt: cleared.at }));
       if (!count.ok) return warn('the count could not be read', count.detail);
       const rows = coord.ladderRows();
       if (rows.kind === 'unmeasured') return warn('the standing latches could not be read', rows.why);
@@ -69,7 +70,7 @@ export function witnessPorts(deps: WitnessPortDeps): Pick<OverlordGateDeps, 'wit
   };
 
   return {
-    witness: (sessionId, generationId, key) => {
+    witness: (sessionId, generationId, key, opKey = null) => {
       if (!capSupported(deps.fleetState(), DOOR_WITNESS_CAP)) return { kind: 'unmeasured', why: 'the fleet\'s hook sends no witness yet' };
       const coord = deps.coord;
       if (coord === undefined) return { kind: 'unmeasured', why: 'no coordination store' };
@@ -83,13 +84,18 @@ export function witnessPorts(deps: WitnessPortDeps): Pick<OverlordGateDeps, 'wit
       // A missing key is the verdict's own answer; it reads nothing.
       const witnesses = key === null ? { ok: true as const, value: [] } : witnessesFor(coord.db, sessionId, key, now);
       const used = witnesses.ok ? usedWitnesses(coord.db, witnesses.value.map((w) => w.id)) : { ok: false as const, detail: 'no witnesses were read to check' };
-      return witnessVerdict({ witnesses, used, key, generationStartedAt: start.value, now });
+      // The `retried` arm (W2 act rows A): only a call with a key asks which key each used witness was spent under; a failed
+      // read of it is unmeasured, never `used`.
+      if (opKey === null || !used.ok || used.value.size === 0) return witnessVerdict({ witnesses, used, key, generationStartedAt: start.value, now });
+      const under = witnessesSpentUnder(coord.db, [...used.value]);
+      if (!under.ok) return { kind: 'unmeasured', why: under.detail };
+      return witnessVerdict({ witnesses, used, key, generationStartedAt: start.value, now, opKey, usedUnder: under.value });
     },
     recordWitness: (check) => {
       const coord = deps.coord;
       if (coord === undefined) return false;
       const w = recordWitnessCheck(coord.db, { sessionId: check.sessionId, generationId: check.generationId, outcome: check.outcome,
-        witnessId: check.witnessId, why: check.why, at: check.at });
+        witnessId: check.witnessId, why: check.why, at: check.at, opKey: check.opKey ?? null });
       if (!w.ok) {
         // Fixed text, never the key. `refused` is the UNIQUE spend column catching a second use: unreachable but through a bug,
         // since the verdict and the spend run in one synchronous section (review 2870 F7).
