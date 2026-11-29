@@ -127,6 +127,32 @@ dependence on the coding harness.
 - **Packets.** `watch.ts` (overlaps B), the store's two comments (request ids B) and the floors key (done tests B), each with a
   yes before the edit, each applied with the Edit tool and checked against its packet.
 
+### 2.4 Fix round 2 (review 4334, ruled by the coordinator)
+
+- **F1.** The coordinator-dead input reads `rowStanding` (`sessionReading.ts`), never the presence itself. The live word port hands
+  over the facts that rule reads, the row's presence, lifecycle and unmeasured identity fields, and the listing's type declares
+  them through `RowStandingFacts`. Gone reads dead, here and asleep read not dead, and doubt reads this input's unmeasured word,
+  with a reason in words and counts (the row's presence, its lifecycle and how many identity fields are unmeasured). New cases
+  in `follow-up-facts.test.ts`:
+  - presence dead with an unmeasured identity field reads unmeasured;
+  - alive with lifecycle restarting reads unmeasured;
+  - unknown over an unmeasurable lifecycle reads dead, because `rowStanding` rules that row gone.
+  The six cases from fix round 1 keep their answers. The `unknown` and unsaid cases keep `unmeasured`, but with the doubt
+  reason now, and the unsaid case asserts that reason, not only its kind (F4). The departure is renamed
+  `the-live-word-is-the-standing`.
+- **The hibernation census.** Its fix round 1 row for `followUpFacts.ts` is gone. With no compare against `dead` left, the
+  derived list counts nothing in that file, and the census file is as `main` has it. `rowStanding`'s own switch is not one of
+  the census's sources.
+- **F2.** The watcher's wiring has a red test. The watcher case opens a run for its request, so the live port is asked of its
+  coordinator. The watcher's current listing says dead while the fleet it keeps from an older tick says alive. A second case
+  lists the coordinator alive. Section 4 has the mutants.
+- **F3.** The gatherer's header says what the file still does: the reads and their `unmeasured` words, which moves are movement,
+  which runs are open, the stall count, and the mapping of the standing onto the dead input. The rule itself is `rowStanding`'s.
+- **F4.** The stale lines above are fixed: five floor keys, two merges of `main`, and the lane's runner runs the boot pass.
+  The pull request's body is fixed too.
+- **The merge.** None. The probe against `main` at `00c22730f0` was clean, and `main` holds 139 migrations, so this piece's
+  entry stays 140.
+
 ## 3. Departures
 
 Each is a departure from the plan's text, by slug.
@@ -234,6 +260,7 @@ sources taken before matched after):
 | 5 | Skip the streak reset on a hand-back | The facts case "movement by ANY actor" (the lane's F6 case survives it: the `take` before the hand-back is movement too) |
 | 5 | Never reset the streak in the lane | Three lane F6 cases |
 | FR1, F2 | Drop the `followUpAt` term of the restart key | Before: nothing reds (the store suite with the new case left out: 18 pass, 1 skipped; review 4305 measured the same over four suites). After: the new clock-term case reds |
+| FR2, F2 | The watcher's wiring, four ways: a null listing, the kept last fleet, a constant dead, a constant alive | Before: nothing reds (review 4334 measured the null listing: the lane suite stayed at 26 of 26). After: each reds the lane suite. The null listing, the kept fleet and the alive constant red "sweepFollowUps runs the boot pass once…"; the dead constant reds "the lane reads the coordinator from the current listing the watcher holds…". Measured in a scratch worktree, so the held `watch.ts` was never edited here |
 
 ## 5. Known limits
 
