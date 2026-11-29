@@ -449,12 +449,107 @@ describe('rig.sh: a scenario may carry a launch profile (W0 Task 2)', () => {
     expect(rigsh(['check-scenario', scen('scenarios-overlord', 'rcbare', [{ waitReady: 60 }], { launch: { args: ['--remote-control'] } })]).status).toBe(2);
   }, 60_000);
 
+  it('--plugin-dir takes one value on a launch (Kit wave 0)', () => {
+    expect(launchLine({ args: ['--plugin-dir', '@RIG_ROOT@/kit-store/kit-pkg'] })).toContain(
+      ` --plugin-dir ${path.dirname(path.dirname(cfg))}/kit-store/kit-pkg`);
+    expect(rigsh(['check-scenario', scen('scenarios-overlord', 'pdbare', [{ waitReady: 60 }], { launch: { args: ['--plugin-dir'] } })]).status).toBe(2);
+  }, 60_000);
+
   it('the usage names print-launch, and the header still ends on its last line', () => {
     const r = rigsh(['bogus']);
     expect(r.status).toBe(2);
     expect(r.stderr).toContain('rig.sh print-launch <version> <scenario.json> <root>');
     expect(r.stderr).toContain('(and a box with no /proc, where that cannot be measured, keeps them)');
     expect(r.stderr).not.toContain('set -euo pipefail');
+  }, 60_000);
+});
+
+// Kit wave 0 (plan docs/superpowers/plans/2026-11-29-kit-w0-launch-measurements.md, Task 1): five launches of one fixture,
+// each planting the same canaries, so a canary's cell differs between scenarios only by what the launch switched off or
+// added. The rows read the committed files; none starts Claude Code.
+const KIT_SCENARIOS = ['kit-baseline', 'kit-sources-project', 'kit-plugin-override', 'kit-plugin-dir', 'kit-strict-mcp'] as const;
+/** Each scenario's launch, less the permission bypass every one of them carries once (the plan's launch table). */
+const KIT_LAUNCH: Record<(typeof KIT_SCENARIOS)[number], string[]> = (() => {
+  const override = ['--settings', '{"enabledPlugins":{"rig-plugin@rig-market":false}}'];
+  const dir = [...override, '--plugin-dir', '@RIG_ROOT@/kit-store/kit-pkg'];
+  return {
+    'kit-baseline': [],
+    'kit-sources-project': ['--setting-sources', 'project'],
+    'kit-plugin-override': override,
+    'kit-plugin-dir': dir,
+    'kit-strict-mcp': [...dir, '--strict-mcp-config', '--mcp-config', '@RIG_ROOT@/kit-store/kit-pkg/.mcp.json'],
+  };
+})();
+/** The canaries a scenario plants itself. ccrc's own hook (CCRC-HOOK) is not among them: it is the registration the rig's
+ *  setup makes with ccrc's own installer, read from the hook capture arm, so a scenario never writes it (D-9188). */
+const KIT_CANARIES = ['PLUGIN-SKILL', 'PLUGIN-AGENT', 'PLUGIN-HOOK', 'PLUGIN-MCP', 'USER-SKILL', 'USER-AGENT', 'USER-MCP',
+  'USER-HOOK', 'LANE-ENV', 'STATUS', 'REPO-HOOK', 'REPO-SKILL', 'REPO-AGENT', 'KIT-SKILL', 'KIT-AGENT', 'KIT-HOOK', 'KIT-MCP']
+  .map((c) => `KIT-W0-${c}-CANARY`);
+/** The marketplace's source copy of the plugin, which mirrors the installed cache file for file (a row holds that). */
+const MARKET = 'rig-market/rig-plugin/';
+const CACHE = 'fixhome/cfg/plugins/cache/rig-market/rig-plugin/0.0.1/';
+type KitFile = { in: string; path: string; text?: string; link?: string };
+const readKit = (n: string): Record<string, any> => JSON.parse(fs.readFileSync(path.join(RIG, 'scenarios-overlord', `${n}.json`), 'utf8'));
+
+describe('the kit scenarios (Kit wave 0)', () => {
+  it('the kit scenarios share one canary set and pass check-scenario', () => {
+    const base = readKit('kit-baseline');
+    const strip = (s: Record<string, any>): Record<string, any> => {
+      const c = structuredClone(s);
+      delete c.scenario;
+      delete c.launch.args;
+      return c;
+    };
+    for (const n of KIT_SCENARIOS) {
+      const f = path.join(RIG, 'scenarios-overlord', `${n}.json`);
+      expect(fs.existsSync(f), n).toBe(true);
+      expect(rigsh(['check-scenario', f]).status, n).toBe(0);
+      const s = readKit(n);
+      expect(s.scenario, n).toBe(n);
+      expect(s.mainMarker, n).toBe('You are (an interactive agent|an agent working with the user|Claude Code)');
+      expect([s.requests, s.timing], n).toEqual([true, true]);
+      const args = s.launch.args as string[];
+      expect(args.filter((a) => BYPASS_RE.test(a)), `${n}: the bypass ccd's launch carries, once`).toHaveLength(1);
+      expect(args.filter((a) => !BYPASS_RE.test(a)), n).toEqual(KIT_LAUNCH[n]);
+      // One fixture: the scenarios differ by their launch alone.
+      expect(strip(s), n).toEqual(strip(base));
+    }
+    const files = base.launch.files as KitFile[];
+    const planted = [
+      ...files.filter((x) => !x.path.startsWith(MARKET)).map((x) => x.text ?? ''),
+      JSON.stringify(base.launch.settings),
+      ...Object.values(KIT_LAUNCH).flat(),
+    ].join('\n');
+    for (const c of KIT_CANARIES) expect(planted.split(c).length - 1, c).toBe(1);
+    expect(planted, 'no canary outside the set').not.toMatch(/KIT-W0-(?!(?:[A-Z]+-)+CANARY)/);
+    expect((planted.match(/KIT-W0-[A-Z-]+?-CANARY/g) ?? []).sort()).toEqual([...KIT_CANARIES].sort());
+  });
+
+  it('the marketplace copy of rig-plugin mirrors the installed cache file for file, so the plugin canaries count once', () => {
+    const files = readKit('kit-baseline').launch.files as KitFile[];
+    const market = new Map(files.filter((x) => x.path.startsWith(MARKET)).map((x) => [x.path.slice(MARKET.length), x.text]));
+    const cache = new Map(files.filter((x) => x.path.startsWith(CACHE)).map((x) => [x.path.slice(CACHE.length), x.text]));
+    expect(market.size).toBeGreaterThan(0);
+    expect([...market.entries()].sort()).toEqual([...cache.entries()].sort());
+  });
+
+  it('ccrc\'s own hook stays the installer\'s: no kit scenario writes the config\'s settings or names the session hook (D-9188)', () => {
+    for (const n of KIT_SCENARIOS) {
+      const s = readKit(n);
+      const files = s.launch.files as KitFile[];
+      expect(files.filter((x) => x.in === 'cfg' && x.path === 'settings.json'), n).toEqual([]);
+      expect(JSON.stringify(s), n).not.toContain('session-hook.sh');
+    }
+  });
+
+  it('the kit scenarios approve the tail of the key rig_key makes, so a change to it fails here, not as a dialog mid-run', () => {
+    const key = spawnSyncGroup('bash', ['-c', `${rigText('rig_key')}\nrig_key`], { encoding: 'utf8', timeout: 60_000 }).stdout;
+    expect(key).toMatch(/^sk-ant-api03-/);
+    for (const n of KIT_SCENARIOS) {
+      const cj = (readKit(n).launch.files as KitFile[]).find((x) => x.in === 'cfg' && x.path === '.claude.json');
+      expect(cj, n).toBeDefined();
+      expect(JSON.parse(cj!.text as string).customApiKeyResponses.approved, n).toEqual([key.slice(-20)]);
+    }
   }, 60_000);
 });
 
