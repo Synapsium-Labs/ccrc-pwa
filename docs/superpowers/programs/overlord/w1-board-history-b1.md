@@ -66,7 +66,7 @@ defined here: each departure has a slug, and the coordinator mints numbers.
   JSON writes one, so a request of many near the byte bound is refused by the client as `oversize` where the server
   would take it (a corpus case pins it, with its `clientVerdict`); and an argument that is not valid UTF-8, which jq
   would change to U+FFFD, is refused by the client as `bad-args` when `iconv` is on PATH, and is changed and sent when it
-  is not. The head of the argv takes one target and one `--agents`; a second of either is read as an argument, so
+  is not. (Corrected 2026-11-29: since #3738 the client decides with `jq` and refuses an argument it cannot encode, with exit 2; it never sends the replacement character.) The head of the argv takes one target and one `--agents`; a second of either is read as an argument, so
   the reader's own word judges it.
 
 ## Known limits

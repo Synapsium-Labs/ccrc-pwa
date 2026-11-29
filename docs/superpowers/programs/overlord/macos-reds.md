@@ -75,7 +75,7 @@ Read from every red job's log of run 46102328247 (the job, the case, the whole f
 | `testbox-admin-key-rotate.test.ts` | 13 calls (12 cases and 1 block of 14: the block had 5 at the daily run's commit, and #3711 split its looped case into an `.each` of ten) | `test-box` |
 
 In all, 87 cases skip on a Mac: 25 `history-store` cases (25 calls) and 62 `test-box` cases (from 40 calls), which is
-what vitest reported on the second macOS run, file by file. The censuses count calls. The read runner's suite and the scope
+what vitest reported across the two macOS runs, file by file (the second run's shard 8 was cancelled before `overlord-chat-earlier.test.ts`, whose one skip is the first run's). The censuses count calls. The read runner's suite and the scope
 suite were held by #3690's run; this branch merged `main` once after #3690 landed (the coordinator's licence, not a
 conflict) and then took both, #3690's new cases included.
 
@@ -117,3 +117,11 @@ Python modules, not these TypeScript cases):
   ran, so it is not measured at `6b9384505c` (it was green, one case skipped, in the first run, and its text did not change
   between them).
 - The two final-newline cases (review 4299 F1) were added after both macOS runs, and are measured on Linux only.
+
+## Corrected on the programme's ledger PR after review 4311 (2026-11-29)
+
+The second review (round 2, narrow, at 6de7819954) found nothing that held the landing (call 2206). This wording point is
+corrected here:
+
+- The 87 skips are what vitest reported across the two macOS runs, not on the second alone: its shard 8 was cancelled
+  before `overlord-chat-earlier.test.ts`, whose one skip comes from the first run.

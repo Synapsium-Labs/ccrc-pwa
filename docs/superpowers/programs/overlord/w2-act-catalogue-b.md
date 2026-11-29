@@ -89,20 +89,25 @@ fact's type can only come from a cast; within the types no answer changed, and t
 | `grantCovers`, uses today | absent or `unmeasured` unread, then `<` | anything but a number is unread | G12, G13 rewritten, G22 |
 | Every read the decider writes | a template literal, which throws on a Symbol or an object with no prototype | the one helper `said`, which renders a value through `shown` and a fixed word when it cannot (F3) | D77, D78 |
 
-Closed by their type and their producer, with no change:
+Closed by their type and their producer; the carries (`w2-act-catalogue-b-carries.md`) then held each read by a case and a mutant, and the sentences below are the corrected ones:
 
 - **The evidence verdict and `askOrAct`** (steps 10 and 11): read in the positive form already. Only `enough` and `act` go on;
   a cast value refuses (`evidence-too-weak` or `ask-is-cheaper`), never an allow.
-- **The caller's strength and every least strength** (step 4): an unknown strength has no rank, so `strengthAtLeast` answers
-  false and the step refuses `identity-too-weak`.
-- **Who started the programme, the grant's state, scope, expiry and model class**: each compares with its one passing value
-  (`operator`, `live`, equal ids, `now < expiresAt`, an equal class), so anything else is no or unread.
-- **The kinds of the entry, the request and the command, and the grant list**: a kind other than `cited` or `bound`, or no
-  command, adds no cover, so fewer paths, never an allow.
+- **The caller's strength and every least strength** (step 4): a strength is read by membership in the strengths' list before
+  any rank is read. An unknown word, or a value that only coerces to a word, refuses `identity-too-weak`, so staging only ever
+  reads a real word (review 4231 F-D).
+- **Who started the programme, the grant's state, scope, expiry and model class**: each is held to its type first. Who started
+  it is read only from an object target, the scope and the programme as numbers, the expiry and the clock as numbers, the model
+  class as two strings. Then each compares with its one passing value (`operator`, `live`, equal ids, `now < expiresAt`, an
+  equal class) (review 4231 M-2).
+- **The kinds of the entry, the request and the command, and the grant list**: no command, or an entry or request of kind
+  `none`, adds no cover. A cover fact that is not an object, or of a kind this build does not know, is an unread cover, and a
+  grant list that is not an array, or a row that is not an object with a number id, is one too (review 4231).
 - **The catalogue's rows** (`answer`, `carrier`, `mayCarry`, `covers`, `ceiling`, `leastStrength`): the producer is the frozen
   L0 catalogue, and the row lookup is a test seam that W2's wrapper never passes (W11).
 - **A grant's `n` and its fact lists** (`suspendedNow`, `usesToday`): W3's reader is their producer and refuses a malformed row.
-  A non-array `suspendedNow` makes the decider throw, which fails closed (no allow), not open.
+  A `suspendedNow` that is not an array of numbers, and `conditions` that are not an array of objects, are unread: the grant
+  does not cover and the decider answers, never throws (review 4231 F-C).
 
 ## Departures, by slug
 
@@ -129,7 +134,10 @@ Closed by their type and their producer, with no change:
   three oracle rules (the evidence path, the blind check's positive form, an unknown condition kind) were written apart again,
   from the rule text, by a subagent that did not open the decider, and so were fix round 2's nine positive-form rules (the
   table above). The oracle still copies the rule list, so it confirms the decider follows the rules and cannot catch a fault
-  in the rules themselves; the cast-value cases are what hold a value outside the types.
+  in the rules themselves; the cast-value cases are what hold a value outside the types. Since the carries (review 4231) a case and a mutant hold every
+  read the decider makes, listed one by one in `w2-act-catalogue-b-carries.md`: a cast case where the type is open, an
+  ordinary case where the read is a strict equality (the act kind, the evidence verdict, ask or act, a grant's state and
+  effect). At PR B's merge the cast cases covered one of a stated entry's five booleans.
 - **`entry-and-request-never-tie`**: the plan's cover order puts an entry before a request, but no class takes both covers, so
   the two never cover the same members; a named case pins that, and the other tie orders are tested.
 - **`the-arming-is-read-before-the-blind-check`**: the plan reads the arming when the allow is minted, after the blind check. An
@@ -241,3 +249,18 @@ No floor was lowered.
    decider's suite holds.
 3. Three of the wrapper's inputs (the caller, the isolation and the grant facts) cannot change a W2 answer on the real rows, so
    their mutants would be equivalent and are not in the set; the decider's own set holds each.
+
+## Corrected on the programme's ledger PR after review 4231 (2026-11-29)
+
+The third review (round 3, narrow, last, at 90aac75aa4) was accepted at the cap (call 2058); the carries (#3723, review 4258)
+then finished its findings. These wording points are corrected here:
+
+- The heading "Closed by their type and their producer, with no change" no longer says so: the carries changed those reads.
+- The strength sentence ("an unknown strength has no rank") now says a strength is read by membership in the list, as built.
+- The sentence that a non-array `suspendedNow` throws is replaced: it and `conditions` are read in the positive form and answer.
+- The sentences on who started the programme, the kinds and the cover facts say each is held to its type before it compares.
+- The claim that the cast cases hold every fact no longer reads wider than it was: one stated-entry boolean of five at PR B's
+  merge, every read after the carries, strict-equality reads by ordinary cases.
+- Already true, unchanged: the team link is at step 9 (`not-an-answer`) in the first table, as the code has it; the worker
+  corrected review 4213 F9's "step 8" before the landing.
+- Not folded: the citation "review 4231 M-6" in mutant D16's id is in the test sets (code), and this note has no M-6.

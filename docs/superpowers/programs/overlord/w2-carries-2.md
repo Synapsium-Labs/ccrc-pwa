@@ -43,8 +43,9 @@ sentences of `overlord/w2-request-record-a4.md` when the coordinator folds the n
 - §3 point 2: "Both unmeasured shapes are pinned, the line asserted before the port's value, so a reason folded away before the
   pass reds on what the pass did." becomes "The reader has three unmeasured shapes: a failed read, a citation row with no integer
   message id, and one with no integer request id (each pinned at the reader, `bootCitationCases`). The pass's line is pinned for
-  two of them, a failed read and a row with no integer message id, the line asserted before the port's value, so a reason folded
-  away before the pass reds on what the pass did."
+  two of them, a failed read and a row with no integer message id. For the row with no message id the line is asserted before the
+  port's value, so a reason folded away before the pass reds on what the pass did. The failed-read case asserts the port's value
+  first and builds the expected line from the port's own reason."
 - §3 point 7, second item: "The monitor runs I12's predicate on every watcher tick" becomes "The monitor runs I12's predicate on
   every pass of the invariant monitor (its lane is scheduled once a minute, and runs a pass when one is due)".
 - §5, fix round 1's table, row "F1: the port's `unmeasured` folded into `not-applicable` in the adapter", the before cell: "3
@@ -103,7 +104,7 @@ removed.
 | File | The search | What the searched text holds | Verdict |
 |---|---|---|---|
 | `server/test/fleet-health.test.ts`, "remote mode with neither key, …" (`rebootConfigured`) | `12345` (and `hetzner-secret`) in the health answer | `{"mode":"remote","connected":false,"downSince":1,"roster":"unknown","build":"unknown","projectPools":"unknown","rebootConfigured":false}`: words, a boolean and the fixture's `downSince` of 1. The case builds the server with no watcher, no coordination database and no timer recorder, so none of the health answer's measured blocks (lifecycle, delegation, disk, pressure, backup, timers) is present | Cannot collide: no random or clock value. Unchanged |
-| `server/test/collect-lane-route.test.ts`, the three 503 `write-failed` cases | `EIO`, `/EIO\|ERR_SQLITE/`, `/locked\|ERR_SQLITE/` (and the fixture home, the journal's file name) in the 503 answer | `{"ok":false,"error":"write-failed","detail":"the write failed at its append step"}` (both cases of the first two) and `… "detail":"the write could not begin"}`: fixed words. No digit literal is searched in this file | Cannot collide: no random or clock value, and the literals hold letters no hex id or time can. Unchanged |
+| `server/test/collect-lane-route.test.ts`, the three 503 `write-failed` cases | `EIO`, `/EIO\|ERR_SQLITE/`, `/locked\|ERR_SQLITE/` (and the fixture home, the journal's file name) in the 503 answer | fixed words in `{"ok":false,"error":"write-failed","detail":…}`: "the write failed at its append step", "the write could not begin", and, for the two database-failure cases, "the write failed at its update step" (they install a before-update trigger, so the append has run and the update throws). The cases search `EIO`, the fixture home, `/EIO\|ERR_SQLITE/` and `/locked\|ERR_SQLITE/`; the journal's file name is searched in one other case only. No digit literal is searched in this file | Cannot collide: no random or clock value, and the literals hold letters no hex id or time can. Unchanged |
 | `server/test/codex-bridge-backend.test.ts`, "the forbidden keys are never sent" | `32000` (the request's `max_tokens`) in the sent body | The fixture's model, texts and effort, the bridge's own words, and `prompt_cache_key`: with no session id, `ccrc:anon-<uuid4>` (measured: `ccrc:anon-8d773b10-460f-4097-a2e5-5c8c22c5f467`). Its random hex can hold five digits in a row (twelve places, each about one in a million) | Can collide. Fixed |
 
 **The fix**, as #3674 fixed the admin routes case: the cache key is held to its form first (the uuid4 grammar with no session
@@ -153,3 +154,15 @@ Each file alone through the fleet test wrapper, two workers at most, fixture hom
 - The admin routes case does not search the actor's tail (task 2, A2).
 - `fleet-health` and `collect-lane-route` are unchanged on a measured argument: a later change that puts a random id or a clock
   value into those answers would reopen the question.
+
+## Corrected on the programme's ledger PR after review 4227 (2026-11-29)
+
+The review (round 1, at 415eb60648) found nothing that held the landing (call 2054). These wording points are corrected
+here:
+
+- F1: the correction for the a4 note's section 3 point 2 now says the line is asserted before the port's value only for the row
+  with no integer message id; the failed-read case asserts the port's value first and builds the expected line from the port's
+  own reason.
+- F2: the task 3 table row for the collect lane's write-failed cases now says the two database-failure cases answer at the
+  update step, and lists the fixed words the cases search (`EIO`, the fixture home and two patterns); the journal's file name
+  is searched in one other case only.

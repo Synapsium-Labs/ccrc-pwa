@@ -240,15 +240,15 @@ Each mutant on a scratch copy of the tree, against its door suite. Every one is 
 ## 3. Fix round 1 (review 4327, ruled)
 
 - **F1:** the coordinator skill reference's "Answering a request" paragraph names `revision` for the decline door, and was read
-  again against the four body deciders: every field of each door, required or optional, its bound, and each refusal word a door
-  answers (`too-large`, `bad-request`, `bad-transition`, `request-not-yours`, `reference-unknown`, `dependency-cycle`,
+  again against the four body deciders: every field of each door, required or optional, its bound, and each refusal word a body or a
+  transition can cause (`too-large`, `bad-request`, `bad-transition`, `request-not-yours`, `reference-unknown`, `dependency-cycle`,
   `capability-missing`). It now says `capability-missing` comes from the client, unsent, on a current cap file, and otherwise
   from the server, which writes nothing.
 - **A1:** the failed door's note is bounded by the store's own `REQUEST_BOUNDS.closeNoteChars`, no second literal; a door case
   sends a note of exactly that bound (it passes) and one character longer (`too-large`, never 500). The failed decider's mutant
   F2 now mutates that bound.
 - **A2:** three stale lines: the request store's news writer names both its callers (header and doc); the gate's exempt reason
-  for the ack door says an accept records it and a counter moves it to `counter`, or to `needs-you` on the second; the client's
+  for the ack door says an accept records it and a counter records the proposal and leaves the request `routed`, and the owner's second counter moves it to `needs-you`; the client's
   header names the request rows among the cap-gated families.
 - **A3:** the two figures of this note corrected above (the transitions suite's count, and how the floors harness loads a
   mutant).
@@ -283,3 +283,13 @@ Each mutant on a scratch copy of the tree, against its door suite. Every one is 
   has already ended is carried on by the server in the same transaction (a request that ended badly takes it to `needs-you` with
   `dependency-ended`), as RD10 left to done tests. The owner-moves case for an ended dependency now asserts that. A door's answer
   lists its own moves; the row it returns is read after the follow-on, so it shows the state the request reached.
+
+## Corrected on the programme's ledger PR after review 4339 (2026-11-29)
+
+The second review (round 2, narrow, at 6c85db8deb) found nothing that held the landing (call 2253). These wording points
+are corrected here:
+
+- F1: the fix-round A2 line no longer says a counter moves the request to `counter`; a counter leaves it `routed`, and the
+  owner's second counter moves it to `needs-you`.
+- F3: the fix-round F1 line no longer claims every refusal word a door answers; it says the words a body or a transition can
+  cause. The doors can also answer `run-unreadable` (nothing written), which the skill reference does not yet explain.

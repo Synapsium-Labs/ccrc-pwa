@@ -224,13 +224,17 @@ merge, no rebase). Nothing changed but the migration's number and what derives f
 
 - **The migration moved to slot 137.** The schema keeps the act rows at 136 and puts `label_cards` and `decision_labels` at
   137, and the comment's re-measure line now expects 136 before this entry.
-- **Files both sides touched**, each resolved to keep both, main's lines first, each after its holder's yes to the exact diff:
+- **The five files that conflicted**, each resolved to keep both sides whole, each after its holder's yes to the exact diff. The
+  migrations stay in migration order. The two undo lists keep their newest-first order, so the label queue's drop (137) comes
+  before the act rows' (136); the three tables have no foreign key, so the order is not forced:
   - `server/src/coord/schema.ts`: the two migrations, in order.
   - `server/test/coord-db.test.ts`: the version pins go to 137, and both comment lists name `MIGRATIONS[135]` and `[136]`.
   - `server/test/run-close-switch.test.ts`: the undo list drops both table sets and its prose names 137.
   - `server/test/limit-samples-store.test.ts`: the undo list drops both sets; limit samples now sits at `N-12`.
   - `server/test/single-definition/writers-map.test.ts`: both sets of tables.
-  - `server/test/sim/mutation-floors.json`: merged without a conflict and keeps both sides.
+- **Touched by both sides and merged without a conflict**, keeping both sides: `server/test/sim/mutation-floors.json`, and
+  also `README.md`, `server/src/index.ts`, `server/src/server.ts`, `server/test/mail-routes.test.ts`,
+  `server/test/sim/mutation-floors.test.ts` and `server/test/single-definition/core-vocab.test.ts`.
 - **The gate's counts did not move:** main added no route and no lane, so they stay 347 scanned, 344 HTTP, 224 gated and 120
   exempt, over 35 route files, and 67 `mono` rows.
 - **Re-run, each file alone, all green:** the coordination database (one case timed out once under a full test slice and passed
@@ -260,3 +264,14 @@ merge, no rebase). Nothing changed but the migration's number and what derives f
 - **The tests' type check was not run whole.** The project-wide check over `test/` was killed twice by the shared test slice's
   6G cap. The touched test files were checked through a narrow config instead, and the source type check is clean. CI's type
   check rules.
+
+## Corrected on the programme's ledger PR after review 4230 (2026-11-29)
+
+The review of the second merge (at 3d792e54a9) was accepted with a LAND call (call 2060). These wording points are corrected
+here, under ticket `label-queue-a-merge-note-sentences`:
+
+- The list headed "Files both sides touched" is now the five files that conflicted, and the six others both sides touched are
+  named as merged without a conflict (F1).
+- "Main's lines first" is replaced: migrations stay in order, and the undo lists keep their newest-first order (F2).
+- Left as the review leaves it: F3 (the note's statements about earlier reviews and yeses cannot be checked from the tree, and
+  stay the worker's own record).

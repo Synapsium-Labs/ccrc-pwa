@@ -184,6 +184,9 @@ this branch's migrations wrote. Each case ran that build's own code (`openCoordD
   - `v0.0.1521`, the oldest build kept on this box;
   - against a fixture at schema 139, written after this round's merge of `main`.
 
+  `v0.0.1557` to `v0.0.1560` were cut before the tip commit and not run. Read as a diff against `v0.0.1556`, they change no
+  migration (the schema stays 139) and nothing on the mail path.
+
   The oldest build kept on the other box (the server box) was not read: it cannot be reached from a session.
 
 | Case | Expected (plan section 6) | Builds without PR A: `v0.0.1516`, `v0.0.1521`, `v0.0.1543` | `v0.0.1556` (PR A, not this piece) |
@@ -296,8 +299,8 @@ their words at the same two spots; it keeps both.
   cited message a fixed line (96 bytes) and the store's own cap on a message's text (`MESSAGE_TEXT_MAX_BYTES`, 16 KiB). The
   citations come from the coordination store, which writes no ledger line. A quote's real bytes (`attestedBytes`: the head,
   each line, and each text's UTF-8 bytes) never pass its reserve, so every entry after the first fits the budget with its
-  quote; the first entry always rides, so a first entry whose text and reserve pass the budget is served whole and that page
-  passes its budget (review 4343 F3). The cost: an Overlord entry with a citation takes most of a page, so such entries
+  quote; the first entry always rides, so a first entry whose text and reserve pass the budget is served whole and that page's
+  reserve passes the budget (review 4343 F3). The cost: an Overlord entry with a citation takes most of a page, so such entries
   usually come one to a page. The two sizing numbers, `QUOTE_HEAD_BYTES` and `QUOTE_LINE_BYTES`, live in
   `server/src/coord/mailFetch.ts` beside the page: they are the server's byte budget, not request vocabulary, so they stay out
   of L0's `shared/overlordRequests.ts` (review 4343 F7). `attestedBytes` has no source caller: it is the measure the reserve
@@ -349,7 +352,7 @@ their words at the same two spots; it keeps both.
     the role term dropped, which is new in `QUOTE_READS_SET`.
   - `server/test/mail-fetch-overlord.test.ts`, case 15 (inbox): the same mail is listed with no `attested` key, its words
     nowhere and no ledger line. With QR13 applied by hand, it and the direct case go red.
-  - Case 16 (fetch) asks the same mail by its recipient's pair and by a signed-in console: no quote and no ledger line. On
+  - Case 16 (fetch) asks the same mail by its recipient's pair and by a signed-in console that also holds the box token: no quote and no ledger line. On
     the fetch, the verdict's own role term gates the quote before `quoteFor` runs, and each of the two role terms covers the
     other, both measured by hand:
     - QR13 alone leaves case 16 green (the verdict answers `as-before`, with no quote);
@@ -357,7 +360,8 @@ their words at the same two spots; it keeps both.
     - both dropped red cases 2, 5, 15 and 16.
 - **F2, every line break in a quoted text is indented.** The client turns each break (CR LF as one, LF, a lone CR, VT, FF,
   U+0085, U+2028 and U+2029) into its own newline plus four spaces, rather than printing a visible escape. A lone CR then
-  cannot return to column 0 over the attested header, and no break character reaches the screen raw. The pattern is plain
+  cannot return to column 0 over the attested header, and none of those line-break characters reaches the screen raw. Other
+  control characters (backspace, escape sequences) are not touched. The pattern is plain
   ASCII in `ccd/ccrc-api`, changed after its holder's yes. `server/test/ccrc-api-mail-quote.test.ts` has one case per
   character, the six that were red before, and a CR LF case. The comment that said no later line could pass for the
   client's own now says what the pattern catches.
@@ -377,3 +381,19 @@ their words at the same two spots; it keeps both.
 - **A1:** the ledger line for a quote whose hash changed, or that the name check withholds, stays as section 7 documents it.
 - **Mutants:** `QUOTE_READS_SET` is 14, all killed (QR1 to QR12 as before; QR13 and QR14 new), floor 1. Each mutant's
   killing case is named beside it.
+
+## Corrected on the programme's ledger PR after review 4351 (2026-11-29)
+
+The third review (round 3, narrow, last, at 2bc8b31c08) found nothing that held the landing (call 2270). These wording
+points are corrected here:
+
+- A1: section 10's F2 says the pattern catches the listed line-break characters, and that other control characters (backspace,
+  escape sequences) are not touched, instead of "no break character reaches the screen raw".
+- A2: section 9 says the first page's reserve passes the budget, not the page: the budget is the pager's count, and the real
+  bytes can only be at or below it.
+- A3: section 10's case 16 says "a signed-in console that also holds the box token", since the fetch sends the box token and
+  the token arm serves that half.
+- A4: section 6 says `v0.0.1557` to `v0.0.1560` were cut before the tip commit, not run, and read as a diff against `v0.0.1556`
+  change no migration and nothing on the mail path.
+- Not folded: the review's F1 (QR5's killing case named in `server/test/sim/quoteReadsSets.ts`) is a code comment, not in the
+  four points asked.

@@ -142,24 +142,25 @@ step-up without state, and neither had a multiline form. The coordinator ruled t
   outside every send (`saveRetry`, `uploadRetry`, `clearRetry`), so it can reach no value a send read (review 4167 F1). Any other
   `ask`, another card's answer included, drops a retry not yet sent. `useStepUp` still retries nothing; the section owns this
   (`SectionCtx.ask`, `held`).
-- **The card is held from the press to the end of its step** (review 4167 F2 and F3, ruled call 1930; review 4183 F1, ruled call
+- **The card is held from the press until its retry has been sent** (review 4167 F2 and F3, ruled call 1930; review 4183 F1, ruled call
   1956; slug `card-held-whole-while-its-step-shows`). The controls that type or send are disabled: the host's kind, endpoint and
   model id, the key field, Save and Remove; the names box, Upload and Clear. The send in flight holds them from the press to its
-  answer (`busy`, the two fields included since review 4183 F1), and the section holds them while the step shows (`held`); each
-  field takes `busy || held`, as the other controls always did. The controls that send nothing are not held: the key field's Show
-  toggle and the read's Read again. So a key typed between the press and the confirm is never discarded, an edited key is never
+  answer (`busy`, the two fields included since review 4183 F1), and the section holds them while the step shows and, once the
+  confirm lands, until it has sent the retry (`held`, review 4191 F1); each
+  field takes `busy || held`, as the other controls always did. The controls that send no write are not held: the key field's Show
+  toggle, which sends nothing, and the read's Read again, which sends the card's read. So a key typed between the press and the confirm is never discarded, an edited key is never
   sent as "the same key", the box never uploads fewer rows than the first send carried, and no other act of the card can be in
   flight when the confirm lands. The secret field carries the hold as an additive `held` prop: absent, it is as before, and the
   account sheets pass none.
-  - What puts the step away, and so frees the card (measured by review 4183 from the hook): the confirm, which sends the retry
-    first; another card's answered act (a decision row's Off, for one); another card's `step-up-required`; leaving Settings; a
+  - What puts the step away, and so frees the card (measured by review 4183 from the hook): the confirm, after which the card stays held
+    until the section has sent the retry, and that send in flight holds it in turn; another card's answered act (a decision row's Off, for one); another card's `step-up-required`; leaving Settings; a
     sign-out and in; a reload. Another card's other refusals do not. Then the next press is a first send.
   - A known limit (review 4183 F2): the hold is by card, so a Save's step holds the key's Remove too, which is a narrowing that never
     asks the step. Where the step cannot be confirmed on this device (locked, or unavailable with no retry), the step draws no
     button and no cancel, and Remove stays held until one of the exits above. This is reconciled with the plan's Table 1 ("Off
     from a phone in an emergency stays one tap") thus: the decision rows' Off sits on the rows card, which the hold never touches,
     and the door side is unchanged, so Remove still asks no step. Holding Remove is the ruling of call 1930: it stops the
-    confirm's Save retry racing a Remove in flight. No case covers a locked step with the host card held.
+    confirm's Save retry racing a Remove in flight. Case 15's locked-step case covers a locked step with the host card held.
   - The hold is by attribute, and no path reaches a handler while it stands. A disabled button gets no click, and the cards have
     no form, no submit and no key handler. The two fields' only handler is their presence report (`onInput`), which sends nothing,
     and a browser delivers no keystroke to a disabled field. So the cases that click a held control check the attribute and that
@@ -183,17 +184,18 @@ step-up without state, and neither had a multiline form. The coordinator ruled t
   well as the names, after typing, with the step showing, and after the retry and its answer. It is one helper since fix round 2
   (`pwa/test/helpers/fiberWalk.ts`, F5). **What it cannot see** (F6): it skips functions, so a value kept only in a closure's scope
   is invisible to it. The reviewer's mutant that kept the typed key in the retry's closure left every case green. So the source is
-  checked instead: `settings-retry-census.test.ts` reads the two card files. The fact it guards is that no value stands in a
-  send's scope, the scope a retry would otherwise be made in; it checks lines of text, and is no proof about closures (review
+  checked instead: `settings-retry-census.test.ts` reads the two card files. The fact it guards is that no value stands in the
+  scope of the function named `send` in each card file, the scope a retry would otherwise be made in (the names card's `upload`,
+  which calls it, keeps the parsed rows in its own scope, unchecked); it checks lines of text, and is no proof about closures (review
   4183 F3). It requires:
   - every `send: () =>` line to be a maker at the component's level, of the two shapes it names, whose name is its act;
-  - each door call to hand the maker's retry by name (a `toContain`, which a comment of the same text would also satisfy);
+  - each door call to hand the maker's retry by name (a `toContain`, which a comment of the same text would also satisfy, as it would for every request arm);
   - the requests to read their fields inside themselves: the key's `peek` in the request, and Upload's body built from the box in
-    the request (`rowsBodyOf(text.current)`), so the rows kept in a local of any name are red (since review 4183 F3; M41);
+    the request (`rowsBodyOf(text.current)`), so a send that replaces the request's read with a local of any name is red (since review 4183 F3; M41);
   - no local named `typed` or `body`.
 
   It cannot see: a component-level `let` assigned inside a send; a retry written as `send: async () =>`, in method shorthand or
-  split over lines; a cast that passes a string as `carried`; a value kept by another means than a local of the send. The code
+  split over lines; a cast that passes a string as `carried`; a value kept by another means than a local of the send; a local of another name kept beside the unchanged request line. The code
   holds none of these today, and the census is not grown into a parser. Fixtures use a synthetic key and synthetic names only.
 - **Not mine (c).** The item secret panel (`pwa/src/ledgers/ItemView.tsx`'s `SecretPanel`) still keeps its value in component state.
   It is on the coordinator's ticket `item-secret-panel-holds-its-value-in-state`.
@@ -476,7 +478,8 @@ fix with the headers, then this note. Nothing in `server`, `shared` or `ccd`; no
   the exits as the review measured them. No code.
 - **F3.** The census's header and this note say what it can and cannot see, and that it guards "no value in the send's scope",
   not a proof about closures. One blind spot is closed in one line: Upload's send must hand `() => rowsBodyOf(text.current)`, so
-  the rows kept in a local of any name are red, with a self-check case (M41). It is not grown into a parser.
+  a send that replaces the request's read with a local of any name is red, with a self-check case (M41); a local kept beside the
+  unchanged request line is not seen. It is not grown into a parser.
 - **F4.** Both assertions added: the door idle while Clear's step shows (as it was already checked for Upload's), and the other
   card's answer case draws a list, so Clear's freeing is checked with the box's and Upload's.
 - **F5.** Reworded here and in the headers of the two cards and the secret field: the Show toggle and Read again are not held
@@ -518,3 +521,18 @@ None added. Every card is the console over the server's own doors (ruling 9).
   - The coordinator tickets "an unknown row is dropped, not the view" for a server piece; the shared reader is not this PR's.
 - **The section's reads are read once on mount and after each answer, not polled**, as home C's cards.
 - **The item secret panel keeps its value in component state** (the coordinator's ticket).
+
+## Corrected on the programme's ledger PR after review 4206 (2026-11-29)
+
+The review (round 1, at 66bace957a) found nothing that held the landing (call 2010). The carries batch's corrections to this
+note (review 4191 F1 to F3, carried in the batch's own note because the ledger guard refuses a worker's edit to an existing
+note) are folded in above, and these wording points are corrected:
+
+- Review 4191 F1: the hold lasts until the retry has been sent, in the hold bullet, the exits bullet and the controls that send
+  no write.
+- Review 4191: "No case covers a locked step with the host card held" is replaced by case 15's locked-step case.
+- Review 4191: the census paragraph names the scope of the function called `send`, the names card's `upload` keeping the rows
+  unchecked, and the `toContain` caveat covers every request arm.
+- F3 (review 4206): the sentences "the rows kept in a local of any name are red" (the census list and fix round 3's F3) now
+  say a send that replaces the request's read with a local of any name is red, and a local kept beside the unchanged request
+  line is listed under "It cannot see".

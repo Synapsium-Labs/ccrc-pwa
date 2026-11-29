@@ -76,7 +76,7 @@ word map for system senders and the record-only predicate in the sender map's fi
 
 | Item | What changed | Where it is proved |
 |---|---|---|
-| F1 | The code's own text sent to the model names no programme and not the kind word (the goals are the operator's words, and the token is a pseudonym: see `ask-key-rides-the-signal`): the signal carries a 16-character token of `pair:<key>#<episode>`, made by the caller's own hash port | `overlaps-goals-ask.test.ts`, the first case (no slug, key, `pair:`, kind word in the sent request, which holds both orders) and the second (a second pass asks nothing; episode 2 gets its own token); decider cases in `overlapsBCases.ts` (the oracle's); mutants GA-9, GA-15, LA-4, LA-8 |
+| F1 | The code's own text sent to the model names no programme and not the kind word (the goals are the programme's pinned goals text, and the token is a pseudonym: see `ask-key-rides-the-signal`): the signal carries a 16-character token of `pair:<key>#<episode>`, made by the caller's own hash port | `overlaps-goals-ask.test.ts`, the first case (no slug, key, `pair:`, kind word in the sent request, which holds both orders) and the second (a second pass asks nothing; episode 2 gets its own token); decider cases in `overlapsBCases.ts` (the oracle's); mutants GA-9, GA-15, LA-4, LA-8 |
 | F3 | The pair key rides the body: `POST /api/programme-pairs/rule`, `{ key, episode, choice }` | `programme-pairs-rule.test.ts`, "the longest legal key (two slugs at the slug cap) is ruled", a 127-character key |
 | F4 | One watcher-level case | `overlaps-lane.test.ts`, "sweepOverlaps hands the pass its decisions ask": red with the wiring line removed (`expected +0 to be 1`), green with it |
 | F5 | One lane case and a mutant set over the ask step, with its floor | `overlaps-goals-ask.test.ts`, "two episodes that time out in one pass give exactly one warning, 2 of 2"; `overlapsLaneCases.ts` and `sim/overlapsSets.ts#ASK_GOALS_CONFLICT_SET`, LA-1 (the warning moved into the loop) to LA-8, all killed, floor `overlapsLane.ts#askGoalsConflict` 1 |
@@ -93,7 +93,7 @@ runs in a `try`, and a plan that throws warns once and asks nothing (`ask-plan-n
 | Item | What changed | Where it is proved |
 |---|---|---|
 | A | The guard `ask-plan-never-fails-the-pass` gets its proof | `overlapsLaneCases.ts`, "a hash port that throws while the ask is planned: the moves stand, nothing is asked, one warning, the pass completes", run by `overlaps-goals-ask.test.ts`: red with the `try` removed (`Error: the hash port is down`), green with it; mutant LA-9 (the `try` unwrapped), killed, floor unchanged at 1 |
-| M4 | The parser's last branches | `programme-pairs-rule.test.ts`, "… is 400 bad-request, before any read": a key and a choice with no episode, a key and an episode with no choice, a null body, an array body; each with its own detail, and `standingPairs` never called |
+| M4 | The parser's last branches | `programme-pairs-rule.test.ts`, "… is 400 bad-request, before any read": a key and a choice with no episode, a key and an episode with no choice, a null body, an array body; three branches in four rows (the null and array rows share one branch and one detail), and `standingPairs` never called |
 | M6 | The door maps each verdict word to its own door word through one exhaustive switch with a `never` default, so a new verdict word is a compile error, never a fold into `pair-not-rulable` | `ledgersRoutes.ts`, the ruling door; the type check (a fifth word added to `PairRulingVerdict` reds the server's type check, measured once and restored) |
 | M2, M5, B | The note's words: which rows reach `pair-unreadable`; the three new words, the third named for Table 11.6; the label piece's join through the hash port; what the token does and does not hide | this note: `unreadable-standing-row-is-not-rulable`, "Step 0", "The label", `ask-key-rides-the-signal` |
 
@@ -111,8 +111,8 @@ learn the new spelling, and whoever builds the home's ruling control (lane F) se
   `DecisionAskDeps.stateHash`, over the plan's key `pair:<key>#<episode>`. So the code's own text sent to a model, hosted or
   local, names no programme, no pair key and not the verdict (fix round 2, review 4295 B, says what holds and what does
   not). The token is a pseudonym, not a secret: it is an unkeyed hash, so a reader of the sent text who holds the list of
-  slugs could confirm a pair by hashing each candidate. And the goals sent beside it are the operator's own words, which may
-  name a programme.
+  slugs could confirm a pair by hashing each candidate. And the goals sent beside it are the programme's pinned goals text, written by a coordinator and ratified by the operator,
+  which may name a programme.
 
   *Why a hash and not an un-sent field.* The caller has no un-sent field that keys a record: a record is keyed by row,
   revision, host, model, line and the hash of the sent state (`decisionModelAsk.ts#gatherDecisions`), and the refs are kept
@@ -203,3 +203,12 @@ learn the new spelling, and whoever builds the home's ruling control (lane F) se
 | `LEDGER_ROUTE_REFUSALS` words of the ruling door (fix round 1 adds `pair-unreadable`) | 0 | 3 |
 
 Fix round 1 renames the door and moves no route count.
+
+## Corrected on the programme's ledger PR after review 4310 (2026-11-29)
+
+The third review (round 3, narrow, last, at b6edde0da0) found nothing that held the landing (call 2198). These wording
+points are corrected here:
+
+- The goals sent beside the token are the programme's pinned goals text, written by a coordinator and ratified by the
+  operator, not "the operator's own words" (the F1 row and the `ask-key-rides-the-signal` paragraph).
+- The M4 row says three branches in four rows: the null and array rows share one parser branch and one detail.

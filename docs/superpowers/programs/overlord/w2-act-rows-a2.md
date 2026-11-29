@@ -188,7 +188,7 @@ under the same key also reads retried": under the mutant the retry reads `used` 
 
 ## 10. Known limits
 
-1. **In W2 a door-process retry of a write that passed and lost its answer is refused** (the coordinator's point 1). No door writes
+1. **In W2 a door-process retry of a write that passed and lost its answer is refused**, within the witnesses' 24 hour keep (the coordinator's point 1). No door writes
    an act row, so at the five act doors the retry's lookup reads `none` (the two timer doors look no key up at all), and the retry
    meets the witness its own first send spent: the caller sees `409 unwitnessed` with the detail `no matching hook report:
    retried`, though the first try may have succeeded. The first such refusal is not counted toward the unwitnessed latch. The
@@ -262,7 +262,7 @@ under the same key also reads retried": under the mutant the retry reads `used` 
   counts above. The spec row and the client's comment are in files another piece holds: they went to their holder as one exact
   packet of two diffs, answered yes, and were applied byte for byte.
 - Fix round 2 (review 4347): the witness verdict decides the own-key spend first (F1 and A1, departure
-  `retry-prefers-its-own-spent-witness`), with its cases written red first (four failed on the old verdict) and W16 to W20; known
+  `retry-prefers-its-own-spent-witness`), with its cases written red first (three cases failed on the old verdict: the retried-decided-first case, the review's sequence and the stale-ordering case; the keyless and fresh-key assertions inside the sequence's case already passed on it and pin what must not change) and W16 to W20; known
   limits 1, 6 and 7 reworded; the client's comment in the review's wording (A2); the gate run test's comment. `hookReports.ts` and
   the client are held by other pieces: each went to its holder as an exact packet, answered yes, and was applied byte for byte.
 - Fix round 2's fast run was red on the operation key suite alone, though the probe was clean: main's #3759 made the act writer
@@ -275,3 +275,12 @@ under the same key also reads retried": under the mutant the retry reads `used` 
   GO named 142, for the W2 follow-up (#3768) ahead in the line, but the list is positional and #3768 had not landed, so 141 is
   the only slot this tree can hold, put to the coordinator before the push. The note's floor count and growth base, stale since
   the earlier merges (review 4352, F1), are re-derived on the merged tree.
+
+## Corrected on the programme's ledger PR after review 4352 (2026-11-29)
+
+The third review (round 3, narrow, last, at ee60153de6) accepted the pull request (call 2274). These wording points are
+corrected here:
+
+- F4: the "red first" claim of fix round 2 now names the three cases that failed on the old verdict, and says the keyless and
+  fresh-key assertions beside them already passed and pin what must not change.
+- Note beside F3: known limit 1 now says the refusal holds within the witnesses' 24 hour keep.

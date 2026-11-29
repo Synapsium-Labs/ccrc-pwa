@@ -2,7 +2,7 @@
 
 The task note of the carries from the last review of PR B (#3660, review 4231): the may-act decider `overlordMayAct`, its grant
 test `grantCovers`, its census and its oracle. PR B's note is `w2-act-catalogue-b.md` beside this one; it is not edited here,
-and the sentences of it that this piece makes untrue are listed under "Corrections" below for the coordinator to fold. No
+and the sentences of it that this piece makes untrue are listed under "Corrections" below (the programme's ledger PR folds them). No
 deviation number was issued for this wave; every departure is named by slug.
 
 ## In short
@@ -48,11 +48,12 @@ their types. All three are held now (below).
 
 ## Every read the decider makes, with what holds it
 
-Anchors are in `server/src/coord/overlordMayAct.ts` (cite them as `server/src/coord/overlordMayAct.ts#@<name>`). "Positive" means
+Anchors are in `server/src/coord/overlordMayAct.ts`; the Anchor column gives the name after `#@`, and a citation is the whole
+form, for example `server/src/coord/overlordMayAct.ts#@may-act-read-act-kind`. "Positive" means
 the fact is held to its type and only its passing values go on; "closed" names the file on main that produces the value. The
 cases are in `server/test/sim/mayActSets.ts`, run by `server/test/overlord-may-act.test.ts` and by the mutation floors.
 
-| Fact | Anchor | Read | Case | Mutants |
+| Fact | Anchor (name after `#@`) | Read | Case | Mutants |
 |---|---|---|---|---|
 | The act kind | `may-act-read-act-kind` | Closed: the default lookup is `actRow` in `shared/overlord.ts` (a string that is an own key of the catalogue); another lookup is the test seam W2's wrapper never passes | The step 1 cases | D3, D4; W11 in the wrapper's set |
 | The effect | `may-act-read-effect` | Positive: listed in the row (strict membership), then in the catalogue | The step 1 cases | D1 to D4 |
@@ -108,7 +109,8 @@ coordination directory's census and is no input of an answer.
   coerces to a word no longer passes.
 - **`the-census-reads-value-positions`** (F-B): the brief's rule is "a decider binding named anywhere in an exported initializer,
   unless it is the callee of a call inside a function body". The census applies it to every exported declaration (constants,
-  functions, classes, a default export) and to top-level aliases and holders exported later. A call made at load time, outside a
+  functions, classes, a default export) and to top-level variable aliases and holders exported later. A function, a class or a namespace that holds the binding and is
+  exported later, not on its own statement, is not seen (Known limits 1). A call made at load time, outside a
   function body, is flagged too, as the rule says. Type positions are not value positions.
 - **`the-null-cases-call-the-module-directly`**: the suite's two helpers read a missing target, clock or grant facts as their
   defaults (`??`), which turned the first null cases into the default; those cases call `overlordMayAct` and `grantCovers`
@@ -136,8 +138,10 @@ Each quotes the old sentence exactly, then gives the new one.
    New: "a strength is read by membership in the strengths' list before any rank is read: an unknown word, or a value that only
    coerces to a word, refuses `identity-too-weak`, so staging only ever reads a real word (review 4231 F-D)."
 3. Old: "the cast-value cases are what hold a value outside the types."
-   New: "the cast-value cases are what hold a value outside the types; since the carries (review 4231) they cover every read the
-   decider makes, listed one by one in `w2-act-catalogue-b-carries.md`, where at PR B's merge they covered one fact of each read."
+   New: "the cast-value cases are what hold a value outside the types. Since the carries (review 4231) a case and a mutant hold every
+   read the decider makes, listed one by one in `w2-act-catalogue-b-carries.md`: a cast case where the type is open, an ordinary
+   case where the read is a strict equality (the act kind, the evidence verdict, ask or act, a grant's state and effect). At
+   PR B's merge the cast cases covered one of a stated entry's five booleans."
 4. Old: "each compares with its one passing value (`operator`, `live`, equal ids, `now < expiresAt`, an equal class), so anything
    else is no or unread."
    New: "each is held to its type first: who started it is read only from an object target, the scope and the programme as
@@ -166,8 +170,25 @@ an object, which the type checker needs before the registry is asked, while the 
 ## Known limits
 
 1. The census's re-export rule reads one file's syntax. It does not see a type exported through `typeof`, a destructured alias,
-   or a variable assigned the binding after its declaration. The importer census and the empty `W2_IMPORTERS` still keep every
+   or a variable assigned the binding after its declaration, nor a function or class declaration exported later (`function g()
+   { return overlordMayAct } export { g }`, `export default g`, `export { g as default }`), a class holding it as a static
+   field, or one inside an `export namespace`. The class arm and the getter forms have no planted control of their own (review
+   4258 F2). The importer census and the empty `W2_IMPORTERS` still keep every
    other file from importing the decider, so these forms could only be written inside the wrapper itself.
 2. The whole tests project's type check (`test/tsconfig.tests.json`) was killed by the test slice's memory cap on this box, as at
    review 4231; the changed test files and their sources were type-checked together instead, clean. CI's `typecheck-tests` is
    the arbiter.
+
+## Corrected on the programme's ledger PR after review 4258 (2026-11-29)
+
+The carries' first review (round 1, at 4f39fa1d7c, 4258) found these wording points, corrected here:
+
+- The anchor table now says its column holds the name after `#@`, with one full citation, instead of bare names under a
+  `path#@name` rule (F6).
+- The rule `the-census-reads-value-positions` no longer says "holders exported later" without a limit: it names the variable
+  alias and holder only, and Known limits 1 lists the function, class and namespace forms the census does not see (F1, F2).
+- Correction 3 no longer says the cases "cover every read" loosely: a cast case where the type is open, an ordinary case where
+  the read is a strict equality (F3).
+- Not folded: D16's id text "review 4231 M-6" is in the test sets (code), and the note has no M-6 letter. The review's R1
+  (a duplicate grant id can flip an allow) and R2 (a NaN grant id throws) are left to the coordinator's ruling: the "Not here"
+  sentence on grant ids is unchanged.

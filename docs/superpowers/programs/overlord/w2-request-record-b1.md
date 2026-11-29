@@ -65,7 +65,7 @@ Measured at `ac09ad60da` (2026-11-28). The brief's scout findings were checked, 
 
 | Point | How it holds | What proves it |
 |---|---|---|
-| 1. The decider is pure and total; stable order; bounds declared once; a mutant set at floor 1 | Every input shape answers (an unmeasured read, an empty list, an unknown time); a total key orders the candidates (slug last); `SHORTLIST_MAX` and the history op's bounds are each declared once | Table 7's cases, the five seeded properties, the bounds case; four sets, 47 mutants, all killed, floors at 1 |
+| 1. The decider is pure and total; stable order; bounds declared once; a mutant set at floor 1 | Every input shape answers (an unmeasured read, an empty list, an unknown time); a total key orders the candidates (slug last); `SHORTLIST_MAX` and the history op's bounds are each declared once | Table 7's cases, the five seeded properties, the bounds case; four sets, 53 mutants, all killed, floors at 1 |
 | 2. Three answers never folded | Each read answers measured, partial or unmeasured with its word: `not-served`, `link-down`, `answer-lost`, `many-agents`, `history-unreadable`, `busy`, `deadline`, `refused`, `runs-unreadable`, `claims-unreadable`, `programmes-unreadable`; the shortlist carries each read's kind and the touched words | `touchedAnswerOf`'s cases (every outcome), the reader's cases (a throw per read, and the real adapter's `lost` from each producer it can reach), mutants A1 to A5, A17, A18 and R2 |
 | 3. Additive on the wire | `touched` is a new verb in the existing request; no protocol number, op or ready word moves. An older agent answers `bad-verb`, read through `refusedAsUnknownVerb` as `not-served` | The older-agent cases in the answer and reader tests; mutants A4 and A4b |
 | 4. Paths are data from another box | An item must name the path it was asked at its index; every path is on the CLI grammar (`[A-Za-z0-9_./-]`, normalised, no `..`, no absolute path, at most 510 bytes, touched's one bound); at most 32 sessions per item, each a registry id, each time a safe count; an item that fails is refused (`item-refused`), and a path the runner refused costs that path alone (`path-refused`). The reader logs nothing | The planted-marker cases (no log line, no answer), the refused-item cases (a fractional and an unsafe time among them), the path grammar case, the bound through the real runner; mutants A6, A7, A9 to A11, A19 to A22, Q7 to Q11 |
@@ -99,11 +99,11 @@ Measured at `ac09ad60da` (2026-11-28). The brief's scout findings were checked, 
   | `no-agent` | `not-served`, or `link-down` when a link is down | No agent serves the op |
   | `unsupported` | `not-served` | The agent does not list the op, or predates it |
   | `not-started` | `link-down` | The frame never left: the link |
-  | `lost` | `answer-lost` (fix round 1, F3) | A send whose answer never read: a reply off the answer reader's grammar, or an agent error that is not a bad request. Not the link |
+  | `lost` | `answer-lost` (fix round 1, F3) | A send whose answer never read: a reply off the answer reader's grammar, an agent error that is not a bad request, a link dropped after the frame was sent, the agent's own timeout, or an abort. A frame that never left stays `not-started` |
   | `timeout` | `deadline` | The server's own wait |
   | `many-agents` | `many-agents` | Two links serve it |
 - **`partial-names-every-cut`.** A partial read's `why` is a list of every cut that holds, in a declared order, and gains
-  `path-refused` (an expected path off the grammar is not asked) and `item-refused` (an answer item that fails its checks).
+  `path-refused` (an expected path off the grammar is not asked by the server, or is refused by the runner as an item of its own; the caller treats both alike) and `item-refused` (an answer item that fails its checks).
 - **`touched-paths-take-the-cli-grammar`.** RQ3 refuses globs at the door. The CLI's touched reads a path only in
   `[A-Za-z0-9_./-]` (`lib.mjs#classifyRef`), so a path outside it is not asked and reaches a programme through claims alone.
 - **`touched-has-one-path-bound`** (fix round 1, F1). The runner asks the CLI grammar for `./<path>`, which reads at most 512
@@ -218,3 +218,17 @@ the verb answers it refused with `bad-verb`: the door answers that as `bad-reque
 - **Lines another wave also changes.** The kebab census's message line and the floors file's rows right after
   `citedMessagesForBoot` are changed by other approved packets too (relay A, act rows A); whichever lands second keeps every
   side's additions.
+
+## Corrected on the programme's ledger PR after review 4244 (2026-11-29)
+
+The review (round 2, at 892f201fb4) found no critical or important finding and nothing that held the landing (call 2085). These
+wording points are corrected here:
+
+- F5: section 3, point 1 says 53 mutants, not 47 (18 + 11 + 21 + 3, as the table in section 5 gives).
+- F1: the `lost` row no longer says "Not the link". It lists every cause the adapter maps to `lost`: an off-grammar reply, an
+  agent error that is not a bad request, a link dropped after the send, the agent's own timeout and an abort. Whether a link
+  dropped after the frame left should read as `link-down` instead is a question the review left open, and the note does not
+  rule on it.
+- Observation: `partial-names-every-cut` now names both producers of `path-refused` (the server's refusal and the runner's item).
+- F2 (the history door's answer for an off-grammar `touched` path), F3 (cases for eight paths and for the budget cut) and F4
+  (literal pins at the grammar's bound) need a ruling or a test and are not folded here.
