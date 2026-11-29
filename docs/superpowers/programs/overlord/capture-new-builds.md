@@ -120,7 +120,8 @@ current runner has judged the build, its output names the current revision and t
 **A give-up only the current runner judged tells the operator** (fix round 1 F2, the coordinator's ruling B, call 2364).
 `givenUpToTell` now also asks that the verdict name the current runner revision, so the push and the Waiting on you item are
 raised only for such a give-up. A give-up an older or unnamed runner judged raises neither, and settles nothing it did not
-raise. A test box that still runs the older runner (a rollout half done) judges the build again under that runner and gives
+raise. So the items already open for 2.1.330, 2.1.331 and 2.1.332 settle by themselves on the pass that requeues each
+build, and none is raised again during the wait or while the build is back in the ladder. A test box that still runs the older runner (a rollout half done) judges the build again under that runner and gives
 up again, so the ladder repeats about every seven hours while the box runs an older runner, silently. A box that never takes
 the newer release re-runs the ladder for as long as it lags, and that cost is test box time only. No migration: the row has
 no column that survives a ladder to hold a once-per-revision mark (mail 44150).
@@ -170,7 +171,7 @@ Red first, each against `main`'s code:
 | `agent/test/testbox-capture-runner.test.ts` | A build before 2.1.330 (the scripted build's older shape) still passes end to end (fix round 1 F8) | Its mutant R7 |
 | `server/test/claude-build-capture.test.ts` | Each row's passing shape, its floor, the still-failing kinds, the runner line; a SessionStart at `/compact` without `status` fails (fix round 1 F4) | 10, and the `/compact` case by its mutant R5 |
 | `server/test/claude-build-trust.test.ts` | The runner rule, the revision reader, the queue's sessions' builds, the blocked line; a give-up tells only when the current runner judged it (fix round 1 F2) | 3 (the queue rules); the runner rule's cases by their mutants |
-| `server/test/build-capture-lane.test.ts` | The three builds captured again and their older items settled; the fresh ladder; a box still on the older runner repeating its ladder silently; an older runner's give-up raising no push and no item, the current one's both; a dropped build not sent and the line cleared | all (the new exports and the queue's new argument) |
+| `server/test/build-capture-lane.test.ts` | The three builds captured again and their older items settled; the fresh ladder; a box still on the older runner repeating its ladder silently; an older runner's give-up raising no push and no item, the current one's both; an item already open for an older runner's give-up settling on the requeue pass and not raised again in the wait or the ladder; a dropped build not sent and the line cleared | all (the new exports and the queue's new argument) |
 | `server/test/testbox-builds-route.test.ts` | Capture again on a failed build no session runs: queued, and the answer says it goes only while a session runs it (fix round 1 F1) | 1, and its mutant R1 |
 | `pwa/src/fleet/TestBoxBuilds.test.tsx` | The page's result line after Capture again says the same (fix round 1 F1) | 1, and its mutant R2 |
 | `server/test/untrustedBuildItemCases.ts`, `approval-untrusted-build.test.ts`, `push-outbox-characterization.test.ts` | Their failing verdicts now name the current runner, as a real one's does; an older runner's give-up raises no item (a new case) | The new case by mutant R3 |
@@ -180,7 +181,7 @@ no runner line is the older runner's (`OLD_FAIL_OUT`).
 
 Mutation rows: each mutant was applied to a scratch copy of the tree, never the work tree, and the named suites ran alone.
 The first round measured 24 mutants, 24 killed, at the first tip: 22 mutants, two of them (G2 and G6) run again against a
-second suite as G2b and G6b, now rows of their own. Fix round 1 adds R1 to R7, all killed, so 31 rows in all. G1's text
+second suite as G2b and G6b, now rows of their own. Fix round 1 adds R1 to R8, all killed, so 32 rows in all. G1's text
 changed with F4; R5 measures the same mutant on the new code.
 
 | Id | Mutant | Killed by |
@@ -216,6 +217,7 @@ changed with F4; R5 measures the same mutant on the new code.
 | R5 | The `status` excuse on every SessionStart, any source | replay 1 red |
 | R6 | The `status` excuse on no copy | replay 2 red |
 | R7 | The stand-in drops the last message whatever its role (breaks builds before 2.1.330) | runner 1 red (the older-shape case) |
+| R8 | The item settle skips a build the runner rule requeued (queued, its verdict cleared) | lane 2 red |
 
 ## 8. Known limits
 
@@ -236,7 +238,7 @@ changed with F4; R5 measures the same mutant on the new code.
 | Finding | Where it went |
 |---|---|
 | F1, Capture again on a build no session runs | The door's `detail` and feed line, the page's result line (section 5); a door case and a page case (section 7) |
-| F2, the older runner's ladder repeats | Ruling B: no migration; a give-up tells only when the current runner judged it (section 4); the lane test renamed for what holds; cases and mutants R3, R4 |
+| F2, the older runner's ladder repeats | Ruling B: no migration; a give-up tells only when the current runner judged it (section 4); the lane test renamed for what holds; cases and mutants R3, R4; the open items settle at the requeue (the coordinator's addition), mutant R8 |
 | F3 residue | The two comments in `shared/claudeBuildTrust.ts` that said only the operator's Capture again sends a given-up build |
 | F4, the `status` excuse | Narrowed to the SessionStart whose `source` is `startup`, as measured on the three builds (section 3); a `/compact` case; mutants R5, R6 |
 | F5, the mutation count | Section 7: G2b and G6b as rows of their own |

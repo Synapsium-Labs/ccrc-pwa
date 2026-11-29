@@ -345,6 +345,32 @@ describe('a build given up under an older runner is captured again by itself (ov
     expect(buildItems(s.coord, s.now()), 'and raises no item').toEqual([]);
   });
 
+  it('an item already open for an older runner\'s give-up settles on the pass that requeues it, and none is raised while the build is back in the ladder', async () => {
+    const t = trustOnly(fail);
+    const s = await setup(t);
+    for (const b of ['2.1.331', '2.1.332']) {
+      givenUpOld(s.coord, b, s.now());
+      s.coord.raiseItem(untrustedBuildItemOf(new Set(), row(s.coord, b)!)!, s.now(), 'ccrc');
+    }
+    // The operator closes one by hand during the wait: the lane does not raise it again (the live console's case).
+    const closed = buildItems(s.coord, s.now()).find((i) => i.action?.verb === 'untrusted-build' && i.action.build === '2.1.331')!;
+    expect(s.coord.moveItem(closed.id, 'dismiss', 'operator', { note: null }, s.now(), { programmeHasOpenRun: false }).ok).toBe(true);
+    await s.lane.sweep(['2.1.331', '2.1.332']);
+    expect(buildItems(s.coord, s.now()).map((i) => i.action), 'during the wait: the closed one not raised again, the open one left').toEqual([
+      { verb: 'untrusted-build', build: '2.1.332' },
+    ]);
+    s.tick(CAPTURE_RUNNER_RETRY_MS);
+    await s.lane.sweep(['2.1.331', '2.1.332']);
+    expect(buildItems(s.coord, s.now()), 'the requeue pass settles it').toEqual([]);
+    expect(row(s.coord, '2.1.332')).toMatchObject({ capture: 'fail', fails: 1 });
+    s.tick(captureRetryAfterMs(1));
+    await s.lane.sweep(['2.1.331', '2.1.332']);
+    expect(row(s.coord, '2.1.332'), 'back in the ladder, below the ceiling').toMatchObject({ capture: 'fail', fails: 2 });
+    expect(row(s.coord, '2.1.331')?.capture, 'requeued, its turn next').toBe('queued');
+    expect(buildItems(s.coord, s.now()), 'and nothing raised while it is').toEqual([]);
+    expect(s.notices).toHaveLength(0);
+  });
+
   it('a give-up an older runner judged raises no push and no item; one the current runner judged raises both', async () => {
     const ladder = async (answer: (job: BuildCaptureJob) => BuildCaptureAnswer) => {
       const t = trustOnly(answer);
