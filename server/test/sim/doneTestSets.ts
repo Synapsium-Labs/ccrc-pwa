@@ -6,7 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MutantSet } from './mutate.js';
 import {
-  doneTestVerdictCases, laneMoveOfCases, parseDoneTestCases, requestAnswerCases, targetVerdictCases, type DoneTestDeciders,
+  doneTestVerdictCases, laneMoveOfCases, parseDoneTestCases, readDoneTestCases, requestAnswerCases, targetVerdictCases,
+  type DoneTestDeciders, type DoneTestReaderModule,
 } from '../doneTestCases.js';
 import {
   dependencyMoveCases, followOnAdmitCases, followOnCandidatesCases, parentMoveCases, type FollowOnDeciders,
@@ -211,6 +212,9 @@ export const DEPENDENCY_MOVE_SET: MutantSet<FollowOnDeciders> = {
     { id: 'DT-DM-7', old: "  if (t.state === 'done') return UNBLOCK;\n  if (t.state === 'abandoned')", new: "  if (t.state === 'abandoned')" },
     { id: 'DT-DM-8', old: "/^request:./.test(v) ? 'request'", new: "v.startsWith('request') ? 'request'" },
     { id: 'DT-DM-9', old: "/^programme:./.test(v) ? 'programme'", new: "v.startsWith('programme') ? 'programme'" },
+    // Review 4306 A6: a bare prefix names no row, so the character after the colon is required.
+    { id: 'DT-DM-10', old: "/^request:./.test(v)", new: "/^request:/.test(v)" },
+    { id: 'DT-DM-11', old: "/^programme:./.test(v)", new: "/^programme:/.test(v)" },
   ],
 };
 
@@ -242,6 +246,16 @@ export const REQUEST_MEASURES_SET: MutantSet<MeasuresDeciders> = {
   ],
 };
 
+// Review 4306 A7: the request reader reads only an owner's work runs that carry the request's id.
+export const READ_DONE_TEST_KEY = 'server/src/coord/doneTestRead.ts#readDoneTest';
+export const READ_DONE_TEST_SET: MutantSet<DoneTestReaderModule> = {
+  modulePath: path.join(ROOT, 'server/src/coord/doneTestRead.ts'),
+  suite: readDoneTestCases,
+  mutants: [
+    { id: 'DT-RD-1', old: ".filter((r) => r.kind === 'work')", new: '' },
+  ],
+};
+
 export const DONE_TEST_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [PARSE_DONE_TEST_KEY]: PARSE_DONE_TEST_SET as MutantSet<never>,
   [TARGET_VERDICT_KEY]: TARGET_VERDICT_SET as MutantSet<never>,
@@ -253,4 +267,5 @@ export const DONE_TEST_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [REQUEST_MEASURES_KEY]: REQUEST_MEASURES_SET as MutantSet<never>,
   [REQUEST_ANSWER_KEY]: REQUEST_ANSWER_SET as MutantSet<never>,
   [LANE_MOVE_OF_KEY]: LANE_MOVE_OF_SET as MutantSet<never>,
+  [READ_DONE_TEST_KEY]: READ_DONE_TEST_SET as MutantSet<never>,
 };

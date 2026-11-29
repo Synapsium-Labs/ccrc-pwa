@@ -334,16 +334,18 @@ const reqT = (state: RequestState): DependencyTarget => ({ kind: 'request', stat
 const progT = (state: string, live: boolean, openRuns: number): DependencyTarget => ({ kind: 'programme', state, live, openRuns });
 const UNREADABLE: DependencyTarget = { kind: 'unreadable' };
 
-/** Independent oracle for Table 6, written from the rules in the plan. */
+/** Independent oracle for Table 6, written from the rules in the plan. A prefix names a row only with something after its colon
+ *  (a bare `request:` or `programme:` names none), as the store's target reader reads it. */
+const names = (dependsOn: string, prefix: string): boolean => dependsOn.startsWith(prefix) && dependsOn.length > prefix.length;
 function dependencyOracle(dependsOn: string, t: DependencyTarget): DependencyMove | null {
   if (t.kind === 'unreadable' || t.kind === 'absent') return null;
   if (t.kind === 'request') {
-    if (!dependsOn.startsWith('request:')) return null;
+    if (!names(dependsOn, 'request:')) return null;
     if (t.state === 'done') return UNBLOCK;
     if (t.state === 'failed' || t.state === 'dropped') return ENDED;
     return null;
   }
-  if (!dependsOn.startsWith('programme:')) return null;
+  if (!names(dependsOn, 'programme:')) return null;
   if (t.live || t.openRuns !== 0) return null;
   if (t.state === 'done') return UNBLOCK;
   if (t.state === 'abandoned') return ENDED;
@@ -374,6 +376,14 @@ export function dependencyMoveCases(m: Pick<FollowOnDeciders, 'dependencyMove'>)
         expect(dm(dependsOn, progT('done', false, 0)), dependsOn).toBeNull();
         expect(dm(dependsOn, progT('abandoned', false, 0)), dependsOn).toBeNull();
       }
+    },
+    'row 1b: a bare prefix (request: or programme: with nothing after the colon) names no row and moves nothing': () => {
+      for (const target of [reqT('done'), reqT('failed'), reqT('dropped'), progT('done', false, 0), progT('abandoned', false, 0)]) {
+        expect(dm('request:', target), JSON.stringify(target)).toBeNull();
+        expect(dm('programme:', target), JSON.stringify(target)).toBeNull();
+      }
+      expect(dm('request:x', reqT('done'))).toEqual(UNBLOCK);
+      expect(dm('programme:x', progT('done', false, 0))).toEqual(UNBLOCK);
     },
     'row 2: a done request unblocks': () => {
       expect(dm('request:4', reqT('done'))).toEqual(UNBLOCK);
@@ -423,13 +433,13 @@ export function dependencyMoveCases(m: Pick<FollowOnDeciders, 'dependencyMove'>)
       expect(dm('programme:other-slug', progT('done', false, 0))).toEqual(UNBLOCK);
       expect(dm('request:99', reqT('done'))).toEqual(UNBLOCK);
     },
-    'sweep: every target x dependsOn equals the oracle (175 combinations)': () => {
+    'sweep: every target x dependsOn equals the oracle (245 combinations)': () => {
       const targets: DependencyTarget[] = [UNREADABLE];
       for (const s of ALL_STATES) targets.push(reqT(s));
       for (const state of ['active', 'paused', 'done', 'abandoned', 'unknown', 'gone']) {
         for (const live of [false, true]) for (const openRuns of [0, 1]) targets.push(progT(state, live, openRuns));
       }
-      const deps = ['request:4', 'programme:p', 'request', '', 'other:4'];
+      const deps = ['request:4', 'programme:p', 'request', '', 'other:4', 'request:', 'programme:'];
       expect(targets.length).toBe(35);
       let n = 0;
       for (const target of targets) {
@@ -440,7 +450,7 @@ export function dependencyMoveCases(m: Pick<FollowOnDeciders, 'dependencyMove'>)
           n += 1;
         }
       }
-      expect(n).toBe(175);
+      expect(n).toBe(245);
     },
   };
 }

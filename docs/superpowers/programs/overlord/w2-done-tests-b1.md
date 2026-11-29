@@ -38,7 +38,7 @@ Measured at `2912d2bfe2` (2026-11-28).
   server moves to `needs-you` by reason, and reopened as `unmeasured`, `no-reopen-link`. Not the store read: stage 2.
 - **The oracles.** Each decider's expected answers were written from the plan's tables by a subagent that did not open the
   decider: `doneTestCases.ts#doneTestVerdictCases`, `requestFollowOnCases.ts` and `requestMeasuresCases.ts`, each with an
-  exhaustive sweep against an oracle function of its own (310 inputs for the verdict, 118,640 parent facts, 175 dependency
+  exhaustive sweep against an oracle function of its own (310 inputs for the verdict, 118,640 parent facts, 175 dependency (245 since fix round 1 added the two bare prefixes)
   inputs, 40 candidate inputs) and the plan's properties.
 - **The censuses.** The two new files join `time-ports.test.ts`'s list; `mail-routes.test.ts`'s kebab census admits the
   measures' words through `isRequestMeasuresKebab`, derived from the module's map.
@@ -127,18 +127,45 @@ Measured at `34a9b44e33` (2026-11-28), after request ids A (#3656) merged; stage
 | `lane-move-is-a-decider` | The lane moves on `close` and `close-unverified` | `laneMoveOf` (L1): `close` from `in-progress` or `done-unverified`, `close-unverified` from `in-progress` only, never on `hold` or `none` |
 | `server-mover-ids-declared-once` | `done-tests` and `follow-on` | One map in `doneTests.ts`, so the kebab census admits them in one place |
 | `follow-on-row-write-is-its-own-function` | The step inside the move writer | `applyMoveRowInTx` is the row write; the caller's apply and each follow-on move call it, so the walk does not nest. The writers map, the row-revisions and sequence-stamp censuses name it (packets to their holders) |
-| `apply-returns-the-callers-row` | — | `row` and `move` are the caller's move's; `followOns` lists what followed; the row's state after the step is read back |
+| `apply-returns-the-callers-row` | — | `row` and `move` are the row and move row as the caller's own move left them, before the follow-on walk; `followOns` lists what followed. A caller that needs the state after the step reads the row again (the store cases do, through `requestById`) |
 | `remeasure-shares-the-walk` | The lane re-measures (F11) | Through `remeasureFollowOnsInTx`, the same walk and savepoint, one transaction a pass |
-| `record-a-pins-run-the-writer-alone` | — | Record A's guard and parent-clock pins and the I12 clock pin pass a read double that moves nothing, since the step now moves those parents; the step's own moves are pinned in `request-follow-on-store` and one I12 case |
+| `record-a-pins-run-the-writer-alone` | — | Record A's guard and parent-clock pins and the I12 clock pin pass a read double that moves nothing, since the step now moves those parents; the step's own moves are pinned in `request-follow-on-store` and one I12 case. No `expect` line changed; the cases are listed one by one below the table |
 | `boot-pass-is-a-flag` | A boot pass once | A flag in `watch.ts#sweepDoneTests`: the first tick runs the re-measure only |
-| `lane-counts-unreadable-tests` | — | An unreadable test is counted in the pass's line, not logged once a minute per request |
+| `lane-counts-unreadable-tests` | — | A stored test that does not parse is counted `unreadable` in the pass's summary line; a request with no test at all (a parent that `start-parent` moved, or a route that set none) is not unreadable: the lane skips it and counts nothing, so the line is not written once a minute for it (review 4306 A1) |
+| `close-waits-for-open-children` | The plan and the record's note are silent | `close` and `close-unverified` join the record's refusal set `NO_OPEN_CHILD_MOVES` beside `close-unowned`, `drop` and `escalate` (`has-open-children`), so no caller closes a request on its own test while a child is open; the parent closes on Table 5's `close-parent` when its last counting child closes. The lane counts such a request as `waiting`, with no line of its own and no summary line (review 4306 F1, ruled, call 2207) |
+| `done-unverified-stays-in-w2` | Task B3: a `done-unverified` request whose second predicate is later measured closes `done` | No predicate can go from `unmeasurable` to measured in W2: a request's `operator-confirms` has no linked item before W3 (`no-linked-item`), and a done review has no recorded verdict (`verdict-not-recorded`). So the case pins the reachable reading, a `done-unverified` request that the next pass leaves there; `done-unverified` to `done` is pinned from a pending run instead (review 4306 A4) |
+| `cap-proved-by-a-fan` | "a planted cycle of parents stops at the cap and logs" | A cycle cannot be built through the store (a child cannot be a parent, and a dependency loop moves nothing), so the cap's case is a fan of 18 dependents, which stops at 16 and logs. The visited set's stop is a bare skip with no line; both stops are pinned at the decider (review 4306 A5) |
+| `store-file-is-the-callers-census-exemption` | This piece adds the census row for the follow-on caller | The move callers census exempts the store file, so a row for the step would never be read; the step's actor is pinned by the store cases' `actorKind: 'server'` assertions instead |
 | `measures-read-omits-request-rows` | `requestMeasures(rows, moves, now)` | The read passes moves only (stage 1's `measures-read-moves-only`) |
 | `journal-agreement-pinned-database-side` | "the act journal and the database agree" | The act journal is not on `main`; the throwing-read case pins the database side (the caller's move stands, the step rolled back) |
 | `lane-names-the-store-handle` | — | The lane's port types its handle as `CoordStore['db']`, not `node:sqlite`, so it holds no handle of its own |
 
+**`record-a-pins-run-the-writer-alone`, case by case.** No `expect` line was changed or removed in either suite. What
+changed is each case's setup move, which now runs through `WRITER_ALONE`, a read port with which the follow-on step moves
+nothing:
+- **Record A's store suite, "guard 8: route, re-relay and route-elsewhere refuse has-children on a request with ANY child, an
+  ended one too".** Before and now it asserts `has-children` for re-relay after the child ends, for route on a fresh parent,
+  and for route-elsewhere after a kid closes. Now the child's drop and the kid's close-unowned run alone: with the step, the
+  drop moved the parent to `needs-you`, and the re-relay refused `not-answered` first.
+- **"drop, close-unowned and escalate on a parent with an open child refuse has-open-children, and pass once it ended".**
+  Before and now: three `has-open-children` refusals, an unchanged snapshot, then the parent's drop reaches `dropped`. Now the
+  child's drop runs alone.
+- **F2, "a child dropped / closed unowned, when it is the last open one, stamps the parent's followUpAt an hour on" (two
+  cases).** Before and now: the clock is null while one child is open; then `followUpAt` an hour on, revision 0, state
+  `received`, one move, and one new line (the child's). Now both endings run alone.
+- **F2, "a parent in in-progress is stamped too; a parent in needs-you (unclocked) is not".** Before and now: `in-progress`
+  with the clock stamped, and `needs-you` with null. Now the two endings run alone: with the step, the first parent closed.
+- **F2, "a self-loop of a child ends nothing".** Before and now: the parent's clock null and revision 0. Now the child's route
+  and re-relay run alone: with the step, the route started the parent (pinned with the step in `request-follow-on-store`, A3).
+- **I12, "a parent whose last child was dropped / closed unowned holds through the parent's restamped clock" (two cases).**
+  Before and now: I12 holds with one child open and with the clock an hour on, and a nulled clock is a finding. Now the
+  endings run alone. One I12 case was added that runs the real step.
+
 **Known limits.** If SQLite has aborted the whole transaction, `ROLLBACK TO` itself throws and the caller's move is lost
 with it. The cap cannot be reached by a chain of parents (a child has no children), so its case uses a fan of 18. A step
 that rolls back still leaves the parent's `followUpAt` as the caller's move set it (F2).
+- **`one-merged-run-and-none-open-passes`.** A request with one linked run merged and a later run failed or closed unmerged,
+  none open, closes `done`: that is the plan's rule ("passed when one passes and none is open"; Table 4 row 5).
 
 **No migration, no route, no gate count line, no `shared/api.ts` change.**
 
@@ -148,6 +175,21 @@ that rolls back still leaves the parent's `followUpAt` as the caller's move set 
 |---|---|---|---|
 | `doneTests.ts#requestAnswer` | 12 | not registered | 1 |
 | `doneTests.ts#laneMoveOf` | 4 | not registered | 1 |
+
+Fix round 1 (review 4306), each new mutant measured before its cases and after:
+
+| Decider | Mutant | Before | After |
+|---|---|---|---|
+| `overlordRequests.ts#nextRequestState` (record A's set, by packet) | N37 `close` out of `NO_OPEN_CHILD_MOVES` | survived | killed (guard 7's new expects) |
+| `overlordRequests.ts#nextRequestState` | N38 `close-unverified` out of it | survived | killed |
+| `overlordRequests.ts#nextRequestState` | N14, N15, N16 re-pointed at the longer literal | invalid (old text gone) | killed |
+| `requestFollowOn.ts#dependencyMove` | DT-DM-10, DT-DM-11: a bare `request:` or `programme:` names a row | survived | killed (the bare-prefix case and sweep) |
+| `doneTestRead.ts#readDoneTest` (new key, floor 1) | DT-RD-1: the work-run filter removed | survived (review 4306 measured it on the three reader suites) | killed (the review-run cases) |
+
+By hand, each restored after: taking `close`, or `close-unverified`, out of the set reds guard 7 at the record, and `close`
+also reds the lane's parent case; dropping the lane's no-test skip reds the A1 case; deleting the verdict's hold row reds
+the A2 lane case; reading a child's route as its acknowledge in `parentFactsOf` reds the A3 store case; dropping the reader's
+work-run filter reds both A7 cases.
 
 Stage 1's six sets still kill every mutant. `requestAnswer`'s parameter is `read`, not `facts`, so its lines are not word
 for word PR A's `targetVerdict` lines (a mutant's old text must occur once).

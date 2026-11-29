@@ -256,6 +256,13 @@ export function nextRequestStateCases(m: M): Record<string, SuiteCase> {
     // Guard 7: an open child ends nothing and hands nothing off.
     'guard 7: close-unowned, drop and escalate with an open child are has-open-children': () => {
       expect(next('received', 'close-unowned', 'server', base({ openChildren: 1, fields: ['closeNote'] }))).toEqual(refused('has-open-children'));
+      // Done tests B (review 4306 F1): a request's own close, verified or not, waits for its open children too; the parent closes
+      // on `close-parent` once the last counting child has closed.
+      expect(next('in-progress', 'close', 'server', base({ openChildren: 1 }))).toEqual(refused('has-open-children'));
+      expect(next('in-progress', 'close-unverified', 'server', base({ openChildren: 2 }))).toEqual(refused('has-open-children'));
+      expect(next('done-unverified', 'close', 'server', base({ openChildren: 1 }))).toEqual(refused('has-open-children'));
+      expect(next('in-progress', 'close', 'server', base({ openChildren: 0 }))).toEqual(ok('done'));
+      expect(next('in-progress', 'close-unverified', 'server', base({ openChildren: 0 }))).toEqual(ok('done-unverified'));
       expect(next('received', 'drop', 'overlord', base({ openChildren: 1, fields: ['closeNote'], reason: 'dropped' }))).toEqual(refused('has-open-children'));
       expect(next('received', 'escalate', 'overlord', base({ openChildren: 3, reason: 'needs-start' }))).toEqual(refused('has-open-children'));
       expect(next('declined', 'escalate', 'overlord', base({ openChildren: 1, reason: 'needs-proposal' }))).toEqual(refused('has-open-children'));
@@ -269,7 +276,7 @@ export function nextRequestStateCases(m: M): Record<string, SuiteCase> {
       expect(next('received', 'close-unowned', 'overlord', base({ openChildren: 1 }))).toEqual(refused('wrong-actor'));
     },
     'guard 7 reads the open count only: the other moves answer whatever it holds': () => {
-      for (const move of MOVES.filter((x) => !['close-unowned', 'drop', 'escalate', 'open'].includes(x))) {
+      for (const move of MOVES.filter((x) => !['close-unowned', 'drop', 'escalate', 'close', 'close-unverified', 'open'].includes(x))) {
         const row = ROWS[move];
         const want = ok(row.to);
         expect(next(row.from[0]!, move, row.actor, neutral(move, { openChildren: 4 })), move).toEqual(want);

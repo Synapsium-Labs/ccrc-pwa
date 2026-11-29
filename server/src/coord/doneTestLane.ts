@@ -22,10 +22,12 @@ import { tx } from './tx.js';
  *  (built once in `index.ts`). */
 export interface DoneTestLanePort { readonly db: CoordStore['db']; readonly reads: DoneTestReadPort }
 
-/** What one pass did, in counts: requests closed, skipped on a stale revision, refused, unreadable tests, failed requests, and
- *  the server moves the re-measure made. */
+/** What one pass did, in counts: requests closed, skipped on a stale revision, waiting on an open child (the record's
+ *  `has-open-children`: a parent closes on Table 5's `close-parent` once its last child closes, review 4306 F1), refused,
+ *  unreadable tests, failed requests, and the server moves the re-measure made. A stale or waiting request writes no line of
+ *  its own and does not make the summary line, so one that waits is not logged once a minute. */
 export interface DoneTestPassReport {
-  closed: number; stale: number; refused: number; unreadable: number; failed: number; remeasured: number;
+  closed: number; stale: number; waiting: number; refused: number; unreadable: number; failed: number; remeasured: number;
 }
 
 const thrownClass = (err: unknown): string => {
@@ -51,7 +53,7 @@ function remeasure(port: DoneTestLanePort, now: number, report: DoneTestPassRepo
 
 /** The boot pass (§5.5): the re-measure once, before the first lane pass, for what moved while the server was down. */
 export function runDoneTestBootPass(port: DoneTestLanePort, now: number, log: (line: string) => void): DoneTestPassReport {
-  const report: DoneTestPassReport = { closed: 0, stale: 0, refused: 0, unreadable: 0, failed: 0, remeasured: 0 };
+  const report: DoneTestPassReport = { closed: 0, stale: 0, waiting: 0, refused: 0, unreadable: 0, failed: 0, remeasured: 0 };
   remeasure(port, now, report, log);
   if (report.remeasured > 0 || report.failed > 0) log(`ccrc-server: the done-test boot pass: remeasured=${report.remeasured} failed=${report.failed}`);
   return report;
@@ -60,7 +62,7 @@ export function runDoneTestBootPass(port: DoneTestLanePort, now: number, log: (l
 /** One pass: every `in-progress` and `done-unverified` request judged with ask `lane` and moved by its verdict, then the
  *  re-measure. One summary line when anything moved or failed. */
 export function runDoneTestPass(port: DoneTestLanePort, now: number, log: (line: string) => void): DoneTestPassReport {
-  const report: DoneTestPassReport = { closed: 0, stale: 0, refused: 0, unreadable: 0, failed: 0, remeasured: 0 };
+  const report: DoneTestPassReport = { closed: 0, stale: 0, waiting: 0, refused: 0, unreadable: 0, failed: 0, remeasured: 0 };
   let open;
   try { open = openRequests(port.db); } catch (err) {
     log(`ccrc-server: the done-test lane could not read the open requests: ${thrownClass(err)}`);
@@ -69,6 +71,9 @@ export function runDoneTestPass(port: DoneTestLanePort, now: number, log: (line:
   }
   for (const r of open) {
     if (r.state !== 'in-progress' && r.state !== 'done-unverified') continue;
+    // No done test at all (a parent `start-parent` moved, or a route that set none) is not an unreadable test: the request has
+    // nothing for the lane to measure, so it is skipped and not counted (review 4306 A1).
+    if (r.doneTest === null) continue;
     try {
       const { test, answers } = readDoneTest(port.reads, r);
       if (!test.ok) { report.unreadable += 1; continue; }   // counted in the pass's summary line, not one line a minute each
@@ -79,6 +84,7 @@ export function runDoneTestPass(port: DoneTestLanePort, now: number, log: (line:
           expectRevision: r.revision, reason: null, promiseAt: null, set: {} });
         if (!planned.ok) {
           if (planned.why === 'stale-revision') report.stale += 1;
+          else if (planned.why === 'has-open-children') report.waiting += 1;
           else { report.refused += 1; log(`ccrc-server: the done-test lane: request ${r.id} ${move} refused: ${planned.why}`); }
           return;
         }
@@ -92,7 +98,7 @@ export function runDoneTestPass(port: DoneTestLanePort, now: number, log: (line:
   }
   remeasure(port, now, report, log);
   if (report.closed + report.refused + report.unreadable + report.failed + report.remeasured > 0) {
-    log(`ccrc-server: the done-test lane: closed=${report.closed} stale=${report.stale} refused=${report.refused} `
+    log(`ccrc-server: the done-test lane: closed=${report.closed} stale=${report.stale} waiting=${report.waiting} refused=${report.refused} `
       + `unreadable=${report.unreadable} failed=${report.failed} remeasured=${report.remeasured}`);
   }
   return report;

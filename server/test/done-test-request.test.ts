@@ -9,7 +9,7 @@ import { CoordStore } from '../src/coord/store.js';
 import * as deciders from '../src/coord/doneTests.js';
 import { readDoneTest, type DoneTestReadPort } from '../src/coord/doneTestRead.js';
 import type { DoneTestAnswer } from '../src/coord/doneTestRead.js';
-import { doneTestVerdictCases, laneMoveOfCases, requestAnswerCases, word } from './doneTestCases.js';
+import { doneTestVerdictCases, laneMoveOfCases, readDoneTestCases, requestAnswerCases, word } from './doneTestCases.js';
 import { mkTmp } from './tmpHelpers.js';
 
 describe('doneTestVerdict: Table 4, first match and total', () => {
@@ -76,6 +76,18 @@ const BOTH = '[{"predicate":"run-closed"},{"predicate":"pr-merged"}]';
 const GOALS = '[{"predicate":"goals-modified"}]';
 
 describe('readDoneTest: a request\'s stored test over its owner\'s rows', () => {
+  it('(1) a review run carrying the request id is not a linked run: with no work run the request reads no linked run (A7)', () => {
+    const b = build();
+    b.request(1, 'a', BOTH);
+    const work = b.working('a', 1);                                       // the work run the review reads, carrying no request id
+    const review = b.coord.openRun({ program: 'a', title: 'a', project: 'project-a', wave: 1, waveOf: null, claimedBy: 'lane-a',
+      kind: 'review', reviews: work, requestId: 1 });
+    expect('id' in review, JSON.stringify(review)).toBe(true);
+    expect(b.coord.runsForRequest(1, 'a').map((r) => r.kind)).toEqual(['review']);   // the reader's read returns it
+    const got = readDoneTest(b.coord, { id: 1, owner: 'a', doneTest: BOTH });
+    expect(words(got.answers)).toEqual(['run-closed=pending:no-linked-run', 'pr-merged=pending:no-linked-run']);
+  });
+
   it('(1) the owner\'s work run carrying the request id, closed done with a merged closePr, passes run-closed and pr-merged', () => {
     const b = build();
     b.request(1, 'a', BOTH);
@@ -240,4 +252,8 @@ describe('readDoneTest: a request\'s stored test over its owner\'s rows', () => 
 
 describe('laneMoveOf: the lane\'s move on a verdict', () => {
   for (const [name, run] of Object.entries(laneMoveOfCases(deciders))) it(name, run);
+});
+
+describe('readDoneTest reads only the owner\'s work runs (review 4306 A7)', () => {
+  for (const [name, run] of Object.entries(readDoneTestCases({ readDoneTest }))) it(name, run);
 });

@@ -23,8 +23,8 @@ const AT = 1_800_000_000_000;
 const NOW = AT + 100;
 const HEAD = 'c'.repeat(40);
 const RUN_CLOSED = [{ predicate: 'run-closed' }];
-const ZERO: DoneTestPassReport = { closed: 0, stale: 0, refused: 0, unreadable: 0, failed: 0, remeasured: 0 };
-const SUMMARY_LINE = /^ccrc-server: the done-test lane: closed=\d+ stale=\d+ refused=\d+ unreadable=\d+ failed=\d+ remeasured=\d+$/;
+const ZERO: DoneTestPassReport = { closed: 0, stale: 0, waiting: 0, refused: 0, unreadable: 0, failed: 0, remeasured: 0 };
+const SUMMARY_LINE = /^ccrc-server: the done-test lane: closed=\d+ stale=\d+ waiting=\d+ refused=\d+ unreadable=\d+ failed=\d+ remeasured=\d+$/;
 
 beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
 afterEach(() => { vi.restoreAllMocks(); });
@@ -235,6 +235,39 @@ describe('the done-test lane: a request closes on its test', () => {
     expect(w.pass()).toEqual({ ...ZERO, unreadable: 1 });
     expect(w.state(id)).toBe('in-progress');
   });
+
+  it('(A1) an in-progress request with no done test at all is skipped and not counted, so no line is written for it', () => {
+    // A parent `start-parent` brought to in-progress carries no test: its routed child starts it (Table 5 row 4).
+    const w = build();
+    const parent = w.open();
+    w.inProgress(w.open(parent));
+    expect(w.state(parent)).toBe('in-progress');
+    expect(requestById(w.db, parent)).toMatchObject({ doneTest: null });
+    expect(w.pass()).toEqual(ZERO);
+    expect(w.pass()).toEqual(ZERO);
+    expect(w.logs).toEqual([]);
+    expect(w.state(parent)).toBe('in-progress');
+  });
+});
+
+describe('the done-test lane: a parent with an open child (review 4306 F1)', () => {
+  it('a parent routed with a test, then given a child, is not closed by its own merged run while the child is open, writes no line, '
+    + 'and closes on Table 5 once the child closes', () => {
+    const w = build();
+    const parent = w.mergedRequest();                                   // routed with a test, acknowledged, its own run merged
+    const child = w.inProgress(w.open(parent));                         // then given a child, still open
+    const before = w.moveCount();
+    expect(w.pass()).toEqual({ ...ZERO, waiting: 1 });
+    expect(w.pass()).toEqual({ ...ZERO, waiting: 1 });                  // held each pass, never refused or logged
+    expect(w.logs).toEqual([]);
+    expect(w.state(parent)).toBe('in-progress');
+    expect(w.moveCount()).toBe(before);
+    // The last counting child closes: the follow-on step closes the parent in that transaction (Table 5 row 3, `close-parent`).
+    w.mv(child, 'close', 'server', { set: { closeNote: 'a note' } });
+    expect(w.state(parent)).toBe('done');
+    expect(w.last(parent)).toMatchObject({ move: 'close-parent', actorKind: 'server', actor: 'follow-on' });
+    expect(w.pass()).toEqual(ZERO);
+  });
 });
 
 describe('the done-test lane: a failed read holds, a stale revision is skipped', () => {
@@ -252,6 +285,22 @@ describe('the done-test lane: a failed read holds, a stale revision is skipped',
     expect(w.moveCount()).toBe(before);
     expect(w.logs).toEqual([]);
     expect(w.pass(reads)).toEqual({ ...ZERO, closed: 1 });
+    expect(w.state(id)).toBe('done');
+  });
+
+  it('(3, A2) a passed predicate beside a read that throws holds the request (Table 4 row 2); the next pass, reading normally, closes it', () => {
+    const w = build();
+    const id = w.mergedRequest([{ predicate: 'run-closed' }, { predicate: 'goals-modified' }]);
+    const row = requestById(w.db, id);
+    if (row === 'absent' || row.owner === null) throw new Error('fixture: the request has no owner');
+    w.coord.addModification(row.owner,{ text: 't', ruling: null, itemId: null, pr: null, requestId: id }, AT);
+    const before = w.moveCount();
+    const throwing = portOf(w.coord, { modificationsForRequest: () => { throw sqliteError(); } });
+    expect(w.pass(throwing)).toEqual(ZERO);                               // run-closed passed, goals-modified unmeasured: hold
+    expect(w.state(id)).toBe('in-progress');
+    expect(w.moveCount()).toBe(before);
+    expect(w.logs).toEqual([]);
+    expect(w.pass()).toEqual({ ...ZERO, closed: 1 });
     expect(w.state(id)).toBe('done');
   });
 
@@ -376,7 +425,7 @@ describe('the done-test lane: the re-measure of open parents', () => {
     const merged = w.mergedRequest();
     const report = w.boot();
     expect(report.remeasured).toBeGreaterThanOrEqual(1);
-    expect(report).toMatchObject({ closed: 0, stale: 0, refused: 0, unreadable: 0, failed: 0 });
+    expect(report).toMatchObject({ closed: 0, stale: 0, waiting: 0, refused: 0, unreadable: 0, failed: 0 });
     expect(w.state(parent)).toBe('done');
     expect(w.state(merged)).toBe('in-progress');
     expect(w.logs).toHaveLength(1);
@@ -423,7 +472,7 @@ describe('the done-test lane: a second pass, and what a line says', () => {
     w.pass();
     expect(w.logs).toHaveLength(1);
     expect(w.logs[0]).toMatch(SUMMARY_LINE);
-    expect(w.logs[0]).toBe('ccrc-server: the done-test lane: closed=1 stale=0 refused=0 unreadable=1 failed=0 remeasured=0');
+    expect(w.logs[0]).toBe('ccrc-server: the done-test lane: closed=1 stale=0 waiting=0 refused=0 unreadable=1 failed=0 remeasured=0');
     for (const line of w.logs) {
       expect(line).not.toContain('PRIVATE');
       expect(line).not.toContain('operator');

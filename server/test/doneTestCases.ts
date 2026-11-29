@@ -303,7 +303,8 @@ const SWEEP_PREDICATES: readonly DonePredicate[] = ['run-closed', 'pr-merged', '
 const REFUSALS: readonly DoneTestRefusal[] =
   ['not-a-list', 'empty', 'too-many', 'unknown-predicate', 'duplicate', 'no-measured-predicate'];
 
-/** The independent oracle: Table 4's first match over answer words, written from the plan alone. */
+/** The independent oracle: Table 4's first match over answer words, written from the plan, plus this piece's one departure from
+ *  it (`answers-must-match-the-test`: an answer list whose length is not the test's holds). */
 function oracleVerdict(parse: DoneTestParse, words: readonly TargetAnswerWord[], ask: DoneTestAsk): DoneVerdict {
   if (!parse.ok) return 'none';
   if (words.length !== parse.test.length) return 'hold';
@@ -784,6 +785,32 @@ export function laneMoveOfCases(m: Pick<DoneTestDeciders, 'laneMoveOf'>): Record
           expect(got).toBe(v);
         }
       }
+    },
+  };
+}
+
+/** The request reader's module, for its own mutant set (review 4306 A7). */
+export type DoneTestReaderModule = typeof import('../src/coord/doneTestRead.js');
+
+/** `readDoneTest` over a port double: only an owner's WORK runs that carry the request's id are its linked runs (a review run
+ *  carries the id too, `store.ts#runsForRequest` reads every kind), so a review run is never read as a work target. Each run read
+ *  throws here, so a run that IS read answers `unmeasured`, and a run that is not read leaves the predicate with no linked run. */
+export function readDoneTestCases(m: Pick<DoneTestReaderModule, 'readDoneTest'>): Record<string, SuiteCase> {
+  const throwing = (): never => { throw new Error('a run read'); };
+  const port = (kinds: readonly ('work' | 'review')[]) => ({
+    run: throwing, runsReviewing: throwing, itemById: throwing, modificationsForRequest: () => [],
+    runsForRequest: () => kinds.map((kind, i) => ({ id: 10 + i, kind })),
+  }) as unknown as Parameters<DoneTestReaderModule['readDoneTest']>[0];
+  const TEST = JSON.stringify([{ predicate: 'run-closed' }]);
+  const answerOf = (kinds: readonly ('work' | 'review')[]): TargetAnswer =>
+    m.readDoneTest(port(kinds), { id: 1, owner: 'programme-a', doneTest: TEST }).answers[0]!.answer;
+  return {
+    'a review run that carries the request id is not a linked run: run-closed reads no linked run': () => {
+      expect(answerOf(['review'])).toEqual({ kind: 'pending', evidence: 'no-linked-run' });
+    },
+    'a work run beside it is the run read (its read throws, so the answer holds)': () => {
+      expect(answerOf(['review', 'work']).kind).toBe('unmeasured');
+      expect(answerOf(['work']).kind).toBe('unmeasured');
     },
   };
 }

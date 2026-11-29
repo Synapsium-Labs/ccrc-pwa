@@ -52,8 +52,10 @@ type RequestMoveVerdict =
 const refuse = (why: RequestMoveRefusal): RequestMoveVerdict => ({ ok: false, why });
 
 const HAND_BACK_MOVES: readonly RequestMove[] = REQUEST_MOVES.filter((m) => m.startsWith('hand-back-'));
-/** The moves that end or hand off a parent's request while a child is still open. */
-const NO_OPEN_CHILD_MOVES: readonly RequestMove[] = ['close-unowned', 'drop', 'escalate'];
+/** The moves that end or hand off a parent's request while a child is still open. `close` and `close-unverified` are among
+ *  them (done tests B, review 4306 F1): a parent closes on Table 5's `close-parent` once its last counting child has closed,
+ *  never on its own test while a child is open, whoever asks. */
+const NO_OPEN_CHILD_MOVES: readonly RequestMove[] = ['close-unowned', 'drop', 'escalate', 'close', 'close-unverified'];
 /** The relay moves, which change an owner: a request with any child keeps the owner its children were made under. */
 const CHILDLESS_ONLY_MOVES: readonly RequestMove[] = ['route', 're-relay', 'route-elsewhere'];
 

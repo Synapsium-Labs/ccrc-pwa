@@ -108,6 +108,21 @@ const programmeRun = (db: DatabaseSync, slug: string, state: string): void => {
 // ------------------------------------------------------------------------------------------------------- a parent follows
 
 describe('the follow-on step: a parent', () => {
+  it('a child\'s route starts its received parent in the same transaction (Table 5 row 4, start-parent), read through parentFactsOf (A3)', () => {
+    const db = openDb();
+    const p = open(db);
+    const c = open(db, { parentRequestId: p });
+    expect(stateOf(db, p)).toBe('received');
+    const routed = mv(db, c, 'route', { set: { owner: 'project-a' } });
+    expect(routed.followOns).toEqual([{ id: p, move: 'start-parent', seq: expect.any(Number) }]);
+    expect(stateOf(db, p)).toBe('in-progress');
+    expect(lastMove(db, p)).toMatchObject({ move: 'start-parent', actorKind: 'server', actor: 'follow-on', fromState: 'received',
+      toState: 'in-progress', actId: null });
+    // A second child's route finds the parent already started: nothing follows.
+    const c2 = open(db, { parentRequestId: p });
+    expect(mv(db, c2, 'route', { set: { owner: 'project-a' } }).followOns).toEqual([]);
+  });
+
   it('closing the last counting child closes its in-progress parent in the same transaction, with one request line each', () => {
     const db = openDb();
     const p = open(db); toInProgress(db, p);
