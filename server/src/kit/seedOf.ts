@@ -51,12 +51,20 @@ export function homePartsMeasured(home: CensusHome, parts: readonly CensusPart[]
 
 interface Seen { version: string; parts: KitPackageParts | 'unreadable' }
 
-export function seedOf(census: CensusLine): SeedPlan | { kind: 'refused'; refusal: SeedRefusal } {
+/** The homes the seed measures and the accounts whose home it could not, from one census: the ONE count of both, which the seed
+ *  and the doors' census-changed check share (Kit W1 A8). Unmeasured is never empty: a home with a part that did not read is not
+ *  a home that installs and enables nothing. */
+export function seedHomesOf(census: CensusLine): { read: readonly CensusHome[]; homesUnread: readonly string[] } {
   const homes: readonly CensusHome[] = [...census.homes].sort((a, b) => compare(a.account, b.account));
-  // Unmeasured is never empty: a home with a part that did not read is not a home that installs and enables nothing.
   const seedParts: readonly CensusPart[] = [...HOME_PLUGIN_PARTS, 'marketplaces'];
-  const read = homes.filter((h) => homePartsMeasured(h, seedParts));
-  const homesUnread = homes.filter((h) => !homePartsMeasured(h, seedParts)).map((h) => h.account).sort(compare);
+  return {
+    read: homes.filter((h) => homePartsMeasured(h, seedParts)),
+    homesUnread: homes.filter((h) => !homePartsMeasured(h, seedParts)).map((h) => h.account).sort(compare),
+  };
+}
+
+export function seedOf(census: CensusLine): SeedPlan | { kind: 'refused'; refusal: SeedRefusal } {
+  const { read, homesUnread } = seedHomesOf(census);
   if (read.length === 0) return { kind: 'refused', refusal: 'no-homes-read' };
 
   // The best sighting of each plugin key: the highest version, its parts from a home that holds that version (a home

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FLEET_ROLES, type FleetRole } from '../../shared/fleetRoles.js';
 import type { KitEntry, KitLayer, KitPackage, KitSource } from '../../shared/kit.js';
-import { decideKit, kitDigestOf, userSourceLoads, type KitInputs, type KitStoreView } from '../src/kit/decideKit.js';
+import { decideKit, kitDigestOf, layerRefusalOf, layerWidens, seededOf, userSourceLoads, type KitInputs, type KitStoreView } from '../src/kit/decideKit.js';
 
 const pkg = (name: string, version: string, over: Partial<KitPackage> = {}): KitPackage => ({
   name, version, source: 'market-a', kind: 'claude-code-plugin',
@@ -131,5 +131,48 @@ describe('userSourceLoads', () => {
     const p = { ...FLEET_ROLES.overlord.launchProfile,
       surface: { ...FLEET_ROLES.overlord.launchProfile.surface!, settingSources: ['user', 'project'] as never } };
     expect(userSourceLoads(p)).toBe(true);
+  });
+});
+
+describe('layerWidens (Kit W1 A8: a layer write that adds a package takes the step-up)', () => {
+  it('is true when the new list names a package the stored row does not, and false when it only narrows or keeps', () => {
+    const before = layer('role', 'worker', ['pkg-a@market-a', 'pkg-b@market-a']);
+    expect(layerWidens(before, layer('role', 'worker', ['pkg-a@market-a', 'pkg-b@market-a', 'pkg-c@market-a']))).toBe(true);
+    expect(layerWidens(before, layer('role', 'worker', ['pkg-c@market-a']))).toBe(true);   // swaps one for another: still names a new one
+    expect(layerWidens(before, layer('role', 'worker', ['pkg-a@market-a']))).toBe(false);
+    expect(layerWidens(before, layer('role', 'worker', ['pkg-b@market-a', 'pkg-a@market-a']))).toBe(false);
+    expect(layerWidens(before, layer('role', 'worker', []))).toBe(false);
+  });
+  it('treats no stored row as an empty list: every named package is new, and an empty list widens nothing', () => {
+    expect(layerWidens(null, layer('project', 'project-a', ['pkg-a@market-a']))).toBe(true);
+    expect(layerWidens(null, layer('project', 'project-a', []))).toBe(false);
+  });
+});
+
+describe('seededOf (Kit W1 A8: the one reading of "the store has been seeded")', () => {
+  it('is true once a seed was recorded or any package stands, false for an untouched store', () => {
+    expect(seededOf({ packages: new Map(), seededAt: null })).toBe(false);
+    expect(seededOf({ packages: new Map(), seededAt: 5 })).toBe(true);   // a seed of homes with no plugin leaves no package row
+    expect(seededOf({ packages: new Map([['pkg-a@market-a', pkg('pkg-a@market-a', '1.0.0')]]), seededAt: null })).toBe(true);
+  });
+});
+
+describe('layerRefusalOf (Kit W1 A8: what a layer write may name, decided before any write)', () => {
+  const hooked = pkg('pkg-h@market-a', '1.0.0', { parts: { skills: [], agents: [], mcpServers: [], hookEvents: ['Stop'] } });
+  const st = store([pkg('pkg-a@market-a', '1.0.0'), hooked]);
+  it('is null for names the store holds', () => {
+    expect(layerRefusalOf(layer('role', 'worker', ['pkg-a@market-a', 'pkg-h@market-a']), st)).toBeNull();
+    expect(layerRefusalOf(layer('role', 'worker', []), st)).toBeNull();
+  });
+  it('names the packages the store does not hold, the built-in ccrc among them (it is built in, never a layer entry)', () => {
+    expect(layerRefusalOf(layer('project', 'project-a', ['pkg-z@market-a', 'ccrc', 'pkg-a@market-a']), st))
+      .toEqual({ word: 'unknown-package', packages: ['ccrc', 'pkg-z@market-a'] });
+  });
+  it('refuses a package with a hook in the Overlord role layer alone (spec §10)', () => {
+    expect(layerRefusalOf(layer('role', 'overlord', ['pkg-a@market-a', 'pkg-h@market-a']), st))
+      .toEqual({ word: 'overlord-hook', packages: ['pkg-h@market-a'] });
+    expect(layerRefusalOf(layer('role', 'overlord', ['pkg-a@market-a']), st)).toBeNull();
+    expect(layerRefusalOf(layer('role', 'worker', ['pkg-h@market-a']), st)).toBeNull();
+    expect(layerRefusalOf(layer('project', 'overlord', ['pkg-h@market-a']), st)).toBeNull();
   });
 });

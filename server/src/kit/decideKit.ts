@@ -66,3 +66,30 @@ export function decideKit(i: KitInputs): KitDecision {
   const kit: Kit = { entries, digest: kitDigestOf(entries) };
   return { kind: 'kit', kit };
 }
+
+/** True iff `after` names a package `before` does not: a layer write that only keeps or narrows a list asks no step-up. No stored
+ *  row (`before` null) is an empty list, so every name in `after` is new (Kit W1 A8; spec §10: every write is the operator's). */
+export function layerWidens(before: KitLayer | null, after: KitLayer): boolean {
+  const had = new Set(before?.packages ?? []);
+  return after.packages.some((name) => !had.has(name));
+}
+
+/** True once the store was seeded: a recorded seed (a seed of homes with no plugin leaves no package row) or any package row.
+ *  The one reading the doors and the drift read share, so "seeded" never means two things. */
+export function seededOf(view: { packages: ReadonlyMap<string, KitPackage>; seededAt: number | null }): boolean {
+  return view.seededAt !== null || view.packages.size > 0;
+}
+
+/** Why a layer write may not name what it names, or null: a name the store does not hold (the built-in `ccrc` is no store package,
+ *  so it is unknown here too: every kit holds it already, K12), or, in the Overlord's role layer, a package with a hook (§10).
+ *  Decided before any write, so a refused layer is never stored (`decideKit` still refuses what a stored layer names that later
+ *  moved). Unknown outranks the hook: a name the store lacks has no parts to read. */
+export function layerRefusalOf(layer: KitLayer, store: KitStoreView): { word: 'unknown-package' | 'overlord-hook'; packages: readonly string[] } | null {
+  const unknown = [...new Set(layer.packages.filter((n) => !store.packages.has(n)))].sort(compare);
+  if (unknown.length > 0) return { word: 'unknown-package', packages: unknown };
+  if (layer.scope === 'role' && layer.key === 'overlord') {
+    const hooked = [...new Set(layer.packages.filter((n) => (store.packages.get(n)?.parts.hookEvents.length ?? 0) > 0))].sort(compare);
+    if (hooked.length > 0) return { word: 'overlord-hook', packages: hooked };
+  }
+  return null;
+}
