@@ -67,6 +67,10 @@ const ITEMS = [
   base(4, { title: 'Read the runbook before the update', how: [],
     why: 'The steps are in [the runbook for the test box update](https://runbooks.example.com/test-box/update) and nowhere else.',
     history: [{ at: NOW - 30 * MIN, act: 'raise', note: null }] }),
+  // Wave 200 (review 4219 F12): a map item whose migration cannot be read (no answer is routed for it, so the read is `{}`):
+  // the route draws its "could not be read" note in its list wrapper, as it draws the saved line.
+  base(5, { title: 'Approve the map for project-a', how: [], action: { verb: 'linear-map', migrationId: 9 },
+    history: [{ at: NOW - 30 * MIN, act: 'raise', note: null }] }),
 ];
 const WAITING = { items: ITEMS, cleared: [], goals: [] };
 const FIXTURE: AppFixture = {
@@ -94,7 +98,9 @@ afterAll(async () => {
   await server?.close();
 });
 
-async function open(skin: string, width: number, id: number) {
+/** `picture: false` takes none, for an item whose drawing is not one of the committed pictures (fix round 1, review 4292 A12:
+ *  item 5's would be named as the decide picture and write over it). */
+async function open(skin: string, width: number, id: number, picture = true) {
   const opened = await openApp(browser!, { skin, theme: 'light', width }, FIXTURE);
   const requested: string[] = [];
   opened.page.on('request', (r) => { requested.push(r.url()); });
@@ -103,7 +109,7 @@ async function open(skin: string, width: number, id: number) {
   await opened.page.evaluate(async () => { await document.fonts.ready; });
   await opened.page.waitForTimeout(250);
   const shots = process.env['CCRC_SHOTS'];
-  if (shots !== undefined && shots !== '') {
+  if (picture && shots !== undefined && shots !== '') {
     await opened.page.screenshot({ path: `${shots}/${skin}-${width}-${id === 1 ? 'do' : 'decide'}.png`, fullPage: width !== 390 });
   }
   return { ...opened, requested };
@@ -289,6 +295,27 @@ describe.each([REFINED, INSTRUMENT] as const)('fix round 1, in %s', (skin) => {
         });
         expect(Number.isNaN(edges.saved), JSON.stringify(edges)).toBe(false);
         expect(Math.abs(edges.saved - edges.card), JSON.stringify(edges)).toBeLessThanOrEqual(1);
+        expect(Math.abs(edges.strip - edges.card), JSON.stringify(edges)).toBeLessThanOrEqual(1);
+        expect(errors).toEqual([]);
+      } finally { await ctx.close(); }
+    });
+
+    // Wave 200 (review 4219 F12): the migration note sits in the same list wrapper as the saved line, under the same rule.
+    it(`F12 at ${width}: a migration that cannot be read: its note, the strip and the item share one left edge`, async () => {
+      const { ctx, page, errors } = await open(skin, width, 5, false);
+      try {
+        await page.waitForSelector('.wl-route > .wl .wl-note', { timeout: 20_000 });
+        const edges = await page.evaluate(() => {
+          const left = (s: string): number => document.querySelector(s)?.getBoundingClientRect().left ?? NaN;
+          const nav = document.querySelector('.wi-nav');
+          const navStart = nav === null ? NaN : nav.getBoundingClientRect().left + parseFloat(getComputedStyle(nav).paddingLeft);
+          return {
+            note: left('.wl-route > .wl .wl-note'), words: document.querySelector('.wl-route > .wl .wl-note')?.textContent ?? '',
+            strip: navStart, card: left('.wi-detail > .wi-card'),
+          };
+        });
+        expect(edges.words, JSON.stringify(edges)).toContain('could not be read');
+        expect(Math.abs(edges.note - edges.card), JSON.stringify(edges)).toBeLessThanOrEqual(1);
         expect(Math.abs(edges.strip - edges.card), JSON.stringify(edges)).toBeLessThanOrEqual(1);
         expect(errors).toEqual([]);
       } finally { await ctx.close(); }

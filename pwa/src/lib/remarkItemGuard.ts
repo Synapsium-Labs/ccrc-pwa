@@ -21,14 +21,16 @@
 //   - no footnote and no reference definition: `see[^1]` and `[draft]: docs/x.md` are words, never a footnote section or a
 //     line that vanishes (fix round 1 of wave 186, A4);
 //   - a backslash before punctuation and a character reference stay as written: `ccrc-[0-9]+\.log` keeps its backslash and
-//     `AT&amp;T` its reference (A2). The parser still reads an escaped mark as no mark; the walk puts the source back.
+//     `AT&amp;T` its reference (A2). The parser still reads an escaped mark as no mark; the walk puts the source back. In a
+//     table cell an escaped pipe is the pipe the cell holds, as the transcript draws it (wave 200, F8).
 // Those constructs are switched off in the parser itself (micromark's `disable`), the rest is one walk over the parsed
 // tree that puts the marks back as literal text from the source, so nothing is invented. Pure: no React, no DOM; it runs in
 // the parse worker too (`markdown-purity.test.ts`).
 
-/** The parser constructs the item profile switches off: a block is a fence, and a `#` or `>` line is a sentence. */
+/** The parser constructs the item profile switches off: a block is a fence, and a `#` or `>` line is a sentence. With no
+ *  footnote definition a footnote call cannot resolve, so the call constructs need no entry (wave 200, review 4219 F11). */
 export const ITEM_DISABLED_CONSTRUCTS: readonly string[] = [
-  'codeIndented', 'headingAtx', 'blockQuote', 'definition', 'gfmFootnoteDefinition', 'gfmFootnoteCall', 'gfmPotentialFootnoteCall',
+  'codeIndented', 'headingAtx', 'blockQuote', 'definition', 'gfmFootnoteDefinition',
 ];
 
 /** A node of the parsed tree as this walk reads it. */
@@ -55,12 +57,15 @@ const endOf = (n: MdNode | undefined): number | undefined => n?.position?.end?.o
 const text = (value: string): MdNode => ({ type: 'text', value });
 
 /** A text node whose source holds an escape or a character reference, back to its source: `\.` and `&amp;` read as written.
- *  Any other text keeps its parsed value (a soft line break's indent is the parser's). */
-function asWritten(node: MdNode, src: string): void {
+ *  Any other text keeps its parsed value (a soft line break's indent is the parser's). In a table cell an escaped pipe is how
+ *  the cell holds a pipe, not old prose, so it reads as the pipe the transcript draws (wave 200, review 4219 F8); the escapes
+ *  are read in pairs, so an escaped backslash stays as written. */
+function asWritten(node: MdNode, src: string, inCell: boolean): void {
   const s = startOf(node);
   const e = endOf(node);
   if (s === undefined || e === undefined) return;
-  const raw = src.slice(s, e);
+  const source = src.slice(s, e);
+  const raw = inCell ? source.replace(/\\([\\|])/g, (pair, c: string) => (c === '|' ? '|' : pair)) : source;
   if (raw !== node.value && (raw.includes('\\') || raw.includes('&'))) node.value = raw;
 }
 
@@ -99,9 +104,10 @@ function loneListLine(node: MdNode, src: string): MdNode | null {
 /** The walk: every parent's children, rewritten in place, with an explicit stack (a tree that reached here is not yet known
  *  to be shallow). An unwrapped run's children are walked as the parent's own, so a run inside a run is judged too. */
 export function guardItemTree(tree: MdNode, src: string): void {
-  const parents: MdNode[] = [tree];
+  // Each parent with whether it sits inside a table cell (for `asWritten`).
+  const parents: [MdNode, boolean][] = [[tree, false]];
   while (parents.length > 0) {
-    const parent = parents.pop()!;
+    const [parent, inCell] = parents.pop()!;
     const pending = [...(parent.children ?? [])].reverse();
     const out: MdNode[] = [];
     while (pending.length > 0) {
@@ -111,10 +117,10 @@ export function guardItemTree(tree: MdNode, src: string): void {
         for (let i = literal.length - 1; i >= 0; i -= 1) pending.push(literal[i]!);
         continue;
       }
-      if (node.type === 'text') asWritten(node, src);
+      if (node.type === 'text') asWritten(node, src, inCell);
       const kept = node.type === 'list' ? loneListLine(node, src) ?? node : node;
       out.push(kept);
-      if (kept.children !== undefined) parents.push(kept);
+      if (kept.children !== undefined) parents.push([kept, inCell || kept.type === 'tableCell']);
     }
     if (parent.children !== undefined) parent.children = out;
   }
