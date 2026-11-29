@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import { FLEET_ROLES, type FleetRole } from '../../shared/fleetRoles.js';
+import type { KitEntry, KitLayer, KitPackage, KitSource } from '../../shared/kit.js';
+import { decideKit, kitDigestOf, userSourceLoads, type KitInputs, type KitStoreView } from '../src/kit/decideKit.js';
+
+const pkg = (name: string, version: string, over: Partial<KitPackage> = {}): KitPackage => ({
+  name, version, source: 'market-a', kind: 'claude-code-plugin',
+  parts: { skills: [], agents: [], mcpServers: [], hookEvents: [] }, ...over,
+});
+const source = (name: string, trusted: boolean): KitSource => ({ name, kind: 'github', location: `org/${name}`, trusted });
+const store = (packages: KitPackage[], sources: KitSource[] = [source('market-a', true)]): KitStoreView => ({
+  packages: new Map(packages.map((p) => [p.name, p])), sources: new Map(sources.map((s) => [s.name, s])),
+});
+const layer = (scope: 'role' | 'project', key: string, packages: string[]): KitLayer => ({ scope, key, packages });
+const inputs = (over: Partial<KitInputs> & { role?: FleetRole } = {}): KitInputs => {
+  const role = over.role ?? 'worker';
+  return { role, profile: FLEET_ROLES[role].launchProfile, roleLayer: null, projectLayer: null, flowPackages: [],
+    store: store([]), ...over };
+};
+const CCRC: KitEntry = { name: 'ccrc', version: 'builtin', builtin: true };
+
+describe('decideKit', () => {
+  it('empty layers give a kit of the built-in ccrc package alone', () => {
+    const d = decideKit(inputs());
+    expect(d.kind).toBe('kit');
+    if (d.kind === 'kit') {
+      expect(d.kit.entries).toEqual([CCRC]);
+      expect(d.kit.digest).toBe(kitDigestOf([CCRC]));
+    }
+  });
+
+  it('unions role, project and flow names, deduplicated and sorted, with the store version on each entry', () => {
+    const d = decideKit(inputs({
+      roleLayer: layer('role', 'worker', ['pkg-b@market-a', 'pkg-a@market-a']),
+      projectLayer: layer('project', 'project-a', ['pkg-b@market-a', 'pkg-c@market-a']),
+      flowPackages: ['pkg-a@market-a'],
+      store: store([pkg('pkg-a@market-a', '1.0.0'), pkg('pkg-b@market-a', '2.0.0'), pkg('pkg-c@market-a', '3.0.0')]),
+    }));
+    expect(d).toEqual({ kind: 'kit', kit: expect.objectContaining({ entries: [
+      CCRC,
+      { name: 'pkg-a@market-a', version: '1.0.0', builtin: false },
+      { name: 'pkg-b@market-a', version: '2.0.0', builtin: false },
+      { name: 'pkg-c@market-a', version: '3.0.0', builtin: false },
+    ] }) });
+  });
+
+  it('a layer naming ccrc adds no second entry, and needs no store row', () => {
+    const d = decideKit(inputs({ roleLayer: layer('role', 'worker', ['ccrc']) }));
+    expect(d.kind === 'kit' && d.kit.entries).toEqual([CCRC]);
+  });
+
+  it('a name absent from the store is refused unknown-package, listing every one', () => {
+    const d = decideKit(inputs({
+      roleLayer: layer('role', 'worker', ['pkg-x@market-a', 'pkg-a@market-a']),
+      projectLayer: layer('project', 'project-a', ['pkg-y@market-a']),
+      store: store([pkg('pkg-a@market-a', '1.0.0')]),
+    }));
+    expect(d).toEqual({ kind: 'refused', refusal: 'unknown-package', packages: ['pkg-x@market-a', 'pkg-y@market-a'] });
+  });
+
+  it('a package whose source is untrusted is refused untrusted-source', () => {
+    const d = decideKit(inputs({
+      roleLayer: layer('role', 'worker', ['pkg-a@market-a']),
+      store: store([pkg('pkg-a@market-a', '1.0.0')], [source('market-a', false)]),
+    }));
+    expect(d).toEqual({ kind: 'refused', refusal: 'untrusted-source', packages: ['pkg-a@market-a'] });
+  });
+
+  it('a package whose source is absent from the store is refused untrusted-source', () => {
+    const d = decideKit(inputs({
+      roleLayer: layer('role', 'worker', ['pkg-a@market-a']),
+      store: store([pkg('pkg-a@market-a', '1.0.0')], []),
+    }));
+    expect(d).toEqual({ kind: 'refused', refusal: 'untrusted-source', packages: ['pkg-a@market-a'] });
+  });
+
+  it('unknown-package wins over untrusted-source', () => {
+    const d = decideKit(inputs({
+      roleLayer: layer('role', 'worker', ['pkg-a@market-a', 'pkg-x@market-a']),
+      store: store([pkg('pkg-a@market-a', '1.0.0')], [source('market-a', false)]),
+    }));
+    expect(d).toMatchObject({ kind: 'refused', refusal: 'unknown-package' });
+  });
+
+  it('the Overlord refuses a package with a hook, while a worker takes the same package', () => {
+    const hooked = pkg('pkg-h@market-a', '1.0.0', { parts: { skills: [], agents: [], mcpServers: [], hookEvents: ['PreToolUse'] } });
+    const base = { roleLayer: layer('role', 'x', ['pkg-h@market-a']), store: store([hooked]) };
+    expect(decideKit(inputs({ role: 'overlord', ...base })))
+      .toEqual({ kind: 'refused', refusal: 'overlord-hook', packages: ['pkg-h@market-a'] });
+    expect(decideKit(inputs({ role: 'worker', ...base })).kind).toBe('kit');
+  });
+
+  it('the Overlord takes a package with no hook', () => {
+    const d = decideKit(inputs({ role: 'overlord', roleLayer: layer('role', 'overlord', ['pkg-a@market-a']),
+      store: store([pkg('pkg-a@market-a', '1.0.0', { parts: { skills: ['s'], agents: [], mcpServers: [], hookEvents: [] } })]) }));
+    expect(d.kind).toBe('kit');
+  });
+
+  it('the project layer is opaque: its key does not change the result', () => {
+    const a = decideKit(inputs({ projectLayer: layer('project', 'project-a', []) }));
+    const b = decideKit(inputs({ projectLayer: layer('project', 'project-b', []) }));
+    expect(a).toEqual(b);
+  });
+});
+
+describe('kitDigestOf', () => {
+  const a: KitEntry = { name: 'pkg-a@market-a', version: '1.0.0', builtin: false };
+  const b: KitEntry = { name: 'pkg-b@market-a', version: '2.0.0', builtin: false };
+  it('is a sha256 hex, independent of the order of the entries', () => {
+    expect(kitDigestOf([a, b, CCRC])).toMatch(/^[0-9a-f]{64}$/);
+    expect(kitDigestOf([a, b, CCRC])).toBe(kitDigestOf([CCRC, b, a]));
+  });
+  it('changes when a version changes', () => {
+    expect(kitDigestOf([a, b])).not.toBe(kitDigestOf([{ ...a, version: '1.0.1' }, b]));
+  });
+  it('does not reorder the caller array', () => {
+    const arr = [b, a];
+    kitDigestOf(arr);
+    expect(arr).toEqual([b, a]);
+  });
+});
+
+describe('userSourceLoads', () => {
+  it('is false for the Overlord (its surface names no user source) and true for every other role', () => {
+    expect(userSourceLoads(FLEET_ROLES.overlord.launchProfile)).toBe(false);
+    for (const role of Object.keys(FLEET_ROLES) as FleetRole[]) {
+      if (role !== 'overlord') expect(userSourceLoads(FLEET_ROLES[role].launchProfile)).toBe(true);
+    }
+  });
+  it('is true for a surface whose sources name user', () => {
+    const p = { ...FLEET_ROLES.overlord.launchProfile,
+      surface: { ...FLEET_ROLES.overlord.launchProfile.surface!, settingSources: ['user', 'project'] as never } };
+    expect(userSourceLoads(p)).toBe(true);
+  });
+});
