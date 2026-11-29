@@ -23,7 +23,7 @@ import { navigate } from '../lib/router';
 import { DoorLines, useCardDoor, type SectionCtx } from '../screens/settings/overlordCards';
 import {
   DRIFT_STATE_LABEL, KIT_WORDS as W, addChoicesOf, driftSummary, hookWarningOf, kitReadWords, kitRefusalText, layerRowsOf,
-  layerSavedWords, partsLine, seedAppliedWords, seedCountsLine, seedLeftOutLines, seedRoleLayersHeldLine, sortDriftRows,
+  layerSavedWords, partsLine, seedAppliedWords, seedEmptyMajorityWords, seedCountsLine, seedLeftOutLines, seedRoleLayersHeldLine, sortDriftRows,
   sourceSavedWords, unmeasuredWords, type KitRead, type LayerRow, KIT_PART_NAMES,
 } from './kitWords';
 import './kit.css';
@@ -161,18 +161,20 @@ function SourceItem({ ctx, source, reread }: {
   return (
     <li className="kit-item" data-kit-source={source.name}>
       <div className="kit-item-head">
-        <span className="kit-name">{source.name}</span>
-        <span className="kit-note">{source.kind} · {source.location}</span>
+        <span className="kit-name">{source.name === '' ? W.unnamedSource : source.name}</span>
+        <span className="kit-note">{source.location === '' ? source.kind : `${source.kind} · ${source.location}`}</span>
         <span className="kit-note" data-kit-trust>{source.trusted ? W.trusted : W.notTrusted}</span>
       </div>
-      <div className="kit-actions">
-        <Button
-          variant="ghost" size="fit" disabled={off} aria-label={`${source.trusted ? W.stopTrusting : W.trust} ${source.name}`}
-          onClick={() => { void door.run(() => api.setKitSourceTrust(source.name, !source.trusted), sourceSavedWords, async (o) => { await reread(o === 'done'); }); }}
-        >
-          {source.trusted ? W.stopTrusting : W.trust}
-        </Button>
-      </div>
+      {source.name !== '' && (
+        <div className="kit-actions">
+          <Button
+            variant="ghost" size="fit" disabled={off} aria-label={`${source.trusted ? W.stopTrusting : W.trust} ${source.name}`}
+            onClick={() => { void door.run(() => api.setKitSourceTrust(source.name, !source.trusted), sourceSavedWords, async (o) => { await reread(o === 'done'); }); }}
+          >
+            {source.trusted ? W.stopTrusting : W.trust}
+          </Button>
+        </div>
+      )}
       {ctx.confirmFor(card)}
       <DoorLines said={door.said} refusal={door.refusal} card={card} />
     </li>
@@ -192,7 +194,7 @@ function SeedPart({ ctx, plan, expect, held, reread }: {
   return (
     <>
       <p className="kit-summary" data-kit-seed-counts>{seedCountsLine(plan)}</p>
-      {plan.majority.length === 0 ? <p className="kit-note">{W.seedNoMajority}</p> : (
+      {plan.majority.length === 0 ? <p className="kit-note">{seedEmptyMajorityWords(plan)}</p> : (
         <>
           <p className="kit-note">{W.seedMajority}</p>
           <Names names={plan.majority} data="majority" />

@@ -65,6 +65,8 @@ export const KIT_WORDS = {
   seeded: 'The store is seeded.',
   seedMajority: 'The role layers would carry',
   seedNoMajority: 'No package is enabled in more than half of the homes read, so the role layers would be empty.',
+  seedAllLeftOut: 'Every package that most homes enable is left out (below), so the role layers would be empty.',
+  unnamedSource: 'A source with no name',
   seedLeftOutTitle: 'Left out of every layer',
   refusedGeneric: 'The server refused that. Read again, then try once more.',
 } as const;
@@ -115,7 +117,7 @@ const DOOR_REFUSAL_WORDS: Readonly<Record<string, string>> = {
   'unknown-source': 'That source is no longer in the store. Read again.',
   'census-changed': 'The account homes changed since the preview was read. Read again, then apply the new preview.',
   'already-seeded': 'The store is already seeded. Read again.',
-  'role-layers-exist': 'Role layers are already stored, so the seed will not run over them. Clear them first.',
+  'role-layers-exist': 'Role layers are already stored, so the seed does not run over them. This console cannot remove a stored layer.',
   'no-homes-read': 'No account home could be read, so there is nothing to seed from.',
   'store-unavailable': 'This server has no coordination store for the kit.',
   'store-unreadable': 'The kit store could not be read.',
@@ -225,12 +227,20 @@ const LEFT_OUT_REASON: Readonly<Record<SeedPlan['leftOut'][number]['reason'], st
 
 /** One line per package the majority rule would have layered but whose source is untrusted. */
 export function seedLeftOutLines(leftOut: SeedPlan['leftOut']): string[] {
-  return leftOut.map((l) => `${l.name}: ${LEFT_OUT_REASON[l.reason] ?? 'it was left out'}.`);
+  return leftOut.map((l) => `${l.name}: ${hasNoMarketplace(l.name) ? 'the package names no marketplace' : (LEFT_OUT_REASON[l.reason] ?? 'it was left out')}.`);
+}
+
+/** A plugin key names its marketplace after its last `@`; one with none (or nothing after it) names none, and its source has no name. */
+const hasNoMarketplace = (key: string): boolean => key.slice(key.lastIndexOf('@') + 1) === '' || !key.includes('@');
+
+/** The sentence for a preview whose majority is empty: the rule found nothing, or found packages that were all left out. */
+export function seedEmptyMajorityWords(plan: SeedPlan): string {
+  return plan.leftOut.length === 0 ? KIT_WORDS.seedNoMajority : KIT_WORDS.seedAllLeftOut;
 }
 
 /** The line naming the roles whose stored layers make Apply refuse, or null when none stands. */
 export function seedRoleLayersHeldLine(held: readonly string[]): string | null {
-  return held.length === 0 ? null : `Layers are already stored for these roles: ${held.join(', ')}. Apply will refuse until they are cleared.`;
+  return held.length === 0 ? null : `The seed does not run over stored role layers, and these roles have one: ${held.join(', ')}. This console cannot remove a stored layer.`;
 }
 
 /** "3 homes read, 1 home not read". */

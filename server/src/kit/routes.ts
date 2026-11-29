@@ -31,7 +31,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { FleetSession } from '../../../shared/api.js';
 import { FLEET_ROLES, isFleetRole, type FleetRole } from '../../../shared/fleetRoles.js';
-import { KIT_LAYER_SCOPES, type CensusHome, type KitLayer, type KitLayerScope } from '../../../shared/kit.js';
+import { KIT_LAYER_SCOPES, type CensusHome, type KitDriftAnswer, type KitLayer, type KitLayerScope, type KitSeedAnswer, type KitStoreAnswer } from '../../../shared/kit.js';
 import { isWsProject } from '../../../shared/slug.js';
 import type { AccountGate } from '../accounts/gate.js';
 import { KIT_HOMES_CAP } from '../ccdargv.js';
@@ -105,11 +105,12 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const got = viewOf(reply);
     if (got === null) return reply;
     const { db, view } = got;
-    return {
+    // The events ride beside the console's typed fields (the console never reads them), so the typed part is checked as its own value.
+    const answer = {
       ok: true, seeded: seededOf(view), seededAt: view.seededAt,
       packages: [...view.packages.values()], sources: [...view.sources.values()], layers: view.layers,
-      events: kitEvents(db, KIT_EVENTS_SHOWN),
-    };
+    } satisfies KitStoreAnswer;
+    return { ...answer, events: kitEvents(db, KIT_EVENTS_SHOWN) };
   });
 
   app.get('/api/kit/drift', async (_req, reply) => {
@@ -132,18 +133,18 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
       }), seeded);
     });
     // The drift's own count of its homes (the parts a row reports on), not the seed's.
-    return { ok: true, rows, census: driftHomesOf(line), rolesAt: lane?.at ?? null };
+    return { ok: true, rows, census: driftHomesOf(line), rolesAt: lane?.at ?? null } satisfies KitDriftAnswer;
   });
 
   app.get('/api/kit/seed', async (_req, reply) => {
     const got = viewOf(reply);
     if (got === null) return reply;
-    if (seededOf(got.view)) return { ok: true, seeded: true };
+    if (seededOf(got.view)) return { ok: true, seeded: true } satisfies KitSeedAnswer;
     const line = await censusOf(reply);
     if (line === null) return reply;
     const plan = seedOf(line);
     if ('kind' in plan) return refuseRoute(reply, 'no-homes-read', { detail: 'no account home could be read, so there is nothing to seed from' });
-    return { ok: true, seeded: false, plan, expect: seedExpectationOf(plan), roleLayersHeld: roleLayersHeldOf(got.view.layers) };
+    return { ok: true, seeded: false, plan, expect: seedExpectationOf(plan), roleLayersHeld: roleLayersHeldOf(got.view.layers) } satisfies KitSeedAnswer;
   });
 
   app.post('/api/kit/seed', async (req, reply) => {

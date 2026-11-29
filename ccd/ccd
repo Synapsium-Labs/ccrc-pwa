@@ -45675,13 +45675,13 @@ _kit_plugins() {   # installed_plugins.json -> _KIT_ST and _KIT_V = [{key, versi
   _KIT_V=$(printf '%s\n' ${items[@]+"${items[@]}"} | jq -sc '.') || { _KIT_ST=unreadable; _KIT_V='[]'; }
 }
 
-_kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name, kind, location}], the location without userinfo, query or fragment
+_kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name, kind, location}], the location a URL without userinfo, query or fragment, an scp source without userinfo, or a bare owner/repo; any other (a local path) blank
   # Only a STRING location goes out, through `clean`; any other value (an object, a number) makes the part `malformed`. A raw `/`
   # inside a password is not stripped: neither git nor the WHATWG URL parser reads text after the first `/` as userinfo.
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
   _kit_json "$1" '[]' '
-    def clean: (if test("[[:space:]\\\\]") then "" elif test("^[/~.]|^([a-z0-9.-]*[+])?file:"; "i") then "" elif test("^[A-Za-z][A-Za-z0-9+.-]*://[^/]") then (index("://") as $i | .[0:$i + 3] + (.[$i + 3:] | sub("^[^/]*@"; "")))
-                elif test("^[^/:@]+@[^/:@]+:") then sub("^[^/]*@(?=[^/:@]+:)"; "") elif contains("@") then "" else . end) | sub("[?#].*$"; "");
+    def clean: (if test("[[:space:]\\\\]") then "" elif test("^[/~.]|^([a-z0-9.+-]*[+])?file:"; "i") then "" elif test("^[A-Za-z][A-Za-z0-9+.-]*://[^/]") then (index("://") as $i | .[0:$i + 3] + (.[$i + 3:] | sub("^[^/]*@"; "")))
+                elif test("^[^/:@]+@[^/:@]+:") then sub("^[^/]*@(?=[^/:@]+:)"; "") elif contains("@") then "" elif test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$") then . else "" end) | sub("[?#].*$"; "");
     if type == "object" then to_entries | sort_by(.key) | map(
       (.value | if type == "object" then . else error("shape") end) as $v
       | (if $v | has("source") then $v.source | if type == "object" then . elif type == "string" then {source: "other", url: .} else error("shape") end else {} end) as $s

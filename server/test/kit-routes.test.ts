@@ -216,7 +216,8 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
     r.fleet.sessions = [session('acct-b-project-a', 'acct-b', 'project-a')];
     r.roles.value = { at: 4_000, roles: new Map([['acct-b-project-a', 'worker' as FleetRole]]) };
     const row = (await json(r, 'GET', '/api/kit/drift')).body['rows'][0];
-    expect(String(row.why ?? '')).not.toMatch(/^kit-refused:/);
+    expect(row.why).toBeNull();
+    expect(row.state).not.toBe('unmeasured');
   });
 
   it('apply again refuses already-seeded (409), before the census is read, and writes nothing more', async () => {

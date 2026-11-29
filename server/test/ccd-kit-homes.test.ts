@@ -602,6 +602,20 @@ describe('ccd kit-homes: what never leaves ccd', () => {
     expect(m[1]).toEqual({ name: 'm2', kind: 'git', location: 'https://host.example/org-a/r.git' });
   });
 
+  it.each([
+    ['a several-plus compound scheme', 'git+ssh+file:///KITCANARY7/r.git'],
+    ['a relative path with a slash', 'mk/KITCANARY7/marketplace.json'],
+    ['a $HOME path', '$HOME/KITCANARY7'],
+    ['a drive path', 'C:/Users/KITCANARY7/mk'],
+  ] as const)('a location that is not a URL, an scp source or owner/repo fails closed: %s', (_label, url) => {
+    put('acct-a', 'plugins/known_marketplaces.json', { m1: { source: { source: 'git', url } }, m2: { source: { source: 'github', repo: 'org-a/repo-a' } } });
+    const { run, line } = census();
+    expect(run.stdout).not.toContain('KITCANARY7');
+    const m = homeOf(line, 'acct-a').marketplaces;
+    expect(m[0]!.location).toBe('');
+    expect(m[1]).toEqual({ name: 'm2', kind: 'github', location: 'org-a/repo-a' });
+  });
+
   it('an scp-form location loses any userinfo before its @, a bare token included', () => {
     put('acct-a', 'plugins/known_marketplaces.json', { m1: { source: { source: 'git', url: 'KITCANARY6@host.example:org/repo' } } });
     const { run, line } = census();

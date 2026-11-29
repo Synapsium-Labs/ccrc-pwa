@@ -7,7 +7,7 @@ import { KIT_DOOR_REFUSALS } from '../../shared/refusal';
 import { ApiError } from '../src/lib/apiError';
 import {
   DRIFT_STATE_LABEL, DRIFT_UNMEASURED_WORDS, KIT_WORDS as W, addChoicesOf, driftAnswerOf, driftSummary, hookWarningOf, kitAnswerOf,
-  KIT_PART_NAMES, kitReadWords, kitRefusalText, layerRowsOf, layerSavedWords, partsLine, readKitDrift, readKitSeed, readKitStore, seedAnswerOf, seedLeftOutLines, seedRoleLayersHeldLine, sortDriftRows, unmeasuredWords,
+  KIT_PART_NAMES, kitReadWords, kitRefusalText, layerRowsOf, layerSavedWords, partsLine, readKitDrift, readKitSeed, readKitStore, doorWordText, seedAnswerOf, seedEmptyMajorityWords, seedLeftOutLines, seedRoleLayersHeldLine, sortDriftRows, unmeasuredWords,
 } from '../src/kit/kitWords';
 
 const row = (over: Partial<DriftRow> = {}): DriftRow => ({
@@ -197,6 +197,19 @@ describe('the answers are read whole or not at all', () => {
     expect(seedRoleLayersHeldLine([])).toBeNull();
     const line = seedRoleLayersHeldLine(['worker', 'reviewer']);
     expect(line).toContain('worker, reviewer');
-    expect(line).toContain('Apply will refuse');
+    expect(line).toContain('does not run over stored role layers');
+    expect(line).toContain('cannot remove a stored layer');
+    expect(line).not.toMatch(/clear/i);
+    expect(doorWordText('role-layers-exist')).not.toMatch(/clear/i);
+    expect(doorWordText('role-layers-exist')).toContain('cannot remove a stored layer');
+  });
+  it('a package that names no marketplace says so, not that its source is untrusted', () => {
+    expect(seedLeftOutLines([{ name: 'pkg-q', reason: 'untrusted-source' }])).toEqual(['pkg-q: the package names no marketplace.']);
+    expect(seedLeftOutLines([{ name: 'pkg-q@', reason: 'untrusted-source' }])).toEqual(['pkg-q@: the package names no marketplace.']);
+  });
+  it('an empty majority reads by whether anything was left out', () => {
+    const p = { homesRead: 1, homesUnread: [], packages: [], sources: [], roleLayers: [], majority: [], leftOut: [] };
+    expect(seedEmptyMajorityWords(p)).toContain('No package is enabled in more than half');
+    expect(seedEmptyMajorityWords({ ...p, leftOut: [{ name: 'a@b', reason: 'untrusted-source' }] })).toContain('is left out');
   });
 });

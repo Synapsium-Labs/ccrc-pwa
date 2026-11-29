@@ -285,6 +285,18 @@ describe('Packages and sources', () => {
   });
 });
 
+describe('a source with no name or no location', () => {
+  it('has no Trust toggle without a name, and shows its kind alone without a location', async () => {
+    await open({ store: storeOf({ sources: [{ name: '', kind: 'other', location: '', trusted: false }, { name: 'market-b', kind: 'git', location: '', trusted: false }] }) });
+    const none = document.querySelector<HTMLElement>('[data-kit-source=""]')!;
+    expect(within(none).queryByRole('button')).toBeNull();
+    const b = document.querySelector<HTMLElement>('[data-kit-source="market-b"]')!;
+    expect(b.textContent).not.toContain('git ·');
+    expect(b.textContent).toContain('git');
+    expect(within(b).getByRole('button', { name: 'Trust market-b' })).toBeTruthy();
+  });
+});
+
 describe('Seed', () => {
   it('while unseeded shows the counts, the majority set and the packages left out with their reason in words', async () => {
     await open({ store: storeOf({ seeded: false }), seed: preview() });
@@ -295,6 +307,23 @@ describe('Seed', () => {
     const left = seed.querySelector('[data-kit-left-out]')!;
     expect(left.textContent).toContain('pkg-z@market-z');
     expect(left.textContent).not.toContain('untrusted-source');
+  });
+
+  it('an empty majority with packages left out does not say nothing reached a majority', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview([], plan({ majority: [] })) });
+    const seed = part('seed')!;
+    expect(seed.textContent).not.toContain('No package is enabled in more than half');
+    expect(seed.textContent).toContain('is left out');
+    cleanup();
+    await open({ store: storeOf({ seeded: false }), seed: preview([], plan({ majority: [], leftOut: [] })) });
+    expect(part('seed')!.textContent).toContain('No package is enabled in more than half');
+  });
+
+  it('a package with no marketplace is left out with that said, not "not trusted yet"', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview([], plan({ leftOut: [{ name: 'pkg-q', reason: 'untrusted-source' }] })) });
+    const left = part('seed')!.querySelector('[data-kit-left-out]')!;
+    expect(left.textContent).toContain('names no marketplace');
+    expect(left.textContent).not.toContain('not trusted yet');
   });
 
   it('is not drawn once seeded', async () => {

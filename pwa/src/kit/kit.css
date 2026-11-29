@@ -12,9 +12,7 @@
 .kit-place { display: grid; gap: var(--sp-3); min-width: 0; background: var(--bg-page); color: var(--ink-primary); }
 .kit-part { display: grid; gap: var(--sp-2); min-width: 0; }
 
-.kit-note,
-.kit-said { margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--bg-surface); color: var(--ink-secondary); }
-.kit-refusal { margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--bg-surface); color: var(--status-dead-text); }
+.kit-note { margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--bg-surface); color: var(--ink-secondary); }
 .kit-name { margin: 0; font-weight: var(--weight-medium); overflow-wrap: anywhere; background: var(--bg-surface); color: var(--ink-primary); }
 .kit-summary { margin: 0; overflow-wrap: anywhere; background: var(--bg-surface); color: var(--ink-primary); }
 
