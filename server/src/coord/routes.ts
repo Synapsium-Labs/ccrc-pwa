@@ -159,7 +159,9 @@ import { endRequestHandler } from './endRequest.js';
 import { registerCoordCallsRoute } from './coordCallsRoute.js';
 import { registerRequestRoutes } from './requestRoutes.js';
 import { registerProgrammeRemainingRoute } from './programmeRemainingRoute.js';
-import { callViewOf } from './coordCalls.js';
+import { actsInOf, callsFor } from './callsFor.js';
+import { answerActsForRun } from './overlordActsStore.js';
+import { actReadArm } from './overlordActViews.js';
 import { readOperatorSecretMeta } from './ledgersSecrets.js';
 import type { CoordinatorPresence } from '../../../shared/ledgers.js';
 import {
@@ -3769,6 +3771,9 @@ export function registerCoordRoutes(
   /** D-8071 (spec 2026-11-04 §11.5): `GET /api/runs/:id/record`, any run's lasting record. DUAL GATE like `GET /api/runs/:id`
    *  (a session cookie OR the box token). One read of stored rows: no spend, no agent link, so it answers with the link down.
    *  The run carries `lastMoveAt` and the verdict's fields as a frame row does, so a header can repeat its row. */
+  // The credential is measured ONCE, here (Overlord W2 act reads): its token answer gates the read as before, and the same
+  // answer, through `actReadArm`, decides whether the Overlord's answers ride the record; the handler reads that decision back.
+  const recordArms = new WeakMap<object, ReturnType<typeof actReadArm>>();
   app.get('/api/runs/:id/record', {
     config: { rateLimit: RUN_SPEND_RATE_LIMIT },
     errorHandler: (err, _req, reply) => {
@@ -3776,17 +3781,14 @@ export function registerCoordRoutes(
       return reply.send(err);
     },
     onRequest: async (req, reply) => {
-      if (deps.cfg.authEnabled) {
-        const session = sessionAuth(req);
-        if (session.reason !== 'session') {
-          const token = checkMailToken(deps.mailToken ?? null, req.headers[MAIL_TOKEN_HEADER], 'GET /api/runs/:id/record');
-          if (token !== 'ok') {
-            return refuseRoute(reply, 'unauthenticated', {
-              verdict: session.verdict,
-              detail: `GET /api/runs/:id/record takes a session cookie OR the box token (${MAIL_TOKEN_HEADER})`,
-            });
-          }
-        }
+      const session = deps.cfg.authEnabled ? sessionAuth(req) : null;
+      const token = checkMailToken(deps.mailToken ?? null, req.headers[MAIL_TOKEN_HEADER], 'GET /api/runs/:id/record');
+      recordArms.set(req, actReadArm({ token, authEnabled: deps.cfg.authEnabled, session: session?.reason === 'session' }));
+      if (session !== null && session.reason !== 'session' && token !== 'ok') {
+        return refuseRoute(reply, 'unauthenticated', {
+          verdict: session.verdict,
+          detail: `GET /api/runs/:id/record takes a session cookie OR the box token (${MAIL_TOKEN_HEADER})`,
+        });
       }
     },
   }, async (req, reply) => {
@@ -3804,7 +3806,10 @@ export function registerCoordRoutes(
       events: trail.events,
       reviewedBy: deps.coord.runsReviewing(id),
       olderEvents: trail.olderEvents,
-      calls: deps.coord.callsForRun(id).map(callViewOf),
+      // "Calls made for you" on the run (Overlord W2 act reads): the calls naming it, and the Overlord's answers in a field of
+      // their own (`callsFor.ts`), on the console's arm only: the box token's arm carries no act words (`actReadArm`).
+      ...callsFor({ view: 'run', runId: id }, deps.coord.callsForRun(id),
+        recordArms.get(req) === 'console' ? actsInOf(answerActsForRun(deps.coord.db, id)) : 'withheld', Date.now()),
     };
   });
 

@@ -78,7 +78,9 @@ const EXEMPT_BUT_AUTHENTICATED = new Set(
    // D-9048 (landing order wave 5j-a): the landing line's read, `ccrc-api landing show` cookieless, the console with a session.
    'GET /api/landing',
    // Programme lifecycle W2: a programme's history and a session's one programme, cookieless from the fleet host or with a session.
-   'GET /api/programmes/:slug/history', 'GET /api/sessions/:id/programme']);
+   'GET /api/programmes/:slug/history', 'GET /api/sessions/:id/programme',
+   // Overlord W2 act reads A: the act read, `ccrc-api acts list` cookieless from the fleet host, the console with a session.
+   'GET /api/acts']);
 
 /** DERIVED from `EXEMPT`'s own reason strings, and asserted equal to the
  *  hand-written set above (review round 1, I3+I4): a NINTH entry — `GET
@@ -108,8 +110,9 @@ function scanRoutes(file: string): ScannedRoute[] {
     .map((m) => ({ method: m[1]!.toUpperCase(), routePath: m[2]!, file }));
 }
 
-/** THIRTY-SEVEN files register routes since Kit (`server/src/kit/routes.ts`: six session-gated routes, registered from `server.ts`);
- *  THIRTY-SIX since the coordinator's request doors (`server/src/coord/requestRoutes.ts`, Overlord W2 coordinator doors:
+/** THIRTY-EIGHT files register routes since Kit (`server/src/kit/routes.ts`: six session-gated routes, registered from `server.ts`);
+ *  THIRTY-SEVEN since the act read and its Seen door (`server/src/coord/overlordActRoutes.ts`, Overlord W2 act reads A:
+ *  one box-token route IN EXEMPT and one session-gated route, registered from `server.ts`); THIRTY-SIX since the coordinator's request doors (`server/src/coord/requestRoutes.ts`, Overlord W2 coordinator doors:
  *  its four box-token routes, registered from `registerCoordRoutes`); THIRTY-FIVE since the label card doors (`server/src/coord/labelCardRoutes.ts`, Overlord W2 label queue:
  *  its two session-gated routes, registered from `server.ts`); THIRTY-FOUR since the box frames read (`server/src/testboxFramesRoutes.ts`, Desktop polish wave 187:
  *  its one box-token route, registered from `registerCoordRoutes`); THIRTY-THREE since the Overlord's board (`server/src/coord/overlordBoardRoutes.ts`, Overlord W1 PR B2: its one
@@ -166,6 +169,7 @@ const ROUTES: ScannedRoute[] = [
   ...scanRoutes('testboxFramesRoutes.ts'),
   ...scanRoutes('coord/labelCardRoutes.ts'),
   ...scanRoutes('coord/requestRoutes.ts'),
+  ...scanRoutes('coord/overlordActRoutes.ts'),
   ...scanRoutes('kit/routes.ts'),
 ];
 
@@ -887,13 +891,18 @@ describe('the scanner is looking at something', () => {
     // 353 with the coordinator's request doors (Overlord W2 coordinator doors), `POST /api/requests/:id/ack`, `/decline`, `/blocked`
     // and `/failed`, in `coord/requestRoutes.ts`, a routes file of its own: four box-token machine lanes IN EXEMPT. The HTTP half
     // 346 -> 350, the gated count stays 226 (350 - 124), the exempt-HTTP count 120 -> 124.
-    // 359 with Kit's six routes, session-gated and NOT EXEMPT; its writes also ask the account gate. The HTTP half
-    // 350 -> 356, the gated count 226 -> 232 (356 - 124), the exempt-HTTP count stays 124.
     expect(scanRoutes('coord/overlordBoardRoutes.ts').length).toBe(1);
     expect(scanRoutes('testboxFramesRoutes.ts').length).toBe(1);
+    // 355 with the act read and its Seen door (Overlord W2 act reads A), `GET /api/acts` (a box-token lane IN EXEMPT, the goals
+    // read's shape) and `POST /api/acts/:id/seen` (session-gated, NOT EXEMPT, behind the account gate, no box token), in
+    // `coord/overlordActRoutes.ts`, a routes file of its own: the HTTP half 350 -> 352, the gated count 226 -> 227, the
+    // exempt-HTTP count 124 -> 125.
+    // 361 with Kit's six routes, session-gated and NOT EXEMPT; its writes also ask the account gate. The HTTP half
+    // 352 -> 358, the gated count 227 -> 233 (358 - 125), the exempt-HTTP count stays 125.
     expect(scanRoutes('coord/labelCardRoutes.ts').length).toBe(2);
+    expect(scanRoutes('coord/overlordActRoutes.ts').length).toBe(2);
     expect(scanRoutes('kit/routes.ts').length).toBe(6);
-    expect(ROUTES.length).toBe(359);
+    expect(ROUTES.length).toBe(361);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -1090,7 +1099,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 359 scanned + the static wildcard when the bundle is built.
+    // 361 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -1191,6 +1200,8 @@ describe('EXEMPT is complete in both directions', () => {
     // The three run routes beside it are DELIBERATELY NOT here: opening, reading and closing a run need a session.
     expect([...EXEMPT.keys()].sort()).toEqual([
       'GET /*',
+      // Overlord W2 act reads A: the act read, a dual-credential read IN EXEMPT.
+      'GET /api/acts',
       'GET /api/approvals/:id',
       'GET /api/approvals/:id/ruling',
       'GET /api/approvals/key',
@@ -1340,7 +1351,7 @@ describe('EXEMPT is complete in both directions', () => {
     expect([...EXEMPT_BUT_AUTHENTICATED].sort()).toEqual([...EXEMPT_BUT_AUTHENTICATED_DERIVED].sort());
   });
 
-  it('the thirty-nine box-token lanes in EXEMPT are those coord routes, and one hundred and thirteen with notify, pools/epoch, updates/intent, the Linear proxy, the ledgers, the linking lanes, the call record, the remaining-work door, the request doors, the plan lanes, the start report, the loads report, the act-key claim, the report door, the card door, the note door, the timer doors, the probe door, the quiz record door, its confirmation, its tick report, the coordinator\'s Live, the Overlord\'s inbox doors, its history door, its cursor read, its board and the test box\'s frames read', () => {
+  it('the thirty-nine box-token lanes in EXEMPT are those coord routes, and one hundred and fourteen with notify, pools/epoch, updates/intent, the Linear proxy, the ledgers, the linking lanes, the call record, the remaining-work door, the request doors, the plan lanes, the start report, the loads report, the act-key claim, the report door, the card door, the note door, the timer doors, the probe door, the quiz record door, its confirmation, its tick report, the coordinator\'s Live, the Overlord\'s inbox doors, its history door, its cursor read, its board, its act read and the test box\'s frames read', () => {
     // ORDER-PINNED TITLE. `box-token-census.test.ts` reads the number words in the
     // line above IN SEQUENCE — lanes first, total second — so rewording the title
     // the other way round is a red suite until that expectation moves with it
@@ -1929,7 +1940,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 356 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 358 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -1993,7 +2004,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 356 HTTP routes, not the 124 exempt.
+          //    is not itself flag-aware — the assertion that covers all 358 HTTP routes, not the 125 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)

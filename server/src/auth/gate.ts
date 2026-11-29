@@ -5,7 +5,7 @@ import { SESSION_COOKIE, expireCookie, parseCookies } from './cookie.js';
 import type { SessionStore } from './sessions.js';
 
 /**
- * THE GATE. One `onRequest` hook stands in front of all 356 routes, the static
+ * THE GATE. One `onRequest` hook stands in front of all 358 routes, the static
  * wildcard, the SPA fallback and all three websocket upgrades.
  *
  * ONE HOOK, NOT A PER-ROUTE CHECK, and that is the whole design: a route added
@@ -72,17 +72,17 @@ import type { SessionStore } from './sessions.js';
  *     the moment the operator arms the flag. It publishes an `ok` and a build
  *     stamp and nothing about the fleet.
  *
- *  2. The one hundred and ten box-token machine lanes (the coordination routes, the Linear proxy's routes, #1444, and the programme
+ *  2. The one hundred and eleven box-token machine lanes (the coordination routes, the Linear proxy's routes, #1444, and the programme
  *     ledgers' coordinator lanes, the coordinator call record's one, the remaining-work door's one, the request doors', the plan verbs', the linking standard's read, suggestion and confirm, the hook's start report and its
  *     loads report, the door process's act-key claim, the hook's reports, the card door, the note door's lanes, the timer doors, the probe door's lanes, the replay quiz's record
  *     door, its unattended confirmation, the timer's tick report and the coordinator's Live on its baseline, the Overlord's inbox doors,
- *     its history door, its cursor read of the sequence and its board, the programme lifecycle's end proposal and its reads, and the test box's frames read) plus
+ *     its history door, its cursor read of the sequence and its board, the act read, the programme lifecycle's end proposal and its reads, and the test box's frames read) plus
  *     `/api/notify`, `/api/pools/epoch`
  *     and `/api/updates/intent/:nodeId` — the fleet host's ingress. These callers
  *     are `curl` inside a Claude Code session, ccd's `notify.sh`, `ccd-pool-sync.timer`
  *     (account-pool-membership wave 1, T7, D-3084), from update-management W4,
  *     `ccd-update-sync.timer`, the operator's own shell on the fleet box (`ccrc quiz-record`, through `ccrc-api`), and `ccd-quiz-weekly.timer`;
- *     none of them has a cookie jar and never will. All one hundred and thirteen CHECK the box token (`checkMailToken`), and the mail pair
+ *     none of them has a cookie jar and never will. All one hundred and fourteen CHECK the box token (`checkMailToken`), and the mail pair
  *     records every refusal — but "checks" is not "requires", and the difference is
  *     worth stating rather than rounding off, in BOTH directions rather than only
  *     one (D-1242: this paragraph used to say it in one, and was wrong in kind
@@ -511,6 +511,11 @@ export const EXEMPT: ReadonlyMap<string, string> = new Map([
     'items COOKIELESS from the fleet host through `ccrc-api goals show`. The route\'s own `onRequest` (coord/ledgersRoutes.ts) ' +
     'requires a live session OR a valid box token before anything is read, so nothing is published to the tailnet that was not ' +
     'before; it carries no ownership check, and an item it lists is cut to id, kind, title and neededBy'],
+  ['GET /api/acts',
+    "EXEMPT-BUT-AUTHENTICATED (D-149's pattern, Overlord W2 act reads A), the goals read's shape: the PWA's console reads a " +
+    "programme's acts with a session, and a coordinator checks a claimed act by its five fields COOKIELESS from the fleet host " +
+    "through `ccrc-api acts list`. The route's own check (coord/overlordActRoutes.ts) requires a live session OR a valid box " +
+    'token before anything is read, and the credential chooses the arm; it carries no ownership check, and the five fields carry no words'],
   ['GET /api/programmes/:slug/plan',
     "EXEMPT-BUT-AUTHENTICATED (D-149's pattern, D-8181), the goals read's shape: the PWA's console reads a programme's plan with a " +
     'session, and a coordinator reads it COOKIELESS from the fleet host through `ccrc-api plan show`. The route\'s own `onRequest` ' +
@@ -1188,8 +1193,8 @@ export function originVerdict(origin: unknown, expected: string): OriginVerdict 
  * clause. Checking reads would additionally refuse `<img>`/`<link>` style
  * same-site loads of the SPA shell for no gain.
  *
- * EXEMPT ROUTES ARE SKIPPED, and it costs nothing: the one hundred and ten box-token machine
- * lanes plus `/api/notify`, `/api/pools/epoch` and `/api/updates/intent/:nodeId` — one hundred and thirteen in all — are `curl` inside a Claude Code session (no `Origin`
+ * EXEMPT ROUTES ARE SKIPPED, and it costs nothing: the one hundred and eleven box-token machine
+ * lanes plus `/api/notify`, `/api/pools/epoch` and `/api/updates/intent/:nodeId` — one hundred and fourteen in all — are `curl` inside a Claude Code session (no `Origin`
  * at all, hence `'absent'`, hence permitted even if they were checked), and
  * their real guard is a header a cross-site page cannot add without triggering a
  * preflight it will fail. (ORDER-PINNED, like reason 2 above and for the same

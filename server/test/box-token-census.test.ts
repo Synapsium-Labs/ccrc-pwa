@@ -147,10 +147,14 @@ const OVERLORD_SEQUENCE_SRC = read('server/src/coord/overlordSequenceRoutes.ts')
 const OVERLORD_SEQUENCE_LANES = lanesIn(OVERLORD_SEQUENCE_SRC);
 const OVERLORD_BOARD_SRC = read('server/src/coord/overlordBoardRoutes.ts');
 const OVERLORD_BOARD_LANES = lanesIn(OVERLORD_BOARD_SRC);
-const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES];
+/** The Overlord's act read and its Seen door (Overlord W2, act reads A), a routes file of its own: the read is its one box-token
+ *  lane (a dual-credential read, IN EXEMPT) and the Seen door is the operator's, behind the account gate: `ACT_DOORS`. */
+const ACT_SRC = read('server/src/coord/overlordActRoutes.ts');
+const ACT_LANES = lanesIn(ACT_SRC);
+const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES];
 /** The box-token machine lanes gate.ts counts first (#1444, PL3): the coordination routes, the Linear proxy's and the programme
  *  ledgers', before `/api/notify`, `/api/pools/epoch` and the update projection read join them in the total. */
-const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES];
+const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES];
 
 /** The one session-only write that cannot be harvested, with the reason stated so
  *  it is a recorded exception rather than a retyped list. `SESSION_ONLY` lives in
@@ -302,10 +306,14 @@ const DECISION_MODEL_DOORS = ['/api/decision-model', '/api/decision-model/rows/:
  *  directions below. Neither consults the box token or sits in EXEMPT; both ask the account gate. */
 const LABEL_DOORS = ['/api/labels', '/api/labels/:id'];
 
+/** The act doors' one session-gated door (Overlord W2, act reads A): the operator's Seen on an act, compared with the file's
+ *  registrations less its one lane, the read, in both directions below. It consults no box token and sits in no EXEMPT row. */
+const ACT_DOORS = ['/api/acts/:id/seen'];
+
 /** Every session-only route the bullet must describe as carrying no box token. */
 const SESSION_ONLY_ALL = [...SESSION_ONLY_DOORS, KICKOFF, ARCHIVE, DIGEST_CORRECT, PROMPT, ...LEDGER_OPERATOR_DOORS, ...UPDATE_DOORS, ...TOKEN_DOORS,
   ...CONTINUITY_SESSION_DOORS, ...OVERLORD_OPERATOR_DOORS, ...NAME_LIST_DOORS, ...QUIZ_SESSION_DOORS,
-  ...DECISION_MODEL_DOORS, ...DELEGATION_BACKFILL_DOORS, ...MODELS_DOORS,...APPROVAL_CENSUS_DOORS, ...LABEL_DOORS];
+  ...DECISION_MODEL_DOORS, ...DELEGATION_BACKFILL_DOORS, ...MODELS_DOORS,...APPROVAL_CENSUS_DOORS, ...LABEL_DOORS, ...ACT_DOORS];
 
 /** Number words, index-addressed. Starts the SCAN at `two` for the same reason
  *  `coord-pause-route.test.ts`'s `CARD_RE` does: `one` and `zero` are ordinary
@@ -395,7 +403,9 @@ const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
   // The box frames recipe's read (Desktop polish wave 187): GET /api/testbox/frames, its check composed in coord/routes.ts: one hundred and nine in all.
   'one hundred and nine',
   // The coordinator's request doors (Overlord W2 coordinator doors): POST /api/requests/:id/ack, /decline, /blocked and /failed, box-token lanes in the request routes file: one hundred and thirteen in all.
-  'one hundred and ten', 'one hundred and eleven', 'one hundred and twelve', 'one hundred and thirteen'];
+  'one hundred and ten', 'one hundred and eleven', 'one hundred and twelve', 'one hundred and thirteen',
+  // The act read (Overlord W2, act reads A): GET /api/acts, a dual-credential box-token lane in the act routes file: one hundred and fourteen in all.
+  'one hundred and fourteen'];
 // D-2168: LONGEST FIRST, not numeric order. A JS alternation is leftmost-first,
 // so with `twenty` ahead of `twenty-one` the shorter branch wins and `\b` ends
 // the match at the hyphen — `twenty-one` scanned as `twenty`, and `twenty-two`
@@ -583,10 +593,13 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
       .toEqual(['POST /api/requests/:id/ack', 'POST /api/requests/:id/decline', 'POST /api/requests/:id/blocked', 'POST /api/requests/:id/failed']);
     expect(registrationsIn(REQUEST_SRC).map((r) => r.key), 'coord/requestRoutes.ts registers a route that is not a box-token lane')
       .toEqual(REQUEST_LANES);
+    // …and the act read's one (Overlord W2, act reads A): the Seen door beside it consults no token.
+    expect(ACT_LANES, 'coord/overlordActRoutes.ts lost its box-token lane, or gained a door with no census row')
+      .toEqual(['GET /api/acts']);
     // …and the frames read's one (Desktop polish wave 187), credited to its own route, not to the status read above it.
     expect(TESTBOX_FRAMES_LANES, 'the frames read lost its composed box-token check, or the check is credited to another route')
       .toEqual(['GET /api/testbox/frames']);
-    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + TESTBOX_FRAMES_LANES.length);
+    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length);
     expect(UNGATED_DOORS.length, 'the door list collapsed').toBeGreaterThan(3);
   });
 
@@ -722,6 +735,17 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
       .toEqual([...LABEL_DOORS].sort());
     expect(lanesIn(LABEL_SRC), 'a label card door consults the box token — both are the operator\'s').toEqual([]);
     for (const key of keys) expect(GATE_SRC, `${key} is EXEMPT — the operator's doors sit behind the auth gate`).not.toContain(`  ['${key}',`);
+  });
+
+  it('ACT_DOORS is exactly what the act routes file registers less its one lane, in both directions (act reads A)', () => {
+    const keys = registrationsIn(ACT_SRC).map((r) => r.key);
+    expect(keys.filter((k) => !ACT_LANES.includes(k)).map((k) => k.slice(k.indexOf(' ') + 1)).sort(),
+      'overlordActRoutes.ts and ACT_DOORS disagree — a door was registered, or a name listed, on one side only')
+      .toEqual([...ACT_DOORS].sort());
+    for (const key of keys.filter((k) => !ACT_LANES.includes(k))) {
+      expect(GATE_SRC, `${key} is EXEMPT — the operator's Seen door sits behind the auth gate`).not.toContain(`  ['${key}',`);
+    }
+    expect(keys.filter((k) => ACT_LANES.includes(k)), 'the act read is no longer the file\'s one lane').toEqual(['GET /api/acts']);
   });
 
   it('a route with NO box-token check is not counted as a lane', () => {

@@ -29,9 +29,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { ACT_CEILING_WINDOW_MS, OVERLORD_ACT_KINDS, type CeilingGroup, type OverlordActKind, type RungCellWord } from '../../../shared/overlord.js';
 import {
-  ACT_LANE_STATES, ACT_SUMMARY_MAX, ACT_WHY_MAX, isActTargetRefKind,
-  type ActAnswer, type ActMover, type ActTarget, type ActTargetRef,
+  ACT_LANE_STATES, ACT_SETTLED_STATES, ACT_SUMMARY_MAX, ACT_WHY_MAX, isActTargetRefKind,
+  type ActAnswer, type ActMover, type ActOutcome, type ActOutcomeSetWord, type ActTarget, type ActTargetRef,
 } from '../../../shared/overlordActs.js';
+import { ANSWER_ACT_KINDS, type ActRow } from './overlordActViews.js';
+import { requestIdsOwnedBy } from './overlordRequestStore.js';
 import type { CallerStrength } from '../../../shared/overlord-identity.js';
 import { isRecordedActor } from '../auth/attributionIdentity.js';
 import type { RecordedActor } from '../auth/callerIdentity.js';
@@ -414,4 +416,110 @@ function stampActLine(db: DatabaseSync, id: number, state: string, actor: string
   const s = stampSequenceInTx(db, { kind: 'act', id: String(id), state, actor, actorKind, at });
   if (!s.ok) throw new Error(`act line refused: ${s.error}: ${s.detail}`);
   return s.seq;
+}
+
+// --------------------------------------------------------------------------------------------- the outcome and Seen (act reads A)
+
+/** One outcome to write (plan `w2-act-reads.md` AR1 to AR3). `note` is stored with `overturned` only. `actor` and `opKey` are
+ *  the `act-overturn` record's, which PR B appends for `overturned`; they are carried now so the callers' shape is final. */
+export interface ActOutcomeWrite {
+  readonly id: number; readonly outcome: ActOutcome; readonly note: string | null;
+  readonly actor: { readonly kind: string; readonly subject: string }; readonly opKey: string; readonly at: number;
+}
+export type ActOutcomeSet = ActOutcomeSetWord | { readonly error: 'not-in-transaction' | 'unmeasured'; readonly detail: string };
+
+const SETTLED_MARKS = ACT_SETTLED_STATES.map(() => '?').join(', ');
+
+/** THE one writer of `outcome`, `outcomeAt`, `overturnedAt` and `overturnNote` (AR1, AR2), inside the caller's `tx()`: a
+ *  compare-and-set, so the first outcome stands and a second call answers `already`, and only on a settled row (`not-settled`
+ *  otherwise). Every outcome stamps `outcomeAt`; `overturnedAt` and `overturnNote` are written with `overturned` alone. The
+ *  journal argument is the act journal's port, or `'replay'` for the reconciliation's arm, which never appends. In PR A no
+ *  outcome is journalled: PR B adds the fold check and the `act-overturn` append for `overturned`, here. Never throws. */
+export function setActOutcomeInTx(db: DatabaseSync, journal: ActJournalPort | 'replay', w: ActOutcomeWrite): ActOutcomeSet {
+  void journal;
+  if (!inTx(db)) return { error: 'not-in-transaction', detail: "an outcome is written inside the caller's transaction" };
+  try {
+    const overturned = w.outcome === 'overturned';
+    const r = db.prepare(`UPDATE overlord_acts SET outcome = ?, outcomeAt = ?, overturnedAt = ?, overturnNote = ? WHERE id = ? AND outcome IS NULL AND state IN (${SETTLED_MARKS})`)
+      .run(w.outcome, w.at, overturned ? w.at : null, overturned ? w.note : null, w.id, ...ACT_SETTLED_STATES);
+    if (Number(r.changes) === 1) return 'set';
+    const row = db.prepare('SELECT outcome FROM overlord_acts WHERE id = ?').get(w.id) as { outcome: unknown } | undefined;
+    return row === undefined ? 'unknown' : row.outcome !== null ? 'already' : 'not-settled';
+  } catch (e) {
+    return { error: 'unmeasured', detail: errText(e) };
+  }
+}
+
+/** THE one writer of `seenAt` (AR8): any act, whatever its state; a second Seen answers `already` and keeps the first time. */
+export function markActSeen(db: DatabaseSync, id: number, at: number): ActRead<'seen' | 'already' | 'unknown'> {
+  return read(() => {
+    if (Number(db.prepare('UPDATE overlord_acts SET seenAt = ? WHERE id = ? AND seenAt IS NULL').run(at, id).changes) === 1) return 'seen';
+    return db.prepare('SELECT 1 AS x FROM overlord_acts WHERE id = ?').get(id) === undefined ? 'unknown' : 'already';
+  });
+}
+
+const ACT_ROW_COLS = 'id, at, kind, effect, class, effectiveClass, evidenceClass, requestId, targets, programme, widenedProgramme, '
+  + 'naturalKind, naturalId, naturalRevision, summary, why, reason, authority, reversibility, state, term, outcome, outcomeAt, '
+  + 'overturnedAt, overturnNote, seenAt, dependsSince, actorKind, actorSubject, identityStrength, chosen, checks';
+function checksOf(v: unknown): readonly unknown[] {
+  try { const raw: unknown = typeof v === 'string' ? JSON.parse(v) : []; return Array.isArray(raw) ? raw : []; } catch { return []; }
+}
+function actRowOf(r: Record<string, unknown>): ActRow {
+  return {
+    id: num(r.id) ?? 0, at: num(r.at) ?? 0, kind: str(r.kind) ?? '', effect: str(r.effect), class: str(r.class),
+    effectiveClass: str(r.effectiveClass), evidenceClass: str(r.evidenceClass), requestId: num(r.requestId),
+    targets: targetsOf(r.targets), programme: str(r.programme), widenedProgramme: str(r.widenedProgramme),
+    naturalKind: str(r.naturalKind) ?? '', naturalId: num(r.naturalId) ?? 0, naturalRevision: num(r.naturalRevision) ?? 0,
+    summary: str(r.summary) ?? '', why: str(r.why) ?? '', reason: str(r.reason), authority: str(r.authority) ?? '',
+    reversibility: str(r.reversibility) ?? '', state: str(r.state) ?? '', term: num(r.term) ?? 0, outcome: str(r.outcome),
+    outcomeAt: num(r.outcomeAt), overturnedAt: num(r.overturnedAt), overturnNote: str(r.overturnNote), seenAt: num(r.seenAt),
+    dependsSince: num(r.dependsSince), actorKind: str(r.actorKind) ?? '', actorSubject: str(r.actorSubject) ?? '',
+    identityStrength: str(r.identityStrength) ?? '', chosen: str(r.chosen), checks: checksOf(r.checks),
+  };
+}
+/** One act's whole row by its id, for the views (`overlordActViews.ts`): `absent` when no row has it. */
+export function actRowById(db: DatabaseSync, id: number): ActRead<ActRow | 'absent'> {
+  return read(() => { const r = db.prepare(`SELECT ${ACT_ROW_COLS} FROM overlord_acts WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
+    return r === undefined ? 'absent' : actRowOf(r); });
+}
+/** One target of the row names `kind` and one of `ids` (the targets text is a JSON array of `{ kind, id, revision }`). */
+const TARGET_NAMES = (kind: string): string => 'EXISTS (SELECT 1 FROM json_each(overlord_acts.targets) t WHERE '
+  + `json_extract(t.value, '$.kind') = '${kind}' AND json_extract(t.value, '$.id') IN (SELECT value FROM json_each(?)))`;
+
+/** A programme's acts (AR4), made at or after `since`, newest first, at most `limit`: an act belongs to it when its stored
+ *  programme or its widened programme is the slug, a `programme` target names it, or a `request` target names one of
+ *  `requestIds`, the requests it owns by the request store's own reader (`requestIdsOwnedBy`). This store never names the
+ *  request table. */
+export function actsForProgramme(db: DatabaseSync, slug: string, requestIds: readonly number[], since: number, limit: number): ActRead<readonly ActRow[]> {
+  return read(() => (db.prepare(`SELECT ${ACT_ROW_COLS} FROM overlord_acts WHERE at >= ? AND (programme = ? OR widenedProgramme = ? `
+    + `OR ${TARGET_NAMES('programme')} OR ${TARGET_NAMES('request')}) ORDER BY at DESC, id DESC LIMIT ?`)
+    .all(since, slug, slug, JSON.stringify([slug]), JSON.stringify(requestIds.map(String)), limit) as Record<string, unknown>[]).map(actRowOf));
+}
+
+const ANSWER_KINDS_JSON = JSON.stringify(ANSWER_ACT_KINDS);
+/** The Overlord's answers (`answer: true` kinds) made inside `[from, to)`, oldest first: what "Calls made for you" decides over
+ *  (`callsFor.ts`, AR9 to AR11). Empty in W2: no answer door ships before W3. */
+export function answerActsIn(db: DatabaseSync, from: number, to: number): ActRead<readonly ActRow[]> {
+  return read(() => (db.prepare(`SELECT ${ACT_ROW_COLS} FROM overlord_acts WHERE kind IN (SELECT value FROM json_each(?)) `
+    + 'AND at >= ? AND at < ? ORDER BY at, id').all(ANSWER_KINDS_JSON, from, to) as Record<string, unknown>[]).map(actRowOf));
+}
+/** The Overlord's answers whose targets name the run, oldest first: the run page's half of `callsFor`. */
+export function answerActsForRun(db: DatabaseSync, runId: number): ActRead<readonly ActRow[]> {
+  return read(() => (db.prepare(`SELECT ${ACT_ROW_COLS} FROM overlord_acts WHERE kind IN (SELECT value FROM json_each(?)) `
+    + `AND ${TARGET_NAMES('run')} ORDER BY at, id`).all(ANSWER_KINDS_JSON, JSON.stringify([String(runId)])) as Record<string, unknown>[]).map(actRowOf));
+}
+
+/** The act doors' store over the open database (`overlordActRoutes.ts` declares its port; `server.ts` composes this), so the
+ *  doors hold no handle: a programme's acts with its requests' acts (the request store's own reader, `requestIdsOwnedBy`; an
+ *  owner that cannot be read answers why), Seen, and one row. */
+export function actDoorsStoreOf(db: DatabaseSync) {
+  return {
+    programmeActs(slug: string, since: number, limit: number): ActRead<readonly ActRow[]> {
+      const owned = requestIdsOwnedBy(db, slug);
+      if (owned.kind === 'unmeasured') return { kind: 'unmeasured', why: `the requests' owners could not be read: ${owned.why}` };
+      return actsForProgramme(db, slug, owned.ids, since, limit);
+    },
+    seen: (id: number, at: number): ActRead<'seen' | 'already' | 'unknown'> => markActSeen(db, id, at),
+    row: (id: number): ActRead<ActRow | 'absent'> => actRowById(db, id),
+  };
 }
