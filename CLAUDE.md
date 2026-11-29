@@ -691,7 +691,9 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   `flag-off`, and the dismiss refuses it; a refused close's act that also ends the programme takes the step-up), `POST /api/calls/:id/seen` (D-8126: the operator's Seen on a big call a coordinator made in their name), `PUT /api/items/:id/secret` (plan PL6), and
   `GET /api/programmes/:slug/secrets` and `DELETE /api/programmes/:slug/secrets/:slot` (the PL6 follow-up), `GET /api/portfolio`
   and `POST /api/portfolio/rank` (Overlord W1: the operator's portfolio read and the rank door, which works while sign-in is dark
-  and records `flag-off` then), and `POST /api/answer-marks` (Overlord W1: the operator's answer marks on a Waiting on you row,
+  and records `flag-off` then; Overlord W2 overlaps B: the read also answers the standing programme pairs and their firing rate),
+  and `POST /api/programme-pairs/rule` (Overlord W2 overlaps B: the operator's ruling of a goal-conflict pair, which, as the
+  rank door, works while sign-in is dark and records `flag-off` then), and `POST /api/answer-marks` (Overlord W1: the operator's answer marks on a Waiting on you row,
   which work while sign-in is dark and record `flag-off` then), and `POST /api/programmes/:slug/goals/ratify` (Overlord W1
   portfolio B: the operator ratifies one goals version, behind the account gate, so it refuses while sign-in is dark), and the
   programme lifecycle's doors (W2, D-8987, D-8992, D-8993) `POST /api/programmes` (the start, behind the account gate),
@@ -723,7 +725,7 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   its retire), consult no box token either: each asks the account gate first, the two writes with a step-up, and runs on the
   coordination serialiser, so they are session-gated when armed and refuse `auth-off` dark. So do its two Settings doors (designation C),
   `POST /api/overlord/model` (a step-up for `fable`) and `POST /api/overlord/account-set` (a step-up for a widening). So do
-  designation B's `POST /api/overlord/rebind` (a step-up) and `POST /api/overlord/restart` (a recovery, with no step-up). `GET /api/overlord/ladder`, `GET /api/overlord/readiness` (the readiness word), `GET /api/overlord/invariants` (the invariant monitor's last pass, findings and counts),
+  designation B's `POST /api/overlord/rebind` (a step-up) and `POST /api/overlord/restart` (a recovery, with no step-up). `GET /api/overlord/ladder`, `GET /api/overlord/readiness` (the readiness word), `GET /api/overlord/invariants` (the invariant monitor's last pass, findings and counts), `GET /api/overlord/act-head` (the act journal's signed head, a read that writes nothing),
   `POST /api/overlord/rung`, `POST /api/overlord/pause` and `POST /api/overlord/latches/:cause/clear` consult no box token and are
   session-gated when armed. A rung lowering and Pause work dark, a raise takes the account gate's step-up, and a latch clear always
   takes the step-up. Confirm the restore (authority journal C), `GET /api/overlord/restore` (the guard's state) and

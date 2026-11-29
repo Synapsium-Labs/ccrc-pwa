@@ -19,6 +19,7 @@ import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, re
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
+import { itLinuxOnly } from './platformFixtures.js';
 
 removeTmpFixturesEachTest();
 
@@ -126,7 +127,7 @@ describe.skipIf(UID === 0)('the service token is written as the service user (TB
     run(b, 'TBA_TOKEN_PUT_SH', [setting, SVC, helper('TBA_TOKEN_WRITE_SH'), homesDir], { input: TOKEN, env });
   const DROP = `setpriv --reuid=${UID} --regid=${GID} --clear-groups --inh-caps=-all --reset-env -- sh -c `;
 
-  it('P4: a box in order gets the token, 0600, one name, its folder made; it says nothing and exits 0', () => {
+  itLinuxOnly('test-box')('P4: a box in order gets the token, 0600, one name, its folder made; it says nothing and exits 0', () => {
     const b = box();
     const h = homes(b);
     const r = put(b, h.homes);
@@ -137,7 +138,7 @@ describe.skipIf(UID === 0)('the service token is written as the service user (TB
     expect(readdirSync(h.ccrc)).toEqual(['testbox-service.token']);
   });
 
-  it('P4: a token already there is replaced whole, by a rename, and no temporary file is left', () => {
+  itLinuxOnly('test-box')('P4: a token already there is replaced whole, by a rename, and no temporary file is left', () => {
     const b = box();
     const h = homes(b);
     mkdirSync(h.ccrc);
@@ -149,14 +150,14 @@ describe.skipIf(UID === 0)('the service token is written as the service user (TB
     expect(readdirSync(h.ccrc)).toEqual(['testbox-service.token']);
   });
 
-  it('P4: an absolute path in the service user\'s home is written the same way', () => {
+  itLinuxOnly('test-box')('P4: an absolute path in the service user\'s home is written the same way', () => {
     const b = box();
     const h = homes(b);
     expect(put(b, h.homes, join(h.home, 'deep', 'er', 'tok')).rc).toBe(0);
     expect(readFileSync(join(h.home, 'deep', 'er', 'tok'), 'utf8')).toBe(TOKEN);
   });
 
-  it('P1: every write is the service user\'s own act through the one drop, and root changes no owner', () => {
+  itLinuxOnly('test-box')('P1: every write is the service user\'s own act through the one drop, and root changes no owner', () => {
     const b = box();
     const h = homes(b);
     expect(put(b, h.homes).rc).toBe(0);
@@ -270,7 +271,7 @@ describe.skipIf(UID === 0)('the service token is written as the service user (TB
 
   // A box this verb paired before it wrote as the service user has the token's folder as root's: root made it. Root hands that
   // folder, and only one that holds nothing but the token, to the user by changing the owner of the folder it stands in.
-  it('P4: a token folder of root\'s holding only the token is handed to the service user, in place, and the token is written', () => {
+  itLinuxOnly('test-box')('P4: a token folder of root\'s holding only the token is handed to the service user, in place, and the token is written', () => {
     const b = box();
     const h = homes(b);
     mkdirSync(h.ccrc);
@@ -282,7 +283,7 @@ describe.skipIf(UID === 0)('the service token is written as the service user (TB
     expect(readFileSync(h.tok, 'utf8')).toBe(TOKEN);
   });
 
-  it('P4: an empty token folder of root\'s (an unpaired box) is handed over too', () => {
+  itLinuxOnly('test-box')('P4: an empty token folder of root\'s (an unpaired box) is handed over too', () => {
     const b = box();
     const h = homes(b);
     mkdirSync(h.ccrc);
@@ -319,7 +320,7 @@ describe.skipIf(UID === 0)('the service token is written as the service user (TB
 
   // P3 for the writer: a link the user plants at the token's name after the checks is replaced by the token, in the one rename;
   // the folder it names gains nothing.
-  it('P3: a link planted at the token\'s name after the writer\'s checks is replaced by the token; nothing is put through it', () => {
+  itLinuxOnly('test-box')('P3: a link planted at the token\'s name after the writer\'s checks is replaced by the token; nothing is put through it', () => {
     const b = box();
     const h = homes(b);
     mkdirSync(h.ccrc);
@@ -364,7 +365,7 @@ describe.skipIf(UID === 0)('the access key file\'s edits (TBA_AK_ADD, TBA_AK_DRO
   const add = (b: Box) => run(b, 'TBA_AK_ADD', ['admin', NEW, 'AAAAnew']);
   const drop = (b: Box, m: string, k: string, o = '') => run(b, 'TBA_AK_DROP', ['admin', m, k, AWK(), o]);
 
-  it('P4: ADD appends the line once, keeps the other lines, the mode and the folder, and a repeat changes nothing', () => {
+  itLinuxOnly('test-box')('P4: ADD appends the line once, keeps the other lines, the mode and the folder, and a repeat changes nothing', () => {
     const b = box();
     const l = login(b);
     expect(add(b).rc).toBe(0);
@@ -385,7 +386,7 @@ describe.skipIf(UID === 0)('the access key file\'s edits (TBA_AK_ADD, TBA_AK_DRO
     expect(existsSync(ak)).toBe(false);
   });
 
-  it('P4: DROP takes out ccrc\'s lines and keeps the others and the mode; taking every line leaves an empty file', () => {
+  itLinuxOnly('test-box')('P4: DROP takes out ccrc\'s lines and keeps the others and the mode; taking every line leaves an empty file', () => {
     const b = box();
     const l = login(b);
     expect(drop(b, 'all', '').rc).toBe(0);
@@ -408,7 +409,7 @@ describe.skipIf(UID === 0)('the access key file\'s edits (TBA_AK_ADD, TBA_AK_DRO
   // A key file its owner may only read (sshd takes 0400 and 0444): the writer writes its own temporary file first and only then
   // gives it the old file's mode and times, so every edit still lands, and the file keeps its mode and its modification time.
   const PAST = 1_600_000_000;
-  it.each<[string, string[], (b: Box) => { rc: number; out: string }, string]>([
+  itLinuxOnly('test-box').each<[string, string[], (b: Box) => { rc: number; out: string }, string]>([
     ['ADD (key-rotate\'s append)', [OTHER, OURS], (b) => add(b), `${OTHER}\n${OURS}\n${NEW}\n`],
     ['DROP drop (a refused rotate\'s removal)', [OTHER, OURS, NEW], (b) => drop(b, 'drop', 'AAAAnew'), `${OTHER}\n${OURS}\n`],
     ['DROP keep (the removal after the switch)', [OTHER, OURS, NEW], (b) => drop(b, 'keep', 'AAAAnew', 'AAAAours'), `${OTHER}\n${NEW}\n`],
@@ -430,7 +431,7 @@ describe.skipIf(UID === 0)('the access key file\'s edits (TBA_AK_ADD, TBA_AK_DRO
     }
   });
 
-  it('P4, a named difference: an edit drops the file\'s trailing blank lines (sshd skips blank lines)', () => {
+  itLinuxOnly('test-box')('P4, a named difference: an edit drops the file\'s trailing blank lines (sshd skips blank lines)', () => {
     const b = box();
     const l = login(b);
     writeFileSync(l.ak, `${OTHER}\n${OURS}\n\n\n`);
@@ -438,7 +439,7 @@ describe.skipIf(UID === 0)('the access key file\'s edits (TBA_AK_ADD, TBA_AK_DRO
     expect(readFileSync(l.ak, 'utf8')).toBe(`${OTHER}\n`);
   });
 
-  it('P4, a named difference: an edit drops NUL bytes and ends the last line with a newline', () => {
+  itLinuxOnly('test-box')('P4, a named difference: an edit drops NUL bytes and ends the last line with a newline', () => {
     const b = box();
     const l = login(b);
     writeFileSync(l.ak, `${OTHER}\n${OURS}\nssh-ed25519 AA\0AAkept x`);
@@ -561,7 +562,7 @@ describe.skipIf(UID === 0)('the one writer refuses a file outside its base, and 
     expect(shimLog(b).filter((l) => l.startsWith('mktemp ') || l.startsWith('mkdir '))).toEqual([]);
   });
 
-  it('P4: a file below a real base is written (the same call shape the refusals use)', () => {
+  itLinuxOnly('test-box')('P4: a file below a real base is written (the same call shape the refusals use)', () => {
     const b = box();
     const base = join(b.dir, 'base');
     mkdirSync(base);
@@ -588,7 +589,7 @@ describe.skipIf(UID === 0)('the repair\'s copy over the installed tree runs only
   }
   const copy = (b: Box, t: { tools: string; stg: string }, env: NodeJS.ProcessEnv = { TB_ALL_ROOT: '1' }) => run(b, 'TBA_TREE_COPY_SH', [t.tools, t.stg, TAG], { env });
 
-  it('P4: a tree of root\'s is copied over, then given to root and stripped of group and other write', () => {
+  itLinuxOnly('test-box')('P4: a tree of root\'s is copied over, then given to root and stripped of group and other write', () => {
     const b = box();
     const t = tools(b);
     const r = copy(b, t);
@@ -658,7 +659,7 @@ describe.skipIf(UID === 0)('the repair\'s copy over the installed tree runs only
     expect(shimLog(b).filter((l) => l.startsWith('cp ') || l.startsWith('chown ') || l.startsWith('chmod '))).toEqual([]);
   });
 
-  it('P4: a link inside the tree is not an entry the check reads (its own mode is every bit), and the copy follows none', () => {
+  itLinuxOnly('test-box')('P4: a link inside the tree is not an entry the check reads (its own mode is every bit), and the copy follows none', () => {
     // no staging entry at the link's name: the copy leaves it as it is
     const b = box();
     const t = tools(b);

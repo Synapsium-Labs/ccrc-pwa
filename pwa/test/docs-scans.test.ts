@@ -229,6 +229,9 @@ interface ReaderHit { file: string; at: string; rule: string }
 const LIBRARY_HOMES: ReadonlyArray<readonly [(sub: string) => boolean, (file: string) => boolean]> = [
   [(sub) => sub === '/host', (file) => file === 'src/docs/reader/bridge.ts'],
   [(sub) => sub === '/render', (file) => file === 'src/lib/readerRenderJob.ts'],
+  // The print view's stylesheet (X2 P5.5): this one asset, exactly, in its one file; the print view mounts at `beforeprint` and cannot
+  // wait for the frame assets' lazy loader. Before the general rule, which would otherwise claim it for `reader/assets.ts`.
+  [(sub) => sub === '/assets/print.css?raw', (file) => file === 'src/docs/print/printSheet.ts'],
   [(sub) => /^\/assets\/.+\?raw$/.test(sub), (file) => file === 'src/docs/reader/assets.ts'],
   [(sub) => sub === '/frame', (file) => ['src/docs/reader/bridge.ts', 'src/docs/reader/assets.ts', 'src/docs/reader/labPolicy.ts', 'src/docs/reader/appearance.ts'].includes(file)],
 ];
@@ -444,8 +447,18 @@ describe('clause W8a: the reader library has its homes (M8.10 amended, M8.21)', 
       'src/docs/reader/bridge.ts @synapsium-labs/pinax-lib/frame',
       'src/lib/readerRenderJob.ts @synapsium-labs/pinax-lib/render',
       'src/docs/reader/assets.ts @synapsium-labs/pinax-lib/assets/frame/guard.js?raw',
+      'src/docs/print/printSheet.ts @synapsium-labs/pinax-lib/assets/print.css?raw',
     ]));
     expect(names(hits, 'library:')).toEqual([]);
+  });
+
+  it('M8.10 planted (X2 P5.5): the print sheet in any other file, and any other asset in the print sheet\'s home, are red', () => {
+    const dir = treeCopy();
+    plant(dir, 'src/docs/print/PrintView.tsx', "\nimport planted from '@synapsium-labs/pinax-lib/assets/print.css?raw';\nvoid planted;\n");
+    plant(dir, 'src/docs/print/printSheet.ts', "\nimport planted2 from '@synapsium-labs/pinax-lib/assets/frame/guard.js?raw';\nvoid planted2;\n");
+    expect(names(readerScan(dir).hits, 'library:').sort()).toEqual([
+      'src/docs/print/PrintView.tsx library:/assets', 'src/docs/print/printSheet.ts library:/assets',
+    ]);
   });
 
   it('M8.10: pwa/src/docs holds no port, frame or frame policy of its own', () => {

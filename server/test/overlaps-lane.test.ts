@@ -145,7 +145,7 @@ describe('overlaps from refused claims', () => {
   it('a collision between prog-a and prog-b runs opens overlap:prog-a:prog-b episode 1, and the next pass refreshes it', async () => {
     const f = fake();
     f.collisions = { ok: true, rows: [collision('prog-b', 'prog-a')] };
-    expect(await overlapsPass(deps(f))).toEqual({ opened: 1, refreshed: 0, closed: 0, unattributed: 0, unread: null, historyCut: false, signalCut: false });
+    expect(await overlapsPass(deps(f))).toEqual({ opened: 1, refreshed: 0, closed: 0, unattributed: 0, unread: null, historyCut: false, signalCut: false, asked: 0 });
     expect(f.standing).toHaveLength(1);
     expect(f.standing[0]).toMatchObject({ key: 'overlap:prog-a:prog-b', episode: 1, kind: 'overlap' });
     expect(f.standing[0]!.evidence).toMatchObject({ sources: ['claim-collision'], paths: [IO], claimIds: [7] });
@@ -300,7 +300,7 @@ describe('a source the pass could not read closes nothing', () => {
     warnSpy();
     f.standingRead = 'fail';
     f.collisions = { ok: true, rows: [collision('prog-b', 'prog-a')] };
-    expect(await overlapsPass(deps(f))).toEqual({ opened: 0, refreshed: 0, closed: 0, unattributed: 0, unread: 'pairs', historyCut: false, signalCut: false });
+    expect(await overlapsPass(deps(f))).toEqual({ opened: 0, refreshed: 0, closed: 0, unattributed: 0, unread: 'pairs', historyCut: false, signalCut: false, asked: 0 });
     expect(f.applied).toEqual([]);
   });
 });
@@ -388,5 +388,50 @@ describe('the watcher wiring', () => {
     if (!read.ok) throw new Error('unreachable');
     expect(read.rows.map((r) => [r.key, r.episode])).toEqual([['overlap:prog-a:prog-b', 1]]);
     expect(read.rows[0]!.evidence).toMatchObject({ sources: ['claim-collision'], paths: [IO] });
+  });
+
+  it('sweepOverlaps hands the pass its decisions ask: a goal conflict opened by the sweep is asked once (review 4287 F4)', async () => {
+    const home = mkTmp('ccrc-overlaps-wire-ask-');
+    seedRoster(home);
+    mkdirSync(path.join(home, '.cc-sessions'), { recursive: true });
+    const cfg = loadConfig({ CCRC_HOME: home, CCRC_PROJECTS_ROOT: mkTmp('ccrc-projects-') } as never);
+    const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
+    for (const slug of ['prog-a', 'prog-b']) {
+      coord.db.prepare("INSERT INTO programs (slug, title, createdAt, state, inShort, inShortAt) VALUES (?, ?, 1, 'active', ?, 1)")
+        .run(slug, slug, `In short for ${slug}.`);
+    }
+    const run = (program: string): number => Number(coord.db.prepare(
+      "INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt) VALUES (?, 1, 1, 'project-a', 'working', 'op-a', 1)",
+    ).run(program).lastInsertRowid);
+    const runs = { 'prog-a': run('prog-a'), 'prog-b': run('prog-b') };
+    // The fake decisions ask: the row reads shadow, and each call into the one caller is counted at its first step and
+    // then fails (no host), which the pass warns once and moves no row.
+    let calls = 0;
+    const ask = {
+      arming: () => ({ mode: 'shadow' }),
+      store: { inTransaction: () => { calls += 1; return false; } },
+      host: () => { throw new Error('no host in this test'); },
+      stateHash: () => 'f'.repeat(64),
+    };
+    const wdeps = { ...testDeps(home, async () => ({ ran: true, code: 1, stdout: '', stderr: '' })), cfg, coord, decisions: { ask } };
+    // A, B, A, B, A on one path, each claim released before the next, within the hour before the watcher's own clock: one
+    // goal-conflict sighting of prog-a and prog-b.
+    const at = wdeps.time.clock.wall() - 60 * 60_000;
+    (['prog-a', 'prog-b', 'prog-a', 'prog-b', 'prog-a'] as const).forEach((program, i) => {
+      const sessionId = program === 'prog-a' ? 'lane-a-project-a' : 'lane-b-project-a';
+      const took = coord.claimAttempt({ project: 'project-a', paths: [IO], sessionId, uuid: `u-${i}`, runId: runs[program],
+        intent: 'working', now: at + i * 60_000 });
+      if (!took.ok) throw new Error(`seed claim ${i}: ${took.why}`);
+      coord.claimRelease(took.claims[0]!.id, sessionId, at + i * 60_000 + 30_000);
+    });
+    const w = quietAtTestEnd(new FleetWatcher(wdeps as never, new Bus(), 10_000));
+    const warn = warnSpy();   // the radar has not run, and the ask fails: both warn, neither is the case's subject
+    await w.sweepOverlaps([]);
+    const read = coord.standingPairs();
+    if (!read.ok) throw new Error('unreachable');
+    expect(read.rows.map((r) => [r.key, r.episode])).toEqual([['goal-conflict:prog-a:prog-b', 1]]);
+    expect(calls).toBe(1);
+    expect(warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('goals.conflict'))).toEqual([
+      'ccrc-server: overlaps: goals.conflict: 1 of 1 ask(s) not answered (rejected 1); no pair moved']);
   });
 });

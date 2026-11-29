@@ -59,6 +59,7 @@ interface Rig {
   readonly frame: {
     update: ReturnType<typeof vi.fn>; setPrefs: ReturnType<typeof vi.fn>; setAppearance: ReturnType<typeof vi.fn>;
     destroy: ReturnType<typeof vi.fn>; command: ReturnType<typeof vi.fn>; closeOverlay: ReturnType<typeof vi.fn>; goto: ReturnType<typeof vi.fn>;
+    printFigures: ReturnType<typeof vi.fn>;
   };
   readonly mount: ReturnType<typeof vi.fn>;
   readonly mermaid: ReturnType<typeof vi.fn>;
@@ -90,13 +91,15 @@ function rig(o: {
   onMount?: () => void;
   /** The place callback a mount is given (default: none, as the reader lab's mounts). */
   onPlace?: ReaderMountInput['onPlace'];
+  /** The print-figure callback a mount is given (default: none; X2 P5.5). */
+  onPrintFigure?: ReaderMountInput['onPrintFigure'];
 } = {}): Rig {
   const order: string[] = [];
   const newFrame = (): Rig['frame'] => {
     const n = frames.length;
     const f = {
       update: vi.fn(), setPrefs: vi.fn(), setAppearance: vi.fn(), destroy: vi.fn(() => { order.push(`destroy ${n}`); }), command: vi.fn(),
-      closeOverlay: vi.fn(), goto: vi.fn(),
+      closeOverlay: vi.fn(), goto: vi.fn(), printFigures: vi.fn(),
     };
     frames.push(f);
     return f;
@@ -132,6 +135,7 @@ function rig(o: {
     ...(o.openVersion === undefined ? {} : { openVersion: o.openVersion }),
     ...(o.appearanceRoot === undefined ? {} : { appearanceRoot: o.appearanceRoot }),
     ...(o.onPlace === undefined ? {} : { onPlace: o.onPlace }),
+    ...(o.onPrintFigure === undefined ? {} : { onPrintFigure: o.onPrintFigure }),
   };
   const store = o.store === undefined ? fakeStore() : o.store;
   const run = () => mountReader(o.el ?? document.createElement('div'), input, {
@@ -1059,6 +1063,68 @@ describe('openAt', () => {
     const r = rig({ assets: () => Promise.reject(new Error('chunk failed')) });
     const m = await r.run();
     expect('openAt' in m).toBe(false);
+  });
+});
+
+// Print stage 2 (X2 P5.5): the library's `onPrintFigure`, and the mount's `printFigures`, which asks the live frame for a run.
+describe('print figures (X2 P5.5)', () => {
+  const scanOf = (fences: number) => ({ mermaid: { fences, largestBytes: 40, totalBytes: 40 * fences, largestChars: 40, totalChars: 40 * fences } });
+
+  it('onPrintFigure reaches the library\'s adapters only when the input has it, never for the reader lab, and hands on i, n and png', async () => {
+    const without = rig();
+    await without.run();
+    expect(Object.keys(without.options().adapters)).not.toContain('onPrintFigure');
+    const lab = rig({ profile: 'lab-draw', onPrintFigure: vi.fn() });
+    await lab.run();
+    expect(Object.keys(lab.options().adapters)).not.toContain('onPrintFigure');
+    const onPrintFigure = vi.fn();
+    const withIt = rig({ onPrintFigure });
+    await withIt.run();
+    const a = withIt.options().adapters;
+    expect(typeof a.onPrintFigure).toBe('function');
+    a.onPrintFigure!({ i: 1, n: 3, png: 'iVBORw0KGgo=', extra: 'dropped' } as never);
+    expect(onPrintFigure.mock.calls).toEqual([[{ i: 1, n: 3, png: 'iVBORw0KGgo=' }]]);
+  });
+
+  it('printFigures asks the live frame once it is ready, and answers whether it asked', async () => {
+    const r = rig({ onPrintFigure: vi.fn(), document: docOf({ scan: scanOf(2) }) });
+    const m = await r.run();
+    // Before the frame's ready: nothing asked (the library would drop the command).
+    expect(m.printFigures!()).toBe(false);
+    expect(r.frame.printFigures).not.toHaveBeenCalled();
+    r.options().adapters.onReady!();
+    expect(m.printFigures!()).toBe(true);
+    expect(r.frame.printFigures).toHaveBeenCalledTimes(1);
+    // A frame that refuses is warned about, and answers that it did not ask.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    r.frame.printFigures.mockImplementation(() => { throw new TypeError('no onPrintFigure'); });
+    expect(m.printFigures!()).toBe(false);
+    expect(warn).toHaveBeenCalled();
+    m.destroy();
+    r.frame.printFigures.mockClear();
+    expect(m.printFigures!()).toBe(false);
+    expect(r.frame.printFigures).not.toHaveBeenCalled();
+  });
+
+  it('printFigures asks nothing where no figure can come: no onPrintFigure, no scan, no fence, or a gate that keeps Mermaid out', async () => {
+    const cases: [string, Parameters<typeof rig>[0]][] = [
+      ['no onPrintFigure', { document: docOf({ scan: scanOf(2) }) }],
+      ['no scan', { onPrintFigure: vi.fn(), document: docOf() }],
+      ['no fence', { onPrintFigure: vi.fn(), document: docOf({ scan: scanOf(0) }) }],
+      ['25 fences, past the gate', { onPrintFigure: vi.fn(), document: docOf({ scan: scanOf(25) }) }],
+    ];
+    for (const [what, o] of cases) {
+      const r = rig(o);
+      const m = await r.run();
+      r.options().adapters.onReady!();
+      expect(m.printFigures!(), what).toBe(false);
+      expect(r.frame.printFigures, what).not.toHaveBeenCalled();
+    }
+    // The gate's own edge: 24 fences are let in.
+    const at = rig({ onPrintFigure: vi.fn(), document: docOf({ scan: scanOf(24) }) });
+    const m = await at.run();
+    at.options().adapters.onReady!();
+    expect(m.printFigures!()).toBe(true);
   });
 });
 

@@ -913,7 +913,10 @@ describe('Build 7 nouns', () => {
       // The follow-up (W2 follow-up, Task 5): the lane runs each request's writes in a transaction of its own over the handle its
       // port carries from the composition root (`followUpLanePortOf` takes the store's), in the invariant lane's idiom; it names
       // the handle by `import type`.
-      'followUpLane.ts']);
+      'followUpLane.ts',
+      // The Overlord act journal (W2 act journal A, §7.6): the writer's head row and the signed heads' SQL take the caller's handle,
+      // and the lane and the head read carry the one the composition root gives them; each by `import type`.
+      'overlordActJournal.ts', 'overlordActHeadStore.ts', 'overlordActHeadLane.ts']);
     const coordFiles = sources(coordDir);
 
     it('visits the whole directory — a moved directory must turn this red, not disarm it', () => {

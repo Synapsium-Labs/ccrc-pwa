@@ -124,6 +124,8 @@ describe('the table itself', () => {
       'designate', 'retire', 'rebind', 'restart', 'designation', 'model', 'account-set', 'ladder', 'readiness', 'chat', 'chat-earlier',
       // The operator's read of the invariant monitor (W1 sequence C).
       'invariants',
+      // The operator's read of the act journal's signed head (W2 act journal A).
+      'act-head',
       'rung', 'pause', 'latch-clear', 'witness',
       // Confirm the restore (authority journal C): the guard's state, and the door.
       'restore-read', 'restore-confirm',

@@ -1,6 +1,6 @@
 // The reader's render job, worker side (native Docs reader, W8a Task 4; the rich-docs spec's (amended 2026-10-31) A6 and
 // M8.21, base design section 4.10's worker and timeout outcome). Ring L1: it makes no I/O, and it imports only
-// `readerLimits`, `markdownLimits`, `markdownGuard`, `renderTree` (the html parser), `printAllow` (the print allow-list), types from `markdownParse`, and the shared
+// `readerLimits`, `markdownLimits`, `markdownGuard`, `renderTree` (the html parser), `printAllow` (the print allow-list), `readerVocabulary` (the reader's words), types from `markdownParse`, and the shared
 // Markdown library's renderer entry (the one import of that library in `pwa/src/lib`). It is the worker's LAZY chunk: `markdownWorker.ts`
 // reaches it through one literal `import('./readerRenderJob')` on the first `kind: 'render'` message, so the parse
 // chunk carries none of the renderer, and on the main thread it is reached only through `import type`.
@@ -19,18 +19,23 @@
 // that did not render answers as for any job. A job without `blocks` (only `true` counts) is answered exactly as above. The
 // parser (`hast-util-from-html`, imported by `renderTree.ts` alone) lives in this lazy chunk with the renderer.
 //
-// A job with `print: true` (and no `blocks`; X2 P6.1 Step 1, spec 4.6) is the reader's render EXACTLY (`renderOutcome`: the same
-// pre-scan, the same caps, one render path), and on `rendered` its answer carries one more field, `printTree`: the html of that
-// very render parsed by `renderTree.ts#parseRendered` and passed through `printAllow` (`printAllow.ts`, imported statically, so it
-// rides this chunk and the parse runs here, never on the main thread). A parse that throws answers `threw` as any throw does.
-// A refusal or a render that did not render answers as for any job, with no tree. A job without `print` (only `true` counts) is
-// answered exactly as before, with no `printTree` key; a job with both flags is a `blocks` job.
+// A job with `print: true` (and no `blocks`; X2 P6.1 Step 1, spec 4.6) runs the same pre-scan and the same caps, and the library's
+// `render` in its PRINT MODE (X2 P5.5, spec 4.6 rows PR3 to PR8 and PR13 to PR15): `print: true`, with the reader's own words and
+// `rules` on (`readerVocabulary.ts#printReaderVocabulary`, the set the frame is seeded with, so print counts as the screen does),
+// which writes statically the blocks the reader builds on the frame's DOM (the facts panel, the byline, the eyebrow, the boxes,
+// section numbers, status labels, the review strip, a plan's marks, rule paragraphs and the rules index) inside one
+// `div.docreader-print`. On `rendered` its answer carries one more field, `printTree`: that render's html parsed by
+// `renderTree.ts#parseRendered` and passed through `printAllow` (`printAllow.ts`, imported statically, so it rides this chunk and
+// the parse runs here, never on the main thread); its `result.html` is the print mode's html. A parse that throws answers `threw`
+// as any throw does. A refusal or a render that did not render answers as for any job, with no tree. A job without `print` (only
+// `true` counts) is answered exactly as before, with no `printTree` key; a job with both flags is a `blocks` job.
 import { render, scanRefs, type FrontEntry, type Heading, type ScanRefsResult } from '@synapsium-labs/pinax-lib/render';
 import { prescanMarkdown } from './markdownGuard';
 import { DOCS_RENDER_GATE_BYTES } from './markdownLimits';
 import type { ParseOutcome } from './markdownParse';
 import { printAllow, type PrintTree } from './printAllow';
 import { READER_BLOCKS_HTML_MAX_BYTES, READER_BLOCKS_MAX_BYTES, READER_HTML_MAX_BYTES } from './readerLimits';
+import { printReaderVocabulary } from './readerVocabulary';
 import { parseRendered, renderedBlocks, type MdBlock } from './renderTree';
 
 /** One render job for the worker, as the runner posts it. */
@@ -95,7 +100,9 @@ function renderOutcome(src: string, blocks: boolean, print: boolean): ReaderRend
   const scan = prescanMarkdown(src);
   if (!scan.ok) return { kind: 'refused', why: scan.why, line: scan.line, value: scan.value };
   if (blocks) return blocksOutcome(src);
-  const rendered = render(src, { maxBytes: DOCS_RENDER_GATE_BYTES, maxHtmlBytes: READER_HTML_MAX_BYTES });
+  const rendered = render(src, print
+    ? { maxBytes: DOCS_RENDER_GATE_BYTES, maxHtmlBytes: READER_HTML_MAX_BYTES, print: true, reader: printReaderVocabulary() }
+    : { maxBytes: DOCS_RENDER_GATE_BYTES, maxHtmlBytes: READER_HTML_MAX_BYTES });
   if (rendered.outcome !== 'rendered') return { kind: 'not-rendered', why: rendered.outcome };
   const refs = scanRefs(src, { maxBytes: DOCS_RENDER_GATE_BYTES });
   const m = rendered.meta;
@@ -112,7 +119,7 @@ function renderOutcome(src: string, blocks: boolean, print: boolean): ReaderRend
     mermaid: refs.mermaid,
     images: refs.images,
     imagesTruncated: refs.imagesTruncated,
-    ...(print ? { printTree: printAllow(parseRendered(rendered.html)) } : {}),
+    ...(print ? { printTree: printAllow(parseRendered(rendered.html), { source: src }) } : {}),
   };
 }
 

@@ -89,8 +89,10 @@ export const STAMPED_TABLES: Readonly<Record<SequenceKind, StampedTable>> = {
   request: {
     table: 'overlord_requests',
     // The insert stamps `received`; the move writer stamps only when the state word changes, so a self-loop (`re-relay`,
-    // `counter`, `answer-recorded`) stamps nothing: the store test pins that, since this census lists writers, not moves.
-    stampers: [`${RQ}#applyRequestInsertInTx`, `${RQ}#applyRequestMoveInTx`],
+    // `counter`, `answer-recorded`) stamps nothing: the store test pins that, since this census lists writers, not moves. The
+    // move writer's row write is `applyMoveRowInTx` since done tests B: `applyRequestMoveInTx` calls it, then the follow-on
+    // step, whose own moves call it too.
+    stampers: [`${RQ}#applyRequestInsertInTx`, `${RQ}#applyMoveRowInTx`],
     nothing: {
       [`${RQ}#setParentClockInTx`]: 'a parent\'s follow-up clock only, a bookkeeping write that changes no state word (F2)',
       [`${RQ}#stampRequestNewsInTx`]: 'a request\'s line of news and its time only, written in the report mail\'s transaction; it changes no state word (Overlord W2, request ids A)',

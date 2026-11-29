@@ -42,7 +42,10 @@ import { pinFor, type DocsVisit } from '../useDocsVisit';
 import { preparePartsPrint, type PrintRender } from './preparePrint';
 import { PrintView } from './PrintView';
 import { loadedImageOf } from './printImages';
-import { bannerFor, imagesFor, imgRefsOf, isNotReady, prepKeyOf, prepSettled, prepStarted, printLinkTarget, printPlanFor, printProgress, printTotal, type Prepared } from './printPlan';
+import {
+  bannerFor, figurePicturesOf, figuresSettled, imagesFor, imgRefsOf, isNotReady, prepKeyOf, prepSettled, prepStarted, printLinkTarget,
+  printPlanFor, printProgress, printTotal, type Prepared,
+} from './printPlan';
 import { clearPrint, mountPrint, unmountPrint } from './printMount';
 import type { PrintSource } from './printSource';
 import { PRINT_WAIT_MS, printOffer } from './printTree';
@@ -149,6 +152,8 @@ export function usePrint(i: UsePrintInput): PrintControl | null {
       parts: plan.parts, line: plan.line, notice: plan.notice, banner: plan.line === null ? bannerFor({ page: cur.page, tree: cur.tree, listed, visit: cur.visit }) : null,
       images: imagesFor(imgRefsOf(plan.parts), frame, loadedImageOf(link, cur.assets)),
       linkTarget: printLinkTarget(link, location.origin),
+      // The frame's drawn figures that came in this visit (X2 P5.5); the rest print as their source, under the note.
+      figures: figurePicturesOf(plan.parts, cur.source),
     }));
   };
   useEffect(() => {
@@ -166,9 +171,11 @@ export function usePrint(i: UsePrintInput): PrintControl | null {
   // The row's action.
   const [waiting, setWaiting] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  /** The print run of drawn figures the row's press asked the frame for (X2 P5.5), or `null` for none: its wait ends with the rest. */
+  const [askedRun, setAskedRun] = useState<number | null>(null);
   /** When the row was pressed: the deadline of its wait is measured from here and from nothing else. */
   const pressedAt = useRef(0);
-  const done = source !== null && prepSettled(source, prepared);
+  const done = source !== null && prepSettled(source, prepared) && figuresSettled(source, askedRun);
   const started = source !== null && prepStarted(source);
   const total = source === null ? 0 : printTotal(source);
   const hasSource = source !== null;
@@ -183,7 +190,7 @@ export function usePrint(i: UsePrintInput): PrintControl | null {
     // for a source not ready yet, 10 s a part once it is, over the preparation's own per-part waits.
     const limit = PRINT_WAIT_MS * (started ? Math.max(1, total) : 1);
     const left = done ? 0 : Math.max(0, pressedAt.current + limit - Date.now());
-    const t = setTimeout(() => { setWaiting(false); printNow(); }, left);
+    const t = setTimeout(() => { setWaiting(false); setAskedRun(null); printNow(); }, left);
     return () => clearTimeout(t);
     // `printNow` reads only refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,7 +221,10 @@ export function usePrint(i: UsePrintInput): PrintControl | null {
       if (offer === 'download-to-print') { download?.(); return; }
       const have = preparedRef.current;
       const stale = have.flatMap((p, k) => (isNotReady(p) ? [k] : []));
-      if (stale.length === 0 && prepSettled(source, have)) { printNow(); return; }
+      // The frame's figures are asked for first (X2 P5.5, spec 4.6 stage 2); `null`: none can come, so nothing to wait for.
+      const asked = source.kind === 'markdown' && source.figures !== undefined ? source.figures.ask() : null;
+      setAskedRun(asked);
+      if (stale.length === 0 && prepSettled(source, have) && asked === null) { printNow(); return; }
       pressedAt.current = Date.now();
       setWaiting(true);
       // Parts let go at their wait are asked for again, now: the queue may be free.
