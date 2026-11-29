@@ -135,9 +135,10 @@ written. That is the whole DDD argument, measured rather than asserted.
    (`shared/kit.ts`, `fleetRoles.ts`, `slug.ts`, `agent-protocol.ts`'s read-failure words, `api.ts`'s types); K's
    `refuse.ts`; context 1's account gate (`accounts/gate.ts`, at its routes), `fleetstate.ts` and `sessionReading.ts`'s
    `rowStanding`; context 2's `ccdargv.ts` for the census verb; context 3's `continuity/launchProfile.ts` (the hook command
-   whose fingerprint is ccrc's own); context 5's `coord/ports.ts` (the ccd runner port) and `coord/tx.ts`. The PWA side (`pwa/src/kit/**`) adds two edges: its screen uses K's card hooks and section context in
-   `screens/settings/overlordCards.tsx` (`useCardRead`, `useCardDoor`, `SectionCtx`), and context 8's `ConfirmItsYou` and `useStepUp`
-   (`accounts/`), so the console keeps one read mechanism and one step-up. Its reason to be a context is one composer: a launch, the store's doors
+   whose fingerprint is ccrc's own); context 5's `coord/ports.ts` (the ccd runner port) and `coord/tx.ts`. The PWA side (`pwa/src/kit/**`) adds two edges: its screen uses K's card door hook and section context in
+   `screens/settings/overlordCards.tsx` (`useCardDoor`, `SectionCtx`), and context 8's `ConfirmItsYou` and `useStepUp`
+   (`accounts/`), so the console keeps one write door and one step-up; its reads go through the screen's own `useKitRead`
+   (`pwa/src/kit/KitScreen.tsx`), which keeps each answer as a `KitRead` so a refusal is read by word. Its reason to be a context is one composer: a launch, the store's doors
    and the drift read all ask the same decider.
 
 Every non-test file under `server/src` and `pwa/src` maps to exactly one of the first nine
