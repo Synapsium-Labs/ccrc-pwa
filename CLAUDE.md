@@ -451,7 +451,7 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   timer is a deadline inside one adapter call when its handle is a local of that call or is not kept at all; a
   timer whose handle is stored on an object field or at module scope is a scheduler or poller. PWA: `*Words.ts`, policy and pure lib
   modules are L1; `lib/api.ts` is L3; stores, hooks, components and screens are L4. Every `server/src` and
-  `pwa/src` file has one ring and one of contexts C1–C9, C11 or K, decided by the spec's "Deciding a file's ring and
+  `pwa/src` file has one ring and one of contexts C1–C9, C11, C12 or K, decided by the spec's "Deciding a file's ring and
   context" rules and table. No account-name list in ANY shipped source file. **No overloaded null at a seam** — two conditions a caller handles differently must not
   collapse to the same value; that's a defect, not style. The server runs `Fastify({ logger: false })`, so `req.log.*` is a silent no-op — a server log line is `console.warn('ccrc-server: …')`, never `req.log`.
 - **Single-source-of-truth values are enumerated once and derived:** runtime lists come from the type
