@@ -7,7 +7,7 @@ import { KIT_DOOR_REFUSALS } from '../../shared/refusal';
 import { ApiError } from '../src/lib/apiError';
 import {
   DRIFT_STATE_LABEL, DRIFT_UNMEASURED_WORDS, KIT_WORDS as W, addChoicesOf, driftAnswerOf, driftSummary, hookWarningOf, kitAnswerOf,
-  kitRefusalText, layerRowsOf, layerSavedWords, partsLine, seedAnswerOf, seedLeftOutLines, seedRoleLayersHeldLine, sortDriftRows, unmeasuredWords,
+  KIT_PART_NAMES, kitReadWords, kitRefusalText, layerRowsOf, layerSavedWords, partsLine, readKitDrift, readKitSeed, readKitStore, seedAnswerOf, seedLeftOutLines, seedRoleLayersHeldLine, sortDriftRows, unmeasuredWords,
 } from '../src/kit/kitWords';
 
 const row = (over: Partial<DriftRow> = {}): DriftRow => ({
@@ -130,6 +130,48 @@ describe('the answers are read whole or not at all', () => {
     expect(kitAnswerOf({ ...store, ok: false })).toBeNull();
     expect(kitAnswerOf(null)).toBeNull();
     expect(kitAnswerOf({ ...store, packages: [{ name: 1 }] })).toBeNull();
+    // One off-shape field each: a source kind outside the list, a layer scope, a seededAt that is no time.
+    expect(kitAnswerOf({ ...store, sources: [{ ...store.sources[0], kind: 'ftp' }] })).toBeNull();
+    expect(kitAnswerOf({ ...store, layers: [{ scope: 'galaxy', key: 'k', packages: [] }] })).toBeNull();
+    expect(kitAnswerOf({ ...store, seededAt: 'yesterday' })).toBeNull();
+    expect(kitAnswerOf({ ...store, seeded: 'yes' })).toBeNull();
+    expect(Object.keys(kitAnswerOf(store)!).sort()).toEqual(['layers', 'ok', 'packages', 'seeded', 'seededAt', 'sources']);
+  });
+  it('the drift read checks every field of a row it returns', () => {
+    const full = { ...row(), kit: [{ name: 'pkg-a@market-a', version: '1', builtin: false }] };
+    const ok = (r: unknown) => ({ ok: true, rows: [r], census: { homesRead: 2, homesUnread: 1 }, rolesAt: null });
+    expect(driftAnswerOf(ok(full))?.rows[0]).toEqual(full);
+    for (const bad of [
+      { ...full, kit: 'x' }, { ...full, kit: [{ name: 'a' }] }, { ...full, loadsNow: [1] }, { ...full, missing: 'x' }, { ...full, extra: [null] },
+      { ...full, homeOnly: undefined }, { ...full, homeOnly: { ...full.homeOnly, foreignHooks: -1 } },
+      { ...full, homeOnly: { ...full.homeOnly, skills: 'x' } }, { ...full, userSourceLoads: 'no' }, { ...full, account: 7 }, { ...full, sessionId: 3 },
+    ]) expect(driftAnswerOf(ok(bad)), JSON.stringify(bad)).toBeNull();
+    expect(driftAnswerOf({ ...ok(full), rolesAt: 'x' })).toBeNull();
+  });
+  it('a drift reason this console does not list reads as none, so the row says the generic unmeasured sentence', () => {
+    const got = driftAnswerOf({ ok: true, rows: [{ ...row({ state: 'unmeasured' }), why: 'a-newer-reason' }], census: { homesRead: 1, homesUnread: 0 }, rolesAt: null });
+    expect(got?.rows[0]?.why).toBeNull();
+    expect(unmeasuredWords(null)).toBe(unmeasuredWords('a-newer-reason'));
+  });
+  it('every read is an answer: a view, absent on a 404, a refused word, or unreadable; no status or raw word survives into the words', () => {
+    const view = { ok: true, rows: [], census: { homesRead: 0, homesUnread: 0 }, rolesAt: null };
+    expect(readKitDrift(200, view)).toEqual({ kind: 'view', view });
+    expect(readKitDrift(200, { ok: true })).toEqual({ kind: 'unreadable' });
+    expect(readKitDrift(200, null)).toEqual({ kind: 'unreadable' });
+    expect(readKitDrift(404, { error: 'Not Found' })).toEqual({ kind: 'absent' });
+    expect(readKitDrift(503, { ok: false, error: 'census-unreadable' })).toEqual({ kind: 'refused', word: 'census-unreadable' });
+    expect(readKitSeed(409, { ok: false, error: 'no-homes-read' })).toEqual({ kind: 'refused', word: 'no-homes-read' });
+    expect(readKitStore(500, 'oops')).toEqual({ kind: 'refused', word: null });
+    expect(readKitSeed(200, { ok: true, seeded: 'maybe' })).toEqual({ kind: 'unreadable' });
+    for (const [part, read] of [['drift', readKitDrift(503, { error: 'census-unreadable' })], ['seed', readKitSeed(503, { error: 'ccd-too-old' })], ['store', readKitStore(503, { error: 'store-unreadable' })]] as const) {
+      const text = kitReadWords(part, read)!;
+      expect(text).toContain(KIT_PART_NAMES[part]);
+      expect(text).not.toMatch(/census-unreadable|ccd-too-old|store-unreadable|HTTP|503/);
+    }
+    expect(kitReadWords('drift', { kind: 'view', view })).toBeNull();
+    expect(kitReadWords('drift', readKitDrift(404, null))).toContain('no kit read');
+    expect(kitReadWords('drift', readKitDrift(200, null))).toContain('could not read');
+    expect(kitReadWords('drift', { kind: 'no-answer' })).toContain('no answer');
   });
   it('the drift read', () => {
     const ok = { ok: true, rows: [row()], census: { homesRead: 2, homesUnread: 1 }, rolesAt: null };
@@ -145,6 +187,9 @@ describe('the answers are read whole or not at all', () => {
     expect(got?.seeded === false && got.roleLayersHeld).toEqual(['worker']);
     expect(seedAnswerOf({ ...preview, expect: { homesRead: 3 } })).toBeNull();
     expect(seedAnswerOf({ ...preview, roleLayersHeld: 'worker' })).toBeNull();
+    expect(seedAnswerOf({ ...preview, plan: { ...plan, leftOut: [{ name: 'pkg-z', reason: 'who-knows' }] } })).toBeNull();
+    expect(seedAnswerOf({ ...preview, plan: { ...plan, homesRead: -1 } })).toBeNull();
+    expect(seedAnswerOf({ ...preview, seeded: 'maybe' })).toBeNull();
   });
   it('the seed part words: left-out packages with their reason, and the held roles', () => {
     expect(seedLeftOutLines([{ name: 'pkg-z@market-z', reason: 'untrusted-source' }])).toEqual(['pkg-z@market-z: its source is not trusted yet.']);

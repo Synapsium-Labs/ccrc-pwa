@@ -8,6 +8,7 @@ import { FLEET_ROLE_NAMES } from '../../shared/fleetRoles';
 import type { DriftRow, KitDriftAnswer, KitPackage, KitSeedAnswer, KitStoreAnswer, SeedPlan } from '../../shared/kit';
 import { ApiError, api } from '../src/lib/api';
 import { KitScreen } from '../src/kit/KitScreen';
+import { doorWordText, type KitRead } from '../src/kit/kitWords';
 
 const pkg = (name: string, over: Partial<KitPackage> = {}): KitPackage => ({
   name, version: '1.2.0', source: 'market-a', kind: 'claude-code-plugin',
@@ -19,7 +20,7 @@ const storeOf = (over: Partial<KitStoreAnswer> = {}): KitStoreAnswer => ({
   packages: [pkg('pkg-a@market-a'), pkg('pkg-b@market-a', { parts: { skills: [], agents: [], mcpServers: [], hookEvents: ['PreToolUse'] } }), pkg('pkg-c@market-a', { parts: 'unmeasured' }), pkg(LONG), pkg('ccrc', { source: 'builtin' })],
   sources: [{ name: 'market-a', kind: 'github', location: 'org-a/market-a', trusted: true }, { name: 'market-b', kind: 'git', location: 'org-b/market-b', trusted: false }],
   layers: [{ scope: 'role', key: 'worker', packages: ['pkg-a@market-a', 'pkg-b@market-a'] }, { scope: 'project', key: 'project-a', packages: ['pkg-a@market-a'] }],
-  events: [], ...over,
+  ...over,
 });
 const row = (over: Partial<DriftRow> = {}): DriftRow => ({
   sessionId: 's1', account: 'acct-a', project: 'project-a', role: 'worker', state: 'same', why: null, kit: [], loadsNow: [], missing: [], extra: [],
@@ -40,6 +41,9 @@ const client = () => ({
   stepUpPassphrase: vi.fn().mockResolvedValue({ stepUpFreshUntil: Date.now() + 300_000 }),
 });
 const refused = (status: number, error: string): ApiError => new ApiError(status, { ok: false, error });
+/** What a read answers (`KitRead`): its view, or a refusal word, an absent read, an unreadable answer. */
+const view = <T,>(v: T): KitRead<T> => ({ kind: 'view', view: v });
+const refusedRead = (word: string | null): KitRead<never> => ({ kind: 'refused', word });
 
 let kitSpy: ReturnType<typeof vi.spyOn>;
 let driftSpy: ReturnType<typeof vi.spyOn>;
@@ -50,9 +54,9 @@ let applySpy: ReturnType<typeof vi.spyOn>;
 
 const settle = async (): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 async function open(o: { store?: KitStoreAnswer; drift?: KitDriftAnswer; seed?: KitSeedAnswer } = {}): Promise<void> {
-  kitSpy.mockResolvedValue(o.store ?? storeOf());
-  driftSpy.mockResolvedValue(o.drift ?? driftOf());
-  seedSpy.mockResolvedValue(o.seed ?? SEEDED);
+  kitSpy.mockResolvedValue(view(o.store ?? storeOf()));
+  driftSpy.mockResolvedValue(view(o.drift ?? driftOf()));
+  seedSpy.mockResolvedValue(view(o.seed ?? SEEDED));
   render(<KitScreen stepUpDeps={{ client: client() }} />);
   await settle();
 }
@@ -98,9 +102,9 @@ describe('the four parts, in order, from the three reads', () => {
   });
 
   it('a server without the kit draws one sentence and no part', async () => {
-    kitSpy.mockResolvedValue({ absent: true });
-    driftSpy.mockResolvedValue({ absent: true });
-    seedSpy.mockResolvedValue({ absent: true });
+    kitSpy.mockResolvedValue({ kind: 'absent' });
+    driftSpy.mockResolvedValue({ kind: 'absent' });
+    seedSpy.mockResolvedValue({ kind: 'absent' });
     render(<KitScreen stepUpDeps={{ client: client() }} />);
     await settle();
     expect(document.querySelectorAll('[data-kit-part]')).toHaveLength(0);
@@ -144,15 +148,60 @@ describe('Drift', () => {
     expect(document.body.textContent).not.toContain('untrusted-source');
   });
 
-  it('a drift read that failed says so and keeps the other parts', async () => {
-    kitSpy.mockResolvedValue(storeOf());
-    driftSpy.mockRejectedValue(new ApiError(503, { ok: false, error: 'census-unreadable' }));
-    seedSpy.mockResolvedValue(SEEDED);
+  it('a refused drift read says which read failed and why, in words: the sentence for census-unreadable, no raw word, no HTTP', async () => {
+    kitSpy.mockResolvedValue(view(storeOf()));
+    driftSpy.mockResolvedValue(refusedRead('census-unreadable'));
+    seedSpy.mockResolvedValue(view(SEEDED));
     render(<KitScreen stepUpDeps={{ client: client() }} />);
     await settle();
-    expect(part('drift')!.querySelector('[data-kit-unread]')).not.toBeNull();
+    const note = part('drift')!.querySelector('[data-kit-unread="drift"]')!.textContent!;
+    expect(note).toContain('drift');
+    expect(note).toContain(doorWordText('census-unreadable'));
     expect(document.body.textContent).not.toContain('census-unreadable');
+    expect(document.body.textContent).not.toContain('HTTP');
     expect(part('layers')).not.toBeNull();
+  });
+
+  it('a refused seed preview says its own part and the sentence for ccd-too-old, while the store is unseeded', async () => {
+    kitSpy.mockResolvedValue(view(storeOf({ seeded: false })));
+    driftSpy.mockResolvedValue(view(driftOf()));
+    seedSpy.mockResolvedValue(refusedRead('ccd-too-old'));
+    render(<KitScreen stepUpDeps={{ client: client() }} />);
+    await settle();
+    const note = part('seed')!.querySelector('[data-kit-unread="seed"]')!.textContent!;
+    expect(note).toContain('seed preview');
+    expect(note).toContain(doorWordText('ccd-too-old'));
+    expect(document.body.textContent).not.toContain('ccd-too-old');
+    expect(document.body.textContent).not.toContain('HTTP');
+  });
+
+  it('an unknown refusal word reads as the generic sentence, and an unreadable answer and a request with no answer each say so', async () => {
+    kitSpy.mockResolvedValue({ kind: 'no-answer' });
+    driftSpy.mockResolvedValue(refusedRead('a-word-from-a-newer-server'));
+    seedSpy.mockResolvedValue({ kind: 'unreadable' });
+    render(<KitScreen stepUpDeps={{ client: client() }} />);
+    await settle();
+    expect(part('drift')!.querySelector('[data-kit-unread="drift"]')!.textContent).toContain(doorWordText(null));
+    expect(document.body.textContent).not.toContain('a-word-from-a-newer-server');
+    expect(document.querySelector('[data-kit-unread="store"]')!.textContent).toContain('no answer');
+  });
+
+  it('an unreadable seed answer is drawn, never dropped', async () => {
+    kitSpy.mockResolvedValue(view(storeOf({ seeded: false })));
+    driftSpy.mockResolvedValue(view(driftOf()));
+    seedSpy.mockResolvedValue({ kind: 'unreadable' });
+    render(<KitScreen stepUpDeps={{ client: client() }} />);
+    await settle();
+    expect(part('seed')!.querySelector('[data-kit-unread="seed"]')!.textContent).toContain('could not read');
+  });
+
+  it('a drift read an older server answers 404 says this server has no kit read for the drift, never nothing', async () => {
+    kitSpy.mockResolvedValue(view(storeOf()));
+    driftSpy.mockResolvedValue({ kind: 'absent' });
+    seedSpy.mockResolvedValue(view(SEEDED));
+    render(<KitScreen stepUpDeps={{ client: client() }} />);
+    await settle();
+    expect(part('drift')!.querySelector('[data-kit-unread="drift"]')!.textContent).toContain('no kit read for the drift');
   });
 });
 

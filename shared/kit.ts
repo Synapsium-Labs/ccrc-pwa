@@ -175,10 +175,8 @@ export interface SeedPlan {
 /** Preview identity: counts plus a digest of the seed's proposed store rows, not census or display metadata. */
 export interface SeedExpectation { homesRead: number; homesUnread: number; digest: string }
 
-/** One recorded store event, as `GET /api/kit` lists the newest (`detail` is the parsed JSON of the row). */
-export interface KitEventWire { at: number; actor: string; act: string; detail: unknown }
-
-/** `GET /api/kit`: the store and its newest events. */
+/** `GET /api/kit`: the store, as the console reads it. The answer also lists the newest events, which the console never shows,
+ *  so it neither reads nor types them. */
 export interface KitStoreAnswer {
   ok: true;
   seeded: boolean;
@@ -186,7 +184,6 @@ export interface KitStoreAnswer {
   packages: readonly KitPackage[];
   sources: readonly KitSource[];
   layers: readonly KitLayer[];
-  events: readonly KitEventWire[];
 }
 
 /** `GET /api/kit/drift`: every live session against the kit it would get, and the drift's own count of homes. */

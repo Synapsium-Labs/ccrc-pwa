@@ -52,16 +52,18 @@ export function indexRowOf(id: SettingsSectionId): HTMLElement | null {
 type SettingsIndexRowProps = {
   readonly title: string;
   readonly href: string;
-  /** The "Go to" command this row is the door of. A row whose page has no "Go to" (the Kit place, `/kit`, which is no page
-   *  under a top route) names none and navigates to its `href` itself. */
-  readonly commandId?: string;
   readonly icon: IconName;
   readonly purpose: string;
 } & (
   | { readonly kind: 'section'; readonly id: SettingsSectionId;
+      /** A section is always the door of its "Go to" command. */
+      readonly commandId: string;
       readonly current: boolean; readonly status: SectionStatus }
   | { readonly kind: 'diagnostic';
-      readonly id: keyof typeof SETTINGS_INDEX_TEXT.diagnosticPurpose }
+      readonly id: keyof typeof SETTINGS_INDEX_TEXT.diagnosticPurpose;
+      /** The "Go to" command this row is the door of. A diagnostic whose page has no "Go to" (the Kit place, `/kit`, which is no
+       *  page under a top route) names none and navigates to its `href` itself. */
+      readonly commandId?: string }
 );
 
 /** One row of the index: a section (with its measured status) or a diagnostic page under Settings (no status, no

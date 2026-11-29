@@ -12,8 +12,8 @@
 // order, the picker's choices and the sentences.
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles';
 import {
-  KIT_CCRC_PACKAGE, KIT_REFUSALS, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEventWire, type KitLayer, type KitPackage,
-  type KitPackageParts, type KitRefusal, type KitSeedAnswer, type KitSource, type KitStoreAnswer, type SeedExpectation, type SeedPlan,
+  KIT_CCRC_PACKAGE, KIT_REFUSALS, KIT_SOURCE_KINDS, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
+  type KitPackage, type KitPackageParts, type KitRefusal, type KitSeedAnswer, type KitSource, type KitStoreAnswer, type SeedExpectation, type SeedPlan,
 } from '../../../shared/kit';
 import { ApiError } from '../lib/apiError';
 import { isCount, isOneOf, isRecord } from '../lib/wire';
@@ -27,7 +27,10 @@ export const KIT_WORDS = {
   readAgain: 'Read again',
   loading: 'Reading the kit…',
   absent: 'This server has no kit.',
-  unread: (error: string) => `The kit could not be read (${error}).`,
+  absentPart: (part: string) => `This server has no kit read for the ${part}.`,
+  unreadablePart: (part: string) => `This console could not read the ${part} answer. It may be older than the server: reload it.`,
+  noAnswerPart: (part: string) => `The ${part} read got no answer. Read again.`,
+  refusedPart: (part: string, why: string) => `The ${part} could not be read: ${why}`,
   driftTitle: 'Drift',
   driftPurpose: 'Each live session against the kit it would be given today.',
   noSessions: 'No live sessions to compare.',
@@ -92,11 +95,12 @@ export const DRIFT_UNMEASURED_WORDS: readonly DriftUnmeasured[] = [
 
 /** The sentence for one unmeasured reason; a reason this console does not know reads as the generic unmeasured sentence. */
 export function unmeasuredWords(why: string | null): string {
-  if (why === null) return 'This session was not measured.';
-  if (isOneOf(DRIFT_UNMEASURED_WORDS, why)) {
-    return why.startsWith('kit-refused:') ? KIT_REFUSAL_WORDS[why.slice('kit-refused:'.length) as KitRefusal] : UNMEASURED_BASE[why as keyof typeof UNMEASURED_BASE];
-  }
-  return 'This session was not measured.';
+  const unknown = 'This session was not measured.';
+  if (why === null) return unknown;
+  const refusal = KIT_REFUSALS.find((r) => `kit-refused:${r}` === why);
+  if (refusal !== undefined) return KIT_REFUSAL_WORDS[refusal];
+  const base: Readonly<Record<string, string>> = UNMEASURED_BASE;
+  return Object.hasOwn(base, why) ? base[why]! : unknown;
 }
 
 export const DRIFT_STATE_LABEL: Readonly<Record<DriftRow['state'], string>> = { same: 'Same', differs: 'Differs', unmeasured: 'Unmeasured' };
@@ -128,18 +132,23 @@ const DOOR_REFUSAL_WORDS: Readonly<Record<string, string>> = {
   'write-failed': 'The server could not save that. Try again.',
 };
 
-/** The refusal word an error carries in its body, or null. */
-function wordOf(err: unknown): string | null {
-  if (!(err instanceof ApiError) || !isRecord(err.body)) return null;
-  const w = err.body['error'];
+/** The refusal word a body carries, or null. */
+function bodyWordOf(body: unknown): string | null {
+  if (!isRecord(body)) return null;
+  const w = body['error'];
   return typeof w === 'string' ? w : null;
 }
 
-/** A door's refusal in words: the word's sentence, or the generic one for a word this console does not know, a body with none and
- *  a failure that is no refusal. The raw word and the server's text are never drawn. */
+/** A refusal word in words: its sentence, or the generic one for a word this console does not know or no word at all. The raw
+ *  word and the server's text are never drawn. */
+export function doorWordText(word: string | null): string {
+  return word !== null && Object.hasOwn(DOOR_REFUSAL_WORDS, word) ? DOOR_REFUSAL_WORDS[word]! : KIT_WORDS.refusedGeneric;
+}
+
+/** A write's refusal in words: the sentence of the word its `ApiError` carries, or the generic one for a body with none and a
+ *  failure that is no refusal. */
 export function kitRefusalText(err: unknown): string {
-  const w = wordOf(err);
-  return w !== null && Object.hasOwn(DOOR_REFUSAL_WORDS, w) ? DOOR_REFUSAL_WORDS[w]! : KIT_WORDS.refusedGeneric;
+  return doorWordText(err instanceof ApiError ? bodyWordOf(err.body) : null);
 }
 
 // ─── Drift ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -250,8 +259,8 @@ function packageOf(v: unknown): KitPackage | null {
 }
 
 function sourceOf(v: unknown): KitSource | null {
-  if (!isRecord(v) || !isStr(v['name']) || !isStr(v['location']) || typeof v['trusted'] !== 'boolean' || !isStr(v['kind'])) return null;
-  return { name: v['name'], kind: v['kind'] as KitSource['kind'], location: v['location'], trusted: v['trusted'] };
+  if (!isRecord(v) || !isStr(v['name']) || !isStr(v['location']) || typeof v['trusted'] !== 'boolean' || !isOneOf(KIT_SOURCE_KINDS, v['kind'])) return null;
+  return { name: v['name'], kind: v['kind'], location: v['location'], trusted: v['trusted'] };
 }
 
 function layerOf(v: unknown): KitLayer | null {
@@ -274,15 +283,32 @@ export function kitAnswerOf(body: unknown): KitStoreAnswer | null {
   const layers = listOf(body['layers'], layerOf);
   const seededAt = body['seededAt'];
   if (packages === null || sources === null || layers === null || !(seededAt === null || typeof seededAt === 'number')) return null;
-  const events: KitEventWire[] = Array.isArray(body['events']) ? (body['events'] as KitEventWire[]) : [];
-  return { ok: true, seeded: body['seeded'], seededAt, packages, sources, layers, events };
+  return { ok: true, seeded: body['seeded'], seededAt, packages, sources, layers };
+}
+
+const DRIFT_STATES: readonly DriftRow['state'][] = ['same', 'differs', 'unmeasured'];
+
+function entryOf(v: unknown): KitEntry | null {
+  return isRecord(v) && isStr(v['name']) && isStr(v['version']) && typeof v['builtin'] === 'boolean'
+    ? { name: v['name'], version: v['version'], builtin: v['builtin'] } : null;
 }
 
 function driftRowOf(v: unknown): DriftRow | null {
   if (!isRecord(v) || !isStr(v['sessionId']) || !(v['account'] === null || isStr(v['account'])) || !isStr(v['project']) || !isStr(v['role'])) return null;
-  if (!isOneOf(['same', 'differs', 'unmeasured'] as const, v['state']) || !(v['why'] === null || isStr(v['why']))) return null;
-  if (!isStrings(v['missing']) || !isStrings(v['extra'])) return null;
-  return v as unknown as DriftRow;
+  if (!isOneOf(DRIFT_STATES, v['state']) || !(v['why'] === null || isStr(v['why']))) return null;
+  const kit = listOf(v['kit'], entryOf);
+  const homeOnly = v['homeOnly'];
+  if (kit === null || !isStrings(v['loadsNow']) || !isStrings(v['missing']) || !isStrings(v['extra']) || typeof v['userSourceLoads'] !== 'boolean') return null;
+  if (!isRecord(homeOnly) || !isStrings(homeOnly['skills']) || !isStrings(homeOnly['agents']) || !isStrings(homeOnly['mcpServers']) || !isCount(homeOnly['foreignHooks'])) return null;
+  const why = v['why'];
+  return {
+    sessionId: v['sessionId'], account: v['account'], project: v['project'], role: v['role'], state: v['state'],
+    // A reason this console does not list (a newer server's) is read as none, and `unmeasuredWords(null)` says the generic sentence.
+    why: why === null ? null : (isOneOf(DRIFT_UNMEASURED_WORDS, why) ? why : null),
+    kit, loadsNow: v['loadsNow'], missing: v['missing'], extra: v['extra'],
+    homeOnly: { skills: homeOnly['skills'], agents: homeOnly['agents'], mcpServers: homeOnly['mcpServers'], foreignHooks: homeOnly['foreignHooks'] },
+    userSourceLoads: v['userSourceLoads'],
+  };
 }
 
 /** `GET /api/kit/drift`, or null for an answer this console cannot read. */
@@ -320,4 +346,47 @@ export function seedAnswerOf(body: unknown): KitSeedAnswer | null {
   const held = body['roleLayersHeld'];
   if (plan === null || expect === null || !isStrings(held)) return null;
   return { ok: true, seeded: false, plan, expect, roleLayersHeld: held };
+}
+
+// ─── The reads, every answer read (a refusal and a 404 included) ───────────────────────────────────────────────────────
+
+/** What one of the three reads answered: its view, or why it has none. Each is its own state, none folded into another: a server
+ *  without the read (`absent`), a refusal with its word (`refused`), an answer this console cannot read (`unreadable`), and a
+ *  request that got no answer (`no-answer`). */
+export type KitRead<T> =
+  | { readonly kind: 'view'; readonly view: T }
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'refused'; readonly word: string | null }
+  | { readonly kind: 'unreadable' }
+  | { readonly kind: 'no-answer' };
+
+export const KIT_NO_ANSWER = { kind: 'no-answer' } as const;
+
+function readKit<T>(status: number, body: unknown, of: (b: unknown) => T | null): KitRead<T> {
+  if (status >= 200 && status < 300) {
+    const view = of(body);
+    return view === null ? { kind: 'unreadable' } : { kind: 'view', view };
+  }
+  if (status === 404) return { kind: 'absent' };
+  return { kind: 'refused', word: bodyWordOf(body) };
+}
+
+export const readKitStore = (status: number, body: unknown): KitRead<KitStoreAnswer> => readKit(status, body, kitAnswerOf);
+export const readKitDrift = (status: number, body: unknown): KitRead<KitDriftAnswer> => readKit(status, body, driftAnswerOf);
+export const readKitSeed = (status: number, body: unknown): KitRead<KitSeedAnswer> => readKit(status, body, seedAnswerOf);
+
+/** The three parts a read can fail for, by the name the sentence uses. */
+export const KIT_PART_NAMES = { store: 'kit store', drift: 'drift', seed: 'seed preview' } as const;
+
+/** Why a read has no view, in words naming the part that failed; null for a read that has one. A refusal reads through
+ *  `doorWordText`, so no raw word and no status is drawn. */
+export function kitReadWords(part: keyof typeof KIT_PART_NAMES, read: KitRead<unknown>): string | null {
+  const name = KIT_PART_NAMES[part];
+  switch (read.kind) {
+    case 'view': return null;
+    case 'absent': return KIT_WORDS.absentPart(name);
+    case 'refused': return KIT_WORDS.refusedPart(name, doorWordText(read.word));
+    case 'unreadable': return KIT_WORDS.unreadablePart(name);
+    case 'no-answer': return KIT_WORDS.noAnswerPart(name);
+  }
 }

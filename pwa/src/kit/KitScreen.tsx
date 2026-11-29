@@ -8,24 +8,23 @@
 //
 // READ ONCE, READ AGAIN ON REQUEST, NEVER POLLED. Each drift and preview read runs a census on the fleet box, so the screen asks for
 // each once on open and again on "Read again", and after a write that could have moved it (a save re-reads the store and the drift,
-// the seed all three; a refusal re-reads only what it was about). The reads are the card read's (`useCardRead`).
+// the seed all three; a refusal re-reads only what it was about). Each read is kept as its `KitRead` (`useKitRead`): a refusal is an answer, read by word, so a part says which read failed and why.
 //
 // EVERY WRITE IS SENT, NEVER JUDGED. A write goes through the card door (`useCardDoor`) and its one step-up, as the Overlord's cards do:
 // the door asks the step-up for a widening, the screen shows the section's one `ConfirmItsYou` in the part whose act was refused, and the
 // operator presses the act again. A refusal reads through `kitRefusalText`, never as its wire word.
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, PageScaffold, Section, Select } from '@ccrc/ui';
 import type { DriftRow, KitPackage, KitSource, SeedPlan, SeedExpectation } from '../../../shared/kit';
 import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
 import { api } from '../lib/api';
 import { navigate } from '../lib/router';
-import { DoorLines, useCardDoor, useCardRead, valueOf, type SectionCtx } from '../screens/settings/overlordCards';
-import type { ReadState } from '../overlord/readState';
+import { DoorLines, useCardDoor, type SectionCtx } from '../screens/settings/overlordCards';
 import {
-  DRIFT_STATE_LABEL, KIT_WORDS as W, addChoicesOf, driftAnswerOf, driftSummary, hookWarningOf, kitAnswerOf, kitRefusalText, layerRowsOf,
-  layerSavedWords, partsLine, seedAnswerOf, seedAppliedWords, seedCountsLine, seedLeftOutLines, seedRoleLayersHeldLine, sortDriftRows,
-  sourceSavedWords, unmeasuredWords, type LayerRow,
+  DRIFT_STATE_LABEL, KIT_WORDS as W, addChoicesOf, driftSummary, hookWarningOf, kitReadWords, kitRefusalText, layerRowsOf,
+  layerSavedWords, partsLine, seedAppliedWords, seedCountsLine, seedLeftOutLines, seedRoleLayersHeldLine, sortDriftRows,
+  sourceSavedWords, unmeasuredWords, type KitRead, type LayerRow, KIT_PART_NAMES,
 } from './kitWords';
 import './kit.css';
 
@@ -34,13 +33,27 @@ const NO_STEP_UP_DEPS: StepUpDeps = {};
 const ASSUME_FRESH = Infinity;
 const refuse = (err: unknown): string => kitRefusalText(err);
 
-/** What a read says when it has no value: loading, or why it failed (its error is a status, never a word of the server's). */
-function ReadNote({ read, what }: { readonly read: ReadState<unknown>; readonly what: string }): ReactNode {
-  if (read.state === 'loading') return <p className="kit-note" role="status">{W.loading}</p>;
-  if (read.state === 'unmeasured' || read.state === 'stale') {
-    return <p className="kit-note" role="status" data-kit-unread={what}>{W.unread(read.error)}</p>;
-  }
-  return null;
+/** One of the three reads, kept as its `KitRead` (every answer read, a refusal and a 404 included, so the part can say which read
+ *  failed and why). `null` is the read in flight. It is `useCardRead`'s idiom without its `T | null` parse: that reader would need a
+ *  cast to hand back a typed view, and the card read is shared with other cards, so it is left as it is. The newest read wins. */
+function useKitRead<T>(call: () => Promise<KitRead<T>>): { readonly read: KitRead<T> | null; readonly reread: () => Promise<void> } {
+  const [read, setRead] = useState<KitRead<T> | null>(null);
+  const seq = useRef(0);
+  const mounted = useRef(true);
+  const reread = async (): Promise<void> => {
+    const mine = ++seq.current;
+    const r = await call();
+    if (mine === seq.current && mounted.current) setRead(r);
+  };
+  useEffect(() => { mounted.current = true; void reread(); return () => { mounted.current = false; }; }, []);
+  return { read, reread };
+}
+
+/** What a part says when its read has no view: loading, or which read failed and why, in words. */
+function ReadNote({ part, read }: { readonly part: keyof typeof KIT_PART_NAMES; readonly read: KitRead<unknown> | null }): ReactNode {
+  if (read === null) return <p className="kit-note" role="status">{W.loading}</p>;
+  const text = kitReadWords(part, read);
+  return text === null ? null : <p className="kit-note" role="status" data-kit-unread={part}>{text}</p>;
 }
 
 function Names({ names, data }: { readonly names: readonly string[]; readonly data?: string }): ReactNode {
@@ -207,9 +220,9 @@ function SeedPart({ ctx, plan, expect, held, reread }: {
 }
 
 export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDeps?: StepUpDeps }): ReactNode {
-  const store = useCardRead(() => api.kitStore(), kitAnswerOf);
-  const drift = useCardRead(() => api.kitDrift(), driftAnswerOf);
-  const seed = useCardRead(() => api.kitSeedPreview(), seedAnswerOf);
+  const store = useKitRead(() => api.kitStore());
+  const drift = useKitRead(() => api.kitDrift());
+  const seed = useKitRead(() => api.kitSeedPreview());
   const stepUp = useStepUp(ASSUME_FRESH, stepUpDeps);
   const [asking, setAsking] = useState<string | null>(null);
   const ask = useCallback((card: string | null): void => { setAsking(card); }, []);
@@ -224,13 +237,13 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
   /** After the seed: it moved all three; a refusal (the homes changed, already seeded) re-reads the preview and the store. */
   const afterSeed = async (done: boolean): Promise<void> => { await (done ? readAll() : Promise.all([store.reread(), seed.reread()])); };
 
-  const kit = valueOf(store.read);
-  const driftV = valueOf(drift.read);
-  const seedV = valueOf(seed.read);
+  const kit = store.read?.kind === 'view' ? store.read.view : null;
+  const driftV = drift.read?.kind === 'view' ? drift.read.view : null;
+  const seedV = seed.read?.kind === 'view' ? seed.read.view : null;
   const back = { label: 'Back to Settings', onClick: () => navigate('/settings') };
   const actions = <Button variant="ghost" size="fit" onClick={() => { void readAll(); }}>{W.readAgain}</Button>;
 
-  if (store.read.state === 'absent') {
+  if (store.read?.kind === 'absent') {
     return (
       <PageScaffold title={W.title} back={back}>
         <p className="kit-note" role="status" data-kit-absent>{W.absent}</p>
@@ -244,7 +257,7 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
       <div className="kit-place" data-kit-place>
         <Section level={2} title={W.driftTitle} purpose={W.driftPurpose} data-kit-part="drift">
           <div className="kit-part">
-            <ReadNote read={drift.read} what="drift" />
+            <ReadNote part="drift" read={drift.read} />
             {driftV !== null && (
               <>
                 <p className="kit-summary" data-kit-drift-summary>{driftSummary(driftV.rows)}</p>
@@ -257,7 +270,7 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
         </Section>
         <Section level={2} title={W.layersTitle} purpose={W.layersPurpose} data-kit-part="layers">
           <div className="kit-part">
-            <ReadNote read={store.read} what="store" />
+            <ReadNote part="store" read={store.read} />
             {kit !== null && (
               <ul className="kit-list">
                 {layerRowsOf(kit.layers).map((r) => <LayerItem key={`${r.scope}:${r.key}`} ctx={ctx} row={r} store={kit.packages} reread={afterWrite} />)}
@@ -282,7 +295,7 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
         {showSeed && (
           <Section level={2} title={W.seedTitle} purpose={W.seedPurpose} data-kit-part="seed">
             <div className="kit-part">
-              <ReadNote read={seed.read} what="seed" />
+              <ReadNote part="seed" read={seed.read} />
               {preview !== null && <SeedPart ctx={ctx} plan={preview.plan} expect={preview.expect} held={preview.roleLayersHeld} reread={afterSeed} />}
             </div>
           </Section>
