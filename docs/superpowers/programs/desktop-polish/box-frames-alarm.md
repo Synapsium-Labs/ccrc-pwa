@@ -575,6 +575,24 @@ version are compared" holds an older build with every other part at `1e927e9e1f7
 - F5: `shared/pane-glyph.ts`'s header names all four importers, the sender's among them.
 - F7: T23's row says what it exercises, and plan section 3.3's clause names the over-cap exception.
 
+**Evidence (fix round 1).** Every run went through the test slice, one file at a time, at this round's head, on a box at load
+8 to 11.
+- The three alarm suites: shape 40 of 40, standing 32 of 32, standing route 10 of 10. The route suite's first run, and
+  the frames lane capture suite's first two, timed out in their 20 s template-database hook under load; each was green
+  alone after that.
+- The frames lane (capture 32 of 32, decider 10 of 10), store (35 of 35), capture (14 of 14), capture frames (24 of 24)
+  and reduce (157 of 157) suites; `pane-glyph` 4 of 4; the W7 census, now reading the shape file, 55 of 55.
+- `rings`, 12 files (135 cases); `single-definition`, 54 files (1,732 cases).
+- The same 86 guard suites as in section 12, which read `docs/` or `shared/`: 83 green. The other three are the reds
+  `main` shares, measured in section 12:
+  - `feed-writers-pin`: the same 10 of 61;
+  - `mail-revive`: the dead-lifecycle case at 20.1 s against its 20 s bound;
+  - `secret-mask`: one timing case of "the drawer echoes at once".
+
+  `delegation-wave3.integration` was green this time (36 of 36).
+- The public-repo guards, one worker: `topology-clean` 62 of 62, `public-text` 20 of 20.
+- The mutants of this round: P01 to P60, G01 and T24 to T26 all red as listed above; N01 to N03 green, as they must be.
+
 **Evidence (wave 202).** Every run went through the test slice, one file at a time, at the wave's head (`main` at
 `a67a0f3ab7` plus this wave), on a box at load 10 to 15 whose slice killed workers for memory several times.
 `FRAMES_RECIPE_VERSION` still prints `497e2fd1732fcb5d` and `DELIVERY_RECIPE_VERSION` `da16fe2f55551e0b` (a scratch case
