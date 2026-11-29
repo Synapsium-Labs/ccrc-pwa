@@ -45644,7 +45644,7 @@ _kit_plugin_parts() {   # install-path -> the plugin's parts as one JSON value, 
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
   _kit_json "$p/.claude-plugin/plugin.json" '{"hooks":[],"mcp":[],"other":false}' '
     if type == "object" then . as $o
-      | (["hooks", "mcpServers"] | map(. as $k | if ($o | has($k)) then ($o[$k] | if type == "object" then [keys, false] elif type == "null" then [[], false] else [[], true] end) else [[], false] end)) as $d
+      | (["hooks", "mcpServers"] | map(. as $k | if ($o | has($k)) then ($o[$k] | if type == "object" then [keys, false] else [[], true] end) else [[], false] end)) as $d
       | {hooks: $d[0][0], mcp: $d[1][0], other: ($d[0][1] or $d[1][1])}
     else error("shape") end'
   [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
@@ -45679,7 +45679,7 @@ _kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
   _kit_json "$1" '[]' '
     def clean: (if test("^[A-Za-z][A-Za-z0-9+.-]*://") then (index("://") as $i | .[0:$i + 3] + (.[$i + 3:] | sub("^[^/]*@"; "")))
-                else sub("^[^/@]*@"; "") end) | sub("[?#].*$"; "");
+                else sub("^[^/]*@(?=[^/:@]+:)"; "") end) | sub("[?#].*$"; "");
     if type == "object" then to_entries | sort_by(.key) | map(
       (.value | if type == "object" then . else error("shape") end) as $v
       | ($v.source | if type == "object" then . elif type == "string" then {source: "other", url: .} else {} end) as $s

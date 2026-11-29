@@ -325,13 +325,18 @@ describe('ccd kit-homes: a plugin manifest that declares hooks or MCP servers in
     }
   });
 
-  it('an absent manifest, or one that declares neither, changes nothing; a null value is not a declaration', () => {
+  it.each(['hooks', 'mcpServers'])('a present null %s makes the plugin parts unreadable', (field) => {
+    plantPlugin(JSON.stringify({ [field]: null }));
+    expect(partsOf()).toBe('unreadable');
+  });
+
+  it('an absent manifest, absent declarations, and empty objects leave the parts measured', () => {
     const none = { skills: [], agents: [], mcpServers: [], hookEvents: [] };
     plantPlugin(null);
     expect(partsOf()).toEqual(none);
     plantPlugin(JSON.stringify({ name: 'pkg-a', version: '1.0.0' }));
     expect(partsOf()).toEqual(none);
-    plantPlugin(JSON.stringify({ hooks: null, mcpServers: {} }));
+    plantPlugin(JSON.stringify({ hooks: {}, mcpServers: {} }));
     expect(partsOf()).toEqual(none);
   });
 });
@@ -402,6 +407,11 @@ describe('ccd kit-homes: what never leaves ccd', () => {
       { name: 'm6', kind: 'other', location: 'https://host.example/x' },
       { name: 'm7', kind: 'git', location: 'host.example:o/r.git' },
     ]);
+  });
+
+  it('a relative directory location containing @ keeps its full path', () => {
+    put('acct-a', 'plugins/known_marketplaces.json', { m1: { source: { source: 'directory', path: 'team@mirror/catalog' } } });
+    expect(homeOf(census().line, 'acct-a').marketplaces).toEqual([{ name: 'm1', kind: 'directory', location: 'team@mirror/catalog' }]);
   });
 
   it('an scp-form location loses any userinfo before its @, a bare token included', () => {

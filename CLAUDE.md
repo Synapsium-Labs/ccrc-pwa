@@ -755,6 +755,11 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   the server sent over the agent link, never by the token it hands out) and `POST /api/token/rotate` (session-only,
   the console's "Rotate now") consult no box token either; they register from `server/src/token/routes.ts`, which
   the census reads as a lane source of its own and checks against `CODE_DOORS` and `TOKEN_DOORS` in both directions.
+  Kit's reads, `GET /api/kit`, `GET /api/kit/drift` and `GET /api/kit/seed`, are session-gated when armed. Its writes,
+  `POST /api/kit/seed`, `PUT /api/kit/layers/:scope/:key` and `PUT /api/kit/sources/:name`, ask the account gate,
+  with step-up for applying the seed or widening a layer or source trust. None consults the box token. All six register
+  from `server/src/kit/routes.ts`, which the census checks against `KIT_DOOR_KEYS` in both directions, outside the
+  coordination-write counts.
   Don't assume — read the guards.
 - **The dispatch cap counts ACTIVE runs** (`ACTIVE_RUN_STATES` in `shared/api.ts`: `dispatched`, `working`,
   `unknown`) — a run at `awaiting-review`/`merging`/`closing`/`planned` holds no slot, and `advance -> working`

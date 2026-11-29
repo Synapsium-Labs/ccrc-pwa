@@ -1810,8 +1810,8 @@ describe('the frames read: a helper-registered route whose box-token check is co
 // account gate (a step-up for the seed, a widening layer and a trusted source). Like the accounts doors they are session-only
 // operator acts, never a box token, and they change no coordination state a coordinator reads, so the census is the accounts
 // surface's: every registration is a door in `KIT_DOOR_KEYS`, in both directions; no file under `server/src/kit/` consults the
-// box token; none is EXEMPT; a planted call is SEEN; and the doors join neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so CLAUDE.md's
-// box-token bullet owes them no sentence.
+// box token; none is EXEMPT; a planted call is SEEN; and the doors join neither `SESSION_ONLY_ALL` nor `ALL_LANES`.
+// CLAUDE.md's box-token bullet names them separately, without changing the coordination-write counts.
 describe('the kit surface: six session-only doors, no box token (Kit W1 A8)', () => {
   const KIT_SRC = read('server/src/kit/routes.ts');
   /** Every source file of the kit context, by listing the directory, so a file added there is read without an edit here. */
@@ -1838,6 +1838,12 @@ describe('the kit surface: six session-only doors, no box token (Kit W1 A8)', ()
       .toEqual([...KIT_DOOR_KEYS].sort());
   });
 
+  it("CLAUDE.md's box-token bullet names every Kit door by method and path", () => {
+    const bullet = passage('CLAUDE.md, the box-token bullet', CLAUDE_MD,
+      '- **Box token gates every coordination WRITE**', '\n- **');
+    expect(bullet.match(/`(?:GET|POST|PUT|PATCH|DELETE) \/api\/kit(?:[\/][^`]+)?`/g)?.sort())
+      .toEqual(REGISTERED.map((key) => `\`${key}\``).sort());
+  });
   it('no kit file consults the box token, and no kit door is EXEMPT (gate.ts, read as text)', () => {
     for (const rel of KIT_FILES) {
       const src = read(rel);
