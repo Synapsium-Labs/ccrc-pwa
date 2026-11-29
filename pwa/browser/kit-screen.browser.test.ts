@@ -21,7 +21,9 @@ const pkg = (name: string, hookEvents: string[] = []): KitPackage => ({
   name, version: '1.2.0', source: 'market-a', kind: 'claude-code-plugin',
   parts: { skills: ['skill-a'], agents: [], mcpServers: [], hookEvents },
 });
-const PACKAGES = [pkg('pkg-a@market-a'), pkg('pkg-b@market-a', ['PreToolUse'])];
+/** A 60-character name with no break opportunity but its `@`, so a chip must wrap it inside the place or overflow. */
+const LONG = `${'p'.repeat(51)}-long@market-a`;
+const PACKAGES = [pkg('pkg-a@market-a'), pkg('pkg-b@market-a', ['PreToolUse']), pkg(LONG)];
 
 const row = (over: Partial<DriftRow>): DriftRow => ({
   sessionId: 's1', account: 'acct-a', project: 'project-a', role: 'worker', state: 'same', why: null, kit: [], loadsNow: [],
@@ -31,7 +33,7 @@ const DRIFT: KitDriftAnswer = {
   ok: true, census: { homesRead: 2, homesUnread: 1 }, rolesAt: 1,
   rows: [
     row({ sessionId: 's-same', account: 'acct-a' }),
-    row({ sessionId: 's-differs', account: 'acct-b', state: 'differs', missing: ['pkg-a@market-a'], extra: ['pkg-x@market-a'] }),
+    row({ sessionId: 's-differs', account: 'acct-b', state: 'differs', missing: ['pkg-a@market-a', LONG], extra: ['pkg-x@market-a'] }),
     row({ sessionId: 's-unmeasured', account: null, state: 'unmeasured', why: 'account-unmeasured' }),
   ],
 };
@@ -41,16 +43,18 @@ const storeOf = (workerPackages: readonly string[]): KitStoreAnswer => ({
   layers: [
     { scope: 'role', key: 'worker', packages: workerPackages },
     { scope: 'role', key: 'reviewer', packages: ['pkg-a@market-a'] },
-    { scope: 'project', key: 'project-a', packages: ['pkg-a@market-a'] },
+    { scope: 'project', key: 'project-a', packages: ['pkg-a@market-a', LONG] },
   ],
 });
 
+let dist: string | undefined;
 let server: DistServer | undefined;
 let browser: Browser | undefined;
 
 beforeAll(async () => {
   const executablePath = resolveChrome(); // throws on a box with no Chrome: red, never skipped
-  server = await serveDist(sharedDist());
+  dist = sharedDist();
+  server = await serveDist(dist);
   browser = await chromium.launch({ executablePath, headless: true });
 }, 180_000);
 
@@ -60,6 +64,21 @@ afterAll(async () => {
 });
 
 const sideways = (): number => document.documentElement.scrollWidth - document.documentElement.clientWidth;
+
+/** Inside the place, where the shell's panes (overflow-x hidden) hide an overflow from the document check above: every element
+ *  of the place that is wider inside than out, and every chip or item whose right edge is past the place's. */
+const overflowInside = (): string[] => {
+  const place = document.querySelector<HTMLElement>('[data-kit-place]')!;
+  const edge = place.getBoundingClientRect().right + 1;
+  const bad: string[] = [];
+  for (const el of [place, ...place.querySelectorAll<HTMLElement>('*')]) {
+    if (el.getClientRects().length === 0) continue;
+    const name = `${el.tagName.toLowerCase()}.${el.className} "${(el.textContent ?? '').slice(0, 24)}"`;
+    if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) bad.push(`scrollWidth ${name}`);
+    if (el.matches('.kit-chip, .kit-item, .kit-note, .kit-name') && el.getBoundingClientRect().right > edge) bad.push(`right edge ${name}`);
+  }
+  return bad;
+};
 
 async function openKit(width: number) {
   const worker = ['pkg-a@market-a', 'pkg-b@market-a'];
@@ -93,18 +112,21 @@ async function openKit(width: number) {
 const chipsOf = (page: Page): Promise<string[]> =>
   page.$$eval('[data-kit-layer="role:worker"] [data-kit-layer-package]', (els) => els.map((e) => e.getAttribute('data-kit-layer-package') ?? ''));
 
-describe.each([[390, 844], [1440, 900]] as const)('the Kit screen at %i px', (width) => {
+describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', ({ width }) => {
   it('loads from its three reads, scrolls nowhere sideways, reaches every drift row and throws nothing', async () => {
     const { ctx, page, errors } = await openKit(width);
     try {
       expect(await page.evaluate(() => location.pathname)).toBe('/kit');
       expect(await page.$$eval('[data-kit-drift-row]', (r) => r.map((e) => e.getAttribute('data-kit-state')).sort())).toEqual(['differs', 'same', 'unmeasured']);
-      expect(await page.$$eval('[data-kit-package]', (r) => r.length), 'two packages').toBe(2);
+      expect(await page.$$eval('[data-kit-package]', (r) => r.length), 'three packages').toBe(3);
       expect(await page.$$eval('[data-kit-source]', (r) => r.length), 'two sources').toBe(2);
       expect(await page.$$eval('[data-kit-hook-warning]', (r) => r.length), 'the hook package carries a warning').toBeGreaterThanOrEqual(1);
       expect(await page.$$eval('[data-kit-layer]', (r) => r.map((e) => e.getAttribute('data-kit-layer'))), 'role layers, then the project layer').toContain('project:project-a');
       expect(await page.$('[data-kit-part="seed"]'), 'a seeded store draws no seed part').toBeNull();
       expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
+      expect(await page.evaluate(overflowInside), 'overflow inside the place').toEqual([]);
+      expect(await page.$$eval('[data-kit-layer="project:project-a"] [data-kit-layer-package]', (e) => e.map((x) => x.getAttribute('data-kit-layer-package'))), 'the long name is drawn').toContain(LONG);
+      expect(await page.$$eval('[data-kit-names="missing"] .kit-chip', (e) => e.map((x) => x.textContent))).toContain(LONG);
       const vw = await page.evaluate(() => document.documentElement.clientWidth);
       for (const id of ['s-same', 's-differs', 's-unmeasured']) {
         const item = page.locator(`[data-kit-drift-row="${id}"]`);
@@ -135,6 +157,7 @@ describe.each([[390, 844], [1440, 900]] as const)('the Kit screen at %i px', (wi
       await expect.poll(async () => (await chipsOf(page)).join(',')).toBe('pkg-a@market-a,pkg-b@market-a');
       expect(puts.map((p) => p.body)).toEqual([{ packages: ['pkg-b@market-a'] }, { packages: ['pkg-b@market-a', 'pkg-a@market-a'] }]);
       expect(await page.evaluate(sideways), 'sideways scroll after the writes').toBe(0);
+      expect(await page.evaluate(overflowInside), 'overflow inside the place after the writes').toEqual([]);
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();
