@@ -23,6 +23,8 @@ import { OverlordActJournal, overlordActsFileAt } from '../src/coord/overlordAct
 import {
   actById, settleActInTx, writeActInTx, type ActJournalAppend, type ActJournalPort, type ActWrite, type ActWritten,
 } from '../src/coord/overlordActsStore.js';
+import * as mayAct from '../src/coord/overlordMayAct.js';
+import { allowFor } from './actCases.js';
 import { fakeTime } from './fakeTime.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
@@ -51,11 +53,12 @@ function rig() {
 const actLines = (db: DatabaseSync): number =>
   (db.prepare("SELECT count(*) AS n FROM overlord_sequence WHERE kind = 'act'").get() as { n: number }).n;
 
-/** The store suite's write input (`actCases.ts#applyInput`), with the journal's highest as the caller passes it. */
+/** The store suite's write input (`actCases.ts#applyInput`), with the journal's highest as the caller passes it. Its allow is the
+ *  decider's own (`actCases.ts#allowFor`), as the store spends only an allow the decider minted (#3759). */
 let seed = 0;
 const input = (actor: RecordedActor, id: number, state: 'pending' | 'done', journalHighest: number | null): ActWrite => ({
-  allow: { act: 'relay', effect: null, programme: 'prog-a', incarnation: null, naturalKey: '', cell: 'allow', generationId: 2 },
-  kind: 'relay', state, target: { kind: 'request', id, revision: 0 }, targets: [{ kind: 'request', id: String(id), revision: 0 }],
+  allow: allowFor(mayAct, { act: 'relay', programme: { id: 3, incarnation: 2 }, naturalKey: `["relay","request",${id},0]` }),
+  kind: 'relay', effect: null, programme: { slug: 'prog-a', id: 3, incarnation: 2 }, cell: 'allow', state, target: { kind: 'request', id, revision: 0 }, targets: [{ kind: 'request', id: String(id), revision: 0 }],
   requestId: id, widens: null, opens: null, summary: 'route it', why: 'its owner', authority: 'own', actor,
   identityStrength: 'attributed', isolation: 'shared-user', fence: { term: 1, generationId: 2, model: null, lane: null },
   op: { key: (++seed).toString(16).padStart(32, 'a'), door: 'relay', callSha256: 'c'.repeat(64), sessionId: 'overlord-a' },
