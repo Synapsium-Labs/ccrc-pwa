@@ -30,7 +30,7 @@ const unreadableHome = (): CensusHome => ({
   account: 'acct-b', state: 'unreadable', detail: 'home-missing',
   parts: { ...ALL_READ }, enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], agents: [], mcpServers: [], hooks: [],
 });
-const lineOf = (homes: unknown[], extra: Record<string, unknown> = {}): Record<string, unknown> => ({ v: 1, verb: 'kit-homes', ok: true, homes, ...extra });
+const lineOf = (homes: unknown, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ v: 1, verb: 'kit-homes', ok: true, homes, ...extra });
 
 const ran = (stdout: string, over: Partial<{ ok: boolean; stderr: string }> = {}): CcdResult => ({
   ran: true, ok: over.ok ?? true, stdout, stderr: over.stderr ?? '', killed: false, signal: null,
