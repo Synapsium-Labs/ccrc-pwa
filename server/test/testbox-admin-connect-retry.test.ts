@@ -9,6 +9,7 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, 
 import path from 'node:path';
 import { makeBox, makeWorld, install, REPO, type Box, type World } from './testboxBoxFixture.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
+import { itLinuxOnly } from './platformFixtures.js';
 
 removeTmpFixturesEachTest();
 
@@ -91,7 +92,7 @@ describe('connect: try again against the real installer (D-8166, TC7)', () => {
     expect(mode(b.boxFile)).toBe('600');
   });
 
-  it('the service token is written again over the one a first pairing left, at 0600 (a second pairing of the same box)', () => {
+  itLinuxOnly('test-box')('the service token is written again over the one a first pairing left, at 0600 (a second pairing of the same box)', () => {
     const shim = mkTmp('ccrc-tb-token-shim-');
     shimOwners(shim);
     // The service user is this test's own user, and the drop starts what follows `--` as this user (no root here).

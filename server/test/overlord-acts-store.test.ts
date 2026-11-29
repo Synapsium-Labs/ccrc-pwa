@@ -2,7 +2,7 @@
 // the act store, the one owner of the SQL of `overlord_acts`. Decide, append, apply: a refusal writes nothing and reserves no id;
 // the apply runs inside the journal's call. The journal port is a double that records what it was handed and runs the apply as the
 // act journal will. Fixture databases in temp dirs only, neutral names, never the live HOME.
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { copyFileSync, mkdirSync } from 'node:fs';
@@ -13,11 +13,12 @@ import {
   actById, actByNaturalKey, actByOpKey, actCountReader, highestActId, openActs, settleActInTx, writeActInTx,
   type ActJournalAppend, type ActJournalPort, type ActWrite,
 } from '../src/coord/overlordActsStore.js';
-import type { ActJournalRecord } from '../src/coord/overlordActs.js';
-import { ACT_CEILING_WINDOW_MS, type OverlordActKind } from '../../shared/overlord.js';
+import { actNaturalKey, type ActJournalRecord } from '../src/coord/overlordActs.js';
+import { ACT_CEILING_WINDOW_MS, actRow, type ActRowLookup, type OverlordActKind } from '../../shared/overlord.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
-import { actApplyCases } from './actCases.js';
+import { actAllowStoreCases, actApplyCases, actSettleLineCases, allowFor, type AllowAsk } from './actCases.js';
 import * as store from '../src/coord/overlordActsStore.js';
+import * as mayAct from '../src/coord/overlordMayAct.js';
 
 let template = '';
 const opened: DatabaseSync[] = [];
@@ -64,15 +65,27 @@ const lines = (db: DatabaseSync): { kind: string; id: string; state: string; act
 
 let opSeed = 0;
 const opKey = (): string => (++opSeed).toString(16).padStart(32, '0');
-const input = (over: Partial<ActWrite> = {}, kind: OverlordActKind = 'relay'): ActWrite => ({
-  allow: { act: kind, effect: null, programme: 'prog-a', incarnation: null, naturalKey: '', cell: 'allow', generationId: 2 },
-  kind, state: 'done', target: { kind: 'request', id: 7, revision: 0 }, targets: [{ kind: 'request', id: '7', revision: 0 }],
-  requestId: 7, widens: null, opens: null, summary: 'route it', why: 'its owner', authority: 'own', actor: ACTOR,
-  identityStrength: 'attributed', isolation: 'shared-user', fence: { term: 1, generationId: 2, model: null, lane: null },
-  op: { key: opKey(), door: 'relay', callSha256: 'c'.repeat(64), sessionId: 'overlord-a' }, checks: [], journalHighest: null, ...over,
-});
-const write = (db: DatabaseSync, j: ActJournalPort, over: Partial<ActWrite> = {}, at = AT, kind: OverlordActKind = 'relay') =>
-  tx(db, () => writeActInTx(db, j, input(over, kind), at));
+const PROG_A = { slug: 'prog-a', id: 3, incarnation: 2 } as const;
+/** One write, and, unless `over.allow` names one, a fresh allow the decider minted for exactly that write (each allow is spent
+ *  once). `ask` changes what the allow is asked for, so a case can make it differ from the write. */
+const input = (over: Partial<ActWrite> = {}, kind: OverlordActKind = 'relay', ask: Partial<AllowAsk> = {}): ActWrite => {
+  const base: Omit<ActWrite, 'allow'> = {
+    kind, effect: null, programme: PROG_A, cell: 'allow', state: 'done', target: { kind: 'request', id: 7, revision: 0 },
+    targets: [{ kind: 'request', id: '7', revision: 0 }], requestId: 7, widens: null, opens: null, summary: 'route it', why: 'its owner',
+    authority: 'own', actor: ACTOR, identityStrength: 'attributed', isolation: 'shared-user',
+    fence: { term: 1, generationId: 2, model: null, lane: null },
+    op: { key: opKey(), door: 'relay', callSha256: 'c'.repeat(64), sessionId: 'overlord-a' }, checks: [], journalHighest: null, ...over,
+  };
+  const p = base.programme;
+  const allow = over.allow ?? allowFor(mayAct, { act: base.kind, effect: base.effect,
+    programme: p === null || p.id === null || p.incarnation === null ? null : { id: p.id, incarnation: p.incarnation }, cell: base.cell,
+    naturalKey: actNaturalKey(base.kind, base.target)?.key ?? 'no-key', generation: base.fence.generationId, ...ask });
+  return { ...base, allow };
+};
+const write = (db: DatabaseSync, j: ActJournalPort, over: Partial<ActWrite> = {}, at = AT, kind: OverlordActKind = 'relay', ask: Partial<AllowAsk> = {}) =>
+  tx(db, () => writeActInTx(db, j, input(over, kind, ask), at));
+/** The catalogue does not let `acknowledge` carry a relay; this synthetic row does, so a test can mint that carrier's allow. */
+const ACK_CARRIES_RELAY: ActRowLookup = (k) => (k === 'acknowledge' ? { ...actRow('acknowledge')!, mayCarry: ['relay'] } : actRow(k));
 
 describe('the write, outside and inside a transaction', () => {
   it('outside tx(), both writers refuse not-in-transaction, write nothing and never call the journal', () => {
@@ -258,6 +271,10 @@ describe('the settle', () => {
 describe('the applies (review 4205)', () => {
   for (const [name, run] of Object.entries(actApplyCases(store))) it(name, run);
 });
+// The first part's carry: the server's settle line on the other transitions, a group of its own (shared with the settle set).
+describe('the settle lines on the other transitions (act-rows-settle-line-other-transitions)', () => {
+  for (const [name, run] of Object.entries(actSettleLineCases(store))) it(name, run);
+});
 
 describe('the readers', () => {
   it('openActs lists pending and unknown rows only, oldest first', () => {
@@ -285,6 +302,14 @@ describe('the readers', () => {
 
 describe('the count reader (A6)', () => {
   const since = AT - ACT_CEILING_WINDOW_MS;
+  it('an unreadable count refuses inside the write as unmeasured, never passes, and nothing is appended', () => {
+    const db = openDb(); const j = journal(db);
+    db.exec('ALTER TABLE overlord_acts RENAME COLUMN effect TO effectGone');
+    const w = input();
+    expect(tx(db, () => writeActInTx(db, j, w, AT))).toMatchObject({ ok: false, error: 'unmeasured' });
+    expect(j.calls).toEqual([]);
+    expect(mayAct.isMayActAllow(w.allow)).toBe(true);
+  });
   it('a named programme whose count reads back no integer is unmeasured, while the same read with no programme is counted (F4)', () => {
     // A database stand-in whose first count is an integer and whose second is not: only the programme's count is unreadable.
     const stub = (): DatabaseSync => {
@@ -297,21 +322,20 @@ describe('the count reader (A6)', () => {
   it('counts rows not refused whose kind or effect is in the group, in all and for one programme, inside the window', () => {
     const db = openDb(); const j = journal(db);
     let n = 0;
-    const add = (kind: OverlordActKind, over: Partial<ActWrite> = {}, at = AT) => {
-      const r = write(db, j, { target: { kind: 'request', id: ++n, revision: 0 }, ...over }, at, kind);
+    const add = (kind: OverlordActKind, over: Partial<ActWrite> = {}, at = AT, ask: Partial<AllowAsk> = {}) => {
+      const r = write(db, j, { target: { kind: 'request', id: ++n, revision: 0 }, ...over }, at, kind, ask);
       expect(r.ok, JSON.stringify(r)).toBe(true);
     };
     add('relay');
-    add('relay', { allow: { act: 'relay', effect: null, programme: 'prog-b', incarnation: null, naturalKey: '', cell: 'allow', generationId: 2 } });
+    add('relay', { programme: { slug: 'prog-b', id: 4, incarnation: 1 } });
     add('nudge-owner');
     add('relay', {}, since - 1);
     add('relay', { state: 'pending' });
     expect(tx(db, () => settleActInTx(db, j, 5, 'refused', 'door', AT)).ok).toBe(true);
-    // A carrier whose effect is in a second group counts in both; a kind that is not itself counted counts by its effect.
-    add('relay', { allow: { act: 'relay', effect: 'widen-scope', programme: 'prog-a', incarnation: null, naturalKey: '', cell: 'allow', generationId: 2 },
-      widens: { programme: 'prog-a' } });
-    add('acknowledge', { allow: { act: 'acknowledge', effect: 'relay', programme: 'prog-a', incarnation: null, naturalKey: '', cell: 'allow', generationId: 2 },
-      target: { kind: 'message', id: 99, revision: 0 } });
+    // A carrier whose effect is in a second group counts in both; a kind that is not itself counted counts by its effect. The
+    // catalogue does not let acknowledge carry a relay, so that allow is minted over a synthetic row (the decider's test seam).
+    add('relay', { effect: 'widen-scope', widens: { programme: 'prog-a' } });
+    add('acknowledge', { effect: 'relay', target: { kind: 'message', id: 99, revision: 0 } }, AT, { lookup: ACK_CARRIES_RELAY });
     db.prepare('UPDATE overlord_acts SET overturnedAt = ? WHERE id = 1').run(AT + 5);
     const c = actCountReader(db);
     expect(c.count('relay', null, since)).toEqual({ kind: 'counted', programme: null, all: 5 });
@@ -332,10 +356,182 @@ describe('the count reader (A6)', () => {
 
   it("a carried widening counts in the effect's group: a second one past the cap refuses act-ceiling naming o3-effect", () => {
     const db = openDb(); const j = journal(db);
-    const widen = (id: number) => write(db, j, { target: { kind: 'request', id, revision: 0 }, widens: { programme: 'prog-a' },
-      allow: { act: 'relay', effect: 'widen-scope', programme: 'prog-a', incarnation: null, naturalKey: '', cell: 'allow', generationId: 2 } });
+    const widen = (id: number) => write(db, j, { target: { kind: 'request', id, revision: 0 }, effect: 'widen-scope', widens: { programme: 'prog-a' } });
     expect(widen(1).ok).toBe(true);
     expect(widen(2)).toMatchObject({ ok: false, error: 'act-ceiling', group: 'o3-effect' });
     expect(db.prepare('SELECT effect, widens, widenedProgramme FROM overlord_acts').all()).toEqual([{ effect: 'widen-scope', widens: 1, widenedProgramme: 'prog-a' }]);
+  });
+});
+
+// Act rows A, part three (Task A6; F5, F4, F1): the write takes the may-act decider's own allow. Each refusal below writes nothing
+// and never reaches the journal; whether the allow is still usable after it is the spend's order (brief item 3).
+describe('the allow (A6)', () => {
+  const fresh = (w: ActWrite): boolean => mayAct.isMayActAllow(w.allow);
+  const refusedClean = (db: DatabaseSync, j: Double, r: unknown, error: string, detail?: string): void => {
+    expect(r).toMatchObject(detail === undefined ? { ok: false, error } : { ok: false, error, detail });
+    expect(j.calls).toEqual([]);
+    expect(count(db)).toBe(0);
+  };
+
+  it('an allow the decider did not mint is allow-forged: a literal, a spread copy, an assigned copy, a frozen clone, a structured clone', () => {
+    const db = openDb(); const j = journal(db);
+    const w = input();
+    const { allow } = w;
+    const copies: readonly [string, unknown][] = [
+      ['a literal', { word: 'allow', mode: 'act', authority: { kind: 'none', id: null }, act: 'relay', effect: null,
+        target: { programme: 3, incarnation: 2 }, naturalKey: allow.naturalKey, cell: 'allow', generation: 2 }],
+      ['a spread copy', { ...allow }],
+      ['an assigned copy', Object.assign({}, allow)],
+      ['a frozen clone', Object.freeze({ ...allow, target: Object.freeze({ ...allow.target }) })],
+      ['a structured clone', structuredClone(allow)],
+      ['the act changed in a spread', { ...allow, act: 'nudge-owner' }],
+    ];
+    for (const [name, copy] of copies) refusedClean(db, j, tx(db, () => writeActInTx(db, j, { ...w, allow: copy as never }, AT)), 'allow-forged', 'not minted by the may-act decider');
+    expect(fresh(w)).toBe(true);
+    expect(write(db, j, { allow, op: w.op }).ok).toBe(true);
+  });
+
+  it("another module instance's allow is allow-forged: only this decider's registry counts", async () => {
+    const db = openDb(); const j = journal(db);
+    vi.resetModules();
+    const other = await import('../src/coord/overlordMayAct.js') as typeof mayAct;
+    expect(other).not.toBe(mayAct);
+    const w = input();
+    const foreign = allowFor(other, { act: 'relay', programme: { id: 3, incarnation: 2 }, naturalKey: w.allow.naturalKey });
+    refusedClean(db, j, tx(db, () => writeActInTx(db, j, { ...w, allow: foreign }, AT)), 'allow-forged');
+    expect(other.isMayActAllow(foreign)).toBe(true);
+  });
+
+  // The store's own allow cases (the registry asked, a spent allow named, the spend's place, the effect stored), shared with the
+  // store's mutant sets in `sim/overlordActsSets.ts`.
+  for (const [name, run] of Object.entries(actAllowStoreCases(store))) it(name, run);
+
+  it('two writes in one transaction cannot both pass with one allow', () => {
+    const db = openDb(); const j = journal(db);
+    const w = input();
+    const both = tx(db, () => [writeActInTx(db, j, w, AT), writeActInTx(db, j, { ...w, op: { ...w.op, key: opKey() } }, AT)]);
+    expect(both.map((b) => (b.ok ? 'ok' : b.error))).toEqual(['ok', 'allow-spent']);
+    expect(count(db)).toBe(1);
+  });
+
+  it.each([
+    ['act', {}, { act: 'nudge-owner' }],
+    ['effect', {}, { effect: 'widen-scope' }],
+    ['programme', {}, { programme: { id: 9, incarnation: 2 } }],
+    ['incarnation', {}, { programme: { id: 3, incarnation: 7 } }],
+    ['natural key', {}, { naturalKey: '["relay","request",8,0]' }],
+    ['cell', {}, { cell: 'proposal' }],
+    ['generation', {}, { generation: 3 }],
+    ['programme', { programme: null }, { programme: { id: 3, incarnation: 2 } }],
+    ['effect', { effect: 'widen-scope', widens: { programme: 'prog-a' } }, { effect: null }],
+  ] as const)('an allow whose %s differs from the write is allow-mismatch, nothing written, the allow still fresh', (detail, over, ask) => {
+    const db = openDb(); const j = journal(db);
+    const w = input(over as Partial<ActWrite>, 'relay', ask as Partial<AllowAsk>);
+    refusedClean(db, j, tx(db, () => writeActInTx(db, j, w, AT)), 'allow-mismatch', detail);
+    expect(fresh(w)).toBe(true);
+  });
+
+  it('a programme with its row id alone or its incarnation alone is bad-row, nothing written (call 2083)', () => {
+    const db = openDb(); const j = journal(db);
+    refusedClean(db, j, write(db, j, { programme: { slug: 'prog-a', id: 3, incarnation: null } }), 'bad-row', 'programme');
+    refusedClean(db, j, write(db, j, { programme: { slug: 'prog-a', id: null, incarnation: 2 } }), 'bad-row', 'programme');
+  });
+
+  it.each([
+    ['neither names one', null, null, null],
+    ['both name programme 3 at incarnation 2', { id: 3, incarnation: 2 }, { id: 3, incarnation: 2 }, null],
+    ['the allow names one, the write none', { id: 3, incarnation: 2 }, null, 'programme'],
+    ['the write names one, the allow none', null, { id: 3, incarnation: 2 }, 'programme'],
+  ] as const)('the programme pairings (call 2083): %s', (_name, onAllow, onWrite, refusal) => {
+    const db = openDb(); const j = journal(db);
+    const w = input({ programme: { slug: 'prog-a', id: onWrite?.id ?? null, incarnation: onWrite?.incarnation ?? null } }, 'relay', { programme: onAllow });
+    const r = tx(db, () => writeActInTx(db, j, w, AT));
+    if (refusal === null) expect(r.ok).toBe(true);
+    else refusedClean(db, j, r, 'allow-mismatch', refusal);
+  });
+
+  it('KNOWN LIMIT (allow-binds-programme-by-row-id-only): with no row id, the slug is not bound; one allow still never writes two rows', () => {
+    const db = openDb(); const j = journal(db);
+    const forA = input({ programme: { slug: 'prog-a', id: null, incarnation: null } });
+    const forB = input({ programme: { slug: 'prog-b', id: null, incarnation: null }, target: { kind: 'request', id: 8, revision: 0 } });
+    expect(forA.allow.target).toEqual({ programme: null, incarnation: null });
+    expect(tx(db, () => writeActInTx(db, j, forA, AT)).ok).toBe(true);
+    expect(tx(db, () => writeActInTx(db, j, forB, AT)).ok).toBe(true);
+    expect(db.prepare('SELECT programme FROM overlord_acts ORDER BY id').all()).toEqual([{ programme: 'prog-a' }, { programme: 'prog-b' }]);
+    const reused = { ...forA, programme: { slug: 'prog-b', id: null, incarnation: null }, op: { ...forA.op, key: opKey() } };
+    expect(tx(db, () => writeActInTx(db, j, reused, AT))).toMatchObject({ ok: false, error: 'allow-spent' });
+    expect(count(db)).toBe(2);
+  });
+
+  it('the widening (F1), three forms, each allow-mismatch: widens without a widening allow, a widening allow without widens, widens naming another programme', () => {
+    const db = openDb(); const j = journal(db);
+    refusedClean(db, j, write(db, j, { widens: { programme: 'prog-a' } }), 'allow-mismatch', 'widens');
+    refusedClean(db, j, write(db, j, { effect: 'widen-scope' }), 'allow-mismatch', 'widens');
+    refusedClean(db, j, write(db, j, { effect: 'widen-scope', widens: { programme: 'prog-b' } }), 'allow-mismatch', 'widens');
+    expect(write(db, j, { effect: 'widen-scope', widens: { programme: 'prog-a' } }).ok).toBe(true);
+  });
+
+  it.each([
+    ['allow', 'relay', {}, null],
+    ['proposal', 'relay', {}, 'cell proposal'],
+    ['armed', 'relay', {}, 'cell armed'],
+    ['by-grant', 'approve-spec', {}, 'cell by-grant'],
+  ] as const)('the cell table: an allow minted at %s', (cell, kind, over, refusal) => {
+    const db = openDb(); const j = journal(db);
+    const w = input({ cell, ...over }, kind);
+    expect(w.allow.cell).toBe(cell);
+    const r = tx(db, () => writeActInTx(db, j, w, AT));
+    if (refusal === null) { expect(r.ok).toBe(true); expect(count(db)).toBe(1); return; }
+    refusedClean(db, j, r, 'cell-not-built', refusal);
+    expect(fresh(w)).toBe(true);
+  });
+
+  it('under a proposal allow no act row is ever written: every kind the decider stages, pending or done, at every target', () => {
+    const db = openDb(); const j = journal(db);
+    let staged = 0;
+    for (const kind of ['relay', 'escalate-request', 'close-request', 'rekick-coordinator'] as const) {
+      for (const state of ['pending', 'done'] as const) {
+        for (const id of [1, 2]) {
+          const w = input({ cell: 'proposal', state, target: { kind: 'request', id, revision: 0 } }, kind);
+          expect(w.allow.mode).toBe('proposal');
+          staged += 1;
+          expect(tx(db, () => writeActInTx(db, j, w, AT))).toMatchObject({ ok: false, error: 'cell-not-built' });
+        }
+      }
+    }
+    expect(staged).toBe(16);
+    expect(count(db)).toBe(0);
+    expect(j.calls).toEqual([]);
+  });
+
+  describe('when the allow is spent (brief item 3): last, inside the apply, after the row is inserted', () => {
+    // A refusing journal, a failing insert and a rolled-back transaction are `actAllowStoreCases`' (above).
+    it('a taken natural key, a taken operation key, a ceiling and a bad row each leave the allow fresh', () => {
+      const db = openDb(); const j = journal(db);
+      const first = input();
+      expect(tx(db, () => writeActInTx(db, j, first, AT)).ok).toBe(true);
+      const sameKey = input();
+      expect(tx(db, () => writeActInTx(db, j, sameKey, AT))).toMatchObject({ ok: false, error: 'natural-key-taken' });
+      const sameOp = input({ op: first.op, target: { kind: 'request', id: 8, revision: 0 } });
+      expect(tx(db, () => writeActInTx(db, j, sameOp, AT))).toMatchObject({ ok: false, error: 'op-key-taken' });
+      for (let id = 20; id < 25; id++) expect(write(db, j, { target: { kind: 'request', id, revision: 0 } }).ok).toBe(true);
+      const over = input({ target: { kind: 'request', id: 30, revision: 0 } });
+      expect(tx(db, () => writeActInTx(db, j, over, AT))).toMatchObject({ ok: false, error: 'act-ceiling' });
+      const bad = input({ op: { key: 'NOT-HEX', door: 'relay', callSha256: 'c', sessionId: 's' }, target: { kind: 'request', id: 31, revision: 0 } });
+      expect(tx(db, () => writeActInTx(db, j, bad, AT))).toMatchObject({ ok: false, error: 'bad-row' });
+      for (const w of [sameKey, sameOp, over, bad]) expect(fresh(w)).toBe(true);
+    });
+    it('the apply that disagrees with its plan leaves the allow fresh (the throw undoes the savepoint before the spend)', () => {
+      const db = openDb();
+      expect(write(db, journal(db)).ok).toBe(true);
+      const w = input({ target: { kind: 'request', id: 8, revision: 0 } });
+      const moved: ActJournalPort = { appendInTx(_db, _records, apply) {
+        db.prepare('DELETE FROM overlord_acts WHERE id = 1').run();
+        try { apply(); } catch (e) { return { ok: false, error: 'journal-append', detail: String(e) }; }
+        return { ok: true, sequence: 1 };
+      } };
+      expect(tx(db, () => writeActInTx(db, moved, w, AT))).toMatchObject({ ok: false, error: 'journal-append' });
+      expect(fresh(w)).toBe(true);
+    });
   });
 });

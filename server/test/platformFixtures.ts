@@ -14,7 +14,7 @@
 // never done is deleting the assertion or loosening it to a regex that
 // matches both — that would leave both platforms less covered than either was
 // before macOS arrived.
-import { describe, it } from 'vitest';
+import { describe, it, type TestFunction } from 'vitest';
 
 export const IS_DARWIN = process.platform === 'darwin';
 export const IS_LINUX = process.platform === 'linux';
@@ -26,6 +26,48 @@ export const describeDarwin = describe.skipIf(!IS_DARWIN);
 
 export const itLinux = it.skipIf(IS_DARWIN);
 export const itDarwin = it.skipIf(!IS_DARWIN);
+
+/** The acts that run only on a Linux box BY DESIGN, each with the design sentence it rests on (issue #3607). A case
+ *  of one of them that cannot run on a Mac skips there through `itLinuxOnly(reason)`, which puts `title` in the case's
+ *  own title, never through a silent pass, a loosened assertion or a deleted case. Each row has ONE census that counts
+ *  its skips, so a new one changes a count and is seen: `history-store` is the history spec's O24 rule, counted in
+ *  history-sweep.test.ts; `test-box` is counted in testbox-linux-only-skips.test.ts. A Mac session host's OWN acts
+ *  are never one of these: they are made portable instead. */
+export const LINUX_ONLY_BY_DESIGN = {
+  'history-store': {
+    title: 'no history store on macOS, history spec 8.3, O24',
+    design: 'the history store exists only on a Linux session host: "macOS installs no sweep ... the CLI answers exit 9" '
+      + '(history spec 2026-10-05 section 9.5, ruling Q10), and "CLI tests skip on darwin except the Darwin row" (O24)',
+  },
+  'test-box': {
+    title: 'the test box programs are Linux, connect spec 2.4',
+    design: 'the test box admin verb runs only on Linux ("LINUX ONLY. On macOS every sub but status answers '
+      + 'unsupported-os", ccd/ccrc-testbox-admin), and the programs it sends run on the test box, whose preflight needs '
+      + 'systemd, nftables and XFS (connect spec 2026-11-07 section 2.4); these cases run those programs on this host',
+  },
+} as const;
+export type LinuxOnlyReason = keyof typeof LINUX_ONLY_BY_DESIGN;
+
+type CaseFn = TestFunction;
+interface LinuxOnlyIt {
+  (name: string, fn?: CaseFn, timeout?: number): void;
+  each: typeof itLinux.each;
+}
+/** One case whose subject runs only on Linux by design: `itLinux`, with `[Linux only by design: <title>]` after its name
+ *  (and after an `.each` case's name), so a skipped case says why in the report. */
+export function itLinuxOnly(reason: LinuxOnlyReason): LinuxOnlyIt {
+  const tag = ` [Linux only by design: ${LINUX_ONLY_BY_DESIGN[reason].title}]`;
+  const one = ((name: string, fn?: CaseFn, timeout?: number): void => itLinux(name + tag, fn, timeout)) as LinuxOnlyIt;
+  const each = (itLinux.each as unknown as (...cases: unknown[]) => (name: string, ...rest: unknown[]) => void).bind(itLinux);
+  one.each = ((...cases: unknown[]) => (name: string, ...rest: unknown[]): void => each(...cases)(name + tag, ...rest)) as unknown as typeof itLinux.each;
+  return one;
+}
+/** A describe block whose every case runs only on Linux by design, the same tag after its name; `alsoSkip` keeps a skip
+ *  condition the block already had (a tool this host lacks). */
+export function describeLinuxOnly(reason: LinuxOnlyReason, alsoSkip = false): (name: string, fn: () => void) => void {
+  const tag = ` [Linux only by design: ${LINUX_ONLY_BY_DESIGN[reason].title}]`;
+  return (name, fn) => describe.skipIf(IS_DARWIN || alsoSkip)(name + tag, fn);
+}
 
 /** The two `python3 -c` programs `ccrc install` runs on macOS (W6 Task 2),
  *  in the bytes `ccd/ccrc` spells them: the Darwin arm of `_plat_ln_swap` —
