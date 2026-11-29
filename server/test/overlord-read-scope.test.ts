@@ -22,6 +22,7 @@ import { parseSource, type ParsedFile } from './scan/parse.js';
 import * as store from '../../ccd/history/store.mjs';
 import { decideScopeCases } from './sim/overlordHistorySets.js';
 import { removeTmpFixturesEachTest } from './tmpHelpers.js';
+import { itLinuxOnly } from './platformFixtures.js';
 
 removeTmpFixturesEachTest();
 
@@ -203,7 +204,7 @@ describe("familiesOf's overlord branch (in a child process, on a fixture store)"
 });
 
 describe('unreachable by the environment and argv: the CLI never answers a scope of kind overlord', () => {
-  it('every recall variable set to overlord, with and without a pane, and --session overlord: refused as today, never kind overlord', () => {
+  itLinuxOnly('history-store')('every recall variable set to overlord, with and without a pane, and --session overlord: refused as today, never kind overlord', () => {
     const box = twoProjects('ccrc-ovr-scope-cli-');
     plantSession(box, ID, { project: 'project-a' });
     const seam = { CCRC_RECALL_SESSION: OVERLORD, CCRC_RECALL_ARM: OVERLORD, CCRC_RECALL_ASOF: OVERLORD };

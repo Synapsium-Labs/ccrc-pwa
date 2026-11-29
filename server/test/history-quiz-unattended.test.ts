@@ -18,6 +18,15 @@ import * as drvMod from '../../deploy/history-replay.mjs';
 import * as qpMod from '../../deploy/history-quiz-pilot.mjs';
 import { utcIsoWeek } from '../src/time/rules.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
+import { IS_DARWIN } from './platformFixtures.js';
+
+/** The ONE key the Mac's runtime adds to a child's environment: CoreFoundation sets it as a process starts when it is absent,
+ *  so a node child handed HOME, LANG and PATH alone still records it there (measured on the macOS legs, issue #3607). The
+ *  runner builds the children's environment by name, so the pins below read the key set less this key on a Mac only, and
+ *  any other extra key is still red there; Linux adds none and is pinned exactly. */
+const MAC_RUNTIME_ENV_KEY = '__CF_USER_TEXT_ENCODING';
+const childEnvKeys = (env: Record<string, unknown>): string[] =>
+  Object.keys(env).filter((k) => !(IS_DARWIN && k === MAC_RUNTIME_ENV_KEY)).sort();
 
 type R = Record<string, any>;
 const U = unMod as unknown as R;
@@ -368,7 +377,7 @@ describe('a first run from nothing to confirmed', () => {
     const calls = b.calls();
     expect(calls.length).toBeGreaterThan(8);
     for (const c of calls) {
-      expect(Object.keys(c.env).sort()).toEqual(['HOME', 'LANG', 'PATH']);
+      expect(childEnvKeys(c.env)).toEqual(['HOME', 'LANG', 'PATH']);
       expect(c.env.HOME).toBe(b.home);
       expect(c.env.LANG).toBe('fixture.UTF-8');
     }
@@ -545,7 +554,7 @@ describe('the status post', () => {
     // the trace the record and confirm calls carry, and the server's own one-line bound on it (quizRoutes' isTrace)
     expect(body.by).toMatch(/^quiz-unattended [A-Za-z0-9._-]+ unknown 2026-11-21T12:00:00Z$/);
     expect(body.by.length).toBeLessThanOrEqual(200);
-    expect(Object.keys(c[0].env).sort()).toEqual(['HOME', 'LANG', 'PATH']);
+    expect(childEnvKeys(c[0].env)).toEqual(['HOME', 'LANG', 'PATH']);
     expect((b.state() as R).last.posted).toBe(true);
   });
   it('posts at the end of every tick that wrote `last`: waiting, refused (latched too) and failed', async () => {
