@@ -287,13 +287,17 @@ describe('the selected row (D-6090) and the view-hold key', () => {
   // click, so nothing moves under the pointer.
   const BUSY = { status: 'busy', bucket: 'working', bucketSince: NOW - HOUR } as const;
   const twoCards = [sess('y-one', 'project-y', BUSY), sess('x-one', 'project-x', BUSY)];
-  const archiveY = [sess('y-one', 'project-y', { archivedAt: Math.floor(NOW / 1000) }), twoCards[1]!];
+  // Y's last row archived; X's row dead, which ranks after an archived row (`BUCKET_RANK`), so Y stays the card above.
+  const archiveY = [
+    sess('y-one', 'project-y', { archivedAt: Math.floor(NOW / 1000), bucket: 'archived' }),
+    sess('x-one', 'project-x', { status: 'dead', bucket: 'dead', statusUpdatedAt: NOW - 60_000, bucketSince: NOW - 60_000 }),
+  ];
 
   it('archive the last row of a listed card from inside it, then tap a row in the card below: the tap opens that row, and the card moves after it', async () => {
     const { store } = await draw(null, twoCards, ['project-x', 'project-y']);
     await tap(screen.getByText('y-one'));
     act(() => { store.setState({ sessions: archiveY }); });
-    expect(listedNames()).toContain('project-y');
+    expect(listedNames()).toEqual(['project-y', 'project-x']);
     const row = screen.getByText('x-one');
     fireEvent.pointerDown(row);
     // The press is down: nothing has moved under it.

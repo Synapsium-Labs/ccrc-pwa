@@ -53,15 +53,29 @@ in the same update that clears `adding`, so no draw sees neither; a refusal neve
 (`rowLanded`) when the card first draws a live row (`landedAdds`). One tap moves a card once.
 
 **The holds.** Moving a card between the list and the section remounts it (a new React parent), so three facts keep a
-card where the last committed draw put it, in this order, and it moves on the first draw after the one that held it:
+card where the last committed draw put it, in this order, and it moves on the first draw after the last of them lets go.
+A card can be held by two at once: one whose row the operator opened from inside it holds the hand and the selection, so
+it moves once focus and the selection have both left it (review 4384 A1).
 
-1. **The operator's hand is on it** (review 4380 F2, F3): focus or a press is inside it, or a sheet opened from it is
-   open. `FleetCards` reads this from the page (`useCardHand`): a `focusin` or `pointerdown` inside a card of the list
-   names that card (by its head's `.proj-card-name`, so the card's markup, which `older-server-render` compares byte for
-   byte, is unchanged); focus moving into an open sheet (`[role="dialog"][data-state="open"]`) keeps the card it was
-   opened from; focus or a press anywhere else, with no sheet open, ends it. So the withdraw sheet of a listed project's
-   last landing entry keeps its answer and its focus when the re-read empties the line, and the add sheet opened from
-   the `+` of a card in the open section returns focus to that `+`.
+1. **The operator's hand is on it** (review 4380 F2, F3): focus or a finished press is inside it, or a sheet opened from
+   it is open. `FleetCards` reads this from the page (`useCardHand`): a `focusin` inside a card of the list, or a tap
+   (a `pointerdown`, then its `click`) inside one, names that card (by its head's `.proj-card-name`, so the card's
+   markup, which `older-server-render` compares byte for byte, is unchanged); focus moving into an open sheet
+   (`[role="dialog"][data-state="open"]`) keeps the card it was opened from; focus or a tap anywhere else, with no sheet
+   open, ends it. So the withdraw sheet of a listed project's last landing entry keeps its answer and its focus when the
+   re-read empties the line, and the add sheet opened from the `+` of a card in the open section returns focus to that
+   `+`. The press alone names the card where a press moves no focus (WebKit on a button), pinned (review 4384 E2).
+
+   **Nothing moves under the pointer** (review 4384 P1). While a press is down the hand does not change: what the press
+   and any focus it moved say is applied once its `click` has landed (on the next task, after the click's own
+   handlers). So a card the hand held moves on the first draw after the tap, when nothing is under the pointer, and a
+   tap on a row of the card below it opens that row. Before this round the hand moved at the `pointerdown`, so the held
+   card went into the section between the press and the release, the row below moved up by its height, the release
+   landed on another element and the click opened nothing (measured in a real Chrome on the round's base). **A touch
+   scroll** that starts on another card changes nothing: the browser cancels the press (`pointercancel`), which is no
+   act on a card, so the held card stays where it is through the scroll, and the first tap after it lands where it is
+   aimed; the card moves after that tap. A press that never ends in a click (released outside the window) leaves the
+   hand where it was until the next tap or keyboard activation: the error is on the side of staying.
 2. **It holds the open session, and held that same session on the last draw** (D-6090: the row read never moves). The
    rule records, after each committed draw, the open session then and the card holding it (`LastDraw`). A card that holds
    the open session but did not on the last draw (a first draw, a deep link, a selection that arrived before its row, as
@@ -70,9 +84,12 @@ card where the last committed draw put it, in this order, and it moves on the fi
    session's row existed stayed in the closed section once the row arrived.
 3. Otherwise the sources decide.
 
-Opening an archived row of a card in the open section goes through the first hold: the press puts the operator's hand
-on that card. A hold can keep a card with a live row in the section, so the section's title counts only its cards that
-hold nothing live (`quiet`, review 4380 A3).
+Opening an archived row of a card in the open section goes through the first hold: the tap puts the operator's hand
+on that card. A hold can keep a card with a live row in the section, so the section's title never counts it as a
+project with no sessions (`quiet`, review 4380 A3) and names it apart (review 4384 T1): "3 projects with no sessions"
+when every card in it is quiet, "1 project with no sessions, 1 in use" at a mixed count, and "1 project in use" when
+none is, never "0 projects with no sessions" over a drawn card. A card held there with its live open session after the
+operator closes the toggle stays as designed (the coordinator's ruling on review 4384: the operator's own act).
 
 **The view hold** (review 4380 A2). The hold key (`useHoldView`) carries the section's members and its fold as a segment
 of its own, so the hook re-anchors when a card moves into or out of the section, and a fleet with no such project keeps
@@ -110,6 +127,23 @@ Fix round 1 (review 4380), red first on the round's base (`6c26239175`) and gree
   landing entry keeps…"; the add extra reds "the `+` in flight keeps the card listed…" and "a failed add…".
 - `rollup.test.ts`: the selected row in the ruled order (same session last draw, a first draw, a selection that arrived
   before its row, another session open last draw), the hand first of the holds, the quiet count, and the bridge's end.
+
+Fix round 2 (review 4384), on the round's base (`3fbf6cbb3d`):
+
+- `fleet-empty-projects.test.tsx`, red there and green after: archiving the last row of a listed card from inside it,
+  then tapping a row in the card below (the held card stays through the press, the tap opens that row, the card moves
+  after it); a touch scroll that starts on another card (nothing moves, and the first tap after it lands); the title at
+  a mixed count; the title at zero. The A1 case now draws once after focus leaves with the selection still open, and
+  the card stays, then moves once the selection leaves too.
+- `fleet-empty-projects.browser.test.ts`, red there and green after, in a real Chrome in both skins at 1440: the same
+  press and release with a real mouse. On the base the element under the pointer at the release was no longer the row
+  pressed, and no row opened.
+- Pins of guards that were there, each then mutated: `rollup.test.ts`'s selected-row row gains the selection moving to
+  another session of the same card that sat in the open section (E1); the mutant keeping the holder and dropping the
+  selection check (`return last.holder === g.project && wasIn`) reds it. `fleet-empty-projects.test.tsx` gains a
+  pointer tap on a card's control with no focus moved (E2); the mutant with the `pointerdown` listener removed reds it
+  and the two P1 cases, and so does the mutant with the `click` listener removed. `rollup.test.ts` gains the title's
+  rows at zero and at a mixed count.
 
 Moved with the change, each keeping its subject:
 

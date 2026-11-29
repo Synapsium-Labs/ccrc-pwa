@@ -137,5 +137,50 @@ for (const skin of [REFINED, INSTRUMENT]) {
         }
       }, 90_000);
     }
+
+    // Review 4384 P1: a card the hand holds moves only once a tap has landed. The operator presses inside the first card,
+    // its last row is archived (it stays: the hand is on it), and the operator taps the row of the card below with a real
+    // mouse. Nothing may move between the press and the release, and the tap opens that row; the held card goes into the
+    // section after.
+    it('at 1440: a card the hand holds does not move under the pointer, and the tap on the card below opens its row', async () => {
+      const opened = await open(skin, 1440);
+      const { page } = opened;
+      try {
+        await page.getByRole('button', { name: TITLE, exact: true }).first().waitFor({ timeout: 20_000 });
+        const [held, below] = (await measure(page)).order;
+        const cardOf = (p: string) => page.locator('.fleet-list section.proj-card')
+          .filter({ has: page.locator('.proj-card-name', { hasText: new RegExp(`^${p}$`) }) }).first();
+        // Two taps on its fold (closed, open again): the operator's hand is in the card, and its rows are drawn as before.
+        await cardOf(held!).locator('.proj-card-toggle').click();
+        await cardOf(held!).locator('.proj-card-toggle').click();
+        await expect.poll(() => cardOf(held!).locator('.sess-open').count()).toBe(1);
+        // Its last row is archived (folded out of its live rows), and the row below is a dead one, which ranks after an
+        // archived row (`BUCKET_RANK`), so the held card stays above it; the hand keeps it listed.
+        opened.send('/ws/fleet', { type: 'fleet', sessions: LIVE.map((p) => ({
+          ...session(`lane-a-${p}`, p),
+          ...(p === held ? { archivedAt: Math.floor(Date.now() / 1000), bucket: 'archived', status: 'idle' }
+            : { bucket: 'dead', status: 'dead' }),
+        })) });
+        await expect.poll(() => cardOf(held!).locator('.sess-open').count()).toBe(0);
+        expect((await measure(page)).order.slice(0, 2)).toEqual([held, below]);
+        const row = cardOf(below!).locator('.sess-open').first();
+        const box = (await row.boundingBox())!;
+        const at = (): Promise<string | null> => page.evaluate(([x, y]) => {
+          const el = document.elementFromPoint(x!, y!);
+          return el?.closest('.sess-open')?.getAttribute('title') ?? el?.closest('.sess-open')?.textContent ?? null;
+        }, [box.x + box.width / 2, box.y + box.height / 2]);
+        const aimed = await at();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        // Let any draw the press caused land before the release.
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        expect(await at(), 'nothing moved under the pointer').toBe(aimed);
+        await page.mouse.up();
+        await expect.poll(() => new URL(page.url()).pathname).toBe(`/s/lane-a-${below}`);
+        await expect.poll(async () => (await measure(page)).order.includes(held!)).toBe(false);
+      } finally {
+        await opened.ctx.close();
+      }
+    }, 90_000);
   });
 }

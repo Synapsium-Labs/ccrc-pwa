@@ -224,8 +224,8 @@ export function selectionHolder(groups: readonly FleetTreeGroup[], selectedId: s
   return groups.find((g) => g.sessions.some(open) || g.released.some(open) || g.archived.some(open))?.project ?? null;
 }
 
-/** Whether a card is drawn in the section: the holds, then the sources. `hand` is the card the operator's focus or open
- *  sheet is on, or null. */
+/** Whether a card is drawn in the section: the holds, then the sources. `hand` is the card the operator's focus, last
+ *  finished tap or open sheet is on, or null. */
 export function noSessionsCard(
   g: FleetTreeGroup, extras: CardExtras, selectedId: string | null, last: LastDraw = FIRST_DRAW, hand: string | null = null,
   holder: string | null = selectionHolder([g], selectedId),
