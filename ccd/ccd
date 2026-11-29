@@ -45698,10 +45698,10 @@ _kit_home_unread() {   # account detail -> the object of a home that could not b
 
 _kit_home() {   # account config-dir -> one home object (a JSON line)
   local acct="$1" dir="$2" detail="" uc sS sL sP sM sK sA sU vS vL vP vM vK vA vU
-  if [[ -z "$dir" ]]; then detail=config-dir-unset
+  if [[ -z "$dir" ]]; then detail="config-dir-unset"
   elif [[ -d "$dir" && -r "$dir" && -x "$dir" ]]; then :
-  elif [[ -e "$dir" || -L "$dir" ]]; then detail=config-dir-unreadable
-  else detail=config-dir-missing; fi
+  elif [[ -e "$dir" || -L "$dir" ]]; then detail="config-dir-unreadable"
+  else detail="config-dir-missing"; fi
   if [[ -n "$detail" ]]; then _kit_home_unread "$acct" "$detail"; return 0; fi
   _kit_settings "$dir/settings.json"; sS="$_KIT_ST"; vS="$_KIT_V"
   _kit_settings "$dir/settings.local.json"; sL="$_KIT_ST"; vL="$_KIT_V"
