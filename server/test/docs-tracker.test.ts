@@ -16,11 +16,11 @@ import {
   checkTrackerRules,
   docsSettingsFromStored,
   parseDocsSettings,
-  resolveItemLink,
   settingsWidening,
   type DocsSettings,
   type TrackerRule,
 } from '../../shared/docsTracker.js';
+import { resolveItemLink, resolveItemLinks } from '../../shared/docsTrackerRule.js';
 
 const rule = (over: Partial<TrackerRule> = {}): TrackerRule => ({
   name: 'items',
@@ -141,6 +141,56 @@ describe('tracker: the rule list checker', () => {
 
   it('accepts none', () => {
     expect(checkTrackerRules([])).toEqual({ ok: true });
+  });
+});
+
+describe('tracker: resolveItemLinks answers what resolveItemLink answers, checking each rule once', () => {
+  const failing = rule({ name: 'failing', pattern: '(', template: 'https://tracker.example/never/{0}' });
+  const scoped = rule({ name: 'scoped', pattern: 'S-[0-9]+', template: 'https://tracker.example/s/{0}', projects: ['project-a'] });
+  const slashed = rule({ name: 'slashed', pattern: '(.+)/(.+)', template: 'https://tracker.example/{1}?x={2}#{0}' });
+  const plain = rule();
+  const last = rule({ name: 'last', pattern: '(.+)', template: 'https://tracker.example/last/{1}' });
+  const values = ['ABC-12', 'S-1', 'a/b?c#d', 'nothing', '', 'x'.repeat(101), '\uD800', 'ABC-12', '{0}', 'ABC-12x'];
+
+  it('value by value over a table: match, non-match, project scoping, a failing rule skipped, captures percent-encoded', () => {
+    for (const rules of [[failing, scoped, slashed, plain], [failing, scoped, slashed, plain, last], [scoped], [failing], []]) {
+      for (const project of ['project-a', 'project-b']) {
+        const together = resolveItemLinks(rules, project, values);
+        expect(together, `${rules.map((r) => r.name).join(',')} / ${project}`).toEqual(values.map((v) => resolveItemLink(rules, project, v)));
+      }
+    }
+    // The table is not one answer: a link, a null, a scoped link, an encoded capture and an unencodable capture are all in it.
+    const out = resolveItemLinks([failing, scoped, slashed, plain, last], 'project-a', values);
+    expect(out[0]).toBe('https://tracker.example/browse/ABC-12');
+    expect(out[1]).toBe('https://tracker.example/s/S-1');
+    expect(out[2]).toBe('https://tracker.example/a?x=b%3Fc%23d#a%2Fb%3Fc%23d');
+    expect(out[4]).toBeNull(); // the empty value
+    expect(out[5]).toBeNull(); // 101 characters
+    expect(out[6]).toBeNull(); // an ill-formed capture has no URL
+    // Another project skips the scoped rule: the open one answers.
+    expect(resolveItemLinks([failing, scoped, slashed, plain], 'project-b', values)[1]).toBe('https://tracker.example/browse/S-1');
+    expect(resolveItemLinks([scoped], 'project-b', values)[1]).toBeNull();
+    expect(resolveItemLinks([plain], 'project-a', [1 as unknown as string])).toEqual([null]);
+    expect(resolveItemLinks([plain], 'project-a', [])).toEqual([]);
+  });
+
+  it('a rule is checked once for the whole list of values, where resolveItemLink checks it once per value', () => {
+    let reads = 0;
+    // `checkTrackerRule` reads the pattern; a getter counts how often a rule is read at all.
+    const counted: TrackerRule = {
+      name: 'counted', get pattern() { reads += 1; return '[A-Z]+-[0-9]+'; }, template: 'https://tracker.example/b/{0}',
+    };
+    const ten = Array.from({ length: 10 }, (_, i) => `ABC-${i}`);
+    reads = 0;
+    resolveItemLinks([counted], 'project-a', ['ABC-1']);
+    const one = reads;
+    expect(one).toBeGreaterThan(0);
+    reads = 0;
+    expect(resolveItemLinks([counted], 'project-a', ten)).toHaveLength(10);
+    expect(reads, 'ten values read the rule no more often than one').toBe(one);
+    reads = 0;
+    for (const v of ten) resolveItemLink([counted], 'project-a', v);
+    expect(reads, 'the single-value function reads it per value').toBe(one * 10);
   });
 });
 

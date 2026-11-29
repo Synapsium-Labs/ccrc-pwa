@@ -5,7 +5,9 @@
  *
  * - THE SERVER, by `parsedFile` over `server/src`: every `sendPrompt` text is a reference to the list or an operator
  *   site; `sendLiteral` is called only inside the two primitives; every `sendKey` key is a word of a closed set or a
- *   named computed site; none of the four names is aliased; `send-keys` is spelled only in `exec.ts`.
+ *   named computed site; `promptSession`'s callers are counted sites, and the tap's send closure (`tapPorts`) is built
+ *   once and handed on once; none of the five names is aliased, by a value copy or by a renamed import or re-export;
+ *   `send-keys` is spelled only in `exec.ts`.
  * - CCD, as text: every `send-keys` of ccd's bash (`ccdSource()` for `ccd/ccd` and its libraries, every other bash
  *   file under `ccd/` raw) is a `ccd` row's text, a named non-prompt literal, a key of a closed set, or a splice on
  *   `CCD_SPLICED_SITES`, whose entry names its own rule; a mapped function holds exactly the one splice it names.
@@ -73,7 +75,7 @@ describe('INJECTED_PROMPTS, its rows and its reader', () => {
 // ── the server ──
 
 /** The names whose every reference must be a call, an import or the name's own definition. */
-const TYPER_NAMES = new Set(['sendPrompt', 'sendLiteral', 'sendKey', 'answerDialogText']);
+const TYPER_NAMES = new Set(['sendPrompt', 'sendLiteral', 'sendKey', 'answerDialogText', 'promptSession']);
 
 /** A `sendPrompt` text that references the list, matched against the argument's WHOLE flattened text (F11). Its
  *  identifier must be BOUND to the list: imported, by a value import, from one of `from` (the list's module or a module
@@ -101,8 +103,27 @@ function boundFrom(file: string, p: ParsedFile, name: string, from: readonly str
 
 /** The operator's own text: the console's prompt route and its dialog's free-text row. An anonymous arrow inside
  *  `app.post` has no symbol, so a site is keyed by its file, its callee, its argument's exact text, and a count. */
-const OPERATOR_TEXT_SITES: ReadonlyArray<{ file: string; callee: string; arg: string; count: number }> = [
-  { file: 'server/src/server.ts', callee: 'sendPrompt', arg: 'body.text', count: 1 },
+const OPERATOR_TEXT_SITES: ReadonlyArray<{
+  file: string; callee: string; arg: string; count: number;
+  /** The call must sit inside the arguments of a call of this name (the tap's send closure, inside its ports). */
+  within?: string;
+}> = [
+  // The console's prompt route sends through its tail, `promptSession` (home requests A moved it out of the route). The move
+  // made this site a wrapper: its `text` is the tail's own parameter, so it holds nothing by itself. What holds the operator
+  // path is three rules together:
+  // - the two counted `promptSession` callers below (review 4322, F1): a new caller of the tail is a finding, and so is
+  //   either caller passing anything but what it is pinned to;
+  // - `CLOSURE_SITES` (review 4342, A): the tap's send closure is built once and handed to the tap once, so no other code
+  //   calls it;
+  // - the alias rule, renamed imports and re-exports included (review 4342, B): the tail cannot be called under another
+  //   name.
+  { file: 'server/src/inject/promptSession.ts', callee: 'sendPrompt', arg: 'text', count: 1 },
+  // The typed path: the operator's own `body.text`.
+  { file: 'server/src/server.ts', callee: 'promptSession', arg: 'body.text', count: 1 },
+  // The next-step tap's send closure, inside `nextStepTapPorts(...)`: its `text` is only ever one of `shared/nextSteps.ts`'s
+  // three fixed sentences, ids filled in (`nextStepPrompt`, which `next-step-tap.test.ts` pins as the tap's one text). The
+  // operator chose it, so it is their prompt and never an `INJECTED_PROMPTS` row, whose readers would draw it as ccrc's own.
+  { file: 'server/src/server.ts', callee: 'promptSession', arg: 'text', count: 1, within: 'nextStepTapPorts' },
   // `pressDialogText`'s arrow passes the operator's answer to a dialog's free-text row.
   { file: 'server/src/server.ts', callee: 'answerDialogText', arg: 'text', count: 1 },
   // The paste delivery recipe's driver (Desktop polish wave 178) sends what the console sends for one fixed case, on a test
@@ -162,8 +183,12 @@ function aliasLines(p: ParsedFile): number[] {
   };
   const visit = (n: ts.Node): void => {
     if (ts.isIdentifier(n) && TYPER_NAMES.has(n.text)) {
-      const imp = ts.isImportSpecifier(n.parent) || ts.isImportClause(n.parent) || ts.isExportSpecifier(n.parent);
-      if (!imp && !isCallee(n) && !isDefinition(n)) out.push(sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1);
+      const q = n.parent;
+      const imp = ts.isImportSpecifier(q) || ts.isImportClause(q) || ts.isExportSpecifier(q);
+      // A renamed import or re-export (`{ promptSession as tail }`) is an alias too: a call through the new name is named by
+      // it, so it would pass every rule above unseen (review 4342, B). This covers the four older names as well.
+      const renamed = (ts.isImportSpecifier(q) || ts.isExportSpecifier(q)) && q.propertyName === n && q.name.text !== n.text;
+      if (renamed || (!imp && !isCallee(n) && !isDefinition(n))) out.push(sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1);
     }
     if (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) && TYPER_NAMES.has(n.argumentExpression.text)) {
       out.push(sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1);
@@ -171,6 +196,37 @@ function aliasLines(p: ParsedFile): number[] {
     ts.forEachChild(n, visit);
   };
   visit(sf);
+  return out;
+}
+
+/** The tap's send closure (review 4342, A): `server.ts` keeps the closure that calls `promptSession` for the tap as
+ *  `tapPorts.send`, so a caller of `tapPorts.send` would reach a session without a `promptSession` call the sites above
+ *  count. So `tapPorts` is pinned to its two uses: built by `nextStepTapPorts(...)`, and handed to `tapNextStep(...)` as its
+ *  first argument. Any other reference to it is a finding, and so is either use missing. */
+const CLOSURE_SITES: ReadonlyArray<{ file: string; name: string; builtBy: string; handedTo: string }> = [
+  { file: 'server/src/server.ts', name: 'tapPorts', builtBy: 'nextStepTapPorts', handedTo: 'tapNextStep' },
+];
+
+function closureFindings(file: string, p: ParsedFile): string[] {
+  const out: string[] = [];
+  for (const site of CLOSURE_SITES.filter((x) => x.file === file)) {
+    const sf = ts.createSourceFile(p.path, p.text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    let built = 0, handed = 0;
+    const callNamed = (e: ts.Node | undefined, name: string): e is ts.CallExpression =>
+      e !== undefined && ts.isCallExpression(e) && ((ts.isIdentifier(e.expression) && e.expression.text === name)
+        || (ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === name));
+    const visit = (n: ts.Node): void => {
+      if (ts.isIdentifier(n) && n.text === site.name) {
+        const q = n.parent;
+        if (ts.isVariableDeclaration(q) && q.name === n && callNamed(q.initializer, site.builtBy)) built++;
+        else if (callNamed(q, site.handedTo) && q.arguments[0] === n) handed++;
+        else out.push(`${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: ${site.name}, the tap's send closure, is used other than built by ${site.builtBy} and handed to ${site.handedTo}`);
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    if (built !== 1 || handed !== 1) out.push(`${file}: ${site.name} is built ${built} time(s) and handed on ${handed} time(s), where each is once`);
+  }
   return out;
 }
 
@@ -208,6 +264,13 @@ export function serverCensus(files: readonly ServerFile[]): ServerCensus {
           && (sym === 'sendPrompt' || sym.startsWith('sendPrompt.') || sym === 'answerDialogText' || sym.startsWith('answerDialogText.'));
         const named = LITERAL_SITES.some((s) => s.file === file && s.symbol === sym);
         if (!inPrimitive && !named) findings.push(`${where}: sendLiteral is called outside sendPrompt and answerDialogText`);
+      } else if (c.name === 'promptSession') {
+        const a = c.args[2];
+        const inside = (name: string): boolean => p.calls.some((w) => w.name === name && w.start < c.start && c.end <= w.end);
+        const site = OPERATOR_TEXT_SITES.find((s) => s.file === file && s.callee === 'promptSession' && a?.kind === 'other' && s.arg === a.text
+          && (s.within === undefined || inside(s.within)));
+        if (site === undefined) findings.push(`${where}: promptSession's text is no OPERATOR_TEXT_SITES entry`);
+        else { const k = `${site.file}#${site.callee}#${site.arg}`; operatorSeen.set(k, (operatorSeen.get(k) ?? 0) + 1); }
       } else if (c.name === 'answerDialogText') {
         const a = c.args[4];
         const site = OPERATOR_TEXT_SITES.find((s) => s.file === file && s.callee === 'answerDialogText' && a?.kind === 'other' && s.arg === a.text);
@@ -230,6 +293,7 @@ export function serverCensus(files: readonly ServerFile[]): ServerCensus {
       findings.push(`${file}: spells send-keys outside comments; only server/src/exec.ts may`);
     }
   }
+  for (const { file, parsed: p } of files) findings.push(...closureFindings(file, p));
   for (const s of OPERATOR_TEXT_SITES) {
     const k = `${s.file}#${s.callee}#${s.arg}`;
     if (files.some((f) => f.file === s.file) && (operatorSeen.get(k) ?? 0) !== s.count) {
@@ -296,9 +360,57 @@ describe('the server types only the list and the operator\'s own text', () => {
     it('a sendPrompt naming a file-local INJECTED_PROMPTS, not the imported list (review 2125, F6)', () => red(planted("const INJECTED_PROMPTS = { clear: { text: 'x' } };\nfunction f(d, id) { return sendPrompt(d, id, INJECTED_PROMPTS.clear.text); }")));
     it('a typer called by element access (review 2125, F6)', () => red(planted("async function f(d, id) { await d.tmux['sendLiteral'](id, 'typed'); }"), 'typed'));
     it('an operator site measured above its count (review 2125, F7)', () => {
-      const two = planted('function f(d, id, body) { sendPrompt(d, id, body.text); return sendPrompt(d, id, body.text); }', 'server/src/server.ts');
+      const two = planted('function f(d, id, text) { sendPrompt(d, id, text); return sendPrompt(d, id, text); }', 'server/src/inject/promptSession.ts');
       expect(serverCensus([two]).findings).toContainEqual(expect.stringMatching(/OPERATOR_TEXT_SITES names sendPrompt 1 time\(s\), measured 2/));
     });
+    // Review 4322, F1: the prompt route's tail is a counted callee, so a new caller of it reds.
+    it('a third caller with a template string', () => {
+      const three = planted([
+        'function route(d, id, body) { return promptSession(d, id, body.text, {}); }',
+        'const tapPorts = nextStepTapPorts(c, { send: (sid, text) => promptSession(d, sid, text, {}) });',
+        'function third(d, id, x) { return promptSession(d, id, `hey ${x}`, {}); }',
+      ].join('\n'), 'server/src/server.ts');
+      const { findings } = serverCensus([three]);
+      // The planted server.ts carries no dialog site, so only the tail's findings are read here.
+      expect(findings.filter((m) => m.includes('promptSession'))).toEqual([expect.stringMatching(/ third: promptSession's text is no OPERATOR_TEXT_SITES entry/)]);
+      for (const m of findings) expect(m).not.toContain('hey');
+    });
+    // Review 4342, I: the planted text is a site's own argument (`body.text`), so only the file condition can red it.
+    it('a promptSession in a file no site names', () => red(planted('function f(d, id, body) { return promptSession(d, id, body.text, {}); }')));
+    it("the tap's `text` outside nextStepTapPorts, and a second typed caller, each red", () => {
+      const off = planted([
+        'function route(d, id, body) { promptSession(d, id, body.text, {}); return promptSession(d, id, body.text, {}); }',
+        'function send(sid, text) { return promptSession(d, sid, text, {}); }',
+      ].join('\n'), 'server/src/server.ts');
+      const { findings } = serverCensus([off]);
+      expect(findings).toContainEqual(expect.stringMatching(/ send: promptSession's text is no OPERATOR_TEXT_SITES entry/));
+      expect(findings).toContainEqual(expect.stringMatching(/OPERATOR_TEXT_SITES names promptSession 1 time\(s\), measured 2/));
+      expect(findings).toContainEqual(expect.stringMatching(/OPERATOR_TEXT_SITES names promptSession 1 time\(s\), measured 0/));
+    });
+    // Review 4342, A, its mutant M3: a new caller of the tap's send closure in server.ts.
+    it('M3: a template-string tapPorts.send call', () => {
+      const m3 = planted([
+        'const tapPorts = nextStepTapPorts(c, { send: (sid, text) => promptSession(d, sid, text, {}) });',
+        'app.post(p, async (req, reply) => tapNextStep(tapPorts, req.body, reply));',
+        'function m3(id, x) { return tapPorts.send(id, `hey ${x}`); }',
+      ].join('\n'), 'server/src/server.ts');
+      const { findings } = serverCensus([m3]);
+      expect(findings.filter((m) => m.includes('tapPorts'))).toEqual([expect.stringMatching(/tapPorts, the tap's send closure, is used other than built by nextStepTapPorts and handed to tapNextStep/)]);
+      for (const m of findings) expect(m).not.toContain('hey');
+    });
+    it('the tap closure built twice, or never handed on, reds', () => {
+      const twice = planted('const tapPorts = nextStepTapPorts(c, {});\nfunction g() { const tapPorts = nextStepTapPorts(c, {}); return tapPorts; }', 'server/src/server.ts');
+      expect(serverCensus([twice]).findings.filter((m) => m.includes('tapPorts')).length).toBeGreaterThanOrEqual(2);
+    });
+    // Review 4342, B, its mutant M4: a renamed import of the tail, called through its new name.
+    it('M4: promptSession imported under another name and called through it', () => {
+      const m4 = planted("import { promptSession as tail } from './inject/promptSession.js';\nfunction f(d, id, x) { return tail(d, id, `hey ${x}`, {}); }");
+      const { findings } = serverCensus([m4]);
+      expect(findings).toContainEqual(expect.stringMatching(/a typer name is referenced other than as a call, an import or its definition/));
+      for (const m of findings) expect(m).not.toContain('hey');
+    });
+    it('a renamed re-export of a typer name reds too', () => red(planted("export { sendPrompt as typeIt } from './inject/send.js';")));
+    it('a promptSession reached through an alias', () => red(planted('const f = promptSession;\nfunction g(d, id, body) { return f(d, id, body.text, {}); }')));
     it('a server row no site types (review 2125, F7)', () => {
       const rows = { ...ROWS, planted: { text: '/planted', match: 'exact', typer: 'server' } } as Rows;
       expect(untypedRows(rows, 'server', census.rowsTyped)).toEqual(['planted']);

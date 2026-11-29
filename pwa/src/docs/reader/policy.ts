@@ -17,6 +17,9 @@ import {
 import { docLinkTarget } from '../docLinkTarget';
 import type { DocLinkContextValue } from '../DocLink';
 import { READER_LAYOUTS, docsVariantLayout, isDocsCommit, type DocSectionSlug, type ReaderLayout } from '../../../../shared/docs';
+import { isTrackerRuleName } from '../../../../shared/docsTracker';
+import type { TrackerRule } from '../../../../shared/docsTrackerRule';
+import type { TrackerLinksOutcome } from '../../lib/trackerLinkJob';
 import type { ReaderHiddenChar } from './readerText';
 import type { ReaderReading } from './readerMode';
 import { READER_LAYOUTS_OFFERED } from './offeredLayouts';
@@ -329,22 +332,78 @@ export { READER_QUALIFIERS } from '../../lib/readerVocabulary';
 export interface ReaderFeatures {
   readonly rules: true;
   readonly inShort: true;
-  readonly vocabulary: { readonly addressees: string[]; readonly qualifiers: string[] };
+  readonly vocabulary: {
+    readonly addressees: string[]; readonly qualifiers: string[];
+    /** The item words (X2 P5.2, `readerItemWords`); present only on a mount that is handed them. */
+    readonly itemFields?: string[]; readonly itemHeadings?: string[];
+  };
   readonly chrome?: { readonly bar: false; readonly topSpace: false };
 }
 
 /** The `features` a mount seeds, or `null` for none: the reader lab's `lab-draw` mount seeds none (it is a timed draw, not a reading),
- *  and every Docs mount seeds the flags, with the chrome switches too on ccrc's bar (`host-bar`). A fresh object, and fresh lists,
- *  every call: the library holds what it is handed. */
-export function readerFeatures(profile: ReaderMountProfile | undefined, chrome: ReaderChrome): ReaderFeatures | null {
+ *  and every Docs mount seeds the flags, with the chrome switches too on ccrc's bar (`host-bar`). A mount handed the item words
+ *  (`words`, `readerItemWords`' answer) adds them to the vocabulary; one handed none seeds exactly what it did before item links. A
+ *  fresh object, and fresh lists, every call: the library holds what it is handed. */
+export function readerFeatures(
+  profile: ReaderMountProfile | undefined, chrome: ReaderChrome, words?: ReaderItemWords | null,
+): ReaderFeatures | null {
   if (profile === 'lab-draw') return null;
   return {
     ...(chrome === 'host-bar' ? { chrome: { bar: false as const, topSpace: false as const } } : {}),
     rules: true,
     inShort: true,
-    vocabulary: { addressees: [...READER_ADDRESSEES], qualifiers: [...READER_QUALIFIERS] },
+    vocabulary: {
+      addressees: [...READER_ADDRESSEES], qualifiers: [...READER_QUALIFIERS],
+      ...(words === undefined || words === null ? {} : { itemFields: [...words.itemFields], itemHeadings: [...words.itemHeadings] }),
+    },
   };
 }
+
+/** The heading word of the item line in ccrc's own spec format (the `item:` line under a `Promise delta` section): fixed, because it is
+ *  ccrc's format and no tracker's, so no setting and no rule names it. */
+export const READER_ITEM_HEADINGS: readonly string[] = ['Promise delta'];
+
+/** The most words the library takes in one list (its own cap), also the bound on the field words here. */
+const READER_ITEM_WORDS_MAX = 200;
+
+/** The item words a document of one project is rendered and mounted with (X2 P5.2, spec 2026-11-18 section 4.5): the labels the library
+ *  reads an item key after (`itemFields`: the byline's and the header's) and the one heading word (`itemHeadings`). */
+export interface ReaderItemWords {
+  readonly itemFields: string[];
+  readonly itemHeadings: string[];
+}
+
+/** The item words for `project`, or `null` for none (one meaning: no rule applies, or none has a name the reader can take, so nothing
+ *  is asked of the library, no item is listed and no job is made). The labels are the NAMES of the rules that apply to the project (a
+ *  rule with no `projects`, an empty list, or one naming it), and nothing else: no fixed list of tracker words and no setting. A name
+ *  is passed on exactly as it is stored, or left out: the store's own bound (`isTrackerRuleName`: 1 to 64 code units, no control
+ *  character) plus the library's word rule (no white space at either end), never trimmed or changed into one that fits, because the
+ *  label the document uses is the name the operator wrote. Each name once, in rule order, at most 200. */
+export function readerItemWords(rules: readonly TrackerRule[], project: string): ReaderItemWords | null {
+  const fields: string[] = [];
+  for (const rule of rules) {
+    if (fields.length >= READER_ITEM_WORDS_MAX) break;
+    const applies = rule.projects === undefined || rule.projects.length === 0 || rule.projects.includes(project);
+    if (!applies || !isTrackerRuleName(rule.name) || rule.name !== rule.name.trim() || fields.includes(rule.name)) continue;
+    fields.push(rule.name);
+  }
+  return fields.length === 0 ? null : { itemFields: fields, itemHeadings: [...READER_ITEM_HEADINGS] };
+}
+
+/** The links a tracker job's answer seeds: those of a `links` outcome, none for any other (a timeout, a failure, a worker that cannot
+ *  be had). One meaning for the empty list: the document mounts rendered with its items as text, never in the plain view. */
+export function readerTrackerLinks(outcome: TrackerLinksOutcome): readonly { readonly value: string; readonly href: string }[] {
+  return outcome.kind === 'links' ? outcome.links : [];
+}
+
+/** The word the console logs when a tracker job gave no links for a reason: the outcome's kind (`timeout`, `threw`, `worker-failed`,
+ *  `worker-unavailable`), never a value, a rule or an error text; `null` for a `links` answer, empty or not (nothing to say). */
+export function readerTrackerWhy(outcome: TrackerLinksOutcome): string | null {
+  return outcome.kind === 'links' ? null : outcome.kind;
+}
+
+/** The word for a tracker job that was rejected and not by its body's own abort (the runner rejects only on an abort or a dispose). */
+export const READER_TRACKER_REJECTED = 'rejected';
 
 /** The comparison base a mount seeds (X2 P5.4): the stored one (`raw`, what `readerHistory` kept for this doc in this tab, or what an
  *  input handed) only when the mount carries history and the value is a full sha (40 or 64 lower-case hex digits); else `null`, one

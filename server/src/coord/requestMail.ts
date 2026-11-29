@@ -12,7 +12,11 @@
  * programme and does not say whether the id exists. At the Overlord's recipient that word is today's `unknown-recipient`,
  * and a caller that names no request at all reads the same detail. A fact that could not be read is its own retryable
  * answer, never a refusal and never recorded.
+ *
+ * - `mailFetchVerdict` (request ids B, RI12): who may read one delivery at `GET /api/mail/:id`. Mail from the Overlord's role
+ *   is served to its recipient's pane or to a signed-in console, and to nobody else; every other mail is served as before.
  */
+import { OVERLORD_IDENTITY } from '../roleOf.js';
 import { TERMINAL_REQUEST_STATES, type RequestState } from '../../../shared/overlordRequests.js';
 import type { DesignationRead } from '../../../shared/overlord-designation.js';
 import type { OverlordRefusal } from '../../../shared/refusal.js';
@@ -136,4 +140,44 @@ export function requestMailVerdict(f: RequestMailFacts): RequestMailVerdict {
   if (d.kind === 'unmeasured') return { ok: false, reply: 'unmeasured', detail: "the Overlord's designation could not be read" };
   if (d.kind === 'none') return { ok: false, refuse: 'unknown-recipient', detail: 'no Overlord is designated' };
   return { ok: true, deliverTo: d.kind === 'bound' ? d.sessionId : null, stampNews: true, report: true, requestId: id };
+}
+
+/** Whether a delivery's mail falls under the fetch's recipient rule: mail from the Overlord's role (RI12). A coordinator's mail
+ *  that names a request is not under it: it carries no operator words, and it is served as before. */
+export const isRecipientOnlyMail = (mailFromId: string): boolean => mailFromId === OVERLORD_IDENTITY;
+
+/** What the caller of `GET /api/mail/:id` brought: a signed-in console (sign-in armed and a session cookie, never a dark box),
+ *  the box token, and the pane's pair, already attribution-checked by the route (`absent` when the query names none). */
+export interface MailFetchCredential {
+  readonly console: boolean;
+  readonly token: boolean;
+  readonly pair: { readonly fromId: string } | 'absent';
+}
+/** How a fetch is served: each word once, here, so the coordination word census admits them through `isMailFetchKebab`. */
+const MAIL_FETCH_SERVE_MAP = {
+  'as-before': 'mail outside the recipient rule, served on the token as it always was',
+  quoted: 'mail under the rule, served with its quote beside the envelope',
+} as const;
+export const isMailFetchKebab = (word: string): boolean => Object.hasOwn(MAIL_FETCH_SERVE_MAP, word);
+type MailFetchServe = keyof typeof MAIL_FETCH_SERVE_MAP;
+export type MailFetchVerdict =
+  | { readonly serve: Extract<MailFetchServe, 'as-before'> }
+  | { readonly serve: Extract<MailFetchServe, 'quoted'>; readonly via: 'console' | 'recipient' }
+  | { readonly refuse: 'unauthenticated' | 'bad-kind' | 'unknown-recipient' };
+
+/** The two refusals' details: words only, never the caller's id or anything of the mail. */
+export const MAIL_FETCH_DETAIL = {
+  'bad-kind': 'fromId and fromUuid are required strings',
+  'unknown-recipient': 'this delivery is not addressed to the caller',
+} as const satisfies Record<Exclude<Extract<MailFetchVerdict, { refuse: string }>['refuse'], 'unauthenticated'>, string>;
+
+/** RI12, first match wins. Mail outside the rule: the token alone, as before (the console arm never widens it). Mail under it:
+ *  the console; else the token, the pair, and the caller is the delivery's recipient. */
+export function mailFetchVerdict(mail: { readonly mailFromId: string; readonly toId: string }, c: MailFetchCredential): MailFetchVerdict {
+  if (!isRecipientOnlyMail(mail.mailFromId)) return c.token ? { serve: 'as-before' } : { refuse: 'unauthenticated' };
+  if (c.console) return { serve: 'quoted', via: 'console' };
+  if (!c.token) return { refuse: 'unauthenticated' };
+  if (c.pair === 'absent') return { refuse: 'bad-kind' };
+  if (c.pair.fromId !== mail.toId) return { refuse: 'unknown-recipient' };
+  return { serve: 'quoted', via: 'recipient' };
 }

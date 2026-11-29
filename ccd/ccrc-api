@@ -934,6 +934,19 @@ inbox_ack() {   # delivery id
 # NOTHING IS ACKED WHOSE WRITE FAILED: a failed write (`>&-`, a full disk) stops the loop, that entry and every later
 # one stay unacked, and the failure is named on stderr. A failed ack is that entry's line and the loop goes on. Exit 0
 # when the read answered, whatever happened to the acks; 3 when the read got no response.
+# The quote's words (request ids B): one line per cited message, by the server's line words; a word this client does not know is
+# said to be unknown, never shown as the operator's. A quoted text's later lines are indented under its line (review 4319 A4):
+# every break a terminal or a reader honours (CR LF as one, LF, a lone CR, VT, FF, U+0085, U+2028, U+2029) becomes this
+# client's own newline plus four spaces (review 4343 F2), so no later line starts at column 0 and no break reaches the screen
+# raw, and four spaces keep a backtick line from opening a fence.
+INBOX_QUOTE_JQ='def qline: if has("text") then "  message \(.messageId), attested (\((.at / 1000) | floor | todate)): \(.text | gsub("\r\n|[\n\r\u000b\u000c\u0085\\x{2028}\\x{2029}]"; "\n    "))"
+  elif .withdrawn == true then "  message \(.messageId): withdrawn by the operator"
+  elif .noLongerOnRecord == true then "  message \(.messageId): message no longer on record"
+  elif .withheld == true then "  message \(.messageId): withheld: names a private name"
+  elif .unmeasured == true then "  message \(.messageId): the private store could not be read"
+  else "  message \(.messageId): a line this client does not know" end;
+def quote: if (has("lines") | not) then "quote of request \(.requestId): its citations could not be read"
+  else "quote of request \(.requestId), the words of the operator read now:" + ([.lines[] | "\n" + qline] | join("")) end; '
 cmd_inbox() {   # url of the read
   local show_only=0 shape remaining abandoned n i id printed=0 nacked=0 acked=''
   [[ /dev/stdout -ef /dev/null || -p /dev/stdout ]] && show_only=1
@@ -960,7 +973,9 @@ cmd_inbox() {   # url of the read
     remaining="${BASH_REMATCH[1]}"; abandoned="${BASH_REMATCH[2]}"; n="${BASH_REMATCH[3]}"
     # Read whole before the first ack: each ack's answer is written over this same temp file.
     mapfile -t ids < <(jq -r '.deliveries[].deliveryId' "$REQ_OUT" 2>/dev/null)
-    mapfile -d '' texts < <(jq -j '.deliveries[] | .text, "\u0000"' "$REQ_OUT" 2>/dev/null)
+    # A mail from the Overlord's role carries its quote beside the text (request ids B, RI13): printed after the entry, one line
+    # per cited message, its NULs dropped; an entry with no quote prints exactly its text, as before.
+    mapfile -d '' texts < <(jq -j "$INBOX_QUOTE_JQ"'.deliveries[] | .text, (if (.attested | type) == "object" then "\n" + (.attested | quote | gsub("\u0000"; "")) else "" end), "\u0000"' "$REQ_OUT" 2>/dev/null)
   fi
   if [[ "$shape" == 'bad' || "${#ids[@]}" != "${n:-x}" || "${#texts[@]}" != "${n:-x}" ]]; then
     TOKEN=""
@@ -1526,6 +1541,12 @@ main() {
   fi
   # `mail inbox` reads with the pair its argument check derived (D-6780), the `approvals show` shape.
   [[ "$key" != 'mail.inbox' ]] || query="fromId=$DERIVED_ID&fromUuid=$DERIVED_UUID"
+  # `mail fetch` sends the pane's pair when this pane has one (request ids B, RI12: the Overlord's mail is served to its
+  # recipient's pane), tried first in a subshell so a call from outside a session's pane reads as it always did.
+  if [[ "$key" == 'mail.fetch' ]] && ( derive_identity ) >/dev/null 2>&1; then
+    derive_identity
+    query="fromId=$DERIVED_ID&fromUuid=$DERIVED_UUID"
+  fi
 
   # Every Linear row (D-7669, #1444) carries the pane's identity, GETs and POSTs alike, and it rides the QUERY, after
   # the declared keys, the way `approvals show` builds `fromId`/`fromUuid`. THIS BLOCK NEVER READS OR EDITS THE BODY:
@@ -1677,8 +1698,13 @@ main() {
   # `plan.phase-ref`, `plan-inbound-v1` for `plan.take` and `plan.triage`, `plan-ticket-done-v1` for `plan.ticket-done`) says the
   # server is older than that door, so `capability-missing` is answered with the row's own text and nothing is sent; an absent,
   # stale, torn or future file sends. One table (row key, word, refusal text), one check that reads it.
+  # The Overlord's rows are rows of it too (Overlord W1, `overlord-v1`; slug client-word-gate-is-one-table): each row whose server
+  # door is an Overlord door carrying the word, held to the door table both ways by `ccrc-api-overlord-word.test.ts`.
   local gate='' gate_msg=''
   case "$key" in
+    overlord.inbox|overlord.messages|overlord.acknowledge|overlord.history|overlord.sequence|overlord.board|linking.confirm)
+      gate='overlord-v1'
+      gate_msg="the server this box talks to does not answer the Overlord's doors yet (it does not advertise $gate); nothing was sent" ;;
     plan.phase-ref)
       gate='plan-phases-v1'
       gate_msg="the server this box talks to does not answer this verb yet (it does not advertise $gate); nothing was changed" ;;
@@ -1689,7 +1715,7 @@ main() {
       gate='plan-ticket-done-v1'
       gate_msg="the server this box talks to does not record done evidence yet (it does not advertise $gate); no ticket was changed" ;;
   esac
-  if [[ "$key" == plan.* && -n "$gate" ]] && ! _api_server_cap "$gate" && _api_server_cap ''; then
+  if [[ -n "$gate" ]] && ! _api_server_cap "$gate" && _api_server_cap ''; then
     refuse 'capability-missing' "$gate_msg"
   fi
 

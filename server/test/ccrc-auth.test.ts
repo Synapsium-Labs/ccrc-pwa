@@ -32,6 +32,7 @@ import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as pty from 'node-pty';
 import { mkTmp } from './tmpHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 import { ccrcContainedEnv } from './ccrcContainment.js';
 import { loopbackCurlFront } from './containedTools.js';
 import { fixtureSecretLine, plantAuthHelper, plantAuthModule } from './authFixtures.js';
@@ -773,6 +774,20 @@ onEach('ccrc auth off', () => {
     expect(restarts(b.home)).toEqual([RESTART, RESTART]);
     expect(leftovers(b.home)).toEqual([]);
   });
+  // Wave 201 item 3 (review 4154 R6): when the restore's own restart command fails too, the sentence never says the
+  // service was restarted again; it says the command failed, and the file is back all the same.
+  it('says the service could not be restarted again when the restore\'s restart command fails too', async () => {
+    const b = box('ccrc-auth-restart-fails-twice-', `${portLines()}${ON_LINES(PORT)}`);
+    const before = bytes(envFile(b.home));
+    writeFileSync(join(b.home, 'restart-plan'), 'fail\nfail\n');
+    const r = await runTty(b.home, ['auth', 'off']);
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toMatch(/The previous .*ccrc\.env was put back, and ccrc\.service could NOT be restarted again: the restart command failed \(/);
+    expect(r.out).not.toMatch(/was restarted again/);
+    expect(bytes(envFile(b.home))).toBe(before);
+    expect(restarts(b.home)).toEqual([RESTART, RESTART]);
+    expect(leftovers(b.home)).toEqual([]);
+  });
 });
 
 // ── review 3934 F2: what else can hand ccrc.service its bind or a sign-in key ─────────────────────────────────────
@@ -1083,6 +1098,94 @@ describe.skipIf(IS_DARWIN)('ccrc auth: the installed unit is the installer\'s, a
     await expectRefused(b, await runTty(b.home, ['auth', 'on']), bytes(envFile(b.home)),
       /ccrc\/deploy\/ccrc\.service, the unit file ccrc installs, cannot be read, so whether .* is that file was not measured/);
   });
+
+  // Wave 201 item 4: the installed unit's type is held where it is compared. The compare followed a link to an equal
+  // file, and only the read of what systemd loaded could refuse it; a link, or anything that is not a regular file,
+  // refuses on and off with words of its own, before any other read of the unit. Fix round 2 (review 4348 N1, A1): the
+  // install does not replace a link (the landing helper's rows below), so a link is taken away first too.
+  const LINK_FIX = /To go on: take it away, then ccrc install --role <role> writes the shipped file in its place and reloads systemd \(an update does not, on a box already on its version; this box records no role, and a bare install takes role both\); or set the keys by hand/;
+  const LINKED = /ccrc\.service is a symlink, and ccrc installs the unit there as a file of its own, so this verb does not take what it names for its own/;
+  for (const [name, plant, words, fix] of [
+    ['a link to an equal file', (h: string) => { copyFileSync(SHIPPED_UNIT_SRC, join(h, 'elsewhere.service')); rmSync(installed(h)); symlinkSync(join(h, 'elsewhere.service'), installed(h)); },
+      LINKED, LINK_FIX],
+    ['a link to a different file', (h: string) => { writeFileSync(join(h, 'elsewhere.service'), SHIPPED_UNIT.replace('RestartSec=3', 'RestartSec=4')); rmSync(installed(h)); symlinkSync(join(h, 'elsewhere.service'), installed(h)); },
+      LINKED, LINK_FIX],
+    ['a link to a directory', (h: string) => { mkdirSync(join(h, 'elsewhere.d')); rmSync(installed(h)); symlinkSync(join(h, 'elsewhere.d'), installed(h)); },
+      LINKED, LINK_FIX],
+    ['a directory', (h: string) => { rmSync(installed(h)); mkdirSync(installed(h)); },
+      /ccrc\.service is not a regular file, and ccrc installs the unit there as a file of its own, so this verb does not take what it names for its own/,
+      /To go on: take it away, then ccrc install --role <role> writes the shipped file in its place and reloads systemd/],
+  ] as const) {
+    it(`refuses on and off an installed unit that is ${name}, naming the file`, async () => {
+      const b = box('ccrc-auth-own-type-', portLines());
+      plant(b.home);
+      for (const sub of ['on', 'off']) {
+        const r = await runTty(b.home, ['auth', sub]);
+        await expectRefused(b, r, bytes(envFile(b.home)), words);
+        expect(r.out).toMatch(fix);
+        expect(r.out).not.toMatch(/elsewhere|RestartSec|is not installed/);
+      }
+    });
+  }
+
+  // Fix round 2 (review 4348 A5): a unit file it cannot read refuses with a way on, the install alone, since its rename
+  // replaces such a file (the landing helper's rows below show it).
+  it('refuses on and off an installed unit it cannot read, naming the install as the way on', async () => {
+    const b = box('ccrc-auth-own-unread-', portLines());
+    chmodSync(installed(b.home), 0o000);
+    try {
+      for (const sub of ['on', 'off']) {
+        const r = await runTty(b.home, ['auth', sub]);
+        await expectRefused(b, r, bytes(envFile(b.home)), /ccrc\.service cannot be read, so whether it is .*ccrc\/deploy\/ccrc\.service was not measured/);
+        expect(r.out).toMatch(/To go on: ccrc install --role <role> writes the shipped file in its place and reloads systemd \(an update does not, on a box already on its version; this box records no role, and a bare install takes role both\); or set the keys by hand/);
+        expect(r.out).not.toMatch(/take it away/);
+      }
+    } finally { chmodSync(installed(b.home), 0o644); }
+  });
+});
+
+// Fix round 2 (review 4348 N1, A1, A5): what the install's file-landing helper does with each shape a way on above names,
+// so those words are pinned to the mechanism. It does not replace a link: to an equal file it compares through the link
+// and leaves it; to a directory its rename puts its file inside and reports success. A file it cannot read it replaces.
+describe('ccrc auth: the install lands the unit or job file as the ways on say (wave 201 fix round 2)', () => {
+  const land = (h: string): { rc: number; out: string } => {
+    // In a group of its own with a bound (fix round 2's spawn ruling): a link to a fifo blocks the helper's compare.
+    const r = spawnSyncGroup(BASH, ['-c', '. "$1"; _inst_atomic "$2" "$3" 644; echo "rc=$?"', 'land', CCRC_SRC, join(h, 'shipped'), join(h, 'dest')],
+      { env: { HOME: h, PATH: process.env['PATH'] ?? '' }, encoding: 'utf8', timeout: 20_000 });
+    return { rc: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
+  };
+  const plant = (prefix: string): string => { const h = mkTmp(prefix); writeFileSync(join(h, 'shipped'), 'shipped bytes\n'); return h; };
+
+  it('leaves a link to an equal file a link', () => {
+    const h = plant('ccrc-auth-land-link-eq-');
+    copyFileSync(join(h, 'shipped'), join(h, 'target')); symlinkSync(join(h, 'target'), join(h, 'dest'));
+    expect(land(h).out).toContain('rc=0');
+    expect(lstatSync(join(h, 'dest')).isSymbolicLink()).toBe(true);
+  });
+
+  it('leaves a link to a directory a link, its file put inside the directory', () => {
+    const h = plant('ccrc-auth-land-link-dir-');
+    mkdirSync(join(h, 'target')); symlinkSync(join(h, 'target'), join(h, 'dest'));
+    expect(land(h).out).toContain('rc=0');
+    expect(lstatSync(join(h, 'dest')).isSymbolicLink()).toBe(true);
+    expect(readdirSync(join(h, 'target'))).toHaveLength(1);
+  });
+
+  it('puts its file inside a directory and reports success', () => {
+    const h = plant('ccrc-auth-land-dir-');
+    mkdirSync(join(h, 'dest'));
+    expect(land(h).out).toContain('rc=0');
+    expect(statSync(join(h, 'dest')).isDirectory()).toBe(true);
+    expect(readdirSync(join(h, 'dest'))).toHaveLength(1);
+  });
+
+  it('replaces a file it cannot read with the shipped one', () => {
+    const h = plant('ccrc-auth-land-unread-');
+    writeFileSync(join(h, 'dest'), 'other bytes\n'); chmodSync(join(h, 'dest'), 0o000);
+    expect(land(h).out).toContain('rc=0');
+    expect(lstatSync(join(h, 'dest')).isFile()).toBe(true);
+    expect(readFileSync(join(h, 'dest'), 'utf8')).toBe('shipped bytes\n');
+  });
 });
 
 // ── review 3971 R1(d), the coordinator's ruling B: not on a Mac yet ──────────────────────────────────────────────
@@ -1117,6 +1220,14 @@ describe('ccrc auth: the helper that offers the verb, function by function (wave
     return { rc: r.status ?? -1, err: r.stderr, env: bytes(join(dir, '.ccrc', 'ccrc.env')), calls,
       lock: existsSync(join(dir, '.ccrc', 'update.lock')) };
   }
+  // Fix round 2 (review 4348 A4): on a Mac, the job ccrc installs not printed here is not measured, with the hand route.
+  it('names the hand route when the job ccrc installs cannot be printed here', () => {
+    const r = asFunction('darwin', ['d="$HOME/jobs"; mkdir -p "$d"; printf x > "$d/$(_svc_label ccrc.service).plist"',
+      '_inst_plist_server() { return 1; }', '_auth_job_cmp "$d" ""; echo "rc=$? why=$AUO_WHY fix=$AUO_FIX" >&2'].join('\n'));
+    expect(r.err).toMatch(/rc=2 why=the job ccrc installs could not be printed here, so whether .*\.plist is that job was not measured fix=\S/);
+    expect(r.err).toContain("set the keys by hand (the README's 'The session gate')");
+  });
+
   // Doctor's `auth` line and install's gate line ask only this helper, so it decides for both surfaces.
   // Wave 190 A4: the helper asks the installer's-unit proof's compare half, which needs no service manager, so doctor and
   // install no longer offer the verb on a Linux box whose installed unit is not the tree's file. One row per reason it
@@ -1134,6 +1245,48 @@ describe('ccrc auth: the helper that offers the verb, function by function (wave
     const r = asFunction('linux', '_auth_fits_here "$HOME/.config/systemd/user"; echo "rc=$?" >&2', { plant });
     expect(r.err).toContain('rc=1');
     expect(r.calls).toBe('');
+  });
+
+  // Wave 201 item 3 (review 4154 R5): the helper declines where the verb refuses `on`, for the port and for the files it
+  // did not read: a port outside 1 to 65535, a cookie line `on` would not write, a ccrc.env that is a symlink, a copy a
+  // run left beside it. And (item 4) an installed unit that is a link to an equal file, which the compare followed.
+  const envAt = (d: string): string => join(d, '.ccrc', 'ccrc.env');
+  it.each([
+    ['CCRC_PORT=0', (d: string): void => { writeFileSync(envAt(d), 'CCRC_HOST=127.0.0.1\nCCRC_PORT=0\n'); }],
+    ['CCRC_PORT=65536', (d: string): void => { writeFileSync(envAt(d), 'CCRC_HOST=127.0.0.1\nCCRC_PORT=65536\n'); }],
+    ['a CCRC_COOKIE_INSECURE that on would not write', (d: string): void => { writeFileSync(envAt(d), 'CCRC_HOST=127.0.0.1\nCCRC_PORT=7788\nCCRC_COOKIE_INSECURE=off\n'); }],
+    ['a ccrc.env that is a symlink', (d: string): void => { renameSync(envAt(d), join(d, 'real.env')); symlinkSync(join(d, 'real.env'), envAt(d)); }],
+    ['a copy a run left beside ccrc.env', (d: string): void => { writeFileSync(`${envAt(d)}.auth-restore.4242`, 'CCRC_HOST=127.0.0.1\n'); }],
+    // Fix round 1 (review 4332 A5): a leftover that is a link naming nothing, which `-e` alone does not see.
+    ['a dangling link a run left beside ccrc.env', (d: string): void => { symlinkSync(join(d, 'nowhere'), `${envAt(d)}.auth-restore.4243`); }],
+    ['an installed unit that is a link to an equal file', (d: string): void => {
+      const u = join(d, '.config', 'systemd', 'user', 'ccrc.service');
+      renameSync(u, join(d, 'ccrc.service.real')); symlinkSync(join(d, 'ccrc.service.real'), u);
+    }],
+  ] as const)('the helper that offers the verb, on linux, answers 1 for %s, where the verb refuses on', (_name, plant) => {
+    const r = asFunction('linux', '_auth_fits_here "$HOME/.config/systemd/user"; echo "rc=$?" >&2', { plant });
+    expect(r.err).toContain('rc=1');
+    expect(r.calls).toBe('');
+  });
+  it.each([['CCRC_PORT=1', '1'], ['CCRC_PORT=65535', '65535'], ['CCRC_COOKIE_INSECURE=on', '7788\nCCRC_COOKIE_INSECURE=on']] as const)(
+    'the helper that offers the verb, on linux, answers 0 for %s', (_name, tail) => {
+      const r = asFunction('linux', '_auth_fits_here "$HOME/.config/systemd/user"; echo "rc=$?" >&2',
+        { plant: (d) => writeFileSync(envAt(d), `CCRC_HOST=127.0.0.1\nCCRC_PORT=${tail}\n`) });
+      expect(r.err).toContain('rc=0');
+    });
+
+  // Wave 201 item 3 (review 4154 R7): on a Mac, `active` is the job's own `state` field, one tab in, and nothing else in
+  // the print: a `state = running` inside a block or a value is not that field.
+  it.each([
+    ['the job\'s own state field running', '\tstate = running', 'active'],
+    ['the job not running, a value inside a block saying state = running', '\tstate = not running\n\tinherited environment = {\n\t\tNOTE => state = running\n\t}', ''],
+    ['the job not running, a line two tabs in saying state = running', '\tstate = not running\n\targuments = {\n\t\tstate = running\n\t}', ''],
+  ] as const)('the Mac active check reads %s as [%s]', (_name, body, want) => {
+    const r = asFunction('darwin', `printf '[%s]' "$(_svc_is_active ccrc.service)" >&2`, { plant: (d) => {
+      writeFileSync(join(d, 'print'), `gui/0/app.ccrc.ccrc = {\n${body}\n}\n`);
+      writeFileSync(join(d, 'bin', 'launchctl'), '#!/bin/sh\n[ "$1" = print ] || exit 90\ncat "$HOME/print"\n', { mode: 0o755 });
+    } });
+    expect(r.err).toBe(`[${want}]`);
   });
 
   it('the helper that offers the verb, on linux, answers 1 with no cmp on PATH', () => {
@@ -1273,26 +1426,76 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
   // A3 (ruled: option 1, the Mac only): launchd loads the file a link names, which this verb did not read. The link
   // refuses at the job-file proof, before launchd is asked what it holds; the regular file the box plants passes (the
   // first row of this describe).
-  it('refuses on and off a job file that is a link, even to an equal file, before asking launchd', async () => {
-    const b = box('ccrc-auth-mac-link-', portLines());
-    renameSync(macJobFile(b.home), join(b.home, 'job-elsewhere.plist'));
-    symlinkSync(join(b.home, 'job-elsewhere.plist'), macJobFile(b.home));
-    for (const sub of ['on', 'off']) {
-      const r = await runTty(b.home, ['auth', sub]);
-      await expectRefused(b, r, bytes(envFile(b.home)),
-        /app\.ccrc\.ccrc\.plist is a symlink, and launchd loads the job from the file it names, which this verb did not read/);
-      expect(r.out).toMatch(/To go on: ccrc install --role <role> writes the shipped job in its place and loads it into launchd/);
-    }
-    expect(readFileSync(join(b.home, 'launchctl-argv'), 'utf8')).not.toMatch(/^print /m);
-  });
+  // Fix round 2 (review 4348 N1, A1): the install does not replace a link (the landing helper's rows), so every link is
+  // taken away first: to an equal file, to a different one, to a directory.
+  for (const [name, plant] of [
+    ['an equal file', (h: string) => { renameSync(macJobFile(h), join(h, 'job-elsewhere.plist')); }],
+    ['a different file', (h: string) => { writeFileSync(join(h, 'job-elsewhere.plist'), `${readFileSync(macJobFile(h), 'latin1')}<!-- edited -->\n`); rmSync(macJobFile(h)); }],
+    ['a directory', (h: string) => { mkdirSync(join(h, 'job-elsewhere.plist')); rmSync(macJobFile(h)); }],
+  ] as const) {
+    it(`refuses on and off a job file that is a link to ${name}, before asking launchd, naming its removal first`, async () => {
+      const b = box('ccrc-auth-mac-link-', portLines());
+      plant(b.home);
+      symlinkSync(join(b.home, 'job-elsewhere.plist'), macJobFile(b.home));
+      for (const sub of ['on', 'off']) {
+        const r = await runTty(b.home, ['auth', sub]);
+        await expectRefused(b, r, bytes(envFile(b.home)),
+          /app\.ccrc\.ccrc\.plist is a symlink, and launchd loads the job from the file it names, which this verb did not read/);
+        expect(r.out).toMatch(/To go on: take it away, then ccrc install --role <role> writes the shipped job in its place and loads it into launchd/);
+      }
+      expect(readFileSync(join(b.home, 'launchctl-argv'), 'utf8')).not.toMatch(/^print /m);
+    });
+  }
 
-  it('refuses as not measured a job file it cannot read', async () => {
+  // Wave 201 fix round 1 (review 4332 F1): each of these names a way on. The install's rename replaces an unreadable
+  // file, and lands nothing over a directory, which is taken away first.
+  it('refuses as not measured a job file it cannot read, naming the install as the way on', async () => {
     const b = box('ccrc-auth-mac-unread-', portLines());
     chmodSync(macJobFile(b.home), 0o000);
     try {
-      await expectRefused(b, await runTty(b.home, ['auth', 'on']), bytes(envFile(b.home)),
+      const r = await runTty(b.home, ['auth', 'on']);
+      await expectRefused(b, r, bytes(envFile(b.home)),
         /app\.ccrc\.ccrc\.plist cannot be read, so whether it is the job ccrc installs was not measured/);
+      expect(r.out).toMatch(/To go on: ccrc install --role <role> writes the shipped job in its place and loads it into launchd .*; or set the keys by hand \(the README's 'The session gate'\)/);
     } finally { chmodSync(macJobFile(b.home), 0o644); }
+  });
+
+  it('refuses on and off a job file that is a directory, naming its removal and the install as the way on', async () => {
+    const b = box('ccrc-auth-mac-dir-', portLines());
+    rmSync(macJobFile(b.home)); mkdirSync(macJobFile(b.home));
+    for (const sub of ['on', 'off']) {
+      const r = await runTty(b.home, ['auth', sub]);
+      await expectRefused(b, r, bytes(envFile(b.home)),
+        /app\.ccrc\.ccrc\.plist cannot be read, so whether it is the job ccrc installs was not measured/);
+      expect(r.out).toMatch(/To go on: take it away, then ccrc install --role <role> writes the shipped job in its place and loads it into launchd .*; or set the keys by hand \(the README's 'The session gate'\)/);
+    }
+  });
+
+  // Fix round 2 (review 4348 A3): the role clause and the bare-install clause of that way on, and a fifo, which is not a
+  // regular file and not a directory either.
+  it('names the recorded role in the way on, and no bare-install clause', async () => {
+    const b = box('ccrc-auth-mac-dir-role-', `CCRC_ROLE=server\n${portLines()}`);
+    rmSync(macJobFile(b.home)); mkdirSync(macJobFile(b.home));
+    const r = await runTty(b.home, ['auth', 'on']);
+    await expectRefused(b, r, bytes(envFile(b.home)), /app\.ccrc\.ccrc\.plist cannot be read/);
+    expect(r.out).toContain('To go on: take it away, then ccrc install --role server writes the shipped job in its place and loads it into launchd (an update does not, on a box already on its version); or set the keys by hand');
+  });
+
+  it('says a bare install takes role both when the box records no role', async () => {
+    const b = box('ccrc-auth-mac-dir-norole-', portLines());
+    rmSync(macJobFile(b.home)); mkdirSync(macJobFile(b.home));
+    const r = await runTty(b.home, ['auth', 'on']);
+    await expectRefused(b, r, bytes(envFile(b.home)), /app\.ccrc\.ccrc\.plist cannot be read/);
+    expect(r.out).toContain('(an update does not, on a box already on its version; this box records no role, and a bare install takes role both); or set the keys by hand');
+  });
+
+  it('refuses a job file that is a fifo, naming its removal first, without opening it', async () => {
+    const b = box('ccrc-auth-mac-fifo-', portLines());
+    rmSync(macJobFile(b.home));
+    expect(spawnSync('mkfifo', [macJobFile(b.home)]).status).toBe(0);
+    const r = await runTty(b.home, ['auth', 'on']);
+    await expectRefused(b, r, bytes(envFile(b.home)), /app\.ccrc\.ccrc\.plist cannot be read, so whether it is the job ccrc installs was not measured/);
+    expect(r.out).toMatch(/To go on: take it away, then ccrc install --role <role> writes the shipped job in its place/);
   });
 
   // A4: the role printed in a way on is the clamped one, on a Mac too. (A role holding a control byte never gets that
@@ -1367,6 +1570,46 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
     const r = await runTty(b.home, ['auth', 'on']);
     expect(r.code, r.out).toBe(0);
   });
+
+  // Wave 201 item 5 (issue #3654 limit 2): the print's inherited section lists what the job inherits, in the job's own
+  // block's shape (the recorded print: `inherited environment`, SSH_AUTH_SOCK). It is read to refuse only: a key of the
+  // verb's (AUTH_SOURCE_KEYS and BASH_ENV) whose value is not the one this verb proved refuses, on and off, naming the
+  // key and no value; every other line of the section is passed over, and the section absent, empty, or holding a key
+  // with the proved value changes nothing.
+  const SOCK = '\tinherited environment = {\n\t\tSSH_AUTH_SOCK => /private/tmp/com.apple.launchd.x/Listeners\n\t}\n';
+  const inherits = (p: string, lines: string[]): string => p.replace(SOCK, `\tinherited environment = {\n${lines.map((l) => `${l}\n`).join('')}\t}\n`);
+  for (const [name, lines] of [
+    ['CCRC_HOST, which ccrc.env sets otherwise', ['\t\tCCRC_HOST => 0.0.0.0']],
+    ['CCRC_ORIGIN, which ccrc.env leaves unset', ['\t\tSSH_AUTH_SOCK => /tmp/x', '\t\tCCRC_ORIGIN => https://box.example.com']],
+    ['BASH_ENV, which the job\'s bash runs before the env files', ['\t\tBASH_ENV => /tmp/x.sh']],
+    ['CCRC_AUTH twice, the second other than the proved value', ['\t\tCCRC_AUTH => ', '\t\tCCRC_AUTH => on']],
+  ] as const) {
+    it(`refuses on and off a job that inherits ${name}, naming the key and no value`, async () => {
+      const b = box('ccrc-auth-mac-inherits-', portLines());
+      writeFileSync(join(b.home, 'lc-print'), inherits(printOf(b.home, job(b.home)), [...lines]));
+      const key = /(CCRC_[A-Z]+|BASH_ENV) =>/.exec(lines[lines.length - 1]!)![1]!;
+      for (const sub of ['on', 'off']) {
+        const r = await runTty(b.home, ['auth', sub]);
+        await expectRefused(b, r, bytes(envFile(b.home)), new RegExp(`launchd's print says the job app\\.ccrc\\.ccrc inherits ${key} with a value this verb did not prove`));
+        expect(r.out).toMatch(new RegExp(`To go on: remove ${key} from the environment launchd gives its jobs`));
+        expect(r.out).not.toMatch(/0\.0\.0\.0|example\.com|\/tmp\/x/);
+      }
+    });
+  }
+  for (const [name, print] of [
+    ['no inherited section', (p: string) => p.replace(SOCK, '')],
+    ['an empty inherited section', (p: string) => inherits(p, [])],
+    ['CCRC_PORT with the value ccrc.env gives it, and CCRC_HOST the same', (p: string) => inherits(p, [`\t\tCCRC_PORT => ${PORT}`, '\t\tCCRC_HOST => 127.0.0.1'])],
+    ['CCRC_ORIGIN with an empty value, which ccrc.env leaves unset', (p: string) => inherits(p, ['\t\tCCRC_ORIGIN => '])],
+    ['a line of the section that is not a key, => and a value', (p: string) => inherits(p, ['\t\tCCRC_HOST=0.0.0.0', '\t\tnot a key line'])],
+  ] as const) {
+    it(`acts on a job whose print holds ${name}`, async () => {
+      const b = box('ccrc-auth-mac-inherits-ok-', portLines());
+      writeFileSync(join(b.home, 'lc-print'), print(printOf(b.home, job(b.home))));
+      const r = await runTty(b.home, ['auth', 'on']);
+      expect(r.code, r.out).toBe(0);
+    });
+  }
   it('refuses a job launchd does not hold (no such service), with the install as the way on', async () => {
     const b = box('ccrc-auth-mac-notheld-', portLines());
     writeFileSync(join(b.home, 'lc-not-held'), '');
@@ -1434,6 +1677,20 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
       odd('a block still open at the end of the print')],
     ['a print that ends inside another block', (h: string) => { const p = printOf(h, job(h)); return p.slice(0, p.indexOf('\t}', p.indexOf('\tinherited environment = {'))); },
       odd('a block still open at the end of the print')],
+    // Wave 201 item 1 (review 4195 F2): only a line that IS the closing line closes a block. A key line whose value ends
+    // in the closing shape, then a block opened through a newline, was a closed block before this wave, and the job passed.
+    ['a key line whose value ends in the closing shape, then a block opened after it',
+      (h: string) => printOf(h, job(h), { env: [['OSLogRateLimit', '64'], ['PATH', JOB_PATH], ['HOME', h], ['XPC_SERVICE_NAME', `${MAC_LABEL}:\t}\n\tresource limits = {`]] }),
+      odd("a line in the job's environment block that is not a key, => and a value")],
+    // Wave 201 item 2 (review 4195 F1): a block of another name opened through a value would hide the lines after it. A
+    // block's name is one of the seven a real print held, and each name opens once; before this wave each of these passed.
+    ['a second inherited environment block, opened through a value, hiding a second PATH',
+      (h: string) => printOf(h, job(h), { env: [['OSLogRateLimit', '64'], ['PATH', JOB_PATH], ['HOME', `${h}\n\t}\n\tinherited environment = {`], ['PATH', '/tmp/evil:/usr/bin'], ['XPC_SERVICE_NAME', MAC_LABEL]] }),
+      odd('a second inherited environment block')],
+    ['a jetsam coalition block opened through a value, before the print\'s own',
+      (h: string) => printOf(h, job(h), { env: [['OSLogRateLimit', '64'], ['PATH', JOB_PATH], ['HOME', `${h}\n\t}\n\tjetsam coalition = {`], ['PATH', '/tmp/evil:/usr/bin'], ['XPC_SERVICE_NAME', MAC_LABEL]] })
+        .replace('\tdomain = ', '\tjetsam coalition = {\n\t}\n\tdomain = '),
+      odd('a second jetsam coalition block')],
   ] as const) {
     it(`refuses on and off as not measured ${name}, naming no value`, async () => {
       const b = box('ccrc-auth-mac-odd-', portLines());
@@ -1444,6 +1701,45 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
         expect(r.out).toMatch(/this verb cannot prove the job on this box without that read; set the keys by hand/);
         expect(r.out).not.toMatch(/0\.0\.0\.0|\/tmp\/evil|--require|\/tmp\/x/);
       }
+    });
+  }
+  // Wave 201 item 2 (review 4195 F1, the coordinator's ruling): a block no measured print held refuses as not measured,
+  // naming the block only in a closed form (lowercase letters and spaces), with a way on of its own: the hand route, and
+  // the block's name reported so it can be measured. A block a newer launchd might add, a block opened through a value
+  // (before this wave it hid a second PATH, and the job passed), and a name outside the closed form.
+  for (const [name, print, named] of [
+    ['a block a newer launchd might add', (h: string) => printOf(h, job(h)).replace('\tdomain = ', '\tevent triggers = {\n\t}\n\tdomain = '),
+      ", named 'event triggers'"],
+    ['a block of another name opened through a value, hiding a second PATH',
+      (h: string) => printOf(h, job(h), { env: [['OSLogRateLimit', '64'], ['PATH', JOB_PATH], ['HOME', `${h}\n\t}\n\tspare = {`], ['PATH', '/tmp/evil:/usr/bin'], ['XPC_SERVICE_NAME', MAC_LABEL]] }),
+      ", named 'spare'"],
+    ['a block whose name is outside the closed form', (h: string) => printOf(h, job(h)).replace('\tdomain = ', '\tEvents\x1b[2J = {\n\t}\n\tdomain = '),
+      ', whose name this verb does not print'],
+  ] as const) {
+    it(`refuses on and off as not measured ${name}, naming the block only in its closed form, with the report as a way on`, async () => {
+      const b = box('ccrc-auth-mac-block-', portLines());
+      writeFileSync(join(b.home, 'lc-print'), print(b.home));
+      for (const sub of ['on', 'off']) {
+        const r = await runTty(b.home, ['auth', sub]);
+        await expectRefused(b, r, bytes(envFile(b.home)), odd(`a block no measured print held${named}`));
+        expect(r.out).toContain("To go on: this verb cannot prove the job on this box until a print holding that block is measured: set the keys by hand (the README's 'The session gate'), and report the block's name (never the print, which holds values) in a ccrc issue, so it can be measured.");
+        expect(r.out).not.toMatch(/\/tmp\/evil|\x1b\[2J|Events/);
+      }
+    });
+  }
+  // The ruling's second row: each of the seven names, alone beside the fixture's print and all together, still passes.
+  // The fixture's print holds four of them; the three it leaves out stand empty (the measurement printed their headings
+  // and no arrow line of theirs; the task note, section 2.2).
+  for (const extra of ['resource coalition', 'jetsam coalition', 'resource limits', 'all three']) {
+    it(`acts on the recorded print with ${extra === 'all three' ? 'all seven measured blocks' : `a ${extra} block`} once`, async () => {
+      const b = box('ccrc-auth-mac-measured-blocks-', portLines());
+      const names = extra === 'all three' ? ['resource coalition', 'jetsam coalition', 'resource limits'] : [extra];
+      writeFileSync(join(b.home, 'lc-print'), printOf(b.home, job(b.home)).replace('\tdomain = ', `${names.map((n) => `\t${n} = {\n\t}\n\n`).join('')}\tdomain = `));
+      for (const n of ['arguments', 'inherited environment', 'default environment', 'environment', ...names]) {
+        expect(readFileSync(join(b.home, 'lc-print'), 'latin1').split('\n').filter((l) => l === `\t${n} = {`)).toHaveLength(1);
+      }
+      const r = await runTty(b.home, ['auth', 'on']);
+      expect(r.code, r.out).toBe(0);
     });
   }
   // Fix round 4 (review 4180 F1, ruled 40891): a key printed twice in the job's own environment block. A dictionary
@@ -1460,6 +1756,10 @@ describe(`ccrc auth on a Mac: the job proved (wave 193) [${IS_DARWIN ? 'darwin' 
       [`${k} twice, the hostile value ${first ? 'first' : 'second'}`, (h) => printOf(h, job(h), { env: repeated(h, k, first) }), k])),
     ['PATH again, through a HOME value that holds a newline (X1b)', (h: string) => printOf(h, job(h),
       { env: [['OSLogRateLimit', '64'], ['PATH', '/tmp/evil:/usr/bin'], ['HOME', `${h}\n\t\tPATH => ${JOB_PATH}`], ['XPC_SERVICE_NAME', MAC_LABEL]] }), 'PATH'],
+    // Wave 201 item 2 (review 4195 F3): a key outside the table, twice, refuses as a repeat, not as an extra key; the
+    // repeat check applied to the table's keys only went green without this row.
+    ['NODE_OPTIONS twice, a key outside the table', (h: string) => printOf(h, job(h),
+      { env: [['OSLogRateLimit', '64'], ['PATH', JOB_PATH], ['HOME', h], ['NODE_OPTIONS', '1'], ['NODE_OPTIONS', '1'], ['XPC_SERVICE_NAME', MAC_LABEL]] }), 'NODE_OPTIONS'],
   ] as [string, (h: string) => string, string][]) {
     it(`refuses on and off as not measured a job launchd holds with ${name}, naming the key and no value`, async () => {
       const b = box('ccrc-auth-mac-twice-', portLines());
@@ -1668,10 +1968,23 @@ onEach('ccrc auth: a signal in the proof window (review 3934 F3)', () => {
     for (const sub of ['on', 'off']) {
       const r = await runTty(b.home, ['auth', sub]);
       expect(r.code, r.out).not.toBe(0);
-      expect(r.out).toContain(`auth ${sub}: a copy beside ${envFile(b.home)} whose name this verb does not print is a copy of`);
-      expect(r.out).toContain(`delete a copy beside ${envFile(b.home)} whose name this verb does not print, then re-run`);
+      // Wave 201 (review 4195 N2): "a file beside", so the sentence says "copy" once.
+      expect(r.out).toContain(`auth ${sub}: a file beside ${envFile(b.home)} whose name this verb does not print is a copy of`);
+      expect(r.out).toContain(`delete a file beside ${envFile(b.home)} whose name this verb does not print, then re-run`);
       expect(r.out).not.toContain('.auth-restore.');
       expect(r.out).not.toContain('\x1b[2J');
+      expect(restarts(b.home)).toEqual([]);
+    }
+  });
+  // Wave 201 (review 4195 N6): an empty suffix is outside the closed form too, so that copy is described, never named.
+  it('describes a leftover copy whose suffix is empty, on and off', async () => {
+    const b = box('ccrc-auth-leftover-empty-', portLines());
+    writeFileSync(`${envFile(b.home)}.auth-restore.`, 'CCRC_HOST=127.0.0.1\n', { mode: 0o600 });
+    for (const sub of ['on', 'off']) {
+      const r = await runTty(b.home, ['auth', sub]);
+      expect(r.code, r.out).not.toBe(0);
+      expect(r.out).toContain(`auth ${sub}: a file beside ${envFile(b.home)} whose name this verb does not print is a copy of`);
+      expect(r.out).not.toContain('.auth-restore.');
       expect(restarts(b.home)).toEqual([]);
     }
   });

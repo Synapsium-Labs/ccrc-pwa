@@ -1,6 +1,6 @@
 // The reader's render job, worker side (native Docs reader, W8a Task 4; the rich-docs spec's (amended 2026-10-31) A6 and
 // M8.21, base design section 4.10's worker and timeout outcome). Ring L1: it makes no I/O, and it imports only
-// `readerLimits`, `markdownLimits`, `markdownGuard`, `renderTree` (the html parser), `printAllow` (the print allow-list), `readerVocabulary` (the reader's words), types from `markdownParse`, and the shared
+// `readerLimits`, `markdownLimits`, `markdownGuard`, `renderTree` (the html parser), `printAllow` (the print allow-list), `readerVocabulary` (the reader's words), `trackerLinkJob` (the tracker job, X2 P5.2), types from `markdownParse`, and the shared
 // Markdown library's renderer entry (the one import of that library in `pwa/src/lib`). It is the worker's LAZY chunk: `markdownWorker.ts`
 // reaches it through one literal `import('./readerRenderJob')` on the first `kind: 'render'` message, so the parse
 // chunk carries none of the renderer, and on the main thread it is reached only through `import type`.
@@ -18,6 +18,14 @@
 // `blocks`: the source's top-level blocks (`renderTree.ts`), and no html, no meta and no image refs. A refusal or a `render`
 // that did not render answers as for any job. A job without `blocks` (only `true` counts) is answered exactly as above. The
 // parser (`hast-util-from-html`, imported by `renderTree.ts` alone) lives in this lazy chunk with the renderer.
+//
+// A job may carry `reader` (X2 P5.2, spec 2026-11-18 section 4.5), the item words `{itemFields, itemHeadings}` the library's
+// `render` reads for `meta.items`, the item values the document names (the console sends them only for a project with tracker
+// rules). `renderOutcome` gives them to the reader's render alone, never to the blocks read, beside print mode's own words on a
+// print job (never in their place), and a render the library refuses BECAUSE of them is made once more without them alone: a word
+// it refuses costs the items, never the document, the print flag or print's words. The tracker job, which matches those values to
+// links, rides this chunk too: `trackerLinkJob.ts` is imported here and `answerTrackerMessage` is re-exported, so the worker
+// entry's one `import()` reaches both.
 //
 // A job with `print: true` (and no `blocks`; X2 P6.1 Step 1, spec 4.6) runs the same pre-scan and the same caps, and the library's
 // `render` in its PRINT MODE (X2 P5.5, spec 4.6 rows PR3 to PR8 and PR13 to PR15): `print: true`, with the reader's own words and
@@ -37,6 +45,10 @@ import { printAllow, type PrintTree } from './printAllow';
 import { READER_BLOCKS_HTML_MAX_BYTES, READER_BLOCKS_MAX_BYTES, READER_HTML_MAX_BYTES } from './readerLimits';
 import { printReaderVocabulary } from './readerVocabulary';
 import { parseRendered, renderedBlocks, type MdBlock } from './renderTree';
+import { answerTrackerMessage } from './trackerLinkJob';
+
+// The tracker job rides this chunk (see the header): the worker entry takes it from here.
+export { answerTrackerMessage };
 
 /** One render job for the worker, as the runner posts it. */
 export interface ReaderRenderJob {
@@ -47,6 +59,8 @@ export interface ReaderRenderJob {
   readonly blocks?: true;
   /** Ask for the print tree beside the page (X2 P6.1 Step 1): the same render, then the allow-list. Ignored with `blocks`. */
   readonly print?: true;
+  /** The item words (X2 P5.2) the reader's render lists `meta.items` for. Absent: the render lists none. Never given to a blocks read. */
+  readonly reader?: { readonly itemFields: readonly string[]; readonly itemHeadings: readonly string[] };
 }
 
 /** The page's facts the reader draws from: the library's meta fields it uses. */
@@ -58,6 +72,8 @@ export interface ReaderRenderMeta {
   readonly mermaidKinds: readonly string[];
   /** The library's reading time in minutes (its own rule, so the byline and the overlay's time left agree); absent when it gave none. */
   readonly readingMinutes?: number;
+  /** The item values the document names (the library's `meta.items`); present only when the job carried `reader` and the list is not empty. */
+  readonly items?: readonly string[];
 }
 
 export type ReaderRenderOutcome =
@@ -94,15 +110,35 @@ function blocksOutcome(src: string): ReaderRenderOutcome {
   return { kind: 'blocks', blocks: renderedBlocks(parseRendered(rendered.html)) };
 }
 
+/** The item words of a job's `reader`, or undefined: only a plain object holding two arrays of strings counts, and only those two
+ *  lists are read from it (the library judges the words themselves). */
+function readerWords(x: unknown): ReaderRenderJob['reader'] {
+  if (typeof x !== 'object' || x === null || Array.isArray(x)) return undefined;
+  const { itemFields, itemHeadings } = x as { readonly itemFields?: unknown; readonly itemHeadings?: unknown };
+  const strings = (l: unknown): l is string[] => Array.isArray(l) && (l as unknown[]).every((w) => typeof w === 'string');
+  return strings(itemFields) && strings(itemHeadings) ? { itemFields, itemHeadings } : undefined;
+}
+
 /** The outcome for one source. May throw (the caller wraps it). `print`: on a `rendered` answer, also the print tree of the
  *  same render's html (the allow-list over the parsed output); a `blocks` job ignores it. */
-function renderOutcome(src: string, blocks: boolean, print: boolean): ReaderRenderOutcome {
+function renderOutcome(src: string, blocks: boolean, print: boolean, reader?: ReaderRenderJob['reader']): ReaderRenderOutcome {
   const scan = prescanMarkdown(src);
   if (!scan.ok) return { kind: 'refused', why: scan.why, line: scan.line, value: scan.value };
   if (blocks) return blocksOutcome(src);
-  const rendered = render(src, print
+  // One options object: print mode's flag, words and rules (`printReaderVocabulary`) when `print`, and the item words beside them
+  // when the job carries `reader`. The item words never replace print's words, and the retry drops only them.
+  const base = print
     ? { maxBytes: DOCS_RENDER_GATE_BYTES, maxHtmlBytes: READER_HTML_MAX_BYTES, print: true, reader: printReaderVocabulary() }
-    : { maxBytes: DOCS_RENDER_GATE_BYTES, maxHtmlBytes: READER_HTML_MAX_BYTES });
+    : { maxBytes: DOCS_RENDER_GATE_BYTES, maxHtmlBytes: READER_HTML_MAX_BYTES };
+  let rendered: ReturnType<typeof render>;
+  try {
+    rendered = reader === undefined
+      ? render(src, base)
+      : render(src, { ...base, reader: { ...('reader' in base ? base.reader : {}), itemFields: [...reader.itemFields], itemHeadings: [...reader.itemHeadings] } });
+  } catch (e) {
+    if (reader === undefined) throw e;
+    rendered = render(src, base); // a word the library refuses costs the items, never the document (nor print's words)
+  }
   if (rendered.outcome !== 'rendered') return { kind: 'not-rendered', why: rendered.outcome };
   const refs = scanRefs(src, { maxBytes: DOCS_RENDER_GATE_BYTES });
   const m = rendered.meta;
@@ -114,6 +150,7 @@ function renderOutcome(src: string, blocks: boolean, print: boolean): ReaderRend
       meta: {
         title: m.title, frontList: m.frontList, headings: m.headings, figures: m.figures, mermaidKinds: m.mermaidKinds,
         ...(typeof m.readingMinutes === 'number' && Number.isFinite(m.readingMinutes) ? { readingMinutes: m.readingMinutes } : {}),
+        ...(Array.isArray(m.items) && m.items.length > 0 ? { items: [...m.items] } : {}),
       },
     },
     mermaid: refs.mermaid,
@@ -127,12 +164,12 @@ function renderOutcome(src: string, blocks: boolean, print: boolean): ReaderRend
  *  import the worker entry. Never throws. */
 export function answerRenderJob(data: unknown, post: (reply: ReaderRenderReply) => void): void {
   if (typeof data !== 'object' || data === null) return;
-  const job = data as { readonly id?: unknown; readonly src?: unknown; readonly blocks?: unknown; readonly print?: unknown };
+  const job = data as { readonly id?: unknown; readonly src?: unknown; readonly blocks?: unknown; readonly print?: unknown; readonly reader?: unknown };
   const id = job.id;
   if (typeof id !== 'number' || !Number.isFinite(id)) return;
   let outcome: ReaderRenderOutcome;
   try {
-    outcome = typeof job.src === 'string' ? renderOutcome(job.src, job.blocks === true, job.print === true) : { kind: 'threw', error: 'TypeError' };
+    outcome = typeof job.src === 'string' ? renderOutcome(job.src, job.blocks === true, job.print === true, readerWords(job.reader)) : { kind: 'threw', error: 'TypeError' };
   } catch (e) {
     outcome = { kind: 'threw', error: errorName(e) };
   }

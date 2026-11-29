@@ -32,7 +32,9 @@ fakes over fixture homes.
   reducer's answers as they were: `FRAMES_RECIPE_VERSION` printed the same before and after its edits. Wave 197 (#3686)
   then moved it on `main`, and on this branch merged with that `main` it prints `497e2fd1732fcb5d`, as `main` does.
   `FRAME_SHAPE_VERSION` printed `63995109e58f3505` before and after that merge. With the border kept (fix round 1) it
-  prints `1e927e9e1f7e0592`; no shape was ever stored, so the move costs nothing.
+  prints `1e927e9e1f7e0592`; no shape was ever stored, so the move costs nothing. Wave 202's probe rows move it once more,
+  to `0c5ce52bcb608c17` (section 12; the branch's earlier values `b99d2d96ff79c72a` and `98742f3f5818492b` were never on
+  `main`).
 
 ## 2. What the status read carries, and when
 
@@ -52,8 +54,9 @@ fakes over fixture homes.
 - A frame compares when, in both builds, its part is current, its outcome is `drawn`, the receiver's check was `clear`, and
   its stored shape is at this side's shape version.
 - The refusals word reads the newest build's current parts only: `refused` holds a frame the box's reducer or the server's
-  check refused (a check word the store cannot read counts as refused), `overCap` one over the cap. An unsettled frame is in
-  neither and is not compared; the frames read shows it.
+  check refused (a check word the store cannot read counts as refused), `overCap` one over the cap. An unsettled frame is not
+  compared; with a clear check it is in neither list, and the frames read shows it, and with a check that refused it is in
+  `refused` (wave 202, section 12).
 - **Measured on 2026-11-28 by the capture owner:** no frame is on record yet, so the read meets `no-trusted-build`,
   `incomplete` and `first-form` long before two full sets. Each has its own cases: no row at all, attempts only, another
   recipe version, rows of an untrusted build, a complete newest build alone, one whose older complete build is past the
@@ -83,7 +86,8 @@ fakes over fixture homes.
   then `first-form`, `against` null. **Its cost, measured** (2026-11-28, the fleet box at load 6.5, a fixture store of 20
   framed builds of 52 parts, each frame 20 KiB): the read and the decider together took a median of 2.2 ms, 2.9 ms at the
   90th percentile and 3.2 ms at most over 30 runs, reading 260 of 1,040 rows; the answer was 144 bytes. The whole-table
-  read with text, for comparison, took 86 ms.
+  read with text, for comparison, took 86 ms: **indicative only** (wave 202, review 4267 F8), because no script for it was
+  committed and review 4267 measured about 19 ms on a like fixture. The design rests on the bound, not on this figure.
 
 ## 4. The recipe's hold
 
@@ -209,6 +213,18 @@ breaks, its file, the test file run, and the first case named red.
 
 So the table now holds 64 live mutants, 64 killed.
 
+**Wave 202 (section 12), measured on a scratch clone:** ten new mutants, 10 killed; the table now holds 74 live mutants, 74
+killed. R05, R06, H05, T22 and T23 were each run against the file's suite as it stood before the wave too, and stayed green
+there. S26 to S29 take back the four rules the probe table left out: on the old probe table each kept the version
+(a scratch case pinning `1e927e9e1f7e0592` stayed green), and on the wave's first table each moved it; the class cases
+named here red them too. S30 drops those four probe rows and reds the version case that holds them. T08 (compare at any
+version) was run again and reds the old-version case as well as its own.
+
+**Wave 202 fix round 1 (review 4340), measured on a scratch clone:** four more rows here, G01, T24, T25 and T26, 4 killed,
+so this table holds 78 live mutants, 78 killed. Besides them, every rule-part of the shape file has its own take-back,
+P01 to P60, in section 12's rule-part table: 60 killed, each by the version pin and in the shape suite, and three controls
+(N01 to N03) that change no token and stay green, as they must. Some P rows repeat an S row above under their own id.
+
 | Mutant | File | Test file | Red case (first named) |
 |---|---|---|---|
 | S01-rule-class | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a rule row is R with its label skeleton |
@@ -246,7 +262,7 @@ So the table now holds 64 live mutants, 64 killed.
 | T08-compare-any-version | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | an older complete build that compares nothing: not-compared |
 | T09-refused-by-check | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | a refusal by the server's check counts as refused |
 | T10-unreadable-check-not-refused | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | a refusal by the server's check counts as refused (the `checked: null` row) |
-| T10-over-cap | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | none, refused, over-cap, both |
+| T21-over-cap (named T10 until wave 202, review 4267 F3) | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | none, refused, over-cap, both |
 | T11-stale-news | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | only the newest build's current parts count |
 | T12-reader-against-older | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | refuses a standing whose keys, builds, words or lists are wrong |
 | T13-reader-new-form-iff | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | refuses a standing whose keys, builds, words or lists are wrong |
@@ -276,6 +292,20 @@ So the table now holds 64 live mutants, 64 killed.
 | A01-box-hold | `agent/src/testbox/captureDesk.ts` | `agent/test/testbox-capture-desk-frames.test.ts` | a box at a held tree refuses the submission at the frame, and runs nothing |
 | A02-settings-status-line | `agent/src/testbox/captureRunner.ts` | `agent/test/testbox-capture-runner.test.ts` | a capture of a good build passes (five cases) |
 | A02b-settings-case-alone | `agent/src/testbox/captureRunner.ts` | `agent/test/testbox-capture-runner.test.ts` | the settings.json the runner writes names the recorder for every event and the status line |
+| R05-route-newest-only (wave 202) | `server/src/coord/routes.ts` | `server/test/frames-standing-route.test.ts` | two complete builds recorded through the store: same-form against the older, and new-form naming the one frame drawn otherwise |
+| R06-route-rows-dropped (wave 202) | `server/src/coord/routes.ts` | `server/test/frames-standing-route.test.ts` | two complete builds recorded through the store: same-form against the older, and new-form naming the one frame drawn otherwise |
+| H05-held-after-records (wave 202) | `shared/framesStanding.ts` | `server/test/frames-standing-route.test.ts` | the recipe held: held, and the frames standing asks neither store read |
+| S26-x-edges-taken-back (wave 202) | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | any other row is X with its indent and edge characters, and none of its words |
+| S27-old-glyph-taken-back (wave 202) | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a glyph row is G, the older glyph too |
+| S28-label-whitespace-taken-back (wave 202) | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a rule row is R with its label skeleton |
+| S29-open-chip-taken-back (wave 202) | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | a chip row is C with its skeleton, g when it is on the glyph row |
+| S30-probe-rows-dropped (wave 202) | `shared/framesShape.ts` | `server/test/frames-shape.test.ts` | the four rules the probe table once left out each move the version when taken back |
+| T22-unsettled-check-in-neither (wave 202) | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | an unsettled frame whose check refused is listed refused, and is not compared |
+| T23-old-version-compared (wave 202; exercises the decider, and its answer through the one reader, not the route) | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | a stored shape at the shape version before wave 202 compares nothing |
+| G01-literal-glyph-back (wave 202 FR1) | `shared/framesShape.ts` | `server/test/census-w7/pwa.test.ts`, `server/test/rings/pwa-one-owner.test.ts` | REAL promptGlyphSpellings(): 1; promptGlyphSpellings() 2 -> 1 |
+| T24-stored-hash-unchecked (wave 202 FR1) | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | a hash or a version off the pattern, a missing or extra key, or another type is refused |
+| T25-compare-unchecked (wave 202 FR1) | `shared/framesStanding.ts` | `server/test/frames-standing-route.test.ts` | a frame of the newest build whose check refused: … and the frame not compared |
+| T26-compare-undrawn (wave 202 FR1) | `shared/framesStanding.ts` | `server/test/frames-standing.test.ts` | a row that carries a shape but is not drawn … (and the unsettled case, now with a stored shape) |
 
 ## 10. Evidence
 
@@ -358,3 +388,317 @@ memory on most of the longer files. By the coordinator's ruling, the evidence is
   token's letters. The frames shape and standing suites read the tokens as strings only.
 - **Lesson:** a worker who adds a test under `agent/test`, or exports a type from `shared`, runs those two guard files
   before the first push.
+
+## 12. Wave 202: the carried findings of reviews 4267 and 4298
+
+Desktop polish wave 202 closes the two test gaps and seven small points that #3709's second review (4267) and third review
+(4298) left to a wave of their own. Nothing here is new behaviour: the five words, what the store writes, the status read's
+key, the migration and the capture are as #3709 landed them. No route, wire field, migration, agent file, capture lane or
+frames store file changed, and `shared/framesReduce.ts` was not touched. Every case below was run red first against its
+mutant, on a scratch clone, never the tree.
+
+**Item 1, the route's read of the stored rows (4267 F1, F7, F6).** Three route cases record two complete builds through
+the store (`recordFrames`, all 52 parts each, the newest trusted build and the one before it), so the wiring's rows reach
+the decider:
+- "two complete builds recorded through the store: same-form against the older, and new-form naming the one frame drawn
+  otherwise" asserts `same-form` with `against` at the wire, then re-records one part in another form and asserts
+  `new-form` naming it;
+- "a frame of the newest build whose check refused: the refusals word and its frame id at the wire, and the frame not
+  compared" asserts `refusals: refused` and the frame's id;
+- "a marker in a rule label of a COMPARED frame: the frame is named new-form, and the marker, the tokens and the hash
+  reach no answer" (F7) proves the frame was compared (it is the one `differing` id) and that neither the marker, a token
+  nor either build's hash is on the wire.
+
+The two mutants review 4267 found green, R05 (the wiring reads only the newest build) and R06 (it makes the store call and
+passes no rows), each red three of the ten cases and stay green on the suite as it was (seven of seven). F6: the held case
+now counts both store reads through a store wrapper. Held, the trust records are read once, by delivery's own standing, and
+the shapes never; with the hold up, the same route reads the records twice and the shapes once. It is renamed "the recipe
+held: held, and the frames standing asks neither store read (the records only by delivery's own), so a throwing shapes
+read answers held". H05 (the hold answered after the records read) reds it and is green on the old case.
+
+**Item 2, a probe for every shape rule (4267 F2, the coordinator's design-level ruling).** The rule: every rule of the shape
+grammar whose take-back changes a token has a probe row, and a mutant that takes the rule back moves the version. Four rows
+join `frameShapeVersionOf`'s table: an other row with edge characters from the top rule down (`  ⎿  some words here`), a
+glyph row in the older glyph (`>`), a rule label with whitespace runs inside it (`12   of<tab>345`) and a chip with no
+closing bracket.
+- **The version moves once: `1e927e9e1f7e0592` on `main` before, `0c5ce52bcb608c17` after** (fix rounds 1 and 2 below
+  widened the table to the whole grammar before anything landed). The wave's first push printed `b99d2d96ff79c72a`, and
+  fix round 1's push `98742f3f5818492b`; neither value was ever on `main`, and no shape was ever stored at either. The two import swaps of item 4 move nothing: with the four rows
+  dropped, the version still prints `1e927e9e1f7e0592` (measured on the scratch clone).
+- Measured on the scratch clone, before the rows: each of the four take-backs (S26 edges, S27 the older glyph, S28 whitespace
+  in a label, S29 an open chip) left the version at `1e927e9e1f7e0592`; a control (dim taken back) moved it. After the
+  rows, each of the four moves it (P33, P16, P07 and P12 in the rule-part table below).
+- In the suite, "the four rules the probe table once left out each move the version when taken back: edges, the older
+  glyph, whitespace in a label, an open chip" holds four mutants of the rules, each shown to act where its rule applies
+  and nowhere else, and each must move the version; S30 (the four rows dropped) reds it.
+- **A shape stored at the old version.** `comparable` takes a stored shape only at this side's `FRAME_SHAPE_VERSION`, so a
+  shape stored at `1e927e9e1f7e0592` compares nothing. The case "a stored shape at the shape version before wave 202
+  compares nothing: not-compared, never same-form" stores the old version on the older build, on the newest, and on both,
+  with hashes that would agree, and the decider answers `not-compared` with `against` naming the older build in all three,
+  never `same-form`, read back through the status read's one reader (with a newest build that is not complete it would be
+  `incomplete`, as for any build). The case exercises the decider and the one reader, not the route. T23 (a comparison
+  that also took the old version) reds it and is green on the old suite. **As of 2026-11-28 no frame was on record**
+  (section 2). #3709 merged at 2026-11-29 00:10:20Z with the recipe's hold on; the lane never shapes a row again. So a build
+  framed between #3709 and this wave keeps its shapes at `1e927e9e1f7e0592`, and as the older side it compares nothing
+  (`not-compared`) until a newer complete build replaces it as `against` (review 4340 F4). That errs toward "could not
+  compare", never toward `same-form`.
+
+**Item 3, an unsettled frame whose check refuses (4267 F4).** The behaviour stays: the decider lists it `refused` (it errs
+toward a refusal) and does not compare it. The case "an unsettled frame whose check refused is listed refused, and is not
+compared" pins it for a refused, a masked and an unreadable check word. T22 (an unsettled frame kept out of both lists, the
+plan's old wording) reds it and is green on the old suite. The plan's sentence was in section 3.3, not section 7 as the
+brief had it, and section 2 of this note had the same sentence; both are corrected.
+
+**Item 4, one spelling (4267 F5 and F9 c).** `FRAME_SHAPE_HEX`, the second spelling of the 16 hex pattern, is gone: the
+standing's reader (`isFramesStoredShape`) and the shape suite use `framesResult.ts#FRAMES_VERSION_SHAPE`. The glyph pair is
+`[PROMPT_GLYPH, '>']`, with `PROMPT_GLYPH` from `shared/pane-glyph.ts`, whose header now names every importer. No
+rings or single-definition rule forbids either import (both directories green below). `shared/framesReduce.ts` still spells
+the pair; it belongs to the parallel wave and is not touched.
+
+**Item 5, words (4267 F3, F8, F9 a and b; 4298 A1).** The second T10 row is now T21-over-cap. The 86 ms figure of section 3
+is labelled indicative (no script was committed; review 4267 measured about 19 ms on a like fixture); the bounded read's own
+figures were not measured again. Plan section 7 gains three lines: `same-form` does not say how many frames were compared;
+an unshaped drawn or unsettled newest frame is named in no list; the glyph row's own text is never seen by the shape. The
+evidence line for slot 139 is below.
+
+**Departures.** The five departures from the plan (4267 F9 d) are the coordinator's to number, and this wave numbers
+nothing.
+
+### 12.1 Fix round 1 (review 4340, round 1 of 3)
+
+The review found nothing unsafe and no must-fix. The coordinator ruled its one important finding (F1) as option (ii): the
+rule stays as written, and this wave's probe table meets it for the whole grammar, so the version moves once.
+
+**F1, the whole grammar.** Below is every rule-part of `shared/framesShape.ts`, worked from the code rather than from the
+review's list. For each: the probe row that shows it, and the take-back mutant that moves the version, or why no take-back
+of it can change a token. Every P mutant was applied on a scratch clone and run twice: against a scratch case pinning the
+version, where each reds it, and against `frames-shape.test.ts`, where each reds the literal pin below and often a class
+case too, named in the last column. Round 1 ran P01 to P60 against `98742f3f5818492b`; fix round 2 (section 12.2) added
+P61 to P68, made P17 to P21 narrow, and re-ran all 68 against `0c5ce52bcb608c17`. P45 throws when the module loads, so the whole suite reds. The
+rows come from the table's probes, not from the class cases; every probe row named here is in `frameShapeVersionOf`.
+
+| Rule-part | Probe row that shows it | Take-back (mutant) | First red case in the shape suite |
+|---|---|---|---|
+| skeleton: whitespace runs as one space | label `12   of<tab>345` | P01 no collapse | a rule row is R with its label skeleton |
+| skeleton: trimmed | label ` ↑ 156 more ` (plan 2.6 example 2) | P02 no trim | a rule row is R with its label skeleton |
+| skeleton: a digit outside ASCII is a digit | label `١٢ more` (new) | P03 ASCII digits only | the literal pin |
+| skeleton: a run of digits is one `9` | label `156` | P04 each digit a `9` | a rule row is R with its label skeleton |
+| rule label: `─` removed | every rule row | P05 dashes kept | a rule row is R with its label skeleton |
+| rule label: corners kept | the rounded box rows | P06 corners dropped (S22) | a rule row is R with its label skeleton |
+| rule label: its whitespace collapsed | label `12   of<tab>345` | P07 (S28) | a rule row is R with its label skeleton |
+| chip: the paste label needs a digit after it | `  [Pasted text #x more` (new) | P08 no digit needed | the literal pin |
+| chip label: from the paste label | `❯ [Pasted text #1 +0 lines]` | P09 from the row's start | a chip row is C with its skeleton |
+| chip label: cut at its bracket | `  [Pasted text #5] chip words` (new) | P10 to the row's end | a chip row is C with its skeleton |
+| chip label: the bracket kept | every closed chip | P11 bracket dropped | a chip row is C with its skeleton |
+| chip label: no bracket, to the row's end | `❯ [Pasted text #2 +5 lines` | P12 empty label (S29) | a chip row is C with its skeleton |
+| glyph: after leading spaces and `│` | `│ ❯ frames row 001 …` (rounded box) | P13 nothing stripped | a glyph row is G, the older glyph too |
+| glyph: spaces stripped | the same row (a space after `│`) | P14 spaces only stripped | a glyph row is G, the older glyph too |
+| glyph: `│` stripped | the same row | P15 `│` only stripped | a glyph row is G, the older glyph too |
+| glyph: the older `>` | `> frames row 001 …` | P16 (S27) | a glyph row is G, the older glyph too |
+| class order: rule before chip | a rule row holding `[Pasted text #3` (new) | P17 a rule that is a chip is not a rule (round 2: narrow) | the literal pin |
+| class order: rule before glyph | `❯ ────…` (new) | P18 a rule that starts with the glyph is not a rule (round 2: narrow) | the literal pin |
+| class order: rule before our text | `────────── rule words`, whose own `ours` is that row (round 2; round 1's rule row holding our text could not show it) | P19 a rule that is our text is not a rule (round 2: narrow) | the literal pin |
+| class order: chip before our text | a chip whose words are the part's own text, with its own `ours` (new) | P20 a chip that is our text is not a chip (round 2: narrow) | the literal pin |
+| class order: glyph before our text | `❯ frames row 001 …` (every probe) | P21 a glyph row that is our text is not a glyph row (round 2: narrow) | a glyph row is G (and eight more) |
+| dim mark on a chip | `\e[2m  [Pasted text #6 +1 lines]` (new) | P22 dropped | a row with a content character drawn dim is marked ~ |
+| dim mark on a glyph row | `❯ \e[2mTry "write a test"` | P23 dropped | a row with a content character drawn dim is marked ~ |
+| dim mark on our text | `\e[1;2m  frames row 001 …` | P24 dropped | a row with a content character drawn dim is marked ~ |
+| no dim mark on an other row | `\e[2mhint words` (new) | P25 kept | an X row's dim is not kept |
+| side mark `\|` | the rounded box rows | P26 dropped (S23) | a glyph row is G … which marks it \| |
+| chip's glyph mark `g` | `❯ [Pasted text #1 +0 lines]` | P27 dropped | a chip row is C with its skeleton, g … |
+| blank: `B\|` only with a border | a plain blank row from the top rule down (new) | P28 `B\|` always | a blank row is B, and B\| … |
+| blank: a lone corner is a border | `   ╰   ` (new) | P29 only `│` a border | the literal pin |
+| blank: any whitespace, a tab too | `<tab> ` (new) | P30 spaces only | the literal pin |
+| other: the indent counts spaces only | `<tab>hint words` (new) | P31 any whitespace | the literal pin |
+| other: the indent kept | the status row `  ccrc capture` | P32 dropped | any other row is X with its indent and edge characters |
+| other: the edges kept | `  ⎿  some words here` | P33 dropped (S26) | any other row is X … |
+| other: the edge at the row's end | `  some words ●` (new) | P34 lead only | any other row is X … |
+| other: whitespace out of the edges | `  ⎿  some words here` | P35 kept | any other row is X … |
+| the frame: one trailing empty row popped | a frame ending in `\n` (new) | P36 no pop | a trailing empty line, as a pane read ends, is not a row |
+| the pop's guard: never the only row | the empty frame `''` (new) | P37 no guard | the literal pin |
+| the pop: an empty row only | a frame ending in a row of spaces (new) | P38 a blank row too | the literal pin |
+| the pop: once | a frame ending in `\n\n` (new) | P39 every trailing empty row | the literal pin |
+| anchor: no rule row, row 0 | a frame with no rule row and a cursor (new) | P40 row -1 | the literal pin |
+| anchor: the rule above the lowest | the three-rule probe | P41 the lowest (S11) | a blank row is B (and the anchor cases) |
+| collapse: only above the top rule | the frame with no rule row (new) | P42 the top row too | the literal pin |
+| collapse: only other and blank rows | `earlier turn ZQX` above the top rule | P43 our text too | an earlier turn's rows of our text above the box keep one token each |
+| collapse: a run is one token | the banner probes | P44 (S13) | a longer banner or scrollback above the box is the same shape |
+| collapse: row 0 has no row before it | the banner probes | P45 guard dropped | throws when the module loads |
+| cursor: its row from the top rule | `[30, 9]` under a banner | P46 absolute (S18) | its row is counted from the box's top rule |
+| cursor: none is `@-` | every null cursor | P47 `@0,0` | the anchor is the rule above the lowest rule … |
+| dim off at `0` | `\e[2m\e[0m  frames row 002 …` (new) | P48 not off | dim combined with another attribute is dim; 22, 0 … |
+| dim off at `22` | `\e[2m❯\e[22m frames row 001 …` | P49 (S17) | dim on decoration only is not dim |
+| dim on at `2` | `❯ \e[2mTry …` | P50 never on | a row with a content character drawn dim is marked ~ |
+| colour codes 48 and 58 take their arguments | `\e[48;5;2m…`, `\e[58;5;2m…` (new) | P51 38 only | a colour index of 2 is not dim … |
+| colour code 58 | `\e[58;5;2m…` (new) | P52 38 and 48 only | a colour index of 2 is not dim … |
+| `;5;n` skips two | `\e[38;5;2m…` | P53 skips one (S15) | a colour index of 2 is not dim … |
+| `;2;r;g;b` skips four | `\e[38;2;2;2;2m…` (new) | P54 not skipped | a colour index of 2 is not dim … |
+| nothing skipped after neither 5 nor 2 | `\e[38;9;2m…` (new) | P55 always skips two | the literal pin |
+| the colon form holds its own arguments | `\e[38:5:2;2m…` (new) | P56 (S16) | a colour index of 2 is not dim … |
+| a sub-parameter's head | `\e[2:1m…` (new) | P57 whole parameter | the literal pin |
+| decoration is not content | `\e[2m❯\e[22m …` | P58 (S14) | dim on decoration only is not dim |
+| whitespace is not content | `\e[2m<tab>\e[22mframes row 002 …` (new; a space is decoration, so a tab shows it) | P59 counted | the literal pin |
+| the SGR read | every dim probe | P60 not read | a row with a content character drawn dim is marked ~ |
+| chip label: its bracket searched for from the label (round 2) | `❯ [Image #1] [Pasted text #2 +3 lines]` | P61 searched from the row's start | the literal pin |
+| blank: `╭` is a border (round 2) | `   ╭   ` | P62 `╭` taken out | the literal pin |
+| blank: `╮` is a border (round 2) | `   ╮   ` | P63 `╮` taken out | the literal pin |
+| blank: `╰` is a border (round 2) | `   ╰   ` (round 1's row) | P64 `╰` taken out | the literal pin |
+| blank: `╯` is a border (round 2) | `   ╯   ` | P65 `╯` taken out | the literal pin |
+| blank: `│` is a border (round 2) | `│          │` and the welcome box's blank row | P66 `│` taken out | a blank row is B, and B\| … |
+| glyph: any whitespace before it, not only a space (round 2) | a no-break space, then `❯ frames row 001 …` | P67 a space only | the literal pin |
+| chip: a digit of any script (round 2) | `❯ [Pasted text #١ +3 lines]` | P68 ASCII digits only | the literal pin |
+
+No take-back of these can change a token, and their controls stay green against the pin:
+- **N01**, `dimAfter`'s early return on an empty sequence: without it, the loop reads the one empty parameter as `0`, which
+  turns dim off just the same.
+- **N02**, an empty head read as `0`: `Number('')` is `0`.
+- **N03**, the anchor's `>= 2`: with exactly two rule rows, the rule above the lowest is the first one either way.
+- **N04** (round 2, review 4353 F5), the dim reader's escape handling: the sticky match at the ESC (N04a, the match not
+  sticky), the fall-through when an ESC starts no SGR sequence (N04b, such an ESC skipped instead), and an ESC counted as a
+  content character (N04c, not counted). The shape never meets such an ESC. Its only production caller,
+  `framesShapeToStore` (`shared/framesStanding.ts`), shapes a frame only when its check is `clear` and it was drawn. Such a
+  frame passed `frameTextFits` (`shared/framesResult.ts`) on that very text: the server's check, `checkReducedFrame`,
+  runs it first, and so does the result's reader, `readFramesFrame`. That check strips every SGR
+  sequence and refuses any control character left, ESC among them. So every ESC in a shaped frame starts an SGR sequence,
+  which the sticky match reads at that ESC, and no ESC reaches the content test.
+- The order of our text, blank and other rows: a row of our text has content, a blank row has none, and an other row is
+  what is left, so no row meets two of them.
+- The hash: the version is the hash of the shapes, so any change to the hash rule moves it, but it changes no token.
+- What the shape takes from `shared/framesReduce.ts` (`isRuleRow`, `spans`, `rowIsOurs`, `oursSquashed` and the
+  decoration list) is the reducer's own rule, which the parallel wave owns. A change there that alters a probe's tokens
+  reds the literal pin (review 4340 F6). That is the dependency's only mechanism here; its prose is above.
+
+**F9 (1) and F6, the pin.** "the shape version is held at its literal: a rule change needs a probe row that shows it, and
+a new literal here" holds `FRAME_SHAPE_VERSION` at its literal (`98742f3f5818492b` in round 1, `0c5ce52bcb608c17` since
+fix round 2), with a message that says what to do. It does not pin
+the frames recipe version, which the parallel wave moves. F9 (4), the tab in the label probe: a skeleton that collapsed
+spaces but not tabs now reds the pin.
+
+**F2 and F8, guards with teeth.**
+- The W7 census reads `shared/framesShape.ts` (`census-w7/pwa.ts#PROMPT_GLYPH_FILES`). G01, the literal glyph put back,
+  reds "REAL promptGlyphSpellings(): 1" there and "promptGlyphSpellings() 2 -> 1" in the rings file.
+- "a hash or a version off the pattern, a missing or extra key, or another type is refused" reads `isFramesStoredShape`
+  directly. T24, the hash no longer checked against the pattern (the review's O3), reds it.
+- The unsettled case and the route's refused case now give the frame a stored shape of another form, as a writer other
+  than the lane's would. The comparison's own guards are then what keep it out:
+  - T25, the check-word guard dropped (the review's O4), reds the route's refused case;
+  - T26, the outcome guard dropped, reds the unsettled case, which also gained an unsettled frame with a clear check (in
+    neither list) beside the older case.
+
+**F3.** Plan section 7 gains the line, and the case "a side mixed across a shape version move: only the frames at this
+version are compared" holds an older build with every other part at `1e927e9e1f7e0592` in another form. It answers
+`same-form`, then `new-form` for the one current frame drawn otherwise. T08 reds it.
+
+**F4, F5, F7.**
+- F4: the old-version paragraph of item 2 is now dated and says what a build framed between #3709 and this wave does.
+- F5: `shared/pane-glyph.ts`'s header names all four importers, the sender's among them.
+- F7: T23's row says what it exercises, and plan section 3.3's clause names the over-cap exception.
+
+**Evidence (fix round 1).** Every run went through the test slice, one file at a time, at this round's head, on a box at load
+8 to 11.
+- The three alarm suites: shape 40 of 40, standing 32 of 32, standing route 10 of 10. The route suite's first run, and
+  the frames lane capture suite's first two, timed out in their 20 s template-database hook under load; each was green
+  alone after that.
+- The frames lane (capture 32 of 32, decider 10 of 10), store (35 of 35), capture (14 of 14), capture frames (24 of 24)
+  and reduce (157 of 157) suites; `pane-glyph` 4 of 4; the W7 census, now reading the shape file, 55 of 55.
+- `rings`, 12 files (135 cases); `single-definition`, 54 files (1,732 cases).
+- The same 86 guard suites as in section 12, which read `docs/` or `shared/`: 83 green. The other three are the reds
+  `main` shares, measured in section 12:
+  - `feed-writers-pin`: the same 10 of 61;
+  - `mail-revive`: the dead-lifecycle case at 20.1 s against its 20 s bound;
+  - `secret-mask`: one timing case of "the drawer echoes at once".
+
+  `delegation-wave3.integration` was green this time (36 of 36).
+- The public-repo guards, one worker: `topology-clean` 62 of 62, `public-text` 20 of 20.
+- The mutants of this round: P01 to P60, G01 and T24 to T26 all red as listed above; N01 to N03 green, as they must be.
+
+**Evidence (wave 202).** Every run went through the test slice, one file at a time, at the wave's head (`main` at
+`a67a0f3ab7` plus this wave), on a box at load 10 to 15 whose slice killed workers for memory several times.
+`FRAMES_RECIPE_VERSION` still prints `497e2fd1732fcb5d` and `DELIVERY_RECIPE_VERSION` `da16fe2f55551e0b` (a scratch case
+pinning both, with the new shape version beside them).
+- The three alarm suites: shape 39 of 39, standing 30 of 30, standing route 10 of 10.
+- The frames lane (capture 32 of 32, decider 10 of 10), store (35 of 35), capture (14 of 14), capture frames (24 of 24) and
+  reduce (157 of 157) suites; `pane-glyph` (4 of 4) and the W7 census of the PWA (55 of 55).
+- **Slot 139 (review 4298 A1):** `coord-db`, alone, 154 of 155: its count pins at 139 (`COORD_SCHEMA_VERSION` and
+  `MIGRATIONS.length` both 139, and the third pin in the user_version 10 case) green. The one red is the timeout `main`
+  shares, the delegation tables' failure-at-any-statement case, at 137.8 s against its 120 s bound (section 10 records
+  129.9 s for it on `main`), no assertion failed.
+- `rings`, all 12 files (135 cases, `wire-totality` among them), and `single-definition`, all 54 files (1,732 cases).
+- The type gate over the tests: its agent and PWA arms green; its four server cases failed because the slice's 6 GB cap
+  killed the tests-inclusive compile (exit -1, no output), as in wave 198. In its place, on a scratch clone at the same
+  files: the server's own project and a narrow project of the six frames suites and `pane-glyph` over `shared/`, both exit 0.
+  CI's `typecheck (server)` is the reading for the whole directory.
+- The public-repo guards, one worker: `topology-clean` 62 of 62, `public-text` 20 of 20.
+- Every guard suite a fast run carries that reads `docs/` or `shared/` (86 files, chosen from `fast-plan.mjs#guardTests`
+  by their source; `anchors`, `citations`, `deviation-refs`, `docs-grammar`, `crossrepo-prose`, `ci-ledger-guard`,
+  `growth-check`, `file-split-pin`, `ownership` and `source-bytes` among them): 82 green. The other four:
+  - `feed-writers-pin`, 10 of 61 red, the same ten red on plain `main` at `a67a0f3ab7` (measured here, by their two
+    describe blocks): `main`'s, as review 4267 found;
+  - `mail-revive`, one case ("every dead lifecycle word is a lifecycle park") over its 20 s bound twice (23.4 s, 23.2 s),
+    25.2 s on `main`;
+  - `secret-mask`, killed for memory twice, then 96 of 99 with two timing cases of "the drawer echoes at once" over 20 s,
+    the same two timing out on `main`;
+  - `delegation-wave3.integration`, killed for memory once, then 35 of 36, one case at 21.2 s against 20 s; not measured
+    on `main`.
+- Left to the pull request's fast run and the merge queue: the other 127 guard suites a fast run carries, outside `rings`
+  and `single-definition`. Their source names neither `docs/` nor `shared/` as a tree, except `run-routes`,
+  `push-outbox-characterization`, `history-replay` and `expire-archived`, which name a `docs/` path only in a comment.
+
+**Process.** One hook refusal, reported word for word: a search of the test tree was refused with "PreToolUse:Bash hook
+error: graphify gate: this tree has a knowledge graph (101933 nodes, fresh) and this session has no answer from it yet.
+Search tools open after one graph query that answers — run: `PATH="$HOME/.local/bin:$PATH" graphify query "<your
+question in plain words>"` … Denial 1 of 3; after 3 the gate opens anyway." I ran the one graph query it names (clause 12
+of the worker skill asks the same), and the search after it ran.
+
+### 12.2 Fix round 2 (review 4353, round 2 of 3)
+
+The review found nothing unsafe: both wrong directions hold, and `98742f3f5818492b` reproduced. It named seven gaps in
+section 12.1's table, F1 to F7, and the coordinator asked for all seven closed in this pull request. The version is on no
+`main` yet, so one more move costs nothing. **The version moves once more: `98742f3f5818492b` to `0c5ce52bcb608c17`.**
+Neither earlier value of this branch (`b99d2d96ff79c72a`, `98742f3f5818492b`) was ever on `main`. `main` still prints
+`1e927e9e1f7e0592`, so this pull request moves it once. Five probe rows join the table, and the rule-part table in section
+12.1 gains P61 to P68 and N04.
+- **F1, the chip label's bracket search starts at the label.** Row `❯ [Image #1] [Pasted text #2 +3 lines]`. P61, the
+  search from the row's start, moves the version through that row alone: its label goes empty, `Cg:`.
+- **F2, every member of the border set.** Blank rows `   ╭   `, `   ╮   ` and `   ╯   ` join round 1's `   ╰   `. P62 to
+  P65 each take one corner out, and each moves the version through its own row. P66 takes out `│`; it moves the version
+  through the class probe's `│          │` and the welcome box's blank row, and reds "a blank row is B, and B| …" too.
+- **F3, the glyph after any whitespace.** Row: a no-break space, then `❯ frames row 001 …`. P67, a space only, moves the
+  version through that row: the row turns from G to T.
+- **F4, a chip's digit of any script.** Row `❯ [Pasted text #١ +3 lines]`. P68, ASCII digits only, moves the version
+  through that row: the row turns from C to G.
+- **F5, the dim reader's escape handling** is N04 in section 12.1, with the argument the review's refuter checked
+  (`framesShapeToStore`, `frameTextFits`). Its three controls (N04a to N04c) leave the version at `0c5ce52bcb608c17` and
+  the shape suite green.
+- **F6, the class order, each part through its own row.** Round 1's P19 probe, a rule row holding our text, could not show
+  its part. `rowIsOurs` keeps the run of `─` as content, and no `ours` in the table held one, so that row was never our
+  text. Round 1's broad mutant moved the version only through the glyph rows. The new row is `────────── rule words`, with
+  its own `ours` holding that row. Its ten `─` stay under the bottom rule's twelve, so the bottom rule is not our text. I
+  checked every row of the group the same way. Each part's NARROW take-back (the earlier class no longer wins when the
+  later one also matches) was applied on the scratch clone, and a scratch case printed each probe's tokens, to see which
+  probes it changes:
+  - P17 (rule over chip): only the rule row holding `[Pasted text #3`;
+  - P18 (rule over glyph): only `❯ ────…`;
+  - P19 (rule over our text): only the new row (round 1's row is unchanged, as the review found);
+  - P20 (chip over our text): only the chip with its own `ours`;
+  - P21 (glyph over our text): the 21 probes holding a glyph row of our text, its named row among them.
+
+  P17 to P21 in section 12.1 now name these narrow take-backs.
+- **F7.** Item 2's old-version paragraph now gives #3709's merge time, 2026-11-29 00:10:20Z.
+
+**Evidence (fix round 2).** Every run went through the test slice, one file at a time, at this round's code commit, on a box
+at load 5 to 10.
+- Mutants on the scratch clone, against a scratch case pinning `0c5ce52bcb608c17`: P01 to P68 all red, with P17 to P21 as
+  their narrow take-backs; P45 throws when the module loads. N01 to N04 (N04a to N04c) all green, as they must be.
+  Against `frames-shape.test.ts`, P61 to P68 and the narrow P17 to P21 each red: P66 first through "a blank row is B,
+  and B| …", P21 through "a glyph row is G" and eight more, the rest through the literal pin. N04a to N04c leave it
+  40 of 40.
+- `FRAMES_RECIPE_VERSION` still prints `497e2fd1732fcb5d`, and `DELIVERY_RECIPE_VERSION` `da16fe2f55551e0b`. A scratch case
+  pins both, with the new shape version beside them.
+- The three alarm suites: shape 40 of 40, standing 32 of 32, standing route 10 of 10.
+- The frames lane (capture 32 of 32, decider 10 of 10), store (35 of 35), capture (14 of 14), capture frames (24 of 24),
+  reduce (157 of 157) and result (54 of 54) suites; `pane-glyph` 4 of 4; the W7 census 55 of 55.
+- `rings`, 12 files (135 cases); `single-definition`, 54 files (1,732 cases).
+- The same 86 guard suites as in sections 12 and 12.1: 85 green. The other is `feed-writers-pin`, the same 10 of 61 that
+  `main` fails (section 12). `mail-revive`, `secret-mask` and `delegation-wave3.integration` were green this time.
+- The public-repo guards, one worker: `topology-clean` 62 of 62, `public-text` 20 of 20.

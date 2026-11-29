@@ -54,7 +54,7 @@ import { BEAT_MS } from './sessionws.js';
 // D-5866: the one verb question. Its own line, so the ccdargv import above is left as it stands.
 import { ccdCan } from './ccdargv.js';
 import {
-  sendPrompt, answerDialog, answerDialogMulti, answerDialogText, interrupt, interruptVerdict, moveDialogTab, submitEnter, refusalShape,
+  answerDialog, answerDialogMulti, answerDialogText, interrupt, interruptVerdict, moveDialogTab, submitEnter,
   type InterruptVerdict, type SendDeps,
 } from './inject/send.js';
 import { answerAsk, type AskDeps } from './inject/ask.js';
@@ -116,8 +116,9 @@ import { registerContinuityRoutes, settleFactOf, settleLoads, type SandboxSettle
 import { expectedSurfaceOf } from './continuity/sandboxCheck.js';
 import { registerQuizRoutes } from './continuity/quizRoutes.js';
 import { witnessPorts } from './continuity/witnessPorts.js';
-import { liveStateOf, markOperatorPrompt } from './continuity/promptHandoffs.js';
-import { promptRenewing } from './continuity/renewNow.js';
+import { markOperatorPrompt } from './continuity/promptHandoffs.js';
+import { promptSession, type PromptSessionDeps } from './inject/promptSession.js';
+import { nextStepTapPorts, tapNextStep } from './coord/nextStepTap.js';
 import { CARD_REGISTRY_UNREAD } from './continuity/card.js';
 import { intentOfCheckpoint } from './continuity/declaredIntent.js';
 import { compactRefusal } from './continuity/compactOwner.js';
@@ -2580,7 +2581,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.
   registerOverlordRoutes(app, {
     gate: accountGate, identity, serial: coordRoutes.serial, ...overlordStore, exchange: deps.overlordAuthorityExchange, consoleFacts: (req) => ({ armed: deps.cfg.authEnabled, device: deps.cfg.authEnabled ? sessionAuth(req).device : null }), host: renewalHostOf(deps, deps.coord ?? { startsOf: () => ({ ok: false, detail: 'no coordination store' }) }, null),
-    ladder: ladderDeps, restore: deps.overlordRestore, readiness: () => deps.overlordReadiness?.read() ?? null, actHead: deps.actHead?.read,
+    ladder: ladderDeps, restore: deps.overlordRestore, readiness: () => deps.overlordReadiness?.read() ?? null, actHead: deps.actHead?.read, liveSpend: (sid) => (watcher === undefined ? { kind: 'not-ready' as const } : watcher.liveSpendReading(sid)),
     // The chat's two reads (W1 chat): the one runner, the store's page, the identity's generations, the readiness changes, the link.
     chat: { readRunner, messages: deps.operatorModel,
       generationsOf: (i) => (deps.coord === undefined ? { ok: false, detail: 'no coordination store' } : generationsOf(deps.coord.db, i)),
@@ -2598,6 +2599,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
       // Designation B: Rebind's re-measurement is the reclaim door's own; Restart reads the watcher's last listing and fleet.
       oldBody: async (id) => (deps.coord === undefined ? 'unmeasurable' : (await measureClaimant({ coord: deps.coord, io: deps.io, cfg: deps.cfg, tmux: deps.tmux }, id, deps.time.clock.wall())).state),
       body: (id) => overlordBodyOf({ sessionId: id, listedIds: watcher?.currentRegistryIds() ?? null, session: watcher?.currentFleet()?.find((x) => x.id === id) ?? null }),
+      // A start asks the history op in remote mode only (overlord-v1's guard, call 1941): the configuration's mode, never the links'.
+      fleetMode: () => deps.cfg.fleetMode,
     },
   });
   registerResponseRoutes(app, { coord: deps.coord, time: deps.time, gate: accountGate, notice, actorOf: consoleActor });
@@ -2872,9 +2875,13 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     const listed = names === undefined ? await deps.io.readdir(deps.cfg.registryDir) : names;
     return listed !== null && listed.includes(`${id}.uuid`);
   };
+  const promptDeps: PromptSessionDeps = { knownId, send: sendDeps, coord: deps.coord, wall: () => deps.time.clock.wall(), warn: (l) => console.warn(l) };
+  const tapPorts = nextStepTapPorts(deps.coord, { prNumberOf: (sid) => watcher?.currentPrStates().get(sid)?.number ?? null, send: (sid, text) => promptSession(promptDeps, sid, text, { onDraft: 'refuse', attachments: [] }), now: () => deps.time.clock.wall(), warn: (l) => console.warn(l) });
 
   app.post('/api/sessions/:id/prompt', async (req, reply) => {
     const { id } = req.params as { id: string };
+    // A next-step tap goes to the request's owner at the tap, whatever `:id` says (home requests A, HQ5): `nextStepTap.ts`.
+    if ((req.body as { nextStep?: unknown } | null)?.nextStep !== undefined) return tapNextStep(tapPorts, req.body, reply);
     if (!(await knownId(id))) return reply.code(404).send({ ok: false, error: 'unknown-session' });
     const body = (req.body ?? {}) as { text?: unknown; replaceDraft?: unknown; attachments?: unknown; resume?: unknown; overlordTerm?: unknown };
     // The designated session's prompt is recorded, then nudged through the mail lane; nothing is typed (Overlord W1 private store, Task 5).
@@ -2911,19 +2918,17 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     if (typeof body.text !== 'string' || (body.text.length === 0 && attachments.length === 0)) {
       return reply.code(400).send({ ok: false, error: 'bad-request' });
     }
-    // The renewal hand-offs (Overlord W1a, Tasks 2 and 3): a session between conversations answers `renewing` and the console
-    // keeps the draft; a prompt typed marks the programmes the session coordinates or serves (`operator-at-programme`).
-    if (deps.coord !== undefined && promptRenewing(liveStateOf(deps.coord, id))) return refuseRoute(reply, 'renewing');
+    // The tail (the known id, `renewing`, the send, the refusal log line and W1a's mark) is `promptSession`'s, unchanged.
     // D-6367: Retry over our own left text. `resume === true` is this field's one reader; anything else is today's call.
-    const res = await sendPrompt(sendDeps, id, body.text, {
+    const res = await promptSession(promptDeps, id, body.text, {
       onDraft: body.replaceDraft === true ? 'replace' : 'refuse', attachments,
       ...(body.resume === true ? { resumeIfOwn: 'whole' as const } : {}),
       recheck: promptRecheck(designation, id, body),
     });
+    if (!res.ok && res.error === 'unknown-session') return reply.code(404).send(res);
+    if (!res.ok && res.error === 'renewing') return refuseRoute(reply, 'renewing');
     // The designation moved while the send waited its turn: nothing was typed, so the words are recorded or refused as a new prompt.
     if (!res.ok && res.error === 'target-moved') return (await aimed(promptTargetVerdict(designation(), id, body))) ?? refuseRoute(reply, 'stale-designation');
-    if (!res.ok) console.warn(`ccrc-server: prompt ${id}: ${res.error} ${refusalShape(res)}`); // D-6366: countable, no text
-    else if (deps.coord !== undefined) markOperatorPrompt(deps.coord, id, deps.time.clock.wall(), (l) => console.warn(l));
     return res.ok ? res : reply.code(409).send(res);
   });
 

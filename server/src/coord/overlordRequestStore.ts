@@ -165,6 +165,19 @@ export function highestRequestId(db: DatabaseSync): number | null {
   return num((db.prepare('SELECT max(id) AS m FROM overlord_requests').get() as { m: unknown }).m);
 }
 
+/** One request's cited messages and the hash each was cited at (Overlord W2, request ids B, Task B3): the quote's input, in
+ *  message id order, `[]` for a request that cites nothing (the Overlord's own) or no request at all. A row whose message id
+ *  or hash this build cannot read throws, as does a failed read: the caller answers it as its own unmeasured case. */
+export function requestCitationsOf(db: DatabaseSync, requestId: number): readonly { readonly messageId: number; readonly sha256: string }[] {
+  const rows = db.prepare('SELECT messageId, sha256 FROM overlord_request_messages WHERE requestId = ? ORDER BY messageId')
+    .all(requestId) as { messageId: unknown; sha256: unknown }[];
+  return rows.map((r) => {
+    const messageId = num(r.messageId);
+    if (messageId === null || typeof r.sha256 !== 'string' || r.sha256 === '') throw new Error('a citation row this build cannot read');
+    return { messageId, sha256: r.sha256 };
+  });
+}
+
 /** One citation row's two ids, for the boot pass's line naming citations that meet no message row (review 4190 F4). */
 export interface CitationPair { readonly requestId: number; readonly messageId: number }
 /** The citations the private store's boot pass reads (Task A4): every cited message id, the root-cited ones, and each row's
@@ -539,8 +552,8 @@ export type RequestNewsStamp = 'stamped' | 'closed' | 'absent' | 'not-in-transac
  * mail door's, inside the mail's transaction, only while the request is open. `line` is the mail's subject, masked by the door
  * before the transaction; it is cut here at `REQUEST_NEWS_CHARS` characters, never mid-character. Bookkeeping: it raises no
  * revision (RQ7) and stamps no sequence line, since news is no move. A stored state word this build cannot name reads as open,
- * as `openRequests` counts it. Its one caller, the mail door, ignores the answer by design (RI5): a mail about a closed or
- * absent request still sends and stamps nothing, and the answer words exist for its tests, unlike the plan and apply pairs.
+ * as `openRequests` counts it. The mail door ignores the answer by design (RI5): a mail about a closed or absent request still
+ * sends and stamps nothing. The next-step tap (home requests A) reads it as its `newsStamped`, after a sent prompt.
  */
 export function stampRequestNewsInTx(db: DatabaseSync, id: number, line: string, at: number): RequestNewsStamp {
   if (!inTx(db)) return 'not-in-transaction';

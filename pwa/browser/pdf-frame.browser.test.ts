@@ -339,6 +339,10 @@ describe('the real viewer: a PDF page of the built console', () => {
     await row.click();
     const el = app.page.locator('iframe.docs-pdf-frame');
     await el.waitFor({ timeout: 60_000 });
+    // The recorder writes the time on the animation frame after it saw the opening status, so it can trail the frame's
+    // mount by one frame (issue #3754's race): wait for the recorder itself; past the bound the assertion says what is missing.
+    await app.page.waitForFunction(() => (window as unknown as { pdfFeedbackMs?: number }).pdfFeedbackMs !== undefined, undefined, { timeout: 5_000 })
+      .catch(() => undefined);
     const feedbackMs = await readFeedback();
     expect(feedbackMs, 'the opening status gets a paint opportunity before the frame mounts').toBeGreaterThanOrEqual(0);
     console.info(`pdf-frame: listing tap to opening feedback ${String(feedbackMs)} ms (${browser.browserType().name()} ${browser.version()})`);

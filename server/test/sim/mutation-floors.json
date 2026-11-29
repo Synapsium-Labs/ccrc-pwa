@@ -435,6 +435,11 @@
   "server/src/coord/requestMail.ts#requestMailVerdict": 1,
   "server/src/coord/peerBound.ts#reportMailVerdict": 1,
   "server/src/coord/overlordRequestStore.ts#citedMessagesForBoot": 1,
+  "server/src/operatorModel/attestedQuote.ts#attestedQuoteOf": 1,
+  "server/src/operatorModel/quoteNames.ts#quoteNamesOf": 1,
+  "server/src/coord/requestMail.ts#mailFetchVerdict": 1,
+  "server/src/coord/mailFetch.ts#citedReadOf": 1,
+  "server/src/coord/mailFetch.ts#attestedFieldOf": 1,
   "server/src/coord/overlordActs.ts#actNaturalKey": 1,
   "server/src/coord/overlordActs.ts#nextActId": 1,
   "server/src/coord/overlordActs.ts#actWriteVerdict": 1,
@@ -492,5 +497,9 @@
   "server/src/coord/labelQueue.ts#pickRowFactsOf": 1,
   "server/src/coord/labelQueue.ts#handOverOrder": 1,
   "server/src/coord/labelQueue.ts#readDraws": 1,
-  "server/src/coord/labelCards.ts#cardFieldsOf": 1
+  "server/src/coord/labelCards.ts#cardFieldsOf": 1,
+  "server/src/coord/nextStep.ts#nextStepFor": 1,
+  "server/src/coord/nextStep.ts#tapTargetOf": 1,
+  "server/src/coord/spend.ts#spendOfRuns": 1,
+  "server/src/coord/spend.ts#overlordSpendOf": 1
 }

@@ -10,9 +10,10 @@
 import { fnv1a } from './framesCapture.js';
 import { FRAMES_DECORATION, isRuleRow, oursSquashed, rowIsOurs, spans } from './framesReduce.js';
 import { stripFrameSgr } from './framesResult.js';
+import { PROMPT_GLYPH } from './pane-glyph.js';
 
-/** The prompt glyph, and its older form, as a row of the box starts with it. */
-export const FRAME_GLYPHS: readonly string[] = Object.freeze(['❯', '>']);
+/** The prompt glyph (`pane-glyph.ts`, its one spelling), and its older form, as a row of the box starts with it. */
+export const FRAME_GLYPHS: readonly string[] = Object.freeze([PROMPT_GLYPH, '>']);
 
 /** The border characters a blank row may hold: the vertical border and the four rounded corners, which a rule label keeps. */
 export const FRAME_BORDERS: readonly string[] = Object.freeze(['│', '╭', '╮', '╰', '╯']);
@@ -119,9 +120,6 @@ export interface FrameShape { readonly tokens: readonly string[]; readonly hash:
  *  two seeds. */
 const hex16 = (text: string): string => [0x811c9dc5, 0x9e3779b9].map((s) => fnv1a(text, s).toString(16).padStart(8, '0')).join('');
 
-/** The 16 hex shape a hash and a shape version have. */
-export const FRAME_SHAPE_HEX = /^[0-9a-f]{16}$/;
-
 /** THE SHAPE RULE (plan section 2). `text`: a reduced frame. `cursor`: its `[column, row]`, or null. `ours`: the part's own
  *  fixed texts (`framesCapture.ts#framesOurs`). One token per row; above the box's top rule (the rule row above the lowest
  *  one, or the only one) each run of other rows is one `X+` and each run of blank rows one `B+`; then one cursor token,
@@ -153,7 +151,8 @@ export function frameShapeVersionOf(shape: typeof frameShape): string {
   const status = '  ccrc capture';
   const ours = ['frames row 001 of 003 abc', 'frames row 002 of 003 abc', 'earlier turn ZQX'];
   const boxed = (...rows: string[]): string => [...rows, rule, status].join('\n');
-  const probes: readonly (readonly [string, readonly [number, number] | null])[] = [
+  // A probe: a reduced frame, its cursor, and (for one probe only) the part's own texts in place of `ours`.
+  const probes: readonly (readonly [string, readonly [number, number] | null, (readonly string[])?])[] = [
     // Plan 2.6's three examples, shortened.
     [['╭' + rule + '╮', '│ ✻ Welcome to the box │', '│              │', '│ ‹working directory› │', '╰' + rule + '╯', '', rule,
       '❯ frames row 001 of 003 abc', '  frames row 002 of 003 abc', rule, status].join('\n'), [30, 9]],
@@ -173,8 +172,57 @@ export function frameShapeVersionOf(shape: typeof frameShape): string {
     // The anchor (the coordinator's ruling 1 on step 1): one rule row, and three (a separator inside the box).
     [['zz', 'qq', '❯ frames row 001 of 003 abc', rule, status].join('\n'), null],
     [['zz', rule, 'hint words', '❯ frames row 001 of 003 abc', rule, 'more words', rule, status].join('\n'), [1, 3]],
+    // Wave 202 (review 4267 F2, the coordinator's ruling: every rule whose take-back changes a token has a probe row): an
+    // other row with edge characters from the top rule down, the older glyph, whitespace runs inside a rule label, and a
+    // chip with no closing bracket.
+    [boxed(rule, '❯ frames row 001 of 003 abc', '  ⎿  some words here'), null],
+    [boxed(rule, '> frames row 001 of 003 abc'), null],
+    [[rule.slice(0, 4) + ' 12   of\t345 ' + rule, '❯ frames row 001 of 003 abc', rule, status].join('\n'), null],
+    [boxed(rule, '❯ [Pasted text #2 +5 lines'), null],
+    // Wave 202 fix round 1 (review 4340 F1, the coordinator's ruling (ii): the table meets the rule for the whole grammar,
+    // so the version moves once). One row per rule-part whose take-back changes a token; the task note's section 12
+    // lists every rule-part of this file with its row, or why no take-back of it can change a token.
+    // The trailing-line pop, and its guard: a frame that ends in a newline, in two, and in a row of spaces; an empty frame.
+    [boxed(rule, '❯ frames row 001 of 003 abc') + '\n', null],
+    [boxed(rule, '❯ frames row 001 of 003 abc') + '\n\n', null],
+    [boxed(rule, '❯ frames row 001 of 003 abc') + '\n   ', null],
+    ['', null],
+    // No rule row at all, with a cursor: the anchor falls to row 0, and nothing above it collapses.
+    [['hint words', '❯ frames row 001 of 003 abc'].join('\n'), [3, 1]],
+    // A digit outside ASCII in a rule label.
+    [[rule.slice(0, 4) + ' ١٢ more ' + rule, '❯ frames row 001 of 003 abc', rule, status].join('\n'), null],
+    // Where two classes meet: a rule row holding a chip, the glyph, or our text.
+    [boxed(rule.slice(0, 4) + ' [Pasted text #3 ' + rule, '❯ frames row 001 of 003 abc'), null],
+    [boxed('❯ ' + rule, '❯ frames row 001 of 003 abc'), null],
+    [boxed(rule.slice(0, 4) + ' frames row 001 of 003 abc ' + rule, '❯ frames row 001 of 003 abc'), null],
+    // A chip whose words are the part's own text (the chip wins), cut at its bracket with words after it.
+    [boxed(rule, '  [Pasted text #5] chip words'), null, ['[Pasted text #5] chip words']],
+    // A paste label with no digit after it (not a chip), and a chip drawn dim.
+    [boxed(rule, '  [Pasted text #x more'), null],
+    [boxed(rule, '\x1b[2m  [Pasted text #6 +1 lines]\x1b[0m'), null],
+    // Blank rows: a plain one from the top rule down, one of a tab, and one holding a lone corner.
+    [boxed(rule, '❯ frames row 001 of 003 abc', '    ', '\t ', '   ╰   '), null],
+    // Other rows: a tab before the words (the indent counts spaces only), an edge at the row's end, and words drawn dim.
+    [boxed(rule, '\thint words', '  some words ●', '\x1b[2mhint words\x1b[0m'), null],
+    // The dim reader's other forms: the background and underline colour indexes, a truecolour 2, the colon form followed
+    // by dim, a reset (0, and empty) before the text, dim on spaces only and on a tab only (a space is decoration, a tab is
+    // not), dim with a sub-parameter, and a colour code with neither 5 nor 2 after it (nothing skipped, so the dim holds).
+    [boxed(rule, '\x1b[48;5;2m  frames row 001 of 003 abc', '\x1b[58;5;2m  frames row 002 of 003 abc', '\x1b[38;2;2;2;2m  earlier turn ZQX',
+      '\x1b[38:5:2;2m  frames row 001 of 003 abc', '\x1b[2m\x1b[0m  frames row 002 of 003 abc', '\x1b[2m\x1b[m  earlier turn ZQX',
+      '\x1b[2m  \x1b[22mframes row 001 of 003 abc', '\x1b[2m\t\x1b[22mframes row 002 of 003 abc', '\x1b[2:1m  frames row 002 of 003 abc', '\x1b[38;9;2m  earlier turn ZQX'), null],
+    // Wave 202 fix round 2 (review 4353, round 2): the rule-parts round 1's table still left without a row.
+    // A `]` before the paste label (an image chip, then a paste chip): the bracket is searched for from the label.
+    [boxed(rule, '❯ [Image #1] [Pasted text #2 +3 lines]'), null],
+    // One blank row per corner of the border set (the lone `╰` is above, the side `│` in the class probe).
+    [boxed(rule, '❯ frames row 001 of 003 abc', '   ╭   ', '   ╮   ', '   ╯   '), null],
+    // A no-break space before the glyph: the glyph is found after any whitespace, not only a space.
+    [boxed(rule, ' ❯ frames row 001 of 003 abc'), null],
+    // A digit outside ASCII in the chip's number: a chip needs a digit of any script.
+    [boxed(rule, '❯ [Pasted text #١ +3 lines]'), null],
+    // A rule row that is also the part's own text (its own `ours` holds the run of `─`): the rule wins over our text.
+    [boxed('─'.repeat(10) + ' rule words', '❯ frames row 001 of 003 abc'), null, ['─'.repeat(10) + ' rule words']],
   ];
-  return hex16(JSON.stringify(probes.map(([t, c]) => shape(t, c, ours))));
+  return hex16(JSON.stringify(probes.map(([t, c, o]) => shape(t, c, o ?? ours))));
 }
 
 /** THE shape version: this rule's answers on its probe table. */

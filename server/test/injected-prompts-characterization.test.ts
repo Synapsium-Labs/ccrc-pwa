@@ -81,8 +81,8 @@ describe('the server\'s typers, by parsedFile', () => {
       'server/src/continuity/renewalWiring.ts#renewalHostOf',
       'server/src/inject/deliveryDrive.ts#driveCase',
       'server/src/inject/deliveryDrive.ts#driveFramesStep.send',
+      'server/src/inject/promptSession.ts#promptSession',
       'server/src/inject/send.ts#clearSender',
-      'server/src/server.ts#buildServer',
       'server/src/watch.ts#FleetWatcher.idleNudgeOne',
       'server/src/watch.ts#FleetWatcher.mailPass',
     ]);

@@ -238,6 +238,21 @@ describe('reviveParkedDeliveries: what comes back', () => {
     const live = [COORD, WORKER, 'lane-a-former-coordinator', 'lane-a-former-worker'];
     expect(s.reviveParkedDeliveries(live).revived.map((r) => r.from)).toEqual([toChair, toWorker]);
   });
+
+  it('a relay from the role overlord, parked on a dead coordinator who came back, is revived: a relay is owed work', () => {
+    const s = store();
+    const runId = dispatchedRun(s);
+    const relay = send(s, { runId, toId: 'coordinator', fromId: 'overlord', subject: 'relay: a note' }, COORD);
+    park(s, relay);
+    const { revived } = s.reviveParkedDeliveries([COORD]);
+    expect(revived.map((r) => r.from)).toEqual([relay]);
+    expect(row(s, revived[0]!.heir)).toMatchObject({ toId: COORD, state: 'queued', revivedFrom: relay });
+  });
+
+  it('REVIVE_SKIPPED_SENDERS does not contain overlord: its relay is owed work, so skipping it would drop one silently', () => {
+    expect(REVIVE_SKIPPED_SENDERS).not.toContain('overlord');
+    expect(REVIVE_SKIPPED_SENDERS).toEqual(['operator']);
+  });
 });
 
 describe('reviveParkedDeliveries: the server\'s own notices stay parked (the real writers, the real subjects)', () => {
