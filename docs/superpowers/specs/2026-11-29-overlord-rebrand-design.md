@@ -1,6 +1,6 @@
 # The rebrand to Overlord: one name, one mark, and the commands with it
 
-**Spec** · 2026-11-29 · Status: Draft · Owner: the repository owner · Linear: none · Related: `docs/design/briefs/2026-11-11-overlord-brand.md`, `ui/src/primitives/wordmark.tsx`, `shared/face.ts`
+**Spec** · 2026-11-29 · Status: Approved (operator, 2026-11-29) · Owner: the repository owner · Linear: none · Related: `docs/design/briefs/2026-11-11-overlord-brand.md`, `ui/src/primitives/wordmark.tsx`, `shared/face.ts`
 
 ## In short
 
@@ -12,8 +12,8 @@ settings folder goes, and the order of the work. The rename lands in five phases
 and a reviewer can check. The first phase is what a person sees (the character, the wordmark, the lockup, the app's
 name), and it lands only after the operator has looked at it on a phone and a desktop. No old command name stops
 working in this design. The repository rename, any domain and any package registry name are outward-facing, and
-the operator confirms each before it happens. Please check section 4 (the command and folder names), section 6 (the
-order) and "Waiting on you".
+the operator confirms each before it happens. The operator approved this design as written on 2026-11-29, with the
+command names `overlord`, `ovd` and `overlord-api` and the repository renamed to `Synapsium-Labs/overlord` in phase 5.
 
 ## 1. Context
 
@@ -334,7 +334,12 @@ This section lists what could go wrong and what each phase does about it.
 - The commands rename too (operator, 2026-11-26).
 - What would make the operator wince: if it does not look great, animations too short or too long, bad screen fit,
   bad alignment (operator, 2026-11-28).
-- The coordinator's calls, listed for the operator to accept or correct: the cursor blinks on the sign-in and
+- The design as written, with the command names `overlord`, `ovd` and `overlord-api` (operator, 2026-11-29).
+- The repository is renamed to `Synapsium-Labs/overlord` in phase 5, after phase 4 is on every box (operator,
+  2026-11-29). The act itself still waits for the operator's word at that point.
+- The README and vision docs keep their fleet and team wording beside the new message: the operator approved the
+  design as written and did not ask for that wording to give way (coordinator's call, 2026-11-29).
+- The coordinator's calls, which the operator approved with the design: the cursor blinks on the sign-in and
   splash screens only and holds still in the bars; reduced motion shows the word whole and the cursor still; the
   lockup's geometry (section 2.2); a stored character choice is never overwritten; the command and folder names
   (section 4.2); old names kept as second names for the same file, with no removal in this design; guards first;
@@ -342,14 +347,11 @@ This section lists what could go wrong and what each phase does about it.
 
 ### Waiting on you
 
-- **The repository rename: when, and to what.** Proposed `Synapsium-Labs/overlord`, in phase 5, after phase 4 is
-  on every box. Nothing happens to the repository without your word.
-- **The command names.** `overlord`, `ovd` and `overlord-api` are the coordinator's proposal (section 4.2).
+- **The go for the repository rename.** Phase 5 asks you once, when phase 4 is on every box.
 - **The light theme's eye.** In the light theme the bare character's eye inverts: a dark eye with a pale pupil. It
   was found on the Orb, and the dark lord is checked in phase 1. The coordinator proposes a white eye in both
   themes, as the icon tile has; you judge it on the phase 1 build.
-- **"Solo developer" and the fleet-scale wording.** The README and the vision docs speak of fleets and teams. Phase
-  2 needs your word on whether that wording stays beside the new message or gives way to it.
+- **Phase 1's look.** You look at the real build on a phone and a desktop before it merges (section 7).
 
 ### Later
 
