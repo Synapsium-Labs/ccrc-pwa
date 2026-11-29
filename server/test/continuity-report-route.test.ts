@@ -419,6 +419,15 @@ describe('POST /api/sessions/:id/report: a reply is recorded in the private stor
     expect(linksOf(db).map((r) => r['offRecord'])).toEqual([1, 0, 1, 0]);
   });
 
+  it('a lost reply through the door: after a body the hook dropped (droppedBefore 1), a typed command\'s turn is off; with none counted (the field absent), on (review 4320 F1)', async () => {
+    const { store, db } = await replyRig();
+    const on = messageIn(store, false);
+    expect((await report(app!, body({ answers: [on], opener: 'prompt' }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: E2, opener: 'other' }))).statusCode).toBe(200);
+    expect((await report(app!, body({ entryUuid: E3, opener: 'other', droppedBefore: 1 }))).statusCode).toBe(200);
+    expect(linksOf(db).map((r) => r['offRecord'])).toEqual([0, 0, 1]);
+  });
+
   it('a response row that cannot be written still answers 200: the record holds, and the log names no text', async () => {
     const { db } = await replyRig({ responseStamp: () => { throw new Error('fixture stamp failure'); } });
     const res = await report(app!, body());

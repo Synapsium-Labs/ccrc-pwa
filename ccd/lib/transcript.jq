@@ -457,9 +457,12 @@ def loads_body($o; $x; $id; $rid; $lp; $rc; $ver; $wd; $cf; $at):
 #     `tool-use-id` tag, read from the notice's head only (before any `summary` or `result` tag, where the task's own words may hold
 #     such a tag). When that call stands in the window's main thread at or before the turn's start, the turn carries the work of the
 #     turn that launched it, and the key of that turn's reply is carried: the last non-error assistant row of the first `end_turn`
-#     message at or after the launch, the key this hook built at that turn's Stop. A notice for a call this turn made is the turn's
-#     own work and carries nothing. A notice that names no call, a call the window does not hold, a launching turn with no `end_turn`
-#     before this turn's start, or more than `reply_carries_max` (a copy of REPLY_CARRIES_MAX) keys, sends the doubt
+#     message at or after the launch, the key this hook built at that turn's Stop. The walk stops at the launching turn's own end: a
+#     main-thread prompt row, or an assistant row with a stop reason other than `tool_use` and `end_turn` (a max-tokens, refusal or
+#     stop-sequence ending), before the first `end_turn` means that one is a later turn's, so there is no end (review 4320 D1, slug
+#     launch-walk-stops-at-the-next-prompt). A notice for a call this turn made is the turn's own work and carries nothing. A notice
+#     that names no call, a call the window does not hold, a launching turn with no `end_turn` before this turn's start, a launching
+#     row that bears no uuid, or more than `reply_carries_max` (a copy of REPLY_CARRIES_MAX) keys, sends the doubt
 #     (`answersCut: true`); past the bound the list is EMPTY, never the first `reply_carries_max` (ruling 2161: a doubt carries no
 #     keys). Measured over the 40 newest transcripts on the box that wrote this (the last 4 MiB each): 137 of 144 notices tied, 3
 #     named a call outside the window and 4 named none. The server looks each key up among every session's replies.
@@ -501,7 +504,11 @@ def tr_chatter: .type == "user" and tr_noresult and (.isCompactSummary == true
 def tr_opening($rows; $i; $o): if $i >= ($rows | length) or $rows[$i].type == "assistant" then $o else tr_opening($rows; $i + 1; $o + [$rows[$i]]) end;
 def tr_end($rows; $i): if $i >= ($rows | length) then null
   elif $rows[$i].type == "assistant" and $rows[$i].isApiErrorMessage != true and ($rows[$i].message | type) == "object"
-    and $rows[$i].message.stop_reason == "end_turn" then $i else tr_end($rows; $i + 1) end;
+    and $rows[$i].message.stop_reason == "end_turn" then $i
+  elif $rows[$i].type == "user" and ($rows[$i] | prompt) then null
+  elif $rows[$i].type == "assistant" and $rows[$i].isApiErrorMessage != true and ($rows[$i].message | type) == "object"
+    and ($rows[$i].message.stop_reason | . != null and . != "tool_use") then null
+  else tr_end($rows; $i + 1) end;
 def tr_last($rows; $i; $j): if $i >= ($rows | length) or $rows[$i].type != "assistant" then $j
   elif $rows[$i].isApiErrorMessage == true then tr_last($rows; $i + 1; $j) else tr_last($rows; $i + 1; $i) end;
 def tr_launch($rows; $uses; $p): $uses[.] as $i

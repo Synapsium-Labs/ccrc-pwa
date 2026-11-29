@@ -26,7 +26,7 @@ export function replyLinksCases(m: ReplyLinksModule): Record<string, SuiteCase> 
   const P = 'prompt' as const;
   const OTHER = 'other' as const;
   // The replies of the turns that launched the background tasks whose notices this turn holds (shape B, the coordinator's ruling):
-  // each found with its off-the-record fact, absent (no reply of this session bears the key), or unread.
+  // each found with its off-the-record fact, absent (no reply in the store bears the key, whatever its session), or unread.
   const ABSENT = { kind: 'absent' } as const;
   return {
     'a turn that answers no message (no id named, an empty window) is on the record with no link': () => {
@@ -88,6 +88,11 @@ export function replyLinksCases(m: ReplyLinksModule): Record<string, SuiteCase> 
       expect(m.replyLinks([on(3)], [], false, NONE, P, [UNREAD]), 'the launching reply unread').toEqual({ inReplyTo: 3, offRecord: true });
       expect(m.replyLinks([on(3)], [], false, NONE, P, [was(false), was(false)])).toEqual({ inReplyTo: 3, offRecord: false });
       expect(m.replyLinks([on(3)], [], false, NONE, P, [was(false), was(true)]), 'one off among several').toEqual({ inReplyTo: 3, offRecord: true });
+    },
+    'SHAPE B with rule 3 (review 4320 F2): a notice turn whose carried replies are all on still asks the previous reply, though it names an on-record message; with the previous on or none it is on': () => {
+      expect(m.replyLinks([on(3)], [], false, was(true), OTHER, [was(false)]), 'carried on, previous off').toEqual({ inReplyTo: 3, offRecord: true });
+      expect(m.replyLinks([on(3)], [], false, was(false), OTHER, [was(false)]), 'carried on, previous on').toEqual({ inReplyTo: 3, offRecord: false });
+      expect(m.replyLinks([], [], false, NONE, OTHER, [was(false), was(false)]), 'carried on, no earlier reply').toEqual({ inReplyTo: null, offRecord: false });
     },
   };
 }
@@ -193,6 +198,10 @@ export const REPLY_MUTANT_SETS: Record<string, MutantSet<never>> = {
     { id: 'L16 an absent carried reply read as on the record', old: "if (c.kind !== 'measured' || c.offRecord)", new: "if (c.kind === 'unread' || (c.kind === 'measured' && c.offRecord))" },
     { id: 'L17 an unread carried reply read as on the record', old: "if (c.kind !== 'measured' || c.offRecord)", new: "if (c.kind === 'absent' || (c.kind === 'measured' && c.offRecord))" },
     { id: 'L18 only the first carried reply asked', old: '  for (const c of carried) if (', new: '  for (const c of carried.slice(0, 1)) if (' },
+    // Review 4320 F2: the tie and rule 3 together. M1 fails open (a notice turn naming an on message and carrying on replies skips the
+    // previous reply); M2 fails closed (every notice turn with carried keys off).
+    { id: 'L19 (review M1) a notice turn with carried keys does not ask the previous reply', old: "const asksPrevious = opener !== 'prompt' || named.length === 0;", new: "const asksPrevious = (opener !== 'prompt' && carried.length === 0) || named.length === 0;" },
+    { id: 'L20 (review M2) every notice turn with carried keys off the record', old: '  return { inReplyTo: verified ?? windowNewest, offRecord };', new: "  if (opener !== 'prompt' && carried.length > 0) offRecord = true;\n  return { inReplyTo: verified ?? windowNewest, offRecord };" },
   ]),
   'shared/operatorMessages.ts#replyTurnStart': set<ReplyTurnModule>('shared/operatorMessages.ts', replyTurnCases, [
     { id: 'S1 the previous reply\'s key ignored', old: '  if (bound !== null) for (let i = key - 1; i >= 0; i -= 1) if (rows[i]!.uuid === bound) return i;\n', new: '' },

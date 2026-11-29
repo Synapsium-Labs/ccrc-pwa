@@ -60,10 +60,10 @@ const pickUp = (o: OperatorModelOpen, id: number, at: number): void => {
 };
 const recordReply = (o: OperatorModelOpen, n: number,
   over: { at?: number; text?: string; sessionId?: string; answers?: readonly number[]; answersCut?: boolean; opener?: ReplyOpener;
-    carries?: readonly string[] } = {}) =>
+    carries?: readonly string[]; droppedBefore?: number | null } = {}) =>
   o.store.recordReply({ at: over.at ?? NOW, turnAt: (over.at ?? NOW) - 5, sessionId: over.sessionId ?? SID, term: 1, entryUuid: uuidOf(n),
     text: over.text ?? `fixture reply ${n}`, answers: over.answers ?? [], answersCut: over.answersCut ?? false,
-    opener: over.opener ?? 'prompt', carries: over.carries ?? [] });
+    opener: over.opener ?? 'prompt', carries: over.carries ?? [], droppedBefore: over.droppedBefore === undefined ? null : over.droppedBefore });
 const replyId = (r: ReturnType<typeof recordReply>): number => { if (!r.ok) throw new Error(`${r.error}: ${r.detail}`); return r.value.id; };
 const journalEntries = (dir: string): Record<string, unknown>[] => {
   const p = path.join(dir, PRIVACY_JOURNAL_BASENAME);
@@ -268,6 +268,19 @@ describe('recordReply: one issued-id sequence, through the privacy journal\'s ex
         .toMatchObject({ ok: true, value: { offRecord: true } });
       const i = recordReply(o, 13, { at: NOW + 130, answers: [on], carries: [uuidOf(12)] });
       expect(i.ok && i.value.offRecord, 'one key under two ids, one of them off: the reply is off').toBe(true);
+      // Review 4320 A5: the same with the OFF row stored first, so a read of the newest row alone would find the on one.
+      expect(recordReply(o, 14, { at: NOW + 140, sessionId: 'lane-b-overlord', answers: [theirOff] })).toMatchObject({ ok: true, value: { offRecord: true } });
+      expect(recordReply(o, 14, { at: NOW + 141, answers: [on] })).toMatchObject({ ok: true, value: { offRecord: false } });
+      const j = recordReply(o, 15, { at: NOW + 150, answers: [on], carries: [uuidOf(14)] });
+      expect(j.ok && j.value.offRecord, 'one key under two ids, the off row stored first: the reply is off').toBe(true);
+    });
+
+    it('SHAPE B with rule 3 (review 4320 F2): a notice turn naming an on-record message and carrying an on-record reply, after an on reply, is on', () => {
+      const o = open(dirIn());
+      const on = message(o);
+      expect(recordReply(o, 1, { at: NOW + 10, answers: [on] })).toMatchObject({ ok: true, value: { offRecord: false } });
+      const n = recordReply(o, 2, { at: NOW + 20, answers: [on], opener: 'other', carries: [uuidOf(1)] });
+      expect(n.ok && [n.value.inReplyTo, n.value.offRecord]).toEqual([on, false]);
     });
 
     it('SHAPE C: nothing named and the window holding only an on-record message is not more public than the off-the-record reply before it', () => {
@@ -310,6 +323,44 @@ describe('recordReply: one issued-id sequence, through the privacy journal\'s ex
       expect(page.kind === 'measured' && page.value.rows.map((r) => r.offRecord), 'the reply by page').toEqual([true]);
       expect(send(), 'the message\'s replay').toMatchObject({ ok: true, value: { replay: true, offRecord: true } });
       expect(recordReply(o, 1, { at: NOW + 10 }), 'the reply\'s replay').toMatchObject({ ok: true, value: { replay: true, offRecord: true } });
+      // Review 4320 F3: the carried read and the previous reply's read take that value as `unread`, never as on.
+      const on = message(o);
+      const carried = recordReply(o, 2, { at: NOW + 20, answers: [on], carries: [uuidOf(1)] });
+      expect(carried.ok && carried.value.offRecord, 'a prompt turn naming an on message, carrying the planted reply').toBe(true);
+      o.db.exec('PRAGMA ignore_check_constraints = ON');
+      o.db.prepare('UPDATE overlord_replies SET offRecord = 2 WHERE entryUuid = ?').run(uuidOf(2));
+      o.db.exec('PRAGMA ignore_check_constraints = OFF');
+      const asks = recordReply(o, 3, { at: NOW + 30, answers: [], opener: 'other' });
+      expect(asks.ok && asks.value.offRecord, 'a turn that asks the previous reply, the newest holding the planted value').toBe(true);
+    });
+
+    // Review 4320 F1 (call 2226): a reply D off ONLY by a reason the next turn's window cannot recover (its doubt, a carried off key,
+    // its opener) whose body the hook dropped leaves the store's newest reply an earlier, on-record one. The body after the drop
+    // counts it (`droppedBefore`), and the store then reads the previous reply as unread.
+    it('a lost reply reads the previous reply as unread: after a dropped body, a turn that asks the previous reply is off (review 4320 F1)', () => {
+      const o = open(dirIn());
+      const on = message(o);
+      expect(recordReply(o, 1, { at: NOW + 10, answers: [on] })).toMatchObject({ ok: true, value: { offRecord: false } });
+      // Reply 2 (off by its doubt) was built and its body dropped: the store never holds it.
+      const t = recordReply(o, 3, { at: NOW + 30, answers: [], opener: 'other', droppedBefore: 1 });
+      expect(t.ok && [t.value.inReplyTo, t.value.offRecord], 'a typed command\'s turn after the lost reply').toEqual([null, true]);
+      const control = open(dirIn());
+      const on2 = message(control);
+      expect(recordReply(control, 1, { at: NOW + 10, answers: [on2] })).toMatchObject({ ok: true, value: { offRecord: false } });
+      for (const droppedBefore of [0, null]) {
+        const c = recordReply(control, droppedBefore === 0 ? 3 : 4, { at: NOW + 30, answers: [], opener: 'other', droppedBefore });
+        expect(c.ok && c.value.offRecord, `droppedBefore ${String(droppedBefore)}: today's answer`).toBe(false);
+      }
+      // Rule 2 is unchanged: a prompt turn that names an on-record message decides by what it names, lost reply or not.
+      const p = recordReply(o, 5, { at: NOW + 50, answers: [on], droppedBefore: 2 });
+      expect(p.ok && p.value.offRecord, 'a prompt turn naming an on message').toBe(false);
+    });
+
+    it('a bad droppedBefore is refused, naming the field, writing nothing', () => {
+      const o = open(dirIn());
+      for (const droppedBefore of [-1, 1.5, Number.NaN]) {
+        expect(recordReply(o, 1, { droppedBefore }), String(droppedBefore)).toMatchObject({ ok: false, error: 'refused', detail: expect.stringMatching(/^droppedBefore:/) });
+      }
     });
 
     it('a cut list makes the reply off the record (condition 5)', () => {

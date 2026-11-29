@@ -111,6 +111,10 @@ export interface ReplyRecordInput {
   /** The keys of the replies of the turns that launched the background tasks whose notices the turn holds (the report's `carries`,
    *  shape B), at most REPLY_CARRIES_MAX. Each is looked up among every session's replies (ruling 2161, point 10). */
   readonly carries: readonly string[];
+  /** The report's `droppedBefore`: how many spooled bodies the hook dropped before this one (null: none was counted). Above zero, a
+   *  reply this store never received stands between its newest row and this turn, so the previous reply reads `unread` (review 4320
+   *  F1, slug lost-reply-reads-the-previous-as-unread). */
+  readonly droppedBefore: number | null;
 }
 export interface ReplyRecorded {
   readonly id: number;
@@ -276,6 +280,7 @@ export class OperatorModelStore {
     if (!Array.isArray(r.carries) || r.carries.length > REPLY_CARRIES_MAX || !r.carries.every((k) => typeof k === 'string' && k !== '')) {
       return { ok: false, error: 'refused', detail: `carries: at most ${REPLY_CARRIES_MAX} non-empty keys` };
     }
+    if (r.droppedBefore !== null && !isCount(r.droppedBefore)) return { ok: false, error: 'refused', detail: 'droppedBefore: null or a non-negative safe integer' };
     if (!this.db.isOpen) return { ok: false, error: 'not-open', detail: 'the private store is not open' };
     const capped = capMessageText(r.text);
     try {
@@ -318,9 +323,13 @@ export class OperatorModelStore {
         // The previous reply, measured from this store's own rows (review 4237 F1): the store's NEWEST BY ID, WHATEVER ITS SESSION (the
         // coordinator's ruling on chat B carries: a session bound under a new id, by a rebind or a restart, still reads the Overlord's
         // reply before it, which falls toward off; reading by session id gave it none, which fell toward on). The decider asks it by
-        // rules 3 and 4. A row that cannot be read, or a fact outside 0 and 1, is `unread`, which falls off the record.
+        // rules 3 and 4. A row that cannot be read, or a fact outside 0 and 1, is `unread`, which falls off the record. A body the hook
+        // dropped before this one (`droppedBefore` above zero) was a reply this store never received, so its newest row is not the
+        // reply just before this turn: `unread` too (review 4320 F1). The hook does not send the previous key, so a body refused for
+        // good (a permanent 4xx) leaves no such count: the known limit one-lost-reply-without-a-signal.
         let previousReply: ReplyPreviousRecord;
-        try {
+        if (r.droppedBefore !== null && r.droppedBefore > 0) previousReply = { kind: 'unread' };
+        else try {
           const last = this.db.prepare('SELECT offRecord FROM overlord_replies ORDER BY id DESC LIMIT 1').get() as { offRecord: unknown } | undefined;
           previousReply = last === undefined ? { kind: 'none' }
             : last.offRecord === 0 || last.offRecord === 1 ? { kind: 'measured', offRecord: last.offRecord === 1 } : { kind: 'unread' };

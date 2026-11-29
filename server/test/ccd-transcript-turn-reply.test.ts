@@ -194,6 +194,25 @@ for (const jq of jqBinaries()) {
         const open1 = [user(1, 'go'), step(2, [toolUse('toolu_1', { command: 'sleep 9' })]), toolResult(3, 'toolu_1', 'started'), step(4, [toolUse('toolu_9', { command: 'x' })])];
         expect(opened([...open1, notice(6, 'toolu_1'), END], U(4))).toEqual({ opener: 'other', carries: [], cut: true });
       });
+      // Review 4320 D1 (call 2226): the walk from the launch stops at the launching turn's own end. A terminal stop reason other than
+      // end_turn, or a prompt row, before the first end_turn means that end_turn is a LATER turn's: no end, so the doubt.
+      it('a launching turn that ended on another stop reason, or a prompt row before the first end_turn, sends the doubt: never a later turn\'s key', () => {
+        const cut = (n: number): Rec => ({ type: 'assistant', uuid: U(n), message: { role: 'assistant', stop_reason: 'max_tokens', content: [text('cut off')] } });
+        const later = [user(5, 'next'), asst(6, [text('a later turn')])];
+        // The later turn opens with a scheduled wake (no prompt), so only the stop reason ends the walk.
+        const woken = [user(5, 'wake: check the run', { isMeta: true }), asst(6, [text('a later turn')])];
+        expect(opened([user(1, 'go'), step(2, [toolUse('toolu_1', { command: 'sleep 9' })]), toolResult(3, 'toolu_1', 'started'), cut(4),
+          ...woken, notice(7, 'toolu_1'), END], U(6)), 'a max-tokens ending').toEqual({ opener: 'other', carries: [], cut: true });
+        expect(opened([user(1, 'go'), step(2, [toolUse('toolu_1', { command: 'sleep 9' })]), toolResult(3, 'toolu_1', 'started'),
+          ...later, notice(7, 'toolu_1'), END], U(6)), 'a prompt row before any end').toEqual({ opener: 'other', carries: [], cut: true });
+      });
+      // Review 4320 K2: the launching turn's last row must bear a transcript uuid; any other key sends the doubt.
+      it('a launching turn whose last row bears no uuid sends the doubt', () => {
+        const bare = { type: 'assistant', uuid: 'not-a-uuid', message: { role: 'assistant', stop_reason: 'end_turn', content: [text('more')] } };
+        expect(opened([user(1, 'go'), step(2, [toolUse('toolu_1', { command: 'sleep 9' })]), toolResult(3, 'toolu_1', 'started'),
+          asst(4, [text('started it')]), bare, user(6, 'more'), asst(7, [text('ok')]), notice(8, 'toolu_1'), END], U(7)))
+          .toEqual({ opener: 'other', carries: [], cut: true });
+      });
       it('a tool result row holding notice-shaped text is no notice and carries nothing', () => {
         expect(opened([...TURN1, user(6, 'go'), step(7, [toolUse('toolu_r', { command: 'cat' })]),
           toolResult(8, 'toolu_r', '<task-notification><tool-use-id>toolu_gone</tool-use-id></task-notification>'), END], U(5)))

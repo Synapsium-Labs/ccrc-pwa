@@ -17,15 +17,22 @@ Measured over the 40 newest transcripts on the fleet box, each read as the hook 
 
 - **The opener is decidable from rows the library already reads.** Of 507 gaps between a turn end (an `end_turn` assistant row) and
   the next assistant row: 325 a nudge prompt alone, 4 another prompt, 65 a task notice alone, 21 a compaction's rows then a prompt,
-  4 a meta row then a notice, 9 meta rows alone or with a command, 1 a notice then a prompt (78 were rows of one message). A meta row
+  4 a meta row then a notice, 9 meta rows alone or with a command, 1 a notice then a prompt (78 were rows of one message, not turn
+  openings: so 429 turn openings, of which 70 were notice turns, 16.3%; Step 0's "70 of 507" counted the 78 too, 13.8%). A meta row
   that opens a turn has no leading tag (a scheduled wake): it is not a prompt.
-- **The hook adds no counted line.** The two fields ride `reply_report`'s jq output, which the hook sends as built. The hook changed
-  in one comment, above the growth counter's false heredoc (slug `growth-counter-false-heredoc`), so its count is unchanged.
+- **The hook adds no counted line.** The two fields ride `reply_report`'s jq output, which the hook sends as built. (At Step 0 the
+  hook also changed in one comment; the completion round took it out, and the hook now equals main.)
 - **Shape B can be tied.** Every task notice names its tool call (`tool-use-id`), third in its head after `task-notification` and
-  `task-id`. Of 144 notices: 137 named a call found earlier in the window's main thread, 3 a call outside it, 4 none. Of the found: 71
-  opened a turn, each launched in a turn that had already ended; 71 were absorbed mid-turn and launched in the same, still-open turn
-  (the turn's own work); 4 were absorbed and launched in an earlier turn: a prompt turn carrying another turn's work, which rule 2 alone
-  would have left on the record.
+  `task-id`. Of 144 notices: 137 named a call found earlier in the window's main thread, 3 a call outside it, 4 none (137 + 3 + 4 =
+  144 reconciles). The split of the 137 that Step 0 wrote (71 opened a turn and were launched in a turn that had already ended; 71
+  were absorbed mid-turn and launched in the same, still-open turn, the turn's own work; 4 were absorbed and launched in an earlier
+  turn, a prompt turn carrying another turn's work that rule 2 alone would have left on the record) sums to 146, not 137 (review 4320
+  F4): one sub-count was miscopied from an interim tally, and the live run cannot be repeated from here. Read the split as
+  indicative only; nothing in the code or the tests depends on it.
+- **Does the body carry the previous reply's key?** (Asked by the fix round's Step 0, review 4320 F1.) No. The reply body is
+  `{kind, entryUuid, turnAt, text, truncated, answers, answersCut?, opener, carries, fromId, at, fromUuid}`, and the spool adds
+  `droppedBefore` (the count of bodies dropped past `REPLY_SPOOL_MAX`) to the body that then stands oldest. No field names the key the
+  turn began after, so the server cannot tell from a body whether the reply before it arrived.
 - **A session under a new id** (a rebind or a restart binds a new session): the previous reply was read by session id, so the new id
   had none and fell toward on. Ruled: the previous reply is the store's newest whatever its session.
 
@@ -37,8 +44,8 @@ Measured over the 40 newest transcripts on the fleet box, each read as the hook 
 | The reply arm's two fields; `ReplyOpener` | `shared/continuity-reports.ts` | L0, K |
 | Their one reader: an absent opener or any word but `prompt` reads `other`; `carries` optional, at most `REPLY_CARRIES_MAX` lowercase entry keys, and given a doubt no key list is read at all | `server/src/continuity/hookReports.ts` | L1, C3 |
 | `REPLY_CARRIES_MAX`, `ReplyCarriedRecord`, `replyLinks(…, opener, carried)` (rules 2, 3, 4 and the tie), the separators as escapes, the turn comment's words | `shared/operatorMessages.ts` | L0, C11 |
-| `recordReply`: the previous reply newest by id whatever its session; the window from this session's newest reply by id; each carried key looked up among every session's replies, the most private row winning (`measured`, `absent`, `unread`); the row mapper's off-the-record fact fails closed | `server/src/operatorModel/store.ts` | L3, C11 |
-| The route hands the two fields to the store (one line, the holder's yes) | `server/src/continuity/routes.ts` | L4, C3 |
+| `recordReply`: the previous reply newest by id whatever its session; the window from this session's newest reply by id; each carried key looked up among every session's replies, the most private row winning (`measured`, `absent`, `unread`); the row mapper's off-the-record fact fails closed; a counted lost body (`droppedBefore` above zero) reads the previous reply as `unread` | `server/src/operatorModel/store.ts` | L3, C11 |
+| The route hands `opener`, `carries` and `droppedBefore` to the store (one line and its continuation, each with the holder's yes) | `server/src/continuity/routes.ts` | L4, C3 |
 | The fallback's words | `pwa/src/overlord/chatWords.ts` (comment only) | L1 |
 | The hook: untouched by this piece (the completion round took its two comment lines out; they can ride a later hook piece) | `ccd/session-hook.sh` | hook |
 
@@ -61,7 +68,19 @@ sends neither field: `other` and none (rule 5).
   own words could hold a lookalike tag.
 - **`launch-key-is-the-end-turn-messages-last-row`**: the launching turn's key is the last non-error assistant row of the first
   `end_turn` message at or after the launch, the key the hook built at that Stop. A Stop that a Stop hook continued past would split a
-  turn; the key then names a reply the store may not hold, which reads `absent` and falls off.
+  turn; the key then names a reply the store may not hold, which reads `absent` and falls off. Bounded by fix round 1's
+  `launch-walk-stops-at-the-next-prompt`.
+- **`launch-walk-stops-at-the-next-prompt`** (review 4320 D1, the coordinator's ruling): the walk from the launch to its first
+  `end_turn` stops at a main-thread prompt row, or at an assistant row whose stop reason is neither `tool_use` nor `end_turn` (a
+  max-tokens, refusal or stop-sequence ending). Either one means the next `end_turn` is a later turn's, so there is no end and the
+  notice raises the doubt. Whether Claude Code fires its Stop after such an ending is unmeasured; the bound costs at most a doubt
+  (off) on a launch that did end there. An interrupted launching turn (no Stop, then a prompt) now raises the doubt too, where before
+  the next turn's span covered it; both fall off the record.
+- **`lost-reply-reads-the-previous-as-unread`** (review 4320 F1, the coordinator's ruling): when the body counts dropped bodies
+  before it (`droppedBefore` above zero), the store reads the previous reply as `unread`, so a turn that asks it (rules 3 and 4) is
+  off. A prompt turn that names a message still decides by what it names (rule 2); the previous reply is not asked there, lost reply
+  or not, as with any off reply before it. The route now hands `droppedBefore` to the store; the parser read it already and nothing
+  used it.
 - **`carried-keys-are-this-sessions`**: REVERSED by ruling 2161, point 10 (see "The completion round"). A carried key is now looked
   up among every session's replies, by the same read as the previous reply.
 - **`previous-reply-across-sessions`** (the coordinator's ruling): the previous reply is the store's newest whatever its session. The
@@ -113,6 +132,14 @@ end in one. The condition was removed and the reason written beside the rule.
 - The `replyLinks` cases where nothing is named and the window holds an on-record message pin rule 4 now (off after an off reply).
 - Two library cases used a notice that named no tool call; under shape B that raises the doubt, so one names a call of its own turn and
   the other opens with a typed command.
+- Plumbing, no expectation changed (review 4320 A1): the report route's case for a reply naming a message gained `opener: 'prompt'` in
+  its body and its message text was reworded (without the field, rule 5 would make the second reply off); every older `replyLinks`
+  call in `server/test/sim/replySets.ts` gained the two new arguments `P, []` (a prompt turn carrying nothing, today's meaning); the
+  store suite's `recordReply` helper defaults `opener` to `prompt`, `carries` to `[]` and `droppedBefore` to null; the chat door
+  suite's direct store call gained `opener`, `carries` and `droppedBefore`; the hook door reports suite's exact-key list gained
+  `opener` and `carries`.
+- The store's SHAPE B step (g) (the completion round): a key under an older session id read `absent` (off) before point 10 and reads
+  its reply's own state (on) now.
 
 ## The completion round (ruling 2161, the coordinator's GO before any review)
 
@@ -126,11 +153,13 @@ end in one. The condition was removed and the reason written beside the rule.
   doubt and an EMPTY list, never the first 64. The parser, given a doubt, reads no key list at all: keys beside it (an older hook's
   truncated list, or a malformed one) are dropped, never refused, since a refused body is a lost reply. Library cases at exactly 64
   keys (all carried, no doubt) and 65 (the doubt, no keys); the truncating build is the mutant, red on the 65 case.
-- **Point 13, what rule 3 costs under full ties.** Step 0's count stands: 70 of 507 turn openings were notice turns, and under rule 3
-  each takes the previous reply's state. Measured again for this round (the 40 newest transcripts, the last 4 MiB each, every turn
+- **Point 13, what rule 3 costs under full ties.** Step 0's count stands: 70 notice turns among 507 gaps, which are 429 turn openings
+  once the 78 rows of one message are set aside (16.3%; review 4320 A4), and under rule 3 each takes the previous reply's state. Measured again for this round (the 40 newest transcripts, the last 4 MiB each, every turn
   the library could read end to end, cut at its own end as the hook saw it at its Stop; shapes only): 324 turns, 81 opened by no
   prompt. Of those 81: 35 carry only the key of the reply just before them, so the previous reply IS the launching reply and rule 3
-  changes nothing; 36 carry an earlier turn's key; 10 carry none (a wake, a command); 4 raise the doubt. **What the tie alone would
+  changes nothing; 36 carry an earlier turn's key; 10 carry none (a wake, a command); 4 raise the doubt. These groups are indicative
+  and overlap: the first three split the key list and the fourth counts the doubt flag, so they sum to 85 against 81 turns (review
+  4320 F4 and R3); the bound below does not depend on the sum, and an overlap only lowers the real count. **What the tie alone would
   have kept**: a notice turn whose every carried reply is on and that names nothing off. Rule 3 takes such a reply off only when the
   reply just before it is off, so its cost is bounded by the 36 that carry an earlier key plus the 10 that carry none: at most 46 of
   324 turns (14%), each only while the reply just before it is off. The real count needs record states, which shapes do not carry
@@ -152,6 +181,62 @@ end in one. The condition was removed and the reason written beside the rule.
 | the library, by hand | J10 the bound off by one (`>=`) | the 64 case |
 | `hookReportOf` set | R41 a key list read beside a doubt | killed (the set's floor holds) |
 
+## Fix round 1 (review 4320, the coordinator's call 2226)
+
+- **Step 0**: the body does not carry the previous reply's key (answered under "Step 0" above). So only the `droppedBefore` arm is
+  built, and the hook is untouched (byte-identical to main).
+- **F1** (`store.ts`, `routes.ts`): slug `lost-reply-reads-the-previous-as-unread`. Store case "a lost reply reads the previous reply
+  as unread: after a dropped body, a turn that asks the previous reply is off": D (off by its doubt) is lost, then T, a typed
+  command's turn with `droppedBefore` 1, reads off; the same with `droppedBefore` 0 or null keeps today's answer (on); a prompt turn
+  naming an on message still decides by what it names. Store case "a bad droppedBefore is refused, naming the field". Route case "a
+  lost reply through the door".
+- **F2** (tests only): two `replyLinks` rows (a notice turn naming an on message with carried replies all on: previous off reads
+  off; previous on, or none, reads on) and the store case "SHAPE B with rule 3 (review 4320 F2)" for the second. The review's M1 and
+  M2 are L19 and L20 in the set.
+- **F3** (tests only): the fail-closed case now goes on after the planted 2. A prompt turn naming an on message and carrying the
+  planted reply's key is off (the carried read's `unread` arm). The planted value on the newest reply, then a turn that asks the
+  previous reply, is off (the previous read's `unread` arm). The carried read's catch arm stays untested, as the coordinator allowed:
+  it answers only a prepared read that throws, which no fixture here makes.
+- **F4, A4**: the Step 0 split and the 70-of-507 figure are corrected or marked indicative above; nothing was re-measured live.
+- **D1** (`transcript.jq` `tr_end`): slug `launch-walk-stops-at-the-next-prompt`. Library case "a launching turn that ended on
+  another stop reason, or a prompt row before the first end_turn, sends the doubt": a max-tokens ending followed by a woken turn,
+  and a launch followed by a prompt with no end between.
+- **A5**: a second key whose off row is stored first (store SHAPE B step j).
+- **K2**: library case "a launching turn whose last row bears no uuid sends the doubt".
+- **D3, the other notice readers**:
+  - `parseTaskNotification` (`shared/api.ts`) renders a transcript notice for the console (its summary and status, every other
+    member as a display field).
+  - The transcript parser's notice fact (`server/src/transcript/parse.ts`) reads the task id, status, summary and result.
+  - The hook's delegation spool decoder (`note` in `ccd/session-hook.sh`) reads the task id, tool-use id and status from a
+    `UserPromptSubmit` payload, not from the transcript, for the delegation journal.
+
+  The library's `tr_noticeid` is the only one that ties a TRANSCRIPT notice to its launching turn's reply key, inside the one library
+  that owns the transcript's grammar. Its output feeds only the reply body's `carries`, a fact none of the others holds, so it is no
+  second owner (the consolidation catalogue accepts jq and TypeScript readers of one grammar held by pins). Its read is pinned by the
+  library's own cases (the head-only read, J5). No parity case feeds the same envelopes to the hook's decoder; that stays advisory.
+- **A2**: the two stale sentences are fixed (Step 0's hook bullet; `replySets`' "no reply of this session bears the key").
+
+| Where | Mutant | Before this round (d3838ba2bd) | After |
+|---|---|---|---|
+| the store, by hand | the `droppedBefore` arm removed | (no arm) | red: the lost-reply case |
+| the route, by hand | `droppedBefore` not handed on (null) | (no arm) | red: the lost reply through the door |
+| `replyLinks` set | L19 (review M1) a notice turn with carried keys skips the previous reply | survived | killed |
+| `replyLinks` set | L20 (review M2) every notice turn with carried keys off | survived | killed |
+| the store, by hand | the carried read's `unread` arm removed | green (review F3) | red: the fail-closed case, carried step |
+| the store, by hand | the previous read's `unread` arm reads on | green (review F3) | red: the fail-closed case, previous step |
+| the store, by hand | only the newest row of a key read | green (review A5) | red: SHAPE B step (j) |
+| the library, by hand | J11 the prompt stop removed from `tr_end` | (no arm) | red: "a prompt row before any end" |
+| the library, by hand | J12 the stop-reason stop removed from `tr_end` | (no arm) | red: "a max-tokens ending" |
+| the library, by hand | J13 the launching row's uuid check removed | green (no case, review K2) | red: the no-uuid case |
+
+## Older builds (review 4320 A3)
+
+- **A server between chat B and this PR, with this PR's hook**: its parser reads named fields only, so it drops `opener` and
+  `carries` (and, as now on main, never hands `droppedBefore` on). Shapes A, B and C then record by chat B's rules, which can fall
+  toward on. That is main's behaviour today, which this PR improves, and the wire change is additive, as the repository requires.
+- **This PR's server with an older hook**: no `opener` reads `other` and no `carries` reads none (rule 5), so its replies fall
+  toward off. A hook sends `droppedBefore` only after it dropped a body; an absent one reads as none counted.
+
 ## Known limits
 
 - **The tie's window**: a notice whose launching call is outside the 4 MiB window raises the doubt (3 of 144 measured), as does one
@@ -161,3 +246,11 @@ end in one. The condition was removed and the reason written beside the rule.
 - **jq 1.6** is still untested on this box (only 1.8.1); the new functions use none of the builtins the module forbids.
 - **The opener's chatter list is measured, not total**: a row shape Claude Code adds later that is neither a prompt nor chatter makes
   the turn `other`, the safe side.
+- **`one-lost-reply-without-a-signal`** (review 4320 F1): a body the server refuses for good (a permanent 4xx) is dropped without
+  a count, and the hook does not send the previous reply's key, so the next reply reads the store's newest row as its previous one.
+  A reply off only by its doubt, a carried off key or its opener can then be followed by an on reply that asks the previous reply.
+  Only a spool overflow is counted (`droppedBefore`).
+- **A name only an absorbed row supplies** (review 4320 D2, pre-existing): a prompt turn whose only named message comes from a
+  message absorbed mid-turn decides under rule 2, so a bare prompt turn can be stored on after an off reply.
+- **A notice beside a tool result in one row** (review 4320 C5): a user row that holds a tool result and a notice as text is skipped
+  with the row, so that notice is not tied. No transcript measured shows such a row.
