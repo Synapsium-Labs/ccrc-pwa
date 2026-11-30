@@ -6,7 +6,7 @@
 // `atWidth` answers a width query as a real engine would (docs-compact-head.test.tsx#atWidth's form).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DocsScreen } from '../src/screens/DocsScreen';
 import { DocsHead } from '../src/docs/DocsHead';
 import { fullHeadFormFor, headLayoutFor } from '../src/docs/docsHeadWords';
@@ -530,11 +530,80 @@ describe('the desk row gives way in order: the words, then the middle crumbs (fi
       const truth = head().querySelector<HTMLElement>(':scope > .docs-truth')!;
       expect(a.parentElement, 'on the truth line').toBe(truth);
       expect(truth.lastElementChild, 'at its end').toBe(a);
-      expect(a.textContent, 'in its words').toBe('Open in browser ↗');
+      expect(a.textContent, 'in its words').toBe(DOCS_HEAD_TEXT.openInBrowser + ' ↗');
       expect(row().querySelector('.docs-open-in-browser'), 'none left in the row').toBeNull();
       // The row's other actions stay where they were.
       expect(within(row()).getByRole('button', { name: DOCS_HEAD_TEXT.share })).toBeInTheDocument();
     }
+  });
+
+  // The focus carry (native Docs reader wave 75, review 4432 F1 and F2): the focus goes with Open in browser across the stage's
+  // own move, the anchor leaving the row and arriving on the truth line (or back) in one commit, and nowhere else. Focus the
+  // user put on another control stays there, and an anchor that left for any other reason hands nothing to the next one.
+  const OPEN_NAME = DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS;
+
+  it.each([
+    ['Open in browser held the focus when the listing took it away', true],
+    ['the control: Open in browser never held the focus', false],
+  ] as const)('a navigation that moves no focus, to a listing and back to a document, leaves the focus on back: %s (F1)', async (_what, focusedFirst) => {
+    atWidth(1280);
+    layOut(() => false);
+    open('/docs/demo/specs/d/e/x.md', fakeLoaders({ tree: okTree(DEEP) }));
+    await screen.findByRole('button', { name: DOCS_HEAD_TEXT.share });
+    await waitFor(() => expect(head().querySelectorAll('.docs-truth .docs-open-in-browser')).toHaveLength(1));
+    if (focusedFirst) {
+      const a = screen.getByRole('link', { name: OPEN_NAME });
+      a.focus();
+      expect(document.activeElement, 'the anchor holds the focus').toBe(a);
+    }
+    // As the browser's Back does: the address changes and nothing moves the focus. A listing has no address to open in a
+    // browser, so the anchor goes while it may hold the focus.
+    act(() => { navigate('/docs/demo/specs/d/e'); });
+    await waitFor(() => expect(head().querySelector('.docs-open-in-browser')).toBeNull());
+    const back = within(row()).getByRole('button', { name: DOCS_HEAD_TEXT.back });
+    back.focus();
+    act(() => { navigate('/docs/demo/specs/d/e/x.md'); });
+    await waitFor(() => expect(head().querySelectorAll('.docs-truth .docs-open-in-browser')).toHaveLength(1));
+    expect(document.activeElement, 'the focus stays where the user put it').toBe(back);
+  });
+
+  /** A ResizeObserver the case drives: it reports the row's width when the case says, as an engine reports a resize. */
+  type Report = (entries: { readonly contentRect: { readonly width: number } }[]) => void;
+  let report: Report | null = null;
+  class DrivenObserver {
+    constructor(cb: Report) { report = cb; }
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+
+  it.each([
+    ['Open in browser holds the focus: the focus goes with it, there and back', 'open'],
+    ['Share holds the focus: the focus stays on Share, there and back', 'share'],
+  ] as const)('a resize moves Open in browser to the end of the truth line and back. %s (F2)', async (_what, holder) => {
+    atWidth(1280);
+    let short = false;
+    layOut(() => !short);
+    vi.stubGlobal('ResizeObserver', DrivenObserver);
+    open('/docs/demo/specs/d/e/x.md', fakeLoaders({ tree: okTree(DEEP) }));
+    const share = await within(row()).findByRole('button', { name: DOCS_HEAD_TEXT.share });
+    await waitFor(() => expect(share).toBeEnabled());
+    await waitFor(() => expect(row().querySelectorAll('.docs-open-in-browser')).toHaveLength(1));
+    const held = (): Element | null => (holder === 'share' ? share : head().querySelector('.docs-open-in-browser'));
+    (held() as HTMLElement).focus();
+    expect(document.activeElement, 'wide: the control holds the focus').toBe(held());
+    const resize = (width: number, narrow: boolean): void => {
+      short = narrow;
+      act(() => report!([{ contentRect: { width } }]));
+    };
+    resize(600, true);
+    expect(head().querySelectorAll('.docs-truth .docs-open-in-browser'), 'short: on the truth line').toHaveLength(1);
+    expect(row().querySelector('.docs-open-in-browser'), 'short: none in the row').toBeNull();
+    expect(document.activeElement, 'short: the focus is where it belongs').toBe(held());
+    resize(900, false);
+    expect(row().querySelectorAll('.docs-open-in-browser'), 'wide again: in the row').toHaveLength(1);
+    expect(head().querySelector('.docs-truth .docs-open-in-browser'), 'wide again: none on the truth line').toBeNull();
+    expect(document.activeElement, 'wide again: the focus is where it belongs').toBe(held());
   });
 });
 
