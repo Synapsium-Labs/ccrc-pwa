@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { INSTRUMENT, REFINED } from '@ccrc/ui';
 import type { FleetSession, MailSummary, TaskItem } from '../../shared/api';
 import { fleetSession } from './fleetFixture';
@@ -50,6 +51,10 @@ const { DOOR_EVENT } = await import('../src/command/door');
 const apiModule = await import('../src/lib/api');
 const { OVERVIEW_ID } = await import('../src/inspector/overviewTarget');
 const { OVERVIEW_COLUMN_MIN } = await import('../src/inspector/overviewPlacement');
+const { CommandLayer } = await import('../src/command/CommandLayer');
+const { SessionScreen } = await import('../src/screens/SessionScreen');
+const { SkinSetProvider } = await import('../src/skins/frame');
+const { REFINED_SET } = await import('../src/skins/refined/parts');
 
 /** A viewport `width` px wide on a fine pointer: every `(min-width: Npx)` answers from it. */
 function stubWidth(width: number): void {
@@ -231,6 +236,28 @@ describe('the column (B3)', () => {
       expect(stored()).toBe(before);
     });
   }
+
+  // The App keys the whole screen by the session id; a screen re-pointed at another session without a remount (its effects
+  // allow it, `useWakeOnOpen`) still opens the card afresh, because the card is keyed by the id itself.
+  it('a screen re-pointed at another session, with no remount, opens a folded column again', () => {
+    stubWidth(1920);
+    paneWidth = 1400;
+    act(() => useFleetStore.setState({ conn: 'open', sessions: [row(ID, 'quiet-basin'), row(OTHER, 'still-cove')] }));
+    navigate(`/s/${ID}`);
+    const tree = (id: string): ReactElement => (
+      <>
+        <CommandLayer openNewSession={() => {}} />
+        <SkinSetProvider set={REFINED_SET}><SessionScreen id={id} /></SkinSetProvider>
+      </>
+    );
+    const r = render(tree(ID));
+    expect(cardOpen()).toBe(true);
+    press('i');
+    expect(cardOpen(), 'folded').toBe(false);
+    act(() => navigate(`/s/${OTHER}`));
+    r.rerender(tree(OTHER));
+    expect(cardOpen(), 'the same screen, another session: open again').toBe(true);
+  });
 
   it("the folded rail's door opens the column again", () => {
     open(1920, 1400);
