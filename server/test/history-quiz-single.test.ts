@@ -2410,6 +2410,70 @@ describe('run 4398: a pilot that fails on the skill alone under restricted, the 
     expect(readFileSync(join(w.out, QS.step0bFailedRel(FB, 0) as string)).equals(failed)).toBe(true);
   });
 
+  // ── fix round 2 (the coordinator's ruling on review 4411): the pair is read on every path, the flag or not, and no two pilots
+  // ever share a run name.
+  it('fix round 2, F2: a fallback round\'s run names carry their pilot; without one a name is as before; a pilot that is no round is refused', () => {
+    const v = '2.9.1 (Claude Code)';
+    const tok = QS.buildTokenOf(v) as string;
+    expect(QS.step0bRoundName(FB, v, 1, 'deny-rg', 0)).toBe(`quiz/step0b/fallback.${tok}.p0.r1/deny-rg`);
+    expect(QS.step0bRoundName(FB, v, 1, 'deny-rg'), 'CONTROL: no pilot').toBe(`quiz/step0b/fallback.${tok}.r1/deny-rg`);
+    for (const bad of [-1, 1.5, Number.NaN, null, '0']) expect(() => QS.step0bRoundName(FB, v, 1, 'x', bad), String(bad)).toThrow(TypeError);
+  });
+
+  /** A first pilot closed in its fallback round, then a re-pilot on a newer build that stopped inside its restricted round 1
+   *  after the box run: the pin names round 1 and the restricted result is still pilot 0's. */
+  async function closedByRepilot() {
+    const w = await fbWeek({ fb: fbDenyRgFails });
+    expect((await run(w.home, w.argv(), FAKE)).refusal, 'fixture: the first pilot failed in its fallback round').toMatchObject({ word: 'pilot-failed' });
+    writeFileSync(join(w.home, STUB_VERSION), '2.9.2 (Claude Code)\n');
+    const deps = limitsAfter(w.home, runs(w.home).length + 1);
+    expect((await run(w.home, w.argv(['--repilot']), deps)).refusal, 'fixture: stopped inside restricted round 1').toMatchObject({ word: 'limits-threshold' });
+    (deps.restore as () => void)();
+    expect(json(join(w.out, QS.RELEASE_PIN_FILE as string)).round, 'fixture: the pin names round 1').toBe(1);
+    expect(resultOf(w, 'restricted'), 'fixture: the restricted result is pilot 0\'s').toMatchObject({ round: 0, passed: false });
+    expect(existsSync(FB_JSON(w)), 'fixture: pilot 0\'s fallback result moved aside').toBe(false);
+    return w;
+  }
+  // The lane drops the flag on a moved build (the key changes), on a key it cannot measure and after a hard stop: the driver
+  // sees a flagless act either way, on the build that moved or on the one it had.
+  for (const [why, build] of [['on a build that moved', '2.9.3 (Claude Code)'], ['on the same build (a hard stop, or a key the lane could not measure)', null]] as Array<[string, string | null]>) {
+    it(`fix round 2, F1: a flagless act between a re-pilot's close and its first restricted result, ${why}, never runs the closed pilot's fallback round`, async () => {
+      const w = await closedByRepilot();
+      if (build !== null) writeFileSync(join(w.home, STUB_VERSION), `${build}\n`);
+      const m = runs(w.home).length;
+      const r = await run(w.home, w.argv(), FAKE);
+      expect(r.refusal).toMatchObject({ word: 'pilot-failed', detail: expect.stringMatching(/^quiz\/step0b\/restricted\.json records a failed step 0b/) });
+      expect(r.stderr, 'the fallback arm is never reached').not.toContain('one round under fallback');
+      expect(runs(w.home).length, 'nothing spawned').toBe(m);
+      expect(existsSync(FB_JSON(w))).toBe(false);
+      expect(json(join(w.out, QS.RELEASE_PIN_FILE as string)).round, 'the pin untouched').toBe(1);
+      if (build === null) {
+        // the next re-pilot finds its restricted round under way and finishes it, as before
+        expect((await run(w.home, w.argv(['--repilot']), FAKE)).refusal?.word).toBe('pilot-failed');
+        expect(resultOf(w, 'restricted')).toMatchObject({ round: 1 });
+      }
+    });
+  }
+
+  it('fix round 2, F2: a new pilot never takes a closed fallback re-probe\'s finished runs on the same build as its own', async () => {
+    const w = await fbWeek();
+    const deps = limitsAfter(w.home, RESTRICTED_RUNS + FB_PILOT_RUNS);   // pilot 0's fallback round passed, then a stop before any question
+    expect((await run(w.home, w.argv(), deps)).refusal, 'fixture: pilot 0 passed under fallback, then stopped').toMatchObject({ word: 'limits-threshold' });
+    (deps.restore as () => void)();
+    plantStep0b(w.home, FB, fbDenyRgFails(w.home));
+    writeFileSync(join(w.home, STUB_VERSION), '2.9.2 (Claude Code)\n');
+    expect((await run(w.home, w.argv(), FAKE)).refusal, 'fixture: pilot 0\'s fallback re-probe failed as round 1').toEqual({ word: 'pilot-failed', detail: 'step0b fallback: failed deny-rg; unmeasured -' });
+    plantStep0b(w.home, FB);   // the fallback round would pass if it ran
+    const m = runs(w.home).length;
+    expect((await run(w.home, w.argv(['--repilot']), FAKE)).refusal, 'the re-pilot on the same build').toBeNull();
+    expect(resultOf(w, 'restricted')).toMatchObject({ round: 1, passed: false, skill_fallback: { skill: 'listed' } });
+    expect(resultOf(w, FB), 'pilot 1\'s own fallback round').toMatchObject({ round: 1, passed: true });
+    const tok = QS.buildTokenOf('2.9.2 (Claude Code)') as string;
+    const spawned = (D.spendLinesOf(w.out) as R[]).map((l) => l.name as string);
+    expect(spawned.some((n) => n.startsWith(`quiz/step0b/fallback.${tok}.p1.r1/`)), 'its runs were spawned under its own names').toBe(true);
+    expect(runs(w.home).length - m).toBeGreaterThan(RESTRICTED_RUNS + 1);
+  });
+
   it('condition 4: no quiz-section act takes a settings mode; arms, judge and report each refuse --settings-mode', async () => {
     const w = await week();
     const sum = ['--arms-summary', join(w.out, 'x.json'), '--arms-summary-sha256', 'a'.repeat(64)];
