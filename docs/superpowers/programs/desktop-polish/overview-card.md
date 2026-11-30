@@ -87,6 +87,7 @@ Every run went through the supported runner with the local flag, in the fleet te
 | The pwa tree scanners (25 suites: the control, markup, literal, role, focus-ring, hover, tap-target, CSS and boundary censuses among them) | `0cccf2fdc5` | 24 green; `control-census` asked for two rows, added (below) and green |
 | The pwa type check (`tsc --noEmit`) | `0cccf2fdc5`; the source is unchanged since | clean |
 | The browser files that read the session header (`session-header`, `role-fact`, `goals-door-height`), on this box's Chromium | the branch (`0cccf2fdc5`) and `main` (`1d089beb23`), each in a scratch clone | 3 files, 172 cases green on both |
+| The server's ring guards (`server/test/rings`, which scan `pwa/src`) | after the `landingSlot` rename | 12 files, 135 cases green |
 | Contrast | no new colour pairing: no stylesheet changed | not run |
 | Single-definition, growth and the docs guards | the head with this note | see the wave-done mail |
 
@@ -117,4 +118,8 @@ fold.
   under ruling 5; the case asserts that.
 - `OverviewDoorsSection` uses `commandDoor`, not the Inspector's `useSessionDoor`, as the plan says: the card mounts
   inside `SessionScreen` (wave B), where the command target is always published.
+- `OverviewSections`' landing slot is the prop `landingSlot`, not the plan's `landing`. Measured on the pull request's
+  first fast run: `server/test/rings/pwa-one-owner.test.ts` counts every identifier named `landing` in `pwa/src` as a
+  reader of the row's landing fact, whose one reader is `landingOf`, and the slot reads none. Wave E fills the slot under
+  the new name. The first push's local evidence had not run `server/test/rings`; the fix round ran it whole.
 - No deviation was found that needs a number.
