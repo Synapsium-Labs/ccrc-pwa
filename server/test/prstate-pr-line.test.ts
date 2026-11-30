@@ -51,6 +51,13 @@ describe('readPrStatePrLine keeps every distinction (landing order wave 5c)', ()
     expect(ccd(42)).toMatchObject({ by: 'ccd', reason: 'unstated' });
     expect(ccd('')).toMatchObject({ by: 'ccd', reason: 'unstated' });
   });
+  it('title and headRefName on the line change no answer (characterization before the row reader)', () => {
+    const extra = { title: 'A title', headRefName: 'ws/a' };
+    expect(readPrStatePrLine(line({ state: 'open', ...FACTS, ...extra }), 41)).toEqual({ state: 'open', pr: 41, facts: FACTS, train: null });
+    expect(readPrStatePrLine(line({ state: 'absent', ...extra }), 41)).toEqual({ state: 'absent', pr: 41 });
+    expect(readPrStatePrLine(line({ state: 'unmeasured', reason: 'timeout', ...extra }), 41))
+      .toEqual({ state: 'unmeasured', pr: 41, by: 'ccd', reason: 'timeout', train: null });
+  });
   it('absent stays absent beside false train flags and any other field, and is never unmeasured', () => {
     expect(readPrStatePrLine(line({ state: 'absent' }), 41)).toEqual({ state: 'absent', pr: 41 });
     expect(readPrStatePrLine(line({ state: 'absent', landedInTrain: false, trainUnproven: false, trainUnread: false }), 41))
