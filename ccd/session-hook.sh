@@ -5691,7 +5691,7 @@ fi
 # is not (`$`, braces, glob characters, a backslash, `~`, `..`), so a temp-root word that expands onward is read as written;
 # a write through a glob under `~/.cc-sessions` that can match one of those names (`AKG`, `kitcomp`: no guessing of
 # names, a sound over-approximation by the component's final literal suffix S, the text after its last `*`, `?`, `]` or
-# `}`, quotes and backslashes removed, and taken as empty when it holds `$` or a backtick or the brackets or braces are
+# `}`, quotes and backslashes removed, lower-cased (nocaseglob), and empty when it holds `$` or a backtick or the brackets or braces are
 # unbalanced; the glob is refused when S is empty, holds a character outside `[A-Za-z0-9_.-]` (an extglob such as
 # `*.k@(it)` leaves `@`, `!` or `+` in S), is a suffix of `kit`, `.kit` or `.kitpin`, or ends `.kit` or `.kitpin`, so
 # `*.log` and `*.claude-canary` are left to the other arms, the build arm's `TGL` among them) and a write to a relative `kit/…`, `<x>.kit`, `<x>.kitpin` or any glob after a
@@ -6021,7 +6021,7 @@ def AKREL: "(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?:\\./)?(?:kit(?![A-Za-z0-9
 def kitcomp: gsub("[\\\\" + $q + "\"]"; "") as $c
   | (([$c | match("\\["; "g")] | length) == ([$c | match("\\]"; "g")] | length) and ([$c | match("\\{"; "g")] | length) == ([$c | match("\\}"; "g")] | length)) as $bal
   | (if $bal then ($c | sub("^.*[*?\\]}]"; "")) else "" end) as $s0
-  | (if ($s0 | test("[$`]")) then "" else $s0 end) as $s
+  | (if ($s0 | test("[$`]")) then "" else ($s0 | ascii_downcase) end) as $s
   | $s == "" or ($s | test("[^A-Za-z0-9_.-]")) or ("kit" | endswith($s)) or (".kit" | endswith($s)) or (".kitpin" | endswith($s)) or ($s | test("\\.kit(?:pin)?$"));
 def kgm($re): [match($re; "g") | select(.captures[0].string | kitcomp) | .offset];
 def kgw($re): kgm($re) as $m | ($m | length) > 0 and (.[0:($m | last)] | test(BWR));

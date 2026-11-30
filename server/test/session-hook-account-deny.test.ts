@@ -364,6 +364,9 @@ describe('the account arm denies on every session (D-6202)', () => {
       // an extglob leaves `@`, `!` or `+` in S, a character outside the plain class: refused too
       'echo x > ~/.cc-sessions/*.k@(it)', 'echo x > ~/.cc-sessions/s-1.+(kit)pin', 'rm ~/.cc-sessions/*.k!(x)t', 'cd ~/.cc-sessions && echo x > *.k@(it)',
       'rm -rf ~/.cc-sessions/+(k)+(it)', 'echo x > ~/.cc-sessions/@(k)it/a',
+      // a case variant, which `shopt -s nocaseglob` lets match the kit names: S is compared lower-cased
+      'shopt -s nocaseglob; echo x > ~/.cc-sessions/*.KIT', 'shopt -s nocaseglob; rm ~/.cc-sessions/s-*.KitPin', 'shopt -s nocaseglob; cp a ~/.cc-sessions/K?T/ccrc/b',
+      'shopt -s nocaseglob; cd ~/.cc-sessions && echo x > *.kIT',
       // a write after a cd into ~/.cc-sessions, to a relative name
       'cd ~/.cc-sessions && echo x > s-1.kitpin', 'cd ~/.cc-sessions; cp a kit/ccrc/b', 'cd $HOME/.cc-sessions && rm -rf kit', 'cd ~/.cc-sessions && echo x > *.kitp*',
       'cd ~/.cc-sessions\nrm s-1.kit', 'pushd ~/.cc-sessions && touch s-1.kitpin', 'cd /srv/home/.cc-sessions/ && ln -s a ./kit', 'cd ~/.cc-sessions && tee k?t/ccrc/b < a',

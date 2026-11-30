@@ -26701,22 +26701,22 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
   done
   # The lane env, from the CURRENT wrapper's config directory: an object of string values; an absent settings file is a lane with no env.
   cfg=$(_ccrc_cfg_dir "$wrapper" 2>/dev/null) || cfg=""; sf="$cfg/settings.json"
-  [[ -n "$cfg" ]] || { KIT_WHY=lane-env-unreadable; return 1; }
+  [[ -n "$cfg" ]] || { KIT_WHY="lane-env-unreadable"; return 1; }
   if [[ -e "$sf" || -L "$sf" ]]; then
     lf="$sf"
     jq -es 'length == 1 and (.[0] | type == "object" and ((has("env") | not) or (.env | type == "object" and all(.[]; type == "string"))))' "$sf" >/dev/null 2>&1 \
-      || { KIT_WHY=lane-env-unreadable; return 1; }
+      || { KIT_WHY="lane-env-unreadable"; return 1; }
   fi
   # A profile's flags may not choose the settings sources or plugin directories themselves (the `--settings` values are not flags).
   while [[ "$f" =~ $re ]]; do f="${f/"${BASH_REMATCH[0]}"/}"; done
   [[ ! " $f " =~ [[:space:]]--(setting-sources|plugin-dir)([[:space:]=]|$) ]] || { KIT_WHY=kit-flags-conflict; return 1; }
   # The instructions file (M7): `--setting-sources project,local` drops a lane config directory's own CLAUDE.md, and only reaches `$md` as an ancestor of the workdir.
-  if [[ -e "$cfg/CLAUDE.md" || -L "$cfg/CLAUDE.md" ]] && [[ ! "$cfg/CLAUDE.md" -ef "$md" ]]; then KIT_WHY=home-instructions-dropped; return 1; fi
+  if [[ -e "$cfg/CLAUDE.md" || -L "$cfg/CLAUDE.md" ]] && [[ ! "$cfg/CLAUDE.md" -ef "$md" ]]; then KIT_WHY="home-instructions-dropped"; return 1; fi
   if [[ -e "$md" ]]; then
     wd=$(_reg_get "$id" workdir); wd="${wd%/}"
     [[ "$wd" == "$HOME" || "$wd" == "$HOME"/* ]] \
       || { rw=$(cd -P -- "$wd" 2>/dev/null && pwd -P) && rh=$(cd -P -- "$HOME" 2>/dev/null && pwd -P) && [[ "$rw" == "$rh" || "$rw" == "$rh"/* ]]; } \
-      || { KIT_WHY=home-instructions-dropped:workdir-outside-home; return 1; }
+      || { KIT_WHY="home-instructions-dropped:workdir-outside-home"; return 1; }
   fi
   [[ -z "${6-}" ]] || return 0   # `check`: every rule that needs no flags has passed; the merge and the file are the spawn's
   # THE ONE `--settings` IS A FILE ccd owns, never inline: the lane env rides it by value, and an inline value would sit on the

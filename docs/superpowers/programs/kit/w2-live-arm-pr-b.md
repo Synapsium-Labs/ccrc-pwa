@@ -136,13 +136,14 @@ flags the rig adds itself, and the box's default `--effort`, which is not the ki
 - A torn pin with no route file refuses `kit-pin-unreadable`, a shadow pin's included, because nothing else witnesses
   its mode.
 - The hook's kit arm is an accident guard, not a wall. It refuses literal paths, a write through any glob under
-  `~/.cc-sessions` that can match a kit name (no guessing of names: it reads the glob component's final literal suffix, and
-  `*.log` or `*.claude-canary` are left to the other arms), temp-root words that
+  `~/.cc-sessions` that can match a kit name (no guessing of names: it reads the glob component's final literal suffix,
+  lower-cased so `nocaseglob` cannot hide one, and `*.log` or `*.claude-canary` are left to the other arms), temp-root words that
   expand onward, relative writes after a `cd` or `pushd` into `~/.cc-sessions` or into `~/.cc-sessions/kit` or below it,
   a write to a word under `~/.cc-sessions/` that holds a `$` or a backtick (its expansion cannot be read), and creating a
-  symbolic link whose target or path names `.cc-sessions`. These pass it:
+  symbolic link whose target or path names `.cc-sessions`. These pass it, the build guard's open list kept as one
+  residual set (the coordinator's ruling):
   - a path reached through a symbolic link that already exists, under a temp root or elsewhere, and points into the real
-    `.cc-sessions`;
+    `.cc-sessions`, and a link to `<home>` made first, then written through;
   - a `cd` in two steps (`cd ~/.cc-sessions; cd kit; …`);
   - a glob or fragment that a later line of the same script builds;
   - `bash -c` with an assembled string, another interpreter, and a script file.
