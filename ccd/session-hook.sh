@@ -6114,7 +6114,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]
     apf_cs=
     # A `$` or a backtick after `.cc-sessions` (a name something builds) and an `ln` reach it too: the dynamic-name and the
     # symbolic-link rows.
-    [[ "$apf" == *.cc-sessions* && ( "$apf" == *.cc-sessions*[*?[{\(]* || "$apf" == *.cc-sessions*'$'* || "$apf" == *.cc-sessions*'`'* \
+    [[ "$apf" == *.cc-sessions* && ( "$apf" == *.cc-sessions*[*?[\{\(]* || "$apf" == *.cc-sessions*'$'* || "$apf" == *.cc-sessions*'`'* \
        || "$apf" == *cd* || "$apf" == *pushd* || "$apf" == *ln[[:space:]]* ) ]] && apf_cs=1
     [[ -n "$apf_cs" || "$apf" == *account* || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
        || "$apf" == *runtime.env* || "$apf" == *.auth* || "$apf" == *.ccrc*linear* || "$apf" == *operator-secrets* \
