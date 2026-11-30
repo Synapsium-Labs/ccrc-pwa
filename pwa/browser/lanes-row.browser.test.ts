@@ -587,10 +587,18 @@ describe("the meter's inset ring reaches the Helpers section on the session scre
           ws.send(JSON.stringify({ type: 'workflows', workflows: WORKFLOWS }));
         });
         await page.goto(`${server!.origin}/s/${RING_SESSION.id}`);
+        // At a desk the overview card holds the Helpers section (session overview card wave B): a 1280 window's pane floats
+        // the card, closed on arrival, so the case opens it from the header's Overview button.
+        await page.waitForSelector('.session-pane[data-overview]', { timeout: 20_000 });
+        if (await page.locator('.session-pane[data-overview="float"]').count() > 0) {
+          await page.locator('.chat-head [data-command="toggle-overview"]').click();
+        }
         const section = await page.waitForSelector('.helpers-strip', { timeout: 20_000 }).then(() => true, () => false);
         expect(section, "the session socket's workflows frame did not reach the Helpers section").toBe(true);
-        // Collapsed under the transcript: it opens from its head, which must be there.
-        await page.locator('.chat-strips .helpers-strip button[aria-expanded="false"]').first().click();
+        // Collapsed under the transcript (a phone): it opens from its head, which must be there. The card's section is open.
+        const head = page.locator('.chat-strips .helpers-strip button[aria-expanded="false"]').first();
+        if (view.width < 900) expect(await head.count(), 'the strip\'s head, under the transcript').toBeGreaterThan(0);
+        if (await head.count() > 0) await head.click();
         const reached = await page.waitForSelector(HELPER_METER, { timeout: 20_000 }).then(() => true, () => false);
         expect(reached, 'the Helpers section drew no meter for a running workflow row').toBe(true);
         await page.waitForTimeout(300);
