@@ -80,6 +80,9 @@ _idle_for_keystroke -> _tmux_t
 _inflight_write -> _compact_lock_acquire
 _inflight_write -> _compact_lock_release
 _keep_awake_ours -> _fresh_pick_field_to
+_kit_spawn_compose -> _reg_get_to
+_kit_spawn_compose -> _reg_set
+_kit_spawn_compose -> _route_valid
 _lane_class_efforts_to -> _is_anthropic_backend
 _lane_class_efforts_to -> _is_codex_backend
 _limit_dated -> _transcript_path
@@ -215,6 +218,7 @@ _spawn_start -> _delegation_spool_prune_absent
 _spawn_start -> _held_model_env_to
 _spawn_start -> _is_anthropic_backend
 _spawn_start -> _is_codex_backend
+_spawn_start -> _kit_spawn_compose
 _spawn_start -> _lc_done
 _spawn_start -> _operator_choice_keep
 _spawn_start -> _orphaned_effort_to

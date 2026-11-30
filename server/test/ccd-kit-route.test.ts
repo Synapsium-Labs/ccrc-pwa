@@ -79,6 +79,25 @@ describe('ccd route refuses kit in every form', () => {
   });
 });
 
+describe('kit is mint-only: start and enable never write it, and a session never mints one (security review of the build)', () => {
+  it.each([['start <id>', `cmd_start --route 'kit=${VALID2}' ${ID}`], ['start <wrapper> <project>', `cmd_start --route 'kit=${VALID2}' claude demo`]])(
+    '%s --route kit=: kit-mint-only before any side effect, .kit unchanged', (_l, cmd) => {
+      h.sh(`_reg_set ${ID} wrapper claude; _reg_set ${ID} uuid deadbeef-0000-4000-8000-000000000000; _reg_set ${ID} kit '${VALID}'`);
+      const r = shStatus(cmd);
+      expect(r.status).toBe(1);
+      expect(r.out).toMatch(/kit-mint-only/);
+      expect(h.reg(ID, 'kit')).toBe(VALID);
+      expect(h.calls().filter((c) => c.startsWith('tmux new-session'))).toHaveLength(0);
+    });
+
+  it('ws-add --route kit= from a Claude Code session\'s shell (CLAUDECODE set) dies kit-mint-only, nothing made', () => {
+    const r = shStatus(`CLAUDECODE=1 ${WS_ADD_REAL_SPAWN} CCD_WS_SLUG=quiet-mesa cmd_ws_add --no-rc --route 'kit=${VALID}' demo`);
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/kit-mint-only/);
+    untouched();
+  });
+});
+
 describe('ccd caps', () => {
   it('advertises kit-route-v1', () => {
     expect(h.sh('cmd_caps').split('\n')).toContain('kit-route-v1');

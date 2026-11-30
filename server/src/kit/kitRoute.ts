@@ -7,6 +7,7 @@
 // layer, the project layer, the built-in `ccrc`, and the policy after the union; a refused kit is the dispatch's to log.
 import { FLEET_ROLES, isFleetRole, type FleetRole } from '../../../shared/fleetRoles.js';
 import type { LaneArmRowView } from '../../../shared/lane-arm.js';
+import type { ReadFailure } from '../../../shared/agent-protocol.js';
 import {
   KIT_CCRC_PACKAGE, KIT_LAUNCH_WORDS, KIT_ROUTE_MAX_BYTES, KIT_ROUTE_MODES, KIT_ROUTE_NAME_RE, KIT_ROUTE_VERSION_RE,
   type KitEntry, type KitLayer, type KitPin, type KitPinCheck, type KitPinView, type KitRefusal, type KitRouteMode, type KitRouteValue,
@@ -118,7 +119,7 @@ export function kitPinViewOf(pin: KitPin | 'unreadable' | undefined, route: stri
 /** A pin beside the route it was minted from: `digest-differs` when its entries no longer hash to its digest (it was edited),
  *  `route-differs` when the route's value is not the pin's (one of them changed after the mint), `route-unmeasured` when the
  *  route's `kit` could not be read or is gone, else `holds`. The digest is checked first: an edited pin is the stronger news. */
-export function kitPinCheckOf(pin: KitPin, route: KitRouteValue | 'absent' | 'unreadable'): KitPinCheck {
+export function kitPinCheckOf(pin: KitPin, route: KitRouteValue | ReadFailure): KitPinCheck {
   if (kitDigestOf(pin.entries) !== pin.digest) return 'digest-differs';
   if (route === 'absent' || route === 'unreadable') return 'route-unmeasured';
   const same = route.mode === pin.mode && route.role === pin.role && route.digest === pin.digest

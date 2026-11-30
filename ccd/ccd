@@ -7826,7 +7826,7 @@ cmd_ws_add() {   # [--no-rc] [--child <runId>] [--base <commit>] [--surface <wor
   # floor, the placement read, the lock, the worktree and the row. A bad
   # `--route` value is an argv a coordinator composed; this verb refuses it with
   # the box exactly as it found it (spec §5.3).
-  (( ${#lc_route[@]} )) && ROUTE_ARGV_LANE=${lc_wrapper:-} _route_argv_check "${lc_route[@]}"   # the lane --wrapper chose, apart from the user's pairs (A3.3)
+  (( ${#lc_route[@]} )) && ROUTE_ARGV_MINT=ws-add ROUTE_ARGV_LANE=${lc_wrapper:-} _route_argv_check "${lc_route[@]}"   # the lane --wrapper chose, apart from the user's pairs (A3.3); the mint, the one caller that may name `kit`
   (( lc_gc )) && ! _child_runid_valid "$lc_child" && die "--child needs a run id (a positive integer), got: $lc_child"
   # `--base` IS A CHILD'S ONLY, and 40 or 64 lowercase hex: the SHAPE of a full id of either object format. Which length
   # this repository's ids have, and that the value names a commit object itself, are asked of git below. The class is
@@ -22550,6 +22550,11 @@ _route_argv_check() {   # k=v... -> 0 all valid | dies naming the field and the 
     # was handed. Only `ccd route --session` writes one, and it is `cmd_route`'s to accept, so this refusal is argv-only.
     # `mailhold` is refused here too (mid-turn mail spec §3.3): the projection lane is its one writer, never a mint.
     [[ "$f" == poolset || "$f" == acctorder || "$f" == mailhold || "$f" == advisor ]] && die "'$f' is written only by ccd route --session; nothing was touched"
+    # `kit` (Kit W2, D-9193) is MINT-ONLY: only `ws-add` (`ROUTE_ARGV_MINT=ws-add`, set by its one call above) names it, so a
+    # `start` or `enable` on a standing row cannot rewrite a kit after its mint; and never from a Claude Code session's shell
+    # (CLAUDECODE set), the pool set's accident guard: the server composes the mint through the agent.
+    [[ "$f" == kit && "${ROUTE_ARGV_MINT-}" != ws-add ]] && die "kit-mint-only: the kit is written once, at ws-add's mint; nothing was touched"
+    [[ "$f" == kit && -n "${CLAUDECODE:-}" ]] && die "kit-mint-only: a Claude Code session may not mint a kit; nothing was touched"
     # ONE VALUE PER FIELD, and this refusal has NO counterpart in `cmd_route`
     # (controller ruling S4-R4) — it is the one place the two validators are
     # allowed to differ in ARMS rather than wording, because only this side
