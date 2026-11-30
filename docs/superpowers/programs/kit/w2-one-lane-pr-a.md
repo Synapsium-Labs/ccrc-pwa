@@ -102,3 +102,101 @@ How to read the columns:
    - whether a home's own `ccrc-reviewer` copy shadows it (Route B switches the home's skills off, so it should not).
 
    The live arm owes that measurement before a reviewer launches on its kit.
+
+## 2. What landed (Tasks 2 to 9)
+
+Nothing changes any launch. Every kit path below records, and none composes a flag onto a claude command line; the tests
+hold the composed argv byte-equal with and without a kit.
+
+- **The `ccrc` package (Task 2, K7, K12).**
+  - Its one definition is `ccd/lib/kit-ccrc.json`. It names every skill ccrc installs into a home, `graphify` included, as
+    a staged tree under `~/.cc-sessions`. Its `settings` are ccrc's hook set and status line, held equal by a test to the
+    launch profile's own projection (`launchRowOf`, `surfaceHooks`).
+  - The install spine's new step `_inst_kit_ccrc` copies those trees into a plugin directory,
+    `~/.cc-sessions/kit/ccrc/<version>/`, and names it in `kit/ccrc/current`. The version is a 12-hex content hash, so a
+    version directory is never rewritten. The graphify installer also stages its assembled tree at
+    `~/.cc-sessions/graphify-skill`. Uninstall removes `graphify-skill` and `kit`. No home is written (tested by hashing
+    the fixture homes).
+  - The census reads ccrc's own skills from the installed package (`_kit_ccrc_package`). This replaces wave 3's staged-tree
+    rule and closes its known limits: `graphify` counts as ccrc's own, and `ccrc-overlord` no longer does. The census line
+    gains `ccrcPackage` (`read` with version and skills, `absent`, or `unreadable`).
+- **The route value and the pin (Task 3).**
+  - The grammar is `v1:<mode>:<role>:<digest>:<name>=<version>,…`. Every value holds `ccrc=builtin`, and the whole is at
+    most 1024 bytes.
+  - It has one encoder and one reader, and the pin line has one reader, all in `server/src/kit/kitRoute.ts`.
+  - The deciders: `kitRouteFor` (reviewers only, the mode from the `kit-launch` row), `kitPinCheckOf` and
+    `kitPinViewOf`.
+- **The mint-only route field `kit` (Task 4, D-9193).**
+  - It is last in `ROUTE_WRITABLE_FIELDS`, so every door refuses it as lane-only.
+  - The review dispatch (`kitRouteForDispatch`, through the dispatch's new `kitRoute` port) mints it, behind the cap word
+    `kit-route-v1` and `route-argv-v1`. Every omission is journalled as a run event (`kit-omitted:<why>`) and never stops a
+    dispatch.
+  - ccd refuses `kit` from `ccd route` in every form. It accepts it only at `ws-add`'s mint, and never from a session's
+    shell (the security review's fix, below).
+- **The Shadow lanes row `kit-launch` (Task 5).** It is seeded `shadow` by migration 144, the number the coordinator gave.
+  Its gate refuses Live until PR B, and its shadow record is the fleet box's swap log.
+- **The first-launch pin (Task 6, K8, K13).**
+  - `_kit_spawn_compose` runs in `_spawn_start`. At a session's first launch (no `.started`, no pin, a `.kit`) it writes
+    `$REG/<id>.kitpin` and journals `kit-shadow` (what the launch would carry: `--setting-sources project,local`, one
+    `--plugin-dir` per package, the env key count, the status line, the hook count) or `kit-shadow-refused <record>`.
+  - Every later spawn reads the pin alone, with no server, store or agent. It journals `kit-pin-mismatch` when the pin no
+    longer hashes to its digest or no longer equals the route.
+  - A session started before it carried a pin is never pinned later.
+  - The lane env is counted, never printed (tested with a canary key).
+- **The server's re-measure (Task 7).**
+  - The registry reads the pin (`kitPinOf`; a torn or edited line reads `unreadable`, never no pin).
+  - The fleet listing carries the checked view (`FleetSession.kitPin`, additive, revived by `reviveKitPinView`).
+  - Each drift row carries `pin`.
+- **The console (Task 8).**
+  - The Kit place draws one line per pinned session through `kitWords.ts#pinLineOf`. It is quiet for a pin that holds and
+    launched clean; it warns for a check that does not hold, a launch word or an unreadable pin.
+  - The Shadow lanes card names the kit row's shadow record.
+  - Browser screenshots: `kit-screen-390.png` and `kit-screen-1440.png`, from the run named in the wave-done.
+
+## 3. Departures from the plan
+
+- **D-9193** (the plan's Deviations found): the kit rides the route and the pin, not `launch-profiles.json`, as the
+  coordinator ruled on open choice 1.
+- **The route grammar's separators are `:`, not `.`, because a version holds `.`.** The encoder and the readers live in
+  `kitRoute.ts`, since `shared/kit.ts` stays type-only. That file's import pin now lists two type-only imports
+  (`ReadFailure`, `FleetRole`).
+- **The doctor's and `_inst_skills`' lists are held equal to the definition by a test** (`kit-ccrc-package.test.ts`),
+  instead of reading it. This keeps the edits to the install spine and the doctor small; the definition stays the one
+  owner, and the copies are checked.
+- **`deploy/deploy.sh` does not stage the package.** On a box placed only by that fallback, the census reads the package
+  `absent` and a pin records `ccrc-package-absent`.
+- **The install spine's package step is not fatal** when the content cannot be hashed (no sha256 tool): it says so and
+  stages nothing. The install suite runs a box without the tool and expects the install to finish.
+- **`shared/lane-arm.ts` gains `KIT_LAUNCH_SHADOW_LOG`** beside the approved row, for the card's shadow-record line. It is
+  one line outside the peer packet the rebrand run approved, and not one of its lines.
+- **The security review's fix.** `ccd start` and `enable` accept `--route` on a standing row, so `kit` was not yet
+  mint-only. `_route_argv_check` now names `kit` only under `ws-add`'s mint, and never with `CLAUDECODE` set, with tests.
+- **Task 9's write refusal for `~/.cc-sessions/kit/` and the pin files was measured missing, and is deferred to PR B**
+  (the coordinator's yes, mail 44341). The reasons:
+  - in shadow a pin changes no launch;
+  - a hand-edited pin is already reported twice, by ccd and by the server, both tested;
+  - a deny-file change now leaves every running child's deny rules not in force until it respawns, for a guard that
+    protects nothing yet.
+
+## 4. Known limits
+
+- Package bytes beyond `ccrc`: a kit naming any other package records `package-absent` until byte delivery exists (K14).
+- Old `ccrc` package versions are never removed; a later collector owes it.
+- Route B's `local` source keeps a project's `.claude/settings.local.json`. It was measured switching every home item off
+  (section 1), but a project's local file can still add what it adds today.
+- The pin is attribution, not a wall: any process of the box's one user can edit `$REG/<id>.kitpin`. The server's
+  re-measure shows it (`digest-differs`, `route-differs`).
+- `kit-pin-mismatch` is journalled at every later spawn of a mismatched session, not once.
+
+## 5. What PR B owes
+
+- The live arm in ccd: apply the recorded composition (`--setting-sources project,local`, `--plugin-dir` per package, the
+  `ccrc` package's `ccrc-launch-settings.json` and the lane env by value merged into the one `--settings`). Refuse a first
+  launch on any launch word; reuse the pin on every relaunch. No `--strict-mcp-config`.
+- The dispatch mints `live` only while the row is live; lift the row's gate.
+- The measurement M4 left open: a brief's skill name against `ccrc:ccrc-reviewer`.
+- An end-to-end rig scenario that runs ccd's own composed argv.
+- **A gate for the live arm, not optional** (the coordinator's ruling, mail 44341): the refusal of writes under
+  `~/.cc-sessions/kit/` and to `$REG/<id>.kit` and `$REG/<id>.kitpin`. That means the deny rule, the installer's copy,
+  the hook's arm and a test that goes red when the rule is deleted, all landing with the live arm in one deny-file change.
+- The reviewer role layer must be trimmed to nothing, or byte delivery built (K14), before Live is useful.
