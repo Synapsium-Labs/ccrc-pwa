@@ -461,6 +461,14 @@ Measured from the live claims on 2026-11-30. The coordinator asks before a wave 
 | `pwa/src/styles/shell.css` | Not edited | The rebrand |
 | `pwa/browser/docs-compact-head.browser.test.ts` | Run unchanged in waves 2 and 3 | The focus-carry fix |
 
+## 12. Promise delta
+
+This design changes no Promise. It designs a way of opening the native Docs reader from a session; the build pull requests that ship it carry any Promise change.
+
+```promise-delta
+none - design of a reading surface of the native Docs reader programme; it ships no behaviour, and the three build pull requests carry any Promise change
+```
+
 ## Where things stand
 
 ### Agreed
