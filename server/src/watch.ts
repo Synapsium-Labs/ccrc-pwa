@@ -2940,6 +2940,8 @@ export class FleetWatcher {
       void this.sweepPr(registryRead).catch(() => { /* one bad sweep must not kill the poll */ });
       // NEVER awaited, sweepPr's reasoning: it shells out to `gh` through ccd, once per entry.
       void this.sweepLanded().catch(() => { /* one bad sweep must not kill the poll */ });
+      // NEVER awaited, the same reasoning: the fleet-ticket lane reads GitHub through ccd (D-9206).
+      void this.sweepFleetTickets().catch(() => { /* one bad sweep must not kill the poll */ });
       const refreshCaps = this.deps.refreshCaps;
       if (refreshCaps) {
         // NEVER awaited: same reasoning as sweepPr immediately above — caps()
@@ -9205,6 +9207,18 @@ export class FleetWatcher {
       notice: noticeSink(this.deps), now: () => this.deps.time.clock.wall(), memory: this.landedMemory,
       warn: (l) => { console.warn(l); },
     }));
+  }
+
+  /** D-9206: the fleet-ticket lane's pass under the `fleetTickets` row; `sweepLanded`'s guard (no agent, nothing to read). */
+  private async sweepFleetTickets(): Promise<void> {
+    if (this.deps.cfg.fleetMode === 'remote' && !this.deps.fleetState?.connected) return;
+    await this.runLane('fleetTickets', () => this.deps.fleetTickets?.tick());
+  }
+
+  /** D-9206: the workspace sessions' pull requests as the sweep last read them, for the fleet-ticket lane. */
+  prSessionsForTickets(): { id: string; project: string; branch: string | null; pr: PrState | null }[] {
+    return (this.lastFleet ?? []).filter((r) => r.workspace !== null)
+      .map((r) => ({ id: r.id, project: r.project, branch: r.branch, pr: this.prStates.get(r.id) ?? null }));
   }
 
   /** The visibility lane's tick over EVERY listed project (the root walk and the registry's), not only those with a workspace

@@ -1,0 +1,170 @@
+/**
+ * L4 delivery lane (context Coordination, D-9206, D-9208): files and settles a Linear ticket for a pull request that no run
+ * owns. Once a pass it gathers the facts through its ports (the workspace sessions' pull requests, the landing line, the
+ * linking and hierarchy state, the plan store's rows), asks the one decider, `fleetTicketPolicy.ts#fleetTicketSteps` (L1),
+ * and acts each step through the plan store's writers. It decides nothing itself.
+ * It reads GitHub only through `ccd pr-state --pr`, behind `ccdCan(…, 'prStatePr')`, at most `FLEET_READS_PER_PASS` rows a
+ * pass (the titles of new run-less entries first, then re-reads); a call that did not run is `unmeasured` and retried.
+ */
+import type { FleetState } from '../fleetstate.js';
+import { CCD_ARGV, ccdCan } from '../ccdargv.js';
+import { readPrStatePrRow, type PrStatePrRow } from '../prstate.js';
+import type { PrState } from '../../../shared/api.js';
+import type { HierarchyState } from '../../../shared/plan.js';
+import { LANDING_ENTRY_TERMINAL } from '../../../shared/landingLine.js';
+import type { RunCcd } from './ports.js';
+import type { CoordStore } from './store.js';
+import type { PlanStorePort } from './planStore.js';
+import {
+  autoTicketFor, fleetTicketSteps,
+  type FleetHome, type FleetLanding, type FleetPrPhase, type FleetProject, type FleetSight, type FleetTicketFacts,
+} from './fleetTicketPolicy.js';
+
+/** How many per-pull-request rows one pass reads from GitHub. */
+export const FLEET_READS_PER_PASS = 5;
+
+export interface FleetTicketLaneDeps {
+  plan: PlanStorePort;
+  coord: Pick<CoordStore, 'readLanding' | 'linkingOf' | 'programmeOf'>;
+  sessions: () => { id: string; project: string; branch: string | null; pr: PrState | null }[];
+  runCcd: RunCcd;
+  fleetState?: FleetState;
+  projectState: (p: { teamKey: string | null; workspaceId: string | null }) => Promise<HierarchyState>;
+  privateTrackerKeys: readonly string[];
+  now: () => number;
+  warn: (line: string) => void;
+}
+
+/** What one read of a pull request's row came to: an answer, or nothing (the cap is absent, the call did not run or failed). */
+type Read = PrStatePrRow | { kind: 'none' };
+
+/** The lane's memory of what its title reads answered, so a project that waits (unmanaged) does not spend the budget each pass. */
+const titles = new WeakMap<object, Map<string, { title: string | null; branch: string | null }>>();
+const said = new WeakMap<object, { unreadable: boolean }>();
+
+const keyOf = (project: string, pr: number): string => `${project}\u0000${pr}`;
+const phaseOf = (p: PrState['phase']): FleetSight['phase'] => (p === 'open' || p === 'draft' ? 'open' : p === 'merged' || p === 'closed' ? p : 'unmeasured');
+
+function warnItem(d: FleetTicketLaneDeps, what: string, err: unknown): void {
+  d.warn(`ccrc-server: fleet tickets: ${what} failed (${err instanceof Error ? err.message.slice(0, 120) : 'unknown'})`);
+}
+
+export async function fleetTicketPass(d: FleetTicketLaneDeps, memory: object = d): Promise<void> {
+  const flag = said.get(memory) ?? { unreadable: false };
+  said.set(memory, flag);
+  const setting = d.plan.autoTicketSetting();
+  if ('unreadable' in setting) {
+    if (!flag.unreadable) { flag.unreadable = true; d.warn('ccrc-server: fleet tickets: the automatic-ticket setting is unreadable; nothing is filed'); }
+    return;
+  }
+  flag.unreadable = false;
+  const cache = titles.get(memory) ?? new Map();
+  titles.set(memory, cache);
+  const now = d.now();
+  let budget = FLEET_READS_PER_PASS;
+  const canRead = ccdCan(d.fleetState, 'prStatePr');
+  const readPr = async (project: string, pr: number): Promise<Read> => {
+    if (!canRead || budget <= 0) return { kind: 'none' };
+    budget--;
+    try {
+      const res = await d.runCcd(CCD_ARGV.prStatePr(project, pr));
+      if (res.ran === false) { budget = 0; return { kind: 'none' }; } // the link is down: no further read this pass
+      if (!res.ok) return { kind: 'none' };
+      return readPrStatePrRow(res.stdout, pr);
+    } catch (err) { warnItem(d, `reading ${project} #${pr}`, err); return { kind: 'none' }; }
+  };
+
+  const rows = d.plan.fleetPrRows();
+  const openRunSessions = d.plan.sessionsWithOpenRun();
+  // Projects: every project row with a team key, with its decided switch and its team's migration state.
+  const projects: FleetProject[] = [];
+  for (const row of d.plan.hierarchyProjectsOf()) {
+    if (row.teamKey === null) continue;
+    try {
+      const linking = d.coord.linkingOf(row.project);
+      const state = await d.projectState({ teamKey: row.teamKey, workspaceId: row.workspaceId ?? null });
+      projects.push({
+        project: row.project, teamKey: row.teamKey, mode: linking.mode,
+        slug: linking.measured.state === 'measured' ? linking.measured.slug : null,
+        on: autoTicketFor(row, setting.value), managed: state === 'migrated' ? 'yes' : state === 'unmeasured' ? 'unmeasured' : 'no',
+      });
+    } catch (err) { warnItem(d, `the state of ${row.project}`, err); }
+  }
+
+  const sights: FleetSight[] = [];
+  for (const s of d.sessions()) {
+    if (s.pr === null || s.pr.number === null || openRunSessions.has(s.id)) continue;
+    sights.push({
+      project: s.project, pr: s.pr.number, source: 'session', author: s.id, sessionId: s.id, title: s.pr.title, branch: s.branch,
+      phase: phaseOf(s.pr.phase), firstSeenAt: now,
+    });
+  }
+
+  const landing: FleetLanding[] = [];
+  const landingUnread: string[] = [];
+  const have = new Set(rows.map((r) => keyOf(r.project, r.pr)));
+  const wanted = new Set(rows.map((r) => r.project));
+  const newEntries: { project: string; entry: { pr: number; setBy: string; pinnedAt: number } }[] = [];
+  for (const p of projects) {
+    if (!p.on && !wanted.has(p.project)) continue;
+    try {
+      const read = d.coord.readLanding(p.project);
+      if (!read.ok) { landingUnread.push(p.project); continue; }
+      for (const e of read.facts.entries) {
+        landing.push({ project: e.project, pr: e.pr, runId: e.runId, state: e.state });
+        if (e.runId === null && !LANDING_ENTRY_TERMINAL[e.state] && !have.has(keyOf(e.project, e.pr))) {
+          newEntries.push({ project: e.project, entry: { pr: e.pr, setBy: e.setBy, pinnedAt: e.pinnedAt } });
+        }
+      }
+    } catch (err) { landingUnread.push(p.project); warnItem(d, `the landing line of ${p.project}`, err); }
+  }
+  for (const n of newEntries) {
+    const k = keyOf(n.project, n.entry.pr);
+    let got = cache.get(k) ?? null;
+    if (got === null) {
+      const read = projects.find((p) => p.project === n.project)?.on === true ? await readPr(n.project, n.entry.pr) : { kind: 'none' as const };
+      if (read.kind === 'row') { got = { title: read.title, branch: read.branch }; cache.set(k, got); }
+    }
+    sights.push({
+      project: n.project, pr: n.entry.pr, source: 'landing', author: n.entry.setBy, sessionId: null, title: got?.title ?? null,
+      branch: got?.branch ?? null, phase: 'open', firstSeenAt: n.entry.pinnedAt,
+    });
+  }
+
+  const homes: Record<string, FleetHome | null> = {};
+  for (const author of new Set(sights.map((s) => s.author))) {
+    try {
+      const prog = d.coord.programmeOf(author, null);
+      if (prog === null) { homes[author] = null; continue; }
+      const epics = d.plan.planOf(prog.slug).epics.map((e) => ({ id: e.id, state: e.state }));
+      const newest = d.plan.newestRunEpicOf(prog.slug);
+      homes[author] = {
+        program: prog.slug, ended: d.plan.programmeEnded(prog.slug),
+        newestRunEpic: newest === null ? null : epics.find((e) => e.id === newest) ?? null, liveEpics: epics,
+      };
+    } catch (err) { homes[author] = null; warnItem(d, `the home of ${author}`, err); }
+  }
+
+  const facts: FleetTicketFacts = {
+    now, since: setting.since, sights, landing, landingUnread, projects, homes, rows, privateTrackerKeys: [...d.privateTrackerKeys],
+  };
+  for (const step of fleetTicketSteps(facts)) {
+    try {
+      if (step.kind === 'file') { d.plan.fileFleetTicket(step, now); continue; } // a refusal is decided again next pass
+      if (step.kind === 'observe') { d.plan.observeFleetPr(step.rowId, step.phase, null, now); continue; }
+      if (step.kind === 'settle') { d.plan.settleFleetTicket(step.rowId, step.to, now); continue; }
+      const read = await readPr(step.project, step.pr);
+      if (read.kind === 'row') d.plan.observeFleetPr(step.rowId, read.phase, now, now);
+      else if (read.kind === 'absent') {
+        const last: FleetPrPhase = rows.find((r) => r.id === step.rowId)?.lastPhase ?? 'open';
+        d.plan.observeFleetPr(step.rowId, last, now, now);
+      }
+    } catch (err) { warnItem(d, `a ${step.kind} step`, err); }
+  }
+}
+
+/** The lane the watcher's `fleetTickets` row ticks; its memory lives as long as the lane. */
+export function fleetTicketLaneFor(deps: FleetTicketLaneDeps): { tick(): Promise<void> } {
+  const memory = {};
+  return { tick: () => fleetTicketPass(deps, memory) };
+}

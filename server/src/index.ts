@@ -88,6 +88,8 @@ import { planSyncFor } from './linear/planSync.js';
 import { driftPassFor } from './linear/driftPass.js';
 import { linearMigrationFor } from './linear/migration.js';
 import { readLinearStore } from './linear/store.js';
+import { measuredTeamRoutes } from './linear/route.js';
+import { fleetTicketLaneFor } from './coord/fleetTicketLane.js';
 import { accountOpsFor } from './accounts/ops.js';
 import { TestboxAudit } from './testboxAudit.js';
 import { testboxCaptureTransport } from './testboxCapture.js';
@@ -536,6 +538,16 @@ deps.linearMigration = linearMigrationFor({
   coord, plan: deps.plan, planSync: deps.planSync, ccrcDir: cfg.ccrcDir, rate: linearRate, journal: linearJournal, policy: allowAll,
   readLinearStore: () => readLinearStore(cfg.ccrcDir), directory: linearRefresher.directory,
   presenceOf: (id) => coordinatorPresenceIn(watcher.currentFleet(), watcher.currentRegistryIds(), id), privateTrackerKeys: cfg.privateTrackerKeys,
+});
+// The fleet-ticket lane (D-9206): files and settles a ticket for a pull request with no run; ticked by the watcher's `fleetTickets` lane.
+const linearMigration = deps.linearMigration;
+deps.fleetTickets = linearMigration == null ? null : fleetTicketLaneFor({
+  plan: deps.plan, coord, sessions: () => watcher.prSessionsForTickets(), runCcd: deps.runCcd, ...(deps.fleetState ? { fleetState: deps.fleetState } : {}),
+  projectState: async (p) => {
+    const store = await readLinearStore(cfg.ccrcDir).catch(() => null);
+    return (await linearMigration.stateOfProject(p, store === null ? null : measuredTeamRoutes(store))).state;
+  },
+  privateTrackerKeys: cfg.privateTrackerKeys, now: () => time.clock.wall(), warn: (l) => { console.warn(l); },
 });
 // Wrapped once for reconcile and the roster reload (D-5518, accounts plan Task A12): every answer that carries a
 // roster feeds `reloadRoster`, which ingests its fingerprints into the masker's table; an op whose outcome is unknown
