@@ -22375,6 +22375,17 @@ _route_any() {   # id — 0 iff ANY routing field file exists (spec §5.1: a ses
   return 1
 }
 # @ccd-lib:poolset — a session's pool set (the Overlord's W1, C46): its bounds, its spelling's parser and the ordered list's shape check, which `_route_valid` reads, live in ccd/lib/pool-set.sh
+_kit_entries_ok() {   # "name=version,…" -> rc 0 iff strictly ascending by name (byte order, as `parseKitRoute` compares), no name twice, `ccrc=builtin` held
+  local LC_ALL=C e prev="" has=1 name
+  local -a ents
+  IFS=, read -ra ents <<<"$1"
+  for e in "${ents[@]}"; do
+    name=${e%%=*}
+    [[ -z "$prev" || "$prev" < "$name" ]] || return 1
+    prev=$name; [[ "$e" == ccrc=builtin ]] && has=0
+  done
+  return "$has"
+}
 _route_valid() {   # field value — THREE answers, because two of them are two different
   # facts and used to collapse into one (fix round 2, Finding 1):
   #   0  the value IS in the field's closed vocabulary
@@ -22424,10 +22435,11 @@ _route_valid() {   # field value — THREE answers, because two of them are two 
     # `mailhold` (mid-turn mail spec §3.3): the grammar and the two role words only, copied character for character from
     # `shared/mailHold.ts#MAILHOLD_RE_BODY`. The bound on `until` is `cmd_route`'s, at the write site.
     advisor)  _route_word_in "$v" "fable opus" ;;   # the coordinator advisor's model (D-8967); the server decides who
-    # `kit` (Kit W2, D-9193): `server/src/kit/kitRoute.ts#encodeKitRoute`'s grammar by shape, at most 1024 bytes, holding the
-    # built-in `ccrc=builtin` entry; the role must be a launch profile's row. Its order and uniqueness are the encoder's.
+    # `kit` (Kit W2, D-9193): `server/src/kit/kitRoute.ts#parseKitRoute`'s grammar, so ccd refuses what the server would read as
+    # malformed: the shape, at most 1024 bytes, the entries sorted by name and unique with `ccrc=builtin` among them
+    # (`_kit_entries_ok`), and a role that is a launch profile's row (`FLEET_ROLES`, held equal by launch-profiles-file.test.ts).
     kit)      (( ${#v} <= 1024 )) && [[ "$v" =~ ^v1:(shadow|live):([a-z]{1,16}):[0-9a-f]{64}:([a-z0-9._@-]{1,96}=[A-Za-z0-9._+-]{1,64})(,[a-z0-9._@-]{1,96}=[A-Za-z0-9._+-]{1,64})*$ ]] \
-                && [[ ",${v##*:}," == *,ccrc=builtin,* ]] && jq -e --arg r "${BASH_REMATCH[2]}" 'has($r)' "$LAUNCH_PROFILES_JSON" >/dev/null 2>&1 ;;
+                && _kit_entries_ok "${v##*:}" && jq -e --arg r "${BASH_REMATCH[2]}" 'has($r)' "$LAUNCH_PROFILES_JSON" >/dev/null 2>&1 ;;
     mailhold) [[ "$v" =~ ^([123456789][0123456789]{0,10}):((coordinator|overlord)\.[123456789][0123456789]{0,9})(,(coordinator|overlord)\.[123456789][0123456789]{0,9}){0,7}$ ]] ;;
     # `degraded` is the four CLASS names WITHOUT `default` — a session cannot
     # degrade TO "no override" — and they are DERIVED from `ROUTE_CLASSES`

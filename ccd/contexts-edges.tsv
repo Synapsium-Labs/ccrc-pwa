@@ -183,6 +183,7 @@ _route_type_model -> _tmux_t
 _route_type_model -> _tmx
 _route_unmeasured_note -> _route_note_floored
 _route_unread_note -> _route_note_floored
+_route_valid -> _kit_entries_ok
 _route_wanted_to -> _route_effort_for_to
 _route_wanted_to -> _route_peek_to
 _session_hard_blocked -> _pane_born
