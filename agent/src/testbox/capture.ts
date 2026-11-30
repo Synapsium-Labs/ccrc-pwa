@@ -98,17 +98,23 @@ const MATCHED: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PostT
 /** A shell word, single-quoted. */
 const sq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
+/** The permission mode the seeded settings pin (overlord wave 281): from 2.1.330 a build whose settings name no mode starts
+ *  in `auto`, which runs the drive's write with no prompt, so no PermissionRequest is raised and the approval wait's output
+ *  side is never proved. `default` asks, and the recorder's PermissionRequest hook answers `allow`. */
+export const CAPTURE_PERMISSION_MODE = 'default';
+
 /** `<config>/settings.json`: every event in {@link CAPTURE_EVENTS} and the statusline run the recorder, which is told
- *  what called it by its one last argument. `recorder` is the command that runs it, as argv: the node binary and the
- *  compiled recorder's absolute path in production (`captureRecord.ts#recorderPath`), and in the tests the same with
- *  Node's type-stripping flag before the recorder's source, so nothing is compiled at test time. */
+ *  what called it by its one last argument, and the permission mode is pinned ({@link CAPTURE_PERMISSION_MODE}). `recorder`
+ *  is the command that runs it, as argv: the node binary and the compiled recorder's absolute path in production
+ *  (`captureRecord.ts#recorderPath`), and in the tests the same with Node's type-stripping flag before the recorder's source,
+ *  so nothing is compiled at test time. */
 export function captureSettings(recorder: readonly string[]): Record<string, unknown> {
   const cmd = (what: string): string => `${recorder.map(sq).join(' ')} ${what}`;
   const hooks: Record<string, unknown> = {};
   for (const ev of CAPTURE_EVENTS) {
     hooks[ev] = [{ ...(MATCHED.has(ev) ? { matcher: '*' } : {}), hooks: [{ type: 'command', command: cmd(ev) }] }];
   }
-  return { hooks, statusLine: { type: 'command', command: cmd('statusline') } };
+  return { permissions: { defaultMode: CAPTURE_PERMISSION_MODE }, hooks, statusLine: { type: 'command', command: cmd('statusline') } };
 }
 
 /** `<config>/.claude.json`: onboarding done and the work folder trusted, so the build opens no first-run dialog. */
@@ -192,8 +198,14 @@ function toolNames(body: Obj): Set<string> {
   return new Set(Array.isArray(t) ? t.filter(isObj).map((x) => x['name']).filter((n): n is string => typeof n === 'string') : []);
 }
 
-/** THE rule for one Messages API request body. Only a request that offers the tool is answered with a call to it, so a
- *  side request (a title, a summary) never gets one. In order:
+/** The conversation the rule reads: the request's messages less every one whose role is neither `user` nor `assistant`.
+ *  From 2.1.330 the build ends each request with a `system`-role message (the environment block) after the user's prompt or
+ *  tool result (overlord wave 281), so the user's turn is no longer the very last message the build sends. */
+const conversation = (messages: readonly unknown[]): unknown[] =>
+  messages.filter((m) => isObj(m) && (m['role'] === 'user' || m['role'] === 'assistant'));
+
+/** THE rule for one Messages API request body, read over its {@link conversation}. Only a request that offers the tool is
+ *  answered with a call to it, so a side request (a title, a summary) never gets one. In order:
  *  1. the last user message carries a tool result: after `cd sub`, the write command; otherwise a closing text;
  *  2. its text holds step one's mark and Bash is offered: `cd sub`;
  *  3. step two's mark and an Agent (or Task) tool is offered: a subagent whose prompt is the subagent mark;
@@ -201,7 +213,7 @@ function toolNames(body: Obj): Set<string> {
  *  5. anything else (the subagent's own request, a compaction, a title): a short text. */
 export function standInReply(body: unknown): StandInReply {
   if (!isObj(body) || !Array.isArray(body['messages'])) return { kind: 'text', text: 'ccrc capture' };
-  const messages = body['messages'] as unknown[];
+  const messages = conversation(body['messages'] as unknown[]);
   const tools = toolNames(body);
   const last = messages[messages.length - 1];
   const lastBlocks = isObj(last) && last['role'] === 'user' ? blocks(last) : [];

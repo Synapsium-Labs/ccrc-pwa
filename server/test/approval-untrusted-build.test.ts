@@ -17,8 +17,11 @@ import { heldFor } from '../src/coord/heldFor.js';
 import { rulingsAllowedHere } from '../src/coord/approvalsign.js';
 import { SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
 import { BuildCaptureLane, BUILD_CAPTURE_SWEEP_MS, type BuildCaptureTransport } from '../src/buildCaptureLane.js';
-import { BUILD_CAPTURE_FAIL_CEILING, captureRetryAfterMs } from '../../shared/claudeBuildTrust.js';
+import { BUILD_CAPTURE_FAIL_CEILING, CAPTURE_RUNNER_REVISION, captureRetryAfterMs, captureRunnerLine } from '../../shared/claudeBuildTrust.js';
 import { CHILD, hookInput, requestBody, standardFixture, approvalCount, type Approvals } from './approvalsHarness.js';
+
+/** A failed verdict as the current runner gives it: it names that runner, so its give-up raises the item (overlord wave 281). */
+const CURRENT_FAIL_OUT = `replay: 1 failed\n${captureRunnerLine(CAPTURE_RUNNER_REVISION)}\nverdict: fail`;
 
 describe('the deciders, case by case', () => {
   it.each(UNTRUSTED_BUILD_ITEM_CASES.map((c) => [c.name, c] as const))('%s', (_n, c) => c.run(mod));
@@ -93,7 +96,7 @@ describe('the capture lane raises the item only when it gives up, and settles ev
   it('three failed captures, spaced: nothing is raised until the third; then one item, and a later pass raises no second', async () => {
     f = await standardFixture();
     const jobs: string[] = [];
-    const failing: BuildCaptureTransport = { capture: async (job) => { if (job.recipe === 'delivery') return { kind: 'unavailable', why: 'no-runner' }; jobs.push(job.build); return { kind: 'answered', result: { build: job.build, pass: false, cwd: false, output: 'replay: 1 failed' } }; } };
+    const failing: BuildCaptureTransport = { capture: async (job) => { if (job.recipe === 'delivery') return { kind: 'unavailable', why: 'no-runner' }; jobs.push(job.build); return { kind: 'answered', result: { build: job.build, pass: false, cwd: false, output: CURRENT_FAIL_OUT } }; } };
     let t = NOW;
     const l = lane(f, () => t, failing);
     await l.sweep(['2.1.330']);

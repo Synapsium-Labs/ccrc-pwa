@@ -9,10 +9,19 @@
 // `docs/superpowers/programs/overlord/claude-release-unattended.md`, slug capture-retry-ceiling). Each pass first puts every
 // failed build whose time has come and that a session still runs back in the queue (`capturesToRetry`: an hour after its
 // first failure, two after its second), through the same writer as the operator's Capture again, keeping its count and its
-// last output (`keepLadder`). Only the failed verdict that reaches the ceiling on a build a session runs (`givenUpToTell`)
-// tells the operator, with one push; a build no session runs gives up quietly. Each pass raises the Waiting on you item
+// last output (`keepLadder`). Only the failed verdict that reaches the ceiling on a build a session runs, judged by the
+// current runner (`givenUpToTell`), tells the operator, with one push; a build no session runs gives up quietly. Each pass raises the Waiting on you item
 // naming the act only the operator can do for any such build that has none (`untrustedBuildItemsToRaise`), and settles
 // every other open item (`untrustedBuildItemsToSettle`).
+//
+// A BUILD GIVEN UP UNDER AN OLDER RUNNER IS JUDGED AGAIN (overlord wave 281). Every verdict's output names the runner revision
+// that judged it; each pass also puts back every given-up build a session runs whose verdict names an older revision, once the
+// wait has passed (`capturesToRetryForRunner`), with a fresh ladder, so a runner that fell behind a new Claude Code build
+// leaves no chore once it is fixed. A give-up an older or unnamed runner judged tells nobody (`givenUpToTell` reads the
+// revision): a test box still on an older runner repeats the ladder about every seven hours while it lags, with no push and
+// no item. The build stays untrusted meanwhile, so a child's permission prompt on it is refused and reaches the operator in
+// the pane, as for any untrusted build, and the Test box card shows why. Only builds a session runs are sent (`nextCaptureJob`): a queued build the fleet no longer
+// holds stays queued and untried, the operator's Capture again included, until a session runs it.
 //
 // THE COPY (capture runner spec 2026-11-22 §2.2, D7). A box that holds no checked copy of the build refuses the capture
 // `build-absent`; the pass then copies the fleet's own copy over the admin lane (`BuildCopyTransport`) and sends the capture
@@ -44,7 +53,7 @@
 //
 // `watch.ts` owns one of these and calls `sweep()` from its tick beside the roll, never awaited.
 import {
-  BUILD_CAPTURE_OUTPUT_MAX, captureNextAct, capturesToRetry, captureTryOf, givenUpToTell, nextCaptureJob,
+  BUILD_CAPTURE_OUTPUT_MAX, captureNextAct, capturesToRetry, capturesToRetryForRunner, captureTryOf, givenUpToTell, nextCaptureJob,
   readBuildCaptureResult, unrecordedBuilds, type BuildCaptureJob, type BuildCaptureNotSent, type BuildCopyFailure,
   type CapturePassStep, type ClaudeBuildRecord,
 } from '../../shared/claudeBuildTrust.js';
@@ -140,14 +149,18 @@ export class BuildCaptureLane {
       records = coord.claudeBuilds();
     }
     const retry = capturesToRetry(records, at, versions);
-    if (retry.length > 0) {
+    // Overlord wave 281: a build given up under an older runner goes back with a fresh ladder (the operator's Capture again,
+    // done by ccrc), so the newer runner gets every try a new build gets.
+    const rejudge = capturesToRetryForRunner(records, at, versions);
+    if (retry.length > 0 || rejudge.length > 0) {
       for (const b of retry) coord.requeueClaudeBuild(b, { keepLadder: true });
+      for (const b of rejudge) coord.requeueClaudeBuild(b);
       records = coord.claudeBuilds();
     }
     this.settleItems(coord, records, at);
     this.raiseItems(coord, records, versions, at);
     const transport = d.buildCapture;
-    const build = transport === undefined ? null : nextCaptureJob(records, at);
+    const build = transport === undefined ? null : nextCaptureJob(records, at, versions);
     if (transport === undefined) return;
     if (build === null) {
       if (await this.deliveryPass(coord, transport, records, at)) return;
@@ -285,8 +298,8 @@ export class BuildCaptureLane {
     }
   }
 
-  /** The Waiting on you items L1 says are missing (`untrustedBuildItemsToRaise`: a build given up with a session on it and no
-   *  open item; the read and the raise run with no await between). A raise that throws is logged, and a later pass raises it. */
+  /** The Waiting on you items L1 says are missing (`untrustedBuildItemsToRaise`: a build given up with a session on it, judged
+   *  by the current runner (`givenUpToTell`), and no open item; the read and the raise run with no await between). A raise that throws is logged, and a later pass raises it. */
   private raiseItems(coord: NonNullable<BuildCaptureLaneDeps['coord']>, records: readonly ClaudeBuildRecord[], versions: readonly (string | null)[], at: number): void {
     try {
       const open = openUntrustedBuildItems(coord.itemsFor(UNTRUSTED_BUILD_ITEM_PROGRAMME, at).open);
