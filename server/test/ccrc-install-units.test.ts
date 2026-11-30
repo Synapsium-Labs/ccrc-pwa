@@ -868,12 +868,13 @@ describeLinux('ccrc install: the units, and the one this box must not be given',
     // the slice cap that is a box whose panes are uncapped while its transcript
     // says they are not. The recorded snapshot is what each call SAW.
     const { home } = units;
-    // The filter keeps STATE-CHANGING calls only; `is-active`, `show` and
-    // `list-units` are all reads. `list-units` joined them when `_check_scopes`
-    // landed — `cmd_install` ends with `cmd_doctor`, so every read doctor makes
-    // is made during an install too, and a read has no place in an assertion
-    // about the order of mutations.
-    const calls = systemctlCalls(home).filter((c) => !c.argv.includes('is-active')
+    // The filter keeps STATE-CHANGING calls only; `is-active`, `is-enabled`, `show`
+    // and `list-units` are all reads. `list-units` joined them when `_check_scopes`
+    // landed, and `is-enabled` when the caddy check began asking it once the box
+    // has no exposure file (wave 207) — `cmd_install` ends with `cmd_doctor`, so
+    // every read doctor makes is made during an install too, and a read has no
+    // place in an assertion about the order of mutations.
+    const calls = systemctlCalls(home).filter((c) => !c.argv.includes('is-active') && !c.argv.includes('is-enabled')
       && !c.argv.includes('show') && !c.argv.includes('list-units'));
     expect(calls.map((c) => c.argv)).toEqual([
       '--user daemon-reload',

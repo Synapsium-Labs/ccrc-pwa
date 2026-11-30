@@ -12,7 +12,8 @@ import { describeLinux, itLinux, itDarwin, IS_DARWIN } from './platformFixtures.
 import { fixClock, fixedNow } from './fixedClock.js';
 import { writeShippedTimer } from './shippedTimers.js';
 import { DOCS_INDEX_READY, DOCS_INDEX_UNREADABLE, DOCS_HELPER_UNAVAILABLE_MISSING_LINE, docsIndexStubScript } from './docsIndexFixtures.js';
-import { installDoctorHooks, here, REPO, CCRC_SRC, CHECKS_SRC, BASH, Result, installCcrc, stub, stubBin, unstub, linkReal, stubNodeModelsExit, stubNodeModelsWeirdStatus, RosterEntry, writeRoster, writeRawRoster, rawRoster, installModelsOp, entry, writeWrapper, shq, HEALTHY_SHA, curlCalls, writeCcrcEnv, unitDirOf, unitFileOf, writeUnitFile, removeUnitFile, EXPOSED_HOST, writeExposureEnv, containedPath, doctorEnv, plantScope, sysCaddyfile, DOCTOR_DEADLINE_BIN, runDoctorBounded, runDoctor, registrationHooks, plantHookRegistration, plantSpoolDir, healthy, healthyCodexBox, broken, tableNames, lineFor, anyVerdictFor, HEALTHY_SKIPS, expectUndecided, skipLineFor, remedyFor, noRunnerBugLine, plantSession } from './ccrc-doctorFixture.js';
+import { installDoctorHooks, here, REPO, CCRC_SRC, CHECKS_SRC, BASH, Result, installCcrc, stub, stubBin, unstub, linkReal, stubNodeModelsExit, stubNodeModelsWeirdStatus, RosterEntry, writeRoster, writeRawRoster, rawRoster, installModelsOp, entry, writeWrapper, shq, HEALTHY_SHA, curlCalls, writeCcrcEnv, unitDirOf, unitFileOf, writeUnitFile, removeUnitFile, EXPOSED_HOST, writeExposureEnv, containedPath, doctorEnv, plantScope, sysCaddyfile, DOCTOR_DEADLINE_BIN, runDoctorBounded, runDoctor, registrationHooks, plantHookRegistration, plantSpoolDir, healthy, healthyCodexBox, broken, tableNames, lineFor, anyVerdictFor, HEALTHY_SKIPS, expectUndecided, skipLineFor, remedyFor, noRunnerBugLine, plantSession, unstubManager } from './ccrc-doctorFixture.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 
 // Each case's homes go when the case ends, not in a file-wide end sweep (R100, review 518's S1): that sweep overran vitest's 20 s
 // hook timeout on the one file this family was split from. Registered before `installDoctorHooks()`'s root `afterEach` (the codex
@@ -345,6 +346,165 @@ describe('ccrc doctor: caddyfile', () => {
     const r = runDoctor(home);
     expect(failLine(r.stdout), r.stdout).toContain('is not there');
     expect(remedyFor(r.stdout, 'caddyfile')).toMatch(/ccrc expose/);
+  });
+});
+
+// ── caddy, once the box went dark (wave 207, review 4377 R1, the coordinator's ruling 44121) ──────────────────────────
+// The going-dark route half done: no exposure file, the console's gate dark as ccrc.service receives it, and a Caddy left
+// able to serve (enabled in system scope, or the system copy of the Caddyfile still standing). One WARN naming only what
+// was measured; every other box keeps main's SKIP, byte for byte. The fixture's systemctl answers system-scope
+// `is-enabled caddy` from `fixture-system-enabled-caddy`.
+describe('ccrc doctor: caddy, once the exposure file is gone (wave 207)', () => {
+  const ENV = 'CCRC_FLEET=local\nCCRC_HOST=127.0.0.1\nCCRC_PORT=7788\n';
+  const dark = (prefix: string, opts: { enabled?: string; sys?: 'file' | 'link' | 'none'; env?: string } = {}): string => {
+    const home = healthy(prefix);
+    rmSync(join(home, '.ccrc', 'exposure.env'), { force: true });
+    rmSync(join(home, '.ccrc', 'Caddyfile'), { force: true });
+    rmSync(sysCaddyfile(home), { force: true });
+    writeCcrcEnv(home, opts.env ?? ENV);
+    if (opts.enabled !== undefined) writeFileSync(join(home, 'fixture-system-enabled-caddy'), `${opts.enabled}\n`);
+    if (opts.sys === 'file') writeFileSync(sysCaddyfile(home), 'example.test {\n  reverse_proxy 127.0.0.1:7788\n}\n');
+    if (opts.sys === 'link') symlinkSync(join(home, 'nowhere', 'Caddyfile'), sysCaddyfile(home));
+    return home;
+  };
+  const skipped = (home: string, out: string): void => {
+    expect(out).toContain(`SKIP caddy: no exposure configured (no ${join(home, '.ccrc', 'exposure.env')}), so no proxy is owed on this box\n`);
+    expect(out).not.toMatch(/^WARN caddy: /m);
+  };
+  const warned = (home: string, out: string, what: string, way: string): void => {
+    const exp = join(home, '.ccrc', 'exposure.env');
+    expect(lineFor(out, 'caddy')).toBe(`WARN caddy: no exposure configured (no ${exp}) and the console's gate is dark (CCRC_AUTH is not on for ccrc.service), but ${what} — if that Caddy proxies to this box's console, it answers whoever reaches it with the gate dark (now, or after the next boot); doctor does not read ${sysCaddyfile(home)}, so it cannot tell what that Caddy serves, and if it serves only other sites, nothing here is ccrc's`);
+    expect(remedyFor(out, 'caddy')).toBe(`  remedy: to keep this box dark, finish the README's going-dark route: ${way}; or, if this box should serve, arm the gate: ccrc expose duckdns, ccrc expose byo or ccrc expose ip — then re-run ccrc doctor`);
+    expect(skipLineFor(out, 'caddyfile'), out).toBeTruthy();   // one cause, one line: the caddyfile check keeps its SKIP
+  };
+  const DISABLE = 'sudo systemctl disable --now caddy';
+  const DISABLE_RT = 'sudo systemctl disable --now --runtime caddy';   // fix round 1, A2: what clears a runtime enablement
+  // Fix round 1, A8: the path is printed quoted for a shell, as bash's own printf %q quotes it.
+  const q = (p: string): string => {
+    const r = spawnSyncGroup(BASH, ['-c', 'printf %q "$1"', '_', p], { encoding: 'utf8', timeout: 10_000 });
+    expect(r.status, r.stderr).toBe(0);
+    return r.stdout;
+  };
+  const rm = (home: string, sys = sysCaddyfile(home)): string => `sudo rm ${q(sys)} (the copy the expose verb's root steps installed)`;
+  const systemctl = (home: string, way: string): void => {   // a printed `sudo systemctl …` step, run on the fixture's systemctl
+    const r = spawnSyncGroup(join(stubBin(home), 'systemctl'), way.replace(/^sudo systemctl /, '').split(' '),
+      { env: doctorEnv(home), encoding: 'utf8', timeout: 10_000 });
+    expect(r.status, r.stderr).toBe(0);
+  };
+
+  itLinux('WARNs when Caddy is still enabled, naming that alone', () => {
+    const home = dark('ccrc-doctor-caddy-dark-enabled-', { enabled: 'enabled' });
+    warned(home, runDoctor(home).stdout, 'the caddy system unit is enabled', DISABLE);
+  });
+
+  itLinux('WARNs when the system copy of the Caddyfile still stands, naming that alone', () => {
+    const home = dark('ccrc-doctor-caddy-dark-file-', { sys: 'file' });
+    warned(home, runDoctor(home).stdout, `${sysCaddyfile(home)} still stands`, rm(home));
+  });
+
+  itLinux('WARNs naming both when both are left (enabled-runtime counts as enabled, and its way on is the runtime disable)', () => {
+    const home = dark('ccrc-doctor-caddy-dark-both-', { enabled: 'enabled-runtime', sys: 'file' });
+    warned(home, runDoctor(home).stdout, `the caddy system unit is enabled; ${sysCaddyfile(home)} still stands`, `${DISABLE_RT}; ${rm(home)}`);
+  });
+
+  itLinux('fix round 1, A2: enabled-runtime — a plain disable leaves it WARNing; the runtime disable the way on names, run in the fixture, gives main\'s SKIP', () => {
+    const home = dark('ccrc-doctor-caddy-dark-runtime-', { enabled: 'enabled-runtime' });
+    warned(home, runDoctor(home).stdout, 'the caddy system unit is enabled', DISABLE_RT);
+    systemctl(home, DISABLE);                                                 // the persistent link only: not this answer's
+    expect(lineFor(runDoctor(home).stdout, 'caddy')).toMatch(/^WARN caddy: /);
+    systemctl(home, DISABLE_RT);                                              // the way on, as printed
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  itLinux('fix round 1, A8: a system copy at a path with a blank in it is named in the remedy quoted for a shell', () => {
+    const home = dark('ccrc-doctor-caddy-dark-blank-');
+    const sys = join(home, 'etc caddy', 'Caddyfile');
+    mkdirSync(join(home, 'etc caddy'), { recursive: true });
+    writeFileSync(sys, 'example.test {\n  reverse_proxy 127.0.0.1:7788\n}\n');
+    expect(q(sys)).toContain('\\ ');
+    const out = runDoctor(home, ['doctor'], { CCRC_CADDY_SYSTEM_FILE: sys }).stdout;
+    expect(remedyFor(out, 'caddy')).toContain(`finish the README's going-dark route: ${rm(home, sys)};`);
+  });
+
+  it.skipIf(IS_DARWIN || process.getuid?.() === 0)('fix round 1, F1: a ccrc.env that cannot be read is not a gate measured dark: main\'s SKIP, though Caddy is enabled and the copy stands', () => {
+    const home = dark('ccrc-doctor-caddy-dark-envunread-', { enabled: 'enabled', sys: 'file' });
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    chmodSync(envFile, 0o000);
+    try {
+      skipped(home, runDoctor(home).stdout);
+    } finally { chmodSync(envFile, 0o600); }
+  });
+
+  itLinux('fix round 1, A6: a box with no systemctl keeps main\'s SKIP, though the copy stands', () => {
+    const home = dark('ccrc-doctor-caddy-dark-nosystemctl-', { enabled: 'enabled', sys: 'file' });
+    unstubManager(home);
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  // Fix round 1, A7: the Mac row's twin on Linux, as a simulated darwin (OSTYPE), with the console's job where a Mac keeps
+  // it, so the darwin guard is measured off a Mac too.
+  itLinux('fix round 1, A7: a simulated darwin keeps main\'s SKIP, though Caddy is enabled, the copy stands and the console\'s job is there', () => {
+    const home = dark('ccrc-doctor-caddy-dark-simmac-', { enabled: 'enabled', sys: 'file' });
+    mkdirSync(join(home, 'Library', 'LaunchAgents'), { recursive: true });
+    writeFileSync(join(home, 'Library', 'LaunchAgents', 'app.ccrc.ccrc.plist'), '<!-- fixture job for ccrc.service -->\n');
+    skipped(home, runDoctor(home, ['doctor'], { OSTYPE: 'darwin' }).stdout);
+  });
+
+  itLinux('WARNs when a link stands at the system path, even one that names nothing', () => {
+    const home = dark('ccrc-doctor-caddy-dark-link-', { sys: 'link' });
+    warned(home, runDoctor(home).stdout, `${sysCaddyfile(home)} still stands`, rm(home));
+  });
+
+  itLinux('the remedy, run in the fixture: Caddy disabled and the copy deleted, then main\'s SKIP', () => {
+    const home = dark('ccrc-doctor-caddy-dark-remedy-', { enabled: 'enabled', sys: 'file' });
+    expect(lineFor(runDoctor(home).stdout, 'caddy')).toMatch(/^WARN caddy: /);
+    writeFileSync(join(home, 'fixture-system-enabled-caddy'), 'disabled\n');   // sudo systemctl disable --now caddy
+    rmSync(sysCaddyfile(home));                                              // sudo rm <the system copy>
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  itLinux.each([
+    ['disabled', 'disabled'], ['masked', 'masked'], ['static', 'static'],
+  ] as const)('is-enabled answering %s with no system copy keeps main\'s SKIP', (_name, word) => {
+    const home = dark('ccrc-doctor-caddy-dark-not-enabled-', { enabled: word });
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  itLinux('no answer from is-enabled and no system copy keeps main\'s SKIP', () => {
+    const home = dark('ccrc-doctor-caddy-dark-none-');
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  itLinux('a gate armed by hand in ccrc.env serves on purpose: main\'s SKIP, though Caddy is enabled and the copy stands', () => {
+    const home = dark('ccrc-doctor-caddy-dark-armed-', {
+      enabled: 'enabled', sys: 'file', env: `${ENV}CCRC_AUTH=on\nCCRC_RP_ID=example.test\nCCRC_ORIGIN=https://example.test\n`,
+    });
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  itLinux('a gate line the reader does not decide is not dark: main\'s SKIP', () => {
+    const home = dark('ccrc-doctor-caddy-dark-undecided-', { enabled: 'enabled', sys: 'file', env: `${ENV}CCRC_AUTH = on\n` });
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  itLinux('a fleet-role box (the agent\'s unit, no console unit) keeps main\'s SKIP', () => {
+    const home = dark('ccrc-doctor-caddy-dark-fleet-', { enabled: 'enabled', sys: 'file' });
+    removeUnitFile(home, 'ccrc.service');
+    writeUnitFile(home, 'ccrc-agent.service');
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  itLinux('with the exposure file present, the new arm never runs: caddy\'s own verdict as before', () => {
+    const home = healthy('ccrc-doctor-caddy-exposed-enabled-');
+    writeFileSync(join(home, 'fixture-system-enabled-caddy'), 'enabled\n');
+    const out = runDoctor(home).stdout;
+    expect(out).not.toMatch(/^(WARN|SKIP) caddy: no exposure configured/m);
+    expect(anyVerdictFor(out, 'caddy')).toMatch(/^(PASS|FAIL) caddy: /);
+  });
+
+  itDarwin('on a Mac, the same box keeps main\'s SKIP: doctor asks no service manager about Caddy there', () => {
+    const home = dark('ccrc-doctor-caddy-dark-mac-', { sys: 'file' });
+    skipped(home, runDoctor(home).stdout);
   });
 });
 

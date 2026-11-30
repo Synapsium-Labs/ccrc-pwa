@@ -518,6 +518,9 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
   describe('a box in order prints what main printed (wave 204): the auth check', () => {
     const transcript = (home: string): string => {
       const out = runDoctor(home).stdout;
+      // Wave 207 (review 4377 R1, ruled 44121): the caddy check's going-dark WARN never fires on a box in order.
+      expect(out).toMatch(/^SKIP caddy: no exposure configured \(no .*exposure\.env\), so no proxy is owed on this box$/m);
+      expect(out).not.toMatch(/^WARN caddy: /m);
       const remedy = remedyFor(out, 'auth');
       return `${authLine(out)}\n${remedy}`;
     };
@@ -677,21 +680,36 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
 
   // Fix round 2 (review 4382 F1): the clause's other two answers, decided from ccrc.env's own read. A line the reader
   // does not decide (a space before `=`) prints the third answer, never the default; no line there prints the default.
-  it.each([
-    ['an UNDECIDED line in ccrc.env', (abs: string) => `CCRC_AUTH_SECRET_PATH = ${abs}\n`, (envFile: string) => `what ${envFile} gives is not decided here`],
-    ['no line for the key in ccrc.env', () => '', (_e: string, home: string) => `the box uses ${join(home, '.ccrc', 'auth.scrypt')}`],
-  ] as const)('wave 204 fix round 2, F1: a RELATIVE value in the exposure file over %s — the remedy says what then decides', (_name, envLine, words) => {
+  // Wave 207 (review 4386 F1): the undecided line is a Linux row. On a Mac that line is not a plain NAME=value line, so
+  // the outer read answers rc 4 first (one WARN, the path not measured) and the helper is never asked: the Mac's own row
+  // follows.
+  const relOverElse = (envText: string): { home: string; envFile: string; exp: string; line: number; r: ReturnType<typeof runDoctor> } => {
     const home = healthy('ccrc-doctor-auth-rel-exposure-else-');
     const envFile = join(home, '.ccrc', 'ccrc.env');
     const exp = join(home, '.ccrc', 'exposure.env');
-    writeCcrcEnv(home, `${readFileSync(envFile, 'utf8')}${envLine(join(home, 'secrets', 'gate.scrypt'))}`);
+    const before = readFileSync(envFile, 'utf8');
+    writeCcrcEnv(home, `${before}${envText.replace('<abs>', join(home, 'secrets', 'gate.scrypt'))}`);
     writeFileSync(exp, `${readFileSync(exp, 'utf8')}CCRC_AUTH_SECRET_PATH=rel/auth.scrypt\n`, { mode: 0o600 });
     chmodSync(exp, 0o600);
-    const r = runDoctor(home);
+    return { home, envFile, exp, line: before.split('\n').length, r: runDoctor(home) };
+  };
+  const relOverElseFailed = (r: ReturnType<typeof runDoctor>, exp: string, words: string): void => {
     expect(authLine(r.stdout)).toMatch(/^FAIL auth: .*RELATIVE path \(rel\/auth\.scrypt\)/);
-    const remedy = remedyFor(r.stdout, 'auth');
-    expect(remedy).toContain(`make it absolute in ${exp}, or remove the line and ${words(envFile, home)} — then re-run doctor`);
+    expect(remedyFor(r.stdout, 'auth')).toContain(`make it absolute in ${exp}, or remove the line and ${words} — then re-run doctor`);
     expect(r.code).toBe(1);
+  };
+  itLinux('wave 204 fix round 2, F1: a RELATIVE value in the exposure file over an UNDECIDED line in ccrc.env — the remedy says what then decides', () => {
+    const { envFile, exp, r } = relOverElse('CCRC_AUTH_SECRET_PATH = <abs>\n');
+    relOverElseFailed(r, exp, `what ${envFile} gives is not decided here`);
+  });
+  it('wave 204 fix round 2, F1: a RELATIVE value in the exposure file over no line for the key in ccrc.env — the remedy says what then decides', () => {
+    const { home, exp, r } = relOverElse('');
+    relOverElseFailed(r, exp, `the box uses ${join(home, '.ccrc', 'auth.scrypt')}`);
+  });
+  itDarwin('wave 207: on a Mac, a RELATIVE value in the exposure file over a ccrc.env line that is not a plain NAME=value line — one WARN, the path not measured, never the RELATIVE FAIL', () => {
+    const { envFile, line, r } = relOverElse('CCRC_AUTH_SECRET_PATH = <abs>\n');
+    expect(authLine(r.stdout)).toBe(`WARN auth: ${envFile} line ${line} is not a plain NAME=value line, and on macOS the launchd job sources both env files with bash, so that line can change what they set, so which passphrase file the server reads was not measured`);
+    expect(r.stdout).not.toContain('RELATIVE');
   });
 
   it('wave 204: CCRC_AUTH_SECRET_PATH set only in the exposure file (readable, 0600), absolute — followed, and the line names the exposure file', () => {
@@ -869,8 +887,9 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
       // the remedy names every arm and leaves the choice to the operator, who knows which one exposed this box.
       // Wave 204 (ticket auth-readers-one-reader): the path's remedy is the reader's own one, which names the file to look
       // at and leaves the arm to the operator, who knows which one exposed this box (no bare `ccrc expose` either).
+      // Wave 207 (review 4377 A3): it names the three arms again, and the passphrase verb after them, as wave 181 did.
       expect(remedyFor(r.stdout, 'auth')).toContain(`ls -ld ${join(home, '.ccrc', 'exposure.env')}`);
-      expect(remedyFor(r.stdout, 'auth')).toContain('re-run the arm this box was exposed with, which rewrites it 0600 — then re-run ccrc doctor');
+      expect(remedyFor(r.stdout, 'auth')).toContain('re-run the arm this box was exposed with (ccrc expose duckdns, ccrc expose byo or ccrc expose ip), which rewrites it 0600; if the gate is meant to be armed and has no passphrase yet, run ccrc passwd after that — then re-run ccrc doctor');
       expect(remedyFor(r.stdout, 'auth')).not.toMatch(/ccrc expose(?! (?:duckdns|byo|ip|status)\b)/);
     });
 
@@ -894,7 +913,7 @@ describe('ccrc doctor: auth — the gate, and the passphrase it needs', () => {
     });
 
   it.skipIf(process.getuid?.() === 0)(
-    'D6: the same unreadable exposure file with the helper MISSING is now the path\'s not-measured WARN (wave 204), which comes before the helper FAIL — one WARN, naming the exposure file, no PASS', () => {
+    'D6: the same unreadable exposure file with the helper MISSING is now the path\'s not-measured WARN (wave 204), and the check stops there, before it looks for the helper — one WARN, naming the exposure file, no FAIL and no PASS', () => {
       // Wave 204 (ticket auth-readers-one-reader): the path is asked first, so with the exposure file unreadable the
       // helper check is not reached. D6's own point (the helper FAIL is not hidden by a path WARN) is kept by the next row,
       // where the exposure file is readable.

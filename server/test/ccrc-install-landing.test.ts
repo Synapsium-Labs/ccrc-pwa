@@ -772,9 +772,13 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     preexisting(home, 'ccrc.env', env);
     const r = runInstall(home);
     const line = gateLine(r.stdout);
-    expect(line, r.stdout).toContain('NO PWA passphrase');
-    if (IS_DARWIN && onMac !== null) expect(line).toMatch(onMac);
-    else expect(line).toContain('CCRC_AUTH=on');
+    // Wave 207 (the coordinator's 44229, the Mac legs): a Mac's own answer for a line it cannot hold to plain lines is the
+    // path's not-measured line, which names no passphrase state; Linux keeps its subject, the NO-passphrase hand route.
+    if (IS_DARWIN && onMac !== null) expect(line, r.stdout).toMatch(onMac);
+    else {
+      expect(line, r.stdout).toContain('NO PWA passphrase');
+      expect(line).toContain('CCRC_AUTH=on');
+    }
     expect(line).not.toContain('ccrc auth on');
   });
 
@@ -783,10 +787,12 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
   // `CCD_OS=darwin` and the unit directory where a Mac keeps it, and the job the installer's writer prints planted there.
   describe(`install's gate line on a Mac [${IS_DARWIN ? 'darwin' : 'darwin, simulated'}] (fix round 3, ruling 2)`, () => {
     const SRC = join(REPO, 'ccd', 'ccrc');
-    const gateDarwin = (env: string): string => {
+    const gateDarwin = (env: string): string => gateDarwinIn(env).line;
+    function gateDarwinIn(env: string, plant: (home: string) => void = () => undefined): { line: string; home: string } {
       const home = mkTmp('ccrc-install-gate-simmac-');
       mkdirSync(join(home, '.ccrc'), { recursive: true });
       writeFileSync(join(home, '.ccrc', 'ccrc.env'), env, { mode: 0o600 });
+      plant(home);
       const agents = join(home, 'Library', 'LaunchAgents');
       mkdirSync(agents, { recursive: true });
       const w = spawnSync(BASH, ['-c', '. "$1"; CCD_OS=darwin; _inst_plist_server app.ccrc.ccrc "$HOME/.ccrc/logs/app.ccrc.ccrc.log" server /usr/bin:/bin Background',
@@ -800,8 +806,8 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
       expect(to).toBeGreaterThan(from);
       const r = spawnSync(BASH, ['-c', `. "$1"; CCD_OS=darwin; BOX_UNIT_DIR="$HOME/Library/LaunchAgents"; _gate() {\n${text.slice(from, to)}}\n_gate`, 'gate', SRC],
         { env: { HOME: home, PATH: process.env['PATH'] ?? '/usr/bin:/bin', LC_ALL: 'C' }, encoding: 'utf8' });
-      return gateLine(r.stdout);
-    };
+      return { line: gateLine(r.stdout), home };
+    }
     it('the control: a loopback-only server box is offered ccrc auth on', () => {
       expect(gateDarwin('CCRC_HOST=127.0.0.1\n')).toBe('install: gate: this box has NO PWA passphrase — install never writes one. To arm the gate: ccrc passwd, then ccrc auth on (it writes the sign-in lines and restarts the server itself)');
     });
@@ -809,6 +815,20 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
       const line = gateDarwin('CCRC_HOST ="127.0.0.1"\n');
       expect(line).toMatch(NOT_PLAIN_GATE);
       expect(line).not.toContain('ccrc auth on');
+    });
+    // Wave 207 (the coordinator's 44229, the Mac legs): I1's and I2's shapes, where a Mac answers from its own cause: the
+    // line is not plain, so the path is not measured before the flag is asked. I1 and I2 below are Linux rows.
+    const notPlain = (file: string, n: number): string => `install: gate: ${file} line ${n} is not a plain NAME=value line, and on macOS the launchd job sources both env files with bash, so that line can change what they set, so which passphrase file the server reads was not measured — ccrc doctor's auth check says what to do`;
+    it('I1 on a Mac: a passphrase present and the exposure file `CCRC_AUTH = on` — the path not measured, naming that line', () => {
+      const { line, home } = gateDarwinIn('CCRC_HOST=127.0.0.1\n', (h) => {
+        writeFileSync(join(h, '.ccrc', 'auth.scrypt'), 'fixture-not-a-real-secret\n', { mode: 0o600 });
+        writeFileSync(join(h, '.ccrc', 'exposure.env'), 'CCRC_ORIGIN=https://box.example.com\nCCRC_RP_ID=box.example.com\nCCRC_AUTH = on\n', { mode: 0o600 });
+      });
+      expect(line).toBe(notPlain(join(home, '.ccrc', 'exposure.env'), 3));
+    });
+    it('I2 on a Mac: no passphrase and ccrc.env `CCRC_AUTH = on` — the path not measured, naming that line', () => {
+      const { line, home } = gateDarwinIn('CCRC_FLEET=local\nCCRC_AUTH = on\n');
+      expect(line).toBe(notPlain(join(home, '.ccrc', 'ccrc.env'), 2));
     });
   });
 
@@ -1001,7 +1021,9 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     else expect(detail).toContain('in a shape this reader does not decide');
   };
 
-  it('I1: a passphrase present and the exposure file `CCRC_AUTH = on` — "not measured", worded from the reader\'s own cause, never as an unreadable file', () => {
+  // Wave 207 (the coordinator's 44229): I1 and I2 are Linux rows; a Mac's own answer for both shapes is a row in the Mac
+  // describe above (the path not measured, naming the line), run on Linux as a simulated darwin.
+  itLinux('I1: a passphrase present and the exposure file `CCRC_AUTH = on` — "not measured", worded from the reader\'s own cause, never as an unreadable file', () => {
     const home = freshBox('ccrc-install-gate-exp-spaced-');
     preexisting(home, 'auth.scrypt', 'fixture-not-a-real-secret\n');
     const exposure = join(home, '.ccrc', 'exposure.env');
@@ -1014,7 +1036,7 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     expectUndecided(line, exposure);
   });
 
-  it('I2: no passphrase and ccrc.env `CCRC_AUTH = on` — the rc-3 line naming ccrc.env, not the fresh-box line', () => {
+  itLinux('I2: no passphrase and ccrc.env `CCRC_AUTH = on` — the rc-3 line naming ccrc.env, not the fresh-box line', () => {
     const home = freshBox('ccrc-install-gate-env-spaced-');
     preexisting(home, 'ccrc.env', 'CCRC_FLEET=local\nCCRC_AUTH = on\n');
     const envFile = join(home, '.ccrc', 'ccrc.env');

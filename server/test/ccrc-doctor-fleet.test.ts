@@ -1343,6 +1343,11 @@ describe('ccrc doctor: caddy', () => {
   it('SKIPs without exposure — no proxy is owed on a box that never ran the verb', () => {
     const home = healthy('ccrc-doctor-caddy-skip-');
     rmSync(join(home, '.ccrc', 'exposure.env'), { force: true });
+    // Wave 207: a box that never ran the verb has no Caddyfile and no system copy either. With the copy still standing
+    // (the healthy fixture's ceremony) and the gate dark, the box went dark half way, which WARNs (the exposure suite's
+    // "caddy, once the exposure file is gone" rows).
+    rmSync(join(home, '.ccrc', 'Caddyfile'), { force: true });
+    rmSync(sysCaddyfile(home), { force: true });
     const r = runDoctor(home);
     expect(skipLineFor(r.stdout, 'caddy'), r.stdout).toBeTruthy();
     expect(r.stdout).not.toMatch(/^(PASS|WARN|FAIL) caddy: /m);
