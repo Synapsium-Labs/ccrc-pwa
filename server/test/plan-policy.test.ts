@@ -8,7 +8,7 @@ import {
 import * as policy from '../src/coord/planPolicy.js';
 import { EPIC_FOR_OPEN_CASES } from './planEpicForOpenCases.js';
 import type { HierarchyProjectFacts, InboundRow } from '../src/coord/planStore.js';
-import { TRIAGE_DECISIONS } from '../../shared/plan.js';
+import { TRIAGE_DECISIONS, type TicketState } from '../../shared/plan.js';
 import type { StoredPlan } from '../src/coord/planStore.js';
 import type { PlanEpicBody, PlanPutBody } from '../../shared/plan.js';
 
@@ -155,6 +155,12 @@ describe('states', () => {
     expect(ticketIsHeld({ state: 'open', runId: null })).toBe(false);
     expect(ticketIsHeld({ state: 'done', runId: 1 })).toBe(false);
     expect(ticketIsHeld({ state: 'dropped', runId: 1 })).toBe(false);
+  });
+  it('ticketIsHeld pins today\'s answer for every run ticket shape (D-9207 characterization)', () => {
+    const shapes: [TicketState, number | null, boolean][] = [
+      ['open', null, false], ['open', 7, true], ['started', 7, true], ['done', 7, false], ['dropped', 7, false], ['dropped', null, false],
+    ];
+    for (const [state, runId, held] of shapes) expect([state, runId, ticketIsHeld({ state, runId })]).toEqual([state, runId, held]);
   });
   it('diffPlan: a droppedWhy on an epic a run holds a ticket of is plan-runs-open; otherwise its open checkpoints and tickets drop with it', () => {
     const cps = [{ id: 7, state: 'open' }, { id: 8, state: 'met' }];
