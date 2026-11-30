@@ -259,7 +259,8 @@ describe('fleetTicketSteps: the home', () => {
     const cases: [string, FleetHome | null, string | null, ReturnType<typeof homeOf> | 'waits'][] = [
       ['an epic in the same workspace files there', home({ liveEpics: [live(2)] }), 'ws-a', at(2)],
       ['the only live epic in another workspace waits, never Upkeep', home({ liveEpics: [live(2, 'active', 'ws-b')] }), 'ws-a', 'waits'],
-      ['the pull request\'s project with no measured workspace waits', home({ liveEpics: [live(2)] }), null, 'waits'],
+      // A behaviour case: what a sight in an unmeasured workspace does, whichever line of homeOf answers it.
+      ['behaviour: a pull request whose project\'s workspace is unmeasured files into no epic and waits', home({ liveEpics: [live(2)] }), null, 'waits'],
       ['an epic with no measured workspace waits', home({ liveEpics: [live(2, 'active', null)] }), 'ws-a', 'waits'],
       ['a newest-run epic in another workspace falls to the live epic in this one',
         home({ newestRunEpic: live(9, 'active', 'ws-b'), liveEpics: [live(9, 'active', 'ws-b'), live(3, 'planned')] }), 'ws-a', at(3)],
