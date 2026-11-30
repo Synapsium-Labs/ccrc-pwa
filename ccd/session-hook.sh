@@ -6063,7 +6063,7 @@ def DIRL: "[)}`" + $q + "\"]*(?:" + SP + "+[0-9]*[<>]+&?" + SP + "*" + NS + "*)*
 def DIRT: "(?:^|" + SP + ")(?:--target-directory|-[A-Za-z]*t[A-Za-z]*)(?:=|" + SP + "+)" + NS + "*?";
 def DIRC: "(?:^|" + SP + ")(?:-[A-Za-z]*C|--directory)(?:=|" + SP + "*)" + NS + "*?";
 def DIRX: "(?:(?:^|" + SP + ")(?:-[A-Za-z]*x[A-Za-z]*|--extract|--get)(?=$|[=" + WS + "])|" + NB + "tar" + SP + "+[A-Za-z]*x[A-Za-z]*(?=$|" + SP + "))";
-def DIRF: SP + "-(?:(?:delete|fprint0?|fprintf|fls)" + NW + "|(?:exec|execdir|ok|okdir)" + NW + "(?:(?!" + SP + "\\+(?=$|" + SP + ")).)*(?:" + BWR + "|" + NB + "(?:ba|da|z|k)?sh" + NA + "))";
+def DIRF: SP + "-(?:(?:delete|fprint0?|fprintf|fls)" + NW + "|(?:exec|execdir|ok|okdir)" + NW + "(?:(?!\\{\\}" + SP + "+\\+(?=$|" + SP + ")).)*(?:" + BWR + "|" + NB + "(?:ba|da|z|k)?sh" + NA + "))";
 def FKR: SP + "-(?:i?name|i?path|i?regex|i?wholename)" + SP + "+" + NS + "*?(?i:\\.kit(?:pin)?|(?<![A-Za-z0-9_.-])kit)(?=$|[/*?\\[\\]{}\\\\$" + WS + META + "])";
 def DIRP: "(?:^|" + SP + ")(?:-[A-Za-z]*P|--directory-prefix|--output-dir)(?:=|" + SP + "*)" + NS + "*?";
 def FABS: NB + "find" + NA + ".*?" + DANC + "(?:\\.cc-sessions|\\.ccrc" + SEPP + "kit)" + BT;

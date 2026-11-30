@@ -508,7 +508,10 @@ describe('the account arm denies on every session (D-6202)', () => {
   // a `+` is not the find's. A find that writes in the registry stays refused.
   it.each(CALLERS)('%s: a find in ~/.cc-sessions whose exec arm ends at its + terminator and writes nothing there stays open (Kit W2 PR B review 4491, F6)', (_c, id, extra) => {
     expect(fire(id, 'Bash', { command: "find ~/.cc-sessions -name '*.log' -exec grep -l x {} + > /tmp/out" }, extra)).toBeNull();
-    for (const command of ['find ~/.cc-sessions -exec rm {} \\;', 'find ~/.cc-sessions -exec rm {} +', "find ~/.cc-sessions -name '*.log' -exec rm {} + > /tmp/out"]) {
+    // `+` ends the arm only right after `{}` (find's own rule): a bare `+` earlier is an argument, and a writer after it
+    // is still the arm's (the commit security review of this row).
+    for (const command of ['find ~/.cc-sessions -exec rm {} \\;', 'find ~/.cc-sessions -exec rm {} +', "find ~/.cc-sessions -name '*.log' -exec rm {} + > /tmp/out",
+      'find ~/.cc-sessions -exec nice + cp /tmp/p {} \\;', 'find ~/.cc-sessions -name x -exec env + rm {} +']) {
       expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
     }
   });
