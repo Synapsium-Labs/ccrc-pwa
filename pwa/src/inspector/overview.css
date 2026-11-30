@@ -3,7 +3,9 @@
    take the ink of the page they sit on, as they did in the inspector rail.
 
    THE PANE. `SessionScreen` wraps `.chat` in `.session-pane`, whose `data-overview` is the decider's answer
-   (`overviewPlacement.ts`): `sheet` below the desk, where the pane is a plain block and `.chat` keeps its phone rules, and
+   (`overviewPlacement.ts`): `sheet` below the desk, where the pane is a plain block and `.chat` keeps its phone rules
+   (with the sign-in resume banner above it, `fleet.css` makes the pane a column round the chat, so a rule there that
+   selects the chat by its parent goes through the pane), and
    `column` or `float` at a desk, where the pane takes the detail pane's whole height as `.chat` did (`shell.css`'s
    `.shell-detail .chat`). Keyed on the attribute, never on a width here, so the card's place has one decider.
 
