@@ -123,3 +123,150 @@ fold.
   reader of the row's landing fact, whose one reader is `landingOf`, and the slot reads none. Wave E fills the slot under
   the new name. The first push's local evidence had not run `server/test/rings`; the fix round ran it whole.
 - No deviation was found that needs a number.
+
+---
+
+# The session overview card, wave B: the card placed at a desk (desktop polish wave 213, run 4465)
+
+The task note for wave 213, written by its worker for the coordinator to fold into the ledger. It covers plan wave B
+(tasks B0 to B5) of the same plan and spec, read from the read-only copies the brief named, with the coordinator's rulings
+of 2026-11-30 (ruling 1: every 1280 / 1279 reads 1040 / 1039) and two rulings asked for in this wave (section 3). Each claim
+says whether it was **measured** on this branch or **inferred**. Line numbers are not used; trust the code.
+
+What changes for a person: at a desk the session's overview card is placed in the session pane, in both skins; Refined's
+Inspector rail is no longer placed; the task, mail and helpers strips leave the chat at every desk width. The phone is as
+on `main` (wave C), and so is the header, less one door added (the Overview button) and nothing removed (wave D).
+
+## 1. What each task did
+
+| Task | Commit | What it did |
+|---|---|---|
+| B0 | `fix(pwa): wave A's carried review findings…` | F1 (the coordinator's ruling): the Mail section hands `MailStrip` every delivery and folds nothing; the strip is its own fold, so its count, newest headline and parked, blocked and held marks cover them all, and the heading's count is the strip's. F3: `SESSION_CHIP_KINDS` is derived from a complete `Record` over `SessionChipKind` (the header's chip kinds less `status`, `coordination`, `pr` and `details`), so a kind the header gains is a compile error until it is placed; the test's samples are typed over the same type. F4: `helpersView(input, drawn)` takes the rows the card draws, so the "not known" notes count the drawn rows alone while the counts stay whole. F5: a case renders the rail itself and holds its Helpers section to no count and no fold. F6: one literal case pins `OVERVIEW_ROWS` at 5. |
+| B1 | `test(pwa): characterise useMeasuredColumn…`, `refactor(pwa): useMeasured owns the element observer`, `feat(pwa): overviewPlacement decides…` | A move, characterised first: `use-measured.test.tsx` was green against the hook in `runColumn.ts` before the observer moved to `lib/useMeasured.ts`, and green after with no edit. `inspector/overviewPlacement.ts` (L1): `OVERVIEW_COLUMN_MIN = 1040`, `OVERVIEW_FLOAT_WIDTH = 320`, `overviewPlacement(desk, paneWidth)` (sheet below the desk; at a desk a column from 1040, else float, an unmeasured pane included), `overviewOpensOn`, `overviewHoldsStrips`. The CSS census case is in `skin-axis-census.test.ts`, committed with `overview.css` in B3's commit, where the file is born. |
+| B2 | `feat(pwa): toggle-overview replaces toggle-inspector` | The command context's `inspector` field is `overview` (`OverviewCommandTarget { placement, open, toggle }`); the slot moved from `inspectorShown.ts` to `inspector/overviewTarget.ts` with `OVERVIEW_ID`; `toggle-overview` ("Show or hide the overview", `i`) replaces `toggle-inspector`; `OverviewToggle` replaces `InspectorToggle` in Refined's chrome and, after `HeaderDoors`, in the shared header. The rail publishes nothing, so `InspectorToggle.tsx` and the frame's `flipInspector` went with the command (wave F's list had them). |
+| B3 + B4 | `feat(pwa): the overview card opens as a column beside the chat, and floats below 1040` | One commit: the column, its fold and the float are one component (`OverviewCard`). `SessionScreen` wraps `.chat` in `.session-pane` (`data-overview` = the decider's answer), measures the pane with `useMeasured`, and renders `<OverviewCard key={id} …/>` beside the chat; the chat keeps its node. The column is open on arrival, 320 wide, full height beside the chat; the button or `i` folds it to a rail holding an unfold door, for the visit; nothing is stored. The float is closed on arrival; opened, 320 wide under the header (`--session-head-h`, measured on the pane) and above the composer; it closes on the button, `i`, Escape (a window listener in the capture phase, prevented, so `useEscapeInterrupt` never reads it; focus to the Overview button) and a pointer down in the chat (capture, never prevented or stopped; the Overview button excepted). Hover opens nothing. The strips follow `overviewHoldsStrips`. Refined's set places no inspector (`Inspector: null`), so no skin draws the frame's aside. The card is a `<section aria-label="Overview">` inside `main`. |
+| ruling B | `feat(pwa): until wave D the card's Session section leaves the details to the header` | Section 3. |
+| B5 | `test(pwa): overview card placement in a browser`, `test(pwa): three more browser pins read the overview card`, `test(pwa): Instrument's header at 900 is held to 201 px until wave D` | A new browser file (section 5); the browser files that read the rail or the strips at a desk read the card. |
+| fixes | `fix(pwa): the pane defines --session-head-h…`, `fix(pwa): the Overview button shows its glyph alone below 1280…` | Section 4's first full run, and section 3's header growth. |
+
+Decisions of mine, each with its case: Escape from a text field closes the float but is not prevented, so the field keeps
+its own Escape and focus stays there ("Escape from the composer closes the float…"); a screen re-pointed at another
+session opens the card afresh because the card is keyed by the id itself (the App also keys the screen); a placement
+change (column to float) takes the new placement's opening rule; the Overview button shows its glyph alone below 1280, as
+the Goals door does.
+
+## 2. Red first, and the mutants
+
+Red first, measured: B0's cases against the code before their fix: F1 "Mail hands MailStrip every delivery and folds
+nothing…" (`expected '5' to be '8'`), F4 "Helpers' "not known" notes count only the rows drawn while folded…" (`… to
+contain 'tokens not known for 5 workflows'`), F3 by the type check (`TS2724: no exported member 'SessionChipKind'`). The
+decider's suite against no module (fails to resolve). B2 to B4's tests at the head over the source as it stood before B2
+(`9ca5a43752`, B2 to B4's added files removed), in a scratch clone: 11 cases red, among them `command-registry` (2),
+`control-census` (2), `helpers-section` "at a desk, in either skin, the column draws no Helpers strip…", `inspector` (5:
+the rail cases and "at a desk the task and mail strips are not in the column…"), `target-slot`, and `skin-switch` "a folded
+column stays folded across a switch…" (`open to begin with: expected null to be 'true'`); `overview-card` and
+`skin-axis-census` red at load. The B2 to B4 cases were written after their code was drafted and before it was run, so
+each "never" was also measured by a mutant. Ruling B's case was red first ("the details are drawn once": 2 found).
+
+Mutants: each one exact text swap in a scratch clone under the session's temp root, the named suites run through the
+supported runner, the file restored. 25 mutants, 25 killed.
+
+| Mutant | The decision it breaks | Killed by |
+|---|---|---|
+| F1-mail-slice | the strip handed a slice | inspector: "Mail hands MailStrip every delivery…" |
+| F4-notes-whole | the notes count every row | inspector: "Helpers' "not known" notes count only the rows drawn…" |
+| F5-rail-helpers-fold | `<HelpersSection fold />` in the rail | inspector: "the rail's own Helpers section has no count and no fold" |
+| F6-rows-6 | `OVERVIEW_ROWS = 6` | overview-words: "folds past five rows: OVERVIEW_ROWS is 5" |
+| F3-new-chip-kind | a header chip kind the card forgets | the type check (`overviewWords.ts` and the test's samples: TS2741) |
+| P-threshold-gt | a column from 1041 | overview-card: the column cases, both skins |
+| P-unmeasured-column | an unmeasured pane taken for a column | overview-placement: "a desk pane not yet measured floats…" |
+| P-window-not-pane | the window's width, not the pane's | overview-card: the column cases and "the folded rail's door…" |
+| P-column-closed-on-arrival | the column closed on arrival | overview-placement and overview-card |
+| S-strips-stay-in-chat | the strips never leave the chat | inspector (strips at a desk) and overview-card (strips once) |
+| K-card-not-keyed-by-session | the fold kept across sessions | overview-card: "a screen re-pointed at another session…" |
+| E-escape-not-prevented | the turn stopped by the card's Escape | overview-card: "Escape closes an open float and does not interrupt…" |
+| E-escape-bubble-phase | the listener in the bubble phase | the same case, and "with the float closed, Escape still interrupts" |
+| E-escape-focus-not-returned | focus left on the body | the same case |
+| E-text-field-escape-taken | the composer's Escape prevented | overview-card: "Escape from the composer closes the float…" |
+| C-press-swallowed | the press prevented and stopped | overview-card: "a press in the chat closes the float and still does what it does…" |
+| C-press-ignored | no close on a press in the chat | the same case |
+| C-press-on-own-door-closes | the Overview button's press closes it first | overview-card: "a press on the Overview button itself is the toggle…" |
+| H-hover-opens | hover opens the card | overview-card: "hover opens nothing" |
+| D-command-offered-everywhere | `toggle-overview` offered with no card | overview-card: the command cases, both skins, and the shortcuts sheet |
+| L-card-an-aside | the card an `<aside>` in `main` | overview-card: the column cases |
+| W-css-width-300 | a width in `overview.css` that is not the decider's | skin-axis-census: "every pixel width…" |
+| R-rail-placed-again | Refined's set placing an inspector | inspector: the rail cases |
+| B-details-in-card-again | ruling B's prop ignored | overview-card (1 case), session-panel-words (12), delegation-rows (16) |
+| G-overview-word-below-1280 | the button's word shown below 1280 | session-header: Instrument at 900 (2) |
+
+## 3. The coordinator's rulings asked for in this wave
+
+- **Ruling B (mail 45001): the details once.** At a column desk the card's Session section drew `SessionDetails` while
+  the header still drew every fact, so the worktrees section and its controls were on the page twice (measured:
+  `session-panel-words` 8 red, `delegation-rows` 20 red). Until wave D the card passes `details={false}` to
+  `SessionSection`, which then draws the fact chips only (`sessionSectionShows(view, withDetails)`). The two browser files
+  read "once" as they did.
+- **Ruling A (mail 45073): Instrument's header at 900.** The Overview button is a new door in the shared header. With its
+  word from 900 Instrument's header at a 900 window measured 241.6 px; glyph-only below 1280 it measures 200.8 px, over the
+  accepted 188. `HEAD_900_PX` is 201, with the reason beside it. Related, under my own brief and confirmed by the same mail:
+  `goals-door-height`'s "equal where the line has slack" pin leaves Instrument at a 1200 window (the button took that slack);
+  its "at most the door's own row" bound still holds at 1200 and at every desk width.
+
+## 4. Evidence
+
+Every run went through the supported runner with the local flag, foreground, one at a time. Measured:
+
+| What | Where | Result |
+|---|---|---|
+| The first whole pwa suite after the implementation | `14666d9395` | **red**: 2 of 24,203 cases (2 skipped), `css-vars` ("leaves nothing unresolved"; "and reds on the exact defect…"): `--session-head-h` read in `overview.css` with no stylesheet defining it. Fixed: the pane defines its default |
+| The whole pwa suite (717 files, in two halves) | `548027a46a` | 24,188 green, 2 skipped |
+| Every pwa suite this wave adds or changes, and every one that reads the inspector, the rail, `data-inspector`, the strips, the command registry or the session screen (91 files, found as text across `pwa/test`) | `14666d9395` | 3,632 green, no type errors |
+| The pwa suites that read `chat.css` or the keycap words (36 files, contrast and the control census among them) | `8dc7a83dc0` | 1,929 green |
+| The pwa tree scanners and censuses (32 files: control, literal, role, shape, skin-axis, css-vars, w7 single readers, docs scans…), contrast and review contrast | `14666d9395` (inside the whole run above) | green but `css-vars` (above) |
+| The pwa type check | `7b11b97dac` | clean |
+| The server's ring guards (`server/test/rings`), growth, anchors, citations, D-TBD, ownership, single-definition, deviation refs | `548027a46a` | 74 files, 2,051 green, 3 skipped |
+| The wave's browser files, on this box's Chromium: `overview-card` (new), `helpers-rail`, `chat-width`, `session-panel-words`, `delegation-rows` | `14666d9395` | 175 green |
+| More browser files that read the chat, the strips or the header: `goals-door-height`, `instrument-desk`, `lanes-row`, `session-header` | after their edits (`7b11b97dac`) | 29, 33, the ring cases and 76 green |
+| Other browser files that read the chat or the strips (`console-spacing`, `archive-claims-sheet`, `chat-foot`, `compaction-fold`, `ask-inline`, `frame-cost`, `one-waiting-page`, `refusal-copy`, `session-timers`, `chat-history`, `role-fact`, `tool-activity`, `instrument-group-seen`, `mail-rows`, `tool-well-colour`, `tool-group-fit`, `sheet-stack-hide`) | `14666d9395` | green |
+| The docs guards over this note | this note's commit | see the wave-done mail |
+
+The browser files run for real only in the merge queue, which is their arbiter; the files not named above were not run
+locally. The hunks in files other sessions held went in only after their holders' yes to the exact hunks: `commands.ts`
+and `command-registry.test.ts` (mails 44953 and 44969), `contrast.test.ts` (44979), `instrument-desk.browser.test.ts`
+(45055).
+
+## 5. The before and after screenshots, and the browser proof
+
+`browser/overview-card.browser.test.ts` places the card at 900, 1280, 1440 and 1920 px windows in both skins, dark
+(Phosphor) and light, and asserts the decider's answer for the pane each gives: a column at a pane of 1040 and wider (1440
+and 1920 in both skins), a float below (900 and 1280). It carries the retired `inspector-hide` browser file's guards in the
+card's terms. With `CCRC_SHOTS=<dir>` it saves one picture per view.
+
+The before and after pictures come from the browser tests' own fixture app (a working session with a PR, seven tasks and
+one mail) by a scratch browser file that is not committed, at 1280, 1440 and 1920 px in both skins and both palettes, once
+over `main` (`fd0d3866de`) and once at `14666d9395`, each in a scratch clone. Saved under the session's temp root:
+
+- before: `<temp root>/shots/before/session-<skin>-<palette>-<width>.png`
+- after: `<temp root>/shots/after/session-<skin>-<palette>-<width>.png`, and at 1280, the float opened:
+  `…-1280-overview-open.png`
+
+Read by eye: at 1440 and 1920 the card is a column beside the chat in both skins and the strips are gone from the chat; at
+1280 the float is closed on arrival and, opened, stands under the header and stops above the composer.
+
+## 6. For the ledger, and for wave D
+
+- **Wave D's first steps** (the coordinator's word): remove `SessionSection`'s `details` prop and the card's
+  `details={false}` (`OverviewSections.tsx`); re-pin Instrument's header height at 900 (`HEAD_900_PX`, 201 until then);
+  retire `browser/goals-door-height.browser.test.ts` (Instrument 1200 is out of its `EQUAL_WIDTHS` until then).
+- Done in this wave from wave F's list, because their only caller went in B2: `InspectorToggle.tsx` and the frame's
+  `flipInspector`. `inspector-hide.test.tsx` keeps only the stored choice's case (wave F retires the choice and the file);
+  `browser/inspector-hide.browser.test.ts` is deleted with its timing row in `slowFirst.ts`, its guards carried by
+  `overview-card.browser.test.ts`. `InspectorRail.tsx` stands, unplaced, until F.
+- `helpers-section.test.tsx` reads the strip's wide form at 899 (`WIDE_STRIP`), where it read 1280: the strip is drawn
+  only below the desk now.
+- The plan's B3 "Refined's frame has an empty `<aside>`" reads "no aside": with `Inspector: null` the frame draws none,
+  as in Instrument; the case asserts no rail and `data-inspector="none"`.
+- The plan's B4 Escape cases are in `overview-card.test.tsx`, not `session-screen-refusals.test.tsx` (unchanged).
+- A slip, no harm: one edit to my own new test file (`use-measured.test.tsx`) went through a shell `sed -i`, not the file
+  tools; every other tree edit went through the file tools.
+- No deviation was found that needs a number.
