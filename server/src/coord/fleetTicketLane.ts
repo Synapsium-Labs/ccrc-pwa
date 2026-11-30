@@ -101,7 +101,7 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
       projects.push({
         project: row.project, teamKey: row.teamKey, mode: linking.mode,
         slug: linking.measured.state === 'measured' ? linking.measured.slug : null,
-        on: autoTicketFor(row, setting.value), managed: state === 'migrated' ? 'yes' : state === 'unmeasured' ? 'unmeasured' : 'no',
+        on: autoTicketFor({ teamKey: row.teamKey, autoTickets: row.autoTickets ?? 'default' }, setting.value), managed: state === 'migrated' ? 'yes' : state === 'unmeasured' ? 'unmeasured' : 'no',
       });
     } catch (err) { warnItem(d, `the state of ${row.project}`, err); }
   }

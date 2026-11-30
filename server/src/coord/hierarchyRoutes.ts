@@ -307,8 +307,8 @@ export function registerHierarchyRoutes(app: FastifyInstance, opts: HierarchyRou
           return {
             project: r.project, teamKey: r.teamKey, initiatives: r.initiatives, linearOwner: r.linearOwner,
             ownerNow: ownerNow(plan, rows, r, routes), ownsTeam: r.ownsTeam, state: st.state, stateAt: st.at, itemId: st.itemId, inboundWaiting: plan.inboundWaiting(r.project),
-            autoTickets: r.autoTickets,
-            ...(global === null ? {} : { autoTicketsNow: autoTicketFor({ teamKey: r.teamKey, autoTickets: r.autoTickets }, global.value) ? 'on' as const : 'off' as const }),
+            autoTickets: r.autoTickets ?? 'default',
+            ...(global === null ? {} : { autoTicketsNow: autoTicketFor({ teamKey: r.teamKey, autoTickets: r.autoTickets ?? 'default' }, global.value) ? 'on' as const : 'off' as const }),
           };
         })),
         coordinators: plan.coordinatorIdsOf().map((id) => ({ id, live: opts.presenceOf(id) === 'alive' })),
