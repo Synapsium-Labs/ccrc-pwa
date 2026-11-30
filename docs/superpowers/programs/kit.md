@@ -116,6 +116,13 @@ the operator approved that day.
   and the live arm refuses it. So the reviewer lane goes live only after one of two steps: the operator trims the
   reviewer role layer to the `ccrc` package alone, or a later wave delivers package bytes through the test box's
   capture (K14).
+- Wave 4's Task 1 measured on two builds (2.1.332 and 2.1.330):
+  - A home plugin's own tool server reads off under `--setting-sources project,local`.
+  - `--strict-mcp-config` drops a `--plugin-dir` package's own server, so the composition uses no strict flag; Route B
+    alone switches the home's servers off.
+  - The lane env, the status line and ccrc's hook arrive through the one `--settings`.
+  - A package's skills are listed as `<package>:<skill>`, for example `ccrc:ccrc-reviewer`. PR B must measure that a
+    brief's "Run the ccrc-reviewer skill" resolves to that name before any reviewer launches on its kit.
 - Wave 0's PR stays one PR although the review judge reads its diff over its editorial bound (routine call,
   2026-11-29: the judge is not a required check, and the wave's parts only make sense together).
 
