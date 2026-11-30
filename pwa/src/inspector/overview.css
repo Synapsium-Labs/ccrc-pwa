@@ -10,6 +10,9 @@
    THE WIDTHS are the decider's: the card is 320 wide as a column and as a float (`OVERVIEW_FLOAT_WIDTH`), and
    `skin-axis-census.test.ts` reds any other width written here. */
 .session-pane {
+  /* The header's height, for a floating card to stand under it: the session screen measures the header and sets this on
+     the pane's own style, which overrides the default here. */
+  --session-head-h: 0px;
   position: relative;
   min-width: 0;
 }
@@ -62,11 +65,11 @@
    reflows. */
 .overview--float {
   position: absolute;
-  top: var(--session-head-h, 0px);
+  top: var(--session-head-h);
   right: 0;
   z-index: var(--z-header);
   width: 320px;
-  max-height: calc(100% - var(--session-head-h, 0px) - var(--composer-h, 0px));
+  max-height: calc(100% - var(--session-head-h) - var(--composer-h, 0px));
   overflow-y: auto;
   border: 1px solid var(--edge-subtle);
   border-right: 0;
