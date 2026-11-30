@@ -9,6 +9,7 @@
   },
   "mainMarker": "You are (an interactive agent|an agent working with the user|Claude Code)",
   "kitCcrc": true,
+  "kitLiveSettings": true,
   "repoUnderHome": true,
   "launch": {
     "args": [
@@ -16,7 +17,7 @@
       "--debug-file",
       "@RIG_ROOT@/logs/claude-debug.txt",
       "--settings",
-      "@RIG_HOME@/.cc-sessions/kit/run/project-a-calm-mesa.settings.json",
+      "@RIG_KIT_SETTINGS@",
       "--setting-sources",
       "project,local",
       "--plugin-dir",
@@ -59,11 +60,6 @@
       }
     },
     "files": [
-      {
-        "in": "root",
-        "path": "fixhome/.cc-sessions/kit/run/project-a-calm-mesa.settings.json",
-        "text": "{\"autoContinueAtUsageLimit\":false,\"crossSessionInbound\":\"refuse\",\"env\":{\"CCRC_KIT_W0_LANE_ENV\":\"KIT-W2-LIVE-LANE-ENV-CANARY\"},\"hooks\":{\"PermissionRequest\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PostCompact\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PostModelSwitch\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PostToolUse\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PreCompact\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PreModelSwitch\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"PreToolUse\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}],\"matcher\":\"*\"}],\"SessionEnd\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"type\":\"command\"}]}],\"SessionStart\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"Stop\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"StopFailure\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"SubagentStart\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"SubagentStop\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"bash \\\"$HOME/.cc-sessions/session-hook.sh\\\"\",\"timeout\":600,\"type\":\"command\"}]}]},\"idleCompaction\":true,\"permissions\":{\"deny\":[\"Bash(rig-sentinel:*)\"]},\"statusLine\":{\"command\":\"bash \\\"$HOME/.claude/statusline-command.sh\\\"\",\"type\":\"command\"}}"
-      },
       {
         "in": "root",
         "path": "fixhome/.claude/statusline-command.sh",
