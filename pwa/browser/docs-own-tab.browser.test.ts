@@ -3,14 +3,16 @@
 //   - the reader fills the tab: the detail pane starts at the page's left edge (no gutter where the nav column was) and
 //     spans the viewport, and nothing scrolls sideways;
 //   - the tab bar's one link back is reached by the keyboard right after the skip link, shows a visible focus ring, and
-//     is named "Console, opens in a new tab"; it opens the console in a new tab (`target="_blank"`, href `/`);
+//     is named "Console"; it is an ordinary in-app link (href `/`, no target) that moves this tab to the console;
 //   - the tab's title names the document.
 // Below the desk width (fix round 1, L1): a tab whose first page was a Docs address stays a Docs tab, so a Docs tab
 // resized from 1280 to 640 and back keeps the same reader, opens no fleet socket and scrolls nothing sideways, and a Docs
 // address loaded first at 390 x 844 draws the reader alone with no bar above its head and no link back (fix round 3): the
 // way back there is the reader's Back, which at the index moves the tab to the console in place. A phone that moves to Docs
-// inside the console keeps the console's Docs screen, as before: no tab bar, no link back. Every case prints its figures on
-// a `DOT-FIGURE` line.
+// inside the console keeps the console's Docs screen, as before: no tab bar, no link back. No Docs link or command opens a
+// new browser tab: from the console, the bar's Docs place and the palette's "Go to Docs" move the same page, and from a Docs
+// tab the Console link does, after which Browser Back stays inside the console. Every case prints its figures on a
+// `DOT-FIGURE` line.
 //
 // No server, no ccd: `/api/docs` answers one leaf from fixtures, as docs-compact-head.browser.test.ts's sessions do.
 //
@@ -176,13 +178,13 @@ describe('a Docs tab at a desk, in a real Chrome', () => {
         expect(back).not.toBeNull();
         expect(back!.inBar).toBe(true);
         expect(back!.href).toBe('/');
-        expect(back!.target).toBe('_blank');
+        expect(back!.target, 'no target: it moves this tab').toBeNull();
         expect(back!.focusVisible).toBe(true);
         // What the note states (fix round 1, A6): a 2px solid ring, and the tap floor, 44px.
         expect(back!.outlineStyle).toBe('solid');
         expect(back!.outlineWidth).toBe('2px');
         expect(back!.height).toBe(44);
-        const named = app.page.getByRole('link', { name: 'Console, opens in a new tab', exact: true });
+        const named = app.page.getByRole('link', { name: 'Console', exact: true });
         expect(await named.count()).toBe(1);
       } finally {
         await app.ctx.close();
@@ -306,47 +308,86 @@ describe('a Docs page reached inside the console on a phone, in a real Chrome, u
   }
 });
 
-// A TAB OPENED FROM THE CONSOLE (fix round 2, R4): the console marks its own tab in the tab's store, and a new tab opened
-// from it, by a plain new-tab anchor (the bar's Docs place) or by a command (the palette's "Go to Docs", `useFollowLink`),
-// has no opener and gets no copy of that mark, so it starts as a Docs tab.
-describe('a tab opened from the console, in a real Chrome', () => {
-  for (const how of ['the bar’s Docs place', 'the palette’s Go to Docs'] as const) {
-    it(`by ${how}: a Docs tab, with no copy of the console's mark`, async () => {
-      const app = await openAt(DESK, REFINED, '/fleet');
-      try {
-        await app.page.waitForFunction(() => document.querySelector('.app-shell') !== null, null, { timeout: 90_000, polling: 100 });
-        await app.page.waitForTimeout(300);
-        const mark = await app.page.evaluate(() => sessionStorage.getItem('ccrc-tab'));
-        const opened = app.ctx.waitForEvent('page', { timeout: 30_000 });
-        if (how === 'the bar’s Docs place') {
-          await app.page.click('nav[aria-label="Primary"] a[href="/docs"]');
-        } else {
-          await app.page.keyboard.press('Control+k');
+// NO DOCS LINK OPENS A BROWSER TAB. From a console tab, the bar's Docs place (a real anchor at a desk, the phone bar's button
+// on a phone) and the palette's "Go to Docs" (a desk) move the SAME page to Docs: no `page` event, the console stays the
+// console (no `data-tab`, the tab's mark still reads `console`). From a quiet Docs tab at a desk, the bar's Console link moves
+// the same page to the console, and Browser Back returns to the document INSIDE the console, never to the quiet shell.
+describe('Docs links keep to one tab, in a real Chrome', () => {
+  for (const [label, view] of [['1280', DESK], ['390', PHONE]] as const) {
+    const desk = view === DESK;
+    for (const how of (desk ? ['the bar’s Docs place', 'the palette’s Go to Docs'] : ['the phone bar’s Docs button']) as readonly string[]) {
+      it(`${label}, from the console, by ${how}: this page moves to Docs, no tab opens, and it stays the console`, async () => {
+        const app = await openAt(view, REFINED, '/fleet');
+        try {
+          await app.page.waitForFunction(() => document.querySelector('.app-shell') !== null, null, { timeout: 90_000, polling: 100 });
           await app.page.waitForTimeout(300);
-          await app.page.keyboard.type('Go to Docs');
-          await app.page.waitForTimeout(300);
-          await app.page.keyboard.press('Enter');
+          const newPages: unknown[] = [];
+          app.ctx.on('page', (p) => { newPages.push(p); });
+          if (how === 'the bar’s Docs place') {
+            await app.page.click('nav[aria-label="Primary"] a[href="/docs"]');
+          } else if (how === 'the phone bar’s Docs button') {
+            await app.page.click('nav.shell-phone-nav button:has-text("Docs")');
+          } else {
+            await app.page.keyboard.press('Control+k');
+            await app.page.waitForTimeout(300);
+            await app.page.keyboard.type('Go to Docs');
+            await app.page.waitForTimeout(300);
+            await app.page.keyboard.press('Enter');
+          }
+          await app.page.waitForFunction(() => location.pathname === '/docs', undefined, { timeout: 20_000 });
+          await app.page.waitForTimeout(500);
+          const f = await app.page.evaluate(() => ({
+            path: location.pathname,
+            docsTab: document.querySelector('.app-shell')?.getAttribute('data-tab') ?? null,
+            mark: sessionStorage.getItem('ccrc-tab'),
+          }));
+          console.log(`DOT-FIGURE same-tab ${label} ${how} ${JSON.stringify({ f, newPages: newPages.length, pages: app.ctx.pages().length })}`);
+          expect(newPages.length, 'no browser tab opened').toBe(0);
+          expect(app.ctx.pages()).toHaveLength(1);
+          expect(f.path).toBe('/docs');
+          expect(f.docsTab, 'the console draws Docs inside itself').toBeNull();
+          expect(f.mark, 'the console still marks its own tab').toBe('console');
+        } finally {
+          await app.ctx.close();
         }
-        const tab = await opened;
-        await tab.waitForLoadState('load');
-        await tab.waitForFunction(() => document.querySelector('.app-shell') !== null, null, { timeout: 90_000, polling: 100 });
-        const f = await tab.evaluate(() => ({
-          path: location.pathname,
-          docsTab: document.querySelector('.app-shell')?.getAttribute('data-tab') ?? null,
-          mark: sessionStorage.getItem('ccrc-tab'),
-          opener: window.opener === null,
-        }));
-        const here = await app.page.evaluate(() => ({ path: location.pathname, docsTab: document.querySelector('.app-shell')?.getAttribute('data-tab') ?? null }));
-        console.log(`DOT-FIGURE opened ${how} ${JSON.stringify({ mark, f, here })}`);
-        expect(mark, 'the console marked its own tab').toBe('console');
-        expect(f.path).toBe('/docs');
-        expect(f.docsTab).toBe('docs');
-        expect(f.mark, 'the new tab starts with no mark').toBeNull();
-        expect(f.opener).toBe(true);
-        expect(here).toEqual({ path: '/fleet', docsTab: null });
-      } finally {
-        await app.ctx.close();
-      }
-    }, 180_000);
+      }, 180_000);
+    }
   }
+
+  it('1280, from a quiet Docs tab, the Console link moves this tab to the console and Browser Back stays inside it', async () => {
+    const app = await openLeaf(DESK, REFINED);
+    try {
+      const newPages: unknown[] = [];
+      app.ctx.on('page', (p) => { newPages.push(p); });
+      expect(await app.page.evaluate(() => document.querySelector('.app-shell')?.getAttribute('data-tab') ?? null)).toBe('docs');
+      await app.page.getByRole('link', { name: 'Console', exact: true }).click();
+      // The console's root redirects in place to the fleet.
+      await app.page.waitForFunction(() => location.pathname === '/fleet', undefined, { timeout: 20_000 });
+      await app.page.waitForFunction(() => document.querySelector('.shell-nav') !== null, undefined, { timeout: 30_000 });
+      const toConsole = await app.page.evaluate(() => ({
+        path: location.pathname,
+        docsTab: document.querySelector('.app-shell')?.getAttribute('data-tab') ?? null,
+        mark: sessionStorage.getItem('ccrc-tab'),
+      }));
+      await app.page.goBack();
+      await app.page.waitForFunction((p) => location.pathname === p, LEAF, { timeout: 20_000 });
+      await app.page.waitForTimeout(500);
+      const back = await app.page.evaluate(() => ({
+        path: location.pathname,
+        docsTab: document.querySelector('.app-shell')?.getAttribute('data-tab') ?? null,
+        nav: document.querySelectorAll('.shell-nav').length,
+      }));
+      console.log(`DOT-FIGURE console-link ${JSON.stringify({ toConsole, back, newPages: newPages.length, pages: app.ctx.pages().length })}`);
+      expect(newPages.length, 'no browser tab opened').toBe(0);
+      expect(app.ctx.pages()).toHaveLength(1);
+      expect(toConsole.path).toBe('/fleet');
+      expect(toConsole.docsTab, 'the tab is the console now').toBeNull();
+      expect(toConsole.mark).toBe('console');
+      expect(back.path).toBe(LEAF);
+      expect(back.docsTab, 'Browser Back never brings the quiet shell back: the console hosts the document').toBeNull();
+      expect(back.nav, 'the console’s own nav is drawn').toBeGreaterThan(0);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 180_000);
 });

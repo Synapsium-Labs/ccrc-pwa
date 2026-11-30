@@ -103,8 +103,8 @@ export function ScreenFallback({ error, reload = () => location.reload() }: { er
           Reload
         </Button>
       )}
-      {/* In a Docs tab the way out is the tab bar's own link back, to the console's root by the tab rule: at a desk a new tab,
-          never the console drawn here (desktop polish wave 174, fix round 1 A1). In the console it is the move it always was. */}
+      {/* In a Docs tab the way out is the tab bar's own link back, an in-app link to the console's root that moves this tab
+          (desktop polish wave 174, fix round 1 A1). In the console it is the move it always was. */}
       {docsTab ? (
         <ConsoleLink label="Back to the console" />
       ) : (

@@ -62,11 +62,12 @@ const RELEASE_CONSEQUENCE =
 const CRITICAL = 75;
 
 /** The sheet's Docs row (docs design 4.8): an anchor wearing the ghost button, at the address `sessionDocsHref` built, with the
- *  Docs tab rule's props (`useTabLink`, desktop polish wave 174). A tap closes the sheet as well as following the link. */
+ *  in-app link's props (`useTabLink`, desktop polish wave 174): a plain tap moves this tab, at every width. A tap closes the
+ *  sheet as well as following the link. */
 function DocsRow({ docs, onClose }: { docs: SessionDocsLink; onClose: () => void }): ReactNode {
   const props = useTabLink()(docs.href);
   return (
-    <a {...props} className={cn(GHOST_ANCHOR, 'docs-session-row')} onClick={(e) => { onClose(); props.onClick?.(e); }}>
+    <a {...props} className={cn(GHOST_ANCHOR, 'docs-session-row')} onClick={(e) => { onClose(); props.onClick(e); }}>
       {docs.label}
     </a>
   );
@@ -365,9 +366,8 @@ export function SessionActionsSheet({
 
           {/* Docs for this session (docs design 4.8): the row right after Restart and its notes, an anchor wearing the
               ghost button, to the href `sessionDocsHref` built; no row when the project fails the project grammar. Its
-              address is a real one, so the browser's middle click and copy link work on it. At a desk it opens a Docs tab
-              of its own (the Docs tab rule, desktop polish wave 174), below one it moves within the app; either way the
-              sheet closes. */}
+              address is a real one, so the browser's middle click and copy link work on it. A plain tap moves this tab, at
+              every width, and the sheet closes. */}
           {docsLink !== null && <DocsRow docs={docsLink} onClose={onClose} />}
 
           <Button variant="ghost" onClick={() => setSwapOpen(true)}

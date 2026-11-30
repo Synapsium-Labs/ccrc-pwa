@@ -1,7 +1,9 @@
 // A Docs tab (desktop polish wave 174): at a desk a Docs route draws the reader alone, in both skins, and is quiet. It
 // mounts no fleet column, accounts strip or top bar, no toast host, badge, fleet sheets, palette or splash, opens no fleet
 // stream and asks nothing but the Docs API; the sign-in and block screens still draw there. Its title names the document,
-// and its one link back opens the console in a new tab. What a tab is comes from its history alone, never its width, and
+// and its one link back is an ordinary in-app link to the console, which moves THIS tab (nothing opens a new browser tab;
+// the tab then is the console for good, so Browser Back never brings the quiet shell back). What a tab is comes from its
+// history alone, never its width, and
 // survives a reload (fix rounds 1 and 2): a tab that has shown only Docs pages is a Docs tab at any width, and a console
 // that moves to a document shows it inside the console at any width, characterised below as it is on main.
 //
@@ -16,7 +18,8 @@
 //   the gated Overlord start ......................... "opens no fleet stream and asks only the Docs API"
 //   the gated session preload ........................ "loads no session screen"
 //   the title effect ................................. "titles the tab with the document" / "gives the console its title back"
-//   `ConsoleLink` through `useTabLink` ............... "its one link back opens the console in a new tab"
+//   `ConsoleLink` an in-app anchor (no target, no new-tab name)
+//                                                      .. "its one link back is the in-tab Console link, and Back stays in the console"
 //   LoginScreen / BlockScreen kept in the branch ..... "still draws the sign-in screen and the block screen"
 //   `docsSoFar` in `App` (history, not width) ........ "narrowed below the desk width and widened again, it stays a Docs tab",
 //                                                      "a console widened while it shows a document … is the console throughout"
@@ -24,7 +27,7 @@
 //                                                      document in the app, is the console"
 //   `wasConsoleTab()` at the start (R4) .............. "a console reloaded on a Docs address is the console", and the release case
 //   `markConsoleTab()` for a console (R4) ............ the same cases
-//   `useFollowLink` in the reader's Back (F1) ........ "the reader's Back at the Docs index"
+//   `useFollowLink` in the reader's Back (F1) ........ "the reader's Back at the Docs index" (moves this tab, opens nothing)
 //   the gated witness exchange (Overlord W1) ......... "a Docs tab starts no witness exchange, and starts one once it is the console"
 //   the witness exchange's sign-in term .............. "on a console tab, sign-in lost stops the witness exchange …"
 //   the effect returning the exchange's stop .......... the same case (no ask in a repeat while signed out)
@@ -212,16 +215,27 @@ describe('a Docs tab draws the reader alone', () => {
         expect(shell()).toHaveAttribute('data-tab', 'docs');
       });
 
-      it('its one link back opens the console in a new tab', async () => {
+      it('its one link back is the in-tab Console link, and Browser Back stays in the console', async () => {
         await mount(DOC);
+        const open = vi.spyOn(window, 'open').mockReturnValue(null);
         const bar = document.querySelector<HTMLElement>('header.shell-tab-bar')!;
-        const back = within(bar).getByRole('link', { name: 'Console, opens in a new tab' });
+        const back = within(bar).getByRole('link', { name: 'Console' });
         expect(back).toHaveAttribute('href', '/');
-        expect(back).toHaveAttribute('target', '_blank');
-        expect(back).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(back.getAttribute('target')).toBeNull();
         expect(within(bar).getAllByRole('link')).toHaveLength(1);
         // Outside the reader's head, whose action row is the reader's own.
         expect(back.closest('.docs-head')).toBeNull();
+        // A plain click moves this tab: the shell is the console now, and nothing was opened.
+        await act(async () => { fireEvent.click(back); await new Promise((r) => setTimeout(r, 30)); });
+        expect(open).not.toHaveBeenCalled();
+        // The console's root redirects in place to the fleet, so no entry of its own stands between the document and here.
+        expect(location.pathname).toBe('/fleet');
+        expect(shell()).not.toHaveAttribute('data-tab');
+        // Browser Back returns to the document INSIDE the console: this tab is the console for good.
+        await act(async () => { history.back(); await new Promise((r) => setTimeout(r, 50)); });
+        expect(location.pathname).toBe(DOC);
+        expect(shell(), 'still the console').not.toHaveAttribute('data-tab');
+        expect(shell().querySelector('.shell-nav'), "the console's own nav").not.toBeNull();
       });
 
       it('titles the tab with the document', async () => {
@@ -547,21 +561,18 @@ describe('a tab’s kind across a reload', () => {
   });
 });
 
-// THE READER'S BACK AT THE INDEX (fix round 1, F1): its up door goes to the fleet, so in a Docs tab at a desk it opens the
-// console in a new tab, by the same rule as every other link, and never draws the console here.
+// THE READER'S BACK AT THE INDEX (fix round 1, F1): its up door goes to the fleet, so in a Docs tab at a desk it moves this
+// tab to the console in place, as at every width, and opens no window.
 describe('the reader’s Back at the Docs index', () => {
-  it('in a Docs tab at a desk opens the console in a new tab and leaves this tab a Docs tab', async () => {
+  it('in a Docs tab at a desk moves this tab to the console in place, which is then the console', async () => {
     stubWidth(true);
     await mount('/docs');
+    expect(shell()).toHaveAttribute('data-tab', 'docs');
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Up one level' })); await new Promise((r) => setTimeout(r, 30)); });
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(open.mock.calls[0]![0]).toBe('/fleet');
-    expect(open.mock.calls[0]![1]).toBe('_blank');
-    expect(location.pathname).toBe('/docs');
-    expect(shell()).toHaveAttribute('data-tab', 'docs');
-    expect(sockets).toEqual([]);
-    expect([...mounted]).toEqual([]);
+    expect(open).not.toHaveBeenCalled();
+    expect(location.pathname).toBe('/fleet');
+    expect(shell()).not.toHaveAttribute('data-tab');
   });
 
   // Unchanged by it, each as on main: Back below the index moves up within the tab; in the console on a phone, and in a
