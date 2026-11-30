@@ -574,6 +574,13 @@ describe('build guard D-6065: a write to a file the launcher, the roll or the gu
   it.each(denied)('denied: %s', (c) => {
     expect(bash(c), c).toContain(TRUST_WHY);
   });
+  // Kit W2 PR B review 4491, F11: the replaced row's old spelling (the trusted file as the SOURCE, the registry directory as the
+  // destination) is a top-level session's account-arm refusal now, so it cannot sit in `denied` (a top-level session is not denied
+  // any of those). A CHILD still gets the build arm's reason for it: the build arm answers first, so this row is child-only.
+  it('denied for a child: a move whose source is named like the trusted digest file and whose destination is the registry directory', () => {
+    const c = 'mv /tmp/child-deny.digests ~/.cc-sessions';
+    expect(bash(c), c).toContain(TRUST_WHY);
+  });
   const editDenied: ReadonlyArray<[string, Record<string, unknown>]> = [
     ['Write', { file_path: '/home/u/.ccrc/claude-target', content: 'x' }],
     ['Edit', { file_path: '/home/u/.cc-sessions/child-deny.settings.json', old_string: 'a', new_string: 'b' }],

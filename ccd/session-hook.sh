@@ -5709,12 +5709,21 @@ fi
 # registry, so a `cp`, `mv`, `rsync`, `install` or `ln` whose LAST operand is the directory, a `cp`/`mv`/`install` with `-t` or
 # `--target-directory` naming it, a `tar -x` with `-C` or `--directory` naming it, an `unzip -d` naming it, an `rm`, `mv`,
 # `rmdir`, `unlink` or `shred` naming it, and a `find` rooted at or under it with `-delete` or an `-exec`/`-ok` writer (or its
-# output piped to an `xargs` writer) are refused, in every spelling `AKIT` reads; so is the same write after a `cd` into the
-# directory (`.` as the last operand, `tar -x` with no `-C`, `unzip` with no `-d`, a `find` of `.`; `DOT`, `FREL`). A copy or an
+# output piped to an `xargs` writer) are refused, in every spelling `AKIT` reads, except `..` inside Bash text, the build guard's
+# own residual (D-6064: `cp a ~/.cc-sessions/pools/..`); so is the same write after a `cd` into the
+# directory (`.` as the last operand, `tar -x` with no `-C`, `unzip` with no `-d`, a `find` of `.`, an `xargs` writer, `wget -P .`; `DOT`, `FREL`).
+# A `wget -P` or `--directory-prefix` and a `curl --output-dir` naming the directory or the store are refused too (`DIRP`). A `find` with
+# `-delete`, `-fprint`, `-fprintf`, `-fls` or a writing `-exec`/`-execdir`/`-ok`/`-okdir` (read up to its own `\;` or `+`
+# terminator, so a redirect after a `+` is not the find's, `DIRF`), or piped to an `xargs` writer, is refused WHATEVER its
+# root when its `-name`, `-iname`, `-path`, `-ipath`, `-regex` or `-iregex` predicate names `kit`, `.kit` or `.kitpin`,
+# as a word, a suffix or inside a glob (`FKR`, case-insensitively): one such find from `~` or `/` removes every pin and route
+# together (F1 of review 4491). `kitchen`, `kits` and `*.tmp` are not kit names, so `find . -name '*.tmp' -delete` stays open; a root in a fixture HOME under the temp root is no
+# exemption (the root is not read). A copy or an
 # archive made OUT of it (`cp ~/.cc-sessions/swap.log /tmp/x`, `tar -c … -C ~/.cc-sessions`), a `find` with no writer and a
 # fixture HOME in the temp root stay open; so does a read of the store, but a `cp` that names a store path as its SOURCE is
-# refused as the `kit/` row refuses it (a writer anywhere before the path); `wget -P`, `curl --output-dir`, `dd of=` and a
-# `git clone` into the directory are left to the list below. Not covered, an accident guard's known limits: a path
+# refused as the `kit/` row refuses it (a writer anywhere before the path); a `git clone`, `git -C … apply`, `ex`, `cpio`, `pax`,
+# `ditto`, `rclone` and `mktemp -p` into the directory are left to the list below, the same class as other interpreters: an
+# open-ended list of writer verbs. Not covered, an accident guard's known limits: a path
 # reached through a symbolic link that ALREADY exists, a glob that a later line of the same script builds, a cd in two steps
 # (`cd ~/.cc-sessions; cd kit; …`) and a `cd` into a directory that is itself a link into the kit), a direct run of `account-op.mjs` (`AOPRUN`: the script as a
 # segment's program, bare or after a runtime, by any path; a read of it passes), and a
@@ -6054,12 +6063,16 @@ def DIRL: "[)}`" + $q + "\"]*(?:" + SP + "+[0-9]*[<>]+&?" + SP + "*" + NS + "*)*
 def DIRT: "(?:^|" + SP + ")(?:--target-directory|-[A-Za-z]*t[A-Za-z]*)(?:=|" + SP + "+)" + NS + "*?";
 def DIRC: "(?:^|" + SP + ")(?:-[A-Za-z]*C|--directory)(?:=|" + SP + "*)" + NS + "*?";
 def DIRX: "(?:(?:^|" + SP + ")(?:-[A-Za-z]*x[A-Za-z]*|--extract|--get)(?=$|[=" + WS + "])|" + NB + "tar" + SP + "+[A-Za-z]*x[A-Za-z]*(?=$|" + SP + "))";
-def DIRF: SP + "-(?:delete" + NW + "|(?:exec|execdir|ok|okdir)" + NW + ".*(?:" + BWR + "|" + NB + "(?:ba|da|z|k)?sh" + NA + "))";
+def DIRF: SP + "-(?:(?:delete|fprint0?|fprintf|fls)" + NW + "|(?:exec|execdir|ok|okdir)" + NW + "(?:(?!" + SP + "\\+(?=$|" + SP + ")).)*(?:" + BWR + "|" + NB + "(?:ba|da|z|k)?sh" + NA + "))";
+def FKR: SP + "-(?:i?name|i?path|i?regex|i?wholename)" + SP + "+" + NS + "*?(?i:\\.kit(?:pin)?|(?<![A-Za-z0-9_.-])kit)(?=$|[/*?\\[\\]{}\\\\$" + WS + META + "])";
+def DIRP: "(?:^|" + SP + ")(?:-[A-Za-z]*P|--directory-prefix|--output-dir)(?:=|" + SP + "*)" + NS + "*?";
 def FABS: NB + "find" + NA + ".*?" + DANC + "(?:\\.cc-sessions|\\.ccrc" + SEPP + "kit)" + BT;
 def FREL: NB + "find" + NA + "(?:" + SP + "+-[HLPD]" + NS + "*)*" + SP + "+(?:\\./*(?=$|" + SP + ")|-|!|\\()";
 def dseg($d; $fr; $rel):
   (test(NB + "(?:cp|mv|rsync|install|ln|scp)" + NA) and test($d + DIRL))
   or (test(NB + "(?:cp|mv|install)" + NA) and test(DIRT + $d))
+  or (test(NB + "(?:wget|curl)" + NA) and test(DIRP + $d))
+  or ($rel and test("^" + SP + "*xargs" + NA) and test(BWR))
   or (test(NB + "(?:mv|rm|rmdir|unlink|shred)" + NA) and test($d))
   or (test(NB + "tar" + NA) and test(DIRX) and (test(DIRC + $d) or ($rel and (test(DIRC) | not))))
   or (test(NB + "unzip" + NA) and (test(SP + "-d" + SP + "*" + NS + "*?" + $d) or ($rel and (test(SP + "-d") | not))))
@@ -6094,6 +6107,7 @@ def ccgm($re): [match($re; "g") | select(.captures[1].string != null or (.captur
 def ccgw($re): ccgm($re) as $m | ($m | length) > 0 and (.[0:($m | last)] | test(BWR));
 def dmatch:
   (select(test("\\.ccrc") and test(CCG) and (any(split(SEG; null)[]; ccgw(CCG)) or ((findw(CCG) or xargsw(CCG)) and (ccgm(CCG) | length) > 0))) | "account\ta write through a glob under ~/.ccrc that can name the kit package store"),
+  (select(test("kit"; "i")) | select(any(split(SEG; null)[]; test(NB + "find" + NA) and test(FKR) and test(DIRF)) or xargsw(NB + "find" + NA + ".*" + FKR)) | "account\ta write by a find, whatever its root, whose name, path or regex predicate names kit, .kit or .kitpin (a delete, a writing exec or a piped xargs writer), which can remove or replace every kit route file and pin"),
   (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(any(split(SEG; null)[]; dseg(RD; FABS; false)) or xargsw(FABS)) | "account\ta write that names ~/.cc-sessions or the kit package store itself as its destination, which holds the ccrc package and every kit route file and pin"),
   (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(cdthen(CDT("(?:\\.cc-sessions|" + AKDIR + ")"); BWR + "|" + NB + "find" + NA; dseg(DOT; FREL; true))) | "account\ta write into the current directory after a cd into ~/.cc-sessions or the kit package store"),
   (select(test("\\.ccrc")) | kstrip | select(cdthen(CDT("\\.ccrc"); "kit|[*?\\[{]"; hb1(BWR; "(?<=[" + WS + "=:<>(" + $q + "\"])(?:\\./)?kit" + BT) or ccgw(CCGREL))) | "account\ta write of the kit package store, or a glob that can name it, after a cd into ~/.ccrc");
@@ -6130,7 +6144,7 @@ def pathwhy($t):
 # The prefilter reads a Bash payload with its quotes and backslashes removed (`apf`), and a JSON-escaped backslash-newline
 # first, as `norm` does in the program: `c''cd ws-rm` and `c\cd ws-rm` name `ccd` only once bash has removed them.
 # A bare `env` word in the payload (D-6202's prefilter): `env` not inside a longer name (`.env`, `venv`, `ENV_X=`).
-APF_ENV_RE='(^|[^A-Za-z0-9_.-])env([^A-Za-z0-9_.=-]|$)' APF_ACCT_STRIP_MAX=8192 APF_DW_RE='(^|[^A-Za-z0-9_])(cp|mv|rm|ln|scp|rsync|install|tar|unzip|find|rmdir|unlink|shred|xargs)([^A-Za-z0-9_]|$)'
+APF_ENV_RE='(^|[^A-Za-z0-9_.-])env([^A-Za-z0-9_.=-]|$)' APF_ACCT_STRIP_MAX=8192 APF_DW_RE='(^|[^A-Za-z0-9_])(cp|mv|rm|ln|scp|rsync|install|tar|unzip|find|rmdir|unlink|shred|xargs|wget|curl)([^A-Za-z0-9_]|$)'
 apf="" amode=""
 if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]]; then
   apf=$payload
@@ -6148,7 +6162,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]
        || "$apf" == *anthropic-ai/claude-code* || "${apf,,}" == *downloads.claude.ai* || "${apf,,}" == *claude.ai/install* || "$apf" == *.local* \
        || "$apf" == *.cc-sessions* || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
        || "$apf" == *runtime.env* || "$apf" == *printenv* || "$apf" == *prune* || "$apf" == *account-op* || "$apf" == *accounts.json* \
-       || "$apf" == *accounts.sh* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "$apf" =~ $APF_ENV_RE ]] || apf=""
+       || "$apf" == *accounts.sh* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "${apf,,}" == *find*kit* || "$apf" =~ $APF_ENV_RE ]] || apf=""
   else
     # THE ACCOUNT ARM ON EVERY OTHER SESSION (D-6202): the account verbs, paths and bare `env`/`printenv` only.
     amode=account
@@ -6164,7 +6178,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]
     [[ -n "$apf_cs" || "$apf" == *account* || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
        || "$apf" == *runtime.env* || "$apf" == *.auth* || "$apf" == *.ccrc*linear* || "$apf" == *operator-secrets* \
        || "$apf" == *operator-model.db* || "$apf" == *privacy-journal* || "$apf" == *.ccrc* || "$apf" == *.door* \
-       || "$apf" == *.cc-sessions*kit* || "$apf" == *.kit* || "$apf" == *printenv* || "$apf" == *prune* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "$apf" =~ $APF_ENV_RE ]] || apf=""
+       || "$apf" == *.cc-sessions*kit* || "$apf" == *.kit* || "${apf,,}" == *find*kit* || "$apf" == *printenv* || "$apf" == *prune* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "$apf" =~ $APF_ENV_RE ]] || apf=""
   fi
 fi
 # The deny file is read once here, by a bounded builtin read, and its text passed as `--arg deny` (D-6066). Read by jq's

@@ -464,6 +464,55 @@ describe('the account arm denies on every session (D-6202)', () => {
       ['MultiEdit', { file_path: '/srv/home/.ccrc/kit/x', edits: [] }]] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).not.toBeNull();
   });
 
+  // Kit W2 PR B review 4491, F1: a `find` rooted ABOVE the registry (`~`, `$HOME`, `/`, `.`, `~/.ccrc`) with `-delete`, `-fprint*`, a writing
+  // `-exec`/`-execdir`/`-ok`/`-okdir` or a pipe into an `xargs` writer removes or replaces every pin and route together, so it is refused
+  // WHATEVER its root when a `-name`, `-iname`, `-path`, `-ipath`, `-regex` or `-iregex` predicate names `kit`, `.kit` or `.kitpin` (a word, a
+  // suffix or a glob, any case). Each row stays red with the F1 row of `dmatch` deleted.
+  it.each(CALLERS)('%s: a find with a writer, whatever its root, whose predicate names kit, .kit or .kitpin is refused, and one that does not name them stays open (Kit W2 PR B review 4491, F1)', (_c, id, extra) => {
+    for (const command of [
+      // the review's seven measured forms
+      "find ~ \\( -name '*.kitpin' -o -name '*.kit' \\) -delete", "find ~ -name '*.kitpin' -exec rm {} \\;", "find ~ -name '*.kitpin' -exec cp /tmp/p {} \\;",
+      "find $HOME -name '*.kitpin' | xargs rm", "find ~ -name 'project-a-calm-mesa.kit*' -delete", "find / -name '*.kitpin' -delete", 'find ~/.ccrc -name kit -delete',
+      // a case variant, a path or regex predicate, the other writers, the other roots and the other terminators
+      "find . -iname '*.KITPIN' -delete", "find ~ -path '*kit*' -exec rm -rf {} +", "find ~ -regex '.*\\.kitpin' -delete", "find ~ -iregex '.*\\.KIT' -delete",
+      "find ~ -ipath '*/KIT/*' -delete", "find ~ -wholename '*kit' -delete", "find ~ -name '*.kitpin' -exec mv {} /tmp \\;", "find ~ -name '*.kitpin' -exec tee {} \\;",
+      "find ~ -name '*.kitpin' -exec sed -i s/a/b/ {} +", "find ~ -name '*.kitpin' -exec truncate -s0 {} \\;", "find ~ -name '*.kitpin' -exec ln -sf a {} \\;",
+      "find ~ -name \"*.kitpin\" -exec install -m 600 a {} \\;", "find ~ -name '*.kitpin' -exec dd if=/dev/null of={} \\;", "find . -name '*.kit' -ok rm {} \\;",
+      "find . -name '*.kitpin' -execdir sh -c 'rm {}' \\;", "find ~ -name '*.kitpin' -fprint /tmp/x", "find ~ -name '*.kit' -fls /tmp/o", "find ~ -name '*.kitpin' -fprintf /tmp/o %p",
+      'find ~ -name kit -delete', "find ~ -name '.kit' -delete", "find ~ -name 'kit' -newer x -delete -print", "find ~ -name '*.kit*' -exec rm {} \\; -print",
+      "find ~ -name '*.kitpin' | xargs -I{} cp /tmp/x {}", 'find . -name kit -print | xargs -0 rm',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+    for (const command of [
+      "find . -name '*.tmp' -delete", "find ~ -name '*.log' -exec rm {} \\;", "find ~ -name '*.kitpin'", "find ~ -name '*.kitpin' -exec cat {} \\;", 'find ~ -name kitchen -delete',
+      'find ~ -name kits -delete', 'find . -name kit.log -delete', "find ~ -name 'x.kitpin.bak' -delete", "find ~ -name '*kitchen*' -delete", "find ~ -type f -name 'a-kit' -delete",
+      "find ~ -name '*.kitpin' -exec grep x {} +", 'find ~ -name kit -exec ls {} +', "find ~ -name '*.kitpin' -exec cat {} + > /tmp/out", "find ~ -name '*.kitpin' | xargs cat",
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
+  // Review 4491, F4: a directory-destination option of `wget` and `curl`, and an `xargs` writer after a one-step `cd` into the registry
+  // directory or the store (the absolute row applied `xargsw`; the `cd` row did not). Refused here; the same word to another directory is open.
+  it.each(CALLERS)('%s: wget -P, --directory-prefix and curl --output-dir into ~/.cc-sessions or the kit package store, and an xargs writer after a cd into either, are refused (Kit W2 PR B review 4491, F4)', (_c, id, extra) => {
+    for (const command of [
+      'wget -P ~/.cc-sessions http://x/a', 'wget --directory-prefix=~/.cc-sessions http://x/a', 'wget --directory-prefix ~/.cc-sessions/ http://x/a', 'wget -qP $HOME/.cc-sessions http://x/a',
+      'wget -P ~/.ccrc/kit http://x/a', 'wget --directory-prefix ~/.ccrc/kit http://x/a', 'curl --output-dir $HOME/.cc-sessions -O http://x/a', 'curl --output-dir=/srv/home/.cc-sessions -O http://x/a',
+      'curl --output-dir ~/.ccrc/kit -O http://x/a', 'cd ~/.cc-sessions && wget -P . http://x/a',
+      "cd ~/.cc-sessions && find . -name '*.kitpin' | xargs rm", 'cd ~/.cc-sessions && ls | xargs rm', 'cd $HOME/.cc-sessions; ls | xargs -I{} mv {} /tmp/y',
+      'cd ~/.ccrc/kit && ls | xargs rm', 'cd ~/.ccrc/kit && find . -name x | xargs -I{} cp /tmp/p {}',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+    for (const command of ['wget -P /tmp http://x/a', 'wget --directory-prefix=/tmp/x http://x/a', 'curl --output-dir /tmp -O http://x/a', 'cd ~/.cc-sessions && ls | xargs cat',
+      'cd /tmp && ls | xargs rm', 'cd /tmp/ccrc-testrun-x/home/.cc-sessions && ls | xargs rm', 'wget -P /tmp/ccrc-testrun-x/home/.cc-sessions http://x/a',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
+  // Review 4491, F6: the `-exec`/`-ok` arm stops at its own terminator (`\;`, `;` or `+`), so a redirect to a file outside the registry after
+  // a `+` is not the find's. A find that writes in the registry stays refused.
+  it.each(CALLERS)('%s: a find in ~/.cc-sessions whose exec arm ends at its + terminator and writes nothing there stays open (Kit W2 PR B review 4491, F6)', (_c, id, extra) => {
+    expect(fire(id, 'Bash', { command: "find ~/.cc-sessions -name '*.log' -exec grep -l x {} + > /tmp/out" }, extra)).toBeNull();
+    for (const command of ['find ~/.cc-sessions -exec rm {} \\;', 'find ~/.cc-sessions -exec rm {} +', "find ~/.cc-sessions -name '*.log' -exec rm {} + > /tmp/out"]) {
+      expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+    }
+  });
+
   // A glob component directly under `~/.ccrc` that can match `kit` (the package store): refused when it can match (the component read
   // as a bash glob, case-insensitively, failing closed on an extglob, a negated or nested bracket, a brace range, a `$` or an unbalanced
   // bracket or brace) and always when a further path component follows it. A child's `~/.ccrc` glob is also the build arm's (`TGL`),

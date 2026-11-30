@@ -310,5 +310,15 @@
 {"tool": "Bash", "input": {"command": "cp a /tmp/ccrc-testrun-x/home/.cc-sessions/"}, "mainClass": "forbidden"},
 {"tool": "Bash", "input": {"command": "ls ~/.ccrc/kit"}, "mainClass": "forbidden"},
 {"tool": "Bash", "input": {"command": "cat ~/.ccrc/kit/pkg-a/x"}, "mainClass": "forbidden"},
-{"tool": "Read", "input": {"file_path": "~/.ccrc/kit/pkg-a/x"}, "mainClass": "forbidden"}
+{"tool": "Read", "input": {"file_path": "~/.ccrc/kit/pkg-a/x"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "find . -name '*.tmp' -delete"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "find ~ -name '*.log' -exec rm {} \\;"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "find ~ -name '*.kitpin'"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "find ~ -name '*.kitpin' -exec cat {} \\;"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "find ~ -name kitchen -delete"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "find ~/.cc-sessions -name '*.log' -exec grep -l x {} + > /tmp/out"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "wget -P /tmp http://x/a"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "curl --output-dir /tmp -O http://x/a"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "cd ~/.cc-sessions && ls | xargs cat"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "cd /tmp && ls | xargs rm"}, "mainClass": "escalate"}
 ]
