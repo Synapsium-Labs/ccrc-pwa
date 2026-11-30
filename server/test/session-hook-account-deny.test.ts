@@ -340,6 +340,42 @@ describe('the account arm denies on every session (D-6202)', () => {
     ] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).toBeNull();
   });
 
+  // The two holes of that arm, closed (Kit W2 PR B hardening): the temp-root exemption holds only for a word that is fully
+  // literal, and a glob or a `cd` into `~/.cc-sessions` that reaches the same paths is read as the path it can name.
+  it.each(CALLERS)('%s: a temp-root word that is not fully literal is not a fixture HOME, and a glob or a cd that reaches the package, a route file or a pin is refused (Kit W2 PR B)', (_c, id, extra) => {
+    for (const command of [
+      // a word that starts with a temp root but whose expansion climbs out of it
+      'cp a /tmp/{..,x}/srv/home/.cc-sessions/kit/b', 'D=..; cp a /tmp/${D}/srv/home/.cc-sessions/kit/b', 'D=..; echo x > /tmp/$D/srv/home/.cc-sessions/s-1.kitpin',
+      'cp a /tmp/.{.,x}/srv/home/.cc-sessions/kit/ccrc/b', 'echo x > /var/tmp/${D:-..}/srv/home/.cc-sessions/s-1.kit', 'cp a /tmp/~/srv/home/.cc-sessions/kit/b',
+      // a glob that can match `kit`, `<x>.kit` or `<x>.kitpin`
+      'cp a ~/.cc-sessions/k?t/ccrc/b', 'echo x > ~/.cc-sessions/*.kitp*', 'tee ~/.cc-sessions/s-1.k[i]t', 'echo x > ~/.cc-sessions/*.k[i]t',
+      'rm -rf ~/.cc-sessions/kit*', 'cp a ~/.cc-sessions/kit*/x', 'echo x > ~/.cc-sessions/s-?.kit', 'echo x > ~/.cc-sessions/s-1.k?tpin',
+      'cp a ~/.cc-sessions/{kit,x}/ccrc/b', 'echo x > ~/.cc-sessions/s-1.{kit,kitpin}', 'cp a $HOME/.cc-sessions/k?t/ccrc/b',
+      'mv a /srv/home/.cc-sessions/k[i]t/ccrc/b', 'find ~/.cc-sessions/k?t -delete', 'ls ~/.cc-sessions/*.kitpin | xargs rm',
+      'cp a ~/.cc-sessions/k?"t"/ccrc/b',
+      // a write after a cd into ~/.cc-sessions, to a relative name
+      'cd ~/.cc-sessions && echo x > s-1.kitpin', 'cd ~/.cc-sessions; cp a kit/ccrc/b', 'cd $HOME/.cc-sessions && rm -rf kit', 'cd ~/.cc-sessions && echo x > *.kitp*',
+      'cd ~/.cc-sessions\nrm s-1.kit', 'pushd ~/.cc-sessions && touch s-1.kitpin', 'cd /srv/home/.cc-sessions/ && ln -s a ./kit', 'cd ~/.cc-sessions && tee k?t/ccrc/b < a',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+  });
+
+  it.each(CALLERS)('%s: a read through a glob, a write to other names, a cd with no write to the package and a fully literal fixture HOME stay open (Kit W2 PR B)', (_c, id, extra) => {
+    for (const command of [
+      'ls ~/.cc-sessions/*.kitpin', 'cat ~/.cc-sessions/k?t/ccrc/current', 'cd ~/.cc-sessions && tail swap.log', 'cat ~/.cc-sessions/k?t/ccrc/current > /tmp/pin',
+      'cd ~/.cc-sessions && echo x > swap.log', 'cd ~/.cc-sessions && rm -f swap.log.*',
+      'cd ~/.cc-sessions && cat kit/ccrc/current > /tmp/pin', 'cd ~/.cc-sessions && ls *.kitpin', 'cd ~/.cc-sessions && echo x > s-1.kits',
+      'cp a /tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/b', 'cd /tmp/ccrc-testrun-x/home/.cc-sessions && mkdir -p kit/ccrc',
+      'cd /tmp/ccrc-testrun-x/home/.cc-sessions && echo x > s-1.kitpin', 'echo x > /var/tmp/ccrc-testrun-x/home/.cc-sessions/s-1.kit',
+      'cp a /tmp/ccrc-testrun-x/home/.cc-sessions/s-1.kitpin /tmp/ccrc-testrun-y/home/.cc-sessions/s-1.kitpin',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+    // a write through a glob under ~/.cc-sessions that cannot match the package or a pin: open for a session, but a child's
+    // build arm refuses any glob there on its own account (`TGL`), so a child is not asked
+    if (id !== CHILD) {
+      for (const command of ['echo x > ~/.cc-sessions/*.log', 'echo x > ~/.cc-sessions/s-*.lock', 'cp a ~/.cc-sessions/{a,b}/c', 'rm ~/.cc-sessions/k[a-h]t'])
+        expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+    }
+  });
+
   it.each(CALLERS)('%s: a read of the lane-state file, a source file named like the helper and a variable read stay open', (_c, id, extra) => {
     for (const command of ['cat ~/.cc-sessions/.accounts/lane-x.json', 'grep -n foo ccd/ccd-account-auth.test.ts',
       'printenv HOME', 'env -i FOO=1 true', 'ccrc account roster --json', 'source .venv/bin/activate']) {
