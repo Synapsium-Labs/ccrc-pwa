@@ -84,6 +84,16 @@ server reader.
 - **`instrument-phone-head-fits-wider`**: `> Overlord_` is 60 px wider than `❯ ccrc`, so the Instrument phone head's right
   group now fits beside the lockup from 500 px (measured), not 438; the browser case moved to 500 and 438 became a wrapped
   case.
+- **`refined-bar-compact-lockup`** (fix round 3, the merge queue): the lockup is 168 px wide at 20 px type, about 50 px
+  wider than `❯ ccrc` and the face beside it, and with main's Flows tab (#3904) the Refined desk bar's line cut New session
+  at 900 to 1000 px and, with the Overlord's tabs, at 1200 to about 1250 px (`refined-bar.browser.test.ts`, 15 of 29 red in
+  the queue). Fast pull-request runs skip the browser tests, so neither pull request saw it. Where the line has no room,
+  the bar now draws the lockup compact: the character alone, 32 px, with the word kept for a screen reader, so the mark's
+  name is still "Overlord" (coordinator's direction). It is a rule of the bar (`refined.css`), not of the primitive, and it
+  sits at the low edge of the bar's own width steps: below 960 px, from 1000 to 1023 px, and from 1200 to 1279 px only
+  while the bar holds eight tabs. The full lockup stays everywhere else. The fit was measured with the test's widest badges
+  (the thresholds and the slack are in the stylesheet's comment); Instrument's top bar holds no lockup and has at least
+  104 px free at every desk width, so it is unchanged.
 
 ## Kept as they are, and why
 
@@ -188,6 +198,9 @@ Each guard was measured red with its change reverted, then green again.
 | Fix round 2: the lift moved out of the 720 px step | `lockup`: the 80 px step lifts the character by one pixel, and only that |
 | Fix round 2: a 2 px lift | `lockup`: the same case (`-2px` against `-1px`) |
 | Fix round 2: the lift by `translate` | `lockup`: the same case (`translate` against `inset-block-start`) |
+| Fix round 3: no compact lockup (the branch as it entered the queue) | `refined-bar` browser file: 15 of 29 red, New session cut at 900, 930 and 1000 px, and with the Overlord's tabs at 900, 1000 and 1200 px |
+| Fix round 3: no compact band from 1000 to 1023 px | `refined-bar` browser file: 5 red, every one at 1000 px |
+| Fix round 3: no compact band for eight tabs from 1200 px | `refined-bar` browser file: 1 red, the Overlord's tabs at 1200 px |
 
 Each was put back and the same files ran green.
 
@@ -210,6 +223,10 @@ Each was put back and the same files ran green.
   not installed on the box, so each story was opened in the browser leg's Chromium and Storybook's play outcome read).
 - Fix round 2, each alone through the fleet test wrapper: the changed test files (`character-choice`, `w7-storage-keys`,
   `lockup`, `auth-login`), and `face-splash` and the literal census; the `pwa` and `ui` type checks.
+- Fix round 3, each alone through the fleet test wrapper: the `refined-bar`, `refined-phone` and `instrument-bar` browser
+  files; `lockup`, `wordmark`, `face-splash`, `fleet-characterization` and the literal census; and the tests that read
+  `refined.css` as text (`skin-boundary`, `skin-axis-census`, `contrast`, `fleet-css`, `header`, `refined-shell`,
+  `refined-session`, `inspector`, `design-system-boundary`, `control-census`).
 
 ## Known limits
 
