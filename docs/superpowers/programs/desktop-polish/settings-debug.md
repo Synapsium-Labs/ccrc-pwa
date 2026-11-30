@@ -9,8 +9,9 @@ what has no use to an operator running the fleet, every such setting moved there
 What changes for a person: the Settings index ends with Debug and no longer lists Reader lab or Measure highlighting;
 Automation loses Shadow lanes, Work in transcript folders and Test box, Updates loses Box settings, Security loses
 Permission prompts (M38); the Debug page holds those five cards, then the doors to Reader lab and Measure highlighting.
-Nothing is removed, no setting changes value, and no server, agent, ccd or shared file, route, wire field or migration
-changes.
+Nothing is removed, no setting changes value, and no agent file, route, wire field or migration changes. Fix round 1
+(section 8) changed words only in `shared/`, `server/` and `ccd/`, and one path, so that each one that pointed at a
+moved card now points at Debug, as the coordinator ruled.
 
 ## 1. What each task did
 
@@ -25,7 +26,8 @@ Two calls the note left open, mailed to the coordinator, who kept both (mail 449
 - The moved cards keep their word keys where they are in `SETTINGS_CARDS` (`automation.shadowLanes`, `automation.testbox`,
   `automation.transcripts`, `updates.boxSettings`, `security.approvalCensus`), and `SETTINGS_CARDS.debug` is empty: the
   card components read those keys, and `ShadowLanesSection.tsx` is held by the Kit live-arm wave. **Follow-up:** the keys
-  move under `debug` in a later wave, once Shadow lanes is free. No word a person reads changes either way.
+  move under `debug` in a later wave, once Shadow lanes is free. Moving the keys changes no word a person reads. (The
+  words elsewhere that named Automation as the moved cards' page did need changing: section 8, F2.)
 - Debug's icon is `folder-code`, and its two doors reuse the index row component.
 
 ## 2. Red first
@@ -110,3 +112,53 @@ All measured on this branch's tree, each file alone through the supported runner
   `main`: a load flake of a fleet control, nothing in Settings.
 
 No deviation number was needed.
+
+## 8. Fix round 1 (review 4483 at 692e40b4e0)
+
+The review found nothing lost or mounted twice, and three important findings. The coordinator widened the wave for F1 and
+F2: the words and the one path, with no change to logic, routes, wire fields or migrations. Each file was claimed first; no
+other run held one.
+
+| Finding | What changed |
+|---|---|
+| F1 | `UNTRUSTED_BUILD_SETTINGS_PATH` (`shared/ledgers.ts`) is `/settings/debug`, and its comment says an item written before this wave still names `/settings/automation`. The server item's first step (`server/src/coord/untrustedBuildItem.ts`) now reads "… in the Test box's build list on the Debug page: …". Its pins follow: `server/test/untrustedBuildItemCases.ts` and `pwa/test/untrusted-build-item-link.test.ts`. A new case in `settings-debug.test.tsx`, `the untrusted-build item's path opens the page that mounts the Test box card`, renders the section the path routes to and finds the Test box card's heading there exactly once. It derives the page from the path, so moving the card again turns it red. The mutation-set row in `server/test/sim/approvalEnvelopeSets.ts` (UB-9) still matches the source's text, so it was left as it is. |
+| F2 | Every operator-facing string that named Automation as the page of a moved card now names Debug: `shared/coordinatorAdvisor.ts` and `shared/plainAutoMemory.ts` (the Shadow lanes pointer under each row), `server/src/continuity/quiz.ts` (both forms of the weekly item's first step), `server/src/buildCaptureLane.ts` (the push when a capture is given up; its pin in `server/test/push-outbox-characterization.test.ts` follows), and the two remedies in `ccd/ccrc-doctor-checks` (the Test box remedy and the auto-memory remedy). A search of `shared`, `server`, `ccd`, `agent` and `pwa` found no other operator-facing string that pairs Automation, Updates or Security with Shadow lanes, Test box, Work in transcript folders, Box settings or Permission prompts. The rest of the search's hits are comments, test names and route census notes, which no operator reads, so they were left. **Outside the ruling's roots:** `deploy/ccrc.env.example` has a config comment that says "The Test box card (Settings, Automation)". An operator editing the example file reads it, and it is left to the coordinator's ruling. Shellcheck of the doctor file alone found the same findings, by code, before and after the edit (66, all pre-existing). |
+| F3 | `settings-debug.test.tsx`'s title case no longer contains the literal title. It renders the index, reads the frame's own title from it, and expects `Debug · <that title>`. The frame keeps its title inline (`SettingsFrame.tsx`), with no constant to import, and adding one would edit the very line #3859 rewrites. Checked on the scratch clone by changing the frame's product word as the rebrand does: the case stays green. |
+| A1 | The Reader lab and Measure highlighting doors now draw Debug's `folder-code` glyph. On the index they drew Automation's. This came with the approved icon and row component (mail 44995). |
+| A2 | `DEBUG_DOORS` (`DebugSection.tsx`) derives each door's title and href from its `ROUTES` row, and its command id from that path's own row in `GO_TO`. Nothing is written again. A new case, `DEBUG_DOORS is the two routes' own rows and their own Go to commands, in the note's order`, pins it to both lists. |
+| A3 | `box-settings-card.test.tsx`: the Debug case pins the page's exact list of five cards, and a new case pins Updates exactly (`Fleet version`, `Nodes`, `Update policy`, equal to `UPDATES_CARDS`' titles) after waiting for `Nodes`, which only the poll can draw. The no-node case now waits for the poll's own answer before asserting no Box settings card, where before it waited on the census heading, which is drawn at once. |
+| A4 | `command-registry.test.ts` reads `go-settings-debug` apart from the "before" rank rows, as the file already does for the Overlord and Integrations commands. Its rank against the other settings commands on `go`, `settings`, `s` and `se` is unpinned. Its own `debug` row and its place in the empty-query list are pinned. |
+| A5 | Three test changes section 4 did not name. In `box-settings-card.test.tsx`, "the rest of the page still renders" now finds the Permission prompts heading (the Channel group stayed on Updates), and the no-node case's wait changed (A3 above). In `settings-screen.test.tsx`, the modified-click case now clicks Kit, the index's one door left. The ordinary-click checks of Reader lab and Measure highlighting moved to the Debug page, in `settings-debug.test.tsx`, `command-layer.test.tsx` and `settings-frame.test.tsx`. |
+
+The review's note on `sectionStatus` (a new `none` kind, and the "no view yet" skeleton moved from the index into the
+decider) is disclosed in section 1, T1. It stays as it is, within the rings.
+
+**Red first and mutants (measured, scratch clone).** F1: with the old path, 3 cases are red (`the path is Settings' Debug
+section, a routed page`, `the item's step draws it as an in-console link`, `the untrusted-build item's path opens the page
+that mounts the Test box card`), and all are green with the fix. One mutant per new decision, each killed:
+
+| Mutant | The decision it breaks | Killed by |
+|---|---|---|
+| M4 | the Test box card dropped from Debug, with the path still there | `the untrusted-build item's path opens the page that mounts the Test box card`, plus the T2 order and exactly-once cases (3 red) |
+| M5 | a door's command id written by a pattern, not read from `GO_TO` | `DEBUG_DOORS is the two routes' own rows …`, the T2 doors case and the door-click case (3 red) |
+| M6 | Box settings drawn for an empty node list | `a fleet with no node has no Box settings card, as Updates has no Nodes card` (1 red) |
+
+F3's check is the other way round: with the frame's title changed as the rebrand changes it, `settings-debug.test.tsx`
+stays green (12 of 12).
+
+**Evidence (measured, each file alone through the supported runner with the local flag, on this tree).**
+
+- The pwa and server type checks: clean.
+- 118 pwa files: the 40 that read settings and the 73 source-tree scanners from section 7, the changed files, and the
+  readers of the changed shared words (`untrusted-build-item-link`, `settings-coordinator-advisor`,
+  `settings-plain-auto-memory`, `ledger-links`, `item-view`, `waiting-screen`). All green.
+- The server files: the 68 guards from section 7 (`single-definition/*`, `rings/*`, `growth-check`, `growth-caps`), the
+  8 docs guards, the changed pins, the suites that run the changed strings (the untrusted-build item, the build capture
+  lane, the replay quiz, the advisor and auto-memory rows, the doctor's test box and auto-memory checks, the item-text
+  pins, the mutation-set floors), and every server test that reads `ccd/ccrc-doctor-checks` as text: 116 files, 115
+  green. The one red was `sim/mutation-floors`, whose full run failed 5 sets (two in the overlaps lane, three in the
+  Overlord acts store), none of them reading a file this round changed. They failed on vitest's 120 s timeout and a
+  worker killed by SIGKILL, at a load average near 12. The sets that read this round's files (the untrusted-build item,
+  the replay quiz, the plain auto-memory row: 9 cases) were re-run alone and passed. The CI fast run is the arbiter for
+  the rest.
+- Shellcheck of `ccd/ccrc-doctor-checks` alone: the same findings by code before and after.
