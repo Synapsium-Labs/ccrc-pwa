@@ -457,7 +457,10 @@ route's wiring (`routes.ts` is held): the lane writes it within one pass of the 
   global row also holds `since`, the time the server first booted with this build, which no door writes (see D-9208's
   use). The migration seeds no row, because no SQL in `server/src` reads the clock (the time-ports census): the server
   seeds the row at boot (`seedAutoTicketSetting`, insert-if-absent, the app clock), and a missing row reads as unreadable
-  (nothing is filed) until it does. The global
+  (nothing is filed) until it does. The console's "File a ticket for work that has none" switch sits at the top of the
+  Project linking card, not in its own block beside the Linear keys: the Integrations section reads the hierarchy once
+  (its pin), and the card's one read feeds the switch and every row's "Default (On/Off)" word, which follow a change at
+  once. The global
   value rides the existing `GET /api/hierarchy` (no new GET route, so no new masked-route row), and its door sits in
   `hierarchyRoutes.ts` beside `POST /api/hierarchy/owner`: no census set, no CLAUDE.md sentence.
 - **D-9206** — A pull request is identified by `(project, pr)`, not by repository and number: the landing line, the

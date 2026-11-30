@@ -21,6 +21,8 @@ D-9208, and this note defines none. The spec is `docs/superpowers/specs/2026-11-
   - A comment Linear refuses is given up once, with its word on the note and one mail to the programme's coordinator,
     the way a refused pull request link is (D-9208). The first build failed the ticket's binding instead, which re-bound
     on the next re-plan and re-sent the comment about 250 times a pass; review caught it before any push.
+  - The global switch sits at the top of the Project linking card, fed by that card's one hierarchy read, not in a
+    block of its own beside the Linear keys: the Integrations section reads the hierarchy once (its pin) (D-9205).
 - **Doors and censuses.** One new door, `POST /api/hierarchy/auto-tickets`, in `coord/hierarchyRoutes.ts` beside
   `POST /api/hierarchy/owner`: session-gated, no box token, not EXEMPT, in no census set and no `CLAUDE.md` sentence. The
   global value rides `GET /api/hierarchy` (already masked). The gated route count moved by one (`auth-gate.test.ts`,
