@@ -29,6 +29,14 @@ export function epicIsDone(
   return checkpoints.some((c) => c.state === 'met') || tickets.some((t) => t.state === 'done');
 }
 
+/** Whether settling a pull request's fleet ticket may settle its epic (D-9206): only when the epic also holds a met checkpoint
+ *  or a done ticket that is not a fleet ticket. A fleet ticket is no planned work, so fleet tickets alone never close an epic. */
+export function fleetSettleMayCloseEpic(
+  checkpoints: readonly { state: CheckpointState }[], tickets: readonly { state: TicketState; source: TicketSource }[],
+): boolean {
+  return checkpoints.some((c) => c.state === 'met') || tickets.some((t) => t.state === 'done' && t.source !== 'fleet');
+}
+
 /** The key of the ticket ccrc makes for a run opened with no `ticket` (`run-<runId>`). The prefix is reserved: a plan verb
  *  never takes a new ticket whose key starts with it, so an auto ticket's key cannot already be taken when its run opens. */
 export const AUTO_TICKET_PREFIX = 'run-';

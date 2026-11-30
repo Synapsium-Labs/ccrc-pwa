@@ -67,13 +67,20 @@ type FileStep = Extract<FleetTicketStep, { kind: 'file' }>;
 const liveEpic = (e: { state: EpicState }): boolean => e.state === 'planned' || e.state === 'active';
 const keyOf = (project: string, pr: number): string => `${project}\u0000${pr}`;
 
-/** The home of a pull request filed by `author`: the programme's newest-run epic, else its live epic with the highest id,
- *  else Upkeep (no home, an ended programme, or no live epic). A done or dropped epic is never chosen. */
+/** The home of a pull request filed by `author`: the programme's newest-run epic when it is planned or active, else its
+ *  `active` epic with the highest id, else its `planned` epic with the lowest id (the next one, never a far future one that
+ *  filing would activate, D-9206), else Upkeep (no home, an ended programme, or no live epic). A done or dropped epic is
+ *  never chosen. */
 function homeOf(home: FleetHome | null | undefined): FileStep['home'] {
   if (home === null || home === undefined || home.ended) return { kind: 'upkeep' };
   if (home.newestRunEpic !== null && liveEpic(home.newestRunEpic)) return { kind: 'epic', program: home.program, epicId: home.newestRunEpic.id };
-  let best: number | null = null;
-  for (const e of home.liveEpics) if (liveEpic(e) && (best === null || e.id > best)) best = e.id;
+  let active: number | null = null;
+  let planned: number | null = null;
+  for (const e of home.liveEpics) {
+    if (e.state === 'active' && (active === null || e.id > active)) active = e.id;
+    if (e.state === 'planned' && (planned === null || e.id < planned)) planned = e.id;
+  }
+  const best = active ?? planned;
   return best === null ? { kind: 'upkeep' } : { kind: 'epic', program: home.program, epicId: best };
 }
 

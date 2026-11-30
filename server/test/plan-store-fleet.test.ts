@@ -106,13 +106,36 @@ describe('settleFleetTicket and observeFleetPr', () => {
     return { ...r, epicId: e1! };
   };
 
-  it('done closes the ticket with {pr} evidence, stamps the row and settles the epic', () => {
+  it('done closes the ticket with {pr} evidence and stamps the row; a fleet ticket alone never closes its epic (D-9206)', () => {
     const { rowId, ticketId, epicId } = file();
     expect(settleFleetTicket(db, rowId, 'done', 200)).toEqual({ changed: true });
     const t = db.prepare('SELECT state, doneAt, doneEvidence FROM plan_tickets WHERE id = ?').get(ticketId) as { state: string; doneAt: number; doneEvidence: string };
     expect(t).toEqual({ state: 'done', doneAt: 200, doneEvidence: JSON.stringify({ pr: 7 }) });
     expect(db.prepare('SELECT settledAt FROM fleet_pr_tickets WHERE id = ?').get(rowId)).toEqual({ settledAt: 200 });
+    expect(epicRow(epicId)).toMatchObject({ state: 'active', doneAt: null });
+  });
+
+  it('settles the epic when it also holds a done ticket that is not a fleet ticket (D-9206)', () => {
+    const { rowId, epicId } = file();
+    db.prepare("INSERT INTO plan_tickets (program, project, epicId, key, kind, title, body, source, state) VALUES ('prog-a', 'project-a', ?, 'k1', 'work', 't', '', 'plan', 'done')").run(epicId);
+    settleFleetTicket(db, rowId, 'done', 200);
     expect(epicRow(epicId)).toMatchObject({ state: 'done', doneAt: 200 });
+  });
+
+  it('settles the epic when it also holds a met checkpoint (D-9206)', () => {
+    const { rowId, epicId } = file();
+    db.prepare("INSERT INTO plan_checkpoints (epicId, key, ordinal, title, kind, proves, state) VALUES (?, 'c1', 0, 'c', 'acceptance', '[]', 'met')").run(epicId);
+    settleFleetTicket(db, rowId, 'done', 200);
+    expect(epicRow(epicId)).toMatchObject({ state: 'done', doneAt: 200 });
+  });
+
+  it('a second fleet ticket done beside the first still closes nothing (D-9206)', () => {
+    const { rowId, epicId } = file();
+    const b = fileFleetTicket(db, epicStep(epicId, 8), 100);
+    if (!b.ok) throw new Error('refused');
+    settleFleetTicket(db, b.rowId, 'done', 150);
+    settleFleetTicket(db, rowId, 'done', 200);
+    expect(epicRow(epicId)).toMatchObject({ state: 'active', doneAt: null });
   });
 
   it('dropped writes droppedWhy', () => {

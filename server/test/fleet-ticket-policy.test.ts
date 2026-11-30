@@ -193,10 +193,15 @@ describe('fleetTicketSteps: the home', () => {
     expect(homeOf(home({ newestRunEpic: live(3, 'active'), liveEpics: [live(9)] }))).toEqual({ kind: 'epic', program: 'prog-a', epicId: 3 });
   });
 
-  it('a done or dropped newest-run epic falls to the live epic with the highest id', () => {
+  it('a done or dropped newest-run epic falls to the active epic with the highest id, never a further planned one (D-9206)', () => {
     expect(homeOf(home({ newestRunEpic: live(3, 'done'), liveEpics: [live(4), live(8, 'planned'), live(6)] })))
-      .toEqual({ kind: 'epic', program: 'prog-a', epicId: 8 });
+      .toEqual({ kind: 'epic', program: 'prog-a', epicId: 6 });
     expect(homeOf(home({ newestRunEpic: null, liveEpics: [live(4), live(6)] }))).toEqual({ kind: 'epic', program: 'prog-a', epicId: 6 });
+  });
+
+  it('with no active epic, the planned epic with the lowest id (the next one) is the home (D-9206)', () => {
+    expect(homeOf(home({ newestRunEpic: null, liveEpics: [live(9, 'planned'), live(3, 'planned'), live(5, 'planned'), live(2, 'done')] })))
+      .toEqual({ kind: 'epic', program: 'prog-a', epicId: 3 });
   });
 
   it('a done or dropped epic is never chosen as home', () => {
