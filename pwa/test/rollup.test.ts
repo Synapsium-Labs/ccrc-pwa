@@ -395,7 +395,8 @@ describe('rollup — the projects with no sessions (wave 206)', () => {
   const gone = sess('z1', 'project-z', { archivedAt: Math.floor((NOW - HOUR) / 1000) });
   const live = sess('z2', 'project-z');
   const at = (sessions: FleetSession[], selectedId: string | null, last: LastDraw, hand: string | null = null): string[] =>
-    splitNoSessions(tree(sessions, ['project-z']), () => NONE, selectedId, last, hand).noSessions.map((g) => g.project);
+    splitNoSessions(tree(sessions, ['project-z']), () => NONE, selectedId, last, new Set(hand === null ? [] : [hand]))
+      .noSessions.map((g) => g.project);
   const drawn = (selectedId: string | null, holder: string | null, section: string[]): LastDraw =>
     ({ selectedId, holder, section: new Set(section) });
 
@@ -434,8 +435,19 @@ describe('rollup — the projects with no sessions (wave 206)', () => {
     expect(at([gone, live], null, drawn(null, null, ['project-z']), 'project-a')).toEqual([]);
   });
 
+  it('the hand on two cards (review 4387 F2): the card a press is down on is held beside the card the hand was on', () => {
+    // project-y lost its last live row under the hand, in the list; project-z, in the section, gained one under the press.
+    const t = tree([sess('y1', 'project-y', { archivedAt: Math.floor((NOW - HOUR) / 1000) }), gone, live], ['project-y', 'project-z']);
+    const both = splitNoSessions(t, () => NONE, null, drawn(null, null, ['project-z']), new Set(['project-y', 'project-z']));
+    expect([both.listed.map((g) => g.project), both.noSessions.map((g) => g.project)]).toEqual([['project-y'], ['project-z']]);
+    // Once the tap lands on project-z, the hand is there alone: project-y goes by its sources.
+    const after = splitNoSessions(t, () => NONE, null, drawn(null, null, ['project-z']), new Set(['project-z']));
+    expect([after.listed.map((g) => g.project), after.noSessions.map((g) => g.project).sort()]).toEqual([[], ['project-y', 'project-z']]);
+  });
+
   it('the count (review 4380 A3): only the section\'s cards that hold nothing live are counted', () => {
-    const s = splitNoSessions(tree([gone, live], ['project-f', 'project-z']), () => NONE, null, drawn(null, null, ['project-z']), 'project-z');
+    const s = splitNoSessions(tree([gone, live], ['project-f', 'project-z']), () => NONE, null, drawn(null, null, ['project-z']),
+      new Set(['project-z']));
     expect([s.noSessions.map((g) => g.project).sort(), s.quiet]).toEqual([['project-f', 'project-z'], 1]);
   });
 

@@ -64,7 +64,7 @@ it moves once focus and the selection have both left it (review 4384 A1).
    (`[role="dialog"][data-state="open"]`) keeps the card it was opened from; focus or a tap anywhere else, with no sheet
    open, ends it. So the withdraw sheet of a listed project's last landing entry keeps its answer and its focus when the
    re-read empties the line, and the add sheet opened from the `+` of a card in the open section returns focus to that
-   `+`. The press alone names the card where a press moves no focus (WebKit on a button), pinned (review 4384 E2).
+   `+`. A tap alone names the card where a press moves no focus (WebKit on a button), pinned (review 4384 E2).
 
    **Nothing moves under the pointer** (review 4384 P1). While a press is down the hand does not change: what the press
    and any focus it moved say is applied once its `click` has landed (on the next task, after the click's own
@@ -74,8 +74,8 @@ it moves once focus and the selection have both left it (review 4384 A1).
    landed on another element and the click opened nothing (measured in a real Chrome on the round's base). **A touch
    scroll** that starts on another card changes nothing: the browser cancels the press (`pointercancel`), which is no
    act on a card, so the held card stays where it is through the scroll, and the first tap after it lands where it is
-   aimed; the card moves after that tap. A press that never ends in a click (released outside the window) leaves the
-   hand where it was until the next tap or keyboard activation: the error is on the side of staying.
+   aimed; the card moves after that tap. A press that never ends in a click leaves the hand as if there had been no
+   press, and the card a press is down on is held until its tap lands (wave 208, section 5).
 2. **It holds the open session, and held that same session on the last draw** (D-6090: the row read never moves). The
    rule records, after each committed draw, the open session then and the card holding it (`LastDraw`). A card that holds
    the open session but did not on the last draw (a first draw, a deep link, a selection that arrived before its row, as
@@ -169,3 +169,87 @@ the rule's first spelling, `[g.sessions, g.released, g.archived].some(…)`, rea
 pull request's fast run caught it; the rule now reads `g.archived.some(…)`, the form that scan allows for the fold's
 list. The contrast audit registers the section's toggle on the page ground (`pwa/design/audit.mjs`,
 `INHERITED_GROUNDS`): `--ink-secondary` over `--bg-page`, the list's own ground in both skins.
+
+## 5. Wave 208: the press carries (review 4387)
+
+Wave 208 carries review 4387's five findings on the hand (`useCardHand` in `FleetCards.tsx`). The section's rule, its
+title, its fold and what a card shows are unchanged. The hand stays one input to the one rule: `noSessionsCard` now takes
+it as a set of cards (`ReadonlySet<string>`, `NO_HAND` when empty) instead of one name, so it can name two cards at
+once, and nothing else decides.
+
+**Which presses count (F1).** Only the primary button's press (`button === 0`: a mouse's left button, a touch contact, a
+pen tip) can end in a click, so only it counts. A right, middle or other button's press is no press for the hand, and a
+focus it moves acts at once.
+
+**A press that ends with no click (F1).** It leaves the hand as if there had been no press. The press's own card says
+nothing. What focus said during the press applies, and focus moves after it act at once. A press ends with no click
+when:
+
+| End | Heard as |
+|---|---|
+| The browser cancels it (a touch scroll, a drag) | `pointercancel` |
+| A context menu opens (a ctrl press of the primary button, a long press) | `contextmenu` |
+| The window loses focus | the window's own `blur` |
+| It is released and no click follows (a disabled control, a release outside the window) | `pointerup`, then no `click`: a mouse's click follows its release in the same task, so its wait is a zero timeout; a touch's or a pen's click comes from the tap gesture after the release, so its wait is `TAP_CLICK_WAIT_MS` (500 ms, above the 300 ms of the old double-tap wait) |
+
+Before this wave a cancelled press dropped what focus had said during it. It now applies, like every other click-less
+end. A touch scroll moves no focus, so the scroll case reads the same.
+
+**The pressed card is held during its own press (F2).** The card a press is down on joins the hand from the press until
+its tap lands or the press ends, beside the card the hand was already on. So a fleet frame that gives the pressed card a
+source, or takes its last one, during the press moves nothing under the pointer, and the old hand's card stays too. Once
+the tap lands the hand is on the pressed card alone, and the card it was on before goes by its sources, as round 3 has it.
+
+**The zero timeout is defensive (F3).** Measured: with view transitions off (reduced motion, or a browser with none, as
+jsdom), `navigate` draws the selection inside the click's own handler (`flushSync`), before the hand's timeout. On
+`main` that draw saw a card of the open section holding the open session with no hand on it, so a pointer tap on its
+archived row moved the card into the list. Enter, with focus on the row, kept it there. The F2 hold closes this: the
+pressed card is held until the timeout applies the hand. With F2 in place, a hand applied inside the click listener with
+no timeout is green in every jsdom case and in a real Chrome. In a real browser a microtask checkpoint runs between two
+listeners of one event, so a hand applied in the capture listener could draw before the click reaches its target's own
+handler, and a draw that remounted the target's card would drop the click. That needs the tapped card to move when the
+hand applies: the hand off it (a focus that settled outside every card during the press) while a fleet frame during
+the press changed its sources. No case reaches it. The timeout stays so that the hand's draw comes after every handler
+of the click. The code comment says so.
+
+**Words (F5).** The E2 case and section 2 say "a tap" (a press, then its click), not "the press alone".
+
+### Tests
+
+Red first by row name on `main` (`e4ce2f1a73`, its sources with this wave's tests), green after:
+
+- `fleet-empty-projects.test.tsx`: six F1 rows, each a click-less press on one card, then a focus moved into a card of
+  the open section, which a session then starts in. The six presses are a right button press, a middle button press, a
+  ctrl press of the primary button, a mouse press released with no click, a touch press released with no click after the
+  tap wait, and a press while the window loses focus. In each, the focused card stays in the section and keeps its
+  focused control. F2: a fleet frame between the press and its click, where the pressed card and the card the hand is on
+  both stay and the tap lands. F2 and F3, in each skin over the app: a pointer tap on an archived row of a card in the open
+  section opens it, and the card stays in the section, before and after the timeout.
+- `rollup.test.ts`: the hand on two cards. The rows "the hand" and "the count" change only their call to the set and are
+  red on `main` for that reason alone.
+- `fleet-empty-projects.browser.test.ts`, in a real Chrome in both skins at 1440: after a right click on a card, a focus
+  moved into a card of the open section holds it (F1); a fleet frame while a press is down on a card of the open section
+  moves nothing under the pointer (F2). Red on `main` in both skins (the focused card left the section).
+
+Pins of what was there, green on `main`, each reddened by its mutant:
+
+- F4: a press that moves focus onto the pressed row before its click (Chrome's order), so nothing moves until the tap
+  lands. The lens's mutant, where `read` applies the hand whatever the press holds, reds it in jsdom. In a real Chrome it
+  reds round 3's P1 case in both skins.
+- A mouse press on another card released with no click names no card, so the card the hand is on stays held.
+
+Mutants of every changed handler, each alone on a scratch clone, run through `rollup.test.ts` and
+`fleet-empty-projects.test.tsx`, and restored:
+
+| Mutant | Result |
+|---|---|
+| any button's press counts | red: the middle button row |
+| no end at the release with no click | red: the mouse and touch release rows |
+| no end at a context menu | red: the ctrl press row |
+| no end when the window loses focus | red: the window row |
+| a cancel applies the press's card (cancel as release) | red: the touch scroll row |
+| a click-less end applies the press's card | red: the touch scroll row, and the row where the press names no card |
+| the pressed card not held | red: the F2 row and both skins' archived row tap; in Chrome, the F2 case in both skins |
+| `read` applies the hand during a press | red: the F4 row; in Chrome, round 3's P1 case in both skins |
+| a mouse release waits like a touch's | red: the mouse release row |
+| no timeout, the hand applied in the click listener | green in jsdom and in Chrome: the timeout is defensive (F3) |
