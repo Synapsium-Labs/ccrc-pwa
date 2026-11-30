@@ -5027,7 +5027,8 @@ export const MIGRATIONS: readonly string[] = [
   // one writer of the choice (only `updatedAt` and `updatedBy` move with it, never `since`);
   // `project_linking.autoTickets`, the per-project override (NULL = Default); `fleet_pr_tickets`, one row per pull request with no
   // run that ccrc ticketed, keyed (project, pr); and `plan_ticket_notes`, a closed review's one comment on its run's ticket
-  // (`findings` is reserved and always NULL: the coordinator ruled the comment names the round and the tip, not a count).
+  // (the comment names the round and the tip, not a count; a refused one is given up once, `givenUpWord` and `givenUpAt`, written by
+  // `markNoteGivenUp` alone, and never touches the ticket's binding).
   // ONE writer of all four, `coord/planStore.ts`.
   //
   // THREE NEW TABLES AND ONE NULLABLE COLUMN: an older build opening a file at this entry's version takes rule 3 (it warns, reads
@@ -5043,7 +5044,7 @@ export const MIGRATIONS: readonly string[] = [
     ticketId INTEGER REFERENCES plan_tickets(id), author TEXT NOT NULL, sessionId TEXT, lastPhase TEXT NOT NULL,
     observedAt INTEGER NOT NULL, rereadAt INTEGER, settledAt INTEGER, UNIQUE (project, pr));
   CREATE TABLE plan_ticket_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, ticketId INTEGER NOT NULL REFERENCES plan_tickets(id),
-    reviewRunId INTEGER NOT NULL UNIQUE, findings INTEGER, body TEXT NOT NULL, queuedAt INTEGER NOT NULL, sentAt INTEGER);
+    reviewRunId INTEGER NOT NULL UNIQUE, body TEXT NOT NULL, queuedAt INTEGER NOT NULL, sentAt INTEGER, givenUpWord TEXT, givenUpAt INTEGER);
   `,
 ];
 

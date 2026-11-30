@@ -710,7 +710,12 @@ export class PlanSync {
         target: b.identifier ?? b.linearId, fields: ['body'], input: step.input,
       });
       if (c.ok || (c.word === 'linear-invalid' && c.detail === 'conflict')) { plan.markNoteSent(step.noteId, this.deps.now()); return 'next'; }
-      return this.onFailure(c, subject(b.id));
+      // A failing word gives the NOTE up (C16's idiom): never the ticket's binding, which a comment must not fail. Holding words hold.
+      const bound = b;
+      return this.onFailure(c, subject(bound.id), (word) => {
+        plan.markNoteGivenUp(step.noteId, word, this.deps.now());
+        this.mailNoteGivenUp(subject(bound.id), word);
+      });
     }
 
     if (step.kind === 'create') {
@@ -1093,6 +1098,13 @@ export class PlanSync {
     const key = this.planKeyOf(s.plan, s.local);
     this.mailOnce(s.slug, `Linear sync: ${OBJECT_WORD[s.local.kind]} ${key} pr-link ${word} (${s.slug})`,
       `The Linear sync could not link the pull request to the ${OBJECT_WORD[s.local.kind]} ${key} of ${s.slug} (${word}). It does not try that link again; the issue stays in sync, and a later pull request is linked as usual.`, s.routes);
+  }
+
+  /** D-9208: a refused review note, told once per ticket and word, in a fixed sentence (never the note's text). */
+  private mailNoteGivenUp(s: Subject, word: string): void {
+    const key = this.planKeyOf(s.plan, s.local);
+    this.mailOnce(s.slug, `Linear sync: ${OBJECT_WORD[s.local.kind]} ${key} review-note ${word} (${s.slug})`,
+      `The Linear sync could not comment a closed review on the ${OBJECT_WORD[s.local.kind]} ${key} of ${s.slug} (${word}). It does not try that comment again; the issue stays in sync.`, s.routes);
   }
 
   private mailOnce(slug: string, subject: string, body: string, routes: TeamRoutes | null): void {

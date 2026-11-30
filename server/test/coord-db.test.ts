@@ -836,7 +836,7 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as unknown as { name: string }[]).map((c) => c.name);
     expect(cols('project_linking')).toContain('autoTickets');
     expect(cols('fleet_pr_tickets')).toEqual(expect.arrayContaining(['project', 'pr', 'ticketId', 'author', 'sessionId', 'lastPhase', 'observedAt', 'rereadAt', 'settledAt']));
-    expect(cols('plan_ticket_notes')).toEqual(expect.arrayContaining(['ticketId', 'reviewRunId', 'findings', 'body', 'queuedAt', 'sentAt']));
+    expect(cols('plan_ticket_notes')).toEqual(expect.arrayContaining(['ticketId', 'reviewRunId', 'body', 'queuedAt', 'sentAt', 'givenUpWord', 'givenUpAt']));
     db.close();
   });
 });

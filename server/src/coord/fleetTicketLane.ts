@@ -60,6 +60,14 @@ export async function fleetTicketPass(d: FleetTicketLaneDeps, memory: object = d
     return;
   }
   flag.unreadable = false;
+  // Two guarded parts: a throw in the fleet part's reads does not stop the notes, and the notes' throw does not stop it.
+  try { await fleetPart(d, memory, setting); } catch (err) { warnItem(d, 'the pull-request part', err); }
+  queueReviewNotes(d, setting.since);
+}
+
+type ReadSetting = Exclude<ReturnType<PlanStorePort['autoTicketSetting']>, { unreadable: unknown }>;
+
+async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSetting): Promise<void> {
   const cache = titles.get(memory) ?? new Map<string, { title: string | null; branch: string | null }>();
   const kept = new Map<string, { title: string | null; branch: string | null }>(); // this pass's cache: only the live new entries
   const now = d.now();
@@ -164,12 +172,15 @@ export async function fleetTicketPass(d: FleetTicketLaneDeps, memory: object = d
       if (out.kind === 'observe') d.plan.observeFleetPr(step.rowId, out.phase, out.rereadAt, now);
     } catch (err) { warnItem(d, `a ${step.kind} step`, err); }
   }
+}
 
-  // D-9208: a review that closed `done` leaves one note on its run's ticket. These are NOT gated by the on/off setting: Off
-  // stops filing new pull-request tickets only, and a run's ticket (which exists whatever the switch) still hears of its review.
-  // An unreadable setting returned above, so no note is queued then either (its `since` is the bound).
+/** D-9208: a review that closed `done` leaves one note on its run's ticket. These are NOT gated by the on/off setting: Off
+ *  stops filing new pull-request tickets only, and a run's ticket (which exists whatever the switch) still hears of its review.
+ *  An unreadable setting returned before, so no note is queued then either (its `since` is the bound). */
+function queueReviewNotes(d: FleetTicketLaneDeps, since: number): void {
   let awaiting: ReturnType<PlanStorePort['reviewsAwaitingNote']> = [];
-  try { awaiting = d.plan.reviewsAwaitingNote(setting.since, REVIEW_NOTES_PER_PASS); } catch (err) { warnItem(d, 'reading the reviews awaiting a note', err); }
+  try { awaiting = d.plan.reviewsAwaitingNote(since, REVIEW_NOTES_PER_PASS); } catch (err) { warnItem(d, 'reading the reviews awaiting a note', err); }
+  const now = d.now();
   for (const n of awaiting) {
     try {
       d.plan.queueReviewNote({ ticketId: n.ticketId, reviewRunId: n.reviewRunId, body: reviewNoteBody(n.round, reviewedTipOf(n.doneMail)) }, now);

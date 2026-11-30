@@ -1393,7 +1393,27 @@ describe('D-9208: a closed review\'s note and a fleet ticket\'s pull request lin
     expect(comments(r)).toHaveLength(1);
   });
 
-  it('answers a conflict as sent and leaves the note unsent on a refusal', async () => {
+  it('gives a refused note up once: one call, the binding stays bound, one mail, and nothing the second pass', async () => {
+    const r = await rig();
+    r.dir.entries = DIRECTORY;
+    await r.sync.tick(afterDebounce(r));
+    const id = t1Of(r);
+    const before = bindingOfKind(r, 'ticket')!;
+    r.plan.queueReviewNote({ ticketId: id, reviewRunId: 41, body: 'Review round 1 closed done.' }, r.t.now);
+    r.respond.current = (ask, n) => (ask.op === 'issueComment' ? fail('not-found') : defaultRespond(ask, n));
+    await next(r);
+    expect(comments(r)).toHaveLength(1);
+    expect(bindingOfKind(r, 'ticket')).toMatchObject({ state: 'bound', linearId: before.linearId });
+    expect(r.plan.unsentNotesOf([id])).toEqual({});
+    expect(r.db.prepare('SELECT givenUpWord, sentAt FROM plan_ticket_notes').get()).toEqual({ givenUpWord: 'not-found', sentAt: null });
+    expect(mails(r).filter((m) => m.subject.includes('review-note not-found'))).toHaveLength(1);
+    r.plan.markSyncDue(SLUG, r.t.now);
+    await next(r);
+    expect(comments(r)).toHaveLength(1);
+    expect(mails(r).filter((m) => m.subject.includes('review-note'))).toHaveLength(1);
+  });
+
+  it('answers a conflict as sent and leaves the note unsent on a transport failure', async () => {
     const r = await rig();
     r.dir.entries = DIRECTORY;
     await r.sync.tick(afterDebounce(r));

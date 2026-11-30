@@ -6,7 +6,7 @@ import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';
 import {
-  NO_PLAN_CHANGES, applyPlanChanges, dueSyncs, fileFleetTicket, fleetPrOfTicket, fleetPrRows, markNoteSent, newestRunEpicOf, observeFleetPr, planStorePort,
+  NO_PLAN_CHANGES, applyPlanChanges, dueSyncs, fileFleetTicket, fleetPrOfTicket, fleetPrRows, markNoteGivenUp, markNoteSent,newestRunEpicOf, observeFleetPr, planStorePort,
   queueReviewNote, reviewsAwaitingNote, sessionsWithOpenRun, settleFleetTicket, ticketById, unsentNotesOf, upkeepEpicOf,
 } from '../src/coord/planStore.js';
 import { REVIEW_DONE_SUBJECT } from '../../shared/api.js';
@@ -207,16 +207,15 @@ describe('a closed review\'s note (D-9208)', () => {
   it('lists a done review closed since `since`, skipping an earlier close, a failed review and a run with no ticket', () => {
     const w = work();
     const bare = insertRun('prog-a', 'awaiting-review', null, null);
-    const early = review('prog-a', w.runId, 'done', 50);
-    const failed = review('prog-a', w.runId, 'failed', 200);
-    const noTicket = review('prog-a', bare, 'done', 200);
+    review('prog-a', w.runId, 'done', 50);
+    review('prog-a', w.runId, 'failed', 200);
+    review('prog-a', bare, 'done', 200);
     const ok = review('prog-a', w.runId, 'done', 300);
     doneMail(ok, `{"reviewedTip":"${'a'.repeat(40)}"}\nreport`);
     doneMail(ok, `{"reviewedTip":"${'b'.repeat(40)}"}\nnewest`);
     doneMail(ok, 'ignored', 'other-subject');
     const got = reviewsAwaitingNote(db, 100, 10);
     expect(got.map((g) => g.reviewRunId)).toEqual([ok]);
-    expect([early, failed, noTicket]).not.toContain(ok);
     expect(got[0]).toMatchObject({ workRunId: w.runId, ticketId: w.ticketId, round: 3 });
     expect(got[0]!.doneMail).toContain('newest');
   });
@@ -230,7 +229,7 @@ describe('a closed review\'s note (D-9208)', () => {
     expect(reviewsAwaitingNote(db, 0, 1)).toHaveLength(1);
   });
 
-  it('queues once per review run, marks the epic due and leaves findings NULL; the queued review is no longer awaiting', () => {
+  it('queues once per review run, marks the epic due and leaves it unsent and not given up; the queued review is no longer awaiting', () => {
     const w = work();
     const r1 = review('prog-a', w.runId, 'done', 300);
     db.prepare('DELETE FROM plan_sync_due').run();
@@ -239,8 +238,24 @@ describe('a closed review\'s note (D-9208)', () => {
     db.prepare('DELETE FROM plan_sync_due').run();
     expect(queueReviewNote(db, { ticketId: w.ticketId, reviewRunId: r1, body: 'two' }, 600)).toEqual({ changed: false });
     expect(dueSyncs(db, 1e12)).toEqual([]);
-    expect(db.prepare('SELECT body, findings, queuedAt, sentAt FROM plan_ticket_notes').all()).toEqual([{ body: 'one', findings: null, queuedAt: 500, sentAt: null }]);
+    expect(db.prepare('SELECT body, queuedAt, sentAt, givenUpWord, givenUpAt FROM plan_ticket_notes').all())
+      .toEqual([{ body: 'one', queuedAt: 500, sentAt: null, givenUpWord: null, givenUpAt: null }]);
     expect(reviewsAwaitingNote(db, 0, 10)).toEqual([]);
+  });
+
+  it('markNoteGivenUp records the word once, excludes the note from the unsent list and never touches a sent note', () => {
+    const w = work();
+    const r1 = review('prog-a', w.runId, 'done', 300);
+    const r2 = review('prog-a', w.runId, 'done', 400);
+    queueReviewNote(db, { ticketId: w.ticketId, reviewRunId: r1, body: 'one' }, 500);
+    queueReviewNote(db, { ticketId: w.ticketId, reviewRunId: r2, body: 'two' }, 500);
+    const [a, b] = unsentNotesOf(db, [w.ticketId])[w.ticketId]!;
+    expect(markNoteGivenUp(db, a!.id, 'not-found', 600)).toEqual({ changed: true });
+    expect(markNoteGivenUp(db, a!.id, 'other', 700)).toEqual({ changed: false });
+    expect(unsentNotesOf(db, [w.ticketId])[w.ticketId]!.map((n) => n.body)).toEqual(['two']);
+    expect(db.prepare('SELECT givenUpWord, givenUpAt, sentAt FROM plan_ticket_notes WHERE id = ?').get(a!.id)).toEqual({ givenUpWord: 'not-found', givenUpAt: 600, sentAt: null });
+    markNoteSent(db, b!.id, 800);
+    expect(markNoteGivenUp(db, b!.id, 'not-found', 900)).toEqual({ changed: false });
   });
 
   it('lists unsent notes per ticket and markNoteSent settles one once', () => {

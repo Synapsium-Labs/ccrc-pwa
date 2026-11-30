@@ -1548,11 +1548,11 @@ export function reviewsAwaitingNote(db: DatabaseSync, since: number, limit: numb
 export interface ReviewAwaitingNote { reviewRunId: number; workRunId: number; ticketId: number; round: number; doneMail: string | null }
 
 /** THE writer of a queued note: one row per review run (a second queue of the same run changes nothing), and the ticket's epic's
- *  due key marked in the same transaction so the sync sends it. `findings` is reserved and stays NULL. */
+ *  due key marked in the same transaction so the sync sends it. */
 export function queueReviewNote(db: DatabaseSync, n: { ticketId: number; reviewRunId: number; body: string }, now: number): { changed: boolean } {
   return tx(db, () => {
     const res = db.prepare(
-      'INSERT INTO plan_ticket_notes (ticketId, reviewRunId, findings, body, queuedAt) VALUES (?, ?, NULL, ?, ?) ON CONFLICT(reviewRunId) DO NOTHING',
+      'INSERT INTO plan_ticket_notes (ticketId, reviewRunId, body, queuedAt) VALUES (?, ?, ?, ?) ON CONFLICT(reviewRunId) DO NOTHING',
     ).run(n.ticketId, n.reviewRunId, n.body, now);
     if (Number(res.changes) === 0) return { changed: false };
     const t = ticketById(db, n.ticketId);
@@ -1562,11 +1562,11 @@ export function queueReviewNote(db: DatabaseSync, n: { ticketId: number; reviewR
   });
 }
 
-/** The notes not yet sent, per ticket, oldest first (a ticket with none is absent). */
+/** The notes neither sent nor given up, per ticket, oldest first (a ticket with none is absent). */
 export function unsentNotesOf(db: DatabaseSync, ticketIds: number[]): Record<number, { id: number; body: string }[]> {
   const out: Record<number, { id: number; body: string }[]> = {};
   if (ticketIds.length === 0) return out;
-  const rows = db.prepare(`SELECT id, ticketId, body FROM plan_ticket_notes WHERE sentAt IS NULL AND ticketId IN (${ticketIds.map(() => '?').join(',')}) ORDER BY id`)
+  const rows = db.prepare(`SELECT id, ticketId, body FROM plan_ticket_notes WHERE sentAt IS NULL AND givenUpAt IS NULL AND ticketId IN (${ticketIds.map(() => '?').join(',')}) ORDER BY id`)
     .all(...ticketIds) as unknown as { id: number; ticketId: number; body: string }[];
   for (const r of rows) (out[r.ticketId] ??= []).push({ id: r.id, body: r.body });
   return out;
@@ -1575,6 +1575,13 @@ export function unsentNotesOf(db: DatabaseSync, ticketIds: number[]): Record<num
 /** THE writer of a note's `sentAt`; `changed` is false for a note already sent or absent. */
 export function markNoteSent(db: DatabaseSync, id: number, now: number): { changed: boolean } {
   const res = db.prepare('UPDATE plan_ticket_notes SET sentAt = ? WHERE id = ? AND sentAt IS NULL').run(now, id);
+  return { changed: Number(res.changes) > 0 };
+}
+
+/** THE writer of a note's give-up (a word Linear refused it with): recorded once, never over a sent note. `changed` is false for
+ *  a note already sent, already given up or absent. It never touches the ticket's binding. */
+export function markNoteGivenUp(db: DatabaseSync, id: number, word: string, now: number): { changed: boolean } {
+  const res = db.prepare('UPDATE plan_ticket_notes SET givenUpWord = ?, givenUpAt = ? WHERE id = ? AND sentAt IS NULL AND givenUpAt IS NULL').run(word, now, id);
   return { changed: Number(res.changes) > 0 };
 }
 
@@ -1598,7 +1605,7 @@ export function sessionsWithOpenRun(db: DatabaseSync): Set<string> {
 // ── The port ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const PORT_FUNCTIONS = {
-  fileFleetTicket, observeFleetPr, settleFleetTicket, fleetPrRows, fleetPrOfTicket, reviewsAwaitingNote, queueReviewNote, unsentNotesOf, markNoteSent, newestRunEpicOf, sessionsWithOpenRun,
+  fileFleetTicket, observeFleetPr, settleFleetTicket, fleetPrRows, fleetPrOfTicket, reviewsAwaitingNote, queueReviewNote, unsentNotesOf, markNoteSent, markNoteGivenUp, newestRunEpicOf, sessionsWithOpenRun,
   planOf, phasesOf, writePhaseRef, planEndOf, programmeEnded, mayStartProgramme, planOwnerOf, planOwnerless, applyPlanChanges, closePlan, settleEpicInTx, markCheckpointMet, insertTicket, updateTicket,
   doneFactsOf, ticketOfRun, markTicketDone,
   ticketById, ticketByKey, epicOfRun, attachTicketInTx, onRunAdvancedInTx, bindingOf, ensurePending, markBound, markFailed, requeueFailed,

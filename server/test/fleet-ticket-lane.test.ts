@@ -232,6 +232,15 @@ describe('the closed review\'s note (D-9208)', () => {
     expect(notes()).toHaveLength(1);
   });
 
+  it('still queues a note when the fleet part throws (its reads fail)', async () => {
+    closedReview(2000);
+    const bad = { ...plan, fleetPrRows: () => { throw new Error('boom'); } } as PlanStorePort;
+    const { r, pass } = rig({ plan: bad });
+    await pass();
+    expect(r.warns.some((w) => w.startsWith('ccrc-server: fleet tickets: the pull-request part'))).toBe(true);
+    expect(notes()).toHaveLength(1);
+  });
+
   it('warns and goes on when one item fails', async () => {
     closedReview(2000);
     const bad = { ...plan, queueReviewNote: () => { throw new Error('boom'); } } as PlanStorePort;
