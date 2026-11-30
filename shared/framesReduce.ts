@@ -645,8 +645,10 @@ export const credentialShaped = (text: string): boolean => CREDENTIAL_RES.some((
  *  the checks, so a path's head ending a replaced row and its tail starting a stored row (or the other way), on the edge
  *  arm or the card arm, refuses `private-shape`. The full-width rule reads only a row run to the edge, so a card's path
  *  had no path rule across its break. A card's path over two STORED rows is read by rule 9 and the chains as on `main`,
- *  and the edge arm's blanket rule (a full row over any row holding a `/`) is not mirrored on the card arm: its measured
- *  price is 14.2% of the prose frames `main` keeps (a stated limit, the task note's section 12).
+ *  and the edge arm's blanket rule (a full row over any row holding a `/`) is not mirrored on the card arm (a stated limit,
+ *  the task note's section 12). The form that mirrored both of the edge arm's tests on cards, form (a), refused 14.2% of
+ *  the prose frames `main` keeps in all, the first push's refusals and its head-and-tail test included; the blanket test's
+ *  own price was not measured alone (review 4448's W6).
  *
  *  The engine's preferred match at each start is read, which for these shapes (greedy, their alternatives with distinct
  *  heads) is the longest. It runs inside the reducer, before the box checks its own result, so a frame that check would

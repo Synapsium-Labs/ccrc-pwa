@@ -935,8 +935,9 @@ describe('the replaced row\'s straddle: a shape across the break beside a token 
 
 describe('the replaced row\'s straddle reads the chain as drawn: a shape over three rows, a field name before the break, a path in a card, and the committed matcher with no window excuse (review 4430; the coordinator\'s ruling for wave 211\'s fix round 1)', () => {
   // Every wrap chain of the rows as drawn that holds a replaced row and a stored row is read joined, and a match that takes
-  // characters from both kinds refuses. Each case below was kept by round 1 of this wave, which read one break beside a
-  // token; each kept side is kept by both.
+  // characters from both kinds refuses. Each refusing case below was kept by round 1 of this wave, which read one break
+  // beside a token, except the F3 canary case, which round 1 refused already and is here as a pin; each kept side is kept
+  // by both.
   const MASKED = { kind: 'refused', refusal: 'masked' };
   const SHAPE = { kind: 'refused', refusal: 'private-shape' };
   const NAME = { kind: 'refused', refusal: 'private-name' };
@@ -989,6 +990,12 @@ describe('the replaced row\'s straddle reads the chain as drawn: a shape over th
       expect(reduceFrame(at('Ann Lee is here now', 'next row'), W, [], ['Ann Lee'], STAND)).toMatchObject({ kind: 'reduced', replaced: { cwd: 1 } });
       // Kept: a chain whose every row is replaced stores nothing, even where the matcher hits it.
       expect(reduceFrame(at(edge('Ann Lee here'), 'opus 4 is here now'), W, [], ['Ann Lee'], STAND)).toMatchObject({ kind: 'reduced', replaced: { cwd: 1, model: 1 } });
+    });
+    if (cols === 20) it('at 20 columns, the committed matcher reads the whole chain, not each break: a name whose head ends a replaced row, through a full stored row, to its tail in a third row (review 4448, M1)', () => {
+      // A stand-in that hits the whole invented name only: no two rows beside one break hold it, so a matcher read over
+      // each adjacent pair keeps the frame with the middle row and the tail stored.
+      const WHOLE: FramesScan = (t) => t.includes('quill-harbour-north-wind');
+      expect(reduceFrame(at(edge('opus 4 qu'), 'ill-harbour-north-wi', 'nd rest'), W, [], [], WHOLE)).toEqual(NAME);
     });
     it(`at ${cols} columns, a match across the break of two replaced rows, in a chain that runs on into a stored row, is kept: it takes no character of a stored row`, () => {
       const full = (s: string): string => s + ' ' + 'x'.repeat(cols - Array.from(s).length - 1);
