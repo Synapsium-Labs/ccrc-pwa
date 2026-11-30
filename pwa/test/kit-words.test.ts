@@ -10,13 +10,14 @@ import {
   hookWarningOf, homeOnlyLinesOf, kitAnswerOf, KIT_PART_NAMES, kitReadWords, kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, readKitDrift,
   readKitSeed, readKitStore, doorWordText, roleRowWords, seedAnswerOf, seedEmptyMajorityWords, seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows,
   trustNoticeOf, unmeasuredWords, heldRolesOf, sourceNameWords, pinLineOf, KIT_LAUNCH_WORD_TEXT, KIT_PIN_CHECK_TEXT,
+  ccrcPackageLineOf,
 } from '../src/kit/kitWords';
-import { KIT_LAUNCH_WORDS, type KitPin, type KitPinView } from '../../shared/kit';
+import { CCRC_PACKAGE_STATES, KIT_LAUNCH_WORDS, type KitPin, type KitPinView } from '../../shared/kit';
 
 const row = (over: Partial<DriftRow> = {}): DriftRow => ({
   sessionId: 's1', account: 'acct-a', project: 'project-a', role: 'worker', state: 'same', why: null,
   kit: [], loadsNow: [], missing: [], extra: [],
-  homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 0 }, userSourceLoads: false, ...over,
+  homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 0 }, userSourceLoads: false, ccrcPackage: 'read', ...over,
 });
 const pkg = (over: Partial<KitPackage> = {}): KitPackage => ({
   name: 'pkg-a@market-a', version: '1.0.0', source: 'market-a', kind: 'claude-code-plugin',
@@ -135,6 +136,32 @@ describe('the pin line (Kit W2)', () => {
     expect(driftAnswerOf(answer(pinned()))!.rows[0]!.pin).toEqual(pinned());
     expect(driftAnswerOf(answer({ state: 'pinned', pin: { ...PIN, digest: 'x' }, check: 'holds' }))!.rows[0]).not.toHaveProperty('pin');
     expect(driftAnswerOf(answer(undefined))!.rows[0]).not.toHaveProperty('pin');
+  });
+});
+
+describe('the ccrc package line (review 4421 F4)', () => {
+  it('each state that is not read maps to exactly its line, and read to none', () => {
+    expect(ccrcPackageLineOf('absent')).toBe('ccrc\'s own skills are not told apart: their package is not installed on the fleet box.');
+    expect(ccrcPackageLineOf('unreadable')).toBe('ccrc\'s own skills are not told apart: their package could not be read on the fleet box.');
+    expect(ccrcPackageLineOf('unmeasured')).toBe('ccrc\'s own skills are not told apart: the fleet box did not report their package.');
+    expect(ccrcPackageLineOf('read')).toBeNull();
+    expect(ccrcPackageLineOf(undefined)).toBeNull();
+  });
+  it('every state of the wire list has its line or is read, and no raw wire word reaches the text', () => {
+    for (const s of CCRC_PACKAGE_STATES) {
+      const line = ccrcPackageLineOf(s);
+      if (s === 'read') { expect(line).toBeNull(); continue; }
+      expect(line, s).not.toBeNull();
+      expect(line!).not.toContain(s);
+      expect(line!).toMatch(/^[^.]+\.$/);
+    }
+  });
+  it('the drift answer reads the field: a known word stays, an absent or unknown one is unmeasured', () => {
+    const answer = (extra: Record<string, unknown>) => ({ ok: true, census: { homesRead: 1, homesUnread: 0 }, rolesAt: null, rows: [{ ...row(), ...extra }] });
+    expect(driftAnswerOf(answer({ ccrcPackage: 'unreadable' }))!.rows[0]!.ccrcPackage).toBe('unreadable');
+    expect(driftAnswerOf(answer({ ccrcPackage: 'read' }))!.rows[0]!.ccrcPackage).toBe('read');
+    expect(driftAnswerOf(answer({ ccrcPackage: undefined }))!.rows[0]!.ccrcPackage).toBe('unmeasured');
+    expect(driftAnswerOf(answer({ ccrcPackage: 'a-newer-word' }))!.rows[0]!.ccrcPackage).toBe('unmeasured');
   });
 });
 

@@ -27,7 +27,7 @@ const PACKAGES = [pkg('pkg-a@market-a'), pkg('pkg-b@market-a', ['PreToolUse']), 
 
 const row = (over: Partial<DriftRow>): DriftRow => ({
   sessionId: 's1', account: 'acct-a', project: 'project-a', role: 'worker', state: 'same', why: null, kit: [], loadsNow: [],
-  missing: [], extra: [], homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 0 }, userSourceLoads: false, ...over,
+  missing: [], extra: [], homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 0 }, userSourceLoads: false, ccrcPackage: 'read', ...over,
 });
 /** Kit W2: a reviewer's pin, quiet when it holds and launched clean, a warning when a package is missing on the fleet box. */
 const pinOf = (record: 'ok' | 'package-absent', detail: string | null) => ({ state: 'pinned' as const, check: 'holds' as const, pin: {
@@ -39,7 +39,7 @@ const DRIFT: KitDriftAnswer = {
   rows: [
     row({ sessionId: 's-same', account: 'acct-a', role: 'reviewer', pin: pinOf('ok', null) }),
     row({ sessionId: 's-differs', account: 'acct-b', state: 'differs', missing: ['pkg-a@market-a', LONG], extra: ['pkg-x@market-a'],
-      role: 'reviewer', pin: pinOf('package-absent', LONG) }),
+      role: 'reviewer', pin: pinOf('package-absent', LONG), ccrcPackage: 'unreadable' }),
     row({ sessionId: 's-unmeasured', account: null, state: 'unmeasured', why: 'account-unmeasured' }),
   ],
 };
@@ -150,6 +150,11 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', 
       expect(await page.$$eval('[data-kit-pin]', (r) => r.map((e) => [e.closest('[data-kit-drift-row]')?.getAttribute('data-kit-drift-row'), e.getAttribute('data-kit-pin')]).sort()))
         .toEqual([['s-differs', 'warn'], ['s-same', 'quiet']]);
       expect(await page.locator('[data-kit-drift-row="s-same"] [data-kit-pin]').textContent()).toBe('Pinned (shadow) · 2 packages · ab12cd34ef56');
+      // Review 4421 F4: a package that is not read draws its one warned line under the row, and a row of a read package none.
+      expect(await page.$$eval('[data-kit-ccrc-package]', (r) => r.map((e) => [e.closest('[data-kit-drift-row]')?.getAttribute('data-kit-drift-row'), e.className])))
+        .toEqual([['s-differs', 'kit-warning']]);
+      expect(await page.locator('[data-kit-drift-row="s-differs"] [data-kit-ccrc-package]').textContent())
+        .toBe('ccrc\'s own skills are not told apart: their package could not be read on the fleet box.');
       expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
       expect(await page.evaluate(overflowInside), 'overflow inside the place').toEqual([]);
       // M1: a chip's button never wraps its label: nowrap, and every chip button is as tall as the shortest (one line).

@@ -2,12 +2,15 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { FLEET_ROLE_NAMES, FLEET_ROLES, type FleetRole } from '../../shared/fleetRoles.js';
 import {
-  KIT_CCRC_PACKAGE, KIT_REFUSALS, type CensusHome, type CensusPartState, type CensusPlugin, type KitDecision, type KitEntry, type KitPackageParts,
+  KIT_CCRC_PACKAGE, KIT_REFUSALS, type CcrcPackageState, type CensusHome, type CensusPartState, type CensusPlugin, type KitDecision, type KitEntry,
+  type KitPackageParts, type KitPinView,
 } from '../../shared/kit.js';
 import { userSourceLoads } from '../src/kit/decideKit.js';
 import { driftOf, OWN_HOOK_FINGERPRINT, type DriftSession } from '../src/kit/driftOf.js';
 
-const EMPTY: KitPackageParts = { skills: [], agents: [], mcpServers: [], hookEvents: [] };
+/** A ccrc package the census read (its skills are the census home's `ccrcSkills`): the state under which today's homeOnly holds. */
+const READ_PKG: CcrcPackageState = { state: 'read', version: '0123456789ab', skills: [] };
+const EMPTY: KitPackageParts ={ skills: [], agents: [], mcpServers: [], hookEvents: [] };
 const plugin = (key: string): CensusPlugin => ({ key, version: '1.0.0', parts: EMPTY });
 const READ_PARTS = { settings: 'read', settingsLocal: 'read', installedPlugins: 'read', marketplaces: 'read', skills: 'read', agents: 'read', userConfig: 'read' } as const;
 const home = (account: string, over: Partial<CensusHome> = {}): CensusHome => ({
@@ -113,7 +116,7 @@ describe('driftOf: homeOnly', () => {
   });
 
   it('lists the home\'s own skills, agents and MCP servers (sorted) and counts only the hooks that are not ccrc\'s', () => {
-    const row = driftOf(session(userRole), censusOf(rich), () => kitOf(), true);
+    const row = driftOf(session(userRole), censusOf(rich), () => kitOf(), true, READ_PKG);
     expect(row.homeOnly).toEqual({ skills: ['skill-a', 'skill-b'], agents: ['agent-a'], mcpServers: ['mcp-a', 'mcp-b'], foreignHooks: 2 });
   });
 
@@ -133,16 +136,75 @@ describe('driftOf: homeOnly', () => {
     const realistic = (over: Partial<CensusHome> = {}): CensusHome => home('acct-a', { skills: [...FIVE, 'skill-op'], ...over });
 
     it('a realistic home reads plain same, with the operator\'s one skill as the only home-only skill', () => {
-      const row = driftOf(session(userRole), censusOf(realistic({ ccrcSkills: FIVE })), () => kitOf(), true);
+      const row = driftOf(session(userRole), censusOf(realistic({ ccrcSkills: FIVE })), () => kitOf(), true, READ_PKG);
       expect(row.state).toBe('same');
       expect(row.homeOnly.skills).toEqual(['skill-op']);
+      expect(row.ccrcPackage).toBe('read');
     });
 
-    it('an older ccd that sends no ccrcSkills reads every skill as home-only, and the row is measured, never unmeasured', () => {
-      const row = driftOf(session(userRole), censusOf(realistic()), () => kitOf(), true);
+    it('a home whose census sends no ccrcSkills, under a package that was read, reads every skill as home-only, and the row is measured', () => {
+      const row = driftOf(session(userRole), censusOf(realistic()), () => kitOf(), true, READ_PKG);
       expect(row.state).toBe('same');
       expect(row.why).toBeNull();
       expect(row.homeOnly.skills).toEqual([...FIVE, 'skill-op'].sort());
+    });
+
+    // Review 4421 F4: an absent or unreadable ccrc package answers no ccrc skills, which must never read as "every ccrc skill is
+    // home-only". The row says why instead.
+    it.each([
+      ['absent', { state: 'absent' }],
+      ['unreadable', { state: 'unreadable' }],
+      ['unmeasured', undefined],
+    ] as const)('a ccrc package that is %s leaves the skills out of homeOnly and names why, though the home holds ccrc\'s skills', (word, pkg) => {
+      const row = driftOf(session(userRole), censusOf(realistic()), () => kitOf(), true, pkg);
+      expect(row.state).toBe('same');
+      expect(row.ccrcPackage).toBe(word);
+      expect(row.homeOnly.skills).toEqual([]);
+      const rich2 = home('acct-a', { skills: [...FIVE, 'skill-op'], agents: ['agent-a'], mcpServers: ['mcp-a'], hooks: [{ event: 'Stop', fingerprint: 'b' }] });
+      expect(driftOf(session(userRole), censusOf(rich2), () => kitOf(), true, pkg).homeOnly)
+        .toEqual({ skills: [], agents: ['agent-a'], mcpServers: ['mcp-a'], foreignHooks: 1 });
+    });
+
+    it('an unmeasured row carries the package state too', () => {
+      expect(driftOf(session(userRole, 'acct-x'), censusOf(), () => kitOf(), true, { state: 'unreadable' }).ccrcPackage).toBe('unreadable');
+      expect(driftOf(session('unmeasured'), censusOf(), () => kitOf(), true, READ_PKG).ccrcPackage).toBe('read');
+    });
+  });
+
+  describe('a live pin that holds loads nothing from the home', () => {
+    const pinOf = (mode: 'shadow' | 'live', check: Extract<KitPinView, { state: 'pinned' }>['check']): KitPinView => ({
+      state: 'pinned', check,
+      pin: { mode, role: userRole, digest: 'a'.repeat(64), entries: [ccrcEntry], ccrcVersion: null, at: 1, record: 'ok', recordDetail: null },
+    });
+    const h = home('acct-a', {
+      installedPlugins: [plugin('pkg-a@market-a')], enabledPlugins: enabled('pkg-a@market-a'),
+      skills: ['skill-a'], agents: ['agent-a'], mcpServers: ['mcp-a'], hooks: [{ event: 'Stop', fingerprint: 'b' }],
+    });
+    const rowFor = (pin: KitPinView | undefined) => driftOf(session(userRole), censusOf(h), () => kitOf(), true, READ_PKG, pin);
+
+    it('userSourceLoads is false, and loadsNow and homeOnly are empty', () => {
+      expect(rowFor(pinOf('live', 'holds'))).toMatchObject({
+        userSourceLoads: false, loadsNow: [], extra: [], state: 'same', homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 0 },
+      });
+    });
+
+    it('a live pin that holds loads its kit: the kit\'s packages are loadsNow, none missing, the row reads same', () => {
+      const withPkg = kitOf('pkg-b@market-a');
+      const row = driftOf(session(userRole), censusOf(h), () => withPkg, true, READ_PKG, pinOf('live', 'holds'));
+      expect(row).toMatchObject({ userSourceLoads: false, loadsNow: ['pkg-b@market-a'], missing: [], extra: [], state: 'same' });
+    });
+
+    it.each([
+      ['a live pin whose check does not hold', pinOf('live', 'digest-differs')],
+      ['a shadow pin that holds', pinOf('shadow', 'holds')],
+      ['no pin view', undefined],
+      ['no pin', { state: 'none' } as KitPinView],
+      ['an unreadable pin', { state: 'unreadable', detail: 'd' } as KitPinView],
+    ])('%s behaves as today', (_n, pin) => {
+      expect(rowFor(pin)).toEqual(rowFor(undefined));
+      expect(rowFor(pin)).toMatchObject({
+        userSourceLoads: true, loadsNow: ['pkg-a@market-a'], homeOnly: { skills: ['skill-a'], agents: ['agent-a'], mcpServers: ['mcp-a'], foreignHooks: 1 },
+      });
     });
   });
 

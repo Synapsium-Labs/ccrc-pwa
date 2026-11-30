@@ -12,7 +12,7 @@
 // order, the picker's choices and the sentences.
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles';
 import {
-  KIT_CCRC_PACKAGE, KIT_REFUSALS, KIT_SOURCE_KINDS, reviveKitPinView, roleLayersHeldOf, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
+  CCRC_PACKAGE_STATES, KIT_CCRC_PACKAGE, KIT_REFUSALS, KIT_SOURCE_KINDS, reviveKitPinView, roleLayersHeldOf, type DriftCcrcPackage, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
   type KitLaunchWord, type KitPackage, type KitPackageParts, type KitPinCheck, type KitPinView, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind,
   type KitStoreAnswer, type SeedExpectation, type SeedPlan,
 } from '../../../shared/kit';
@@ -201,6 +201,21 @@ export function homeOnlyLinesOf(r: DriftRow): string[] {
   if (h.mcpServers.length > 0) lines.push(`MCP servers: ${h.mcpServers.join(', ')}`);
   if (h.foreignHooks > 0) lines.push(`${h.foreignHooks} ${h.foreignHooks === 1 ? 'hook' : 'hooks'} that ${h.foreignHooks === 1 ? 'is' : 'are'} not ccrc's own`);
   return lines;
+}
+
+// ── The ccrc package's state (review 4421 F4) ──
+
+/** Why a row names no ccrc skill of the home as its own, one sentence per state that is not read. */
+export const CCRC_PACKAGE_LINE_TEXT: Readonly<Record<Exclude<DriftCcrcPackage, 'read'>, string>> = {
+  absent: 'ccrc\'s own skills are not told apart: their package is not installed on the fleet box.',
+  unreadable: 'ccrc\'s own skills are not told apart: their package could not be read on the fleet box.',
+  unmeasured: 'ccrc\'s own skills are not told apart: the fleet box did not report their package.',
+};
+
+/** The one line a drift row shows when its ccrc package was not read, or null for a read package (and for a row built without
+ *  the field, which only a test does: the wire reader always sets it). */
+export function ccrcPackageLineOf(state: DriftCcrcPackage | undefined): string | null {
+  return state === undefined || state === 'read' ? null : CCRC_PACKAGE_LINE_TEXT[state];
 }
 
 // ── The pin (Kit W2) ──
@@ -449,8 +464,11 @@ function driftRowOf(v: unknown): DriftRow | null {
   const why = v['why'];
   // Kit W2: the pin, through the shared reviver; absent (an older server) or a shape this console cannot read shows no pin line.
   const pin = v['pin'] === undefined ? null : reviveKitPinView(v['pin']);
+  // Review 4421 F4: the ccrc package's state; absent (an older server) or a word this console does not list is `unmeasured`.
+  const ccrcPackage: DriftCcrcPackage = isOneOf(CCRC_PACKAGE_STATES, v['ccrcPackage']) ? v['ccrcPackage'] : 'unmeasured';
   return {
     ...(pin === null ? {} : { pin }),
+    ccrcPackage,
     sessionId: v['sessionId'], account: v['account'], project: v['project'], role: v['role'], state: v['state'],
     // A reason this console does not list (a newer server's) is read as none, and `unmeasuredWords(null)` says the generic sentence.
     why: why === null ? null : (isOneOf(DRIFT_UNMEASURED_WORDS, why) ? why : null),

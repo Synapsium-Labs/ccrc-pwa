@@ -236,6 +236,11 @@ export function reviveKitPinView(v: unknown): KitPinView | null {
 export type DriftUnmeasured =
   | 'role-unmeasured' | 'account-unmeasured' | 'home-unread' | 'account-not-in-census' | 'not-seeded' | `kit-refused:${KitRefusal}`;
 
+/** What a drift row says of the fleet box's ccrc package (review 4421 F4): the census's three states, and `unmeasured` for a ccd
+ *  that sent none. Anything but `read` means ccrc's own skills cannot be told apart from the home's, so the row lists none as home-only. */
+export const CCRC_PACKAGE_STATES = ['read', 'absent', 'unreadable', 'unmeasured'] as const;
+export type DriftCcrcPackage = (typeof CCRC_PACKAGE_STATES)[number];
+
 export interface DriftRow {
   sessionId: string;
   /** null when the registry could not read the session's wrapper (`why: 'account-unmeasured'`): never `''`, never a guessed account. */
@@ -253,6 +258,9 @@ export interface DriftRow {
   /** The kit ccd pinned at the session's first launch, as the server re-measured it (Kit W2). Optional: an older server sends
    *  none, which the console reads as no pin. */
   pin?: KitPinView;
+  /** The ccrc package's state as the census measured it. Optional on the wire (an older server sends none, which the console's
+   *  one reader, `driftRowOf`, reads as `unmeasured`); the server always sets it. */
+  ccrcPackage?: DriftCcrcPackage;
 }
 
 // ─── The seed and the doors' read answers (Task B1: the console reads them, so the PWA imports no server file) ────────

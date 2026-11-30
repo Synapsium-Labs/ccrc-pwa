@@ -22,7 +22,7 @@ import { api } from '../lib/api';
 import { navigate } from '../lib/router';
 import { DoorLines, useCardDoor, type SectionCtx } from '../screens/settings/overlordCards';
 import {
-  SOURCE_KIND_LABEL, KIT_WORDS as W, addChoicesOf, driftLabelOf, driftRoleWords, driftSummary, heldRolesOf, homeOnlyLinesOf, hookWarningOf, kitReadWords, pinLineOf,
+  SOURCE_KIND_LABEL, KIT_WORDS as W, addChoicesOf, ccrcPackageLineOf, driftLabelOf, driftRoleWords, driftSummary, heldRolesOf, homeOnlyLinesOf, hookWarningOf, kitReadWords, pinLineOf,
   sourceNameWords,
   kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, roleRowWords, seedAppliedWords, seedCountsLine, seedEmptyMajorityWords,
   seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows, sourceSavedWords, trustNoticeOf, unmeasuredWords, type KitRead, type LayerRow,
@@ -92,6 +92,7 @@ function Names({ names, data }: { readonly names: readonly string[]; readonly da
 function DriftItem({ row }: { readonly row: DriftRow }): ReactNode {
   const own = homeOnlyLinesOf(row);
   const pin = pinLineOf(row.pin);
+  const ccrcPackage = ccrcPackageLineOf(row.ccrcPackage);
   return (
     <li className="kit-item" data-kit-drift-row={row.sessionId} data-kit-state={row.state}>
       <div className="kit-item-head">
@@ -100,6 +101,7 @@ function DriftItem({ row }: { readonly row: DriftRow }): ReactNode {
         <span className={`kit-state kit-state--${row.state}`} data-kit-state-label>{driftLabelOf(row)}</span>
       </div>
       {pin !== null && <p className={pin.tone === 'warn' ? 'kit-warning' : 'kit-note'} data-kit-pin={pin.tone}>{pin.text}</p>}
+      {ccrcPackage !== null && <p className="kit-warning" data-kit-ccrc-package>{ccrcPackage}</p>}
       {row.state === 'unmeasured' && <p className="kit-note" data-kit-why>{unmeasuredWords(row.why)}</p>}
       {own.length > 0 && (
         <>
