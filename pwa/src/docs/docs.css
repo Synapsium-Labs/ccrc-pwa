@@ -272,7 +272,11 @@
 .docs-full > .docs-truth > .docs-truth-via {
   flex: 1 1 12ch; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis;
 }
-.docs-full > .docs-truth .docs-fresh, .docs-full > .docs-truth .docs-copy { min-height: var(--docs-line-h); }
+/* Open in browser at the end of the line (native Docs reader wave 73, fix round 2): the row's last stage moves it here, in its
+   words, so the page's name keeps its room. It is the line's height, as copy commit is: the tap floor under a coarse pointer,
+   the dense line under a fine one. */
+.docs-full > .docs-truth .docs-fresh, .docs-full > .docs-truth .docs-copy,
+.docs-full > .docs-truth .docs-open-in-browser { min-height: var(--docs-line-h); }
 .docs-full > .docs-truth .docs-copy { margin-inline-start: 1ch; }
 
 /* The quiet lines: the notes, loading words, the index head, "Formatting…". */

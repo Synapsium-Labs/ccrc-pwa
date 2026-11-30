@@ -740,9 +740,9 @@ describe('Open in browser: the one explicit action, in the console tab', () => {
     const [a] = openLinks();
     expectOneRealAnchor(a!, OB_A);
     expect(a!.closest('.docs-head.docs-full .docs-head-bar .docs-actions'), 'in the desk row').not.toBeNull();
-    // The row's own face: its glyph, then its words, which the row's narrow stages hide; its name is its tooltip.
+    // In the row it is its glyph alone, its name its tooltip (fix round 2: the truth line draws its words at the row's last stage).
     expect(a!.querySelector('svg[aria-hidden="true"]'), 'a glyph').not.toBeNull();
-    expect(a!.querySelector('.docs-action-words')?.textContent).toBe('Open in browser');
+    expect(a!.querySelector('.docs-action-words'), 'no words in the row').toBeNull();
     expect(a!.getAttribute('title')).toBe(OPEN_NAME);
   });
 

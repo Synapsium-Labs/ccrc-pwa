@@ -462,9 +462,9 @@ describe('Open in browser, from a console tab, in a real Chrome', () => {
         expect.soft(anchor.target, 'target: a new tab').toBe('_blank');
         expect.soft(anchor.rel, 'rel: no opener, no referrer').toBe('noopener noreferrer');
         expect.soft(anchor.href, 'the document with its query and the incoming fragment').toBe(LEAF + QUERY + HASH);
-        // The desk row's face is its glyph and its words; the panel's is its words and a decorative arrow.
+        // The desk row's face is its glyph alone (fix round 2); the panel's is its words and a decorative arrow.
         if (view === PHONE) expect.soft(anchor.text).toBe('Open in browser ↗');
-        else expect.soft({ text: anchor.text, glyph: anchor.glyph }).toEqual({ text: 'Open in browser', glyph: true });
+        else expect.soft({ text: anchor.text, glyph: anchor.glyph }).toEqual({ text: '', glyph: true });
         if (view === PHONE) expect.soft(anchor.inPanel, 'in Page details').toBe(true);
         // The reader opened at the fragment, so what really scrolls (the frame's document at a desk) stands below its top.
         await app.page.waitForTimeout(800);

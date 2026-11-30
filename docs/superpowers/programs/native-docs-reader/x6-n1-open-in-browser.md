@@ -37,8 +37,9 @@ note. Review fix round 1 is a fourth commit (see "Fix round 1" below).
   explicit place.
 - `pwa/src/docs/DocsHead.tsx`: `OpenInBrowserAction`, one real anchor (`target="_blank"`, `rel="noopener noreferrer"`, no
   click handler), named "Open in browser, opens in a new tab", drawn last in `ActionsRow` (desk row, stacked head, one bar's
-  panel) and in `CompactPanelTail` (the compact row's Page details). The desk row draws the row's own face (glyph and words,
-  the words giving way at narrow stages, the name as tooltip); the panels draw words and a decorative arrow.
+  panel) and in `CompactPanelTail` (the compact row's Page details). The desk row draws its glyph alone with its name as
+  tooltip, and at the row's last stage the end of the truth line draws it instead, in words (fix round 2); the panels draw words
+  and a decorative arrow.
 - `pwa/src/docs/docsText.ts`: `DOCS_HEAD_TEXT.openInBrowser`.
 - `pwa/src/docs/DocLink.tsx`: a plain in-app click reports the target document and its fragment (or none); a same-page
   anchor reports its fragment. A modified click reports nothing.
@@ -186,6 +187,74 @@ The real-Chrome pass over the two action cases (1280 and 390), each guard weaken
 | (f) the tab kind (`isDocsTab`) never a Docs tab | the quiet-tab check, the nav count, "no fleet stream in the new tab", "the Docs tab offers no Open in browser" |
 | (g) a press that rewrites this page's address | "the page it was pressed on keeps its address" only |
 | (h) a press that moves the reader (the mounted frame opened at the document's top heading) | "and its scroll" only: 1115 to 39 px at 1280, 1508 to 0 at 390 |
+
+## Fix round 2 (the merge queue's browser shards)
+
+The queue took the PR out without landing it: two browser files that none of the earlier runs covered failed under this change. The
+reds were this change's own. Every file named below was seen red on the round's base tip, 25de8d137b, before its fix.
+
+- **The chat links file**, the case where a document path opens the Docs reader at the session's branch: at a desk it waited 20 s
+  for a new tab, which an ordinary Docs link no longer opens (1 failed, 13 passed). The desk arm now asserts what the phone arm
+  asserted: the same tab, the document at the session's branch, no page opened, one page in the context. Its comment and the file
+  header say so.
+- **The docs compact head file** (17 failed, 139 passed): action lists and counts that now carry Open in browser, last, and one
+  case that is not a list. Under a coarse pointer, Instrument's "a wider window never shows less of the name" sweep found the name
+  at 64.9 px at 920 against 265.2 at 900. The new action took a tap-wide icon's room from the name, and pushed the point where
+  the actions wrap onto a second line above 900. It also took the room of its neighbours' words at 1440 x 900: GitHub, Share and
+  Export showed as icons where the file pins their words.
+- **The fix** (the coordinator's ruling, option 2 of three mailed before building):
+  - the row's stage decision (`useRowStage`, `docsHeadWords.ts`'s `ROW_STAGES`) gains a fourth stage, decided where the other
+    three are. When the folded row still cannot show the whole name, Open in browser leaves the row for the end of the truth line,
+    in its words. The name gives way only after that;
+  - the row and the truth line are drawn by one component (`HeadRowAndLine`), which holds the stage, so the same one anchor (same
+    address, attributes and name) is drawn in exactly one place at every stage;
+  - the probe's mutation observer leaves out the anchor's own move, as it already leaves out the fold's, so a probe's own renders
+    never start another;
+  - a ref (`useFocusCarried`) carries the focus across the move;
+  - in the row the action is its glyph alone, its name its tooltip, never a words span (the coordinator confirmed this reading).
+    Measured at 1440 x 900 in both skins: with its words in the row, GitHub, Share and Export showed icons; with the glyph alone
+    they show their words, as the pin has it, and 1280 and 1920 show what they showed before. The compact head's Page details and
+    the one bar's panel keep the action in its words;
+  - on the truth line the anchor is the line's height, as copy commit is (`docs.css`).
+- **The name's room**, measured on the deep modified draft before (25de8d137b) and after the fix (the pin itself unchanged).
+  The after widths are the row main had before this wave: at the last stage the row holds the actions main held. That is
+  reasoned, not measured on main.
+
+| Skin, pointer | 900 before / after | 920 before / after | 1100 before / after |
+|---|---|---|---|
+| Instrument, mouse | 157.7 / 189.7 | 177.7 / 209.7 | 265.2 / 265.2 |
+| Instrument, coarse | 265.2 (actions wrapped) / 96.9 | 64.9 / 116.9 | 244.9 / 265.2 |
+| Refined, mouse | 177.7 / 209.7 | 197.7 / 229.7 | 265.2 / 265.2 |
+| Refined, coarse | 64.9 / 116.9 | 84.9 / 136.9 | 264.9 / 265.2 |
+
+- **New pins.**
+  - The four sweeps also record Open in browser at every width: exactly one, in the row or on the truth line (on the truth line
+    from 900 to 1000 or 1120 depending on skin and pointer, in the row above).
+  - A browser case per skin, under a coarse pointer: wide, the anchor is in the row; at 920 it is the truth line's last child, in
+    its words, with the same target, rel, name and address. Real Tabs from the row's last action pass the truth line and reach it.
+    It carries the focus to the truth line and back.
+  - In jsdom (`docs-desk-head.test.tsx`), the move at the last stage and the stay at the stage before it, and the row's glyph-only
+    face.
+- **Searched once more** for other waits for a new page and other head action lists, in the browser and app tests: the browser
+  files that wait for a page wait on explicit openers (an artifact fixture's own button, a pasted attachment's chip, a test's own
+  `window.open`) or count that none opens (the mockup, PDF and reader frame checks), and every app file that pins the head's
+  actions was run (below). The own-tab files changed only for the row's face.
+
+| Check | Tree | Result |
+|---|---|---|
+| `browser/chat-links.browser.test.ts` | 25de8d137b | 1 failed, 13 passed |
+| `browser/docs-compact-head.browser.test.ts` | 25de8d137b | 17 failed, 139 passed |
+| `docs-desk-head.test.tsx` + the new cases | 25de8d137b | 2 failed (the move, the glyph-only face), 41 passed |
+| `browser/docs-compact-head.browser.test.ts` | fix round 2 | 158 passed, 1 skipped (the geometry-base case, which needs a base build) |
+| `docs-desk-head`, `docs-compact-head`, `docs-screen`, `docs-own-tab`, `docs-desk-css`, `tap-targets` | fix round 2 | 43, 57, 142, 71, 15, 108 passed |
+| `docs-layout-row`, `docs-links`, `docs-one-bar`, `docs-print`, `docs-truth`, `docs-version` | fix round 2 | 14, 64, 29, 65, 113, 31 passed |
+| `control-census`, `markup-census`, `hook-class-collision`, `css-vars`, `reader-mode`, `contrast` | fix round 2 | 13, 11, 10, 3, 60, 379 passed |
+| typecheck, `pwa` | fix round 2 | exit 0 |
+| the whole browser suite, all 146 files, as the config's own 16 shards (`--shard=i/16`), one heavy run at a time, two workers | fix round 2 | every file passed but one case: `lanes-row`'s coarse-pointer height check at Instrument, phosphor, 390 px measured a card at 42.2 px in shard 8 under the box's load. That file alone then passed 89 of 89. This change touches nothing the accounts strip draws. Skips and expected failures are the suite's own conditional cases (base builds, labs) |
+
+Mutants, each alone and restored: (A) the truth line not drawing the moved action: the jsdom move case fails (none drawn); (B) the
+row still drawing it after the move: "one anchor in the document" fails (two); (C) the focus not carried: the browser focus case
+fails in both skins; (D) the observer counting the anchor's own move: the page loops and the browser case times out at 120 s.
 
 ## For the ledger
 

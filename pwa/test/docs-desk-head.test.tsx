@@ -502,6 +502,40 @@ describe('the desk row gives way in order: the words, then the middle crumbs (fi
     expect(within(row()).getByRole('button', { name: DOCS_HEAD_TEXT.share })).toBeInTheDocument();
     expect(within(row()).getByRole('link', { name: DOCS_HEAD_TEXT.github })).toBeInTheDocument();
   });
+
+  // The fourth stage (native Docs reader wave 73, fix round 2; the coordinator's ruling): when the name is not whole with every
+  // action an icon and the crumbs folded, Open in browser leaves the row for the end of the truth line, in its words, before the
+  // name gives way. It is the same one anchor at every stage: never two, never none.
+  it.each([
+    ['the name is whole with the crumbs folded: Open in browser stays in the row', (off: boolean, folded: boolean) => off && folded, 'row'],
+    ['the name is never whole: Open in browser moves to the end of the truth line, in its words', () => false, 'truth'],
+  ] as const)('%s', async (_what, whole, where) => {
+    atWidth(1280);
+    layOut(whole);
+    open('/docs/demo/specs/d/e/x.md', fakeLoaders({ tree: okTree(DEEP) }));
+    await screen.findByRole('button', { name: DOCS_HEAD_TEXT.share });
+    await waitFor(() => expect(row().querySelector('.docs-crumbs-more')).not.toBeNull());
+    const name = DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS;
+    await waitFor(() => expect(head().querySelectorAll(where === 'row' ? '.docs-head-bar .docs-open-in-browser' : '.docs-truth .docs-open-in-browser')).toHaveLength(1));
+    const links = screen.getAllByRole('link', { name });
+    expect(links, 'one anchor in the document').toHaveLength(1);
+    const a = links[0]!;
+    expect(a).toHaveAttribute('href', '/docs/demo/specs/d/e/x.md');
+    expect(a).toHaveAttribute('target', '_blank');
+    expect(a).toHaveAttribute('rel', 'noopener noreferrer');
+    if (where === 'row') {
+      expect(a.closest('.docs-head-bar .docs-actions')).not.toBeNull();
+      expect(head().querySelector('.docs-truth .docs-open-in-browser')).toBeNull();
+    } else {
+      const truth = head().querySelector<HTMLElement>(':scope > .docs-truth')!;
+      expect(a.parentElement, 'on the truth line').toBe(truth);
+      expect(truth.lastElementChild, 'at its end').toBe(a);
+      expect(a.textContent, 'in its words').toBe('Open in browser ↗');
+      expect(row().querySelector('.docs-open-in-browser'), 'none left in the row').toBeNull();
+      // The row's other actions stay where they were.
+      expect(within(row()).getByRole('button', { name: DOCS_HEAD_TEXT.share })).toBeInTheDocument();
+    }
+  });
 });
 
 // Reader mode's entry on the desk head (native Docs reader, reader-mode plan Task XR1.5, spec 2026-11-20 section 3.1): the FIRST
@@ -667,7 +701,7 @@ describe('the desk head draws Reader mode (X6 XR1.5)', () => {
     expect([...drawn, reader].filter((g, i, all) => all.indexOf(g) !== i), 'no glyph twice').toEqual([]);
   });
 
-  it('desk head: Open in browser wears the row face, its own glyph and its name as its tooltip', async () => {
+  it('desk head: Open in browser is its own glyph in the row, its name its tooltip, and no words there', async () => {
     atWidth(1280);
     open('/docs/demo/specs/a.md?ref=main', fakeLoaders({ tree: okTree(DRAFT_TREE) }));
     await waitFor(() => expect(screen.getByRole('button', { name: DOCS_HEAD_TEXT.export })).toBeEnabled());
@@ -676,8 +710,10 @@ describe('the desk head draws Reader mode (X6 XR1.5)', () => {
     expect(link.parentElement, 'one of the row actions').toBe(row().querySelector(':scope > .docs-actions'));
     expect(link.getAttribute('title'), 'its tooltip is its name').toBe(name);
     expect(link.querySelector('svg[aria-hidden="true"]'), 'an icon').not.toBeNull();
-    // Its words are the row's own words span, so the row's narrow stages hide them and keep the glyph, as its neighbours'.
-    expect(link.querySelector('.docs-action-words')?.textContent).toBe(DOCS_HEAD_TEXT.openInBrowser);
+    // In the row it is the glyph alone (fix round 2): its words would take the room its neighbours' words have at 1440 x 900.
+    // They show on the truth line, where the row's last stage moves it.
+    expect(link.querySelector('.docs-action-words'), 'no words in the row').toBeNull();
+    expect(link.textContent, 'nothing drawn but the glyph').toBe('');
     // Its glyph is its own: no other action of the row draws it.
     const glyph = link.querySelector('svg')!.innerHTML;
     const others = [...row().querySelectorAll<HTMLElement>(':scope > .docs-actions > a, :scope > .docs-actions > button')]

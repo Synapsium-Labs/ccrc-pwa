@@ -1,7 +1,8 @@
 // Names in chat open their objects (chat reading Task L, D-8062; spec 2026-11-06 section 4), in a real Chrome over the
 // production build, at 1280 and 390 in Refined. One assistant message names a run, an item, a document and a PR. Following
 // `run 1527` opens that run's page (`/runs/1527`); `item 340` opens the item; the document path
-// opens the Docs reader at the session's branch (`?ref=ws/one`); `#651` opens a new page with no opener. The jsdom suites
+// opens the Docs reader in the same tab, at every width, at the session's branch (`?ref=ws/one`); `#651` opens a new page with
+// no opener. The jsdom suites
 // (test/chat-links.test.tsx, chat-refs.test.ts, runs-open.test.tsx) pin the markup and the decisions; this file holds the
 // whole path through the shell's router, its pane reset and a real popup. Names are neutral: the repository is public.
 //
@@ -169,29 +170,24 @@ for (const width of [1280, 390]) {
       }
     });
 
-    // At a desk a document opens in its own tab, the reader alone (desktop polish wave 174): the case follows that tab, and
-    // the chat stays where it was. On a phone it opens in place, as before.
+    // A document opens in place at every width (native Docs reader wave 73: an ordinary Docs link stays in its tab; the one
+    // way to a browser tab is the reader's explicit Open in browser). The console moves to the reader at the session's
+    // branch, and no page opens.
     it('a document path opens the Docs reader at the session\'s branch', async () => {
       const { ctx, page } = await openChat(width);
       try {
         const a = link(page, 'docs/superpowers/specs/2026-11-06-x-design.md');
         expect(await a.getAttribute('href')).toBe('/docs/project-a/specs/2026-11-06-x-design.md?ref=ws/one');
         await a.scrollIntoViewIfNeeded();
-        if (width >= 900) {
-          const [tab] = await Promise.all([ctx.waitForEvent('page', { timeout: 20_000 }), a.click()]);
-          await tab.waitForLoadState('domcontentloaded');
-          await tab.locator('.docs-screen').waitFor({ timeout: 20_000 });
-          expect(await here(tab), 'the new tab is at the document, at the session\'s branch').toBe('/docs/project-a/specs/2026-11-06-x-design.md?ref=ws/one');
-          expect(await tab.evaluate(() => document.querySelector('.app-shell')?.getAttribute('data-tab') ?? null), 'a Docs tab').toBe('docs');
-          expect(await tab.evaluate(() => window.opener === null), 'with no opener').toBe(true);
-          expect(await here(page), 'the chat stays on the session').toBe(`/s/${SESSION.id}`);
-          expect(ctx.pages(), 'one tab opened').toHaveLength(2);
-        } else {
-          await a.click();
-          await page.waitForFunction(() => location.pathname.startsWith('/docs/'), undefined, { timeout: 20_000 });
-          expect(await here(page)).toBe('/docs/project-a/specs/2026-11-06-x-design.md?ref=ws/one');
-          expect(ctx.pages(), 'no tab opened').toHaveLength(1);
-        }
+        const opened: Page[] = [];
+        ctx.on('page', (p) => { opened.push(p); });
+        await a.click();
+        await page.waitForFunction(() => location.pathname.startsWith('/docs/'), undefined, { timeout: 20_000 });
+        await page.locator('.docs-screen').waitFor({ timeout: 20_000 });
+        expect(await here(page), 'this tab is at the document, at the session\'s branch').toBe('/docs/project-a/specs/2026-11-06-x-design.md?ref=ws/one');
+        await page.waitForTimeout(500);
+        expect(opened, 'no page opened').toHaveLength(0);
+        expect(ctx.pages(), 'one page in the context').toHaveLength(1);
       } finally {
         await ctx.close();
       }

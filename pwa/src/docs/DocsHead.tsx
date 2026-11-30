@@ -16,7 +16,7 @@
 // viewport, one row and one dense line (desk-nav Part B, D-8101), with back, crumbs and actions sharing `HeadRow`, action
 // words giving way first, and the dense truth line below. A desktop-born reader keeps its frame bar on narrowing.
 import {
-  useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject,
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -36,7 +36,7 @@ import { Button, Icon, useNow, type IconName } from '@ccrc/ui';
 import { docsLocation } from './docsLinks';
 import { pageHeadKey } from './docsLinkBase';
 import { ArtifactList } from './artifact/ArtifactList';
-import { ROW_STAGES, fullHeadFormFor, headLayoutFor, type FullHeadForm, type RowStage } from './docsHeadWords';
+import { ROW_FOLD_STAGE, ROW_STAGES, fullHeadFormFor, headLayoutFor, type FullHeadForm, type RowStage } from './docsHeadWords';
 import {
   DOCS_FOLDER_TEXT, DOCS_HEAD_TEXT, DOCS_TOOL_TEXT, ENTRY_BADGE_TEXT, EXPORT_WAIT_TEXT, GITHUB_REFUSAL_TEXT, VIA_SENTENCE,
   failureSentence, fillSentence, kib, relationSentence, servedRefText, shortCommit, slotSentence, worktreeLabel,
@@ -568,10 +568,13 @@ function FreshChip(p: { readonly chip: ReturnType<typeof freshnessChip>; readonl
   );
 }
 
-/** The truth line (spec 4.5), facts inline joined by ` · `. */
+/** The truth line (spec 4.5), facts inline joined by ` · `. At the desk row's last stage it also ends with Open in browser,
+ *  in its words (`openInBrowser`, native Docs reader wave 73, fix round 2): the row moved it here so the page's name keeps its
+ *  room, and it is then the document's one such anchor. */
 function TruthLine(p: {
   readonly page: TreePage; readonly visit: DocsVisit; readonly tree: DocsTreeOk; readonly receivedAt: number;
   readonly now: number;
+  readonly openInBrowser?: { readonly href: string; readonly anchorRef: (el: HTMLAnchorElement | null) => void } | null;
 } | {
   /** An outside folder's page (X2 P2.4): no ref, commit or freshness, only "Not in a repository" and the file's time. */
   readonly folder: { readonly mtimeNs: string | null };
@@ -645,6 +648,9 @@ function TruthLine(p: {
       {leaf}
       {SEP}
       <FreshChip chip={freshnessChip(tree, p.receivedAt, visit.freshness, p.now)} onRefresh={visit.refreshManual} />
+      {p.openInBrowser !== undefined && p.openInBrowser !== null && (
+        <>{SEP}<OpenInBrowserAction href={p.openInBrowser.href} anchorRef={p.openInBrowser.anchorRef} /></>
+      )}
     </p>
   );
 }
@@ -726,23 +732,46 @@ function GithubAction(p: {
  *  Exactly one real anchor, and nothing imperative: the browser opens it (a plain click, a middle click, a copied link and the
  *  context menu all read the same `href`, which the caller worked out at this render, `DocsScreen`'s `openInBrowserHref`). Its
  *  name is its visible words and `NEW_TAB_WORDS`, spelled whole so the name starts with what is drawn; the arrow is decoration.
- *  The stacked head and the compact panels draw it in words (`ActionsRow`, `CompactPanelTail`); the desk row (`row`) draws the row's
- *  own face (`RowFace`), its glyph `external-link` and its words, which give way to the glyph at the row's narrow stages as its
- *  neighbours' do, with its name as its tooltip. */
+ *  The stacked head, the compact panels and the desk head's truth line draw it in words (`ActionsRow`, `CompactPanelTail`,
+ *  `TruthLine`); the desk row (`row`) draws its glyph `external-link` alone, with its name as its tooltip (fix round 2: its words
+ *  in the row would take the room its neighbours' words have at 1440 x 900). At the row's last stage the row draws none and the
+ *  truth line draws it (`HeadRowAndLine`): one anchor at every stage, and `anchorRef` carries the focus across that move. */
 const OPEN_IN_BROWSER_ICON: IconName = 'external-link';
 
-function OpenInBrowserAction(p: { readonly href: string; readonly row?: boolean }): ReactNode {
+function OpenInBrowserAction(p: {
+  readonly href: string; readonly row?: boolean; readonly anchorRef?: (el: HTMLAnchorElement | null) => void;
+}): ReactNode {
   const name = DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS;
   return (
     <a
-      className="docs-action docs-open-in-browser" href={p.href} target="_blank" rel="noopener noreferrer"
+      ref={p.anchorRef} className="docs-action docs-open-in-browser" href={p.href} target="_blank" rel="noopener noreferrer"
       aria-label={name} title={p.row === true ? name : undefined}
     >
       {p.row === true
-        ? <RowFace icon={OPEN_IN_BROWSER_ICON} words={DOCS_HEAD_TEXT.openInBrowser} />
+        ? <Icon name={OPEN_IN_BROWSER_ICON} size={16} />
         : <>{DOCS_HEAD_TEXT.openInBrowser}<span aria-hidden="true"> ↗</span></>}
     </a>
   );
+}
+
+/** A ref for Open in browser's anchor that keeps the keyboard's place when the row's stage moves it between the row and the
+ *  truth line (fix round 2): the anchor that leaves held the focus, so the one that comes takes it. React detaches the leaving
+ *  anchor's ref while it is still in the document (before it is removed) and attaches the new one's after, in one commit. */
+function useFocusCarried(): (el: HTMLAnchorElement | null) => void {
+  const held = useRef<HTMLAnchorElement | null>(null);
+  const carry = useRef(false);
+  return useCallback((el: HTMLAnchorElement | null) => {
+    if (el === null) {
+      if (held.current !== null && document.activeElement === held.current) carry.current = true;
+      held.current = null;
+      return;
+    }
+    held.current = el;
+    if (carry.current) {
+      carry.current = false;
+      el.focus({ preventScroll: true });
+    }
+  }, []);
 }
 
 /** Whether `store` has settled, re-read whenever it changes (its store-wide `subscribe()`); no store reads settled. */
@@ -946,7 +975,8 @@ function ShareAction(p: {
  *  it is resolved from this visit's tree. Export (spec 4.17) follows Share on a leaf. The full head draws them in its
  *  row (desk-nav Part B, D-8101): GitHub, Share, Export and Open committed version each an icon beside its words. Open in
  *  browser (a console tab's document only; `openInBrowserHref` is null elsewhere) is one anchor drawn last, so the order above
- *  is kept, in every form that draws a document's actions; in the row it too is an icon beside its words. */
+ *  is kept, in every form that draws a document's actions; in the row it is its glyph alone, and at the row's last stage it is
+ *  drawn at the end of the truth line instead (`HeadRowAndLine`). */
 function Actions(p: (ActionInputs & { readonly form: FullHeadForm }) | {
   /** An outside folder's page (X2 P2.4): every action is off, each with its reason (`folderActions()`'s table). */
   readonly off: readonly FolderOffAction[];
@@ -1017,7 +1047,9 @@ function ActionsRow(p: ActionInputs & { readonly form: FullHeadForm; readonly he
           </DocsPageLink>
         )
         : <DocsPageLink className="docs-action" href={committedHref}>{DOCS_HEAD_TEXT.openCommitted}</DocsPageLink>)}
-      {openInBrowserHref !== null && <OpenInBrowserAction href={openInBrowserHref} row={row} />}
+      {openInBrowserHref !== null && p.openInBrowserMoved !== true && (
+        <OpenInBrowserAction href={openInBrowserHref} row={row} anchorRef={p.openInBrowserRef} />
+      )}
     </div>
   );
 }
@@ -1031,6 +1063,10 @@ interface ActionInputs {
   readonly rangeOpened: RangeOpened | null;
   /** Open in browser's address (`DocsScreen`'s, worked out at its render); `null`: the page offers none (a listing, a Docs tab). */
   readonly openInBrowserHref: string | null;
+  /** The desk row only (`HeadRowAndLine`): the row's last stage moved Open in browser to the truth line, so the row draws none. */
+  readonly openInBrowserMoved?: boolean;
+  /** The desk row only: the ref that carries the focus when the anchor moves (`useFocusCarried`). */
+  readonly openInBrowserRef?: (el: HTMLAnchorElement | null) => void;
 }
 
 /** The actions on a page, worked out once for either header (phone-header refinement (e)): View on GitHub's target (`null`: none),
@@ -1230,14 +1266,10 @@ function ProjectHead(p: {
   }
   return (
     <header className="docs-head docs-full">
-      <HeadRow page={page} crumbs={crumbs} listed={listed} actionInputs={actionInputs} />
-      {listed !== null && (
-        <>
-          <TruthLine page={listed.page} visit={visit} tree={listed.tree} receivedAt={receivedAt} now={now} />
-          {p.plainView === true && <PlainViewNote />}
-          {page.kind === 'path' && <DeskLayoutNote />}
-        </>
-      )}
+      <HeadRowAndLine
+        page={page} crumbs={crumbs} listed={listed} actionInputs={actionInputs} visit={visit} receivedAt={receivedAt} now={now}
+        plainView={p.plainView === true}
+      />
       <PrintNote />
       {visit.updatedTo !== null && (
         <p className="docs-updated" role="status">{fillSentence(DOCS_HEAD_TEXT.updatedTo, { short: shortCommit(visit.updatedTo) })}</p>
@@ -1272,7 +1304,7 @@ function rowFits(row: HTMLElement): boolean {
   return actions === null || actions.getBoundingClientRect().top < box.bottom - 0.5;
 }
 
-/** The stage the row at `ref` stands at: the first of 0, 1 and 2 that fits (`rowFits`), re-measured from 0 whenever the
+/** The stage the row at `ref` stands at: the first of 0 to 3 that fits (`rowFits`), re-measured from 0 whenever the
  *  row's width changes (to the subpixel: the observer's `contentRect`, since `rowFits` decides at 0.01 px and an integer
  *  `clientWidth` misses a change under a pixel; review 1704 F9), its contents change outside the crumbs (an action's
  *  words, a navigation, the tree arriving) or a font face finishes loading. Each face is watched on its own (review 1704
@@ -1284,7 +1316,8 @@ function rowFits(row: HTMLElement): boolean {
  *  not painted after any of these, and starting from 0 every time makes the stage a function of the width and the words
  *  alone, so a wider row never stands further on than a narrower one. A face that loads between the browser's paint and
  *  its promise settling can still show one frame at the old stage. Changes inside the crumbs are the fold's own and are
- *  not watched. With no ResizeObserver (jsdom) the row stays at 0. */
+ *  not watched; nor is Open in browser leaving or joining the row, which is the last stage's own move (fix round 2), so a
+ *  probe's own renders never start another. With no ResizeObserver (jsdom) the row stays at 0. */
 function useRowStage(ref: { readonly current: HTMLElement | null }): { readonly stage: RowStage; readonly readerWord: boolean } {
   const [stage, setStage] = useState<RowStage>(0);
   // Whether Reader mode's own word shows (X6 XR1.5). It is drawn at stage 0 and, where the row fits with it, at stage 1 as well:
@@ -1297,7 +1330,7 @@ function useRowStage(ref: { readonly current: HTMLElement | null }): { readonly 
     if (row === null || typeof ResizeObserver === 'undefined') return;
     const probe = (): void => {
       for (const s of ROW_STAGES) {
-        flushSync(() => { setStage(s); setReaderWord(s !== 2); });
+        flushSync(() => { setStage(s); setReaderWord(s < ROW_FOLD_STAGE); });
         if (s === ROW_STAGES.at(-1) || rowFits(row)) return;
         if (s === 1 && row.querySelector('.docs-reader-mode') !== null) {
           flushSync(() => setReaderWord(false));
@@ -1312,9 +1345,15 @@ function useRowStage(ref: { readonly current: HTMLElement | null }): { readonly 
       width = w;
       probe();
     });
+    /** A change made only of Open in browser's anchor leaving or joining the row: the last stage's own move. */
+    const moveOnly = (r: MutationRecord): boolean => {
+      const nodes = [...r.addedNodes, ...r.removedNodes];
+      return r.type === 'childList' && nodes.length > 0
+        && nodes.every((n) => n instanceof Element && n.classList.contains('docs-open-in-browser'));
+    };
     const changed = new MutationObserver((records) => {
       const nav = row.querySelector('.docs-crumbs');
-      if (records.some((r) => nav === null || !nav.contains(r.target))) probe();
+      if (records.some((r) => !moveOnly(r) && (nav === null || !nav.contains(r.target)))) probe();
     });
     resized.observe(row);
     changed.observe(row, { childList: true, subtree: true, characterData: true });
@@ -1343,26 +1382,62 @@ function useRowStage(ref: { readonly current: HTMLElement | null }): { readonly 
 
 /** The full head's row (desk-nav Part B, D-8101): back, the crumbs and the actions. When the row is short it gives way in
  *  the order fix round 2 ruled: the action words hide first (each icon keeps its name and `title`), then the middle
- *  crumbs fold behind `…` (`useRowStage`); then the page's name shortens to its floor, and only then do the actions wrap
- *  onto a second line (docs.css). The last stage is marked `data-fold`: only there does GitHub's refusal sentence
- *  shorten, before the name does (review 1722 F2). */
+ *  crumbs fold behind `…` (`useRowStage`), then (native Docs reader wave 73) Open in browser moves to the end of the truth
+ *  line (`HeadRowAndLine`); then the page's name shortens to its floor, and only then do the actions wrap onto a second
+ *  line (docs.css). The folded stages are marked `data-fold`: only there does GitHub's refusal sentence shorten, before the
+ *  name does (review 1722 F2). */
 function HeadRow(p: {
+  readonly rowRef: RefObject<HTMLDivElement | null>; readonly stage: RowStage; readonly readerWord: boolean;
   readonly page: DocsPageLocation; readonly crumbs: readonly DocsCrumb[];
   readonly listed: { readonly tree: DocsTreeOk; readonly page: TreePage } | null;
   readonly actionInputs: Omit<ActionInputs, 'page' | 'tree'>;
 }): ReactNode {
-  const ref = useRef<HTMLDivElement>(null);
-  const { stage, readerWord } = useRowStage(ref);
+  const { stage } = p;
   return (
     <div
-      className="docs-head-bar" ref={ref}
-      data-words={stage === 0 ? undefined : 'off'} data-reader-word={readerWord ? undefined : 'off'}
-      data-fold={stage === ROW_STAGES.at(-1) ? '' : undefined}
+      className="docs-head-bar" ref={p.rowRef}
+      data-words={stage === 0 ? undefined : 'off'} data-reader-word={p.readerWord ? undefined : 'off'}
+      data-fold={stage >= ROW_FOLD_STAGE ? '' : undefined}
     >
       <BackButton page={p.page} />
-      <Crumbs key={p.crumbs.at(-1)?.href} crumbs={p.crumbs} fold={stage === 2} />
+      <Crumbs key={p.crumbs.at(-1)?.href} crumbs={p.crumbs} fold={stage >= ROW_FOLD_STAGE} />
       {p.listed !== null && <Actions form="row" page={p.listed.page} tree={p.listed.tree} {...p.actionInputs} />}
     </div>
+  );
+}
+
+/** The full head's row and its truth line (native Docs reader wave 73, fix round 2; the coordinator's ruling): the row's stage
+ *  (`useRowStage`) is decided here, once, so that at the last stage the row draws no Open in browser and the truth line draws it
+ *  at its end, in its words, and the page's name keeps the room it had before that action was drawn. One anchor at every stage,
+ *  and its ref (`useFocusCarried`) carries the keyboard's place across the move. */
+function HeadRowAndLine(p: {
+  readonly page: DocsPageLocation; readonly crumbs: readonly DocsCrumb[];
+  readonly listed: { readonly tree: DocsTreeOk; readonly page: TreePage } | null;
+  readonly actionInputs: Omit<ActionInputs, 'page' | 'tree'>;
+  readonly visit: DocsVisit; readonly receivedAt: number; readonly now: number; readonly plainView: boolean;
+}): ReactNode {
+  const ref = useRef<HTMLDivElement>(null);
+  const { stage, readerWord } = useRowStage(ref);
+  const anchorRef = useFocusCarried();
+  const href = p.actionInputs.openInBrowserHref;
+  const moved = stage === ROW_STAGES.at(-1) && href !== null;
+  return (
+    <>
+      <HeadRow
+        rowRef={ref} stage={stage} readerWord={readerWord} page={p.page} crumbs={p.crumbs} listed={p.listed}
+        actionInputs={{ ...p.actionInputs, openInBrowserMoved: moved, openInBrowserRef: anchorRef }}
+      />
+      {p.listed !== null && (
+        <>
+          <TruthLine
+            page={p.listed.page} visit={p.visit} tree={p.listed.tree} receivedAt={p.receivedAt} now={p.now}
+            openInBrowser={moved ? { href, anchorRef } : null}
+          />
+          {p.plainView && <PlainViewNote />}
+          {p.page.kind === 'path' && <DeskLayoutNote />}
+        </>
+      )}
+    </>
   );
 }
 
