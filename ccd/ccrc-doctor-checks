@@ -2162,13 +2162,15 @@ _check_caddy() {
     # says so and names the file first (wave 209, 4403 A1). A runtime enablement is cleared by a runtime disable (A2).
     # Wave 209 (4394 A1, the coordinator's yes 44363): a probe that did not answer is unmeasured, never clear. Absent is
     # `not-found` exit 4, or older systemd's no-such-file line exit 1; a state word is measured; anything else is not. The
-    # copy is absent only when the nearest existing ancestor of its path is searchable, or is not a directory.
+    # copy is absent only when the nearest existing ancestor of its path is searchable, or is not a directory. Fix round 1
+    # (F1): the walk stops at a link, and test follows it to the real directory; a link it cannot follow is unmeasured.
     local sys="${CCRC_CADDY_SYSTEM_FILE:-}" en="" erc=0 d gate="the console's gate is dark (CCRC_AUTH is not on for ccrc.service)" fst="" left=() way=() unm=() uway=()
     if [ "${CCD_OS:-linux}" != darwin ] && command -v systemctl >/dev/null 2>&1 \
       && [ -f "$CCRC_UNIT_DIR/$(_dr_unit_file ccrc.service)" ] && _box_unit_env CCRC_AUTH && [ "$BUE_VAL" != on ]; then
       if [ "$BUE_ENV" = unreadable ]; then
         gate="the console's gate is dark: $BOX_ENV_FILE could not be read, so ccrc.service receives no CCRC_AUTH"
-        fst="first make $BOX_ENV_FILE a readable file, or remove it (ls -ld $(printf '%q' "$BOX_ENV_FILE") shows what is there); then, "
+        [ ! -p "$BOX_ENV_FILE" ] || gate="ccrc.service may not start at all, because $BOX_ENV_FILE is a fifo; if it starts, it receives no CCRC_AUTH, and the console's gate is dark"
+        fst="first make $BOX_ENV_FILE a readable file, or move it aside after checking what it holds (it records this box's role and, on a remote fleet's server box, the agent's address; ls -ld $(printf '%q' "$BOX_ENV_FILE") shows what is there); then, "
       fi
       en="$(LC_ALL=C systemctl is-enabled caddy 2>&1)" || erc=$?
       case "$en" in
@@ -2182,8 +2184,10 @@ _check_caddy() {
       if [ -n "$sys" ] && { [ -e "$sys" ] || [ -L "$sys" ]; }; then
         left+=("$sys still stands"); way+=("sudo rm $(printf '%q' "$sys") (the copy the expose verb's root steps installed)")
       elif [ -n "$sys" ]; then
-        d="$sys"; while case "$d" in */*) d="${d%/*}"; d="${d:-/}" ;; *) d=. ;; esac; ! { [ -e "$d" ] || [ "$d" = / ] || [ "$d" = . ]; }; do :; done
-        if [ -d "$d" ] && [ ! -x "$d" ]; then
+        d="$sys"; while case "$d" in */*) d="${d%/*}"; d="${d:-/}" ;; *) d=. ;; esac; ! { [ -e "$d" ] || [ -L "$d" ] || [ "$d" = / ] || [ "$d" = . ]; }; do :; done
+        if [ -L "$d" ] && [ ! -e "$d" ]; then
+          unm+=("whether $sys stands was not measured ($d is a link doctor cannot follow)"); uway+=("look at $d (ls -ld $(printf '%q' "$d") shows where it leads): doctor needs to follow it to a directory it can search")
+        elif [ -d "$d" ] && [ ! -x "$d" ]; then
           unm+=("whether $sys stands was not measured ($d cannot be searched)"); uway+=("look at $d (ls -ld $(printf '%q' "$d")): doctor needs to search it")
         fi
       fi

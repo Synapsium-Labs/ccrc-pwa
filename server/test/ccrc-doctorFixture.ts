@@ -740,13 +740,15 @@ export function stubSystemctl(home: string): void {
     // each word with the exit systemd's is-enabled table gives it (wave 209: 0 for the enabled kinds, 4 for `not-found`,
     // 1 otherwise); with the file absent it answers as older systemd does for a unit it has no file for. Wave 209 (4394
     // A1): `<home>/fixture-system-enabled-raw-<unit>` plants any other answer — its first line the exit, the rest the
-    // text, on stderr as a failure prints it.
+    // text, on stderr as a failure prints it. Fix round 1 (F4): the older sentence's error text is the C library's, so
+    // under any LC_ALL but C it answers it translated, as a box set to another language would.
     + 'if [ "$1" = "is-enabled" ] && [ -n "$2" ] && [ -z "$3" ]; then\n'
     + '  f="$HOME/fixture-system-enabled-raw-$2"\n'
     + '  if [ -f "$f" ]; then { IFS= read -r rc; while IFS= read -r l; do echo "$l" >&2; done; } < "$f"; exit "$rc"; fi\n'
     + '  f="$HOME/fixture-system-enabled-$2"\n'
     + '  if [ -f "$f" ]; then IFS= read -r v < "$f"; echo "$v"\n'
     + '    case "$v" in enabled|enabled-runtime|alias|static|indirect|generated|transient) exit 0 ;; not-found) exit 4 ;; esac; exit 1; fi\n'
+    + '  [ "${LC_ALL:-}" = C ] || { echo "Failed to get unit file state for $2.service: Datei oder Verzeichnis nicht gefunden" >&2; exit 1; }\n'
     + '  echo "Failed to get unit file state for $2.service: No such file or directory" >&2; exit 1\n'
     + 'fi\n'
     // Fix round 1 (review 4394 A2): SYSTEM-scope `disable [--now] [--runtime] <unit>`, so a row can run the remedy doctor
