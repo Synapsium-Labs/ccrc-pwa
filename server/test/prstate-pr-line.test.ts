@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PR_STATE_PR_REASONS, PR_STATE_PR_WORDS, readPrStatePrLine } from '../src/prstate.js';
+import { PR_STATE_PR_REASONS, PR_STATE_PR_WORDS, readPrStatePrLine, readPrStatePrRow } from '../src/prstate.js';
 const HEAD = 'a'.repeat(40); const MERGE = 'b'.repeat(40); const AT = '2026-10-30T12:00:00Z';
 const line = (o: Record<string, unknown>): string => `${JSON.stringify({ number: 41, ...o })}\n`;
 const FACTS = { headRefOid: HEAD, baseRefName: 'main', isCrossRepository: false, mergedAt: null, mergeCommit: null };
@@ -8,6 +8,37 @@ const reader = (reason: string) => ({ state: 'unmeasured', pr: 41, by: 'reader',
 describe('the PR-keyed pr-state words (landing order wave 5c)', () => {
   it('are five, in the map\'s order', () => {
     expect(PR_STATE_PR_WORDS).toEqual(['open', 'merged', 'closed', 'unmeasured', 'absent']);
+  });
+});
+
+describe('readPrStatePrRow keeps the title and branch (D-9206)', () => {
+  const gh = { ...FACTS, mergedAt: AT, mergeCommit: MERGE };
+  it('a merged row carries its title and headRefName', () => {
+    expect(readPrStatePrRow(line({ state: 'merged', ...gh, title: 'A title', headRefName: 'ws/a' }), 41))
+      .toEqual({ kind: 'row', phase: 'merged', title: 'A title', branch: 'ws/a' });
+  });
+  it('open and closed rows carry their phase; a missing or malformed title or branch is null', () => {
+    expect(readPrStatePrRow(line({ state: 'open', ...FACTS }), 41)).toEqual({ kind: 'row', phase: 'open', title: null, branch: null });
+    expect(readPrStatePrRow(line({ state: 'closed', ...FACTS, title: 7, headRefName: '' }), 41))
+      .toEqual({ kind: 'row', phase: 'closed', title: null, branch: null });
+    expect(readPrStatePrRow(line({ state: 'open', ...FACTS, title: '', headRefName: 3 }), 41))
+      .toEqual({ kind: 'row', phase: 'open', title: '', branch: null });
+  });
+  it('an id-less failure line is unmeasured; no such pr is absent; ccd\'s own unmeasured is unmeasured', () => {
+    expect(readPrStatePrRow('not json\n', 41)).toEqual({ kind: 'unmeasured' });
+    expect(readPrStatePrRow(line({ number: 42, state: 'open', ...FACTS }), 41)).toEqual({ kind: 'unmeasured' });
+    expect(readPrStatePrRow(line({ state: 'unmeasured', reason: 'timeout' }), 41)).toEqual({ kind: 'unmeasured' });
+    expect(readPrStatePrRow(line({ state: 'absent' }), 41)).toEqual({ kind: 'absent' });
+  });
+  it('agrees with readPrStatePrLine on every fixture word', () => {
+    const word = (s: string): string => {
+      const r = readPrStatePrRow(s, 41);
+      return r.kind === 'row' ? r.phase : r.kind;
+    };
+    for (const s of [line({ state: 'open', ...FACTS }), line({ state: 'closed', ...FACTS }), line({ state: 'merged', ...gh }),
+      line({ state: 'absent' }), line({ state: 'unmeasured' }), line({ state: 'gone' }), '']) {
+      expect(word(s)).toBe(readPrStatePrLine(s, 41).state);
+    }
   });
 });
 
