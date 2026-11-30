@@ -1,0 +1,118 @@
+// The line check of comments on a document section (spec 2026-11-30-docs-section-comments-design.md §4; plan SC1.2):
+// `headingAtLines` answers whether a heading of the stated level stands at the stated source lines, and the label it
+// reads there, with no Markdown parser of its own. The composer and the server run this one function, so the composer
+// never offers a section the server refuses. Pure: no I/O.
+import { describe, it, expect } from 'vitest';
+import {
+  DOC_COMMENT_LABEL_MAX, headingAtLines, sourceLines, type DocSectionLines,
+} from '../../shared/docComments.js';
+
+const at = (text: string, line: number, lineEnd: number, level: number) =>
+  headingAtLines(text, { line, lineEnd, level } satisfies DocSectionLines);
+const label = (text: string, line: number, lineEnd: number, level: number): string | null => {
+  const r = at(text, line, lineEnd, level);
+  return r.ok ? r.label : null;
+};
+
+describe('sourceLines splits by the parser line model', () => {
+  it('LF, CRLF and a lone CR give the same lines', () => {
+    expect(sourceLines('a\nb\nc')).toEqual(['a', 'b', 'c']);
+    expect(sourceLines('a\r\nb\r\nc')).toEqual(['a', 'b', 'c']);
+    expect(sourceLines('a\rb\rc')).toEqual(['a', 'b', 'c']);
+    expect(sourceLines('a\r\n\rb\n')).toEqual(['a', '', 'b', '']);
+  });
+});
+
+describe('ATX headings', () => {
+  it('levels 1 to 6 pass at their line, with the label read from the source', () => {
+    for (let level = 1; level <= 6; level++) {
+      const text = `intro\n\n${'#'.repeat(level)} Title ${level}\n\nbody`;
+      expect(label(text, 3, 3, level), `level ${level}`).toBe(`Title ${level}`);
+    }
+  });
+  it('a tab or the end of the line may follow the markers, and up to three spaces may lead', () => {
+    expect(label('##\tTabbed', 1, 1, 2)).toBe('Tabbed');
+    expect(label('##', 1, 1, 2)).toBe('');
+    expect(label('   ## Three spaces', 1, 1, 2)).toBe('Three spaces');
+  });
+  it('a closing # run is dropped; a # run with no space before it is text', () => {
+    expect(label('## Title ##', 1, 1, 2)).toBe('Title');
+    expect(label('## Title #####   ', 1, 1, 2)).toBe('Title');
+    expect(label('## C# notes', 1, 1, 2)).toBe('C# notes');
+    expect(label('## Title#', 1, 1, 2)).toBe('Title#');
+    expect(label('## ##', 1, 1, 2)).toBe('');
+  });
+  it('refuses seven #, #x, four leading spaces, a quote and a list item', () => {
+    expect(at('####### Seven', 1, 1, 6).ok).toBe(false);
+    expect(at('#x', 1, 1, 1).ok).toBe(false);
+    expect(at('    ## Indented code', 1, 1, 2).ok).toBe(false);
+    expect(at('> ## In a quote', 1, 1, 2).ok).toBe(false);
+    expect(at('- ## In a list item', 1, 1, 2).ok).toBe(false);
+  });
+  it('refuses a wrong level, an end before the start, a line past the end, and an ATX span over two lines', () => {
+    expect(at('## Two', 1, 1, 3).ok).toBe(false);
+    expect(at('## Two', 1, 1, 1).ok).toBe(false);
+    expect(at('a\n## Two', 2, 1, 2).ok).toBe(false);
+    expect(at('## Two', 2, 2, 2).ok).toBe(false);
+    expect(at('## Two\nnext', 1, 2, 2).ok).toBe(false);
+  });
+  it('refuses lines and levels that are not whole numbers in range', () => {
+    for (const s of [
+      { line: 0, lineEnd: 0, level: 2 }, { line: -1, lineEnd: 1, level: 2 }, { line: 1.5, lineEnd: 1.5, level: 2 },
+      { line: 1, lineEnd: 1, level: 0 }, { line: 1, lineEnd: 1, level: 7 }, { line: Number.NaN, lineEnd: 1, level: 2 },
+    ]) expect(headingAtLines('## Two', s).ok, JSON.stringify(s)).toBe(false);
+  });
+});
+
+describe('Setext headings', () => {
+  it('= is level 1 and - is level 2, over one and over two lines', () => {
+    expect(label('Title\n=====', 1, 2, 1)).toBe('Title');
+    expect(label('Title\n---', 1, 2, 2)).toBe('Title');
+    expect(label('A long\ntitle\n===', 1, 3, 1)).toBe('A long title');
+    expect(label('A long\ntitle\n  -  \t', 1, 3, 2)).toBe('A long title');
+  });
+  it('refuses a blank line inside, the wrong level, an underline with text after it, and four leading spaces', () => {
+    expect(at('A\n\ntitle\n===', 1, 4, 1).ok).toBe(false);
+    expect(at('Title\n===', 1, 2, 2).ok).toBe(false);
+    expect(at('Title\n---', 1, 2, 1).ok).toBe(false);
+    expect(at('Title\n=== x', 1, 2, 1).ok).toBe(false);
+    expect(at('Title\n    ===', 1, 2, 1).ok).toBe(false);
+    expect(at('Title\n=-=', 1, 2, 1).ok).toBe(false);
+  });
+  it('refuses a level other than 1 or 2 even over a valid underline', () => {
+    expect(at('Title\n===', 1, 2, 3).ok).toBe(false);
+  });
+});
+
+describe('line endings', () => {
+  it('CRLF and a lone CR give the same answers as LF', () => {
+    for (const nl of ['\n', '\r\n', '\r']) {
+      const text = ['intro', '', '## Two', '', 'Set', 'ext', '---'].join(nl);
+      expect(label(text, 3, 3, 2), JSON.stringify(nl)).toBe('Two');
+      expect(label(text, 5, 7, 2), JSON.stringify(nl)).toBe('Set ext');
+      expect(at(text, 4, 4, 2).ok, JSON.stringify(nl)).toBe(false);
+    }
+  });
+});
+
+describe('the label', () => {
+  it('loses an escape, a C1 control and U+202E, through stripLine', () => {
+    expect(label('## a\u001b[31mb\u0085c‮d', 1, 1, 2)).toBe('a [31mb c d');
+  });
+  it('a line or paragraph separator is no line ending: the heading holds, and the label loses it', () => {
+    expect(label('## a b c', 1, 1, 2)).toBe('a b c');
+  });
+  it('is cut to DOC_COMMENT_LABEL_MAX characters', () => {
+    expect(DOC_COMMENT_LABEL_MAX).toBe(200);
+    const long = 'x'.repeat(250);
+    expect(label(`# ${long}`, 1, 1, 1)).toBe('x'.repeat(200));
+    expect([...(label(`# ${'é'.repeat(250)}`, 1, 1, 1) ?? '')]).toHaveLength(200);
+  });
+});
+
+describe('the stated residual (spec §4): no parser, so a fence is not seen', () => {
+  it('a heading-shaped line inside a code fence is accepted when a client names its lines', () => {
+    const text = '```\n## Not a heading\n```';
+    expect(label(text, 2, 2, 2)).toBe('Not a heading');
+  });
+});
