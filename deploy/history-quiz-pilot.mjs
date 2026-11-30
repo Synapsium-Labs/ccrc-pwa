@@ -163,6 +163,21 @@ export function fallbackRoundDueOf(r) {
   return plainObject(r) && r.passed === false && Array.isArray(r.failed) && Array.isArray(r.unmeasured)
     && fallbackProbeDueOf(r.settings_mode, r) && plainObject(r.skill_fallback) && r.skill_fallback.skill === 'listed';
 }
+/** Run 4398 fix round 1 (the coordinator's ruling on review 4405, F1, F2 and F4): a pilot is a pair, its restricted round N and,
+ *  when that round falls due one (fallbackRoundDueOf), its fallback round N. What `arms --repilot` does with a week whose
+ *  restricted result `r` failed, read as the pair, with `fb` the fallback result standing beside it (null when none):
+ *  - `passed` when the pilot's fallback round passed: the pilot passed, and the act carries on as after a pass under restricted;
+ *  - `under-way` when its fallback round has no result yet and the pin still names this pilot's round (`pinRound`) on the key it
+ *    was written on (`keySame`): that round is resumed as it stands, never a new restricted round on the same key;
+ *  - `next` otherwise: the pilot is closed, and a new pilot runs both its rounds as the next round.
+ *  Pure.  @param {unknown} r  @param {unknown} fb  @param {number | null} pinRound  @param {boolean} keySame
+ *  @returns {'passed' | 'under-way' | 'next'} */
+export function repilotPairOf(r, fb, pinRound, keySame) {
+  if (!fallbackRoundDueOf(r)) return 'next';
+  if (fb !== null) return plainObject(fb) && fb.passed === true ? 'passed' : 'next';
+  const round = Number.isSafeInteger(r.round) && r.round >= 0 ? r.round : 0;
+  return pinRound === round && keySame === true ? 'under-way' : 'next';
+}
 
 // ── B3: the plugins-off map ──────────────────────────────────────────────────────────────────────────────────────────
 /** A plugin source the map may switch off: a plain name, one `@`, a plain marketplace name. */
