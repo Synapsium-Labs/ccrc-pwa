@@ -1,7 +1,9 @@
 // The deciders of a pull request's automatic ticket (plan docs/superpowers/plans/2026-11-30-linear-automation-w9-auto-ticket.md,
 // D-9205, D-9206, D-9208): ring L1 (pure: no fs, no db, no fastify, no clock), context Coordination. It decides; the lane
 // gathers the facts and acts.
-import type { AutoTicketChoice, AutoTicketOverride } from '../../../shared/plan.js';
+import type { LinkingMode } from '../../../shared/api.js';
+import type { AutoTicketChoice, AutoTicketOverride, EpicState, TicketState } from '../../../shared/plan.js';
+import { publicTextVerdict, ticketRefOfBranch } from '../linking/policy.js';
 
 /** Whether a project files a ticket for its pull requests: never without a team key, whatever the setting; else the
  *  project's override when it is not `default`, else the global choice (D-9205). */
@@ -15,4 +17,129 @@ export function autoTicketFor(
 /** What a project's override resolves to (what `Default` shows in the console). */
 export function autoTicketResolved(override: AutoTicketOverride, global: AutoTicketChoice): AutoTicketChoice {
   return override === 'default' ? global : override;
+}
+
+// ── Which pull request gets a ticket, where, and when it settles (D-9206, D-9208) ──────────────────────────────────────
+
+export type FleetPrPhase = 'open' | 'merged' | 'closed';
+/** A pull request ccrc sees this pass, from one source. */
+export interface FleetSight {
+  project: string; pr: number; source: 'landing' | 'session'; author: string; // the setter, or the session id
+  sessionId: string | null; title: string | null; branch: string | null;
+  phase: FleetPrPhase | 'unmeasured'; firstSeenAt: number; // landing: pinnedAt; session: now
+}
+export interface FleetProject {
+  project: string; teamKey: string | null; mode: LinkingMode; slug: string | null; // slug: the measured repo, or null
+  on: boolean; // autoTicketFor's answer
+  managed: 'yes' | 'no' | 'unmeasured'; // the team's newest migration is applied
+}
+/** Per author that is a programme's coordinator. */
+export interface FleetHome {
+  program: string; ended: boolean;
+  newestRunEpic: { id: number; state: EpicState } | null; liveEpics: { id: number; state: EpicState }[];
+}
+export interface FleetRow {
+  id: number; project: string; pr: number; ticketState: TicketState; lastPhase: FleetPrPhase;
+  rereadAt: number | null; settledAt: number | null;
+}
+export interface FleetLanding { project: string; pr: number; runId: number | null; state: string }
+export interface FleetTicketFacts {
+  now: number; since: number; sights: FleetSight[]; landing: FleetLanding[]; landingUnread: string[]; // projects
+  projects: FleetProject[]; homes: Record<string, FleetHome | null>; rows: FleetRow[]; privateTrackerKeys: string[];
+}
+export type FleetTicketStep =
+  | { kind: 'file'; project: string; pr: number; author: string; sessionId: string | null;
+      home: { kind: 'epic'; program: string; epicId: number } | { kind: 'upkeep' }; title: string; body: string }
+  | { kind: 'observe'; rowId: number; phase: FleetPrPhase }
+  | { kind: 'settle'; rowId: number; to: 'done' | 'dropped' }
+  | { kind: 'reread'; rowId: number; project: string; pr: number };
+
+/** How long an unseen open row waits before the lane reads its pull request again. */
+export const FLEET_REREAD_MS = 6 * 60 * 60 * 1000;
+
+type FileStep = Extract<FleetTicketStep, { kind: 'file' }>;
+const liveEpic = (e: { state: EpicState }): boolean => e.state === 'planned' || e.state === 'active';
+const keyOf = (project: string, pr: number): string => `${project}\u0000${pr}`;
+
+/** The home of a pull request filed by `author`: the programme's newest-run epic, else its live epic with the highest id,
+ *  else Upkeep (no home, an ended programme, or no live epic). A done or dropped epic is never chosen. */
+function homeOf(home: FleetHome | null | undefined): FileStep['home'] {
+  if (home === null || home === undefined || home.ended) return { kind: 'upkeep' };
+  if (home.newestRunEpic !== null && liveEpic(home.newestRunEpic)) return { kind: 'epic', program: home.program, epicId: home.newestRunEpic.id };
+  let best: number | null = null;
+  for (const e of home.liveEpics) if (liveEpic(e) && (best === null || e.id > best)) best = e.id;
+  return best === null ? { kind: 'upkeep' } : { kind: 'epic', program: home.program, epicId: best };
+}
+
+function fileSteps(f: FleetTicketFacts): FileStep[] {
+  const projects = new Map(f.projects.map((p) => [p.project, p]));
+  const haveRow = new Set(f.rows.map((r) => keyOf(r.project, r.pr)));
+  const runOwned = new Set(f.landing.filter((l) => l.runId !== null).map((l) => keyOf(l.project, l.pr)));
+  const unread = new Set(f.landingUnread);
+  const groups = new Map<string, FleetSight[]>();
+  for (const s of f.sights) {
+    const k = keyOf(s.project, s.pr);
+    const g = groups.get(k);
+    if (g) g.push(s); else groups.set(k, [s]);
+  }
+  const out: FileStep[] = [];
+  for (const [k, all] of groups) {
+    const first = all[0]!;
+    const proj = projects.get(first.project);
+    if (proj === undefined || !proj.on || haveRow.has(k) || runOwned.has(k)) continue;
+    // An unread line cannot say whether a run owns the pull request: wait a pass rather than file a duplicate.
+    if (unread.has(first.project)) continue;
+    // D-9208: a pull request first seen before the setting began files nothing.
+    if (!all.some((s) => s.phase === 'open' && s.firstSeenAt >= f.since)) continue;
+    const ordered = [...all.filter((s) => s.source === 'landing'), ...all.filter((s) => s.source !== 'landing')];
+    const branch = ordered.find((s) => s.branch !== null)?.branch ?? null;
+    if (proj.mode === 'private' && branch !== null && ticketRefOfBranch(branch, proj.teamKey) !== null) continue;
+    const author = ordered[0]!.author;
+    const home = homeOf(f.homes[author]);
+    if (home.kind === 'upkeep' && proj.managed !== 'yes') continue; // 'unmeasured' waits a pass; 'no' files nothing (spec A6)
+    const passes = (text: string): boolean => publicTextVerdict(text, proj.teamKey, proj.mode, f.privateTrackerKeys).ok;
+    const rawTitle = ordered.find((s) => s.title !== null && s.title.trim() !== '')?.title ?? null;
+    const title = rawTitle !== null && passes(rawTitle) ? rawTitle : `Pull request #${first.pr}`;
+    let body = proj.slug === null ? `Pull request #${first.pr}` : `Pull request: https://github.com/${proj.slug}/pull/${first.pr}`;
+    if (home.kind === 'epic') {
+      const line = `Programme: ${home.program}`;
+      if (passes(line)) body += `\n${line}`;
+    }
+    out.push({
+      kind: 'file', project: first.project, pr: first.pr, author,
+      sessionId: ordered.find((s) => s.sessionId !== null)?.sessionId ?? null, home, title, body,
+    });
+  }
+  return out.sort((a, b) => (a.project < b.project ? -1 : a.project > b.project ? 1 : a.pr - b.pr));
+}
+
+function rowStep(f: FleetTicketFacts, r: FleetRow, unread: ReadonlySet<string>): FleetTicketStep | null {
+  const k = keyOf(r.project, r.pr);
+  const entries = unread.has(r.project) ? [] : f.landing.filter((l) => keyOf(l.project, l.pr) === k);
+  const reread = (): FleetTicketStep | null =>
+    r.rereadAt === null || f.now - r.rereadAt > FLEET_REREAD_MS ? { kind: 'reread', rowId: r.id, project: r.project, pr: r.pr } : null;
+  if (entries.some((l) => l.state === 'landed')) return { kind: 'settle', rowId: r.id, to: 'done' };
+  if (entries.some((l) => l.state === 'closed')) return { kind: 'settle', rowId: r.id, to: 'dropped' };
+  // D-9206: a withdrawn entry settles nothing; the row is read again like an unseen one.
+  if (entries.some((l) => l.state === 'withdrawn')) return reread();
+  const seen = f.sights.filter((s) => keyOf(s.project, s.pr) === k && s.phase !== 'unmeasured');
+  if (seen.some((s) => s.phase === 'merged')) return { kind: 'settle', rowId: r.id, to: 'done' };
+  if (seen.some((s) => s.phase === 'closed')) return { kind: 'settle', rowId: r.id, to: 'dropped' };
+  if (seen.length > 0) return r.lastPhase !== 'open' ? { kind: 'observe', rowId: r.id, phase: 'open' } : null;
+  if (r.lastPhase === 'merged') return { kind: 'settle', rowId: r.id, to: 'done' };
+  if (r.lastPhase === 'closed') return { kind: 'settle', rowId: r.id, to: 'dropped' };
+  return reread();
+}
+
+/** The one decider of the fleet-ticket lane: what to file, observe, settle and read again, from the facts it gathered.
+ *  Deterministic: files first, by project then pull request, then row steps by row id. Off never stops a settle. */
+export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[] {
+  const unread = new Set(f.landingUnread);
+  const rows: FleetTicketStep[] = [];
+  for (const r of [...f.rows].sort((a, b) => a.id - b.id)) {
+    if (r.ticketState !== 'started') continue;
+    const step = rowStep(f, r, unread);
+    if (step !== null) rows.push(step);
+  }
+  return [...fileSteps(f), ...rows];
 }

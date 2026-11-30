@@ -1,6 +1,9 @@
 // The automatic-ticket setting's decider and the decider of which pull request gets a ticket (D-9205, D-9206, D-9208).
 import { describe, it, expect } from 'vitest';
-import { autoTicketFor, autoTicketResolved } from '../src/coord/fleetTicketPolicy.js';
+import {
+  FLEET_REREAD_MS, autoTicketFor, autoTicketResolved, fleetTicketSteps,
+  type FleetHome, type FleetLanding, type FleetProject, type FleetRow, type FleetSight, type FleetTicketFacts, type FleetTicketStep,
+} from '../src/coord/fleetTicketPolicy.js';
 import type { AutoTicketChoice, AutoTicketOverride } from '../../shared/plan.js';
 
 describe('autoTicketFor (D-9205)', () => {
@@ -23,5 +26,260 @@ describe('autoTicketFor (D-9205)', () => {
     expect(autoTicketResolved('default', 'on')).toBe('on');
     expect(autoTicketResolved('on', 'off')).toBe('on');
     expect(autoTicketResolved('off', 'on')).toBe('off');
+  });
+});
+
+// ── fleetTicketSteps (D-9206, D-9208) ───────────────────────────────────────────────────────────────────────────────────
+const SINCE = 1_000;
+const NOW = 10_000_000_000;
+const sight = (o: Partial<FleetSight> = {}): FleetSight => ({
+  project: 'project-a', pr: 7, source: 'session', author: 'lane-a-1', sessionId: 'lane-a-1', title: 'Fix the thing', branch: 'ws/fix-the-thing',
+  phase: 'open', firstSeenAt: SINCE + 1, ...o,
+});
+const project = (o: Partial<FleetProject> = {}): FleetProject => ({
+  project: 'project-a', teamKey: 'AAA', mode: 'public', slug: 'owner/repo', on: true, managed: 'yes', ...o,
+});
+const home = (o: Partial<FleetHome> = {}): FleetHome => ({ program: 'prog-a', ended: false, newestRunEpic: null, liveEpics: [], ...o });
+const row = (o: Partial<FleetRow> = {}): FleetRow => ({
+  id: 1, project: 'project-a', pr: 7, ticketState: 'started', lastPhase: 'open', rereadAt: null, settledAt: null, ...o,
+});
+const facts = (o: Partial<FleetTicketFacts> = {}): FleetTicketFacts => ({
+  now: NOW, since: SINCE, sights: [], landing: [], landingUnread: [], projects: [project()], homes: {}, rows: [], privateTrackerKeys: [], ...o,
+});
+const landing = (o: Partial<FleetLanding> = {}): FleetLanding => ({ project: 'project-a', pr: 7, runId: null, state: 'queued', ...o });
+const filed = (steps: FleetTicketStep[]) => steps.filter((s): s is Extract<FleetTicketStep, { kind: 'file' }> => s.kind === 'file');
+
+describe('fleetTicketSteps: filing', () => {
+  it('files an open pull request seen after `since` in Upkeep when its author has no programme', () => {
+    const steps = fleetTicketSteps(facts({ sights: [sight()] }));
+    expect(steps).toEqual([{
+      kind: 'file', project: 'project-a', pr: 7, author: 'lane-a-1', sessionId: 'lane-a-1', home: { kind: 'upkeep' },
+      title: 'Fix the thing', body: 'Pull request: https://github.com/owner/repo/pull/7',
+    }]);
+  });
+
+  it('a sight before `since` files nothing (D-9208), and one exactly at `since` files', () => {
+    expect(fleetTicketSteps(facts({ sights: [sight({ firstSeenAt: SINCE - 1 })] }))).toEqual([]);
+    expect(filed(fleetTicketSteps(facts({ sights: [sight({ firstSeenAt: SINCE })] })))).toHaveLength(1);
+  });
+
+  it('merged, closed and unmeasured sights file nothing', () => {
+    for (const phase of ['merged', 'closed', 'unmeasured'] as const) {
+      expect(fleetTicketSteps(facts({ sights: [sight({ phase })] })), phase).toEqual([]);
+    }
+  });
+
+  it('a project that is Off, or has no team key, or is absent files nothing', () => {
+    expect(fleetTicketSteps(facts({ sights: [sight()], projects: [project({ on: false })] }))).toEqual([]);
+    expect(fleetTicketSteps(facts({ sights: [sight()], projects: [] }))).toEqual([]);
+  });
+
+  it('a pull request that already has a row files nothing', () => {
+    expect(filed(fleetTicketSteps(facts({ sights: [sight()], rows: [row()] })))).toEqual([]);
+  });
+
+  it('a landing entry with a run id for the same pull request blocks filing; one without does not; another pull request does not', () => {
+    expect(fleetTicketSteps(facts({ sights: [sight()], landing: [landing({ runId: 4 })] }))).toEqual([]);
+    expect(filed(fleetTicketSteps(facts({ sights: [sight()], landing: [landing({ runId: null })] })))).toHaveLength(1);
+    expect(filed(fleetTicketSteps(facts({ sights: [sight()], landing: [landing({ runId: 4, pr: 8 })] })))).toHaveLength(1);
+  });
+
+  it('a project whose line is unread files nothing while a run could own the pull request', () => {
+    expect(fleetTicketSteps(facts({ sights: [sight()], landingUnread: ['project-a'] }))).toEqual([]);
+  });
+
+  it('a private project whose branch names a team issue files nothing; a public one still files', () => {
+    const branch = 'ws/key-123-foo';
+    expect(fleetTicketSteps(facts({
+      sights: [sight({ branch })], projects: [project({ teamKey: 'KEY', mode: 'private' })],
+    }))).toEqual([]);
+    expect(filed(fleetTicketSteps(facts({
+      sights: [sight({ branch })], projects: [project({ teamKey: 'KEY', mode: 'public' })],
+    })))).toHaveLength(1);
+    expect(filed(fleetTicketSteps(facts({
+      sights: [sight({ branch: 'ws/other' })], projects: [project({ teamKey: 'KEY', mode: 'private' })],
+    })))).toHaveLength(1);
+  });
+
+  it('two sights of one pull request file once, with the landing setter as author', () => {
+    const steps = filed(fleetTicketSteps(facts({
+      sights: [
+        sight({ source: 'session', author: 'lane-a-1', sessionId: 'lane-a-1' }),
+        sight({ source: 'landing', author: 'setter-a', sessionId: null, title: null, branch: null }),
+      ],
+    })));
+    expect(steps).toHaveLength(1);
+    expect(steps[0]!.author).toBe('setter-a');
+    expect(steps[0]!.title).toBe('Fix the thing');
+  });
+
+  it('two sights, one before `since`: the one at or after it files', () => {
+    expect(filed(fleetTicketSteps(facts({ sights: [sight({ firstSeenAt: 1 }), sight({ source: 'landing', author: 'setter-a' })] })))).toHaveLength(1);
+  });
+
+  it('steps for several pull requests are sorted by project then pull request', () => {
+    const steps = filed(fleetTicketSteps(facts({
+      projects: [project(), project({ project: 'project-b' })],
+      sights: [sight({ project: 'project-b', pr: 1 }), sight({ pr: 9 }), sight({ pr: 2 })],
+    })));
+    expect(steps.map((s) => `${s.project}#${s.pr}`)).toEqual(['project-a#2', 'project-a#9', 'project-b#1']);
+  });
+});
+
+describe('fleetTicketSteps: the home', () => {
+  const live = (id: number, state: 'planned' | 'active' | 'done' | 'dropped' = 'active') => ({ id, state });
+  const homeOf = (h: FleetHome | null, managed: FleetProject['managed'] = 'yes') =>
+    filed(fleetTicketSteps(facts({ sights: [sight()], homes: { 'lane-a-1': h }, projects: [project({ managed })] })))[0]?.home;
+
+  it('the newest run\'s epic wins when it is planned or active', () => {
+    expect(homeOf(home({ newestRunEpic: live(3, 'planned'), liveEpics: [live(9)] }))).toEqual({ kind: 'epic', program: 'prog-a', epicId: 3 });
+    expect(homeOf(home({ newestRunEpic: live(3, 'active'), liveEpics: [live(9)] }))).toEqual({ kind: 'epic', program: 'prog-a', epicId: 3 });
+  });
+
+  it('a done or dropped newest-run epic falls to the live epic with the highest id', () => {
+    expect(homeOf(home({ newestRunEpic: live(3, 'done'), liveEpics: [live(4), live(8, 'planned'), live(6)] })))
+      .toEqual({ kind: 'epic', program: 'prog-a', epicId: 8 });
+    expect(homeOf(home({ newestRunEpic: null, liveEpics: [live(4), live(6)] }))).toEqual({ kind: 'epic', program: 'prog-a', epicId: 6 });
+  });
+
+  it('a done or dropped epic is never chosen as home', () => {
+    expect(homeOf(home({ newestRunEpic: live(3, 'dropped'), liveEpics: [live(5, 'done'), live(4, 'dropped')] }))).toEqual({ kind: 'upkeep' });
+    expect(homeOf(home({ liveEpics: [live(5, 'done'), live(2, 'active')] }))).toEqual({ kind: 'epic', program: 'prog-a', epicId: 2 });
+  });
+
+  it('no home, an ended programme or no live epic is Upkeep', () => {
+    expect(homeOf(null)).toEqual({ kind: 'upkeep' });
+    expect(homeOf(home({ ended: true, newestRunEpic: live(3), liveEpics: [live(3)] }))).toEqual({ kind: 'upkeep' });
+    expect(homeOf(home())).toEqual({ kind: 'upkeep' });
+  });
+
+  it('Upkeep files only when the team is managed: unmeasured waits, no files nothing', () => {
+    expect(homeOf(null, 'yes')).toEqual({ kind: 'upkeep' });
+    expect(fleetTicketSteps(facts({ sights: [sight()], projects: [project({ managed: 'unmeasured' })] }))).toEqual([]);
+    expect(fleetTicketSteps(facts({ sights: [sight()], projects: [project({ managed: 'no' })] }))).toEqual([]);
+  });
+
+  it('an epic home does not need the team to be managed', () => {
+    expect(homeOf(home({ liveEpics: [live(2)] }), 'no')).toEqual({ kind: 'epic', program: 'prog-a', epicId: 2 });
+  });
+});
+
+describe('fleetTicketSteps: the text', () => {
+  const one = (o: Partial<FleetTicketFacts> & { s?: Partial<FleetSight>; p?: Partial<FleetProject> } = {}) =>
+    filed(fleetTicketSteps(facts({ sights: [sight(o.s)], projects: [project(o.p)], ...o })))[0]!;
+
+  it('a title that names a tracker id falls back to `Pull request #<n>`', () => {
+    expect(one({ s: { title: 'Fix AAA-12 now' } }).title).toBe('Pull request #7');
+  });
+
+  it('a missing or blank title falls back', () => {
+    expect(one({ s: { title: null } }).title).toBe('Pull request #7');
+    expect(one({ s: { title: '   ' } }).title).toBe('Pull request #7');
+  });
+
+  it('a private project keeps a title that names a tracker id', () => {
+    expect(one({ s: { title: 'Fix AAA-12 now', branch: null }, p: { mode: 'private' } }).title).toBe('Fix AAA-12 now');
+  });
+
+  it('a private tracker key in the title is refused in a public project', () => {
+    expect(one({ s: { title: 'Fix BBB-3 now' }, privateTrackerKeys: ['BBB'] }).title).toBe('Pull request #7');
+  });
+
+  it('the body has the link, or the bare number with no measured slug', () => {
+    expect(one().body).toBe('Pull request: https://github.com/owner/repo/pull/7');
+    expect(one({ p: { slug: null } }).body).toBe('Pull request #7');
+  });
+
+  it('an epic home adds a Programme line; Upkeep does not', () => {
+    const withHome = filed(fleetTicketSteps(facts({
+      sights: [sight()], homes: { 'lane-a-1': home({ liveEpics: [{ id: 2, state: 'active' }] }) },
+    })))[0]!;
+    expect(withHome.body).toBe('Pull request: https://github.com/owner/repo/pull/7\nProgramme: prog-a');
+    expect(one().body).not.toContain('Programme:');
+  });
+
+  it('a programme line that fails the public check is left out, the rest stays', () => {
+    const step = filed(fleetTicketSteps(facts({
+      sights: [sight()], homes: { 'lane-a-1': home({ program: 'prog-aaa-5', liveEpics: [{ id: 2, state: 'active' }] }) },
+    })))[0]!;
+    expect(step.home).toEqual({ kind: 'epic', program: 'prog-aaa-5', epicId: 2 });
+    expect(step.body).toBe('Pull request: https://github.com/owner/repo/pull/7');
+    const bad = filed(fleetTicketSteps(facts({
+      sights: [sight()], homes: { 'lane-a-1': home({ program: 'AAA-5', liveEpics: [{ id: 2, state: 'active' }] }) },
+    })))[0]!;
+    expect(bad.body).toBe('Pull request: https://github.com/owner/repo/pull/7');
+  });
+});
+
+describe('fleetTicketSteps: settling', () => {
+  const steps = (o: Partial<FleetTicketFacts>) => fleetTicketSteps(facts(o));
+
+  it('a landed entry settles done, a closed one dropped', () => {
+    expect(steps({ rows: [row()], landing: [landing({ state: 'landed' })] })).toEqual([{ kind: 'settle', rowId: 1, to: 'done' }]);
+    expect(steps({ rows: [row()], landing: [landing({ state: 'closed' })] })).toEqual([{ kind: 'settle', rowId: 1, to: 'dropped' }]);
+  });
+
+  it('the landing entry wins over a sight', () => {
+    expect(steps({ rows: [row()], landing: [landing({ state: 'landed' })], sights: [sight({ phase: 'closed' })] }))
+      .toEqual([{ kind: 'settle', rowId: 1, to: 'done' }]);
+  });
+
+  it('a sight settles: merged done, closed dropped', () => {
+    expect(steps({ rows: [row()], sights: [sight({ phase: 'merged' })] })).toEqual([{ kind: 'settle', rowId: 1, to: 'done' }]);
+    expect(steps({ rows: [row()], sights: [sight({ phase: 'closed' })] })).toEqual([{ kind: 'settle', rowId: 1, to: 'dropped' }]);
+  });
+
+  it('an open sight that differs from lastPhase observes; one that matches does nothing', () => {
+    expect(steps({ rows: [row({ lastPhase: 'merged' })], sights: [sight({ phase: 'open' })] })).toEqual([{ kind: 'observe', rowId: 1, phase: 'open' }]);
+    expect(steps({ rows: [row()], sights: [sight({ phase: 'open' })] })).toEqual([]);
+  });
+
+  it('an unseen row settles from lastPhase', () => {
+    expect(steps({ rows: [row({ lastPhase: 'merged' })] })).toEqual([{ kind: 'settle', rowId: 1, to: 'done' }]);
+    expect(steps({ rows: [row({ lastPhase: 'closed' })] })).toEqual([{ kind: 'settle', rowId: 1, to: 'dropped' }]);
+  });
+
+  it('an unseen open row re-reads when never read or read more than the interval ago, not before', () => {
+    expect(steps({ rows: [row({ rereadAt: null })] })).toEqual([{ kind: 'reread', rowId: 1, project: 'project-a', pr: 7 }]);
+    expect(steps({ rows: [row({ rereadAt: NOW - FLEET_REREAD_MS - 1 })] })).toHaveLength(1);
+    expect(steps({ rows: [row({ rereadAt: NOW - FLEET_REREAD_MS + 1 })] })).toEqual([]);
+  });
+
+  it('a withdrawn entry settles nothing: it re-reads like an unseen row', () => {
+    expect(steps({ rows: [row({ lastPhase: 'merged' })], landing: [landing({ state: 'withdrawn' })] }))
+      .toEqual([{ kind: 'reread', rowId: 1, project: 'project-a', pr: 7 }]);
+    expect(steps({ rows: [row({ rereadAt: NOW })], landing: [landing({ state: 'withdrawn' })] })).toEqual([]);
+  });
+
+  it('a project in landingUnread settles nothing from the line', () => {
+    expect(steps({ rows: [row()], landing: [landing({ state: 'landed' })], landingUnread: ['project-a'] }))
+      .toEqual([{ kind: 'reread', rowId: 1, project: 'project-a', pr: 7 }]);
+  });
+
+  it('Off with an unsettled row still settles', () => {
+    expect(steps({ rows: [row()], sights: [sight({ phase: 'merged' })], projects: [project({ on: false })] }))
+      .toEqual([{ kind: 'settle', rowId: 1, to: 'done' }]);
+    expect(steps({ rows: [row()], sights: [sight({ phase: 'merged' })], projects: [] }))
+      .toEqual([{ kind: 'settle', rowId: 1, to: 'done' }]);
+  });
+
+  it('a row whose ticket is not started gets no step', () => {
+    for (const ticketState of ['open', 'done', 'dropped'] as const) {
+      expect(steps({ rows: [row({ ticketState })], sights: [sight({ phase: 'merged' })] }), ticketState).toEqual([]);
+    }
+  });
+
+  it('an unmeasured sight counts as unseen unless another sight of the pull request is measured', () => {
+    expect(steps({ rows: [row({ lastPhase: 'merged' })], sights: [sight({ phase: 'unmeasured' })] })).toEqual([{ kind: 'settle', rowId: 1, to: 'done' }]);
+    expect(steps({ rows: [row({ lastPhase: 'merged' })], sights: [sight({ phase: 'unmeasured' }), sight({ source: 'landing', phase: 'open' })] }))
+      .toEqual([{ kind: 'observe', rowId: 1, phase: 'open' }]);
+  });
+
+  it('files come first, then row steps by row id', () => {
+    const out = steps({
+      sights: [sight({ pr: 20 })],
+      rows: [row({ id: 5, pr: 5, lastPhase: 'merged' }), row({ id: 2, pr: 2, lastPhase: 'closed' })],
+    });
+    expect(out.map((s) => (s.kind === 'file' ? 'file' : `${s.kind}:${s.rowId}`))).toEqual(['file', 'settle:2', 'settle:5']);
   });
 });
