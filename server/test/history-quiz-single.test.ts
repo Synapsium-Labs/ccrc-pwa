@@ -2258,6 +2258,9 @@ describe('run 4398: a pilot that fails on the skill alone under restricted, the 
     const r = await run(w.home, w.argv(['--repilot']), deps);
     expect(r.refusal).toMatchObject({ word: 'limits-threshold' });
     expect(runs(w.home).length, 'nothing after the box run, in either mode').toBe(n + 1);
+    // fix round 1: the last pilot's fallback result is moved aside, so a fallback round entered here would also stop at the
+    // gate and spawn nothing. The act's own line says whether it was entered.
+    expect(r.stderr, 'the stop never reaches the fallback arm').not.toContain('one round under fallback');
   });
 
   // ── fix round 1 (the coordinator's ruling on review 4405): a pilot is the pair of its restricted round and, when due, its
