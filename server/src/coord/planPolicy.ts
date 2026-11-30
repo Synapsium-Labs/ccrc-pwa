@@ -499,7 +499,7 @@ export function diffPhases(stored: StoredPlan, phases: readonly PhaseRow[], put:
     if (p.droppedWhy === null && !putKeys.has(p.key)) return refuse('dropped-needs-reason', `phase ${p.key} left the plan with no droppedWhy`);
   }
   // What is live once the put applies: an epic the put keeps (not dropped before, not dropped by it), and a ticket that is not
-  // dropped (an open ticket of an epic the put drops drops with it, `dropEpicInto`) or a new one in a live epic.
+  // dropped (a ticket of an epic the put drops that `dropsWithEpic` names drops with it, `dropEpicInto`) or a new one in a live epic.
   const putEpic = new Map(put.epics.map((e) => [e.key, e]));
   const storedEpic = new Map(stored.epics.map((e) => [e.key, e]));
   const epicLive = (key: string): boolean => {
@@ -508,7 +508,7 @@ export function diffPhases(stored: StoredPlan, phases: readonly PhaseRow[], put:
   };
   const ticketLive = (key: string): boolean => {
     const f = findTicket(stored, key);
-    if (f !== undefined) return f.ticket.state !== 'dropped' && !(f.ticket.state === 'open' && !epicLive(f.epic.key));
+    if (f !== undefined) return f.ticket.state !== 'dropped' && !(dropsWithEpic(f.ticket) && !epicLive(f.epic.key));
     return put.epics.some((e) => epicLive(e.key) && (e.tickets ?? []).some((t) => t.key === key));
   };
   const idOf = (kind: 'epic' | 'ticket', key: string): number | undefined =>
@@ -668,10 +668,14 @@ export function dropEpicInto(
   if (epic.tickets.some(ticketIsHeld)) return refuse('plan-runs-open', `a run of this programme holds a ticket of epic ${epic.key}`);
   changes.epics.drop.push({ id: epic.id, why });
   for (const c of epic.checkpoints) if (c.state === 'open') changes.checkpoints.drop.push({ id: c.id, why });
-  // a started fleet ticket (a pull request's, no run) drops with its epic; its pull request then settles nothing (D-9207)
-  for (const t of epic.tickets) if (t.state === 'open' || (t.state === 'started' && t.source === 'fleet')) changes.tickets.drop.push({ id: t.id, why });
+  for (const t of epic.tickets) if (dropsWithEpic(t)) changes.tickets.drop.push({ id: t.id, why });
   return null;
 }
+
+/** THE one rule of which tickets drop with their epic, `dropEpicInto`'s and `diffPhases`' liveness check's (D-9207): an `open`
+ *  ticket, and a `started` fleet ticket (a pull request's, no run), whose pull request then settles nothing. */
+export const dropsWithEpic = (t: { state: TicketState; source?: TicketSource }): boolean =>
+  t.state === 'open' || (t.state === 'started' && t.source === 'fleet');
 
 /** Programme work map WM1 (D-8727; spec §4.1, D10): `runs open` with no `ticket` must name one when the plan declares at
  *  least one phase and the wave's epic holds an `open` ticket that is not an auto ticket (`isAutoTicketKey`) and that no run
