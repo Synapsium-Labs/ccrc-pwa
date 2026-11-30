@@ -56,7 +56,10 @@
 //
 // One week, one --budget: a week is one directory. A stop that resuming cures (`interrupted` and the limits words) leaves
 // the week `running`, and the next tick resumes the same directory. Any other driver refusal closes the week `failed` with
-// its word, and the next ISO week starts fresh, so a week never spends more than one --budget. Recording is retried every
+// its word, and the next ISO week starts fresh, so a week never spends more than one --budget on its arms and judge and one
+// pilot allowance on its step 0b (run 4431: the driver's PILOT_ALLOWANCE, 1.0M, the operator's ruling of 2026-11-30). Both
+// stops are soft, as batchGate's always was: step 0b can end up to its batch's concurrency in whole runs past 1.0M, and the
+// arms with the judge up to two whole runs past --budget, so a week can end near 6.7M at worst. Recording is retried every
 // tick until it confirms (a resend answers its own row).
 //
 // A week closed on `pilot-failed` (quiz-pilot-checks ruling 5, keyed by stage B's B0): it is piloted again, in its own
@@ -74,7 +77,8 @@
 // and given back after it only when the act stopped resumably; at its next use it is passed only while the key measured then
 // is still its own (repilotPermitOf), so a re-pilot is never continued on another key (F2). The driver's own pin still refuses
 // a round under way on another release. The pilot spends on the week's own ledger, so it counts toward the week's one
-// --budget, and a pass carries on as a first pass would. Every other closed week stays closed.
+// pilot allowance (run 4431), never toward --budget, and a pass carries on as a first pass would. Every other closed week
+// stays closed.
 //
 // State (`ccrc-quiz-unattended-state`, v1) is `{ kind, v, setup, setup_refused, weeks, last }`; doctor reads `last` (the tick's
 // time, week, act, outcome, word, detail and whether it was posted). outcome: `ok` advanced or confirmed, `waiting` a stop resuming cures (or a run
