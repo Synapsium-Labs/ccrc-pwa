@@ -185,3 +185,58 @@ describe('fleetTicketPass', () => {
     expect(tickets().filter((t) => t.title.startsWith('Pull request #'))).toHaveLength(2);
   });
 });
+
+describe('the closed review\'s note (D-9208)', () => {
+  const TIP = 'abcdef012345'.padEnd(40, '9');
+  /** A programme with one ticketed work run and one review run of it closed `done` at `closedAt`, its done mail naming `TIP`. */
+  function closedReview(closedAt: number): void {
+    const epicId = declare();
+    db.prepare("INSERT INTO plan_tickets (program, project, epicId, key, kind, title, body, source, state) VALUES ('prog-a', 'project-a', ?, 'k1', 'work', 't', '', 'plan', 'started')").run(epicId);
+    const ticketId = (db.prepare("SELECT id FROM plan_tickets WHERE key = 'k1'").get() as { id: number }).id;
+    const work = Number(db.prepare("INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt, kind, ticketId) VALUES ('prog-a', 1, 2, 'project-a', 'awaiting-review', 'coord-a', 5, 'work', ?)").run(ticketId).lastInsertRowid);
+    const rev = Number(db.prepare("INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt, kind, reviews, closedAt) VALUES ('prog-a', 1, 2, 'project-a', 'done', 'coord-a', 5, 'review', ?, ?)").run(work, closedAt).lastInsertRowid);
+    db.prepare("INSERT INTO mail (at, fromId, fromUuid, toId, runId, kind, subject, body) VALUES (1, 'r', 'u', 'coordinator', ?, 'artifact', 'review-done', ?)")
+      .run(rev, `${JSON.stringify({ reviewedTip: TIP })}\nreport`);
+  }
+  const notes = () => db.prepare('SELECT body, sentAt FROM plan_ticket_notes').all() as unknown as { body: string; sentAt: number | null }[];
+
+  it('queues one note naming the round and the first 12 characters of the tip, and none the second pass', async () => {
+    closedReview(2000);
+    const { pass } = rig();
+    await pass();
+    expect(notes()).toEqual([{ body: `Review round 1 read ${TIP.slice(0, 12)} and closed done.`, sentAt: null }]);
+    await pass();
+    expect(notes()).toHaveLength(1);
+  });
+
+  it('queues nothing for a review closed before the setting\'s since', async () => {
+    closedReview(500);
+    const { pass } = rig();
+    await pass();
+    expect(notes()).toEqual([]);
+  });
+
+  it('queues no note while the setting is unreadable', async () => {
+    closedReview(2000);
+    db.prepare('DELETE FROM linear_auto_ticket_settings').run();
+    const { pass } = rig();
+    await pass();
+    expect(notes()).toEqual([]);
+  });
+
+  it('queues a note while the switch is Off (Off stops new pull-request tickets only)', async () => {
+    closedReview(2000);
+    plan.setAutoTicketDefault('off', 'op', 1500);
+    const { pass } = rig();
+    await pass();
+    expect(notes()).toHaveLength(1);
+  });
+
+  it('warns and goes on when one item fails', async () => {
+    closedReview(2000);
+    const bad = { ...plan, queueReviewNote: () => { throw new Error('boom'); } } as PlanStorePort;
+    const { r, pass } = rig({ plan: bad });
+    await pass();
+    expect(r.warns.some((w) => w.startsWith('ccrc-server: fleet tickets: the note of review'))).toBe(true);
+  });
+});

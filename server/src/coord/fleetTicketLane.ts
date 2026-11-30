@@ -16,12 +16,14 @@ import type { RunCcd } from './ports.js';
 import type { CoordStore } from './store.js';
 import type { PlanStorePort } from './planStore.js';
 import {
-  autoTicketFor, fleetTicketSteps, rereadOutcome,
+  autoTicketFor, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
   type FleetHome, type FleetLanding, type FleetProject, type FleetSight, type FleetTicketFacts,
 } from './fleetTicketPolicy.js';
 
 /** How many per-pull-request rows one pass reads from GitHub. */
 export const FLEET_READS_PER_PASS = 5;
+/** How many closed reviews one pass queues a note for. */
+export const REVIEW_NOTES_PER_PASS = 10;
 
 export interface FleetTicketLaneDeps {
   plan: PlanStorePort;
@@ -161,6 +163,17 @@ export async function fleetTicketPass(d: FleetTicketLaneDeps, memory: object = d
       const out = rereadOutcome(read.kind === 'row' || read.kind === 'absent' ? read : { kind: 'unmeasured' }, row, now);
       if (out.kind === 'observe') d.plan.observeFleetPr(step.rowId, out.phase, out.rereadAt, now);
     } catch (err) { warnItem(d, `a ${step.kind} step`, err); }
+  }
+
+  // D-9208: a review that closed `done` leaves one note on its run's ticket. These are NOT gated by the on/off setting: Off
+  // stops filing new pull-request tickets only, and a run's ticket (which exists whatever the switch) still hears of its review.
+  // An unreadable setting returned above, so no note is queued then either (its `since` is the bound).
+  let awaiting: ReturnType<PlanStorePort['reviewsAwaitingNote']> = [];
+  try { awaiting = d.plan.reviewsAwaitingNote(setting.since, REVIEW_NOTES_PER_PASS); } catch (err) { warnItem(d, 'reading the reviews awaiting a note', err); }
+  for (const n of awaiting) {
+    try {
+      d.plan.queueReviewNote({ ticketId: n.ticketId, reviewRunId: n.reviewRunId, body: reviewNoteBody(n.round, reviewedTipOf(n.doneMail)) }, now);
+    } catch (err) { warnItem(d, `the note of review ${n.reviewRunId}`, err); }
   }
 }
 

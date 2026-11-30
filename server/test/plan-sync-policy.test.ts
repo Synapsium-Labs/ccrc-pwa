@@ -875,6 +875,14 @@ describe('D-9208: a review note is one comment step on the bound issue', () => {
     expect(noteSteps(snapBound({ tickets: [tk()] }, [boundTicket()]))).toEqual([]);
   });
 
+  it('no note step when the note body fails the public-text check (a tracker id in a public project), and one for a private project', () => {
+    const body = { 1: [{ id: 5, body: 'Review round 1 closed done, see KEY-123.' }] };
+    const pub = { ...snapBound({ mode: 'public', teamKey: 'KEY', tickets: [tk()] }, [boundTicket()]), ticketNotes: body };
+    expect(noteSteps(pub)).toEqual([]);
+    const priv = { ...snapBound({ mode: 'private', teamKey: 'KEY', tickets: [tk()] }, [boundTicket()]), ticketNotes: body };
+    expect(noteSteps(priv)).toHaveLength(1);
+  });
+
   it('no note step for a ticket skipped no-team-key', () => {
     const s = { ...snap({ tickets: [tk()], teamKey: null, bindings: [boundTicket()] }), ticketNotes: notes(5) };
     expect(ops(planSyncSteps(s).steps)).toContain('skip:no-team-key');

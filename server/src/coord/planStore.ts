@@ -13,7 +13,7 @@
 // (`DatabaseSync` transactions do not nest); every other write opens its own. The decisions are `planPolicy.ts`'s.
 import type { DatabaseSync } from 'node:sqlite';
 import type { RunState } from '../../../shared/api.js';
-import { TERMINAL_RUN_STATES } from '../../../shared/api.js';
+import { REVIEW_DONE_SUBJECT, TERMINAL_RUN_STATES } from '../../../shared/api.js';
 import type { FleetRow, FleetTicketStep } from './fleetTicketPolicy.js';
 import {
   LINEAR_SYNC_PROGRAMME, UPKEEP_DUE_PREFIX, UPKEEP_EPIC_KEY, UPKEEP_EPIC_TITLE,
@@ -1528,6 +1528,56 @@ export function fleetPrOfTicket(db: DatabaseSync, ticketIds: number[]): Record<n
   return out;
 }
 
+// ── A closed review's note on its run's ticket (D-9208) ───────────────────────────────────────────────────────────────────
+
+/** A review run that closed `done` at or after `since`, whose reviewed run holds a ticket, and that has no note yet: oldest first,
+ *  at most `limit`. `round` counts the reviewed run's review runs up to this one; `doneMail` is this review run's newest
+ *  `review-done` mail body (its first line carries the tip the close route verified), or null when none stands. */
+export function reviewsAwaitingNote(db: DatabaseSync, since: number, limit: number): ReviewAwaitingNote[] {
+  const rows = db.prepare(
+    `SELECT r.id AS reviewRunId, r.reviews AS workRunId, w.ticketId AS ticketId,
+            (SELECT COUNT(*) FROM runs q WHERE q.kind = 'review' AND q.reviews = r.reviews AND q.id <= r.id) AS round,
+            (SELECT m.body FROM mail m WHERE m.runId = r.id AND m.subject = ? ORDER BY m.id DESC LIMIT 1) AS doneMail
+       FROM runs r JOIN runs w ON w.id = r.reviews
+      WHERE r.kind = 'review' AND r.state = 'done' AND r.closedAt >= ? AND w.ticketId IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM plan_ticket_notes n WHERE n.reviewRunId = r.id)
+      ORDER BY r.id LIMIT ?`,
+  ).all(REVIEW_DONE_SUBJECT, since, limit) as unknown as ReviewAwaitingNote[];
+  return rows.map((r) => ({ ...r, doneMail: r.doneMail ?? null }));
+}
+export interface ReviewAwaitingNote { reviewRunId: number; workRunId: number; ticketId: number; round: number; doneMail: string | null }
+
+/** THE writer of a queued note: one row per review run (a second queue of the same run changes nothing), and the ticket's epic's
+ *  due key marked in the same transaction so the sync sends it. `findings` is reserved and stays NULL. */
+export function queueReviewNote(db: DatabaseSync, n: { ticketId: number; reviewRunId: number; body: string }, now: number): { changed: boolean } {
+  return tx(db, () => {
+    const res = db.prepare(
+      'INSERT INTO plan_ticket_notes (ticketId, reviewRunId, findings, body, queuedAt) VALUES (?, ?, NULL, ?, ?) ON CONFLICT(reviewRunId) DO NOTHING',
+    ).run(n.ticketId, n.reviewRunId, n.body, now);
+    if (Number(res.changes) === 0) return { changed: false };
+    const t = ticketById(db, n.ticketId);
+    const e = t === null ? null : epicById(db, t.epicId);
+    if (e !== null) markSyncDueInTx(db, dueKeyOf(e), now);
+    return { changed: true };
+  });
+}
+
+/** The notes not yet sent, per ticket, oldest first (a ticket with none is absent). */
+export function unsentNotesOf(db: DatabaseSync, ticketIds: number[]): Record<number, { id: number; body: string }[]> {
+  const out: Record<number, { id: number; body: string }[]> = {};
+  if (ticketIds.length === 0) return out;
+  const rows = db.prepare(`SELECT id, ticketId, body FROM plan_ticket_notes WHERE sentAt IS NULL AND ticketId IN (${ticketIds.map(() => '?').join(',')}) ORDER BY id`)
+    .all(...ticketIds) as unknown as { id: number; ticketId: number; body: string }[];
+  for (const r of rows) (out[r.ticketId] ??= []).push({ id: r.id, body: r.body });
+  return out;
+}
+
+/** THE writer of a note's `sentAt`; `changed` is false for a note already sent or absent. */
+export function markNoteSent(db: DatabaseSync, id: number, now: number): { changed: boolean } {
+  const res = db.prepare('UPDATE plan_ticket_notes SET sentAt = ? WHERE id = ? AND sentAt IS NULL').run(now, id);
+  return { changed: Number(res.changes) > 0 };
+}
+
 /** The epic of the ticket held by the programme's newest (highest id) work run that holds one; null when none does. */
 export function newestRunEpicOf(db: DatabaseSync, program: string): number | null {
   const r = db.prepare(
@@ -1548,7 +1598,7 @@ export function sessionsWithOpenRun(db: DatabaseSync): Set<string> {
 // ── The port ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const PORT_FUNCTIONS = {
-  fileFleetTicket, observeFleetPr, settleFleetTicket, fleetPrRows, fleetPrOfTicket, newestRunEpicOf, sessionsWithOpenRun,
+  fileFleetTicket, observeFleetPr, settleFleetTicket, fleetPrRows, fleetPrOfTicket, reviewsAwaitingNote, queueReviewNote, unsentNotesOf, markNoteSent, newestRunEpicOf, sessionsWithOpenRun,
   planOf, phasesOf, writePhaseRef, planEndOf, programmeEnded, mayStartProgramme, planOwnerOf, planOwnerless, applyPlanChanges, closePlan, settleEpicInTx, markCheckpointMet, insertTicket, updateTicket,
   doneFactsOf, ticketOfRun, markTicketDone,
   ticketById, ticketByKey, epicOfRun, attachTicketInTx, onRunAdvancedInTx, bindingOf, ensurePending, markBound, markFailed, requeueFailed,

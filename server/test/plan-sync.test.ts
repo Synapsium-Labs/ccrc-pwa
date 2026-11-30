@@ -6,6 +6,7 @@ import { rmSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { CoordStore } from '../src/coord/store.js';
+import { recordReading } from '../src/coord/linkingStore.js';
 import {
   NO_PLAN_CHANGES, applyPlanChanges, ensureUpkeepEpicInTx, markSyncDue, planStorePort, type NewTicket, type PlanChanges, type PlanStorePort,
 } from '../src/coord/planStore.js';
@@ -1363,5 +1364,62 @@ describe('final-review fixes (D-8182)', () => {
     expect(r.asks).toHaveLength(0);
     expect(dueAt(r)).toBe(r.t.now + PLAN_SYNC_BACKOFF_MS[0]);
     expect(bindingsOf(r)).toEqual([]);
+  });
+});
+
+describe('D-9208: a closed review\'s note and a fleet ticket\'s pull request link', () => {
+  const comments = (r: Rig): CcrcOpAsk[] => r.asks.filter((a) => a.op === 'issueComment');
+  const next = async (r: Rig): Promise<void> => { r.t.now += PLAN_SYNC_DEBOUNCE_MS + 1; await r.sync.tick(r.t.now); };
+  const t1Of = (r: Rig): number => r.plan.planOf(SLUG).epics[0]!.tickets.find((x) => x.key === 't1')!.id;
+  const withComments: Respond = (ask, n) => (ask.op === 'issueComment' ? ok({ id: U(counter++) }) : defaultRespond(ask, n));
+
+  it('sends one issueComment for an unsent note on a bound ticket, marks it sent, and sends nothing the second pass', async () => {
+    const r = await rig();
+    r.respond.current = withComments;
+    r.dir.entries = DIRECTORY;
+    await r.sync.tick(afterDebounce(r));
+    expect(bindingOfKind(r, 'ticket')).toMatchObject({ state: 'bound' });
+    expect(comments(r)).toEqual([]);
+    const id = t1Of(r);
+    r.plan.queueReviewNote({ ticketId: id, reviewRunId: 41, body: 'Review round 1 read abcdef012345 and closed done.' }, r.t.now);
+    await next(r);
+    expect(comments(r)).toHaveLength(1);
+    expect(comments(r)[0]!.input).toMatchObject({ requestId: requestIdOf('ticket', id, WS.a.id, 'note-1'), issueId: expect.any(String) });
+    expect(String(comments(r)[0]!.input['body'])).toContain('Review round 1 read abcdef012345 and closed done.');
+    expect(r.plan.unsentNotesOf([id])).toEqual({});
+    expect((r.db.prepare('SELECT sentAt FROM plan_ticket_notes').get() as { sentAt: number | null }).sentAt).not.toBeNull();
+    r.plan.markSyncDue(SLUG, r.t.now);
+    await next(r);
+    expect(comments(r)).toHaveLength(1);
+  });
+
+  it('answers a conflict as sent and leaves the note unsent on a refusal', async () => {
+    const r = await rig();
+    r.dir.entries = DIRECTORY;
+    await r.sync.tick(afterDebounce(r));
+    const id = t1Of(r);
+    r.plan.queueReviewNote({ ticketId: id, reviewRunId: 41, body: 'Review round 1 closed done.' }, r.t.now);
+    r.respond.current = (ask, n) => (ask.op === 'issueComment' ? { ok: false, word: 'linear-invalid', detail: 'conflict', maybeSent: false } as CcrcOpOutcome : defaultRespond(ask, n));
+    await next(r);
+    expect(r.plan.unsentNotesOf([id])).toEqual({});
+    r.plan.queueReviewNote({ ticketId: id, reviewRunId: 42, body: 'Review round 2 closed done.' }, r.t.now);
+    r.respond.current = (ask, n) => (ask.op === 'issueComment' ? fail('unreachable') : defaultRespond(ask, n));
+    await next(r);
+    expect(r.plan.unsentNotesOf([id])[id]).toHaveLength(1);
+  });
+
+  it('links a bound fleet ticket to its pull request on the measured repository', async () => {
+    const r = await rig();
+    recordReading(r.db, 'project-a', { state: 'measured', visibility: 'private', slug: 'owner/repo', template: 'absent', at: T });
+    const epicId = r.plan.planOf(SLUG).epics[0]!.id;
+    const filed = r.plan.fileFleetTicket({
+      kind: 'file', project: 'project-a', pr: 12, author: OWNER, sessionId: null, home: { kind: 'epic', program: SLUG, epicId }, title: 'Pull request #12', body: 'Pull request #12',
+    }, T);
+    expect(filed.ok).toBe(true);
+    r.dir.entries = DIRECTORY;
+    await r.sync.tick(afterDebounce(r));
+    await next(r);
+    const link = r.asks.find((a) => a.op === 'issueLink');
+    expect(link?.input).toMatchObject({ url: 'https://github.com/owner/repo/pull/12', title: 'PR #12' });
   });
 });

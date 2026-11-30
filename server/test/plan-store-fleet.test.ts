@@ -6,9 +6,10 @@ import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';
 import {
-  NO_PLAN_CHANGES, applyPlanChanges, dueSyncs, fileFleetTicket, fleetPrOfTicket, fleetPrRows, newestRunEpicOf, observeFleetPr, planStorePort,
-  sessionsWithOpenRun, settleFleetTicket, ticketById, upkeepEpicOf,
+  NO_PLAN_CHANGES, applyPlanChanges, dueSyncs, fileFleetTicket, fleetPrOfTicket, fleetPrRows, markNoteSent, newestRunEpicOf, observeFleetPr, planStorePort,
+  queueReviewNote, reviewsAwaitingNote, sessionsWithOpenRun, settleFleetTicket, ticketById, unsentNotesOf, upkeepEpicOf,
 } from '../src/coord/planStore.js';
+import { REVIEW_DONE_SUBJECT } from '../../shared/api.js';
 import type { FleetTicketStep } from '../src/coord/fleetTicketPolicy.js';
 import { fleetTicketKey } from '../../shared/plan.js';
 import { mkTmp } from './tmpHelpers.js';
@@ -184,5 +185,76 @@ describe('the reads', () => {
     const [e1] = declare();
     expect(port.fileFleetTicket(epicStep(e1!), 1).ok).toBe(true);
     expect(port.fleetPrRows()).toHaveLength(1);
+  });
+});
+
+describe('a closed review\'s note (D-9208)', () => {
+  const review = (program: string, reviews: number, state: string, closedAt: number | null): number =>
+    Number(db.prepare('INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt, kind, reviews, closedAt) VALUES (?, 1, 2, ?, ?, ?, 5, ?, ?, ?)')
+      .run(program, 'project-a', state, 'coord-a', 'review', reviews, closedAt).lastInsertRowid);
+  const doneMail = (runId: number, body: string, subject = REVIEW_DONE_SUBJECT): void => {
+    db.prepare("INSERT INTO mail (at, fromId, fromUuid, toId, runId, kind, subject, body) VALUES (1, 'r', 'u', 'coordinator', ?, 'artifact', ?, ?)").run(runId, subject, body);
+  };
+  /** A programme with one ticketed work run; returns the work run's id and the ticket's. */
+  function work(): { runId: number; ticketId: number; epicId: number } {
+    const [e1] = declare();
+    const t = fileFleetTicket(db, epicStep(e1!, 3), 100);
+    if (!t.ok) throw new Error('refused');
+    const runId = insertRun('prog-a', 'awaiting-review', null, t.ticketId);
+    return { runId, ticketId: t.ticketId, epicId: e1! };
+  }
+
+  it('lists a done review closed since `since`, skipping an earlier close, a failed review and a run with no ticket', () => {
+    const w = work();
+    const bare = insertRun('prog-a', 'awaiting-review', null, null);
+    const early = review('prog-a', w.runId, 'done', 50);
+    const failed = review('prog-a', w.runId, 'failed', 200);
+    const noTicket = review('prog-a', bare, 'done', 200);
+    const ok = review('prog-a', w.runId, 'done', 300);
+    doneMail(ok, `{"reviewedTip":"${'a'.repeat(40)}"}\nreport`);
+    doneMail(ok, `{"reviewedTip":"${'b'.repeat(40)}"}\nnewest`);
+    doneMail(ok, 'ignored', 'other-subject');
+    const got = reviewsAwaitingNote(db, 100, 10);
+    expect(got.map((g) => g.reviewRunId)).toEqual([ok]);
+    expect([early, failed, noTicket]).not.toContain(ok);
+    expect(got[0]).toMatchObject({ workRunId: w.runId, ticketId: w.ticketId, round: 3 });
+    expect(got[0]!.doneMail).toContain('newest');
+  });
+
+  it('numbers a second round 2, answers a null doneMail with none, and honours the limit', () => {
+    const w = work();
+    const r1 = review('prog-a', w.runId, 'done', 300);
+    const r2 = review('prog-a', w.runId, 'done', 400);
+    const got = reviewsAwaitingNote(db, 0, 10);
+    expect(got.map((g) => [g.reviewRunId, g.round, g.doneMail])).toEqual([[r1, 1, null], [r2, 2, null]]);
+    expect(reviewsAwaitingNote(db, 0, 1)).toHaveLength(1);
+  });
+
+  it('queues once per review run, marks the epic due and leaves findings NULL; the queued review is no longer awaiting', () => {
+    const w = work();
+    const r1 = review('prog-a', w.runId, 'done', 300);
+    db.prepare('DELETE FROM plan_sync_due').run();
+    expect(queueReviewNote(db, { ticketId: w.ticketId, reviewRunId: r1, body: 'one' }, 500)).toEqual({ changed: true });
+    expect(dueSyncs(db, 1e12)).toContain('prog-a');
+    db.prepare('DELETE FROM plan_sync_due').run();
+    expect(queueReviewNote(db, { ticketId: w.ticketId, reviewRunId: r1, body: 'two' }, 600)).toEqual({ changed: false });
+    expect(dueSyncs(db, 1e12)).toEqual([]);
+    expect(db.prepare('SELECT body, findings, queuedAt, sentAt FROM plan_ticket_notes').all()).toEqual([{ body: 'one', findings: null, queuedAt: 500, sentAt: null }]);
+    expect(reviewsAwaitingNote(db, 0, 10)).toEqual([]);
+  });
+
+  it('lists unsent notes per ticket and markNoteSent settles one once', () => {
+    const w = work();
+    const r1 = review('prog-a', w.runId, 'done', 300);
+    const r2 = review('prog-a', w.runId, 'done', 400);
+    queueReviewNote(db, { ticketId: w.ticketId, reviewRunId: r1, body: 'one' }, 500);
+    queueReviewNote(db, { ticketId: w.ticketId, reviewRunId: r2, body: 'two' }, 500);
+    const unsent = unsentNotesOf(db, [w.ticketId, 99999]);
+    expect(Object.keys(unsent)).toEqual([String(w.ticketId)]);
+    expect(unsent[w.ticketId]!.map((n) => n.body)).toEqual(['one', 'two']);
+    expect(unsentNotesOf(db, [])).toEqual({});
+    expect(markNoteSent(db, unsent[w.ticketId]![0]!.id, 700)).toEqual({ changed: true });
+    expect(markNoteSent(db, unsent[w.ticketId]![0]!.id, 800)).toEqual({ changed: false });
+    expect(unsentNotesOf(db, [w.ticketId])[w.ticketId]!.map((n) => n.body)).toEqual(['two']);
   });
 });
