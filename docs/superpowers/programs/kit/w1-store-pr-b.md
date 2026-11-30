@@ -13,8 +13,10 @@ B3) · Spec: `docs/superpowers/specs/2026-11-27-kit-design.md` §4, §7, §8 wav
     SCP source written with a user (the user removed), or a bare `owner/repo` from a bare string source or a `repo`
     field. A `path` field's value is blank whatever the kind; a scheme URL needs a real host, a run that starts with a
     letter or a digit and holds no `/`, `:` or `@`, before an optional `:port` (review 4393 N1); everything else is
-    blank. The query and fragment are dropped first, so the authority ends at the first `/`, `?` or `#` and nothing
-    after a `?` or `#` is read as userinfo or host or survives (review 4397 F1). Each arm has its own canary.
+    blank. The query and fragment are dropped first, before every other test, so nothing after a `?` or `#` survives
+    (review 4397 F1). Before even that, a scheme URL whose original text holds an `@` anywhere after the end of its
+    authority (the first `/`, `?` or `#` after the `//`) is blank, so text that stood before an `@` is never printed
+    (review 4402 F2). Each arm has its own canary.
   - C2: the seed leaves a package whose marketplace no read home lists, or whose key has no `@`, out of every seeded role
     layer. The store still holds it, and the preview lists it in `leftOut` with the reason `untrusted-source`. A worker's
     drift row after the seed is not refused for it.
@@ -78,8 +80,8 @@ No launch changes, no home is written, no coord.db migration is added, and `ccd/
 - A bare string source or a `repo` field holding a one-slash relative path (`dir/file`) cannot be told from
   `owner/repo` and is kept; the same text in a `path` field or a `git` url is blanked.
 - An SCP source written with a user keeps its remote path, so `u@localhost:/home/x` reads `localhost:/home/x` (review
-  4393 A7). A scheme URL whose password holds a raw `/` is no longer a limit: the text before the `/` fails the host
-  rule, so the location is blank.
+  4393 A7). A scheme URL whose password holds a raw `/`, `?` or `#` is no longer a limit: an `@` after the end of the
+  authority makes the location blank (review 4402 F2).
 - The `graphify` skill is ccrc's own (the spec's §2 counts it with ccrc's copied skills), but the staged-tree rule cannot
   name it without a second list: it has no `ccrc-` name and no staged tree. Until wave 4 (the spec's W2, the `ccrc`
   package and one lane live), a home with `graphify` reads "Same, with items of its own" and lists `graphify`. The fix

@@ -555,7 +555,7 @@ describe('ccd kit-homes: what never leaves ccd', () => {
     expect(run.stdout).toContain('mcp-user');
   });
 
-  it('a marketplace location loses its userinfo, query and fragment, however the password is spelled', () => {
+  it('a marketplace location loses its userinfo, query and fragment', () => {
     put('acct-a', 'plugins/known_marketplaces.json', {
       m1: { source: { source: 'git', url: 'https://u:p@KITCANARY8@host.example/o/r.git' } },
       m2: { source: { source: 'url', url: 'https://host.example/m.json?sig=KITCANARY3#top' } },
@@ -598,7 +598,19 @@ describe('ccd kit-homes: what never leaves ccd', () => {
     const { run, line } = census();
     expect(run.stdout).not.toContain('KITCANARY11');
     expect(line).not.toContain('KITCANARY11');
-    expect(homeOf(line, 'acct-a').marketplaces.map((m) => m.location)).toEqual(['https://h', 'https://h', 'https://h', 'https://host.example/a/b']);
+    expect(homeOf(line, 'acct-a').marketplaces.map((m) => m.location)).toEqual(['', '', '', 'https://host.example/a/b']);
+  });
+
+  it('a scheme url with an at sign after the end of its authority is blank, and one inside the authority keeps its host', () => {
+    const blank = ['https://KITCANARY12#@host.example/x', 'https://u:1234#KITCANARY12@host.example/x', 'https://TOKEN?@host.example/KITCANARY12',
+      'https://user:12/KITCANARY12@host.example/o/r.git', 'https://user:/KITCANARY12@host.example/x', 'u@h?x:/KITCANARY12/K'];
+    const keep: [string, string][] = [['https://u:p@host.example/a/b?token=1#f', 'https://host.example/a/b'],
+      ['ssh://git@host.example:22/org-a/r.git', 'ssh://host.example:22/org-a/r.git']];
+    const all = [...blank, ...keep.map(([u]) => u)];
+    put('acct-a', 'plugins/known_marketplaces.json', Object.fromEntries(all.map((url, i) => [`m${i}`, { source: { source: 'git', url } }])));
+    const { run, line } = census();
+    expect(run.stdout).not.toContain('KITCANARY12');
+    expect(homeOf(line, 'acct-a').marketplaces.map((m) => m.location)).toEqual([...blank.map(() => ''), ...keep.map(([, e]) => e)]);
   });
 
   it('a directory marketplace retains only its name, not its relative location', () => {
