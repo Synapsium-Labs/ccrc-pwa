@@ -187,8 +187,10 @@ landing line, the plan and the migration state and writes `coord.db`; `prPass` i
 - Produces:
   - The two reserved-key refusals (`planPolicy.ts`, the ticket verb's and the put's: today `isAutoTicketKey`) also refuse
     `isFleetTicketKey`, with the detail "a key starting fleet-pr- is ccrc's own (a pull request's ticket)".
-  - `ticketIsHeld(t)` becomes `t.runId !== null && (t.state === 'started' || t.state === 'open')` — the same answer for
-    every run ticket (a started ticket always has a run), and `false` for a fleet ticket, which no run holds.
+  - `ticketIsHeld(t)` keeps today's rule (`started`, or `open` with a run) for every ticket whose source is not `fleet`,
+    and answers `false` for a fleet ticket, which no run holds. (The first build keyed the rule on the run instead; the
+    whole-branch review found that a ticket the migration adopts as `started` has no run, so that rule let an epic drop
+    cancel a person's in-progress issue. Restored, with the `{started, runId: null}` shapes pinned first.)
   - `plan ticket-move` (`planRoutes.ts`) moves a `started` ticket whose source is `fleet` to another epic or checkpoint
     (the spec's "the coordinator may move it"); its `drop` is still refused `plan-bad-body` for any ticket not `open`
     (a fleet ticket settles with its pull request, never by hand).
@@ -198,10 +200,11 @@ landing line, the plan and the migration state and writes `coord.db`; `prPass` i
 - [ ] **Step 0: Characterization first (coordinator's ruling on plan-ready).** Before `ticketIsHeld` changes, add a
   `plan-policy.test.ts` case that pins today's answer for every run ticket shape: `{open, runId:null}` false,
   `{open, runId:7}` true, `{started, runId:7}` true, `{done, runId:7}` false, `{dropped, runId:7}` false,
-  `{dropped, runId:null}` false. It is green on `main` (run it at 1d089beb23's code before Step 3) and is committed
+  `{dropped, runId:null}` false, and `{started, runId:null}` true for a `plan` or `inbound` source. It is green on `main` (run it at 1d089beb23's code before Step 3) and is committed
   in its own commit `test(plan): pin ticketIsHeld for every run ticket (D-9207)`.
 - [ ] **Step 1: Write the failing tests.** `plan-policy.test.ts`: a put naming ticket key `fleet-pr-3` is refused
-  `plan-bad-body`; `ticketIsHeld({state:'started', runId:null})` is false and `({state:'started', runId:7})` true;
+  `plan-bad-body`; `ticketIsHeld({state:'started', runId:null, source:'fleet'})` is false and `({state:'started',
+  runId:null, source:'plan'})` and `({state:'started', runId:7})` true;
   `dropEpicInto` over an epic with a `started` fleet ticket lists it in `changes.tickets.drop`. `plan-routes.test.ts`:
   `plan ticket-move` of a started fleet ticket to another live epic answers ok and the plan view shows it there; a
   `drop` of it answers `plan-bad-body`; a started run ticket's move still answers `plan-runs-open`.
@@ -225,7 +228,7 @@ export type FleetPrPhase = 'open' | 'merged' | 'closed';
 export interface FleetSight {          // a pull request ccrc sees this pass, from one source
   project: string; pr: number; source: 'landing' | 'session'; author: string;   // the setter, or the session id
   sessionId: string | null; title: string | null; branch: string | null;
-  phase: FleetPrPhase | 'unmeasured'; firstSeenAt: number;                       // landing: pinnedAt; session: now
+  phase: FleetPrPhase | 'unmeasured'; firstSeenAt: number;   // landing: pinnedAt; session: GitHub's createdAt (D-9208)
 }
 export interface FleetProject {
   project: string; teamKey: string | null; mode: LinkingMode; slug: string | null;  // measured repo, or null
@@ -261,9 +264,11 @@ export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[];
     pull request whose branch names an issue (`ticketRefOfBranch(branch, teamKey) !== null` with `mode === 'private'`).
     Two sights of one pull request file once, the landing sight's author winning.
   - **Home:** the author's `FleetHome` when it is not `ended`: the newest run's epic when it is `planned` or `active`,
-    else the live epic (`planned` or `active`) with the highest id; a `done` or `dropped` epic is never chosen. No home,
-    an ended programme, or no live epic: Upkeep, filed only when `managed === 'yes'` (`'unmeasured'` waits a pass,
-    `'no'` files nothing: spec A6).
+    else the `active` epic with the highest id, else the `planned` epic with the lowest id (the next one, never the
+    furthest: D-9206); a `done` or `dropped` epic is never chosen, nor one whose project sits in another Linear workspace
+    than the pull request's (that waits: D-9206). No home, an ended programme, or no live epic: Upkeep, filed only when
+    `managed === 'yes'` (`'unmeasured'` waits a pass, `'no'` files nothing: spec A6). A sight whose read is not measured
+    (or older than the fresh window), or whose author's programme cannot be read, waits (D-9206).
   - **Text:** the title is the pull request's title when it passes `publicTextVerdict(title, teamKey, mode,
     privateTrackerKeys)`, else `Pull request #<n>`; the body is `Pull request: https://github.com/<slug>/pull/<n>` (or
     `Pull request #<n>` with no measured slug), plus a second line `Programme: <program>` only on an epic home and only
@@ -282,10 +287,12 @@ export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[];
     and marks the epic's due key.
   - `observeFleetPr(db, rowId, phase, rereadAt: number | null, now)`; `settleFleetTicket(db, rowId, to, now)` — `done`
     writes `doneAt` and `doneEvidence {pr}`, `dropped` writes `droppedWhy 'closed unmerged'`, only from `started`;
-    stamps `settledAt`, settles the epic (`settleEpicInTx`), marks the due key.
+    stamps `settledAt`, settles the epic (`settleEpicInTx`, whose `epicIsDone` never counts a done fleet ticket as an
+    epic's done evidence, for every writer: D-9206), marks the due key.
   - `fleetPrRows(db): FleetRow[]` (unsettled rows), `newestRunEpicOf(db, program): number | null` (the epic of the
     newest work run of the programme that holds a ticket), `sessionsWithOpenRun(db): Set<string>` (every non-null
-    `runs.sessionId` whose state is not in `TERMINAL_RUN_STATES`).
+    `runs.sessionId` whose state is not in `TERMINAL_RUN_STATES`) and `sessionsOfTicketedRuns(db)` (every session of a
+    work run that holds or held a ticket, in any state: no fleet ticket for its pull request, D-9206).
 
 - [ ] **Step 1: Write the failing tests.** `fleet-ticket-policy.test.ts`: one table case per rule above, including
   Review Focus 1, 2, 4 and 5 (a sight before `since` files nothing; a failing title falls back; two sights file once
@@ -309,7 +316,8 @@ export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[];
 **Interfaces:**
 - Produces: `readPrStatePrRow(stdout: string, pr: number): { kind: 'row'; phase: FleetPrPhase; title: string | null;
   branch: string | null } | { kind: 'unmeasured' } | { kind: 'absent' }`; `readPrStatePrLine` derives its word from it
-  (its answers unchanged: a characterization test first).
+  (its answers unchanged: a characterization test first). As built, the row also carries `createdAt: number | null`
+  (D-9208), and `boundPrCreatedAt(line)` reads it from a `--project` line's bound row; both readers share one parse.
 
 - [ ] **Step 1:** Characterization test of `readPrStatePrLine` over the existing fixtures (green on `main`), then the
   failing tests for `readPrStatePrRow` (a merged row with title and `headRefName`; an id-less failure line →
@@ -342,7 +350,11 @@ export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[];
     `PrState.phase` is `draft` reads `open`). Reads at most `FLEET_READS_PER_PASS = 5` per-pull-request rows a pass
     (titles of new run-less entries first, then re-reads); a read with `state.ran === false` or a refused cap
     (`ccdCan(fleetState, 'prStatePr')`) is `unmeasured` and retried next pass.
-  - The pass: setting unreadable → nothing at all (warn once); sessions in `plan.sessionsWithOpenRun()` are not sights;
+  - (As built, D-9206 and D-9208: each session entry also carries `createdAt`, the bound row's from the `pr` sweep's own
+    `--project` read, which the watcher keeps beside `prStates`; session sights spend no read, so the budget goes to
+    run-less landing entries and re-reads; a cached read is fresh for `FLEET_READ_FRESH_MS`.)
+  - The pass: setting unreadable → nothing at all (warn once); sessions in `plan.sessionsWithOpenRun()` or
+    `plan.sessionsOfTicketedRuns()` are not sights;
     `managed` is `projectState(...) === 'migrated'` (`'unmeasured'` on `unmeasured`); acts each step through the store,
     a refused `fileFleetTicket` is skipped silently (the next pass decides again).
   - The watcher test files gain `quietAtTestEnd` where they build a `FleetWatcher`.
@@ -467,12 +479,34 @@ route's wiring (`routes.ts` is held): the lane writes it within one pass of the 
   ticket's `{pr}` evidence and the sync's PR link are all keyed by project, and a project is one repository. A
   `withdrawn` landing record does not settle the ticket (a withdrawal takes the entry out of the line; its pull request
   may still merge): it re-reads the pull request instead. An open pull request no source shows any more is re-read once
-  when it disappears and then at most every 6 hours, so a ticket never stays started for good on one stale read.
+  when it disappears and then at most every 6 hours, so a ticket never stays started for good on one stale read; a
+  re-read that finds no such pull request reads as `closed` (the landing line's own reading of absence), so the ticket
+  is dropped (canceled) on the next pass rather than re-read for good.
+  **Where a ticket goes.** A coordinator's pull request goes to the newest run's epic when it is live, else the
+  `active` epic with the highest id, else the `planned` epic with the lowest id (the next one: the furthest future epic
+  is never opened by a ledger update), never an epic in another Linear workspace than the pull request's project (the
+  plan verbs refuse that `ticket-workspace-mismatch`; the store re-checks it at filing). The order is walked by rank: an
+  epic whose workspace cannot be measured makes the pull request wait only when it ranks before a matching one, and
+  while the Linear store cannot be read a coordinator's pull request with no run waits (Upkeep filings do not).
+  **When an epic closes.** A done fleet ticket is never an epic's done evidence: `epicIsDone`, which `settleEpicInTx` (the
+  one writer of an epic's done) asks for every writer, closes an epic only on a met checkpoint or a done ticket that is
+  not `fleet`. A fleet ticket alone neither closes an epic it was filed into nor, with every other ticket dropped, one
+  it shares.
+  **Which pull requests.** A session that worked any ticketed run (in any state) gives no sight, so a failed run's pull
+  request never gets a second ticket. A sight files only from a measured read (a read missing, older than the fresh
+  window, or unreadable waits) and only with its author's programme readable.
+  **Limits, until ccd's per-pull-request line carries `title`, `headRefName` and `createdAt`** (ccd's `PR_VIEW_FIELDS`;
+  the coordinator files the follow-up and amends spec §2.2 and §2.3): a landing-line ticket is titled `Pull request #<n>`,
+  and a private project's run-less landing entries file nothing, because the "branch names an issue" check cannot run
+  without the head branch. A session's pull request takes its title and creation time from the `pr` sweep's own row.
 - **D-9207** — The spec has a fleet ticket `started` at once AND movable with `plan ticket-move`, which today moves only
-  an `open` ticket no run holds. A fleet ticket is held by no run (`ticketIsHeld` keys on the run), so it moves while
-  `started`; it is never dropped by hand, and an epic drop drops it with the epic.
-- **D-9208** — Nothing is back-filled: a pull request first seen open before the setting row's `since`, and a review
-  closed before it, get nothing, so the first pass after deploy does not flood every team. A review's comment (the
+  an `open` ticket no run holds. A fleet ticket is never held (`ticketIsHeld` answers `false` for source `fleet`; every
+  other ticket keeps today's rule, a started ticket with no run included), so it moves while `started`; it is never
+  dropped by hand, and an epic drop drops it with the epic (a put's phase check agrees: a phase reference to it is
+  `unknown-ref` once its epic drops).
+- **D-9208** — Nothing is back-filled: a pull request opened before the setting row's `since` (a session's by GitHub's
+  `createdAt`, from the `pr` sweep's own row; a landing entry by its pin time), and a review closed before it, get
+  nothing, so the first pass after deploy does not flood every team. A review's comment (the
   spec's "clean, or the count of findings") is, by the coordinator's ruling on plan-ready, one line naming the review
   round and the tip it read, written by the lane within one pass of a `done` close, from the review run's own
   `review-done` mail; no report file is read and nothing is counted, and a `failed` review comments nothing. A comment

@@ -33,9 +33,47 @@ D-9208, and this note defines none. The spec is `docs/superpowers/specs/2026-11-
   lands second renumbers its entry to 146 and re-derives the counts (with both: 366 HTTP routes, 369 scanned, 241
   gated).
 
+- **Review 4457's rulings (fix round 1).** The rule "a fleet ticket alone never closes an epic" moved into `epicIsDone`,
+  which `settleEpicInTx` asks for every writer (F1, F3); the epic home never crosses a Linear workspace, and the store
+  re-checks it (F2); the home order (the newest run's live epic, else the highest active, else the lowest planned) and the
+  limits below are D-9206's content (F4, F5). A3 and A4 are recorded under D-9206 and D-9208.
+- **Limits until ccd changes (D-9206).** ccd's per-pull-request line (`PR_VIEW_FIELDS`, the `by-pr` line) carries no
+  `title`, `headRefName` or `createdAt`. Until it does, a landing-line ticket is titled `Pull request #<n>`, and a private
+  project's run-less landing entries file nothing (the "branch names an issue" check cannot run without the head
+  branch). A session's pull request takes its title and creation time from the `pr` sweep's own `--project` row. The
+  coordinator files the follow-up and amends spec §2.2 and §2.3.
+
+## Red-first evidence (each guard broken, its test red, then restored)
+
+| Guard | The test that went red |
+|---|---|
+| `autoTicketFor`'s no-team-key arm | "team null, override on, global on -> false" (and the Default case) |
+| The `since` bound | "a sight before `since` files nothing (D-9208), and one exactly at `since` files" |
+| The run-bound skip | "a landing entry with a run id for the same pull request blocks filing" |
+| The managed-team gate on Upkeep | "Upkeep files only when the team is managed: unmeasured waits, no files nothing" |
+| The live-epic filter | "a done or dropped epic is never chosen as home" |
+| The override kept when absent | plan-store "the per-project override: stored when present, kept when a later call omits it" |
+| The door's closed body | `{value:'on', extra:1}` answered 200, expected 400 `bad-request` `body` |
+| The owner act not rewriting the override | "the Linear-owner item act leaves the stored override" |
+| The filing transaction's key re-check | "answers exists the second time…" threw `UNIQUE constraint failed` instead |
+| The started-only settle | "changes nothing on a dropped ticket" (`{changed: true}` against `false`) |
+| A note's public-text check | the new policy case (expected the note step to be absent) |
+| A refused note's give-up | 250 `issueComment` calls instead of 1 with the default failure handling |
+| `ticketIsHeld`'s fleet exemption and its characterization | 5 failed with the exemption removed; the `{started, runId: null}` pins |
+| Session sights by creation time | 3 failed with `firstSeenAt: now` restored |
+| The ticketed-run exclusion | the failed-run lane test |
+| Absence read as closed; the body link's text check | 3 failed |
+| `epicIsDone` never counting a done fleet ticket (review 4457 F1, F3) | the ticket-move drop and the retitling put, each closing the epic |
+| The home's Linear workspace, and the store's re-check of the epic's project (F2) | the cross-workspace cases filed |
+| The phase check agreeing with the epic drop (A1) | the put referencing a dropped epic's started fleet ticket passed |
+| A cached read's ten-minute freshness (A2) | a stale `open` read filed after the pull request merged |
+
+No mutant survived; the lane itself adds no guard of its own (it acts on the decider's steps).
+
 ## Process slips, for the record
 
-- Three edits went through a shell instead of the file tools (a heredoc append, one `sed -i`), each checked after.
+- Three edits went through a shell instead of the file tools (a heredoc append, one `sed -i`, and a temporary tsconfig
+  outside the tree), each checked after.
 - Two files another session held (the route counts in `auth-gate.test.ts` and `auth/gate.ts`) were edited before the
   diff packet went to the holder; the holder consented afterwards. The implementer rules were tightened mid-wave: any
   file outside a task's list is a stop, never an edit.
@@ -45,8 +83,5 @@ D-9208, and this note defines none. The spec is `docs/superpowers/specs/2026-11-
 
 - The `runs open --ticket` gate in `coord/openRun.ts` relies on the store's backstop to refuse a started fleet ticket
   (the same word, `ticket-unavailable`); a pin test for it is a follow-up.
-- The Behaviour switch is not re-read after a save whose outcome is unknown (the same as the Project linking card's
-  other controls).
-- ccd's `pr-state --pr` line (`PR_VIEW_FIELDS` and the `by-pr` line) should carry `title`, `headRefName` and `createdAt`.
-  Until it does, a landing-line ticket's title is `Pull request #<n>`, and a private project's run-less landing entries
-  file nothing. A session's pull request takes its creation time from the `pr` sweep's `--project` row, which carries it.
+- ccd's `pr-state --pr` line should carry `title`, `headRefName` and `createdAt` (the limits above; the coordinator's
+  follow-up).
