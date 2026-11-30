@@ -107,7 +107,58 @@ The lane is not changed. Its `BUDGET` is still the setup's --budget, the arms' a
 `failed` on the new word as on any word it cannot resume (it is not in `RESUMABLE_WORDS`). Since the driver is a pilot file,
 the release that carries this changes the pilot key, as every driver change does.
 
-## 6. Where things stand
+## 6. Tests and mutant rows
+
+Red first: commit `test(quiz): … (red)` added four cases to `server/test/history-quiz-single.test.ts`, and all four failed
+on `main`'s driver:
+- the allowance and the ledger's split (`PILOT_ALLOWANCE` is 1,000,000; `spendPartsOf` over a table of rows, two of them
+  named like step 0b but not under its prefix);
+- W49's measured shape: --budget 1 past W49's spend before the judge, W49's five step 0b rows and its arms' 4,007,020
+  planted on the ledger, and the judge runs every job, its file's spend the whole ledger;
+- a pilot that reaches its 1.0M stops at the pilot on `pilot-allowance-exhausted`, spawning nothing, with no arm batch;
+- one pilot and a re-pilot's restricted half (W49's 977,831 of step 0b) under a --budget set to the arms' and the judge's
+  measured need, which run whole, with the summary's spend the whole ledger.
+
+Six earlier rows moved, each saying so in its own comment:
+- the driver's own words gain `pilot-allowance-exhausted`;
+- three cases that stop the arms at the budget (`week({ budget: '600' })`) now set `100`, under one arm batch: 600 was
+  reached only because step 0b's rows counted;
+- the fix round 1 (F3) pair measures the arms' spend without step 0b's rows, and the extra arms-side row it plants is no
+  step 0b row;
+- run 4398's (b) case now reaches the pilot's allowance, not --budget, before the fallback round, and stops on the
+  allowance's word. The rest of the allowance is planted as an earlier ledger row by the recheck stand-in, once the week's
+  --out exists and before any fallback run;
+- the re-pilot case "both pilots spend on the week's one ledger" is retitled for the allowance, its assertions unchanged.
+
+Each mutant was run against a plain copy of the tree in the session's temp root, never the work tree. Each replaces one exact
+text, which occurs once in `deploy/history-quiz-single.mjs`, and runs `history-quiz-single` whole. The count is the number of
+red cases.
+
+- **M1**, the arms' gate counts step 0b's rows: `const spent = phase === 'pilot' ? parts.pilot : parts.total - parts.pilot;`
+  → `const spent = phase === 'pilot' ? parts.pilot : parts.total;`. 4 red: the re-pilot inside both caps, F3's pair, the
+  ruling 5 out-refused case.
+- **M2**, the pilot's stop never takes its own word: `if (spent >= cap && phase === 'pilot') {` → `if (false) {`. 2 red: the
+  pilot at its 1.0M, and run 4398's (b).
+- **M3**, the pilot capped at --budget: `const cap = phase === 'pilot' ? PILOT_ALLOWANCE : budget;` → `const cap = budget;`.
+  7 red.
+- **M4**, step 0b behind the arms' gate: `gate: pilotGate, claim, expected,` → `gate, claim, expected,`. 2 red: the pilot at
+  its 1.0M, and run 4398's (b).
+- **M5**, the judge's cap counts step 0b's rows again: `arms: total - pilot - judge, total };` → `arms: total - judge, total };`.
+  5 red: W49's shape, the split's table, the re-pilot inside both caps, F3's pair.
+- **M6**, step 0b's rows read by substring: ``if (row.name.startsWith(`${SECTION}/step0b/`)) pilot += row.tokens;`` →
+  `if (row.name.includes('step0b')) pilot += row.tokens;`. 1 red: the split's table.
+- **M7**, batchGate given the phase's cap, not the room in whole-ledger terms:
+  `batchGate({ out, home, accountId, budget: parts.total - spent + cap, limits })();` →
+  `batchGate({ out, home, accountId, budget: cap, limits })();`. 4 red: the re-pilot inside both caps among them.
+- **M8**, no limits half: the same line → `;`. 20 red: every limits stop on the pilot's and the arms' paths.
+- **M9**, the allowance doubled: `export const PILOT_ALLOWANCE = 1000000;` → `export const PILOT_ALLOWANCE = 2000000;`. 1 red:
+  the split's table.
+- **M10**, the word left out of the driver's own: `'account-moved', 'pilot-allowance-exhausted', ...SKILL_WORDS]` →
+  `'account-moved', ...SKILL_WORDS]`. 4 red: the words pin, the pilot at its 1.0M, run 4398's (b), the split's table.
+
+*Table 3. 10 mutants, 10 killed.*
+
+## 7. Where things stand
 
 - **Agreed:** the diagnosis, (d), and the operator's 1.0M allowance.
 - **Later:** the first week on this code is the measurement. W50 should run one pilot (~653k of the 1.0M) and the arms and
@@ -117,3 +168,16 @@ the release that carries this changes the pilot key, as every driver change does
 
 - **budget-frozen-in-setup**: the brief named the lane's `BUDGET` as how the week's budget is set. It is read only when the
   setup is made; every week reads the frozen setup's field, so the constant alone moves nothing.
+- **pilot-allowance-ruled**: the operator's yes of 2026-11-30 (item 784) to a separate 1.0M pilot allowance, the week at most
+  6.0M.
+- **allowance-in-the-driver**: the go said "a constant beside the week budget" and "the driver only". The week's budget is a
+  setup field and the lane's `BUDGET`, both outside the driver, so `PILOT_ALLOWANCE` sits beside the driver's own words, the
+  one place in the driver that names week values, and its comment names the ruling. It is not a setup field, so no new setup
+  is needed and every existing week reads it at once.
+- **own-word-in-the-driver**: `pilot-allowance-exhausted` is one of the driver's own words (`QUIZ_SINGLE_REASONS`), not a
+  `DRIVER_REASONS` word, so `history-replay.mjs` is untouched. The lane closes a week on it as on any word it cannot resume,
+  and the status route takes any word of its token shape.
+- **lane-comment-left**: the lane's header still says the pilot "counts toward the week's one --budget". The go kept the
+  change to the driver, so that sentence is left for the next lane change to correct.
+- **red-fixture-reason**: the fourth new case is red on `main` at its fixture line (the first pilot stops on
+  `budget-exhausted` under a --budget set to the arms' and the judge's need), which is the old reading it tests against.
