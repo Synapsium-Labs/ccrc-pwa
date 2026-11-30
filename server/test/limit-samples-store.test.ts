@@ -72,7 +72,7 @@ describe('the migration (the plan\'s F15)', () => {
     const first = openCoordDb(file);
     first.exec("CREATE TABLE kept_fixture (x TEXT); INSERT INTO kept_fixture VALUES ('kept')");
     first.exec('DROP TABLE limit_samples');
-    // Undo the eighteen later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
+    // Undo the nineteen later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
     // paste delivery (130), Docs settings (131), the readiness word's two tables (132), the account holds (133), box
     // frames (134), the request record's three tables (135), the act rows (136), the label queue (137), the request
     // ids' three columns and index (138), the frames' shape column (139, gone with the box frames table), the act
