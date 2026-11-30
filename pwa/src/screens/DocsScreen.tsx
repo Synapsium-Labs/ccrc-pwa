@@ -5,7 +5,9 @@
 // page, or a leaf. It owns the page's image queue and the drafted-asset count, and gives both to the images through
 // `DocsAssetContext`. Above the view sit `DocsHead` (back, crumbs, truth line, freshness chip, actions) on every page
 // that parsed, and `DocsBanners` on a page with a listing; so a tree failure keeps the crumbs and a file failure keeps
-// the header and the truth line (spec 4.7's placement, M4.F4). Its stylesheet is docs/docs.css (spec 4.14), which
+// the header and the truth line (spec 4.7's placement, M4.F4). It also owns the explicit place of the document (the `#fragment` it
+// opened at, a link followed, a jump pushed, a Back or Forward to one; `docs/explicitPlace.ts`) and works out the header's Open in
+// browser address from it, in the console's own tab only. Its stylesheet is docs/docs.css (spec 4.14), which
 // also holds the fleet header's Docs door: this static import, through app.tsx's, puts it in the main stylesheet.
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import {
@@ -45,6 +47,9 @@ import {
   DOCS_HEAD_TEXT, DOCS_PAGE_INVALID_SENTENCE, DOCS_VIEW_TEXT, failureSentence, fillSentence, slotSentence,
 } from '../docs/docsText';
 import { docsPathKind } from '../docs/docsTree';
+import {
+  ExplicitPlaceContext, openInBrowserUrl, placeAfterRedirect, placeFor, type ExplicitPlace, type ExplicitPlaceReceiver,
+} from '../docs/explicitPlace';
 import { canFetchUnresolvedRef, useDocsVisit, type Freshness, type TreeSlot } from '../docs/useDocsVisit';
 import { api } from '../lib/api';
 import { onAuthRegained } from '../lib/auth';
@@ -52,6 +57,7 @@ import { HighlighterContext, type HighlighterContextValue } from '../lib/highlig
 import type { HighlightStore } from '../lib/highlightStore';
 import { docsRunner, type MarkdownParser } from '../lib/markdownRunner';
 import { navigate } from '../lib/router';
+import { DocsTabContext } from '../lib/useTabLink';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { useNow } from '@ccrc/ui';
 import '../docs/docs.css';
@@ -185,6 +191,13 @@ function treeOf(slot: TreeSlot | null): DocsTreeOk | null {
   return slot?.s === 'ok' ? slot.answer.tree : null;
 }
 
+/** Whether `page` is a document the tree lists: a path page with no directory slash that the tree answers as a leaf. The body draws
+ *  the leaf by it, and the header offers Open in browser by it. */
+function isLeafPage(page: DocsPageLocation, tree: DocsTreeOk): boolean {
+  return page.kind === 'path' && !page.dirSlash
+    && docsPathKind(tree, page.section, page.path, page.ref === null ? 'default' : 'ref').kind === 'leaf';
+}
+
 export function DocsScreen(p: {
   path: string; search: string; loaders?: DocsLoaders; parser?: MarkdownParser;
   /** The rich reader's deps. Absent: the default where this browser has a `Worker`, else none. `null`: none. */
@@ -271,11 +284,24 @@ export function DocsScreen(p: {
     highlighters.docs.prewarm();
   }, [highlighters.docs]);
 
-  // A direct load's `#fragment` is honoured once, like a cross-doc link's (refinement (o)).
+  // The explicit place (Open in browser, `docs/explicitPlace.ts`): where the reader was TAKEN, which `location.hash` is not, for it
+  // follows ordinary scrolling. One receiver, stable, handed to the links and the reader through `ExplicitPlaceContext`, and one
+  // piece of state, private to this screen. It is held for the address it was given for and read only while that is the address
+  // shown; the effect on `here` drops it once it is not, so a document that was left never gets its place back on a later visit.
+  const [place, setPlace] = useState<ExplicitPlace | null>(null);
+  const receivePlace = useCallback<ExplicitPlaceReceiver>((fragment, forHref) => setPlace({ fragment, at: forHref }), []);
+  useEffect(() => { setPlace((p) => placeFor(p, here)); }, [here]);
+  const inDocsTab = useContext(DocsTabContext);
+
+  // A direct load's `#fragment` is honoured once, like a cross-doc link's (refinement (o)). It is the first explicit place too.
   const setFragment = visit.setFragment;
   useEffect(() => {
-    if (location.hash.length > 1) setFragment(location.hash.slice(1));
-  }, [setFragment]);
+    if (location.hash.length > 1) {
+      setFragment(location.hash.slice(1));
+      receivePlace(location.hash.slice(1), here);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount: `here` is the address the incoming hash belongs to
+  }, [setFragment, receivePlace]);
 
   // The index: one GET per visit, re-made after a sign-in when it answered `auth`.
   const [index, setIndex] = useState<IndexSlot | null>(null);
@@ -408,10 +434,19 @@ export function DocsScreen(p: {
       // The router never reads the fragment. A new project, ref or pin changes the key the visit holds it under,
       // so hand it to the replacement page as well (refinement (o)).
       if ((viaOwner || viaRef) && location.hash.length > 1) setFragment(location.hash.slice(1), target);
+      // An explicit place held for this address goes with it to the replacement (every kind of redirect: canonical, ref, slash,
+      // owner), so Open in browser keeps the effective target and the old address never reaches its href.
+      setPlace((p) => placeAfterRedirect(p, here, target));
       navigate(target + location.hash, { replace: true, from: here });
     });
     return () => { live = false; };
   }, [target, targetNote, viaOwner, viaRef, here, setFragment]);
+
+  // Open in browser (the header's one explicit way to a new browser tab): this document, as the page now holds it, at the explicit
+  // place for it, if any. Read during this render, so a context menu, a middle click and Copy link see the current target. None in
+  // a Docs tab (it is that tab already), and none unless the tree says this page is a document (not a listing, not a failure).
+  const openInBrowserHref = inDocsTab || page === null || tree === null || !isLeafPage(page, tree)
+    ? null : openInBrowserUrl(docsPageUrl(page), placeFor(place, here));
 
   let body: ReactNode;
   if (!parsed.ok) {
@@ -435,8 +470,7 @@ export function DocsScreen(p: {
       body = <p className="docs-loading">{DOCS_VIEW_TEXT.loading}</p>;
     } else if (slot.s === 'ok') {
       const t = slot.answer.tree;
-      const leaf = page.kind === 'path' && !page.dirSlash
-        && docsPathKind(t, page.section, page.path, page.ref === null ? 'default' : 'ref').kind === 'leaf';
+      const leaf = isLeafPage(page, t);
       body = leaf && page.kind === 'path'
         ? <DocsLeaf visit={visit} tree={t} page={page} parser={parser} reader={plainAt === here ? null : trackerReader} onLeafImage={setLeafImage} />
         : <DocsTreeView tree={t} page={page} />;
@@ -468,7 +502,7 @@ export function DocsScreen(p: {
               <DocsHead
                 page={page} visit={visit} tree={tree} leafImage={leafImage} exportBody={exportBody} pageStore={pageStore}
                 exportAssets={exportAssets} plainView={plainAt === here} onPlainView={() => setPlainAt(here)}
-                readerBar={readerBar}
+                readerBar={readerBar} openInBrowserHref={openInBrowserHref}
               />
             </PrintControlContext>
           )}
@@ -480,8 +514,10 @@ export function DocsScreen(p: {
             <PrintSourceContext value={setPrintSource}>
               <ReaderBarContext value={barSlot}>
                 <HighlighterContext value={withPublish}>
-                  {/* Always, in every view, with no key: adding the container remounts nothing (spec 4.1). */}
-                  <DocsReading reading={readerMode.container}>{body}</DocsReading>
+                  <ExplicitPlaceContext value={receivePlace}>
+                    {/* Always, in every view, with no key: adding the container remounts nothing (spec 4.1). */}
+                    <DocsReading reading={readerMode.container}>{body}</DocsReading>
+                  </ExplicitPlaceContext>
                 </HighlighterContext>
               </ReaderBarContext>
             </PrintSourceContext>

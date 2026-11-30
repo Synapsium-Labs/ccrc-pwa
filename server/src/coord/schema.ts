@@ -5020,6 +5020,26 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 145: user_version 144 -> 145 ──────────────────────────────────────────
+  // Flows wave 1 (spec 2026-11-19 §7, plan `2026-11-19-flows-w1.md`): the operator's flows and their published versions.
+  // `flows.draft` and `flow_versions.doc` hold a `FlowDoc` as JSON; a read checks its shape (`shared/flows.ts#parseFlowDoc`)
+  // and answers one it cannot read `unreadable`. A `flow_versions` row is inserted once and never updated. Writers:
+  // `server/src/flows/flowsStore.ts` alone. NEW TABLES only: an older build at this `user_version` takes rule 3 and never
+  // names them. Entries 1 to 144 are on main (measured 2026-11-30: Kit W2's `kit-launch` row took 144), so this is
+  // 145 by position; whoever lands second renumbers. RE-MEASURE the slot (it must print 144 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE flows (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, sourceTemplate TEXT, sourceVersion INTEGER,
+    draft TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
+  );
+  CREATE TABLE flow_versions (
+    flowId INTEGER NOT NULL REFERENCES flows(id), version INTEGER NOT NULL, doc TEXT NOT NULL, publishedAt INTEGER NOT NULL,
+    PRIMARY KEY (flowId, version)
+  );
+  `,
+
+  // ── 146: user_version 145 -> 146 ──────────────────────────────────────────
   // The automatic ticket (Linear automation wave 9; plan docs/superpowers/plans/2026-11-30-linear-automation-w9-auto-ticket.md;
   // D-9205, D-9206, D-9208). FOUR OBJECTS in one entry: `linear_auto_ticket_settings`, the setting's one row (`id` 1), which this
   // entry does NOT seed (SQL never reads the clock): the server's boot seeds it `on` with `since` = the app clock's time
@@ -5032,8 +5052,8 @@ export const MIGRATIONS: readonly string[] = [
   // ONE writer of all four, `coord/planStore.ts`.
   //
   // THREE NEW TABLES AND ONE NULLABLE COLUMN: an older build opening a file at this entry's version takes rule 3 (it warns, reads
-  // as-is and migrates nothing); its statements name their columns and never these. Another branch (the Flows landing) also takes
-  // slot 145: whoever merges second renumbers. RE-MEASURE the slot before merge (it must print 144 before this entry is counted):
+  // as-is and migrates nothing); its statements name their columns and never these. The Flows landing (#3904) took slot 145 first,
+  // so this is 146 by position. RE-MEASURE the slot before merge (it must print 145 before this entry is counted):
   //     git fetch origin main
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `

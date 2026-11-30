@@ -323,7 +323,7 @@ const TABLES = ['run_events', 'mail_deliveries', 'feed_events', 'lifecycle_event
   'programme_events', 'programme_picks', 'continuity_timer_refusals',
   'overlord_invariant_findings', 'overlord_readiness', 'overlord_readiness_items', 'overlord_account_holds',
   'overlord_requests', 'overlord_request_messages', 'overlord_request_moves', 'overlord_acts', 'label_cards', 'decision_labels',
-  'overlord_act_journal_head', 'overlord_act_heads'] as const;
+  'overlord_act_journal_head', 'overlord_act_heads', 'flows', 'flow_versions'] as const;
 
 /** Each table's writers, `file#Class.method`, sorted and unique, read off the one scan (`sqlStatements.ts#sqlWrites`). `tables`
  *  is the table list to read: coord.db's by default, and the private store's for its own describe (Overlord W1 private store A). */
@@ -526,6 +526,9 @@ describe(TABLES_PIN, () => {
       // migration's seed events are SQL in MIGRATIONS' string, so the scanner names its module.
       programme_events: ['server/src/coord/programmeLifecycleStore.ts#appendEventInTx', 'server/src/coord/schema.ts#(module)'],
       programme_picks: ['server/src/coord/programmeLifecycleStore.ts#pickInTx'],
+      // The operator's flows (flows design 2026-11-19 §7): one file writes both tables; a published version is inserted once.
+      flows: ['createFlow', 'deleteFlow', 'publishFlow', 'saveFlowDraft'].map((f) => `server/src/flows/flowsStore.ts#${f}`),
+      flow_versions: ['deleteFlow', 'publishFlow'].map((f) => `server/src/flows/flowsStore.ts#${f}`),
     });
   });
 

@@ -1,0 +1,170 @@
+// The Flows screen (flows design 2026-11-19 §9): the list, a copy from a template, and the editor's save and publish.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { flowExportJson, skeletonFlowDoc, type FlowAnswer, type FlowDoc, type FlowsListAnswer } from '../../shared/flows';
+import { FlowsScreen } from '../src/flows/FlowsScreen';
+
+type Call = { url: string; method: string; body: unknown };
+
+function stubServer(answers: (c: Call) => { status?: number; body: unknown }): Call[] {
+  const calls: Call[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const c: Call = { url: String(input), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined };
+    calls.push(c);
+    const a = answers(c);
+    return new Response(JSON.stringify(a.body), { status: a.status ?? 200, headers: { 'content-type': 'application/json' } });
+  }));
+  return calls;
+}
+
+const answerFor = (doc: FlowDoc, versions: number[] = []): FlowAnswer => ({
+  flow: { id: 4, title: doc.title, source: { template: 'ccrc', version: 1 }, updatedAt: 1, latestVersion: versions.at(-1) ?? null },
+  draft: { ok: true, doc }, problems: [], versions: versions.map((v) => ({ version: v, publishedAt: 1 })),
+});
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('the Flows list', () => {
+  it('shows the templates and copies one', async () => {
+    const list: FlowsListAnswer = { flows: [], templates: [{ id: 'ccrc', version: 1, title: 'ccrc', note: 'ccrc\'s own method.', doc: skeletonFlowDoc('ccrc') }] };
+    const calls = stubServer((c) => (c.method === 'POST' ? { body: { ok: true, id: 4 } } : { body: list }));
+    render(<FlowsScreen />);
+    expect(await screen.findByText('ccrc\'s own method.')).toBeInTheDocument();
+    expect(screen.getByText(/No flow yet/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Use template' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/flows')).toBe(true));
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ template: 'ccrc' });
+    await waitFor(() => expect(location.pathname).toBe('/flows/4'));
+  });
+});
+
+describe('the Flows editor', () => {
+  it('locks a protocol step, edits an added step, saves the draft, and publishes the next version', async () => {
+    let doc = skeletonFlowDoc('Mine');
+    const calls = stubServer((c) => {
+      if (c.method === 'PUT') { doc = (c.body as { doc: FlowDoc }).doc; return { body: { ok: true, problems: [] } }; }
+      if (c.method === 'POST') return { body: { ok: true, version: 1 } };
+      return { body: answerFor(doc, calls.some((x) => x.method === 'POST') ? [1] : []) };
+    });
+    render(<FlowsScreen openId={4} />);
+    // The outline's row for the dispatch step, by the title its name starts with: the open-wave row names it too, in its
+    // outcome ("opened → Dispatch the wave"), and the diagram's blocks are not buttons (review 4445 F8).
+    fireEvent.click(await screen.findByRole('button', { name: /^Dispatch the wave/ }));
+    expect(screen.getByText(/It can be moved, never edited or removed/)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Prompt/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add a step after' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Prompt/ }), { target: { value: 'Build it, a failing test first.' } });
+    expect(screen.getByText('unsaved changes')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    const saved = (calls.find((c) => c.method === 'PUT')!.body as { doc: FlowDoc }).doc;
+    const added = saved.blocks.find((b) => b.title === 'New step')!;
+    expect(added.prompt).toBe('Build it, a failing test first.');
+    // Added after the block it names: the dispatch now leads to the new step, and the new step to the wave-done.
+    expect(saved.edges).toContainEqual({ from: 'dispatch', outcome: 'dispatched', to: added.id });
+    expect(saved.edges).toContainEqual({ from: added.id, outcome: 'done', to: 'verify' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Publish v1' }));
+    expect(await screen.findByText('Published as version 1.')).toBeInTheDocument();
+  });
+
+  // Review 4445 F4: a save's answer used to put back the document as it left, losing what was typed in the meantime.
+  it.each(['Save draft', 'Publish v1'])('text typed while %s is in flight survives, and stays unsaved', async (button) => {
+    const doc = skeletonFlowDoc('Mine');
+    let release: (() => void) | undefined;
+    const puts: FlowDoc[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (init?.method === 'PUT') {
+        puts.push((JSON.parse(String(init.body)) as { doc: FlowDoc }).doc);
+        await new Promise<void>((r) => { release = r; });
+        return json({ ok: true, problems: [] });
+      }
+      if (init?.method === 'POST') return json({ ok: true, version: 1 });
+      // The server's draft is the last one saved, and a publish has made v1 once a POST has gone.
+      const posted = (fetch as unknown as { mock: { calls: [unknown, RequestInit | undefined][] } }).mock.calls.some(([, i]) => i?.method === 'POST');
+      return json(answerFor(puts.at(-1) ?? doc, posted ? [1] : []));
+    }));
+    render(<FlowsScreen openId={4} />);
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    fireEvent.change(title, { target: { value: 'Sent' } });
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    await waitFor(() => expect(release).toBeDefined());
+    fireEvent.change(title, { target: { value: 'Typed while it was in flight' } });
+    release!();
+    if (button === 'Publish v1') expect(await screen.findByText('Published as version 1.')).toBeInTheDocument();
+    else expect(await screen.findByText('Draft saved.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Typed while it was in flight'));
+    expect(puts.map((d) => d.title)).toEqual(['Sent']);
+    expect(screen.getByText('unsaved changes')).toBeInTheDocument();
+  });
+
+  it('will not publish a flow with problems, and lists them', async () => {
+    const doc = skeletonFlowDoc('Broken');
+    doc.edges = doc.edges.filter((e) => e.from !== 'verify');
+    stubServer(() => ({ body: answerFor(doc) }));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByRole('heading', { name: 'Problems' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish v1' })).toBeDisabled();
+  });
+
+  it('says so when the draft cannot be read, and never shows an empty flow', async () => {
+    stubServer(() => ({ body: { ...answerFor(skeletonFlowDoc('x')), draft: { ok: false, reason: 'unknown schema 9' } } }));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByRole('heading', { name: 'This draft can\'t be read' })).toBeInTheDocument();
+    expect(screen.getByText(/unknown schema 9/)).toBeInTheDocument();
+  });
+});
+
+describe('sharing a flow as a file (flows design §14.1)', () => {
+  const empty: FlowsListAnswer = { flows: [], templates: [] };
+  const upload = (text: string, name = 'shared.flow.json'): void => {
+    fireEvent.change(screen.getByLabelText('Flow file'), { target: { files: [new File([text], name, { type: 'application/json' })] } });
+  };
+
+  it('shows every prompt before importing, and imports only on the operator\'s word', async () => {
+    const doc = skeletonFlowDoc('Shared');
+    doc.blocks.push({ id: 'build', kind: 'instruction', title: 'Build', role: 'worker', prompt: 'Run the tests first.', outcomes: ['done'], at: { x: 0, y: 0 } });
+    doc.edges = doc.edges.map((e) => (e.from === 'dispatch' ? { ...e, to: 'build' } : e));
+    doc.edges.push({ from: 'build', outcome: 'done', to: 'verify' });
+    const calls = stubServer((c) => (c.method === 'POST' ? { body: { ok: true, id: 9 } } : { body: empty }));
+    render(<FlowsScreen />);
+    await screen.findByText(/No flow yet/);
+    upload(flowExportJson(doc, 2));
+    expect(await screen.findByRole('heading', { name: 'Read before you import' })).toBeInTheDocument();
+    expect(screen.getByText('Run the tests first.')).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Import as a draft' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ import: doc }));
+    await waitFor(() => expect(location.pathname).toBe('/flows/9'));
+  });
+
+  it('refuses a file that is not a flow, or breaks the rules, and sends nothing', async () => {
+    const calls = stubServer(() => ({ body: empty }));
+    render(<FlowsScreen />);
+    await screen.findByText(/No flow yet/);
+    upload('{nope');
+    expect(await screen.findByText('shared.flow.json can\'t be imported: the file is not JSON.')).toBeInTheDocument();
+    const broken = skeletonFlowDoc('x');
+    broken.edges = broken.edges.filter((e) => e.from !== 'verify');
+    upload(JSON.stringify(broken));
+    expect(await screen.findByText(/breaks the flow rules/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Read before you import' })).toBeNull();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
+  it('saves a published version as a file', async () => {
+    const doc = skeletonFlowDoc('My flow');
+    const urls = vi.fn(() => 'blob:x');
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: urls, revokeObjectURL: vi.fn() }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const calls = stubServer((c) => (c.url.includes('/versions/') ? { body: { doc: { ok: true, doc }, publishedAt: 1 } } : { body: answerFor(doc, [1]) }));
+    render(<FlowsScreen openId={4} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Save v1 as a file' }));
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(calls.some((c) => c.url === '/api/flows/4/versions/1')).toBe(true);
+    expect((click.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe('my-flow-v1.flow.json');
+    click.mockRestore();
+  });
+});

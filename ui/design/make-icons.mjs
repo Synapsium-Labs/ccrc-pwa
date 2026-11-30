@@ -71,6 +71,8 @@ const NAMES = [
   'network',
   // Reader mode's action on the Docs head and the one bar (the reader-mode plan, Task XR1.5): an open book.
   'book-open',
+  // The Docs head's Open in browser (native Docs reader wave 73): the document in a browser tab of its own.
+  'external-link',
 ];
 
 const TAGS = new Set(['path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse']);

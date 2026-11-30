@@ -1,7 +1,10 @@
-// The Docs tab rule at every caller (desktop polish wave 174; the rule is `opensNewTab`, `lib/docTab.ts`). At a desk a link
-// from the console to a document is a real anchor with `target="_blank"` and no in-app click handler, so the browser opens
-// the tab; below the desk width it is the same anchor with no target, and a plain click moves within the app. A link that is
-// not to a document is unchanged at every width. Controls that are not anchors go through `useFollowLink`. Neutral names only.
+// Docs links stay in the tab, at every caller and every width (desktop polish wave 174 drew a tab of its own for them at a
+// desk; the operator removed that rule, so nothing in `lib/docTab.ts` decides it any more). A Docs link is an ordinary
+// in-app anchor: a real address, no `target`, and a plain click moves this tab within the app, at a desk as on a phone. A
+// modified or middle click is left to the browser (the app does not intercept it). Nothing calls `window.open`. A
+// `TextLink` draws its own `target="_blank"` and relies on its click handler to keep a plain click in the app, so its
+// cases assert the move and never the absence of a target. A link that is not to a document is unchanged. Controls that
+// are not anchors go through `useFollowLink`, which is `navigate`. Neutral names only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -72,38 +75,33 @@ afterEach(() => {
   });
 });
 
-/** The two widths' common assertions for a document link, found by `find` after a render. */
-function expectDeskDoc(link: HTMLElement, href: string): void {
+/** An anchor this app draws: a real address, no target, and a plain click moves this page and opens nothing. */
+function expectSameTab(link: HTMLElement, href: string): void {
   expect(link).toHaveAttribute('href', href);
-  expect(link).toHaveAttribute('target', '_blank');
-  // The primitive's stated rel, in full (fix round 1, A2): no opener and no referrer.
-  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(link.getAttribute('target'), 'no target: the browser opens no tab').toBeNull();
+  fireEvent.click(link);
+  expect(here(), 'a plain click moves this page').toBe(href);
+  expect(open, 'no window is opened').not.toHaveBeenCalled();
+}
+/** A `TextLink` draws `target="_blank"` on its own and relies on its click handler to keep a plain click in the app, so
+ *  these assert the move, not the absence of a target. */
+function expectSameTabText(link: HTMLElement, href: string): void {
+  expect(link).toHaveAttribute('href', href);
+  fireEvent.click(link);
+  expect(here(), 'a plain click moves this page').toBe(href);
+  expect(open, 'no window is opened').not.toHaveBeenCalled();
+}
+/** A modified click is the browser's: the app does not move and opens nothing itself. */
+function expectModifiedLeftToBrowser(link: HTMLElement): void {
   const before = here();
-  fireEvent.click(link);
-  expect(here(), 'the app does not move: the browser opens the tab').toBe(before);
-}
-function expectPhoneDoc(link: HTMLElement, href: string): void {
-  expect(link).toHaveAttribute('href', href);
-  expect(link).not.toHaveAttribute('target');
-  fireEvent.click(link);
-  expect(here()).toBe(href);
-}
-/** A `TextLink` draws `target="_blank"` by default and relies on its click handler to keep a plain click in the app, so
- *  these two assert the move, not the absence of a target. */
-function expectPhoneDocText(link: HTMLElement, href: string): void {
-  expect(link).toHaveAttribute('href', href);
-  fireEvent.click(link);
-  expect(here()).toBe(href);
-}
-function expectInAppText(link: HTMLElement, href: string): void { expectPhoneDocText(link, href); }
-function expectInApp(link: HTMLElement, href: string): void {
-  expect(link).toHaveAttribute('href', href);
-  expect(link).not.toHaveAttribute('target');
-  fireEvent.click(link);
-  expect(here()).toBe(href);
+  for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
+    fireEvent.click(link, mod);
+    expect(here(), `${Object.keys(mod)[0]} click: the app does not move`).toBe(before);
+  }
+  expect(open, 'no window is opened').not.toHaveBeenCalled();
 }
 
-/** Renders `ui` at a desk or a phone, and answers the cleanup-and-reset between the two widths of one case. */
+/** Renders `ui` at a desk or a phone. */
 function at(desk: boolean, ui: () => React.ReactElement): void {
   stubWidth(desk);
   render(ui());
@@ -111,42 +109,46 @@ function at(desk: boolean, ui: () => React.ReactElement): void {
 
 describe('ChatLink', () => {
   const ui = (): React.ReactElement => <ChatLink target={{ href: DOC, external: false }}>the spec</ChatLink>;
-  it('at a desk is a new-tab anchor', () => {
+  it('at a desk is an in-tab anchor: no target, a plain click moves this tab', () => {
     at(true, ui);
-    expectDeskDoc(screen.getByRole('link', { name: 'the spec' }), DOC);
+    expectSameTab(screen.getByRole('link', { name: 'the spec' }), DOC);
+  });
+  it('at a desk leaves a Ctrl or Meta click to the browser', () => {
+    at(true, ui);
+    expectModifiedLeftToBrowser(screen.getByRole('link', { name: 'the spec' }));
   });
   it('on a phone moves within the app', () => {
     at(false, ui);
-    expectPhoneDoc(screen.getByRole('link', { name: 'the spec' }), DOC);
+    expectSameTab(screen.getByRole('link', { name: 'the spec' }), DOC);
   });
   it('a non-document link is in-app at a desk', () => {
     at(true, () => <ChatLink target={{ href: '/runs', external: false }}>runs</ChatLink>);
-    expectInApp(screen.getByRole('link', { name: 'runs' }), '/runs');
+    expectSameTab(screen.getByRole('link', { name: 'runs' }), '/runs');
   });
 });
 
 describe('SpecLink', () => {
   const ui = (): React.ReactElement => <SpecLink href={DOC} programme="prog-a" />;
-  it('at a desk is a new-tab anchor', () => {
+  it('at a desk a plain click moves this tab', () => {
     at(true, ui);
-    expectDeskDoc(screen.getByRole('link', { name: 'Spec for prog-a' }), DOC);
+    expectSameTabText(screen.getByRole('link', { name: 'Spec for prog-a' }), DOC);
   });
   it('on a phone moves within the app', () => {
     at(false, ui);
-    expectPhoneDocText(screen.getByRole('link', { name: 'Spec for prog-a' }), DOC);
+    expectSameTabText(screen.getByRole('link', { name: 'Spec for prog-a' }), DOC);
   });
 });
 
 describe('GoalsPanel: Open the spec in Docs', () => {
   const goals: GoalsView = { program: 'prog-a', specPath: 'docs/superpowers/specs/x.md', inShort: 'In short.', inShortAt: NOW, modifications: [] };
   const ui = (): React.ReactElement => <GoalsPanel goals={goals} homeProject="project-a" />;
-  it('at a desk is a new-tab anchor', () => {
+  it('at a desk a plain click moves this tab', () => {
     at(true, ui);
-    expectDeskDoc(screen.getByRole('link', { name: 'Open the spec in Docs' }), DOC);
+    expectSameTabText(screen.getByRole('link', { name: 'Open the spec in Docs' }), DOC);
   });
   it('on a phone moves within the app', () => {
     at(false, ui);
-    expectPhoneDocText(screen.getByRole('link', { name: 'Open the spec in Docs' }), DOC);
+    expectSameTabText(screen.getByRole('link', { name: 'Open the spec in Docs' }), DOC);
   });
 });
 
@@ -157,14 +159,14 @@ describe('ItemView: linked text', () => {
       programme={{ name: 'Programme A', hue: null, homeProject: 'project-a' }} itemHref={(n) => `/waiting/${n}`} />
   );
   const heading = (): HTMLElement => screen.getByRole('heading', { level: 1 });
-  it('at a desk a document path is a new-tab anchor, an item reference is in-app', () => {
+  it('at a desk a document path moves this tab, and so does an item reference', () => {
     at(true, ui);
-    expectDeskDoc(within(heading()).getByRole('link', { name: SPEC_PATH }), DOC);
-    expectInAppText(within(heading()).getByRole('link', { name: 'item 7' }), '/waiting/7');
+    expectSameTab(within(heading()).getByRole('link', { name: SPEC_PATH }), DOC);
+    expectSameTabText(within(heading()).getByRole('link', { name: 'item 7' }), '/waiting/7');
   });
   it('on a phone a document path moves within the app', () => {
     at(false, ui);
-    expectPhoneDocText(within(heading()).getByRole('link', { name: SPEC_PATH }), DOC);
+    expectSameTab(within(heading()).getByRole('link', { name: SPEC_PATH }), DOC);
   });
 });
 
@@ -183,14 +185,14 @@ describe('EpicBody: a checkpoint’s evidence', () => {
     render(<EpicScreen slug="prog-a" epicKey="e1" />);
     await screen.findByRole('heading', { level: 1, name: 'Epic one' });
   }
-  it('at a desk a document is a new-tab anchor, an item is in-app', async () => {
+  it('at a desk a document moves this tab, and so does an item', async () => {
     await mount(true);
-    expectDeskDoc(screen.getByRole('link', { name: SPEC_PATH }), DOC);
-    expectInAppText(screen.getByRole('link', { name: 'Item #7' }), '/waiting/7');
+    expectSameTabText(screen.getByRole('link', { name: SPEC_PATH }), DOC);
+    expectSameTabText(screen.getByRole('link', { name: 'Item #7' }), '/waiting/7');
   });
   it('on a phone a document moves within the app', async () => {
     await mount(false);
-    expectPhoneDocText(screen.getByRole('link', { name: SPEC_PATH }), DOC);
+    expectSameTabText(screen.getByRole('link', { name: SPEC_PATH }), DOC);
   });
 });
 
@@ -216,8 +218,8 @@ describe('RunDetail: the Spec fact', () => {
     })} />);
     return screen.findByRole('link', { name: 'Open the spec' });
   }
-  it('at a desk is a new-tab anchor', async () => { expectDeskDoc(await mount(true), DOC); });
-  it('on a phone moves within the app', async () => { expectPhoneDocText(await mount(false), DOC); });
+  it('at a desk a plain click moves this tab', async () => { expectSameTabText(await mount(true), DOC); });
+  it('on a phone moves within the app', async () => { expectSameTabText(await mount(false), DOC); });
 });
 
 describe('the actions sheet’s Docs row', () => {
@@ -225,18 +227,18 @@ describe('the actions sheet’s Docs row', () => {
     id: 'lane-a-demo', wrapper: 'lane-a', home: 'lane-a', project: 'demo', workdir: '/repo/wt/ws-old', workspace: 'ws-old', branch: 'feat/renamed',
   });
   const HREF = '/docs/demo?ref=feat/renamed';
-  it('at a desk is a new-tab anchor and the sheet closes', () => {
+  it('at a desk is an in-tab anchor and the sheet closes', () => {
     stubWidth(true);
     const onClose = vi.fn();
     render(<SessionActionsSheet session={s} open onClose={onClose} onReap={() => {}} />);
-    expectDeskDoc(document.querySelector<HTMLAnchorElement>('.docs-session-row')!, HREF);
+    expectSameTab(document.querySelector<HTMLAnchorElement>('.docs-session-row')!, HREF);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
   it('on a phone moves within the app and the sheet closes', () => {
     stubWidth(false);
     const onClose = vi.fn();
     render(<SessionActionsSheet session={s} open onClose={onClose} onReap={() => {}} />);
-    expectPhoneDoc(document.querySelector<HTMLAnchorElement>('.docs-session-row')!, HREF);
+    expectSameTab(document.querySelector<HTMLAnchorElement>('.docs-session-row')!, HREF);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
@@ -251,30 +253,36 @@ describe('the session menu’s Docs item', () => {
     onInterrupt: vi.fn(), onOpenTerminal: vi.fn(), onBack: vi.fn(), onChangeModel: vi.fn(), onChangeEffort: vi.fn(),
     onMoveAccount: vi.fn(), onArchive: vi.fn(), onRestore: vi.fn(), onOpenHistory: vi.fn(), onReapWorkspace: vi.fn(), roster: [],
   });
-  it('at a desk is a new-tab anchor, a plain click opens the tab, and the menu closes', () => {
+  it('at a desk is an in-tab anchor, a plain click moves this tab, and the menu closes', () => {
     stubWidth(true);
     render(<SessionHeaderHost {...props()} />);
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    expectDeskDoc(screen.getByRole('link', { name: 'Docs' }), HREF);
-    // The plain click runs the item's command, which opens exactly one tab (fix round 1, A8).
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith(HREF, '_blank', 'noopener,noreferrer');
+    expectSameTab(screen.getByRole('link', { name: 'Docs' }), HREF);
     expect(screen.queryByRole('link', { name: 'Docs' })).toBeNull();
+  });
+  it('at a desk leaves a Ctrl or Meta click to the browser: nothing moves and the menu stays', () => {
+    stubWidth(true);
+    render(<SessionHeaderHost {...props()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    expectModifiedLeftToBrowser(screen.getByRole('link', { name: 'Docs' }));
+    expect(screen.getByRole('link', { name: 'Docs' })).toBeInTheDocument();
   });
   it('on a phone moves within the app and the menu closes', () => {
     stubWidth(false);
     render(<SessionHeaderHost {...props()} />);
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    expectPhoneDoc(screen.getByRole('link', { name: 'Docs' }), HREF);
+    expectSameTab(screen.getByRole('link', { name: 'Docs' }), HREF);
     expect(screen.queryByRole('link', { name: 'Docs' })).toBeNull();
   });
 });
 
 describe('PlaceDoor', () => {
-  it('at a desk the Docs place is a new-tab link, the Runs place a button', () => {
+  it('at a desk the Docs place is an in-tab link named Docs, the Runs place a button', () => {
     stubWidth(true);
     render(<><PlaceDoor id="docs" glyph={null} aria-label="Docs">Docs</PlaceDoor><PlaceDoor id="runs" glyph={null} aria-label="Runs">Runs</PlaceDoor></>);
-    expectDeskDoc(screen.getByRole('link', { name: 'Docs, opens in a new tab' }), '/docs');
+    const docs = screen.getByRole('link', { name: 'Docs' });
+    expect(docs).toHaveAttribute('data-command', 'go-docs');
+    expectSameTab(docs, '/docs');
     expect(screen.getByRole('button', { name: 'Runs' })).toHaveAttribute('data-command', 'go-runs');
     expect(screen.queryByRole('link', { name: /^Runs/ })).toBeNull();
   });
@@ -292,15 +300,14 @@ describe('the whole app at a desk', () => {
     navigate('/fleet');
     render(<App />);
   }
-  it('"Go to Docs" from the command layer opens a new tab and leaves this one', () => {
+  it('"Go to Docs" from the command layer moves this tab to Docs and opens no window', () => {
     stubWidth(true);
     mountApp();
     act(() => { window.dispatchEvent(new CustomEvent<string>(DOOR_EVENT, { detail: 'go-docs' })); });
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith('/docs', '_blank', 'noopener,noreferrer');
-    expect(location.pathname).toBe('/fleet');
+    expect(open).not.toHaveBeenCalled();
+    expect(location.pathname).toBe('/docs');
   });
-  it.each([['Refined', REFINED], ['Instrument', INSTRUMENT]])('%s: the top bar’s Docs place is a new-tab link, its Runs place a button', (_n, skin) => {
+  it.each([['Refined', REFINED], ['Instrument', INSTRUMENT]])('%s: the top bar’s Docs place is an in-tab link, its Runs place a button', (_n, skin) => {
     localStorage.clear();
     document.documentElement.removeAttribute('data-skin');
     initSkin();
@@ -310,29 +317,29 @@ describe('the whole app at a desk', () => {
     const bar = document.querySelector<HTMLElement>('nav[aria-label="Primary"]')!;
     const docs = within(bar).getByRole('link', { name: /^Docs/ });
     expect(docs).toHaveAttribute('href', '/docs');
-    expect(docs).toHaveAttribute('target', '_blank');
+    expect(docs.getAttribute('target')).toBeNull();
     expect(within(bar).getByRole('button', { name: /^Runs/ })).toBeInTheDocument();
     expect(within(bar).queryByRole('link', { name: /^Runs/ })).toBeNull();
   });
 });
 
-// A failed render in a Docs tab (fix round 1, A1): its way out is the tab bar's own link back, to the console's root, by the
-// same rule: a new tab at a desk, named so; a move in place below it. In the console it is the move it always was.
+// A failed render in a Docs tab (fix round 1, A1): its way out is the tab bar's own link back, to the console's root. It is an
+// ordinary in-app anchor at every width, named by its label. In the console it is the move it always was.
 describe('ScreenFallback: the way out', () => {
   function inDocsTab(): void {
     history.replaceState(null, '', '/docs/project-a');
     render(<DocsTabContext value={true}><ScreenFallback /></DocsTabContext>);
   }
-  it('in a Docs tab at a desk is the link back: it opens the console in a new tab and says so', () => {
+  it('in a Docs tab at a desk is the link back: a plain in-app link to the console, named by its label', () => {
     stubWidth(true);
     inDocsTab();
-    const link = screen.getByRole('link', { name: 'Back to the console, opens in a new tab' });
+    const link = screen.getByRole('link', { name: 'Back to the console' });
     expect(link).toHaveAttribute('href', '/');
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link.getAttribute('target')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Back to the fleet' })).toBeNull();
     fireEvent.click(link);
-    expect(location.pathname).toBe('/docs/project-a');
+    expect(location.pathname).toBe('/');
+    expect(open).not.toHaveBeenCalled();
   });
   it('in a narrow Docs tab is the link back, which moves in place', () => {
     stubWidth(false);

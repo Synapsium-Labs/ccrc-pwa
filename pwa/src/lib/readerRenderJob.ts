@@ -107,7 +107,7 @@ function errorName(e: unknown): string {
 function blocksOutcome(src: string): ReaderRenderOutcome {
   const rendered = render(src, { maxBytes: READER_BLOCKS_MAX_BYTES, maxHtmlBytes: READER_BLOCKS_HTML_MAX_BYTES, highlight: false });
   if (rendered.outcome !== 'rendered') return { kind: 'not-rendered', why: rendered.outcome };
-  return { kind: 'blocks', blocks: renderedBlocks(parseRendered(rendered.html)) };
+  return { kind: 'blocks', blocks: renderedBlocks(parseRendered(rendered.html), src) };
 }
 
 /** The item words of a job's `reader`, or undefined: only a plain object holding two arrays of strings counts, and only those two

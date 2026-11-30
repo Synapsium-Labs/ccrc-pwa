@@ -13,12 +13,13 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { TASKS_STALE_MS, type AccountUsage, type FleetSession, type MailSummary, type TaskItem } from '../../shared/api';
 import {
-  HistorySection, InspectorSections, LaneSection, MailSection, PrSection, RoutingSection, TasksSection,
+  HelpersSection, HistorySection, InspectorSections, LaneSection, MailSection, PrSection, RoutingSection, TasksSection,
 } from '../src/inspector/InspectorSections';
+import { OVERVIEW_ROWS } from '../src/inspector/overviewWords';
 import { navigate } from '../src/lib/router';
 import { clearScreenCache, laneModelsKey, put } from '../src/lib/screenCache';
 import { routeView } from '../src/session/routeView';
@@ -529,5 +530,107 @@ describe("Refined's inspector rail", () => {
     shared.unmount();
     expect(railSections).toHaveLength(6);
     expect(railSections).toEqual(sharedSections);
+  });
+});
+
+// Session overview card, plan wave A, task A1 (the coordinator's ruling of 2026-11-30: the count and the fold are the
+// card's, opt-in by `fold`; the rail passes nothing and renders as on main until wave F retires it).
+//   a count not in the heading, or not heard with it ....................... "…its count in the heading a reader hears"
+//   the fold sliced by a literal, or its door not wired to the list ......... "…draws OVERVIEW_ROWS, then show N more"
+//   MailStrip handed every delivery under a fold ............................ "…Mail is sliced the same way"
+//   Helpers' finished rows sliced, or counted out ........................... "…Helpers slices its running rows only"
+//   the fold or the count reaching the rail ................................. "…the rail's section at the same rows"
+describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A1)", () => {
+  const SEVEN: TaskItem[] = Array.from({ length: 7 }, (_, i) => task(`t${i}`, `step ${i}`, 'pending'));
+  const SEVEN_MAIL: MailSummary[] = Array.from({ length: 7 }, (_, i) => ({
+    ...MAIL[0]!, id: 100 + i, deliveryId: 100 + i, at: Date.now() - 1_000 * i, subject: `note ${i}`,
+  }));
+  const helper = (id: string, state: 'running' | 'done') => ({
+    id, description: `Measure ${id}`, agentType: 'general-purpose', model: 'Sonnet', effort: 'high', state,
+    startedAt: Date.now() - 60_000, endedAt: state === 'done' ? Date.now() - 1_000 : null, lastActivityAt: Date.now() - 1_000,
+    tokens: null, summary: null, hasReport: false,
+  });
+  const subjects = (c: HTMLElement): string[] => [...c.querySelectorAll('.insp-task-subject')].map((e) => e.textContent ?? '');
+
+  beforeEach(() => {
+    stubWidth(1920);
+    goTo(`/s/${ID}`);
+  });
+
+  it('a section carries its count in the heading a reader hears', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN }));
+    render(<TasksSection fold />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Tasks 7' })).toBeInTheDocument();
+  });
+
+  it('Tasks with more rows than OVERVIEW_ROWS draws OVERVIEW_ROWS, then show N more, which opens them all and folds back', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN }));
+    const { container } = render(<TasksSection fold />);
+    expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
+    const more = screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    const list = container.querySelector('.insp-tasks')!;
+    expect(list.id).not.toBe('');
+    expect(more).toHaveAttribute('aria-controls', list.id);
+    fireEvent.click(more);
+    expect(subjects(container)).toHaveLength(7);
+    const fewer = screen.getByRole('button', { name: 'show fewer' });
+    expect(fewer).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(fewer);
+    expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
+  });
+
+  it('at OVERVIEW_ROWS or fewer the card draws every row and no fold', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN.slice(0, OVERVIEW_ROWS) }));
+    const { container } = render(<TasksSection fold />);
+    expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
+    expect(container.querySelector('.insp-more')).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: `Tasks ${OVERVIEW_ROWS}` })).toBeInTheDocument();
+  });
+
+  it('Mail is sliced the same way: MailStrip is handed the first OVERVIEW_ROWS deliveries', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: SEVEN_MAIL }));
+    const { container } = render(<MailSection fold />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Mail 7' })).toBeInTheDocument();
+    const count = (): string | null | undefined => container.querySelector('.mail-strip-count')?.textContent;
+    expect(count()).toBe(String(OVERVIEW_ROWS));
+    const more = screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` });
+    expect(more.getAttribute('aria-controls')).toBe(container.querySelector('.mail-strip')!.parentElement!.id);
+    fireEvent.click(more);
+    expect(count()).toBe('7');
+  });
+
+  it('Helpers counts every row and slices its running rows only', () => {
+    const running = Array.from({ length: 7 }, (_, i) => helper(`run-${i}`, 'running'));
+    act(() => getSessionStore(ID).getState().apply({
+      type: 'workflows', workflows: [], agents: [...running, helper('finished-0', 'done')],
+    } as never));
+    const { container } = render(<HelpersSection fold />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Helpers 8' })).toBeInTheDocument();
+    const mainRows = (): number => container.querySelectorAll('.helpers-main > li').length;
+    expect(mainRows()).toBe(OVERVIEW_ROWS);
+    // The finished fold is the panel's own, and stays.
+    expect(container.querySelector('.helpers-fold')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` }));
+    expect(mainRows()).toBe(7);
+  });
+
+  it("the rail's section at the same rows shows no count and no fold (the rail as on main)", () => {
+    const running = Array.from({ length: 7 }, (_, i) => helper(`run-${i}`, 'running'));
+    act(() => {
+      const s = getSessionStore(ID).getState();
+      s.apply({ type: 'tasks', tasks: SEVEN });
+      s.apply({ type: 'mail', mail: SEVEN_MAIL });
+      s.apply({ type: 'workflows', workflows: [], agents: running } as never);
+    });
+    const { container } = render(<><TasksSection /><MailSection /><HelpersSection /></>);
+    for (const name of ['Tasks', 'Mail', 'Helpers']) {
+      expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
+    }
+    expect(container.querySelector('.insp-count')).toBeNull();
+    expect(container.querySelector('.insp-more')).toBeNull();
+    expect(subjects(container)).toHaveLength(7);
+    expect(container.querySelector('.mail-strip-count')?.textContent).toBe('7');
+    expect(container.querySelectorAll('.helpers-main > li')).toHaveLength(7);
   });
 });

@@ -31,7 +31,7 @@ import { COORDINATOR_BADGE, WAITING_ON_WORKERS, type SessionFactSet } from '../f
 // W2 Task S7a (D-5471): every word, chip and state below is the view's (`sessionHeaderView`), the one derivation both
 // skins' session chrome render from. This part holds the hooks (the clock, the pointer query, the flows' doors) and
 // the markup, nothing else.
-import { headerTickMs, sessionHeaderView, type GoalsSlot, type HeaderChip, type SessionHeaderView } from './sessionHeaderView';
+import { headerChip, headerTickMs, sessionHeaderView, type GoalsSlot, type SessionHeaderView } from './sessionHeaderView';
 
 export interface SessionHeaderProps {
   session: FleetSession | null;
@@ -106,10 +106,6 @@ export function useSessionHeaderView({
   return sessionHeaderView({
     session, status, statusUpdatedAt, queuedField, fallback, roster, repo, coordination, facts, now, finePointer, desk, programme,
   });
-}
-
-function chipOf<K extends HeaderChip['kind']>(view: SessionHeaderView, kind: K): Extract<HeaderChip, { kind: K }> | undefined {
-  return view.chips.find((c): c is Extract<HeaderChip, { kind: K }> => c.kind === kind);
 }
 
 /** Back to the fleet: a phone's way out (the desk hides every `.back-btn` in the detail pane). */
@@ -191,7 +187,7 @@ export function HeaderTitle({ view }: { view: SessionHeaderView }): ReactNode {
 export function HeaderCoordination({ view, goals = null }: {
   view: SessionHeaderView; goals?: SessionHeaderView['goals'];
 }): ReactNode {
-  const coord = chipOf(view, 'coordination');
+  const coord = headerChip(view,'coordination');
   return coord === undefined ? null : <SessionCoordination facts={coord.facts} coordination={coord.coordination} goals={goals} />;
 }
 
@@ -218,41 +214,62 @@ export function HeaderGoalsKey({ view }: { view: SessionHeaderView }): ReactNode
   );
 }
 
+/** The status: the lamp and its word (`with coordinator · <parent>` in its place while the parent holds the question). Nothing
+ *  before the first frame gives a bucket. Its own part (overview card, wave A) because the header keeps it where the
+ *  session's other facts leave for the overview card. */
+export function HeaderStatus({ view }: { view: SessionHeaderView }): ReactNode {
+  const statusChip = headerChip(view,'status');
+  if (statusChip === undefined) return null;
+  return (
+    <>
+      <StatusDot status={statusChip.bucket} asleep={statusChip.asleep} {...(statusChip.waiting ? { waitingLabel: WAITING_ON_WORKERS } : {})} />
+      <span
+        className={cn('status-line', `status-line--${statusChip.variant}`, statusChip.coordinator !== null && 'status-line--coordinator')}
+        title={statusChip.title}
+      >
+        {statusChip.coordinator !== null ? (
+          // D-5390: the phrase yields width before the parent's name does.
+          <>
+            <span className="status-line-lead">with coordinator</span>
+            {' '}<span className="status-line-name">{`· ${statusChip.coordinator.short}`}</span>
+          </>
+        ) : statusChip.word}
+      </span>
+    </>
+  );
+}
+
 /** The meta chips, status first, in the view's order. `afterStatus` is a skin's slot beside the status (Refined's rail
  *  places the coordination line there); `beforeDetails` one after the last chip, before the details (the shared header's
  *  Goals door in its `chip-row` slot, `HeaderGoalsKey`); `afterDetails` the last (Refined's Goals door at a desk). */
 export function HeaderChips({ view, afterStatus = null, beforeDetails = null, afterDetails = null }: {
   view: SessionHeaderView; afterStatus?: ReactNode; beforeDetails?: ReactNode; afterDetails?: ReactNode;
 }): ReactNode {
-  const statusChip = chipOf(view, 'status');
-  const lane = chipOf(view, 'lane');
-  const restart = chipOf(view, 'restart');
-  const repoChip = chipOf(view, 'repo');
-  const archived = chipOf(view, 'archived');
-  const model = chipOf(view, 'model');
-  const effort = chipOf(view, 'effort');
-  const branch = chipOf(view, 'branch');
-  const details = chipOf(view, 'details');
   return (
     <>
-      {statusChip !== undefined && (
-        <>
-          <StatusDot status={statusChip.bucket} asleep={statusChip.asleep} {...(statusChip.waiting ? { waitingLabel: WAITING_ON_WORKERS } : {})} />
-          <span
-            className={cn('status-line', `status-line--${statusChip.variant}`, statusChip.coordinator !== null && 'status-line--coordinator')}
-            title={statusChip.title}
-          >
-            {statusChip.coordinator !== null ? (
-              // D-5390: the phrase yields width before the parent's name does.
-              <>
-                <span className="status-line-lead">with coordinator</span>
-                {' '}<span className="status-line-name">{`· ${statusChip.coordinator.short}`}</span>
-              </>
-            ) : statusChip.word}
-          </span>
-        </>
-      )}
+      <HeaderStatus view={view} />
       {afterStatus}
+      <SessionFactChips view={view} beforeDetails={beforeDetails} afterDetails={afterDetails} />
+    </>
+  );
+}
+
+/** The session's facts after the status, in the view's order: the lane, a restart, the repository, the archived chip, the
+ *  model and effort doors, the branch and every other fact (`SessionDetails`). `details: false` leaves the details out, for
+ *  a place that draws them itself (the overview card's Session section, `SessionDetails placement="card"`). */
+export function SessionFactChips({ view, beforeDetails = null, afterDetails = null, details: withDetails = true }: {
+  view: SessionHeaderView; beforeDetails?: ReactNode; afterDetails?: ReactNode; details?: boolean;
+}): ReactNode {
+  const lane = headerChip(view,'lane');
+  const restart = headerChip(view,'restart');
+  const repoChip = headerChip(view,'repo');
+  const archived = headerChip(view,'archived');
+  const model = headerChip(view,'model');
+  const effort = headerChip(view,'effort');
+  const branch = headerChip(view,'branch');
+  const details = withDetails ? headerChip(view,'details') : undefined;
+  return (
+    <>
       {lane !== undefined && (
         <Chip dot className={chipTone('active')} title={lane.title}>
           {lane.text}
@@ -310,7 +327,7 @@ export function HeaderChips({ view, afterStatus = null, beforeDetails = null, af
 export function HeaderDoors({ view, openMenu }: { view: SessionHeaderView; openMenu: () => void }): ReactNode {
   // The PR cap runs `session-pr` (D-5469's door rule), which opens `SessionFlows`' PR sheet.
   const prDoor = commandDoor('session-pr');
-  const pr = chipOf(view, 'pr');
+  const pr = headerChip(view,'pr');
   // The doors carry a visible word from 900 (`.keycap-word`, chat.css), and a `title` at every width; below 900 they
   // stay glyphs at 44px and the More sheet lists each door with its word (`sessionMenu`).
   return (

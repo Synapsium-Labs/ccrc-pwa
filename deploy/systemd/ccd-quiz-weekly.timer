@@ -24,8 +24,8 @@ OnCalendar=*-*-* 00/6:17:00 UTC
 # started again (v259 keeps the last trigger across a stop; a never-fired one counts from its previous arming).
 # `DeferReactivation=` (systemd 257 and later): the next slot is counted from the END of the last run, so a run that
 # takes hours and spans a slot never has a second run started the moment it ends. An older systemd ignores the key with
-# a warning and starts one run at once behind a run that spanned a slot; the runner's week bound (one --budget a week)
-# and its lock hold either way.
+# a warning and starts one run at once behind a run that spanned a slot; the runner's week bound (one --budget a week for
+# the arms and the judge, one pilot allowance for step 0b) and its lock hold either way.
 DeferReactivation=yes
 AccuracySec=1min
 [Install]
