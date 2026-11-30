@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Chip, EmptyState, ListRow, PageScaffold, QuickConfirm, SECTION_PURPOSE, Section, Select, TextInput } from '@ccrc/ui';
 import {
-  FLOW_LIMITS, FLOW_ROLES, FLOW_VARS, GATE_KINDS, GATE_PR_STATES, canonicalFlowJson, flowExportJson, readFlowFile, validateFlow,
+  FLOW_LIMITS, FLOW_VARS, GATE_KINDS, GATE_PR_STATES, canonicalFlowJson, flowExportJson, readFlowFile, validateFlow,
   type BlockKind, type FlowAnswer, type FlowBlock, type FlowDoc, type FlowProblem, type FlowRole, type FlowsListAnswer,
   type GateKind, type GatePrState,
 } from '../../../shared/flows';
@@ -15,8 +15,8 @@ import { navigate } from '../lib/router';
 import { FlowDiagram } from './FlowDiagram';
 import './flows.css';
 import {
-  EDITABLE_KINDS, KIND_WORD, addOutcome, addStepAfter, flowFileName, outlineOrder, protocolNote, removeOutcome, removeStep, setBlock,
-  setTarget, targetOf,
+  EDITABLE_KINDS, KIND_WORD, addOutcome, addStepAfter, flowFileName, outlineOrder, protocolNote, removeOutcome, removeStep,
+  roleOptionsFor, setBlock, setTarget, targetOf,
 } from './flowEdits';
 
 const flowPath = (id: number): string => `/flows/${id}`;
@@ -33,7 +33,9 @@ const LINE = 'flex flex-wrap items-center justify-between gap-3';
 const failWord = (e: unknown): string => {
   const detail = e instanceof ApiError ? (e.body as { detail?: unknown } | null)?.detail : undefined;
   const word = e instanceof Error ? e.message : String(e);
-  return typeof detail === 'string' && detail !== '' ? `${word}: ${detail}` : word;
+  if (typeof detail !== 'string' || detail === '') return word;
+  // The pinned delete's own word (D-9211): said in words, since the detail already counts the programmes.
+  return word === 'flow-pinned' ? `it is ${detail}, and a pinned flow is kept` : `${word}: ${detail}`;
 };
 /** Wave 2: how many programmes pin a flow. */
 const pinnedWord = (n: number): string => `pinned by ${n} programme${n === 1 ? '' : 's'}`;
@@ -324,7 +326,7 @@ function Inspector(p: { readonly doc: FlowDoc; readonly block: FlowBlock; readon
           <label className={FIELD}>Title<TextInput value={b.title} onChange={(ev) => patch({ title: ev.target.value })} /></label>
           <SelectField label="Kind" value={b.kind} options={EDITABLE_KINDS.map((k) => [k, KIND_WORD[k]])} onChange={(v) => patch({ kind: v as BlockKind })} />
           <SelectField label="Role" value={b.role} disabled={b.kind === 'gate' && b.gate?.kind === 'approval'}
-                       options={FLOW_ROLES.map((r) => [r, r])} onChange={(v) => patch({ role: v as FlowRole })} />
+                       options={roleOptionsFor(b).map((r) => [r, r])} onChange={(v) => patch({ role: v as FlowRole })} />
           {b.kind === 'skill' && (
             <label className={FIELD}>Skill to invoke
               <TextInput value={b.skill ?? ''} placeholder="plugin:skill" className="font-mono" onChange={(ev) => patch({ skill: ev.target.value })} />

@@ -99,7 +99,7 @@ export function registerFlowsRoutes(app: FastifyInstance, opts: FlowsRouteOpts):
     const id = flowIdOf((req.params as { id?: unknown }).id);
     if (id === null) return refuseRoute(reply, 'bad-request', { detail: 'id' });
     const done = opts.coord.deleteFlow(id);
-    if ('refused' in done) return refuseRoute(reply, 'conflict', { detail: `pinned by ${done.by} programme${done.by === 1 ? '' : 's'}` });
+    if ('refused' in done) return refuseRoute(reply, 'flow-pinned', { detail: `pinned by ${done.by} programme${done.by === 1 ? '' : 's'}` });
     if (!done.changed) return refuseRoute(reply, 'not-found');
     return { ok: true };
   });

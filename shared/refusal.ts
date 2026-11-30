@@ -409,6 +409,12 @@ export type ArtifactMintRefusal = keyof typeof ARTIFACT_MINT_REFUSALS;
 export const FRAMES_READ_REFUSALS = { 'bad-build': 400, 'bad-frame': 400, 'no-text': 404, 'unreadable': 503 } as const;
 export type FramesReadRefusal = keyof typeof FRAMES_READ_REFUSALS;
 
+/** The Flows doors' own word (Flows wave 2, D-9211): `DELETE /api/flows/:id` on a flow a programme pins, refused with
+ *  "pinned by N programmes" and nothing deleted. CHOSEN, not measured: 409, a state that exists and is not this caller's to
+ *  change. Its own word, not `conflict`, which the same doors answer for a document that breaks the flow rules. */
+export const FLOW_DOOR_REFUSALS = { 'flow-pinned': 409 } as const;
+export type FlowDoorRefusal = keyof typeof FLOW_DOOR_REFUSALS;
+
 /** The approval routes' own words (plan Task 16, D-5298): typed from the start, as D-5381 set out to make them. */
 export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | CollectLaneRouteRefusal | SwapRefusal | GenericRefusal
   | ApprovalRefusal | DigestRefusal | StepUpRefusal | AccountGateRefusal | WsCreateRefusal | WsTitleRefusal | ProjectAddRefusal
@@ -457,6 +463,8 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | TestboxAdminRouteRefusal
   // The box frames read (Desktop polish wave 187): its four words, each with its status in `FRAMES_READ_REFUSALS`.
   | FramesReadRefusal
+  // The Flows doors (Flows wave 2, D-9211): their one word of their own, with its status in `FLOW_DOOR_REFUSALS`.
+  | FlowDoorRefusal
   // The Linear proxy's routes (#1444, spec §6.8): their fourteen words of their own.
   | LinearProxyRefusal
   // The write routes (accounts plan Task A17, D-7739): their words of their own.
@@ -775,6 +783,7 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // Programme work map WM1 (D-8727): evidence that does not verify is a refusal of a state that exists.
   'evidence-unverified': 409,
   ...FRAMES_READ_REFUSALS,
+  ...FLOW_DOOR_REFUSALS,
 };
 
 /** The runtime list, derived from the table (`PR_REASONS`'s idiom). */

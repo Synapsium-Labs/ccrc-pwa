@@ -1,6 +1,6 @@
 // The Flows screen (flows design 2026-11-19 §9): the list, a copy from a template, and the editor's save and publish.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { flowExportJson, skeletonFlowDoc, type FlowAnswer, type FlowDoc, type FlowsListAnswer } from '../../shared/flows';
 import { FlowsScreen } from '../src/flows/FlowsScreen';
 
@@ -54,6 +54,10 @@ describe('the Flows editor', () => {
     expect(screen.queryByRole('textbox', { name: /Prompt/ })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add a step after' }));
+    // The Role select offers the operator only on an approval gate (wave 7 review, carried to wave 2).
+    const roleOptions = (): (string | null)[] =>
+      within(screen.getByRole('combobox', { name: 'Role' })).getAllByRole('option').map((o) => o.textContent);
+    expect(roleOptions()).toEqual(['coordinator', 'worker', 'reviewer']);
     fireEvent.change(screen.getByRole('textbox', { name: /Prompt/ }), { target: { value: 'Build it, a failing test first.' } });
     expect(screen.getByText('unsaved changes')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
@@ -204,12 +208,12 @@ describe('the flow new programmes pin (flows wave 2)', () => {
 
   it('shows the server\'s reason when a pinned flow is not deleted', async () => {
     stubServer((c) => (c.method === 'DELETE'
-      ? { status: 409, body: { ok: false, error: 'conflict', detail: 'pinned by 1 programme' } }
+      ? { status: 409, body: { ok: false, error: 'flow-pinned', detail: 'pinned by 1 programme' } }
       : { body: published() }));
     render(<FlowsScreen openId={4} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Delete this flow' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText(/Not deleted: .*pinned by 1 programme/)).toBeInTheDocument();
+    expect(await screen.findByText('Not deleted: it is pinned by 1 programme, and a pinned flow is kept')).toBeInTheDocument();
   });
 
   it('marks the default and the pinned flows in the list', async () => {

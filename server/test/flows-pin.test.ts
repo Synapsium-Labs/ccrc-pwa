@@ -1,18 +1,21 @@
 // Flows wave 2 (plan 2026-11-19-flows-w2 Task 2): the operator's default flow, and the flow a programme pins once, at its
-// row's first write. Fixture homes only.
+// row's first write. On main that write is the programme lifecycle's one row creator (`mintInTx`), so every way a programme
+// starts pins the same way, and a programme rebuilt from its ledger pins nothing. Fixture homes only.
 import { afterEach, describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import { NO_PLAN_CHANGES, applyPlanChanges } from '../src/coord/planStore.js';
+import { mintInTx } from '../src/coord/programmeLifecycleStore.js';
 import { skeletonFlowDoc } from '../../shared/flows.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
 afterEach(removeTmpFixtures);
 
 const store = (): CoordStore => new CoordStore(openCoordDb(path.join(mkTmp('ccrc-flows-pin-'), 'coord.db')));
-const open = (coord: CoordStore, program: string): void => {
-  const r = coord.openRun({ program, title: 'wave 1', project: 'project-a', wave: 1, waveOf: 2, claimedBy: 'lane-a-project-a' });
+/** Opens a run of `program`; one coordinator owns at most one live programme (R11 rule 4), so each has its own. */
+const open = (coord: CoordStore, program: string, wave = 1): void => {
+  const r = coord.openRun({ program, title: `wave ${wave}`, project: 'project-a', wave, waveOf: 2, claimedBy: `lane-a-${program}` });
   expect(r).toHaveProperty('id');
 };
 /** A flow with `n` published versions. */
@@ -41,7 +44,7 @@ describe('the flow a programme pins', () => {
     expect(coord.publishFlow(id, doc, 9)).toEqual({ ok: true, version: 3 });
     const other = published(coord, 1);
     coord.setDefaultFlow(other);
-    coord.openRun({ program: 'programme-a', title: 'wave 2', project: 'project-a', wave: 2, waveOf: 2, claimedBy: 'lane-a-project-a' });
+    open(coord, 'programme-a', 2);
     expect(coord.readProgrammeFlowPin('programme-a')).toEqual({ flowId: id, version: 2 });
     open(coord, 'programme-b');
     expect(coord.readProgrammeFlowPin('programme-b')).toEqual({ flowId: other, version: 1 });
@@ -54,6 +57,42 @@ describe('the flow a programme pins', () => {
     coord.setDefaultFlow(id);
     applyPlanChanges(coord.db, 'programme-c', NO_PLAN_CHANGES(), 'lane-a-project-a', 5, { home: 'project-a', title: 'Programme C' });
     expect(coord.readProgrammeFlowPin('programme-c')).toEqual({ flowId: id, version: 1 });
+  });
+
+  it('the one row creator pins unless told `none`, for a paused system row too (the backlog\'s shape)', () => {
+    const coord = store();
+    const id = published(coord, 1);
+    coord.setDefaultFlow(id);
+    const mint = (slug: string, flowPin?: 'none'): void => {
+      mintInTx(coord.db, { slug, title: slug, state: 'paused', actor: { kind: 'system', id: 'test' }, why: 'backlog',
+        ...(flowPin === undefined ? {} : { flowPin }) }, 6);
+    };
+    mint('programme-d');
+    mint('programme-g', 'none');
+    expect(coord.readProgrammeFlowPin('programme-d')).toEqual({ flowId: id, version: 1 });
+    expect(coord.readProgrammeFlowPin('programme-g')).toBeNull();
+  });
+
+  it('the operator\'s start door pins the same way', () => {
+    const coord = store();
+    const id = published(coord, 1);
+    coord.setDefaultFlow(id);
+    expect(coord.startProgramme({ slug: 'programme-e', title: 'Programme E', actor: { kind: 'operator', id: 'device-a' },
+      why: 'started', coordinator: null }, 7)).toEqual({ ok: true });
+    expect(coord.readProgrammeFlowPin('programme-e')).toEqual({ flowId: id, version: 1 });
+  });
+
+  it('a programme rebuilt from its ledger pins nothing (reconstruct is not a start)', () => {
+    const coord = store();
+    const id = published(coord, 1);
+    coord.setDefaultFlow(id);
+    coord.reconstruct({
+      ledger: { slug: 'programme-f', title: 'Recovered', waves: [{ wave: 1, of: 1, handoffCommit: null }] },
+      registry: { sessionId: 'lane-a-recovered', project: 'project-a', workspace: 'recovered', branch: 'ws/recovered', held: null },
+      prHistory: [],
+    });
+    expect(coord.db.prepare('SELECT slug FROM programs WHERE slug = ?').get('programme-f')).toEqual({ slug: 'programme-f' });
+    expect(coord.readProgrammeFlowPin('programme-f')).toBeNull();
   });
 });
 
@@ -76,6 +115,7 @@ describe('the default flow', () => {
     coord.setDefaultFlow(pinned);
     open(coord, 'programme-a');
     expect(coord.deleteFlow(pinned)).toEqual({ refused: 'pinned', by: 1 });
+    expect(coord.readFlow(pinned)).toMatchObject({ ok: true, value: { id: pinned, latestVersion: 1 } });
     const spare = published(coord, 1);
     coord.setDefaultFlow(spare);
     expect(coord.deleteFlow(spare)).toEqual({ changed: true });

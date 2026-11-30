@@ -1,7 +1,7 @@
 // The Flows editor's edits and reads (flows design 2026-11-19 §9). Ring L1: pure, no store, no DOM. Every edit takes a
 // document and answers a new one; the screen keeps the draft and saves it. None decides what is publishable: that is
 // `shared/flows.ts#validateFlow`, which the screen runs on every edit.
-import { BLOCK_KINDS, PROTOCOL, type BlockKind, type FlowBlock, type FlowDoc, type FlowEdge, type FlowRole } from '../../../shared/flows';
+import { BLOCK_KINDS, FLOW_ROLES, PROTOCOL, type BlockKind, type FlowBlock, type FlowDoc, type FlowEdge, type FlowRole } from '../../../shared/flows';
 
 /** The words a block's kind is shown with. */
 export const KIND_WORD: Readonly<Record<BlockKind, string>> = {
@@ -64,6 +64,13 @@ export function setBlock(doc: FlowDoc, id: string, patch: Partial<Pick<FlowBlock
       return next;
     }),
   };
+}
+
+/** The roles the inspector offers a block (wave 7 review, carried to Flows wave 2): the operator answers only an approval
+ *  gate, so that gate offers the operator alone and every other block offers every role but the operator. Offering one
+ *  `setBlock` would snap back would change the block without a word. */
+export function roleOptionsFor(block: FlowBlock): readonly FlowRole[] {
+  return block.kind === 'gate' && block.gate?.kind === 'approval' ? ['operator'] : FLOW_ROLES.filter((r) => r !== 'operator');
 }
 
 /** Points `block`'s `outcome` at `to`. */
