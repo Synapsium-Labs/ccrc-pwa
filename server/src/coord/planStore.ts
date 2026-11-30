@@ -13,12 +13,14 @@
 // (`DatabaseSync` transactions do not nest); every other write opens its own. The decisions are `planPolicy.ts`'s.
 import type { DatabaseSync } from 'node:sqlite';
 import type { RunState } from '../../../shared/api.js';
+import { TERMINAL_RUN_STATES } from '../../../shared/api.js';
+import type { FleetRow, FleetTicketStep } from './fleetTicketPolicy.js';
 import {
   LINEAR_SYNC_PROGRAMME, UPKEEP_DUE_PREFIX, UPKEEP_EPIC_KEY, UPKEEP_EPIC_TITLE,
   type BindingKind, type BindingState, type InboundState, type CheckpointEvidence, type CheckpointKind, type CheckpointState, type EpicState,
   type PhaseRefKind, type PlanEndOutcome, type TicketDoneEvidence, type TicketKind, type TicketSource, type TicketState,
   MIGRATION_PLAN_BY, type IssueSnapshot, type MapBody, type MigrationState, type MigrationWaitingWhy,
-  AUTO_TICKET_CHOICES, AUTO_TICKET_OVERRIDES, type AutoTicketChoice, type AutoTicketOverride,
+  AUTO_TICKET_CHOICES, AUTO_TICKET_OVERRIDES, type AutoTicketChoice, type AutoTicketOverride, fleetTicketKey,
 } from '../../../shared/plan.js';
 import { AUTO_TICKET_PREFIX, autoTicketKey, ccrcIssueIds, epicAdmitsRun, epicIsDone, fitInboundText } from './planPolicy.js';
 import { inboundRetirable, retireWhyOf, type RetireWhy } from '../linear/inboundRetire.js';
@@ -1437,9 +1439,110 @@ export function setAsideAdopted(db: DatabaseSync, a: { moveId: number; ticketId:
   });
 }
 
+// ── A pull request's automatic ticket (D-9206, D-9208) ─────────────────────────────────────────────────────────────────
+
+/** `fileFleetTicket`'s answer: the row and the ticket it made, or why nothing was written. */
+export type FleetFileResult = { ok: true; rowId: number; ticketId: number } | { ok: false; refused: 'exists' | 'epic-not-live' | 'plan-closed' };
+
+/** File a pull request's ticket in ONE transaction: the unique key, the programme's end and the epic's state are re-checked
+ *  inside it (the decider read them earlier), the row (`lastPhase` `open`) and the `started` fleet ticket are inserted, a
+ *  `planned` epic becomes `active`, an upkeep home gets the Upkeep epic, and the epic's due key is marked. A refusal writes nothing. */
+export function fileFleetTicket(db: DatabaseSync, s: Extract<FleetTicketStep, { kind: 'file' }>, now: number): FleetFileResult {
+  return tx(db, (): FleetFileResult => {
+    if (db.prepare('SELECT 1 FROM fleet_pr_tickets WHERE project = ? AND pr = ?').get(s.project, s.pr) !== undefined) return { ok: false, refused: 'exists' };
+    let program: string | null = null;
+    let epicId: number;
+    if (s.home.kind === 'epic') {
+      if (programmeEnded(db, s.home.program)) return { ok: false, refused: 'plan-closed' };
+      const e = epicById(db, s.home.epicId);
+      if (e === null || e.program !== s.home.program || (e.state !== 'planned' && e.state !== 'active')) return { ok: false, refused: 'epic-not-live' };
+      program = s.home.program;
+      epicId = e.id;
+      if (e.state === 'planned') db.prepare("UPDATE plan_epics SET state = 'active', openedAt = ? WHERE id = ?").run(now, e.id);
+    } else {
+      epicId = ensureUpkeepEpicInTx(db, s.project, now);
+    }
+    const rowId = Number(db.prepare(
+      "INSERT INTO fleet_pr_tickets (project, pr, ticketId, author, sessionId, lastPhase, observedAt) VALUES (?, ?, NULL, ?, ?, 'open', ?)",
+    ).run(s.project, s.pr, s.author, s.sessionId, now).lastInsertRowid);
+    const ticketId = Number(db.prepare(
+      "INSERT INTO plan_tickets (program, project, epicId, checkpointId, key, kind, title, body, source, state, runId) VALUES (?, ?, ?, NULL, ?, 'work', ?, ?, 'fleet', 'started', NULL)",
+    ).run(program, s.project, epicId, fleetTicketKey(rowId), s.title, s.body).lastInsertRowid);
+    db.prepare('UPDATE fleet_pr_tickets SET ticketId = ? WHERE id = ?').run(ticketId, rowId);
+    const e = epicById(db, epicId);
+    if (e !== null) markSyncDueInTx(db, dueKeyOf(e), now);
+    return { ok: true, rowId, ticketId };
+  });
+}
+
+/** Record what the lane saw of a row's pull request: its phase and when, and the time of a re-read when one is given
+ *  (`null` leaves the stored one). `changed` is false only when no such row exists. */
+export function observeFleetPr(db: DatabaseSync, rowId: number, phase: 'open' | 'merged' | 'closed', rereadAt: number | null, now: number): { changed: boolean } {
+  const res = db.prepare('UPDATE fleet_pr_tickets SET lastPhase = ?, observedAt = ?, rereadAt = COALESCE(?, rereadAt) WHERE id = ?').run(phase, now, rereadAt, rowId);
+  return { changed: Number(res.changes) > 0 };
+}
+
+/** THE writer of a fleet ticket's end: a `started` ticket becomes `done` (`doneAt`, `{pr}` evidence) or `dropped` (`closed
+ *  unmerged`), its row is stamped settled, its epic settles and its due key is marked, in one transaction. Any other state
+ *  of the ticket changes nothing. */
+export function settleFleetTicket(db: DatabaseSync, rowId: number, to: 'done' | 'dropped', now: number): { changed: boolean } {
+  return tx(db, () => {
+    const row = db.prepare('SELECT project, pr, ticketId FROM fleet_pr_tickets WHERE id = ?').get(rowId) as { project: string; pr: number; ticketId: number | null } | undefined;
+    if (row === undefined || row.ticketId === null) return { changed: false };
+    const t = ticketById(db, row.ticketId);
+    if (t === null || t.state !== 'started') return { changed: false };
+    if (to === 'done') {
+      db.prepare("UPDATE plan_tickets SET state = 'done', doneAt = ?, doneEvidence = ? WHERE id = ?").run(now, JSON.stringify({ pr: row.pr }), t.id);
+    } else {
+      db.prepare("UPDATE plan_tickets SET state = 'dropped', droppedWhy = 'closed unmerged' WHERE id = ?").run(t.id);
+    }
+    db.prepare('UPDATE fleet_pr_tickets SET settledAt = ? WHERE id = ?').run(now, rowId);
+    const e = epicById(db, t.epicId);
+    if (e !== null) markSyncDueInTx(db, dueKeyOf(e), now);
+    settleEpicInTx(db, t.epicId, now);
+    return { changed: true };
+  });
+}
+
+/** The unsettled rows, each with its ticket's state. */
+export function fleetPrRows(db: DatabaseSync): FleetRow[] {
+  return db.prepare(
+    `SELECT f.id AS id, f.project AS project, f.pr AS pr, t.state AS ticketState, f.lastPhase AS lastPhase, f.rereadAt AS rereadAt, f.settledAt AS settledAt
+       FROM fleet_pr_tickets f JOIN plan_tickets t ON t.id = f.ticketId WHERE f.settledAt IS NULL ORDER BY f.id`,
+  ).all() as unknown as FleetRow[];
+}
+
+/** The pull request each of these tickets stands for (a ticket that is no fleet ticket is absent). */
+export function fleetPrOfTicket(db: DatabaseSync, ticketIds: number[]): Record<number, { project: string; pr: number }> {
+  const out: Record<number, { project: string; pr: number }> = {};
+  if (ticketIds.length === 0) return out;
+  const rows = db.prepare(`SELECT ticketId, project, pr FROM fleet_pr_tickets WHERE ticketId IN (${ticketIds.map(() => '?').join(',')})`)
+    .all(...ticketIds) as unknown as { ticketId: number; project: string; pr: number }[];
+  for (const r of rows) out[r.ticketId] = { project: r.project, pr: r.pr };
+  return out;
+}
+
+/** The epic of the ticket held by the programme's newest (highest id) work run that holds one; null when none does. */
+export function newestRunEpicOf(db: DatabaseSync, program: string): number | null {
+  const r = db.prepare(
+    `SELECT t.epicId AS epicId FROM runs r JOIN plan_tickets t ON t.id = r.ticketId
+      WHERE r.program = ? AND r.kind = 'work' AND r.ticketId IS NOT NULL ORDER BY r.id DESC LIMIT 1`,
+  ).get(program) as { epicId: number } | undefined;
+  return r === undefined ? null : r.epicId;
+}
+
+/** Every session id that a run not yet terminal is bound to. */
+export function sessionsWithOpenRun(db: DatabaseSync): Set<string> {
+  const rows = db.prepare(
+    `SELECT DISTINCT sessionId FROM runs WHERE sessionId IS NOT NULL AND state NOT IN (${TERMINAL_RUN_STATES.map(() => '?').join(',')})`,
+  ).all(...TERMINAL_RUN_STATES) as unknown as { sessionId: string }[];
+  return new Set(rows.map((r) => r.sessionId));
+}
+
 // ── The port ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const PORT_FUNCTIONS = {
+  fileFleetTicket, observeFleetPr, settleFleetTicket, fleetPrRows, fleetPrOfTicket, newestRunEpicOf, sessionsWithOpenRun,
   planOf, phasesOf, writePhaseRef, planEndOf, programmeEnded, mayStartProgramme, planOwnerOf, planOwnerless, applyPlanChanges, closePlan, settleEpicInTx, markCheckpointMet, insertTicket, updateTicket,
   doneFactsOf, ticketOfRun, markTicketDone,
   ticketById, ticketByKey, epicOfRun, attachTicketInTx, onRunAdvancedInTx, bindingOf, ensurePending, markBound, markFailed, requeueFailed,
