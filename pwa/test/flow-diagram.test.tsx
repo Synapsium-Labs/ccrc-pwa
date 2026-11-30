@@ -19,8 +19,15 @@ describe('the flow diagram', () => {
     const { container } = render(<FlowDiagram doc={doc} selected={null} />);
     const groups = [...container.querySelectorAll('g')].filter((g) => ['go', 'back'].includes(g.querySelector('text')?.textContent ?? ''));
     expect(groups).toHaveLength(2);
-    const [go, back] = groups.map((g) => ({ d: g.querySelector('path')!.getAttribute('d'), y: Number(g.querySelector('text')!.getAttribute('y')) }));
-    expect(go!.d).not.toBe(back!.d?.split(/[ ,MC]+/).filter(Boolean).reverse().join(' '));
+    const [go, back] = groups.map((g) => ({ d: g.querySelector('path')!.getAttribute('d')!, y: Number(g.querySelector('text')!.getAttribute('y')) }));
+    // One line drawn twice is the same points run backwards (review 4445 F7: the old check compared a path to bare numbers
+    // and could not fail). Each arrow's points, as [x, y] pairs; the pair drawn over itself would match reversed.
+    const points = (d: string): number[][] => {
+      const n = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+      return Array.from({ length: n.length / 2 }, (_v, i) => [n[2 * i]!, n[2 * i + 1]!]);
+    };
+    expect(points(go!.d).length).toBeGreaterThanOrEqual(2);
+    expect(points(go!.d)).not.toEqual(points(back!.d).reverse());
     expect(Math.abs(go!.y - back!.y)).toBeGreaterThanOrEqual(20);
   });
 

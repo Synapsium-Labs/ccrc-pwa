@@ -57,8 +57,9 @@ export const FLOW_VARS = Object.keys(FLOW_VAR_MAP) as readonly FlowVar[];
 
 export const FLOW_SCHEMA = 1;
 /** `fileBytes`: a shared flow file's cap, checked on its UTF-8 bytes before it is parsed (§14.1); 60 prompts at their cap fit,
- *  and it stays under the server's 1 MiB request body. */
-export const FLOW_LIMITS = { blocks: 60, prompt: 4000, title: 80, outcome: 40, fileBytes: 786432 } as const;
+ *  and it stays under the server's 1 MiB request body. `canvas`: a block's `at.x` and `at.y` each lie in 0 to this (rule 7,
+ *  D-9210), so an imported file cannot size the diagram past any screen or draw a block off its edge. */
+export const FLOW_LIMITS = { blocks: 60, prompt: 4000, title: 80, outcome: 40, fileBytes: 786432, canvas: 10000 } as const;
 const ID_RE = /^[a-z0-9-]{1,40}$/;
 const OUTCOME_RE = /^[a-z0-9-]{1,40}$/;
 const VAR_RE = /\{\{\s*([^}]*?)\s*\}\}/g;
@@ -214,6 +215,8 @@ export function validateFlow(doc: FlowDoc): FlowProblem[] {
   for (const b of doc.blocks) {
     if (b.title.trim() === '' || b.title.length > FLOW_LIMITS.title) add(7, `a block's title needs 1 to ${FLOW_LIMITS.title} characters`, { block: b.id });
     if ((b.prompt ?? '').length > FLOW_LIMITS.prompt) add(7, `a prompt holds at most ${FLOW_LIMITS.prompt} characters`, { block: b.id });
+    const onCanvas = (n: number): boolean => n >= 0 && n <= FLOW_LIMITS.canvas;
+    if (!onCanvas(b.at.x) || !onCanvas(b.at.y)) add(7, `"${b.title}" sits off the canvas (0 to ${FLOW_LIMITS.canvas} each way)`, { block: b.id });
   }
 
   // Rule 1: a start, and every block reachable from it.
@@ -229,6 +232,10 @@ export function validateFlow(doc: FlowDoc): FlowProblem[] {
 
   // Rules 4, 5 and 6: what each kind may carry.
   for (const b of doc.blocks) {
+    // `FlowRole`: the operator is no fleet session and answers only gates, and only the approval gate (§4).
+    if (b.role === 'operator' && !(b.kind === 'gate' && b.gate?.kind === 'approval')) {
+      add(5, `"${b.title}" is the operator's, but only an approval gate is`, { block: b.id });
+    }
     const names = new Set<string>();
     for (const o of b.outcomes) {
       if (!OUTCOME_RE.test(o)) add(2, `"${o}" is not an outcome name`, { block: b.id });
@@ -254,6 +261,9 @@ export function validateFlow(doc: FlowDoc): FlowProblem[] {
         if (b.gate.kind === 'pr-state' && !b.gate.prState) add(5, `the PR gate "${b.title}" names no PR state`, { block: b.id });
         if (b.gate.kind === 'approval' && b.role !== 'operator') add(5, `an approval gate is the operator's`, { block: b.id });
       }
+      // A prompt is an instruction's or a skill's (§4); the inspector shows none for a gate, so one there could be neither
+      // seen nor edited.
+      if (b.prompt !== undefined) add(5, `the gate "${b.title}" carries a prompt; only an instruction or a skill does`, { block: b.id });
     } else if (b.gate !== undefined) add(5, `only a gate block names a check`, { block: b.id });
     if (b.kind === 'skill' && !(b.skill ?? '').trim()) add(5, `the skill block "${b.title}" names no skill`, { block: b.id });
     for (const m of (b.prompt ?? '').matchAll(VAR_RE)) {

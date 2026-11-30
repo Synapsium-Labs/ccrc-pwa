@@ -65,15 +65,16 @@ describe('deskPlacesFor (ruled F5, plan question 14)', () => {
   });
 });
 
-describe('refinedDeskPlaces (the crowded bar leaves Flows off, operator ruling 2026-11-25)', () => {
+describe('refinedDeskPlaces (below 1200 px the bar leaves Flows off, with or without the Overlord, D-9209)', () => {
   const NO_FLOWS = DESK_TODAY.filter((id) => id !== 'flows');
   it("leaves Flows off a crowded bar while the Overlord's door leads", () => {
     expect(ids(refinedDeskPlaces(deskPlacesFor(true, STATES.bound, HOME_OVERLORD), false))).toEqual(['overlord', FLEET_PLACE, ...NO_FLOWS]);
     expect(ids(refinedDeskPlaces(deskPlacesFor(true, STATES.bound, HOME_RUNG_OFF), false))).toEqual(['overlord', ...NO_FLOWS]);
   });
-  it('keeps Flows on a roomy bar, and on a crowded one with no Overlord door', () => {
+  it('leaves Flows off a bar below 1200 with no Overlord door too, and keeps it on a roomy bar either way (D-9209)', () => {
     expect(ids(refinedDeskPlaces(deskPlacesFor(true, STATES.bound, HOME_OVERLORD), true))).toEqual(['overlord', FLEET_PLACE, ...DESK_TODAY]);
-    expect(ids(refinedDeskPlaces(deskPlacesFor(false, STATES.bound, HOME_NONE), false))).toEqual(DESK_TODAY);
+    expect(ids(refinedDeskPlaces(deskPlacesFor(false, STATES.bound, HOME_NONE), false))).toEqual(NO_FLOWS);
+    expect(ids(refinedDeskPlaces(deskPlacesFor(false, STATES.bound, HOME_NONE), true))).toEqual(DESK_TODAY);
   });
 });
 

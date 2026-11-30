@@ -157,14 +157,28 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
   const dirty = doc !== null && canonicalFlowJson(doc) !== state.saved;
   const edit = (next: FlowDoc): void => { setState({ ...state, doc: next }); setServerProblems(null); setNote(''); };
 
+  // A request's answer lands after more typing may have happened (review 4445 F4): it sets only what it measured, through a
+  // functional update, and never puts back the document as it was when the request left. `saved` is what the server now
+  // holds, so text typed since stays and stays marked unsaved.
   const save = async (): Promise<boolean> => {
     if (doc === null) return false;
+    const sent = canonicalFlowJson(doc);
     try {
       await api.saveFlowDraft(p.id, doc);
-      setState({ ...state, saved: canonicalFlowJson(doc) });
+      setState((s) => (typeof s === 'object' && 'answer' in s ? { ...s, saved: sent } : s));
       setNote('Draft saved.');
       return true;
     } catch (e) { setNote(`Not saved: ${failWord(e)}`); return false; }
+  };
+  /** After a publish: the new versions and the server's draft as `saved`, keeping the document being edited. */
+  const refresh = (): void => {
+    api.getFlow(p.id).then((answer) => {
+      setState((s) => {
+        if (!(typeof s === 'object' && 'answer' in s)) return s;
+        const savedDoc = answer.draft.ok ? answer.draft.doc : null;
+        return { answer, doc: s.doc ?? savedDoc, saved: savedDoc === null ? '' : canonicalFlowJson(savedDoc) };
+      });
+    }, (e: unknown) => setNote(`Published, but the flow could not be read again: ${failWord(e)}`));
   };
   const publish = async (): Promise<void> => {
     setBusy(true);
@@ -172,7 +186,7 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
     try {
       const r = await api.publishFlow(p.id);
       setNote(`Published as version ${r.version}.`);
-      load();
+      refresh();
     } catch (e) {
       const body = e instanceof ApiError ? (e.body as { problems?: FlowProblem[] } | null) : null;
       if (body?.problems) setServerProblems(body.problems);
@@ -255,7 +269,7 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
               ? <Section title="Step"><p className={SECTION_PURPOSE}>Select a step in the outline.</p></Section>
               : <Inspector doc={doc} block={block} onEdit={edit} onSelect={setSelected} />}
           </div>
-          <Section title="Versions" scope={`${answer.versions.length}`} purpose="A published version never changes. Programmes will pin one. Save one as a file to share it.">
+          <Section title="Versions" scope={`${answer.versions.length}`} purpose="A published version never changes, and deleting the flow deletes its versions with it. Programmes will pin one. Save one as a file to share it.">
             {answer.versions.length === 0
               ? <p className={SECTION_PURPOSE}>Nothing published yet.</p>
               : answer.versions.map((v) => (

@@ -48,6 +48,24 @@ describe('flow edits', () => {
     expect(back.blocks.find((b) => b.id === r.id)?.gate).toBeUndefined();
   });
 
+  it('a block that stops being an approval gate stops being the operator\'s (review 4445 F9), and still publishes', () => {
+    const r = addStepAfter(sk(), 'dispatch')!;
+    const gate = setBlock(r.doc, r.id, { kind: 'gate' });
+    for (const next of [setBlock(gate, r.id, { kind: 'instruction' }), setBlock(gate, r.id, { gate: { kind: 'attested' } })]) {
+      expect(next.blocks.find((b) => b.id === r.id)?.role).toBe('coordinator');
+      expect(validateFlow(next)).toEqual([]);
+    }
+  });
+
+  it('a block that becomes a gate drops its prompt (F12), so nothing hidden is published', () => {
+    const r = addStepAfter(sk(), 'dispatch')!;
+    const said = setBlock(r.doc, r.id, { prompt: 'do the thing' });
+    expect(said.blocks.find((b) => b.id === r.id)?.prompt).toBe('do the thing');
+    const gate = setBlock(said, r.id, { kind: 'gate' });
+    expect(gate.blocks.find((b) => b.id === r.id)?.prompt).toBeUndefined();
+    expect(validateFlow(gate)).toEqual([]);
+  });
+
   it('an outcome added leads nowhere until pointed, and the validator says so', () => {
     const r = addStepAfter(sk(), 'dispatch')!;
     const more = addOutcome(r.doc, r.id, 'blocked');

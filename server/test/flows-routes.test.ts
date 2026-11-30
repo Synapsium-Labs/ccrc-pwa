@@ -148,6 +148,18 @@ describe('the Flows doors', () => {
     await app.close();
   });
 
+  it('refuses an import with a block off the canvas, with rule 7\'s message, and makes no flow (D-9210)', async () => {
+    const { app } = await open();
+    const doc = skeletonFlowDoc('Shared');
+    const far: FlowDoc = { ...doc, blocks: doc.blocks.map((b) => (b.id === 'review' ? { ...b, at: { x: 1e12, y: 0 } } : b)) };
+    const res = await app.inject({ method: 'POST', url: '/api/flows', payload: { import: far } });
+    expect(res.statusCode).toBe(409);
+    expect((res.json() as { problems: { rule: number; message: string }[] }).problems)
+      .toEqual([expect.objectContaining({ rule: 7, message: '"Review run" sits off the canvas (0 to 10000 each way)' })]);
+    expect(((await app.inject({ method: 'GET', url: '/api/flows' })).json() as FlowsListAnswer).flows).toEqual([]);
+    await app.close();
+  });
+
   it('is session-gated when the gate is armed', async () => {
     const { app } = await open(true);
     for (const [method, url] of [['GET', '/api/flows'], ['POST', '/api/flows'], ['PUT', '/api/flows/1/draft']] as const) {

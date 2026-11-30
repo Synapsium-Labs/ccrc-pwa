@@ -127,9 +127,11 @@ problems (it is a draft). The rules:
      phase 2 (between dispatch and verify) — the fix round, which must then pass `verify` again.
    Anything else is a problem naming the edge.
 4. Protocol blocks have no `prompt`, `skill` or `gate`; their outcomes are exactly `PROTOCOL_OUTCOMES[step]`.
-5. A gate's kind is from `GATE_KINDS`; `pr-state` names a state; `approval` has role `operator`.
+5. A gate's kind is from `GATE_KINDS`; `pr-state` names a state; `approval` has role `operator`, and no other block does (the
+   operator answers only gates). A gate carries no `prompt`: a prompt is an instruction's or a skill's.
 6. `{{var}}` names only `FLOW_VARS` (`plan.path`, `wave.tasks`, `run.id`, `programme.slug`, `review.report`).
-7. Sizes: ≤ 60 blocks, prompt ≤ 4000 chars, title ≤ 80.
+7. Sizes: ≤ 60 blocks, prompt ≤ 4000 chars, title ≤ 80, and a block's `at.x` and `at.y` each from 0 to 10000 (D-9210), so an
+   imported file can neither size the diagram past any screen nor draw a block off its edge.
 
 Every list here (`BLOCK_KINDS`, `ROLES`, `GATE_KINDS`, `PROTOCOL_STEPS`, `FLOW_VARS`) is derived once from its type, per the
 single-definition rule.
@@ -151,7 +153,7 @@ single-definition rule.
 
 ## 6. Templates and plugins
 
-- `ccrc@1` lives in `server/src/flows/templates/ccrc.ts` and is **descriptive**: its prompts are one-line summaries of
+- `ccrc@1` lives in `server/src/flows/templates.ts` and is **descriptive**: its prompts are one-line summaries of
   today's method and say so, because nothing reads them before wave 3 and a word-for-word copy of the skills' clauses would
   be a second copy of pinned text. Wave 2 moves the method half of the clauses out of the skills into **`ccrc@2`**, the
   one copy (characterization tests first); an operator's copy of `ccrc@1` then shows "template moved to v2" (builder check Q5).
@@ -163,13 +165,15 @@ single-definition rule.
 
 ## 7. Storage (coord.db; context C5 Coordination)
 
-Two tables, one writer (`CoordStore`): `flows (id, title, source_template, source_version, draft_json, created_at, updated_at)`
-and `flow_versions (flow_id, version, doc_json, published_at, PRIMARY KEY (flow_id, version))`. Docs are stored as JSON.
+Two tables, one writer (`CoordStore`, through `server/src/flows/flowsStore.ts`): `flows (id, title, sourceTemplate,
+sourceVersion, draft, createdAt, updatedAt)` and `flow_versions (flowId, version, doc, publishedAt, PRIMARY KEY (flowId,
+version))`. Docs are stored as JSON.
 **A read checks shape, never policy**: `parseFlowDoc` answers a row that does not parse, or whose shape (or `schema` number)
 it does not know, as `unreadable`, never folded into absent. The rules of §4 run at publish only, so tightening them later
 never turns a published version unreadable; a change to the document's shape bumps `schema`, and the parser keeps reading
 every `schema` it ever shipped (builder check Q2). A published version is never updated; deleting a flow refuses while any
-programme pins it (wave 2). coord.db's snapshot carries both tables.
+programme pins it (wave 2). In wave 1 nothing pins a flow, so deleting one deletes its published versions with it, and the
+console says so. coord.db's snapshot carries both tables.
 
 ## 8. Doors (all session-gated operator doors; no box token)
 
@@ -185,6 +189,8 @@ Desk: a **Flows** tab — the operator's flows and the templates; a flow opens i
 fix round dashed in the attention hue), the outline of steps, and an inspector (kind, role, skill, gate, prompt in mono,
 outcomes), with Save draft and Publish. The problems `validateFlow` finds are listed live. Phone: the same editor as an
 outline; Flows is not on the phone bar (its six doors are full) and is reached through the palette's "Go to Flows".
+Refined's desk bar draws the Flows tab from 1200 px wide; below that it leaves Flows off, with or without the Overlord's
+door, so the default bar keeps its five uncrowded tabs, and a desk reaches Flows there through the palette too (D-9209).
 Wave 1's diagram takes no input — the outline selects — and kinds are told apart by label and shape; the canvas wave adds
 dragging, selection on the canvas, kind colour tokens (generated with the theme seeds, through the contrast gate; account
 hues stay accounts') and live positions (a breathing dot on a block).

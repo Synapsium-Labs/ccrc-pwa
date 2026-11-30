@@ -47,8 +47,9 @@ describe('the Flows editor', () => {
       return { body: answerFor(doc, calls.some((x) => x.method === 'POST') ? [1] : []) };
     });
     render(<FlowsScreen openId={4} />);
-    // The diagram's block and the outline's row are both a way to it; the diagram's comes first.
-    fireEvent.click((await screen.findAllByRole('button', { name: /Dispatch the wave/ }))[0]!);
+    // The outline's row for the dispatch step, by the title its name starts with: the open-wave row names it too, in its
+    // outcome ("opened → Dispatch the wave"), and the diagram's blocks are not buttons (review 4445 F8).
+    fireEvent.click(await screen.findByRole('button', { name: /^Dispatch the wave/ }));
     expect(screen.getByText(/It can be moved, never edited or removed/)).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: /Prompt/ })).toBeNull();
 
@@ -58,10 +59,45 @@ describe('the Flows editor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     const saved = (calls.find((c) => c.method === 'PUT')!.body as { doc: FlowDoc }).doc;
-    expect(saved.blocks.find((b) => b.title === 'New step')?.prompt).toBe('Build it, a failing test first.');
+    const added = saved.blocks.find((b) => b.title === 'New step')!;
+    expect(added.prompt).toBe('Build it, a failing test first.');
+    // Added after the block it names: the dispatch now leads to the new step, and the new step to the wave-done.
+    expect(saved.edges).toContainEqual({ from: 'dispatch', outcome: 'dispatched', to: added.id });
+    expect(saved.edges).toContainEqual({ from: added.id, outcome: 'done', to: 'verify' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Publish v1' }));
     expect(await screen.findByText('Published as version 1.')).toBeInTheDocument();
+  });
+
+  // Review 4445 F4: a save's answer used to put back the document as it left, losing what was typed in the meantime.
+  it.each(['Save draft', 'Publish v1'])('text typed while %s is in flight survives, and stays unsaved', async (button) => {
+    const doc = skeletonFlowDoc('Mine');
+    let release: (() => void) | undefined;
+    const puts: FlowDoc[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (init?.method === 'PUT') {
+        puts.push((JSON.parse(String(init.body)) as { doc: FlowDoc }).doc);
+        await new Promise<void>((r) => { release = r; });
+        return json({ ok: true, problems: [] });
+      }
+      if (init?.method === 'POST') return json({ ok: true, version: 1 });
+      // The server's draft is the last one saved, and a publish has made v1 once a POST has gone.
+      const posted = (fetch as unknown as { mock: { calls: [unknown, RequestInit | undefined][] } }).mock.calls.some(([, i]) => i?.method === 'POST');
+      return json(answerFor(puts.at(-1) ?? doc, posted ? [1] : []));
+    }));
+    render(<FlowsScreen openId={4} />);
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    fireEvent.change(title, { target: { value: 'Sent' } });
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    await waitFor(() => expect(release).toBeDefined());
+    fireEvent.change(title, { target: { value: 'Typed while it was in flight' } });
+    release!();
+    if (button === 'Publish v1') expect(await screen.findByText('Published as version 1.')).toBeInTheDocument();
+    else expect(await screen.findByText('Draft saved.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Typed while it was in flight'));
+    expect(puts.map((d) => d.title)).toEqual(['Sent']);
+    expect(screen.getByText('unsaved changes')).toBeInTheDocument();
   });
 
   it('will not publish a flow with problems, and lists them', async () => {

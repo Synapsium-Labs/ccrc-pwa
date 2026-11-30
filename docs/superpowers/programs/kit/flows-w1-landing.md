@@ -79,6 +79,9 @@ own push; answered yes.
   every suite named below passed; CI's typecheck job is the arbiter.
 - **The instrument shell's Docs door name.** Run 4416 (Docs wave 73) changes `'Docs, opens in a new tab'` to `'Docs'` in
   the same list; whichever PR lands second takes the other's form there.
+- **Deleting a flow deletes its published versions.** `DELETE /api/flows/:id` removes the flow with every version, because
+  nothing pins a flow in wave 1. The Versions section says so ("a published version never changes, and deleting the flow
+  deletes its versions with it"), and so does spec §7. Wave 2 adds the refusal: a flow a programme pins cannot be deleted.
 - **The diagram scrolls inside its own box at a desk.** A flow wider than the editor's column scrolls within the diagram's
   frame, by design until the canvas wave (D-8888).
 
@@ -109,7 +112,49 @@ PR that adds a spec may hold nothing else; #3082 carried the spec with its code)
 beside code; the census sentence is checked by the census in the same PR). Both would need the PR split, which is the
 coordinator's call. Its `proof-not-built` reasons are the usual ones.
 
-## 8. Peers
+## 8. Fix round 1 (review 4445, the coordinator's rulings)
+
+Review run 4445 read `268832c813` in full and found nothing critical. The rulings and what was done for each:
+
+1. **F1, F2, F3 and F6, a case per check.** `server/test/flows-model.test.ts` gains "validateFlow: each check alone": every
+   case trips one check and asserts the whole answer is that one problem, by rule and by message. Covered: the id format and
+   the duplicate id (rule 1), the mid-wave start with every block still reachable (rule 1), the outcome-name format and an
+   outcome named twice (rule 2), the step order (rule 3, both a step and the end's arm), a step named off a protocol block
+   (rule 4), a check named off a gate block (rule 5), the 60-block cap and the flow's title (rule 7), and the three checks
+   below. **Measured:** fourteen mutants of `shared/flows.ts`, each deleting one check (its condition made `false`), built in a
+   scratch copy outside the tree and run against the file: each is killed by its own named case and by no other, except the
+   order check, which both rule 3 cases kill; the unmutated copy passes. The tree's `shared/flows.ts` was never mutated.
+2. **F4, typing during a save.** `save` sets only `saved`, through a functional update, so text typed while the request is in
+   flight stays and stays marked unsaved; after a publish the screen reads the flow again and keeps the document being edited.
+   `flows-screen.test.tsx` holds it for Save draft and for Publish (a held request, typing, then its answer). **Measured:** both
+   cases red with the old `setState({ ...state, saved })` put back, green restored.
+3. **F5, D-9209.** Refined's desk bar leaves Flows off below 1200 px in both arms (`refinedDeskPlaces`); the default bar at
+   900 to 1199 keeps main's five uncrowded tabs, and Flows is a tab from 1200. The refined-shell case moved to 1280 is back at
+   900; `phone-bar.test.tsx`'s no-Overlord row is back to five uncrowded tabs at 1100, and it pins Flows on the bar from 1200
+   only, in both arms (red against the old `refinedDeskPlaces`, measured); `refined-shell.test.tsx` adds a case measuring
+   Flows off at 900 and 1199 and on at 1280; `places.test.ts` and the browser bar file count five tabs below 1200 and six
+   from 1200. D-9209 is defined in the plan; spec §9 has its sentence. Run 4395 agreed to the hunks in its claimed files
+   (`places.ts`, AppBar's comment, `places.test.ts`, `refined-shell.test.tsx`) first.
+4. **F9 and F12, to the spec.** `validateFlow` refuses the operator's role on anything but an approval gate, and a prompt on a
+   gate (rule 5, spec §4 now says so); `setBlock` gives a block that stops being an approval gate the coordinator's role, and
+   drops a prompt when a block becomes a gate. ccrc@1 and the skeleton still validate.
+5. **F13, D-9210.** Rule 7 bounds a block's `at.x` and `at.y` to 0 through 10000 (`FLOW_LIMITS.canvas`). An import outside it
+   is refused with the rule's message (`flows-routes.test.ts`, a new case). D-9210 is defined in the plan; spec §4 rule 7
+   has the bound.
+6. **F7 and F8, tests that can fail.** The diagram case compares the two arrows' parsed points, one against the other
+   reversed (red with the lane offset set to 0, measured); the screen case selects the dispatch row by the title its name
+   starts with and checks the new step sits between the dispatch and the wave-done.
+7. **F10, F11 and F14, the documents follow the code.** Spec §7 names the migration's columns and the store file, §6 names
+   `server/src/flows/templates.ts`; the plan's Outcome lists `box-token-census` and `dtbd` under server.
+8. **Delete.** Known limit above; the Versions section's words say it.
+9. **The account gate.** Stands as a known limit with its follow-up. CLAUDE.md's Flows sentence now says the four writes
+   also work while sign-in is dark; the seven door names are unchanged and the census is green both ways. Run 4428 agreed
+   to the hunk first.
+
+Not this PR's: horkos's structural reasons (the coordinator ruled to land as one PR) and the carried commits' author
+metadata (the queue squashes).
+
+## 9. Peers
 
 Packets went to the three holders of claimed files before the push, with the full diff against main: run 4395
 (rebrand phase 1: the app bar, places, five pwa tests, the coordination store), run 4416 (Docs wave 73: `app.tsx`,

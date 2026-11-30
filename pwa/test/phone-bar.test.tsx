@@ -356,10 +356,10 @@ describe("Instrument's desk doors read the one list", () => {
 
 // Review 3319 A5 and A7 (Overlord W1 home, plan question 14 and slug `refined-crowded-bar-sheds-words`): with the Overlord's
 // and the Fleet's tabs drawn, Refined's Fleet tab is current on `/fleet` and on a session, as Instrument's door is; below 1200 px
-// (`REF_ROOMY_QUERY`) the bar leaves Flows off (seven tabs, `refinedDeskPlaces`), names Waiting by its short word and draws New
-// session as its "+" alone, and at 1200 and above the full words and Flows come back. The six tabs with no Overlord's door
-// (Flows the sixth, flows design 2026-11-19 §9) shed them too, and keep Flows:
-// more than five tabs cut New session below 1200 in the browser leg. jsdom lays nothing out, so the widths are the media queries' answers.
+// (`REF_ROOMY_QUERY`) the seven-tab bar names Waiting by its short word and draws New session as its "+" alone, and at 1200 and
+// above, or with five tabs, the full words come back. Below 1200 the bar leaves Flows off in both arms, with or without the
+// Overlord's door (`refinedDeskPlaces`, D-9209), so the default bar keeps its five uncrowded tabs there; from 1200 Flows is a
+// tab (flows design 2026-11-19 §9). jsdom lays nothing out, so the widths are the media queries' answers.
 describe("Refined's desk tabs with the Overlord's and the Fleet's", () => {
   beforeEach(() => { setSkin(REFINED); });
   afterEach(() => { setSkin(REFINED); });
@@ -379,7 +379,7 @@ describe("Refined's desk tabs with the Overlord's and the Fleet's", () => {
     }
   });
 
-  it('below 1200 px the bar with the Overlord drops Flows, and it and the six with no Overlord shed words (Waiting, a "+" New session); from 1200 the full words and Flows', () => {
+  it('below 1200 px the seven tabs shed words (Waiting, a "+" New session) and no bar draws Flows (D-9209); from 1200, or with five tabs, the full words, and from 1200 Flows', () => {
     const shown = (): { waiting: string; newText: string; newName: string | null } => {
       const fresh = document.querySelector<HTMLElement>('header .ref-bar-new')!;
       return {
@@ -388,14 +388,14 @@ describe("Refined's desk tabs with the Overlord's and the Fleet's", () => {
         newName: fresh.getAttribute('aria-label') ?? fresh.textContent,
       };
     };
-    for (const [width, words, crowded] of [[1100, ['overlord-v1'], true], [1199, ['overlord-v1'], true], [1200, ['overlord-v1'], false], [1100, [], true], [1200, [], false]] as const) {
+    for (const [width, words, crowded] of [[1100, ['overlord-v1'], true], [1199, ['overlord-v1'], true], [1200, ['overlord-v1'], false], [1100, [], false], [1200, [], false]] as const) {
       atWidth(width);
       withOverlord(words);
       mount('/fleet');
       const m = shown();
-      const label = `${width} ${words.length > 0 ? 'with the Overlord' : 'six tabs'}`;
+      const label = `${width} ${words.length > 0 ? 'with the Overlord' : 'no Overlord'}`;
       const flows = within(tabs()).queryByRole('button', { name: /^Flows/ }) !== null;
-      expect(flows, `${label}: Flows is left off only a crowded bar with the Overlord`).toBe(!(crowded && words.length > 0));
+      expect(flows, `${label}: Flows is a tab from 1200 only, in both arms (D-9209)`).toBe(width >= 1200);
       expect(m.waiting.startsWith(crowded ? 'Waiting' : 'Waiting on you'), `${label}: ${m.waiting}`).toBe(true);
       expect(m.waiting.startsWith('Waiting on you'), `${label}: ${m.waiting}`).toBe(!crowded);
       expect(m.newText, label).toBe(crowded ? '+' : '+New session');

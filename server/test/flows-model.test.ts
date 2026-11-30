@@ -145,6 +145,95 @@ describe('validateFlow: each rule', () => {
   });
 });
 
+// Review 4445 F1, F2, F3 and F6: a case above may meet its rule through another check (an id renamed without its edges
+// also leaves blocks unreachable), so it stays green with its own check deleted. Each case here trips ONE check and asserts
+// the whole answer is that one problem, by rule and message: delete the check and the answer is empty, a red case.
+describe('validateFlow: each check alone', () => {
+  const alone = (d: FlowDoc, rule: number, message: string): void => {
+    expect(validateFlow(d)).toEqual([expect.objectContaining({ rule, message })]);
+  };
+  const renameBlock = (d: FlowDoc, from: string, to: string): FlowDoc => ({
+    ...d, start: d.start === from ? to : d.start,
+    blocks: d.blocks.map((b) => (b.id === from ? { ...b, id: to } : b)),
+    edges: d.edges.map((e) => ({ ...e, from: e.from === from ? to : e.from, to: e.to === from ? to : e.to })),
+  });
+
+  it('rule 1: an id that is not well formed, its edges renamed with it', () => {
+    alone(renameBlock(ccrc(), 'build', 'Build'), 1, '"Build" is not a block id (a-z, 0-9 and -, up to 40)');
+  });
+  it('rule 1: two blocks with one id', () => {
+    const d = ccrc(); d.blocks.push(structuredClone(block(d, 'write-plan')));
+    alone(d, 1, 'two blocks share the id "write-plan"');
+  });
+  it('rule 1: a start mid-wave, every block still reachable from it', () => {
+    const d = skeletonFlowDoc('x'); d.start = 'dispatch';
+    alone(d, 1, `a flow starts before its first wave or at "${PROTOCOL['open-wave'].title}"`);
+  });
+  it('rule 2: an outcome name that is not well formed', () => {
+    const d = ccrc(); block(d, 'build').outcomes.push('Not A Name'); d.edges.push({ from: 'build', outcome: 'Not A Name', to: 'verify' });
+    alone(d, 2, '"Not A Name" is not an outcome name');
+  });
+  it('rule 2: an outcome named twice', () => {
+    const d = ccrc(); block(d, 'build').outcomes.push('done');
+    alone(d, 2, '"Build, test first" names the outcome "done" twice');
+  });
+  it('rule 3: a step into the review from the build, skipping the wave-done (the order check)', () => {
+    const d = ccrc(); block(d, 'build').outcomes.push('skip'); d.edges.push({ from: 'build', outcome: 'skip', to: 'review' });
+    alone(d, 3, `"${PROTOCOL.review.title}" can't be reached from there: the wave's steps run in order`);
+  });
+  it('rule 3: the programme\'s end reached from the build, not from the close (the order check, end\'s arm)', () => {
+    const d = ccrc(); block(d, 'build').outcomes.push('stop'); d.edges.push({ from: 'build', outcome: 'stop', to: 'end' });
+    alone(d, 3, `"${PROTOCOL.end.title}" can't be reached from there: the wave's steps run in order`);
+  });
+  it('rule 4: a protocol step named off a protocol block', () => {
+    const d = ccrc(); block(d, 'build').step = 'verify';
+    alone(d, 4, 'only a protocol block names a protocol step');
+  });
+  it('rule 5: a check named off a gate block', () => {
+    const d = ccrc(); block(d, 'build').gate = { kind: 'attested' };
+    alone(d, 5, 'only a gate block names a check');
+  });
+  it('rule 5: the operator on anything but an approval gate (F9; FlowRole: the operator answers only gates)', () => {
+    const d = ccrc(); block(d, 'build').role = 'operator';
+    alone(d, 5, '"Build, test first" is the operator\'s, but only an approval gate is');
+    const g = ccrc(); block(g, 'merged').role = 'operator';
+    alone(g, 5, '"PR merged" is the operator\'s, but only an approval gate is');
+  });
+  it('rule 5: a gate carries no prompt (F12; §4: a prompt is an instruction\'s or a skill\'s)', () => {
+    const d = ccrc(); block(d, 'merged').prompt = 'merge it';
+    alone(d, 5, 'the gate "PR merged" carries a prompt; only an instruction or a skill does');
+  });
+  it('rule 7: at most 60 blocks', () => {
+    const d = ccrc();
+    const extra = FLOW_LIMITS.blocks + 1 - d.blocks.length;
+    const ids = Array.from({ length: extra }, (_v, i) => `extra-${i}`);
+    d.edges = d.edges.filter((e) => !(e.from === 'brainstorm' && e.outcome === 'done'));
+    ids.forEach((id, i) => {
+      d.blocks.push({ id, kind: 'instruction', title: `Extra ${i}`, role: 'coordinator', outcomes: ['done'], at: { x: 0, y: 0 } });
+      d.edges.push({ from: i === 0 ? 'brainstorm' : ids[i - 1]!, outcome: 'done', to: id });
+    });
+    d.edges.push({ from: ids.at(-1)!, outcome: 'done', to: 'spec-approved' });
+    expect(d.blocks).toHaveLength(FLOW_LIMITS.blocks + 1);
+    alone(d, 7, `a flow holds at most ${FLOW_LIMITS.blocks} blocks`);
+  });
+  it('rule 7: the flow\'s title, empty or too long', () => {
+    for (const title of ['', ' ', 'x'.repeat(FLOW_LIMITS.title + 1)]) {
+      const d = ccrc(); d.title = title;
+      alone(d, 7, `the flow's title needs 1 to ${FLOW_LIMITS.title} characters`);
+    }
+    const ok = ccrc(); ok.title = 'x'.repeat(FLOW_LIMITS.title);
+    expect(validateFlow(ok)).toEqual([]);
+  });
+  it('rule 7: a block on the canvas, 0 to its bound each way (D-9210)', () => {
+    for (const at of [{ x: -1, y: 0 }, { x: 0, y: -1 }, { x: FLOW_LIMITS.canvas + 1, y: 0 }, { x: 0, y: 1e12 }]) {
+      const d = ccrc(); block(d, 'build').at = at;
+      alone(d, 7, `"Build, test first" sits off the canvas (0 to ${FLOW_LIMITS.canvas} each way)`);
+    }
+    const edge = ccrc(); block(edge, 'build').at = { x: FLOW_LIMITS.canvas, y: 0 };
+    expect(validateFlow(edge)).toEqual([]);
+  });
+});
+
 describe('templates', () => {
   it('findTemplate answers the newest version by default', () => {
     expect(findTemplate('ccrc')?.version).toBe(Math.max(...FLOW_TEMPLATES.filter((t) => t.id === 'ccrc').map((t) => t.version)));

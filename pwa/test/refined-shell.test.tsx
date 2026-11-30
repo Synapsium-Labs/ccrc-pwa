@@ -109,6 +109,18 @@ describe('the app bar (W2 Task S4b)', () => {
     }
   });
 
+  // D-9209: below 1200 px Refined's bar leaves Flows off, with or without the Overlord's door, so the default bar keeps its five
+  // uncrowded tabs; from 1200 Flows is a desk tab (flows design 2026-11-19 §9).
+  it('Flows is off the bar at 900 and a tab at 1280 (D-9209)', () => {
+    for (const [width, shown] of [[900, false], [1199, false], [1280, true]] as const) {
+      atWidth(width);
+      render(<App />);
+      expect(tabs().map((t) => t.getAttribute('data-command')), `${width}`)
+        .toEqual(TAB_IDS.filter((id) => shown || id !== 'flows').map((id) => `go-${id}`));
+      cleanup();
+    }
+  });
+
   it('every tab, search, settings and New session carry their data-command', () => {
     atWidth(1280);
     render(<App />);
@@ -175,8 +187,7 @@ describe('the app bar (W2 Task S4b)', () => {
   // Desktop-polish PL5a (D-7712): the Waiting on you tab counts open items plus the sessions' questions, never an item
   // being checked, and prints nothing before the waiting frame has landed.
   it("the Waiting on you tab's name says 'waiting on you' with the count of open items and questions, not checking", () => {
-    // 1280: below 1200 the six desk tabs (Flows the sixth) shed words, and the tab is "Waiting" (`REF_ROOMY_QUERY`).
-    atWidth(1280);
+    atWidth(900);
     render(<App />);
     const tab = (name: string) => within(primary()).getByRole('button', { name });
     act(() => useFleetStore.setState({ conn: 'open', fleetFrameSeen: true, sessions: [fleetSession({ id: 'ask-a', bucket: 'attention' })] }));

@@ -53,7 +53,12 @@ export function setBlock(doc: FlowDoc, id: string, patch: Partial<Pick<FlowBlock
       const next: FlowBlock = { ...b, ...patch };
       if (next.kind !== 'gate') delete next.gate;
       if (next.kind === 'gate' && next.gate === undefined) next.gate = { kind: 'approval' };
+      // The operator answers only an approval gate (`FlowRole`, §4): the role follows the block into that gate, and back out
+      // of it to the coordinator, the role ccrc@1's other gates carry. A gate carries no prompt, so a block that becomes one
+      // drops its own rather than keep text the inspector no longer shows.
       if (next.kind === 'gate' && next.gate?.kind === 'approval') next.role = 'operator';
+      else if (next.role === 'operator') next.role = 'coordinator';
+      if (next.kind === 'gate') delete next.prompt;
       if (next.kind !== 'skill') delete next.skill;
       for (const k of ['prompt', 'skill'] as const) if (next[k] === '') delete next[k];
       return next;
