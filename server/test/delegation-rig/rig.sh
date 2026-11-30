@@ -15,7 +15,7 @@
 #   rig.sh print-launch <version> <scenario.json> <root>   set up <root> as a run would, then print the pane's
 #                                    launch line (port 0) without starting anything: the launch block's proof
 #                                    A scenario may carry `launch` {args, env, settings, files}, `capS`, `timing`,
-#                                    `requests` and `mainMarker` (README.md); flags and env names only from
+#                                    `requests`, `mainMarker` and `kitCcrc` (README.md); flags and env names only from
 #                                    RIG_LAUNCH_FLAGS and RIG_LAUNCH_ENV; a permission bypass only in this rig's
 #                                    own scenarios-overlord/
 #   rig.sh all <raw-root> [<version>...]   reap, then every installed version (or only those named, each checked
@@ -165,6 +165,10 @@ check_scenario() {
     if [[ $verb == relaunch ]]; then jq -e '.relaunch == true or .relaunch == {mode: "fresh"} or .relaunch == {mode: "fork"}' <<<"$step" >/dev/null || return 1; fi
   done < <(jq -c '.steps[]' "$f")
   k=$(jq -r '.settleS // 8 | tostring' "$f"); [[ $k =~ ^[0-9]{1,5}$ ]] || return 1
+  # `kitCcrc` (Kit W2 PR B): a boolean, and the placeholder it makes good (`@RIG_KIT_CCRC@`) is refused without it, so a
+  # scenario never launches on a literal placeholder.
+  jq -e 'if has("kitCcrc") then (.kitCcrc | type == "boolean") else true end' "$f" >/dev/null 2>&1 || return 1
+  if grep -qF -- '@RIG_KIT_CCRC@' "$f" && ! jq -e '.kitCcrc == true' "$f" >/dev/null 2>&1; then return 1; fi
   check_launch "$f" || return 1
   return 0
 }
@@ -257,12 +261,47 @@ check_launch() {
 # The launch block's five placeholders, replaced LITERALLY in every string of the JSON on stdin; no other expansion.
 # <root> is the run root; the rest derive from it as cmd_setup lays it out.
 launch_subst() {
-  local R=$1
-  jq --arg root "$R" --arg home "$R/fixhome" --arg cfg "$R/fixhome/cfg" --arg repo "$R/repo" --arg stubs "$HERE/stubs" '
+  local R=$1 kit="" v
+  # `@RIG_KIT_CCRC@` (a scenario with `kitCcrc: true`): the version directory assemble_kit_ccrc made, named by the `current`
+  # file the install spine's own step wrote. Absent (no such scenario, or not yet assembled): the placeholder stays literal.
+  if [[ -f $R/fixhome/.cc-sessions/kit/ccrc/current ]] && v=$(tr -d '\n' < "$R/fixhome/.cc-sessions/kit/ccrc/current") && [[ $v =~ ^[0-9a-f]{12}$ ]]; then
+    kit=$R/fixhome/.cc-sessions/kit/ccrc/$v
+  fi
+  jq --arg root "$R" --arg home "$R/fixhome" --arg cfg "$R/fixhome/cfg" --arg repo "$R/repo" --arg stubs "$HERE/stubs" --arg kit "$kit" '
     walk(if type == "string" then
            gsub("@RIG_ROOT@"; $root) | gsub("@RIG_HOME@"; $home) | gsub("@RIG_CFG@"; $cfg) | gsub("@RIG_REPO@"; $repo)
-           | gsub("@RIG_STUBS@"; $stubs)
+           | gsub("@RIG_STUBS@"; $stubs) | (if $kit != "" then gsub("@RIG_KIT_CCRC@"; $kit) else . end)
          else . end)'
+}
+# The text of one top-level function of ccd/ccrc (`name() {` to the `}` at column 0), so the rig runs the install spine's own
+# step and never a copy of it.
+ccrc_fn() { awk -v n="$1" 'index($0, n "() {") == 1 { p = 1 } p { print } p && $0 == "}" { exit }' "$TREE/ccd/ccrc"; }
+# A scenario with `kitCcrc: true`: the REAL `_inst_kit_ccrc` of ccd/ccrc, run with HOME set to the fixture home and nothing else
+# of the real environment. It copies the staged skill trees out of <fixhome>/.cc-sessions/<tree> into the plugin directory
+# <fixhome>/.cc-sessions/kit/ccrc/<version>/, so the six trees are staged there first, as the spine's `_inst_skills` places the
+# five with `_inst_tree_copy` (the same function, from the same file) from this repo's ccd/. The per-account installers of
+# `_inst_skills` are not run: they write into rostered homes, and this fixture has none. The graphify tree is assembled by its
+# installer from a venv package this rig does not have, so a one-file stand-in takes its place (its name and description line).
+assemble_kit_ccrc() {
+  local R=$1 H=$1/fixhome script
+  guard_root "$R" || die "refusing root '$R' for the ccrc package"
+  script="$(ccrc_fn _plat_sha256)
+$(ccrc_fn _inst_tree_copy)
+$(ccrc_fn _inst_kit_ccrc)
+_ccrc_die() { echo \"rig: the ccrc package: \$*\" >&2; exit 1; }
+CCD_OS=\$(case \$(uname -s) in Darwin) echo darwin ;; *) echo linux ;; esac)
+INST_ROLE=fleet
+BOX_TREE_DIR=\$RIG_TREE
+mkdir -p \"\$HOME/.cc-sessions\"
+for name in coordinator-skill worker-skill reviewer-skill history-skill linear-skill; do
+  _inst_tree_copy \"\$BOX_TREE_DIR/ccd/\$name\" \"\$HOME/.cc-sessions/\$name\"
+done
+mkdir -p \"\$HOME/.cc-sessions/graphify-skill\"
+printf -- '---\\nname: graphify\\ndescription: rig stand-in for the graphify skill (the real tree is assembled from a venv package)\\n---\\n\\nstand-in\\n' > \"\$HOME/.cc-sessions/graphify-skill/SKILL.md\"
+_inst_kit_ccrc"
+  [[ -n $(ccrc_fn _inst_kit_ccrc) && -n $(ccrc_fn _inst_tree_copy) && -n $(ccrc_fn _plat_sha256) ]] || die "ccd/ccrc has no _inst_kit_ccrc, _inst_tree_copy or _plat_sha256 to run"
+  env -i PATH="$(rig_path)" HOME="$H" RIG_TREE="$TREE" bash -c "$script" >/dev/null || die "the install spine's _inst_kit_ccrc failed in the fixture home"
+  [[ -f $H/.cc-sessions/kit/ccrc/current ]] || die "the ccrc package was not staged in the fixture home"
 }
 g() { local R=$1; shift; HOME=$R/fixhome GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -C "$R/repo" "$@"; }
 cmd_setup() {
@@ -291,6 +330,8 @@ cmd_setup() {
   jq -n '{env: {DISABLE_AUTOUPDATER: "1"}, enableWorkflows: true, worktree: {baseRef: "head"},
           permissions: {defaultMode: "default", disableAutoMode: "disable", allow: ["Bash", "Read", "Write", "Edit", "Agent", "Task", "Workflow"]}}' > "$H/cfg/settings.json"
   HOME=$H bash "$TREE/ccd/install-session-hooks.sh" --homes "$H/cfg" >/dev/null
+  # A scenario's `kitCcrc: true` (Kit W2 PR B): the real ccrc package, assembled in the fixture home, before any placeholder is read.
+  if [[ -n ${SCEN-} ]] && jq -e '.kitCcrc == true' "$SCEN" >/dev/null 2>&1; then assemble_kit_ccrc "$R"; fi
   # A scenario's launch.settings (W0): merged over the fixture with jq's `*`, except that each hooks.<event> array is
   # APPENDED to the fixture's, so ccrc's own hook stays registered. No launch block: the file is untouched.
   if [[ -n ${SCEN-} ]] && jq -e '.launch.settings | type == "object"' "$SCEN" >/dev/null 2>&1; then

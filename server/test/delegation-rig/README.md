@@ -57,6 +57,15 @@ subagent metadata — measured per installed binary, so the delegation broker (s
     `MOCK_MAIN_MARKER` and the default; one that does not compile is refused by `check-scenario` and answered HTTP 500
     by the mock); every `scenarios-overlord` file carries
     `You are (an interactive agent|an agent working with the user|Claude Code)`, which a test holds.
+  - `kitCcrc` — `true` (a boolean; any other value is refused): at setup the rig stages this repo's six skill trees in the
+    fixture home (`<root>/fixhome/.cc-sessions/<tree>`, the five of `_inst_skills` by `_inst_tree_copy`, and a one-file
+    stand-in for the graphify tree, which its installer assembles from a venv package the rig does not have) and runs the
+    install spine's REAL `_inst_kit_ccrc`, cut out of `ccd/ccrc`, with `HOME` set to the fixture home and nothing else of
+    the real environment. The package it makes, `<root>/fixhome/.cc-sessions/kit/ccrc/<version>/`, is what the placeholder
+    `@RIG_KIT_CCRC@` expands to (in args, env values, settings strings and file texts, like the five above). A scenario
+    that names `@RIG_KIT_CCRC@` without `kitCcrc: true` is refused. Kit W2 PR B's `kit-w2-skill-name` is the one user:
+    whether a brief's bare skill name reaches the package's skill, whether the home's own `CLAUDE.md` loads under
+    `--setting-sources project,local`, and whether the permission-bypass launch shows a dialog.
   Steps gain `relaunch` `{"mode":"fresh"}` (no `--resume`) and `{"mode":"fork"}` (`--resume <sid> --fork-session`)
   beside `true`, `paneSnap: <name>` (the pane's text, for a dialog), and `sessionsSnap: <name>` (Claude Code's `sessions/*.json`, and each transcript's name and size, at
   that instant). `rig.sh print-launch <version> <scenario> <root>` prints the launch line a run would type, after the same
