@@ -2487,3 +2487,97 @@ describe('run 4398: a pilot that fails on the skill alone under restricted, the 
     expect(runs(w.home)).toEqual([]);
   });
 });
+
+// ── Run 4431: the pilot's own allowance (option (d), the operator's ruling of 2026-11-30) ──────────────────────────────
+describe('run 4431: step 0b spends from the pilot\'s own allowance, and the arms and the judge from the whole --budget', () => {
+  const noSkill = stream({ skills: [], session: 'fixture-qs-noskill', calls: [{ command: 'x' }] });
+  const failAll = (w: { home: string; mode: string }): void => plantStep0b(w.home, w.mode, Object.fromEntries((D.STEP0B_PROBES as string[]).map((p) => [p, noSkill])));
+  /** One ledger row as recordSpend writes it, appended: a repeated or a planted name is a row as the ledger allows. */
+  const plantSpend = (out: string, name: string, tokens: number): void => {
+    const ledger = join(out, 'spend.jsonl');
+    const before = existsSync(ledger) ? readFileSync(ledger, 'utf8') : '';
+    writeFileSync(ledger, `${before}${L.canonicalJson({ name, tokens, ts_ms: Date.now() }) as string}\n`, { mode: 0o600 });
+  };
+  /** 2026-W49's step 0b as its ledger recorded it (the note, Table 1): two pilots, both rounds of the second. */
+  const W49_STEP0B: Array<[string, number]> = [
+    ['quiz/step0b/restricted.w49.r0/planted', 309_038], ['quiz/step0b/fallback.w49.r0/skill-probe', 16_068],
+    ['quiz/step0b/restricted.w49.r1/planted', 309_597], ['quiz/step0b/fallback.w49.r1/skill-probe', 16_065],
+    ['quiz/step0b/fallback.w49.p1.r1/planted', 327_063],
+  ];
+  const W49_ARMS = 4_007_020;
+  /** The ledger's rows by prefix, summed here, apart from the driver's own reading. */
+  const sumOf = (out: string, pred: (name: string) => boolean): number => (D.spendLinesOf(out) as R[])
+    .filter((l) => pred(l.name as string)).reduce((a, l) => a + (l.tokens as number), 0);
+  const isPilot = (n: string): boolean => n.startsWith('quiz/step0b/');
+  const isJudge = (n: string): boolean => n.startsWith('quiz/judge/');
+  const judgeArgv = (w: { out: string; s: Saved; fz: Saved }): string[] => {
+    const sumPath = join(w.out, 'quiz', 'arms-summary.json');
+    return ['judge', '--out', w.out, ...inp('setup', w.s), ...inp('frozen', w.fz), '--arms-summary', sumPath, '--arms-summary-sha256', shaOfFile(sumPath)];
+  };
+
+  it('the allowance is the operator\'s 1.0M, and the ledger splits into the pilot\'s, the judge\'s and the rest by its rows\' prefixes', () => {
+    expect(QS.PILOT_ALLOWANCE).toBe(1_000_000);
+    expect(QS.QUIZ_SINGLE_REASONS).toContain('pilot-allowance-exhausted');
+    const rows = [
+      { name: 'quiz/step0b/restricted.b.r0/turn-bound', tokens: 7 }, { name: 'quiz/step0b/fallback.b.p1.r1/spelling-1', tokens: 11 },
+      { name: 'quiz/arms/q1/treatment.a1', tokens: 100 }, { name: 'quiz/judge/j0001-1', tokens: 1000 },
+      { name: 'quiz/step0bx/not-the-pilot', tokens: 10_000 }, { name: 'quizx/step0b/not-the-pilot', tokens: 100_000 },
+    ];
+    expect(QS.spendPartsOf(rows)).toEqual({ pilot: 18, judge: 1000, arms: 110_100, total: 111_118 });
+    expect(QS.spendPartsOf([])).toEqual({ pilot: 0, judge: 0, arms: 0, total: 0 });
+  });
+
+  it('W49\'s measured shape reaches the judge: its step 0b rows leave the judge the whole --budget less the arms, and the ledger total is unchanged', async () => {
+    // --budget set 1 past W49's spend before the judge (4,984,851): under the old reading the judge had no room at all
+    const w = await week({ budget: String(4_984_851 + 1) });
+    expect((await run(w.home, w.argv(), FAKE)).refusal, 'fixture: step 0b and the arms').toBeNull();
+    for (const [name, t] of W49_STEP0B) plantSpend(w.out, name, t);
+    plantSpend(w.out, 'quiz/arms/planted/treatment.a1', W49_ARMS - sumOf(w.out, (n) => !isPilot(n) && !isJudge(n)));
+    expect(sumOf(w.out, (n) => !isPilot(n) && !isJudge(n)), 'fixture: the arms at W49\'s spend').toBe(W49_ARMS);
+    expect(sumOf(w.out, isPilot), 'fixture: step 0b past W49\'s 977,831').toBeGreaterThan(977_831);
+    const r = await run(w.home, judgeArgv(w), FAKE);
+    expect(r.refusal).toBeNull();
+    const j = json(join(w.out, 'quiz', 'judged.json'));
+    expect(j.counts.judged + j.counts.judge_failed, 'every job ran').toBeGreaterThan(0);
+    expect(j.spend, 'the judged file\'s spend is the whole ledger, step 0b included').toBe(D.spentSoFar(w.out));
+    expect(sumOf(w.out, isJudge), 'the judge spent inside its cap').toBeLessThanOrEqual(4_984_852 - W49_ARMS);
+  });
+
+  it('a pilot that reaches its 1.0M stops at the pilot on its own word: no round starts, and no arm runs', async () => {
+    const w = await week();
+    failAll(w);
+    expect((await run(w.home, w.argv(), FAKE)).refusal?.word, 'fixture: the first pilot failed').toBe('pilot-failed');
+    plantSpend(w.out, 'quiz/step0b/restricted.planted.r0/planted', QS.PILOT_ALLOWANCE as number - sumOf(w.out, isPilot));
+    plantStep0b(w.home, w.mode);   // the re-pilot would pass if it ran
+    setRelease(w.home, 'v9.9.9');
+    const before = runs(w.home).length;
+    const r = await run(w.home, w.argv(['--repilot']), FAKE);
+    expect(r.refusal).toEqual({ word: 'pilot-allowance-exhausted', detail: `spent ${QS.PILOT_ALLOWANCE as number} of ${QS.PILOT_ALLOWANCE as number} on step 0b: the pilot's own allowance (the operator's ruling of 2026-11-30), apart from --budget` });
+    expect(runs(w.home).length, 'nothing spawned').toBe(before);
+    expect(D.readArmManifests(w.out, 'quiz'), 'no arm batch planned').toEqual([]);
+    expect(questionRuns(w.home)).toEqual([]);
+  });
+
+  it('one pilot and a re-pilot\'s restricted half run inside both caps: the arms and the judge get the whole --budget, and the summary\'s spend is the whole ledger', async () => {
+    // the arms' and the judge's need, measured on a scratch week of the same fixture
+    const m = await week();
+    expect((await run(m.home, m.argv(), FAKE)).refusal).toBeNull();
+    expect((await run(m.home, judgeArgv(m), FAKE)).refusal).toBeNull();
+    const need = sumOf(m.out, (n) => !isPilot(n));
+    expect(need, 'fixture: the arms and the judge spend').toBeGreaterThan(0);
+    const w = await week({ budget: String(need + 1) });
+    failAll(w);
+    expect((await run(w.home, w.argv(), FAKE)).refusal?.word, 'fixture: the first pilot failed').toBe('pilot-failed');
+    for (const [name, t] of W49_STEP0B) plantSpend(w.out, name, t);
+    plantStep0b(w.home, w.mode);
+    setRelease(w.home, 'v9.9.9');
+    expect((await run(w.home, w.argv(['--repilot']), FAKE)).refusal, 'the re-pilot passes and the arms run').toBeNull();
+    const sum = json(join(w.out, 'quiz', 'arms-summary.json'));
+    expect(sum).toMatchObject({ stop: null, budget: need + 1 });
+    expect(sum.spend, 'the summary\'s spend is the whole ledger').toBe(D.spentSoFar(w.out));
+    expect(sumOf(w.out, isPilot), 'step 0b inside its allowance').toBeLessThan(QS.PILOT_ALLOWANCE as number);
+    expect(sumOf(w.out, isPilot), 'and past the week\'s --budget').toBeGreaterThan(need + 1);
+    expect((await run(w.home, judgeArgv(w), FAKE)).refusal, 'the judge runs').toBeNull();
+    expect(json(join(w.out, 'quiz', 'judged.json')).spend).toBe(D.spentSoFar(w.out));
+  });
+});
