@@ -5698,7 +5698,23 @@ fi
 # `cd` or `pushd` into it (`kitrel`, `AKREL`, `AKGREL`) are refused too, and so are, from the Kit W2 PR B review: a write
 # to a relative word after a `cd` or `pushd` into `~/.cc-sessions/kit` or below it (`AKDIR`, `RELW`, `kitin`; `RELW` skips `KTMPX`, `kstrip`'s mark for a literal temp-root word), a write to a
 # word under `~/.cc-sessions/` that holds a `$` or a backtick (`AKDYN`: its expansion cannot be read, so it fails closed) and
-# a symbolic link whose target or path names `.cc-sessions` (`lnsym`). Not covered, an accident guard's known limits: a path
+# a symbolic link whose target or path names `.cc-sessions` (`lnsym`). The package store `~/.ccrc/kit` (A3 of review 4464) is
+# under the same rows as the package for a literal path (`AKIT`, `APKIT`), a relative name after a `cd` into it (`AKDIR`) and a
+# `cd` into `~/.ccrc` (the `kit` word); a glob component directly under `~/.ccrc` (`CCG`, `CCGREL`, `kitg`) is refused in a
+# write when a further path component follows it or when it can match `kit`: the component read as a bash glob (`g2re`),
+# case-insensitively, failing closed on an extglob, a `[^` negation, a brace range, a `$`, a nested or unbalanced
+# bracket or brace, so `~/.ccrc/*.log` and `~/.ccrc/claude-*` stay with the other arms and `rm -rf ~/.ccrc/*` is refused. The
+# registry directory and the store as a DESTINATION (F4 of review 4464; `RD`, `dseg`,
+# answered by `dmatch`, which runs after the build arm so a child's build reason still wins): a pin and the package live directly in the
+# registry, so a `cp`, `mv`, `rsync`, `install` or `ln` whose LAST operand is the directory, a `cp`/`mv`/`install` with `-t` or
+# `--target-directory` naming it, a `tar -x` with `-C` or `--directory` naming it, an `unzip -d` naming it, an `rm`, `mv`,
+# `rmdir`, `unlink` or `shred` naming it, and a `find` rooted at or under it with `-delete` or an `-exec`/`-ok` writer (or its
+# output piped to an `xargs` writer) are refused, in every spelling `AKIT` reads; so is the same write after a `cd` into the
+# directory (`.` as the last operand, `tar -x` with no `-C`, `unzip` with no `-d`, a `find` of `.`; `DOT`, `FREL`). A copy or an
+# archive made OUT of it (`cp ~/.cc-sessions/swap.log /tmp/x`, `tar -c … -C ~/.cc-sessions`), a `find` with no writer and a
+# fixture HOME in the temp root stay open; so does a read of the store, but a `cp` that names a store path as its SOURCE is
+# refused as the `kit/` row refuses it (a writer anywhere before the path); `wget -P`, `curl --output-dir`, `dd of=` and a
+# `git clone` into the directory are left to the list below. Not covered, an accident guard's known limits: a path
 # reached through a symbolic link that ALREADY exists, a glob that a later line of the same script builds, a cd in two steps
 # (`cd ~/.cc-sessions; cd kit; …`) and a `cd` into a directory that is itself a link into the kit), a direct run of `account-op.mjs` (`AOPRUN`: the script as a
 # segment's program, bare or after a runtime, by any path; a read of it passes), and a
@@ -6003,7 +6019,7 @@ def ENVB: "^" + SP + "*(?:" + ENVP + SP + "*){0,4}(?:[A-Za-z_][A-Za-z0-9_]{0,63}
 def ENVS: "(?:\\$\\(|`)" + SP + "*(?:[^" + WS + "/)`]*/)?(?:env|printenv)(?:" + SP + "+(?:-0|--null))*" + SP + "*[)`]";
 def BSHC: "^" + SP + "*(?:" + NS + "*/)?(?:bash|sh)" + SP + "+-c" + SP + "+";
 def ARF: DANC + "\\.ccrc" + SEPP + "accounts\\.(?:json|sh)" + BT;
-def AKIT: DANC + "\\.cc-sessions" + SEPP + "(?:kit(?![A-Za-z0-9_.-])|[A-Za-z0-9_.-]{1,200}\\.kit(?:pin)?" + BT + ")";
+def AKIT: DANC + "(?:\\.cc-sessions" + SEPP + "(?:kit(?![A-Za-z0-9_.-])|[A-Za-z0-9_.-]{1,200}\\.kit(?:pin)?" + BT + ")|\\.ccrc" + SEPP + "kit(?![A-Za-z0-9_.-]))";
 def KTMP: "(?:/tmp|/var/tmp" + (($ENV.TMPDIR // "") | if length > 1 and . != ($ENV.HOME // "") then "|" + (rtrimstr("/") | gsub("(?<c>[.+*?^$()|\\[\\]{}\\\\])"; "\\\(.c)")) else "" end) + ")";
 def KNL: "[${}*?\\[\\]\\\\~]|\\.\\.";
 def kstrip: gsub("(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?<w>" + KTMP + "/(?<r>[^" + WS + ";&|()<>`" + $q + "\"]*))"; if (.r | test(KNL)) then .w else "KTMPX" end);
@@ -6027,11 +6043,27 @@ def kgm($re): [match($re; "g") | select(.captures[0].string | kitcomp) | .offset
 def kgw($re): kgm($re) as $m | ($m | length) > 0 and (.[0:($m | last)] | test(BWR));
 def kgany($re): (kgm($re) | length) > 0;
 def kitrel: hb1(BWR; AKREL) or kgw(AKGREL);
-def AKDIR: "\\.cc-sessions" + SEPP + "kit(?:" + SEPP + "[^" + WS + ";&|()<>`" + $q + "\"]{0,256}?)?";
+def AKDIR: "\\.(?:cc-sessions|ccrc)" + SEPP + "kit(?:" + SEPP + "[^" + WS + ";&|()<>`" + $q + "\"]{0,256}?)?";
 def RELW: "(?<=[" + WS + "=:<>(" + $q + "\"])(?!KTMPX" + BT + ")(?:\\./)?[A-Za-z0-9_.][^" + WS + ";&|()<>`" + $q + "\"/]*";
 def kitin: hb1(BWR; RELW);
 def AKDYN: DANC + "\\.cc-sessions" + SEPP + "[^" + WS + ";&|()<>`" + $q + "\"$]{0,200}[$`]";
 def lnsym: any(split(SEG; null)[]; test(NB + "ln" + NA) and test(SP + "-(?:-symbolic" + NA + "|[A-Za-z]*s)") and test(DANC + "\\.cc-sessions"));
+def RD: DANC + "(?:\\.cc-sessions|\\.ccrc" + SEPP + "kit)(?:/\\.?){0,8}(?=$|[" + WS + META + "])";
+def DOT: "(?<=[" + WS + "=])\\.(?:/\\.?){0,8}/?(?=$|[" + WS + META + "])";
+def DIRL: "[)}`" + $q + "\"]*(?:" + SP + "+[0-9]*[<>]+&?" + SP + "*" + NS + "*)*" + SP + "*$";
+def DIRT: "(?:^|" + SP + ")(?:--target-directory|-[A-Za-z]*t[A-Za-z]*)(?:=|" + SP + "+)" + NS + "*?";
+def DIRC: "(?:^|" + SP + ")(?:-[A-Za-z]*C|--directory)(?:=|" + SP + "*)" + NS + "*?";
+def DIRX: "(?:(?:^|" + SP + ")(?:-[A-Za-z]*x[A-Za-z]*|--extract|--get)(?=$|[=" + WS + "])|" + NB + "tar" + SP + "+[A-Za-z]*x[A-Za-z]*(?=$|" + SP + "))";
+def DIRF: SP + "-(?:delete" + NW + "|(?:exec|execdir|ok|okdir)" + NW + ".*(?:" + BWR + "|" + NB + "(?:ba|da|z|k)?sh" + NA + "))";
+def FABS: NB + "find" + NA + ".*?" + DANC + "(?:\\.cc-sessions|\\.ccrc" + SEPP + "kit)" + BT;
+def FREL: NB + "find" + NA + "(?:" + SP + "+-[HLPD]" + NS + "*)*" + SP + "+(?:\\./*(?=$|" + SP + ")|-|!|\\()";
+def dseg($d; $fr; $rel):
+  (test(NB + "(?:cp|mv|rsync|install|ln|scp)" + NA) and test($d + DIRL))
+  or (test(NB + "(?:cp|mv|install)" + NA) and test(DIRT + $d))
+  or (test(NB + "(?:mv|rm|rmdir|unlink|shred)" + NA) and test($d))
+  or (test(NB + "tar" + NA) and test(DIRX) and (test(DIRC + $d) or ($rel and (test(DIRC) | not))))
+  or (test(NB + "unzip" + NA) and (test(SP + "-d" + SP + "*" + NS + "*?" + $d) or ($rel and (test(SP + "-d") | not))))
+  or (test($fr) and test(DIRF));
 def PMEX: "^" + SP + "*(?:ls|rm)" + NW;
 def PMBULK: NB + "(?:tar|zip|grep|rg)" + NA;
 def PMCOPY: NB + "(?:cp|rsync|scp)" + NA;
@@ -6047,15 +6079,28 @@ def apmatch:
   (select(test("kit")) | kstrip | select(test(AKIT) and (hbt(SEG; BWR; AKIT) or findw(AKIT) or xargsw(AKIT))) | "account\ta write under the ccrc package or of a kit route file or pin"),
   (select(test("\\.cc-sessions") and test(AKG) and (any(split(SEG; null)[]; kgw(AKG)) or ((findw(AKG) or xargsw(AKG)) and kgany(AKG)))) | "account\ta write through a glob under ~/.cc-sessions, which can reach the ccrc package or a kit route file or pin"),
   (select(test("\\.cc-sessions")) | kstrip | select(cdthen(CDT("\\.cc-sessions"); "kit|[*?\\[{]"; kitrel)) | "account\ta write of the ccrc package, a kit route file or a pin, after a cd into ~/.cc-sessions"),
-  (select(test("\\.cc-sessions")) | kstrip | select(cdthen(CDT(AKDIR); BWR; kitin)) | "account\ta write to a relative name after a cd into ~/.cc-sessions/kit, which is the ccrc package"),
+  (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(cdthen(CDT(AKDIR); BWR; kitin)) | "account\ta write to a relative name after a cd into ~/.cc-sessions/kit, which is the ccrc package"),
   (select(test("\\.cc-sessions") and test("[$`]")) | kstrip | select(test(AKDYN) and hbt(SEG; BWR; AKDYN)) | "account\ta write to a name under ~/.cc-sessions that a variable or a command substitution builds, which can reach the ccrc package or a kit route file or pin"),
   (select(test("\\.cc-sessions") and test("ln")) | kstrip | select(lnsym) | "account\ta symbolic link to or from ~/.cc-sessions, through which a later write could reach the ccrc package"),
   (select(test("account-op") and any(split(SEG; null)[]; test(AOPRUN))) | "account\ta direct run of the account script"),
   (select(test("env") and (test(ENVS) or any(split(SEG; null)[]; test(ENVB) or (test(BSHC) and (sub(BSHC; "") | test(ENVB)))))) | "account\tprinting the whole environment");
+def CCT: "(?:(?<n>/[^" + WS + META + "])|(?=$|/|[" + WS + META + "]))";
+def CCG: DANC + "\\.ccrc" + SEPP + "(?<g>" + GLOBM + ")" + CCT;
+def CCGREL: "(?<=[" + WS + "=:<>(" + $q + "\"])(?:\\./)?(?<g>" + GLOBM + ")" + CCT;
+def kitg: gsub("[\\\\" + $q + "\"]"; "") | . as $c | g2re as $r
+  | ($c | test("[(@+$`]|!$|\\[\\^|\\{[^}]*\\.\\.|\\[[^\\]]*[*?{]")) or (([$c | match("\\["; "g")] | length) != ([$c | match("\\]"; "g")] | length))
+    or (([$c | match("\\{"; "g")] | length) != ([$c | match("\\}"; "g")] | length)) or ($r | test("[{}]")) or (try ("kit" | test("^(?:" + $r + ")$"; "i")) catch true);
+def ccgm($re): [match($re; "g") | select(.captures[1].string != null or (.captures[0].string | kitg)) | .offset];
+def ccgw($re): ccgm($re) as $m | ($m | length) > 0 and (.[0:($m | last)] | test(BWR));
+def dmatch:
+  (select(test("\\.ccrc") and test(CCG) and (any(split(SEG; null)[]; ccgw(CCG)) or ((findw(CCG) or xargsw(CCG)) and (ccgm(CCG) | length) > 0))) | "account\ta write through a glob under ~/.ccrc that can name the kit package store"),
+  (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(any(split(SEG; null)[]; dseg(RD; FABS; false)) or xargsw(FABS)) | "account\ta write that names ~/.cc-sessions or the kit package store itself as its destination, which holds the ccrc package and every kit route file and pin"),
+  (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(cdthen(CDT("(?:\\.cc-sessions|" + AKDIR + ")"); BWR + "|" + NB + "find" + NA; dseg(DOT; FREL; true))) | "account\ta write into the current directory after a cd into ~/.cc-sessions or the kit package store"),
+  (select(test("\\.ccrc")) | kstrip | select(cdthen(CDT("\\.ccrc"); "kit|[*?\\[{]"; hb1(BWR; "(?<=[" + WS + "=:<>(" + $q + "\"])(?:\\./)?kit" + BT) or ccgw(CCGREL))) | "account\ta write of the kit package store, or a glob that can name it, after a cd into ~/.ccrc");
 def APSEC: "/\\.cc-secrets(?:/|$)|/\\.cc-sessions/\\.door(?:/|$)|/\\.ccrc/auth-scratch(?:/|$)|/\\.ccrc/codex/[^/]+/runtime\\.env$|/\\.ccrc/agent\\.env$|/\\.ccrc/linear(?:/|$)|/\\.ccrc/linear\\.key$|/\\.ccrc/operator-secrets(?:/|$)|/\\.ccrc/operator-model\\.db|/\\.ccrc/privacy-journal\\.log$|/\\.ccrc/privacy-journal\\.torn(?:/|$)|/ccrc-backups/[^/]+/operator-model\\.db|/\\.ccrc/coordination-restore\\.(?:stage|foreign)/[^/]+/operator-model\\.db";
 def APWD: "/\\.cc-sessions/\\.(?:auth|accounts|door)(?:/|$)";
 def APRF: "/\\.ccrc/accounts\\.(?:json|sh)$";
-def APKIT: "/\\.cc-sessions/(?:kit(?:/|$)|[^/]+\\.kit(?:pin)?$)";
+def APKIT: "/\\.cc-sessions/(?:kit(?:/|$)|[^/]+\\.kit(?:pin)?$)|/\\.ccrc/kit(?:/|$)";
 def kitexempt: startswith("/") and (pnorm | test("^" + KTMP + "/"));
 def acctpath($t; $i):
   if ($t | edittool) then first(($i.file_path, $i.notebook_path) | select(type == "string") | . as $raw | pnorm | select(test(APSEC) or test(APWD) or test(APRF) or (test(APKIT) and ($raw | kitexempt | not))) | "account\ta write to an account path")
@@ -6071,12 +6116,12 @@ def pathwhy($t):
 (.tool_name | if type == "string" then . else "" end) as $t
 | (.tool_input | if type == "object" then . else {} end) as $i
 | if $mode == "deny" then
-    (if $t == "Bash" then ($i.command | if type == "string" then first((., norm) | (fmatch, xmatch) | select(startswith("verb\t") or startswith("surface\t") or startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first((., norm) | bmatch) // "" else "" end)
+    (if $t == "Bash" then ($i.command | if type == "string" then first((., norm) | (fmatch, xmatch) | select(startswith("verb\t") or startswith("surface\t") or startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first((., norm) | bmatch) // first((., norm) | dmatch) // "" else "" end)
      elif ($t | edittool) then (first(($i.file_path, $i.notebook_path) | select(type == "string" and test("approval-signing|approval-verify\\.mjs")) | "surface\ta write to the approval surface") // acctpath($t; $i) // first(($i.file_path, $i.notebook_path) | select(type == "string") | pnorm | select(test(BUILDX)) | BW) // first(($i.file_path, $i.notebook_path) | select(type == "string") | pnorm | select(test(TRUST)) | BTR) // "")
      elif $t == "Read" or $t == "Grep" or $t == "Glob" then (first(($i.file_path, $i.path, (if $t == "Glob" then $i.pattern else empty end)) | select(type == "string" and test("approval-signing")) | "surface\ta read of a signing key") // acctpath($t; $i) // "")
      else "" end)
   elif $mode == "account" then
-    (if $t == "Bash" then ($i.command | if type == "string" then first((., norm) | (fmatch, xmatch) | select(startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // "" else "" end)
+    (if $t == "Bash" then ($i.command | if type == "string" then first((., norm) | (fmatch, xmatch) | select(startswith("account\t"))) // first(pmatch) // first((., norm) | apmatch) // first(select(test(QZANC)) | (., norm) | qzmatch) // first((., norm) | dmatch) // "" else "" end)
      else acctpath($t; $i) // "" end)
   elif $t == "Bash" then ($i.command | if type == "string" then first(fmatch, pmatch) // "" else "" end)
   elif ($t | startswith("mcp__")) and any($i | .. | strings; first(fmatch, pmatch) != null) then "other\tan MCP call naming a forbidden act"
@@ -6085,7 +6130,7 @@ def pathwhy($t):
 # The prefilter reads a Bash payload with its quotes and backslashes removed (`apf`), and a JSON-escaped backslash-newline
 # first, as `norm` does in the program: `c''cd ws-rm` and `c\cd ws-rm` name `ccd` only once bash has removed them.
 # A bare `env` word in the payload (D-6202's prefilter): `env` not inside a longer name (`.env`, `venv`, `ENV_X=`).
-APF_ENV_RE='(^|[^A-Za-z0-9_.-])env([^A-Za-z0-9_.=-]|$)' APF_ACCT_STRIP_MAX=8192
+APF_ENV_RE='(^|[^A-Za-z0-9_.-])env([^A-Za-z0-9_.=-]|$)' APF_ACCT_STRIP_MAX=8192 APF_DW_RE='(^|[^A-Za-z0-9_])(cp|mv|rm|ln|scp|rsync|install|tar|unzip|find|rmdir|unlink|shred|xargs)([^A-Za-z0-9_]|$)'
 apf="" amode=""
 if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]]; then
   apf=$payload
@@ -6115,7 +6160,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]
     # A `$` or a backtick after `.cc-sessions` (a name something builds) and an `ln` reach it too: the dynamic-name and the
     # symbolic-link rows.
     [[ "$apf" == *.cc-sessions* && ( "$apf" == *.cc-sessions*[*?[\{\(]* || "$apf" == *.cc-sessions*'$'* || "$apf" == *.cc-sessions*'`'* \
-       || "$apf" == *cd* || "$apf" == *pushd* || "$apf" == *ln[[:space:]]* ) ]] && apf_cs=1
+       || "$apf" == *cd* || "$apf" == *pushd* || "$apf" == *ln[[:space:]]* || "$apf" =~ $APF_DW_RE ) ]] && apf_cs=1
     [[ -n "$apf_cs" || "$apf" == *account* || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
        || "$apf" == *runtime.env* || "$apf" == *.auth* || "$apf" == *.ccrc*linear* || "$apf" == *operator-secrets* \
        || "$apf" == *operator-model.db* || "$apf" == *privacy-journal* || "$apf" == *.ccrc* || "$apf" == *.door* \

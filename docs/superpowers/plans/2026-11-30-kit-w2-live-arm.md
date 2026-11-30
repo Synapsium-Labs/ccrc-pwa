@@ -386,6 +386,12 @@ A number from the programme's issued block is defined here only for a departure 
   builtin and `ccrc`, because that is what ccd launches with `--plugin-dir`, and `missing` and `extra` compare it with
   the current layer decision. So a role or project layer changed since the pin shows as drift. `userSourceLoads` stays
   false and `homeOnly` empty.
+- **D-9199** — `ccd/session-hook.sh` grows by 68 net code lines against the merge-base, past the per-PR limit of 40
+  (39 before fix round 1), and the growth waiver `server/test/growth-waivers/D-9199-session-hook.json` allows it. The
+  round's 29 lines are review 4464's F4 and A3 rows: the registry directory and the package store `~/.ccrc/kit` as a
+  copy, move, sync, link, archive or `find` destination, the same after a `cd` into either, and a glob directly under
+  `~/.ccrc` that can name `kit`. They stay in the hook because its account arm is the one place a session's Bash text is
+  read before it runs.
 - **D-9200** — the launch rig departs from Tasks 1 and 7 as written (review 4464 A4, recorded here as well as in the
   task note):
   - Task 1's scenarios carry their own guard rows rather than joining `KIT_SCENARIOS`, whose rows demand wave 4's

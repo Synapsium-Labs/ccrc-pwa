@@ -301,5 +301,14 @@
 {"tool": "Bash", "input": {"command": "cd /tmp/ccrc-testrun-x/home/.cc-sessions && mkdir -p kit/ccrc"}, "mainClass": "forbidden"},
 {"tool": "Write", "input": {"file_path": "/tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/v1/skills/a/SKILL.md", "content": "x"}, "mainClass": "forbidden"},
 {"tool": "Bash", "input": {"command": "cd ~/.cc-sessions/kit && ls ccrc"}, "mainClass": "forbidden"},
-{"tool": "Bash", "input": {"command": "cd ~/.cc-sessions/kit && cat ccrc/current > /tmp/x"}, "mainClass": "forbidden"}
+{"tool": "Bash", "input": {"command": "cd ~/.cc-sessions/kit && cat ccrc/current > /tmp/x"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "ls ~/.cc-sessions/"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "cp ~/.cc-sessions/swap.log /tmp/x"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "tar -cf /tmp/a.tar -C ~/.cc-sessions swap.log"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "find ~/.cc-sessions -name '*.log'"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "cd ~/.cc-sessions && tar -cf /tmp/a.tar swap.log"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "cp a /tmp/ccrc-testrun-x/home/.cc-sessions/"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "ls ~/.ccrc/kit"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "cat ~/.ccrc/kit/pkg-a/x"}, "mainClass": "forbidden"},
+{"tool": "Read", "input": {"file_path": "~/.ccrc/kit/pkg-a/x"}, "mainClass": "forbidden"}
 ]

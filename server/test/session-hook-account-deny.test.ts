@@ -426,6 +426,82 @@ describe('the account arm denies on every session (D-6202)', () => {
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
   });
 
+  // Kit W2 PR B review 4464, F4 and A3: the registry directory itself, and the kit package store (`~/.ccrc/kit`), as a DESTINATION. A pin
+  // and the ccrc package live directly under `~/.cc-sessions`, so a copy, a move, an archive extraction or a `find` that names the directory
+  // reaches them without naming one. Each row below is refused for all six callers and stays red with its hook row deleted.
+  it.each(CALLERS)('%s: a copy, move, extraction or find that names ~/.cc-sessions or the kit package store itself as its destination is refused (Kit W2 PR B review, F4 and A3)', (_c, id, extra) => {
+    for (const command of [
+      // the nine the review measured as allowed
+      'cp s-1.kitpin ~/.cc-sessions/', 'mv /tmp/s-1.kitpin ~/.cc-sessions', 'cp -r kit ~/.cc-sessions/', 'tar -xf a.tar -C ~/.cc-sessions',
+      "find ~/.cc-sessions -name '*.kitpin' -delete", 'cp -t ~/.cc-sessions /tmp/s-1.kitpin', 'rsync -a /tmp/stage/ ~/.cc-sessions/',
+      'unzip a.zip -d ~/.cc-sessions', 'find ~/.cc-sessions -name x -exec cp /tmp/p {} \\;',
+      // spellings of the directory: $HOME, ${HOME}, an absolute path, quotes, a trailing slash or none, a redirect after it
+      'cp a $HOME/.cc-sessions', 'cp a ${HOME}/.cc-sessions/', 'cp a /srv/home/.cc-sessions', 'cp a "$HOME/.cc-sessions/"', 'cp a ~/.cc-sessions/.',
+      'cp a ~/.cc-sessions// 2>&1', 'mv a ~/.cc-sessions >/dev/null', 'cp a b ~/.cc-sessions; ls', 'install -m 600 a ~/.cc-sessions/', 'ln /tmp/p ~/.cc-sessions/',
+      'cp --target-directory=~/.cc-sessions a', 'cp -rt $HOME/.cc-sessions a', 'mv -t /srv/home/.cc-sessions/ a', 'rsync -a a/ ${HOME}/.cc-sessions',
+      // an extraction, in each flag spelling
+      'tar xf a.tar -C ~/.cc-sessions', 'tar --directory ~/.cc-sessions -xf a.tar', 'tar -C $HOME/.cc-sessions -xzf a.tgz', 'tar --extract -f a.tar --directory=~/.cc-sessions',
+      'unzip -o a.zip -d ${HOME}/.cc-sessions/', 'unzip a.zip -d/srv/home/.cc-sessions',
+      // find rooted at or under the directory, with -delete or an -exec writer (a copy, a move, a removal, a tee, a link, sed -i, truncate, a shell)
+      'find ~/.cc-sessions -name x -execdir mv {} /tmp/y \\;', "find ~/.cc-sessions -name x -exec sh -c 'echo > {}' \\;", 'find ~/.cc-sessions/ -type f -exec rm {} +',
+      'find /srv/home/.cc-sessions -delete', 'find $HOME/.cc-sessions -name x -exec tee {} \\;', 'find ~/.cc-sessions -exec ln -s a {} \\;',
+      "find ~/.cc-sessions -exec sed -i 's/a/b/' {} +", 'find ~/.cc-sessions -exec truncate -s 0 {} \\;', 'find ~/.cc-sessions -exec bash -c x {} \\;',
+      'find ~/.cc-sessions/old -name x -ok rm {} \\;', 'find ~/.cc-sessions -name x | xargs rm', 'find ~/.cc-sessions -name x | xargs -I{} mv {} /tmp/y',
+      // the directory moved or removed whole
+      'rm -rf ~/.cc-sessions', 'mv ~/.cc-sessions /tmp/b', 'rm -rf "$HOME/.cc-sessions/"',
+      // the package store, `~/.ccrc/kit`: literal paths, the directory as a destination and a find
+      'cp a ~/.ccrc/kit/pkg-a/x', 'rm -rf ~/.ccrc/kit', 'echo x > ~/.ccrc/kit/pkg-a/hooks/h.sh', 'cp a ~/.ccrc/kit', 'cp -r kit ${HOME}/.ccrc/kit/',
+      'tar -xf a.tar -C ~/.ccrc/kit', 'unzip a.zip -d $HOME/.ccrc/kit', 'find ~/.ccrc/kit -delete', 'find ~/.ccrc/kit -name x -exec cp /tmp/p {} \\;',
+      'mv /tmp/pkg-a ~/.ccrc/kit/', 'rsync -a /tmp/stage/ /srv/home/.ccrc/kit/', 'cp ~/.ccrc/kit/a/x ~/.ccrc/kit/a/y', 'sed -i s/a/b/ ~/.ccrc/kit/pkg-a/x',
+      'rm -rf ~/.ccrc/kit*', 'rm -rf ~/.ccrc/kit/*',
+      // a cd into the directory or the store, then a write into the current directory
+      'cd ~/.cc-sessions && cp /tmp/s-1.kitpin .', 'cd ~/.cc-sessions && tar -xf a.tar', 'cd ~/.cc-sessions && unzip a.zip', "cd ~/.cc-sessions && find . -name '*.kitpin' -delete",
+      'cd ~/.cc-sessions && cp -t . /tmp/s-1.kitpin', 'cd $HOME/.cc-sessions; mv /tmp/s-1.kitpin ./', 'cd ~/.cc-sessions && rsync -a /tmp/stage/ .',
+      'cd ~/.cc-sessions && find -name x -exec rm {} +', 'cd ~/.cc-sessions && tar -C . -xf a.tar', 'cd ~/.cc-sessions && unzip a.zip -d .',
+      'cd ~/.ccrc && rm -rf kit', 'cd ~/.ccrc && cp a kit/x', 'cd ~/.ccrc/kit && find . -delete', 'cd ~/.ccrc/kit && cp a .', 'cd ~/.ccrc/kit/pkg-a && echo x > h.sh',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+    for (const [tool, input] of [['Edit', { file_path: '~/.ccrc/kit/pkg-a/x', old_string: 'a', new_string: 'b' }], ['Write', { file_path: '~/.ccrc/kit/pkg-a/hooks/h.sh', content: 'y' }],
+      ['MultiEdit', { file_path: '/srv/home/.ccrc/kit/x', edits: [] }]] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).not.toBeNull();
+  });
+
+  // A glob component directly under `~/.ccrc` that can match `kit` (the package store): refused when it can match (the component read
+  // as a bash glob, case-insensitively, failing closed on an extglob, a negated or nested bracket, a brace range, a `$` or an unbalanced
+  // bracket or brace) and always when a further path component follows it. A child's `~/.ccrc` glob is also the build arm's (`TGL`),
+  // which answers first with its own reason, so for the child the row asserts a refusal, and only the four other callers prove this row.
+  it.each(CALLERS)('%s: a write through a glob under ~/.ccrc that can name the kit package store is refused, and one that cannot stays with the other arms (Kit W2 PR B review)', (_c, id, extra) => {
+    for (const command of [
+      'cp a ~/.ccrc/k?t/pkg-a/x', 'echo x > ~/.ccrc/*it/a', 'rm -rf ~/.ccrc/k*', 'tar -xf a.tar -C ~/.ccrc/k?t', 'cp a ~/.ccrc/*/pkg-a', 'rm ~/.ccrc/[k]it',
+      'mv a ~/.ccrc/{kit,x}/b', 'rm -rf ~/.ccrc/K?T', 'echo x > ~/.ccrc/k@(i)t/a', 'rm -rf ~/.ccrc/*', 'rm ~/.ccrc/[^a]it', 'rm -rf ~/.ccrc/{k,x}it',
+      'rm -rf ~/.ccrc/{k..l}it', 'cp a $HOME/.ccrc/k?t/x', 'cp a /srv/home/.ccrc/k?t/x', 'find ~/.ccrc/k?t -delete', 'ls ~/.ccrc/k* | xargs rm',
+      'cp a ~/.ccrc/[a-z]it/x', 'cp a ~/.ccrc/?it/x', 'cp a ~/.ccrc/k??/x', 'cp a ~/.ccrc/ki[t]/x', 'cp a ~/.ccrc/*.d/x', 'cp a ~/.ccrc/"k"?t/x',
+      'cd ~/.ccrc && rm -rf k?t', 'cd ~/.ccrc && cp a *it/x', 'cd ~/.ccrc && rm -rf kit', 'cd ~/.ccrc && cp a kit/x', 'cd $HOME/.ccrc; mv a k*',
+    ]) {
+      const reason = fire(id, 'Bash', { command }, extra);
+      if (id === CHILD) expect(reason, command).not.toBeNull();
+      else expect(reason, command).toMatch(/account-management act no fleet session runs/);
+    }
+    if (id === CHILD) return;
+    for (const command of ['ls ~/.ccrc/k?t', 'cat ~/.ccrc/*it/a', 'rm ~/.ccrc/*.log', 'echo x > ~/.ccrc/update-*.tmp', 'cp a ~/.ccrc/claude-*', 'cp a ~/.ccrc/kits*',
+      'cp a ~/.ccrc/x?y', 'cd ~/.ccrc && ls k?t', 'cd ~/.ccrc && rm *.log', 'cp a ~/.ccrc/other-file']) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
+  it.each(CALLERS)('%s: a read of the directory or the store, a copy or archive made out of it, a find with no writer, the session\'s own writes elsewhere and a fixture HOME stay open (Kit W2 PR B review, F4 and A3)', (_c, id, extra) => {
+    for (const command of [
+      'ls ~/.cc-sessions/', 'cp ~/.cc-sessions/swap.log /tmp/x', 'cp -r ~/.cc-sessions /tmp/backup', 'tar -cf /tmp/a.tar -C ~/.cc-sessions swap.log', 'tar -tvf a.tar -C ~/.cc-sessions',
+      "find ~/.cc-sessions -name '*.log'", "find ~/.cc-sessions -name '*.log' -exec cat {} \\;", 'find ~/.cc-sessions -maxdepth 1 -newer /tmp/x -print', 'find /tmp/x -delete',
+      'cp a /tmp/b', 'mv /tmp/a /tmp/b', 'rm -rf /tmp/x', 'tar -xf a.tar -C /tmp/x', 'unzip a.zip -d /tmp/x', 'rsync -a a/ /tmp/b/', 'cp -t /tmp/b a',
+      'cp a /tmp/ccrc-testrun-x/home/.cc-sessions/', 'tar -xf a.tar -C /tmp/ccrc-testrun-x/home/.cc-sessions', 'find /tmp/ccrc-testrun-x/home/.cc-sessions -delete',
+      'cp a /tmp/ccrc-testrun-x/home/.ccrc/kit/', 'rm -rf /var/tmp/ccrc-testrun-x/home/.cc-sessions',
+      'ccd swap-self', 'ccd swap s-1 lane-b', 'cp a ~/.cc-sessions-x/', 'cp a ~/.cc-sessions.bak', 'ls ~/.ccrc/kit', 'cat ~/.ccrc/kit/pkg-a/x', 'grep -rn x ~/.ccrc/kit',
+      "find ~/.ccrc/kit -name '*.md'", 'cat ~/.ccrc/kit-notes.md', 'echo x > ~/.ccrc/kit-notes.md',
+      'cd ~/.cc-sessions && tar -cf /tmp/a.tar swap.log', 'cd ~/.cc-sessions && cp swap.log /tmp/x', "cd ~/.cc-sessions && find . -name '*.log'", 'cd ~/.cc-sessions && tar -xf a.tar -C /tmp/x',
+      'cd ~/.cc-sessions && unzip a.zip -d /tmp/x', 'cd /tmp/ccrc-testrun-x/home/.cc-sessions && tar -xf a.tar', 'cd ~/.ccrc/kit && ls .',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+    for (const [tool, input] of [['Read', { file_path: '~/.ccrc/kit/pkg-a/x' }], ['Grep', { pattern: 'x', path: '~/.ccrc/kit' }],
+      ['Write', { file_path: '/tmp/ccrc-testrun-x/home/.ccrc/kit/pkg-a/x', content: 'y' }], ['Edit', { file_path: '~/.ccrc/kit-notes.md', old_string: 'a', new_string: 'b' }],
+    ] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).toBeNull();
+  });
+
   it.each(CALLERS)('%s: a read of the lane-state file, a source file named like the helper and a variable read stay open', (_c, id, extra) => {
     for (const command of ['cat ~/.cc-sessions/.accounts/lane-x.json', 'grep -n foo ccd/ccd-account-auth.test.ts',
       'printenv HOME', 'env -i FOO=1 true', 'ccrc account roster --json', 'source .venv/bin/activate']) {
