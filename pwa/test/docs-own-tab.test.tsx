@@ -648,11 +648,15 @@ describe('the reader’s Back at the Docs index', () => {
 //   the action in the desk row (`ActionsRow`, form 'row') ........ "a desk: one link …"
 //   the action in `CompactPanelTail` ............................. "a phone: one link …, in Page details"
 //   `DocsTabContext` read by `DocsScreen` ......................... "a Docs tab draws none"
+//   the leaf gate (`isLeafPage`) .................................. "the index, a project page and a section or directory listing …"
 //   `onHash` reporting without `push` ............................ "an ordinary scroll report leaves the place alone"
 //   the re-key on a redirect ...................................... "a non-canonical address with a fragment"
 //   the effect that drops a place no longer for `here` ........... "a place never comes back with the document"
-//   the `at === here` check on read ................................ "a document with no target of its own has none"
+//   the `at === here` check on read ................................ "the render that follows a move away never shows the place …"
 //   `DocLink` reporting an in-app fragment ........................ "a link to a fragment of another document"
+//   a Forward reporting a jump only when a link can name it ......... "Back and Forward after a jump outside the fragment grammar"
+//   the jump's grammar fact kept in the tab record ................. "Back and Forward after a jump outside the fragment grammar"
+//   a Back reporting the landed address, never `from` .............. "a pop never puts the frame's position token in the address"
 const OPEN_LINK = { name: /^Open in browser/ } as const;
 const OPEN_NAME = 'Open in browser, opens in a new tab';
 const OB_A = '/docs/demo/specs/a.md';
@@ -726,7 +730,8 @@ describe('Open in browser: the one explicit action, in the console tab', () => {
     expect(a).toHaveAttribute('target', '_blank');
     expect(a).toHaveAttribute('rel', 'noopener noreferrer');
     expect(a).toHaveAccessibleName(OPEN_NAME);
-    expect(a.getAttribute('onclick')).toBeNull();
+    // No click handler: React never writes one as an attribute and jsdom opens no `_blank` tab, so this file cannot see one. The
+    // guard is the real-Chrome file (`browser/docs-own-tab.browser.test.ts`): a handler would stop the new page it waits for.
   }
 
   it('a desk: one link in the header row, to this document in a new tab', async () => {
@@ -829,6 +834,8 @@ describe('Open in browser: the place it carries', () => {
   const push = (input: ReaderMountInput, id: string, from: string | null, inGrammar = true): void => {
     act(() => { input.onHash(id, { push: true, from, inGrammar }); });
   };
+  /** A position token of the shape the frame library sends as `from`: JSON text of an anchor, never a fragment id. */
+  const positionToken = (line: string): string => JSON.stringify({ line, offset: 0, y: 120 });
 
   for (const query of [`?ref=main`, `?at=${COMMIT_A}`, `?variant=classic`]) {
     it(`${query}: the canonical page address with the incoming fragment, joined as it came`, async () => {
@@ -894,6 +901,37 @@ describe('Open in browser: the place it carries', () => {
       await waitFor(() => expect(openHref()).toBe(OB_A));
     });
 
+    it('Back and Forward after a jump outside the fragment grammar: the pop names no place the push did not', async () => {
+      const rig = readerRig();
+      openDoc(OB_A, rig.reader);
+      const input = await frameUp(rig);
+      push(input, 'sec-2', null);
+      push(input, 'not a fragment id', positionToken('7'), false);
+      await waitFor(() => expect(openHref()).toBe(OB_A));
+      await step('back');
+      await waitFor(() => expect(openHref(), 'back onto the first jump').toBe(`${OB_A}#sec-2`));
+      await step('forward');
+      await waitFor(() => expect(openHref(), 'forward onto the jump no link can name').toBe(OB_A));
+      expect(openHref()).not.toContain('not a fragment id');
+    });
+
+    it('a pop never puts the frame\'s position token in the address: Back names where the jump was made from as the address does', async () => {
+      const rig = readerRig();
+      openDoc(`${OB_A}#intro`, rig.reader);
+      const input = await frameUp(rig);
+      await waitFor(() => expect(openHref()).toBe(`${OB_A}#intro`));
+      push(input, 'sec-1', positionToken('3'));
+      push(input, 'sec-3', positionToken('12'));
+      await waitFor(() => expect(openHref()).toBe(`${OB_A}#sec-3`));
+      await step('back');
+      await waitFor(() => expect(openHref(), 'back onto the first jump').toBe(`${OB_A}#sec-1`));
+      await step('back');
+      await waitFor(() => expect(openHref(), 'back onto the page as it was opened').toBe(`${OB_A}#intro`));
+      await step('forward');
+      await waitFor(() => expect(openHref(), 'forward to the first jump').toBe(`${OB_A}#sec-1`));
+      expect(openHref()).not.toContain('{');
+    });
+
     it('Back and Forward through the jumps the frame pushed follow the place the frame is taken to', async () => {
       const rig = readerRig();
       openDoc(OB_A, rig.reader);
@@ -902,7 +940,7 @@ describe('Open in browser: the place it carries', () => {
       push(input, 'sec-3', 'sec-1');
       await waitFor(() => expect(openHref()).toBe(`${OB_A}#sec-3`));
       await step('back');
-      await waitFor(() => expect(openHref(), 'back to where the second jump was made from').toBe(`${OB_A}#sec-1`));
+      await waitFor(() => expect(openHref(), 'back onto the first jump').toBe(`${OB_A}#sec-1`));
       await step('back');
       await waitFor(() => expect(openHref(), 'back to the top').toBe(OB_A));
       await step('forward');
@@ -948,9 +986,31 @@ describe('Open in browser: the place it carries', () => {
       await waitFor(() => expect(openHref()).toBe(OB_B));
       expect(openHref()).not.toContain('#');
     });
+
+    it('the render that follows a move away never shows the place it left, before the effect drops it too', async () => {
+      openDoc(`${OB_A}#sec-2`, null);
+      await waitFor(() => expect(openHref()).toBe(`${OB_A}#sec-2`));
+      // Every value the action's address takes, the ones a later render replaced included: a context menu or a middle click can
+      // read the address in the one render before the effect runs.
+      const seen: string[] = [];
+      const keep = (records: MutationRecord[]): void => {
+        for (const r of records) {
+          if (r.oldValue !== null && r.target instanceof Element && r.target.matches('a.docs-open-in-browser')) seen.push(r.oldValue);
+        }
+      };
+      const watch = new MutationObserver(keep);
+      watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['href'], attributeOldValue: true });
+      act(() => { navigate(OB_B); });
+      await waitFor(() => expect(openHref()).toBe(OB_B));
+      keep(watch.takeRecords());
+      watch.disconnect();
+      expect(seen, 'the action changed address on the move').toContain(`${OB_A}#sec-2`);
+      expect(seen.filter((h) => h.startsWith(OB_B) && h.includes('#')), 'B never wore A\'s place').toEqual([]);
+    });
   });
 
-  it('the action opens nothing itself: no handler, no window.open, and this page does not move', async () => {
+  // A handler that only prevented the default would pass here (jsdom opens no `_blank` tab): the real-Chrome file is that guard.
+  it('the action opens nothing itself: no window.open, and this page does not move', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     openDoc(`${OB_A}#sec-1`, null);
     await waitFor(() => expect(openLinks()).toHaveLength(1));

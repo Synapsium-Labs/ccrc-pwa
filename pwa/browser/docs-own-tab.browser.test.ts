@@ -13,8 +13,9 @@
 // new browser tab: from the console, the bar's Docs place and the palette's "Go to Docs" move the same page, and from a Docs
 // tab the Console link does, after which Browser Back stays inside the console. The one way to a browser tab is the explicit
 // "Open in browser" action in a console document's header (at a desk, and in Page details on a phone): one real anchor that opens
-// ONE new tab on this document at the place the reader is on (query and fragment carried, `opener` cut), which draws the quiet
-// Docs tab, and leaves the page it was pressed on where it was. Every case prints its figures on a `DOT-FIGURE` line.
+// ONE new tab on this document at the place the reader is on (a `?ref=` query and the fragment carried into the opened page,
+// `opener` cut), which draws the quiet Docs tab, and leaves the page it was pressed on a console tab, at its address and its
+// scroll (read where the reader really scrolls: its frame's document). Every case prints its figures on a `DOT-FIGURE` line.
 //
 // No server, no ccd: `/api/docs` answers one leaf from fixtures, as docs-compact-head.browser.test.ts's sessions do.
 //
@@ -397,19 +398,53 @@ describe('Docs links keep to one tab, in a real Chrome', () => {
   }, 180_000);
 });
 
-// OPEN IN BROWSER, FROM A CONSOLE TAB. The console moves in place to the leaf with a fragment (the in-app move the cases above
-// make), the header's action is pressed (on a phone, Page details is opened first), and exactly one new page opens: on the same
-// document, query and fragment carried, with no `opener`, drawn as the quiet Docs tab; the page it was pressed on keeps its address
-// and its scroll. A plain Docs link of the console opens no page at all.
+// OPEN IN BROWSER, FROM A CONSOLE TAB. The console moves in place to the leaf with a `?ref=` query and a fragment (the in-app move
+// the cases above make), the header's action is pressed (on a phone, Page details is opened first), and exactly one new page
+// opens: on the same document, query and fragment carried into its first address, with no `opener`, drawn as the quiet Docs tab;
+// the page it was pressed on stays a console tab and keeps its address and its scroll. The scroll is read in every frame (at a
+// desk the shell is a fixed-height box and the reader scrolls inside its frame), must stand below the top before the press (the
+// reader opened at the fragment), and must not move. The anchor's guards are read before the press and the rest after it, each
+// on its own (`expect.soft`), so a weakened guard names itself: the task note records that pass. A plain Docs link of the
+// console opens no page at all.
+/** Every scroll reading of `page`, by frame: the page's own document and each frame's (the reader scrolls inside its frame at a
+ *  desk, where the shell is a fixed-height box), each as the largest `scrollTop` of its scrolling element and every element in it,
+ *  keyed by the frame's order and that element. A frame that cannot be read answers -1. */
+async function scrollReadings(page: Page): Promise<Record<string, number>> {
+  const out: Record<string, number> = {};
+  for (const [i, frame] of page.frames().entries()) {
+    const at = i === 0 ? 'page' : `frame${i}`;
+    try {
+      const r = await frame.evaluate(() => {
+        let top = 0;
+        let what = 'none';
+        const all: Element[] = [...document.querySelectorAll('*')];
+        if (document.scrollingElement !== null) all.unshift(document.scrollingElement);
+        for (const el of all) {
+          if (el.scrollTop > top) {
+            top = el.scrollTop;
+            what = el === document.scrollingElement ? 'scrolling-element' : `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`;
+          }
+        }
+        return { top, what };
+      });
+      out[`${at}:${r.what}`] = r.top;
+    } catch {
+      out[at] = -1;
+    }
+  }
+  return out;
+}
+
 describe('Open in browser, from a console tab, in a real Chrome', () => {
+  const QUERY = '?ref=main';
   const HASH = '#a-later-section';
   for (const [label, view] of [['1280', DESK], ['390', PHONE]] as const) {
-    it(`${label}: the action opens this document at its fragment in one new quiet tab, and this page stays where it was`, async () => {
+    it(`${label}: the action opens this document at its query and fragment in one new quiet tab, and this page stays where it was`, async () => {
       const app = await openAt(view, REFINED, '/fleet');
       try {
         await app.page.waitForFunction(() => document.querySelector('.app-shell') !== null, null, { timeout: 90_000, polling: 100 });
         // The in-app move, as `navigate` makes one: a push, then the router's own notice.
-        await app.page.evaluate((to) => { history.pushState(null, '', to); dispatchEvent(new PopStateEvent('popstate')); }, LEAF + HASH);
+        await app.page.evaluate((to) => { history.pushState(null, '', to); dispatchEvent(new PopStateEvent('popstate')); }, LEAF + QUERY + HASH);
         await leafDrawn(app);
         if (view === PHONE) {
           // The reader's frame takes ccrc's bar once ready; its title opens Page details, where the action is.
@@ -423,11 +458,23 @@ describe('Open in browser, from a console tab, in a real Chrome', () => {
           href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel'), text: a.textContent,
           inPanel: a.closest('.docs-more-panel') !== null, glyph: a.querySelector('svg[aria-hidden="true"]') !== null,
         }));
-        await app.page.waitForTimeout(500);
-        const before = await app.page.evaluate(() => ({ href: location.href, scrollY: window.scrollY }));
+        // The anchor's own guards, read before it is pressed, each reported on its own (soft): a weakened one names itself.
+        expect.soft(anchor.target, 'target: a new tab').toBe('_blank');
+        expect.soft(anchor.rel, 'rel: no opener, no referrer').toBe('noopener noreferrer');
+        expect.soft(anchor.href, 'the document with its query and the incoming fragment').toBe(LEAF + QUERY + HASH);
+        // The desk row's face is its glyph and its words; the panel's is its words and a decorative arrow.
+        if (view === PHONE) expect.soft(anchor.text).toBe('Open in browser ↗');
+        else expect.soft({ text: anchor.text, glyph: anchor.glyph }).toEqual({ text: 'Open in browser', glyph: true });
+        if (view === PHONE) expect.soft(anchor.inPanel, 'in Page details').toBe(true);
+        // The reader opened at the fragment, so what really scrolls (the frame's document at a desk) stands below its top.
+        await app.page.waitForTimeout(800);
+        const before = await app.page.evaluate(() => ({
+          href: location.href, docsTab: document.querySelector('.app-shell')?.getAttribute('data-tab') ?? null,
+        }));
+        const scrollBefore = await scrollReadings(app.page);
         const opened: Page[] = [];
         app.ctx.on('page', (p) => { opened.push(p); });
-        const popupAsked = app.ctx.waitForEvent('page');
+        const popupAsked = app.ctx.waitForEvent('page', { timeout: 30_000 });
         await link.click();
         const popup = await popupAsked;
         await popup.waitForLoadState('domcontentloaded');
@@ -442,26 +489,27 @@ describe('Open in browser, from a console tab, in a real Chrome', () => {
           actions: [...document.querySelectorAll('a')].filter((a) => (a.textContent ?? '').startsWith('Open in browser')).length,
         }));
         await app.page.waitForTimeout(300);
-        const after = await app.page.evaluate(() => ({ href: location.href, scrollY: window.scrollY }));
-        console.log(`DOT-FIGURE open-in-browser ${label} ${JSON.stringify({ anchor, firstUrl: firstUrl.pathname + firstUrl.search + firstUrl.hash, tab, before, after, newPages: opened.length, pages: app.ctx.pages().length })}`);
-        expect(anchor.target).toBe('_blank');
-        expect(anchor.rel).toBe('noopener noreferrer');
-        // The desk row's face is its glyph and its words; the panel's is its words and a decorative arrow.
-        if (view === PHONE) expect(anchor.text).toBe('Open in browser ↗');
-        else expect({ text: anchor.text, glyph: anchor.glyph }).toEqual({ text: 'Open in browser', glyph: true });
-        expect(anchor.href, 'the document and the incoming fragment').toBe(LEAF + HASH);
-        if (view === PHONE) expect(anchor.inPanel, 'in Page details').toBe(true);
-        expect(opened, 'exactly one new page').toHaveLength(1);
-        expect(app.ctx.pages()).toHaveLength(2);
-        expect(tab.opener, 'noopener: the new tab has no opener').toBe(true);
-        expect(firstUrl.pathname + firstUrl.search + firstUrl.hash, 'the address the action named, query and fragment carried').toBe(anchor.href);
-        expect(tab.at).toBe(LEAF);
-        expect(tab.docsTab, 'a fresh tab whose first page is a Docs address is the quiet Docs tab').toBe('docs');
-        expect(tab.nav).toBe(0);
-        expect(tab.sockets, 'no fleet stream in the new tab').toBe(0);
-        expect(tab.actions, 'the Docs tab offers no Open in browser').toBe(0);
-        expect(after.href, 'the page it was pressed on keeps its address').toBe(before.href);
-        expect(after.scrollY, 'and its scroll').toBe(before.scrollY);
+        const after = await app.page.evaluate(() => ({
+          href: location.href, docsTab: document.querySelector('.app-shell')?.getAttribute('data-tab') ?? null,
+        }));
+        const scrollAfter = await scrollReadings(app.page);
+        console.log(`DOT-FIGURE open-in-browser ${label} ${JSON.stringify({ anchor, firstUrl: firstUrl.pathname + firstUrl.search + firstUrl.hash, tab, before, after, scrollBefore, scrollAfter, newPages: opened.length, pages: app.ctx.pages().length })}`);
+        expect.soft(opened, 'exactly one new page').toHaveLength(1);
+        expect.soft(app.ctx.pages(), 'this page and the one it opened').toHaveLength(2);
+        expect.soft(tab.opener, 'noopener: the new tab has no opener').toBe(true);
+        expect.soft(firstUrl.pathname + firstUrl.search + firstUrl.hash, 'the first address of the new tab: query and fragment carried').toBe(LEAF + QUERY + HASH);
+        expect.soft(firstUrl.search, 'the query, opened in the browser and not only an attribute').toBe(QUERY);
+        expect.soft(tab.at, 'the new tab stays on the document and its query').toBe(LEAF + QUERY);
+        expect.soft(tab.docsTab, 'a fresh tab whose first page is a Docs address is the quiet Docs tab').toBe('docs');
+        expect.soft(tab.nav).toBe(0);
+        expect.soft(tab.sockets, 'no fleet stream in the new tab').toBe(0);
+        expect.soft(tab.actions, 'the Docs tab offers no Open in browser').toBe(0);
+        expect.soft(before.docsTab, 'the page pressed on is a console tab').toBeNull();
+        expect.soft(after.docsTab, 'and is still one').toBeNull();
+        expect.soft(after.href, 'the page it was pressed on keeps its address').toBe(before.href);
+        // Its scroll: the reading of what really scrolls is measured (non-zero) and unchanged by the press.
+        expect.soft(Math.max(...Object.values(scrollBefore)), 'a scroll reading that can change').toBeGreaterThan(0);
+        expect.soft(scrollAfter, 'and its scroll').toEqual(scrollBefore);
         expect(app.errors).toEqual([]);
       } finally {
         await app.ctx.close();

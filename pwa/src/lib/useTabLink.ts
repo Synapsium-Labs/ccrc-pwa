@@ -10,8 +10,9 @@ import type { MouseEvent } from 'react';
 import { inAppClick } from '../fleet/settingsText';
 import { navigate } from './router';
 
-/** Whether this tree is drawn in a Docs tab (`isDocsTab`). `App` provides it and the render fallback reads it; no link
- *  does, since a link behaves the same in either kind of tab. Outside its provider the answer is the console's, `false`. */
+/** Whether this tree is drawn in a Docs tab (`isDocsTab`). `App` provides it; the render fallback reads it, and the Docs
+ *  screen, which offers Open in browser only in the console's tab. No link reads it, since a link behaves the same in either
+ *  kind of tab. Outside its provider the answer is the console's, `false`. */
 export const DocsTabContext = createContext(false);
 
 /** The props an in-app anchor spreads: its address and the click that keeps a plain click in the app. */

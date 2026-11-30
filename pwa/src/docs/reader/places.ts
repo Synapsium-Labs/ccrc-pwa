@@ -25,8 +25,8 @@
 // write the tab record only through `readPlaces` and `writePlaces`; every number and every decision is `historyPlaces.ts`'s.
 // A new visit's base entry is stamped into the record (`baseIdx`) when the visit starts.
 import {
-  IDX_KEY, PLACE_KEY, beginVisit, closedByFrame, endVisit, jumpEntryUrl, landedBelowReader, pushPlace, readEntry, readerPlaceFree,
-  readerStepBack, stampVisitBase, standingOnDeadReader, visitEnds, visitKey, withExitPending, type PlaceKind,
+  IDX_KEY, PLACE_KEY, beginVisit, closedByFrame, endVisit, jumpEntryUrl, jumpNamed, landedBelowReader, pushPlace, readEntry,
+  readerPlaceFree, readerStepBack, stampVisitBase, standingOnDeadReader, visitEnds, visitKey, withExitPending, type PlaceKind,
 } from '../../lib/historyPlaces';
 import { readPlaces, setPlaceHost, writePlaces } from '../../lib/popstate';
 import { replaceFragment } from '../../lib/router';
@@ -67,7 +67,7 @@ const currentState = (): Record<string, unknown> => {
 /** Pushes one place's entry over the current state, at `url` (the page's current URL by default). False when nothing was
  *  pushed (the visit's budget is spent, there is no visit, or the history call was refused). The one push: the frame's
  *  places and the reader place both go through it. */
-function pushEntry(p: { kind: PlaceKind; id?: string; from?: string }, url: string = location.href): boolean {
+function pushEntry(p: { kind: PlaceKind; id?: string; from?: string; outOfGrammar?: true }, url: string = location.href): boolean {
   const rec = readPlaces();
   const here = readEntry(history.state);
   const pushed = pushPlace(rec, p, { idx: here.idx, place: here.place });
@@ -163,6 +163,15 @@ export function startPlaces(o: {
     }
   }
   const visit = begun.rec.visit;
+  /** What a Forward onto the jump `id` reports: the jump itself, when a link can name it (`jumpNamed`), as its push reported. */
+  const forwardPlace = (id: string): string | null => {
+    const landed = readEntry(history.state).place;
+    return landed !== null && landed.kind === 'jump' && landed.id === id && jumpNamed(readPlaces(), landed.seq) ? id : null;
+  };
+  /** What a Back from a jump reports: the frame returns to where the jump was made from, and this is that place as the address the
+   *  pop landed on names it (the page's own fragment, a jump's id, or what the scroll report wrote there). An address only ever
+   *  holds a fragment a link can name; the frame's position token (`from`) never reaches one. */
+  const backPlace = (): string | null => (location.hash.length < 2 ? null : location.hash.slice(1));
   /** Clears this body's host from the dispatcher, only while that host is still the dispatcher's. */
   let unregister: (() => void) | null = null;
 
@@ -172,12 +181,13 @@ export function startPlaces(o: {
     unregister?.();
     unregister = null;
     if (mount === null) return;
-    // A pop that takes the frame to a place of the visit is an explicit place too: Back to where a jump was made from (`from`),
-    // or to the top (`gotoTop`, the jump was made from the very top), and Forward to the jump itself (`id`, no `from`). A figure's
+    // A pop that takes the frame to a place of the visit is an explicit place too: Forward to the jump itself (no `from`), by the
+    // push's own grammar rule; Back to where the jump was made from, as the landed address names it (`from` is the frame's
+    // position token, JSON text and never a fragment); or the top (`gotoTop`, the jump was made from the very top). A figure's
     // close (`closeOverlay`) is not a place of the document.
     unregister = setPlaceHost({
       closeOverlay: () => mount.closeOverlay?.(),
-      goto: (id, from) => { o.onExplicit?.(from ?? id); mount.goto?.(id, from); },
+      goto: (id, from) => { o.onExplicit?.(from === undefined ? forwardPlace(id) : backPlace()); mount.goto?.(id, from); },
       gotoTop: (id) => { o.onExplicit?.(null); mount.gotoTop?.(id); },
     });
   };
@@ -198,7 +208,10 @@ export function startPlaces(o: {
         // A pushed move is one the reader chose. An id outside the fragment grammar cannot be written as a link's fragment, so
         // it is no place a deep link can name: it reports the top rather than a fragment made up for it.
         o.onExplicit?.(hashEntry.inGrammar ? id : null);
-        const place = { kind: 'jump' as const, id, ...(hashEntry.from === null ? {} : { from: hashEntry.from }) };
+        const place = {
+          kind: 'jump' as const, id, ...(hashEntry.from === null ? {} : { from: hashEntry.from }),
+          ...(hashEntry.inGrammar ? {} : { outOfGrammar: true as const }),
+        };
         // The entry's address is `jumpEntryUrl`'s (D-9117). An id outside the fragment grammar never reaches the address,
         // not even through the fragment replace below, and the frame's report is not swallowed.
         const at = jumpEntryUrl(location, id, hashEntry.inGrammar);

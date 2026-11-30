@@ -5,7 +5,8 @@ the reader-entry design: page navigation only. No session drawer, no handling of
 feedback, no change to the old Docs service, no second renderer, route flag, auth change, dependency or build mechanism. The
 standalone bootstrap and the service-worker lifecycle are unchanged.
 
-Base: `main` at `e2716f93168f36c2e8b5c62fb6b4efaeda258879`. Two commits, Task A then Task B, as the plan orders them.
+Base: `main` at `e2716f93168f36c2e8b5c62fb6b4efaeda258879`. Three commits, as the plan orders them: Task A, Task B, then this
+note. Review fix round 1 is a fourth commit (see "Fix round 1" below).
 
 ## What changed
 
@@ -21,7 +22,8 @@ Base: `main` at `e2716f93168f36c2e8b5c62fb6b4efaeda258879`. Two commits, Task A 
   `isDocsHref`, never from a target. Every other place, and the Docs place below the desk width, stays the command button.
 - `pwa/src/components/ConsoleLink.tsx`: an ordinary in-app anchor at every width, no target, no new-tab words. A Docs tab
   that follows it becomes the console for good, so Browser Back returns to the document inside the console.
-- Comment-only: `SessionFlows.tsx`, `SessionActionsSheet.tsx`, `markdown.tsx`, `RenderBoundary.tsx`.
+- Comment-only: `SessionFlows.tsx`, `markdown.tsx`, `RenderBoundary.tsx`. `SessionActionsSheet.tsx` has its comment and one
+  forced code change: `props.onClick?.(e)` became `props.onClick(e)`, because `TabLinkProps.onClick` is no longer optional.
 
 ### Task B: Open in browser
 
@@ -44,8 +46,14 @@ Base: `main` at `e2716f93168f36c2e8b5c62fb6b4efaeda258879`. Two commits, Task A 
   `onExplicit`.
 - `pwa/src/docs/reader/places.ts`: `startPlaces` takes `onExplicit`. A pushed jump reports its id (`null` when the id is
   outside the fragment grammar: no deep link is made up for it); the scroll report (an unpushed `onHash`) and a figure's
-  overlay report nothing; the pop dispatcher's `goto(id, from)` reports `from` (Back) or `id` (Forward), `gotoTop` reports
-  `null`. Checked against `lib/popstate.ts` and `decidePop` in `lib/historyPlaces.ts`.
+  overlay report nothing. The pops, as fix round 1 left them: a Forward (`goto(id)`) reports the jump's id only when a link
+  can name it, by the grammar fact the push kept; a Back (`goto(id, from)`) reports the fragment of the address it landed on
+  (where the frame returns the reader, the place the jump was made from, as the address names it), or none; `gotoTop`
+  reports `null`. `from` is never reported: it is the frame library's position token (JSON text), never a fragment. Checked
+  against `lib/popstate.ts` and `decidePop` in `lib/historyPlaces.ts`.
+- `pwa/src/lib/historyPlaces.ts` (fix round 1): a jump place in the tab record carries `outOfGrammar: true` when its id is outside
+  the grammar (absent otherwise, and on every older record), `parseRecord` keeps it, and `jumpNamed(rec, seq)` reads it. The
+  entry's history state carries what it always carried.
 
 ### Two design-system files (the coordinator's ruling on this run)
 
@@ -67,6 +75,7 @@ at 1.59.0, the version the generated header names; nothing was hand-edited and n
   so the no-shared-glyph pin covers it rather than exempting it.
 - `pwa/test/control-census.test.ts`: the new hand-drawn `<a>` is registered (it wears `.docs-action`, whose rule carries the
   tap floor).
+- `pwa/test/reader-places.test.ts` (fix round 1): one case for the grammar fact in the record, its round trip and `jumpNamed`.
 
 ## Evidence
 
@@ -104,7 +113,7 @@ and the two browser focus cases.
 
 | File | Tree | Result |
 |---|---|---|
-| `docs-own-tab.test.tsx` | Task A + the 18 new cases (no new module imported) | 18 failed, 50 passed: every positive case found no action |
+| `docs-own-tab.test.tsx` | Task A + the new cases (no new module imported): 20 runs, 17 `it` blocks plus a three-query loop | 18 failed, 50 passed: every positive case found no action; the two absence cases passed, as an absence does on a tree with no action (their reds are mutants (3) and, from fix round 1, (10)) |
 | `docs-own-tab.test.tsx` | Task B | 68 passed |
 | `browser/docs-own-tab.browser.test.ts` | Task B | 17 passed |
 | `docs-desk-head.test.tsx` | Task B | 41 passed |
@@ -122,18 +131,75 @@ Mutants, each alone and restored: (1) the action dropped from the desk row: the 
 run at a desk); (2) dropped from Page details: the phone case; (3) the screen ignoring the Docs tab: the "a Docs tab draws
 none" case; (4) the unpushed scroll report counted as a place: the ordinary-scroll case; (5) no re-key on a redirect: the
 non-canonical address case; (6) the stale-place effect removed: "a place never comes back with the document"; with only the
-render's address check removed nothing fails, because the effect drops a stale place first, and with both removed two cases
-fail; (7) `DocLink` not reporting an in-app fragment: the off-address fragment case; (8) the desk row drawn in plain words:
-three desk-head cases; (9) the action wearing Share's glyph: the no-shared-glyph case and the new own-glyph case.
+render's address check removed nothing failed at this round's tip, because the effect drops a stale place first (fix round 1
+adds the case that reads the render before the effect: mutant (11)); with both removed two cases fail; (7) `DocLink` not
+reporting an in-app fragment: the off-address fragment case; (8) the desk row drawn in plain words: three desk-head cases;
+(9) the action wearing Share's glyph: the no-shared-glyph case and the new own-glyph case.
+
+## Fix round 1 (review 4420)
+
+Five findings and five advisories, all accepted by the coordinator. Every check below ran as above, one file at a time.
+
+- **F1, the pop path.** A Back or Forward could put a raw id into the action's address, and more: a Back reported `from`, which the
+  frame library documents as its position token (JSON text of an anchor, up to 4096 code units), never a fragment, so every real
+  Back from a jump made away from the top reported that text. The earlier cases passed a heading id as `from`, which the real
+  frame never sends. Fixed as described under `places.ts` and `historyPlaces.ts` above: the grammar fact is kept with the stored
+  place, a Forward obeys it, and a Back reports the landed address's fragment. A first try, the newest jump at or below the
+  landed entry, was dropped: a same-document move continues the visit, so a jump from before that move could be picked.
+- **F2.** A new case records every address the action takes across a move to another document (a `MutationObserver` with old
+  values) and fails if the new document ever wears the old place, which the one render before the effect would show.
+- **F3.** The real-Chrome action cases drive the leaf with `?ref=main`, and check the opened tab's first address, its query and
+  where it stays.
+- **F4.** The scroll is read in every frame of the page: at a desk the shell is a fixed-height box and the reader scrolls in its
+  frame's document. The reader opens at the fragment, so the reading is non-zero before the press (1115 px at 1280, 1508 px at
+  390), and it must be equal after. The source tab's console mark is asserted before and after the press.
+- **F5.** The anchor's guards are asserted before the press and every assertion is soft, so a weakened guard names itself; the
+  pass is the table below.
+- **A1.** The `onclick`-attribute assertion, which could not fail, is gone; the jsdom file says the no-handler guard is the
+  real-Chrome file's (mutant (d) below). **A2.** `DocsTabContext`'s comment names its third reader, the Docs screen. **A3, A4,
+  A5.** Corrected above: the sheet file's forced change, the commit count, the mockup opener, the new-case count and the absence
+  cases' reds, and the `TextLink` list.
+
+| File | Tree | Result |
+|---|---|---|
+| `docs-own-tab.test.tsx` | 938ebd3f + the two pop cases | 2 failed, 68 passed: Back put the token into the address (`a.md#{"line":"7",…}` where `#sec-2` was due) |
+| `docs-own-tab.test.tsx` | fix round 1 | 71 passed |
+| `reader-places`, `reader-mode-places`, `reader-mode`, `reader-frame` | fix round 1 | 129, 38, 60, 91 passed |
+| `browser/docs-own-tab.browser.test.ts` | fix round 1 | 17 passed |
+| typecheck, `pwa` (covers `test/` and `browser/`) | fix round 1 | exit 0 |
+
+jsdom mutants, each alone and restored: (10) the leaf gate removed (`!isLeafPage` read as false): "the index, a project page and a
+section or directory listing draw none" fails (the project page drew it); (11) the read-time address check removed (`placeFor`
+replaced by the bare place): the new F2 case fails, the old document's place seen on the new one (`b.md#sec-2`); (12) a Forward
+not asking `jumpNamed`: the out-of-grammar pop case fails at the Forward; (13) the push not keeping the grammar fact: the same.
+Back reporting `from` again is the red run in the table.
+
+The real-Chrome pass over the two action cases (1280 and 390), each guard weakened alone in the app, both cases run, restored:
+
+| Guard weakened | Named assertions that failed |
+|---|---|
+| (a) `target="_blank"` removed | "target: a new tab"; no page opened (the popup wait timed out) |
+| (b) `rel` without `noopener` (`noreferrer` alone) | "rel: no opener, no referrer" only (`noreferrer` still cuts the opener) |
+| (c) `rel="opener"` | "rel …" and "noopener: the new tab has no opener"; with an opener the new tab shares the console's tab storage, so the quiet-tab, nav, socket and no-action checks failed too |
+| (d) a click handler that also calls `window.open` | "exactly one new page" and "this page and the one it opened" |
+| (e) the action's address without its query | the anchor's address, "the first address of the new tab", "the query, opened in the browser …" and "the new tab stays on the document and its query" |
+| (f) the tab kind (`isDocsTab`) never a Docs tab | the quiet-tab check, the nav count, "no fleet stream in the new tab", "the Docs tab offers no Open in browser" |
+| (g) a press that rewrites this page's address | "the page it was pressed on keeps its address" only |
+| (h) a press that moves the reader (the mounted frame opened at the document's top heading) | "and its scroll" only: 1115 to 39 px at 1280, 1508 to 0 at 390 |
 
 ## For the ledger
 
 - **Deviations.** None defined. No number was used.
 - **`TextLink` keeps a target.** The design system's `TextLink` always draws `target="_blank"` and relies on its click handler
-  to keep a plain click in the app. Five Docs links drawn with it (the spec link, Open the spec in Docs, an epic checkpoint's
-  evidence, the run's Open the spec, an item's document path) therefore still carry the attribute; their tests pin that a plain
-  click moves this tab and opens nothing, not that the target is absent. Removing it needs a `ui/` change or swapping them to
-  plain anchors outside this wave's files: a follow-up for the coordinator to weigh.
+  to keep a plain click in the app. Four Docs links drawn with it through `useTabLink` therefore still carry the attribute: the
+  programme's Spec link (`GoalsPanel.tsx`'s `SpecLink`), Open the spec in Docs (`GoalsPanel.tsx`), the run's spec and plan facts
+  (`RunDetailScreen.tsx`) and an epic checkpoint's evidence (`EpicBody.tsx`'s `Internal`). Their tests pin that a plain click
+  moves this tab and opens nothing, not that the target is absent. (An item's document path is not one of them: it is a heading
+  link drawn from `linkRuns` in `ItemView.tsx`, and its cases pin the target absent.) Removing it needs a `ui/` change or
+  swapping them to plain anchors outside this wave's files: a follow-up for the coordinator to weigh.
+- **One explicit opener left on purpose.** The mockup view's New tab button (`pwa/src/docs/MockupView.tsx`, `window.open` of
+  the mockup's full-page address with `noopener,noreferrer`) is an explicit button of a framed mockup, not an ordinary link, so
+  this wave leaves it as it is.
 - **Stale comments left in files other sessions hold:** `pwa/src/command/CommandLayer.tsx` (the command layer's note that
   "Go to Docs" opens a tab), `pwa/src/skins/refined/AppBar.tsx` and `pwa/src/skins/instrument/TopBar.tsx` (the place door
   "where the Docs tab rule opens a new tab"). Outside the claim and also stale: `pwa/src/ledgers/EpicBody.tsx`,
