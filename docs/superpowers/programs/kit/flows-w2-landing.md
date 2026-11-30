@@ -134,6 +134,10 @@ dependencies installed for the second); the Flows suites (`flows-model`, `flows-
 lifecycle suites, `plan-store`, and the guards in §5. `sqlite-file` timed out twice at 20 s in a 98-file batch and passed
 alone: a load flake. pwa: `tsc --noEmit`, the Flows tests and the censuses (14 files). Browser: `flows-screen` (9 cases).
 
+The first pull request run (`f83c040cba`) was red in one test my local runs had not covered: `ledgers-migration.test.ts`
+pins four `programs` columns by their place from the table's end, and migration 146's two columns moved them. The slice now
+counts them (`-21, -17`), with the reason beside it; every other server shard was green on that run.
+
 ## 10. Known limits
 
 - **The Flows writes, the default door among them, do not ask the account gate.** Wave 7's limit stands, with its follow-up
