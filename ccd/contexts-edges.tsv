@@ -80,6 +80,7 @@ _idle_for_keystroke -> _tmux_t
 _inflight_write -> _compact_lock_acquire
 _inflight_write -> _compact_lock_release
 _keep_awake_ours -> _fresh_pick_field_to
+_kit_launch_ok -> _reg_get_to
 _kit_live_compose -> _reg_get
 _kit_pin_read -> _reg_get_to
 _kit_pin_read -> _route_valid

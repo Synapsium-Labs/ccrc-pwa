@@ -452,6 +452,103 @@ describe('a person\'s instructions file is never dropped silently (M7)', () => {
   });
 });
 
+// F3 (review 4464): a live route on a STARTED session with no pin can only mean the pin was lost or removed, and a launch never
+// falls back to the home's own setup. The compose and the read-only pre-check both refuse `kit-pin-missing` before any pane
+// starts or ends; a shadow route (or none) keeps PR A's launch.
+describe('a live route whose pin is gone refuses kit-pin-missing, never a launch from the home\'s own setup (F3)', () => {
+  const NOPROFILES = 'LAUNCH_PROFILES_JSON="$HOME/no-such-profiles.json";';
+
+  it('29. started + a live route + no pin: kit-pin-missing, no pane, no pin, no settings file', () => {
+    stage(k);
+    k.planted('started');
+    expectRefused(k, k.spawn(), 'kit-pin-missing');
+    expect(k.pin()).toBeNull();
+    expect(fs.existsSync(k.dir('.cc-sessions', 'kit', 'run')), 'a refusal writes no settings file').toBe(false);
+  });
+
+  it('30. a real live launch whose pin is then removed (the session\'s own forms, or a disk fault) refuses the next spawn the same way', () => {
+    stage(k);
+    expect(k.spawn(), k.swapLog()).toHaveLength(1);
+    k.planted('started');
+    fs.rmSync(k.reg('kitpin'));
+    expectRefused(k, k.spawn(), 'kit-pin-missing');
+    expect(k.pin(), 'a refused spawn never re-derives a pin (K8)').toBeNull();
+  });
+
+  it('31. a shadow route, started, no pin: PR A\'s launch, its argv equal to a no-kit spawn\'s, and the read-only check passes', () => {
+    stage(k, { route: SHADOW }); stage(c, { route: null });
+    k.planted('started'); c.planted('started');
+    const kLines = k.spawn(), cLines = c.spawn();
+    expect(cLines.length).toBeGreaterThan(0);
+    expect(kLines).toStrictEqual(cLines);
+    expect(k.swapLog()).not.toMatch(/kit-/);
+    expect(k.pin()).toBeNull();
+    const log = k.swapLog();
+    expect(k.h.sh(`_kit_launch_ok ${ID} claude-a; echo rc=$?`)).toBe('rc=0');
+    expect(k.swapLog()).toBe(log);
+  });
+
+  it('32. a started route that is not a shadow one and has no pin refuses: v1:live: reads as a lost pin, any other text is route-kit-malformed; v1:shadow: launches', () => {
+    for (const [route, word] of [['v1:live:garbage', 'kit-pin-missing'], [routeOf('live', [CCRC, PKG_A], '0'.repeat(64)), 'kit-pin-missing'], ['garbage', 'route-kit-malformed']] as const) {
+      const r = rig();
+      try {
+        stage(r, { route });
+        r.planted('started');
+        expectRefused(r, r.spawn(), word);
+        expect(r.pin()).toBeNull();
+      } finally { r.h.cleanup(); }
+    }
+    const r2 = rig(); const c2 = rig();
+    try {
+      stage(r2, { route: 'v1:shadow:garbage' }); stage(c2, { route: null });
+      r2.planted('started'); c2.planted('started');
+      const lines = r2.spawn();
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines).toStrictEqual(c2.spawn());
+      expect(r2.swapLog()).not.toContain('kit-live-refused');
+    } finally { r2.h.cleanup(); c2.h.cleanup(); }
+  });
+
+  it('33. _kit_launch_ok: a started live route with no pin is rc 1 with the word, writes nothing; a session never started passes (its first launch decides)', () => {
+    stage(k);
+    k.planted('started');
+    const log = k.swapLog();
+    expect(k.h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=1 why=kit-pin-missing');
+    expect(k.swapLog()).toBe(log);
+    fs.rmSync(k.reg('started'));
+    expect(k.h.sh(`_kit_launch_ok ${ID} claude-a; echo rc=$?`)).toBe('rc=0');
+  });
+
+  // A5 (review 4464): `_route_valid kit` answers 2 when the launch profiles file cannot be read; the kit callers keep that word.
+  it('34. the first launch with the launch profiles unreadable: a live route refuses kit-vocab-unavailable (not route-kit-malformed), a shadow one journals it and launches, no pin either way', () => {
+    stage(k);
+    expectRefused(k, k.spawn(NOPROFILES), 'kit-vocab-unavailable');
+    expect(k.pin()).toBeNull();
+
+    const s = rig(); const sc = rig();
+    try {
+      stage(s, { route: SHADOW }); stage(sc, { route: null });
+      const lines = s.spawn(NOPROFILES);
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines).toStrictEqual(sc.spawn(NOPROFILES));
+      expect(s.swapLog()).toMatch(new RegExp(`kit-shadow-refused ${ID}: kit-vocab-unavailable`));
+      expect(s.pin()).toBeNull();
+    } finally { s.h.cleanup(); sc.h.cleanup(); }
+
+    // a value that is simply wrong keeps its own word, with the vocabulary readable
+    const bad = rig();
+    try { stage(bad, { route: 'v1:live:garbage' }); expectRefused(bad, bad.spawn(), 'route-kit-malformed'); } finally { bad.h.cleanup(); }
+  });
+
+  it('35. a torn pin under a valid shadow route whose vocabulary cannot be read refuses kit-vocab-unavailable (it cannot vouch); readable, it launches (case 19)', () => {
+    stage(k, { route: SHADOW });
+    fs.writeFileSync(k.reg('kitpin'), 'v=1 torn');
+    k.planted('started');
+    expectRefused(k, k.spawn(NOPROFILES), 'kit-vocab-unavailable');
+    expect(k.h.sh(`LAUNCH_PROFILES_JSON="$HOME/no-such-profiles.json"; _kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=1 why=kit-vocab-unavailable');
+  });
+});
+
 describe('shadow stays as PR A had it, and the seams hold', () => {
   it('19. a torn pin under a v1:shadow: route launches, its argv equal to a no-kit spawn\'s (PR A)', () => {
     stage(k, { route: SHADOW }); stage(c, { route: null });
@@ -674,5 +771,64 @@ describe('a move never ends a live-pinned pane it cannot respawn (swap, start, r
         expect(fs.existsSync(r2.dir('.cc-sessions', 'kit', 'run'))).toBe(false);
       } finally { r2.h.cleanup(); }
     }
+  });
+
+  // F3: the pin of a started, live-routed session is gone. Each move refuses with `kit-pin-missing` and the session keeps running.
+  it('36. a swap of a live-routed session whose pin is gone refuses kit-pin-missing before the old pane is touched', () => {
+    seedMove(k);
+    k.set('kit', LIVE);
+    fs.rmSync(k.reg('kitpin'));
+    const before = k.lanes();
+    const r = runMove(k, `cmd_swap ${ID} claude-b`);
+    expect(r.code, r.out).not.toBe(0);
+    expect(kills(k), 'no kill, no unit stop').toEqual([]);
+    expect(k.h.calls().filter((c) => c.startsWith('tmux new-session'))).toEqual([]);
+    expect(k.h.reg(ID, 'wrapper')).toBe('claude');
+    expect(refused(k)).toHaveLength(1);
+    expect(refused(k)[0]!.replace(/^\S+ \S+ /, '')).toBe(`kit-live-refused ${ID}: kit-pin-missing`);
+    expect(k.h.reg(ID, 'swapblocked')).toContain('kit: kit-pin-missing');
+    expect(k.pin()).toBeNull();
+    expect(k.lanes()).toStrictEqual(before);
+  });
+
+  it('37. the restart after a refused swap, the pin lost under it, starts nothing and says kit-pin-missing', () => {
+    seedMove(k);
+    k.set('kit', LIVE);
+    const r = runMove(k, `tmux() { echo "tmux $*" >> "$HOME/ccd-calls"
+        case "\${1:-}" in
+          kill-session) _reg_set ${ID} uuid 22222222-2222-4222-8222-222222222222; rm -f "$HOME/.cc-sessions/${ID}.kitpin" ;;
+          has-session) echo "can't find session: x" >&2; return 1 ;;
+        esac; return 0; };
+      cmd_swap ${ID} claude-b`);
+    expect(r.code, r.out).not.toBe(0);
+    expect(k.h.calls().filter((c) => c.startsWith('tmux kill-session'))).toHaveLength(1);
+    expect(k.h.calls().filter((c) => c.startsWith('tmux new-session'))).toEqual([]);
+    expect(refused(k)).toHaveLength(1);
+    expect(refused(k)[0]!.replace(/^\S+ \S+ /, '')).toBe(`kit-live-refused ${ID}: kit-pin-missing`);
+    expect(k.h.reg(ID, 'swapblocked')).toContain('the session is down, not restarted: kit: kit-pin-missing');
+  });
+
+  it('38. ccd start (a resume) of a stopped, live-routed row whose pin is gone refuses before it writes anything; the row stays stopped', () => {
+    seedMove(k);
+    k.set('kit', LIVE);
+    fs.rmSync(k.reg('kitpin'));
+    k.h.sh(`: > "$HOME/.cc-sessions/${ID}.stopped"`);
+    const r = runMove(k, `CCD_IN_UNIT=1 cmd_start ${ID}`);
+    expect(r.code, r.out).not.toBe(0);
+    expect(k.h.calls().filter((c) => c.startsWith('tmux new-session'))).toEqual([]);
+    expect(fs.existsSync(k.reg('stopped'))).toBe(true);
+    expect(refused(k)).toHaveLength(1);
+    expect(refused(k)[0]!.replace(/^\S+ \S+ /, '')).toBe(`kit-live-refused ${ID}: kit-pin-missing`);
+    expect(k.pin()).toBeNull();
+  });
+
+  it('39. a shadow route and no pin on a started session: a swap goes through as on main', () => {
+    seedMove(k);
+    k.set('kit', SHADOW);
+    fs.rmSync(k.reg('kitpin'));
+    const r = runMove(k, `cmd_swap ${ID} claude-b`);
+    expect(refused(k), r.out).toEqual([]);
+    expect(kills(k).length, r.out).toBeGreaterThan(0);
+    expect(k.h.reg(ID, 'wrapper')).toBe('claude-b');
   });
 });

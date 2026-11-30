@@ -81,6 +81,30 @@ describe('ws-add --route kit=<value> (the mint)', () => {
   });
 });
 
+describe('_route_valid kit has three answers (review 4464 A5)', () => {
+  it('rc 0 in the vocabulary, rc 1 not in it, rc 2 when the launch profiles cannot be read (absent, not JSON, not an object): never folded into rc 1', () => {
+    expect(h.sh(`_route_valid kit '${VALID}'; echo "rc=$?"`)).toBe('rc=0');
+    expect(h.sh(`_route_valid kit '${VALID.replace(':reviewer:', ':janitor:')}'; echo "rc=$?"`)).toBe('rc=1');
+    expect(h.sh(`_route_valid kit 'garbage'; echo "rc=$?"`)).toBe('rc=1');
+    fs.writeFileSync(path.join(h.home, 'not-json.json'), 'not json {');
+    fs.writeFileSync(path.join(h.home, 'an-array.json'), '[1,2]');
+    for (const f of ['$HOME/no-such.json', '$HOME/not-json.json', '$HOME/an-array.json']) {
+      expect(h.sh(`LAUNCH_PROFILES_JSON="${f}"; _route_valid kit '${VALID}'; echo "rc=$?"`), f).toBe('rc=2');
+      // a value that fails the shape never reaches the file: rc 1 whatever the file holds
+      expect(h.sh(`LAUNCH_PROFILES_JSON="${f}"; _route_valid kit 'garbage'; echo "rc=$?"`), f).toBe('rc=1');
+    }
+  });
+
+  it('ws-add --route kit= with the launch profiles unreadable dies naming them, not "bad value", and touches nothing', () => {
+    const r = shStatus(`LAUNCH_PROFILES_JSON="$HOME/no-such.json"; ${WS_ADD_REAL_SPAWN} CCD_WS_SLUG=quiet-mesa cmd_ws_add --no-rc --route 'kit=${VALID}' demo`);
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/launch profiles .*cannot be read/);
+    expect(r.out).not.toMatch(/bad value for kit/);
+    expect(r.out).not.toMatch(/subagent class list/);
+    untouched();
+  });
+});
+
 describe('ccd route refuses kit in every form', () => {
   const seedRow = (): void => {
     h.sh(`_reg_set ${ID} wrapper claude; _reg_set ${ID} uuid deadbeef-0000-4000-8000-000000000000; _reg_set ${ID} kit '${VALID}'`);

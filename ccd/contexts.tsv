@@ -482,6 +482,7 @@ _kit_entries_digest	C12
 _kit_refused	C12
 _kit_live_journal	C12
 _kit_pin_read	C12
+_kit_unpinned_why	C12
 _kit_launch_ok	C12
 _kit_live_compose	C12
 _kit_spawn_compose	C12
