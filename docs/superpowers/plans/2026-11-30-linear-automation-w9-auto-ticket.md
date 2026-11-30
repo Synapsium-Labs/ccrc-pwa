@@ -111,15 +111,15 @@ landing line, the plan and the migration state and writes `coord.db`; `prPass` i
     `HierarchyAnswer` gains optional `autoTickets?: { value: AutoTicketChoice; updatedAt: number | null }`.
 - Produces (migration 145 DDL, one entry):
   - `CREATE TABLE linear_auto_ticket_settings (id INTEGER PRIMARY KEY CHECK (id = 1), choice TEXT NOT NULL, since INTEGER
-    NOT NULL, updatedAt INTEGER, updatedBy TEXT)` seeded `(1, 'on', <now ms via strftime>, NULL, NULL)`; `since` is
-    written by this seed only.
+    NOT NULL, updatedAt INTEGER, updatedBy TEXT)`, seeded at boot (not by the migration: no SQL reads the clock) by
+    `seedAutoTicketSetting(at)` as `(1, 'on', <app clock>)`; `since` is written by that seed only.
   - `ALTER TABLE project_linking ADD COLUMN autoTickets TEXT` (NULL = `default`).
   - `CREATE TABLE fleet_pr_tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, pr INTEGER NOT NULL,
     ticketId INTEGER REFERENCES plan_tickets(id), author TEXT NOT NULL, sessionId TEXT, lastPhase TEXT NOT NULL,
     observedAt INTEGER NOT NULL, rereadAt INTEGER, settledAt INTEGER, UNIQUE (project, pr))`.
   - `CREATE TABLE plan_ticket_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, ticketId INTEGER NOT NULL REFERENCES
-    plan_tickets(id), reviewRunId INTEGER NOT NULL UNIQUE, findings INTEGER, body TEXT NOT NULL, queuedAt INTEGER NOT
-    NULL, sentAt INTEGER)`.
+    plan_tickets(id), reviewRunId INTEGER NOT NULL UNIQUE, body TEXT NOT NULL, queuedAt INTEGER NOT NULL, sentAt
+    INTEGER, givenUpWord TEXT, givenUpAt INTEGER)` (a comment Linear refuses is given up once, never retried for good).
 - Produces (`planStore.ts`, each also on `PlanStorePort`):
   - `autoTicketSetting(db): { value: AutoTicketChoice; since: number; updatedAt: number | null } | { unreadable: true }`
     (a missing row or an unknown word reads `unreadable`, never a default).
@@ -454,7 +454,10 @@ route's wiring (`routes.ts` is held): the lane writes it within one pass of the 
 ## Deviations found
 
 - **D-9205** — The setting is stored as the spec says (one global row, one override column), with one addition: the
-  global row also holds `since`, the time the migration created it, which no door writes (see D-9208's use). The global
+  global row also holds `since`, the time the server first booted with this build, which no door writes (see D-9208's
+  use). The migration seeds no row, because no SQL in `server/src` reads the clock (the time-ports census): the server
+  seeds the row at boot (`seedAutoTicketSetting`, insert-if-absent, the app clock), and a missing row reads as unreadable
+  (nothing is filed) until it does. The global
   value rides the existing `GET /api/hierarchy` (no new GET route, so no new masked-route row), and its door sits in
   `hierarchyRoutes.ts` beside `POST /api/hierarchy/owner`: no census set, no CLAUDE.md sentence.
 - **D-9206** — A pull request is identified by `(project, pr)`, not by repository and number: the landing line, the
@@ -469,4 +472,6 @@ route's wiring (`routes.ts` is held): the lane writes it within one pass of the 
   closed before it, get nothing, so the first pass after deploy does not flood every team. A review's comment (the
   spec's "clean, or the count of findings") is, by the coordinator's ruling on plan-ready, one line naming the review
   round and the tip it read, written by the lane within one pass of a `done` close, from the review run's own
-  `review-done` mail; no report file is read and nothing is counted, and a `failed` review comments nothing.
+  `review-done` mail; no report file is read and nothing is counted, and a `failed` review comments nothing. A comment
+  Linear refuses is given up once (its word recorded on the note, its programme's coordinator told once, as a refused
+  pull-request link is): a comment never fails its ticket's binding, so it never stops the ticket's own sync.
