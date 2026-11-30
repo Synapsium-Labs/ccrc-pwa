@@ -54,6 +54,17 @@ const titles = new WeakMap<object, Map<string, Got>>();
 const said = new WeakMap<object, { unreadable: boolean }>();
 
 const keyOf = (project: string, pr: number): string => `${project}\u0000${pr}`;
+
+/** D-9206: each project's resolved Linear workspace over one routes snapshot (the plan routes' rule, `measuredProjectTeam`),
+ *  null where its team key or the routes leave it unknown. Synchronous: the lane asks it after the pass's last awaited read. */
+function workspacesOf(rows: ReturnType<PlanStorePort['hierarchyProjectsOf']>, routes: TeamRoutes | null): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  for (const row of rows) {
+    const route = row.teamKey === null ? null : measuredProjectTeam(routes, { teamKey: row.teamKey, workspaceId: row.workspaceId ?? null });
+    out.set(row.project, route !== null && route.kind === 'slot' ? route.slot.workspaceId : null);
+  }
+  return out;
+}
 const phaseOf = (p: PrState['phase']): FleetSight['phase'] => (p === 'open' || p === 'draft' ? 'open' : p === 'merged' || p === 'closed' ? p : 'unmeasured');
 
 function warnItem(d: FleetTicketLaneDeps, what: string, err: unknown): void {
@@ -98,25 +109,18 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
   const runSessions = new Set([...d.plan.sessionsWithOpenRun(), ...d.plan.sessionsOfTicketedRuns()]);
   let routes: TeamRoutes | null = null;
   try { routes = await d.teamRoutes(); } catch (err) { warnItem(d, 'reading the Linear store', err); }
-  const hierarchy = d.plan.hierarchyProjectsOf();
-  // D-9206: each project's resolved Linear workspace (the plan routes' rule), null where its team key or the routes leave it unknown.
-  const workspaceOf = new Map<string, string | null>();
-  for (const row of hierarchy) {
-    const route = row.teamKey === null ? null : measuredProjectTeam(routes, { teamKey: row.teamKey, workspaceId: row.workspaceId ?? null });
-    workspaceOf.set(row.project, route !== null && route.kind === 'slot' ? route.slot.workspaceId : null);
-  }
-  // Projects: every project row with a team key, with its decided switch, its team's migration state and its workspace.
-  const projects: FleetProject[] = [];
-  for (const row of hierarchy) {
+  // Projects: every project row with a team key, with its decided switch and its team's migration state. Its workspace is
+  // measured only after the pass's last awaited read (below, D-9206).
+  const projectsRead: Omit<FleetProject, 'workspaceId'>[] = [];
+  for (const row of d.plan.hierarchyProjectsOf()) {
     if (row.teamKey === null) continue;
     try {
       const linking = d.coord.linkingOf(row.project);
       const state = await d.projectState({ teamKey: row.teamKey, workspaceId: row.workspaceId ?? null }, routes);
-      projects.push({
+      projectsRead.push({
         project: row.project, teamKey: row.teamKey, mode: linking.mode,
         slug: linking.measured.state === 'measured' ? linking.measured.slug : null,
         on: autoTicketFor({ teamKey: row.teamKey, autoTickets: row.autoTickets ?? 'default' }, setting.value), managed: state === 'migrated' ? 'yes' : state === 'unmeasured' ? 'unmeasured' : 'no',
-        workspaceId: workspaceOf.get(row.project) ?? null,
       });
     } catch (err) { warnItem(d, `the state of ${row.project}`, err); }
   }
@@ -127,7 +131,7 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
   const have = new Set(rows.map((r) => keyOf(r.project, r.pr)));
   const wanted = new Set(rows.map((r) => r.project));
   const newEntries: { project: string; entry: { pr: number; setBy: string; pinnedAt: number } }[] = [];
-  for (const p of projects) {
+  for (const p of projectsRead) {
     if (!p.on && !wanted.has(p.project)) continue;
     try {
       const read = d.coord.readLanding(p.project);
@@ -146,7 +150,7 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
     const cached = cache.get(k) ?? null;
     let got = cached !== null && fleetReadFresh(cached.readAt, now) ? cached : null;
     if (got === null) {
-      const read = projects.find((p) => p.project === n.project)?.on === true ? await readPr(n.project, n.entry.pr) : { kind: 'none' as const };
+      const read = projectsRead.find((p) => p.project === n.project)?.on === true ? await readPr(n.project, n.entry.pr) : { kind: 'none' as const };
       if (read.kind === 'row') got = { phase: read.phase, title: read.title, branch: read.branch, readAt: now };
     }
     if (got !== null) kept.set(k, got);
@@ -169,6 +173,13 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
     });
   }
 
+  // D-9206 (review 4467 F2): every awaited read of the pass (the Linear store's, the team states', the per-pull-request reads)
+  // is behind us. From here to the last filing nothing awaits: the linking rows are read again now and resolved over the
+  // routes snapshot, the home is decided on those workspaces, and the filing is written in the same synchronous span, so a
+  // linking change across one of those reads is never filed on. A route now unmeasured or no longer matching waits a pass.
+  const workspaceOf = workspacesOf(d.plan.hierarchyProjectsOf(), routes);
+  const projects: FleetProject[] = projectsRead.map((p) => ({ ...p, workspaceId: workspaceOf.get(p.project) ?? null }));
+
   const homes: Record<string, FleetHomeRead> = {};
   for (const author of new Set(sights.map((s) => s.author))) {
     try {
@@ -186,11 +197,19 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
   const facts: FleetTicketFacts = {
     now, since: setting.since, sights, landing, landingUnread, projects, homes, rows, privateTrackerKeys: [...d.privateTrackerKeys],
   };
-  for (const step of fleetTicketSteps(facts)) {
+  const steps = fleetTicketSteps(facts);
+  // The decision's writes, in the synchronous span above (D-9206): no await before the last of them.
+  for (const step of steps) {
     try {
       if (step.kind === 'file') { d.plan.fileFleetTicket(step, now); continue; } // a refusal is decided again next pass
       if (step.kind === 'observe') { d.plan.observeFleetPr(step.rowId, step.phase, null, now); continue; }
-      if (step.kind === 'settle') { d.plan.settleFleetTicket(step.rowId, step.to, now); continue; }
+      if (step.kind === 'settle') d.plan.settleFleetTicket(step.rowId, step.to, now);
+    } catch (err) { warnItem(d, `a ${step.kind} step`, err); }
+  }
+  // The re-reads of rows already filed, which await, come after every filing.
+  for (const step of steps) {
+    if (step.kind !== 'reread') continue;
+    try {
       if (!rows.some((r) => r.id === step.rowId)) continue; // a step names a row of this pass's facts; never a guessed one
       const read = await readPr(step.project, step.pr);
       const out = rereadOutcome(read.kind === 'row' || read.kind === 'absent' ? read : { kind: 'unmeasured' }, now);

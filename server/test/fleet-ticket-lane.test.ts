@@ -141,6 +141,38 @@ describe('fleetTicketPass', () => {
     expect(tickets()).toHaveLength(0);
   });
 
+  // D-9206 (review 4467 F2): the workspaces are re-measured after the pass's last awaited read, and the filing is decided and
+  // written on them in one synchronous span. Each fixture's per-pull-request read rewrites a project's linking row before it
+  // resolves, so a decision on the facts from before that read would file into a home now in another workspace.
+  describe('a linking row that changes across the pass\'s awaited read', () => {
+    const linking = (project: string, teamKey: string): void => {
+      db.prepare('INSERT INTO project_linking (project, teamKey) VALUES (?, ?) ON CONFLICT(project) DO UPDATE SET teamKey = excluded.teamKey').run(project, teamKey);
+    };
+    const cases: [string, string, string, string][] = [
+      // [name, the project whose row changes, its team key during the read, its team key after]
+      ['the pull request\'s project moves to another workspace', 'project-b', 'BBB', 'CCC'],
+      ['the epic\'s project moves to another workspace', 'project-a', 'BBB', 'AAA'],
+    ];
+    it.each(cases)('%s: no ticket in the stale home; a later pass with a matching home files once', async (_n, moved, during, after) => {
+      const epic = declare(); // e1 in project-a
+      linking('project-b', 'CCC');
+      const { r, pass } = rig();
+      r.routes = routesOf({ AAA: 'ws-a', CCC: 'ws-a', BBB: 'ws-b' });
+      r.coordinators = { 'lane-a': 'prog-a' };
+      r.entries = [entry(8, { project: 'project-b' })];
+      r.answer = (pr) => { linking(moved, during); return ran(prLine(pr, 'open')); };
+      await pass();
+      expect(r.calls).toEqual(['pr-state 8']);
+      expect(tickets()).toHaveLength(0);
+      linking(moved, after); // the read stays cached (fresh), so this pass reads nothing that could move it again
+      await pass();
+      expect(r.calls).toEqual(['pr-state 8']);
+      expect(tickets()).toMatchObject([{ program: 'prog-a', epicId: epic, pr: 8 }]);
+      await pass(); // the filed row's own re-read runs now; nothing files a second time
+      expect(tickets()).toHaveLength(1);
+    });
+  });
+
   // D-9206 (review 4467 F1): with the store unreadable the team's migration state is unmeasured, so Upkeep waits too; it
   // never files open. The rig's `projectState` answers as production's does for null routes.
   it('files no Upkeep ticket while the Linear store cannot be read, and files once it reads again (D-9206)', async () => {

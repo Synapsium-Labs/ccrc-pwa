@@ -1463,7 +1463,8 @@ export function fileFleetTicket(db: DatabaseSync, s: Extract<FleetTicketStep, { 
       if (programmeEnded(db, s.home.program)) return { ok: false, refused: 'plan-closed' };
       const e = epicById(db, s.home.epicId);
       if (e === null || e.program !== s.home.program || (e.state !== 'planned' && e.state !== 'active')) return { ok: false, refused: 'epic-not-live' };
-      // D-9206: the decider chose this epic by its project's Linear workspace; an epic moved to another project since is not filed into.
+      // D-9206: a separate defence on the epic's project identity, never a workspace measurement (the lane measures the workspaces
+      // and files in one synchronous span): an epic moved to another project since the decision is not filed into.
       if (e.project !== s.home.epicProject) return { ok: false, refused: 'ticket-workspace-mismatch' };
       program = s.home.program;
       epicId = e.id;
