@@ -479,6 +479,11 @@ _profile_refused	C2
 _profile_spawn_compose	C2
 _advisor_spawn_compose	C2
 _kit_entries_digest	C12
+_kit_refused	C12
+_kit_live_journal	C12
+_kit_pin_read	C12
+_kit_launch_ok	C12
+_kit_live_compose	C12
 _kit_spawn_compose	C12
 _compact_text_to	C3
 _ws_tmproot_witness_file	C4

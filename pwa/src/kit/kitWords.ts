@@ -227,6 +227,10 @@ export const KIT_LAUNCH_WORD_TEXT: Readonly<Record<KitLaunchWord, string>> = {
   'lane-env-unreadable': 'its lane\'s settings could not be read',
   'route-kit-malformed': 'the kit it was minted with could not be read',
   'kit-pin-mismatch': 'its pin no longer matches the kit it was minted with',
+  'kit-pin-unreadable': 'the pin that holds its kit could not be read',
+  'kit-settings-unmergeable': 'the kit\'s settings could not be merged into its launch',
+  'kit-flags-conflict': 'its launch profile already sets where settings and plugins load from',
+  'home-instructions-dropped': 'its home\'s own instructions file would not be read, so it was not started',
 };
 
 /** The server's re-measure of a pin against the route it was minted from, in words; `holds` says nothing more. */

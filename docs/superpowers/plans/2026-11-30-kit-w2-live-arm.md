@@ -87,7 +87,8 @@ K12 to K14, §4, §9 (the review's checklist) and R7. Also read PR A's plan
 - **Every word the console shows goes through `shared/lane-arm.ts` or `pwa/src/kit/kitWords.ts`.**
 - **Public repo hygiene:** fixtures use `lane-a`, `project-a` and `pkg-a`. No real account, host or path.
 - `shared/api.ts` changes only as open choice 1 says. `ccd/ccd` growth past the per-PR limit takes a measured waiver
-  under the issued block (D-9196 to D-9204), defined in Deviations found in the commit that first names it.
+  under a number from the programme's issued block (the brief names it), defined in Deviations found in the commit that
+  first names it.
 
 ## Review Focus
 
@@ -353,5 +354,30 @@ compares), unique by name, and holds `ccrc=builtin`.
 
 ## Deviations found
 
-None yet. Any number from the issued block (D-9196 to D-9204) is defined here only for a departure this plan does not
-foresee, or for the `ccd/ccd` growth waiver, in the commit that first names it.
+A number from the programme's issued block is defined here only for a departure this plan does not foresee, or for the
+`ccd/ccd` growth waiver, in the commit that first names it.
+
+- **D-9196** — `ccd/ccd` grows by 96 net code lines against the merge-base, past the per-PR limit of 40, and the growth
+  waiver `server/test/growth-waivers/D-9196-ccd-ccd.json` allows it (Task 3). The lines are the kit's live arm
+  (`_kit_live_compose`, `_kit_pin_read`, the live and refusal arms of `_kit_spawn_compose`), the read-only pre-check
+  `_kit_launch_ok` that `cmd_swap`, `_swap_refuse`'s restart and `cmd_start` ask before a pane ends, the
+  instructions-file rule, the settings file ccd owns for a live launch, the `kit-live-v1` cap word and the kit value check
+  of Task 2. They stay in `ccd/ccd` because ccd is the one component that names Claude Code's flags and a lane's on-disk
+  layout, and the arm runs inside `_spawn_start`.
+- **D-9197** — Task 3 departs from this plan's text in two ways, both found during the build:
+  - **The live launch's settings ride a file ccd owns, not the inline `--settings` value.** Merging the lane env by
+    value into the inline JSON would put its values, which can hold an endpoint token, on the claude and tmux command
+    lines, which any process on the box can read (`ps`, `/proc/<pid>/cmdline`); today those values live only in the
+    home's `settings.json`. So a live launch writes the spawn's whole merged settings to `$REG/kit/run/<id>.settings.json`
+    (directory 0700, file 0600, written to a temp file and moved into place), passes `--settings '<that path>'`, and
+    `_reg_purge` removes it with the row. It sits under `~/.cc-sessions/kit/`, so Task 4's deny rule also refuses a
+    session's write to its own live settings. One jq reads the lane's `settings.json` itself and merges last under
+    `SETTINGS_UNION_JQ`, so no env value reaches any argv, jq's included; `_spawn_settings_last` is not used for that
+    merge. A quote in a value is no longer a hazard, so `kit-settings-unmergeable` means only that the merge or the
+    write failed. Shadow launches and launches with no kit write no file and are byte-equal to `main`'s.
+  - **A move that ends a pane asks the kit first.** A swap ends the old pane before it respawns, so a refusal at the
+    respawn would leave the session down. `_kit_launch_ok` runs the live spawn's checks for the target lane, read only
+    (no pin, no settings file), where `_profile_launch_ok` is asked without `make`: `cmd_swap` refuses before any
+    teardown, `_swap_refuse`'s restart stays down with the kit's word, and `cmd_start` refuses before it writes. The pin
+    rules have one reader, `_kit_pin_read`, shared by the spawn and the check. `kit-flags-conflict` and a failed merge
+    or write are still caught only at the spawn, since the check does not know the spawn's flags.

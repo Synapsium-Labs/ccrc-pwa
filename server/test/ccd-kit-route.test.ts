@@ -47,6 +47,12 @@ const untouched = (): void => {
 
 describe('ws-add --route kit=<value> (the mint)', () => {
   it.each([['one entry', VALID], ['two entries, live', VALID2]])('%s: $REG/<id>.kit holds exactly the value', (_l, v) => {
+    // ws-add's spawn launches a live kit: the ccrc package and the store package it names must stand (`ccd-kit-live.test.ts`'s fixture).
+    const ccrcDir = path.join(h.home, '.cc-sessions', 'kit', 'ccrc');
+    fs.mkdirSync(path.join(ccrcDir, 'abcdef012345'), { recursive: true });
+    fs.writeFileSync(path.join(ccrcDir, 'current'), 'abcdef012345\n');
+    fs.writeFileSync(path.join(ccrcDir, 'abcdef012345', 'ccrc-launch-settings.json'), JSON.stringify({ hooks: { Stop: [] } }));
+    fs.mkdirSync(path.join(h.home, '.ccrc', 'kit', 'pkg-a@market-a', '1.2.0'), { recursive: true });
     const r = wsAdd(v);
     expect(r.status, r.out).toBe(0);
     expect(h.reg(ID, 'kit')).toBe(v);

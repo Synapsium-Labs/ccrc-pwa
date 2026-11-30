@@ -91,6 +91,13 @@ describe('the pin line', () => {
     expect(p).toMatchObject({ ccrcVersion: null, record: 'package-absent', recordDetail: 'pkg-a@market-a' });
   });
 
+  it.each(['kit-pin-unreadable', 'kit-settings-unmergeable', 'kit-flags-conflict', 'home-instructions-dropped', 'home-instructions-dropped:workdir-outside-home'])(
+    'reads the live arm\'s record %s (a detail only on package-absent and home-instructions-dropped)', (record) => {
+      const word = record.split(':')[0]!;
+      expect(parseKitPinLine(line({ mode: 'live', record }))).toMatchObject({ mode: 'live', record: word, recordDetail: record.includes(':') ? 'workdir-outside-home' : null });
+      expect(parseKitPinLine(line({ record: `${word}:x` }))).toEqual(word === 'home-instructions-dropped' ? expect.objectContaining({ recordDetail: 'x' }) : null);
+    });
+
   it.each([
     ['an unknown v', (l: string) => l.replace('v=1', 'v=2')],
     ['a key out of order', (l: string) => l.replace(/mode=(\S+) role=(\S+)/, 'role=$2 mode=$1')],

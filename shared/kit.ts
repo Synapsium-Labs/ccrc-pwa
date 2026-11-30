@@ -178,9 +178,11 @@ export const KIT_ROUTE_MAX_BYTES = 1024;
 export const KIT_ROUTE_NAME_RE = /^[a-z0-9._@-]{1,96}$/;
 export const KIT_ROUTE_VERSION_RE = /^[A-Za-z0-9._+-]{1,64}$/;
 
-/** What ccd records at a first launch when it cannot compose the kit: each word its own remedy (spec §4: unmeasured is never
- *  empty). Shadow journals them and launches as today; the live arm (PR B) refuses on them. */
-export const KIT_LAUNCH_WORDS = ['package-absent', 'ccrc-package-absent', 'lane-env-unreadable', 'route-kit-malformed', 'kit-pin-mismatch'] as const;
+/** What ccd records or journals when it cannot compose the kit: each word its own remedy (spec §4: unmeasured is never empty).
+ *  Shadow journals them and launches as today; the live arm refuses the spawn on them (`kit-live-refused`), and a pin keeps the
+ *  word its first launch decided (`package-absent:<name>`, `home-instructions-dropped[:<why>]` carry a detail). */
+export const KIT_LAUNCH_WORDS = ['package-absent', 'ccrc-package-absent', 'lane-env-unreadable', 'route-kit-malformed', 'kit-pin-mismatch',
+  'kit-pin-unreadable', 'kit-settings-unmergeable', 'kit-flags-conflict', 'home-instructions-dropped'] as const;
 export type KitLaunchWord = (typeof KIT_LAUNCH_WORDS)[number];
 
 /** `$REG/<id>.kitpin`, as its one reader (`registry.ts#kitPinOf`) decodes ccd's line: what the session's first launch was

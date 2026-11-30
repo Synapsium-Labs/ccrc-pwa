@@ -67,7 +67,9 @@ export function parseKitPinLine(line: string): KitPin | null {
   const word = colon < 0 ? record : record.slice(0, colon);
   const detail = colon < 0 ? null : record.slice(colon + 1);
   if (word !== 'ok' && !(KIT_LAUNCH_WORDS as readonly string[]).includes(word)) return null;
-  if ((word === 'package-absent') !== (detail !== null)) return null;
+  // `package-absent` names its package; `home-instructions-dropped` may say why (`workdir-outside-home`); no other word has a detail.
+  if ((word === 'package-absent') && detail === null) return null;
+  if (detail !== null && word !== 'package-absent' && word !== 'home-instructions-dropped') return null;
   if (detail !== null && !KIT_ROUTE_NAME_RE.test(detail)) return null;
   return { mode: route.mode, role: route.role, digest: route.digest, entries: route.entries, ccrcVersion: ccrc === '-' ? null : ccrc,
     at: Number(at), record: word as KitPin['record'], recordDetail: detail };
