@@ -156,3 +156,59 @@ equal; the cutter is unchanged.
 - The first draft of the `renderTree.ts` change was written by the implementer through a script heredoc, against the brief's
   file-tools rule; every later change went through the Edit tool, and the file was read whole and reviewed after. Recorded as a
   process slip.
+
+## Carried over and published (run 4429, wave 74)
+
+Everything above is run 4356's record, its measurements as that worker took them. Run 4356 finished the fix and left it
+unpublished: two local commits and, uncommitted, the caller edit and this note's newer text. Run 4429 carried it over without
+changing the fix: a `git merge` of run 4356's branch (tip `ec6449336432d935c5272b24fb85a6ceabdf9453`) into `main` at
+`1d089beb23`, then the caller edit and the note's newer text as a second commit, then this section. No other code changed.
+
+**What the three numbers belong to.** The 188 passed and 4 failed is the six-file batch above, counted across the run, not a single
+file: the 4 failures were `docs-md-parts-comments` cases, before the caller passed the source, and the render-job file never
+finished in that batch. The first 50 of 50 is `docs-md-parts-comments` alone with the source linked in by a temporary mock, a
+probe only. The last 50 of 50 is the same file on the production path, after the caller edit. The 188 is therefore the larger
+one, and it spans five files (`docs-md-parts-comments` 50, `docs-md-parts-blocks` 45, `docs-md-parts` 47, `render-tree` 28,
+`print-tree` 18); run 4429 ran each of them again today, below.
+
+**Run 4429's own checks**, on the merge plus the caller edit (the committed tree whose commit carries this note's newer text,
+before this section was added). Each ran in `pwa/` through `ccrc test --local --` in the foreground, one file a run, Vitest with
+two workers, the slice's memory pressure read before each run (near zero each time). Installs: `npm ci` from the lockfiles in
+`ui/`, then in `pwa/`.
+
+| Command after the wrapper's `--` | Exit | Result |
+|---|---:|---|
+| `./node_modules/.bin/tsc --noEmit -p tsconfig.json` | 0 | No diagnostics |
+| `./node_modules/.bin/vitest run --maxWorkers=2 test/reader-render-job.test.ts` | 0 | 14 passed |
+| `./node_modules/.bin/vitest run --maxWorkers=2 test/docs-md-parts-comments.test.ts` | 0 | 50 passed |
+| `./node_modules/.bin/vitest run --maxWorkers=2 test/render-tree.test.ts` | 0 | 28 passed |
+| `./node_modules/.bin/vitest run --maxWorkers=2 test/print-tree.test.ts` | 0 | 18 passed |
+| `./node_modules/.bin/vitest run --maxWorkers=2 test/docs-md-parts-blocks.test.ts` | 0 | 45 passed |
+| `./node_modules/.bin/vitest run --maxWorkers=2 test/docs-md-parts.test.ts` | 0 | 47 passed |
+
+The five files of the 188 give 188 of 188 today, and with the render-job file 202 of 202.
+
+**The reversal.** The guarded backward scan was taken out with the Edit tool (`renderedBlocks` kept each footnote block's first
+drawn line instead of calling `noteStart`). `docs-md-parts-comments` then exited 1, 2 failed and 48 passed: the two footnote
+cases, "a named definition whose first line draws no block, …" and "adjacent definitions, the window bound …". `render-tree`
+exited 1, 16 failed and 12 passed, every failure inside the footnote block of cases ("a footnote definition's block starts at its
+label line"). The scan was put back, `git diff` on `renderTree.ts` was empty, and both files ran green again: 50 of 50 and 28 of 28.
+
+**The browser suite**, all 146 files under `pwa/browser/`, with the Chrome the session's environment names (`CCRC_CHROME`), no
+browser installed: `./node_modules/.bin/vitest run --config vitest.browser.config.ts --maxWorkers=2 --shard=<k>/12` for k = 1 to
+12, each a heavy local run. Nine shards were green. Three shards each had one red file, and in each of those three runs the wrapper
+reported that the slice's memory cap killed a process (other sessions' tests shared the slice). A run killed for memory is neither
+a pass nor a failure, so each red file was run again alone, under the same command with its path in place of the shard:
+
+| File | In its shard | Alone |
+|---|---|---|
+| `browser/chat-foot.browser.test.ts` | 2 failed, run with OOM kills | 22 passed |
+| `browser/docs-review.browser.test.ts` | 1 failed, run with OOM kills | 12 passed |
+| `browser/frame-cost.browser.test.ts` | 1 failed, run with OOM kills | 19 passed, 1 expected fail, 42 skipped |
+
+Across the twelve shards: 146 files, 5 226 tests passed, 4 failed in the three files above, 2 expected fails, 90 skipped; with the
+three files' runs alone, every browser file is green. None of the three reads the footnote code. An earlier shard of a six-way split
+(23 files, 1 366 passed, 18 skipped, exit 0) is not counted, because its file set could not be listed afterwards.
+
+No full server or app hermetic suite ran. The lattice observation above (START against END) is run 4356's measurement in its
+scoped fixtures, reported as measured, not as a general conclusion.
