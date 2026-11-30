@@ -65,7 +65,8 @@ function rig(over: Partial<FleetTicketLaneDeps> = {}) {
       return r.answer(pr);
     },
     fleetState: { ccdVerbs: [PR_STATE_PR_CAP] } as unknown as FleetTicketLaneDeps['fleetState'],
-    projectState: async () => r.state, teamRoutes: async () => r.routes,
+    // as production's `stateOfProject` does, null routes (the store unreadable) answer unmeasured
+    projectState: async (_p, routes) => (routes === null ? 'unmeasured' : r.state), teamRoutes: async () => r.routes,
     privateTrackerKeys: [], now: () => r.clock, warn: (l) => { r.warns.push(l); },
     ...over,
   };
@@ -138,6 +139,21 @@ describe('fleetTicketPass', () => {
     r.entries = [entry(8)];
     await pass();
     expect(tickets()).toHaveLength(0);
+  });
+
+  // D-9206 (review 4467 F1): with the store unreadable the team's migration state is unmeasured, so Upkeep waits too; it
+  // never files open. The rig's `projectState` answers as production's does for null routes.
+  it('files no Upkeep ticket while the Linear store cannot be read, and files once it reads again (D-9206)', async () => {
+    const { r, pass } = rig();
+    r.routes = null;
+    r.entries = [entry(7)];
+    await pass();
+    await pass();
+    expect(tickets()).toHaveLength(0);
+    r.routes = routesOf({ AAA: 'ws-a' });
+    await pass();
+    await pass();
+    expect(tickets()).toMatchObject([{ program: null, pr: 7, state: 'started' }]);
   });
 
   it('files nothing for a session that holds an open run', async () => {
