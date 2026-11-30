@@ -45,3 +45,6 @@ D-9208, and this note defines none. The spec is `docs/superpowers/specs/2026-11-
   (the same word, `ticket-unavailable`); a pin test for it is a follow-up.
 - The Behaviour switch is not re-read after a save whose outcome is unknown (the same as the Project linking card's
   other controls).
+- ccd's `pr-state --pr` line (`PR_VIEW_FIELDS` and the `by-pr` line) should carry `title`, `headRefName` and `createdAt`.
+  Until it does, a landing-line ticket's title is `Pull request #<n>`, and a private project's run-less landing entries
+  file nothing. A session's pull request takes its creation time from the `pr` sweep's `--project` row, which carries it.
