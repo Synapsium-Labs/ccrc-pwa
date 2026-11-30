@@ -17,6 +17,7 @@ import {
   BackButton, Chip, Icon, Keycap, RoleBadge, StatusDot, TypedLabel, cn, useNow,
 } from '@ccrc/ui';
 import { commandDoor, doorMark } from '../command/door';
+import { OverviewToggle } from '../inspector/OverviewToggle';
 import { navigate } from '../lib/router';
 import { useDesk, useMediaQuery } from '../lib/useMediaQuery';
 // main's TypedLabel import is dropped, not lost: the component lives in
@@ -371,6 +372,9 @@ export function SessionHeader(props: SessionHeaderProps): ReactNode {
       </div>
       {at('back-row') !== null && <HeaderGoalsKey view={view} />}
       <HeaderDoors view={view} openMenu={openMenu} />
+      {/* The overview card's door, last of the doors, only while the session screen places a card (session overview card
+          wave B). */}
+      <OverviewToggle />
       {/* The cap shows `esc`, so its name leads with it (label in name, D-8383). */}
       {view.stop.shown && (
         <Keycap className="keycap--esc" aria-label="Esc (Stop)" disabled={!view.stop.enabled} onClick={() => props.onInterrupt('keycap')}>

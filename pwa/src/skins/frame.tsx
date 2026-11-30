@@ -22,7 +22,7 @@ import type { MouseEvent, ReactNode, Ref } from 'react';
 import { phoneBarShown } from '../lib/places';
 import { useLocation } from '../lib/router';
 import { DESK_QUERY, useMediaQuery } from '../lib/useMediaQuery';
-import { inspectorHidden, setInspectorHidden, useInspectorShown } from '../inspector/inspectorShown';
+import { useInspectorShown } from '../inspector/inspectorShown';
 import type { SkinSet } from './types';
 
 const SkinSetContext = createContext<SkinSet | null>(null);
@@ -54,8 +54,9 @@ export const CONTENT_ID = 'content';
  *  phone's fleet view shows, where the main landmark is hidden. */
 export const FLEET_ID = 'fleet';
 
-/** The inspector's landmark (`<aside aria-label="Inspector">`): the id the header's toggle names in `aria-controls`
- *  (desktop polish T3e, D-6385), and where a hide looks for focus it must not drop. */
+/** The inspector's landmark (`<aside aria-label="Inspector">`, desktop polish T3e, D-6385). No set places an inspector
+ *  from the overview card's wave B (the card sits in the session pane), so the aside is drawn by no skin; wave F retires
+ *  the slot. Its toggle and flip went with `toggle-inspector`. */
 export const INSPECTOR_ID = 'inspector';
 
 /** Move focus to a landmark that is on screen, for a control that leaves the page and must not drop focus to the body.
@@ -69,19 +70,6 @@ export function focusShownLandmark(): void {
   main?.focus({ preventScroll: true });
   if (main !== null && document.activeElement === main) return;
   document.getElementById(FLEET_ID)?.focus({ preventScroll: true });
-}
-
-/** Show or hide the inspector (the rail's published `toggle`, desktop polish T3e, D-6385). A hide with focus inside the
- *  aside first puts focus on the header's toggle: the rail is about to unmount, and the browser would leave focus on
- *  the body. When the toggle took none (no header places one), the landmark that is on screen is the fallback. */
-export function flipInspector(): void {
-  const hiding = !inspectorHidden();
-  if (hiding && document.getElementById(INSPECTOR_ID)?.contains(document.activeElement) === true) {
-    const door = document.querySelector<HTMLElement>("[data-command='toggle-inspector']");
-    door?.focus({ preventScroll: true });
-    if (door === null || document.activeElement !== door) focusShownLandmark();
-  }
-  setInspectorHidden(hiding);
 }
 
 /** Move focus to the main landmark. Not left to the fragment: a hash on the URL would reach the router's

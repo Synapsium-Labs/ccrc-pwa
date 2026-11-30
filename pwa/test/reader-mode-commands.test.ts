@@ -28,7 +28,7 @@ afterEach(() => {
 
 const ctx = (over: Partial<CommandContext> = {}): CommandContext => ({
   path: '/docs/demo/specs/a.md', sessions: [], runs: [], navigate: () => {}, setSkin: () => {}, setTheme: () => {}, setCharacter: () => {},
-  openShortcuts: () => {}, openNewSession: () => {}, openPalette: () => {}, paletteOpen: false, session: null, inspector: null,
+  openShortcuts: () => {}, openNewSession: () => {}, openPalette: () => {}, paletteOpen: false, session: null, overview: null,
   home: { place: 'fleet', why: 'not-advertised' }, overlordShown: false,
   ...over,
 });
