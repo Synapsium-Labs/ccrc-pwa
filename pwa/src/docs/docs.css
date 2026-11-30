@@ -151,8 +151,10 @@
    short it gives way in this order: (1) the action words hide (`HeadRow` measures the row and sets `data-words="off"`
    whenever it cannot show the page's whole name with them; the container query hides them below 530 px too), each
    action keeping its icon and its name; (2) the middle crumbs fold behind `…` (`HeadRow` again, when the name is still
-   not whole); (3) the page's name shortens toward its floor; (4) only then do the actions wrap onto a second line.
-   Steps 3 and 4 are these rules. The crumbs have a real floor, every crumb drawn at a tap beside its `/`
+   not whole); (3) Open in browser leaves the row for the end of the truth line, in its words (the row's last stage,
+   `HeadRowAndLine`, native Docs reader wave 73), the same one anchor, the keyboard's focus going with it when it held
+   it; (4) the page's name shortens toward its floor; (5) only then do the actions wrap onto a second line.
+   Steps 4 and 5 are these rules. The crumbs have a real floor, every crumb drawn at a tap beside its `/`
    (`--docs-crumbs-n`, the number drawn, the `…` button counted, which `Crumbs` sets), and that floor is their flex
    basis, so the row breaks a line before the crumbs would go under it: the automatic fold never clips a drawn crumb.
    A list the user unfolds with `…` (`data-unfolded`) can be wider than the row itself (nine crumbs' floor is about
@@ -184,7 +186,8 @@
    fine pointer) when its facts fit, and so are the chip and copy commit inside it; when they do not fit it wraps onto
    a second line, and it clips nothing. Only the via sentence gives way, to an ellipsis, from a small basis up to its
    whole words, which its `title` carries. Every other part (the served ref, the commit, copy commit, the relation, the
-   source, the badge, the size, the dangling-HEAD note and the freshness chip) keeps its whole words: none shrinks,
+   source, the badge, the size, the dangling-HEAD note, the freshness chip and, at the row's last stage, Open in
+   browser at its end, at least `--docs-line-h` tall as the chip is) keeps its whole words: none shrinks,
    none is wider than the line, and one longer than a line (a failed chip's sentence) wraps inside itself on a line of
    its own. `white-space: pre` keeps the ` · ` separators' spaces, which a flex item would drop; the one space that is a
    text run of its own, between the commit and copy commit, is not rendered in a flex container at all, so the

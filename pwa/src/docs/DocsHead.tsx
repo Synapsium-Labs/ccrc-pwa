@@ -732,8 +732,9 @@ function GithubAction(p: {
  *  Exactly one real anchor, and nothing imperative: the browser opens it (a plain click, a middle click, a copied link and the
  *  context menu all read the same `href`, which the caller worked out at this render, `DocsScreen`'s `openInBrowserHref`). Its
  *  name is its visible words and `NEW_TAB_WORDS`, spelled whole so the name starts with what is drawn; the arrow is decoration.
- *  The stacked head, the compact panels and the desk head's truth line draw it in words (`ActionsRow`, `CompactPanelTail`,
- *  `TruthLine`); the desk row (`row`) draws its glyph `external-link` alone, with its name as its tooltip (fix round 2: its words
+ *  The one bar's panel, the compact row's Page details and the desk head's truth line draw it in words (`ActionsRow`,
+ *  `CompactPanelTail`, `TruthLine`); the stacked head draws none, since only a listing draws it and a listing has no address
+ *  (wave 75, review 4432 A9). The desk row (`row`) draws its glyph `external-link` alone, with its name as its tooltip (fix round 2: its words
  *  in the row would take the room its neighbours' words have at 1440 x 900). At the row's last stage the row draws none and the
  *  truth line draws it (`HeadRowAndLine`): one anchor at every stage, and `anchorRef` carries the focus across that move. */
 const OPEN_IN_BROWSER_ICON: IconName = 'external-link';
@@ -756,10 +757,15 @@ function OpenInBrowserAction(p: {
 
 /** A ref for Open in browser's anchor that keeps the keyboard's place when the row's stage moves it between the row and the
  *  truth line (fix round 2): the anchor that leaves held the focus, so the one that comes takes it. React detaches the leaving
- *  anchor's ref while it is still in the document (before it is removed) and attaches the new one's after, in one commit. */
+ *  anchor's ref while it is still in the document (before it is removed) and attaches the new one's after, in one commit.
+ *  The carry lasts that one commit only (wave 75, review 4432 F1): the layout effect below runs after every commit of the
+ *  hook's caller (`HeadRowAndLine`), after its descendants' refs are attached, and drops a carry no anchor took. The caller is
+ *  the one component whose render places the anchor (its stage and the address), so every commit that removes or adds an
+ *  anchor runs it. An anchor that left for any other reason (a listing, which has no address) hands nothing to the next. */
 function useFocusCarried(): (el: HTMLAnchorElement | null) => void {
   const held = useRef<HTMLAnchorElement | null>(null);
   const carry = useRef(false);
+  useLayoutEffect(() => { carry.current = false; });
   return useCallback((el: HTMLAnchorElement | null) => {
     if (el === null) {
       if (held.current !== null && document.activeElement === held.current) carry.current = true;
