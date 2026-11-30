@@ -1,8 +1,10 @@
 // Context C12 Kit, L0 vocabulary (Kit W1, Task A1). A kit is the set of packages (plugins) ccrc composes for one session
 // at launch: a role layer and a project layer, only ever added together (K2), plus the built-in `ccrc` package (K12).
-// This file is pure vocabulary: types and literals, one pure rule both sides call (`roleLayersHeldOf`), and two type-only
-// imports (the read-failure words, declared once in `agent-protocol.ts`, and since Kit W2 the role vocabulary, `FleetRole`). The PWA bundles it, and the deciders, the store, the census reader and the doors of the
-// following tasks all declare their shapes here, once.
+// This file holds pure vocabulary (types and literals), one pure rule both sides call (`roleLayersHeldOf`) and, since Kit W2,
+// one wire reader (`reviveKitPinView`, a drift row's `pin`, with its shape guards). It imports nothing at runtime: its two
+// imports are type-only (the read-failure words, declared once in `agent-protocol.ts`, and the role vocabulary,
+// `FleetRole`). The PWA bundles it, and the deciders, the store, the census reader and the doors all declare their shapes
+// here, once.
 
 import type { ReadFailure } from './agent-protocol.js';
 import type { FleetRole } from './fleetRoles.js';

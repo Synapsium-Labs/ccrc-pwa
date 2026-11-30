@@ -462,6 +462,25 @@ The final copy is in `kitWords.ts`, tested word for word.
   entries digest (`_kit_entries_digest`) and the first-launch pin step (`_kit_spawn_compose`). They stay in `ccd/ccd`
   because ccd is the one component that names Claude Code's on-disk layout and launch flags, and the pin step runs inside
   `_spawn_start`.
+- **D-9195** — PR A departs from this plan's text in eight smaller ways, which review 4421 listed (F3). The task note
+  records each beside its consequence:
+  - The route value's separators are `:`, not `.`, because a package version holds `.`.
+  - `_inst_skills`' list and the doctor's list are held equal to `ccd/lib/kit-ccrc.json` by a test
+    (`kit-ccrc-package.test.ts`) instead of reading it. This keeps the install spine's and the doctor's edits small, and
+    the definition stays the one owner.
+  - `deploy/deploy.sh` does not stage the package: it is the fallback path, not the install spine. A box placed only by
+    it reads the package `absent`, and a pin records `ccrc-package-absent`.
+  - The install step is not fatal when it cannot hash the package (no sha256 tool). The install suite runs a box
+    without one and expects the install to finish, so the step warns and stages nothing.
+  - `shared/lane-arm.ts` gains `KIT_LAUNCH_SHADOW_LOG` beside the approved row, so the card names the row's shadow
+    record the way the other rows do.
+  - The version hash covers `jq -cS .` of the definition and `<path> <sha256>` lines, not `path\0sha256` lines alone.
+    So a change to the definition alone, such as its settings, mints a new version.
+  - The gate sentence reads "This lane goes live once the fleet box can launch a reviewer on its kit; until then it
+    records only.", not Task 5's wording. It says what the operator waits for in the card's plain words.
+  - The `ccrc` package is staged under `~/.cc-sessions/kit/ccrc/` by the install spine, beside the other staged ccrc
+    trees, while spec §7 and the pin step put every other package under `~/.ccrc/kit/` (`KIT_STORE_DIR`). The `ccrc`
+    package is ccrc's own install output, not a store download, and the pin step reads each from its own place.
 
 Any further number from the programme's issued block is defined here only for a departure this plan does not foresee,
 in the commit that first names it.

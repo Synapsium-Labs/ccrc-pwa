@@ -130,7 +130,8 @@ hold the composed argv byte-equal with and without a kit.
   - It is last in `ROUTE_WRITABLE_FIELDS`, so every door refuses it as lane-only.
   - The review dispatch (`kitRouteForDispatch`, through the dispatch's new `kitRoute` port) mints it, behind the cap word
     `kit-route-v1` and `route-argv-v1`. Every omission is journalled as a run event (`kit-omitted:<why>`) and never stops a
-    dispatch.
+    dispatch. `kitRouteForDispatch` hands `kitRouteFor` lazy readers of the row and the store and keeps no copy of its
+    rules (review 4421 F8): the row is read only for a role on the lane, the store only once the row admits a kit.
   - ccd refuses `kit` from `ccd route` in every form. It accepts it only at `ws-add`'s mint, and never from a session's
     shell (the security review's fix, below).
 - **The Shadow lanes row `kit-launch` (Task 5).** It is seeded `shadow` by migration 144, the number the coordinator gave.
@@ -145,7 +146,8 @@ hold the composed argv byte-equal with and without a kit.
   - The lane env is counted, never printed (tested with a canary key).
 - **The server's re-measure (Task 7).**
   - The registry reads the pin (`kitPinOf`): a failed read is `unreadable`, and a torn or edited line is `malformed`.
-    Neither is ever read as no pin.
+    Neither is ever read as no pin. A record whose pin read failed is not clean (`isCleanRecord`), so the row cache never
+    reuses it (review 4421 F5).
   - The watcher answers the pins of its latest listed tick from that tick's own records (`currentKitPins`). The drift
     route reads them through its own port (`KitRouteDeps.kitPins`), whose failure contract keeps unmeasured, no pin,
     unreadable and malformed apart.
@@ -160,18 +162,26 @@ hold the composed argv byte-equal with and without a kit.
 
 - **D-9193** (the plan's Deviations found): the kit rides the route and the pin, not `launch-profiles.json`, as the
   coordinator ruled on open choice 1.
-- **The route grammar's separators are `:`, not `.`, because a version holds `.`.** The encoder and the readers live in
-  `kitRoute.ts`, since `shared/kit.ts` stays type-only. That file's import pin now lists two type-only imports
-  (`ReadFailure`, `FleetRole`).
-- **The doctor's and `_inst_skills`' lists are held equal to the definition by a test** (`kit-ccrc-package.test.ts`),
-  instead of reading it. This keeps the edits to the install spine and the doctor small; the definition stays the one
-  owner, and the copies are checked.
-- **`deploy/deploy.sh` does not stage the package.** On a box placed only by that fallback, the census reads the package
-  `absent` and a pin records `ccrc-package-absent`.
-- **The install spine's package step is not fatal** when the content cannot be hashed (no sha256 tool): it says so and
-  stages nothing. The install suite runs a box without the tool and expects the install to finish.
-- **`shared/lane-arm.ts` gains `KIT_LAUNCH_SHADOW_LOG`** beside the approved row, for the card's shadow-record line. It is
-  one line outside the peer packet the rebrand run approved, and not one of its lines.
+- **D-9195** (the plan's Deviations found; review 4421 F3): eight smaller departures from the plan's text.
+  - **The route grammar's separators are `:`, not `.`, because a version holds `.`.** The encoder and the readers live
+    in `kitRoute.ts`. `shared/kit.ts` holds pure vocabulary plus one wire reader (`reviveKitPinView`) and imports
+    nothing at runtime; its import pin lists two type-only imports (`ReadFailure`, `FleetRole`).
+  - **The doctor's and `_inst_skills`' lists are held equal to the definition by a test** (`kit-ccrc-package.test.ts`)
+    instead of reading it. This keeps the edits to the install spine and the doctor small; the definition stays the one
+    owner, and the copies are checked.
+  - **`deploy/deploy.sh` does not stage the package.** On a box placed only by that fallback, the census reads the
+    package `absent` and a pin records `ccrc-package-absent`.
+  - **The install spine's package step is not fatal** when the content cannot be hashed (no sha256 tool): it says so and
+    stages nothing. The install suite runs a box without the tool and expects the install to finish.
+  - **`shared/lane-arm.ts` gains `KIT_LAUNCH_SHADOW_LOG`** beside the approved row, for the card's shadow-record line. It
+    is one line outside the peer packet the rebrand run approved, and not one of its lines.
+  - **The version hash covers the definition too** (`jq -cS .` of it, then `<path> <sha256>` lines), not only the tree's
+    `path\0sha256` lines, so a change to the definition alone mints a new version.
+  - **The gate sentence** reads "This lane goes live once the fleet box can launch a reviewer on its kit; until then it
+    records only.", in the card's plain words, not Task 5's wording.
+  - **The `ccrc` package lives under `~/.cc-sessions/kit/ccrc/`**, beside the other trees the install spine stages, while
+    spec §7 and the pin step put every other package under `~/.ccrc/kit/`. It is ccrc's own install output, not a store
+    download; the pin step reads each from its own place.
 - **The security review's fix.** `ccd start` and `enable` accept `--route` on a standing row, so `kit` was not yet
   mint-only. `_route_argv_check` now names `kit` only under `ws-add`'s mint, and never with `CLAUDECODE` set, with tests.
 - **The pin stays off the fleet wire** (the coordinator's ruling, mail 44442, a routine call recorded as mail 44441).
@@ -197,13 +207,24 @@ hold the composed argv byte-equal with and without a kit.
 - The pin is attribution, not a wall: any process of the box's one user can edit `$REG/<id>.kitpin`. The server's
   re-measure shows it (`digest-differs`, `route-differs`).
 - `kit-pin-mismatch` is journalled at every later spawn of a mismatched session, not once.
+- The Task 1 measurements (section 1) come from real Claude Code runs whose outputs are not in the tree; the tree holds
+  the four scenarios and the stub change. They are evidence for PR B's decision (no strict flag, Route B), not for
+  anything PR A ships (review 4421 F10).
 
 ## 5. What PR B owes
 
 - The live arm in ccd: apply the recorded composition (`--setting-sources project,local`, `--plugin-dir` per package, the
   `ccrc` package's `ccrc-launch-settings.json` and the lane env by value merged into the one `--settings`). Refuse a first
   launch on any launch word; reuse the pin on every relaunch. No `--strict-mcp-config`.
-- The dispatch mints `live` only while the row is live; lift the row's gate.
+- The dispatch mints `live` only while the row is live; lift the row's gate. **The gate lifts only together with ccd's live
+  arm, in one PR** (review 4421's closing observation): `kitRouteFor` mints `live` whenever the row reads live, so a gate
+  lifted alone would mint live pins while ccd still treats every pin as shadow.
+- **The drift row carries the `ccrc` package's state** (review 4421 F4). Today `_kit_ccrc_skills` answers no skills for
+  both an absent and an unreadable package, so on such a box every ccrc skill in a home reads as home-only drift.
+  Unreadable must stay its own answer at that seam, never read as "every ccrc skill is home-only".
+- **ccd's kit value check and `parseKitRoute`'s grammar are held equal** (review 4421 F6), order and uniqueness included,
+  by a test or by ccd's check calling the same grammar. Today ccd checks shape only, so a hand-composed
+  `ws-add --route kit=` with an unsorted or duplicated list is accepted by ccd and read `malformed` by the server.
 - The measurement M4 left open: a brief's skill name against `ccrc:ccrc-reviewer`.
 - An end-to-end rig scenario that runs ccd's own composed argv.
 - **A gate for the live arm, not optional** (the coordinator's ruling, mail 44341): the refusal of writes under

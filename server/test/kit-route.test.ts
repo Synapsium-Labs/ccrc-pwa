@@ -20,9 +20,15 @@ const store = (packages: KitPackage[], trusted = true): KitStoreView => ({
   sources: new Map<string, KitSource>([['market-a', { name: 'market-a', kind: 'github', location: 'org/market-a', trusted }]]),
 });
 const layer = (scope: 'role' | 'project', key: string, packages: string[]): KitLayer => ({ scope, key, packages });
-const inputs = (over: Partial<KitRouteInputs> = {}): KitRouteInputs => ({
-  role: 'reviewer', project: 'project-a', lane: { stored: 'shadow', live: false }, layers: [], store: store([]), ...over,
-});
+type Lane = ReturnType<KitRouteInputs['readLane']>;
+interface Over { role?: KitRouteInputs['role']; lane?: Lane; layers?: KitLayer[]; store?: KitStoreView | null }
+/** The decider's inputs over plain values: the row and the store become readers that count how often they are asked. */
+const inputs = (over: Over = {}, asked = { lane: 0, store: 0 }): KitRouteInputs => {
+  const o = { role: 'reviewer' as const, lane: { stored: 'shadow', live: false } as Lane, layers: [] as KitLayer[], store: store([]) as KitStoreView | null, ...over };
+  return { role: o.role, project: 'project-a',
+    readLane: () => { asked.lane += 1; return o.lane; },
+    readStore: () => { asked.store += 1; return o.store === null ? null : { layers: o.layers, store: o.store }; } };
+};
 
 describe('the route value `kit`', () => {
   it('encodes v1:<mode>:<role>:<digest>:<name>=<version>,… in name order and round-trips', () => {
@@ -55,9 +61,17 @@ describe('the route value `kit`', () => {
     const many = Array.from({ length: 50 }, (_, k): KitEntry => ({ name: `pkg-${String(k).padStart(2, '0')}@market-a`, version: '1.0.0', builtin: false }));
     expect(encodeKitRoute(route([CCRC, ...many]))).toBeNull();
     expect(encodeKitRoute(route([CCRC, { name: 'Pkg-A', version: '1', builtin: false }]))).toBeNull();
-    const ok = encodeKitRoute(route([CCRC]))!;
-    expect(parseKitRoute(ok + ','.repeat(0))).not.toBeNull();
-    expect(parseKitRoute(`${ok},${'x'.repeat(KIT_ROUTE_MAX_BYTES - ok.length)}=1`)).toBeNull();
+  });
+
+  it('the reader\'s byte guard refuses a value one entry past 1024 bytes whose every entry is of the grammar (review 4421 F1)', () => {
+    // Sorted, unique, every name and version in its class: only the length is wrong, so only the byte guard can refuse it.
+    const valueOf = (n: number): string => `v1:shadow:reviewer:${D}:${['ccrc=builtin',
+      ...Array.from({ length: n }, (_, k) => `pkg-${String(k).padStart(2, '0')}@market-a=1.0.0`)].join(',')}`;
+    let n = 1;
+    while (valueOf(n).length <= KIT_ROUTE_MAX_BYTES) n += 1;
+    expect(valueOf(n).length).toBeGreaterThan(KIT_ROUTE_MAX_BYTES);
+    expect(parseKitRoute(valueOf(n - 1))).not.toBeNull();
+    expect(parseKitRoute(valueOf(n))).toBeNull();
   });
 });
 
@@ -97,6 +111,21 @@ describe('kitRouteFor', () => {
     expect(kitRouteFor(inputs({ role: 'worker' }))).toEqual({ kind: 'none' });
     expect(kitRouteFor(inputs({ role: 'coordinator' }))).toEqual({ kind: 'none' });
     for (const stored of ['unknown', 'absent', 'unreadable'] as const) expect(kitRouteFor(inputs({ lane: { stored, live: false } })), stored).toEqual({ kind: 'none' });
+    expect(kitRouteFor(inputs({ lane: null }))).toEqual({ kind: 'none' });
+  });
+
+  it('asks for the row only for a role on the lane, and for the store only once the row admits a kit (review 4421 F8)', () => {
+    const asked = { lane: 0, store: 0 };
+    kitRouteFor(inputs({ role: 'worker' }, asked));
+    expect(asked).toEqual({ lane: 0, store: 0 });
+    kitRouteFor(inputs({ lane: { stored: 'absent', live: false } }, asked));
+    expect(asked).toEqual({ lane: 1, store: 0 });
+    kitRouteFor(inputs({}, asked));
+    expect(asked).toEqual({ lane: 2, store: 1 });
+  });
+
+  it('refuses store-unreadable when the store cannot be read', () => {
+    expect(kitRouteFor(inputs({ store: null }))).toEqual({ kind: 'refused', refusal: 'store-unreadable' });
   });
 
   it('mints a reviewer\'s kit in shadow: ccrc and the role and project layers, its digest decideKit\'s', () => {

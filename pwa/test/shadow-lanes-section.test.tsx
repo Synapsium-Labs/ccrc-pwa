@@ -4,7 +4,7 @@
 // L0's `LANE_ARM_TEXT`, read by name. The card at every width is `browser/shadow-lanes-card.browser.test.ts`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { LANE_ARM_TEXT as T, ROSTER_CARD_SHADOW_LOG, laneArmGate, type LaneArmQuizPending, type LaneArmQuizView, type LaneArmRowView, type LaneArmView } from '../../shared/lane-arm';
+import { KIT_LAUNCH_LANE, KIT_LAUNCH_SHADOW_LOG, LANE_ARM_TEXT as T, ROSTER_CARD_SHADOW_LOG, laneArmGate, type LaneArmQuizPending, type LaneArmQuizView, type LaneArmRowView, type LaneArmView } from '../../shared/lane-arm';
 import { COORDINATOR_ROSTER_CARD_LIVE_MARKER } from '../../shared/switches';
 import { ShadowLanesSection } from '../src/fleet/ShadowLanesSection';
 import { asLaneArmConfirm, asLaneArmView, laneArmLines, laneArmQuizDate } from '../src/fleet/laneArmWords';
@@ -134,6 +134,25 @@ describe('Settings › Automation › Shadow lanes (D-8274)', () => {
     expect(own.queryByText(/Shadow record:/)).toBeNull();
     expect(laneArmGate('invariants')).toBeNull();
     expect((own.getByRole('radio', { name: T.live }) as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it('the kit-launch row (Kit W2, Task 5) is listed after invariants, in its own words, with its gate sentence and the swap log as its shadow record (review 4421 F7)', async () => {
+    const I = T.rows.invariants;
+    const K = T.rows[KIT_LAUNCH_LANE];
+    vi.spyOn(api, 'laneArm').mockResolvedValue({ lanes: [row(), row({ lane: 'invariants', marker: null }), row({ lane: KIT_LAUNCH_LANE, marker: null })] });
+    mount();
+    await waitFor(() => expect(screen.getByRole('group', { name: K.legend })).toBeInTheDocument());
+    const groups = screen.getAllByRole('group').map((g) => g.getAttribute('aria-label') ?? g.querySelector('legend')?.textContent);
+    expect(groups.indexOf(K.legend)).toBeGreaterThan(groups.indexOf(I.legend));
+    const own = within(screen.getByRole('group', { name: K.legend }).parentElement!);
+    expect(own.getByText(K.shadowNote)).toBeInTheDocument();
+    expect(own.getByText(K.liveNote)).toBeInTheDocument();
+    // The gate: Live waits for the fleet box's live arm (PR B), and the card says so in the row's own sentence.
+    expect(laneArmGate(KIT_LAUNCH_LANE)).toBe(K.gate);
+    expect(K.gate).not.toBeNull();
+    expect(screen.getByText(K.gate!)).toBeInTheDocument();
+    expect(KIT_LAUNCH_SHADOW_LOG).toBe('~/.cc-sessions/swap.log');
+    expect(screen.getByText(T.shadowLog(KIT_LAUNCH_SHADOW_LOG))).toBeInTheDocument();
   });
 
   it('the continuity row carries no gate since the renewal act: its Live is enabled, and a lane-gated refusal from a server still says the server\'s reason (review 2003 F3)', async () => {

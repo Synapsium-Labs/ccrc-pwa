@@ -30,6 +30,9 @@ const PKG: KitEntry = { name: 'pkg-a@market-a', version: '1.2.0', builtin: false
 const VALID = encodeKitRoute({ mode: 'shadow', role: 'reviewer', digest: kitDigestOf([CCRC]), entries: [CCRC] })!;
 const VALID2 = encodeKitRoute({ mode: 'live', role: 'reviewer', digest: kitDigestOf([CCRC, PKG]), entries: [CCRC, PKG] })!;
 const D = kitDigestOf([CCRC]);
+// VALID padded with n more entries, each of the grammar and in order: only its length can be wrong (review 4421 F2).
+const PAD = (n: number): string => [VALID, ...Array.from({ length: n }, (_, k) => `pkg-${String(k).padStart(2, '0')}@market-a=1.0.0`)].join(',');
+const PAD_N = ((): number => { let n = 1; while (PAD(n).length <= 1024) n += 1; return n; })();
 
 const wsAdd = (kit: string): { status: number; out: string } =>
   shStatus(`${WS_ADD_REAL_SPAWN} CCD_WS_SLUG=quiet-mesa cmd_ws_add --no-rc --route 'kit=${kit}' demo`);
@@ -56,13 +59,19 @@ describe('ws-add --route kit=<value> (the mint)', () => {
     ['no ccrc=builtin entry', `v1:shadow:reviewer:${D}:pkg-a@market-a=1.2.0`],
     ['a role not in launch-profiles.json', VALID.replace(':reviewer:', ':janitor:')],
     ['a short digest', VALID.replace(D, D.slice(0, 63))],
-    ['1025 bytes', `${VALID},${'a'.repeat(1025 - VALID.length - 1)}`],
+    ['past 1024 bytes, every entry of the grammar', PAD(PAD_N)],
   ])('%s: dies before any side effect', (_l, v) => {
-    expect(v.length === 1025 || _l !== '1025 bytes').toBe(true);
+    expect(_l !== 'past 1024 bytes, every entry of the grammar' || v.length > 1024).toBe(true);
     const r = wsAdd(v);
     expect(r.status).toBe(1);
     expect(r.out).toMatch(/bad value for kit \(\d+ bytes\)/);
     untouched();
+  });
+
+  it('the byte bound is what refuses: the same entries one short of 1024 bytes pass the value check, one more do not', () => {
+    expect(PAD(PAD_N - 1).length).toBeLessThanOrEqual(1024);
+    expect(h.sh(`_route_valid kit '${PAD(PAD_N - 1)}'; echo "rc=$?"`)).toBe('rc=0');
+    expect(h.sh(`_route_valid kit '${PAD(PAD_N)}'; echo "rc=$?"`)).toBe('rc=1');
   });
 });
 

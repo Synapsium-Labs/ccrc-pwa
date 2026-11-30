@@ -4,7 +4,13 @@
 import { describe, expect, it } from 'vitest';
 import type { KitEntry, KitPin } from '../../shared/kit.js';
 import { reviveKitPinView } from '../../shared/kit.js';
-import { kitPinOf } from '../src/registry.js';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { loadConfig } from '../src/config.js';
+import { localIO } from '../src/io.js';
+import { isCleanRecord, kitPinOf, readSessionRecord, type SessionRecord } from '../src/registry.js';
+import { seedRoster } from './helpers.js';
+import { mkTmp } from './tmpHelpers.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
 import { encodeKitRoute, kitPinViewIn, kitPinViewOf, type KitPinFacts } from '../src/kit/kitRoute.js';
 import type { MeasuredRead } from '../src/io.js';
@@ -32,6 +38,39 @@ describe('kitPinOf, the registry\'s one reader of the pin', () => {
     expect(kitPinOf(read(LINE.slice(0, 40)))).toBe('malformed');
     expect(kitPinOf(read(LINE.replace('v=1', 'v=9')))).toBe('malformed');
     expect(kitPinOf(read(''))).toBe('malformed');
+  });
+});
+
+describe('a pin whose read failed is not a clean record (review 4421 F5)', () => {
+  const ID = 'demo-kit';
+  const fixture = (): { reg: string; record: () => Promise<SessionRecord> } => {
+    const home = mkTmp('ccrc-kitpin-clean-');
+    seedRoster(home);
+    const reg = path.join(home, '.cc-sessions');
+    mkdirSync(reg, { recursive: true });
+    for (const [k, v] of Object.entries({ wrapper: 'claude', project: 'demo', workdir: `/w/${ID}`, uuid: `u-${ID}`, started: '1' })) {
+      writeFileSync(path.join(reg, `${ID}.${k}`), v);
+    }
+    return { reg, record: async () => {
+      const r = await readSessionRecord(localIO, loadConfig({ CCRC_HOME: home }), ID);
+      if (r.kind !== 'found') throw new Error(`fixture row not found: ${r.kind}`);
+      return r.record;
+    } };
+  };
+  it('no pin and a pin of the grammar are clean; a malformed line is a measured answer and clean; a failed read is not', async () => {
+    const f = fixture();
+    expect(isCleanRecord(await f.record())).toBe(true);
+    writeFileSync(path.join(f.reg, `${ID}.kitpin`), LINE);
+    expect((await f.record()).kitPin).toEqual(PIN);
+    expect(isCleanRecord(await f.record())).toBe(true);
+    writeFileSync(path.join(f.reg, `${ID}.kitpin`), 'v=9 junk');
+    expect((await f.record()).kitPin).toBe('malformed');
+    expect(isCleanRecord(await f.record())).toBe(true);
+    // A directory where the pin should be: listed, and its read fails.
+    rmSync(path.join(f.reg, `${ID}.kitpin`));
+    mkdirSync(path.join(f.reg, `${ID}.kitpin`));
+    expect((await f.record()).kitPin).toBe('unreadable');
+    expect(isCleanRecord(await f.record())).toBe(false);
   });
 });
 

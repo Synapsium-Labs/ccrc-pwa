@@ -1773,7 +1773,7 @@ export function parseHibernated(raw: string | null): number | null {
 /** A record NO field of which is unmeasured or unreadable (spec §2.1: "no unmeasured or unreadable field"): nothing
  *  unmeasured, no lifecycle field unmeasured, a project and a branch that did not read as `unreadable` (a MEASURED
  *  absence, a main checkout's ordinary state, is clean), no plain field (`listedField`) that failed to read, no unreadable route field, a readable hold,
- *  substrate and strand marker, and no `unreadable` child, deny-settings, child-shell, browser MCP or limit-wait mark. The one predicate for "may be reused or cached" (the row cache uses this too).
+ *  substrate and strand marker, and no `unreadable` child, deny-settings, child-shell, browser MCP, limit-wait or kit-pin mark. The one predicate for "may be reused or cached" (the row cache uses this too).
  *  `namedByOperator` is a boolean that is true for a readable AND an unreadable operator-name read, so the record
  *  cannot tell them apart and no clause can be written for it. */
 export function isCleanRecord(rec: SessionRecord): boolean {
@@ -1791,7 +1791,9 @@ export function isCleanRecord(rec: SessionRecord): boolean {
     && rec.childShell?.kind !== 'unreadable'
     && rec.browserMcp !== 'unreadable'
     && rec.limitWait !== 'unreadable'
-    && rec.advisorSpawn !== 'unreadable';
+    && rec.advisorSpawn !== 'unreadable'
+    // Kit W2 (review 4421 F5): a pin whose read failed. `malformed` is a read that succeeded, so it stays clean.
+    && rec.kitPin !== 'unreadable';
 }
 
 /** The project a registry read names, or null when it names none: the record was not found, or `.project` did not read as

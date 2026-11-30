@@ -1,5 +1,6 @@
 // L1 policy, context C12 (Kit): what a session is minted with on the kit lane, and how its pin reads beside that (Kit W2,
-// Task 3; spec K8, K13; D-9193). Pure: the role, the project, the `kit-launch` row's view and the store arrive as arguments.
+// Task 3; spec K8, K13; D-9193). Pure: the role and the project arrive as arguments, the `kit-launch` row's view and the store
+// as readers it asks only when its rules need them (`kitRouteFor`), so the dispatch keeps no copy of those rules.
 //
 // ONE LANE (the coordinator's ruling on the plan's open choice 2): only a reviewer is minted with a kit in this wave, through
 // the Shadow lanes row `kit-launch`. The mode is the row's: `live` only while the row is live (its gate open), else `shadow`.
@@ -84,10 +85,10 @@ export interface KitRouteInputs {
   role: FleetRole;
   /** The project the session is minted in: its project layer's key. */
   project: string;
-  /** The `kit-launch` row as the server read it. */
-  lane: Pick<LaneArmRowView, 'stored' | 'live'>;
-  layers: readonly KitLayer[];
-  store: KitStoreView;
+  /** The `kit-launch` row as the server reads it, asked only for a role on the lane; null when it cannot be read. */
+  readLane: () => Pick<LaneArmRowView, 'stored' | 'live'> | null;
+  /** The store, asked only once the role and the row admit a kit: its layers and view, or null when it cannot be read. */
+  readStore: () => { layers: readonly KitLayer[]; store: KitStoreView } | null;
 }
 
 export type KitRouteDecision =
@@ -97,12 +98,15 @@ export type KitRouteDecision =
 
 export function kitRouteFor(i: KitRouteInputs): KitRouteDecision {
   if (!KIT_LANE_ROLES.includes(i.role)) return { kind: 'none' };
-  if (i.lane.stored !== 'shadow' && i.lane.stored !== 'live') return { kind: 'none' };
-  const layer = (scope: KitLayer['scope'], key: string): KitLayer | null => i.layers.find((l) => l.scope === scope && l.key === key) ?? null;
+  const lane = i.readLane();
+  if (lane === null || (lane.stored !== 'shadow' && lane.stored !== 'live')) return { kind: 'none' };
+  const s = i.readStore();
+  if (s === null) return { kind: 'refused', refusal: 'store-unreadable' };
+  const layer = (scope: KitLayer['scope'], key: string): KitLayer | null => s.layers.find((l) => l.scope === scope && l.key === key) ?? null;
   const d = decideKit({ role: i.role, profile: FLEET_ROLES[i.role].launchProfile, roleLayer: layer('role', i.role),
-    projectLayer: layer('project', i.project), flowPackages: [], store: i.store });
+    projectLayer: layer('project', i.project), flowPackages: [], store: s.store });
   if (d.kind === 'refused') return { kind: 'refused', refusal: d.refusal };
-  const value = encodeKitRoute({ mode: i.lane.live ? 'live' : 'shadow', role: i.role, digest: d.kit.digest, entries: d.kit.entries });
+  const value = encodeKitRoute({ mode: lane.live ? 'live' : 'shadow', role: i.role, digest: d.kit.digest, entries: d.kit.entries });
   return value === null ? { kind: 'refused', refusal: 'too-large' } : { kind: 'route', value };
 }
 
