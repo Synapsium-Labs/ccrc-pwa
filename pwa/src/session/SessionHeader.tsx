@@ -218,13 +218,52 @@ export function HeaderGoalsKey({ view }: { view: SessionHeaderView }): ReactNode
   );
 }
 
+/** The status: the lamp and its word (`with coordinator · <parent>` in its place while the parent holds the question). Nothing
+ *  before the first frame gives a bucket. Its own part (overview card, wave A) because the header keeps it where the
+ *  session's other facts leave for the overview card. */
+export function HeaderStatus({ view }: { view: SessionHeaderView }): ReactNode {
+  const statusChip = chipOf(view, 'status');
+  if (statusChip === undefined) return null;
+  return (
+    <>
+      <StatusDot status={statusChip.bucket} asleep={statusChip.asleep} {...(statusChip.waiting ? { waitingLabel: WAITING_ON_WORKERS } : {})} />
+      <span
+        className={cn('status-line', `status-line--${statusChip.variant}`, statusChip.coordinator !== null && 'status-line--coordinator')}
+        title={statusChip.title}
+      >
+        {statusChip.coordinator !== null ? (
+          // D-5390: the phrase yields width before the parent's name does.
+          <>
+            <span className="status-line-lead">with coordinator</span>
+            {' '}<span className="status-line-name">{`· ${statusChip.coordinator.short}`}</span>
+          </>
+        ) : statusChip.word}
+      </span>
+    </>
+  );
+}
+
 /** The meta chips, status first, in the view's order. `afterStatus` is a skin's slot beside the status (Refined's rail
  *  places the coordination line there); `beforeDetails` one after the last chip, before the details (the shared header's
  *  Goals door in its `chip-row` slot, `HeaderGoalsKey`); `afterDetails` the last (Refined's Goals door at a desk). */
 export function HeaderChips({ view, afterStatus = null, beforeDetails = null, afterDetails = null }: {
   view: SessionHeaderView; afterStatus?: ReactNode; beforeDetails?: ReactNode; afterDetails?: ReactNode;
 }): ReactNode {
-  const statusChip = chipOf(view, 'status');
+  return (
+    <>
+      <HeaderStatus view={view} />
+      {afterStatus}
+      <SessionFactChips view={view} beforeDetails={beforeDetails} afterDetails={afterDetails} />
+    </>
+  );
+}
+
+/** The session's facts after the status, in the view's order: the lane, a restart, the repository, the archived chip, the
+ *  model and effort doors, the branch and every other fact (`SessionDetails`). `details: false` leaves the details out, for
+ *  a place that draws them itself (the overview card's Session section, `SessionDetails placement="card"`). */
+export function SessionFactChips({ view, beforeDetails = null, afterDetails = null, details: withDetails = true }: {
+  view: SessionHeaderView; beforeDetails?: ReactNode; afterDetails?: ReactNode; details?: boolean;
+}): ReactNode {
   const lane = chipOf(view, 'lane');
   const restart = chipOf(view, 'restart');
   const repoChip = chipOf(view, 'repo');
@@ -232,27 +271,9 @@ export function HeaderChips({ view, afterStatus = null, beforeDetails = null, af
   const model = chipOf(view, 'model');
   const effort = chipOf(view, 'effort');
   const branch = chipOf(view, 'branch');
-  const details = chipOf(view, 'details');
+  const details = withDetails ? chipOf(view, 'details') : undefined;
   return (
     <>
-      {statusChip !== undefined && (
-        <>
-          <StatusDot status={statusChip.bucket} asleep={statusChip.asleep} {...(statusChip.waiting ? { waitingLabel: WAITING_ON_WORKERS } : {})} />
-          <span
-            className={cn('status-line', `status-line--${statusChip.variant}`, statusChip.coordinator !== null && 'status-line--coordinator')}
-            title={statusChip.title}
-          >
-            {statusChip.coordinator !== null ? (
-              // D-5390: the phrase yields width before the parent's name does.
-              <>
-                <span className="status-line-lead">with coordinator</span>
-                {' '}<span className="status-line-name">{`· ${statusChip.coordinator.short}`}</span>
-              </>
-            ) : statusChip.word}
-          </span>
-        </>
-      )}
-      {afterStatus}
       {lane !== undefined && (
         <Chip dot className={chipTone('active')} title={lane.title}>
           {lane.text}
