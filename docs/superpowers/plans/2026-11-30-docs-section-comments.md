@@ -25,8 +25,9 @@ shown apart, as the spec below designs.
   - the fenced envelope;
   - one answer notice;
   - Notify, the client rows and the reference page.
-- **SC4, the action in the Docs page's reader.** It ships as soon as SC3 is on `main`. The session drawer's mount is a
-  Later task.
+- **SC4, the action in the Docs page's reader.** It ships as soon as SC3 is on `main`. The session drawer hosts the same
+  reader head, so the control appears there too once both features are on `main`, with no gate; whichever build wave
+  lands second adds the drawer's cases.
 
 **Tech Stack:** TypeScript; Fastify; `node:sqlite` `coord.db`; React 19; `ccd/ccrc-api` (bash); vitest, and the
 browser leg under `pwa/browser/*.browser.test.ts`.
@@ -63,7 +64,20 @@ and S1 to S11 are not reopened. It is the one home of each fact this plan builds
   there. None enters `GENERIC_REFUSALS`, and `no-owner` is not reused.
 - **Census entries.** A door joins every census entry the spec's §10 names for it in the commit that adds it. The
   repository instructions' coordination paragraph, the README's auth paragraph and `auth/gate.ts`'s count prose follow
-  wherever `box-token-census.test.ts` reads them.
+  wherever `box-token-census.test.ts` and `auth-gate.test.ts` read them. A reader door is a read, not a coordination
+  write: like the Docs doors it joins neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so the repository instructions owe it no
+  sentence (SC1's destination read needed none).
+- **The three guards every wave's `coord/` files meet** (spec §10, review 4481's F1 as ruled): the kebab-word census
+  (`server/test/mail-routes.test.ts`, which admits comments' words through `shared/docComments.ts#isDocCommentWord`,
+  derived from `DOC_COMMENT_REFUSALS`); the fastify allowlist (`server/test/rings/fastify-l4.data.ts`, one row per route
+  file); and the handle holders (`server/test/single-definition/core-vocab.test.ts#HANDLE_HOLDERS`, where
+  `docCommentsStore.ts` is the only comments file). Every transaction goes through a store method; no route file and no
+  lane holds the handle, so no departure and no deviation row is recorded. Each wave claims the three files and runs them.
+- **The project's default branch** is the `default.name` of the project's row in the Docs index, the server's own read
+  (`server/src/docs/routes.ts#readIndex`, injected into the doors from `server.ts`), never the client's. A failed read
+  answers `owner-unmeasured`.
+- **Growth.** `server.ts`, `watch.ts`, `schema.ts` and `pwa/src/lib/api.ts` carry a ceiling of 40 net code lines per
+  change (`growth-check`); a waiver needs a deviation number, so a wave that would pass it asks for one first.
 - **Nothing is stored for ownership:** no table, no migration, no claim door. The goals pin door is untouched.
 - No new dependency, and no change to `@synapsium-labs/pinax-lib`, the frame's sandbox or channel, or
   `server/src/review/**`. R4's `admitComment` calls `admitNoteText` when R4 is built (a carry).
@@ -91,6 +105,9 @@ and S1 to S11 are not reopened. It is the one home of each fact this plan builds
 | One ended and one live programme pinning one spec; a placeholder; two open runs of one programme | The live one; the placeholder's word; that one programme | SC1.3 |
 | A plans document whose path equals a pinned spec's | No spec tie | SC1.3 |
 | A branch equal to the project's resolved default | The run tie is skipped | SC1.3 |
+| The Docs index unreadable, or no default for the project | `owner-unmeasured`, before the store is read | SC1.4 |
+| A query key the door does not take (a recipient, a programme) | `bad-request`, before any read | SC1.4 |
+| The same `requestId` with the same place and pin but other text | `key-conflict`: the replay compares the text digest | SC2.3 |
 | An ended programme's comment at the coordinator doors | `comment-not-yours`; the console still lists it | SC3.1 |
 | An answer, then its replay | One operator notice | SC3.3 |
 | A restore brings back erased words | Erased again on the next pass | SC2.5 |
@@ -101,10 +118,10 @@ and S1 to S11 are not reopened. It is the one home of each fact this plan builds
 
 | Wave | Tasks | Claims (create or modify) | Depends on |
 |---|---|---|---|
-| SC1 | SC1.1-SC1.4 | new `shared/docComments.ts`, `shared/plainNote.ts`, `server/src/coord/docCommentsPolicy.ts`, `docCommentsStore.ts` (reads), `docCommentsRoutes.ts`; `shared/refusal.ts`; `server/src/server.ts`; `server/test/box-token-census.test.ts`, `auth-gate.test.ts`, `secret-mask.test.ts`; new `server/test/doc-comments-heading.test.ts`, `plain-note.test.ts`, `doc-comments-owner.test.ts`, `doc-comments-destination.test.ts`; new `pwa/test/doc-comment-heading-lines.test.ts`, `pwa/browser/docs-explicit-place.browser.test.ts`; a note `docs/superpowers/programs/native-docs-reader/sc1-measurements.md`; `CLAUDE.md`, `README.md` where the census asks | none |
-| SC2 | SC2.1-SC2.5 | new `server/src/coord/docCommentsPorts.ts`, `docCommentsEraseLane.ts`; `docCommentsStore.ts`, `docCommentsPolicy.ts`, `docCommentsRoutes.ts`; `server/src/coord/schema.ts`; `server/src/docs/routes.ts`; `server/src/server.ts`; `server/src/watch.ts`; `server/src/laneSchedule.ts`; `shared/docComments.ts`, `shared/refusal.ts`; the census, gate and mask tests; new `server/test/single-definition/doc-comments.test.ts`, `doc-comments-pinned-read.test.ts`, `doc-comments-send.test.ts`, `doc-comments-send-tx.test.ts`, `doc-comments-push.test.ts`, `doc-comments-erase.test.ts`, `doc-comments-no-words.test.ts`; `CLAUDE.md` | SC1 merged |
-| SC3 | SC3.1-SC3.5 | new `server/src/coord/docCommentsCoordRoutes.ts`; `docCommentsStore.ts`, `docCommentsRoutes.ts`; `server/src/coord/envelope.ts`; `server/src/auth/gate.ts`; `server/src/server.ts`; `shared/docComments.ts`, `shared/refusal.ts`; `ccd/ccrc-api`; new `ccd/coordinator-skill/references/doc-comments.md`; the census, gate and mask tests; `server/test/overlord-other-lanes-census.test.ts`; `ccrc-api-closed.test.ts`, `ccrc-api.test.ts`; new `server/test/doc-comments-coord.test.ts`, `doc-comments-envelope.test.ts`, `doc-comments-answer-notice.test.ts`, `doc-comments-renotify.test.ts`, `ccrc-api-comments.test.ts`; `CLAUDE.md`, `README.md` | SC2 merged |
-| SC4 | SC4.1-SC4.4 | `pwa/src/lib/renderTree.ts`, `pwa/src/lib/readerRenderJob.ts`, `pwa/src/lib/api.ts`; new `pwa/src/docs/comments/**`; `pwa/src/docs/DocsHead.tsx` (the page reader's one mount); `pwa/test/control-census.test.ts`, `tap-targets.test.tsx`; `pwa/design/audit.mjs`; new `pwa/test/docs-comments-*.test.ts(x)`, `pwa/browser/docs-comments.browser.test.ts`; the README's Docs section | SC3 merged |
+| SC1 | SC1.1-SC1.4 | new `shared/docComments.ts`, `shared/plainNote.ts`, `server/src/coord/docCommentsPolicy.ts`, `docCommentsStore.ts` (reads), `docCommentsRoutes.ts`; `shared/refusal.ts`; `server/src/server.ts`; `server/src/docs/routes.ts` (`readIndex`); `server/src/auth/gate.ts` (the route count); `server/test/box-token-census.test.ts`, `auth-gate.test.ts`, `secret-mask.test.ts`; the three guards: `server/test/mail-routes.test.ts`, `server/test/rings/fastify-l4.data.ts`, `server/test/single-definition/core-vocab.test.ts`; new `server/test/doc-comments-heading.test.ts`, `plain-note.test.ts`, `doc-comments-owner.test.ts`, `doc-comments-destination.test.ts`; new `pwa/test/doc-comment-heading-lines.test.ts`, `pwa/browser/docs-explicit-place.browser.test.ts`; a note `docs/superpowers/programs/native-docs-reader/sc1-measurements.md`; `CLAUDE.md`, `README.md` where the census asks (SC1's read: neither) | none |
+| SC2 | SC2.1-SC2.5 | new `server/src/coord/docCommentsPorts.ts`, `docCommentsEraseLane.ts`; `docCommentsStore.ts`, `docCommentsPolicy.ts`, `docCommentsRoutes.ts`; `server/src/coord/schema.ts`; `server/src/docs/routes.ts`; `server/src/server.ts`; `server/src/watch.ts`; `server/src/laneSchedule.ts`; `shared/docComments.ts`, `shared/refusal.ts`; the census, gate and mask tests; the three guards (`mail-routes.test.ts`, `rings/fastify-l4.data.ts`, `single-definition/core-vocab.test.ts`); the four migration and lane guards: `server/test/coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts`, `lane-schedule.test.ts`; new `server/test/single-definition/doc-comments.test.ts`, `doc-comments-pinned-read.test.ts`, `doc-comments-send.test.ts`, `doc-comments-send-tx.test.ts`, `doc-comments-push.test.ts`, `doc-comments-erase.test.ts`, `doc-comments-no-words.test.ts`; `CLAUDE.md` | SC1 merged |
+| SC3 | SC3.1-SC3.5 | new `server/src/coord/docCommentsCoordRoutes.ts`; `docCommentsStore.ts`, `docCommentsRoutes.ts`; `server/src/coord/envelope.ts`; `server/src/auth/gate.ts`; `server/src/server.ts`; `shared/docComments.ts`, `shared/refusal.ts`; `ccd/ccrc-api`; new `ccd/coordinator-skill/references/doc-comments.md`; the census, gate and mask tests; the three guards (`mail-routes.test.ts`, `rings/fastify-l4.data.ts`, `single-definition/core-vocab.test.ts`); `server/test/routeRegistrations.ts` (the lane source, or declared in the census file); `server/test/overlord-other-lanes-census.test.ts`; `ccrc-api-closed.test.ts`, `ccrc-api.test.ts`; new `server/test/doc-comments-coord.test.ts`, `doc-comments-envelope.test.ts`, `doc-comments-answer-notice.test.ts`, `doc-comments-renotify.test.ts`, `ccrc-api-comments.test.ts`; `CLAUDE.md`, `README.md` | SC2 merged |
+| SC4 | SC4.1-SC4.4 | `pwa/src/lib/renderTree.ts`, `pwa/src/lib/readerRenderJob.ts`, `pwa/src/lib/api.ts`; new `pwa/src/docs/comments/**`; `pwa/src/docs/DocsHead.tsx` (the page reader's one mount, in Page details); `pwa/test/control-census.test.ts`, `tap-targets.test.tsx`; `pwa/design/audit.mjs`; `pwa/test/render-tree.test.ts`, `pwa/test/doc-comment-heading-lines.test.ts`; the head tests it must leave unchanged (`docs-desk-head.test.tsx`, `docs-compact-head.test.tsx`, `docs-one-bar.test.tsx`, `docs-screen.test.tsx`) and `pwa/browser/docsHeadBudgets.ts`; new `pwa/test/docs-comments-*.test.ts(x)`, `pwa/browser/docs-comments.browser.test.ts`; the README's Docs section | SC3 merged |
 
 ## Deviation numbers
 
@@ -116,7 +133,7 @@ is defined. The expected rows are:
 | SC1 | 2 | the line check in place of a server parse, with its fence residual; a minted run branch as ownership evidence |
 | SC2 | 3 | the comment record as a store legitimately different from the five owners in the spec's §13; the record-only `doc-comment:` notice; the erase as a new `LANE_SCHEDULE` row |
 | SC3 | 2 | a read door that records Read; the second envelope renderer, with document text below its separator |
-| SC4 | 2 | the new control against the census and tap budgets; the lazy headings job, with SC1.1's correction if one was recorded |
+| SC4 | 2 | the new control against the census and tap budgets; the lazy headings job (SC1.1 recorded no numbering correction) |
 
 ---
 
@@ -131,19 +148,25 @@ is defined. The expected rows are:
 
 **Interfaces:** none produced.
 
-- [ ] **Step 1: Pin the library's numbering.** Render through `renderTree.ts#parseRendered` and pin each heading's tag,
+- [x] **Step 1: Pin the library's numbering.** Render through `renderTree.ts#parseRendered` and pin each heading's tag,
   id and `data-line` for these cases:
   - ATX;
   - two-line Setext;
   - front matter;
   - CRLF and a lone CR;
-  - a heading inside a quote and inside a list item (the container's line);
+  - a heading inside a quote and inside a list item, also lower in a quote and in a later item;
   - a repeated title.
-- [ ] **Step 2: Measure the explicit place in a real browser.** Scroll past three headings, then click one in the
-  contents. Record each `onHash` the host saw, and the explicit place after each act.
-- [ ] **Step 3: Run** both through `ccrc test` from `pwa`, the browser file with `--config vitest.browser.config.ts`.
+
+  Measured: every heading carries its own source line, front matter, CRLF and a lone CR included, and so does a heading
+  inside a quote or a list item (not its container's line, as the spec first read it). No client correction is needed;
+  the line check refuses a quote's or an item's heading by its source line.
+- [x] **Step 2: Measure the explicit place in a real browser.** Scroll past three headings, then click one in the
+  contents. Record each `onHash` the host saw, and the explicit place after each act. Measured: scrolling writes no
+  place; the click writes exactly one. The callback itself is read through its effects on the history.
+- [x] **Step 3: Run** both through `ccrc test` from `pwa`, the browser file with `--config vitest.browser.config.ts`.
   Expected: PASS on `main`. A row that does not hold is recorded in the note, and SC4.1 corrects it.
-- [ ] **Step 4: Measure the live facts, read-only, or ask the coordinator by mail.**
+- [x] **Step 4: Measure the live facts, read-only, or ask the coordinator by mail.** Measured what a session can reach;
+  the all-programmes pin count and the bindings with no uuid could not be measured from a session (the note says why).
   - how many programmes have `specPath`, and how many of those have `homeProject`;
   - whether every `homeProject` and every open run's `project` is a Docs project name;
   - shared pins;
@@ -152,7 +175,7 @@ is defined. The expected rows are:
   - how many bindings store no uuid.
 
   Record them in the note.
-- [ ] **Step 5: Commit** `test(docs): heading lines and the explicit place, characterized (SC1.1)`.
+- [x] **Step 5: Commit** `test(docs): heading lines and the explicit place, characterized (SC1.1)`.
 
 ### Task SC1.2: L0 vocabulary, the text rule and the line check
 
@@ -168,10 +191,12 @@ is defined. The expected rows are:
     `stripLine` and cut to 200;
   - the bounds of the spec's §9 as constants;
   - `DOC_COMMENT_REQUEST_ID_RE`;
-  - `admitNoteText(text, maxChars): { ok: true; text } | { ok: false; why: 'too-long' | 'empty' }`, which is
-    `stripMultiline`, then a trim, then the bound.
+  - `admitNoteText(text, maxChars): { ok: true; text } | { ok: false; why: NoteTextRefusal }`, which is
+    `stripMultiline`, then a trim, then the bound in code points (`NOTE_TEXT_REFUSALS` is the list, for the wire-totality
+    ring);
+  - `isDocCommentWord(w)`, the kebab-word census's guard, derived from `DOC_COMMENT_REFUSALS` (`shared/refusal.ts`).
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - ATX levels 1 to 6 pass.
   - Refused: seven `#`; `#x`; four leading spaces; `> ## x`; `- ## x`.
   - A closing `#` run is dropped.
@@ -182,29 +207,35 @@ is defined. The expected rows are:
   - The fence residual is pinned.
   - The text rule removes NUL, an escape, C1, U+202E and U+200B, keeps a tab and `\n`, and refuses 2001 characters and
     all spaces.
-- [ ] **Step 2: Run** each file through `ccrc test` from `server`. Expected: FAIL.
-- [ ] **Step 3: Implement** both files.
-- [ ] **Step 4: Run** them, `test/rings` and `test/single-definition`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(docs): the section line check and the plain-note rule (SC1.2)`.
+- [x] **Step 2: Run** each file through `ccrc test` from `server`. Expected: FAIL.
+- [x] **Step 3: Implement** both files.
+- [x] **Step 4: Run** them, `test/rings` and `test/single-definition`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(docs): the section line check and the plain-note rule (SC1.2)`.
 
 ### Task SC1.3: The owner decider and its facts
 
 **Files:**
-- Create: `server/src/coord/docCommentsPolicy.ts` (`branchOfPin`, `ownerOf`, `recipientOf`),
-  `server/src/coord/docCommentsStore.ts` (the read `ownerFactsOf`)
-- Modify: `shared/refusal.ts` (SC1's words, spec §10)
+- Create: `server/src/coord/docCommentsPolicy.ts` (`tiesOf`, `branchOfPin`, `ownerOf`, `recipientOf`,
+  `defaultBranchOf`), `server/src/coord/docCommentsStore.ts` (the read `ownerFactsOf`)
+- Modify: `shared/refusal.ts` (SC1's words, spec §10); the three guards (`mail-routes.test.ts`: `isDocCommentWord` in
+  the scan's chain; `single-definition/core-vocab.test.ts`: `docCommentsStore.ts` in `HANDLE_HOLDERS`)
 - Test: `server/test/doc-comments-owner.test.ts`
 
 **Interfaces:**
-- Consumes: `lifecycleOf`, `coordinatorLineOf`, `CoordinatorRegistryReading` (`shared/programmeLifecycle.ts`).
+- Consumes: `lifecycleOf`, `coordinatorLineOf`, `CoordinatorRegistryReading`, `runFactsOf`
+  (`server/src/coord/programmeLifecycleStore.ts`).
 - Produces:
+  - `tiesOf(query)`: the one home of the default-branch skip and of the specs-only spec tie;
   - `branchOfPin(pin)`;
-  - `ownerFactsOf(db, {project, section, path, branch, defaultBranch})`, which reads the run tie's open, not-in-place
-    runs and the spec tie's programmes with their state, placeholder, run facts and binding;
-  - `ownerOf(facts)`, the spec's §5 rule;
-  - `recipientOf(owner, reading)`, the spec's §5 coordinator table.
+  - `ownerFactsOf(db, {project, section, path, branch, defaultBranch})`: the one home, in its SQL, of the run tie's
+    open-run filter, its not-in-place filter (`inPlace IS NOT 1`: the column is 1 for an in-place run and NULL for every
+    other, never 0) and its distinct programmes, and of the spec tie's byte-for-byte match; with each named programme's
+    state, placeholder, run facts and binding; a read that throws is `{ok: false}`;
+  - `ownerOf(facts)`, the spec's §5 rule: the one home of live and of the order of the non-live words;
+  - `recipientOf(owner, reading)`, the spec's §5 coordinator table, over `coordinatorLineOf`: the one home of the uuid rule;
+  - `defaultBranchOf(indexRead, project)`, the Docs index row's `default.name`, or unmeasured.
 
-- [ ] **Step 1: Write the failing tests:** one row per line of the spec's §5 tables, and these:
+- [x] **Step 1: Write the failing tests:** one row per line of the spec's §5 tables, and these:
   - a run with `inPlace = 1` on the pin's branch: no run tie;
   - one ended and one live programme pinning one spec: the live one;
   - only a placeholder: `programme-provisional`;
@@ -220,38 +251,47 @@ is defined. The expected rows are:
   - no stored uuid with a readable registry uuid: delivered with it;
   - a stored uuid other than the registry's: `no-coordinator`;
   - an unreadable registry, or no readable uuid: `coordinator-unmeasured`;
-  - `branchOfPin` removes one qualified prefix only.
-- [ ] **Step 2: Run** it. Expected: FAIL.
-- [ ] **Step 3: Implement** the read and the deciders.
-- [ ] **Step 4: Run** it, `test/rings` and `test/refusal-status.test.ts`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(coord): who owns a document, from the run tie and the spec tie (SC1.3)`.
+  - `branchOfPin` removes one qualified prefix only;
+  - `defaultBranchOf`: a failed read, no row, two rows, a row not `ready` or with no default is unmeasured.
+- [x] **Step 2: Run** it. Expected: FAIL.
+- [x] **Step 3: Implement** the read and the deciders, and the two guard rows.
+- [x] **Step 4: Run** it, `test/rings`, `test/refusal-status.test.ts`, `test/mail-routes.test.ts` and
+  `test/single-definition`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(coord): who owns a document, from the run tie and the spec tie (SC1.3)`.
 
 ### Task SC1.4: The destination read
 
 **Files:**
 - Create: `server/src/coord/docCommentsRoutes.ts`
-- Modify: `server/src/server.ts`; the census, gate and mask tests (spec §10's SC1 row); `CLAUDE.md`, `README.md` where
-  the census asks
+- Modify: `server/src/server.ts` (the composition and `MASKED_GET_ROUTES`); `server/src/docs/routes.ts` (`readIndex`,
+  the projects route's own flight, lane and belief, exported for a reader outside the plugin); `server/src/auth/gate.ts`
+  (its docstring's route count); `docCommentsPolicy.ts` (`parseDestinationQuery`); the census, gate and mask tests (spec
+  §10's SC1 row); `server/test/rings/fastify-l4.data.ts` (one row). `CLAUDE.md` and `README.md` need nothing: the read
+  joins neither the session-only writes nor the lanes.
 - Test: `server/test/doc-comments-destination.test.ts`
 
 **Interfaces:**
-- Consumes: `ownerFactsOf`, `ownerOf`, `recipientOf`, and `coordinatorReadingOf`, injected as `(s) =>
-  coordinatorReadingOf(io, cfg, s)` the way `server.ts` already does. Also the docs tree answer's `ref.default.name`, as
-  the resolved default.
+- Consumes: `ownerFactsOf`, `ownerOf`, `recipientOf`, `defaultBranchOf`, and `coordinatorReadingOf`, injected as `(s) =>
+  coordinatorReadingOf(io, cfg, s)` the way `server.ts` already does. The resolved default is the project's Docs index
+  row's `default.name`, through `readIndex` over the docs composition's primary reader and lanes, injected as
+  `docsIndex()`.
 - Produces: `GET /api/doc-comments/destination?project&section&path&branch`, which answers `{ok: true; programme;
-  coordinator}` or a refusal of the spec's Figure 1 up to the coordinator.
+  coordinator}` or a refusal of the spec's Figure 1 up to the coordinator. `branch` is optional (none: no run tie); any
+  other key, or a repeated one, is `bad-request`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - The refusals come in order.
   - The path check runs before any read.
   - No recipient is taken from the query.
+  - A Docs index that could not be read, or has no default, answers `owner-unmeasured` before the store is read.
   - Dark answers `auth-off`.
   - The census and mask suites go red without the door's entries.
-- [ ] **Step 2: Run** each file. Expected: FAIL.
-- [ ] **Step 3: Implement** the door, its composition and its census entries.
-- [ ] **Step 4: Run** them, `test/rings`, `test/single-definition`, `test/anchors.test.ts` and `test/citations.test.ts`.
+- [x] **Step 2: Run** each file. Expected: FAIL.
+- [x] **Step 3: Implement** the door, its composition and its census entries.
+- [x] **Step 4: Run** them, `test/rings`, `test/single-definition`, `test/anchors.test.ts`, `test/citations.test.ts`,
+  `test/auth-gate.test.ts`, `test/box-token-census.test.ts`, `test/secret-mask.test.ts` and the tests' typecheck.
   Expected: PASS.
-- [ ] **Step 5: Commit** `feat(coord): a document's comment destination (SC1.4)`.
+- [x] **Step 5: Commit** `feat(coord): a document's comment destination (SC1.4)`.
 
 ---
 
@@ -260,9 +300,13 @@ is defined. The expected rows are:
 ### Task SC2.1: The table and its one writer
 
 **Files:**
-- Modify: `server/src/coord/schema.ts`, the next slot when the build lands (145 at this writing): `doc_comments`, spec
-  §6, a unique index on `requestId`, no `SELECT *`. Also `server/src/coord/docCommentsStore.ts`: `acceptCommentInTx`,
-  `replayOf` and `countsOf`.
+- Modify: `server/src/coord/schema.ts`, the next slot at build time (no number is written here: the slots move as other
+  waves land): `doc_comments`, spec §6, a unique index on `requestId`, no `SELECT *`. Also
+  `server/src/coord/docCommentsStore.ts`: `acceptCommentInTx`, `replayOf` and `countsOf`.
+- Modify, the four guards a migration and a lane row trip: `server/test/coord-db.test.ts` (its pinned schema version),
+  `server/test/limit-samples-store.test.ts` (the slot arithmetic and its hand-kept DROP list),
+  `server/test/run-close-switch.test.ts` (its hand-kept rewind must DROP the new table), and, for SC2.5's row,
+  `server/test/lane-schedule.test.ts`.
 - Create: `server/test/single-definition/doc-comments.test.ts`
 - Test: `server/test/doc-comments-send-tx.test.ts`, `server/test/coord-db.test.ts`
 
@@ -273,7 +317,9 @@ is defined. The expected rows are:
   - An older schema reading the newer database ignores the table.
 - [ ] **Step 2: Run** each file. Expected: FAIL.
 - [ ] **Step 3: Implement** the table and the writer.
-- [ ] **Step 4: Run** them and `test/programme-lifecycle-migration.test.ts`. Expected: PASS.
+- [ ] **Step 4: Run** them, `test/programme-lifecycle-migration.test.ts`, the four guards above and the three guards
+  (`mail-routes`, `rings`, `single-definition`). Expected: PASS. Every transaction is a store method; the doors and the
+  lane never hold the handle.
 - [ ] **Step 5: Commit** `feat(coord): the doc_comments table and its one writer (SC2.1)`.
 
 ### Task SC2.2: The committed whole read
@@ -325,7 +371,7 @@ is defined. The expected rows are:
     no words, path or label.
   - These answer the first receipt: a replay after a re-sign-in; a replay of a draft-origin send; a replay after the
     document moved; an erased key.
-  - Other text, pin, lines or project answer `key-conflict`.
+  - Other text (compared by its digest), pin, lines or project answer `key-conflict`.
   - A binding moved after the preview answers `owner-changed`.
   - A binding moved between the slow reads and the transaction (through a test hook on the reading) answers
     `owner-changed`.
@@ -336,7 +382,7 @@ is defined. The expected rows are:
 - [ ] **Step 2: Run** each file. Expected: FAIL.
 - [ ] **Step 3: Implement** the deciders and the doors.
 - [ ] **Step 4: Run** them, `test/mail-hardening.test.ts`, `test/mail-deliveries-writer.test.ts`, the census, gate and
-  mask suites, and `test/refusal-status.test.ts`. Expected: PASS.
+  mask suites, the three guards, and `test/refusal-status.test.ts`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(coord): accept a section comment with one reference-only notice (SC2.3)`.
 
 ### Task SC2.4: The notice is record-only, and no words leak
@@ -349,6 +395,9 @@ is defined. The expected rows are:
   - A `doc-comment:` notice is recorded and never pushed.
   - Another `operator` mail still pushes.
   - The scan of the new files' log, refusal, mail and push calls goes red on a planted `text`, `label` or `path`.
+
+  The notice names `ccrc-api comments read`, a verb SC3 adds: until SC3 lands a coordinator can list nothing and read
+  nothing, and the console shows the comment as Queued.
 - [ ] **Step 2: Run** each file. Expected: FAIL.
 - [ ] **Step 3: Implement** the predicate.
 - [ ] **Step 4: Run** them and the watcher's push suite. Expected: PASS.
@@ -371,13 +420,15 @@ is defined. The expected rows are:
   - Answered 90 days ago: erased.
   - Unanswered on a live programme: never erased.
   - Ended 90 days ago and unanswered: erased.
+  - Ended with no `planEndAt` (an older end the migration kept): never erased by age.
   - A reopen clears `planEndAt`, and the pending erase stops.
   - An erase keeps the ids, pin, lines, label and times, and drops both digests.
   - A restored row past the age is erased again.
   - An unreadable store erases nothing and logs one line.
 - [ ] **Step 2: Run** each file. Expected: FAIL.
-- [ ] **Step 3: Implement** the decider, the writer, the lane and its row.
-- [ ] **Step 4: Run** them. Expected: PASS.
+- [ ] **Step 3: Implement** the decider, the writer, the lane and its row. The lane declares a consumer-side port, as
+  `sequenceRetentionLane.ts` does, and reaches the store's method through it, never a handle of its own.
+- [ ] **Step 4: Run** them, `test/lane-schedule.test.ts` and the three guards. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(coord): erase section comment words by age (SC2.5)`.
 
 ---
@@ -396,10 +447,14 @@ is defined. The expected rows are:
   - the census, gate and mask tests;
   - `server/test/overlord-other-lanes-census.test.ts` (two `NOT_REFUSED` rows,
     `['programme-ownership', 'attribution, then claimsProgramme']`, for the read and the answer);
-  - `CLAUDE.md`, `README.md` (the derived lane counts).
+  - `CLAUDE.md`, `README.md` (the derived lane counts);
+  - the three guards: `isDocCommentWord` also admits the envelope's info string `ccrc-doc-comment` (`mail-routes.test.ts`);
+    one `rings/fastify-l4.data.ts` row for `docCommentsCoordRoutes.ts`; no `HANDLE_HOLDERS` row, because the doors reach
+    the store only through its methods;
+  - the lane source: `server/test/routeRegistrations.ts`, or declared in the census file.
 
   `coord-routes-single-file.test.ts` covers only the coordination prefixes, which these paths are not, so it needs no
-  row (checked at `fd0d3866de`).
+  row.
 - Test: `server/test/doc-comments-coord.test.ts`
 
 **Interfaces:**
@@ -411,14 +466,15 @@ is defined. The expected rows are:
   - A read stamps `readAt` once.
   - An answer stamps `readAt` if it is unset. The same answer replays; another is `already-answered`.
   - Each answers `comment-not-yours` with one detail: a missing comment, another programme's comment, the old
-    coordinator after a hand-over, and an ended programme's comment.
+    coordinator after a hand-over, and an ended programme's comment; the list door answers it for a slug the caller does
+    not lead.
   - An erased comment reads with no words.
   - A seeded binding with no stored uuid is served.
   - The doors work dark.
   - The other-lanes census goes red without its two rows.
 - [ ] **Step 2: Run** it and each census suite. Expected: FAIL.
 - [ ] **Step 3: Implement** the doors, writers, gate rows and prose.
-- [ ] **Step 4: Run** them. Expected: PASS.
+- [ ] **Step 4: Run** them, `test/rings`, `test/mail-routes.test.ts` and `test/single-definition`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(coord): the coordinator reads and answers section comments (SC3.1)`.
 
 ### Task SC3.2: The envelope
@@ -441,8 +497,8 @@ is defined. The expected rows are:
 ### Task SC3.3: The answer notice
 
 **Files:**
-- Modify: `docCommentsCoordRoutes.ts` (after the answer's commit, one notice through `server/src/notice.ts#NoticeSink`,
-  handed to the file as `coordCallsRoute.ts` is handed it), `server/src/server.ts`
+- Modify: `docCommentsCoordRoutes.ts` (after the answer's commit, one notice through `server/src/notice.ts#NoticeSink`
+  in mode `push`, the spec's Figure 2 push, handed to the file as `coordCallsRoute.ts` is handed it), `server/src/server.ts`
 - Test: `server/test/doc-comments-answer-notice.test.ts`
 
 - [ ] **Step 1: Write the failing tests.**
@@ -477,7 +533,10 @@ is defined. The expected rows are:
 
 **Files:**
 - Modify: `ccd/ccrc-api` (`comments.list`, `comments.read`, `comments.answer`; the header's count and number words)
-- Create: `ccd/coordinator-skill/references/doc-comments.md`, with the content given in the spec's §7
+- Create: `ccd/coordinator-skill/references/doc-comments.md`, with the content given in the spec's §7. It names only the
+  `ccrc-api comments …` verbs, never an `/api/…` path: `coordinator-skill.test.ts` requires every path a reference page
+  writes to be registered in the coordination route files. `comments.answer` follows the client's append-last pair rule
+  (`ccrc-api-closed.test.ts`), and if the rows gate on a capability, the cap-reader count (pinned at 8) moves with them.
 - Test: `server/test/ccrc-api-closed.test.ts`, `server/test/ccrc-api.test.ts` (the pinned length, 110 to 113), and a
   new `server/test/ccrc-api-comments.test.ts` (fixture HOMEs and a loopback server, as `ccrc-api-mail-quote.test.ts`)
 
@@ -495,7 +554,9 @@ is defined. The expected rows are:
 
 ## Wave SC4 — the action in the Docs page's reader
 
-This wave starts once SC3 is on `main`. It does not wait for the session drawer.
+This wave starts once SC3 is on `main`. It does not wait for the session drawer, and puts no gate on it: the drawer
+hosts the same `DocsHead`, so the control appears there once both are on `main`, and whichever wave lands second adds the
+drawer's cases.
 
 ### Task SC4.1: The headings job
 
@@ -504,8 +565,9 @@ This wave starts once SC3 is on `main`. It does not wait for the session drawer.
 - Test: `pwa/test/doc-comment-heading-lines.test.ts`, `pwa/test/render-tree.test.ts`
 
 **Interfaces:**
-- Produces: `renderedHeadings(root, src)`, which holds only headings that pass `headingAtLines` on `src`, with SC1.1's
-  correction if one was recorded. The job runs when the composer first opens.
+- Produces: `renderedHeadings(root, src)`, which holds only headings that pass `headingAtLines` on `src`. SC1.1 recorded
+  no numbering correction: every heading's `data-line` is its own line, a quote's or a list item's included, and
+  `headingAtLines` is what leaves those out. The job runs when the composer first opens.
 
 - [ ] **Step 1: Write the failing tests.**
   - Every heading of SC1.1's documents comes with its lines.
@@ -534,7 +596,8 @@ This wave starts once SC3 is on `main`. It does not wait for the session drawer.
   - The destination is asked first; with no owner, the action says why and opens nothing.
   - The composer opens on the explicit place's heading, or on no section with Send off.
   - A repeated title shows "line N".
-  - A refusal keeps the text (in `sessionStorage` per pin and lines, cleared on accept).
+  - A refusal keeps the text (in `sessionStorage` per pin and lines, cleared on accept), through
+    `pwa/src/lib/storage.ts`, which `rings/pwa-one-owner.test.ts` holds as the one owner of that storage.
   - A retry reuses the `requestId`.
   - The three states display.
   - `**x**`, `<b>` and a backtick fence render literally.
@@ -547,18 +610,23 @@ This wave starts once SC3 is on `main`. It does not wait for the session drawer.
 ### Task SC4.3: The page reader's mount
 
 **Files:**
-- Modify: `pwa/src/docs/DocsHead.tsx` (one **Comment** control, and "Comments from this console" in Page details),
-  `pwa/test/control-census.test.ts`, `pwa/test/tap-targets.test.tsx`, `pwa/design/audit.mjs`
+- Modify: `pwa/src/docs/DocsHead.tsx`: one **Comment** control and "Comments from this console", both in Page details
+  only, as Print is. The head's action row, its tests and its budgets do not move. Also `pwa/test/control-census.test.ts`,
+  `pwa/test/tap-targets.test.tsx`, `pwa/design/audit.mjs`.
+- Run unchanged: the head tests that pin the action row (`docs-desk-head.test.tsx`, `docs-compact-head.test.tsx`,
+  `docs-one-bar.test.tsx`, `docs-screen.test.tsx`) and the browser head suites measured against
+  `pwa/browser/docsHeadBudgets.ts`.
 
 **Interfaces:**
 - Consumes: `commentOffer`, `CommentSheet`, `CommentList`.
 - Produces: the mount.
 
 - [ ] **Step 1: Write the failing census and tap rows.** A control that cannot be placed without changing an existing
-  entry, floor row or budget is a stop-and-ask.
+  entry, floor row, budget, or a head test's action list is a stop-and-ask.
 - [ ] **Step 2: Run** each. Expected: FAIL.
 - [ ] **Step 3: Implement** the mount.
-- [ ] **Step 4: Run** them. Expected: PASS.
+- [ ] **Step 4: Run** them, the four head tests above and the head browser suites. Expected: PASS, the head tests
+  unchanged.
 - [ ] **Step 5: Commit** `feat(docs): comment on a section from the page reader (SC4.3)`.
 
 ### Task SC4.4: The real browser
@@ -582,18 +650,24 @@ This wave starts once SC3 is on `main`. It does not wait for the session drawer.
 
 ## Mutation rows
 
-Each row is measured red and then restored from a saved copy, with the failing count recorded in the run's Results.
+Each row is measured red and then restored from a saved copy, with the failing count recorded in the run's Results. Each
+filter has one home, and its mutant is aimed at that file (review 4481's A5). SC1's counts are in
+`docs/superpowers/programs/native-docs-reader/sc1-measurements.md`.
 
 | Row | File | Mutation | Expected red |
 |---|---|---|---|
 | SC1-M1 | `shared/docComments.ts` | the level not compared | `doc-comments-heading` |
 | SC1-M2 | `shared/docComments.ts` | the label not passed through `stripLine` | `doc-comments-heading` |
-| SC1-M3 | `shared/plainNote.ts` | a bespoke strip in place of `stripMultiline` | `plain-note` |
-| SC1-M4 | `docCommentsPolicy.ts` | in-place runs counted in the run tie | `doc-comments-owner` |
-| SC1-M5 | `docCommentsPolicy.ts` | ambiguity counted over runs, or over non-live programmes | `doc-comments-owner` |
-| SC1-M6 | `docCommentsPolicy.ts` | the spec tie for any section | `doc-comments-owner` |
-| SC1-M7 | `docCommentsPolicy.ts` | an unreadable registry folded into `no-coordinator` | `doc-comments-owner` |
-| SC1-M8 | `docCommentsRoutes.ts` | the path check skipped | `doc-comments-destination` |
+| SC1-M3 | `shared/plainNote.ts` | a bespoke strip in place of `stripMultiline` | `plain-note` (its behaviour cases and its scan that the file imports and calls `stripMultiline` and spells no character class) |
+| SC1-M4 | `docCommentsStore.ts` | in-place runs counted in the run tie | `doc-comments-owner` |
+| SC1-M4b | `docCommentsStore.ts` | terminal runs counted in the run tie | `doc-comments-owner` |
+| SC1-M5a | `docCommentsPolicy.ts` | ambiguity counted over non-live programmes | `doc-comments-owner` |
+| SC1-M5b | `docCommentsStore.ts` | ambiguity counted over runs (the distinct programmes not taken) | `doc-comments-owner` |
+| SC1-M6 | `docCommentsPolicy.ts#tiesOf` | the spec tie for any section | `doc-comments-owner` |
+| SC1-M7 | `docCommentsPolicy.ts#recipientOf` | an unreadable registry folded into `no-coordinator` | `doc-comments-owner` |
+| SC1-M8 | `docCommentsRoutes.ts` | the path check skipped: a read made before it | `doc-comments-destination` |
+| SC1-M9 | `docCommentsPolicy.ts#tiesOf` | the default-branch skip removed | `doc-comments-owner` |
+| SC1-M10 | `docCommentsPolicy.ts#recipientOf` | the stored uuid ignored (the uuid rule) | `doc-comments-owner` |
 | SC2-M1 | `docCommentsRoutes.ts` | the account gate skipped | `doc-comments-send` |
 | SC2-M2 | `shared/docComments.ts#docCommentNoticeBody` | the words in the notice body | `doc-comments-send` |
 | SC2-M3 | `docCommentsPolicy.ts` | a replay compared against the draft pin as sent | `doc-comments-send` |
@@ -603,6 +677,7 @@ Each row is measured red and then restored from a saved copy, with the failing c
 | SC2-M7 | `watch.ts` | the record-only predicate removed | `doc-comments-push` |
 | SC2-M8 | `docCommentsPolicy.ts` | an open comment of a live programme erased | `doc-comments-erase` |
 | SC2-M9 | `docCommentsStore.ts` | the digests kept at the erase | `doc-comments-erase` |
+| SC2-M10 | `docCommentsPolicy.ts` | the text digest left out of the replay compare | `doc-comments-send` |
 | SC3-M1 | `docCommentsCoordRoutes.ts` | another programme's comment readable | `doc-comments-coord` |
 | SC3-M2 | `envelope.ts` | the fence computed over the comment alone | `doc-comments-envelope` |
 | SC3-M3 | `docCommentsCoordRoutes.ts` | a replayed answer raises a notice | `doc-comments-answer-notice` |
@@ -613,11 +688,20 @@ Each row is measured red and then restored from a saved copy, with the failing c
 
 ## Later
 
-- **The session drawer's mount.** One small task for whichever of this plan's SC4 and the session drawer wave lands
-  second. It adds one **Comment** control to the drawer's header in `pwa/src/docs/DocsDrawer.tsx`, its control-census
-  and tap rows, and one browser case. The drawer plan's Later names the same task.
+- **The session drawer's cases.** No gate and no second control: the drawer hosts the same `DocsHead`, so the
+  **Comment** control in Page details appears there once this plan's SC4 and the drawer's build are both on `main`.
+  Whichever of the two lands second adds the drawer's cases (its census and tap rows if they change, and one browser case).
 - The spec's Later list.
 
 ## Deviations found
 
-None are defined in this design wave. Each build wave defines the numbers issued for it.
+The design wave defined none. Each build wave defines the numbers issued for it.
+
+- **D-9219** (SC1) — the line check in place of a server parse. The server checks a section with one shared function,
+  `shared/docComments.ts#headingAtLines`, over the source lines, not with a Markdown parser of its own, so the composer and
+  the server cannot disagree. Residual: a heading-shaped line inside a code fence or an HTML block passes when a client
+  names its lines; the harm is a wrong label on that client's own comment.
+- **D-9220** (SC1) — a minted run branch as ownership evidence. The run tie counts only an open run whose branch the
+  server's dispatch minted (`runs.inPlace IS NOT 1`); a run bound in place, whose branch a coordinator named, takes no
+  part, and the run tie is skipped on the project's default branch, read from the server's own Docs index. Residuals (spec
+  §9 fact 5): a coordinator's spec pin, and a resumed dispatch that writes another programme's idle child's branch.
