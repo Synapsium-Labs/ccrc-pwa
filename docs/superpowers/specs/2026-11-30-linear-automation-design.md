@@ -14,14 +14,15 @@ Two things the operator asked for, built as the `automation` epic of the linear-
    pull requests opened by sessions outside any programme. A review run rides the ticket of the run it reviews. A
    Linear setting turns it on or off: one global default (On) in Settings › Linear, and a per-project override
    (Default, On, Off) on the project's row in Project linking.
-2. **After the pilot, the other teams migrate without a tap.** A server lane starts the next team, approves its map
-   when the team before it reported clean, watches the new team for three days, and marks its report done if none of
-   the five problems appear. Any problem stops the rollout and hands that team to the operator. Teams where people
-   edit Linear by hand go last. Put back stays.
+2. **After the pilot, the other teams migrate without a tap, and nothing stops the rollout.** A server lane starts
+   each next team, approves its map, lets it apply, marks its report done and moves on, until every team is done.
+   Problems found on the way (reopened issues, people's moves, unclear or skipped issues, failed writes) are
+   recorded, never acted on: when the last team is done, one summary lists them per team for the operator to deal
+   with then. Teams where people edit Linear by hand go last. Put back stays.
 
 The operator's rulings: tickets are created automatically, as a Linear integration setting (2026-11-28); automated
-migration (2026-11-29). Everything marked **Design call** is the author's, for the operator to check (§6). What to
-check: the switch shape (§2.1), the five thresholds (§3.3), and that the pilot report stays the operator's (§3.1).
+migration (2026-11-29); the rollout never stops for problems, which are dealt with after it (2026-11-30). Everything
+marked **Design call** is the author's, for the operator to check (§6).
 
 ## 1. Context
 
@@ -125,24 +126,22 @@ does for every ticket; a managed team's `plan-owned` refusal is unchanged, since
 
 ## 3. The other teams migrate by themselves
 
-This section says how the rollout lane picks, approves, watches and stops, and what it measures.
+This section says how the rollout lane picks, approves and moves on, and what it records for afterwards.
+
+**Ruled by the operator (2026-11-30):** "don't stop rollout if people move issues, etc., we can deal with that later
+after rollout, just do the rollout". So the lane has no stop gates: no map bounds, no watch, no stop item.
 
 ### 3.1 What stays the operator's
 
 - **The pilot.** The pilot team's report is read and marked done by the operator, as today. The lane does nothing
   until that report is done. **Design call:** the pilot is the first migration ever applied on the install (the
-  oldest row in `applied` with its report done); nothing else marks it. If the operator marks the pilot's report done
-  with problems showing, that is their judgement, and the lane starts.
-- **A stopped rollout.** A stop raises one `decide` item under `linear-sync`, and its options are acts the item
-  carries out. The team's own map or report item stays open beside it.
-
-  | Stopped at | Options on the stop item |
-  |---|---|
-  | The map gate | Approve this map and resume · Return the map to its owner (the lane waits for the new map) · Stop the rollout |
-  | The watch (a problem found) | Mark the report done and resume · Put this team back · Stop the rollout |
-  | A failed migration | Stop the rollout (the failed row is the operator's to read; a new start is by Reshape) |
+  oldest row in `applied` with its report done); nothing else marks it. This keeps the standing rule that the pilot
+  report reaches the operator before any other team.
 - **The switch.** Settings › Linear gains "Migrate the other teams automatically", On by default, which takes effect
-  only after the pilot report is done. Off leaves every team to Reshape by hand, as today.
+  only after the pilot report is done. Off pauses the lane after the team in flight; every team is then left to
+  Reshape by hand, as today. It is the operator's brake, not a gate.
+- **The summary, after the rollout.** When the last team is done, the lane raises one item under `linear-sync` with
+  the problems it recorded, per team (§3.3), each with its Put back. Dealing with them is the operator's, then.
 - **Put back** of any team, at any time, as today.
 
 The coordinator's clause 22 is unchanged: no coordinator approves a map or a report. The lane is the server's own,
@@ -157,18 +156,15 @@ flowchart TD
   Q -- "no" --> E["Rollout finished:<br/>teams-migrated is met"]
   Q -- "yes" --> ST["Start its migration<br/>(the Reshape act)"]
   ST --> M["Its Linear owner proposes the map"]
-  M --> G{"Map gate holds?"}
-  G -- "no" --> X["Stop: decide item to the operator"]
-  G -- "yes" --> A["Approve the map"]
+  M --> A["Approve the map<br/>(the server's map check always runs)"]
   A --> AP["Apply, waiting for wave boundaries"]
-  AP --> W["Watch the team for 72 hours"]
-  W --> R{"Any of the five problems?"}
-  R -- "yes" --> X
-  R -- "no" --> D["Mark the report done"]
+  AP --> R["Record the counts in the report"]
+  R --> D["Mark the report done"]
   D --> P
+  E --> SUM["One summary item:<br/>the problems recorded, per team"]
 ```
-*Figure 2. The rollout lane, one team at a time. Each arrow out of a box is one tick of the lane; a restart resumes
-from the stored migration rows.*
+*Figure 2. The rollout lane, one team at a time, with no stop on the way. Each arrow out of a box is one tick of the
+lane; a restart resumes from the stored migration rows.*
 
 - **Order** (§10.2 of the hierarchy design, unchanged in spirit): the pilot's workspace first, then each other
   workspace; within a workspace, the teams with the smallest hand-edited share first, so teams people edit by hand
@@ -180,37 +176,35 @@ from the stored migration rows.*
   issues once, when the rollout starts, at the migration lane's share of the rate budget (a few hundred reads in all),
   and keeps the ranking; it never re-reads. A team above 20% is "edited by hand" and waits until every other team in
   its workspace is done.
-- **Map gate.** The lane approves a map only when: the previous team's report was clean; the server's map check
-  passed (it always must); the map leaves at most 5% of open issues unclear; and it closes at most 10% of open
-  issues as stale. A map over either bound stops the rollout for the operator. **Design call:** stale closes are the
-  part that touches people's work, so they get their own bound.
+- **Approval.** The lane approves every map the server's map check accepts (that check always runs: every open issue
+  listed once, every target known, the counts adding up). No other bound.
 - **No Linear owner live.** The lane starts only a team whose Linear owner is live at the start, since a started
   migration blocks every other start until it settles. A team with no live owner is passed over, the existing "Name a
-  Linear owner" item is raised once, and the lane moves to the next team. An owner that goes away after the start
-  holds the lane: the same item is raised, and the lane waits on it.
-- **Follow-up maps.** When the apply skipped issues (fewer than problem 4's bound), the owner is asked for a
-  follow-up map, as today. The lane approves it through the same map gate. The watch does not restart. The lane marks
-  the report done only once no follow-up is waiting and the watch has ended clean.
+  Linear owner" item is raised once, and the lane moves to the next team; it comes back to a passed-over team once
+  its owner is live. An owner that goes away after the start holds the lane: the same item is raised, and the lane
+  waits on it, because it cannot start another team past it.
+- **Follow-up maps.** When the apply skipped issues, the owner is asked for a follow-up map, as today. **Design
+  call:** the lane does not wait for it. It marks the report done and moves on; the skipped issues reach the owner as
+  inbound (§10.3 step 5 of the hierarchy design), and the summary lists them.
+- **A failed migration.** It counts as settled already, so the lane records it in the summary and moves on.
 - **Each act is visible.** An approval or a report the lane marks done settles its item with a note ("approved by the
-  rollout: the previous team reported clean", with the counts), so it shows in Recently cleared, and writes one feed
-  line. Settings › Linear shows one status line: the team migrating, the next team, or why it stopped.
+  rollout", with the counts), so it shows in Recently cleared, and writes one feed line. Settings › Linear shows one
+  status line: the team migrating, the next team, teams passed over, or the switch off.
 
-### 3.3 The five problems, measured
+### 3.3 What is recorded for afterwards
 
-The watch starts when the apply finishes, and runs for 72 hours. **Design call:** long enough for a working week's
-first reactions, short enough that the rollout finishes in weeks. The report gains the counts it lacks; the pilot's
-report shows them too.
+Nothing here stops or slows the lane. The report gains the counts it lacks, so the summary can say what to deal with;
+the pilot's report shows them too.
 
-| # | Problem | How it is measured | Stops the rollout when |
-|---|---|---|---|
-| 1 | Live work it closed got reopened | Re-read every issue the migration closed, at the end of the watch | 1 or more reopened |
-| 2 | People moved issues it placed | Drift the drift pass finds on the migration's bound issues during the watch (a person's move is drift, and is put back) | 3 or more, whatever the team's size |
-| 3 | Many left unclassified | The report's `left` count (unclear) | More than 5% of the team's open issues |
-| 4 | Many skipped because people edited them mid-migration | The report's `skipped` count | More than 5% of the team's open issues |
-| 5 | Writes failed or hit rate limits | New report counts: writes that failed after their retries, and Linear's own rate-limit refusals (not ccrc's share limiter resting) | 1 or more failed write, or 1 or more rate-limit refusal from Linear |
+| # | Problem | How it is recorded |
+|---|---|---|
+| 1 | Live work it closed got reopened | At the summary, one re-read of every issue each migration closed |
+| 2 | People moved issues it placed | Drift the drift pass found on the migration's bound issues since its apply (a person's move is drift, and is put back) |
+| 3 | Left unclassified | The report's `left` count (unclear) |
+| 4 | Skipped because people edited them mid-migration | The report's `skipped` count, and whether a follow-up map was applied |
+| 5 | Writes failed or hit rate limits | New report counts: writes that failed after their retries, and Linear's own rate-limit refusals (not ccrc's share limiter resting) |
 
-Problems 3 and 4 are known at apply time, so they stop the lane before the watch. **Design call:** every threshold
-is a named constant in one L1 table, so changing one is one row.
+**Design call:** problems 1 and 2 are read when the summary is made, not on a timer, so the lane never waits on them.
 
 ## 4. Builds
 
@@ -219,8 +213,7 @@ The epic's tickets, in order. Each is one wave run with its own review.
 | Ticket | What it builds | Checkpoint |
 |---|---|---|
 | `w9-auto-ticket` | §2: the global row and its door, the project override, the decider, filing from the landing line and the pull request state rows, settling after an archive, reviews riding their run's ticket, both settings controls | `auto-ticket-landed` |
-| `w9-report-watch` (new) | §3.3: the five counts in the report, the 72-hour watch, shown on the report item (the pilot's report benefits at once) | none of its own; needed by the next |
-| `w9-auto-rollout` | §3.1 and §3.2: the switch, the lane, the order and hand-edited share, the map gate, the stop item, the status line | `auto-rollout-landed` |
+| `w9-auto-rollout` | §3: the switch, the lane, the order and hand-edited share, the owner check, the new report counts, the status line, the summary item | `auto-rollout-landed` |
 
 The wave runs in this repository only. The rollout itself, team by team, is what meets `teams-migrated` in the
 migration epic.
@@ -230,13 +223,14 @@ migration epic.
 - **Auto tickets:** a pull request with no run in a linked project gets exactly one ticket, in the right epic, and
   settles with the pull request; a second sweep files nothing; Off at either level files nothing; a review files
   nothing and comments once. Each guard has a test that goes red when the guard is removed.
-- **Report watch:** each of the five counts is driven by a fixture (a reopened issue, a drift on a bound issue, an
-  unclear entry, a skipped entry, a failed write and a Linear 429), and each threshold is pinned at its edge.
-- **Rollout lane:** the decider is pure and table-tested: pick order, hand-edited last, the map gate, the stop on
-  each problem, and resume after a restart from stored rows. The lane never acts before the pilot report is done and
-  never while the switch is Off.
-- **Live proof:** the first team the lane migrates after the pilot is the acceptance; the coordinator reads its
-  report against the five problems before the second team starts, then records `auto-rollout-landed`.
+- **Rollout lane:** the decider is pure and table-tested: pick order, hand-edited last, owner not live passed over and
+  returned to, a failed or skipped team moved past, and resume after a restart from stored rows. The lane never acts
+  before the pilot report is done and never starts a team while the switch is Off. A test proves no recorded problem
+  holds the lane.
+- **Recorded counts:** each of the five is driven by a fixture (a reopened issue, a drift on a bound issue, an unclear
+  entry, a skipped entry, a failed write and a Linear 429) and shows in the report and the summary.
+- **Live proof:** the first team the lane migrates after the pilot is the acceptance (`auto-rollout-landed`); the
+  rollout finishing is `teams-migrated`, with the summary item as its evidence.
 
 ## 6. Decisions
 
@@ -252,15 +246,15 @@ How each was settled: **Ruled** by the operator, or **Proposed** as the author's
 | A6 | Upkeep-path tickets in a team not migrated yet | File anyway; hold until migrated; file nothing | File nothing: no noise before the map | Proposed |
 | A7 | A pull request that already names an issue | New ticket; bind to it; skip | Skip: it is ticketed already | Proposed |
 | A8 | Where ccrc sees pull requests | Branch sweep only; landing line only; both | Both: ledger updates come from side branches | Proposed |
-| B1 | Migration after the pilot | Operator approves each; ccrc approves on a clean report; split by team kind | ccrc approves on a clean report | Ruled |
+| B1 | Migration after the pilot | Operator approves each; ccrc approves on a clean report; split by team kind | ccrc migrates every team | Ruled |
+| B3 | Stop on problems | Stop on any of five; record only | Record only, deal with them after the rollout | Ruled |
 | B2 | Who approves | The coordinator; an Overlord act; a server lane | A server lane: clause 22 stays, and the decision is deterministic | Proposed |
-| B3 | Watch window | 24 h; 72 h; a week | 72 h | Proposed |
 | B4 | Hand-edited bound | 10%; 20%; 30% | 20% of open issues with no fleet mark | Proposed |
-| B5 | Map gate bounds | Report checks only; also unclear and stale bounds | Also 5% unclear and 10% stale closes | Proposed |
+| B5 | Map approval | Server check only; also unclear and stale bounds | Server check only (bounds dropped with the stops) | Proposed |
 | B7 | A team that was put back | Retry it; exclude it | Exclude it; the operator restarts it by Reshape | Proposed |
-| B8 | A team whose Linear owner is not live | Start and wait; pass over | Pass over at the start; wait if the owner leaves later | Proposed |
-| B9 | Follow-up maps | Operator's; the lane's under the map gate | The lane's; report done once none is waiting | Proposed |
-| B10 | Problem 2's bound | A share; a count; either | 3 or more, whatever the team's size | Proposed |
+| B8 | A team whose Linear owner is not live | Start and wait; pass over | Pass over at the start, come back later; wait if the owner leaves after the start | Proposed |
+| B9 | Follow-up maps | Wait for them; move on | Move on; skipped issues go to the owner as inbound | Proposed |
+| B10 | The pilot report | Operator's; the lane's | Operator's, as the standing rule says | Proposed |
 | B6 | Where the work is tracked | A new programme; a new epic here | The `automation` epic here: it serves `teams-migrated` | Proposed |
 
 ## Where things stand
@@ -268,14 +262,16 @@ How each was settled: **Ruled** by the operator, or **Proposed** as the author's
 ### Agreed
 
 - Tickets are filed automatically, as a Linear integration setting (the operator, 2026-11-28).
-- After the pilot, migrations are automatic on a clean report; teams edited by hand go last; Put back stays (the
-  operator, 2026-11-29).
+- After the pilot, migrations are automatic; teams edited by hand go last; Put back stays (the operator,
+  2026-11-29).
+- The rollout never stops for problems; they are recorded and dealt with after it (the operator, 2026-11-30, with
+  "just do the rollout", read as approval of this design with that change).
 - The work is tracked as a programme: the `automation` epic of linear-hierarchy, run 4388 open (the operator asked
   for it 2026-11-29).
 
 ### Waiting on you
 
-- Approve this design, or change any Proposed row in §6. The builds start on your approval.
+- Nothing to start the builds. Any Proposed row in §6 can still be overturned.
 
 ### Later
 
