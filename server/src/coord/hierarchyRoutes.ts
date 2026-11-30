@@ -6,7 +6,8 @@
 // the item acts later waves add to this file take the same door.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { LINEAR_ITEM_ACTS, isLinearItemAct, isLinearItemAction, type CoordinatorPresence, type ItemAction } from '../../../shared/ledgers.js';
-import { UPKEEP_DUE_PREFIX, type HierarchyAnswer, type HierarchyProjectRow } from '../../../shared/plan.js';
+import { AUTO_TICKET_CHOICES, AUTO_TICKET_OVERRIDES, UPKEEP_DUE_PREFIX, type AutoTicketChoice, type AutoTicketOverride, type HierarchyAnswer, type HierarchyProjectRow } from '../../../shared/plan.js';
+import { autoTicketFor } from './fleetTicketPolicy.js';
 import { refuseRoute } from '../refuse.js';
 import type { HierarchyItemRefusal, RouteRefusal } from '../../../shared/refusal.js';
 import type { CoordRoutesHandle } from './routes.js';
@@ -52,11 +53,23 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 /** The settings body, or null for a malformed one. The owner's membership is checked by the route against the store. */
 function parseSettings(body: unknown): HierarchySettingsBody | null {
   if (!isObject(body)) return null;
-  const { initiatives, linearOwner, ownsTeam } = body;
+  const { initiatives, linearOwner, ownsTeam, autoTickets } = body;
   if (initiatives !== 'on' && initiatives !== 'off') return null;
   if (linearOwner !== null && (typeof linearOwner !== 'string' || !ID_RE.test(linearOwner))) return null;
   if (typeof ownsTeam !== 'boolean') return null;
-  return { initiatives, linearOwner, ownsTeam };
+  // D-9205: the override is optional; absent passes on absent, so an old-shape body keeps the stored word.
+  if (autoTickets === undefined) return { initiatives, linearOwner, ownsTeam };
+  if (!(AUTO_TICKET_OVERRIDES as readonly unknown[]).includes(autoTickets)) return null;
+  return { initiatives, linearOwner, ownsTeam, autoTickets: autoTickets as AutoTicketOverride };
+}
+
+/** D-9205: the closed body of the global setting's door: exactly `{ value }`, one of `AUTO_TICKET_CHOICES`. */
+function parseAutoTicketBody(body: unknown): AutoTicketChoice | null {
+  if (!isObject(body)) return null;
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== 'value') return null;
+  const v = body['value'];
+  return (AUTO_TICKET_CHOICES as readonly unknown[]).includes(v) ? v as AutoTicketChoice : null;
 }
 
 export function registerHierarchyRoutes(app: FastifyInstance, opts: HierarchyRouteOpts): void {
@@ -137,6 +150,25 @@ export function registerHierarchyRoutes(app: FastifyInstance, opts: HierarchyRou
     }
   });
 
+  /** `POST /api/hierarchy/auto-tickets` `{ value }` (D-9205): the global automatic-ticket default. Session-gated, no box token; the
+   *  body is closed. After the write the setting is read back: unreadable is `write-failed`. */
+  app.post('/api/hierarchy/auto-tickets', async (req, reply) => {
+    const value = parseAutoTicketBody(req.body);
+    if (value === null) return refuseRoute(reply, 'bad-request', { detail: 'body' });
+    const plan = opts.plan;
+    if (plan === undefined) return refuseRoute(reply, 'unavailable');
+    try {
+      return await opts.serial(async () => {
+        plan.setAutoTicketDefault(value, opts.by(req), now());
+        const s = plan.autoTicketSetting();
+        if ('unreadable' in s) return refuseRoute(reply, 'write-failed', { detail: 'autoTickets' });
+        return { ok: true, autoTickets: { value: s.value, updatedAt: s.updatedAt } };
+      });
+    } catch (err) {
+      return refuseRoute(reply, 'write-failed', { detail: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   /** `POST /api/hierarchy/owner`: names one coordinator the owner of every project, leaving each project's other settings. */
   app.post('/api/hierarchy/owner', async (req, reply) => {
     const b = isObject(req.body) ? req.body['linearOwner'] : undefined;
@@ -201,7 +233,9 @@ export function registerHierarchyRoutes(app: FastifyInstance, opts: HierarchyRou
         try {
           return await opts.serial(async () => {
             if (!plan.coordinatorIdsOf().includes(owner)) return refuseRoute(reply, 'bad-request', { detail: 'owner' });
-            plan.setHierarchySettings(action.project, { ...plan.hierarchySettingsOf(action.project), linearOwner: owner }, opts.by(req), now());
+            // D-9205: the settings are named field by field, never spread: the stored automatic-ticket override stays untouched.
+            const { initiatives, ownsTeam } = plan.hierarchySettingsOf(action.project);
+            plan.setHierarchySettings(action.project, { initiatives, ownsTeam, linearOwner: owner }, opts.by(req), now());
             return { ok: true };
           });
         } catch (err) {
@@ -261,14 +295,20 @@ export function registerHierarchyRoutes(app: FastifyInstance, opts: HierarchyRou
     try {
       const routes = await routingFacts();
       const rows = plan.hierarchyProjectsOf();
+      // D-9205: an unreadable setting omits the answer's word and every row's `autoTicketsNow`: absence is unknown, never off.
+      const setting = plan.autoTicketSetting();
+      const global = 'unreadable' in setting ? null : setting;
       const answer: HierarchyAnswer = {
         ok: true,
+        ...(global === null ? {} : { autoTickets: { value: global.value, updatedAt: global.updatedAt } }),
         // The team's newest migration names the state and its item (D-8186); the waiting count is the inbound path's (D-8183).
         projects: await Promise.all(rows.map(async (r) => {
           const st = (await opts.migration?.stateOfProject({ teamKey: r.teamKey, workspaceId: r.workspaceId ?? null }, routes)) ?? { state: 'not-migrated' as const, at: null, itemId: null };
           return {
             project: r.project, teamKey: r.teamKey, initiatives: r.initiatives, linearOwner: r.linearOwner,
             ownerNow: ownerNow(plan, rows, r, routes), ownsTeam: r.ownsTeam, state: st.state, stateAt: st.at, itemId: st.itemId, inboundWaiting: plan.inboundWaiting(r.project),
+            autoTickets: r.autoTickets,
+            ...(global === null ? {} : { autoTicketsNow: autoTicketFor({ teamKey: r.teamKey, autoTickets: r.autoTickets }, global.value) ? 'on' as const : 'off' as const }),
           };
         })),
         coordinators: plan.coordinatorIdsOf().map((id) => ({ id, live: opts.presenceOf(id) === 'alive' })),

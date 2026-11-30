@@ -899,10 +899,12 @@ describe('the scanner is looking at something', () => {
     // exempt-HTTP count 124 -> 125.
     // 361 with Kit's six routes, session-gated and NOT EXEMPT; its writes also ask the account gate. The HTTP half
     // 352 -> 358, the gated count 227 -> 233 (358 - 125), the exempt-HTTP count stays 125.
+    // 362 with the automatic-ticket setting's door (D-9205), `POST /api/hierarchy/auto-tickets` in `coord/hierarchyRoutes.ts`,
+    // session-gated and NOT EXEMPT, no box token: the HTTP half 358 -> 359, the gated count 233 -> 234, the exempt-HTTP count stays 125.
     expect(scanRoutes('coord/labelCardRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/overlordActRoutes.ts').length).toBe(2);
     expect(scanRoutes('kit/routes.ts').length).toBe(6);
-    expect(ROUTES.length).toBe(361);
+    expect(ROUTES.length).toBe(362);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -1099,7 +1101,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 361 scanned + the static wildcard when the bundle is built.
+    // 362 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -1940,7 +1942,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 358 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 359 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -2004,7 +2006,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 358 HTTP routes, not the 125 exempt.
+          //    is not itself flag-aware — the assertion that covers all 359 HTTP routes, not the 125 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)
