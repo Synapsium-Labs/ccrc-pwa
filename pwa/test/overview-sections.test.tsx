@@ -151,6 +151,10 @@ describe('the Session section (A3)', () => {
       expect(container.querySelector('[data-section="session"]'), kind).not.toBeNull();
       unmount();
     }
+    // A details row with a fact in it is enough on its own.
+    const held = viewOf({ session: row({ held: 'waiting on the schema decision' }), now: NOW });
+    const detailsAlone: SessionHeaderView = { ...held, chips: held.chips.filter((c) => c.kind === 'status' || c.kind === 'details') };
+    expect(sessionSectionShows(detailsAlone)).toBe(true);
     const none: SessionHeaderView = { ...view, chips: view.chips.filter((c) => c.kind === 'status' || c.kind === 'pr') };
     expect(sessionSectionShows(none)).toBe(false);
     const { container } = render(<SessionSection view={none} />);
@@ -168,7 +172,7 @@ describe('the Programme section (A3)', () => {
     expect(section.querySelector('.chat-coord')).not.toBeNull();
     // The header's own coordination line: the programme and wave, and its coordinator.
     expect(visible(section)).toContain('port-api · wave 5 of 7');
-    expect(visible(section)).toContain('coordinator programme coordinator');
+    expect(visible(section)).toContain('coordinated from programme coordinator');
     expect(within(section).getByRole('button', { name: view.goals!.label })).toBeInTheDocument();
   });
 
