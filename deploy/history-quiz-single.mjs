@@ -684,24 +684,30 @@ async function step0bOf(c) {
   } catch (e) {
     // Run 4398 (Q26 acted on): only the pilot word, and only over a restricted result fallbackRoundDueOf takes (condition 1).
     // One round, never a loop: a refusal of the fallback round, the pilot word included, is its own (condition 2).
-    const round = fallbackRoundOf(c, e);
-    if (round === null) throw e;
+    const fb = fallbackRoundOf(c, e);
+    if (fb === null) throw e;
     process.stderr.write(`${PREFIX}: step 0b failed under restricted on the skill alone, which the fallback probe listed: one round under fallback (Q26)\n`);
-    return { ...await step0bInModeOf({ ...c, settingsMode: 'fallback', repilot: false }, round), mode: 'fallback' };
+    return { ...await step0bInModeOf({ ...c, settingsMode: 'fallback', repilot: false, pilot: fb.pilot }, fb.round), mode: 'fallback' };
   }
 }
 
-/** Run 4398: the round a week's fallback step 0b runs as, the restricted result's own, when the act ended on the pilot word over
- *  a restricted result on disk that fallbackRoundDueOf takes; null otherwise, and the act ends on what it threw. Fix round 1,
- *  F3: a week that already planned an arm batch never falls back. Its arms ran under restricted, so a restricted re-probe that
- *  fails there stops on its own word. A fallback week's own resume still reads its pilot's fallback result, which stands
- *  beside the restricted one only while it is this pilot's (moveFallbackAside). */
+/** Run 4398: the round a week's fallback step 0b runs as, the restricted result's own, and the pilot it belongs to (the release
+ *  pin's round), when the act ended on the pilot word over a restricted result on disk that fallbackRoundDueOf takes; null
+ *  otherwise, and the act ends on what it threw. Fix round 1, F3: a week that already planned an arm batch never falls back.
+ *  Its arms ran under restricted, so a restricted re-probe that fails there stops on its own word. A fallback week's own resume
+ *  still reads its pilot's fallback result, which stands beside the restricted one only while it is this pilot's
+ *  (moveFallbackAside). Fix round 2, F1: the pair is read on every path, the flag or not. A pin above the restricted result's
+ *  round says a re-pilot closed that result's pilot and its next restricted round has not written a result yet, so no act
+ *  runs the closed pilot's fallback round: the act fails closed on restricted's own word. */
 function fallbackRoundOf(c, e) {
   if (!(e instanceof DriverRefusal) || e.word !== 'pilot-failed') return null;
   const have = step0bResultOf(c.out, step0bRel('restricted'), c.setupSha256);
   if (have.state !== 'value' || !fallbackRoundDueOf(have.value)) return null;
+  const pin = armsPinOf(c.out, c.setupSha256);
+  const pilot = pin.state === 'value' ? pin.round : 0;
+  if (pilot > roundOf(have.value)) return null;
   if (step0bResultOf(c.out, step0bRel('fallback'), c.setupSha256).state === 'absent' && readArmManifests(c.out, SECTION).length > 0) return null;
-  return roundOf(have.value);
+  return { round: roundOf(have.value), pilot };
 }
 
 /** The mode a week's arms ran under, read before step 0b runs, so a resumed week reads its own arm runs (the driver never reuses
@@ -831,8 +837,9 @@ function moveFallbackAside(out, setupSha256, pilotRound) {
 async function step0bRound(c, rel, round) {
   const { launch, out, model, settingsMode, lang, gate, claim, q, home } = c;
   // The driver's runBatch reuses a finished run of the same name rather than spawning it again, and a run's record names
-  // no build: so every round, round 0 included, runs under its build and its round.
-  const nameOf = (run, mode = settingsMode) => step0bRoundName(mode, c.expected.claude_code_version, round, run);
+  // no build: so every round, round 0 included, runs under its build and its round. A fallback round's runs carry their pilot
+  // too (fix round 2, F2), so no two pilots ever share a run name.
+  const nameOf = (run, mode = settingsMode) => step0bRoundName(mode, c.expected.claude_code_version, round, run, c.pilot);
   const spawnPre = () => preflightSpawn({ launch, home, out, lang, gate, expected: c.expected });
   const batches = [];
   const pre0 = await spawnPre();
@@ -934,12 +941,17 @@ export function buildTokenOf(version) {
   return `v${slug}-${sha256Hex(version).slice(0, 8)}`;
 }
 /** One step 0b run's name in round `round` on build `version`: `quiz/step0b/<mode>.<build token>.r<round>/<run>`, four
- *  levels as RUN_NAME_RE allows (the review's `<mode>.v<version>.r<k>`, the version folded by buildTokenOf). Pure.
- *  @param {string} settingsMode  @param {string} version  @param {number} round  @param {string} run  @returns {string} */
-export function step0bRoundName(settingsMode, version, round, run) {
+ *  levels as RUN_NAME_RE allows (the review's `<mode>.v<version>.r<k>`, the version folded by buildTokenOf). Run 4398 fix
+ *  round 2, F2: a fallback round's runs also carry the pilot they belong to, the release pin's round, as
+ *  `<mode>.<build token>.p<pilot>.r<round>`, so a new pilot never takes a closed pilot's finished runs (a fallback re-probe's,
+ *  on the same build) as its own. `pilot` undefined names a run as before. Pure.
+ *  @param {string} settingsMode  @param {string} version  @param {number} round  @param {string} run  @param {number} [pilot]
+ *  @returns {string} */
+export function step0bRoundName(settingsMode, version, round, run, pilot) {
   if (!SETTINGS_MODES.includes(settingsMode)) throw new TypeError(`step0bRoundName: settings mode ${JSON.stringify(settingsMode)}`);
   if (!Number.isSafeInteger(round) || round < 0) throw new TypeError(`step0bRoundName: round ${String(round)}`);
-  return `${SECTION}/step0b/${settingsMode}.${buildTokenOf(version)}.r${round}/${run}`;
+  if (pilot !== undefined && (!Number.isSafeInteger(pilot) || pilot < 0)) throw new TypeError(`step0bRoundName: pilot ${String(pilot)}`);
+  return `${SECTION}/step0b/${settingsMode}.${buildTokenOf(version)}${pilot === undefined ? '' : `.p${pilot}`}.r${round}/${run}`;
 }
 
 /** The summary from the one arm's states as they stand, rewritten whole. Each answered question's answer field and
