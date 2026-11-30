@@ -5,7 +5,8 @@
 // names a tag, the predicate (fleet/releaseWaiting.ts) the fleet's update line and BuildLine use, so the three never
 // disagree. Automation's pause part is a skeleton until the first coord frame, never "runs normally". Notifications
 // says "not available" where push is unsupported, never "off". Security is red only when `unarmedExposure`.
-// Integrations reads the frame's one Linear read and nothing else.
+// Integrations reads the frame's one Linear read and nothing else. Debug (polish wave 214) has no status line at all,
+// before or after the view lands: its page holds measurements and test lanes, and none of them is the row's to summarise.
 import type { NodeWire, NotifyMode, UpdatesView } from '../../../../shared/api';
 import { AUTO_MODES, FLEET_SCOPE, STALL_FOLLOW_LABEL, STALL_LEVEL_TEXT } from '../../../../shared/api';
 import { COLLECT_STATE_TEXT } from '../../fleet/collectLaneWords';
@@ -23,7 +24,8 @@ import { AUTO_LABELS, CHANNEL_SENTENCES } from './updatesWords';
 
 /** `attention` is a release waiting (the word and `↑`); amber and red are the page's own warn tones. */
 export type StatusTone = 'calm' | 'attention' | 'amber' | 'red';
-export type SectionStatus = { kind: 'skeleton' } | { kind: 'line'; text: string; tone: StatusTone };
+/** `none`: a section whose row has no status line by design (Debug), which is neither "not read yet" nor a reading. */
+export type SectionStatus = { kind: 'skeleton' } | { kind: 'line'; text: string; tone: StatusTone } | { kind: 'none' };
 
 /** What the Appearance line reads: this device's choices, which are not network reads. */
 export interface AppearanceFacts { skin: string; theme: string | null }
@@ -157,12 +159,15 @@ function integrationsStatus(view: SettingsView): SectionStatus {
       : `Linear: ${keys.length} workspace${keys.length === 1 ? '' : 's'} connected`;
   return line(`${linear} · ${INTEGRATIONS_GITHUB_STATUS}`, troubled > 0 ? 'amber' : 'calm');
 }
-/** The status of section `id`, from the one view. The Overlord's reads the Overlord store's one designation read (`overlord`),
- *  through `overlordStatusOf`: loading is the skeleton, and absent, none and unmeasured are three different lines (home C). */
+/** The status of section `id`, from the one view (null before the frame's provider has one: every measured line is then the
+ *  skeleton). The Overlord's reads the Overlord store's one designation read (`overlord`), through `overlordStatusOf`: loading
+ *  is the skeleton, and absent, none and unmeasured are three different lines (home C). Debug has none, with or without a view. */
 export function sectionStatus(
-  id: SettingsSectionId, view: SettingsView,
+  id: SettingsSectionId, view: SettingsView | null,
   facts: AppearanceFacts & { hostname: string; now: number; overlord: ReadState<DesignationView | null> },
 ): SectionStatus {
+  if (id === 'debug') return { kind: 'none' };
+  if (view === null) return SKELETON;
   switch (id) {
     case 'updates': {
       const u = view.updates;

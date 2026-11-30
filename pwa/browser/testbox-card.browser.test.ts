@@ -1,4 +1,4 @@
-// Settings › Automation › Test box (test box plan TB10, D-7412; spec 2026-10-28 §2.7's width table), in a real Chrome
+// Settings › Debug › Test box (test box plan TB10, D-7412; spec 2026-10-28 §2.7's width table), in a real Chrome
 // over the production build, at phone, laptop and wide widths. `src/fleet/TestBoxSection.test.tsx` holds the card's
 // behaviour in jsdom; this file holds what only an engine can say, row by row of the spec's table:
 //   * phone: one column, the state above the summary, Bring tools up to date as wide as the card, and the versions,
@@ -139,7 +139,7 @@ const measure = (el: Element): Measured => {
   };
 };
 
-describe('Settings › Automation › Test box at phone, laptop and wide (D-7412)', () => {
+describe('Settings › Debug › Test box at phone, laptop and wide (D-7412)', () => {
   for (const view of VIEWS) {
     it(named(view), async () => {
       const { ctx, page, errors } = await openApp(browser!, view, FIXTURE);
@@ -152,7 +152,7 @@ describe('Settings › Automation › Test box at phone, laptop and wide (D-7412
         return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, requested: true }) });
       });
       try {
-        await page.goto(server!.origin + '/settings/automation');
+        await page.goto(server!.origin + '/settings/debug');
         const section = page.getByRole('region', { name: TITLE });
         await expect.poll(() => section.locator('[data-testbox="state"]').count(), { timeout: 20_000 }).toBe(1);
         const m = await section.evaluate(measure);
@@ -229,13 +229,13 @@ describe('Settings › Automation › Test box at phone, laptop and wide (D-7412
 /** No test box set up: the server's `off` block (empty reasons, no box), with the switch on. */
 const OFF_BLOCK = { ...BLOCK, state: 'off', reasons: [], summary: 'off', switch: 'on', box: null };
 
-describe('Settings › Automation › Test box with no box set up, at phone, laptop and wide', () => {
+describe('Settings › Debug › Test box with no box set up, at phone, laptop and wide', () => {
   for (const view of VIEWS) {
     it(named(view), async () => {
       const { ctx, page, errors } = await openApp(browser!, view, FIXTURE);
       await ctx.route('**/api/testbox', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, testbox: OFF_BLOCK }) }));
       try {
-        await page.goto(server!.origin + '/settings/automation');
+        await page.goto(server!.origin + '/settings/debug');
         const section = page.getByRole('region', { name: TITLE });
         await expect.poll(() => section.locator('[data-testbox="off-note"]').count(), { timeout: 20_000 }).toBe(1);
         const m = await section.evaluate(measure);
@@ -268,7 +268,7 @@ const CONNECTED_STATUS = {
   act: null, boxSettings: null, boxSettingsAt: null, installedTag: null, parity: null,
 };
 
-describe('Settings › Automation › Test box: the switch waits for parity, at phone, laptop and wide (D-8166)', () => {
+describe('Settings › Debug › Test box: the switch waits for parity, at phone, laptop and wide (D-8166)', () => {
   for (const view of VIEWS) {
     it(named(view), async () => {
       const { ctx, page, errors } = await openApp(browser!, view, FIXTURE);
@@ -280,7 +280,7 @@ describe('Settings › Automation › Test box: the switch waits for parity, at 
         return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, requested: true }) });
       });
       try {
-        await page.goto(server!.origin + '/settings/automation');
+        await page.goto(server!.origin + '/settings/debug');
         const section = page.getByRole('region', { name: TITLE });
         await expect.poll(() => section.locator('[data-testbox="switch-waits"]').count(), { timeout: 20_000 }).toBe(1);
         const m = await section.evaluate(measure);

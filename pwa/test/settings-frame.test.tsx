@@ -19,9 +19,9 @@ import { renderSettings } from './settingsHost';
 import { updatesView } from './settingsViewFixture';
 
 const SRC = path.join(import.meta.dirname, '..', 'src');
-/** The sections drawn while the server does not advertise `overlord-v1`: every one but the Overlord's (home C). These cases run
- *  without the word, as every server does today; the Overlord's own cases are at the end. */
-const SIX = SETTINGS_SECTIONS.filter((s) => s.id !== 'overlord');
+/** The sections drawn while the server does not advertise `overlord-v1`: every one but the Overlord's (home C), seven since
+ *  Debug (polish wave 214). These cases run without the word, as every server does today; the Overlord's own cases are at the end. */
+const DRAWN = SETTINGS_SECTIONS.filter((s) => s.id !== 'overlord');
 
 afterEach(() => {
   cleanup();
@@ -50,13 +50,13 @@ const index = (): HTMLElement => screen.getByRole('navigation', { name: 'Setting
 const row = (id: string): HTMLElement => index().querySelector<HTMLElement>(`a[data-section="${id}"]`)!;
 
 describe('the index and the section routes', () => {
-  it('/settings is the index: six rows with icon, name, purpose and a status, each a link to its page', () => {
+  it('/settings is the index: seven rows with icon, name, purpose and (but Debug) a status, each a link to its page', () => {
     pendingReads();
     renderSettings(null);
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
     const links = Array.from(index().querySelectorAll('a[data-section]'));
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(SIX.map((s) => `/settings/${s.id}`));
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(DRAWN.map((s) => `/settings/${s.id}`));
     for (const a of links) {
       expect(a).toHaveClass('settings-index-row');
       expect(a.querySelectorAll('svg')).toHaveLength(2);   // the section's icon and the chevron
@@ -81,12 +81,12 @@ describe('the index and the section routes', () => {
       appearance: () => screen.findByRole('group', { name: 'Theme' }),
       notifications: () => screen.findByText(/Push notifications for this browser|This browser cannot receive Web Push\./),
       automation: () => screen.findByRole('heading', { level: 3, name: 'Temp root collector' }),
-      // Four cards load on this page, and exactly four: the sign-in gate's skeleton, the box token's, the Approvals
-      // card's (D-8382) and the Permission prompts (M38) card's (the Linear card's left with it, D-8932).
-      // A fifth (a card drawn twice, or a skeleton left behind) is a defect, so the count is asserted and not merely "some".
+      // Three cards load on this page, and exactly three: the sign-in gate's skeleton, the box token's and the Approvals
+      // card's (D-8382); the Linear card's left with it (D-8932), the Permission prompts (M38) card's for Debug (polish wave 214).
+      // A fourth (a card drawn twice, or a skeleton left behind) is a defect, so the count is asserted and not merely "some".
       security: () => waitFor(() => {
         expect(screen.getByRole('heading', { level: 3, name: 'Sign-in gate' })).toBeInTheDocument();
-        expect(screen.getAllByRole('status', { name: 'Loading' })).toHaveLength(4);
+        expect(screen.getAllByRole('status', { name: 'Loading' })).toHaveLength(3);
       }),
       // Two load here, and exactly two: the Linear card's skeleton and the GitHub card's status line, which waits on the
       // project list. Project linking says "Reading the projects…" in words.
@@ -94,8 +94,10 @@ describe('the index and the section routes', () => {
         expect(screen.getByRole('heading', { level: 3, name: 'Linear' })).toBeInTheDocument();
         expect(screen.getAllByRole('status', { name: 'Loading' })).toHaveLength(2);
       }),
+      // Polish wave 214: the moved cards, the first of them Shadow lanes.
+      debug: () => screen.findByRole('heading', { level: 3, name: 'Shadow lanes' }),
     };
-    for (const s of SIX) {
+    for (const s of DRAWN) {
       renderSettings(s.id);
       expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
       expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([s.title]);
@@ -112,14 +114,15 @@ describe('the index and the section routes', () => {
     render(<SettingsDataProvider active><SettingsScreen /></SettingsDataProvider>);
     const line = screen.getByText('That section does not exist.');
     expect(line.compareDocumentPosition(index()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(Array.from(index().querySelectorAll('a[data-section]'))).toHaveLength(6);
+    expect(Array.from(index().querySelectorAll('a[data-section]'))).toHaveLength(7);
   });
 
-  it('headings nest h1, h2, h3 with no level skipped (the Automation page, its seventeen cards)', () => {
+  // Fourteen since polish wave 214: Shadow lanes, Work in transcript folders and Test box moved to Debug.
+  it('headings nest h1, h2, h3 with no level skipped (the Automation page, its fourteen cards)', () => {
     pendingReads();
     renderSettings('automation');
     const levels = screen.getAllByRole('heading').map((h) => Number(h.tagName.slice(1)));
-    expect(levels).toEqual([1, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]);
+    expect(levels).toEqual([1, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]);
   });
 });
 
@@ -130,21 +133,24 @@ const DIAGNOSTICS = [
     id: 'measure-highlighting', purpose: 'Measure code-highlighting performance on this device.' },
 ] as const;
 
+/** A door on the Debug page (polish wave 214): Reader lab and Measure highlighting left the index for it. */
 const diagnosticRow = (label: string): HTMLElement =>
+  within(document.querySelector<HTMLElement>('[data-debug-doors]')!).getByRole('link', { name: new RegExp(`^${label}`) });
+/** The index's one diagnostic-style door, the Kit place. */
+const indexDoor = (label: string): HTMLElement =>
   within(index()).getByRole('link', { name: new RegExp(`^${label}`) });
+/** The Debug page's last card, which its doors follow. */
+const lastCard = (): HTMLElement => screen.getAllByRole('heading', { level: 3 }).at(-1)!;
 
-describe('the two diagnostics under the six sections (library 1.1 take-up, Task 9)', () => {
-  it('Settings has exactly seven sections, Integrations then the Overlord the last (D-8932, Overlord W1 home C)', () => {
-    expect(SETTINGS_SECTIONS).toHaveLength(7);
-    expect(SETTINGS_SECTIONS.map((x) => x.id)).toEqual(['updates', 'appearance', 'notifications', 'automation', 'security', 'integrations', 'overlord']);
+describe('the two diagnostics, doors on the Debug page (library 1.1 take-up, Task 9; polish wave 214)', () => {
+  it('Settings has exactly eight sections, Integrations, the Overlord, then Debug the last (D-8932, Overlord W1 home C, polish wave 214)', () => {
+    expect(SETTINGS_SECTIONS).toHaveLength(8);
+    expect(SETTINGS_SECTIONS.map((x) => x.id)).toEqual(['updates', 'appearance', 'notifications', 'automation', 'security', 'integrations', 'overlord', 'debug']);
   });
 
-  it('Reader lab is discoverable after the six ordinary sections', () => {
+  it('Reader lab is a door on the Debug page, after its cards', () => {
     pendingReads();
-    renderSettings(null);
-    const nav = index();
-    const ordinary = nav.querySelectorAll('a[data-section]');
-    expect(ordinary).toHaveLength(6);
+    renderSettings('debug');
     const lab = diagnosticRow('Reader lab');
     expect(lab).toHaveAttribute('href', '/settings/reader-lab');
     expect(lab).toHaveAttribute('data-command', 'go-reader-lab');
@@ -154,15 +160,12 @@ describe('the two diagnostics under the six sections (library 1.1 take-up, Task 
     expect(lab.querySelector('.settings-index-name')?.textContent).toBe('Reader lab');
     expect(lab.querySelector('.settings-index-purpose')?.textContent).toBe(DIAGNOSTICS[0].purpose);
     expect(lab.querySelector('.settings-index-status')).toBeNull();
-    expect(ordinary[5]!.compareDocumentPosition(lab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(lastCard().compareDocumentPosition(lab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('Measure highlighting is discoverable after the six ordinary sections', () => {
+  it('Measure highlighting is a door on the Debug page, after Reader lab', () => {
     pendingReads();
-    renderSettings(null);
-    const nav = index();
-    const ordinary = nav.querySelectorAll('a[data-section]');
-    expect(ordinary).toHaveLength(6);
+    renderSettings('debug');
     const hl = diagnosticRow('Measure highlighting');
     expect(hl).toHaveAttribute('href', '/settings/measure-highlighting');
     expect(hl).toHaveAttribute('data-command', 'go-measure-highlighting');
@@ -172,17 +175,17 @@ describe('the two diagnostics under the six sections (library 1.1 take-up, Task 
     expect(hl.querySelector('.settings-index-name')?.textContent).toBe('Measure highlighting');
     expect(hl.querySelector('.settings-index-purpose')?.textContent).toBe(DIAGNOSTICS[1].purpose);
     expect(hl.querySelector('.settings-index-status')).toBeNull();
-    expect(ordinary[5]!.compareDocumentPosition(hl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(diagnosticRow('Reader lab').compareDocumentPosition(hl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('the index holds exactly three diagnostic-style rows and nine links, the diagnostics last and in order, the Kit place (Kit W1 B1) the last with no command of its own', () => {
+  it('the index holds exactly one diagnostic-style row and eight links, the Kit place (Kit W1 B1) the last with no command of its own', () => {
     pendingReads();
     renderSettings(null);
-    expect(index().querySelectorAll('a[data-diagnostic]')).toHaveLength(3);
+    expect(index().querySelectorAll('a[data-diagnostic]')).toHaveLength(1);
     const links = within(index()).getAllByRole('link');
-    expect(links).toHaveLength(9);
-    expect(links.slice(6).map((a) => a.getAttribute('data-diagnostic'))).toEqual(['reader-lab', 'measure-highlighting', 'kit']);
-    const kit = diagnosticRow('Kit');
+    expect(links).toHaveLength(8);
+    expect(links.slice(7).map((a) => a.getAttribute('data-diagnostic'))).toEqual(['kit']);
+    const kit = indexDoor('Kit');
     expect(kit).toHaveAttribute('href', '/kit');
     expect(kit).not.toHaveAttribute('data-command');
     expect(kit).not.toHaveAttribute('data-section');
@@ -193,7 +196,7 @@ describe('the two diagnostics under the six sections (library 1.1 take-up, Task 
     pendingReads();
     navigate('/settings');
     render(<SettingsDataProvider active><SettingsScreen /></SettingsDataProvider>);
-    const a = diagnosticRow('Kit');
+    const a = indexDoor('Kit');
     let notCancelled = false;
     act(() => { notCancelled = fireEvent.click(a, { metaKey: true }); });
     expect(notCancelled, 'a modified click was left alone').toBe(true);
@@ -206,7 +209,7 @@ describe('the two diagnostics under the six sections (library 1.1 take-up, Task 
   describe.each(DIAGNOSTICS)('$label: a click', (d) => {
     const mountWithLayer = (): void => {
       pendingReads();
-      navigate('/settings');
+      navigate('/settings/debug');
       render(
         <>
           <SettingsDataProvider active><SettingsScreen /></SettingsDataProvider>
@@ -236,7 +239,7 @@ describe('the two diagnostics under the six sections (library 1.1 take-up, Task 
       } finally { window.removeEventListener('ccrc:command', on); }
       expect(notCancelled, 'the click was left alone').toBe(true);
       expect(seen).toEqual([]);
-      expect(location.pathname).toBe('/settings');
+      expect(location.pathname).toBe('/settings/debug');
     });
   });
 });
@@ -271,7 +274,7 @@ describe('the provider: reads made once (spec §4.4)', () => {
       }));
       const reads = pendingReads();
       renderSettings(null);
-      for (const s of SIX) {
+      for (const s of DRAWN) {
         act(() => { navigate(`/settings/${s.id}`); });
         expect(screen.getByRole('heading', { level: 2, name: s.title })).toBeInTheDocument();
         act(() => { navigate('/settings'); });
@@ -387,7 +390,7 @@ describe('the move: nothing lost, nothing twice', () => {
     vi.spyOn(api, 'stallWatch').mockReturnValue(new Promise(() => {}));
     vi.spyOn(api, 'collectLane').mockReturnValue(new Promise(() => {}));
     const counts = new Map<string, number>();
-    for (const s of SIX) {
+    for (const s of DRAWN) {
       renderSettings(s.id);
       await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
       for (const [name, role] of CONTROLS) {
@@ -402,7 +405,7 @@ describe('the move: nothing lost, nothing twice', () => {
   it('the Stall watch and Temp root collector cards are each on one page only', async () => {
     pendingReads();
     const pages: string[] = [];
-    for (const s of SIX) {
+    for (const s of DRAWN) {
       renderSettings(s.id);
       if (screen.queryAllByRole('heading', { name: /^(Stall watch|Temp root collector)$/ }).length > 0) pages.push(s.id);
       for (const h of screen.queryAllByRole('heading', { name: 'Stall watch' })) expect(h.tagName).toBe('H3');
@@ -416,22 +419,25 @@ describe('the move: nothing lost, nothing twice', () => {
 // Settings Task R2b2 (D-5503; spec §3.3): every card on every section page is a `Section` with its scope word and its
 // purpose line, in §3.3's order.
 describe('the cards: scope and purpose, in order (spec §3.3)', () => {
+  // Polish wave 214: Box settings (Updates), Shadow lanes, Work in transcript folders and Test box (Automation) and Permission
+  // prompts (Security) moved to Debug, in the Debug note's order.
   const ORDER: Record<string, readonly string[]> = {
-    updates: ['Fleet version', 'Nodes', 'Box settings', 'Update policy'],
+    updates: ['Fleet version', 'Nodes', 'Update policy'],
     appearance: ['Layout and theme', 'Character'],
     notifications: ['Push notifications', 'Release announcements'],
-    automation: ['Stall watch', 'Overrides in force', 'Temp root collector', 'Shadow lanes', 'Dispatches that never came back', 'Cleanup pause', 'Browser tools', 'Roll idle sessions', 'Auto memory for plain sessions', 'Coordinator advisor', 'When soft renewals happen', 'Stop leftovers', 'Leftover processes', 'Worktrees left behind', 'Backups', 'Work in transcript folders', 'Test box'],
-    security: ['Sign-in gate', 'Box token', 'Approvals', 'Permission prompts (M38)'],
+    automation: ['Stall watch', 'Overrides in force', 'Temp root collector', 'Dispatches that never came back', 'Cleanup pause', 'Browser tools', 'Roll idle sessions', 'Auto memory for plain sessions', 'Coordinator advisor', 'When soft renewals happen', 'Stop leftovers', 'Leftover processes', 'Worktrees left behind', 'Backups'],
+    security: ['Sign-in gate', 'Box token', 'Approvals'],
     integrations: ['Linear', 'Project linking', 'GitHub', 'Docs folders', SETTINGS_CARDS.integrations.docsSettings.title],
+    debug: ['Shadow lanes', 'Test box', 'Work in transcript folders', 'Box settings', 'Permission prompts (M38)'],
   };
   const SCOPES: readonly string[] = Object.values(SETTINGS_SCOPE);
 
-  it('each card carries its scope word and purpose line, on all six pages (the scope census)', async () => {
+  it('each card carries its scope word and purpose line, on all seven pages (the scope census)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
     vi.spyOn(api, 'updates').mockResolvedValue(updatesView());
     vi.spyOn(api, 'stallWatch').mockReturnValue(new Promise(() => {}));
     vi.spyOn(api, 'collectLane').mockReturnValue(new Promise(() => {}));
-    for (const s of SIX) {
+    for (const s of DRAWN) {
       renderSettings(s.id);
       await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
       const titles = screen.getAllByRole('heading', { level: 3 });
@@ -469,7 +475,7 @@ describe('Settings › Overlord, only under overlord-v1', () => {
     word(false);
     renderSettings(null);
     expect(row('overlord')).toBeNull();
-    expect(Array.from(index().querySelectorAll('a[data-section]'))).toHaveLength(6);
+    expect(Array.from(index().querySelectorAll('a[data-section]'))).toHaveLength(7);
     cleanup();
     renderSettings('overlord');
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull();

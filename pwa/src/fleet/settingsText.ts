@@ -46,9 +46,12 @@ export const SETTINGS_INDEX_TEXT = {
     security: 'Who can open this console, and the key the fleet box uses to call this server.',
     integrations: 'Linear keys and project linking, GitHub, and the folders, item links and default branches used by Docs.',
     overlord: 'The Overlord: retire it, its model class and accounts, when it renews, and the facts it reads about each account.',
+    // Polish wave 214: the Debug section's purpose line, the design note's (§2.3) words.
+    debug: 'Measurements, test lanes and raw readings for developing ccrc. Nothing here is needed to run the fleet.',
   } satisfies Record<SettingsSectionId, string>,
-  /** The diagnostic rows under the sections (library 1.1 take-up, Task 9; the Kit place, Kit W1 B1): pages that are not
-   *  sections, so they are not `purpose` keys. */
+  /** The diagnostic-style doors (library 1.1 take-up, Task 9; the Kit place, Kit W1 B1): pages that are not sections, so they
+   *  are not `purpose` keys. Reader lab and Measure highlighting are doors on the Debug page (polish wave 214); Kit is
+   *  the index's one door under the sections. */
   diagnosticPurpose: {
     'reader-lab': 'Measure reader responsiveness and sandbox checks on this device.',
     'measure-highlighting': 'Measure code-highlighting performance on this device.',
@@ -516,6 +519,10 @@ export const SETTINGS_CARDS = {
       purpose: 'Names the relay checks outgoing text for. The list is never shown back.',
     },
   },
+  /** Polish wave 214: Settings › Debug holds cards moved from Automation (shadowLanes, testbox, transcripts), Updates
+   *  (boxSettings) and Security (approvalCensus). Each keeps its head under the key above that its component reads, so this
+   *  list is empty: the page's order is `DebugSection.tsx`'s. */
+  debug: {},
 } as const satisfies Record<SettingsSectionId, Record<string, SettingsCardText>>;
 
 /** Security's pointer for a link that still opens it for Linear (D-8932): a Waiting on you item
