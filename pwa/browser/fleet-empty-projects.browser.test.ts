@@ -182,5 +182,64 @@ for (const skin of [REFINED, INSTRUMENT]) {
         await opened.ctx.close();
       }
     }, 90_000);
+
+    /** The fleet frame with a session started in `project`, beside the two live projects' own. */
+    const startedIn = (project: string): object => ({ type: 'fleet', sessions: [
+      ...LIVE.map((p) => session(`lane-a-${p}`, p)), session(`lane-a-${project}`, project),
+    ] });
+    const cardIn = (page: Page, p: string) => page.locator('.fleet-list section.proj-card')
+      .filter({ has: page.locator('.proj-card-name', { hasText: new RegExp(`^${p}$`) }) }).first();
+
+    // Review 4387 F1: a right button press ends in no click. It is no press for the hand, so a focus that moves after it
+    // acts at once: a card of the open section that focus moved into stays there when a session starts in it.
+    it('at 1440: after a right click on a card, a focus moved into a card of the open section holds it', async () => {
+      const opened = await open(skin, 1440);
+      const { page } = opened;
+      try {
+        const toggle = page.getByRole('button', { name: TITLE, exact: true }).first();
+        await toggle.click();
+        await expect.poll(async () => (await measure(page)).inSection).toEqual([...EMPTY]);
+        await cardIn(page, LIVE[0]).locator('.proj-card-toggle').click({ button: 'right' });
+        const plus = page.getByRole('button', { name: new RegExp(`New workspace on ${EMPTY[0]}`, 'i') });
+        await plus.focus();
+        opened.send('/ws/fleet', startedIn(EMPTY[0]));
+        await expect.poll(() => cardIn(page, EMPTY[0]).locator('.sess-open').count()).toBe(1);
+        expect((await measure(page)).inSection).toEqual([...EMPTY]);
+        expect(await plus.evaluate((el) => el === document.activeElement), 'focus kept its control').toBe(true);
+        expect(opened.errors).toEqual([]);
+      } finally {
+        await opened.ctx.close();
+      }
+    }, 90_000);
+
+    // Review 4387 F2: the card a press is down on is held until its tap lands. A session starts in a card of the open
+    // section while the operator's press is down on it: nothing moves under the pointer, and the card stays after the tap.
+    it('at 1440: a fleet frame while a press is down on a card of the open section moves nothing under the pointer', async () => {
+      const opened = await open(skin, 1440);
+      const { page } = opened;
+      try {
+        const toggle = page.getByRole('button', { name: TITLE, exact: true }).first();
+        await toggle.click();
+        await expect.poll(async () => (await measure(page)).inSection).toEqual([...EMPTY]);
+        const head = cardIn(page, EMPTY[0]).locator('.proj-card-toggle');
+        const box = (await head.boundingBox())!;
+        const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+        const at = (): Promise<string | null> => page.evaluate(([px, py]) => document.elementFromPoint(px!, py!)
+          ?.closest('section.proj-card')?.querySelector('.proj-card-name')?.textContent ?? null, [x, y]);
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        opened.send('/ws/fleet', startedIn(EMPTY[0]));
+        await expect.poll(() => cardIn(page, EMPTY[0]).locator('.sess-open').count()).toBe(1);
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        expect(await at(), 'nothing moved under the pointer').toBe(EMPTY[0]);
+        expect((await measure(page)).inSection).toEqual([...EMPTY]);
+        await page.mouse.up();
+        await page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
+        expect((await measure(page)).inSection, 'the tap landed: the hand holds it').toEqual([...EMPTY]);
+        expect(opened.errors).toEqual([]);
+      } finally {
+        await opened.ctx.close();
+      }
+    }, 90_000);
   });
 }

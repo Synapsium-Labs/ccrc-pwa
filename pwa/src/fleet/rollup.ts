@@ -186,9 +186,10 @@ export function rollupFleet(
 // THE HOLDS: a card moving between the list and the section is remounted, so three facts keep a card where the last
 // draw put it, in this order, and it moves on the first draw after the last of them lets go (a card the hand leaves while
 // it still holds the open session stays until the selection leaves too, review 4384 A1):
-//   1. the operator's hand is on it: focus or a finished press is inside it, or a sheet opened from it is open (review
-//      4380 F2, F3; the sheet and its focus return outlive the move it would have made). The hand changes only once a
-//      press has finished, so no card moves under the pointer (review 4384 P1);
+//   1. the operator's hand is on it: focus or a finished tap is inside it, or a sheet opened from it is open (review
+//      4380 F2, F3; the sheet and its focus return outlive the move it would have made), or a press is down on it
+//      (review 4387 F2). The hand changes only once a press has ended, so no card moves under the pointer (review 4384
+//      P1), and the card pressed is held beside it until then;
 //   2. it holds the open session and held that same session on the last draw (D-6090: the row read never moves). A card
 //      that holds the open session but did not on the last draw (a first draw, a deep link, a selection that arrived
 //      before its row) is drawn in the list, so the open row is in view (review 4380 F1);
@@ -224,14 +225,17 @@ export function selectionHolder(groups: readonly FleetTreeGroup[], selectedId: s
   return groups.find((g) => g.sessions.some(open) || g.released.some(open) || g.archived.some(open))?.project ?? null;
 }
 
-/** Whether a card is drawn in the section: the holds, then the sources. `hand` is the card the operator's focus, last
- *  finished tap or open sheet is on, or null. */
+/** No card under the operator's hand. */
+export const NO_HAND: ReadonlySet<string> = new Set();
+
+/** Whether a card is drawn in the section: the holds, then the sources. `hand` is the cards the operator's hand is on:
+ *  the one their focus, last finished tap or open sheet is on, and the one a press is down on (review 4387 F2). */
 export function noSessionsCard(
-  g: FleetTreeGroup, extras: CardExtras, selectedId: string | null, last: LastDraw = FIRST_DRAW, hand: string | null = null,
-  holder: string | null = selectionHolder([g], selectedId),
+  g: FleetTreeGroup, extras: CardExtras, selectedId: string | null, last: LastDraw = FIRST_DRAW,
+  hand: ReadonlySet<string> = NO_HAND, holder: string | null = selectionHolder([g], selectedId),
 ): boolean {
   const wasIn = last.section.has(g.project);
-  if (hand === g.project) return wasIn;
+  if (hand.has(g.project)) return wasIn;
   if (holder === g.project) return selectedId === last.selectedId && last.holder === g.project && wasIn;
   return quietCard(g, extras);
 }
@@ -241,7 +245,7 @@ export function noSessionsCard(
  *  A3); and the card holding the open session, which the next draw's `LastDraw` records. */
 export function splitNoSessions<G extends FleetTreeGroup>(
   groups: readonly G[], extrasOf: (project: string) => CardExtras, selectedId: string | null,
-  last: LastDraw = FIRST_DRAW, hand: string | null = null,
+  last: LastDraw = FIRST_DRAW, hand: ReadonlySet<string> = NO_HAND,
 ): { readonly listed: readonly G[]; readonly noSessions: readonly G[]; readonly quiet: number; readonly holder: string | null } {
   const holder = selectionHolder(groups, selectedId);
   const listed: G[] = [];
