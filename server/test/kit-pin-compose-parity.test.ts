@@ -1,11 +1,15 @@
 // server/test/kit-pin-compose-parity.test.ts
 //
-// One answer per pin, the same on both sides (Kit W2 fix round 1, review 4464 F2; D-9198). The drift row's `launch`
+// One answer per pin, the same on both sides (Kit W2 fix round 1, review 4464 F2: one answer per pin; fix round 2, review 4491
+// F2: one pin GRAMMAR, ccd's `_kit_pin_read` accepting a line only when `parseKitPinLine` does). The drift row's `launch`
 // (`kitPinComposeOf`, `server/src/kit/kitRoute.ts`) says whether a session's pin composes a launch; ccd's own read-only check
 // (`_kit_launch_ok`, over `_kit_pin_read`) is the other side, and it decides every move. This table writes each pin and route
 // into a fixture HOME's registry, asks ccd, and holds the server's answer to it: a live pin `composes` iff ccd answers rc 0,
 // `refused` iff rc 1 and then with ccd's own word (`KIT_WHY`); a shadow pin, or a torn pin under a valid shadow route, is `shadow`
 // and ccd passes it. A route the server could not READ is a server-only state (ccd reads the file itself): kit-route.test.ts.
+// ONE KNOWN DIFFERENCE, named by its own row (`EXCEPTIONS`): a torn pin under a valid shadow route while the launch profiles file is
+// unreadable. ccd refuses `kit-vocab-unavailable` (a route it cannot check vouches for nothing); the server cannot see ccd's
+// vocabulary file and reads the route as a shadow one. Every other pin, torn in any field, is torn on both sides.
 // Fixture HOMEs only; nothing here touches the live registry.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -13,7 +17,7 @@ import path from 'node:path';
 import { makeCcdHarness, type CcdHarness } from './ccdWsHelpers.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
 import { encodeKitRoute, kitPinComposeOf, kitPinViewOf, parseKitPinLine } from '../src/kit/kitRoute.js';
-import type { KitEntry } from '../../shared/kit.js';
+import { KIT_LAUNCH_WORDS, type KitEntry } from '../../shared/kit.js';
 
 const ID = 'project-a-calm-mesa';
 const UUID = 'deadbeef-0000-4000-8000-000000000000';
@@ -22,11 +26,13 @@ const CCRC: KitEntry = { name: 'ccrc', version: 'builtin', builtin: true };
 const PKG_A: KitEntry = { name: 'pkg-a', version: '1.0.0', builtin: false };
 const LIST = 'ccrc=builtin,pkg-a=1.0.0';
 const routeOf = (mode: 'live' | 'shadow', entries: KitEntry[]): string => encodeKitRoute({ mode, role: 'reviewer', digest: kitDigestOf(entries), entries })!;
-const pinLine = (mode: 'live' | 'shadow', over: { entries?: string; record?: string } = {}): string =>
-  `v=1 mode=${mode} role=reviewer digest=${kitDigestOf([CCRC, PKG_A])} entries=${over.entries ?? LIST} ccrc=${CCRC_V} at=1796000000 record=${over.record ?? 'ok'}\n`;
+const pinLine = (mode: 'live' | 'shadow', over: { entries?: string; record?: string; role?: string } = {}): string =>
+  `v=1 mode=${mode} role=${over.role ?? 'reviewer'} digest=${kitDigestOf([CCRC, PKG_A])} entries=${over.entries ?? LIST} ccrc=${CCRC_V} at=1796000000 record=${over.record ?? 'ok'}\n`;
 
 type Expected = { state: 'composes' | 'shadow' } | { state: 'refused'; word: string };
 interface Case { name: string; pin: string; route: string | null; expect: Expected }
+/** The one pin ccd and the server read differently, asserted as the difference it is: `server` is what the server answers, `ccd` what ccd does. */
+interface Exception { name: string; pin: string; route: string; server: Expected; ccd: string }
 
 const CASES: Case[] = [
   { name: 'live ok, its route matching', pin: pinLine('live'), route: routeOf('live', [CCRC, PKG_A]), expect: { state: 'composes' } },
@@ -45,6 +51,32 @@ const CASES: Case[] = [
   { name: 'shadow, a recorded word and a route that differs: still shadow (it launches as today)', pin: pinLine('shadow', { record: 'package-absent:pkg-b' }),
     route: routeOf('shadow', [CCRC]), expect: { state: 'shadow' } },
   { name: 'a torn pin under a valid shadow route', pin: 'v=1 torn', route: routeOf('shadow', [CCRC, PKG_A]), expect: { state: 'shadow' } },
+  // Review 4491 F2: a line the server reads as torn is torn in ccd too, whichever field is outside the grammar.
+  { name: 'a live pin whose record word is outside KIT_LAUNCH_WORDS, under a valid shadow route: torn, so shadow', pin: pinLine('live', { record: 'made-up-word' }),
+    route: routeOf('shadow', [CCRC, PKG_A]), expect: { state: 'shadow' } },
+  { name: 'the same pin with no route: torn, kit-pin-unreadable (not the record word)', pin: pinLine('live', { record: 'made-up-word' }), route: null,
+    expect: { state: 'refused', word: 'kit-pin-unreadable' } },
+  { name: 'a live pin whose role is shaped right but is no launch profile row: torn', pin: pinLine('live', { role: 'nosuchrole' }), route: null,
+    expect: { state: 'refused', word: 'kit-pin-unreadable' } },
+  { name: 'a shadow pin with unsorted entries and no route: torn, kit-pin-unreadable', pin: pinLine('shadow', { entries: 'pkg-a=1.0.0,ccrc=builtin' }), route: null,
+    expect: { state: 'refused', word: 'kit-pin-unreadable' } },
+  { name: 'a well-formed live pin with a :detail on a word that allows none: torn', pin: pinLine('live', { record: 'lane-env-unreadable:x' }), route: null,
+    expect: { state: 'refused', word: 'kit-pin-unreadable' } },
+  { name: 'package-absent with no :detail (it names its package): torn', pin: pinLine('live', { record: 'package-absent' }), route: null,
+    expect: { state: 'refused', word: 'kit-pin-unreadable' } },
+  { name: 'a :detail outside the name class: torn', pin: pinLine('live', { record: 'package-absent:Pkg_B' }), route: null,
+    expect: { state: 'refused', word: 'kit-pin-unreadable' } },
+  { name: 'ok with a :detail: torn', pin: pinLine('live', { record: 'ok:x' }), route: null, expect: { state: 'refused', word: 'kit-pin-unreadable' } },
+  { name: 'home-instructions-dropped:workdir-outside-home (its detail is allowed): the recorded word, detail and all',
+    pin: pinLine('live', { record: 'home-instructions-dropped:workdir-outside-home' }), route: null,
+    expect: { state: 'refused', word: 'home-instructions-dropped:workdir-outside-home' } },
+  { name: 'a live pin with blanks around the line: the server trims it, so does ccd', pin: `  ${pinLine('live').trim()}  \n`, route: null, expect: { state: 'composes' } },
+];
+
+/** What ccd cannot say alone: the vocabulary file (the launch profiles) is unreadable. */
+const EXCEPTIONS: Exception[] = [
+  { name: 'EXCEPTION: a torn pin under a valid shadow route while the launch profiles file is unreadable (ccd cannot vouch for the route)', pin: 'v=1 torn',
+    route: routeOf('shadow', [CCRC, PKG_A]), server: { state: 'shadow' }, ccd: 'rc=1 why=kit-vocab-unavailable' },
 ];
 
 let h: CcdHarness;
@@ -92,7 +124,29 @@ describe('the server\'s answer to "does this pin compose a launch" equals ccd\'s
     }
   });
 
+  it.each(EXCEPTIONS)('$name', (c) => {
+    fs.writeFileSync(reg(`${ID}.kitpin`), c.pin);
+    h.sh(`_reg_set ${ID} kit '${c.route}'`);
+    expect(h.sh(`LAUNCH_PROFILES_JSON="$HOME/no-such-profiles.json"; _kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe(c.ccd);
+    expect(kitPinComposeOf(kitPinViewOf(parseKitPinLine(c.pin) ?? 'malformed', c.route, false))).toEqual(c.server);
+    // With the vocabulary readable the two sides agree again: the difference is the unreadable file alone.
+    expect(h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=0 why=');
+  });
+
   it('the table holds every answer the rule gives for a pin ccd can read or not (composes, refused, shadow)', () => {
     expect(new Set(CASES.map((c) => c.expect.state))).toEqual(new Set(['composes', 'refused', 'shadow']));
+  });
+
+  it('ccd\'s list of record words is KIT_LAUNCH_WORDS, and each word (with its detail where the server wants one) is read alike by both sides', () => {
+    expect(h.sh('echo "$KIT_RECORD_WORDS"')).toBe(KIT_LAUNCH_WORDS.join(' '));
+    for (const w of KIT_LAUNCH_WORDS) {
+      const record = w === 'package-absent' ? 'package-absent:pkg-b' : w;
+      const pin = pinLine('live', { record });
+      fs.writeFileSync(reg(`${ID}.kitpin`), pin);
+      fs.rmSync(reg(`${ID}.kit`), { force: true });
+      const server = serverAnswer({ name: w, pin, route: null, expect: { state: 'shadow' } });
+      expect(server, w).toEqual({ state: 'refused', word: record });
+      expect(h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`), w).toBe(`rc=1 why=${record}`);
+    }
   });
 });

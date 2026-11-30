@@ -116,6 +116,21 @@ describe('ccd route refuses kit in every form', () => {
     expect(r.out).toMatch(/kit-mint-only/);
     expect(h.reg(ID, 'kit')).toBe(VALID);
   });
+
+  it('with the launch profiles unreadable it still dies kit-mint-only: `kit` never reaches `_route_valid`, so cmd_route\'s rc-2 arm names no kit (review 4491 F9)', () => {
+    seedRow();
+    const r = shStatus(`LAUNCH_PROFILES_JSON="$HOME/no-such.json"; cmd_route --session ${ID} --set 'kit=${VALID2}'`);
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/kit-mint-only/);
+    expect(r.out).not.toMatch(/launch profiles/);
+    expect(h.reg(ID, 'kit')).toBe(VALID);
+    // The live twin is `_route_argv_check`'s (the ws-add path, which mints a kit); cmd_route's own arm holds `profile` alone.
+    const arm = (fn: string): string[] => h.sh(`declare -f ${fn}`).split('\n').filter((l) => /^\s+\[\[ "\$f" == profile.*launch profiles/.test(l));
+    expect(arm('cmd_route')).toHaveLength(1);
+    expect(arm('cmd_route')[0]).not.toContain('kit');
+    expect(arm('_route_argv_check')).toHaveLength(1);
+    expect(arm('_route_argv_check')[0]).toContain('"$f" == kit');
+  });
 });
 
 describe('kit is mint-only: start and enable never write it, and a session never mints one (security review of the build)', () => {

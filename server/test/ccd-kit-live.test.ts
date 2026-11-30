@@ -359,14 +359,47 @@ describe('every refusal starts no pane and journals one kit-live-refused line', 
     }
   });
 
-  it('12c. a shadow pin whose entries are not of the grammar is journaled as PR A journals a bad pin, and launches with no plugin directory', () => {
+  it('12c. a shadow pin whose entries are not of the grammar is TORN (the server reads it so too, review 4491 F2): under a valid shadow route it is journaled and launches with no plugin directory', () => {
     stage(k, { route: SHADOW });
     plantPin(k, 'shadow', 'ccrc=builtin,x;touch${IFS}y=1');
     const lines = k.spawn();
     expect(lines, k.swapLog()).toHaveLength(1);
     expect(lines[0]).not.toContain('--plugin-dir');
-    expect(k.swapLog()).toMatch(new RegExp(`kit-pin-mismatch ${ID}: the pin's entries are not of the grammar`));
+    expect(k.swapLog()).toMatch(new RegExp(`kit-pin-mismatch ${ID}: the pin could not be read`));
     expect(k.swapLog()).not.toContain('kit-live');
+  });
+
+  it('12e. the same shadow pin with no valid shadow route refuses kit-pin-unreadable, as a torn pin does (it used to launch)', () => {
+    stage(k, { route: null });
+    plantPin(k, 'shadow', 'ccrc=builtin,x;touch${IFS}y=1');
+    expectRefused(k, k.spawn(), 'kit-pin-unreadable');
+  });
+
+  it('12f. a pin whose record word is outside the launch words, or whose :detail is not allowed on its word, is torn: kit-pin-unreadable, never the word', () => {
+    for (const record of ['made-up-word', 'lane-env-unreadable:x', 'package-absent', 'package-absent:Pkg_B', 'ok:x']) {
+      const r = rig();
+      try {
+        stage(r, { route: null });
+        const d = r.h.sh(`_kit_entries_digest 'ccrc=builtin,pkg-a=1.0.0'`).trim();
+        fs.writeFileSync(r.reg('kitpin'), `v=1 mode=live role=reviewer digest=${d} entries=ccrc=builtin,pkg-a=1.0.0 ccrc=${CCRC_V} at=1796000000 record=${record}\n`);
+        r.planted('started');
+        expectRefused(r, r.spawn(), 'kit-pin-unreadable');
+      } finally { r.h.cleanup(); }
+    }
+  });
+
+  it('12g. a live pin whose role is no launch profile row is torn; with the profiles file unreadable the role cannot be checked and it refuses kit-vocab-unavailable', () => {
+    stage(k, { route: null });
+    const d = k.h.sh(`_kit_entries_digest 'ccrc=builtin,pkg-a=1.0.0'`).trim();
+    fs.writeFileSync(k.reg('kitpin'), `v=1 mode=live role=nosuchrole digest=${d} entries=ccrc=builtin,pkg-a=1.0.0 ccrc=${CCRC_V} at=1796000000 record=ok\n`);
+    k.planted('started');
+    expectRefused(k, k.spawn(), 'kit-pin-unreadable');
+    const good = rig();
+    try {
+      stage(good, { route: null });
+      plantPin(good, 'live', 'ccrc=builtin,pkg-a=1.0.0');
+      expect(good.h.sh(`LAUNCH_PROFILES_JSON="$HOME/no-such-profiles.json"; _kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=1 why=kit-vocab-unavailable');
+    } finally { good.h.cleanup(); }
   });
 
   it('12d. a live pin whose entry holds no quote is still composed with every plugin directory single-quoted, as --settings is', () => {

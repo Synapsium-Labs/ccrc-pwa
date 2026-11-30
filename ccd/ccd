@@ -10231,7 +10231,7 @@ cmd_route() {   # ccd route --session <id> --set <field>=<value> [--set ...] [--
     _route_valid "$f" "$v"; rc=$?
     case "$rc" in
       0) ;;
-      2) [[ "$f" == profile || "$f" == kit ]] && die "route: this box's launch profiles ($LAUNCH_PROFILES_JSON) cannot be read — re-run ccrc install"; die "route: this box's roster projection carries no subagent class list — re-run ccrc install" ;;
+      2) [[ "$f" == profile ]] && die "route: this box's launch profiles ($LAUNCH_PROFILES_JSON) cannot be read — re-run ccrc install"; die "route: this box's roster projection carries no subagent class list — re-run ccrc install" ;;
       *) die "bad value for $f ($(_route_bytes "$v") bytes) — not in its vocabulary" ;;
     esac
     _route_fable_shell "$f" "$v" && die "fable-operator-only: a Claude Code session may not select class fable"
@@ -26649,12 +26649,14 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
 # `kit-flags-conflict`, `home-instructions-dropped` (below), `kit-settings-unmergeable` (the merge or the file write failed), then, on a later spawn, `kit-pin-mismatch`
 # (entries off their digest, or a standing route that is not the pin; a missing route is none) and `kit-pin-unreadable`. A first
 # launch pins either way, with the word as its record, so every later spawn of that pin refuses the same word (K8). A pin that cannot
-# be parsed refuses, unless the route reads as a valid `v1:shadow:` value; a first-launch route that cannot be parsed refuses
+# be parsed (the server's own grammar, `parseKitPinLine`: a record word outside `KIT_RECORD_WORDS`, a role that is no launch profile's
+# row, entries off the route's grammar, a `:detail` where none is allowed: torn on both sides) refuses, unless the route reads as a valid `v1:shadow:` value; a first-launch route that cannot be parsed refuses
 # `route-kit-malformed`, unless its text begins `v1:shadow:`. ccd READS a lane's settings.json and CLAUDE.md and writes no home (R7).
 # THE INSTRUCTIONS FILE (M7): under `--setting-sources project,local` a lane config directory's own CLAUDE.md is dropped, while
 # `$HOME/.claude/CLAUDE.md` still arrives as an ancestor project file of a workspace under HOME. So a live spawn refuses when the
 # lane's config directory holds a CLAUDE.md that is not that file, or when that file exists and the workdir is not under HOME.
 KIT_STORE_DIR="$HOME/.ccrc/kit"
+KIT_RECORD_WORDS="package-absent ccrc-package-absent lane-env-unreadable route-kit-malformed kit-pin-mismatch kit-pin-unreadable kit-pin-missing kit-vocab-unavailable kit-settings-unmergeable kit-flags-conflict home-instructions-dropped"   # `KIT_LAUNCH_WORDS` (shared/kit.ts), the words a pin's `record` may carry beside `ok`; held equal by kit-pin-compose-parity.test.ts
 _kit_entries_digest() {   # "name=version,…" -> the sha256 hex `kitDigestOf` computes (JSON of [{name, version, builtin}] in name order, no newline)
   jq -rn --arg l "$1" '[$l | split(",")[] | split("=") | {name: .[0], version: .[1], builtin: (.[0] == "ccrc" and .[1] == "builtin")}] | sort_by(.name) | tojson' 2>/dev/null \
     | tr -d '\n' | _plat_sha256 | cut -d' ' -f1
@@ -26666,26 +26668,39 @@ _kit_live_journal() {   # id digest -> one kit-live line, names and counts only 
   echo "$(date '+%F %T') kit-live $1: ${KIT_LIVE_NOTE%%|*} (${2:0:12}); ${KIT_LIVE_NOTE#*|}" >> "$REG/swap.log"
 }
 _kit_pin_read() {   # id -> rc 1: no pin. Else rc 0, and KIT_MODE (shadow|live), KIT_DIGEST, KIT_LIST, KIT_CV; KIT_BAD = why a shadow pin does not hold; KIT_WHY = a live pin's refusal word (a pin too torn to say its mode is `live` here: it refuses)
-  local id="$1" pin="" route="" rec role bad="" vrc=1
+  local id="$1" pin="" route="" rec role w d vrc=1 prc=1 rok=1
   KIT_MODE="" KIT_BAD="" KIT_WHY=""
   [[ -e "$REG/$id.kitpin" || -L "$REG/$id.kitpin" ]] || return 1
   _reg_get_to pin "$id" kitpin 2>/dev/null || pin=""
   _reg_get_to route "$id" kit 2>/dev/null || route=""
-  if [[ ! "$pin" =~ ^v=1\ mode=(shadow|live)\ role=([a-z]{1,16})\ digest=([0-9a-f]{64})\ entries=([^\ ]+)\ ccrc=([0-9a-f]{12}|-)\ at=([0-9]{1,13})\ record=([^\ ]+)$ ]]; then
+  pin="${pin#"${pin%%[![:space:]]*}"}"; pin="${pin%"${pin##*[![:space:]]}"}"   # trimmed, as `parseKitPinLine` reads it
+  # ONE PIN GRAMMAR, the server's (`kitRoute.ts#parseKitPinLine`, F2 of review 4464, held by kit-pin-compose-parity.test.ts): the
+  # fields in this order, then the route's own check over mode, role (a launch profile's row), digest and entries (an editor
+  # recomputes the digest, so it proves nothing about what the entries SAY, and a live arm builds paths from them), `record` an
+  # `ok` or a launch word, its `:detail` only where the server allows one. A line that fails any of it is torn, here as there.
+  if [[ "$pin" =~ ^v=1\ mode=(shadow|live)\ role=([a-z]{1,16})\ digest=([0-9a-f]{64})\ entries=([^\ ]+)\ ccrc=([0-9a-f]{12}|-)\ at=([0-9]{1,13})\ record=([^\ ]+)$ ]]; then
+    KIT_MODE="${BASH_REMATCH[1]}" role="${BASH_REMATCH[2]}" KIT_DIGEST="${BASH_REMATCH[3]}" KIT_LIST="${BASH_REMATCH[4]}" KIT_CV="${BASH_REMATCH[5]}" rec="${BASH_REMATCH[7]}"
+    w="${rec%%:*}" d="${rec#"$w"}"
+    _route_valid kit "v1:$KIT_MODE:$role:$KIT_DIGEST:$KIT_LIST"; prc=$?
+    [[ " ok $KIT_RECORD_WORDS " == *" $w "* ]] && case "$d" in
+      "") [[ "$w" != package-absent ]] ;;
+      :?*) [[ ( "$w" == package-absent || "$w" == home-instructions-dropped ) && "${d:1}" =~ ^[a-z0-9._@-]{1,96}$ && "${d:1}" != . && "${d:1}" != .. ]] ;;
+      *) false ;;
+    esac && rok=0
+  fi
+  if (( prc != 0 || rok != 0 )); then
     # A pin that cannot be read is no witness of its mode: the route is the second one, and only a valid shadow route lets it launch.
-    # A route whose vocabulary cannot be read (`_route_valid` rc 2) vouches for nothing: it refuses, with its own word (A5).
+    # A route whose vocabulary cannot be read (`_route_valid` rc 2) vouches for nothing: it refuses, with its own word (A5); so does a pin
+    # that is otherwise of the grammar whose role cannot be checked for the same reason.
     [[ "$route" != v1:shadow:* ]] || { _route_valid kit "$route"; vrc=$?; }
+    (( prc != 2 || rok != 0 )) || vrc=2
     case "$vrc" in 0) KIT_MODE=shadow KIT_BAD="the pin could not be read" ;; 2) KIT_MODE=live KIT_WHY="kit-vocab-unavailable" ;; *) KIT_MODE=live KIT_WHY="kit-pin-unreadable" ;; esac
     return 0
   fi
-  KIT_MODE="${BASH_REMATCH[1]}" role="${BASH_REMATCH[2]}" KIT_DIGEST="${BASH_REMATCH[3]}" KIT_LIST="${BASH_REMATCH[4]}" KIT_CV="${BASH_REMATCH[5]}" rec="${BASH_REMATCH[7]}"
-  # The entries are checked FIRST and by the route's own grammar: a live arm builds `--plugin-dir` paths from them, and an editor
-  # recomputes the digest, so the digest proves nothing about what the entries SAY. A list outside the grammar is an unreadable pin.
-  if ! _kit_entries_ok "$KIT_LIST"; then KIT_BAD="the pin's entries are not of the grammar"; bad=1
-  elif [[ "$(_kit_entries_digest "$KIT_LIST")" != "$KIT_DIGEST" ]]; then KIT_BAD="the pin's entries no longer hash to its digest"
+  if [[ "$(_kit_entries_digest "$KIT_LIST")" != "$KIT_DIGEST" ]]; then KIT_BAD="the pin's entries no longer hash to its digest"
   elif [[ -n "$route" && "$route" != "v1:$KIT_MODE:$role:$KIT_DIGEST:$KIT_LIST" ]]; then KIT_BAD="the route's kit is not the pin's"; fi
   # A live pin decides every spawn: it must hold, and the record its first launch kept must be ok.
-  if [[ "$KIT_MODE" == live ]]; then if [[ -n "$bad" ]]; then KIT_WHY="kit-pin-unreadable"; elif [[ -n "$KIT_BAD" ]]; then KIT_WHY="kit-pin-mismatch"; elif [[ "$rec" != ok ]]; then KIT_WHY="$rec"; fi; fi
+  if [[ "$KIT_MODE" == live ]]; then if [[ -n "$KIT_BAD" ]]; then KIT_WHY="kit-pin-mismatch"; elif [[ "$rec" != ok ]]; then KIT_WHY="$rec"; fi; fi
   return 0
 }
 _kit_unpinned_why() {   # route -> rc 1 and KIT_WHY when a STARTED session with no pin carries a route that is not a shadow one (F3): the pin is lost, and a launch never falls back to the home's own setup
