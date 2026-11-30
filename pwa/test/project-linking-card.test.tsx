@@ -9,7 +9,7 @@ import { ToastHost } from '@ccrc/ui';
 import { LINKING_REFUSALS, type ProjectLinkingWire } from '../../shared/linking';
 import type { ProjectRow } from '../../shared/api';
 import type { HierarchyAnswer, HierarchyProjectRow } from '../../shared/plan';
-import { HIERARCHY_TEXT, reshapeConsequence, reshapeTitle, ownerForAllConsequence, defaultOwnerWords, namedOwnerWords, ownerInheritedNote } from '../src/fleet/hierarchyWords';
+import { AUTO_TICKET_TEXT, HIERARCHY_TEXT, reshapeConsequence, reshapeTitle, ownerForAllConsequence, defaultOwnerWords, namedOwnerWords, ownerInheritedNote } from '../src/fleet/hierarchyWords';
 import { itemPath } from '../src/ledgers/ledgerWords';
 import { api } from '../src/lib/api';
 import { upkeepPath } from '../src/lib/routes';
@@ -1792,6 +1792,36 @@ describe('Reshape in Linear stays one confirm per team', () => {
 });
 
 // The automatic-ticket override (D-9205): a select beside the owner select, drawn only for a row that carries `autoTickets`.
+describe('the Behaviour block on the card (D-9205)', () => {
+  const withGlobal = (rows: HierarchyProjectRow[], global?: 'on' | 'off'): HierarchyAnswer =>
+    ({ ...hier(rows), ...(global === undefined ? {} : { autoTickets: { value: global, updatedAt: 1 } }) });
+  const block = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-linear="behaviour"]');
+
+  it('draws at the top of the card, before the project rows, from the card single read', async () => {
+    const card = await mount([row('project-a', wire({ teamKey: 'AAA' }))], withGlobal([hrow('project-a', { autoTickets: 'default' })], 'on'));
+    await within(card).findByRole('checkbox', { name: AUTO_TICKET_TEXT.row });
+    expect(block()!.compareDocumentPosition(rowOf('project-a')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(api.hierarchy).toHaveBeenCalledTimes(1);
+  });
+
+  it('is absent when the answer has no setting', async () => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' }))], withGlobal([hrow('project-a')]));
+    await within(rowOf('project-a')).findByRole('checkbox', { name: HIERARCHY_TEXT.initiatives });
+    expect(block()).toBeNull();
+  });
+
+  it('a tap posts the value, reads again once, and the rows Default words follow', async () => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' }))], withGlobal([hrow('project-a', { autoTickets: 'default' })], 'on'));
+    await within(rowOf('project-a')).findByText('Default (On)');
+    const save = vi.spyOn(api, 'saveAutoTickets').mockResolvedValue({ ok: true, autoTickets: { value: 'off', updatedAt: 2 } });
+    answer = withGlobal([hrow('project-a', { autoTickets: 'default' })], 'off');
+    fireEvent.click(screen.getByRole('checkbox', { name: AUTO_TICKET_TEXT.row }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('off'));
+    await within(rowOf('project-a')).findByText('Default (Off)');
+    expect(api.hierarchy).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('the Automatic tickets override (D-9205)', () => {
   const withAuto = (rows: HierarchyProjectRow[], global?: 'on' | 'off'): HierarchyAnswer =>
     ({ ...hier(rows), ...(global === undefined ? {} : { autoTickets: { value: global, updatedAt: 1 } }) });

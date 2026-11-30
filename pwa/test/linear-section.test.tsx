@@ -806,18 +806,13 @@ describe('readLinearConnection (the legacy row\'s view)', () => {
 describe('the Behaviour block (D-9205)', () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
-  it('is drawn after the workspace rows when the hierarchy answer carries the setting', async () => {
-    vi.spyOn(api, 'hierarchy').mockResolvedValue({ ok: true, projects: [], coordinators: [], autoTickets: { value: 'on', updatedAt: 1 } });
+  // The block sits on the Project linking card, which makes the one read of the hierarchy (project-linking-card.test.tsx).
+  it('is not drawn here, and this section reads no hierarchy', async () => {
+    const read = vi.spyOn(api, 'hierarchy').mockResolvedValue({ ok: true, projects: [], coordinators: [], autoTickets: { value: 'on', updatedAt: 1 } });
     install({ list: () => list({ workspaces: [WS_A] }) });
     await mount();
-    await screen.findByRole('checkbox', { name: 'File a ticket for work that has none' });
-    const block = document.querySelector('[data-linear="behaviour"]')!;
-    expect(document.querySelector('[data-linear="list"]')!.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('is absent when the box has no hierarchy answer', async () => {
-    install();
-    await mount();
+    expect(document.querySelector('[data-linear="list"]')).not.toBeNull();
     expect(document.querySelector('[data-linear="behaviour"]')).toBeNull();
+    expect(read).not.toHaveBeenCalled();
   });
 });

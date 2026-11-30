@@ -1,9 +1,10 @@
-// Settings › Linear › Behaviour (D-9205): the one automatic-ticket switch, read from `GET /api/hierarchy` and written
-// through `POST /api/hierarchy/auto-tickets`. Neutral fixtures only. (`hierarchy-item-words.test.ts` tests refusal
-// sentences, not `hierarchyWords.ts`, so `autoTicketDefaultWords`' table is pinned here.)
+// The Behaviour block (D-9205): the one automatic-ticket switch, handed its value by the Project linking card (which makes
+// the one read of `GET /api/hierarchy`) and written through `POST /api/hierarchy/auto-tickets`. Neutral fixtures only.
+// (`hierarchy-item-words.test.ts` tests refusal sentences, not `hierarchyWords.ts`, so `autoTicketDefaultWords`' table is
+// pinned here.)
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { HierarchyAnswer } from '../../shared/plan';
+import type { AutoTicketChoice } from '../../shared/plan';
 import { AUTO_TICKET_TEXT, autoTicketDefaultWords } from '../src/fleet/hierarchyWords';
 import { api } from '../src/lib/api';
 import { ApiError } from '../src/lib/apiError';
@@ -11,12 +12,10 @@ import { LinearBehaviour } from '../src/screens/settings/LinearBehaviour';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const answer = (autoTickets?: HierarchyAnswer['autoTickets']): HierarchyAnswer =>
-  ({ ok: true, projects: [], coordinators: [], ...(autoTickets === undefined ? {} : { autoTickets }) });
-const mount = async (a: HierarchyAnswer | Error): Promise<void> => {
+const mount = async (value: AutoTicketChoice, onSaved: () => void = () => {}): Promise<void> => {
   const read = vi.spyOn(api, 'hierarchy');
-  if (a instanceof Error) read.mockRejectedValue(a); else read.mockResolvedValue(a);
-  await act(async () => { render(<LinearBehaviour />); });
+  await act(async () => { render(<LinearBehaviour value={value} onSaved={onSaved} />); });
+  expect(read, 'the block makes no read of its own').not.toHaveBeenCalled();
 };
 const toggle = (): HTMLElement => screen.getByRole('checkbox', { name: AUTO_TICKET_TEXT.row });
 
@@ -29,33 +28,32 @@ describe('autoTicketDefaultWords', () => {
 });
 
 describe('the Behaviour block', () => {
-  it('shows On from the answer and a tap posts off', async () => {
-    await mount(answer({ value: 'on', updatedAt: 1 }));
+  it('shows On from its value; a tap posts off, shows the answer and asks the card to read again', async () => {
+    const onSaved = vi.fn();
+    await mount('on', onSaved);
     expect(screen.getByRole('heading', { name: AUTO_TICKET_TEXT.heading })).toBeTruthy();
     expect(toggle().getAttribute('aria-checked')).toBe('true');
     const save = vi.spyOn(api, 'saveAutoTickets').mockResolvedValue({ ok: true, autoTickets: { value: 'off', updatedAt: 2 } });
     fireEvent.click(toggle());
     await waitFor(() => expect(save).toHaveBeenCalledWith('off'));
     await waitFor(() => expect(screen.getByText(AUTO_TICKET_TEXT.off)).toBeTruthy());
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
-  it('is absent when the answer has no setting (an older server or an unreadable setting)', async () => {
-    await mount(answer());
-    expect(screen.queryByRole('heading', { name: AUTO_TICKET_TEXT.heading })).toBeNull();
-    expect(screen.queryByText(AUTO_TICKET_TEXT.row)).toBeNull();
+  it('follows a new value from the card', async () => {
+    const view = render(<LinearBehaviour value="on" onSaved={() => {}} />);
+    view.rerender(<LinearBehaviour value="off" onSaved={() => {}} />);
+    await waitFor(() => expect(view.container.querySelector('[data-linear="behaviour-value"]')?.textContent).toBe(AUTO_TICKET_TEXT.off));
   });
 
-  it('is absent when the read failed', async () => {
-    await mount(new ApiError(404, { ok: false }));
-    expect(screen.queryByText(AUTO_TICKET_TEXT.row)).toBeNull();
-  });
-
-  it('a refused save restores the previous value and says why', async () => {
-    await mount(answer({ value: 'on', updatedAt: 1 }));
+  it('a refused save restores the previous value, says why and does not ask for a read', async () => {
+    const onSaved = vi.fn();
+    await mount('on', onSaved);
     vi.spyOn(api, 'saveAutoTickets').mockRejectedValue(new ApiError(409, { ok: false, error: 'write-refused' }));
     fireEvent.click(toggle());
     await waitFor(() => expect(screen.getByRole('status').textContent ?? '').not.toBe(''));
     expect(screen.getByText(AUTO_TICKET_TEXT.on)).toBeTruthy();
     expect(screen.queryByText(AUTO_TICKET_TEXT.off)).toBeNull();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 });
