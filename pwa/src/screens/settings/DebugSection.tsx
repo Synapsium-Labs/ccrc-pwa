@@ -12,6 +12,7 @@
 // components read them there and a moved key would be a rename with no change for anyone.
 import type { ReactNode } from 'react';
 import { Section } from '@ccrc/ui';
+import { GO_TO } from '../../command/commands';
 import { ApprovalCensusSection } from '../../fleet/ApprovalCensusSection';
 import { BoxSettingsCard } from '../../fleet/BoxSettingsCard';
 import { SETTINGS_CARDS, SETTINGS_INDEX_TEXT } from '../../fleet/settingsText';
@@ -19,14 +20,23 @@ import { ShadowLanesSection } from '../../fleet/ShadowLanesSection';
 import { TestBoxSection } from '../../fleet/TestBoxSection';
 import { fleetRowsOf } from '../../fleet/testboxAdminWords';
 import { TranscriptWorkSection } from '../../fleet/TranscriptWorkSection';
+import { ROUTES } from '../../lib/routes';
 import type { SettingsView } from './SettingsDataProvider';
 import { SECTION_ICON, SettingsIndexRow } from './SettingsIndex';
 
+type DoorId = 'reader-lab' | 'measure-highlighting';
+
+/** A door is its route's row (title and path) and that path's own "Go to" command, read from the one table and the one
+ *  palette list, never written again here, so a renamed or moved route moves its door with it. */
+function doorOf(id: DoorId): { id: DoorId; title: string; href: string; commandId: string } {
+  const route = ROUTES.find((r) => r.id === id)!;
+  const go = GO_TO.find((g) => g.path === route.path)!;
+  return { id, title: route.title, href: go.path, commandId: go.id };
+}
+
 /** The two measurement pages Debug opens, in the note's order: each a door to its own route, by its own "Go to" command. */
-export const DEBUG_DOORS = [
-  { id: 'reader-lab', title: 'Reader lab', href: '/settings/reader-lab', commandId: 'go-reader-lab' },
-  { id: 'measure-highlighting', title: 'Measure highlighting', href: '/settings/measure-highlighting', commandId: 'go-measure-highlighting' },
-] as const satisfies readonly { id: keyof typeof SETTINGS_INDEX_TEXT.diagnosticPurpose; title: string; href: string; commandId: string }[];
+export const DEBUG_DOORS = [doorOf('reader-lab'), doorOf('measure-highlighting')] as const satisfies readonly {
+  id: keyof typeof SETTINGS_INDEX_TEXT.diagnosticPurpose }[];
 
 export function DebugSection({ view }: { view: SettingsView }): ReactNode {
   const nodes = view.updates.view?.nodes ?? null;

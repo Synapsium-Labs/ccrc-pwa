@@ -8,8 +8,10 @@ import { CommandLayer } from '../src/command/CommandLayer';
 import { GO_TO } from '../src/command/commands';
 import { api } from '../src/lib/api';
 import { navigate } from '../src/lib/router';
-import { matchRoute, SETTINGS_SECTIONS } from '../src/lib/routes';
+import { matchRoute, ROUTES, SETTINGS_SECTIONS, type SettingsSectionId } from '../src/lib/routes';
 import { SETTINGS_CARDS, SETTINGS_INDEX_TEXT } from '../src/fleet/settingsText';
+import { UNTRUSTED_BUILD_SETTINGS_PATH } from '../../shared/ledgers';
+import { DEBUG_DOORS } from '../src/screens/settings/DebugSection';
 import { SettingsDataProvider } from '../src/screens/settings/SettingsDataProvider';
 import { SettingsScreen } from '../src/screens/settings/SettingsFrame';
 import { SECTION_ICON } from '../src/screens/settings/SettingsIndex';
@@ -91,13 +93,20 @@ describe('T1: the Debug section', () => {
     expect(matchRoute('/settings/debug')?.route.id).toBe('settings-debug');
   });
 
-  it('the page is Debug under the h1 Settings, its title Debug · Settings · ccrc', async () => {
+  // The title is read from the frame itself (the index's own title, which every section's title follows), never written
+  // here, so a rename of the product's name in the frame (the Overlord rebrand) leaves this case green (review 4483 F3).
+  it('the page is Debug under the h1 Settings, its title Debug · the frame\'s own Settings title', async () => {
     reads();
+    renderSettings(null);
+    await settle();
+    const settingsTitle = document.title;
+    expect(settingsTitle).toMatch(/^Settings · \S/);
+    cleanup();
     renderSettings('debug');
     await settle();
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Debug']);
-    expect(document.title).toBe('Debug · Settings · ccrc');
+    expect(document.title).toBe(`Debug · ${settingsTitle}`);
   });
 });
 
@@ -117,6 +126,32 @@ describe('T2: the Debug page', () => {
     expect(links.map((a) => a.querySelector('.settings-index-name')?.textContent)).toEqual(DOORS.map((d) => d.title));
     expect(links.map((a) => a.querySelector('.settings-index-purpose')?.textContent))
       .toEqual([SETTINGS_INDEX_TEXT.diagnosticPurpose['reader-lab'], SETTINGS_INDEX_TEXT.diagnosticPurpose['measure-highlighting']]);
+  });
+
+  // A door is written once: its route's row and that path's own "Go to" command (review 4483 A2).
+  it('DEBUG_DOORS is the two routes\' own rows and their own Go to commands, in the note\'s order', () => {
+    expect(DEBUG_DOORS.map((d) => ({ title: d.title, href: d.href, command: d.commandId }))).toEqual([...DOORS]);
+    for (const d of DEBUG_DOORS) {
+      const route = ROUTES.find((r) => r.id === d.id);
+      expect(route, d.id).toBeDefined();
+      expect({ title: d.title, href: d.href }).toEqual({ title: route!.title, href: route!.path });
+      expect(GO_TO.filter((g) => g.path === d.href).map((g) => g.id)).toEqual([d.commandId]);
+      expect(matchRoute(d.href)?.route.id).toBe(d.id);
+    }
+  });
+
+  // The untrusted-build item's step links a path (`UNTRUSTED_BUILD_SETTINGS_PATH`, shared/ledgers.ts) where the operator finds
+  // the build's row in the Test box's list and its Capture again: that page must mount the Test box card, wherever it moves
+  // (review 4483 F1).
+  it('the untrusted-build item\'s path opens the page that mounts the Test box card', async () => {
+    reads();
+    const route = matchRoute(UNTRUSTED_BUILD_SETTINGS_PATH)?.route.id ?? '';
+    expect(route).toMatch(/^settings-/);
+    const id = route.slice('settings-'.length) as SettingsSectionId;
+    expect(SETTINGS_SECTIONS.map((s) => s.id)).toContain(id);
+    renderSettings(id);
+    await settle();
+    expect(screen.getAllByRole('heading', { level: 3, name: SETTINGS_CARDS.automation.testbox.title })).toHaveLength(1);
   });
 
   it('a fleet with no node has no Box settings card on Debug, as before on Updates', async () => {

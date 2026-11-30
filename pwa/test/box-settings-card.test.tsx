@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type {
   BoxSettingName, BoxSettingRow, BoxSettingRowV1, BoxSettingRowV2, BoxSettingsDoc, BoxSettingsDocV1, BoxSettingsDocV2, BoxSettingsRead, NodeRole, NodeWire,
 } from '../../shared/api';
@@ -263,9 +263,11 @@ describe('Box settings card: under Settings › Debug (D-6917, polish wave 214)'
     renderSettings('debug');
     await screen.findByRole('heading', { level: 3, name: 'Box settings' });
     const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(titles).toEqual([
+      SETTINGS_CARDS.automation.shadowLanes.title, SETTINGS_CARDS.automation.testbox.title,
+      SETTINGS_CARDS.automation.transcripts.title, 'Box settings', SETTINGS_CARDS.security.approvalCensus.title,
+    ]);
     expect(titles[3]).toBe(SETTINGS_CARDS.updates.boxSettings.title);
-    expect(titles.filter((t) => t === 'Box settings')).toHaveLength(1);
-    expect(UPDATES_CARDS).not.toContain('boxSettings');
     expect(SETTINGS_CARDS.updates.boxSettings.purpose).toMatch(/reported by the box/);
     const card = screen.getByRole('region', { name: 'Box settings' });
     expect(within(card).getByText('5 backups, 4 with data, 12.1 GB')).toBeInTheDocument();
@@ -281,10 +283,25 @@ describe('Box settings card: under Settings › Debug (D-6917, polish wave 214)'
     expect(screen.getByRole('heading', { level: 3, name: SETTINGS_CARDS.security.approvalCensus.title })).toBeInTheDocument();
   });
 
+  it('Updates is exactly Fleet version, Nodes and Update policy, the one list, with no Box settings card', async () => {
+    vi.spyOn(api, 'updates').mockResolvedValue(updatesView({ nodes: [fleet(ok())] }));
+    renderSettings('updates');
+    // Nodes is drawn only once the poll has answered a node, so the list below is the page after the poll, not before it.
+    await screen.findByRole('heading', { level: 3, name: 'Nodes' });
+    const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(titles).toEqual(['Fleet version', 'Nodes', 'Update policy']);
+    expect(titles).toEqual(UPDATES_CARDS.map((id) => SETTINGS_CARDS.updates[id].title));
+  });
+
   it('a fleet with no node has no Box settings card, as Updates has no Nodes card', async () => {
-    vi.spyOn(api, 'updates').mockResolvedValue(updatesView({ nodes: [] }));
+    const updates = vi.spyOn(api, 'updates').mockResolvedValue(updatesView({ nodes: [] }));
     renderSettings('debug');
-    await screen.findByRole('heading', { level: 3, name: SETTINGS_CARDS.security.approvalCensus.title });
+    // Wait for the poll itself to answer (review 4483 A3): the census heading is drawn at once, so waiting on it alone could
+    // pass before the empty node list lands.
+    await waitFor(() => expect(updates).toHaveBeenCalledTimes(1));
+    await act(async () => { await updates.mock.results[0]!.value; });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.getByRole('heading', { level: 3, name: SETTINGS_CARDS.security.approvalCensus.title })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 3, name: 'Box settings' })).toBeNull();
   });
 });

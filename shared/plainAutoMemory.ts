@@ -40,6 +40,6 @@ export const PLAIN_AUTO_MEMORY_TEXT = {
     off: 'From its next launch, a plain session loads no auto memory and writes none. Nothing is deleted.',
     on: 'Plain sessions keep Claude Code\'s auto memory: each loads what its account\'s auto memory holds for its project, and may add to it.',
   } satisfies Record<PlainAutoMemoryChoice, string>,
-  shadow: 'This applies once the Launch profiles lane is live (Settings › Automation › Shadow lanes); until then no launch changes.',
+  shadow: 'This applies once the Launch profiles lane is live (Settings › Debug › Shadow lanes); until then no launch changes.',
   unread: 'The server could not read this row, so plain sessions are left as they are.',
 } as const;
