@@ -1,0 +1,710 @@
+# Native Docs reader: the session document drawer — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
+> superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A plain activation of a Docs link inside a session opens the Docs reader in a drawer over the session. The
+drawer opens at about two thirds of the height (expanded on a short window) and resizes by Expand, Collapse and its
+handle. It closes with Close, Escape, a drag down or Back, and gives focus back to the link. It moves nothing in the
+session behind it. Opening adds one history entry; nothing inside the drawer adds another.
+
+**Architecture:** One reader, two hosts. Every place the Docs screen and its reader read the address or write history
+goes behind one port at the browser's edge, `DocsHost` (`pwa/src/docs/docsHost.ts`): a browser adapter that forwards to
+today's functions (wave 1), and a drawer adapter whose addresses live in memory (wave 2). Wave 2 also adds a `surface`
+prop on the Docs screen, an opt-in Sheet arm `stops`, the drawer, its one history entry (heard through `onPop`, read by
+a pure decider) and the opener context the link hooks consult after the Docs host. The waves are in the table below.
+
+**Tech Stack:** TypeScript and React (pwa, ui), vaul 1.1.2 through `@ccrc/ui`'s Sheet, vitest (jsdom), the pwa browser
+suite (real Chrome over the production build).
+
+**Spec:** `docs/superpowers/specs/2026-11-30-docs-session-drawer-design.md`. §1.2 (A1 to A9, with A2 and A6 as amended
+in fix round 1) binds every wave. §4 binds build wave 1; §3, §5 to §8 build wave 2; §3.1's L4 to L6b build wave 3. §10
+lists every decision. An operator's answer against a default amends the brief of the wave it touches.
+
+## Build waves
+
+| Wave | Outcome | Lands green alone because |
+|---|---|---|
+| 1 | Characterization tests, then `DocsHost` and its browser adapter, every Docs call site moved behind it | Nothing visible changes; the characterization tests are green before and after the move |
+| 2 | The Sheet arm, the drawer adapter and entry, the drawer, the opener context; document references and written root-relative links open the drawer | The drawer is reachable from a real link, so its browser proof runs on the built app |
+| 3 | Absolute links to this origin's Docs, the session menu's item, the session-docs command, Previous (if kept) | Each is one more entry into the drawer wave 2 proved |
+
+Each wave is one worker run, one context, one pull request, started after the previous one merged.
+
+## Global Constraints
+
+- **File text goes through the Edit and Write tools only**, for the worker and every implementer: no heredoc, no
+  redirect, no script or shell copy that writes or moves source.
+- **A1 to A9 of the spec hold in every wave.** Inside the drawer nothing calls `navigate`, `replaceFragment`,
+  `history.*`, `startPlaces`, `setPlaceHost`, `setReaderPlaceHost` or `setReaderModeHandle`.
+- **The drawer's one history entry** is written only by `pwa/src/lib/router.ts#pushHereWith` (wave 2) and stepped off
+  only by the session screen, as spec §6.4 says. It is heard only through `onPop`; no new `popstate` listener anywhere.
+- **One implementation for one wave.** `DocsHost` lands in wave 1 with the browser adapter only. It is a port at an edge
+  (every member is the browser's Location or History), and its second adapter lands in wave 2 (spec §4.3). Say so in
+  wave 1's PR body.
+- **Ring rules.** `docsDrawerHistory.ts`, `drawerEntry.ts` and `sameOriginDocs.ts` are L1: pure, no React, no DOM, no
+  `location`, no `history`. `docsHost.ts` is L4 (a type and a React context, as `explicitPlace.ts` is) and imports no
+  adapter. The adapters are L4. Nothing in `shared/` changes.
+- **Every word the drawer shows** goes through `pwa/src/docs/docsDrawerWords.ts`.
+- **Tests run through the fleet test wrapper**, from `pwa/`, one file at a time, in the foreground:
+  `ccrc test --local -- ./node_modules/.bin/vitest run --maxWorkers=2 test/<file>`. A browser file adds `--heavy` and
+  `--config vitest.browser.config.ts` and drives the cached Chromium the session's environment names; nothing is
+  installed. The typecheck is `ccrc test --local -- ./node_modules/.bin/tsc --noEmit -p tsconfig.json`.
+- **The whole browser suite runs locally before every hand-off**, in shards (`--shard=i/n`, a count the box can carry),
+  one heavy run at a time, two workers: a pull request's fast run skips the browser tests. A red case is re-run alone
+  before it is called a load flake, and both runs go in the task note.
+- **Held files** (the table below) are edited only after the coordinator has asked the holder.
+- **Task notes** go in a new file, `docs/superpowers/programs/native-docs-reader/<task>.md`, never in the ledger.
+- **Public repository.** Fixtures use `project-a`, `lane-a` and `session-a`; no host, path or account name.
+
+## Review Focus
+
+1. **Wave 1 moves behaviour.** The browser adapter must forward exactly. The characterization tests compare the complete
+   history state (length, each entry's state with visit ids normalised, each address) across every case, before and
+   after the move.
+2. **History.** One entry per opening and none inside the drawer; after any close the position (the entry's `docsIdx`)
+   and address are as before the open, the forward entry keeps the dead token, Forward is stepped off, and the decider
+   reads the token alone (spec §6.4). `history.length` is never asserted after a close: an entry stepped off stays.
+3. **The close.** One latched close: the open token is a ref written before the push, so the push's own pop finds the
+   drawer open, and two closes in one tick step back once.
+4. **The order of the two contexts.** A Docs host above a link or command wins over the drawer opener (spec §3.2); each
+   order has a mutant that goes red in the wave that adds the arm.
+5. **Other Sheets** (A9): every existing Sheet test runs unchanged in wave 2.
+6. **The session behind** (A6), **Escape** (§6.1) and **sign-in lost** (§7.4), as Task 2.7 measures them.
+7. **Absolute links (wave 3).** Recognition is for this origin's Docs pages only.
+
+## Files another programme holds
+
+A snapshot of the live claims, read on 2026-11-30 after review 4477. It drifts: the coordinator re-measures it before
+each wave and asks the holders first.
+
+| File | Holder at the snapshot | Wave that needs it | What to do |
+|---|---|---|---|
+| `pwa/src/screens/SessionScreen.tsx`, `pwa/src/command/useShortcuts.ts` | the overview card's wave B | 2 edits both, from Task 2.6 | Tasks 2.0 to 2.5 touch no held file and may start; the coordinator asks the holder before Task 2.6 |
+| `pwa/src/command/CommandLayer.tsx`, `pwa/src/inspector/OverviewDoorsSection.tsx`, `pwa/src/session/SessionHeader.tsx` | the overview card's wave B | none edits them | nothing |
+| `pwa/test/command-layer.test.tsx`, `pwa/test/docs-layout-row.test.tsx` | the overview card's wave B | run unchanged (1: `docs-layout-row`; 2, 3: `command-layer`) | ask if one must change |
+| `pwa/src/fleet/settingsText.ts` | the rebrand | none (`inAppClick` is not edited) | nothing |
+| `pwa/src/command/commands.ts` | the rebrand | none (the layout choice keeps one argument) | nothing |
+| `pwa/src/docs/DocsHead.tsx`, `pwa/src/docs/docs.css` | the focus-carry fix (wave 75) | none | nothing |
+| `pwa/test/docs-desk-head.test.tsx`, `pwa/browser/docs-compact-head.browser.test.ts` | the focus-carry fix | every wave runs them unchanged | ask if one must change |
+| `pwa/test/docs-own-tab.test.tsx`, `pwa/browser/docs-own-tab.browser.test.ts`, `pwa/test/docs-tab-rule.test.ts` | the rebrand | every wave runs them unchanged | ask if one must change |
+| `pwa/test/fleet-characterization.test.tsx`, `pwa/test/instrument-shell.test.tsx` | the rebrand | every wave runs them unchanged | ask if one must change |
+| `pwa/src/lib/routes.ts` | the Flows wave | none: absolute recognition goes in a new file | nothing |
+| `pwa/src/styles/shell.css`, `ui/src/index.ts` | the rebrand | 2 only if the Sheet arm needs a new exported type | ask first |
+
+---
+
+## Build wave 1: characterize, then the host seam
+
+**Files to claim:** `pwa/src/docs/docsHost.ts` (new), `pwa/src/docs/browserDocsHost.ts` (new),
+`pwa/src/screens/DocsScreen.tsx`, `pwa/src/docs/ReaderFrame.tsx`, `pwa/src/docs/DocLink.tsx`,
+`pwa/src/docs/DocsTreeView.tsx`, `pwa/src/docs/DocsIndexView.tsx`, `pwa/src/docs/DocImage.tsx`,
+`pwa/src/docs/readerHistory.ts`, `pwa/src/docs/reader/layoutPref.ts`, `pwa/src/docs/MockupView.tsx`,
+`pwa/src/lib/useTabLink.ts`, `pwa/test/docs-host-characterization.test.tsx` (new), `pwa/test/docs-host-boundary.test.ts`
+(new), `pwa/test/browser-docs-host.test.ts` (new), `pwa/browser/docs-host-characterization.browser.test.ts` (new), and
+the task note `docs/superpowers/programs/native-docs-reader/x6-n2-host-seam.md` (new). None is held at the snapshot.
+
+**Browser files:** adds `pwa/browser/docs-host-characterization.browser.test.ts`; changes none.
+
+### Task 1.1: Characterize today's address reads and history writes (jsdom)
+
+**Files:**
+- Create: `pwa/test/docs-host-characterization.test.tsx`
+
+**Interfaces:** None produced. Consumes `DocsScreen` with fixture loaders and a fake reader mount, as
+`pwa/test/docs-own-tab.test.tsx` and `pwa/test/reader-frame.test.tsx` already do. Read both for the fixture shape; do not
+edit them. Fix visit ids with a module mock of `reader/places` (`vi.mock` over the actual module, as existing tests
+mock modules) whose `startPlaces` passes a fixed `newVisitId`.
+
+- [ ] **Step 1: Write one case per row of spec §4.1**, each asserting the observable effect on `location` and `history`
+  (spy on `history.pushState`, `history.replaceState`, `history.back`, and record `history.state` after each act):
+  - the incoming `#fragment`, honoured once;
+  - each redirect kind (canonical, ref, slash, owner), replaced with the hash carried and its `from` guard;
+  - a `DocLink` in-app plain click (one push, explicit place), a modified click (nothing), and a fragment click (no
+    entry, explicit place, `href` as drawn today);
+  - `ReaderFrame`'s `onLink` `in-app` and `hash`;
+  - a version move (`openVersion`);
+  - the day filter written to the entry's state and read back after a pop;
+  - a layout choice recording the address;
+  - the mockup's return (`FROM_KEY`, then `back()` or a push);
+  - the tree, index and image buttons, and the head's Up action;
+  - the reader-mode handle set and cleared with the screen;
+  - `usePrint`'s window listeners added and removed.
+- [ ] **Step 2: Run it on `main`'s code.**
+  Run: `ccrc test --local -- ./node_modules/.bin/vitest run --maxWorkers=2 test/docs-host-characterization.test.tsx`
+  Expected: PASS. These are characterization tests: they pin today and must be green before any move. A red case is a
+  wrong expectation, never a bug to fix in this wave; correct the expectation and say so in the task note.
+- [ ] **Step 3: Commit** (`test(docs): characterize the reader's address reads and history writes`).
+
+### Task 1.2: Characterize the complete history state in real Chrome
+
+**Files:**
+- Create: `pwa/browser/docs-host-characterization.browser.test.ts`
+
+**Interfaces:** Consumes `browser/app.ts`'s `openApp`, `serveDist`, `sharedDist` and the reader fixtures that
+`pwa/browser/reader-places.browser.test.ts` uses (read it; do not edit it).
+
+- [ ] **Step 1: Write the recorder.** It records `history.length`, `history.state` with every visit id normalised to
+  `"<visit>"`, and `location.pathname + location.search + location.hash`, never the origin. Why: a visit id is random
+  per visit (`places.ts`, `randomVisitId`), and `serveDist` listens on port 0, so the origin's port changes every run;
+  normalising, rather than `toMatchObject`, keeps every other key in the assertion.
+- [ ] **Step 2: Write the sequence test.** At 390 and 1280 px, on a Docs page with a document that has headings and a
+  figure, record after each of these acts:
+  - load with a fragment, then the reader ready;
+  - a pushed jump, then Back, then Forward;
+  - a figure opened, closed by the frame; another opened, closed by Back;
+  - a link to another document, then Back;
+  - a redirect (a non-canonical address);
+  - a layout choice.
+
+  Assert the whole recorded list against a literal written from the first run on `main`, and say in a comment which
+  run.
+- [ ] **Step 3: Run it on `main`'s code, twice.**
+  Run: `ccrc test --local --heavy -- ./node_modules/.bin/vitest run --maxWorkers=2 --config vitest.browser.config.ts browser/docs-host-characterization.browser.test.ts`
+  Expected: PASS both times.
+- [ ] **Step 4: Commit.**
+
+### Task 1.3: The source guard (red first)
+
+**Files:**
+- Create: `pwa/test/docs-host-boundary.test.ts`
+
+**Interfaces:** None.
+
+- [ ] **Step 1: Write the guard.** It reads every `.ts` and `.tsx` file under `pwa/src/docs/` and
+  `pwa/src/screens/DocsScreen.tsx` as text and removes comments and string literals. It then fails on a **bare** use of
+  any pattern below: not preceded by `.` or an identifier character, except that a `window.` or `globalThis.` prefix
+  counts as bare, and not a declaration (`function name(`, an interface or object member's name, an import or export
+  specifier). The patterns are `navigate(`, `replaceFragment(`,
+  `startPlaces(`, `onPop(`, `docNow(`, `setPlaceHost(`, `setReaderPlaceHost(`, `setReaderModeHandle(`,
+  `history.pushState`, `history.replaceState`, `history.back`, `history.go`, `history.forward`, `history.state`,
+  `location.pathname`, `location.search` and `location.hash`. The port's own members (`host.follow`, `host.openVisit`
+  and the rest) are member calls and never match. `scrollIntoView` is not a pattern: it stays where it is, because the
+  drawer drops `reveal` (spec §4.3).
+
+  Allowances, per pattern and per exact path, each with its reason written in the test:
+
+  | Path | Patterns allowed | Reason |
+  |---|---|---|
+  | `pwa/src/docs/browserDocsHost.ts` | all | the browser adapter |
+  | `pwa/src/docs/reader/places.ts` | the `history.*` and `location.*` patterns, `replaceFragment`, `setPlaceHost`, `docNow` | the browser adapter's visit (not edited in wave 1) |
+  | `pwa/src/docs/reader/layoutPref.ts` | `location.pathname`, `location.search` | the slot's empty default, today's inline read |
+  | `pwa/src/screens/DocsScreen.tsx` | `setReaderModeHandle` | the outside door, set only on the page (wave 2 gates it on `surface`) |
+
+- [ ] **Step 2: Run it.** Expected: FAIL. Re-derive the list below from the guard's own output on `main` at
+  `fd0d3866de` (or the base the wave starts from) and paste that output into the task note; read from the code, it is:
+  - `DocImage.tsx`: the two image buttons' `navigate`.
+  - `DocLink.tsx`: the in-app arm's `navigate`; the fragment arm's `location.pathname` and `location.search` read.
+  - `DocsIndexView.tsx`: the home row's `navigate`.
+  - `DocsTreeView.tsx`: `DocsPageLink`'s and `RowButton`'s `navigate`.
+  - `MockupView.tsx`: the pending mark's `location` read, its `history.replaceState` and `history.state` read; the
+    return's `history.state` read, `history.back` and `navigate`; the full-page `navigate`.
+  - `ReaderFrame.tsx`: the visit's `startPlaces` and its two `docNow`; `onLink`'s `navigate`, `replaceFragment` and its
+    `location` reads (the hash arm and the re-open).
+  - `readerHistory.ts`: `hereUrl`'s `location` read; `entryOnly`'s `history.replaceState` and `history.state` read;
+    `useReaderOnly`'s `onPop`; `openVersion`'s `navigate`.
+  - `DocsScreen.tsx`: the mount effect's `location.hash` reads; the redirect effect's `location` check, its
+    `location.hash` carry and its `navigate`.
+- [ ] **Step 3: Commit** the guard with the failing run noted (the next task makes it green; do not push between them).
+
+### Task 1.4: `DocsHost` and the browser adapter; move every call site
+
+**Files:**
+- Create: `pwa/src/docs/docsHost.ts`, `pwa/src/docs/browserDocsHost.ts`, `pwa/test/browser-docs-host.test.ts`
+- Modify: `pwa/src/screens/DocsScreen.tsx`, `pwa/src/docs/ReaderFrame.tsx`, `pwa/src/docs/DocLink.tsx`,
+  `pwa/src/docs/DocsTreeView.tsx`, `pwa/src/docs/DocsIndexView.tsx`, `pwa/src/docs/DocImage.tsx`,
+  `pwa/src/docs/readerHistory.ts`, `pwa/src/docs/reader/layoutPref.ts`, `pwa/src/docs/MockupView.tsx`,
+  `pwa/src/lib/useTabLink.ts`
+
+**Interfaces:** Produces, in `pwa/src/docs/docsHost.ts`:
+
+```ts
+export interface DocsHost {
+  here(): string;                                   // path + search, no fragment
+  incomingFragment(): string | null;                // as it would follow '#', or null
+  follow(href: string, o?: { readonly replace?: boolean; readonly from?: string }): void;
+  back(): void;
+  writeFragment(id: string): void;
+  entryState(): Readonly<Record<string, unknown>>;
+  setEntryState(patch: Readonly<Record<string, unknown>>): void;
+  onMove(listener: () => void): () => void;
+  openVisit(o: Parameters<typeof startPlaces>[0]): Places;   // derived: `places.ts` is not edited
+}
+export const DocsHostContext: React.Context<DocsHost | null>;   // default null
+```
+
+In `pwa/src/docs/browserDocsHost.ts` it produces `BROWSER_DOCS_HOST: DocsHost` and `useDocsHost(): DocsHost` (the
+context's value, or `BROWSER_DOCS_HOST` when none). In `pwa/src/docs/reader/layoutPref.ts` it produces
+`setReaderLayoutAddress(read: (() => string) | null): void`, a module slot of the same shape as
+`readerLayoutHandle.ts`'s. `chooseReaderLayout(layout)` keeps its one argument and records the slot's answer, or, when
+the slot is empty, today's inline `window.location` read: `layoutPref.ts` imports no adapter, so no ring rule bends.
+`DocsHead.tsx` and `commands.ts`, its callers, are not edited.
+
+- [ ] **Step 1: Write `browser-docs-host.test.ts` first.** Each member of `BROWSER_DOCS_HOST` forwards to today's
+  function with today's arguments:
+  - `follow` to `navigate`, with `replace` and `from`;
+  - `back` to `history.back`;
+  - `writeFragment` to `replaceFragment`;
+  - `entryState` and `setEntryState` to `history.state` and `history.replaceState`, keeping the other keys;
+  - `onMove` to `onPop`;
+  - `openVisit` to `startPlaces`.
+
+  It also checks that `setReaderLayoutAddress` overrides the recorded address and that clearing it restores
+  `location`'s. Run it. Expected: FAIL, module not found.
+- [ ] **Step 2: Write the two modules and the slot.** Run the test. Expected: PASS.
+- [ ] **Step 3: Move each call site** of Task 1.3's list to `useDocsHost()`, or to the host the caller already holds:
+  `ReaderFrame`'s effect reads it from its live ref, and `startReaderHistory` takes it as an input. Then:
+  - `DocsScreen` provides the resolved host with `DocsHostContext` around everything it renders.
+  - `DocsScreen` sets `setReaderLayoutAddress(host.here)` while it is mounted, and clears it only if it is still its own.
+  - `useFollowLink` returns `host.follow` when a `DocsHostContext` is above it, else `navigate`.
+- [ ] **Step 4: Run the guard.**
+  Run: `ccrc test --local -- ./node_modules/.bin/vitest run --maxWorkers=2 test/docs-host-boundary.test.ts`
+  Expected: PASS. Then five mutants, each alone and restored, each expected to FAIL naming its file:
+  - `navigate(t.href)` back in `DocLink.tsx`, and separately its fragment report as `window.location.pathname`;
+  - `history.state` read back in `MockupView.tsx`;
+  - `docNow()` back in `ReaderFrame.tsx`;
+  - `onPop(sync)` back in `readerHistory.ts`.
+- [ ] **Step 5: Run the characterization files** (Tasks 1.1 and 1.2), unchanged. Expected: PASS, the browser one twice.
+- [ ] **Step 6: Run the existing Docs files**, one at a time, then the typecheck. Expected: PASS and exit 0. The files:
+  `docs-screen`, `docs-own-tab`, `docs-links`, `reader-frame`, `reader-places`, `reader-mode-places`, `reader-mode`,
+  `reader-history`, `reader-history-adapter`, `reader-layouts`, `docs-layout-row`, `docs-print`, `docs-tab-links`,
+  `docs-tab-rule`, `docs-folders-tab`, `docs-desk-head`, `docs-compact-head`, `docs-one-bar`, `router-location`.
+- [ ] **Step 7: Commit** (`refactor(docs): the reader reads and moves through one host`).
+
+### Task 1.5: Whole suites and the hand-off
+
+- [ ] **Step 1:** The pwa jsdom suite, then the whole browser suite in shards. Expected: PASS (a load flake re-run
+  alone, both runs noted).
+- [ ] **Step 2:** Write the task note: the guard's red list, each characterization case, the four mutants, the suite
+  runs, and the one-implementation statement. Commit, push once, open the PR as a draft, wait for its fast run, send
+  wave-done.
+
+---
+
+## Build wave 2: the drawer, its host, its entry and the link seam
+
+**Files to claim:**
+- New source: `pwa/src/docs/docsDrawerHistory.ts`, `pwa/src/docs/drawerDocsHost.ts`, `pwa/src/docs/DocsDrawer.tsx`,
+  `pwa/src/docs/docsDrawerWords.ts`, `pwa/src/docs/docsDrawer.css`, `pwa/src/session/docsDrawerOpener.ts`,
+  `pwa/src/session/drawerEntry.ts`, `pwa/src/lib/plainClick.ts`.
+- Changed source: `ui/src/primitives/sheet.tsx`, `pwa/src/lib/router.ts`, `pwa/src/lib/useTabLink.ts`,
+  `pwa/src/docs/DocLink.tsx`, `pwa/src/screens/DocsScreen.tsx`, `pwa/src/docs/DocsReading.tsx`, and the two held files
+  `pwa/src/screens/SessionScreen.tsx` and `pwa/src/command/useShortcuts.ts`.
+- New tests: `pwa/test/docs-drawer-history.test.ts`, `pwa/test/drawer-docs-host.test.ts`, `pwa/test/drawer-entry.test.ts`,
+  `pwa/test/router-push-here.test.ts`, `pwa/test/sheet-stops.test.tsx`, `pwa/test/docs-drawer.test.tsx`,
+  `pwa/test/docs-drawer-seam.test.tsx`, `pwa/browser/docs-drawer.browser.test.ts`.
+- Changed tests: `pwa/test/docs-links.test.tsx`, `pwa/browser/chat-links.browser.test.ts`.
+- The task note `x6-n2-drawer.md` (new).
+
+**Browser files:** adds `pwa/browser/docs-drawer.browser.test.ts`. Changes `pwa/browser/chat-links.browser.test.ts`: in
+the app, a plain activation of a document reference in a session now opens the drawer, not a move of the tab. Runs
+unchanged: every `sheet-*.browser.test.tsx`, `sheet-stack-hide.browser.test.ts`, `reader-places`, `reader-mode`,
+`docs-own-tab`, `docs-compact-head`, and wave 1's `docs-host-characterization`. `pwa/test/chat-links.test.tsx` renders
+`MessageBubble` with no session screen above it, so no opener reaches it, and it runs unchanged.
+
+### Task 2.0: Read vaul (no code)
+
+- [ ] **Step 1:** Read vaul 1.1.2's source in `ui/node_modules/vaul` and confirm, naming the functions read, what spec
+  §5.2 states from it: with no `snapPoints`, a handle tap does nothing, an upward drag snaps back, a flick or a 25 %
+  downward drag closes from any height; `handleOnly` starts a drag only on `Drawer.Handle`, which stays `aria-hidden`
+  with no `tabindex`; snap points move a full-height panel; the scrim dims only from `fadeFromIndex`; the modal holds
+  with `repositionInputs={false}`; `onDrag` and `onRelease` on the root report a handle drag.
+- [ ] **Step 2:** Answer in Task 2.7 at the latest: does the reader keep its place when its frame's height changes?
+- [ ] **Step 3:** The arm sizes the panel by height itself, keeps vaul's close drag at the rest stop only, and reads the
+  tap through the handle's click and drags through the root's callbacks. It never passes `onPointerDown` or
+  `onPointerMove` to the handle, which would replace vaul's. If Step 1 contradicts any of this, mail the coordinator
+  before Task 2.4.
+
+### Task 2.1: The drawer's addresses (L1)
+
+**Files:**
+- Create: `pwa/src/docs/docsDrawerHistory.ts`, `pwa/test/docs-drawer-history.test.ts`
+
+**Interfaces:** Produces:
+
+```ts
+export interface DrawerEntry { readonly address: string; readonly fragment: string | null;
+  readonly state: Readonly<Record<string, unknown>> }
+export interface DrawerHistory { readonly entries: readonly DrawerEntry[]; readonly index: number }
+export const DRAWER_ENTRIES_MAX = 50;
+export function drawerOpen(address: string, fragment: string | null): DrawerHistory;
+export function drawerFollow(h: DrawerHistory, address: string, fragment: string | null,
+  o?: { readonly replace?: boolean; readonly from?: string }): DrawerHistory;   // `from` mismatch: unchanged
+export function drawerBack(h: DrawerHistory): DrawerHistory | null;               // null: nothing to go back to
+export function drawerSetFragment(h: DrawerHistory, fragment: string | null): DrawerHistory;
+export function drawerSetState(h: DrawerHistory, patch: Readonly<Record<string, unknown>>): DrawerHistory;
+export const drawerHere: (h: DrawerHistory) => DrawerEntry;
+```
+
+- [ ] **Step 1: Write the tests.** Cover:
+  - open;
+  - follow pushes and drops the entries after the index;
+  - replace rewrites the current entry;
+  - the `from` guard;
+  - back to the first entry, then `null`;
+  - the 51st entry drops the oldest;
+  - the fragment and state writes touch the current entry only;
+  - inputs are never mutated.
+
+  Run. Expected: FAIL, module not found.
+- [ ] **Step 2: Implement.** Run. Expected: PASS.
+- [ ] **Step 3: Commit.**
+
+### Task 2.2: The drawer adapter
+
+**Files:**
+- Create: `pwa/src/docs/drawerDocsHost.ts`, `pwa/test/drawer-docs-host.test.ts`
+
+**Interfaces:** Produces:
+
+```ts
+useDrawerDocsHost(o: {
+  open: { address: string; fragment: string | null };
+  onLeave(href: string): void;
+}): {
+  host: DocsHost;
+  address: { path: string; search: string };
+  canGoBack: boolean;
+  goBack(): void;
+  figureOpen(): boolean;
+  closeFigure(): void;
+}
+```
+
+Its `openVisit` follows spec §4.4, including the figure flag cleared at `host(null)`, `end()` and every new mount. A
+`follow` to an address that is not a Docs page calls `onLeave` and changes nothing else.
+
+- [ ] **Step 1: Write the tests**, with spies on every `history` method, `navigate`, `setPlaceHost`, `setReaderPlaceHost`
+  and `onPop`. Assert that none is called by any member, in any case:
+  - follow, and replace with `from`;
+  - back;
+  - fragment and state writes;
+  - `onMove` notifications;
+  - a visit's overlay, pushed jump, unpushed hash, host and end;
+  - the figure flag cleared at a close and at a new mount;
+  - a non-Docs follow (`onLeave`).
+
+  Run. Expected: FAIL.
+- [ ] **Step 2: Implement** on `docsDrawerHistory.ts`. Run. Expected: PASS.
+- [ ] **Step 3: Commit.**
+
+### Task 2.3: The drawer entry: the decider and the push
+
+**Files:**
+- Create: `pwa/src/session/drawerEntry.ts`, `pwa/test/drawer-entry.test.ts`, `pwa/test/router-push-here.test.ts`
+- Modify: `pwa/src/lib/router.ts`
+
+**Interfaces:** In `drawerEntry.ts` (L1) it produces:
+- `DRAWER_ENTRY_KEY = 'docsDrawer'`;
+- `drawerTokenOf(state: unknown): string | null`;
+- `drawerEntryOnPop(o: { shown: string | null; open: string | null }): 'stay' | 'close' | 'step-off' | 'nothing'`, the
+  table in spec §6.4.
+
+In `router.ts` it produces `pushHereWith(key: string, value: string): void`. That is one `history.pushState` at the
+current address, whose state is the current state less `docsIdx` and `docsPlace`, plus `key: value`, followed by the
+same `flushSync` synthetic `popstate` `navigate` dispatches. It runs no view transition and no `reloadOnMove`, because
+the address does not change.
+
+- [ ] **Step 1: Write the tests.**
+  - The decider: all four rows of the table; a token read from a state that is not an object; the address is never an
+    input.
+  - The push: one entry forward; the address unchanged; the state carries the key, keeps other keys, has no `docsIdx`
+    or `docsPlace` from the session's entry, and is numbered by the synthetic pop; router subscribers run once.
+
+  Run. Expected: FAIL.
+- [ ] **Step 2: Implement.** Run. Expected: PASS. Then run `router-location` and `reader-places` unchanged.
+- [ ] **Step 3: Commit.**
+
+### Task 2.4: The Sheet's `stops` arm
+
+**Files:**
+- Modify: `ui/src/primitives/sheet.tsx`
+- Create: `pwa/test/sheet-stops.test.tsx`
+
+**Interfaces:** Produces a third arm of `SheetProps`:
+
+```ts
+stops: {
+  readonly stop: 'rest' | 'expanded';
+  readonly onStop: (stop: 'rest' | 'expanded') => void;
+  readonly restAllowed: boolean;                  // false: open expanded, no Collapse (rest under 320 px)
+  readonly labels: { readonly expand: string; readonly collapse: string; readonly close: string };
+  readonly returnFocus: () => HTMLElement | 'nothing' | null;   // null: the Sheet's default; 'nothing': give none back
+};
+// with `full`, `footer` and `size` typed `never` in this arm
+```
+
+- [ ] **Step 1: Write the tests.** With `stops`:
+  - a bottom panel at 390 and 1280 px (no centred desk arm);
+  - the panel and the scrim on `z-sheet`, never `z-drawer`;
+  - the scrim at its opacity at both stops;
+  - exactly one drag target, the `Drawer.Handle`, `aria-hidden` and not in the tab order;
+  - a tap on the handle calls `onStop` with the other stop and never `onClose`;
+  - the title, then Expand at rest or Collapse expanded, then Close, in that focus order, each calling `onStop` or
+    `onClose`;
+  - with `restAllowed: false`, no Collapse, a handle tap does nothing and a drag only closes;
+  - the panel's height style for each stop, no transform used for sizing; no `onPointerDown` or `onPointerMove` passed
+    to the handle;
+  - `repositionInputs` off;
+  - at close, focus to `returnFocus()` when it is connected, the Sheet's default on `null`, none on `'nothing'`.
+
+  Run. Expected: FAIL.
+- [ ] **Step 2: Implement**, per Task 2.0's answers. Run. Expected: PASS.
+- [ ] **Step 3: Run every existing Sheet file unchanged.** Expected: PASS. The files: `sheet-focus`, `sheet-footer`,
+  `sheet-full-chrome`, `sheet-handle-only`, `sheet-keyboard-once`, `sheet-motion`, `sheet-ring-room`,
+  `sheet-trap-hide`, `sheet-desktop-arm`, `sheet.test-d.tsx` (the typecheck), and `ui`'s own `npm test`
+  (`tsc --noEmit`).
+- [ ] **Step 4: Commit.**
+
+### Task 2.5: The drawer
+
+**Files:**
+- Create: `pwa/src/docs/DocsDrawer.tsx`, `pwa/src/docs/docsDrawerWords.ts`, `pwa/src/docs/docsDrawer.css`,
+  `pwa/test/docs-drawer.test.tsx`
+- Modify: `pwa/src/screens/DocsScreen.tsx` (the `surface` prop), `pwa/src/docs/DocsReading.tsx` (provides its portal only
+  when told to), `pwa/src/docs/DocLink.tsx` (the fragment arm's `href`; `isPlainClick` moved to `pwa/src/lib/plainClick.ts`),
+  `pwa/test/docs-links.test.tsx` (the fragment `href` it pins)
+
+**Interfaces:** Produces:
+
+```ts
+DocsDrawer(p: {
+  open: { href: string; opener: HTMLElement | null } | null;
+  suspended: boolean;                             // sign-in lost: the Sheet closes, the state stays
+  onClose(): void;
+  onLeave(href: string): void;
+  fallbackFocus: () => HTMLElement | null;
+})
+```
+
+It renders the `stops` Sheet, marked `data-docs-drawer`, with the page's name as its title (`docsDrawerWords.ts`'s
+`drawerTitle(address)`, over `parseDocsPage`). Inside, it holds one `DocsScreen` with `surface="drawer"`, under
+`DocsHostContext` with the drawer adapter. It starts at `rest`, or `expanded` when rest would be under 320 px. Escape
+(`onEscapeKeyDown`) closes an open figure first (spec §6.1). At close it discards the Docs screen and the host.
+
+`DocsScreen`'s `surface: 'page' | 'drawer'` (default `'page'`): on `'drawer'` it sets no `setReaderModeHandle`, hands
+`useReaderMode` `NO_READER_PLACES`, provides no `ReaderModeContext`, and tells `DocsReading` to provide no portal.
+
+`pwa/src/lib/plainClick.ts` exports `isPlainClick`, moved from `DocLink.tsx`, which imports it back.
+
+- [ ] **Step 1: Write the tests.** Cover:
+  - it opens at the given address and fragment, named by the page's name;
+  - a `DocLink` inside it follows in the drawer, and the session's `location` is unchanged;
+  - the title follows the address;
+  - the fragment arm's `href` is the drawer's address plus the fragment;
+  - Open in browser's address is the drawer's document, query and explicit place;
+  - no reader-mode action in its head, and `readerModeHandle()` stays `null`;
+  - the external-link sheet (`ReaderSheets.tsx`), opened from a link to another site in its document, portals to the
+    body, not inside the drawer;
+  - Escape with a figure reported open closes the figure, and the next Escape closes the drawer;
+  - close calls `onClose` and focus goes to the opener, or to `fallbackFocus()` when the opener is gone;
+  - a failure page and its Retry;
+  - `suspended` closes the Sheet giving focus back to nothing (a focused field outside keeps it), and keeps the address;
+    clearing it reopens at the same address and stop;
+  - no Layout row in its head (the stored layout still applies);
+  - a non-Docs follow calls `onLeave`.
+
+  In `docs-links.test.tsx`, the fragment `href` it pins becomes the page's address plus the fragment; on the page that
+  resolves to the same absolute address. Run. Expected: FAIL on the new cases.
+- [ ] **Step 2: Implement.** `docsDrawer.css` sizes the reader under `.docs-drawer` (spec §5.3) and is imported by
+  `DocsDrawer.tsx`. Run. Expected: PASS. Then run `docs-screen`, `docs-own-tab`, `reader-mode`, `reader-frame` and
+  wave 1's characterization file unchanged.
+- [ ] **Step 3: Commit.**
+
+### Task 2.6: The opener, the session screen and the link seam
+
+**Files:**
+- Create: `pwa/src/session/docsDrawerOpener.ts`, `pwa/test/docs-drawer-seam.test.tsx`
+- Modify: `pwa/src/lib/useTabLink.ts`, `pwa/src/screens/SessionScreen.tsx`, `pwa/src/command/useShortcuts.ts` (both held
+  at the snapshot: ask first)
+
+**Interfaces:** Produces
+`DocsDrawerOpenerContext: React.Context<((href: string, opener: HTMLElement | null) => void) | null>`.
+
+`useTabLink`'s click:
+1. Under a `DocsHostContext`: `host.follow`, behind `isPlainClick` (a modified, middle or other-button click is the
+   browser's).
+2. Else, under an opener with `isDocsHref(href)`: a plain click opens the drawer with `e.currentTarget`.
+3. Else: `inAppClick`, as today.
+
+`SessionScreen` (spec §6.4):
+- holds the drawer's state (address, opener, stop, suspended) and the opening's token in a ref, written before
+  `pushHereWith(DRAWER_ENTRY_KEY, token)`; its `onPop` subscriber reads the ref, never state, and acts on
+  `drawerEntryOnPop`; a suspended drawer keeps the token;
+- has one close, latched: the first call clears the ref; the control, Escape, a drag and the scrim step back once;
+  a pop, `onLeave` (`navigate(href, { replace: true })`), a suspension and an unmount never do;
+- steps off a dead drawer entry on mount, latched by a ref so a development double mount steps back once;
+- provides the opener around everything it renders, `SessionFlows` included, and mounts `DocsDrawer` beside
+  `TerminalDrawer`;
+- follows `useAuthLost()` into `suspended`, with `returnFocus` answering `'nothing'`;
+- passes `active: !drawerOpen` to `useKeyboardInsets` and reads its inset as 0 while open;
+- makes its `.chat` root focusable (`tabIndex={-1}`, `role="region"`, named by the session's display name) as the
+  fallback focus.
+
+`useShortcuts` does nothing on Ctrl or Cmd+K while an open `[data-docs-drawer]` dialog stands (the default of Waiting
+on you item 3; if the operator chose the palette, this edit is dropped).
+
+- [ ] **Step 1: Write the tests.** Cover:
+  - in a session screen, a document reference, its user-message form and a written root-relative link each open the
+    drawer on a plain click and on Enter;
+  - a Ctrl, Cmd, Shift, Alt and middle click each do nothing of ours and are not prevented;
+  - a link to a run page moves the tab as today;
+  - outside a session (a fleet screen, the Docs page) the same link moves the tab as today;
+  - a `useTabLink` test anchor rendered under a `DocsHostContext`, with an opener above too, follows through the host on
+    a plain click and is the browser's on a modified click;
+  - a Docs link inside another open session sheet opens the drawer above it, and Escape closes the drawer first;
+  - opening pushes one entry, and after awaiting the push's own pop the drawer is still open;
+  - Back closes the drawer with no history call; Close, Escape, a drag and the scrim each step back once; two closes
+    in one tick step back once;
+  - Ctrl+K with the drawer open opens no palette, and with it closed opens the palette;
+  - Escape with the drawer open never interrupts the session's turn;
+  - the keyboard inset reads 0 while the drawer is open;
+  - sign-in lost suspends the drawer and the sign-in field keeps focus; Back while suspended closes it; regained
+    reopens it.
+
+  Run. Expected: FAIL on every new case.
+- [ ] **Step 2: Implement.** Run. Expected: PASS. Then the mutant: put the opener before the host in `useTabLink`;
+  expected FAIL on the test anchor's case; restore.
+- [ ] **Step 3: Run unchanged:** `chat-links`, `session-flows`, `session-actions-sheet`, `docs-tab-links`,
+  `docs-own-tab`, `command-layer`, `ask-shortcuts`, `fleet-characterization`, `instrument-shell`, and the typecheck.
+  Expected: PASS.
+- [ ] **Step 4: Commit.**
+
+### Task 2.7: The browser proof
+
+**Files:**
+- Create: `pwa/browser/docs-drawer.browser.test.ts`
+- Modify: `pwa/browser/chat-links.browser.test.ts`
+
+- [ ] **Step 1: Write the cases**, at 390 and 1280 px, both skins, on a quiet session (no turn streaming):
+  - **Opening.** A document reference opens the drawer at the session's branch and the link's fragment; a written
+    root-relative link at its explicit ref and fragment.
+  - **The session behind.** Before opening and after closing, these are equal: `location.href`, the `chat-scroller`'s
+    `scrollTop`, `window.scrollY`, the composer's text and the session screen's node.
+  - **No other entries.** While open, `history.length` is one more than before. Mounting, a jump, a figure opened and
+    closed, and a link followed inside the drawer add nothing, and move neither scroll.
+  - **Back and the closes.** After each, the session's entry index (`docsIdx`) and address equal their values before the
+    open and the session is still mounted; the forward entry still carries the dead token, and Forward from there is
+    stepped off. The cases: open then Back; open, Close, then Back (Back then leaves the session as without a drawer);
+    open, follow inside, then Back; the scrim, Escape and a drag each; a double close in one tick (the case that settles
+    what reading could not); Back while suspended; a reload with the drawer entry on top.
+  - **Stops.** The panel's height at rest is 66 % of the viewport (±2 px), and expanded reaches `--safe-top` plus
+    `--sp-6`. The document scrolls to its end at rest. At a 390 × 400 window it opens expanded with no Collapse. The
+    session is dimmed at both stops.
+  - **Controls and the handle.** Expand, Collapse and Close by keyboard; Tab never lands on the handle. A mouse drag on
+    the handle moves between stops; a drag on the bar or head does not; a tap on the handle moves between stops and
+    never closes. A touch drag (`touchscreen`) on the handle.
+  - **The document.** A text selection leaves the stop unchanged. A synthesized touch scroll over the frame scrolls it
+    and leaves the stop and the session unchanged. In the plain view (the head's action), a fragment link moves neither
+    the window nor the transcript.
+  - **Escape and focus.** Escape's order: the external-link sheet first, then the drawer. Focus returns to the link.
+  - **Open in browser.** It opens one page whose first address is the drawer's document and place.
+  - **The external-link sheet** is laid out over the viewport, not inside the drawer.
+  - **Sign-in.** Lost while open, the cover can be used and its field has focus; regained, the drawer is back.
+  - **The browser's own clicks.** A Ctrl click and a middle click on the reference are still the browser's.
+
+  In `chat-links.browser.test.ts`, the case that pinned "the same tab, the document at the session's branch" now pins
+  the drawer and an unmoved address.
+- [ ] **Step 2: Run it.** Expected: PASS. Mutate: make the drawer adapter's `follow` call `navigate`; expected FAIL on
+  the no-other-entries assertions; restore. Mutate: make the pop decider read the address instead of the token, with a
+  duplicate entry below; expected FAIL on the Back case; restore.
+- [ ] **Step 3: Commit.**
+
+### Task 2.8: Whole suites and the hand-off
+
+- [ ] **Step 1:** The pwa jsdom suite, `ui`'s `npm test`, then the whole browser suite in shards. Expected: PASS.
+- [ ] **Step 2:** The task note. It records:
+  - Task 2.0's answers;
+  - every red and every mutant;
+  - the suite runs;
+  - the device items for the coordinator to raise;
+  - the follow-ups: `inAppClick` onto `plainClick.ts`, and every modal sheet versus the sign-in cover.
+
+  Commit, push once, open the PR as a draft, wait for its fast run, send wave-done.
+
+---
+
+## Build wave 3: the remaining ways in
+
+**Files to claim:** `pwa/src/lib/sameOriginDocs.ts` (new), `pwa/test/same-origin-docs.test.ts` (new),
+`pwa/src/lib/markdown.tsx`, `pwa/src/session/MessageBubble.tsx`, `pwa/src/lib/useTabLink.ts`,
+`pwa/src/docs/DocsDrawer.tsx`, `pwa/src/docs/docsDrawerWords.ts`, `pwa/test/chat-links.test.tsx`,
+`pwa/test/session-flows.test.tsx`, `pwa/test/docs-drawer.test.tsx`, `pwa/test/docs-drawer-seam.test.tsx`,
+`pwa/browser/docs-drawer.browser.test.ts`, and the task note `x6-n2-entries.md` (new).
+
+**Browser files:** changes `pwa/browser/docs-drawer.browser.test.ts` (wave 2's). Runs `chat-links.browser.test.ts`
+unchanged.
+
+### Task 3.1: Absolute links to this origin's Docs (L4)
+
+**Files:**
+- Create: `pwa/src/lib/sameOriginDocs.ts`, `pwa/test/same-origin-docs.test.ts`
+- Modify: `pwa/src/lib/markdown.tsx` (`CHAT_COMPONENTS`'s `a` arm), `pwa/src/session/MessageBubble.tsx` (`linkify`),
+  `pwa/test/chat-links.test.tsx`
+
+**Interfaces:** Produces `sameOriginDocsHref(text: string, origin: string): string | null`. It answers the root-relative
+address (path, query, fragment) when `text` parses as an absolute `http:` or `https:` URL whose origin equals `origin`
+and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no other port, no other scheme.
+
+- [ ] **Step 1: Write the tests.** For the function:
+  - this origin's Docs page with a query and a fragment answers its root-relative form;
+  - `null` for this origin's non-Docs page, another origin's Docs-shaped path, a different port, scheme or user info,
+    and a protocol-relative form.
+
+  In `chat-links.test.tsx`:
+  - such a link, written as Markdown and bare, moves the tab in-app (no opener above it there);
+  - a modified click on it is the browser's;
+  - another origin's link still opens through `openExternal`.
+
+  In `docs-drawer-seam.test.tsx`: the same link opens the drawer in a session. Run. Expected: FAIL.
+- [ ] **Step 2: Implement.** Call `sameOriginDocsHref(href, location.origin)` before `routedHref`'s external fallback,
+  in both places. Run. Expected: PASS.
+- [ ] **Step 3: Commit.**
+
+### Task 3.2: The session menu's item and the session-docs command (L5, L6, L6b)
+
+**Files:**
+- Modify: `pwa/src/lib/useTabLink.ts` (`useFollowLink` consults the opener after the host),
+  `pwa/test/session-flows.test.tsx`, `pwa/test/docs-drawer-seam.test.tsx`
+
+- [ ] **Step 1: Write the tests.** Cover:
+  - in a session, these open the drawer at `sessionDocsHref`'s address and leave the tab:
+    - the menu's Docs item (a plain click);
+    - the palette's "Open this session's docs";
+    - the session-docs command run as a door (`commandDoor('session-docs')`, the overview card's path);
+  - a modified click on the menu item is the browser's;
+  - the fleet's action sheet's Docs row still moves the tab;
+  - under the session's opener (a spy), the head's Up action inside an open drawer: the spy is not called, the entry
+    index is unchanged and the drawer's address moved;
+  - focus at close goes to the element focused at open (the menu's button), as spec §6.3 says for a command.
+
+  Run. Expected: FAIL.
+- [ ] **Step 2: Implement.** Run. Expected: PASS. Then the mutant: put the opener before the host in `useFollowLink`;
+  expected FAIL on the Up action case; restore. Run `command-layer` and `session-actions-sheet` unchanged.
+- [ ] **Step 3: Commit.**
+
+### Task 3.3: Previous (only if the operator kept the default)
+
+**Files:**
+- Modify: `pwa/src/docs/DocsDrawer.tsx`, `pwa/src/docs/docsDrawerWords.ts`, `pwa/test/docs-drawer.test.tsx`
+
+- [ ] **Step 1: Write the tests**: no Previous on open; after a link followed inside the drawer, Previous returns to the
+  first document and its place, and disappears; it never changes `history.length`. Run. Expected: FAIL.
+- [ ] **Step 2: Implement** with the adapter's `canGoBack` and `goBack`. Run. Expected: PASS. Commit.
+
+### Task 3.4: The browser proof and the hand-off
+
+- [ ] **Step 1:** Add to `docs-drawer.browser.test.ts`:
+  - a pasted absolute link and a root-relative one, each plain and Ctrl-clicked;
+  - another origin's link opens one new page;
+  - the menu item and the palette command;
+  - the Up action staying in the drawer;
+  - Previous (if built).
+
+  Run. Expected: PASS.
+- [ ] **Step 2:** The pwa jsdom suite, then the whole browser suite in shards. Expected: PASS.
+- [ ] **Step 3:** The task note. Commit, push once, open the PR as a draft, wait for its fast run, send wave-done.
+
+## Deviations found
+
+None. No number was issued for this plan, and none is used.

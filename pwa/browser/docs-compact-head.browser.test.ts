@@ -1415,7 +1415,7 @@ describe('the desk head (desk-nav Part B)', () => {
       });
       console.log(`PHH-FIGURE ${skin} coarse 920 open-moved ${JSON.stringify(moved)}`);
       expect(moved.focused, 'the focus moved with it').toBe(true);
-      expect(moved).toMatchObject({ last: true, text: 'Open in browser ↗', target: '_blank', rel: 'noopener noreferrer', name: OPEN_NAME });
+      expect(moved).toMatchObject({ last: true, text: DOCS_HEAD_TEXT.openInBrowser + ' ↗', target: '_blank', rel: 'noopener noreferrer', name: OPEN_NAME });
       // The keyboard's order, by real Tabs from the row's last action: what follows is the truth line, and Open in browser comes.
       await app.page.locator('.docs-full > .docs-head-bar .docs-actions > :is(a, button)').last().focus();
       const passed: string[] = [];
@@ -1433,10 +1433,54 @@ describe('the desk head (desk-nav Part B)', () => {
       console.log(`PHH-FIGURE ${skin} coarse 920 tab-order ${JSON.stringify(passed)}`);
       expect(passed.at(-1), 'Tab reaches it').toBe('open');
       expect(passed.filter((p) => p !== 'truth' && p !== 'open'), 'after the row, through the truth line').toEqual([]);
+      // Reached by the keyboard, the anchor shows a focus ring (wave 75, review 4432 A5; the crumbs' ring is the precedent).
+      const ring = (): Promise<{ readonly open: boolean; readonly visible: boolean; readonly style: string; readonly width: number; readonly color: string }> =>
+        app.page.evaluate(() => {
+          const a = document.activeElement as HTMLElement;
+          const cs = getComputedStyle(a);
+          return {
+            open: a.classList.contains('docs-open-in-browser'), visible: a.matches(':focus-visible'), style: cs.outlineStyle,
+            width: Number.parseFloat(cs.outlineWidth), color: cs.outlineColor,
+          };
+        });
+      const onLine = await ring();
       // Wide again: back in the row, the focus with it.
       await app.page.setViewportSize({ width: 1480, height: 800 });
       expect((await rowState(app.page)).open, 'wide again: in the row').toEqual({ n: 1, at: 'row' });
       expect(await app.page.evaluate(() => document.activeElement?.classList.contains('docs-open-in-browser') === true), 'the focus came back with it').toBe(true);
+      // The row's glyph, reached by one Tab from the row's action before it, shows a focus ring too.
+      await app.page.locator('.docs-full > .docs-head-bar .docs-actions > :is(a, button):not(.docs-open-in-browser)').last().focus();
+      await app.page.keyboard.press('Tab');
+      const inRow = await ring();
+      console.log(`PHH-FIGURE ${skin} coarse open-focus-ring ${JSON.stringify({ onLine, inRow })}`);
+      for (const [where, r] of [['on the truth line', onLine], ['in the row', inRow]] as const) {
+        expect(r.open, `${where}: the keyboard is on Open in browser`).toBe(true);
+        expect(r.visible, `${where}: it matches :focus-visible`).toBe(true);
+        expect(r.style, `${where}: a ring is drawn`).not.toBe('none');
+        expect(r.width, `${where}: the ring has a width`).toBeGreaterThan(0);
+        expect(r.color, `${where}: the ring has a colour`).not.toBe('rgba(0, 0, 0, 0)');
+      }
+      expect(app.errors, 'no page error').toEqual([]);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 120_000);
+
+  // Native Docs reader wave 75 (review 4432 F2): the focus goes with Open in browser only when the anchor held it. Focus the
+  // user put on another control stays there when the stage moves the anchor to the truth line and back.
+  it.each([INSTRUMENT, REFINED])('the modified draft, %s, under a coarse pointer: with Share holding the focus, Open in browser moves to the truth line and back and the focus stays on Share', async (skin) => {
+    const app = await openRow({ width: 1480, height: 800, skin, touch: true }, DRAFT_DEEP, 'main');
+    try {
+      const onShare = (): Promise<boolean> => app.page.evaluate(() => document.activeElement?.classList.contains('docs-share') === true);
+      expect((await rowState(app.page)).open, 'wide: in the row').toEqual({ n: 1, at: 'row' });
+      await app.page.locator('.docs-full > .docs-head-bar .docs-share').focus();
+      expect(await onShare(), 'wide: Share holds the focus').toBe(true);
+      await app.page.setViewportSize({ width: 920, height: 800 });
+      expect((await rowState(app.page)).open, 'short: on the truth line').toEqual({ n: 1, at: 'truth' });
+      expect(await onShare(), 'short: the focus stayed on Share').toBe(true);
+      await app.page.setViewportSize({ width: 1480, height: 800 });
+      expect((await rowState(app.page)).open, 'wide again: in the row').toEqual({ n: 1, at: 'row' });
+      expect(await onShare(), 'wide again: the focus stayed on Share').toBe(true);
       expect(app.errors, 'no page error').toEqual([]);
     } finally {
       await app.ctx.close();
