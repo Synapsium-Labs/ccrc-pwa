@@ -28,6 +28,7 @@ import {
 import { doorMark } from '../command/door';
 import { formatAge } from '../fleet/formatReset';
 import { NO_SUBSCRIPTION, openExternal } from '../lib/markdown';
+import { NEW_TAB_WORDS } from '../lib/docTab';
 import { FLEET_PATH } from '../lib/routes';
 import { useFollowLink } from '../lib/useTabLink';
 import { DESK_QUERY, useMediaQuery } from '../lib/useMediaQuery';
@@ -657,7 +658,7 @@ function RowFace(p: { readonly icon: IconName; readonly words: string; readonly 
 
 /** Reader mode's glyph on the desk row, the one bar and the compact row (X6 XR1.5): an open book, vendored in `@ccrc/ui`. No
  *  other action of the row wears it (GitHub's is `folder-code`, Share's `share`, Export's `download`, Open committed's
- *  `file-text`). */
+ *  `file-text`, Open in browser's `external-link`). */
 const READER_MODE_ICON: IconName = 'book-open';
 
 /** Reader mode on the desk head (X6 XR1.5, spec 2026-11-20 3.1): the row's first action, the word beside the icon. Its word is
@@ -718,6 +719,29 @@ function GithubAction(p: {
         )
         : <span id={row ? noteId : undefined} className="docs-action-note">{DOCS_HEAD_TEXT.githubMayDiffer}</span>)}
     </>
+  );
+}
+
+/** Open in browser: the console's one explicit way to a browser tab of its own, for the document and the place the reader is on.
+ *  Exactly one real anchor, and nothing imperative: the browser opens it (a plain click, a middle click, a copied link and the
+ *  context menu all read the same `href`, which the caller worked out at this render, `DocsScreen`'s `openInBrowserHref`). Its
+ *  name is its visible words and `NEW_TAB_WORDS`, spelled whole so the name starts with what is drawn; the arrow is decoration.
+ *  The stacked head and the compact panels draw it in words (`ActionsRow`, `CompactPanelTail`); the desk row (`row`) draws the row's
+ *  own face (`RowFace`), its glyph `external-link` and its words, which give way to the glyph at the row's narrow stages as its
+ *  neighbours' do, with its name as its tooltip. */
+const OPEN_IN_BROWSER_ICON: IconName = 'external-link';
+
+function OpenInBrowserAction(p: { readonly href: string; readonly row?: boolean }): ReactNode {
+  const name = DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS;
+  return (
+    <a
+      className="docs-action docs-open-in-browser" href={p.href} target="_blank" rel="noopener noreferrer"
+      aria-label={name} title={p.row === true ? name : undefined}
+    >
+      {p.row === true
+        ? <RowFace icon={OPEN_IN_BROWSER_ICON} words={DOCS_HEAD_TEXT.openInBrowser} />
+        : <>{DOCS_HEAD_TEXT.openInBrowser}<span aria-hidden="true"> ↗</span></>}
+    </a>
   );
 }
 
@@ -920,7 +944,9 @@ function ShareAction(p: {
  *  version, offered iff `entryView(...).offersCommitted` on a leaf not already at `view=committed`. Open committed
  *  version navigates with a history entry (URL state, so Back returns to the draft); the commit never enters the URL,
  *  it is resolved from this visit's tree. Export (spec 4.17) follows Share on a leaf. The full head draws them in its
- *  row (desk-nav Part B, D-8101): GitHub, Share, Export and Open committed version each an icon beside its words. */
+ *  row (desk-nav Part B, D-8101): GitHub, Share, Export and Open committed version each an icon beside its words. Open in
+ *  browser (a console tab's document only; `openInBrowserHref` is null elsewhere) is one anchor drawn last, so the order above
+ *  is kept, in every form that draws a document's actions; in the row it too is an icon beside its words. */
 function Actions(p: (ActionInputs & { readonly form: FullHeadForm }) | {
   /** An outside folder's page (X2 P2.4): every action is off, each with its reason (`folderActions()`'s table). */
   readonly off: readonly FolderOffAction[];
@@ -967,7 +993,8 @@ function ActionsRow(p: ActionInputs & { readonly form: FullHeadForm; readonly he
   // (D-9180: it is crowded at its widths); the layout is chosen from the command palette there, and `DeskLayoutNote` says why reader mode
   // is not offered.
   const layoutRow = !row && page.kind === 'path' && readerMode !== null && readerMode.layoutRowDrawn;
-  if (target === null && committedHref === null && reader === null && !layoutRow) return null;
+  const { openInBrowserHref } = p;
+  if (target === null && committedHref === null && reader === null && !layoutRow && openInBrowserHref === null) return null;
   return (
     <div className="docs-actions">
       {reader !== null && <ReaderModeAction ctx={reader} />}
@@ -990,6 +1017,7 @@ function ActionsRow(p: ActionInputs & { readonly form: FullHeadForm; readonly he
           </DocsPageLink>
         )
         : <DocsPageLink className="docs-action" href={committedHref}>{DOCS_HEAD_TEXT.openCommitted}</DocsPageLink>)}
+      {openInBrowserHref !== null && <OpenInBrowserAction href={openInBrowserHref} row={row} />}
     </div>
   );
 }
@@ -1001,6 +1029,8 @@ interface ActionInputs {
   readonly onPlainView: (() => void) | null;
   /** The visit's range read of this page (`DocsVisit.rangeOpened`): what Export of a document read by range exports from. */
   readonly rangeOpened: RangeOpened | null;
+  /** Open in browser's address (`DocsScreen`'s, worked out at its render); `null`: the page offers none (a listing, a Docs tab). */
+  readonly openInBrowserHref: string | null;
 }
 
 /** The actions on a page, worked out once for either header (phone-header refinement (e)): View on GitHub's target (`null`: none),
@@ -1103,6 +1133,10 @@ function ProjectHead(p: {
   readonly onPlainView?: (() => void) | null;
   /** A ready frame on ccrc's bar (`docs/readerBar.ts`); absent or `null`: no frame on this page takes commands. */
   readonly readerBar?: ReaderBar | null;
+  /** Open in browser's address: this document at the place the reader is on, for a new browser tab (`DocsScreen` works it out and
+   *  reads the place during its render). Absent or `null`: the page offers no such action (a listing, a Docs tab, a page not
+   *  yet known to be a document). */
+  readonly openInBrowserHref?: string | null;
 }): ReactNode {
   const { page, visit, tree } = p;
   const slow = useNow(30_000, tree !== null);
@@ -1160,6 +1194,7 @@ function ProjectHead(p: {
         key={pageHeadKey(page)} page={page} visit={visit} tree={tree} bar={oneBarUp ? bar : null} receivedAt={receivedAt} now={now}
         crumbs={crumbs} leafImage={p.leafImage ?? null} exportBody={p.exportBody ?? null} pageStore={p.pageStore ?? null}
         exportAssets={p.exportAssets ?? null} plainView={p.plainView === true} onPlainView={onPlainView}
+        openInBrowserHref={p.openInBrowserHref ?? null}
       />
     );
   }
@@ -1173,7 +1208,7 @@ function ProjectHead(p: {
   const listed = tree !== null && page.kind !== 'index' ? { tree, page } : null;
   const actionInputs = {
     file: visit.file, leafImage: p.leafImage ?? null, exportBody: p.exportBody ?? null, pageStore: p.pageStore ?? null,
-    exportAssets: p.exportAssets ?? null, onPlainView, rangeOpened: visit.rangeOpened,
+    exportAssets: p.exportAssets ?? null, onPlainView, rangeOpened: visit.rangeOpened, openInBrowserHref: p.openInBrowserHref ?? null,
   };
   if (fullHeadFormFor(compactWidth) === 'stacked') {
     return (
@@ -1410,6 +1445,8 @@ interface CompactProps {
   readonly crumbs: readonly DocsCrumb[]; readonly leafImage: DocPin | null; readonly exportBody: ExportBody | null;
   readonly pageStore: HighlightStore | null; readonly exportAssets: ExportAssets | null; readonly plainView: boolean;
   readonly onPlainView: (() => void) | null;
+  /** Open in browser's address, drawn in the panel only (`CompactPanelTail`, or the one bar's stacked `ActionsRow`); `null`: none. */
+  readonly openInBrowserHref: string | null;
 }
 
 /** The compact head while the tree slot is not `ok` (loading, or failed): back and the crumbs, as the full header's is (spec
@@ -1471,7 +1508,7 @@ function PhoneHead(p: CompactProps & { readonly tree: DocsTreeOk; readonly bar: 
   const panelId = useId();
   const head = useHeadActions({
     page, tree, file, leafImage: p.leafImage, exportBody: p.exportBody, pageStore: p.pageStore,
-    exportAssets: p.exportAssets, onPlainView: p.onPlainView, rangeOpened: visit.rangeOpened,
+    exportAssets: p.exportAssets, onPlainView: p.onPlainView, rangeOpened: visit.rangeOpened, openInBrowserHref: p.openInBrowserHref,
   });
   const dot = freshDot(freshnessChip(tree, p.receivedAt, visit.freshness, p.now).state);
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -1499,11 +1536,12 @@ function PhoneHead(p: CompactProps & { readonly tree: DocsTreeOk; readonly bar: 
         <Crumbs key={`${bar === null ? 'row' : 'bar'}:${p.crumbs.at(-1)?.href ?? ''}`} crumbs={p.crumbs} unfold />
         <TruthLine key={bar === null ? 'row' : 'bar'} page={page} visit={visit} tree={tree} receivedAt={p.receivedAt} now={p.now} />
         {bar === null
-          ? <CompactPanelTail tree={tree} head={head} />
+          ? <CompactPanelTail tree={tree} head={head} openInBrowserHref={p.openInBrowserHref} />
           : (
             <ActionsRow
               page={page} tree={tree} file={file} leafImage={p.leafImage} exportBody={p.exportBody} pageStore={p.pageStore}
               exportAssets={p.exportAssets} onPlainView={p.onPlainView} rangeOpened={visit.rangeOpened} form="stacked" head={head}
+              openInBrowserHref={p.openInBrowserHref}
             />
           )}
         <ArtifactList scope={{ project: page.project, section: page.section, path: page.path }} />
@@ -1556,10 +1594,10 @@ function CompactControls(p: CompactProps & {
   );
 }
 
-/** The compact panel's tail, after the crumbs and the truth line: the two links, and the notes that say why Share or Export
- *  waits (the row's icons say nothing). */
-function CompactPanelTail(p: { readonly tree: DocsTreeOk; readonly head: HeadActions }): ReactNode {
-  const { tree } = p;
+/** The compact panel's tail, after the crumbs and the truth line: the links (GitHub, Open in browser, Open committed version),
+ *  and the notes that say why Share or Export waits (the row's icons say nothing). */
+function CompactPanelTail(p: { readonly tree: DocsTreeOk; readonly head: HeadActions; readonly openInBrowserHref: string | null }): ReactNode {
+  const { tree, openInBrowserHref } = p;
   const { target, showsDraft, onVersion, share, exported, committedHref } = p.head;
   const printed = useContext(PrintControlContext) !== null;
   const framed = useContext(ReaderModeContext)?.layoutRowDrawn === true;
@@ -1568,10 +1606,11 @@ function CompactPanelTail(p: { readonly tree: DocsTreeOk; readonly head: HeadAct
       : null;
   return (
     <>
-      {(target !== null || committedHref !== null || printed || framed) && (
+      {(target !== null || committedHref !== null || printed || framed || openInBrowserHref !== null) && (
         <div className="docs-actions">
           {target !== null && <GithubAction tree={tree} target={target} showsDraft={showsDraft} onVersion={onVersion} />}
           {committedHref !== null && <DocsPageLink className="docs-action" href={committedHref}>{DOCS_HEAD_TEXT.openCommitted}</DocsPageLink>}
+          {openInBrowserHref !== null && <OpenInBrowserAction href={openInBrowserHref} />}
           <PrintAction />
           <LayoutRow />
         </div>

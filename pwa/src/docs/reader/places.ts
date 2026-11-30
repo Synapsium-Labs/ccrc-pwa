@@ -15,6 +15,9 @@
 // port's alone and never reaches the state. When the body ends, the visit ends only if the page has moved to another
 // doc or to a screen that is not a doc.
 //
+// The visit also tells its body which places the reader CHOSE (`onExplicit`, for Open in browser, `docs/explicitPlace.ts`): a pushed
+// jump, and the Back or Forward that returns to one. The scroll report is not one, and neither is a figure's overlay.
+//
 // Reader mode's place (X6 XR1.3) is one more place of the visit, made by the console and not by the frame: the module
 // functions below push it (`pushReaderPlace`, through the same push the frame's places use), step back over it when an exit
 // was not a pop (`stepBelowReaderPlace`: one `history.go(-n)`; the caller marks the landing expected first, `markReaderExitPending`), and read the record for the hook
@@ -132,7 +135,13 @@ export function standingOnDeadReaderEntry(readerOn: boolean): boolean {
 /** Starts one body's visit. Reads the tab's record, begins or continues the visit for the body (`o.doc` under `o.scope`:
  *  a doc shown in parts has one scope per part, so each part is a visit of its own), drops an ended visit's place from the
  *  base entry it stands on (a new visit only), numbers that entry when it has no number, and keeps the record. */
-export function startPlaces(o: { doc: string; scope?: string; newVisitId?: () => string }): Places {
+export function startPlaces(o: {
+  doc: string; scope?: string; newVisitId?: () => string;
+  /** Hears each EXPLICIT place the reader was taken to (Open in browser, `explicitPlace.ts`): `fragment` as it would follow a `#`,
+   *  `null` for the top of the document or a place no link can name. Ordinary scrolling (an `onHash` that is not pushed) and a
+   *  figure's overlay are no explicit place, so neither reports. */
+  onExplicit?: (fragment: string | null) => void;
+}): Places {
   const entry = readEntry(history.state);
   const begun = beginVisit(
     readPlaces(), visitKey(o.doc, o.scope ?? ''), (o.newVisitId ?? randomVisitId)(), { idx: entry.idx, place: entry.place },
@@ -163,10 +172,13 @@ export function startPlaces(o: { doc: string; scope?: string; newVisitId?: () =>
     unregister?.();
     unregister = null;
     if (mount === null) return;
+    // A pop that takes the frame to a place of the visit is an explicit place too: Back to where a jump was made from (`from`),
+    // or to the top (`gotoTop`, the jump was made from the very top), and Forward to the jump itself (`id`, no `from`). A figure's
+    // close (`closeOverlay`) is not a place of the document.
     unregister = setPlaceHost({
       closeOverlay: () => mount.closeOverlay?.(),
-      goto: (id, from) => mount.goto?.(id, from),
-      gotoTop: (id) => mount.gotoTop?.(id),
+      goto: (id, from) => { o.onExplicit?.(from ?? id); mount.goto?.(id, from); },
+      gotoTop: (id) => { o.onExplicit?.(null); mount.gotoTop?.(id); },
     });
   };
 
@@ -183,6 +195,9 @@ export function startPlaces(o: { doc: string; scope?: string; newVisitId?: () =>
     },
     onHash(id, hashEntry) {
       if (hashEntry?.push === true) {
+        // A pushed move is one the reader chose. An id outside the fragment grammar cannot be written as a link's fragment, so
+        // it is no place a deep link can name: it reports the top rather than a fragment made up for it.
+        o.onExplicit?.(hashEntry.inGrammar ? id : null);
         const place = { kind: 'jump' as const, id, ...(hashEntry.from === null ? {} : { from: hashEntry.from }) };
         // The entry's address is `jumpEntryUrl`'s (D-9117). An id outside the fragment grammar never reaches the address,
         // not even through the fragment replace below, and the frame's report is not swallowed.

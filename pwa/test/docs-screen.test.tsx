@@ -22,6 +22,7 @@ import type { ReaderDeps } from '../src/docs/ReaderFrame';
 import { pinFor, type DocsVisit, type FileSlot } from '../src/docs/useDocsVisit';
 import { exportStateFor } from '../src/docs/DocsHead';
 import { DOCS_FAILURE_SENTENCE, DOCS_HEAD_TEXT, DOCS_PAGE_INVALID_SENTENCE, EXPORT_WAIT_TEXT, MOCKUP_TEXT, SHARE_EXPORT_CLAUSE, fillSentence, shortCommit } from '../src/docs/docsText';
+import { NEW_TAB_WORDS } from '../src/lib/docTab';
 import { clearAuthLost, raiseAuthLost } from '../src/lib/auth';
 import { DOCS_RENDER_GATE_BYTES, HIGHLIGHT_PAGE_WORKER_MS } from '../src/lib/markdownLimits';
 import type { DocsAnswer, DocsFileAnswer, DocsLoaders, DocsRasterAnswer } from '../src/docs/failures';
@@ -1578,13 +1579,14 @@ describe('W5 Share on the Docs screen (spec 4.5, 4.16; M4.SH8 Share half, M4.EX1
     expect(document.querySelector('.docs-share')).toBeNull();
   });
 
-  it("a leaf's actions read View on GitHub, Share, Open committed version, in that order (M4.SH8)", async () => {
+  it("a leaf's actions read View on GitHub, Share, Open committed version, Open in browser, in that order (M4.SH8)", async () => {
     const tree = treeOk({ entries: [entry('specs', 'a.md', { draft: draftOf('modified') })], drafts: holder() });
     open('/docs/demo/specs/a.md?ref=main', fakeLoaders({ tree: okTree(tree) }));
     expect(await screen.findByRole('button', { name: DOCS_HEAD_TEXT.share })).toBeEnabled();
-    // Each action's NAME (desk-nav Part B: the row shows "GitHub" and names the link View on GitHub).
+    // Each action's NAME (desk-nav Part B: the row shows "GitHub" and names the link View on GitHub). Open in browser, the console's
+    // one explicit way to a browser tab (native Docs reader wave 73), is drawn last, so the order before it is kept.
     const actions = [...document.querySelectorAll('.docs-actions .docs-action:not(.docs-export)')].map((e) => e.getAttribute('aria-label') ?? e.textContent);
-    expect(actions).toEqual([DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.openCommitted]);
+    expect(actions).toEqual([DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.openCommitted, DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS]);
   });
 
   it('the project page carries View on GitHub and Share, through root (M4.SH8)', async () => {
@@ -1818,13 +1820,16 @@ describe('W5 Export on the Docs screen (spec 4.5, 4.17; M4.SH3, M4.SH8 Export ha
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it("a leaf's actions read View on GitHub, Share, Export, Open committed version, in that order (M4.SH8)", async () => {
+  it("a leaf's actions read View on GitHub, Share, Export, Open committed version, Open in browser, in that order (M4.SH8)", async () => {
     const tree = treeOk({ entries: [entry('specs', 'a.md', { draft: draftOf('modified') })], drafts: holder() });
     open('/docs/demo/specs/a.md?ref=main', fakeLoaders({ tree: okTree(tree) }));
     await waitFor(() => expect(exportButton()).toBeEnabled());
-    // Each action's NAME (desk-nav Part B: the row shows "GitHub" and names the link View on GitHub).
+    // Each action's NAME (desk-nav Part B: the row shows "GitHub" and names the link View on GitHub). Open in browser (native Docs
+    // reader wave 73) is last.
     const actions = [...document.querySelectorAll('.docs-actions .docs-action')].map((e) => e.getAttribute('aria-label') ?? e.textContent);
-    expect(actions).toEqual([DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.export, DOCS_HEAD_TEXT.openCommitted]);
+    expect(actions).toEqual([
+      DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.export, DOCS_HEAD_TEXT.openCommitted, DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS,
+    ]);
   });
 
   it('no Export on the index, a project, section or directory page, in frame=full, or while the tree slot loads (M4.SH8)', async () => {

@@ -11,6 +11,7 @@ import { DocsScreen } from '../src/screens/DocsScreen';
 import { DocsHead } from '../src/docs/DocsHead';
 import { fullHeadFormFor, headLayoutFor } from '../src/docs/docsHeadWords';
 import { DOCS_HEAD_TEXT, fillSentence, shortCommit } from '../src/docs/docsText';
+import { NEW_TAB_WORDS } from '../src/lib/docTab';
 import type { DocsLoaders } from '../src/docs/failures';
 import { parseMarkdown } from '../src/lib/markdownParse';
 import type { MarkdownParser } from '../src/lib/markdownRunner';
@@ -625,13 +626,16 @@ describe('the desk head draws Reader mode (X6 XR1.5)', () => {
 
   it('desk head: every action shown as an icon keeps its name and its tooltip', async () => {
     atWidth(1280);
-    // The row's actions on a draft leaf: GitHub, Share, Export and Open committed version. Each is named, and its name is also
-    // its tooltip, so the icon that is left once the words give way still says what it is on hover.
+    // The row's actions on a draft leaf: GitHub, Share, Export, Open committed version and Open in browser (native Docs reader wave
+    // 73, last). Each is named, and its name is also its tooltip, so the icon that is left once the words give way still says what it
+    // is on hover.
     open('/docs/demo/specs/a.md?ref=main', fakeLoaders({ tree: okTree(DRAFT_TREE) }));
     await waitFor(() => expect(screen.getByRole('button', { name: DOCS_HEAD_TEXT.export })).toBeEnabled());
     const names = (): string[] => [...row().querySelectorAll<HTMLElement>(':scope > .docs-actions > a, :scope > .docs-actions > button')]
       .map((c) => c.getAttribute('aria-label') ?? '');
-    expect(names()).toEqual([DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.export, DOCS_HEAD_TEXT.openCommitted]);
+    expect(names()).toEqual([
+      DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.export, DOCS_HEAD_TEXT.openCommitted, DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS,
+    ]);
     for (const c of row().querySelectorAll<HTMLElement>(':scope > .docs-actions > a, :scope > .docs-actions > button')) {
       const name = c.getAttribute('aria-label') ?? '';
       expect(c.querySelector('svg[aria-hidden="true"]'), `${name}: an icon`).not.toBeNull();
@@ -652,12 +656,34 @@ describe('the desk head draws Reader mode (X6 XR1.5)', () => {
     const glyphs = (): string[] => [...row().querySelectorAll<HTMLElement>(':scope > .docs-actions > a, :scope > .docs-actions > button')]
       .map((c) => c.querySelector('svg')?.innerHTML ?? '');
     const drawn = glyphs();
-    expect(drawn).toHaveLength(4);
+    // GitHub, Share, Export, Open committed version and Open in browser: five glyphs, each drawn (an empty one would pass the
+    // no-twice check below by being alone).
+    expect(drawn).toHaveLength(5);
+    expect(drawn.filter((g) => g === ''), 'every action draws a glyph').toEqual([]);
     cleanup();
     drawHead(readerCtx({ offered: true }));
     const reader = actions().firstElementChild!.querySelector('svg')!.innerHTML;
     expect(reader, 'Reader mode draws a glyph').not.toBe('');
     expect([...drawn, reader].filter((g, i, all) => all.indexOf(g) !== i), 'no glyph twice').toEqual([]);
+  });
+
+  it('desk head: Open in browser wears the row face, its own glyph and its name as its tooltip', async () => {
+    atWidth(1280);
+    open('/docs/demo/specs/a.md?ref=main', fakeLoaders({ tree: okTree(DRAFT_TREE) }));
+    await waitFor(() => expect(screen.getByRole('button', { name: DOCS_HEAD_TEXT.export })).toBeEnabled());
+    const name = DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS;
+    const link = within(row()).getByRole('link', { name });
+    expect(link.parentElement, 'one of the row actions').toBe(row().querySelector(':scope > .docs-actions'));
+    expect(link.getAttribute('title'), 'its tooltip is its name').toBe(name);
+    expect(link.querySelector('svg[aria-hidden="true"]'), 'an icon').not.toBeNull();
+    // Its words are the row's own words span, so the row's narrow stages hide them and keep the glyph, as its neighbours'.
+    expect(link.querySelector('.docs-action-words')?.textContent).toBe(DOCS_HEAD_TEXT.openInBrowser);
+    // Its glyph is its own: no other action of the row draws it.
+    const glyph = link.querySelector('svg')!.innerHTML;
+    const others = [...row().querySelectorAll<HTMLElement>(':scope > .docs-actions > a, :scope > .docs-actions > button')]
+      .filter((c) => c !== link).map((c) => c.querySelector('svg')?.innerHTML ?? '');
+    expect(others).toHaveLength(4);
+    expect(others).not.toContain(glyph);
   });
 
   it('desk head: no Reader mode on the plain view or before ready', async () => {

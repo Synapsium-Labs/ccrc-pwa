@@ -11,15 +11,17 @@
 // way back there is the reader's Back, which at the index moves the tab to the console in place. A phone that moves to Docs
 // inside the console keeps the console's Docs screen, as before: no tab bar, no link back. No Docs link or command opens a
 // new browser tab: from the console, the bar's Docs place and the palette's "Go to Docs" move the same page, and from a Docs
-// tab the Console link does, after which Browser Back stays inside the console. Every case prints its figures on a
-// `DOT-FIGURE` line.
+// tab the Console link does, after which Browser Back stays inside the console. The one way to a browser tab is the explicit
+// "Open in browser" action in a console document's header (at a desk, and in Page details on a phone): one real anchor that opens
+// ONE new tab on this document at the place the reader is on (query and fragment carried, `opener` cut), which draws the quiet
+// Docs tab, and leaves the page it was pressed on where it was. Every case prints its figures on a `DOT-FIGURE` line.
 //
 // No server, no ccd: `/api/docs` answers one leaf from fixtures, as docs-compact-head.browser.test.ts's sessions do.
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config
 // vitest.browser.config.ts browser/docs-own-tab.browser.test.ts )`, through `ccrc test`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chromium, type Browser } from 'playwright-core';
+import { chromium, type Browser, type Page } from 'playwright-core';
 import { INSTRUMENT, REFINED } from '@ccrc/ui';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS } from '../../shared/docs';
 import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
@@ -30,8 +32,11 @@ const PROJECT = 'demo';
 const SECTION = DOC_SECTION_SLUGS[0]!;
 const NAME = '2026-11-24-docs-own-tab-design.md';
 const BLOB = 'e'.repeat(40);
+const paragraph = (i: number): string => `Paragraph ${i + 1}: a document opened beside the session it came from.`;
 const DOC = '# Docs in their own tab\n\n'
-  + Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1}: a document opened beside the session it came from.`).join('\n\n')
+  + Array.from({ length: 20 }, (_, i) => paragraph(i)).join('\n\n')
+  + '\n\n## A later section\n\n'
+  + Array.from({ length: 10 }, (_, i) => paragraph(i + 20)).join('\n\n')
   + '\n';
 const SIZE = Buffer.byteLength(DOC, 'utf8');
 const TREE = treeOk({ entries: [entry(SECTION, NAME, { committed: { kind: 'file', blob: BLOB, size: SIZE } })] });
@@ -78,7 +83,7 @@ async function answerDocs(app: OpenedApp): Promise<void> {
 const LEAF = `/docs/${PROJECT}/${SECTION}/${NAME}`;
 
 /** Wait for the Docs screen to draw its leaf (the reader up, or its plain fallback). */
-async function leafDrawn(app: OpenedApp): Promise<void> {
+async function leafDrawn(app: { readonly page: Page }): Promise<void> {
   await app.page.waitForFunction(() => document.querySelector('.docs-reader iframe, .doc-plain') !== null, null,
     { timeout: 90_000, polling: 100 });
 }
@@ -386,6 +391,101 @@ describe('Docs links keep to one tab, in a real Chrome', () => {
       expect(back.path).toBe(LEAF);
       expect(back.docsTab, 'Browser Back never brings the quiet shell back: the console hosts the document').toBeNull();
       expect(back.nav, 'the console’s own nav is drawn').toBeGreaterThan(0);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 180_000);
+});
+
+// OPEN IN BROWSER, FROM A CONSOLE TAB. The console moves in place to the leaf with a fragment (the in-app move the cases above
+// make), the header's action is pressed (on a phone, Page details is opened first), and exactly one new page opens: on the same
+// document, query and fragment carried, with no `opener`, drawn as the quiet Docs tab; the page it was pressed on keeps its address
+// and its scroll. A plain Docs link of the console opens no page at all.
+describe('Open in browser, from a console tab, in a real Chrome', () => {
+  const HASH = '#a-later-section';
+  for (const [label, view] of [['1280', DESK], ['390', PHONE]] as const) {
+    it(`${label}: the action opens this document at its fragment in one new quiet tab, and this page stays where it was`, async () => {
+      const app = await openAt(view, REFINED, '/fleet');
+      try {
+        await app.page.waitForFunction(() => document.querySelector('.app-shell') !== null, null, { timeout: 90_000, polling: 100 });
+        // The in-app move, as `navigate` makes one: a push, then the router's own notice.
+        await app.page.evaluate((to) => { history.pushState(null, '', to); dispatchEvent(new PopStateEvent('popstate')); }, LEAF + HASH);
+        await leafDrawn(app);
+        if (view === PHONE) {
+          // The reader's frame takes ccrc's bar once ready; its title opens Page details, where the action is.
+          await app.page.waitForSelector('.docs-head.docs-one-bar', { timeout: 90_000 });
+          await app.page.locator('.docs-head .docs-title').click();
+        }
+        const link = app.page.getByRole('link', { name: /^Open in browser/ });
+        await link.waitFor({ state: 'visible', timeout: 30_000 });
+        expect(await link.count(), 'exactly one action').toBe(1);
+        const anchor = await link.evaluate((a) => ({
+          href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel'), text: a.textContent,
+          inPanel: a.closest('.docs-more-panel') !== null, glyph: a.querySelector('svg[aria-hidden="true"]') !== null,
+        }));
+        await app.page.waitForTimeout(500);
+        const before = await app.page.evaluate(() => ({ href: location.href, scrollY: window.scrollY }));
+        const opened: Page[] = [];
+        app.ctx.on('page', (p) => { opened.push(p); });
+        const popupAsked = app.ctx.waitForEvent('page');
+        await link.click();
+        const popup = await popupAsked;
+        await popup.waitForLoadState('domcontentloaded');
+        const firstUrl = new URL(popup.url());
+        await leafDrawn({ page: popup });
+        const tab = await popup.evaluate(() => ({
+          opener: window.opener === null,
+          at: location.pathname + location.search,
+          docsTab: document.querySelector('.app-shell')?.getAttribute('data-tab') ?? null,
+          nav: document.querySelectorAll('.shell-nav').length,
+          sockets: (window as unknown as { __sockets: number }).__sockets,
+          actions: [...document.querySelectorAll('a')].filter((a) => (a.textContent ?? '').startsWith('Open in browser')).length,
+        }));
+        await app.page.waitForTimeout(300);
+        const after = await app.page.evaluate(() => ({ href: location.href, scrollY: window.scrollY }));
+        console.log(`DOT-FIGURE open-in-browser ${label} ${JSON.stringify({ anchor, firstUrl: firstUrl.pathname + firstUrl.search + firstUrl.hash, tab, before, after, newPages: opened.length, pages: app.ctx.pages().length })}`);
+        expect(anchor.target).toBe('_blank');
+        expect(anchor.rel).toBe('noopener noreferrer');
+        // The desk row's face is its glyph and its words; the panel's is its words and a decorative arrow.
+        if (view === PHONE) expect(anchor.text).toBe('Open in browser ↗');
+        else expect({ text: anchor.text, glyph: anchor.glyph }).toEqual({ text: 'Open in browser', glyph: true });
+        expect(anchor.href, 'the document and the incoming fragment').toBe(LEAF + HASH);
+        if (view === PHONE) expect(anchor.inPanel, 'in Page details').toBe(true);
+        expect(opened, 'exactly one new page').toHaveLength(1);
+        expect(app.ctx.pages()).toHaveLength(2);
+        expect(tab.opener, 'noopener: the new tab has no opener').toBe(true);
+        expect(firstUrl.pathname + firstUrl.search + firstUrl.hash, 'the address the action named, query and fragment carried').toBe(anchor.href);
+        expect(tab.at).toBe(LEAF);
+        expect(tab.docsTab, 'a fresh tab whose first page is a Docs address is the quiet Docs tab').toBe('docs');
+        expect(tab.nav).toBe(0);
+        expect(tab.sockets, 'no fleet stream in the new tab').toBe(0);
+        expect(tab.actions, 'the Docs tab offers no Open in browser').toBe(0);
+        expect(after.href, 'the page it was pressed on keeps its address').toBe(before.href);
+        expect(after.scrollY, 'and its scroll').toBe(before.scrollY);
+        expect(app.errors).toEqual([]);
+      } finally {
+        await app.ctx.close();
+      }
+    }, 180_000);
+  }
+
+  it('1280: a plain Docs link of the console opens no page: the head’s crumb moves this tab', async () => {
+    const app = await openAt(DESK, REFINED, '/fleet');
+    try {
+      await app.page.waitForFunction(() => document.querySelector('.app-shell') !== null, null, { timeout: 90_000, polling: 100 });
+      await app.page.evaluate((to) => { history.pushState(null, '', to); dispatchEvent(new PopStateEvent('popstate')); }, LEAF);
+      await leafDrawn(app);
+      // The project crumb of the head: an ordinary in-app Docs anchor.
+      const crumb = app.page.locator(`.docs-head a.docs-crumb[href="/docs/${PROJECT}"]`);
+      await crumb.waitFor({ state: 'visible', timeout: 30_000 });
+      const opened: Page[] = [];
+      app.ctx.on('page', (p) => { opened.push(p); });
+      await crumb.click();
+      await app.page.waitForFunction((p) => location.pathname === p, `/docs/${PROJECT}`, { timeout: 20_000 });
+      await app.page.waitForTimeout(500);
+      console.log(`DOT-FIGURE plain-docs-link ${JSON.stringify({ newPages: opened.length, pages: app.ctx.pages().length })}`);
+      expect(opened, 'no browser tab opened').toHaveLength(0);
+      expect(app.ctx.pages()).toHaveLength(1);
     } finally {
       await app.ctx.close();
     }
