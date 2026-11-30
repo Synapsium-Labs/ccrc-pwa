@@ -19,7 +19,7 @@ server reader.
 
 | Design rule | Where it lives now |
 |---|---|
-| The default character is the Dark Lord; a stored choice is never overwritten (2.3) | `shared/face.ts#DEFAULT_CHARACTER`; the server's one reader, `CoordStore.faceSettings` in `server/src/coord/store.ts`, reads the seeded row nobody chose (`updatedAt` 0) as the default |
+| The default character is the Dark Lord; a stored choice is never overwritten (2.3) | `shared/face.ts#DEFAULT_CHARACTER`; the server's one reader, `CoordStore.faceSettings` in `server/src/coord/store.ts`, reads the seeded row nobody chose (`updatedAt` 0) as the default; the console's device copy (`pwa/src/lib/character.ts`) holds a real choice only, under a versioned key (`device-copy-real-choice-only`) |
 | One wordmark arm, `> Overlord_` (2.1) | `ui/src/primitives/wordmark.tsx`: the `ccrc` and lower-case arms and the `mark` prop are gone; `typed` is the only switch |
 | Typing 1.2 s in eight steps once, a 1 s hard-cut blink after it, still under reduced motion (2.1) | `ui/src/primitives/wordmark.css`, unchanged in its timings |
 | Typing and blink only on the sign-in and splash screens (2.1) | `pwa/src/components/LoginScreen.tsx` and `pwa/src/face/SplashScreen.tsx` pass `typed`; no bar does |
@@ -27,7 +27,10 @@ server reader.
 | In the bars the lockup's character is the `FaceMark` already there (2.2) | Refined's `AppBar` and `PhoneHeader` and the shared `FleetHead` draw `<Lockup face={<FaceMark />} />`; Instrument's `TopBar` puts the face just before its nav (below) |
 | The app's name, short name, description and title (4.1) | `pwa/vite.config.ts` (manifest: "Overlord", "Overlord", "The ultimate tool for an agentic solo developer."), `pwa/index.html` (`<title>`, the description meta and the home-screen title on iOS), and the two titles the console sets itself (Settings and a Docs tab end "· Overlord"); `start_url`, `scope` and the icons unchanged |
 | "The Overlord" wherever the session is named; "the Throne Room" wherever a screen says the place (3) | The console's words modules and three `shared` word lists the console shows (the Shadow lanes card, the readiness pushes and items, the chat's server lines); the place's title is "Throne Room" (its route title, so its doors, its page heading and "Go to Throne Room"); Settings' section is "The Overlord" |
-| Pins and censuses that read the old names move in the same change (8) | Every one moved; none deleted (the list is in the pull request) |
+| Pins and censuses that read the old names move in the same change (8) | Every one moved; none deleted (the list is in the pull request's body) |
+| Every bar is still (2.1) | Pinned in `refined-shell` (the app bar at 1280, the phone header at 390) and `instrument-shell` (the top bar at 1280, the list head at 899): no wordmark in the shell carries the typing or the cursor |
+| The installed app stays the same app (2.4) | `pwa/test/pwa-manifest.test.ts` pins the manifest's name, short name, `start_url`, `scope`, its four icons (and that each file ships), and that it has no `id` |
+| The character's centre on the whole pixel nearest the capitals' midline, at every size (2.2) | `lockup.css` lifts the splash's character 1 px at 80 px (`splash-lift-at-80`); the Bar, Title and Hero stories' play tests measure 20, 40 and 80 px in a real browser |
 
 ## Departures, each by slug
 
@@ -61,6 +64,17 @@ server reader.
   centred on its row it fell on one where the row wraps (27.5 px at 390). It now stands at the row's top, set down by half
   of what a 44 px door is taller than the 32 px character, so it is centred on the doors and on whole pixels at every width.
   Its word no longer shares a baseline with the count line across the head; the character on whole pixels is the design's.
+- **`device-copy-real-choice-only`** (fix round 1, review 4400 F1): the console keeps a copy of the choice in the browser for
+  the first paint and offline, and the build before the rebrand wrote every server answer into it, the Orb for someone who
+  never chose. That copy cannot tell such a person from one who chose the Orb, and the sign-in screen of an armed box cannot
+  read the choice (the face read is session-gated), so a device that ran the older build would have drawn the Orb there and
+  offline. Now an answer whose `updatedAt` is 0 removes the copy instead of writing it, a choice made on the device or an
+  answer with a real time writes it, and the key is versioned (`ccrc-character-v2`); boot removes the older key unread.
+  The cost, accepted by the coordinator: a person who chose the Orb may see the Dark Lord once on the sign-in screen of a
+  device that ran the older build, until the server's stored choice is read after sign-in.
+- **`splash-lift-at-80`** (fix round 1, review 4400 F5): at 80 px the character's centre sat 0.75 px below the capitals'
+  midline in Chromium, nearer the pixel above than its own. `lockup.css` lifts the splash's character 1 px at that size
+  only; 20 and 40 px are 0.19 and 0.38 px off, already on their nearest whole pixel, and stay as they were.
 - **`instrument-phone-head-fits-wider`**: `> Overlord_` is 60 px wider than `❯ ccrc`, so the Instrument phone head's right
   group now fits beside the lockup from 500 px (measured), not 438; the browser case moved to 500 and 438 became a wrapped
   case.
@@ -74,7 +88,9 @@ server reader.
 - Vocabulary descriptions in `shared/` that nothing renders, and text only a model or a session reads.
 - The server's own sentences that name the session (a log line and two refusal details the resume sheet shows), the
   service worker's notification title "ccrc", the passkey's relying-party name "ccrc", and the console's sentences that name
-  the product as an actor ("ccrc closes them"): outside phase 1's rows. They are candidates for phase 2.
+  the product ("ccrc closes them", "ccrc could not draw this screen"): outside phase 1's rows. By the coordinator's ruling
+  on review 4400 F2, the console's sentences that name the product belong to phase 2 (prose) and those that name a command
+  (`ccrc doctor`, `ccrc update`) to phase 3 (commands); the coordinator writes that into the design.
 
 ## Section 7, measured in the built page
 
@@ -103,13 +119,28 @@ positive when the character sits lower; the midline from the rendered baseline a
 |---|---|---|---|---|
 | Every bar (28 shots), and the sign-in and splash screens at 320 | 20 px | 32 px | yes, all | 0.19 px |
 | Sign-in at 390 to 1280, splash at 390 | 40 px | 64 px | yes, all | 0.38 px |
-| Splash at 768 and 1280 | 80 px | 128 px | yes, all | 0.75 px |
+| Splash at 768 and 1280 | 80 px | 128 px | yes, all | 0.75 px before fix round 1; −0.25 px after it |
 
-The character is 1.6 times the type size in every row. Snapped to a whole pixel, every centre is on the midline at 20 and
-40 px. The lockup centres the word in the character's box: Geist Mono at line height 1 has its capitals' midline at the
-box's middle by its metrics (ascent 1005, descent 295, cap height 710 per 1000), so no offset is typed. The rendered cap
-height of `H` is 719, and Chrome snaps the text baseline to a whole pixel, which is the sub-pixel remainder above; it grows
-with the type, to 0.75 px at 80 px.
+The character is 1.6 times the type size in every row. The lockup centres the word in the character's box: Geist Mono at
+line height 1 has its capitals' midline at the box's middle by its metrics (ascent 1005, descent 295, cap height 710 per
+1000), so no offset is typed. The rendered cap height of `H` is 719, and Chrome snaps the text baseline to a whole pixel,
+which is the sub-pixel remainder above; it grows with the type, to 0.75 px at 80 px, which is nearer the pixel above. Fix
+round 1 lifts the splash's character 1 px at 80 px (`splash-lift-at-80`), so at every size the centre is on the whole pixel
+nearest the midline: 0.19, 0.38 and −0.25 px.
+
+**How the midline is measured** (fix round 1, review 4400 F5). In the built page, Chromium at device pixel ratio 1: the
+baseline is the top of a zero-size inline-block probe placed at the end of the word; the cap height is the canvas's
+`actualBoundingBoxAscent` of `H` (a flat capital; `O` overshoots) in the word's own weight and family, measured at 1000 px
+and scaled to the word's size, because a canvas answers glyph bounds in whole pixels at small sizes; the midline is the
+baseline less half the cap height; the character's centre is its bounding box's top plus half its height. The re-measure
+after the lift (48 shots, an Orb copy seeded as below) read 0.19 px at 20 px in 24 places, 0.38 px at 40 px in 16, and
+−0.25 px at 80 px in 8. The stories' play tests use the same probe, and read 0.188, 0.375 and −0.25 px; without the lift
+Hero's reads 0.75 px and its play test fails ("expected 0.75 to be less than or equal to 0.5").
+
+**Fresh shots after fix round 1** (a separate clips directory, named in the wave-done): sign-in, splash and the app bar at
+320, 390, 768 and 1280 px, both skins, light and dark, on a device seeded as the review describes: the older build's copy
+under the old key says the Orb, the server's row is the never-chosen one, and on the sign-in screen the face read is refused
+401. Every sign-in, splash and bar shot draws the Dark Lord; no page scrolls sideways and no wordmark wraps.
 
 **The light theme's eye** (design, Waiting on you): the Dark Lord's eyes are the crown's amber in both themes, not the ink, so
 the inversion found on the Orb does not reach it. The proposed white eye was shot by a runtime style in the capture only (no
@@ -131,6 +162,15 @@ Each guard was measured red with its change reverted, then green again.
 | The "Go to" search word removed | `command-registry`: "overlord" still finds the place first |
 | The sign-in lockup not typed | `auth-login`: the screen's lockup, typed |
 | The home door named `ccrc, Home` | `instrument-shell`: the door's name, and label in name |
+| Fix round 1: the device copy's key unversioned and no key retired (the older build's behaviour) | `auth-login`: the sign-in screen draws the Orb ("The Orb in its neutral state…" against `/^The Dark Lord/`); `character-choice`: the older build's copy is drawn |
+| Fix round 1: the copy written for a never-chosen answer | `character-choice`: an `updatedAt` 0 answer leaves a copy |
+| Fix round 1: the copy never written for a real choice | `character-choice`: five cases, among them the real choice painted from the copy offline |
+| Fix round 1: `typed` on Refined's app bar lockup | `refined-shell`: every bar is still, at 1280 |
+| Fix round 1: `typed` on Refined's phone header lockup | `refined-shell`: every bar is still, at 390 |
+| Fix round 1: `typed` on Instrument's top bar wordmark | `instrument-shell`: every bar is still, at 1280 |
+| Fix round 1: `typed` on the fleet head's lockup | `instrument-shell`: every bar is still, at 899 |
+| Fix round 1: the manifest's `start_url` changed | `pwa-manifest`: the app starts at the root |
+| Fix round 1: no lift at 80 px | `lockup`: the lift is in the 80 px step; the Hero story's play test, run in Chromium against the built Storybook ("expected 0.75 to be less than or equal to 0.5") |
 
 Each was put back and the same files ran green.
 
@@ -146,9 +186,13 @@ Each was put back and the same files ran green.
 - The browser files changed or that read the wordmark, alone, through the fleet test wrapper: `refined-phone`,
   `instrument-bar`, `instrument-desk`, `phone-bar`, `home-root`, `docs-own-tab`, `docs-review`, `label-cards`,
   `overlord-chat`.
+- Fix round 1, each alone through the fleet test wrapper: every changed test file (`character-choice`, `w7-storage-keys`,
+  `auth-login`, `refined-shell`, `instrument-shell`, `lockup`, `pwa-manifest`), and `character`, `face-splash`, `face-route`,
+  the literal census and the single-definition guards; the nine browser files above; the `pwa` and `ui` type checks. The
+  lockup stories' play tests ran in Chromium against a Storybook built from the tree (the story runner's own browser build is
+  not installed on the box, so each story was opened in the browser leg's Chromium and Storybook's play outcome read).
 
 ## Left for later
 
-- The phase 2 candidates in "Kept as they are" above.
-- If the operator wants the 80 px splash's capitals exactly on the character's centre in Chrome, a 1 px lift of the
-  character at that size does it; it is not built, because the remainder depends on the browser's baseline rounding.
+- The phase 2 and phase 3 candidates in "Kept as they are" above.
+- The lift at 80 px is measured in Chromium; another browser's baseline rounding may leave a different remainder.

@@ -1074,6 +1074,18 @@ describe('the desk (T2e): no second head in the list column, no empty fourth col
     expect(declsOf('.ins-frame', '(min-width: 1600px)')).not.toMatch(/\b320px/);
   });
 
+  // The rebrand to Overlord, design §2.1 (review 4400 F3): the word types in on the sign-in screen and the splash only;
+  // every bar's mark is still, the top bar's at the desk and the list head's below 900 alike.
+  it('every bar is still: no wordmark in the shell types or blinks, at 1280 or at 899', () => {
+    for (const width of [1280, 899]) {
+      stubAt(width);
+      mount('/fleet');
+      expect(document.querySelectorAll('[data-wordmark]').length, `${width}px: a mark is drawn`).toBeGreaterThan(0);
+      expect(document.querySelectorAll('.wordmark-type, .wordmark-cursor'), `${width}px`).toHaveLength(0);
+      cleanup();
+    }
+  });
+
   it('at 900, 1280 and 1920 the frame holds one wordmark, and one each of the Docs, Accounts, Settings, Inbox and Bell doors', () => {
     for (const width of [900, 1280, 1920]) {
       stubAt(width);

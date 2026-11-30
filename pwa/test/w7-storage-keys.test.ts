@@ -114,10 +114,10 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
   it('lib/skin.ts', async () => {
     expect(await keysTouched(() => { rememberSkin('auto'); storedSkin(); })).toEqual(['ccrc-skin']);
   });
-  it('lib/character.ts', async () => {
+  it('lib/character.ts (its retired key, the older builds\' copy, is removed at boot)', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
-    expect(await keysTouched(() => { setCharacter('orb'); initCharacter(); })).toEqual([CHARACTER_STORAGE_KEY]);
-    expect(CHARACTER_STORAGE_KEY).toBe('ccrc-character');
+    expect(await keysTouched(() => { setCharacter('orb'); initCharacter(); })).toEqual(['ccrc-character', CHARACTER_STORAGE_KEY]);
+    expect(CHARACTER_STORAGE_KEY).toBe('ccrc-character-v2');
   });
   it('lib/theme.ts', async () => {
     expect(await keysTouched(() => { rememberTheme('system'); storedTheme(); })).toEqual(['ccrc-theme']);
@@ -151,7 +151,7 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
 describe('every key, across the owners above, as one sorted list', () => {
   it('the literal list (the union of the rows above)', () => {
     expect([...ALL].sort()).toEqual([
-      'ccrc-accounts-strip', 'ccrc-character', 'ccrc-fleet-group', 'ccrc-inspector', 'ccrc-reader-turn', 'ccrc-release-dismissed',
+      'ccrc-accounts-strip', 'ccrc-character', 'ccrc-character-v2', 'ccrc-fleet-group', 'ccrc-inspector', 'ccrc-reader-turn', 'ccrc-release-dismissed',
       'ccrc-skin', 'ccrc-theme',
       'ccrc.drawer-view.v1', 'ccrc.fleet-folded.v1', 'ccrc.fleet-rollup.v1', 'ccrc.fleet-snapshot.v1',
       'ccrc.waiting-snapshot.v1', 'ccrc:chat-row-samples', 'ccrc:chat-row-samples-v2', 'ccrc:notify:v1', 'ccrc:seen:v1',

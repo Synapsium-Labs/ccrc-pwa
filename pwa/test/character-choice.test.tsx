@@ -102,6 +102,53 @@ describe('the character store', () => {
   });
 });
 
+// The rebrand to Overlord (review 4400 F1): the device copy holds a real choice only, under a versioned key, so the
+// copy an older build wrote for someone who never chose (the Orb) is never drawn again.
+describe('the device copy holds a real choice only', () => {
+  const never = (character: CharacterName): Reply => ({ status: 200, body: { character, updatedAt: 0 } });
+
+  it('an answer for someone who never chose (updatedAt 0) writes no copy, and removes one that stood', async () => {
+    localStorage.setItem(CHARACTER_STORAGE_KEY, 'orb');
+    stubFetch(() => never('dark-lord'));
+    const { result } = renderHook(() => useCharacter());
+    act(() => { initCharacter(); });
+    await waitFor(() => expect(result.current).toBe('dark-lord'));
+    expect(localStorage.getItem(CHARACTER_STORAGE_KEY)).toBeNull();
+  });
+
+  it('a real choice is kept, and paints from the copy on a later boot that cannot reach the server', async () => {
+    stubFetch(() => ({ status: 200, body: { character: 'orb', updatedAt: 5 } }));
+    const first = renderHook(() => useCharacter());
+    act(() => { initCharacter(); });
+    await waitFor(() => expect(localStorage.getItem(CHARACTER_STORAGE_KEY)).toBe('orb'));
+    first.unmount();
+    vi.unstubAllGlobals();
+    resetCharacterForTests();
+    stubFetch(() => ({ status: 503, body: { ok: false } })); // offline, or a server that cannot answer
+    const { result } = renderHook(() => useCharacter());
+    act(() => { initCharacter(); });
+    expect(result.current).toBe('orb');
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(result.current).toBe('orb');
+  });
+
+  it('a choice made here is written to the copy', async () => {
+    stubFetch((m) => (m === 'POST' ? face('orb') : undefined));
+    act(() => { initCharacter(); setCharacter('orb'); });
+    expect(localStorage.getItem(CHARACTER_STORAGE_KEY)).toBe('orb');
+  });
+
+  it("an older build's copy, under its unversioned key, is never drawn, and boot removes it", () => {
+    localStorage.setItem('ccrc-character', 'orb');
+    stubFetch(() => undefined);
+    const { result } = renderHook(() => useCharacter());
+    act(() => { initCharacter(); });
+    expect(result.current).toBe('dark-lord');
+    expect(localStorage.getItem('ccrc-character')).toBeNull();
+    expect(CHARACTER_STORAGE_KEY).not.toBe('ccrc-character');
+  });
+});
+
 describe('answers settle in request order', () => {
   it('a boot read that answers late does not overwrite a newer write, and a later refusal puts back the newer value', async () => {
     stubFetch(() => undefined);

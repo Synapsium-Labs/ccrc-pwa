@@ -44,9 +44,17 @@
       --lockup-t: 40px;
     }
   }
+  /* THE WHOLE PIXEL NEAREST THE MIDLINE (design §2.2, review 4400 F5). Centring the boxes puts the character's centre
+     within half a pixel of the capitals' midline at 20 and 40 px (0.19 and 0.38 px below it, measured in Chromium), so
+     those sizes need nothing; at 80 px the browser's rounding of the word's baseline leaves it 0.75 px below, and the
+     whole pixel nearest the midline is one pixel up, so the splash's character is lifted 1 px there. The lockup's
+     stories measure all three sizes in a real browser. */
   @media (min-width: 720px) {
     .lockup[data-lockup='hero'] {
       --lockup-t: 80px;
+    }
+    .lockup[data-lockup='hero'] > :not([data-wordmark]) {
+      inset-block-start: -1px;
     }
   }
 }

@@ -2,8 +2,9 @@
 // `> Overlord_`, 1.6 times the type size, centred on the word's box, whose middle is the capitals' midline.
 //
 // jsdom lays nothing out, so this file holds the structure and the stylesheet's arithmetic; the rendered geometry (the
-// character's centre against the capitals' midline, in whole pixels, at every size) is measured in a real browser by
-// `lockup.stories.tsx`'s play test and by the visual gate's measurements in the built page.
+// character's centre on the whole pixel nearest the capitals' midline, at 20, 40 and 80 px) is measured in a real browser
+// by the play tests of `lockup.stories.tsx`'s Bar, Title and Hero stories, which CI's Storybook job runs on every pull
+// request, and by the visual gate's measurements in the built page.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -108,6 +109,15 @@ describe('Lockup', () => {
       expect(Number.isInteger((chr - t) / 2), `${t}px type: the centring offset`).toBe(true);
       expect(Number.isInteger(t * 0.4), `${t}px type: the gap`).toBe(true);
     }
+  });
+
+  it('at 80 px the splash lifts its character 1 px, onto the whole pixel nearest the midline, and no other size moves it', () => {
+    // Measured in Chromium (review 4400 F5): the centre sits 0.19, 0.38 and 0.75 px below the capitals' midline at 20, 40
+    // and 80 px, so only 80 px is nearer the pixel above. The Hero story's play test measures the result.
+    expect(decl(".lockup[data-lockup='hero'] > :not([data-wordmark])", 'inset-block-start')).toBe('-1px');
+    const lift = /@media\s*\(min-width:\s*(\d+)px\)\s*\{[^@]*inset-block-start:\s*-1px/.exec(LOCKUP_CSS);
+    expect(lift?.[1], 'the lift is in the 80 px step').toBe('720');
+    expect(LOCKUP_CSS.match(/inset-block-start:\s*-1px/g), 'once').toHaveLength(1);
   });
 
   it("Geist Mono's capitals' midline is the middle of a line-height-1 box, so centring the boxes centres the capitals", () => {

@@ -4,6 +4,14 @@
 // device copy under `CHARACTER_STORAGE_KEY` for two jobs only: the first paint, before the server has answered, and
 // offline. The server's answer replaces the copy; the copy never outranks it.
 //
+// THE COPY HOLDS A REAL CHOICE ONLY (the rebrand to Overlord, design 2026-11-29 §2.3, departure
+// `device-copy-real-choice-only`). An answer whose `updatedAt` is 0 is the row of someone who never chose, so it removes
+// the copy rather than writing the default into it: the first paint and offline then draw `DEFAULT_CHARACTER`, whatever
+// it is in the build that paints. The key is versioned, because the build before the rebrand wrote every answer, the
+// Orb for someone who never chose, so its copy cannot tell that person from one who chose the Orb; a copy under a
+// retired key is never read, and boot removes it. The cost, accepted: a person who chose the Orb may see the Dark Lord
+// once, on the sign-in screen of a device that ran the older build, until the server's stored choice is read.
+//
 // APPLY, THEN WRITE, ONE AT A TIME. `setCharacter` sets the store and the copy at once, so the change shows with no
 // reload, then asks the server. One write is in flight at a time (`inFlight`): a choice made meanwhile waits as the newest
 // (`queued`, a newer choice replacing an older waiting one), and goes out when the write in flight settles, if it differs
@@ -20,20 +28,26 @@ import { DEFAULT_CHARACTER, isCharacter, type Character as CharacterName } from 
 import { api, type FaceAnswer } from './api';
 import { ApiError } from './apiError';
 import { onAuthRegained } from './auth';
-import { readKey, writeKey } from './storage';
+import { readKey, removeKey, writeKey } from './storage';
 
-export const CHARACTER_STORAGE_KEY = 'ccrc-character';
+/** The device copy's key, versioned at the rebrand to Overlord (header). */
+export const CHARACTER_STORAGE_KEY = 'ccrc-character-v2';
+/** The keys older builds wrote the copy under: never read, removed at boot. */
+export const RETIRED_CHARACTER_KEYS: readonly string[] = ['ccrc-character'];
 
-/** The device copy: the stored choice, or the default when nothing valid is stored. */
-function storedCharacter(): CharacterName {
+/** The device copy: a real choice, or `null` when nothing valid is stored. */
+function storedCharacter(): CharacterName | null {
   const v = readKey(CHARACTER_STORAGE_KEY);
-  return isCharacter(v) ? v : DEFAULT_CHARACTER;
+  return isCharacter(v) ? v : null;
 }
 
 let current: CharacterName = DEFAULT_CHARACTER;
 /** What the server last answered, in REQUEST order: an answer sets it only when its request is newer than the one
  *  that set it (`confirmedSeq`), so a late answer to an older request never overwrites a newer one. */
 let confirmed: CharacterName = DEFAULT_CHARACTER;
+/** Whether `confirmed` is a real choice (an answer with a non-zero `updatedAt`, or a copy, which holds only one), or the
+ *  default of someone who never chose. */
+let confirmedChosen = false;
 let confirmedSeq = 0;
 /** One counter for every request, the boot read and each write. */
 let seq = 0;
@@ -46,9 +60,12 @@ let readWanted = false;
 let generation = 0;
 const listeners = new Set<() => void>();
 
-function show(c: CharacterName): void {
+/** Draw `c`. A real choice is written to the device copy; the default of someone who never chose removes it (header).
+ *  A refused write (a private window) changes nothing: the session keeps the choice anyway. */
+function show(c: CharacterName, chosen: boolean): void {
   current = c;
-  writeKey(CHARACTER_STORAGE_KEY, c); // refused (private window): the session keeps the choice anyway
+  if (chosen) writeKey(CHARACTER_STORAGE_KEY, c);
+  else removeKey(CHARACTER_STORAGE_KEY);
   for (const l of listeners) l();
 }
 
@@ -56,6 +73,7 @@ function show(c: CharacterName): void {
 function fold(id: number, answer: FaceAnswer | null): void {
   if (answer !== null && isCharacter(answer.character) && id > confirmedSeq) {
     confirmed = answer.character;
+    confirmedChosen = answer.updatedAt !== 0;
     confirmedSeq = id;
   }
 }
@@ -65,7 +83,7 @@ function fold(id: number, answer: FaceAnswer | null): void {
 function settleRead(gen: number, id: number, answer: FaceAnswer | null): void {
   if (gen !== generation) return;
   fold(id, answer);
-  if (!inFlight && queued === null) show(confirmed);
+  if (!inFlight && queued === null) show(confirmed, confirmedChosen);
 }
 
 /** The write in flight (and any reconciling read) is over. Send the newest choice made meanwhile, if the server does not
@@ -76,7 +94,7 @@ function endWrite(): void {
   const next = queued;
   queued = null;
   if (next !== null && next !== confirmed) { send(next); return; }
-  show(confirmed);
+  show(confirmed, confirmedChosen);
   if (readWanted) { readWanted = false; readNow(); }
 }
 
@@ -123,12 +141,15 @@ function readNow(): void {
   api.getFace().then((a) => settleRead(gen, id, a), () => settleRead(gen, id, null));
 }
 
-/** Read the device copy, then the server's row, at boot (main.tsx). A failed read keeps the copy. */
+/** Drop the older builds' copies, read the device copy, then the server's row, at boot (main.tsx). A failed read keeps
+ *  the copy, or the default where there is none. */
 export function initCharacter(): void {
+  for (const k of RETIRED_CHARACTER_KEYS) removeKey(k);
   const copy = storedCharacter();
-  confirmed = copy;
+  confirmed = copy ?? DEFAULT_CHARACTER;
+  confirmedChosen = copy !== null;
   confirmedSeq = 0;
-  current = copy;
+  current = confirmed;
   for (const l of listeners) l();
   readServer();
 }
@@ -139,7 +160,7 @@ onAuthRegained(readServer);
 
 /** Apply a choice now, then write it (at once, or when the write in flight settles). */
 export function setCharacter(c: CharacterName): void {
-  show(c);
+  show(c, true);
   if (inFlight) queued = c;
   else send(c);
 }
@@ -150,6 +171,7 @@ export function resetCharacterForTests(): void {
   generation += 1;
   current = DEFAULT_CHARACTER;
   confirmed = DEFAULT_CHARACTER;
+  confirmedChosen = false;
   confirmedSeq = 0;
   seq = 0;
   inFlight = false;

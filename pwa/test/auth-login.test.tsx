@@ -28,6 +28,7 @@ import { ApiError, createApi } from '../src/lib/api';
 import {
   authLost, checkAuth, clearAuthLost, isAuthLost, onAuthRegained, raiseAuthLost,
 } from '../src/lib/auth';
+import { initCharacter, resetCharacterForTests } from '../src/lib/character';
 import { navigate } from '../src/lib/router';
 import { ReconnectingSocket, type AuthGate } from '../src/lib/ws';
 import { TerminalDrawer } from '../src/session/TerminalDrawer';
@@ -143,6 +144,26 @@ describe('the login screen mounts the way BlockScreen does', () => {
     expect(lockup!.querySelector('.wordmark-cursor')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Overlord' })).toBe(title);
     expect(screen.getByRole('dialog', { name: 'Overlord' })).toBe(document.querySelector('.login-screen'));
+  });
+
+  it("someone who never chose sees the Dark Lord at sign-in, though this device holds the older build's Orb copy", async () => {
+    // The rebrand to Overlord, review 4400 F1. The build before it wrote the server's answer for someone who never chose,
+    // the Orb then, into the device copy under its unversioned key. On an armed box the sign-in screen cannot read the
+    // choice (the face read is session-gated, so it answers 401), so it draws from the copy: that copy is retired, and
+    // the screen draws the default. The key is spelled here, not imported, so a build that stops retiring it reds.
+    const OLDER_BUILD_KEY = 'ccrc-character';
+    localStorage.setItem(OLDER_BUILD_KEY, 'orb');
+    vi.stubGlobal('fetch', vi.fn(async () => refusal('no-session')));
+    resetCharacterForTests();
+    initCharacter();
+    render(<App />);
+    act(() => raiseAuthLost('no-session'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const chr = document.querySelector('#login-title [data-lockup="title"] svg.chr');
+    expect(chr?.getAttribute('aria-label')).toMatch(/^The Dark Lord/);
+    expect(localStorage.getItem(OLDER_BUILD_KEY), 'the older copy is removed').toBeNull();
+    resetCharacterForTests();
+    localStorage.clear();
   });
 
   it('four failed calls raise exactly ONE login screen', async () => {
