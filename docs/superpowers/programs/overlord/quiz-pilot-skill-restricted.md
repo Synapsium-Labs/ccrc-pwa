@@ -60,18 +60,40 @@ record `settings_mode: fallback`. Anything else stops as it did.
 
 | Condition (the history coordinator's, as mapped by the call) | How it holds |
 |---|---|
-| 1. Only the exact refusal | The act takes the fallback round only on the pilot word, and only when the restricted result on disk passes `fallbackRoundDueOf`. A probe that read `not-listed` or `unmeasured`, a second failed check, an unmeasured check and any other refusal (a stop included) end on their own word. |
-| 2. Once per pilot, never a loop | One round per restricted round. A fallback round that fails ends on its own detail (`step0b fallback: failed …`). A resume with that result standing refuses it again and runs nothing. Only a re-pilot on a new key runs both rounds again; it keeps the failed fallback result as `fallback.failed.r<n>.json`. |
+| 1. Only the exact refusal | The act takes the fallback round only on the pilot word, and only when the restricted result on disk passes `fallbackRoundDueOf`. A probe that read `not-listed` or `unmeasured`, a second failed check, an unmeasured check and any other refusal (a stop included) end on their own word. A week that already planned an arm batch never falls back (fix round 1, F3): a restricted re-probe that fails there stops on restricted's own word. |
+| 2. Once per pilot, never a loop | One fallback round per pilot, across stops too (fix round 1, below). A fallback round that fails ends on its own detail (`step0b fallback: failed …`). A resume with that result standing refuses it again and runs nothing. A stop inside a fallback round resumes that round. Only a re-pilot on a new key runs both rounds again; it moves the failed fallback result aside as `fallback.failed.r<the pilot's round>.json`. |
 | 3. The mode visible beyond the record | The lane reads the arms summary's mode, by the sha the driver printed, onto the week's row (`settings_mode`). The tick that ends on that week done and ok carries the word `settings-fallback`. That is the tick the status posts, and the Shadow lanes card already prints a tick's word, so the card needs no server or page change. A tick that stops shows its stop's word, as before. |
 | 4. No settings mode to the quiz-section acts | The lane passes none: `arms`, `judge` and `report` still take no `--settings-mode`, and each refuses one. The driver chooses the mode from its own step 0b results. |
 
 **Budget and account.** The fallback round spends from the week's own `--budget` and runs behind the same gate as every
-other run. A budget that cannot cover it refuses `budget-exhausted` before its first run, and the round does not start.
+other run, with no estimate of what it will cost (fix round 1, F5, ruled). This is the driver's own soft stop: once the
+spend has reached the budget, no batch starts, so the round refuses `budget-exhausted` before its first run. A budget with
+some room left starts the round, and the round can stop part-way on the same word (a known limit, §5).
 
 **Resume.** A passed fallback result is reused as it stands. Before step 0b, the arms read the week's mode from its step 0b
-results (`weekModeOnDiskOf`), so a resumed fallback week reads its own arm runs: the driver never reuses a run recorded
-under another mode. A re-pilot that passes under restricted runs the week under restricted, even with a failed fallback
-result on disk.
+results (`weekModeOnDiskOf`: fallback while a fallback result stands), so a resumed fallback week reads its own arm runs:
+the driver never reuses a run recorded under another mode. A re-pilot that passes under restricted runs the week under
+restricted; the last pilot's failed fallback result was moved aside before its round.
+
+**A pilot is the pair of its rounds (fix round 1, the coordinator's ruling on review 4405).** A pilot is its restricted round
+N and, when that round falls due one, its fallback round N. The re-pilot, the resume and the pin read the pair, never the
+restricted result alone: one pure decider, `repilotPairOf` (`deploy/history-quiz-pilot.mjs`), answers what `arms --repilot`
+does with a failed restricted result, the fallback result beside it and the pin, and `repilotPrepare` acts on its answer.
+
+| The pair on disk | What a re-pilot does | Review finding |
+|---|---|---|
+| The fallback round passed | A passed pilot, as a pass under restricted is: nothing is moved, and the week carries on, its arm batches included | F1 |
+| The fallback round has no result, the pin names this pilot's round on the key it was written on | That round under way: resumed as it stands under the same pin on its own release, `repilot-release-moved` on another; never a new restricted round on the same key | F2 |
+| The fallback round failed, or the key is new, or no fallback round was due | The pilot is closed: its restricted result is kept, its fallback result is moved aside with it (`fallback.failed.r<N>.json`, then removed from its place), and the pin moves to round N+1 | F4 |
+
+*Table 3. What a re-pilot does with a week whose restricted round failed.*
+
+The fallback result stands only while it is the current pilot's: a re-pilot moves it aside before the next round runs, after
+the pin is written, so a stop between the two is finished by the next re-pilot, which finds that round under way. So its
+presence alone says the week's pilot reached its fallback round, which is all `weekModeOnDiskOf` reads. The flag reaches
+step 0b only when the re-pilot runs the next restricted round. A passed fallback result is kept and read, never overwritten,
+by a re-pilot. A fallback re-probe on a newer build still replaces it, as a restricted re-probe replaces a passed restricted
+result (§5).
 
 **The first baseline.** The coordinator ruled (a) that the first week measured under fallback becomes the first baseline. No
 week has produced a report yet. A later move between modes shows in the report's `settings_mode`.
@@ -79,7 +101,10 @@ week has produced a report yet. A later move between modes shows in the report's
 **What happens next on the fleet, by itself.** `deploy/history-quiz-single.mjs` and `deploy/history-quiz-unattended.mjs` are
 pilot files (`PILOT_CODE_FILES`), so the release that carries this fix changes the pilot key. The lane's next tick after
 that release reopens 2026-W49 (pilot 2 of 3), re-probes restricted, and, if restricted again drops only the skill, runs the
-fallback round. No operator act is needed. If W49 has ended by then, 2026-W50 starts fresh under the same rule.
+fallback round. No operator act is needed. If W49 has ended by then, 2026-W50 starts fresh under the same rule. W49's round
+0 fell due a fallback round that never ran, because the driver had none then. Its re-pilot comes on a new key, so it is a new
+pilot that runs both rounds as round 1, not a resume of round 0 (a case holds this shape). The re-pilot's later ticks then
+meet F1 and F2's paths, which fix round 1 closes.
 
 **The design rule.** This moves one remedy from the operator to ccrc. Q26's re-run with the fallback mode, which the pilot
 used to ask the operator for, is now the driver's own act. The fix relies on no new behaviour of Claude Code: the fallback
@@ -95,34 +120,97 @@ said in its own comment:
 - the lane's week row gains `settings_mode`;
 - the record-door contract fixture carries the mode on the arms summary, where the report now reads it.
 
-Each mutant was run against a plain copy of the tree in the session's temp root (never the work tree), over the whole test
-file or files named:
+Fix round 1 added ten driver cases: the pair's decider table and the review's sequences, one case for each of F1, F3 and
+F4, three for F2, the shape W49 is in, and a re-pilot of a week whose setup is fallback. Eight were red on the tip
+`df45bba0e6`; the W49 shape and the fallback setup pin what must not change. The decider table also gained two rows for
+review A2. Each is a field shaped like a list that only the list checks refuse. One earlier row moved: a re-pilot that passes
+under restricted now finds the last pilot's failed fallback result moved aside, not standing (F4).
 
-| Mutant | Killed by |
-|---|---|
-| D1 the decider does not ask the probe's listing | the decider table; the not-listed and unmeasured probe cases |
-| D2 the decider takes a passed result | the decider table |
-| D3 the decider does not ask that `unmeasured` is a list | the decider table |
-| D4 any refusal sends the pilot to fallback (condition 1) | a stop inside a re-pilot's restricted round |
-| D5 the result on disk not asked (condition 1) | 12 cases, the not-listed and stage B ones among them |
-| D6 the fallback round may run again (condition 2) | the failed-round case's resume |
-| D7 the arms keep the setup's mode after a fallback pass | the end-to-end fallback week |
-| D8 the pre-read under the setup's mode | an arms run again on a finished fallback week |
-| D9 the pre-read without the due check | a re-pilot passing under restricted, then arms again |
-| D10 a fallback result of an earlier round taken as this pilot's | the re-pilot of a failed fallback week |
-| D11 a re-pilot keeps no failed fallback result | the same |
-| D12 the judge under the setup's mode | the end-to-end fallback week |
-| D13 the report's mode from the setup | the end-to-end fallback week, and the record-door contract |
-| D14 `arms` takes a settings mode (condition 4) | the settings-mode refusal case |
-| L1 the done tick carries no word (condition 3) | the fallback week's done tick |
-| L2 the word whatever the mode | the restricted CONTROL and four older lane cases |
-| L3 the summary read without its sha | the sha case |
-| L4 the summary read without its kind | the kind case |
-| L5 the summary's mode not ranged | the same case's unknown mode |
-| L6 the mode not recorded on the week row | the first-run pin and the fallback week |
-| L7 the lane passes a settings mode to the quiz acts (condition 4) | the first-run argv pin and four more |
+Each mutant below was run at fix round 1's code against a plain copy of the tree in the session's temp root, never the work
+tree. Each replaces one exact text, which occurs once in its file, with another, and runs whole test files. A `D`, `P`, `R` or
+`F` mutant runs `history-quiz-single` and `continuity-quiz-route`; an `L` mutant runs `history-quiz-unattended`. "Removed"
+means the whole line is deleted. The count is the number of red cases. Pipes inside the code are part of the text, so this is
+a list and not a table.
 
-*Table 2. 21 mutants, 21 killed.*
+Driver: the decider (`deploy/history-quiz-pilot.mjs`)
+- **D1**, the probe's listing not asked: `&& plainObject(r.skill_fallback) && r.skill_fallback.skill === 'listed';` with the
+  space before it → `;`.
+  8 red: the stage B rows for not-listed and unmeasured, and the decider table.
+- **D2**, a passed result taken: `return plainObject(r) && r.passed === false && Array.isArray(r.failed)` →
+  `return plainObject(r) && Array.isArray(r.failed)`. 1 red: the decider table.
+- **D3**, `unmeasured` not asked to be a list: `Array.isArray(r.failed) && Array.isArray(r.unmeasured)` →
+  `Array.isArray(r.failed)`. 1 red: the decider table (A2's row).
+- **D3b**, `failed` not asked to be a list (A2): `r.passed === false && Array.isArray(r.failed) && Array.isArray(r.unmeasured)` →
+  `r.passed === false && Array.isArray(r.unmeasured)`. 1 red: the decider table (A2's row).
+- **P1**, the pair without the due check: the line `if (!fallbackRoundDueOf(r)) return 'next';` removed. 8 red: the older
+  re-pilot cases among them.
+- **P2**, any fallback result read as passed: `return plainObject(fb) && fb.passed === true ? 'passed' : 'next';` →
+  `return 'passed';`. 9 red: the re-pilot of a failed fallback week, F4 and the decider table among them.
+- **P3**, the key not asked: `return pinRound === round && keySame === true ? 'under-way' : 'next';` →
+  `return pinRound === round ? 'under-way' : 'next';`. 2 red: the decider table, and the shape W49 is in.
+- **P4**, the pin's round not asked: the same text → `return keySame === true ? 'under-way' : 'next';`. 1 red: the decider
+  table.
+
+Driver: the act (`deploy/history-quiz-single.mjs`)
+- **D4**, any refusal sent to fallback (condition 1): `if (!(e instanceof DriverRefusal) || e.word !== 'pilot-failed') return null;`
+  → `if (!(e instanceof DriverRefusal)) return null;`. 1 red: a stop inside a re-pilot's restricted round. Fix round 1
+  strengthened that case: with F4 the mutant's fallback round also stopped at the gate, so it now also asks that the stop
+  never reached the fallback arm.
+- **D5**, the result on disk not asked (condition 1): `if (have.state !== 'value' || !fallbackRoundDueOf(have.value)) return null;`
+  → `if (have.state !== 'value') return null;`. 11 red: the stage B rows among them.
+- **D6**, the fallback round run as a re-pilot (condition 2): `settingsMode: 'fallback', repilot: false }, round)` →
+  `settingsMode: 'fallback', repilot: true }, round)`. 1 red: condition 2's resume.
+- **D7**, the arms keep the setup's mode: the line `ctx.settingsMode = step0b.mode;` removed. 5 red: the end-to-end fallback
+  week among them.
+- **D8**, the pre-read under the setup's mode: `settingsMode: weekModeOnDiskOf(out, setup.sha256, s.settings_mode), lang` →
+  `settingsMode: s.settings_mode, lang`. 2 red: an arms run again on a finished fallback week, and F1.
+- **D12**, the judge under the setup's mode: `const mode = summary.value.settings_mode;` → `const mode = s.settings_mode;`.
+  1 red: the end-to-end fallback week.
+- **D13**, the report's mode from the setup: `settings_mode: o.summary.settings_mode, frozen_sha256` →
+  `settings_mode: o.setup.settings_mode, frozen_sha256`. 2 red: the end-to-end fallback week, and the record door's
+  contract.
+- **D14**, `arms` takes a settings mode (condition 4): `optional: ['repilot', 'account'] },` →
+  `optional: ['repilot', 'account', 'settings-mode'] },`. 1 red: condition 4.
+- **R1**, a passed fallback round not read as a passed pilot (F1): the line `if (pair === 'passed') return false;` (its
+  comment with it) removed. 2 red: F1, and F2's stop after the round passed.
+- **R2**, no fallback round under way (F2): `} else if (pair === 'under-way') {` → `} else if (false) {`. 2 red: F2's two
+  under-way cases.
+- **R3**, that round resumed on any release (F2): `if (pin.value.ccrc_release === c.release) return false;` →
+  `return false;`. 1 red: F2's release-moved case.
+- **R4**, nothing moved aside (F4): the line `if (fallbackRoundDueOf(have.value)) moveFallbackAside(c.out, c.setupSha256, round);`
+  removed. 7 red: F4, and the re-pilots of a failed fallback week among them.
+- **R5**, moved aside whatever the setup: the same line → `moveFallbackAside(c.out, c.setupSha256, round);`. 1 red: the
+  fallback setup's re-pilot.
+- **R6**, copied but never removed (F4): `rmSync(path.join(out, rel), { force: true });` → `;`. 7 red, as R4.
+- **R7**, the flag reaches step 0b whatever the pair says:
+  `reprobe: open.some((st) => st.next.length > 0), repilot, skill });` →
+  `reprobe: open.some((st) => st.next.length > 0), repilot: flags.repilot === true, skill });`. 3 red: F1 and both F2
+  resumes.
+- **F3a**, a week with arm batches may fall back (F3): the line
+  `if (step0bResultOf(c.out, step0bRel('fallback'), c.setupSha256).state === 'absent' && readArmManifests(c.out, SECTION).length > 0) return null;`
+  removed. 1 red: F3.
+- **F3b**, arm batches refuse even a fallback week's own resume: in that line,
+  `if (step0bResultOf(c.out, step0bRel('fallback'), c.setupSha256).state === 'absent' && readArmManifests` →
+  `if (readArmManifests`. 2 red: an arms run again on a finished fallback week, and F1.
+
+The lane (`deploy/history-quiz-unattended.mjs`)
+- **L1**, the done tick carries no word (condition 3): `word: failed ? (w.word ?? 'failed') : weekModeWordOf(w),` →
+  `word: failed ? (w.word ?? 'failed') : null,`. 1 red: the fallback week's done tick.
+- **L2**, the word whatever the mode: `return plainObject(w) && w.settings_mode === 'fallback' ? FALLBACK_WORD : null;` →
+  `return FALLBACK_WORD;`. 5 red: the restricted CONTROL and older lane cases.
+- **L3**, the summary read without its sha: the line `if (sha256Of(bytes) !== sha) return null;` removed. 1 red: the sha
+  case.
+- **L4**, the summary read without its kind: `return plainObject(v) && v.kind === SUMMARY_KIND && SETTINGS_MODES` →
+  `return plainObject(v) && SETTINGS_MODES`. 1 red: the kind case.
+- **L5**, the summary's mode not ranged: `&& SETTINGS_MODES.includes(v.settings_mode) ? v.settings_mode : null;` →
+  `? v.settings_mode : null;`. 1 red: the same case's unknown mode.
+- **L6**, the mode not recorded on the week row: the line `if (act === 'arms') w.settings_mode = summaryModeOf(p.summary, r.sha);`
+  removed. 5 red: the first-run pin and the fallback week among them.
+- **L7**, the lane passes a settings mode to the quiz-section acts (condition 4): `const baseFlags = (ctx, p) => ({ out: p.out,` →
+  `const baseFlags = (ctx, p) => ({ 'settings-mode': SETTINGS_MODE, out: p.out,`. 5 red: the first-run argv pin among them.
+
+*Table 2. 32 mutants at fix round 1, 32 killed. Round 0's D9 and D10 are retired (departure two-guards-retired). Its D11 is
+now R4 to R6.*
 
 ## 5. Known limits
 
@@ -133,7 +221,11 @@ file or files named:
   project,local`, `disableAllHooks`). A fallback week therefore measures the arm in a different setting from restricted's.
   The report records which.
 - **A resumed fallback week on a new build re-probes under fallback, not restricted.** Restricted is measured again only by
-  a re-pilot.
+  a re-pilot. Such a re-probe replaces the passed fallback result, as a restricted re-probe replaces a passed restricted
+  one. If it fails, the week stops `pilot-failed` and a re-pilot on a new key starts a new pilot (F4).
+- **A fallback round can spend the room the arms needed** (fix round 1, F5, ruled). The round is not checked against an
+  estimate of its cost before it starts. A week with little room left can pass its fallback pilot, then stop short on
+  `budget-exhausted` with no report.
 
 ## Departures
 
@@ -146,3 +238,15 @@ file or files named:
   by a short script to a `git archive` copy of the tree in the session's temp root, with the work tree untouched.
 - **narrow-test-typecheck**: the whole test typecheck was killed at the test slice's 6G memory cap once the agent package's
   types were installed. The three changed test files were typechecked alone, clean. CI runs the whole.
+- **under-way-by-key** (fix round 1, F2): a fallback round with no result counts as under way only while the pin names its
+  pilot's round on the key the pin was written on. On a new key the re-pilot is a new pilot. That is the shape 2026-W49 is
+  in: its round 0 fell due a fallback round that never ran, and its re-pilot comes on the release that carries this fix. Read
+  by release alone, as a restricted round under way is, that re-pilot would refuse `repilot-release-moved`.
+- **fallback-week-resumes-past-batches** (fix round 1, F3): "null when any arm manifest exists" is read as "never falls back
+  once an arm batch exists". A fallback week's own resume, with arm batches and its pilot's fallback result standing, still
+  reads that result. Otherwise every fallback week would stop `pilot-failed` at its first resume.
+- **aside-under-the-pilot-round** (fix round 1, F4): a moved-aside fallback result is named by its pilot's round, the
+  restricted round's, not its own, so a fallback re-probe's round can never collide with the next pilot's kept copy.
+- **two-guards-retired** (fix round 1): round 0's guards D9 (the pre-read's due check) and D10 (a fallback result of an
+  earlier round run again) are gone. Since a re-pilot moves the last pilot's fallback result aside, no such result can stand,
+  so no case could make either guard matter. The move itself is guarded (R4 to R6).
