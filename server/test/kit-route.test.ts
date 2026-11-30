@@ -21,11 +21,11 @@ const store = (packages: KitPackage[], trusted = true): KitStoreView => ({
 });
 const layer = (scope: 'role' | 'project', key: string, packages: string[]): KitLayer => ({ scope, key, packages });
 type Lane = ReturnType<KitRouteInputs['readLane']>;
-interface Over { role?: KitRouteInputs['role']; lane?: Lane; layers?: KitLayer[]; store?: KitStoreView | null }
+interface Over { role?: KitRouteInputs['role']; lane?: Lane; layers?: KitLayer[]; store?: KitStoreView | null; liveArm?: boolean }
 /** The decider's inputs over plain values: the row and the store become readers that count how often they are asked. */
 const inputs = (over: Over = {}, asked = { lane: 0, store: 0 }): KitRouteInputs => {
-  const o = { role: 'reviewer' as const, lane: { stored: 'shadow', live: false } as Lane, layers: [] as KitLayer[], store: store([]) as KitStoreView | null, ...over };
-  return { role: o.role, project: 'project-a',
+  const o = { role: 'reviewer' as const, lane: { stored: 'shadow', live: false } as Lane, layers: [] as KitLayer[], store: store([]) as KitStoreView | null, liveArm: false, ...over };
+  return { role: o.role, project: 'project-a', liveArm: o.liveArm,
     readLane: () => { asked.lane += 1; return o.lane; },
     readStore: () => { asked.store += 1; return o.store === null ? null : { layers: o.layers, store: o.store }; } };
 };
@@ -138,11 +138,15 @@ describe('kitRouteFor', () => {
     expect(parseKitRoute(d.value)).toEqual(route([CCRC, A, B]));
   });
 
-  it('mints live only while the row reads live', () => {
-    const d = kitRouteFor(inputs({ lane: { stored: 'live', live: true } }));
-    expect(d.kind === 'route' && parseKitRoute(d.value)?.mode).toBe('live');
-    const gated = kitRouteFor(inputs({ lane: { stored: 'live', live: false } }));
-    expect(gated.kind === 'route' && parseKitRoute(gated.value)?.mode).toBe('shadow');
+  it('mints live only while the row reads live AND the fleet box advertises kit-live-v1 (Kit W2 PR B)', () => {
+    const modeOf = (d: ReturnType<typeof kitRouteFor>) => (d.kind === 'route' ? parseKitRoute(d.value)?.mode : d.kind);
+    expect(modeOf(kitRouteFor(inputs({ lane: { stored: 'live', live: true }, liveArm: true })))).toBe('live');
+    // The row live, the cap absent: shadow, never a live kit the box cannot launch.
+    expect(modeOf(kitRouteFor(inputs({ lane: { stored: 'live', live: true }, liveArm: false })))).toBe('shadow');
+    // The row in shadow, the cap standing: shadow.
+    expect(modeOf(kitRouteFor(inputs({ lane: { stored: 'shadow', live: false }, liveArm: true })))).toBe('shadow');
+    // A stored live the row's gate keeps shadow reads shadow too.
+    expect(modeOf(kitRouteFor(inputs({ lane: { stored: 'live', live: false }, liveArm: true })))).toBe('shadow');
   });
 
   it('passes decideKit\'s refusal through, and refuses a kit too large to carry', () => {

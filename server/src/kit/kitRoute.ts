@@ -3,7 +3,8 @@
 // as readers it asks only when its rules need them (`kitRouteFor`), so the dispatch keeps no copy of those rules.
 //
 // ONE LANE (the coordinator's ruling on the plan's open choice 2): only a reviewer is minted with a kit in this wave, through
-// the Shadow lanes row `kit-launch`. The mode is the row's: `live` only while the row is live (its gate open), else `shadow`.
+// the Shadow lanes row `kit-launch`. The mode is `live` only while the row is live (its gate open) AND the fleet box's ccd
+// advertises `kit-live-v1` (`liveArm`, read by the dispatch), else `shadow`: a live kit is never minted for a box that cannot launch it.
 // A row that cannot be read mints nothing, so the dispatch launches as today. The kit is `decideKit`'s, whole: the role
 // layer, the project layer, the built-in `ccrc`, and the policy after the union; a refused kit is the dispatch's to log.
 import { FLEET_ROLES, isFleetRole, type FleetRole } from '../../../shared/fleetRoles.js';
@@ -89,6 +90,9 @@ export interface KitRouteInputs {
   readLane: () => Pick<LaneArmRowView, 'stored' | 'live'> | null;
   /** The store, asked only once the role and the row admit a kit: its layers and view, or null when it cannot be read. */
   readStore: () => { layers: readonly KitLayer[]; store: KitStoreView } | null;
+  /** The fleet box's ccd advertises `kit-live-v1` (`KIT_LIVE_CAP`): it composes a live kit's launch. The dispatch reads the cap
+   *  and hands the fact here; a box without it is minted `shadow` whatever the row says. */
+  liveArm: boolean;
 }
 
 export type KitRouteDecision =
@@ -106,7 +110,7 @@ export function kitRouteFor(i: KitRouteInputs): KitRouteDecision {
   const d = decideKit({ role: i.role, profile: FLEET_ROLES[i.role].launchProfile, roleLayer: layer('role', i.role),
     projectLayer: layer('project', i.project), flowPackages: [], store: s.store });
   if (d.kind === 'refused') return { kind: 'refused', refusal: d.refusal };
-  const value = encodeKitRoute({ mode: lane.live ? 'live' : 'shadow', role: i.role, digest: d.kit.digest, entries: d.kit.entries });
+  const value = encodeKitRoute({ mode: lane.live && i.liveArm ? 'live' : 'shadow', role: i.role, digest: d.kit.digest, entries: d.kit.entries });
   return value === null ? { kind: 'refused', refusal: 'too-large' } : { kind: 'route', value };
 }
 

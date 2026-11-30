@@ -9,10 +9,11 @@ import { laneArmRowViewOf } from '../coord/laneArm.js';
 import { kitStoreView } from './kitStore.js';
 import { kitRoleOfRun, kitRouteFor, type KitRouteDecision } from './kitRoute.js';
 
-/** The kit a run's session is minted with. `coord` is the dispatch's own store. */
-export function kitRouteForDispatch(coord: Pick<CoordStore, 'db' | 'laneArmSetting'>, run: { kind: string; project: string }): KitRouteDecision {
+/** The kit a run's session is minted with. `coord` is the dispatch's own store; `liveArm` is the fleet box's `kit-live-v1`, read by
+ *  the dispatch and handed to the decider as it is. */
+export function kitRouteForDispatch(coord: Pick<CoordStore, 'db' | 'laneArmSetting'>, run: { kind: string; project: string }, liveArm: boolean): KitRouteDecision {
   return kitRouteFor({
-    role: kitRoleOfRun(run.kind), project: run.project,
+    role: kitRoleOfRun(run.kind), project: run.project, liveArm,
     readLane: () => { try { return laneArmRowViewOf(KIT_LAUNCH_LANE, coord.laneArmSetting(KIT_LAUNCH_LANE)); } catch { return null; } },
     readStore: () => {
       let read;
