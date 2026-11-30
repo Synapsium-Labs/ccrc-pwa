@@ -22,7 +22,7 @@ import {
   MIGRATION_PLAN_BY, type IssueSnapshot, type MapBody, type MigrationState, type MigrationWaitingWhy,
   AUTO_TICKET_CHOICES, AUTO_TICKET_OVERRIDES, type AutoTicketChoice, type AutoTicketOverride, fleetTicketKey,
 } from '../../../shared/plan.js';
-import { AUTO_TICKET_PREFIX, autoTicketKey, ccrcIssueIds, epicAdmitsRun, epicIsDone, fitInboundText, fleetSettleMayCloseEpic } from './planPolicy.js';
+import { AUTO_TICKET_PREFIX, autoTicketKey, ccrcIssueIds, epicAdmitsRun, epicIsDone, fitInboundText } from './planPolicy.js';
 import { inboundRetirable, retireWhyOf, type RetireWhy } from '../linear/inboundRetire.js';
 import { ADOPTED_FINGERPRINT } from '../linear/planSyncPolicy.js';
 // D-9131: the `adopted` word's home is the L1 fingerprint encoding; the store imports it and re-exports it for its own readers.
@@ -280,7 +280,7 @@ export function settleEpicInTx(db: DatabaseSync, epicId: number, now: number): v
   const e = epicById(db, epicId);
   if (e === null || e.program === null || (e.state !== 'planned' && e.state !== 'active')) return;
   const cps = db.prepare('SELECT state FROM plan_checkpoints WHERE epicId = ?').all(epicId) as unknown as { state: CheckpointState }[];
-  const tks = db.prepare('SELECT state FROM plan_tickets WHERE epicId = ?').all(epicId) as unknown as { state: TicketState }[];
+  const tks = db.prepare('SELECT state, source FROM plan_tickets WHERE epicId = ?').all(epicId) as unknown as { state: TicketState; source: TicketSource }[];
   if (!epicIsDone(cps, tks)) return;
   db.prepare("UPDATE plan_epics SET state = 'done', doneAt = ? WHERE id = ?").run(now, epicId);
   markSyncDueInTx(db, e.program, now);
@@ -1506,10 +1506,8 @@ export function settleFleetTicket(db: DatabaseSync, rowId: number, to: 'done' | 
     db.prepare('UPDATE fleet_pr_tickets SET settledAt = ? WHERE id = ?').run(now, rowId);
     const e = epicById(db, t.epicId);
     if (e !== null) markSyncDueInTx(db, dueKeyOf(e), now);
-    // D-9206: a fleet ticket alone never closes its epic; `fleetSettleMayCloseEpic` (L1) decides from the epic's own rows.
-    const cps = db.prepare('SELECT state FROM plan_checkpoints WHERE epicId = ?').all(t.epicId) as unknown as { state: CheckpointState }[];
-    const tks = db.prepare('SELECT state, source FROM plan_tickets WHERE epicId = ?').all(t.epicId) as unknown as { state: TicketState; source: TicketSource }[];
-    if (fleetSettleMayCloseEpic(cps, tks)) settleEpicInTx(db, t.epicId, now);
+    // D-9206: fleet tickets alone never close an epic; `epicIsDone` (L1), which every writer's `settleEpicInTx` asks, decides it.
+    settleEpicInTx(db, t.epicId, now);
     return { changed: true };
   });
 }

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';
 import {
   NO_PLAN_CHANGES, applyPlanChanges, dueSyncs, fileFleetTicket, fleetPrOfTicket, fleetPrRows, markNoteGivenUp, markNoteSent,newestRunEpicOf, observeFleetPr, planStorePort,
-  queueReviewNote, reviewsAwaitingNote, sessionsOfTicketedRuns, sessionsWithOpenRun, settleFleetTicket, ticketById, unsentNotesOf, upkeepEpicOf,
+  queueReviewNote, reviewsAwaitingNote, sessionsOfTicketedRuns, sessionsWithOpenRun, settleFleetTicket, ticketById, unsentNotesOf, updateTicket, upkeepEpicOf,
 } from '../src/coord/planStore.js';
 import { REVIEW_DONE_SUBJECT } from '../../shared/api.js';
 import type { FleetTicketStep } from '../src/coord/fleetTicketPolicy.js';
@@ -136,6 +136,38 @@ describe('settleFleetTicket and observeFleetPr', () => {
     settleFleetTicket(db, b.rowId, 'done', 150);
     settleFleetTicket(db, rowId, 'done', 200);
     expect(epicRow(epicId)).toMatchObject({ state: 'active', doneAt: null });
+  });
+
+  // D-9206 (review 4457 F1, F3): the rule lives in `settleEpicInTx`'s decider, so every writer of an epic's done shares it.
+  const planTicket = (epicId: number, key: string, state: 'open' | 'done'): number =>
+    Number(db.prepare("INSERT INTO plan_tickets (program, project, epicId, key, kind, title, body, source, state) VALUES ('prog-a', 'project-a', ?, ?, 'work', 't', '', 'plan', ?)")
+      .run(epicId, key, state).lastInsertRowid);
+  const retitle = (epicId: number, now: number): void => applyPlanChanges(db, 'prog-a', {
+    ...NO_PLAN_CHANGES(), epics: { insert: [], update: [{ id: epicId, title: 'retitled' }], drop: [] },
+  }, 'coord-a', now, null);
+
+  it('(a) dropping the last open plan ticket (the ticket-move drop door\'s write) leaves an epic whose only done ticket is a fleet ticket active', () => {
+    const { rowId, epicId } = file();
+    const t = planTicket(epicId, 't1', 'open');
+    settleFleetTicket(db, rowId, 'done', 200);
+    expect(epicRow(epicId)).toMatchObject({ state: 'active', doneAt: null });
+    updateTicket(db, t, { state: 'dropped', droppedWhy: 'cut' }, 300);
+    expect(epicRow(epicId)).toMatchObject({ state: 'active', doneAt: null });
+  });
+
+  it('(b) a put that only retitles an empty epic a fleet filing activated leaves it active once the fleet ticket is done', () => {
+    const { rowId, epicId } = file();
+    settleFleetTicket(db, rowId, 'done', 200);
+    retitle(epicId, 300);
+    expect(epicRow(epicId)).toMatchObject({ state: 'active', doneAt: null });
+  });
+
+  it('(c) the same epic with a done plan ticket as well closes done on that put', () => {
+    const { rowId, epicId } = file();
+    settleFleetTicket(db, rowId, 'done', 200);
+    planTicket(epicId, 't1', 'done');
+    retitle(epicId, 300);
+    expect(epicRow(epicId)).toMatchObject({ state: 'done', doneAt: 300 });
   });
 
   it('dropped writes droppedWhy', () => {

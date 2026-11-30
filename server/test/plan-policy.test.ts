@@ -174,9 +174,24 @@ describe('parsePlanClose', () => {
 
 describe('states', () => {
   it('epicIsDone: all met or dropped and no open or started ticket', () => {
-    expect(epicIsDone([{ state: 'met' }, { state: 'dropped' }], [{ state: 'done' }])).toBe(true);
+    expect(epicIsDone([{ state: 'met' }, { state: 'dropped' }], [{ state: 'done', source: 'plan' }])).toBe(true);
     expect(epicIsDone([{ state: 'open' }], [])).toBe(false);
-    expect(epicIsDone([{ state: 'met' }], [{ state: 'started' }])).toBe(false);
+    expect(epicIsDone([{ state: 'met' }], [{ state: 'started', source: 'plan' }])).toBe(false);
+  });
+  // D-9206 (review 4457 F1): a fleet ticket is no planned work, so done fleet tickets alone never close an epic, whichever writer asks.
+  it('epicIsDone: a done fleet ticket alone never makes an epic done; a met checkpoint or a done ticket of another source does', () => {
+    const cases: [string, { state: 'open' | 'met' | 'dropped' }[], { state: TicketState; source: TicketSource }[], boolean][] = [
+      ['one done fleet ticket', [], [{ state: 'done', source: 'fleet' }], false],
+      ['two done fleet tickets', [], [{ state: 'done', source: 'fleet' }, { state: 'done', source: 'fleet' }], false],
+      ['a done fleet ticket and a dropped plan ticket', [], [{ state: 'done', source: 'fleet' }, { state: 'dropped', source: 'plan' }], false],
+      ['a done fleet ticket and a dropped checkpoint', [{ state: 'dropped' }], [{ state: 'done', source: 'fleet' }], false],
+      ['a done fleet ticket and a done plan ticket', [], [{ state: 'done', source: 'fleet' }, { state: 'done', source: 'plan' }], true],
+      ['a done fleet ticket and a done inbound ticket', [], [{ state: 'done', source: 'fleet' }, { state: 'done', source: 'inbound' }], true],
+      ['a done fleet ticket and a met checkpoint', [{ state: 'met' }], [{ state: 'done', source: 'fleet' }], true],
+      ['a done plan ticket and a started fleet ticket', [], [{ state: 'done', source: 'plan' }, { state: 'started', source: 'fleet' }], false],
+      ['a met checkpoint and an open fleet ticket', [{ state: 'met' }], [{ state: 'open', source: 'fleet' }], false],
+    ];
+    for (const [name, cps, tks, want] of cases) expect([name, epicIsDone(cps, tks)]).toEqual([name, want]);
   });
   // Programme lifecycle W1 (D-8983): a RECORDED decision syncs as itself, Abandoned never as completed. W1 review (C5): a D-51
   // end the migration kept for the operator (state ended, `planEnd` unset) syncs exactly as on `main`, so nothing nobody

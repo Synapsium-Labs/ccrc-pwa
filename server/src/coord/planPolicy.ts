@@ -19,21 +19,15 @@ import type {
 import { parseEvidence } from './programmeEdgePolicy.js';
 
 /** An epic is done when no checkpoint is `open`, no ticket is `open` or `started`, and at least one checkpoint is `met` or
- *  one ticket `done` (design §4.1). An epic with nothing in it, or with everything dropped, is not done: a plan declared
- *  with an empty epic must not close it on the spot, and a fully dropped epic is dropped, not finished. */
+ *  one ticket whose source is not `fleet` is `done` (design §4.1). An epic with nothing in it, or with everything dropped, is
+ *  not done: a plan declared with an empty epic must not close it on the spot, and a fully dropped epic is dropped, not
+ *  finished. A pull request's fleet ticket is no planned work, so done fleet tickets alone never close an epic (D-9206); the
+ *  rule lives here, so every writer of an epic's done (`settleEpicInTx`) shares it. */
 export function epicIsDone(
-  checkpoints: readonly { state: CheckpointState }[], tickets: readonly { state: TicketState }[],
+  checkpoints: readonly { state: CheckpointState }[], tickets: readonly { state: TicketState; source: TicketSource }[],
 ): boolean {
   if (checkpoints.some((c) => c.state === 'open')) return false;
   if (tickets.some((t) => t.state === 'open' || t.state === 'started')) return false;
-  return checkpoints.some((c) => c.state === 'met') || tickets.some((t) => t.state === 'done');
-}
-
-/** Whether settling a pull request's fleet ticket may settle its epic (D-9206): only when the epic also holds a met checkpoint
- *  or a done ticket that is not a fleet ticket. A fleet ticket is no planned work, so fleet tickets alone never close an epic. */
-export function fleetSettleMayCloseEpic(
-  checkpoints: readonly { state: CheckpointState }[], tickets: readonly { state: TicketState; source: TicketSource }[],
-): boolean {
   return checkpoints.some((c) => c.state === 'met') || tickets.some((t) => t.state === 'done' && t.source !== 'fleet');
 }
 
