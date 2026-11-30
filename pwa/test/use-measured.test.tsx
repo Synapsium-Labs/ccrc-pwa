@@ -3,7 +3,8 @@
 // column's namer (`columnName`).
 //
 // CHARACTERISATION FIRST: the `useMeasuredColumn` cases were written against the hook as it stood in `runColumn.ts`, green
-// there, before the observer moved into `lib/useMeasured.ts`; the move commit changed only this file's imports.
+// there, before the observer moved into `lib/useMeasured.ts`; the move commit left this file untouched, since it imports
+// `useMeasuredColumn` from `runColumn.ts`, which now delegates to `useMeasured`.
 //   the first read skipped, or the observer's width ignored ......... "…names the column at mount and on every resize"
 //   no first read without an observer ............................... "…measures once where there is no ResizeObserver"
 //   an observer left behind on unmount ............................... "…disconnects on unmount"

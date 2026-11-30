@@ -6,13 +6,22 @@
 // RED FIRST, and what each case catches:
 //   the card not open on arrival at a column's pane, `i` not folding it ......... "a pane of 1040: the column is open…"
 //   the fold stored, or kept across sessions ...................................... "…the next session opens it again…"
+//   the fold kept per session id (A, B, A) ......................................... "a column folded on A, then B…"
 //   a column decided by the window, or not re-placed when the pane changes ....... "the pane's own width places it…"
+//   LIVE CROSSINGS (the coordinator's ruling 1, fix round 1): the column's fold lasts the visit across crossings, and
+//   entering the float, by a session's arrival or by the pane crossing 1040 live, starts closed:
+//     the column's fold lost after a float was opened ............................. "a folded column comes back folded…"
+//     a float re-entered open ...................................................... "an opened float comes back closed…"
+//   focus left on the body when the card folds or closes with focus inside it ..... "folding with focus inside the card…",
+//                                                                                   "closing a float with focus inside it…"
 //   the strips in the chat beside a card that holds them, or twice .............. "the strips leave the chat at a desk…"
 //   the toggle or the command offered where no card is placed ..................... "toggle-overview is offered only…"
 //   the button with a handler of its own, or its state not said .................. "the Overview button is a door…"
 //   the inspector rail still placed in Refined ..................................... "Refined places no inspector…"
 //   Escape on an open float stopping the turn (the capture guard removed) ......... "Escape closes an open float and does not interrupt…"
 //   Escape no longer interrupting with the float closed ........................... "…with the float closed, Escape still interrupts"
+//   the float taking an Escape a dialog above it owns .............................. "Escape with a dialog open over the float…"
+//   the float taking an Escape already prevented ................................... "an already-prevented Escape leaves the float open"
 //   a click in the chat swallowed (a scrim, preventDefault, stopPropagation) ...... "a press in the chat closes the float and still does…"
 //   focus left on the body after Escape ............................................ "…focus goes to the Overview button"
 //   hover opening the card ......................................................... "hover opens nothing"
@@ -148,8 +157,8 @@ function seed(id: string): void {
   });
 }
 
-// THE LAZY SCREENS, LOADED ONCE (console speed C1), as `inspector-hide.test.tsx` loads them: the session screen and Runs
-// load on demand, and this file's synchronous cases cannot wait for a chunk.
+// THE LAZY SCREENS, LOADED ONCE (console speed C1): the session screen and Runs load on demand, and this file's
+// synchronous cases cannot wait for a chunk.
 beforeAll(async () => {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
     configurable: true,
@@ -295,6 +304,93 @@ describe('the column (B3)', () => {
     resizePane(900);
     expect(placed()).toBe('float');
     expect(card(), 'a float waits for the button').toBeNull();
+  });
+
+  // The coordinator's ruling 1 (fix round 1): the column's fold lasts the visit across live crossings, whatever was done
+  // in the float between.
+  it('a folded column comes back folded after the pane narrows to a float, the float is opened, and the pane widens', () => {
+    open(1920, 1400);
+    press('i');
+    expect(cardOpen(), 'folded').toBe(false);
+    resizePane(900);
+    expect(placed()).toBe('float');
+    act(() => { fireEvent.click(button()!); });
+    expect(cardOpen(), 'the float opened').toBe(true);
+    resizePane(1400);
+    expect(placed()).toBe('column');
+    expect(card()!.getAttribute('data-open'), 'the column comes back folded').toBe('false');
+  });
+
+  // Ruling 1 again: entering the float, by a live crossing as by a session's arrival, starts closed.
+  it('an opened float comes back closed after the pane widens to a column and narrows again', () => {
+    open(1280, 950);
+    act(() => { fireEvent.click(button()!); });
+    expect(cardOpen(), 'the float opened').toBe(true);
+    resizePane(1400);
+    expect(placed()).toBe('column');
+    expect(cardOpen(), 'the column opens').toBe(true);
+    resizePane(950);
+    expect(placed()).toBe('float');
+    expect(card(), 'the float comes back closed').toBeNull();
+    expect(button()!.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  // The fold lasts one visit, never one session id: back to the first session, the column is open again (A to B to A).
+  it('a column folded on A, then B opened, then A opened again: A opens open', () => {
+    open(1920, 1400);
+    press('i');
+    expect(cardOpen(), 'A folded').toBe(false);
+    act(() => navigate(`/s/${OTHER}`));
+    seed(OTHER);
+    expect(cardOpen(), 'B open').toBe(true);
+    act(() => navigate(`/s/${ID}`));
+    seed(ID);
+    expect(cardOpen(), 'A open again').toBe(true);
+  });
+
+  // Folding or closing the card with focus inside it unmounts the focused control, so focus goes to the Overview button,
+  // never the body: by `i`, by the button, and by the folded rail's own door. With focus elsewhere it moves nowhere.
+  it('folding with focus inside the card puts focus on the Overview button, by i, the button and the rail door', () => {
+    const inside = (): HTMLElement => {
+      const c = card()!.querySelector<HTMLElement>('button, a[href], [tabindex="0"]');
+      expect(c, 'a control inside the card').not.toBeNull();
+      return c!;
+    };
+    open(1920, 1400);
+    act(() => inside().focus());
+    press('i', document.activeElement!);
+    expect(cardOpen()).toBe(false);
+    expect(document.activeElement, 'i: on the button').toBe(button());
+
+    const unfold = within(card()!).getByRole('button', { name: 'Show the overview' });
+    act(() => unfold.focus());
+    act(() => { fireEvent.click(unfold); });
+    expect(cardOpen()).toBe(true);
+    expect(document.activeElement, "the rail's door: on the button").toBe(button());
+
+    act(() => inside().focus());
+    act(() => { fireEvent.click(button()!); });
+    expect(cardOpen()).toBe(false);
+    expect(document.activeElement, 'the button: on the button').toBe(button());
+
+    // Focus elsewhere: the More door keeps it.
+    act(() => { fireEvent.click(button()!); });
+    const more = within(header()).getByRole('button', { name: 'More' });
+    act(() => more.focus());
+    press('i', more);
+    expect(cardOpen()).toBe(false);
+    expect(document.activeElement, 'focus outside the card moves nowhere').toBe(more);
+  });
+
+  it('closing a float with focus inside it puts focus on the Overview button', () => {
+    open(1280, 950);
+    act(() => { fireEvent.click(button()!); });
+    const c = card()!.querySelector<HTMLElement>('button, a[href], [tabindex="0"]');
+    expect(c, 'a control inside the float').not.toBeNull();
+    act(() => c!.focus());
+    press('i', c!);
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(button());
   });
 
   it('the strips leave the chat at every desk width and stay on a phone, each mounted once', () => {
@@ -464,6 +560,34 @@ describe('the float (B4)', () => {
     expect(document.activeElement, 'focus stays in the composer').toBe(box);
   });
 
+  // A dialog over the open float takes its own Escape: the float stays open under it, the Escape is left for the dialog.
+  it('Escape with a dialog open over the float is the dialog\'s: the float stays open', () => {
+    open(1280, 950);
+    act(() => { fireEvent.click(button()!); });
+    expect(cardOpen()).toBe(true);
+    act(() => { fireEvent.click(within(header()).getByRole('button', { name: 'More' })); });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.getAttribute('data-state'), 'an open dialog').toBe('open');
+    press('Escape', dialog);
+    expect(cardOpen(), 'the float stays open under the dialog').toBe(true);
+  });
+
+  // An Escape something earlier already took (prevented) is not the float's: it stays open.
+  it('an already-prevented Escape leaves the float open', () => {
+    const first = (e: KeyboardEvent): void => { if (e.key === 'Escape') e.preventDefault(); };
+    // Registered before the float opens, so it runs first in the same capture phase on window.
+    window.addEventListener('keydown', first, true);
+    try {
+      open(1280, 950);
+      act(() => { fireEvent.click(button()!); });
+      expect(cardOpen()).toBe(true);
+      press('Escape');
+      expect(cardOpen(), 'the float stays open').toBe(true);
+    } finally {
+      window.removeEventListener('keydown', first, true);
+    }
+  });
+
   it('with the float closed, Escape still interrupts a busy session', () => {
     const interrupt = vi.spyOn(apiModule.api, 'interrupt').mockResolvedValue(undefined as never);
     open(1280, 950);
@@ -478,8 +602,13 @@ describe('the float (B4)', () => {
     act(() => { fireEvent.click(button()!); });
     expect(cardOpen()).toBe(true);
     const more = within(header()).getByRole('button', { name: 'More' });
+    // The pressed control's own pointerdown handler runs: the press was neither stopped on its way down nor prevented.
+    const heard = vi.fn();
+    more.addEventListener('pointerdown', heard);
     const down = fireEvent.pointerDown(more);
+    more.removeEventListener('pointerdown', heard);
     expect(down, 'the press was not prevented').toBe(true);
+    expect(heard, 'the press reached the control (not stopped)').toHaveBeenCalledTimes(1);
     expect(card(), 'closed by the press').toBeNull();
     act(() => { fireEvent.click(more); });
     expect(screen.getByRole('dialog'), 'and the press still opened the menu').toBeInTheDocument();

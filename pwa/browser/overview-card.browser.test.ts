@@ -11,7 +11,10 @@
 // And, from the inspector rail's own Chrome file (desktop polish T3e, D-6385), which this one replaces in the card's terms:
 //   - "the column open on every session open": folded for one visit, the next session opens it again;
 //   - "the left panel's track widened re-places the card live": no reload, the pane is re-measured;
-//   - "folding at the newest turn keeps the reader at the newest turn": the chat widens and the reader stays;
+//   - "folding at the newest turn keeps the reader at the newest turn": the chat widens and the reader stays, and stays
+//     again when the card is shown again;
+//   - "a float taller than the room above the composer stops above it": a card of thirty tasks and twelve mail rows, every
+//     fold opened, so the float's height cap is what keeps the composer clear (fix round 1, review 4487 F6);
 //   - "the Overview button's word sits beside its glyph" at a desk (`chat.css`'s `.chat-head .keycap--overview`), and
 //     "under touch emulation it is at least 44 px".
 //
@@ -51,6 +54,21 @@ const frames = (id: string): object[] => [
     lastGate: null, gateCount: 0, gateSince: null, gateAt: null,
   }] },
 ];
+// A session whose card is taller than the room above the composer (fix round 1, review 4487 F6): thirty tasks and twelve
+// mail rows, every fold opened, so "the float never covers the composer" reds when the float's height cap goes.
+const TALL = 'lane-a-project-a-long-ridge';
+const tallFrames = (id: string): object[] => [
+  backlogFrame(EVENTS),
+  { type: 'tasks', tasks: Array.from({ length: 30 }, (_, i) => ({
+    id: String(i + 1), subject: `step ${i + 1} of the long plan`, description: 'why', activeForm: `doing step ${i + 1}`,
+    status: i === 0 ? 'in_progress' : 'pending',
+  })) },
+  { type: 'mail', mail: Array.from({ length: 12 }, (_, i) => ({
+    id: i + 1, deliveryId: i + 1, at: NOW * 1000 - 30_000 - i * 60_000, fromId: 'coordinator', toId: id, runId: 3,
+    kind: 'question', subject: `question ${i + 1} for the worker`, artifacts: [], state: 'delivered', attempts: 0,
+    lastError: null, lastGate: null, gateCount: 0, gateSince: null, gateAt: null,
+  })) },
+];
 const FIXTURE: AppFixture = {
   api: {
     '/api/accounts': {
@@ -64,8 +82,10 @@ const FIXTURE: AppFixture = {
     '/api/projects': { roots: ['/w'], projects: [{ name: 'project-a', workdir: '/w/project-a' }] },
     '/api/runs': [], '/api/claims': [],
   },
-  fleetFrames: [{ type: 'fleet', sessions: [row(ID, 'quiet-basin'), row(OTHER, 'still-cove')] }],
-  socketFrames: { [`/ws/session/${ID}`]: frames(ID), [`/ws/session/${OTHER}`]: frames(OTHER) },
+  fleetFrames: [{ type: 'fleet', sessions: [row(ID, 'quiet-basin'), row(OTHER, 'still-cove'), row(TALL, 'long-ridge')] }],
+  socketFrames: {
+    [`/ws/session/${ID}`]: frames(ID), [`/ws/session/${OTHER}`]: frames(OTHER), [`/ws/session/${TALL}`]: tallFrames(TALL),
+  },
 };
 
 let dist: string | undefined;
@@ -247,10 +267,48 @@ describe('the column across visits, the pane and the reader (from the rail file,
       expect(folded.width, 'the chat widened').toBeGreaterThan(before.width);
       expect(folded.fromEnd, 'still at the newest turn').toBeLessThanOrEqual(4);
       expect(folded.lastVisible).toBe(true);
+      // Shown again (fix round 1, review 4487 F7, carried from the retired rail file): the chat narrows back and the reader
+      // is still at the newest turn.
+      await page.locator(DOOR).click();
+      await page.waitForSelector('#overview[data-open="true"]');
+      await page.waitForTimeout(500);
+      const shown = await reading();
+      expect(shown.width, 'the chat narrowed again').toBeLessThan(folded.width);
+      expect(shown.fromEnd, 'and shown again, still at the newest turn').toBeLessThanOrEqual(4);
+      expect(shown.lastVisible, 'the newest turn is on screen, shown again').toBe(true);
     } finally {
       await ctx.close();
     }
   }, 60_000);
+
+  // Fix round 1, review 4487 F6: the fixture card above is shorter than the room over the composer, so it could not see the
+  // float's height cap go. This card is taller than that room, so the cap is what keeps the composer clear.
+  for (const skin of SKINS) {
+    it(`${skin}: a float taller than the room above the composer stops above it and scrolls itself`, async () => {
+      const { ctx, page, errors } = await openSession({ skin, theme: PHOSPHOR, width: 1280 }, TALL);
+      try {
+        expect((await measure(page)).placement).toBe('float');
+        await page.locator(DOOR).click();
+        await page.waitForSelector('#overview[data-open="true"]');
+        // Every fold opened: the lists draw all their rows.
+        for (let i = 0; i < 4; i += 1) {
+          const more = page.locator('#overview .insp-more');
+          if ((await more.count()) === 0) break;
+          await more.first().click();
+        }
+        await page.waitForTimeout(200);
+        const o = await measure(page);
+        const content = await page.evaluate(() => document.getElementById('overview')!.scrollHeight);
+        expect(content, 'not vacuous: the card is taller than the room above the composer')
+          .toBeGreaterThan(o.composer.top - o.head.bottom);
+        expect(o.card!.top, 'under the header').toBeGreaterThanOrEqual(o.head.bottom - 1);
+        expect(o.card!.bottom, 'never over the composer').toBeLessThanOrEqual(o.composer.top + 1);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
 });
 
 describe('the Overview button', () => {

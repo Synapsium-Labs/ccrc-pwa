@@ -4,10 +4,12 @@
 // that answer and decides nothing of its own.
 //
 // THE COLUMN (a pane of `OVERVIEW_COLUMN_MIN` and wider): open beside the chat whenever a session opens, full height. The
-// Overview button and `i` fold it to a narrow rail holding the unfold door, for the rest of THAT visit: the session screen
-// keys the card by the session id, so the next session mounts it open again, and nothing is stored.
+// Overview button and `i` fold it to a narrow rail holding the unfold door, for the rest of THAT visit, across live
+// crossings to the float and back: the session screen keys the card by the session id, so the next session mounts it
+// open again, and nothing is stored.
 //
-// THE FLOAT (a narrower desk pane, or one not yet measured): closed on arrival; the button or `i` opens it over the chat's
+// THE FLOAT (a narrower desk pane, or one not yet measured): closed on arrival, and closed again each time the pane
+// enters the float by a live crossing (the coordinator's ruling 1, fix round 1); the button or `i` opens it over the chat's
 // right edge, `OVERVIEW_FLOAT_WIDTH` wide, under the header, leaving the composer clear. It closes on the button, `i`,
 // Escape and a pointer down in the chat. Hover opens nothing.
 //   - Escape: a window `keydown` listener in the CAPTURE phase, mounted only while the float is open, closes it and
@@ -19,8 +21,8 @@
 //     press still does what it does (no scrim). The Overview button is the one exception: it toggles the card itself.
 //
 // While placed (column or float, open or folded) it publishes `{ placement, open, toggle }` (`overviewTarget.ts`) for the
-// command layer and the header's Overview button. A move between column and float takes the new placement's own opening
-// rule. The phone's sheet is wave C: there it draws nothing and publishes nothing, and the strips stay in the chat.
+// command layer and the header's Overview button. The phone's sheet is wave C: there it draws nothing and publishes
+// nothing, and the strips stay in the chat.
 //
 // The card is a `<section aria-label="Overview">` inside `main`, never an `<aside>` nested in it (axe's
 // `landmark-complementary-is-top-level`).
@@ -60,23 +62,30 @@ export function OverviewCard({ inputs, placement, chatRef }: {
   chatRef: RefObject<HTMLElement | null>;
 }): ReactNode {
   const view = useSessionHeaderView(inputs);
-  // Open or folded, for the placement it was chosen in: a placement it was not chosen in takes that placement's own rule.
-  const [choice, setChoice] = useState(() => ({ at: placement, open: overviewOpensOn(placement) }));
-  const open = choice.at === placement ? choice.open : overviewOpensOn(placement);
+  // Open or folded, one answer per placement (the coordinator's ruling 1, fix round 1): the column's stands for the whole
+  // visit, across live crossings; the float's is set to its opening rule again each time the pane enters the float.
+  const [shown, setShown] = useState(() => ({ column: overviewOpensOn('column'), float: overviewOpensOn('float') }));
+  const [at, setAt] = useState(placement);
+  if (at !== placement) {
+    setAt(placement);
+    if (placement === 'float') setShown((s) => ({ ...s, float: overviewOpensOn('float') }));
+  }
+  const open = placement === 'sheet' ? false : shown[placement];
   const cardRef = useRef<HTMLElement | null>(null);
 
   const toggle = useCallback((): void => {
+    if (placement === 'sheet') return;
     // With focus inside, the card's controls (or the folded rail's door) are about to go, so focus goes to the button.
     if (cardRef.current?.contains(document.activeElement) === true) focusOverviewDoor();
-    setChoice({ at: placement, open: !open });
-  }, [open, placement]);
+    setShown((s) => ({ ...s, [placement]: !s[placement] }));
+  }, [placement]);
 
   const target = useMemo(() => (placement === 'sheet' ? null : { placement, open, toggle }), [placement, open, toggle]);
   usePublishOverviewTarget(target);
 
   useEffect(() => {
     if (placement !== 'float' || !open) return undefined;
-    const close = (): void => setChoice({ at: 'float', open: false });
+    const close = (): void => setShown((s) => ({ ...s, float: false }));
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (document.querySelector('[role="dialog"][data-state="open"]') !== null) return;

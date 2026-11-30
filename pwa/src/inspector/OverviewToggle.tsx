@@ -5,8 +5,9 @@
 // context. It is MOUNTED only while the session screen's card publishes a target (`OverviewCard`: at a desk, open or
 // folded), never hidden by CSS: on a phone, until wave C's handle, there is no button to find. Its name is "Overview" in
 // both states; `aria-expanded` says which, `aria-controls` names the card, and the `title` says what a tap does. It wears
-// the header's other keycaps (glyph at 44px, the word from 900), so it sits beside them. Both skins' headers place it
-// last of their doors.
+// the header's other keycaps (glyph at 44px), so it sits beside them; its word shows from 1280 and below that the glyph
+// stands alone, as the Goals door's does (`chat.css`, the coordinator's ruling A). Both skins' headers place it last of
+// their doors.
 import type { ReactNode } from 'react';
 import { Icon, Keycap } from '@ccrc/ui';
 import { commandDoor } from '../command/door';

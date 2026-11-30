@@ -1,7 +1,8 @@
 // The one element observer (session overview card, plan wave B, task B1; moved out of `screens/runColumn.ts`): the width of
 // the element a ref points at, handed to a reader that names it. L4. The runs board names its own column by it
-// (`useMeasuredColumn`) and the session screen its pane (the overview card's placement), so a measured layout has one
-// observer, not one per screen.
+// (`useMeasuredColumn`) and the session screen its pane (the overview card's placement), so a layout DECIDED from an
+// element's width has one observer, not one per screen. The session screen's two other observers publish a height as a
+// CSS variable (`--composer-h`, `--session-head-h`) and decide nothing, so they stand apart.
 import { useLayoutEffect, useState } from 'react';
 import type { RefObject } from 'react';
 
