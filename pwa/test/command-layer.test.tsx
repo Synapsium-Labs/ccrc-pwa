@@ -230,8 +230,9 @@ describe('the single keys', () => {
   // says the message box is where Send and New line act (fix round 1, review F1 and A1). Since desktop polish wave 210
   // the sheet learns them from the composer the page mounts (`composerKeys.ts`), not from the session, so the session arm
   // mounts the screen's composer beside the header host, as `SessionScreen` does; and the footnote says Esc acts outside
-  // the message box, so its "no Ctrl, Alt or ⌘ held" speaks of the other single keys only (review 4385 A2).
-  it('the sheet lists Send, New line and Stop the turn on a session under a fine pointer at any width, and nowhere else', () => {
+  // text fields, so its "no Ctrl, Alt or ⌘ held" speaks of the other single keys only (review 4385 A2, review 4419 A1).
+  // Its "none" arm is a page with no composer mounted (review 4419 A5): the Overlord chat's two rows are the next case's.
+  it('the sheet lists Send, New line and Stop the turn on a session under a fine pointer at any width, and none where no composer is mounted', () => {
     const OWN = ['Send: Enter', 'New line: Shift+Enter', 'Stop the turn, outside the message box: Esc'];
     const cases = [
       [true, true, true, true], [true, true, false, true], [false, true, true, false], [true, false, true, false],
@@ -256,7 +257,7 @@ describe('the single keys', () => {
       // and Esc acts outside it, and the single keys it speaks of are the others; without them, it speaks of the single
       // keys as before.
       const foot = sheetFoot();
-      expect(foot.includes('Send and New line act in the message box, and Esc outside it.'), `${at}: the footnote names where Send and Esc act`)
+      expect(foot.includes('Send and New line act in the message box, and Esc outside text fields.'), `${at}: the footnote names where Send and Esc act`)
         .toBe(listed);
       expect(foot.includes('Every other single key works outside text fields'), `${at}: "every other single key"`).toBe(listed);
       expect(foot.includes('The single keys work outside text fields'), `${at}: "the single keys"`).toBe(!listed);

@@ -143,7 +143,7 @@ header or the left panel. The labels are the ones above.
   disabled) lists Send and New line, as a dead or asleep session already did (round 1's A4).
 - **Sourced (A2).** Beside the rows the footnote says "Send and New line act in the message box, and Esc outside it."
   (the Esc clause only where the Esc row is listed), so its "with no Ctrl, Alt or ⌘ held" speaks of the other single keys
-  only; `useEscapeInterrupt` checks no modifier.
+  only; `useEscapeInterrupt` checks no modifier. Fix round 1 changes the clause to "and Esc outside text fields" (below).
 - **Sourced (A1, the sheet's rule).** The spoken sentence is said under a fine pointer at any width, the rule the sheet
   uses, which is where Enter sends and the interrupt is bound. It takes no room, so it needs no width: `KEYS_SPOKEN_QUERY`
   (the desk width and a fine pointer) is deleted, and the sentence reads the composer's own `finePointer`. I found no
@@ -193,13 +193,19 @@ header or the left panel. The labels are the ones above.
   (the old words). The census case was green on `main`, which is right there; it is proved by its mutants. The sentence
   case's red on `main` came from the new words; its A1 arm is proved by mutant 4 below.
 - **Measured, a mutant per changed decision**, each applied to a scratch copy under the worker's temp root, run, and put
-  back; every one red on its own case: (1) the sheet's gate read from the session again: the Overlord chat case red
-  (`Send: expected false to be true`); (2) `escapeInterrupt` passed at the Overlord chat's call site: the Overlord chat's
-  sentence case, the census and the Overlord chat sheet case red, while `overlord-chat` and `overlord-chat-part` stayed
-  green, as the review found; (3) the session screen's `useEscapeInterrupt` call removed, the prop kept: the census red; (4)
-  the sentence gated by a desk width again: the sentence case red at `wide false, fine true`, and the Overlord chat's
-  sentence case; (5) the footnote without its Esc clause: the sheet case red; (6) the Stop row listed whatever the prop
-  says: the Overlord chat sheet case red; (7) the composer not publishing: both sheet cases red.
+  back; every one red on its own case (fix round 1, review 4419 A8: each named by the code it changed): (1) the sheet's
+  gate read from the session again, `CommandLayer.tsx`'s `composer === null || !finePointer` made `session === null ||
+  !finePointer`: the Overlord chat case red (`Send: expected false to be true`); (2) `escapeInterrupt` passed at the
+  Overlord chat's call site, `OverlordChat.tsx`'s `<Composer … leading={toggle} />` given `escapeInterrupt`: the Overlord
+  chat's sentence case, the census and the Overlord chat sheet case red, while `overlord-chat` and `overlord-chat-part`
+  stayed green, as the review found; (3) the session screen's hook removed with the prop kept, `SessionScreen.tsx`'s
+  `useEscapeInterrupt({` made `void ({`: the census red; (4) the sentence gated by a desk width again, `Composer.tsx`'s
+  `{finePointer && <p className="sr-only">` made `{finePointer && window.matchMedia('(min-width: 900px)').matches && …`:
+  the sentence case red at `wide false, fine true`, and the Overlord chat's sentence case; (5) the footnote without its Esc
+  clause, `CommandLayer.tsx`'s `', and Esc outside it'` emptied: the sheet case red; (6) the Stop row listed whatever the
+  prop says, `COMPOSER_KEYS.filter((k) => !k.escape || composer.escapeInterrupt)` made `… || true)`: the Overlord chat
+  sheet case red; (7) the composer not publishing, `Composer.tsx`'s `usePublishComposerKeys(escapeInterrupt);` made `void
+  usePublishComposerKeys;`: both sheet cases red.
 - **Measured, green, through the supported runner with the local flag.** Each alone: `command-layer` (65),
   `overlord-chat` (54), `overlord-chat-part` (2), `refined-session` (10), `ask-inline` (135) and `target-slot` (3). The
   pwa type check, clean. The whole pwa unit suite on its first full run after the build: 720 files, 24230 passed, 2
@@ -210,8 +216,12 @@ header or the left panel. The labels are the ones above.
   `ask-inline` (500, 12 skipped; its first try never started, a startup error while the slice's memory cap was killing
   processes, and it passed alone on the re-run), `overlord-chat` (55), `vaul-motion` (80), `sheet-desktop-arm` (40),
   `sheet-stack-hide` (10) and `sheet-focus-ring` (32); and the other 20 browser files that read the composer or open the
-  sheet, in four batches of five, all green (839 passed, 1 expected fail, 5 skipped). No colour pairing changed, so
-  `contrast` was not run.
+  sheet, in four batches of five, all green (839 passed, 1 expected fail, 5 skipped), named here since fix round 1 (review
+  4419 A8): `auth-resume`, `helpers-rail`, `long-paste-attach`, `row-fit` and `console-spacing` (283 passed);
+  `chat-width`, `reader-mode-lab`, `role-fact`, `inspector-hide` and `instrument-desk` (157); `wheel-chain`,
+  `paste-chips`, `lanes-row`, `phone-bar` and `reader-mode` (244, 1 expected fail, 5 skipped); `lazy-screens`,
+  `build-behind`, `refined-bar`, `update-indicator` and `reader-frame` (155). No colour pairing changed, so `contrast`
+  was not run.
 - **A hook refusal, reported to the coordinator and ruled.** One shell line was refused before it ran. It held six unit
   files run alone and a search of the ledger guard's header whose pattern held the short word for the process
   environment. The refusal, word for word: "PreToolUse:Bash hook error: ccrc: this call is printing the whole
@@ -222,3 +232,52 @@ header or the left panel. The labels are the ones above.
   the six files each alone and the guard's header read with the file tool; the six are above.
 - **Measured.** The ledger guard, run as a script on the commit: passed by its `Ledger-Edit` trailer (this note), and its
   layout arm ok.
+
+### Fix round 1 (review 4419)
+
+Review 4419 found nothing that must not reach main and nothing important. The coordinator asked for one narrow round,
+because the new slot module and the real screen's prop stood with no jsdom case that went red when they broke. A6 (an
+AST read for the census) is a follow-up, not this round's.
+
+- **Sourced (A4).** `pwa/test/composer-keys.test.tsx` (new) holds the slot through the sheet a person opens: two composers
+  mounted, and the earlier one's unmount leaves the later one's keys; the open sheet follows a composer mounting and
+  unmounting under it; and a composer re-rendered with another `escapeInterrupt` replaces its keys, and its unmount after
+  the changes empties the slot.
+- **Sourced (A2, the coordinator's ruling).** A jsdom render reaches the real screen, so the census was not tightened: the
+  same file renders `SessionScreen` under the command layer, as `session-screen-refusals.test.tsx` does, opens the sheet and
+  expects Send, New line and Stop the turn, and the sentence's Escape clause.
+- **Sourced (A3).** `pwa/test/target-slot.test.ts`'s census names `session/composerKeys.ts` beside `SessionFlows` and
+  `inspectorShown`.
+- **Sourced (A1, the coordinator's ruling).** The footnote says "Send and New line act in the message box, and Esc outside
+  text fields.", the interrupt's true rule: it stands down in any input, textarea or editable element, and while a dialog
+  is open. The row title keeps "Stop the turn, outside the message box" (round 1's ruling: the message box is where an
+  operator types).
+- **Sourced (A5).** The command-layer sheet case's title says "… and none where no composer is mounted", which is what its
+  last arm checks; the Overlord chat's two rows are the next case's.
+- **Sourced (A7).** `Composer.tsx`'s header says what `onKeyDown` does: under a fine pointer a bare Enter sends and Enter
+  with any modifier held is a newline; under a coarse pointer Enter is a newline and Cmd/Ctrl+Enter sends.
+- **Sourced (A8).** The Evidence list above names the 20 batched browser files and each mutant by the code it changed.
+- **Measured, the round's mutants**, each applied to the scratch copy and put back, every one red on its own case: (R1)
+  `composerKeys.ts`'s unmount clear made unconditional, `slot.clear(latest.current)` made `slot.publish(null)`: "a
+  composer's unmount leaves the keys another composer published" red (`expected [] to deeply equal [ 'Send: Enter', …`);
+  (R2) no subscription, `slot.useValue()` made `slot.current()`: "the open sheet follows …" and the re-render case red;
+  (R3) the memo's dependencies emptied, `[escapeInterrupt]` made `[]`: the re-render case red ("no longer bound: no Stop
+  the turn"); (R4) `latest.current = mine;` deleted: the re-render case red ("unmounted after the changes: the slot is
+  empty"); (R5) `SessionScreen.tsx`'s bare `escapeInterrupt` made `escapeInterrupt={false}`, and (R6) the prop dropped:
+  the session screen case red each time; (R7) a slot of its own in `composerKeys.ts` in place of `createTargetSlot`:
+  `target-slot`'s census red; (R8) the footnote's old words, `', and Esc outside text fields'` made `', and Esc outside
+  it'`: the command-layer sheet case red. The four new cases were green on the round's code before any mutant.
+- **Measured, green, through the supported runner with the local flag, each alone:** `command-layer` (65), `target-slot`
+  (3), `refined-session` (10), `overlord-chat` (54), `ask-inline` (135) and `composer-keys` (4); the pwa type check, clean;
+  on the server, `single-definition`, `growth-check`, `growth-caps`, `anchors`, `citations`, `deviation-refs`,
+  `public-text`, `topology-clean` and `dtbd` (63 files, 1983 passed); in a real Chrome, `session-panel-words` (26) and
+  `sheet-desktop-arm` (40). The ledger guard passed by this round's `Ledger-Edit` trailer, its layout arm ok.
+- **Two hook refusals in this round, reported.** The graph gate refused two shell lines before they ran: a read-only
+  search of `SessionScreen.tsx` chained to the scratch mutant script, then the private-name scan my mail sends are gated on.
+  The refusal, word for word (the second differs only in "Denial 2 of 3"): "PreToolUse:Bash hook error: graphify gate:
+  this tree has a knowledge graph (104486 nodes, not an ancestor of HEAD) and this session has no answer from it yet.
+  Search tools open after one graph query that answers — run: `PATH="$HOME/.local/bin:$PATH" graphify query "<your
+  question in plain words>"` (`PATH="$HOME/.local/bin:$PATH" graphify path "<A>" "<B>"` for a relationship,
+  `PATH="$HOME/.local/bin:$PATH" graphify explain "<concept>"` for one concept). Denial 1 of 3; after 3 the gate opens
+  anyway." I asked how to proceed through a structured ask, whose answer was to run one graph query. I ran one, then the
+  scan, the report mail and the refused line as written.

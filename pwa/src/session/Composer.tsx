@@ -1,6 +1,8 @@
 // Composer — the prompt line. Auto-growing textarea (1→6 lines, ≥16px so iOS
-// never zoom-jumps), image attach lane, phosphor send button. Enter is newline
-// (touch-first); Cmd/Ctrl+Enter sends on desktop. When a send bounces off a
+// never zoom-jumps), image attach lane, phosphor send button. Under a fine
+// pointer a bare Enter sends and Enter with any modifier held is a newline;
+// under a coarse pointer Enter is a newline and Cmd/Ctrl+Enter sends (`onKeyDown`;
+// desktop polish wave 210, review 4419 A7). When a send bounces off a
 // half-typed server-side draft (409 draft-present), a small sheet shows that
 // draft and offers: Append anyway (draft precedes your text — both send
 // together), Replace draft (replaceDraft: true), or Cancel (the failed bubble

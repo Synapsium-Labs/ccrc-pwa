@@ -274,10 +274,13 @@ export function CommandLayer({ openNewSession }: CommandLayerProps): ReactNode {
           ))}
         </ul>
         <p className="mt-3 font-ui text-sm text-ink-secondary">
-          {/* Beside the composer's own rows the footnote is true of each of them: Send and New line act in the message box and
-              Esc outside it (review A1, fix round 1), and the single keys it speaks of are the others, so "no Ctrl, Alt or ⌘
-              held" is never said of Esc, whose interrupt checks no modifier (desktop polish wave 210, review 4385 A2). */}
-          {ownKeys.length > 0 && `Send and New line act in the message box${escListed ? ', and Esc outside it' : ''}. `}
+          {/* Beside the composer's own rows the footnote is true of each of them: Send and New line act in the message box
+              (review A1, fix round 1) and Esc outside text fields, the interrupt's true rule (it stands down in any input,
+              textarea or editable element, and while a dialog is open; desktop polish wave 210, review 4419 A1, while the
+              row's title keeps "outside the message box", where an operator types), and the single keys it speaks of are
+              the others, so "no Ctrl, Alt or ⌘ held" is never said of Esc, whose interrupt checks no modifier (review 4385
+              A2). */}
+          {ownKeys.length > 0 && `Send and New line act in the message box${escListed ? ', and Esc outside text fields' : ''}. `}
           Ctrl+K opens the palette too. {ownKeys.length > 0 ? 'Every other single key works' : 'The single keys work'} outside text
           fields, with no Ctrl, Alt or {COMMAND_KEY} held; an empty message box passes [, ] and ? on, and keeps the g chords as
           text.
