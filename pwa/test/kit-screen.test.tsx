@@ -388,6 +388,36 @@ describe('a second act before the re-read lands is not offered', () => {
     expect(within(layerRow('role:worker')).getByRole('button', { name: /^Remove pkg-a@market-a/ })).toBeEnabled();
   });
 
+  // F2: the reading hold covers the Trust toggle and Apply too, not only the layer rows.
+  it('a store read still in flight after another row\'s write lands keeps the Trust toggle disabled until the newest read is drawn', async () => {
+    await open();
+    const read = deferred<KitRead<KitStoreAnswer>>();
+    kitSpy.mockImplementationOnce(() => read.promise);
+    fireEvent.click(within(layerRow('role:worker')).getByRole('button', { name: /^Remove pkg-b@market-a/ }));
+    await settle();
+    expect(layerSpy).toHaveBeenCalledTimes(1);
+    expect(kitSpy).toHaveBeenCalledTimes(2);
+    const toggle = () => within(document.querySelector<HTMLElement>('[data-kit-source="market-b"]')!).getByRole('button', { name: /^(Trust|Stop trusting) market-b/ });
+    expect(toggle(), 'the Trust toggle is held while the read is in flight').toBeDisabled();
+    await act(async () => { read.land(view(storeOf())); });
+    await settle();
+    expect(toggle(), 'offered again once the read is drawn').toBeEnabled();
+  });
+
+  it('a store read still in flight after a layer write lands keeps Apply disabled until the newest read is drawn', async () => {
+    await open({ store: storeOf({ seeded: false }), seed: preview() });
+    const read = deferred<KitRead<KitStoreAnswer>>();
+    kitSpy.mockImplementationOnce(() => read.promise);
+    fireEvent.click(within(layerRow('project:project-a')).getByRole('button', { name: /^Remove pkg-a@market-a/ }));
+    await settle();
+    expect(layerSpy).toHaveBeenCalledTimes(1);
+    expect(kitSpy).toHaveBeenCalledTimes(2);
+    expect(within(part('seed')!).getByRole('button', { name: /Apply/ }), 'Apply is held while the read is in flight').toBeDisabled();
+    await act(async () => { read.land(view(storeOf({ seeded: false }))); });
+    await settle();
+    expect(within(part('seed')!).getByRole('button', { name: /Apply/ })).toBeEnabled();
+  });
+
   // A1: the hold is RELEASED, not only taken.
   it('Apply is offered again after a refused apply once the re-reads land', async () => {
     await open({ store: storeOf({ seeded: false }), seed: preview() });

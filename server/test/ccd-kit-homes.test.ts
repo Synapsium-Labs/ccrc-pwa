@@ -571,7 +571,8 @@ describe('ccd kit-homes: what never leaves ccd', () => {
     expect(homeOf(line, 'acct-a').marketplaces).toEqual([
       { name: 'm1', kind: 'git', location: 'https://host.example/o/r.git' },
       { name: 'm2', kind: 'url', location: 'https://host.example/m.json' },
-      { name: 'm3', kind: 'git', location: 'https://host.example/o/r.git' },
+      // An unencoded `#` ends the authority, so `u:pa` is the host and port: no host, blank (it was kept before the F1 rule).
+      { name: 'm3', kind: 'git', location: '' },
       { name: 'm4', kind: 'directory', location: '' },
       { name: 'm5', kind: 'git', location: 'host.example:o/r.git' },
       { name: 'm6', kind: 'other', location: 'https://host.example/x' },
@@ -589,6 +590,15 @@ describe('ccd kit-homes: what never leaves ccd', () => {
     const { run, line } = census();
     expect(run.stdout).not.toContain('KITCANARY9');
     expect(homeOf(line, 'acct-a').marketplaces.map((m) => m.location)).toEqual(urls.map(() => ''));
+  });
+
+  it('text after a ? or # is never read as userinfo or host and never survives', () => {
+    const urls = ['https://h?@x/KITCANARY11', 'https://h#@x/KITCANARY11', 'https://h?q=1@x/KITCANARY11', 'https://u:p@host.example/a/b?token=1#f'];
+    put('acct-a', 'plugins/known_marketplaces.json', Object.fromEntries(urls.map((url, i) => [`m${i}`, { source: { source: 'git', url } }])));
+    const { run, line } = census();
+    expect(run.stdout).not.toContain('KITCANARY11');
+    expect(line).not.toContain('KITCANARY11');
+    expect(homeOf(line, 'acct-a').marketplaces.map((m) => m.location)).toEqual(['https://h', 'https://h', 'https://h', 'https://host.example/a/b']);
   });
 
   it('a directory marketplace retains only its name, not its relative location', () => {
@@ -614,7 +624,7 @@ describe('ccd kit-homes: what never leaves ccd', () => {
     ['an https url with an empty host after userinfo', { source: 'url', url: 'https://@/KITCANARY9/mk' }],
     ['an https url with an empty authority', { source: 'url', url: 'https:///KITCANARY9/mk' }],
     ['an ssh url with a user and an empty host', { source: 'url', url: 'ssh://u@/KITCANARY9/mk' }],
-    // A real host: a host character (letter, digit or `[`) before an optional :port. A bare port, a dot, a colon is no host.
+    // A real host: a host character (a letter or digit; a lone `[` is no host) before an optional :port. A bare port, a dot, a colon is no host.
     ['an https url with a user and a bare port', { source: 'url', url: 'https://u@:1/KITCANARY10/mk' }],
     ['an https url with a bare port', { source: 'url', url: 'https://:1/KITCANARY10/mk' }],
     ['an ssh url with a user and a lone colon', { source: 'url', url: 'ssh://u@:/KITCANARY10/mk' }],
@@ -623,6 +633,9 @@ describe('ccd kit-homes: what never leaves ccd', () => {
     ['an https url whose host is a lone bracket', { source: 'url', url: 'https://[/KITCANARY10/mk' }],
     ['an https url with a user and a lone bracket host', { source: 'url', url: 'https://u@[/KITCANARY10/mk' }],
     ['a bare https scheme with nothing after it', { source: 'url', url: 'https://' }],
+    // The host class and the port arm: a host holds no `:` beyond its port, a port is digits only.
+    ['an https url whose port is letters', { source: 'url', url: 'https://h:abc/KITCANARY11/mk' }],
+    ['an https url with two colons after the host', { source: 'url', url: 'https://h:1:2/KITCANARY11/mk' }],
     // The path-field blank: a location read from a path field is a path, whatever it looks like.
     ['a file source path that is a two-segment relative path', { source: 'file', path: 'KITCANARY6/secret' }],
     ['a file source path written as an https url', { source: 'file', path: 'https://host.example/KITCANARY6' }],
@@ -638,7 +651,10 @@ describe('ccd kit-homes: what never leaves ccd', () => {
   ] as const)('a local path is reported by name only, never its location: %s', (_label, source) => {
     put('acct-a', 'plugins/known_marketplaces.json', { m1: { source }, m2: { source: { source: 'git', url: 'https://host.example/org-a/r.git' } } });
     const { run, line } = census();
-    expect(run.stdout).not.toContain('KITCANARY6');
+    for (const token of ['KITCANARY6', 'KITCANARY9', 'KITCANARY10', 'KITCANARY11']) {
+      expect(run.stdout).not.toContain(token);
+      expect(line).not.toContain(token);
+    }
     const m = homeOf(line, 'acct-a').marketplaces;
     expect(m[0]!.name).toBe('m1');
     expect(m[0]!.location).toBe('');

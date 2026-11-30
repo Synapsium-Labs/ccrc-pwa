@@ -13,7 +13,8 @@ B3) · Spec: `docs/superpowers/specs/2026-11-27-kit-design.md` §4, §7, §8 wav
     SCP source written with a user (the user removed), or a bare `owner/repo` from a bare string source or a `repo`
     field. A `path` field's value is blank whatever the kind; a scheme URL needs a real host, a run that starts with a
     letter or a digit and holds no `/`, `:` or `@`, before an optional `:port` (review 4393 N1); everything else is
-    blank. Each arm has its own canary.
+    blank. The query and fragment are dropped first, so the authority ends at the first `/`, `?` or `#` and nothing
+    after a `?` or `#` is read as userinfo or host or survives (review 4397 F1). Each arm has its own canary.
   - C2: the seed leaves a package whose marketplace no read home lists, or whose key has no `@`, out of every seeded role
     layer. The store still holds it, and the preview lists it in `leftOut` with the reason `untrusted-source`. A worker's
     drift row after the seed is not refused for it.
@@ -76,9 +77,20 @@ No launch changes, no home is written, no coord.db migration is added, and `ccd/
   seeded: no door removes a layer. No box has seeded, so none is known to hold one.
 - A bare string source or a `repo` field holding a one-slash relative path (`dir/file`) cannot be told from
   `owner/repo` and is kept; the same text in a `path` field or a `git` url is blanked.
-- An SCP source written with a user keeps its remote path, so `u@localhost:/home/x` reads `localhost:/home/x`; and a
-  scheme URL whose password holds a raw `/` keeps the text before it, since neither git nor the WHATWG URL parser reads
-  text after the first `/` as userinfo (review 4393 A7).
+- An SCP source written with a user keeps its remote path, so `u@localhost:/home/x` reads `localhost:/home/x` (review
+  4393 A7). A scheme URL whose password holds a raw `/` is no longer a limit: the text before the `/` fails the host
+  rule, so the location is blank.
+- The `graphify` skill is ccrc's own (the spec's §2 counts it with ccrc's copied skills), but the staged-tree rule cannot
+  name it without a second list: it has no `ccrc-` name and no staged tree. Until wave 4 (the spec's W2, the `ccrc`
+  package and one lane live), a home with `graphify` reads "Same, with items of its own" and lists `graphify`. The fix
+  is W2's: the `ccrc` package names `graphify`, and the census reads ccrc's own skills from that package (review 4397
+  F3, ruled a known limit).
+- Every successful write starts its own drift read, unawaited, so several censuses can run on the fleet box at once if
+  the operator writes quickly; the newest answer wins, so nothing is wrong, it only costs (review 4397 A6).
+- After a refused or step-up Apply, the button reads "Applying…" beside the refusal line until the store and preview
+  reads settle; and Apply's hold counts the store read only, so after Read again the store can land before the preview
+  and Apply is offered with the older expectation. The server refuses a moved census (`census-changed`), so no wrong act
+  lands (review 4397 A7).
 - Two devices writing the same layer at once: the door replaces the whole list (as PR A built it), so the later write
   wins. The Kit place holds its own controls until its re-read lands, which covers one device only.
 

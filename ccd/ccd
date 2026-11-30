@@ -45677,15 +45677,19 @@ _kit_plugins() {   # installed_plugins.json -> _KIT_ST and _KIT_V = [{key, versi
 }
 
 _kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name, kind, location}], the location a URL of scheme https, http, ssh, git, git+https or git+ssh, or an scp source written with a user (user removed), or an owner/repo only from a bare string source or a repo field; query and fragment dropped; a value from a path field and any other (a local path, another scheme) blank
+  # The rule, in one order: `clean` first drops everything from the first `?` or `#` (a scheme URL's authority ends at the first `/`,
+  # `?` or `#`, so nothing after one is userinfo, host or path), and only then tests the rest, so no text after a `?` or `#` is read
+  # or kept.
   # A kept scheme URL needs a real host: after the optional userinfo the host is a run that starts with a letter or digit and holds no
   # `/`, `:` or `@`, then an optional `:port` of digits (possibly empty); anything else (a bare port, a lone dot, colon or `[`, an
   # IPv6 literal, nothing after the scheme) is no host and the location is blank.
   # Only a STRING location goes out, through `clean`; any other value (an object, a number) makes the part `malformed`. A raw `/`
-  # inside a password is not stripped: neither git nor the WHATWG URL parser reads text after the first `/` as userinfo.
+  # inside a password ends the authority (neither git nor the WHATWG URL parser reads text after the first `/` as userinfo), so
+  # what stands before it is read as a host and port: `user:pa` has no port of digits and the location is blank.
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
   _kit_json "$1" '[]' '
-    def clean($own): (if test("[[:space:]\\\\]") then "" elif test("^(https?|ssh|git|git[+]https|git[+]ssh)://([^/]*@)?[A-Za-z0-9][^/:@]*(:[0-9]*)?([/]|$)"; "i") then (index("://") as $i | .[0:$i + 3] + (.[$i + 3:] | sub("^[^/]*@"; "")))
-                elif test("^[^/:@]+@[^/:@]+:") then sub("^[^/]*@(?=[^/:@]+:)"; "") elif $own and test("^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$") then . else "" end) | sub("[?#].*$"; "");
+    def clean($own): sub("[?#].*$"; "") | (if test("[[:space:]\\\\]") then "" elif test("^(https?|ssh|git|git[+]https|git[+]ssh)://([^/]*@)?[A-Za-z0-9][^/:@]*(:[0-9]*)?([/]|$)"; "i") then (index("://") as $i | .[0:$i + 3] + (.[$i + 3:] | sub("^[^/]*@"; "")))
+                elif test("^[^/:@]+@[^/:@]+:") then sub("^[^/]*@(?=[^/:@]+:)"; "") elif $own and test("^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$") then . else "" end);
     if type == "object" then to_entries | sort_by(.key) | map(
       (.value | if type == "object" then . else error("shape") end) as $v
       | (if $v | has("source") then $v.source | if type == "object" then . elif type == "string" then {source: "other", url: .} else error("shape") end else {} end) as $s
@@ -45701,9 +45705,9 @@ _kit_home_unread() {   # account detail -> the object of a home that could not b
     enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: []}'
 }
 
-_kit_ccrc_skills() {   # skills-json -> the JSON list of those that are ccrc's own: `ccrc-<x>` with a staged tree `$HOME/.cc-sessions/<x>-skill` (directory names only, no second list)
+_kit_ccrc_skills() {   # skills-json -> the JSON list of those that are ccrc's own: `ccrc-<x>` with a staged tree `$REG/<x>-skill` (directory names only, no second list)
   local n own=()
-  while IFS= read -r n; do if [[ "$n" == ccrc-?* && -d "$HOME/.cc-sessions/${n#ccrc-}-skill" ]]; then own+=("$n"); fi; done < <(jq -r '.[]' <<<"$1")
+  while IFS= read -r n; do if [[ "$n" == ccrc-?* && -d "$REG/${n#ccrc-}-skill" ]]; then own+=("$n"); fi; done < <(jq -r '.[]' <<<"$1")
   printf '%s\n' ${own[@]+"${own[@]}"} | jq -Rsc 'split("\n") | map(select(length != 0))'
 }
 
