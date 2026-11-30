@@ -166,12 +166,15 @@ describe('fleetTicketPass', () => {
       await pass();
       expect(r.calls).toEqual(['pr-state 8']);
       expect(tickets()).toHaveLength(0);
-      linking(moved, after); // the read stays cached (fresh), so this pass reads nothing that could move it again
-      await pass();
+      r.answer = (pr) => ran(prLine(pr, 'open')); // later reads change nothing
+      linking(moved, after);
+      await pass(); // the read stays cached (fresh): no read this pass
       expect(r.calls).toEqual(['pr-state 8']);
       expect(tickets()).toMatchObject([{ program: 'prog-a', epicId: epic, pr: 8 }]);
       await pass(); // the filed row's own re-read runs now; nothing files a second time
+      expect(r.calls).toEqual(['pr-state 8', 'pr-state 8']);
       expect(tickets()).toHaveLength(1);
+      expect(db.prepare('SELECT teamKey FROM project_linking WHERE project = ?').get(moved)).toEqual({ teamKey: after });
     });
   });
 
