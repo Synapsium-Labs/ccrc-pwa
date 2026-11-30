@@ -45,10 +45,14 @@ export const CAP_COUNTS_WORKING_LANE = 'cap-counts-working';
  *  monitor records each finding with the mode `shadow` and raises nothing; live, each new finding raises the ladder's
  *  `invariant-violation` latch and one blocking item. */
 export const INVARIANTS_LANE = 'invariants';
+/** The kit's row (Kit W2, spec K8, K13; D-9193): a reviewer the review dispatch mints is given the kit its role and project
+ *  layers decide, as the route field `kit`, and ccd pins it at the session's first launch. In shadow ccd records what the
+ *  launch would carry and launches as today; live, the launch carries it. Gated until ccd's live arm ships (Kit W2 PR B). */
+export const KIT_LAUNCH_LANE = 'kit-launch';
 /** The lanes the Shadow lanes card has a row for, in the card's order. */
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
-  INVARIANTS_LANE,
+  INVARIANTS_LANE, KIT_LAUNCH_LANE,
 ] as const;
 export type LaneArmLane = (typeof LANE_ARM_LANES)[number];
 export function isLaneArmLane(v: unknown): v is LaneArmLane {
@@ -304,6 +308,16 @@ export const LANE_ARM_TEXT = {
       liveNote: 'Each new violation the monitor finds raises the ladder\'s invariant-violation latch, which caps the Overlord '
         + 'at advise, and one blocking item on Waiting on you; a violation already open raises neither again.',
       gate: null,
+    },
+    [KIT_LAUNCH_LANE]: {
+      legend: 'Kit for reviewers',
+      shadowNote: 'Each reviewer is given the kit its role and project decide when it is dispatched, and at its first launch '
+        + 'the fleet box pins that kit and records what the launch would carry, in its swap log; every reviewer still '
+        + 'launches with its account home\'s own plugins and skills. The Kit page shows each pin.',
+      liveNote: 'Each reviewer dispatched from now on launches with its pinned kit and none of its account home\'s own '
+        + 'plugins, skills or hooks; a swap, a resume or a restart keeps that kit. A reviewer already running keeps the '
+        + 'launch it started with, and setting this back to Shadow changes only reviewers dispatched after it.',
+      gate: 'This lane goes live once the fleet box can launch a reviewer on its kit; until then it records only.',
     },
   },
   shadowLog: (path: string): string => `Shadow record: ${path} on the fleet box. Read it before going live.`,

@@ -76,8 +76,9 @@ describe('the migration (the plan\'s F15)', () => {
     // paste delivery (130), Docs settings (131), the readiness word's two tables (132), the account holds (133), box
     // frames (134), the request record's three tables (135), the act rows (136), the label queue (137), the request
     // ids' three columns and index (138), the frames' shape column (139, gone with the box frames table), the act
-    // journal's two (140), the witness checks' operation key (141), the follow-up's six columns (142), and the kit store's
-    // four tables (143). The reopen replays all eighteen from the version before limit samples.
+    // journal's two (140), the witness checks' operation key (141), the follow-up's six columns (142), the kit store's
+    // four tables (143), and the kit-launch lane-arm row (144). The reopen replays all nineteen from the version before limit samples.
+    first.exec("DELETE FROM lane_arm_settings WHERE lane = 'kit-launch'");
     first.exec('DROP TABLE kit_events; DROP TABLE kit_layers; DROP TABLE kit_sources; DROP TABLE kit_packages;');
     first.exec('ALTER TABLE overlord_requests DROP COLUMN followedUpAt; ALTER TABLE overlord_requests DROP COLUMN followUpReason; '
       + 'ALTER TABLE overlord_requests DROP COLUMN newsResets; ALTER TABLE overlord_requests DROP COLUMN newsSeenAt; '
@@ -99,7 +100,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 18);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 19);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);
