@@ -2,7 +2,9 @@
 // spec's order, Overview doors, Session, Programme, PR, the Landing slot (filled in wave E), Tasks, Mail, Helpers, Routing,
 // Lane. History is a door of the Overview section only (the coordinator's ruling 5 of 2026-11-30), so the card has no
 // History section. Each section draws nothing when it has nothing to show, as the Inspector's already do; the list
-// sections pass `fold`, the card's count and "show N more" (A1).
+// sections pass `fold`, the card's count and "show N more" (A1). The slot's prop is `landingSlot`, not the plan's `landing`:
+// an identifier named `landing` anywhere in pwa/src reads as a second reader of the row's landing fact
+// (`rings/pwa-one-owner.test.ts`), and this slot reads none, it only places what wave E hands it.
 //
 // The first three draw the header's own view, which the session screen builds and hands in; the rest are the Inspector's
 // shared sections, which read the open session from the route. L4: no decision here beyond the order.
@@ -19,14 +21,14 @@ import { SessionSection } from './SessionSection';
 import { TasksSection } from './TasksSection';
 import './inspector.css';
 
-export function OverviewSections({ view, landing = null }: { view: SessionHeaderView; landing?: ReactNode }): ReactNode {
+export function OverviewSections({ view, landingSlot = null }: { view: SessionHeaderView; landingSlot?: ReactNode }): ReactNode {
   return (
     <>
       <OverviewDoorsSection view={view} />
       <SessionSection view={view} />
       <ProgrammeSection view={view} />
       <PrSection />
-      {landing}
+      {landingSlot}
       <TasksSection fold />
       <MailSection fold />
       <HelpersSection fold />

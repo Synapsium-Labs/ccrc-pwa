@@ -292,7 +292,7 @@ describe('OverviewSections composes the card in the spec\'s order (A4)', () => {
       }] } as never);
     });
     const view = viewOf({ session: PR_ROW, now: NOW, childRun: childRun() }, { programme: { slug: 'port-api', title: 'Port the API' } });
-    const { container } = render(<OverviewSections view={view} landing={LANDING} />);
+    const { container } = render(<OverviewSections view={view} landingSlot={LANDING} />);
     expect(sectionIds(container)).toEqual([
       'overview', 'session', 'programme', 'pr', 'landing', 'tasks', 'mail', 'helpers', 'routing', 'lane',
     ]);
