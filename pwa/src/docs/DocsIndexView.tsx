@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { docsPageUrl, type DocsIndexRow, type DocsPageLocation, type DocsProjectsResponse } from '../../../shared/docs';
 import type { DocsSettings } from '../../../shared/docsTracker';
 import { formatAge } from '../fleet/formatReset';
-import { navigate } from '../lib/router';
+import { useDocsHost } from './browserDocsHost';
 import { ArtifactList } from './artifact/ArtifactList';
 import { docsListingHome, docsLocation } from './docsLinks';
 import { DOCS_FOLDER_TEXT, DOCS_VIEW_TEXT, fillSentence, pluralS, shortCommit } from './docsText';
@@ -78,6 +78,7 @@ function NewestLists(p: { readonly row: DocsIndexRow; readonly home: DocsPageLoc
 
 function IndexRow(p: { readonly row: DocsIndexRow; readonly sameAs: readonly string[]; readonly settings?: DocsSettings }): ReactNode {
   const { row, sameAs, settings } = p;
+  const host = useDocsHost();
   const dup = sameAs.length > 0
     ? <span className="docs-row-note">{fillSentence(DOCS_VIEW_TEXT.duplicate, { other: sameAs.join(', ') })}</span>
     : null;
@@ -87,7 +88,7 @@ function IndexRow(p: { readonly row: DocsIndexRow; readonly sameAs: readonly str
     const branch = home.ref?.kind === 'bare' ? home.ref.name : null;
     return (
       <>
-        <button type="button" className="docs-row" onClick={() => navigate(docsPageUrl(home))}>
+        <button type="button" className="docs-row" onClick={() => host.follow(docsPageUrl(home))}>
           <span className="docs-row-name">{row.project}</span>
           {row.default !== undefined && (
             <> <span className="docs-row-ref">{row.default.name} · <code>{shortCommit(row.default.commit)}</code></span></>

@@ -30,12 +30,16 @@
 // URL names the commit, and the same URL is two entries with two filters when the user went back. `openVersion` records
 // the filter it wants for the URL it opens; the page that mounts on that URL turns it into a mark in the entry it stands
 // on, as the mockup viewer does for its full-frame entry (`MockupView.tsx`'s `pendingFullFrom`). A page load clears it.
+//
+// The address, the entry's record, its moves and the version move are the Docs host's (`docsHost.ts`, the session drawer spec
+// 2026-11-30 4.2): `useReaderOnly` reads the host of its tree, and `startReaderHistory` takes one as an optional input whose default
+// is the browser adapter.
 import { useEffect, useState } from 'react';
 import {
   docListPinKey, docsPageUrl, type DocPin, type DocsFailureBody, type DocsLogOk, type DocsPageLocation, type DocsShowOk,
 } from '../../../shared/docs';
-import { onPop } from '../lib/popstate';
-import { navigate } from '../lib/router';
+import { BROWSER_DOCS_HOST, useDocsHost } from './browserDocsHost';
+import type { DocsHost } from './docsHost';
 import { docMarkdownSource } from './DocMarkdown';
 import { docsLocation } from './docsLinks';
 import type { DocsHistoryLoader, DocsLoaders } from './failures';
@@ -79,6 +83,8 @@ export interface ReaderHistoryInput {
    *  `changes` then reads only the base and marks this part (`partChangeTexts`); `text` is the part's rendered text. Absent or
    *  `null`, the body is the whole text, as before. */
   readonly part?: { readonly whole: string; readonly part: MdPart } | null;
+  /** The host a version move follows in. Absent: the browser adapter, so a caller that names none behaves as before. */
+  readonly host?: DocsHost;
 }
 
 /** The marks of the changes since a base commit, in the frame's shape. */
@@ -112,18 +118,16 @@ export function resetReaderOnlyForTests(): void {
 
 const UNAVAILABLE: ReaderPinRead = { kind: 'unavailable' };
 
-const hereUrl = (): string => location.pathname + location.search;
-
 /** The day filter of the entry the page stands on. The pending filter is the answer for the URL it was set for, and with
  *  `apply` it is spent and written into this entry's state. Any other entry answers its own mark, or none. */
-function entryOnly(apply: boolean): string | null {
+function entryOnly(apply: boolean, host: DocsHost): string | null {
   const p = pending;
-  if (p !== null && p.href === hereUrl()) {
+  if (p !== null && p.href === host.here()) {
     if (apply) {
       pending = null;
       if (p.only !== null) {
         try {
-          history.replaceState({ ...(history.state as object | null), [READER_ONLY_STATE_KEY]: p.only }, '');
+          host.setEntryState({ [READER_ONLY_STATE_KEY]: p.only });
         } catch {
           // The entry cannot be marked: this page still reads with the filter, and a reload shows none.
         }
@@ -131,21 +135,21 @@ function entryOnly(apply: boolean): string | null {
     }
     return p.only;
   }
-  const s: unknown = history.state;
-  if (typeof s !== 'object' || s === null) return null;
-  const mark = (s as Record<string, unknown>)[READER_ONLY_STATE_KEY];
+  const mark = host.entryState()[READER_ONLY_STATE_KEY];
   return typeof mark === 'string' ? mark : null;
 }
 
 /** The day filter of the history entry the page stands on, for the leaf to hand its body. It follows every move through
- *  the visit's entries (`popstate`, which the router's `navigate` fires too) and writes nothing while it renders. */
+ *  the visit's entries (the host's moves: on the page `popstate`, which the router's `navigate` fires too) and writes nothing
+ *  while it renders. */
 export function useReaderOnly(): string | null {
-  const [only, setOnly] = useState<string | null>(() => entryOnly(false));
+  const host = useDocsHost();
+  const [only, setOnly] = useState<string | null>(() => entryOnly(false, host));
   useEffect(() => {
-    const sync = (): void => setOnly(entryOnly(true));
+    const sync = (): void => setOnly(entryOnly(true, host));
     sync();
-    return onPop(sync);
-  }, []);
+    return host.onMove(sync);
+  }, [host]);
   return only;
 }
 
@@ -308,7 +312,7 @@ export function startReaderHistory(i: ReaderHistoryInput): ReaderHistoryBody {
       if (move === null) return;
       const href = docsPageUrl(docsLocation(i.page(), { kind: 'version', at: move.at }));
       pending = { href, only: move.only };
-      navigate(href);
+      (i.host ?? BROWSER_DOCS_HOST).follow(href);
     },
   };
 }

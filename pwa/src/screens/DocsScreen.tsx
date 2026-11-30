@@ -9,6 +9,8 @@
 // opened at, a link followed, a jump pushed, a Back or Forward to one; `docs/explicitPlace.ts`) and works out the header's Open in
 // browser address from it, in the console's own tab only. Its stylesheet is docs/docs.css (spec 4.14), which
 // also holds the fleet header's Docs door: this static import, through app.tsx's, puts it in the main stylesheet.
+// The address it shows and every move it makes go through the Docs host (`docs/docsHost.ts`, the session drawer spec 2026-11-30
+// 4.2): it reads the host provided above it, or the browser adapter where none is, and provides that host to everything it renders.
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import {
   DOCS_PAGE_PREFIX, docsPageUrl, docsResolvedRefLocation, isDocsFolderLocation, parseDocsPage, parseDocsRef,
@@ -41,7 +43,9 @@ import { readerChromeFor } from '../docs/reader/policy';
 import { docsRetryPlan, type DocsAnswer, type DocsLoaders, type DocsNotOk } from '../docs/failures';
 import { docsDefaultBranchFallback, docsLocation } from '../docs/docsLinks';
 import { pageAfterVariantEnded } from '../docs/docsLinkBase';
-import { onReaderLayout, readerLayoutChosenAt } from '../docs/reader/layoutPref';
+import { onReaderLayout, readerLayoutAddress, readerLayoutChosenAt, setReaderLayoutAddress } from '../docs/reader/layoutPref';
+import { useDocsHost } from '../docs/browserDocsHost';
+import { DocsHostContext } from '../docs/docsHost';
 import { folderIndexSlot, type DocsFolderLoaders, type FolderIndexSlot } from '../docs/folderPage';
 import {
   DOCS_HEAD_TEXT, DOCS_PAGE_INVALID_SENTENCE, DOCS_VIEW_TEXT, failureSentence, fillSentence, slotSentence,
@@ -56,7 +60,6 @@ import { onAuthRegained } from '../lib/auth';
 import { HighlighterContext, type HighlighterContextValue } from '../lib/highlighterContext';
 import type { HighlightStore } from '../lib/highlightStore';
 import { docsRunner, type MarkdownParser } from '../lib/markdownRunner';
-import { navigate } from '../lib/router';
 import { DocsTabContext } from '../lib/useTabLink';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { useNow } from '@ccrc/ui';
@@ -212,6 +215,15 @@ export function DocsScreen(p: {
     reader = typeof Worker === 'function' ? DEFAULT_READER : null, folders = DEFAULT_DOCS_FOLDERS,
   } = p;
   const here = path + search;
+  // The Docs host this screen reads and moves through: the one provided above it, or the browser adapter.
+  const host = useDocsHost();
+  // A layout choice made while this screen is mounted records its host's address; the slot is cleared on unmount only if it is
+  // still this screen's.
+  useEffect(() => {
+    const read = (): string => host.here();
+    setReaderLayoutAddress(read);
+    return () => { if (readerLayoutAddress() === read) setReaderLayoutAddress(null); };
+  }, [host]);
   const parsed = useMemo(() => parseDocsPage(path, search), [path, search]);
   // An outside folder's page (X2 P2.4) is no project page: it has its own head and reads through the folder loaders, so
   // the visit, the banners and `DocsHead` see `null` there, exactly as they do for a page that did not parse.
@@ -296,12 +308,13 @@ export function DocsScreen(p: {
   // A direct load's `#fragment` is honoured once, like a cross-doc link's (refinement (o)). It is the first explicit place too.
   const setFragment = visit.setFragment;
   useEffect(() => {
-    if (location.hash.length > 1) {
-      setFragment(location.hash.slice(1));
-      receivePlace(location.hash.slice(1), here);
+    const incoming = host.incomingFragment();
+    if (incoming !== null) {
+      setFragment(incoming);
+      receivePlace(incoming, here);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount: `here` is the address the incoming hash belongs to
-  }, [setFragment, receivePlace]);
+  }, [setFragment, receivePlace, host]);
 
   // The index: one GET per visit, re-made after a sign-in when it answered `auth`.
   const [index, setIndex] = useState<IndexSlot | null>(null);
@@ -428,19 +441,20 @@ export function DocsScreen(p: {
     let live = true;
     // On mount the parent router subscribes after this effect; let it install its popstate listener first.
     queueMicrotask(() => {
-      if (!live || location.pathname + location.search !== here) return;
+      if (!live || host.here() !== here) return;
       if (targetNote !== null) setNote({ at: target, text: targetNote, arrived: false });
       if (viaOwner) setTrail((t) => ({ from: [...t.from, here], next: target }));
       // The router never reads the fragment. A new project, ref or pin changes the key the visit holds it under,
       // so hand it to the replacement page as well (refinement (o)).
-      if ((viaOwner || viaRef) && location.hash.length > 1) setFragment(location.hash.slice(1), target);
+      const fragment = host.incomingFragment();
+      if ((viaOwner || viaRef) && fragment !== null) setFragment(fragment, target);
       // An explicit place held for this address goes with it to the replacement (every kind of redirect: canonical, ref, slash,
       // owner), so Open in browser keeps the effective target and the old address never reaches its href.
       setPlace((p) => placeAfterRedirect(p, here, target));
-      navigate(target + location.hash, { replace: true, from: here });
+      host.follow(target + (fragment === null ? '' : `#${fragment}`), { replace: true, from: here });
     });
     return () => { live = false; };
-  }, [target, targetNote, viaOwner, viaRef, here, setFragment]);
+  }, [target, targetNote, viaOwner, viaRef, here, setFragment, host]);
 
   // Open in browser (the header's one explicit way to a new browser tab): this document, as the page now holds it, at the explicit
   // place for it, if any. Read during this render, so a context menu, a middle click and Copy link see the current target. None in
@@ -493,7 +507,7 @@ export function DocsScreen(p: {
       );
     }
   }
-  return (
+  const screen = (
     <DocsAssetContext value={assets}>
       <ReaderModeContext value={readerMode.value}>
         <div className="docs-screen" data-draft-assets={draftAssets}>
@@ -526,4 +540,6 @@ export function DocsScreen(p: {
       </ReaderModeContext>
     </DocsAssetContext>
   );
+  // The host this screen resolved, provided to everything it renders: a reader part never chooses an adapter.
+  return <DocsHostContext value={host}>{screen}</DocsHostContext>;
 }
