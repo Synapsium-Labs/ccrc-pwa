@@ -10,7 +10,7 @@ import {
   hookWarningOf, homeOnlyLinesOf, kitAnswerOf, KIT_PART_NAMES, kitReadWords, kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, readKitDrift,
   readKitSeed, readKitStore, doorWordText, roleRowWords, seedAnswerOf, seedEmptyMajorityWords, seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows,
   trustNoticeOf, unmeasuredWords, heldRolesOf, sourceNameWords, pinLineOf, KIT_LAUNCH_WORD_TEXT, KIT_PIN_CHECK_TEXT,
-  ccrcPackageLineOf,
+  ccrcPackageLineOf, launchLineOf,
 } from '../src/kit/kitWords';
 import { CCRC_PACKAGE_STATES, KIT_LAUNCH_WORDS, type KitPin, type KitPinView } from '../../shared/kit';
 
@@ -120,7 +120,7 @@ describe('the pin line (Kit W2)', () => {
     expect(pinLineOf(pinned({ record: 'lane-env-unreadable' }))).toEqual({ text: 'Pinned (shadow): its lane\'s settings could not be read', tone: 'warn' });
   });
   it('a check that does not hold warns, before any launch word, and no wire word reaches the screen raw', () => {
-    for (const c of ['digest-differs', 'route-differs', 'route-unmeasured'] as const) {
+    for (const c of ['digest-differs', 'route-differs', 'route-absent', 'route-unmeasured'] as const) {
       const line = pinLineOf(pinned({ record: 'package-absent', recordDetail: 'x' }, c))!;
       expect(line).toEqual({ text: `Pinned (shadow): ${KIT_PIN_CHECK_TEXT[c]}`, tone: 'warn' });
       expect(line.text).not.toContain(c);
@@ -136,6 +136,40 @@ describe('the pin line (Kit W2)', () => {
     expect(driftAnswerOf(answer(pinned()))!.rows[0]!.pin).toEqual(pinned());
     expect(driftAnswerOf(answer({ state: 'pinned', pin: { ...PIN, digest: 'x' }, check: 'holds' }))!.rows[0]).not.toHaveProperty('pin');
     expect(driftAnswerOf(answer(undefined))!.rows[0]).not.toHaveProperty('pin');
+  });
+});
+
+describe('the launch line (Kit W2 fix round 1, review 4464 F2)', () => {
+  it('a pin that composes, or a row with no launch, draws no line', () => {
+    expect(launchLineOf(undefined)).toBeNull();
+    expect(launchLineOf({ state: 'composes' })).toBeNull();
+  });
+  it('a refused launch says so in words, with ccd\'s word as its sentence and a package named in brackets, and warns', () => {
+    expect(launchLineOf({ state: 'refused', word: 'package-absent:pkg-b' })).toEqual({ text: 'Its launch is refused: a package is not on the fleet box (pkg-b)', tone: 'warn' });
+    expect(launchLineOf({ state: 'refused', word: 'kit-pin-mismatch' })).toEqual({ text: 'Its launch is refused: its pin no longer matches the kit it was minted with', tone: 'warn' });
+    expect(launchLineOf({ state: 'refused', word: 'kit-pin-unreadable' })!.text).toBe('Its launch is refused: the pin that holds its kit could not be read');
+  });
+  it('every launch word reads in words under a refusal, never raw', () => {
+    for (const w of KIT_LAUNCH_WORDS) {
+      const line = launchLineOf({ state: 'refused', word: w })!;
+      expect(line.text, w).toMatch(/^Its launch is refused: \w/);
+      expect(line.text).not.toContain(w);
+    }
+  });
+  it('a word this console does not list reads generically, never raw', () => {
+    expect(launchLineOf({ state: 'refused', word: 'a-newer-word' })).toEqual({ text: 'Its launch is refused: for a reason this console does not list', tone: 'warn' });
+  });
+  it('an unmeasured launch says it could not be measured, and warns', () => {
+    expect(launchLineOf({ state: 'unmeasured' })).toEqual({
+      text: 'Whether its pin can launch could not be measured: the kit it was minted with could not be read', tone: 'warn' });
+  });
+  it('the drift answer keeps a launch it can read, and drops one it cannot (an older server sends none)', () => {
+    const answer = (launch: unknown) => ({ ok: true, census: { homesRead: 1, homesUnread: 0 }, rolesAt: null, rows: [{ ...row(), ...(launch === undefined ? {} : { launch }) }] });
+    expect(driftAnswerOf(answer({ state: 'refused', word: 'kit-pin-mismatch' }))!.rows[0]!.launch).toEqual({ state: 'refused', word: 'kit-pin-mismatch' });
+    expect(driftAnswerOf(answer({ state: 'unmeasured' }))!.rows[0]!.launch).toEqual({ state: 'unmeasured' });
+    expect(driftAnswerOf(answer({ state: 'refused' }))!.rows[0]).not.toHaveProperty('launch');
+    expect(driftAnswerOf(answer({ state: 'maybe' }))!.rows[0]).not.toHaveProperty('launch');
+    expect(driftAnswerOf(answer(undefined))!.rows[0]).not.toHaveProperty('launch');
   });
 });
 

@@ -8,10 +8,11 @@ import { createHash } from 'node:crypto';
 import { FLEET_ROLES, type FleetRole } from '../../../shared/fleetRoles.js';
 import {
   KIT_CCRC_PACKAGE, type CcrcPackageState, type CensusHome, type CensusLine, type CensusPart, type DriftCcrcPackage, type DriftRow,
-  type DriftUnmeasured, type KitDecision, type KitPinView,
+  type DriftUnmeasured, type KitDecision, type KitLaunchView, type KitPinView,
 } from '../../../shared/kit.js';
 import { LAUNCH_HOOK_COMMAND } from '../continuity/launchProfile.js';
 import { userSourceLoads } from './decideKit.js';
+import { kitPinComposeOf } from './kitRoute.js';
 import { HOME_PLUGIN_PARTS, homePartsMeasured } from './seedOf.js';
 
 /** The fingerprint the census prints for ccrc's own hook: the first 12 hex of the sha256 of `LAUNCH_HOOK_COMMAND`, the exact
@@ -41,23 +42,30 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const sorted = (xs: Iterable<string>): string[] => [...new Set(xs)].sort(compare);
 const NO_HOME_ONLY: DriftRow['homeOnly'] = { skills: [], agents: [], mcpServers: [], foreignHooks: 0 };
 
-/** A live pin that still holds composed the session's launch without its home's user source (Kit W2, the live arm): nothing loads
- *  from the home, whatever the role's profile says. Any other pin (shadow, a check that does not hold, none, unreadable) leaves the
- *  launch as the profile reads. */
-const livePinHolds = (pin: KitPinView | undefined): boolean => pin?.state === 'pinned' && pin.pin.mode === 'live' && pin.check === 'holds';
-
 /** The word a row carries for the ccrc package: the census's state, or `unmeasured` when an older ccd sent none. */
 const ccrcPackageWord = (p: CcrcPackageState | undefined): DriftCcrcPackage => (p === undefined ? 'unmeasured' : p.state);
+
+/** The launch answer a live pin gives a row (`kitPinComposeOf`, the one rule, held against ccd's own); undefined for no pin, a shadow
+ *  pin and a pin that says nothing of its launch, which leave the launch as the profile reads. */
+const launchOf = (pin: KitPinView | undefined): KitLaunchView | undefined => {
+  const c = pin === undefined ? undefined : kitPinComposeOf(pin);
+  return c === undefined || c.state === 'none' || c.state === 'shadow' ? undefined : c;
+};
 
 export function driftOf(
   s: DriftSession, census: ReadonlyMap<string, CensusHome>, kitFor: (role: FleetRole) => KitDecision, seeded: boolean,
   ccrcPackage?: CcrcPackageState, pin?: KitPinView,
 ): DriftRow {
-  const loads = s.role === 'unmeasured' || livePinHolds(pin) ? false : userSourceLoads(FLEET_ROLES[s.role].launchProfile);
+  // A live pin decides the launch (Kit W2, the live arm): ccd composes it from the pin's own entries with `--setting-sources
+  // project,local`, so nothing loads from the home whatever the role's profile says, and where the pin refuses or cannot be
+  // measured nothing is claimed of the home either. Any other pin (shadow, none, unreadable with no claim) leaves the launch as the profile reads.
+  const launch = launchOf(pin);
+  const loads = s.role === 'unmeasured' || launch !== undefined ? false : userSourceLoads(FLEET_ROLES[s.role].launchProfile);
   const packageWord = ccrcPackageWord(ccrcPackage);
-  const unmeasured = (why: DriftUnmeasured): DriftRow => ({
+  const unmeasured = (why: DriftUnmeasured | null): DriftRow => ({
     sessionId: s.sessionId, account: s.account, project: s.project, role: s.role, state: 'unmeasured', why,
     kit: [], loadsNow: [], missing: [], extra: [], homeOnly: NO_HOME_ONLY, userSourceLoads: loads, ccrcPackage: packageWord,
+    ...(launch === undefined ? {} : { launch }),
   });
 
   if (!seeded) return unmeasured('not-seeded');
@@ -65,6 +73,9 @@ export function driftOf(
   if (s.account === null) return unmeasured('account-unmeasured');
   const home = census.get(s.account);
   if (home === undefined) return unmeasured('account-not-in-census');
+  // A pin that refuses its launch, or whose route could not be read, is its own news (`launch` says which and why): what loads is
+  // neither the kit nor the home's setup, so no lists are compared and the row carries no reason of its own.
+  if (launch !== undefined && launch.state !== 'composes') return unmeasured(null);
   // A home the launch never reads cannot make a row unreadable: with the user source off the Overlord loads nothing from it.
   if (loads && !homePartsMeasured(home, DRIFT_HOME_PARTS)) return unmeasured('home-unread');
   const decision = kitFor(s.role);
@@ -72,8 +83,10 @@ export function driftOf(
 
   const entries = decision.kit.entries;
   const kitNames = new Set(entries.filter((e) => !e.builtin && e.name !== KIT_CCRC_PACKAGE).map((e) => e.name));
-  // A live pin that holds launched with its kit and nothing from the home (`--plugin-dir` per package), so what loads is the kit.
-  const loadsNow = livePinHolds(pin) ? sorted(kitNames)
+  // A live pin that composes launches its OWN entries and nothing from the home (`--plugin-dir` per package, `_kit_pin_read`'s
+  // `KIT_LIST`), so what loads is the pin's kit, not the current layers' (D-9198): a layer changed since the mint shows as drift.
+  const pinned = pin?.state === 'pinned' && launch?.state === 'composes' ? pin.pin.entries : undefined;
+  const loadsNow = pinned !== undefined ? sorted(pinned.filter((e) => !e.builtin && e.name !== KIT_CCRC_PACKAGE).map((e) => e.name))
     : loads ? sorted(home.installedPlugins.map((p) => p.key).filter((k) => home.enabledPlugins[k] === true)) : [];
   const loaded = new Set(loadsNow);
   const missing = sorted([...kitNames].filter((n) => !loaded.has(n)));
@@ -91,5 +104,6 @@ export function driftOf(
     sessionId: s.sessionId, account: s.account, project: s.project, role: s.role,
     state: missing.length === 0 && extra.length === 0 ? 'same' : 'differs', why: null,
     kit: entries, loadsNow, missing, extra, homeOnly, userSourceLoads: loads, ccrcPackage: packageWord,
+    ...(launch === undefined ? {} : { launch }),
   };
 }

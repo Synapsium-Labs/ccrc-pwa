@@ -183,7 +183,7 @@ export const KIT_ROUTE_VERSION_RE = /^(?!\.{1,2}$)[A-Za-z0-9._+-]{1,64}$/;
  *  Shadow journals them and launches as today; the live arm refuses the spawn on them (`kit-live-refused`), and a pin keeps the
  *  word its first launch decided (`package-absent:<name>`, `home-instructions-dropped[:<why>]` carry a detail). */
 export const KIT_LAUNCH_WORDS = ['package-absent', 'ccrc-package-absent', 'lane-env-unreadable', 'route-kit-malformed', 'kit-pin-mismatch',
-  'kit-pin-unreadable', 'kit-settings-unmergeable', 'kit-flags-conflict', 'home-instructions-dropped'] as const;
+  'kit-pin-unreadable', 'kit-pin-missing', 'kit-vocab-unavailable', 'kit-settings-unmergeable', 'kit-flags-conflict', 'home-instructions-dropped'] as const;
 export type KitLaunchWord = (typeof KIT_LAUNCH_WORDS)[number];
 
 /** `$REG/<id>.kitpin`, as its one reader (`registry.ts#kitPinOf`) decodes ccd's line: what the session's first launch was
@@ -201,15 +201,35 @@ export interface KitPin {
 }
 
 /** How the server's re-measure reads a pin beside the route it was minted from (`kitPinCheckOf`). */
-export type KitPinCheck = 'holds' | 'digest-differs' | 'route-differs' | 'route-unmeasured';
-const KIT_PIN_CHECK_MAP: Record<KitPinCheck, true> = { holds: true, 'digest-differs': true, 'route-differs': true, 'route-unmeasured': true };
+export type KitPinCheck = 'holds' | 'digest-differs' | 'route-differs' | 'route-absent' | 'route-unmeasured';
+const KIT_PIN_CHECK_MAP: Record<KitPinCheck, true> = { holds: true, 'digest-differs': true, 'route-differs': true, 'route-absent': true, 'route-unmeasured': true };
 const KIT_PIN_CHECKS: readonly KitPinCheck[] = Object.keys(KIT_PIN_CHECK_MAP) as KitPinCheck[];
 
-/** A session's pin, as a drift row carries it: none, the pin and its check, or why it could not be read. */
+/** What the route's `kit` is to a pin too torn to read, as ccd asks it (`_kit_pin_read`): `shadow` is a valid shadow route (the
+ *  session launches as today), `other` is any other route or none (a live launch refuses), `unmeasured` is a route the server
+ *  could not read. */
+export const KIT_TORN_PIN_ROUTES = ['shadow', 'other', 'unmeasured'] as const;
+export type KitTornPinRoute = (typeof KIT_TORN_PIN_ROUTES)[number];
+
+/** A session's pin, as a drift row carries it: none, the pin and its check, or why it could not be read. `route` is optional on
+ *  the wire (an older server and a listing whose pins were not measured say none, and then no launch claim is made). */
 export type KitPinView =
   | { state: 'none' }
   | { state: 'pinned'; pin: KitPin; check: KitPinCheck }
-  | { state: 'unreadable'; detail: string };
+  | { state: 'unreadable'; detail: string; route?: KitTornPinRoute };
+
+/** What a session's pin makes of its launch, the one answer both sides give (`kitPinComposeOf`, `server/src/kit/kitRoute.ts`): `composes`
+ *  (a live pin the launch is composed from), `refused` (ccd refuses the spawn, with its word), `unmeasured` (the server cannot
+ *  tell). A drift row carries it for a live pin only; a shadow pin and none leave the launch as the profile reads. */
+export const KIT_LAUNCH_STATES = ['composes', 'refused', 'unmeasured'] as const;
+export type KitLaunchView = { state: 'composes' } | { state: 'unmeasured' } | { state: 'refused'; word: string };
+
+/** The one reviver of a wire `KitLaunchView`: the view when it is exactly its shape (a `word` only on `refused`), else null. */
+export function reviveKitLaunchView(v: unknown): KitLaunchView | null {
+  if (!isObj(v) || !(KIT_LAUNCH_STATES as readonly unknown[]).includes(v.state)) return null;
+  if (v.state === 'refused') return typeof v.word === 'string' && v.word.length > 0 ? { state: 'refused', word: v.word } : null;
+  return v.word === undefined ? { state: v.state as 'composes' | 'unmeasured' } : null;
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isEntry = (e: unknown): e is KitEntry => isObj(e) && typeof e.name === 'string' && typeof e.version === 'string' && typeof e.builtin === 'boolean';
@@ -219,7 +239,12 @@ const isEntry = (e: unknown): e is KitEntry => isObj(e) && typeof e.name === 'st
 export function reviveKitPinView(v: unknown): KitPinView | null {
   if (!isObj(v)) return null;
   if (v.state === 'none') return { state: 'none' };
-  if (v.state === 'unreadable') return typeof v.detail === 'string' ? { state: 'unreadable', detail: v.detail } : null;
+  if (v.state === 'unreadable') {
+    if (typeof v.detail !== 'string') return null;
+    // The route word is optional and checked on its own: one this reader does not list is dropped, and the view stays readable.
+    return (KIT_TORN_PIN_ROUTES as readonly unknown[]).includes(v.route) ? { state: 'unreadable', detail: v.detail, route: v.route as KitTornPinRoute }
+      : { state: 'unreadable', detail: v.detail };
+  }
   if (v.state !== 'pinned' || !isObj(v.pin) || !(KIT_PIN_CHECKS as readonly unknown[]).includes(v.check)) return null;
   const p = v.pin;
   const ok = (KIT_ROUTE_MODES as readonly unknown[]).includes(p.mode) && typeof p.role === 'string' && /^[a-z]{1,16}$/.test(p.role)
@@ -261,6 +286,9 @@ export interface DriftRow {
   /** The kit ccd pinned at the session's first launch, as the server re-measured it (Kit W2). Optional: an older server sends
    *  none, which the console reads as no pin. */
   pin?: KitPinView;
+  /** What a live pin makes of the session's launch (Kit W2 fix round 1, review 4464 F2; `kitPinComposeOf`). Optional: an older
+   *  server sends none, and a shadow pin, no pin and a pin that was not measured carry none. */
+  launch?: KitLaunchView;
   /** The ccrc package's state as the census measured it. Optional on the wire (an older server sends none, which the console's
    *  one reader, `driftRowOf`, reads as `unmeasured`); the server always sets it. */
   ccrcPackage?: DriftCcrcPackage;

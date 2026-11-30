@@ -357,7 +357,7 @@ compares), unique by name, and holds `ccrc=builtin`.
 A number from the programme's issued block is defined here only for a departure this plan does not foresee, or for the
 `ccd/ccd` growth waiver, in the commit that first names it.
 
-- **D-9196** — `ccd/ccd` grows by 100 net code lines against the merge-base, past the per-PR limit of 40, and the growth
+- **D-9196** — `ccd/ccd` grows by 106 net code lines (100 before fix round 1's missing-pin refusal and shadow checks) against the merge-base, past the per-PR limit of 40, and the growth
   waiver `server/test/growth-waivers/D-9196-ccd-ccd.json` allows it (Task 3). The lines are the kit's live arm
   (`_kit_live_compose`, `_kit_pin_read`, the live and refusal arms of `_kit_spawn_compose`), the read-only pre-check
   `_kit_launch_ok` that `cmd_swap`, `_swap_refuse`'s restart and `cmd_start` ask before a pane ends, the
@@ -381,3 +381,18 @@ A number from the programme's issued block is defined here only for a departure 
     teardown, `_swap_refuse`'s restart stays down with the kit's word, and `cmd_start` refuses before it writes. The pin
     rules have one reader, `_kit_pin_read`, shared by the spawn and the check. `kit-flags-conflict` and a failed merge
     or write are still caught only at the spawn, since the check does not know the spawn's flags.
+- **D-9198** — Task 6 departs from this plan's "loadsNow and homeOnly are empty" for a live pin (review 4464 F1, the
+  coordinator's ruling in fix round 1). A live pin that composes reports `loadsNow` from the pin's own entries, less the
+  builtin and `ccrc`, because that is what ccd launches with `--plugin-dir`, and `missing` and `extra` compare it with
+  the current layer decision. So a role or project layer changed since the pin shows as drift. `userSourceLoads` stays
+  false and `homeOnly` empty.
+- **D-9200** — the launch rig departs from Tasks 1 and 7 as written (review 4464 A4, recorded here as well as in the
+  task note):
+  - Task 1's scenarios carry their own guard rows rather than joining `KIT_SCENARIOS`, whose rows demand wave 4's
+    canary set.
+  - The rig gains a second scenario key, `repoUnderHome`, beside `kitCcrc`, so the workspace sits under the fixture HOME
+    as on the fleet.
+  - M7's two ancestor-memory scenarios are extra to the plan's three readings: the coordinator asked for M7 after M5
+    read off.
+  - The rig's `graphify` tree is a one-file stand-in, because its installer assembles from a package the rig does not
+    have. M4 does not read it.

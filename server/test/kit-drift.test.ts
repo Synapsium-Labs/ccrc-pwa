@@ -172,9 +172,10 @@ describe('driftOf: homeOnly', () => {
   });
 
   describe('a live pin that holds loads nothing from the home', () => {
-    const pinOf = (mode: 'shadow' | 'live', check: Extract<KitPinView, { state: 'pinned' }>['check']): KitPinView => ({
+    const pinOf = (mode: 'shadow' | 'live', check: Extract<KitPinView, { state: 'pinned' }>['check'], entries: readonly KitEntry[] = [ccrcEntry],
+      over: Partial<Extract<KitPinView, { state: 'pinned' }>['pin']> = {}): KitPinView => ({
       state: 'pinned', check,
-      pin: { mode, role: userRole, digest: 'a'.repeat(64), entries: [ccrcEntry], ccrcVersion: null, at: 1, record: 'ok', recordDetail: null },
+      pin: { mode, role: userRole, digest: 'a'.repeat(64), entries, ccrcVersion: null, at: 1, record: 'ok', recordDetail: null, ...over },
     });
     const h = home('acct-a', {
       installedPlugins: [plugin('pkg-a@market-a')], enabledPlugins: enabled('pkg-a@market-a'),
@@ -182,20 +183,62 @@ describe('driftOf: homeOnly', () => {
     });
     const rowFor = (pin: KitPinView | undefined) => driftOf(session(userRole), censusOf(h), () => kitOf(), true, READ_PKG, pin);
 
-    it('userSourceLoads is false, and loadsNow and homeOnly are empty', () => {
+    it('userSourceLoads is false and homeOnly is empty; the home\'s own plugin is not what loads', () => {
       expect(rowFor(pinOf('live', 'holds'))).toMatchObject({
         userSourceLoads: false, loadsNow: [], extra: [], state: 'same', homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 0 },
+        launch: { state: 'composes' },
       });
     });
 
-    it('a live pin that holds loads its kit: the kit\'s packages are loadsNow, none missing, the row reads same', () => {
-      const withPkg = kitOf('pkg-b@market-a');
-      const row = driftOf(session(userRole), censusOf(h), () => withPkg, true, READ_PKG, pinOf('live', 'holds'));
+    // Review 4464 F1, D-9198: what loads is what ccd launches, the PIN's entries (less the built-ins), never the current layer decision.
+    it('loadsNow is the pin\'s own entries: the same decision reads same', () => {
+      const pin = pinOf('live', 'holds', [ccrcEntry, entry('pkg-b@market-a')]);
+      const row = driftOf(session(userRole), censusOf(h), () => kitOf('pkg-b@market-a'), true, READ_PKG, pin);
       expect(row).toMatchObject({ userSourceLoads: false, loadsNow: ['pkg-b@market-a'], missing: [], extra: [], state: 'same' });
     });
 
+    it('a package the layers gained since the pin was minted is missing (pkg-b was never a --plugin-dir): the row differs', () => {
+      const row = driftOf(session(userRole), censusOf(h), () => kitOf('pkg-b@market-a'), true, READ_PKG, pinOf('live', 'holds'));
+      expect(row).toMatchObject({ userSourceLoads: false, loadsNow: [], missing: ['pkg-b@market-a'], extra: [], state: 'differs', launch: { state: 'composes' } });
+    });
+
+    it('a package the layers lost since the pin was minted is extra: the row differs', () => {
+      const pin = pinOf('live', 'holds', [ccrcEntry, entry('pkg-b@market-a'), entry('pkg-a@market-a')]);
+      const row = driftOf(session(userRole), censusOf(h), () => kitOf('pkg-a@market-a'), true, READ_PKG, pin);
+      expect(row).toMatchObject({ loadsNow: ['pkg-a@market-a', 'pkg-b@market-a'], missing: [], extra: ['pkg-b@market-a'], state: 'differs' });
+    });
+
+    it('a live pin whose route is absent composes like one that holds (ccd: an absent route is no mismatch)', () => {
+      expect(rowFor(pinOf('live', 'route-absent'))).toMatchObject({ userSourceLoads: false, loadsNow: [], state: 'same', launch: { state: 'composes' } });
+    });
+
+    // Review 4464 F2: one answer per pin, the same on both sides. A pin that does not compose is never read as loading its kit
+    // or as loading the home's own setup: the row is unmeasured and its `launch` says why.
     it.each([
-      ['a live pin whose check does not hold', pinOf('live', 'digest-differs')],
+      ['its first launch recorded a refusal', pinOf('live', 'holds', undefined, { record: 'package-absent', recordDetail: 'pkg-b' }), { state: 'refused', word: 'package-absent:pkg-b' }],
+      ['its digest differs', pinOf('live', 'digest-differs'), { state: 'refused', word: 'kit-pin-mismatch' }],
+      ['its route differs', pinOf('live', 'route-differs'), { state: 'refused', word: 'kit-pin-mismatch' }],
+      ['its route could not be read', pinOf('live', 'route-unmeasured'), { state: 'unmeasured' }],
+    ] as const)('a live pin whose launch is not composed (%s) says so and reads unmeasured, loading nothing from the home', (_n, pin, launch) => {
+      const row = rowFor(pin);
+      expect(row).toMatchObject({
+        state: 'unmeasured', why: null, userSourceLoads: false, loadsNow: [], missing: [], extra: [], kit: [], launch,
+        homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 0 },
+      });
+    });
+
+    it('a torn pin with no valid shadow route is refused kit-pin-unreadable; with one it behaves as today', () => {
+      expect(rowFor({ state: 'unreadable', detail: 'd', route: 'other' })).toMatchObject({ state: 'unmeasured', launch: { state: 'refused', word: 'kit-pin-unreadable' }, userSourceLoads: false });
+      expect(rowFor({ state: 'unreadable', detail: 'd', route: 'shadow' })).toEqual(rowFor(undefined));
+    });
+
+    it('a refused pin reads its own word even when the account is not in the census (the pin is the stronger news)', () => {
+      const row = driftOf(session(userRole, 'acct-x'), censusOf(h), () => kitOf(), true, READ_PKG, pinOf('live', 'digest-differs'));
+      expect(row.launch).toEqual({ state: 'refused', word: 'kit-pin-mismatch' });
+      expect(row.why).toBe('account-not-in-census');
+    });
+
+    it.each([
       ['a shadow pin that holds', pinOf('shadow', 'holds')],
       ['no pin view', undefined],
       ['no pin', { state: 'none' } as KitPinView],
