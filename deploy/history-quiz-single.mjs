@@ -62,6 +62,8 @@
 // --out holding this setup's setup.json. Its spawns use a transient directory under the system temp and run with the
 // account's real HOME and CLAUDE_CONFIG_DIR. --budget is one week's total, the arms and the judge together (OQ3's weekly
 // cap, 5M token-equivalents): the arms stop at it on the week's ledger, and the judge's cap is what the arms left of it.
+// Step 0b, every pilot round and probe, spends from its own allowance apart from it (run 4431, PILOT_ALLOWANCE): the
+// ledger records every row, and the arms' gate and the judge's cap leave out step 0b's rows (spendPartsOf).
 // The gate runs before every spawn, so the ledger can end at most two whole runs (the batch's concurrency) past a stop;
 // the arms' and the judge's overshoots do not stack, since the judge refuses once the arms' spend has reached --budget.
 // The 70% limits threshold still bounds each account's pool at every spawn, whichever stop comes first. The source
@@ -112,7 +114,13 @@ const PREFIX = 'ccrc history-quiz-single';
 // ── the words, the kinds and the paths ──────────────────────────────────────────────────────────────────────────────
 /** This file's own refusal words, beside the driver's DRIVER_REASONS: `in-session` (CLAUDECODE is set: the quiz is the
  *  operator's, never a session's) and `release-moved` (one week's arms ran on one release, and its judge on the same). */
-export const QUIZ_SINGLE_REASONS = Object.freeze(['in-session', 'release-moved', 'repilot-release-moved', 'account-moved', ...SKILL_WORDS]);
+export const QUIZ_SINGLE_REASONS = Object.freeze(['in-session', 'release-moved', 'repilot-release-moved', 'account-moved', 'pilot-allowance-exhausted', ...SKILL_WORDS]);
+/** Run 4431: the pilot's own allowance, in the ledger's token-equivalents, the operator's ruling of 2026-11-30. Every step 0b
+ *  round and probe of a week (its ledger rows under `quiz/step0b/`) spends from it, apart from the week's --budget, which is
+ *  the arms' and the judge's alone, so a week spends at most --budget and this. It holds one pilot's two rounds with a
+ *  re-pilot's restricted round beside them: 2026-W49's step 0b spent 977,831. A week whose step 0b reaches it stops at the
+ *  pilot, on `pilot-allowance-exhausted`, and never reaches the arms. */
+export const PILOT_ALLOWANCE = 1000000;
 /** A refusal in one of QUIZ_SINGLE_REASONS' words. */
 export class QuizSingleRefusal extends Error {
   /** @param {string} word  @param {string} detail */
@@ -775,7 +783,8 @@ export const step0bFailedRel = (mode, round) => `${SECTION}/step0b/${mode}.faile
  *  release installed now it is resumed as it stands, and on any other release it refuses repilot-release-moved, so one
  *  pilot result never mixes two releases (fix round 1, F2). Otherwise it keeps the failed result beside the new one and
  *  pins this week to the release measured now for the next round, so the pilot and every arm after it run on one release,
- *  as pinArmsRelease requires. The spend ledger is this --out's, so the pilot's spend counts toward the week's one --budget.
+ *  as pinArmsRelease requires. The spend ledger is this --out's, so every pilot of the week spends from its one pilot
+ *  allowance (run 4431, PILOT_ALLOWANCE), never from --budget.
  *  Run 4398 fix round 1: a pilot is the pair of its restricted round and, when due, its fallback round, and this reads the pair
  *  (repilotPairOf). A pilot whose fallback round passed is a passed pilot, as a pass under restricted is (F1). A pilot whose
  *  fallback round is under way on the pin's key is resumed as it stands, on its own release only (F2). Otherwise the pilot is
@@ -1012,7 +1021,9 @@ export async function armsCommand(flags, env, deps = { recheck: recheckBatch, pa
     try {
       settleWeekAccount(out, setup.sha256, s.account, account, { write: true });   // before the first spawn
       const startedMs = Date.now();
-      const gate = batchGate({ out, home, accountId: launch.accountId, budget: s.budget, limits: s.limits });
+      // run 4431: step 0b spawns behind the pilot's own allowance, the arms behind --budget less nothing of step 0b's
+      const gate = phaseGateOf({ out, home, accountId: launch.accountId, budget: s.budget, limits: s.limits }, 'arms');
+      const pilotGate = phaseGateOf({ out, home, accountId: launch.accountId, budget: s.budget, limits: s.limits }, 'pilot');
       const expected = await freshExpected({ launch, home, out, lang: env.LANG });
       // stage B, B0 and fix round 1: the pin records the key, the build, the gate's code, the pilot files and the skill
       const key = pilotKeyOf(expected.claude_code_version, { state: 'measured', files: expected.code_shas }, pilotCode, skill.sha256);
@@ -1028,7 +1039,7 @@ export async function armsCommand(flags, env, deps = { recheck: recheckBatch, pa
       // An arm left to run, measured before step 0b: with none, a passed step 0b result is never probed again (F4-b).
       const open = singleStatesOf(ctx, questions);
       settleAnswers(ctx, open);
-      const step0b = await step0bOf({ setupSha256: setup.sha256, storeId, out, home, launch, gate, claim, expected, model: s.arm_model,
+      const step0b = await step0bOf({ setupSha256: setup.sha256, storeId, out, home, launch, gate: pilotGate, claim, expected, model: s.arm_model,
         settingsMode: s.settings_mode, lang: env.LANG, limits: s.limits, q: questions[0], cardCtx, transcript, timeoutMs: deps.timeoutMs,
         reprobe: open.some((st) => st.next.length > 0), repilot, skill });
       ctx.settingsMode = step0b.mode;   // run 4398: the week's arms run under the mode its step 0b passed in
@@ -1124,12 +1135,46 @@ export function judgeJobsAgreed({ items, map, idx, freshIdx }) {
  *  runs before every spawn, so the ledger can end at most two whole runs (the batch's concurrency) past it; the arms' and
  *  the judge's overshoots do not stack, since the judge refuses here once the arms' spend has reached --budget. The driver's judge gate counts only judge rows against its cap, so a resumed
  *  judge neither counts its own rows twice nor starts on a fresh budget: it stops where the first one would have. A cap
- *  at or under nothing refuses `budget-exhausted` before any spawn.  @param {string} out  @param {number} budget */
+ *  at or under nothing refuses `budget-exhausted` before any spawn. Run 4431: step 0b's rows are the pilot's allowance's, so
+ *  they are left out with the judge's own (spendPartsOf).  @param {string} out  @param {number} budget */
 function judgeCapOf(out, budget) {
-  const rows = spendLinesOf(out);
-  const outside = rows.reduce((a, r) => a + r.tokens, 0) - judgeSpentOf(rows);
+  const outside = spendPartsOf(spendLinesOf(out)).arms;
   if (outside >= budget) refuse('budget-exhausted', `spent ${outside} of ${budget} before the judge: --budget is the week's, arms and judge together`);
   return budget - outside;
+}
+
+/** Run 4431: a week's ledger rows in three parts. `pilot` is step 0b's rows, every pilot round and probe, which spend from
+ *  PILOT_ALLOWANCE. `judge` is the judge's rows (judgeSpentOf). `arms` is every other row, which with the judge's spends from
+ *  --budget. `total` is every row, the ledger as spentSoFar sums it. Pure; the rows are spendLinesOf's, already validated.
+ *  @param {Array<{name: string, tokens: number}>} rows  @returns {{ pilot: number, judge: number, arms: number, total: number }} */
+export function spendPartsOf(rows) {
+  let pilot = 0;
+  let total = 0;
+  for (const row of rows) {
+    total += row.tokens;
+    if (row.name.startsWith(`${SECTION}/step0b/`)) pilot += row.tokens;
+  }
+  const judge = judgeSpentOf(rows);
+  return { pilot, judge, arms: total - pilot - judge, total };
+}
+
+/** Run 4431: the gate one phase of `arms` spawns behind. Phase `pilot` (every step 0b round and probe) stops once step 0b's rows
+ *  reach PILOT_ALLOWANCE, on `pilot-allowance-exhausted`. Phase `arms` stops once every row outside step 0b reaches --budget,
+ *  on `budget-exhausted`. Then the driver's own batchGate runs, its limits half as before. Its budget is the room this gate just
+ *  measured, put in whole-ledger terms (the ledger's total, less this phase's spend, plus its cap). It reads the ledger again,
+ *  so its budget half can only stop a run that landed between the two reads. A soft stop, as batchGate's is: it admits a spawn
+ *  while the spend is under the cap, so the ledger can end up to the batch's concurrency in whole runs past it. */
+function phaseGateOf({ out, home, accountId, budget, limits }, phase) {
+  const cap = phase === 'pilot' ? PILOT_ALLOWANCE : budget;
+  return () => {
+    const parts = spendPartsOf(spendLinesOf(out));
+    const spent = phase === 'pilot' ? parts.pilot : parts.total - parts.pilot;
+    if (spent >= cap && phase === 'pilot') {
+      throw new QuizSingleRefusal('pilot-allowance-exhausted', `spent ${spent} of ${cap} on step 0b: the pilot's own allowance (the operator's ruling of 2026-11-30), apart from --budget`);
+    }
+    if (spent >= cap) refuse('budget-exhausted', `spent ${spent} of ${cap} outside step 0b: --budget is the week's, arms and judge together`);
+    batchGate({ out, home, accountId, budget: parts.total - spent + cap, limits })();
+  };
 }
 
 /** `judge`: the non-correct answers of the one arm (judgeItemsOf over [TREATMENT_ARM]: a correct answer never reaches the

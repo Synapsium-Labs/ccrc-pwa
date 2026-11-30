@@ -293,8 +293,8 @@ describe('Task 3: the module refuses inside a pane and inside a session before i
   });
 
   it('its words: the driver\'s, plus its own, and only those (run 3538 adds account-moved)', () => {
-    // stage B, B1 adds the two skill-source words
-    expect([...QS.QUIZ_SINGLE_REASONS]).toEqual(['in-session', 'release-moved', 'repilot-release-moved', 'account-moved', 'skill-source-unmeasured', 'skill-source-moved']);
+    // stage B, B1 adds the two skill-source words; run 4431 adds the pilot allowance's stop
+    expect([...QS.QUIZ_SINGLE_REASONS]).toEqual(['in-session', 'release-moved', 'repilot-release-moved', 'account-moved', 'pilot-allowance-exhausted', 'skill-source-unmeasured', 'skill-source-moved']);
     for (const w of QS.QUIZ_SINGLE_REASONS as string[]) expect(D.DRIVER_REASONS, w).not.toContain(w);
     expect(() => new QS.QuizSingleRefusal('in-pane', 'x')).toThrow(TypeError);
   });
@@ -446,7 +446,8 @@ describe('Task 4: arms runs step 0b\'s probes first, then the treatment arm alon
   });
 
   it('the run stops at the budget, with the stop in the summary, and nothing is retried', async () => {
-    const w = await week({ budget: '600' });
+    // run 4431: step 0b spends from the pilot's allowance, so the budget is set under one arm batch's spend (two runs of 65)
+    const w = await week({ budget: '100' });
     const r = await run(w.home, w.argv(), FAKE);
     expect(r.refusal?.word).toBe('budget-exhausted');
     expect(json(join(w.out, 'quiz', 'arms-summary.json')).stop).toMatchObject({ word: 'budget-exhausted', kind: 'stop' });
@@ -454,7 +455,7 @@ describe('Task 4: arms runs step 0b\'s probes first, then the treatment arm alon
   });
 
   it('a resumed arms on another release refuses release-moved: one week runs on one release', async () => {
-    const w = await week({ budget: '600' });
+    const w = await week({ budget: '100' });   // run 4431: the arms stop part-way, step 0b being apart from --budget
     await run(w.home, w.argv(), FAKE);
     setRelease(w.home, 'v9.9.9');
     const again = await run(w.home, w.argv(), FAKE);
@@ -737,6 +738,9 @@ describe('fix round 1: a --out the module did not make is never adopted (F1), an
 });
 
 describe('fix round 1: --budget is the week\'s, the arms and the judge together (F3)', () => {
+  /** Run 4431: the ledger's rows outside step 0b, which spends from the pilot's own allowance: what --budget's arms spent. */
+  const armsSideOf = (out: string): number => (D.spendLinesOf(out) as R[])
+    .filter((l) => !(l.name as string).startsWith('quiz/step0b/')).reduce((a, l) => a + (l.tokens as number), 0);
   it('the judge\'s cap is what the arms left of --budget, and a resumed judge stops at the same point', async () => {
     const w = await week();
     // Each judge run spends 65 and labels nothing, so every job owes a second attempt. The gate runs before every spawn,
@@ -745,11 +749,11 @@ describe('fix round 1: --budget is the week\'s, the arms and the judge together 
     writeFileSync(join(w.home, STUB_DIR, 'default.jsonl'), stream({ text: 'LABEL: fixture' }));
     const scratch = freshOut('measure');
     expect((await run(w.home, ['arms', '--out', scratch, ...inp('setup', w.s), ...inp('frozen', w.fz)], FAKE)).refusal).toBeNull();
-    const armsSpend = D.spentSoFar(scratch) as number;
+    const armsSpend = armsSideOf(scratch);   // run 4431: step 0b's rows are the pilot allowance's, not --budget's
     expect(armsSpend, 'fixture: the arms spend something').toBeGreaterThan(0);
     reSetup(w, { budget: armsSpend + 1 });
     expect((await run(w.home, w.argv(), FAKE)).refusal).toBeNull();
-    expect(D.spentSoFar(w.out), 'the arms spend the same on the week\'s ledger').toBe(armsSpend);
+    expect(armsSideOf(w.out), 'the arms spend the same on the week\'s ledger').toBe(armsSpend);
     const sumPath = join(w.out, 'quiz', 'arms-summary.json');
     const judgeArgv = ['judge', '--out', w.out, ...inp('setup', w.s), ...inp('frozen', w.fz), '--arms-summary', sumPath, '--arms-summary-sha256', shaOfFile(sumPath)];
     const at = runs(w.home).length;
@@ -766,15 +770,15 @@ describe('fix round 1: --budget is the week\'s, the arms and the judge together 
     const w = await week();
     const scratch = freshOut('measure');
     expect((await run(w.home, ['arms', '--out', scratch, ...inp('setup', w.s), ...inp('frozen', w.fz)], FAKE)).refusal).toBeNull();
-    const armsSpend = D.spentSoFar(scratch) as number;
+    const armsSpend = armsSideOf(scratch);   // run 4431: step 0b's rows are the pilot allowance's, not --budget's
     reSetup(w, { budget: armsSpend + 1 });
     expect((await run(w.home, w.argv(), FAKE)).refusal).toBeNull();
     // One more arms-side row (a repeated name, as the ledger allows) takes the arms' spend past the whole --budget.
     const ledger = join(w.out, 'spend.jsonl');
     const rows = readFileSync(ledger, 'utf8').split('\n').filter((l) => l !== '');
-    const extra = rows.find((l) => !l.includes('/judge/') && (JSON.parse(l) as R).tokens > 0)!;
+    const extra = rows.find((l) => !l.includes('/judge/') && !l.includes('/step0b/') && (JSON.parse(l) as R).tokens > 0)!;
     writeFileSync(ledger, `${rows.join('\n')}\n${extra}\n`);
-    const outside = D.spentSoFar(w.out) as number;
+    const outside = armsSideOf(w.out);
     expect(outside).toBeGreaterThan(armsSpend);
     const sumPath = join(w.out, 'quiz', 'arms-summary.json');
     const at = runs(w.home).length;
@@ -933,7 +937,8 @@ describe('quiz-pilot-checks ruling 5: arms --repilot pilots a failed week again 
     expect(questionRuns(w.home).length, 'the arms ran after the passing pilot').toBeGreaterThan(0);
   });
 
-  it('both pilots spend on the week\'s one ledger, so the first pilot\'s spend counts toward the week\'s --budget', async () => {
+  // run 4431 (was: "... counts toward the week's --budget"): step 0b spends from the pilot's own allowance; assertions unchanged
+  it('both pilots spend on the week\'s one ledger, so the first pilot\'s spend counts toward the week\'s one pilot allowance', async () => {
     const w = await failedWeek();
     const firstPilot = D.spentSoFar(w.out) as number;
     expect(firstPilot, 'fixture: the first pilot spent').toBeGreaterThan(0);
@@ -964,7 +969,7 @@ describe('quiz-pilot-checks ruling 5: arms --repilot pilots a failed week again 
   });
 
   it('refuses out-refused when an arm batch was planned on the --out: a week\'s arms never span two releases', async () => {
-    const w = await week({ budget: '600' });
+    const w = await week({ budget: '100' });   // run 4431: under one arm batch, step 0b being apart from --budget
     expect((await run(w.home, w.argv(), FAKE)).refusal?.word, 'fixture: the arms started and stopped at the budget').toBe('budget-exhausted');
     expect(D.readArmManifests(w.out, 'quiz').length, 'fixture: an arm batch was planned').toBeGreaterThan(0);
     // The shape a re-probe on a new build leaves when it fails after arms ran (the budget stop leaves no room to spawn one
@@ -2205,13 +2210,29 @@ describe('run 4398: a pilot that fails on the skill alone under restricted, the 
 
   // fix round 1, F5 (was: "a week budget that cannot cover the round: the round does not start"): the driver's own soft stop, no
   // estimate of what the round will cost. A budget with some room left starts the round, which can stop part-way.
-  it('(b) the fallback round spends from the week\'s budget: once the spend has reached it, no batch of the round starts, and the act stops on the budget\'s own word', async () => {
+  // run 4431 (was: "(b) the fallback round spends from the week's budget ... on the budget's own word"): step 0b spends from the
+  // pilot's own allowance, so the allowance is what the restricted round and the probe reach here: the rest of it is planted as
+  // an earlier row of the week's ledger, by the recheck stand-in, once the week's --out exists and before any fallback run.
+  it('(b) the fallback round spends from the pilot\'s allowance: once the spend has reached it, no batch of the round starts, and the act stops on the allowance\'s own word', async () => {
     const probe = await fbWeek({ fb: (h) => ({ 'spelling-1': stream({ session: 'fixture-qs-fb', skills: [], calls: [{ command: probeIns(h)[0]!.command as string }] }) }) });
     expect((await run(probe.home, probe.argv(), FAKE)).refusal, 'fixture: the restricted round and the probe').toMatchObject({ word: 'pilot-failed' });
     const spent = D.spentSoFar(probe.out) as number;
-    const w = await fbWeek({ budget: String(spent) });
-    const r = await run(w.home, w.argv(), FAKE);
-    expect(r.refusal).toMatchObject({ word: 'budget-exhausted' });
+    const w = await fbWeek();
+    let planted = false;
+    const recheck = FAKE.recheck as (a: unknown, b: R[]) => Promise<Map<string, R>>;
+    const deps: R = { ...FAKE, recheck: async (rs: unknown, es: R[]): Promise<Map<string, R>> => {
+      if (!planted && existsSync(join(w.out, QS.OUT_MARKER as string))) {
+        planted = true;
+        expect(fbRuns(w.home), 'fixture: planted before any fallback run').toEqual([]);
+        const ledger = join(w.out, 'spend.jsonl');
+        const before = existsSync(ledger) ? readFileSync(ledger, 'utf8') : '';
+        writeFileSync(ledger, `${before}${L.canonicalJson({ name: 'quiz/step0b/restricted.planted.r0/planted', tokens: (QS.PILOT_ALLOWANCE as number) - spent, ts_ms: Date.now() }) as string}\n`, { mode: 0o600 });
+      }
+      return recheck(rs, es);
+    } };
+    const r = await run(w.home, w.argv(), deps);
+    expect(planted, 'fixture: the row was planted').toBe(true);
+    expect(r.refusal).toMatchObject({ word: 'pilot-allowance-exhausted' });
     expect(fbRuns(w.home).length, 'the B2 probe alone').toBe(1);
     expect(existsSync(join(w.out, 'quiz', 'step0b', 'fallback.json'))).toBe(false);
   });

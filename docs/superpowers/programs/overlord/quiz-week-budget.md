@@ -77,16 +77,41 @@ None touches a gate-code file of the history programme.
 *Table 2. The options, as costed in the step 0 status.*
 
 **Recommended: (d), with a pilot allowance of 1.0M** (one full pilot and a re-pilot's restricted half; W49's 978k fits).
-The coordinator chose it (run 4431). It raises the operator's weekly cap from 5.0M to at most 6.0M, so it waits on the
-operator's answer, raised as an item.
+The coordinator chose it. It raises the operator's weekly cap from 5.0M to at most 6.0M, so it went to the operator as an
+item.
 
-## 5. Where things stand
+**Ruled (pilot-allowance-ruled):** the operator said yes on 2026-11-30 (item 784): a separate pilot allowance of 1.0M,
+the week at most 6.0M. The coordinator's go named the shape below.
 
-- **Agreed:** the diagnosis, and (d) as the coordinator's pick.
-- **Waiting on the operator:** whether the weekly cap may rise to at most 6.0M (the pilot allowance).
-- **Later:** if the answer is yes, (d) is built in the driver only, with cases and mutants. If no, this note lands alone,
-  and the measured week stands as a known limit of #3862's fallback round: a week with more than about one pilot's step 0b
-  stops short of its report.
+## 5. The fix
+
+All of it is in the single-arm driver, `deploy/history-quiz-single.mjs`. `history-replay.mjs` and the other gate-code files
+are untouched. The driver's own batchGate is called as it stands.
+
+- **`PILOT_ALLOWANCE = 1000000`**, named once, beside the driver's other week values, its comment naming the operator's
+  ruling of 2026-11-30.
+- **`spendPartsOf(rows)`** (pure) splits the week's ledger by its rows' names: `pilot`, every row under `quiz/step0b/` (each
+  restricted and fallback round, and the skill probe); `judge`, the judge's rows as `judgeSpentOf` reads them; `arms`, every
+  other row; and `total`, every row.
+- **Two gates in `arms`** (`phaseGateOf`). Step 0b spawns behind the `pilot` gate, which stops once step 0b's rows reach the
+  allowance, on the driver's own word `pilot-allowance-exhausted`, before any arm runs. The arms spawn behind the `arms`
+  gate, which stops once every row outside step 0b reaches --budget, on `budget-exhausted`. Each then calls batchGate for its
+  limits half, with the room it measured put in whole-ledger terms (the ledger's total, less the phase's spend, plus its
+  cap). So batchGate's budget half, reading the ledger again, can only stop a run that landed between the two reads.
+- **The judge's cap** (`judgeCapOf`) is --budget less the `arms` part, so step 0b's rows no longer eat the judge's share.
+  Its detail text is unchanged.
+- **The ledger is unchanged.** It records every row, and the arms summary's and the judged file's `spend` stay the ledger's
+  total (`spentSoFar`).
+
+The lane is not changed. Its `BUDGET` is still the setup's --budget, the arms' and the judge's 5M. The lane closes a week
+`failed` on the new word as on any word it cannot resume (it is not in `RESUMABLE_WORDS`). Since the driver is a pilot file,
+the release that carries this changes the pilot key, as every driver change does.
+
+## 6. Where things stand
+
+- **Agreed:** the diagnosis, (d), and the operator's 1.0M allowance.
+- **Later:** the first week on this code is the measurement. W50 should run one pilot (~653k of the 1.0M) and the arms and
+  the judge inside 5M (~4.08M).
 
 ## Departures
 
