@@ -123,6 +123,10 @@ the operator approved that day.
   - The lane env, the status line and ccrc's hook arrive through the one `--settings`.
   - A package's skills are listed as `<package>:<skill>`, for example `ccrc:ccrc-reviewer`. PR B must measure that a
     brief's "Run the ccrc-reviewer skill" resolves to that name before any reviewer launches on its kit.
+- PR B's live arm also gates on a deny rule refusing a session's or a child's writes under `~/.cc-sessions/kit/` and
+  to a session's kit route file and pin. It ships as one deny-file change with its hook arm, the installer's copy and a
+  test that goes red when the rule is deleted. It was deferred from PR A (routine call): in shadow a pin changes no
+  launch, and a deny-file change leaves every running child's deny rules not in force until it respawns.
 - Wave 0's PR stays one PR although the review judge reads its diff over its editorial bound (routine call,
   2026-11-29: the judge is not a required check, and the wave's parts only make sense together).
 
