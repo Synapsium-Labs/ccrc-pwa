@@ -228,17 +228,20 @@ export type FleetPrPhase = 'open' | 'merged' | 'closed';
 export interface FleetSight {          // a pull request ccrc sees this pass, from one source
   project: string; pr: number; source: 'landing' | 'session'; author: string;   // the setter, or the session id
   sessionId: string | null; title: string | null; branch: string | null;
+  read: 'measured' | 'unmeasured';              // only a measured sight files (D-9206)
   phase: FleetPrPhase | 'unmeasured'; firstSeenAt: number;   // landing: pinnedAt; session: GitHub's createdAt (D-9208)
 }
 export interface FleetProject {
   project: string; teamKey: string | null; mode: LinkingMode; slug: string | null;  // measured repo, or null
   on: boolean;                                   // autoTicketFor's answer
   managed: 'yes' | 'no' | 'unmeasured';          // the team's newest migration is applied
+  workspaceId: string | null;                    // the project's resolved Linear workspace; null when unmeasured
 }
+export interface FleetEpic { id: number; state: EpicState; project: string; workspaceId: string | null }
 export interface FleetHome {                     // per author that is a programme's coordinator
-  program: string; ended: boolean;
-  newestRunEpic: { id: number; state: EpicState } | null; liveEpics: { id: number; state: EpicState }[];
+  program: string; ended: boolean; newestRunEpic: FleetEpic | null; liveEpics: FleetEpic[];
 }
+export type FleetHomeRead = FleetHome | null | { unreadable: true };   // unreadable waits, never Upkeep
 export interface FleetRow {
   id: number; project: string; pr: number; ticketState: TicketState; lastPhase: FleetPrPhase;
   rereadAt: number | null; settledAt: number | null;
@@ -246,16 +249,19 @@ export interface FleetRow {
 export interface FleetLanding { project: string; pr: number; runId: number | null; state: string }
 export interface FleetTicketFacts {
   now: number; since: number; sights: FleetSight[]; landing: FleetLanding[]; landingUnread: string[]; // projects
-  projects: FleetProject[]; homes: Record<string, FleetHome | null>; rows: FleetRow[]; privateTrackerKeys: string[];
+  projects: FleetProject[]; homes: Record<string, FleetHomeRead>; rows: FleetRow[]; privateTrackerKeys: string[];
 }
 export type FleetTicketStep =
   | { kind: 'file'; project: string; pr: number; author: string; sessionId: string | null;
-      home: { kind: 'epic'; program: string; epicId: number } | { kind: 'upkeep' }; title: string; body: string }
+      home: { kind: 'epic'; program: string; epicId: number; epicProject: string } | { kind: 'upkeep' };
+      title: string; body: string }
   | { kind: 'observe'; rowId: number; phase: FleetPrPhase }
   | { kind: 'settle'; rowId: number; to: 'done' | 'dropped' }
   | { kind: 'reread'; rowId: number; project: string; pr: number };
 export const FLEET_REREAD_MS = 6 * 60 * 60 * 1000;
+export const FLEET_READ_FRESH_MS = 10 * 60 * 1000;     // a cached read files only while fresh: fleetReadFresh(readAt, now)
 export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[];
+export function rereadOutcome(read, row, now): { kind: 'observe'; phase: FleetPrPhase; rereadAt: number } | { kind: 'none' };
 ```
 
 - The rules `fleetTicketSteps` holds (each is a table row in the test):
@@ -280,8 +286,11 @@ export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[];
     project in `landingUnread` settles nothing from the line that pass. Off at either level never stops a settle.
 - Produces (`planStore.ts`, each on `PlanStorePort`):
   - `fileFleetTicket(db, s: Extract<FleetTicketStep, {kind:'file'}>, now): { ok: true; rowId: number; ticketId: number }
-    | { ok: false; refused: 'exists' | 'epic-not-live' | 'plan-closed' }` — ONE transaction: re-checks the unique key,
-    the epic's state and the programme's end, inserts the row (`lastPhase 'open'`), then the ticket (`key
+    | { ok: false; refused: FleetFileRefusal }` (`FLEET_FILE_REFUSALS` in `shared/plan.ts`: `exists`, `epic-not-live`,
+    `plan-closed`, `ticket-workspace-mismatch`) — ONE transaction: re-checks the unique key, the epic's state, the
+    programme's end and that the epic's project is still the one the decision chose (`epicProject`; a project-identity
+    defence, not a workspace measurement: the lane re-measures the workspace at the filing seam, D-9206), inserts the row
+    (`lastPhase 'open'`), then the ticket (`key
     fleetTicketKey(rowId)`, `kind 'work'`, `source 'fleet'`, `state 'started'`, `runId NULL`, the step's title and
     body), sets the row's `ticketId`, activates a `planned` epic (`openedAt`), ensures the Upkeep epic for an upkeep home,
     and marks the epic's due key.
@@ -485,9 +494,12 @@ route's wiring (`routes.ts` is held): the lane writes it within one pass of the 
   **Where a ticket goes.** A coordinator's pull request goes to the newest run's epic when it is live, else the
   `active` epic with the highest id, else the `planned` epic with the lowest id (the next one: the furthest future epic
   is never opened by a ledger update), never an epic in another Linear workspace than the pull request's project (the
-  plan verbs refuse that `ticket-workspace-mismatch`; the store re-checks it at filing). The order is walked by rank: an
-  epic whose workspace cannot be measured makes the pull request wait only when it ranks before a matching one, and
-  while the Linear store cannot be read a coordinator's pull request with no run waits (Upkeep filings do not).
+  plan verbs refuse that `ticket-workspace-mismatch`). The order is walked by rank: an epic whose workspace cannot be
+  measured makes the pull request wait only when it ranks before a matching one. The lane measures the workspaces again
+  at the filing seam, after every awaited read of its pass, and decides and writes in one synchronous span, so a project
+  linking change inside a pass never files into a stale home; the store's check that the epic's project is the one
+  decided is a separate defence. While the Linear store cannot be read, every filing waits: a coordinator's pull
+  request (no workspace to compare) and an Upkeep one alike (the team's migration state is then unmeasured).
   **When an epic closes.** A done fleet ticket is never an epic's done evidence: `epicIsDone`, which `settleEpicInTx` (the
   one writer of an epic's done) asks for every writer, closes an epic only on a met checkpoint or a done ticket that is
   not `fleet`. A fleet ticket alone neither closes an epic it was filed into nor, with every other ticket dropped, one
