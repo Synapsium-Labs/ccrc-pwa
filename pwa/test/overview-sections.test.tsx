@@ -1,0 +1,316 @@
+// The overview card's Overview, Session and Programme sections, and the card's body in the spec's order (session overview
+// card, plan wave A, tasks A3 and A4; spec 2026-11-29 §2.3; the coordinator's ruling 5: no History section, History is a
+// door of the Overview section).
+//
+// RED FIRST, and what each case catches:
+//   a door list of its own, Terminal among the doors, or a door that runs nothing ... "…the menu's doors, each running its command"
+//   the details door or the lifted glance in the card, a phone's details folded ...... "…every detail in full at a phone's width"
+//   a chip kind the section forgets, or a section drawn over nothing ................. "…draws for each of its chips alone"
+//   the Goals door not from the view, or a section for a session in no programme ..... "…the coordination line and the Goals door"
+//   a header fact the card's three sections lose ..................................... "…every header fact but the name and status"
+//   the sections out of the spec's order, a History section, or an empty one drawn ... "…in the spec's order"
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import type { FleetSession, MailSummary, TaskItem } from '../../shared/api';
+import { fleetSession } from './fleetFixture';
+import { DOOR_EVENT } from '../src/command/door';
+import { headerFacts, sessionFacts, type FactInput } from '../src/fleet/sessionFacts';
+import type { ChildRunContext } from '../src/fleet/runWords';
+import { OverviewDoorsSection } from '../src/inspector/OverviewDoorsSection';
+import { OverviewSections } from '../src/inspector/OverviewSections';
+import { ProgrammeSection } from '../src/inspector/ProgrammeSection';
+import { SessionSection } from '../src/inspector/SessionSection';
+import { OVERVIEW_DOOR_IDS, SESSION_CHIP_KINDS, sessionSectionShows } from '../src/inspector/overviewWords';
+import { navigate } from '../src/lib/router';
+import { setSkin } from '../src/lib/skin';
+import { sessionHeaderView, type HeaderChip, type SessionHeaderView } from '../src/session/sessionHeaderView';
+import { useFleetStore } from '../src/stores/fleet';
+import { getSessionStore } from '../src/stores/session';
+
+const NOW = 1_800_000_000_000;
+
+/** A viewport `width` px wide: every `(min-width: Npx)` answers from it, a `max-width` from it too. */
+function stubWidth(width: number): void {
+  vi.stubGlobal('matchMedia', (q: string) => {
+    const min = /min-width:\s*(\d+(?:\.\d+)?)px/.exec(q);
+    const max = /max-width:\s*(\d+(?:\.\d+)?)px/.exec(q);
+    const matches = (min === null || width >= Number(min[1])) && (max === null || width <= Number(max[1]))
+      && !q.includes('pointer: coarse');
+    return {
+      matches, media: q, onchange: null,
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+    };
+  });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
+});
+
+const row = (over: Partial<FleetSession> = {}): FleetSession => fleetSession({
+  id: 'lane-a-project-a-ws-a', wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workspace: 'ws-a', name: 'ws-a',
+  role: 'child', status: 'idle', bucket: 'idle', branch: 'ws/ws-a', model: 'model-x', effort: 'high',
+  statusUpdatedAt: NOW - 120_000, ...over,
+});
+const RUN = { id: 40, program: 'port-api', programTitle: 'Port the API', wave: 5, waveOf: 7, kind: 'work' as const };
+const childRun = (coordinator: string | null = 'programme coordinator'): ChildRunContext => ({ run: RUN, coordinator });
+
+/** The header's own view, as the session screen builds it, from the facts the fleet card reads. */
+function viewOf(input: FactInput | null, over: { repo?: string | null; programme?: { slug: string; title: string } | null;
+  session?: FleetSession | null; desk?: boolean } = {}): SessionHeaderView {
+  const facts = input === null ? null : sessionFacts(input);
+  const session = over.session !== undefined ? over.session : (input?.session ?? null);
+  return sessionHeaderView({
+    session, status: session?.status ?? null, statusUpdatedAt: null, facts, now: NOW, finePointer: true,
+    desk: over.desk ?? true, repo: over.repo ?? null, programme: over.programme ?? null,
+    fallback: { title: 'ws-a', crumb: 'project-a', wrapper: 'lane-a' },
+  });
+}
+
+/** What a reader sees: the text with the screen-reader-only words taken out, spaces folded. */
+const visible = (el: Element): string => {
+  const c = el.cloneNode(true) as Element;
+  for (const x of c.querySelectorAll('.sr-only')) x.remove();
+  return (c.textContent ?? '').replace(/\s+/g, ' ');
+};
+
+describe('the Overview section (A3)', () => {
+  it("draws the menu's doors, Docs, History and Browser tools, each running its command; Terminal never", () => {
+    const view = viewOf({ session: row(), now: NOW });
+    expect(view.menu.some((e) => e.id === 'session-docs')).toBe(true);
+    const { container } = render(<OverviewDoorsSection view={view} />);
+    const doors = [...container.querySelectorAll<HTMLButtonElement>('[data-section="overview"] button')];
+    expect(doors.map((d) => d.dataset.command)).toEqual([...OVERVIEW_DOOR_IDS]);
+    expect(doors.map((d) => d.textContent)).toEqual(['Docs', 'History', 'Browser tools']);
+    expect(container.querySelector('[data-command="open-terminal"]')).toBeNull();
+    const ran: string[] = [];
+    const listen = (e: Event): void => { ran.push((e as CustomEvent<string>).detail); };
+    window.addEventListener(DOOR_EVENT, listen);
+    try {
+      for (const d of doors) fireEvent.click(d);
+    } finally {
+      window.removeEventListener(DOOR_EVENT, listen);
+    }
+    expect(ran).toEqual([...OVERVIEW_DOOR_IDS]);
+  });
+
+  it('draws Docs only when the menu offers it, and a door the menu offers disabled is disabled', () => {
+    const view = viewOf({ session: row(), now: NOW });
+    const noDocs: SessionHeaderView = { ...view, menu: view.menu.filter((e) => e.id !== 'session-docs') };
+    const { container, unmount } = render(<OverviewDoorsSection view={noDocs} />);
+    expect([...container.querySelectorAll('button')].map((d) => d.getAttribute('data-command'))).toEqual(['open-history', 'session-browser']);
+    unmount();
+    // Before the first frame the menu offers Browser tools disabled.
+    render(<OverviewDoorsSection view={viewOf(null, { session: null })} />);
+    expect(screen.getByRole('button', { name: 'Browser tools' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'History' })).toBeEnabled();
+  });
+});
+
+describe('the Session section (A3)', () => {
+  it("draws the header's fact chips and every detail in full at a phone's width: no details door, no lifted glance", () => {
+    stubWidth(390);
+    const session = row({ tasks: { done: 2, total: 5, running: 1, active: null }, held: 'waiting on the schema decision' });
+    const view = viewOf({ session, now: NOW }, { repo: 'org-a/repo-a', desk: false });
+    const { container } = render(<SessionSection view={view} />);
+    const section = container.querySelector<HTMLElement>('[data-section="session"]')!;
+    expect(section).not.toBeNull();
+    const text = visible(section);
+    expect(text).toContain('lane-a');
+    expect(text).toContain('org-a/repo-a');
+    expect(within(section).getByText('model-x').closest('button')).toHaveAttribute('data-command', 'session-model');
+    expect(within(section).getByText('high').closest('button')).toHaveAttribute('data-command', 'session-effort');
+    expect(text).toContain('ws/ws-a');
+    // The details, in full, with no door to open them and no glance lifted above them.
+    expect(section.querySelector('.chat-facts')).not.toBeNull();
+    expect(text).toContain('held: waiting on the schema decision');
+    expect(screen.queryByRole('button', { name: 'Session details' })).toBeNull();
+    expect(section.querySelector('.chat-glance')).toBeNull();
+    // The status stays in the header: the section draws no lamp and no status word.
+    expect(section.querySelector('.status-line')).toBeNull();
+  });
+
+  it('draws for each of its chips alone, and nothing over a view with none of them', () => {
+    const view = viewOf({ session: row(), now: NOW });
+    const samples: Record<(typeof SESSION_CHIP_KINDS)[number], HeaderChip> = {
+      lane: { kind: 'lane', text: 'lane-a', title: undefined },
+      restart: { kind: 'restart', text: 'restarted', title: 'restarted', cause: 'unknown' as never },
+      repo: { kind: 'repo', text: 'org-a/repo-a' },
+      archived: { kind: 'archived', text: 'archived', parts: ['archived'] },
+      model: { kind: 'model', text: 'model-x', queued: false },
+      effort: { kind: 'effort', text: 'high', ultra: false, queued: false },
+      branch: { kind: 'branch', text: 'ws/ws-a' },
+    };
+    for (const kind of SESSION_CHIP_KINDS) {
+      const alone: SessionHeaderView = { ...view, chips: [samples[kind]] };
+      expect(sessionSectionShows(alone), kind).toBe(true);
+      const { container, unmount } = render(<SessionSection view={alone} />);
+      expect(container.querySelector('[data-section="session"]'), kind).not.toBeNull();
+      unmount();
+    }
+    const none: SessionHeaderView = { ...view, chips: view.chips.filter((c) => c.kind === 'status' || c.kind === 'pr') };
+    expect(sessionSectionShows(none)).toBe(false);
+    const { container } = render(<SessionSection view={none} />);
+    expect(container.innerHTML).toBe('');
+  });
+});
+
+describe('the Programme section (A3)', () => {
+  it('draws the coordination line and the Goals door from the view', () => {
+    const session = row({ child: { kind: 'child', runId: 40 }, held: 'program:port-api wave:5/7 run:40' });
+    const view = viewOf({ session, now: NOW, childRun: childRun() }, { programme: { slug: 'port-api', title: 'Port the API' } });
+    expect(view.goals).not.toBeNull();
+    const { container } = render(<ProgrammeSection view={view} />);
+    const section = container.querySelector<HTMLElement>('[data-section="programme"]')!;
+    expect(section.querySelector('.chat-coord')).not.toBeNull();
+    // The header's own coordination line: the programme and wave, and its coordinator.
+    expect(visible(section)).toContain('port-api · wave 5 of 7');
+    expect(visible(section)).toContain('coordinator programme coordinator');
+    expect(within(section).getByRole('button', { name: view.goals!.label })).toBeInTheDocument();
+  });
+
+  it('before the first frame the Goals door stands alone', () => {
+    const view = viewOf(null, { session: null, programme: { slug: 'port-api', title: 'Port the API' } });
+    render(<ProgrammeSection view={view} />);
+    expect(screen.getByRole('button', { name: 'Goals: Port the API' })).toBeInTheDocument();
+  });
+
+  it('draws nothing for a session in no programme that works for nobody', () => {
+    const { container } = render(<ProgrammeSection view={viewOf({ session: row(), now: NOW })} />);
+    expect(container.innerHTML).toBe('');
+  });
+});
+
+/** Rows of every kind whose facts the card must hold (the header's own fixtures' shapes, neutral names). */
+const FACT_CASES: Record<string, FactInput> = {
+  'a held dispatched child': {
+    session: row({ child: { kind: 'child', runId: 40 }, held: 'program:port-api wave:5/7 run:40', status: 'busy',
+      bucket: 'working', tasks: { done: 2, total: 5, running: 1, active: null } }),
+    now: NOW, childRun: childRun(),
+  },
+  'a coordinator': {
+    session: row({ id: 'lane-a-project-a', workspace: null, name: 'programme coordinator', role: 'coordinator', status: 'busy',
+      bucket: 'working', branch: 'main', tasks: { done: 3, total: 7, running: 1, active: null } }),
+    now: NOW,
+  },
+  'a cross-project review child': {
+    session: row({ id: 'lane-b-project-b-ws-b', project: 'project-b', workspace: 'ws-b', name: 'ws-b',
+      child: { kind: 'child', runId: 42 }, held: 'program:port-api wave:5/7 run:42', boardProject: 'project-a' }),
+    now: NOW, childRun: { run: { ...RUN, id: 42, kind: 'review' }, coordinator: 'programme coordinator' }, workingOn: 'project-b',
+  },
+  'a plain workspace with a PR and a long branch': {
+    session: row({ branch: 'feat/a-long-descriptive-branch-name',
+      pr: { phase: 'open', number: 123, url: null, title: null, checks: 'pass', checkNames: null, ahead: 1, reason: null,
+        checkedAt: NOW, mergedAt: null, retryAt: null } }),
+    now: NOW,
+  },
+  'a limit-hit session whose swap was refused': {
+    session: row({ wrapper: 'lane-c', home: 'lane-c', limits: { five: 97, seven: 64 },
+      swapBlocked: { at: NOW - 600_000, reason: 'no eligible account has headroom' } }),
+    now: NOW,
+  },
+  'a waiting session': {
+    session: row({ bucket: 'attention', hookState: 'waiting', askSummary: 'Keep the old migration path?' }), now: NOW,
+  },
+  'an unreachable pane with every other marker too': {
+    session: row({ substrate: { at: NOW - 60_000, text: 'tmux socket gone' }, limits: { five: 99, seven: null },
+      swapBlocked: { at: NOW, reason: 'no headroom' }, unmeasured: ['uuid'] }),
+    now: NOW,
+  },
+};
+
+describe("the card holds every header fact but the name and the status, which stay in the header (A3, both skins)", () => {
+  for (const skin of ['refined', 'instrument'] as const) {
+    for (const width of [390, 1440]) {
+      for (const [name, input] of Object.entries(FACT_CASES)) {
+        it(`${skin} · ${width} px · ${name}`, () => {
+          act(() => setSkin(skin));
+          stubWidth(width);
+          const view = viewOf(input, { desk: width >= 900 });
+          const { container } = render(
+            <>
+              <OverviewDoorsSection view={view} />
+              <SessionSection view={view} />
+              <ProgrammeSection view={view} />
+            </>,
+          );
+          const text = visible(container);
+          const named = new Set([...container.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')));
+          for (const fact of headerFacts(sessionFacts(input))) {
+            if (fact.key === 'name' || fact.key === 'status') continue;
+            expect(text.includes(fact.text) || named.has(fact.text), `${fact.key}: ${fact.text}`).toBe(true);
+          }
+        });
+      }
+    }
+  }
+});
+
+// A4: the card's body.
+const ID = 'lane-a-project-a-ws-a';
+const PR_ROW = row({
+  pr: { phase: 'open', number: 123, url: null, title: null, checks: 'pass', checkNames: null, ahead: 1, reason: null,
+    checkedAt: NOW, mergedAt: null, retryAt: null },
+  child: { kind: 'child', runId: 40 }, held: 'program:port-api wave:5/7 run:40',
+});
+const TASKS: TaskItem[] = [{ id: '1', subject: 'build it', description: '', activeForm: 'building it', status: 'in_progress' }];
+const MAIL: MailSummary[] = [{
+  id: 1, deliveryId: 1, at: Date.now() - 30_000, fromId: 'coordinator', toId: ID, runId: 3, kind: 'question',
+  subject: 'rebase first?', artifacts: [], state: 'delivered', attempts: 0, lastError: null,
+  lastGate: null, gateCount: 0, gateSince: null, gateAt: null,
+} as MailSummary];
+const sectionIds = (c: HTMLElement): string[] => [...c.querySelectorAll('[data-section]')].map((e) => e.getAttribute('data-section')!);
+const LANDING: ReactNode = <section data-section="landing" aria-label="Landing" />;
+
+describe('OverviewSections composes the card in the spec\'s order (A4)', () => {
+  beforeEach(() => {
+    stubWidth(1440);
+    act(() => navigate(`/s/${ID}`));
+  });
+
+  it('every section present draws in the spec\'s order, the landing slot after PR, and no History section', () => {
+    act(() => {
+      useFleetStore.setState({
+        sessions: [PR_ROW],
+        usage: [{ wrapper: 'lane-a', five: 12, seven: 64, ts: null, fiveResetAt: null, sevenResetAt: null, fiveRolledOver: false,
+          sevenRolledOver: false, disabled: false, authDead: false } as never],
+        roster: [{ id: 'lane-a', label: 'Lane A', hue: 'acct-1', homeAble: true } as never],
+      });
+      const s = getSessionStore(ID).getState();
+      s.apply({ type: 'tasks', tasks: TASKS });
+      s.apply({ type: 'mail', mail: MAIL });
+      s.apply({ type: 'workflows', workflows: [], agents: [{
+        id: 'h1', description: 'Measure h1', agentType: 'general-purpose', model: 'Sonnet', effort: 'high', state: 'running',
+        startedAt: Date.now() - 60_000, endedAt: null, lastActivityAt: Date.now() - 1_000, tokens: null, summary: null, hasReport: false,
+      }] } as never);
+    });
+    const view = viewOf({ session: PR_ROW, now: NOW, childRun: childRun() }, { programme: { slug: 'port-api', title: 'Port the API' } });
+    const { container } = render(<OverviewSections view={view} landing={LANDING} />);
+    expect(sectionIds(container)).toEqual([
+      'overview', 'session', 'programme', 'pr', 'landing', 'tasks', 'mail', 'helpers', 'routing', 'lane',
+    ]);
+    // The list sections are the card's: each carries its count.
+    for (const [id, n] of [['tasks', 1], ['mail', 1], ['helpers', 1]] as const) {
+      expect(container.querySelector(`[data-section="${id}"] .insp-count`)?.textContent, id).toBe(String(n));
+    }
+    // History is a door of the Overview section, never a section of its own.
+    expect(container.querySelector('[data-section="history"]')).toBeNull();
+    expect(within(container.querySelector<HTMLElement>('[data-section="overview"]')!).getByRole('button', { name: 'History' }))
+      .toHaveAttribute('data-command', 'open-history');
+  });
+
+  it('with nothing else to show, only the Overview doors and Session draw', () => {
+    act(() => {
+      useFleetStore.setState({ sessions: [], usage: null });
+      const s = getSessionStore(ID).getState();
+      s.apply({ type: 'tasks', tasks: [] });
+      s.apply({ type: 'mail', mail: [] });
+      s.apply({ type: 'workflows', workflows: [], agents: [] } as never);
+    });
+    const { container } = render(<OverviewSections view={viewOf(null, { session: null })} />);
+    expect(sectionIds(container)).toEqual(['overview', 'session']);
+  });
+});
