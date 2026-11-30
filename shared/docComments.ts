@@ -15,7 +15,15 @@
 // THE LABEL is read from those lines by the server, never taken from a client: the ATX text without its markers and
 // without a closing `#` run, or the Setext lines joined by a space. It passes `stripLine` and is cut to
 // `DOC_COMMENT_LABEL_MAX` code points. It is document text, untrusted, and shown as text only.
+import { DOC_COMMENT_REFUSALS } from './refusal.js';
 import { stripLine } from './unprintable.js';
+
+/** Is `w` one of comments' own refusal words (`DOC_COMMENT_REFUSALS`, one status each)? The coordination directory's
+ *  kebab-word census (`server/test/mail-routes.test.ts`) admits the decider's, the store's and the doors' words through
+ *  this guard, derived from the map, never through a hand-kept allowlist. */
+export function isDocCommentWord(w: string): boolean {
+  return (Object.keys(DOC_COMMENT_REFUSALS) as string[]).includes(w);
+}
 
 /** One section: its heading's first and last source line (1-based, inclusive) and its level (1 to 6). */
 export interface DocSectionLines {

@@ -402,6 +402,16 @@ export const ARTIFACT_MINT_REFUSALS = {
   'pin-moved': 409, 'page-too-large': 413, 'draft-too-large': 413,
 } as const;
 export type ArtifactMintRefusal = keyof typeof ARTIFACT_MINT_REFUSALS;
+/** Comments on a document section's own words (spec `2026-11-30-docs-section-comments-design.md` §10), each with its one
+ *  status, declared once here and spread into `REFUSAL_STATUS` (`ARTIFACT_MINT_REFUSALS`' idiom). CHOSEN, not measured. Each
+ *  word joins in the wave whose door first sends it; none is in `GENERIC_REFUSALS`, and `no-owner` is not reused. SC1, the
+ *  destination read: 400 for a path that is not Markdown, 409 for a document no programme or two programmes own, 503 for an
+ *  owner or a coordinator this server could not measure. The words it shares with older tables (`programme-ended`,
+ *  `programme-unknown`, `programme-provisional`, `no-coordinator`, `auth-off`, `bad-request`) keep those tables' statuses. */
+export const DOC_COMMENT_REFUSALS = {
+  'not-markdown': 400, 'document-unowned': 409, 'owner-ambiguous': 409, 'owner-unmeasured': 503, 'coordinator-unmeasured': 503,
+} as const;
+export type DocCommentRefusal = keyof typeof DOC_COMMENT_REFUSALS;
 /** The box frames read's own words (Desktop polish wave 187, `GET /api/testbox/frames`), each with its one status, spread into
  *  `REFUSAL_STATUS` (`TIMER_REFUSALS`' idiom). CHOSEN, not measured: 400 for a build or a frame id the caller can fix, 404 for a
  *  frame with no stored text (set aside past the newest four builds, or never stored), 503 for a frames store the box could
@@ -475,6 +485,8 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | ArtifactFenceRefusal
   // The artifact scope read's and mint's words (X5 A2.3): declared once, `ARTIFACT_MINT_REFUSALS` above.
   | ArtifactMintRefusal
+  // Comments on a document section (spec 2026-11-30 §10): declared once, `DOC_COMMENT_REFUSALS` above.
+  | DocCommentRefusal
   // The linking standard's words (D-8147): declared once, `linking.ts#LINKING_REFUSALS`, each with its status below.
   | LinkingRefusal
   // The plan verbs' and the hierarchy routes' words (Linear hierarchy design, D-8181): declared once, `plan.ts#PLAN_REFUSALS`.
@@ -530,6 +542,8 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   ...ARTIFACT_FENCE_REFUSALS,
   // The artifact scope read and mint (X5 A2.3): eight new words, CHOSEN, with their statuses in `ARTIFACT_MINT_REFUSALS`.
   ...ARTIFACT_MINT_REFUSALS,
+  // Comments on a document section (spec 2026-11-30 §10): CHOSEN, each status declared once in `DOC_COMMENT_REFUSALS`.
+  ...DOC_COMMENT_REFUSALS,
   // The programme lifecycle's doors (W2): CHOSEN, each status declared once in `PROGRAMME_DOOR_REFUSALS`.
   ...PROGRAMME_DOOR_REFUSALS,
   // The linking standard (D-8147): CHOSEN, not measured, new words. 400 for what the operator can retype (a team key or an
