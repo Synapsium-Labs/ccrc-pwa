@@ -86,8 +86,13 @@ sent, while the run id and the sha prefix are the server's own (it measures the 
 ## What a run spends and touches
 
 - The spawns run with the named account's real `HOME` and `CLAUDE_CONFIG_DIR` and spend its pool. `--budget` (5M
-  token-equivalents, the weekly cap) is the week's total, the arms and the judge together: `arms` stops at it, and
-  `judge` stops at what the arms left of it, a resumed `judge` included. The gate runs before every spawn, so the ledger
+  token-equivalents) is the week's arms and judge together: `arms` stops at it, and `judge` stops at what the arms left
+  of it, a resumed `judge` included. Step 0b, every pilot round and probe of the week, spends from its own pilot
+  allowance of 1.0M instead (run 4431, the operator's ruling of 2026-11-30), so the week's total is the two together, at
+  most 6.0M as ruled. Both stops are soft, as batchGate's always was: step 0b can end up to its batch's concurrency in
+  whole runs past 1.0M, and the arms with the judge up to two whole runs past --budget, so a week can end near 6.7M at
+  worst. A week whose step 0b reaches the allowance stops on `pilot-allowance-exhausted` before any arm runs. The gate
+  runs before every spawn, so the ledger
   can end at most two whole runs (the batch's concurrency) past a stop; the arms' and the judge's overshoots do not
   stack, since the judge refuses once the arms' spend has reached `--budget`. The 70% limits threshold still bounds each
   account's pool at every spawn, whichever stop comes first. The spend ledger under `<WEEK>` says what the week used.

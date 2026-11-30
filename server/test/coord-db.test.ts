@@ -802,9 +802,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[140] (continuity_witness_checks.opKey, the operation key a witness check was made under, Overlord W2 act rows A),
     // and MIGRATIONS[141] (the follow-up's six columns on overlord_requests, Overlord W2 follow-up),
     // and MIGRATIONS[142] (kit_packages, kit_sources, kit_layers and kit_events, the kit store, Kit W1 A5),
-    // and MIGRATIONS[143] (the kit-launch lane-arm row, seeded shadow, Kit W2 Task 5).
-    expect(COORD_SCHEMA_VERSION).toBe(144);
-    expect(MIGRATIONS.length).toBe(144);
+    // and MIGRATIONS[143] (the kit-launch lane-arm row, seeded shadow, Kit W2 Task 5),
+    // and MIGRATIONS[144] (flows and flow_versions, flows wave 1).
+    expect(COORD_SCHEMA_VERSION).toBe(145);
+    expect(MIGRATIONS.length).toBe(145);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -975,8 +976,9 @@ describe('coord.db: migration 11 — runs.kind and runs.reviews (design 2026-09-
     // and MIGRATIONS[140] (the witness checks' operation key),
     // and MIGRATIONS[141] (the follow-up's six columns),
     // and MIGRATIONS[142] (the kit store's four tables, Kit W1 A5),
-    // and MIGRATIONS[143] (the kit-launch lane-arm row, Kit W2); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(144);
+    // and MIGRATIONS[143] (the kit-launch lane-arm row, Kit W2),
+    // and MIGRATIONS[144] (flows and flow_versions, flows wave 1); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(145);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();

@@ -768,6 +768,12 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   with step-up for applying the seed or widening a layer or source trust. None consults the box token. All six register
   from `server/src/kit/routes.ts`, which the census checks against `KIT_DOOR_KEYS` in both directions, outside the
   coordination-write counts.
+  The Flows doors (flows design 2026-11-19 §8), the operator's flow definitions, `GET /api/flows`, `GET /api/flows/:id`,
+  `GET /api/flows/:id/versions/:version`, `POST /api/flows`, `PUT /api/flows/:id/draft`, `POST /api/flows/:id/publish`
+  and `DELETE /api/flows/:id`, are session-gated when armed and consult no box token: a session never writes a flow. They
+  ask no account gate yet, so the four writes also work while sign-in is dark. All seven register from
+  `server/src/flows/routes.ts`, which the census checks against `FLOW_DOORS` in both directions, outside the
+  coordination-write counts.
   Don't assume — read the guards.
 - **The dispatch cap counts ACTIVE runs** (`ACTIVE_RUN_STATES` in `shared/api.ts`: `dispatched`, `working`,
   `unknown`) — a run at `awaiting-review`/`merging`/`closing`/`planned` holds no slot, and `advance -> working`
