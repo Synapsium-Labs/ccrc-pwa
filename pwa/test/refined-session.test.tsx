@@ -4,16 +4,21 @@
 // RED FIRST, and what each case catches:
 //   Refined's set without a chrome, or a chrome drawing the esc cap ....... "one chip rail from the view, no esc"
 //   the key-hint strip drawn again, or the sentence without its query ..... "no key-hint strip at any width or pointer…"
+//   the sentence gated by a desk width again (wave 210, review 4385 A1) .... "no key-hint strip at any width or pointer…"
+//   `escapeInterrupt` passed at the Overlord chat (wave 210, F5) ........... "the Overlord chat's spoken sentence has no Escape clause"
+//   the session screen's prop kept with its hook gone (wave 210, F5) ....... "a page passes escapeInterrupt to its Composer only where…"
 //   the column a fixed `width: var(--measure-chat)` ....................... "…reads min(var(--measure-chat), 100%)"
 //   the chat prose rule moved out of the column's ≥900 block (D-8059) ..... "the prose rule sits inside the same ≥900 block family…"
 //   a sheet or an Escape binding moved into the chrome ..................... "the chrome holds no sheet and no Escape effect"
 //   the crumb typed in whenever it changes, renames or not (C12 item 2) ..... "Refined's crumb, corrected by the row…"
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { CommandLayer } from '../src/command/CommandLayer';
+import { OverlordChat } from '../src/overlord/OverlordChat';
+import type { OverlordChatPort } from '../src/overlord/useOverlordChat';
 import { Composer } from '../src/session/Composer';
 import { SessionFlows } from '../src/session/SessionFlows';
 import { SessionChromeInputs, type SessionHeaderProps } from '../src/session/SessionHeader';
@@ -130,14 +135,17 @@ describe("Refined's session chrome", () => {
 
 describe('the keys under the composer, spoken only (desktop polish wave 205)', () => {
   const composer = (): void => { render(<Composer onSend={vi.fn()} pending={[]} id="lane-a-project-a" escapeInterrupt />); };
-  const SPOKEN = /^Keys: Enter sends, Shift Enter adds a newline, Escape outside the message box stops the turn, Command K opens commands\.$/;
+  const SPOKEN = /^Keys: Enter sends, Shift Enter adds a newline, Escape outside the message box stops the turn, Command K or Control K opens commands\.$/;
+  const spoken = (): string => [...document.querySelectorAll('.composer .sr-only')].map((p) => p.textContent ?? '').join(' | ');
 
   // The operator, 2026-11-29: the visible key-hint strip under the message box was wasted space, so it went. What the
   // strip's case guarded before (one quiet line at ≥900 under a fine pointer, keys and never controls, glyphs hidden from
   // a screen reader) is now: no visible line at any width or pointer, no key cap drawn in the composer, and the one
-  // spoken sentence still at ≥900 under a fine pointer, where a keyboard exists, and nowhere else.
-  it('no key-hint strip at any width or pointer; the spoken sentence at ≥900 under a fine pointer only', () => {
-    for (const [wide, fine, spoken] of [[true, true, true], [true, false, false], [false, true, false], [false, false, false]] as const) {
+  // spoken sentence where a keyboard exists, and nowhere else. Since desktop polish wave 210 (review 4385 A1) "where a
+  // keyboard exists" is the shortcut sheet's rule, a fine pointer at any width, which is also where Enter sends and the
+  // Escape interrupt is bound: the sentence takes no room, so it needs no width.
+  it('no key-hint strip at any width or pointer; the spoken sentence under a fine pointer at any width only', () => {
+    for (const [wide, fine, spoken] of [[true, true, true], [true, false, false], [false, true, true], [false, false, false]] as const) {
       stubMedia({ wide, fine });
       composer();
       const at = `wide ${wide}, fine ${fine}`;
@@ -155,14 +163,61 @@ describe('the keys under the composer, spoken only (desktop polish wave 205)', (
   // Fix round 1 (review F1 and A2): the Escape interrupt stands down in a text field, so the sentence says Escape acts
   // outside the message box; and a composer whose page binds no Escape interrupt (the Overlord chat's) says nothing of
   // Escape at all. The composer learns which from its caller, `escapeInterrupt`, which only the session screen passes.
+  // Desktop polish wave 210 (review 4385 F6): the palette's chord takes Command or Control (`useShortcuts`), so the
+  // sentence names both.
   it('the spoken sentence names Escape only where the page binds it, and says it acts outside the message box', () => {
     stubMedia({ wide: true, fine: true });
-    const spoken = (): string => [...document.querySelectorAll('.composer .sr-only')].map((p) => p.textContent ?? '').join(' | ');
     render(<Composer onSend={vi.fn()} pending={[]} id="lane-a-project-a" escapeInterrupt />);
-    expect(spoken()).toBe('Keys: Enter sends, Shift Enter adds a newline, Escape outside the message box stops the turn, Command K opens commands.');
+    expect(spoken()).toBe('Keys: Enter sends, Shift Enter adds a newline, Escape outside the message box stops the turn, Command K or Control K opens commands.');
     cleanup();
     render(<Composer onSend={vi.fn()} pending={[]} placeholder="Message the Overlord" />);
-    expect(spoken(), 'no Escape interrupt bound: no Escape clause').toBe('Keys: Enter sends, Shift Enter adds a newline, Command K opens commands.');
+    expect(spoken(), 'no Escape interrupt bound: no Escape clause')
+      .toBe('Keys: Enter sends, Shift Enter adds a newline, Command K or Control K opens commands.');
+  });
+
+  // Desktop polish wave 210 (review 4385 F5): the Overlord chat binds no Escape interrupt, so its composer's sentence has
+  // no Escape clause, at a desk width and under it. Rendered as its route renders it, so `escapeInterrupt` passed at the
+  // chat's own call site goes red here (the review measured that mutant green in four suites).
+  it("the Overlord chat's spoken sentence has no Escape clause", async () => {
+    const port: OverlordChatPort = {
+      thread: async () => ({ kind: 'no-answer' }),
+      send: async () => ({ kind: 'no-answer' }),
+      earlier: async () => 'no-answer',
+    };
+    for (const wide of [true, false]) {
+      stubMedia({ wide, fine: true });
+      render(<OverlordChat port={port} live={[]} />);
+      await act(async () => { await Promise.resolve(); });
+      expect(spoken(), `wide ${wide}: the sentence, without Escape`)
+        .toBe('Keys: Enter sends, Shift Enter adds a newline, Command K or Control K opens commands.');
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Desktop polish wave 210 (review 4385 F5): `escapeInterrupt` says the page binds the Escape interrupt; the hook binds
+  // it. No render here reaches the session screen's hook beside its composer, so a source census holds the two together:
+  // every file that renders a `Composer` passes the prop if and only if it calls `useEscapeInterrupt` itself. It goes red
+  // when the session screen keeps the prop but drops the hook, and when a page that binds no interrupt passes the prop.
+  it('a page passes escapeInterrupt to its Composer only where it calls useEscapeInterrupt', () => {
+    const files = (readdirSync(SRC, { recursive: true }) as string[])
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => ({ file: f, src: readFileSync(path.join(SRC, f), 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '') }))
+      .filter(({ src }) => /<Composer\b/.test(src));
+    expect(files.map((f) => f.file).sort(), 'the pages that render a Composer').toEqual(
+      [path.join('overlord', 'OverlordChat.tsx'), path.join('screens', 'SessionScreen.tsx')],
+    );
+    // Each `<Composer … />` element, cut at its self-closing end: a prop's arrow (`=>`) holds a `>`, never a `/>`.
+    const elements = (src: string): string[] => src.split(/<Composer\b/).slice(1).map((rest) => rest.slice(0, rest.indexOf('/>')));
+    const verdict = new Map<string, { passes: boolean; binds: boolean }>();
+    for (const { file, src } of files) {
+      const passes = elements(src).some((el) => /\bescapeInterrupt\b/.test(el));
+      const binds = /\buseEscapeInterrupt\(/.test(src);
+      verdict.set(file, { passes, binds });
+      expect(passes, `${file}: passes escapeInterrupt exactly where it binds the Escape interrupt`).toBe(binds);
+    }
+    expect(verdict.get(path.join('screens', 'SessionScreen.tsx')), 'the session screen binds it and says so')
+      .toEqual({ passes: true, binds: true });
   });
 });
 

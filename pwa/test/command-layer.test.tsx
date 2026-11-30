@@ -14,6 +14,8 @@ import { setReaderModeHandle } from '../src/docs/readerModeHandle';
 import { clearAuthLost, raiseAuthLost, useAuthLost } from '../src/lib/auth';
 import { useLocation } from '../src/lib/router';
 import { setSkin } from '../src/lib/skin';
+import { OverlordChat } from '../src/overlord/OverlordChat';
+import type { OverlordChatPort } from '../src/overlord/useOverlordChat';
 import { Composer } from '../src/session/Composer';
 import { SettingsDataProvider } from '../src/screens/settings/SettingsDataProvider';
 import { SettingsScreen } from '../src/screens/settings/SettingsFrame';
@@ -36,6 +38,21 @@ const stubPointer = (fine: boolean): void => {
     dispatchEvent: () => false,
   }));
 };
+
+/** As `stubPointer`, plus the width: a query naming a fine pointer or a min-width answers by those, any other false. */
+const stubPointerWidth = (fine: boolean, wide: boolean): void => {
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: (q.includes('pointer: fine') || q.includes('min-width'))
+      && (q.includes('pointer: fine') ? fine : true) && (q.includes('min-width') ? wide : true),
+    media: q, addEventListener: () => {}, removeEventListener: () => {},
+    addListener: () => {}, removeListener: () => {}, onchange: null, dispatchEvent: () => false,
+  }));
+};
+
+/** The open shortcut sheet's rows, each as "title: key+key", and its footnote. */
+const sheetRows = (): string[] => within(shortcutsSheet()!).getAllByRole('listitem').map((li) =>
+  `${li.firstElementChild?.textContent ?? ''}: ${[...li.querySelectorAll('kbd')].map((k) => k.textContent).join('+')}`);
+const sheetFoot = (): string => shortcutsSheet()!.querySelector('ul + p')?.textContent ?? '';
 
 const A = fleetSession({ id: 'project-a-one', project: 'project-a', name: 'first', bucket: 'attention', statusUpdatedAt: 3 });
 const B = fleetSession({ id: 'project-a-two', project: 'project-a', name: 'second', bucket: 'idle', statusUpdatedAt: 2 });
@@ -210,35 +227,37 @@ describe('the single keys', () => {
   // listed on a session screen under a fine pointer, at any width: that is where Enter sends and Escape stops a turn
   // (`Composer`, `useEscapeInterrupt`). On glass Enter is a newline and no Escape is bound, so none is listed. Escape
   // stands down inside a text field, so its row says it acts outside the message box, and the footnote under the rows
-  // says the message box is where Send and New line act (fix round 1, review F1 and A1).
+  // says the message box is where Send and New line act (fix round 1, review F1 and A1). Since desktop polish wave 210
+  // the sheet learns them from the composer the page mounts (`composerKeys.ts`), not from the session, so the session arm
+  // mounts the screen's composer beside the header host, as `SessionScreen` does; and the footnote says Esc acts outside
+  // the message box, so its "no Ctrl, Alt or ⌘ held" speaks of the other single keys only (review 4385 A2).
   it('the sheet lists Send, New line and Stop the turn on a session under a fine pointer at any width, and nowhere else', () => {
-    const rowsOf = (): string[] => within(shortcutsSheet()!).getAllByRole('listitem').map((li) =>
-      `${li.firstElementChild?.textContent ?? ''}: ${[...li.querySelectorAll('kbd')].map((k) => k.textContent).join('+')}`);
-    const footOf = (): string => shortcutsSheet()!.querySelector('ul + p')?.textContent ?? '';
     const OWN = ['Send: Enter', 'New line: Shift+Enter', 'Stop the turn, outside the message box: Esc'];
     const cases = [
       [true, true, true, true], [true, true, false, true], [false, true, true, false], [true, false, true, false],
     ] as const;
     for (const [fine, onSession, wide, listed] of cases) {
-      vi.stubGlobal('matchMedia', (q: string) => ({
-        // As `stubPointer`, plus the width: a query naming a fine pointer or a min-width answers by those, any other false.
-        matches: (q.includes('pointer: fine') || q.includes('min-width'))
-          && (q.includes('pointer: fine') ? fine : true) && (q.includes('min-width') ? wide : true),
-        media: q, addEventListener: () => {}, removeEventListener: () => {},
-        addListener: () => {}, removeListener: () => {}, onchange: null, dispatchEvent: () => false,
-      }));
+      stubPointerWidth(fine, wide);
       const at = `fine ${fine}, on a session ${onSession}, wide ${wide}`;
       render(onSession
-        ? <><SessionHeaderHost {...headerProps()} layer={false} /><CommandLayer openNewSession={vi.fn()} /></>
+        ? (
+          <>
+            <SessionHeaderHost {...headerProps()} layer={false} />
+            <Composer onSend={vi.fn()} pending={[]} id={A.id} escapeInterrupt />
+            <CommandLayer openNewSession={vi.fn()} />
+          </>
+        )
         : <CommandLayer openNewSession={vi.fn()} />);
       fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
       expect(shortcutsSheet(), `${at}: the sheet opens`).not.toBeNull();
-      const rows = rowsOf();
+      const rows = sheetRows();
       for (const row of OWN) expect(rows.includes(row), `${at}: ${row}`).toBe(listed);
-      // The footnote is true of every row it sits under: beside the three, the message box is where Send and New line act,
-      // and the single keys it speaks of are the others; without them, it speaks of the single keys as before.
-      const foot = footOf();
-      expect(foot.includes('Send and New line act in the message box.'), `${at}: the footnote names where Send acts`).toBe(listed);
+      // The footnote is true of every row it sits under: beside the three, the message box is where Send and New line act
+      // and Esc acts outside it, and the single keys it speaks of are the others; without them, it speaks of the single
+      // keys as before.
+      const foot = sheetFoot();
+      expect(foot.includes('Send and New line act in the message box, and Esc outside it.'), `${at}: the footnote names where Send and Esc act`)
+        .toBe(listed);
       expect(foot.includes('Every other single key works outside text fields'), `${at}: "every other single key"`).toBe(listed);
       expect(foot.includes('The single keys work outside text fields'), `${at}: "the single keys"`).toBe(!listed);
       cleanup();
@@ -256,6 +275,37 @@ describe('the single keys', () => {
       fireEvent.change(input, { target: { value: word } });
       expect(screen.queryAllByRole('option').map((o) => o.textContent ?? '').filter((t) => t.startsWith(word)), `no "${word}" command`)
         .toEqual([]);
+    }
+  });
+
+  // Desktop polish wave 210 (review 4385 F4, the coordinator's ruling): Enter sends and Shift+Enter adds a newline in every
+  // composer under a fine pointer, the Overlord chat's too, so the sheet lists Send and New line wherever a composer is
+  // mounted; Stop the turn stays where Escape is bound, the session screen, and the Overlord chat binds none. The sheet
+  // learns both from one source, the composer the page mounts (`composerKeys.ts`): the Overlord chat is rendered here as
+  // its route renders it, with no session screen and no session target, and no Esc clause rides the footnote.
+  it('on the Overlord chat under a fine pointer the sheet lists Send and New line, never Stop the turn', async () => {
+    const port: OverlordChatPort = {
+      thread: async () => ({ kind: 'no-answer' }),
+      send: async () => ({ kind: 'no-answer' }),
+      earlier: async () => 'no-answer',
+    };
+    for (const [fine, wide, listed] of [[true, true, true], [true, false, true], [false, true, false]] as const) {
+      stubPointerWidth(fine, wide);
+      const at = `fine ${fine}, wide ${wide}`;
+      render(<><OverlordChat port={port} live={[]} /><CommandLayer openNewSession={vi.fn()} /></>);
+      await act(async () => { await Promise.resolve(); });
+      fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
+      expect(shortcutsSheet(), `${at}: the sheet opens`).not.toBeNull();
+      const rows = sheetRows();
+      expect(rows.includes('Send: Enter'), `${at}: Send`).toBe(listed);
+      expect(rows.includes('New line: Shift+Enter'), `${at}: New line`).toBe(listed);
+      expect(rows.some((r) => r.startsWith('Stop the turn')), `${at}: no Stop the turn, no Escape is bound here`).toBe(false);
+      const foot = sheetFoot();
+      expect(foot.includes('Send and New line act in the message box.'), `${at}: the footnote names where Send acts`).toBe(listed);
+      expect(foot.includes('Esc'), `${at}: the footnote says nothing of Esc`).toBe(false);
+      expect(foot.includes('Every other single key works outside text fields'), `${at}: "every other single key"`).toBe(listed);
+      cleanup();
+      vi.unstubAllGlobals();
     }
   });
 

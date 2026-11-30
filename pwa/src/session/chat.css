@@ -2174,8 +2174,10 @@ button.metachip:active {
    base size Qb, so a loss L gives the surface L x Sb / (1e6 x Qb + Sb) < Sb x 1e-6. Under 1/128px (half of Chrome's unit,
    1/64px; Firefox's is 1/60px) up to a surface of about 7800px, which an engine rounds away.
 
-   THE CLIP. When the card's room is less than the header and the question's floor (measured in Chrome: a window of about
-   435px or less), the question would paint past the card's border; this box clips it (`overflow: clip`, which is not a
+   THE CLIP. When the card's room is less than the header and the question's floor (measured in Chrome before desktop
+   polish wave 205: a window of about 435px or less; since that wave gave the key-hint row's height back to the pane, about
+   401px in Refined and 403px in Instrument at 1280 wide, extrapolated from the margins `ask-inline`'s clip case measured at
+   390 and 398), the question would paint past the card's border; this box clips it (`overflow: clip`, which is not a
    scroll container, so nothing can scroll it). An option's focus ring draws 4px outside its row, and the surface's SLOT
    sits flush with this box's content edges (the surface itself overhangs its slot by --sp-1 through its own negative margin,
    so its box lands on this box's padding edge), so this box pads by --sp-1 within a matching negative margin, and the
@@ -2227,7 +2229,8 @@ button.metachip:active {
 }
 /* THE SHORT-WINDOW RULE (Task T1d, D-7565). In a window under 700px tall
    both floors leave the first option out of view (at 1280x600 the card is about 208px: the header takes 80, two lines and
-   the gap 61, and the option needs about 64 under the tab row), so they yield there and nowhere else: the transcript's
+   the gap 61, and the option needs about 64 under the tab row; measured before desktop polish wave 205, whose key-hint
+   row's height the card may now have, so take the figure as a floor), so they yield there and nowhere else: the transcript's
    floor drops to none and the question's to one line, which keeps the header, a line of the question, the tab row and the
    first option whole. */
 @media (height < 700px) {

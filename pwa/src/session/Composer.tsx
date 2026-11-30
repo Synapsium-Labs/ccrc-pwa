@@ -18,7 +18,8 @@ import { AttachButton, AttachTray, Button, Icon, Sheet, Well } from '@ccrc/ui';
 import type { PendingAttachment, PendingSend } from '../stores/session';
 import { ATTACH_ACCEPT, clipboardFiles, isAttachable, useStagedImages } from './useAttachImage';
 import { api, sendErrorText } from '../lib/api';
-import { DESK_QUERY, useMediaQuery } from '../lib/useMediaQuery';
+import { useMediaQuery } from '../lib/useMediaQuery';
+import { usePublishComposerKeys } from './composerKeys';
 import type { SlashCommand } from '../../../shared/api';
 import { slashQuery, filterCommands } from './slashComplete';
 import {
@@ -71,8 +72,10 @@ export interface ComposerProps {
   /** With `onRecord`: told when a record's answer really cleared the box (a `clear` answer with the draft unedited), never on
    *  `keep`, a throw or an edited draft, so a caller's state tied to the sent draft (the chat's toggle) follows the box. */
   onRecordCleared?: () => void;
-  /** The page binds the Escape interrupt (`useEscapeInterrupt`, the session screen's), so the spoken sentence names Escape.
-   *  Absent where no interrupt is bound (the Overlord chat): the sentence then says nothing of Escape. */
+  /** The page binds the Escape interrupt (`useEscapeInterrupt`, the session screen's), so the spoken sentence names Escape
+   *  and the shortcut sheet lists Stop the turn (`composerKeys.ts`). Absent where no interrupt is bound (the Overlord chat):
+   *  the sentence then says nothing of Escape, and the sheet lists Send and New line only. A page passes it only where it
+   *  calls the hook itself (`refined-session.test.tsx` holds the two together). */
   escapeInterrupt?: boolean;
 }
 
@@ -86,19 +89,17 @@ interface DraftConflict {
   draft: string;
 }
 
-/** Where the keys are spoken: a desk-width pane with a physical keyboard. */
-const KEYS_SPOKEN_QUERY = `${DESK_QUERY} and (pointer: fine)`;
-
 /** The way out of the hold from the draft-conflict sheet, whose modal keeps the chip row's undo and dismiss out of reach. */
 const BROKEN_SHEET_WAY = 'Cancel, then undo the last edit or dismiss the markers.';
 
 /** The composer's keys in words, for a screen reader. Esc is the session screen's interrupt (`useEscapeInterrupt`), which
  *  stands down inside a text field, so the sentence says it acts outside the message box, and names it only where the
- *  page binds it (`escapeInterrupt`); ⌘K is the command palette's. The visible strip of the same keys went in desktop
- *  polish wave 205 (the operator: wasted space); this sentence takes none, so it stays. */
+ *  page binds it (`escapeInterrupt`); ⌘K or Ctrl+K is the command palette's (`useShortcuts` takes either, desktop polish
+ *  wave 210, review 4385 F6). The visible strip of the same keys went in desktop polish wave 205 (the operator: wasted
+ *  space); this sentence takes none, so it stays. */
 const keysSpokenSentence = (escapeInterrupt: boolean): string =>
   `Keys: Enter sends, Shift Enter adds a newline, ${escapeInterrupt ? 'Escape outside the message box stops the turn, ' : ''}`
-  + 'Command K opens commands.';
+  + 'Command K or Control K opens commands.';
 
 /** The range a word delete from a collapsed caret would remove, as the browser itself measures a word: its selection is
  *  extended by one word and read back, then put back as it was. A textarea's `beforeinput` exposes no target range
@@ -487,8 +488,12 @@ export function Composer({
   // on on-screen keyboards, and free to honour where Enter already means newline.
   const finePointer = useMediaQuery('(pointer: fine)');
   // W2 Task S7c (D-5471; spec §6) drew one quiet line of keys under the composer here; desktop polish wave 205 took the
-  // line away and kept its spoken sentence, where a keyboard exists and the pane is wide enough for one.
-  const keysSpoken = useMediaQuery(KEYS_SPOKEN_QUERY);
+  // line away and kept its spoken sentence. Since desktop polish wave 210 (review 4385 A1) the sentence is spoken where
+  // the shortcut sheet lists the same keys, under a fine pointer at any width: that is where Enter sends and the Escape
+  // interrupt is bound, and a sentence that takes no room needs no width (the sentence below reads `finePointer`).
+  // The shortcut sheet learns this composer's keys from the composer itself (`composerKeys.ts`, desktop polish wave 210):
+  // Send and New line wherever one is mounted, Stop the turn only where its page binds the Escape interrupt.
+  usePublishComposerKeys(escapeInterrupt);
 
   // Opening a session should put the cursor here, not leave the user to
   // click again — the exact friction reported: tapping a fleet row (or
@@ -696,7 +701,7 @@ export function Composer({
         )}
       </div>
 
-      {keysSpoken && <p className="sr-only">{keysSpokenSentence(escapeInterrupt)}</p>}
+      {finePointer && <p className="sr-only">{keysSpokenSentence(escapeInterrupt)}</p>}
 
       <Sheet
         open={conflict !== null}

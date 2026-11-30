@@ -17,6 +17,7 @@ import { focusShownLandmark } from '../skins/frame';
 import { useFleetStore } from '../stores/fleet';
 import { useHome, useOverlordShown } from '../stores/overlord';
 import { useSessionCommandTarget } from '../session/SessionFlows';
+import { useComposerKeys } from '../session/composerKeys';
 import { useInspectorCommandTarget } from '../inspector/inspectorShown';
 import { baseCommands, fleetOrder } from './commands';
 import {
@@ -41,17 +42,20 @@ function isPage(r: void | CommandPage): r is CommandPage {
  *  hints showed it too (W2 Task S7c) until desktop polish wave 205 removed them, so the layer is its one reader. */
 const PALETTE_KEYS: readonly string[] = [COMMAND_KEY, 'K'];
 
-/** The session screen's own keys, which are no commands: the message box's Enter and Shift+Enter (`Composer`) and the
- *  screen's Escape interrupt (`useEscapeInterrupt`). The sheet lists them, as rows of its own, on a session screen under a
- *  fine pointer, at any width, whatever the session's state: the gate is the screen and the pointer only, so a dead,
- *  asleep or idle session, or one with an inline ask up (Enter held, Escape standing down), lists them too. On glass Enter
- *  is a newline and no Escape is bound, so none is listed. Escape stands down inside a text field, so its row says it acts
- *  outside the message box. The composer's key-hint strip named these keys until desktop polish wave 205 took it away (the
- *  coordinator's ruling). */
-const SESSION_KEYS: readonly { id: string; title: string; keys: readonly string[] }[] = [
-  { id: 'send', title: 'Send', keys: ['Enter'] },
-  { id: 'newline', title: 'New line', keys: ['Shift', 'Enter'] },
-  { id: 'stop', title: 'Stop the turn, outside the message box', keys: ['Esc'] },
+/** The composer's own keys, which are no commands: the message box's Enter and Shift+Enter (`Composer`) and the session
+ *  screen's Escape interrupt (`useEscapeInterrupt`). The sheet lists them, as rows of its own, under a fine pointer, at
+ *  any width, from one source, the composer the page mounts (`composerKeys.ts`, desktop polish wave 210, review 4385 F4):
+ *  Send and New line wherever a composer is mounted, the Overlord chat's too, where Enter sends as on a session; Stop the
+ *  turn only where its page binds the Escape interrupt (`escapeInterrupt`), the session screen. The gate is the composer
+ *  and the pointer only, not the session's state, so a dead, asleep or idle session, or one with an inline ask up (Enter
+ *  held, Escape standing down), lists them too, and so does the Overlord chat before it is designated (its box disabled).
+ *  On glass Enter is a newline and no Escape is bound, so none is listed. Escape stands down inside a text field, so its
+ *  row says it acts outside the message box. The composer's key-hint strip named these keys until desktop polish wave 205
+ *  took it away (the coordinator's ruling). */
+const COMPOSER_KEYS: readonly { id: string; title: string; keys: readonly string[]; escape: boolean }[] = [
+  { id: 'send', title: 'Send', keys: ['Enter'], escape: false },
+  { id: 'newline', title: 'New line', keys: ['Shift', 'Enter'], escape: false },
+  { id: 'stop', title: 'Stop the turn, outside the message box', keys: ['Esc'], escape: true },
 ];
 
 /** What the layer needs from the shell: the fleet flows' New session door
@@ -140,7 +144,10 @@ export function CommandLayer({ openNewSession }: CommandLayerProps): ReactNode {
   const session = useSessionCommandTarget();
   // The inspector rail's flip (desktop polish T3e, D-6385), while a part places one.
   const inspector = useInspectorCommandTarget();
-  // Where the session screen's own keys act (`SESSION_KEYS`): a keyboard is likely.
+  // The composer the page mounts, and whether its page binds the Escape interrupt (`composerKeys.ts`): the one source of
+  // the sheet's own key rows (`COMPOSER_KEYS`, desktop polish wave 210).
+  const composer = useComposerKeys();
+  // Where the composer's own keys act (`COMPOSER_KEYS`): a keyboard is likely.
   const finePointer = useMediaQuery('(pointer: fine)');
   // The home and the word (Overlord W1 home, Task 3): "Go home" and the wordmark read where the home is, and "Go to Overlord"
   // is offered only while the server advertises the word.
@@ -231,12 +238,13 @@ export function CommandLayer({ openNewSession }: CommandLayerProps): ReactNode {
   // owns. `useShortcuts` binds every key everywhere, but a single key skips
   // `when` and its run does nothing where its command is not offered (the
   // inspector's `i` with no rail placed), so such a key is not listed. The
-  // session screen's own keys (`SESSION_KEYS`) have a gate of their own: a
-  // session screen under a fine pointer, not the session's state.
-  const sessionKeys = session !== null && finePointer;
+  // composer's own keys (`COMPOSER_KEYS`) have a gate of their own: the
+  // composer the page mounts, under a fine pointer, not the session's state.
+  const ownKeys = composer === null || !finePointer ? [] : COMPOSER_KEYS.filter((k) => !k.escape || composer.escapeInterrupt);
+  const escListed = ownKeys.some((k) => k.escape);
   const rows: { id: string; title: string; keys: readonly string[] }[] = [
     { id: 'palette', title: 'Open the command palette', keys: PALETTE_KEYS },
-    ...(sessionKeys ? SESSION_KEYS : []),
+    ...ownKeys.map(({ id, title, keys }) => ({ id, title, keys })),
     ...available(commands, ctx).flatMap((c) => (c.keys === undefined ? [] : [{ id: c.id, title: c.title, keys: c.keys }])),
   ];
 
@@ -266,10 +274,11 @@ export function CommandLayer({ openNewSession }: CommandLayerProps): ReactNode {
           ))}
         </ul>
         <p className="mt-3 font-ui text-sm text-ink-secondary">
-          {/* Beside the session's own rows the footnote is true of each of them: Send and New line act in the message box, and
-              the single keys it speaks of are the others, Esc among them (review A1, fix round 1). */}
-          {sessionKeys && 'Send and New line act in the message box. '}
-          Ctrl+K opens the palette too. {sessionKeys ? 'Every other single key works' : 'The single keys work'} outside text
+          {/* Beside the composer's own rows the footnote is true of each of them: Send and New line act in the message box and
+              Esc outside it (review A1, fix round 1), and the single keys it speaks of are the others, so "no Ctrl, Alt or ⌘
+              held" is never said of Esc, whose interrupt checks no modifier (desktop polish wave 210, review 4385 A2). */}
+          {ownKeys.length > 0 && `Send and New line act in the message box${escListed ? ', and Esc outside it' : ''}. `}
+          Ctrl+K opens the palette too. {ownKeys.length > 0 ? 'Every other single key works' : 'The single keys work'} outside text
           fields, with no Ctrl, Alt or {COMMAND_KEY} held; an empty message box passes [, ] and ? on, and keeps the g chords as
           text.
           {/* D-5457: the empty-composer rule, useShortcuts.ts. */}
