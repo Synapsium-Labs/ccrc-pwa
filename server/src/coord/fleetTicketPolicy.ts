@@ -143,6 +143,18 @@ export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[] {
   return [...fileSteps(f), ...rows];
 }
 
+/** What one re-read of a row's pull request changes: a row answer records its phase, an absent one keeps the stored phase,
+ *  and each stamps the re-read's time; an unmeasured read (or no read) changes nothing, so the row is read again next pass. */
+export function rereadOutcome(
+  read: { kind: 'row'; phase: FleetPrPhase } | { kind: 'absent' } | { kind: 'unmeasured' },
+  row: { lastPhase: FleetPrPhase },
+  now: number,
+): { kind: 'observe'; phase: FleetPrPhase; rereadAt: number } | { kind: 'none' } {
+  if (read.kind === 'row') return { kind: 'observe', phase: read.phase, rereadAt: now };
+  if (read.kind === 'absent') return { kind: 'observe', phase: row.lastPhase, rereadAt: now };
+  return { kind: 'none' };
+}
+
 // ── A closed review's one comment on its run's ticket (D-9208) ─────────────────────────────────────────────────────────
 
 /** The tip a review read, from its `review-done` mail: the first line is JSON whose `reviewedTip` is 40 lowercase hex; any

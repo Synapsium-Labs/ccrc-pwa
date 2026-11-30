@@ -16,8 +16,8 @@ import type { RunCcd } from './ports.js';
 import type { CoordStore } from './store.js';
 import type { PlanStorePort } from './planStore.js';
 import {
-  autoTicketFor, fleetTicketSteps,
-  type FleetHome, type FleetLanding, type FleetPrPhase, type FleetProject, type FleetSight, type FleetTicketFacts,
+  autoTicketFor, fleetTicketSteps, rereadOutcome,
+  type FleetHome, type FleetLanding, type FleetProject, type FleetSight, type FleetTicketFacts,
 } from './fleetTicketPolicy.js';
 
 /** How many per-pull-request rows one pass reads from GitHub. */
@@ -58,8 +58,8 @@ export async function fleetTicketPass(d: FleetTicketLaneDeps, memory: object = d
     return;
   }
   flag.unreadable = false;
-  const cache = titles.get(memory) ?? new Map();
-  titles.set(memory, cache);
+  const cache = titles.get(memory) ?? new Map<string, { title: string | null; branch: string | null }>();
+  const kept = new Map<string, { title: string | null; branch: string | null }>(); // this pass's cache: only the live new entries
   const now = d.now();
   let budget = FLEET_READS_PER_PASS;
   const canRead = ccdCan(d.fleetState, 'prStatePr');
@@ -123,13 +123,15 @@ export async function fleetTicketPass(d: FleetTicketLaneDeps, memory: object = d
     let got = cache.get(k) ?? null;
     if (got === null) {
       const read = projects.find((p) => p.project === n.project)?.on === true ? await readPr(n.project, n.entry.pr) : { kind: 'none' as const };
-      if (read.kind === 'row') { got = { title: read.title, branch: read.branch }; cache.set(k, got); }
+      if (read.kind === 'row') got = { title: read.title, branch: read.branch };
     }
+    if (got !== null) kept.set(k, got);
     sights.push({
       project: n.project, pr: n.entry.pr, source: 'landing', author: n.entry.setBy, sessionId: null, title: got?.title ?? null,
       branch: got?.branch ?? null, phase: 'open', firstSeenAt: n.entry.pinnedAt,
     });
   }
+  titles.set(memory, kept);
 
   const homes: Record<string, FleetHome | null> = {};
   for (const author of new Set(sights.map((s) => s.author))) {
@@ -153,12 +155,11 @@ export async function fleetTicketPass(d: FleetTicketLaneDeps, memory: object = d
       if (step.kind === 'file') { d.plan.fileFleetTicket(step, now); continue; } // a refusal is decided again next pass
       if (step.kind === 'observe') { d.plan.observeFleetPr(step.rowId, step.phase, null, now); continue; }
       if (step.kind === 'settle') { d.plan.settleFleetTicket(step.rowId, step.to, now); continue; }
+      const row = rows.find((r) => r.id === step.rowId);
+      if (row === undefined) continue; // a step names a row of this pass's facts; never a guessed phase
       const read = await readPr(step.project, step.pr);
-      if (read.kind === 'row') d.plan.observeFleetPr(step.rowId, read.phase, now, now);
-      else if (read.kind === 'absent') {
-        const last: FleetPrPhase = rows.find((r) => r.id === step.rowId)?.lastPhase ?? 'open';
-        d.plan.observeFleetPr(step.rowId, last, now, now);
-      }
+      const out = rereadOutcome(read.kind === 'row' || read.kind === 'absent' ? read : { kind: 'unmeasured' }, row, now);
+      if (out.kind === 'observe') d.plan.observeFleetPr(step.rowId, out.phase, out.rereadAt, now);
     } catch (err) { warnItem(d, `a ${step.kind} step`, err); }
   }
 }

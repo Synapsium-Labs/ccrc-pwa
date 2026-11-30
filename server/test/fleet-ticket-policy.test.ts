@@ -1,7 +1,7 @@
 // The automatic-ticket setting's decider and the decider of which pull request gets a ticket (D-9205, D-9206, D-9208).
 import { describe, it, expect } from 'vitest';
 import {
-  FLEET_REREAD_MS, autoTicketFor, autoTicketResolved, fleetTicketSteps, reviewNoteBody, reviewedTipOf,
+  FLEET_REREAD_MS, autoTicketFor, autoTicketResolved, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
   type FleetHome, type FleetLanding, type FleetProject, type FleetRow, type FleetSight, type FleetTicketFacts, type FleetTicketStep,
 } from '../src/coord/fleetTicketPolicy.js';
 import type { AutoTicketChoice, AutoTicketOverride } from '../../shared/plan.js';
@@ -67,6 +67,18 @@ const facts = (o: Partial<FleetTicketFacts> = {}): FleetTicketFacts => ({
 });
 const landing = (o: Partial<FleetLanding> = {}): FleetLanding => ({ project: 'project-a', pr: 7, runId: null, state: 'queued', ...o });
 const filed = (steps: FleetTicketStep[]) => steps.filter((s): s is Extract<FleetTicketStep, { kind: 'file' }> => s.kind === 'file');
+
+describe('rereadOutcome (D-9206)', () => {
+  const cases: [string, Parameters<typeof rereadOutcome>[0], 'open' | 'merged', ReturnType<typeof rereadOutcome>][] = [
+    ['a row answer records its phase', { kind: 'row', phase: 'merged' }, 'open', { kind: 'observe', phase: 'merged', rereadAt: 50 }],
+    ['an open row answer records open', { kind: 'row', phase: 'open' }, 'merged', { kind: 'observe', phase: 'open', rereadAt: 50 }],
+    ['an absent answer keeps the stored phase and stamps the read', { kind: 'absent' }, 'merged', { kind: 'observe', phase: 'merged', rereadAt: 50 }],
+    ['an unmeasured answer changes nothing', { kind: 'unmeasured' }, 'open', { kind: 'none' }],
+  ];
+  it.each(cases)('%s', (_n, read, last, want) => {
+    expect(rereadOutcome(read, { lastPhase: last }, 50)).toEqual(want);
+  });
+});
 
 describe('fleetTicketSteps: filing', () => {
   it('files an open pull request seen after `since` in Upkeep when its author has no programme', () => {

@@ -162,6 +162,20 @@ describe('fleetTicketPass', () => {
     expect(r.warns).toHaveLength(1);
   });
 
+  it('keeps a read only while its entry is a new run-less entry: cached while it waits, read again once it left and came back', async () => {
+    const { r, pass } = rig();
+    r.state = 'not-migrated'; // nothing is filed, so the entry stays new
+    r.entries = [entry(7)];
+    await pass();
+    await pass();
+    expect(r.calls).toEqual(['pr-state 7']);
+    r.entries = [];
+    await pass();
+    r.entries = [entry(7)];
+    await pass();
+    expect(r.calls).toEqual(['pr-state 7', 'pr-state 7']);
+  });
+
   it('reads at most five rows a pass for seven new entries; the rest file with the fallback title', async () => {
     const { r, pass } = rig();
     r.entries = [1, 2, 3, 4, 5, 6, 7].map((n) => entry(100 + n));
