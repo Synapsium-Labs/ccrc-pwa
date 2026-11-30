@@ -446,6 +446,8 @@ const linearJournal = new LinearJournal(coord.db);
 deps.linearJournal = linearJournal;
 // The plan tables through their port (D-8181), built once beside the journal: the plan routes' only door to them.
 deps.plan = planStorePort(coord.db);
+// D-9205: the automatic-ticket setting's row is seeded once from the app clock (the migration seeds nothing), so nothing seen before the install is filed.
+try { deps.plan.seedAutoTicketSetting(Date.now()); } catch (err) { console.warn(`ccrc-server: automatic tickets: the setting's seed failed: ${(err as Error).message}`); }
 // The weekly replay quiz lane's port (Overlord W1a), over the same coord.db; it raises nothing until the record path ships.
 deps.quiz = quizLanePortOf(coord, QUIZ_RECORD_READY);
 // The ladder's condition inputs, composed ONCE here, at the composition root, for every reader of the effective rung: the ladder's

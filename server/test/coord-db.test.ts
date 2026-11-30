@@ -10,6 +10,7 @@ import {
   openCoordDb, shouldRemoveMigrationFailureArtifact, tx,
 } from '../src/coord/db.js';
 import { MIGRATIONS } from '../src/coord/schema.js';
+import { autoTicketSetting, seedAutoTicketSetting } from '../src/coord/planStore.js';
 import { CoordStore } from '../src/coord/store.js';
 import { mkTmp } from './tmpHelpers.js';
 
@@ -826,12 +827,12 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
 
   it('a fresh file carries the automatic ticket: the seeded setting row, the override column and the two tables (D-9205)', () => {
     const db = openCoordDb(dbPathIn(mkTmp('ccrc-coord-')));
-    const row = db.prepare('SELECT choice, since, updatedAt, updatedBy FROM linear_auto_ticket_settings').get() as
-      { choice: string; since: number; updatedAt: number | null; updatedBy: string | null };
-    expect(row.choice).toBe('on');
-    expect(row.since).toBeGreaterThan(0);
-    expect(row.updatedAt).toBeNull();
-    expect(row.updatedBy).toBeNull();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM linear_auto_ticket_settings').get()).toEqual({ n: 0 });   // the migration seeds no row
+    expect(autoTicketSetting(db)).toEqual({ unreadable: true });
+    expect(seedAutoTicketSetting(db, 1234)).toEqual({ seeded: true });
+    expect(autoTicketSetting(db)).toEqual({ value: 'on', since: 1234, updatedAt: null });
+    expect(seedAutoTicketSetting(db, 5678)).toEqual({ seeded: false });
+    expect(autoTicketSetting(db)).toEqual({ value: 'on', since: 1234, updatedAt: null });
     const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as unknown as { name: string }[]).map((c) => c.name);
     expect(cols('project_linking')).toContain('autoTickets');
     expect(cols('fleet_pr_tickets')).toEqual(expect.arrayContaining(['project', 'pr', 'ticketId', 'author', 'sessionId', 'lastPhase', 'observedAt', 'rereadAt', 'settledAt']));

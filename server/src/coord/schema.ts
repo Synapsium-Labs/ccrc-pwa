@@ -5021,8 +5021,10 @@ export const MIGRATIONS: readonly string[] = [
 
   // ── 145: user_version 144 -> 145 ──────────────────────────────────────────
   // The automatic ticket (Linear automation wave 9; plan docs/superpowers/plans/2026-11-30-linear-automation-w9-auto-ticket.md;
-  // D-9205, D-9206, D-9208). FOUR OBJECTS in one entry: `linear_auto_ticket_settings`, the setting's one row (`id` 1), seeded `on`
-  // with `since` = this entry's time in ms, which no door writes (only `updatedAt` and `updatedBy` move, by `setAutoTicketDefault`);
+  // D-9205, D-9206, D-9208). FOUR OBJECTS in one entry: `linear_auto_ticket_settings`, the setting's one row (`id` 1), which this
+  // entry does NOT seed (SQL never reads the clock): the server's boot seeds it `on` with `since` = the app clock's time
+  // (`planStore.ts#seedAutoTicketSetting`), so nothing first seen before the install is filed, and `setAutoTicketDefault` stays the
+  // one writer of the choice (only `updatedAt` and `updatedBy` move with it, never `since`);
   // `project_linking.autoTickets`, the per-project override (NULL = Default); `fleet_pr_tickets`, one row per pull request with no
   // run that ccrc ticketed, keyed (project, pr); and `plan_ticket_notes`, a closed review's one comment on its run's ticket
   // (`findings` is reserved and always NULL: the coordinator ruled the comment names the round and the tip, not a count).
@@ -5036,7 +5038,6 @@ export const MIGRATIONS: readonly string[] = [
   `
   CREATE TABLE linear_auto_ticket_settings (id INTEGER PRIMARY KEY CHECK (id = 1), choice TEXT NOT NULL,
     since INTEGER NOT NULL, updatedAt INTEGER, updatedBy TEXT);
-  INSERT INTO linear_auto_ticket_settings (id, choice, since) VALUES (1, 'on', CAST(strftime('%s', 'now') AS INTEGER) * 1000);
   ALTER TABLE project_linking ADD COLUMN autoTickets TEXT;
   CREATE TABLE fleet_pr_tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, pr INTEGER NOT NULL,
     ticketId INTEGER REFERENCES plan_tickets(id), author TEXT NOT NULL, sessionId TEXT, lastPhase TEXT NOT NULL,

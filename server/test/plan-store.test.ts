@@ -13,7 +13,7 @@ import {
   type NewTicket, type PlanChanges,
 } from '../src/coord/planStore.js';
 import { linkingOf } from '../src/coord/linkingStore.js';
-import { autoTicketSetting, hierarchyProjectsOf, hierarchySettingsOf, setAutoTicketDefault, setHierarchySettings } from '../src/coord/planStore.js';
+import { autoTicketSetting, hierarchyProjectsOf, hierarchySettingsOf, seedAutoTicketSetting, setAutoTicketDefault, setHierarchySettings } from '../src/coord/planStore.js';
 import {
   clearSettledProbes, driftEventsOf, driftMarkOf, driftRestoresOf, inboundByState, inboundOf, inboundWaiting, lastDriftCommentAt,
   managedTeams, markDriftCommented, recordDrift, setDriftItem, setDriftMark, setDriftSince, setInboundState, setStreak, settledProbes,
@@ -371,7 +371,9 @@ describe('the hierarchy settings', () => {
 });
 
 describe('the automatic-ticket setting (D-9205)', () => {
-  it('a fresh db reads the seeded on; setAutoTicketDefault writes it and keeps since; a deleted row reads unreadable', () => {
+  it('a seeded db reads on; setAutoTicketDefault writes it and keeps since; a deleted row reads unreadable', () => {
+    expect(autoTicketSetting(db)).toEqual({ unreadable: true });   // the migration seeds no row
+    seedAutoTicketSetting(db, 3);
     const first = autoTicketSetting(db);
     expect(first).toEqual({ value: 'on', since: expect.any(Number), updatedAt: null });
     expect((first as { since: number }).since).toBeGreaterThan(0);

@@ -26,6 +26,7 @@ const claim = (slug: string, home_: string, by: string, at: number): void => {
 beforeEach(async () => {
   home = mkTmp('ccrc-hierarchy-routes-');
   db = openCoordDb(path.join(home, 'coord.db'));
+  planStorePort(db).seedAutoTicketSetting(1);
   presence = {};
   app = Fastify();
   const ccrcDir = path.join(home, '.ccrc');

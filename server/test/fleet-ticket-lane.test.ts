@@ -31,7 +31,7 @@ beforeEach(() => {
   db = openCoordDb(path.join(dir, 'coord.db'));
   plan = planStorePort(db);
   db.prepare("INSERT INTO project_linking (project, teamKey) VALUES ('project-a', 'AAA')").run();
-  db.prepare('UPDATE linear_auto_ticket_settings SET since = 1000 WHERE id = 1').run();
+  plan.seedAutoTicketSetting(1000);
 });
 afterEach(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
 

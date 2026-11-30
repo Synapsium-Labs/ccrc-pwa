@@ -769,6 +769,12 @@ export function autoTicketSetting(db: DatabaseSync): { value: AutoTicketChoice; 
     return { value: r.choice as AutoTicketChoice, since: r.since, updatedAt: (r.updatedAt as number | null) ?? null };
   } catch { return { unreadable: true }; }
 }
+/** D-9205: seed the setting's row `on` with `since` = `at` (the app clock, passed at boot) when no row stands. It never updates an
+ *  existing row, so `since` is written by the first seed only. */
+export function seedAutoTicketSetting(db: DatabaseSync, at: number): { seeded: boolean } {
+  const r = db.prepare("INSERT INTO linear_auto_ticket_settings (id, choice, since) VALUES (1, 'on', ?) ON CONFLICT(id) DO NOTHING").run(at);
+  return { seeded: Number(r.changes) > 0 };
+}
 /** D-9205: THE one writer of the setting's row. It moves `choice`, `updatedAt` and `updatedBy`, never an existing row's `since`;
  *  a row that is missing is inserted with `since` = `at`. */
 export function setAutoTicketDefault(db: DatabaseSync, value: AutoTicketChoice, by: string, at: number): void {
@@ -1546,7 +1552,7 @@ const PORT_FUNCTIONS = {
   planOf, phasesOf, writePhaseRef, planEndOf, programmeEnded, mayStartProgramme, planOwnerOf, planOwnerless, applyPlanChanges, closePlan, settleEpicInTx, markCheckpointMet, insertTicket, updateTicket,
   doneFactsOf, ticketOfRun, markTicketDone,
   ticketById, ticketByKey, epicOfRun, attachTicketInTx, onRunAdvancedInTx, bindingOf, ensurePending, markBound, markFailed, requeueFailed,
-  bindingsOf, markSyncDue, markSyncDueInTx, dueSyncs, clearSyncDue, deferSync, heldSyncUntil, hierarchySettingsOf, setHierarchySettings, autoTicketSetting, setAutoTicketDefault,
+  bindingsOf, markSyncDue, markSyncDueInTx, dueSyncs, clearSyncDue, deferSync, heldSyncUntil, hierarchySettingsOf, setHierarchySettings, autoTicketSetting, setAutoTicketDefault, seedAutoTicketSetting,
   hierarchyProjectsOf, setLinearOwnerForAll, latestProgrammeCoordinator, coordinatorIdsOf, programmeRowId, openOperatorActs,
   managedTeams, issueBound, driftMarkOf, setDriftMark, driftCursorsOf, setDriftCursor, graceBindingsOf, lastDriftEventOf, recordDrift, driftRestoresOf, lastDriftCommentAt, markDriftCommented, driftEventsOf,
   setDriftSince, setDriftItem, upsertInbound, inboundOf, setInboundState, retireInboundInTx, retireInbound, inboundByState, inboundWaiting, streaksOf, setStreak,
