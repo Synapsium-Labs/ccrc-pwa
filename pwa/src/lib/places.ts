@@ -42,8 +42,9 @@ const BASE_PLACES: readonly Place[] = [
   { id: 'docs', icon: 'file-text' },
 ];
 
-/** The Overlord's place, first on every bar while its door is drawn. */
-export const OVERLORD_PLACE: Place = { id: 'overlord', icon: 'bot' };
+/** The Overlord's place, the Throne Room (the rebrand to Overlord, design §3), first on every bar while its door is drawn.
+ *  Its title is too long for a seventh of a phone ("Throne R…" at 390), so the phone bar says "Throne". */
+export const OVERLORD_PLACE: Place = { id: 'overlord', icon: 'bot', short: 'Throne' };
 
 /** The place a desk's navigation leaves out while D25 stands: the sessions are in the column beside every page there. */
 export const FLEET_PLACE = 'fleet';

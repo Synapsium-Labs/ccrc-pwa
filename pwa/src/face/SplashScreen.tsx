@@ -2,7 +2,7 @@
 // `matchMedia` once at boot, keeps the mount time, runs the two timers and holds the latch (state), and `splashShows` answers.
 // `aria-hidden`: the app beneath is the content, and nothing here takes a pointer.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Character, Wordmark, usePrefersReducedMotion } from '@ccrc/ui';
+import { Character, Lockup, usePrefersReducedMotion } from '@ccrc/ui';
 import { useCharacter } from '../lib/character';
 import { useFleetChrome } from '../fleet/FleetChrome';
 import { SPLASH_MAX_MS, SPLASH_MOTTO, SPLASH_TAGLINE, SPLASH_TYPE_MS, splashShows } from './splash';
@@ -43,8 +43,8 @@ export function Splash(): ReactNode {
   if (!shows) return null;
   return (
     <div className="splash" aria-hidden="true" data-testid="splash">
-      <Character character={character} mood="neutral" scale={4} />
-      <Wordmark mark="overlord" typed />
+      {/* The lockup L1 (the rebrand to Overlord, design §2.2): the character left of the word, typed once. */}
+      <Lockup face={<Character character={character} mood="neutral" scale={4} />} typed size="hero" />
       <p className="splash-tagline">{SPLASH_TAGLINE}</p>
       <p className="splash-motto">{SPLASH_MOTTO}</p>
     </div>

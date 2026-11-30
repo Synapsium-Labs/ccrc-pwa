@@ -6718,12 +6718,16 @@ export class CoordStore {
 
   // ── the operator's character choice (the Overlord face plan, Task 6) ─────
 
-  /** The chosen character. A word `isCharacter` refuses (a newer build's) or a lost row reads `DEFAULT_CHARACTER`. */
+  /** The chosen character. A word `isCharacter` refuses (a newer build's) or a lost row reads `DEFAULT_CHARACTER`, and
+   *  so does the seeded row nobody chose (`updatedAt` 0): the seed's word is the default of its day, not a choice, so a
+   *  new default reaches only someone who never chose (the rebrand to Overlord, design 2026-11-29 §2.3). */
   faceSettings(): { character: Character; updatedAt: number } {
     const r = this.db.prepare('SELECT character, updatedAt FROM face_settings WHERE id = 1').get() as
       { character: unknown; updatedAt: unknown } | undefined;
     if (r === undefined) return { character: DEFAULT_CHARACTER, updatedAt: 0 };
-    return { character: isCharacter(r.character) ? r.character : DEFAULT_CHARACTER, updatedAt: Number(r.updatedAt) };
+    const updatedAt = Number(r.updatedAt);
+    if (updatedAt === 0 || !isCharacter(r.character)) return { character: DEFAULT_CHARACTER, updatedAt };
+    return { character: r.character, updatedAt };
   }
 
   /** The one writer of `face_settings`; it validates nothing: the route has narrowed `c`. An upsert, so a lost row returns. */

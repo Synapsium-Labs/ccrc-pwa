@@ -1,0 +1,52 @@
+/* `@layer components` — NOT unlayered; see typed-label.css for the full argument. The word's size reaches the wordmark as
+   a custom property (`--wordmark-size`, which `WORDMARK`'s font-size reads), never as a rule against its utilities, and
+   the character's size overrides only the `width` and `height` attributes `Character` draws, which every author rule
+   outranks.
+
+   The lockup L1 (`lockup.tsx`): the character left of the word, 1.6 times the type size, centred on the word's box,
+   whose middle is the capitals' midline. `--lockup-t` is the type size; every length here is a multiple of it that
+   lands on a whole pixel at 20, 40 and 80. Layout only: no colour, no animation.
+
+   THE CHARACTER STANDS IN THE LOCKUP'S OWN PADDING, OUT OF FLOW. The box is one line holding the word, padded on its left
+   by the character's width and the gap (1.6 + 0.4 times the type size) and at least the character's height tall, with the
+   word centred in it; the character sits in that padding at the box's top-left corner. So the word is the box's only
+   in-flow item and the lockup's baseline is always the word's: in a row aligned on the text baseline (the fleet head's) a
+   character in flow handed the row its own bottom edge instead, and lifted the lockup 6.5 px (measured at 500 px). */
+@layer components {
+  .lockup {
+    --lockup-t: 20px;
+    --wordmark-size: var(--lockup-t);
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-height: calc(var(--lockup-t) * 1.6);
+    padding-inline-start: calc(var(--lockup-t) * 2);
+    white-space: nowrap;
+  }
+  .lockup > * {
+    flex: none;
+  }
+  .lockup > :not([data-wordmark]) {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+  }
+  .lockup .chr {
+    display: block;
+    width: calc(var(--lockup-t) * 1.6);
+    height: calc(var(--lockup-t) * 1.6);
+  }
+  /* The sign-in and splash screens grow with the room: 40 px type from 384 px wide (a 336 px lockup inside the cover's
+     24 px padding), and the splash 80 px from 720 px (672 px). */
+  @media (min-width: 384px) {
+    .lockup[data-lockup='title'],
+    .lockup[data-lockup='hero'] {
+      --lockup-t: 40px;
+    }
+  }
+  @media (min-width: 720px) {
+    .lockup[data-lockup='hero'] {
+      --lockup-t: 80px;
+    }
+  }
+}

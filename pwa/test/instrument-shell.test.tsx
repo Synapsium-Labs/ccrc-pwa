@@ -521,13 +521,13 @@ describe('the desk top bar (desk-nav Task A)', () => {
 
   // Overlord W1 home, Task 3: the wordmark runs Go home, named for the home, and lands where the home is: the Fleet while no
   // Overlord is designated. With no Fleet door drawn (D25) it is current on the Fleet and on a session, as before.
-  it('the wordmark door runs go-home, is named "ccrc, Home", holds the wordmark, and is current on /fleet and on a session', () => {
+  it('the wordmark door runs go-home, is named "Overlord, Home", holds the wordmark, and is current on /fleet and on a session', () => {
     stubAt(1280);
-    expect(HOME_DOOR_NAME).toBe('ccrc, Home');
+    expect(HOME_DOOR_NAME).toBe('Overlord, Home');
     for (const at of ['/fleet', `/s/${S.id}`, `/s/${WS.id}`]) {
       mount(at);
       const home = homeDoor();
-      expect(home, at).toBe(doorNamed('ccrc, Home'));
+      expect(home, at).toBe(doorNamed('Overlord, Home'));
       expect(home).toHaveAttribute('data-command', 'go-home');
       expect(home.querySelector('[data-wordmark]'), `${at}: the wordmark is inside the door`).not.toBeNull();
       expect(topBar().querySelectorAll('[data-wordmark]'), `${at}: one wordmark`).toHaveLength(1);
@@ -635,8 +635,9 @@ describe('the desk top bar (desk-nav Task A)', () => {
         const name = d.getAttribute('aria-label')!;
         expect(labelInName(shownText(d), name), `${JSON.stringify(shownText(d))} in ${JSON.stringify(name)}`).toBe(true);
       }
-      // The visible words start the name: the wordmark's caret is no word, and "ccrc" starts "ccrc, Fleet".
-      expect(labelWords(shownText(homeDoor()))).toEqual(['ccrc']);
+      // The visible words start the name: the wordmark's prompt and cursor are no word, and "Overlord" starts
+      // "Overlord, Home".
+      expect(labelWords(shownText(homeDoor()))).toEqual(['overlord']);
       expect(shownText(doorNamed('Inbox, 1 waiting for you'))).toBe('Inbox 1');
       // The icon form shows the same words: the tip's word, a space, the pill (review 1638 A2).
       for (const width of [900, 1279]) {
@@ -1034,7 +1035,7 @@ function doorCounts(): Record<string, number> {
   const named = [...document.querySelectorAll<HTMLElement>('[aria-label]')];
   const count = (re: RegExp): number => named.filter((el) => re.test(el.getAttribute('aria-label') ?? '')).length;
   return {
-    wordmark: document.querySelectorAll('[data-wordmark], .wordmark').length,
+    wordmark: document.querySelectorAll('[data-wordmark]').length,
     docs: count(/^Docs\b/),
     // The header door's name leads with its word, "Account" (label in name, D-7897).
     accounts: count(/^(Accounts|Account — your sign-in and accounts)$/),
@@ -1081,7 +1082,7 @@ describe('the desk (T2e): no second head in the list column, no empty fourth col
       expect(doorCounts(), `${width}px, fleet`).toEqual({ wordmark: 1, docs: 1, accounts: 1, settings: 1, inbox: 1, mail: 0, waiting: 0, bell: 1 });
       // The list column's head drops its chrome and, with no count line (T2g) and no lag in this fixture, is not drawn.
       expect(document.querySelector('.shell-nav .fleet-head'), `${width}px`).toBeNull();
-      expect(document.querySelector('.shell-nav .fleet-head .wordmark'), `${width}px`).toBeNull();
+      expect(document.querySelector('.shell-nav .fleet-head [data-wordmark]'), `${width}px`).toBeNull();
       expect(document.querySelector('.shell-nav .fleet-count'), `${width}px: no count line`).toBeNull();
       cleanup();
     }
@@ -1092,7 +1093,7 @@ describe('the desk (T2e): no second head in the list column, no empty fourth col
     mount('/fleet');
     expect(doorCounts(), '899px').toEqual({ wordmark: 1, docs: 1, accounts: 1, settings: 1, inbox: 1, mail: 0, waiting: 0, bell: 1 });
     expect(document.querySelectorAll('.shell-phone-nav [data-command]'), '899px: the bottom bar').toHaveLength(7);
-    expect(document.querySelector('.shell-nav .fleet-head .wordmark')).not.toBeNull();
+    expect(document.querySelector('.shell-nav .fleet-head [data-wordmark]')).not.toBeNull();
   });
 
   /** `n` sessions waiting on the operator and a held child (its question is with its coordinator, so it reads

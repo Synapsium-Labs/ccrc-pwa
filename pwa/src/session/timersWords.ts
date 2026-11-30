@@ -24,7 +24,7 @@ export const TIMERS_WORDS = {
   cancel: 'Cancel',
   cancelling: 'Cancelling…',
   gone: 'That timer had already fired, been cancelled or gone.',
-  overlordOwner: "Overlord's",
+  overlordOwner: "The Overlord's",
   overlordUnmeasured: "The Overlord's timers could not be read.",
 } as const;
 

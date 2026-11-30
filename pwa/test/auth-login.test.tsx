@@ -129,6 +129,22 @@ describe('the login screen mounts the way BlockScreen does', () => {
     expect(document.querySelector('.login-screen')).not.toBeInTheDocument();
   });
 
+  it('heads the screen with the lockup, typed: the character left of `> Overlord_`, the dialog named Overlord', () => {
+    // The rebrand to Overlord, design §2.1 and §2.2: the sign-in screen is one of the two places the word types in and
+    // the cursor blinks; the character is decoration there, so the heading and the dialog are named by the word alone.
+    render(<App />);
+    act(() => raiseAuthLost('expired'));
+    const title = document.querySelector('#login-title');
+    const lockup = title?.querySelector('[data-lockup="title"]');
+    expect(lockup).toBeTruthy();
+    expect(lockup!.querySelector('svg.chr')?.closest('[aria-hidden="true"]')).toBeTruthy();
+    expect(lockup!.querySelector('[data-wordmark]')?.textContent).toBe('>Overlord_');
+    expect(lockup!.querySelector('.wordmark-type')?.textContent).toBe('Overlord');
+    expect(lockup!.querySelector('.wordmark-cursor')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Overlord' })).toBe(title);
+    expect(screen.getByRole('dialog', { name: 'Overlord' })).toBe(document.querySelector('.login-screen'));
+  });
+
   it('four failed calls raise exactly ONE login screen', async () => {
     // No toast assertion here (review F4): four raw `api.*` calls never reach
     // `toast()`, so the clause that used to sit at the end of this test passed

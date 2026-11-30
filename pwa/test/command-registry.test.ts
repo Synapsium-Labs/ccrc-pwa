@@ -317,7 +317,10 @@ describe('the top search: terms, tier and search-only (D-6714)', () => {
     byId('go-overlord').run(ctx(true, { place: 'overlord', why: 'designated' }));
     expect(nav.at(-1)).toBe('/overlord');
     expect(rankCommands('home', baseCommands()).map((c) => c.id)[0]).toBe('go-home');
-    // Settings › Overlord (home C) matches the word too, ranked after the place.
+    // The place is the Throne Room (the rebrand to Overlord, design §3), and the palette still finds it by "overlord", its
+    // search word; Settings › The Overlord (home C) matches the word too, ranked after the place.
+    expect(byId('go-overlord').title).toBe('Go to Throne Room');
+    expect(byId('go-settings-overlord').title).toBe('Go to Settings › The Overlord');
     expect(rankCommands('overlord', baseCommands()).map((c) => c.id)).toEqual(['go-overlord', 'go-settings-overlord']);
   });
 
@@ -330,7 +333,7 @@ describe('the top search: terms, tier and search-only (D-6714)', () => {
       home: { place: 'fleet', why: overlordShown ? 'none' : 'not-advertised' }, overlordShown,
     });
     const go = baseCommands().find((c) => c.id === 'go-settings-overlord')!;
-    expect(go.title).toBe('Go to Settings › Overlord');
+    expect(go.title).toBe('Go to Settings › The Overlord');
     expect(available(baseCommands(), ctx(false)).map((c) => c.id)).not.toContain('go-settings-overlord');
     expect(available(baseCommands(), ctx(true)).map((c) => c.id)).toContain('go-settings-overlord');
     go.run(ctx(false));

@@ -222,7 +222,7 @@ describe('the body', () => {
     expect(dead).toMatchObject({ word: 'dead', why: 'restart-bound', restartable: false });
     expect(h.pushes).toHaveLength(1);
     expect(h.pushes[0]).toMatchObject({ title: 'The Overlord has stopped', tag: 'overlord-readiness', url: '/', actions: [],
-      body: 'Questions go to you as usual. It is restarting repeatedly: open the Overlord place.' });
+      body: 'Questions go to you as usual. It is restarting repeatedly: open the Throne Room.' });
     await h.pass(down);
     await h.pass(down);
     expect(h.pushes).toHaveLength(1);
@@ -249,7 +249,7 @@ describe('the body', () => {
     await h.warm();
     const r = await h.pass(tickOf(session({ presence: 'asleep' })));
     expect(r).toMatchObject({ word: 'dead', why: 'asleep', restartable: true });
-    expect(h.pushes).toEqual([{ title: 'The Overlord has stopped', body: 'Questions go to you as usual. Restart it from the Overlord place.',
+    expect(h.pushes).toEqual([{ title: 'The Overlord has stopped', body: 'Questions go to you as usual. Restart it from the Throne Room.',
       tag: 'overlord-readiness', url: '/', actions: [{ action: 'overlord-restart', title: 'Restart' }], dedupeKey: expect.stringMatching(/^overlord-dead:\d+$/) }]);
     const first = h.db.prepare("SELECT id FROM overlord_readiness WHERE word = 'dead' ORDER BY id LIMIT 1").get() as { id: number };
     expect(h.pushes[0]!.dedupeKey).toBe(`overlord-dead:${first.id}`);

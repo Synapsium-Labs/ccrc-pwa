@@ -43,7 +43,7 @@ export function OverlordPlace({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepU
   const stepUp = useStepUp(ASSUME_FRESH, stepUpDeps);
   const doors = useLadderDoors(stepUp);
   return (
-    <PageScaffold title="Overlord">
+    <PageScaffold title="Throne Room">
       <div className="ov-place" data-overlord-place>
         <RestoreBanner />
         <header className="ov-place-head">
@@ -58,7 +58,7 @@ export function OverlordPlace({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepU
         <PortfolioStrip />
         <CapacityLine />
         <ChatPart sessionId={state.kind === 'bound' ? state.sessionId : null} />
-        <ConfirmItsYou stepUp={stepUp} subject="Confirm it's you to change the Overlord" />
+        <ConfirmItsYou stepUp={stepUp} subject="Confirm it's you to change The Overlord" />
       </div>
     </PageScaffold>
   );

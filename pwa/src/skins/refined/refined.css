@@ -240,16 +240,14 @@
   gap: var(--sp-4);
   min-width: 0;
 }
-.ref-bar-mark {
+/* The lockup, the face left of the wordmark (Overlord face plan, Task 8; the rebrand to Overlord, design §2.2): one unit
+   that never shrinks, its geometry the primitive's (`lockup.css`). On the phone's row, which spreads its children apart,
+   its auto margin keeps the doors at the far edge. */
+.ref-bar-mark,
+.ref-phone-mark {
   flex: none;
 }
-/* The face after the wordmark (Overlord face plan, Task 8): one 32px cell that never shrinks. On the phone's row, which
-   spreads its children apart, its auto margin keeps it beside the wordmark and the doors at the far edge. */
-.ref-bar .face-mark,
-.ref-phone-row .face-mark {
-  flex: none;
-}
-.ref-phone-row .face-mark {
+.ref-phone-mark {
   margin-right: auto;
 }
 .ref-tabs {

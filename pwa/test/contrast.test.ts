@@ -126,8 +126,8 @@ function runGate(dir: string = ROOT): { status: number | null; stdout: string } 
 // D-2689 freezes identities from this green audit run. A blind spot may disappear,
 // but an added identity must be measured or explicitly registered before it ships.
 const GRANDFATHERED_UNCOVERED = new Set([
-  '.wordmark',
-  '.wordmark::before',
+  // `.wordmark` and `.wordmark::before` (the fleet head's `❯ ccrc`) left with that arm: the rebrand to Overlord draws the
+  // one `Wordmark` primitive there, whose colours are utilities, not an app rule.
   '.fleet-count',
   // `.pool-epoch-lag` (Task 9) is REGISTERED in INHERITED_GROUNDS
   // (design/audit.mjs), not grandfathered here — review round 1, C2: an

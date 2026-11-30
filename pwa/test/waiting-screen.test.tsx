@@ -875,7 +875,7 @@ describe('the answer marks on the list (Overlord W1)', () => {
     items: [itemView({ id: 1, kind: 'decide', title: 'Pick a branch', ...(withMarks ? { answerMarks: MARKS } : {}) })],
     cleared: [itemView({ id: 2, kind: 'value', state: 'done', title: 'Name the flag', closedAt: NOW - 60 * MIN, ...(withMarks ? { answerMarks: MARKS } : {}) })],
   });
-  const groupsOf = () => screen.getAllByRole('group', { name: 'Your marks for the Overlord' });
+  const groupsOf = () => screen.getAllByRole('group', { name: 'Your marks for The Overlord' });
 
   it('an open item and a cleared item each draw both boxes when the view carries answerMarks', () => {
     open({ view: view(true) });
@@ -948,7 +948,7 @@ describe('the answer marks on asks (Overlord W1, answer marks B)', () => {
   });
   const asking = fleetSession({ id: 'project-a-ask', bucket: 'attention', title: 'A question', bucketSince: NOW - 6 * MIN });
   const other = fleetSession({ id: 'project-a-other', bucket: 'attention', title: 'Another question', bucketSince: NOW - 6 * MIN });
-  const groupsOf = () => screen.queryAllByRole('group', { name: 'Your marks for the Overlord' });
+  const groupsOf = () => screen.queryAllByRole('group', { name: 'Your marks for The Overlord' });
 
   it('a question row whose session has a live ask draws both boxes; a question row with none draws no box', () => {
     open({ view: waitingView({ asks: [askRow()] }), sessions: [asking, other] });
@@ -979,7 +979,7 @@ describe('the answer marks on asks (Overlord W1, answer marks B)', () => {
     const row = within(trail).getByText(/Keep the old flag\?/).closest('li')!;
     expect(row.textContent).toContain('its parent passed it to you 2h ago');
     expect(row.querySelector('s')).toBeNull();
-    expect(within(row).getByRole('group', { name: 'Your marks for the Overlord' }).getAttribute('data-ask')).toBe('32');
+    expect(within(row).getByRole('group', { name: 'Your marks for The Overlord' }).getAttribute('data-ask')).toBe('32');
     expect(within(row).getAllByRole('checkbox')).toHaveLength(2);
   });
 

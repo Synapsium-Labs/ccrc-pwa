@@ -297,7 +297,7 @@ describe('the app bar (W2 Task S4b)', () => {
         expect(fleet.contains(slot), 'the banners span the frame, not the sidebar').toBe(false);
         expect(slot.closest('.shell-banners')).not.toBeNull();
         // The sidebar's head keeps its readouts and gives its wordmark and doors to the bar: one identity mark.
-        expect(document.querySelectorAll('[data-wordmark], .wordmark')).toHaveLength(1);
+        expect(document.querySelectorAll('[data-wordmark]')).toHaveLength(1);
         // Any mail door, named or not yet: before the first frame the door is plain "Mail" (C12 item 4).
         expect(within(fleet).queryByRole('button', { name: /^Mail\b/ })).toBeNull();
         expect(within(fleet).queryByRole('button', { name: /^Settings/ })).toBeNull();
