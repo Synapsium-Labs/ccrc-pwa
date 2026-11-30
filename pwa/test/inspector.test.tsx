@@ -27,6 +27,7 @@ import { routingLine } from '../src/session/routingLine';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { SkinSetProvider } from '../src/skins/frame';
 import { INSTRUMENT_SET } from '../src/skins/instrument/parts';
+import { InspectorRail } from '../src/skins/refined/InspectorRail';
 import { REFINED_SET } from '../src/skins/refined/parts';
 import { createFleetStore, useFleetStore } from '../src/stores/fleet';
 import { createSessionStore, getSessionStore } from '../src/stores/session';
@@ -588,16 +589,25 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     expect(screen.getByRole('heading', { level: 2, name: `Tasks ${OVERVIEW_ROWS}` })).toBeInTheDocument();
   });
 
-  it('Mail is sliced the same way: MailStrip is handed the first OVERVIEW_ROWS deliveries', () => {
-    act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: SEVEN_MAIL }));
+  // Wave B, B0 (review 4450 F1, the coordinator's ruling): the strip is its own fold, closed by default, and it says its
+  // count, its newest headline and its parked, blocked and held marks over EVERY delivery. The section hands it the whole
+  // list and folds nothing, so the heading's count is the strip's and a parked delivery past the fifth is still marked.
+  it("Mail hands MailStrip every delivery and folds nothing: the strip's own fold, count and marks cover them all", () => {
+    const EIGHT: MailSummary[] = Array.from({ length: 8 }, (_, i) => ({
+      ...MAIL[0]!, id: 200 + i, deliveryId: 200 + i, at: Date.now() - 1_000 * i, subject: `note ${i}`,
+      ...(i === 6 ? { state: 'queued', parkedAt: Date.now() - 60_000 } : {}),
+    }) as MailSummary);
+    act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: EIGHT }));
     const { container } = render(<MailSection fold />);
-    expect(screen.getByRole('heading', { level: 2, name: 'Mail 7' })).toBeInTheDocument();
-    const count = (): string | null | undefined => container.querySelector('.mail-strip-count')?.textContent;
-    expect(count()).toBe(String(OVERVIEW_ROWS));
-    const more = screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` });
-    expect(more.getAttribute('aria-controls')).toBe(container.querySelector('.mail-strip')!.parentElement!.id);
-    fireEvent.click(more);
-    expect(count()).toBe('7');
+    expect(screen.getByRole('heading', { level: 2, name: 'Mail 8' })).toBeInTheDocument();
+    // The strip is closed: no row is drawn, and its head counts all eight.
+    expect(container.querySelector('.mail-strip-row')).toBeNull();
+    expect(container.querySelector('.mail-strip-count')?.textContent).toBe('8');
+    // The parked delivery is the seventh, past OVERVIEW_ROWS, and the closed strip still marks it.
+    expect(OVERVIEW_ROWS).toBeLessThan(7);
+    expect(container.querySelector('.mail-strip-parked-mark')).not.toBeNull();
+    // The section offers no fold of its own over the strip's.
+    expect(container.querySelector('.insp-more')).toBeNull();
   });
 
   it('Helpers counts every row and slices its running rows only', () => {
@@ -613,6 +623,40 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     expect(container.querySelector('.helpers-fold')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` }));
     expect(mainRows()).toBe(7);
+  });
+
+  // Wave B, B0 (review 4450 F4): helpersWords' own rule says a "not known" note shows only while a row it concerns is
+  // drawn, so while the card folds the running rows the notes count the drawn rows alone; the running count stays whole.
+  it('Helpers\' "not known" notes count only the rows drawn while folded; the running count stays whole', () => {
+    const flow = (id: string) => ({
+      id, name: `flow-${id}`, state: 'running', done: 1, failed: 0, total: 4, phase: 'Build', phases: ['Build'],
+      startedAt: Date.now() - 60_000, endedAt: null, tokens: null, tokensUnmeasured: 0, agents: [], agentsOmitted: 0,
+      lastActivityAt: Date.now() - 1_000,
+    });
+    act(() => getSessionStore(ID).getState().apply({
+      type: 'workflows', workflows: Array.from({ length: 7 }, (_, i) => flow(`w${i}`)), agents: [],
+    } as never));
+    const { container } = render(<HelpersSection fold />);
+    const head = (): string => container.querySelector('.helpers-panel-head')?.textContent ?? '';
+    expect(head()).toContain('7 running');
+    expect(head()).toContain(`tokens not known for ${OVERVIEW_ROWS} workflows`);
+    fireEvent.click(screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` }));
+    expect(head()).toContain('7 running');
+    expect(head()).toContain('tokens not known for 7 workflows');
+  });
+
+  // Wave B, B0 (review 4450 F5): the rail itself, not the bare sections, so `<HelpersSection fold />` written into the rail
+  // reds here. It stands until wave F retires the rail.
+  it("the rail's own Helpers section has no count and no fold", () => {
+    const running = Array.from({ length: 7 }, (_, i) => helper(`run-${i}`, 'running'));
+    act(() => getSessionStore(ID).getState().apply({ type: 'workflows', workflows: [], agents: running } as never));
+    const { container } = render(<InspectorRail />);
+    const helpers = container.querySelector('[data-section="helpers"]')!;
+    expect(helpers).not.toBeNull();
+    expect(within(helpers as HTMLElement).getByRole('heading', { level: 2, name: 'Helpers' })).toBeInTheDocument();
+    expect(helpers.querySelector('.insp-count')).toBeNull();
+    expect(helpers.querySelector('.insp-more')).toBeNull();
+    expect(helpers.querySelectorAll('.helpers-main > li')).toHaveLength(7);
   });
 
   it("the rail's section at the same rows shows no count and no fold (the rail as on main)", () => {

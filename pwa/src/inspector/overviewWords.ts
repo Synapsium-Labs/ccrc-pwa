@@ -53,12 +53,25 @@ export function overviewDoors(menu: readonly SessionMenuEntry[]): readonly Sessi
   return OVERVIEW_DOOR_IDS.flatMap((id) => menu.filter((e) => e.id === id));
 }
 
+/** The header's chip kinds the card draws somewhere other than the Session section's chips: the status (the header keeps
+ *  it), the coordination line (the Programme section), the PR cap (the PR section), and the details, which the Session
+ *  section draws itself after the chips (`SessionDetails placement="card"`). */
+const ELSEWHERE_CHIP_KINDS = ['status', 'coordination', 'pr', 'details'] as const satisfies readonly HeaderChipKind[];
+
+/** A header chip kind the Session section draws as a chip: every kind the header has, less those drawn elsewhere. */
+export type SessionChipKind = Exclude<HeaderChipKind, (typeof ELSEWHERE_CHIP_KINDS)[number]>;
+
+/** Every Session chip kind, in `SessionFactChips`' order. A `Record` over `SessionChipKind`, so a kind the header gains
+ *  is a compile error here until it is placed in this table or in `ELSEWHERE_CHIP_KINDS` (review 4450 F3): the list below
+ *  is derived from it and can never forget one. */
+const SESSION_CHIP_ORDER: Readonly<Record<SessionChipKind, number>> = {
+  lane: 0, restart: 1, repo: 2, archived: 3, model: 4, effort: 5, branch: 6,
+};
+
 /** The header's chips the card's Session section draws before the details (`SessionFactChips`): every fact chip after the
- *  status. The status, the coordination line and the PR cap are not among them (the header keeps the status; the Programme
- *  and PR sections hold the others). */
-export const SESSION_CHIP_KINDS = [
-  'lane', 'restart', 'repo', 'archived', 'model', 'effort', 'branch',
-] as const satisfies readonly HeaderChipKind[];
+ *  status, derived from `SESSION_CHIP_ORDER`. */
+export const SESSION_CHIP_KINDS: readonly SessionChipKind[] = (Object.keys(SESSION_CHIP_ORDER) as SessionChipKind[])
+  .sort((a, b) => SESSION_CHIP_ORDER[a] - SESSION_CHIP_ORDER[b]);
 
 /** Whether the Session section has anything to draw: one of its chips, or a details row with a fact in it
  *  (`detailsHaveFacts`, the header's own reading). */

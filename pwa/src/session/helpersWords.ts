@@ -62,8 +62,13 @@ const endOf = (it: HelperItem): number => (it.kind === 'agent' ? it.agent.endedA
  *  - count: `N running` while any row runs, else `N helpers` for the main list; then `M finished` for a non-empty fold;
  *  - notes, in Table 4's order: the live-state line (only while an Agent row's state is left out), tokens not known,
  *    progress not known (only for drawn workflows), the helper tier's rotation, and the workflow state not re-read.
+ *
+ * `drawn` is how many main-list rows the caller draws, when it folds the rest away (the overview card's fold, session
+ * overview card wave B, B0; review 4450 F4): `main` is then those rows alone, and the two "not known" notes count only the
+ * workflows drawn (those rows and the finished fold), as the rule above says. The counts stay whole: they say how many
+ * helpers there are, folded or not. Absent, every row is drawn.
  */
-export function helpersView(i: HelpersWordsInput): HelpersWords | null {
+export function helpersView(i: HelpersWordsInput, drawn?: number): HelpersWords | null {
   const items: HelperItem[] = [
     ...i.workflows.map((workflow): HelperItem => ({ kind: 'workflow', id: workflow.id, workflow })),
     ...i.agents.map((agent): HelperItem => ({ kind: 'agent', id: agent.id, agent, stateWord: AGENT_HELPER_STATE_WORDS[agent.state] })),
@@ -72,11 +77,12 @@ export function helpersView(i: HelpersWordsInput): HelpersWords | null {
   const running = items.filter(isRunning).sort((a, b) => startOf(a) - startOf(b) || (a.id < b.id ? -1 : 1));
   const others = items.filter((it) => !isRunning(it) && !isFinal(it));
   const finished = items.filter(isFinal).sort((a, b) => endOf(b) - endOf(a) || (a.id < b.id ? -1 : 1));
-  const main = [...running, ...others];
+  const all = [...running, ...others];
+  const main = drawn === undefined ? all : all.slice(0, Math.max(0, drawn));
 
   const counts: string[] = [];
   if (running.length > 0) counts.push(`${running.length} running`);
-  else if (main.length > 0) counts.push(plural(main.length, 'helper', 'helpers'));
+  else if (all.length > 0) counts.push(plural(all.length, 'helper', 'helpers'));
   if (finished.length > 0) counts.push(`${finished.length} finished`);
 
   const notes: string[] = [];
@@ -84,7 +90,8 @@ export function helpersView(i: HelpersWordsInput): HelpersWords | null {
   // Tokens are drawn only on a main-list row, so the note counts only those (review 3072 F13); a finished row draws none.
   const noTokens = main.filter((it) => it.kind === 'workflow' && it.workflow.tokens === null).length;
   if (noTokens > 0) notes.push(`tokens not known for ${plural(noTokens, 'workflow', 'workflows')}`);
-  const noProgress = i.workflows.filter((w) => w.done === null).length;
+  // Every workflow is a main row or a finished one, so with nothing folded this counts them all.
+  const noProgress = [...main, ...finished].filter((it) => it.kind === 'workflow' && it.workflow.done === null).length;
   if (noProgress > 0) notes.push(`progress not known for ${plural(noProgress, 'workflow', 'workflows')}`);
   if (i.readEvery !== null) {
     notes.push(`${i.readEvery.of} helpers: the busiest ${i.readEvery.refreshed} refresh every few seconds, the rest more slowly`);
