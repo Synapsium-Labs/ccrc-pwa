@@ -228,7 +228,8 @@ Every run went through the supported runner with the local flag, foreground, one
 | The wave's browser files, on this box's Chromium: `overview-card` (new), `helpers-rail`, `chat-width`, `session-panel-words`, `delegation-rows` | `14666d9395` | 175 green |
 | More browser files that read the chat, the strips or the header: `goals-door-height`, `instrument-desk`, `lanes-row`, `session-header` | after their edits (`7b11b97dac`) | 29, 33, the ring cases and 76 green |
 | Other browser files that read the chat or the strips (`console-spacing`, `archive-claims-sheet`, `chat-foot`, `compaction-fold`, `ask-inline`, `frame-cost`, `one-waiting-page`, `refusal-copy`, `session-timers`, `chat-history`, `role-fact`, `tool-activity`, `instrument-group-seen`, `mail-rows`, `tool-well-colour`, `tool-group-fit`, `sheet-stack-hide`) | `14666d9395` | green |
-| The docs guards over this note | this note's commit | see the wave-done mail |
+| The merge of `main` (`5cb276566c`, Flows #3904: the probe exited 1 on `command-registry.test.ts`'s rank rows, resolved by keeping both): the pwa type check, `command-registry`, `command-layer`, `control-census`, `contrast`, `overview-card`, `skin-switch`, `inspector` and the 28 pwa test files `main` changed | the merge commit | clean; 29 files, 949 green |
+| The docs guards over this note (`ledger-guard`, `ci-ledger-guard`, anchors, citations, D-TBD, deviation refs, `docs-scans`) | this note | ledger-guard passed by the trailer, layout ok; 6 files, 280 green |
 
 The browser files run for real only in the merge queue, which is their arbiter; the files not named above were not run
 locally. The hunks in files other sessions held went in only after their holders' yes to the exact hunks: `commands.ts`
