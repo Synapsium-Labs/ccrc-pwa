@@ -74,6 +74,8 @@ import { registerCoordRoutes, sendCloseOutcome, type OperatorDoorWiring } from '
 import { registerLedgerOperatorRoutes, waitingViewOf } from './coord/ledgersRoutes.js';
 import { registerDecisionModelRoutes } from './coord/decisionModelRoutes.js';
 import { registerLabelCardRoutes } from './coord/labelCardRoutes.js';
+import { registerDocCommentsRoutes } from './coord/docCommentsRoutes.js';
+import { ownerFactsOf } from './coord/docCommentsStore.js';
 import { registerOverlordActRoutes } from './coord/overlordActRoutes.js';
 import { actDoorsStoreOf } from './coord/overlordActsStore.js';
 import { labelCardStoreOf } from './coord/labelQueueStore.js';
@@ -91,7 +93,7 @@ import { createQuestions, type OperatorDoorDeps, type Questions } from './coord/
 import { heldFor } from './coord/heldFor.js';
 import { registerUpdateRoutes } from './update/routes.js';
 import {
-  artifactBytes, composeDocs, readTree, registerDocsArtifactRoutes, registerDocsFolderReadRoutes, registerDocsFolderRegistryRoutes,
+  artifactBytes, composeDocs, readIndex, readTree, registerDocsArtifactRoutes, registerDocsFolderReadRoutes, registerDocsFolderRegistryRoutes,
   registerDocsReadRoutes, registerDocsRefreshRoute, registerDocsSettingsRoutes,
 } from './docs/routes.js';
 import { registerReviewOpenRoute, registerReviewPageRoutes } from './review/routes.js';
@@ -364,6 +366,8 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/testbox/frames',
   // The kit's three reads (Kit W1 A8): a census `detail` is ccd's own words, and a name is what a home or an operator wrote.
   '/api/kit', '/api/kit/drift', '/api/kit/seed',
+  // Comments on a document section's destination read (spec 2026-11-30 §10, SC1): a programme slug and a session id.
+  '/api/doc-comments/destination',
 ]);
 /** Whether the one answer hook masks a route's answer (D-5995). */
 export const answerMasked = (method: string, url: string | undefined): boolean =>
@@ -2585,6 +2589,17 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The operator's character choice (the Overlord face plan, Task 6), from its own file: two session-gated routes, no box token.
   registerFaceRoutes(app, { coord: deps.coord });
   registerFlowsRoutes(app, { coord: deps.coord });
+  // Comments on a document section's reader doors (spec 2026-11-30 §5, SC1): the destination read, behind the account gate, over
+  // the Docs index the server reads itself, the open store's owner facts, and one registry reading of the bound session.
+  const commentsDocsAt = docs.lanes.byNode.get(docs.readers.primary);
+  const commentsDocsReader = docs.readers.byNode.get(docs.readers.primary);
+  registerDocCommentsRoutes(app, {
+    gate: accountGate,
+    docsIndex: async () => (commentsDocsAt === undefined || commentsDocsReader === undefined ? { ok: false }
+      : readIndex(commentsDocsReader, commentsDocsAt, docs.readers.primary, new AbortController().signal)),
+    ownerFacts: (q) => (deps.coord === undefined ? { ok: false } : ownerFactsOf(deps.coord.db, q)),
+    coordinatorReading: (s) => coordinatorReadingOf(deps.io, deps.cfg, s),
+  });
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.
   registerOverlordRoutes(app, {

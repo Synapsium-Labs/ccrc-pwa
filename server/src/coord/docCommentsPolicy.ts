@@ -11,7 +11,9 @@
 //   * `recipientOf`   the uuid rule, through `coordinatorLineOf` (`shared/programmeLifecycle.ts`), never a second copy.
 // `defaultBranchOf` reads the project's resolved default from the server's own read of the Docs index (`docs-index`'s
 // `default.name`), never from a client; anything it cannot read is unmeasured, and the route answers `owner-unmeasured`.
-import { docRepoPath, type DocPin, type DocSectionSlug, type DocsIndexOk } from '../../../shared/docs.js';
+import {
+  docRepoPath, isDocsBareRef, isDocsProject, isDocsRelPath, isDocsSection, type DocPin, type DocSectionSlug, type DocsIndexOk,
+} from '../../../shared/docs.js';
 import {
   coordinatorLineOf, lifecycleOf, type CoordinatorBinding, type CoordinatorRegistryReading, type ProgrammeDoorRefusal,
   type ProgrammeLifecycle, type ProgrammeRunFacts,
@@ -108,6 +110,29 @@ export function recipientOf(owner: Extract<DocOwner, { ok: true }>, reading: Coo
   // `led` holds only for a present reading with a readable uuid and a bound session.
   if (reading.kind !== 'present' || reading.uuid === null || owner.binding.session === null) return { ok: false, why: 'coordinator-unmeasured' };
   return { ok: true, session: owner.binding.session, uuid: reading.uuid };
+}
+
+/** The destination read's query as Fastify hands it over (an own key per name, an array for a repeated key). */
+export type DocDestinationQuery = Readonly<Record<string, unknown>>;
+
+/** The four keys the destination read takes. No other key is read, so no recipient can come from the query (T3). */
+const DESTINATION_KEYS: readonly string[] = ['project', 'section', 'path', 'branch'];
+
+/** The path check (spec §4's table, §5's preview), before any read: every key known and a single string; the project, the
+ *  section and the path admitted by the Docs reader's own grammar; the branch, when given, a bare branch name; then a path
+ *  not ending in `.md` is `not-markdown`. A malformed query is `bad-request`. No branch means no run tie is asked. */
+export function parseDestinationQuery(query: DocDestinationQuery):
+  | { readonly ok: true; readonly project: string; readonly section: DocSectionSlug; readonly path: string; readonly branch: string | null }
+  | { readonly ok: false; readonly why: Extract<DocCommentRefusal, 'not-markdown'> | 'bad-request' } {
+  const keys = Object.keys(query);
+  if (keys.some((k) => !DESTINATION_KEYS.includes(k))) return { ok: false, why: 'bad-request' };
+  const { project, section, path, branch } = query;
+  if (typeof project !== 'string' || !isDocsProject(project)) return { ok: false, why: 'bad-request' };
+  if (typeof section !== 'string' || !isDocsSection(section)) return { ok: false, why: 'bad-request' };
+  if (typeof path !== 'string' || !isDocsRelPath(path)) return { ok: false, why: 'bad-request' };
+  if (branch !== undefined && (typeof branch !== 'string' || !isDocsBareRef(branch))) return { ok: false, why: 'bad-request' };
+  if (!path.endsWith('.md')) return { ok: false, why: 'not-markdown' };
+  return { ok: true, project, section, path, branch: typeof branch === 'string' ? branch : null };
 }
 
 /** A committed pin's served ref with exactly one qualified prefix removed, or a draft pin's branch. A served ref with

@@ -14,7 +14,7 @@
 // ...')`: the server runs `Fastify({ logger: false })`, so the request logger is a silent no-op.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type {
-  DocPin, DocsFailureBody, DocsFolderAddResponse, DocsFolderRemoveResponse, DocsFolderTreeResponse, DocsFoldersLabelsResponse,
+  DocPin, DocsFailureBody, DocsFolderAddResponse, DocsIndexOk, DocsFolderRemoveResponse, DocsFolderTreeResponse, DocsFoldersLabelsResponse,
   DocsFoldersPathsResponse, DocsHistoryResponse, DocsProjectsResponse, DocsRangeFrameResponse,
   DocsRangePrepareResponse, DocsRefreshFetch, DocsRefSpec, DocsTreeOk, DocsTreeResponse,
 } from '../../../shared/docs.js';
@@ -308,6 +308,30 @@ export function readTree(reader: DocsReader, at: DocsNodeLanes, src: DocsSourceI
     (flight) => at.read.run(LISTING_JOB, flight, async () => believeTree(at, src, await reader.tree(src, ref))));
 }
 
+/** One index read: join the index flight of (node, the node's CURRENT generation), whose starter books `LISTING_JOB` on
+ *  the read lane; the answer is believed (and cached) once, inside the flight. The projects route and `readIndex` both
+ *  read through it. */
+function joinIndex(reader: DocsReader, at: DocsNodeLanes, node: string, signal: AbortSignal): Promise<DocsLaneRun<DocsIndexRead>> {
+  const gen = at.gens.current(docsNodeKey(node));
+  return at.flights.join(docsIndexFlightKey(node, gen), signal,
+    (flight) => at.read.run(LISTING_JOB, flight, async () => believeIndex(at, node, gen, await reader.index({ node }))));
+}
+
+/**
+ * The node's Docs index for a reader outside the plugin (comments on a document section, spec 2026-11-30 §5: the project's
+ * resolved default branch is the index row's `default.name`, the server's own read, never a client's): the cached index while
+ * it is fresh, else one read through the projects route's own flight, lane and belief. A lane that could not run it answers
+ * as a failure, never as an empty index.
+ */
+export async function readIndex(reader: DocsReader, at: DocsNodeLanes, node: string, signal: AbortSignal):
+  Promise<{ ok: true; answer: DocsIndexOk } | { ok: false }> {
+  const hit = at.caches.index.get(node, at.nowMs());
+  if (hit !== undefined) return { ok: true, answer: hit.index };
+  const run = await joinIndex(reader, at, node, signal);
+  if (run.kind !== 'ran' || !run.value.ok) return { ok: false };
+  return { ok: true, answer: run.value.answer };
+}
+
 /** A believed tree's 200 body: the tree as ccd answered it, and L1's `refreshDue` over it. */
 function treeResponse(tree: DocsTreeOk): DocsTreeResponse {
   return { ok: true, tree, refreshDue: refreshDue(tree) };
@@ -351,10 +375,7 @@ export function registerDocsReadRoutes(app: FastifyInstance, readers: DocsNodes<
       const cached: DocsProjectsResponse = { ok: true, index: hit.index, cacheAgeMs: hit.ageMs };
       return reply.send(cached);
     }
-    const gen = at.gens.current(docsNodeKey(node));
-    const run = await at.flights.join(docsIndexFlightKey(node, gen), clientGone(reply),
-      (flight) => at.read.run(LISTING_JOB, flight,
-        async () => believeIndex(at, node, gen, await reader.index({ node }))));
+    const run = await joinIndex(reader, at, node, clientGone(reply));
     if (run.kind !== 'ran') return notRan(reply, run);
     if (!run.value.ok) return sendDocsFailure(reply, run.value);
     const fresh: DocsProjectsResponse = { ok: true, index: run.value.answer, cacheAgeMs: null };
