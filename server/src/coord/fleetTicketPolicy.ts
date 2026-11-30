@@ -65,6 +65,14 @@ export type FleetTicketStep =
 
 /** How long an unseen open row waits before the lane reads its pull request again. */
 export const FLEET_REREAD_MS = 6 * 60 * 60 * 1000;
+/** How long a read of a pull request with no row yet stays fresh enough to file from (D-9206). */
+export const FLEET_READ_FRESH_MS = 10 * 60 * 1000;
+/** Whether a read taken at `readAt` may still stand for its pull request at `now` (D-9206): a read kept while its filing
+ *  waited is fresh for `FLEET_READ_FRESH_MS`; an older one says nothing of the phase now, so the lane reads it again (a
+ *  sight with no fresh read is `unmeasured` and files nothing). */
+export function fleetReadFresh(readAt: number, now: number): boolean {
+  return now - readAt < FLEET_READ_FRESH_MS;
+}
 
 type FileStep = Extract<FleetTicketStep, { kind: 'file' }>;
 const liveEpic = (e: { state: EpicState }): boolean => e.state === 'planned' || e.state === 'active';

@@ -18,7 +18,7 @@ import type { CoordStore } from './store.js';
 import type { PlanStorePort } from './planStore.js';
 import { measuredProjectTeam, type TeamRoutes } from '../linear/route.js';
 import {
-  autoTicketFor, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
+  autoTicketFor, fleetReadFresh, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
   type FleetHomeRead, type FleetLanding, type FleetProject, type FleetSight, type FleetTicketFacts,
 } from './fleetTicketPolicy.js';
 
@@ -46,9 +46,10 @@ export interface FleetTicketLaneDeps {
 /** What one read of a pull request's row came to: an answer, or nothing (the cap is absent, the call did not run or failed). */
 type Read = PrStatePrRow | { kind: 'none' };
 
-/** What one row read answered for a pull request with no row yet. */
-type Got = { phase: 'open' | 'merged' | 'closed'; title: string | null; branch: string | null };
-/** The lane's memory of what its title reads answered, so a project that waits (unmanaged) does not spend the budget each pass. */
+/** What one row read answered for a pull request with no row yet, and when (`fleetReadFresh` rules how long it stands). */
+type Got = { phase: 'open' | 'merged' | 'closed'; title: string | null; branch: string | null; readAt: number };
+/** The lane's memory of what its title reads answered, so a project that waits (unmanaged) does not spend the budget each pass
+ *  while the read is fresh (`fleetReadFresh`, D-9206). */
 const titles = new WeakMap<object, Map<string, Got>>();
 const said = new WeakMap<object, { unreadable: boolean }>();
 
@@ -141,10 +142,12 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
   }
   for (const n of newEntries) {
     const k = keyOf(n.project, n.entry.pr);
-    let got = cache.get(k) ?? null;
+    // D-9206: a cached read stands only while `fleetReadFresh` (L1) says so; a stale one is read again within the budget.
+    const cached = cache.get(k) ?? null;
+    let got = cached !== null && fleetReadFresh(cached.readAt, now) ? cached : null;
     if (got === null) {
       const read = projects.find((p) => p.project === n.project)?.on === true ? await readPr(n.project, n.entry.pr) : { kind: 'none' as const };
-      if (read.kind === 'row') got = { phase: read.phase, title: read.title, branch: read.branch };
+      if (read.kind === 'row') got = { phase: read.phase, title: read.title, branch: read.branch, readAt: now };
     }
     if (got !== null) kept.set(k, got);
     // D-9206: with no read the sight is unmeasured and waits; with one, its phase is the read's (a merged one files nothing).

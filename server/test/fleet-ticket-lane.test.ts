@@ -7,6 +7,7 @@ import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';
 import { NO_PLAN_CHANGES, applyPlanChanges, planStorePort, type PlanStorePort } from '../src/coord/planStore.js';
 import { FLEET_READS_PER_PASS, fleetTicketPass, type FleetTicketLaneDeps } from '../src/coord/fleetTicketLane.js';
+import { FLEET_READ_FRESH_MS } from '../src/coord/fleetTicketPolicy.js';
 import type { CcdResult } from '../src/coord/ports.js';
 import type { PrState } from '../../shared/api.js';
 import type { HierarchyState } from '../../shared/plan.js';
@@ -261,6 +262,23 @@ describe('fleetTicketPass', () => {
     r.entries = [entry(7)];
     await pass();
     expect(r.calls).toEqual(['pr-state 7', 'pr-state 7']);
+  });
+
+  it('a cached read older than the fresh window is read again before filing: one that merged while it waited files nothing (D-9206)', async () => {
+    const { r, pass } = rig();
+    r.state = 'not-migrated'; // the filing waits, so the read stays cached
+    r.entries = [entry(7)];
+    await pass();
+    expect(r.calls).toEqual(['pr-state 7']);
+    r.answer = (pr) => ran(prLine(pr, 'merged'));
+    r.clock += FLEET_READ_FRESH_MS - 1;
+    await pass();
+    expect(r.calls).toEqual(['pr-state 7']); // still fresh: no read spent
+    r.clock += 1;
+    r.state = 'migrated'; // the wait lifts once the read is stale
+    await pass();
+    expect(r.calls).toEqual(['pr-state 7', 'pr-state 7']);
+    expect(tickets()).toHaveLength(0);
   });
 
   it('reads at most five rows a pass for seven new entries; the two unread wait, and file with their titles the next pass (D-9206)', async () => {

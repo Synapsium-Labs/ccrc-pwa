@@ -1,7 +1,7 @@
 // The automatic-ticket setting's decider and the decider of which pull request gets a ticket (D-9205, D-9206, D-9208).
 import { describe, it, expect } from 'vitest';
 import {
-  FLEET_REREAD_MS, autoTicketFor, autoTicketResolved, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
+  FLEET_READ_FRESH_MS, FLEET_REREAD_MS, autoTicketFor, autoTicketResolved, fleetReadFresh, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
   type FleetHome, type FleetLanding, type FleetProject, type FleetRow, type FleetSight, type FleetTicketFacts, type FleetTicketStep,
 } from '../src/coord/fleetTicketPolicy.js';
 import type { AutoTicketChoice, AutoTicketOverride } from '../../shared/plan.js';
@@ -77,6 +77,18 @@ describe('rereadOutcome (D-9206)', () => {
   ];
   it.each(cases)('%s', (_n, read, want) => {
     expect(rereadOutcome(read, 50)).toEqual(want);
+  });
+});
+
+describe('fleetReadFresh (D-9206)', () => {
+  const cases: [string, number, boolean][] = [
+    ['a read taken now is fresh', NOW, true],
+    ['a read one ms inside the window is fresh', NOW - FLEET_READ_FRESH_MS + 1, true],
+    ['a read exactly the window old is stale', NOW - FLEET_READ_FRESH_MS, false],
+    ['an older read is stale', NOW - FLEET_REREAD_MS, false],
+  ];
+  it.each(cases)('%s', (_n, readAt, want) => {
+    expect(fleetReadFresh(readAt, NOW)).toBe(want);
   });
 });
 
