@@ -4,6 +4,8 @@
 // One row per layout (default, classic, editorial, review, guided) per width (412 by 915, 1280 by 800, 1920 by 1080), the layout chosen
 // the way a user chooses it: the device's choice, stored under the library's prefs key before the page loads (`SEED`); the Layout row
 // in Page details, where the head draws one (`ROW`); and the visit's `?variant=` with a standalone name (`VARIANT`, one row a width).
+// One row at 412 by 915 chooses from the Layout row on a `?variant=` visit: the choice wins at that address, is the device's, and ends
+// the visit's variant on doc links, and a new load of the address shows its variant again.
 // Each row says:
 //   - the frame reaches ready, in the layout asked for (the frame's root names a non-default layout; the default has no name);
 //   - nothing scrolls sideways, in the console's page or in the frame;
@@ -47,6 +49,7 @@ const NAME = '2026-11-27-layouts-proof-design.md';
 const TITLE = 'Layouts proof';
 const SECTIONS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'].map((n) => `The ${n} section`);
 const BLOB = 'e'.repeat(40);
+const OTHER_BLOB = 'f'.repeat(40);
 /** A document with an h1 and six h2 sections: the library builds its contents only for an h1 and more than two h2, and the one bar's
  *  Contents has something to open only then. No figure, so a Render control never stands in the way of a measure. */
 const DOC = `# ${TITLE}\n\nA path names one document at one ref, so a link means the same thing on every checkout.\n\n`
@@ -82,6 +85,9 @@ interface OpenOpts {
   readonly variant?: string;
   readonly theme?: string;
   readonly text?: string;
+  /** A second leaf of the same section, listed and served beside `NAME` with the same text: a doc link's target. Absent: `NAME` alone,
+   *  answered for any path, as before. */
+  readonly other?: string;
 }
 
 /** The leaf open inside the console with the reader up. One re-open on the reader's start watchdog falling back (D-7958), as
@@ -89,16 +95,22 @@ interface OpenOpts {
 async function open(o: OpenOpts): Promise<OpenedApp> {
   const text = o.text ?? DOC;
   const size = Buffer.byteLength(text);
-  const tree = treeOk({ entries: [entry(SECTION, NAME, { committed: { kind: 'file', blob: BLOB, size } })] });
+  const tree = treeOk({ entries: [
+    entry(SECTION, NAME, { committed: { kind: 'file', blob: BLOB, size } }),
+    ...(o.other === undefined ? [] : [entry(SECTION, o.other, { committed: { kind: 'file', blob: OTHER_BLOB, size } })]),
+  ] });
   const app = await openApp(browser, { width: o.view.width, skin: SKINS[0]!.id, theme: o.theme ?? LIGHT, tab: 'console' }, { api: {}, fleetFrames: [] });
   await app.page.setViewportSize(o.view);
   await app.ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
     if (route.request().method() !== 'GET') { await route.fulfill({ status: 204 }); return; }
-    const pathname = new URL(route.request().url()).pathname;
-    const payload = pathname.endsWith('/tree') ? treeResponse(tree) : {
+    const asked = new URL(route.request().url());
+    const second = o.other !== undefined && asked.searchParams.get('path') === o.other;
+    const path = second ? o.other! : NAME;
+    const blob = second ? OTHER_BLOB : BLOB;
+    const payload = asked.pathname.endsWith('/tree') ? treeResponse(tree) : {
       ok: true, contentClass: 'markdown', from: 'ccd', show: {
-        v: 1, verb: 'docs-show', ok: true, elapsedMs: 3, source: 'committed', section: SECTION, path: NAME,
-        size, sha256: BLOB.padEnd(64, '0'), encoding: 'utf8', text, commit: COMMIT_A, blob: BLOB, onRef: 'contains',
+        v: 1, verb: 'docs-show', ok: true, elapsedMs: 3, source: 'committed', section: SECTION, path,
+        size, sha256: blob.padEnd(64, '0'), encoding: 'utf8', text, commit: COMMIT_A, blob, onRef: 'contains',
       },
     };
     await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) });
@@ -109,10 +121,16 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
       try { localStorage.setItem(key, value); } catch { /* no storage: the row then reads the default and says so */ }
     }, [PREFS_KEY, JSON.stringify({ layout: o.layout })] as const);
   }
-  const url = `${server.origin}/docs/demo/${SECTION}/${NAME}${o.variant === undefined ? '' : `?variant=${o.variant}`}`;
+  await loadLeaf(app.page, `${server.origin}/docs/demo/${SECTION}/${NAME}${o.variant === undefined ? '' : `?variant=${o.variant}`}`, o.view);
+  return app;
+}
+
+/** Loads `url` in `page` (a new load: a new visit) until the reader is up. One re-load on the reader's start watchdog falling back
+ *  (D-7958). */
+async function loadLeaf(page: Page, url: string, view: View): Promise<void> {
   const start = async (): Promise<string> => {
-    await app.page.goto(url, { waitUntil: 'load' });
-    const up = await app.page.waitForFunction(() => {
+    await page.goto(url, { waitUntil: 'load' });
+    const up = await page.waitForFunction(() => {
       if (document.querySelector('.doc-plain-note') !== null) return 'fallback';
       return document.querySelector('.docs-reader iframe') !== null && document.querySelector('.doc-formatting') === null ? 'ready' : null;
     }, undefined, { timeout: 90_000, polling: 100 });
@@ -120,12 +138,11 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
   };
   let outcome = await start();
   if (outcome === 'fallback') {
-    console.warn(`layouts: the reader's start watchdog fell back at ${o.view.width}x${o.view.height}; opening the leaf once more (D-7958)`);
+    console.warn(`layouts: the reader's start watchdog fell back at ${view.width}x${view.height}; opening the leaf once more (D-7958)`);
     outcome = await start();
   }
   if (outcome !== 'ready') throw new Error(`the reader did not come up: ${outcome}`);
-  await frameOf(app.page).then((f) => f.waitForFunction(() => document.querySelector('[data-docreader-root]') !== null, undefined, { timeout: 60_000 }));
-  return app;
+  await frameOf(page).then((f) => f.waitForFunction(() => document.querySelector('[data-docreader-root]') !== null, undefined, { timeout: 60_000 }));
 }
 
 async function frameOf(page: Page): Promise<Frame> {
@@ -501,6 +518,67 @@ describe('layouts: chosen through the Layout row in Page details', () => {
       await page.reload({ waitUntil: 'load' });
       const after = await inLayout(page, 'guided');
       expect(await layoutOf(after), 'the next load opens in the stored layout').toBe('guided');
+    });
+  }, 240_000);
+});
+
+describe('layouts: a Layout choice on a ?variant= visit, through the Layout row in Page details at 412x915', () => {
+  // x2-fu-layout-residuals (review 4242's carried list). A `?variant=` names the layout of one visit; a choice from the Layout row wins at
+  // that address, is stored as the device's, and ends the visit's variant for the rest of the page, so a doc link built after it
+  // carries none. The address itself is left as it is, and a new load of it is a new visit that shows its variant again (spec 4.2's
+  // amended Persistence row; the unit side is `reader-layouts.test.ts`' "the device's layout and the one visit's").
+  const OTHER = '2026-11-27-layouts-proof-other-design.md';
+  const LINK_TEXT = 'the other layouts document';
+  const LINKED = DOC.replace('checkout.\n\n', `checkout. Read [${LINK_TEXT}](./${OTHER}).\n\n`);
+  it('layouts: ?variant=B at 412x915 opens in review; Guided from the Layout row wins at that address, is stored for the device, and doc links stop carrying the variant', async () => {
+    const variant = docsLayoutVariant('review');
+    const here = `/docs/demo/${SECTION}/${NAME}?variant=${variant}`;
+    const app = await open({ view: PHONE, variant, text: LINKED, other: OTHER });
+    await using(app, async () => {
+      const { page } = app;
+      const addressOf = (): Promise<string> => page.evaluate(() => location.pathname + location.search);
+      const storedLayout = (): Promise<unknown> => page.evaluate((k) => {
+        const v = localStorage.getItem(k);
+        return v === null ? null : (JSON.parse(v) as { layout?: unknown }).layout ?? null;
+      }, PREFS_KEY);
+      /** Follows the doc link in the frame and answers the address it opened, once the console is on the other leaf and the frame
+       *  that held the link is gone (so a layout read after it is the other leaf's frame, not the one that held the link). */
+      const follow = async (frame: Frame): Promise<string> => {
+        const before = await page.locator('.docs-reader iframe').last().elementHandle();
+        if (before === null) throw new Error('no reader frame to follow the link from');
+        await frame.getByRole('link', { name: LINK_TEXT }).click();
+        await page.waitForFunction((name) => location.pathname.endsWith(`/${name}`), OTHER, { timeout: 30_000, polling: 100 });
+        await page.waitForFunction((el) => !el.isConnected, before, { timeout: 30_000, polling: 100 });
+        return addressOf();
+      };
+      // The visit's variant chooses the frame that comes up first, and stores nothing.
+      let frame = await inLayout(page, 'review');
+      expect(await layoutOf(frame), 'the first frame is not in the visit\'s layout').toBe('review');
+      expect(await storedLayout(), 'CONTROL: the visit stored a layout').toBeNull();
+      // CONTROL: before any choice, a doc link carries the visit's variant, so the check after the choice can red.
+      expect(await follow(frame), 'CONTROL: a doc link before any choice').toBe(`/docs/demo/${SECTION}/${OTHER}?variant=${variant}`);
+      await inLayout(page, 'review');
+      // A new load of the variant address: a new visit, nothing chosen in it yet.
+      await loadLeaf(page, `${server.origin}${here}`, PHONE);
+      frame = await inLayout(page, 'review');
+      // The choice, made as a reader on a phone makes it: Page details' Layout select.
+      const select = await layoutSelectOf(page);
+      expect(select, 'Page details draws the Layout select').not.toBeNull();
+      expect(await select!.inputValue(), 'the select names the layout the visit opened in').toBe('review');
+      await select!.selectOption({ label: NAMES.guided });
+      frame = await inLayout(page, 'guided');
+      expect(await layoutOf(frame), 'the choice did not win over the visit\'s variant').toBe('guided');
+      expect(await addressOf(), 'the choice rewrote the address').toBe(here);
+      expect(await storedLayout(), 'the choice is not stored for the device').toBe('guided');
+      expect(await sideScroll(page)).toBeLessThanOrEqual(0);
+      expect(await frameSideScroll(frame)).toBeLessThanOrEqual(0);
+      // The visit's variant ended at this address: the same doc link carries none, and the leaf it opens is in the device's layout.
+      expect(await follow(frame), 'a doc link after the choice still carries the visit\'s variant').toBe(`/docs/demo/${SECTION}/${OTHER}`);
+      expect(await layoutOf(await inLayout(page, 'guided')), 'the linked leaf is not in the device\'s layout').toBe('guided');
+      // A new load of the variant address is a new visit: its variant again, over the stored choice, which it leaves as it is.
+      await loadLeaf(page, `${server.origin}${here}`, PHONE);
+      expect(await layoutOf(await inLayout(page, 'review')), 'a new load of the variant address lost its variant').toBe('review');
+      expect(await storedLayout(), 'the new visit changed the stored choice').toBe('guided');
     });
   }, 240_000);
 });

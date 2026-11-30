@@ -51,6 +51,8 @@ beforeEach(() => { window.localStorage.clear(); });
 afterEach(() => {
   window.localStorage.clear();
   vi.restoreAllMocks();
+  // A case that moves the address and fails before its own reset leaves no `?variant=` to the next.
+  window.history.replaceState(null, '', '/');
   document.body.replaceChildren();
 });
 
@@ -202,6 +204,61 @@ describe('the device\'s layout and the one visit\'s', () => {
     expect(() => chooseReaderLayout('review')).not.toThrow();
     expect(seen).toEqual(['review']);
     stop();
+  });
+
+  // The three cases below cover the console's own write of the prefs object (x2-fu-layout-residuals; review 4242's carried list). The
+  // case above throws on both sides, so it shows only that nothing throws and the listeners run. It cannot see what a write did to the
+  // object, because there is nothing left to read. These three each throw on one side only.
+  it('layouts: a choice whose read of the prefs throws while the store would take a write leaves the library\'s object as it was, and the choice still holds for this visit', () => {
+    // Red first: `readKey`'s plain form folds a read that throws into `null` (nothing stored), and `withLayoutInPref(null, …)` is
+    // `{"layout": …}` alone, so the write replaced every field the library keeps there. A read that throws is not absence.
+    const library = JSON.stringify({ theme: 'dark', width: 'wide', unknownFromANewerLibrary: { a: [1, { b: null }] }, layout: 'classic' });
+    window.localStorage.setItem(PREFS_KEY, library);
+    window.history.replaceState(null, '', '/docs/demo/specs/a.md?variant=B');
+    // On `Storage.prototype`, as this file's other storage cases spy. The CONTROL below reds, rather than passing for nothing, where the
+    // setup's memory shim stands in for the page's store (`test/setup.ts`), which these spies do not reach.
+    const reads = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+    const writes = vi.spyOn(Storage.prototype, 'setItem');
+    const seen: string[] = [];
+    const stop = onReaderLayout((l) => { seen.push(l); });
+    expect(() => chooseReaderLayout('guided')).not.toThrow();
+    stop();
+    expect(reads, 'CONTROL: the choice asked the store for the prefs object').toHaveBeenCalled();
+    expect(writes.mock.calls.filter((c) => c[0] === PREFS_KEY), 'the prefs object was written over without being read').toEqual([]);
+    reads.mockRestore();
+    expect(window.localStorage.getItem(PREFS_KEY), 'the library\'s fields and the stored layout are as they were').toBe(library);
+    // The choice holds for this visit through the existing paths: the listeners (the frame that remounts) and the address it ended the
+    // variant at.
+    expect(seen, 'the frame was not told').toEqual(['guided']);
+    expect(readerLayoutChosenAt(), 'the visit\'s variant was not ended at this address').toBe('/docs/demo/specs/a.md?variant=B');
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('layouts: a choice with nothing stored still writes the layout alone, and a readable object keeps every other field', () => {
+    // The two answers the read can give: nothing stored, and an object. The case above tells a read that throws apart from them.
+    window.localStorage.removeItem(PREFS_KEY);
+    chooseReaderLayout('editorial');
+    expect(window.localStorage.getItem(PREFS_KEY), 'absence was not written').toBe('{"layout":"editorial"}');
+    const library = { theme: 'dark', size: 'l', unknownFromANewerLibrary: [1, 2] };
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify({ ...library, layout: 'review' }));
+    chooseReaderLayout('classic');
+    expect(JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? 'null'), 'a readable object lost a field').toEqual({ ...library, layout: 'classic' });
+  });
+
+  it('layouts: a choice whose write is refused while the read works changes nothing stored, and the choice still holds for this visit', () => {
+    const library = JSON.stringify({ theme: 'dark', layout: 'review' });
+    window.localStorage.setItem(PREFS_KEY, library);
+    window.history.replaceState(null, '', '/docs/demo/specs/b.md');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    const seen: string[] = [];
+    const stop = onReaderLayout((l) => { seen.push(l); });
+    expect(() => chooseReaderLayout('guided')).not.toThrow();
+    stop();
+    expect(window.localStorage.getItem(PREFS_KEY), 'a refused write changed the store').toBe(library);
+    expect(readReaderLayout(), 'the device still reads its stored layout').toBe('review');
+    expect(seen, 'a refused write kept the frame from being told').toEqual(['guided']);
+    expect(readerLayoutChosenAt()).toBe('/docs/demo/specs/b.md');
+    window.history.replaceState(null, '', '/');
   });
 });
 
