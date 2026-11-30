@@ -120,8 +120,7 @@ function rowStep(f: FleetTicketFacts, r: FleetRow, unread: ReadonlySet<string>):
     r.rereadAt === null || f.now - r.rereadAt > FLEET_REREAD_MS ? { kind: 'reread', rowId: r.id, project: r.project, pr: r.pr } : null;
   if (entries.some((l) => l.state === 'landed')) return { kind: 'settle', rowId: r.id, to: 'done' };
   if (entries.some((l) => l.state === 'closed')) return { kind: 'settle', rowId: r.id, to: 'dropped' };
-  // D-9206: a withdrawn entry settles nothing; the row is read again like an unseen one.
-  if (entries.some((l) => l.state === 'withdrawn')) return reread();
+  // D-9206: a withdrawn entry is no settle source; the row falls to the sight and lastPhase rules below.
   const seen = f.sights.filter((s) => keyOf(s.project, s.pr) === k && s.phase !== 'unmeasured');
   if (seen.some((s) => s.phase === 'merged')) return { kind: 'settle', rowId: r.id, to: 'done' };
   if (seen.some((s) => s.phase === 'closed')) return { kind: 'settle', rowId: r.id, to: 'dropped' };

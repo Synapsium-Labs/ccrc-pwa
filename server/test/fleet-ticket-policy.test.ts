@@ -245,10 +245,13 @@ describe('fleetTicketSteps: settling', () => {
     expect(steps({ rows: [row({ rereadAt: NOW - FLEET_REREAD_MS + 1 })] })).toEqual([]);
   });
 
-  it('a withdrawn entry settles nothing: it re-reads like an unseen row', () => {
-    expect(steps({ rows: [row({ lastPhase: 'merged' })], landing: [landing({ state: 'withdrawn' })] }))
-      .toEqual([{ kind: 'reread', rowId: 1, project: 'project-a', pr: 7 }]);
-    expect(steps({ rows: [row({ rereadAt: NOW })], landing: [landing({ state: 'withdrawn' })] })).toEqual([]);
+  it('a withdrawn entry is no settle source: the row falls to the sight and lastPhase rules', () => {
+    const withdrawn = [landing({ state: 'withdrawn' })];
+    expect(steps({ rows: [row({ lastPhase: 'merged' })], landing: withdrawn })).toEqual([{ kind: 'settle', rowId: 1, to: 'done' }]);
+    expect(steps({ rows: [row({ lastPhase: 'closed' })], landing: withdrawn })).toEqual([{ kind: 'settle', rowId: 1, to: 'dropped' }]);
+    expect(steps({ rows: [row()], landing: withdrawn, sights: [sight({ phase: 'merged' })] })).toEqual([{ kind: 'settle', rowId: 1, to: 'done' }]);
+    expect(steps({ rows: [row({ rereadAt: null })], landing: withdrawn })).toEqual([{ kind: 'reread', rowId: 1, project: 'project-a', pr: 7 }]);
+    expect(steps({ rows: [row({ rereadAt: NOW })], landing: withdrawn })).toEqual([]);
   });
 
   it('a project in landingUnread settles nothing from the line', () => {

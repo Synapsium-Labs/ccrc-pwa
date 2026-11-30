@@ -61,12 +61,12 @@ export const PLAN_BOUNDS = {
 /** The reserved programme row the sync's own work runs under, and the epic every programme keeps for upkeep. */
 export const LINEAR_SYNC_PROGRAMME = 'linear-sync';
 export const UPKEEP_EPIC_KEY = 'upkeep';
-/** The key of the ticket ccrc files for a pull request that has no run (`fleet-pr-<row id>`); the prefix is ccrc's own. */
 /** The automatic-ticket setting (D-9205): the global choice, and a project's override of it (`default` follows the global). */
 export const AUTO_TICKET_CHOICES = ['on', 'off'] as const;
 export type AutoTicketChoice = (typeof AUTO_TICKET_CHOICES)[number];
 export const AUTO_TICKET_OVERRIDES = ['default', 'on', 'off'] as const;
 export type AutoTicketOverride = (typeof AUTO_TICKET_OVERRIDES)[number];
+/** The key of the ticket ccrc files for a pull request that has no run (`fleet-pr-<row id>`); the prefix is ccrc's own. */
 export const FLEET_TICKET_PREFIX = 'fleet-pr-';
 export const fleetTicketKey = (rowId: number): string => `${FLEET_TICKET_PREFIX}${rowId}`;
 export const isFleetTicketKey = (key: string): boolean => key.startsWith(FLEET_TICKET_PREFIX);
