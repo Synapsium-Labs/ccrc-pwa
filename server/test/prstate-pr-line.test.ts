@@ -13,16 +13,26 @@ describe('the PR-keyed pr-state words (landing order wave 5c)', () => {
 
 describe('readPrStatePrRow keeps the title and branch (D-9206)', () => {
   const gh = { ...FACTS, mergedAt: AT, mergeCommit: MERGE };
-  it('a merged row carries its title and headRefName', () => {
-    expect(readPrStatePrRow(line({ state: 'merged', ...gh, title: 'A title', headRefName: 'ws/a' }), 41))
-      .toEqual({ kind: 'row', phase: 'merged', title: 'A title', branch: 'ws/a' });
+  it('a merged row carries its title, headRefName and creation time', () => {
+    expect(readPrStatePrRow(line({ state: 'merged', ...gh, title: 'A title', headRefName: 'ws/a', createdAt: '2026-11-30T10:00:00Z' }), 41))
+      .toEqual({ kind: 'row', phase: 'merged', title: 'A title', branch: 'ws/a', createdAt: Date.UTC(2026, 10, 30, 10) });
   });
   it('open and closed rows carry their phase; a missing or malformed title or branch is null', () => {
-    expect(readPrStatePrRow(line({ state: 'open', ...FACTS }), 41)).toEqual({ kind: 'row', phase: 'open', title: null, branch: null });
+    expect(readPrStatePrRow(line({ state: 'open', ...FACTS }), 41)).toEqual({ kind: 'row', phase: 'open', title: null, branch: null, createdAt: null });
     expect(readPrStatePrRow(line({ state: 'closed', ...FACTS, title: 7, headRefName: '' }), 41))
-      .toEqual({ kind: 'row', phase: 'closed', title: null, branch: null });
+      .toEqual({ kind: 'row', phase: 'closed', title: null, branch: null, createdAt: null });
     expect(readPrStatePrRow(line({ state: 'open', ...FACTS, title: '', headRefName: 3 }), 41))
-      .toEqual({ kind: 'row', phase: 'open', title: '', branch: null });
+      .toEqual({ kind: 'row', phase: 'open', title: '', branch: null, createdAt: null });
+  });
+  it('createdAt is the ISO time in epoch ms, fractional seconds kept; absent, not a string or not an ISO UTC time is null (D-9208)', () => {
+    const at = (createdAt: unknown) => {
+      const r = readPrStatePrRow(line({ state: 'open', ...FACTS, createdAt }), 41);
+      return r.kind === 'row' ? r.createdAt : 'not-a-row';
+    };
+    expect(at('2026-11-30T10:00:00.250Z')).toBe(Date.UTC(2026, 10, 30, 10, 0, 0, 250));
+    for (const bad of [undefined, null, 1764496800000, '', 'yesterday', '2026-11-30', '2026-11-30T10:00:00+02:00', '2026-13-45T99:00:00Z']) {
+      expect(at(bad), String(bad)).toBeNull();
+    }
   });
   it('an id-less failure line is unmeasured; no such pr is absent; ccd\'s own unmeasured is unmeasured', () => {
     expect(readPrStatePrRow('not json\n', 41)).toEqual({ kind: 'unmeasured' });

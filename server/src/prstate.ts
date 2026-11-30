@@ -633,27 +633,32 @@ export function readPrStatePrLine(stdout: string, pr: number): PrStatePrRead {
 }
 
 /** The same line read for what a ticket needs (D-9206): the phase of a row, its title (the row's `title` when a string,
- *  else null) and its branch (`headRefName` when a non-empty string, else null). `row` covers exactly the lines
- *  `readPrStatePrLine` answers `open`, `closed` or `merged` for; `unmeasured` and `absent` are exactly its own (the reader's
- *  and ccd's unmeasured both read `unmeasured` here, a caller that needs the difference reads the line). */
+ *  else null), its branch (`headRefName` when a non-empty string, else null) and its creation time (`createdAt`, an ISO
+ *  UTC time, in epoch ms; absent or unparseable is null, D-9208). `row` covers exactly the lines `readPrStatePrLine`
+ *  answers `open`, `closed` or `merged` for; `unmeasured` and `absent` are exactly its own (the reader's and ccd's
+ *  unmeasured both read `unmeasured` here, a caller that needs the difference reads the line). */
 export type PrStatePrRow =
-  | { kind: 'row'; phase: 'open' | 'merged' | 'closed'; title: string | null; branch: string | null }
+  | { kind: 'row'; phase: 'open' | 'merged' | 'closed'; title: string | null; branch: string | null; createdAt: number | null }
   | { kind: 'unmeasured' }
   | { kind: 'absent' };
 export function readPrStatePrRow(stdout: string, pr: number): PrStatePrRow {
-  const { read, title, branch } = parsePrStatePr(stdout, pr);
+  const { read, title, branch, createdAt } = parsePrStatePr(stdout, pr);
   if (read.state === 'absent') return { kind: 'absent' };
   if (read.state === 'unmeasured') return { kind: 'unmeasured' };
-  return { kind: 'row', phase: read.state, title, branch };
+  return { kind: 'row', phase: read.state, title, branch, createdAt };
 }
 
-/** The one parse behind both readers: the line's read, plus the row's title and branch (null unless the row parsed). */
-function parsePrStatePr(stdout: string, pr: number): { read: PrStatePrRead; title: string | null; branch: string | null } {
+/** The one parse behind both readers: the line's read, plus the row's title, branch and creation time (null unless the row parsed). */
+function parsePrStatePr(stdout: string, pr: number): { read: PrStatePrRead; title: string | null; branch: string | null; createdAt: number | null } {
   const read = parseLine(stdout, pr);
-  if (read.state === 'absent' || read.state === 'unmeasured') return { read, title: null, branch: null };
+  if (read.state === 'absent' || read.state === 'unmeasured') return { read, title: null, branch: null, createdAt: null };
   const row = JSON.parse(stdout.split('\n').filter((l) => l.trim() !== '')[0]!) as Record<string, unknown>;
-  const { title, headRefName } = row;
-  return { read, title: typeof title === 'string' ? title : null, branch: typeof headRefName === 'string' && headRefName !== '' ? headRefName : null };
+  const { title, headRefName, createdAt } = row;
+  const at = typeof createdAt === 'string' && QUEUE_AT_RE.test(createdAt) ? Date.parse(createdAt) : NaN;
+  return {
+    read, title: typeof title === 'string' ? title : null, branch: typeof headRefName === 'string' && headRefName !== '' ? headRefName : null,
+    createdAt: Number.isFinite(at) ? at : null,
+  };
 }
 
 function parseLine(stdout: string, pr: number): PrStatePrRead {

@@ -29,7 +29,7 @@ export type FleetPrPhase = 'open' | 'merged' | 'closed';
 export interface FleetSight {
   project: string; pr: number; source: 'landing' | 'session'; author: string; // the setter, or the session id
   sessionId: string | null; title: string | null; branch: string | null; read: 'measured' | 'unmeasured';
-  phase: FleetPrPhase | 'unmeasured'; firstSeenAt: number; // landing: pinnedAt; session: now
+  phase: FleetPrPhase | 'unmeasured'; firstSeenAt: number; // landing: pinnedAt; session: the pull request's createdAt (D-9208)
 }
 export interface FleetProject {
   project: string; teamKey: string | null; mode: LinkingMode; slug: string | null; // slug: the measured repo, or null
