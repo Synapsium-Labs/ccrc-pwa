@@ -59,14 +59,17 @@ D-9208, and this note defines none. The spec is `docs/superpowers/specs/2026-11-
 | The started-only settle | "changes nothing on a dropped ticket" (`{changed: true}` against `false`) |
 | A note's public-text check | the new policy case (expected the note step to be absent) |
 | A refused note's give-up | 250 `issueComment` calls instead of 1 with the default failure handling |
-| `ticketIsHeld`'s fleet exemption and its characterization | 6 failed with the exemption removed (4 in the policy tests, 2 in the route tests; review 4467's count, after the characterization gained its started-with-no-run rows) |
-| Session sights by creation time | 1 failed with `firstSeenAt: now` restored; 2 failed with the `createdAt` condition dropped (review 4467's counts) |
+| `ticketIsHeld`'s fleet exemption and its characterization | mutation: drop `t.source !== 'fleet'` in `ticketIsHeld`. 4 failed in the policy tests (measured by reviews 4467 and 4478); 2 more in the route tests per review 4467's panel, NOT re-measured by review 4478 (unrun there, not refuted) |
+| Session sights by creation time | mutation A: the lane's session sight back to `firstSeenAt: now`: 1 lane test failed. Mutation B: drop the lane's `&& s.createdAt !== null`: 1 lane test failed. Mutation C: drop the policy's `firstSeenAt >= since`: 1 lane test and 1 policy test failed (2). (Reviews 4467 and 4478's panels measured these.) |
 | The ticketed-run exclusion | the failed-run lane test |
 | Absence read as closed; the body link's text check | 3 failed |
 | `epicIsDone` never counting a done fleet ticket (review 4457 F1, F3) | the ticket-move drop and the retitling put, each closing the epic |
 | The home's Linear workspace, and the store's re-check of the epic's project (F2) | the cross-workspace cases filed |
 | The filing seam's re-measure after the pass's awaited reads (review 4467 F2) | 2 failed (the pull request's project and the epic's project each relinked across an awaited read filed into the stale home); 2 failed again with the workspaces measured from rows read before the awaits |
-| Upkeep waiting while the Linear store is unreadable (review 4467 F1) | 1 failed on the old test rig (it filed into Upkeep), and 1 failed with Upkeep made to fail open; production already waited |
+| Revalidating the setting, override and link at the filing span (review 4478 F1) | red first: 4 of 36 lane tests (a stale started Upkeep row each). Mutations: setting and row re-reads dropped, 4 failed; link check dropped, 5 failed (1 lane, 4 policy); setting re-read alone dropped, 1 failed (fix round 3's counts) |
+| Routes read again after the last per-pull-request read (review 4478 F2) | red first: 3 of 39 lane tests. Mutations: routes re-read dropped, 3 failed; route comparison dropped, 3 failed (1 lane, 2 policy) (fix round 3's counts) |
+| Run bindings re-read in the filing span (fix round 3) | red first: 3 of 42 lane tests (a landing entry gaining a `runId` during its read, and a session becoming an open or a ticketed run's worker, each filed). Mutation: both re-reads dropped, 3 failed (fix round 3's counts) |
+| Upkeep waiting while the Linear store is unreadable (review 4467 F1) | 1 lane test failed on the old test rig (it filed into Upkeep). Mutation: the policy's `managed !== 'yes'` gate loosened to `=== 'no'`: 2 failed across the lane and policy suites (1 lane, 1 policy; review 4478 measured). Production already waited |
 | The phase check agreeing with the epic drop (A1) | the put referencing a dropped epic's started fleet ticket passed |
 | A cached read's ten-minute freshness (A2) | a stale `open` read filed after the pull request merged |
 

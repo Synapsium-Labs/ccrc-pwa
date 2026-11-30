@@ -261,7 +261,7 @@ export type FleetTicketStep =
 export const FLEET_REREAD_MS = 6 * 60 * 60 * 1000;
 export const FLEET_READ_FRESH_MS = 10 * 60 * 1000;     // a cached read files only while fresh: fleetReadFresh(readAt, now)
 export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[];
-export function rereadOutcome(read, row, now): { kind: 'observe'; phase: FleetPrPhase; rereadAt: number } | { kind: 'none' };
+export function rereadOutcome(read, now): { kind: 'observe'; phase: FleetPrPhase; rereadAt: number } | { kind: 'none' };
 ```
 
 - The rules `fleetTicketSteps` holds (each is a table row in the test):
@@ -353,7 +353,8 @@ export function rereadOutcome(read, row, now): { kind: 'observe'; phase: FleetPr
   - `fleetTicketPass(d: FleetTicketLaneDeps): Promise<void>`, where `FleetTicketLaneDeps` = `{ plan: PlanStorePort;
     coord: Pick<CoordStore, 'readLanding' | 'linkingOf' | 'programmeOf'>; sessions: () =>
     { id: string; project: string; branch: string | null; pr: PrState | null }[]; runCcd; fleetState?;
-    projectState: (p: { teamKey: string | null; workspaceId: string | null }) => Promise<HierarchyState>;
+    teamRoutes: () => Promise<TeamRoutes | null>;   // the local Linear store's routes (null: unreadable), as built
+    projectState: (p: { teamKey: string | null; workspaceId: string | null }, routes: TeamRoutes | null) => Promise<HierarchyState>;
     privateTrackerKeys: readonly string[]; now: () => number;
     warn: (line: string) => void }`. `sessions` is the watcher's `prStates` joined to its fleet records (a session whose
     `PrState.phase` is `draft` reads `open`). Reads at most `FLEET_READS_PER_PASS = 5` per-pull-request rows a pass
@@ -495,10 +496,18 @@ route's wiring (`routes.ts` is held): the lane writes it within one pass of the 
   `active` epic with the highest id, else the `planned` epic with the lowest id (the next one: the furthest future epic
   is never opened by a ledger update), never an epic in another Linear workspace than the pull request's project (the
   plan verbs refuse that `ticket-workspace-mismatch`). The order is walked by rank: an epic whose workspace cannot be
-  measured makes the pull request wait only when it ranks before a matching one. The lane measures the workspaces again
-  at the filing seam, after every awaited read of its pass, and decides and writes in one synchronous span, so a project
-  linking change inside a pass never files into a stale home; the store's check that the epic's project is the one
-  decided is a separate defence. While the Linear store cannot be read, every filing waits: a coordinator's pull
+  measured makes the pull request wait only when it ranks before a matching one.
+  **Freshness at the filing seam (reviews 4467 and 4478).** After the pass's last per-pull-request read the lane reads the
+  local Linear store's routes again (the same read, twice a pass), and then, with no await before the insert, re-reads the
+  local inputs (the linking rows, the setting and overrides, the programmes and epics, the landing entries' run binding and
+  the sessions bound to runs), recomputes `on` and the workspaces, runs the L1 policy and inserts: one synchronous span. A
+  project whose link (team key or workspace pin) or whose resolved route differs from what its earlier measurements used, or
+  whose routes no longer read, waits a pass: the migrated-team verdict is never carried over to a different link. So a
+  switch to Off, an unlink, a relink to an unmigrated team, a route move, or a run binding the pull request during a pass
+  files nothing that pass. Limits: local inputs are fresh as of that span and the routes as of the read just before it;
+  nothing is atomic with Linear itself; the migrated-team verdict's other inputs (the team's migration rows and owner facts)
+  are as read before the awaits; team keys compare as stored, so a change of case alone waits one pass. The store's check
+  that the epic's project is the one decided is a separate defence. While the Linear store cannot be read, every filing waits: a coordinator's pull
   request (no workspace to compare) and an Upkeep one alike (the team's migration state is then unmeasured).
   **When an epic closes.** A done fleet ticket is never an epic's done evidence: `epicIsDone`, which `settleEpicInTx` (the
   one writer of an epic's done) asks for every writer, closes an epic only on a met checkpoint or a done ticket that is
