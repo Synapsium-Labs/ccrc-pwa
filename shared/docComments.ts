@@ -9,8 +9,9 @@
 //   ATX     `line === lineEnd`: up to three spaces, exactly `level` `#`, then a space, a tab or the end of the line;
 //   Setext  `lineEnd > line`: lines `line` to `lineEnd - 1` not blank, and line `lineEnd` up to three spaces, then a run of
 //           `=` (level 1) or `-` (level 2), with only spaces or tabs after.
-// Anything else is no heading. The residual (spec §4, stated): there is no parser, so a heading-shaped line inside a code
-// fence or an HTML block passes if a client names its lines; the harm is a wrong label on that client's own comment.
+// Anything else is no heading. The residual (spec §4, stated; D-9219, the line check in place of a server parse): there is
+// no parser, so a heading-shaped line inside a code fence or an HTML block passes if a client names its lines; the harm is
+// a wrong label on that client's own comment.
 //
 // THE LABEL is read from those lines by the server, never taken from a client: the ATX text without its markers and
 // without a closing `#` run, or the Setext lines joined by a space. It passes `stripLine` and is cut to
