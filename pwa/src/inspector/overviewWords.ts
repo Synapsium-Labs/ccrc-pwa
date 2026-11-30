@@ -1,0 +1,76 @@
+// The overview card's words and row rule (session overview card, plan wave A; spec 2026-11-29 §2.3). L1: pure, no React,
+// no DOM, no store.
+//
+// Each list section of the card (Tasks, Mail, Helpers) shows a count beside its name, its first `OVERVIEW_ROWS` rows, then
+// "show N more", which opens the rest and folds them back. `shownRows` is the one reader of that limit: a section slices
+// by its answer and never by a literal. The fold is the card's alone (the coordinator's ruling on A1, 2026-11-30): the
+// Inspector rail draws the same sections without a count or a fold until wave F retires it.
+//
+// The card's Overview section holds three doors of the ⋯ menu, Docs, History and Browser tools, in that order
+// (`OVERVIEW_DOOR_IDS`); Terminal stays in the header (spec §2.3, row 1). `overviewDoors` reads them off the menu the
+// header's view already built (`sessionMenu`), so a door's gate, its words and whether it is offered at all stay the
+// menu's: Docs only when the menu offers it.
+//
+// The Session and Programme sections draw the header's own view (`SessionHeaderView`), never a fact recomputed from the
+// row; `sessionSectionShows` and `programmeSectionShows` say whether either has anything to draw, from the header's own
+// readings (`detailsHaveFacts`, `hasCoordinationClause`), so a section with nothing in it is not drawn.
+import type { SessionMenuEntry } from '../session/sessionMenu';
+import {
+  detailsHaveFacts, hasCoordinationClause, headerChip, type HeaderChipKind, type SessionHeaderView,
+} from '../session/sessionHeaderView';
+
+/** How many rows a list section of the overview card shows before "show N more". */
+export const OVERVIEW_ROWS = 5;
+
+/** What a list section draws: `shown` rows, and `more` rows that fold away while it is closed (0: no fold to offer). */
+export interface ShownRows {
+  readonly shown: number;
+  readonly more: number;
+}
+
+/** The rows a section of `total` draws, open (`expanded`) or folded, past `limit` (`OVERVIEW_ROWS` unless given). */
+export function shownRows(total: number, expanded: boolean, limit: number = OVERVIEW_ROWS): ShownRows {
+  const all = Number.isFinite(total) && total > 0 ? Math.floor(total) : 0;
+  const cap = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 0;
+  const more = Math.max(0, all - cap);
+  return { shown: expanded || more === 0 ? all : cap, more };
+}
+
+/** The fold's door while the rows are folded: "show 3 more". */
+export function moreLabel(more: number): string {
+  return `show ${more} more`;
+}
+
+/** The fold's door while the rows are open. */
+export const FEWER_LABEL = 'show fewer';
+
+/** The ⋯ menu's doors the Overview section shows, in its order. */
+export const OVERVIEW_DOOR_IDS = ['session-docs', 'open-history', 'session-browser'] as const satisfies readonly SessionMenuEntry['id'][];
+
+/** The Overview section's doors: the menu's entries whose ids `OVERVIEW_DOOR_IDS` names, in that order. An id the menu does
+ *  not offer (Docs for a project the docs links refuse, before the first frame) is not drawn. */
+export function overviewDoors(menu: readonly SessionMenuEntry[]): readonly SessionMenuEntry[] {
+  return OVERVIEW_DOOR_IDS.flatMap((id) => menu.filter((e) => e.id === id));
+}
+
+/** The header's chips the card's Session section draws before the details (`SessionFactChips`): every fact chip after the
+ *  status. The status, the coordination line and the PR cap are not among them (the header keeps the status; the Programme
+ *  and PR sections hold the others). */
+export const SESSION_CHIP_KINDS = [
+  'lane', 'restart', 'repo', 'archived', 'model', 'effort', 'branch',
+] as const satisfies readonly HeaderChipKind[];
+
+/** Whether the Session section has anything to draw: one of its chips, or a details row with a fact in it
+ *  (`detailsHaveFacts`, the header's own reading). */
+export function sessionSectionShows(view: SessionHeaderView): boolean {
+  if (view.chips.some((c) => (SESSION_CHIP_KINDS as readonly HeaderChipKind[]).includes(c.kind))) return true;
+  const details = headerChip(view, 'details');
+  return details !== undefined && detailsHaveFacts(details.facts, details.coordination);
+}
+
+/** Whether the Programme section has anything to draw: a clause of the coordination line (`hasCoordinationClause`, the
+ *  header's own reading), or the Goals door. A session in no programme that works for nobody draws nothing. */
+export function programmeSectionShows(view: SessionHeaderView): boolean {
+  const coord = headerChip(view, 'coordination');
+  return view.goals !== null || (coord !== undefined && hasCoordinationClause(coord.facts, coord.coordination));
+}

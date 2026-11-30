@@ -7,12 +7,13 @@
 // replaced wholesale by the reducer), hands them to the words module (`helpersWords.ts`, which decides the head and the
 // two lists) and draws the design system's section. Opening a finished row asks the server for its report through the
 // store's `requestHelperReport`, read at the moment of the ask. A session with nothing to draw renders nothing.
-import { useSyncExternalStore } from 'react';
+import { useId, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { HelpersPanel, HelpersStrip } from '@ccrc/ui';
 import { helpersView } from '../session/helpersWords';
 import type { SessionStore } from '../stores/session';
-import { InspectorSection } from './InspectorSection';
+import { InspectorSection, ShowMore } from './InspectorSection';
+import { shownRows } from './overviewWords';
 import { useInspectorSession } from './useInspectorSession';
 
 /** The section's words from the store, subscribed through the store's own `subscribe` (D-5560's pattern): the reducer
@@ -35,18 +36,33 @@ export function HelpersStripFor({ store }: { store: SessionStore }): ReactNode {
   return view === null ? null : <HelpersStrip view={view} reports={reports} onReport={onReport} />;
 }
 
-function HelpersBody({ store }: { store: SessionStore }): ReactNode {
+function HelpersBody({ store, fold }: { store: SessionStore; fold: boolean }): ReactNode {
   const { view, reports, onReport } = useHelpers(store);
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
   if (view === null) return null;
+  if (!fold) {
+    return (
+      <InspectorSection id="helpers" title="Helpers">
+        <HelpersPanel view={view} reports={reports} onReport={onReport} />
+      </InspectorSection>
+    );
+  }
+  // The card's fold slices the running rows only: the panel already folds the finished ones behind their own door.
+  const rows = shownRows(view.main.length, expanded);
   return (
-    <InspectorSection id="helpers" title="Helpers">
-      <HelpersPanel view={view} reports={reports} onReport={onReport} />
+    <InspectorSection id="helpers" title="Helpers" count={view.main.length + view.finished.length}>
+      <div id={listId}>
+        <HelpersPanel view={{ ...view, main: view.main.slice(0, rows.shown) }} reports={reports} onReport={onReport} />
+      </div>
+      <ShowMore more={rows.more} expanded={expanded} onToggle={() => setExpanded((v) => !v)} controls={listId} />
     </InspectorSection>
   );
 }
 
-/** In the rail: the same rows, always open, under the section's heading. */
-export function HelpersSection(): ReactNode {
+/** In the rail: the same rows, always open, under the section's heading. `fold`: the overview card's section, with its
+ *  count (every row, running and finished) and its fold of the running rows (A1). */
+export function HelpersSection({ fold = false }: { fold?: boolean } = {}): ReactNode {
   const session = useInspectorSession();
-  return session === null ? null : <HelpersBody store={session.store} />;
+  return session === null ? null : <HelpersBody store={session.store} fold={fold} />;
 }

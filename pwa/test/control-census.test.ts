@@ -302,6 +302,12 @@ const CONTROLS: Record<string, string> = {
     + 'declares the floor.',
   'inspector/HistorySection.tsx <button> insp-link':
     "TOKEN. The inspector's door to the session's history (W2 Task S8, D-5474): `.insp-link` declares the floor.",
+  'inspector/InspectorSection.tsx <button> insp-link insp-more':
+    "TOKEN. The overview card's fold door, show N more and show fewer (session overview card A1): `.insp-link` declares "
+    + 'the floor.',
+  'inspector/OverviewDoorsSection.tsx <button> insp-link':
+    "TOKEN. The overview card's Docs, History and Browser tools doors (session overview card A3): `.insp-link` declares "
+    + 'the floor.',
   'inspector/RoutingSection.tsx <button> (computed)':
     'SELECTOR .insp-routing-row button. The inspector\'s model and effort chips (W2 Task S8, D-5474): the header\'s '
     + '`metaChipTone()` doors, which the rail has the room to raise to the floor the header\'s chips are ruled under.',
