@@ -654,11 +654,22 @@ function parsePrStatePr(stdout: string, pr: number): { read: PrStatePrRead; titl
   if (read.state === 'absent' || read.state === 'unmeasured') return { read, title: null, branch: null, createdAt: null };
   const row = JSON.parse(stdout.split('\n').filter((l) => l.trim() !== '')[0]!) as Record<string, unknown>;
   const { title, headRefName, createdAt } = row;
-  const at = typeof createdAt === 'string' && QUEUE_AT_RE.test(createdAt) ? Date.parse(createdAt) : NaN;
   return {
     read, title: typeof title === 'string' ? title : null, branch: typeof headRefName === 'string' && headRefName !== '' ? headRefName : null,
-    createdAt: Number.isFinite(at) ? at : null,
+    createdAt: isoMs(createdAt),
   };
+}
+
+/** An ISO UTC time (`QUEUE_AT_RE`) in epoch ms; anything else, or a time `Date.parse` cannot place, is null. */
+function isoMs(v: unknown): number | null {
+  const at = typeof v === 'string' && QUEUE_AT_RE.test(v) ? Date.parse(v) : NaN;
+  return Number.isFinite(at) ? at : null;
+}
+
+/** D-9208: the creation time of the pull request a `--project` line's workspace is bound to (`boundRow`), in epoch ms, for
+ *  the fleet-ticket lane's session sights; no bound row, or a `createdAt` that is absent or not an ISO UTC time, is null. */
+export function boundPrCreatedAt(line: CcdPrLine): number | null {
+  return isoMs(boundRow(line.rows, line.baseShort, line.branch)?.createdAt);
 }
 
 function parseLine(stdout: string, pr: number): PrStatePrRead {

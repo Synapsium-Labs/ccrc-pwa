@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PR_STATE_PR_REASONS, PR_STATE_PR_WORDS, readPrStatePrLine, readPrStatePrRow } from '../src/prstate.js';
+import { PR_STATE_PR_REASONS, PR_STATE_PR_WORDS, boundPrCreatedAt, readPrStatePrLine, readPrStatePrRow, type CcdPrLine, type CcdPrRow } from '../src/prstate.js';
 const HEAD = 'a'.repeat(40); const MERGE = 'b'.repeat(40); const AT = '2026-10-30T12:00:00Z';
 const line = (o: Record<string, unknown>): string => `${JSON.stringify({ number: 41, ...o })}\n`;
 const FACTS = { headRefOid: HEAD, baseRefName: 'main', isCrossRepository: false, mergedAt: null, mergeCommit: null };
@@ -39,6 +39,20 @@ describe('readPrStatePrRow keeps the title and branch (D-9206)', () => {
     expect(readPrStatePrRow(line({ number: 42, state: 'open', ...FACTS }), 41)).toEqual({ kind: 'unmeasured' });
     expect(readPrStatePrRow(line({ state: 'unmeasured', reason: 'timeout' }), 41)).toEqual({ kind: 'unmeasured' });
     expect(readPrStatePrRow(line({ state: 'absent' }), 41)).toEqual({ kind: 'absent' });
+  });
+  it('boundPrCreatedAt reads the bound row\'s createdAt in epoch ms; no bound row, an unbound newer row or a bad time is null (D-9208)', () => {
+    const row = (o: Partial<CcdPrRow> = {}): CcdPrRow => ({
+      number: 5, state: 'OPEN', headRefName: 'ws/a', baseRefName: 'main', isCrossRepository: false, ours: true, createdAt: '2026-11-30T10:00:00Z', ...o,
+    });
+    const full = (rows: CcdPrRow[]): CcdPrLine => ({ id: 's1', project: 'project-a', branch: 'ws/a', baseShort: 'main', rows } as unknown as CcdPrLine);
+    expect(boundPrCreatedAt(full([row()]))).toBe(Date.UTC(2026, 10, 30, 10));
+    expect(boundPrCreatedAt(full([row({ number: 4, createdAt: '2026-11-01T00:00:00Z' }), row(), row({ number: 9, ours: false, createdAt: '1999-01-01T00:00:00Z' })])))
+      .toBe(Date.UTC(2026, 10, 30, 10));
+    expect(boundPrCreatedAt(full([]))).toBeNull();
+    expect(boundPrCreatedAt(full([row({ headRefName: 'ws/b' })]))).toBeNull();
+    for (const createdAt of [undefined, '', 'yesterday', '2026-11-30', '2026-13-45T99:00:00Z']) {
+      expect(boundPrCreatedAt(full([row({ createdAt })])), String(createdAt)).toBeNull();
+    }
   });
   it('agrees with readPrStatePrLine on every fixture word', () => {
     const word = (s: string): string => {

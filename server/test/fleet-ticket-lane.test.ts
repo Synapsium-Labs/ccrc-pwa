@@ -16,11 +16,9 @@ import { mkTmp } from './tmpHelpers.js';
 const ZERO = { stderr: '', killed: false as const, signal: null };
 const ran = (stdout: string): CcdResult => ({ ran: true, ok: true, stdout, ...ZERO });
 const HEAD = 'a'.repeat(40);
-/** A pull request created long after the setting's `since` (1000 ms), unless the test says otherwise. */
-const AFTER = '2026-11-30T09:00:00Z';
-const prLine = (pr: number, state: 'open' | 'merged' | 'closed', title = `Title ${pr}`, branch = `feature/${pr}`, createdAt: string | null = AFTER): string =>
+const prLine = (pr: number, state: 'open' | 'merged' | 'closed', title = `Title ${pr}`, branch = `feature/${pr}`): string =>
   `${JSON.stringify({
-    number: pr, state, title, headRefName: branch, createdAt, headRefOid: HEAD, baseRefName: 'main', isCrossRepository: false,
+    number: pr, state, title, headRefName: branch, headRefOid: HEAD, baseRefName: 'main', isCrossRepository: false,
     mergedAt: state === 'merged' ? '2026-11-30T10:00:00Z' : null, mergeCommit: state === 'merged' ? 'b'.repeat(40) : null,
   })}\n`;
 
@@ -67,8 +65,9 @@ function rig(over: Partial<FleetTicketLaneDeps> = {}) {
 const entry = (pr: number, over: Partial<Entry> = {}): Entry => ({ id: pr, project: 'project-a', pr, runId: null, state: 'pinned', setBy: 'lane-a', pinnedAt: 2000, ...over });
 const tickets = () => db.prepare('SELECT t.state, t.source, t.title, t.program, t.epicId, f.pr, f.lastPhase, f.settledAt FROM plan_tickets t JOIN fleet_pr_tickets f ON f.ticketId = t.id ORDER BY f.pr').all() as
   unknown as { state: string; source: string; title: string; program: string | null; epicId: number; pr: number; lastPhase: string; settledAt: number | null }[];
-const session = (id: string, pr: number, phase: PrState['phase'], project = 'project-a') =>
-  ({ id, project, branch: `ws/${id}`, pr: { phase, number: pr, title: `Session ${pr}` } as PrState });
+/** A session's pull request as the `pr` sweep read it; `createdAt` defaults to after the setting's `since` (1000 ms). */
+const session = (id: string, pr: number, phase: PrState['phase'], project = 'project-a', createdAt: number | null = 5000) =>
+  ({ id, project, branch: `ws/${id}`, pr: { phase, number: pr, title: `Session ${pr}` } as PrState, createdAt });
 function declare(): number {
   applyPlanChanges(db, 'prog-a', {
     ...NO_PLAN_CHANGES(),
@@ -135,41 +134,29 @@ describe('fleetTicketPass', () => {
 
   it('a session\'s pull request created before the setting began files nothing on any pass (D-9208)', async () => {
     const { r, pass } = rig();
-    r.sessions = [session('s2', 9, 'open')];
-    r.answer = (pr) => ran(prLine(pr, 'open', `Title ${pr}`, `feature/${pr}`, '1970-01-01T00:00:00Z'));
+    r.sessions = [session('s2', 9, 'open', 'project-a', 500)];
     await pass();
     await pass();
     expect(tickets()).toHaveLength(0);
   });
 
-  it('a session\'s pull request created after the setting began files once (D-9208)', async () => {
+  it('a session\'s pull request created after the setting began files once, and spends no per-pull-request read (D-9208)', async () => {
     const { r, pass } = rig();
     r.sessions = [session('s2', 9, 'open')];
     await pass();
     await pass();
     expect(tickets()).toMatchObject([{ pr: 9, title: 'Session 9' }]);
+    expect(r.calls).toEqual([]);
   });
 
-  it('a session\'s pull request whose read carries no creation time, or did not run, files nothing (D-9208)', async () => {
+  it('a session\'s pull request with no creation time, or an unchecked read, waits and files once both are known (D-9208)', async () => {
     const { r, pass } = rig();
-    r.sessions = [session('s2', 9, 'open')];
-    r.answer = (pr) => ran(prLine(pr, 'open', `Title ${pr}`, `feature/${pr}`, null));
+    r.sessions = [session('s2', 9, 'open', 'project-a', null), session('s3', 10, 'unknown')];
     await pass();
     expect(tickets()).toHaveLength(0);
-    const other = rig();
-    other.r.sessions = [session('s3', 10, 'open')];
-    other.r.answer = () => ({ ran: false, ok: false, reason: 'transport', detail: 'agent down', stdout: '', ...ZERO });
-    await other.pass();
-    expect(tickets()).toHaveLength(0);
-  });
-
-  it('reads a run-less landing entry before a session\'s pull request when the budget is short (D-9208)', async () => {
-    const { r, pass } = rig();
-    r.sessions = [session('s2', 9, 'open')];
-    r.entries = [1, 2, 3, 4, 5].map((n) => entry(100 + n));
+    r.sessions = [session('s2', 9, 'open'), session('s3', 10, 'open')];
     await pass();
-    expect(r.calls).toEqual(['pr-state 101', 'pr-state 102', 'pr-state 103', 'pr-state 104', 'pr-state 105']);
-    expect(tickets().map((t) => t.pr)).toEqual([101, 102, 103, 104, 105]);
+    expect(tickets().map((t) => t.pr)).toEqual([9, 10]);
   });
 
   it('files nothing in a team that is not migrated (A6)', async () => {
@@ -184,15 +171,14 @@ describe('fleetTicketPass', () => {
     const { r, pass } = rig();
     r.sessions = [session('s2', 9, 'open')];
     await pass();
-    expect(r.calls).toEqual(['pr-state 9']); // the creation time, before it files (D-9208)
     r.sessions = [];
     r.answer = (pr) => ran(prLine(pr, 'merged'));
     await pass();
-    expect(r.calls).toEqual(['pr-state 9', 'pr-state 9']);
+    expect(r.calls).toEqual(['pr-state 9']);
     expect(tickets()).toMatchObject([{ state: 'started', lastPhase: 'merged' }]);
     await pass();
     expect(tickets()).toMatchObject([{ state: 'done' }]);
-    expect(r.calls).toHaveLength(2);
+    expect(r.calls).toHaveLength(1);
   });
 
   it('a re-read that finds no such pull request reads closed, and the row settles dropped on the next pass (D-9206)', async () => {

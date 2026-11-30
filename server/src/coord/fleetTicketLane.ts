@@ -4,8 +4,8 @@
  * linking and hierarchy state, the plan store's rows), asks the one decider, `fleetTicketPolicy.ts#fleetTicketSteps` (L1),
  * and acts each step through the plan store's writers. It decides nothing itself.
  * It reads GitHub only through `ccd pr-state --pr`, behind `ccdCan(…, 'prStatePr')`, at most `FLEET_READS_PER_PASS` rows a
- * pass (the titles of new run-less entries first, then the creation times of the sessions' new pull requests, then re-reads);
- * a call that did not run is `unmeasured` and retried.
+ * pass (the new run-less entries first, then re-reads); a call that did not run is `unmeasured` and retried. A session's
+ * pull request spends no read: its creation time comes with the `pr` sweep's own `--project` row (D-9208).
  */
 import type { FleetState } from '../fleetstate.js';
 import { CCD_ARGV, ccdCan } from '../ccdargv.js';
@@ -29,7 +29,8 @@ export const REVIEW_NOTES_PER_PASS = 10;
 export interface FleetTicketLaneDeps {
   plan: PlanStorePort;
   coord: Pick<CoordStore, 'readLanding' | 'linkingOf' | 'programmeOf'>;
-  sessions: () => { id: string; project: string; branch: string | null; pr: PrState | null }[];
+  /** `createdAt`: the bound pull request's creation time from the sweep's row (`boundPrCreatedAt`), null when unread. */
+  sessions: () => { id: string; project: string; branch: string | null; pr: PrState | null; createdAt: number | null }[];
   runCcd: RunCcd;
   fleetState?: FleetState;
   projectState: (p: { teamKey: string | null; workspaceId: string | null }) => Promise<HierarchyState>;
@@ -42,7 +43,7 @@ export interface FleetTicketLaneDeps {
 type Read = PrStatePrRow | { kind: 'none' };
 
 /** What one row read answered for a pull request with no row yet. */
-type Got = { phase: 'open' | 'merged' | 'closed'; title: string | null; branch: string | null; createdAt: number | null };
+type Got = { phase: 'open' | 'merged' | 'closed'; title: string | null; branch: string | null };
 /** The lane's memory of what its title reads answered, so a project that waits (unmanaged) does not spend the budget each pass. */
 const titles = new WeakMap<object, Map<string, Got>>();
 const said = new WeakMap<object, { unreadable: boolean }>();
@@ -124,44 +125,32 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
       }
     } catch (err) { landingUnread.push(p.project); warnItem(d, `the landing line of ${p.project}`, err); }
   }
-  const isOn = (project: string): boolean => projects.find((p) => p.project === project)?.on === true;
-  /** The read of a pull request with no row yet: kept from an earlier pass or this one while still needed, else one read from
-   *  the shared budget. A row answer is kept whatever it carried (a missing creation time does not change on a re-read). */
-  const gotOf = async (project: string, pr: number): Promise<Got | null> => {
-    const k = keyOf(project, pr);
-    let got = kept.get(k) ?? cache.get(k) ?? null;
-    if (got === null && isOn(project)) {
-      const read = await readPr(project, pr);
-      if (read.kind === 'row') got = { phase: read.phase, title: read.title, branch: read.branch, createdAt: read.createdAt };
+  for (const n of newEntries) {
+    const k = keyOf(n.project, n.entry.pr);
+    let got = cache.get(k) ?? null;
+    if (got === null) {
+      const read = projects.find((p) => p.project === n.project)?.on === true ? await readPr(n.project, n.entry.pr) : { kind: 'none' as const };
+      if (read.kind === 'row') got = { phase: read.phase, title: read.title, branch: read.branch };
     }
     if (got !== null) kept.set(k, got);
-    return got;
-  };
-  // The run-less landing entries read first; then the sessions' pull requests share what is left of the budget.
-  for (const n of newEntries) {
-    const got = await gotOf(n.project, n.entry.pr);
     // D-9206: with no read the sight is unmeasured and waits; with one, its phase is the read's (a merged one files nothing).
     sights.push({
       project: n.project, pr: n.entry.pr, source: 'landing', author: n.entry.setBy, sessionId: null, title: got?.title ?? null,
       branch: got?.branch ?? null, read: got === null ? 'unmeasured' : 'measured', phase: got?.phase ?? 'open', firstSeenAt: n.entry.pinnedAt,
     });
   }
-  const runOwned = new Set(landing.filter((l) => l.runId !== null).map((l) => keyOf(l.project, l.pr)));
+  titles.set(memory, kept);
   for (const s of d.sessions()) {
     if (s.pr === null || s.pr.number === null || runSessions.has(s.id)) continue;
-    const k = keyOf(s.project, s.pr.number);
     const phase = phaseOf(s.pr.phase);
-    // D-9208: a session sight files only with its pull request's GitHub creation time, so one opened before the setting
-    // began never files. Only a sight that could file spends a read; the rest (a row, a run's, a line unread, not open) do not.
-    const couldFile = phase === 'open' && !have.has(k) && !runOwned.has(k) && !landingUnread.includes(s.project);
-    const got = couldFile ? await gotOf(s.project, s.pr.number) : null;
-    const createdAt = got?.createdAt ?? null;
+    // D-9208: a session sight is measured by the sweep's own checked read with its pull request's GitHub creation time,
+    // which is its first sight, so one opened before the setting began never files; with no time it waits.
+    const measured = phase !== 'unmeasured' && s.createdAt !== null;
     sights.push({
       project: s.project, pr: s.pr.number, source: 'session', author: s.id, sessionId: s.id, title: s.pr.title, branch: s.branch,
-      read: createdAt === null ? 'unmeasured' : 'measured', phase, firstSeenAt: createdAt ?? now,
+      read: measured ? 'measured' : 'unmeasured', phase, firstSeenAt: s.createdAt ?? now,
     });
   }
-  titles.set(memory, kept);
 
   const homes: Record<string, FleetHomeRead> = {};
   for (const author of new Set(sights.map((s) => s.author))) {
