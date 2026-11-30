@@ -328,8 +328,9 @@ describe('a first run from nothing to confirmed', () => {
     expect(st.v).toBe(1);
     expect(st.setup).toEqual({ out: S, account: 'acct-c', setup_sha256: shaSetup, sourced_sha256: shaSourced, frozen_sha256: shaFrozen,
       marker_sha256: shaMarker, headless: 'written' });
+    // run 4398 adds settings_mode, null here: the fake's arms summary is no file whose bytes the printed sha names
     expect(st.weeks).toEqual({ [WEEK]: { out: W, state: 'confirmed', arms_sha256: shaArms, judged_sha256: shaJudged, report_sha256: shaReport,
-      run_id: 7, baseline: false, word: null } });
+      run_id: 7, baseline: false, word: null, settings_mode: null } });
     expect(st.last).toEqual({ at_ms: NOW, week: WEEK, act: 'done', outcome: 'ok', word: null, detail: null, posted: true });
     // the headless marker: the exact bytes, 0600
     const h = join(b.history, 'headless-on');
@@ -2134,5 +2135,49 @@ describe('the runner runs each week on the week\'s account (run 3538)', () => {
     await b.tick();
     expect((b.state() as R).setup.account).toBe('acct-b');
     expect(spends(b).map(accountArg)).toEqual(['acct-b', 'acct-b']);
+  });
+});
+
+// ── run 4398: a week whose arms ran under fallback says so where the Shadow lanes card reads it (the brief's condition 3) ─────
+describe('run 4398: a week the driver ran under fallback shows the mode in the word of its done ticks, saved and posted', () => {
+  const summaryText = (mode: string): string => `${JSON.stringify({ kind: QS.SUMMARY_KIND, v: 1, settings_mode: mode })}\n`;
+  const summaryPath = (b: Box): string => join(b.root, 'weeks', WEEK, 'quiz', 'arms-summary.json');
+  const posted = (b: Box): R => JSON.parse(b.calls('client').at(-1)!.stdin as string) as R;
+
+  for (const [mode, word] of [['fallback', 'settings-fallback'], ['restricted', null]] as Array<[string, string | null]>) {
+    it(`arms under ${mode}: the week row records the mode, and the done tick's word, saved and posted, is ${String(word)}`, async () => {
+      const b = mkBox();
+      const text = summaryText(mode);
+      b.plan({ arms: [{ writes: [[summaryPath(b), text]], sha: hex(text) }] });
+      expect((await b.tick()).code).toBe(0);
+      const st = b.state() as R;
+      expect(st.weeks[WEEK]).toMatchObject({ state: 'confirmed', settings_mode: mode });
+      expect(st.last).toMatchObject({ week: WEEK, act: 'done', outcome: 'ok', word });
+      expect(posted(b)).toMatchObject({ week: WEEK, act: 'done', outcome: 'ok', word });
+      await b.tick();
+      expect((b.state() as R).last, 'a later tick of the done week says it again').toMatchObject({ act: 'done', outcome: 'ok', word });
+    });
+  }
+
+  it('the word is one of the runner\'s own', () => {
+    expect(U.OWN_WORDS).toContain('settings-fallback');
+  });
+
+  it('a summary whose bytes are not the sha the driver printed records no mode, and the word stays null', async () => {
+    const b = mkBox();
+    b.plan({ arms: [{ writes: [[summaryPath(b), summaryText('fallback')]] }] });   // the fake's own sha, hex(arms:<out>)
+    await b.tick();
+    const st = b.state() as R;
+    expect(st.weeks[WEEK].settings_mode).toBeNull();
+    expect(st.last).toMatchObject({ act: 'done', outcome: 'ok', word: null });
+  });
+
+  it('a summary of another kind, or naming no known mode, records no mode', async () => {
+    for (const text of [`${JSON.stringify({ kind: 'another-kind', v: 1, settings_mode: 'fallback' })}\n`, summaryText('loose')]) {
+      const b = mkBox();
+      b.plan({ arms: [{ writes: [[summaryPath(b), text]], sha: hex(text) }] });
+      await b.tick();
+      expect((b.state() as R).weeks[WEEK].settings_mode, text).toBeNull();
+    }
   });
 });

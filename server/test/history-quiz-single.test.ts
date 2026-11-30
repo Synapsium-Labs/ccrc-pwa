@@ -1960,19 +1960,24 @@ describe('stage B, B2: when the skill alone fails under restricted, one probe un
     return w;
   }
 
-  for (const [why, fb, want] of [
-    ['the skill listed there', stream({ session: 'fixture-qs-fb', calls: [{ command: 'x' }] }), 'listed'],
-    ['the skill not listed there either', stream({ session: 'fixture-qs-fb', skills: [], calls: [{ command: 'x' }] }), 'not-listed'],
-  ] as Array<[string, string, string]>) {
-    it(`${why}: recorded as ${want}; the verdict is restricted's, pilot-failed on the skill`, async () => {
+  // Changed by run 4398 (was: both rows ended on restricted's pilot word with one run under fallback): a probe that lists the
+  // skill now sends the pilot to one fallback round, which here, with no other fallback stream planted, fails unmeasured and
+  // ends the act on its own detail. The restricted result and the probe's reading are recorded as before.
+  for (const [why, fb, want, detail, nFb] of [
+    ['the skill listed there', stream({ session: 'fixture-qs-fb', calls: [{ command: 'x' }] }), 'listed', /^step0b fallback: failed -; unmeasured turn-bound /,
+      2 + (D.STEP0B_PROBES as string[]).length],
+    ['the skill not listed there either', stream({ session: 'fixture-qs-fb', skills: [], calls: [{ command: 'x' }] }), 'not-listed',
+      /^step0b restricted: failed skill; unmeasured -/, 1],
+  ] as Array<[string, string, string, RegExp, number]>) {
+    it(`${why}: recorded as ${want}; restricted's verdict stands in its own result, pilot-failed`, async () => {
       const w = await noSkillWeek({ fallback: fb });
       const r = await run(w.home, w.argv(), FAKE);
-      expect(r.refusal).toMatchObject({ word: 'pilot-failed', detail: expect.stringMatching(/^step0b restricted: failed skill; unmeasured -/) });
+      expect(r.refusal).toMatchObject({ word: 'pilot-failed', detail: expect.stringMatching(detail) });
       const res = step0bResult(w);
       expect(res).toMatchObject({ passed: false, failed: ['skill'], unmeasured: [], settings_mode: 'restricted' });
       expect(res.skill_fallback).toMatchObject({ skill: want, run: expect.stringMatching(/^quiz\/step0b\/fallback\.v[^/]+\.r0\/skill-probe$/) });
       const fbRuns = runs(w.home).filter((x) => !x.argv.includes('--restricted'));
-      expect(fbRuns.length, 'exactly one run under the fallback mode').toBe(1);
+      expect(fbRuns.length, 'the probe, and for a listed skill one fallback round').toBe(nFb);
       expect(fbRuns[0]!.argv.slice(0, 4)).toEqual(['--setting-sources', 'project,local', '--settings', '{"disableAllHooks":true}']);
       expect(fbRuns[0]!.staged, 'the fallback probe finds the skill staged too').toEqual(skillFileShas(REPO));
     });
@@ -2217,6 +2222,23 @@ describe('run 4398: a pilot that fails on the skill alone under restricted, the 
     expect(resultOf(w, FB)).toMatchObject({ round: 1, passed: true });
     expect(readFileSync(join(w.out, QS.step0bFailedRel(FB, 0) as string)).equals(failed), 'the failed fallback result kept beside it').toBe(true);
     expect(questionRuns(w.home).length).toBeGreaterThan(0);
+  });
+
+  it('a re-pilot that passes under restricted runs the week under restricted, and an arms run again reads it so, though a failed fallback result stands', async () => {
+    const w = await fbWeek({ fb: fbDenyRgFails });
+    expect((await run(w.home, w.argv(), FAKE)).refusal).toMatchObject({ word: 'pilot-failed' });
+    plantStep0b(w.home, 'restricted');   // the new build lists the skill under restricted
+    writeFileSync(join(w.home, STUB_VERSION), '2.9.2 (Claude Code)\n');
+    expect((await run(w.home, w.argv(['--repilot']), FAKE)).refusal).toBeNull();
+    expect(resultOf(w, 'restricted')).toMatchObject({ round: 1, passed: true });
+    expect(resultOf(w, FB)).toMatchObject({ round: 0, passed: false });
+    const armR = D.spawnArgv({ mode: 'arm', model: ARM_MODEL, settingsMode: 'restricted', home: w.home }) as string[];
+    expect(questionRuns(w.home).length).toBeGreaterThan(0);
+    for (const x of questionRuns(w.home)) expect(x.argv).toEqual(armR);
+    expect(json(join(w.out, 'quiz', 'arms-summary.json')).settings_mode).toBe('restricted');
+    const n = runs(w.home).length;
+    expect((await run(w.home, w.argv(), FAKE)).refusal).toBeNull();
+    expect(runs(w.home).length).toBe(n);
   });
 
   it('condition 1: a stop inside a re-pilot\'s restricted round stops on its own word, though the result on disk is due a fallback round', async () => {

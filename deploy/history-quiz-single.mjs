@@ -104,7 +104,7 @@ import { DriverRefusal, LIMITS_DEFAULTS, OUT_JSON_CAP, QUIZ_META_FILE, SETTINGS_
   settleAnswers, shaOfPlain, sourceQuiz, sourcedReport, spawnArgv, spendLinesOf, spentSoFar, step0bCardOf, step0bFailureDetail, step0bMechanics,
   step0bRunOf, step0bStdinOf, step0bVerdictOf, step0bProbesOf, subagentToolsOf, subcommandHome, turnBoundCheckOf,
   TREE_ROOT, warnFailedRuns, wrapperSha, writeArmManifest, writeFrozenList, writePlain } from './history-replay.mjs';
-import { SKILL_WORDS, fallbackProbeDueOf, fallbackSkillOf, fallbackUnmeasuredOf, knownIdsOf, persistenceProofOf, pilotKeyOf, pilotKeyValid, pilotShasOf, pluginsCheckWithMapOf, pluginsOffOf,
+import { SKILL_WORDS, fallbackProbeDueOf, fallbackRoundDueOf, fallbackSkillOf, fallbackUnmeasuredOf, knownIdsOf, persistenceProofOf, pilotKeyOf, pilotKeyValid, pilotShasOf, pluginsCheckWithMapOf, pluginsOffOf,
   pluginsOffSettingsOf, skillSourceOf, stageSkillInto } from './history-quiz-pilot.mjs';
 
 const PREFIX = 'ccrc history-quiz-single';
@@ -287,7 +287,8 @@ export function assertNoComparison(report) {
 /** The single-arm report (plan §4, term 5, field by field), from the run's inputs and its answer records. Every frozen
  *  question must be settled: run-failed, or answered with its answer field absent (outside the share) or not (inside it).
  *  The share is correct over answered; the interval is the gate's clusterBootstrap in share mode over one cluster per
- *  family, on intervalStreamOf(the setup's seed). A refusal is `input-invalid`, never a guess. Pure but for the stream.
+ *  family, on intervalStreamOf(the setup's seed). The settings mode is the one the arms ran under, as their summary records it
+ *  (run 4398: a week can run under fallback on a restricted setup). A refusal is `input-invalid`, never a guess. Pure but for the stream.
  *  @param {{ setup: any, setupSha256: string, frozen: any, frozenSha256: string, summary: any, summarySha256: string,
  *    judged: any, judgedSha256: string, answers: Map<string, any> }} o */
 export function singleReportOf(o) {
@@ -312,7 +313,7 @@ export function singleReportOf(o) {
   const ci = clusterBootstrap({ clusters: [...clusters.values()], B: BOOTSTRAP.B, rng: intervalStreamOf(o.setup.seed), mode: 'share' });
   const report = {
     kind: REPORT_KIND, v: 1, measured_ms: o.summary.finished_ms, arm: TREATMENT_ARM, pilot: PILOT_SKIPPED,
-    settings_mode: o.setup.settings_mode, frozen_sha256: o.frozenSha256, n_questions: entries.length, n_families: familiesOf(entries).length,
+    settings_mode: o.summary.settings_mode, frozen_sha256: o.frozenSha256, n_questions: entries.length, n_families: familiesOf(entries).length,
     counts, share: { num: counts.correct, den: counts.answered },
     interval: { lower: { num: ci.lower.num, den: ci.lower.den }, upper: { num: ci.upper.num, den: ci.upper.den }, ci: BOOTSTRAP.ci, method: BOOTSTRAP.method, B: BOOTSTRAP.B },
     judge_model: o.setup.judge_model, ccrc_release: o.summary.ccrc_release,
@@ -678,10 +679,44 @@ function settleWeekAccount(out, setupSha256, setupAccount, account, { write }) {
  *  summary's step 0b sha stays true (review 2422's F4-b). Every round's runs are named by the build and the round
  *  (step0bRoundName), so a resumed probe only ever reuses finished runs of its own build (review 2422's F4-a). */
 async function step0bOf(c) {
+  try {
+    return { ...await step0bInModeOf(c, 0), mode: c.settingsMode };
+  } catch (e) {
+    // Run 4398 (Q26 acted on): only the pilot word, and only over a restricted result fallbackRoundDueOf takes (condition 1).
+    // One round, never a loop: a refusal of the fallback round, the pilot word included, is its own (condition 2).
+    const round = fallbackRoundOf(c, e);
+    if (round === null) throw e;
+    process.stderr.write(`${PREFIX}: step 0b failed under restricted on the skill alone, which the fallback probe listed: one round under fallback (Q26)\n`);
+    return { ...await step0bInModeOf({ ...c, settingsMode: 'fallback', repilot: false }, round), mode: 'fallback' };
+  }
+}
+
+/** Run 4398: the round a week's fallback step 0b runs as, the restricted result's own, when the act ended on the pilot word over
+ *  a restricted result on disk that fallbackRoundDueOf takes; null otherwise, and the act ends on what it threw. */
+function fallbackRoundOf(c, e) {
+  if (!(e instanceof DriverRefusal) || e.word !== 'pilot-failed') return null;
+  const have = step0bResultOf(c.out, step0bRel('restricted'), c.setupSha256);
+  return have.state === 'value' && fallbackRoundDueOf(have.value) ? roundOf(have.value) : null;
+}
+
+/** The mode a week's arms ran under, read from its step 0b results before step 0b runs, so a resumed week reads its own arm runs
+ *  (the driver never reuses a run recorded under another mode): fallback when the restricted result takes a fallback round
+ *  (a re-pilot that passed under restricted does not) and a fallback result stands; the setup's mode otherwise. A fallback
+ *  result older than the restricted one is a week with no arm run yet, whose mode this read decides nothing for. */
+function weekModeOnDiskOf(out, setupSha256, setupMode) {
+  const r = step0bResultOf(out, step0bRel('restricted'), setupSha256);
+  if (r.state !== 'value' || !fallbackRoundDueOf(r.value)) return setupMode;
+  return step0bResultOf(out, step0bRel('fallback'), setupSha256).state === 'value' ? 'fallback' : setupMode;
+}
+
+/** Step 0b in one mode (`c.settingsMode`), the act's whole step 0b before run 4398. `firstRound` is the round a fresh result
+ *  runs as: 0 for the setup's mode; the restricted result's round for a fallback round, where a fallback result of an earlier
+ *  round (a pilot this week ran before) is not this pilot's and is run again as `firstRound`. */
+async function step0bInModeOf(c, firstRound) {
   const rel = step0bRel(c.settingsMode);
   const have = step0bResultOf(c.out, rel, c.setupSha256);
-  let round = 0;
-  if (have.state === 'value') {
+  let round = firstRound;
+  if (have.state === 'value' && roundOf(have.value) >= firstRound) {
     const r = have.value;
     if (r.passed !== true && c.repilot === true) {
       // `arms --repilot` (quiz-pilot-checks ruling 5): the failed result was kept beside it by repilotPrepare and the release
@@ -747,6 +782,9 @@ function repilotPrepare(c) {
   }
   ensurePlainDir(c.out, `${SECTION}/step0b`);
   writePlain(c.out, step0bFailedRel(c.settingsMode, roundOf(have.value)), have.bytes);
+  // run 4398: a failed fallback round of the same pilot is kept beside it too, before the next round's result replaces it
+  const fb = step0bResultOf(c.out, step0bRel('fallback'), c.setupSha256);
+  if (fb.state === 'value' && fb.value.passed !== true) writePlain(c.out, step0bFailedRel('fallback', roundOf(fb.value)), fb.bytes);
   writePlain(c.out, RELEASE_PIN_FILE, releasePinText(c.setupSha256, c.release, next, c.key));
 }
 
@@ -937,7 +975,7 @@ export async function armsCommand(flags, env, deps = { recheck: recheckBatch, pa
       const armed = armedWordsOf(home, ids);
       const ctx = {
         section: SECTION, home, out, rs, storeId, launch, gate, expected, allowCodeChange: false, deps, configDirs, model: s.arm_model,
-        settingsMode: s.settings_mode, lang: env.LANG, timeoutMs: deps.timeoutMs, recordSha256: setup.sha256, shaMinPrefix: s.labeller.sha_min_prefix,
+        settingsMode: weekModeOnDiskOf(out, setup.sha256, s.settings_mode), lang: env.LANG, timeoutMs: deps.timeoutMs, recordSha256: setup.sha256, shaMinPrefix: s.labeller.sha_min_prefix,
         budget: { in_force: s.budget }, stamps: new Set(), moves: [], runVersions: new Map(),
       };
       // An arm left to run, measured before step 0b: with none, a passed step 0b result is never probed again (F4-b).
@@ -946,6 +984,7 @@ export async function armsCommand(flags, env, deps = { recheck: recheckBatch, pa
       const step0b = await step0bOf({ setupSha256: setup.sha256, storeId, out, home, launch, gate, claim, expected, model: s.arm_model,
         settingsMode: s.settings_mode, lang: env.LANG, limits: s.limits, q: questions[0], cardCtx, transcript, timeoutMs: deps.timeoutMs,
         reprobe: open.some((st) => st.next.length > 0), repilot: flags.repilot === true, skill });
+      ctx.settingsMode = step0b.mode;   // run 4398: the week's arms run under the mode its step 0b passed in
       ctx.stage = skill;   // stage B, B1: every treatment-arm run finds the skill staged in its working folder
       if (step0b.settings !== undefined) ctx.settings = step0b.settings;   // B3: the week runs under its pilot's plugins-off map
       const run = { setupSha256: setup.sha256, frozenSha256: fz.sha256, budget: s.budget, startedMs, armed, step0b: { rel: step0b.rel, sha256: step0b.sha256, versions: step0b.versions } };
@@ -1047,8 +1086,8 @@ function judgeCapOf(out, budget) {
 }
 
 /** `judge`: the non-correct answers of the one arm (judgeItemsOf over [TREATMENT_ARM]: a correct answer never reaches the
- *  judge, a run-failed question is excluded) through the driver's openJudge, under the setup's exact Opus judge model, its
- *  rubric and settings mode, capped at what the week's --budget leaves (judgeCapOf), preflighted against a fresh expected node (F5). Writes
+ *  judge, a run-failed question is excluded) through the driver's openJudge, under the setup's exact Opus judge model and
+ *  rubric and the settings mode the week's arms ran under (run 4398), capped at what the week's --budget leaves (judgeCapOf), preflighted against a fresh expected node (F5). Writes
  *  quiz/judge.map.json (W2's kind, pinned) and quiz/judged.json (this file's kind); its sha on stderr. */
 export async function judgeCommand(flags, env) {
   checkForm('judge', flags);
@@ -1075,15 +1114,18 @@ export async function judgeCommand(flags, env) {
       const picked = judgeItemsOf({ entries: fz.list.entries, answers: readArmAnswers(out, SECTION), arms: [TREATMENT_ARM], shaMinPrefix: s.labeller.sha_min_prefix });
       const jobs = judgeJobsAgreed({ items: picked.items, map, idx: rs.idx, freshIdx: pairIndexOf(rs.db, home) });
       const expected = await freshExpected({ launch, home, out, lang: env.LANG });
-      const settings = judgeSettingsOf(out, summary.value.step0b, s.settings_mode);   // stage B, B3: the week's plugins-off map, from its step 0b result
-      const judge = await openJudge({ home, accountId: account, model: s.judge_model, settingsMode: s.settings_mode, rubricId: s.rubric_id,
+      // run 4398: the judge runs under the mode the week's arms ran under, as the summary records it; judgeSettingsOf ties that
+      // mode to the step 0b result the summary names (its path is that mode's result), so no other mode reaches a spawn
+      const mode = summary.value.settings_mode;
+      const settings = judgeSettingsOf(out, summary.value.step0b, mode);   // stage B, B3: the week's plugins-off map, from its step 0b result
+      const judge = await openJudge({ home, accountId: account, model: s.judge_model, settingsMode: mode, rubricId: s.rubric_id,
         claim, budget: cap, limits: s.limits, expected, lang: env.LANG, ...(settings === undefined ? {} : { settings }) });
       const items = await judge.judge(SECTION, jobs);
       const count = (pred) => items.filter(pred).length;
       const output = {
         kind: JUDGED_KIND, v: 1, setup_sha256: setup.sha256, frozen_sha256: fz.sha256, arms_summary_sha256: summary.sha256, store_id: storeId,
         arm: TREATMENT_ARM, map_sha256: shaOfPlain(out, JUDGE_MAP_REL), judge_model: s.judge_model, rubric_id: s.rubric_id,
-        rubric_sha256: RUBRIC_SHA256[s.rubric_id], settings_mode: s.settings_mode, claude_code_version: expected.claude_code_version,
+        rubric_sha256: RUBRIC_SHA256[s.rubric_id], settings_mode: mode, claude_code_version: expected.claude_code_version,
         ccrc_release: expected.release_stamp, measured_ms: Date.now(), items,
         counts: {
           judged: count((i) => i.outcome === 'judged'), judge_failed: count((i) => i.outcome === 'judge-failed'),

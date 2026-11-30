@@ -11,6 +11,8 @@
 //     with that folder. A source missing or changed since it was pinned refuses with a word of its own.
 //   - B2, the fallback probe: when, and only when, the skill check is the only failing check under restricted, one more probe
 //     runs under the fallback mode and records whether the skill is listed there. The verdict stays restricted's.
+//   - Run 4398, the fallback round (Q26 acted on): a restricted result that failed that way and whose probe listed the skill
+//     sends its pilot to one full step 0b round under fallback (fallbackRoundDueOf); a pass there runs the week under fallback.
 //   - B3, the plugins-off map: composed from the entries the pilot's first run reported that are not the build's own, one
 //     `enabledPlugins` value with each entry off, passed to every later run; a source that is not a plain name, one `@` and a
 //     plain marketplace name is put in no argument and fails the plugins check.
@@ -151,6 +153,15 @@ export function fallbackUnmeasuredOf(run, e) {
   const word = typeof e?.word === 'string' ? e.word : 'probe-threw';
   const detail = typeof e?.detail === 'string' ? e.detail : String(e?.message ?? e);
   return { run, skill: 'unmeasured', word, detail };
+}
+/** Run 4398 (Q26 acted on, the brief's condition 1): whether a step 0b result, as read from disk, sends its pilot to one full
+ *  round under the fallback mode. Yes only for a restricted result that did not pass, whose only failed check is the skill
+ *  with none unmeasured (fallbackProbeDueOf, the one rule of "the skill alone"), and whose B2 probe recorded the skill
+ *  `listed`. Anything else, a probe that read `not-listed` or `unmeasured` or made none, and a record that is not this shape,
+ *  is no: the pilot stops on its own word, as before. Pure.  @param {unknown} r */
+export function fallbackRoundDueOf(r) {
+  return plainObject(r) && r.passed === false && Array.isArray(r.failed) && Array.isArray(r.unmeasured)
+    && fallbackProbeDueOf(r.settings_mode, r) && plainObject(r.skill_fallback) && r.skill_fallback.skill === 'listed';
 }
 
 // ── B3: the plugins-off map ──────────────────────────────────────────────────────────────────────────────────────────
