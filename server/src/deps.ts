@@ -262,6 +262,8 @@ export interface Deps {
    *  plan routes' `plan map-propose` and the hierarchy routes' doors reach it. Absent (a test, a script): the lane does nothing and
    *  its doors are `unavailable`. */
   linearMigration?: LinearMigration | null;
+  /** D-9206: the fleet-ticket lane (`coord/fleetTicketLane.ts`), built once in `index.ts`; the watcher's `fleetTickets` lane ticks it. Absent (a test, a script): the lane does nothing. */
+  fleetTickets?: { tick(): Promise<void> } | null;
   /** The Overlord authority journal and its guard (Overlord W1, authority journal plan Tasks 3 and 4), built once in `index.ts`
    *  over `~/.ccrc/overlord-authority.jsonl`, the guard passed to the journal as its `AuthorityGuardPort`. The designation and
    *  ladder stores append through `overlordAuthority.appendInTx`; gates B's step 3 reads `overlordAuthorityGuard.state()`.

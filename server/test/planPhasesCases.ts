@@ -214,6 +214,16 @@ export const PHASE_CASES: PhaseCase[] = [
         { key: 'e2', title: 'e2', summary: 's', waves: [2], checkpoints: [], droppedWhy: 'cut', tickets: [{ key: 'tn', kind: 'work', title: 'new' }] }],
     })))).toBe('unknown-ref: phase a: no ticket tn that is not dropped');
   } },
+  // D-9207 (review 4457 A1): a started fleet ticket drops with its epic (`dropEpicInto`), so it is no live object once the put applies.
+  { name: 'unknown-ref: a new reference to a started fleet ticket of an epic the same put drops; kept live while its epic stays', run: (m) => {
+    const fleet: TicketRow = { ...ticket(16, 2, 'fleet-pr-3', 'started'), source: 'fleet' };
+    const withFleet: StoredPlan = { ...STORED, epics: STORED.epics.map((e) => (e.id === 2 ? { ...e, tickets: [...e.tickets, fleet] } : e)) };
+    const ref = [ph('a', [{ kind: 'ticket', key: 'fleet-pr-3' }])];
+    expect(said(m.diffPhases(withFleet, [], put(ref, {
+      epics: [{ key: 'e1', title: 'e1', summary: 's', waves: [1], checkpoints: [] }, { key: 'e2', title: 'e2', summary: 's', waves: [2], checkpoints: [], droppedWhy: 'cut' }],
+    })))).toBe('unknown-ref: phase a: no ticket fleet-pr-3 that is not dropped');
+    expect(word(m.diffPhases(withFleet, [], put(ref)))).toBe('ok');
+  } },
   { name: 'a put may reference a ticket it adds, and a done ticket of a dropped epic', run: (m) => {
     const withNew = put([ph('a', [{ kind: 'ticket', key: 'tn' }, { kind: 'ticket', key: 't5' }])]);
     withNew.epics[1]!.tickets = [{ key: 'tn', kind: 'work', title: 'new' }];

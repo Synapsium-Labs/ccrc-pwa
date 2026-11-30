@@ -1,7 +1,7 @@
 // The project row's hierarchy settings: every word the Linear owner, the initiatives toggle, the owning-project control and
 // the hierarchy state line say (Linear hierarchy design 2026-11-10 §11.1 and §7.5, D-8184). L1: pure, no I/O. The sentences a
 // refusal says are `refusalWords.ts`'s (`linkingErrorText`); the box's own text never reaches the screen.
-import type { HierarchyProjectRow } from '../../../shared/plan';
+import type { AutoTicketChoice, HierarchyProjectRow } from '../../../shared/plan';
 import { ApiError, writeOutcomeUnknown } from '../lib/apiError';
 import { linkingErrorText, migrateRefusalText, refusalText } from '../lib/refusalWords';
 import { isPlaceableInstant, releaseDate } from '../lib/format';
@@ -90,6 +90,19 @@ export function defaultOwnerWords(row: Pick<HierarchyProjectRow, 'project' | 'te
   const { pick } = ownerFrom(row);
   return pick.id === null ? 'Default: none live' : `Default: ${pick.id} (${pick.live ? 'live' : 'not live'})`;
 }
+
+/** The Automatic tickets select's empty option (D-9205): the default, and what it gives now when the global setting is known. */
+export const autoTicketDefaultWords = (global: AutoTicketChoice | undefined): string =>
+  global === undefined ? 'Default' : global === 'on' ? 'Default (On)' : 'Default (Off)';
+
+/** The words of the automatic-ticket controls (D-9205). */
+export const AUTO_TICKET_TEXT = {
+  heading: 'Behaviour',
+  row: 'File a ticket for work that has none',
+  on: 'On',
+  off: 'Off',
+  select: 'Automatic tickets',
+} as const;
 
 /** The note under the owner select when the effective owner is inherited or cannot be measured. The empty option still names
  *  the project's own default, not the current owner. */

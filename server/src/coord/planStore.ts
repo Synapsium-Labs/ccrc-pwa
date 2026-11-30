@@ -13,11 +13,14 @@
 // (`DatabaseSync` transactions do not nest); every other write opens its own. The decisions are `planPolicy.ts`'s.
 import type { DatabaseSync } from 'node:sqlite';
 import type { RunState } from '../../../shared/api.js';
+import { REVIEW_DONE_SUBJECT, TERMINAL_RUN_STATES } from '../../../shared/api.js';
+import type { FleetRow, FleetTicketStep } from './fleetTicketPolicy.js';
 import {
   LINEAR_SYNC_PROGRAMME, UPKEEP_DUE_PREFIX, UPKEEP_EPIC_KEY, UPKEEP_EPIC_TITLE,
   type BindingKind, type BindingState, type InboundState, type CheckpointEvidence, type CheckpointKind, type CheckpointState, type EpicState,
   type PhaseRefKind, type PlanEndOutcome, type TicketDoneEvidence, type TicketKind, type TicketSource, type TicketState,
   MIGRATION_PLAN_BY, type IssueSnapshot, type MapBody, type MigrationState, type MigrationWaitingWhy,
+  AUTO_TICKET_CHOICES, AUTO_TICKET_OVERRIDES, type AutoTicketChoice, type AutoTicketOverride, fleetTicketKey,
 } from '../../../shared/plan.js';
 import { AUTO_TICKET_PREFIX, autoTicketKey, ccrcIssueIds, epicAdmitsRun, epicIsDone, fitInboundText } from './planPolicy.js';
 import { inboundRetirable, retireWhyOf, type RetireWhy } from '../linear/inboundRetire.js';
@@ -29,6 +32,7 @@ import * as lifecycle from './programmeLifecycleStore.js';
 import { markSyncDueInTx } from './programmeLifecycleStore.js';
 export { markSyncDueInTx } from './programmeLifecycleStore.js';
 import { isEnded } from '../../../shared/programmeLifecycle.js';
+import type { FleetFileRefusal } from '../../../shared/plan.js';
 
 // ── Rows ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -115,7 +119,11 @@ export type OpenRunTicket =
   | { kind: 'new'; epicId: number; project: string; title: string };
 
 /** A project's hierarchy settings (the `project_linking` columns of migration 59). */
-export interface HierarchySettingsBody { initiatives: 'on' | 'off'; linearOwner: string | null; ownsTeam: boolean }
+export interface HierarchySettingsBody {
+  initiatives: 'on' | 'off'; linearOwner: string | null; ownsTeam: boolean;
+  /** D-9205: the project's automatic-ticket override. Absent on a write keeps the stored value; a read always carries it. */
+  autoTickets?: AutoTicketOverride;
+}
 
 // ── Row readers ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -272,7 +280,7 @@ export function settleEpicInTx(db: DatabaseSync, epicId: number, now: number): v
   const e = epicById(db, epicId);
   if (e === null || e.program === null || (e.state !== 'planned' && e.state !== 'active')) return;
   const cps = db.prepare('SELECT state FROM plan_checkpoints WHERE epicId = ?').all(epicId) as unknown as { state: CheckpointState }[];
-  const tks = db.prepare('SELECT state FROM plan_tickets WHERE epicId = ?').all(epicId) as unknown as { state: TicketState }[];
+  const tks = db.prepare('SELECT state, source FROM plan_tickets WHERE epicId = ?').all(epicId) as unknown as { state: TicketState; source: TicketSource }[];
   if (!epicIsDone(cps, tks)) return;
   db.prepare("UPDATE plan_epics SET state = 'done', doneAt = ? WHERE id = ?").run(now, epicId);
   markSyncDueInTx(db, e.program, now);
@@ -742,9 +750,41 @@ export function dueKeyOfBinding(db: DatabaseSync, bindingId: number): string | n
 
 // ── Per-project settings ───────────────────────────────────────────────────────────────────────────────────────────────
 
-export function hierarchySettingsOf(db: DatabaseSync, project: string): HierarchySettingsBody {
-  const r = db.prepare('SELECT initiatives, linearOwner, ownsTeam FROM project_linking WHERE project = ?').get(project) as Raw | undefined;
-  return { initiatives: r?.initiatives === 'off' ? 'off' : 'on', linearOwner: (r?.linearOwner as string | null | undefined) ?? null, ownsTeam: r?.ownsTeam === 1 };
+/** A stored override word: NULL and any unknown word read `default` (D-9205). */
+const overrideOf = (v: unknown): AutoTicketOverride => (AUTO_TICKET_OVERRIDES as readonly unknown[]).includes(v) ? v as AutoTicketOverride : 'default';
+
+export function hierarchySettingsOf(db: DatabaseSync, project: string): HierarchySettingsBody & { autoTickets: AutoTicketOverride } {
+  const r = db.prepare('SELECT initiatives, linearOwner, ownsTeam, autoTickets FROM project_linking WHERE project = ?').get(project) as Raw | undefined;
+  return {
+    initiatives: r?.initiatives === 'off' ? 'off' : 'on', linearOwner: (r?.linearOwner as string | null | undefined) ?? null, ownsTeam: r?.ownsTeam === 1,
+    autoTickets: overrideOf(r?.autoTickets),
+  };
+}
+
+/** D-9205: the global automatic-ticket default. A missing row, an unknown word or a failed read (a file with no table) is
+ *  `unreadable`, never a default: the caller refuses to ticket on it. */
+export function autoTicketSetting(db: DatabaseSync): { value: AutoTicketChoice; since: number; updatedAt: number | null } | { unreadable: true } {
+  try {
+    const r = db.prepare('SELECT choice, since, updatedAt FROM linear_auto_ticket_settings WHERE id = 1').get() as Raw | undefined;
+    if (r === undefined || !(AUTO_TICKET_CHOICES as readonly unknown[]).includes(r.choice) || typeof r.since !== 'number') return { unreadable: true };
+    return { value: r.choice as AutoTicketChoice, since: r.since, updatedAt: (r.updatedAt as number | null) ?? null };
+  } catch { return { unreadable: true }; }
+}
+/** D-9205: seed the setting's row `on` with `since` = `at` (the app clock, passed at boot) when no row stands. It never updates an
+ *  existing row, so `since` is written by the first seed only. */
+export function seedAutoTicketSetting(db: DatabaseSync, at: number): { seeded: boolean } {
+  const r = db.prepare("INSERT INTO linear_auto_ticket_settings (id, choice, since) VALUES (1, 'on', ?) ON CONFLICT(id) DO NOTHING").run(at);
+  return { seeded: Number(r.changes) > 0 };
+}
+/** D-9205: THE one writer of the setting's row. It moves `choice`, `updatedAt` and `updatedBy`, never an existing row's `since`;
+ *  a row that is missing is inserted with `since` = `at`. */
+export function setAutoTicketDefault(db: DatabaseSync, value: AutoTicketChoice, by: string, at: number): void {
+  tx(db, () => {
+    db.prepare(
+      'INSERT INTO linear_auto_ticket_settings (id, choice, since, updatedAt, updatedBy) VALUES (1, ?, ?, ?, ?) '
+      + 'ON CONFLICT(id) DO UPDATE SET choice = excluded.choice, updatedAt = excluded.updatedAt, updatedBy = excluded.updatedBy',
+    ).run(value, at, at, by);
+  });
 }
 /** Write one project's settings. `ownsTeam` true clears it on every other project with the same team key, in the same
  *  transaction. `by` and `at` are the caller's attribution (the route's journal line); the columns hold no author. */
@@ -754,6 +794,10 @@ export function setHierarchySettings(db: DatabaseSync, project: string, s: Hiera
       'INSERT INTO project_linking (project, initiatives, linearOwner, ownsTeam) VALUES (?, ?, ?, ?) '
       + 'ON CONFLICT(project) DO UPDATE SET initiatives = excluded.initiatives, linearOwner = excluded.linearOwner, ownsTeam = excluded.ownsTeam',
     ).run(project, s.initiatives, s.linearOwner, s.ownsTeam ? 1 : 0);
+    // D-9205: the override column moves only when the caller names it (`default` stores NULL); absent keeps the stored value.
+    if (s.autoTickets !== undefined) {
+      db.prepare('UPDATE project_linking SET autoTickets = ? WHERE project = ?').run(s.autoTickets === 'default' ? null : s.autoTickets, project);
+    }
     if (s.ownsTeam) {
       db.prepare(
         'UPDATE project_linking SET ownsTeam = 0 WHERE project <> ? AND ownsTeam = 1 AND teamKey IS NOT NULL '
@@ -778,16 +822,16 @@ export function setLinearOwnerForAll(db: DatabaseSync, linearOwner: string): num
 }
 
 /** Every project the hierarchy settings can name: each `project_linking` row and each programme's home, with its settings. */
-export interface HierarchyProjectFacts { project: string; teamKey: string | null; initiatives: 'on' | 'off'; linearOwner: string | null; ownsTeam: boolean; /** The `project_linking` row's insertion order: the first project that set a team key. Null for a project with no row. */ order: number | null; /** D-8808: the workspace id the row's key resolves in. Absent reads as null (`hierarchyProjectsOf` always fills it; `teamOwnerProject` folds both). */ workspaceId?: string | null }
+export interface HierarchyProjectFacts { project: string; teamKey: string | null; initiatives: 'on' | 'off'; linearOwner: string | null; ownsTeam: boolean; /** D-9205: the project's automatic-ticket override; NULL and unknown words read `default`; absent reads `default` too (`hierarchyProjectsOf` always fills it). */ autoTickets?: AutoTicketOverride; /** The `project_linking` row's insertion order: the first project that set a team key. Null for a project with no row. */ order: number | null; /** D-8808: the workspace id the row's key resolves in. Absent reads as null (`hierarchyProjectsOf` always fills it; `teamOwnerProject` folds both). */ workspaceId?: string | null }
 export function hierarchyProjectsOf(db: DatabaseSync): HierarchyProjectFacts[] {
   const rows = db.prepare(
-    'SELECT project, teamKey, initiatives, linearOwner, ownsTeam, rowid AS ord, teamWorkspace FROM project_linking '
-    + 'UNION ALL SELECT homeProject, NULL, \'on\', NULL, 0, NULL, NULL FROM programs WHERE homeProject IS NOT NULL '
+    'SELECT project, teamKey, initiatives, linearOwner, ownsTeam, rowid AS ord, teamWorkspace, autoTickets FROM project_linking '
+    + 'UNION ALL SELECT homeProject, NULL, \'on\', NULL, 0, NULL, NULL, NULL FROM programs WHERE homeProject IS NOT NULL '
     + 'AND homeProject NOT IN (SELECT project FROM project_linking) GROUP BY homeProject ORDER BY 1',
   ).all() as unknown as Raw[];
   return rows.map((r) => ({
     project: r.project as string, teamKey: (r.teamKey as string | null) ?? null, initiatives: r.initiatives === 'off' ? 'off' as const : 'on' as const,
-    linearOwner: (r.linearOwner as string | null) ?? null, ownsTeam: r.ownsTeam === 1,
+    linearOwner: (r.linearOwner as string | null) ?? null, ownsTeam: r.ownsTeam === 1, autoTickets: overrideOf(r.autoTickets),
     order: (r.ord as number | null) ?? null, workspaceId: (r.teamWorkspace as string | null) ?? null,
   }));
 }
@@ -1402,13 +1446,188 @@ export function setAsideAdopted(db: DatabaseSync, a: { moveId: number; ticketId:
   });
 }
 
+// ── A pull request's automatic ticket (D-9206, D-9208) ─────────────────────────────────────────────────────────────────
+
+/** `fileFleetTicket`'s answer: the row and the ticket it made, or why nothing was written. */
+export type FleetFileResult = { ok: true; rowId: number; ticketId: number } | { ok: false; refused: FleetFileRefusal };
+
+/** File a pull request's ticket in ONE transaction: the unique key, the programme's end, the epic's state and the epic's project
+ *  are re-checked inside it (the decider read them earlier), the row (`lastPhase` `open`) and the `started` fleet ticket are
+ *  inserted, a `planned` epic becomes `active`, an upkeep home gets the Upkeep epic, and the epic's due key is marked. A refusal
+ *  writes nothing. The project check answers `ticket-workspace-mismatch` (the plan verbs' word for a ticket that would sit in
+ *  another Linear workspace) although it measures no workspace: it refuses an epic whose project changed since the decision, a
+ *  defence in depth for any caller; the lane's own workspace measurement happens at its filing seam, not here. */
+export function fileFleetTicket(db: DatabaseSync, s: Extract<FleetTicketStep, { kind: 'file' }>, now: number): FleetFileResult {
+  return tx(db, (): FleetFileResult => {
+    if (db.prepare('SELECT 1 FROM fleet_pr_tickets WHERE project = ? AND pr = ?').get(s.project, s.pr) !== undefined) return { ok: false, refused: 'exists' };
+    let program: string | null = null;
+    let epicId: number;
+    if (s.home.kind === 'epic') {
+      if (programmeEnded(db, s.home.program)) return { ok: false, refused: 'plan-closed' };
+      const e = epicById(db, s.home.epicId);
+      if (e === null || e.program !== s.home.program || (e.state !== 'planned' && e.state !== 'active')) return { ok: false, refused: 'epic-not-live' };
+      // D-9206: a separate defence on the epic's project identity, never a workspace measurement (the lane measures the workspaces
+      // and files in one synchronous span): an epic moved to another project since the decision is not filed into.
+      if (e.project !== s.home.epicProject) return { ok: false, refused: 'ticket-workspace-mismatch' };
+      program = s.home.program;
+      epicId = e.id;
+      if (e.state === 'planned') db.prepare("UPDATE plan_epics SET state = 'active', openedAt = ? WHERE id = ?").run(now, e.id);
+    } else {
+      epicId = ensureUpkeepEpicInTx(db, s.project, now);
+    }
+    const rowId = Number(db.prepare(
+      "INSERT INTO fleet_pr_tickets (project, pr, ticketId, author, sessionId, lastPhase, observedAt) VALUES (?, ?, NULL, ?, ?, 'open', ?)",
+    ).run(s.project, s.pr, s.author, s.sessionId, now).lastInsertRowid);
+    const ticketId = Number(db.prepare(
+      "INSERT INTO plan_tickets (program, project, epicId, checkpointId, key, kind, title, body, source, state, runId) VALUES (?, ?, ?, NULL, ?, 'work', ?, ?, 'fleet', 'started', NULL)",
+    ).run(program, s.project, epicId, fleetTicketKey(rowId), s.title, s.body).lastInsertRowid);
+    db.prepare('UPDATE fleet_pr_tickets SET ticketId = ? WHERE id = ?').run(ticketId, rowId);
+    const e = epicById(db, epicId);
+    if (e !== null) markSyncDueInTx(db, dueKeyOf(e), now);
+    return { ok: true, rowId, ticketId };
+  });
+}
+
+/** Record what the lane saw of a row's pull request: its phase and when, and the time of a re-read when one is given
+ *  (`null` leaves the stored one). `changed` is false only when no such row exists. */
+export function observeFleetPr(db: DatabaseSync, rowId: number, phase: 'open' | 'merged' | 'closed', rereadAt: number | null, now: number): { changed: boolean } {
+  const res = db.prepare('UPDATE fleet_pr_tickets SET lastPhase = ?, observedAt = ?, rereadAt = COALESCE(?, rereadAt) WHERE id = ?').run(phase, now, rereadAt, rowId);
+  return { changed: Number(res.changes) > 0 };
+}
+
+/** THE writer of a fleet ticket's end: a `started` ticket becomes `done` (`doneAt`, `{pr}` evidence) or `dropped` (`closed
+ *  unmerged`), its row is stamped settled, its epic settles and its due key is marked, in one transaction. Any other state
+ *  of the ticket changes nothing. */
+export function settleFleetTicket(db: DatabaseSync, rowId: number, to: 'done' | 'dropped', now: number): { changed: boolean } {
+  return tx(db, () => {
+    const row = db.prepare('SELECT project, pr, ticketId FROM fleet_pr_tickets WHERE id = ?').get(rowId) as { project: string; pr: number; ticketId: number | null } | undefined;
+    if (row === undefined || row.ticketId === null) return { changed: false };
+    const t = ticketById(db, row.ticketId);
+    if (t === null || t.state !== 'started') return { changed: false };
+    if (to === 'done') {
+      db.prepare("UPDATE plan_tickets SET state = 'done', doneAt = ?, doneEvidence = ? WHERE id = ?").run(now, JSON.stringify({ pr: row.pr }), t.id);
+    } else {
+      db.prepare("UPDATE plan_tickets SET state = 'dropped', droppedWhy = 'closed unmerged' WHERE id = ?").run(t.id);
+    }
+    db.prepare('UPDATE fleet_pr_tickets SET settledAt = ? WHERE id = ?').run(now, rowId);
+    const e = epicById(db, t.epicId);
+    if (e !== null) markSyncDueInTx(db, dueKeyOf(e), now);
+    // D-9206: fleet tickets alone never close an epic; `epicIsDone` (L1), which every writer's `settleEpicInTx` asks, decides it.
+    settleEpicInTx(db, t.epicId, now);
+    return { changed: true };
+  });
+}
+
+/** The unsettled rows, each with its ticket's state. */
+export function fleetPrRows(db: DatabaseSync): FleetRow[] {
+  return db.prepare(
+    `SELECT f.id AS id, f.project AS project, f.pr AS pr, t.state AS ticketState, f.lastPhase AS lastPhase, f.rereadAt AS rereadAt, f.settledAt AS settledAt
+       FROM fleet_pr_tickets f JOIN plan_tickets t ON t.id = f.ticketId WHERE f.settledAt IS NULL ORDER BY f.id`,
+  ).all() as unknown as FleetRow[];
+}
+
+/** The pull request each of these tickets stands for (a ticket that is no fleet ticket is absent). */
+export function fleetPrOfTicket(db: DatabaseSync, ticketIds: number[]): Record<number, { project: string; pr: number }> {
+  const out: Record<number, { project: string; pr: number }> = {};
+  if (ticketIds.length === 0) return out;
+  const rows = db.prepare(`SELECT ticketId, project, pr FROM fleet_pr_tickets WHERE ticketId IN (${ticketIds.map(() => '?').join(',')})`)
+    .all(...ticketIds) as unknown as { ticketId: number; project: string; pr: number }[];
+  for (const r of rows) out[r.ticketId] = { project: r.project, pr: r.pr };
+  return out;
+}
+
+// ── A closed review's note on its run's ticket (D-9208) ───────────────────────────────────────────────────────────────────
+
+/** A review run that closed `done` at or after `since`, whose reviewed run holds a ticket, and that has no note yet: oldest first,
+ *  at most `limit`. `round` counts the reviewed run's review runs up to this one; `doneMail` is this review run's newest
+ *  `review-done` mail body (its first line carries the tip the close route verified), or null when none stands. */
+export function reviewsAwaitingNote(db: DatabaseSync, since: number, limit: number): ReviewAwaitingNote[] {
+  const rows = db.prepare(
+    `SELECT r.id AS reviewRunId, r.reviews AS workRunId, w.ticketId AS ticketId,
+            (SELECT COUNT(*) FROM runs q WHERE q.kind = 'review' AND q.reviews = r.reviews AND q.id <= r.id) AS round,
+            (SELECT m.body FROM mail m WHERE m.runId = r.id AND m.subject = ? ORDER BY m.id DESC LIMIT 1) AS doneMail
+       FROM runs r JOIN runs w ON w.id = r.reviews
+      WHERE r.kind = 'review' AND r.state = 'done' AND r.closedAt >= ? AND w.ticketId IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM plan_ticket_notes n WHERE n.reviewRunId = r.id)
+      ORDER BY r.id LIMIT ?`,
+  ).all(REVIEW_DONE_SUBJECT, since, limit) as unknown as ReviewAwaitingNote[];
+  return rows.map((r) => ({ ...r, doneMail: r.doneMail ?? null }));
+}
+export interface ReviewAwaitingNote { reviewRunId: number; workRunId: number; ticketId: number; round: number; doneMail: string | null }
+
+/** THE writer of a queued note: one row per review run (a second queue of the same run changes nothing), and the ticket's epic's
+ *  due key marked in the same transaction so the sync sends it. */
+export function queueReviewNote(db: DatabaseSync, n: { ticketId: number; reviewRunId: number; body: string }, now: number): { changed: boolean } {
+  return tx(db, () => {
+    const res = db.prepare(
+      'INSERT INTO plan_ticket_notes (ticketId, reviewRunId, body, queuedAt) VALUES (?, ?, ?, ?) ON CONFLICT(reviewRunId) DO NOTHING',
+    ).run(n.ticketId, n.reviewRunId, n.body, now);
+    if (Number(res.changes) === 0) return { changed: false };
+    const t = ticketById(db, n.ticketId);
+    const e = t === null ? null : epicById(db, t.epicId);
+    if (e !== null) markSyncDueInTx(db, dueKeyOf(e), now);
+    return { changed: true };
+  });
+}
+
+/** The notes neither sent nor given up, per ticket, oldest first (a ticket with none is absent). */
+export function unsentNotesOf(db: DatabaseSync, ticketIds: number[]): Record<number, { id: number; body: string }[]> {
+  const out: Record<number, { id: number; body: string }[]> = {};
+  if (ticketIds.length === 0) return out;
+  const rows = db.prepare(`SELECT id, ticketId, body FROM plan_ticket_notes WHERE sentAt IS NULL AND givenUpAt IS NULL AND ticketId IN (${ticketIds.map(() => '?').join(',')}) ORDER BY id`)
+    .all(...ticketIds) as unknown as { id: number; ticketId: number; body: string }[];
+  for (const r of rows) (out[r.ticketId] ??= []).push({ id: r.id, body: r.body });
+  return out;
+}
+
+/** THE writer of a note's `sentAt`; `changed` is false for a note already sent or absent. */
+export function markNoteSent(db: DatabaseSync, id: number, now: number): { changed: boolean } {
+  const res = db.prepare('UPDATE plan_ticket_notes SET sentAt = ? WHERE id = ? AND sentAt IS NULL').run(now, id);
+  return { changed: Number(res.changes) > 0 };
+}
+
+/** THE writer of a note's give-up (a word Linear refused it with): recorded once, never over a sent note. `changed` is false for
+ *  a note already sent, already given up or absent. It never touches the ticket's binding. */
+export function markNoteGivenUp(db: DatabaseSync, id: number, word: string, now: number): { changed: boolean } {
+  const res = db.prepare('UPDATE plan_ticket_notes SET givenUpWord = ?, givenUpAt = ? WHERE id = ? AND sentAt IS NULL AND givenUpAt IS NULL').run(word, now, id);
+  return { changed: Number(res.changes) > 0 };
+}
+
+/** The epic of the ticket held by the programme's newest (highest id) work run that holds one; null when none does. */
+export function newestRunEpicOf(db: DatabaseSync, program: string): number | null {
+  const r = db.prepare(
+    `SELECT t.epicId AS epicId FROM runs r JOIN plan_tickets t ON t.id = r.ticketId
+      WHERE r.program = ? AND r.kind = 'work' AND r.ticketId IS NOT NULL ORDER BY r.id DESC LIMIT 1`,
+  ).get(program) as { epicId: number } | undefined;
+  return r === undefined ? null : r.epicId;
+}
+
+/** Every session id that a run not yet terminal is bound to. */
+export function sessionsWithOpenRun(db: DatabaseSync): Set<string> {
+  const rows = db.prepare(
+    `SELECT DISTINCT sessionId FROM runs WHERE sessionId IS NOT NULL AND state NOT IN (${TERMINAL_RUN_STATES.map(() => '?').join(',')})`,
+  ).all(...TERMINAL_RUN_STATES) as unknown as { sessionId: string }[];
+  return new Set(rows.map((r) => r.sessionId));
+}
+
+/** Every session id a `work` run that holds or held a ticket is bound to, whatever the run's state (D-9206): a run that ended
+ *  `failed` before its pull request reached the landing line leaves its session showing the pull request, and that work
+ *  already has its ticket, so the fleet lane files no second one for it. */
+export function sessionsOfTicketedRuns(db: DatabaseSync): Set<string> {
+  const rows = db.prepare(
+    "SELECT DISTINCT sessionId FROM runs WHERE sessionId IS NOT NULL AND kind = 'work' AND ticketId IS NOT NULL",
+  ).all() as unknown as { sessionId: string }[];
+  return new Set(rows.map((r) => r.sessionId));
+}
+
 // ── The port ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const PORT_FUNCTIONS = {
+  fileFleetTicket, observeFleetPr, settleFleetTicket, fleetPrRows, fleetPrOfTicket, reviewsAwaitingNote, queueReviewNote, unsentNotesOf, markNoteSent, markNoteGivenUp, newestRunEpicOf, sessionsWithOpenRun, sessionsOfTicketedRuns,
   planOf, phasesOf, writePhaseRef, planEndOf, programmeEnded, mayStartProgramme, planOwnerOf, planOwnerless, applyPlanChanges, closePlan, settleEpicInTx, markCheckpointMet, insertTicket, updateTicket,
   doneFactsOf, ticketOfRun, markTicketDone,
   ticketById, ticketByKey, epicOfRun, attachTicketInTx, onRunAdvancedInTx, bindingOf, ensurePending, markBound, markFailed, requeueFailed,
-  bindingsOf, markSyncDue, markSyncDueInTx, dueSyncs, clearSyncDue, deferSync, heldSyncUntil, hierarchySettingsOf, setHierarchySettings,
+  bindingsOf, markSyncDue, markSyncDueInTx, dueSyncs, clearSyncDue, deferSync, heldSyncUntil, hierarchySettingsOf, setHierarchySettings, autoTicketSetting, setAutoTicketDefault, seedAutoTicketSetting,
   hierarchyProjectsOf, setLinearOwnerForAll, latestProgrammeCoordinator, coordinatorIdsOf, programmeRowId, openOperatorActs,
   managedTeams, issueBound, driftMarkOf, setDriftMark, driftCursorsOf, setDriftCursor, graceBindingsOf, lastDriftEventOf, recordDrift, driftRestoresOf, lastDriftCommentAt, markDriftCommented, driftEventsOf,
   setDriftSince, setDriftItem, upsertInbound, inboundOf, setInboundState, retireInboundInTx, retireInbound, inboundByState, inboundWaiting, streaksOf, setStreak,

@@ -73,7 +73,7 @@ import type { PortfolioView, RankWrite } from '../../../shared/portfolio';
 import type { LabelAnswer } from '../../../shared/labelQueue';
 import { readLabelRead, readLabelSend, type LabelRead, type LabelSend } from '../labels/labelWords';
 import type { PoolRunwayWire } from '../../../shared/loadLines';
-import type { EpicView, HierarchyAnswer, HierarchyProjectRow, MigrationView, PlanView, WorkAnswer } from '../../../shared/plan';
+import type { AutoTicketChoice, AutoTicketOverride, EpicView, HierarchyAnswer, HierarchyProjectRow, MigrationView, PlanView, WorkAnswer } from '../../../shared/plan';
 import type { ReceiptIn, ResponseRetentionView, ResponseRowBrief } from '../../../shared/responses';
 import type { LinearItemAct, SecretRemoveAnswer, SecretSaveAnswer, StoredSecretsAnswer } from '../../../shared/ledgers';
 
@@ -689,8 +689,11 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** The hierarchy settings (D-8184): `GET /api/hierarchy`, `POST /api/projects/:project/hierarchy` (the stored settings), and
      *  `POST /api/hierarchy/owner` (one coordinator for every project). */
     hierarchy: () => getJson<HierarchyAnswer>('/api/hierarchy'),
-    saveHierarchy: (project: string, body: Pick<HierarchyProjectRow, 'initiatives' | 'linearOwner' | 'ownsTeam'>) =>
+    saveHierarchy: (project: string, body: Pick<HierarchyProjectRow, 'initiatives' | 'linearOwner' | 'ownsTeam'> & { autoTickets?: AutoTicketOverride }) =>
       postJson<{ ok: true; settings: typeof body }>(`/api/projects/${encodeURIComponent(project)}/hierarchy`, body),
+    /** `POST /api/hierarchy/auto-tickets` (D-9205): the one automatic-ticket setting. */
+    saveAutoTickets: (value: AutoTicketChoice) =>
+      postJson<{ ok: true; autoTickets: { value: AutoTicketChoice; updatedAt: number | null } }>('/api/hierarchy/auto-tickets', { value }),
     /** `GET /api/programmes/:slug/plan` and `GET /api/projects/:project/upkeep` (D-8184): the plan, and a project's Upkeep epic (null before first use) with the closes Linear refused.
      *  `work` is the work map beside the plan (WM2, D-8823): absent from an older server, which draws no Work card. */
     plan: (slug: string) => getJson<{ ok: true; plan: PlanView; work?: WorkAnswer }>(`/api/programmes/${encodeURIComponent(slug)}/plan`),

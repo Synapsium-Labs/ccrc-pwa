@@ -33,8 +33,8 @@ export const DIFF_PHASES_SET = set([
   { id: 'UR-4', old: "if (!(r.kind === 'epic' ? epicLive(r.key) : ticketLive(r.key))) {", new: 'if (false) {' },
   { id: 'UR-5', old: "return e !== undefined && e.droppedWhy === undefined && storedEpic.get(key)?.state !== 'dropped';", new: "return e !== undefined && storedEpic.get(key)?.state !== 'dropped';" },
   { id: 'UR-6', old: "return e !== undefined && e.droppedWhy === undefined && storedEpic.get(key)?.state !== 'dropped';", new: 'return e !== undefined && e.droppedWhy === undefined;' },
-  { id: 'UR-7', old: "if (f !== undefined) return f.ticket.state !== 'dropped' && !(f.ticket.state === 'open' && !epicLive(f.epic.key));", new: "if (f !== undefined) return f.ticket.state !== 'dropped';" },
-  { id: 'UR-8', old: "if (f !== undefined) return f.ticket.state !== 'dropped' && !(f.ticket.state === 'open' && !epicLive(f.epic.key));", new: 'if (f !== undefined) return !(f.ticket.state === \'open\' && !epicLive(f.epic.key));' },
+  { id: 'UR-7', old: "if (f !== undefined) return f.ticket.state !== 'dropped' && !(dropsWithEpic(f.ticket) && !epicLive(f.epic.key));", new: "if (f !== undefined) return f.ticket.state !== 'dropped';" },
+  { id: 'UR-8', old: "if (f !== undefined) return f.ticket.state !== 'dropped' && !(dropsWithEpic(f.ticket) && !epicLive(f.epic.key));", new: 'if (f !== undefined) return !(dropsWithEpic(f.ticket) && !epicLive(f.epic.key));' },
   // D18: a reference the phase already holds is never re-judged (one stored before its object dropped is kept).
   { id: 'K-1', old: 'if (was !== undefined && id !== undefined && was.refs.some((x) => x.kind === r.kind && x.refId === id)) continue;', new: '' },
   // Review 2375 F5: a put never revives a dropped phase (its title, position and new references are ignored).

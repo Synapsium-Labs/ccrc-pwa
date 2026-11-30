@@ -15,7 +15,7 @@ export type CheckpointState = (typeof CHECKPOINT_STATES)[number];
 export const TICKET_KINDS = ['work', 'task', 'bug', 'follow-up'] as const;
 export type TicketKind = (typeof TICKET_KINDS)[number];
 /** Who put a ticket in the plan: the plan itself, a worker, or an inbound Linear issue the coordinator took. */
-export const TICKET_SOURCES = ['plan', 'worker', 'inbound'] as const;
+export const TICKET_SOURCES = ['plan', 'worker', 'inbound', 'fleet'] as const;
 export type TicketSource = (typeof TICKET_SOURCES)[number];
 export const TICKET_STATES = ['open', 'started', 'done', 'dropped'] as const;
 export type TicketState = (typeof TICKET_STATES)[number];
@@ -61,6 +61,18 @@ export const PLAN_BOUNDS = {
 /** The reserved programme row the sync's own work runs under, and the epic every programme keeps for upkeep. */
 export const LINEAR_SYNC_PROGRAMME = 'linear-sync';
 export const UPKEEP_EPIC_KEY = 'upkeep';
+/** The automatic-ticket setting (D-9205): the global choice, and a project's override of it (`default` follows the global). */
+export const AUTO_TICKET_CHOICES = ['on', 'off'] as const;
+export type AutoTicketChoice = (typeof AUTO_TICKET_CHOICES)[number];
+export const AUTO_TICKET_OVERRIDES = ['default', 'on', 'off'] as const;
+export type AutoTicketOverride = (typeof AUTO_TICKET_OVERRIDES)[number];
+/** The key of the ticket ccrc files for a pull request that has no run (`fleet-pr-<row id>`); the prefix is ccrc's own. */
+export const FLEET_TICKET_PREFIX = 'fleet-pr-';
+export const fleetTicketKey = (rowId: number): string => `${FLEET_TICKET_PREFIX}${rowId}`;
+export const isFleetTicketKey = (key: string): boolean => key.startsWith(FLEET_TICKET_PREFIX);
+/** Why `fileFleetTicket` writes nothing (D-9206, D-9208). */
+export const FLEET_FILE_REFUSALS = ['exists', 'epic-not-live', 'plan-closed', 'ticket-workspace-mismatch'] as const;
+export type FleetFileRefusal = (typeof FLEET_FILE_REFUSALS)[number];
 /** The due queue's key prefix for an upkeep epic: `upkeep:<project>` (design 4.2). */
 export const UPKEEP_DUE_PREFIX = 'upkeep:';
 export const UPKEEP_EPIC_TITLE = 'Upkeep';
@@ -93,7 +105,7 @@ export type PlanRefusal = (typeof PLAN_REFUSALS)[number];
 let planKebab: ReadonlySet<string> | null = null;
 export const isPlanKebab = (tok: string): boolean => (planKebab ??= new Set<string>([
   LINEAR_SYNC_PROGRAMME, ...PLAN_REFUSALS, ...EPIC_STATES, ...CHECKPOINT_KINDS, ...CHECKPOINT_STATES, ...TICKET_KINDS,
-  ...TICKET_SOURCES, ...TICKET_STATES, ...PLAN_END_OUTCOMES, ...BINDING_KINDS, ...BINDING_STATES, ...MIGRATION_STATES, ...MIGRATION_WAITING_WHY, MIGRATION_PLAN_BY,
+  ...TICKET_SOURCES, ...TICKET_STATES, ...AUTO_TICKET_CHOICES, ...AUTO_TICKET_OVERRIDES, ...FLEET_FILE_REFUSALS, ...PLAN_END_OUTCOMES, ...BINDING_KINDS, ...BINDING_STATES, ...MIGRATION_STATES, ...MIGRATION_WAITING_WHY, MIGRATION_PLAN_BY,
   ...HIERARCHY_STATES, ...INBOUND_STATES, ...PHASE_REF_KINDS, ...PHASE_REF_OPS,
   ...WORK_STATUSES, ...WORK_GROUPS, ...WORK_SOURCES, ...WORK_VERDICT_READS, WORK_READ_FAILED, ...MAP_CLASSES,
 ])).has(tok);
@@ -292,9 +304,13 @@ export interface HierarchyProjectRow {
   /** `unmeasured` distinguishes unknown team ownership from a measured lack of an owner; absent on older servers. */
   ownerNow: { id: string | null; source: 'named' | 'default' | 'none'; live: boolean; unmeasured?: true; project?: string; ifUnnamed?: { id: string | null; live: boolean } };
   ownsTeam: boolean; state: HierarchyState; stateAt: number | null; itemId: number | null; inboundWaiting: number;
+  /** The project's override of the automatic-ticket setting, and what it resolves to now (D-9205); absent on older servers. */
+  autoTickets?: AutoTicketOverride; autoTicketsNow?: AutoTicketChoice;
 }
 export interface HierarchyAnswer {
   ok: true; projects: HierarchyProjectRow[]; coordinators: { id: string; live: boolean }[];
+  /** The global automatic-ticket choice (D-9205); absent on older servers. */
+  autoTickets?: { value: AutoTicketChoice; updatedAt: number | null };
 }
 // D-8737: the map's shapes, early from the plan's Task 7.1 text, so the console's body types over them; wave 7 imports them.
 export const MAP_CLASSES = ['programme', 'epic', 'checkpoint', 'leaf', 'upkeep', 'finished', 'superseded', 'stale', 'unclear'] as const;

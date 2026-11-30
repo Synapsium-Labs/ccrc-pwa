@@ -632,6 +632,9 @@ export class PlanSync {
     }
     const goals = prog === null ? null : coord.goalsFor(slug);
     const ticketPrs = this.ticketPrsOf(tickets, bindings);
+    // D-9208: the unsent review notes; a store that throws is no notes this pass (never a failed pass).
+    let ticketNotes: SyncSnapshot['ticketNotes'];
+    try { ticketNotes = plan.unsentNotesOf(tickets.map((t) => t.id)); } catch { ticketNotes = undefined; }
     const snap: SyncSnapshot = {
       program: prog === null || goals === null ? null : {
         slug, rowid: prog.rowid, title: prog.row.title, inShort: goals.inShort,
@@ -639,6 +642,7 @@ export class PlanSync {
         doneWhen: planViewOf(stored, goals.doneWhen ?? [], bindings).doneWhen, paused: prog.row.state === 'paused',
       },
       plan: stored, bindings, workspaces, projects, privateTrackerKeys: [...this.deps.privateTrackerKeys], ticketPrs, putBackTickets: putBackTicketsOf(raw),
+      ...(ticketNotes === undefined ? {} : { ticketNotes }),
     };
     return { snap, slots, routes, waiting, unread };
   }
@@ -647,14 +651,30 @@ export class PlanSync {
    *  URL to give, so its tickets are not linked). A port that throws is no PR. */
   private ticketPrsOf(tickets: readonly TicketRow[], bindings: readonly BindingRow[]): NonNullable<SyncSnapshot['ticketPrs']> {
     const out: NonNullable<SyncSnapshot['ticketPrs']> = {};
-    const { prOfRun, coord } = this.deps;
-    if (prOfRun === undefined) return out;
-    for (const t of tickets) {
-      if (t.runId === null || !bindings.some((b) => b.localKind === 'ticket' && b.localId === t.id && b.state === 'bound')) continue;
+    const { prOfRun, coord, plan } = this.deps;
+    const isBound = (t: TicketRow): boolean => bindings.some((b) => b.localKind === 'ticket' && b.localId === t.id && b.state === 'bound');
+    if (prOfRun !== undefined) {
+      for (const t of tickets) {
+        if (t.runId === null || !isBound(t)) continue;
+        try {
+          const pr = prOfRun(t.runId);
+          const m = coord.linkingOf(t.project).measured;
+          if (pr !== null && m.state === 'measured') out[t.id] = { number: pr.number, branch: pr.branch, url: `https://github.com/${m.slug}/pull/${pr.number}` };
+        } catch { /* no PR known */ }
+      }
+    }
+    // D-9206: a fleet ticket (no run) stands for the pull request its `fleet_pr_tickets` row names, linked the same way
+    // (no branch, so the branch-named-issue check never hides it).
+    const fleet = tickets.filter((t) => t.runId === null && isBound(t));
+    if (fleet.length === 0) return out;
+    let prs: ReturnType<PlanStorePort['fleetPrOfTicket']> = {};
+    try { prs = plan.fleetPrOfTicket(fleet.map((t) => t.id)); } catch { /* no PR known */ }
+    for (const t of fleet) {
+      const pr = prs[t.id];
+      if (pr === undefined) continue;
       try {
-        const pr = prOfRun(t.runId);
-        const m = coord.linkingOf(t.project).measured;
-        if (pr !== null && m.state === 'measured') out[t.id] = { number: pr.number, branch: pr.branch, url: `https://github.com/${m.slug}/pull/${pr.number}` };
+        const m = coord.linkingOf(pr.project).measured;
+        if (m.state === 'measured') out[t.id] = { number: pr.pr, branch: null, url: `https://github.com/${m.slug}/pull/${pr.pr}` };
       } catch { /* no PR known */ }
     }
     return out;
@@ -680,6 +700,23 @@ export class PlanSync {
     if (slot === undefined) { this.notConfigured.add(step.workspaceId); return 'next'; }
     let b = step.bindingId === null ? null : built.snap.bindings.find((x) => x.id === step.bindingId) ?? null;
     const subject = (bindingId: number | null): Subject => ({ slug, local: step.local, workspaceId: step.workspaceId, bindingId, inputs: step.inputs, slot, plan: built.snap.plan, routes: built.routes, pass });
+
+    // D-9208: a review note is one comment on the ticket's bound issue, sent as the cancel comment is: its request id makes a
+    // resend a `conflict`, which is a comment made already, and either answer marks the note sent. A failure is the pass's own.
+    if (step.kind === 'note') {
+      if (b === null || b.linearId === null) return 'next';
+      const c = await this.deps.call({
+        op: 'issueComment', pass, lane: laneOf(pass), slot: slot.ref, workspaceId: step.workspaceId, teamKey: b.teamKey ?? step.teamKey,
+        target: b.identifier ?? b.linearId, fields: ['body'], input: step.input,
+      });
+      if (c.ok || (c.word === 'linear-invalid' && c.detail === 'conflict')) { plan.markNoteSent(step.noteId, this.deps.now()); return 'next'; }
+      // A failing word gives the NOTE up (C16's idiom): never the ticket's binding, which a comment must not fail. Holding words hold.
+      const bound = b;
+      return this.onFailure(c, subject(bound.id), (word) => {
+        plan.markNoteGivenUp(step.noteId, word, this.deps.now());
+        this.mailNoteGivenUp(subject(bound.id), word);
+      });
+    }
 
     if (step.kind === 'create') {
       const existed = b !== null;
@@ -978,7 +1015,7 @@ export class PlanSync {
     return step.kind !== 'skip' && (this.deps.migrating?.().has(`${step.local.kind}:${step.local.id}`) ?? false) ? 'migration' : 'plan-sync';
   }
 
-  private askOf(step: Exclude<SyncStep, { kind: 'skip' }>, slot: SlotInfo, b: BindingRow | null, pass: SendPass): CcrcOpAsk {
+  private askOf(step: Exclude<SyncStep, { kind: 'skip' } | { kind: 'note' }>, slot: SlotInfo, b: BindingRow | null, pass: SendPass): CcrcOpAsk {
     const target = step.kind === 'create' ? null : step.op === 'issueUpdate' || step.op === 'issueLink' ? (b?.identifier ?? b?.linearId ?? null) : (b?.linearId ?? null);
     return {
       op: step.op, pass, lane: laneOf(pass), slot: slot.ref, workspaceId: step.workspaceId, teamKey: step.teamKey, target, fields: step.fields, input: step.input,
@@ -1061,6 +1098,13 @@ export class PlanSync {
     const key = this.planKeyOf(s.plan, s.local);
     this.mailOnce(s.slug, `Linear sync: ${OBJECT_WORD[s.local.kind]} ${key} pr-link ${word} (${s.slug})`,
       `The Linear sync could not link the pull request to the ${OBJECT_WORD[s.local.kind]} ${key} of ${s.slug} (${word}). It does not try that link again; the issue stays in sync, and a later pull request is linked as usual.`, s.routes);
+  }
+
+  /** D-9208: a refused review note, told once per ticket and word, in a fixed sentence (never the note's text). */
+  private mailNoteGivenUp(s: Subject, word: string): void {
+    const key = this.planKeyOf(s.plan, s.local);
+    this.mailOnce(s.slug, `Linear sync: ${OBJECT_WORD[s.local.kind]} ${key} review-note ${word} (${s.slug})`,
+      `The Linear sync could not comment a closed review on the ${OBJECT_WORD[s.local.kind]} ${key} of ${s.slug} (${word}). It does not try that comment again; the issue stays in sync.`, s.routes);
   }
 
   private mailOnce(slug: string, subject: string, body: string, routes: TeamRoutes | null): void {
