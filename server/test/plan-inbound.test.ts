@@ -437,7 +437,7 @@ describe('no live owner (D-8183)', () => {
     r.presence[OTHER] = 'dead';
     const named = await r.app.inject({ method: 'POST', url: `/api/items/${open[0]!.id}/linear`, payload: { act: 'name', owner: OTHER } });
     expect([named.statusCode, named.json()]).toEqual([200, { ok: true }]);
-    expect(r.plan.hierarchySettingsOf('project-a')).toEqual({ initiatives: 'on', linearOwner: OTHER, ownsTeam: false });
+    expect(r.plan.hierarchySettingsOf('project-a')).toEqual({ initiatives: 'on', linearOwner: OTHER, ownsTeam: false, autoTickets: 'default' });
     await passAt(r, r.t.now + 1);
     expect(items(r)[0]!.state).toBe('open');
     expect(mails(r)).toEqual([]);
@@ -515,7 +515,7 @@ describe('no live owner (D-8183)', () => {
     await detect(r, [node(12)]);
     const id = items(r)[0]!.id;
     expect((await r.app.inject({ method: 'POST', url: `/api/items/${id}/linear`, payload: { act: 'name', owner: OWNER } })).statusCode).toBe(200);
-    expect(r.plan.hierarchySettingsOf('project-a')).toEqual({ initiatives: 'off', linearOwner: OWNER, ownsTeam: true });
+    expect(r.plan.hierarchySettingsOf('project-a')).toEqual({ initiatives: 'off', linearOwner: OWNER, ownsTeam: true, autoTickets: 'default' });
   });
 });
 
