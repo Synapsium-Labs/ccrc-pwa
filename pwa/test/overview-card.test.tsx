@@ -408,6 +408,17 @@ describe('the float (B4)', () => {
     expect(document.activeElement, 'on the Overview button, never the body').toBe(button());
   });
 
+  it("Escape from the composer closes the float and stays the field's own: not prevented, focus kept", () => {
+    open(1280, 950);
+    act(() => { fireEvent.click(button()!); });
+    const box = screen.getByRole('textbox', { name: 'Message' });
+    act(() => box.focus());
+    const ev = press('Escape', box);
+    expect(ev, 'the field keeps its Escape').toBe(true);
+    expect(card(), 'closed').toBeNull();
+    expect(document.activeElement, 'focus stays in the composer').toBe(box);
+  });
+
   it('with the float closed, Escape still interrupts a busy session', () => {
     const interrupt = vi.spyOn(apiModule.api, 'interrupt').mockResolvedValue(undefined as never);
     open(1280, 950);
