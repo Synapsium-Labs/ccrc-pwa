@@ -1515,6 +1515,12 @@ Where this section and 8.1 disagree, this section wins.
 - **A7.** The caddy Mac row has a simulated-darwin twin on Linux, with the console's job planted where a Mac keeps it.
 - **A8.** The remedy's `rm` path is printed with `printf %q`, as the guard's `ls -ld` path is; a row with a blank in
   `CCRC_CADDY_SYSTEM_FILE` pins the quoting.
+- **Three install-landing rows, the Mac legs** (the coordinator's 44229, after the macOS legs on the first head; red on
+  main too): where a line is not plain (`CCRC_HOST ="…"`, and I1's and I2's `CCRC_AUTH = on`), a Mac's gate line is the
+  path's not-measured line, naming that line, never "NO PWA passphrase" or the flag's own words. The `CCRC_HOST` row
+  keeps Linux's expectation and asserts the Mac's on a Mac; I1 and I2 are Linux rows, and the Mac's answer for each is a
+  row in the simulated-darwin describe (the gate block cut out and run with `CCD_OS=darwin`), worded as the Mac legs
+  printed it, so it runs on Linux too.
 - **Not in this round** (ticket auth-guard-review-4394-carries): A1, an unmeasured `is-enabled` answer or copy stat
   folding into SKIP; A3, a dark box that runs Caddy for other sites.
 - **Mutants**, seven, on the scratch clone, each restored equal: F1's check dropped (its row red), the runtime way back
