@@ -1009,16 +1009,15 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
   });
 
   // ── wave 9 R10e (D-3823): a SECOND unmeasured state, rc 3 ─────────────────
-  // A readable env file names the flag in a shape the reader cannot decide (on macOS: either file is not plain
-  // assignments). The line says so from `_box_unit_env`'s own `BUE_WHY`, in both arms; it never borrows the rc-2
-  // sentence ("is there and cannot be read"), which is about an exposure file the reader cannot open.
-  /** The platform's own clause of a not-measured verdict about `file` (ccrc-doctorFixture.ts's `expectUndecided`). */
+  // A readable env file names the flag in a shape the Linux reader cannot decide. The line says so from
+  // `_box_unit_env`'s own `BUE_WHY`; it never borrows the rc-2 sentence ("is there and cannot be read"), which is about
+  // an exposure file the reader cannot open. A Mac's answer for these shapes is its own row (wave 209, 4403 A4).
+  /** Linux's clause of a not-measured verdict about `file` (ccrc-doctorFixture.ts's `expectUndecided`, Linux arm). */
   const expectUndecided = (detail: string, file: string): void => {
     expect(detail).toContain(file);
     expect(detail).toContain('was not measured');
     expect(detail).not.toContain('cannot be read');
-    if (IS_DARWIN) expect(detail).toContain(`${file} line `);
-    else expect(detail).toContain('in a shape this reader does not decide');
+    expect(detail).toContain('in a shape this reader does not decide');
   };
 
   // Wave 207 (the coordinator's 44229): I1 and I2 are Linux rows; a Mac's own answer for both shapes is a row in the Mac
