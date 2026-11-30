@@ -3,6 +3,13 @@
 // (census-w7); each is driven through its own read and write, and `Storage`'s three methods are recorded, so
 // the keys are what the code touches, not text it holds. C7l moves every owner onto one storage port; every key here
 // stays byte-identical (a renamed key loses a device's remembered choice).
+//
+// ONE DELIBERATE RENAME, and its cost: the character's device copy moved from `ccrc-character` to `ccrc-character-v2`
+// at the rebrand to Overlord (departure `device-copy-real-choice-only`), because the older build's copy held the Orb for
+// people who never chose. The old key is RETIRED: boot removes it, nothing reads it, and the check at the end of this file
+// reds when any module writes it. The accepted cost (the coordinator's ruling on review 4408 F3): a person who chose the
+// Orb, on a device that ran the older build, sees the Dark Lord on every surface that draws the character (the first
+// signed-in paint, the standalone splash, Settings, every offline boot) until the first successful read on that device.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -17,7 +24,7 @@ import { inspectorHidden, resetInspectorChoiceForTests, setInspectorHidden } fro
 import { loadMark, saveMark } from '../src/lib/notifymark';
 import { forgetWaitingSnapshot, loadFleetSnapshot, loadWaitingSnapshot, saveFleetSnapshot, saveWaitingSnapshot } from '../src/lib/offline';
 import { ack, loadAcks } from '../src/lib/seen';
-import { CHARACTER_STORAGE_KEY, initCharacter, setCharacter } from '../src/lib/character';
+import { CHARACTER_STORAGE_KEY, initCharacter, resetCharacterForTests, RETIRED_CHARACTER_KEYS, setCharacter } from '../src/lib/character';
 import { rememberSkin, storedSkin } from '../src/lib/skin';
 import { rememberTheme, storedTheme } from '../src/lib/theme';
 import { readViewOverride, writeViewOverride } from '../src/session/drawerView';
@@ -33,6 +40,8 @@ import { READER_STORE_PREFIX } from '../src/lib/readerLimits';
 
 /** Every key any owner touched in this file. */
 const ALL = new Set<string>();
+/** Every key any owner WROTE (`setItem`) in this file: a retired key must never be among them. */
+const WRITTEN = new Set<string>();
 
 /** The keys `Storage` was asked for while `fn` ran, sorted and de-duplicated (the real storage answers). */
 async function keysTouched(fn: () => void | Promise<void>): Promise<string[]> {
@@ -41,6 +50,7 @@ async function keysTouched(fn: () => void | Promise<void>): Promise<string[]> {
     const orig = Storage.prototype[m];
     return vi.spyOn(Storage.prototype, m).mockImplementation(function (this: Storage, ...args: unknown[]) {
       keys.add(String(args[0]));
+      if (m === 'setItem') WRITTEN.add(String(args[0]));
       return (orig as (...a: unknown[]) => unknown).apply(this, args) as never;
     });
   });
@@ -156,6 +166,59 @@ describe('every key, across the owners above, as one sorted list', () => {
       'ccrc.drawer-view.v1', 'ccrc.fleet-folded.v1', 'ccrc.fleet-rollup.v1', 'ccrc.fleet-snapshot.v1',
       'ccrc.waiting-snapshot.v1', 'ccrc:chat-row-samples', 'ccrc:chat-row-samples-v2', 'ccrc:notify:v1', 'ccrc:seen:v1',
     ]);
+  });
+});
+
+// The rebrand to Overlord (review 4408 F4): a RETIRED key is recorded as retired, not merely touched. Boot removes it and
+// nothing reads it; these cases red when anything writes it again: a writer on any path this file drives (every owner
+// above), a writer on any of the character store's own writing paths, or a file that spells it outside the retirement list.
+describe('retired keys stay retired', () => {
+  it('no owner above wrote a retired key on any path this file drove', () => {
+    expect(WRITTEN.has(CHARACTER_STORAGE_KEY), 'the writes were recorded').toBe(true);
+    for (const k of RETIRED_CHARACTER_KEYS) expect(WRITTEN.has(k), k).toBe(false);
+  });
+
+  it("the character store's every writing path writes the new key and never a retired one", async () => {
+    const settle = async (): Promise<void> => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); };
+    const run = async (get: unknown, post: { status: number; body: unknown }, press: 'orb' | 'dark-lord'): Promise<void> => {
+      resetCharacterForTests();
+      vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => new Response(
+        JSON.stringify(init?.method === 'POST' ? post.body : get),
+        { status: init?.method === 'POST' ? post.status : 200, headers: { 'content-type': 'application/json' } },
+      )));
+      window.localStorage.setItem(CHARACTER_STORAGE_KEY, 'orb');
+      initCharacter();
+      await settle();
+      setCharacter(press);
+      await settle();
+      vi.unstubAllGlobals();
+    };
+    const written = new Set<string>();
+    const orig = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      written.add(k);
+      orig.call(this, k, v);
+    });
+    try {
+      // A real choice answered, then a press answered; a never-chosen answer, then a press refused.
+      await run({ character: 'orb', updatedAt: 5 }, { status: 200, body: { character: 'dark-lord', updatedAt: 6 } }, 'dark-lord');
+      await run({ character: 'dark-lord', updatedAt: 0 }, { status: 400, body: { ok: false, error: 'bad-request' } }, 'orb');
+    } finally { spy.mockRestore(); resetCharacterForTests(); }
+    expect(written.has(CHARACTER_STORAGE_KEY)).toBe(true);
+    for (const k of RETIRED_CHARACTER_KEYS) expect(written.has(k), k).toBe(false);
+  });
+
+  it('no source file spells a retired key but the retirement list itself', () => {
+    const SRC = path.join(__dirname, '..', 'src');
+    const sources = (readdirSync(SRC, { recursive: true }) as string[])
+      .filter((f) => /\.(ts|tsx)$/.test(f))
+      .map((f) => ({ file: f.split(path.sep).join('/'), text: readFileSync(path.join(SRC, f), 'utf8') }));
+    expect(RETIRED_CHARACTER_KEYS.length).toBeGreaterThan(0);
+    for (const k of RETIRED_CHARACTER_KEYS) {
+      const literal = new RegExp(`['"\`]${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`, 'g');
+      const spelled = sources.flatMap((s) => [...s.text.matchAll(literal)].map(() => s.file));
+      expect(spelled, `${k}: spelled once, in the retirement list`).toEqual(['lib/character.ts']);
+    }
   });
 });
 

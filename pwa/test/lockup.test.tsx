@@ -3,8 +3,15 @@
 //
 // jsdom lays nothing out, so this file holds the structure and the stylesheet's arithmetic; the rendered geometry (the
 // character's centre on the whole pixel nearest the capitals' midline, at 20, 40 and 80 px) is measured in a real browser
-// by the play tests of `lockup.stories.tsx`'s Bar, Title and Hero stories, which CI's Storybook job runs on every pull
-// request, and by the visual gate's measurements in the built page.
+// by the play tests of `lockup.stories.tsx`'s Bar, Title and Hero stories, and by the visual gate's measurements in the
+// built page. Those play tests run in CI's `storybook-a11y` job, which is ADVISORY: not a required check, skipped in the
+// merge queue and on a docs-only follow-up push, so a red there does not stop a merge. What gates the merge is this
+// file's reading of the stylesheet (the sizes, the 1.6 ratio, the centring, and the 80 px lift inside its own step).
+//
+// KNOWN LIMIT (review 4408 F5): measured in Chromium at device pixel ratio 1, the offsets are 0.19, 0.38 and -0.25 px at
+// 20, 40 and 80 px against a bound of 0.5, so 40 px has 0.125 px of margin. A runner Chromium update (its baseline
+// rounding), a Geist Mono update (its cap height or vertical metrics), or `document.fonts.ready` resolving before the 800
+// weight has loaded (a fallback face's metrics) could move it past the bound; the play test would then red in that job.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -32,6 +39,34 @@ function decl(selector: string, prop: string): string {
   const v = m && new RegExp(`(?:^|;|\\s)${prop}\\s*:\\s*([^;]+);`).exec(m[1] ?? '');
   if (!v) throw new Error(`lockup.css has no ${prop} on ${selector}`);
   return v[1]!.trim();
+}
+
+/** The body of the sheet's `@media (min-width: <min>px)` rule, its braces balanced. */
+function atRuleBody(min: number): string {
+  const head = new RegExp(`@media\\s*\\(min-width:\\s*${min}px\\)\\s*\\{`).exec(LOCKUP_CSS);
+  if (!head) throw new Error(`lockup.css has no ${min}px step`);
+  const start = head.index + head[0].length;
+  let depth = 1;
+  let i = start;
+  for (; i < LOCKUP_CSS.length && depth > 0; i += 1) {
+    if (LOCKUP_CSS[i] === '{') depth += 1;
+    else if (LOCKUP_CSS[i] === '}') depth -= 1;
+  }
+  return LOCKUP_CSS.slice(start, i - 1);
+}
+
+/** The rules of a block with no nesting, by selector: each rule's declarations, property to value. */
+function rulesIn(block: string): Map<string, Record<string, string>> {
+  const out = new Map<string, Record<string, string>>();
+  for (const m of block.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const decls: Record<string, string> = {};
+    for (const d of m[2]!.split(';')) {
+      const at = d.indexOf(':');
+      if (at > 0) decls[d.slice(0, at).trim()] = d.slice(at + 1).trim();
+    }
+    out.set(m[1]!.trim().replace(/\s+/g, ' '), decls);
+  }
+  return out;
 }
 
 /** The type size each `min-width` sets for a size, from the stylesheet. */
@@ -113,11 +148,17 @@ describe('Lockup', () => {
 
   it('at 80 px the splash lifts its character 1 px, onto the whole pixel nearest the midline, and no other size moves it', () => {
     // Measured in Chromium (review 4400 F5): the centre sits 0.19, 0.38 and 0.75 px below the capitals' midline at 20, 40
-    // and 80 px, so only 80 px is nearer the pixel above. The Hero story's play test measures the result.
-    expect(decl(".lockup[data-lockup='hero'] > :not([data-wordmark])", 'inset-block-start')).toBe('-1px');
-    const lift = /@media\s*\(min-width:\s*(\d+)px\)\s*\{[^@]*inset-block-start:\s*-1px/.exec(LOCKUP_CSS);
-    expect(lift?.[1], 'the lift is in the 80 px step').toBe('720');
-    expect(LOCKUP_CSS.match(/inset-block-start:\s*-1px/g), 'once').toHaveLength(1);
+    // and 80 px, so only 80 px is nearer the pixel above. The Hero story's play test measures the result. The rule is
+    // read INSIDE the 720 px at-rule (review 4408 F2), so a lift moved out of it, a lift of another size, or a lift by
+    // another property reds here.
+    const LIFT = ".lockup[data-lockup='hero'] > :not([data-wordmark])";
+    const step = atRuleBody(720);
+    expect(rulesIn(step).get(LIFT), 'the 80 px step lifts the character by one pixel, and only that').toEqual({ 'inset-block-start': '-1px' });
+    const elsewhere = LOCKUP_CSS.replace(step, '');
+    expect(elsewhere.includes(LIFT), 'no rule outside the 80 px step names the lifted character').toBe(false);
+    // Every vertical placement of the character in the sheet: the base's 0, and the 80 px step's lift.
+    expect([...LOCKUP_CSS.matchAll(/(?:inset-block-start|top|inset|margin-block-start|margin-top|translate|transform)\s*:\s*([^;]+);/g)]
+      .map((m) => m[0].replace(/\s+/g, ' '))).toEqual(['inset-block-start: 0;', 'inset-block-start: -1px;']);
   });
 
   it("Geist Mono's capitals' midline is the middle of a line-height-1 box, so centring the boxes centres the capitals", () => {

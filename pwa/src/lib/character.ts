@@ -9,8 +9,13 @@
 // the copy rather than writing the default into it: the first paint and offline then draw `DEFAULT_CHARACTER`, whatever
 // it is in the build that paints. The key is versioned, because the build before the rebrand wrote every answer, the
 // Orb for someone who never chose, so its copy cannot tell that person from one who chose the Orb; a copy under a
-// retired key is never read, and boot removes it. The cost, accepted: a person who chose the Orb may see the Dark Lord
-// once, on the sign-in screen of a device that ran the older build, until the server's stored choice is read.
+// retired key is never read, and boot removes it. Three places decide whether the copy is written, and each keeps the
+// rule: an answer (`fold`), the boot seed (a copy is a real choice; none is not), and the settle after a refused or failed
+// request (it keeps what was confirmed, chosen or not). THE COST, ACCEPTED (the coordinator's ruling on review 4408 F3):
+// a person who chose the Orb, on a device that ran the older build, sees the Dark Lord on every surface that draws the
+// character (the first signed-in paint, the standalone splash, Settings' selected card, every offline boot, and an Orb
+// re-chosen offline whose write fails) until the first successful read on that device writes the new copy. Their stored
+// choice on the server is never touched.
 //
 // APPLY, THEN WRITE, ONE AT A TIME. `setCharacter` sets the store and the copy at once, so the change shows with no
 // reload, then asks the server. One write is in flight at a time (`inFlight`): a choice made meanwhile waits as the newest

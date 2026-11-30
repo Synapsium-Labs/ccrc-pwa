@@ -155,15 +155,18 @@ describe('the login screen mounts the way BlockScreen does', () => {
     localStorage.setItem(OLDER_BUILD_KEY, 'orb');
     vi.stubGlobal('fetch', vi.fn(async () => refusal('no-session')));
     resetCharacterForTests();
-    initCharacter();
-    render(<App />);
-    act(() => raiseAuthLost('no-session'));
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    const chr = document.querySelector('#login-title [data-lockup="title"] svg.chr');
-    expect(chr?.getAttribute('aria-label')).toMatch(/^The Dark Lord/);
-    expect(localStorage.getItem(OLDER_BUILD_KEY), 'the older copy is removed').toBeNull();
-    resetCharacterForTests();
-    localStorage.clear();
+    try {
+      initCharacter();
+      render(<App />);
+      act(() => raiseAuthLost('no-session'));
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      const chr = document.querySelector('#login-title [data-lockup="title"] svg.chr');
+      expect(chr?.getAttribute('aria-label')).toMatch(/^The Dark Lord/);
+      expect(localStorage.getItem(OLDER_BUILD_KEY), 'the older copy is removed').toBeNull();
+    } finally {
+      resetCharacterForTests();
+      localStorage.clear();
+    }
   });
 
   it('four failed calls raise exactly ONE login screen', async () => {

@@ -138,6 +138,43 @@ describe('the device copy holds a real choice only', () => {
     expect(localStorage.getItem(CHARACTER_STORAGE_KEY)).toBe('orb');
   });
 
+  // The three places that decide whether the copy is written (review 4408 F1): the answer (above), the boot seed, and the
+  // settle after a refused or failed request. Each case below reads the key itself, not only what is drawn.
+  for (const [why, status] of [['refused (sign-in needed)', 401], ['failed (offline)', 503]] as const) {
+    it(`boot with no copy and a ${why} read draws the default and writes no copy`, async () => {
+      stubFetch(() => ({ status, body: { ok: false, error: 'unauthenticated', verdict: 'no-session' } }));
+      const { result } = renderHook(() => useCharacter());
+      act(() => { initCharacter(); });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      expect(result.current).toBe('dark-lord');
+      expect(localStorage.getItem(CHARACTER_STORAGE_KEY)).toBeNull();
+    });
+  }
+
+  it('a copy of a real choice survives a failed read, key and all', async () => {
+    localStorage.setItem(CHARACTER_STORAGE_KEY, 'orb');
+    stubFetch(() => ({ status: 503, body: { ok: false } }));
+    const { result } = renderHook(() => useCharacter());
+    act(() => { initCharacter(); });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(result.current).toBe('orb');
+    expect(localStorage.getItem(CHARACTER_STORAGE_KEY)).toBe('orb');
+  });
+
+  it('someone who never chose presses a character and the write is refused: the default comes back and no copy stays', async () => {
+    stubFetch((m) => (m === 'GET' ? never('dark-lord') : { status: 400, body: { ok: false, error: 'bad-request' } }));
+    const { result } = renderHook(() => useCharacter());
+    act(() => { initCharacter(); });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    act(() => { setCharacter('orb'); });
+    expect(localStorage.getItem(CHARACTER_STORAGE_KEY)).toBe('orb'); // applied at once, while the write is out
+    await waitFor(() => expect(result.current).toBe('dark-lord'));
+    expect(localStorage.getItem(CHARACTER_STORAGE_KEY)).toBeNull();
+  });
+
   it("an older build's copy, under its unversioned key, is never drawn, and boot removes it", () => {
     localStorage.setItem('ccrc-character', 'orb');
     stubFetch(() => undefined);

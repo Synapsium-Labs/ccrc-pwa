@@ -70,8 +70,14 @@ server reader.
   read the choice (the face read is session-gated), so a device that ran the older build would have drawn the Orb there and
   offline. Now an answer whose `updatedAt` is 0 removes the copy instead of writing it, a choice made on the device or an
   answer with a real time writes it, and the key is versioned (`ccrc-character-v2`); boot removes the older key unread.
-  The cost, accepted by the coordinator: a person who chose the Orb may see the Dark Lord once on the sign-in screen of a
-  device that ran the older build, until the server's stored choice is read after sign-in.
+  Three places decide whether the copy is written, and each is pinned (fix round 2, review 4408 F1): an answer, the boot
+  seed (a copy is a real choice; none is not) and the settle after a refused or failed request (it keeps what was
+  confirmed). The old key is retired, not merely renamed: a check in the storage-key census reds when any module writes it
+  (review 4408 F4). THE COST, accepted by the coordinator (its ruling on review 4408 F3): a person who chose the Orb, on a
+  device that ran the older build, sees the Dark Lord on every surface that draws the character (the first signed-in
+  paint, the standalone splash, Settings' selected card, every offline boot, and an Orb re-chosen offline whose write
+  fails) until the first successful read on that device writes the new copy. Their stored choice on the server is never
+  touched. On an online, signed-in device that is one short flash at one boot, because the boot read writes the copy.
 - **`splash-lift-at-80`** (fix round 1, review 4400 F5): at 80 px the character's centre sat 0.75 px below the capitals'
   midline in Chromium, nearer the pixel above than its own. `lockup.css` lifts the splash's character 1 px at that size
   only; 20 and 40 px are 0.19 and 0.38 px off, already on their nearest whole pixel, and stay as they were.
@@ -88,9 +94,10 @@ server reader.
 - Vocabulary descriptions in `shared/` that nothing renders, and text only a model or a session reads.
 - The server's own sentences that name the session (a log line and two refusal details the resume sheet shows), the
   service worker's notification title "ccrc", the passkey's relying-party name "ccrc", and the console's sentences that name
-  the product ("ccrc closes them", "ccrc could not draw this screen"): outside phase 1's rows. By the coordinator's ruling
-  on review 4400 F2, the console's sentences that name the product belong to phase 2 (prose) and those that name a command
-  (`ccrc doctor`, `ccrc update`) to phase 3 (commands); the coordinator writes that into the design.
+  the product ("ccrc closes them", "ccrc could not draw this screen"): outside phase 1's rows. The server's sentences that
+  name the session, the service worker's notification title and the passkey's relying-party name belong to phase 2. By the
+  coordinator's ruling on review 4400 F2, the console's sentences that name the product belong to phase 2 (prose) and those
+  that name a command (`ccrc doctor`, `ccrc update`) to phase 3 (commands); the coordinator writes that into the design.
 
 ## Section 7, measured in the built page
 
@@ -123,7 +130,8 @@ positive when the character sits lower; the midline from the rendered baseline a
 
 The character is 1.6 times the type size in every row. The lockup centres the word in the character's box: Geist Mono at
 line height 1 has its capitals' midline at the box's middle by its metrics (ascent 1005, descent 295, cap height 710 per
-1000), so no offset is typed. The rendered cap height of `H` is 719, and Chrome snaps the text baseline to a whole pixel,
+1000), so no offset is typed. The rendered cap height of `H` is about 719 per 1000 (718.75, the figure the measured
+offsets follow from), and Chrome snaps the text baseline to a whole pixel,
 which is the sub-pixel remainder above; it grows with the type, to 0.75 px at 80 px, which is nearer the pixel above. Fix
 round 1 lifts the splash's character 1 px at 80 px (`splash-lift-at-80`), so at every size the centre is on the whole pixel
 nearest the midline: 0.19, 0.38 and −0.25 px.
@@ -164,13 +172,22 @@ Each guard was measured red with its change reverted, then green again.
 | The home door named `ccrc, Home` | `instrument-shell`: the door's name, and label in name |
 | Fix round 1: the device copy's key unversioned and no key retired (the older build's behaviour) | `auth-login`: the sign-in screen draws the Orb ("The Orb in its neutral state…" against `/^The Dark Lord/`); `character-choice`: the older build's copy is drawn |
 | Fix round 1: the copy written for a never-chosen answer | `character-choice`: an `updatedAt` 0 answer leaves a copy |
-| Fix round 1: the copy never written for a real choice | `character-choice`: five cases, among them the real choice painted from the copy offline |
+| Fix round 1: the copy never written for a real choice | `character-choice`: six cases, among them the real choice painted from the copy offline and a choice made here written to the copy |
 | Fix round 1: `typed` on Refined's app bar lockup | `refined-shell`: every bar is still, at 1280 |
 | Fix round 1: `typed` on Refined's phone header lockup | `refined-shell`: every bar is still, at 390 |
 | Fix round 1: `typed` on Instrument's top bar wordmark | `instrument-shell`: every bar is still, at 1280 |
 | Fix round 1: `typed` on the fleet head's lockup | `instrument-shell`: every bar is still, at 899 |
 | Fix round 1: the manifest's `start_url` changed | `pwa-manifest`: the app starts at the root |
 | Fix round 1: no lift at 80 px | `lockup`: the lift is in the 80 px step; the Hero story's play test, run in Chromium against the built Storybook ("expected 0.75 to be less than or equal to 0.5") |
+| Fix round 2: the boot seed counts no copy as a choice (`confirmedChosen = true` at boot) | `character-choice`: boot with no copy and a refused read, and with a failed read, writes no copy (both red) |
+| Fix round 2: the settle after a write always writes the copy (`show(confirmed, true)` in `endWrite`) | `character-choice`: someone who never chose presses a character and the write is refused, and no copy stays |
+| Fix round 2: a failed read removes the copy | `character-choice`: a copy of a real choice survives a failed read, key and all |
+| Fix round 2: `show` also writes the retired key | `w7-storage-keys`: no owner wrote a retired key; the character store's every writing path writes the new key only |
+| Fix round 2: `setCharacter` also writes the retired key | `w7-storage-keys`: the same two cases |
+| Fix round 2: another module spells the retired key | `w7-storage-keys`: no source file spells a retired key but the retirement list |
+| Fix round 2: the lift moved out of the 720 px step | `lockup`: the 80 px step lifts the character by one pixel, and only that |
+| Fix round 2: a 2 px lift | `lockup`: the same case (`-2px` against `-1px`) |
+| Fix round 2: the lift by `translate` | `lockup`: the same case (`translate` against `inset-block-start`) |
 
 Each was put back and the same files ran green.
 
@@ -191,8 +208,22 @@ Each was put back and the same files ran green.
   the literal census and the single-definition guards; the nine browser files above; the `pwa` and `ui` type checks. The
   lockup stories' play tests ran in Chromium against a Storybook built from the tree (the story runner's own browser build is
   not installed on the box, so each story was opened in the browser leg's Chromium and Storybook's play outcome read).
+- Fix round 2, each alone through the fleet test wrapper: the changed test files (`character-choice`, `w7-storage-keys`,
+  `lockup`, `auth-login`), and `face-splash` and the literal census; the `pwa` and `ui` type checks.
+
+## Known limits
+
+- The rendered 20, 40 and 80 px measurements (the lockup stories' play tests) run in CI's `storybook-a11y` job, which is
+  advisory: not a required check, and skipped in the merge queue. The merge is gated by the stylesheet's reading in the
+  `lockup` test. Measured in Chromium at device pixel ratio 1, 40 px has 0.125 px of margin against the half-pixel bound
+  (0.375 of 0.5). A runner Chromium update (its baseline rounding), a Geist Mono update (its cap height or vertical
+  metrics), or `document.fonts.ready` resolving before the 800 weight has loaded could move it past the bound.
+- The lift at 80 px is calibrated in Chromium; another browser's baseline rounding, or a device pixel ratio above 1, may
+  leave a different remainder.
+- The "every bar is still" cases look for the typing and cursor classes; a motion added by another class or rule would not
+  red them. The manifest pin reads `vite.config.ts` as text, not the built manifest. The auth-login case runs
+  `initCharacter` itself, so the boot in `main.tsx` calling it is not pinned there.
 
 ## Left for later
 
 - The phase 2 and phase 3 candidates in "Kept as they are" above.
-- The lift at 80 px is measured in Chromium; another browser's baseline rounding may leave a different remainder.
