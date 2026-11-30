@@ -47,6 +47,9 @@ export interface Place {
   readonly idx: number;
   readonly id?: string;
   readonly from?: string;
+  /** Only on a jump whose id is outside the fragment grammar (D-9117): no link can name it, so no address may carry it. Absent
+   *  on every other place, and on every place an older record kept (the frame sends a `hash` only for an id inside it). */
+  readonly outOfGrammar?: true;
 }
 
 /** What a place's entry carries in its state under `docsPlace`. */
@@ -174,11 +177,23 @@ export function jumpEntryUrl(
 
 function readStoredPlace(v: unknown): Place | null {
   if (!isRecord(v)) return null;
-  const { seq, kind, idx, id, from } = v;
+  const { seq, kind, idx, id, from, outOfGrammar } = v;
   if (!isCount(seq) || seq < 1 || !isKind(kind) || !isCount(idx)) return null;
   if (id !== undefined && typeof id !== 'string') return null;
   if (from !== undefined && typeof from !== 'string') return null;
-  return { seq, kind, idx, ...(id !== undefined ? { id } : {}), ...(from !== undefined ? { from } : {}) };
+  if (outOfGrammar !== undefined && outOfGrammar !== true) return null;
+  return {
+    seq, kind, idx, ...(id !== undefined ? { id } : {}), ...(from !== undefined ? { from } : {}),
+    ...(outOfGrammar === true ? { outOfGrammar } : {}),
+  };
+}
+
+/** Whether the visit's jump place `seq` can be named by a link, for Open in browser (`docs/explicitPlace.ts`): false for a jump
+ *  outside the fragment grammar (D-9117), and false when the record holds no jump of that seq (nothing known is nothing named). A
+ *  Forward onto a jump reports its id only when this is true, as the push did. */
+export function jumpNamed(rec: TabRecord, seq: number): boolean {
+  const p = rec.places.find((q) => q.seq === seq);
+  return p !== undefined && p.kind === 'jump' && p.outOfGrammar !== true;
 }
 
 /** The tab record from its stored text. Tolerant: absent, unparsable or any field of the wrong shape reads as the empty
@@ -512,7 +527,7 @@ export function visitEnds(rec: TabRecord, visit: string | null, address: string)
  *  one Back undoes the place. `numbered` is the record after the numbering alone (null when the entry already had a
  *  number): the caller writes it when the push is refused after the numbering was written, so the number stays taken. */
 export function pushPlace(
-  rec: TabRecord, p: { kind: PlaceKind; id?: string; from?: string },
+  rec: TabRecord, p: { kind: PlaceKind; id?: string; from?: string; outOfGrammar?: true },
   current: { idx: number | null; place?: EntryPlace | null },
 ): {
   rec: TabRecord; push: { idx: number; place: EntryPlace } | null; stamp: number | null; strip: boolean; numbered: TabRecord | null;
@@ -528,7 +543,8 @@ export function pushPlace(
   const idx = next;
   const seq = rec.seq + 1;
   const extra = { ...(p.id !== undefined ? { id: p.id } : {}), ...(p.from !== undefined ? { from: p.from } : {}) };
-  const place: Place = { seq, kind: p.kind, idx, ...extra };
+  // The grammar fact is the record's alone: the entry's state carries what it always carried.
+  const place: Place = { seq, kind: p.kind, idx, ...extra, ...(p.outOfGrammar === true ? { outOfGrammar: true as const } : {}) };
   const kept = rec.places.filter((q) => q.idx <= here);
   return {
     rec: { ...rec, places: [...kept, place], seq, lastIdx: idx, next: idx + 1, top: idx },

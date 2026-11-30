@@ -538,6 +538,9 @@ const CONTROLS: Record<string, string> = {
   'docs/DocsHead.tsx <select> docs-layout-select':
     "TOKEN. The Layout row's native select in Page details (X2 P5.1, spec 2026-11-18 4.2), beside Print: its own rule carries the floor.",
   'docs/DocsHead.tsx <a> docs-action': 'TOKEN. View on GitHub and Open committed version, standalone links in the header.',
+  'docs/DocsHead.tsx <a> docs-action docs-open-in-browser':
+    "TOKEN. Open in browser (native Docs reader wave 73), the header's last action: an <a> wearing the header's link-action class, "
+    + '`.docs-action`, whose rule carries the floor.',
   'docs/DocsIndexView.tsx <button> docs-row': 'TOKEN. A project row of the Docs index, one button per row (spec 4.4).',
   'docs/DocsTreeView.tsx <button> docs-row': 'TOKEN. A section or entry row of a Docs directory, the same rule.',
   'docs/DocsTreeView.tsx <a> (computed)':

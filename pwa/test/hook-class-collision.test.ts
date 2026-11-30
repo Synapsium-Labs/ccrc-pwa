@@ -161,7 +161,7 @@ export function collisions(
  *  written for one of them is written for both, so nothing lands by accident. */
 export const ONE_ROLE: Record<string, string> = {
   'ins-door':
-    "Instrument's desk bar door: the wordmark and every place are `<Door>`, and the place a desk opens in a new tab (the Docs "
+    "Instrument's desk bar door: the wordmark and every place are `<Door>`, and the place a desk draws as a link (the Docs "
     + 'place, desktop polish wave 174) is `PlaceDoor`\'s anchor wearing the same `DOOR` utilities. One door in two elements, and '
     + "`.ins-door` (instrument.css) is written for that door whichever element draws it.",
   'menu-item':

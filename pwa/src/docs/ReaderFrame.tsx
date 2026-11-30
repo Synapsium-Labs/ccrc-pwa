@@ -52,7 +52,9 @@
 //
 // A body also owns its visit's places (X2 P5.3, D-8763, `reader/places.ts`): it starts the visit as it starts, hands the frame
 // `onPlace` and `onHash`, registers the mounted frame as the host of the pops that close its overlay or return from a jump,
-// and ends the visit with its cleanup when the page has moved to another doc or to a screen that is not a doc.
+// and ends the visit with its cleanup when the page has moved to another doc or to a screen that is not a doc. It also tells the
+// screen the explicit places the reader chose (`ExplicitPlaceContext`, Open in browser): a link followed, and, through the visit, a
+// pushed jump and the Back or Forward to one; the scroll report is never one.
 //
 // The library's host and the frame's asset texts reach the main bundle only through the two literal dynamic imports in
 // `lazyMountReader`; this file names the adapter's types with `import type` only.
@@ -89,6 +91,7 @@ import { ReaderModeContext, type ReaderModeFrame } from './useReaderMode';
 import { readerServedHash, readerVersionSeed } from './reader/history';
 import { startReaderHistory } from './readerHistory';
 import { docNow, startPlaces } from './reader/places';
+import { ExplicitPlaceContext } from './explicitPlace';
 import {
   copyDecision, readerBarTitle, readerBodyReducer, readerDocKey, readerItemWords, readerMountLayout, readerPrefsOf, readerTrackerLinks,
   readerTrackerWhy, READER_TRACKER_REJECTED, routeReaderLink, type ReaderBodyState, type ReaderLayout, type ReaderLink,
@@ -271,13 +274,15 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
   const barSlot = useContext(ReaderBarContext);
   /** Reader mode's context; `null` outside a Docs screen, which reads as reader mode off. */
   const readerMode = useContext(ReaderModeContext);
+  /** The screen's receiver of explicit places (Open in browser, `explicitPlace.ts`); `null` outside a Docs screen. */
+  const explicit = useContext(ExplicitPlaceContext);
   const hostRef = useRef<HTMLDivElement | null>(null);
   /** The frame theme the frame was last given: the mount's seed, then each `setPrefs`. */
   const seededPrefs = useRef<ReaderThemePref['theme'] | null>(null);
   /** The latest props, for the callbacks the frame holds for its whole life. */
-  const live = useRef({ props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx });
+  const live = useRef({ props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit });
   useEffect(() => {
-    live.current = { props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx };
+    live.current = { props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit };
   });
   const followedStamp = useRef<string | null>(null);
 
@@ -314,7 +319,11 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
     if (overGate) return undefined;
     const ac = new AbortController();
     // The visit's places (D-8763): started before the frame mounts, for the doc this body shows, and ended with the body.
-    const places = startPlaces({ doc: docNow(), scope: p.bodyKey });
+    const places = startPlaces({
+      doc: docNow(), scope: p.bodyKey,
+      // The places the reader chose (a pushed jump, the Back or Forward to one) are the screen's explicit place for this doc.
+      onExplicit: (fragment) => live.current.explicit?.(fragment, docNow()),
+    });
     let mount: ReaderMount | null = null;
     let landed = false;
     let counted = 0;
@@ -446,10 +455,13 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
       const r = routeReaderLink(cur.link, l, location.hostname);
       switch (r.kind) {
         case 'in-app':
+          // The reader chose that document (and its fragment, if the link names one): Open in browser follows it.
+          cur.explicit?.(r.fragment, r.href);
           if (r.fragment !== null) cur.link.onFragment(r.fragment, r.href);
           navigate(r.href);
           break;
         case 'hash':
+          cur.explicit?.(r.id, location.pathname + location.search);
           replaceFragment(r.id);
           // The policy says the frame did not scroll (a link to this very page spelled with its file name): this body's
           // live mount opens the same document again at the anchor. The visit holds the anchor too, so a fallback of the

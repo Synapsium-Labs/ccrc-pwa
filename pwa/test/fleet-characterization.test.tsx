@@ -119,7 +119,7 @@ const BASE_PICTURE: Readonly<Record<'phone' | 'desk', FleetPicture>> = {
       "go-runs|Runs|",
       "go-flows|Flows|", // a desk place since Flows wave 1 (flows design 2026-11-19 §9, D-8889); never on the phone bar
       "go-accounts|Accounts|",
-      "go-docs|Docs, opens in a new tab|", // a link at a desk since desktop polish wave 174
+      "go-docs|Docs|", // an in-tab link at a desk (desktop polish wave 174 drew it; it opens no new tab)
       "open-palette|Search and commands|",
       "go-settings|Settings|",
       "new-session|+New session|",

@@ -151,6 +151,11 @@ Review run 4445 read `268832c813` in full and found nothing critical. The ruling
    also work while sign-in is dark; the seven door names are unchanged and the census is green both ways. Run 4428 agreed
    to the hunk first.
 
+After the round's push, main took #3877 (`ee1c6ce644`, the Docs reader's in-tab links), and the coordinator's conflict-sync
+named one conflict, `pwa/test/instrument-shell.test.tsx`: merged that commit, taking #3877's Docs door name (`Docs`, its
+word alone) and keeping the Flows entry after Runs; the fleet characterization and the control census merged clean, and
+main still ends at 144 migrations, so 145 stands.
+
 Not this PR's: horkos's structural reasons (the coordinator ruled to land as one PR) and the carried commits' author
 metadata (the queue squashes).
 

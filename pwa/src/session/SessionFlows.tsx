@@ -68,10 +68,10 @@ function MenuItem({ entry, hint }: { entry: SessionMenuEntry; hint?: ReactNode }
 }
 
 /** The Docs item (docs design 4.8): a link, not a button, so it is an anchor wearing the row, at the session's Docs address,
- *  with the Docs tab rule's props (`useTabLink`, desktop polish wave 174), so the browser's middle click, copy link and context
+ *  with an in-app link's props (`useTabLink`, desktop polish wave 174), so the browser's middle click, copy link and context
  *  menu work on it. A plain click runs its registry command, `session-docs`, as every item of this menu does (the palette runs
- *  the same one): the menu closes and `useFollowLink` asks the same rule, a Docs tab of its own at a desk and an in-app move
- *  below one. A modified or middle click is the browser's. */
+ *  the same one): the menu closes and `useFollowLink` moves this tab to the Docs address, at every width. A modified or
+ *  middle click is the browser's. */
 function DocsMenuItem({ entry, docs, hint }: {
   entry: SessionMenuEntry; docs: NonNullable<SessionMenuEntry['docs']>; hint?: ReactNode;
 }): ReactNode {
@@ -175,7 +175,7 @@ export function SessionFlows({ session, title, actions, children }: SessionFlows
         case 'open-history': act.openHistory(); break;
         case 'session-docs': {
           const href = now.find((e) => e.id === 'session-docs')?.docs?.href;
-          // The palette's "Open this session's docs" (the menu's own item is a link, `DocsMenuItem`): the Docs tab rule.
+          // The palette's "Open this session's docs" (the menu's own item is a link, `DocsMenuItem`): a move of this tab.
           if (href !== undefined) go(href);
           break;
         }

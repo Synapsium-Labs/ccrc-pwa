@@ -10,6 +10,7 @@ import { openExternal } from '../lib/markdown';
 import { navigate } from '../lib/router';
 import { DOCS_HEAD_TEXT, DOC_LINK_OUTSIDE_PAGE } from './docsText';
 import { docLinkTarget, type DetachedUrls } from './docsLinks';
+import { ExplicitPlaceContext } from './explicitPlace';
 
 /** The page a link is resolved from (spec 4.11's `{project, pageRef, view, section, path, tree, pageSource}`; refinement
  *  (p)), plus the detached tree's map and the fragment hand-off. `pageRef: null` is the default view (the page names
@@ -80,8 +81,9 @@ function scrollToFragment(e: MouseEvent<HTMLAnchorElement>, fragment: string): v
 /** The Markdown `a` of a Docs page (spec 4.11). Its URL comes only from the detached map, through `node`; every other
  *  prop the tree gave it (an `id`, a `title`, a footnote's `data-*` and `aria-*`) is passed on, and no URL prop is.
  *  - `in-app`: `href` is the page URL plus `#fragment` when the link names one (a new tab keeps it); a plain left
- *    click is prevented, hands the fragment to `onFragment`, and navigates to the URL without it.
- *  - `fragment`: `scrollToFragment`, on any click.
+ *    click is prevented, tells the screen's explicit place (Open in browser) the document and fragment, hands the fragment to
+ *    `onFragment`, and navigates to the URL without it. A modified click is the browser's and reports nothing.
+ *  - `fragment`: `scrollToFragment`, on any click, which also tells the explicit place this page's fragment.
  *  - `external` and `github`: `target="_blank" rel="noopener noreferrer"`, opened with `openExternal` on tap only;
  *    a GitHub link carries the trailing "↗ GitHub" mark, titled with the may-differ caution when
  *    `githubBlobUrl` gave one.
@@ -89,6 +91,8 @@ function scrollToFragment(e: MouseEvent<HTMLAnchorElement>, fragment: string): v
 export function DocLink(p: ComponentProps<'a'> & { node?: HastElement }): ReactNode {
   const { node, children, href: _href, ping: _ping, target: _target, rel: _rel, onClick: _onClick, ...rest } = p;
   const ctx = useContext(DocLinkContext);
+  // The screen's receiver of explicit places (Open in browser): a link the reader follows is a place they chose.
+  const explicit = useContext(ExplicitPlaceContext);
   if (ctx === null) return <span className="doc-link-inert" title={DOC_LINK_OUTSIDE_PAGE}>{children}</span>;
   const raw = (node === undefined ? undefined : ctx.urls.get(node)?.attrs['href']) ?? '';
   const t = docLinkTarget(ctx, raw);
@@ -98,12 +102,16 @@ export function DocLink(p: ComponentProps<'a'> & { node?: HastElement }): ReactN
         <a {...rest} href={t.fragment === null ? t.href : `${t.href}#${t.fragment}`} onClick={(e) => {
           if (!isPlainClick(e)) return;
           e.preventDefault();
+          explicit?.(t.fragment, t.href);
           if (t.fragment !== null) ctx.onFragment(t.fragment, t.href);
           navigate(t.href);
         }}><DocInLinkContext value={true}>{children}</DocInLinkContext></a>
       );
     case 'fragment':
-      return <a {...rest} href={`#${t.fragment}`} onClick={(e) => scrollToFragment(e, t.fragment)}>
+      return <a {...rest} href={`#${t.fragment}`} onClick={(e) => {
+        explicit?.(t.fragment, location.pathname + location.search);
+        scrollToFragment(e, t.fragment);
+      }}>
         <DocInLinkContext value={true}>{children}</DocInLinkContext>
       </a>;
     case 'external':

@@ -11,6 +11,7 @@ import { DocsScreen } from '../src/screens/DocsScreen';
 import { DocsHead } from '../src/docs/DocsHead';
 import { fullHeadFormFor, headLayoutFor } from '../src/docs/docsHeadWords';
 import { DOCS_HEAD_TEXT, fillSentence, shortCommit } from '../src/docs/docsText';
+import { NEW_TAB_WORDS } from '../src/lib/docTab';
 import type { DocsLoaders } from '../src/docs/failures';
 import { parseMarkdown } from '../src/lib/markdownParse';
 import type { MarkdownParser } from '../src/lib/markdownRunner';
@@ -501,6 +502,40 @@ describe('the desk row gives way in order: the words, then the middle crumbs (fi
     expect(within(row()).getByRole('button', { name: DOCS_HEAD_TEXT.share })).toBeInTheDocument();
     expect(within(row()).getByRole('link', { name: DOCS_HEAD_TEXT.github })).toBeInTheDocument();
   });
+
+  // The fourth stage (native Docs reader wave 73, fix round 2; the coordinator's ruling): when the name is not whole with every
+  // action an icon and the crumbs folded, Open in browser leaves the row for the end of the truth line, in its words, before the
+  // name gives way. It is the same one anchor at every stage: never two, never none.
+  it.each([
+    ['the name is whole with the crumbs folded: Open in browser stays in the row', (off: boolean, folded: boolean) => off && folded, 'row'],
+    ['the name is never whole: Open in browser moves to the end of the truth line, in its words', () => false, 'truth'],
+  ] as const)('%s', async (_what, whole, where) => {
+    atWidth(1280);
+    layOut(whole);
+    open('/docs/demo/specs/d/e/x.md', fakeLoaders({ tree: okTree(DEEP) }));
+    await screen.findByRole('button', { name: DOCS_HEAD_TEXT.share });
+    await waitFor(() => expect(row().querySelector('.docs-crumbs-more')).not.toBeNull());
+    const name = DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS;
+    await waitFor(() => expect(head().querySelectorAll(where === 'row' ? '.docs-head-bar .docs-open-in-browser' : '.docs-truth .docs-open-in-browser')).toHaveLength(1));
+    const links = screen.getAllByRole('link', { name });
+    expect(links, 'one anchor in the document').toHaveLength(1);
+    const a = links[0]!;
+    expect(a).toHaveAttribute('href', '/docs/demo/specs/d/e/x.md');
+    expect(a).toHaveAttribute('target', '_blank');
+    expect(a).toHaveAttribute('rel', 'noopener noreferrer');
+    if (where === 'row') {
+      expect(a.closest('.docs-head-bar .docs-actions')).not.toBeNull();
+      expect(head().querySelector('.docs-truth .docs-open-in-browser')).toBeNull();
+    } else {
+      const truth = head().querySelector<HTMLElement>(':scope > .docs-truth')!;
+      expect(a.parentElement, 'on the truth line').toBe(truth);
+      expect(truth.lastElementChild, 'at its end').toBe(a);
+      expect(a.textContent, 'in its words').toBe('Open in browser ↗');
+      expect(row().querySelector('.docs-open-in-browser'), 'none left in the row').toBeNull();
+      // The row's other actions stay where they were.
+      expect(within(row()).getByRole('button', { name: DOCS_HEAD_TEXT.share })).toBeInTheDocument();
+    }
+  });
 });
 
 // Reader mode's entry on the desk head (native Docs reader, reader-mode plan Task XR1.5, spec 2026-11-20 section 3.1): the FIRST
@@ -625,13 +660,16 @@ describe('the desk head draws Reader mode (X6 XR1.5)', () => {
 
   it('desk head: every action shown as an icon keeps its name and its tooltip', async () => {
     atWidth(1280);
-    // The row's actions on a draft leaf: GitHub, Share, Export and Open committed version. Each is named, and its name is also
-    // its tooltip, so the icon that is left once the words give way still says what it is on hover.
+    // The row's actions on a draft leaf: GitHub, Share, Export, Open committed version and Open in browser (native Docs reader wave
+    // 73, last). Each is named, and its name is also its tooltip, so the icon that is left once the words give way still says what it
+    // is on hover.
     open('/docs/demo/specs/a.md?ref=main', fakeLoaders({ tree: okTree(DRAFT_TREE) }));
     await waitFor(() => expect(screen.getByRole('button', { name: DOCS_HEAD_TEXT.export })).toBeEnabled());
     const names = (): string[] => [...row().querySelectorAll<HTMLElement>(':scope > .docs-actions > a, :scope > .docs-actions > button')]
       .map((c) => c.getAttribute('aria-label') ?? '');
-    expect(names()).toEqual([DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.export, DOCS_HEAD_TEXT.openCommitted]);
+    expect(names()).toEqual([
+      DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.export, DOCS_HEAD_TEXT.openCommitted, DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS,
+    ]);
     for (const c of row().querySelectorAll<HTMLElement>(':scope > .docs-actions > a, :scope > .docs-actions > button')) {
       const name = c.getAttribute('aria-label') ?? '';
       expect(c.querySelector('svg[aria-hidden="true"]'), `${name}: an icon`).not.toBeNull();
@@ -652,12 +690,36 @@ describe('the desk head draws Reader mode (X6 XR1.5)', () => {
     const glyphs = (): string[] => [...row().querySelectorAll<HTMLElement>(':scope > .docs-actions > a, :scope > .docs-actions > button')]
       .map((c) => c.querySelector('svg')?.innerHTML ?? '');
     const drawn = glyphs();
-    expect(drawn).toHaveLength(4);
+    // GitHub, Share, Export, Open committed version and Open in browser: five glyphs, each drawn (an empty one would pass the
+    // no-twice check below by being alone).
+    expect(drawn).toHaveLength(5);
+    expect(drawn.filter((g) => g === ''), 'every action draws a glyph').toEqual([]);
     cleanup();
     drawHead(readerCtx({ offered: true }));
     const reader = actions().firstElementChild!.querySelector('svg')!.innerHTML;
     expect(reader, 'Reader mode draws a glyph').not.toBe('');
     expect([...drawn, reader].filter((g, i, all) => all.indexOf(g) !== i), 'no glyph twice').toEqual([]);
+  });
+
+  it('desk head: Open in browser is its own glyph in the row, its name its tooltip, and no words there', async () => {
+    atWidth(1280);
+    open('/docs/demo/specs/a.md?ref=main', fakeLoaders({ tree: okTree(DRAFT_TREE) }));
+    await waitFor(() => expect(screen.getByRole('button', { name: DOCS_HEAD_TEXT.export })).toBeEnabled());
+    const name = DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS;
+    const link = within(row()).getByRole('link', { name });
+    expect(link.parentElement, 'one of the row actions').toBe(row().querySelector(':scope > .docs-actions'));
+    expect(link.getAttribute('title'), 'its tooltip is its name').toBe(name);
+    expect(link.querySelector('svg[aria-hidden="true"]'), 'an icon').not.toBeNull();
+    // In the row it is the glyph alone (fix round 2): its words would take the room its neighbours' words have at 1440 x 900.
+    // They show on the truth line, where the row's last stage moves it.
+    expect(link.querySelector('.docs-action-words'), 'no words in the row').toBeNull();
+    expect(link.textContent, 'nothing drawn but the glyph').toBe('');
+    // Its glyph is its own: no other action of the row draws it.
+    const glyph = link.querySelector('svg')!.innerHTML;
+    const others = [...row().querySelectorAll<HTMLElement>(':scope > .docs-actions > a, :scope > .docs-actions > button')]
+      .filter((c) => c !== link).map((c) => c.querySelector('svg')?.innerHTML ?? '');
+    expect(others).toHaveLength(4);
+    expect(others).not.toContain(glyph);
   });
 
   it('desk head: no Reader mode on the plain view or before ready', async () => {

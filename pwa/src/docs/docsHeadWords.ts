@@ -30,10 +30,15 @@ export function fullHeadFormFor(compactWidth: boolean): FullHeadForm {
 }
 
 /** How far the desk row has given way (desk-nav Part B, fix round 2, D-8101): 0, every crumb and the action words; 1,
- *  every crumb and the actions as icons; 2, the actions as icons and the middle crumbs folded behind `…`. Past 2,
- *  docs.css gives way: the page's name shortens to its floor, and only then do the actions wrap onto a second line. */
-export type RowStage = 0 | 1 | 2;
+ *  every crumb and the actions as icons; 2, the actions as icons and the middle crumbs folded behind `…`; 3 (native Docs
+ *  reader wave 73, fix round 2), as 2, and Open in browser leaves the row for the end of the truth line, in its words, so the
+ *  page's name keeps the room it had before that action was drawn. Past 3, docs.css gives way: the page's name shortens to its
+ *  floor, and only then do the actions wrap onto a second line. */
+export type RowStage = 0 | 1 | 2 | 3;
 
 /** The stages in the order the row tries them: the first that fits is the row's, and the last is kept whatever it
  *  measures. */
-export const ROW_STAGES: readonly RowStage[] = [0, 1, 2];
+export const ROW_STAGES: readonly RowStage[] = [0, 1, 2, 3];
+
+/** The first stage at which the middle crumbs are folded, and GitHub's refusal may shorten (`data-fold`). */
+export const ROW_FOLD_STAGE: RowStage = 2;
