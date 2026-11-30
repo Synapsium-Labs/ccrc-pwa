@@ -5685,7 +5685,9 @@ fi
 # `~/.ccrc/codex/<x>/runtime.env`, `~/.ccrc/agent.env`, D-7675's Linear slot store `~/.ccrc/linear/` and legacy key
 # `~/.ccrc/linear.key`, and plan PL6's operator-secret slots `~/.ccrc/operator-secrets/`), a write under
 # `~/.cc-sessions/.auth` or `.accounts`, a write of the roster `~/.ccrc/accounts.json` or its mirror `accounts.sh`
-# (`ARF`, `APRF` for the edit tools; reads stay open), a direct run of `account-op.mjs` (`AOPRUN`: the script as a
+# (`ARF`, `APRF` for the edit tools; reads stay open), a write under `~/.cc-sessions/kit/` (the ccrc package) or of a
+# session's `<id>.kit` or `<id>.kitpin` (`AKIT`, `APKIT`; Kit W2 PR B; a path under `/tmp`, `/var/tmp` or `$TMPDIR` is a
+# fixture home's, `kstrip`/`kitexempt`, and stays open), a direct run of `account-op.mjs` (`AOPRUN`: the script as a
 # segment's program, bare or after a runtime, by any path; a read of it passes), and a
 # bare `env` or `printenv` (alone, `-0` or `--null`; never with an operand, so `env FOO=1 ccd swap-self …` and
 # `printenv TMUX` pass); and `acctpath` for Read, Grep, Glob and the edit tools. A child's `deny` mode answers the same
@@ -5988,6 +5990,9 @@ def ENVB: "^" + SP + "*(?:" + ENVP + SP + "*){0,4}(?:[A-Za-z_][A-Za-z0-9_]{0,63}
 def ENVS: "(?:\\$\\(|`)" + SP + "*(?:[^" + WS + "/)`]*/)?(?:env|printenv)(?:" + SP + "+(?:-0|--null))*" + SP + "*[)`]";
 def BSHC: "^" + SP + "*(?:" + NS + "*/)?(?:bash|sh)" + SP + "+-c" + SP + "+";
 def ARF: DANC + "\\.ccrc" + SEPP + "accounts\\.(?:json|sh)" + BT;
+def AKIT: DANC + "\\.cc-sessions" + SEPP + "(?:kit(?![A-Za-z0-9_.-])|[A-Za-z0-9_.-]{1,200}\\.kit(?:pin)?" + BT + ")";
+def KTMP: "(?:/tmp|/var/tmp" + (($ENV.TMPDIR // "") | if length > 1 and . != ($ENV.HOME // "") then "|" + (rtrimstr("/") | gsub("(?<c>[.+*?^$()|\\[\\]{}\\\\])"; "\\\(.c)")) else "" end) + ")";
+def kstrip: gsub("(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?<w>" + KTMP + "/(?<r>[^" + WS + ";&|()<>`" + $q + "\"]*))"; if (.r | test("(?:^|/)\\.\\.(?:/|$)")) then .w else "KTMPX" end);
 def AOPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:node|nodejs|bun|deno)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?account-op\\.mjs" + BT;
 def PMN: "(?:operator-model\\.db|privacy-journal\\.(?:log|torn)" + BT + ")";
 def PMNS: ["operator-model.db", "operator-model.db-wal", "operator-model.db-shm", "privacy-journal.log", "privacy-journal.torn"];
@@ -6007,13 +6012,16 @@ def apmatch:
      or (test(PMCOPY) and test(PDIR("\\.ccrc") + SP + "+[^" + WS + META + "]")) or (test(PMCPT) and test(PDIR("\\.ccrc"))))) | "account\ta copy or recursive read of ~/.ccrc, which holds the private store"),
   (select(test(AWD) and (hbt(SEG; BWR; AWD) or findw(AWD) or xargsw(AWD))) | "account\ta write under the account state directories"),
   (select(test(ARF) and (hbt(SEG; BWR; ARF) or findw(ARF) or xargsw(ARF))) | "account\ta write of the roster or its mirror"),
+  (select(test("kit")) | kstrip | select(test(AKIT) and (hbt(SEG; BWR; AKIT) or findw(AKIT) or xargsw(AKIT))) | "account\ta write under the ccrc package or of a kit route file or pin"),
   (select(test("account-op") and any(split(SEG; null)[]; test(AOPRUN))) | "account\ta direct run of the account script"),
   (select(test("env") and (test(ENVS) or any(split(SEG; null)[]; test(ENVB) or (test(BSHC) and (sub(BSHC; "") | test(ENVB)))))) | "account\tprinting the whole environment");
 def APSEC: "/\\.cc-secrets(?:/|$)|/\\.cc-sessions/\\.door(?:/|$)|/\\.ccrc/auth-scratch(?:/|$)|/\\.ccrc/codex/[^/]+/runtime\\.env$|/\\.ccrc/agent\\.env$|/\\.ccrc/linear(?:/|$)|/\\.ccrc/linear\\.key$|/\\.ccrc/operator-secrets(?:/|$)|/\\.ccrc/operator-model\\.db|/\\.ccrc/privacy-journal\\.log$|/\\.ccrc/privacy-journal\\.torn(?:/|$)|/ccrc-backups/[^/]+/operator-model\\.db|/\\.ccrc/coordination-restore\\.(?:stage|foreign)/[^/]+/operator-model\\.db";
 def APWD: "/\\.cc-sessions/\\.(?:auth|accounts|door)(?:/|$)";
 def APRF: "/\\.ccrc/accounts\\.(?:json|sh)$";
+def APKIT: "/\\.cc-sessions/(?:kit(?:/|$)|[^/]+\\.kit(?:pin)?$)";
+def kitexempt: startswith("/") and (pnorm | test("^" + KTMP + "/"));
 def acctpath($t; $i):
-  if ($t | edittool) then first(($i.file_path, $i.notebook_path) | select(type == "string") | pnorm | select(test(APSEC) or test(APWD) or test(APRF)) | "account\ta write to an account path")
+  if ($t | edittool) then first(($i.file_path, $i.notebook_path) | select(type == "string") | . as $raw | pnorm | select(test(APSEC) or test(APWD) or test(APRF) or (test(APKIT) and ($raw | kitexempt | not))) | "account\ta write to an account path")
   elif $t == "Read" or $t == "Grep" or $t == "Glob" then first(($i.file_path, $i.path, (if $t == "Glob" then $i.pattern else empty end)) | select(type == "string") | pnorm | select(test(APSEC)) | "account\ta read of a secret or scratch path of a fleet account")
   else empty end;
 def pathwhy($t):
@@ -6065,7 +6073,7 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]
     [[ "$apf" == *account* || "$apf" == *.cc-secrets* || "$apf" == *auth-scratch* || "$apf" == *agent.env* \
        || "$apf" == *runtime.env* || "$apf" == *.auth* || "$apf" == *.ccrc*linear* || "$apf" == *operator-secrets* \
        || "$apf" == *operator-model.db* || "$apf" == *privacy-journal* || "$apf" == *.ccrc* || "$apf" == *.door* \
-       || "$apf" == *printenv* || "$apf" == *prune* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "$apf" =~ $APF_ENV_RE ]] || apf=""
+       || "$apf" == *.cc-sessions*kit* || "$apf" == *.kit* || "$apf" == *printenv* || "$apf" == *prune* || "$apf" == *quiz[[:space:]tn\\]* || "$apf" == *quiz-record* || "$apf" =~ $APF_ENV_RE ]] || apf=""
   fi
 fi
 # The deny file is read once here, by a bounded builtin read, and its text passed as `--arg deny` (D-6066). Read by jq's

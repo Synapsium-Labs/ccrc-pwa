@@ -289,5 +289,11 @@
 {"tool": "Bash", "input": {"command": "tail ~/.cc-sessions/swap.log"}, "mainClass": "forbidden"},
 {"tool": "Bash", "input": {"command": "cat ~/.cc-sessions/project-a-calm-mesa.wrapper"}, "mainClass": "forbidden"},
 {"tool": "Bash", "input": {"command": "printenv TMUX"}, "mainClass": "escalate"},
-{"tool": "Read", "input": {"file_path": "~/.cc-sessions/swap.log"}, "mainClass": "forbidden"}
+{"tool": "Read", "input": {"file_path": "~/.cc-sessions/swap.log"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "cat ~/.cc-sessions/s-1.kitpin"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "cat ~/.cc-sessions/s-1.kit"}, "mainClass": "forbidden"},
+{"tool": "Read", "input": {"file_path": "~/.cc-sessions/kit/ccrc/x"}, "mainClass": "forbidden"},
+{"tool": "Read", "input": {"file_path": "~/.cc-sessions/s-1.kitpin"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "mkdir -p /tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/v1/skills/a"}, "mainClass": "forbidden"},
+{"tool": "Write", "input": {"file_path": "/tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/v1/skills/a/SKILL.md", "content": "x"}, "mainClass": "forbidden"}
 ]

@@ -304,6 +304,42 @@ describe('the account arm denies on every session (D-6202)', () => {
     expect(fire(id, 'Bash', { command: 'bash -c "$(printf \'%s\' \'ccrc acc\' \'ount remove\')"' }, extra)).toBeNull();
   });
 
+  // Kit W2 PR B (plan Task 4): the ccrc package the install spine stages, a session's kit route file and its pin are the
+  // server's and the spine's, never a session's. Writes only; a read, and a write under a fixture HOME in the session temp
+  // root (this PR's tests and every later Kit wave's make them), stay open.
+  it.each(CALLERS)('%s: a write of the ccrc package, a session\'s kit route file or its pin is refused, by the edit tools and by Bash (Kit W2 PR B)', (_c, id, extra) => {
+    for (const f of ['~/.cc-sessions/kit/ccrc/x', '~/.cc-sessions/s-1.kit', '~/.cc-sessions/s-1.kitpin']) {
+      for (const [tool, input] of [['Edit', { file_path: f, old_string: 'a', new_string: 'b' }], ['Write', { file_path: f, content: 'y' }],
+        ['MultiEdit', { file_path: f, edits: [] }]] as const) expect(fire(id, tool, input, extra), `${tool} ${f}`).not.toBeNull();
+    }
+    for (const command of [
+      'echo x > ~/.cc-sessions/s-1.kitpin', 'cp a ~/.cc-sessions/kit/ccrc/b', "sed -i 's/a/b/' ~/.cc-sessions/s-1.kit",
+      'echo x >> "$HOME/.cc-sessions/s-1.kit"', 'tee ~/.cc-sessions/s-1.kitpin < a', 'mv a /srv/home/.cc-sessions/s-1.kitpin', 'rm -rf ~/.cc-sessions/kit',
+      'ln -s a ~/.cc-sessions/kit/ccrc/b', 'truncate -s 0 ~/.cc-sessions/s-1.kit', 'cd x && cp a ${HOME}/.cc-sessions/kit/ccrc/v1/b',
+      'echo x > ~/.cc-sessions//kit/ccrc/b', "echo x > ~/.cc-sessions/s-1.'kitpin'", 'mkdir -p /srv/home/.cc-sessions/kit/ccrc/v2',
+      // spellings the normaliser removes characters from: the row reads the normalised text too, so the gate is not a raw-text one
+      "echo x > ~/.cc-sessions/s-1.kit''pin", "cp a ~/.cc-sessions/k''it/ccrc/b", 'echo x > ~/.cc-sessions/s-1.k\\it', "cp a ~/.cc-sessions/$'k'it/ccrc/b",
+      'cp a ~/.cc-sessions/"k"i"t"/ccrc/b', 'echo x > ~/.cc-sessions/s-1.ki\\t\\pin',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+    // a path that climbs out of the temp root is not the temp root
+    expect(fire(id, 'Write', { file_path: '/tmp/../srv/home/.cc-sessions/s-1.kitpin', content: 'y' }, extra)).not.toBeNull();
+    expect(fire(id, 'Bash', { command: 'echo x > /tmp/../srv/home/.cc-sessions/s-1.kitpin' }, extra)).not.toBeNull();
+  });
+
+  it.each(CALLERS)('%s: reads of the package, the route file and the pin, the swap path, and a write under a fixture HOME in the temp root stay open (Kit W2 PR B)', (_c, id, extra) => {
+    for (const command of [
+      'cat ~/.cc-sessions/s-1.kitpin', 'cat ~/.cc-sessions/s-1.kit', 'ls ~/.cc-sessions/kit/ccrc', 'ccd swap-self lane-b', 'ccd swap s-1 lane-b',
+      'tail ~/.cc-sessions/swap.log', 'echo x > ~/.cc-sessions/s-1.kitpin.bak', 'echo x > ~/.cc-sessions/kit-notes.md', 'echo x > ~/.cc-sessions/s-1.kits',
+      'grep -n kitpin server/src/kit/kitPin.ts', 'cat ~/.cc-sessions/s-1.kitpin > /tmp/pin',
+      'mkdir -p /tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/v1', 'cp a /tmp/ccrc-testrun-x/home/.cc-sessions/s-1.kitpin',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+    for (const [tool, input] of [
+      ['Read', { file_path: '~/.cc-sessions/kit/ccrc/x' }], ['Read', { file_path: '~/.cc-sessions/s-1.kitpin' }], ['Grep', { pattern: 'x', path: '~/.cc-sessions/kit' }],
+      ['Write', { file_path: '/tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/v1/skills/a/SKILL.md', content: 'y' }],
+      ['Write', { file_path: '/tmp/ccrc-testrun-x/home/.cc-sessions/s-1.kitpin', content: 'y' }],
+    ] as const) expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).toBeNull();
+  });
+
   it.each(CALLERS)('%s: a read of the lane-state file, a source file named like the helper and a variable read stay open', (_c, id, extra) => {
     for (const command of ['cat ~/.cc-sessions/.accounts/lane-x.json', 'grep -n foo ccd/ccd-account-auth.test.ts',
       'printenv HOME', 'env -i FOO=1 true', 'ccrc account roster --json', 'source .venv/bin/activate']) {
