@@ -27,7 +27,7 @@ let dir: string;
 let db: DatabaseSync;
 let plan: PlanStorePort;
 beforeEach(() => {
-  dir = mkTmp('ccrc-fleet-ticket-lane-');
+  dir = mkTmp('ccrc-pr-ticket-lane-');
   db = openCoordDb(path.join(dir, 'coord.db'));
   plan = planStorePort(db);
   db.prepare("INSERT INTO project_linking (project, teamKey) VALUES ('project-a', 'AAA')").run();
