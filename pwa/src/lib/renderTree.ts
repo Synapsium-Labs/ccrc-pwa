@@ -11,7 +11,12 @@
 // element without one is looked into. A malformed or missing mark is ignored (the element is then looked into). A footnote
 // definition's own blocks are taken as one (the renderer draws them at the end of the page, but their lines are where the
 // definition is written, and a part cut between two of them would turn an indented paragraph or fence of the definition into
-// code).
+// code). The definition's first DRAWN line is not always its first source line: when the label line draws nothing (an empty
+// `[^1]:`, a comment, a `<details>` line, a link definition), the first drawn line is an indented one, and a part that starts
+// there reads it as indented code. So `renderedBlocks` takes the source the html was rendered from and moves the block's start
+// up to the definition's label line, only when the lines between are blank, indented four columns or more, and not covered by
+// another block's mark, and no comment opener before the label line is left unclosed in the text the scan may read (a comment
+// draws no mark, so a label-like line inside one would pass the other tests); any doubt leaves the span as the marks give it.
 //
 // The kinds: `h1` and `h2` are `heading` (a part may start at one), `ul` and `ol` are `list`, `blockquote` is `quote`, a fence's
 // wrapper (`div.codehilite`, `figure.mermaid-figure`) is `fence`, a bare `pre` is `code`, anything else `other`. A `list`'s
@@ -69,8 +74,9 @@ function kindOf(el: Element): MdBlockKind {
 type Node = RootContent | ElementContent;
 
 /** The outermost marked elements under `children`, in tree order, pushed to `out`: with their items when `rich` (the top level),
- *  as blocks with none otherwise. A footnote item's own blocks are one block. */
-function outermost(children: readonly Node[], out: MdBlock[], rich: boolean): void {
+ *  as blocks with none otherwise. A footnote item's own blocks are one block, its start the first drawn line; the block is also
+ *  pushed to `notes` (when given) so `renderedBlocks` can move that start to the label line. */
+function outermost(children: readonly Node[], out: MdBlock[], rich: boolean, notes?: MdBlock[]): void {
   for (const n of children) {
     if (n.type !== 'element') continue;
     const at = marked(n);
@@ -78,10 +84,14 @@ function outermost(children: readonly Node[], out: MdBlock[], rich: boolean): vo
     if (n.tagName === 'li' && hasClass(n, 'footnote-item')) {
       const inner: MdBlock[] = [];
       outermost(n.children, inner, false);
-      if (inner.length > 0) out.push({ from: Math.min(...inner.map((b) => b.from)), to: Math.max(...inner.map((b) => b.to)), kind: 'other' });
+      if (inner.length > 0) {
+        const note: MdBlock = { from: Math.min(...inner.map((b) => b.from)), to: Math.max(...inner.map((b) => b.to)), kind: 'other' };
+        out.push(note);
+        notes?.push(note);
+      }
       continue;
     }
-    outermost(n.children, out, rich);
+    outermost(n.children, out, rich, notes);
   }
 }
 
@@ -108,11 +118,88 @@ function blockOf(el: Element, at: { from: number; to: number }): MdBlock {
   return { ...at, kind };
 }
 
-/** The top-level blocks of a rendered tree, in source order (see the header). */
-export function renderedBlocks(root: Root): MdBlock[] {
-  const found: MdBlock[] = [];
-  outermost(root.children, found, true);
+/** The offset where each line of `src` starts: `\r\n`, a lone `\r` and `\n` each end a line (markdown-it's rule). */
+function lineStarts(src: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < src.length; i += 1) {
+    const c = src.charCodeAt(i);
+    if (c === 13 && src.charCodeAt(i + 1) === 10) i += 1;
+    else if (c !== 13 && c !== 10) continue;
+    starts.push(i + 1);
+  }
+  return starts;
+}
+
+/** The columns of a line's leading spaces and tabs (a space is one, a tab runs to the next multiple of four) and the index
+ *  where they end. */
+function leading(line: string): { cols: number; end: number } {
+  let cols = 0;
+  let i = 0;
+  for (; i < line.length; i += 1) {
+    const c = line.charCodeAt(i);
+    if (c === 32) cols += 1;
+    else if (c === 9) cols += 4 - (cols % 4);
+    else break;
+  }
+  return { cols, end: i };
+}
+
+/** Whether a line is a footnote definition's label line, as the library reads one: fewer than four columns of indent, `[^`, one
+ *  or more characters that are neither a space nor `]`, then `]:`. */
+function isLabelLine(line: string): boolean {
+  const { cols, end } = leading(line);
+  if (cols >= 4 || !line.startsWith('[^', end)) return false;
+  let i = end + 2;
+  while (i < line.length && line[i] !== ' ' && line[i] !== ']') i += 1;
+  return i > end + 2 && line.startsWith(']:', i);
+}
+
+/** Where a footnote definition's block starts: its label line when the scan up from the first drawn line `from` finds it, else
+ *  `from`. The scan reads only lines in `[floor, from)`, over blank lines and lines indented four columns or more, and stops
+ *  at any other line; a label line it reaches is refused (`from` kept) when the text from `floor` up to it holds a comment
+ *  opener with no closer after it. */
+function noteStart(src: string, starts: readonly number[], from: number, floor: number): number {
+  const lineAt = (k: number): string => src.slice(starts[k]!, k + 1 < starts.length ? starts[k + 1]! : src.length).replace(/[\r\n]+$/, '');
+  if (floor >= from || from >= starts.length || isLabelLine(lineAt(from))) return from;
+  for (let k = from - 1; k >= floor; k -= 1) {
+    const line = lineAt(k);
+    if (isLabelLine(line)) {
+      // A comment draws no mark, so the floor does not cover one: a label-like line after an opener that the text from the floor
+      // does not close before it may lie inside that comment, not start this definition. The text decides, as the cutter's
+      // conservative rule does (an opener with no closer after it in the range is doubt).
+      const before = src.slice(starts[floor]!, starts[k]!);
+      const open = before.lastIndexOf('<!--');
+      return open >= 0 && before.indexOf('-->', open + 4) < 0 ? from : k;
+    }
+    const { cols, end } = leading(line);
+    if (end !== line.length && cols < 4) return from;
+  }
+  return from;
+}
+
+/** The top-level blocks of a rendered tree, in source order (see the header). `src` is the source the html was rendered from; a
+ *  footnote definition's block starts at its label line when the marks and the lines before its first drawn line say so. */
+export function renderedBlocks(root: Root, src: string): MdBlock[] {
+  let found: MdBlock[] = [];
+  const notes: MdBlock[] = [];
+  outermost(root.children, found, true, notes);
   found.sort((a, b) => a.from - b.from || a.to - b.to);
+  if (notes.length > 0) {
+    // reach[i]: the furthest `to` among the first i+1 blocks, so the floor of a note is one lookup: the blocks that start before it.
+    const reach: number[] = [];
+    for (const b of found) reach.push(Math.max(b.to, reach[reach.length - 1] ?? 0));
+    const starts = lineStarts(src);
+    // Every floor is read from the blocks as the marks gave them, before any start moves.
+    const moved = new Map<MdBlock, MdBlock>();
+    for (const note of notes) {
+      let lo = 0;
+      let hi = found.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (found[mid]!.from < note.from) lo = mid + 1; else hi = mid; }
+      const floor = lo === 0 ? 0 : reach[lo - 1]!;
+      moved.set(note, { from: noteStart(src, starts, note.from, floor), to: note.to, kind: 'other' });
+    }
+    found = found.map((b) => moved.get(b) ?? b).sort((a, b) => a.from - b.from || a.to - b.to);
+  }
   const merged: MdBlock[] = [];
   for (const b of found) {
     const last = merged[merged.length - 1];
