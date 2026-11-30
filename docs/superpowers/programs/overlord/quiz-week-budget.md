@@ -1,0 +1,94 @@
+# Overlord: the weekly quiz stops at its judge on the week's budget (run 4431)
+
+The note of run 4431 (programme `overlord`, wave 284), for the coordinator to fold into the programme ledger. No D-number
+was issued, so departures are named by slug. It reads after the note of the pilot's fallback round
+(`quiz-pilot-skill-restricted.md`, #3862), whose known limit this week met.
+
+## 1. What happened
+
+Week 2026-W49 stopped at the judge: refused, word `budget-exhausted`, detail `spent 16918 of 15149`. It was the first
+week on this lane whose pilot passed, under the fallback mode (#3862), and the first whose arms ran.
+
+## 2. What was measured (step 0, read only)
+
+Read on the fleet box from the unattended runner's own records under `~/.ccrc/quiz/`: the state file, the journal, and the
+week's spend ledger (`spend.jsonl`), arms summary, arm batch manifests and judge inputs, for names, words and numbers only.
+Nothing was run.
+
+**The unit.** A run's spend is in token-equivalents: input, cache creation, cache read and output tokens added, unweighted,
+charged as the larger of the result event's usage and the sum of the assistant messages' usage. The week's budget is
+5,000,000, the operator's weekly cap (OQ3). It is a field of the one setup (`setup.1`, made 2026-11-22), which every week
+pins by its sha. The lane's `BUDGET` constant is read only when a setup is made, so changing the constant alone changes no
+week.
+
+| Phase | Runs | Token-equivalents |
+|---|---|---|
+| Pilot 1 (release v0.0.1579, before #3862): restricted round r0 | 8 | 309,038 |
+| Pilot 1: the skill probe under fallback, r0 | 1 | 16,068 |
+| Pilot 2 (release v0.0.1589, #3862, a new key): restricted round r1 | 8 | 309,597 |
+| Pilot 2: the skill probe under fallback, r1 | 1 | 16,065 |
+| Pilot 2: the full fallback round, p1.r1 (passed) | 8 | 327,063 |
+| **Step 0b in all** | 26 | **977,831** |
+| Arms batch 1 | 10 | 1,031,047 |
+| Arms batch 2 | 10 | 1,023,676 |
+| Arms batch 3 | 10 | 986,946 |
+| Arms batch 4 | 10 | 947,864 |
+| Arms batch 5 | 1 | 17,487 |
+| **Arms in all** (41 questions, all answered, no retries, no stop) | 41 | **4,007,020** |
+| Spend before the judge | | 4,984,851 |
+| The judge's cap (the budget less that) | | 15,149 |
+| Judge (6 of 22 jobs) | 6 | 20,338 |
+| **The week** | 73 | **5,005,189** |
+
+*Table 1. W49's spend ledger by phase.*
+
+- **The judge needed about 74,600.** The arms left 22 answers that were not correct, one judge job each. Six ran, at
+  3,274 to 3,448 (mean 3,390). The gate refused at 16,918, when five had landed; the sixth was in flight and landed after
+  it. All 22 would have cost about 72,000 to 75,900 at that range.
+- **An arm run** costs 16,502 at least, 87,644 at the median and 308,713 at most.
+- **W49 whole would have needed about 5,059,000**, about 59,000 over the budget.
+- **The next tick cannot finish W49.** The week is closed `failed`. Only a week closed `pilot-failed` is reopened, so every
+  later tick this week records done and refused on `budget-exhausted` and spends nothing. The judge could not resume in any
+  case: its own rows already exceed its cap. Week 2026-W50 starts fresh.
+
+## 3. The cause
+
+The week's one budget pays for every step 0b round as well as for the arms and the judge, and the arms take about 4.0M of
+the 5.0M, which leaves about 0.92M for pilots. W49 ran one and a half pilots (978k of step 0b, two restricted rounds among
+them), because #3862 landed mid-week and the lane piloted the week again on the new key; that left the judge 15k of the
+75k it needed.
+
+**A week with one pilot fits, narrowly.** One pilot that runs both rounds, then the arms and the judge, projects to about
+4,734,000 (restricted ~309,600, probe ~16,100, fallback round ~327,100, arms ~4,007,000, judge ~74,600), 266,000 (5.3%)
+under the budget. So the overrun is not in every week by construction. The margin is thin: any re-pilot or re-probe in a
+week adds 325,000 to 653,000, arm spend 6.6% above W49's goes over, and W49's is the only arms measurement there is.
+
+## 4. The options costed
+
+None touches a gate-code file of the history programme.
+
+| Option | What it changes in the measurement | Files | Cost |
+|---|---|---|---|
+| (a) Raise the week's budget by both rounds (~653k) | Nothing in the arms or the judge. The budget is frozen in `setup.1`, so this needs a new setup (re-sourced, at `setup.1`'s 136,382; a new question list under a new setup sha; a re-setup trigger in the lane) or a driver-side week budget (a change to the driver's flag contract). It raises the weekly cap by 13% and still fails a week of two full pilots and a re-probe (~6.0M) | the lane, and the driver if done there | medium |
+| (b) Skip the restricted round on a build whose restricted round already failed on the skill alone, with the probe listed, in an earlier pilot of the lane | Restricted is no longer measured each week on a build already known to fail it; the week's step 0b holds a fallback result with no restricted one beside it. It saves ~325,700 a week, lowers a one-pilot week to ~4.41M, and would have fitted W49. It bends the history coordinator's condition 1 (the fallback round would run on a recorded refusal, not this pilot's own), and it reworks the pair logic of #3862's fix rounds | the driver and its pilot decider, probably the lane | medium to high |
+| (c) Reserve the judge's share before the pilot and the arms spend | The arms' cap drops by the reserve. A week does not finish because of it: W49 would have stopped in the arms instead, with no report either way | the driver | small; not a fix alone |
+| (d) Charge step 0b to its own allowance, not the measurement's | The arms' gate and the judge's cap leave out the week's step 0b rows, so the arms and the judge always get the whole 5M; step 0b runs under its own cap. The ledger still records everything. Weekly spend is bounded by 5M plus that cap, so it is a raise of the weekly cap by the cap ruled | the driver only; `history-replay.mjs` untouched | small |
+
+*Table 2. The options, as costed in the step 0 status.*
+
+**Recommended: (d), with a pilot allowance of 1.0M** (one full pilot and a re-pilot's restricted half; W49's 978k fits).
+The coordinator chose it (run 4431). It raises the operator's weekly cap from 5.0M to at most 6.0M, so it waits on the
+operator's answer, raised as an item.
+
+## 5. Where things stand
+
+- **Agreed:** the diagnosis, and (d) as the coordinator's pick.
+- **Waiting on the operator:** whether the weekly cap may rise to at most 6.0M (the pilot allowance).
+- **Later:** if the answer is yes, (d) is built in the driver only, with cases and mutants. If no, this note lands alone,
+  and the measured week stands as a known limit of #3862's fallback round: a week with more than about one pilot's step 0b
+  stops short of its report.
+
+## Departures
+
+- **budget-frozen-in-setup**: the brief named the lane's `BUDGET` as how the week's budget is set. It is read only when the
+  setup is made; every week reads the frozen setup's field, so the constant alone moves nothing.
