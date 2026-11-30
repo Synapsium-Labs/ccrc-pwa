@@ -19,7 +19,7 @@ import type { ReactNode } from 'react';
 import { Button, QuickConfirm, Section, Skeleton } from '@ccrc/ui';
 import {
   ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, CAP_COUNTS_WORKING_LANE, CONTINUITY_LANE, INVARIANTS_LANE, LANE_ARM_TEXT, LAUNCH_PROFILE_LANE, ROSTER_CARD_LANE,
-  ROSTER_CARD_SHADOW_LOG, WORKING_IDLE_SLEEP_LANE,
+  ROSTER_CARD_SHADOW_LOG, WORKING_IDLE_SLEEP_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_SHADOW_LOG,
   type LaneArmChoice, type LaneArmConfirmRequired, type LaneArmLane, type LaneArmQuizView, type LaneArmRefusal, type LaneArmRequest, type LaneArmRowView,
 } from '../../../shared/lane-arm';
 import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
@@ -51,6 +51,7 @@ const SHADOW_LOG: Readonly<Record<LaneArmLane, string | null>> = {
   [WORKING_IDLE_SLEEP_LANE]: null,
   [CAP_COUNTS_WORKING_LANE]: null,
   [INVARIANTS_LANE]: null,
+  [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG,
 };
 
 /** The hook is told the session's step-up is fresh until an act proves otherwise (the secret door's rule, `ItemView`). */

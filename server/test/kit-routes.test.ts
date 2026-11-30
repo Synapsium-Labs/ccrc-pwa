@@ -478,6 +478,17 @@ describe('GET /api/kit/drift', () => {
     expect(r.asks).toEqual([]);
   });
 
+  it('Kit W2: each row carries its session\'s pin as the fleet listing re-measured it, and none for a session with no pin', async () => {
+    const r = await rig({ seeded: true });
+    const pin = { state: 'pinned' as const, check: 'holds' as const, pin: { mode: 'shadow' as const, role: 'reviewer' as const,
+      digest: 'a'.repeat(64), entries: [{ name: 'ccrc', version: 'builtin', builtin: true }], ccrcVersion: '0123456789ab', at: 9,
+      record: 'ok' as const, recordDetail: null } };
+    r.fleet.sessions = [{ ...session('acct-a-project-a', 'acct-a', 'project-a'), kitPin: pin }, session('acct-b-project-a', 'acct-b', 'project-a')];
+    const rows = (await json(r, 'GET', '/api/kit/drift')).body['rows'];
+    expect(rows.map((x: { sessionId: string; pin: unknown }) => [x.sessionId, x.pin])).toEqual([
+      ['acct-a-project-a', pin], ['acct-b-project-a', { state: 'none' }]]);
+  });
+
   it('a session whose presence is doubt is still listed: unmeasured is never dropped (rowStanding, D-6908)', async () => {
     const r = await rig({ seeded: true });
     r.fleet.sessions = [session('acct-a-project-a', 'acct-a', 'project-a', 'unknown'), session('acct-b-project-a', 'acct-b', 'project-a', 'dead')];

@@ -29,11 +29,17 @@ const row = (over: Partial<DriftRow>): DriftRow => ({
   sessionId: 's1', account: 'acct-a', project: 'project-a', role: 'worker', state: 'same', why: null, kit: [], loadsNow: [],
   missing: [], extra: [], homeOnly: { skills: [], agents: [], mcpServers: [], foreignHooks: 0 }, userSourceLoads: false, ...over,
 });
+/** Kit W2: a reviewer's pin, quiet when it holds and launched clean, a warning when a package is missing on the fleet box. */
+const pinOf = (record: 'ok' | 'package-absent', detail: string | null) => ({ state: 'pinned' as const, check: 'holds' as const, pin: {
+  mode: 'shadow' as const, role: 'reviewer' as const, digest: 'ab12cd34ef56'.padEnd(64, '0'),
+  entries: [{ name: 'ccrc', version: 'builtin', builtin: true }, { name: LONG, version: '1.0.0', builtin: false }],
+  ccrcVersion: '0123456789ab', at: 1, record, recordDetail: detail } });
 const DRIFT: KitDriftAnswer = {
   ok: true, census: { homesRead: 2, homesUnread: 1 }, rolesAt: 1,
   rows: [
-    row({ sessionId: 's-same', account: 'acct-a' }),
-    row({ sessionId: 's-differs', account: 'acct-b', state: 'differs', missing: ['pkg-a@market-a', LONG], extra: ['pkg-x@market-a'] }),
+    row({ sessionId: 's-same', account: 'acct-a', role: 'reviewer', pin: pinOf('ok', null) }),
+    row({ sessionId: 's-differs', account: 'acct-b', state: 'differs', missing: ['pkg-a@market-a', LONG], extra: ['pkg-x@market-a'],
+      role: 'reviewer', pin: pinOf('package-absent', LONG) }),
     row({ sessionId: 's-unmeasured', account: null, state: 'unmeasured', why: 'account-unmeasured' }),
   ],
 };
@@ -140,6 +146,10 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', 
       expect(await page.$$eval('[data-kit-hook-warning]', (r) => r.length), 'the hook package carries a warning').toBeGreaterThanOrEqual(1);
       expect(await page.$$eval('[data-kit-layer]', (r) => r.map((e) => e.getAttribute('data-kit-layer'))), 'role layers, then the project layer').toContain('project:project-a');
       expect(await page.$('[data-kit-part="seed"]'), 'a seeded store draws no seed part').toBeNull();
+      // Kit W2: each pinned row draws its one pin line, quiet or warning; the unpinned row draws none.
+      expect(await page.$$eval('[data-kit-pin]', (r) => r.map((e) => [e.closest('[data-kit-drift-row]')?.getAttribute('data-kit-drift-row'), e.getAttribute('data-kit-pin')]).sort()))
+        .toEqual([['s-differs', 'warn'], ['s-same', 'quiet']]);
+      expect(await page.locator('[data-kit-drift-row="s-same"] [data-kit-pin]').textContent()).toBe('Pinned (shadow) · 2 packages · ab12cd34ef56');
       expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
       expect(await page.evaluate(overflowInside), 'overflow inside the place').toEqual([]);
       // M1: a chip's button never wraps its label: nowrap, and every chip button is as tall as the shortest (one line).

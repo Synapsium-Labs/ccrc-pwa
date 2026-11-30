@@ -67,6 +67,7 @@ import { advanceGate, advanceRequest, landingAdvanceReject, type AdvanceBody } f
 import { REVIEW_ROUND_CAP, reviewCapAsk, reviewCapNotice, reviewFindingsOf } from './reviewcap.js';
 import { dispatchRun, stampDispatchAttempt, type DispatchOutcome, type DispatchRunDeps, capsMeasured } from './dispatch.js';
 import { bindRunInPlace, type InPlaceOutcome } from './dispatch.js';   // D-6096: the in-place bind
+import { kitRouteForDispatch } from '../kit/kitDispatch.js';   // Kit W2 (D-9193): the kit a review dispatch mints
 import { inPlaceRequest } from './dispatchDecide.js';   // D-6096: the in-place body, shaped in L1 (review 2993 F8)
 import { capCountsWorkingArmed, capNow, sendBackCapCheck, workerReadings, type CapPorts } from './dispatch.js';
 import { waitOnSendBackRefusal } from './dispatch.js';   // D-6095: a send-back the cap refused waits (capacity Task 4)
@@ -1914,6 +1915,8 @@ export function registerCoordRoutes(
     }
     const dispatchDeps: DispatchRunDeps = { coord, io: deps.io, cfg: deps.cfg, runCcd: deps.runCcd,
       fleetState: deps.fleetState, sendClear: clearSender({ tmux: deps.tmux, queue: deps.queue }),
+      // Kit W2 (D-9193): the kit a fresh spawn is minted with, read from the `kit-launch` row and the kit store.
+      kitRoute: (r) => kitRouteForDispatch(coord, r),
       // The one place a wrapper becomes a directory, called from L4 where the
       // config already lives. `dispatch.ts` declares the port instead of
       // importing `configDirFor` itself, because `config.ts` imports

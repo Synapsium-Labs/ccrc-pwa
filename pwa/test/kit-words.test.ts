@@ -9,8 +9,9 @@ import {
   DOOR_REFUSAL_WORDS, DRIFT_STATE_LABEL, DRIFT_UNMEASURED_WORDS, KIT_WORDS as W, SOURCE_KIND_LABEL, addChoicesOf, driftAnswerOf, driftLabelOf, driftRoleWords, driftSummary,
   hookWarningOf, homeOnlyLinesOf, kitAnswerOf, KIT_PART_NAMES, kitReadWords, kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, readKitDrift,
   readKitSeed, readKitStore, doorWordText, roleRowWords, seedAnswerOf, seedEmptyMajorityWords, seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows,
-  trustNoticeOf, unmeasuredWords, heldRolesOf, sourceNameWords,
+  trustNoticeOf, unmeasuredWords, heldRolesOf, sourceNameWords, pinLineOf, KIT_LAUNCH_WORD_TEXT, KIT_PIN_CHECK_TEXT,
 } from '../src/kit/kitWords';
+import { KIT_LAUNCH_WORDS, type KitPin, type KitPinView } from '../../shared/kit';
 
 const row = (over: Partial<DriftRow> = {}): DriftRow => ({
   sessionId: 's1', account: 'acct-a', project: 'project-a', role: 'worker', state: 'same', why: null,
@@ -94,6 +95,46 @@ describe('the drift rows', () => {
     ];
     expect(sortDriftRows(rows).map((r) => r.sessionId)).toEqual(['w', 'x', 'y', 'z']);
     expect(rows.map((r) => r.sessionId)).toEqual(['z', 'y', 'x', 'w']);
+  });
+});
+
+describe('the pin line (Kit W2)', () => {
+  const PIN: KitPin = { mode: 'shadow', role: 'reviewer', digest: 'ab12cd34ef56'.padEnd(64, '0'),
+    entries: [{ name: 'ccrc', version: 'builtin', builtin: true }, { name: 'pkg-a@market-a', version: '1.0.0', builtin: false }, { name: 'pkg-b@market-a', version: '2.0.0', builtin: false }],
+    ccrcVersion: '0123456789ab', at: 1, record: 'ok', recordDetail: null };
+  const pinned = (over: Partial<KitPin> = {}, check: Extract<KitPinView, { state: 'pinned' }>['check'] = 'holds'): KitPinView => ({ state: 'pinned', pin: { ...PIN, ...over }, check });
+
+  it('no pin, or none, draws no line', () => {
+    expect(pinLineOf(undefined)).toBeNull();
+    expect(pinLineOf({ state: 'none' })).toBeNull();
+  });
+  it('a pin that holds and launched clean is quiet: mode, package count and the first 12 of its digest', () => {
+    expect(pinLineOf(pinned())).toEqual({ text: 'Pinned (shadow) · 3 packages · ab12cd34ef56', tone: 'quiet' });
+    expect(pinLineOf(pinned({ entries: [PIN.entries[0]!], mode: 'live' }))).toEqual({ text: 'Pinned (live) · 1 package · ab12cd34ef56', tone: 'quiet' });
+  });
+  it('every launch word has its sentence, a missing package names itself, and each warns', () => {
+    for (const w of KIT_LAUNCH_WORDS) expect(KIT_LAUNCH_WORD_TEXT[w], w).toMatch(/\w/);
+    expect(pinLineOf(pinned({ record: 'package-absent', recordDetail: 'pkg-a@market-a' })))
+      .toEqual({ text: 'Pinned (shadow): a package is not on the fleet box (pkg-a@market-a)', tone: 'warn' });
+    expect(pinLineOf(pinned({ record: 'lane-env-unreadable' }))).toEqual({ text: 'Pinned (shadow): its lane\'s settings could not be read', tone: 'warn' });
+  });
+  it('a check that does not hold warns, before any launch word, and no wire word reaches the screen raw', () => {
+    for (const c of ['digest-differs', 'route-differs', 'route-unmeasured'] as const) {
+      const line = pinLineOf(pinned({ record: 'package-absent', recordDetail: 'x' }, c))!;
+      expect(line).toEqual({ text: `Pinned (shadow): ${KIT_PIN_CHECK_TEXT[c]}`, tone: 'warn' });
+      expect(line.text).not.toContain(c);
+    }
+    expect(pinLineOf(pinned({}, 'route-differs'))!.text).toBe('Pinned (shadow): The pinned kit differs from the kit it was minted with');
+  });
+  it('an unreadable pin says so with its detail', () => {
+    expect(pinLineOf({ state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' }))
+      .toEqual({ text: 'Pin could not be read: the pin on the fleet box is not of its grammar', tone: 'warn' });
+  });
+  it('the drift answer keeps a pin it can read, and drops one it cannot (an older server sends none)', () => {
+    const answer = (pin: unknown) => ({ ok: true, census: { homesRead: 1, homesUnread: 0 }, rolesAt: null, rows: [{ ...row(), ...(pin === undefined ? {} : { pin }) }] });
+    expect(driftAnswerOf(answer(pinned()))!.rows[0]!.pin).toEqual(pinned());
+    expect(driftAnswerOf(answer({ state: 'pinned', pin: { ...PIN, digest: 'x' }, check: 'holds' }))!.rows[0]).not.toHaveProperty('pin');
+    expect(driftAnswerOf(answer(undefined))!.rows[0]).not.toHaveProperty('pin');
   });
 });
 

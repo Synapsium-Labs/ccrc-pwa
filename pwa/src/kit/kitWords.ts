@@ -12,8 +12,9 @@
 // order, the picker's choices and the sentences.
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles';
 import {
-  KIT_CCRC_PACKAGE, KIT_REFUSALS, KIT_SOURCE_KINDS, roleLayersHeldOf, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
-  type KitPackage, type KitPackageParts, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind, type KitStoreAnswer, type SeedExpectation, type SeedPlan,
+  KIT_CCRC_PACKAGE, KIT_REFUSALS, KIT_SOURCE_KINDS, reviveKitPinView, roleLayersHeldOf, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
+  type KitLaunchWord, type KitPackage, type KitPackageParts, type KitPinCheck, type KitPinView, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind,
+  type KitStoreAnswer, type SeedExpectation, type SeedPlan,
 } from '../../../shared/kit';
 import type { KitDoorRefusal } from '../../../shared/refusal';
 import { ApiError } from '../lib/apiError';
@@ -200,6 +201,39 @@ export function homeOnlyLinesOf(r: DriftRow): string[] {
   if (h.mcpServers.length > 0) lines.push(`MCP servers: ${h.mcpServers.join(', ')}`);
   if (h.foreignHooks > 0) lines.push(`${h.foreignHooks} ${h.foreignHooks === 1 ? 'hook' : 'hooks'} that ${h.foreignHooks === 1 ? 'is' : 'are'} not ccrc's own`);
   return lines;
+}
+
+// ── The pin (Kit W2) ──
+
+/** What ccd recorded at a pinned session's first launch, when it could not compose the kit, in words. */
+export const KIT_LAUNCH_WORD_TEXT: Readonly<Record<KitLaunchWord, string>> = {
+  'package-absent': 'a package is not on the fleet box',
+  'ccrc-package-absent': 'ccrc\'s own package is not staged on the fleet box',
+  'lane-env-unreadable': 'its lane\'s settings could not be read',
+  'route-kit-malformed': 'the kit it was minted with could not be read',
+  'kit-pin-mismatch': 'its pin no longer matches the kit it was minted with',
+};
+
+/** The server's re-measure of a pin against the route it was minted from, in words; `holds` says nothing more. */
+export const KIT_PIN_CHECK_TEXT: Readonly<Record<Exclude<KitPinCheck, 'holds'>, string>> = {
+  'digest-differs': 'The pinned kit was changed on the fleet box after its first launch',
+  'route-differs': 'The pinned kit differs from the kit it was minted with',
+  'route-unmeasured': 'The kit it was minted with could not be read, so the pin is not checked',
+};
+
+/** The one line a drift row shows for its session's pin, or null when there is none. A pin that holds and launched clean is
+ *  quiet (its mode, its package count and the first 12 of its digest); a check that does not hold, or a launch word, warns. */
+export function pinLineOf(pin: KitPinView | undefined): { text: string; tone: 'quiet' | 'warn' } | null {
+  if (pin === undefined || pin.state === 'none') return null;
+  if (pin.state === 'unreadable') return { text: `Pin could not be read: ${pin.detail}`, tone: 'warn' };
+  const head = `Pinned (${pin.pin.mode})`;
+  if (pin.check !== 'holds') return { text: `${head}: ${KIT_PIN_CHECK_TEXT[pin.check]}`, tone: 'warn' };
+  if (pin.pin.record !== 'ok') {
+    const detail = pin.pin.recordDetail === null ? '' : ` (${pin.pin.recordDetail})`;
+    return { text: `${head}: ${KIT_LAUNCH_WORD_TEXT[pin.pin.record]}${detail}`, tone: 'warn' };
+  }
+  const n = pin.pin.entries.length;
+  return { text: `${head} · ${n} ${n === 1 ? 'package' : 'packages'} · ${pin.pin.digest.slice(0, 12)}`, tone: 'quiet' };
 }
 
 const STATE_RANK: Readonly<Record<DriftRow['state'], number>> = { differs: 0, unmeasured: 1, same: 2 };
@@ -413,7 +447,10 @@ function driftRowOf(v: unknown): DriftRow | null {
   if (kit === null || !isStrings(v['loadsNow']) || !isStrings(v['missing']) || !isStrings(v['extra']) || typeof v['userSourceLoads'] !== 'boolean') return null;
   if (!isRecord(homeOnly) || !isStrings(homeOnly['skills']) || !isStrings(homeOnly['agents']) || !isStrings(homeOnly['mcpServers']) || !isCount(homeOnly['foreignHooks'])) return null;
   const why = v['why'];
+  // Kit W2: the pin, through the shared reviver; absent (an older server) or a shape this console cannot read shows no pin line.
+  const pin = v['pin'] === undefined ? null : reviveKitPinView(v['pin']);
   return {
+    ...(pin === null ? {} : { pin }),
     sessionId: v['sessionId'], account: v['account'], project: v['project'], role: v['role'], state: v['state'],
     // A reason this console does not list (a newer server's) is read as none, and `unmeasuredWords(null)` says the generic sentence.
     why: why === null ? null : (isOneOf(DRIFT_UNMEASURED_WORDS, why) ? why : null),

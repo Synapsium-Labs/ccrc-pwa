@@ -1736,7 +1736,7 @@ COMPACT_NOTE_FLOOR=1800         # D-2013 — min seconds between swap.log lines 
 # ROUTE_FIELD it names a class and is checked against `CCRC_SUBAGENT_CLASSES`;
 # inside an `inert` list it is the FIELD's name, stamped by a lane that composed
 # no `CLAUDE_CODE_SUBAGENT_MODEL` whatever class the field held.
-ROUTE_FIELDS=(class effort subagent workflow compact browser degraded inert profile automem compactwindow precompact poolset acctorder profiledigest mailhold advisor)
+ROUTE_FIELDS=(class effort subagent workflow compact browser degraded inert profile automem compactwindow precompact poolset acctorder profiledigest mailhold advisor kit)
 # `mailhold` (mid-turn mail spec 2026-11-19 §3.3): the furthest `until` may sit past this box's clock at a write,
 # `shared/mailHold.ts#MAILHOLD_REACH_S` (`mailhold-parity.test.ts` holds the two equal).
 MAILHOLD_REACH_S=360
@@ -9515,6 +9515,10 @@ EOF
   # `--advisor <model>` (`_advisor_spawn_compose`). An older ccd refuses the field by name, the whole call, so a server that
   # does not see this token sends none.
   echo route-advisor-v1
+  # `kit-route-v1` (Kit W2, D-9193): `kit` is a route field this box takes at the mint (`ws-add --route kit=…`) and pins at the
+  # session's first launch (`_kit_spawn_compose`). An older ccd refuses the field by name, the whole `ws-add`, so a server that
+  # does not see this token mints none.
+  echo kit-route-v1
   # pool-sync-installed / pool-sync-absent — whether this box pulls the projection `_pool_ok` reads (D-8015). `account-pools`
   # says this ccd CAN honour a central tag; with no timer unit nothing ever pulls one, so `_acct_pool_state` falls back to
   # the declared roster and a tag set from the PWA binds only the server. One measured fact, so exactly one word, and
@@ -10196,6 +10200,9 @@ cmd_route() {   # ccd route --session <id> --set <field>=<value> [--set ...] [--
     f="${kv%%=*}"; v="${kv#*=}"
     _route_word_in "$f" "${ROUTE_FIELDS[*]}" || die "unknown routing field '$f' (want one of: ${ROUTE_FIELDS[*]})"
     [[ "$f" == degraded || "$f" == inert ]] && die "'$f' is written by ccd only"
+    # `kit` (Kit W2, D-9193) is written once, at the mint (`ws-add --route kit=…`, composed by the review dispatch), and pinned at
+    # the session's first launch: nothing changes it after, in any form, an empty clear included, so `ccd route` refuses it.
+    [[ "$f" == kit ]] && die "kit-mint-only: the kit is written once, at the mint (ws-add --route), and never changed; nothing was touched"
     # A SESSION'S SHELL NEVER WRITES OR CLEARS A SET (CLAUDECODE set, as `_route_fable_shell` reads it; plan slug
     # a-session-shell-cannot-write-its-own-set): from pool set PR A2 a standing set binds placement. The designate door,
     # composed by the server, is not a session's shell. Before the empty-value clear, so a clear is refused too.
@@ -22364,7 +22371,7 @@ _route_any() {   # id — 0 iff ANY routing field file exists (spec §5.1: a ses
   # Nor `profiledigest` (Overlord W1 sandbox): `_profile_spawn_compose` reads it, and an Overlord row is not a routed row.
   # Nor `mailhold` (mid-turn mail spec §3.3): the session hook reads it, and a held row is not a routed row. Nor `advisor` (D-8967).
   local f
-  for f in "${ROUTE_FIELDS[@]}"; do case "$f" in browser|profile|automem|compactwindow|precompact|poolset|acctorder|profiledigest|mailhold|advisor) ;; *) [[ -e "$REG/$1.$f" ]] && return 0 ;; esac; done
+  for f in "${ROUTE_FIELDS[@]}"; do case "$f" in browser|profile|automem|compactwindow|precompact|poolset|acctorder|profiledigest|mailhold|advisor|kit) ;; *) [[ -e "$REG/$1.$f" ]] && return 0 ;; esac; done
   return 1
 }
 # @ccd-lib:poolset — a session's pool set (the Overlord's W1, C46): its bounds, its spelling's parser and the ordered list's shape check, which `_route_valid` reads, live in ccd/lib/pool-set.sh
@@ -22417,6 +22424,10 @@ _route_valid() {   # field value — THREE answers, because two of them are two 
     # `mailhold` (mid-turn mail spec §3.3): the grammar and the two role words only, copied character for character from
     # `shared/mailHold.ts#MAILHOLD_RE_BODY`. The bound on `until` is `cmd_route`'s, at the write site.
     advisor)  _route_word_in "$v" "fable opus" ;;   # the coordinator advisor's model (D-8967); the server decides who
+    # `kit` (Kit W2, D-9193): `server/src/kit/kitRoute.ts#encodeKitRoute`'s grammar by shape, at most 1024 bytes, holding the
+    # built-in `ccrc=builtin` entry; the role must be a launch profile's row. Its order and uniqueness are the encoder's.
+    kit)      (( ${#v} <= 1024 )) && [[ "$v" =~ ^v1:(shadow|live):([a-z]{1,16}):[0-9a-f]{64}:([a-z0-9._@-]{1,96}=[A-Za-z0-9._+-]{1,64})(,[a-z0-9._@-]{1,96}=[A-Za-z0-9._+-]{1,64})*$ ]] \
+                && [[ ",${v##*:}," == *,ccrc=builtin,* ]] && jq -e --arg r "${BASH_REMATCH[2]}" 'has($r)' "$LAUNCH_PROFILES_JSON" >/dev/null 2>&1 ;;
     mailhold) [[ "$v" =~ ^([123456789][0123456789]{0,10}):((coordinator|overlord)\.[123456789][0123456789]{0,9})(,(coordinator|overlord)\.[123456789][0123456789]{0,9}){0,7}$ ]] ;;
     # `degraded` is the four CLASS names WITHOUT `default` — a session cannot
     # degrade TO "no override" — and they are DERIVED from `ROUTE_CLASSES`
@@ -26582,6 +26593,80 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
   fi
   ADVISOR_SPAWN_FLAGS="${ADVISOR_SPAWN_FLAGS:+$ADVISOR_SPAWN_FLAGS }--advisor $want"; _reg_set "$id" advisorspawn "$want $now" || true
 }
+# THE KIT'S PIN (Kit W2, spec K8, K13; D-9193; plan 2026-11-30-kit-w2-one-lane Task 6). The review dispatch mints a reviewer with
+# the route field `kit` (`v1:<mode>:<role>:<digest>:<name>=<version>,…`, checked at the mint by `_route_valid`). At the
+# session's FIRST launch (no `$REG/<id>.started`, no pin) this writes the pin `$REG/<id>.kitpin`, one line, before the pane:
+#   v=1 mode=<m> role=<r> digest=<64hex> entries=<name=version,…> ccrc=<version|-> at=<epoch> record=<ok|word[:name]>
+# `ccrc` is the ccrc package version the install spine staged (`$REG/kit/ccrc/current`, `_inst_kit_ccrc`), `-` when none.
+# `record` is what composing the kit found, in this order: `ccrc-package-absent`; `package-absent:<name>`, the first package
+# with no directory `~/.ccrc/kit/<name>/<version>`; `lane-env-unreadable`, the lane's settings.json, whose `env` a kit launch
+# carries by value, not readable as an object; else `ok`. ccd is the pin's one writer, and `_reg_purge` takes it with the row.
+# A session started before it carried a pin is never pinned later (K8), and a pin is never re-derived: every later spawn (a
+# swap, a resume, a rescue, a supervisor restart) reads the pin alone, checks that its entries still hash to its digest and
+# equal the route's, and asks no server, store or agent. A mismatch is journalled `kit-pin-mismatch`.
+# SHADOW ONLY IN THIS WAVE: whatever the mode, this composes NOTHING onto the launch (the `kit-launch` row's gate holds the
+# server to `shadow`; the live arm is PR B's). At the first launch it journals what the launch would carry, names and counts
+# only, never a value of the lane env:
+#   kit-shadow <id>: would carry <n> packages (<digest12>): --setting-sources project,local --plugin-dir <dir>… ; settings: env <k> keys, statusLine, hooks <e> events
+# or `kit-shadow-refused <id>: <record>`. No `--strict-mcp-config`: Task 1's M2 measured it dropping a --plugin-dir package's
+# own tool server, and Route B already switches the home's servers off. It never fails a spawn.
+KIT_STORE_DIR="$HOME/.ccrc/kit"
+_kit_entries_digest() {   # "name=version,…" -> the sha256 hex `kitDigestOf` computes (JSON of [{name, version, builtin}] in name order, no newline)
+  jq -rn --arg l "$1" '[$l | split(",")[] | split("=") | {name: .[0], version: .[1], builtin: (.[0] == "ccrc" and .[1] == "builtin")}] | sort_by(.name) | tojson' 2>/dev/null \
+    | tr -d '\n' | _plat_sha256 | cut -d' ' -f1
+}
+_kit_spawn_compose() {   # id wrapper -> writes the pin at the first launch and journals the would-be composition; composes nothing; never fails
+  local id="$1" wrapper="$2" route="" pin="" mode role digest list cv="-" rec=ok e name cfg envkeys=0 hooks=0 now flags pkg
+  local -a ents=() dirs=()
+  _reg_get_to route "$id" kit 2>/dev/null || route=""
+  if [[ -e "$REG/$id.kitpin" || -L "$REG/$id.kitpin" ]]; then
+    _reg_get_to pin "$id" kitpin 2>/dev/null || pin=""
+    if [[ ! "$pin" =~ ^v=1\ mode=(shadow|live)\ role=([a-z]{1,16})\ digest=([0-9a-f]{64})\ entries=([^\ ]+)\ ccrc=([0-9a-f]{12}|-)\ at=([0-9]{1,13})\ record=([^\ ]+)$ ]]; then
+      echo "$(date '+%F %T') kit-pin-mismatch $id: the pin could not be read" >> "$REG/swap.log"; return 0
+    fi
+    mode="${BASH_REMATCH[1]}" role="${BASH_REMATCH[2]}" digest="${BASH_REMATCH[3]}" list="${BASH_REMATCH[4]}"
+    if [[ "$(_kit_entries_digest "$list")" != "$digest" ]]; then
+      echo "$(date '+%F %T') kit-pin-mismatch $id: the pin's entries no longer hash to its digest" >> "$REG/swap.log"
+    elif [[ -n "$route" && "$route" != "v1:$mode:$role:$digest:$list" ]]; then
+      echo "$(date '+%F %T') kit-pin-mismatch $id: the route's kit is not the pin's" >> "$REG/swap.log"
+    fi
+    return 0
+  fi
+  [[ -n "$route" ]] || return 0
+  [[ -e "$REG/$id.started" || -L "$REG/$id.started" ]] && return 0
+  if ! _route_valid kit "$route" || [[ ! "$route" =~ ^v1:(shadow|live):([a-z]{1,16}):([0-9a-f]{64}):([^:]+)$ ]]; then
+    echo "$(date '+%F %T') kit-shadow-refused $id: route-kit-malformed" >> "$REG/swap.log"; return 0
+  fi
+  mode="${BASH_REMATCH[1]}" role="${BASH_REMATCH[2]}" digest="${BASH_REMATCH[3]}" list="${BASH_REMATCH[4]}"
+  [[ "$(_kit_entries_digest "$list")" == "$digest" ]] \
+    || { echo "$(date '+%F %T') kit-shadow-refused $id: route-kit-malformed" >> "$REG/swap.log"; return 0; }
+  # The ccrc package the install spine staged, then every other package's directory in the store.
+  { IFS= read -r cv < "$REG/kit/ccrc/current"; } 2>/dev/null || cv=""
+  if [[ "$cv" =~ ^[0-9a-f]{12}$ && -d "$REG/kit/ccrc/$cv" ]]; then
+    dirs+=("$REG/kit/ccrc/$cv")
+    hooks=$(jq -r '.hooks | if type == "object" then length else 0 end' "$REG/kit/ccrc/$cv/ccrc-launch-settings.json" 2>/dev/null) || hooks=0
+  else cv="-" rec=ccrc-package-absent; fi
+  IFS=, read -ra ents <<< "$list"
+  for e in "${ents[@]}"; do
+    name="${e%%=*}"; [[ "$name" == ccrc ]] && continue
+    pkg="$KIT_STORE_DIR/$name/${e#*=}"
+    if [[ -d "$pkg" ]]; then dirs+=("$pkg"); elif [[ "$rec" == ok ]]; then rec="package-absent:$name"; fi
+  done
+  # The lane env a kit launch carries by value: its key count only. An absent settings file is a lane with no env.
+  cfg=$(_ccrc_cfg_dir "$wrapper" 2>/dev/null) || cfg=""
+  if [[ -z "$cfg" ]]; then [[ "$rec" != ok ]] || rec=lane-env-unreadable
+  elif [[ -e "$cfg/settings.json" || -L "$cfg/settings.json" ]]; then
+    envkeys=$(jq -e 'if type == "object" then (.env // {}) | if type == "object" then keys | length else error("env") end else error("shape") end' "$cfg/settings.json" 2>/dev/null) \
+      || { envkeys=0; [[ "$rec" != ok ]] || rec=lane-env-unreadable; }
+  fi
+  printf -v now '%(%s)T' -1
+  _reg_set "$id" kitpin "v=1 mode=$mode role=$role digest=$digest entries=$list ccrc=$cv at=$now record=$rec" \
+    || { echo "$(date '+%F %T') kit-shadow-refused $id: the pin could not be written" >> "$REG/swap.log"; return 0; }
+  if [[ "$rec" != ok ]]; then echo "$(date '+%F %T') kit-shadow-refused $id: $rec" >> "$REG/swap.log"; return 0; fi
+  flags="--setting-sources project,local"
+  for pkg in "${dirs[@]}"; do flags+=" --plugin-dir $pkg"; done
+  echo "$(date '+%F %T') kit-shadow $id: would carry ${#ents[@]} packages (${digest:0:12}): $flags ; settings: env $envkeys keys, statusLine, hooks $hooks events" >> "$REG/swap.log"
+}
 # THE ROLE'S COMPACTION TEXT (Overlord W1a compaction, spec §3.3.9 C51): the row's `compactText`, which
 # `_auto_compact_check` types after `/compact`. Only when the route carries `compactwindow` too, which the lane writes
 # only while `continuity` is live (decision compaction-text-follows-continuity, ruling R8): arming `launch-profile`
@@ -27236,6 +27321,7 @@ _spawn_start() {   # id mode(new|resume) -> creates the tmux session, sets SPAWN
   # THE FLEET PINS (D-8173), for EVERY row, LAST: the auto-continue, inbox and idle-compaction rulings merge into the one `--settings`.
   _fleet_spawn_compose "$id" "$launchflags"; launchflags="$FLEET_SPAWN_FLAGS"
   _profile_spawn_compose "$id" "$launchflags" || die "$id: launch profile refused, no pane started (swap.log names the step)"; launchflags="$PROFILE_SPAWN_FLAGS"; resenv="$resenv${PROFILE_SPAWN_ENV:+ $PROFILE_SPAWN_ENV}"
+  _kit_spawn_compose "$id" "$wrapper"   # the kit's pin at the first launch (Kit W2, D-9193): shadow only, composes nothing, never fails
   _advisor_spawn_compose "$id" "$launchflags"; launchflags="$ADVISOR_SPAWN_FLAGS"   # the coordinator advisor (D-8967), never fails
   # COLORTERM=truecolor so Claude Code emits 24-bit colour (it otherwise quantises
   # to 256, collapsing its palette). tmux passes it through to the terminal-drawer
@@ -45552,12 +45638,14 @@ cmd_kit_homes() {   # --all
   # kit store and to measure drift. It opens home files read-only: it writes nothing, takes no lock, never names the secret
   # directory, and never prints a command, an argument, an environment or a URL's userinfo, query or fragment. A hook is its
   # event and the first 12 hex of the sha256 of its command string; ccd does not decide whose it is (the server compares).
-  # `ccrcSkills` lists which of a home's skills are ccrc's own (`ccrc-<x>` with a staged tree `~/.cc-sessions/<x>-skill`, names only).
+  # `ccrcSkills` lists which of a home's skills are ccrc's own: those the installed ccrc package names (Kit W2, names only),
+  # and `ccrcPackage` says what that package is (`_kit_ccrc_package`), once for the whole census.
   # Walks the roster as `_docs_folder_py` does. A part that is not there is `absent`, one that cannot be read `unreadable`,
   # one that read but is not the expected shape `malformed`; none stops another part or another home.
   [[ $# -eq 1 && "${1-}" == --all ]] || die "usage: ccd kit-homes --all"
   command -v jq >/dev/null 2>&1 || die "kit-homes: jq is not installed"
   local acct dir home homes=()
+  _kit_ccrc_package
   for acct in "${CCRC_ACCOUNTS[@]}"; do
     dir=$(_ccrc_cfg_dir "$acct")
     home=$(_kit_home "$acct" "$dir")
@@ -45566,7 +45654,7 @@ cmd_kit_homes() {   # --all
     jq -es 'length == 1 and (.[0] | type == "object" and (.account | type == "string"))' >/dev/null 2>&1 <<<"$home" || home=$(_kit_home_unread "$acct" census-failed)
     homes+=("$home")
   done
-  printf '%s\n' ${homes[@]+"${homes[@]}"} | jq -sc '{v: 1, verb: "kit-homes", ok: true, homes: .}'
+  printf '%s\n' ${homes[@]+"${homes[@]}"} | jq -sc --argjson p "$_KIT_PKG" '{v: 1, verb: "kit-homes", ok: true, homes: ., ccrcPackage: $p}'
 }
 
 _kit_present() {   # path -> rc 0 there, 1 absent, 2 unmeasured (its parent cannot be searched: absent is not a guess)
@@ -45705,10 +45793,22 @@ _kit_home_unread() {   # account detail -> the object of a home that could not b
     enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: []}'
 }
 
-_kit_ccrc_skills() {   # skills-json -> the JSON list of those that are ccrc's own: `ccrc-<x>` with a staged tree `$REG/<x>-skill` (directory names only, no second list)
-  local n own=()
-  while IFS= read -r n; do if [[ "$n" == ccrc-?* && -d "$REG/${n#ccrc-}-skill" ]]; then own+=("$n"); fi; done < <(jq -r '.[]' <<<"$1")
-  printf '%s\n' ${own[@]+"${own[@]}"} | jq -Rsc 'split("\n") | map(select(length != 0))'
+_kit_ccrc_package() {   # -> _KIT_PKG: the installed ccrc package (Kit W2), {state: "read", version, skills} | {state: "absent"} | {state: "unreadable"}
+  # The install spine's `_inst_kit_ccrc` names the current version in `$REG/kit/ccrc/current` (one line of 12 hex) and stages
+  # its skills under `$REG/kit/ccrc/<version>/skills/`. Read once a census. Unmeasured is never empty: a `current` that
+  # cannot be read, is not 12 hex, or names a version whose skills cannot be listed is `unreadable`, never no package.
+  local v=""
+  _kit_present "$REG/kit/ccrc/current"
+  case $? in 1) _KIT_PKG='{"state":"absent"}'; return 0 ;; 2) _KIT_PKG='{"state":"unreadable"}'; return 0 ;; esac
+  { [[ -f "$REG/kit/ccrc/current" ]] && IFS= read -r v < "$REG/kit/ccrc/current"; } 2>/dev/null
+  [[ "$v" =~ ^[0-9a-f]{12}$ ]] || { _KIT_PKG='{"state":"unreadable"}'; return 0; }
+  _kit_names "$REG/kit/ccrc/$v/skills" dirs
+  [[ "$_KIT_ST" == read ]] || { _KIT_PKG='{"state":"unreadable"}'; return 0; }
+  _KIT_PKG=$(jq -nc --arg v "$v" --argjson s "$_KIT_V" '{state: "read", version: $v, skills: $s}')
+}
+
+_kit_ccrc_skills() {   # skills-json package-json -> the JSON list of a home's skills that are ccrc's own: those the installed ccrc package names (none while it is not read)
+  jq -nc --argjson k "$1" --argjson p "$2" 'if $p.state == "read" then [$k[] | select(. as $n | $p.skills | index($n))] else [] end'
 }
 
 _kit_home() {   # account config-dir -> one home object (a JSON line)
@@ -45729,7 +45829,7 @@ _kit_home() {   # account config-dir -> one home object (a JSON line)
   uc="$dir/.claude.json"; [[ "${dir%/}" == "$HOME/.claude" ]] && uc="$HOME/.claude.json"
   _kit_json "$uc" '[]' 'if type == "object" then (if has("mcpServers") then .mcpServers else {} end) | if type == "object" then keys else error("shape") end else error("shape") end'; sU="$_KIT_ST"; vU="$_KIT_V"
   jq -nc --arg acct "$acct" --arg sS "$sS" --arg sL "$sL" --arg sP "$sP" --arg sM "$sM" --arg sK "$sK" --arg sA "$sA" --arg sU "$sU" \
-    --argjson S "$vS" --argjson L "$vL" --argjson P "$vP" --argjson M "$vM" --argjson K "$vK" --argjson A "$vA" --argjson U "$vU" --argjson C "$(_kit_ccrc_skills "$vK")" \
+    --argjson S "$vS" --argjson L "$vL" --argjson P "$vP" --argjson M "$vM" --argjson K "$vK" --argjson A "$vA" --argjson U "$vU" --argjson C "$(_kit_ccrc_skills "$vK" "$_KIT_PKG")" \
     '{account: $acct, state: "read", detail: null,
       parts: {settings: $sS, settingsLocal: $sL, installedPlugins: $sP, marketplaces: $sM, skills: $sK, agents: $sA, userConfig: $sU},
       enabledPlugins: ($S.enabled + $L.enabled), installedPlugins: $P, marketplaces: $M, skills: $K, ccrcSkills: $C, agents: $A, mcpServers: $U, hooks: ($S.hooks + $L.hooks)}'

@@ -121,15 +121,56 @@ describe('ccd kit-homes: the census of a full home', () => {
     });
   });
 
-  it('ccrcSkills names the home\'s ccrc-<x> skills whose staged tree ~/.cc-sessions/<x>-skill exists, and no others', () => {
-    // `worker` has a staged tree too, but it is no `ccrc-` name: the prefix is part of the rule.
-    for (const s of ['ccrc-worker', 'ccrc-history', 'skill-op', 'worker']) mkdir('acct-a', `skills/${s}`);
-    fs.mkdirSync(path.join(h.home, '.cc-sessions', 'worker-skill'), { recursive: true });
-    const a = homeOf(census().line, 'acct-a');
-    expect(a.skills).toEqual(['ccrc-history', 'ccrc-worker', 'skill-op', 'worker']);
-    expect(a.ccrcSkills).toEqual(['ccrc-worker']);
+  /** Plants the installed ccrc package: `kit/ccrc/<v>/skills/<name>/` for each name, and `current` naming <v>. */
+  const V12 = '0123456789ab';
+  const plantPackage = (skills: string[], version = V12): void => {
+    const root = path.join(h.home, '.cc-sessions', 'kit', 'ccrc');
+    fs.mkdirSync(path.join(root, version, 'skills'), { recursive: true });
+    for (const s of skills) fs.mkdirSync(path.join(root, version, 'skills', s), { recursive: true });
+    fs.writeFileSync(path.join(root, 'current'), `${version}\n`);
+  };
+
+  it('ccrcSkills names the home\'s skills the installed ccrc package holds (graphify too, ccrc-overlord never), and no others', () => {
+    plantPackage(['ccrc-worker', 'graphify']);
+    // A staged tree no longer decides anything: `ccrc-history` has one here, the package does not name it.
+    fs.mkdirSync(path.join(h.home, '.cc-sessions', 'history-skill'), { recursive: true });
+    for (const s of ['ccrc-worker', 'graphify', 'ccrc-overlord', 'ccrc-history', 'mine']) mkdir('acct-a', `skills/${s}`);
+    const { line } = census();
+    const a = homeOf(line, 'acct-a');
+    expect(a.skills).toEqual(['ccrc-history', 'ccrc-overlord', 'ccrc-worker', 'graphify', 'mine']);
+    expect(a.ccrcSkills).toEqual(['ccrc-worker', 'graphify']);
+    expect(line.ccrcPackage).toEqual({ state: 'read', version: V12, skills: ['ccrc-worker', 'graphify'] });
     // An unreadable home (its directory is missing) answers an empty list, never an absent field.
-    expect(homeOf(census().line, 'acct-c').ccrcSkills).toEqual([]);
+    expect(homeOf(line, 'acct-c').ccrcSkills).toEqual([]);
+  });
+
+  it('no kit/ccrc/current: ccrcPackage is absent and no home has a ccrc skill, however it is named', () => {
+    for (const s of ['ccrc-worker', 'graphify']) mkdir('acct-a', `skills/${s}`);
+    fs.mkdirSync(path.join(h.home, '.cc-sessions', 'worker-skill'), { recursive: true });
+    const { line } = census();
+    expect(line.ccrcPackage).toEqual({ state: 'absent' });
+    expect(homeOf(line, 'acct-a').skills).toEqual(['ccrc-worker', 'graphify']);
+    expect(homeOf(line, 'acct-a').ccrcSkills).toEqual([]);
+  });
+
+  it('a current that is not 12 lowercase hex reads unreadable, never absent, and no home has a ccrc skill', () => {
+    plantPackage(['ccrc-worker']);
+    for (const bad of ['not-a-version\n', '0123456789AB\n', '', '0123456789abcdef\n']) {
+      fs.writeFileSync(path.join(h.home, '.cc-sessions', 'kit', 'ccrc', 'current'), bad);
+      mkdir('acct-a', 'skills/ccrc-worker');
+      const { line } = census();
+      expect(line.ccrcPackage, JSON.stringify(bad)).toEqual({ state: 'unreadable' });
+      expect(homeOf(line, 'acct-a').ccrcSkills).toEqual([]);
+    }
+  });
+
+  it('a current naming a version whose skills directory is missing reads unreadable', () => {
+    plantPackage(['ccrc-worker']);
+    fs.writeFileSync(path.join(h.home, '.cc-sessions', 'kit', 'ccrc', 'current'), 'ffffffffffff\n');
+    mkdir('acct-a', 'skills/ccrc-worker');
+    const { line } = census();
+    expect(line.ccrcPackage).toEqual({ state: 'unreadable' });
+    expect(homeOf(line, 'acct-a').ccrcSkills).toEqual([]);
   });
 
   it('ccrc\'s own hook, planted as the installer registers it, prints the fingerprint the drift decider compares', () => {

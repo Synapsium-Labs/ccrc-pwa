@@ -1,0 +1,31 @@
+{
+  "v": 1,
+  "name": "ccrc",
+  "skills": {
+    "ccrc-coordinator": { "tree": "coordinator-skill" },
+    "ccrc-worker": { "tree": "worker-skill" },
+    "ccrc-reviewer": { "tree": "reviewer-skill" },
+    "ccrc-history": { "tree": "history-skill" },
+    "ccrc-linear": { "tree": "linear-skill" },
+    "graphify": { "tree": "graphify-skill" }
+  },
+  "settings": {
+    "hooks": {
+      "PermissionRequest": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }],
+      "PostCompact": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }],
+      "PostModelSwitch": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }],
+      "PostToolUse": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }],
+      "PreCompact": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }],
+      "PreModelSwitch": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }],
+      "PreToolUse": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }], "matcher": "*" }],
+      "SessionEnd": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "type": "command" }] }],
+      "SessionStart": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }],
+      "Stop": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }],
+      "StopFailure": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }],
+      "SubagentStart": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }],
+      "SubagentStop": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }],
+      "UserPromptSubmit": [{ "hooks": [{ "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"", "timeout": 600, "type": "command" }] }]
+    },
+    "statusLine": { "command": "bash \"$HOME/.claude/statusline-command.sh\"", "type": "command" }
+  }
+}

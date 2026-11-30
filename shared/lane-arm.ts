@@ -77,6 +77,9 @@ export const LANE_ARM_MARKER: Readonly<Partial<Record<LaneArmLane, string>>> = {
  *  would have injected there while the row is Shadow (`ccd/session-hook.sh`'s `_hook_roster_card`). The card names it,
  *  so the operator knows what to read before going live. */
 export const ROSTER_CARD_SHADOW_LOG = '~/.ccrc/roster-card-shadow.log';
+/** Where the kit row's shadow record lives on the fleet box, `~`-relative (Kit W2): ccd appends a `kit-shadow` or
+ *  `kit-shadow-refused` line for each reviewer's first launch while the row is Shadow (`_kit_spawn_compose`). */
+export const KIT_LAUNCH_SHADOW_LOG = '~/.cc-sessions/swap.log';
 
 /** The field of the `GET /api/runs` reply that carries the roster card's switch to the session hook (R-6's "Readers"):
  *  `live` or `shadow`, absent when the server could not read the row. The hook arms the card on an exact `live` only. */

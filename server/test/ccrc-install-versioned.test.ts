@@ -129,6 +129,10 @@ describe('ccrc install: the order is stated in one place', () => {
       // `CCRC_SKILL_SRC` to a vendored `~/.cc-sessions` tree, and this
       // skill's source of truth is the installed package instead (spec §B).
       '_inst_graphify_skill',
+      // Kit W2 (Task 2). Right after the two steps that stage the trees it copies: `_inst_skills` places the five
+      // `~/.cc-sessions/<x>-skill` trees and `_inst_graphify_skill` the assembled graphify one, and this step builds the
+      // `ccrc` package from them. It writes into no account home.
+      '_inst_kit_ccrc',
       // D-1160. Immediately before the exclude writer, because the two are the
       // sweep's two preconditions and they read best together: this one keeps
       // ccrc's OWN artifacts (`.remember/`, `.superpowers/`, `.claude/`,

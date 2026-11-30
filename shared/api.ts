@@ -24,6 +24,7 @@ import type { CoordCapNow } from './runCap.js';
 import type { ApprovalParkWord, ApprovalRulingAuthority, ApprovalRulingFamily } from './approval-park.js';
 import type { LandingWrite } from './landingLine.js';
 import { hookEventIs, type HookEvent } from './hook-events.js';
+import { reviveKitPinView, type KitPinView } from './kit.js';
 import { providerRetryOf, type ProviderRetryWire } from './provider-retry-wire.js';
 import { PROGRAMME_RUN_REFUSAL_MAP, PROGRAMME_STORED_STATES, type ProgrammeLifecycleFields, type ProgrammeRunRefuseCode, type ProgrammesLifecycleAnswer, type ProgrammesWindowAnswer, type ProgrammeStoredState } from './programmeLifecycle.js';
 
@@ -349,6 +350,10 @@ export interface FleetSession {
    *  `$REG/<id>.advisorspawn` (`registry.ts#advisorSpawnOf`); null: no record. ABSENT (optional): an older server. The roll's
    *  `advisor-stale` reason compares it with `route.fields.advisor` (`advisorStaleOf`). ADDITIVE. */
   advisorSpawn?: AdvisorSpawnRecord | 'unreadable' | null;
+  /** The kit ccd pinned at this session's first launch (Kit W2, D-9193), as the server re-measured it against the route's
+   *  `kit` (`server/src/kit/kitRoute.ts#kitPinViewOf`): the pin and its check, or why it could not be read. ABSENT: no pin (a
+   *  session not minted with a kit), or an older server. Display only (the Kit place): nothing decides on it. ADDITIVE. */
+  kitPin?: KitPinView;
   /** The coordinator advisor's readout (spec §6): its state, today's calls and tokens against the cap, and which act applies
    *  a change. Present only for a session the advisor touches (its route asks for one, its spawn applied one, or it made
    *  calls today); computed once by the server (`advisorReadoutOf`), rendered by `pwa/src/fleet/advisorWords.ts`. ADDITIVE. */
@@ -3557,6 +3562,8 @@ export function reviveFleetSession(raw: unknown, unnamedSpawnWord: UnnamedSpawnW
       // The coordinator advisor's two fields: display and a roll reason; a present value this build cannot read revives as
       // null (the spawn record) or is dropped (the readout), never a guess.
       ...(o['advisorSpawn'] === undefined ? {} : { advisorSpawn: reviveAdvisorSpawn(o['advisorSpawn']) }),
+      // Kit W2: the pin's view, display only; one this build cannot read is dropped, never a guess.
+      ...((k) => (k === null ? {} : { kitPin: k }))(o['kitPin'] === undefined ? null : reviveKitPinView(o['kitPin'])),
       ...((a) => (a === null ? {} : { advisor: a }))(reviveFleetAdvisor(o['advisor'])),
       // Absent → null, exactly as `optSubagents` degrades: a snapshot written
       // before this field existed is ignorant of the count, not a witness to
@@ -6514,8 +6521,13 @@ export function parseWaveDoneSignals(body: string): WaveDoneSignals {
  * `advisor` (coordinator advisor, D-8967) is `fable`/`opus`: the model a coordinator's next spawn passes as `--advisor`.
  * Its one writer is the launch-profile lane (`advisorFor`); ccd refuses it at the mint and from a session's shell, records
  * what each spawn applied in `$REG/<id>.advisorspawn`, and an empty value clears it.
+ * `kit` (Kit W2, spec K8, K13; D-9193) is the kit a session is minted with: `v1:<mode>:<role>:<digest>:<name>=<version>,…`
+ * (`server/src/kit/kitRoute.ts`, its one encoder and reader). Its one writer is the review dispatch's mint
+ * (`ws-add --route kit=…`, behind `kit-route-v1`); ccd refuses it from `ccd route` in every form, so nothing changes it
+ * after the mint, and ccd pins it at the session's first launch in `$REG/<id>.kitpin`. Lane-only by position: no door's
+ * body may name it.
  */
-export const ROUTE_WRITABLE_FIELDS = ['class', 'effort', 'subagent', 'workflow', 'compact', 'browser', 'profile', 'automem', 'compactwindow', 'precompact', 'poolset', 'acctorder', 'profiledigest', 'mailhold', 'advisor'] as const;
+export const ROUTE_WRITABLE_FIELDS = ['class', 'effort', 'subagent', 'workflow', 'compact', 'browser', 'profile', 'automem', 'compactwindow', 'precompact', 'poolset', 'acctorder', 'profiledigest', 'mailhold', 'advisor', 'kit'] as const;
 /** The route fields only a server lane writes (Overlord W1a; "one writer per route field: the lane"): the launch-profile
  *  lane's four (`profiledigest` since the W1 sandbox), the generations lane's `precompact`, the pool set's two (W1),
  *  written by the designation's doors, the mail-hold projection's `mailhold`, and the coordinator advisor's `advisor`.

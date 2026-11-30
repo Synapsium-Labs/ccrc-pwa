@@ -233,8 +233,10 @@ diff of these hunks against the named base), per `ccrc-coordinator`'s peer proto
   - `KIT_ROUTE_MODES = ['shadow','live']`;
   - `KitRouteValue { mode; role: FleetRole; digest: string; entries: KitEntry[] }`;
   - `encodeKitRoute(v): string` and `parseKitRoute(s): KitRouteValue | null`. The grammar is
-    `v1.<mode>.<role>.<digest64>.<name>=<version>,…`, entries sorted by name, at most `KIT_ROUTE_MAX_BYTES = 1024`;
-    a name is `[a-z0-9._@-]{1,96}` and a version `[A-Za-z0-9._+-]{1,64}`;
+    `v1:<mode>:<role>:<digest64>:<name>=<version>,…`, entries sorted by name and always holding `ccrc=builtin`, at most
+    `KIT_ROUTE_MAX_BYTES = 1024`; a name is `[a-z0-9._@-]{1,96}` and a version `[A-Za-z0-9._+-]{1,64}`. (As built: `:`
+    separates the header fields, since a version holds `.`; the encoder and both readers live in `kitRoute.ts`, because
+    `shared/kit.ts` stays type-only.);
   - `KIT_LAUNCH_WORDS = ['package-absent','ccrc-package-absent','lane-env-unreadable','route-kit-malformed','kit-pin-mismatch']`
     and `KitLaunchWord`, its member type;
   - `KitPin { mode; role; digest; entries: KitEntry[]; ccrcVersion: string | null; at: number; record: 'ok' | KitLaunchWord; recordDetail: string | null }`,

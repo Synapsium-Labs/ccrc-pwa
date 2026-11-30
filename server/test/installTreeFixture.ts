@@ -263,6 +263,8 @@ export const TREE_FILES = [
   'ccd/compact-card.mjs',
   // The launch profiles ccd renders at a profile-naming spawn (Overlord W1a); `_inst_files` places it under `.cc-sessions/lib`.
   'ccd/lib/launch-profiles.json',
+  // The ccrc package's one definition (Kit W2); `_inst_kit_ccrc` reads it from the placed tree and refuses without it.
+  'ccd/lib/kit-ccrc.json',
   // The Overlord's constitution (W1 sandbox); `_inst_files` places it under `.cc-sessions/lib`.
   'ccd/lib/overlord-constitution.md',
   // The transcript reader ccd and the doctor load with `jq -L` (ARCH-65); `_inst_files` places it under `.cc-sessions/lib`.

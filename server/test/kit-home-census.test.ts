@@ -222,6 +222,35 @@ describe('readHomeCensus: what passes through untouched', () => {
     expect(r.kind).toBe('read');
     if (r.kind === 'read') expect(r.line.homes[0]!.ccrcSkills).toBeUndefined();
   });
+  it.each([
+    ['absent', { state: 'absent' }],
+    ['unreadable', { state: 'unreadable' }],
+    ['read', { state: 'read', version: '0123456789ab', skills: ['ccrc-worker', 'graphify'] }],
+    ['read with no skills named', { state: 'read', version: '0123456789ab', skills: [] }],
+  ])('ccrcPackage (Kit W2): the %s shape passes through, and a line without it is read', async (_n, pkg) => {
+    const line = lineOf([goodHome()], { ccrcPackage: pkg });
+    expect(await readHomeCensus(lineRunner(line), CAPS)).toEqual({ kind: 'read', line: line as unknown as CensusLine });
+    const without = lineOf([goodHome()]);
+    const r = await readHomeCensus(lineRunner(without), CAPS);
+    expect(r.kind).toBe('read');
+    if (r.kind === 'read') expect(r.line.ccrcPackage).toBeUndefined();
+  });
+  it('ccrcPackage that is not one of its three shapes makes the line unreadable (shape: field ccrcPackage)', async () => {
+    const bad: unknown[] = [
+      { state: 'read', version: 'a'.repeat(64), skills: [] },
+      { state: 'read', version: '0123456789ab' },
+      { state: 'read', version: '0123456789ab', skills: ['ok', 3] },
+      { state: 'read', skills: [] },
+      { state: 'stale' },
+      { version: '0123456789ab', skills: [] },
+      'absent',
+      null,
+    ];
+    for (const pkg of bad) {
+      const r = await readHomeCensus(lineRunner(lineOf([goodHome()], { ccrcPackage: pkg })), CAPS);
+      expect(r, JSON.stringify(pkg)).toEqual({ kind: 'unreadable', detail: 'shape: field ccrcPackage' });
+    }
+  });
   it('an empty home list is a read census of no homes, not unreadable', async () => {
     expect(await readHomeCensus(lineRunner(lineOf([])), CAPS)).toEqual({ kind: 'read', line: lineOf([]) as unknown as CensusLine });
   });

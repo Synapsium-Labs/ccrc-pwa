@@ -58,7 +58,7 @@ export interface KitRouteDeps {
   readonly runCcd: RunCcd;
   readonly fleetState: () => Pick<FleetState, 'ccdVerbs'> | undefined;
   /** The current measured fleet listing, or null when the latest listing failed or is not available (`fleet-unmeasured`). */
-  readonly fleet: () => readonly (Pick<FleetSession, 'id' | 'wrapper' | 'project' | 'unmeasured'> & RowStandingFacts)[] | null;
+  readonly fleet: () => readonly (Pick<FleetSession, 'id' | 'wrapper' | 'project' | 'unmeasured' | 'kitPin'> & RowStandingFacts)[] | null;
   readonly profileRoles: () => KitProfileRoles | null;
   readonly now: () => number;
 }
@@ -127,10 +127,12 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const layerOf = (scope: KitLayerScope, key: string): KitLayer | null => view.layers.find((l) => l.scope === scope && l.key === key) ?? null;
     const rows = fleet.filter((s) => rowStanding(s) !== 'gone').map((s) => {
       const session: DriftSession = { sessionId: s.id, account: measuredWrapperOf(s), project: s.project, role: lane?.roles.get(s.id) ?? 'unmeasured' };
-      return driftOf(session, census, (role) => decideKit({
+      const row = driftOf(session, census, (role) => decideKit({
         role, profile: FLEET_ROLES[role].launchProfile, roleLayer: layerOf('role', role), projectLayer: layerOf('project', s.project),
         flowPackages: [], store: view,
       }), seeded);
+      // Kit W2: the pin the fleet listing carries, already re-measured (`kitPinViewOf`); a row with none reads `none`.
+      return { ...row, pin: s.kitPin ?? { state: 'none' } };
     });
     // The drift's own count of its homes (the parts a row reports on), not the seed's.
     return { ok: true, rows, census: driftHomesOf(line), rolesAt: lane?.at ?? null } satisfies KitDriftAnswer;

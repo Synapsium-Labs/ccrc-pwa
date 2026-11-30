@@ -1,5 +1,7 @@
 import path from 'node:path';
 import type { AdvisorSpawnRecord } from '../../shared/coordinatorAdvisor.js';
+import type { KitPin } from '../../shared/kit.js';
+import { parseKitPinLine } from './kit/kitRoute.js';
 import type { CcrcConfig } from './config.js';
 import type { FleetIO, MeasuredRead, ReadFailure } from './io.js';
 import { readHookState, type HookState } from './hookstate.js';
@@ -444,6 +446,11 @@ export interface SessionRecord {
    */
   advisorSpawn?: AdvisorSpawnRecord | 'unreadable';
   /**
+   * `$REG/<id>.kitpin` — the kit ccd pinned at this session's first launch (Kit W2, D-9193, `_kit_spawn_compose`), or
+   * `unreadable` when listed but not of its grammar. Absent: no pin (a session not minted with a kit). Read only when listed.
+   */
+  kitPin?: KitPin | 'unreadable';
+  /**
    * `$REG/<id>.limitwait` — the limit watchdog's "no account has measured room" record (D-8123), the Waiting on you item's
    * source: `state=open since=<epoch> reset=<epoch|-> account=<w> sign=<sign>[ choice=wait at=<epoch>[ by=auto]]`, epoch SECONDS here
    * (the frame converts to ms, as for `stranded`). Read only when listed, THREE-VALUED like `.stranded`: an item, `null`
@@ -706,6 +713,15 @@ export function advisorSpawnOf(read: MeasuredRead | null): AdvisorSpawnRecord | 
   return m[1] === 'fable' || m[1] === 'opus' ? { kind: 'applied', model: m[1], at } : { kind: 'off', at, fastDeath: m[2] !== undefined };
 }
 
+/** `$REG/<id>.kitpin`'s ONE reader (Kit W2, D-9193): `null` for an unlisted field or one that vanished before the read; the pin
+ *  when the line is exactly ccd's grammar (`kitRoute.ts#parseKitPinLine`), else `unreadable`: a torn or hand-edited pin is its
+ *  own answer, never no pin. */
+export function kitPinOf(read: MeasuredRead | null): KitPin | 'unreadable' | null {
+  if (read === null) return null;
+  if (!read.ok) return read.reason === 'absent' ? null : 'unreadable';
+  return parseKitPinLine(read.content) ?? 'unreadable';
+}
+
 /** `$REG/<id>.limitwait`'s ONE reader (D-8123): `null` for an unlisted field, one that vanished between the listing and the read, a closed record, an empty one or one that does
  *  not match the whole line grammar ccd writes (a torn or hand-edited record is matched, never evaluated); `'unreadable'` for a
  *  listed field whose bytes did not come back. The grammar is `_limitwait_open`'s and `_limitwait_choose`'s (` by=auto`: ccd chose the wait
@@ -941,7 +957,7 @@ async function buildRecord(
     base, prPhaseRaw, prNumberRaw, prCheckedAtRaw, archivedRaw, manifestRaw, holdRead,
     stoppedRead, supervisedRead, swapBlockedRaw, spawnRaw, substrateRead, strandedRead,
     routeFieldReads, degradedRead, inertRead, childRead, lastEndRaw, denyRead, shellRead, hibernatedRead,
-    namedRead, titleRaw, browserRead, limitWaitRead, advisorSpawnRead] = await Promise.all([
+    namedRead, titleRaw, browserRead, limitWaitRead, advisorSpawnRead, kitPinRead] = await Promise.all([
     // The identity triple (`wrapper`, `workdir`, `uuid`) and `hold` are read whatever the listing says (D-6388): the
     // plan (C1) rules them unconditional. Every other field's one-listing window is accepted: its presence is as of
     // the listing, and a file created after it is seen on the next read.
@@ -995,6 +1011,8 @@ async function buildRecord(
     listedOnlyMeasured('limitwait'),
     // The coordinator advisor's spawn record (D-8967), read only when listed — a row the advisor never touched costs no read.
     listedOnlyMeasured('advisorspawn'),
+    // The kit's pin (Kit W2, D-9193), written by ccd at a kit session's first launch, read only when listed.
+    listedOnlyMeasured('kitpin'),
   ]);
 
   // The identity-triple ladder. `uuid` first: `names.has(id + '.uuid')`
@@ -1325,6 +1343,8 @@ async function buildRecord(
     ...(limitWaitRead === null ? {} : { limitWait: limitWaitOf(limitWaitRead) }),
     // Listed, then gone before the read: no record, the `limitwait` rule.
     ...((a) => (a === null ? {} : { advisorSpawn: a }))(advisorSpawnOf(advisorSpawnRead)),
+    // Listed, then gone before the read: no pin, the `advisorspawn` rule.
+    ...((p) => (p === null ? {} : { kitPin: p }))(kitPinOf(kitPinRead)),
   };
 }
 

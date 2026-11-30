@@ -1,0 +1,86 @@
+// Kit W2, Task 4 (plan 2026-11-30-kit-w2-one-lane.md; D-9193): the mint-only route field `kit` in ccd. `ws-add --route kit=…`
+// writes `$REG/<id>.kit` once, a malformed value dies before any side effect, `ccd route` refuses the field in every form, and
+// `ccd caps` advertises `kit-route-v1`. Fixture HOMEs only; the substrate is `ccd-route-argv.test.ts`'s.
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { CCD, ghContainedEnv, makeCcdHarness, WS_ADD_REAL_SPAWN, type CcdHarness } from './ccdWsHelpers.js';
+import { encodeKitRoute } from '../src/kit/kitRoute.js';
+import { kitDigestOf } from '../src/kit/decideKit.js';
+import type { KitEntry } from '../../shared/kit.js';
+
+let h: CcdHarness;
+beforeEach(() => { h = makeCcdHarness('ccrc-ccd-kit-route-'); h.makeRepo('demo'); });
+afterEach(() => { h.cleanup(); });
+
+const shStatus = (snippet: string): { status: number; out: string } => {
+  try {
+    const out = execFileSync('bash', ['-c', `source "${CCD}"; exec 2>&1; ${snippet}`],
+      { encoding: 'utf8', cwd: h.home, env: ghContainedEnv(h.home, { ...process.env, HOME: h.home }, { systemd: true, tmux: true }) });
+    return { status: 0, out };
+  } catch (e) {
+    const err = e as { status?: number | null; stdout?: string; stderr?: string };
+    return { status: err.status ?? -1, out: `${err.stdout ?? ''}${err.stderr ?? ''}` };
+  }
+};
+
+const CCRC: KitEntry = { name: 'ccrc', version: 'builtin', builtin: true };
+const PKG: KitEntry = { name: 'pkg-a@market-a', version: '1.2.0', builtin: false };
+const VALID = encodeKitRoute({ mode: 'shadow', role: 'reviewer', digest: kitDigestOf([CCRC]), entries: [CCRC] })!;
+const VALID2 = encodeKitRoute({ mode: 'live', role: 'reviewer', digest: kitDigestOf([CCRC, PKG]), entries: [CCRC, PKG] })!;
+const D = kitDigestOf([CCRC]);
+
+const wsAdd = (kit: string): { status: number; out: string } =>
+  shStatus(`${WS_ADD_REAL_SPAWN} CCD_WS_SLUG=quiet-mesa cmd_ws_add --no-rc --route 'kit=${kit}' demo`);
+const ID = 'demo-quiet-mesa';
+const untouched = (): void => {
+  const wt = h.sh('echo "$WORKTREES_ROOT"');
+  expect(fs.existsSync(path.join(wt, 'demo', 'quiet-mesa'))).toBe(false);
+  expect(fs.existsSync(path.join(h.home, '.cc-sessions', `${ID}.uuid`))).toBe(false);
+  expect(h.reg(ID, 'kit')).toBeNull();
+  expect(h.calls().filter((c) => c.startsWith('tmux new-session'))).toHaveLength(0);
+};
+
+describe('ws-add --route kit=<value> (the mint)', () => {
+  it.each([['one entry', VALID], ['two entries, live', VALID2]])('%s: $REG/<id>.kit holds exactly the value', (_l, v) => {
+    const r = wsAdd(v);
+    expect(r.status, r.out).toBe(0);
+    expect(h.reg(ID, 'kit')).toBe(v);
+    expect(fs.readFileSync(path.join(h.home, '.cc-sessions', `${ID}.kit`), 'utf8').replace(/\n$/, '')).toBe(v);
+  });
+
+  it.each([
+    ['a wrong tag', VALID.replace(/^v1:/, 'v2:')],
+    ['a wrong mode', VALID.replace(':shadow:', ':dark:')],
+    ['no ccrc=builtin entry', `v1:shadow:reviewer:${D}:pkg-a@market-a=1.2.0`],
+    ['a role not in launch-profiles.json', VALID.replace(':reviewer:', ':janitor:')],
+    ['a short digest', VALID.replace(D, D.slice(0, 63))],
+    ['1025 bytes', `${VALID},${'a'.repeat(1025 - VALID.length - 1)}`],
+  ])('%s: dies before any side effect', (_l, v) => {
+    expect(v.length === 1025 || _l !== '1025 bytes').toBe(true);
+    const r = wsAdd(v);
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/bad value for kit \(\d+ bytes\)/);
+    untouched();
+  });
+});
+
+describe('ccd route refuses kit in every form', () => {
+  const seedRow = (): void => {
+    h.sh(`_reg_set ${ID} wrapper claude; _reg_set ${ID} uuid deadbeef-0000-4000-8000-000000000000; _reg_set ${ID} kit '${VALID}'`);
+  };
+  it.each([['a valid value', VALID2], ['an empty clear', '']])('--set kit= with %s: kit-mint-only, .kit unchanged', (_l, v) => {
+    seedRow();
+    const r = shStatus(`cmd_route --session ${ID} --set 'kit=${v}'`);
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/kit-mint-only/);
+    expect(h.reg(ID, 'kit')).toBe(VALID);
+  });
+});
+
+describe('ccd caps', () => {
+  it('advertises kit-route-v1', () => {
+    expect(h.sh('cmd_caps').split('\n')).toContain('kit-route-v1');
+  });
+});
