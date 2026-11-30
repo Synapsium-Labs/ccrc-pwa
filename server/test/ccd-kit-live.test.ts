@@ -531,8 +531,8 @@ describe('the settle answers the bypass dialog of a live kit spawn (M6, the coor
       try {
         stage(r);
         r.h.sh('rm -f "$HOME/ccd-calls" "$HOME/pane-calls"');
-        spawnSyncGroup('bash', ['-c', 'a_src=$A_SRC a_snip=$A_SNIP; unset A_SRC A_SNIP; source "$a_src"; eval "$a_snip"'], {
-          env: ghContainedEnv(r.h.home, { ...r.h.env(), A_SRC: CCD, PANE_TEXT: pane, A_SNIP: `sleep() { :; };
+        // The pane stub: the dialog on the first capture, then a ready prompt; every other tmux call is recorded.
+        const snip = `sleep() { :; };
             tmux() { ${WIDE_PANE} case "$1" in
               new-session) : > "$HOME/pane-up"; echo "tmux $*" >> "$HOME/ccd-calls" ;;
               has-session) [[ -e "$HOME/pane-up" ]] ;;
@@ -541,7 +541,9 @@ describe('the settle answers the bypass dialog of a live kit spawn (M6, the coor
                 if [[ "$n" -lt 1 ]]; then printf '%s' "$PANE_TEXT"; else printf '%s' '? for shortcuts'; fi ;;
               *) echo "tmux $*" >> "$HOME/ccd-calls" ;;
             esac; };
-            _spawn ${ID} new; :` }, { systemd: true, tmux: true, net: true }),
+            _spawn ${ID} new; :`;
+        spawnSyncGroup('bash', ['-c', 'a_src=$A_SRC a_snip=$A_SNIP; unset A_SRC A_SNIP; source "$a_src"; eval "$a_snip"'], {
+          env: ghContainedEnv(r.h.home, { ...r.h.env(), A_SRC: CCD, PANE_TEXT: pane, A_SNIP: snip }, { systemd: true, tmux: true, net: true }),
           cwd: r.h.home, encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL',
         });
         const calls = r.h.calls();

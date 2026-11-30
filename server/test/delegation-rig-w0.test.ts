@@ -726,7 +726,7 @@ describe('the kit-w2-skill-name scenario and the rig\'s kitCcrc key (Kit W2 PR B
   it('check-scenario accepts kitCcrc: true, refuses one that is no boolean, and refuses the placeholder without it', () => {
     const committed = readKit(KIT_W2_PRB);
     // A copy outside the rig's own directory, so without the permission bypass, which check-scenario refuses there.
-    const base = { ...committed, launch: { ...committed.launch, args: (committed.launch.args as string[]).filter((a) => !BYPASS_RE.test(a)) } };
+    const base: Record<string, any> = { ...committed, launch: { ...committed.launch, args: (committed.launch.args as string[]).filter((a) => !BYPASS_RE.test(a)) } };
     const steps = base.steps as object[];
     const ok = scen('scenarios-overlord', 'kc', steps, { ...base, steps });
     expect(rigsh(['check-scenario', ok]).status, 'the premise: a copy without the bypass is accepted').toBe(0);
@@ -838,7 +838,7 @@ describe('the repoUnderHome key and the kit-w2-ancestor-memory scenarios (Kit W2
   it('check-scenario accepts repoUnderHome: true and false and refuses any other value', () => {
     const committed = readKit(KIT_W2_ANCESTOR);
     // A copy outside the rig's own directory, so without the permission bypass, which check-scenario refuses there.
-    const base = { ...committed, launch: { ...committed.launch, args: (committed.launch.args as string[]).filter((a) => !BYPASS_RE.test(a)) } };
+    const base: Record<string, any> = { ...committed, launch: { ...committed.launch, args: (committed.launch.args as string[]).filter((a) => !BYPASS_RE.test(a)) } };
     const steps = base.steps as object[];
     for (const v of [true, false]) expect(rigsh(['check-scenario', scen('scenarios-overlord', 'ruh', steps, { ...base, repoUnderHome: v })]).status, String(v)).toBe(0);
     for (const v of ['yes', 1, null, [true], 'true'])
