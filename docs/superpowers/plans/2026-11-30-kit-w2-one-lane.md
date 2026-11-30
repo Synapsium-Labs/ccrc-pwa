@@ -447,5 +447,13 @@ The final copy is in `kitWords.ts`, tested word for word.
 
 ## Deviations found
 
-None yet. A number from the programme's issued block (the brief names it) is defined here only for a departure this
-plan does not foresee, in the commit that first names it.
+- **D-9193** — The carrier departs from K11 and the spec's §4 bullet as worded. No role row in
+  `ccd/lib/launch-profiles.json` gains a package list, and `profiledigest` does not pin the kit. The decided kit (the
+  role layer plus the project layer) rides the session's route as the mint-only field `kit`, and ccd pins it per session
+  in `$REG/<id>.kitpin`. A per-role file cannot carry a project layer, and projecting the store's layers into the fleet
+  box's file would need a new write verb and a second writer of that file. The coordinator ruled it yes (open choice 1,
+  recorded as a big call, which the operator may overturn); the spec's K11 and §4 are amended on the coordinator's
+  ledger PR.
+
+Any further number from the programme's issued block is defined here only for a departure this plan does not foresee,
+in the commit that first names it.
