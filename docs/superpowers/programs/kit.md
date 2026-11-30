@@ -28,8 +28,8 @@ the operator approved that day.
 |---|---|---|---|---|
 | 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | done (merged 2026-11-29) | launch-kit |
 | 2 | W1, PR A: model, decider, store, doors, read-only census of the homes | #3823 | done (merged 2026-11-29) | launch-kit |
-| 3 | W1, PR B: the console Kit place and its drift report | — | opened (run 4383) | launch-kit |
-| 4 | W2: the `ccrc` package and one lane live, with the pin | — | planned | launch-kit |
+| 3 | W1, PR B: the console Kit place and its drift report | #3848 | done (merged 2026-11-30) | launch-kit |
+| 4 | W2: the `ccrc` package and one lane live, with the pin | — | opened (run 4407) | launch-kit |
 | 5 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
 | 6 | W4: the gateway and the launch credential, Linear first | — | planned | gateway |
 | 7 | W5: OAuth passthrough and the console sign-in | — | planned | gateway |
@@ -73,6 +73,32 @@ the operator approved that day.
   review cap of three rounds was then reached, and the last two merges landed without a fourth review (routine call:
   each differs from a plain merge of its parents only in its conflicted files, and the fast run on the exact head
   passed). Merged as #3823 through the merge queue.
+- Wave 3 (2026-11-29 to 30, the spec's W1 PR B): five review rounds, the cap of three extended once (routine call: a
+  secrets finding was still open and the rounds were converging). The coordinator's rulings:
+  - During the build: the layer door refuses a role-scope write while the store is unseeded (`seed-first`, decided in
+    L1). An empty stored role list stays a deliberate trim.
+  - Round 1 (4 important): a marketplace location keeps a scheme URL only for a named list of schemes (https, http,
+    ssh, git, git+https, git+ssh) and is blanked otherwise. A path field is blanked whatever the source kind. Every
+    untrusted package is marked in the layer lists and the picker (W1 scope, routine call). A drift row draws its
+    home-only items, so it never reads "Same" over them.
+  - Round 2 (3 important): a kept scheme URL needs a real host. Every write row, Apply and every Trust toggle are held
+    while a store read is in flight. Big call: ccrc's own skills leave the home-only list on the server, in `driftOf`,
+    reported by the census from the trees the installer staged (no second list of names).
+  - Round 3 (3 important): text after a `?` or `#` is never read as userinfo or host. The hold on the Trust toggle and
+    Apply each gets a test. graphify is ccrc's own skill (spec section 2), but no rule can name it yet without a second
+    list, so it stays home-only until wave 4's `ccrc` package names it (routine call).
+  - Round 4 (2 important): one rule blanks any scheme URL whose text holds an `@` after the end of its authority
+    (routine call: the census promises never to print userinfo, and the rule fails toward blank).
+  - Round 5: no finding blocks the merge.
+  Landed with known limits:
+  - A URL with an `@` in its path is blank (its source is still listed by name).
+  - An scp source with a user keeps its remote path, and the scp arm's greedy strip can show a later host.
+  - Control characters pass the host class (jq escapes them).
+  - Several censuses can run at once after rapid writes.
+  - "Applying…" stays shown while reads settle after a refused Apply.
+  - Two devices writing one layer at once (the door replaces the whole list).
+  - `ccrc-overlord` is counted as ccrc's own.
+  No deviation number was used. Merged as #3848 through the merge queue.
 
 ## Carried constraints
 
@@ -83,16 +109,28 @@ the operator approved that day.
   a home plugin's own tool server stays off under Route B, on a setup where a plugin's server loads at all (the rig
   loads none); a `--plugin-dir` package's own server stays on under `--strict-mcp-config`; and the lane env (by value),
   the status line and ccrc's own hook each arrive through the launch's one `--settings`. Waves 2 and 3 need no live launch.
+- Wave 4's `ccrc` package names every skill ccrc installs, graphify included, and the census reads ccrc's own skills
+  from it (wave 3's known limit). The staged-tree rule then has one owner, not two.
+- A lane's switch from shadow to live is the operator's act from the console, never a session's.
 - Wave 0's PR stays one PR although the review judge reads its diff over its editorial bound (routine call,
   2026-11-29: the judge is not a required check, and the wave's parts only make sense together).
 
 ## Next-wave brief
 
-Wave 3 (the spec's W1, PR B): the console's Kit place and its drift report, plan Tasks B1 to B3, plus review 4374's
-carried work first (its report is the reviewer's; the coordinator's brief lists each item): every local path in a
-marketplace location blanked (name only); the seed leaves out a package whose source no read home lists and the
-preview names it; a manifest that declares skills, agents or commands paths reads those parts unmeasured; a seed
-refuses when a role layer already exists; a non-boolean `enabledPlugins` value reads that settings file malformed;
-the untested fail-closed arms, the `description` key of a hooks file and ccd's own source-kind list each get a test
-that goes red; the slash-in-project-name pin; the stale migration and task text; the plan's open choice 4 worded as
-Task A3 is. A new growth waiver if the census verb grows again.
+Wave 4 (the spec's W2): the `ccrc` package and one lane live, with the per-session pin.
+- **Plan first.** The worker writes the wave's plan (`docs/superpowers/plans/<date>-kit-w2-one-lane.md`) and mails it
+  for the coordinator's yes before any code.
+- **The `ccrc` package** is one package in the store holding every skill and hook ccrc installs today, graphify
+  included. Every kit holds it (K12, K7). The census reads ccrc's own skills from it, replacing wave 3's staged-tree
+  rule.
+- **The role layer is the launch profile** (K11). `ccd/lib/launch-profiles.json` gains each role's package list, and
+  `profiledigest` pins it.
+- **The pin** (K8, K13): ccd writes it at a session's first launch, beside `profiledigest`, and the server re-measures
+  it. A swap, a resume, a rescue or a supervisor restart reuses it.
+- **Unmeasured is never empty.** A first launch whose kit cannot be read refuses with its own reason.
+- **One lane only, behind a switch.** The build lands shadow: it records what the launch would carry and changes
+  nothing. The operator flips the lane to live from the console.
+- **Before anything goes live**, the three measurements in Carried constraints are built or measured: a home plugin's
+  own server stays off, a package's own server stays on under strict mode, and the lane env, status line and ccrc's
+  own hook arrive through the one `--settings`.
+- **Guards:** R7 (no home is edited) and the anti-goals of spec section 9.
