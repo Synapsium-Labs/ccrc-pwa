@@ -42,7 +42,8 @@
 // result only when every build it probed is the fresh expected node's, and otherwise probes again before the next arm.
 // A failed step 0b result refuses pilot-failed on every later `arms`, except `arms --repilot` (quiz-pilot-checks ruling 5):
 // when no arm batch was ever planned on that --out, it keeps the failed result as `quiz/step0b/<mode>.failed.r<round>.json`,
-// pins the week to the release measured now and pilots again as the next round, on the week's own ledger and --budget. A
+// pins the week to the release measured now and pilots again as the next round, on the week's own ledger and its one pilot
+// allowance (run 4431, PILOT_ALLOWANCE), never on --budget. A
 // round that stopped before its result was written is resumed only on the release it was pinned to, else it refuses
 // `repilot-release-moved`. When to ask for it is the unattended runner's decision, never this file's: passed by hand, the
 // flag is a permission and decides nothing (no cap, no same-key rule). Both write sites of the pin record the pilot key the
@@ -119,7 +120,11 @@ export const QUIZ_SINGLE_REASONS = Object.freeze(['in-session', 'release-moved',
  *  round and probe of a week (its ledger rows under `quiz/step0b/`) spends from it, apart from the week's --budget, which is
  *  the arms' and the judge's alone, so a week spends at most --budget and this. It holds one pilot's two rounds with a
  *  re-pilot's restricted round beside them: 2026-W49's step 0b spent 977,831. A week whose step 0b reaches it stops at the
- *  pilot, on `pilot-allowance-exhausted`, and never reaches the arms. */
+ *  pilot, on `pilot-allowance-exhausted`, and never reaches the arms. Both stops are soft, as batchGate's always was: step 0b
+ *  can end up to its batch's concurrency in whole runs past 1.0M, and the arms with the judge up to two whole runs past
+ *  --budget, so a week can end near 6.7M at worst. One path ends on another word: when the allowance runs out at stage B's
+ *  skill probe, the probe records the skill `unmeasured` and the act ends `pilot-failed`; a re-pilot on a new key then
+ *  spawns nothing and stops on `pilot-allowance-exhausted`, so the bound holds. */
 export const PILOT_ALLOWANCE = 1000000;
 /** A refusal in one of QUIZ_SINGLE_REASONS' words. */
 export class QuizSingleRefusal extends Error {

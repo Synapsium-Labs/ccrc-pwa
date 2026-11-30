@@ -48,8 +48,8 @@ week.
 - **An arm run** costs 16,502 at least, 87,644 at the median and 308,713 at most.
 - **W49 whole would have needed about 5,059,000**, about 59,000 over the budget.
 - **The next tick cannot finish W49.** The week is closed `failed`. Only a week closed `pilot-failed` is reopened, so every
-  later tick this week records done and refused on `budget-exhausted` and spends nothing. The judge could not resume in any
-  case: its own rows already exceed its cap. Week 2026-W50 starts fresh.
+  later tick this week records done and refused on `budget-exhausted` and spends nothing. Under the code it ran, the judge
+  could not resume in any case: its own rows already exceeded its cap. Week 2026-W50 starts fresh.
 
 ## 3. The cause
 
@@ -69,7 +69,7 @@ None touches a gate-code file of the history programme.
 
 | Option | What it changes in the measurement | Files | Cost |
 |---|---|---|---|
-| (a) Raise the week's budget by both rounds (~653k) | Nothing in the arms or the judge. The budget is frozen in `setup.1`, so this needs a new setup (re-sourced, at `setup.1`'s 136,382; a new question list under a new setup sha; a re-setup trigger in the lane) or a driver-side week budget (a change to the driver's flag contract). It raises the weekly cap by 13% and still fails a week of two full pilots and a re-probe (~6.0M) | the lane, and the driver if done there | medium |
+| (a) Raise the week's budget by both rounds (~653k) | Nothing in the arms or the judge. The budget is frozen in `setup.1`, so this needs a new setup (re-sourced, at `setup.1`'s 136,382; a new question list under a new setup sha; a re-setup trigger in the lane) or a driver-side week budget (a change to the driver's flag contract). It raises the weekly cap by 13% to about 5.65M. A week of two full pilots and a probe (2 × 652,725 + 16,065 + arms 4,007,020 + judge ~74,600, about 5.40M) fits; a week of three full pilots (3 × 652,725 + 4,007,020 + ~74,600, about 6.04M) still fails (corrected in fix round 1, review 4458 F6) | the lane, and the driver if done there | medium |
 | (b) Skip the restricted round on a build whose restricted round already failed on the skill alone, with the probe listed, in an earlier pilot of the lane | Restricted is no longer measured each week on a build already known to fail it; the week's step 0b holds a fallback result with no restricted one beside it. It saves ~325,700 a week, lowers a one-pilot week to ~4.41M, and would have fitted W49. It bends the history coordinator's condition 1 (the fallback round would run on a recorded refusal, not this pilot's own), and it reworks the pair logic of #3862's fix rounds | the driver and its pilot decider, probably the lane | medium to high |
 | (c) Reserve the judge's share before the pilot and the arms spend | The arms' cap drops by the reserve. A week does not finish because of it: W49 would have stopped in the arms instead, with no report either way | the driver | small; not a fix alone |
 | (d) Charge step 0b to its own allowance, not the measurement's | The arms' gate and the judge's cap leave out the week's step 0b rows, so the arms and the judge always get the whole 5M; step 0b runs under its own cap. The ledger still records everything. Weekly spend is bounded by 5M plus that cap, so it is a raise of the weekly cap by the cap ruled | the driver only; `history-replay.mjs` untouched | small |
@@ -102,10 +102,22 @@ are untouched. The driver's own batchGate is called as it stands.
   Its detail text is unchanged.
 - **The ledger is unchanged.** It records every row, and the arms summary's and the judged file's `spend` stay the ledger's
   total (`spentSoFar`).
+- **The bound is soft** (fix round 1, review 4458 R1; the coordinator kept the stops soft, since a hard stop would cut
+  batches or shrink what a week measures). Both stops are soft, as batchGate's always was: step 0b can end up to its batch's
+  concurrency in whole runs past 1.0M, and the arms with the judge up to two whole runs past --budget, so a week can end
+  near 6.7M at worst.
+- **One path ends on another word** (fix round 1, review 4458 F2). When the allowance runs out exactly at stage B's skill
+  probe, the probe records the skill `unmeasured` and the act ends `pilot-failed`, not `pilot-allowance-exhausted`. The lane
+  may then re-pilot on a new key (it needs a changed key, at most `PILOTS_MAX` pilots), which spends a pilot slot. That
+  re-pilot spawns nothing and stops on `pilot-allowance-exhausted`, so the bound holds. The old code had the same shape with
+  `budget-exhausted`.
 
-The lane is not changed. Its `BUDGET` is still the setup's --budget, the arms' and the judge's 5M. The lane closes a week
-`failed` on the new word as on any word it cannot resume (it is not in `RESUMABLE_WORDS`). Since the driver is a pilot file,
-the release that carries this changes the pilot key, as every driver change does.
+The lane's behaviour is not changed. Its `BUDGET` is still the setup's --budget, the arms' and the judge's 5M. The lane
+closes a week `failed` on the new word as on any word it cannot resume (it is not in `RESUMABLE_WORDS`). Fix round 1
+(review 4458 F1) corrected the old rule where live text still stated it, comment and doc text only: the driver's re-pilot
+line, the lane's header (its week bound and its re-pilot paragraph), the weekly timer unit's comment and the record
+runbook's paragraph on what a run spends. Since the driver and the lane are pilot files, the release that carries this
+changes the pilot key, as every change to them does.
 
 ## 6. Tests and mutant rows
 
@@ -114,12 +126,14 @@ on `main`'s driver:
 - the allowance and the ledger's split (`PILOT_ALLOWANCE` is 1,000,000; `spendPartsOf` over a table of rows, two of them
   named like step 0b but not under its prefix);
 - W49's measured shape: --budget 1 past W49's spend before the judge, W49's five step 0b rows and its arms' 4,007,020
-  planted on the ledger, and the judge runs every job, its file's spend the whole ledger;
+  planted on the ledger, and the judge runs every job (`judged + judge_failed` equals the job count since fix round 1,
+  review 4458 F7), its file's spend the whole ledger;
 - a pilot that reaches its 1.0M stops at the pilot on `pilot-allowance-exhausted`, spawning nothing, with no arm batch;
 - one pilot and a re-pilot's restricted half (W49's 977,831 of step 0b) under a --budget set to the arms' and the judge's
   measured need, which run whole, with the summary's spend the whole ledger.
 
-Six earlier rows moved, each saying so in its own comment:
+Eight earlier cases moved, each saying so in its own comment (fix round 1, review 4458 F5, corrects the count of six
+this note first gave; the five bullets always covered all eight):
 - the driver's own words gain `pilot-allowance-exhausted`;
 - three cases that stop the arms at the budget (`week({ budget: '600' })`) now set `100`, under one arm batch: 600 was
   reached only because step 0b's rows counted;
@@ -128,7 +142,13 @@ Six earlier rows moved, each saying so in its own comment:
 - run 4398's (b) case now reaches the pilot's allowance, not --budget, before the fallback round, and stops on the
   allowance's word. The rest of the allowance is planted as an earlier ledger row by the recheck stand-in, once the week's
   --out exists and before any fallback run;
-- the re-pilot case "both pilots spend on the week's one ledger" is retitled for the allowance, its assertions unchanged.
+- the re-pilot case "both pilots spend on the week's one ledger" is retitled for the allowance. Since fix round 1 (review
+  4458 F4) it also asserts the pilot's share through `spendPartsOf`: the first pilot's whole spend is the pilot's, and
+  both pilots' rows stay inside the allowance.
+
+Fix round 1 (review 4458) also reworded one stale test comment (F5: a re-probe now spends from the allowance) and added one
+case (F3): a passed pilot whose rows are planted up to the 1.0M before the arms' first preflight. The arms then run whole,
+and the judge after them. It is green on the fix and red under M11.
 
 Each mutant was run against a plain copy of the tree in the session's temp root, never the work tree. Each replaces one exact
 text, which occurs once in `deploy/history-quiz-single.mjs`, and runs `history-quiz-single` whole. The count is the number of
@@ -155,8 +175,13 @@ red cases.
   the split's table.
 - **M10**, the word left out of the driver's own: `'account-moved', 'pilot-allowance-exhausted', ...SKILL_WORDS]` →
   `'account-moved', ...SKILL_WORDS]`. 4 red: the words pin, the pilot at its 1.0M, run 4398's (b), the split's table.
+- **M11** (fix round 1, review 4458 F3), the arms' gate also refusing once the pilot's rows reach the allowance:
+  `const spent = phase === 'pilot' ? parts.pilot : parts.total - parts.pilot;` →
+  `const spent = phase === 'pilot' ? parts.pilot : (parts.pilot >= PILOT_ALLOWANCE ? cap : parts.total - parts.pilot);`.
+  1 red: the passed pilot at the 1.0M whose arms run. Before fix round 1 it survived the whole suite.
 
-*Table 3. 10 mutants, 10 killed.*
+*Table 3. 11 mutants, 11 killed. M1 to M10 were run at the first round's code; fix round 1 changed no code line they
+replace.*
 
 ## 7. Where things stand
 
@@ -177,7 +202,14 @@ red cases.
 - **own-word-in-the-driver**: `pilot-allowance-exhausted` is one of the driver's own words (`QUIZ_SINGLE_REASONS`), not a
   `DRIVER_REASONS` word, so `history-replay.mjs` is untouched. The lane closes a week on it as on any word it cannot resume,
   and the status route takes any word of its token shape.
-- **lane-comment-left**: the lane's header still says the pilot "counts toward the week's one --budget". The go kept the
-  change to the driver, so that sentence is left for the next lane change to correct.
-- **red-fixture-reason**: the fourth new case is red on `main` at its fixture line (the first pilot stops on
-  `budget-exhausted` under a --budget set to the arms' and the judge's need), which is the old reading it tests against.
+- **lane-comment-left** (retired in fix round 1): the lane's header said the pilot "counts toward the week's one --budget".
+  The review found it and three more places stating the old rule (F1), and the coordinator ruled them corrected in this PR
+  (section 5).
+- **red-fixture-reason**: two new cases are red on `main` for a fixture reason (fix round 1, review 4458 F7, names the
+  second). The fourth case is red at its fixture line: the first pilot stops on `budget-exhausted` under a --budget set to
+  the arms' and the judge's need, which is the old reading it tests against. The third case ("a pilot that reaches its
+  1.0M") is red because `PILOT_ALLOWANCE` does not exist on `main`: the planted amount is not a number, the ledger line is
+  malformed, and the act refuses `out-refused`. It fails before and passes after, and its green side asserts the exact word
+  and detail; mutants M2, M4 and M10 carry the behaviour.
+- **runbook-ledger-edit** (fix round 1): the record runbook is an existing file under `docs/superpowers/programs/`, which a
+  feature pull request may not edit, so the head commit carries a `Ledger-Edit` trailer naming the coordinator's ruling.

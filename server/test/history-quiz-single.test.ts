@@ -937,17 +937,22 @@ describe('quiz-pilot-checks ruling 5: arms --repilot pilots a failed week again 
     expect(questionRuns(w.home).length, 'the arms ran after the passing pilot').toBeGreaterThan(0);
   });
 
-  // run 4431 (was: "... counts toward the week's --budget"): step 0b spends from the pilot's own allowance; assertions unchanged
+  // run 4431 (was: "... counts toward the week's --budget"): step 0b spends from the pilot's own allowance. Fix round 1 (review
+  // 4458, F4): the case now reads the pilot's share itself, through the driver's split.
   it('both pilots spend on the week\'s one ledger, so the first pilot\'s spend counts toward the week\'s one pilot allowance', async () => {
     const w = await failedWeek();
     const firstPilot = D.spentSoFar(w.out) as number;
     expect(firstPilot, 'fixture: the first pilot spent').toBeGreaterThan(0);
+    expect(QS.spendPartsOf(D.spendLinesOf(w.out)), 'the first pilot\'s whole spend is the pilot\'s share').toMatchObject({ pilot: firstPilot, arms: 0, judge: 0 });
     plantStep0b(w.home, w.mode);
     setRelease(w.home, 'v9.9.9');
     await run(w.home, w.argv(['--repilot']), FAKE);
     const names = (D.spendLinesOf(w.out) as R[]).map((l) => l.name as string);
     expect(names.some((n) => n.includes('.r0/')) && names.some((n) => n.includes('.r1/')), 'both rounds are on this --out\'s ledger').toBe(true);
     expect(D.spentSoFar(w.out) as number).toBeGreaterThan(firstPilot);
+    const parts = QS.spendPartsOf(D.spendLinesOf(w.out)) as R;
+    expect(parts.pilot as number, 'both pilots\' rows are the one pilot share').toBeGreaterThan(firstPilot);
+    expect(parts.pilot as number, 'inside the allowance').toBeLessThan(QS.PILOT_ALLOWANCE as number);
   });
 
   it('a re-pilot that fails again refuses pilot-failed and keeps both failed results', async () => {
@@ -972,8 +977,9 @@ describe('quiz-pilot-checks ruling 5: arms --repilot pilots a failed week again 
     const w = await week({ budget: '100' });   // run 4431: under one arm batch, step 0b being apart from --budget
     expect((await run(w.home, w.argv(), FAKE)).refusal?.word, 'fixture: the arms started and stopped at the budget').toBe('budget-exhausted');
     expect(D.readArmManifests(w.out, 'quiz').length, 'fixture: an arm batch was planned').toBeGreaterThan(0);
-    // The shape a re-probe on a new build leaves when it fails after arms ran (the budget stop leaves no room to spawn one
-    // here): the result is this setup's, its pilot failed, and arm batches stand beside it.
+    // The shape a re-probe on a new build leaves when it fails after arms ran, written here rather than run (fix round 1,
+    // review 4458 F5: a re-probe now spends from the pilot's allowance, so the budget stop no longer prevents one): the result
+    // is this setup's, its pilot failed, and arm batches stand beside it.
     writeFileSync(resultPath(w), `${L.canonicalJson({ ...json(resultPath(w)), round: 1, passed: false }) as string}\n`);
     expect((await run(w.home, w.argv(), FAKE)).refusal?.word, 'CONTROL: without --repilot it refuses as a failed pilot').toBe('pilot-failed');
     const pinBefore = readFileSync(join(w.out, QS.RELEASE_PIN_FILE as string));
@@ -2559,7 +2565,8 @@ describe('run 4431: step 0b spends from the pilot\'s own allowance, and the arms
     const r = await run(w.home, judgeArgv(w), FAKE);
     expect(r.refusal).toBeNull();
     const j = json(join(w.out, 'quiz', 'judged.json'));
-    expect(j.counts.judged + j.counts.judge_failed, 'every job ran').toBeGreaterThan(0);
+    expect((j.items as R[]).length, 'fixture: the judge has jobs').toBeGreaterThan(0);
+    expect(j.counts.judged + j.counts.judge_failed, 'every job ran (fix round 1, review 4458 F7)').toBe((j.items as R[]).length);
     expect(j.spend, 'the judged file\'s spend is the whole ledger, step 0b included').toBe(D.spentSoFar(w.out));
     expect(sumOf(w.out, isJudge), 'the judge spent inside its cap').toBeLessThanOrEqual(4_984_852 - W49_ARMS);
   });
@@ -2600,5 +2607,30 @@ describe('run 4431: step 0b spends from the pilot\'s own allowance, and the arms
     expect(sumOf(w.out, isPilot), 'and past the week\'s --budget').toBeGreaterThan(need + 1);
     expect((await run(w.home, judgeArgv(w), FAKE)).refusal, 'the judge runs').toBeNull();
     expect(json(join(w.out, 'quiz', 'judged.json')).spend).toBe(D.spentSoFar(w.out));
+  });
+
+  // fix round 1, review 4458 F3: the allowance is the pilot's alone. A passed pilot whose rows have reached it (a soft stop's
+  // overshoot) leaves the arms their whole --budget: they run, and the judge after them.
+  it('a passed pilot whose rows reached the 1.0M leaves the arms their whole --budget: the arms run and the judge after them', async () => {
+    const w = await week();
+    let planted = false;
+    const recheck = FAKE.recheck as (a: unknown, b: R[]) => Promise<Map<string, R>>;
+    // the arms' preflight asks recheck after step 0b's result is written: the pilot's rows are taken to the allowance there
+    const deps: R = { ...FAKE, recheck: async (rs: unknown, es: R[]): Promise<Map<string, R>> => {
+      if (!planted && existsSync(join(w.out, 'quiz', 'step0b', `${w.mode}.json`))) {
+        planted = true;
+        expect(json(join(w.out, 'quiz', 'step0b', `${w.mode}.json`)), 'fixture: the pilot passed').toMatchObject({ passed: true });
+        expect(questionRuns(w.home), 'fixture: before any arm run').toEqual([]);
+        plantSpend(w.out, 'quiz/step0b/restricted.planted.r0/planted', QS.PILOT_ALLOWANCE as number - sumOf(w.out, isPilot));
+      }
+      return recheck(rs, es);
+    } };
+    const r = await run(w.home, w.argv(), deps);
+    expect(planted, 'fixture: the row was planted').toBe(true);
+    expect(sumOf(w.out, isPilot), 'the pilot\'s rows at the allowance').toBe(QS.PILOT_ALLOWANCE as number);
+    expect(r.refusal, 'the arms are not stopped by the pilot\'s allowance').toBeNull();
+    expect(json(join(w.out, 'quiz', 'arms-summary.json'))).toMatchObject({ stop: null });
+    expect(questionRuns(w.home).length, 'the arms ran').toBeGreaterThan(0);
+    expect((await run(w.home, judgeArgv(w), FAKE)).refusal, 'the judge runs').toBeNull();
   });
 });
