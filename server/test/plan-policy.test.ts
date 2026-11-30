@@ -215,11 +215,17 @@ describe('states', () => {
     expect(ticketIsHeld({ state: 'done', runId: 1 })).toBe(false);
     expect(ticketIsHeld({ state: 'dropped', runId: 1 })).toBe(false);
   });
+  // Review 4457 A7: the list is the complete pin, the started-with-no-run shapes included (a duplicate of the next test's case).
   it('ticketIsHeld pins today\'s answer for every run ticket shape (D-9207 characterization)', () => {
-    const shapes: [TicketState, number | null, boolean][] = [
-      ['open', null, false], ['open', 7, true], ['started', 7, true], ['done', 7, false], ['dropped', 7, false], ['dropped', null, false],
+    const shapes: [TicketState, number | null, TicketSource | undefined, boolean][] = [
+      ['open', null, undefined, false], ['open', 7, undefined, true], ['started', 7, undefined, true], ['done', 7, undefined, false],
+      ['dropped', 7, undefined, false], ['dropped', null, undefined, false],
+      ['started', null, 'plan', true], ['started', null, 'inbound', true], ['started', null, 'fleet', false],
     ];
-    for (const [state, runId, held] of shapes) expect([state, runId, ticketIsHeld({ state, runId })]).toEqual([state, runId, held]);
+    for (const [state, runId, source, held] of shapes) {
+      const t = source === undefined ? { state, runId } : { state, runId, source };
+      expect([state, runId, source, ticketIsHeld(t)]).toEqual([state, runId, source, held]);
+    }
   });
   it('ticketIsHeld pins a started plan or inbound ticket with no run as held (the migration adopts a started issue with no run, D-9207)', () => {
     const shapes: [TicketState, number | null, TicketSource, boolean][] = [
