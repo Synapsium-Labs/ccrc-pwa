@@ -35,11 +35,14 @@ export interface FleetProject {
   project: string; teamKey: string | null; mode: LinkingMode; slug: string | null; // slug: the measured repo, or null
   on: boolean; // autoTicketFor's answer
   managed: 'yes' | 'no' | 'unmeasured'; // the team's newest migration is applied
+  workspaceId: string | null; // the project's resolved Linear workspace; null when unmeasured (D-9206)
 }
+/** A programme's epic as the home reads it, with its project's resolved Linear workspace (null when unmeasured, D-9206). */
+export interface FleetEpic { id: number; state: EpicState; workspaceId: string | null }
 /** Per author that is a programme's coordinator. */
 export interface FleetHome {
   program: string; ended: boolean;
-  newestRunEpic: { id: number; state: EpicState } | null; liveEpics: { id: number; state: EpicState }[];
+  newestRunEpic: FleetEpic | null; liveEpics: FleetEpic[];
 }
 export interface FleetRow {
   id: number; project: string; pr: number; ticketState: TicketState; lastPhase: FleetPrPhase;
@@ -67,21 +70,27 @@ type FileStep = Extract<FleetTicketStep, { kind: 'file' }>;
 const liveEpic = (e: { state: EpicState }): boolean => e.state === 'planned' || e.state === 'active';
 const keyOf = (project: string, pr: number): string => `${project}\u0000${pr}`;
 
-/** The home of a pull request filed by `author`: the programme's newest-run epic when it is planned or active, else its
- *  `active` epic with the highest id, else its `planned` epic with the lowest id (the next one, never a far future one that
- *  filing would activate, D-9206), else Upkeep (no home, an ended programme, or no live epic). A done or dropped epic is
- *  never chosen. */
-function homeOf(home: FleetHome | null | undefined): FileStep['home'] {
+/** The home of a pull request filed by `author` into its project's Linear workspace `workspaceId`: the first, in this order,
+ *  of the programme's newest-run epic when it is planned or active, its `active` epics by highest id, and its `planned` epics
+ *  by lowest id (the next one, never a far future one that filing would activate, D-9206), that is in that workspace; Upkeep
+ *  when there is no home, the programme ended or it has no live epic (the Upkeep epic is the project's own, so it never
+ *  mismatches). A done or dropped epic is never chosen. It waits (no filing, never Upkeep) when the programme has live epics
+ *  but none in that workspace, when the pull request's workspace is unmeasured, or when an epic met before a match has an
+ *  unmeasured one: a ticket filed across workspaces is refused by every plan verb and stranded by the sync (D-9206). */
+function homeOf(home: FleetHome | null | undefined, workspaceId: string | null): FileStep['home'] | { kind: 'wait' } {
   if (home === null || home === undefined || home.ended) return { kind: 'upkeep' };
-  if (home.newestRunEpic !== null && liveEpic(home.newestRunEpic)) return { kind: 'epic', program: home.program, epicId: home.newestRunEpic.id };
-  let active: number | null = null;
-  let planned: number | null = null;
-  for (const e of home.liveEpics) {
-    if (e.state === 'active' && (active === null || e.id > active)) active = e.id;
-    if (e.state === 'planned' && (planned === null || e.id < planned)) planned = e.id;
+  const order = [
+    ...(home.newestRunEpic !== null && liveEpic(home.newestRunEpic) ? [home.newestRunEpic] : []),
+    ...home.liveEpics.filter((e) => e.state === 'active').sort((a, b) => b.id - a.id),
+    ...home.liveEpics.filter((e) => e.state === 'planned').sort((a, b) => a.id - b.id),
+  ];
+  if (order.length === 0) return { kind: 'upkeep' };
+  if (workspaceId === null) return { kind: 'wait' };
+  for (const e of order) {
+    if (e.workspaceId === null) return { kind: 'wait' };
+    if (e.workspaceId === workspaceId) return { kind: 'epic', program: home.program, epicId: e.id };
   }
-  const best = active ?? planned;
-  return best === null ? { kind: 'upkeep' } : { kind: 'epic', program: home.program, epicId: best };
+  return { kind: 'wait' };
 }
 
 function fileSteps(f: FleetTicketFacts): FileStep[] {
@@ -113,7 +122,8 @@ function fileSteps(f: FleetTicketFacts): FileStep[] {
     const author = ordered[0]!.author;
     const read = f.homes[author];
     if (read !== null && read !== undefined && 'unreadable' in read) continue; // the home is unknown: wait, never Upkeep
-    const home = homeOf(read);
+    const home = homeOf(read, proj.workspaceId);
+    if (home.kind === 'wait') continue; // no epic of the programme in this workspace is known: wait, never Upkeep (D-9206)
     if (home.kind === 'upkeep' && proj.managed !== 'yes') continue; // 'unmeasured' waits a pass; 'no' files nothing (spec A6)
     const passes = (text: string): boolean => publicTextVerdict(text, proj.teamKey, proj.mode, f.privateTrackerKeys).ok;
     const rawTitle = ordered.find((s) => s.title !== null && s.title.trim() !== '')?.title ?? null;

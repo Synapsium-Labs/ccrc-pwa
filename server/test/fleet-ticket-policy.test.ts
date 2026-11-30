@@ -56,7 +56,7 @@ const sight = (o: Partial<FleetSight> = {}): FleetSight => ({
   read: 'measured', phase: 'open', firstSeenAt: SINCE + 1, ...o,
 });
 const project = (o: Partial<FleetProject> = {}): FleetProject => ({
-  project: 'project-a', teamKey: 'AAA', mode: 'public', slug: 'owner/repo', on: true, managed: 'yes', ...o,
+  project: 'project-a', teamKey: 'AAA', mode: 'public', slug: 'owner/repo', on: true, managed: 'yes', workspaceId: 'ws-a', ...o,
 });
 const home = (o: Partial<FleetHome> = {}): FleetHome => ({ program: 'prog-a', ended: false, newestRunEpic: null, liveEpics: [], ...o });
 const row = (o: Partial<FleetRow> = {}): FleetRow => ({
@@ -194,7 +194,7 @@ describe('fleetTicketSteps: filing', () => {
 });
 
 describe('fleetTicketSteps: the home', () => {
-  const live = (id: number, state: 'planned' | 'active' | 'done' | 'dropped' = 'active') => ({ id, state });
+  const live = (id: number, state: 'planned' | 'active' | 'done' | 'dropped' = 'active', workspaceId: string | null = 'ws-a') => ({ id, state, workspaceId });
   const homeOf = (h: FleetHome | null, managed: FleetProject['managed'] = 'yes') =>
     filed(fleetTicketSteps(facts({ sights: [sight()], homes: { 'lane-a-1': h }, projects: [project({ managed })] })))[0]?.home;
 
@@ -234,6 +234,31 @@ describe('fleetTicketSteps: the home', () => {
   it('an epic home does not need the team to be managed', () => {
     expect(homeOf(home({ liveEpics: [live(2)] }), 'no')).toEqual({ kind: 'epic', program: 'prog-a', epicId: 2 });
   });
+
+  // D-9206 (review 4457 F2): a pull request files only into an epic in its own project's Linear workspace.
+  describe('the workspace', () => {
+    const steps = (h: FleetHome | null, workspaceId: string | null = 'ws-a') =>
+      fleetTicketSteps(facts({ sights: [sight()], homes: { 'lane-a-1': h }, projects: [project({ workspaceId })] }));
+    const cases: [string, FleetHome | null, string | null, ReturnType<typeof homeOf> | 'waits'][] = [
+      ['an epic in the same workspace files there', home({ liveEpics: [live(2)] }), 'ws-a', { kind: 'epic', program: 'prog-a', epicId: 2 }],
+      ['the only live epic in another workspace waits, never Upkeep', home({ liveEpics: [live(2, 'active', 'ws-b')] }), 'ws-a', 'waits'],
+      ['the pull request\'s project with no measured workspace waits', home({ liveEpics: [live(2)] }), null, 'waits'],
+      ['an epic with no measured workspace waits', home({ liveEpics: [live(2, 'active', null)] }), 'ws-a', 'waits'],
+      ['a newest-run epic in another workspace falls to the live epic in this one',
+        home({ newestRunEpic: live(9, 'active', 'ws-b'), liveEpics: [live(9, 'active', 'ws-b'), live(3, 'planned')] }), 'ws-a', { kind: 'epic', program: 'prog-a', epicId: 3 }],
+      ['an epic of another workspace that outranks is passed over for the next one here',
+        home({ liveEpics: [live(8, 'active', 'ws-b'), live(4)] }), 'ws-a', { kind: 'epic', program: 'prog-a', epicId: 4 }],
+      ['an unmeasured epic that outranks the match waits rather than guess',
+        home({ liveEpics: [live(8, 'active', null), live(4)] }), 'ws-a', 'waits'],
+      ['no programme files in Upkeep, whatever the workspace', null, null, { kind: 'upkeep' }],
+      ['a programme with no live epic files in Upkeep, whatever the workspace', home({ liveEpics: [live(2, 'done', 'ws-b')] }), null, { kind: 'upkeep' }],
+    ];
+    it.each(cases)('%s', (_n, h, ws, want) => {
+      const got = steps(h, ws);
+      if (want === 'waits') expect(got).toEqual([]);
+      else expect(filed(got)[0]?.home).toEqual(want);
+    });
+  });
 });
 
 describe('fleetTicketSteps: the text', () => {
@@ -265,14 +290,14 @@ describe('fleetTicketSteps: the text', () => {
   it('a link that fails the public check falls back to the bare number; the programme line still rules on its own (D-9206)', () => {
     expect(one({ p: { slug: 'owner/AAA-5' } }).body).toBe('Pull request #7');
     const step = filed(fleetTicketSteps(facts({
-      sights: [sight()], projects: [project({ slug: 'owner/AAA-5' })], homes: { 'lane-a-1': home({ liveEpics: [{ id: 2, state: 'active' }] }) },
+      sights: [sight()], projects: [project({ slug: 'owner/AAA-5' })], homes: { 'lane-a-1': home({ liveEpics: [{ id: 2, state: 'active', workspaceId: 'ws-a' }] }) },
     })))[0]!;
     expect(step.body).toBe('Pull request #7\nProgramme: prog-a');
   });
 
   it('an epic home adds a Programme line; Upkeep does not', () => {
     const withHome = filed(fleetTicketSteps(facts({
-      sights: [sight()], homes: { 'lane-a-1': home({ liveEpics: [{ id: 2, state: 'active' }] }) },
+      sights: [sight()], homes: { 'lane-a-1': home({ liveEpics: [{ id: 2, state: 'active', workspaceId: 'ws-a' }] }) },
     })))[0]!;
     expect(withHome.body).toBe('Pull request: https://github.com/owner/repo/pull/7\nProgramme: prog-a');
     expect(one().body).not.toContain('Programme:');
@@ -280,12 +305,12 @@ describe('fleetTicketSteps: the text', () => {
 
   it('a programme line that fails the public check is left out, the rest stays', () => {
     const step = filed(fleetTicketSteps(facts({
-      sights: [sight()], homes: { 'lane-a-1': home({ program: 'prog-aaa-5', liveEpics: [{ id: 2, state: 'active' }] }) },
+      sights: [sight()], homes: { 'lane-a-1': home({ program: 'prog-aaa-5', liveEpics: [{ id: 2, state: 'active', workspaceId: 'ws-a' }] }) },
     })))[0]!;
     expect(step.home).toEqual({ kind: 'epic', program: 'prog-aaa-5', epicId: 2 });
     expect(step.body).toBe('Pull request: https://github.com/owner/repo/pull/7');
     const bad = filed(fleetTicketSteps(facts({
-      sights: [sight()], homes: { 'lane-a-1': home({ program: 'AAA-5', liveEpics: [{ id: 2, state: 'active' }] }) },
+      sights: [sight()], homes: { 'lane-a-1': home({ program: 'AAA-5', liveEpics: [{ id: 2, state: 'active', workspaceId: 'ws-a' }] }) },
     })))[0]!;
     expect(bad.body).toBe('Pull request: https://github.com/owner/repo/pull/7');
   });

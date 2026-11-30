@@ -11,6 +11,7 @@ import type { CcdResult } from '../src/coord/ports.js';
 import type { PrState } from '../../shared/api.js';
 import type { HierarchyState } from '../../shared/plan.js';
 import { PR_STATE_PR_CAP } from '../src/ccdargv.js';
+import type { TeamRoutes } from '../src/linear/route.js';
 import { mkTmp } from './tmpHelpers.js';
 
 const ZERO = { stderr: '', killed: false as const, signal: null };
@@ -35,16 +36,24 @@ beforeEach(() => {
 });
 afterEach(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
 
+/** The Linear store's routes as the lane reads them: each team key in the named workspace. */
+const routesOf = (teams: Record<string, string>): TeamRoutes => ({
+  slots: [...new Set(Object.values(teams))].map((ws) => ({
+    ref: { source: 'file' as const, id: ws }, workspaceId: ws, urlKey: ws, teamKeys: Object.keys(teams).filter((k) => teams[k] === ws),
+  })),
+  unreadableWorkspaces: new Set<string>(), unreadableLegacy: false,
+});
+
 function rig(over: Partial<FleetTicketLaneDeps> = {}) {
   const r = {
     clock: 10_000, entries: [] as Entry[], unreadable: false, sessions: [] as ReturnType<FleetTicketLaneDeps['sessions']>,
     coordinators: {} as Record<string, string>, state: 'migrated' as HierarchyState, calls: [] as string[], warns: [] as string[],
-    answer: (pr: number): CcdResult => ran(prLine(pr, 'open')),
+    answer: (pr: number): CcdResult => ran(prLine(pr, 'open')), routes: routesOf({ AAA: 'ws-a' }) as TeamRoutes | null,
   };
   const deps: FleetTicketLaneDeps = {
     plan,
     coord: {
-      readLanding: () => (r.unreadable ? { ok: false, error: 'landing-db-unavailable' } : { ok: true, facts: { entries: r.entries } }),
+      readLanding: (p: string) => (r.unreadable ? { ok: false, error: 'landing-db-unavailable' } : { ok: true, facts: { entries: r.entries.filter((e) => e.project === p) } }),
       linkingOf: () => ({ teamKey: 'AAA', mode: 'public', measured: { state: 'measured', slug: 'owner/repo' } }),
       programmeOf: (id: string) => (r.coordinators[id] === undefined ? null : { slug: r.coordinators[id]!, placeholder: null }),
     } as unknown as FleetTicketLaneDeps['coord'],
@@ -55,7 +64,7 @@ function rig(over: Partial<FleetTicketLaneDeps> = {}) {
       return r.answer(pr);
     },
     fleetState: { ccdVerbs: [PR_STATE_PR_CAP] } as unknown as FleetTicketLaneDeps['fleetState'],
-    projectState: async () => r.state,
+    projectState: async () => r.state, teamRoutes: async () => r.routes,
     privateTrackerKeys: [], now: () => r.clock, warn: (l) => { r.warns.push(l); },
     ...over,
   };
@@ -102,6 +111,32 @@ describe('fleetTicketPass', () => {
     r.entries = [entry(8)];
     await pass();
     expect(tickets()).toMatchObject([{ program: 'prog-a', epicId: epic, state: 'started' }]);
+  });
+
+  it('files nothing for a coordinator\'s pull request in a project of another Linear workspace than its programme\'s epics (D-9206)', async () => {
+    const epic = declare();
+    db.prepare("INSERT INTO project_linking (project, teamKey) VALUES ('project-b', 'BBB')").run();
+    const { r, pass } = rig();
+    r.routes = routesOf({ AAA: 'ws-a', BBB: 'ws-b' });
+    r.coordinators = { 'lane-a': 'prog-a' };
+    r.entries = [entry(8, { project: 'project-b' })];
+    await pass();
+    await pass();
+    expect(tickets()).toHaveLength(0);
+    // the same two projects in one workspace: the pull request files into the programme's epic
+    r.routes = routesOf({ AAA: 'ws-a', BBB: 'ws-a' });
+    await pass();
+    expect(tickets()).toMatchObject([{ program: 'prog-a', epicId: epic, pr: 8 }]);
+  });
+
+  it('files nothing for a coordinator\'s pull request while the Linear store cannot be read (D-9206)', async () => {
+    declare();
+    const { r, pass } = rig();
+    r.routes = null;
+    r.coordinators = { 'lane-a': 'prog-a' };
+    r.entries = [entry(8)];
+    await pass();
+    expect(tickets()).toHaveLength(0);
   });
 
   it('files nothing for a session that holds an open run', async () => {

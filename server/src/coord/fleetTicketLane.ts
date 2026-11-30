@@ -16,6 +16,7 @@ import { LANDING_ENTRY_TERMINAL } from '../../../shared/landingLine.js';
 import type { RunCcd } from './ports.js';
 import type { CoordStore } from './store.js';
 import type { PlanStorePort } from './planStore.js';
+import { measuredProjectTeam, type TeamRoutes } from '../linear/route.js';
 import {
   autoTicketFor, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
   type FleetHomeRead, type FleetLanding, type FleetProject, type FleetSight, type FleetTicketFacts,
@@ -33,7 +34,10 @@ export interface FleetTicketLaneDeps {
   sessions: () => { id: string; project: string; branch: string | null; pr: PrState | null; createdAt: number | null }[];
   runCcd: RunCcd;
   fleetState?: FleetState;
-  projectState: (p: { teamKey: string | null; workspaceId: string | null }) => Promise<HierarchyState>;
+  /** The Linear store's team routes, read once a pass (null when the store cannot be listed): each project's workspace
+   *  (D-9206) and its team's migration state are resolved over this one reading. */
+  teamRoutes: () => Promise<TeamRoutes | null>;
+  projectState: (p: { teamKey: string | null; workspaceId: string | null }, routes: TeamRoutes | null) => Promise<HierarchyState>;
   privateTrackerKeys: readonly string[];
   now: () => number;
   warn: (line: string) => void;
@@ -91,17 +95,27 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
   const rows = d.plan.fleetPrRows();
   // A session an open run is bound to, or one a ticketed work run was ever bound to (D-9206), files nothing: its work has a run.
   const runSessions = new Set([...d.plan.sessionsWithOpenRun(), ...d.plan.sessionsOfTicketedRuns()]);
-  // Projects: every project row with a team key, with its decided switch and its team's migration state.
+  let routes: TeamRoutes | null = null;
+  try { routes = await d.teamRoutes(); } catch (err) { warnItem(d, 'reading the Linear store', err); }
+  const hierarchy = d.plan.hierarchyProjectsOf();
+  // D-9206: each project's resolved Linear workspace (the plan routes' rule), null where its team key or the routes leave it unknown.
+  const workspaceOf = new Map<string, string | null>();
+  for (const row of hierarchy) {
+    const route = row.teamKey === null ? null : measuredProjectTeam(routes, { teamKey: row.teamKey, workspaceId: row.workspaceId ?? null });
+    workspaceOf.set(row.project, route !== null && route.kind === 'slot' ? route.slot.workspaceId : null);
+  }
+  // Projects: every project row with a team key, with its decided switch, its team's migration state and its workspace.
   const projects: FleetProject[] = [];
-  for (const row of d.plan.hierarchyProjectsOf()) {
+  for (const row of hierarchy) {
     if (row.teamKey === null) continue;
     try {
       const linking = d.coord.linkingOf(row.project);
-      const state = await d.projectState({ teamKey: row.teamKey, workspaceId: row.workspaceId ?? null });
+      const state = await d.projectState({ teamKey: row.teamKey, workspaceId: row.workspaceId ?? null }, routes);
       projects.push({
         project: row.project, teamKey: row.teamKey, mode: linking.mode,
         slug: linking.measured.state === 'measured' ? linking.measured.slug : null,
         on: autoTicketFor({ teamKey: row.teamKey, autoTickets: row.autoTickets ?? 'default' }, setting.value), managed: state === 'migrated' ? 'yes' : state === 'unmeasured' ? 'unmeasured' : 'no',
+        workspaceId: workspaceOf.get(row.project) ?? null,
       });
     } catch (err) { warnItem(d, `the state of ${row.project}`, err); }
   }
@@ -157,7 +171,7 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
     try {
       const prog = d.coord.programmeOf(author, null);
       if (prog === null) { homes[author] = null; continue; }
-      const epics = d.plan.planOf(prog.slug).epics.map((e) => ({ id: e.id, state: e.state }));
+      const epics = d.plan.planOf(prog.slug).epics.map((e) => ({ id: e.id, state: e.state, workspaceId: workspaceOf.get(e.project) ?? null }));
       const newest = d.plan.newestRunEpicOf(prog.slug);
       homes[author] = {
         program: prog.slug, ended: d.plan.programmeEnded(prog.slug),
