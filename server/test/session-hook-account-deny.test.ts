@@ -353,6 +353,11 @@ describe('the account arm denies on every session (D-6202)', () => {
       'cp a ~/.cc-sessions/{kit,x}/ccrc/b', 'echo x > ~/.cc-sessions/s-1.{kit,kitpin}', 'cp a $HOME/.cc-sessions/k?t/ccrc/b',
       'mv a /srv/home/.cc-sessions/k[i]t/ccrc/b', 'find ~/.cc-sessions/k?t -delete', 'ls ~/.cc-sessions/*.kitpin | xargs rm',
       'cp a ~/.cc-sessions/k?"t"/ccrc/b',
+      // ANY glob under ~/.cc-sessions, whatever names it seems to match (the child build arm's rule): guessing them is a
+      // parser differential (a negated or odd bracket class, nested braces)
+      'echo x > ~/.cc-sessions/s-1.k[!x]t', 'echo x > ~/.cc-sessions/s-1.k[^x]tpin', 'cp a ~/.cc-sessions/{{k,x}it,y}/ccrc/b',
+      'echo x > ~/.cc-sessions/*.log', 'echo x > ~/.cc-sessions/s-*.lock', 'cp a ~/.cc-sessions/{a,b}/c', 'rm ~/.cc-sessions/k[a-h]t',
+      'cd ~/.cc-sessions && rm -f swap.log.*',
       // a write after a cd into ~/.cc-sessions, to a relative name
       'cd ~/.cc-sessions && echo x > s-1.kitpin', 'cd ~/.cc-sessions; cp a kit/ccrc/b', 'cd $HOME/.cc-sessions && rm -rf kit', 'cd ~/.cc-sessions && echo x > *.kitp*',
       'cd ~/.cc-sessions\nrm s-1.kit', 'pushd ~/.cc-sessions && touch s-1.kitpin', 'cd /srv/home/.cc-sessions/ && ln -s a ./kit', 'cd ~/.cc-sessions && tee k?t/ccrc/b < a',
@@ -362,18 +367,12 @@ describe('the account arm denies on every session (D-6202)', () => {
   it.each(CALLERS)('%s: a read through a glob, a write to other names, a cd with no write to the package and a fully literal fixture HOME stay open (Kit W2 PR B)', (_c, id, extra) => {
     for (const command of [
       'ls ~/.cc-sessions/*.kitpin', 'cat ~/.cc-sessions/k?t/ccrc/current', 'cd ~/.cc-sessions && tail swap.log', 'cat ~/.cc-sessions/k?t/ccrc/current > /tmp/pin',
-      'cd ~/.cc-sessions && echo x > swap.log', 'cd ~/.cc-sessions && rm -f swap.log.*',
+      'cd ~/.cc-sessions && echo x > swap.log',
       'cd ~/.cc-sessions && cat kit/ccrc/current > /tmp/pin', 'cd ~/.cc-sessions && ls *.kitpin', 'cd ~/.cc-sessions && echo x > s-1.kits',
       'cp a /tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/b', 'cd /tmp/ccrc-testrun-x/home/.cc-sessions && mkdir -p kit/ccrc',
       'cd /tmp/ccrc-testrun-x/home/.cc-sessions && echo x > s-1.kitpin', 'echo x > /var/tmp/ccrc-testrun-x/home/.cc-sessions/s-1.kit',
       'cp a /tmp/ccrc-testrun-x/home/.cc-sessions/s-1.kitpin /tmp/ccrc-testrun-y/home/.cc-sessions/s-1.kitpin',
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
-    // a write through a glob under ~/.cc-sessions that cannot match the package or a pin: open for a session, but a child's
-    // build arm refuses any glob there on its own account (`TGL`), so a child is not asked
-    if (id !== CHILD) {
-      for (const command of ['echo x > ~/.cc-sessions/*.log', 'echo x > ~/.cc-sessions/s-*.lock', 'cp a ~/.cc-sessions/{a,b}/c', 'rm ~/.cc-sessions/k[a-h]t'])
-        expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
-    }
   });
 
   it.each(CALLERS)('%s: a read of the lane-state file, a source file named like the helper and a variable read stay open', (_c, id, extra) => {

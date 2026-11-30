@@ -5689,9 +5689,9 @@ fi
 # session's `<id>.kit` or `<id>.kitpin` (`AKIT`, `APKIT`; Kit W2 PR B; a path under `/tmp`, `/var/tmp` or `$TMPDIR` is a
 # fixture home's, `kstrip`/`kitexempt`, and stays open: `kstrip` exempts only a word that is fully literal, `KNL` names what
 # is not (`$`, braces, glob characters, a backslash, `~`, `..`), so a temp-root word that expands onward is read as written;
-# a glob under `~/.cc-sessions` that can match `kit`, `<x>.kit` or `<x>.kitpin` (`AKG`, `kitg`; `g2re` plus candidate names,
-# braces expanded by `bexp` to 64 alternatives, more refused) and a write to a relative `kit/…`, `<x>.kit` or `<x>.kitpin`
-# after a `cd` or `pushd` into it (`kitrel`, `AKREL`) are refused too; not covered: a `cd` into `~/.cc-sessions/kit` itself,
+# a write through ANY glob under `~/.cc-sessions` (`AKG`; the child build arm's `TGL` rule, since guessing which names a
+# glob can match is a parser differential) and a write to a relative `kit/…`, `<x>.kit`, `<x>.kitpin` or any glob after a
+# `cd` or `pushd` into it (`kitrel`, `AKREL`, `AKGREL`) are refused too; not covered: a `cd` into `~/.cc-sessions/kit` itself,
 # a `$VAR` or command-substitution fragment of the path, and a glob that a later line of the same script builds), a direct run of `account-op.mjs` (`AOPRUN`: the script as a
 # segment's program, bare or after a runtime, by any path; a read of it passes), and a
 # bare `env` or `printenv` (alone, `-0` or `--null`; never with an operand, so `env FOO=1 ccd swap-self …` and
@@ -6009,11 +6009,7 @@ def pmglob: [match(DANC + "\\.ccrc" + SEPP + "(?<g>" + GLOBW + "[*?\\[{]" + GLOB
 def AKG: DANC + "\\.cc-sessions" + SEPP + "(?<g>" + GLOBW + "[*?\\[{]" + GLOBW + ")(?=$|/|[" + WS + META + "])";
 def AKGREL: "(?<=[" + WS + "=:<>(" + $q + "\"])(?:\\./)?(?<g>" + GLOBW + "[*?\\[{]" + GLOBW + ")(?=$|/|[" + WS + META + "])";
 def AKREL: "(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?:\\./)?(?:kit(?![A-Za-z0-9_.-])|[A-Za-z0-9_.-]{1,200}\\.kit(?:pin)?" + BT + ")";
-def bexp: if test("\\{[^{}]*,[^{}]*\\}") then (capture("^(?<a>[^{]*)\\{(?<b>[^{}]*,[^{}]*)\\}(?<c>[\\s\\S]*)$") | .a as $a | .c as $c | (.b | split(",")[]) | ($a + . + $c) | bexp) else . end;
-def kitg1: g2re as $r | (gsub("\\[[^\\]]*\\]"; "x") | gsub("\\*"; "") | gsub("\\?"; "x")) as $i
-  | any(("kit", "a.kit", "a.kitpin", ([range(0; ($i | length) + 1) as $p | $i[0:$p] | select(test("\\.") | not) | (. + ".kit"), (. + ".kitpin")][])); try test("^(?:" + $r + ")$") catch true);
-def kitg: . as $g | ([limit(65; $g | bexp)] | length > 64) or any(limit(64; $g | bexp); kitg1);
-def kgm($re): [match($re; "g") | select(.captures[0].string | kitg) | .offset];
+def kgm($re): [match($re; "g") | .offset];
 def kgw($re): kgm($re) as $m | ($m | length) > 0 and (.[0:($m | last)] | test(BWR));
 def kgany($re): (kgm($re) | length) > 0;
 def kitrel: hb1(BWR; AKREL) or kgw(AKGREL);
@@ -6030,7 +6026,7 @@ def apmatch:
   (select(test(AWD) and (hbt(SEG; BWR; AWD) or findw(AWD) or xargsw(AWD))) | "account\ta write under the account state directories"),
   (select(test(ARF) and (hbt(SEG; BWR; ARF) or findw(ARF) or xargsw(ARF))) | "account\ta write of the roster or its mirror"),
   (select(test("kit")) | kstrip | select(test(AKIT) and (hbt(SEG; BWR; AKIT) or findw(AKIT) or xargsw(AKIT))) | "account\ta write under the ccrc package or of a kit route file or pin"),
-  (select(test("\\.cc-sessions") and test(AKG) and (any(split(SEG; null)[]; kgw(AKG)) or ((findw(AKG) or xargsw(AKG)) and kgany(AKG)))) | "account\ta write through a glob that can match the ccrc package or a kit route file or pin"),
+  (select(test("\\.cc-sessions") and test(AKG) and (any(split(SEG; null)[]; kgw(AKG)) or ((findw(AKG) or xargsw(AKG)) and kgany(AKG)))) | "account\ta write through a glob under ~/.cc-sessions, which can reach the ccrc package or a kit route file or pin"),
   (select(test("\\.cc-sessions")) | kstrip | select(cdthen(CDT("\\.cc-sessions"); "kit|[*?\\[{]"; kitrel)) | "account\ta write of the ccrc package, a kit route file or a pin, after a cd into ~/.cc-sessions"),
   (select(test("account-op") and any(split(SEG; null)[]; test(AOPRUN))) | "account\ta direct run of the account script"),
   (select(test("env") and (test(ENVS) or any(split(SEG; null)[]; test(ENVB) or (test(BSHC) and (sub(BSHC; "") | test(ENVB)))))) | "account\tprinting the whole environment");
