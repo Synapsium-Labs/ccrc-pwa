@@ -157,3 +157,54 @@ flags the rig adds itself, and the box's default `--effort`, which is not the ki
   role-free.
 - **`overlord-mods` and the census** should read what a kit launch actually loads (the pin and the settings file), not
   what a home holds.
+- **A lane-dependent refusal recorded at the first launch is a fact of the pin** (review 4464 A1). A live pin whose
+  first launch recorded `lane-env-unreadable`, `home-instructions-dropped` or `kit-settings-unmergeable` refuses every
+  later spawn with that word before any lane is read, so neither fixing the lane nor swapping to another lets it
+  launch, although the swap refusal says to. Today the reviewer is abandoned and dispatched again.
+
+## 7. Fix round 1 (review 4464, the coordinator's rulings)
+
+Review 4464 read `bcd83ac6e5` and found no critical finding, and nothing at focus 1 (shadow equals main), 3 (no secret
+in an argv), 5 (grammar parity) or 6 (R7 and privacy). F3 and F4 chained: a session could remove its own pin by a form
+the hook allowed, and a live session with no pin then launched from the home's own setup. Each ruling, and what was
+done:
+
+| # | Ruling | Done | Measured |
+|---|---|---|---|
+| F3 | A live route on a started session with no pin refuses `kit-pin-missing`, in the spawn and the read-only check | `_kit_unpinned_why`, asked by `_kit_spawn_compose` and `_kit_launch_ok`. A `v1:shadow:` route keeps PR A's launch | A swap, a restart and a resume each refuse it, and the session keeps running. Each case is red without the rule |
+| F4 | The registry directory itself is no destination; the archive and `find` forms are in scope | The hook's `dmatch`: cp, mv, rsync, install, ln and `cp -t` to it; `tar -x -C` and `unzip -d`; rm or mv of it; a `find` rooted there with `-delete` or an `-exec` or xargs writer; the same after a `cd` into it | About 90 refused rows for all six callers, each red with the row deleted; reads stay open |
+| F1 (D-9198) | A live pin's `loadsNow` is the pin's own entries | `driftOf` reads the pin; `missing` and `extra` compare it with the current layers | Three drift cases red when `loadsNow` is taken from the decision |
+| F2 | One answer per pin, the same on both sides | `kitPinComposeOf` (composes, refused with ccd's word, unmeasured), carried as `DriftRow.launch` | `kit-pin-compose-parity.test.ts` runs ccd's own `_kit_launch_ok` on 12 pins; both agree on every one, the word included |
+| A2 | The shadow first launch asks what live refuses on | It runs `_kit_live_compose … check` and journals and records the would-be word, still launching as `main` | Env value types, the instructions-file rule and the flags conflict each journal their word with an argv equal to PR A's |
+| A3 | The package store goes under the same guard | `~/.ccrc/kit/**` joins `ACCOUNT_WRITE_DIRS` on its existing line (no code line), the installer's copy, CLAUDE.md's SAFETY sentence and the hook's literal, directory and glob rows | A glob directly under `~/.ccrc` that can name `kit` is refused, case-insensitively |
+| A5 | `_route_valid`'s third answer keeps its word | `kit-vocab-unavailable` at both kit callers, still failing closed | A first launch and a torn pin under a shadow route each read it with the profiles file unreadable |
+| A6 | The end-to-end scenario launches with the settings file ccd writes in that run | The rig's `kitLiveSettings` key runs ccd's own composition in the fixture home | The whole file is compared with the harness spawn's; a changed fleet pin, permission, status line or hook is red. Both builds re-ran with every reading as before |
+| A4 (D-9200) | The rig departures go in the plan | Defined in the plan's Deviations found | — |
+| A7, A8 | Correct counts, no history rewrite | Below | — |
+
+**Correct counts (A7, A8).** These replace the counts in two commit messages, which stay as written:
+- Commit `d6a8367` said "28 refused shapes and 17 open ones, for all six callers". Its rows were 29 refused and 14 open
+  for all six callers, plus 4 glob writes checked for non-child callers only, so 18 open in all.
+- Commit `67f24cd` said "a 41-row parity table". Its `ROWS` held 42 at that commit; the table holds 49 at
+  `bcd83ac6e5`.
+
+**Growth in this round.**
+- `ccd/ccd` reaches +106 under D-9196 (+100 before the round).
+- `ccd/session-hook.sh` reaches +68 under the new D-9199 (+39 before the round).
+- `shared/api.ts` gains no code line.
+
+**Known limits from this round:**
+- The server cannot flag a started session whose live pin is gone (`kit-pin-missing` is ccd's alone): the server does
+  not know a session has started.
+- A live pin whose entries are outside the grammar, under a valid shadow route, reads `shadow` on the server; ccd
+  refuses it `kit-pin-unreadable`.
+- The hook still passes `wget -P`, `curl --output-dir`, `dd of=` and `git clone` into the directory, and a `find … |
+  xargs` after a `cd`.
+- A copy out of the store (`cp ~/.ccrc/kit/x /tmp/y`) is refused, as one out of `~/.cc-sessions/kit` already was; reads
+  with `ls`, `cat` and `grep` stay open.
+- An approval-deny fixture row moved a file into the registry directory itself and expected a top-level session to
+  pass. Under F4's ruling that move is refused for every session, so the row now names the guarded file.
+
+**Edits outside the file tools.** Four subagents this wave each made one tracked edit outside the file tools: Python
+rewrites of `ccd-kit-live.test.ts` (twice) and `kit-routes.test.ts`, and a `sed -i` on the rig script. Each diff was
+read and is the intended content. Every later edit went through the file tools.
