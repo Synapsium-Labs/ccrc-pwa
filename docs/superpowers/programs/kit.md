@@ -29,11 +29,12 @@ the operator approved that day.
 | 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | done (merged 2026-11-29) | launch-kit |
 | 2 | W1, PR A: model, decider, store, doors, read-only census of the homes | #3823 | done (merged 2026-11-29) | launch-kit |
 | 3 | W1, PR B: the console Kit place and its drift report | #3848 | done (merged 2026-11-30) | launch-kit |
-| 4 | W2: the `ccrc` package and one lane live, with the pin | — | opened (run 4407) | launch-kit |
-| 5 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
-| 6 | W4: the gateway and the launch credential, Linear first | — | planned | gateway |
-| 7 | W5: OAuth passthrough and the console sign-in | — | planned | gateway |
-| 8 | W6: a flow's requires joins the kit | — | planned | flow-layer |
+| 4 | W2, PR A: the `ccrc` package, the route's `kit` field and the pin, in shadow | #3875 | done (merged 2026-11-30) | launch-kit |
+| 5 | W2, PR B: the live arm for one lane (the reviewer role) | — | opened (run 4428) | launch-kit |
+| 6 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
+| 7 | W4: the gateway and the launch credential, Linear first | — | planned | gateway |
+| 8 | W5: OAuth passthrough and the console sign-in | — | planned | gateway |
+| 9 | W6: a flow's requires joins the kit | — | planned | flow-layer |
 
 ## Decisions & deviations
 
@@ -99,13 +100,39 @@ the operator approved that day.
   - Two devices writing one layer at once (the door replaces the whole list).
   - `ccrc-overlord` is counted as ccrc's own.
   No deviation number was used. Merged as #3848 through the merge queue.
+- Wave 4 (2026-11-30, the spec's W2 PR A): the plan (`docs/superpowers/plans/2026-11-30-kit-w2-one-lane.md`) splits
+  the spec's W2 into PR A (shadow) and PR B (the live arm, a new run and the new wave 5). So the later waves moved up
+  by one (9 in all). The coordinator's rulings:
+  - On the plan: big call, K11's carrier is the route field `kit` (spec amended). A lane's switch to live is the
+    operator's. The pin write refusal is deferred to PR B as a gate (routine call). Migration 144 seeds `kit-launch`
+    as shadow.
+  - During the build: the pin stays off the fleet wire, because `shared/api.ts` sits at its code-line cap and only
+    the Kit place reads the pin (routine call). The drift route reads it through its own port, which keeps
+    unmeasured, no pin, unreadable and malformed apart.
+  - Review 4421, round 1 (0 critical, 2 important): each of the route's two byte bounds gets a case that goes red
+    without it. A pin read that failed is never cached as clean. The Kit lane's card line gets its test.
+    `kitRouteFor` becomes the one owner of the lane and row gates, fed by lazy readers. The departures from the plan
+    are defined as D-9195 (routine call).
+  - Review 4427, round 2: no finding blocks the merge. Landed with known limits (routine call):
+    - ccd's check of the kit value is not yet held equal to `parseKitRoute`'s grammar, and D-9195 does not name it
+      (carried to PR B);
+    - `kitRouteFor`'s lazy-reader signature, and its live mint when the row reads live, are recorded in the task note
+      but not in a Deviations entry;
+    - the Live confirm's shadow-log table does not name `kit-launch` (latent while the gate stands; carried to PR B);
+    - two card assertions check the fixture's own order and the same text constant;
+    - one plan line still calls `shared/kit.ts` type-only.
+  Deviations D-9193 (the kit rides the route and the pin), D-9194 (the ccd/ccd growth waiver) and D-9195 are defined
+  in the wave's plan. Task note: `docs/superpowers/programs/kit/w2-one-lane-pr-a.md`.
+  Merged as #3875 through the merge queue.
 
 ## Carried constraints
 
 - R7: no wave edits a home. A finding that something cannot be switched off without editing a home stops at the
   coordinator and goes to the operator.
-- Flows wave 6 shrinks to Kit's wave 7 (K16); the Flows spec owes an amendment saying so.
-- Before wave 4 (the spec's W2) launches anything live, each of these is built or measured (wave 0's results note):
+- Flows wave 6 shrinks to Kit's flow-layer wave (the spec's W6, now wave 9) (K16); the Flows spec owes an amendment
+  saying so.
+- Before anything launches live, each of these is built or measured (wave 0's results note; measured in wave 4's
+  Task 1, below):
   a home plugin's own tool server stays off under Route B, on a setup where a plugin's server loads at all (the rig
   loads none); a `--plugin-dir` package's own server stays on under `--strict-mcp-config`; and the lane env (by value),
   the status line and ccrc's own hook each arrive through the launch's one `--settings`. Waves 2 and 3 need no live launch.
@@ -127,27 +154,34 @@ the operator approved that day.
   to a session's kit route file and pin. It ships as one deny-file change with its hook arm, the installer's copy and a
   test that goes red when the rule is deleted. It was deferred from PR A (routine call): in shadow a pin changes no
   launch, and a deny-file change leaves every running child's deny rules not in force until it respawns.
+- PR B (wave 5) also owes, from wave 4's reviews (each in the task note's "What PR B owes"):
+  - the gate on `kit-launch` lifts only in the same PR as ccd's live arm, because `kitRouteFor` mints `live` whenever
+    the row reads live;
+  - the drift row carries the `ccrc` package's state, so an unreadable or absent package is never read as "every
+    ccrc skill is home-only";
+  - ccd's check of the kit value and `parseKitRoute`'s grammar are held equal by a test, order and uniqueness
+    included, or ccd's check uses the same grammar;
+  - the Live confirm's shadow-log table names `kit-launch`, from the one table the card reads.
 - Wave 0's PR stays one PR although the review judge reads its diff over its editorial bound (routine call,
   2026-11-29: the judge is not a required check, and the wave's parts only make sense together).
 
 ## Next-wave brief
 
-Wave 4 (the spec's W2): the `ccrc` package and one lane live, with the per-session pin.
-- **Plan first.** The worker writes the wave's plan (`docs/superpowers/plans/<date>-kit-w2-one-lane.md`) and mails it
-  for the coordinator's yes before any code.
-- **The `ccrc` package** is one package in the store holding every skill and hook ccrc installs today, graphify
-  included. Every kit holds it (K12, K7). The census reads ccrc's own skills from it, replacing wave 3's staged-tree
-  rule.
-- **The carrier** (K11, amended 2026-11-30 by a big call on the wave's plan): the decided kit rides one mint-only
-  route field beside `profile` and `profiledigest`. No launch profile row gains a key.
-- **The lane is the reviewer role**, switched by a new Shadow lanes row, `kit-launch`. PR A lands shadow, with Live
-  refused by the row's gate. PR B builds the live arm.
-- **The pin** (K8, K13): ccd writes it at a session's first launch, beside `profiledigest`, and the server re-measures
-  it. A swap, a resume, a rescue or a supervisor restart reuses it.
-- **Unmeasured is never empty.** A first launch whose kit cannot be read refuses with its own reason.
-- **One lane only, behind a switch.** The build lands shadow: it records what the launch would carry and changes
-  nothing. The operator flips the lane to live from the console.
-- **Before anything goes live**, the three measurements in Carried constraints are built or measured: a home plugin's
-  own server stays off, a package's own server stays on under strict mode, and the lane env, status line and ccrc's
-  own hook arrive through the one `--settings`.
+Wave 5 (the spec's W2, PR B): the live arm for one lane, the reviewer role.
+- **Plan first.** The worker reads PR A's plan and task note, writes PR B's plan as a new plan file
+  (`docs/superpowers/plans/<date>-kit-w2-live-arm.md`), and mails it for the coordinator's yes before any code.
+- **The live arm:** with `kit-launch` live, ccd launches a reviewer on its pinned kit. It uses
+  `--setting-sources project,local`, each package by `--plugin-dir`, and the lane env, the status line and ccrc's
+  hook in the one `--settings`. There is no strict flag (wave 4's Task 1). The pin decides the launch. A swap, a
+  resume, a rescue or a supervisor restart relaunches on the same pin.
+- **Gates for the live arm, none optional** (Carried constraints): the pin write refusal (deny rule, hook arm,
+  installer copy, a red test, one deny-file change); the `ccrc:<skill>` name measured to resolve from a brief's words;
+  the gate lifting in the same PR as ccd's live arm; the drift row's package state; ccd's grammar held equal to the
+  server's; the Live confirm's shadow-log line.
+- **Unmeasured is never empty.** A launch whose pin, package or route cannot be read refuses with its own reason,
+  and never launches on a home's own setup.
+- **The switch stays the operator's.** PR B lands with the lane still shadow. A kit naming a package whose bytes are
+  not on the fleet box reads `package-absent` and refuses. So the reviewer lane goes live only after the operator
+  trims the reviewer role layer to the `ccrc` package, or a later wave delivers package bytes (K14). The coordinator
+  raises that choice as an item when PR B lands.
 - **Guards:** R7 (no home is edited) and the anti-goals of spec section 9.
