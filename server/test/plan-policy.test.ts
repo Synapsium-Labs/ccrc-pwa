@@ -9,7 +9,7 @@ import * as policy from '../src/coord/planPolicy.js';
 import { EPIC_FOR_OPEN_CASES } from './planEpicForOpenCases.js';
 import type { HierarchyProjectFacts, InboundRow } from '../src/coord/planStore.js';
 import { NO_PLAN_CHANGES } from '../src/coord/planStore.js';
-import { TRIAGE_DECISIONS, type TicketState } from '../../shared/plan.js';
+import { TRIAGE_DECISIONS, type TicketSource, type TicketState } from '../../shared/plan.js';
 import type { StoredPlan } from '../src/coord/planStore.js';
 import type { PlanEpicBody, PlanPutBody } from '../../shared/plan.js';
 
@@ -189,6 +189,15 @@ describe('states', () => {
       ['open', null, false], ['open', 7, true], ['started', 7, true], ['done', 7, false], ['dropped', 7, false], ['dropped', null, false],
     ];
     for (const [state, runId, held] of shapes) expect([state, runId, ticketIsHeld({ state, runId })]).toEqual([state, runId, held]);
+  });
+  it('ticketIsHeld pins a started plan or inbound ticket with no run as held (the migration adopts a started issue with no run, D-9207)', () => {
+    const shapes: [TicketState, number | null, TicketSource, boolean][] = [
+      ['started', null, 'plan', true], ['started', null, 'inbound', true],
+    ];
+    for (const [state, runId, source, held] of shapes) {
+      const t = { state, runId, source };
+      expect([state, runId, source, ticketIsHeld(t)]).toEqual([state, runId, source, held]);
+    }
   });
   it('diffPlan: a droppedWhy on an epic a run holds a ticket of is plan-runs-open; otherwise its open checkpoints and tickets drop with it', () => {
     const cps = [{ id: 7, state: 'open' }, { id: 8, state: 'met' }];
