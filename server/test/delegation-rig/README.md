@@ -66,6 +66,14 @@ subagent metadata — measured per installed binary, so the delegation broker (s
     that names `@RIG_KIT_CCRC@` without `kitCcrc: true` is refused. Kit W2 PR B's `kit-w2-skill-name` is the one user:
     whether a brief's bare skill name reaches the package's skill, whether the home's own `CLAUDE.md` loads under
     `--setting-sources project,local`, and whether the permission-bypass launch shows a dialog.
+  - `repoUnderHome` — `true` (a boolean; any other value is refused, and so is the key inside `launch`): the fixture repo, the
+    directory Claude Code runs in, is made at `<root>/fixhome/repo` instead of `<root>/repo`, and `@RIG_REPO@`, the launch
+    line's `cd`, the trusted project in `cfg/.claude.json`, `@RIG_PROJECT@` and the worktree readings follow it. The
+    fixture home is then an ancestor of the working directory, as the real home is of a fleet session's workspace, so
+    `<root>/fixhome/.claude/CLAUDE.md` (a `launch.files` entry `in: "root"`, path `fixhome/.claude/CLAUDE.md`) is an
+    ancestor's project instructions file while the lane's config directory (`CLAUDE_CONFIG_DIR`, `<root>/fixhome/cfg`) is
+    another directory, so a canary there is not the config's user memory. Kit W2 PR B's `kit-w2-ancestor-memory` and
+    `kit-w2-ancestor-memory-control` (measurement M7) are the users.
   Steps gain `relaunch` `{"mode":"fresh"}` (no `--resume`) and `{"mode":"fork"}` (`--resume <sid> --fork-session`)
   beside `true`, `paneSnap: <name>` (the pane's text, for a dialog), and `sessionsSnap: <name>` (Claude Code's `sessions/*.json`, and each transcript's name and size, at
   that instant). `rig.sh print-launch <version> <scenario> <root>` prints the launch line a run would type, after the same

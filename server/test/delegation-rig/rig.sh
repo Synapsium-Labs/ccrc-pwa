@@ -11,11 +11,12 @@
 #   rig.sh guard-sock <name>         exit 0 iff <name> matches ^dlg[A-Za-z0-9_-]*$
 #   rig.sh check-scenario <file>     exit 0 iff every step is well formed (verbs, integers, key names)
 #   rig.sh setup <root> [<version>]  fixture HOME <root>/fixhome (config <root>/fixhome/cfg), repo <root>/repo
+#                                    (<root>/fixhome/repo for a scenario with `repoUnderHome: true`)
 #   rig.sh run <version> <scenario.json> <out-dir>   one run; a raw bundle lands in <out-dir>
 #   rig.sh print-launch <version> <scenario.json> <root>   set up <root> as a run would, then print the pane's
 #                                    launch line (port 0) without starting anything: the launch block's proof
 #                                    A scenario may carry `launch` {args, env, settings, files}, `capS`, `timing`,
-#                                    `requests`, `mainMarker` and `kitCcrc` (README.md); flags and env names only from
+#                                    `requests`, `mainMarker`, `kitCcrc` and `repoUnderHome` (README.md); flags and env names only from
 #                                    RIG_LAUNCH_FLAGS and RIG_LAUNCH_ENV; a permission bypass only in this rig's
 #                                    own scenarios-overlord/
 #   rig.sh all <raw-root> [<version>...]   reap, then every installed version (or only those named, each checked
@@ -168,6 +169,8 @@ check_scenario() {
   # `kitCcrc` (Kit W2 PR B): a boolean, and the placeholder it makes good (`@RIG_KIT_CCRC@`) is refused without it, so a
   # scenario never launches on a literal placeholder.
   jq -e 'if has("kitCcrc") then (.kitCcrc | type == "boolean") else true end' "$f" >/dev/null 2>&1 || return 1
+  # `repoUnderHome` (Kit W2 PR B, M7): a boolean; true puts the fixture repo at <root>/fixhome/repo (see rig_repo).
+  jq -e 'if has("repoUnderHome") then (.repoUnderHome | type == "boolean") else true end' "$f" >/dev/null 2>&1 || return 1
   if grep -qF -- '@RIG_KIT_CCRC@' "$f" && ! jq -e '.kitCcrc == true' "$f" >/dev/null 2>&1; then return 1; fi
   check_launch "$f" || return 1
   return 0
@@ -267,7 +270,7 @@ launch_subst() {
   if [[ -f $R/fixhome/.cc-sessions/kit/ccrc/current ]] && v=$(tr -d '\n' < "$R/fixhome/.cc-sessions/kit/ccrc/current") && [[ $v =~ ^[0-9a-f]{12}$ ]]; then
     kit=$R/fixhome/.cc-sessions/kit/ccrc/$v
   fi
-  jq --arg root "$R" --arg home "$R/fixhome" --arg cfg "$R/fixhome/cfg" --arg repo "$R/repo" --arg stubs "$HERE/stubs" --arg kit "$kit" '
+  jq --arg root "$R" --arg home "$R/fixhome" --arg cfg "$R/fixhome/cfg" --arg repo "${RIG_REPO_DIR:-$R/repo}" --arg stubs "$HERE/stubs" --arg kit "$kit" '
     walk(if type == "string" then
            gsub("@RIG_ROOT@"; $root) | gsub("@RIG_HOME@"; $home) | gsub("@RIG_CFG@"; $cfg) | gsub("@RIG_REPO@"; $repo)
            | gsub("@RIG_STUBS@"; $stubs) | (if $kit != "" then gsub("@RIG_KIT_CCRC@"; $kit) else . end)
@@ -303,7 +306,11 @@ _inst_kit_ccrc"
   env -i PATH="$(rig_path)" HOME="$H" RIG_TREE="$TREE" bash -c "$script" >/dev/null || die "the install spine's _inst_kit_ccrc failed in the fixture home"
   [[ -f $H/.cc-sessions/kit/ccrc/current ]] || die "the ccrc package was not staged in the fixture home"
 }
-g() { local R=$1; shift; HOME=$R/fixhome GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -C "$R/repo" "$@"; }
+g() { local R=$1; shift; HOME=$R/fixhome GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -C "${RIG_REPO_DIR:-$R/repo}" "$@"; }
+# The fixture repo's directory: <root>/repo, or, for a scenario with `repoUnderHome: true`, <root>/fixhome/repo, so the
+# directory Claude Code runs in sits UNDER the fixture HOME and HOME/.claude/CLAUDE.md is one of its ancestors' project
+# files, as on the fleet. Read once by cmd_setup into RIG_REPO_DIR; every other use takes `${RIG_REPO_DIR:-<root>/repo}`.
+rig_repo() { local R=$1; if [[ -n ${SCEN-} ]] && jq -e '.repoUnderHome == true' "$SCEN" >/dev/null 2>&1; then printf '%s/fixhome/repo' "$R"; else printf '%s/repo' "$R"; fi; }
 cmd_setup() {
   local R=${1-} V=${2:-0.0.0} H phys
   guard_root "$R" || die "refusing root '$R': it must be absolute, canonical, named ccrc-dlg-rig.*, and outside \$HOME"
@@ -313,13 +320,14 @@ cmd_setup() {
   else phys=$R; fi
   guard_root "$phys" || die "refusing root '$R': it resolves to '$phys', which the guard refuses"
   H=$R/fixhome
-  mkdir -p "$H/cfg" "$H/.cc-sessions" "$H/.ccrc" "$R/repo" "$R/tmp"
-  if [[ ! -d $R/repo/.git ]]; then
+  RIG_REPO_DIR=$(rig_repo "$R")
+  mkdir -p "$H/cfg" "$H/.cc-sessions" "$H/.ccrc" "$RIG_REPO_DIR" "$R/tmp"
+  if [[ ! -d $RIG_REPO_DIR/.git ]]; then
     g "$R" init -q -b main
     g "$R" config user.name 'Rig Fixture'
     g "$R" config user.email 'you@example.com'
     g "$R" config commit.gpgsign false
-    printf '# rig fixture repo\n' > "$R/repo/README.md"
+    printf '# rig fixture repo\n' > "$RIG_REPO_DIR/README.md"
     g "$R" add README.md
     GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z g "$R" commit -q -m 'fixture: initial commit'
   fi
@@ -342,7 +350,7 @@ cmd_setup() {
       | reduce (($s.hooks // {}) | to_entries[]) as $h (.; .hooks[$h.key] = ((.hooks[$h.key] // []) + $h.value))' \
       "$H/cfg/settings.json" > "$H/cfg/settings.json.w0" && mv "$H/cfg/settings.json.w0" "$H/cfg/settings.json"
   fi
-  jq -n --arg tail "$(tail -c 20 "$R/key")" --arg repo "$R/repo" --arg v "$V" '{
+  jq -n --arg tail "$(tail -c 20 "$R/key")" --arg repo "$RIG_REPO_DIR" --arg v "$V" '{
       numStartups: 5, hasCompletedOnboarding: true, firstStartTime: "2026-01-01T00:00:00.000Z",
       lastOnboardingVersion: $v, lastReleaseNotesSeen: $v, lastClawdEntranceVersion: $v,
       fullscreenUpsellSeenCount: 3, officialMarketplaceAutoInstallAttempted: true,
@@ -350,7 +358,7 @@ cmd_setup() {
       projects: {($repo): {hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true,
                            projectOnboardingSeenCount: 5, allowedTools: []}}}' > "$H/cfg/.claude.json"
   # A scenario's launch.files (W0), last, so a file may stand in for anything above. `cfg2` files wait for swapConfig.
-  if [[ -n ${SCEN-} ]]; then apply_launch_files "$R" cfg "$H/cfg"; apply_launch_files "$R" repo "$R/repo"; apply_launch_files "$R" root "$R"; fi
+  if [[ -n ${SCEN-} ]]; then apply_launch_files "$R" cfg "$H/cfg"; apply_launch_files "$R" repo "$RIG_REPO_DIR"; apply_launch_files "$R" root "$R"; fi
 }
 # The launch.files entries whose `in` is <in>, written under <base>: each by a path check_launch already held to relative
 # and `..`-free, `@RIG_PROJECT@` in it replaced by the project directory name Claude Code derives from the fixture repo
@@ -358,7 +366,7 @@ cmd_setup() {
 apply_launch_files() {
   local R=$1 want=$2 base=$3 i n in path dest project
   jq -e '(.launch.files // []) | length > 0' "$SCEN" >/dev/null 2>&1 || return 0
-  project=$(printf '%s' "$R/repo" | sed 's/[^A-Za-z0-9]/-/g')
+  project=$(printf '%s' "${RIG_REPO_DIR:-$R/repo}" | sed 's/[^A-Za-z0-9]/-/g')
   n=$(jq '.launch.files | length' "$SCEN")
   for (( i = 0; i < n; i++ )); do
     in=$(jq -r --argjson i "$i" '.launch.files[$i].in' "$SCEN")
@@ -459,13 +467,13 @@ launch_cmd() {   # [claude args...] -> one shell command line for the pane (run 
   # private socket, so the hook's own display-message asks the rig, never the default server.
   # The key is read from its 0600 file by that bash, so it never appears on a command line.
   printf 'cd %q && exec env -i PATH=%q TERM=tmux-256color LANG=C.UTF-8 LC_ALL=C.UTF-8 HOME=%q TMPDIR=%q CLAUDE_CONFIG_DIR=%q ANTHROPIC_API_KEY="$(cat %q)" ANTHROPIC_BASE_URL=http://127.0.0.1:%s DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_NO_FLICKER=0 CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 CCRC_SESSION_GENERATION=%q TMUX="$TMUX" TMUX_PANE="$TMUX_PANE" %s%s%q%s' \
-    "$RUN_R/repo" "$(rig_path)" "$RUN_H" "$RUN_R/tmp" "$CFG" "$RUN_R/key" "$PORT" "$gen" "$lenv" "$to" "$bin" "$args"
+    "${RIG_REPO_DIR:-$RUN_R/repo}" "$(rig_path)" "$RUN_H" "$RUN_R/tmp" "$CFG" "$RUN_R/key" "$PORT" "$gen" "$lenv" "$to" "$bin" "$args"
 }
 snapshot() {   # <name>: the admin records and the .claude/worktrees entries, at this instant
   local d=$RUN_R/snapshots/$1
   mkdir -p "$d"
-  { ls -A "$RUN_R/repo/.git/worktrees" 2>/dev/null || true; } > "$d/admin-records"
-  { ls -A "$RUN_R/repo/.claude/worktrees" 2>/dev/null || true; } > "$d/worktrees"
+  { ls -A "${RIG_REPO_DIR:-$RUN_R/repo}/.git/worktrees" 2>/dev/null || true; } > "$d/admin-records"
+  { ls -A "${RIG_REPO_DIR:-$RUN_R/repo}/.claude/worktrees" 2>/dev/null || true; } > "$d/worktrees"
 }
 sessions_snap() {   # <name>: Claude Code's live-session records, and each transcript's name and size in bytes, at this instant (W0-05)
   local d=$RUN_R/snapshots/$1
@@ -523,7 +531,7 @@ collect() {
   printf '%s\n' "$VERSIONS" > "$O/versions-dir"
   basename "$SCEN" .json > "$O/scenario"
   cp "$RUN_H"/.ccrc/hook-capture/rig-hookcap/*.cap "$O/caps/" 2>/dev/null || true
-  for a in "$RUN_R"/repo/.git/worktrees/*/; do
+  for a in "${RIG_REPO_DIR:-$RUN_R/repo}"/.git/worktrees/*/; do
     [[ -d $a ]] || continue
     n=$(basename "$a"); mkdir -p "$O/admin/$n"
     ls -A "$a" > "$O/admin/$n/files"
@@ -531,7 +539,7 @@ collect() {
     # The first reflog line names the creator (`Rig Fixture <you@example.com>`); keep its NEW sha only.
     [[ -f $a/logs/HEAD ]] && head -n 1 "$a/logs/HEAD" | awk '{print $2}' > "$O/admin/$n/first-log-sha"
   done
-  { ls -A "$RUN_R/repo/.claude/worktrees" 2>/dev/null || true; } > "$O/worktrees-left"
+  { ls -A "${RIG_REPO_DIR:-$RUN_R/repo}/.claude/worktrees" 2>/dev/null || true; } > "$O/worktrees-left"
   g "$RUN_R" worktree list --porcelain > "$O/worktree-list" 2>/dev/null || true
   g "$RUN_R" for-each-ref --format='%(refname:short)' refs/heads > "$O/branches" 2>/dev/null || true
   for c in "$RUN_H/cfg" "$RUN_H/cfg2"; do
@@ -737,5 +745,5 @@ case ${1-} in
   all)            shift; cmd_all "$@" ;;
   versions)       shift; pick_versions "$@"; if (( ${#VERS[@]} )); then printf '%s\n' "${VERS[@]}"; fi ;;
   reap)           cmd_reap ;;
-  *)              sed -n '2,29p' "$0" >&2; exit 2 ;;
+  *)              sed -n '2,30p' "$0" >&2; exit 2 ;;
 esac

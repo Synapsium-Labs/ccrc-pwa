@@ -768,6 +768,113 @@ describe('the kit-w2-skill-name scenario and the rig\'s kitCcrc key (Kit W2 PR B
   }, 120_000);
 });
 
+// Kit W2 PR B, M7 (what the operator's global instructions are, on the fleet): a session whose workspace sits under HOME gets
+// HOME/.claude/CLAUDE.md, an ancestor's project file, though the lane's config directory (CLAUDE_CONFIG_DIR) is another
+// directory. The rig's repo is <root>/repo, which is not under <root>/fixhome, so `repoUnderHome: true` puts it at
+// <root>/fixhome/repo and `@RIG_REPO@` follows it. Two scenarios, each read from the committed file; none starts Claude Code.
+const KIT_W2_ANCESTOR = 'kit-w2-ancestor-memory';
+const KIT_W2_ANCESTOR_CONTROL = 'kit-w2-ancestor-memory-control';
+const KIT_W2_ANCESTOR_A = 'KIT-W2-ANCESTOR-A-CANARY';
+const KIT_W2_ANCESTOR_B = 'KIT-W2-CONFIG-B-CANARY';
+
+describe('the repoUnderHome key and the kit-w2-ancestor-memory scenarios (Kit W2 PR B, M7)', () => {
+  const kitRoot = (): string => path.join(mkTmp('ccrc-dlg-ua-'), 'ccrc-dlg-rig.t');
+  const printLaunch = (scenario: string, root: string): ReturnType<typeof rigsh> =>
+    rigsh(['print-launch', '2.1.290', scenario, root], { HOME: versionsHome('2.1.290') });
+  const launchOf = (n: string): string[] => readKit(n).launch.args as string[];
+
+  it('both scenarios pass check-scenario, carry the main marker, and set repoUnderHome and kitCcrc', () => {
+    for (const n of [KIT_W2_ANCESTOR, KIT_W2_ANCESTOR_CONTROL]) {
+      const f = path.join(RIG, 'scenarios-overlord', `${n}.json`);
+      expect(fs.existsSync(f), n).toBe(true);
+      expect(rigsh(['check-scenario', f]).status, n).toBe(0);
+      const s = readKit(n);
+      expect(s.scenario).toBe(n);
+      expect(s.mainMarker).toBe('You are (an interactive agent|an agent working with the user|Claude Code)');
+      expect([s.repoUnderHome, s.kitCcrc, s.requests, s.timing]).toEqual([true, true, true, true]);
+    }
+  }, 120_000);
+
+  it('plants canary A at HOME/.claude/CLAUDE.md and canary B at the config\'s CLAUDE.md, once each, never on the fixture\'s settings file', () => {
+    for (const n of [KIT_W2_ANCESTOR, KIT_W2_ANCESTOR_CONTROL]) {
+      const files = readKit(n).launch.files as KitFile[];
+      const a = files.filter((x) => x.in === 'root' && x.path === 'fixhome/.claude/CLAUDE.md');
+      const b = files.filter((x) => x.in === 'cfg' && x.path === 'CLAUDE.md');
+      expect(a, n).toHaveLength(1);
+      expect(b, n).toHaveLength(1);
+      expect(files, n).toHaveLength(2);
+      expect(a[0]?.text).toContain(KIT_W2_ANCESTOR_A);
+      expect(b[0]?.text).toContain(KIT_W2_ANCESTOR_B);
+      expect(a[0]?.text).not.toContain(KIT_W2_ANCESTOR_B);
+      expect(b[0]?.text).not.toContain(KIT_W2_ANCESTOR_A);
+      expect(JSON.stringify(readKit(n)).split(KIT_W2_ANCESTOR_A).length - 1, n).toBe(1);
+      expect(JSON.stringify(readKit(n)).split(KIT_W2_ANCESTOR_B).length - 1, n).toBe(1);
+      expect(writesFixtureSettings(files), n).toEqual([]);
+    }
+  });
+
+  it('the route-b scenario sets the sources to project,local and the control sets none; both carry the bypass once and the ccrc package', () => {
+    const route = launchOf(KIT_W2_ANCESTOR);
+    const control = launchOf(KIT_W2_ANCESTOR_CONTROL);
+    expect(route.filter((a) => BYPASS_RE.test(a))).toHaveLength(1);
+    expect(control.filter((a) => BYPASS_RE.test(a))).toHaveLength(1);
+    expect(route.filter((a) => !BYPASS_RE.test(a))).toEqual(
+      ['--debug-file', '@RIG_ROOT@/logs/claude-debug.txt', '--setting-sources', 'project,local', '--plugin-dir', '@RIG_KIT_CCRC@']);
+    expect(control.filter((a) => !BYPASS_RE.test(a))).toEqual(['--debug-file', '@RIG_ROOT@/logs/claude-debug.txt', '--plugin-dir', '@RIG_KIT_CCRC@']);
+    expect(control).not.toContain('--setting-sources');
+  });
+
+  it('the two differ by name, launch args and script alone (the same fixture, files and settings)', () => {
+    const drop = (s: Record<string, any>): Record<string, any> => {
+      const c = structuredClone(s);
+      for (const k of ['scenario', 'steps', 'entries']) delete c[k];
+      delete c.launch.args;
+      return c;
+    };
+    expect(drop(readKit(KIT_W2_ANCESTOR_CONTROL))).toEqual(drop(readKit(KIT_W2_ANCESTOR)));
+    expect(readKit(KIT_W2_ANCESTOR_CONTROL).entries).toEqual(readKit(KIT_W2_ANCESTOR).entries);
+  });
+
+  it('check-scenario accepts repoUnderHome: true and false and refuses any other value', () => {
+    const committed = readKit(KIT_W2_ANCESTOR);
+    // A copy outside the rig's own directory, so without the permission bypass, which check-scenario refuses there.
+    const base = { ...committed, launch: { ...committed.launch, args: (committed.launch.args as string[]).filter((a) => !BYPASS_RE.test(a)) } };
+    const steps = base.steps as object[];
+    for (const v of [true, false]) expect(rigsh(['check-scenario', scen('scenarios-overlord', 'ruh', steps, { ...base, repoUnderHome: v })]).status, String(v)).toBe(0);
+    for (const v of ['yes', 1, null, [true], 'true'])
+      expect(rigsh(['check-scenario', scen('scenarios-overlord', 'ruhbad', steps, { ...base, repoUnderHome: v })]).status, JSON.stringify(v)).toBe(2);
+    expect(rigsh(['check-scenario', scen('scenarios-overlord', 'ruhin', [{ waitReady: 60 }], { launch: { repoUnderHome: true } })]).status, 'inside the launch block').toBe(2);
+  }, 180_000);
+
+  it('print-launch puts the repo, its git directory and @RIG_REPO@ under the fixture home, and the canaries where HOME and the config are', () => {
+    const root = kitRoot();
+    const r = printLaunch(path.join(RIG, 'scenarios-overlord', `${KIT_W2_ANCESTOR}.json`), root);
+    expect(r.status, r.stderr).toBe(0);
+    const home = path.join(root, 'fixhome');
+    const repo = path.join(home, 'repo');
+    expect(fs.existsSync(path.join(repo, '.git')), 'the repo is under HOME').toBe(true);
+    expect(fs.existsSync(path.join(root, 'repo')), 'and none stands beside HOME').toBe(false);
+    expect(r.stdout.startsWith(`cd ${repo} && exec env -i`), r.stdout).toBe(true);
+    expect(r.stdout).toContain(`HOME=${home} `);
+    expect(r.stdout).toContain(`CLAUDE_CONFIG_DIR=${path.join(home, 'cfg')} `);
+    expect(path.join(home, 'cfg')).not.toBe(path.join(home, '.claude'));
+    expect(fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8')).toContain(KIT_W2_ANCESTOR_A);
+    expect(fs.readFileSync(path.join(home, 'cfg', 'CLAUDE.md'), 'utf8')).toContain(KIT_W2_ANCESTOR_B);
+    const claudeJson = JSON.parse(fs.readFileSync(path.join(home, 'cfg', '.claude.json'), 'utf8'));
+    expect(Object.keys(claudeJson.projects)).toEqual([repo]);
+    expect(fs.existsSync(path.join(home, '.claude', 'settings.json'))).toBe(false);
+  }, 120_000);
+
+  it('a scenario without repoUnderHome keeps the repo beside the fixture home, as before', () => {
+    const root = kitRoot();
+    const r = printLaunch(path.join(RIG, 'scenarios-overlord', 'kit-w2-skill-name.json'), root);
+    expect(r.status, r.stderr).toBe(0);
+    expect(fs.existsSync(path.join(root, 'repo', '.git'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'fixhome', 'repo'))).toBe(false);
+    expect(r.stdout.startsWith(`cd ${path.join(root, 'repo')} && exec env -i`)).toBe(true);
+  }, 120_000);
+});
+
 /** rig.sh's own run_steps and run_opts, and what they call, cut from its text and run under its own strictness in `cwd`,
  *  with tmux, the pane, the ready wait, the session id and the launch line stubbed (T appends its argv to
  *  <root>/tmux-calls; pane prints W0-PANE-TEXT; current_sid prints sid-w0; launch_cmd prints LAUNCH and its arguments).
