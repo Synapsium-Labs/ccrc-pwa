@@ -37,6 +37,32 @@ export interface FleetProject {
   managed: 'yes' | 'no' | 'unmeasured'; // the team's newest migration is applied
   workspaceId: string | null; // the project's resolved Linear workspace; null when unmeasured (D-9206)
 }
+/** What the lane measured of a project before the pass's awaited reads (D-9206): the link its team's migration state was
+ *  measured on (the team key and the row's workspace pin), and that state. */
+export interface FleetProjectMeasure {
+  project: string; teamKey: string; workspacePin: string | null; managed: FleetProject['managed'];
+}
+/** A project as read again in the filing span (D-9206): its linking row (null when the project has no row now) and its linking. */
+export interface FleetProjectNow {
+  row: { teamKey: string | null; workspaceId: string | null; autoTickets: AutoTicketOverride } | null;
+  mode: LinkingMode; slug: string | null;
+}
+/** A project's filing facts at the filing boundary (D-9206), from what was measured before the pass's awaited reads and what
+ *  is read again after them. `on` is decided again from the row and the setting read now (`unreadable`: nothing files). The
+ *  team's migration state cannot be measured again without an await, so it stands only while the row still names the link it
+ *  was measured on; on any other link (a team key changed or cleared, a pin moved) it is `unmeasured` and the workspace null,
+ *  so every home of the project waits a pass and the next pass measures the new link. */
+export function fleetProjectAtFiling(
+  m: FleetProjectMeasure, now: FleetProjectNow, global: AutoTicketChoice | 'unreadable', workspaceId: string | null,
+): FleetProject {
+  const row = now.row;
+  const on = row !== null && global !== 'unreadable' && autoTicketFor({ teamKey: row.teamKey, autoTickets: row.autoTickets }, global);
+  const stands = row !== null && row.teamKey === m.teamKey && row.workspaceId === m.workspacePin;
+  return {
+    project: m.project, teamKey: row?.teamKey ?? null, mode: now.mode, slug: now.slug, on,
+    managed: stands ? m.managed : 'unmeasured', workspaceId: stands ? workspaceId : null,
+  };
+}
 /** A programme's epic as the home reads it, with its project's resolved Linear workspace (null when unmeasured, D-9206). */
 export interface FleetEpic { id: number; state: EpicState; project: string; workspaceId: string | null }
 /** Per author that is a programme's coordinator. */

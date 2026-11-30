@@ -18,8 +18,8 @@ import type { CoordStore } from './store.js';
 import type { PlanStorePort } from './planStore.js';
 import { measuredProjectTeam, type TeamRoutes } from '../linear/route.js';
 import {
-  autoTicketFor, fleetReadFresh, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
-  type FleetHomeRead, type FleetLanding, type FleetProject, type FleetSight, type FleetTicketFacts,
+  autoTicketFor, fleetProjectAtFiling, fleetReadFresh, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
+  type FleetHomeRead, type FleetLanding, type FleetProject, type FleetProjectMeasure, type FleetSight, type FleetTicketFacts,
 } from './fleetTicketPolicy.js';
 
 /** How many per-pull-request rows one pass reads from GitHub. */
@@ -109,17 +109,17 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
   const runSessions = new Set([...d.plan.sessionsWithOpenRun(), ...d.plan.sessionsOfTicketedRuns()]);
   let routes: TeamRoutes | null = null;
   try { routes = await d.teamRoutes(); } catch (err) { warnItem(d, 'reading the Linear store', err); }
-  // Projects: every project row with a team key, with its decided switch and its team's migration state. Its workspace is
-  // measured only after the pass's last awaited read (below, D-9206).
-  const projectsRead: Omit<FleetProject, 'workspaceId'>[] = [];
+  // Projects: every project row with a team key, with its team's migration state and the link it was measured on, and its
+  // switch as read now, which gates this pass's reads only. Every filing fact is read again after the pass's last awaited
+  // read (below, D-9206).
+  const projectsRead: (FleetProjectMeasure & { on: boolean })[] = [];
   for (const row of d.plan.hierarchyProjectsOf()) {
     if (row.teamKey === null) continue;
     try {
-      const linking = d.coord.linkingOf(row.project);
-      const state = await d.projectState({ teamKey: row.teamKey, workspaceId: row.workspaceId ?? null }, routes);
+      const workspacePin = row.workspaceId ?? null;
+      const state = await d.projectState({ teamKey: row.teamKey, workspaceId: workspacePin }, routes);
       projectsRead.push({
-        project: row.project, teamKey: row.teamKey, mode: linking.mode,
-        slug: linking.measured.state === 'measured' ? linking.measured.slug : null,
+        project: row.project, teamKey: row.teamKey, workspacePin,
         on: autoTicketFor({ teamKey: row.teamKey, autoTickets: row.autoTickets ?? 'default' }, setting.value), managed: state === 'migrated' ? 'yes' : state === 'unmeasured' ? 'unmeasured' : 'no',
       });
     } catch (err) { warnItem(d, `the state of ${row.project}`, err); }
@@ -173,12 +173,26 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
     });
   }
 
-  // D-9206 (review 4467 F2): every awaited read of the pass (the Linear store's, the team states', the per-pull-request reads)
-  // is behind us. From here to the last filing nothing awaits: the linking rows are read again now and resolved over the
-  // routes snapshot, the home is decided on those workspaces, and the filing is written in the same synchronous span, so a
-  // linking change across one of those reads is never filed on. A route now unmeasured or no longer matching waits a pass.
-  const workspaceOf = workspacesOf(d.plan.hierarchyProjectsOf(), routes);
-  const projects: FleetProject[] = projectsRead.map((p) => ({ ...p, workspaceId: workspaceOf.get(p.project) ?? null }));
+  // D-9206 (reviews 4467 F2, 4478 F1): every awaited read of the pass (the Linear store's, the team states', the
+  // per-pull-request reads) is behind us. From here to the last filing nothing awaits: the setting, the linking rows (team
+  // key, pin, override) and the linkings are read again now, each project's filing facts are decided on them
+  // (`fleetProjectAtFiling`: `on` again from the setting and override read now; a team state measured on another link than
+  // the row names now waits a pass), the home is decided on the workspaces of the rows read now, and the filing is written in
+  // the same synchronous span.
+  const settingNow = d.plan.autoTicketSetting();
+  const rowsNow = d.plan.hierarchyProjectsOf();
+  const workspaceOf = workspacesOf(rowsNow, routes);
+  const projects: FleetProject[] = [];
+  for (const m of projectsRead) {
+    try {
+      const row = rowsNow.find((r) => r.project === m.project);
+      const linking = d.coord.linkingOf(m.project);
+      projects.push(fleetProjectAtFiling(m, {
+        row: row === undefined ? null : { teamKey: row.teamKey, workspaceId: row.workspaceId ?? null, autoTickets: row.autoTickets ?? 'default' },
+        mode: linking.mode, slug: linking.measured.state === 'measured' ? linking.measured.slug : null,
+      }, 'unreadable' in settingNow ? 'unreadable' : settingNow.value, workspaceOf.get(m.project) ?? null));
+    } catch (err) { warnItem(d, `the state of ${m.project}`, err); }
+  }
 
   const homes: Record<string, FleetHomeRead> = {};
   for (const author of new Set(sights.map((s) => s.author))) {
@@ -195,7 +209,7 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
   }
 
   const facts: FleetTicketFacts = {
-    now, since: setting.since, sights, landing, landingUnread, projects, homes, rows, privateTrackerKeys: [...d.privateTrackerKeys],
+    now, since: 'unreadable' in settingNow ? setting.since : settingNow.since, sights, landing, landingUnread, projects, homes, rows, privateTrackerKeys: [...d.privateTrackerKeys],
   };
   const steps = fleetTicketSteps(facts);
   // The decision's writes, in the synchronous span above (D-9206): no await before the last of them.

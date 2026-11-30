@@ -50,6 +50,8 @@ function rig(over: Partial<FleetTicketLaneDeps> = {}) {
     clock: 10_000, entries: [] as Entry[], unreadable: false, sessions: [] as ReturnType<FleetTicketLaneDeps['sessions']>,
     coordinators: {} as Record<string, string>, state: 'migrated' as HierarchyState, calls: [] as string[], warns: [] as string[],
     answer: (pr: number): CcdResult => ran(prLine(pr, 'open')), routes: routesOf({ AAA: 'ws-a' }) as TeamRoutes | null,
+    /** A team's migration state by its link and the routes, when a case needs more than the one `state`. */
+    stateOf: null as null | ((p: { teamKey: string | null; workspaceId: string | null }, routes: TeamRoutes) => HierarchyState),
   };
   const deps: FleetTicketLaneDeps = {
     plan,
@@ -66,7 +68,7 @@ function rig(over: Partial<FleetTicketLaneDeps> = {}) {
     },
     fleetState: { ccdVerbs: [PR_STATE_PR_CAP] } as unknown as FleetTicketLaneDeps['fleetState'],
     // as production's `stateOfProject` does, null routes (the store unreadable) answer unmeasured
-    projectState: async (_p, routes) => (routes === null ? 'unmeasured' : r.state), teamRoutes: async () => r.routes,
+    projectState: async (p, routes) => (routes === null ? 'unmeasured' : r.stateOf?.(p, routes) ?? r.state), teamRoutes: async () => r.routes,
     privateTrackerKeys: [], now: () => r.clock, warn: (l) => { r.warns.push(l); },
     ...over,
   };
@@ -170,6 +172,38 @@ describe('fleetTicketPass', () => {
       expect(tickets()).toMatchObject([{ program: 'prog-a', epicId: epic, pr: 8 }]);
       await pass(); // the filed row's own re-read runs now; nothing files a second time
       expect(tickets()).toHaveLength(1);
+    });
+  });
+
+  // D-9206 (review 4478 F1): the facts an Upkeep filing rests on (the automatic-ticket setting, the project's override, and the
+  // link its team's migration state was measured on) are read again in the filing span. Each fixture's per-pull-request read
+  // changes one of them before it resolves, so a decision on the facts from before that read would file a started Upkeep ticket.
+  describe('an Upkeep filing fact that changes across the pass\'s awaited read', () => {
+    const set = (sql: string): void => { db.prepare(sql).run(); };
+    const cases: [string, () => void, () => void][] = [
+      // [name, the change made during the read, the change that makes the project eligible again]
+      ['automatic tickets switched Off (the global row)', () => { plan.setAutoTicketDefault('off', 'op', 3000); }, () => { plan.setAutoTicketDefault('on', 'op', 4000); }],
+      ['automatic tickets switched Off (the project\'s override)', () => set("UPDATE project_linking SET autoTickets = 'off' WHERE project = 'project-a'"), () => set("UPDATE project_linking SET autoTickets = NULL WHERE project = 'project-a'")],
+      ['the project unlinked (its team key cleared)', () => set("UPDATE project_linking SET teamKey = NULL WHERE project = 'project-a'"), () => set("UPDATE project_linking SET teamKey = 'AAA' WHERE project = 'project-a'")],
+      ['the project relinked to an unmigrated team in the same workspace', () => set("UPDATE project_linking SET teamKey = 'DDD' WHERE project = 'project-a'"), () => set("UPDATE project_linking SET teamKey = 'AAA' WHERE project = 'project-a'")],
+    ];
+    it.each(cases)('%s: no ticket that pass nor while the change stands; one once it is eligible again', async (_n, change, restore) => {
+      const { r, pass } = rig();
+      r.routes = routesOf({ AAA: 'ws-a', DDD: 'ws-a' });
+      r.stateOf = (p) => (p.teamKey === 'DDD' ? 'not-migrated' : 'migrated');
+      r.entries = [entry(7)];
+      r.answer = (pr) => { change(); return ran(prLine(pr, 'open')); };
+      await pass();
+      expect(r.calls).toEqual(['pr-state 7']);
+      expect(tickets()).toHaveLength(0);
+      r.answer = (pr) => ran(prLine(pr, 'open')); // later reads change nothing
+      await pass();
+      await pass();
+      expect(tickets()).toHaveLength(0);
+      restore();
+      await pass();
+      await pass();
+      expect(tickets()).toMatchObject([{ program: null, pr: 7, state: 'started' }]);
     });
   });
 

@@ -1,8 +1,8 @@
 // The automatic-ticket setting's decider and the decider of which pull request gets a ticket (D-9205, D-9206, D-9208).
 import { describe, it, expect } from 'vitest';
 import {
-  FLEET_READ_FRESH_MS, FLEET_REREAD_MS, autoTicketFor, autoTicketResolved, fleetReadFresh, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
-  type FleetHome, type FleetLanding, type FleetProject, type FleetRow, type FleetSight, type FleetTicketFacts, type FleetTicketStep,
+  FLEET_READ_FRESH_MS, FLEET_REREAD_MS, autoTicketFor, autoTicketResolved, fleetProjectAtFiling, fleetReadFresh, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
+  type FleetHome, type FleetLanding, type FleetProject, type FleetProjectMeasure, type FleetProjectNow, type FleetRow, type FleetSight, type FleetTicketFacts, type FleetTicketStep,
 } from '../src/coord/fleetTicketPolicy.js';
 import type { AutoTicketChoice, AutoTicketOverride } from '../../shared/plan.js';
 
@@ -77,6 +77,34 @@ describe('rereadOutcome (D-9206)', () => {
   ];
   it.each(cases)('%s', (_n, read, want) => {
     expect(rereadOutcome(read, 50)).toEqual(want);
+  });
+});
+
+describe('fleetProjectAtFiling (D-9206)', () => {
+  const measure: FleetProjectMeasure = { project: 'project-a', teamKey: 'AAA', workspacePin: null, managed: 'yes' };
+  const now = (row: Partial<NonNullable<FleetProjectNow['row']>> | null = {}): FleetProjectNow => ({
+    row: row === null ? null : { teamKey: 'AAA', workspaceId: null, autoTickets: 'default', ...row }, mode: 'public', slug: 'owner/repo',
+  });
+  const cases: [string, FleetProjectNow, AutoTicketChoice | 'unreadable', Pick<FleetProject, 'teamKey' | 'on' | 'managed' | 'workspaceId'>][] = [
+    ['the measured link with the setting On: the measurement stands', now(), 'on', { teamKey: 'AAA', on: true, managed: 'yes', workspaceId: 'ws-a' }],
+    ['the global setting read Off now', now(), 'off', { teamKey: 'AAA', on: false, managed: 'yes', workspaceId: 'ws-a' }],
+    ['the setting unreadable now: nothing files', now(), 'unreadable', { teamKey: 'AAA', on: false, managed: 'yes', workspaceId: 'ws-a' }],
+    ['the project\'s override read Off now', now({ autoTickets: 'off' }), 'on', { teamKey: 'AAA', on: false, managed: 'yes', workspaceId: 'ws-a' }],
+    ['the project\'s override read On under a global Off', now({ autoTickets: 'on' }), 'off', { teamKey: 'AAA', on: true, managed: 'yes', workspaceId: 'ws-a' }],
+    ['the team key cleared: off, and the measurement does not stand', now({ teamKey: null }), 'on', { teamKey: null, on: false, managed: 'unmeasured', workspaceId: null }],
+    ['the project\'s row gone', now(null), 'on', { teamKey: null, on: false, managed: 'unmeasured', workspaceId: null }],
+    ['another team key: the old team\'s state is not reused', now({ teamKey: 'DDD' }), 'on', { teamKey: 'DDD', on: true, managed: 'unmeasured', workspaceId: null }],
+    ['a pin set since the measurement', now({ workspaceId: 'ws-a' }), 'on', { teamKey: 'AAA', on: true, managed: 'unmeasured', workspaceId: null }],
+  ];
+  it.each(cases)('%s', (_n, read, global, want) => {
+    expect(fleetProjectAtFiling(measure, read, global, 'ws-a')).toEqual({ project: 'project-a', mode: 'public', slug: 'owner/repo', ...want });
+  });
+  it('an unmeasured or unmigrated team stays so on the measured link', () => {
+    expect(fleetProjectAtFiling({ ...measure, managed: 'no' }, now(), 'on', 'ws-a').managed).toBe('no');
+    expect(fleetProjectAtFiling({ ...measure, managed: 'unmeasured' }, now(), 'on', 'ws-a').managed).toBe('unmeasured');
+  });
+  it('a pin that stands with the measurement keeps it', () => {
+    expect(fleetProjectAtFiling({ ...measure, workspacePin: 'ws-a' }, now({ workspaceId: 'ws-a' }), 'on', 'ws-a')).toMatchObject({ managed: 'yes', workspaceId: 'ws-a' });
   });
 });
 
