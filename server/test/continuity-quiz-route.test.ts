@@ -350,10 +350,12 @@ describe('the contract: history\'s single-arm report is the record door\'s', () 
     const entries = Array.from({ length: 10 }, (_, n) => ({ ...fam(n), qid: `q${n}` }));
     const answers = new Map<string, unknown>(entries.map((e, n) => [e.qid, n === 9 ? { question_state: 'run-failed' }
       : { question_state: 'answered', answer_field: { state: 'value' }, correct: n % 4 !== 0 }]));
+    // run 4398: the report's mode is the one the arms ran under, as their summary records it; the setup stays restricted, so the
+    // fallback row is a fallback week on a restricted setup (was: the mode on the setup alone)
     const report = singleReportOf({
-      setup: { seed: sha('contract seed'), settings_mode: mode, judge_model: 'claude-opus-9-1' }, setupSha256: sha('setup'),
+      setup: { seed: sha('contract seed'), settings_mode: 'restricted', judge_model: 'claude-opus-9-1' }, setupSha256: sha('setup'),
       frozen: { entries }, frozenSha256: sha('frozen'), summarySha256: sha('summary'), judgedSha256: sha('judged'),
-      summary: { finished_ms: r.now - HOUR, ccrc_release: 'v9.9.8', claude_code_versions: ['2.9.1'], steer_armed: 'yes', agents_on_armed: 'no' },
+      summary: { finished_ms: r.now - HOUR, ccrc_release: 'v9.9.8', claude_code_versions: ['2.9.1'], steer_armed: 'yes', agents_on_armed: 'no', settings_mode: mode },
       judged: { claude_code_version: '2.9.2' }, answers,
     }) as Record<string, any>;
     const text = `${canonicalJson(report) as string}\n`;

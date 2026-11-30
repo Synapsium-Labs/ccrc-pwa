@@ -11,6 +11,8 @@
 //     with that folder. A source missing or changed since it was pinned refuses with a word of its own.
 //   - B2, the fallback probe: when, and only when, the skill check is the only failing check under restricted, one more probe
 //     runs under the fallback mode and records whether the skill is listed there. The verdict stays restricted's.
+//   - Run 4398, the fallback round (Q26 acted on): a restricted result that failed that way and whose probe listed the skill
+//     sends its pilot to one full step 0b round under fallback (fallbackRoundDueOf); a pass there runs the week under fallback.
 //   - B3, the plugins-off map: composed from the entries the pilot's first run reported that are not the build's own, one
 //     `enabledPlugins` value with each entry off, passed to every later run; a source that is not a plain name, one `@` and a
 //     plain marketplace name is put in no argument and fails the plugins check.
@@ -151,6 +153,30 @@ export function fallbackUnmeasuredOf(run, e) {
   const word = typeof e?.word === 'string' ? e.word : 'probe-threw';
   const detail = typeof e?.detail === 'string' ? e.detail : String(e?.message ?? e);
   return { run, skill: 'unmeasured', word, detail };
+}
+/** Run 4398 (Q26 acted on, the brief's condition 1): whether a step 0b result, as read from disk, sends its pilot to one full
+ *  round under the fallback mode. Yes only for a restricted result that did not pass, whose only failed check is the skill
+ *  with none unmeasured (fallbackProbeDueOf, the one rule of "the skill alone"), and whose B2 probe recorded the skill
+ *  `listed`. Anything else, a probe that read `not-listed` or `unmeasured` or made none, and a record that is not this shape,
+ *  is no: the pilot stops on its own word, as before. Pure.  @param {unknown} r */
+export function fallbackRoundDueOf(r) {
+  return plainObject(r) && r.passed === false && Array.isArray(r.failed) && Array.isArray(r.unmeasured)
+    && fallbackProbeDueOf(r.settings_mode, r) && plainObject(r.skill_fallback) && r.skill_fallback.skill === 'listed';
+}
+/** Run 4398 fix round 1 (the coordinator's ruling on review 4405, F1, F2 and F4): a pilot is a pair, its restricted round N and,
+ *  when that round falls due one (fallbackRoundDueOf), its fallback round N. What `arms --repilot` does with a week whose
+ *  restricted result `r` failed, read as the pair, with `fb` the fallback result standing beside it (null when none):
+ *  - `passed` when the pilot's fallback round passed: the pilot passed, and the act carries on as after a pass under restricted;
+ *  - `under-way` when its fallback round has no result yet and the pin still names this pilot's round (`pinRound`) on the key it
+ *    was written on (`keySame`): that round is resumed as it stands, never a new restricted round on the same key;
+ *  - `next` otherwise: the pilot is closed, and a new pilot runs both its rounds as the next round.
+ *  Pure.  @param {unknown} r  @param {unknown} fb  @param {number | null} pinRound  @param {boolean} keySame
+ *  @returns {'passed' | 'under-way' | 'next'} */
+export function repilotPairOf(r, fb, pinRound, keySame) {
+  if (!fallbackRoundDueOf(r)) return 'next';
+  if (fb !== null) return plainObject(fb) && fb.passed === true ? 'passed' : 'next';
+  const round = Number.isSafeInteger(r.round) && r.round >= 0 ? r.round : 0;
+  return pinRound === round && keySame === true ? 'under-way' : 'next';
 }
 
 // ── B3: the plugins-off map ──────────────────────────────────────────────────────────────────────────────────────────
