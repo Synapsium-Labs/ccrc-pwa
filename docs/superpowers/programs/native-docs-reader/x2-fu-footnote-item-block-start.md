@@ -67,25 +67,46 @@ All through the documented test wrapper, foreground, one command a run.
   adjacent-definitions case: `expected [ [ 23, 29, 'other' ] ] to deeply equal [ [ 17, 29, 'other' ] ]`.
 - Red first, the review round: the comment case against the first cure (`[[0,1],[3,5],[6,7]]` where `[[0,1],[4,5],[6,7]]` is
   kept), 1 of 28 red.
-- Green: `render-tree` 28 of 28 and `print-tree` 18 of 18 on the final code. The parts file `docs-md-parts-comments`, 50 of 50,
-  with the source given to the blocks job; with today's span, exactly the two changed cases red, the other 48 green.
+- Green: `render-tree` 28 of 28 and `print-tree` 18 of 18 on the final code. The temporary mocked linkage gave
+  `docs-md-parts-comments` 50 of 50, a probe only. The production-path checks and reversal are recorded separately below.
 - Mutation (Edit tool, each restored, the file run alone): the floor ignored reds only the case of a label-like line under another
   block's mark; the start move removed reds the 15 cases that expect a moved start; the own-label guard removed reds "a definition
   whose first line is its first drawn line keeps it, …"; the past-the-end guard removed first survived (its fixture fell back to
   the same answer), so the fixture was changed and it then reds the ambiguity case (`[ [ 1, 6, 'other' ] ]`); the comment refusal
   disabled, and the closer ignored (any opener refuses), each red the comment case. Restored, 28 of 28.
 
-## Where it stands: one call site
+## Final checks on the linked production path
 
-The blocks job (`pwa/src/lib/readerRenderJob.ts`, its `blocksOutcome`) is the one production caller and still calls
-`renderedBlocks(parseRendered(rendered.html))` with the source in hand. That file is held by another wave (the coordinator's call
-2277); its one required change is the argument `src` on that line. Until it lands: the pwa compile check has exactly one error,
-`src/lib/readerRenderJob.ts(94,36): error TS2554: Expected 2 arguments, but got 1`, and through the real job, on the final code,
-`docs-md-parts-comments`, `docs-md-parts-blocks`, `docs-md-parts`, `render-tree` and `print-tree` run 188 passed and 4 red, the 4
-being the footnote cases of the parts file (without the source the job fails on a document with a footnote item and answers no
-blocks, so the read stops). `reader-render-job`, run in the same command, was killed by the test slice's memory cap (6 GB) and is
-not counted there; run alone it passed 14 of 14. The green above for the parts file was measured with the source linked into the job by test mocks in a temporary file,
-never committed; it is evidence for the linkage, not coverage. Nothing here is pushed before the call site carries the source.
+The blocks job (`pwa/src/lib/readerRenderJob.ts#blocksOutcome`) is the only production caller. It passes the same `src` to the
+renderer and to `renderedBlocks`, without changing the render limits. Before linkage, the compile check reported a missing
+argument. The real-path batch of `docs-md-parts-comments`, `docs-md-parts-blocks`, `docs-md-parts`, `render-tree`, `print-tree`
+and `reader-render-job` reported **188 passed, 4 failed** across the invocation, not for a single file. All four failures were
+in `docs-md-parts-comments` (46 of 50 passed). The batch hit the local memory cap and did not finish the render-job file; it is
+not a full result for the six files. The separate mocked **50 of 50** was for `docs-md-parts-comments` alone and was not
+production-path evidence. The unmocked **50 of 50** below is for that same file after linking the actual caller.
+
+The scoped checks below ran in `pwa/` on `ec6449336432d935c5272b24fb85a6ceabdf9453` plus the one-line caller edit. The last
+two rows were follow-ups on the same code with this note also unstaged. Each used `ccrc test --local --` in the foreground,
+one file at a time, with two workers for Vitest. The forced-local path printed no separate location footer; exit status and
+counts are recorded below. An earlier fallback attempt is not counted.
+
+| Command after the wrapper's `--` | Exit | Result |
+|---|---:|---|
+| `./node_modules/.bin/tsc --noEmit -p tsconfig.json` | 0 | No diagnostics |
+| `./node_modules/.bin/vitest run --maxWorkers=2 test/reader-render-job.test.ts` | 0 | 14 passed |
+| `./node_modules/.bin/vitest run --maxWorkers=2 test/docs-md-parts-comments.test.ts` | 0 | 50 passed |
+| `./node_modules/.bin/vitest run --maxWorkers=2 test/render-tree.test.ts` | 0 | 28 passed |
+| `./node_modules/.bin/vitest run --maxWorkers=2 test/print-tree.test.ts` | 0 | 18 passed |
+| `./node_modules/.bin/vitest run --maxWorkers=2 test/docs-md-parts-blocks.test.ts` | 0 | 45 passed |
+| `./node_modules/.bin/vitest run --maxWorkers=2 test/docs-md-parts.test.ts` | 0 | 47 passed |
+
+The old combined command was not repeated. Its five completed files now total 188 of 188 across separate runs; the render-job
+file also ran alone to completion (14 of 14), for 202 of 202 across all six. No full suite ran.
+
+On the same code plus a temporary change in `renderTree.ts` that bypassed the guarded backward scan, the same parts-and-comments
+command exited 1: 48 passed and the two footnote regressions failed. The nondrawing definition started at offset 1,976 instead of
+its label at 1,970, and the adjacent-definition span started at line 23 instead of 17 (zero-based). The scan was restored with no
+remaining diff in `renderTree.ts`; the same command then exited 0 with all 50 passing again. No mocks were used for these checks.
 
 ## START against END (review 4228 F1), in the scoped fixtures
 
@@ -123,7 +144,6 @@ equal; the cutter is unchanged.
 
 ## Limits and carries, for the ledger
 
-- The call site above, the one remaining blocker (no deviation is proposed: the brief named the seam).
 - `pwa/src/docs/range/mdParts.ts`, `foldBlockWindow`'s comment, still calls the indented start "the known leak the header records";
   once the call site lands it is history. That file is outside this wave's files, so the comment is left, for a later wave.
 - A library behaviour outside the ticket, measured: in `[^1]:`, `    [^2]: x`, a blank line, `    para`, the outer definition draws
@@ -136,4 +156,3 @@ equal; the cutter is unchanged.
 - The first draft of the `renderTree.ts` change was written by the implementer through a script heredoc, against the brief's
   file-tools rule; every later change went through the Edit tool, and the file was read whole and reviewed after. Recorded as a
   process slip.
-- No install was made: the worktree ran its focused files on dependencies borrowed from another worktree of the same lockfiles.
