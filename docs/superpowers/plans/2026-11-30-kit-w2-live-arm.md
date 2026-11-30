@@ -133,7 +133,8 @@ K12 to K14, §4, §9 (the review's checklist) and R7. Also read PR A's plan
   `ccrc test -- bash server/test/delegation-rig/rig.sh run <build> kit-w2-skill-name <out-dir in the session temp root>`.
   Then run `rig.sh reap` and the README's leftover check.
 - [ ] **Step 4: Stop rule.** M5 reading "off" (the home's instructions are dropped) or M6 reading "dialog" goes to the
-  coordinator as a stop before Task 3, and no home is edited. M4 decides open choice 5.
+  coordinator as a stop before Task 3, and no home is edited. M4 decides open choice 5. Whatever the table reads, mail
+  it to the coordinator when this task ends, and go on to Task 2 while they read it, unless it is a stop.
 - [ ] **Step 5:** Write the results table (canary × form × build) into the note, and commit.
 
 ### Task 2: ccd's `kit` value check is `parseKitRoute`'s grammar
@@ -193,6 +194,9 @@ compares), unique by name, and holds `ccrc=builtin`.
   **current** wrapper's config directory, because a swap moves the lane.
 - The lane env is read once with jq: an object of string values, else `lane-env-unreadable`. An absent
   `settings.json` is a lane with no env.
+- A swap re-reads the lane env from the new lane's config directory, as a read only. **ccd never writes a home's
+  `settings.json`** (R7), on any arm.
+- A torn pin with no route file refuses `kit-pin-unreadable`. That case is in the tests and in the note's known limits.
 
 - [ ] **Step 1:** Write the failing tests.
   - A live first launch composes exactly the flags above. Compare the `--settings` JSON parsed, not as text: it holds
@@ -221,7 +225,8 @@ compares), unique by name, and holds `ccrc=builtin`.
 ### Task 4: The pin write refusal (one deny-file change)
 
 **Files:**
-- Modify: `shared/api.ts#ACCOUNT_WRITE_DIRS` (open choice 1), `ccd/install-session-hooks.sh` (the installer's copy),
+- Modify: `shared/api.ts#ACCOUNT_WRITE_DIRS` (open choice 1, with its doc comment's count, "four", made "seven" and
+  the Kit entries named), `ccd/install-session-hooks.sh` (the installer's copy),
   and `ccd/session-hook.sh` (the account arm's write patterns `ARF` and `APRF` gain the three paths).
 - Test: `server/test/account-deny.test.ts` (the installer's copy stays equal by iteration),
   `server/test/session-hook-account-deny.test.ts` (new cases), and
@@ -232,7 +237,9 @@ compares), unique by name, and holds `ccrc=builtin`.
   - Bash `echo x > ~/.cc-sessions/s-1.kitpin`, `cp a ~/.cc-sessions/kit/ccrc/b`, and `sed -i … ~/.cc-sessions/s-1.kit`.
 
   These stay allowed: `cat ~/.cc-sessions/s-1.kitpin`, `Read` of the package, `ccd swap-self`, `ccd swap s-1 lane-b`,
-  and `tail ~/.cc-sessions/swap.log`.
+  and `tail ~/.cc-sessions/swap.log`. So does a write under a fixture HOME's `.cc-sessions/kit/` inside the session
+  temp root, which this PR's tests and every later Kit wave's make. `must-allow.json` gains that row, measured through
+  the hook, not by reading the pattern.
 - [ ] **Step 2:** Run them. Expected: FAIL on every refusal row.
 - [ ] **Step 3:** Implement. Then delete the new `ACCOUNT_WRITE_DIRS` entries and re-run, which must go RED. Restore
   the entries and re-run, which must be GREEN. Record that measurement in the note.
@@ -333,9 +340,11 @@ compares), unique by name, and holds `ccrc=builtin`.
   - the departures;
   - the deny measurement (red without the rule);
   - what the operator sees on the Live confirm;
+  - what the operator and the coordinator see when a live reviewer refuses: its `kit-live-refused` word in swap.log,
+    and a dispatch that never comes back, so the abandon and re-dispatch is a known act;
   - known limits: a running child's deny rules take effect at its next spawn; package bytes beyond `ccrc`; old
-    `ccrc` versions are never collected;
-  - what wave 6 owes.
+    `ccrc` versions are never collected; a torn pin with no route file refuses `kit-pin-unreadable`;
+  - "What wave 6 owes": what the spec's W3 needs from this wave, and nothing from wave 6's own scope.
 
   Commit it.
 - [ ] **Step 3:** `git fetch origin`, then `git merge-tree --write-tree --name-only --no-messages HEAD origin/HEAD`.
