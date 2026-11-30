@@ -259,6 +259,24 @@ describe('the column (B3)', () => {
     expect(cardOpen(), 'the same screen, another session: open again').toBe(true);
   });
 
+  // The coordinator's ruling B (wave 213, 2026-11-30): until wave D slims the header, the card's Session section draws the
+  // fact chips only and the details (worktrees and their controls included) stay in the header, so every control and focus
+  // path is on the page once at every width.
+  it("at a column desk the details are drawn once, in the header; the card's Session section holds no details row", () => {
+    open(1920, 1400);
+    act(() => useFleetStore.setState({
+      sessions: [{ ...row(ID, 'quiet-basin'), held: 'waiting on the schema decision' }, row(OTHER, 'still-cove')],
+    }));
+    expect(cardOpen()).toBe(true);
+    const details = [...document.querySelectorAll('.chat-facts')];
+    expect(details, 'the details are drawn once').toHaveLength(1);
+    expect(header().contains(details[0]!), 'in the header').toBe(true);
+    const session = card()!.querySelector('[data-section="session"]');
+    expect(session, "the card's Session section draws its chips").not.toBeNull();
+    expect(session!.querySelector('.chat-facts'), 'and no details row').toBeNull();
+    expect(session!.textContent).not.toContain('waiting on the schema decision');
+  });
+
   it("the folded rail's door opens the column again", () => {
     open(1920, 1400);
     press('i');

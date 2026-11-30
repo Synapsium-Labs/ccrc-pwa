@@ -163,6 +163,12 @@ describe('the Session section (A3)', () => {
     const held = viewOf({ session: row({ held: 'waiting on the schema decision' }), now: NOW });
     const detailsAlone: SessionHeaderView = { ...held, chips: held.chips.filter((c) => c.kind === 'status' || c.kind === 'details') };
     expect(sessionSectionShows(detailsAlone)).toBe(true);
+    // Wave B, ruling B: while the card leaves the details to the header (`details={false}`), a details row alone is not
+    // enough, and the section draws nothing over it.
+    expect(sessionSectionShows(detailsAlone, false)).toBe(false);
+    const chipsOnly = render(<SessionSection view={detailsAlone} details={false} />);
+    expect(chipsOnly.container.innerHTML).toBe('');
+    chipsOnly.unmount();
     const none: SessionHeaderView = { ...view, chips: view.chips.filter((c) => c.kind === 'status' || c.kind === 'pr') };
     expect(sessionSectionShows(none)).toBe(false);
     const { container } = render(<SessionSection view={none} />);
