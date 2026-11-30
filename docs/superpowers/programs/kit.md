@@ -1,6 +1,7 @@
 # Program: kit
 
 Spec: `docs/superpowers/specs/2026-11-27-kit-design.md`   Plan (wave 0): `docs/superpowers/plans/2026-11-29-kit-w0-launch-measurements.md`
+Flows spec (part of this programme since 2026-11-30): `docs/superpowers/specs/2026-11-19-flows-design.md` (lands with wave 7)
 Workspace: `ccrc-pwa-flows-helper` (coordinator)
 
 ## Goals and definition of done
@@ -21,6 +22,17 @@ the operator approved that day.
 4. Claude Code run by hand in a home behaves as before Kit; `ccrc run` starts a hand session with the plain kit.
 5. Linear and at least one remote OAuth service work through the gateway with no credential on the fleet box.
 6. A pinned flow's required packages reach its sessions' kits.
+7. The operator edits a flow in the console and publishes immutable versions; ccrc ships its own template, and a
+   plugin can ship more.
+8. Every programme follows one pinned flow version and moves only by the operator's Move to vN; the fleet protocol's
+   blocks cannot be edited, removed or reordered.
+9. The server enforces every gate it can measure, and the console shows where each programme is on its flow.
+
+**Flows joins Kit (the operator's ruling, 2026-11-30).** The operator asked this coordinator to coordinate Flows too, and to
+fold Flows' requirements and goals into this programme rather than start a second one (a coordinator owns one live
+programme). The Flows design, with the operator's §13 rulings on Q1 to Q3, is part of Kit. Its built stack (#3082,
+#3112 to #3116) lands as Kit waves 7 to 12, and its later waves follow. Conditions 7 to 9 come from that design's goals.
+The operator approved them as written the same day (goals modification 135). The goals change itself is modification 132.
 
 ## Waves
 
@@ -32,9 +44,25 @@ the operator approved that day.
 | 4 | W2, PR A: the `ccrc` package, the route's `kit` field and the pin, in shadow | #3875 | done (merged 2026-11-30) | launch-kit |
 | 5 | W2, PR B: the live arm for one lane (the reviewer role) | — | opened (run 4428) | launch-kit |
 | 6 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
-| 7 | W4: the gateway and the launch credential, Linear first | — | planned | gateway |
-| 8 | W5: OAuth passthrough and the console sign-in | — | planned | gateway |
-| 9 | W6: a flow's requires joins the kit | — | planned | flow-layer |
+| 7 | Flows W1 and 1b: definitions, store, doors, editor and sharing (supersedes #3082) | #3904 | in fix round 1 (run 4434) | flows-built |
+| 8 | Flows W2: a programme pins a flow; the brief measured in shadow | #3112 | planned | flows-built |
+| 9 | Flows W3a: the programmes on a flow and where each one is | #3113 | planned | flows-built |
+| 10 | Flows W3b: the outcome door, recorded in shadow | #3114 | planned | flows-built |
+| 11 | Flows W4a: an attested gate reported with its evidence | #3115 | planned | flows-built |
+| 12 | Flows W5a: move a step on the diagram by pointer or keyboard | #3116 | planned | flows-built |
+| 13 | W4: the gateway and the launch credential, Linear first | — | planned | gateway |
+| 14 | W5: OAuth passthrough and the console sign-in | — | planned | gateway |
+| 15 | Flows: the engine live, after its shadow reading | — | planned | flows-live |
+| 16 | Flows W4b: the approval and PR-state gates | — | planned | flows-live |
+| 17 | Flows: Move a programme to a newer flow version (Q1) | — | planned | flows-live |
+| 18 | Flows W5b: the canvas finished, and Hide a template (Q2) | — | planned | flows-live |
+| 19 | W6 with Flows W6: a flow's requires joins the kit; plugin templates (K16) | — | planned | flow-layer |
+| 20 | Flows W7: harness support levels and the policy hook | — | planned | flows-reach |
+| 21 | Flows W8: managed flows | — | planned | flows-reach |
+
+Waves 7 to 12 land PRs already built for Flows. Each is brought onto today's main in a new PR from its own workspace.
+The stacked PR it supersedes is closed once it lands. Waves 1 to 6 and 7 onward run side by side, because they touch
+different files.
 
 ## Decisions & deviations
 
@@ -124,13 +152,53 @@ the operator approved that day.
   Deviations D-9193 (the kit rides the route and the pin), D-9194 (the ccd/ccd growth waiver) and D-9195 are defined
   in the wave's plan. Task note: `docs/superpowers/programs/kit/w2-one-lane-pr-a.md`.
   Merged as #3875 through the merge queue.
+- Wave 5 (2026-11-30, the spec's W2 PR B, building): the plan (`docs/superpowers/plans/2026-11-30-kit-w2-live-arm.md`)
+  was approved with its six open choices answered. Its Task 1 stopped as the plan said it would:
+  - M4: the bare skill name resolves, so no second prefix is built.
+  - M6: the dialog is answered by ccd's existing settle loop. A test pins it, and no settings key is added.
+  - M5: `--setting-sources project,local` drops a lane home's own `CLAUDE.md` (user memory). Wave 0's Route B missed
+    this file, because its rig placed no instructions file.
+  - The coordinator ruled (big call 2417) to measure M7 first. M7: the ancestor `<home>/.claude/CLAUDE.md` still
+    arrives as project instructions on both builds, loaded once. On a lane without its own file, the operator's
+    instructions reach a kit-launched session the way they reach every session today.
+  - So the live arm refuses with `home-instructions-dropped` only on a lane whose home holds its own different
+    instructions file. It measures that at every live spawn. Carrying that file by value is owed to wave 6.
+  - The wave's deviations are defined in its plan and named here once it lands.
+- Flows joins Kit (2026-11-30, the operator's ruling; goals modifications 132 and 135):
+  - The plan grew to 21 waves in six epics: launch-kit, flows-built, gateway, flows-live, flow-layer and flows-reach.
+    Flows' own wave 6 merges into Kit's flow-layer wave (K16).
+  - A deviation block is issued to the Flows waves. The built stack's plans keep the block the operator issued for
+    them. Each number is named in this ledger once the plan that defines it is on main.
+  - The separate-programme start item was withdrawn.
+- Wave 7 (2026-11-30, Flows W1 and 1b): the worker merged `flows-w1` and main into a new draft PR, #3904. It
+  resolved eleven conflicts as source and took migration 145.
+  - The review judge's structural reasons (one spec per PR, rules files apart) are not acted on (routine call 2432):
+    the census pins CLAUDE.md's Flows sentence against the doors in both directions, so they land together, and the
+    judge is not a required check.
+  - Review 4445, round 1 (0 critical, 5 important): every flow-validation check gets a case that goes red without
+    it. Save keeps text typed during the request. The check rules follow the spec (only an approval gate is the
+    operator's; a gate carries no prompt).
+  - Flows stays off Refined's desk bar below 1200 px in both arms and is reached through the palette, so the five-tab
+    bar is never crowded (routine call 2436). A block's diagram position is bounded to 0 to 10000. The wave's plan
+    defines both as deviations.
+  - Known limits:
+    - Deleting a flow deletes its versions while nothing pins one; wave 8 adds the refusal.
+    - The Flows writes do not ask the account gate yet; follow-up `flows-doors-account-gate` lands before the engine
+      goes live.
+    - The writes work while sign-in is dark, as CLAUDE.md now says.
 
 ## Carried constraints
 
 - R7: no wave edits a home. A finding that something cannot be switched off without editing a home stops at the
   coordinator and goes to the operator.
-- Flows wave 6 shrinks to Kit's flow-layer wave (the spec's W6, now wave 9) (K16); the Flows spec owes an amendment
-  saying so.
+- Flows wave 6 merges into Kit's flow-layer wave (the spec's W6, now wave 19) (K16); the Flows spec owes an amendment
+  saying so, once it is on main (wave 7).
+- Wave 6 owes carrying a lane home's own instructions file by value (wave 5's M5 and M7). Until then a live launch on
+  such a lane refuses `home-instructions-dropped`.
+- Before the Flows engine acts live (wave 15), the Flows writes ask the account gate and Publish takes a step-up
+  (follow-up `flows-doors-account-gate`). Wave 8 refuses deleting a flow that a programme pins.
+- Closing a superseded stacked PR (#3082, then #3112 to #3116) is the coordinator's act, once the wave that carries
+  it lands. Workers never touch those PRs or their branches.
 - Before anything launches live, each of these is built or measured (wave 0's results note; measured in wave 4's
   Task 1, below):
   a home plugin's own tool server stays off under Route B, on a setup where a plugin's server loads at all (the rig
