@@ -357,7 +357,8 @@ compares), unique by name, and holds `ccrc=builtin`.
 A number from the programme's issued block is defined here only for a departure this plan does not foresee, or for the
 `ccd/ccd` growth waiver, in the commit that first names it.
 
-- **D-9196** — `ccd/ccd` grows by 106 net code lines (100 before fix round 1's missing-pin refusal and shadow checks) against the merge-base, past the per-PR limit of 40, and the growth
+- **D-9196** — `ccd/ccd` grows by 117 net code lines (100 at the first wave-done; 106 after fix round 1's missing-pin
+  refusal and shadow checks; 117 after fix round 2's one pin grammar) against the merge-base, past the per-PR limit of 40, and the growth
   waiver `server/test/growth-waivers/D-9196-ccd-ccd.json` allows it (Task 3). The lines are the kit's live arm
   (`_kit_live_compose`, `_kit_pin_read`, the live and refusal arms of `_kit_spawn_compose`), the read-only pre-check
   `_kit_launch_ok` that `cmd_swap`, `_swap_refuse`'s restart and `cmd_start` ask before a pane ends, the
@@ -386,9 +387,11 @@ A number from the programme's issued block is defined here only for a departure 
   builtin and `ccrc`, because that is what ccd launches with `--plugin-dir`, and `missing` and `extra` compare it with
   the current layer decision. So a role or project layer changed since the pin shows as drift. `userSourceLoads` stays
   false and `homeOnly` empty.
-- **D-9199** — `ccd/session-hook.sh` grows by 68 net code lines against the merge-base, past the per-PR limit of 40
-  (39 before fix round 1), and the growth waiver `server/test/growth-waivers/D-9199-session-hook.json` allows it. The
-  round's 29 lines are review 4464's F4 and A3 rows: the registry directory and the package store `~/.ccrc/kit` as a
+- **D-9199** — `ccd/session-hook.sh` grows by 73 net code lines against the merge-base, past the per-PR limit of 40
+  (39 before fix round 1, 68 after it; fix round 2's five lines are review 4491's F1 `find` rule, F4's `wget -P` and
+  `curl --output-dir` destinations and the xargs writer after a `cd`), and the growth waiver
+  `server/test/growth-waivers/D-9199-session-hook.json` allows it. Fix round 1's 29 lines are review 4464's F4 and A3
+  rows: the registry directory and the package store `~/.ccrc/kit` as a
   copy, move, sync, link, archive or `find` destination, the same after a `cd` into either, and a glob directly under
   `~/.ccrc` that can name `kit`. They stay in the hook because its account arm is the one place a session's Bash text is
   read before it runs.
@@ -402,3 +405,18 @@ A number from the programme's issued block is defined here only for a departure 
     read off.
   - The rig's `graphify` tree is a one-file stand-in, because its installer assembles from a package the rig does not
     have. M4 does not read it.
+  - Fix round 1 (review 4464 A6) adds a third key, `kitLiveSettings`, and its placeholder `@RIG_KIT_SETTINGS@`: the
+    rig cuts ccd's own composition functions out of `ccd/ccd` and runs them in the fixture home, so the end-to-end
+    scenario launches with the settings file ccd writes in that run.
+- **D-9201** — three changes the coordinator ruled in fix round 1, which this plan's text did not foresee (review 4491
+  F3):
+  - **The package store joins the write guard.** `ACCOUNT_WRITE_DIRS` gains `~/.ccrc/kit/**` beyond open choice 1's
+    three Kit paths, on the array's existing line, so `shared/api.ts` still gains no code line (review 4464 A3).
+  - **A shadow pin's record and log carry the live arm's would-be refusal word.** Task 3's rule "a pin whose mode is
+    `shadow` behaves as in PR A, byte for byte" now holds for the argv only. For the same inputs PR A recorded `ok`
+    and journalled `kit-shadow`; now the pin records `home-instructions-dropped`, `kit-flags-conflict` or
+    `lane-env-unreadable` and the log says `kit-shadow-refused` (review 4464 A2).
+  - **Two new launch words.** `kit-pin-missing` refuses a started session whose route is not a shadow route and whose
+    pin is gone; such a session launched as in PR A before (review 4464 F3). `kit-vocab-unavailable` replaces
+    `kit-pin-unreadable` and `route-kit-malformed` where the launch profiles file cannot be read (review 4464 A5).
+

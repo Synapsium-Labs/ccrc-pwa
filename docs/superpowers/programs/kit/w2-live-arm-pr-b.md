@@ -97,7 +97,8 @@ flags the rig adds itself, and the box's default `--effort`, which is not the ki
 
 ## 3. Departures from the plan
 
-- **D-9196**: `ccd/ccd` grows by 100 net code lines, past the per-PR limit, under the growth waiver
+- **D-9196**: `ccd/ccd` grows past the per-PR limit (100 net code lines at the first wave-done, 106 after fix round 1;
+  section 8 has the final figure), under the growth waiver
   `server/test/growth-waivers/D-9196-ccd-ccd.json`.
 - **D-9197**:
   - the live settings ride a file ccd owns, not the inline `--settings` value, so no env value reaches an argv;
@@ -135,6 +136,10 @@ flags the rig adds itself, and the box's default `--effort`, which is not the ki
   its row is purged.
 - A torn pin with no route file refuses `kit-pin-unreadable`, a shadow pin's included, because nothing else witnesses
   its mode.
+- A started session with no pin refuses for any route that is not `v1:shadow:` (`kit-pin-missing` for a live route,
+  `route-kit-malformed` for any other text), beyond the ruling's "live route" (review 4491 F7). It fails closed. A
+  route is mint-only, so this arises only from a corrupted route file or a rollback below a newer minting server. A
+  session with neither pin nor route launches as on `main`, because a session started before Kit has neither.
 - The hook's kit arm is an accident guard, not a wall. It refuses literal paths, a write through any glob under
   `~/.cc-sessions` that can match a kit name (no guessing of names: it reads the glob component's final literal suffix,
   lower-cased so `nocaseglob` cannot hide one, and `*.log` or `*.claude-canary` are left to the other arms), temp-root words that
@@ -172,8 +177,8 @@ done:
 | # | Ruling | Done | Measured |
 |---|---|---|---|
 | F3 | A live route on a started session with no pin refuses `kit-pin-missing`, in the spawn and the read-only check | `_kit_unpinned_why`, asked by `_kit_spawn_compose` and `_kit_launch_ok`. A `v1:shadow:` route keeps PR A's launch | A swap, a restart and a resume each refuse it, and the session keeps running. Each case is red without the rule |
-| F4 | The registry directory itself is no destination; the archive and `find` forms are in scope | The hook's `dmatch`: cp, mv, rsync, install, ln and `cp -t` to it; `tar -x -C` and `unzip -d`; rm or mv of it; a `find` rooted there with `-delete` or an `-exec` or xargs writer; the same after a `cd` into it | About 90 refused rows for all six callers, each red with the row deleted; reads stay open |
-| F1 (D-9198) | A live pin's `loadsNow` is the pin's own entries | `driftOf` reads the pin; `missing` and `extra` compare it with the current layers | Three drift cases red when `loadsNow` is taken from the decision |
+| F4 | The registry directory itself is no destination; the archive and `find` forms are in scope | The hook's `dmatch`: cp, mv, rsync, install, ln and `cp -t` to it; `tar -x -C` and `unzip -d`; rm or mv of it; a `find` rooted there with `-delete` or an `-exec` or xargs writer; the same after a `cd` into it | 74 refused Bash rows and 3 edit-tool rows for all six callers, plus 28 store-glob rows, each red with the row deleted; reads stay open (counts corrected by review 4491 F10) |
+| F1 (D-9198) | A live pin's `loadsNow` is the pin's own entries | `driftOf` reads the pin; `missing` and `extra` compare it with the current layers | Two drift cases red when `loadsNow` is taken from the decision; a third reads `same` either way (corrected by review 4491 F10) |
 | F2 | One answer per pin, the same on both sides | `kitPinComposeOf` (composes, refused with ccd's word, unmeasured), carried as `DriftRow.launch` | `kit-pin-compose-parity.test.ts` runs ccd's own `_kit_launch_ok` on 12 pins; both agree on every one, the word included |
 | A2 | The shadow first launch asks what live refuses on | It runs `_kit_live_compose … check` and journals and records the would-be word, still launching as `main` | Env value types, the instructions-file rule and the flags conflict each journal their word with an argv equal to PR A's |
 | A3 | The package store goes under the same guard | `~/.ccrc/kit/**` joins `ACCOUNT_WRITE_DIRS` on its existing line (no code line), the installer's copy, CLAUDE.md's SAFETY sentence and the hook's literal, directory and glob rows | A glob directly under `~/.ccrc` that can name `kit` is refused, case-insensitively |
@@ -208,3 +213,46 @@ done:
 **Edits outside the file tools.** Four subagents this wave each made one tracked edit outside the file tools: Python
 rewrites of `ccd-kit-live.test.ts` (twice) and `kit-routes.test.ts`, and a `sed -i` on the rig script. Each diff was
 read and is the intended content. Every later edit went through the file tools.
+
+## 8. Fix round 2 (review 4491, the coordinator's rulings)
+
+Review 4491 read `5ed5873f71` with the full panel and found no critical finding. The round-1 fixes held for every form
+it probed, the shadow argv still equals `main`'s, and the store guard is right. Each ruling, and what was done:
+
+| # | Ruling | Done | Measured |
+|---|---|---|---|
+| F1 | Refuse a `find` of any root with a writer when a name or path predicate names `kit`, `.kit` or `.kitpin` | A `dmatch` row (`FKR`): `-delete`, `-fprint`, `-fprintf`, `-fls`, a writing `-exec`/`-execdir`/`-ok`/`-okdir`, or an xargs writer, with a `-name`, `-iname`, `-path`, `-ipath`, `-regex`, `-iregex` or `-wholename` predicate that names a kit word or a glob that can, case-insensitively. Both prefilters learn `find…kit` | The review's seven forms and two more are refused for all six callers, each red with the row deleted. `find . -name '*.tmp' -delete`, a `-name '*.log'` find with `rm`, `-name kitchen` and a kit find with no writer stay open |
+| F4 | `wget -P`, `curl --output-dir`, and an xargs writer after a one-step `cd` | A `DIRP` destination arm. The xargs writer is refused after a `cd` into the registry or the store, and the prefilter learns `wget` and `curl` | Each red with its row deleted |
+| F6 | The `-exec` arm stops at its terminator | `DIRF` stops at ` +` (`\;` already split the segment) | `find ~/.cc-sessions -name '*.log' -exec grep -l x {} + > /tmp/out` is open; `-exec rm {} \;` and `+` stay refused |
+| F11 | A child-only row with the old spelling | `mv /tmp/child-deny.digests ~/.cc-sessions` asserts the child's build reason | — |
+| F5 | The comment's "every spelling" | It names `..` inside Bash text as the build guard's own residual (D-6064) | — |
+| F2 | One pin grammar | `_kit_pin_read` accepts a pin line only when it matches `parseKitPinLine`'s grammar: the route grammar for mode, role, digest and entries, a record of `ok` or a launch word (`KIT_RECORD_WORDS`, held equal to `KIT_LAUNCH_WORDS` by a test), and a `:detail` only where the server allows one. A line the server reads as torn is torn in ccd | Nine new parity rows, each red against the old ccd, now agree. The table header cites review 4464 F2 and review 4491 F2 |
+| F9 | Remove the dead `kit` arm in `cmd_route`'s rc-2 branch | Removed; the live twin in `_route_argv_check` stays | A case shows `cmd_route` answers `kit-mint-only` before the vocabulary is read |
+| F3 (D-9201) | Ledger three ruled changes | Defined in the plan: the store on `ACCOUNT_WRITE_DIRS`, a shadow pin's record and log carrying the would-be word, and the two new launch words | — |
+| F7 | Say what a started, unpinned session does | In section 5's known limits | — |
+| F10 | Correct the counts | Section 3's D-9196 line, section 7's F4 and F1 rows, and the plan's D-9200 (the third rig key, `kitLiveSettings`, and its placeholder) | — |
+
+**The one known disagreement (F2).** Both sides now agree on every pin the parity table holds, but one case cannot be
+closed. With a torn pin under a valid `v1:shadow:` route and the launch profiles file unreadable, ccd refuses
+`kit-vocab-unavailable`, while the server reads `shadow`: it cannot see ccd's vocabulary file. The table asserts this
+difference as an explicit exception row, and with the file readable the two sides agree again.
+
+**Growth after this round.**
+- `ccd/ccd` reaches +117 under D-9196 (+106 after fix round 1).
+- `ccd/session-hook.sh` reaches +73 under D-9199 (+68 after fix round 1).
+- `shared/api.ts` gains no code line.
+
+**Known limits added by this round.**
+- The hook's writer verbs remain an open-ended list. `git clone`, `git -C … apply`, `ex`, `cpio`, `pax`, `ditto`,
+  `rclone` and `mktemp -p` into the registry or the store pass it: the same class as "other interpreters".
+- A glob that can match a kit name without spelling `kit` (such as `*.k*`) passes the `find` rule, like the hook's
+  other glob rows.
+- The `find` rule reads no root, so a kit-naming `find` with a writer under a fixture HOME in the temp root is refused
+  too.
+- An xargs writer after a `cd` into the registry is refused whatever it reads. That fails closed and is rare.
+- The server still shows no pin for a started live-routed session whose pin is gone (review 4491 F8, already named in
+  section 7): it does not know a session started.
+
+**Edits outside the file tools this round:** none. One subagent ran its suites with the test runner directly rather
+than through `ccrc test` after the wrapper refused it once. The round's final runs of every suite review 4491 ran
+went through `ccrc test`.
