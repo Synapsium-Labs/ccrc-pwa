@@ -176,13 +176,58 @@ describe('fleetTicketPass', () => {
     expect(r.calls).toEqual(['pr-state 7', 'pr-state 7']);
   });
 
-  it('reads at most five rows a pass for seven new entries; the rest file with the fallback title', async () => {
+  it('reads at most five rows a pass for seven new entries; the two unread wait, and file with their titles the next pass (D-9206)', async () => {
     const { r, pass } = rig();
     r.entries = [1, 2, 3, 4, 5, 6, 7].map((n) => entry(100 + n));
     await pass();
     expect(r.calls).toHaveLength(FLEET_READS_PER_PASS);
+    expect(tickets().map((t) => t.pr)).toEqual([101, 102, 103, 104, 105]);
+    await pass();
+    expect(r.calls.slice(FLEET_READS_PER_PASS, FLEET_READS_PER_PASS + 2)).toEqual(['pr-state 106', 'pr-state 107']);
     expect(tickets()).toHaveLength(7);
-    expect(tickets().filter((t) => t.title.startsWith('Pull request #'))).toHaveLength(2);
+    expect(tickets().filter((t) => t.title.startsWith('Pull request #'))).toHaveLength(0);
+  });
+
+  it('files nothing for a landing entry whose read did not run, and files it once a read answers (D-9206)', async () => {
+    const { r, pass } = rig();
+    r.entries = [entry(7)];
+    r.answer = () => ({ ran: false, ok: false, reason: 'transport', detail: 'agent down', stdout: '', ...ZERO });
+    await pass();
+    expect(tickets()).toHaveLength(0);
+    r.answer = (pr) => ran(prLine(pr, 'open'));
+    await pass();
+    expect(tickets()).toMatchObject([{ pr: 7, title: 'Title 7' }]);
+  });
+
+  it('files nothing without the read capability (D-9206)', async () => {
+    const { r, pass } = rig({ fleetState: { ccdVerbs: [] } as unknown as FleetTicketLaneDeps['fleetState'] });
+    r.entries = [entry(7)];
+    await pass();
+    expect(r.calls).toEqual([]);
+    expect(tickets()).toHaveLength(0);
+  });
+
+  it('files nothing for a landing entry its read answers merged (D-9206)', async () => {
+    const { r, pass } = rig();
+    r.entries = [entry(7)];
+    r.answer = (pr) => ran(prLine(pr, 'merged'));
+    await pass();
+    expect(tickets()).toHaveLength(0);
+  });
+
+  it('files nothing while the author\'s programme cannot be read, then files into the programme once it can (D-9206)', async () => {
+    const epic = declare();
+    const { r, deps, pass } = rig();
+    r.entries = [entry(8)];
+    let broken = true;
+    const real = deps.coord.programmeOf;
+    deps.coord.programmeOf = ((id: string, p: null) => { if (broken) throw new Error('db busy'); return real(id, p); }) as typeof real;
+    r.coordinators = { 'lane-a': 'prog-a' };
+    await pass();
+    expect(tickets()).toHaveLength(0);
+    broken = false;
+    await pass();
+    expect(tickets()).toMatchObject([{ program: 'prog-a', epicId: epic }]);
   });
 });
 

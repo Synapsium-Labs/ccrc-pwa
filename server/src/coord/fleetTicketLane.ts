@@ -17,7 +17,7 @@ import type { CoordStore } from './store.js';
 import type { PlanStorePort } from './planStore.js';
 import {
   autoTicketFor, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
-  type FleetHome, type FleetLanding, type FleetProject, type FleetSight, type FleetTicketFacts,
+  type FleetHomeRead, type FleetLanding, type FleetProject, type FleetSight, type FleetTicketFacts,
 } from './fleetTicketPolicy.js';
 
 /** How many per-pull-request rows one pass reads from GitHub. */
@@ -40,8 +40,10 @@ export interface FleetTicketLaneDeps {
 /** What one read of a pull request's row came to: an answer, or nothing (the cap is absent, the call did not run or failed). */
 type Read = PrStatePrRow | { kind: 'none' };
 
+/** What one row read answered for a pull request with no row yet. */
+type Got = { phase: 'open' | 'merged' | 'closed'; title: string | null; branch: string | null };
 /** The lane's memory of what its title reads answered, so a project that waits (unmanaged) does not spend the budget each pass. */
-const titles = new WeakMap<object, Map<string, { title: string | null; branch: string | null }>>();
+const titles = new WeakMap<object, Map<string, Got>>();
 const said = new WeakMap<object, { unreadable: boolean }>();
 
 const keyOf = (project: string, pr: number): string => `${project}\u0000${pr}`;
@@ -68,8 +70,8 @@ export async function fleetTicketPass(d: FleetTicketLaneDeps, memory: object = d
 type ReadSetting = Exclude<ReturnType<PlanStorePort['autoTicketSetting']>, { unreadable: unknown }>;
 
 async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSetting): Promise<void> {
-  const cache = titles.get(memory) ?? new Map<string, { title: string | null; branch: string | null }>();
-  const kept = new Map<string, { title: string | null; branch: string | null }>(); // this pass's cache: only the live new entries
+  const cache = titles.get(memory) ?? new Map<string, Got>();
+  const kept = new Map<string, Got>(); // this pass's cache: only the live new entries
   const now = d.now();
   let budget = FLEET_READS_PER_PASS;
   const canRead = ccdCan(d.fleetState, 'prStatePr');
@@ -106,7 +108,7 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
     if (s.pr === null || s.pr.number === null || openRunSessions.has(s.id)) continue;
     sights.push({
       project: s.project, pr: s.pr.number, source: 'session', author: s.id, sessionId: s.id, title: s.pr.title, branch: s.branch,
-      phase: phaseOf(s.pr.phase), firstSeenAt: now,
+      read: 'measured', phase: phaseOf(s.pr.phase), firstSeenAt: now,
     });
   }
 
@@ -133,17 +135,18 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
     let got = cache.get(k) ?? null;
     if (got === null) {
       const read = projects.find((p) => p.project === n.project)?.on === true ? await readPr(n.project, n.entry.pr) : { kind: 'none' as const };
-      if (read.kind === 'row') got = { title: read.title, branch: read.branch };
+      if (read.kind === 'row') got = { phase: read.phase, title: read.title, branch: read.branch };
     }
     if (got !== null) kept.set(k, got);
+    // D-9206: with no read the sight is unmeasured and waits; with one, its phase is the read's (a merged one files nothing).
     sights.push({
       project: n.project, pr: n.entry.pr, source: 'landing', author: n.entry.setBy, sessionId: null, title: got?.title ?? null,
-      branch: got?.branch ?? null, phase: 'open', firstSeenAt: n.entry.pinnedAt,
+      branch: got?.branch ?? null, read: got === null ? 'unmeasured' : 'measured', phase: got?.phase ?? 'open', firstSeenAt: n.entry.pinnedAt,
     });
   }
   titles.set(memory, kept);
 
-  const homes: Record<string, FleetHome | null> = {};
+  const homes: Record<string, FleetHomeRead> = {};
   for (const author of new Set(sights.map((s) => s.author))) {
     try {
       const prog = d.coord.programmeOf(author, null);
@@ -154,7 +157,7 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
         program: prog.slug, ended: d.plan.programmeEnded(prog.slug),
         newestRunEpic: newest === null ? null : epics.find((e) => e.id === newest) ?? null, liveEpics: epics,
       };
-    } catch (err) { homes[author] = null; warnItem(d, `the home of ${author}`, err); }
+    } catch (err) { homes[author] = { unreadable: true }; warnItem(d, `the home of ${author}`, err); }
   }
 
   const facts: FleetTicketFacts = {

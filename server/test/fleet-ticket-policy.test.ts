@@ -53,7 +53,7 @@ const SINCE = 1_000;
 const NOW = 10_000_000_000;
 const sight = (o: Partial<FleetSight> = {}): FleetSight => ({
   project: 'project-a', pr: 7, source: 'session', author: 'lane-a-1', sessionId: 'lane-a-1', title: 'Fix the thing', branch: 'ws/fix-the-thing',
-  phase: 'open', firstSeenAt: SINCE + 1, ...o,
+  read: 'measured', phase: 'open', firstSeenAt: SINCE + 1, ...o,
 });
 const project = (o: Partial<FleetProject> = {}): FleetProject => ({
   project: 'project-a', teamKey: 'AAA', mode: 'public', slug: 'owner/repo', on: true, managed: 'yes', ...o,
@@ -146,6 +146,32 @@ describe('fleetTicketSteps: filing', () => {
 
   it('two sights, one before `since`: the one at or after it files', () => {
     expect(filed(fleetTicketSteps(facts({ sights: [sight({ firstSeenAt: 1 }), sight({ source: 'landing', author: 'setter-a' })] })))).toHaveLength(1);
+  });
+
+  it('an unmeasured sight files nothing, with or without a title; a measured one with no title files the fallback (D-9206)', () => {
+    expect(fleetTicketSteps(facts({ sights: [sight({ read: 'unmeasured', title: null, branch: null })] }))).toEqual([]);
+    expect(fleetTicketSteps(facts({ sights: [sight({ read: 'unmeasured' })] }))).toEqual([]);
+    expect(filed(fleetTicketSteps(facts({ sights: [sight({ read: 'measured', title: null, branch: null })] })))[0]!.title).toBe('Pull request #7');
+  });
+
+  it('an unmeasured sight in a private project cannot bypass the branch skip: the measured one carries the branch (D-9206)', () => {
+    const p = [project({ teamKey: 'KEY', mode: 'private' })];
+    expect(fleetTicketSteps(facts({ projects: p, sights: [sight({ source: 'landing', author: 'setter-a', read: 'unmeasured', branch: null })] }))).toEqual([]);
+    expect(fleetTicketSteps(facts({
+      projects: p, sights: [sight({ source: 'landing', author: 'setter-a', read: 'unmeasured', branch: null }), sight({ branch: 'ws/key-123-foo' })],
+    }))).toEqual([]);
+  });
+
+  it('an unmeasured landing sight does not make the author: the measured session sight files under its own author', () => {
+    const steps = filed(fleetTicketSteps(facts({
+      sights: [sight({ source: 'landing', author: 'setter-a', sessionId: null, read: 'unmeasured', title: null, branch: null }), sight()],
+    })));
+    expect(steps.map((s) => [s.author, s.title])).toEqual([['lane-a-1', 'Fix the thing']]);
+  });
+
+  it('an author whose home is unreadable waits; null (no programme) files in Upkeep (D-9206)', () => {
+    expect(fleetTicketSteps(facts({ sights: [sight()], homes: { 'lane-a-1': { unreadable: true } } }))).toEqual([]);
+    expect(filed(fleetTicketSteps(facts({ sights: [sight()], homes: { 'lane-a-1': null } })))[0]!.home).toEqual({ kind: 'upkeep' });
   });
 
   it('steps for several pull requests are sorted by project then pull request', () => {

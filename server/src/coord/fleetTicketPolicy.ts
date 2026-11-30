@@ -22,10 +22,13 @@ export function autoTicketResolved(override: AutoTicketOverride, global: AutoTic
 // ── Which pull request gets a ticket, where, and when it settles (D-9206, D-9208) ──────────────────────────────────────
 
 export type FleetPrPhase = 'open' | 'merged' | 'closed';
-/** A pull request ccrc sees this pass, from one source. */
+/** A pull request ccrc sees this pass, from one source. `read` says whether the facts a ticket needs were read: `measured`
+ *  means `title` and `branch` are what the read answered (null there is a read that carried none), `unmeasured` that no read
+ *  answered this pass (no capability, the link down, the budget spent, a failed call), so null says nothing. Only a measured
+ *  sight files; an unmeasured one waits for a later pass (D-9206). */
 export interface FleetSight {
   project: string; pr: number; source: 'landing' | 'session'; author: string; // the setter, or the session id
-  sessionId: string | null; title: string | null; branch: string | null;
+  sessionId: string | null; title: string | null; branch: string | null; read: 'measured' | 'unmeasured';
   phase: FleetPrPhase | 'unmeasured'; firstSeenAt: number; // landing: pinnedAt; session: now
 }
 export interface FleetProject {
@@ -43,9 +46,12 @@ export interface FleetRow {
   rereadAt: number | null; settledAt: number | null;
 }
 export interface FleetLanding { project: string; pr: number; runId: number | null; state: string }
+/** An author's home as read: a programme it coordinates, `null` when it coordinates none, or `unreadable` when the read
+ *  failed, which is never folded into `null` (that would file a coordinator's pull request into Upkeep, D-9206). */
+export type FleetHomeRead = FleetHome | null | { unreadable: true };
 export interface FleetTicketFacts {
   now: number; since: number; sights: FleetSight[]; landing: FleetLanding[]; landingUnread: string[]; // projects
-  projects: FleetProject[]; homes: Record<string, FleetHome | null>; rows: FleetRow[]; privateTrackerKeys: string[];
+  projects: FleetProject[]; homes: Record<string, FleetHomeRead>; rows: FleetRow[]; privateTrackerKeys: string[];
 }
 export type FleetTicketStep =
   | { kind: 'file'; project: string; pr: number; author: string; sessionId: string | null;
@@ -83,19 +89,23 @@ function fileSteps(f: FleetTicketFacts): FileStep[] {
     if (g) g.push(s); else groups.set(k, [s]);
   }
   const out: FileStep[] = [];
-  for (const [k, all] of groups) {
-    const first = all[0]!;
+  for (const [k, group] of groups) {
+    const first = group[0]!;
     const proj = projects.get(first.project);
     if (proj === undefined || !proj.on || haveRow.has(k) || runOwned.has(k)) continue;
     // An unread line cannot say whether a run owns the pull request: wait a pass rather than file a duplicate.
     if (unread.has(first.project)) continue;
+    // D-9206: only a measured sight files; an unmeasured one's null title and branch say nothing, so it waits.
+    const all = group.filter((s) => s.read === 'measured');
     // D-9208: a pull request first seen before the setting began files nothing.
     if (!all.some((s) => s.phase === 'open' && s.firstSeenAt >= f.since)) continue;
     const ordered = [...all.filter((s) => s.source === 'landing'), ...all.filter((s) => s.source !== 'landing')];
     const branch = ordered.find((s) => s.branch !== null)?.branch ?? null;
     if (proj.mode === 'private' && branch !== null && ticketRefOfBranch(branch, proj.teamKey) !== null) continue;
     const author = ordered[0]!.author;
-    const home = homeOf(f.homes[author]);
+    const read = f.homes[author];
+    if (read !== null && read !== undefined && 'unreadable' in read) continue; // the home is unknown: wait, never Upkeep
+    const home = homeOf(read);
     if (home.kind === 'upkeep' && proj.managed !== 'yes') continue; // 'unmeasured' waits a pass; 'no' files nothing (spec A6)
     const passes = (text: string): boolean => publicTextVerdict(text, proj.teamKey, proj.mode, f.privateTrackerKeys).ok;
     const rawTitle = ordered.find((s) => s.title !== null && s.title.trim() !== '')?.title ?? null;
