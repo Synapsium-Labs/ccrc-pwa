@@ -2,12 +2,13 @@
 import { describe, it, expect } from 'vitest';
 import {
   diffPlan, epicForWave, epicIsDone, linearOwnerOf, listedWaves, parsePlanClose, parsePlanPut, parsePlanTicketAdd, planCallerVerdict, programmeEnd,
-  ticketIsHeld, linearOwnerOfProject, linearOwnerOfTeam, ownerItemReady, parsePlanTake, parsePlanTriage, teamOwnerProject, teamOwnerDiagnostic, triageChoice, triageLookup, triageVerdict,
+  dropEpicInto, ticketIsHeld, linearOwnerOfProject, linearOwnerOfTeam, ownerItemReady, parsePlanTake, parsePlanTriage, teamOwnerProject, teamOwnerDiagnostic, triageChoice, triageLookup, triageVerdict,
   type OwnerFacts, type PlanCtx,
 } from '../src/coord/planPolicy.js';
 import * as policy from '../src/coord/planPolicy.js';
 import { EPIC_FOR_OPEN_CASES } from './planEpicForOpenCases.js';
 import type { HierarchyProjectFacts, InboundRow } from '../src/coord/planStore.js';
+import { NO_PLAN_CHANGES } from '../src/coord/planStore.js';
 import { TRIAGE_DECISIONS, type TicketState } from '../../shared/plan.js';
 import type { StoredPlan } from '../src/coord/planStore.js';
 import type { PlanEpicBody, PlanPutBody } from '../../shared/plan.js';
@@ -72,6 +73,33 @@ describe('the auto ticket prefix is reserved', () => {
       body: '', source: 'plan', state: 'open', runId: 7, droppedWhy: null, putBackAt: null };
     const s = stored(storedEpic('e-1', { tickets: [auto] }));
     expect(diffPlan(s, put(epic(1, { waves: [1], tickets: [tk('run-7')] })), ctx())).toMatchObject({ ok: true });
+  });
+});
+
+describe('the fleet ticket prefix is reserved (D-9207)', () => {
+  const tk = (key: string) => ({ key, kind: 'work' as const, title: 't' });
+  it('ticket-add and a put naming fleet-pr-3 are plan-bad-body; a stored fleet ticket restated in a put is not', () => {
+    expect(parsePlanTicketAdd({ epic: 'e-1', ...tk('fleet-pr-3') })).toMatchObject({ ok: false, word: 'plan-bad-body' });
+    expect(parsePlanTicketAdd({ epic: 'e-1', ...tk('fleet-pre-3') })).toMatchObject({ ok: true });
+    expect(diffPlan(emptyStored, put(epic(1, { waves: [1], tickets: [tk('fleet-pr-3')] })), ctx())).toMatchObject({ ok: false, word: 'plan-bad-body' });
+    const fleet = { id: 9, program: 'prog-a', project: 'project-a', epicId: 1, checkpointId: null, key: 'fleet-pr-3', kind: 'work', title: 't',
+      body: '', source: 'fleet', state: 'started', runId: null, droppedWhy: null, putBackAt: null };
+    const s = stored(storedEpic('e-1', { tickets: [fleet] }));
+    expect(diffPlan(s, put(epic(1, { waves: [1], tickets: [tk('fleet-pr-3')] })), ctx())).toMatchObject({ ok: true });
+  });
+  it('ticketIsHeld: a started ticket with no run (a fleet ticket) is not held; one with a run is', () => {
+    expect(ticketIsHeld({ state: 'started', runId: null })).toBe(false);
+    expect(ticketIsHeld({ state: 'started', runId: 7 })).toBe(true);
+  });
+  it('dropEpicInto lists a started fleet ticket with the epic, and a started plan ticket without a run is left', () => {
+    const changes = NO_PLAN_CHANGES();
+    const epicRow = { id: 1, key: 'e1', checkpoints: [], tickets: [
+      { id: 5, state: 'started' as const, runId: null, source: 'fleet' as const },
+      { id: 6, state: 'open' as const, runId: null, source: 'plan' as const },
+      { id: 7, state: 'started' as const, runId: null, source: 'plan' as const },
+    ] };
+    expect(dropEpicInto(changes, epicRow, 'cut')).toBeNull();
+    expect(changes.tickets.drop).toEqual([{ id: 5, why: 'cut' }, { id: 6, why: 'cut' }]);
   });
 });
 

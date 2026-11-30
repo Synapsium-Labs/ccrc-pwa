@@ -4,10 +4,10 @@ import type { ProgramState } from '../../../shared/api.js';
 import type { CoordinatorPresence } from '../../../shared/ledgers.js';
 import { endRecorded, isEnded } from '../../../shared/programmeLifecycle.js';
 import {
-  CHECKPOINT_KINDS, PHASE_REF_KINDS, PLAN_BOUNDS, PLAN_END_OUTCOMES, TICKET_KINDS, TRIAGE_DECISIONS, isPlanKey,
+  CHECKPOINT_KINDS, FLEET_TICKET_PREFIX, PHASE_REF_KINDS, PLAN_BOUNDS, PLAN_END_OUTCOMES, TICKET_KINDS, TRIAGE_DECISIONS, isFleetTicketKey, isPlanKey,
   type CheckpointEvidence, type CheckpointState, type EpicState, type PlanCloseBody, type PlanEndOutcome, type PlanEpicBody, type PlanPhaseBody,
   type PlanPhaseRefBody, type PlanPhaseRefMoveBody, type PlanPutBody, type PlanRefusal, type PlanTicketBody,
-  type PlanTicketDoneBody, type TicketDoneEvidence, type TicketState, type TriageDecision,
+  type PlanTicketDoneBody, type TicketDoneEvidence, type TicketSource, type TicketState, type TriageDecision,
 } from '../../../shared/plan.js';
 import { isLinearIdentifier } from '../linear/ops.js';
 import { measuredProjectTeam, type TeamRoutes } from '../linear/route.js';
@@ -34,6 +34,8 @@ export function epicIsDone(
 export const AUTO_TICKET_PREFIX = 'run-';
 export const autoTicketKey = (runId: number): string => `${AUTO_TICKET_PREFIX}${runId}`;
 export const isAutoTicketKey = (key: string): boolean => key.startsWith(AUTO_TICKET_PREFIX);
+/** Why a plan verb refuses a ticket key starting `fleet-pr-` (D-9207): ccrc files that ticket itself, for a pull request with no run. */
+const FLEET_KEY_DETAIL = `a key starting ${FLEET_TICKET_PREFIX} is ccrc's own (a pull request's ticket)`;
 
 // ── Parsing ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -230,6 +232,7 @@ export function parsePlanTicketAdd(body: unknown): { ok: true; add: { epic: stri
   if (!isPlanKey(body.epic)) return verbBad('epic is not a plan key');
   if (!isPlanKey(body.key)) return verbBad('a ticket key is not a plan key');
   if (isAutoTicketKey(body.key)) return verbBad(`a ticket key starting ${AUTO_TICKET_PREFIX} is ccrc's own (a run's auto ticket)`);
+  if (isFleetTicketKey(body.key)) return verbBad(FLEET_KEY_DETAIL);
   if (typeof body.kind !== 'string' || !(TICKET_KINDS as readonly string[]).includes(body.kind)) return verbBad('unknown ticket kind');
   if (!textOk(body.title, PLAN_BOUNDS.titleChars, true)) return verbBad('title is not 1 to 255 characters');
   if (body.body !== undefined && (typeof body.body !== 'string' || Buffer.byteLength(body.body, 'utf8') > PLAN_BOUNDS.bodyBytes)) return verbBad('body is not text within bounds');
@@ -444,6 +447,7 @@ export function diffPlan(stored: StoredPlan, put: PlanPutBody, ctx: PlanCtx): { 
       if (tw === undefined) {
         // a stored auto ticket restated in a put is an update; a NEW one would take a key a later run's open derives
         if (isAutoTicketKey(t.key)) return refuse('plan-bad-body', `ticket ${t.key}: a key starting ${AUTO_TICKET_PREFIX} is ccrc's own (a run's auto ticket)`);
+        if (isFleetTicketKey(t.key)) return refuse('plan-bad-body', `ticket ${t.key}: ${FLEET_KEY_DETAIL}`);
         changes.tickets.insert.push({
           program: stored.program, epicKey: e.key, checkpointKey: t.checkpoint ?? null, key: t.key, kind: t.kind, title: t.title,
           body: t.body ?? '', project: t.project ?? project, source: 'plan',
@@ -642,9 +646,10 @@ export const epicAdmitsRun = (state: EpicState): boolean => state !== 'dropped';
 
 /** THE one definition of a ticket a run holds: `started`, or `open` with a `runId` (a `planned` run attaches its ticket at
  *  `runs open` and starts it only at dispatch). `runs open` refuses it `ticket-unavailable`; `plan ticket-move` and
- *  `plan epic-drop` refuse it `plan-runs-open`, so a planned run never dispatches into a moved or dropped ticket. */
+ *  `plan epic-drop` refuse it `plan-runs-open`, so a planned run never dispatches into a moved or dropped ticket. A
+ *  `started` ticket with no run is a pull request's fleet ticket (D-9207): no run holds it, so it is not held. */
 export const ticketIsHeld = (t: { state: TicketState; runId: number | null }): boolean =>
-  t.state === 'started' || (t.state === 'open' && t.runId !== null);
+  t.runId !== null && (t.state === 'started' || t.state === 'open');
 
 /** THE one epic drop, `plan epic-drop`'s and a put's `droppedWhy`: refused `plan-runs-open` while a run holds one of the
  *  epic's tickets (`ticketIsHeld`), so neither door drops an epic a planned run would dispatch into; otherwise the epic, its
@@ -652,13 +657,14 @@ export const ticketIsHeld = (t: { state: TicketState; runId: number | null }): b
  *  not held: its run has ended. */
 export function dropEpicInto(
   changes: PlanChanges,
-  epic: { id: number; key: string; checkpoints: readonly { id: number; state: CheckpointState }[]; tickets: readonly { id: number; state: TicketState; runId: number | null }[] },
+  epic: { id: number; key: string; checkpoints: readonly { id: number; state: CheckpointState }[]; tickets: readonly { id: number; state: TicketState; runId: number | null; source?: TicketSource }[] },
   why: string,
 ): Refused | null {
   if (epic.tickets.some(ticketIsHeld)) return refuse('plan-runs-open', `a run of this programme holds a ticket of epic ${epic.key}`);
   changes.epics.drop.push({ id: epic.id, why });
   for (const c of epic.checkpoints) if (c.state === 'open') changes.checkpoints.drop.push({ id: c.id, why });
-  for (const t of epic.tickets) if (t.state === 'open') changes.tickets.drop.push({ id: t.id, why });
+  // a started fleet ticket (a pull request's, no run) drops with its epic; its pull request then settles nothing (D-9207)
+  for (const t of epic.tickets) if (t.state === 'open' || (t.state === 'started' && t.source === 'fleet')) changes.tickets.drop.push({ id: t.id, why });
   return null;
 }
 

@@ -15,7 +15,7 @@ export type CheckpointState = (typeof CHECKPOINT_STATES)[number];
 export const TICKET_KINDS = ['work', 'task', 'bug', 'follow-up'] as const;
 export type TicketKind = (typeof TICKET_KINDS)[number];
 /** Who put a ticket in the plan: the plan itself, a worker, or an inbound Linear issue the coordinator took. */
-export const TICKET_SOURCES = ['plan', 'worker', 'inbound'] as const;
+export const TICKET_SOURCES = ['plan', 'worker', 'inbound', 'fleet'] as const;
 export type TicketSource = (typeof TICKET_SOURCES)[number];
 export const TICKET_STATES = ['open', 'started', 'done', 'dropped'] as const;
 export type TicketState = (typeof TICKET_STATES)[number];
@@ -61,6 +61,10 @@ export const PLAN_BOUNDS = {
 /** The reserved programme row the sync's own work runs under, and the epic every programme keeps for upkeep. */
 export const LINEAR_SYNC_PROGRAMME = 'linear-sync';
 export const UPKEEP_EPIC_KEY = 'upkeep';
+/** The key of the ticket ccrc files for a pull request that has no run (`fleet-pr-<row id>`); the prefix is ccrc's own. */
+export const FLEET_TICKET_PREFIX = 'fleet-pr-';
+export const fleetTicketKey = (rowId: number): string => `${FLEET_TICKET_PREFIX}${rowId}`;
+export const isFleetTicketKey = (key: string): boolean => key.startsWith(FLEET_TICKET_PREFIX);
 /** The due queue's key prefix for an upkeep epic: `upkeep:<project>` (design 4.2). */
 export const UPKEEP_DUE_PREFIX = 'upkeep:';
 export const UPKEEP_EPIC_TITLE = 'Upkeep';
