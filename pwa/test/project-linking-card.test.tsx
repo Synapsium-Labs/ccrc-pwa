@@ -1822,6 +1822,30 @@ describe('the Behaviour block on the card (D-9205)', () => {
   });
 });
 
+describe('the Behaviour block, an unconfirmed save (D-9205)', () => {
+  const globalOn = (): HierarchyAnswer => ({ ...hier([hrow('project-a', { autoTickets: 'default' })]), autoTickets: { value: 'on', updatedAt: 1 } });
+  const start = async (): Promise<void> => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' }))], globalOn());
+    await within(rowOf('project-a')).findByText('Default (On)');
+  };
+
+  it('an unknown outcome (a 500 that can follow a write) reads the card again once', async () => {
+    await start();
+    vi.spyOn(api, 'saveAutoTickets').mockRejectedValue(new ApiError(500, { ok: false }));
+    fireEvent.click(screen.getByRole('checkbox', { name: AUTO_TICKET_TEXT.row }));
+    await waitFor(() => expect(api.hierarchy).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(HIERARCHY_TEXT.unconfirmed)).toBeTruthy();
+  });
+
+  it('a known refusal (409) does not read again', async () => {
+    await start();
+    vi.spyOn(api, 'saveAutoTickets').mockRejectedValue(new ApiError(409, { ok: false, error: 'write-refused' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: AUTO_TICKET_TEXT.row }));
+    await waitFor(() => expect(document.querySelector('[data-linear="behaviour"] [role="status"]')?.textContent ?? '').not.toBe(''));
+    expect(api.hierarchy).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('the Automatic tickets override (D-9205)', () => {
   const withAuto = (rows: HierarchyProjectRow[], global?: 'on' | 'off'): HierarchyAnswer =>
     ({ ...hier(rows), ...(global === undefined ? {} : { autoTickets: { value: global, updatedAt: 1 } }) });

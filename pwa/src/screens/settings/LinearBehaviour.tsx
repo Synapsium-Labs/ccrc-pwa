@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { OptionRow } from '@ccrc/ui';
 import type { AutoTicketChoice } from '../../../../shared/plan';
-import { AUTO_TICKET_TEXT, hierarchyWriteText } from '../../fleet/hierarchyWords';
+import { AUTO_TICKET_TEXT, hierarchyOutcomeUnknown, hierarchyWriteText } from '../../fleet/hierarchyWords';
 import { ResultLine, useResultLine } from '../../fleet/settingsText';
 import { api } from '../../lib/api';
 
@@ -25,7 +25,11 @@ export function LinearBehaviour({ value, onSaved }: { value: AutoTicketChoice; o
     void api.saveAutoTickets(next)
       .then(
         (a) => { setShown(a.autoTickets.value); onSaved(); },
-        (err: unknown) => result.say(hierarchyWriteText(err), 'refusal'),
+        (err: unknown) => {
+          // A write whose result is unknown may have landed: the card reads again, as after a success.
+          if (hierarchyOutcomeUnknown(err)) onSaved();
+          result.say(hierarchyWriteText(err), 'refusal');
+        },
       )
       .finally(() => setBusy(false));
   };
