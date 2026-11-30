@@ -5,8 +5,9 @@ the reader-entry design: page navigation only. No session drawer, no handling of
 feedback, no change to the old Docs service, no second renderer, route flag, auth change, dependency or build mechanism. The
 standalone bootstrap and the service-worker lifecycle are unchanged.
 
-Base: `main` at `e2716f93168f36c2e8b5c62fb6b4efaeda258879`. Three commits, as the plan orders them: Task A, Task B, then this
-note. Review fix round 1 is a fourth commit (see "Fix round 1" below).
+Base: `main` at `e2716f93168f36c2e8b5c62fb6b4efaeda258879`. Five commits on the branch: three as the plan orders them (Task A,
+Task B, then this note), then one for each review fix round (see "Fix round 1" and "Fix round 2" below). The merge squashed them
+into one.
 
 ## What changed
 
@@ -36,8 +37,9 @@ note. Review fix round 1 is a fourth commit (see "Fix round 1" below).
   page that is not a leaf the tree lists, or before the tree is read; else `docsPageUrl(page)` plus `#fragment` for the
   explicit place.
 - `pwa/src/docs/DocsHead.tsx`: `OpenInBrowserAction`, one real anchor (`target="_blank"`, `rel="noopener noreferrer"`, no
-  click handler), named "Open in browser, opens in a new tab", drawn last in `ActionsRow` (desk row, stacked head, one bar's
-  panel) and in `CompactPanelTail` (the compact row's Page details). The desk row draws its glyph alone with its name as
+  click handler), named "Open in browser, opens in a new tab", drawn last in `ActionsRow` (desk row, one bar's panel) and
+  in `CompactPanelTail` (the compact row's Page details). The stacked head draws none: only a listing draws it, and a listing has
+  no address to open (corrected in wave 75). The desk row draws its glyph alone with its name as
   tooltip, and at the row's last stage the end of the truth line draws it instead, in words (fix round 2); the panels draw words
   and a decorative arrow.
 - `pwa/src/docs/docsText.ts`: `DOCS_HEAD_TEXT.openInBrowser`.
@@ -59,7 +61,7 @@ note. Review fix round 1 is a fourth commit (see "Fix round 1" below).
 ### Two design-system files (the coordinator's ruling on this run)
 
 `ui/design/make-icons.mjs` gains one name, `external-link`, and `ui/src/icons/lucide.ts` is its regenerated output (33 icons,
-purely additive). Why: the desk row pins that every action is a glyph with its words and its name as tooltip, and that no two
+purely additive). Why: the desk row pins that every action draws a glyph with its name as tooltip, and that no two
 actions share a glyph; no vended glyph fitted. The generator ran against a lucide-static copy packed into the session temp root
 at 1.59.0, the version the generated header names; nothing was hand-edited and no dependency was added. Its own check,
 `pwa/test/icon.test.tsx`, passes (8/8).
@@ -72,8 +74,8 @@ at 1.59.0, the version the generated header names; nothing was hand-edited and n
   them; the diff was mailed to it before the push.
 - `pwa/test/hook-class-collision.test.ts`: the `ins-door` reason string only.
 - `pwa/test/docs-screen.test.tsx`, `docs-desk-head.test.tsx`, `docs-compact-head.test.tsx`: their pinned action lists gain
-  Open in browser, last. The desk head also gains a case that the new action wears the row face with its own glyph and tooltip,
-  so the no-shared-glyph pin covers it rather than exempting it.
+  Open in browser, last. The desk head also gains a case that the new action draws its own glyph in the row, alone (no words
+  since fix round 2), with its name as tooltip, so the no-shared-glyph pin covers it rather than exempting it.
 - `pwa/test/control-census.test.ts`: the new hand-drawn `<a>` is registered (it wears `.docs-action`, whose rule carries the
   tap floor).
 - `pwa/test/reader-places.test.ts` (fix round 1): one case for the grammar fact in the record, its round trip and `jumpNamed`.
@@ -229,7 +231,8 @@ reds were this change's own. Every file named below was seen red on the round's 
 
 - **New pins.**
   - The four sweeps also record Open in browser at every width: exactly one, in the row or on the truth line (on the truth line
-    from 900 to 1000 or 1120 depending on skin and pointer, in the row above).
+    from 900; the last width that draws it there, measured by review 4432, is 1000 in Instrument and 980 in Refined under a
+    mouse, 1120 in Instrument and 1100 in Refined under a coarse pointer; in the row above).
   - A browser case per skin, under a coarse pointer: wide, the anchor is in the row; at 920 it is the truth line's last child, in
     its words, with the same target, rel, name and address. Real Tabs from the row's last action pass the truth line and reach it.
     It carries the focus to the truth line and back.
