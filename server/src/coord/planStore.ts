@@ -1602,10 +1602,20 @@ export function sessionsWithOpenRun(db: DatabaseSync): Set<string> {
   return new Set(rows.map((r) => r.sessionId));
 }
 
+/** Every session id a `work` run that holds or held a ticket is bound to, whatever the run's state (D-9206): a run that ended
+ *  `failed` before its pull request reached the landing line leaves its session showing the pull request, and that work
+ *  already has its ticket, so the fleet lane files no second one for it. */
+export function sessionsOfTicketedRuns(db: DatabaseSync): Set<string> {
+  const rows = db.prepare(
+    "SELECT DISTINCT sessionId FROM runs WHERE sessionId IS NOT NULL AND kind = 'work' AND ticketId IS NOT NULL",
+  ).all() as unknown as { sessionId: string }[];
+  return new Set(rows.map((r) => r.sessionId));
+}
+
 // ── The port ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const PORT_FUNCTIONS = {
-  fileFleetTicket, observeFleetPr, settleFleetTicket, fleetPrRows, fleetPrOfTicket, reviewsAwaitingNote, queueReviewNote, unsentNotesOf, markNoteSent, markNoteGivenUp, newestRunEpicOf, sessionsWithOpenRun,
+  fileFleetTicket, observeFleetPr, settleFleetTicket, fleetPrRows, fleetPrOfTicket, reviewsAwaitingNote, queueReviewNote, unsentNotesOf, markNoteSent, markNoteGivenUp, newestRunEpicOf, sessionsWithOpenRun, sessionsOfTicketedRuns,
   planOf, phasesOf, writePhaseRef, planEndOf, programmeEnded, mayStartProgramme, planOwnerOf, planOwnerless, applyPlanChanges, closePlan, settleEpicInTx, markCheckpointMet, insertTicket, updateTicket,
   doneFactsOf, ticketOfRun, markTicketDone,
   ticketById, ticketByKey, epicOfRun, attachTicketInTx, onRunAdvancedInTx, bindingOf, ensurePending, markBound, markFailed, requeueFailed,

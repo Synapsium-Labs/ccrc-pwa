@@ -7,7 +7,7 @@ import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';
 import {
   NO_PLAN_CHANGES, applyPlanChanges, dueSyncs, fileFleetTicket, fleetPrOfTicket, fleetPrRows, markNoteGivenUp, markNoteSent,newestRunEpicOf, observeFleetPr, planStorePort,
-  queueReviewNote, reviewsAwaitingNote, sessionsWithOpenRun, settleFleetTicket, ticketById, unsentNotesOf, upkeepEpicOf,
+  queueReviewNote, reviewsAwaitingNote, sessionsOfTicketedRuns, sessionsWithOpenRun, settleFleetTicket, ticketById, unsentNotesOf, upkeepEpicOf,
 } from '../src/coord/planStore.js';
 import { REVIEW_DONE_SUBJECT } from '../../shared/api.js';
 import type { FleetTicketStep } from '../src/coord/fleetTicketPolicy.js';
@@ -178,6 +178,22 @@ describe('the reads', () => {
     insertRun('prog-a', 'failed', 's-failed', null);
     insertRun('prog-a', 'working', null, null);
     expect([...sessionsWithOpenRun(db)].sort()).toEqual(['s-open', 's-planned']);
+  });
+
+  it('sessionsOfTicketedRuns names the session of every work run that holds or held a ticket, in any state (D-9206)', () => {
+    const [e1] = declare();
+    const t = fileFleetTicket(db, epicStep(e1!, 1), 100);
+    if (!t.ok) throw new Error('refused');
+    insertRun('prog-a', 'failed', 's-failed', t.ticketId);
+    insertRun('prog-a', 'awaiting-review', 's-review-wait', t.ticketId);
+    insertRun('prog-a', 'done', 's-done', t.ticketId);
+    insertRun('prog-a', 'working', 's-working', t.ticketId);
+    insertRun('prog-a', 'failed', 's-bare', null);
+    insertRun('prog-a', 'failed', 's-review', t.ticketId, 'review');
+    insertRun('prog-a', 'failed', null, t.ticketId);
+    const want = ['s-done', 's-failed', 's-review-wait', 's-working'];
+    expect([...sessionsOfTicketedRuns(db)].sort()).toEqual(want);
+    expect([...planStorePort(db).sessionsOfTicketedRuns()].sort()).toEqual(want);
   });
 
   it('is on the port, bound to one handle', () => {

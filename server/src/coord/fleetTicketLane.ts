@@ -88,7 +88,8 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
   };
 
   const rows = d.plan.fleetPrRows();
-  const openRunSessions = d.plan.sessionsWithOpenRun();
+  // A session an open run is bound to, or one a ticketed work run was ever bound to (D-9206), files nothing: its work has a run.
+  const runSessions = new Set([...d.plan.sessionsWithOpenRun(), ...d.plan.sessionsOfTicketedRuns()]);
   // Projects: every project row with a team key, with its decided switch and its team's migration state.
   const projects: FleetProject[] = [];
   for (const row of d.plan.hierarchyProjectsOf()) {
@@ -147,7 +148,7 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
   }
   const runOwned = new Set(landing.filter((l) => l.runId !== null).map((l) => keyOf(l.project, l.pr)));
   for (const s of d.sessions()) {
-    if (s.pr === null || s.pr.number === null || openRunSessions.has(s.id)) continue;
+    if (s.pr === null || s.pr.number === null || runSessions.has(s.id)) continue;
     const k = keyOf(s.project, s.pr.number);
     const phase = phaseOf(s.pr.phase);
     // D-9208: a session sight files only with its pull request's GitHub creation time, so one opened before the setting

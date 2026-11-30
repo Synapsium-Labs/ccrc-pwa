@@ -114,6 +114,18 @@ describe('fleetTicketPass', () => {
     expect(tickets()).toHaveLength(0);
   });
 
+  it('files nothing for the session of a ticketed work run that failed before its pull request reached the line (D-9206)', async () => {
+    const epicId = declare();
+    const ticketId = Number(db.prepare("INSERT INTO plan_tickets (program, project, epicId, key, kind, title, body, source, state) VALUES ('prog-a', 'project-a', ?, 'k1', 'work', 't', '', 'plan', 'open')").run(epicId).lastInsertRowid);
+    db.prepare("INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt, kind, sessionId, ticketId) VALUES ('prog-a', 1, 2, 'project-a', 'failed', 'coord-a', 5, 'work', 's1', ?)").run(ticketId);
+    const { r, pass } = rig();
+    r.sessions = [session('s1', 9, 'open')];
+    await pass();
+    await pass();
+    expect(tickets()).toHaveLength(0);
+    expect(r.calls).toEqual([]);
+  });
+
   it('files for a session without a run, reading draft as open', async () => {
     const { r, pass } = rig();
     r.sessions = [session('s2', 9, 'draft')];
