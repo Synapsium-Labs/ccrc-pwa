@@ -138,7 +138,50 @@ The first pull request run (`f83c040cba`) was red in one test my local runs had 
 pins four `programs` columns by their place from the table's end, and migration 146's two columns moved them. The slice now
 counts them (`-21, -17`), with the reason beside it; every other server shard was green on that run.
 
-## 10. Known limits
+## 10. Fix round 1 (review 4492, the coordinator's rulings)
+
+Review run 4492 read `8d088a0ba9` with a panel and found nothing critical and nothing blocking; the coordinator ruled every
+finding fixed now. What was done for each:
+
+1. **F1, the default's toggle keeps the draft.** `setDefault` reads the flow again through `refresh()`, which keeps the
+   document being edited and sets only `saved` (the save path's own idiom, review 4445 F4); `refresh` now names the act in
+   its failure note. `flows-screen.test.tsx`: edit the title, toggle the default, and the text and the unsaved mark stay.
+2. **F2, the plan's own guard.** `dispatch-skillstate.test.ts`: a dispatch of a programme that pinned ccrc@1's copy
+   records `flow-brief:composed` and queues a wave-brief mail whose body equals the unpinned dispatch's, byte for byte.
+3. **F3, the backlog's row.** `flows-pin.test.ts` mints the Linear backlog's paused row through `declareMapStructure`, the
+   path that reaches that branch of `planStore.ts`; the direct `mintInTx` case stays for `flowPin: 'none'`.
+4. **F6, D-9213.** The fifth word, `flow-brief:unreadable programme`, is decided in `flows/briefShadow.ts`: its `pin`
+   input is a pin, `null` or `'unreadable'`. `dispatch.ts` only passes a failed read in (the pin `'unreadable'`, the
+   version `null`). A case in `flows-brief-shadow.test.ts`. D-9213 is defined in the plan beside the plan's four words.
+5. **F7.** The shadow row is written only when the brief is queued, so `today=` always measures a brief sent. The refused
+   `/clear` case in `run-routes.test.ts` pins its exact event list, now without a `flow-brief:` row.
+6. **F8, the plan's two Review Focus cases.** A pinned version whose stored document no longer parses records
+   `flow-brief:unreadable <id>@1` through the real dispatch and the real version read (`dispatch-skillstate.test.ts`); a
+   mint while `flow_settings` names a flow with no version leaves both pin columns NULL, never a flow beside a NULL version
+   (`flows-pin.test.ts`, the default planted by SQL because the door refuses one).
+7. **F5.** The delete confirm of the default flow adds "New programmes stop using it, and pin no flow until you choose
+   another.", and the Versions words say new programmes stop using a deleted flow; a screen case for each arm.
+8. **F4 and F9, words.** Spec §6 gains the "as built" note after D-8893; the census banner reads "waves 1 and 2"; the
+   plan's and FlowsScreen's example text name `flow-pinned`; the plan's Outcome marks its build bullets as pre-landing
+   history and points at the live numbers (146; 369, 366, 241), with a fix round line.
+9. **The bare count above the sections** is wave 1's `Section` scope, left as it is (design, as wave 7's review said).
+
+**Peers.** `coord/dispatch.ts` went to run 4428 as a second packet first (the guard, the helper and a type import, all
+inside the hunks of packet 1); it answered yes, and the change was made with the edit tool.
+
+**Measured.** Eight mutants in a scratch worktree (removed after): the toggle through `load()` (F1), a pinned dispatch's
+body changed by one byte (F2), the backlog branch passing `flowPin: 'none'` (F3), the decider's fifth word removed (F6),
+the shadow recorded on every dispatch (F7), an unparsed version folded into another word (F8), the pin's `IS NOT NULL`
+guard removed (F8), the confirm's default line removed (F5). Each was killed by its named test file.
+
+**Proof.** Through `ccrc test`: the server source typecheck; `run-routes`, `dispatch-skillstate`, `flows-brief-shadow`,
+`flows-pin`, `coord-decide`, `box-token-census`, `flows-routes` (439 passed); pwa `flows-screen` and `flow-edits` (27
+passed, no type errors); the review's other suites, `limit-samples-store`, `run-close-switch`, `writers-map`, `coord-db`,
+`auth-gate`, `ledgers-migration`, `growth-check`, `deviation-refs`, `flows-model`, `dtbd`, `anchors`, `rings/*` and
+`refusal-status` (24 files, 1043 passed); the pwa typecheck; and the browser file `flows-screen` at 390 and 1440 (9
+passed).
+
+## 11. Known limits
 
 - **The Flows writes, the default door among them, do not ask the account gate.** Wave 7's limit stands, with its follow-up
   `flows-doors-account-gate` in this programme's `flows-built` epic. The default door now decides what new programmes pin,
