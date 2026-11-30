@@ -1704,6 +1704,57 @@ describe('layouts: the body and reader mode, under the remount rule (X2 P5.1)', 
     expect(exits, 'the exit ran for a body that had ended').not.toHaveBeenCalled();
   });
 
+  it('default-only: a choice of default made over review, the swap landing, offers reader mode only at the default frame\'s ready, and entering reads in place with no second remount (x2-fu-layout-residuals)', async () => {
+    // The swap back into the default layout, once it succeeds, through the real body, hook and controller under the shipped rule: until
+    // now only `reader-layouts`' browser row, which runs in the merge queue, saw it (review 4242's carried list). Its controls are hole A
+    // (the load fails) and hole B (an anchor drops the swap) above. The request republishes the frame naming default while the review
+    // frame still stands, and the swap itself republishes nothing, so reader mode is withheld while the layout asked for and the one that
+    // stands differ. The default frame's ready republishes, reading the mount's layout again, and only then is reader mode offered.
+    // Entering then sets the reading in place: the frame is in default already, so nothing mounts again for the layout.
+    const actual = await vi.importActual<typeof import('../src/docs/reader/readerMode')>('../src/docs/reader/readerMode');
+    expect(actual.READER_LAYOUT_RULE, 'CONTROL: the rule this case runs under is the shipped one').toBe('default-only');
+    layoutRule.value = actual.READER_LAYOUT_RULE;
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify({ theme: 'dark', layout: 'review' }));
+    const rig = bodyRig({ layout: true });
+    render(<Screen doc={KEY_A} rig={rig} bodyKey="k1" places={placesPort()} />);
+    await flush();
+    await frameReady(rig, 0);
+    const m = rig.mounts[0]!;
+    expect(rig.inputs[0]!.layout, 'CONTROL: the frame that stands is in review').toBe('review');
+    expect(latest.offered, 'CONTROL: not offered in review').toBe(false);
+    act(() => { chooseReaderLayout('default'); });
+    expect(m.remount, 'CONTROL: the choice asked the mount for default, once').toHaveBeenCalledTimes(1);
+    expect(m.remount).toHaveBeenCalledWith(asked('default', 'off'));
+    // The stand-in made with neither `keep` nor `pending` lands the swap inside `remount`: the mount's own layout is default from here on,
+    // and nobody is told (no `onKept`). Between the swap and the default frame's ready: requested default, live review.
+    expect(latest.frame?.layout, 'the published frame does not name the layout asked for').toBe('default');
+    expect(latest.frame?.live, 'the published frame says the default frame stands before its ready').toBe('review');
+    expect(latest.offered, 'reader mode was offered before the default frame was ready').toBe(false);
+    expect(readerModeHandle()?.available(), 'the palette and r read it as available before the default frame was ready').toBe(false);
+    const r = baseCommands().find((c) => c.id === 'toggle-reader-mode')!;
+    act(() => { r.run({} as CommandContext); });
+    await flush();
+    expect(latest.state.on, 'r entered reader mode before the default frame was ready').toBe(false);
+    expect(readsSent(rig), 'a reading was sent before the default frame was ready').toEqual([]);
+    // The default frame reports ready (the bridge calls the same input's `onReady` for the frame it swapped in).
+    await frameReady(rig, 0);
+    expect(latest.frame?.layout).toBe('default');
+    expect(latest.frame?.live, 'the ready did not republish the layout that stands').toBe('default');
+    expect(latest.offered, 'reader mode is not offered on the ready default frame').toBe(true);
+    expect(readerModeHandle()?.available()).toBe(true);
+    expect(latest.layoutNote, 'the note still stands in default').toBeNull();
+    // Entering through the outside door, as the `r` key runs it.
+    act(() => { r.run({} as CommandContext); });
+    await flush();
+    expect(latest.state.on, 'r did not enter reader mode on the ready default frame').toBe(true);
+    expect(m.setReading, 'the reading was not set in place on the default frame').toHaveBeenCalledWith('screens');
+    expect(m.remount, 'entering mounted the layout again').toHaveBeenCalledTimes(1);
+    expect(rig.mounts, 'entering made a second mount').toHaveLength(1);
+    act(() => { latest.exit('exit-tap'); });
+    expect(m.setReading).toHaveBeenLastCalledWith('off');
+    expect(m.remount, 'leaving mounted the layout again').toHaveBeenCalledTimes(1);
+  });
+
   it('remount: a frame that is kept after a layout chunk fails to load is where the body goes on from', async () => {
     // M3, the body's half: the bridge kept the frame and says so (`onKept`); the hold on the host lifts, the published frame says the
     // layout it still has, and leaving then sets the reading in place instead of mounting a layout the frame already carries.
