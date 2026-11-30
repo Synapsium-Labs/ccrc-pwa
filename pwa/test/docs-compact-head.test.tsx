@@ -16,6 +16,7 @@ import { DOCS_COMPACT_QUERY, DocsHead, freshDot } from '../src/docs/DocsHead';
 import { headLayoutFor } from '../src/docs/docsHeadWords';
 import type { ReaderDeps } from '../src/docs/ReaderFrame';
 import { DOCS_BANNER_TEXT, DOCS_HEAD_TEXT, ENTRY_BADGE_TEXT, EXPORT_WAIT_TEXT, fillSentence, servedRefText, shortCommit } from '../src/docs/docsText';
+import { NEW_TAB_WORDS } from '../src/lib/docTab';
 import type { DocsFileAnswer, DocsLoaders, DocsTreeAnswer } from '../src/docs/failures';
 import { HighlighterContext } from '../src/lib/highlighterContext';
 import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
@@ -126,9 +127,10 @@ describe('which header a page draws (refinements (a), (b))', () => {
     // The full header's truth line is on the page at once; the row's is behind Page details.
     expect(screen.queryByRole('button', { name: DOCS_HEAD_TEXT.copyCommit }) !== null).toBe(!compact);
     if (!compact) {
-      // Each action's NAME: the full head's row shows "GitHub" and names the link View on GitHub (desk-nav Part B).
+      // Each action's NAME: the full head's row shows "GitHub" and names the link View on GitHub (desk-nav Part B), and Open in
+      // browser (native Docs reader wave 73) comes last.
       expect([...document.querySelectorAll('.docs-actions .docs-action')].map((e) => e.getAttribute('aria-label') ?? e.textContent))
-        .toEqual([DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.export]);
+        .toEqual([DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.export, DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS]);
     }
   });
 

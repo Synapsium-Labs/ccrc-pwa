@@ -431,8 +431,8 @@ describe('the desk doors, characterized', () => {
     for (const at of PATHS) {
       mount(at, countedFleet());
       expect(deskDoors().map((d) => d.getAttribute('aria-label')), at).toEqual([
-        // The Docs door is a link that opens a Docs tab at a desk, and its name says so (desktop polish wave 174).
-        'Waiting on you, 4 waiting on you', 'Inbox, 3 waiting for you', 'Runs, 2 needs you', 'Accounts', 'Archive', 'Docs, opens in a new tab', 'Settings',
+        // The Docs door is a link at a desk (desktop polish wave 174) that moves this tab, so its name is its word alone.
+        'Waiting on you, 4 waiting on you', 'Inbox, 3 waiting for you', 'Runs, 2 needs you', 'Accounts', 'Archive', 'Docs', 'Settings',
       ]);
       cleanup();
     }

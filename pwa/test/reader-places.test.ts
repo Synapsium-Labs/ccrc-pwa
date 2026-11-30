@@ -13,7 +13,7 @@ import { createElement, Fragment, type ReactNode } from 'react';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import {
   EMPTY_RECORD, IDX_KEY, PLACES_MAX, PLACES_RECORD_KEY, PLACE_KEY, SKIPS_MAX, afterPop, beginVisit, closedByFrame, decidePop,
-  endVisit, jumpEntryUrl, markReplace, parseRecord, pushPlace, readEntry, replacedState, seedPage, visitEnds, visitKey, type PopDecision, type Place, type PopTab, type TabRecord,
+  endVisit, jumpEntryUrl, jumpNamed, markReplace, parseRecord, pushPlace, readEntry, replacedState, seedPage, visitEnds, visitKey, type PopDecision, type Place, type PopTab, type TabRecord,
 } from '../src/lib/historyPlaces';
 import { onPop, readPlaces, resetPopstateForTests, setPlaceHost, writePlaces } from '../src/lib/popstate';
 import { navigate, useLocation, type Loc } from '../src/lib/router';
@@ -731,6 +731,28 @@ describe('historyPlaces: visits, pushes and the frame closing its overlay', () =
     expect(unnumbered.stamp).toBe(2);
     expect(unnumbered.rec).toMatchObject({ lastIdx: 2, next: 3, visit: 'v2' });
     expect(beginVisit(EMPTY_RECORD, '/docs/a', 'v1', { idx: null })).toMatchObject({ continued: false, stamp: 0, rec: { lastIdx: 0, next: 1 } });
+  });
+
+  it('pushPlace keeps a jump\'s grammar fact in the record only; parseRecord keeps it; jumpNamed reads it (Open in browser)', () => {
+    const open = rec({ visit: 'v1', doc: '/docs/a', lastIdx: 0, next: 1 });
+    const named = pushPlace(open, { kind: 'jump', id: 'a' }, { idx: 0 });
+    const unnamed = pushPlace(named.rec, { kind: 'jump', id: 'not a fragment id', from: 'f', outOfGrammar: true }, { idx: 1 });
+    expect(unnamed.push, 'the entry\'s state carries what it always carried').toEqual({
+      idx: 2, place: { visit: 'v1', seq: 2, kind: 'jump', id: 'not a fragment id', from: 'f' },
+    });
+    expect(unnamed.rec.places).toEqual([
+      { seq: 1, kind: 'jump', idx: 1, id: 'a' },
+      { seq: 2, kind: 'jump', idx: 2, id: 'not a fragment id', from: 'f', outOfGrammar: true },
+    ]);
+    const stored = parseRecord(JSON.stringify(unnamed.rec));
+    expect(stored).toEqual(unnamed.rec);
+    expect(jumpNamed(stored, 1), 'a jump in the grammar').toBe(true);
+    expect(jumpNamed(stored, 2), 'a jump outside it').toBe(false);
+    expect(jumpNamed(stored, 9), 'no such place: nothing known is nothing named').toBe(false);
+    const overlaid = pushPlace(stored, { kind: 'overlay' }, { idx: 2 });
+    expect(jumpNamed(overlaid.rec, 3), 'an overlay is no jump').toBe(false);
+    expect(parseRecord(JSON.stringify({ ...stored, places: [{ seq: 1, kind: 'jump', idx: 1, id: 'a', outOfGrammar: false }] })), 'only `true` is the fact')
+      .toEqual(EMPTY_RECORD);
   });
 
   it('endVisit clears the visit and keeps the counters', () => {

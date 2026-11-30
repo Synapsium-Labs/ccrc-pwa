@@ -3,23 +3,20 @@
 // the console's root, by one rule.
 //
 // A LINK THAT STANDS ALONE IS A CONTROL (fix round 1, A3): an anchor wearing the ghost button (`GHOST_ANCHOR`), which
-// carries the button's tap floor, never the inline `TextLink`. Its behaviour is the tab rule's (`useTabLink`): at a desk it
-// opens the console in a new tab and says so in its name; below the desk width it moves in place, and its name is its word.
+// carries the button's tap floor, never the inline `TextLink`. It is an ordinary in-app anchor at every width
+// (`useTabLink`): its address is the console's root, a plain click moves THIS tab there (which is then the console for good,
+// so Browser Back stays inside it), a modified or middle click is the browser's, and its name is its visible word.
 import type { ReactNode } from 'react';
 import { cn } from '@ccrc/ui';
 import { GHOST_ANCHOR } from '../lib/ghostAnchor';
-import { CONSOLE_ROOT, NEW_TAB_WORDS } from '../lib/docTab';
+import { CONSOLE_ROOT } from '../lib/docTab';
 import { useTabLink } from '../lib/useTabLink';
 
 export function ConsoleLink({ label, className }: { readonly label: string; readonly className?: string }): ReactNode {
   const props = useTabLink()(CONSOLE_ROOT);
-  const newTab = props.target === '_blank';
   return (
-    // The new-tab name is spelled whole (it starts with the word shown, so a voice user saying what they see reaches it):
-    // a visually hidden span would put a space before its comma in Chrome's name ("Console , opens…").
-    <a {...props} aria-label={newTab ? label + NEW_TAB_WORDS : undefined} className={cn(GHOST_ANCHOR, 'w-auto px-3', className)}>
+    <a {...props} className={cn(GHOST_ANCHOR, 'w-auto px-3', className)}>
       {label}
-      {newTab && <span aria-hidden="true">{' ↗'}</span>}
     </a>
   );
 }

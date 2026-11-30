@@ -1,12 +1,13 @@
-// A place's door in a desk bar (Refined's tabs, Instrument's doors), by the Docs tab rule (desktop polish wave 174,
-// `lib/docTab.ts`). A place the rule sends to a new tab, today the Docs place at a desk, is a link: an anchor wearing the
-// door (`DOOR`, `@ccrc/ui`, the button's own chrome), with a real address and `target="_blank"`, so one click opens one
-// Docs tab and the browser's middle click and copy link work on it. Every other place keeps its door, the registry's "Go to"
-// command (`commandDoor`). Both skins draw their places through this one component, so neither names a place.
+// A place's door in a desk bar (Refined's tabs, Instrument's doors). A place whose address is a Docs page (`isDocsHref`,
+// today the Docs place) is drawn at a desk as a link: an anchor wearing the door (`DOOR`, `@ccrc/ui`, the button's own
+// chrome), with a real address and the in-app click, so a plain click moves this tab and the browser's context menu, copy
+// link and middle click work on it. It is named by its word and has no target. Every other place, and the Docs place below
+// the desk width, keeps its door, the registry's "Go to" command (`commandDoor`). Both skins draw their places through this
+// one component, so neither names a place.
 import type { ReactNode } from 'react';
-import { DOOR, DOOR_GLYPH, Door, cn } from '@ccrc/ui';
+import { DOOR, DOOR_GLYPH, Door, cn, useDesk } from '@ccrc/ui';
 import { commandDoor, doorMark } from '../command/door';
-import { NEW_TAB_WORDS } from '../lib/docTab';
+import { isDocsHref } from '../lib/docTab';
 import { placePath } from '../lib/routes';
 import { useTabLink } from '../lib/useTabLink';
 
@@ -22,13 +23,15 @@ export interface PlaceDoorProps {
 }
 
 export function PlaceDoor({ id, glyph, className, children, 'aria-label': name, 'aria-current': current }: PlaceDoorProps): ReactNode {
-  const props = useTabLink()(placePath(id));
-  if (props.target === undefined) {
+  const desk = useDesk();
+  const href = placePath(id);
+  const props = useTabLink()(href);
+  if (!desk || !isDocsHref(href)) {
     return <Door {...commandDoor(`go-${id}`)} glyph={glyph} aria-label={name} aria-current={current} className={className}>{children}</Door>;
   }
   const drawn = glyph !== null && glyph !== undefined && glyph !== false && glyph !== '';
   return (
-    <a {...props} {...doorMark(`go-${id}`)} aria-label={name + NEW_TAB_WORDS} aria-current={current} className={cn(DOOR, className)}>
+    <a {...props} {...doorMark(`go-${id}`)} aria-label={name} aria-current={current} className={cn(DOOR, className)}>
       {drawn && <span className={DOOR_GLYPH} aria-hidden="true">{glyph}</span>}
       {children}
     </a>

@@ -43,6 +43,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { INSTRUMENT, REFINED, SKINS } from '@ccrc/ui';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS, type DocSectionSlug } from '../../shared/docs';
 import { DOCS_HEAD_TEXT, DOCS_TOOL_TEXT } from '../src/docs/docsText';
+import { NEW_TAB_WORDS } from '../src/lib/docTab';
 import { READER_FALLBACK_NOTE } from '../src/docs/reader/readerText';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
 import { COMMIT_A, COMMIT_B, draftOf, entry, holder, treeOk, treeResponse } from '../test/docsFixtures';
@@ -54,6 +55,9 @@ const PROJECT = 'demo';
 const SECTION = DOC_SECTION_SLUGS[0]!;
 const NAME = '2026-10-20-path-identity-design.md';
 const TITLE = 'Path identity design';
+/** Open in browser's name (native Docs reader wave 73): the console's document head draws it last among the actions, the glyph
+ *  alone in the row, and at the row's last stage at the end of the truth line instead, in its words. */
+const OPEN_NAME = DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS;
 const BLOB = 'c'.repeat(40);
 const DOC = `# ${TITLE}\n\nA path names one document at one ref, so a link means the same thing on every checkout.\n\n`
   + Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1} of the body, long enough to wrap on a phone's width.`).join('\n\n')
@@ -1023,8 +1027,8 @@ describe('the desk head (desk-nav Part B)', () => {
       await readerEntryDrawn(page);
       const r = await rowFigure(page);
       console.log(`PHH-FIGURE ${skin} 1280x800 row ${JSON.stringify({ row: r.row, truth: r.truth, controls: r.controls.map((c) => [c.name, c.height]), words: r.words, readerWords: r.readerWords })}`);
-      // X6 XR1.5 (on purpose): Reader mode leads the actions, after the crumbs and before GitHub.
-      expect(r.controls.map((c) => c.name)).toEqual([DOCS_HEAD_TEXT.back, 'Docs', PROJECT, SECTION, READER_MODE_TEXT.enter, DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.exportPlainView]);
+      // X6 XR1.5 (on purpose): Reader mode leads the actions, after the crumbs and before GitHub. Open in browser is last (wave 73).
+      expect(r.controls.map((c) => c.name)).toEqual([DOCS_HEAD_TEXT.back, 'Docs', PROJECT, SECTION, READER_MODE_TEXT.enter, DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.exportPlainView, OPEN_NAME]);
       for (const c of [...r.controls, r.here!]) {
         expect(Math.abs(c.mid - r.back!.mid), `${'name' in c ? c.name : 'the page crumb'} on the row's line`).toBeLessThanOrEqual(1);
       }
@@ -1288,6 +1292,8 @@ describe('the desk head (desk-nav Part B)', () => {
     readonly words: boolean; readonly folded: boolean; readonly nameWhole: boolean; readonly seen: number; readonly rowH: number;
     readonly actionsOnLine: boolean; readonly crumbs: readonly { readonly text: string; readonly w: number; readonly inside: boolean }[];
     readonly scrollW: number; readonly innerW: number;
+    /** Open in browser (wave 73): how many are drawn in the document, and where the one is ('row', 'truth' or 'none'). */
+    readonly open: { readonly n: number; readonly at: 'row' | 'truth' | 'none' };
   }
   /** The row as laid out now, two frames after any resize. */
   async function rowState(page: Page): Promise<RowState> {
@@ -1313,6 +1319,13 @@ describe('the desk head (desk-nav Part B)', () => {
           return { text: c.textContent ?? '', w: b.width, inside: b.left >= nav.left - 0.5 && b.right <= nav.right + 0.5 };
         }),
         scrollW: document.documentElement.scrollWidth, innerW: innerWidth,
+        open: ((): RowState['open'] => {
+          const all = [...document.querySelectorAll('a.docs-open-in-browser')];
+          const one = all[0];
+          const at = one === undefined ? 'none' : one.closest('.docs-full > .docs-head-bar') !== null ? 'row'
+            : one.closest('.docs-full > .docs-truth') !== null ? 'truth' : 'none';
+          return { n: all.length, at };
+        })(),
       };
     });
   }
@@ -1359,19 +1372,76 @@ describe('the desk head (desk-nav Part B)', () => {
     const app = await openRow(view, DRAFT_DEEP, 'main');
     try {
       const seen: [number, number, string][] = [];
+      const opens: [number, number, string][] = [];
       for (const w of SWEEP) {
         await app.page.setViewportSize({ width: w, height: 800 });
         const r = await rowState(app.page);
         seen.push([w, Math.round(r.seen * 10) / 10, `${r.words ? 'w' : 'i'}${r.folded ? 'f' : 'u'}${r.actionsOnLine ? '1' : '2'}`]);
+        opens.push([w, r.open.n, r.open.at]);
       }
-      console.log(`PHH-FIGURE ${skin} ${pointer === 'a mouse' ? 'fine' : 'coarse'} sweep draft-name ${JSON.stringify(seen)}`);
+      console.log(`PHH-FIGURE ${skin} ${pointer === 'a mouse' ? 'fine' : 'coarse'} sweep draft-name ${JSON.stringify(seen)} open ${JSON.stringify(opens)}`);
       for (let i = 1; i < seen.length; i++) {
         expect(seen[i]![1], `the name at ${seen[i]![0]} against ${seen[i - 1]![0]}`).toBeGreaterThanOrEqual(seen[i - 1]![1] - 0.5);
+      }
+      // Open in browser (wave 73, fix round 2): one anchor at every width, in the row or, at the row's last stage, at the end of the
+      // truth line; never two, never none.
+      for (const [w, n, at] of opens) {
+        expect(n, `one Open in browser at ${w}`).toBe(1);
+        expect(at, `drawn in the row or on the truth line at ${w}`).not.toBe('none');
       }
     } finally {
       await app.ctx.close();
     }
   }, 300_000);
+
+  // Native Docs reader wave 73, fix round 2 (the coordinator's ruling): at the row's last stage Open in browser leaves the row for
+  // the end of the truth line, in its words, so the name keeps its room. It is the same one anchor; the keyboard reaches it after
+  // the row's actions; and when the stage changes while it holds the focus, the focus goes with it.
+  it.each([INSTRUMENT, REFINED])("the modified draft, %s, under a coarse pointer: at the row's last stage Open in browser ends the truth line, the one anchor, after the row's actions for the keyboard, and the focus moves with it", async (skin) => {
+    const app = await openRow({ width: 1480, height: 800, skin, touch: true }, DRAFT_DEEP, 'main');
+    try {
+      expect((await rowState(app.page)).open, 'wide: in the row').toEqual({ n: 1, at: 'row' });
+      await app.page.getByRole('link', { name: OPEN_NAME }).focus();
+      await app.page.setViewportSize({ width: 920, height: 800 });
+      expect((await rowState(app.page)).open, 'short: on the truth line').toEqual({ n: 1, at: 'truth' });
+      const moved = await app.page.evaluate(() => {
+        const a = document.activeElement as HTMLElement | null;
+        const truth = document.querySelector('.docs-full > .docs-truth')!;
+        return {
+          focused: a?.classList.contains('docs-open-in-browser') === true, last: truth.lastElementChild === a,
+          text: a?.textContent ?? '', target: a?.getAttribute('target'), rel: a?.getAttribute('rel'), name: a?.getAttribute('aria-label'),
+          href: a?.getAttribute('href'),
+        };
+      });
+      console.log(`PHH-FIGURE ${skin} coarse 920 open-moved ${JSON.stringify(moved)}`);
+      expect(moved.focused, 'the focus moved with it').toBe(true);
+      expect(moved).toMatchObject({ last: true, text: 'Open in browser ↗', target: '_blank', rel: 'noopener noreferrer', name: OPEN_NAME });
+      // The keyboard's order, by real Tabs from the row's last action: what follows is the truth line, and Open in browser comes.
+      await app.page.locator('.docs-full > .docs-head-bar .docs-actions > :is(a, button)').last().focus();
+      const passed: string[] = [];
+      for (let i = 0; i < 20; i++) {
+        await app.page.keyboard.press('Tab');
+        const where = await app.page.evaluate(() => {
+          const a = document.activeElement;
+          if (a === null) return 'none';
+          if (a.classList.contains('docs-open-in-browser')) return 'open';
+          return a.closest('.docs-full > .docs-truth') !== null ? 'truth' : a.closest('.docs-full > .docs-head-bar') !== null ? 'row' : 'other';
+        });
+        passed.push(where);
+        if (where === 'open' || where === 'other') break;
+      }
+      console.log(`PHH-FIGURE ${skin} coarse 920 tab-order ${JSON.stringify(passed)}`);
+      expect(passed.at(-1), 'Tab reaches it').toBe('open');
+      expect(passed.filter((p) => p !== 'truth' && p !== 'open'), 'after the row, through the truth line').toEqual([]);
+      // Wide again: back in the row, the focus with it.
+      await app.page.setViewportSize({ width: 1480, height: 800 });
+      expect((await rowState(app.page)).open, 'wide again: in the row').toEqual({ n: 1, at: 'row' });
+      expect(await app.page.evaluate(() => document.activeElement?.classList.contains('docs-open-in-browser') === true), 'the focus came back with it').toBe(true);
+      expect(app.errors, 'no page error').toEqual([]);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 120_000);
 
   // Review 1704 F2 and review 1722 F2 (Task C16, D-8139): in GitHub's refusal state, when the row is short, the action
   // words hide first, then the middle crumbs fold, then the sentence shortens to its 12ch floor (an ellipsis, its whole
@@ -1784,17 +1854,19 @@ async function deskFigure(page: Page): Promise<DeskFigure> {
   });
 }
 
-/** What the row's four actions show at each desk width (Reader mode, GitHub, Share, Export), measured in the browser leg on the
- *  committed leaf: the word, or the icon alone. At 1280 x 800 Reader mode's word takes the room of its neighbours' (the row's
- *  first stage); at 1440 x 900 and wider every action shows its word. */
+/** What the row's five actions show at each desk width (Reader mode, GitHub, Share, Export, Open in browser), measured in the
+ *  browser leg on the committed leaf: the word, or the icon alone. At 1280 x 800 Reader mode's word takes the room of its
+ *  neighbours' (the row's first stage); at 1440 x 900 and wider every action that has words in the row shows them. Open in browser
+ *  (native Docs reader wave 73) is its glyph alone in the row at every width (fix round 2), so the four before it show what they
+ *  showed before it was drawn. */
 const SHOWS: Readonly<Record<number, readonly ('word' | 'icon')[]>> = {
-  1280: ['word', 'icon', 'icon', 'icon'],
-  1440: ['word', 'word', 'word', 'word'],
-  1920: ['word', 'word', 'word', 'word'],
+  1280: ['word', 'icon', 'icon', 'icon', 'icon'],
+  1440: ['word', 'word', 'word', 'word', 'icon'],
+  1920: ['word', 'word', 'word', 'word', 'icon'],
 };
 
 describe('Reader mode on the desk head (X6 XR1.5)', () => {
-  const ACTIONS = [READER_MODE_TEXT.enter, DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.exportPlainView];
+  const ACTIONS = [READER_MODE_TEXT.enter, DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.exportPlainView, OPEN_NAME];
   it.each([INSTRUMENT, REFINED].flatMap((skin) => ([[1280, 800], [1920, 1080]] as const).map(([w, h]) => [skin, w, h] as const)))(
     '%s: desk head: with Reader mode the row stays one line and the head at most 80 px at 1280 by 800 and 1920 by 1080 (%i x %i)',
     async (skin, width, height) => {
