@@ -1451,9 +1451,12 @@ export function setAsideAdopted(db: DatabaseSync, a: { moveId: number; ticketId:
 /** `fileFleetTicket`'s answer: the row and the ticket it made, or why nothing was written. */
 export type FleetFileResult = { ok: true; rowId: number; ticketId: number } | { ok: false; refused: FleetFileRefusal };
 
-/** File a pull request's ticket in ONE transaction: the unique key, the programme's end and the epic's state are re-checked
- *  inside it (the decider read them earlier), the row (`lastPhase` `open`) and the `started` fleet ticket are inserted, a
- *  `planned` epic becomes `active`, an upkeep home gets the Upkeep epic, and the epic's due key is marked. A refusal writes nothing. */
+/** File a pull request's ticket in ONE transaction: the unique key, the programme's end, the epic's state and the epic's project
+ *  are re-checked inside it (the decider read them earlier), the row (`lastPhase` `open`) and the `started` fleet ticket are
+ *  inserted, a `planned` epic becomes `active`, an upkeep home gets the Upkeep epic, and the epic's due key is marked. A refusal
+ *  writes nothing. The project check answers `ticket-workspace-mismatch` (the plan verbs' word for a ticket that would sit in
+ *  another Linear workspace) although it measures no workspace: it refuses an epic whose project changed since the decision, a
+ *  defence in depth for any caller; the lane's own workspace measurement happens at its filing seam, not here. */
 export function fileFleetTicket(db: DatabaseSync, s: Extract<FleetTicketStep, { kind: 'file' }>, now: number): FleetFileResult {
   return tx(db, (): FleetFileResult => {
     if (db.prepare('SELECT 1 FROM fleet_pr_tickets WHERE project = ? AND pr = ?').get(s.project, s.pr) !== undefined) return { ok: false, refused: 'exists' };
