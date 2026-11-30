@@ -39,7 +39,7 @@ import type { HierarchyAnswer, HierarchyProjectRow, HierarchyState } from '../..
 import { ResultLine, SETTINGS_AMBER_NOTE, SETTINGS_CARDS, inAppClick, useResultLine } from '../../fleet/settingsText';
 import { itemPath } from '../../ledgers/ledgerWords';
 import {
-  HIERARCHY_TEXT, NOT_LIVE_WORDS, coordinatorChoices, coordinatorWords, defaultHierarchyRow, defaultOwnerWords, hierarchyAbsent, hierarchyOutcomeUnknown, hierarchyWriteText, inboundWords, migrateOutcomeUnknown, migrateWriteText, reshapeConsequence, reshapeOffered, reshapeTitle, namedOwnerWords, ownerForAllConsequence, ownerInheritedNote, sharesTeamKey, stateWords,
+  AUTO_TICKET_TEXT, HIERARCHY_TEXT, NOT_LIVE_WORDS, autoTicketDefaultWords, coordinatorChoices, coordinatorWords, defaultHierarchyRow, defaultOwnerWords, hierarchyAbsent, hierarchyOutcomeUnknown, hierarchyWriteText, inboundWords, migrateOutcomeUnknown, migrateWriteText, reshapeConsequence, reshapeOffered, reshapeTitle, namedOwnerWords, ownerForAllConsequence, ownerInheritedNote, sharesTeamKey, stateWords,
 } from '../../fleet/hierarchyWords';
 import { api } from '../../lib/api';
 import { upkeepPath } from '../../lib/routes';
@@ -144,7 +144,7 @@ function CoordinatorSelect({ id, value, disabled, first, coordinators, unlisted,
  *  reason and the rest in the hierarchy cell. `owning` is null where the team key is not shared; `map` is null unless a
  *  map waits. */
 interface HierarchyParts {
-  owner: ReactNode; initiatives: ReactNode; owning: ReactNode | null; map: ReactNode | null;
+  owner: ReactNode; auto: ReactNode | null; initiatives: ReactNode; owning: ReactNode | null; map: ReactNode | null;
   state: HierarchyState; stateWords: string; rest: ReactNode; confirm: ReactNode;
 }
 
@@ -157,12 +157,14 @@ function useHierarchyParts({ name, answer, reread, busy, locked, setBusy, raise,
   raise: (seq: number) => void; track: (d: 1 | -1) => void; result: ReturnType<typeof useResultLine>;
 }): HierarchyParts | null {
   const ownerId = useId();
+  const autoId = useId();
   // Reshape in Linear (D-8186): asks the team's Linear owner for the map. The hierarchy is read again, so the state line follows.
   const [reshaping, setReshaping] = useState(false);
   if (answer === null) return null;
   // A project the answer does not list is drawn at the server's defaults (`defaultHierarchyRow`), and a write sends them.
   const h = answer.projects.find((p) => p.project === name) ?? defaultHierarchyRow(name);
-  const write = (patch: Partial<Pick<HierarchyProjectRow, 'initiatives' | 'linearOwner' | 'ownsTeam'>>): void => {
+  // `autoTickets` rides the body only when the operator changed it (D-9205): the other controls' writes leave it as stored.
+  const write = (patch: Partial<Pick<HierarchyProjectRow, 'initiatives' | 'linearOwner' | 'ownsTeam' | 'autoTickets'>>): void => {
     setBusy(true);
     track(1);
     result.clear();
@@ -207,6 +209,18 @@ function useHierarchyParts({ name, answer, reread, busy, locked, setBusy, raise,
         {inheritedNote !== null && <p className="settings-note">{inheritedNote}</p>}
       </div>
     ),
+    // Drawn only for a row that carries the override (an older server omits it). The empty option is Default; it saves `default`.
+    auto: h.autoTickets === undefined ? null : (
+      <div className="linking-cell linking-auto-tickets">
+        <label htmlFor={autoId} className="settings-note">{AUTO_TICKET_TEXT.select}</label>
+        <Select id={autoId} value={h.autoTickets === 'default' ? '' : h.autoTickets} disabled={off}
+          onChange={(e) => write({ autoTickets: e.target.value === 'on' || e.target.value === 'off' ? e.target.value : 'default' })}>
+          <option value="">{autoTicketDefaultWords(answer.autoTickets?.value)}</option>
+          <option value="on">{AUTO_TICKET_TEXT.on}</option>
+          <option value="off">{AUTO_TICKET_TEXT.off}</option>
+        </Select>
+      </div>
+    ),
     initiatives: (
       <OptionRow label={HIERARCHY_TEXT.initiatives} checked={h.initiatives === 'on'} disabled={off}
         onClick={() => write({ initiatives: h.initiatives === 'on' ? 'off' : 'on' })} />
@@ -241,6 +255,7 @@ function HierarchyCell({ parts, lifted }: { parts: HierarchyParts; lifted: reado
   return (
     <div className="linking-cell linking-hier" data-linking-hier="">
       {!lifted.includes('owner') && parts.owner}
+      {parts.auto}
       <div className="linking-cell linking-toggles">
         {parts.initiatives}
         {!lifted.includes('owning') && parts.owning}

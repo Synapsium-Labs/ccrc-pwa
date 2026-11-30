@@ -42,6 +42,7 @@ import { ApiError, api, apiErrorText, linearWorkspaceExistsOf, type LinearWorksp
 import { writeOutcomeUnknown } from '../lib/apiError';
 import { onPageHidden } from '../lib/pageClock';
 import { SECRET_INPUT } from '../lib/secretInput';
+import { LinearBehaviour } from './settings/LinearBehaviour';
 
 /** The hook is told the session's step-up is fresh until an act proves otherwise: see the file's third rule. */
 const ASSUME_FRESH = Infinity;
@@ -408,6 +409,7 @@ export function LinearSection({ poll, stepUpDeps }: { poll: LinearWorkspacesPoll
         {rows.length === 0
           ? <p className="settings-note" data-linear="empty">{LINEAR_TEXT.empty}</p>
           : <ul className="linear-list" data-linear="list">{rows}</ul>}
+        <LinearBehaviour />
       </>
     );
   }

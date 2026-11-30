@@ -1790,3 +1790,40 @@ describe('Reshape in Linear stays one confirm per team', () => {
     expect(call).toHaveBeenCalledWith('project-b');
   });
 });
+
+// The automatic-ticket override (D-9205): a select beside the owner select, drawn only for a row that carries `autoTickets`.
+describe('the Automatic tickets override (D-9205)', () => {
+  const withAuto = (rows: HierarchyProjectRow[], global?: 'on' | 'off'): HierarchyAnswer =>
+    ({ ...hier(rows), ...(global === undefined ? {} : { autoTickets: { value: global, updatedAt: 1 } }) });
+  const autoSelect = (n: string): HTMLSelectElement => within(rowOf(n)).getByLabelText('Automatic tickets') as HTMLSelectElement;
+
+  it('names the global setting in its empty option, and Off posts autoTickets beside the existing three fields', async () => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' }))], withAuto([hrow('project-a', { autoTickets: 'default', autoTicketsNow: 'on' })], 'on'));
+    await within(rowOf('project-a')).findByText('Default (On)');
+    expect(autoSelect('project-a').value).toBe('');
+    const save = vi.spyOn(api, 'saveHierarchy').mockResolvedValue({ ok: true, settings: { initiatives: 'on', linearOwner: null, ownsTeam: false } });
+    fireEvent.change(autoSelect('project-a'), { target: { value: 'off' } });
+    await waitFor(() => expect(save).toHaveBeenCalledWith('project-a', { initiatives: 'on', linearOwner: null, ownsTeam: false, autoTickets: 'off' }));
+  });
+
+  it('picking the empty option saves default; a row with no setting draws no select; other writes omit the field', async () => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' })), row('project-b', wire({ teamKey: 'BBB' }))],
+      withAuto([hrow('project-a', { autoTickets: 'on' }), hrow('project-b', { teamKey: 'BBB' })]));
+    await within(rowOf('project-a')).findByText('Default');
+    expect(within(rowOf('project-b')).queryByLabelText('Automatic tickets')).toBeNull();
+    const save = vi.spyOn(api, 'saveHierarchy').mockResolvedValue({ ok: true, settings: { initiatives: 'on', linearOwner: null, ownsTeam: false } });
+    fireEvent.change(autoSelect('project-a'), { target: { value: '' } });
+    await waitFor(() => expect(save).toHaveBeenCalledWith('project-a', { initiatives: 'on', linearOwner: null, ownsTeam: false, autoTickets: 'default' }));
+    fireEvent.click(await within(rowOf('project-b')).findByRole('checkbox', { name: HIERARCHY_TEXT.initiatives }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('project-b', { initiatives: 'off', linearOwner: null, ownsTeam: false }));
+  });
+
+  it('a refused write shows the refusal and the select stays on the stored value', async () => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' }))], withAuto([hrow('project-a', { autoTickets: 'on' })], 'off'));
+    await within(rowOf('project-a')).findByText('Default (Off)');
+    vi.spyOn(api, 'saveHierarchy').mockRejectedValue(new ApiError(409, { ok: false, error: 'owner-unknown' }));
+    fireEvent.change(autoSelect('project-a'), { target: { value: 'off' } });
+    await waitFor(() => expect(within(rowOf('project-a')).getByRole('status').textContent ?? '').not.toBe(''));
+    expect(autoSelect('project-a').value).toBe('on');
+  });
+});
