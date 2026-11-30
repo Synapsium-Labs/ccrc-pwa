@@ -266,6 +266,50 @@ describe('fleetTicketPass', () => {
     });
   });
 
+  // D-9206 (review 4478, the run bindings): the landing line's run bindings and the run-bound session sets are read again in
+  // the filing span. Each fixture's per-pull-request read binds a run before it resolves, so a decision on the facts from
+  // before that read would file a fleet ticket for work a run owns.
+  describe('a run binding made across the pass\'s awaited read', () => {
+    it('a run-less landing entry bound to a run during the read: no fleet ticket that pass, nor later', async () => {
+      const { r, pass } = rig();
+      r.entries = [entry(7)];
+      r.answer = (pr) => { r.entries = [entry(7, { runId: 42 })]; return ran(prLine(pr, 'open')); };
+      await pass();
+      expect(r.calls).toEqual(['pr-state 7']);
+      expect(tickets()).toHaveLength(0);
+      r.answer = (pr) => ran(prLine(pr, 'open')); // later reads change nothing
+      await pass();
+      await pass();
+      expect(r.calls).toEqual(['pr-state 7']); // a run-bound entry is no new entry: no read spent on it
+      expect(tickets()).toHaveLength(0);
+    });
+
+    const binds: [string, () => void][] = [
+      ['an open run', () => {
+        db.prepare("INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt, kind, sessionId) VALUES ('prog-a', 1, 2, 'project-a', 'working', 'coord-a', 5, 'work', 's1')").run();
+      }],
+      ['a ticketed work run', () => {
+        const epicId = (db.prepare("SELECT id FROM plan_epics WHERE key = 'e1'").get() as { id: number }).id;
+        const ticketId = Number(db.prepare("INSERT INTO plan_tickets (program, project, epicId, key, kind, title, body, source, state) VALUES ('prog-a', 'project-a', ?, 'k1', 'work', 't', '', 'plan', 'open')").run(epicId).lastInsertRowid);
+        db.prepare("INSERT INTO runs (program, wave, waveOf, project, state, claimedBy, openedAt, kind, sessionId, ticketId) VALUES ('prog-a', 1, 2, 'project-a', 'failed', 'coord-a', 5, 'work', 's1', ?)").run(ticketId);
+      }],
+    ];
+    it.each(binds)('a session that becomes the worker of %s during the read: no fleet ticket for its pull request', async (_n, bindRun) => {
+      declare();
+      const { r, pass } = rig();
+      r.sessions = [session('s1', 9, 'open')];
+      r.entries = [entry(7)]; // its read is the pass's awaited per-pull-request read
+      r.answer = (pr) => { bindRun(); return ran(prLine(pr, 'open')); };
+      await pass();
+      expect(r.calls).toEqual(['pr-state 7']);
+      expect(tickets().map((t) => t.pr)).toEqual([7]);
+      r.answer = (pr) => ran(prLine(pr, 'open'));
+      await pass();
+      await pass();
+      expect(tickets().map((t) => t.pr)).toEqual([7]);
+    });
+  });
+
   // D-9206 (review 4467 F1): with the store unreadable the team's migration state is unmeasured, so Upkeep waits too; it
   // never files open. The rig's `projectState` answers as production's does for null routes.
   it('files no Upkeep ticket while the Linear store cannot be read, and files once it reads again (D-9206)', async () => {
