@@ -52,7 +52,7 @@ per-project setting). §3 of the spec (the rollout) is NOT this wave.
 
 | File | Context | Ring | Why |
 |---|---|---|---|
-| `server/src/coord/fleetTicketPolicy.ts` (new) | Coordination (plan) | L1 | pure deciders: imports `shared/plan.ts`, `linking/policy.ts` (L1) and types only |
+| `server/src/coord/fleetTicketPolicy.ts` (new) | Coordination (plan) | L1 | pure deciders: imports `shared/plan.ts`, `linking/policy.ts` (L1), `measuredProjectTeam` from `linear/route.ts` (L1, the one workspace resolver) and types only |
 | `server/src/coord/fleetTicketLane.ts` (new) | Coordination (plan) | L4 | the lane's pass: gathers facts through ports, calls the policy, acts through the store |
 | `pwa/src/screens/settings/LinearBehaviour.tsx` (new) | Attention & console (Linear settings) | L4 | a component: reads `api.hierarchy()`, writes `api.saveAutoTickets()` |
 
@@ -353,8 +353,8 @@ export function rereadOutcome(read, now): { kind: 'observe'; phase: FleetPrPhase
   - `fleetTicketPass(d: FleetTicketLaneDeps): Promise<void>`, where `FleetTicketLaneDeps` = `{ plan: PlanStorePort;
     coord: Pick<CoordStore, 'readLanding' | 'linkingOf' | 'programmeOf'>; sessions: () =>
     { id: string; project: string; branch: string | null; pr: PrState | null }[]; runCcd; fleetState?;
-    teamRoutes: () => Promise<TeamRoutes | null>;   // the local Linear store's routes (null: unreadable), as built
-    projectState: (p: { teamKey: string | null; workspaceId: string | null }, routes: TeamRoutes | null) => Promise<HierarchyState>;
+    teamRoutes: () => Promise<TeamRoutes | null>;   // the local Linear store's routes (null: unreadable), as built; the
+    // migrated-team verdict is measured in the filing span with `hierarchyStateOfRow` over the plan port (no projectState port)
     privateTrackerKeys: readonly string[]; now: () => number;
     warn: (line: string) => void }`. `sessions` is the watcher's `prStates` joined to its fleet records (a session whose
     `PrState.phase` is `draft` reads `open`). Reads at most `FLEET_READS_PER_PASS = 5` per-pull-request rows a pass
@@ -499,15 +499,18 @@ route's wiring (`routes.ts` is held): the lane writes it within one pass of the 
   measured makes the pull request wait only when it ranks before a matching one.
   **Freshness at the filing seam (reviews 4467 and 4478).** After the pass's last per-pull-request read the lane reads the
   local Linear store's routes again (the same read, twice a pass), and then, with no await before the insert, re-reads the
-  local inputs (the linking rows, the setting and overrides, the programmes and epics, the landing entries' run binding and
-  the sessions bound to runs), recomputes `on` and the workspaces, runs the L1 policy and inserts: one synchronous span. A
-  project whose link (team key or workspace pin) or whose resolved route differs from what its earlier measurements used, or
-  whose routes no longer read, waits a pass: the migrated-team verdict is never carried over to a different link. So a
-  switch to Off, an unlink, a relink to an unmigrated team, a route move, or a run binding the pull request during a pass
-  files nothing that pass. Limits: local inputs are fresh as of that span and the routes as of the read just before it;
-  nothing is atomic with Linear itself; the migrated-team verdict's other inputs (the team's migration rows and owner facts)
-  are as read before the awaits; team keys compare as stored, so a change of case alone waits one pass. The store's check
-  that the epic's project is the one decided is a separate defence. While the Linear store cannot be read, every filing waits: a coordinator's pull
+  local inputs (the linking rows, the setting and overrides, the programmes and epics, the landing lines of every project On
+  under the span's own setting or holding a fleet row, the sessions bound to runs, and the team migration and owner rows),
+  recomputes `on`, the workspaces and the migrated-team verdict (the production decision, `hierarchyStateOfRow`, over those
+  rows and the routes just read), runs the L1 policy and inserts: one synchronous span. A project whose link (team key or
+  workspace pin) or whose resolved route differs from what its earlier measurements used, or whose routes or landing line no
+  longer read, waits a pass. So a switch to Off, a switch to On across a read (its landing line is then read in the span, a
+  run-bound entry still blocks and an unreadable line still waits), an unlink, a relink to an unmigrated team, a put-back or
+  newer migration of the team, a route move, or a run binding the pull request during a pass files nothing that pass.
+  Limits: local inputs are fresh as of that span and the routes as of the read just before it; nothing is atomic with
+  Linear itself; team keys compare as stored, so a change of case alone waits one pass; a throwing landing read can warn
+  twice a pass (it is read before the awaits to choose the pass's reads, and again in the span). The store's check that the
+  epic's project is the one decided is a separate defence. While the Linear store cannot be read, every filing waits: a coordinator's pull
   request (no workspace to compare) and an Upkeep one alike (the team's migration state is then unmeasured).
   **When an epic closes.** A done fleet ticket is never an epic's done evidence: `epicIsDone`, which `settleEpicInTx` (the
   one writer of an epic's done) asks for every writer, closes an epic only on a met checkpoint or a done ticket that is
