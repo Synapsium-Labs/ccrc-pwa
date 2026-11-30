@@ -875,6 +875,99 @@ describe('the repoUnderHome key and the kit-w2-ancestor-memory scenarios (Kit W2
   }, 120_000);
 });
 
+// Kit W2 PR B, Task 7 (plan docs/superpowers/plans/2026-11-30-kit-w2-live-arm.md): `kit-w2-live-arm` launches with ccd's OWN composed
+// live argv (held equal by `kit-live-argv-scenario.test.ts`). The rows here hold the scenario's fixture: its canaries, the home it
+// leaves alone, and the settings FILE the launch's one `--settings` names. The rows read the committed file; none starts Claude Code.
+const KIT_W2_LIVE = 'kit-w2-live-arm';
+const KIT_W2_LIVE_LANE = 'KIT-W2-LIVE-LANE-ENV-CANARY';
+const KIT_W2_LIVE_SETTINGS = 'fixhome/.cc-sessions/kit/run/project-a-calm-mesa.settings.json';
+/** Every canary the scenario plants once: the home's (wave 0's), the store package pkg-a's, the status line ccd's launch names, and canary A. */
+const KIT_W2_LIVE_CANARIES = [
+  ...['PLUGIN-SKILL', 'PLUGIN-AGENT', 'PLUGIN-HOOK', 'PLUGIN-MCP', 'USER-SKILL', 'USER-AGENT', 'USER-MCP', 'USER-HOOK', 'STATUS', 'REPO-HOOK', 'REPO-SKILL', 'REPO-AGENT']
+    .map((c) => `KIT-W0-${c}-CANARY`),
+  ...['PKGA-SKILL', 'PKGA-AGENT', 'PKGA-HOOK', 'PKGA-MCP', 'STATUS-LIVE'].map((c) => `KIT-W2-${c}-CANARY`),
+  KIT_W2_ANCESTOR_A,
+];
+
+describe('the kit-w2-live-arm scenario (Kit W2 PR B, Task 7)', () => {
+  const kitRoot = (): string => path.join(mkTmp('ccrc-dlg-la-'), 'ccrc-dlg-rig.t');
+  const files = (): KitFile[] => readKit(KIT_W2_LIVE).launch.files as KitFile[];
+
+  it('passes check-scenario, carries the main marker, and sets kitCcrc, repoUnderHome, requests and timing', () => {
+    const f = path.join(RIG, 'scenarios-overlord', `${KIT_W2_LIVE}.json`);
+    expect(fs.existsSync(f)).toBe(true);
+    expect(rigsh(['check-scenario', f]).status).toBe(0);
+    const s = readKit(KIT_W2_LIVE);
+    expect(s.scenario).toBe(KIT_W2_LIVE);
+    expect(s.mainMarker).toBe('You are (an interactive agent|an agent working with the user|Claude Code)');
+    expect([s.kitCcrc, s.repoUnderHome, s.requests, s.timing]).toEqual([true, true, true, true]);
+  }, 60_000);
+
+  it('plants every canary once, the lane env canary exactly twice (the lane\'s settings and the settings file ccd would write), and no other canary', () => {
+    const s = readKit(KIT_W2_LIVE);
+    const scanned = structuredClone(s);
+    // The marketplace's source copy mirrors the installed cache file for file, as in wave 0, so it is not counted twice.
+    scanned.launch.files = (s.launch.files as KitFile[]).filter((x) => !x.path.startsWith(MARKET));
+    const planted = JSON.stringify(scanned);
+    for (const c of KIT_W2_LIVE_CANARIES) expect(planted.split(c).length - 1, c).toBe(1);
+    expect(planted.split(KIT_W2_LIVE_LANE).length - 1, 'the lane env canary').toBe(2);
+    expect((planted.match(/KIT-W[02]-[A-Z-]+?-CANARY/g) ?? []).sort()).toEqual([...KIT_W2_LIVE_CANARIES, KIT_W2_LIVE_LANE, KIT_W2_LIVE_LANE].sort());
+    // the lane env canary's two places: the fixture config's settings (launch.settings.env) and the one settings file, by value
+    expect(s.launch.settings.env).toEqual({ CCRC_KIT_W0_LANE_ENV: KIT_W2_LIVE_LANE });
+    const file = files().find((x) => x.in === 'root' && x.path === KIT_W2_LIVE_SETTINGS)!;
+    expect(JSON.parse(file.text as string).env).toEqual({ CCRC_KIT_W0_LANE_ENV: KIT_W2_LIVE_LANE });
+  });
+
+  it('leaves the lane config with no CLAUDE.md (a lane whose home holds none: ccd refuses home-instructions-dropped otherwise), and plants canary A at HOME/.claude/CLAUDE.md', () => {
+    const fs_ = files();
+    expect(fs_.filter((x) => x.path.toLowerCase().endsWith('claude.md') && (x.in === 'cfg' || x.in === 'cfg2' || x.path.startsWith('fixhome/cfg/'))), 'no CLAUDE.md in the config directory').toEqual([]);
+    const a = fs_.filter((x) => x.path.toLowerCase().endsWith('claude.md'));
+    expect(a.map((x) => [x.in, x.path])).toEqual([['root', 'fixhome/.claude/CLAUDE.md']]);
+    expect(a[0]?.text).toContain(KIT_W2_ANCESTOR_A);
+  });
+
+  it('no launch file lands on the fixture\'s settings file, and launch.settings carries the lane env and the home\'s own canaries only', () => {
+    const s = readKit(KIT_W2_LIVE);
+    expect(writesFixtureSettings(files())).toEqual([]);
+    expect(Object.keys(s.launch.settings).sort()).toEqual(['enabledPlugins', 'env', 'extraKnownMarketplaces', 'hooks', 'skipDangerousModePermissionPrompt', 'statusLine']);
+    expect(Object.keys(s.launch.settings.env)).toEqual(['CCRC_KIT_W0_LANE_ENV']);
+    // ccrc's own hook is the installer's (in the config, where the user source is off) and the settings file's: nothing else names it
+    const others = { ...s, launch: { ...s.launch, files: files().filter((x) => x.path !== KIT_W2_LIVE_SETTINGS) } };
+    expect(JSON.stringify(others)).not.toContain('session-hook.sh');
+  });
+
+  it('launches with the bypass once, the debug file, and the one --settings a file path under the fixture home (never inline JSON)', () => {
+    const args = readKit(KIT_W2_LIVE).launch.args as string[];
+    expect(args.filter((a) => BYPASS_RE.test(a))).toHaveLength(1);
+    expect(args.filter((a) => a === '--settings')).toHaveLength(1);
+    expect(args[args.indexOf('--settings') + 1]).toBe(`@RIG_HOME@/${KIT_W2_LIVE_SETTINGS.slice('fixhome/'.length)}`);
+    expect(args).not.toContain('--strict-mcp-config');
+    expect(args.filter((a) => a === '--setting-sources')).toHaveLength(1);
+    expect(args.filter((a) => a === '--plugin-dir')).toHaveLength(2);
+  });
+
+  it('print-launch stages the ccrc package, pkg-a and the settings file where the launch names them, and the status-line script executable', () => {
+    const root = kitRoot();
+    const r = rigsh(['print-launch', '2.1.290', path.join(RIG, 'scenarios-overlord', `${KIT_W2_LIVE}.json`), root], { HOME: versionsHome('2.1.290') });
+    expect(r.status, r.stderr).toBe(0);
+    const home = path.join(root, 'fixhome');
+    const settingsFile = path.join(home, '.cc-sessions', 'kit', 'run', 'project-a-calm-mesa.settings.json');
+    expect(r.stdout).toContain(`--settings ${settingsFile} `);
+    expect(r.stdout).not.toContain('@RIG_');
+    const ccrcV = fs.readFileSync(path.join(home, '.cc-sessions', 'kit', 'ccrc', 'current'), 'utf8').trim();
+    expect(r.stdout).toContain(`--plugin-dir ${path.join(home, '.cc-sessions', 'kit', 'ccrc', ccrcV)} `);
+    expect(r.stdout).toContain(`--plugin-dir ${path.join(home, '.ccrc', 'kit', 'pkg-a', '1.0.0')}`);
+    expect(Object.keys(JSON.parse(fs.readFileSync(settingsFile, 'utf8')).hooks)).toHaveLength(14);
+    const pkg = path.join(home, '.ccrc', 'kit', 'pkg-a', '1.0.0');
+    for (const f of ['.claude-plugin/plugin.json', 'skills/kit-w2-pkga-skill/SKILL.md', 'agents/kit-w2-pkga-agent.md', 'hooks/hooks.json', '.mcp.json'])
+      expect(fs.existsSync(path.join(pkg, f)), f).toBe(true);
+    expect(fs.statSync(path.join(home, '.claude', 'statusline-command.sh')).mode & 0o111).not.toBe(0);
+    expect(fs.existsSync(path.join(home, 'cfg', 'CLAUDE.md')), 'no CLAUDE.md in the lane config').toBe(false);
+    expect(fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8')).toContain(KIT_W2_ANCESTOR_A);
+    expect(JSON.parse(fs.readFileSync(path.join(home, 'cfg', 'settings.json'), 'utf8')).env.CCRC_KIT_W0_LANE_ENV).toBe(KIT_W2_LIVE_LANE);
+  }, 120_000);
+});
+
 /** rig.sh's own run_steps and run_opts, and what they call, cut from its text and run under its own strictness in `cwd`,
  *  with tmux, the pane, the ready wait, the session id and the launch line stubbed (T appends its argv to
  *  <root>/tmux-calls; pane prints W0-PANE-TEXT; current_sid prints sid-w0; launch_cmd prints LAUNCH and its arguments).
