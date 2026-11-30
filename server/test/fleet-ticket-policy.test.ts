@@ -1,10 +1,11 @@
 // The automatic-ticket setting's decider and the decider of which pull request gets a ticket (D-9205, D-9206, D-9208).
 import { describe, it, expect } from 'vitest';
 import {
-  FLEET_READ_FRESH_MS, FLEET_REREAD_MS, autoTicketFor, autoTicketResolved, fleetProjectAtFiling, fleetReadFresh, fleetTicketSteps, rereadOutcome, reviewNoteBody, reviewedTipOf,
+  FLEET_READ_FRESH_MS, FLEET_REREAD_MS, autoTicketFor, autoTicketResolved, fleetProjectAtFiling, fleetReadFresh, fleetTicketSteps, fleetWorkspaceOf, rereadOutcome, reviewNoteBody, reviewedTipOf,
   type FleetHome, type FleetLanding, type FleetProject, type FleetProjectMeasure, type FleetProjectNow, type FleetRow, type FleetSight, type FleetTicketFacts, type FleetTicketStep,
 } from '../src/coord/fleetTicketPolicy.js';
 import type { AutoTicketChoice, AutoTicketOverride } from '../../shared/plan.js';
+import type { TeamRoutes } from '../src/linear/route.js';
 
 describe('a review note (D-9208)', () => {
   const sha = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
@@ -80,6 +81,16 @@ describe('rereadOutcome (D-9206)', () => {
   });
 });
 
+/** The Linear store's routes: each team key in the named workspace. */
+const routesOf = (teams: Record<string, string>): TeamRoutes => ({
+  slots: [...new Set(Object.values(teams))].map((ws) => ({
+    ref: { source: 'file' as const, id: ws }, workspaceId: ws, urlKey: ws, teamKeys: Object.keys(teams).filter((k) => teams[k] === ws),
+  })),
+  unreadableWorkspaces: new Set<string>(), unreadableLegacy: false,
+});
+/** Two readings' slots side by side: one team key may sit in both. */
+const routesOf2 = (a: Record<string, string>, b: Record<string, string>): TeamRoutes => ({ ...routesOf(a), slots: [...routesOf(a).slots, ...routesOf(b).slots] });
+
 describe('fleetProjectAtFiling (D-9206)', () => {
   const measure: FleetProjectMeasure = { project: 'project-a', teamKey: 'AAA', workspacePin: null, managed: 'yes' };
   const now = (row: Partial<NonNullable<FleetProjectNow['row']>> | null = {}): FleetProjectNow => ({
@@ -96,15 +107,42 @@ describe('fleetProjectAtFiling (D-9206)', () => {
     ['another team key: the old team\'s state is not reused', now({ teamKey: 'DDD' }), 'on', { teamKey: 'DDD', on: true, managed: 'unmeasured', workspaceId: null }],
     ['a pin set since the measurement', now({ workspaceId: 'ws-a' }), 'on', { teamKey: 'AAA', on: true, managed: 'unmeasured', workspaceId: null }],
   ];
+  const same = { measuredOn: routesOf({ AAA: 'ws-a', DDD: 'ws-a' }), now: routesOf({ AAA: 'ws-a', DDD: 'ws-a' }) };
   it.each(cases)('%s', (_n, read, global, want) => {
-    expect(fleetProjectAtFiling(measure, read, global, 'ws-a')).toEqual({ project: 'project-a', mode: 'public', slug: 'owner/repo', ...want });
+    expect(fleetProjectAtFiling(measure, read, global, same)).toEqual({ project: 'project-a', mode: 'public', slug: 'owner/repo', ...want });
   });
   it('an unmeasured or unmigrated team stays so on the measured link', () => {
-    expect(fleetProjectAtFiling({ ...measure, managed: 'no' }, now(), 'on', 'ws-a').managed).toBe('no');
-    expect(fleetProjectAtFiling({ ...measure, managed: 'unmeasured' }, now(), 'on', 'ws-a').managed).toBe('unmeasured');
+    expect(fleetProjectAtFiling({ ...measure, managed: 'no' }, now(), 'on', same).managed).toBe('no');
+    expect(fleetProjectAtFiling({ ...measure, managed: 'unmeasured' }, now(), 'on', same).managed).toBe('unmeasured');
   });
   it('a pin that stands with the measurement keeps it', () => {
-    expect(fleetProjectAtFiling({ ...measure, workspacePin: 'ws-a' }, now({ workspaceId: 'ws-a' }), 'on', 'ws-a')).toMatchObject({ managed: 'yes', workspaceId: 'ws-a' });
+    expect(fleetProjectAtFiling({ ...measure, workspacePin: 'ws-a' }, now({ workspaceId: 'ws-a' }), 'on', same)).toMatchObject({ managed: 'yes', workspaceId: 'ws-a' });
+  });
+
+  // The routes read after the last awaited read against the reading the team state was measured over (review 4478 F2).
+  const moved: [string, TeamRoutes | null, TeamRoutes | null][] = [
+    ['the team routed to another workspace now', routesOf({ AAA: 'ws-a' }), routesOf({ AAA: 'ws-b' })],
+    ['the routes unreadable now', routesOf({ AAA: 'ws-a' }), null],
+    ['the team in two workspaces now (ambiguous for an unpinned row)', routesOf({ AAA: 'ws-a' }), routesOf2({ AAA: 'ws-a' }, { AAA: 'ws-b' })],
+    ['the team unknown now', routesOf({ AAA: 'ws-a' }), routesOf({ BBB: 'ws-a' })],
+    ['the routes unreadable when the team was measured', null, routesOf({ AAA: 'ws-a' })],
+  ];
+  it.each(moved)('%s: the measurement does not stand, so every home waits', (_n, measuredOn, routesNow) => {
+    expect(fleetProjectAtFiling(measure, now(), 'on', { measuredOn, now: routesNow })).toMatchObject({ on: true, managed: 'unmeasured', workspaceId: null });
+  });
+  it('the same workspace over both readings: the measurement stands', () => {
+    expect(fleetProjectAtFiling(measure, now(), 'on', { measuredOn: routesOf({ AAA: 'ws-a' }), now: routesOf({ AAA: 'ws-a', BBB: 'ws-b' }) }))
+      .toMatchObject({ managed: 'yes', workspaceId: 'ws-a' });
+  });
+});
+
+describe('fleetWorkspaceOf (D-9206)', () => {
+  it('answers the resolved workspace, and null for no team key, no routes or no unique route', () => {
+    expect(fleetWorkspaceOf(routesOf({ AAA: 'ws-a' }), { teamKey: 'AAA', workspaceId: null })).toBe('ws-a');
+    expect(fleetWorkspaceOf(routesOf2({ AAA: 'ws-a' }, { AAA: 'ws-b' }), { teamKey: 'AAA', workspaceId: 'ws-b' })).toBe('ws-b');
+    expect(fleetWorkspaceOf(routesOf({ AAA: 'ws-a' }), { teamKey: null, workspaceId: null })).toBeNull();
+    expect(fleetWorkspaceOf(null, { teamKey: 'AAA', workspaceId: null })).toBeNull();
+    expect(fleetWorkspaceOf(routesOf2({ AAA: 'ws-a' }, { AAA: 'ws-b' }), { teamKey: 'AAA', workspaceId: null })).toBeNull();
   });
 });
 

@@ -4,6 +4,7 @@
 import type { LinkingMode } from '../../../shared/api.js';
 import type { AutoTicketChoice, AutoTicketOverride, EpicState, TicketState } from '../../../shared/plan.js';
 import { publicTextVerdict, ticketRefOfBranch } from '../linking/policy.js';
+import { measuredProjectTeam, type TeamRoutes } from '../linear/route.js';
 
 /** Whether a project files a ticket for its pull requests: never without a team key, whatever the setting; else the
  *  project's override when it is not `default`, else the global choice (D-9205). */
@@ -47,17 +48,30 @@ export interface FleetProjectNow {
   row: { teamKey: string | null; workspaceId: string | null; autoTickets: AutoTicketOverride } | null;
   mode: LinkingMode; slug: string | null;
 }
+/** A project row's resolved Linear workspace over one routes reading, by the plan routes' one resolver
+ *  (`measuredProjectTeam`); null when its team key, the routes or the resolver leave it unknown (D-9206). */
+export function fleetWorkspaceOf(routes: TeamRoutes | null, row: { teamKey: string | null; workspaceId: string | null }): string | null {
+  if (row.teamKey === null) return null;
+  const route = measuredProjectTeam(routes, { teamKey: row.teamKey, workspaceId: row.workspaceId });
+  return route.kind === 'slot' ? route.slot.workspaceId : null;
+}
 /** A project's filing facts at the filing boundary (D-9206), from what was measured before the pass's awaited reads and what
  *  is read again after them. `on` is decided again from the row and the setting read now (`unreadable`: nothing files). The
  *  team's migration state cannot be measured again without an await, so it stands only while the row still names the link it
- *  was measured on; on any other link (a team key changed or cleared, a pin moved) it is `unmeasured` and the workspace null,
- *  so every home of the project waits a pass and the next pass measures the new link. */
+ *  was measured on and the routes read after the last awaited read (`routes.now`) resolve that link to the same workspace as
+ *  the reading it was measured over (`routes.measuredOn`). Otherwise (a team key changed or cleared, a pin moved, the team
+ *  routed elsewhere, the routes unreadable or unresolved now) it is `unmeasured` and the workspace null, so every home of the
+ *  project waits a pass and the next pass measures again. */
 export function fleetProjectAtFiling(
-  m: FleetProjectMeasure, now: FleetProjectNow, global: AutoTicketChoice | 'unreadable', workspaceId: string | null,
+  m: FleetProjectMeasure, now: FleetProjectNow, global: AutoTicketChoice | 'unreadable',
+  routes: { measuredOn: TeamRoutes | null; now: TeamRoutes | null },
 ): FleetProject {
   const row = now.row;
   const on = row !== null && global !== 'unreadable' && autoTicketFor({ teamKey: row.teamKey, autoTickets: row.autoTickets }, global);
-  const stands = row !== null && row.teamKey === m.teamKey && row.workspaceId === m.workspacePin;
+  const linkStands = row !== null && row.teamKey === m.teamKey && row.workspaceId === m.workspacePin;
+  const measuredIn = fleetWorkspaceOf(routes.measuredOn, { teamKey: m.teamKey, workspaceId: m.workspacePin });
+  const workspaceId = linkStands ? fleetWorkspaceOf(routes.now, row) : null;
+  const stands = workspaceId !== null && workspaceId === measuredIn;
   return {
     project: m.project, teamKey: row?.teamKey ?? null, mode: now.mode, slug: now.slug, on,
     managed: stands ? m.managed : 'unmeasured', workspaceId: stands ? workspaceId : null,

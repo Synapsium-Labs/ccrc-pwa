@@ -207,6 +207,62 @@ describe('fleetTicketPass', () => {
     });
   });
 
+  // D-9206 (review 4478 F2): the routes are read again after the pass's last per-pull-request read; a project they resolve
+  // differently from the snapshot its earlier measurements used, or routes that cannot be read then, wait a pass. Each
+  // fixture's per-pull-request read changes the routes before it resolves.
+  describe('a route that changes across the pass\'s awaited read', () => {
+    it('the pull request\'s team moves to another workspace: no ticket in the stale epic; once its home matches, one', async () => {
+      const epic = declare(); // e1 in project-a (AAA)
+      db.prepare("INSERT INTO project_linking (project, teamKey) VALUES ('project-b', 'CCC')").run();
+      const { r, pass } = rig();
+      r.routes = routesOf({ AAA: 'ws-a', CCC: 'ws-a' });
+      r.coordinators = { 'lane-a': 'prog-a' };
+      r.entries = [entry(8, { project: 'project-b' })];
+      r.answer = (pr) => { r.routes = routesOf({ AAA: 'ws-a', CCC: 'ws-b' }); return ran(prLine(pr, 'open')); };
+      await pass();
+      expect(r.calls).toEqual(['pr-state 8']);
+      expect(tickets()).toHaveLength(0);
+      r.answer = (pr) => ran(prLine(pr, 'open')); // later reads change nothing
+      await pass(); // measured on the new routes: no epic of the programme is in the pull request's workspace, so it waits
+      expect(tickets()).toHaveLength(0);
+      r.routes = routesOf({ AAA: 'ws-b', CCC: 'ws-b' }); // the epic's team follows: a measured matching home
+      await pass();
+      expect(r.calls).toEqual(['pr-state 8']); // the read stays cached (fresh) throughout
+      expect(tickets()).toMatchObject([{ program: 'prog-a', epicId: epic, pr: 8 }]);
+      await pass();
+      expect(tickets()).toHaveLength(1);
+    });
+
+    it('the project\'s team moves to a workspace where it is not migrated: no Upkeep ticket that pass, and none after (A6)', async () => {
+      const { r, pass } = rig();
+      r.stateOf = (p, routes) => (routes.slots.find((s) => s.teamKeys.includes(p.teamKey ?? ''))?.workspaceId === 'ws-b' ? 'not-migrated' : 'migrated');
+      r.entries = [entry(7)];
+      r.answer = (pr) => { r.routes = routesOf({ AAA: 'ws-b' }); return ran(prLine(pr, 'open')); };
+      await pass();
+      expect(r.calls).toEqual(['pr-state 7']);
+      expect(tickets()).toHaveLength(0);
+      r.answer = (pr) => ran(prLine(pr, 'open'));
+      await pass();
+      await pass();
+      expect(tickets()).toHaveLength(0);
+    });
+
+    it('the Linear store unreadable after the read: no Upkeep ticket that pass; one once it reads again', async () => {
+      const { r, pass } = rig();
+      r.entries = [entry(7)];
+      r.answer = (pr) => { r.routes = null; return ran(prLine(pr, 'open')); };
+      await pass();
+      expect(r.calls).toEqual(['pr-state 7']);
+      expect(tickets()).toHaveLength(0);
+      r.answer = (pr) => ran(prLine(pr, 'open'));
+      r.routes = routesOf({ AAA: 'ws-a' });
+      await pass();
+      expect(tickets()).toMatchObject([{ program: null, pr: 7, state: 'started' }]);
+      await pass();
+      expect(tickets()).toHaveLength(1);
+    });
+  });
+
   // D-9206 (review 4467 F1): with the store unreadable the team's migration state is unmeasured, so Upkeep waits too; it
   // never files open. The rig's `projectState` answers as production's does for null routes.
   it('files no Upkeep ticket while the Linear store cannot be read, and files once it reads again (D-9206)', async () => {
