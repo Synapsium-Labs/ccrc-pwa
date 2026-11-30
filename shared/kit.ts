@@ -1,10 +1,13 @@
 // Context C12 Kit, L0 vocabulary (Kit W1, Task A1). A kit is the set of packages (plugins) ccrc composes for one session
 // at launch: a role layer and a project layer, only ever added together (K2), plus the built-in `ccrc` package (K12).
-// This file is pure vocabulary: types and literals, one pure rule both sides call (`roleLayersHeldOf`), and one
-// type-only import (the read-failure words, declared once in `agent-protocol.ts`). The PWA bundles it, and the deciders, the store, the census reader and the doors of the
-// following tasks all declare their shapes here, once.
+// This file holds pure vocabulary (types and literals), one pure rule both sides call (`roleLayersHeldOf`) and, since Kit W2,
+// one wire reader (`reviveKitPinView`, a drift row's `pin`, with its shape guards). It imports nothing at runtime: its two
+// imports are type-only (the read-failure words, declared once in `agent-protocol.ts`, and the role vocabulary,
+// `FleetRole`). The PWA bundles it, and the deciders, the store, the census reader and the doors all declare their shapes
+// here, once.
 
 import type { ReadFailure } from './agent-protocol.js';
+import type { FleetRole } from './fleetRoles.js';
 
 // ─── Packages and sources ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -68,7 +71,8 @@ export function roleLayersHeldOf(layers: readonly KitLayer[]): string[] {
   return layers.filter((l) => l.scope === 'role').map((l) => l.key).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** The built-in every kit holds (K12); wave 3 makes it a store package. */
+/** The built-in every kit holds (K12). Its definition is `ccd/lib/kit-ccrc.json`, staged per content version on the fleet box
+ *  by the install spine (Kit W2); the kit names it at version `builtin`, which the pin resolves to the staged version. */
 export const KIT_CCRC_PACKAGE = 'ccrc';
 
 export interface KitEntry {
@@ -127,19 +131,104 @@ export interface CensusHome {
   installedPlugins: readonly CensusPlugin[];
   marketplaces: readonly { name: string; kind: KitSourceKind; location: string }[];
   skills: readonly string[];
-  /** Which of `skills` are ccrc's own (the ccrc package's, K12): the `ccrc-<x>` names with a staged tree. Optional: an older ccd
-   *  does not send it, and absent reads as none (the skills stay home-only, never unmeasured). */
+  /** Which of `skills` are ccrc's own (the ccrc package's, K12): the names the installed ccrc package holds (Kit W2; wave 3's
+   *  staged-tree rule before it). Optional: an older ccd does not send it, and absent reads as none (the skills stay
+   *  home-only, never unmeasured). */
   ccrcSkills?: readonly string[];
   agents: readonly string[];
   mcpServers: readonly string[];
   hooks: readonly CensusHook[];
 }
 
+/** The ccrc package the fleet box's install spine staged (Kit W2, K7): its content version and the skills it holds, or why
+ *  none is read. Unmeasured is never empty: `unreadable` is its own answer, never `absent`. */
+export type CcrcPackageState =
+  | { state: 'read'; version: string; skills: readonly string[] }
+  | { state: 'absent' }
+  | { state: 'unreadable' };
+
 export interface CensusLine {
   v: 1;
   verb: 'kit-homes';
   ok: true;
   homes: readonly CensusHome[];
+  /** Optional: a ccd from before Kit W2 sends none. */
+  ccrcPackage?: CcrcPackageState;
+}
+
+// ─── The route value and the pin (Kit W2, Task 3; spec K8, K13; D-9193) ───────────────────────────────────────────
+
+/** The two modes a kit is minted in. Only `shadow` is minted while the `kit-launch` row's gate stands (Kit W2 PR A). */
+export const KIT_ROUTE_MODES = ['shadow', 'live'] as const;
+export type KitRouteMode = (typeof KIT_ROUTE_MODES)[number];
+
+/** The route field `kit`'s value, decoded: the mode, the role whose layer it was decided from, the digest over the entries
+ *  (`kitDigestOf`), and the entries sorted by name. */
+export interface KitRouteValue {
+  mode: KitRouteMode;
+  role: FleetRole;
+  digest: string;
+  entries: readonly KitEntry[];
+}
+
+/** At most this many bytes in the route value: ccd refuses a longer one at the mint. */
+export const KIT_ROUTE_MAX_BYTES = 1024;
+/** A package name and a version as the route value carries them (ccd's check holds the same two classes). The grammar,
+ *  `v1:<mode>:<role>:<digest>:<name>=<version>,…`, has one encoder and one reader, `server/src/kit/kitRoute.ts`. */
+export const KIT_ROUTE_NAME_RE = /^[a-z0-9._@-]{1,96}$/;
+export const KIT_ROUTE_VERSION_RE = /^[A-Za-z0-9._+-]{1,64}$/;
+
+/** What ccd records at a first launch when it cannot compose the kit: each word its own remedy (spec §4: unmeasured is never
+ *  empty). Shadow journals them and launches as today; the live arm (PR B) refuses on them. */
+export const KIT_LAUNCH_WORDS = ['package-absent', 'ccrc-package-absent', 'lane-env-unreadable', 'route-kit-malformed', 'kit-pin-mismatch'] as const;
+export type KitLaunchWord = (typeof KIT_LAUNCH_WORDS)[number];
+
+/** `$REG/<id>.kitpin`, as its one reader (`registry.ts#kitPinOf`) decodes ccd's line: what the session's first launch was
+ *  minted with, the ccrc package version it resolved (null when none was staged), when, and what ccd recorded. */
+export interface KitPin {
+  mode: KitRouteMode;
+  role: FleetRole;
+  digest: string;
+  entries: readonly KitEntry[];
+  ccrcVersion: string | null;
+  at: number;
+  record: 'ok' | KitLaunchWord;
+  /** The package a `package-absent` record names; null otherwise. */
+  recordDetail: string | null;
+}
+
+/** How the server's re-measure reads a pin beside the route it was minted from (`kitPinCheckOf`). */
+export type KitPinCheck = 'holds' | 'digest-differs' | 'route-differs' | 'route-unmeasured';
+const KIT_PIN_CHECK_MAP: Record<KitPinCheck, true> = { holds: true, 'digest-differs': true, 'route-differs': true, 'route-unmeasured': true };
+const KIT_PIN_CHECKS: readonly KitPinCheck[] = Object.keys(KIT_PIN_CHECK_MAP) as KitPinCheck[];
+
+/** A session's pin, as a drift row carries it: none, the pin and its check, or why it could not be read. */
+export type KitPinView =
+  | { state: 'none' }
+  | { state: 'pinned'; pin: KitPin; check: KitPinCheck }
+  | { state: 'unreadable'; detail: string };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isEntry = (e: unknown): e is KitEntry => isObj(e) && typeof e.name === 'string' && typeof e.version === 'string' && typeof e.builtin === 'boolean';
+/** The one reviver of a wire `KitPinView` (a drift row's `pin`, `GET /api/kit/drift`): the view when it is exactly one of its
+ *  three shapes, else null, and the caller drops the field (display only: it gates nothing). The role is read by shape: this file
+ *  imports no value, and a cached role FLEET_ROLES no longer holds only shows. */
+export function reviveKitPinView(v: unknown): KitPinView | null {
+  if (!isObj(v)) return null;
+  if (v.state === 'none') return { state: 'none' };
+  if (v.state === 'unreadable') return typeof v.detail === 'string' ? { state: 'unreadable', detail: v.detail } : null;
+  if (v.state !== 'pinned' || !isObj(v.pin) || !(KIT_PIN_CHECKS as readonly unknown[]).includes(v.check)) return null;
+  const p = v.pin;
+  const ok = (KIT_ROUTE_MODES as readonly unknown[]).includes(p.mode) && typeof p.role === 'string' && /^[a-z]{1,16}$/.test(p.role)
+    && typeof p.digest === 'string' && /^[0-9a-f]{64}$/.test(p.digest) && Array.isArray(p.entries) && p.entries.every(isEntry)
+    && (p.ccrcVersion === null || (typeof p.ccrcVersion === 'string' && /^[0-9a-f]{12}$/.test(p.ccrcVersion)))
+    && typeof p.at === 'number' && Number.isFinite(p.at)
+    && (p.record === 'ok' || (KIT_LAUNCH_WORDS as readonly unknown[]).includes(p.record))
+    && (p.recordDetail === null || typeof p.recordDetail === 'string');
+  if (!ok) return null;
+  return { state: 'pinned', check: v.check as KitPinCheck, pin: { mode: p.mode as KitRouteMode, role: p.role as FleetRole,
+    digest: p.digest as string, entries: (p.entries as KitEntry[]).map((e) => ({ name: e.name, version: e.version, builtin: e.builtin })),
+    ccrcVersion: p.ccrcVersion as string | null, at: p.at as number, record: p.record as KitPin['record'], recordDetail: p.recordDetail as string | null } };
 }
 
 // ─── The drift wire (Task A4 decides it; Task A8 serves it) ────────────────────────────────────────────────────────
@@ -161,6 +250,9 @@ export interface DriftRow {
   extra: readonly string[];
   homeOnly: { skills: readonly string[]; agents: readonly string[]; mcpServers: readonly string[]; foreignHooks: number };
   userSourceLoads: boolean;
+  /** The kit ccd pinned at the session's first launch, as the server re-measured it (Kit W2). Optional: an older server sends
+   *  none, which the console reads as no pin. */
+  pin?: KitPinView;
 }
 
 // ─── The seed and the doors' read answers (Task B1: the console reads them, so the PWA imports no server file) ────────

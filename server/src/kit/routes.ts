@@ -42,6 +42,7 @@ import { measuredWrapperOf, rowStanding, type RowStandingFacts } from '../sessio
 import { decideKit, layerRefusalOf, layerSeedRefusalOf, layerWidens, roleLayersHeldOf, seededOf, type KitStoreView } from './decideKit.js';
 import { driftHomesOf, driftOf, type DriftSession } from './driftOf.js';
 import { readHomeCensus } from './homeCensus.js';
+import { kitPinViewIn, type KitPinFacts } from './kitRoute.js';
 import { applySeed, kitEvents, kitStoreView, setLayer, setSourceTrust, type KitRead } from './kitStore.js';
 import { seedExpectationMatches, seedExpectationOf, seedOf } from './seedOf.js';
 
@@ -59,6 +60,10 @@ export interface KitRouteDeps {
   readonly fleetState: () => Pick<FleetState, 'ccdVerbs'> | undefined;
   /** The current measured fleet listing, or null when the latest listing failed or is not available (`fleet-unmeasured`). */
   readonly fleet: () => readonly (Pick<FleetSession, 'id' | 'wrapper' | 'project' | 'unmeasured'> & RowStandingFacts)[] | null;
+  /** The kit pins of the latest listed tick, keyed by session id (Kit W2, D-9193; `FleetWatcher.currentKitPins`). Failure
+   *  contract: null when no tick has listed (the pins are unmeasured); an id with no entry has no pin; an entry's `pin` is the
+   *  pin, `unreadable` (its read failed) or `malformed` (read, not of its grammar). The three are never folded into no pin. */
+  readonly kitPins: () => ReadonlyMap<string, KitPinFacts> | null;
   readonly profileRoles: () => KitProfileRoles | null;
   readonly now: () => number;
 }
@@ -122,15 +127,18 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const fleet = deps.fleet();
     if (fleet === null) return refuseRoute(reply, 'fleet-unmeasured', { detail: 'no current fleet listing could be measured' });
     const lane = deps.profileRoles();
+    const pins = deps.kitPins();
     const census = new Map<string, CensusHome>(line.homes.map((h) => [h.account, h]));
     const seeded = seededOf(view);
     const layerOf = (scope: KitLayerScope, key: string): KitLayer | null => view.layers.find((l) => l.scope === scope && l.key === key) ?? null;
     const rows = fleet.filter((s) => rowStanding(s) !== 'gone').map((s) => {
       const session: DriftSession = { sessionId: s.id, account: measuredWrapperOf(s), project: s.project, role: lane?.roles.get(s.id) ?? 'unmeasured' };
-      return driftOf(session, census, (role) => decideKit({
+      const row = driftOf(session, census, (role) => decideKit({
         role, profile: FLEET_ROLES[role].launchProfile, roleLayer: layerOf('role', role), projectLayer: layerOf('project', s.project),
         flowPackages: [], store: view,
       }), seeded);
+      // Kit W2: the pin re-measured against the route's `kit` (`kitPinViewIn`).
+      return { ...row, pin: kitPinViewIn(pins, s.id) };
     });
     // The drift's own count of its homes (the parts a row reports on), not the seed's.
     return { ok: true, rows, census: driftHomesOf(line), rolesAt: lane?.at ?? null } satisfies KitDriftAnswer;

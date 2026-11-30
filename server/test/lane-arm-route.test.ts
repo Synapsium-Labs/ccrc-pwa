@@ -143,6 +143,8 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
       lane: 'cap-counts-working', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }, {
       lane: 'invariants', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'kit-launch', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }], quizBaseline: { baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' } } });
   });
 
@@ -212,6 +214,8 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     // The gate mechanism stays for a row that needs one; approvals PR 3's park row has one until PR 3v.
     for (const lane of ['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'working-idle-sleep', 'cap-counts-working', 'invariants'] as const) expect(laneArmGate(lane)).toBeNull();
     expect(laneArmGate('approval-park')).not.toBeNull();
+    // Kit W2 Task 5: the kit-launch row is gated until ccd's live arm ships (PR B), so Live is refused.
+    expect(laneArmGate('kit-launch')).not.toBeNull();
     expect(LANE_ARM_REFUSALS).toContain('lane-gated');
     expect(REFUSAL_STATUS['lane-gated']).toBe(409);
   });
@@ -222,6 +226,14 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ ok: false, error: 'lane-gated' });
     expect(coord.laneArmSetting('approval-park')).toMatchObject({ choice: 'shadow', updatedAt: 0 });
+  });
+
+  it('Kit W2: Live on the kit-launch row is refused lane-gated while its gate stands, and nothing is written', async () => {
+    const { app, coord } = await setup();
+    const res = await post(app, { lane: 'kit-launch', choice: 'live' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ ok: false, error: 'lane-gated' });
+    expect(coord.laneArmSetting('kit-launch')).toMatchObject({ choice: 'shadow', updatedAt: 0 });
   });
 
   it('a Live stored on the continuity row reads live in the view, as the roster card\'s does; a gate, where one stands, keeps a stored Live shadow (review 2006 N1)', async () => {

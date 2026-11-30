@@ -6514,8 +6514,13 @@ export function parseWaveDoneSignals(body: string): WaveDoneSignals {
  * `advisor` (coordinator advisor, D-8967) is `fable`/`opus`: the model a coordinator's next spawn passes as `--advisor`.
  * Its one writer is the launch-profile lane (`advisorFor`); ccd refuses it at the mint and from a session's shell, records
  * what each spawn applied in `$REG/<id>.advisorspawn`, and an empty value clears it.
+ * `kit` (Kit W2, spec K8, K13; D-9193) is the kit a session is minted with: `v1:<mode>:<role>:<digest>:<name>=<version>,…`
+ * (`server/src/kit/kitRoute.ts`, its one encoder and reader). Its one writer is the review dispatch's mint
+ * (`ws-add --route kit=…`, behind `kit-route-v1`); ccd refuses it from `ccd route` in every form, so nothing changes it
+ * after the mint, and ccd pins it at the session's first launch in `$REG/<id>.kitpin`. Lane-only by position: no door's
+ * body may name it.
  */
-export const ROUTE_WRITABLE_FIELDS = ['class', 'effort', 'subagent', 'workflow', 'compact', 'browser', 'profile', 'automem', 'compactwindow', 'precompact', 'poolset', 'acctorder', 'profiledigest', 'mailhold', 'advisor'] as const;
+export const ROUTE_WRITABLE_FIELDS = ['class', 'effort', 'subagent', 'workflow', 'compact', 'browser', 'profile', 'automem', 'compactwindow', 'precompact', 'poolset', 'acctorder', 'profiledigest', 'mailhold', 'advisor', 'kit'] as const;
 /** The route fields only a server lane writes (Overlord W1a; "one writer per route field: the lane"): the launch-profile
  *  lane's four (`profiledigest` since the W1 sandbox), the generations lane's `precompact`, the pool set's two (W1),
  *  written by the designation's doors, the mail-hold projection's `mailhold`, and the coordinator advisor's `advisor`.

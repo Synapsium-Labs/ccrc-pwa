@@ -1,0 +1,8 @@
+{
+  "file": "ccd/ccd",
+  "maxDelta": 71,
+  "d": "D-9194",
+  "reason": "Kit W2 PR A: the census reader of the installed ccrc package (_kit_ccrc_package, _kit_ccrc_skills), the mint-only route field kit (its grammar arm in _route_valid and its two refusals in _route_argv_check and one in cmd_route), the entries digest (_kit_entries_digest) and the first-launch pin step (_kit_spawn_compose, which records in shadow and changes no launch); measured +71 net code lines against the merge-base; kept in ccd/ccd because ccd is the one component that names Claude Code's on-disk layout and launch flags, and the pin step runs inside _spawn_start",
+  "added": "2026-11-30",
+  "createdAt": "2026-11-30"
+}

@@ -83,6 +83,21 @@ printf '\n## ccrc: graphify-out is a managed link\n\n%s\n' \
   "On a ccrc box \`graphify-out\` is a ccrc-managed link to this repository's graph of main. Never delete, replace or build into it. When it is absent the graph is not ready yet: do not build one; use search, and read the session's card. For your branch's own changes, use \`git diff\` and read the files." \
   >> "$STAGE/SKILL.md"
 
+rc=0
+# THE STAGED COPY (Kit W2, the ccrc package): the assembled tree also converges at ~/.cc-sessions/graphify-skill, beside the
+# trees `_inst_skills` stages, because the install spine's ccrc package step (`_inst_kit_ccrc`) copies every skill of the
+# package from there. No session loads it from that path. Same convergence and swap as a home's copy below.
+staged="${CCRC_GRAPHIFY_STAGED:-$HOME/.cc-sessions/graphify-skill}"
+if ! { [[ -d "$staged" ]] && diff -r -q "$SRC" "$staged" >/dev/null 2>&1; }; then
+  if mkdir -p "${staged%/*}" && rm -rf "$staged.tmp.$$" && mkdir -p "$staged.tmp.$$" && cp -a "$SRC/." "$staged.tmp.$$/" \
+    && { [[ ! -e "$staged" ]] || mv "$staged" "$staged.old.$$"; } && mv "$staged.tmp.$$" "$staged"; then
+    rm -rf "$staged.old.$$"
+  else
+    rm -rf "$staged.tmp.$$"; [[ -e "$staged" || ! -e "$staged.old.$$" ]] || mv "$staged.old.$$" "$staged"
+    echo "install-graphify-skill: could not stage $staged" >&2; rc=1
+  fi
+fi
+
 homes=()
 if [[ "${1:-}" == --homes ]]; then shift; homes=("$@")
 else
@@ -92,7 +107,6 @@ else
   for _a in "${CCRC_ACCOUNTS[@]}"; do homes+=("$(_ccrc_cfg_dir "$_a")"); done
 fi
 
-rc=0
 declare -A seen_skills=()
 for dir in "${homes[@]}"; do
   [[ -d "$dir" ]] || continue

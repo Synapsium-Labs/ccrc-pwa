@@ -5004,6 +5004,20 @@ export const MIGRATIONS: readonly string[] = [
   CREATE TABLE kit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL,
     act TEXT NOT NULL CHECK (act IN ('seed','layer','trust')), detail TEXT NOT NULL);
   `,
+
+  // ── 144: user_version 143 -> 144 ──────────────────────────────────────────
+  // The Shadow lanes card's `kit-launch` row (Kit W2 Task 5; plan docs/superpowers/plans/2026-11-30-kit-w2-one-lane.md),
+  // seeded `shadow`, on the `invariants` row's precedent: a reviewer the review dispatch mints is given its kit and pinned at
+  // its first launch, and in shadow nothing changes any launch. Its gate (`LANE_ARM_TEXT`) refuses Live until ccd's live arm
+  // ships. ONE ROW in an existing table only: an older build opening a file at this entry's version takes rule 3 and boots,
+  // and reads the row as a lane it does not know. The slot is the first free one by position on `main` at this branch's
+  // last merge of it (origin/main held 143 entries when the slot was measured, and the coordinator gave the number).
+  // RE-MEASURE the slot before merge (it must print 143 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-launch', 'shadow', 0);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

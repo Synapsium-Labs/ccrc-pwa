@@ -31,9 +31,10 @@ describe('shared/kit.ts, the Kit vocabulary', () => {
     expect(KIT_CCRC_PACKAGE).toBe('ccrc');
   });
 
-  it('is L0: its only import is the type-only import of the read-failure words', () => {
+  it('is L0: its only imports are type-only, the read-failure words and (Kit W2) the role vocabulary', () => {
     expect(SRC).not.toMatch(/^import (?!type )/m);
-    expect(SRC.match(/^import .*$/gm)).toEqual(["import type { ReadFailure } from './agent-protocol.js';"]);
+    expect(SRC.match(/^import .*$/gm)).toEqual(["import type { ReadFailure } from './agent-protocol.js';",
+      "import type { FleetRole } from './fleetRoles.js';"]);
     expect(SRC).toContain("export type CensusPartState = 'read' | 'malformed' | ReadFailure;");
   });
 });

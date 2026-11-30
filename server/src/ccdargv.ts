@@ -1245,6 +1245,12 @@ export const MAILHOLD_ROUTE_CAP = 'route-mailhold-v1';
  *  Read with `capSupported` (null refuses). ccd's `echo route-advisor-v1` and `ccdCapTokens.ts` are the other spellings. */
 export const ADVISOR_ROUTE_CAP = 'route-advisor-v1';
 
+/** The `ccd caps` token that says `kit` is a routing field this box takes at the mint (Kit W2, D-9193): the kit a reviewer is
+ *  minted with, which ccd pins at its first launch. An older ccd refuses an unknown field for the WHOLE `ws-add`, which would
+ *  stop the dispatch, so the review dispatch puts `kit` on the argv only when this token is advertised (`capSupported`: no
+ *  evidence refuses). ccd's `echo kit-route-v1` and `ccdCapTokens.ts` are the other spellings. */
+export const KIT_ROUTE_CAP = 'kit-route-v1';
+
 /** The `ccd caps` token that says this box parses `--child <runId>` on
  *  `ws-add`, stamps `$REG/<id>.child` before the first spawn, and exports a
  *  child's own TMPDIR on every spawn path (child-workspace reclamation, spec
