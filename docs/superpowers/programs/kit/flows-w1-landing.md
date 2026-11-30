@@ -91,7 +91,25 @@ three 20 s timeouts under load, `topology-clean`, `advance-switches` and `docs-r
 `tsc --noEmit` on the server source. pwa: the Flows, shell, places, census and palette tests (13 files, 631 passed),
 `npm run build` (typecheck and bundle). Browser: `flows-screen`, `refined-bar`, `instrument-bar` (all green).
 
-## 7. Peers
+## 7. The first fast run, and its fix round
+
+The first pull request run on `5cf595e5d0` failed three tests my local runs had not covered, each a list that main added
+after the stack's last rebase and that the Flows tab or migration now extends:
+
+- `server/test/limit-samples-store.test.ts`: its rewind to the version before limit samples now also drops `flows` and
+  `flow_versions` (migration 145) and counts twenty entries back.
+- `server/test/sim/homeSets.ts` (read by `sim/mutation-floors.test.ts`, the `deskPlacesFor` floor): the desk cases read
+  a `DESK` list with Flows after Runs; the phone's `TODAY` list is unchanged, since Flows is never on the phone bar.
+- `pwa/test/fleet-characterization.test.tsx` (claimed by run 4395, whose holder agreed to the two lines first): the desk
+  header and doors gain the Flows tab after Runs. Run 4395's branch changes the same header line (the mark); the second to
+  land takes the union of both.
+
+The `horkos` check (not required) blocks on two structural reasons this PR cannot fix by itself: `pr1-files-invalid` (a
+PR that adds a spec may hold nothing else; #3082 carried the spec with its code) and `rules-mixed` (CLAUDE.md changes
+beside code; the census sentence is checked by the census in the same PR). Both would need the PR split, which is the
+coordinator's call. Its `proof-not-built` reasons are the usual ones.
+
+## 8. Peers
 
 Packets went to the three holders of claimed files before the push, with the full diff against main: run 4395
 (rebrand phase 1: the app bar, places, five pwa tests, the coordination store), run 4416 (Docs wave 73: `app.tsx`,
