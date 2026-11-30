@@ -116,11 +116,15 @@ function FlowsList(): ReactNode {
                 ? <EmptyState>No flow yet. Start from a template below, or from an empty flow.</EmptyState>
                 : list.flows.map((f) => (
                   <ListRow key={f.id} onClick={() => navigate(flowPath(f.id))}>
-                    <span className="min-w-0 flex-1 truncate text-left">{f.title}</span>
-                    {f.source !== null && <Chip>{`from ${f.source.template} v${f.source.version}`}</Chip>}
-                    <Chip>{f.latestVersion === null ? 'draft' : `v${f.latestVersion}`}</Chip>
-                    {f.id === list.defaultFlowId && <Chip>new programmes</Chip>}
-                    {(f.pinnedBy ?? 0) > 0 && <Chip>{pinnedWord(f.pinnedBy ?? 0)}</Chip>}
+                    {/* Wave 2's two marks make a phone row too wide for one line: the chips wrap below a title that keeps
+                        at least 8rem, rather than push the row sideways. */}
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="min-w-0 grow basis-32 truncate text-left">{f.title}</span>
+                      {f.source !== null && <Chip>{`from ${f.source.template} v${f.source.version}`}</Chip>}
+                      <Chip>{f.latestVersion === null ? 'draft' : `v${f.latestVersion}`}</Chip>
+                      {f.id === list.defaultFlowId && <Chip>new programmes</Chip>}
+                      {(f.pinnedBy ?? 0) > 0 && <Chip>{pinnedWord(f.pinnedBy ?? 0)}</Chip>}
+                    </span>
                   </ListRow>
                 ))}
             </Section>

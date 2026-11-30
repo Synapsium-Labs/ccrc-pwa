@@ -8,7 +8,9 @@
 //   it in the inspector, and every outline step is reachable inside the page;
 // - Publish sends one POST to `/api/flows/1/publish` and the screen shows the version the door's answer left;
 // - nothing scrolls sideways (`scrollWidth - clientWidth` is 0).
-// Nothing here runs a flow: wave 1 is definitions, the store, the doors, the editor and sharing only.
+// - wave 2: "Use for new programmes" sends one PUT to `/api/flows/default`, the editor then offers "Stop using…", a pinned
+//   flow shows its pin, its delete is refused `flow-pinned` and said in words, and the list marks the default and the pin.
+// Nothing here runs a flow: waves 1 and 2 are definitions, the store, the doors, the editor, sharing and the pin only.
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> CCRC_SHOTS=<a directory> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/flows-screen.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -177,6 +179,52 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Flows screen at $width px'
       await expect.poll(() => page.getByRole('button', { name: 'Save v1 as a file' }).count()).toBe(1);
       expect(await page.getByRole('button', { name: 'Publish v2' }).count(), 'the next version is offered').toBe(1);
       expect(await page.evaluate(sideways), 'sideways scroll after the publish').toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  // Flows wave 2: the operator names the flow new programmes pin, a pinned flow says so, and its delete is refused in words.
+  it('wave 2: Use for new programmes sends one PUT, the default and the pin show, and a pinned flow is not deleted', async () => {
+    const { ctx, page, errors } = await openFlows(width, '/flows', 'text=Template A');
+    try {
+      let isDefault = false;
+      const puts: unknown[] = [];
+      const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      const pinned = { ...SUMMARY, latestVersion: 1, pinnedBy: 1 };
+      await ctx.route('**/api/flows', (route) => route.fulfill(json({ ...LIST, flows: [pinned], defaultFlowId: isDefault ? 1 : null })));
+      await ctx.route('**/api/flows/1', (route) => route.fulfill(route.request().method() === 'DELETE'
+        ? json({ ok: false, error: 'flow-pinned', detail: 'pinned by 1 programme' }, 409)
+        : json({ ...answerOf([1]), flow: pinned, isDefault })));
+      await ctx.route('**/api/flows/default', async (route) => {
+        puts.push(`${route.request().method()} ${route.request().postData()}`);
+        isDefault = (JSON.parse(route.request().postData() ?? '{}') as { flowId: unknown }).flowId === 1;
+        await route.fulfill(json({ ok: true, defaultFlowId: isDefault ? 1 : null }));
+      });
+      await page.goto(server!.origin + '/flows/1');
+      await page.waitForSelector('.flow-step', { timeout: 20_000 });
+      await expect.poll(() => page.getByText('pinned by 1 programme', { exact: true }).isVisible()).toBe(true);
+      const use = page.getByRole('button', { name: 'Use for new programmes' });
+      await use.scrollIntoViewIfNeeded();
+      await use.click();
+      await expect.poll(() => page.getByRole('button', { name: 'Stop using for new programmes' }).count()).toBe(1);
+      expect(puts).toEqual(['PUT {"flowId":1}']);
+      expect(await page.getByText('New programmes pin this flow\'s newest version.').isVisible()).toBe(true);
+      expect(await page.evaluate(sideways), 'sideways scroll with the default shown').toBe(0);
+      await shoot(page, `flows-editor-default-${width}`);
+      const del = page.getByRole('button', { name: 'Delete this flow' });
+      await del.scrollIntoViewIfNeeded();
+      await del.click();
+      await page.getByRole('button', { name: 'Delete', exact: true }).click();
+      await expect.poll(() => page.getByText('Not deleted: it is pinned by 1 programme, and a pinned flow is kept').isVisible()).toBe(true);
+      expect(await page.evaluate(() => location.pathname), 'a refused delete stays on the flow').toBe('/flows/1');
+      await page.goto(server!.origin + '/flows');
+      await page.waitForSelector('text=Template A', { timeout: 20_000 });
+      await expect.poll(() => page.getByText('new programmes', { exact: true }).isVisible()).toBe(true);
+      expect(await page.getByText('pinned by 1 programme', { exact: true }).isVisible()).toBe(true);
+      expect(await page.evaluate(sideways), 'sideways scroll in the list').toBe(0);
+      await shoot(page, `flows-list-default-${width}`);
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();
