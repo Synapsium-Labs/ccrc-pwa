@@ -86,6 +86,12 @@ Also green at the end: `single-definition` 1777, `refusal-status` 28, `anchors` 
 typecheck, the tests' typecheck (0 errors) and `typecheck-tests` 12 (run locally: on the test box it could not load the
 TypeScript module, a box matter). App side, local: the app typecheck exit 0.
 
+**Missed before the push, caught by the pull request's fast run.** `browser-dist` (the guard that every browser file serves
+the one shared build through `dist = sharedDist()` then `serveDist(dist)`) was not run locally, and went red on the first
+fast run: `docs-explicit-place.browser.test.ts` served `sharedDist()` inline. The file now takes the guard's idiom; the guard
+went 21 passed, and the browser file passed again. The same run's `contrast` red was a timeout of one case at 5000 ms in a
+shard whose cases each took about 5 s; it passed alone, 380 passed, and this wave changes no style.
+
 Three held files took their rows through peer packets their holder accepted, applied byte for byte: `shared/refusal.ts`;
 `auth-gate.test.ts`, `box-token-census.test.ts` and `auth/gate.ts`. The repository instructions needed no sentence: the
 destination read is a read, not a coordination write, so like the Docs doors it joins neither the session-only writes nor the
