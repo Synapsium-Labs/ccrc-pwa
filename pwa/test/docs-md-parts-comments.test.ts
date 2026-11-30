@@ -1002,55 +1002,87 @@ describe('a comment opened in a footnote definition (wave 64, fix round 1, revie
     }
   });
 
-  it('md parts footnote: KNOWN LEAK, ticket x2-fu-footnote-item-block-start: a named definition whose first line draws no block, then content indented under it, then an opener, shows the comment (pinned as it is today; the cure turns this case over)', async () => {
-    // Measured by the round's review and the worker: the whole render hides all 40 hidden lines, and every part size measured (400,
-    // 700, 2 000 bytes and the gate) shows all of them, with the whole text read in one window too. The cause is the blocks, and both
-    // paths follow from it: the render's tree takes a footnote item's block from its inner blocks, so when the label line draws none
-    // the definition's block starts at its first drawn line, indented four columns, which is a cut candidate that a part starting
-    // there reads as code, and a window's cap lands at that start, so the next window reads the comment's inner lines as blocks.
-    // Older than wave 64.
-    // The control (a first line that draws a block) shows none. This case passes while the leak stands: green here is NOT closed.
+  it('md parts footnote: a named definition whose first line draws no block, then content indented under it, then an opener, shows none of the comment, and its block starts at its label line (ticket x2-fu-footnote-item-block-start; this case was the KNOWN LEAK pin)', async () => {
+    // History: until this ticket the case pinned the leak. Measured then (wave 64 fix rounds 1 and 2, reviews 4221 and 4228): the
+    // whole render hides all 40 hidden lines, and every part size measured (400, 700, 2 000 bytes and the gate) showed all of them,
+    // with the whole text read in one window too. The render's tree took a footnote item's block from its inner blocks, so when the
+    // label line draws none the definition's block started at its first drawn line, indented four columns: a cut candidate that a
+    // part starting there reads as code, and where a window's cap lands, so the next window read the comment's inner lines as blocks.
+    // The cure is the block's start (`renderTree.ts`): it is the definition's label line. Every form below, at every window and part
+    // size of the lattice, shows no hidden text, keeps every visible word the whole shows outside the definition, starts no block
+    // and no part inside the definition before the opener, and (where the whole read draws the definition) starts a block exactly
+    // at the label line.
     const lead = 'lorem ipsum dolor sit amet\n\n'.repeat(70);
     const body = '\n\n' + '## Private heading\n\nSECRETW one\n\n'.repeat(40) + '-->\n\nPublic end.\n';
-    const sum = (text: string, blocks: readonly TextBlock[], tf: number | null, max: number): number =>
-      splitMarkdownPartsAt(text, max, blocks, tf).parts.reduce((n, p) => n + shown(partText(text, p), 'SECRETW'), 0);
     const forms = ['See[^1].\n\n[^1]:\n    para\n\n    <!--', 'See[^1].\n\n[^1]:\n    - a\n\n      <!--', 'See[^1].\n\n[^1]:\n    - a\n    - <!--', 'See[^1].\n\n[^1]:\n\tpara\n\n\t<!--', 'See[^1].\n\n[^1]:\n    - <!--', 'See[^1].\n\n[^1]: <!-- a -->\n\n    para\n\n    <!--', 'See[^1].\n\n[^1]: [a]: /u\n\n    para\n\n    <!--', 'See[^1].\n\n[^1]:\n    > q\n\n    <!--',
       // First lines the render draws no block for (review 4228 A1): a `<details>`, `</details>` or `<summary>` line.
-      'See[^1].\n\n[^1]: <details>\n    para\n\n    <!--', 'See[^1].\n\n[^1]: </details>\n    para\n\n    <!--', 'See[^1].\n\n[^1]: <summary>x</summary>\n    para\n\n    <!--'];
+      'See[^1].\n\n[^1]: <details>\n    para\n\n    <!--', 'See[^1].\n\n[^1]: </details>\n    para\n\n    <!--', 'See[^1].\n\n[^1]: <summary>x</summary>\n    para\n\n    <!--',
+      // An unreferenced nested definition on the first line (review 4228 A1's measurement), and a reference that stands only inside
+      // the hidden text (named in a window that does not hold the closer; the whole names it nowhere).
+      'See[^1].\n\n[^1]: [^2]: x\n    para\n\n    <!--', '[^1]:\n    para\n\n    <!--\n\nSECRETW named[^1]'];
+    const windows = [READER_BLOCKS_MAX_BYTES, 1024, 2048, 3000];
     for (const open of forms) {
       const text = lead + open + body + 'after the comment.\n\n'.repeat(60);
-      expect(shown(text, 'SECRETW'), `${JSON.stringify(open)}: the library hides it in the whole`).toBe(0);
-      const whole = await blocksOf(text, READER_BLOCKS_MAX_BYTES);
-      const w1024 = await blocksOf(text, 1024);
-      for (const [label, got] of [['whole read, 700', sum(text, whole.blocks, whole.tailFrom, 700)], ['whole read, 2000', sum(text, whole.blocks, whole.tailFrom, 2000)], ['window 1024, 700', sum(text, w1024.blocks, w1024.tailFrom, 700)]] as const) {
-        expect(got, `${JSON.stringify(open)}, ${label}: KNOWN LEAK (x2-fu-footnote-item-block-start), all 40 shown`).toBe(40);
+      const name = JSON.stringify(open);
+      expect(shown(text, 'SECRETW'), `${name}: the library hides it in the whole`).toBe(0);
+      const label = text.indexOf('[^1]:', lead.length);
+      // The start of the opener's line: the last opener of the form (a closed comment on the first line comes before it).
+      const opener = text.lastIndexOf('\n', text.lastIndexOf('<!--', lead.length + open.length)) + 1;
+      const closer = text.indexOf('-->\n\nPublic');
+      expect(label, `${name}: the label line starts a line`).toBe(text.lastIndexOf('\n', label) + 1);
+      const wanted = ['Public', 'after the comment', 'lorem'].map((w) => [w, shown(text, w)] as const);
+      for (const w of windows) {
+        const got = await blocksOf(text, w);
+        // The raw block start: no block starts inside the definition before the opener's line, and the whole read (which names the
+        // definition when the reference stands outside the comment) starts one exactly at the label line.
+        const inside = got.blocks.filter((b) => b.start > label && b.start <= opener).map((b) => `${b.start}:${b.kind}`);
+        expect(inside, `${name}, window ${w}: no block starts inside the definition before the opener`).toEqual([]);
+        // The nested form draws nothing for the definition (its paragraph is the unreferenced nested definition's): no block there.
+        const drawn = open.startsWith('See[^1]') && !open.includes('[^2]:');
+        const over = got.blocks.filter((b) => b.start < opener && b.end > label).map((b) => b.start);
+        if (w === READER_BLOCKS_MAX_BYTES) expect(over, `${name}: the whole read's blocks over the definition start at its label line`).toEqual(drawn ? [label] : []);
+        for (const max of [400, 700, 2000, GATE]) {
+          const parts = splitMarkdownPartsAt(text, max, got.blocks, got.tailFrom).parts;
+          coverByRule(text, parts, max);
+          const starts = parts.map((p) => p.start).filter((s) => s > label && s < closer);
+          expect(starts, `${name}, window ${w}, parts of ${max}: no part starts inside the definition or its comment`).toEqual([]);
+          const per = parts.map((p) => shown(partText(text, p), 'SECRETW'));
+          expect(per.reduce((a, b) => a + b, 0), `${name}, window ${w}, parts of ${max}: no part shows hidden text (per part: ${per.join(',')})`).toBe(0);
+          for (const [word, n] of wanted) {
+            const seen = parts.reduce((a, p) => a + shown(partText(text, p), word), 0);
+            expect(seen, `${name}, window ${w}, parts of ${max}: "${word}" shows as often as in the whole`).toBe(n);
+          }
+        }
       }
     }
     const control = lead + 'See[^1].\n\n[^1]: note\n\n    para\n\n    <!--' + body + 'after the comment.\n\n'.repeat(60);
     const cw = await blocksOf(control, READER_BLOCKS_MAX_BYTES);
-    expect(sum(control, cw.blocks, cw.tailFrom, 700), 'CONTROL: a first line that draws a block shows none').toBe(0);
+    const csum = splitMarkdownPartsAt(control, 700, cw.blocks, cw.tailFrom).parts.reduce((n, p) => n + shown(partText(control, p), 'SECRETW'), 0);
+    expect(csum, 'CONTROL: a first line that draws a block shows none').toBe(0);
   });
 
-  it('md parts footnote: adjacent definitions, today\'s window bound (the start of the block before the opener), told from the end of it (review 4228 F1)', async () => {
-    // This records the bound the tip uses, not a claim that it is the better one: on adjacent definitions the end of the block
-    // before the opener matches the whole read where the start does not, and neither shows hidden text (review 4228: 308 of 2 640
-    // runs differ); whether the end is the better bound is weighed in the wave of ticket x2-fu-footnote-item-block-start.
+  it('md parts footnote: adjacent definitions, the window bound (the start of the block before the opener) gives the whole read\'s blocks once a definition\'s block starts at its label line (review 4228 F1, ticket x2-fu-footnote-item-block-start)', async () => {
+    // History: review 4228 measured, before the block's start was cured, that on adjacent definitions the end of the block before
+    // the opener matched the whole read where its start did not (308 of 2 640 runs differ, neither showing hidden text): at windows
+    // of 256 and 1 024 bytes the start dropped [^1]'s block in `a` (cut 0, 3, 1 366 against the whole read's 0, 17, 1 366) and read
+    // [^1]'s indented line in `b` as code. Both came from the definition's block starting at its first drawn line. With the start at
+    // the label line, the start bound gives the whole read's blocks and cut at every window measured, so the bound is kept (the end
+    // gives the same here; the measurement is in `docs/superpowers/programs/native-docs-reader/x2-fu-footnote-item-block-start.md`).
     const body = '\n\n' + '## Private heading\n\nSECRETW one\n\n'.repeat(40) + '-->\n\nPublic end.\n';
     const a = 'x\n\nSee[^1][^2].\n\n[^1]: a\n[^2]:\n    <!--' + body;
     const wa = await blocksOf(a, READER_BLOCKS_MAX_BYTES);
     expect(splitMarkdownPartsAt(a, 300, wa.blocks, wa.tailFrom).parts.map((p) => p.start).slice(0, 3), 'the whole read: a part starts at [^1]').toEqual([0, 17, 1366]);
     const b = 'x\n\nSee[^1][^2].\n\n[^1]:\n    x\n[^2]:\n    <!--' + body;
     const wb = await blocksOf(b, READER_BLOCKS_MAX_BYTES);
-    expect(wb.blocks.find((k) => k.start === 23)?.kind, 'the whole read: [^1]\'s block is not code').toBe('other');
-    for (const w of [256, 1024]) {
-      const sa = await blocksOf(a, w);
-      const pa = splitMarkdownPartsAt(a, 300, sa.blocks, sa.tailFrom).parts;
-      expect(sa.blocks.some((k) => k.start === 17), `window ${w}: today's bound drops [^1]'s block (the next window lacks its reference)`).toBe(false);
-      expect(pa.map((p) => p.start).slice(0, 3), `window ${w}: today's cut`).toEqual([0, 3, 1366]);
-      expect(pa.reduce((n, p) => n + shown(partText(a, p), 'SECRETW'), 0), `window ${w}: no hidden text shown`).toBe(0);
-      const sb = await blocksOf(b, w);
-      expect(sb.blocks.find((k) => k.start === 23)?.kind, `window ${w}: today's bound reads [^1]'s indented line as code`).toBe('code');
-      expect(splitMarkdownPartsAt(b, 300, sb.blocks, sb.tailFrom).parts.reduce((n, p) => n + shown(partText(b, p), 'SECRETW'), 0), `window ${w}: no hidden text shown`).toBe(0);
+    expect(wb.blocks.filter((k) => k.start < 29 && k.end > 17).map((k) => [k.start, k.end, k.kind]), 'the whole read: [^1]\'s block starts at its label line, not at its indented line 23').toEqual([[17, 29, 'other']]);
+    expect(splitMarkdownPartsAt(b, 300, wb.blocks, wb.tailFrom).parts.map((p) => p.start).slice(0, 3), 'the whole read: a part starts at [^1]').toEqual([0, 17, 1370]);
+    for (const w of [256, 1024, 3000]) {
+      for (const [text, whole] of [[a, wa], [b, wb]] as const) {
+        const s = await blocksOf(text, w);
+        expect(s, `window ${w}: the blocks are the whole read's`).toEqual(whole);
+        const parts = splitMarkdownPartsAt(text, 300, s.blocks, s.tailFrom).parts;
+        expect(parts.reduce((n, p) => n + shown(partText(text, p), 'SECRETW'), 0), `window ${w}: no hidden text shown`).toBe(0);
+      }
     }
   });
 

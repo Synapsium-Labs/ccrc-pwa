@@ -2,6 +2,7 @@
 // WebSocket streams; every WRITE goes through here. Each function throws
 // ApiError { status, body } on non-2xx — callers branch on status/body
 // (e.g. 409 { error: 'draft-present', draft } from prompt).
+import type { FlowAnswer, FlowDoc, FlowParse, FlowProblem, FlowsListAnswer } from '../../../shared/flows';
 import type { AccountAuthCancelBody, AccountAuthCodeBody, AccountAuthStartAnswer, AccountAuthStartBody, AccountAuthStatusAnswer, AccountSetBody, AccountSignOutAnswer } from '../../../shared/api';
 import type { AccountAddAnswer, AccountAddBody, AccountCheckAnswer, AccountCredentialAnswer, AccountCredentialBody, AccountRemoveAnswer, AccountRemoveBody, AccountRemoveCheckAnswer, AccountRevokeAckBody, AccountsResponse, AccountSwitchAnswer, AckAnswer, ApplyUpdateBody, CatalogueState, CatchUp, ClaimSummary, CollectLaneRequest, CollectLaneView, CoordCapsView, FleetHealth, FleetSession, IntentWriteAnswer, LifecycleQueryResult, LoginRequest, MoveRequestAnswer, NotifyEvent, PaneHistoryReply, PasskeyAssertFinish, PasskeyAssertStart, PasskeyListResponse, PasskeyRegisterFinish, PasskeyRegisterStart, ProjectPoolWire, ProjectRow, PrView, ProgrammesAnswer, ReapResult, ReviewCapLiftAnswer, ReviewCapView, RollbackUpdateBody, RouteField, RunFindAnswer, RunFindQuery, RunRecordAnswer, RunSignals, RunSpend, RunSummary, SlashCommand, StagedClip, StallWatchRequest, StallWatchView, StepUpAnswer, StepUpStart, UpdatesView, WorkItemState, WsAudit } from '../../../shared/api';
 import type { CoordCapsWrite } from '../../../shared/runCap';
@@ -20,6 +21,8 @@ import type { DelegationAdoptRequest, DelegationAdoptView } from '../../../share
 import type { RotateAnswer } from '../../../shared/box-token';
 import type { RosterFactsChange } from '../../../shared/rosterFacts';
 import type { DecisionHostKind, DecisionRowId, DecisionRowSide } from '../../../shared/decisionModel';
+import type { KitLayerScope, SeedExpectation } from '../../../shared/kit';
+import { KIT_NO_ANSWER, readKitDrift, readKitSeed, readKitStore } from '../kit/kitWords';
 import type { NameListUpload } from '../../../shared/privateNames';
 import type { ResolveRead } from '../fleet/workspaceNameWords';
 import type { PaneScopeStopState } from '../fleet/paneScopeStopWords';
@@ -426,6 +429,19 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     setDecisionKey: async (body: { readonly kind: DecisionHostKind; readonly endpoint: string; readonly modelId: string; readonly key?: string }) =>
       (await request('/api/decision-model/key', { ...jsonInit(body), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
     removeDecisionKey: async () => (await request('/api/decision-model/key', { method: 'DELETE' })).json().catch(() => 'unreadable') as Promise<unknown>,
+    /** The Kit place's six doors (Kit W1 B1; `server/src/kit/routes.ts`): three reads, each answering `kit/kitWords.ts`' `KitRead` (the
+     *  view, or `absent` on a 404, a `refused` word, `unreadable`, or `no-answer`): none throws on a refusal, so the screen can say
+     *  which part failed and why. Three writes, each behind the account gate (sign-in dark, and the step-up a widening asks), answer
+     *  `unknown`, a 2xx whose body is not JSON is `'unreadable'`, and a refusal rejects with its `ApiError`, which `kitRefusalText`
+     *  reads. A drift or preview read runs a census on the fleet box, so the screen asks for each once. */
+    kitStore: () => readAnswer('/api/kit', undefined, readKitStore, KIT_NO_ANSWER),
+    kitDrift: () => readAnswer('/api/kit/drift', undefined, readKitDrift, KIT_NO_ANSWER),
+    kitSeedPreview: () => readAnswer('/api/kit/seed', undefined, readKitSeed, KIT_NO_ANSWER),
+    applyKitSeed: (expect: SeedExpectation) => postJsonOr<unknown>('/api/kit/seed', 'unreadable', { expect }),
+    setKitLayer: async (scope: KitLayerScope, key: string, packages: readonly string[]) =>
+      (await request(`/api/kit/layers/${encodeURIComponent(scope)}/${encodeURIComponent(key)}`, { ...jsonInit({ packages }), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
+    setKitSourceTrust: async (name: string, trusted: boolean) =>
+      (await request(`/api/kit/sources/${encodeURIComponent(name)}`, { ...jsonInit({ trusted }), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
     privateNameList: () => getJsonOrAbsent<unknown>('/api/overlord/private-names'),
     uploadPrivateNames: async (body: NameListUpload) =>
       (await request('/api/overlord/private-names', { ...jsonInit(body), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
@@ -1096,6 +1112,17 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     setStallWatch: (body: StallWatchRequest) =>
       postJsonOr<StallWatchView | 'unreadable'>('/api/coord/stall-watch', 'unreadable', body),
     /** `GET /api/face`: the operator's character, one server row (`{ character, updatedAt }`). */
+    /** The Flows doors (flows design 2026-11-19 §8): the operator's own, session-gated when armed, no box token. A refusal
+     *  rejects with `ApiError`; a publish refused `conflict` carries the draft's `problems` in its body. */
+    listFlows: () => getJson<FlowsListAnswer>('/api/flows'),
+    getFlow: (id: number) => getJson<FlowAnswer>(`/api/flows/${id}`),
+    createFlow: (body: { title?: string; template?: string; import?: FlowDoc }) => postJson<{ ok: true; id: number }>('/api/flows', body),
+    getFlowVersion: (id: number, version: number) => getJson<{ doc: FlowParse; publishedAt: number }>(`/api/flows/${id}/versions/${version}`),
+    saveFlowDraft: async (id: number, doc: FlowDoc): Promise<{ ok: true; problems: FlowProblem[] }> => (await request(`/api/flows/${id}/draft`, {
+      method: 'PUT', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ doc }),
+    })).json() as Promise<{ ok: true; problems: FlowProblem[] }>,
+    publishFlow: (id: number) => postJson<{ ok: true; version: number }>(`/api/flows/${id}/publish`),
+    deleteFlow: async (id: number): Promise<void> => { await request(`/api/flows/${id}`, { method: 'DELETE' }); },
     getFace: () => getJson<FaceAnswer>('/api/face'),
     /** `POST /api/face` `{ character }`: answers the row; a refusal (400 `bad-request`) rejects with `ApiError`. */
     setFace: (character: CharacterName) => postJson<FaceAnswer>('/api/face', { character }),

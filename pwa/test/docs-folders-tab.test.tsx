@@ -1,6 +1,6 @@
 // An outside folder's page (X2 P2.4) as the first page of a Docs tab, and its Back (the coordinator's requirement: a Docs
 // tab is a tab whose first page was a Docs address; below the desk width it draws no bar and the reader's own Back leads to
-// the console; at a desk it has a bar with a link back; it mounts no global keys). A folder is a Docs address, so its tab is
+// the console; at a desk it has a bar with an in-tab link back; it mounts no global keys). A folder is a Docs address, so its tab is
 // a Docs tab at any width. The folder reads nothing but its own Docs doors: the stub `fetch` answers 503 to every request.
 //
 // The setup is copied from `docs-own-tab.test.tsx`, whose helpers are local to it and not exported: the mocks that record which
@@ -157,9 +157,9 @@ describe('a folder leaf as the first page of a Docs tab', () => {
     expect(shell()).toHaveAttribute('data-tab', 'docs');
     const bar = document.querySelector<HTMLElement>('header.shell-tab-bar')!;
     expect(bar).not.toBeNull();
-    const back = within(bar).getByRole('link', { name: 'Console, opens in a new tab' });
+    const back = within(bar).getByRole('link', { name: 'Console' });
     expect(back).toHaveAttribute('href', '/');
-    expect(back).toHaveAttribute('target', '_blank');
+    expect(back.getAttribute('target')).toBeNull();
     expect(within(bar).getAllByRole('link')).toHaveLength(1);
     expect(back.closest('.docs-head')).toBeNull();
     expect(shell().querySelector('.shell-nav')).toBeNull();
@@ -179,25 +179,18 @@ describe('a folder leaf as the first page of a Docs tab', () => {
 describe('Back from a folder root, as from a project root', () => {
   for (const desk of [false, true]) {
     const where = desk ? 'at a desk' : 'on a phone';
-    // A folder root and a project root, side by side: Back goes up to the index and acts the same way in the console, which
-    // at a desk opens a Docs address in its own tab (#3289) and on a phone moves in place.
+    // A folder root and a project root, side by side: Back goes up to the index and acts the same way in the console, in
+    // place at every width.
     for (const [what, url] of [['a project root', '/docs/project-a'], ['a folder root', '/docs/~notes']] as const) {
-      it(`in the console ${where}, Back from ${what} goes up to the Docs index ${desk ? 'in a new tab' : 'in place'}`, async () => {
+      it(`in the console ${where}, Back from ${what} goes up to the Docs index in place`, async () => {
         stubWidth(desk);
         await mount('/fleet');
         await act(async () => { navigate(url); await new Promise((r) => setTimeout(r, 30)); });
         expect(shell()).not.toHaveAttribute('data-tab');
         const open = vi.spyOn(window, 'open').mockReturnValue(null);
         await act(async () => { fireEvent.click(upButton()); await new Promise((r) => setTimeout(r, 30)); });
-        if (desk) {
-          expect(open).toHaveBeenCalledTimes(1);
-          expect(open.mock.calls[0]![0]).toBe('/docs');
-          expect(open.mock.calls[0]![1]).toBe('_blank');
-          expect(location.pathname).toBe(url);
-        } else {
-          expect(open).not.toHaveBeenCalled();
-          expect(location.pathname).toBe('/docs');
-        }
+        expect(open).not.toHaveBeenCalled();
+        expect(location.pathname).toBe('/docs');
         expect(shell()).not.toHaveAttribute('data-tab');
       });
     }

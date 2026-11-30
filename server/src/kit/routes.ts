@@ -2,9 +2,9 @@
 //
 //   GET  /api/kit                      the store view (packages, sources, layers) and the newest 50 events
 //   GET  /api/kit/drift                every live session's home against the kit it would get, with the census counts
-//   GET  /api/kit/seed                 the seed's preview, which writes nothing; `{ seeded: true }` once the store was seeded
+//   GET  /api/kit/seed                 the seed's preview, which writes nothing, with `roleLayersHeld` (the apply refuses `role-layers-exist` over any); `{ seeded: true }` once seeded
 //   POST /api/kit/seed                 the seed, apply: re-reads the census and refuses `census-changed` when a count or the plan digest moved
-//   PUT  /api/kit/layers/:scope/:key   one layer's package names (role: a `FleetRole`; project: the registry's project grammar)
+//   PUT  /api/kit/layers/:scope/:key   one layer's package names (role: a `FleetRole`, refused `seed-first` before the seed; project: the registry's project grammar)
 //   PUT  /api/kit/sources/:name        one source's trust
 //
 // THE GATES. The three reads carry no account gate: the server's session gate covers them while sign-in is armed, and they work
@@ -16,7 +16,7 @@
 // which no one can know before the stored row is read. No door consults the box token.
 //
 // DECIDE IN L1, ACT HERE. The handlers read (the store, the census, the live fleet, the launch-profile lane's roles), ask the
-// deciders (`seededOf`, `layerWidens`, `layerRefusalOf`, `seedOf`, `driftOf`, `decideKit`) and pass the verdict to the store's
+// deciders (`seededOf`, `roleLayersHeldOf`, `layerWidens`, `layerRefusalOf`, `layerSeedRefusalOf`, `seedOf`, `driftOf`, `decideKit`) and pass the verdict to the store's
 // writers, which are the only writers of a kit table (`kitStore.ts`). A store write that throws answers the table's
 // `write-failed`, logged as `ccrc-server: …`; a stored row that no longer parses answers `store-unreadable`, never a smaller store.
 //
@@ -31,7 +31,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { FleetSession } from '../../../shared/api.js';
 import { FLEET_ROLES, isFleetRole, type FleetRole } from '../../../shared/fleetRoles.js';
-import { KIT_LAYER_SCOPES, type CensusHome, type KitLayer, type KitLayerScope } from '../../../shared/kit.js';
+import { KIT_LAYER_SCOPES, type CensusHome, type KitDriftAnswer, type KitLayer, type KitLayerScope, type KitSeedAnswer, type KitStoreAnswer } from '../../../shared/kit.js';
 import { isWsProject } from '../../../shared/slug.js';
 import type { AccountGate } from '../accounts/gate.js';
 import { KIT_HOMES_CAP } from '../ccdargv.js';
@@ -39,9 +39,10 @@ import type { RunCcd } from '../coord/ports.js';
 import type { FleetState } from '../fleetstate.js';
 import { refuseRoute } from '../refuse.js';
 import { measuredWrapperOf, rowStanding, type RowStandingFacts } from '../sessionReading.js';
-import { decideKit, layerRefusalOf, layerWidens, seededOf, type KitStoreView } from './decideKit.js';
+import { decideKit, layerRefusalOf, layerSeedRefusalOf, layerWidens, roleLayersHeldOf, seededOf, type KitStoreView } from './decideKit.js';
 import { driftHomesOf, driftOf, type DriftSession } from './driftOf.js';
 import { readHomeCensus } from './homeCensus.js';
+import { kitPinViewIn, type KitPinFacts } from './kitRoute.js';
 import { applySeed, kitEvents, kitStoreView, setLayer, setSourceTrust, type KitRead } from './kitStore.js';
 import { seedExpectationMatches, seedExpectationOf, seedOf } from './seedOf.js';
 
@@ -59,6 +60,10 @@ export interface KitRouteDeps {
   readonly fleetState: () => Pick<FleetState, 'ccdVerbs'> | undefined;
   /** The current measured fleet listing, or null when the latest listing failed or is not available (`fleet-unmeasured`). */
   readonly fleet: () => readonly (Pick<FleetSession, 'id' | 'wrapper' | 'project' | 'unmeasured'> & RowStandingFacts)[] | null;
+  /** The kit pins of the latest listed tick, keyed by session id (Kit W2, D-9193; `FleetWatcher.currentKitPins`). Failure
+   *  contract: null when no tick has listed (the pins are unmeasured); an id with no entry has no pin; an entry's `pin` is the
+   *  pin, `unreadable` (its read failed) or `malformed` (read, not of its grammar). The three are never folded into no pin. */
+  readonly kitPins: () => ReadonlyMap<string, KitPinFacts> | null;
   readonly profileRoles: () => KitProfileRoles | null;
   readonly now: () => number;
 }
@@ -105,11 +110,12 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const got = viewOf(reply);
     if (got === null) return reply;
     const { db, view } = got;
-    return {
+    // The events ride beside the console's typed fields (the console never reads them), so the typed part is checked as its own value.
+    const answer = {
       ok: true, seeded: seededOf(view), seededAt: view.seededAt,
       packages: [...view.packages.values()], sources: [...view.sources.values()], layers: view.layers,
-      events: kitEvents(db, KIT_EVENTS_SHOWN),
-    };
+    } satisfies KitStoreAnswer;
+    return { ...answer, events: kitEvents(db, KIT_EVENTS_SHOWN) };
   });
 
   app.get('/api/kit/drift', async (_req, reply) => {
@@ -121,29 +127,32 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const fleet = deps.fleet();
     if (fleet === null) return refuseRoute(reply, 'fleet-unmeasured', { detail: 'no current fleet listing could be measured' });
     const lane = deps.profileRoles();
+    const pins = deps.kitPins();
     const census = new Map<string, CensusHome>(line.homes.map((h) => [h.account, h]));
     const seeded = seededOf(view);
     const layerOf = (scope: KitLayerScope, key: string): KitLayer | null => view.layers.find((l) => l.scope === scope && l.key === key) ?? null;
     const rows = fleet.filter((s) => rowStanding(s) !== 'gone').map((s) => {
       const session: DriftSession = { sessionId: s.id, account: measuredWrapperOf(s), project: s.project, role: lane?.roles.get(s.id) ?? 'unmeasured' };
-      return driftOf(session, census, (role) => decideKit({
+      const row = driftOf(session, census, (role) => decideKit({
         role, profile: FLEET_ROLES[role].launchProfile, roleLayer: layerOf('role', role), projectLayer: layerOf('project', s.project),
         flowPackages: [], store: view,
       }), seeded);
+      // Kit W2: the pin re-measured against the route's `kit` (`kitPinViewIn`).
+      return { ...row, pin: kitPinViewIn(pins, s.id) };
     });
     // The drift's own count of its homes (the parts a row reports on), not the seed's.
-    return { ok: true, rows, census: driftHomesOf(line), rolesAt: lane?.at ?? null };
+    return { ok: true, rows, census: driftHomesOf(line), rolesAt: lane?.at ?? null } satisfies KitDriftAnswer;
   });
 
   app.get('/api/kit/seed', async (_req, reply) => {
     const got = viewOf(reply);
     if (got === null) return reply;
-    if (seededOf(got.view)) return { ok: true, seeded: true };
+    if (seededOf(got.view)) return { ok: true, seeded: true } satisfies KitSeedAnswer;
     const line = await censusOf(reply);
     if (line === null) return reply;
     const plan = seedOf(line);
     if ('kind' in plan) return refuseRoute(reply, 'no-homes-read', { detail: 'no account home could be read, so there is nothing to seed from' });
-    return { ok: true, seeded: false, plan, expect: seedExpectationOf(plan) };
+    return { ok: true, seeded: false, plan, expect: seedExpectationOf(plan), roleLayersHeld: roleLayersHeldOf(got.view.layers) } satisfies KitSeedAnswer;
   });
 
   app.post('/api/kit/seed', async (req, reply) => {
@@ -170,6 +179,7 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const w = storeWrite(reply, 'seed', () => applySeed(got.db, plan, String(gate.actor), deps.now()));
     if (!w.ok) return reply;
     if (w.value === 'already-seeded') return refuseRoute(reply, 'already-seeded');
+    if (w.value === 'role-layers-exist') return refuseRoute(reply, 'role-layers-exist');
     return { ok: true, seeded: true, packages: plan.packages.length, sources: plan.sources.length, layers: plan.roleLayers.length };
   });
 
@@ -185,6 +195,8 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const got = viewOf(reply);
     if (got === null) return reply;
     const after: KitLayer = { scope: scope as KitLayerScope, key, packages };
+    const seedFirst = layerSeedRefusalOf(after, got.view);
+    if (seedFirst !== null) return refuseRoute(reply, seedFirst);
     const refusal = layerRefusalOf(after, got.view);
     if (refusal !== null) return refuseRoute(reply, refusal.word, { packages: refusal.packages });
     const before = got.view.layers.find((l) => l.scope === after.scope && l.key === after.key) ?? null;

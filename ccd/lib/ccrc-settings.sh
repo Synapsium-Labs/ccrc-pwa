@@ -211,18 +211,20 @@ _box_unit_env() {   # <KEY>
   fi
   if [ "$expund" -eq 1 ] || { [ "$envund" -eq 1 ] && [ "$BUE_SRC" != "$CCRC_EXPOSURE_FILE" ]; }; then
     f="$BOX_ENV_FILE"; [ "$expund" -eq 1 ] && f="$CCRC_EXPOSURE_FILE"
+    # Wave 207 (review 4377 A5): the expose verb rewrites the exposure file only, so only its causes say so.
+    local xe=""; [ "$f" != "$CCRC_EXPOSURE_FILE" ] || xe=" (ccrc expose rewrites the exposure file)"
     BUE_VAL=""; BUE_SRC=""; BUE_NAMED=0
     whole="$envwhole"; wline="$envline"
     if [ "$expund" -eq 1 ]; then whole="$expwhole"; wline="$expline"; fi
     case "$whole" in
       cr)   BUE_WHY="$f line $wline has a carriage return inside a line, and systemd ends a line at one, so what the unit receives from that file is not decided here"
-            BUE_FIX="save $f with one line ending per line (LF, or CRLF) and no bare carriage return inside a line (ccrc expose rewrites the exposure file)" ;;
+            BUE_FIX="save $f with one line ending per line (LF, or CRLF) and no bare carriage return inside a line$xe" ;;
       nul)  BUE_WHY="$f holds a NUL byte, which systemd does not accept in an EnvironmentFile= (the unit's lines are optional, so it carries on without the file), so what the unit receives from that file is not decided here"
-            BUE_FIX="remove the NUL byte from $f (ccrc expose rewrites the exposure file)" ;;
+            BUE_FIX="remove the NUL byte from $f$xe" ;;
       utf8) BUE_WHY="$f line $wline has a non-ASCII byte in a NAME=value line (or in a comment-looking line a multi-line value may swallow), and systemd skips a file whose keys or values are not valid UTF-8, which this reader does not check, so what the unit receives from that file is not decided here"
-            BUE_FIX="keep every NAME=value line of $f to ASCII (a non-ASCII host goes in as its punycode xn-- form; comments may stay unless a value above them spans lines (a line ending in a backslash, or a quote left open) — then fix that value or make the comment ASCII), then re-run (ccrc expose rewrites the exposure file)" ;;
+            BUE_FIX="keep every NAME=value line of $f to ASCII (a non-ASCII host goes in as its punycode xn-- form; comments may stay unless a value above them spans lines (a line ending in a backslash, or a quote left open) — then fix that value or make the comment ASCII), then re-run$xe" ;;
       *)    BUE_WHY="$f names $key in a shape this reader does not decide (a space around '=', an export prefix, a backslash, a quote that is not one whole pair, a quote left open on an earlier line, or a line after one ending in a backslash)"
-            BUE_FIX="rewrite the line naming $key in $f, or the line above it when that one ends in a backslash, as KEY=value: no space before or after '=', no export, no backslash, no quote except one whole pair around the value, and no quote left open on an earlier line (ccrc expose rewrites the exposure file)" ;;
+            BUE_FIX="rewrite the line naming $key in $f, or the line above it when that one ends in a backslash, as KEY=value: no space before or after '=', no export, no backslash, no quote except one whole pair around the value, and no quote left open on an earlier line$xe" ;;
     esac
     return 3
   fi
@@ -262,17 +264,18 @@ _box_unit_env_shell() {   # <KEY>
   fi
   [ -z "$bad" ] && return 0
   BUE_VAL=""; BUE_SRC=""; BUE_NAMED=0
+  local xe=""; [ "$bad" != "${CCRC_EXPOSURE_FILE:-}" ] || xe=" (ccrc expose rewrites the exposure file)"   # wave 207, A5
   case "$BEP_CAUSE" in
     # D-3832: no line number — /bin/bash 3.2 drops everything after the first NUL in the FILE, so the cause is the file's.
     nul) BUE_WHY="$bad holds a NUL byte, and on macOS the launchd job sources both env files with /bin/bash, which stops reading a file at its first NUL byte, so what the job sets from that file is not decided here"
-         BUE_FIX="remove the NUL byte from $bad (ccrc expose rewrites the exposure file)" ;;
+         BUE_FIX="remove the NUL byte from $bad$xe" ;;
     cr) BUE_WHY="$bad line $BEP_LINE carries a carriage return, which bash keeps in the value — on macOS the launchd job sources both env files with bash"
-        BUE_FIX="save $bad without carriage returns (ccrc expose rewrites the exposure file)" ;;
+        BUE_FIX="save $bad without carriage returns$xe" ;;
     # D-3980: the cause and the line, never the variable (A1), and none of them called read-only (A5).
     name) BUE_WHY="$bad line $BEP_LINE assigns a variable /bin/bash reserves, and on macOS the launchd job sources both env files with /bin/bash, which can stop at such an assignment before the server starts (in POSIX mode, which one of them turns on, or, for two of them, a value that is not a number)"
-          BUE_FIX="delete line $BEP_LINE of $bad, or rename the variable it sets (ccrc expose rewrites the exposure file)" ;;
+          BUE_FIX="delete line $BEP_LINE of $bad, or rename the variable it sets$xe" ;;
     *)  BUE_WHY="$bad line $BEP_LINE is not a plain NAME=value line, and on macOS the launchd job sources both env files with bash, so that line can change what they set"
-        BUE_FIX="rewrite line $BEP_LINE of $bad as NAME=value, with a value of letters, digits and _./:@%+,=- only, or one whole '…' pair, or one whole \"…\" pair with no \$, backtick, backslash or \" inside — or delete it (ccrc expose rewrites the exposure file)" ;;
+        BUE_FIX="rewrite line $BEP_LINE of $bad as NAME=value, with a value of letters, digits and _./:@%+,=- only, or one whole '…' pair, or one whole \"…\" pair with no \$, backtick, backslash or \" inside — or delete it$xe" ;;
   esac
   return 3
 }

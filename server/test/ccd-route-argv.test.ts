@@ -673,16 +673,24 @@ describe('_route_argv_check IS cmd_route\'s validator, measured against the ship
     // count is five rather than four plus one. SIX still, with the model-class arm's A3.3 lane (`ROUTE_ARGV_LANE`, the caller's chosen lane, which rides apart from the pairs and is argv-only because `cmd_route` reads its lane off the record: it rewrote the signature line and added no line); SIX since the Overlord W1's pool set: the refusal of `poolset` and
     // `acctorder` on a mint's `--route` (open question 10), argv-only because `cmd_route` is the set's one writer; the same
     // line refuses `mailhold` (mid-turn mail plan Task 3.2), whose one writer is the projection lane through `cmd_route`. So does `advisor` (the coordinator advisor, D-8967), whose one writer is the launch-profile lane.
+    // EIGHT since Kit W2 (D-9193): the two `kit` refusals are argv-only, because `cmd_route` refuses `kit` in every form
+    // with a sentence of its own (the field is mint-only), so neither of these lines can have a counterpart there.
     expect(only).toEqual([
       `local kv f v rc cls="" eff="" seen="" lane="\${ROUTE_ARGV_LANE-}" subj`,
       `for kv in "$@"; do`,
       `[[ "$kv" == *=* ]] || die "bad --route '$kv' (want <field>=<value>)"`,
       `[[ "$f" == poolset || "$f" == acctorder || "$f" == mailhold || "$f" == advisor ]] && die "'$f' is written only by ccd route --session; nothing was touched"`,
+      `[[ "$f" == kit && "\${ROUTE_ARGV_MINT-}" != ws-add ]] && die "kit-mint-only: the kit is written once, at ws-add's mint; nothing was touched"`,
+      `[[ "$f" == kit && -n "\${CLAUDECODE:-}" ]] && die "kit-mint-only: a Claude Code session may not mint a kit; nothing was touched"`,
       `_route_word_in "$f" "$seen" && die "--route $f given twice — one value per field; nothing was touched"; seen+="$f "`,
       `return 0`,
     ]);
     const dies = only.filter((l) => l.includes('die '));
-    expect(dies).toHaveLength(3);
+    expect(dies).toHaveLength(5);
+    // The kit's two: cmd_route refuses the field outright, by its own sentence.
+    expect(dies[2]).toContain('kit-mint-only');
+    expect(dies[3]).toContain('kit-mint-only');
+    expect(verb.some((l) => l.includes('kit-mint-only: the kit is written once, at the mint'))).toBe(true);
     // The well-formedness refusal is the SAME sentence on both sides, each flag
     // spelled as the caller typed it...
     expect(verb).toContain(dies[0]!.replace('--route', '--set'));
@@ -694,7 +702,7 @@ describe('_route_argv_check IS cmd_route\'s validator, measured against the ship
     // `cmd_route` IS the one writer of a set, so it must accept both fields there.
     expect(dies[1]).toContain('written only by ccd route --session');
     expect(verb.some((l) => l.includes('written only by ccd route --session'))).toBe(false);
-    expect(dies[2]).toContain('given twice');
+    expect(dies[4]).toContain('given twice');
     expect(verb.some((l) => l.includes('given twice'))).toBe(false);
   });
 });

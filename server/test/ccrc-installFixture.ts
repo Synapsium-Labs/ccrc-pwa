@@ -555,6 +555,8 @@ export function ccrcEnv(home: string, omit: string[] = []): NodeJS.ProcessEnv {
     '  have="$have${have:+,}${f##*/.config/systemd/user/}"',
     'done',
     'printf \'%s\\t%s\\n\' "$*" "$have" >> "$HOME/systemctl-calls"',
+    // Wave 209 (desktop polish): doctor's caddy check asks system-scope `is-enabled caddy`; a fresh box has no Caddy.
+    '[ "$1" = "is-enabled" ] && [ -n "$2" ] && [ -z "$3" ] && { echo not-found; exit 4; }',
     '[ "$1" = "--user" ] || { echo "fixture systemctl: unexpected argv: $*" >&2; exit 90; }',
     'shift',
     // Plan 2b-2 Task 10: the codex tiers' verbs, BEFORE this stub's own arms —

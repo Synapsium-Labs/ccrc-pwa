@@ -127,10 +127,13 @@ export function unrecordedBuilds(records: readonly ClaudeBuildRecord[], seen: re
   return [...out].sort(newestFirst);
 }
 
-/** The build to send next, or null: the newest `queued` build never tried, or last tried at least
- *  {@link BUILD_CAPTURE_RETRY_MS} before `now`. */
-export function nextCaptureJob(records: readonly ClaudeBuildRecord[], now: number): string | null {
-  const due = records.filter((r) => r.capture === 'queued' && isClaudeVersion(r.build)
+/** The build to send next, or null: the newest `queued` build a session still runs (`versions`, the sessions' builds) never
+ *  tried, or last tried at least {@link BUILD_CAPTURE_RETRY_MS} before `now`. A build no session runs is not sent (overlord
+ *  wave 281, as {@link capturesToRetry}'s review 3234 F5): the fleet's copy of it is gone with its last session, so every try
+ *  was a refused copy, each the queue's newest try, which the console named as why nothing could be captured. Its row stays
+ *  queued, and a session that runs it again sends it. */
+export function nextCaptureJob(records: readonly ClaudeBuildRecord[], now: number, versions: readonly (string | null)[]): string | null {
+  const due = records.filter((r) => r.capture === 'queued' && isClaudeVersion(r.build) && versions.includes(r.build)
     && (r.lastAttemptAt === null || now - r.lastAttemptAt >= BUILD_CAPTURE_RETRY_MS));
   return due.map((r) => r.build).sort(newestFirst)[0] ?? null;
 }
@@ -146,7 +149,8 @@ export function captureRetryAfterMs(fails: number): number {
 
 /** Where a build's capture stands for the operator: `trusted`; `queued` (ccrc is capturing it); `retrying` (its capture
  *  failed and ccrc captures it again `at`, the `fails`-th of {@link BUILD_CAPTURE_FAIL_CEILING}); `given-up` (ccrc has stopped
- *  retrying, so only the operator's Capture again sends it). Only `given-up` waits on the operator. */
+ *  retrying: the operator's Capture again sends it, and ccrc sends it once more by itself only when its verdict names an
+ *  older runner, {@link capturesToRetryForRunner}). Only `given-up` waits on the operator. */
 export type CaptureStanding =
   | { readonly kind: 'trusted' | 'queued' }
   | { readonly kind: 'retrying'; readonly fails: number; readonly at: number }
@@ -161,9 +165,54 @@ export function captureStandingOf(r: ClaudeBuildRecord): CaptureStanding {
   return { kind: 'retrying', fails: r.fails, at: (r.verdictAt ?? 0) + captureRetryAfterMs(r.fails) };
 }
 
-/** Whether ccrc has stopped capturing the build by itself: only the operator's Capture again sends it now. */
+/** Whether ccrc has stopped capturing the build by itself: the operator's Capture again sends it now, or, when its verdict
+ *  names an older runner, {@link capturesToRetryForRunner}. */
 export function captureGivenUp(r: ClaudeBuildRecord): boolean {
   return captureStandingOf(r).kind === 'given-up';
+}
+
+// ── the runner's revision (overlord wave 281) ────────────────────────────────────────────────────────────────────
+//
+// A build can fail its capture because the RUNNER could not drive it (the stand-in, the seeded config or the grammar fell
+// behind a new build), not because the build broke a contract ccrc relies on. Every verdict's output names the revision of
+// the runner that judged it (`claudeBuildCapture.ts#replayCapture`, one line just before the verdict), and a build given up
+// under an older revision is captured again once a newer runner can judge it (`capturesToRetryForRunner`).
+
+/** The capture runner's revision: raised by one whenever the drive, the stand-in, the seeded config or the grammar changes
+ *  what a capture can judge, so a build given up under the older runner is captured again. 1 is every runner before this
+ *  line existed; 2 reads the turn behind a trailing system message, pins the default permission mode and admits the
+ *  2.1.330 shapes (overlord wave 281). */
+export const CAPTURE_RUNNER_REVISION = 2;
+
+/** The line a verdict's output names its runner with, and its one reader's pattern. */
+export const captureRunnerLine = (revision: number): string => `runner: revision ${revision}`;
+const RUNNER_LINE = /^runner: revision ([1-9][0-9]{0,5})$/m;
+
+/** The runner revision an output names: its line's number, or 1 (a runner before the line) when it names none or the output
+ *  is null. ONE reader of the line. */
+export function captureRunnerRevisionOf(output: string | null): number {
+  const m = output === null ? null : RUNNER_LINE.exec(output);
+  return m === null ? 1 : Number(m[1]);
+}
+
+/** How long after a given-up verdict under an older runner the build waits before it is captured again: four hours, the
+ *  ladder's next step after its last (an hour, then two). A test box still running the older runner (a rollout half done)
+ *  judges it again under that runner and gives up again, so the ladder repeats about every seven hours while the box runs
+ *  an older runner, silently: such a give-up raises no push and no item ({@link givenUpToTell}). The build stays untrusted
+ *  all the while, so a child's permission prompt on it is refused and reaches the operator in the pane, as for any untrusted
+ *  build, and the Test box card shows why. A box that never takes the newer release re-runs the ladder for as long as it
+ *  lags. */
+export const CAPTURE_RUNNER_RETRY_MS = captureRetryAfterMs(BUILD_CAPTURE_FAIL_CEILING);
+
+/** The given-up builds ccrc captures again at `now` by itself because an older runner judged them: given up, a session still
+ *  runs the build (`versions`), its last verdict names a runner revision below {@link CAPTURE_RUNNER_REVISION}, and that
+ *  verdict is at least {@link CAPTURE_RUNNER_RETRY_MS} old. Newest first. The lane requeues each with a fresh ladder, so the
+ *  newer runner gets every try a new build gets; once it has judged the build, the output names its revision and this rule is
+ *  done with the build, pass or fail. */
+export function capturesToRetryForRunner(records: readonly ClaudeBuildRecord[], now: number, versions: readonly (string | null)[]): string[] {
+  return records.filter((r) => captureGivenUp(r) && r.capture === 'fail' && versions.includes(r.build)
+    && captureRunnerRevisionOf(r.output) < CAPTURE_RUNNER_REVISION && now - (r.verdictAt ?? 0) >= CAPTURE_RUNNER_RETRY_MS)
+    .map((r) => r.build).sort(newestFirst);
 }
 
 /** The failed builds ccrc captures again at `now` by itself: each `retrying` one whose time has come and that a session still
@@ -173,10 +222,13 @@ export function capturesToRetry(records: readonly ClaudeBuildRecord[], now: numb
     .map((r) => r.build).sort(newestFirst);
 }
 
-/** Whether ccrc tells the operator it gave up on `r`: given up, and a session still runs the build. One no session runs gives
- *  up quietly, with no push and no item (review 3234 F5). */
+/** Whether ccrc tells the operator it gave up on `r`: given up, a session still runs the build, and the verdict names the
+ *  current runner revision. One no session runs gives up quietly, with no push and no item (review 3234 F5); so does one an
+ *  older or unnamed runner judged (overlord wave 281, fix round 1 F2), which {@link capturesToRetryForRunner} sends again.
+ *  While a box runs an older runner such a build raises no push and no item; it stays untrusted, so a child's permission
+ *  prompt on it is refused and reaches the operator in the pane, as for any untrusted build, and the Test box card shows why. */
 export function givenUpToTell(r: ClaudeBuildRecord, versions: readonly (string | null)[]): boolean {
-  return captureGivenUp(r) && versions.includes(r.build);
+  return captureGivenUp(r) && versions.includes(r.build) && captureRunnerRevisionOf(r.output) >= CAPTURE_RUNNER_REVISION;
 }
 
 // ── one pass's acts (spec §2.2, D7) ─────────────────────────────────────────────────────────────────────────────
@@ -208,13 +260,15 @@ export function captureTryOf(steps: readonly CapturePassStep[]): BuildCaptureTry
   return last === undefined || last === 'copied' ? 'not-started' : last;
 }
 
-/** Why the queue cannot capture anything right now, read from the record alone: the queued build it tried last sent
- *  nothing, and why (its not-sent word). Null when no queued build was tried, or the last try sent a job. The console
- *  says it, so the operator is never left waiting on a capture that cannot happen. */
+/** Why the queue cannot capture anything right now, read from the record alone: the queue's newest try sent nothing, and
+ *  why (its not-sent word). Null when nothing was tried, or the newest try sent a job, whatever its row says since: a try that
+ *  went out and then got its verdict is still the queue's newest act (overlord wave 281; read as no try, the line fell back
+ *  to an older queued build's refusal, one the fleet no longer held). The console says it, so the operator is never left
+ *  waiting on a capture that cannot happen. */
 export function captureBlockedBy(records: readonly ClaudeBuildRecord[]): BuildCaptureNotSent | null {
   let last: ClaudeBuildRecord | null = null;
   for (const r of records) {
-    if (r.capture !== 'queued' || r.lastAttemptAt === null) continue;
+    if (r.lastAttemptAt === null) continue;
     if (last === null || r.lastAttemptAt > (last.lastAttemptAt ?? 0)) last = r;
   }
   return last?.notSent ?? null;

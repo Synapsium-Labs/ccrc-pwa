@@ -18,6 +18,8 @@ import { KIT_HOMES_CAP } from '../src/ccdargv.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import type { CcdResult, RunCcd } from '../src/coord/ports.js';
+import { kitDigestOf } from '../src/kit/decideKit.js';
+import { encodeKitRoute, type KitPinFacts } from '../src/kit/kitRoute.js';
 import { applySeed, kitEvents, kitStoreView, setLayer } from '../src/kit/kitStore.js';
 import { registerKitRoutes, type KitProfileRoles, type KitRouteDeps } from '../src/kit/routes.js';
 import { answerMasked, buildServer, MASKED_GET_ROUTES } from '../src/server.js';
@@ -61,6 +63,7 @@ interface Rig {
   app: FastifyInstance; db: DatabaseSync; asks: Ask[]; runs: number; census: { value: CcdResult | (() => CcdResult) };
   gate: { refuse: boolean; refuseStepUpOnly: boolean };
   fleet: { sessions: FleetSession[] | null }; roles: { value: KitProfileRoles | null }; wall: { value: number };
+  pins: { value: ReadonlyMap<string, KitPinFacts> | null };
   state: { value: { ccdVerbs: string[] | null } | undefined }; dbWired: { value: boolean };
 }
 let apps: FastifyInstance[] = [];
@@ -79,7 +82,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
   const r: Rig = {
     app: Fastify(), db, asks: [], runs: 0, census: { value: ran(JSON.stringify(over.line ?? CENSUS)) },
     gate: { refuse: false, refuseStepUpOnly: false }, fleet: { sessions: [] }, roles: { value: null }, wall: { value: 5_000 },
-    state: { value: { ccdVerbs: [KIT_HOMES_CAP] } }, dbWired: { value: true },
+    pins: { value: new Map() }, state: { value: { ccdVerbs: [KIT_HOMES_CAP] } }, dbWired: { value: true },
   };
   const gate: AccountGate = (_req, reply, ask) => {
     r.asks.push(ask);
@@ -92,7 +95,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
   const runCcd: RunCcd = async () => { r.runs += 1; return typeof r.census.value === 'function' ? r.census.value() : r.census.value; };
   const deps: KitRouteDeps = {
     gate, db: () => (r.dbWired.value ? db : undefined), runCcd, fleetState: () => r.state.value, fleet: () => r.fleet.sessions,
-    profileRoles: () => r.roles.value, now: () => r.wall.value,
+    kitPins: () => r.pins.value, profileRoles: () => r.roles.value, now: () => r.wall.value,
   };
   registerKitRoutes(r.app, deps);
   apps.push(r.app);
@@ -102,7 +105,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
 const seedPlan = (): Parameters<typeof applySeed>[1] => ({
   homesRead: 2, homesUnread: ['acct-c'], packages: [PKG_A, PKG_B, PKG_H],
   sources: [{ name: 'market-a', kind: 'github', location: 'org-a/market-a', trusted: true }],
-  roleLayers: [{ scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }], majority: ['pkg-a@market-a'],
+  roleLayers: [{ scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }], majority: ['pkg-a@market-a'], leftOut: [],
 });
 const json = async (r: Rig, method: 'GET' | 'POST' | 'PUT', url: string, payload?: unknown): Promise<{ status: number; body: Record<string, any> }> => {
   const res = await r.app.inject({ method, url, ...(payload === undefined ? {} : { payload: payload as object }) });
@@ -177,6 +180,47 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
     expect(r.asks).toEqual([{ cap: KIT_HOMES_CAP, stepUp: true }]);
     expect(kitEvents(r.db, 10)).toEqual([{ at: 5_000, actor: ACTOR_TEXT, act: 'seed', detail: { homesRead: 2, homesUnread: ['acct-c'], packages: 2 } }]);
     expect(storeOf(r.db).packages.size).toBe(2);
+  });
+
+  it('the preview answers roleLayersHeld (sorted stored role keys), and a project layer is not one', async () => {
+    const r = await rig();
+    expect((await json(r, 'GET', '/api/kit/seed')).body['roleLayersHeld']).toEqual([]);
+    setLayer(r.db, { scope: 'project', key: 'project-a', packages: [] }, 'actor-op', 1_000);
+    expect((await json(r, 'GET', '/api/kit/seed')).body['roleLayersHeld']).toEqual([]);
+    setLayer(r.db, { scope: 'role', key: 'worker', packages: [] }, 'actor-op', 1_100);
+    setLayer(r.db, { scope: 'role', key: 'reviewer', packages: [] }, 'actor-op', 1_200);
+    expect((await json(r, 'GET', '/api/kit/seed')).body['roleLayersHeld']).toEqual(['reviewer', 'worker']);
+  });
+
+  it('apply refuses role-layers-exist (409) over a stored role layer and writes nothing; a project layer does not block it', async () => {
+    const r = await rig();
+    const expect0 = await previewExpectation(r);
+    setLayer(r.db, { scope: 'role', key: 'worker', packages: [] }, 'actor-op', 1_000);
+    const res = await json(r, 'POST', '/api/kit/seed', { expect: expect0 });
+    expect(res).toMatchObject({ status: 409, body: { ok: false, error: 'role-layers-exist' } });
+    expect(storeOf(r.db).packages.size).toBe(0);
+    expect(kitEvents(r.db, 10).map((e) => e.act)).toEqual(['layer']);
+    const p = await rig();
+    setLayer(p.db, { scope: 'project', key: 'project-a', packages: [] }, 'actor-op', 1_000);
+    expect((await json(p, 'POST', '/api/kit/seed', { expect: await previewExpectation(p) })).status).toBe(200);
+  });
+
+  it('the preview answers leftOut, and after apply no worker session of the account reads kit-refused', async () => {
+    const gone = { 'r@gone': true, 'pkg-a@market-a': true };
+    const inst = [plugin('r@gone'), plugin('pkg-a@market-a')];
+    const r = await rig({ line: { v: 1, verb: 'kit-homes', ok: true, homes: [
+      homeOf('acct-a', { installedPlugins: [plugin('pkg-a@market-a')], enabledPlugins: { 'pkg-a@market-a': true } }),
+      homeOf('acct-b', { installedPlugins: inst, enabledPlugins: gone }),
+      homeOf('acct-c', { installedPlugins: inst, enabledPlugins: gone }),
+    ] } });
+    const pre = await json(r, 'GET', '/api/kit/seed');
+    expect(pre.body['plan'].leftOut).toEqual([{ name: 'r@gone', reason: 'untrusted-source' }]);
+    expect((await json(r, 'POST', '/api/kit/seed', { expect: pre.body['expect'] })).status).toBe(200);
+    r.fleet.sessions = [session('acct-b-project-a', 'acct-b', 'project-a')];
+    r.roles.value = { at: 4_000, roles: new Map([['acct-b-project-a', 'worker' as FleetRole]]) };
+    const row = (await json(r, 'GET', '/api/kit/drift')).body['rows'][0];
+    expect(row.why).toBeNull();
+    expect(row.state).not.toBe('unmeasured');
   });
 
   it('apply again refuses already-seeded (409), before the census is read, and writes nothing more', async () => {
@@ -273,6 +317,25 @@ describe('PUT /api/kit/layers/:scope/:key', () => {
     expect(kitEvents(r.db, 1)[0]).toMatchObject({ act: 'layer', actor: ACTOR_TEXT, at: 5_000 });
   });
 
+  it('a role write before any seed is 409 seed-first and stores nothing; the seed still applies after it', async () => {
+    const r = await rig();
+    expect(await put(r, 'role', 'worker', { packages: [] })).toMatchObject({ status: 409, body: { ok: false, error: 'seed-first' } });
+    expect(layers(r)).toEqual([]);
+    expect(kitEvents(r.db, 10)).toEqual([]);
+    const pre = await json(r, 'GET', '/api/kit/seed');
+    expect(pre.body['roleLayersHeld']).toEqual([]);
+    expect((await json(r, 'POST', '/api/kit/seed', { expect: pre.body['expect'] })).status).toBe(200);
+  });
+
+  it('a project write before the seed is stored; a role write after the seed works', async () => {
+    const r = await rig();
+    expect((await put(r, 'project', 'project-a', { packages: [] })).status).toBe(200);
+    expect(layers(r)).toEqual([{ scope: 'project', key: 'project-a', packages: [] }]);
+    const pre = await json(r, 'GET', '/api/kit/seed');
+    expect((await json(r, 'POST', '/api/kit/seed', { expect: pre.body['expect'] })).status).toBe(200);
+    expect((await put(r, 'role', 'reviewer', { packages: [] })).status).toBe(200);
+  });
+
   it('a write that only narrows (or keeps) asks the gate with no step-up, at every ask', async () => {
     const r = await rig({ seeded: true });
     expect((await put(r, 'role', 'worker', { packages: [] })).body).toMatchObject({ ok: true, widened: false, packages: [] });
@@ -311,6 +374,9 @@ describe('PUT /api/kit/layers/:scope/:key', () => {
     expect(await put(r, 'role', 'manager', { packages: [] })).toMatchObject({ status: 400, body: { error: 'bad-role' } });
     expect(await put(r, 'project', '.hidden', { packages: [] })).toMatchObject({ status: 400, body: { error: 'bad-project' } });
     expect(await put(r, 'project', 'bad%20name', { packages: [] })).toMatchObject({ status: 400, body: { error: 'bad-project' } });
+    // The slash arrives in the decoded parameter (C7): one project name, not a path.
+    expect(await put(r, 'project', 'project-a%2Fb', { packages: [] })).toMatchObject({ status: 400, body: { error: 'bad-project' } });
+    expect(storeOf(r.db).layers.find((l) => l.scope === 'project')).toBeUndefined();
     for (const body of [undefined, {}, { packages: 'pkg-a@market-a' }, { packages: [1] }]) {
       expect((await put(r, 'role', 'worker', body)).body, JSON.stringify(body)).toMatchObject({ error: 'bad-request' });
     }
@@ -413,6 +479,31 @@ describe('GET /api/kit/drift', () => {
       missing: ['pkg-b@market-a'], extra: ['pkg-h@market-a'], loadsNow: ['pkg-a@market-a', 'pkg-h@market-a'] });
     expect(row.kit.map((e: { name: string }) => e.name)).toEqual(['ccrc', 'pkg-a@market-a', 'pkg-b@market-a']);
     expect(r.asks).toEqual([]);
+  });
+
+  it('Kit W2: each row carries its session\'s pin through the port, re-measured against the route; none, unreadable and malformed stay apart', async () => {
+    const r = await rig({ seeded: true });
+    const entries = [{ name: 'ccrc', version: 'builtin', builtin: true }];
+    const pin = { mode: 'shadow' as const, role: 'reviewer' as const, digest: kitDigestOf(entries), entries, ccrcVersion: '0123456789ab',
+      at: 9, record: 'ok' as const, recordDetail: null };
+    const route = encodeKitRoute({ mode: 'shadow', role: 'reviewer', digest: pin.digest, entries })!;
+    const ids = ['acct-a-project-a', 'acct-b-project-a', 'acct-c-project-a', 'acct-d-project-a'];
+    r.fleet.sessions = ids.map((id) => session(id, id.slice(0, 6), 'project-a'));
+    r.pins.value = new Map<string, KitPinFacts>([
+      [ids[0]!, { pin, route, routeUnreadable: false }],
+      [ids[2]!, { pin: 'unreadable', route, routeUnreadable: false }],
+      [ids[3]!, { pin: 'malformed', route, routeUnreadable: false }],
+    ]);
+    const rows = (await json(r, 'GET', '/api/kit/drift')).body['rows'];
+    expect(rows.map((x: { sessionId: string; pin: unknown }) => [x.sessionId, x.pin])).toEqual([
+      [ids[0], { state: 'pinned', check: 'holds', pin }],
+      [ids[1], { state: 'none' }],
+      [ids[2], { state: 'unreadable', detail: 'the pin on the fleet box could not be read' }],
+      [ids[3], { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' }]]);
+    // The port unmeasured: every row says so, never none.
+    r.pins.value = null;
+    const unmeasured = (await json(r, 'GET', '/api/kit/drift')).body['rows'];
+    expect(unmeasured.map((x: { pin: unknown }) => x.pin)).toEqual(ids.map(() => ({ state: 'unreadable', detail: 'the pins of this listing were not measured' })));
   });
 
   it('a session whose presence is doubt is still listed: unmeasured is never dropped (rowStanding, D-6908)', async () => {
@@ -525,6 +616,40 @@ describe('GET /api/kit/drift', () => {
       expect(failed.statusCode).toBe(503);
       expect(failed.json()).toMatchObject({ error: 'fleet-unmeasured' });
       expect(failed.json().rows).toBeUndefined();
+    } finally {
+      await app?.close();
+      await quietWatcher(watcher);
+      coord.db.close();
+    }
+  });
+
+  it('Kit W2: the watcher answers the pins from its tick\'s own records, and the server wires them to the drift rows', async () => {
+    const home = mkTmp('ccrc-kit-drift-pins-');
+    const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
+    const deps = {
+      ...testDeps(home), coord, runCcd: async () => ran(JSON.stringify(CENSUS)),
+      fleetState: { connected: true, downSince: null, ccdVerbs: [KIT_HOMES_CAP], rosterFp: null, build: null },
+    };
+    const bus = new Bus();
+    const watcher = new FleetWatcher(deps, bus);
+    // No tick has listed: the pins are unmeasured, never an empty map.
+    expect(watcher.currentKitPins()).toBeNull();
+    const record = (id: string, extra: object): unknown => ({ id, route: { fields: { kit: 'v1:k' }, unreadable: [] }, ...extra });
+    (watcher as unknown as { tickFacts: unknown }).tickFacts = { listedAt: 4_000, limits: {}, panePids: new Map(),
+      listing: { ok: true }, records: new Map([['acct-a-project-a', record('acct-a-project-a', { kitPin: 'malformed' })],
+        ['acct-b-project-a', record('acct-b-project-a', {})]]) };
+    expect([...watcher.currentKitPins()!]).toEqual([['acct-a-project-a', { pin: 'malformed', route: 'v1:k', routeUnreadable: false }]]);
+    const prior = [session('acct-a-project-a', 'acct-a', 'project-a'), session('acct-b-project-a', 'acct-b', 'project-a')];
+    vi.spyOn(watcher, 'currentFleet').mockReturnValue(prior);
+    vi.spyOn(watcher, 'currentFleetListing').mockReturnValue({ sessions: prior, listedAt: 4_000 });
+    let app: FastifyInstance | undefined;
+    try {
+      const liveApp = await buildServer(deps, bus, watcher);
+      app = liveApp;
+      const rows = (await liveApp.inject({ method: 'GET', url: '/api/kit/drift' })).json().rows;
+      expect(rows.map((x: { sessionId: string; pin: unknown }) => [x.sessionId, x.pin])).toEqual([
+        ['acct-a-project-a', { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' }],
+        ['acct-b-project-a', { state: 'none' }]]);
     } finally {
       await app?.close();
       await quietWatcher(watcher);

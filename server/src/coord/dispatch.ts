@@ -8,9 +8,10 @@ import type { TurnVerdict } from './archiveDoor.js';
 import { fieldMeasured, readRegistryMeasured } from '../registry.js';
 import { readHookStateMeasured } from '../hookstate.js';
 import {
-  BROWSER_ROUTE_CAP, CCD_ARGV, CHILD_ARGV_CAP, ROUTE_ARGV_CAP, ROUTE_DEFAULT_CAP, capSupported, ccdCan, sweepDec, type ActorFlags,
+  BROWSER_ROUTE_CAP, CCD_ARGV, CHILD_ARGV_CAP, KIT_ROUTE_CAP, ROUTE_ARGV_CAP, ROUTE_DEFAULT_CAP, capSupported, ccdCan, sweepDec, type ActorFlags,
 } from '../ccdargv.js';
 import { type AdvanceResult, type CoordStore } from './store.js';
+import type { KitRouteDecision } from '../kit/kitRoute.js';
 import {
   clearRefusedDetail,
   holdReasonVerdict,
@@ -94,6 +95,12 @@ export type ClearResult = { ok: true } | { ok: false; error: string };
 export interface DispatchRunDeps {
   coord: CoordStore;
   io: FleetIO; cfg: CcrcConfig; runCcd: RunCcd; fleetState?: FleetState;
+  /**
+   * The kit a fresh spawn is minted with (Kit W2, D-9193; `server/src/kit/kitDispatch.ts#kitRouteForDispatch`), a PORT so this
+   * file holds no kit store. Optional, and legitimately so: absent is exactly the `kit-launch` row minting nothing, which is
+   * today's dispatch byte for byte, never a wrong kit.
+   */
+  kitRoute?: (run: DispatchRun) => KitRouteDecision;
   /**
    * Types the `/clear` a resumed worker is sent, and answers what the typing did (`sendPrompt`'s proof discipline,
    * with a human's draft stashed around it, D-5912). A PORT, for `turnVerdict`'s reason: `inject/send.ts` is L3,
@@ -657,6 +664,17 @@ async function spawnFresh(
   // sends the identical bare argv regardless of the cap, so an absent token never fires the omission event for a
   // wave that carried no routing to omit.
   if (routeFields !== null && !capSupported(deps.fleetState, ROUTE_ARGV_CAP)) coord.recordRunEvent(run.id, 'coordinator', 'route-omitted:no-route-argv-cap');
+  // THE KIT (Kit W2, D-9193): the mint-only route field `kit`, as `kitRouteFor` decided it. Sent only to a box that
+  // advertises `kit-route-v1` and parses `--route` at all: an older ccd refuses an unknown field for the WHOLE `ws-add`, which
+  // would stop the dispatch. Every omission is journalled, never a stop: in shadow a kit changes no launch.
+  const kit = deps.kitRoute?.(run) ?? { kind: 'none' as const };
+  if (kit.kind === 'refused') {
+    coord.recordRunEvent(run.id, 'coordinator', `kit-omitted:${kit.refusal}`);
+    console.warn(`ccrc-server: kit: run ${run.id} minted without a kit: ${kit.refusal}`);
+  } else if (kit.kind === 'route') {
+    if (capSupported(deps.fleetState, KIT_ROUTE_CAP) && capSupported(deps.fleetState, ROUTE_ARGV_CAP)) routeFields = { ...(routeFields ?? {}), kit: kit.value };
+    else coord.recordRunEvent(run.id, 'coordinator', 'kit-omitted:no-kit-route-cap');
+  }
   // THE CHILD (child-workspace reclamation, spec §5.1): every workspace this arm mints is a child of THIS run, so
   // `--child <run.id>` is sent unconditionally, EXCEPT to a box that has not said it parses the flag (`capSupported`:
   // no evidence REFUSES, since an older `cmd_ws_add` would bind `--child` as the project, D-410). A box without the

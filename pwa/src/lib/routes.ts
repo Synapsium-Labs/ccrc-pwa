@@ -62,6 +62,10 @@ export const ROUTES: readonly Route[] = [
   // The runs ledger (the runs rebuild, Task 11, D-8073; spec 2026-11-04 §8.6): every run, the switches and the lanes. A page
   // under Runs, reached from the board's foot; it sits before `run` only for reading order, `/runs/advanced` is no run number.
   { id: 'runs-advanced', pattern: /^\/runs\/advanced\/?$/, title: 'Advanced', top: false, path: null },
+  // The Flows screen (flows design 2026-11-19 §9) and one flow by its number; `accepts` is the run row's grammar, a
+  // canonical positive safe integer, because a flow's id is coord.db's integer key too.
+  { id: 'flows', pattern: /^\/flows\/?$/, title: 'Flows', top: true, path: '/flows' },
+  { id: 'flow', pattern: /^\/flows\/(\d+)\/?$/, title: 'Flow', top: false, path: null, accepts: isRunId },
   { id: 'accounts', pattern: /^\/accounts\/?$/, title: 'Accounts', top: true, path: '/accounts' },
   // `/docs` and every page under it, never `/docsearch` (design 2026-10-01 section 4.2).
   { id: 'docs', pattern: /^\/docs(?:\/|$)/, title: 'Docs', top: true, path: '/docs' },
@@ -78,6 +82,10 @@ export const ROUTES: readonly Route[] = [
   // The reader lab (the reader lab plan of 2026-11-03, Task 10): beside R19's page and of its shape; the palette offers it
   // as "Go to Settings › Reader lab". Its id is not `settings-…`, so the ladder renders the page itself.
   { id: 'reader-lab', pattern: /^\/settings\/reader-lab\/?$/, title: 'Reader lab', top: false, path: '/settings/reader-lab' },
+  // The Kit place (Kit W1 B1): what each session's kit is, how it drifts from its home, and the layers, packages and sources it is
+  // composed from. Not `top` and not under Settings' path, so "Go to" offers no row for it: its door is Settings' index row, a
+  // diagnostic-style link beside Reader lab's (no counted section), and the page itself says where Back goes.
+  { id: 'kit', pattern: /^\/kit\/?$/, title: 'Kit', top: false, path: '/kit' },
   // Any other id under Settings (D-5504): still Settings, which says "That section does not exist." above its index,
   // never the fallback, except a malformed escape (`/settings/%zz`), which is outside the table (`matchRoute`). No path, so
   // "Go to" leaves it out.

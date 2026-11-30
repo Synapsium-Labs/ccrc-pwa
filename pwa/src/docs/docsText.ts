@@ -584,6 +584,9 @@ export const DOCS_HEAD_TEXT = {
   githubMayDiffer: "GitHub's copy may differ from this view",
   githubOff: 'View on GitHub: {reason}',
   openCommitted: 'Open committed version',
+  /** The console's one explicit way to a browser tab of its own: the document, at the place the reader is on. The anchor's name is
+   *  these words and `NEW_TAB_WORDS` (`lib/docTab.ts`); its visible text adds a decorative arrow. */
+  openInBrowser: 'Open in browser',
   share: 'Share',
   shareUpdating: 'Updating to {short}…',
   export: 'Export',

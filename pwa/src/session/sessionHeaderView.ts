@@ -81,6 +81,14 @@ export type HeaderChip =
 
 export type HeaderChipKind = HeaderChip['kind'];
 
+/** The view's chip of `kind`, or `undefined` when the view draws none: the one reader the header's parts and the overview
+ *  card's sections ask. */
+export function headerChip<K extends HeaderChipKind>(
+  view: { readonly chips: readonly HeaderChip[] }, kind: K,
+): Extract<HeaderChip, { kind: K }> | undefined {
+  return view.chips.find((c): c is Extract<HeaderChip, { kind: K }> => c.kind === kind);
+}
+
 export interface SessionHeaderView {
   title: string;
   crumb: string | null;

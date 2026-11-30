@@ -44,7 +44,7 @@ seen), **sourced** (read from the code) or **inferred**. The coordinator's rulin
   sentence on the session screen.
 - **Sourced.** Command K: the sheet's first row (`Open the command palette`), Instrument's command field, and the
   palette itself, which shows each command's keys on its row.
-- **Measured by reading `main` at 1881624caf, before the ruling.** With the strip gone and nothing added, nothing a
+- **Sourced (read at `main` 1881624caf, before the ruling).** With the strip gone and nothing added, nothing a
   sighted person sees at a desk with a fine pointer named Esc as the stop key: the header's `esc` keycap is drawn only
   where the pointer is not fine (`sessionHeaderView.ts`, `stop.shown` is `!finePointer`), the sheet listed no Enter,
   Shift+Enter or Esc row, no command is bound to those keys, and the composer's Stop buttons carry no key. I reported it
@@ -54,10 +54,11 @@ seen), **sourced** (read from the code) or **inferred**. The coordinator's rulin
 
 - **Sourced.** These still give Refined "key hints under the composer": the two-skins design
   (`docs/superpowers/specs/2026-10-15-ccrc-two-skins-design.md`, its laptop row and its "Key hints" decision row), the
-  skins W2 shells plan (`docs/superpowers/plans/2026-10-18-ccrc-skins-w2-shells.md`, Task S7c and its file table), and
-  the session helpers notes `hf2.md` and `h3.md` in this folder (their measured records of the key-hint row). The
-  operator's word of 2026-11-29 supersedes them for the strip. They are not edited in this pull request: specs, plans
-  and ledger files are not a wave's to edit, and the notes were true when written.
+  skins W2 shells plan (`docs/superpowers/plans/2026-10-18-ccrc-skins-w2-shells.md`, Task S7c and its file table, and
+  more lines around them; wave 210 below names them), and the desktop polish task notes `hf2.md` and `h3.md` in this
+  folder (their measured records of the key-hint row). The operator's word of 2026-11-29 supersedes them for the strip.
+  They are not edited in this pull request: specs, plans and ledger files are not a wave's to edit, and the notes were
+  true when written. Wave 210 below completes the list.
 
 ## The tests that read the strip, and what each guards now
 
@@ -121,3 +122,162 @@ seen), **sourced** (read from the code) or **inferred**. The coordinator's rulin
 - **Measured.** Screenshots of the composer's foot at 1600 in each skin and theme, from the browser tests' own fixture app
   (`CCRC_SHOTS`), before (the new case run over `main`'s code) and after, are kept under the worker's temp root and named
   in the wave-done mail; they are not committed.
+
+## Desktop polish wave 210: the carries of review 4385
+
+Wave 210 of Desktop polish takes the findings review 4385 left on wave 205 (ticket composer-hints-review-4385-carries):
+F4 as the coordinator ruled it, F5, A1, and the words of F2, F3, F6 and A2. It changes no key's behaviour, the session
+header or the left panel. The labels are the ones above.
+
+### What changed
+
+- **Sourced (F4, the coordinator's ruling).** The sheet lists Send (Enter) and New line (Shift+Enter) wherever a composer
+  is mounted under a fine pointer, so the Overlord chat's route lists them too: its composer is the same `Composer`, and
+  Enter sends there as on a session. "Stop the turn, outside the message box" (Esc) stays where Escape is bound, the session
+  screen. One source decides both: the mounted composer publishes its keys in the shared target slot
+  (`pwa/src/session/composerKeys.ts`, new; `command/targetSlot.ts`'s third slot), the way `SessionFlows` publishes the
+  session, and `CommandLayer` reads it in place of the session target. What it publishes is `escapeInterrupt`, the prop the
+  session screen already passes beside its `useEscapeInterrupt` call, so one prop now says "this page binds Escape" to the
+  spoken sentence and to the sheet. The rows are `COMPOSER_KEYS` (was `SESSION_KEYS`), each marked whether it needs that
+  prop. The gate stays the composer and the pointer, not the state: the Overlord chat before it is designated (its box
+  disabled) lists Send and New line, as a dead or asleep session already did (round 1's A4).
+- **Sourced (A2).** Beside the rows the footnote says "Send and New line act in the message box, and Esc outside it."
+  (the Esc clause only where the Esc row is listed), so its "with no Ctrl, Alt or ⌘ held" speaks of the other single keys
+  only; `useEscapeInterrupt` checks no modifier. Fix round 1 changes the clause to "and Esc outside text fields" (below).
+- **Sourced (A1, the sheet's rule).** The spoken sentence is said under a fine pointer at any width, the rule the sheet
+  uses, which is where Enter sends and the interrupt is bound. It takes no room, so it needs no width: `KEYS_SPOKEN_QUERY`
+  (the desk width and a fine pointer) is deleted, and the sentence reads the composer's own `finePointer`. I found no
+  reason the sentence needs the width.
+- **Sourced (F6).** The sentence says "Command K or Control K opens commands.", as `useShortcuts` takes either.
+- **Sourced (F2).** `chat.css`'s two pre-wave figures are tagged: the clip's "about 435px or less" is "measured before
+  desktop polish wave 205", with the new bound, about 401px (Refined) and 403px (Instrument) at 1280 wide, **inferred** by
+  extrapolating the margins `ask-inline`'s clip case measured at 390 and 398 (10.9 and 13.4px at 390, 2.9 and 5.4px at 398);
+  the short-window rule's "about 208px" card at 1280x600 is tagged the same way, with no new figure (not measured).
+- **Sourced (F3).** The note above: the read of `main` at 1881624caf is labelled sourced; `hf2.md` and `h3.md` are called
+  desktop polish task notes; the list of docs that still describe the strip is completed below.
+
+### Docs that still describe the strip, completed (F3)
+
+- **Sourced.** The desktop polish plan (`docs/superpowers/plans/2026-10-22-desktop-polish.md`): its `strips-give-way`
+  entry ("so the composer and its key-hint row stay inside the pane and the window", and the key-hint row cut under
+  Instrument's status bar), the parent record of `hf2.md`'s findings; and its review 1284 rulings, whose F7 accepts "the
+  hint line cut at the surface's edge" as the scroll cue at Refined 1920x1080, which may be the same strip (not settled by
+  reading: the inline ask has hint words of its own).
+- **Sourced.** The skins W2 shells plan (`docs/superpowers/plans/2026-10-18-ccrc-skins-w2-shells.md`), beyond Task S7c's
+  bullet and its file table: the task table's S7c row ("key hints under the composer") and S12 row ("key hints"), Task S7c's
+  heading, and its steps (the red case "the hints line renders at ≥900 under a fine pointer only", Step 2's "the hints", the
+  mutation table's "the hints line without the pointer query", and Step 4's "the hints line under the composer").
+- None of them is edited here, for the reason above. The list is what a search for the strip's words found in the specs and
+  plans; it may not be exhaustive.
+
+### The tests, and what each guards now
+
+- **Sourced.** `pwa/test/command-layer.test.tsx`: the sheet case keeps its subject (where Send, New line and Stop the turn
+  are listed, and the footnote under them); its session arm now mounts the screen's composer beside the header host, as
+  `SessionScreen` does, since the sheet learns the rows from the composer, and its footnote reads the Esc clause. A new
+  case renders the Overlord chat as its route does: under a fine pointer at a desk width and under it, the sheet lists Send
+  and New line and no Stop the turn, and the footnote says nothing of Esc; under a coarse pointer, none.
+- **Sourced.** `pwa/test/refined-session.test.tsx`: the sentence case keeps its subject (no strip, no key cap, the one
+  sentence where a keyboard exists) with its gate now a fine pointer at any width; the Escape case reads the new words. Two
+  new cases (F5): the Overlord chat, rendered as its route renders it, speaks the sentence with no Escape clause at a desk
+  width and under it, so `escapeInterrupt` passed at the chat's call site goes red; and a source census (no render reaches
+  the session screen's hook beside its composer) holds that every file rendering a `Composer` passes `escapeInterrupt` if
+  and only if it calls `useEscapeInterrupt`, so the session screen keeping the prop with its hook gone goes red.
+- **Sourced.** `pwa/browser/session-panel-words.browser.test.ts`: the spoken sentence it reads has the new words.
+
+### Evidence
+
+- **Measured, red first, on `main`'s code with the new tests:** five cases red by name: `command-layer` "on the Overlord
+  chat under a fine pointer the sheet lists Send and New line, never Stop the turn" (`fine true, wide true: Send: expected
+  false to be true`) and the sheet case (its footnote); `refined-session`'s sentence case, Escape case and Overlord chat case
+  (the old words). The census case was green on `main`, which is right there; it is proved by its mutants. The sentence
+  case's red on `main` came from the new words; its A1 arm is proved by mutant 4 below.
+- **Measured, a mutant per changed decision**, each applied to a scratch copy under the worker's temp root, run, and put
+  back; every one red on its own case (fix round 1, review 4419 A8: each named by the code it changed): (1) the sheet's
+  gate read from the session again, `CommandLayer.tsx`'s `composer === null || !finePointer` made `session === null ||
+  !finePointer`: the Overlord chat case red (`Send: expected false to be true`); (2) `escapeInterrupt` passed at the
+  Overlord chat's call site, `OverlordChat.tsx`'s `<Composer … leading={toggle} />` given `escapeInterrupt`: the Overlord
+  chat's sentence case, the census and the Overlord chat sheet case red, while `overlord-chat` and `overlord-chat-part`
+  stayed green, as the review found; (3) the session screen's hook removed with the prop kept, `SessionScreen.tsx`'s
+  `useEscapeInterrupt({` made `void ({`: the census red; (4) the sentence gated by a desk width again, `Composer.tsx`'s
+  `{finePointer && <p className="sr-only">` made `{finePointer && window.matchMedia('(min-width: 900px)').matches && …`:
+  the sentence case red at `wide false, fine true`, and the Overlord chat's sentence case; (5) the footnote without its Esc
+  clause, `CommandLayer.tsx`'s `', and Esc outside it'` emptied: the sheet case red; (6) the Stop row listed whatever the
+  prop says, `COMPOSER_KEYS.filter((k) => !k.escape || composer.escapeInterrupt)` made `… || true)`: the Overlord chat
+  sheet case red; (7) the composer not publishing, `Composer.tsx`'s `usePublishComposerKeys(escapeInterrupt);` made `void
+  usePublishComposerKeys;`: both sheet cases red.
+- **Measured, green, through the supported runner with the local flag.** Each alone: `command-layer` (65),
+  `overlord-chat` (54), `overlord-chat-part` (2), `refined-session` (10), `ask-inline` (135) and `target-slot` (3). The
+  pwa type check, clean. The whole pwa unit suite on its first full run after the build: 720 files, 24230 passed, 2
+  skipped; that run exited 1 because the test slice's memory cap killed vitest's own type-check process, which the type
+  check run alone covers (the same `tsconfig.json`). On the server: `single-definition`, `growth-check`, `growth-caps`,
+  `anchors`, `citations`, `deviation-refs`, `public-text`, `topology-clean` and `dtbd`, 63 files, 1983 passed. In a real
+  Chrome (the box's cached build, named by `CCRC_CHROME`; nothing installed), each alone: `session-panel-words` (26),
+  `ask-inline` (500, 12 skipped; its first try never started, a startup error while the slice's memory cap was killing
+  processes, and it passed alone on the re-run), `overlord-chat` (55), `vaul-motion` (80), `sheet-desktop-arm` (40),
+  `sheet-stack-hide` (10) and `sheet-focus-ring` (32); and the other 20 browser files that read the composer or open the
+  sheet, in four batches of five, all green (839 passed, 1 expected fail, 5 skipped), named here since fix round 1 (review
+  4419 A8): `auth-resume`, `helpers-rail`, `long-paste-attach`, `row-fit` and `console-spacing` (283 passed);
+  `chat-width`, `reader-mode-lab`, `role-fact`, `inspector-hide` and `instrument-desk` (157); `wheel-chain`,
+  `paste-chips`, `lanes-row`, `phone-bar` and `reader-mode` (244, 1 expected fail, 5 skipped); `lazy-screens`,
+  `build-behind`, `refined-bar`, `update-indicator` and `reader-frame` (155). No colour pairing changed, so `contrast`
+  was not run.
+- **A hook refusal, reported to the coordinator and ruled.** One shell line was refused before it ran. It held six unit
+  files run alone and a search of the ledger guard's header whose pattern held the short word for the process
+  environment. The refusal, word for word: "PreToolUse:Bash hook error: ccrc: this call is printing the whole
+  environment: an account-management act no fleet session runs, in any form (CLAUDE.md's SAFETY section; spec 2026-10-18
+  §3.1; D-6202). Adding, signing in, checking, enabling, disabling or removing a fleet account, and reading its secrets,
+  are the operator's, from the PWA's Accounts screen or their own shell. Switching accounts is never refused: `ccd
+  swap-self <lane>`, `ccd prefer` and `ccd swap` stay open." Nothing was re-run until the coordinator's ruling, which allowed
+  the six files each alone and the guard's header read with the file tool; the six are above.
+- **Measured.** The ledger guard, run as a script on the commit: passed by its `Ledger-Edit` trailer (this note), and its
+  layout arm ok.
+
+### Fix round 1 (review 4419)
+
+Review 4419 found nothing that must not reach main and nothing important. The coordinator asked for one narrow round,
+because the new slot module and the real screen's prop stood with no jsdom case that went red when they broke. A6 (an
+AST read for the census) is a follow-up, not this round's.
+
+- **Sourced (A4).** `pwa/test/composer-keys.test.tsx` (new) holds the slot through the sheet a person opens: two composers
+  mounted, and the earlier one's unmount leaves the later one's keys; the open sheet follows a composer mounting and
+  unmounting under it; and a composer re-rendered with another `escapeInterrupt` replaces its keys, and its unmount after
+  the changes empties the slot.
+- **Sourced (A2, the coordinator's ruling).** A jsdom render reaches the real screen, so the census was not tightened: the
+  same file renders `SessionScreen` under the command layer, as `session-screen-refusals.test.tsx` does, opens the sheet and
+  expects Send, New line and Stop the turn, and the sentence's Escape clause.
+- **Sourced (A3).** `pwa/test/target-slot.test.ts`'s census names `session/composerKeys.ts` beside `SessionFlows` and
+  `inspectorShown`.
+- **Sourced (A1, the coordinator's ruling).** The footnote says "Send and New line act in the message box, and Esc outside
+  text fields.", the interrupt's true rule: it stands down in any input, textarea or editable element, and while a dialog
+  is open. The row title keeps "Stop the turn, outside the message box" (round 1's ruling: the message box is where an
+  operator types).
+- **Sourced (A5).** The command-layer sheet case's title says "… and none where no composer is mounted", which is what its
+  last arm checks; the Overlord chat's two rows are the next case's.
+- **Sourced (A7).** `Composer.tsx`'s header says what `onKeyDown` does: under a fine pointer a bare Enter sends and Enter
+  with any modifier held is a newline; under a coarse pointer Enter is a newline and Cmd/Ctrl+Enter sends.
+- **Sourced (A8).** The Evidence list above names the 20 batched browser files and each mutant by the code it changed.
+- **Measured, the round's mutants**, each applied to the scratch copy and put back, every one red on its own case: (R1)
+  `composerKeys.ts`'s unmount clear made unconditional, `slot.clear(latest.current)` made `slot.publish(null)`: "a
+  composer's unmount leaves the keys another composer published" red (`expected [] to deeply equal [ 'Send: Enter', …`);
+  (R2) no subscription, `slot.useValue()` made `slot.current()`: "the open sheet follows …" and the re-render case red;
+  (R3) the memo's dependencies emptied, `[escapeInterrupt]` made `[]`: the re-render case red ("no longer bound: no Stop
+  the turn"); (R4) `latest.current = mine;` deleted: the re-render case red ("unmounted after the changes: the slot is
+  empty"); (R5) `SessionScreen.tsx`'s bare `escapeInterrupt` made `escapeInterrupt={false}`, and (R6) the prop dropped:
+  the session screen case red each time; (R7) a slot of its own in `composerKeys.ts` in place of `createTargetSlot`:
+  `target-slot`'s census red; (R8) the footnote's old words, `', and Esc outside text fields'` made `', and Esc outside
+  it'`: the command-layer sheet case red. The four new cases were green on the round's code before any mutant.
+- **Measured, green, through the supported runner with the local flag, each alone:** `command-layer` (65), `target-slot`
+  (3), `refined-session` (10), `overlord-chat` (54), `ask-inline` (135) and `composer-keys` (4); the pwa type check, clean;
+  on the server, `single-definition`, `growth-check`, `growth-caps`, `anchors`, `citations`, `deviation-refs`,
+  `public-text`, `topology-clean` and `dtbd` (63 files, 1983 passed); in a real Chrome, `session-panel-words` (26) and
+  `sheet-desktop-arm` (40). The ledger guard passed by this round's `Ledger-Edit` trailer, its layout arm ok.
+- **Two hook refusals in this round, reported.** The graph gate refused two shell lines before they ran: a read-only
+  search of `SessionScreen.tsx` chained to the scratch mutant script, then the private-name scan my mail sends are gated on.
+  The refusal, word for word (the second differs only in "Denial 2 of 3"): "PreToolUse:Bash hook error: graphify gate:
+  this tree has a knowledge graph (104486 nodes, not an ancestor of HEAD) and this session has no answer from it yet.
+  Search tools open after one graph query that answers — run: `PATH="$HOME/.local/bin:$PATH" graphify query "<your
+  question in plain words>"` (`PATH="$HOME/.local/bin:$PATH" graphify path "<A>" "<B>"` for a relationship,
+  `PATH="$HOME/.local/bin:$PATH" graphify explain "<concept>"` for one concept). Denial 1 of 3; after 3 the gate opens
+  anyway." I asked how to proceed through a structured ask, whose answer was to run one graph query. I ran one, then the
+  scan, the report mail and the refused line as written.

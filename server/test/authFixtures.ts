@@ -144,6 +144,8 @@ export function plantConsoleUnit(home: string): void {
   // sources rides the environment, and node writes the bytes it prints (the label on the first line, the job after).
   const r = spawnSyncGroup('bash', ['-c', '. "$CCRC_PLANT_SRC"; l="$(_svc_label ccrc.service)"; printf "%s\\n" "$l"; _inst_plist_server "$l" "$HOME/.ccrc/logs/$l.log" server /usr/bin:/bin Background'],
     { env: { HOME: home, PATH: process.env['PATH'] ?? '/usr/bin:/bin', CCRC_PLANT_SRC: join(REPO, 'ccd', 'ccrc') }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  // Wave 207 (review 4377 A6): a spawn that never ran (`r.error`, with no stdout) throws this helper's own words.
+  if (r.error) throw new Error(`plantConsoleUnit: the job writer could not be started: ${r.error.message}`);
   const nl = r.stdout.indexOf('\n');
   if (r.status !== 0 || nl <= 0) throw new Error(`plantConsoleUnit: the job writer failed (status ${String(r.status)}): ${r.stderr}`);
   writeFileSync(join(dir, `${r.stdout.slice(0, nl)}.plist`), r.stdout.slice(nl + 1));

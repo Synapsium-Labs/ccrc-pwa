@@ -1,31 +1,25 @@
-// The Docs tab (desktop polish wave 174): at a desk a document opens in a browser tab of its own, and that tab draws the
-// Docs reader alone, so the operator can keep several documents open beside the sessions they came from. Pure (ring L1):
-// no store, no DOM, no clock.
+// The Docs tab (desktop polish wave 174): a browser tab whose first page is a Docs address draws the Docs reader alone, so a
+// document can be read in a window of its own beside the sessions. Pure (ring L1): no store, no DOM, no clock.
 //
 // WHAT A DOCS TAB IS (`isDocsTab`, the one definition). A tab is one of two kinds: the console, or a Docs tab, which draws
 // the reader alone. What a tab is comes from its history alone, never from its width (fix round 2, R2): it is a Docs tab
-// while it shows a Docs page and has shown only Docs pages, so a document opened in a tab of its own, at any width, stays
-// a Docs tab however its window is resized, and a console that shows a document in the app stays the console, as on main.
+// while it shows a Docs page and has shown only Docs pages, so a document that a tab loads first, at any width, stays a
+// Docs tab however its window is resized, and a console that shows a document in the app stays the console, as on main.
 // Its history survives a reload of the tab (`tabMark.ts` keeps "this tab has been the console" in the tab's own store).
+// The kind only ever falls: a Docs tab that moves to a console page is the console for good.
 //
-// ONE RULE FOR A CLICK, `opensNewTab`. An in-app link that crosses from one kind of tab to the other opens a NEW browser
-// tab, every time (an anchor's `target="_blank"`, never a named tab that a second click would reuse); a link that stays
-// within its kind moves in the tab as before. So, at a desk: the console's links to a document open a Docs tab; a Docs
-// tab's links to another document move within it; and a Docs tab's links to a console page (the link back, a session, a
-// run, the reader's own Back at the index) open the console in a new tab rather than drawing it in the Docs tab. Below the
-// desk width nothing opens a tab: a phone keeps documents inside the app, and a narrow Docs tab, which draws no bar (fix round
-// 3), goes back by the reader's Back at the index, which moves in place.
-//
-// THE WIDTH IS THE SHELL'S OWN DESK TEST (`DESK_QUERY`, `@ccrc/ui`, 900px), asked live, and it decides only whether a
-// click opens a tab: the callers pass its answer in, so this file names no breakpoint. Two readers ask the click rule, both in `useTabLink.ts`: `useTabLink` (an anchor's props)
-// and `useFollowLink` (a move made by a command or a button). The tab's kind reaches them from `App`, which asks
-// `isDocsTab`.
+// NO LINK OPENS A BROWSER TAB BY THIS FILE'S RULE, because there is no such rule. An ordinary in-app link, to a document or
+// to a console page, from the console or from a Docs tab, at any width, is an anchor with a real address whose plain click
+// moves THIS tab (`useTabLink`) and whose modified or middle click is the browser's; a command or a button that moves is
+// `navigate` (`useFollowLink`), both in `useTabLink.ts`. Neither reads the width or the tab's kind. The tab's kind reaches
+// the shell from `App`, which asks `isDocsTab`, and decides only what the tab draws.
 import { ROUTES, matchRoute } from './routes';
 
-/** The console's root, the address a Docs tab's link back opens: the route table's home row. */
+/** The console's root, the address a Docs tab's link back moves to: the route table's home row. */
 export const CONSOLE_ROOT: string = ROUTES.find((r) => r.id === 'home')!.path!;
 
-/** What a link that opens a new tab adds to its accessible name, so a screen reader hears where it goes. */
+/** What a link that opens a new browser tab adds to its accessible name, so a screen reader hears where it goes. No ordinary
+ *  Docs link uses it: it is for an explicit "open in a new tab" action, which names itself so. */
 export const NEW_TAB_WORDS = ', opens in a new tab';
 
 /** The path half of an in-app address: everything before its `?` or `#`. */
@@ -46,12 +40,4 @@ export function isDocsHref(href: string): boolean {
  *  shows, starting at the first page from what the tab was before its load (`wasConsoleTab`): once false, it stays false. */
 export function isDocsTab(path: string, docsSoFar: boolean): boolean {
   return docsSoFar && isDocsHref(path);
-}
-
-/** THE RULE: whether an in-app link to `href`, followed from a tab that is (`docsTab`) or is not a Docs tab, opens a new
- *  browser tab. True exactly at a desk when the link crosses between the console and the Docs reader. An address that is
- *  not in-app never opens a new tab by this rule: an outside link has its own (`openExternal`). */
-export function opensNewTab(href: string, desk: boolean, docsTab: boolean): boolean {
-  if (!desk || !href.startsWith('/') || href.startsWith('//')) return false;
-  return isDocsHref(href) !== docsTab;
 }

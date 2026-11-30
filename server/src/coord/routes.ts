@@ -67,6 +67,7 @@ import { advanceGate, advanceRequest, landingAdvanceReject, type AdvanceBody } f
 import { REVIEW_ROUND_CAP, reviewCapAsk, reviewCapNotice, reviewFindingsOf } from './reviewcap.js';
 import { dispatchRun, stampDispatchAttempt, type DispatchOutcome, type DispatchRunDeps, capsMeasured } from './dispatch.js';
 import { bindRunInPlace, type InPlaceOutcome } from './dispatch.js';   // D-6096: the in-place bind
+import { kitRouteForDispatch } from '../kit/kitDispatch.js';   // Kit W2 (D-9193): the kit a review dispatch mints
 import { inPlaceRequest } from './dispatchDecide.js';   // D-6096: the in-place body, shaped in L1 (review 2993 F8)
 import { capCountsWorkingArmed, capNow, sendBackCapCheck, workerReadings, type CapPorts } from './dispatch.js';
 import { waitOnSendBackRefusal } from './dispatch.js';   // D-6095: a send-back the cap refused waits (capacity Task 4)
@@ -1914,6 +1915,8 @@ export function registerCoordRoutes(
     }
     const dispatchDeps: DispatchRunDeps = { coord, io: deps.io, cfg: deps.cfg, runCcd: deps.runCcd,
       fleetState: deps.fleetState, sendClear: clearSender({ tmux: deps.tmux, queue: deps.queue }),
+      // Kit W2 (D-9193): the kit a fresh spawn is minted with, read from the `kit-launch` row and the kit store.
+      kitRoute: (r) => kitRouteForDispatch(coord, r),
       // The one place a wrapper becomes a directory, called from L4 where the
       // config already lives. `dispatch.ts` declares the port instead of
       // importing `configDirFor` itself, because `config.ts` imports
@@ -2606,11 +2609,16 @@ export function registerCoordRoutes(
 
   /** D-8289: Settings › Automation › Test box's build list (`GET`, the record as `CoordStore.claudeBuilds` reads it) and the
    *  operator's **Capture again** (`POST`, `{build}` and nothing else: a FAILED build goes back to the queue, which sends it on
-   *  its next pass). The GET also carries `deliveries`, the paste delivery recipe's standing per build (Desktop polish wave 178;
+   *  its next pass while a session runs that build). The GET also carries `deliveries`, the paste delivery recipe's standing per build (Desktop polish wave 178;
    *  `shared/deliveryLane.ts#deliveryViewsOf`, additive, no console surface reads it yet). Both session-gated, no box token: no machine lane reads or moves the trusted set. A record that cannot be
-   *  read is `unavailable`, never an empty list. */
-  const buildsAnswer = (reply: FastifyReply, coord: NonNullable<typeof deps.coord>): FastifyReply => {
-    try { return reply.code(200).send({ ok: true, claudeBuilds: coord.claudeBuilds(), deliveries: deliveryViewsOf(coord.claudeBuildDeliveries()) }); } catch (err) {
+   *  read is `unavailable`, never an empty list. Capture again's answer also carries `detail` on every accepted
+   *  requeue: words saying when the build is sent (on the next pass while a session runs it). */
+  const buildsAnswer = (reply: FastifyReply, coord: NonNullable<typeof deps.coord>, detail?: string): FastifyReply => {
+    try {
+      return reply.code(200).send({
+        ok: true, claudeBuilds: coord.claudeBuilds(), deliveries: deliveryViewsOf(coord.claudeBuildDeliveries()), ...(detail === undefined ? {} : { detail }),
+      });
+    } catch (err) {
       return refuseRoute(reply, 'unavailable', { detail: `the build record could not be read (${err instanceof Error ? err.message : String(err)})` });
     }
   };
@@ -2624,12 +2632,15 @@ export function registerCoordRoutes(
     const r = deps.coord.requeueClaudeBuild(body.build);
     if (r === 'unknown-build') return refuseRoute(reply, 'not-found', { detail: `no build ${body.build} is recorded` });
     if (r === 'not-failed') return refuseRoute(reply, 'conflict', { detail: `build ${body.build} has not failed its capture` });
+    // The queue sends only a build a session runs (`nextCaptureJob`, slug capture-queue-sends-run-builds-only), so the answer
+    // says when it goes, never that it goes on the next pass whatever runs.
+    const queuedWords = `build ${body.build} is queued for its capture again: the test box gets it on the next pass while a session runs this build`;
     if (deps.notifyLog) {
       const actor = deps.cfg.authEnabled ? deviceActor(sessionAuth(req).device) : 'flag-off';
       notice({ kind: 'coord', sessionId: '', title: 'Claude Code build sent to capture again', runId: null,
-        body: `build ${body.build} is queued for its capture again; by ${actor}` }, 'record-only', { degraded: 'capture re-queued, feed archive degraded' });
+        body: `${queuedWords}; by ${actor}` }, 'record-only', { degraded: 'capture re-queued, feed archive degraded' });
     }
-    return buildsAnswer(reply, deps.coord);
+    return buildsAnswer(reply, deps.coord, queuedWords);
   });
 
   /** `GET`/`POST /api/coord/caps` — the coordination cap becomes an

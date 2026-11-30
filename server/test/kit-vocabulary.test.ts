@@ -2,6 +2,7 @@
 // the type is checked against, the refusals are the five words of the plan, and the file's one import is a type-only one (L0).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { ccdSource } from './ccdWsHelpers.js';
 import { CENSUS_PARTS, KIT_CCRC_PACKAGE, KIT_LAYER_SCOPES, KIT_PACKAGE_KINDS, KIT_REFUSALS, KIT_SOURCE_KINDS } from '../../shared/kit.js';
 
 const SRC = readFileSync(new URL('../../shared/kit.ts', import.meta.url), 'utf8');
@@ -30,9 +31,24 @@ describe('shared/kit.ts, the Kit vocabulary', () => {
     expect(KIT_CCRC_PACKAGE).toBe('ccrc');
   });
 
-  it('is L0: its only import is the type-only import of the read-failure words', () => {
+  it('is L0: its only imports are type-only, the read-failure words and (Kit W2) the role vocabulary', () => {
     expect(SRC).not.toMatch(/^import (?!type )/m);
-    expect(SRC.match(/^import .*$/gm)).toEqual(["import type { ReadFailure } from './agent-protocol.js';"]);
+    expect(SRC.match(/^import .*$/gm)).toEqual(["import type { ReadFailure } from './agent-protocol.js';",
+      "import type { FleetRole } from './fleetRoles.js';"]);
     expect(SRC).toContain("export type CensusPartState = 'read' | 'malformed' | ReadFailure;");
+  });
+});
+
+describe('ccd/ccd, the census verb\'s marketplace kinds', () => {
+  it('_kit_marketplaces names exactly the source kinds of the vocabulary, less the fallback `other`', () => {
+    const src = ccdSource();
+    const open = src.indexOf('\n_kit_marketplaces() {');
+    expect(open, '_kit_marketplaces was not found in ccd/ccd').toBeGreaterThanOrEqual(0);
+    const close = src.indexOf('\n}\n', open);
+    expect(close).toBeGreaterThan(open);
+    const m = /\(\[([^\]]*)\] \| index\(\$k\)\)/.exec(src.slice(open, close + 3));
+    expect(m, 'the kind list was not found in the body').not.toBeNull();
+    const kinds = [...m![1]!.matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+    expect(kinds).toEqual(KIT_SOURCE_KINDS.filter((k) => k !== 'other'));
   });
 });

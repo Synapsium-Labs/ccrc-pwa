@@ -681,7 +681,10 @@ export function writeRcFlag(home: string, text: string): void {
  *  scopes from one file could not catch a check asking in the wrong one (a
  *  `--user is-active caddy` reads the OTHER namespace, finds nothing, and the
  *  PASS case reds). Any other argv is a loud failure — a status verb that
- *  started MUTATING a unit could not pass unnoticed. */
+ *  started MUTATING a unit could not pass unnoticed — except SYSTEM-scope
+ *  `disable`, which only a row running doctor's printed remedy asks (fix round 1,
+ *  A2; one enablement word per unit, so a unit enabled in both scopes is not
+ *  modelled). */
 export function stubSystemctl(home: string): void {
   stub(home, 'systemctl',
     'if [ "$1" = "--user" ] && [ "$2" = "is-active" ]; then\n'
@@ -732,6 +735,30 @@ export function stubSystemctl(home: string): void {
     + '  f="$HOME/fixture-system-unit-$2"\n'
     + '  if [ -f "$f" ]; then IFS= read -r v < "$f"; echo "$v"; [ "$v" = active ] && exit 0; exit 3; fi\n'
     + '  echo inactive; exit 3\n'
+    + 'fi\n'
+    // Wave 207 (review 4377 R1): SYSTEM-scope `is-enabled <unit>` answers from `<home>/fixture-system-enabled-<unit>`,
+    // each word with the exit systemd's is-enabled table gives it (wave 209: 0 for the enabled kinds, 4 for `not-found`,
+    // 1 otherwise); with the file absent it answers as older systemd does for a unit it has no file for. Wave 209 (4394
+    // A1): `<home>/fixture-system-enabled-raw-<unit>` plants any other answer — its first line the exit, the rest the
+    // text, on stderr as a failure prints it. Fix round 1 (F4): the older sentence's error text is the C library's, so
+    // under any LC_ALL but C it answers it translated, as a box set to another language would.
+    + 'if [ "$1" = "is-enabled" ] && [ -n "$2" ] && [ -z "$3" ]; then\n'
+    + '  f="$HOME/fixture-system-enabled-raw-$2"\n'
+    + '  if [ -f "$f" ]; then { IFS= read -r rc; while IFS= read -r l; do echo "$l" >&2; done; } < "$f"; exit "$rc"; fi\n'
+    + '  f="$HOME/fixture-system-enabled-$2"\n'
+    + '  if [ -f "$f" ]; then IFS= read -r v < "$f"; echo "$v"\n'
+    + '    case "$v" in enabled|enabled-runtime|alias|static|indirect|generated|transient) exit 0 ;; not-found) exit 4 ;; esac; exit 1; fi\n'
+    + '  [ "${LC_ALL:-}" = C ] || { echo "Failed to get unit file state for $2.service: Datei oder Verzeichnis nicht gefunden" >&2; exit 1; }\n'
+    + '  echo "Failed to get unit file state for $2.service: No such file or directory" >&2; exit 1\n'
+    + 'fi\n'
+    // Fix round 1 (review 4394 A2): SYSTEM-scope `disable [--now] [--runtime] <unit>`, so a row can run the remedy doctor
+    // printed. As systemd: a plain disable clears `enabled` and leaves `enabled-runtime`; `--runtime` clears only that.
+    + 'if [ "$1" = "disable" ]; then\n'
+    + '  shift; rt=""; u=""\n'
+    + '  for a in "$@"; do case "$a" in --now) ;; --runtime) rt=1 ;; -*) echo "fixture systemctl: unexpected flag $a" >&2; exit 90 ;; *) u="$a" ;; esac; done\n'
+    + '  f="$HOME/fixture-system-enabled-$u"; v=""; [ -f "$f" ] && IFS= read -r v < "$f"\n'
+    + '  case "$v:$rt" in enabled:|enabled-runtime:1) echo disabled > "$f" ;; esac\n'
+    + '  exit 0\n'
     + 'fi\n'
     + 'echo "fixture systemctl: unexpected argv: $*" >&2; exit 90');
   stubLaunchctl(home);

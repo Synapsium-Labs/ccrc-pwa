@@ -48,7 +48,7 @@ describe('seedOf', () => {
     // Two of three read homes enable the package: a majority, even beside two unreadable homes. Counted in the
     // denominator they would make it two of five, and the majority would be lost.
     const p = plan(census(
-      home('acct-a', { installedPlugins: [plugin('pkg-a@market-a')], enabledPlugins: { 'pkg-a@market-a': true } }),
+      home('acct-a', { installedPlugins: [plugin('pkg-a@market-a')], enabledPlugins: { 'pkg-a@market-a': true }, marketplaces: [market] }),
       home('acct-b', { installedPlugins: [plugin('pkg-a@market-a')], enabledPlugins: { 'pkg-a@market-a': true } }),
       home('acct-c', { installedPlugins: [plugin('pkg-a@market-a')] }),
       unreadable('acct-d'), unreadable('acct-e'),
@@ -175,7 +175,8 @@ describe('seedOf', () => {
     const p = plan(census(home('acct-a', { installedPlugins: [plugin('pkg-bare')], enabledPlugins: { 'pkg-bare': true } })));
     expect(p.packages).toEqual([{ name: 'pkg-bare', version: '1.0.0', source: '', kind: 'claude-code-plugin', parts: EMPTY }]);
     expect(p.sources).toEqual([{ name: '', kind: 'other', location: '', trusted: false }]);
-    expect(p.majority).toEqual(['pkg-bare']);
+    expect(p.majority).toEqual([]);   // an untrusted source: left out of every layer (C2)
+    expect(p.leftOut).toEqual([{ name: 'pkg-bare', reason: 'untrusted-source' }]);
   });
 
   it('every role but the overlord gets a role layer of the majority, the overlord an empty one, in role order', () => {
@@ -201,6 +202,23 @@ describe('seedOf', () => {
     expect(p.roleLayers.find((l) => l.key === 'worker')?.packages).toEqual(['pkg-a@market-a', 'pkg-b@market-b']);
     expect(p.homesUnread).toEqual(['acct-d', 'acct-z']);
     expect(plan(census(...[...homes].reverse()))).toEqual(p);
+  });
+
+  it('leaves a package of an untrusted source out of every layer and lists it in leftOut, keeping it in packages', () => {
+    const both = { enabledPlugins: { 'r@gone': true, bare: true, 'pkg-a@market-a': true } };
+    const p = plan(census(
+      home('acct-a', { installedPlugins: [plugin('pkg-a@market-a')], enabledPlugins: { 'pkg-a@market-a': true }, marketplaces: [market] }),
+      home('acct-b', { installedPlugins: [plugin('r@gone'), plugin('bare'), plugin('pkg-a@market-a')], ...both, marketplaces: [market] }),
+      home('acct-c', { installedPlugins: [plugin('r@gone'), plugin('bare'), plugin('pkg-a@market-a')], ...both, marketplaces: [market] }),
+    ));
+    expect(p.leftOut).toEqual([{ name: 'bare', reason: 'untrusted-source' }, { name: 'r@gone', reason: 'untrusted-source' }]);
+    expect(p.majority).toEqual(['pkg-a@market-a']);
+    for (const l of p.roleLayers) expect(l.packages.filter((n) => n === 'bare' || n === 'r@gone')).toEqual([]);
+    expect(p.packages.map((x) => x.name)).toEqual(['bare', 'pkg-a@market-a', 'r@gone']);
+    // a package no majority enabled is not listed: leftOut names only what a layer would otherwise have carried.
+    expect(plan(census(home('acct-a', { installedPlugins: [plugin('r@gone')] }))).leftOut).toEqual([]);
+    // the digest covers the written rows, so it follows the layers: an untrusted package changes none of them.
+    expect(seedExpectationOf(p).digest).toBe(seedExpectationOf({ ...p, leftOut: [] }).digest);
   });
 
   it('seed expectation is stable across row order and ignores non-row plan details', () => {

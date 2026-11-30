@@ -7,7 +7,8 @@
 // given up on it (`captureGivenUp`: its capture failed {@link BUILD_CAPTURE_FAIL_CEILING} times), keyed
 // by the build (the item's `untrusted-build` action), and names the act only the operator can do: Capture again, the
 // session-gated door, once the cause is fixed. The capture lane raises it on any pass that finds a build given up with no
-// open item and a session still on it (`untrustedBuildItemsToRaise`), and settles every open one whose build is no longer
+// open item, a session still on it and its verdict judged by the current runner (`untrustedBuildItemsToRaise`, through
+// `givenUpToTell`: one an older runner gave up is sent again by ccrc itself, overlord wave 281), and settles every open one whose build is no longer
 // given up (`untrustedBuildItemsToSettle`): trusted, or back in ccrc's hands.
 //
 // The capture lane raises and settles; it acts on these answers only.
@@ -75,8 +76,8 @@ export function untrustedBuildItemsToSettle(
   });
 }
 
-/** The items to raise on a pass (review 3234 F11): one for each build ccrc has given up on, that a session still runs
- *  (`givenUpToTell`), and that has no open item, so a raise lost to a throw or a restart is raised on a later pass. */
+/** The items to raise on a pass (review 3234 F11): one for each build ccrc has given up on, that a session still runs, whose
+ *  verdict the current runner judged (`givenUpToTell`), and that has no open item, so a raise lost to a throw or a restart is raised on a later pass. */
 export function untrustedBuildItemsToRaise(
   open: readonly { readonly build: string }[], records: readonly ClaudeBuildRecord[], versions: readonly (string | null)[],
 ): RaiseItemInput[] {

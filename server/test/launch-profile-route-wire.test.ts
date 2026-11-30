@@ -46,8 +46,8 @@ const LAUNCH = { profile: 'coordinator', automem: 'off', compactwindow: '350000'
 
 describe('the launch profile route fields on the server (H1)', () => {
   it('are writable route fields, last, and so read fields too; the lane-only ones, which the door parse refuses', () => {
-    expect(ROUTE_WRITABLE_FIELDS.slice(-9, -6)).toStrictEqual(Object.keys(LAUNCH));
-    expect(ROUTE_LANE_ONLY_FIELDS).toStrictEqual([...Object.keys(LAUNCH), 'precompact', 'poolset', 'acctorder', 'profiledigest', 'mailhold', 'advisor']);
+    expect(ROUTE_WRITABLE_FIELDS.slice(-10, -7)).toStrictEqual(Object.keys(LAUNCH));
+    expect(ROUTE_LANE_ONLY_FIELDS).toStrictEqual([...Object.keys(LAUNCH), 'precompact', 'poolset', 'acctorder', 'profiledigest', 'mailhold', 'advisor', 'kit']);
     for (const f of Object.keys(LAUNCH)) expect(ROUTE_READ_FIELDS, f).toContain(f);
     expect(parseRouteFields({ ...LAUNCH })).toStrictEqual({ ok: false, why: 'lane-only', field: 'profile' });
     expect(parseRouteFields({ class: 'opus', compactwindow: '350000' })).toStrictEqual({ ok: false, why: 'lane-only', field: 'compactwindow' });
@@ -61,10 +61,11 @@ describe('the launch profile route fields on the server (H1)', () => {
   // hold's mailhold, then the coordinator advisor's advisor; `pool-set-route-wire.test.ts`
   // pins the pool set's.
   it('precompact is the last field before the pool set\'s two, lane-only; routeSet builds its argv and the registry reads it back', async () => {
-    expect(ROUTE_WRITABLE_FIELDS.at(-6)).toBe('precompact');
-    expect(ROUTE_WRITABLE_FIELDS.at(-3)).toBe('profiledigest');
-    expect(ROUTE_WRITABLE_FIELDS.at(-2)).toBe('mailhold');
-    expect(ROUTE_WRITABLE_FIELDS.at(-1)).toBe('advisor');
+    expect(ROUTE_WRITABLE_FIELDS.at(-7)).toBe('precompact');
+    expect(ROUTE_WRITABLE_FIELDS.at(-4)).toBe('profiledigest');
+    expect(ROUTE_WRITABLE_FIELDS.at(-3)).toBe('mailhold');
+    expect(ROUTE_WRITABLE_FIELDS.at(-2)).toBe('advisor');
+    expect(ROUTE_WRITABLE_FIELDS.at(-1)).toBe('kit');   // Kit W2, D-9193: the mint-only kit
     expect(parseRouteFields({ precompact: 'refuse' })).toStrictEqual({ ok: false, why: 'lane-only', field: 'precompact' });
     expect([...CCD_ARGV.routeSet(ID, { precompact: 'refuse' })]).toStrictEqual(['route', '--session', ID, '--set', 'precompact=refuse']);
     field('precompact', 'refuse');

@@ -11,7 +11,7 @@ import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import { Bus } from '../src/bus.js';
 import { EXEMPT, type GateDecision } from '../src/auth/gate.js';
-import { readClaudeBuildRecords } from '../../shared/claudeBuildTrust.js';
+import { nextCaptureJob, readClaudeBuildRecords } from '../../shared/claudeBuildTrust.js';
 import { testDeps } from './helpers.js';
 import { mkTmp } from './tmpHelpers.js';
 
@@ -63,6 +63,19 @@ describe('POST /api/testbox/builds/capture (D-8289)', () => {
     expect(r.statusCode).toBe(200);
     const builds = readClaudeBuildRecords((r.json() as { claudeBuilds: unknown }).claudeBuilds);
     expect(builds?.find((b) => b.build === '2.1.321')).toMatchObject({ capture: 'queued', output: null });
+  });
+
+  it('a failed build no session runs is queued, and the answer says it goes only once a session runs it (slug capture-queue-sends-run-builds-only)', async () => {
+    const { app, coord } = await setup();
+    coord.noteClaudeBuildsSeen(['2.1.321'], 5);
+    coord.recordClaudeBuildVerdict({ build: '2.1.321', pass: false, cwd: false, output: 'replay: 1 failed' }, 6);
+    const r = await capture(app, { build: '2.1.321' });
+    expect(r.statusCode).toBe(200);
+    expect((r.json() as { detail?: unknown }).detail).toBe(
+      'build 2.1.321 is queued for its capture again: the test box gets it on the next pass while a session runs this build');
+    // What the words promise, measured on the queue's own decider: nothing is sent while no session runs the build.
+    expect(nextCaptureJob(coord.claudeBuilds(), 7, [])).toBeNull();
+    expect(nextCaptureJob(coord.claudeBuilds(), 7, ['2.1.321'])).toBe('2.1.321');
   });
 
   it('an unknown build is not-found, and a build without a failure is a conflict: nothing moves', async () => {

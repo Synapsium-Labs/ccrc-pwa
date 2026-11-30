@@ -2,8 +2,9 @@
 // `t3e-target-slot-helper`). The layer is mounted above the frame (D-5467) and the part inside it, so the part
 // publishes its target while it is mounted, and the layer (and a door that reads the same target) subscribes. ONE value
 // per slot: one part of each kind is mounted at a time, and a part clears the slot on unmount only if its value is
-// still the one published, so a part that mounted in its place keeps its own. `SessionFlows`' session target and the
-// inspector rail's target (`inspectorShown.ts`) are its two slots.
+// still the one published, so a part that mounted in its place keeps its own. `SessionFlows`' session target, the
+// inspector rail's target (`inspectorShown.ts`) and the mounted composer's keys (`session/composerKeys.ts`, desktop
+// polish wave 210) are its three slots.
 import { useSyncExternalStore } from 'react';
 
 export interface TargetSlot<T> {

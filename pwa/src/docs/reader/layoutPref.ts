@@ -14,14 +14,17 @@
 // outside the frame does to the key is not the frame's. A choice reaches its listeners in the same
 // task as its write: the listener `ReaderFrame` subscribes is called here, by the write itself, so the new mount reads the new value.
 // A storage that is absent or throws reads `default` and is not written; the listeners still run, so the page in front of the reader
-// still changes layout for this visit.
+// still changes layout for this visit. A store whose READ throws is not written either, even when it would take the write: the prefs
+// object it holds cannot be read, so a write could not keep the library's other fields and would replace them with `{"layout": …}` alone
+// (x2-fu-layout-residuals). A store with nothing under the key is still written (the layout alone), and so is a readable object (its
+// other fields kept).
 //
 // The module also holds the one fact "a Layout choice ended the visit's variant at this address" (I-2): a `?variant=` names the layout
 // of one visit, and a choice made from the Layout row or the palette ends it for the rest of that page. It is the address
 // (`location.pathname + location.search`) the latest choice was made at, in module state, so a reload (a new visit) starts empty. The
 // Docs screen reads it to derive the page it hands every view (`docsLinkBase.ts#pageAfterVariantEnded`), so no view reads the raw
 // address for its links.
-import { readKey, writeKey } from '../../lib/storage';
+import { UNREADABLE, pageStorage, readKey, writeKey } from '../../lib/storage';
 import { READER_PREFS_KEY, readerLayoutOfPref, withLayoutInPref, type ReaderLayout } from './policy';
 
 const listeners = new Set<(layout: ReaderLayout) => void>();
@@ -36,10 +39,12 @@ export function readReaderLayout(): ReaderLayout {
 
 /** Chooses `layout` for this device: records the address it is made at, writes it into the stored prefs (every other field of the
  *  object kept as it was), then calls every listener, in the order they subscribed, before returning. A refused write is skipped, and
- *  the listeners run anyway. */
+ *  the listeners run anyway. When the read of the stored prefs throws, nothing is written (the object's other fields could not be kept),
+ *  and the listeners run anyway. */
 export function chooseReaderLayout(layout: ReaderLayout): void {
   chosenAt = window.location.pathname + window.location.search;
-  writeKey(READER_PREFS_KEY, withLayoutInPref(readKey(READER_PREFS_KEY), layout));
+  const stored = readKey(READER_PREFS_KEY, pageStorage, UNREADABLE);
+  if (stored !== UNREADABLE) writeKey(READER_PREFS_KEY, withLayoutInPref(stored, layout));
   for (const listener of [...listeners]) listener(layout);
 }
 

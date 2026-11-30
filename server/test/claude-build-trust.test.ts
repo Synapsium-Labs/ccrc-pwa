@@ -4,8 +4,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUILD_CAPTURE_FAIL_CEILING, BUILD_CAPTURE_NOT_SENT_MAP, BUILD_CAPTURE_OUTPUT_MAX, BUILD_CAPTURE_RETRY_MS,
-  BUILD_UNTRUSTED_REASONS, buildTrustOf, buildUntrustedSentence, captureBlockedBy, captureGivenUp, captureNextAct,
-  captureRetryAfterMs, captureStandingOf, capturesToRetry, captureTryOf, givenUpToTell, nextCaptureJob,
+  BUILD_UNTRUSTED_REASONS, CAPTURE_RUNNER_RETRY_MS, CAPTURE_RUNNER_REVISION, buildTrustOf, buildUntrustedSentence, captureBlockedBy,
+  captureGivenUp, captureNextAct, captureRetryAfterMs, captureRunnerLine, captureRunnerRevisionOf, captureStandingOf, capturesToRetry,
+  capturesToRetryForRunner, captureTryOf, givenUpToTell, nextCaptureJob,
   readBuildCaptureResult, readClaudeBuildRecords, unrecordedBuilds, type CapturePassStep, type ClaudeBuildRecord,
 } from '../../shared/claudeBuildTrust.js';
 
@@ -62,9 +63,18 @@ describe('the queue\'s two choices (D-8289)', () => {
       rec('2.1.320', { attempts: 1, lastAttemptAt: now - BUILD_CAPTURE_RETRY_MS + 1 }),
       rec('2.1.321', { capture: 'fail' }),
     ];
-    expect(nextCaptureJob(records, now)).toBe('2.1.318');
-    expect(nextCaptureJob(records, now + 1)).toBe('2.1.320');
-    expect(nextCaptureJob([rec('2.1.302', { capture: 'pass' })], now)).toBeNull();
+    const all = ['2.1.302', '2.1.318', '2.1.320', '2.1.321'];
+    expect(nextCaptureJob(records, now, all)).toBe('2.1.318');
+    expect(nextCaptureJob(records, now + 1, all)).toBe('2.1.320');
+    expect(nextCaptureJob([rec('2.1.302', { capture: 'pass' })], now, all)).toBeNull();
+  });
+
+  it('nextCaptureJob: a queued build no session runs any more is not sent (overlord wave 281: the fleet no longer holds it)', () => {
+    const now = 10 * BUILD_CAPTURE_RETRY_MS;
+    const records = [rec('2.1.312', { lastAttemptAt: 1, notSent: 'copy-refused' }), rec('2.1.328'), rec('2.1.332', { attempts: 1, lastAttemptAt: now - 1 })];
+    expect(nextCaptureJob(records, now, ['2.1.332', null])).toBeNull();
+    expect(nextCaptureJob(records, now, ['2.1.332', '2.1.312'])).toBe('2.1.312');
+    expect(nextCaptureJob(records, now, [])).toBeNull();
   });
 });
 
@@ -80,10 +90,62 @@ describe('captureBlockedBy: why the queue cannot send anything, from the record 
       rec('2.1.320', { lastAttemptAt: 5, notSent: 'no-runner' }),
       rec('2.1.318', { lastAttemptAt: 9, attempts: 1 }),
     ]), 'a later job that went out clears it').toBeNull();
+    // Overlord wave 281: a sent try whose row has since got its verdict is still the queue's newest try. Read as "not a try"
+    // (as before), the line fell back to an older not-sent queued row, which named a build the fleet no longer held.
     expect(captureBlockedBy([
-      rec('2.1.302', { capture: 'pass', lastAttemptAt: 99 }),
+      rec('2.1.302', { capture: 'pass', lastAttemptAt: 99, attempts: 1 }),
       rec('2.1.320', { lastAttemptAt: 5, notSent: 'no-runner' }),
-    ]), 'a verdict row is not a try').toBe('no-runner');
+    ]), 'a later job that went out clears it, whatever its row says now').toBeNull();
+    expect(captureBlockedBy([
+      rec('2.1.302', { capture: 'pass', lastAttemptAt: 5, attempts: 1 }),
+      rec('2.1.320', { lastAttemptAt: 99, notSent: 'no-runner' }),
+    ]), 'a queued build tried after it still says why').toBe('no-runner');
+    expect(captureBlockedBy([rec('2.1.302', { source: 'rig', capture: 'pass', lastAttemptAt: null })]), 'a row never tried is no try').toBeNull();
+  });
+
+  it('the stale line (overlord wave 281): builds the fleet dropped, tried before the three given-up builds were captured again, are not named', () => {
+    expect(captureBlockedBy([
+      rec('2.1.332', { capture: 'fail', fails: 1, attempts: 4, lastAttemptAt: 900, verdictAt: 960 }),
+      rec('2.1.328', { lastAttemptAt: 800, notSent: 'copy-refused' }),
+      rec('2.1.312', { lastAttemptAt: 700, notSent: 'copy-refused' }),
+    ])).toBeNull();
+  });
+});
+
+describe('a build given up under an older runner is captured again (overlord wave 281)', () => {
+  const V = 1_000 * BUILD_CAPTURE_RETRY_MS;
+  const old = (build: string, over: Partial<ClaudeBuildRecord> = {}): ClaudeBuildRecord =>
+    rec(build, { capture: 'fail', fails: BUILD_CAPTURE_FAIL_CEILING, attempts: 3, verdictAt: V, output: 'drive: did not finish every step\nverdict: fail', ...over });
+  const all = ['2.1.330', '2.1.331', '2.1.332'];
+
+  it('the revision an output names: its line, or 1 for an output with none, a malformed one or no output', () => {
+    expect(captureRunnerRevisionOf(`a\n${captureRunnerLine(7)}\nverdict: fail`)).toBe(7);
+    expect(captureRunnerRevisionOf('verdict: fail')).toBe(1);
+    expect(captureRunnerRevisionOf(null)).toBe(1);
+    expect(captureRunnerRevisionOf('runner: revision x\nrunner: revision 0')).toBe(1);
+    expect(CAPTURE_RUNNER_REVISION).toBeGreaterThan(1);
+  });
+  it('the three given-up builds of 2.1.330 to 2.1.332, judged by the runner before the line, are captured again, newest first', () => {
+    const records = [old('2.1.330'), old('2.1.331'), old('2.1.332')];
+    expect(capturesToRetryForRunner(records, V + CAPTURE_RUNNER_RETRY_MS, all)).toEqual(['2.1.332', '2.1.331', '2.1.330']);
+  });
+  it('not before the wait: a box still on the older runner gives up again, and is not asked at once', () => {
+    expect(capturesToRetryForRunner([old('2.1.332')], V + CAPTURE_RUNNER_RETRY_MS - 1, all)).toEqual([]);
+    expect(CAPTURE_RUNNER_RETRY_MS).toBe(captureRetryAfterMs(BUILD_CAPTURE_FAIL_CEILING));
+  });
+  it('never once the current runner judged it, pass or fail', () => {
+    const judged = old('2.1.332', { output: `x\n${captureRunnerLine(CAPTURE_RUNNER_REVISION)}\nverdict: fail` });
+    expect(capturesToRetryForRunner([judged], V + 100 * CAPTURE_RUNNER_RETRY_MS, all)).toEqual([]);
+  });
+  it('never a build no session runs, one still on the ladder, a queued one or a trusted one', () => {
+    const late = V + 100 * CAPTURE_RUNNER_RETRY_MS;
+    expect(capturesToRetryForRunner([old('2.1.332')], late, ['2.1.331'])).toEqual([]);
+    expect(capturesToRetryForRunner([old('2.1.332', { fails: 1 })], late, all), 'retrying: the ladder has it').toEqual([]);
+    expect(capturesToRetryForRunner([rec('2.1.332')], late, all)).toEqual([]);
+    expect(capturesToRetryForRunner([rec('2.1.332', { capture: 'pass', verdictAt: V })], late, all)).toEqual([]);
+  });
+  it('a failed row from a server that predates the ceiling (no count) is given up, and is captured again too', () => {
+    expect(capturesToRetryForRunner([old('2.1.332', { fails: 0 })], V + CAPTURE_RUNNER_RETRY_MS, all)).toEqual(['2.1.332']);
   });
 });
 
@@ -177,11 +239,15 @@ describe('a failed capture is captured again before anyone is told (slug capture
     expect(capturesToRetry(records, late, [])).toEqual([]);
   });
 
-  it('givenUpToTell: given up, and a session still runs the build; one no session runs gives up quietly (review 3234 F5)', () => {
-    expect(givenUpToTell(failed('2.1.320', 3), ['2.1.320'])).toBe(true);
-    expect(givenUpToTell(failed('2.1.320', 3), ['2.1.321', null])).toBe(false);
-    expect(givenUpToTell(failed('2.1.320', 2), ['2.1.320'])).toBe(false);
+  it('givenUpToTell: given up, a session still runs the build, and the current runner judged it; any other gives up quietly (review 3234 F5; overlord wave 281 fix round 1 F2)', () => {
+    const current = (r: ClaudeBuildRecord): ClaudeBuildRecord => ({ ...r, output: `replay: 1 failed\n${captureRunnerLine(CAPTURE_RUNNER_REVISION)}\nverdict: fail` });
+    expect(givenUpToTell(current(failed('2.1.320', 3)), ['2.1.320'])).toBe(true);
+    expect(givenUpToTell(current(failed('2.1.320', 3)), ['2.1.321', null])).toBe(false);
+    expect(givenUpToTell(current(failed('2.1.320', 2)), ['2.1.320'])).toBe(false);
     expect(givenUpToTell(rec('2.1.320', { capture: 'pass' }), ['2.1.320'])).toBe(false);
+    expect(givenUpToTell(failed('2.1.320', 3), ['2.1.320']), 'an output naming no runner: an older one judged it').toBe(false);
+    expect(givenUpToTell({ ...failed('2.1.320', 3), output: `x\n${captureRunnerLine(CAPTURE_RUNNER_REVISION - 1)}` }, ['2.1.320']), 'an older revision').toBe(false);
+    expect(givenUpToTell({ ...failed('2.1.320', 3), output: `x\n${captureRunnerLine(CAPTURE_RUNNER_REVISION + 1)}` }, ['2.1.320']), 'a newer revision (a box ahead of the server)').toBe(true);
   });
 
   it('one rule for "a passed capture is trusted": buildTrustOf and captureStandingOf agree on every row (review 3234 F16)', () => {

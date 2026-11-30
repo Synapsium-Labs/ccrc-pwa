@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 import * as pty from 'node-pty';
 import { mkTmp } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
+import { itLinux } from './platformFixtures.js';
 import { ccrcContainedEnv } from './ccrcContainment.js';
 import { loopbackCurlFront } from './containedTools.js';
 import { fixtureSecretLine, plantAuthHelper, plantAuthModule } from './authFixtures.js';
@@ -1302,7 +1303,10 @@ describe('ccrc auth: the install takes a link at the unit\'s path away, and refu
     expect(readFileSync(dest(h), 'latin1')).toBe(SHIPPED_UNIT);
   };
 
-  it.each([
+  // Wave 207 (the Mac legs of #3831's head): these rows land the Linux unit and ask the Linux unit compare, which a Mac
+  // answers with its job compare (rc 2: no job at that path), so they are Linux rows. Their Mac twins below land the job
+  // through the Mac call site and ask the job compare, the platform's own.
+  itLinux.each([
     ['an equal file', (h: string, t: string): void => { copyFileSync(SHIPPED_UNIT_SRC, t); symlinkSync(t, dest(h)); }],
     ['a different file', (h: string, t: string): void => { writeFileSync(t, 'other bytes\n'); symlinkSync(t, dest(h)); }],
     ['a directory', (h: string, t: string): void => { mkdirSync(t); symlinkSync(t, dest(h)); }],
@@ -1323,7 +1327,7 @@ describe('ccrc auth: the install takes a link at the unit\'s path away, and refu
     expect(src.match(/^\s*_inst_own_file "/gm)).toHaveLength(2);
   });
 
-  it('never follows the link: what it names, outside the home, survives untouched', () => {
+  itLinux('never follows the link: what it names, outside the home, survives untouched', () => {
     const h = home('ccrc-auth-own-file-outside-');
     const outside = mkTmp('ccrc-auth-own-file-elsewhere-');
     const t = join(outside, 'kept.service');
@@ -1352,6 +1356,21 @@ describe('ccrc auth: the install takes a link at the unit\'s path away, and refu
     expect(out).not.toContain('rc=-1');
     expect(lstatSync(dest(h)).isFile()).toBe(false);
     if (name === 'a directory') expect(readdirSync(dest(h))).toEqual(['inside']);
+  });
+
+  // Wave 207 (review 4377 A6): the refusal's `ls -ld` names the path quoted for a shell, so it runs as printed when the
+  // path holds a blank.
+  it('refuses a directory at a path with a blank in it, and its ls -ld names that path quoted for a shell', () => {
+    const h = home('ccrc-auth-own-file blank ');
+    mkdirSync(dest(h));
+    const { out } = install(h);
+    const q = spawnSyncGroup(BASH, ['-c', 'printf %q "$1"', '_', dest(h)], { encoding: 'utf8', timeout: 10_000 });
+    expect(q.status, q.stderr).toBe(0);
+    const quoted = q.stdout;
+    expect(quoted).toContain('\\ ');
+    expect(out).toContain(`${dest(h)} is not a regular file (ls -ld ${quoted}), and ccrc installs a file of its own there`);
+    const ls = spawnSyncGroup(BASH, ['-c', `ls -ld ${quoted}`], { encoding: 'utf8', timeout: 10_000 });
+    expect(ls.status, ls.stderr).toBe(0);
   });
 
   // Fix round 1 (review 4377 M1): a landing that fails after the guard took a link away says so, and that the install
@@ -1459,6 +1478,67 @@ describe('ccrc auth: the install takes a link at the unit\'s path away, and refu
     expect(lstatSync(join(dir, 'ccrc-agent.service')).isFile()).toBe(true);
     expect(readFileSync(join(dir, 'ccrc-agent.service')).equals(shipped)).toBe(true);
     untouched(t, shipped);
+  });
+
+  // Wave 207 (the Mac legs of #3831's head): the Mac twins of the Linux link rows above. The console's job lands through
+  // the Mac call site (`_inst_units_darwin`, which asks the guard first), then the verb's job compare, the Mac's own, must
+  // pass. CCD_OS is set after sourcing, so they run everywhere: a simulated darwin on Linux, the real one on a Mac.
+  const JOB = 'app.ccrc.ccrc';
+  const serverJob = (h: string): Buffer => {
+    const r = spawnSyncGroup(BASH, ['-c', `. "$1"; CCD_OS=darwin; _inst_plist_server ${JOB} "$HOME/.ccrc/logs/${JOB}.log" server`, 'job', CCRC_SRC],
+      { env: { HOME: h, PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 20_000 });
+    expect(r.status, r.stderr).toBe(0);
+    return Buffer.from(r.stdout, 'utf8');
+  };
+  const installMacCmp = (h: string): string => {
+    const script = [`. "$1"`, 'CCD_OS=darwin; INST_ROLE=server; BOX_UNIT_DIR="$HOME/Library/LaunchAgents"',
+      '_inst_units_darwin >/dev/null; echo "units=$?"', '_auth_job_cmp "$BOX_UNIT_DIR" ""; echo "cmp=$?"'].join('\n');
+    // A group with a bound: a fifo at the path must refuse, never block (F7).
+    const r = spawnSyncGroup(BASH, ['-c', script, 'install', CCRC_SRC], { env: { HOME: h, PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 20_000 });
+    return `${r.stdout}${r.stderr}rc=${r.status ?? -1}`;
+  };
+  const jobLanded = (h: string, out: string, bytes: Buffer): void => {
+    expect(out).toContain('units=0');
+    expect(out).toContain('cmp=0');
+    expect(lstatSync(macJob(h, JOB)).isFile()).toBe(true);
+    expect(readFileSync(macJob(h, JOB)).equals(bytes)).toBe(true);
+  };
+
+  it.each([
+    ['an equal file', (t: string, bytes: Buffer): void => { writeFileSync(t, bytes); }],
+    ['a different file', (t: string): void => { writeFileSync(t, 'other bytes\n'); }],
+    ['a directory', (t: string): void => { mkdirSync(t); }],
+    ['a fifo', (t: string): void => { expect(spawnSyncGroup('mkfifo', [t], { encoding: 'utf8', timeout: 10_000 }).status).toBe(0); }],
+    ['nothing (a dangling link)', (): void => { /* the link names nothing */ }],
+  ] as const)('on a Mac, takes away a link at the job\'s path to %s and lands the job, which the verb\'s job compare then passes (simulated darwin on Linux)', (_name, plant) => {
+    const h = mkTmp('ccrc-auth-own-file-mac-link-');
+    const bytes = serverJob(h);
+    const t = join(h, 'target');
+    plant(t, bytes);
+    mkdirSync(join(h, 'Library', 'LaunchAgents'), { recursive: true });
+    symlinkSync(t, macJob(h, JOB));
+    jobLanded(h, installMacCmp(h), bytes);
+  });
+
+  it('on a Mac, never follows the link at the job\'s path: what it names, outside the home, survives untouched (simulated darwin on Linux)', () => {
+    const h = mkTmp('ccrc-auth-own-file-mac-outside-');
+    const bytes = serverJob(h);
+    const outside = mkTmp('ccrc-auth-own-file-mac-outside-elsewhere-');
+    const t = join(outside, 'kept.plist');
+    writeFileSync(t, 'bytes of a job nobody installed\n', { mode: 0o640 }); chmodSync(t, 0o640);
+    mkdirSync(join(h, 'Library', 'LaunchAgents'), { recursive: true });
+    symlinkSync(t, macJob(h, JOB));
+    jobLanded(h, installMacCmp(h), bytes);
+    expect(readFileSync(t, 'utf8')).toBe('bytes of a job nobody installed\n');
+    expect(statSync(t).mode & 0o777).toBe(0o640);
+    // And an equal job named through a link keeps its own mode too: the helper's chmod never reaches it.
+    const h2 = mkTmp('ccrc-auth-own-file-mac-outside-eq-');
+    const bytes2 = serverJob(h2);
+    const t2 = equalOutside(bytes2);
+    mkdirSync(join(h2, 'Library', 'LaunchAgents'), { recursive: true });
+    symlinkSync(t2, macJob(h2, JOB));
+    jobLanded(h2, installMacCmp(h2), bytes2);
+    untouched(t2, bytes2);
   });
 });
 

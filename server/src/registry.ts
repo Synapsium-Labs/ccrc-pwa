@@ -1,5 +1,7 @@
 import path from 'node:path';
 import type { AdvisorSpawnRecord } from '../../shared/coordinatorAdvisor.js';
+import type { KitPin } from '../../shared/kit.js';
+import { parseKitPinLine } from './kit/kitRoute.js';
 import type { CcrcConfig } from './config.js';
 import type { FleetIO, MeasuredRead, ReadFailure } from './io.js';
 import { readHookState, type HookState } from './hookstate.js';
@@ -444,6 +446,12 @@ export interface SessionRecord {
    */
   advisorSpawn?: AdvisorSpawnRecord | 'unreadable';
   /**
+   * `$REG/<id>.kitpin` — the kit ccd pinned at this session's first launch (Kit W2, D-9193, `_kit_spawn_compose`);
+   * `unreadable` when listed but the read failed, `malformed` when read but not of its grammar. Absent: no pin (a session not
+   * minted with a kit). Read only when listed. Not on the fleet wire: the Kit place's drift rows read it through the watcher.
+   */
+  kitPin?: KitPin | 'unreadable' | 'malformed';
+  /**
    * `$REG/<id>.limitwait` — the limit watchdog's "no account has measured room" record (D-8123), the Waiting on you item's
    * source: `state=open since=<epoch> reset=<epoch|-> account=<w> sign=<sign>[ choice=wait at=<epoch>[ by=auto]]`, epoch SECONDS here
    * (the frame converts to ms, as for `stranded`). Read only when listed, THREE-VALUED like `.stranded`: an item, `null`
@@ -706,6 +714,15 @@ export function advisorSpawnOf(read: MeasuredRead | null): AdvisorSpawnRecord | 
   return m[1] === 'fable' || m[1] === 'opus' ? { kind: 'applied', model: m[1], at } : { kind: 'off', at, fastDeath: m[2] !== undefined };
 }
 
+/** `$REG/<id>.kitpin`'s ONE reader (Kit W2, D-9193): `null` for an unlisted field or one that vanished before the read; the pin
+ *  when the line is exactly ccd's grammar (`kitRoute.ts#parseKitPinLine`); `unreadable` when the read failed, `malformed` when
+ *  the line is not of the grammar (torn or hand-edited). Three answers, each its own, and none of them is no pin. */
+export function kitPinOf(read: MeasuredRead | null): KitPin | 'unreadable' | 'malformed' | null {
+  if (read === null) return null;
+  if (!read.ok) return read.reason === 'absent' ? null : 'unreadable';
+  return parseKitPinLine(read.content) ?? 'malformed';
+}
+
 /** `$REG/<id>.limitwait`'s ONE reader (D-8123): `null` for an unlisted field, one that vanished between the listing and the read, a closed record, an empty one or one that does
  *  not match the whole line grammar ccd writes (a torn or hand-edited record is matched, never evaluated); `'unreadable'` for a
  *  listed field whose bytes did not come back. The grammar is `_limitwait_open`'s and `_limitwait_choose`'s (` by=auto`: ccd chose the wait
@@ -941,7 +958,7 @@ async function buildRecord(
     base, prPhaseRaw, prNumberRaw, prCheckedAtRaw, archivedRaw, manifestRaw, holdRead,
     stoppedRead, supervisedRead, swapBlockedRaw, spawnRaw, substrateRead, strandedRead,
     routeFieldReads, degradedRead, inertRead, childRead, lastEndRaw, denyRead, shellRead, hibernatedRead,
-    namedRead, titleRaw, browserRead, limitWaitRead, advisorSpawnRead] = await Promise.all([
+    namedRead, titleRaw, browserRead, limitWaitRead, advisorSpawnRead, kitPinRead] = await Promise.all([
     // The identity triple (`wrapper`, `workdir`, `uuid`) and `hold` are read whatever the listing says (D-6388): the
     // plan (C1) rules them unconditional. Every other field's one-listing window is accepted: its presence is as of
     // the listing, and a file created after it is seen on the next read.
@@ -995,6 +1012,8 @@ async function buildRecord(
     listedOnlyMeasured('limitwait'),
     // The coordinator advisor's spawn record (D-8967), read only when listed — a row the advisor never touched costs no read.
     listedOnlyMeasured('advisorspawn'),
+    // The kit's pin (Kit W2, D-9193), written by ccd at a kit session's first launch, read only when listed.
+    listedOnlyMeasured('kitpin'),
   ]);
 
   // The identity-triple ladder. `uuid` first: `names.has(id + '.uuid')`
@@ -1325,6 +1344,8 @@ async function buildRecord(
     ...(limitWaitRead === null ? {} : { limitWait: limitWaitOf(limitWaitRead) }),
     // Listed, then gone before the read: no record, the `limitwait` rule.
     ...((a) => (a === null ? {} : { advisorSpawn: a }))(advisorSpawnOf(advisorSpawnRead)),
+    // Listed, then gone before the read: no pin, the `advisorspawn` rule.
+    ...((p) => (p === null ? {} : { kitPin: p }))(kitPinOf(kitPinRead)),
   };
 }
 
@@ -1752,7 +1773,7 @@ export function parseHibernated(raw: string | null): number | null {
 /** A record NO field of which is unmeasured or unreadable (spec §2.1: "no unmeasured or unreadable field"): nothing
  *  unmeasured, no lifecycle field unmeasured, a project and a branch that did not read as `unreadable` (a MEASURED
  *  absence, a main checkout's ordinary state, is clean), no plain field (`listedField`) that failed to read, no unreadable route field, a readable hold,
- *  substrate and strand marker, and no `unreadable` child, deny-settings, child-shell, browser MCP or limit-wait mark. The one predicate for "may be reused or cached" (the row cache uses this too).
+ *  substrate and strand marker, and no `unreadable` child, deny-settings, child-shell, browser MCP, limit-wait or kit-pin mark. The one predicate for "may be reused or cached" (the row cache uses this too).
  *  `namedByOperator` is a boolean that is true for a readable AND an unreadable operator-name read, so the record
  *  cannot tell them apart and no clause can be written for it. */
 export function isCleanRecord(rec: SessionRecord): boolean {
@@ -1770,7 +1791,9 @@ export function isCleanRecord(rec: SessionRecord): boolean {
     && rec.childShell?.kind !== 'unreadable'
     && rec.browserMcp !== 'unreadable'
     && rec.limitWait !== 'unreadable'
-    && rec.advisorSpawn !== 'unreadable';
+    && rec.advisorSpawn !== 'unreadable'
+    // Kit W2 (review 4421 F5): a pin whose read failed. `malformed` is a read that succeeded, so it stays clean.
+    && rec.kitPin !== 'unreadable';
 }
 
 /** The project a registry read names, or null when it names none: the record was not found, or `.project` did not read as

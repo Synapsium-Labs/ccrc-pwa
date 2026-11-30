@@ -44,7 +44,10 @@
 // never edited, widened or removed. Steer, agents-on and recall-off stay the operator's.
 //
 // The status: at the end of every tick that wrote `last` (never the `in-session`, `in-pane` or `locked` ticks), the runner
-// posts it with `ccrc-api quiz status --json -`, and records `last.posted`. A failed post never fails the tick.
+// posts it with `ccrc-api quiz status --json -`, and records `last.posted`. A failed post never fails the tick. A week whose
+// arms ran under the fallback mode (run 4398: the driver's own act when restricted drops only the skill, Q26) records it in its
+// row (`settings_mode`, read from the arms summary by its sha), and the tick that ends on that week done and ok, the tick the
+// status posts, carries the word `settings-fallback`. A tick that stops carries its stop's word, as before.
 //
 // A refusal in the once-only setup phase (setup, source, freeze, marker, headless) that no resume cures is latched in the
 // state file (`setup_refused: { word, detail, week }`): that phase is retried only when the ISO week differs from the latched
@@ -53,7 +56,10 @@
 //
 // One week, one --budget: a week is one directory. A stop that resuming cures (`interrupted` and the limits words) leaves
 // the week `running`, and the next tick resumes the same directory. Any other driver refusal closes the week `failed` with
-// its word, and the next ISO week starts fresh, so a week never spends more than one --budget. Recording is retried every
+// its word, and the next ISO week starts fresh, so a week never spends more than one --budget on its arms and judge and one
+// pilot allowance on its step 0b (run 4431: the driver's PILOT_ALLOWANCE, 1.0M, the operator's ruling of 2026-11-30). Both
+// stops are soft, as batchGate's always was: step 0b can end up to its batch's concurrency in whole runs past 1.0M, and the
+// arms with the judge up to two whole runs past --budget, so a week can end near 6.7M at worst. Recording is retried every
 // tick until it confirms (a resend answers its own row).
 //
 // A week closed on `pilot-failed` (quiz-pilot-checks ruling 5, keyed by stage B's B0): it is piloted again, in its own
@@ -71,7 +77,8 @@
 // and given back after it only when the act stopped resumably; at its next use it is passed only while the key measured then
 // is still its own (repilotPermitOf), so a re-pilot is never continued on another key (F2). The driver's own pin still refuses
 // a round under way on another release. The pilot spends on the week's own ledger, so it counts toward the week's one
-// --budget, and a pass carries on as a first pass would. Every other closed week stays closed.
+// pilot allowance (run 4431), never toward --budget, and a pass carries on as a first pass would. Every other closed week
+// stays closed.
 //
 // State (`ccrc-quiz-unattended-state`, v1) is `{ kind, v, setup, setup_refused, weeks, last }`; doctor reads `last` (the tick's
 // time, week, act, outcome, word, detail and whether it was posted). outcome: `ok` advanced or confirmed, `waiting` a stop resuming cures (or a run
@@ -86,9 +93,9 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EXIT, HEADLESS_LIST_MAX_BYTES, parseHeadlessList } from '../ccd/history/lib.mjs';
-import { LIMITS_DEFAULTS, TREE_ROOT, admitAccount, codeShas, decideLimits, measureClaudeVersion, readLimitsRow, readReleaseStamp, readRoster } from './history-replay.mjs';
+import { LIMITS_DEFAULTS, SETTINGS_MODES, TREE_ROOT, admitAccount, codeShas, decideLimits, measureClaudeVersion, readLimitsRow, readReleaseStamp, readRoster } from './history-replay.mjs';
 import { pilotKeyOf, pilotKeyValid, pilotShasOf, sameKey, skillSourceOf } from './history-quiz-pilot.mjs';
-import { JUDGED_FILE, OUT_MARKER, RELEASE_PIN_FILE, RELEASE_PIN_KIND, REPORT_FILE, SETUP_FILE, SUMMARY_FILE, weekAccountOf } from './history-quiz-single.mjs';
+import { JUDGED_FILE, OUT_MARKER, RELEASE_PIN_FILE, RELEASE_PIN_KIND, REPORT_FILE, SETUP_FILE, SUMMARY_FILE, SUMMARY_KIND, weekAccountOf } from './history-quiz-single.mjs';
 
 const PREFIX = 'ccrc quiz-unattended';
 
@@ -121,11 +128,15 @@ export const SETUP_ACTS = Object.freeze(['setup', 'source', 'freeze', 'marker', 
 export const ACTS = Object.freeze(['setup', 'source', 'freeze', 'marker', 'headless', 'arms', 'judge', 'report', 'record', 'done']);
 export const LAST_ACTS = Object.freeze([...ACTS, 'none']);
 export const OUTCOMES = Object.freeze(['ok', 'waiting', 'refused', 'failed']);
+/** Run 4398 (the brief's condition 3): the word a done, ok tick of a week whose arms ran under the fallback mode carries, so the
+ *  Shadow lanes card, which prints a tick's word, shows that week was not measured under the setup's restricted mode. It is
+ *  never a stop: an ok tick with a word mails no one (the server's quizStatusMailOf mails a refused or failed tick). */
+export const FALLBACK_WORD = 'settings-fallback';
 /** This file's own words that can stand in `last.word` (beside the driver's refusal words, which pass through, and the record
  *  verb's, an open set: the first token of its last stderr line). */
 export const OWN_WORDS = Object.freeze(['no-account-admitted', 'no-room', 'account-disabled', 'week-account-unreadable', 'record-path-missing', 'week-ended', 'marker-sha-mismatch', 'marker-unparseable',
   'headless-on-incomplete', 'headless-on-unreadable', 'headless-on-cross-device', 'history-store-absent', 'record-failed',
-  'record-unconfirmed', 'record-sha-mismatch', 'driver-failed', 'spawn-failed', 'no-sha-line', 'internal-error']);
+  'record-unconfirmed', 'record-sha-mismatch', 'driver-failed', 'spawn-failed', 'no-sha-line', 'internal-error', FALLBACK_WORD]);
 /** The words that only ever reach stderr (a tick that prints one writes no `last`, and posts nothing). */
 export const STDERR_WORDS = Object.freeze(['in-session', 'in-pane', 'home-unset', 'locked', 'state-unreadable']);
 /** The roster's eligible accounts: `exec.kind` one of these, and a telemetry that is neither of the two below (never usage
@@ -179,6 +190,12 @@ export function nextActOf(state, weekKey) {
   if (typeof w.judged_sha256 !== 'string') return 'judge';
   if (typeof w.report_sha256 !== 'string') return 'report';
   return 'record';
+}
+
+/** Run 4398: the word a done, ok tick of this week carries, FALLBACK_WORD for a week row whose arms ran under fallback, else null.
+ *  Pure.  @param {unknown} w  the week's row, or undefined */
+export function weekModeWordOf(w) {
+  return plainObject(w) && w.settings_mode === 'fallback' ? FALLBACK_WORD : null;
 }
 
 /** The last `sha256 <hex>` line of a step's stderr, and its last refusal line (`ccrc history-quiz-single: <word>: <detail>`).
@@ -681,7 +698,19 @@ async function actWeek(ctx, act) {
     return r;
   }
   w[act === 'arms' ? 'arms_sha256' : act === 'judge' ? 'judged_sha256' : 'report_sha256'] = r.sha;
+  if (act === 'arms') w.settings_mode = summaryModeOf(p.summary, r.sha);   // run 4398: the mode the week's arms ran under
   return { ok: true };
+}
+
+/** Run 4398: the settings mode the arms summary records, read from the file whose bytes hash to the sha the driver printed for
+ *  it, of the driver's summary kind and naming a SETTINGS_MODES word; null for anything else, so an unread mode adds no word. */
+function summaryModeOf(file, sha) {
+  let bytes = null;
+  try { bytes = readFileSync(file); } catch { return null; }
+  if (sha256Of(bytes) !== sha) return null;
+  let v = null;
+  try { v = JSON.parse(bytes.toString('utf8')); } catch { return null; }
+  return plainObject(v) && v.kind === SUMMARY_KIND && SETTINGS_MODES.includes(v.settings_mode) ? v.settings_mode : null;
 }
 
 /** `ccrc quiz-record --report <file> --sha <sha> --confirm`: confirmed, or the week stays running and the record is retried. */
@@ -929,7 +958,7 @@ async function run(ctx) {
       const w = ctx.state.weeks[ctx.weekKey];
       const failed = w.state === 'failed';
       prune(ctx);
-      ctx.save({ week, act: 'done', outcome: failed ? 'refused' : 'ok', word: failed ? (w.word ?? 'failed') : null, detail: failed ? 'the week is closed failed' : null });
+      ctx.save({ week, act: 'done', outcome: failed ? 'refused' : 'ok', word: failed ? (w.word ?? 'failed') : weekModeWordOf(w), detail: failed ? 'the week is closed failed' : null });
       return EXIT.OK;
     }
     if (ctx.stopping) {

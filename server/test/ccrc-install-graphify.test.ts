@@ -2409,3 +2409,55 @@ describe('N20: ccrc uninstall removes a marked store and its links, and nothing 
     expect(existsSync(join(home, '.ccrc', 'graphs', '.ccrc-graph-store')), 'the default store is not the configured one: untouched').toBe(true);
   });
 });
+
+// Kit W2, Task 2: the installer also converges the assembled tree at `CCRC_GRAPHIFY_STAGED` (default
+// `~/.cc-sessions/graphify-skill`), where the ccrc package step copies it from. Run straight, in a fixture HOME.
+describe('install-graphify-skill.sh: the staged copy (Kit W2)', () => {
+  const treeBytes = (dir: string): string[] => {
+    const out: string[] = [];
+    const walk = (d: string): void => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = join(d, e.name);
+        if (e.isDirectory()) { out.push(`d ${p.slice(dir.length)}`); walk(p); }
+        else out.push(`f ${p.slice(dir.length)} ${readFileSync(p).toString('base64')}`);
+      }
+    };
+    walk(dir);
+    return out.sort();
+  };
+  const runScript = (home: string, staged: string, pkg: string, homeDir: string) =>
+    spawnSync(BASH, [join(REPO, 'ccd', 'install-graphify-skill.sh'), '--homes', homeDir], {
+      env: { PATH: process.env['PATH'] ?? '', HOME: home, CCRC_GRAPHIFY_PKG: pkg, CCRC_GRAPHIFY_PIN: '0.9.9', CCRC_GRAPHIFY_STAGED: staged },
+      encoding: 'utf8',
+    });
+
+  it('converges byte for byte with what a home gets, and a second run leaves it untouched', () => {
+    const home = mkTmp('ccrc-gfx-staged-');
+    const pkg = join(home, 'pkg');
+    mkdirSync(join(pkg, 'skills', 'claude', 'references'), { recursive: true });
+    writeFileSync(join(pkg, 'skill.md'), skillMd(PKG_DESCRIPTION));
+    writeFileSync(join(pkg, 'skills', 'claude', 'references', 'update.md'), 'ref\n');
+    const acct = join(home, '.claude-lane-a');
+    mkdirSync(acct, { recursive: true });
+    const staged = join(home, 'staging', 'graphify-skill');
+    const r = runScript(home, staged, pkg, acct);
+    expect(r.status, r.stderr).toBe(0);
+    const homeCopy = join(acct, 'skills', 'graphify');
+    expect(treeBytes(staged)).toEqual(treeBytes(homeCopy));
+    expect(readFileSync(join(staged, 'SKILL.md'), 'utf8')).toBe(installedSkillMd(PKG_DESCRIPTION));
+    expect(readFileSync(join(staged, '.graphify_version'), 'utf8')).toBe('0.9.9');
+    expect(existsSync(join(home, '.cc-sessions', 'graphify-skill')), 'the override is the only place it staged').toBe(false);
+    const st = statSync(join(staged, 'SKILL.md'));
+    const dst = statSync(staged);
+    const r2 = runScript(home, staged, pkg, acct);
+    expect(r2.status, r2.stderr).toBe(0);
+    expect(statSync(join(staged, 'SKILL.md')).ino).toBe(st.ino);
+    expect(statSync(join(staged, 'SKILL.md')).mtimeMs).toBe(st.mtimeMs);
+    expect(statSync(staged).ino).toBe(dst.ino);
+    expect(statSync(staged).mtimeMs).toBe(dst.mtimeMs);
+    // A drifted staged copy converges back.
+    writeFileSync(join(staged, 'SKILL.md'), 'drift\n');
+    expect(runScript(home, staged, pkg, acct).status).toBe(0);
+    expect(treeBytes(staged)).toEqual(treeBytes(homeCopy));
+  });
+});

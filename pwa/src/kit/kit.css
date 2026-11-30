@@ -1,0 +1,43 @@
+/* The Kit place (Kit W1 B1): one column of four cards, read from the top, laid out for a 360 px phone first. Every colour is a token
+   of tokens.css, never a literal, and no generated palette is edited.
+
+   GROUNDS. Each card (`Section`) paints the surface, so every rule that sets an ink states the ground it is drawn on beside it, and
+   the contrast audit measures each pair in every palette through this stylesheet. A state carries its meaning in WORDS (Differs,
+   Unmeasured, Trusted, Not trusted), so no state is read out of colour alone.
+
+   WIDTHS. Every grid and flex row lets its text tracks shrink (`min-width: 0`) and wraps its words anywhere, so 390 px holds with no
+   horizontal scroll: a drift row is a stacked card of its own, never a table row, and a long package name wraps. Every control keeps
+   the tap minimum. */
+
+.kit-place { display: grid; gap: var(--sp-3); min-width: 0; background: var(--bg-page); color: var(--ink-primary); }
+.kit-part { display: grid; gap: var(--sp-2); min-width: 0; }
+
+.kit-note { margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--bg-surface); color: var(--ink-secondary); }
+.kit-name { margin: 0; font-weight: var(--weight-medium); overflow-wrap: anywhere; background: var(--bg-surface); color: var(--ink-primary); }
+.kit-summary { margin: 0; overflow-wrap: anywhere; background: var(--bg-surface); color: var(--ink-primary); }
+
+.kit-list { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; min-width: 0; }
+.kit-item { display: grid; gap: var(--sp-1); min-width: 0; padding: var(--sp-1) 0; border-top: 1px solid var(--edge-subtle); }
+.kit-item-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.kit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.kit-actions select { min-height: var(--tap-min); min-width: 0; max-width: 100%; }
+
+/* The drift state: its word on its own ground, so each pair is measured. */
+.kit-state { padding: 0 var(--sp-1); border-radius: var(--r-md); font-size: var(--fs-meta); background: var(--bg-raised); color: var(--ink-secondary); }
+.kit-state--differs { background: var(--status-attention-tint); color: var(--status-attention-text); }
+.kit-state--unmeasured { background: var(--bg-raised); color: var(--ink-secondary); }
+
+/* The names a layer holds, and a drift row's missing and extra, as wrapping chips. */
+.kit-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; min-width: 0; }
+.kit-chip {
+  display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 100%; padding: 0 var(--sp-1);
+  border: 1px solid var(--edge-subtle); border-radius: var(--r-md); font-size: var(--fs-meta); overflow-wrap: anywhere;
+  background: var(--bg-surface); color: var(--ink-primary);
+}
+
+/* M1: the chip's button never wraps its label; the name beside it is the part that wraps. */
+.kit-chip > span { min-width: 0; }
+.kit-chip > button { white-space: nowrap; flex: none; }
+
+/* A hook's warning line: the attention tone on its own ground. */
+.kit-warning { margin: 0; padding: var(--sp-1); border-radius: var(--r-md); font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--status-attention-tint); color: var(--status-attention-text); }

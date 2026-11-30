@@ -1,5 +1,5 @@
-// Settings' index (settings spec §3.2, D-5503): six rows, one per section, then two diagnostic doors (Reader lab,
-// Measure highlighting). Every row has its icon, its name and its purpose line (the phone index) and is a link to
+// Settings' index (settings spec §3.2, D-5503): six rows, one per section, then three diagnostic-style doors (Reader lab,
+// Measure highlighting, and the Kit place at `/kit`, which has no "Go to" command). Every row has its icon, its name and its purpose line (the phone index) and is a link to
 // `/settings/<id>`; only a section has a measured status line (`sectionStatus.ts`), and a diagnostic has none.
 //
 // THE ONE INDEX. Refined's phone page and narrow pane render it now (R2b1); Refined's desktop nav (R2c) and
@@ -17,6 +17,7 @@ import { commandDoor } from '../../command/door';
 import { SETTINGS_INDEX_TEXT } from '../../fleet/settingsText';
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '../../lib/routes';
 import { OVERLORD_PLACE } from '../../lib/places';
+import { navigate } from '../../lib/router';
 import { useSkinChoice } from '../../lib/skin';
 import { useThemeChoice } from '../../lib/theme';
 import { useOverlordShown, useOverlordStore } from '../../stores/overlord';
@@ -51,20 +52,24 @@ export function indexRowOf(id: SettingsSectionId): HTMLElement | null {
 type SettingsIndexRowProps = {
   readonly title: string;
   readonly href: string;
-  readonly commandId: string;
   readonly icon: IconName;
   readonly purpose: string;
 } & (
   | { readonly kind: 'section'; readonly id: SettingsSectionId;
+      /** A section is always the door of its "Go to" command. */
+      readonly commandId: string;
       readonly current: boolean; readonly status: SectionStatus }
   | { readonly kind: 'diagnostic';
-      readonly id: keyof typeof SETTINGS_INDEX_TEXT.diagnosticPurpose }
+      readonly id: keyof typeof SETTINGS_INDEX_TEXT.diagnosticPurpose;
+      /** The "Go to" command this row is the door of. A diagnostic whose page has no "Go to" (the Kit place, `/kit`, which is no
+       *  page under a top route) names none and navigates to its `href` itself. */
+      readonly commandId?: string }
 );
 
 /** One row of the index: a section (with its measured status) or a diagnostic page under Settings (no status, no
  *  `data-section`, so the six ordinary sections stay exactly countable). */
 function SettingsIndexRow(p: SettingsIndexRowProps): ReactNode {
-  const door = commandDoor(p.commandId);
+  const door = p.commandId === undefined ? { 'data-command': undefined, onClick: () => navigate(p.href) } : commandDoor(p.commandId);
   return (
     <a
       href={p.href}
@@ -149,6 +154,15 @@ export function SettingsIndex({ view, current = null }: {
         commandId="go-measure-highlighting"
         icon={SECTION_ICON.automation}
         purpose={SETTINGS_INDEX_TEXT.diagnosticPurpose['measure-highlighting']}
+      />
+      {/* The Kit place (Kit W1 B1): a door beside the diagnostics, not a seventh counted section; no "Go to" command of its own. */}
+      <SettingsIndexRow
+        kind="diagnostic"
+        id="kit"
+        title="Kit"
+        href="/kit"
+        icon={SECTION_ICON.integrations}
+        purpose={SETTINGS_INDEX_TEXT.diagnosticPurpose['kit']}
       />
     </nav>
   );

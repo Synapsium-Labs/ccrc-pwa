@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import type { FleetRole, LaunchProfile } from '../../../shared/fleetRoles.js';
 import {
-  KIT_CCRC_PACKAGE, type Kit, type KitDecision, type KitEntry, type KitLayer, type KitPackage, type KitRefusal, type KitSource,
+  KIT_CCRC_PACKAGE, roleLayersHeldOf, type Kit, type KitDecision, type KitEntry, type KitLayer, type KitPackage, type KitRefusal, type KitSource,
 } from '../../../shared/kit.js';
 
 /** What the store holds, read whole: the decider never reads a file. */
@@ -84,6 +84,18 @@ export function layerWidens(before: KitLayer | null, after: KitLayer): boolean {
  *  The one reading the doors and the drift read share, so "seeded" never means two things. */
 export function seededOf(view: { packages: ReadonlyMap<string, KitPackage>; seededAt: number | null }): boolean {
   return view.seededAt !== null || view.packages.size > 0;
+}
+
+// The preview's reading of the stored role layers is `shared/kit.ts`'s one owner, re-exported for the doors.
+export { roleLayersHeldOf };
+
+/** `seed-first` when a ROLE layer is written before the store is seeded, else null. A stored role layer makes the seed refuse
+ *  `role-layers-exist` and no door removes one, so the role layers come from the seed first; a project layer never blocks the
+ *  seed and is unaffected. Decided here beside the seed's other refusals, with `seededOf` as the one reading of "seeded". */
+export function layerSeedRefusalOf(
+  layer: KitLayer, view: { packages: ReadonlyMap<string, KitPackage>; seededAt: number | null },
+): 'seed-first' | null {
+  return layer.scope === 'role' && !seededOf(view) ? 'seed-first' : null;
 }
 
 /** Why a layer write may not name what it names, or null: a name the store does not hold (the built-in `ccrc` is no store package,

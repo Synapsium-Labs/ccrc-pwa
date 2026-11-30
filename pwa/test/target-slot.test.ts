@@ -40,9 +40,10 @@ describe('createTargetSlot', () => {
     expect(one.result.current).toBeNull();
   });
 
-  it('SessionFlows and the inspector publish through it, with no slot of their own', () => {
+  // Desktop polish wave 210 (review 4419 A3): the composer's keys (`session/composerKeys.ts`) are the slot's third user.
+  it('SessionFlows, the inspector and the composer keys publish through it, with no slot of their own', () => {
     const src = path.join(import.meta.dirname, '..', 'src');
-    for (const file of ['session/SessionFlows.tsx', 'inspector/inspectorShown.ts']) {
+    for (const file of ['session/SessionFlows.tsx', 'inspector/inspectorShown.ts', 'session/composerKeys.ts']) {
       const code = readFileSync(path.join(src, file), 'utf8');
       expect(code, file).toMatch(/\bcreateTargetSlot</);
       expect(code, `${file}: no target variable of its own`).not.toMatch(/^let target\b/m);

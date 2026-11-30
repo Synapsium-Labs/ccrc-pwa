@@ -1910,3 +1910,66 @@ describe('the kit surface: six session-only doors, no box token (Kit W1 A8)', ()
     }
   });
 });
+
+// ── the Flows doors (flows design 2026-11-19 §8, wave 1) ─────────────────────────────────────────────────────────────
+//
+// `server/src/flows/routes.ts` registers seven routes: the operator's flow definitions, read and edited from the console.
+// They are session-only and never a box token: a session never writes a flow (spec §8), and the engine waves read flows in
+// process, not over a door. So the census is the kit surface's: every registration is a door in `FLOW_DOORS`, in both
+// directions; no file under `server/src/flows/` consults the box token; none is EXEMPT; a planted call is SEEN; the doors
+// join neither `SESSION_ONLY_ALL` nor `ALL_LANES`; and CLAUDE.md's box-token bullet names each door by method and path, in
+// both directions, without changing the coordination-write counts (Kit's precedent, brought up to on landing).
+describe('the Flows doors: seven session-only doors, no box token (flows design 2026-11-19 §8)', () => {
+  const FLOWS_SRC = read('server/src/flows/routes.ts');
+  /** Every source file of the flows directory, by listing it, so a file added there is read without an edit here. */
+  const FLOWS_FILES = readdirSync(path.join(REPO, 'server', 'src', 'flows'))
+    .filter((f) => f.endsWith('.ts')).sort().map((f) => `server/src/flows/${f}`);
+  const FLOW_DOORS = ['GET /api/flows', 'GET /api/flows/:id', 'GET /api/flows/:id/versions/:version', 'POST /api/flows',
+    'PUT /api/flows/:id/draft', 'POST /api/flows/:id/publish', 'DELETE /api/flows/:id'];
+  const REGISTERED = registrationsIn(FLOWS_SRC).map((r) => r.key);
+  const pathOf = (k: string): string => k.slice(k.indexOf(' ') + 1);
+
+  it('flows/routes.ts registers exactly FLOW_DOORS, once each, in both directions', () => {
+    expect(REGISTERED.length, 'the Flows scan collapsed — this describe is over nothing').toBe(FLOW_DOORS.length);
+    expect(new Set(REGISTERED).size, 'a Flows route is registered twice').toBe(REGISTERED.length);
+    expect([...REGISTERED].sort(), 'flows/routes.ts and FLOW_DOORS disagree — a route was added or removed on one side only')
+      .toEqual([...FLOW_DOORS].sort());
+    expect(FLOWS_FILES, 'the flows directory listing lost a file this census must read').toEqual(expect.arrayContaining([
+      'server/src/flows/doors.ts', 'server/src/flows/flowsStore.ts', 'server/src/flows/routes.ts',
+    ]));
+  });
+
+  it("CLAUDE.md's box-token bullet names every Flows door by method and path, in both directions", () => {
+    const bullet = passage('CLAUDE.md, the box-token bullet', CLAUDE_MD,
+      '- **Box token gates every coordination WRITE**', '\n- **');
+    expect(bullet.match(/`(?:GET|POST|PUT|PATCH|DELETE) \/api\/flows(?:[\/][^`]+)?`/g)?.sort())
+      .toEqual(REGISTERED.map((key) => `\`${key}\``).sort());
+  });
+
+  it('no flows file consults the box token, and no door is EXEMPT (gate.ts, read as text)', () => {
+    for (const rel of FLOWS_FILES) {
+      const src = read(rel);
+      for (const re of GATE_PATTERNS) {
+        expect(re.test(src), `${rel} consults the box token (${re.source}) — a Flows door would be gated by it`).toBe(false);
+      }
+    }
+    expect(lanesIn(FLOWS_SRC)).toEqual([]);
+    for (const k of FLOW_DOORS) expect(GATE_SRC, `${k} became EXEMPT`).not.toContain(`  ['${k}',`);
+  });
+
+  it('a box-token call planted after a registration is SEEN — the lane source is live (the control)', () => {
+    const LINE = "app.post('/api/flows/:id/publish', async (req, reply) => {";
+    expect(FLOWS_SRC, 'the publish registration line moved — re-point this control at it').toContain(LINE);
+    for (const call of ['requireMailToken(req, reply);', 'checkMailToken(deps.mailToken ?? null, undefined);']) {
+      const planted = FLOWS_SRC.replace(LINE, `${LINE}\n    ${call}`);
+      expect(lanesIn(planted), `a planted ${call} went unseen`).toEqual(['POST /api/flows/:id/publish']);
+    }
+  });
+
+  it('the doors join neither the session-only coordination writes nor the box-token lanes', () => {
+    for (const door of FLOW_DOORS.map(pathOf)) {
+      expect(SESSION_ONLY_ALL, `${door} was counted as a coordination write`).not.toContain(door);
+      expect(ALL_LANES.map(pathOf), `${door} was counted as a box-token lane`).not.toContain(door);
+    }
+  });
+});

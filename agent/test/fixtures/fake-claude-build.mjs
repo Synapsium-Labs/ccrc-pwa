@@ -9,6 +9,15 @@
 // answering that prompt; a patch of 997 raises everything but never exits on `/exit`; a patch of 996 ends step two's turn
 // with no Stop (its subagent runs, so only a Stop counted from step one could make that step look done); a patch of 995
 // raises PreModelSwitch on a typed `/model` but never PostModelSwitch.
+// It behaves as builds from 2.1.330 do (overlord wave 281, each measured on 2.1.330 to 2.1.332): every request ends with a
+// `system`-role message after the user's turn; the status file's first write has no `status` key; the statusline's
+// `context_window.used_percentage` is null until the first answer, then a number; and with no `permissions.defaultMode` in
+// its settings it runs in `auto`, which asks no permission for the drive's write. A patch of 329 behaves as builds BEFORE
+// 2.1.330 did (fix round 1 F8): no trailing `system` message, `status` in the status file's first write, a numeric used
+// percentage from the first statusline, and `default` when its settings name no mode. What the runner suite's case pins end
+// to end is the first: the stand-in must find the turn without a trailing message to skip. The status and used-percentage
+// shapes are only tolerated there (the grammar admits both forms) and are pinned at unit level, in the replay suite; and
+// the no-mode default never runs, because the runner always seeds the mode.
 // It is written as CommonJS on purpose: the copy has no extension (its name is the version), and Node reads such a file as
 // CommonJS; it is only ever run from that copy.
 const { spawnSync } = require('node:child_process');
@@ -26,10 +35,18 @@ const sessionId = randomUUID();
 const startedAt = Date.now();
 const statusFile = path.join(config, 'sessions', `${process.pid}.json`);
 let shellCwd = process.cwd();
+/** Whether this copy behaves as a build before 2.1.330 (its patch is 329). */
+const before330 = patch === '329';
+/** The permission mode: the settings' `permissions.defaultMode`, or, when they name none, `auto` (as builds from 2.1.330) or
+ *  `default` (as builds before). */
+const mode = settings.permissions?.defaultMode ?? (before330 ? 'default' : 'auto');
+/** Whether the model has answered yet: until then the statusline's used percentage is null. */
+let answered = false;
 
+/** `status` undefined: the first write, with no `status` key (as builds from 2.1.330). */
 function writeStatus(status) {
   mkdirSync(path.dirname(statusFile), { recursive: true });
-  writeFileSync(statusFile, JSON.stringify({ pid: process.pid, sessionId, cwd: shellCwd, status, version, startedAt, statusUpdatedAt: Date.now() }));
+  writeFileSync(statusFile, JSON.stringify({ pid: process.pid, sessionId, cwd: shellCwd, ...(status === undefined ? {} : { status }), version, startedAt, statusUpdatedAt: Date.now() }));
 }
 
 function sh(command, payload) {
@@ -41,19 +58,28 @@ function hook(event, extra = {}) {
   if (event === 'SubagentStop' && patch === '999') return '';
   const entry = settings.hooks?.[event]?.[0]?.hooks?.[0];
   if (entry === undefined) return '';
-  return sh(entry.command, { session_id: sessionId, transcript_path: path.join(config, 'projects', `${sessionId}.jsonl`), cwd: shellCwd, hook_event_name: event, ...extra });
+  return sh(entry.command, { session_id: sessionId, transcript_path: path.join(config, 'projects', `${sessionId}.jsonl`), cwd: shellCwd, hook_event_name: event, permission_mode: mode, ...extra });
 }
 
 function statusline() {
   const c = settings.statusLine?.command;
-  if (c !== undefined) sh(c, { session_id: sessionId, model: { id: 'fake-model', display_name: 'Fake' }, workspace: { current_dir: shellCwd }, cwd: shellCwd, cost: { total_cost_usd: 0 } });
+  if (c !== undefined) {
+    sh(c, {
+      session_id: sessionId, model: { id: 'fake-model', display_name: 'Fake' }, workspace: { current_dir: shellCwd }, cwd: shellCwd, cost: { total_cost_usd: 0 },
+      context_window: { used_percentage: answered || before330 ? 0 : null },
+    });
+  }
 }
+
+/** The environment block every request ends with, as a `system`-role message (as builds from 2.1.330). */
+const ENVIRONMENT = { role: 'system', content: [{ type: 'text', text: '# Environment' }] };
 
 async function post(messages, tools) {
   const r = await fetch(`${base}/v1/messages?beta=true`, {
     method: 'POST', signal: AbortSignal.timeout(20_000), headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_AUTH_TOKEN ?? '' },
-    body: JSON.stringify({ model: 'fake-model', max_tokens: 64, stream: false, messages, tools }),
+    body: JSON.stringify({ model: 'fake-model', max_tokens: 64, stream: false, messages: before330 ? messages : [...messages, ENVIRONMENT], tools }),
   });
+  if (r.status === 200) answered = true;
   return { status: r.status, body: await r.json() };
 }
 
@@ -81,8 +107,8 @@ async function turn(prompt) {
       }
       const command = String(c.input.command);
       hook('PreToolUse', { tool_name: c.name, tool_input: c.input, tool_use_id: c.id });
-      if (!command.startsWith('cd ')) {
-        // The recorder answers a permission prompt `allow`; anything else leaves the tool unrun.
+      if (!command.startsWith('cd ') && mode === 'default') {
+        // The recorder answers a permission prompt `allow`; anything else leaves the tool unrun. In `auto` nothing is asked.
         let allowed = false;
         try { allowed = JSON.parse(hook('PermissionRequest', { tool_name: c.name, tool_input: c.input })).hookSpecificOutput.decision.behavior === 'allow'; } catch { /* not allowed */ }
         if (!allowed) { results.push({ type: 'tool_result', tool_use_id: c.id, content: 'denied', is_error: true }); continue; }
@@ -105,8 +131,9 @@ async function compact() {
 }
 
 async function main() {
-writeStatus('idle');
+writeStatus(before330 ? 'idle' : undefined);
 hook('SessionStart', { source: 'startup' });
+writeStatus('idle');
 statusline();
 
 for await (const raw of readline.createInterface({ input: process.stdin })) {

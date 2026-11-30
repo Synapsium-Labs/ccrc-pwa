@@ -95,12 +95,15 @@ export function SessionCoordination({ facts, coordination, goals = null }: {
   );
 }
 
-/** Everything else, in full. Always shown from 900px; behind one "details" door on a phone. */
-export function SessionDetails({ facts, coordination }: {
+/** Everything else, in full. In the header (`placement="header"`, the default): always shown from 900px, behind one
+ *  "details" door on a phone. In the overview card's Session section (`placement="card"`, session overview card A3): shown in
+ *  full at every width, with no door and no lifted glance, because the card is already the place a reader opened to see them. */
+export function SessionDetails({ facts, coordination, placement = 'header' }: {
   facts: SessionFactSet;
   coordination: Coordination | null;
+  placement?: 'header' | 'card';
 }): ReactNode {
-  const wide = useMediaQuery(DESK_QUERY);
+  const wide = useMediaQuery(DESK_QUERY) || placement === 'card';
   const [open, setOpen] = useState(false);
   const detailsId = useId();
   const s = facts.session;

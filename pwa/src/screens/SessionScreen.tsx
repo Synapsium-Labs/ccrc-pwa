@@ -781,7 +781,9 @@ export function SessionScreen({
           busy={effectiveStatus === 'busy'}
           onInterrupt={(source) => void interrupt(source)}
           askUp={askInline}
-          // This screen binds the Escape interrupt (`useEscapeInterrupt`, above), so the composer's spoken sentence names it.
+          // This screen binds the Escape interrupt (`useEscapeInterrupt`, above), so the composer's spoken sentence names it
+          // and the shortcut sheet lists Stop the turn (`composerKeys.ts`). Passed only beside the hook:
+          // `refined-session.test.tsx` goes red on a page that passes it without calling the hook, or calls it without it.
           escapeInterrupt
         />
       </div>

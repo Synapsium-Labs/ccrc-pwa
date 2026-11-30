@@ -701,9 +701,11 @@ verb writes two ccrc-owned files and prints the rest:
   (`sudo rm /etc/caddy/Caddyfile`), then `~/.ccrc/exposure.env` and `~/.ccrc/Caddyfile`. On the DuckDNS arm,
   also run `systemctl --user disable --now ccrc-ddns.timer` and delete
   `ccrc-ddns.service` and `ccrc-ddns.timer` from `~/.config/systemd/user` (on macOS, boot out and delete its one
-  launchd job, `app.ccrc.ccrc-ddns`). Then restart `ccrc.service`. Neither doctor nor
-  `ccrc auth`'s reach check reads the system copy of the Caddyfile or asks whether Caddy is enabled, so those two
-  steps are yours to check. Deleting `exposure.env` alone leaves the
+  launchd job, `app.ccrc.ccrc-ddns`). If `ccrc.env` binds `CCRC_HOST` to an address other than loopback, set it back
+  to `127.0.0.1` too: the server binds it with the gate dark, and `ccrc auth`'s reach check counts it as a box reached
+  from elsewhere. Then restart `ccrc.service`. `ccrc auth`'s reach check neither asks whether Caddy is enabled nor
+  looks for the system copy of the Caddyfile; on Linux, doctor's `caddy` check asks both once `exposure.env` is gone,
+  and WARNs while either is left and the gate is dark. Deleting `exposure.env` alone leaves the
   Caddyfile and its site blocks behind, and `ccrc auth` and doctor's `update-exposure` check read that file, and a
   `ccrc-ddns` unit, as a box reached from elsewhere.
 - **`~/.ccrc/Caddyfile`**, regenerated whole on every run: the host, the

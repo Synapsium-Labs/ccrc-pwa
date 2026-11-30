@@ -54,7 +54,9 @@ const AccountsScreen = lazyScreen(() => import('./screens/AccountsScreen').then(
 const DigestScreen = lazyScreen(() => import('./screens/DigestScreen').then((m) => m.DigestScreen));
 const HighlightMeasure = lazyScreen(() => import('./screens/HighlightMeasure').then((m) => m.HighlightMeasure));
 const ReaderLab = lazyScreen(() => import('./screens/ReaderLab').then((m) => m.ReaderLab));
+const KitScreen = lazyScreen(() => import('./kit/KitScreen').then((m) => m.KitScreen));
 const RunsScreen = lazyScreen(() => import('./screens/RunsScreen').then((m) => m.RunsScreen));
+const FlowsScreen = lazyScreen(() => import('./flows/FlowsScreen').then((m) => m.FlowsScreen));
 const RunsAdvancedScreen = lazyScreen(() => import('./screens/RunsAdvancedScreen').then((m) => m.RunsAdvancedScreen));
 const SessionScreen = lazyScreen(() => import('./screens/SessionScreen').then((m) => m.SessionScreen));
 const SettingsScreen = lazyScreen(() => import('./screens/settings/SettingsFrame').then((m) => m.SettingsScreen));
@@ -234,6 +236,11 @@ export function App(): ReactNode {
     <SessionScreen key={sessionId} id={sessionId} />
   ) : route === 'archive' ? (
     <ArchiveRoute />
+  ) : route === 'flows' ? loading(
+    <FlowsScreen />
+  ) : route === 'flow' ? loading(
+    // Keyed inside: one flow's draft never shows under another's number. `accepts` kept the id canonical.
+    <FlowsScreen openId={Number(at!.param)} />
   ) : route === 'accounts' ? loading(
     <AccountsScreen />
   ) : route === 'inbox' ? (
@@ -255,6 +262,8 @@ export function App(): ReactNode {
     <HighlightMeasure />
   ) : route === 'reader-lab' ? loading(
     <ReaderLab />
+  ) : route === 'kit' ? loading(
+    <KitScreen />
   ) : route === 'docs' ? (
     // NOT keyed: one mount spans one Docs visit (its listings, its auto-refresh set, its image queue), across every
     // page, ref and view the visit opens.

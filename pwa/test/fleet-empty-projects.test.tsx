@@ -168,6 +168,34 @@ describe.each([REFINED, INSTRUMENT] as const)('the projects with no sessions in 
     expect(listedNames()).not.toContain('project-e');
     expect(toggle().textContent).toContain('2 projects with no sessions');
   });
+
+  // Review 4387 F2, F3: with view transitions off (reduced motion, or a browser with none, as here), opening a row draws
+  // the selection inside the click's own handler, before the hand's zero timeout. The press holds the card it is on until
+  // then, so a pointer tap on an archived row of a card in the open section opens that row and the card stays there, as
+  // Enter does with focus on the row.
+  it('a pointer tap on an archived row of a card in the open section opens it, and the card stays in the section', async () => {
+    const zOne = sess('z-one', 'project-z', { archivedAt: Math.floor((NOW - HOUR) / 1000) });
+    await mount(skin, [...FLEET, zOne]);
+    fireEvent.click(toggle());
+    expect(sectionNames()).toContain('project-z');
+    const card = [...section()!.querySelectorAll<HTMLElement>('section.proj-card')]
+      .find((c) => c.querySelector('.proj-card-name')?.textContent === 'project-z')!;
+    // Its project has no live member, so its card is rolled up (D-6088): open it, then its Archived fold.
+    expect(within(card).queryByRole('button', { name: /archived \(1\)/i })).toBeNull();
+    fireEvent.click(card.querySelector<HTMLElement>('.proj-card-toggle')!);
+    fireEvent.click(within(card).getByRole('button', { name: /archived \(1\)/i }));
+    const row = within(card).getByText('z-one');
+    fireEvent.pointerDown(row);
+    fireEvent.pointerUp(row);
+    fireEvent.click(row);
+    expect(location.pathname).toBe('/s/z-one');
+    // The selection has drawn; the hand's timeout has not run yet.
+    expect(sectionNames()).toContain('project-z');
+    expect(row.isConnected).toBe(true);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(sectionNames()).toContain('project-z');
+    expect(listedNames()).not.toContain('project-z');
+  });
 });
 
 describe('Instrument\'s Status view', () => {
@@ -272,8 +300,9 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     expect(section()).toBeNull();
   });
 
-  // Review 4384 E2: the press arm alone names the hand (WebKit moves no focus on a press of a button).
-  it('a pointer press on a card\'s control, with no focus moved, puts the hand on that card', async () => {
+  // Review 4384 E2: a tap alone names the hand (WebKit moves no focus on a press of a button). Review 4387 F5: it is the
+  // tap, press then click, not the press alone.
+  it('a pointer tap on a card\'s control, with no focus moved, puts the hand on that card', async () => {
     const { store, redraw } = await draw(null, [FLEET[0]!, ARCHIVED]);
     fireEvent.click(toggle());
     await tap(headOf('project-z'));
@@ -281,6 +310,45 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     act(() => { store.setState({ sessions: [FLEET[0]!, ARCHIVED, sess('z-two', 'project-z')] }); });
     redraw(null);
     expect(sectionNames()).toEqual(['project-z']);
+  });
+
+  // Review 4387 F1: a press that never ends in a click leaves the hand as if there had been no press, so a focus that
+  // moves after it acts at once. Only the primary button's press counts; every other ends with no click.
+  const pressWithNoClick: ReadonlyArray<readonly [string, (el: HTMLElement) => Promise<void>]> = [
+    ['a right button press (its context menu, no click)', async (el) => {
+      fireEvent.pointerDown(el, { button: 2 }); fireEvent.contextMenu(el, { button: 2 }); fireEvent.pointerUp(el, { button: 2 });
+    }],
+    ['a middle button press (an auxclick, no click)', async (el) => {
+      fireEvent.pointerDown(el, { button: 1 }); fireEvent.pointerUp(el, { button: 1 });
+      fireEvent(el, new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    }],
+    ['a ctrl press of the primary button (a context menu, no click)', async (el) => {
+      fireEvent.pointerDown(el, { button: 0, ctrlKey: true }); fireEvent.contextMenu(el, { button: 0, ctrlKey: true });
+      fireEvent.pointerUp(el, { button: 0, ctrlKey: true });
+    }],
+    ['a mouse press released with no click (a disabled control, a release outside the window)', async (el) => {
+      fireEvent.pointerDown(el, { pointerType: 'mouse' }); fireEvent.pointerUp(el, { pointerType: 'mouse' });
+      await settled();
+    }],
+    ['a touch press released with no click after the tap wait', async (el) => {
+      fireEvent.pointerDown(el, { pointerType: 'touch' }); fireEvent.pointerUp(el, { pointerType: 'touch' });
+      await act(async () => { await new Promise((r) => setTimeout(r, 600)); });
+    }],
+    ['a press while the window loses focus', async (el) => {
+      fireEvent.pointerDown(el); fireEvent.blur(window);
+    }],
+  ];
+  it.each(pressWithNoClick)('%s on one card, then a focus moved into a card of the open section: the hand is on that card at once', async (_, press) => {
+    const { store, redraw } = await draw(null, [FLEET[0]!, ARCHIVED]);
+    fireEvent.click(toggle());
+    await press(headOf('project-a'));
+    const plus = plusOf('project-z');
+    act(() => { plus.focus(); });
+    act(() => { store.setState({ sessions: [FLEET[0]!, ARCHIVED, sess('z-two', 'project-z')] }); });
+    redraw(null);
+    expect(sectionNames()).toEqual(['project-z']);
+    expect(plus.isConnected).toBe(true);
+    expect(document.activeElement).toBe(plus);
   });
 
   // Review 4384 P1: a card the hand held moves on the first draw after a tap has landed, never between the press and its
@@ -328,6 +396,63 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     expect(opened).toEqual(['y-one', 'x-one']);
     await settled();
     expect(listedNames()).not.toContain('project-y');
+  });
+
+  // Review 4387 F4: Chrome's order, where the press moves focus onto the pressed button before its click. The focus that
+  // arrives during the press waits for the tap like the press itself, so the held card does not move under the pointer.
+  it('a press that moves focus onto the pressed row before its click (Chrome\'s order): nothing moves until the tap lands', async () => {
+    const { store } = await draw(null, twoCards, ['project-x', 'project-y']);
+    await tap(screen.getByText('y-one'));
+    act(() => { store.setState({ sessions: archiveY }); });
+    const row = screen.getByText('x-one');
+    const button = row.closest('button')!;
+    fireEvent.pointerDown(row);
+    act(() => { button.focus(); });
+    await settled();
+    expect(document.activeElement).toBe(button);
+    expect(listedNames()).toEqual(['project-y', 'project-x']);
+    expect(row.isConnected).toBe(true);
+    fireEvent.pointerUp(row);
+    fireEvent.click(row);
+    expect(opened).toEqual(['y-one', 'x-one']);
+    await settled();
+    expect(listedNames()).toEqual(['project-x']);
+  });
+
+  // Review 4387 F1: a press that ends with no click is as if there had been none, so its own card says nothing.
+  it('a mouse press on another card released with no click names no card: the card the hand is on stays held', async () => {
+    const { store } = await draw(null, twoCards, ['project-x', 'project-y']);
+    await tap(screen.getByText('y-one'));
+    act(() => { store.setState({ sessions: archiveY }); });
+    const row = screen.getByText('x-one');
+    fireEvent.pointerDown(row, { pointerType: 'mouse' });
+    fireEvent.pointerUp(row, { pointerType: 'mouse' });
+    await settled();
+    act(() => { store.setState({ sessions: [...archiveY] }); });
+    expect(listedNames()).toEqual(['project-y', 'project-x']);
+    expect(opened).toEqual(['y-one']);
+  });
+
+  // Review 4387 F2: the card a press is down on is held until its tap lands, beside the card the hand is already on.
+  it('a fleet frame between the press and its click: the pressed card and the card the hand is on both stay, and the tap lands', async () => {
+    const yArchived = sess('y-one', 'project-y', { archivedAt: Math.floor(NOW / 1000), bucket: 'archived' });
+    const { store } = await draw(null, [sess('y-one', 'project-y', BUSY), ARCHIVED], ['project-y', 'project-z']);
+    await tap(screen.getByText('y-one'));
+    act(() => { store.setState({ sessions: [yArchived, ARCHIVED] }); });
+    fireEvent.click(toggle());
+    expect([listedNames(), sectionNames()]).toEqual([['project-y'], ['project-z']]);
+    const head = headOf('project-z');
+    fireEvent.pointerDown(head);
+    // A session starts in project-z while the press is down: nothing moves under it.
+    act(() => { store.setState({ sessions: [yArchived, ARCHIVED, sess('z-two', 'project-z', BUSY)] }); });
+    expect([listedNames(), sectionNames()]).toEqual([['project-y'], ['project-z']]);
+    expect(head.isConnected).toBe(true);
+    fireEvent.pointerUp(head);
+    fireEvent.click(head);
+    await settled();
+    // The tap landed: the hand is on project-z alone, and project-y goes by its sources.
+    expect(listedNames()).toEqual([]);
+    expect(sectionNames().sort()).toEqual(['project-y', 'project-z']);
   });
 
   it('withdrawing the last landing entry of a listed project with no sessions: the sheet\'s answer and its focus survive', async () => {

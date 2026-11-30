@@ -6,7 +6,7 @@
 // run by `approval-untrusted-build.test.ts` and by the mutation floors' `approvalEnvelopeSets.ts` over a mutated copy of the
 // module.
 import { expect } from 'vitest';
-import type { ClaudeBuildRecord } from '../../shared/claudeBuildTrust.js';
+import { CAPTURE_RUNNER_REVISION, captureRunnerLine, type ClaudeBuildRecord } from '../../shared/claudeBuildTrust.js';
 import type { ItemAction } from '../../shared/ledgers.js';
 import type { RaiseItemInput } from '../src/coord/ledgersStore.js';
 
@@ -20,10 +20,13 @@ export interface UntrustedBuildItemModule {
 }
 
 const NONE: ReadonlySet<string> = new Set();
-/** A record row, as `claude_builds` holds it: `pass` is trusted; a `fail` carries its count of failed verdicts. */
+/** The output a verdict of the current runner carries (overlord wave 281): a give-up an older runner judged raises no item. */
+const CURRENT_FAIL_OUT = `replay: 1 failed\n${captureRunnerLine(CAPTURE_RUNNER_REVISION)}\nverdict: fail`;
+/** A record row, as `claude_builds` holds it: `pass` is trusted; a `fail` carries its count of failed verdicts, judged by the
+ *  current runner. */
 const rec = (build: string, capture: ClaudeBuildRecord['capture'], fails = capture === 'fail' ? 3 : 0): ClaudeBuildRecord => ({
   build, source: 'fleet', capture, cwd: capture === 'pass', seenAt: 1, attempts: capture === 'queued' ? 0 : Math.max(1, fails), lastAttemptAt: null,
-  notSent: null, verdictAt: capture === 'queued' ? null : 2, output: null, fails,
+  notSent: null, verdictAt: capture === 'queued' ? null : 2, output: capture === 'fail' ? CURRENT_FAIL_OUT : null, fails,
 });
 
 export interface UntrustedBuildCase { readonly name: string; run(m: UntrustedBuildItemModule): void }
@@ -90,5 +93,11 @@ export const UNTRUSTED_BUILD_ITEM_CASES: readonly UntrustedBuildCase[] = [
     const versions = ['2.1.330', '2.1.331', '2.1.333', '2.1.334', null];
     expect(m.untrustedBuildItemsToRaise([{ build: '2.1.331' }], records, versions).map((i) => i.action)).toEqual([{ verb: 'untrusted-build', build: '2.1.330' }]);
     expect(m.untrustedBuildItemsToRaise([], records, [])).toEqual([]);
+  } },
+  { name: 'a give-up an older or unnamed runner judged raises no item: ccrc sends it again itself (overlord wave 281, fix round 1 F2)', run: (m) => {
+    const older = { ...rec('2.1.330', 'fail', 3), output: 'drive: did not finish every step\nverdict: fail' };
+    const named = { ...rec('2.1.331', 'fail', 3), output: `x\n${captureRunnerLine(CAPTURE_RUNNER_REVISION - 1)}\nverdict: fail` };
+    expect(m.untrustedBuildItemsToRaise([], [older, named, rec('2.1.332', 'fail', 3)], ['2.1.330', '2.1.331', '2.1.332']).map((i) => i.action))
+      .toEqual([{ verb: 'untrusted-build', build: '2.1.332' }]);
   } },
 ];

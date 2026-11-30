@@ -3787,18 +3787,20 @@ _box_unit_env() {   # <KEY>
   fi
   if [ "$expund" -eq 1 ] || { [ "$envund" -eq 1 ] && [ "$BUE_SRC" != "$CCRC_EXPOSURE_FILE" ]; }; then
     f="$BOX_ENV_FILE"; [ "$expund" -eq 1 ] && f="$CCRC_EXPOSURE_FILE"
+    # Wave 207 (review 4377 A5): the expose verb rewrites the exposure file only, so only its causes say so.
+    local xe=""; [ "$f" != "$CCRC_EXPOSURE_FILE" ] || xe=" (ccrc expose rewrites the exposure file)"
     BUE_VAL=""; BUE_SRC=""; BUE_NAMED=0
     whole="$envwhole"; wline="$envline"
     if [ "$expund" -eq 1 ]; then whole="$expwhole"; wline="$expline"; fi
     case "$whole" in
       cr)   BUE_WHY="$f line $wline has a carriage return inside a line, and systemd ends a line at one, so what the unit receives from that file is not decided here"
-            BUE_FIX="save $f with one line ending per line (LF, or CRLF) and no bare carriage return inside a line (ccrc expose rewrites the exposure file)" ;;
+            BUE_FIX="save $f with one line ending per line (LF, or CRLF) and no bare carriage return inside a line$xe" ;;
       nul)  BUE_WHY="$f holds a NUL byte, which systemd does not accept in an EnvironmentFile= (the unit's lines are optional, so it carries on without the file), so what the unit receives from that file is not decided here"
-            BUE_FIX="remove the NUL byte from $f (ccrc expose rewrites the exposure file)" ;;
+            BUE_FIX="remove the NUL byte from $f$xe" ;;
       utf8) BUE_WHY="$f line $wline has a non-ASCII byte in a NAME=value line (or in a comment-looking line a multi-line value may swallow), and systemd skips a file whose keys or values are not valid UTF-8, which this reader does not check, so what the unit receives from that file is not decided here"
-            BUE_FIX="keep every NAME=value line of $f to ASCII (a non-ASCII host goes in as its punycode xn-- form; comments may stay unless a value above them spans lines (a line ending in a backslash, or a quote left open) — then fix that value or make the comment ASCII), then re-run (ccrc expose rewrites the exposure file)" ;;
+            BUE_FIX="keep every NAME=value line of $f to ASCII (a non-ASCII host goes in as its punycode xn-- form; comments may stay unless a value above them spans lines (a line ending in a backslash, or a quote left open) — then fix that value or make the comment ASCII), then re-run$xe" ;;
       *)    BUE_WHY="$f names $key in a shape this reader does not decide (a space around '=', an export prefix, a backslash, a quote that is not one whole pair, a quote left open on an earlier line, or a line after one ending in a backslash)"
-            BUE_FIX="rewrite the line naming $key in $f, or the line above it when that one ends in a backslash, as KEY=value: no space before or after '=', no export, no backslash, no quote except one whole pair around the value, and no quote left open on an earlier line (ccrc expose rewrites the exposure file)" ;;
+            BUE_FIX="rewrite the line naming $key in $f, or the line above it when that one ends in a backslash, as KEY=value: no space before or after '=', no export, no backslash, no quote except one whole pair around the value, and no quote left open on an earlier line$xe" ;;
     esac
     return 3
   fi
@@ -3842,17 +3844,18 @@ _box_unit_env_shell() {   # <KEY>
   fi
   [ -z "$bad" ] && return 0
   BUE_VAL=""; BUE_SRC=""; BUE_NAMED=0
+  local xe=""; [ "$bad" != "${CCRC_EXPOSURE_FILE:-}" ] || xe=" (ccrc expose rewrites the exposure file)"   # wave 207, A5
   case "$BEP_CAUSE" in
     # D-3832: no line number — /bin/bash 3.2 drops everything after the first NUL in the FILE, so the cause is the file's.
     nul) BUE_WHY="$bad holds a NUL byte, and on macOS the launchd job sources both env files with /bin/bash, which stops reading a file at its first NUL byte, so what the job sets from that file is not decided here"
-         BUE_FIX="remove the NUL byte from $bad (ccrc expose rewrites the exposure file)" ;;
+         BUE_FIX="remove the NUL byte from $bad$xe" ;;
     cr) BUE_WHY="$bad line $BEP_LINE carries a carriage return, which bash keeps in the value — on macOS the launchd job sources both env files with bash"
-        BUE_FIX="save $bad without carriage returns (ccrc expose rewrites the exposure file)" ;;
+        BUE_FIX="save $bad without carriage returns$xe" ;;
     # D-3980: the cause and the line, never the variable (A1), and none of them called read-only (A5).
     name) BUE_WHY="$bad line $BEP_LINE assigns a variable /bin/bash reserves, and on macOS the launchd job sources both env files with /bin/bash, which can stop at such an assignment before the server starts (in POSIX mode, which one of them turns on, or, for two of them, a value that is not a number)"
-          BUE_FIX="delete line $BEP_LINE of $bad, or rename the variable it sets (ccrc expose rewrites the exposure file)" ;;
+          BUE_FIX="delete line $BEP_LINE of $bad, or rename the variable it sets$xe" ;;
     *)  BUE_WHY="$bad line $BEP_LINE is not a plain NAME=value line, and on macOS the launchd job sources both env files with bash, so that line can change what they set"
-        BUE_FIX="rewrite line $BEP_LINE of $bad as NAME=value, with a value of letters, digits and _./:@%+,=- only, or one whole '…' pair, or one whole \"…\" pair with no \$, backtick, backslash or \" inside — or delete it (ccrc expose rewrites the exposure file)" ;;
+        BUE_FIX="rewrite line $BEP_LINE of $bad as NAME=value, with a value of letters, digits and _./:@%+,=- only, or one whole '…' pair, or one whole \"…\" pair with no \$, backtick, backslash or \" inside — or delete it$xe" ;;
   esac
   return 3
 }
@@ -3979,14 +3982,16 @@ _box_reach() {   # <unit dir>
 # tools which touch a file must not each hold their own opinion about which
 # file it is. `_box_auth_path` and `_box_sessions_path` are now the same code
 # with a different key and a different default, so they cannot disagree.
-BPF_PATH=""; BPF_SRC=""; BPF_WHY=""; BPF_FIX=""
+BPF_PATH=""; BPF_SRC=""; BPF_WHY=""; BPF_FIX=""; BPF_PASSWD="; if the gate is meant to be armed and has no passphrase yet, run ccrc passwd after that"
 _box_path_for() {   # $1 = env key, $2 = the default when it is unset or empty
   local v="" rc=0 sv="$BUE_VAL" ss="$BUE_SRC" sn="$BUE_NAMED" se="$BUE_ENV" sx="$BUE_EXP" sw="$BUE_WHY" sf="$BUE_FIX"
   BPF_PATH=""; BPF_SRC=""; BPF_WHY=""; BPF_FIX=""
   _box_unit_env "$1" || rc=$?
   v="$BUE_VAL"; BPF_SRC="$BUE_SRC"
   if [ "$rc" -ne 0 ]; then
-    BPF_SRC=""; BPF_FIX="${BUE_FIX:-look at what is really there (ls -ld $CCRC_EXPOSURE_FILE), then re-run the arm this box was exposed with, which rewrites it 0600}"
+    # Wave 207 (review 4377 A3): the unreadable exposure file's way on names the arms and, after them, the passphrase
+    # verb, as wave 181's did: a bare `ccrc expose` exits 2, and `ccrc passwd` refuses until the file reads.
+    BPF_SRC=""; BPF_FIX="${BUE_FIX:-look at what is really there (ls -ld $CCRC_EXPOSURE_FILE), then re-run the arm this box was exposed with (ccrc expose duckdns, ccrc expose byo or ccrc expose ip), which rewrites it 0600$BPF_PASSWD}"
     BPF_WHY="${BUE_WHY:-$CCRC_EXPOSURE_FILE is there and cannot be read, so the $1 ccrc.service receives was not read}"
   fi
   BUE_VAL="$sv"; BUE_SRC="$ss"; BUE_NAMED="$sn"; BUE_ENV="$se"; BUE_EXP="$sx"; BUE_WHY="$sw"; BUE_FIX="$sf"
@@ -4005,16 +4010,19 @@ _box_path_for() {   # $1 = env key, $2 = the default when it is unset or empty
 }
 
 # What decides the passphrase path once the exposure file's line naming it is removed (wave 204 fix rounds 1 and 2,
-# M4 and F1): ccrc.env's own read, in the platform's mode (the caller's read already held a Mac file to plain lines),
-# decides: its value, the default when it names none, or "not decided here" when it is undecided or unreadable.
+# M4 and F1): ccrc.env's own read, in the platform's mode, decides: its value (as `_box_said` prints a value from a
+# file), the default when it names none, or "not decided here" when it is undecided or unreadable. On a Mac it holds
+# ccrc.env to plain lines itself, as shell mode requires, rather than trusting its caller's read (wave 207, A3).
 _box_auth_path_else() {
   local v="" rc=0 m=unit LC_ALL=C
   [ "${CCD_OS:-linux}" != darwin ] || m=shell
   if [ ! -e "$BOX_ENV_FILE" ]; then rc=1
-  elif [ -f "$BOX_ENV_FILE" ] && [ -r "$BOX_ENV_FILE" ]; then v="$(_box_env_value "$BOX_ENV_FILE" CCRC_AUTH_SECRET_PATH "$m")" || rc=$?
+  elif [ -f "$BOX_ENV_FILE" ] && [ -r "$BOX_ENV_FILE" ]; then
+    if [ "$m" = shell ] && ! _box_env_shell_plain "$BOX_ENV_FILE"; then rc=2
+    else v="$(_box_env_value "$BOX_ENV_FILE" CCRC_AUTH_SECRET_PATH "$m")" || rc=$?; fi
   else rc=2; fi
   case "$rc:$v" in
-    0:?*) printf '%s' "$BOX_ENV_FILE's line decides ($v)" ;;
+    0:?*) printf '%s' "$BOX_ENV_FILE's line decides ($(_box_said "$v"))" ;;
     0:|1:) printf '%s' "the box uses $BOX_AUTH_FILE" ;;
     *) printf '%s' "what $BOX_ENV_FILE gives is not decided here" ;;
   esac
@@ -6243,7 +6251,8 @@ cmd_passwd() {
   case "$apath_rc" in
     0) ;;
     2) printf '%s\n' "$PROG: note: $BPF_SRC redirects this box's secret with CCRC_AUTH_SECRET_PATH, so the passphrase goes to $target" >&2 ;;
-    4) _ccrc_die "$BPF_WHY, so which file the server reads its passphrase from was not measured${BPF_FIX:+ — $BPF_FIX}. Nothing was written." ;;
+    4) local fx="${BPF_FIX/"$BPF_PASSWD"/, then re-run}"   # fix round 1, A4: the default way on's passphrase clause becomes ", then re-run"; a reader's own remedy passes through
+       _ccrc_die "$BPF_WHY, so which file the server reads its passphrase from was not measured${fx:+ — $fx}. Nothing was written." ;;
     *) _ccrc_die "$BPF_SRC sets CCRC_AUTH_SECRET_PATH to a RELATIVE path ($target), and nothing can say which file that is: the server resolves it against the working directory systemd gives ccrc.service, and this command would resolve it against yours. Make it absolute (or remove it, and $rmw), then re-run. Nothing was written." ;;
   esac
 
@@ -17830,6 +17839,7 @@ CCRC_INST_SPINE=(
   _inst_hooks
   _inst_skills
   _inst_graphify_skill
+  _inst_kit_ccrc
   _inst_graph_always_on_off
   _inst_graph_noise
   _inst_graph_excludes
@@ -19355,7 +19365,7 @@ _inst_own_file() {   # <dest>
     return 0
   fi
   [ ! -e "$1" ] || [ -f "$1" ] \
-    || _ccrc_die "$1 is not a regular file (ls -ld $1), and ccrc installs a file of its own there: take it away, then re-run. Nothing at that path was replaced."
+    || _ccrc_die "$1 is not a regular file (ls -ld $(printf '%q' "$1")), and ccrc installs a file of its own there: take it away, then re-run. Nothing at that path was replaced."
 }
 
 # ── THE SESSION SLICE'S TWO LIMITS ARE THE BOX'S, NOT THE TREE'S (D-7296) ──
@@ -21833,6 +21843,51 @@ _inst_graphify_skill() {
   bash "$HOME/.cc-sessions/install-graphify-skill.sh" \
     || _ccrc_die "install-graphify-skill.sh refused — read its lines above"
   echo "install: graphify: skill assembled from the venv package into each account's skills directory"
+}
+
+# ── _inst_kit_ccrc — the `ccrc` package, staged once per content version (Kit W2, spec K7, K12) ──────────────────────
+# ONE DEFINITION. `ccd/lib/kit-ccrc.json` names every skill ccrc installs into a home and the staged tree it comes from
+# (`~/.cc-sessions/<tree>`, which `_inst_skills` and the graphify installer place just before this step). This step copies
+# those trees into a Claude Code plugin directory, `~/.cc-sessions/kit/ccrc/<version>/` (`.claude-plugin/plugin.json`,
+# `skills/<name>/` and `ccrc-launch-settings.json`), and names it in `~/.cc-sessions/kit/ccrc/current`. The version is the first 12 hex of the sha256 over the
+# definition and every file's `<path> <sha256>` line, sorted, so the same content is the same version and a version
+# directory, once there, is never rewritten: a session pinned to it keeps its bytes (spec K8). Nothing is removed here; an
+# old version stays until a later wave's collector. A dotless directory under the registry, the `pools/` precedent: no
+# registry glob sees it. It writes into no home (R7): the homes keep their copies from the steps above.
+_inst_kit_ccrc() {
+  if [ "$INST_ROLE" = server ]; then echo "install: kit: skipped — a server-role box hosts no sessions"; return 0; fi
+  local def="$BOX_TREE_DIR/ccd/lib/kit-ccrc.json" root="$HOME/.cc-sessions/kit/ccrc" stage name tree f v
+  jq -e '.v == 1 and .name == "ccrc" and (.skills | type == "object" and length > 0)
+    and (.skills | to_entries | all((.key | test("^[a-z0-9-]+$")) and (.value.tree | type == "string" and test("^[a-z0-9-]+$"))))' "$def" >/dev/null 2>&1 \
+    || _ccrc_die "the shipped tree's ccd/lib/kit-ccrc.json is missing or not the ccrc package's definition — is this a complete ccrc tree?"
+  mkdir -p "$root" || _ccrc_die "cannot create $root"
+  stage="$root/.stage.$$"
+  rm -rf -- "$stage"
+  mkdir -p "$stage/skills" "$stage/.claude-plugin" || _ccrc_die "cannot stage the ccrc package under $root"
+  while IFS=$'\t' read -r name tree; do
+    [ -d "$HOME/.cc-sessions/$tree" ] || { rm -rf -- "$stage"; _ccrc_die "the ccrc package names ~/.cc-sessions/$tree, which no step placed — nothing was replaced"; }
+    { mkdir -p "$stage/skills/$name" && cp -a "$HOME/.cc-sessions/$tree/." "$stage/skills/$name/"; } \
+      || { rm -rf -- "$stage"; _ccrc_die "could not copy ~/.cc-sessions/$tree into the ccrc package — nothing was replaced"; }
+  done < <(jq -r '.skills | to_entries[] | "\(.key)\t\(.value.tree)"' "$def")
+  # The settings a kit launch merges into its one `--settings` (ccrc's hook set and status line), beside the skills, so a
+  # pinned version pins them too. A name of ccrc's own at the package root, which Claude Code does not read.
+  jq -cS '.settings' "$def" > "$stage/ccrc-launch-settings.json" || { rm -rf -- "$stage"; _ccrc_die "could not write the ccrc package's launch settings"; }
+  v=$( { jq -cS . "$def"; while IFS= read -r -d '' f; do printf '%s %s\n' "$f" "$(_plat_sha256 < "$stage/$f" | cut -d' ' -f1)"; done \
+    < <(cd "$stage" && find skills ccrc-launch-settings.json -type f -print0 | LC_ALL=C sort -z); } | _plat_sha256 | cut -c1-12)
+  # NOT FATAL: a box with no sha256 tool keeps installing (the `versions` step says so itself); the package is not staged, so
+  # a kit launch's pin records `ccrc-package-absent`, its own word, and nothing launches with a wrong ccrc package.
+  if [[ ! "$v" =~ ^[0-9a-f]{12}$ ]]; then
+    rm -rf -- "$stage"
+    echo "install: kit: WARN — the ccrc package could not be hashed (no sha256 tool?), so it was not staged; a kit launch records ccrc-package-absent"
+    return 0
+  fi
+  jq -n --arg v "$v" '{name: "ccrc", version: $v, description: "ccrc'"'"'s own skills (Kit W2)"}' > "$stage/.claude-plugin/plugin.json" \
+    || { rm -rf -- "$stage"; _ccrc_die "could not write the ccrc package's manifest"; }
+  if [ -d "$root/$v" ]; then rm -rf -- "$stage"
+  else mv -- "$stage" "$root/$v" || { rm -rf -- "$stage"; _ccrc_die "could not place the ccrc package at $root/$v"; }; fi
+  printf '%s\n' "$v" > "$root/.current.$$" && mv -f -- "$root/.current.$$" "$root/current" \
+    || { rm -f -- "$root/.current.$$"; _ccrc_die "could not name the ccrc package's current version"; }
+  echo "install: kit: the ccrc package $v staged at ~/.cc-sessions/kit/ccrc/$v (no home written)"
 }
 
 # D' (spec §4): the exclude precondition needs a WRITER, or the sweep refuses
@@ -31012,7 +31067,7 @@ _uninst_cc_sessions() {
     done
   fi
   rm -rf -- "$reg/coordinator-skill" "$reg/worker-skill" "$reg/reviewer-skill" "$reg/history-skill" "$reg/linear-skill" \
-    "$reg/overlord-skill" || _ccrc_die "removing the skill trees under $reg failed"
+    "$reg/overlord-skill" "$reg/graphify-skill" "$reg/kit" || _ccrc_die "removing the skill trees under $reg failed"
   echo "uninstall: ~/.cc-sessions: ccrc's own artifacts removed (hooks, notify, the children's and accounts' deny files, the six skill trees, the conflict radar's opt-in mirrors); the registry rows and operator switches stay"
 }
 

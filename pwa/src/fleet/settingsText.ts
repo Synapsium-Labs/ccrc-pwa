@@ -47,11 +47,12 @@ export const SETTINGS_INDEX_TEXT = {
     integrations: 'Linear keys and project linking, GitHub, and the folders, item links and default branches used by Docs.',
     overlord: 'The Overlord: retire it, its model class and accounts, when it renews, and the facts it reads about each account.',
   } satisfies Record<SettingsSectionId, string>,
-  /** The two diagnostic rows under the five sections (library 1.1 take-up, Task 9): pages under Settings that are not
+  /** The diagnostic rows under the sections (library 1.1 take-up, Task 9; the Kit place, Kit W1 B1): pages that are not
    *  sections, so they are not `purpose` keys. */
   diagnosticPurpose: {
     'reader-lab': 'Measure reader responsiveness and sandbox checks on this device.',
     'measure-highlighting': 'Measure code-highlighting performance on this device.',
+    kit: 'The packages each session is launched with: their layers and sources, and how the account homes drift from them.',
   },
   notFound: 'That section does not exist.',
   navLabel: 'Settings sections',

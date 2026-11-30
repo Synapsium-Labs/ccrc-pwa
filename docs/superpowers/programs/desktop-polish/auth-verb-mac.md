@@ -1360,8 +1360,10 @@ A6 and a doctor check for a Caddy left enabled are the coordinator's follow-ups.
 
 Review 4382 read the round 1 delta at `11ee9b7073`: nothing must stay out of main on safety grounds. The coordinator
 ruled F1, F2, M-c and the words M-a, M-b, M-d and M-e into this round, and runs the macOS legs on the next head for the
-Mac passwd row (M-f). Section 7.1 carries each under its item; the README path the route deletes stays as it is
-(it says it is the default).
+Mac passwd row (M-f). Section 7.1 carries each under its item; the README path the route deletes stays as it is.
+It is the default value of `CCRC_CADDY_SYSTEM_FILE`, the path the expose verb's root steps print (`ccd/ccrc`), which
+section 7.1 item 5 names; the README calls it only "the system copy the root steps made" (corrected in wave 207,
+review 4386 A5: this sentence used to say the README names it the default).
 
 - **Mutants**, each one edit on the scratch clone holding this round's files, restored from the tree and checked equal
   after each: the Mac guard call deleted (the simulated-Mac fleet row red); the Linux guard call deleted (the Linux
@@ -1372,3 +1374,321 @@ Mac passwd row (M-f). Section 7.1 carries each under its item; the README path t
   skipped; passwd 54 passed, 1 skipped (the Mac row); install landing 53 passed, 1 failed, 1 skipped (the
   `browser-mcp` row, as before); the settings census 22; `raw-spawn-census` 7; `spawn-group-pin` 12; every file under
   `single-definition` (55 files, 1767 passed, 1 skipped); the docs guards; the changed test files typecheck clean.
+
+## 8. Wave 207: the carries after wave 204 (desktop polish run 4390)
+
+Wave 204 merged as #3831. A full run with the macOS legs on its last head was red in rows main does not fail, and
+reviews 4386 and 4377 left carries. The rule held: what changed is refused or warned only, and a box in order prints
+byte for byte what main printed, in the verb, doctor and install (the golden rows under
+`server/test/fixtures/auth-in-order/` are unchanged and green). Every run was a fixture home with stubbed service
+tools; nobody ran `ccrc auth`, `ccrc passwd`, `ccrc expose`, `ccrc install`, a restart or the Mac job tool against this
+box or a live home, and no passphrase file was read.
+
+### 8.1 What changed, item by item
+
+1. **The Mac legs (ticket auth-guard-rows-on-a-mac).** The macOS jobs' logs named eight rows, in three files.
+   - Six install-guard rows in the verb's suite (the five "takes away a link to …" rows and "never follows the link")
+     land the Linux unit and then ask `_auth_unit_cmp`, which on a Mac is the job compare: no job at that path, rc 2
+     (`cmp=2` in the logs). They are Linux rows now (`itLinux`), and six Mac twins keep the subject on both platforms:
+     the console's job lands through the Mac call site (`_inst_units_darwin`, which asks the guard first) and the
+     verb's job compare, the Mac's own, must then pass, for a link to an equal file, a different file, a directory, a
+     fifo and nothing, and a link to a file outside the home whose bytes and mode survive (and an equal job named
+     through a link, whose mode the landing helper's chmod never reaches). They set `CCD_OS` after sourcing, so they
+     run everywhere: a simulated darwin on Linux, the real one on a Mac.
+   - The passwd and doctor rows of wave 204 fix round 2 (review 4386 F1): the undecided line (`KEY = /abs`, a space
+     before `=`) is a Linux row; the no-line row stays on both. On a Mac that line is not a plain NAME=value line, so
+     the outer read answers rc 4 first and the helper is never asked: each suite has the Mac's own row (`itDarwin`),
+     passwd refusing before any prompt and doctor's one WARN, both "not measured", never the RELATIVE words.
+2. **Review 4386's carries.**
+   - A1: rows ask `_box_auth_path_else` directly, in both read modes (`CCD_OS` set after sourcing): a `ccrc.env` that is
+     unreadable (mode 000), a directory or a fifo gives the third answer ("what … gives is not decided here"); a plain
+     absolute line decides, and no file is the default. Passwd rows run the same three shapes through the verb, on both
+     platforms (8.4, F2: a Mac's shell reader does not refuse such a file either; it reads it as unreadable and the
+     helper's darwin arm prints the same words). The reviewer's mutant (`else rc=2` to `rc=1`) now reds nine rows.
+   - A2: the value the helper prints goes through `_box_said`, as this file's other values from a file do; a row with
+     an escape byte in the path prints the held words and no escape.
+   - A3: on a Mac the helper holds `ccrc.env` to plain lines itself (`_box_env_shell_plain`) before its shell-mode read,
+     rather than relying on its caller's read; a row calls it directly with `KEY= /abs` (on a Mac a command: the third
+     answer; on Linux the trimmed path). Unreachable through either caller today.
+   - A4: the README's going-dark route now says to set a non-loopback `CCRC_HOST` in `ccrc.env` back to `127.0.0.1`
+     before the restart, which the reach reader counts.
+   - A5: section 7.6's sentence corrected above.
+3. **Review 4377's carries.**
+   - A3: the unreadable exposure file's way on (`_box_path_for`'s default, shared by passwd, `auth on` and doctor) names
+     the three arms again and, after them, the passphrase verb, as wave 181's D4b did: "look at what is really there
+     (ls -ld …), then re-run the arm this box was exposed with (ccrc expose duckdns, ccrc expose byo or ccrc expose ip),
+     which rewrites it 0600; if the gate is meant to be armed and has no passphrase yet, run ccrc passwd after that".
+     The passwd verb is named after the arms because it refuses while the file cannot be read. A passwd row follows it
+     in a fixture (the file made 0600 again, the arm's effect), and the verb then writes. D4b's row pins the words.
+   - A5: "(ccrc expose rewrites the exposure file)" closes a reader's way on only where the cause is the exposure file
+     (`_box_unit_env` and `_box_unit_env_shell`, eight remedies); a `ccrc.env` cause no longer names a verb that never
+     writes that file. Rows: every cause of both readers, in each file. The generated settings library
+     (`ccd/lib/ccrc-settings.sh`) carries the same reader: it was regenerated (the generator wrote to scratch, and its
+     diff was applied with the file tools; `--check` passes). Doctor's settings row W24-S9 now asserts the clause's
+     absence for its `ccrc.env` cause.
+   - A6: the guard's refusal prints its path quoted for a shell (`printf %q`); a row with a blank in the home runs the
+     printed `ls -ld`. The fixture helper `plantConsoleUnit` throws its own words when its spawn never ran (no row: it
+     is a test helper's message). D6's title says the check stops at the WARN before it looks for the helper.
+   - R1, code side (the coordinator's ruling, mail 44121, option (a)): doctor's `caddy` check, where the exposure file is
+     gone, no longer always SKIPs. On a Linux box whose console unit is installed and whose gate is dark as
+     `ccrc.service` receives it, it asks `systemctl is-enabled caddy` (system scope) and stats `CCRC_CADDY_SYSTEM_FILE`
+     (a file or a link), and WARNs naming only what it measured, with the going-dark route's steps for those as the way
+     on, or the expose arms if the box should serve; its words say doctor does not read the system copy, and that if
+     that Caddy serves only other sites, nothing there is ccrc's. A box serving on purpose is silent: exposed by the
+     verb, the arm never runs; armed by hand, `CCRC_AUTH` is on; a gate line the reader does not decide is not dark.
+     A fleet box, a Mac and a box without systemctl keep main's SKIP. The caddyfile check keeps its SKIP, so one cause
+     gives one line. The README's going-dark sentence now says doctor asks these on Linux. Rows (doctor's exposure
+     suite, the fixture's systemctl answering system-scope `is-enabled` from a fixture file): enabled alone, the copy
+     alone, both, a link at the path; the remedy run until main's SKIP; disabled, masked, static and no answer; armed by
+     hand; an undecided gate line; a fleet box; the exposure file present; and a Mac row. The four golden doctor states
+     assert main's caddy SKIP and no caddy WARN. Three suites changed with it: the fleet suite's "SKIPs without
+     exposure" row now plants a box that never ran the verb (no Caddyfile and no system copy, as its title says), and
+     the install-units and install-role call lists drop `is-enabled` with the other reads, since an install ends with
+     doctor.
+
+### 8.2 Red first, mutants, the Mac rows, growth, evidence
+
+- **Red first.** This wave's test files against main's code at `5efc405234` (a scratch clone): passwd 11 failed (A2, A3,
+  the eight A5 rows, the way-on row), doctor's auth suite 1 (D4b), doctor's exposure suite 5 (the four WARN rows and
+  the remedy row), the verb's suite 1 (A6), doctor's codex-direct suite 2 (W24-S9); the fleet, install-units and
+  install-role suites pass there. The A1 rows and the Mac twins pass on main, as pins of what already held; the
+  mutants below are what they kill.
+- **Mutants**, thirteen, each one edit on the scratch clone holding this wave's files, its rows run through `ccrc test
+  --local`, the file restored from the tree and compared equal after each; every one killed: the helper printing the
+  raw value (A2); its Mac plain check dropped (A3); the reviewer's `else rc=1` (A1, nine rows); the unit reader's
+  clause always, and the shell reader's never (A5, four rows each); the guard's path unquoted (A6); D4b's way on back
+  to no arms and no passwd; the Mac guard call deleted (four Mac twins red: equal file, directory, fifo, outside; the
+  different-file and dangling twins pass without it, as on Linux, since the landing helper's rename replaces such a
+  link itself); and R1's gate condition, `is-enabled` question, system-copy look, console-unit condition and link
+  clause, each dropped.
+- **The Mac rows.** The two `itDarwin` rows (passwd's refusal, doctor's WARN) run only on a real Mac; in the scratch
+  clone they also ran green as a simulated darwin through the real verb and doctor (`OSTYPE=darwin` in the
+  environment). Doctor's caddy Mac row was only reasoned about on Linux at this section's first head (the arm returns at
+  `CCD_OS`); fix round 1's A7 (8.4) gave it a simulated-darwin twin that runs on Linux. The macOS legs on this head are
+  the coordinator's run.
+- **Growth**, by the guard's counter against the merge base `5efc405234`: `ccd/ccrc` +4, `ccd/ccrc-doctor-checks` +14,
+  `ccd/lib/ccrc-settings.sh` +2, `ccd/ccd` +0 (the platform block did not move). Shellcheck finds as many lines as at
+  the base in each changed script (145, 68 and 12).
+- **Each alone through `ccrc test --local`:** the verb's suite 419 passed, 15 skipped; passwd 76 passed, 2 skipped;
+  doctor's auth suite 98 passed, 12 skipped; doctor's exposure suite 208 passed, 5 skipped; the fleet suite 115; install
+  landing 54 passed, 1 skipped; install units 48 passed, 17 skipped; expose 68 passed, 3 skipped; expose artifacts
+  44; the settings census 22 and the settings library 38; `macos-platform` 134 passed, 11 skipped;
+  `raw-spawn-census` 7; `spawn-group-pin` 12; the install suites (`-role`, `-tree`, `-versioned`, `-graphify`,
+  `install-census`, `darwin-role-plist`, `slice-limits-config`, `ccrc-uninstall`); doctor's codex-direct, codex-fix
+  and codex-host suites; every file under `single-definition` (55 files, 1776 passed, 1 skipped); the server tests
+  that read a changed function or the README as text (thirteen function readers, fourteen README readers); the docs
+  guards (`deviation-refs`, `anchors`, `citations`, `ccd-line-citations`, `ci-ledger-guard`, `growth-caps`,
+  `growth-check`); `oss-metadata`; `topology-clean` alone with one worker (62). The changed test files typecheck clean
+  through a project that extends the tests' own (the whole tests project runs past the test slice's 6G memory cap).
+
+### 8.3 Notes
+
+- Every tree edit went through the file tools; the generated library's diff came from its own generator, written to
+  scratch.
+- The claim widened five times as knock-on suites turned up (the doctor fixture, the fleet, install-units, install-role
+  and codex-direct suites, the generated library); each was taken before its edit. `ccd/ccd` was held by another
+  session and was not touched.
+- Code scanning read one open alert on the first head (`js/incomplete-sanitization`: A6's row escaped blanks only in
+  its expected path). With the coordinator's leave, a second push made the row ask bash's own `printf %q`, through
+  `spawnSyncGroup`; the alert closed on that head.
+
+### 8.4 Fix round 1 (review 4394, the coordinator's call 2368)
+
+Where this section and 8.1 or 8.2 disagree, this section wins.
+
+- **F1, option (a). Superseded by section 9** (wave 209, review 4403 A1): an unreadable `ccrc.env` now WARNs. What
+  this bullet ruled, kept as the record: doctor's caddy WARN is silent where `ccrc.env` is there and cannot be read (`BUE_ENV`
+  unreadable), as it is for an undecided gate line: a gate not measured is not dark. Main's SKIP there. Row: a dark
+  fixture with `ccrc.env` at mode 000, Caddy enabled and the system copy standing, reads SKIP and no WARN (skipped
+  under root).
+- **F2.** Passwd's three `ccrc.env` rows (mode 000, a directory, a fifo) run on both platforms: Linux as before, and a
+  Mac leg that runs as itself on a Mac and as a simulated darwin (`OSTYPE=darwin`) on Linux, asserting the Mac's own
+  words, which are the same third answer. The reason the rows were Linux-only was false (8.1 corrected).
+- **A2.** For an `is-enabled` answer of `enabled-runtime` the way on is `sudo systemctl disable --now --runtime caddy`
+  (a plain disable removes only the persistent link); `enabled` keeps `sudo systemctl disable --now caddy`. The
+  fixture's systemctl now answers system-scope `disable [--now] [--runtime]` as systemd does, and a row runs the
+  printed steps: the plain disable leaves the WARN, the runtime one gives main's SKIP.
+- **A4.** Passwd's own refusal for an unreadable exposure file ends "which rewrites it 0600, then re-run", unconditional
+  as its other refusals are; the conditional passphrase clause stays in the default way on, where it is true
+  (`BPF_PASSWD`, one spelling). Doctor's auth WARN is the one caller that prints it: `auth on` refuses an unreadable
+  exposure file at its reach check, before the path readers run, and doctor's sessions path is asked only after the
+  auth path measured (wave 209, review 4403 A3).
+- **A5.** The mode-000 rows (passwd's verb rows and the helper's A1 rows) are `it.skipIf` under root, as the suite's
+  others are, not an early return.
+- **A6.** A row pins that a box with no systemctl keeps main's SKIP, the copy standing.
+- **A7.** The caddy Mac row has a simulated-darwin twin on Linux, with the console's job planted where a Mac keeps it.
+- **A8.** The remedy's `rm` path is printed with `printf %q`, as the guard's `ls -ld` path is; a row with a blank in
+  `CCRC_CADDY_SYSTEM_FILE` pins the quoting.
+- **Three install-landing rows, the Mac legs** (the coordinator's 44229, after the macOS legs on the first head; red on
+  main too): where a line is not plain (`CCRC_HOST ="…"`, and I1's and I2's `CCRC_AUTH = on`), a Mac's gate line is the
+  path's not-measured line, naming that line, never "NO PWA passphrase" or the flag's own words. The `CCRC_HOST` row
+  keeps Linux's expectation and asserts the Mac's on a Mac; I1 and I2 are Linux rows, and the Mac's answer for each is a
+  row in the simulated-darwin describe (the gate block cut out and run with `CCD_OS=darwin`), worded as the Mac legs
+  printed it, so it runs on Linux too.
+- **Not in this round** (ticket auth-guard-review-4394-carries): A1, an unmeasured `is-enabled` answer or copy stat
+  folding into SKIP; A3, a dark box that runs Caddy for other sites.
+- **Mutants**, seven, on the scratch clone, each restored equal: F1's check dropped (its row red), the runtime way back
+  to the plain disable (two rows), the systemctl presence dropped (A6's row), the darwin guard dropped (A7's twin), the
+  `rm` path unquoted (A8's row), passwd printing the conditional clause again (the way-on row), and the else-helper's
+  `rc=2` to `rc=1` (the three darwin verb rows). Every one killed.
+- **Growth** against `5efc405234`: `ccd/ccrc` +5, `ccd/ccrc-doctor-checks` +15, the settings library +2, `ccd/ccd` +0.
+  Shellcheck counts as at the base.
+
+## 9. Wave 209: doctor's caddy WARN after wave 207 (desktop polish run 4412)
+
+Wave 207 merged as #3854. Reviews 4394 and 4403 left carries (tickets auth-guard-review-4394-carries and
+auth-guard-review-4403-carries), all on doctor's `caddy` arm for a box gone dark and on words. The rule held: only what
+is warned widened, and a box in order prints byte for byte what main printed, in the verb, doctor and install (the
+golden rows under `server/test/fixtures/auth-in-order/` are unchanged and green, and no new WARN fires on their
+states). Every run was a fixture home with stubbed service tools; nobody ran `ccrc auth`, `ccrc passwd`, `ccrc expose`,
+`ccrc install`, a restart or the Mac job tool against this box or a live home, and no passphrase file was read.
+
+Where this section and section 8 disagree, this section wins: above all 8.4's F1 bullet, whose silence is reversed.
+
+### 9.1 What changed, item by item
+
+1. **An unreadable `ccrc.env` (review 4403 A1, which corrects the coordinator's F1 ruling of fix round 1 on new
+   evidence).** `deploy/ccrc.service` reads `ccrc.env` through `EnvironmentFile=-%h/.ccrc/ccrc.env`: the `-` makes it
+   optional, and the unit runs as the same user, so a `ccrc.env` that is a directory, a link to one, a fifo or
+   unreadable is skipped, the service receives no `CCRC_AUTH`, and the gate IS dark. On that shape (`BUE_ENV`
+   `unreadable`), with Caddy enabled or the system copy standing, the caddy arm now WARNs too. Its words say what it
+   read: "the console's gate is dark: `<ccrc.env>` could not be read, so ccrc.service receives no CCRC_AUTH". Its way on
+   names the file first ("first make `<ccrc.env>` a readable file, or remove it (`ls -ld <ccrc.env>` shows what is
+   there); then, ") and then the going-dark route as before. An undecided gate line (a line the reader cannot decide)
+   stays silent, as on main. Fix round 1 changed the way on's words and gave a fifo words of its own (9.4).
+2. **An unmeasured probe (review 4394 A1, the coordinator's yes in mail 44363).** The arm runs `systemctl is-enabled
+   caddy` once, under `LC_ALL=C`, stdout and stderr together, and reads the whole answer with its exit. Absent is one of
+   two answers: the one line `not-found` with exit 4 (systemd's own word, its `is-enabled` table), or older systemd's
+   one line `Failed to get unit file state for caddy.service: No such file or directory` with exit 1. One line naming
+   one of the table's other words is measured: `enabled` and `enabled-runtime` are enabled, as before; `disabled`,
+   `masked`, `masked-runtime`, `linked`, `linked-runtime`, `static`, `indirect`, `alias`, `generated` and `transient`
+   are clear. Anything else is unmeasured: no output, a bus or permission failure, any other error line, more than one
+   line, `bad` (which the man page says `is-enabled` never prints) or an unknown word, whatever the exit. The copy: a
+   path that is not there (neither `-e` nor `-L`) is absent only when the nearest ancestor of the path that exists is a
+   searchable directory, or is not a directory at all (nothing can stand below it); an existing ancestor directory
+   doctor cannot search is unmeasured. One WARN line names every leftover it measured and every probe it could not,
+   each with its own way on: "whether the caddy system unit is enabled was not measured (systemctl is-enabled caddy
+   gave no state doctor reads, exit N)", way on "run systemctl is-enabled caddy yourself to see why it gave no state (a
+   bus or permission failure names itself), and fix that"; "whether `<copy>` stands was not measured (`<dir>` cannot be
+   searched)", way on "look at `<dir>` (ls -ld `<dir>`): doctor needs to search it"; then "re-run ccrc doctor", or the
+   going-dark route when a leftover was measured beside it. Never a PASS, and never main's SKIP. A box whose two probes
+   answer absent or clear keeps main's SKIP byte for byte. As first pushed, the walk up the copy's path did not ask
+   `-L`, so a link ancestor doctor could not follow read as absent; fix round 1 reads it as unmeasured (9.4, F1).
+3. **Caddy serving other sites (review 4394 A3).** The WARN stays. Its way on ends with a line for that case: "if that
+   Caddy serves only other sites, nothing here is ccrc's, and this WARN may be left as it is". The cause's own clause
+   saying the same moved there, so it is said once. No switch, no new file.
+4. **Words and dead code (review 4403 A2-A5).**
+   - A2: the comment on passwd's refusal in `ccd/ccrc` now says what the substitution does: the default way on's
+     passphrase clause becomes ", then re-run", and a reader's own remedy passes through. The file is held by kit wave
+     4 (claim 8261); its holder said yes to the exact hunk by peer packet (mail 44362) before the edit.
+   - A3: 8.4's A4 bullet names doctor's auth WARN as the one caller that prints the conditional passphrase clause.
+   - A4: install-landing's local `expectUndecided` loses its unreachable darwin branch (its two callers are Linux rows),
+     and its comment no longer describes a Mac arm.
+   - A5: 8.2's caddy Mac row sentence says fix round 1's A7 gave it a simulated-darwin twin, and 8.4's precedence line
+     names 8.1 and 8.2.
+5. **Fixtures.** The doctor fixture's systemctl answers each `is-enabled` word with the exit systemd's table gives it
+   (0 for the enabled kinds, 4 for `not-found`, 1 otherwise), and plants any other answer from
+   `fixture-system-enabled-raw-<unit>` (its first line the exit, the rest the text, on stderr); its header now names
+   the system-scope `disable` that fix round 1 added. The install fixture's systemctl answers system-scope
+   `is-enabled <unit>` as a fresh box with no Caddy does (`not-found`, exit 4), where it had answered its "unexpected
+   argv" exit 90, which the arm now rightly reads as unmeasured. That file is held by kit wave 4 too; its holder said
+   yes to the exact two lines first (mail 44368).
+
+### 9.2 Red first, mutants, the Mac rows, growth, evidence
+
+- **Red first.** This wave's test files against main's code at `97b4f20882` (a scratch clone): doctor's exposure suite
+  22 failed. They are the seventeen new rows that WARN (item 1's six, item 2's ten, item 3's one) and five WARN rows of
+  wave 207, which now expect item 3's way-on line. The rows that pin a SKIP (`not-found` with exit 4, older systemd's
+  answer, the two measured-absent copy paths, the ten clear words) pass there, as pins of what held; the mutants below
+  are what they kill. Install landing passes on main with the new install fixture.
+- **Mutants**, twelve, each one edit on the scratch clone holding this wave's `ccd/ccrc-doctor-checks`, the exposure
+  suite's caddy rows run through `ccrc test --local`, the file restored and compared equal after each; every one
+  killed: the unreadable gate words dropped (six rows); the file not named first (six); an unmeasured probe folded into
+  clear (eight); `not-found` exit 4 no longer absent (one); older systemd's line no longer absent (seven); the
+  `not-found` word taken on any exit (one); the walk stopped at the immediate parent (one, the row with an unsearchable
+  directory two levels up); an unsearchable directory read as absent (two); the unmeasured-only WARN never raised
+  (nine); the unmeasured way on dropped (eight); the other-sites line dropped (thirteen); the unmeasured items left out
+  beside a leftover (one). A thirteenth, the walk's `-L` dropped, survived as an equivalent: the clause was removed
+  (9.1, item 2). The install fixture's new line is pinned by the fresh-box row, which was red without it.
+- **The Mac rows.** The arm returns at `CCD_OS` on a Mac, before any of this wave's code, so every new row is a Linux
+  row (`itLinux`, or `it.skipIf` on a Mac and under root for the mode-000 and unsearchable-directory rows). Fix round 1's
+  simulated-darwin twin and the `itDarwin` row still pin main's SKIP there. Nothing of this wave was run as a simulated
+  darwin, and nothing needed it; the macOS legs on this head are the coordinator's run.
+- **Growth**, by the guard's counter against `97b4f20882`: `ccd/ccrc` +0, `ccd/ccrc-doctor-checks` +20. Shellcheck
+  finds as many lines in the doctor checks as at the base (68).
+- **Each alone through `ccrc test --local`:** doctor's exposure suite 239 passed, 5 skipped; doctor's core-auth suite 98
+  passed, 12 skipped; the fleet suite 115; passwd 79 passed, 2 skipped; install landing 56 passed, 1 skipped; install
+  units 48 passed, 17 skipped; the sign-in verb's suite 419 passed, 15 skipped; `macos-platform` 134 passed, 11
+  skipped; the settings census 22; `raw-spawn-census` 7; `spawn-group-pin` 12; every file under `single-definition` (54
+  files, 1774 passed, 1 skipped; first written here as 55 and 1776, a miscount review 4413 caught); `growth-check` and `growth-caps` (75 passed, 3 skipped); every other doctor suite (24
+  files, all green); the install, update and uninstall suites (`-role`, `-tree`, `-versioned`, `-graphify`, `-codex`,
+  `ccrc-uninstall`, and six `ccrc-update-*` files); the server tests that read the doctor checks or import the install
+  fixture as text (`runbook-holds`, `doctor-box-token`, `docs-parity`, `source-bytes`, `log-line-redact-corpus`,
+  `approvals-doctor`, `routing-env-census`, `tmux-socket-census`, `hook-helpers-generated`, `build-release`,
+  `ccrc-codex-lifecycle`, `slice-limits-config`); and the docs guards for this note (`deviation-refs`, `anchors`,
+  `citations`, `ccd-line-citations`, `ci-ledger-guard`, `docs-grammar`, `public-text`, `topology-clean` alone with
+  one worker). The changed test files typecheck clean through a project that extends the tests' own.
+
+### 9.3 Notes
+
+- **The first full run was red** in one row: install landing's "ends with doctor, and a fresh box ends green". The
+  install fixture's systemctl answered `is-enabled caddy` with exit 90, which main's arm folded into SKIP and this
+  wave's arm reads as unmeasured. The fixture's two lines (9.1, item 5) fixed it; doctor's reads were not changed.
+- **`ccrc-containment`'s loopback curl row** ("a listed loopback port reaches the REAL curl") fails on this box at
+  main's `97b4f20882` too (its `--url=` case exits 7, expected 2): the host's own curl, not this wave. It was run because
+  that suite imports the install fixture; its other 126 rows pass.
+- **The README** is unchanged: its going-dark sentence ("WARNs while either is left and the gate is dark") stays true,
+  since an unreadable `ccrc.env` leaves the gate dark and the unmeasured WARN is an addition the sentence does not deny.
+- Every tree edit went through the file tools. Both held files were edited only after their holder's yes to the exact
+  hunk, each sent before the edit and copied to the coordinator.
+
+### 9.4 Fix round 1 (review 4413 of `2e06356a86`)
+
+The review found nothing that must not reach main and nothing important. The coordinator ruled one narrow round: three
+of the new reads had no row that reds when they break, plus a link shape and words. Where this section and 9.1 to 9.3
+disagree, this section wins. The install fixture was not touched.
+
+- **F1, a link on the copy's path (the coordinator's ruling).** The walk up the copy's path now stops at a link as well
+  as at anything that exists. `test` follows a link to the real directory, so a link that resolves is read as its target
+  is: absent behind a searchable directory, unmeasured behind one doctor cannot search. A link `test` cannot follow (into
+  a directory doctor cannot search, dangling, or a loop) is unmeasured, never absent: "whether `<copy>` stands was not
+  measured (`<link>` is a link doctor cannot follow)", way on "look at `<link>` (ls -ld `<link>` shows where it leads):
+  doctor needs to follow it to a directory it can search". The ruling named `cd -P` in a subshell as the portable way
+  to follow a link. It was not added: `test -e` already follows the link, as `cd -P` would, and answers false exactly
+  where the link cannot be followed. A `cd -P` beside it would ask the same question a second time; by that reasoning it
+  would change no read (not measured: no `cd -P` form was built). Rows: a link into a directory at mode 000 with the copy standing behind it, which reads
+  unmeasured and, once the directory is searchable again, "still stands"; a dangling link; a link loop; and a link into
+  a searchable directory with no copy, which keeps main's SKIP.
+- **F2.** A row crosses an unreadable `ccrc.env` (a directory) with a bus failure, no copy. It asserts the whole WARN
+  with the file's gate words, and the way on with the file first, then the probe's, then "re-run ccrc doctor".
+- **F3.** Both WARN helpers of the caddy rows now assert that the runner printed no line saying the check's exit
+  disagrees with its verdict (`noRunnerBugLine`), so every WARN row pins exit 2 on its return.
+- **F4.** Under any `LC_ALL` but `C`, the doctor fixture's systemctl answers older systemd's absent sentence with its
+  error text translated. A row runs doctor with `LC_ALL=de_DE.UTF-8` and no unit file: the probe asks in C, so the box
+  keeps main's SKIP.
+- **F5, words.** (1) The unreadable `ccrc.env` way on no longer says to remove it: "first make `<ccrc.env>` a readable
+  file, or move it aside after checking what it holds (it records this box's role and, on a remote fleet's server box,
+  the agent's address; ls -ld `<ccrc.env>` shows what is there); then, ". (2) A fifo stays in the WARN (my call): with
+  no writer, reading it blocks, so the unit may never start; the WARN is still owed, because the file is broken and a
+  left Caddy is still the going-dark route half done. Its words say what was read: "ccrc.service may not start at
+  all, because `<ccrc.env>` is a fifo; if it starts, it receives no CCRC_AUTH, and the console's gate is dark". Doctor
+  tells a fifo by `-p`. Its way on is the same as for any unreadable `ccrc.env`. (3) As ruled, an unmeasured probe has
+  no "may be left" line. (4) 8.4's F1 bullet now opens by saying section 9 supersedes it.
+- **Red first.** The round's test files against the first push's code (`2e06356a86`'s `ccd/ccrc-doctor-checks`, on
+  the scratch clone): ten caddy rows failed. These were F1's three unmeasured rows, F2's row, and the six rows whose
+  words changed: the four `ccrc.env` shapes and the two way-on rows. F4's row and F1's searchable-link row pass there,
+  as pins; their mutants below kill them.
+- **Mutants**, eight, each one edit on the scratch clone, the caddy rows run through `ccrc test --local`, the file
+  restored and compared equal; every one killed: the unfollowable-link branch dropped (F1's three); the walk no longer
+  stopping at a link (F1's three); every link read as unfollowable (the searchable-link row); the probe's way on put
+  before the file-first clause (F2's row); `return 2` to `return 0` in the unmeasured-only branch (eleven rows) and in
+  the leftover branch (thirteen); `LC_ALL=C` dropped from the probe (F4's row); the fifo words dropped (the fifo row).
+- **Growth**, by the guard's counter against `97b4f20882`: `ccd/ccrc` +0, `ccd/ccrc-doctor-checks` +23. Shellcheck
+  finds as many lines in the doctor checks as at the base (68).
+- **Each alone through `ccrc test --local`:** doctor's exposure suite 245 passed, 5 skipped; core-auth 98 passed, 12
+  skipped; the fleet suite 115; install landing 56 passed, 1 skipped; `macos-platform` 134 passed, 11 skipped; every
+  file under `single-definition` (54 files, 1774 passed, 1 skipped); `growth-check` 63 passed, 3 skipped, and
+  `growth-caps` 12; the docs guards for this note (`deviation-refs` after a fetch, `anchors`, `citations`,
+  `ccd-line-citations`, `ci-ledger-guard`, `docs-grammar`, `public-text`, and `topology-clean` with one worker). The
+  changed test files typecheck clean. The fixture's new line is reached only by system-scope `is-enabled` under a
+  locale other than C, and the caddy probe is the tree's one system-scope `is-enabled` caller.

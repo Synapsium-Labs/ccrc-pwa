@@ -6,9 +6,9 @@
 // list.
 //
 // NOTHING SENT IS SAID AS SUCH. A build the queue tried while no test box answered, or while the box had no capture runner,
-// says it was not sent (the row's `notSent`), never "sent N times"; and when the queued build tried last sent nothing
-// (`captureBlockedBy`), the card says once, above the list, that no build can be captured yet and why, so the operator is not
-// left waiting on it. A row whose reason is that one says only that it was not sent; a row not sent for another reason says
+// says it was not sent (the row's `notSent`), never "sent N times"; and when the queue's newest try on any row sent nothing
+// (`captureBlockedBy`: a sent try that got its verdict counts as a try, so an old refusal is never named after it), the card
+// says once, above the list, that no build can be captured yet and why, so the operator is not left waiting on it. A row whose reason is that one says only that it was not sent; a row not sent for another reason says
 // its own.
 //
 // THE CARD IS A GLANCE. The list shows the builds that matter: every untrusted one (failed, waiting, not sent) and the newest
@@ -85,7 +85,8 @@ export const TESTBOX_BUILDS_TEXT = {
   noOutput: 'The test box sent no output.',
   again: 'Capture again',
   sending: 'Sending',
-  queuedAgain: 'Queued again: the test box gets it on the next pass.',
+  /** The queue sends only a build a session runs (slug capture-queue-sends-run-builds-only), so the words say when. */
+  queuedAgain: 'Queued again: the test box gets it on the next pass while a session runs this build.',
   unread: 'The build list could not be read.',
   empty: 'No build is recorded yet.',
   older: (n: number) => `Show ${n} older trusted ${n === 1 ? 'build' : 'builds'}`,
