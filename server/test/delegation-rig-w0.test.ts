@@ -4,11 +4,13 @@
 // helpers are this file's own, in the shape of delegation-rig.test.ts's (whose helpers are not exported).
 import { describe, it, expect } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { mkTmp } from './tmpHelpers.js';
+import { launchRowOf } from '../src/continuity/launchProfile.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 
 const RIG = path.resolve(__dirname, 'delegation-rig');
@@ -455,6 +457,12 @@ describe('rig.sh: a scenario may carry a launch profile (W0 Task 2)', () => {
     expect(rigsh(['check-scenario', scen('scenarios-overlord', 'pdbare', [{ waitReady: 60 }], { launch: { args: ['--plugin-dir'] } })]).status).toBe(2);
   }, 60_000);
 
+  it('--debug-file takes one value on a launch (Kit wave 4)', () => {
+    expect(launchLine({ args: ['--debug-file', '@RIG_ROOT@/logs/claude-debug.txt'] })).toContain(
+      ` --debug-file ${path.dirname(path.dirname(cfg))}/logs/claude-debug.txt`);
+    expect(rigsh(['check-scenario', scen('scenarios-overlord', 'dfbare', [{ waitReady: 60 }], { launch: { args: ['--debug-file'] } })]).status).toBe(2);
+  }, 60_000);
+
   it('the usage names print-launch, and the header still ends on its last line', () => {
     const r = rigsh(['bogus']);
     expect(r.status).toBe(2);
@@ -582,6 +590,93 @@ describe('the kit scenarios (Kit wave 0)', () => {
       expect(JSON.parse(cj!.text as string).customApiKeyResponses.approved, n).toEqual([key.slice(-20)]);
     }
   }, 60_000);
+});
+
+// Kit wave 4 (plan docs/superpowers/plans/2026-11-30-kit-w2-one-lane.md, Task 1): the measurements wave 0 owed. Four launches
+// of one fixture, wave 0's with one change: the home plugin's and the kit package's tool servers each run the stub with an
+// argument of their own, because the build drops a plugin server whose command and arguments duplicate a server the home
+// configures itself, and wave 0's three servers ran the same line, so no plugin server could load. Each launch also asks
+// the build for its debug log. The rows read the committed files; none starts Claude Code.
+const KIT_W2_SCENARIOS = ['kit-w2-plugin-mcp-baseline', 'kit-w2-plugin-mcp-route-b', 'kit-w2-plugin-dir-strict', 'kit-w2-settings-carry'] as const;
+/** The lane env value the settings-carry launch's `--settings` carries: a canary of its own, so a run shows which value won. */
+const KIT_W2_LANE_VALUE = 'KIT-W2-LANE-ENV-BY-SETTINGS';
+/** What `--settings` carries in kit-w2-settings-carry: the lane env by value, a status line, and ccrc's own hook set as the
+ *  launch profile projects it (`launchRowOf`'s `surfaceHooks`), so the measured set is the one a kit launch would carry. */
+const kitW2Settings = (): Record<string, unknown> => ({
+  env: { CCRC_KIT_W0_LANE_ENV: KIT_W2_LANE_VALUE },
+  statusLine: { type: 'command', command: 'RIG_STATUS_LOG=@RIG_ROOT@/logs/KIT-W2-STATUS-SETTINGS-CANARY.ndjson node @RIG_STUBS@/statusline-capture.mjs' },
+  hooks: (launchRowOf('overlord').surfaceSettings as { hooks: unknown }).hooks,
+});
+const KIT_W2_LAUNCH: Record<(typeof KIT_W2_SCENARIOS)[number], string[]> = (() => {
+  const debug = ['--debug-file', '@RIG_ROOT@/logs/claude-debug.txt'];
+  const routeB = ['--setting-sources', 'project,local'];
+  const dir = ['--plugin-dir', '@RIG_ROOT@/kit-store/kit-pkg'];
+  return {
+    'kit-w2-plugin-mcp-baseline': debug,
+    'kit-w2-plugin-mcp-route-b': [...debug, ...routeB],
+    'kit-w2-plugin-dir-strict': [...debug, ...routeB, ...dir, '--strict-mcp-config'],
+    'kit-w2-settings-carry': [...debug, ...routeB, ...dir, '--settings', JSON.stringify(kitW2Settings())],
+  };
+})();
+/** The two tool-server files whose stub line wave 4 made distinct, and the argument each gained. */
+const KIT_W2_SERVER_ARG: Record<string, string> = {
+  'rig-market/rig-plugin/.mcp.json': 'home-plugin',
+  'fixhome/cfg/plugins/cache/rig-market/rig-plugin/0.0.1/.mcp.json': 'home-plugin',
+  'kit-store/kit-pkg/.mcp.json': 'kit-package',
+};
+
+describe('the kit scenarios (Kit wave 4)', () => {
+  const strip = (s: Record<string, any>): Record<string, any> => {
+    const c = structuredClone(s);
+    delete c.scenario;
+    delete c.launch.args;
+    return c;
+  };
+
+  it('the four share one fixture, pass check-scenario, and differ by their launch alone', () => {
+    const base = readKit(KIT_W2_SCENARIOS[0]);
+    for (const n of KIT_W2_SCENARIOS) {
+      const f = path.join(RIG, 'scenarios-overlord', `${n}.json`);
+      expect(rigsh(['check-scenario', f]).status, n).toBe(0);
+      const s = readKit(n);
+      expect(s.scenario, n).toBe(n);
+      const args = s.launch.args as string[];
+      expect(args.filter((a) => BYPASS_RE.test(a)), `${n}: the bypass ccd's launch carries, once`).toHaveLength(1);
+      expect(args.filter((a) => !BYPASS_RE.test(a)), n).toEqual(KIT_W2_LAUNCH[n]);
+      expect(strip(s), n).toEqual(strip(base));
+    }
+  }, 120_000);
+
+  it('the fixture is wave 0\'s but for one distinct argument on each plugin tool server, so the build does not drop it as a duplicate', () => {
+    const w0 = readKit('kit-baseline');
+    const w2 = readKit(KIT_W2_SCENARIOS[0]);
+    const w0Files = w0.launch.files as KitFile[];
+    const w2Files = w2.launch.files as KitFile[];
+    expect(w2Files.map((x) => x.path)).toEqual(w0Files.map((x) => x.path));
+    const userArgs = JSON.parse((w2Files.find((x) => x.path === '.claude.json')!.text as string)).mcpServers['KIT-W0-USER-MCP-CANARY'].args;
+    w2Files.forEach((x, i) => {
+      const arg = KIT_W2_SERVER_ARG[x.path];
+      if (arg === undefined) { expect(x, x.path).toEqual(w0Files[i]); return; }
+      const servers = JSON.parse(x.text as string).mcpServers as Record<string, { args: string[] }>;
+      const w0Servers = JSON.parse(w0Files[i].text as string).mcpServers as Record<string, { args: string[] }>;
+      for (const [name, srv] of Object.entries(servers)) {
+        expect(srv.args, x.path).toEqual([...w0Servers[name].args, arg]);
+        expect(srv.args, `${x.path}: differs from the home's own server`).not.toEqual(userArgs);
+      }
+    });
+    expect(strip({ ...w2, launch: { ...w2.launch, files: [] } })).toEqual(strip({ ...w0, launch: { ...w0.launch, files: [] } }));
+  });
+
+  it('the settings-carry launch carries ccrc\'s own hook set as the launch profile projects it, and a lane env value of its own', () => {
+    const args = readKit('kit-w2-settings-carry').launch.args as string[];
+    const carried = JSON.parse(args[args.indexOf('--settings') + 1]) as Record<string, any>;
+    expect(carried).toEqual(kitW2Settings());
+    expect(carried.env.CCRC_KIT_W0_LANE_ENV).not.toBe(readKit('kit-w2-settings-carry').launch.settings.env.CCRC_KIT_W0_LANE_ENV);
+  });
+
+  it('no wave-4 launch file lands on the fixture\'s settings file, by any `in` or spelling', () => {
+    for (const n of KIT_W2_SCENARIOS) expect(writesFixtureSettings(readKit(n).launch.files as KitFile[]), n).toEqual([]);
+  });
 });
 
 /** rig.sh's own run_steps and run_opts, and what they call, cut from its text and run under its own strictness in `cwd`,
@@ -744,6 +839,17 @@ describe('the rig\'s transcript-snap stub (W1 sandbox Task 1, M4 and M6)', () =>
     expect(rec).toMatchObject({ event: 'SessionStart', n: 1, source: 'startup', permission_mode: 'default', attachments: ['skill_listing', 'instructions'] });
     expect(rec.env).toContain('CLAUDE_CODE_W0_SECRET');
     expect(idx).not.toContain('v-9c1e');
+  }, 60_000);
+
+  it('records the sha256 of the lane env canary\'s value, never the value, and null when it is unset (Kit wave 4)', () => {
+    const out = path.join(mkTmp('ccrc-dlg-snap-'), 'snaps');
+    runStub('transcript-snap.mjs', ['--dir', out, '--event', 'PreToolUse'], JSON.stringify({}), { CCRC_KIT_W0_LANE_ENV: 'v-lane-77' });
+    const idx = fs.readFileSync(path.join(out, 'index.ndjson'), 'utf8');
+    expect(JSON.parse(idx.trim()).laneEnvSha).toBe(createHash('sha256').update('v-lane-77').digest('hex'));
+    expect(idx).not.toContain('v-lane-77');
+    const none = path.join(mkTmp('ccrc-dlg-snap-'), 'snaps');
+    runStub('transcript-snap.mjs', ['--dir', none, '--event', 'PreToolUse'], JSON.stringify({}));
+    expect(JSON.parse(fs.readFileSync(path.join(none, 'index.ndjson'), 'utf8').trim()).laneEnvSha).toBeNull();
   }, 60_000);
 
   it('indexes a payload with no readable transcript, and copies nothing', () => {
