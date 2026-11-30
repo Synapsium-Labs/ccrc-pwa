@@ -18,8 +18,9 @@
 // that judged it; each pass also puts back every given-up build a session runs whose verdict names an older revision, once the
 // wait has passed (`capturesToRetryForRunner`), with a fresh ladder, so a runner that fell behind a new Claude Code build
 // leaves no chore once it is fixed. A give-up an older or unnamed runner judged tells nobody (`givenUpToTell` reads the
-// revision): a test box still on an older runner repeats the ladder about every seven hours while it lags, silently, at the
-// cost of test box time only. Only builds a session runs are sent (`nextCaptureJob`): a queued build the fleet no longer
+// revision): a test box still on an older runner repeats the ladder about every seven hours while it lags, with no push and
+// no item. The build stays untrusted meanwhile, so a child's permission prompt on it is refused and reaches the operator in
+// the pane, as for any untrusted build, and the Test box card shows why. Only builds a session runs are sent (`nextCaptureJob`): a queued build the fleet no longer
 // holds stays queued and untried, the operator's Capture again included, until a session runs it.
 //
 // THE COPY (capture runner spec 2026-11-22 §2.2, D7). A box that holds no checked copy of the build refuses the capture
@@ -297,8 +298,8 @@ export class BuildCaptureLane {
     }
   }
 
-  /** The Waiting on you items L1 says are missing (`untrustedBuildItemsToRaise`: a build given up with a session on it and no
-   *  open item; the read and the raise run with no await between). A raise that throws is logged, and a later pass raises it. */
+  /** The Waiting on you items L1 says are missing (`untrustedBuildItemsToRaise`: a build given up with a session on it, judged
+   *  by the current runner (`givenUpToTell`), and no open item; the read and the raise run with no await between). A raise that throws is logged, and a later pass raises it. */
   private raiseItems(coord: NonNullable<BuildCaptureLaneDeps['coord']>, records: readonly ClaudeBuildRecord[], versions: readonly (string | null)[], at: number): void {
     try {
       const open = openUntrustedBuildItems(coord.itemsFor(UNTRUSTED_BUILD_ITEM_PROGRAMME, at).open);

@@ -198,8 +198,10 @@ export function captureRunnerRevisionOf(output: string | null): number {
 /** How long after a given-up verdict under an older runner the build waits before it is captured again: four hours, the
  *  ladder's next step after its last (an hour, then two). A test box still running the older runner (a rollout half done)
  *  judges it again under that runner and gives up again, so the ladder repeats about every seven hours while the box runs
- *  an older runner, silently: such a give-up raises no push and no item ({@link givenUpToTell}). A box that never takes the
- *  newer release re-runs the ladder for as long as it lags, and that cost is test box time only. */
+ *  an older runner, silently: such a give-up raises no push and no item ({@link givenUpToTell}). The build stays untrusted
+ *  all the while, so a child's permission prompt on it is refused and reaches the operator in the pane, as for any untrusted
+ *  build, and the Test box card shows why. A box that never takes the newer release re-runs the ladder for as long as it
+ *  lags. */
 export const CAPTURE_RUNNER_RETRY_MS = captureRetryAfterMs(BUILD_CAPTURE_FAIL_CEILING);
 
 /** The given-up builds ccrc captures again at `now` by itself because an older runner judged them: given up, a session still
@@ -222,8 +224,9 @@ export function capturesToRetry(records: readonly ClaudeBuildRecord[], now: numb
 
 /** Whether ccrc tells the operator it gave up on `r`: given up, a session still runs the build, and the verdict names the
  *  current runner revision. One no session runs gives up quietly, with no push and no item (review 3234 F5); so does one an
- *  older or unnamed runner judged (overlord wave 281, fix round 1 F2), which {@link capturesToRetryForRunner} sends again:
- *  a test box still on an older runner costs test box time only, never the operator's attention. */
+ *  older or unnamed runner judged (overlord wave 281, fix round 1 F2), which {@link capturesToRetryForRunner} sends again.
+ *  While a box runs an older runner such a build raises no push and no item; it stays untrusted, so a child's permission
+ *  prompt on it is refused and reaches the operator in the pane, as for any untrusted build, and the Test box card shows why. */
 export function givenUpToTell(r: ClaudeBuildRecord, versions: readonly (string | null)[]): boolean {
   return captureGivenUp(r) && versions.includes(r.build) && captureRunnerRevisionOf(r.output) >= CAPTURE_RUNNER_REVISION;
 }

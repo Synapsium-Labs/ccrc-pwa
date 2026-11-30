@@ -198,11 +198,12 @@ describe('the capture queue (D-8289)', () => {
     s.tick(100 * BUILD_CAPTURE_RETRY_MS);
     await s.lane.sweep(['2.1.322']);
     expect(t.jobs.filter((b) => b === '2.1.321'), 'rolled past: not captured again').toHaveLength(1);
-    // A build that reaches the ceiling with no session on it says nothing either.
+    // A build that reaches the ceiling with no session on it says nothing either. Its verdicts name the current runner, so it
+    // is silent only because no session runs it (fix round 2 F1: an output naming no runner would be silent anyway).
     s.coord.noteClaudeBuildsSeen(['2.1.330'], s.now());
     for (let k = 0; k < BUILD_CAPTURE_FAIL_CEILING; k++) {
       if (k > 0) s.coord.requeueClaudeBuild('2.1.330', { keepLadder: true });
-      s.coord.recordClaudeBuildVerdict({ build: '2.1.330', pass: false, cwd: false, output: 'red' }, s.now());
+      s.coord.recordClaudeBuildVerdict({ build: '2.1.330', pass: false, cwd: false, output: FAIL_OUT }, s.now());
     }
     expect(row(s.coord, '2.1.330')).toMatchObject({ capture: 'fail', fails: BUILD_CAPTURE_FAIL_CEILING });
     s.tick(BUILD_CAPTURE_SWEEP_MS);

@@ -71,7 +71,10 @@ The coordinator's ruling: each row loosened keeps a positive floor, and a record
 at the session's start, the SessionStart whose `source` is `startup`, which may lack it (a `status` there that is not a
 string still fails). A SessionStart raised by `/compact` is not excused: in the local recordings of 2.1.330, 2.1.331 and
 2.1.332 the first SessionStart is labelled `startup` and is the only copy without `status`, while the one at `/compact`
-carries it. A recording in which no copy carries it fails: `status file: no copy carries status as a string`. The readers of
+carries it. Those are the three recordings of section 1, made by its method in a scratch home under the session's temporary
+directory and not committed; the run that left only two grammar lines replayed them against the grammar before this
+change. The scripted build never raises a SessionStart at `/compact`, so the replay suite's `/compact` case is a synthetic
+record. A recording in which no copy carries it fails: `status file: no copy carries status as a string`. The readers of
 the live status file's `status`:
 
 - `server/src/livestate.ts#readLiveStateMeasured`: a file with no `status` reads as `''`, never `idle` (D-77), so the
@@ -122,8 +125,10 @@ current runner has judged the build, its output names the current revision and t
 raised only for such a give-up. A give-up an older or unnamed runner judged raises neither, and settles nothing it did not
 raise. So the items already open for 2.1.330, 2.1.331 and 2.1.332 settle by themselves on the pass that requeues each
 build, and none is raised again during the wait or while the build is back in the ladder. A test box that still runs the older runner (a rollout half done) judges the build again under that runner and gives
-up again, so the ladder repeats about every seven hours while the box runs an older runner, silently. A box that never takes
-the newer release re-runs the ladder for as long as it lags, and that cost is test box time only. No migration: the row has
+up again, so the ladder repeats about every seven hours while the box runs an older runner. While a box runs an older
+runner, a given-up build raises no push and no item. It stays untrusted, so a child's permission prompt on it is refused
+and reaches the operator in the pane, as for any untrusted build, and the Test box card shows why. A box that never takes
+the newer release re-runs the ladder for as long as it lags. No migration: the row has
 no column that survives a ladder to hold a once-per-revision mark (mail 44150).
 
 **A build mid-ladder when the revision is raised** (one or two failures under the older runner, not yet given up) keeps its
@@ -168,7 +173,7 @@ Red first, each against `main`'s code:
 |---|---|---|
 | `agent/test/testbox-capture-new-builds.test.ts` (new) | The stand-in with the trailing system message, at every step; another role skipped; the seeded mode | 6 of 7 (the seventh, a conversation ending with the assistant, is a guard against over-skipping) |
 | `agent/test/fixtures/fake-claude-build.mjs` (the runner suites' scripted build) | Now behaves as 2.1.330 does in all four respects, so the runner suite drives the new shapes end to end; a patch of 329 behaves as builds before 2.1.330 did (fix round 1 F8) | Mutants A1, A3, G2 and G6b red it |
-| `agent/test/testbox-capture-runner.test.ts` | A build before 2.1.330 (the scripted build's older shape) still passes end to end (fix round 1 F8) | Its mutant R7 |
+| `agent/test/testbox-capture-runner.test.ts` | A build before 2.1.330 (the scripted build's older shape) still passes end to end (fix round 1 F8). What it pins is the request with no trailing message to skip; the older status and used-percentage shapes are only tolerated there and are pinned at unit level in the replay suite; the no-mode default never runs, because the runner always seeds the mode | Its mutant R7 (which the reviewer also measured red in the stand-in suite, 5 cases) |
 | `server/test/claude-build-capture.test.ts` | Each row's passing shape, its floor, the still-failing kinds, the runner line; a SessionStart at `/compact` without `status` fails (fix round 1 F4) | 10, and the `/compact` case by its mutant R5 |
 | `server/test/claude-build-trust.test.ts` | The runner rule, the revision reader, the queue's sessions' builds, the blocked line; a give-up tells only when the current runner judged it (fix round 1 F2) | 3 (the queue rules); the runner rule's cases by their mutants |
 | `server/test/build-capture-lane.test.ts` | The three builds captured again and their older items settled; the fresh ladder; a box still on the older runner repeating its ladder silently; an older runner's give-up raising no push and no item, the current one's both; an item already open for an older runner's give-up settling on the requeue pass and not raised again in the wait or the ladder; a dropped build not sent and the line cleared | all (the new exports and the queue's new argument) |
@@ -177,12 +182,18 @@ Red first, each against `main`'s code:
 | `server/test/untrustedBuildItemCases.ts`, `approval-untrusted-build.test.ts`, `push-outbox-characterization.test.ts` | Their failing verdicts now name the current runner, as a real one's does; an older runner's give-up raises no item (a new case) | The new case by mutant R3 |
 
 The box's fake answers in the lane suite now name the current runner, as a real box at this revision does; an answer with
-no runner line is the older runner's (`OLD_FAIL_OUT`).
+no runner line is the older runner's (`OLD_FAIL_OUT`). Its case "a build no session runs any more is not retried, and gives
+up quietly" seeds the current runner's verdicts too (fix round 2 F1), so the build is silent only because no session runs
+it; mutant R9 reds it by name. Its case "the three given-up builds are captured again" changed expectation in fix round 1:
+it plants the items an older server raised itself and asserts they stand, then settle, where it first asserted that the
+lane raised them.
 
 Mutation rows: each mutant was applied to a scratch copy of the tree, never the work tree, and the named suites ran alone.
-The first round measured 24 mutants, 24 killed, at the first tip: 22 mutants, two of them (G2 and G6) run again against a
-second suite as G2b and G6b, now rows of their own. Fix round 1 adds R1 to R8, all killed, so 32 rows in all. G1's text
-changed with F4; R5 measures the same mutant on the new code.
+The first round measured 24 rows, 24 killed, at the first tip: 22 mutants, two of them (G2 and G6) run again against a
+second suite as G2b and G6b, now rows of their own. Fix rounds 1 and 2 add R1 to R9, all killed, so 33 rows. R6 is the
+same mutant as G2b, measured again on the narrowed excuse, so the rows hold 32 distinct mutants. G1 (the excuse on every
+copy) was measured on the first tip's code; R5 is a different mutant of the narrowed rule (the excuse on every
+SessionStart, any source).
 
 | Id | Mutant | Killed by |
 |---|---|---|
@@ -212,21 +223,26 @@ changed with F4; R5 measures the same mutant on the new code.
 | L3 | The lane sends every queued build | lane 1 red |
 | R1 | The door's answer names no condition | route 1 red |
 | R2 | The page's words back to "on the next pass" | page 1 red |
-| R3 | An older runner's give-up tells the operator (the revision not read) | trust 1 red; lane 2 red; approval 1 red |
+| R3 | An older runner's give-up tells the operator (the revision not read) | trust 1 red; lane 3 red; approval 1 red (re-measured in fix round 2) |
 | R4 | Only a newer runner's give-up tells (`>` for `>=`) | trust 1 red; lane 5 red; approval 3 red |
 | R5 | The `status` excuse on every SessionStart, any source | replay 1 red |
 | R6 | The `status` excuse on no copy | replay 2 red |
 | R7 | The stand-in drops the last message whatever its role (breaks builds before 2.1.330) | runner 1 red (the older-shape case) |
-| R8 | The item settle skips a build the runner rule requeued (queued, its verdict cleared) | lane 2 red |
+| R8 | The item settle skips a build the runner rule requeued: `untrustedBuildItemsToSettle` keeps an item whose row is `queued` with no output | lane 2 red; approval 2 red |
+| R9 | The tell rule drops the session check (`givenUpToTell` without the sessions' builds) | lane 1 red, by name: "a build no session runs any more is not retried, and gives up quietly"; trust 1 red; approval 1 red |
 
 ## 8. Known limits
 
 - **The revision is raised by hand.** `CAPTURE_RUNNER_REVISION` must go up by one whenever the drive, the stand-in, the
   seeded config or the grammar changes what a capture can judge; nothing measures that it did. A forgotten raise leaves a
   build the old runner gave up waiting on the operator's Capture again, as before this change.
-- **A box on the older runner:** the ladder repeats about every seven hours while the box runs an older runner, silently
-  (no push, no item; section 4). A box that never takes the newer release re-runs the ladder for as long as it lags, and
-  that cost is test box time only.
+- **A box on the older runner:** the ladder repeats about every seven hours while the box runs an older runner (section
+  4). While a box runs an older runner, a given-up build raises no push and no item. It stays untrusted, so a child's
+  permission prompt on it is refused and reaches the operator in the pane, as for any untrusted build, and the Test box
+  card shows why. A box that never takes the newer release re-runs the ladder for as long as it lags.
+- **The `startup` and `/compact` labels are measured on 2.1.330 to 2.1.332 only.** A later build that labels its first
+  SessionStart otherwise, or drops `status` at `/compact`, fails its capture by name (the safe direction) until the
+  grammar is ruled again.
 - **The page's amber row** for a build given up under an older runner still reads "ccrc has stopped retrying" during the
   four-hour wait before the runner rule sends it again; the page reads the rows alone and does not know the sessions'
   builds. The item and the push are no longer raised for it.
@@ -245,3 +261,13 @@ changed with F4; R5 measures the same mutant on the new code.
 | F6, the note | (a) the permission-mode chain through the transcript reader (section 6); (b) the three more status readers and `_ws_status`'s own answer (section 3); (c) the page file's header now describes the blocked rule |
 | F7, a build mid-ladder at a raise | Section 4 |
 | F8, older builds | The scripted build's pre-2.1.330 mode and its runner case, mutant R7; departure `capture-used-percentage-required-once` (section 3); the spec's Table 4 caption |
+
+## 10. Fix round 2 (review 4396, the coordinator's ruling of call 2372)
+
+| Finding | Where it went |
+|---|---|
+| F1, a lane case silent for the wrong reason | Its seed names the current runner (section 7); mutant R9 reds it by name |
+| A1, the scripted build's claim | Its header and section 7 say what the runner case pins, what is tolerated and pinned at unit level, and that the no-mode default never runs |
+| A2, comments and counts | The door's comment (the `detail` comes with every accepted requeue); the item's two comments in `untrustedBuildItem.ts` and the lane's raise comment name the current-runner condition; section 7's G1 and R5 sentence, 32 distinct mutants in 33 rows, R3's lane count, R8's approval count, the changed lane expectation |
+| A3, the older-runner silence | Worded in `shared/claudeBuildTrust.ts`, the lane's header, section 4 and section 8: no push and no item, the build untrusted, its children's prompts in the pane, the card saying why. No behaviour changed |
+| A4, the F4 evidence | Section 3 says where the recordings came from and that the `/compact` case is synthetic; a known limit in section 8 |

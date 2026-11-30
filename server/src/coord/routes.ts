@@ -2608,7 +2608,8 @@ export function registerCoordRoutes(
    *  operator's **Capture again** (`POST`, `{build}` and nothing else: a FAILED build goes back to the queue, which sends it on
    *  its next pass while a session runs that build). The GET also carries `deliveries`, the paste delivery recipe's standing per build (Desktop polish wave 178;
    *  `shared/deliveryLane.ts#deliveryViewsOf`, additive, no console surface reads it yet). Both session-gated, no box token: no machine lane reads or moves the trusted set. A record that cannot be
-   *  read is `unavailable`, never an empty list. Capture again's answer also carries `detail`, when the build is sent. */
+   *  read is `unavailable`, never an empty list. Capture again's answer also carries `detail` on every accepted
+   *  requeue: words saying when the build is sent (on the next pass while a session runs it). */
   const buildsAnswer = (reply: FastifyReply, coord: NonNullable<typeof deps.coord>, detail?: string): FastifyReply => {
     try {
       return reply.code(200).send({

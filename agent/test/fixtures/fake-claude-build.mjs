@@ -13,8 +13,11 @@
 // `system`-role message after the user's turn; the status file's first write has no `status` key; the statusline's
 // `context_window.used_percentage` is null until the first answer, then a number; and with no `permissions.defaultMode` in
 // its settings it runs in `auto`, which asks no permission for the drive's write. A patch of 329 behaves as builds BEFORE
-// 2.1.330 did, in all four respects (fix round 1 F8): no trailing `system` message, `status` in the status file's first
-// write, a numeric used percentage from the first statusline, and `default` when its settings name no mode.
+// 2.1.330 did (fix round 1 F8): no trailing `system` message, `status` in the status file's first write, a numeric used
+// percentage from the first statusline, and `default` when its settings name no mode. What the runner suite's case pins end
+// to end is the first: the stand-in must find the turn without a trailing message to skip. The status and used-percentage
+// shapes are only tolerated there (the grammar admits both forms) and are pinned at unit level, in the replay suite; and
+// the no-mode default never runs, because the runner always seeds the mode.
 // It is written as CommonJS on purpose: the copy has no extension (its name is the version), and Node reads such a file as
 // CommonJS; it is only ever run from that copy.
 const { spawnSync } = require('node:child_process');
