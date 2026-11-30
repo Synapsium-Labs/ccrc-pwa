@@ -57,7 +57,7 @@ per-project setting). §3 of the spec (the rollout) is NOT this wave.
 | `pwa/src/screens/settings/LinearBehaviour.tsx` (new) | Attention & console (Linear settings) | L4 | a component: reads `api.hierarchy()`, writes `api.saveAutoTickets()` |
 
 Every other change extends an existing owner: `planStore.ts` (L3, the plan tables' one writer), `planPolicy.ts` (L1),
-`hierarchyRoutes.ts` (L4), `planSync.ts` (L4) / `planSyncPolicy.ts` (L1), `prstate.ts` (L3 reader), `reviewcap.ts` (L1),
+`hierarchyRoutes.ts` (L4), `planSync.ts` (L4) / `planSyncPolicy.ts` (L1), `prstate.ts` (L3 reader),
 `laneSchedule.ts` (the lane table), `watch.ts` (the dispatch line), `index.ts` (L5 wiring).
 
 **Census sets a new door joins: none.** The two writes are on routes `hierarchyRoutes.ts` already owns, which
@@ -195,6 +195,11 @@ landing line, the plan and the migration state and writes `coord.db`; `prPass` i
   - `dropEpicInto` drops a `started` `fleet` ticket with the epic (its pull request then settles nothing: Task 4 settles
     only a `started` ticket).
 
+- [ ] **Step 0: Characterization first (coordinator's ruling on plan-ready).** Before `ticketIsHeld` changes, add a
+  `plan-policy.test.ts` case that pins today's answer for every run ticket shape: `{open, runId:null}` false,
+  `{open, runId:7}` true, `{started, runId:7}` true, `{done, runId:7}` false, `{dropped, runId:7}` false,
+  `{dropped, runId:null}` false. It is green on `main` (run it at 1d089beb23's code before Step 3) and is committed
+  in its own commit `test(plan): pin ticketIsHeld for every run ticket (D-9207)`.
 - [ ] **Step 1: Write the failing tests.** `plan-policy.test.ts`: a put naming ticket key `fleet-pr-3` is refused
   `plan-bad-body`; `ticketIsHeld({state:'started', runId:null})` is false and `({state:'started', runId:7})` true;
   `dropEpicInto` over an epic with a `started` fleet ticket lists it in `changes.tickets.drop`. `plan-routes.test.ts`:
@@ -329,10 +334,10 @@ export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[];
     `staleAfterMs: PR_SWEEP_STUCK_MS`, `warnKey: 'ccrc-server: the fleet ticket lane failed'`, `derivedFrom` as the
     `landed` row's.
   - `fleetTicketPass(d: FleetTicketLaneDeps): Promise<void>`, where `FleetTicketLaneDeps` = `{ plan: PlanStorePort;
-    coord: Pick<CoordStore, 'readLanding' | 'linkingOf' | 'programmeOf' | 'lastReviewReport'>; sessions: () =>
+    coord: Pick<CoordStore, 'readLanding' | 'linkingOf' | 'programmeOf'>; sessions: () =>
     { id: string; project: string; branch: string | null; pr: PrState | null }[]; runCcd; fleetState?;
     projectState: (p: { teamKey: string | null; workspaceId: string | null }) => Promise<HierarchyState>;
-    readFile: (path: string) => Promise<MeasuredRead>; privateTrackerKeys: readonly string[]; now: () => number;
+    privateTrackerKeys: readonly string[]; now: () => number;
     warn: (line: string) => void }`. `sessions` is the watcher's `prStates` joined to its fleet records (a session whose
     `PrState.phase` is `draft` reads `open`). Reads at most `FLEET_READS_PER_PASS = 5` per-pull-request rows a pass
     (titles of new run-less entries first, then re-reads); a read with `state.ran === false` or a refused cap
@@ -357,34 +362,40 @@ export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[];
 
 ### Task 7: A review rides its run's ticket (D-9208)
 
+**Coordinator's ruling on plan-ready (point 6):** no report file is read and no findings are counted (report files
+vanish with the reviewer's workspace, and a bullet count is not a findings count). The comment is one line naming the
+review round and the tip it read, for a review run that closed `done`; a `failed` or abandoned review comments nothing.
+The tip comes from the review run's own `review-done` mail in `coord.db` (its first line is the `{"reviewedTip", …}`
+fingerprint the close route verified), so the note survives the reviewer's workspace and needs no change to the close
+route's wiring (`routes.ts` is held): the lane writes it within one pass of the close.
+
 **Files:**
-- Modify: `server/src/coord/reviewcap.ts`, `server/src/coord/planStore.ts`, `server/src/coord/fleetTicketLane.ts`,
+- Modify: `server/src/coord/fleetTicketPolicy.ts`, `server/src/coord/planStore.ts`, `server/src/coord/fleetTicketLane.ts`,
   `server/src/linear/planSyncPolicy.ts`, `server/src/linear/planSync.ts`
-- Test: `server/test/review-findings-count.test.ts` (new), `server/test/plan-store-fleet.test.ts`,
+- Test: `server/test/fleet-ticket-policy.test.ts`, `server/test/plan-store-fleet.test.ts`,
   `server/test/plan-sync-policy.test.ts`, `server/test/plan-sync.test.ts`, `server/test/fleet-ticket-lane.test.ts`
 
 **Interfaces:**
 - Produces:
-  - `reviewcap.ts`: `countFindings(report: string): number` — the bullets under `## Findings` (the same section rule as
-    `extractOpenFindings`, which now reads through one shared `findingsSection(lines)`), uncapped; 0 when the section is
-    empty or absent.
-  - `fleetTicketPolicy.ts`: `reviewNoteBody(findings: number | null): string` — `0` → `Review: clean.`, `1` →
-    `Review: 1 finding.`, `n` → `Review: <n> findings.`, `null` → `Review closed; its report could not be read.`
-  - `planStore.ts`: `reviewsAwaitingNote(db, since): { reviewRunId; workRunId; ticketId }[]` (a `review` run `done` with
-    `closedAt >= since` whose reviewed run holds a ticket and which has no note), `queueReviewNote(db, n, now)` (insert,
-    `ON CONFLICT(reviewRunId) DO NOTHING`, marks the ticket's due key), `unsentNotesOf(db, ticketIds): Record<number,
-    { id: number; body: string }[]>`, `markNoteSent(db, id, now)`.
-  - The lane queues at most 10 notes a pass: `coord.lastReviewReport(workRunId)` names this review run → read the report
-    path through `readFile` → `countFindings`; anything else → `null`.
+  - `fleetTicketPolicy.ts`: `reviewedTipOf(mailBody: string | null): string | null` — the first line parsed as JSON,
+    its `reviewedTip` when it is 40 lowercase hex, else null; `reviewNoteBody(round: number, tip: string | null): string`
+    — `Review round <round> read <first 12 of tip> and closed done.`, or `Review round <round> closed done.` with no tip.
+  - `planStore.ts`: `reviewsAwaitingNote(db, since, limit): { reviewRunId; workRunId; ticketId; round; doneMail: string |
+    null }[]` (a `review` run in state `done` with `closedAt >= since`, whose reviewed run holds a ticket, with no note;
+    `round` = the count of `kind = 'review'` runs with the same `reviews` and `id <=` this one, the review cap's own
+    count bounded at this run; `doneMail` the body of this review run's newest `review-done` mail),
+    `queueReviewNote(db, n, now)` (insert, `ON CONFLICT(reviewRunId) DO NOTHING`, marks the ticket's due key),
+    `unsentNotesOf(db, ticketIds): Record<number, { id: number; body: string }[]>`, `markNoteSent(db, id, now)`.
+  - The lane queues at most 10 notes a pass, each `reviewNoteBody(round, reviewedTipOf(doneMail))`.
   - The sync: `SyncSnapshot` gains optional `ticketNotes`; for a ticket whose binding is `bound` with a `linearId`, each
     unsent note is one step `{ kind: 'note', op: 'issueComment', local, workspaceId, teamKey, bindingId, noteId, input:
     { requestId: requestIdOf('ticket', t.id, wsId, 'note-<noteId>'), issueId, body: withCcrcProvenance(body) } }`,
     after the ticket's own step; `planSync.ts` executes it through the same `call` path as the cancel comment and
     `markNoteSent` on success. `ticketPrsOf` also links a fleet ticket to its pull request (from `fleet_pr_tickets`).
 
-- [ ] **Step 1: Write the failing tests:** `countFindings` over a clean report, a 3-finding report, a 10-finding report
-  (10, uncapped) and one with no section; `reviewNoteBody` table; `reviewsAwaitingNote` skips a review closed before
-  `since`, a `failed` review and a reviewed run with no ticket; `planSyncSteps` emits one note step for a bound ticket
+- [ ] **Step 1: Write the failing tests:** `reviewedTipOf` over a well-formed line, a short sha, a non-JSON first line
+  and null; `reviewNoteBody` with and without a tip; `reviewsAwaitingNote` skips a review closed before `since`, a
+  `failed` review and a reviewed run with no ticket, and numbers a second round 2; `planSyncSteps` emits one note step for a bound ticket
   with an unsent note and none once sent or while unbound; `plan-sync.test.ts`: the step sends `issueComment` through
   the fake call and marks the note sent; the lane queues a note once for a closed review.
 - [ ] **Step 2:** Run the five files — FAIL.
@@ -455,5 +466,7 @@ export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[];
   an `open` ticket no run holds. A fleet ticket is held by no run (`ticketIsHeld` keys on the run), so it moves while
   `started`; it is never dropped by hand, and an epic drop drops it with the epic.
 - **D-9208** — Nothing is back-filled: a pull request first seen open before the setting row's `since`, and a review
-  closed before it, get nothing, so the first pass after deploy does not flood every team. A review's comment counts
-  the bullets under its report's `## Findings`; a report that cannot be read comments that it could not be read.
+  closed before it, get nothing, so the first pass after deploy does not flood every team. A review's comment (the
+  spec's "clean, or the count of findings") is, by the coordinator's ruling on plan-ready, one line naming the review
+  round and the tip it read, written by the lane within one pass of a `done` close, from the review run's own
+  `review-done` mail; no report file is read and nothing is counted, and a `failed` review comments nothing.
