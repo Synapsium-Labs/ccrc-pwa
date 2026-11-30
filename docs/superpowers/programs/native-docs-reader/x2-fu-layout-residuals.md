@@ -14,7 +14,8 @@ The worktree started with no dependencies in any package. Two things blocked a r
 
 So every check below ran in the local fleet test slice, through the wrapper (`ccrc test --local`), with the package's own runner and two
 workers. The wrapper installed `pwa/` from its lockfile by itself on the first box attempt; `ui/` was installed from its lockfile through
-the wrapper on the coordinator's ruling. Nothing else was installed and no browser was downloaded.
+the wrapper on the coordinator's ruling. Nothing else was installed and no browser was downloaded: the browser file runs the Chromium
+the session's environment already names.
 
 **The baseline is not the early edit.** A first draft of the product change was written before the hold and reverted on the
 coordinator's ruling, so `layoutPref.ts` matched main again. That reverted edit was never run. The red below was measured afterwards, on
@@ -44,14 +45,18 @@ Layout select offers Reader mode".
 **Measured.** Green on today's code, with no product change for it: the file passes 71 of 71, and the case alone passes (`-t 'the swap
 landing'`, 1 passed, 70 skipped).
 
-**Reversal, measured.** The mechanism lives in `ReaderFrame.tsx` and `readerMode.ts`, which this wave does not touch, even for a
-temporary edit. So the reversal was made from this file's own `readerMode` mock, for one run and then removed: `readerModeOffered`
-handed the real decider a `live` equal to the requested layout, which drops the "requested and live differ" clause. The new case went
-red at "the palette and r read it as available before the default frame was ready". Hole A, a control on the same mechanism, went red
-too. The other 69 passed.
+**Reversals, measured.** Both were run by the worker in this workspace, for one run each, and removed.
 
-**Not run.** A second reversal, the `publishFrame()` call dropped from the frame's `onReady`, needs an edit of `ReaderFrame.tsx`, which
-is outside this wave's paths.
+- **The offer ignoring the live layout.** Made from this file's own `readerMode` mock: `readerModeOffered` handed the real decider a
+  `live` equal to the requested layout, which drops the "requested and live differ" clause. The new case went red at "the palette and r
+  read it as available before the default frame was ready". Hole A, a control on the same mechanism, went red too, and the other 69
+  passed. The hook builds `offered` through the real `readerModeDrawn`, which the mock does not reach, so this reversal can redden only the
+  `available()` assertion. The two `offered` assertions get no red from it.
+- **The ready's republish removed** (fix round 1, on the coordinator's ruling): the `publishFrame()` call taken out of the frame's
+  `onReady` in `ReaderFrame.tsx`, as a temporary edit in this tree only, never committed. The case alone went red at "the ready did not
+  republish the layout that stands", `expected 'review' to be 'default'`, so `live` stayed `review` after the default frame's ready. The
+  run stops at that first failure, so the two `offered` assertions after it were not reached. The first ready still published through
+  the mount-landed path, so the edit removed only a swapped frame's republish. The file was restored, and `git status` shows it clean.
 
 ## 2. A Layout choice on a `?variant=` visit at 412×915 (browser)
 
@@ -70,10 +75,19 @@ The row opens `?variant=B` at 412×915 and checks the following:
    new leaf's.
 7. A new load of the variant address opens in review again, and the stored choice stays `guided`.
 
-**Not run locally.** The playwright-core the lockfile pins (1.64.1) names Chromium revision 1248, and the shared browser cache holds 1217
-and 1243 only. Nothing was installed, so the row is owed to the hosted full run of the accepted tip (the merge queue's browser shards
-behind `test (pwa)`). The reversal owed there is `layoutPref.ts#chooseReaderLayout` made not to record `chosenAt`, which should go red at
-"a doc link after the choice still carries the visit's variant". The file typechecks (below).
+**The earlier non-run, corrected.** The first build left this file unrun, for a reason that did not apply: the Chromium revision the
+lockfile's playwright-core pins (1248) is not in the shared cache. But the harness launches the browser the session's environment names
+(`CCRC_CHROME`, else `/usr/bin/google-chrome`; `browser/harness.ts#resolveChrome`), never the pinned revision. This box's sessions
+already name the cached revision 1243, an executable file, so the file could have run with nothing installed. Review 4415 found this
+(F1), and the coordinator ruled it to run.
+
+**Measured** (fix round 1, `CCRC_CHROME` the cached 1243, nothing installed, `ccrc test --local --heavy`, which builds the app first):
+
+- The whole file: 60 passed, 14 skipped (the opt-in and width-gated rows), 139 s.
+- The new row alone (`-t`, verbose reporter): passed, in 5.1 s.
+- Reversal, run by the worker in this workspace and then removed: `chooseReaderLayout` made not to record where the choice was made.
+  The row went red at "a doc link after the choice still carries the visit's variant", and every assertion before it passed (the choice
+  still wins at the address; the frame takes it from the listener).
 
 ## 3. The console's own Layout write when the read throws (jsdom, red first)
 
@@ -89,7 +103,11 @@ The file's `afterEach` now resets the address, so a case that fails before its o
 **What the existing smoke case does not pin.** "storage that refuses is read as default and written nowhere, and the listeners still
 run" throws on both sides. It shows only that nothing throws and the listeners run. With both sides throwing there is nothing left to
 read, so it cannot see what a write did to the stored object. A write that replaced the library's fields passes it, and so does a write
-that was skipped. The new cases each throw on one side only.
+that was skipped.
+
+**What each new case covers.** Only the first new case throws on one side only: the read throws and the write works. The second throws
+on neither side; it pins absence and a readable object. The third (the write refused, the read working) passes on main and with the guard
+alike, so it characterizes behaviour this change keeps rather than pinning anything it adds.
 
 **Baseline red, measured** (HEAD `e18052bf9f`, `layoutPref.ts` matching it): 1 failed, 35 passed. The red-first case failed at "the prefs
 object was written over without being read": the store received `["ccrc:reader:v1:pref:prefs", "{\"layout\":\"guided\"}"]`, the
@@ -103,11 +121,19 @@ policy. The header comment says so.
 
 **Green, measured:** 36 of 36.
 
-**Reversals, measured.** The guard removed is the code on main, and that is the baseline red above. The guard over-tightened to skip on
-absence as well (`stored !== UNREADABLE && stored !== null`) went red at "absence was not written" in the sibling case. It also reddened
-four existing pins, two of them in a cascade: the existing case "a choice writes the pref, then calls every listener…" failed before its
-`stops[0]!()` call, so its listener stayed subscribed and threw `denied` into the later cases that make reads throw. The new cases
-unsubscribe before they assert. Restored, green.
+**Reversals, measured**, each run by the worker in this workspace and removed:
+
+- **The guard removed.** That is the code on main, and it is the baseline red above.
+- **The guard over-tightened** to skip on absence as well (`stored !== UNREADABLE && stored !== null`). Five cases went red:
+  - three existing ones: "pref persists per device…", "a choice writes the pref, then calls every listener…" and "storage that
+    refuses…";
+  - the new red-first case;
+  - the new sibling, at "absence was not written".
+
+  Two of them, "storage that refuses…" and the red-first case, failed by a cascade, at their first assertion (`not.toThrow`). The
+  existing case "a choice writes the pref, then calls every listener…" failed before its `stops[0]!()` call, so its listener stayed
+  subscribed and threw `denied` into the later cases that make reads throw. The new cases call their own `stop()` before their store
+  assertions, but after that first one. Restored, green.
 
 ## Checks on the final tree
 
@@ -117,10 +143,17 @@ Every run used `ccrc test --local`, with two workers.
 |---|---|
 | `vitest run test/reader-mode-mount.test.tsx test/reader-layouts.test.ts` | 2 files, 107 of 107 passed |
 | `tsc --noEmit -p tsconfig.json` in `pwa/` (src, test and browser) | exit 0, no errors |
-| `browser/reader-layouts.browser.test.ts` | not run locally; owed to the hosted run (above) |
+| `browser/reader-layouts.browser.test.ts`, fix round 1 (`--heavy`, the cached Chromium 1243) | 60 passed, 14 skipped |
+
+**Who runs the reversals.** Every reversal in this note was run by the worker in this workspace, as a temporary edit removed after one
+run, and none is owed elsewhere. A reversal is not something a hosted run performs: CI runs the tree as committed. A later reversal of
+these pins is a separate act, in a workspace with the dependencies and a browser, the way these were made.
 
 ## For the ledger
 
 - No deviation number was taken, and none is needed.
 - Paths: `pwa/src/docs/reader/layoutPref.ts`, the three test files, and this note.
-- Owed: the browser row and its reversal on the hosted full run, and the `onReady` reversal of item 1, which needs `ReaderFrame.tsx`.
+- Owed: nothing from this wave. The browser row, its reversal and the `onReady` reversal of item 1 were measured in fix round 1.
+- Review 4415 (fix round 1) found the code change correct. Its one important finding (F1, the browser file's non-run) and its four
+  advisories are answered here: A1 the `stop()` wording, A2 the `onReady` reversal, A3 what each new case covers, and A4 the count of
+  five.
