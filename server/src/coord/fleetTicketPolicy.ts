@@ -142,3 +142,22 @@ export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[] {
   }
   return [...fileSteps(f), ...rows];
 }
+
+// ── A closed review's one comment on its run's ticket (D-9208) ─────────────────────────────────────────────────────────
+
+/** The tip a review read, from its `review-done` mail: the first line is JSON whose `reviewedTip` is 40 lowercase hex; any
+ *  other shape (no mail, a first line that is not JSON, a short or upper-case sha) answers null, never a guess. */
+export function reviewedTipOf(mailBody: string | null): string | null {
+  if (mailBody === null) return null;
+  const first = mailBody.split('\n', 1)[0]!;
+  let parsed: unknown;
+  try { parsed = JSON.parse(first); } catch { return null; }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const tip = (parsed as { reviewedTip?: unknown }).reviewedTip;
+  return typeof tip === 'string' && /^[0-9a-f]{40}$/.test(tip) ? tip : null;
+}
+
+/** The one line a review round that closed `done` leaves on the ticket: the round and the first 12 characters of the tip it read. */
+export function reviewNoteBody(round: number, tip: string | null): string {
+  return tip === null ? `Review round ${round} closed done.` : `Review round ${round} read ${tip.slice(0, 12)} and closed done.`;
+}

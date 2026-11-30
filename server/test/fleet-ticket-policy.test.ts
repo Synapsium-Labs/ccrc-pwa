@@ -1,10 +1,29 @@
 // The automatic-ticket setting's decider and the decider of which pull request gets a ticket (D-9205, D-9206, D-9208).
 import { describe, it, expect } from 'vitest';
 import {
-  FLEET_REREAD_MS, autoTicketFor, autoTicketResolved, fleetTicketSteps,
+  FLEET_REREAD_MS, autoTicketFor, autoTicketResolved, fleetTicketSteps, reviewNoteBody, reviewedTipOf,
   type FleetHome, type FleetLanding, type FleetProject, type FleetRow, type FleetSight, type FleetTicketFacts, type FleetTicketStep,
 } from '../src/coord/fleetTicketPolicy.js';
 import type { AutoTicketChoice, AutoTicketOverride } from '../../shared/plan.js';
+
+describe('a review note (D-9208)', () => {
+  const sha = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+  const line = (tip: string): string => `{"reviewedTip":"${tip}","report":"/abs/path"}\nThe review reads fine.`;
+  it('reviewedTipOf reads a well-formed first line', () => {
+    expect(reviewedTipOf(line(sha))).toBe(sha);
+  });
+  it('reviewedTipOf answers null for anything else', () => {
+    expect(reviewedTipOf(line(sha.slice(1)))).toBeNull();
+    expect(reviewedTipOf(line(sha.toUpperCase()))).toBeNull();
+    expect(reviewedTipOf('not json\n' + line(sha))).toBeNull();
+    expect(reviewedTipOf('')).toBeNull();
+    expect(reviewedTipOf(null)).toBeNull();
+  });
+  it('reviewNoteBody names the round and the first 12 characters of the tip', () => {
+    expect(reviewNoteBody(2, sha)).toBe('Review round 2 read a1b2c3d4e5f6 and closed done.');
+    expect(reviewNoteBody(1, null)).toBe('Review round 1 closed done.');
+  });
+});
 
 describe('autoTicketFor (D-9205)', () => {
   const table: [string | null, AutoTicketOverride, AutoTicketChoice, boolean][] = [

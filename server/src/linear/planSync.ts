@@ -676,6 +676,7 @@ export class PlanSync {
       this.fail({ slug, local: step.local, workspaceId: ws, bindingId: b.id, inputs: step.inputs ?? '', plan: built.snap.plan, routes: built.routes }, step.why);
       return 'next';
     }
+    if (step.kind === 'note') return 'next'; // Task 7b executes the note step
     const slot = built.slots.get(step.workspaceId);
     if (slot === undefined) { this.notConfigured.add(step.workspaceId); return 'next'; }
     let b = step.bindingId === null ? null : built.snap.bindings.find((x) => x.id === step.bindingId) ?? null;
@@ -978,7 +979,7 @@ export class PlanSync {
     return step.kind !== 'skip' && (this.deps.migrating?.().has(`${step.local.kind}:${step.local.id}`) ?? false) ? 'migration' : 'plan-sync';
   }
 
-  private askOf(step: Exclude<SyncStep, { kind: 'skip' }>, slot: SlotInfo, b: BindingRow | null, pass: SendPass): CcrcOpAsk {
+  private askOf(step: Exclude<SyncStep, { kind: 'skip' } | { kind: 'note' }>, slot: SlotInfo, b: BindingRow | null, pass: SendPass): CcrcOpAsk {
     const target = step.kind === 'create' ? null : step.op === 'issueUpdate' || step.op === 'issueLink' ? (b?.identifier ?? b?.linearId ?? null) : (b?.linearId ?? null);
     return {
       op: step.op, pass, lane: laneOf(pass), slot: slot.ref, workspaceId: step.workspaceId, teamKey: step.teamKey, target, fields: step.fields, input: step.input,
