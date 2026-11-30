@@ -21,7 +21,8 @@ import {
 } from './rundefs.js';
 import { queueSystemMail } from './rundefsTx.js';
 import { WAVE_BRIEF_SUBJECT } from './briefwatch.js';
-import { flowBriefShadow } from '../flows/briefShadow.js';
+import { flowBriefShadow, type FlowBriefShadowInput } from '../flows/briefShadow.js';
+import type { FlowParse } from '../../../shared/flows.js';
 import {
   SPAWN_NOT_RECORDED, armEventDetail, routeForBrowserCap,
   type RouteFields, type RunKind, type RunRefuseCode, type RunState, type SkillState, type SpawnVerdict,
@@ -1010,7 +1011,8 @@ export async function dispatchRun(
     skillDirFor(run.kind as 'work' | 'review'));
   coord.recordRunEvent(id, 'coordinator', `${SKILL_PREFLIGHT_EVENT}${skillState}`);
   // Flows wave 2: the brief the programme's pinned flow would have composed, beside the one sent — measured, never sent.
-  coord.recordRunEvent(id, 'coordinator', flowBriefShadowOf(coord, run, body));
+  // Only when the brief IS sent (review 4492 F7): `today=` measures the brief queued below, so a refused /clear records none.
+  if (briefQueued) coord.recordRunEvent(id, 'coordinator', flowBriefShadowOf(coord, run, body));
 
   // 7: the brief, as MAIL (kind `status`, subject `wave-brief`) — never
   // injected directly, and (deviation D-47) queued ONLY when the worker's
@@ -1115,19 +1117,21 @@ export async function bindRunInPlace(
 }
 
 /** The shadow's reads, for `flowBriefShadow` (L1): the programme's pin and the pinned version. A read that throws is
- *  `unreadable`, never a thrown dispatch: the brief has already been decided and the shadow only records. */
+ *  passed in as what it is (the pin `unreadable`, the version `null`), never a thrown dispatch, and the decider names the
+ *  word (D-9213): the brief has already been decided and the shadow only records. */
 function flowBriefShadowOf(coord: CoordStore, run: { id: number; program: string; kind: string }, body: string): string {
   const kind = run.kind === 'review' ? 'review' : 'work';
   const prefix = kickoffPrefixFor(kind);
   const todayBytes = new TextEncoder().encode(body).length;
   const vars = { 'run.id': String(run.id), 'programme.slug': run.program };
-  let pin: { flowId: number; version: number } | null = null;
-  try {
-    pin = coord.readProgrammeFlowPin(run.program);
-    const read = pin === null ? null : coord.readFlowVersion(pin.flowId, pin.version);
-    const doc = read === null ? null : read.ok && read.value !== null ? read.value.doc : null;
-    return flowBriefShadow({ pin, doc, kind, vars, prefix, todayBytes });
-  } catch {
-    return pin === null ? 'flow-brief:unreadable programme' : `flow-brief:unreadable ${pin.flowId}@${pin.version}`;
+  let pin: FlowBriefShadowInput['pin'];
+  try { pin = coord.readProgrammeFlowPin(run.program); } catch { pin = 'unreadable'; }
+  let doc: FlowParse | null = null;
+  if (pin !== null && pin !== 'unreadable') {
+    try {
+      const read = coord.readFlowVersion(pin.flowId, pin.version);
+      doc = read.ok && read.value !== null ? read.value.doc : null;
+    } catch { doc = null; }
   }
+  return flowBriefShadow({ pin, doc, kind, vars, prefix, todayBytes });
 }

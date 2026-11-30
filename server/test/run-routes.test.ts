@@ -1776,9 +1776,7 @@ describe('POST /api/runs/:id/dispatch', () => {
       // skill, so `absent` is the honest answer here.
       { at: expect.any(Number), fromState: 'dispatched', toState: 'dispatched',
         causedBy: 'coordinator', detail: 'skill-preflight:absent' },
-      // Flows wave 2: the brief the programme's pinned flow would compose, beside the one sent; this programme pinned none.
-      { at: expect.any(Number), fromState: 'dispatched', toState: 'dispatched',
-        causedBy: 'coordinator', detail: 'flow-brief:no-flow' },
+      // Flows wave 2 (review 4492 F7): NO `flow-brief:` row. The shadow measures the brief sent (`today=`), and none was.
     ]);
     // D-47: NOTHING was queued — the delivery lane must never be handed a
     // brief to inject into a context `/clear` never actually verified as

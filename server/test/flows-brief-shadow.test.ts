@@ -12,7 +12,11 @@ describe('flowBriefShadow', () => {
     expect(flowBriefShadow({ ...base, doc: { ok: false, reason: 'unknown schema 9' } })).toBe('flow-brief:unreadable 3@2');
     expect(flowBriefShadow({ ...base, doc: null })).toBe('flow-brief:unreadable 3@2');
   });
-  it('a review composes nothing', () => expect(flowBriefShadow({ ...base, kind: 'review' })).toBe('flow-brief:no-block 3@2'));
+  it('a pin that could not be read is its own word, decided here and not by the dispatch (D-9213)', () => {
+    expect(flowBriefShadow({ ...base, pin: 'unreadable' })).toBe('flow-brief:unreadable programme');
+    expect(flowBriefShadow({ ...base, pin: 'unreadable', doc: null })).toBe('flow-brief:unreadable programme');
+  });
+  it('a review composes nothing',() => expect(flowBriefShadow({ ...base, kind: 'review' })).toBe('flow-brief:no-block 3@2'));
   it('a work dispatch: the sizes side by side, and what the server could not fill', () => {
     const block = doc.doc.blocks.find((b) => b.id === 'build')!;
     const text = `Run the ${block.skill} skill.\n\n${block.prompt}`;

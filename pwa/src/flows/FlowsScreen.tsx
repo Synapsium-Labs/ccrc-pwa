@@ -29,7 +29,8 @@ const STACK = 'grid gap-2';
 const ACTIONS = 'flex flex-wrap gap-2';
 /** A line of text with its button at the end. */
 const LINE = 'flex flex-wrap items-center justify-between gap-3';
-/** A refusal's word, with the server's detail when it sent one (wave 2: "conflict: pinned by 1 programme"). */
+/** A refusal's word, with the server's detail when it sent one ("conflict: the draft breaks the flow rules"); the pinned
+ *  delete's own word is said in words instead ("it is pinned by 1 programme, and a pinned flow is kept", D-9211). */
 const failWord = (e: unknown): string => {
   const detail = e instanceof ApiError ? (e.body as { detail?: unknown } | null)?.detail : undefined;
   const word = e instanceof Error ? e.message : String(e);
@@ -185,15 +186,16 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
       return true;
     } catch (e) { setNote(`Not saved: ${failWord(e)}`); return false; }
   };
-  /** After a publish: the new versions and the server's draft as `saved`, keeping the document being edited. */
-  const refresh = (): void => {
+  /** After a publish or a default change: the new versions, the default and the server's draft as `saved`, keeping the
+   *  document being edited (review 4492 F1: a toggle of the default never drops unsaved text). `done` names the act. */
+  const refresh = (done: string): void => {
     api.getFlow(p.id).then((answer) => {
       setState((s) => {
         if (!(typeof s === 'object' && 'answer' in s)) return s;
         const savedDoc = answer.draft.ok ? answer.draft.doc : null;
         return { answer, doc: s.doc ?? savedDoc, saved: savedDoc === null ? '' : canonicalFlowJson(savedDoc) };
       });
-    }, (e: unknown) => setNote(`Published, but the flow could not be read again: ${failWord(e)}`));
+    }, (e: unknown) => setNote(`${done}, but the flow could not be read again: ${failWord(e)}`));
   };
   const publish = async (): Promise<void> => {
     setBusy(true);
@@ -201,7 +203,7 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
     try {
       const r = await api.publishFlow(p.id);
       setNote(`Published as version ${r.version}.`);
-      refresh();
+      refresh('Published');
     } catch (e) {
       const body = e instanceof ApiError ? (e.body as { problems?: FlowProblem[] } | null) : null;
       if (body?.problems) setServerProblems(body.problems);
@@ -217,7 +219,7 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
   };
   const setDefault = (on: boolean): void => {
     setBusy(true);
-    api.setDefaultFlow(on ? p.id : null).then(() => { setBusy(false); load(); },
+    api.setDefaultFlow(on ? p.id : null).then(() => { setBusy(false); refresh('Changed'); },
       (e: unknown) => { setBusy(false); setNote(`Not changed: ${failWord(e)}`); });
   };
   const remove = (): void => {
@@ -290,7 +292,7 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
               ? <Section title="Step"><p className={SECTION_PURPOSE}>Select a step in the outline.</p></Section>
               : <Inspector doc={doc} block={block} onEdit={edit} onSelect={setSelected} />}
           </div>
-          <Section title="Versions" scope={`${answer.versions.length}`} purpose="A published version never changes. A programme pins one when it starts, and a flow a programme pins cannot be deleted; deleting any other flow deletes its versions with it. Save one as a file to share it.">
+          <Section title="Versions" scope={`${answer.versions.length}`} purpose="A published version never changes. A programme pins one when it starts, and a flow a programme pins cannot be deleted; deleting any other flow deletes its versions with it, and if new programmes use it, they stop. Save one as a file to share it.">
             {answer.versions.length === 0
               ? <p className={SECTION_PURPOSE}>Nothing published yet.</p>
               : answer.versions.map((v) => (
@@ -312,7 +314,9 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
         </>
       )}
       <QuickConfirm open={confirmDelete} onClose={() => setConfirmDelete(false)} tone="danger" title="Delete this flow?"
-                    consequence={['Its draft and every published version are removed.', 'Templates are not touched.']}
+                    consequence={['Its draft and every published version are removed.',
+                      ...(answer.isDefault === true ? ['New programmes stop using it, and pin no flow until you choose another.'] : []),
+                      'Templates are not touched.']}
                     confirmLabel="Delete" onConfirm={remove} />
     </PageScaffold>
   );

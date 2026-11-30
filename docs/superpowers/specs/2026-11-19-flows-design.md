@@ -157,6 +157,9 @@ single-definition rule.
   today's method and say so, because nothing reads them before wave 3 and a word-for-word copy of the skills' clauses would
   be a second copy of pinned text. Wave 2 moves the method half of the clauses out of the skills into **`ccrc@2`**, the
   one copy (characterization tests first); an operator's copy of `ccrc@1` then shows "template moved to v2" (builder check Q5).
+  *As built (`plans/2026-11-19-flows-w2.md`, D-8893):* wave 2 does not move the clauses; `ccrc@2` and the split ship with
+  the wave that sends the composed brief live, because removing the method from the skills before then removes it from
+  every session. Until then `ccrc@1` stays the only template.
 - A plugin contributes templates as `flows/*.json` in its own tree (wave 6). ccrc's repository is public, so no private
   plugin's template, name or marketplace is ever written here.
 - A flow lists the plugins it needs (§14.3); they install when the operator confirms them, which adds them to the operator's

@@ -244,4 +244,37 @@ describe('the flow brief shadow on a dispatch', () => {
     const line = h.details().find((d) => d?.startsWith('flow-brief:'));
     expect(line).toMatch(new RegExp(`^flow-brief:composed ${flowId}@1 bytes=\\d+ today=${today} missing=plan\\.path$`));
   });
+
+  /** Publishes ccrc@1's copy and names it the default, before the programme's row is first written. */
+  const pinCcrc = (into: { flowId: number }) => (coord: CoordStore): void => {
+    const doc = structuredClone(findTemplate('ccrc')!.doc);
+    into.flowId = coord.createFlow(doc, { template: 'ccrc', version: 1 }, 1);
+    coord.publishFlow(into.flowId, doc, 2);
+    coord.setDefaultFlow(into.flowId);
+  };
+  const briefBodies = (coord: CoordStore): string[] =>
+    (coord.db.prepare("SELECT body FROM mail WHERE subject = 'wave-brief' ORDER BY id").all() as { body: string }[]).map((r) => r.body);
+
+  // Review 4492 F2, the plan's own guard (Task 4, Acceptance 3): with a pin, the shadow is recorded and the brief the worker
+  // gets is byte for byte the brief the same dispatch sends with no pin.
+  it('a pinned flow changes no brief: the queued mail equals the unpinned dispatch\'s, byte for byte', async () => {
+    const plain = await harness({ installed: true });
+    expect(await plain.dispatch()).toMatchObject({ ok: true, briefQueued: true });
+    const pinned = { flowId: 0 };
+    const h = await harness({ installed: true, beforeOpen: pinCcrc(pinned) });
+    expect(await h.dispatch()).toMatchObject({ ok: true, briefQueued: true });
+    expect(h.details().find((d) => d?.startsWith('flow-brief:'))).toMatch(new RegExp(`^flow-brief:composed ${pinned.flowId}@1 `));
+    expect(briefBodies(plain.coord)).toEqual([`${WORKER_KICKOFF_PREFIX}go`]);
+    expect(briefBodies(h.coord)).toEqual(briefBodies(plain.coord));
+  });
+
+  // Review 4492 F8 (the plan's Review Focus): a pinned version whose stored document no longer parses reads `unreadable`,
+  // through the real read of the version row, never `no-flow`.
+  it('a pinned version whose stored document no longer parses records unreadable, through the real read', async () => {
+    const pinned = { flowId: 0 };
+    const h = await harness({ installed: true, beforeOpen: pinCcrc(pinned) });
+    h.coord.db.prepare('UPDATE flow_versions SET doc = ? WHERE flowId = ? AND version = 1').run('{"schema":99}', pinned.flowId);
+    expect(await h.dispatch()).toMatchObject({ ok: true });
+    expect(h.details().filter((d) => d?.startsWith('flow-brief:'))).toEqual([`flow-brief:unreadable ${pinned.flowId}@1`]);
+  });
 });

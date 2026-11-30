@@ -1911,7 +1911,7 @@ describe('the kit surface: six session-only doors, no box token (Kit W1 A8)', ()
   });
 });
 
-// ── the Flows doors (flows design 2026-11-19 §8, wave 1) ─────────────────────────────────────────────────────────────
+// ── the Flows doors (flows design 2026-11-19 §8, waves 1 and 2) ──────────────────────────────────────────────────────
 //
 // `server/src/flows/routes.ts` registers eight routes: the operator's flow definitions, read and edited from the console.
 // They are session-only and never a box token: a session never writes a flow (spec §8), and the engine waves read flows in

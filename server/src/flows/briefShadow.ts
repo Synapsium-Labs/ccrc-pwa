@@ -4,9 +4,9 @@
 import { briefBlockFor, renderFlowPrompt, type FlowParse, type FlowVar } from '../../../shared/flows.js';
 
 export interface FlowBriefShadowInput {
-  /** The programme's flow pin; null when it pinned none. */
-  pin: { flowId: number; version: number } | null;
-  /** The pinned version's document; null when its row could not be read. */
+  /** The programme's flow pin; null when it pinned none; `unreadable` when the read of the pin itself failed (D-9213). */
+  pin: { flowId: number; version: number } | null | 'unreadable';
+  /** The pinned version's document; null when its row is gone or could not be read. */
   doc: FlowParse | null;
   kind: 'work' | 'review';
   vars: Partial<Record<FlowVar, string>>;
@@ -18,11 +18,12 @@ export interface FlowBriefShadowInput {
 
 const utf8 = (s: string): number => new TextEncoder().encode(s).length;
 
-/** One of `flow-brief:no-flow`, `flow-brief:unreadable <id>@<v>` (`unreadable programme` when the pin itself could not be
- *  read: `dispatch.ts#flowBriefShadowOf`), `flow-brief:no-block <id>@<v>`, or
+/** One of five words: `flow-brief:no-flow`, `flow-brief:unreadable programme` (the pin could not be read, D-9213),
+ *  `flow-brief:unreadable <id>@<v>`, `flow-brief:no-block <id>@<v>`, or
  *  `flow-brief:composed <id>@<v> bytes=<n> today=<n> missing=<vars|none>`. */
 export function flowBriefShadow(input: FlowBriefShadowInput): string {
   const { pin, doc } = input;
+  if (pin === 'unreadable') return 'flow-brief:unreadable programme';
   if (pin === null) return 'flow-brief:no-flow';
   const at = `${pin.flowId}@${pin.version}`;
   if (doc === null || !doc.ok) return `flow-brief:unreadable ${at}`;

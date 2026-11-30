@@ -176,6 +176,41 @@ describe('sharing a flow as a file (flows design §14.1)', () => {
 describe('the flow new programmes pin (flows wave 2)', () => {
   const published = (over: Partial<FlowAnswer> = {}): FlowAnswer => ({ ...answerFor(skeletonFlowDoc('Mine'), [1]), ...over });
 
+  // Review 4492 F5: deleting the default also stops new programmes using it, and the console says so before the delete.
+  it('the delete confirm of the default flow says new programmes stop using it', async () => {
+    stubServer(() => ({ body: published({ isDefault: true }) }));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByText(/if new programmes use it, they stop/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete this flow' }));
+    expect(await screen.findByText('New programmes stop using it, and pin no flow until you choose another.')).toBeInTheDocument();
+    cleanup();
+    stubServer(() => ({ body: published({ isDefault: false }) }));
+    render(<FlowsScreen openId={4} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete this flow' }));
+    expect(await screen.findByText('Its draft and every published version are removed.')).toBeInTheDocument();
+    expect(screen.queryByText(/New programmes stop using it/)).toBeNull();
+  });
+
+  // Review 4492 F1: the default's toggle reads the flow again for its new state, and keeps the document being edited.
+  it('a toggle of the default keeps unsaved text and its unsaved mark', async () => {
+    let isDefault = false;
+    stubServer((c) => {
+      if (c.method === 'PUT' && c.url === '/api/flows/default') {
+        isDefault = (c.body as { flowId: number | null }).flowId === 4;
+        return { body: { ok: true, defaultFlowId: isDefault ? 4 : null } };
+      }
+      return { body: published({ isDefault }) };
+    });
+    render(<FlowsScreen openId={4} />);
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    fireEvent.change(title, { target: { value: 'Typed, not saved' } });
+    expect(screen.getByText('unsaved changes')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Use for new programmes' }));
+    expect(await screen.findByRole('button', { name: 'Stop using for new programmes' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Typed, not saved');
+    expect(screen.getByText('unsaved changes')).toBeInTheDocument();
+  });
+
   it('names a published flow the one new programmes pin, and can stop', async () => {
     let isDefault = false;
     const calls = stubServer((c) => {

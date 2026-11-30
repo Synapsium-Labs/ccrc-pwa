@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
-import { NO_PLAN_CHANGES, applyPlanChanges } from '../src/coord/planStore.js';
+import { NO_PLAN_CHANGES, applyPlanChanges, declareMapStructure } from '../src/coord/planStore.js';
 import { mintInTx } from '../src/coord/programmeLifecycleStore.js';
 import { skeletonFlowDoc } from '../../shared/flows.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
@@ -59,18 +59,37 @@ describe('the flow a programme pins', () => {
     expect(coord.readProgrammeFlowPin('programme-c')).toEqual({ flowId: id, version: 1 });
   });
 
-  it('the one row creator pins unless told `none`, for a paused system row too (the backlog\'s shape)', () => {
+  it('the Linear backlog\'s paused row, minted through the plan map\'s path, pins the same way (review 4492 F3)', () => {
     const coord = store();
     const id = published(coord, 1);
     coord.setDefaultFlow(id);
-    const mint = (slug: string, flowPin?: 'none'): void => {
-      mintInTx(coord.db, { slug, title: slug, state: 'paused', actor: { kind: 'system', id: 'test' }, why: 'backlog',
-        ...(flowPin === undefined ? {} : { flowPin }) }, 6);
-    };
-    mint('programme-d');
-    mint('programme-g', 'none');
+    declareMapStructure(coord.db, 1, 'programme-d', NO_PLAN_CHANGES(), 'linear-sync', 6,
+      { home: 'project-a', title: 'Programme D', state: 'paused' });
+    expect(coord.db.prepare('SELECT state FROM programs WHERE slug = ?').get('programme-d')).toEqual({ state: 'paused' });
     expect(coord.readProgrammeFlowPin('programme-d')).toEqual({ flowId: id, version: 1 });
+  });
+
+  it('the one row creator pins nothing when told `none`', () => {
+    const coord = store();
+    const id = published(coord, 1);
+    coord.setDefaultFlow(id);
+    mintInTx(coord.db, { slug: 'programme-g', title: 'Programme G', state: 'paused', actor: { kind: 'system', id: 'test' },
+      why: 'backlog', flowPin: 'none' }, 6);
     expect(coord.readProgrammeFlowPin('programme-g')).toBeNull();
+  });
+
+  // Review Focus (plan): a default naming a flow with no version (the door refuses one, so it is planted here) never pins
+  // version NULL: both columns stay NULL, never a flow id beside a NULL version.
+  it('a mint while the default names a flow with no version pins nothing, never version NULL (review 4492 F8)', () => {
+    const coord = store();
+    const draftOnly = coord.createFlow(skeletonFlowDoc('Draft'), null, 1);
+    coord.db.prepare('UPDATE flow_settings SET defaultFlowId = ? WHERE id = 1').run(draftOnly);
+    expect(coord.readDefaultFlow()).toBe(draftOnly);
+    open(coord, 'programme-h');
+    expect(coord.db.prepare('SELECT flowId, flowVersion FROM programs WHERE slug = ?').get('programme-h'))
+      .toEqual({ flowId: null, flowVersion: null });
+    expect(coord.readProgrammeFlowPin('programme-h')).toBeNull();
+    expect(coord.flowPinnedBy(draftOnly)).toBe(0);
   });
 
   it('the operator\'s start door pins the same way', () => {
