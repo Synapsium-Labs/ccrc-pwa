@@ -174,9 +174,10 @@ export interface KitRouteValue {
 /** At most this many bytes in the route value: ccd refuses a longer one at the mint. */
 export const KIT_ROUTE_MAX_BYTES = 1024;
 /** A package name and a version as the route value carries them (ccd's check holds the same two classes). The grammar,
- *  `v1:<mode>:<role>:<digest>:<name>=<version>,…`, has one encoder and one reader, `server/src/kit/kitRoute.ts`. */
-export const KIT_ROUTE_NAME_RE = /^[a-z0-9._@-]{1,96}$/;
-export const KIT_ROUTE_VERSION_RE = /^[A-Za-z0-9._+-]{1,64}$/;
+ *  `v1:<mode>:<role>:<digest>:<name>=<version>,…`, has one encoder and one reader, `server/src/kit/kitRoute.ts`. Neither is
+ *  `.` or `..`: ccd builds a plugin directory `<store>/<name>/<version>` from them, and either would step out of it. */
+export const KIT_ROUTE_NAME_RE = /^(?!\.{1,2}$)[a-z0-9._@-]{1,96}$/;
+export const KIT_ROUTE_VERSION_RE = /^(?!\.{1,2}$)[A-Za-z0-9._+-]{1,64}$/;
 
 /** What ccd records or journals when it cannot compose the kit: each word its own remedy (spec §4: unmeasured is never empty).
  *  Shadow journals them and launches as today; the live arm refuses the spawn on them (`kit-live-refused`), and a pin keeps the

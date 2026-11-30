@@ -357,7 +357,7 @@ compares), unique by name, and holds `ccrc=builtin`.
 A number from the programme's issued block is defined here only for a departure this plan does not foresee, or for the
 `ccd/ccd` growth waiver, in the commit that first names it.
 
-- **D-9196** — `ccd/ccd` grows by 96 net code lines against the merge-base, past the per-PR limit of 40, and the growth
+- **D-9196** — `ccd/ccd` grows by 100 net code lines against the merge-base, past the per-PR limit of 40, and the growth
   waiver `server/test/growth-waivers/D-9196-ccd-ccd.json` allows it (Task 3). The lines are the kit's live arm
   (`_kit_live_compose`, `_kit_pin_read`, the live and refusal arms of `_kit_spawn_compose`), the read-only pre-check
   `_kit_launch_ok` that `cmd_swap`, `_swap_refuse`'s restart and `cmd_start` ask before a pane ends, the

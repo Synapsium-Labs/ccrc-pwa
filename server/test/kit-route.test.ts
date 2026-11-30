@@ -63,6 +63,18 @@ describe('the route value `kit`', () => {
     expect(encodeKitRoute(route([CCRC, { name: 'Pkg-A', version: '1', builtin: false }]))).toBeNull();
   });
 
+  it('a name or a version of `.` or `..` is no entry: the encoder answers null and the reader refuses it (a plugin directory is built from them)', () => {
+    for (const bad of [{ name: '.', version: '1' }, { name: '..', version: '1' }, { name: 'pkg-a', version: '.' }, { name: 'pkg-a', version: '..' }]) {
+      expect(encodeKitRoute(route([CCRC, { ...bad, builtin: false }])), JSON.stringify(bad)).toBeNull();
+    }
+    for (const list of ['..=1,ccrc=builtin', '.=1,ccrc=builtin', 'ccrc=builtin,pkg-a=..', 'ccrc=builtin,pkg-a=.']) {
+      expect(parseKitRoute(`v1:shadow:reviewer:${D}:${list}`), list).toBeNull();
+    }
+    // a dot run that is not one of the two is a name like any other
+    expect(parseKitRoute(`v1:shadow:reviewer:${D}:...=1,ccrc=builtin,pkg-a=a..b`)).not.toBeNull();
+    expect(encodeKitRoute(route([CCRC, { name: 'pkg-a', version: '...', builtin: false }]))).not.toBeNull();
+  });
+
   it('the reader\'s byte guard refuses a value one entry past 1024 bytes whose every entry is of the grammar (review 4421 F1)', () => {
     // Sorted, unique, every name and version in its class: only the length is wrong, so only the byte guard can refuse it.
     const valueOf = (n: number): string => `v1:shadow:reviewer:${D}:${['ccrc=builtin',

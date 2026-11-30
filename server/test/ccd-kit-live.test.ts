@@ -133,7 +133,7 @@ const launch = (line: string, r: Rig): { settings: Record<string, any>; flags: s
   return { settings: JSON.parse(fs.readFileSync(settingsPath(r), 'utf8')), flags, text };
 };
 /** What a live launch appends (the launch line is normalised: the fixture home reads `<HOME>`). */
-const LIVE_TAIL = ['--setting-sources', 'project,local', '--plugin-dir', `<HOME>/.cc-sessions/kit/ccrc/${CCRC_V}`, '--plugin-dir', '<HOME>/.ccrc/kit/pkg-a/1.0.0'];
+const LIVE_TAIL = ['--setting-sources', 'project,local', '--plugin-dir', `'<HOME>/.cc-sessions/kit/ccrc/${CCRC_V}'`, '--plugin-dir', "'<HOME>/.ccrc/kit/pkg-a/1.0.0'"];
 
 let k: Rig;
 let c: Rig;
@@ -223,7 +223,7 @@ describe('a live first launch composes the kit (K7, K8)', () => {
     fs.writeFileSync(k.dir('.cc-sessions', 'kit', 'ccrc', 'current'), `${newer}\n`);
     k.planted('started');
     const { flags } = launch(k.spawn()[0]!, k);
-    expect(flags).toContain(`<HOME>/.cc-sessions/kit/ccrc/${CCRC_V}`);
+    expect(flags).toContain(`'<HOME>/.cc-sessions/kit/ccrc/${CCRC_V}'`);
     expect(flags.join(' ')).not.toContain(newer);
   });
 
@@ -329,6 +329,52 @@ describe('every refusal starts no pane and journals one kit-live-refused line', 
     fs.writeFileSync(k.reg('kitpin'), 'garbage');
     k.planted('started');
     expectRefused(k, k.spawn(), 'kit-pin-unreadable');
+  });
+
+  /** A pin written by hand, as an editor would: its digest recomputed over `list` by ccd's own, so only the entries' grammar can refuse it. */
+  const plantPin = (r: Rig, mode: 'live' | 'shadow', list: string): void => {
+    const digest = r.h.sh(`_kit_entries_digest '${list}'`).trim();
+    fs.writeFileSync(r.reg('kitpin'), `v=1 mode=${mode} role=reviewer digest=${digest} entries=${list} ccrc=${CCRC_V} at=1796000000 record=ok\n`);
+    r.planted('started');
+  };
+
+  it('12b. a live pin whose entries are not of the grammar, its digest recomputed to match: kit-pin-unreadable, no pane, nothing run (review: pin entries reach a shell)', () => {
+    for (const [list, dir] of [
+      ['ccrc=builtin,x;touch${IFS}y=1', ['x;touch${IFS}y', '1']],
+      ['ccrc=builtin,z$(id)=1', ['z$(id)', '1']],
+      ['ccrc=builtin,pkg-a=1.0.0;id', ['pkg-a', '1.0.0;id']],
+      ['..=1,ccrc=builtin', ['..', '1']],
+      ['ccrc=builtin,pkg-a=..', ['pkg-a', '..']],
+      ['.=1,ccrc=builtin', ['.', '1']],
+    ] as const) {
+      const r = rig();
+      try {
+        stage(r, { route: null });
+        fs.mkdirSync(path.join(r.dir('.ccrc', 'kit'), ...dir), { recursive: true });   // the directory exists, so only the grammar stops it
+        plantPin(r, 'live', list);
+        expectRefused(r, r.spawn(), 'kit-pin-unreadable');
+        expect(fs.existsSync(r.dir('y')), `${list}: nothing ran`).toBe(false);
+        expect(fs.existsSync(settingsPath(r)), `${list}: no settings file`).toBe(false);
+      } finally { r.h.cleanup(); }
+    }
+  });
+
+  it('12c. a shadow pin whose entries are not of the grammar is journaled as PR A journals a bad pin, and launches with no plugin directory', () => {
+    stage(k, { route: SHADOW });
+    plantPin(k, 'shadow', 'ccrc=builtin,x;touch${IFS}y=1');
+    const lines = k.spawn();
+    expect(lines, k.swapLog()).toHaveLength(1);
+    expect(lines[0]).not.toContain('--plugin-dir');
+    expect(k.swapLog()).toMatch(new RegExp(`kit-pin-mismatch ${ID}: the pin's entries are not of the grammar`));
+    expect(k.swapLog()).not.toContain('kit-live');
+  });
+
+  it('12d. a live pin whose entry holds no quote is still composed with every plugin directory single-quoted, as --settings is', () => {
+    stage(k);
+    const [line] = k.spawn();
+    expect(line, k.swapLog()).toBeDefined();
+    expect(line!.match(/--plugin-dir '[^']+'/g)).toEqual([`--plugin-dir '<HOME>/.cc-sessions/kit/ccrc/${CCRC_V}'`, "--plugin-dir '<HOME>/.ccrc/kit/pkg-a/1.0.0'"]);
+    expect(line!.match(/--plugin-dir /g)).toHaveLength(2);
   });
 
   it('13. a malformed route reading v1:live:, at a first launch: route-kit-malformed, and no pin to write', () => {

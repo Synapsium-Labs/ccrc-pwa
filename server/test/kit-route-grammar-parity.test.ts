@@ -51,6 +51,13 @@ const ROWS: Array<[string, string]> = [
   ['byte order: a dot before a hyphen', route(`${BASE},d.b=1,d-b=1`)],
   ['byte order: a prefix before its longer name', route(`${BASE},d=1,d-b=1`)],
   ['byte order: a longer name before its prefix', route(`${BASE},d-b=1,d=1`)],
+  ['a name of two dots, sorted before ccrc', route(`..=1,${BASE}`)],
+  ['a name of one dot, sorted before ccrc', route(`.=1,${BASE}`)],
+  ['a version of two dots', route(`${BASE},pkg=..`)],
+  ['a version of one dot', route(`${BASE},pkg=.`)],
+  ['a name of three dots is a name', route(`...=1,${BASE}`)],
+  ['a version of three dots is a version', route(`${BASE},pkg=...`)],
+  ['a version holding two dots inside', route(`${BASE},pkg=a..b`)],
   ['name with an uppercase letter', route(`${BASE},Pkg-a=1`)],
   ['name with a plus', route(`${BASE},pkg+a=1`)],
   ['version with every allowed punctuation', route(`${BASE},pkg-a=A._+-9`)],
@@ -95,6 +102,17 @@ describe('ccd and parseKitRoute: one grammar for the route field kit', () => {
   it('the padded rows are the lengths they claim', () => {
     expect(padTo(KIT_ROUTE_MAX_BYTES).length).toBe(KIT_ROUTE_MAX_BYTES);
     expect(padTo(KIT_ROUTE_MAX_BYTES + 1).length).toBe(KIT_ROUTE_MAX_BYTES + 1);
+  });
+
+  it('a name or a version of `.` or `..` is refused by both, and a run of three dots or a dot pair inside is accepted by both (a plugin directory is built from them)', () => {
+    const labelled = (re: RegExp): Array<[string, string]> => ROWS.filter(([l]) => re.test(l));
+    const refused = labelled(/^a (name|version) of (one|two) dots?/);
+    const accepted = labelled(/^a (name|version) of three dots|holding two dots inside/);
+    expect(refused).toHaveLength(4);
+    expect(accepted).toHaveLength(3);
+    const verdicts = ccdVerdicts([...refused, ...accepted].map(([, v]) => v));
+    expect(verdicts).toEqual([false, false, false, false, true, true, true]);
+    expect([...refused, ...accepted].map(([, v]) => parseKitRoute(v) !== null)).toEqual(verdicts);
   });
 
   it('every row: ccd accepts exactly what the parser reads', () => {

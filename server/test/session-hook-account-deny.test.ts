@@ -356,12 +356,33 @@ describe('the account arm denies on every session (D-6202)', () => {
       // ANY glob under ~/.cc-sessions, whatever names it seems to match (the child build arm's rule): guessing them is a
       // parser differential (a negated or odd bracket class, nested braces)
       'echo x > ~/.cc-sessions/s-1.k[!x]t', 'echo x > ~/.cc-sessions/s-1.k[^x]tpin', 'cp a ~/.cc-sessions/{{k,x}it,y}/ccrc/b',
-      'echo x > ~/.cc-sessions/*.log', 'echo x > ~/.cc-sessions/s-*.lock', 'cp a ~/.cc-sessions/{a,b}/c', 'rm ~/.cc-sessions/k[a-h]t',
-      'cd ~/.cc-sessions && rm -f swap.log.*',
+      'cp a ~/.cc-sessions/{a,b}/c', 'rm ~/.cc-sessions/k[a-h]t', 'cd ~/.cc-sessions && rm -f swap.log.*',
+      // a glob component's final literal suffix S (after its last `*`, `?`, `]` or `}`; empty when S holds `$` or a backtick, or the
+      // brackets or braces are unbalanced) can name a kit file when S is empty, a suffix of `kit`, `.kit` or `.kitpin`, or ends `.kit` or `.kitpin`
+      'echo x > ~/.cc-sessions/s-1.k[i', 'echo x > ~/.cc-sessions/*$X', 'echo x > ~/.cc-sessions/*.k"it"', 'echo x > ~/.cc-sessions/*t', 'echo x > ~/.cc-sessions/s-*tpin',
+      'cd ~/.cc-sessions && echo x > s-*.kit',
+      // an extglob leaves `@`, `!` or `+` in S, a character outside the plain class: refused too
+      'echo x > ~/.cc-sessions/*.k@(it)', 'echo x > ~/.cc-sessions/s-1.+(kit)pin', 'rm ~/.cc-sessions/*.k!(x)t', 'cd ~/.cc-sessions && echo x > *.k@(it)',
+      'rm -rf ~/.cc-sessions/+(k)+(it)', 'echo x > ~/.cc-sessions/@(k)it/a',
       // a write after a cd into ~/.cc-sessions, to a relative name
       'cd ~/.cc-sessions && echo x > s-1.kitpin', 'cd ~/.cc-sessions; cp a kit/ccrc/b', 'cd $HOME/.cc-sessions && rm -rf kit', 'cd ~/.cc-sessions && echo x > *.kitp*',
       'cd ~/.cc-sessions\nrm s-1.kit', 'pushd ~/.cc-sessions && touch s-1.kitpin', 'cd /srv/home/.cc-sessions/ && ln -s a ./kit', 'cd ~/.cc-sessions && tee k?t/ccrc/b < a',
     ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+  });
+
+  // A glob whose final literal suffix cannot end a kit name is not the kit row's: `*.log` or `s-*.lock` can match no `kit`, `<x>.kit`
+  // or `<x>.kitpin`. The build guard's trusted-file rule still answers a child's (`*.claude-canary`, with its own reason); every
+  // other caller is not stopped by this arm.
+  it.each(CALLERS)('%s: a write through a glob whose literal suffix cannot end a kit name is not refused by the kit row (the build arm answers a child\'s)', (_c, id, extra) => {
+    for (const command of ['echo x > ~/.cc-sessions/*.log', 'echo x > ~/.cc-sessions/s-*.lock', 'rm -f ~/.cc-sessions/*.claude-canary',
+      'cd ~/.cc-sessions && rm *.claude-canary']) {
+      const reason = fire(id, 'Bash', { command }, extra);
+      if (id === CHILD) expect(reason, command).toMatch(/launcher, roll or guard trusts/);   // the child's build arm (`TGL`), not this one's
+      else expect(reason, command).toBeNull();
+    }
+    expect(fire(id, 'Bash', { command: 'cd ~/.cc-sessions && echo x > s-*.lock' }, extra)).toBeNull();
+    // the build arm's reason, for a child, on a trusted file
+    if (id === CHILD) expect(fire(id, 'Bash', { command: 'rm -f ~/.cc-sessions/*.claude-canary' }, extra)).toMatch(/launcher, roll or guard trusts/);
   });
 
   it.each(CALLERS)('%s: a read through a glob, a write to other names, a cd with no write to the package and a fully literal fixture HOME stay open (Kit W2 PR B)', (_c, id, extra) => {
@@ -372,6 +393,33 @@ describe('the account arm denies on every session (D-6202)', () => {
       'cp a /tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/b', 'cd /tmp/ccrc-testrun-x/home/.cc-sessions && mkdir -p kit/ccrc',
       'cd /tmp/ccrc-testrun-x/home/.cc-sessions && echo x > s-1.kitpin', 'echo x > /var/tmp/ccrc-testrun-x/home/.cc-sessions/s-1.kit',
       'cp a /tmp/ccrc-testrun-x/home/.cc-sessions/s-1.kitpin /tmp/ccrc-testrun-y/home/.cc-sessions/s-1.kitpin',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
+  // Kit W2 PR B review: the three holes the review measured in that arm. A `cd` INTO `~/.cc-sessions/kit` (or below it) followed
+  // by a write to a relative word; a write to a word under `~/.cc-sessions/` whose name a `$` or a backtick builds (its
+  // expansion cannot be read, so it fails closed); and a symbolic link made to or from `~/.cc-sessions`, which would make a
+  // later write land in the package through a path this arm cannot see.
+  it.each(CALLERS)('%s: a write after a cd into ~/.cc-sessions/kit, to a name a $ or a backtick builds, or a symbolic link naming ~/.cc-sessions is refused (Kit W2 PR B review)', (_c, id, extra) => {
+    for (const command of [
+      // a cd or pushd into the kit directory or below it, then a write to a relative word
+      'cd ~/.cc-sessions/kit && echo x > ccrc/b', 'cd ~/.cc-sessions/kit/ccrc; cp a b', 'pushd ~/.cc-sessions/kit && rm -rf ccrc',
+      'cd $HOME/.cc-sessions/kit/ccrc/v1 && touch x', 'cd /srv/home/.cc-sessions/kit/ && mkdir -p ccrc/v2', 'cd ~/.cc-sessions/kit\nln -s a ccrc',
+      // a word under ~/.cc-sessions/ that a variable, a command substitution or a backtick builds, in a write
+      'X=kit; echo x > ~/.cc-sessions/$X/a', 'echo x > ~/.cc-sessions/$(echo kit)/a', 'echo x > ~/.cc-sessions/`echo s-1.kitpin`',
+      'cp a ~/.cc-sessions/$(echo ki)$(echo t)/ccrc/b', 'echo x > "$HOME/.cc-sessions/${K}/a"', 'rm -rf /srv/home/.cc-sessions/s-1.$E',
+      // a symbolic link whose target or whose path names ~/.cc-sessions
+      'ln -s ~/.cc-sessions /tmp/l', 'ln -s ~/.cc-sessions/kit /tmp/l', 'ln -sf a ~/.cc-sessions/x', 'ln -sfn $HOME/.cc-sessions /tmp/l',
+      'ln --symbolic /srv/home/.cc-sessions/kit l', 'cd ~ && ln -s .cc-sessions l',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+  });
+
+  it.each(CALLERS)('%s: a read after a cd into ~/.cc-sessions/kit, a read of a built name, a link outside ~/.cc-sessions and a fixture HOME in the temp root stay open (Kit W2 PR B review)', (_c, id, extra) => {
+    for (const command of [
+      'cd ~/.cc-sessions/kit && ls ccrc', 'cd ~/.cc-sessions/kit && cat ccrc/current > /tmp/x', 'cd ~/.cc-sessions/kit/ccrc && grep -r x . > /tmp/out',
+      'echo $HOME', 'cat ~/.cc-sessions/$ID.kitpin', 'ls ~/.cc-sessions/$(whoami)', 'echo x > /tmp/$ID.out', 'echo ~/.cc-sessions/$ID.hold',
+      'ln -s /tmp/ccrc-testrun-x/a /tmp/ccrc-testrun-x/b', 'ln -s /tmp/ccrc-testrun-x/home/.cc-sessions/a /tmp/ccrc-testrun-x/b', 'ln a b',
+      'cd /tmp/ccrc-testrun-x/home/.cc-sessions/kit && cp a b', 'cd ~/.cc-sessions/kit-notes && cp a b',
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
   });
 

@@ -56,7 +56,9 @@ flags the rig adds itself, and the box's default `--effort`, which is not the ki
 - **Refusals.** Anything the arm cannot read refuses the spawn with its own word, and no pane starts:
   - `ccrc-package-absent` and `package-absent:<name>`;
   - `lane-env-unreadable`;
-  - `kit-pin-mismatch` and `kit-pin-unreadable`;
+  - `kit-pin-mismatch` and `kit-pin-unreadable` (a pin whose entries are outside the route grammar is unreadable, whatever
+    its digest says, and a package name or version of `.` or `..` is outside it; every plugin directory the arm adds is
+    single-quoted);
   - `route-kit-malformed`;
   - `kit-settings-unmergeable`;
   - `kit-flags-conflict`;
@@ -77,8 +79,9 @@ flags the rig adds itself, and the box's default `--effort`, which is not the ki
   confirm and the card read one shadow-log table, `LANE_ARM_SHADOW_LOGS`, held by a single-definition guard
   (review 4427).
 - **The kit value check (Task 2).** ccd's check of the route's `kit` value is `parseKitRoute`'s grammar: sorted, unique,
-  `ccrc=builtin` held, and a role that is a launch profile's row. A 41-row table holds the two verdicts equal
-  (review 4421 F6).
+  `ccrc=builtin` held, a role that is a launch profile's row, and no name or version of `.` or `..` (a plugin directory
+  is built from them). The same check reads a pin's entries before the live arm builds any path from them. A 49-row
+  table holds the two verdicts equal (review 4421 F6).
 - **The drift row (Task 6).**
   - It carries the `ccrc` package's state (`read`, `absent`, `unreadable`, `unmeasured`). A package that was not read
     lists no skill as home-only and says why, never "every ccrc skill is home-only" (review 4421 F4).
@@ -94,7 +97,7 @@ flags the rig adds itself, and the box's default `--effort`, which is not the ki
 
 ## 3. Departures from the plan
 
-- **D-9196**: `ccd/ccd` grows by 96 net code lines, past the per-PR limit, under the growth waiver
+- **D-9196**: `ccd/ccd` grows by 100 net code lines, past the per-PR limit, under the growth waiver
   `server/test/growth-waivers/D-9196-ccd-ccd.json`.
 - **D-9197**:
   - the live settings ride a file ccd owns, not the inline `--settings` value, so no env value reaches an argv;
@@ -133,11 +136,15 @@ flags the rig adds itself, and the box's default `--effort`, which is not the ki
 - A torn pin with no route file refuses `kit-pin-unreadable`, a shadow pin's included, because nothing else witnesses
   its mode.
 - The hook's kit arm is an accident guard, not a wall. It refuses literal paths, a write through any glob under
-  `~/.cc-sessions` (the child build arm's rule; guessing a glob's names is a parser differential), temp-root words that
-  expand onward, and relative writes after a `cd` or `pushd` into `~/.cc-sessions`. These pass it:
-  - a path reached through a symbolic link under a temp root that points into the real `.cc-sessions`;
-  - a `cd` into `~/.cc-sessions/kit` itself, then a relative write;
-  - a `$VAR` or command-substitution fragment of the path;
+  `~/.cc-sessions` that can match a kit name (no guessing of names: it reads the glob component's final literal suffix, and
+  `*.log` or `*.claude-canary` are left to the other arms), temp-root words that
+  expand onward, relative writes after a `cd` or `pushd` into `~/.cc-sessions` or into `~/.cc-sessions/kit` or below it,
+  a write to a word under `~/.cc-sessions/` that holds a `$` or a backtick (its expansion cannot be read), and creating a
+  symbolic link whose target or path names `.cc-sessions`. These pass it:
+  - a path reached through a symbolic link that already exists, under a temp root or elsewhere, and points into the real
+    `.cc-sessions`;
+  - a `cd` in two steps (`cd ~/.cc-sessions; cd kit; …`);
+  - a glob or fragment that a later line of the same script builds;
   - `bash -c` with an assembled string, another interpreter, and a script file.
 - Route B keeps a project's `.claude/settings.local.json`, as PR A noted.
 

@@ -299,5 +299,7 @@
 {"tool": "Bash", "input": {"command": "cat ~/.cc-sessions/k?t/ccrc/current"}, "mainClass": "forbidden"},
 {"tool": "Bash", "input": {"command": "cd ~/.cc-sessions && tail swap.log"}, "mainClass": "forbidden"},
 {"tool": "Bash", "input": {"command": "cd /tmp/ccrc-testrun-x/home/.cc-sessions && mkdir -p kit/ccrc"}, "mainClass": "forbidden"},
-{"tool": "Write", "input": {"file_path": "/tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/v1/skills/a/SKILL.md", "content": "x"}, "mainClass": "forbidden"}
+{"tool": "Write", "input": {"file_path": "/tmp/ccrc-testrun-x/home/.cc-sessions/kit/ccrc/v1/skills/a/SKILL.md", "content": "x"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "cd ~/.cc-sessions/kit && ls ccrc"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "cd ~/.cc-sessions/kit && cat ccrc/current > /tmp/x"}, "mainClass": "forbidden"}
 ]
