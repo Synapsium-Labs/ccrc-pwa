@@ -802,9 +802,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[140] (continuity_witness_checks.opKey, the operation key a witness check was made under, Overlord W2 act rows A),
     // and MIGRATIONS[141] (the follow-up's six columns on overlord_requests, Overlord W2 follow-up),
     // and MIGRATIONS[142] (kit_packages, kit_sources, kit_layers and kit_events, the kit store, Kit W1 A5),
-    // and MIGRATIONS[143] (the kit-launch lane-arm row, seeded shadow, Kit W2 Task 5).
-    expect(COORD_SCHEMA_VERSION).toBe(144);
-    expect(MIGRATIONS.length).toBe(144);
+    // and MIGRATIONS[143] (the kit-launch lane-arm row, seeded shadow, Kit W2 Task 5),
+    // and MIGRATIONS[144] (linear_auto_ticket_settings, project_linking.autoTickets, fleet_pr_tickets and plan_ticket_notes, the automatic ticket, D-9205).
+    expect(COORD_SCHEMA_VERSION).toBe(145);
+    expect(MIGRATIONS.length).toBe(145);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -822,9 +823,24 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     ]));
     db.close();
   });
+
+  it('a fresh file carries the automatic ticket: the seeded setting row, the override column and the two tables (D-9205)', () => {
+    const db = openCoordDb(dbPathIn(mkTmp('ccrc-coord-')));
+    const row = db.prepare('SELECT choice, since, updatedAt, updatedBy FROM linear_auto_ticket_settings').get() as
+      { choice: string; since: number; updatedAt: number | null; updatedBy: string | null };
+    expect(row.choice).toBe('on');
+    expect(row.since).toBeGreaterThan(0);
+    expect(row.updatedAt).toBeNull();
+    expect(row.updatedBy).toBeNull();
+    const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as unknown as { name: string }[]).map((c) => c.name);
+    expect(cols('project_linking')).toContain('autoTickets');
+    expect(cols('fleet_pr_tickets')).toEqual(expect.arrayContaining(['project', 'pr', 'ticketId', 'author', 'sessionId', 'lastPhase', 'observedAt', 'rereadAt', 'settledAt']));
+    expect(cols('plan_ticket_notes')).toEqual(expect.arrayContaining(['ticketId', 'reviewRunId', 'findings', 'body', 'queuedAt', 'sentAt']));
+    db.close();
+  });
 });
 
-describe('coord.db: migration 11 — runs.kind and runs.reviews (design 2026-09-14 §5.1)', () => {
+describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-14 §5.1)', () => {
   interface ColumnInfo { name: string; type: string; notnull: number; dflt_value: unknown }
   const runsColumn = (db: DatabaseSync, name: string): ColumnInfo | undefined =>
     (db.prepare('PRAGMA table_info(runs)').all() as unknown as ColumnInfo[]).find((c) => c.name === name);
@@ -975,8 +991,9 @@ describe('coord.db: migration 11 — runs.kind and runs.reviews (design 2026-09-
     // and MIGRATIONS[140] (the witness checks' operation key),
     // and MIGRATIONS[141] (the follow-up's six columns),
     // and MIGRATIONS[142] (the kit store's four tables, Kit W1 A5),
-    // and MIGRATIONS[143] (the kit-launch lane-arm row, Kit W2); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(144);
+    // and MIGRATIONS[143] (the kit-launch lane-arm row, Kit W2),
+    // and MIGRATIONS[144] (the automatic ticket's setting row, override column and two tables); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(145);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();

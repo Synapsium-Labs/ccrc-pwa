@@ -48,7 +48,7 @@ describe('hierarchy routes', () => {
     expect((await setProject('project-a', { initiatives: 'on', linearOwner: null, ownsTeam: true })).statusCode).toBe(200);
     const res = await setProject('project-b', { initiatives: 'off', linearOwner: null, ownsTeam: true });
     expect(res.statusCode).toBe(200);
-    expect(res.json().settings).toEqual({ initiatives: 'off', linearOwner: null, ownsTeam: true });
+    expect(res.json().settings).toEqual({ initiatives: 'off', linearOwner: null, ownsTeam: true, autoTickets: 'default' });
     const a = (await get()).json().projects.find((p: { project: string }) => p.project === 'project-a');
     expect(a.ownsTeam).toBe(false);
   });

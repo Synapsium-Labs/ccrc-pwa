@@ -5018,6 +5018,32 @@ export const MIGRATIONS: readonly string[] = [
   `
   INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-launch', 'shadow', 0);
   `,
+
+  // ── 145: user_version 144 -> 145 ──────────────────────────────────────────
+  // The automatic ticket (Linear automation wave 9; plan docs/superpowers/plans/2026-11-30-linear-automation-w9-auto-ticket.md;
+  // D-9205, D-9206, D-9208). FOUR OBJECTS in one entry: `linear_auto_ticket_settings`, the setting's one row (`id` 1), seeded `on`
+  // with `since` = this entry's time in ms, which no door writes (only `updatedAt` and `updatedBy` move, by `setAutoTicketDefault`);
+  // `project_linking.autoTickets`, the per-project override (NULL = Default); `fleet_pr_tickets`, one row per pull request with no
+  // run that ccrc ticketed, keyed (project, pr); and `plan_ticket_notes`, a closed review's one comment on its run's ticket
+  // (`findings` is reserved and always NULL: the coordinator ruled the comment names the round and the tip, not a count).
+  // ONE writer of all four, `coord/planStore.ts`.
+  //
+  // THREE NEW TABLES AND ONE NULLABLE COLUMN: an older build opening a file at this entry's version takes rule 3 (it warns, reads
+  // as-is and migrates nothing); its statements name their columns and never these. Another branch (the Flows landing) also takes
+  // slot 145: whoever merges second renumbers. RE-MEASURE the slot before merge (it must print 144 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE linear_auto_ticket_settings (id INTEGER PRIMARY KEY CHECK (id = 1), choice TEXT NOT NULL,
+    since INTEGER NOT NULL, updatedAt INTEGER, updatedBy TEXT);
+  INSERT INTO linear_auto_ticket_settings (id, choice, since) VALUES (1, 'on', CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+  ALTER TABLE project_linking ADD COLUMN autoTickets TEXT;
+  CREATE TABLE fleet_pr_tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, pr INTEGER NOT NULL,
+    ticketId INTEGER REFERENCES plan_tickets(id), author TEXT NOT NULL, sessionId TEXT, lastPhase TEXT NOT NULL,
+    observedAt INTEGER NOT NULL, rereadAt INTEGER, settledAt INTEGER, UNIQUE (project, pr));
+  CREATE TABLE plan_ticket_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, ticketId INTEGER NOT NULL REFERENCES plan_tickets(id),
+    reviewRunId INTEGER NOT NULL UNIQUE, findings INTEGER, body TEXT NOT NULL, queuedAt INTEGER NOT NULL, sentAt INTEGER);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

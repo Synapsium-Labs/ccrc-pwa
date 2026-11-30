@@ -13,7 +13,7 @@ import {
   type NewTicket, type PlanChanges,
 } from '../src/coord/planStore.js';
 import { linkingOf } from '../src/coord/linkingStore.js';
-import { hierarchySettingsOf, setHierarchySettings } from '../src/coord/planStore.js';
+import { autoTicketSetting, hierarchyProjectsOf, hierarchySettingsOf, setAutoTicketDefault, setHierarchySettings } from '../src/coord/planStore.js';
 import {
   clearSettledProbes, driftEventsOf, driftMarkOf, driftRestoresOf, inboundByState, inboundOf, inboundWaiting, lastDriftCommentAt,
   managedTeams, markDriftCommented, recordDrift, setDriftItem, setDriftMark, setDriftSince, setInboundState, setStreak, settledProbes,
@@ -359,7 +359,7 @@ describe('the handle ring', () => {
 
 describe('the hierarchy settings', () => {
   it('a project with no row reads the defaults; ownsTeam on project-b clears it on project-a with the same key', () => {
-    expect(hierarchySettingsOf(db, 'project-a')).toEqual({ initiatives: 'on', linearOwner: null, ownsTeam: false });
+    expect(hierarchySettingsOf(db, 'project-a')).toEqual({ initiatives: 'on', linearOwner: null, ownsTeam: false, autoTickets: 'default' });
     db.prepare("INSERT INTO project_linking (project, teamKey) VALUES ('project-a', 'KEY'), ('project-b', 'KEY'), ('project-c', 'OTHER')").run();
     setHierarchySettings(db, 'project-a', { initiatives: 'off', linearOwner: 'coord-a', ownsTeam: true }, 'op', 1);
     setHierarchySettings(db, 'project-c', { initiatives: 'on', linearOwner: null, ownsTeam: true }, 'op', 2);
@@ -367,6 +367,42 @@ describe('the hierarchy settings', () => {
     expect(linkingOf(db, 'project-a')).toMatchObject({ initiatives: 'off', linearOwner: 'coord-a', ownsTeam: false, teamKey: 'KEY' });
     expect(linkingOf(db, 'project-b').ownsTeam).toBe(true);
     expect(linkingOf(db, 'project-c').ownsTeam).toBe(true);   // another key is left alone
+  });
+});
+
+describe('the automatic-ticket setting (D-9205)', () => {
+  it('a fresh db reads the seeded on; setAutoTicketDefault writes it and keeps since; a deleted row reads unreadable', () => {
+    const first = autoTicketSetting(db);
+    expect(first).toEqual({ value: 'on', since: expect.any(Number), updatedAt: null });
+    expect((first as { since: number }).since).toBeGreaterThan(0);
+    setAutoTicketDefault(db, 'off', 'device-a', 5);
+    expect(autoTicketSetting(db)).toEqual({ value: 'off', since: (first as { since: number }).since, updatedAt: 5 });
+    expect(planStorePort(db).autoTicketSetting()).toMatchObject({ value: 'off' });
+    db.prepare('DELETE FROM linear_auto_ticket_settings').run();
+    expect(autoTicketSetting(db)).toEqual({ unreadable: true });
+    setAutoTicketDefault(db, 'on', 'device-a', 9);   // a missing row is inserted with since = at
+    expect(autoTicketSetting(db)).toEqual({ value: 'on', since: 9, updatedAt: 9 });
+  });
+  it('an unknown choice word reads unreadable, never a default', () => {
+    db.prepare("UPDATE linear_auto_ticket_settings SET choice = 'maybe'").run();
+    expect(autoTicketSetting(db)).toEqual({ unreadable: true });
+  });
+  it('a missing table (an older file) reads unreadable', () => {
+    db.exec('DROP TABLE linear_auto_ticket_settings');
+    expect(autoTicketSetting(db)).toEqual({ unreadable: true });
+  });
+  it('the per-project override: stored when present, kept when a later call omits it, unknown words read default', () => {
+    expect(hierarchySettingsOf(db, 'project-a').autoTickets).toBe('default');
+    setHierarchySettings(db, 'project-a', { initiatives: 'on', linearOwner: null, ownsTeam: false, autoTickets: 'off' }, 'op', 1);
+    expect(hierarchySettingsOf(db, 'project-a').autoTickets).toBe('off');
+    setHierarchySettings(db, 'project-a', { initiatives: 'off', linearOwner: null, ownsTeam: false }, 'op', 2);
+    expect(hierarchySettingsOf(db, 'project-a')).toMatchObject({ initiatives: 'off', autoTickets: 'off' });
+    expect(hierarchyProjectsOf(db).find((r) => r.project === 'project-a')?.autoTickets).toBe('off');
+    setHierarchySettings(db, 'project-a', { initiatives: 'off', linearOwner: null, ownsTeam: false, autoTickets: 'default' }, 'op', 3);
+    expect(hierarchySettingsOf(db, 'project-a').autoTickets).toBe('default');
+    db.prepare("UPDATE project_linking SET autoTickets = 'weird' WHERE project = 'project-a'").run();
+    expect(hierarchySettingsOf(db, 'project-a').autoTickets).toBe('default');
+    expect(hierarchyProjectsOf(db).find((r) => r.project === 'project-a')?.autoTickets).toBe('default');
   });
 });
 
