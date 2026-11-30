@@ -102,7 +102,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
 const seedPlan = (): Parameters<typeof applySeed>[1] => ({
   homesRead: 2, homesUnread: ['acct-c'], packages: [PKG_A, PKG_B, PKG_H],
   sources: [{ name: 'market-a', kind: 'github', location: 'org-a/market-a', trusted: true }],
-  roleLayers: [{ scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }], majority: ['pkg-a@market-a'],
+  roleLayers: [{ scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }], majority: ['pkg-a@market-a'], leftOut: [],
 });
 const json = async (r: Rig, method: 'GET' | 'POST' | 'PUT', url: string, payload?: unknown): Promise<{ status: number; body: Record<string, any> }> => {
   const res = await r.app.inject({ method, url, ...(payload === undefined ? {} : { payload: payload as object }) });
@@ -177,6 +177,47 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
     expect(r.asks).toEqual([{ cap: KIT_HOMES_CAP, stepUp: true }]);
     expect(kitEvents(r.db, 10)).toEqual([{ at: 5_000, actor: ACTOR_TEXT, act: 'seed', detail: { homesRead: 2, homesUnread: ['acct-c'], packages: 2 } }]);
     expect(storeOf(r.db).packages.size).toBe(2);
+  });
+
+  it('the preview answers roleLayersHeld (sorted stored role keys), and a project layer is not one', async () => {
+    const r = await rig();
+    expect((await json(r, 'GET', '/api/kit/seed')).body['roleLayersHeld']).toEqual([]);
+    setLayer(r.db, { scope: 'project', key: 'project-a', packages: [] }, 'actor-op', 1_000);
+    expect((await json(r, 'GET', '/api/kit/seed')).body['roleLayersHeld']).toEqual([]);
+    setLayer(r.db, { scope: 'role', key: 'worker', packages: [] }, 'actor-op', 1_100);
+    setLayer(r.db, { scope: 'role', key: 'reviewer', packages: [] }, 'actor-op', 1_200);
+    expect((await json(r, 'GET', '/api/kit/seed')).body['roleLayersHeld']).toEqual(['reviewer', 'worker']);
+  });
+
+  it('apply refuses role-layers-exist (409) over a stored role layer and writes nothing; a project layer does not block it', async () => {
+    const r = await rig();
+    const expect0 = await previewExpectation(r);
+    setLayer(r.db, { scope: 'role', key: 'worker', packages: [] }, 'actor-op', 1_000);
+    const res = await json(r, 'POST', '/api/kit/seed', { expect: expect0 });
+    expect(res).toMatchObject({ status: 409, body: { ok: false, error: 'role-layers-exist' } });
+    expect(storeOf(r.db).packages.size).toBe(0);
+    expect(kitEvents(r.db, 10).map((e) => e.act)).toEqual(['layer']);
+    const p = await rig();
+    setLayer(p.db, { scope: 'project', key: 'project-a', packages: [] }, 'actor-op', 1_000);
+    expect((await json(p, 'POST', '/api/kit/seed', { expect: await previewExpectation(p) })).status).toBe(200);
+  });
+
+  it('the preview answers leftOut, and after apply no worker session of the account reads kit-refused', async () => {
+    const gone = { 'r@gone': true, 'pkg-a@market-a': true };
+    const inst = [plugin('r@gone'), plugin('pkg-a@market-a')];
+    const r = await rig({ line: { v: 1, verb: 'kit-homes', ok: true, homes: [
+      homeOf('acct-a', { installedPlugins: [plugin('pkg-a@market-a')], enabledPlugins: { 'pkg-a@market-a': true } }),
+      homeOf('acct-b', { installedPlugins: inst, enabledPlugins: gone }),
+      homeOf('acct-c', { installedPlugins: inst, enabledPlugins: gone }),
+    ] } });
+    const pre = await json(r, 'GET', '/api/kit/seed');
+    expect(pre.body['plan'].leftOut).toEqual([{ name: 'r@gone', reason: 'untrusted-source' }]);
+    expect((await json(r, 'POST', '/api/kit/seed', { expect: pre.body['expect'] })).status).toBe(200);
+    r.fleet.sessions = [session('acct-b-project-a', 'acct-b', 'project-a')];
+    r.roles.value = { at: 4_000, roles: new Map([['acct-b-project-a', 'worker' as FleetRole]]) };
+    const row = (await json(r, 'GET', '/api/kit/drift')).body['rows'][0];
+    expect(row.why).toBeNull();
+    expect(row.state).not.toBe('unmeasured');
   });
 
   it('apply again refuses already-seeded (409), before the census is read, and writes nothing more', async () => {
@@ -273,6 +314,25 @@ describe('PUT /api/kit/layers/:scope/:key', () => {
     expect(kitEvents(r.db, 1)[0]).toMatchObject({ act: 'layer', actor: ACTOR_TEXT, at: 5_000 });
   });
 
+  it('a role write before any seed is 409 seed-first and stores nothing; the seed still applies after it', async () => {
+    const r = await rig();
+    expect(await put(r, 'role', 'worker', { packages: [] })).toMatchObject({ status: 409, body: { ok: false, error: 'seed-first' } });
+    expect(layers(r)).toEqual([]);
+    expect(kitEvents(r.db, 10)).toEqual([]);
+    const pre = await json(r, 'GET', '/api/kit/seed');
+    expect(pre.body['roleLayersHeld']).toEqual([]);
+    expect((await json(r, 'POST', '/api/kit/seed', { expect: pre.body['expect'] })).status).toBe(200);
+  });
+
+  it('a project write before the seed is stored; a role write after the seed works', async () => {
+    const r = await rig();
+    expect((await put(r, 'project', 'project-a', { packages: [] })).status).toBe(200);
+    expect(layers(r)).toEqual([{ scope: 'project', key: 'project-a', packages: [] }]);
+    const pre = await json(r, 'GET', '/api/kit/seed');
+    expect((await json(r, 'POST', '/api/kit/seed', { expect: pre.body['expect'] })).status).toBe(200);
+    expect((await put(r, 'role', 'reviewer', { packages: [] })).status).toBe(200);
+  });
+
   it('a write that only narrows (or keeps) asks the gate with no step-up, at every ask', async () => {
     const r = await rig({ seeded: true });
     expect((await put(r, 'role', 'worker', { packages: [] })).body).toMatchObject({ ok: true, widened: false, packages: [] });
@@ -311,6 +371,9 @@ describe('PUT /api/kit/layers/:scope/:key', () => {
     expect(await put(r, 'role', 'manager', { packages: [] })).toMatchObject({ status: 400, body: { error: 'bad-role' } });
     expect(await put(r, 'project', '.hidden', { packages: [] })).toMatchObject({ status: 400, body: { error: 'bad-project' } });
     expect(await put(r, 'project', 'bad%20name', { packages: [] })).toMatchObject({ status: 400, body: { error: 'bad-project' } });
+    // The slash arrives in the decoded parameter (C7): one project name, not a path.
+    expect(await put(r, 'project', 'project-a%2Fb', { packages: [] })).toMatchObject({ status: 400, body: { error: 'bad-project' } });
+    expect(storeOf(r.db).layers.find((l) => l.scope === 'project')).toBeUndefined();
     for (const body of [undefined, {}, { packages: 'pkg-a@market-a' }, { packages: [1] }]) {
       expect((await put(r, 'role', 'worker', body)).body, JSON.stringify(body)).toMatchObject({ error: 'bad-request' });
     }

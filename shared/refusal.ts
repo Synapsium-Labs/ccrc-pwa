@@ -494,7 +494,7 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
 export const KIT_DOOR_REFUSALS = {
   'bad-scope': 400, 'bad-role': 400, 'unknown-package': 400, 'overlord-hook': 400,
   'unknown-source': 404,
-  'census-changed': 409, 'already-seeded': 409, 'no-homes-read': 409,
+  'census-changed': 409, 'already-seeded': 409, 'seed-first': 409, 'role-layers-exist': 409, 'no-homes-read': 409,
   'store-unavailable': 503, 'store-unreadable': 503, 'census-unreadable': 503, 'ccd-too-old': 503, 'fleet-unmeasured': 503,
 } as const;
 export type KitDoorRefusal = keyof typeof KIT_DOOR_REFUSALS;

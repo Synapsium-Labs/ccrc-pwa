@@ -1168,6 +1168,7 @@ describe('every stylesheet under src/ is audited', () => {
       'src/fleet/programmeBox.css', // a programme as a box in its project card (Task G2): the frame, the kicker, the hues
       'src/ledgers/ledgers.css',  // the Waiting on you list and the item view (desktop-polish PL5a, D-7712): pills and the programme band
       'src/ledgers/migration.css',  // the migration map and report bodies' structure lists (D-8186): spacing and wrapping only, no colour
+      'src/kit/kit.css', // the Kit place (Kit W1 B1): every ink beside its ground, the page's --bg-page or a card's --bg-surface
       'src/labels/labels.css', // the label cards on Waiting on you (Overlord W2, the label queue): the section on --bg-page and each card on --bg-raised, self-grounded
       'src/inspector/inspector.css', // the inspector's shared sections (W2 Task S8, D-5474); layout only
       'src/overlord/overlord.css', // the Overlord's place (Overlord W1 home B): every ink beside its ground, the page's or a card's --bg-surface

@@ -135,7 +135,10 @@ written. That is the whole DDD argument, measured rather than asserted.
    (`shared/kit.ts`, `fleetRoles.ts`, `slug.ts`, `agent-protocol.ts`'s read-failure words, `api.ts`'s types); K's
    `refuse.ts`; context 1's account gate (`accounts/gate.ts`, at its routes), `fleetstate.ts` and `sessionReading.ts`'s
    `rowStanding`; context 2's `ccdargv.ts` for the census verb; context 3's `continuity/launchProfile.ts` (the hook command
-   whose fingerprint is ccrc's own); context 5's `coord/ports.ts` (the ccd runner port) and `coord/tx.ts`. Its reason to be a context is one composer: a launch, the store's doors
+   whose fingerprint is ccrc's own); context 5's `coord/ports.ts` (the ccd runner port) and `coord/tx.ts`. The PWA side (`pwa/src/kit/**`) adds two edges: its screen uses K's card door hook and section context in
+   `screens/settings/overlordCards.tsx` (`useCardDoor`, `SectionCtx`), and context 8's `ConfirmItsYou` and `useStepUp`
+   (`accounts/`), so the console keeps one write door and one step-up; its reads go through the screen's own `useKitRead`
+   (`pwa/src/kit/KitScreen.tsx`), which keeps each answer as a `KitRead` so a refusal is read by word. Its reason to be a context is one composer: a launch, the store's doors
    and the drift read all ask the same decider.
 
 Every non-test file under `server/src` and `pwa/src` maps to exactly one of the first nine
@@ -281,7 +284,7 @@ never name one file. Paths are relative to the package's `src/`.
 | C8 Auth & box token | `auth/**`, `token/**` | `accounts/**`, `components/LoginScreen.tsx`, `fleet/PasskeyNotice.tsx`, `lib/auth.ts`, `lib/passkey.ts`, `screens/settings/SecuritySection.tsx`, `screens/settings/boxTokenWords.ts`, `screens/settings/SignInGateCard.tsx`, `screens/settings/YourSignInCard.tsx`, `screens/settings/ThisSessionCard.tsx`, `screens/settings/signInGate.ts` |
 | C9 Docs | `docs/**`, `readerLab/**`, `review/**`, `artifacts/**` | `docs/**`, `screens/DocsScreen.tsx`, `screens/HighlightMeasure.tsx`, `screens/highlightMeasureRun.tsx`, `readerLab/**`, `screens/ReaderLab.tsx`, `review/**` |
 | C11 Operator Model | `operatorModel/**` | (none) |
-| C12 Kit | `kit/**` | (none) |
+| C12 Kit | `kit/**` | `kit/**` |
 | K Kernels and platform | `index.ts`, `server.ts`, `overridesRead.ts`, `deps.ts`, `watch.ts`, `io.ts`, `refuse.ts`, `pwaStatic.ts`, `shutdownseal.ts`, `bounded.ts`, `remote/client.ts`, `remote/io.ts`, `remote/errors.ts`, `changeLatch.ts`, `laneRunner.ts`, `laneSchedule.ts`, `disk.ts`, `diskAlarmLane.ts`, `diskepisode.ts`, `pressure.ts`, `pressureLane.ts`, `backupLane.ts`, `tmpSweep.ts`, `tmpSweepLane.ts`, `unmeasured.ts`, `journalKernel.ts`, `canonical.ts`, `chainedJournal.ts`, `appendOnlyFile.ts`, `chainedJournalFile.ts`, `sqliteFile.ts`, `perf/**`, `time/**` | `main.tsx`, `app.tsx`, `command/**`, `components/**`, `styles/**`, `lib/**`, `screens/AppearanceRow.tsx`, `screens/SkinFieldset.tsx`, `skins/**`, `screens/settings/**`, `fleet/DiskBanner.tsx`, `fleet/diskWords.ts`, `fleet/PressureBanner.tsx`, `fleet/pressureWords.ts`, `fleet/BackupBanner.tsx`, `fleet/backupWords.ts`, `fleet/BackupSection.tsx`, `fleet/OverridesSection.tsx`, `fleet/overridesWords.ts`, `fleet/useOverridesView.ts` |
 <!-- ring-context-map:end -->
 

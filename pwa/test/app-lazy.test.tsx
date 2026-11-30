@@ -19,6 +19,7 @@ const LAZY = [
   './screens/DigestScreen',
   './screens/HighlightMeasure',
   './screens/ReaderLab',
+  './kit/KitScreen',
 ] as const;
 
 /** The screens that stay in the entry (spec §2.3): Docs, the programme, Mail, Archive and the Waiting routes. */

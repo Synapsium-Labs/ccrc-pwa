@@ -78,6 +78,10 @@ export const ROUTES: readonly Route[] = [
   // The reader lab (the reader lab plan of 2026-11-03, Task 10): beside R19's page and of its shape; the palette offers it
   // as "Go to Settings › Reader lab". Its id is not `settings-…`, so the ladder renders the page itself.
   { id: 'reader-lab', pattern: /^\/settings\/reader-lab\/?$/, title: 'Reader lab', top: false, path: '/settings/reader-lab' },
+  // The Kit place (Kit W1 B1): what each session's kit is, how it drifts from its home, and the layers, packages and sources it is
+  // composed from. Not `top` and not under Settings' path, so "Go to" offers no row for it: its door is Settings' index row, a
+  // diagnostic-style link beside Reader lab's (no counted section), and the page itself says where Back goes.
+  { id: 'kit', pattern: /^\/kit\/?$/, title: 'Kit', top: false, path: '/kit' },
   // Any other id under Settings (D-5504): still Settings, which says "That section does not exist." above its index,
   // never the fallback, except a malformed escape (`/settings/%zz`), which is outside the table (`matchRoute`). No path, so
   // "Go to" leaves it out.

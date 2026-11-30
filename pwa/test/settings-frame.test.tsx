@@ -10,7 +10,7 @@ import { CommandLayer } from '../src/command/CommandLayer';
 import { api } from '../src/lib/api';
 import { navigate } from '../src/lib/router';
 import { SETTINGS_SECTIONS } from '../src/lib/routes';
-import { SETTINGS_CARDS, SETTINGS_SCOPE } from '../src/fleet/settingsText';
+import { SETTINGS_CARDS, SETTINGS_INDEX_TEXT, SETTINGS_SCOPE } from '../src/fleet/settingsText';
 import { SettingsDataProvider, useSettingsView } from '../src/screens/settings/SettingsDataProvider';
 import { SettingsScreen } from '../src/screens/settings/SettingsFrame';
 import { useFleetStore } from '../src/stores/fleet';
@@ -175,13 +175,32 @@ describe('the two diagnostics under the six sections (library 1.1 take-up, Task 
     expect(ordinary[5]!.compareDocumentPosition(hl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('the index holds exactly two diagnostic rows and eight links, the diagnostics last and in order', () => {
+  it('the index holds exactly three diagnostic-style rows and nine links, the diagnostics last and in order, the Kit place (Kit W1 B1) the last with no command of its own', () => {
     pendingReads();
     renderSettings(null);
-    expect(index().querySelectorAll('a[data-diagnostic]')).toHaveLength(2);
+    expect(index().querySelectorAll('a[data-diagnostic]')).toHaveLength(3);
     const links = within(index()).getAllByRole('link');
-    expect(links).toHaveLength(8);
-    expect(links.slice(6).map((a) => a.getAttribute('data-diagnostic'))).toEqual(['reader-lab', 'measure-highlighting']);
+    expect(links).toHaveLength(9);
+    expect(links.slice(6).map((a) => a.getAttribute('data-diagnostic'))).toEqual(['reader-lab', 'measure-highlighting', 'kit']);
+    const kit = diagnosticRow('Kit');
+    expect(kit).toHaveAttribute('href', '/kit');
+    expect(kit).not.toHaveAttribute('data-command');
+    expect(kit).not.toHaveAttribute('data-section');
+    expect(kit.querySelector('.settings-index-purpose')?.textContent).toBe(SETTINGS_INDEX_TEXT.diagnosticPurpose.kit);
+  });
+
+  it('the Kit place row: an ordinary click goes to /kit, a modified click is left to the browser', () => {
+    pendingReads();
+    navigate('/settings');
+    render(<SettingsDataProvider active><SettingsScreen /></SettingsDataProvider>);
+    const a = diagnosticRow('Kit');
+    let notCancelled = false;
+    act(() => { notCancelled = fireEvent.click(a, { metaKey: true }); });
+    expect(notCancelled, 'a modified click was left alone').toBe(true);
+    expect(location.pathname).toBe('/settings');
+    act(() => { notCancelled = fireEvent.click(a); });
+    expect(notCancelled, 'an ordinary click was default-prevented').toBe(false);
+    expect(location.pathname).toBe('/kit');
   });
 
   describe.each(DIAGNOSTICS)('$label: a click', (d) => {

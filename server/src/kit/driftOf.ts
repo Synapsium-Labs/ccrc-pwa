@@ -65,8 +65,11 @@ export function driftOf(
   const loaded = new Set(loadsNow);
   const missing = sorted([...kitNames].filter((n) => !loaded.has(n)));
   const extra = sorted(loadsNow.filter((n) => !kitNames.has(n)));
+  // ccrc's own skills are the ccrc package's (K12), never the home's: the census verb reports which (`ccrcSkills`; an older ccd
+  // sends none, so every skill stays home-only).
+  const ccrcOwn = new Set(home.ccrcSkills ?? []);
   const homeOnly: DriftRow['homeOnly'] = loads
-    ? { skills: sorted(home.skills), agents: sorted(home.agents), mcpServers: sorted(home.mcpServers), foreignHooks: home.hooks.filter((h) => h.fingerprint !== OWN_HOOK_FINGERPRINT).length }
+    ? { skills: sorted(home.skills.filter((n) => !ccrcOwn.has(n))), agents: sorted(home.agents), mcpServers: sorted(home.mcpServers), foreignHooks: home.hooks.filter((h) => h.fingerprint !== OWN_HOOK_FINGERPRINT).length }
     : NO_HOME_ONLY;
 
   return {

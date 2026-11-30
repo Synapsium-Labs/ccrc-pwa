@@ -45552,6 +45552,7 @@ cmd_kit_homes() {   # --all
   # kit store and to measure drift. It opens home files read-only: it writes nothing, takes no lock, never names the secret
   # directory, and never prints a command, an argument, an environment or a URL's userinfo, query or fragment. A hook is its
   # event and the first 12 hex of the sha256 of its command string; ccd does not decide whose it is (the server compares).
+  # `ccrcSkills` lists which of a home's skills are ccrc's own (`ccrc-<x>` with a staged tree `~/.cc-sessions/<x>-skill`, names only).
   # Walks the roster as `_docs_folder_py` does. A part that is not there is `absent`, one that cannot be read `unreadable`,
   # one that read but is not the expected shape `malformed`; none stops another part or another home.
   [[ $# -eq 1 && "${1-}" == --all ]] || die "usage: ccd kit-homes --all"
@@ -45607,7 +45608,7 @@ _kit_settings() {   # file -> _KIT_ST and _KIT_V = {enabled: {key: bool}, hooks:
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
   _kit_json "$1" '{"enabled":{},"hooks":[]}' '
     if type == "object" then {
-      enabled: ((if has("enabledPlugins") then .enabledPlugins else {} end) | if type == "object" then with_entries(select(.value | type == "boolean")) else error("shape") end),
+      enabled: ((if has("enabledPlugins") then .enabledPlugins else {} end) | if type == "object" and all(.[]; type == "boolean") then . else error("shape") end),
       hooks: [ (if has("hooks") then .hooks else {} end) | (if type == "object" then to_entries[] else error("shape") end) | .key as $ev
         | (.value | if type == "array" then .[] else error("shape") end)
         | (if type == "object" and has("hooks") then (.hooks | if type == "array" then .[] else error("shape") end) else . end)
@@ -45647,7 +45648,7 @@ _kit_plugin_parts() {   # install-path plugins-root -> the plugin's parts, or "u
   _kit_json "$p/.claude-plugin/plugin.json" '{"hooks":[],"mcp":[],"other":false}' '
     if type == "object" then . as $o
       | (["hooks", "mcpServers"] | map(. as $k | if ($o | has($k)) then ($o[$k] | if type == "object" and ($k != "hooks" or ('"$hook_map"')) then [keys, false] else [[], true] end) else [[], false] end)) as $d
-      | {hooks: $d[0][0], mcp: $d[1][0], other: ($d[0][1] or $d[1][1])}
+      | {hooks: $d[0][0], mcp: $d[1][0], other: ($d[0][1] or $d[1][1] or ($o | has("skills") or has("agents") or has("commands")))}
     else error("shape") end'
   [[ "$_KIT_ST" == read || "$_KIT_ST" == absent ]] || { printf '"unreadable"'; return 0; }
   [[ "$(jq -r '.other' <<<"$_KIT_V")" == false ]] || { printf '"unreadable"'; return 0; }
@@ -45675,26 +45676,39 @@ _kit_plugins() {   # installed_plugins.json -> _KIT_ST and _KIT_V = [{key, versi
   _KIT_V=$(printf '%s\n' ${items[@]+"${items[@]}"} | jq -sc '.') || { _KIT_ST=unreadable; _KIT_V='[]'; }
 }
 
-_kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name, kind, location}], the location without userinfo, query or fragment
+_kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name, kind, location}], the location a URL of scheme https, http, ssh, git, git+https or git+ssh, or an scp source written with a user (user removed), or an owner/repo only from a bare string source or a repo field; query and fragment dropped; a value from a path field and any other (a local path, another scheme) blank
+  # The rule, in one order: `clean` first tests the ORIGINAL text, and a scheme URL (`<scheme>://`) with an `@` anywhere after the end of
+  # its authority (the first `/`, `?` or `#` after the `//`) is blank; an `@` inside the authority is userinfo, stripped with the host
+  # kept. Only then does it drop everything from the first `?` or `#` and test the rest, so no text after a `?` or `#` is read or kept.
+  # A kept scheme URL needs a real host: after the optional userinfo the host is a run that starts with a letter or digit and holds no
+  # `/`, `:` or `@`, then an optional `:port` of digits (possibly empty); anything else (a bare port, a lone dot, colon or `[`, an
+  # IPv6 literal, nothing after the scheme) is no host and the location is blank.
   # Only a STRING location goes out, through `clean`; any other value (an object, a number) makes the part `malformed`. A raw `/`
-  # inside a password is not stripped: neither git nor the WHATWG URL parser reads text after the first `/` as userinfo.
+  # inside a password ends the authority (neither git nor the WHATWG URL parser reads text after the first `/` as userinfo), so
+  # an `@` after it blanks the location, as one after a `?` or `#` does.
   # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
   _kit_json "$1" '[]' '
-    def clean: (if test("[[:space:]\\\\]") then "" elif test("^[A-Za-z][A-Za-z0-9+.-]*://[^/]") then (index("://") as $i | .[0:$i + 3] + (.[$i + 3:] | sub("^[^/]*@"; "")))
-                elif test("^[^/:@]+@[^/:@]+:") then sub("^[^/]*@(?=[^/:@]+:)"; "") elif contains("@") then "" else . end) | sub("[?#].*$"; "");
+    def clean($own): if test("^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*[/?#].*@") then "" else sub("[?#].*$"; "") | (if test("[[:space:]\\\\]") then "" elif test("^(https?|ssh|git|git[+]https|git[+]ssh)://([^/]*@)?[A-Za-z0-9][^/:@]*(:[0-9]*)?([/]|$)"; "i") then (index("://") as $i | .[0:$i + 3] + (.[$i + 3:] | sub("^[^/]*@"; "")))
+                elif test("^[^/:@]+@[^/:@]+:") then sub("^[^/]*@(?=[^/:@]+:)"; "") elif $own and test("^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$") then . else "" end) end;
     if type == "object" then to_entries | sort_by(.key) | map(
       (.value | if type == "object" then . else error("shape") end) as $v
       | (if $v | has("source") then $v.source | if type == "object" then . elif type == "string" then {source: "other", url: .} else error("shape") end else {} end) as $s
       | (if $s | has("source") then $s.source | if type == "string" then . else error("shape") end else "" end) as $k
       | (if $k == "github" then "repo" elif $k == "directory" then "path" elif $s | has("url") then "url" elif $s | has("path") then "path" else "repo" end) as $field
-      | {name: .key, kind: (if (["github", "git", "url", "directory"] | index($k)) != null then $k else "other" end), location: ((if $s | has($field) then $s[$field] else "" end) | if type == "string" then (if $k == "directory" then "" else clean end) else error("shape") end)})
+      | {name: .key, kind: (if (["github", "git", "url", "directory"] | index($k)) != null then $k else "other" end), location: ((if $s | has($field) then $s[$field] else "" end) | if type == "string" then (if $field == "path" then "" else clean($v.source | type == "string" or $field == "repo") end) else error("shape") end)})
     else error("shape") end'
 }
 
 _kit_home_unread() {   # account detail -> the object of a home that could not be read, every part `unreadable`
   jq -nc --arg acct "$1" --arg detail "$2" '{account: $acct, state: "unreadable", detail: $detail,
     parts: {settings: "unreadable", settingsLocal: "unreadable", installedPlugins: "unreadable", marketplaces: "unreadable", skills: "unreadable", agents: "unreadable", userConfig: "unreadable"},
-    enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], agents: [], mcpServers: [], hooks: []}'
+    enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: []}'
+}
+
+_kit_ccrc_skills() {   # skills-json -> the JSON list of those that are ccrc's own: `ccrc-<x>` with a staged tree `$REG/<x>-skill` (directory names only, no second list)
+  local n own=()
+  while IFS= read -r n; do if [[ "$n" == ccrc-?* && -d "$REG/${n#ccrc-}-skill" ]]; then own+=("$n"); fi; done < <(jq -r '.[]' <<<"$1")
+  printf '%s\n' ${own[@]+"${own[@]}"} | jq -Rsc 'split("\n") | map(select(length != 0))'
 }
 
 _kit_home() {   # account config-dir -> one home object (a JSON line)
@@ -45715,10 +45729,10 @@ _kit_home() {   # account config-dir -> one home object (a JSON line)
   uc="$dir/.claude.json"; [[ "${dir%/}" == "$HOME/.claude" ]] && uc="$HOME/.claude.json"
   _kit_json "$uc" '[]' 'if type == "object" then (if has("mcpServers") then .mcpServers else {} end) | if type == "object" then keys else error("shape") end else error("shape") end'; sU="$_KIT_ST"; vU="$_KIT_V"
   jq -nc --arg acct "$acct" --arg sS "$sS" --arg sL "$sL" --arg sP "$sP" --arg sM "$sM" --arg sK "$sK" --arg sA "$sA" --arg sU "$sU" \
-    --argjson S "$vS" --argjson L "$vL" --argjson P "$vP" --argjson M "$vM" --argjson K "$vK" --argjson A "$vA" --argjson U "$vU" \
+    --argjson S "$vS" --argjson L "$vL" --argjson P "$vP" --argjson M "$vM" --argjson K "$vK" --argjson A "$vA" --argjson U "$vU" --argjson C "$(_kit_ccrc_skills "$vK")" \
     '{account: $acct, state: "read", detail: null,
       parts: {settings: $sS, settingsLocal: $sL, installedPlugins: $sP, marketplaces: $sM, skills: $sK, agents: $sA, userConfig: $sU},
-      enabledPlugins: ($S.enabled + $L.enabled), installedPlugins: $P, marketplaces: $M, skills: $K, agents: $A, mcpServers: $U, hooks: ($S.hooks + $L.hooks)}'
+      enabledPlugins: ($S.enabled + $L.enabled), installedPlugins: $P, marketplaces: $M, skills: $K, ccrcSkills: $C, agents: $A, mcpServers: $U, hooks: ($S.hooks + $L.hooks)}'
 }
 
 _docs_py() {   # verb projects_root worktrees_root reg [verb argv...]; the Docs helper (spec 2026-10-01 §2)

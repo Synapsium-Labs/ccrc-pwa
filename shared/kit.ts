@@ -1,7 +1,7 @@
 // Context C12 Kit, L0 vocabulary (Kit W1, Task A1). A kit is the set of packages (plugins) ccrc composes for one session
 // at launch: a role layer and a project layer, only ever added together (K2), plus the built-in `ccrc` package (K12).
-// This file is pure vocabulary: types and literals, and one type-only import (the read-failure words, declared once in
-// `agent-protocol.ts`). The PWA bundles it, and the deciders, the store, the census reader and the doors of the
+// This file is pure vocabulary: types and literals, one pure rule both sides call (`roleLayersHeldOf`), and one
+// type-only import (the read-failure words, declared once in `agent-protocol.ts`). The PWA bundles it, and the deciders, the store, the census reader and the doors of the
 // following tasks all declare their shapes here, once.
 
 import type { ReadFailure } from './agent-protocol.js';
@@ -59,6 +59,13 @@ export interface KitLayer {
   scope: KitLayerScope;
   key: string;
   packages: readonly string[];
+}
+
+/** The role keys of the stored role layers, sorted: what the seed would otherwise sit beside (`applySeed` refuses
+ *  `role-layers-exist` over any of them; a project layer never blocks it). The one owner of the rule: the server's preview and the
+ *  console's stored-layers reading both call it. */
+export function roleLayersHeldOf(layers: readonly KitLayer[]): string[] {
+  return layers.filter((l) => l.scope === 'role').map((l) => l.key).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /** The built-in every kit holds (K12); wave 3 makes it a store package. */
@@ -120,6 +127,9 @@ export interface CensusHome {
   installedPlugins: readonly CensusPlugin[];
   marketplaces: readonly { name: string; kind: KitSourceKind; location: string }[];
   skills: readonly string[];
+  /** Which of `skills` are ccrc's own (the ccrc package's, K12): the `ccrc-<x>` names with a staged tree. Optional: an older ccd
+   *  does not send it, and absent reads as none (the skills stay home-only, never unmeasured). */
+  ccrcSkills?: readonly string[];
   agents: readonly string[];
   mcpServers: readonly string[];
   hooks: readonly CensusHook[];
@@ -132,7 +142,7 @@ export interface CensusLine {
   homes: readonly CensusHome[];
 }
 
-// ─── The drift wire (Task A5 decides it; Task A8 serves it) ────────────────────────────────────────────────────────
+// ─── The drift wire (Task A4 decides it; Task A8 serves it) ────────────────────────────────────────────────────────
 
 export type DriftUnmeasured =
   | 'role-unmeasured' | 'account-unmeasured' | 'home-unread' | 'account-not-in-census' | 'not-seeded' | `kit-refused:${KitRefusal}`;
@@ -152,3 +162,49 @@ export interface DriftRow {
   homeOnly: { skills: readonly string[]; agents: readonly string[]; mcpServers: readonly string[]; foreignHooks: number };
   userSourceLoads: boolean;
 }
+
+// ─── The seed and the doors' read answers (Task B1: the console reads them, so the PWA imports no server file) ────────
+
+/** The seed's proposal, decided from one census by `seedOf` (`server/src/kit/seedOf.ts`) and served by `GET /api/kit/seed`. */
+export interface SeedPlan {
+  homesRead: number;
+  /** The accounts whose home the seed could not measure (unreadable, or a plugin part that did not read), sorted. */
+  homesUnread: readonly string[];
+  packages: readonly KitPackage[];
+  sources: readonly KitSource[];
+  roleLayers: readonly KitLayer[];
+  /** The package names the role layers carry: enabled and installed in strictly more than half of the read homes, and whose
+   *  source is trusted by the seed (a package of an untrusted source is in `leftOut` instead). */
+  majority: readonly string[];
+  /** The packages the majority rule would have put in a layer but whose source is untrusted (no read home lists its marketplace,
+   *  or its key has no `@`), sorted by name. They stay in `packages`; no seeded layer names them, since `decideKit` would
+   *  refuse every kit that did (`untrusted-source`). */
+  leftOut: readonly { name: string; reason: 'untrusted-source' }[];
+}
+
+/** Preview identity: counts plus a digest of the seed's proposed store rows, not census or display metadata. */
+export interface SeedExpectation { homesRead: number; homesUnread: number; digest: string }
+
+/** `GET /api/kit`: the store, as the console reads it. The answer also lists the newest events, which the console never shows,
+ *  so it neither reads nor types them. */
+export interface KitStoreAnswer {
+  ok: true;
+  seeded: boolean;
+  seededAt: number | null;
+  packages: readonly KitPackage[];
+  sources: readonly KitSource[];
+  layers: readonly KitLayer[];
+}
+
+/** `GET /api/kit/drift`: every live session against the kit it would get, and the drift's own count of homes. */
+export interface KitDriftAnswer {
+  ok: true;
+  rows: readonly DriftRow[];
+  census: { homesRead: number; homesUnread: number };
+  rolesAt: number | null;
+}
+
+/** `GET /api/kit/seed`: seeded already, or the preview (which writes nothing) with the roles whose stored layers make Apply refuse. */
+export type KitSeedAnswer =
+  | { ok: true; seeded: true }
+  | { ok: true; seeded: false; plan: SeedPlan; expect: SeedExpectation; roleLayersHeld: readonly string[] };

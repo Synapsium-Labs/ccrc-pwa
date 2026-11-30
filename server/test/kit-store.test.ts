@@ -1,4 +1,4 @@
-// Kit W1, Task A5: the kit store in coord.db (migration 141) and its one writer, `server/src/kit/kitStore.ts`. Every case runs
+// Kit W1, Task A5: the kit store in coord.db (migration 143) and its one writer, `server/src/kit/kitStore.ts`. Every case runs
 // over a fresh `openCoordDb` in a tmp dir. Each rule has a case that goes red without it: the seed's one-time write, the
 // before-row a layer write returns, trust on an absent source, the `unreadable` answers that never fold into a smaller store,
 // the map keys that equal the row's own name, and the one-writer census over `server/src`.
@@ -26,7 +26,7 @@ const pkgB: KitPackage = {
 const srcA: KitSource = { name: 'market-a', kind: 'github', location: 'org-a/market-a', trusted: false };
 const plan = (over: Partial<SeedPlan> = {}): SeedPlan => ({
   homesRead: 2, homesUnread: ['acct-b'], packages: [pkgA, pkgB], sources: [srcA],
-  roleLayers: [{ scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }], majority: ['pkg-a@market-a'], ...over,
+  roleLayers: [{ scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }], majority: ['pkg-a@market-a'], leftOut: [], ...over,
 });
 const count = (db: DatabaseSync, table: string): number =>
   (db.prepare(`SELECT count(*) AS c FROM ${table}`).get() as { c: number }).c;
@@ -81,6 +81,28 @@ describe('applySeed', () => {
     db.close();
   });
 
+  it('refuses role-layers-exist when an operator stored a role layer first, and writes nothing (no package, no event, no other layer)', () => {
+    const db = openFresh();
+    setLayer(db, { scope: 'role', key: 'worker', packages: [] }, 'actor-op', 500);
+    const eventsBefore = count(db, 'kit_events');
+    expect(applySeed(db, plan(), 'actor-a', 1000)).toBe('role-layers-exist');
+    expect(count(db, 'kit_packages')).toBe(0);
+    expect(count(db, 'kit_sources')).toBe(0);
+    expect(count(db, 'kit_events')).toBe(eventsBefore);
+    expect(db.prepare("SELECT count(*) AS n FROM kit_events WHERE act = 'seed'").get()).toEqual({ n: 0 });
+    expect(db.prepare('SELECT scope, key, packages FROM kit_layers').all()).toEqual([{ scope: 'role', key: 'worker', packages: '[]' }]);
+    db.close();
+  });
+
+  it('a project layer stored first does not block the seed, and already-seeded outranks role-layers-exist', () => {
+    const db = openFresh();
+    setLayer(db, { scope: 'project', key: 'project-a', packages: [] }, 'actor-op', 500);
+    expect(applySeed(db, plan(), 'actor-a', 1000)).toBe('seeded');
+    setLayer(db, { scope: 'role', key: 'reviewer', packages: [] }, 'actor-op', 1500);
+    expect(applySeed(db, plan(), 'actor-b', 2000)).toBe('already-seeded');
+    db.close();
+  });
+
   it('a package whose parts were never measured is stored as the word unmeasured and reads back as it', () => {
     const db = openFresh();
     const unmeasured: KitPackage = { ...pkgA, name: 'pkg-u@market-a', parts: 'unmeasured' };
@@ -113,12 +135,14 @@ describe('applySeed', () => {
     db.close();
   });
 
-  it('does not overwrite an operator layer or source that stands before the seed', () => {
+  it('does not overwrite an operator project layer that stands before the seed', () => {
     const db = openFresh();
-    setLayer(db, { scope: 'role', key: 'worker', packages: ['pkg-b@market-a'] }, 'operator-a', 500);
+    setLayer(db, { scope: 'project', key: 'project-a', packages: ['pkg-b@market-a'] }, 'operator-a', 500);
     expect(applySeed(db, plan(), 'actor-a', 1000)).toBe('seeded');
     const r = kitStoreView(db);
-    expect(r.kind === 'read' && r.value.layers).toEqual([{ scope: 'role', key: 'worker', packages: ['pkg-b@market-a'] }]);
+    expect(r.kind === 'read' && r.value.layers).toEqual([
+      { scope: 'project', key: 'project-a', packages: ['pkg-b@market-a'] }, { scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] },
+    ]);
     db.close();
   });
 });

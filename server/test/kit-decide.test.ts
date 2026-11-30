@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FLEET_ROLES, type FleetRole } from '../../shared/fleetRoles.js';
 import type { KitEntry, KitLayer, KitPackage, KitSource } from '../../shared/kit.js';
-import { decideKit, kitDigestOf, layerRefusalOf, layerWidens, mayCarryHook, seededOf, userSourceLoads, type KitInputs, type KitStoreView } from '../src/kit/decideKit.js';
+import { decideKit, kitDigestOf, layerRefusalOf, layerSeedRefusalOf, layerWidens, mayCarryHook, seededOf, userSourceLoads, type KitInputs, type KitStoreView } from '../src/kit/decideKit.js';
 
 const pkg = (name: string, version: string, over: Partial<KitPackage> = {}): KitPackage => ({
   name, version, source: 'market-a', kind: 'claude-code-plugin',
@@ -163,6 +163,18 @@ describe('seededOf (Kit W1 A8: the one reading of "the store has been seeded")',
     expect(seededOf({ packages: new Map(), seededAt: null })).toBe(false);
     expect(seededOf({ packages: new Map(), seededAt: 5 })).toBe(true);   // a seed of homes with no plugin leaves no package row
     expect(seededOf({ packages: new Map([['pkg-a@market-a', pkg('pkg-a@market-a', '1.0.0')]]), seededAt: null })).toBe(true);
+  });
+});
+
+describe('layerSeedRefusalOf (a role layer waits for the seed; a project layer does not)', () => {
+  const unseeded = { packages: new Map<string, KitPackage>(), seededAt: null };
+  const recorded = { packages: new Map<string, KitPackage>(), seededAt: 5 };
+  const withPackage = { packages: new Map([['pkg-a@market-a', pkg('pkg-a@market-a', '1.0.0')]]), seededAt: null };
+  it('refuses a role layer only while unseeded', () => {
+    expect(layerSeedRefusalOf(layer('role', 'worker', []), unseeded)).toBe('seed-first');
+    expect(layerSeedRefusalOf(layer('project', 'project-a', []), unseeded)).toBeNull();
+    expect(layerSeedRefusalOf(layer('role', 'worker', []), recorded)).toBeNull();
+    expect(layerSeedRefusalOf(layer('role', 'worker', []), withPackage)).toBeNull();
   });
 });
 

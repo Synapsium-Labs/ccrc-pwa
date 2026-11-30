@@ -20,6 +20,8 @@ import type { DelegationAdoptRequest, DelegationAdoptView } from '../../../share
 import type { RotateAnswer } from '../../../shared/box-token';
 import type { RosterFactsChange } from '../../../shared/rosterFacts';
 import type { DecisionHostKind, DecisionRowId, DecisionRowSide } from '../../../shared/decisionModel';
+import type { KitLayerScope, SeedExpectation } from '../../../shared/kit';
+import { KIT_NO_ANSWER, readKitDrift, readKitSeed, readKitStore } from '../kit/kitWords';
 import type { NameListUpload } from '../../../shared/privateNames';
 import type { ResolveRead } from '../fleet/workspaceNameWords';
 import type { PaneScopeStopState } from '../fleet/paneScopeStopWords';
@@ -426,6 +428,19 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     setDecisionKey: async (body: { readonly kind: DecisionHostKind; readonly endpoint: string; readonly modelId: string; readonly key?: string }) =>
       (await request('/api/decision-model/key', { ...jsonInit(body), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
     removeDecisionKey: async () => (await request('/api/decision-model/key', { method: 'DELETE' })).json().catch(() => 'unreadable') as Promise<unknown>,
+    /** The Kit place's six doors (Kit W1 B1; `server/src/kit/routes.ts`): three reads, each answering `kit/kitWords.ts`' `KitRead` (the
+     *  view, or `absent` on a 404, a `refused` word, `unreadable`, or `no-answer`): none throws on a refusal, so the screen can say
+     *  which part failed and why. Three writes, each behind the account gate (sign-in dark, and the step-up a widening asks), answer
+     *  `unknown`, a 2xx whose body is not JSON is `'unreadable'`, and a refusal rejects with its `ApiError`, which `kitRefusalText`
+     *  reads. A drift or preview read runs a census on the fleet box, so the screen asks for each once. */
+    kitStore: () => readAnswer('/api/kit', undefined, readKitStore, KIT_NO_ANSWER),
+    kitDrift: () => readAnswer('/api/kit/drift', undefined, readKitDrift, KIT_NO_ANSWER),
+    kitSeedPreview: () => readAnswer('/api/kit/seed', undefined, readKitSeed, KIT_NO_ANSWER),
+    applyKitSeed: (expect: SeedExpectation) => postJsonOr<unknown>('/api/kit/seed', 'unreadable', { expect }),
+    setKitLayer: async (scope: KitLayerScope, key: string, packages: readonly string[]) =>
+      (await request(`/api/kit/layers/${encodeURIComponent(scope)}/${encodeURIComponent(key)}`, { ...jsonInit({ packages }), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
+    setKitSourceTrust: async (name: string, trusted: boolean) =>
+      (await request(`/api/kit/sources/${encodeURIComponent(name)}`, { ...jsonInit({ trusted }), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
     privateNameList: () => getJsonOrAbsent<unknown>('/api/overlord/private-names'),
     uploadPrivateNames: async (body: NameListUpload) =>
       (await request('/api/overlord/private-names', { ...jsonInit(body), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
