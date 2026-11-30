@@ -29,8 +29,8 @@ the operator approved that day.
 | 1 | W0: measure what a launch can switch off and add, in the launch rig | #3805 | done (merged 2026-11-29) | launch-kit |
 | 2 | W1, PR A: model, decider, store, doors, read-only census of the homes | #3823 | done (merged 2026-11-29) | launch-kit |
 | 3 | W1, PR B: the console Kit place and its drift report | #3848 | done (merged 2026-11-30) | launch-kit |
-| 4 | W2, PR A: the `ccrc` package, the route's `kit` field and the pin, in shadow | #3875 | accepted, landing (run 4407) | launch-kit |
-| 5 | W2, PR B: the live arm for one lane (the reviewer role) | — | planned | launch-kit |
+| 4 | W2, PR A: the `ccrc` package, the route's `kit` field and the pin, in shadow | #3875 | done (merged 2026-11-30) | launch-kit |
+| 5 | W2, PR B: the live arm for one lane (the reviewer role) | — | opened (run 4428) | launch-kit |
 | 6 | W3: all lanes live, `ccrc run`, doctor reads what a launch loads | — | planned | launch-kit |
 | 7 | W4: the gateway and the launch credential, Linear first | — | planned | gateway |
 | 8 | W5: OAuth passthrough and the console sign-in | — | planned | gateway |
@@ -123,6 +123,7 @@ the operator approved that day.
     - one plan line still calls `shared/kit.ts` type-only.
   Deviations D-9193 (the kit rides the route and the pin), D-9194 (the ccd/ccd growth waiver) and D-9195 are defined
   in the wave's plan. Task note: `docs/superpowers/programs/kit/w2-one-lane-pr-a.md`.
+  Merged as #3875 through the merge queue.
 
 ## Carried constraints
 
