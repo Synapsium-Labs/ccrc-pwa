@@ -6251,7 +6251,7 @@ cmd_passwd() {
   case "$apath_rc" in
     0) ;;
     2) printf '%s\n' "$PROG: note: $BPF_SRC redirects this box's secret with CCRC_AUTH_SECRET_PATH, so the passphrase goes to $target" >&2 ;;
-    4) local fx="${BPF_FIX/"$BPF_PASSWD"/, then re-run}"   # fix round 1, A4: passwd's own refusal re-runs, unconditionally
+    4) local fx="${BPF_FIX/"$BPF_PASSWD"/, then re-run}"   # fix round 1, A4: the default way on's passphrase clause becomes ", then re-run"; a reader's own remedy passes through
        _ccrc_die "$BPF_WHY, so which file the server reads its passphrase from was not measured${fx:+ — $fx}. Nothing was written." ;;
     *) _ccrc_die "$BPF_SRC sets CCRC_AUTH_SECRET_PATH to a RELATIVE path ($target), and nothing can say which file that is: the server resolves it against the working directory systemd gives ccrc.service, and this command would resolve it against yours. Make it absolute (or remove it, and $rmw), then re-run. Nothing was written." ;;
   esac

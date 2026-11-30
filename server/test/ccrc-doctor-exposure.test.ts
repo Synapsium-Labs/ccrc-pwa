@@ -371,11 +371,24 @@ describe('ccrc doctor: caddy, once the exposure file is gone (wave 207)', () => 
     expect(out).toContain(`SKIP caddy: no exposure configured (no ${join(home, '.ccrc', 'exposure.env')}), so no proxy is owed on this box\n`);
     expect(out).not.toMatch(/^WARN caddy: /m);
   };
-  const warned = (home: string, out: string, what: string, way: string): void => {
+  const GATE = 'the console\'s gate is dark (CCRC_AUTH is not on for ccrc.service)';
+  // Wave 209 (4403 A1): a ccrc.env the unit's optional EnvironmentFile=- skips gives the service no CCRC_AUTH.
+  const gateEnvUnread = (home: string): string =>
+    `the console's gate is dark: ${join(home, '.ccrc', 'ccrc.env')} could not be read, so ccrc.service receives no CCRC_AUTH`;
+  // Fix round 1 (F5): a fifo may keep the service from starting at all, so its WARN says that, not that it starts dark.
+  const gateEnvFifo = (home: string): string =>
+    `ccrc.service may not start at all, because ${join(home, '.ccrc', 'ccrc.env')} is a fifo; if it starts, it receives no CCRC_AUTH, and the console's gate is dark`;
+  // Fix round 1 (F5): the file records the box's role and a remote fleet's agent address, so the way on never removes it.
+  const firstEnv = (home: string): string =>
+    `first make ${join(home, '.ccrc', 'ccrc.env')} a readable file, or move it aside after checking what it holds (it records this box's role and, on a remote fleet's server box, the agent's address; ls -ld ${q(join(home, '.ccrc', 'ccrc.env'))} shows what is there); then, `;
+  // Wave 209 (4394 A3): a Caddy that serves only other sites has a way on of its own, which is to leave the WARN.
+  const OTHER_SITES = '; if that Caddy serves only other sites, nothing here is ccrc\'s, and this WARN may be left as it is';
+  const warned = (home: string, out: string, what: string, way: string, gate = GATE, first = ''): void => {
     const exp = join(home, '.ccrc', 'exposure.env');
-    expect(lineFor(out, 'caddy')).toBe(`WARN caddy: no exposure configured (no ${exp}) and the console's gate is dark (CCRC_AUTH is not on for ccrc.service), but ${what} — if that Caddy proxies to this box's console, it answers whoever reaches it with the gate dark (now, or after the next boot); doctor does not read ${sysCaddyfile(home)}, so it cannot tell what that Caddy serves, and if it serves only other sites, nothing here is ccrc's`);
-    expect(remedyFor(out, 'caddy')).toBe(`  remedy: to keep this box dark, finish the README's going-dark route: ${way}; or, if this box should serve, arm the gate: ccrc expose duckdns, ccrc expose byo or ccrc expose ip — then re-run ccrc doctor`);
+    expect(lineFor(out, 'caddy')).toBe(`WARN caddy: no exposure configured (no ${exp}) and ${gate}, but ${what} — if that Caddy proxies to this box's console, it answers whoever reaches it with the gate dark (now, or after the next boot); doctor does not read ${sysCaddyfile(home)}, so it cannot tell what that Caddy serves`);
+    expect(remedyFor(out, 'caddy')).toBe(`  remedy: ${first}to keep this box dark, finish the README's going-dark route: ${way}; or, if this box should serve, arm the gate: ccrc expose duckdns, ccrc expose byo or ccrc expose ip — then re-run ccrc doctor${OTHER_SITES}`);
     expect(skipLineFor(out, 'caddyfile'), out).toBeTruthy();   // one cause, one line: the caddyfile check keeps its SKIP
+    noRunnerBugLine(out, 'caddy');                              // fix round 1 (F3): the check exited 2, as its WARN says
   };
   const DISABLE = 'sudo systemctl disable --now caddy';
   const DISABLE_RT = 'sudo systemctl disable --now --runtime caddy';   // fix round 1, A2: what clears a runtime enablement
@@ -426,13 +439,62 @@ describe('ccrc doctor: caddy, once the exposure file is gone (wave 207)', () => 
     expect(remedyFor(out, 'caddy')).toContain(`finish the README's going-dark route: ${rm(home, sys)};`);
   });
 
-  it.skipIf(IS_DARWIN || process.getuid?.() === 0)('fix round 1, F1: a ccrc.env that cannot be read is not a gate measured dark: main\'s SKIP, though Caddy is enabled and the copy stands', () => {
-    const home = dark('ccrc-doctor-caddy-dark-envunread-', { enabled: 'enabled', sys: 'file' });
+  // Wave 209 (4403 A1, correcting fix round 1's F1): ccrc.service reads ccrc.env through an optional EnvironmentFile=-,
+  // as the same user, so a ccrc.env it cannot read is skipped and the service receives no CCRC_AUTH: the gate IS dark.
+  // The WARN says what was read, and its way on names the file first, then the going-dark route.
+  const unreadEnv = (home: string, shape: 'mode000' | 'dir' | 'dirlink' | 'fifo'): void => {
     const envFile = join(home, '.ccrc', 'ccrc.env');
-    chmodSync(envFile, 0o000);
+    if (shape === 'mode000') { chmodSync(envFile, 0o000); return; }
+    rmSync(envFile, { force: true });
+    if (shape === 'dir') mkdirSync(envFile);
+    if (shape === 'dirlink') { mkdirSync(join(home, 'env-dir')); symlinkSync(join(home, 'env-dir'), envFile); }
+    if (shape === 'fifo') {
+      const r = spawnSyncGroup('mkfifo', [envFile], { encoding: 'utf8', timeout: 10_000 });
+      expect(r.status, r.stderr).toBe(0);
+    }
+  };
+  it.skipIf(IS_DARWIN || process.getuid?.() === 0)('wave 209, 4403 A1: a ccrc.env at mode 000 leaves the gate dark: WARNs saying it could not be read, the file named first in the way on', () => {
+    const home = dark('ccrc-doctor-caddy-dark-envunread-', { enabled: 'enabled', sys: 'file' });
+    unreadEnv(home, 'mode000');
     try {
-      skipped(home, runDoctor(home).stdout);
-    } finally { chmodSync(envFile, 0o600); }
+      warned(home, runDoctor(home).stdout, `the caddy system unit is enabled; ${sysCaddyfile(home)} still stands`,
+        `${DISABLE}; ${rm(home)}`, gateEnvUnread(home), firstEnv(home));
+    } finally { chmodSync(join(home, '.ccrc', 'ccrc.env'), 0o600); }
+  });
+
+  itLinux.each([
+    ['a directory', 'dir'], ['a link to a directory', 'dirlink'], ['a fifo', 'fifo'],
+  ] as const)('wave 209, 4403 A1: a ccrc.env that is %s leaves the gate dark: the same WARN, the file named first', (_name, shape) => {
+    const home = dark(`ccrc-doctor-caddy-dark-env${shape}-`, { enabled: 'enabled' });
+    unreadEnv(home, shape);
+    warned(home, runDoctor(home).stdout, 'the caddy system unit is enabled', DISABLE,
+      shape === 'fifo' ? gateEnvFifo(home) : gateEnvUnread(home), firstEnv(home));
+  });
+
+  itLinux.each([
+    ['made a readable file again', 'readable'], ['removed', 'removed'],
+  ] as const)('wave 209, 4403 A1: the way on, run in the fixture: ccrc.env %s, then the going-dark route, then main\'s SKIP', (_name, how) => {
+    const home = dark(`ccrc-doctor-caddy-dark-envway-${how}-`, { enabled: 'enabled', sys: 'file' });
+    const envFile = join(home, '.ccrc', 'ccrc.env');
+    unreadEnv(home, 'dir');
+    expect(remedyFor(runDoctor(home).stdout, 'caddy')).toContain(firstEnv(home));
+    rmSync(envFile, { recursive: true, force: true });
+    if (how === 'readable') writeCcrcEnv(home, ENV);                       // a readable file, the gate still dark
+    warned(home, runDoctor(home).stdout, `the caddy system unit is enabled; ${sysCaddyfile(home)} still stands`, `${DISABLE}; ${rm(home)}`);
+    systemctl(home, DISABLE);                                                // the going-dark route, as printed
+    rmSync(sysCaddyfile(home));
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  // Wave 209 (4394 A3): a dark box whose Caddy serves other sites gets a WARN no step clears; its way on says that case
+  // may leave it, and nothing else changes.
+  itLinux('wave 209, 4394 A3: a Caddy serving only other sites keeps its WARN, and the way on says it may be left', () => {
+    const home = dark('ccrc-doctor-caddy-dark-othersites-', { enabled: 'enabled', sys: 'file' });
+    writeFileSync(sysCaddyfile(home), 'other.example.test {\n  respond "another site"\n}\n');
+    const out = runDoctor(home).stdout;
+    warned(home, out, `the caddy system unit is enabled; ${sysCaddyfile(home)} still stands`, `${DISABLE}; ${rm(home)}`);
+    expect(remedyFor(out, 'caddy')).toMatch(/nothing here is ccrc's, and this WARN may be left as it is$/);
+    expect(lineFor(runDoctor(home).stdout, 'caddy')).toBe(lineFor(out, 'caddy'));   // left as it is: the same WARN
   });
 
   itLinux('fix round 1, A6: a box with no systemctl keeps main\'s SKIP, though the copy stands', () => {
@@ -464,15 +526,151 @@ describe('ccrc doctor: caddy, once the exposure file is gone (wave 207)', () => 
   });
 
   itLinux.each([
-    ['disabled', 'disabled'], ['masked', 'masked'], ['static', 'static'],
-  ] as const)('is-enabled answering %s with no system copy keeps main\'s SKIP', (_name, word) => {
+    'disabled', 'masked', 'masked-runtime', 'linked', 'linked-runtime', 'static', 'indirect', 'alias', 'generated', 'transient',
+  ] as const)('is-enabled answering %s with no system copy keeps main\'s SKIP', (word) => {
     const home = dark('ccrc-doctor-caddy-dark-not-enabled-', { enabled: word });
     skipped(home, runDoctor(home).stdout);
   });
 
-  itLinux('no answer from is-enabled and no system copy keeps main\'s SKIP', () => {
+  // Wave 209 (4394 A1, the coordinator's yes 44363): absent is one of two answers, each with its exit; a probe that gave
+  // anything else is not measured, so it WARNs naming the probe and its exit, never main's SKIP.
+  itLinux('older systemd\'s no-such-file answer (exit 1) and no system copy keeps main\'s SKIP', () => {
     const home = dark('ccrc-doctor-caddy-dark-none-');
     skipped(home, runDoctor(home).stdout);
+  });
+
+  itLinux('wave 209, 4394 A1: is-enabled answering not-found (exit 4) and no system copy keeps main\'s SKIP', () => {
+    const home = dark('ccrc-doctor-caddy-dark-notfound-', { enabled: 'not-found' });
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  const probeUnm = (rc: number): string =>
+    `whether the caddy system unit is enabled was not measured (systemctl is-enabled caddy gave no state doctor reads, exit ${rc})`;
+  const PROBE_WAY = 'run systemctl is-enabled caddy yourself to see why it gave no state (a bus or permission failure names itself), and fix that; then, ';
+  const unmeasured = (home: string, out: string, what: string, way: string, gate = GATE): void => {
+    const exp = join(home, '.ccrc', 'exposure.env');
+    expect(lineFor(out, 'caddy')).toBe(`WARN caddy: no exposure configured (no ${exp}) and ${gate}, but ${what} — so doctor cannot tell whether a Caddy is left able to answer this box's console with the gate dark`);
+    expect(remedyFor(out, 'caddy')).toBe(`  remedy: ${way}re-run ccrc doctor`);
+    expect(out).not.toMatch(/^(PASS|SKIP) caddy: /m);
+    noRunnerBugLine(out, 'caddy');                              // fix round 1 (F3): the check exited 2, as its WARN says
+  };
+  const plantRaw = (home: string, rc: number, text: string): void =>
+    writeFileSync(join(home, 'fixture-system-enabled-raw-caddy'), `${rc}\n${text}`);
+
+  itLinux.each([
+    ['a bus failure', 1, 'Failed to connect to bus: No such file or directory\n'],
+    ['a permission failure', 1, 'Failed to get unit file state for caddy.service: Access denied\n'],
+    ['no answer at all', 1, ''],
+    ['the not-found word on a failure\'s exit', 1, 'not-found\n'],
+    ['an exit no state comes with', 3, ''],
+  ] as const)('wave 209, 4394 A1: is-enabled giving %s is not measured: a WARN naming the probe and its exit', (_name, rc, text) => {
+    const home = dark('ccrc-doctor-caddy-dark-unm-');
+    plantRaw(home, rc, text);
+    unmeasured(home, runDoctor(home).stdout, probeUnm(rc), PROBE_WAY);
+  });
+
+  itLinux('wave 209, 4394 A1: a word outside systemd\'s table (bad, which is-enabled never prints) is not measured', () => {
+    const home = dark('ccrc-doctor-caddy-dark-unm-bad-', { enabled: 'bad' });
+    unmeasured(home, runDoctor(home).stdout, probeUnm(1), PROBE_WAY);
+  });
+
+  itLinux('wave 209, 4394 A1: an unmeasured probe beside a copy that stands names both, each with its own way on', () => {
+    const home = dark('ccrc-doctor-caddy-dark-unm-copy-', { sys: 'file' });
+    plantRaw(home, 1, 'Failed to connect to bus: No such file or directory\n');
+    warned(home, runDoctor(home).stdout, `${sysCaddyfile(home)} still stands; ${probeUnm(1)}`, rm(home), GATE, PROBE_WAY);
+  });
+
+  itLinux('wave 209, 4394 A1: the way on, run in the fixture: the probe\'s failure lifted, then main\'s SKIP', () => {
+    const home = dark('ccrc-doctor-caddy-dark-unm-way-');
+    plantRaw(home, 1, 'Failed to connect to bus: No such file or directory\n');
+    expect(lineFor(runDoctor(home).stdout, 'caddy')).toMatch(/^WARN caddy: .*was not measured/);
+    rmSync(join(home, 'fixture-system-enabled-raw-caddy'));                 // the bus answers again: older systemd's absent
+    skipped(home, runDoctor(home).stdout);
+  });
+
+  itLinux('fix round 1, F2: an unreadable ccrc.env beside an unmeasured probe: the file\'s way on first, then the probe\'s', () => {
+    const home = dark('ccrc-doctor-caddy-dark-unm-env-');
+    unreadEnv(home, 'dir');
+    plantRaw(home, 1, 'Failed to connect to bus: No such file or directory\n');
+    unmeasured(home, runDoctor(home).stdout, probeUnm(1), `${firstEnv(home)}${PROBE_WAY}`, gateEnvUnread(home));
+  });
+
+  itLinux('fix round 1, F4: older systemd\'s absent answer on a box set to another language keeps main\'s SKIP (the probe asks in C)', () => {
+    const home = dark('ccrc-doctor-caddy-dark-locale-');
+    skipped(home, runDoctor(home, ['doctor'], { LC_ALL: 'de_DE.UTF-8' }).stdout);
+  });
+
+  const copyDir = (home: string): string => join(home, 'etc-caddy');
+  const copyUnm = (home: string): string => `whether ${join(copyDir(home), 'Caddyfile')} stands was not measured (${copyDir(home)} cannot be searched)`;
+  const copyWay = (home: string): string => `look at ${copyDir(home)} (ls -ld ${q(copyDir(home))}): doctor needs to search it; then, `;
+  it.skipIf(IS_DARWIN || process.getuid?.() === 0)('wave 209, 4394 A1: a copy whose directory cannot be searched is not measured: a WARN naming the directory; searchable again, main\'s SKIP', () => {
+    const home = dark('ccrc-doctor-caddy-dark-unm-dir-');
+    mkdirSync(copyDir(home));
+    chmodSync(copyDir(home), 0o600);
+    const env = { CCRC_CADDY_SYSTEM_FILE: join(copyDir(home), 'Caddyfile') };
+    try {
+      unmeasured(home, runDoctor(home, ['doctor'], env).stdout, copyUnm(home), copyWay(home));
+      chmodSync(copyDir(home), 0o755);                                          // the way on: the directory searchable again
+      skipped(home, runDoctor(home, ['doctor'], env).stdout);
+    } finally { chmodSync(copyDir(home), 0o755); }
+  });
+
+  it.skipIf(IS_DARWIN || process.getuid?.() === 0)('wave 209, 4394 A1: the nearest existing ancestor decides: an unsearchable directory two levels up is not measured', () => {
+    const home = dark('ccrc-doctor-caddy-dark-unm-dir2-');
+    mkdirSync(copyDir(home));
+    chmodSync(copyDir(home), 0o600);
+    const sys = join(copyDir(home), 'deeper', 'Caddyfile');
+    try {
+      const out = runDoctor(home, ['doctor'], { CCRC_CADDY_SYSTEM_FILE: sys }).stdout;
+      expect(lineFor(out, 'caddy')).toContain(`whether ${sys} stands was not measured (${copyDir(home)} cannot be searched)`);
+    } finally { chmodSync(copyDir(home), 0o755); }
+  });
+
+  itLinux.each([
+    ['its directory missing, two levels down', ['etc-caddy', 'deeper', 'Caddyfile']],
+    ['a file where its directory would be', ['a-file', 'Caddyfile']],
+  ] as const)('wave 209, 4394 A1: a copy absent with %s is measured absent: main\'s SKIP', (_name, parts) => {
+    const home = dark('ccrc-doctor-caddy-dark-copy-absent-');
+    if (parts[0] === 'a-file') writeFileSync(join(home, 'a-file'), 'not a directory\n');
+    skipped(home, runDoctor(home, ['doctor'], { CCRC_CADDY_SYSTEM_FILE: join(home, ...parts) }).stdout);
+  });
+
+  // Fix round 1 (F1, the coordinator's ruling): a link on the copy's path is followed to the real directory; a link doctor
+  // cannot follow (into a directory it cannot search, dangling, a loop) leaves the copy unmeasured, never absent.
+  const linkDir = (home: string): string => join(home, 'caddy-link');
+  const linkUnm = (home: string): string =>
+    `whether ${join(linkDir(home), 'Caddyfile')} stands was not measured (${linkDir(home)} is a link doctor cannot follow)`;
+  const linkWay = (home: string): string =>
+    `look at ${linkDir(home)} (ls -ld ${q(linkDir(home))} shows where it leads): doctor needs to follow it to a directory it can search; then, `;
+  const linkEnv = (home: string): NodeJS.ProcessEnv => ({ CCRC_CADDY_SYSTEM_FILE: join(linkDir(home), 'Caddyfile') });
+  it.skipIf(IS_DARWIN || process.getuid?.() === 0)('fix round 1, F1: a copy behind a link into a directory doctor cannot search is not measured; searchable again, the copy stands', () => {
+    const home = dark('ccrc-doctor-caddy-dark-link-noexec-');
+    mkdirSync(join(home, 'noexec', 'caddy'), { recursive: true });
+    writeFileSync(join(home, 'noexec', 'caddy', 'Caddyfile'), 'example.test {\n  reverse_proxy 127.0.0.1:7788\n}\n');
+    symlinkSync(join(home, 'noexec', 'caddy'), linkDir(home));
+    chmodSync(join(home, 'noexec'), 0o000);
+    try {
+      unmeasured(home, runDoctor(home, ['doctor'], linkEnv(home)).stdout, linkUnm(home), linkWay(home));
+      chmodSync(join(home, 'noexec'), 0o755);                                  // the way on: the link's way searchable again
+      const out = runDoctor(home, ['doctor'], linkEnv(home)).stdout;
+      expect(lineFor(out, 'caddy')).toContain(`, but ${join(linkDir(home), 'Caddyfile')} still stands — `);
+    } finally { chmodSync(join(home, 'noexec'), 0o755); }
+  });
+
+  itLinux.each([
+    ['dangling', (home: string): void => symlinkSync(join(home, 'nowhere', 'caddy'), linkDir(home))],
+    ['in a loop', (home: string): void => { symlinkSync(join(home, 'loop-b'), linkDir(home)); symlinkSync(linkDir(home), join(home, 'loop-b')); }],
+  ] as const)('fix round 1, F1: a copy behind a link that is %s is not measured, never absent', (_name, plant) => {
+    const home = dark('ccrc-doctor-caddy-dark-link-bad-');
+    plant(home);
+    unmeasured(home, runDoctor(home, ['doctor'], linkEnv(home)).stdout, linkUnm(home), linkWay(home));
+  });
+
+  itLinux('fix round 1, F1: a link into a directory doctor can search, with no copy there, is measured absent: main\'s SKIP', () => {
+    const home = dark('ccrc-doctor-caddy-dark-link-ok-');
+    mkdirSync(join(home, 'real-caddy'));
+    symlinkSync(join(home, 'real-caddy'), linkDir(home));
+    skipped(home, runDoctor(home, ['doctor'], linkEnv(home)).stdout);
   });
 
   itLinux('a gate armed by hand in ccrc.env serves on purpose: main\'s SKIP, though Caddy is enabled and the copy stands', () => {
