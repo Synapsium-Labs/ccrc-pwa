@@ -102,8 +102,9 @@ function fileSteps(f: FleetTicketFacts): FileStep[] {
     if (proj === undefined || !proj.on || haveRow.has(k) || runOwned.has(k)) continue;
     // An unread line cannot say whether a run owns the pull request: wait a pass rather than file a duplicate.
     if (unread.has(first.project)) continue;
-    // D-9206: only a measured sight files; an unmeasured one's null title and branch say nothing, so it waits.
-    const all = group.filter((s) => s.read === 'measured');
+    // D-9206: only a measured sight files; an unmeasured one's null title and branch say nothing, so it waits. In a private
+    // project a landing sight with no branch counts as unmeasured too: the "branch names an issue" skip cannot run without it.
+    const all = group.filter((s) => s.read === 'measured' && !(proj.mode === 'private' && s.source === 'landing' && s.branch === null));
     // D-9208: a pull request first seen before the setting began files nothing.
     if (!all.some((s) => s.phase === 'open' && s.firstSeenAt >= f.since)) continue;
     const ordered = [...all.filter((s) => s.source === 'landing'), ...all.filter((s) => s.source !== 'landing')];

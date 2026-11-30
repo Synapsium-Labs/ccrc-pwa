@@ -162,6 +162,16 @@ describe('fleetTicketSteps: filing', () => {
     }))).toEqual([]);
   });
 
+  it('a private project\'s landing sight with no branch waits; a public one files with no branch (D-9206)', () => {
+    const landingSight = sight({ source: 'landing', author: 'setter-a', sessionId: null, title: null, branch: null });
+    expect(fleetTicketSteps(facts({ sights: [landingSight], projects: [project({ mode: 'private' })] }))).toEqual([]);
+    expect(filed(fleetTicketSteps(facts({ sights: [landingSight], projects: [project({ mode: 'public' })] })))).toMatchObject([{ author: 'setter-a', title: 'Pull request #7' }]);
+    expect(filed(fleetTicketSteps(facts({ sights: [{ ...landingSight, branch: 'ws/other' }], projects: [project({ mode: 'private' })] })))).toHaveLength(1);
+    // a session sight of the same pull request in the private project carries the branch, so it files under the session
+    expect(filed(fleetTicketSteps(facts({ sights: [landingSight, sight()], projects: [project({ mode: 'private' })] })))
+      .map((s) => s.author)).toEqual(['lane-a-1']);
+  });
+
   it('an unmeasured landing sight does not make the author: the measured session sight files under its own author', () => {
     const steps = filed(fleetTicketSteps(facts({
       sights: [sight({ source: 'landing', author: 'setter-a', sessionId: null, read: 'unmeasured', title: null, branch: null }), sight()],
