@@ -10,7 +10,6 @@ import { FLEET_READS_PER_PASS, fleetTicketPass, type FleetTicketLaneDeps } from 
 import { FLEET_READ_FRESH_MS } from '../src/coord/fleetTicketPolicy.js';
 import type { CcdResult } from '../src/coord/ports.js';
 import type { PrState } from '../../shared/api.js';
-import type { HierarchyState } from '../../shared/plan.js';
 import { PR_STATE_PR_CAP } from '../src/ccdargv.js';
 import type { TeamRoutes } from '../src/linear/route.js';
 import { mkTmp } from './tmpHelpers.js';
@@ -28,12 +27,23 @@ interface Entry { id: number; project: string; pr: number; runId: number | null;
 let dir: string;
 let db: DatabaseSync;
 let plan: PlanStorePort;
+/** A team's migration in a workspace, applied: the team is migrated there (spec A6), by the store's own writers. */
+function migrate(teamKey: string, workspaceId: string): number {
+  const id = plan.insertMigration({ workspaceId, teamKey, project: 'project-a', now: 1 });
+  plan.setMigration(id, ['proposing'], { state: 'applied', appliedAt: 1 }, 1);
+  return id;
+}
+/** The applied migration put back: the team is not migrated any more. */
+const putBack = (id: number): void => { plan.setMigration(id, ['applied'], { state: 'put-back', putBackAt: 2 }, 2); };
+/** `project-a`'s team `AAA`, migrated in `ws-a` (each test's starting point). */
+let seeded: number;
 beforeEach(() => {
   dir = mkTmp('ccrc-pr-ticket-lane-');
   db = openCoordDb(path.join(dir, 'coord.db'));
   plan = planStorePort(db);
   db.prepare("INSERT INTO project_linking (project, teamKey) VALUES ('project-a', 'AAA')").run();
   plan.seedAutoTicketSetting(1000);
+  seeded = migrate('AAA', 'ws-a');
 });
 afterEach(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -48,10 +58,8 @@ const routesOf = (teams: Record<string, string>): TeamRoutes => ({
 function rig(over: Partial<FleetTicketLaneDeps> = {}) {
   const r = {
     clock: 10_000, entries: [] as Entry[], unreadable: false, sessions: [] as ReturnType<FleetTicketLaneDeps['sessions']>,
-    coordinators: {} as Record<string, string>, state: 'migrated' as HierarchyState, calls: [] as string[], warns: [] as string[],
+    coordinators: {} as Record<string, string>, calls: [] as string[], warns: [] as string[],
     answer: (pr: number): CcdResult => ran(prLine(pr, 'open')), routes: routesOf({ AAA: 'ws-a' }) as TeamRoutes | null,
-    /** A team's migration state by its link and the routes, when a case needs more than the one `state`. */
-    stateOf: null as null | ((p: { teamKey: string | null; workspaceId: string | null }, routes: TeamRoutes) => HierarchyState),
     /** Called inside each routes read (the n-th of the rig, counting from 1; a pass reads twice), before it resolves. */
     routesReads: 0, onRoutesRead: null as null | ((n: number) => void),
   };
@@ -69,8 +77,6 @@ function rig(over: Partial<FleetTicketLaneDeps> = {}) {
       return r.answer(pr);
     },
     fleetState: { ccdVerbs: [PR_STATE_PR_CAP] } as unknown as FleetTicketLaneDeps['fleetState'],
-    // as production's `stateOfProject` does, null routes (the store unreadable) answer unmeasured
-    projectState: async (p, routes) => (routes === null ? 'unmeasured' : r.stateOf?.(p, routes) ?? r.state),
     teamRoutes: async () => { r.routesReads += 1; r.onRoutesRead?.(r.routesReads); return r.routes; },
     privateTrackerKeys: [], now: () => r.clock, warn: (l) => { r.warns.push(l); },
     ...over,
@@ -196,7 +202,7 @@ describe('fleetTicketPass', () => {
     it.each(cases)('%s: no ticket that pass nor while the change stands; one once it is eligible again', async (_n, change, restore) => {
       const { r, pass } = rig();
       r.routes = routesOf({ AAA: 'ws-a', DDD: 'ws-a' });
-      r.stateOf = (p) => (p.teamKey === 'DDD' ? 'not-migrated' : 'migrated');
+      // `DDD` has no migration: not migrated
       r.entries = [entry(7)];
       r.answer = (pr) => { change(); return ran(prLine(pr, 'open')); };
       await pass();
@@ -241,7 +247,7 @@ describe('fleetTicketPass', () => {
 
     it('the project\'s team moves to a workspace where it is not migrated: no Upkeep ticket that pass, and none after (A6)', async () => {
       const { r, pass } = rig();
-      r.stateOf = (p, routes) => (routes.slots.find((s) => s.teamKeys.includes(p.teamKey ?? ''))?.workspaceId === 'ws-b' ? 'not-migrated' : 'migrated');
+      // `AAA` is migrated in `ws-a` only, so routed to `ws-b` it is not migrated
       r.entries = [entry(7)];
       r.answer = (pr) => { r.routes = routesOf({ AAA: 'ws-b' }); return ran(prLine(pr, 'open')); };
       await pass();
@@ -352,8 +358,62 @@ describe('fleetTicketPass', () => {
     });
   });
 
+  // D-9206 (review 4489 F2): the migrated-team verdict an Upkeep filing rests on is measured again in the filing span, by
+  // production's decision (`hierarchyStateOfRow`) over the migrations and project rows read there. Each fixture changes the
+  // store's migration or owner facts inside the per-pull-request read, under the same link and the same routes.
+  describe('the migrated-team verdict changed across the pass\'s awaited read (same link, same routes)', () => {
+    const cases: [string, () => void, () => void][] = [
+      // [name, the change made during the read, the change that makes the team migrated again]
+      ['the team\'s applied migration put back', () => putBack(seeded), () => { migrate('AAA', 'ws-a'); }],
+      ['a newer migration of the team started', () => { plan.insertMigration({ workspaceId: 'ws-a', teamKey: 'AAA', project: 'project-a', now: 2 }); }, () => {
+        const newer = plan.migrationsOf()[0]!.id; // newest first
+        plan.setMigration(newer, ['proposing'], { state: 'applied', appliedAt: 3 }, 3);
+      }],
+    ];
+    it.each(cases)('%s: no Upkeep ticket while the team is not migrated; one once it is', async (_n, change, restore) => {
+      const { r, pass } = rig();
+      r.entries = [entry(7)];
+      r.answer = (pr) => { change(); return ran(prLine(pr, 'open')); };
+      await pass();
+      expect(r.calls).toEqual(['pr-state 7']);
+      expect(tickets()).toHaveLength(0);
+      r.answer = (pr) => ran(prLine(pr, 'open')); // later reads change nothing
+      await pass();
+      await pass();
+      expect(tickets()).toHaveLength(0);
+      restore();
+      await pass();
+      await pass();
+      expect(tickets()).toMatchObject([{ program: null, pr: 7, state: 'started' }]);
+    });
+
+    it('another project takes the team\'s ownership, unmeasured over the routes: no Upkeep ticket; one once it gives it up', async () => {
+      // `project-a` pinned to `ws-a`, which is readable; another workspace's key cannot be read, so an unpinned owner's own
+      // routing is unmeasured (`teamOwnerProject`)
+      db.prepare("UPDATE project_linking SET teamWorkspace = 'ws-a' WHERE project = 'project-a'").run();
+      const { r, pass } = rig();
+      r.routes = { ...routesOf({ AAA: 'ws-a' }), unreadableWorkspaces: new Set(['ws-x']) };
+      r.entries = [entry(7)];
+      r.answer = (pr) => {
+        db.prepare("INSERT INTO project_linking (project, teamKey, ownsTeam) VALUES ('project-c', 'AAA', 1)").run();
+        return ran(prLine(pr, 'open'));
+      };
+      await pass();
+      expect(r.calls).toEqual(['pr-state 7']);
+      expect(tickets()).toHaveLength(0);
+      r.answer = (pr) => ran(prLine(pr, 'open'));
+      await pass();
+      await pass();
+      expect(tickets()).toHaveLength(0);
+      db.prepare("UPDATE project_linking SET ownsTeam = 0 WHERE project = 'project-c'").run();
+      await pass();
+      await pass();
+      expect(tickets()).toMatchObject([{ program: null, pr: 7, state: 'started' }]);
+    });
+  });
+
   // D-9206 (review 4467 F1): with the store unreadable the team's migration state is unmeasured, so Upkeep waits too; it
-  // never files open. The rig's `projectState` answers as production's does for null routes.
+  // never files open. The span measures it by production's decision (`hierarchyStateOfRow`) over the null routes.
   it('files no Upkeep ticket while the Linear store cannot be read, and files once it reads again (D-9206)', async () => {
     const { r, pass } = rig();
     r.routes = null;
@@ -423,8 +483,8 @@ describe('fleetTicketPass', () => {
   });
 
   it('files nothing in a team that is not migrated (A6)', async () => {
+    putBack(seeded);
     const { r, pass } = rig();
-    r.state = 'not-migrated';
     r.sessions = [session('s2', 9, 'open')];
     await pass();
     expect(tickets()).toHaveLength(0);
@@ -478,8 +538,8 @@ describe('fleetTicketPass', () => {
   });
 
   it('keeps a read only while its entry is a new run-less entry: cached while it waits, read again once it left and came back', async () => {
+    putBack(seeded); // nothing is filed, so the entry stays new
     const { r, pass } = rig();
-    r.state = 'not-migrated'; // nothing is filed, so the entry stays new
     r.entries = [entry(7)];
     await pass();
     await pass();
@@ -492,8 +552,8 @@ describe('fleetTicketPass', () => {
   });
 
   it('a cached read older than the fresh window is read again before filing: one that merged while it waited files nothing (D-9206)', async () => {
+    putBack(seeded); // the filing waits, so the read stays cached
     const { r, pass } = rig();
-    r.state = 'not-migrated'; // the filing waits, so the read stays cached
     r.entries = [entry(7)];
     await pass();
     expect(r.calls).toEqual(['pr-state 7']);
@@ -502,7 +562,7 @@ describe('fleetTicketPass', () => {
     await pass();
     expect(r.calls).toEqual(['pr-state 7']); // still fresh: no read spent
     r.clock += 1;
-    r.state = 'migrated'; // the wait lifts once the read is stale
+    migrate('AAA', 'ws-a'); // the wait lifts once the read is stale
     await pass();
     expect(r.calls).toEqual(['pr-state 7', 'pr-state 7']);
     expect(tickets()).toHaveLength(0);

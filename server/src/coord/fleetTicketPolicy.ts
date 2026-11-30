@@ -2,7 +2,7 @@
 // D-9205, D-9206, D-9208): ring L1 (pure: no fs, no db, no fastify, no clock), context Coordination. It decides; the lane
 // gathers the facts and acts.
 import type { LinkingMode } from '../../../shared/api.js';
-import type { AutoTicketChoice, AutoTicketOverride, EpicState, TicketState } from '../../../shared/plan.js';
+import type { AutoTicketChoice, AutoTicketOverride, EpicState, HierarchyState, TicketState } from '../../../shared/plan.js';
 import { publicTextVerdict, ticketRefOfBranch } from '../linking/policy.js';
 import { measuredProjectTeam, type TeamRoutes } from '../linear/route.js';
 
@@ -38,15 +38,17 @@ export interface FleetProject {
   managed: 'yes' | 'no' | 'unmeasured'; // the team's newest migration is applied
   workspaceId: string | null; // the project's resolved Linear workspace; null when unmeasured (D-9206)
 }
-/** What the lane measured of a project before the pass's awaited reads (D-9206): the link its team's migration state was
- *  measured on (the team key and the row's workspace pin), and that state. */
+/** What the lane read of a project before the pass's awaited reads (D-9206): its link (the team key and the row's workspace
+ *  pin), which the filing span compares with the link it reads. */
 export interface FleetProjectMeasure {
-  project: string; teamKey: string; workspacePin: string | null; managed: FleetProject['managed'];
+  project: string; teamKey: string; workspacePin: string | null;
 }
-/** A project as read again in the filing span (D-9206): its linking row (null when the project has no row now) and its linking. */
+/** A project as read again in the filing span (D-9206): its linking row (null when the project has no row now), its linking,
+ *  and its team's migration state measured in the span (`hierarchyStateOfRow`, production's decision, over the project rows,
+ *  the migrations and the routes read for the span). */
 export interface FleetProjectNow {
   row: { teamKey: string | null; workspaceId: string | null; autoTickets: AutoTicketOverride } | null;
-  mode: LinkingMode; slug: string | null;
+  mode: LinkingMode; slug: string | null; state: HierarchyState;
 }
 /** A project row's resolved Linear workspace over one routes reading, by the plan routes' one resolver
  *  (`measuredProjectTeam`); null when its team key, the routes or the resolver leave it unknown (D-9206). */
@@ -55,13 +57,14 @@ export function fleetWorkspaceOf(routes: TeamRoutes | null, row: { teamKey: stri
   const route = measuredProjectTeam(routes, { teamKey: row.teamKey, workspaceId: row.workspaceId });
   return route.kind === 'slot' ? route.slot.workspaceId : null;
 }
-/** A project's filing facts at the filing boundary (D-9206), from what was measured before the pass's awaited reads and what
- *  is read again after them. `on` is decided again from the row and the setting read now (`unreadable`: nothing files). The
- *  team's migration state cannot be measured again without an await, so it stands only while the row still names the link it
- *  was measured on and the routes read after the last awaited read (`routes.now`) resolve that link to the same workspace as
- *  the reading it was measured over (`routes.measuredOn`). Otherwise (a team key changed or cleared, a pin moved, the team
- *  routed elsewhere, the routes unreadable or unresolved now) it is `unmeasured` and the workspace null, so every home of the
- *  project waits a pass and the next pass measures again. */
+/** A project's filing facts at the filing boundary (D-9206), from what was read before the pass's awaited reads and what is
+ *  read again after them. `on` is decided again from the row and the setting read now (`unreadable`: nothing files).
+ *  `managed` is the span's own measure (`now.state`, whose migration and owner facts are fresh as of the span and whose routes
+ *  are as of the read just before it), and it and the workspace stand only while the row still names the link read at the
+ *  start of the pass and the routes read after the last awaited read (`routes.now`) resolve that link to the same workspace
+ *  as the first reading (`routes.measuredOn`). Otherwise (a team key changed or cleared, a pin moved, the team routed
+ *  elsewhere, the routes unreadable or unresolved now) `managed` is `unmeasured` and the workspace null, so every home of the
+ *  project waits a pass and the next pass reads again. Nothing here is atomic with Linear. */
 export function fleetProjectAtFiling(
   m: FleetProjectMeasure, now: FleetProjectNow, global: AutoTicketChoice | 'unreadable',
   routes: { measuredOn: TeamRoutes | null; now: TeamRoutes | null },
@@ -72,9 +75,10 @@ export function fleetProjectAtFiling(
   const measuredIn = fleetWorkspaceOf(routes.measuredOn, { teamKey: m.teamKey, workspaceId: m.workspacePin });
   const workspaceId = linkStands ? fleetWorkspaceOf(routes.now, row) : null;
   const stands = workspaceId !== null && workspaceId === measuredIn;
+  const managed: FleetProject['managed'] = now.state === 'migrated' ? 'yes' : now.state === 'unmeasured' ? 'unmeasured' : 'no';
   return {
     project: m.project, teamKey: row?.teamKey ?? null, mode: now.mode, slug: now.slug, on,
-    managed: stands ? m.managed : 'unmeasured', workspaceId: stands ? workspaceId : null,
+    managed: stands ? managed : 'unmeasured', workspaceId: stands ? workspaceId : null,
   };
 }
 /** A programme's epic as the home reads it, with its project's resolved Linear workspace (null when unmeasured, D-9206). */

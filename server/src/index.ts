@@ -549,7 +549,6 @@ deps.fleetTickets = linearMigration == null ? null : fleetTicketLaneFor({
     const store = await readLinearStore(cfg.ccrcDir).catch(() => null);
     return store === null ? null : measuredTeamRoutes(store);
   },
-  projectState: async (p, routes) => (await linearMigration.stateOfProject(p, routes)).state,
   privateTrackerKeys: cfg.privateTrackerKeys, now: () => time.clock.wall(), warn: (l) => { console.warn(l); },
 });
 // Wrapped once for reconcile and the roster reload (D-5518, accounts plan Task A12): every answer that carries a

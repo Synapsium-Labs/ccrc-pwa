@@ -4,7 +4,7 @@ import {
   FLEET_READ_FRESH_MS, FLEET_REREAD_MS, autoTicketFor, autoTicketResolved, fleetProjectAtFiling, fleetReadFresh, fleetTicketSteps, fleetWorkspaceOf, rereadOutcome, reviewNoteBody, reviewedTipOf,
   type FleetHome, type FleetLanding, type FleetProject, type FleetProjectMeasure, type FleetProjectNow, type FleetRow, type FleetSight, type FleetTicketFacts, type FleetTicketStep,
 } from '../src/coord/fleetTicketPolicy.js';
-import type { AutoTicketChoice, AutoTicketOverride } from '../../shared/plan.js';
+import type { AutoTicketChoice, AutoTicketOverride, HierarchyState } from '../../shared/plan.js';
 import type { TeamRoutes } from '../src/linear/route.js';
 
 describe('a review note (D-9208)', () => {
@@ -92,9 +92,9 @@ const routesOf = (teams: Record<string, string>): TeamRoutes => ({
 const routesOf2 = (a: Record<string, string>, b: Record<string, string>): TeamRoutes => ({ ...routesOf(a), slots: [...routesOf(a).slots, ...routesOf(b).slots] });
 
 describe('fleetProjectAtFiling (D-9206)', () => {
-  const measure: FleetProjectMeasure = { project: 'project-a', teamKey: 'AAA', workspacePin: null, managed: 'yes' };
-  const now = (row: Partial<NonNullable<FleetProjectNow['row']>> | null = {}): FleetProjectNow => ({
-    row: row === null ? null : { teamKey: 'AAA', workspaceId: null, autoTickets: 'default', ...row }, mode: 'public', slug: 'owner/repo',
+  const measure: FleetProjectMeasure = { project: 'project-a', teamKey: 'AAA', workspacePin: null };
+  const now = (row: Partial<NonNullable<FleetProjectNow['row']>> | null = {}, state: HierarchyState = 'migrated'): FleetProjectNow => ({
+    row: row === null ? null : { teamKey: 'AAA', workspaceId: null, autoTickets: 'default', ...row }, mode: 'public', slug: 'owner/repo', state,
   });
   const cases: [string, FleetProjectNow, AutoTicketChoice | 'unreadable', Pick<FleetProject, 'teamKey' | 'on' | 'managed' | 'workspaceId'>][] = [
     ['the measured link with the setting On: the measurement stands', now(), 'on', { teamKey: 'AAA', on: true, managed: 'yes', workspaceId: 'ws-a' }],
@@ -104,16 +104,19 @@ describe('fleetProjectAtFiling (D-9206)', () => {
     ['the project\'s override read On under a global Off', now({ autoTickets: 'on' }), 'off', { teamKey: 'AAA', on: true, managed: 'yes', workspaceId: 'ws-a' }],
     ['the team key cleared: off, and the measurement does not stand', now({ teamKey: null }), 'on', { teamKey: null, on: false, managed: 'unmeasured', workspaceId: null }],
     ['the project\'s row gone', now(null), 'on', { teamKey: null, on: false, managed: 'unmeasured', workspaceId: null }],
-    ['another team key: the old team\'s state is not reused', now({ teamKey: 'DDD' }), 'on', { teamKey: 'DDD', on: true, managed: 'unmeasured', workspaceId: null }],
+    ['another team key: the new link waits a pass', now({ teamKey: 'DDD' }), 'on', { teamKey: 'DDD', on: true, managed: 'unmeasured', workspaceId: null }],
     ['a pin set since the measurement', now({ workspaceId: 'ws-a' }), 'on', { teamKey: 'AAA', on: true, managed: 'unmeasured', workspaceId: null }],
   ];
   const same = { measuredOn: routesOf({ AAA: 'ws-a', DDD: 'ws-a' }), now: routesOf({ AAA: 'ws-a', DDD: 'ws-a' }) };
   it.each(cases)('%s', (_n, read, global, want) => {
     expect(fleetProjectAtFiling(measure, read, global, same)).toEqual({ project: 'project-a', mode: 'public', slug: 'owner/repo', ...want });
   });
-  it('an unmeasured or unmigrated team stays so on the measured link', () => {
-    expect(fleetProjectAtFiling({ ...measure, managed: 'no' }, now(), 'on', same).managed).toBe('no');
-    expect(fleetProjectAtFiling({ ...measure, managed: 'unmeasured' }, now(), 'on', same).managed).toBe('unmeasured');
+  // `managed` is the span's own measure of the team (review 4489 F2), whatever any earlier reading said.
+  const states: [HierarchyState, FleetProject['managed']][] = [
+    ['migrated', 'yes'], ['put-back', 'no'], ['migrating', 'no'], ['map-waiting', 'no'], ['not-migrated', 'no'], ['unmeasured', 'unmeasured'],
+  ];
+  it.each(states)('the span\'s team state %s on the standing link reads managed %s', (state, want) => {
+    expect(fleetProjectAtFiling(measure, now({}, state), 'on', same).managed).toBe(want);
   });
   it('a pin that stands with the measurement keeps it', () => {
     expect(fleetProjectAtFiling({ ...measure, workspacePin: 'ws-a' }, now({ workspaceId: 'ws-a' }), 'on', same)).toMatchObject({ managed: 'yes', workspaceId: 'ws-a' });
