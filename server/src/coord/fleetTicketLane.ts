@@ -62,25 +62,26 @@ function workspacesOf(rows: ReturnType<PlanStorePort['hierarchyProjectsOf']>, ro
   for (const row of rows) out.set(row.project, fleetWorkspaceOf(routes, { teamKey: row.teamKey, workspaceId: row.workspaceId ?? null }));
   return out;
 }
-/** The landing lines of the projects a pass reads (one that files, or one with a row to settle), synchronous. The lane reads
- *  them at the start, for the new run-less entries it reads from GitHub, and again in the filing span, for the facts the
- *  decision uses (D-9206): an entry bound to a run since is run-owned then, and a line unreadable then waits its project. */
+/** The landing lines of the named projects, synchronous; a line that cannot be read puts its project in `landingUnread`, never a
+ *  bare skip. The lane reads them at the start (the projects On then, and any with a fleet row), for the new run-less entries it
+ *  reads from GitHub, and again in the filing span (every project On under the setting read in the span, and any with a fleet
+ *  row), for the facts the decision uses (D-9206): an entry bound to a run since is run-owned then, and a line unreadable then
+ *  waits its project. */
 function readLandings(
-  d: FleetTicketLaneDeps, projects: readonly { project: string; on: boolean }[], wanted: ReadonlySet<string>,
+  d: FleetTicketLaneDeps, projects: Iterable<string>,
 ): { landing: FleetLanding[]; landingUnread: string[]; runLess: { project: string; entry: { pr: number; setBy: string; pinnedAt: number } }[] } {
   const landing: FleetLanding[] = [];
   const landingUnread: string[] = [];
   const runLess: { project: string; entry: { pr: number; setBy: string; pinnedAt: number } }[] = [];
-  for (const p of projects) {
-    if (!p.on && !wanted.has(p.project)) continue;
+  for (const project of new Set(projects)) {
     try {
-      const read = d.coord.readLanding(p.project);
-      if (!read.ok) { landingUnread.push(p.project); continue; }
+      const read = d.coord.readLanding(project);
+      if (!read.ok) { landingUnread.push(project); continue; }
       for (const e of read.facts.entries) {
         landing.push({ project: e.project, pr: e.pr, runId: e.runId, state: e.state });
         if (e.runId === null && !LANDING_ENTRY_TERMINAL[e.state]) runLess.push({ project: e.project, entry: { pr: e.pr, setBy: e.setBy, pinnedAt: e.pinnedAt } });
       }
-    } catch (err) { landingUnread.push(p.project); warnItem(d, `the landing line of ${p.project}`, err); }
+    } catch (err) { landingUnread.push(project); warnItem(d, `the landing line of ${project}`, err); }
   }
   return { landing, landingUnread, runLess };
 }
@@ -146,7 +147,8 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
   const have = new Set(rows.map((r) => keyOf(r.project, r.pr)));
   const wanted = new Set(rows.map((r) => r.project));
   // The new run-less entries this pass reads; the landing facts the decision uses are read again in the filing span (below).
-  const newEntries = readLandings(d, projectsRead, wanted).runLess.filter((n) => !have.has(keyOf(n.project, n.entry.pr)));
+  const startRead = projectsRead.filter((p) => p.on || wanted.has(p.project)).map((p) => p.project);
+  const newEntries = readLandings(d, startRead).runLess.filter((n) => !have.has(keyOf(n.project, n.entry.pr)));
   for (const n of newEntries) {
     const k = keyOf(n.project, n.entry.pr);
     // D-9206: a cached read stands only while `fleetReadFresh` (L1) says so; a stale one is read again within the budget.
@@ -170,29 +172,16 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
   let routesNow: TeamRoutes | null = null;
   try { routesNow = await d.teamRoutes(); } catch (err) { warnItem(d, 'reading the Linear store again', err); }
 
-  // D-9206 (reviews 4467 F2, 4478): the filing span. From here to the last filing nothing awaits. Read again now: the
-  // landing lines (an entry bound to a run since is run-owned; an unreadable line waits its project), the sessions with an
-  // open or a ticketed run (whose pull requests file nothing), the sessions, the setting, the linking rows (team key, pin,
-  // override) and the linkings. Each project's filing facts are decided on them and on both routes readings
-  // (`fleetProjectAtFiling`: `on` again from the setting and override read now; a team state measured on another link than
-  // the row names now, team keys compared as stored, or over routes that resolve the project elsewhere now or cannot be read
-  // now, waits a pass). The programmes and epics the home reads are read now and their workspaces resolved over the routes
-  // read now, and the filing is written in the same synchronous span. The freshness boundary: the local inputs are fresh as
-  // of this span; the routes are fresh as of the read just above it; nothing here is atomic with Linear itself.
-  const { landing, landingUnread } = readLandings(d, projectsRead, wanted);
-  // A session an open run is bound to, or one a ticketed work run was ever bound to (D-9206), files nothing: its work has a run.
-  const runSessions = new Set([...d.plan.sessionsWithOpenRun(), ...d.plan.sessionsOfTicketedRuns()]);
-  for (const s of d.sessions()) {
-    if (s.pr === null || s.pr.number === null || runSessions.has(s.id)) continue;
-    const phase = phaseOf(s.pr.phase);
-    // D-9208: a session sight is measured by the sweep's own checked read with its pull request's GitHub creation time,
-    // which is its first sight, so one opened before the setting began never files; with no time it waits.
-    const measured = phase !== 'unmeasured' && s.createdAt !== null;
-    sights.push({
-      project: s.project, pr: s.pr.number, source: 'session', author: s.id, sessionId: s.id, title: s.pr.title, branch: s.branch,
-      read: measured ? 'measured' : 'unmeasured', phase, firstSeenAt: s.createdAt ?? now,
-    });
-  }
+  // D-9206 (reviews 4467 F2, 4478, 4489): the filing span. From here to the last filing nothing awaits. Read again now: the
+  // setting, the linking rows (team key, pin, override) and the linkings; each project's filing facts are decided on them and
+  // on both routes readings (`fleetProjectAtFiling`: `on` again from the setting and override read now; a team state
+  // measured on another link than the row names now, team keys compared as stored, or over routes that resolve the project
+  // elsewhere now or cannot be read now, waits a pass). Then the landing lines of exactly the projects On under that setting
+  // and of any with a fleet row (an entry bound to a run since is run-owned; an unreadable line waits its project), the
+  // sessions with an open or a ticketed run (whose pull requests file nothing) and the sessions. The programmes and epics the
+  // home reads are read now and their workspaces resolved over the routes read now, and the filing is written in the same
+  // synchronous span. The freshness boundary: the local inputs are fresh as of this span; the routes are fresh as of the read
+  // just above it; nothing here is atomic with Linear itself.
   const settingNow = d.plan.autoTicketSetting();
   const rowsNow = d.plan.hierarchyProjectsOf();
   const workspaceOf = workspacesOf(rowsNow, routesNow);
@@ -206,6 +195,20 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
         mode: linking.mode, slug: linking.measured.state === 'measured' ? linking.measured.slug : null,
       }, 'unreadable' in settingNow ? 'unreadable' : settingNow.value, { measuredOn: routes, now: routesNow }));
     } catch (err) { warnItem(d, `the state of ${m.project}`, err); }
+  }
+  const { landing, landingUnread } = readLandings(d, [...projects.filter((p) => p.on).map((p) => p.project), ...wanted]);
+  // A session an open run is bound to, or one a ticketed work run was ever bound to (D-9206), files nothing: its work has a run.
+  const runSessions = new Set([...d.plan.sessionsWithOpenRun(), ...d.plan.sessionsOfTicketedRuns()]);
+  for (const s of d.sessions()) {
+    if (s.pr === null || s.pr.number === null || runSessions.has(s.id)) continue;
+    const phase = phaseOf(s.pr.phase);
+    // D-9208: a session sight is measured by the sweep's own checked read with its pull request's GitHub creation time,
+    // which is its first sight, so one opened before the setting began never files; with no time it waits.
+    const measured = phase !== 'unmeasured' && s.createdAt !== null;
+    sights.push({
+      project: s.project, pr: s.pr.number, source: 'session', author: s.id, sessionId: s.id, title: s.pr.title, branch: s.branch,
+      read: measured ? 'measured' : 'unmeasured', phase, firstSeenAt: s.createdAt ?? now,
+    });
   }
 
   const homes: Record<string, FleetHomeRead> = {};

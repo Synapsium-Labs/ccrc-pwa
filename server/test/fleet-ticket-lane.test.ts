@@ -52,6 +52,8 @@ function rig(over: Partial<FleetTicketLaneDeps> = {}) {
     answer: (pr: number): CcdResult => ran(prLine(pr, 'open')), routes: routesOf({ AAA: 'ws-a' }) as TeamRoutes | null,
     /** A team's migration state by its link and the routes, when a case needs more than the one `state`. */
     stateOf: null as null | ((p: { teamKey: string | null; workspaceId: string | null }, routes: TeamRoutes) => HierarchyState),
+    /** Called inside each routes read (the n-th of the rig, counting from 1; a pass reads twice), before it resolves. */
+    routesReads: 0, onRoutesRead: null as null | ((n: number) => void),
   };
   const deps: FleetTicketLaneDeps = {
     plan,
@@ -68,7 +70,8 @@ function rig(over: Partial<FleetTicketLaneDeps> = {}) {
     },
     fleetState: { ccdVerbs: [PR_STATE_PR_CAP] } as unknown as FleetTicketLaneDeps['fleetState'],
     // as production's `stateOfProject` does, null routes (the store unreadable) answer unmeasured
-    projectState: async (p, routes) => (routes === null ? 'unmeasured' : r.stateOf?.(p, routes) ?? r.state), teamRoutes: async () => r.routes,
+    projectState: async (p, routes) => (routes === null ? 'unmeasured' : r.stateOf?.(p, routes) ?? r.state),
+    teamRoutes: async () => { r.routesReads += 1; r.onRoutesRead?.(r.routesReads); return r.routes; },
     privateTrackerKeys: [], now: () => r.clock, warn: (l) => { r.warns.push(l); },
     ...over,
   };
@@ -307,6 +310,45 @@ describe('fleetTicketPass', () => {
       await pass();
       await pass();
       expect(tickets().map((t) => t.pr)).toEqual([7]);
+    });
+  });
+
+  // D-9206 (review 4489 F1): the filing span reads the landing line of every project that can file under the setting read in
+  // the span, whatever the pass's start read. Each fixture starts Off and is switched On inside the pass's last awaited read
+  // (the second routes read), so a project the start read skipped is decided On over its line read in the span.
+  describe('automatic tickets switched On across the pass\'s awaited read', () => {
+    it('a session\'s pull request whose landing entry is bound to a run: no fleet ticket; one once the binding is gone', async () => {
+      plan.setAutoTicketDefault('off', 'op', 1500);
+      const { r, pass } = rig();
+      r.sessions = [session('s2', 9, 'open')];
+      r.entries = [entry(9, { runId: 42 })];
+      r.onRoutesRead = (n) => { if (n === 2) plan.setAutoTicketDefault('on', 'op', 3000); };
+      await pass();
+      expect(plan.autoTicketSetting()).toMatchObject({ value: 'on' });
+      expect(tickets()).toHaveLength(0);
+      await pass(); // On from the start now: the line still binds the pull request to a run
+      expect(tickets()).toHaveLength(0);
+      r.entries = []; // the run's entry left the line: the session's pull request is run-less work
+      await pass();
+      await pass();
+      expect(tickets()).toMatchObject([{ program: null, pr: 9, state: 'started' }]);
+    });
+
+    it('a session\'s pull request in a project whose landing line cannot be read: no fleet ticket; one once it reads', async () => {
+      plan.setAutoTicketDefault('off', 'op', 1500);
+      const { r, pass } = rig();
+      r.sessions = [session('s2', 9, 'open')];
+      r.unreadable = true;
+      r.onRoutesRead = (n) => { if (n === 2) plan.setAutoTicketDefault('on', 'op', 3000); };
+      await pass();
+      expect(plan.autoTicketSetting()).toMatchObject({ value: 'on' });
+      expect(tickets()).toHaveLength(0);
+      await pass(); // On from the start now: the line still cannot be read
+      expect(tickets()).toHaveLength(0);
+      r.unreadable = false;
+      await pass();
+      await pass();
+      expect(tickets()).toMatchObject([{ program: null, pr: 9, state: 'started' }]);
     });
   });
 
