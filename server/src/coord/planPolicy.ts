@@ -647,9 +647,12 @@ export const epicAdmitsRun = (state: EpicState): boolean => state !== 'dropped';
 /** THE one definition of a ticket a run holds: `started`, or `open` with a `runId` (a `planned` run attaches its ticket at
  *  `runs open` and starts it only at dispatch). `runs open` refuses it `ticket-unavailable`; `plan ticket-move` and
  *  `plan epic-drop` refuse it `plan-runs-open`, so a planned run never dispatches into a moved or dropped ticket. A
- *  `started` ticket with no run is a pull request's fleet ticket (D-9207): no run holds it, so it is not held. */
-export const ticketIsHeld = (t: { state: TicketState; runId: number | null }): boolean =>
-  t.runId !== null && (t.state === 'started' || t.state === 'open');
+ *  `started` ticket with no run stays held: the migration adopts a started Linear issue that way, and dropping its epic
+ *  would cancel a person's work in progress. The one exception is a pull request's fleet ticket (source `fleet`, D-9207),
+ *  which no run holds and which settles with its pull request: it is never held. `source` is optional because `runs open`'s
+ *  facts (`openRun.ts`) carry none; a ticket read without it is judged by the run rule alone. */
+export const ticketIsHeld = (t: { state: TicketState; runId: number | null; source?: TicketSource }): boolean =>
+  t.source !== 'fleet' && (t.state === 'started' || (t.state === 'open' && t.runId !== null));
 
 /** THE one epic drop, `plan epic-drop`'s and a put's `droppedWhy`: refused `plan-runs-open` while a run holds one of the
  *  epic's tickets (`ticketIsHeld`), so neither door drops an epic a planned run would dispatch into; otherwise the epic, its
@@ -683,7 +686,7 @@ export function runMustNameTicket(phased: boolean, tickets: readonly { key: stri
  *  piece of evidence of the other kind to this one (review 2429 F2; `evidenceLinksOf`, planRunFacts.ts, reads them). */
 export interface TicketDoneFacts {
   program: string;
-  ticket: { id: number; key: string; project: string; state: TicketState; runId: number | null };
+  ticket: { id: number; key: string; project: string; state: TicketState; runId: number | null; source?: TicketSource };
   evidence: TicketDoneEvidence;
   run: { program: string; kind: string; state: string; ticketId: number | null; ticketKey: string | null } | null;
   landed: { kind: 'landed' } | { kind: 'unlanded'; state: string } | { kind: 'no-entry' } | { kind: 'unreadable'; detail: string } | null;

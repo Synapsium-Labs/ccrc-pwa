@@ -673,7 +673,7 @@ export function registerPlanRoutes(app: FastifyInstance, opts: PlanRouteOpts): v
     const storedEvidence = plan.doneFactsOf(slug).flatMap((d) =>
       d.evidence === null ? [] : [{ ticketId: d.ticketId, key: d.key, project: d.project, evidence: d.evidence }]);
     const v = ticketDoneVerdict({
-      program: slug, ticket: { id: t.id, key: t.key, project: t.project, state: t.state, runId: t.runId }, evidence, run, landed,
+      program: slug, ticket: { id: t.id, key: t.key, project: t.project, state: t.state, runId: t.runId, source: t.source }, evidence, run, landed,
       stored: storedEvidence, links: evidenceLinksOf(coord, plan, evidence, t.project, storedEvidence),
     });
     if (!v.ok) return { refuse: v.word, detail: v.detail };

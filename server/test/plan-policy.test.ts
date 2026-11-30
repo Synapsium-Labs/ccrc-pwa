@@ -87,16 +87,32 @@ describe('the fleet ticket prefix is reserved (D-9207)', () => {
     const s = stored(storedEpic('e-1', { tickets: [fleet] }));
     expect(diffPlan(s, put(epic(1, { waves: [1], tickets: [tk('fleet-pr-3')] })), ctx())).toMatchObject({ ok: true });
   });
-  it('ticketIsHeld: a started ticket with no run (a fleet ticket) is not held; one with a run is', () => {
-    expect(ticketIsHeld({ state: 'started', runId: null })).toBe(false);
+  it('ticketIsHeld: a started fleet ticket is never held; a started ticket of any other source is, with or without a run', () => {
+    expect(ticketIsHeld({ state: 'started', runId: null, source: 'fleet' })).toBe(false);
+    expect(ticketIsHeld({ state: 'started', runId: null, source: 'plan' })).toBe(true);
+    expect(ticketIsHeld({ state: 'started', runId: null, source: 'inbound' })).toBe(true);
+    expect(ticketIsHeld({ state: 'started', runId: null })).toBe(true);
     expect(ticketIsHeld({ state: 'started', runId: 7 })).toBe(true);
   });
-  it('dropEpicInto lists a started fleet ticket with the epic, and a started plan ticket without a run is left', () => {
+  it('ticketDoneVerdict: a started fleet ticket is not held, it is plan-bad-body (only an open ticket is recorded done)', () => {
+    const f = (source: TicketSource) => policy.ticketDoneVerdict({
+      program: 'prog-a', ticket: { id: 1, key: 'fleet-pr-3', project: 'project-a', state: 'started', runId: null, source }, evidence: { pr: 3 },
+      run: null, landed: null, stored: [], links: { kind: 'read', pairs: [] },
+    });
+    expect(f('fleet')).toMatchObject({ word: 'plan-bad-body' });
+    expect(f('plan')).toMatchObject({ word: 'plan-runs-open' });
+  });
+  it('dropEpicInto refuses an epic holding a started plan ticket with no run, so the sync never cancels its issue', () => {
+    const changes = NO_PLAN_CHANGES();
+    const epicRow = { id: 1, key: 'e1', checkpoints: [], tickets: [{ id: 7, state: 'started' as const, runId: null, source: 'plan' as const }] };
+    expect(dropEpicInto(changes, epicRow, 'cut')).toMatchObject({ word: 'plan-runs-open' });
+    expect(changes.tickets.drop).toEqual([]);
+  });
+  it('dropEpicInto lists a started fleet ticket with the epic', () => {
     const changes = NO_PLAN_CHANGES();
     const epicRow = { id: 1, key: 'e1', checkpoints: [], tickets: [
       { id: 5, state: 'started' as const, runId: null, source: 'fleet' as const },
       { id: 6, state: 'open' as const, runId: null, source: 'plan' as const },
-      { id: 7, state: 'started' as const, runId: null, source: 'plan' as const },
     ] };
     expect(dropEpicInto(changes, epicRow, 'cut')).toBeNull();
     expect(changes.tickets.drop).toEqual([{ id: 5, why: 'cut' }, { id: 6, why: 'cut' }]);
