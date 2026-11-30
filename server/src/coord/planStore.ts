@@ -32,6 +32,7 @@ import * as lifecycle from './programmeLifecycleStore.js';
 import { markSyncDueInTx } from './programmeLifecycleStore.js';
 export { markSyncDueInTx } from './programmeLifecycleStore.js';
 import { isEnded } from '../../../shared/programmeLifecycle.js';
+import type { FleetFileRefusal } from '../../../shared/plan.js';
 
 // ── Rows ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1448,7 +1449,7 @@ export function setAsideAdopted(db: DatabaseSync, a: { moveId: number; ticketId:
 // ── A pull request's automatic ticket (D-9206, D-9208) ─────────────────────────────────────────────────────────────────
 
 /** `fileFleetTicket`'s answer: the row and the ticket it made, or why nothing was written. */
-export type FleetFileResult = { ok: true; rowId: number; ticketId: number } | { ok: false; refused: 'exists' | 'epic-not-live' | 'plan-closed' };
+export type FleetFileResult = { ok: true; rowId: number; ticketId: number } | { ok: false; refused: FleetFileRefusal };
 
 /** File a pull request's ticket in ONE transaction: the unique key, the programme's end and the epic's state are re-checked
  *  inside it (the decider read them earlier), the row (`lastPhase` `open`) and the `started` fleet ticket are inserted, a

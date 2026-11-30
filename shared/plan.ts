@@ -70,6 +70,9 @@ export type AutoTicketOverride = (typeof AUTO_TICKET_OVERRIDES)[number];
 export const FLEET_TICKET_PREFIX = 'fleet-pr-';
 export const fleetTicketKey = (rowId: number): string => `${FLEET_TICKET_PREFIX}${rowId}`;
 export const isFleetTicketKey = (key: string): boolean => key.startsWith(FLEET_TICKET_PREFIX);
+/** Why `fileFleetTicket` writes nothing (D-9206, D-9208). */
+export const FLEET_FILE_REFUSALS = ['exists', 'epic-not-live', 'plan-closed'] as const;
+export type FleetFileRefusal = (typeof FLEET_FILE_REFUSALS)[number];
 /** The due queue's key prefix for an upkeep epic: `upkeep:<project>` (design 4.2). */
 export const UPKEEP_DUE_PREFIX = 'upkeep:';
 export const UPKEEP_EPIC_TITLE = 'Upkeep';
@@ -102,7 +105,7 @@ export type PlanRefusal = (typeof PLAN_REFUSALS)[number];
 let planKebab: ReadonlySet<string> | null = null;
 export const isPlanKebab = (tok: string): boolean => (planKebab ??= new Set<string>([
   LINEAR_SYNC_PROGRAMME, ...PLAN_REFUSALS, ...EPIC_STATES, ...CHECKPOINT_KINDS, ...CHECKPOINT_STATES, ...TICKET_KINDS,
-  ...TICKET_SOURCES, ...TICKET_STATES, ...AUTO_TICKET_CHOICES, ...AUTO_TICKET_OVERRIDES, ...PLAN_END_OUTCOMES, ...BINDING_KINDS, ...BINDING_STATES, ...MIGRATION_STATES, ...MIGRATION_WAITING_WHY, MIGRATION_PLAN_BY,
+  ...TICKET_SOURCES, ...TICKET_STATES, ...AUTO_TICKET_CHOICES, ...AUTO_TICKET_OVERRIDES, ...FLEET_FILE_REFUSALS, ...PLAN_END_OUTCOMES, ...BINDING_KINDS, ...BINDING_STATES, ...MIGRATION_STATES, ...MIGRATION_WAITING_WHY, MIGRATION_PLAN_BY,
   ...HIERARCHY_STATES, ...INBOUND_STATES, ...PHASE_REF_KINDS, ...PHASE_REF_OPS,
   ...WORK_STATUSES, ...WORK_GROUPS, ...WORK_SOURCES, ...WORK_VERDICT_READS, WORK_READ_FAILED, ...MAP_CLASSES,
 ])).has(tok);
