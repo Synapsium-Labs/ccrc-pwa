@@ -349,7 +349,7 @@ describe('the composer at a desk draws no key-hint strip (desktop polish wave 20
             .toBeLessThanOrEqual(0.5);
           expect(read.underField! - read.sp3, `under the field: its padding and border only (${read.underField}px)`).toBeLessThanOrEqual(1.5);
           expect(read.spoken, 'the keys still spoken to a screen reader')
-            .toContain('Keys: Enter sends, Shift Enter adds a newline, Escape outside the message box stops the turn, Command K opens commands.');
+            .toContain('Keys: Enter sends, Shift Enter adds a newline, Escape outside the message box stops the turn, Command K or Control K opens commands.');
           expect(errors).toEqual([]);
         } finally {
           await ctx.close();
