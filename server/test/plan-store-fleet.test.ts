@@ -33,7 +33,7 @@ function declare(program = 'prog-a', keys = ['e1']): number[] {
   return keys.map((k) => (db.prepare('SELECT id FROM plan_epics WHERE program = ? AND key = ?').get(program, k) as { id: number }).id);
 }
 const epicStep = (epicId: number, pr = 7, over: Partial<FileStep> = {}): FileStep => ({
-  kind: 'file', project: 'project-a', pr, author: 'coord-a', sessionId: 's1', home: { kind: 'epic', program: 'prog-a', epicId },
+  kind: 'file', project: 'project-a', pr, author: 'coord-a', sessionId: 's1', home: { kind: 'epic', program: 'prog-a', epicId, epicProject: 'project-a' },
   title: `Pull request #${pr}`, body: `Pull request #${pr}`, ...over,
 });
 const upkeepStep = (pr: number): FileStep => ({ ...epicStep(0, pr), home: { kind: 'upkeep' } });
@@ -85,8 +85,19 @@ describe('fileFleetTicket', () => {
 
   it('answers epic-not-live for an epic of another programme', () => {
     const [e1] = declare();
-    expect(fileFleetTicket(db, epicStep(e1!, 7, { home: { kind: 'epic', program: 'prog-b', epicId: e1! } }), 100)).toEqual({ ok: false, refused: 'epic-not-live' });
+    expect(fileFleetTicket(db, epicStep(e1!, 7, { home: { kind: 'epic', program: 'prog-b', epicId: e1!, epicProject: 'project-a' } }), 100)).toEqual({ ok: false, refused: 'epic-not-live' });
     expect(count('SELECT COUNT(*) n FROM fleet_pr_tickets')).toBe(0);
+  });
+
+  // D-9206 (review 4457 F2): the decider chose the epic by its project's workspace; an epic moved to another project since is
+  // not filed into.
+  it('answers ticket-workspace-mismatch when the epic\'s project is not the one the decider chose by, and writes nothing', () => {
+    const [e1] = declare();
+    expect(fileFleetTicket(db, epicStep(e1!, 7, { home: { kind: 'epic', program: 'prog-a', epicId: e1!, epicProject: 'project-b' } }), 100))
+      .toEqual({ ok: false, refused: 'ticket-workspace-mismatch' });
+    expect(count('SELECT COUNT(*) n FROM fleet_pr_tickets')).toBe(0);
+    expect(count('SELECT COUNT(*) n FROM plan_tickets')).toBe(0);
+    expect(epicRow(e1!).state).toBe('planned');
   });
 
   it('answers plan-closed for an ended programme, and writes nothing', () => {

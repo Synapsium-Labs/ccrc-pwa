@@ -174,7 +174,7 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
     try {
       const prog = d.coord.programmeOf(author, null);
       if (prog === null) { homes[author] = null; continue; }
-      const epics = d.plan.planOf(prog.slug).epics.map((e) => ({ id: e.id, state: e.state, workspaceId: workspaceOf.get(e.project) ?? null }));
+      const epics = d.plan.planOf(prog.slug).epics.map((e) => ({ id: e.id, state: e.state, project: e.project, workspaceId: workspaceOf.get(e.project) ?? null }));
       const newest = d.plan.newestRunEpicOf(prog.slug);
       homes[author] = {
         program: prog.slug, ended: d.plan.programmeEnded(prog.slug),

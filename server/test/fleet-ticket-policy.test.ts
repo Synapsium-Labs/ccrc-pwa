@@ -206,29 +206,34 @@ describe('fleetTicketSteps: filing', () => {
 });
 
 describe('fleetTicketSteps: the home', () => {
-  const live = (id: number, state: 'planned' | 'active' | 'done' | 'dropped' = 'active', workspaceId: string | null = 'ws-a') => ({ id, state, workspaceId });
+  const live = (id: number, state: 'planned' | 'active' | 'done' | 'dropped' = 'active', workspaceId: string | null = 'ws-a', project = 'project-a') =>
+    ({ id, state, project, workspaceId });
+  /** The epic home a step carries: the epic, and its project as decided (D-9206). */
+  const at = (epicId: number, epicProject = 'project-a', program = 'prog-a') => ({ kind: 'epic' as const, program, epicId, epicProject });
   const homeOf = (h: FleetHome | null, managed: FleetProject['managed'] = 'yes') =>
     filed(fleetTicketSteps(facts({ sights: [sight()], homes: { 'lane-a-1': h }, projects: [project({ managed })] })))[0]?.home;
 
   it('the newest run\'s epic wins when it is planned or active', () => {
-    expect(homeOf(home({ newestRunEpic: live(3, 'planned'), liveEpics: [live(9)] }))).toEqual({ kind: 'epic', program: 'prog-a', epicId: 3 });
-    expect(homeOf(home({ newestRunEpic: live(3, 'active'), liveEpics: [live(9)] }))).toEqual({ kind: 'epic', program: 'prog-a', epicId: 3 });
+    expect(homeOf(home({ newestRunEpic: live(3, 'planned'), liveEpics: [live(9)] }))).toEqual(at(3));
+    expect(homeOf(home({ newestRunEpic: live(3, 'active'), liveEpics: [live(9)] }))).toEqual(at(3));
   });
 
   it('a done or dropped newest-run epic falls to the active epic with the highest id, never a further planned one (D-9206)', () => {
-    expect(homeOf(home({ newestRunEpic: live(3, 'done'), liveEpics: [live(4), live(8, 'planned'), live(6)] })))
-      .toEqual({ kind: 'epic', program: 'prog-a', epicId: 6 });
-    expect(homeOf(home({ newestRunEpic: null, liveEpics: [live(4), live(6)] }))).toEqual({ kind: 'epic', program: 'prog-a', epicId: 6 });
+    expect(homeOf(home({ newestRunEpic: live(3, 'done'), liveEpics: [live(4), live(8, 'planned'), live(6)] }))).toEqual(at(6));
+    expect(homeOf(home({ newestRunEpic: null, liveEpics: [live(4), live(6)] }))).toEqual(at(6));
   });
 
   it('with no active epic, the planned epic with the lowest id (the next one) is the home (D-9206)', () => {
-    expect(homeOf(home({ newestRunEpic: null, liveEpics: [live(9, 'planned'), live(3, 'planned'), live(5, 'planned'), live(2, 'done')] })))
-      .toEqual({ kind: 'epic', program: 'prog-a', epicId: 3 });
+    expect(homeOf(home({ newestRunEpic: null, liveEpics: [live(9, 'planned'), live(3, 'planned'), live(5, 'planned'), live(2, 'done')] }))).toEqual(at(3));
   });
 
   it('a done or dropped epic is never chosen as home', () => {
     expect(homeOf(home({ newestRunEpic: live(3, 'dropped'), liveEpics: [live(5, 'done'), live(4, 'dropped')] }))).toEqual({ kind: 'upkeep' });
-    expect(homeOf(home({ liveEpics: [live(5, 'done'), live(2, 'active')] }))).toEqual({ kind: 'epic', program: 'prog-a', epicId: 2 });
+    expect(homeOf(home({ liveEpics: [live(5, 'done'), live(2, 'active')] }))).toEqual(at(2));
+  });
+
+  it('the step carries the chosen epic\'s own project, which the store re-checks (D-9206)', () => {
+    expect(homeOf(home({ liveEpics: [live(2, 'active', 'ws-a', 'project-c')] }))).toEqual(at(2, 'project-c'));
   });
 
   it('no home, an ended programme or no live epic is Upkeep', () => {
@@ -244,7 +249,7 @@ describe('fleetTicketSteps: the home', () => {
   });
 
   it('an epic home does not need the team to be managed', () => {
-    expect(homeOf(home({ liveEpics: [live(2)] }), 'no')).toEqual({ kind: 'epic', program: 'prog-a', epicId: 2 });
+    expect(homeOf(home({ liveEpics: [live(2)] }), 'no')).toEqual(at(2));
   });
 
   // D-9206 (review 4457 F2): a pull request files only into an epic in its own project's Linear workspace.
@@ -252,14 +257,14 @@ describe('fleetTicketSteps: the home', () => {
     const steps = (h: FleetHome | null, workspaceId: string | null = 'ws-a') =>
       fleetTicketSteps(facts({ sights: [sight()], homes: { 'lane-a-1': h }, projects: [project({ workspaceId })] }));
     const cases: [string, FleetHome | null, string | null, ReturnType<typeof homeOf> | 'waits'][] = [
-      ['an epic in the same workspace files there', home({ liveEpics: [live(2)] }), 'ws-a', { kind: 'epic', program: 'prog-a', epicId: 2 }],
+      ['an epic in the same workspace files there', home({ liveEpics: [live(2)] }), 'ws-a', at(2)],
       ['the only live epic in another workspace waits, never Upkeep', home({ liveEpics: [live(2, 'active', 'ws-b')] }), 'ws-a', 'waits'],
       ['the pull request\'s project with no measured workspace waits', home({ liveEpics: [live(2)] }), null, 'waits'],
       ['an epic with no measured workspace waits', home({ liveEpics: [live(2, 'active', null)] }), 'ws-a', 'waits'],
       ['a newest-run epic in another workspace falls to the live epic in this one',
-        home({ newestRunEpic: live(9, 'active', 'ws-b'), liveEpics: [live(9, 'active', 'ws-b'), live(3, 'planned')] }), 'ws-a', { kind: 'epic', program: 'prog-a', epicId: 3 }],
+        home({ newestRunEpic: live(9, 'active', 'ws-b'), liveEpics: [live(9, 'active', 'ws-b'), live(3, 'planned')] }), 'ws-a', at(3)],
       ['an epic of another workspace that outranks is passed over for the next one here',
-        home({ liveEpics: [live(8, 'active', 'ws-b'), live(4)] }), 'ws-a', { kind: 'epic', program: 'prog-a', epicId: 4 }],
+        home({ liveEpics: [live(8, 'active', 'ws-b'), live(4)] }), 'ws-a', at(4)],
       ['an unmeasured epic that outranks the match waits rather than guess',
         home({ liveEpics: [live(8, 'active', null), live(4)] }), 'ws-a', 'waits'],
       ['no programme files in Upkeep, whatever the workspace', null, null, { kind: 'upkeep' }],
@@ -302,14 +307,14 @@ describe('fleetTicketSteps: the text', () => {
   it('a link that fails the public check falls back to the bare number; the programme line still rules on its own (D-9206)', () => {
     expect(one({ p: { slug: 'owner/AAA-5' } }).body).toBe('Pull request #7');
     const step = filed(fleetTicketSteps(facts({
-      sights: [sight()], projects: [project({ slug: 'owner/AAA-5' })], homes: { 'lane-a-1': home({ liveEpics: [{ id: 2, state: 'active', workspaceId: 'ws-a' }] }) },
+      sights: [sight()], projects: [project({ slug: 'owner/AAA-5' })], homes: { 'lane-a-1': home({ liveEpics: [{ id: 2, state: 'active', project: 'project-a', workspaceId: 'ws-a' }] }) },
     })))[0]!;
     expect(step.body).toBe('Pull request #7\nProgramme: prog-a');
   });
 
   it('an epic home adds a Programme line; Upkeep does not', () => {
     const withHome = filed(fleetTicketSteps(facts({
-      sights: [sight()], homes: { 'lane-a-1': home({ liveEpics: [{ id: 2, state: 'active', workspaceId: 'ws-a' }] }) },
+      sights: [sight()], homes: { 'lane-a-1': home({ liveEpics: [{ id: 2, state: 'active', project: 'project-a', workspaceId: 'ws-a' }] }) },
     })))[0]!;
     expect(withHome.body).toBe('Pull request: https://github.com/owner/repo/pull/7\nProgramme: prog-a');
     expect(one().body).not.toContain('Programme:');
@@ -317,12 +322,12 @@ describe('fleetTicketSteps: the text', () => {
 
   it('a programme line that fails the public check is left out, the rest stays', () => {
     const step = filed(fleetTicketSteps(facts({
-      sights: [sight()], homes: { 'lane-a-1': home({ program: 'prog-aaa-5', liveEpics: [{ id: 2, state: 'active', workspaceId: 'ws-a' }] }) },
+      sights: [sight()], homes: { 'lane-a-1': home({ program: 'prog-aaa-5', liveEpics: [{ id: 2, state: 'active', project: 'project-a', workspaceId: 'ws-a' }] }) },
     })))[0]!;
-    expect(step.home).toEqual({ kind: 'epic', program: 'prog-aaa-5', epicId: 2 });
+    expect(step.home).toEqual({ kind: 'epic', program: 'prog-aaa-5', epicId: 2, epicProject: 'project-a' });
     expect(step.body).toBe('Pull request: https://github.com/owner/repo/pull/7');
     const bad = filed(fleetTicketSteps(facts({
-      sights: [sight()], homes: { 'lane-a-1': home({ program: 'AAA-5', liveEpics: [{ id: 2, state: 'active', workspaceId: 'ws-a' }] }) },
+      sights: [sight()], homes: { 'lane-a-1': home({ program: 'AAA-5', liveEpics: [{ id: 2, state: 'active', project: 'project-a', workspaceId: 'ws-a' }] }) },
     })))[0]!;
     expect(bad.body).toBe('Pull request: https://github.com/owner/repo/pull/7');
   });

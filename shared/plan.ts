@@ -71,7 +71,7 @@ export const FLEET_TICKET_PREFIX = 'fleet-pr-';
 export const fleetTicketKey = (rowId: number): string => `${FLEET_TICKET_PREFIX}${rowId}`;
 export const isFleetTicketKey = (key: string): boolean => key.startsWith(FLEET_TICKET_PREFIX);
 /** Why `fileFleetTicket` writes nothing (D-9206, D-9208). */
-export const FLEET_FILE_REFUSALS = ['exists', 'epic-not-live', 'plan-closed'] as const;
+export const FLEET_FILE_REFUSALS = ['exists', 'epic-not-live', 'plan-closed', 'ticket-workspace-mismatch'] as const;
 export type FleetFileRefusal = (typeof FLEET_FILE_REFUSALS)[number];
 /** The due queue's key prefix for an upkeep epic: `upkeep:<project>` (design 4.2). */
 export const UPKEEP_DUE_PREFIX = 'upkeep:';

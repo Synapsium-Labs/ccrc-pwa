@@ -38,7 +38,7 @@ export interface FleetProject {
   workspaceId: string | null; // the project's resolved Linear workspace; null when unmeasured (D-9206)
 }
 /** A programme's epic as the home reads it, with its project's resolved Linear workspace (null when unmeasured, D-9206). */
-export interface FleetEpic { id: number; state: EpicState; workspaceId: string | null }
+export interface FleetEpic { id: number; state: EpicState; project: string; workspaceId: string | null }
 /** Per author that is a programme's coordinator. */
 export interface FleetHome {
   program: string; ended: boolean;
@@ -58,7 +58,8 @@ export interface FleetTicketFacts {
 }
 export type FleetTicketStep =
   | { kind: 'file'; project: string; pr: number; author: string; sessionId: string | null;
-      home: { kind: 'epic'; program: string; epicId: number } | { kind: 'upkeep' }; title: string; body: string }
+      // epicProject: the chosen epic's project as decided, which the store re-checks (an epic moved since is not filed into, D-9206)
+      home: { kind: 'epic'; program: string; epicId: number; epicProject: string } | { kind: 'upkeep' }; title: string; body: string }
   | { kind: 'observe'; rowId: number; phase: FleetPrPhase }
   | { kind: 'settle'; rowId: number; to: 'done' | 'dropped' }
   | { kind: 'reread'; rowId: number; project: string; pr: number };
@@ -96,7 +97,7 @@ function homeOf(home: FleetHome | null | undefined, workspaceId: string | null):
   if (workspaceId === null) return { kind: 'wait' };
   for (const e of order) {
     if (e.workspaceId === null) return { kind: 'wait' };
-    if (e.workspaceId === workspaceId) return { kind: 'epic', program: home.program, epicId: e.id };
+    if (e.workspaceId === workspaceId) return { kind: 'epic', program: home.program, epicId: e.id, epicProject: e.project };
   }
   return { kind: 'wait' };
 }

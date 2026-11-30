@@ -1433,7 +1433,7 @@ describe('D-9208: a closed review\'s note and a fleet ticket\'s pull request lin
     recordReading(r.db, 'project-a', { state: 'measured', visibility: 'private', slug: 'owner/repo', template: 'absent', at: T });
     const epicId = r.plan.planOf(SLUG).epics[0]!.id;
     const filed = r.plan.fileFleetTicket({
-      kind: 'file', project: 'project-a', pr: 12, author: OWNER, sessionId: null, home: { kind: 'epic', program: SLUG, epicId }, title: 'Pull request #12', body: 'Pull request #12',
+      kind: 'file', project: 'project-a', pr: 12, author: OWNER, sessionId: null, home: { kind: 'epic', program: SLUG, epicId, epicProject: 'project-a' }, title: 'Pull request #12', body: 'Pull request #12',
     }, T);
     expect(filed.ok).toBe(true);
     r.dir.entries = DIRECTORY;
