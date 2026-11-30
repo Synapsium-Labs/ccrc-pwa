@@ -41,7 +41,10 @@ import { substrateFaultTitle } from '../fleet/substrateWords';
 import { SessionChromeInputs, SessionHeader, type SessionHeaderProps } from '../session/SessionHeader';
 import { useFrameSet } from '../skins/frame';
 import { HelpersStripFor } from '../inspector/HelpersSection';
-import { useInspectorShown } from '../inspector/inspectorShown';
+import { OverviewCard } from '../inspector/OverviewCard';
+import { overviewHoldsStrips, overviewPlacement } from '../inspector/overviewPlacement';
+import { useMeasured } from '../lib/useMeasured';
+import { useDesk } from '../lib/useMediaQuery';
 import { SessionFlows, type SessionActions } from '../session/SessionFlows';
 import { useEscapeInterrupt } from '../session/useEscapeInterrupt';
 import { liveStatus } from '../session/liveStatus';
@@ -156,6 +159,9 @@ export function useWakeOnOpen(
 
 /** The ids in a comma-joined key, as numbers (empty: none). */
 const idSet = (key: string): ReadonlySet<number> => new Set(key === '' ? [] : key.split(',').map(Number));
+
+/** The session pane's width as measured: `overviewPlacement` reads the number itself. */
+const paneWidthOf = (width: number): number => width;
 
 export function SessionScreen({
   id,
@@ -274,6 +280,10 @@ export function SessionScreen({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);   // D-8121: the session's Browser tools sheet
   const composerRef = useRef<HTMLDivElement>(null);
+  // The session pane (the chat and its overview card) and the chat in it (session overview card, wave B): the pane's own
+  // width places the card, and a pointer down in the chat closes a floating one.
+  const paneRef = useRef<HTMLDivElement>(null);
+  const chatRef = useRef<HTMLDivElement>(null);
   // A routing write in flight, until the fleet frame reads it back — the
   // badge, its 60s timer and every carve-out that cancels it live in
   // `useQueuedRoute`. `live` is read below; `routeInfo` is read further down,
@@ -579,11 +589,27 @@ export function SessionScreen({
   // header's inputs reach it through `SessionChromeInputs`.
   const frameSet = useFrameSet();
   const SkinChrome = frameSet?.SessionChrome ?? null;
-  // ONE INSTANCE PER WIDTH (W2 Task S8, D-5474): where the skin's inspector holds the plan and the mail (at >=1600, a
-  // skin that places one, and shown: a person may hide it, T3e D-6385), the column does not render their strips, and a
-  // hidden rail brings them back. Asked of the set, never of the skin's id.
-  const inspectorShown = useInspectorShown();
-  const inspectorHoldsStrips = inspectorShown && (frameSet?.Inspector ?? null) !== null;
+  // WHERE THE OVERVIEW CARD STANDS (session overview card, plan wave B): from the desk query and the session pane's own
+  // measured width, never the window's, so a wider left panel moves it live (`overviewPlacement`, the one decider).
+  const desk = useDesk();
+  const paneWidth = useMeasured(paneRef, paneWidthOf);
+  const placement = overviewPlacement(desk, paneWidth);
+  // ONE INSTANCE PER WIDTH (W2 Task S8, D-5474, generalised): where the card holds the plan, the mail and the helpers
+  // (every desk width, open or folded), the chat does not render their strips; on a phone they stay in the chat.
+  const cardHoldsStrips = overviewHoldsStrips(placement);
+  // The header's height on the pane, for a floating card to stand under it (`overview.css`), re-measured as the header
+  // wraps. Re-found on a skin switch, which replaces the chrome and its header node.
+  useEffect(() => {
+    const pane = paneRef.current;
+    const head = chatRef.current?.querySelector<HTMLElement>(':scope > .chat-head') ?? null;
+    if (pane === null || head === null) return undefined;
+    const publish = (): void => { pane.style.setProperty('--session-head-h', `${head.offsetHeight}px`); };
+    publish();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(publish);
+    ro.observe(head);
+    return () => ro.disconnect();
+  }, [frameSet]);
   const programmeSlug = live === null ? null : sessionProgramme(live, fleetRuns);
   const chromeInputs: SessionHeaderProps = {
     session: live,
@@ -604,7 +630,13 @@ export function SessionScreen({
 
   return (
     <SessionFlows key="session-flows" session={live} title={live?.project ?? project} actions={actions}>
+    {/* THE SESSION PANE (session overview card, plan wave B): the chat and the overview card, keyed children in one fixed
+        order, so the chat (and the composer in it) keeps its node whatever the card does. The card is keyed by the
+        session id: the next session mounts it afresh, so a column folded for one visit opens again on the next. */}
+    <div className="session-pane" ref={paneRef} data-overview={placement}>
     <div
+      key="chat"
+      ref={chatRef}
       className="chat"
       data-acct={acct}
       data-ask-inline={askInline ? 'true' : undefined}
@@ -746,15 +778,15 @@ export function SessionScreen({
         onInline={setAskInline}
       />
 
-      {/* The strips in ONE container under the transcript, in both skins (W2 Task S7c), until S8 and S12 place them
-          by width. */}
+      {/* The strips in ONE container under the transcript, in both skins (W2 Task S7c). At a desk the overview card holds
+          the mail, the helpers and the plan instead (session overview card, wave B); on a phone they stay here. */}
       <div key="strips" className="chat-strips">
         {/* Above the plan, which stays the composer's neighbour. */}
-        {!inspectorHoldsStrips && <MailStrip mail={mail} />}
+        {!cardHoldsStrips && <MailStrip mail={mail} />}
 
         {/* Session helpers H2 (D-8872): the session's subagents and workflows, between the mail and the plan, where the
-            workflow strip of D-5560 sat; at >=1600 the rail holds them instead, as it holds the mail and the plan. */}
-        {!inspectorHoldsStrips && <HelpersStripFor store={useStore} />}
+            workflow strip of D-5560 sat; at a desk the card holds them instead, as it holds the mail and the plan. */}
+        {!cardHoldsStrips && <HelpersStripFor store={useStore} />}
 
         {/* Overlord W1a, timers Task 13: the reminders this session set itself, with Cancel. Quiet: no line while it has
             no pending timer, as the workflow strip; a failed read says so. */}
@@ -762,7 +794,7 @@ export function SessionScreen({
 
         {/* Sits between the conversation and the composer — where the TUI puts it,
             directly above the prompt you're about to type into. */}
-        {!inspectorHoldsStrips && <TaskStrip tasks={tasks} untouchedFor={staleFor(tasksTouchedAt, Date.now())} />}
+        {!cardHoldsStrips && <TaskStrip tasks={tasks} untouchedFor={staleFor(tasksTouchedAt, Date.now())} />}
       </div>
 
       {/* Plain measuring shell so ToastHost's --composer-h offset has something
@@ -846,6 +878,8 @@ export function SessionScreen({
         onClose={() => setReapOpen(false)}
         onReaped={() => { setReapOpen(false); navigate(FLEET_PATH); }}
       />
+    </div>
+    <OverviewCard key={id} inputs={chromeInputs} placement={placement} chatRef={chatRef} />
     </div>
     </SessionFlows>
   );

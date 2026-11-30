@@ -308,6 +308,9 @@ const CONTROLS: Record<string, string> = {
   'inspector/OverviewDoorsSection.tsx <button> insp-link':
     "TOKEN. The overview card's Docs, History and Browser tools doors (session overview card A3): `.insp-link` declares "
     + 'the floor.',
+  'inspector/OverviewCard.tsx <button> overview-unfold':
+    "TOKEN. A folded column's unfold door, the one control on the overview card's rail (session overview card B3): "
+    + '`.overview-unfold` declares the floor.',
   'inspector/RoutingSection.tsx <button> (computed)':
     'SELECTOR .insp-routing-row button. The inspector\'s model and effort chips (W2 Task S8, D-5474): the header\'s '
     + '`metaChipTone()` doors, which the rail has the room to raise to the floor the header\'s chips are ruled under.',

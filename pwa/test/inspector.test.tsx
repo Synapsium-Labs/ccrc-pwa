@@ -438,10 +438,11 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
   });
 });
 
+/** The rail itself. Refined's set places it no more (session overview card, wave B: the overview card holds its sections
+ *  in the session pane), but the file stands until wave F retires it, so its cases render it directly. */
 function Rail(): ReactNode {
-  const R = REFINED_SET.Inspector;
-  if (R === null) throw new Error("Refined's set places no Inspector");
-  return <R />;
+  expect(REFINED_SET.Inspector, "Refined's set places no inspector from wave B").toBeNull();
+  return <InspectorRail />;
 }
 
 describe("Refined's inspector rail", () => {
@@ -470,7 +471,9 @@ describe("Refined's inspector rail", () => {
     expect(css).toMatch(/\.ref-frame > \.shell-inspector:empty\s*\{\s*display: none;/);
   });
 
-  it('at ≥1600 the task and mail strips are not in the column; below it they are (one instance per width)', () => {
+  // Session overview card, wave B (B3): the overview card in the session pane holds the strips at every desk width, in
+  // both skins, open or not; on a phone they stay in the chat. The card's own suite (`overview-card.test.tsx`) places it.
+  it('at a desk the task and mail strips are not in the column, in either skin; below 900 they are (one instance per width)', () => {
     const store = createSessionStore(ID, {
       makeSocket: () => ({ onopen: null, onmessage: null, onclose: null, onerror: null, close() {} }) as unknown as WebSocket,
       api: { prompt: async () => {} },
@@ -497,11 +500,14 @@ describe("Refined's inspector rail", () => {
     };
     expect(strips(1600)).toEqual({ task: false, mail: false });
     expect(strips(1920)).toEqual({ task: false, mail: false });
-    expect(strips(1599)).toEqual({ task: true, mail: true });
+    expect(strips(1599)).toEqual({ task: false, mail: false });
+    expect(strips(900)).toEqual({ task: false, mail: false });
+    expect(strips(899)).toEqual({ task: true, mail: true });
     expect(strips(390)).toEqual({ task: true, mail: true });
-    // A skin that places no inspector yet (Instrument until S12) keeps its strips at every width.
+    // Instrument places no inspector, and its card holds the strips the same way: the card is the session screen's.
     expect(INSTRUMENT_SET.Inspector).toBeNull();
-    expect(strips(1920, INSTRUMENT_SET)).toEqual({ task: true, mail: true });
+    expect(strips(1920, INSTRUMENT_SET)).toEqual({ task: false, mail: false });
+    expect(strips(390, INSTRUMENT_SET)).toEqual({ task: true, mail: true });
   });
 
   it("the rail's sections are the shared components", () => {
