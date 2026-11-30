@@ -117,7 +117,9 @@ function fileSteps(f: FleetTicketFacts): FileStep[] {
     const passes = (text: string): boolean => publicTextVerdict(text, proj.teamKey, proj.mode, f.privateTrackerKeys).ok;
     const rawTitle = ordered.find((s) => s.title !== null && s.title.trim() !== '')?.title ?? null;
     const title = rawTitle !== null && passes(rawTitle) ? rawTitle : `Pull request #${first.pr}`;
-    let body = proj.slug === null ? `Pull request #${first.pr}` : `Pull request: https://github.com/${proj.slug}/pull/${first.pr}`;
+    // The link goes through the same public check as the title (D-9206): a slug that names a tracker id falls back to the number.
+    const link = proj.slug === null ? null : `Pull request: https://github.com/${proj.slug}/pull/${first.pr}`;
+    let body = link !== null && passes(link) ? link : `Pull request #${first.pr}`;
     if (home.kind === 'epic') {
       const line = `Programme: ${home.program}`;
       if (passes(line)) body += `\n${line}`;
@@ -160,15 +162,16 @@ export function fleetTicketSteps(f: FleetTicketFacts): FleetTicketStep[] {
   return [...fileSteps(f), ...rows];
 }
 
-/** What one re-read of a row's pull request changes: a row answer records its phase, an absent one keeps the stored phase,
- *  and each stamps the re-read's time; an unmeasured read (or no read) changes nothing, so the row is read again next pass. */
+/** What one re-read of a row's pull request changes: a row answer records its phase; an absent one (GitHub says no such pull
+ *  request) records `closed`, as the landing line reads absence (`landed.ts`), so the row settles `dropped` on the next pass
+ *  instead of being read again for ever (D-9206); each stamps the re-read's time. An unmeasured read (or no read) changes
+ *  nothing, so the row is read again next pass. */
 export function rereadOutcome(
   read: { kind: 'row'; phase: FleetPrPhase } | { kind: 'absent' } | { kind: 'unmeasured' },
-  row: { lastPhase: FleetPrPhase },
   now: number,
 ): { kind: 'observe'; phase: FleetPrPhase; rereadAt: number } | { kind: 'none' } {
   if (read.kind === 'row') return { kind: 'observe', phase: read.phase, rereadAt: now };
-  if (read.kind === 'absent') return { kind: 'observe', phase: row.lastPhase, rereadAt: now };
+  if (read.kind === 'absent') return { kind: 'observe', phase: 'closed', rereadAt: now };
   return { kind: 'none' };
 }
 

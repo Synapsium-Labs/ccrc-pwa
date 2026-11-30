@@ -195,6 +195,18 @@ describe('fleetTicketPass', () => {
     expect(r.calls).toHaveLength(2);
   });
 
+  it('a re-read that finds no such pull request reads closed, and the row settles dropped on the next pass (D-9206)', async () => {
+    const { r, pass } = rig();
+    r.sessions = [session('s2', 9, 'open')];
+    await pass();
+    r.sessions = [];
+    r.answer = (pr) => ran(`${JSON.stringify({ number: pr, state: 'absent' })}\n`);
+    await pass();
+    expect(tickets()).toMatchObject([{ state: 'started', lastPhase: 'closed' }]);
+    await pass();
+    expect(tickets()).toMatchObject([{ state: 'dropped' }]);
+  });
+
   it('leaves the row and warns nothing when the re-read did not run', async () => {
     const { r, pass } = rig();
     r.sessions = [session('s2', 9, 'open')];

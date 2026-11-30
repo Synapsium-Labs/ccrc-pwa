@@ -185,10 +185,9 @@ async function fleetPart(d: FleetTicketLaneDeps, memory: object, setting: ReadSe
       if (step.kind === 'file') { d.plan.fileFleetTicket(step, now); continue; } // a refusal is decided again next pass
       if (step.kind === 'observe') { d.plan.observeFleetPr(step.rowId, step.phase, null, now); continue; }
       if (step.kind === 'settle') { d.plan.settleFleetTicket(step.rowId, step.to, now); continue; }
-      const row = rows.find((r) => r.id === step.rowId);
-      if (row === undefined) continue; // a step names a row of this pass's facts; never a guessed phase
+      if (!rows.some((r) => r.id === step.rowId)) continue; // a step names a row of this pass's facts; never a guessed one
       const read = await readPr(step.project, step.pr);
-      const out = rereadOutcome(read.kind === 'row' || read.kind === 'absent' ? read : { kind: 'unmeasured' }, row, now);
+      const out = rereadOutcome(read.kind === 'row' || read.kind === 'absent' ? read : { kind: 'unmeasured' }, now);
       if (out.kind === 'observe') d.plan.observeFleetPr(step.rowId, out.phase, out.rereadAt, now);
     } catch (err) { warnItem(d, `a ${step.kind} step`, err); }
   }

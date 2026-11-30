@@ -69,14 +69,14 @@ const landing = (o: Partial<FleetLanding> = {}): FleetLanding => ({ project: 'pr
 const filed = (steps: FleetTicketStep[]) => steps.filter((s): s is Extract<FleetTicketStep, { kind: 'file' }> => s.kind === 'file');
 
 describe('rereadOutcome (D-9206)', () => {
-  const cases: [string, Parameters<typeof rereadOutcome>[0], 'open' | 'merged', ReturnType<typeof rereadOutcome>][] = [
-    ['a row answer records its phase', { kind: 'row', phase: 'merged' }, 'open', { kind: 'observe', phase: 'merged', rereadAt: 50 }],
-    ['an open row answer records open', { kind: 'row', phase: 'open' }, 'merged', { kind: 'observe', phase: 'open', rereadAt: 50 }],
-    ['an absent answer keeps the stored phase and stamps the read', { kind: 'absent' }, 'merged', { kind: 'observe', phase: 'merged', rereadAt: 50 }],
-    ['an unmeasured answer changes nothing', { kind: 'unmeasured' }, 'open', { kind: 'none' }],
+  const cases: [string, Parameters<typeof rereadOutcome>[0], ReturnType<typeof rereadOutcome>][] = [
+    ['a row answer records its phase', { kind: 'row', phase: 'merged' }, { kind: 'observe', phase: 'merged', rereadAt: 50 }],
+    ['an open row answer records open', { kind: 'row', phase: 'open' }, { kind: 'observe', phase: 'open', rereadAt: 50 }],
+    ['an absent answer reads closed, as the landing line reads absence, and stamps the read', { kind: 'absent' }, { kind: 'observe', phase: 'closed', rereadAt: 50 }],
+    ['an unmeasured answer changes nothing', { kind: 'unmeasured' }, { kind: 'none' }],
   ];
-  it.each(cases)('%s', (_n, read, last, want) => {
-    expect(rereadOutcome(read, { lastPhase: last }, 50)).toEqual(want);
+  it.each(cases)('%s', (_n, read, want) => {
+    expect(rereadOutcome(read, 50)).toEqual(want);
   });
 });
 
@@ -250,6 +250,14 @@ describe('fleetTicketSteps: the text', () => {
   it('the body has the link, or the bare number with no measured slug', () => {
     expect(one().body).toBe('Pull request: https://github.com/owner/repo/pull/7');
     expect(one({ p: { slug: null } }).body).toBe('Pull request #7');
+  });
+
+  it('a link that fails the public check falls back to the bare number; the programme line still rules on its own (D-9206)', () => {
+    expect(one({ p: { slug: 'owner/AAA-5' } }).body).toBe('Pull request #7');
+    const step = filed(fleetTicketSteps(facts({
+      sights: [sight()], projects: [project({ slug: 'owner/AAA-5' })], homes: { 'lane-a-1': home({ liveEpics: [{ id: 2, state: 'active' }] }) },
+    })))[0]!;
+    expect(step.body).toBe('Pull request #7\nProgramme: prog-a');
   });
 
   it('an epic home adds a Programme line; Upkeep does not', () => {
