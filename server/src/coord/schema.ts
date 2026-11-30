@@ -5038,6 +5038,24 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (flowId, version)
   );
   `,
+
+  // ── 146: user_version 145 -> 146 ──────────────────────────────────────────
+  // Flows wave 2 (plan `2026-11-19-flows-w2.md`): the operator's default flow, and the flow a programme pins.
+  // `flow_settings` is one row (`id = 1`); `defaultFlowId` NULL is "no default". `programs.flowId`/`flowVersion` are the
+  // programme's flow pin, written once in the row's first INSERT from the default's newest version and never updated; both
+  // NULL is "no flow pinned" (today's method, as built in). Not the spec pin (`specPath`) and not the landing pin. Writers:
+  // `flow_settings` by `server/src/flows/flowsStore.ts` alone; the two columns by the programme row's one creator
+  // (`programmeLifecycleStore.ts#mintInTx`), which takes the value from `flows/flowPinSql.ts` when its caller asks for the
+  // default (a start) and writes NULL otherwise (a rebuild). Every `INSERT INTO programs` names its columns, so an older build
+  // at this `user_version` leaves both NULL. Same slot rule as 145 (flows wave 1): whoever lands second renumbers;
+  // RE-MEASURE (it must print 145 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE flow_settings (id INTEGER PRIMARY KEY CHECK (id = 1), defaultFlowId INTEGER REFERENCES flows(id));
+  INSERT INTO flow_settings (id, defaultFlowId) VALUES (1, NULL);
+  ALTER TABLE programs ADD COLUMN flowId INTEGER;
+  ALTER TABLE programs ADD COLUMN flowVersion INTEGER;
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a
