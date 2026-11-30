@@ -80,7 +80,7 @@ Each row is the operator's ruling (R1 to R5) or this design's call, marked as su
 | K8 | The pin | re-decide at every spawn; pin per session | Pin: a session's kit digest is fixed at its first launch and reused on swap and resume; "Apply now" is a deliberate restart (design's call, after the Flows Q1 ruling) | Proposed |
 | K9 | Context | join C1; join C2; a context of its own | A context of its own, C12 Kit: one model (package, layer, kit, pin), one writer, consumed by C1, C2, C5 and the Overlord; see §7 | Proposed |
 | K10 | Updates | follow upstream marketplaces live; capture, check, roll | Capture, check on the test box, then roll at each session's next launch, as Claude Code builds are rolled today (design's call) | Proposed |
-| K11 | The carrier | a new projection and timer; the launch profiles | The launch profiles: a profile gains a package list, and its digest already pins it per session. A second carrier is the parallel mechanism the architecture forbids (design's call, after the builder check) | Proposed |
+| K11 | The carrier | a new projection and timer; the launch profiles; the session's route | The session's route, the launch profile's own per-session carrier: the decided kit (role and project layers) rides one mint-only route field beside `profile` and `profiledigest`, and ccd pins it per session (K13). No profile row gains a key, so every profile digest stays as it is. A second carrier is the parallel mechanism the architecture forbids (design's call after the builder check, amended 2026-11-30 by wave 4's plan, because a per-role file cannot carry the project layer, and writing store data into the fleet's profile file would need a second writer) | Proposed |
 | K12 | A session whose role is not known at launch | move the pin when it becomes a coordinator; state the role first; one base for all | Every kit holds the `ccrc` package (all of ccrc's skills, loaded on demand), so a plain session that becomes a coordinator needs nothing new and K8's pin holds (design's call) | Proposed |
 | K13 | Who writes the pin | the server; ccd | ccd writes it on the fleet box at a session's first launch, beside `profiledigest`; the server re-measures it. A swap, a rescue or a supervisor restart reuses the local pin and never waits for the server (design's call) | Proposed |
 | K14 | Where package bytes come from | a ccd download verb; the server over the agent link; the test box | The test box fetches and checks a package, as it captures Claude Code builds, and the existing capture delivery copies it to the fleet box; no new download path on the fleet box (design's call) | Proposed |
@@ -108,11 +108,12 @@ against policy, pinned once for the session, and handed to the launch.*
 - **Layers only add.** A role layer, a project layer and a flow layer each name packages; the kit is their union. What
   a session must never have (the Overlord's profile, the account deny rules, the browser servers' default) stays a
   **policy** applied after the union, never a layer, so no layer can widen past it.
-- **The role layer is the launch profile** (K11). Each role's `launchProfile` gains a package list; the project and
-  flow layers add to it. The kit is decided on the server by a pure decider (`decideKit(profile, project, flow, policy,
-  store) -> Kit | refusal`) and reaches ccd through the profile projection and the route's `profile` and
-  `profiledigest`, so the digest that pins a session's profile today pins its kit too. ccd stays the only component
-  that names Claude Code's flags.
+- **The role layer is keyed by the launch profile's role** (K11). The role layer, read beside that role's
+  `launchProfile`, is joined by the project and flow layers. The kit is decided on the server by a pure decider
+  (`decideKit(profile, project, flow, policy, store) -> Kit | refusal`) when the session is minted, and reaches ccd as
+  one mint-only route field beside the route's `profile` and `profiledigest`. ccd pins it at the session's first
+  launch, so the pin does per session what the profile digest does per role. ccd stays the only component that names
+  Claude Code's flags.
 - **Every kit holds the `ccrc` package** (K12): ccrc's own skills, which load on demand, so a session's role can become
   clear after launch without its kit changing.
 - **A pin** is `(sessionId, kitDigest, packages@versions)`, written by ccd on the fleet box at a session's first
