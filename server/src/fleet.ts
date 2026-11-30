@@ -40,7 +40,6 @@ import { ASK_HELD_CHIP_MAX_MS, askNotifyAt } from './askwindow.js';
 import { redactCommand } from './coord/redact.js';
 // D-7026: the question tables are read through `coord/questions.ts`; the guard and the warn stay here.
 import { currentFor } from './coord/questions.js';
-import { kitPinViewOf } from './kit/kitRoute.js';
 
 /** `FleetSession.askSummary`'s ceiling — a fleet card row, not a transcript; an ask push's too (D-5356). */
 export const ASK_SUMMARY_MAX_LEN = 80;
@@ -909,8 +908,6 @@ export async function assembleFleetWithPanePids(
       browserMcp: r.browserMcp ?? null,
       // The coordinator advisor (D-8967): both absent for a row the advisor never touched, so its shape is unchanged.
       ...(r.advisorSpawn === undefined ? {} : { advisorSpawn: r.advisorSpawn }),
-      // Kit W2 (D-9193): the pin re-measured against the route's `kit`; absent for a row with no pin, so its shape is unchanged.
-      ...(r.kitPin === undefined ? {} : { kitPin: kitPinViewOf(r.kitPin, r.route?.fields.kit, r.route?.unreadable.includes('kit') ?? false) }),
       ...((a) => (a === undefined ? {} : { advisor: a }))(advisors.get(r.id)),
       // `?? null` and not `?? 0`: no hook data at all and a hook reporting
       // zero reads are two conditions, and `hookstate.ts` already keeps them

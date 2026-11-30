@@ -13,6 +13,7 @@ import { measuredIdentity, readRegistry, readRegistryMeasured, readSessionRecord
 import { buildFleetReadModel, type FleetReadModel } from './fleetReadModel.js';
 import { RegistryRowCache } from './registryRowCache.js';
 import { carriedUsage, changedRows, usageReadIds, listingNotice, planTick, rejectedListing, rowFactsOf, rowSignatures, verdictsOf, type TickFacts } from './tickPlan.js';
+import type { KitPinFacts } from './kit/kitRoute.js';
 import { readLimits } from './limits.js';
 import { mapBounded } from './bounded.js';
 import {
@@ -2704,6 +2705,15 @@ export class FleetWatcher {
   currentLimits(): { limits: TickFacts['limits']; listedAt: number } | null { const f = this.tickFacts; return f === null ? null : structuredClone({ limits: f.limits, listedAt: f.listedAt }); }
   currentProjectPoolsRead(): { read: ProjectPoolsRead; listedAt: number } | null { return this.poolsFact === null ? null : structuredClone(this.poolsFact); }
   currentRowFacts(id: string): ReturnType<typeof rowFactsOf> { return this.tickFacts === null ? null : rowFactsOf(this.tickFacts, id); }
+  /** The kit pins of the latest listed tick (Kit W2, D-9193): a read of that tick's own records, beside its listing, keyed by
+   *  session id; a row with no pin has no entry, and a row that left the listing leaves with it. Null after an unlistable
+   *  tick. The kit drift route's port (`KitRouteDeps.kitPins`); it never writes. */
+  currentKitPins(): Map<string, KitPinFacts> | null {
+    const f = this.tickFacts;
+    if (f === null) return null;
+    return new Map([...f.records].flatMap(([id, r]) => (r.kitPin === undefined ? [] : [[id, structuredClone({ pin: r.kitPin,
+      route: r.route?.fields.kit, routeUnreadable: r.route?.unreadable.includes('kit') ?? false })] as const])));
+  }
 
   /** The last measured project-pool sweep, or null if none has been taken yet
    *  — same reasoning as `currentCoord()`'s null. */

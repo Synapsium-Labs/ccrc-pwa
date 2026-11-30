@@ -446,10 +446,11 @@ export interface SessionRecord {
    */
   advisorSpawn?: AdvisorSpawnRecord | 'unreadable';
   /**
-   * `$REG/<id>.kitpin` — the kit ccd pinned at this session's first launch (Kit W2, D-9193, `_kit_spawn_compose`), or
-   * `unreadable` when listed but not of its grammar. Absent: no pin (a session not minted with a kit). Read only when listed.
+   * `$REG/<id>.kitpin` — the kit ccd pinned at this session's first launch (Kit W2, D-9193, `_kit_spawn_compose`);
+   * `unreadable` when listed but the read failed, `malformed` when read but not of its grammar. Absent: no pin (a session not
+   * minted with a kit). Read only when listed. Not on the fleet wire: the Kit place's drift rows read it through the watcher.
    */
-  kitPin?: KitPin | 'unreadable';
+  kitPin?: KitPin | 'unreadable' | 'malformed';
   /**
    * `$REG/<id>.limitwait` — the limit watchdog's "no account has measured room" record (D-8123), the Waiting on you item's
    * source: `state=open since=<epoch> reset=<epoch|-> account=<w> sign=<sign>[ choice=wait at=<epoch>[ by=auto]]`, epoch SECONDS here
@@ -714,12 +715,12 @@ export function advisorSpawnOf(read: MeasuredRead | null): AdvisorSpawnRecord | 
 }
 
 /** `$REG/<id>.kitpin`'s ONE reader (Kit W2, D-9193): `null` for an unlisted field or one that vanished before the read; the pin
- *  when the line is exactly ccd's grammar (`kitRoute.ts#parseKitPinLine`), else `unreadable`: a torn or hand-edited pin is its
- *  own answer, never no pin. */
-export function kitPinOf(read: MeasuredRead | null): KitPin | 'unreadable' | null {
+ *  when the line is exactly ccd's grammar (`kitRoute.ts#parseKitPinLine`); `unreadable` when the read failed, `malformed` when
+ *  the line is not of the grammar (torn or hand-edited). Three answers, each its own, and none of them is no pin. */
+export function kitPinOf(read: MeasuredRead | null): KitPin | 'unreadable' | 'malformed' | null {
   if (read === null) return null;
   if (!read.ok) return read.reason === 'absent' ? null : 'unreadable';
-  return parseKitPinLine(read.content) ?? 'unreadable';
+  return parseKitPinLine(read.content) ?? 'malformed';
 }
 
 /** `$REG/<id>.limitwait`'s ONE reader (D-8123): `null` for an unlisted field, one that vanished between the listing and the read, a closed record, an empty one or one that does

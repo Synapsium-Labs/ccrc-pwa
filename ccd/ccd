@@ -7826,7 +7826,7 @@ cmd_ws_add() {   # [--no-rc] [--child <runId>] [--base <commit>] [--surface <wor
   # floor, the placement read, the lock, the worktree and the row. A bad
   # `--route` value is an argv a coordinator composed; this verb refuses it with
   # the box exactly as it found it (spec §5.3).
-  (( ${#lc_route[@]} )) && ROUTE_ARGV_MINT=ws-add ROUTE_ARGV_LANE=${lc_wrapper:-} _route_argv_check "${lc_route[@]}"   # the lane --wrapper chose, apart from the user's pairs (A3.3); the mint, the one caller that may name `kit`
+  (( ${#lc_route[@]} )) && ROUTE_ARGV_MINT="ws-add" ROUTE_ARGV_LANE=${lc_wrapper:-} _route_argv_check "${lc_route[@]}"   # the lane --wrapper chose, apart from the user's pairs (A3.3); the mint, the one caller that may name `kit`
   (( lc_gc )) && ! _child_runid_valid "$lc_child" && die "--child needs a run id (a positive integer), got: $lc_child"
   # `--base` IS A CHILD'S ONLY, and 40 or 64 lowercase hex: the SHAPE of a full id of either object format. Which length
   # this repository's ids have, and that the value names a commit object itself, are asked of git below. The class is
@@ -26650,7 +26650,7 @@ _kit_spawn_compose() {   # id wrapper -> writes the pin at the first launch and 
   if [[ "$cv" =~ ^[0-9a-f]{12}$ && -d "$REG/kit/ccrc/$cv" ]]; then
     dirs+=("$REG/kit/ccrc/$cv")
     hooks=$(jq -r '.hooks | if type == "object" then length else 0 end' "$REG/kit/ccrc/$cv/ccrc-launch-settings.json" 2>/dev/null) || hooks=0
-  else cv="-" rec=ccrc-package-absent; fi
+  else cv="-" rec="ccrc-package-absent"; fi
   IFS=, read -ra ents <<< "$list"
   for e in "${ents[@]}"; do
     name="${e%%=*}"; [[ "$name" == ccrc ]] && continue
@@ -26659,10 +26659,10 @@ _kit_spawn_compose() {   # id wrapper -> writes the pin at the first launch and 
   done
   # The lane env a kit launch carries by value: its key count only. An absent settings file is a lane with no env.
   cfg=$(_ccrc_cfg_dir "$wrapper" 2>/dev/null) || cfg=""
-  if [[ -z "$cfg" ]]; then [[ "$rec" != ok ]] || rec=lane-env-unreadable
+  if [[ -z "$cfg" ]]; then [[ "$rec" != ok ]] || rec="lane-env-unreadable"
   elif [[ -e "$cfg/settings.json" || -L "$cfg/settings.json" ]]; then
     envkeys=$(jq -e 'if type == "object" then (.env // {}) | if type == "object" then keys | length else error("env") end else error("shape") end' "$cfg/settings.json" 2>/dev/null) \
-      || { envkeys=0; [[ "$rec" != ok ]] || rec=lane-env-unreadable; }
+      || { envkeys=0; [[ "$rec" != ok ]] || rec="lane-env-unreadable"; }
   fi
   printf -v now '%(%s)T' -1
   _reg_set "$id" kitpin "v=1 mode=$mode role=$role digest=$digest entries=$list ccrc=$cv at=$now record=$rec" \

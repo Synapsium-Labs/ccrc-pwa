@@ -1,12 +1,12 @@
 // Kit W2, Task 7 (plan docs/superpowers/plans/2026-11-30-kit-w2-one-lane.md): the server re-measures the pin ccd wrote. The
-// registry's one reader of `$REG/<id>.kitpin` (`kitPinOf`), the view the fleet listing carries (`kitPinViewOf`), and the one
-// reviver of that view on a cached or wire FleetSession (`reviveKitPinView`).
+// registry's one reader of `$REG/<id>.kitpin` (`kitPinOf`), the view a drift row carries (`kitPinViewOf`, `kitPinViewIn` over
+// the drift route's port), and the one reviver of that view on the wire (`reviveKitPinView`).
 import { describe, expect, it } from 'vitest';
 import type { KitEntry, KitPin } from '../../shared/kit.js';
 import { reviveKitPinView } from '../../shared/kit.js';
 import { kitPinOf } from '../src/registry.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
-import { encodeKitRoute, kitPinViewOf } from '../src/kit/kitRoute.js';
+import { encodeKitRoute, kitPinViewIn, kitPinViewOf, type KitPinFacts } from '../src/kit/kitRoute.js';
 import type { MeasuredRead } from '../src/io.js';
 
 const CCRC: KitEntry = { name: 'ccrc', version: 'builtin', builtin: true };
@@ -27,18 +27,19 @@ describe('kitPinOf, the registry\'s one reader of the pin', () => {
     expect(kitPinOf(read(LINE))).toEqual(PIN);
     expect(kitPinOf(read(`${LINE}\n`))).toEqual(PIN);
   });
-  it('a read that failed, a torn line or an edited one is unreadable, never no pin', () => {
+  it('a read that failed is unreadable; a torn line or an edited one is malformed; neither is no pin', () => {
     expect(kitPinOf(failed('unreadable'))).toBe('unreadable');
-    expect(kitPinOf(read(LINE.slice(0, 40)))).toBe('unreadable');
-    expect(kitPinOf(read(LINE.replace('v=1', 'v=9')))).toBe('unreadable');
-    expect(kitPinOf(read(''))).toBe('unreadable');
+    expect(kitPinOf(read(LINE.slice(0, 40)))).toBe('malformed');
+    expect(kitPinOf(read(LINE.replace('v=1', 'v=9')))).toBe('malformed');
+    expect(kitPinOf(read(''))).toBe('malformed');
   });
 });
 
-describe('kitPinViewOf, the pin as the fleet listing carries it', () => {
-  it('no pin reads none; an unreadable pin says so in words', () => {
+describe('kitPinViewOf, the pin as a drift row carries it', () => {
+  it('no pin reads none; an unreadable pin and a malformed one each say so in their own words', () => {
     expect(kitPinViewOf(undefined, ROUTE, false)).toEqual({ state: 'none' });
-    expect(kitPinViewOf('unreadable', ROUTE, false)).toMatchObject({ state: 'unreadable' });
+    expect(kitPinViewOf('unreadable', ROUTE, false)).toEqual({ state: 'unreadable', detail: 'the pin on the fleet box could not be read' });
+    expect(kitPinViewOf('malformed', ROUTE, false)).toEqual({ state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' });
   });
   it('a pin beside the route it was minted from holds', () => {
     expect(kitPinViewOf(PIN, ROUTE, false)).toEqual({ state: 'pinned', pin: PIN, check: 'holds' });
@@ -55,7 +56,19 @@ describe('kitPinViewOf, the pin as the fleet listing carries it', () => {
   });
 });
 
-describe('reviveKitPinView, the view on a cached or wire session', () => {
+describe('kitPinViewIn, one row\'s view out of the drift route\'s port', () => {
+  it('unmeasured pins say so; an id with no entry has none; an entry reads through kitPinViewOf', () => {
+    expect(kitPinViewIn(null, 's')).toEqual({ state: 'unreadable', detail: 'the pins of this listing were not measured' });
+    expect(kitPinViewIn(new Map(), 's')).toEqual({ state: 'none' });
+    const pins = new Map<string, KitPinFacts>([['s', { pin: PIN, route: ROUTE, routeUnreadable: false }],
+      ['t', { pin: 'malformed', route: ROUTE, routeUnreadable: false }], ['u', { pin: PIN, route: undefined, routeUnreadable: true }]]);
+    expect(kitPinViewIn(pins, 's')).toEqual({ state: 'pinned', pin: PIN, check: 'holds' });
+    expect(kitPinViewIn(pins, 't')).toEqual({ state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' });
+    expect(kitPinViewIn(pins, 'u')).toMatchObject({ check: 'route-unmeasured' });
+  });
+});
+
+describe('reviveKitPinView, the view on a drift row', () => {
   it('revives each of the three shapes as it was', () => {
     for (const v of [{ state: 'none' }, { state: 'unreadable', detail: 'x' }, { state: 'pinned', pin: PIN, check: 'holds' }]) {
       expect(reviveKitPinView(JSON.parse(JSON.stringify(v)))).toEqual(v);

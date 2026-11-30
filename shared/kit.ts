@@ -197,6 +197,8 @@ export interface KitPin {
 
 /** How the server's re-measure reads a pin beside the route it was minted from (`kitPinCheckOf`). */
 export type KitPinCheck = 'holds' | 'digest-differs' | 'route-differs' | 'route-unmeasured';
+const KIT_PIN_CHECK_MAP: Record<KitPinCheck, true> = { holds: true, 'digest-differs': true, 'route-differs': true, 'route-unmeasured': true };
+const KIT_PIN_CHECKS: readonly KitPinCheck[] = Object.keys(KIT_PIN_CHECK_MAP) as KitPinCheck[];
 
 /** A session's pin, as a drift row carries it: none, the pin and its check, or why it could not be read. */
 export type KitPinView =
@@ -204,11 +206,10 @@ export type KitPinView =
   | { state: 'pinned'; pin: KitPin; check: KitPinCheck }
   | { state: 'unreadable'; detail: string };
 
-const KIT_PIN_CHECKS: readonly KitPinCheck[] = ['holds', 'digest-differs', 'route-differs', 'route-unmeasured'];
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isEntry = (e: unknown): e is KitEntry => isObj(e) && typeof e.name === 'string' && typeof e.version === 'string' && typeof e.builtin === 'boolean';
-/** The one reviver of a cached or wire `KitPinView` (`FleetSession.kitPin`): the view when it is exactly one of its three
- *  shapes, else null, and the caller drops the field (display only: it gates nothing). The role is read by shape: this file
+/** The one reviver of a wire `KitPinView` (a drift row's `pin`, `GET /api/kit/drift`): the view when it is exactly one of its
+ *  three shapes, else null, and the caller drops the field (display only: it gates nothing). The role is read by shape: this file
  *  imports no value, and a cached role FLEET_ROLES no longer holds only shows. */
 export function reviveKitPinView(v: unknown): KitPinView | null {
   if (!isObj(v)) return null;

@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 import { launchRowOf } from '../src/continuity/launchProfile.js';
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -95,7 +96,7 @@ function run(r: Rig, role = 'fleet', treeOverride?: string): { code: number | nu
     `BOX_TREE_DIR=${JSON.stringify(treeOverride ?? r.tree)}`,
     '_inst_kit_ccrc',
   ].join('\n');
-  const p = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: r.home }, timeout: 60_000 });
+  const p = spawnSyncGroup('bash', ['-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: r.home }, timeout: 60_000 });
   return { code: p.status, stdout: p.stdout, stderr: p.stderr };
 }
 

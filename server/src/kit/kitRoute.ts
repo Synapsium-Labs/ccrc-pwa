@@ -106,14 +106,31 @@ export function kitRouteFor(i: KitRouteInputs): KitRouteDecision {
   return value === null ? { kind: 'refused', refusal: 'too-large' } : { kind: 'route', value };
 }
 
-/** A session's pin as the fleet and the drift row carry it (the server's re-measure, K13): none, the pin with its check against
- *  the route's `kit` (`route` is the field's value; `routeUnreadable` when its read failed), or why the pin could not be read. */
-export function kitPinViewOf(pin: KitPin | 'unreadable' | undefined, route: string | undefined, routeUnreadable: boolean): KitPinView {
+/** One session's pin facts as the registry read them this tick (`registry.ts#kitPinOf`), with the route's `kit` beside them:
+ *  `route` is the field's value, `routeUnreadable` true when its read failed. */
+export interface KitPinFacts {
+  pin: KitPin | 'unreadable' | 'malformed';
+  route: string | undefined;
+  routeUnreadable: boolean;
+}
+
+/** A session's pin as the drift row carries it (the server's re-measure, K13): none, the pin with its check against the
+ *  route's `kit`, or why the pin could not be read: the file's read failed, or it is not of its grammar. */
+export function kitPinViewOf(pin: KitPin | 'unreadable' | 'malformed' | undefined, route: string | undefined, routeUnreadable: boolean): KitPinView {
   if (pin === undefined) return { state: 'none' };
-  if (pin === 'unreadable') return { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' };
+  if (pin === 'unreadable') return { state: 'unreadable', detail: 'the pin on the fleet box could not be read' };
+  if (pin === 'malformed') return { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' };
   const parsed = route === undefined ? null : parseKitRoute(route);
   const against = route === undefined ? (routeUnreadable ? 'unreadable' : 'absent') : parsed ?? 'unreadable';
   return { state: 'pinned', pin, check: kitPinCheckOf(pin, against) };
+}
+
+/** One session's pin view out of a tick's pins (the drift route's port, `KitRouteDeps.kitPins`): when the pins were not
+ *  measured, it says so rather than showing none; an id with no entry has no pin; else `kitPinViewOf` over its facts. */
+export function kitPinViewIn(pins: ReadonlyMap<string, KitPinFacts> | null, id: string): KitPinView {
+  if (pins === null) return { state: 'unreadable', detail: 'the pins of this listing were not measured' };
+  const f = pins.get(id);
+  return f === undefined ? { state: 'none' } : kitPinViewOf(f.pin, f.route, f.routeUnreadable);
 }
 
 /** A pin beside the route it was minted from: `digest-differs` when its entries no longer hash to its digest (it was edited),

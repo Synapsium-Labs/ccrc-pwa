@@ -839,7 +839,7 @@ describe('POST /api/runs/:id/route', () => {
     const w = await openApp(home, run, { fleetState: ROUTE_READY_FLEET }); app = w.app;
     const { id } = await dispatchedRun(w.app, 'demo-w13');
 
-    expect(ROUTE_LANE_ONLY_FIELDS).toHaveLength(9);   // the launch profile's three, the compaction piece's precompact, the pool set's poolset and acctorder (Overlord W1), the W1 sandbox's profiledigest and the mid-turn mail hold's mailhold (and the coordinator advisor's advisor, D-8967)
+    expect(ROUTE_LANE_ONLY_FIELDS).toHaveLength(10);   // the launch profile's three, the compaction piece's precompact, the pool set's poolset and acctorder (Overlord W1), the W1 sandbox's profiledigest and the mid-turn mail hold's mailhold (and the coordinator advisor's advisor, D-8967, and the kit's kit, Kit W2, D-9193)
     for (const target of ['worker', 'coordinator']) {
       for (const field of ROUTE_LANE_ONLY_FIELDS) {
         const res = await postRoute(w.app, id, { target, why: 'operator judgement', field, value: LANE_ONLY_VALUE[field] });

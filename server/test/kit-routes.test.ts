@@ -18,6 +18,8 @@ import { KIT_HOMES_CAP } from '../src/ccdargv.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import type { CcdResult, RunCcd } from '../src/coord/ports.js';
+import { kitDigestOf } from '../src/kit/decideKit.js';
+import { encodeKitRoute, type KitPinFacts } from '../src/kit/kitRoute.js';
 import { applySeed, kitEvents, kitStoreView, setLayer } from '../src/kit/kitStore.js';
 import { registerKitRoutes, type KitProfileRoles, type KitRouteDeps } from '../src/kit/routes.js';
 import { answerMasked, buildServer, MASKED_GET_ROUTES } from '../src/server.js';
@@ -61,6 +63,7 @@ interface Rig {
   app: FastifyInstance; db: DatabaseSync; asks: Ask[]; runs: number; census: { value: CcdResult | (() => CcdResult) };
   gate: { refuse: boolean; refuseStepUpOnly: boolean };
   fleet: { sessions: FleetSession[] | null }; roles: { value: KitProfileRoles | null }; wall: { value: number };
+  pins: { value: ReadonlyMap<string, KitPinFacts> | null };
   state: { value: { ccdVerbs: string[] | null } | undefined }; dbWired: { value: boolean };
 }
 let apps: FastifyInstance[] = [];
@@ -79,7 +82,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
   const r: Rig = {
     app: Fastify(), db, asks: [], runs: 0, census: { value: ran(JSON.stringify(over.line ?? CENSUS)) },
     gate: { refuse: false, refuseStepUpOnly: false }, fleet: { sessions: [] }, roles: { value: null }, wall: { value: 5_000 },
-    state: { value: { ccdVerbs: [KIT_HOMES_CAP] } }, dbWired: { value: true },
+    pins: { value: new Map() }, state: { value: { ccdVerbs: [KIT_HOMES_CAP] } }, dbWired: { value: true },
   };
   const gate: AccountGate = (_req, reply, ask) => {
     r.asks.push(ask);
@@ -92,7 +95,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
   const runCcd: RunCcd = async () => { r.runs += 1; return typeof r.census.value === 'function' ? r.census.value() : r.census.value; };
   const deps: KitRouteDeps = {
     gate, db: () => (r.dbWired.value ? db : undefined), runCcd, fleetState: () => r.state.value, fleet: () => r.fleet.sessions,
-    profileRoles: () => r.roles.value, now: () => r.wall.value,
+    kitPins: () => r.pins.value, profileRoles: () => r.roles.value, now: () => r.wall.value,
   };
   registerKitRoutes(r.app, deps);
   apps.push(r.app);
@@ -478,15 +481,29 @@ describe('GET /api/kit/drift', () => {
     expect(r.asks).toEqual([]);
   });
 
-  it('Kit W2: each row carries its session\'s pin as the fleet listing re-measured it, and none for a session with no pin', async () => {
+  it('Kit W2: each row carries its session\'s pin through the port, re-measured against the route; none, unreadable and malformed stay apart', async () => {
     const r = await rig({ seeded: true });
-    const pin = { state: 'pinned' as const, check: 'holds' as const, pin: { mode: 'shadow' as const, role: 'reviewer' as const,
-      digest: 'a'.repeat(64), entries: [{ name: 'ccrc', version: 'builtin', builtin: true }], ccrcVersion: '0123456789ab', at: 9,
-      record: 'ok' as const, recordDetail: null } };
-    r.fleet.sessions = [{ ...session('acct-a-project-a', 'acct-a', 'project-a'), kitPin: pin }, session('acct-b-project-a', 'acct-b', 'project-a')];
+    const entries = [{ name: 'ccrc', version: 'builtin', builtin: true }];
+    const pin = { mode: 'shadow' as const, role: 'reviewer' as const, digest: kitDigestOf(entries), entries, ccrcVersion: '0123456789ab',
+      at: 9, record: 'ok' as const, recordDetail: null };
+    const route = encodeKitRoute({ mode: 'shadow', role: 'reviewer', digest: pin.digest, entries })!;
+    const ids = ['acct-a-project-a', 'acct-b-project-a', 'acct-c-project-a', 'acct-d-project-a'];
+    r.fleet.sessions = ids.map((id) => session(id, id.slice(0, 6), 'project-a'));
+    r.pins.value = new Map<string, KitPinFacts>([
+      [ids[0]!, { pin, route, routeUnreadable: false }],
+      [ids[2]!, { pin: 'unreadable', route, routeUnreadable: false }],
+      [ids[3]!, { pin: 'malformed', route, routeUnreadable: false }],
+    ]);
     const rows = (await json(r, 'GET', '/api/kit/drift')).body['rows'];
     expect(rows.map((x: { sessionId: string; pin: unknown }) => [x.sessionId, x.pin])).toEqual([
-      ['acct-a-project-a', pin], ['acct-b-project-a', { state: 'none' }]]);
+      [ids[0], { state: 'pinned', check: 'holds', pin }],
+      [ids[1], { state: 'none' }],
+      [ids[2], { state: 'unreadable', detail: 'the pin on the fleet box could not be read' }],
+      [ids[3], { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' }]]);
+    // The port unmeasured: every row says so, never none.
+    r.pins.value = null;
+    const unmeasured = (await json(r, 'GET', '/api/kit/drift')).body['rows'];
+    expect(unmeasured.map((x: { pin: unknown }) => x.pin)).toEqual(ids.map(() => ({ state: 'unreadable', detail: 'the pins of this listing were not measured' })));
   });
 
   it('a session whose presence is doubt is still listed: unmeasured is never dropped (rowStanding, D-6908)', async () => {
@@ -599,6 +616,40 @@ describe('GET /api/kit/drift', () => {
       expect(failed.statusCode).toBe(503);
       expect(failed.json()).toMatchObject({ error: 'fleet-unmeasured' });
       expect(failed.json().rows).toBeUndefined();
+    } finally {
+      await app?.close();
+      await quietWatcher(watcher);
+      coord.db.close();
+    }
+  });
+
+  it('Kit W2: the watcher answers the pins from its tick\'s own records, and the server wires them to the drift rows', async () => {
+    const home = mkTmp('ccrc-kit-drift-pins-');
+    const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
+    const deps = {
+      ...testDeps(home), coord, runCcd: async () => ran(JSON.stringify(CENSUS)),
+      fleetState: { connected: true, downSince: null, ccdVerbs: [KIT_HOMES_CAP], rosterFp: null, build: null },
+    };
+    const bus = new Bus();
+    const watcher = new FleetWatcher(deps, bus);
+    // No tick has listed: the pins are unmeasured, never an empty map.
+    expect(watcher.currentKitPins()).toBeNull();
+    const record = (id: string, extra: object): unknown => ({ id, route: { fields: { kit: 'v1:k' }, unreadable: [] }, ...extra });
+    (watcher as unknown as { tickFacts: unknown }).tickFacts = { listedAt: 4_000, limits: {}, panePids: new Map(),
+      listing: { ok: true }, records: new Map([['acct-a-project-a', record('acct-a-project-a', { kitPin: 'malformed' })],
+        ['acct-b-project-a', record('acct-b-project-a', {})]]) };
+    expect([...watcher.currentKitPins()!]).toEqual([['acct-a-project-a', { pin: 'malformed', route: 'v1:k', routeUnreadable: false }]]);
+    const prior = [session('acct-a-project-a', 'acct-a', 'project-a'), session('acct-b-project-a', 'acct-b', 'project-a')];
+    vi.spyOn(watcher, 'currentFleet').mockReturnValue(prior);
+    vi.spyOn(watcher, 'currentFleetListing').mockReturnValue({ sessions: prior, listedAt: 4_000 });
+    let app: FastifyInstance | undefined;
+    try {
+      const liveApp = await buildServer(deps, bus, watcher);
+      app = liveApp;
+      const rows = (await liveApp.inject({ method: 'GET', url: '/api/kit/drift' })).json().rows;
+      expect(rows.map((x: { sessionId: string; pin: unknown }) => [x.sessionId, x.pin])).toEqual([
+        ['acct-a-project-a', { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' }],
+        ['acct-b-project-a', { state: 'none' }]]);
     } finally {
       await app?.close();
       await quietWatcher(watcher);

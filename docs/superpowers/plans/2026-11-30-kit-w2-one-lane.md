@@ -456,6 +456,12 @@ The final copy is in `kitWords.ts`, tested word for word.
   box's file would need a new write verb and a second writer of that file. The coordinator ruled it yes (open choice 1,
   recorded as a big call, which the operator may overturn); the spec's K11 and §4 are amended on the coordinator's
   ledger PR.
+- **D-9194** — `ccd/ccd` grows by 71 net code lines against the merge-base, past the per-PR limit of 40, and the
+  growth waiver `server/test/growth-waivers/D-9194-ccd-ccd.json` allows it (Task 6, step 4). The lines are the kit's
+  census reader (`_kit_ccrc_package`, `_kit_ccrc_skills`), the route field's grammar arm and its mint-only refusals, the
+  entries digest (`_kit_entries_digest`) and the first-launch pin step (`_kit_spawn_compose`). They stay in `ccd/ccd`
+  because ccd is the one component that names Claude Code's on-disk layout and launch flags, and the pin step runs inside
+  `_spawn_start`.
 
 Any further number from the programme's issued block is defined here only for a departure this plan does not foresee,
 in the commit that first names it.

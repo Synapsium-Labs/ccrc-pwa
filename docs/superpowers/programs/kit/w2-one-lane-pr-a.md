@@ -144,9 +144,12 @@ hold the composed argv byte-equal with and without a kit.
   - A session started before it carried a pin is never pinned later.
   - The lane env is counted, never printed (tested with a canary key).
 - **The server's re-measure (Task 7).**
-  - The registry reads the pin (`kitPinOf`; a torn or edited line reads `unreadable`, never no pin).
-  - The fleet listing carries the checked view (`FleetSession.kitPin`, additive, revived by `reviveKitPinView`).
-  - Each drift row carries `pin`.
+  - The registry reads the pin (`kitPinOf`): a failed read is `unreadable`, and a torn or edited line is `malformed`.
+    Neither is ever read as no pin.
+  - The watcher answers the pins of its latest listed tick from that tick's own records (`currentKitPins`). The drift
+    route reads them through its own port (`KitRouteDeps.kitPins`), whose failure contract keeps unmeasured, no pin,
+    unreadable and malformed apart.
+  - Each drift row carries `pin`, decided by `kitPinViewIn`. The pin is not on the fleet wire (section 3).
 - **The console (Task 8).**
   - The Kit place draws one line per pinned session through `kitWords.ts#pinLineOf`. It is quiet for a pin that holds and
     launched clean; it warns for a check that does not hold, a launch word or an unreadable pin.
@@ -171,6 +174,13 @@ hold the composed argv byte-equal with and without a kit.
   one line outside the peer packet the rebrand run approved, and not one of its lines.
 - **The security review's fix.** `ccd start` and `enable` accept `--route` on a standing row, so `kit` was not yet
   mint-only. `_route_argv_check` now names `kit` only under `ws-add`'s mint, and never with `CLAUDECODE` set, with tests.
+- **The pin stays off the fleet wire** (the coordinator's ruling, mail 44442, a routine call recorded as mail 44441).
+  Task 7 said the fleet listing carries the view (`FleetSession.kitPin`); the first push did that. `shared/api.ts` sits
+  at its growth cap, and the field put it three code lines over. The pin is Kit's fact, and only the Kit place reads it,
+  so the drift route reads it through its own port instead. `shared/api.ts` now changes only by the `kit` word in
+  `ROUTE_WRITABLE_FIELDS`.
+- **D-9194** (the plan's Deviations found): `ccd/ccd` grows by 71 net code lines, past the per-PR limit of 40, under the
+  growth waiver `server/test/growth-waivers/D-9194-ccd-ccd.json`.
 - **Task 9's write refusal for `~/.cc-sessions/kit/` and the pin files was measured missing, and is deferred to PR B**
   (the coordinator's yes, mail 44341). The reasons:
   - in shadow a pin changes no launch;
