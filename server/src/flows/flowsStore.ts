@@ -11,6 +11,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { RunState } from '../../../shared/api.js';
 import { canonicalFlowJson, parseFlowDoc, type FlowDoc, type FlowParse, type FlowSource, type FlowSummary, type FlowVersionRow } from '../../../shared/flows.js';
 import { tx } from '../coord/tx.js';
+import type { FlowRunFacts } from './position.js';
 
 export type { FlowSource, FlowSummary, FlowVersionRow };
 export interface FlowRecord extends FlowSummary { draft: FlowParse; versions: FlowVersionRow[] }
@@ -137,10 +138,7 @@ export function readProgrammeFlowPin(db: DatabaseSync, slug: string): FlowPin | 
 // ── Wave 3a: the programmes on a flow, with the run facts a position is derived from ─────────────────────────────
 
 /** One programme that pins the flow, and the facts `position.ts#flowPositionOf` reads. */
-export interface FlowProgrammeFacts {
-  slug: string; title: string; version: number;
-  facts: { programmeState: string; work: { id: number; state: RunState; wave: number; waveOf: number } | null; reviewOpen: boolean };
-}
+export interface FlowProgrammeFacts { slug: string; title: string; version: number; facts: FlowRunFacts }
 
 /** Every programme pinning the flow, newest first. `terminalSql` is the store's one spelling of the terminal run states
  *  (`store.ts#TERMINAL_RUN_STATES_SQL`), passed in as `portfolio.ts` takes it. Reads only. */

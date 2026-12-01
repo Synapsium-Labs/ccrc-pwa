@@ -2,18 +2,22 @@
 import { describe, expect, it } from 'vitest';
 import type { RunState } from '../../shared/api.js';
 import type { FlowParse } from '../../shared/flows.js';
-import { flowPositionOf, type ProgrammeRunFacts } from '../src/flows/position.js';
+import { flowPositionOf, type FlowRunFacts } from '../src/flows/position.js';
 import { findTemplate } from '../src/flows/templates.js';
 
 const doc: FlowParse = { ok: true, doc: structuredClone(findTemplate('ccrc')!.doc) };
-const at = (state: RunState, wave = 1, waveOf = 2, over: Partial<ProgrammeRunFacts> = {}): ProgrammeRunFacts =>
+const at = (state: RunState, wave = 1, waveOf = 2, over: Partial<FlowRunFacts> = {}): FlowRunFacts =>
   ({ programmeState: 'active', work: { id: 12, state, wave, waveOf }, reviewOpen: false, ...over });
-const block = (f: ProgrammeRunFacts, d: FlowParse | null = doc): string | null => flowPositionOf(d, f).blockId;
+const block = (f: FlowRunFacts, d: FlowParse | null = doc): string | null => flowPositionOf(d, f).blockId;
 
 describe('flowPositionOf', () => {
   it('an ended programme is at the end', () => {
     expect(block(at('working', 1, 2, { programmeState: 'done' }))).toBe('end');
     expect(block(at('working', 1, 2, { programmeState: 'abandoned' }))).toBe('end');
+  });
+  it('only the ended decisions end it (isEnded): a paused or unknown programme is placed by its runs', () => {
+    expect(block(at('working', 1, 2, { programmeState: 'paused' }))).toBe('build');
+    expect(block(at('working', 1, 2, { programmeState: 'unknown' }))).toBe('build');
   });
   it('no work run yet: before the first wave, on no block', () => {
     expect(flowPositionOf(doc, { programmeState: 'active', work: null, reviewOpen: false }))

@@ -5,9 +5,11 @@
 // door (wave 3b); this answers "no block" with the reason rather than guessing.
 import type { RunState } from '../../../shared/api.js';
 import type { FlowDoc, FlowParse, FlowPosition, ProtocolStep } from '../../../shared/flows.js';
+import { isEnded } from '../../../shared/programmeLifecycle.js';
 
-export interface ProgrammeRunFacts {
-  /** `programs.state`. */
+/** Named apart from `programmeLifecycle.ts#ProgrammeRunFacts`, which carries the lifecycle's own two run facts. */
+export interface FlowRunFacts {
+  /** `programs.state`, the stored decision; ended per `isEnded`, the one end predicate (D-8983). */
   programmeState: string;
   /** The programme's newest work run, or null for none yet. */
   work: { id: number; state: RunState; wave: number; waveOf: number } | null;
@@ -25,11 +27,11 @@ function building(doc: FlowDoc): string | null {
   return edge && doc.blocks.some((b) => b.id === edge.to) ? edge.to : dispatch;
 }
 
-export function flowPositionOf(doc: FlowParse | null, facts: ProgrammeRunFacts): FlowPosition {
+export function flowPositionOf(doc: FlowParse | null, facts: FlowRunFacts): FlowPosition {
   if (doc === null) return { blockId: null, why: 'the pinned version cannot be read' };
   if (!doc.ok) return { blockId: null, why: `the pinned version cannot be read: ${doc.reason}` };
   const d = doc.doc;
-  if (facts.programmeState === 'done' || facts.programmeState === 'abandoned') {
+  if (isEnded(facts.programmeState)) {
     return { blockId: stepBlock(d, 'end'), why: `the programme is ${facts.programmeState}` };
   }
   const w = facts.work;
