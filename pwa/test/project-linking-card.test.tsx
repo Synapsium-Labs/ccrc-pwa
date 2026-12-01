@@ -9,7 +9,7 @@ import { ToastHost } from '@ccrc/ui';
 import { LINKING_REFUSALS, type ProjectLinkingWire } from '../../shared/linking';
 import type { ProjectRow } from '../../shared/api';
 import type { HierarchyAnswer, HierarchyProjectRow } from '../../shared/plan';
-import { AUTO_TICKET_TEXT, HIERARCHY_TEXT, reshapeConsequence, reshapeTitle, ownerForAllConsequence, defaultOwnerWords, namedOwnerWords, ownerInheritedNote } from '../src/fleet/hierarchyWords';
+import { AUTO_TICKET_TEXT, HIERARCHY_TEXT, ROLLOUT_TEXT, reshapeConsequence, reshapeTitle, ownerForAllConsequence, defaultOwnerWords, namedOwnerWords, ownerInheritedNote } from '../src/fleet/hierarchyWords';
 import { itemPath } from '../src/ledgers/ledgerWords';
 import { api } from '../src/lib/api';
 import { upkeepPath } from '../src/lib/routes';
@@ -1819,6 +1819,27 @@ describe('the Behaviour block on the card (D-9205)', () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith('off'));
     await within(rowOf('project-a')).findByText('Default (Off)');
     expect(api.hierarchy).toHaveBeenCalledTimes(2);
+  });
+});
+
+// The rollout switch (D-9223): under the Behaviour block, drawn only when the answer carries `rollout`.
+describe('the rollout switch on the card (D-9223)', () => {
+  const withRollout = (rollout?: HierarchyAnswer['rollout']): HierarchyAnswer =>
+    ({ ...hier([hrow('project-a', { autoTickets: 'default' })]), autoTickets: { value: 'on', updatedAt: 1 }, ...(rollout === undefined ? {} : { rollout }) });
+  const sw = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-linear="rollout"]');
+  const rolloutAnswer = { value: 'off' as const, updatedAt: 1, status: { word: 'off' as const, hold: null, why: null, team: null, next: null, waitingOwner: [], waitingShare: [], unresolved: [], summaryItemId: null, completedAt: null } };
+
+  it('draws after the Behaviour block and before the rows when the answer has a rollout', async () => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' }))], withRollout(rolloutAnswer));
+    await screen.findByRole('checkbox', { name: ROLLOUT_TEXT.row });
+    expect(document.querySelector('[data-linear="behaviour"]')!.compareDocumentPosition(sw()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sw()!.compareDocumentPosition(rowOf('project-a')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('is absent when the answer has none', async () => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' }))], withRollout());
+    await within(rowOf('project-a')).findByRole('checkbox', { name: HIERARCHY_TEXT.initiatives });
+    expect(sw()).toBeNull();
   });
 });
 

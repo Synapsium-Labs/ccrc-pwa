@@ -1,7 +1,7 @@
 // The project row's hierarchy settings: every word the Linear owner, the initiatives toggle, the owning-project control and
 // the hierarchy state line say (Linear hierarchy design 2026-11-10 §11.1 and §7.5, D-8184). L1: pure, no I/O. The sentences a
 // refusal says are `refusalWords.ts`'s (`linkingErrorText`); the box's own text never reaches the screen.
-import type { AutoTicketChoice, HierarchyProjectRow } from '../../../shared/plan';
+import type { AutoTicketChoice, HierarchyProjectRow, PilotUnprovenWhy, RolloutHold, RolloutStatus, RolloutWord } from '../../../shared/plan';
 import { ApiError, writeOutcomeUnknown } from '../lib/apiError';
 import { linkingErrorText, migrateRefusalText, refusalText } from '../lib/refusalWords';
 import { isPlaceableInstant, releaseDate } from '../lib/format';
@@ -103,6 +103,63 @@ export const AUTO_TICKET_TEXT = {
   off: 'Off',
   select: 'Automatic tickets',
 } as const;
+
+/** The words of the automatic rollout's switch (D-9223). */
+export const ROLLOUT_TEXT = {
+  row: 'Migrate the other teams automatically',
+} as const;
+
+const teamsOf = (names: readonly string[]): string => names.join(', ');
+const teamOf = (s: RolloutStatus): string => s.team ?? 'the pilot team';
+const pilotNot = (s: RolloutStatus, because: string): string => `The pilot is not proven: ${because.replace('{team}', teamOf(s))}`;
+
+/** One sentence per status word. Each is an exhaustive row, so a new word is a compile error until it has its sentence. */
+const ROLLOUT_WORD_LINES: Readonly<Record<RolloutWord, (s: RolloutStatus) => string>> = {
+  unmeasured: () => 'The rollout has not been measured yet.',
+  'pilot-unproven': (s) => pilotNot(s, '{team} is not ready to be the pilot.'),
+  'pilot-open': (s) => `The pilot on ${teamOf(s)} is open.${s.next === null ? '' : ` ${s.next} is next.`}`,
+  'pilot-reversed': (s) => `The pilot on ${teamOf(s)} was put back, so no other team moves.`,
+  migrating: (s) => `Migrating ${s.team ?? 'a team'}.${s.next === null ? '' : ` ${s.next} is next.`}`,
+  'by-hand': () => 'Teams are migrated by hand, from each project row.',
+  off: () => 'The rollout is off.',
+  measuring: () => 'Measuring each team\'s open issues to put the teams in order.',
+  'waiting-owner': (s) => `Waiting for a live Linear owner for ${teamsOf(s.waitingOwner)}.`,
+  'waiting-share': (s) => `Waiting to measure the open issues of ${teamsOf(s.waitingShare)}.`,
+  collecting: (s) => `Collecting the report of ${s.team ?? 'the last team'}.`,
+  summarised: (s) => s.unresolved.length === 0
+    ? 'Every team is migrated. The summary is waiting for you.'
+    : `Every other team is migrated. ${teamsOf(s.unresolved)} still need${s.unresolved.length === 1 ? 's' : ''} a decision from you.`,
+  complete: () => 'Every team is migrated. The rollout is complete.',
+};
+/** Why a migrating status holds, naming its team. */
+const ROLLOUT_HOLD_LINES: Readonly<Record<RolloutHold, (team: string) => string>> = {
+  'map-waiting': (t) => `The map for ${t} waits for its Linear owner or for approval.`,
+  'owner-missing': (t) => `${t} has no live Linear owner, so it waits.`,
+  'live-wave': (t) => `A programme of ${t} is mid-wave. Its issues move at the wave boundary.`,
+  'write-uncertain': (t) => `A write to ${t} may not have landed. ccrc reads it again before sending more.`,
+  'put-back-queued': (t) => `A Put back of ${t} is queued, so the rollout holds.`,
+  applying: (t) => `The migration of ${t} is being applied.`,
+};
+/** Why the pilot is not proven, naming its team. */
+const PILOT_WHY_LINES: Readonly<Record<PilotUnprovenWhy, (t: string) => string>> = {
+  'no-release-source': (t) => `${t} has no release source to prove it on.`,
+  'no-own-project': (t) => `${t} has no project of its own.`,
+  'own-route-unresolved': (t) => `the route to the project that owns ${t} cannot be resolved.`,
+  contradictory: (t) => `what is recorded about ${t} contradicts itself.`,
+  'not-reshaped': (t) => `${t} has not been reshaped yet.`,
+  'home-mismatch': (t) => `${t} lives in a different workspace than its record says.`,
+  'home-unrecorded': (t) => `the workspace of ${t} is not recorded.`,
+  'history-contradicts': (t) => `the history of ${t} contradicts its record.`,
+  relinked: (t) => `${t} was relinked after it was reshaped, so it needs a fresh pilot.`,
+};
+
+/** The one sentence the rollout's status says: the word's, or, for a migrating status that holds and a pilot not yet proven,
+ *  the hold's or the reason's, naming the team. */
+export function rolloutStatusLine(s: RolloutStatus): string {
+  if (s.word === 'migrating' && s.hold !== null) return ROLLOUT_HOLD_LINES[s.hold](s.team ?? 'a team');
+  if (s.word === 'pilot-unproven' && s.why !== null) return pilotNot(s, PILOT_WHY_LINES[s.why](teamOf(s)));
+  return ROLLOUT_WORD_LINES[s.word](s);
+}
 
 /** The note under the owner select when the effective owner is inherited or cannot be measured. The empty option still names
  *  the project's own default, not the current owner. */

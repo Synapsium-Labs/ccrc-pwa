@@ -50,6 +50,7 @@ import {
 } from '../../fleet/linkingWords';
 import { linkingErrorText } from '../../lib/refusalWords';
 import { LinearBehaviour } from './LinearBehaviour';
+import { RolloutSwitch } from './RolloutSwitch';
 import type { ProjectList } from './useProjectList';
 
 /** The card's words. Short labels only; the sentences a refusal says are `LINKING_REFUSAL_TEXT`'s. */
@@ -674,6 +675,7 @@ export function ProjectLinkingCard({ workspaces: slots, legacy = null, list }: {
           <Button variant="ghost" onClick={() => reread()}>{HIERARCHY_TEXT.readAgain}</Button>
         </div>}
         {answer?.autoTickets !== undefined && <LinearBehaviour value={answer.autoTickets.value} onSaved={() => raise(reread())} />}
+        {answer?.rollout !== undefined && <RolloutSwitch value={answer.rollout.value} status={answer.rollout.status} onSaved={() => raise(reread())} />}
         {body}
         {answer !== null && read.kind === 'read' && read.rows.length > 0 && <OwnerForAll answer={answer} reread={reread} setFloor={raise} track={track} />}</div>
     </Section>

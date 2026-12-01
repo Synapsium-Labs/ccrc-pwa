@@ -98,7 +98,11 @@ const ROW_LINEAR_VERBS: ReadonlySet<LinearActionVerb> = new Set<LinearActionVerb
 /** The hierarchy action an open item carries at `place`, or `null` (Linear hierarchy, D-8184). */
 export const linearOf = (item: ItemView, place: ControlsPlace = 'item'): LinearItemAction | null => {
   const action = item.action ?? null;
-  return isLinearItemAction(action) && item.state === 'open' && (place === 'item' || ROW_LINEAR_VERBS.has(action.verb)) ? action : null;
+  if (!isLinearItemAction(action)) return null;
+  // A report the lane settled with Done (D-9223, P13) keeps Put back, on the item page: its migration may still be undone.
+  // A settled map, or any other settled item, has nothing left to act on.
+  if (item.state === 'done') return action.verb === 'linear-report' && place === 'item' ? action : null;
+  return item.state === 'open' && (place === 'item' || ROW_LINEAR_VERBS.has(action.verb)) ? action : null;
 };
 
 /** Does this item carry controls of its own (an end request, a refused close, a review child to release, or a light hierarchy act)? The row then
