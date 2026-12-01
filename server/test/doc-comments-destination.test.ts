@@ -49,6 +49,12 @@ async function serve(over: Partial<DocCommentsReaderDeps> = {}): Promise<{ app: 
     docsIndex: async () => { calls.index++; return index('main'); },
     ownerFacts: (q) => { calls.facts.push(q); return facts(); },
     coordinatorReading: async (s) => { calls.readings.push(s); return present('u-1'); },
+    // The send's and the list's deps (SC2): the destination read reaches none of them.
+    pinnedRead: { read: async () => { throw new Error('the destination read reads no document'); } },
+    replayOf: () => { throw new Error('the destination read reads no comment'); },
+    accept: () => { throw new Error('the destination read stores nothing'); },
+    list: () => { throw new Error('the destination read lists nothing'); },
+    now: () => 0,
     ...over,
   });
   await a.ready();

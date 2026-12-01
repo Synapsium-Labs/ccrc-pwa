@@ -11,6 +11,13 @@
 //   * `recipientOf`   the uuid rule, through `coordinatorLineOf` (`shared/programmeLifecycle.ts`), never a second copy.
 // `defaultBranchOf` reads the project's resolved default from the server's own read of the Docs index (`docs-index`'s
 // `default.name`), never from a client; anything it cannot read is unmeasured, and the route answers `owner-unmeasured`.
+//
+// SC2 (spec §6, §9; plan SC2.3, SC2.5), one home each as well:
+//   * `parseSendBody`  the send's path check, before any read; `parseListQuery` the console list's query;
+//   * `replayVerdict`  the replay: the same comment by place, committed pin (a draft's derived with no read), lines and text
+//                      digest, never by the actor (S9), an erased row's key answering its receipt whatever the body;
+//   * `ownerChanged`   whether the owner or its binding moved between the slow reads and the transaction;
+//   * `countsVerdict`  the two counts of §9; `docCommentStateOf` a state from its times; `eraseDue` the retention clock.
 import {
   DOC_COMMENT_LIST_DEFAULT, DOC_COMMENT_LIST_MAX, DOC_COMMENT_OPEN_PER_PROGRAMME_MAX, DOC_COMMENT_PER_HOUR_MAX,
   DOC_COMMENT_REQUEST_ID_RE, DOC_COMMENT_RETENTION_MS, committedPinOf, type DocCommentReceipt, type DocCommentSendAsk, type DocCommentState,

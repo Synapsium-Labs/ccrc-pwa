@@ -128,7 +128,7 @@ export function docCommentNoticeBody(id: number, programme: string): string {
 const DOC_COMMENT_SUBJECT_RE = /^doc-comment:[1-9][0-9]*$/;
 
 /** Is this mail a comment's notice (system mail from `operator` whose subject is `docCommentSubject`'s)? The watcher's push
- *  lane records such a mail and never pushes it: the operator is not pushed about their own comment (spec §6, S10). */
+ *  lane records such a mail and never pushes it: the operator is not pushed about their own comment (spec §6, S10; D-9226). */
 export function isDocCommentMail(m: { readonly fromId: string; readonly subject: string }): boolean {
   return m.fromId === 'operator' && DOC_COMMENT_SUBJECT_RE.test(m.subject);
 }

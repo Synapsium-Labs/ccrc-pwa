@@ -166,6 +166,16 @@ describe('POST /api/doc-comments: Figure 1, in order', () => {
     expect(stored(r)).toEqual({ rows: before.rows + 1, mails: before.mails + 1 });
   });
 
+  it('an accept writes one row and one mail from operator, kind status, subject doc-comment:<id>, whose body holds no words, path or label', async () => {
+    const r = await rig();
+    const ok = await send(r, body());
+    expect(ok.status).toBe(200);
+    const m = r.coord.db.prepare('SELECT fromId, toId, kind, subject, body, runId FROM mail').all();
+    expect(m).toEqual([{ fromId: 'operator', toId: 'lane-a-one', kind: 'status', subject: 'doc-comment:1', runId: null,
+      body: 'Doc comment 1 for programme-a: read it with ccrc-api comments read 1' }]);
+    expect(r.coord.db.prepare('SELECT COUNT(*) AS n FROM doc_comments').get()).toEqual({ n: 1 });
+  });
+
   it('malformed bodies are bad-request before any read', async () => {
     const r = await rig();
     const cases: [string, unknown][] = [
