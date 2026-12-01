@@ -6,8 +6,9 @@
 //        the programme's comments not answered and not erased: ids, documents, pins, lines, states and times. No words and
 //        no label.
 //   POST /api/doc-comments/:id/read {byId, byUuid}
-//        the record and its fenced envelope (`envelope.ts#renderDocCommentEnvelope`), stamping Read on the first call. Read is
-//        a POST because it records that the leading coordinator received the words. An erased comment returns its record and
+//        the record and its fenced envelope (`envelope.ts#renderDocCommentEnvelope`, D-9235), stamping Read on the first call.
+//        Read is a POST because it records that the leading coordinator received the words (D-9234, a read door that records
+//        Read). An erased comment returns its record and
 //        an envelope that says it was erased, with no words.
 //   POST /api/doc-comments/:id/answer {byId, byUuid, text}
 //        one answer, after the text rule; Read stamped if unset. The same answer replays; another is `already-answered`. After

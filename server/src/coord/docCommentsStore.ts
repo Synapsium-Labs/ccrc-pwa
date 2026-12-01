@@ -251,7 +251,7 @@ export function coordListOf(db: DatabaseSync, program: string): DocCommentCoordR
   return rows.map((r) => coordRowOf({ ...r, pin: pinOf(r) }));
 }
 
-/** Read, stamped once (spec §7): `readAt` and `readBy` are written only while unset, in one transaction that re-reads the row;
+/** Read, stamped once (spec §7; D-9234, a read door that records Read): `readAt` and `readBy` are written only while unset, in one transaction that re-reads the row;
  *  answers the row as it stands after the stamp. A store that cannot be read or written throws. */
 export function markReadInTx(db: DatabaseSync, id: number, by: string, now: number): DocCommentCoordFacts {
   return tx(db, (): DocCommentCoordFacts => {
