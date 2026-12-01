@@ -28,6 +28,10 @@
 // thirteen scrolls: at 844 it fits Instrument's room, review 1142 measured). A tap outside the strip and the panel, Escape
 // and a second tap on the control close it; closing leaves focus on the control, on screen.
 //
+// A SESSION'S OVERVIEW HANDLE (session overview card, wave C): at 360, 390 and 438 over the home indicator, the handle
+// above the composer is at least 44 x 44, the composer stays in the viewport, the header draws no Overview button, and
+// nothing scrolls sideways (`overview-phone.browser.test.ts` drives the handle and its sheet).
+//
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/refined-phone.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
@@ -891,6 +895,42 @@ describe("the phone's panel", () => {
         if (m.sideways.length > 0) out.push(`${m.sideways.join(', ')} scrolls sideways`);
         if (!m.ownHit) out.push('the element at the panel\'s middle is not the panel');
         expect(out).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
+});
+
+// THE SESSION'S OVERVIEW HANDLE (session overview card, plan wave C; the coordinator's rulings on C2, wave 215): on a phone
+// a session draws a handle above its composer, the overview card's one door there (the header draws no Overview button).
+// Under the touch screen, at 360, 390 and 438 over a 34 px home indicator, it is a finger-sized door, the composer under it
+// stays inside the viewport, and nothing scrolls sideways.
+describe("a phone session's overview handle is a finger-sized door above the composer", () => {
+  for (const view of PHONES) {
+    it(named(view), async () => {
+      const { ctx, page, errors } = await openApp(browser!, view, FIXTURE);
+      try {
+        await insetHomeIndicator(ctx, page);
+        await page.goto(server!.origin + '/s/s1');
+        await page.waitForSelector('.chat .overview-handle', { timeout: 20_000 });
+        await page.waitForSelector('.composer textarea', { timeout: 20_000 });
+        await page.waitForTimeout(200);
+        const faults = await page.evaluate(() => {
+          const out: string[] = [];
+          if (!matchMedia('(pointer: coarse)').matches) out.push('the coarse pointer was not emulated');
+          const handle = document.querySelector<HTMLElement>('.chat .overview-handle')!.getBoundingClientRect();
+          const composer = document.querySelector<HTMLElement>('.composer')!.getBoundingClientRect();
+          if (handle.width < 43.5 || handle.height < 43.5) out.push(`the handle is ${Math.round(handle.width)} x ${Math.round(handle.height)}`);
+          if (handle.bottom > composer.top + 0.5) out.push('the handle reaches into the composer');
+          if (composer.bottom > window.innerHeight + 0.5) out.push('the composer ends below the viewport');
+          if (document.querySelector('.chat-head [data-command="toggle-overview"]') !== null) out.push('the header draws an Overview button');
+          const side = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+          if (side !== 0) out.push(`the page scrolls ${side} px sideways`);
+          return out;
+        });
+        expect(faults).toEqual([]);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

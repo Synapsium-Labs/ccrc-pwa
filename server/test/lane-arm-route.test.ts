@@ -12,11 +12,11 @@ import { CoordStore } from '../src/coord/store.js';
 import { NotifyLog } from '../src/notifylog.js';
 import { Bus } from '../src/bus.js';
 import { NO_SESSION, type GateDecision } from '../src/auth/gate.js';
-import { decideLaneArmBody, decideLaneArmImport, decideLaneArmPost, laneArmConfirmKey, laneArmRowViewOf, rosterCardFieldOf } from '../src/coord/laneArm.js';
+import { decideLaneArmBody, decideLaneArmImport, decideLaneArmPost, laneArmConfirmKey, laneArmRowViewOf, laneArmShadowLog, rosterCardFieldOf } from '../src/coord/laneArm.js';
 import { W1A_ARM_ROWS } from '../src/continuity/quiz.js';
 import { insertQuizRun, ruleQuizRun } from '../src/continuity/quizStore.js';
 import {
-  LANE_ARM_FEED_TITLE, LANE_ARM_LANES, LANE_ARM_REFUSALS, LANE_ARM_TEXT, ROSTER_CARD_SHADOW_LOG, RUNS_ROSTER_CARD_FIELD, laneArmGate,
+  LANE_ARM_FEED_TITLE, LANE_ARM_LANES, LANE_ARM_REFUSALS, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT, ROSTER_CARD_SHADOW_LOG, RUNS_ROSTER_CARD_FIELD, laneArmGate,
   type LaneArmLane,
 } from '../../shared/lane-arm.js';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
@@ -212,10 +212,9 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     expect(coord.laneArmSetting('continuity')).toMatchObject({ choice: 'live' });
     expect((await post(app, { lane: 'continuity', choice: 'shadow' })).statusCode).toBe(200);
     // The gate mechanism stays for a row that needs one; approvals PR 3's park row has one until PR 3v.
-    for (const lane of ['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'working-idle-sleep', 'cap-counts-working', 'invariants'] as const) expect(laneArmGate(lane)).toBeNull();
+    // Kit W2 PR B Task 5: the kit-launch row's gate is lifted (ccd's live arm ships; the mint reads `kit-live-v1`), so it joins them.
+    for (const lane of ['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch'] as const) expect(laneArmGate(lane)).toBeNull();
     expect(laneArmGate('approval-park')).not.toBeNull();
-    // Kit W2 Task 5: the kit-launch row is gated until ccd's live arm ships (PR B), so Live is refused.
-    expect(laneArmGate('kit-launch')).not.toBeNull();
     expect(LANE_ARM_REFUSALS).toContain('lane-gated');
     expect(REFUSAL_STATUS['lane-gated']).toBe(409);
   });
@@ -228,12 +227,20 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     expect(coord.laneArmSetting('approval-park')).toMatchObject({ choice: 'shadow', updatedAt: 0 });
   });
 
-  it('Kit W2: Live on the kit-launch row is refused lane-gated while its gate stands, and nothing is written', async () => {
+  it('Kit W2 PR B: Live on the kit-launch row is no longer refused lane-gated: it answers confirm-required, naming the swap log, and writes nothing until confirmed', async () => {
     const { app, coord } = await setup();
     const res = await post(app, { lane: 'kit-launch', choice: 'live' });
     expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ ok: false, error: 'lane-gated' });
+    expect(res.json()).toMatchObject({ ok: false, error: 'confirm-required', lane: 'kit-launch', facts: { shadowLog: '~/.cc-sessions/swap.log' } });
     expect(coord.laneArmSetting('kit-launch')).toMatchObject({ choice: 'shadow', updatedAt: 0 });
+    const confirmed = await post(app, { lane: 'kit-launch', choice: 'live', confirm: (res.json() as { confirmKey: string }).confirmKey });
+    expect(confirmed.statusCode).toBe(200);
+    expect(coord.laneArmSetting('kit-launch')).toMatchObject({ choice: 'live' });
+  });
+
+  it('the confirm\'s shadow record is the one table\'s: for every lane laneArmShadowLog is LANE_ARM_SHADOW_LOGS (Kit W2 PR B, review 4427)', () => {
+    for (const lane of LANE_ARM_LANES) expect(laneArmShadowLog(lane), lane).toBe(LANE_ARM_SHADOW_LOGS[lane]);
+    expect(LANE_ARM_SHADOW_LOGS['roster-card']).toBe(ROSTER_CARD_SHADOW_LOG);
   });
 
   it('a Live stored on the continuity row reads live in the view, as the roster card\'s does; a gate, where one stands, keeps a stored Live shadow (review 2006 N1)', async () => {

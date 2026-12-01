@@ -12,8 +12,8 @@
 // order, the picker's choices and the sentences.
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles';
 import {
-  KIT_CCRC_PACKAGE, KIT_REFUSALS, KIT_SOURCE_KINDS, reviveKitPinView, roleLayersHeldOf, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
-  type KitLaunchWord, type KitPackage, type KitPackageParts, type KitPinCheck, type KitPinView, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind,
+  CCRC_PACKAGE_STATES, KIT_CCRC_PACKAGE, KIT_LAUNCH_WORDS, KIT_REFUSALS, KIT_SOURCE_KINDS, reviveKitLaunchView, reviveKitPinView, roleLayersHeldOf, type DriftCcrcPackage, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
+  type KitLaunchView, type KitLaunchWord, type KitPackage, type KitPackageParts, type KitPinCheck, type KitPinView, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind,
   type KitStoreAnswer, type SeedExpectation, type SeedPlan,
 } from '../../../shared/kit';
 import type { KitDoorRefusal } from '../../../shared/refusal';
@@ -203,6 +203,21 @@ export function homeOnlyLinesOf(r: DriftRow): string[] {
   return lines;
 }
 
+// ── The ccrc package's state (review 4421 F4) ──
+
+/** Why a row names no ccrc skill of the home as its own, one sentence per state that is not read. */
+export const CCRC_PACKAGE_LINE_TEXT: Readonly<Record<Exclude<DriftCcrcPackage, 'read'>, string>> = {
+  absent: 'ccrc\'s own skills are not told apart: their package is not installed on the fleet box.',
+  unreadable: 'ccrc\'s own skills are not told apart: their package could not be read on the fleet box.',
+  unmeasured: 'ccrc\'s own skills are not told apart: the fleet box did not report their package.',
+};
+
+/** The one line a drift row shows when its ccrc package was not read, or null for a read package (and for a row built without
+ *  the field, which only a test does: the wire reader always sets it). */
+export function ccrcPackageLineOf(state: DriftCcrcPackage | undefined): string | null {
+  return state === undefined || state === 'read' ? null : CCRC_PACKAGE_LINE_TEXT[state];
+}
+
 // ── The pin (Kit W2) ──
 
 /** What ccd recorded at a pinned session's first launch, when it could not compose the kit, in words. */
@@ -212,14 +227,40 @@ export const KIT_LAUNCH_WORD_TEXT: Readonly<Record<KitLaunchWord, string>> = {
   'lane-env-unreadable': 'its lane\'s settings could not be read',
   'route-kit-malformed': 'the kit it was minted with could not be read',
   'kit-pin-mismatch': 'its pin no longer matches the kit it was minted with',
+  'kit-pin-unreadable': 'the pin that holds its kit could not be read',
+  'kit-pin-missing': 'the pin that holds its kit is gone',
+  'kit-vocab-unavailable': 'the fleet box could not read the kit vocabulary it checks a route against',
+  'kit-settings-unmergeable': 'the kit\'s settings could not be merged into its launch',
+  'kit-flags-conflict': 'its launch profile already sets where settings and plugins load from',
+  'home-instructions-dropped': 'its home\'s own instructions file would not be read, so it was not started',
 };
 
 /** The server's re-measure of a pin against the route it was minted from, in words; `holds` says nothing more. */
 export const KIT_PIN_CHECK_TEXT: Readonly<Record<Exclude<KitPinCheck, 'holds'>, string>> = {
   'digest-differs': 'The pinned kit was changed on the fleet box after its first launch',
   'route-differs': 'The pinned kit differs from the kit it was minted with',
+  'route-absent': 'The kit it was minted with is gone, so the pin stands alone',
   'route-unmeasured': 'The kit it was minted with could not be read, so the pin is not checked',
 };
+
+/** What a live pin makes of the session's launch (`kitPinComposeOf`, held against ccd's own check), one line per state that is not
+ *  quiet: `composes` says nothing beside the pin line. A refusal names ccd's word in words (`word[:detail]`, the detail in brackets). */
+export const KIT_LAUNCH_STATE_TEXT = {
+  refused: 'Its launch is refused',
+  unmeasured: 'Whether its pin can launch could not be measured: the kit it was minted with could not be read',
+} as const;
+
+/** The line a drift row shows for its live pin's launch, or null for a pin that composes (and for a row built without the field). */
+export function launchLineOf(launch: KitLaunchView | undefined): { text: string; tone: 'warn' } | null {
+  if (launch === undefined || launch.state === 'composes') return null;
+  if (launch.state === 'unmeasured') return { text: KIT_LAUNCH_STATE_TEXT.unmeasured, tone: 'warn' };
+  const word = launch.word ?? '';
+  const colon = word.indexOf(':');
+  const head = colon < 0 ? word : word.slice(0, colon);
+  const detail = colon < 0 ? '' : ` (${word.slice(colon + 1)})`;
+  const why = (KIT_LAUNCH_WORDS as readonly string[]).includes(head) ? `${KIT_LAUNCH_WORD_TEXT[head as KitLaunchWord]}${detail}` : 'for a reason this console does not list';
+  return { text: `${KIT_LAUNCH_STATE_TEXT.refused}: ${why}`, tone: 'warn' };
+}
 
 /** The one line a drift row shows for its session's pin, or null when there is none. A pin that holds and launched clean is
  *  quiet (its mode, its package count and the first 12 of its digest); a check that does not hold, or a launch word, warns. */
@@ -449,8 +490,14 @@ function driftRowOf(v: unknown): DriftRow | null {
   const why = v['why'];
   // Kit W2: the pin, through the shared reviver; absent (an older server) or a shape this console cannot read shows no pin line.
   const pin = v['pin'] === undefined ? null : reviveKitPinView(v['pin']);
+  // Kit W2 fix round 1: what a live pin makes of the launch, through the shared reviver; absent or unreadable shows no launch line.
+  const launch = v['launch'] === undefined ? null : reviveKitLaunchView(v['launch']);
+  // Review 4421 F4: the ccrc package's state; absent (an older server) or a word this console does not list is `unmeasured`.
+  const ccrcPackage: DriftCcrcPackage = isOneOf(CCRC_PACKAGE_STATES, v['ccrcPackage']) ? v['ccrcPackage'] : 'unmeasured';
   return {
     ...(pin === null ? {} : { pin }),
+    ...(launch === null ? {} : { launch }),
+    ccrcPackage,
     sessionId: v['sessionId'], account: v['account'], project: v['project'], role: v['role'], state: v['state'],
     // A reason this console does not list (a newer server's) is read as none, and `unmeasuredWords(null)` says the generic sentence.
     why: why === null ? null : (isOneOf(DRIFT_UNMEASURED_WORDS, why) ? why : null),

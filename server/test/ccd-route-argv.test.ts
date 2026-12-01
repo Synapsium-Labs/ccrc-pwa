@@ -634,7 +634,10 @@ describe('_route_argv_check IS cmd_route\'s validator, measured against the ship
     const diverged = argv.filter((l) => !verb.includes(l) && verb.includes(undiverge(l)));
     // LITERAL ratchets, never a count computed from the thing under test: a line
     // reworded on EITHER side falls out of both sets, and the number reds.
-    expect(verbatim).toHaveLength(12);   // D-6791: +1, the shared fable-operator-only refusal
+    // D-6791: +1, the shared fable-operator-only refusal. Kit W2 PR B fix round 2 (review 4491 F9): -1, the rc-2 line,
+    // which names `kit` in the argv copy only; `cmd_route` refuses `kit` before its validator runs (`kit-mint-only`), so
+    // its rc-2 line carries no `kit` arm and the two lines now differ (the argv-only census below holds the argv's).
+    expect(verbatim).toHaveLength(11);
     expect(diverged).toHaveLength(2);
     // The substance, named one arm at a time, so a drop cannot hide behind a
     // structural line (`case "$rc" in`, `esac`, `done`) that still matches.
@@ -642,7 +645,6 @@ describe('_route_argv_check IS cmd_route\'s validator, measured against the ship
       ['the ROUTE_FIELDS check', /^_route_word_in "\$f" /],
       ['the ccd-only refusal', /written by ccd only/],
       ['the three-answer call', /^_route_valid "\$f" "\$v"; rc=\$\?$/],
-      ['the unreadable-vocabulary sentence', /roster projection carries no subagent class list/],
     ] as const) {
       expect(verbatim.filter((l) => anchor.test(l)), what).toHaveLength(1);
     }
@@ -683,10 +685,14 @@ describe('_route_argv_check IS cmd_route\'s validator, measured against the ship
       `[[ "$f" == kit && "\${ROUTE_ARGV_MINT-}" != ws-add ]] && die "kit-mint-only: the kit is written once, at ws-add's mint; nothing was touched"`,
       `[[ "$f" == kit && -n "\${CLAUDECODE:-}" ]] && die "kit-mint-only: a Claude Code session may not mint a kit; nothing was touched"`,
       `_route_word_in "$f" "$seen" && die "--route $f given twice — one value per field; nothing was touched"; seen+="$f "`,
+      // Kit W2 PR B fix round 2 (review 4491 F9): the unreadable-vocabulary line names `kit` here only (see above).
+      `2) [[ "$f" == profile || "$f" == kit ]] && die "route: this box's launch profiles ($LAUNCH_PROFILES_JSON) cannot be read — re-run ccrc install"; die "route: this box's roster projection carries no subagent class list — re-run ccrc install" ;;`,
       `return 0`,
     ]);
+    // ...and cmd_route's own unreadable-vocabulary line is the same sentence without the `kit` arm, which it never reaches.
+    expect(verb).toContain(`2) [[ "$f" == profile ]] && die "route: this box's launch profiles ($LAUNCH_PROFILES_JSON) cannot be read — re-run ccrc install"; die "route: this box's roster projection carries no subagent class list — re-run ccrc install" ;;`);
     const dies = only.filter((l) => l.includes('die '));
-    expect(dies).toHaveLength(5);
+    expect(dies).toHaveLength(6);
     // The kit's two: cmd_route refuses the field outright, by its own sentence.
     expect(dies[2]).toContain('kit-mint-only');
     expect(dies[3]).toContain('kit-mint-only');

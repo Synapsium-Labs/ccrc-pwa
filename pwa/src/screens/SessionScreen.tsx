@@ -42,7 +42,8 @@ import { SessionChromeInputs, SessionHeader, type SessionHeaderProps } from '../
 import { useFrameSet } from '../skins/frame';
 import { HelpersStripFor } from '../inspector/HelpersSection';
 import { OverviewCard } from '../inspector/OverviewCard';
-import { overviewHoldsStrips, overviewPlacement } from '../inspector/overviewPlacement';
+import { OverviewHandle } from '../inspector/OverviewHandle';
+import { overviewDoor, overviewHoldsStrips, overviewPlacement } from '../inspector/overviewPlacement';
 import { useMeasured } from '../lib/useMeasured';
 import { useDesk } from '../lib/useMediaQuery';
 import { SessionFlows, type SessionActions } from '../session/SessionFlows';
@@ -795,6 +796,14 @@ export function SessionScreen({
         {/* Sits between the conversation and the composer — where the TUI puts it,
             directly above the prompt you're about to type into. */}
         {!cardHoldsStrips && <TaskStrip tasks={tasks} untouchedFor={staleFor(tasksTouchedAt, Date.now())} />}
+
+        {/* The overview card's handle on a phone (session overview card, plan wave C): the strips' last keyed row, right
+            above the composer, so it covers neither and the composer keeps its node as it comes and goes. A tap or an
+            upward pull opens the card's sheet. Inside the strips, not beside them (the coordinator's ruling on a short
+            phone, wave 215): the rule that yields height on a screen too short (the strips shrink and scroll) covers it
+            too, so the composer stays in the viewport and the handle keeps its 44 px, reached by scrolling the strip area
+            there. Wave D, which slims the header, is where it stops needing that scroll. */}
+        {overviewDoor(placement) === 'handle' && <OverviewHandle key="overview-handle" />}
       </div>
 
       {/* Plain measuring shell so ToastHost's --composer-h offset has something

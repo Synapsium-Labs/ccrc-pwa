@@ -12,7 +12,7 @@ import { isCleanRecord, kitPinOf, readSessionRecord, type SessionRecord } from '
 import { seedRoster } from './helpers.js';
 import { mkTmp } from './tmpHelpers.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
-import { encodeKitRoute, kitPinViewIn, kitPinViewOf, type KitPinFacts } from '../src/kit/kitRoute.js';
+import { encodeKitRoute, kitPinComposeOf, kitPinViewIn, kitPinViewOf, type KitPinFacts } from '../src/kit/kitRoute.js';
 import type { MeasuredRead } from '../src/io.js';
 
 const CCRC: KitEntry = { name: 'ccrc', version: 'builtin', builtin: true };
@@ -77,16 +77,23 @@ describe('a pin whose read failed is not a clean record (review 4421 F5)', () =>
 describe('kitPinViewOf, the pin as a drift row carries it', () => {
   it('no pin reads none; an unreadable pin and a malformed one each say so in their own words', () => {
     expect(kitPinViewOf(undefined, ROUTE, false)).toEqual({ state: 'none' });
-    expect(kitPinViewOf('unreadable', ROUTE, false)).toEqual({ state: 'unreadable', detail: 'the pin on the fleet box could not be read' });
-    expect(kitPinViewOf('malformed', ROUTE, false)).toEqual({ state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' });
+    expect(kitPinViewOf('unreadable', ROUTE, false)).toEqual({ state: 'unreadable', detail: 'the pin on the fleet box could not be read', route: 'shadow' });
+    expect(kitPinViewOf('malformed', ROUTE, false)).toEqual({ state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar', route: 'shadow' });
+  });
+  it('a torn pin carries what ccd also asks of the route: a valid shadow route lets it launch (shadow), any other does not (other), one the server could not read is unmeasured', () => {
+    const live = encodeKitRoute({ mode: 'live', role: 'reviewer', digest: D, entries: [CCRC, A] })!;
+    expect(kitPinViewOf('malformed', live, false)).toMatchObject({ state: 'unreadable', route: 'other' });
+    expect(kitPinViewOf('malformed', undefined, false)).toMatchObject({ state: 'unreadable', route: 'other' });
+    expect(kitPinViewOf('malformed', 'v1:shadow:junk', false)).toMatchObject({ state: 'unreadable', route: 'other' });
+    expect(kitPinViewOf('unreadable', undefined, true)).toMatchObject({ state: 'unreadable', route: 'unmeasured' });
   });
   it('a pin beside the route it was minted from holds', () => {
     expect(kitPinViewOf(PIN, ROUTE, false)).toEqual({ state: 'pinned', pin: PIN, check: 'holds' });
   });
-  it('a route gone, unreadable or not of the grammar is route-unmeasured', () => {
-    expect(kitPinViewOf(PIN, undefined, false)).toMatchObject({ check: 'route-unmeasured' });
+  it('a route gone is route-absent, one whose read failed is route-unmeasured, one read but not of the grammar differs (ccd: any other route is a mismatch)', () => {
+    expect(kitPinViewOf(PIN, undefined, false)).toMatchObject({ check: 'route-absent' });
     expect(kitPinViewOf(PIN, undefined, true)).toMatchObject({ check: 'route-unmeasured' });
-    expect(kitPinViewOf(PIN, 'v1:junk', false)).toMatchObject({ check: 'route-unmeasured' });
+    expect(kitPinViewOf(PIN, 'v1:junk', false)).toMatchObject({ check: 'route-differs' });
   });
   it('a route that changed after the mint differs; an edited pin is digest-differs', () => {
     const other = encodeKitRoute({ mode: 'shadow', role: 'reviewer', digest: kitDigestOf([CCRC]), entries: [CCRC] })!;
@@ -102,16 +109,35 @@ describe('kitPinViewIn, one row\'s view out of the drift route\'s port', () => {
     const pins = new Map<string, KitPinFacts>([['s', { pin: PIN, route: ROUTE, routeUnreadable: false }],
       ['t', { pin: 'malformed', route: ROUTE, routeUnreadable: false }], ['u', { pin: PIN, route: undefined, routeUnreadable: true }]]);
     expect(kitPinViewIn(pins, 's')).toEqual({ state: 'pinned', pin: PIN, check: 'holds' });
-    expect(kitPinViewIn(pins, 't')).toEqual({ state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' });
+    expect(kitPinViewIn(pins, 't')).toEqual({ state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar', route: 'shadow' });
     expect(kitPinViewIn(pins, 'u')).toMatchObject({ check: 'route-unmeasured' });
+  });
+});
+
+describe('one answer per pin through the view (review 4464 F2)', () => {
+  const liveRoute = encodeKitRoute({ mode: 'live', role: 'reviewer', digest: D, entries: [CCRC, A] })!;
+  const livePin: KitPin = { ...PIN, mode: 'live' };
+  it('a route read through the registry port gives the answer a launch would', () => {
+    expect(kitPinComposeOf(kitPinViewOf(livePin, liveRoute, false))).toEqual({ state: 'composes' });
+    expect(kitPinComposeOf(kitPinViewOf(livePin, undefined, false))).toEqual({ state: 'composes' });
+    expect(kitPinComposeOf(kitPinViewOf(livePin, undefined, true))).toEqual({ state: 'unmeasured' });
+    expect(kitPinComposeOf(kitPinViewOf(livePin, ROUTE, false))).toEqual({ state: 'refused', word: 'kit-pin-mismatch' });
+    expect(kitPinComposeOf(kitPinViewOf('malformed', undefined, false))).toEqual({ state: 'refused', word: 'kit-pin-unreadable' });
+    expect(kitPinComposeOf(kitPinViewOf('malformed', ROUTE, false))).toEqual({ state: 'shadow' });
+    // The pins of a listing that were not measured claim nothing about any one session.
+    expect(kitPinComposeOf(kitPinViewIn(null, 's'))).toEqual({ state: 'none' });
   });
 });
 
 describe('reviveKitPinView, the view on a drift row', () => {
   it('revives each of the three shapes as it was', () => {
-    for (const v of [{ state: 'none' }, { state: 'unreadable', detail: 'x' }, { state: 'pinned', pin: PIN, check: 'holds' }]) {
+    for (const v of [{ state: 'none' }, { state: 'unreadable', detail: 'x' }, { state: 'unreadable', detail: 'x', route: 'other' },
+      { state: 'pinned', pin: PIN, check: 'holds' }, { state: 'pinned', pin: PIN, check: 'route-absent' }]) {
       expect(reviveKitPinView(JSON.parse(JSON.stringify(v)))).toEqual(v);
     }
+  });
+  it('an unreadable view\'s route is one of its three words, else the field is dropped (the view stays readable)', () => {
+    expect(reviveKitPinView({ state: 'unreadable', detail: 'x', route: 'weird' })).toEqual({ state: 'unreadable', detail: 'x' });
   });
   it.each([
     ['a non-object', 'pinned'],

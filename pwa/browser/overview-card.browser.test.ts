@@ -14,7 +14,9 @@
 //   - "folding at the newest turn keeps the reader at the newest turn": the chat widens and the reader stays, and stays
 //     again when the card is shown again;
 //   - "a float taller than the room above the composer stops above it": a card of thirty tasks and twelve mail rows, every
-//     fold opened, so the float's height cap is what keeps the composer clear (fix round 1, review 4487 F6);
+//     fold opened once (the Tasks section's "show N more" and the Mail strip's head; the case asserts all thirty tasks and
+//     twelve mail rows are drawn), so the float's height cap is what keeps the composer clear (fix round 1, review 4487 F6;
+//     wave C, C0, review 4502 F-A);
 //   - "the Overview button's word sits beside its glyph" at a desk (`chat.css`'s `.chat-head .keycap--overview`), and
 //     "under touch emulation it is at least 44 px".
 //
@@ -55,7 +57,8 @@ const frames = (id: string): object[] => [
   }] },
 ];
 // A session whose card is taller than the room above the composer (fix round 1, review 4487 F6): thirty tasks and twelve
-// mail rows, every fold opened, so "the float never covers the composer" reds when the float's height cap goes.
+// mail rows, every fold opened once (Tasks' "show N more" and the Mail strip's head), so "the float never covers the
+// composer" reds when the float's height cap goes.
 const TALL = 'lane-a-project-a-long-ridge';
 const tallFrames = (id: string): object[] => [
   backlogFrame(EVENTS),
@@ -290,13 +293,24 @@ describe('the column across visits, the pane and the reader (from the rail file,
         expect((await measure(page)).placement).toBe('float');
         await page.locator(DOOR).click();
         await page.waitForSelector('#overview[data-open="true"]');
-        // Every fold opened: the lists draw all their rows.
+        // Every fold opened once, each by its own door while it is closed: the Tasks section's "show N more"
+        // (`.insp-more`, which keeps its class when open, so only a closed one is clicked) and the Mail strip's head.
+        const closedFold = '#overview [aria-expanded="false"]:is(.insp-more, .mail-strip-head)';
         for (let i = 0; i < 4; i += 1) {
-          const more = page.locator('#overview .insp-more');
-          if ((await more.count()) === 0) break;
-          await more.first().click();
+          const fold = page.locator(closedFold);
+          const was = await fold.count();
+          if (was === 0) break;
+          await fold.first().click();
+          await page.waitForFunction((n) => document.querySelectorAll(n.sel).length < n.was, { sel: closedFold, was });
         }
         await page.waitForTimeout(200);
+        // Said truly (wave C, C0; review 4502 F-A): every fold is open, so every task and every mail row is drawn.
+        const drawn = await page.evaluate(() => ({
+          closed: document.querySelectorAll('#overview [aria-expanded="false"]:is(.insp-more, .mail-strip-head)').length,
+          tasks: document.querySelectorAll('#overview .insp-tasks > li').length,
+          mail: document.querySelectorAll('#overview .mail-strip-row').length,
+        }));
+        expect(drawn, 'every fold opened once: thirty tasks and twelve mail rows drawn').toEqual({ closed: 0, tasks: 30, mail: 12 });
         const o = await measure(page);
         const content = await page.evaluate(() => document.getElementById('overview')!.scrollHeight);
         expect(content, 'not vacuous: the card is taller than the room above the composer')
