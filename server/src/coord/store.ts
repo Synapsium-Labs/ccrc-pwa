@@ -77,6 +77,8 @@ import * as ladder from './overlordLadderStore.js';
 import * as readiness from './overlordReadinessStore.js';
 import { txWithAuthorityReceipt } from './overlordAuthorityJournal.js';
 import * as sequence from './overlordSequenceStore.js';
+import type { DocCommentsErasePass } from './docCommentsPorts.js';
+import { eraseDueInTx } from './docCommentsStore.js';
 import { openRunRequestRefusalOf, requestCitationsOf, requestOwnerOf } from './overlordRequestStore.js';
 import type { RequestOwnerRead, RequestRefusal } from './requestMail.js';
 import * as outbox from './pushOutboxStore.js';
@@ -5896,6 +5898,8 @@ export class CoordStore {
   sequenceOldest(limit: number): ReturnType<typeof sequence.sequenceOldest> { return sequence.sequenceOldest(this.db, limit); }
   pruneSequenceThrough(through: number, keep: readonly number[]): ReturnType<typeof sequence.pruneSequenceThrough> { return sequence.pruneSequenceThrough(this.db, through, keep); }
   recordInboxAcknowledgement(id: number, at: number): sequence.StampAnswer { return sequence.stampInboxAcknowledgement(this.db, id, at); }
+  /** Comments on a document section (D-9227): the erase lane's one pass, `docCommentsStore.ts#eraseDueInTx`, so no lane holds the handle. */
+  eraseDocComments(now: number): DocCommentsErasePass { return eraseDueInTx(this.db, now); }
   /** IN-TX seam: Confirm calls this inside its existing transaction after appending the Confirm record. */
   applyRestore(stricter: ladder.StricterLadder, confirmSequence: number, at: number): void { ladder.applyRestoreInTx(this.db, stricter, confirmSequence, at); }
   /** Overlord §3.3.11: the start report's one writer, idempotent on the hook's report id (`continuityStore.ts`). */

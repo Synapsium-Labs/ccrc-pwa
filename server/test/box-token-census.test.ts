@@ -1557,19 +1557,21 @@ describe('the docs surface: twenty session-gated doors, no box token, no /docs r
 
 // ── comments on a document section: the reader's doors (spec 2026-11-30-docs-section-comments-design.md §8, §10) ──────
 //
-// `server/src/coord/docCommentsRoutes.ts` registers the reader's doors: in SC1 the destination read. Each is session-gated
+// `server/src/coord/docCommentsRoutes.ts` registers the reader's doors: the destination read (SC1), and the send and the
+// console's list (SC2). Each is session-gated
 // behind the account gate, NOT EXEMPT, and consults no box token, so the census is the docs surface's: every registration
 // the file holds is a door in `DOC_COMMENT_READER_DOORS`, in both directions, and the file is no lane source. Like the docs
-// doors it joins neither `SESSION_ONLY_ALL` nor `ALL_LANES`: a read is not a coordination write, so CLAUDE.md's box-token
-// bullet owes it no sentence and no number word moves. The coordinator's doors (SC3) live in another file, as lanes.
+// doors it joins neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so no number word moves; the send (SC2) writes `coord.db` with no
+// box token, and the sentence that names the three doors in CLAUDE.md's box-token bullet lands in a pull request of its own once
+// the coordinator's side (SC3) is on main. The coordinator's doors (SC3) live in another file, as lanes.
 describe('comments on a document section: the reader doors are session-gated, no box token (spec 2026-11-30 §10)', () => {
   const READER_SRC = read('server/src/coord/docCommentsRoutes.ts');
   /** Hand-kept for the NAMES only: the case below derives the same set from the file and compares in both directions. */
-  const DOC_COMMENT_READER_DOORS = ['/api/doc-comments/destination'];
+  const DOC_COMMENT_READER_DOORS = ['GET /api/doc-comments/destination', 'POST /api/doc-comments', 'GET /api/doc-comments'];
   const pathOf = (k: string): string => k.slice(k.indexOf(' ') + 1);
 
   it('DOC_COMMENT_READER_DOORS is exactly what the reader file registers, in both directions', () => {
-    expect(registrationsIn(READER_SRC).map((r) => pathOf(r.key)).sort(),
+    expect(registrationsIn(READER_SRC).map((r) => r.key).sort(),
       'docCommentsRoutes.ts and DOC_COMMENT_READER_DOORS disagree — a door was registered, or a name listed, on one side only')
       .toEqual([...DOC_COMMENT_READER_DOORS].sort());
   });
@@ -1580,7 +1582,7 @@ describe('comments on a document section: the reader doors are session-gated, no
     for (const k of registrationsIn(READER_SRC).map((r) => r.key)) {
       expect(read('server/src/auth/gate.ts'), `${k} is EXEMPT — the reader's doors sit behind the auth gate`).not.toContain(`  ['${k}',`);
     }
-    for (const door of DOC_COMMENT_READER_DOORS) {
+    for (const door of DOC_COMMENT_READER_DOORS.map(pathOf)) {
       expect(SESSION_ONLY_ALL, `${door} was counted as a coordination write`).not.toContain(door);
       expect(ALL_LANES.map(pathOf), `${door} was counted as a box-token lane`).not.toContain(door);
     }

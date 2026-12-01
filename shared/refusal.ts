@@ -407,9 +407,15 @@ export type ArtifactMintRefusal = keyof typeof ARTIFACT_MINT_REFUSALS;
  *  word joins in the wave whose door first sends it; none is in `GENERIC_REFUSALS`, and `no-owner` is not reused. SC1, the
  *  destination read: 400 for a path that is not Markdown, 409 for a document no programme or two programmes own, 503 for an
  *  owner or a coordinator this server could not measure. The words it shares with older tables (`programme-ended`,
- *  `programme-unknown`, `programme-provisional`, `no-coordinator`, `auth-off`, `bad-request`) keep those tables' statuses. */
+ *  `programme-unknown`, `programme-provisional`, `no-coordinator`, `auth-off`, `bad-request`) keep those tables' statuses.
+ *  SC2, the send: 409 for a section that is not at the stated lines, a draft whose bytes are not its head's, a version that
+ *  moved and an owner or coordinator that changed since the preview; 503 for a version the server could not read; 400 for a
+ *  text that is too long or empty after the text rule. `key-conflict`, `too-large`, `too-many` and `unavailable` keep
+ *  their tables' statuses. */
 export const DOC_COMMENT_REFUSALS = {
   'not-markdown': 400, 'document-unowned': 409, 'owner-ambiguous': 409, 'owner-unmeasured': 503, 'coordinator-unmeasured': 503,
+  'section-not-found': 409, 'draft-uncommitted': 409, 'version-moved': 409, 'owner-changed': 409, 'version-unreadable': 503,
+  'too-long': 400, 'empty': 400,
 } as const;
 export type DocCommentRefusal = keyof typeof DOC_COMMENT_REFUSALS;
 /** The box frames read's own words (Desktop polish wave 187, `GET /api/testbox/frames`), each with its one status, spread into
