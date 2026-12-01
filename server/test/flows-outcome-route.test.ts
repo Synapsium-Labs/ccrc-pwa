@@ -3,6 +3,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { SECRET_MASK } from '../../shared/api.js';
 import { buildServer } from '../src/server.js';
 import { Bus } from '../src/bus.js';
 import { openCoordDb } from '../src/coord/db.js';
@@ -105,6 +106,16 @@ describe('POST /api/coord/programmes/:slug/flow-outcome', () => {
     const gone = await post(r.app, URL_A, { ...as(), block: 'build', outcome: 'done' });
     expect(gone.statusCode, gone.body).toBe(409);
     expect(gone.json()).toMatchObject({ ok: false, error: 'conflict', detail: 'the pinned version cannot be read' });
+    expect(count(r.coord)).toBe(0);
+  });
+
+  it('masks an assembled credential in a refusal and records nothing', async () => {
+    const r = await rig();
+    const secretShape = ['sk', 'or', 'v1', 'a1'.repeat(32)].join('-');
+    const res = await post(r.app, URL_A, { ...as(), block: 'build', outcome: secretShape });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ ok: false, error: 'conflict', detail: expect.stringContaining(SECRET_MASK) });
+    expect(res.body.includes(secretShape)).toBe(false);
     expect(count(r.coord)).toBe(0);
   });
 

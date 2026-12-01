@@ -284,8 +284,8 @@ describe('the Flows doors', () => {
     const d1 = runOf('programme-d', 1, 'parked-by-a-newer-build');
     // (e) wave 1 has an open work run and a NEWER closed one: the open run stands for the wave, so the store's `open` column
     // must be read, never taken as constant (wave 9's round 2 review). Both are opened closed, then the older one reopened.
-    const e1 = runOf('programme-e', 1, 'abandoned');
-    runOf('programme-e', 1, 'abandoned');
+    const e1 = runOf('programme-e', 1, 'done');
+    runOf('programme-e', 1, 'done');
     coord.db.prepare("UPDATE runs SET state = 'working' WHERE id = ?").run(e1);
     const res = await app.inject({ method: 'GET', url: `/api/flows/${id}/programmes` });
     expect(res.statusCode, res.body).toBe(200);
