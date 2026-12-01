@@ -11,7 +11,9 @@
 // - wave 2: "Use for new programmes" sends one PUT to `/api/flows/default`, the editor then offers "Stop using…", a pinned
 //   flow shows its pin, its delete is refused `flow-pinned` and said in words, and the list marks the default and the pin.
 // - wave 3a: a pinned flow's page reads `/api/flows/1/programmes` once and lists each programme with its step and the fact read.
-// Nothing here runs a flow: waves 1 to 3a are definitions, the store, the doors, the editor, sharing, the pin and a read.
+// - wave 3b: a programme's newest reported outcome shows under it, with what the flow would do, said as not acted on.
+// Nothing here runs a flow: waves 1 to 3b are definitions, the store, the doors, the editor, sharing, the pin, reads and a
+// shadow record.
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> CCRC_SHOTS=<a directory> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/flows-screen.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -263,6 +265,35 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Flows screen at $width px'
       expect(reads).toEqual(['GET /api/flows/1/programmes']);
       expect(await page.evaluate(sideways), 'sideways scroll with the programmes shown').toBe(0);
       await shoot(page, `flows-editor-programmes-${width}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  // Flows wave 3b: a programme's newest reported outcome, and what the flow would do, said as not acted on. The longest line
+  // the engine words (`send <role> <block> bytes=<n> missing=<vars>`) wraps inside the page.
+  it('wave 3b: the last reported outcome shows under its programme, as not acted on, and nothing scrolls sideways', async () => {
+    const { ctx, page, errors } = await openFlows(width, '/flows', 'text=Template A');
+    try {
+      const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+      const pinned = { ...SUMMARY, latestVersion: 1, pinnedBy: 1 };
+      await ctx.route('**/api/flows/1', (route) => route.fulfill(json({ ...answerOf([1]), flow: pinned })));
+      await ctx.route('**/api/flows/1/programmes', (route) => route.fulfill(json({ programmes: [
+        { slug: 'programme-a', title: 'Programme A', version: 1,
+          position: { blockId: 'build', blockTitle: 'Build, test first', why: 'run 12 is working (wave 2 of 3)' },
+          lastOutcome: { blockId: 'brainstorm', blockTitle: 'Brainstorm the design', outcome: 'done', nextBlock: 'write-plan',
+            wouldSend: 'send coordinator write-plan bytes=1834 missing=spec.path,plan.path', at: 1 } },
+      ] })));
+      await page.goto(server!.origin + '/flows/1');
+      await page.waitForSelector('.flow-step', { timeout: 20_000 });
+      const line = page.getByText('Last reported: Brainstorm the design → done; the flow would send coordinator write-plan '
+        + 'bytes=1834 missing=spec.path,plan.path (not acted on yet)', { exact: true });
+      await expect.poll(() => line.count()).toBe(1);
+      await line.scrollIntoViewIfNeeded();
+      expect(await line.isVisible()).toBe(true);
+      expect(await page.evaluate(sideways), 'sideways scroll with the outcome shown').toBe(0);
+      await shoot(page, `flows-editor-outcome-${width}`);
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();
