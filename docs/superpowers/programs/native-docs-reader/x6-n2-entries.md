@@ -1,0 +1,138 @@
+# x6-n2-entries: the session document drawer, build wave 3 (programme wave 84)
+
+The task note for build wave 3 of the session document drawer, the remaining ways in, for the coordinator to fold into the
+ledger. Plan: `docs/superpowers/plans/2026-11-30-docs-session-drawer.md`, "Build wave 3", Tasks 3.1 to 3.4. Spec:
+`docs/superpowers/specs/2026-11-30-docs-session-drawer-design.md`. Base: `main` at `d4511b0d71` (wave 2, #3967). Every
+check ran through the fleet test wrapper's local option, one file or one group at a time, in the foreground, two workers.
+Real Chrome here is the box's Chrome for Testing 153.0.8010.12; the merge queue's is 158, which this wave did not run.
+
+## Task 0: what wave 2's last two reviews carried
+
+Each item is a commit of its own, red first, or a pin of code that already behaved, said as such.
+
+**1. Pins of the sheet focus hook's window-blur refocus** (`pwa/test/sheet-blur-refocus.test.tsx`, new, beside the owner's
+stacked-sheet focus file; the owner's yes, through the coordinator, for the new file as it is). Eight jsdom cases: animation
+frames are queued by a stubbed `requestAnimationFrame` and run by hand, an iframe is made the active element by a stubbed
+getter (jsdom would not keep a real frame focused against the dialog's trap), and only the focus calls the frames make are
+counted. At `d4511b0d71`: 8 of 8; with the owner's stacked-sheet and single-sheet focus files, unchanged, 32 of 32. Each guard
+deleted alone in a scratch copy of the sheet file, run, restored (the final restore: diff empty, 8 of 8):
+
+| Guard deleted alone | Cases red |
+|---|---|
+| the re-ask inside the frame (the frame focuses the panel captured at the blur) | 3 only (a second sheet opened between the blur and the frame) |
+| the topmost test | 2 and 3 (two sheets open: only the top one refocuses) |
+| the cancel on close | 4 only (the sheet closed and reopened between the blur and the frame) |
+| the listener's removal on close | 5 only (closed, reopened, one blur: one focus) |
+| the iframe clause | 6 only (a plain element outside the sheet active) |
+| the open clause (`isOpen`) | none |
+| the inside-the-panel test | 7 only (an iframe inside the panel active) |
+| the in-handler cancel | 8 only (two blurs before the frame: one focus) |
+
+The re-ask and the cancel are told apart, which the last review could not do: case 3 needs the re-ask (no close, so no
+cancel), case 4 the cancel (the reopened sheet passes the re-ask again). The open clause has no case, and the file's header
+says why in one measured sentence: the effect runs only while the sheet is open, so its cleanup cancels the frame and removes
+the listener before a closed sheet could be asked, and the topmost test refuses a panel no longer open. Measured on the way:
+a panel under another open sheet is hidden from the accessibility tree, so the cases read it with `hidden: true`.
+
+**2. The hook's doc comment** (`ui/src/primitives/sheet.tsx`, comment only). The two sentences that said the hook moves the
+focus "on exactly two events" and "never again while open" now carry the owner's wording, given through the coordinator for
+this change: three points only, on open, on close, and back from a frame outside the sheet when the window blurs. Four lines
+in, three out, every one a comment line; the design system's compile check exits 0.
+
+**3. The packet.** Both diffs against `main` at `d4511b0d71` went to the coordinator before either file was edited, and the
+sheet file was claimed before its edit. Nothing else in it changed.
+
+**4. Wave 2's browser file** (in a scratch copy at a Task 0 head, Chrome 153):
+- The switch-away control can now fail: before the made-up window blur and focus it moves the focus to the body (a focusout
+  with no related target, which the sheet's trap lets go), and asserts nothing moves. With the hook's iframe clause deleted it
+  goes red at both widths ("no focusin or focusout on the page across the switch: expected 1 to be +0"); restored, green. A
+  child of the sheet (its Cancel) cannot make it fail: the hook returns at its inside-the-panel test first, as the case says.
+- The Escape tail of the forced drawer case names the opener it expects: the drawer's own reader frame, which the external-link
+  sheet records as its opener.
+- The two frame controls are one case: a frame inside the open drawer keeps the focus a click gave it, and again after the
+  sheet is cancelled and the frame takes the focus.
+- `openDocsPage` became `withDocsPage(view, body)`: the route, the page load and the 90 s wait for the reader run inside the
+  try that closes the context.
+- Runs: the focus describe, 8 passed; with the Docs page's describe, restored, 10 passed.
+
+**5. From the review of wave 2's first fix round.**
+- A push that returns without writing an entry (no browser measured does this; the shape is answered all the same): the
+  router's own pop after the push showed the session's entry, which the decider read as Back leaving the drawer, so the tap
+  did nothing. The decider now has a row for the push's own pop (`stay`, whatever is shown) and the hook marks its push while
+  it runs. Red first: the seam case (the drawer never appeared) and the decider's row (`expected 'close' to be 'stay'`);
+  green after. Measured on the way: the router numbers the session's unnumbered entry on that pop (`docsIdx`), which is
+  harmless, so the case reads the token and `history.length`, not the state object. The real-Chrome case (the page's
+  `pushState` made a no-op before the tap) went red at both widths with the hook answering `own: false` (the drawer closed at
+  the push's own pop, so its panel never showed), and green restored: its describe, 28 passed.
+- The entry keeps the first opening's give-back across a second opening, a `null` one (a command's) included. Red first
+  (`expected <a> to be null`), green after.
+- A second opening keeps the first document one step behind it: a pin of code that already did so, written after it; with the
+  drawer's follow of a second opening made a replace, it goes red alone (78 other drawer and seam cases green); restored.
+- The opening's stop reads the keyboard's inset before it stores it: `keyboardInsetNow` (`pwa/src/lib/keyboard.ts`) is the
+  one reading, which the inset hook now follows too. A drawer opened with the keyboard up on a window too short for rest
+  stored rest and dropped to it when the keyboard went down; it now stores expanded. Red first (`expected 'rest' to be
+  'expanded'`).
+- `SHEET_REST_SHARE` is registered in the skin census's `NOT_A_SKIN` (a number, not a class). Red first (`expected 'Sheet'
+  to be undefined`).
+- Words: the decider's and the hook's comments no longer name a browser rate limit; the hook's header says a close or a
+  leave touches history only when the drawer's entry is on top, and what the browser's own Back costs after a refused push
+  (the unsent text goes with the screen; on a first entry Back leaves the tab or the app); the entry table's titles print its
+  answers; wave 2's note and the plan count the session screen's hunks as five that only add, Task 0's comment change as
+  three lines out and four in, and the red-first claims less the two controls.
+
+**6. Wave 2's note.** The hidden-tab view's last bullet is corrected in place (the switch blurs the reader frame's window,
+not the page's, and the one queued animation frame waits), and "the frame" there is now "the queued animation frame". The
+four counts of fix round 2 name the head they ran at, `f391689ca0`, and the fifty runs say they were repeated through a count
+set in the working tree for that run only.
+
+## Task 3.1: absolute links to this origin's Docs (`pwa/src/lib/sameOriginDocs.ts`)
+
+`sameOriginDocsHref(text, origin)`, ring L1, answers the root-relative address (path, query, fragment) of an absolute `http:`
+or `https:` URL on exactly `origin` (scheme, host and port), with no user info, whose path is a Docs page; `null` for anything
+else. The chat's link arm (`markdown.tsx`) asks it after `routedHref`, and `linkify` (`MessageBubble.tsx`) for a bare URL,
+before the external fallback. Red first: the function's table (the module absent), four chat-link cases (a Markdown link, a
+GFM autolink and a bare URL in a user message, each still external; a modified click prevented by the old external arm),
+and the seam case (the href still absolute). Another origin's Docs-shaped link stays external before and after (controls).
+
+## Task 3.2: the session menu's item and the session-docs command (`pwa/src/lib/useTabLink.ts#useFollowLink`)
+
+`useFollowLink` asks, in `useTabLink`'s order, the Docs host, then the session's drawer opener for a Docs address (with no
+element: a command hands over none), then the tab. Red first: the hook's opener case, the menu item, the palette's command and
+the command run as a door (the overview card's path). The host case and the Up action's case (under a spy opener, the head's
+"Up one level" inside an open drawer stays in it, the spy unasked, the entry unchanged) were green before, as the order's
+controls; with the opener asked before the host, both go red; restored. The menu item's focus at close was red after the hook
+changed: the drawer read "the element focused at its opening" in its first render, while the focus was still on the menu
+item that then left, so the close fell back to the chat region. It reads it in its mount effect now: the menu, closing in the
+same commit, gives the focus back to its button in its own effect's cleanup, which runs first. The cases are in
+`docs-drawer-seam.test.tsx`, which mounts the drawer with fixture loaders; `session-flows.test.tsx` runs unchanged. The
+fleet's action sheet's Docs row still moves the tab (`session-docs-link.test.tsx`, unchanged). The ten files around it
+(seam, drawer, session flows, command layer, the actions sheet, session docs link, Docs tab links, the Docs page's own tab,
+chat links, the host's sites): 446 passed; the app's compile check exits 0.
+
+## Task 3.3: Previous (`pwa/src/docs/DocsDrawer.tsx`), D-9236
+
+Previous is the drawer's own step back through the documents opened in it, in memory: the adapter's `canGoBack` and
+`goBack`. The spec drew it in the drawer's bar; that bar is the shared sheet's, with no place for a control of the caller's,
+and this wave changes the sheet no further than its comment, so it is the body's first row, directly under the bar and above
+the Docs head (D-9236, the coordinator's number for this departure; the spec now says so). Its word is `DRAWER_WORDS.previous`
+and its name the plain word: the adapter exposes no address before the current one, so naming the target would widen it. No
+row is drawn when there is nothing to go back to. Red first: its word, and the case that a link followed inside the drawer
+offers Previous, which returns to the first document and its place and is then gone, with no history call.
+
+The focus when Previous leaves while it holds it: it rests on the drawer's panel (the dialog, named by its document), where
+the drawer puts it on open, never on the body. That is the dialog's own focus scope (its observer moves the focus to the
+panel when a focused child leaves the document), not code of the drawer's: a give-back of the drawer's own, written first,
+changed nothing when deleted, so it was removed. The cases were green on first run for that reason; with the row kept
+mounted and hidden instead of removed, both go red (the row still in the document). The real-Chrome cases are under Task 3.4.
+
+## Task 3.4: the browser proof
+
+(Measured below.)
+
+## Deviations and notes for the ledger
+
+- **D-9236**, defined in the plan's deviations section: Previous is drawn directly under the drawer's bar, not in it. Moving
+  it into the bar needs a slot in the shared sheet, its owner's to add.
+- Order: item 4 and the real-Chrome case of item 5 were built in a scratch copy at a Task 0 head, alongside Task 3.1, and
+  picked onto the branch before it; nothing of Task 3.1 was in their builds.
+- The plan and wave 2's note are edited by this branch; the head commit of the push carries `Ledger-Edit:`.

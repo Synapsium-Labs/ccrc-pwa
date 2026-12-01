@@ -776,6 +776,18 @@ on you item 3; if the operator chose the palette, this edit is dropped).
 **Browser files:** changes `pwa/browser/docs-drawer.browser.test.ts` (wave 2's). Runs `chat-links.browser.test.ts`
 unchanged.
 
+**As built.** Before Task 3.1 the wave paid what wave 2's last two reviews carried (its Task 0, in the task note): jsdom pins
+of each guard of the sheet focus hook's window-blur refocus in a new file beside the owner's stacked-sheet focus file
+(`pwa/test/sheet-blur-refocus.test.tsx`), and the hook's doc comment in the owner's wording (`ui/src/primitives/sheet.tsx`,
+comment only); the drawer's browser file's focus controls; a push that returns without writing an entry, which now opens the
+drawer (the decider's row for the push's own pop); the first opening's give-back kept by a second; the opening stop read
+with the keyboard's inset (`keyboardInsetNow`, `pwa/src/lib/keyboard.ts`); the rest share registered as no skin class
+(`pwa/test/design-system-boundary.test.ts`); words and counts in wave 2's note and this plan. So the files claimed beyond
+the list above were those, `pwa/src/session/useSessionDocsDrawer.ts`, `pwa/src/session/drawerEntry.ts`,
+`pwa/test/drawer-entry.test.ts`, `pwa/src/docs/docsDrawer.css` (Previous's row), `pwa/src/session/docsDrawerOpener.ts` and
+`pwa/src/session/SessionFlows.tsx` (comments), the spec and wave 2's note. Task 3.2's cases went in
+`docs-drawer-seam.test.tsx`, which mounts the drawer with fixture loaders; `session-flows.test.tsx` runs unchanged.
+
 ### Task 3.1: Absolute links to this origin's Docs (L4)
 
 **Files:**
@@ -822,6 +834,11 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   Run. Expected: FAIL.
 - [ ] **Step 2: Implement.** Run. Expected: PASS. Then the mutant: put the opener before the host in `useFollowLink`;
   expected FAIL on the Up action case; restore. Run `command-layer` and `session-actions-sheet` unchanged.
+
+  As built: `DocsDrawer` reads the element focused at its opening in its mount effect, not its first render. The menu closes
+  in the same commit and gives the focus back to its button in its own effect's cleanup, which runs first, so a close of a
+  drawer the menu opened returns the focus to the menu's button (its case was red until then: the focus went to the chat
+  region, because the render had read the menu item, which then left).
 - [ ] **Step 3: Commit.**
 
 ### Task 3.3: Previous (only if the operator kept the default)
@@ -832,6 +849,11 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
 - [ ] **Step 1: Write the tests**: no Previous on open; after a link followed inside the drawer, Previous returns to the
   first document and its place, and disappears; it never changes `history.length`. Run. Expected: FAIL.
 - [ ] **Step 2: Implement** with the adapter's `canGoBack` and `goBack`. Run. Expected: PASS. Commit.
+
+  As built: Previous is the body's first row, directly under the bar (D-9236), its word `DRAWER_WORDS.previous`, its name the
+  plain word (the adapter exposes no address before the current one, so naming its target would widen the adapter). No row
+  is drawn when there is nothing to go back to. When it leaves while it holds the focus, the dialog's own focus scope moves
+  the focus to the drawer's panel (measured; no code of the drawer's), and a case pins it in jsdom and in real Chrome.
 
 ### Task 3.4: The browser proof and the hand-off
 
@@ -848,6 +870,12 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
 
 ## Deviations found
 
-None numbered. No number was issued for this plan, and none is used. One departure from the plan's order is recorded where it
-happened, by the coordinator's ruling on the review of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so
-those cases have no red of their own, and their mutation rows stand as the proof (Task 2.5 Step 1, Task 2.6 Step 1).
+- **D-9236** (build wave 3, Task 3.3): the spec drew Previous in the drawer's bar (Waiting on you, item 2; D14). That bar is
+  drawn by the shared sheet's `stops` arm, which has no place for a control of the caller's, so the drawer draws Previous
+  itself as the first row of its body, directly under the bar and above the Docs head, and draws no row at all when there is
+  nothing to go back to. Moving it into the bar needs a slot in the shared sheet, which is its owner's to add. The spec now
+  says "directly under the drawer's bar" (Waiting on you, item 2; and §6.3's tab order and §7.1 name the row).
+
+One departure from the plan's order is recorded where it happened, with no number, by the coordinator's ruling on the review
+of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so those cases have no red of their own, and their mutation
+rows stand as the proof (Task 2.5 Step 1, Task 2.6 Step 1).

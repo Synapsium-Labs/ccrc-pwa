@@ -378,7 +378,7 @@ The session screen's keyboard handling runs today whatever is open: `useKeyboard
 
 - **The dialog's name.** The Sheet names its dialog by its `title`. The drawer passes the name of the page it shows: a document's file name, or a listing's section or project, derived from the drawer's current address by a pure helper in `pwa/src/docs/docsDrawerWords.ts` over the screen's own parser (`parseDocsPage`). It changes as the drawer follows a link.
 - **Open.** Focus goes to the panel, so a screen reader hears that name.
-- **Inside.** Tab order: the drawer's bar (its controls; the handle is not a stop), then the Docs head, then the document. The trap holds focus in the drawer.
+- **Inside.** Tab order: the drawer's bar (its controls; the handle is not a stop), then Previous when it is shown (directly under the bar, D-9236), then the Docs head, then the document. The trap holds focus in the drawer.
 - **Close.** Focus returns to the element the seam handed over, if it is still in the document. A command (L5, L6, L6b) hands over no element: for it, and for a link whose element has gone (its transcript row left the virtual list), focus goes to the element that was focused when the drawer opened, if it is still in the document, else to the session screen's root region. That region is made focusable for this (`tabIndex={-1}`), with `role="region"` and an accessible name from the session's display name. The session's header is not used because another programme holds it this week (§11.2).
 - **Phone keyboard.** Returning focus never focuses the composer, so closing never opens the keyboard.
 
@@ -429,7 +429,7 @@ This section says how the Docs head behaves at the drawer's widths and what the 
 ### 7.1 The head's row
 
 The head decides its layout as it does on the page: the compact head below the Docs compact width (`pwa/src/docs/DocsHead.tsx#DOCS_COMPACT_QUERY`, a media query on the window), and at a desk the row's stages (`useRowStage`, `pwa/src/docs/docsHeadWords.ts#ROW_STAGES`), which measure the row itself. The drawer spans the window's width at every size, so the window query and the row's own width agree with the page's and nothing in the head is told it is in a drawer.
-The drawer's own bar sits above the Docs head and takes no room from its row.
+The drawer's own bar sits above the Docs head and takes no room from its row. Previous, when it is shown, is a row of its own between them (D-9236), and takes none either.
 
 ### 7.2 Open in browser
 
@@ -565,7 +565,7 @@ none - design of a reading surface of the native Docs reader programme; it ships
 ### Waiting on you
 
 1. **Back closes the drawer.** The coordinator amended its own decision: opening the drawer adds one history entry, so Back, and a phone's Back gesture, close the drawer and leave the session as it was, with its unsent message. Closing it any other way steps off the entry, and Forward does not reopen it. The alternative is a drawer with no history at all, where Back leaves the session. Recommended default, which the build takes if you do not answer: **Back closes the drawer**.
-2. **A Previous control in the drawer.** Following a link inside the drawer moves the drawer to another document. Should the drawer have its own Previous, which steps back through the documents opened in it and never touches the browser's history? Recommended default: **yes**, drawn in the drawer's bar, hidden when there is nothing to go back to.
+2. **A Previous control in the drawer.** Following a link inside the drawer moves the drawer to another document. Should the drawer have its own Previous, which steps back through the documents opened in it and never touches the browser's history? Recommended default: **yes**, drawn directly under the drawer's bar (D-9236), hidden when there is nothing to go back to.
 3. **Ctrl or Cmd+K while the drawer is open.** Inside the document it is the reader's own quick jump either way. With focus on the drawer's bar or head, should it open the console's palette (whose session commands would act on the session behind the drawer), or do nothing? Recommended default: **nothing**, so the palette never opens over the drawer.
 4. **A third, low stop.** Should the drawer also rest low (about a third of the height), so that you can read the session and keep the document open? Recommended default: **no**, two stops (rest and expanded, opening expanded on a short window); a drag down past rest closes.
 
