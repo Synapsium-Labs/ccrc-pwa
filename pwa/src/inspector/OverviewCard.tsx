@@ -30,6 +30,13 @@
 // there on every close, however the sheet was opened. A widening to a desk that takes the handle or the open sheet away
 // puts the focus on the Overview button, never the body.
 //
+// THE LANDING SECTION (plan wave E2, wave 218): the card fills its Landing slot with `LandingSection`, the session's
+// project's landing line with this session's PR marked, at every placement; the project and the PR are the row's, read
+// once here, and before the first fleet frame there is no row and no section. The card holds the visit's memory of it
+// (`useLandingVisit`, fix round 1 of wave 218): whether the section drew this project's line in this session's visit, so
+// a fold, a closed float or sheet and a crossing keep the ruling A's "it outlives a line it drew", and another session
+// starts without it.
+//
 // At every placement it publishes `{ placement, open, toggle }` (`overviewTarget.ts`) for the command layer, the header's
 // Overview button at a desk and the handle on a phone (`overviewDoor`).
 //
@@ -41,6 +48,7 @@ import { Icon, Sheet } from '@ccrc/ui';
 import { commandDoor } from '../command/door';
 import { useSessionHeaderView, type SessionHeaderProps } from '../session/SessionHeader';
 import { focusShownLandmark } from '../skins/frame';
+import { LandingSection, useLandingVisit } from './LandingSection';
 import { OverviewHandle } from './OverviewHandle';
 import { OverviewSections } from './OverviewSections';
 import { overviewHoldsStrips, overviewOpensOn, type OverviewPlacement } from './overviewPlacement';
@@ -75,6 +83,12 @@ export function OverviewCard({ inputs, placement, chatRef }: {
   chatRef: RefObject<HTMLElement | null>;
 }): ReactNode {
   const view = useSessionHeaderView(inputs);
+  // The Landing slot (plan wave E2, wave 218): one element, handed to the column, the float and the sheet alike.
+  const row = inputs.session;
+  const landingVisit = useLandingVisit(row?.id ?? null);
+  const landingSlot = row === null
+    ? null
+    : <LandingSection project={row.project} pr={row.pr?.number ?? null} visit={landingVisit} />;
   // Open or folded, one answer per placement (the coordinator's ruling 1, fix round 1): the column's stands for the whole
   // visit, across live crossings; the float's and the sheet's are set to their opening rule again each time the pane
   // enters them.
@@ -155,7 +169,7 @@ export function OverviewCard({ inputs, placement, chatRef }: {
           data-placement="sheet"
           data-open="true"
         >
-          <OverviewSections view={view} strips={overviewHoldsStrips(placement)} />
+          <OverviewSections view={view} strips={overviewHoldsStrips(placement)} landingSlot={landingSlot} />
         </section>
       </Sheet>
     );
@@ -193,7 +207,7 @@ export function OverviewCard({ inputs, placement, chatRef }: {
       data-placement={placement}
       data-open="true"
     >
-      <OverviewSections view={view} strips={overviewHoldsStrips(placement)} />
+      <OverviewSections view={view} strips={overviewHoldsStrips(placement)} landingSlot={landingSlot} />
     </section>
   );
 }

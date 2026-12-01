@@ -380,4 +380,9 @@ export interface FlowAnswer {
  *  placed on (review 4528 F6); absent from an older server, which a reader answers with `blockId`. */
 export interface FlowPosition { blockId: string | null; blockTitle?: string | null; why: string }
 /** Wave 3a: one programme that pins a flow, and where it is. */
-export interface FlowProgrammeRow { slug: string; title: string; version: number; position: FlowPosition }
+export interface FlowProgrammeRow {
+  slug: string; title: string; version: number; position: FlowPosition;
+  /** Wave 3b: the newest outcome its coordinator reported against this flow, recorded in shadow; absent for none (or an
+   *  older server). `blockTitle` is the block's title in the version it was reported against, null when unreadable. */
+  lastOutcome?: { blockId: string; blockTitle?: string | null; outcome: string; nextBlock: string; wouldSend: string; at: number };
+}

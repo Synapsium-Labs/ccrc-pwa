@@ -5112,13 +5112,30 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 149: user_version 148 -> 149 ──────────────────────────────────────────
+  // Flows wave 3b (plan `2026-11-20-flows-w3b.md`): the outcomes a programme's bound coordinator reports for an instruction or
+  // skill block of its pinned flow, each with the block the flow leads to and what the engine WOULD do there
+  // (`flows/outcome.ts#wouldSendOf`). The engine's shadow: a row is evidence, and nothing reads it to act. Inserted once,
+  // never updated. Writer: `server/src/flows/flowsStore.ts#recordFlowOutcome` alone. ONE NEW TABLE AND ITS INDEX: an older
+  // build at this `user_version` never names it. The slot is POSITIONAL: whoever lands later merges main and renumbers this
+  // entry, its comment and the counts by position; RE-MEASURE (it must print 148 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE flow_outcomes (
+    id INTEGER PRIMARY KEY, program TEXT NOT NULL, flowId INTEGER NOT NULL, version INTEGER NOT NULL,
+    blockId TEXT NOT NULL, outcome TEXT NOT NULL, nextBlock TEXT NOT NULL, wouldSend TEXT NOT NULL,
+    byId TEXT NOT NULL, at INTEGER NOT NULL
+  );
+  CREATE INDEX flow_outcomes_by_program ON flow_outcomes (program, flowId, at);
+  `,
+
+  // ── 150: user_version 149 -> 150 ──────────────────────────────────────────
   // The Shadow lanes card's three kit rows beside the reviewer's `kit-launch` (Kit W3; plan
   // docs/superpowers/plans/2026-12-01-kit-w3-all-lanes.md, Task 2): `kit-launch-worker`, `kit-launch-plain` and
   // `kit-launch-overlord`, each seeded `shadow` on 144's precedent, so each role goes live on its own and in shadow nothing
   // changes any launch. THREE ROWS in an existing table only: an older build opening a file at this entry's version takes rule
   // 3 and boots, and reads each row as a lane it does not know. The coordinator issued 151 (148 to 150 were in flight); the
-  // slot is by position, so whoever lands later renumbers. RE-MEASURE the slot before merge (it must print 148 before this
-  // entry is counted as 149):
+  // slot is by position, so whoever lands later renumbers. RE-MEASURE the slot before merge (it must print 149 before this
+  // entry is counted as 150):
   //     git fetch origin main
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
