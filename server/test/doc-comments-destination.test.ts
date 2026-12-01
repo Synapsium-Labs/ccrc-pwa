@@ -14,6 +14,7 @@ import type { DocOwnerFacts, DocOwnerQuery } from '../src/coord/docCommentsPolic
 import { registerDocCommentsRoutes, type DocCommentsReaderDeps } from '../src/coord/docCommentsRoutes.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { ownerFactsOf } from '../src/coord/docCommentsStore.js';
+import { commentsServer, signIn } from './docCommentsServerRig.js';
 import { mkTmp } from './tmpHelpers.js';
 
 const URL = '/api/doc-comments/destination';
@@ -184,6 +185,22 @@ describe('GET /api/doc-comments/destination', () => {
     const { app: a, calls } = await serve({ gate: dark });
     expect(await get(a, SPEC_Q)).toEqual({ status: 501, body: { ok: false, error: 'auth-off' } });
     expect(calls).toEqual({ index: 0, facts: [], readings: [] });
+  });
+
+  // SC1's last review, F3: over the REAL composition, the door's index binding is the one `server.ts` hands it (the server's
+  // own read of the Docs index on the primary node, through ccd). With the index read and the store open, a document with no
+  // tie answers `document-unowned` (409); a binding that read nothing, or read it with a dead signal, answers
+  // `owner-unmeasured` (503) instead, so it goes red here.
+  it('over the real composition, the door reads the Docs index through ccd and decides on it', async () => {
+    const rig = await commentsServer();
+    try {
+      const cookie = await signIn(rig.app);
+      const r = await rig.app.inject({ method: 'GET', url: `${URL}?project=project-a&section=plans&path=p.md&branch=ws/x`, headers: { cookie } });
+      expect({ status: r.statusCode, body: JSON.parse(r.body) as unknown }).toEqual({ status: 409, body: { ok: false, error: 'document-unowned' } });
+      expect(rig.calls.filter((c) => c[0] === 'docs-index'), 'the destination read did not reach the Docs index through ccd').toHaveLength(1);
+    } finally {
+      await rig.app.close();
+    }
   });
 
   it('asks the gate with no cap and no step-up', async () => {
