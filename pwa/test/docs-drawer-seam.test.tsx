@@ -498,6 +498,25 @@ describe('a refused push: the drawer opens with no entry, and no close or leave 
     expect(here()).toBe(SESSION_PATH);
   });
 
+  it('a push that returns without writing an entry still opens the drawer, and Close makes no history call', async () => {
+    // The shape a browser that ignores a push without throwing would give: the router's own pop still follows the push, and
+    // it shows the session's entry, with no drawer token. That pop is the push's own, so the drawer stands.
+    mount();
+    const length = history.length;
+    vi.spyOn(history, 'pushState').mockImplementation(() => {});
+    const dialog = await openBy(link(CHIP_HREF));
+    await act(async () => { await sleep(60); });
+    expect(drawerDialog(), 'the drawer stands after the push\'s own pop').toBe(dialog);
+    // The session's entry is still shown (the router may number it on that pop, as it numbers any unnumbered entry).
+    expect(drawerTokenOf(history.state)).toBeNull();
+    expect(history.length).toBe(length);
+    const spyBack = vi.spyOn(history, 'back');
+    await act(async () => { fireEvent.click(closeButton(dialog)); await sleep(60); });
+    gone();
+    expect(spyBack, 'no step back off the session\'s own entry').not.toHaveBeenCalled();
+    expect(here()).toBe(SESSION_PATH);
+  });
+
   it('a push that throws after its entry was written is an entry on top: Close steps back once', async () => {
     mount();
     const real = history.pushState.bind(history);
@@ -578,6 +597,16 @@ describe('a second opening while the drawer stands (F4)', () => {
     gone();
     expect(spyBack).toHaveBeenCalledTimes(1);
     expect(document.activeElement, 'the focus goes back to the first opener').toBe(first);
+  });
+
+  it('a first opening that handed over no element (a command) keeps that give-back when a link opens a second document', () => {
+    const { result } = renderHook(() => useSessionDocsDrawer());
+    act(() => { result.current.opener(CHIP_HREF, null); });
+    const a = document.createElement('a');
+    document.body.append(a);
+    act(() => { result.current.opener(WRITTEN_HREF, a); });
+    expect(result.current.drawer.open?.href).toBe(WRITTEN_HREF);
+    expect(result.current.drawer.open?.opener, 'the give-back stays the first opening\'s: none, so the element focused at open').toBeNull();
   });
 });
 

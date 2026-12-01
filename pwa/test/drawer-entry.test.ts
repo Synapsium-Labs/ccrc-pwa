@@ -65,7 +65,14 @@ describe('drawerEntryOnPop: the four rows of spec 6.4', () => {
     expect(drawerEntryOnPop({ shown: null, open: null })).toBe('nothing');
   });
 
-  it('takes no address: the input has exactly the two fields', () => {
+  it('the push\'s own pop: stay, whatever is shown (a push that returned without writing shows the session\'s entry)', () => {
+    expect(drawerEntryOnPop({ shown: null, open: 't1', own: true })).toBe('stay');
+    expect(drawerEntryOnPop({ shown: 't1', open: 't1', own: true })).toBe('stay');
+    // control: the same entry heard from any other pop is Back leaving the drawer's entry
+    expect(drawerEntryOnPop({ shown: null, open: 't1', own: false })).toBe('close');
+  });
+
+  it('takes no address: the input has the two tokens and whether the pop is the push\'s own', () => {
     // @ts-expect-error the decider reads the token alone; an address is not an input
     drawerEntryOnPop({ shown: null, open: 't1', address: '/session/x' });
     // @ts-expect-error a bare address is not an input either
@@ -76,13 +83,14 @@ describe('drawerEntryOnPop: the four rows of spec 6.4', () => {
 
 // A close or a leave (review F1): is the entry now shown the open drawer's own? Read from the token, never from a push call.
 describe('drawerEntryOnLeave and drawerEntryOnClose', () => {
+  // The answers come first in each row, so the title's slots print them: `%s` fills from the row's start.
   it.each([
-    ['the open drawer\'s own entry is shown', 't1', 't1', 'replace', 'back'],
-    ['a refused push: the session\'s entry, no token, is shown', null, 't1', 'push', 'none'],
-    ['another (dead) drawer token is shown', 't0', 't1', 'push', 'none'],
-    ['no drawer is open', 't1', null, 'push', 'none'],
-    ['no drawer is open and no token is shown', null, null, 'push', 'none'],
-  ] as const)('%s: a leave %s and a close %s', (_what, shown, open, leave, close) => {
+    ['the open drawer\'s own entry is shown', 'replace', 'back', 't1', 't1'],
+    ['a refused push: the session\'s entry, no token, is shown', 'push', 'none', null, 't1'],
+    ['another (dead) drawer token is shown', 'push', 'none', 't0', 't1'],
+    ['no drawer is open', 'push', 'none', 't1', null],
+    ['no drawer is open and no token is shown', 'push', 'none', null, null],
+  ] as const)('%s: a leave %s and a close %s', (_what, leave, close, shown, open) => {
     expect(drawerEntryOnLeave({ shown, open })).toBe(leave);
     expect(drawerEntryOnClose({ shown, open })).toBe(close);
   });
