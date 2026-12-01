@@ -4,8 +4,8 @@
 //
 //   * `DocsPinnedRead`, the send door's committed whole read. The adapter is the Docs plugin's (`docs/routes.ts#pinnedReadOver`),
 //     over `DocsReader.show` at `DOCS_MAX_DOC_BYTES`, through the node's read lane, as the artifact tier's tree adapter is.
-//   * `DocCommentsEraseStore`, the erase lane's one call into the store (`docCommentsStore.ts#eraseDueInTx`), as
-//     `sequenceRetentionLane.ts` reaches its store: the lane never holds the handle.
+//   * `DocCommentsEraseStore`, the erase lane's one call into the store: `CoordStore.eraseDocComments`, which runs
+//     `docCommentsStore.ts#eraseDueInTx`, as `sequenceRetentionLane.ts` reaches its store's methods: no lane holds the handle.
 import type { DocCommittedPin } from '../../../shared/docComments.js';
 import type { DocPin } from '../../../shared/docs.js';
 

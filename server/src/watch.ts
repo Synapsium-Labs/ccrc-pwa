@@ -218,7 +218,6 @@ import { rolloutListingOf, skillRolloutPass } from './coord/skillRolloutLane.js'
 import { isSkillRolloutMail } from './coord/skillRollout.js';
 import { isDocCommentMail } from '../../shared/docComments.js';
 import { runDocCommentsEraseLane } from './coord/docCommentsEraseLane.js';
-import { eraseDueInTx } from './coord/docCommentsStore.js';
 import type { PushPayload } from './push.js';
 import { noticeTitle } from './pushOutbox.js';
 import { notify, noticeSink, notifyPushOnly, questionOutboxOf, type NoticeOpts } from './notice.js';
@@ -6550,7 +6549,7 @@ export class FleetWatcher {
     const coord = this.deps.coord;
     if (!coord) return;
     await this.runLane('docCommentsErase', () => {
-      runDocCommentsEraseLane({ store: { eraseDue: (now) => eraseDueInTx(coord.db, now) }, clock: this.deps.time.clock, log: (line) => console.warn(line) });
+      runDocCommentsEraseLane({ store: { eraseDue: (now) => coord.eraseDocComments(now) }, clock: this.deps.time.clock, log: (line) => console.warn(line) });
     });
   }
 
