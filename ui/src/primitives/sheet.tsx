@@ -169,6 +169,19 @@ function radioHome(el: HTMLElement): HTMLElement {
 /** What a stops arm's `returnFocus` answers (`SheetProps['stops']`), kept in a ref by `useSheetFocus`. */
 type ReturnFocus = () => HTMLElement | 'nothing' | null;
 
+/** Whether another modal layer is open while `panel` mounts (D-9224): an open dialog that is neither this panel nor holds
+ *  it. Its focus trap stays live until this panel's own scope is on Radix's stack. */
+function overAnOpenLayer(panel: HTMLElement): boolean {
+  return [...document.querySelectorAll('[role="dialog"][data-state="open"]')].some((d) => d !== panel && !d.contains(panel));
+}
+
+/** Whether `panel` is the topmost open modal layer: the last open dialog in document order is it, holds it or is held by it. */
+function topmostLayer(panel: HTMLElement): boolean {
+  const open = [...document.querySelectorAll('[role="dialog"][data-state="open"]')];
+  const top = open[open.length - 1];
+  return top !== undefined && (top === panel || top.contains(panel) || panel.contains(top));
+}
+
 /** THE SHEET OWNS FOCUS (D-5931, spec §2.4 (b)). In on open, trapped while open (Radix's modal scope), back to the
  *  opener on close. One owner: no caller moves the focus into or out of a sheet.
  *
@@ -199,19 +212,6 @@ type ReturnFocus = () => HTMLElement | 'nothing' | null;
  *  a close and at an unmount alike and from the latest render, never closed over from the one that opened. `'nothing'`
  *  gives none back; an element still in the document takes it (a text field only on a fine pointer, as above); `null`,
  *  or an element that has left, is the default. */
-/** Whether another modal layer is open while `panel` mounts (D-9224): an open dialog that is neither this panel nor holds
- *  it. Its focus trap stays live until this panel's own scope is on Radix's stack. */
-function overAnOpenLayer(panel: HTMLElement): boolean {
-  return [...document.querySelectorAll('[role="dialog"][data-state="open"]')].some((d) => d !== panel && !d.contains(panel));
-}
-
-/** Whether `panel` is the topmost open modal layer: the last open dialog in document order is it, holds it or is held by it. */
-function topmostLayer(panel: HTMLElement): boolean {
-  const open = [...document.querySelectorAll('[role="dialog"][data-state="open"]')];
-  const top = open[open.length - 1];
-  return top !== undefined && (top === panel || top.contains(panel) || panel.contains(top));
-}
-
 function useSheetFocus(
   open: boolean,
   initialFocus: RefObject<HTMLElement | null> | undefined,
