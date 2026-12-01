@@ -364,6 +364,8 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/testbox/frames',
   // The kit's three reads (Kit W1 A8): a census `detail` is ccd's own words, and a name is what a home or an operator wrote.
   '/api/kit', '/api/kit/drift', '/api/kit/seed',
+  // The programmes on a flow (Flows wave 3a): each programme's title, which its coordinator wrote.
+  '/api/flows/:id/programmes',
 ]);
 /** Whether the one answer hook masks a route's answer (D-5995). */
 export const answerMasked = (method: string, url: string | undefined): boolean =>
