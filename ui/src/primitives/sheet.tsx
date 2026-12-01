@@ -205,6 +205,13 @@ function overAnOpenLayer(panel: HTMLElement): boolean {
   return [...document.querySelectorAll('[role="dialog"][data-state="open"]')].some((d) => d !== panel && !d.contains(panel));
 }
 
+/** Whether `panel` is the topmost open modal layer: the last open dialog in document order is it, holds it or is held by it. */
+function topmostLayer(panel: HTMLElement): boolean {
+  const open = [...document.querySelectorAll('[role="dialog"][data-state="open"]')];
+  const top = open[open.length - 1];
+  return top !== undefined && (top === panel || top.contains(panel) || panel.contains(top));
+}
+
 function useSheetFocus(
   open: boolean,
   initialFocus: RefObject<HTMLElement | null> | undefined,
@@ -229,6 +236,24 @@ function useSheetFocus(
     (want !== null && el.contains(want) ? want : el).focus({ preventScroll: true });
   }, []);
   useEffect(() => { trackFocus(); }, []);
+  // A FRAME OUTSIDE THE OPEN SHEET TAKES THE FOCUS. A click in a cross-process frame (the Docs reader's) gives that frame
+  // the focus at its mousedown, and the page hears of it from the browser later: when the click has already opened a
+  // sheet and the sheet has the focus, the page's blur lands on the sheet (focusout with no relatedTarget, then the
+  // window's blur, with the iframe as the active element). Radix's trap lets every focusout with no relatedTarget go
+  // (a tab or window switch looks the same to it), so the sheet stays open with the focus in the frame. A switch away
+  // leaves the sheet's element active; only a frame outside the panel makes the iframe active. The topmost open sheet
+  // alone takes it back, so a sheet under it never competes.
+  useEffect(() => {
+    if (!open) return undefined;
+    const back = (): void => {
+      const el = panel.current;
+      const active = document.activeElement;
+      if (el === null || !(active instanceof HTMLIFrameElement) || el.contains(active) || !topmostLayer(el)) return;
+      el.focus({ preventScroll: true });
+    };
+    window.addEventListener('blur', back);
+    return () => { window.removeEventListener('blur', back); };
+  }, [open]);
   useEffect(() => {
     if (!open) return undefined;
     const el = panel.current;
