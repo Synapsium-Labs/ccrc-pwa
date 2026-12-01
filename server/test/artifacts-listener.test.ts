@@ -270,7 +270,7 @@ describe('listener: no shell', () => {
   });
 
   it('the fixed page says one sentence, with no script and no reference', () => {
-    expect(ARTIFACT_NOT_FOUND_BODY).toContain('This host serves Overlord artifacts by private link only.');
+    expect(ARTIFACT_NOT_FOUND_BODY).toContain('This host serves ccrc artifacts by private link only.');
     expect(ARTIFACT_NOT_FOUND_BODY.toLowerCase()).not.toMatch(/<script|<link|<img|<iframe|src=|href=|http/);
     expect(ARTIFACT_NOT_FOUND_BODY.length).toBeLessThan(600);
   });

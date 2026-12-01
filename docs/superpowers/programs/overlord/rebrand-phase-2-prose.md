@@ -23,7 +23,7 @@ digest of a file the product ships.
 | `CLAUDE.md` | 7, plus the title and a two-line note | The note says the commands, paths and `CCRC_*` names keep their spelling until the rebrand renames them. No SAFETY rule, command or path changed |
 | `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `ui/README.md` (prose lines only), `pwa/design/DIRECTION.md`, `.design-sync/conventions.md` | 11 | Product prose |
 | `ccd/lib/overlord-constitution.md` | 4 | "their Overlord environment", "Overlord's tooling", "the operator's Overlord environment", "leave Overlord"; its sha256 in `shared/fleetRoles.ts#OVERLORD_SURFACE` moves with it (`constitution-digest-moves`) |
-| `pwa/src` | 89 lines in 24 files | The console's words: refusals, cards, sheets, settings text, the passkey's display names |
+| `pwa/src` | 88 lines in 24 files | The console's words: refusals, cards, sheets, settings text, the passkey's display names |
 | `server/src` | 100 lines in 17 files | Words the console shows from the server: refusal and item text, the run-close lane's item and feed text, the reclaim and collector words, the artifacts pages, the release push title |
 | `shared` | 18 lines in 3 files, plus the digest | The test box's refusal sentences, one account sentence, one capture line the builds card shows |
 | `pwa/public/push-sw.js` | 2 | The push notification's fallback title |
@@ -36,7 +36,7 @@ digest of a file the product ships.
 | Commands as typed (`ccrc <sub>`, `ccd`, `ccrc-api`) | Phase 3 renames them; a doc never names a command that does not exist yet |
 | Paths and names (`~/.ccrc`, `ccrc.env`, `ccrc.service`, `CCRC_*`) | Phase 4, or never (`CCRC_*`, design 4.2) |
 | The package name `@ccrc/ui` | The other half of phase 2 (run 4510) |
-| Keys a program reads back | Actor wire tokens `'ccrc'`, the `by-ccrc` filter, frame markers, the SessionStart card's `ccrc:` subject, the user agent's `originator: ccrc`, regexes such as the drift policy's restored line, the passkey's user name |
+| Keys a program reads back | Actor wire tokens `'ccrc'`, the `by-ccrc` filter, frame markers, the SessionStart card's `ccrc:` subject, the user agent's `originator: ccrc`, regexes such as the drift policy's restored line, the passkey's user name, the artifact host's fixed not-found sentence ("This host serves ccrc artifacts by private link only.", which `ccrc doctor` matches byte for byte, from whatever build that box runs; its page title says Overlord) |
 | Text sent out to Linear or GitHub | Outward-facing, and its readers must read the old text for ever |
 | Agent-facing mail and `ccrc-api` refusals | Not a console screen; the skills and the commands change in phase 3 |
 | Log lines (`ccrc-server: …`, devtools `ccrc:` lines, boot refusals) | Read in a journal, not on a screen |
@@ -80,6 +80,8 @@ Measured by the classification pass (non-comment lines that name the product, ke
     `MessageBubble.tsx`, `PrKeycap.tsx`, `PrSheet.tsx`, `SessionActionsSheet.tsx`, `delegationWords.ts`,
     `accountOrgWords.ts`, `placementWords.ts`, `heldByRowsWords.ts` (and its server twin `cleanupHeldBy.ts`, held equal by
     a parity test), and `.design-sync/NOTES.md`;
+  - a sentence in a file of mine whose pin sits in one of run 4510's: the test box's Start over sentence
+    (`testboxAdminWords.ts`, `startOverWhy`), pinned word by word by `TestBoxConnect.test.tsx`;
   - other runs: `shared/api.ts` (21 reclaim and collector sentences), `settingsText.ts:112` and `updates.tsx:751`,
     `FlowsScreen.tsx` and `flowEdits.ts`, `kitWords.ts`, `server/src/buildCaptureLane.ts`, `continuity/quiz.ts`,
     `coord/untrustedBuildItem.ts` and the `linear/*` item text.
