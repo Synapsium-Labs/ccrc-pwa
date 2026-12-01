@@ -955,3 +955,100 @@ The browser files run for real only in the merge queue, which is their arbiter.
   first run named them; each now opens the overview card from the foot handle. A later wave that moves a header fact should
   search for `SessionScreen` mounts as well.
 - No deviation was found that needs a number.
+
+## 7. Fix round 1 (review 4558)
+
+The review read the first head and found the one-line header held at every lens. It named one must-fix (F1), the merge
+with `main` after #3957, and six follow-ups (F2 to F7). The coordinator ruled all of them into this round.
+
+- **The merge.** `main` (`a2af1d0f24`, #3957) merged into the branch (a merge, not a rebase). The only conflict was this
+  note's end, where both waves had appended a section: it keeps wave E's section as `main` has it, then this one,
+  unchanged. The merge carries nothing else, and the merge probe against `main` is clean after it.
+- **F1, the worktree focus.** When the last worktree left and the details region went with it, the worktree controls
+  rested the focus on the header's title. On a phone that title is behind the overview card's modal sheet, and at a desk
+  the move pulled the focus out of the card. `SessionWorktrees` holds the one reader of that fallback. It now rests the
+  focus on the card that drew the details: the column or float at a desk, inside the open sheet on a phone. It uses the
+  card, not its Session section, because that section can leave in the same commit (`sessionSectionShows`), and a
+  removal's cleanup cannot tell a node that is leaving from one that stays. The comments in `SessionWorktrees` and
+  `SessionDetails` follow. The `display: contents` walk went too: Refined's rule went with the header's rail in this wave.
+- **F2, H3-5.** The case is rewritten on the real session screen. A worktree control sits in the open float, the window
+  narrows to a phone, and the focus lands on the foot handle (the D0b door). The old case drew a static card double whose
+  placement never changed, so it asserted a focus the app does not keep. `overview-handle`'s narrowing case focuses the
+  float's first button, not a worktree control, whose leave-time hand-off moves the focus itself, so the case stays in
+  `session-panel-sheds` rather than being deleted.
+- **F3, the column and the float.** The two share the header's door, but the float is entered closed and a column can
+  come back folded, so a crossing between them could take the card holding the focus away. `crossingFocusDoor` now also
+  takes whether the card is open at the new placement (`openThere`: the column's own answer, else the opening rule). When
+  the card is not open there, the focus goes to the Overview button once the crossing's task ends, as it does for the phone
+  and desk crossings. `overview-card` holds one case each way, plus a control case: a float widened to an open column keeps
+  the focus where it is.
+- **F4, the 1280 ceiling.** `session-header`'s 1280 bound is now the one line it measures: **65 px** in both palettes,
+  held at 65.5 (`HEAD_1280_PX`). It replaces the base's 108.25, which would let a chip row come back unseen.
+- **F5, stale words.** The comments that named code this wave removed now say where the details are: the details'
+  `placement` prop (`SessionHeader`, `overviewWords`), the header's details (`SessionMeta`), and the title fallback and
+  Refined's `display: contents` (`SessionWorktrees`). The short-phone case no longer tries to open a "Session details"
+  door that is gone.
+- **F6, the short phone.** Its title and comment now say what it pins: the header's height. On this fixture's short
+  details its handle assertion cannot red, so the height pin is what reds on `main`.
+- **F7, the doors.** They now follow the spec's figure: Terminal, Open PR, More, then the Overview button, with `esc`
+  keeping the outer edge in both skins (`HeaderDoors` is shared). No measurement argued for the old order, which this note's
+  section 1 recorded as a choice. `header.test`'s two order cases pin the new one. The 84 px at 900 (the status wrapping
+  under the title) is the coordinator's accepted figure, and with the new door order it still measures under it.
+  `coordinator-waiting-screen` reads the open coordinator's status and lamp inside `.chat-head`.
+- **A race that came with the merge (the coordinator's ruling: fix it at the hand-off).** Over `main` the worktree confirm
+  opens over the open overview sheet (#3957's stacked sheet). When a row leaves while its confirm is open, the controls hand
+  the focus to the section's heading or the details region once the confirm's trap has gone. By then the overview sheet's
+  own trap could already have put the focus on its panel, because the element holding it left. The hand-off moved the focus
+  only off the body or out of the confirm, so it left it on the panel. In `delegation-rows` at 390 this read as
+  `'sheet-panel …'` on "a row that leaves while its confirm is open", a different variant each run. It was green alone.
+  Measured at the merge commit, before this round's code: 72 of 76 twice, with the worktrees-alone case among the reds once
+  in each run. `WorktreeControls`' one hand-off now counts a focus on the panel of an open sheet that holds the heading as
+  not yet placed, and moves it there. A focus the reader put on a control stays theirs. `session-worktrees` holds both
+  sides: the focus put on the sheet's panel before the hand-off runs (red first: the panel kept it), and the focus put on a
+  control (it stays).
+
+Red first, each case measured failing on the round's code before its fix:
+
+| Case (file) | Red before the fix |
+|---|---|
+| "a session whose details are worktrees alone hands the focus to the overview card…" (delegation-rows browser, 12: 390, 1280 and 1920, both skins and palettes) | 12 of 12: `'header title'` |
+| "H3-4: the overview card takes it, never the header's title" (session-panel-sheds) | the `h1.chat-title` held it |
+| "a column narrowed to a float…" and "a float widened to a folded column…" (overview-card), the placement rule (overview-placement) | the body, twice; `null` for the rule |
+| "holds the title, the status with its clock, the fault and the doors…" (header) | the doors in the old order |
+| "R1 (review 4558): a row that leaves with its confirm open, the focus on the open sheet's own panel before the hand-off runs" (session-worktrees) | the panel kept it |
+| `delegation-rows` browser, the whole file at the round's head before the race fix, 3 runs | 74, 75 and 76 of 76: 3 reds, each "a row that leaves while its confirm is open…" at 390, on `'sheet-panel …'` |
+
+H3-5 passes before and after the fix: before it, the hand-off rested the focus on the details region, which the crossing
+then removed, so the crossing's own move found it on the body. A mutant holds it instead. So does the race's second case,
+"the focus on a control the reader chose", which keeps the focus there before and after.
+
+Mutants, as before, in the scratch clone at the round's head. 9 mutants, 9 killed.
+
+| Mutant | What it breaks | Killed by |
+|---|---|---|
+| R1-F1-fallback-on-the-title | the fallback back on the header's title | session-panel-sheds H3-4 (and the delegation-rows case, measured red first) |
+| R1-F1-card-not-recorded | no card recorded for the fallback | session-panel-sheds H3-4 |
+| R1-F3-open-there-ignored | the open card at the new placement not read | overview-placement, overview-card (3) |
+| R1-F3-card-always-open-there | the card read as open after every crossing | overview-card (2) |
+| R1-F3-column-fold-not-read | a folded column read by the opening rule | overview-card "a float widened to a folded column…" |
+| R1-F2-float-focus-not-read | a focus in the float not seen at the crossing | session-panel-sheds H3-5 |
+| R1-F4-1280-header-draws-its-chips-again | the header drawing its chips again | session-header browser: 1280, both palettes |
+| R1-race-old-condition | the hand-off's old condition (no trap landing) | session-worktrees "…the open sheet's own panel…" |
+| R1-race-any-focus-in-the-sheet | any focus inside the sheet moved, a reader's choice too | session-worktrees "…a control the reader chose…" |
+
+Evidence for the round, each run alone through the supported runner with the local flag, foreground, at the round's code:
+
+| What | Result |
+|---|---|
+| The merge probe against `main` (`a2af1d0f24`) after the merge | clean |
+| Every pwa suite that reads the session header, the session screen, the card or its sections, the worktrees or `SessionDetails` (75 files, found as text across `pwa/test`) | 2,973 green, 1 red: `header.test`'s old door-order case, rewritten (F7); then `header.test` alone 109 green |
+| The same, widened to every suite that reads the worktree controls, after the race fix (79 files) | 3,056 green |
+| The pwa type check, before and after the race fix | clean, clean |
+| The whole pwa suite before the race fix (its tree scanners, censuses and contrast among it) | 741 of 742 files, 24,622 green, 2 skipped; the one red is `highlight-measure` (a Docs test this branch does not touch), a 5 s timeout under load, green alone (18) |
+| The server's ring guards, single-definition, growth (check and caps), anchors, citations, D-TBD, deviation refs (against a fresh `origin/main`), ownership, OSS metadata and the ledger guard's suite | 77 files, 2,118 green, 3 skipped |
+| Browser files, each alone: `session-header`, `overview-phone`, `overview-card`, `instrument-desk` | 88, 10, 24 and 33 green |
+| `delegation-rows` browser, the whole file after the race fix, 3 runs (the same count as before it) | 76, 76 and 76 of 76; the worktrees-alone case at 390, red at the merge commit, green in all three |
+| `delegation-rows` at the merge commit (`3df2f430a0`, before any of this round's code), in the scratch clone, 2 runs | 72 and 72 of 76: the leaving-row case at 390 (2 or 3 variants a run) and the worktrees-alone case at 390, all on `'sheet-panel …'` |
+
+The browser files run for real only in the merge queue, which stays their arbiter. Section 6's first bullet is settled:
+the 8 cases at 390 that waited on #3957 are green over it, and the race the merge brought in is fixed above.
