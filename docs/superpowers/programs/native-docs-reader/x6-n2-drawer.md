@@ -173,3 +173,36 @@ guard (`mockup/policy.ts`) and census, which read a mockup's own HTML; `review/m
 `DocLink`'s drawn attribute, so nothing keys on it; (3) Task 2.7 clicks a fragment link on the Docs page itself. The typecheck exited
 0; `server/test/rings/` and `server/test/single-definition/` passed (66 files, 1913 tests). A local copy of the adapter's href
 splitter in `DocsDrawer.tsx` was folded back onto the adapter's, exported (one splitter).
+
+## Task 2.6: the opener, the session screen and the link seam
+
+The session screen was held by the overview card's wave. Its packet (seven additive hunks against `main` at `7ce61d5395`)
+went to the holder after the two coordinators agreed the terms (additive hunks only, the holder's lines win, the second
+lander re-places its own), and was applied byte for byte after the holder's yes. The drawer's state machine lives in a file
+of this wave's own (`pwa/src/session/useSessionDocsDrawer.ts`), so the screen takes one hook call, the opener's provider,
+the drawer's mount, the region attributes on the `.chat` element itself and the keyboard flag. `useKeyboardInsets`, the
+screen's own wrapper, takes an optional `active` (default true); the shared `lib/keyboard.ts` already took it and is not
+edited, so every other caller is unchanged. Ctrl or Cmd+K is one check in `useShortcuts`.
+
+`pwa/test/docs-drawer-seam.test.tsx`: 40 cases, green, written after the code; its mutants, each alone and undone:
+
+| Mutant | Red cases |
+|---|---|
+| the opener consulted before the Docs host in `useTabLink` | "under a Docs host a plain click follows in the host, not the opener" (1) |
+| the close's latch removed | the scrim heard twice, and two closes in one tick (2) |
+| the mount step-off's latch removed | the step-off under StrictMode (1) |
+| the pop subscriber's `step-off` removed | Forward onto a dead entry (1) |
+| the pop subscriber's `close` removed | Back closes with no history call, and Back while suspended (2) |
+| the drawer check removed from `useShortcuts` | both Ctrl+K cases (2) |
+| the keyboard inset not read as 0 while open | the keyboard case (1) |
+| `suspended` forced false | the three sign-in cases (3) |
+
+Two stand-ins: `DocsDrawer` is wrapped through a module mock only to pass its test seam (the screen passes none), and a
+session sheet holding one `useTabLink` anchor at a Docs address stands in for "a Docs link inside another open sheet",
+because no session sheet draws a Docs anchor in wave 2 (the menu's Docs item is a command, wave 3). The "Escape never
+interrupts the turn" case would pass without the drawer too (the interrupt already stands down under any open dialog): a
+regression pin with a control, not a drawer red. Unchanged, each alone: `chat-links` 43, `session-flows` 13,
+`session-actions-sheet` 77, `docs-tab-links` 27, `docs-own-tab` 71, `command-layer` 65, `ask-shortcuts` 19,
+`fleet-characterization` 2, `instrument-shell` 54, `docs-drawer` 26, `header` 107; with the screen's hunks also
+`control-census` 13, `role-census` 10, `focus-ring` 11, `tap-targets` 108, `session-screen-refusals` 33,
+`session-screen-worktrees` 5. The typecheck exited 0.
