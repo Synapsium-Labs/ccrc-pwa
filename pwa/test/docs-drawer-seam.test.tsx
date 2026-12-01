@@ -205,6 +205,25 @@ describe('in a session screen a Docs link opens the drawer and the session stays
     expect(await within(dialog).findByRole('heading', { name: 'A' })).toBeInTheDocument();
   });
 
+  it('an absolute link to this console\'s Docs page (a Markdown link and a bare URL) opens the drawer too', async () => {
+    const abs = `${location.origin}/docs/demo/specs/a.md#sec`;
+    mount({ events: [
+      { kind: 'assistant', uuid: 'a1', ts: TS, text: `See [the section](${abs}).` },
+      { kind: 'user', uuid: 'u1', ts: TS, text: `And ${abs} too.` },
+    ] });
+    const before = here();
+    const written = document.querySelector<HTMLAnchorElement>('.msg-assist a')!;
+    expect(written.getAttribute('href')).toBe(WRITTEN_HREF);
+    await openBy(written);
+    expect(here()).toBe(before);
+    cleanup();
+    mount({ events: [{ kind: 'user', uuid: 'u1', ts: TS, text: `And ${abs} too.` }] });
+    const bare = document.querySelector<HTMLAnchorElement>('.msg-user a')!;
+    expect(bare.textContent).toBe(abs);
+    await openBy(bare);
+    expect(here()).toBe(before);
+  });
+
   it('a document reference in a user message opens it too', async () => {
     mount();
     const a = document.querySelector<HTMLAnchorElement>('.msg-user a');
