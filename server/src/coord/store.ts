@@ -4626,7 +4626,11 @@ export class CoordStore {
   createFlow(doc: FlowDoc, source: flows.FlowSource | null, now: number): number { return flows.createFlow(this.db, doc, source, now); }
   saveFlowDraft(id: number, doc: FlowDoc, now: number): { changed: boolean } { return flows.saveFlowDraft(this.db, id, doc, now); }
   publishFlow(id: number, doc: FlowDoc, now: number): ReturnType<typeof flows.publishFlow> { return flows.publishFlow(this.db, id, doc, now); }
-  deleteFlow(id: number): { changed: boolean } { return flows.deleteFlow(this.db, id); }
+  deleteFlow(id: number): ReturnType<typeof flows.deleteFlow> { return flows.deleteFlow(this.db, id); }
+  readDefaultFlow(): number | null { return flows.readDefaultFlow(this.db); }
+  setDefaultFlow(id: number | null): ReturnType<typeof flows.setDefaultFlow> { return flows.setDefaultFlow(this.db, id); }
+  flowPinnedBy(id: number): number { return flows.flowPinnedBy(this.db, id); }
+  readProgrammeFlowPin(slug: string): flows.FlowPin | null { return flows.readProgrammeFlowPin(this.db, slug); }
   answerMarksOf(kind: answerMarks.AnswerMarkKind, ids: readonly number[]): answerMarks.AnswerMarksRead { return answerMarks.answerMarksOf(this.db, kind, ids); }
   askMarkTargets(now: number, liveAsk: portfolio.LiveAskRead): answerMarks.AskMarkTargetsRead { return answerMarks.askMarkTargets(this.db, now, liveAsk); }
   askMarkRead(id: number, now: number, liveAsk: portfolio.LiveAskRead): answerMarks.AskMarkRead { return answerMarks.askMarkRead(this.db, id, now, liveAsk); }
@@ -6728,12 +6732,16 @@ export class CoordStore {
 
   // ── the operator's character choice (the Overlord face plan, Task 6) ─────
 
-  /** The chosen character. A word `isCharacter` refuses (a newer build's) or a lost row reads `DEFAULT_CHARACTER`. */
+  /** The chosen character. A word `isCharacter` refuses (a newer build's) or a lost row reads `DEFAULT_CHARACTER`, and
+   *  so does the seeded row nobody chose (`updatedAt` 0): the seed's word is the default of its day, not a choice, so a
+   *  new default reaches only someone who never chose (the rebrand to Overlord, design 2026-11-29 §2.3). */
   faceSettings(): { character: Character; updatedAt: number } {
     const r = this.db.prepare('SELECT character, updatedAt FROM face_settings WHERE id = 1').get() as
       { character: unknown; updatedAt: unknown } | undefined;
     if (r === undefined) return { character: DEFAULT_CHARACTER, updatedAt: 0 };
-    return { character: isCharacter(r.character) ? r.character : DEFAULT_CHARACTER, updatedAt: Number(r.updatedAt) };
+    const updatedAt = Number(r.updatedAt);
+    if (updatedAt === 0 || !isCharacter(r.character)) return { character: DEFAULT_CHARACTER, updatedAt };
+    return { character: r.character, updatedAt };
   }
 
   /** The one writer of `face_settings`; it validates nothing: the route has narrowed `c`. An upsert, so a lost row returns. */
@@ -8872,9 +8880,9 @@ export class CoordStore {
     return tx(this.db, () => {
       const now = Date.now();
       // D-8181: a rebuilt programme is a legacy one, so it opens runs with no plan (`planRequired` 0). Minted through the
-      // lifecycle's one writer with no coordinator (spec §3: `reconstruct` has no claimant to bind).
+      // lifecycle's one writer with no coordinator (spec §3: `reconstruct` has no claimant to bind), and no flow pin (Flows wave 2).
       lifecycle.mintInTx(this.db, { slug: input.ledger.slug, title: input.ledger.title, state: 'active', planRequired: 0,
-        actor: { kind: 'system', id: 'reconstruct' }, why: 'rebuilt from the ledger' }, now);
+        actor: { kind: 'system', id: 'reconstruct' }, why: 'rebuilt from the ledger', flowPin: 'none' }, now);
 
       const doneWaves = input.ledger.waves.filter((w) => w.handoffCommit !== null);
       const lastDoneWave = doneWaves.length > 0 ? doneWaves[doneWaves.length - 1] : null;

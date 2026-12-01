@@ -398,13 +398,20 @@ button.metachip:active {
   }
   .chat-head .keycap--term,
   .chat-head .keycap--more,
-  .chat-head .keycap--inspector,
+  .chat-head .keycap--overview,
   .chat-head .keycap--pr {
     grid-auto-flow: column;
     gap: var(--sp-1);
     padding-inline: var(--sp-2);
   }
   .chat-head .keycap--pr .pr-legend { display: none; }
+  /* The Overview button (session overview card, wave B) shows its glyph alone below 1280 and its word beside it from 1280,
+     as the Goals door does (`.chat-coord-goals-word`): with its word at a narrower desk it cost Instrument's shared header
+     a row (measured at a 900 window: 188 to 241 px). Its name, `title` and `aria-expanded` are the same either way. */
+  .chat-head .keycap--overview .keycap-word { display: none; }
+}
+@media (min-width: 1280px) {
+  .chat-head .keycap--overview .keycap-word { display: inline; }
 }
 
 .pr-sheet { display: grid; gap: var(--sp-3); }

@@ -2,7 +2,7 @@
 // single keys and the `g` chords are the registry's own `keys`, so every key
 // the shortcut sheet lists is bound here. The sheet lists only the keys whose
 // command is offered where it is opened, so a key bound here can be missing
-// from it there: the inspector's `i` where no rail is placed (`CommandLayer`).
+// from it there: the overview's `i` where no card is placed (`CommandLayer`).
 //
 // A SINGLE KEY IS FOR THE PAGE, NEVER FOR A FIELD. `[`, `]`, `?` and the chords
 // fire only when no modifier is held and the target is not a text field: a `]`

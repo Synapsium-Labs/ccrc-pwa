@@ -133,7 +133,6 @@ export const FILE_MS: Readonly<Record<string, number>> = {
   'run-tally.browser.test.ts': 19190,
   'programme-page.browser.test.ts': 18768,
   'item-wrap.browser.test.ts': 17684,
-  'inspector-hide.browser.test.ts': 16666,
   'disk-banner.browser.test.ts': 16442,
   'palette-search.browser.test.ts': 15885,
   'overrides-in-force.browser.test.ts': 15462,

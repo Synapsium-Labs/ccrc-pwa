@@ -5068,6 +5068,24 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 147: user_version 146 -> 147 ──────────────────────────────────────────
+  // Flows wave 2 (plan `2026-11-19-flows-w2.md`): the operator's default flow, and the flow a programme pins.
+  // `flow_settings` is one row (`id = 1`); `defaultFlowId` NULL is "no default". `programs.flowId`/`flowVersion` are the
+  // programme's flow pin, written once in the row's first INSERT from the default's newest version and never updated; both
+  // NULL is "no flow pinned" (today's method, as built in). Not the spec pin (`specPath`) and not the landing pin. Writers:
+  // `flow_settings` by `server/src/flows/flowsStore.ts` alone; the two columns by the programme row's one creator
+  // (`programmeLifecycleStore.ts#mintInTx`), which takes the value from `flows/flowPinSql.ts` when its caller asks for the
+  // default (a start) and writes NULL otherwise (a rebuild). Every `INSERT INTO programs` names its columns, so an older build
+  // at this `user_version` leaves both NULL. The Linear automatic ticket (#3917) took slot 146 first, so this is 147 by
+  // position; RE-MEASURE (it must print 146 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE flow_settings (id INTEGER PRIMARY KEY CHECK (id = 1), defaultFlowId INTEGER REFERENCES flows(id));
+  INSERT INTO flow_settings (id, defaultFlowId) VALUES (1, NULL);
+  ALTER TABLE programs ADD COLUMN flowId INTEGER;
+  ALTER TABLE programs ADD COLUMN flowVersion INTEGER;
+  `,
+
+  // ── 148: user_version 147 -> 148 ──────────────────────────────────────────
   // The automatic rollout (Linear automation wave 9; plan docs/superpowers/plans/2026-12-01-linear-automation-w9-auto-rollout.md;
   // D-9221, D-9222, D-9223; decisions P3, P4, P10, P12). THREE OBJECTS in one entry: `linear_rollout`, the switch's one row (`id` 1),
   // which this entry does NOT seed (an absent row, or a null `choice`, reads On): its `choice`, `choiceAt` and `choiceBy` are the
@@ -5080,8 +5098,8 @@ export const MIGRATIONS: readonly string[] = [
   //
   // TWO NEW TABLES AND ONE NULLABLE COLUMN: an older build opening a file at this entry's version takes rule 3 (it warns, reads
   // as-is and migrates nothing); its statements name their columns and never these, so it reads every migration as the operator's.
-  // The Flows landing's second wave takes the same slot, so this is 147 by position. RE-MEASURE the slot before merge (it must
-  // print 146 before this entry is counted):
+  // Flows wave 2 (#3936) took slot 147 first, so this is 148 by position. RE-MEASURE the slot before merge (it must
+  // print 147 before this entry is counted):
   //     git fetch origin main
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `

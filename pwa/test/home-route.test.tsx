@@ -226,7 +226,7 @@ describe('OverlordRoute, `/overlord`', () => {
     render(<OverlordRoute />);
     await flush();
     expect(location.pathname).toBe('/fleet');
-    expect(screen.queryByRole('heading', { name: 'Overlord' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Throne Room' })).toBeNull();
   });
   it('with the caps unread, replaces to /fleet too', async () => {
     setReads({ caps: { state: 'unmeasured', error: 'HTTP 503' } });
@@ -239,7 +239,7 @@ describe('OverlordRoute, `/overlord`', () => {
     render(<OverlordRoute />);
     await flush();
     expect(location.pathname).toBe('/overlord');
-    expect(screen.getByRole('heading', { name: 'Overlord' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Throne Room' })).toBeTruthy();
     expect(designationWord()).toBe('The Overlord is running.');
     expect(document.querySelector('[data-overlord-place]'), 'home B draws the whole place').not.toBeNull();
   });

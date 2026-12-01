@@ -273,6 +273,18 @@ describe('the app bar (W2 Task S4b)', () => {
     expect(palette()).not.toBeNull();
   });
 
+  // The rebrand to Overlord, design §2.1 (review 4400 F3): the word types in on the sign-in screen and the splash only;
+  // every bar's mark is still, the desk bar's and the phone header's alike.
+  it('every bar is still: no wordmark in the shell types or blinks, at the desk or on a phone', () => {
+    for (const width of [1280, 390]) {
+      atWidth(width);
+      render(<App />);
+      expect(document.querySelectorAll('[data-wordmark]').length, `${width}px: a mark is drawn`).toBeGreaterThan(0);
+      expect(document.querySelectorAll('.wordmark-type, .wordmark-cursor'), `${width}px`).toHaveLength(0);
+      cleanup();
+    }
+  });
+
   it("at ≥900 the bar's line holds no gauges, and the header's second line is the lanes row, every lane's card", async () => {
     const lane = (wrapper: string, five: number): AccountUsage => ({
       wrapper, five, seven: five, ts: 1, fiveResetAt: null, sevenResetAt: null, fiveRolledOver: false, sevenRolledOver: false,
@@ -309,7 +321,7 @@ describe('the app bar (W2 Task S4b)', () => {
         expect(fleet.contains(slot), 'the banners span the frame, not the sidebar').toBe(false);
         expect(slot.closest('.shell-banners')).not.toBeNull();
         // The sidebar's head keeps its readouts and gives its wordmark and doors to the bar: one identity mark.
-        expect(document.querySelectorAll('[data-wordmark], .wordmark')).toHaveLength(1);
+        expect(document.querySelectorAll('[data-wordmark]')).toHaveLength(1);
         // Any mail door, named or not yet: before the first frame the door is plain "Mail" (C12 item 4).
         expect(within(fleet).queryByRole('button', { name: /^Mail\b/ })).toBeNull();
         expect(within(fleet).queryByRole('button', { name: /^Settings/ })).toBeNull();

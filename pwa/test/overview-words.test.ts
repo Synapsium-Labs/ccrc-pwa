@@ -12,6 +12,12 @@ import {
 } from '../src/inspector/overviewWords';
 
 describe('shownRows', () => {
+  // Wave B, B0 (review 4450 F6): every other case derives its counts from the constant, so the product decision "five"
+  // is pinned here alone, and changing the limit is a visible decision.
+  it('folds past five rows: OVERVIEW_ROWS is 5', () => {
+    expect(OVERVIEW_ROWS).toBe(5);
+  });
+
   it('draws every row up to OVERVIEW_ROWS and folds the rest, at and around OVERVIEW_ROWS', () => {
     for (let total = 0; total <= 12; total += 1) {
       const folded = shownRows(total, false);

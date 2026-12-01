@@ -141,9 +141,11 @@ export default defineConfig({
       // onNeedReload that only marks it pending (console speed, Task C3).
       registerType: 'autoUpdate',
       manifest: {
-        name: 'ccrc',
-        short_name: 'ccrc',
-        description: 'Drive your Claude Code fleet from anywhere.',
+        // The app's name and its message (the rebrand to Overlord, design 2026-11-29 §4.1). `start_url` and `scope` never
+        // change, so an installed app stays the same app; the icons stay as they are (§2.4).
+        name: 'Overlord',
+        short_name: 'Overlord',
+        description: 'The ultimate tool for an agentic solo developer.',
         display: 'standalone',
         start_url: '/',
         scope: '/',

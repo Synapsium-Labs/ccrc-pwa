@@ -1,6 +1,6 @@
 // The Flows screen (flows design 2026-11-19 §9): the list, a copy from a template, and the editor's save and publish.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { flowExportJson, skeletonFlowDoc, type FlowAnswer, type FlowDoc, type FlowsListAnswer } from '../../shared/flows';
 import { FlowsScreen } from '../src/flows/FlowsScreen';
 
@@ -54,6 +54,10 @@ describe('the Flows editor', () => {
     expect(screen.queryByRole('textbox', { name: /Prompt/ })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add a step after' }));
+    // The Role select offers the operator only on an approval gate (wave 7 review, carried to wave 2).
+    const roleOptions = (): (string | null)[] =>
+      within(screen.getByRole('combobox', { name: 'Role' })).getAllByRole('option').map((o) => o.textContent);
+    expect(roleOptions()).toEqual(['coordinator', 'worker', 'reviewer']);
     fireEvent.change(screen.getByRole('textbox', { name: /Prompt/ }), { target: { value: 'Build it, a failing test first.' } });
     expect(screen.getByText('unsaved changes')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
@@ -166,5 +170,94 @@ describe('sharing a flow as a file (flows design §14.1)', () => {
     expect(calls.some((c) => c.url === '/api/flows/4/versions/1')).toBe(true);
     expect((click.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe('my-flow-v1.flow.json');
     click.mockRestore();
+  });
+});
+
+describe('the flow new programmes pin (flows wave 2)', () => {
+  const published = (over: Partial<FlowAnswer> = {}): FlowAnswer => ({ ...answerFor(skeletonFlowDoc('Mine'), [1]), ...over });
+
+  // Review 4492 F5: deleting the default also stops new programmes using it, and the console says so before the delete.
+  it('the delete confirm of the default flow says new programmes stop using it', async () => {
+    stubServer(() => ({ body: published({ isDefault: true }) }));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByText(/if new programmes use it, they stop/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete this flow' }));
+    expect(await screen.findByText('New programmes stop using it, and pin no flow until you choose another.')).toBeInTheDocument();
+    cleanup();
+    stubServer(() => ({ body: published({ isDefault: false }) }));
+    render(<FlowsScreen openId={4} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete this flow' }));
+    expect(await screen.findByText('Its draft and every published version are removed.')).toBeInTheDocument();
+    expect(screen.queryByText(/New programmes stop using it/)).toBeNull();
+  });
+
+  // Review 4492 F1: the default's toggle reads the flow again for its new state, and keeps the document being edited.
+  it('a toggle of the default keeps unsaved text and its unsaved mark', async () => {
+    let isDefault = false;
+    stubServer((c) => {
+      if (c.method === 'PUT' && c.url === '/api/flows/default') {
+        isDefault = (c.body as { flowId: number | null }).flowId === 4;
+        return { body: { ok: true, defaultFlowId: isDefault ? 4 : null } };
+      }
+      return { body: published({ isDefault }) };
+    });
+    render(<FlowsScreen openId={4} />);
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    fireEvent.change(title, { target: { value: 'Typed, not saved' } });
+    expect(screen.getByText('unsaved changes')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Use for new programmes' }));
+    expect(await screen.findByRole('button', { name: 'Stop using for new programmes' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Typed, not saved');
+    expect(screen.getByText('unsaved changes')).toBeInTheDocument();
+  });
+
+  it('names a published flow the one new programmes pin, and can stop', async () => {
+    let isDefault = false;
+    const calls = stubServer((c) => {
+      if (c.method === 'PUT' && c.url === '/api/flows/default') {
+        isDefault = (c.body as { flowId: number | null }).flowId === 4;
+        return { body: { ok: true, defaultFlowId: isDefault ? 4 : null } };
+      }
+      return { body: published({ isDefault }) };
+    });
+    render(<FlowsScreen openId={4} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Use for new programmes' }));
+    expect(await screen.findByRole('button', { name: 'Stop using for new programmes' })).toBeInTheDocument();
+    expect(calls.find((c) => c.url === '/api/flows/default')?.body).toEqual({ flowId: 4 });
+    expect(screen.getByText('New programmes pin this flow\'s newest version.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop using for new programmes' }));
+    expect(await screen.findByRole('button', { name: 'Use for new programmes' })).toBeInTheDocument();
+    expect(calls.filter((c) => c.url === '/api/flows/default').at(-1)?.body).toEqual({ flowId: null });
+  });
+
+  it('offers nothing for a flow never published, and shows how many programmes pin one', async () => {
+    stubServer(() => ({ body: answerFor(skeletonFlowDoc('Mine')) }));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByText('Nothing published yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use for new programmes' })).toBeNull();
+    cleanup();
+    stubServer(() => ({ body: published({ flow: { ...published().flow, pinnedBy: 2 } }) }));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByText('pinned by 2 programmes')).toBeInTheDocument();
+  });
+
+  it('shows the server\'s reason when a pinned flow is not deleted', async () => {
+    stubServer((c) => (c.method === 'DELETE'
+      ? { status: 409, body: { ok: false, error: 'flow-pinned', detail: 'pinned by 1 programme' } }
+      : { body: published() }));
+    render(<FlowsScreen openId={4} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete this flow' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Not deleted: it is pinned by 1 programme, and a pinned flow is kept')).toBeInTheDocument();
+  });
+
+  it('marks the default and the pinned flows in the list', async () => {
+    const flow = { id: 4, title: 'Mine', source: null, updatedAt: 1, latestVersion: 1, pinnedBy: 3 };
+    const list: FlowsListAnswer = { flows: [flow, { ...flow, id: 5, title: 'Other', pinnedBy: 0 }], templates: [], defaultFlowId: 4 };
+    stubServer(() => ({ body: list }));
+    render(<FlowsScreen />);
+    expect(await screen.findByText('new programmes')).toBeInTheDocument();
+    expect(screen.getByText('pinned by 3 programmes')).toBeInTheDocument();
+    expect(screen.getAllByText(/^pinned by/)).toHaveLength(1);
   });
 });

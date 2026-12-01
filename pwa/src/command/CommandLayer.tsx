@@ -18,7 +18,7 @@ import { useFleetStore } from '../stores/fleet';
 import { useHome, useOverlordShown } from '../stores/overlord';
 import { useSessionCommandTarget } from '../session/SessionFlows';
 import { useComposerKeys } from '../session/composerKeys';
-import { useInspectorCommandTarget } from '../inspector/inspectorShown';
+import { useOverviewCommandTarget } from '../inspector/overviewTarget';
 import { baseCommands, fleetOrder } from './commands';
 import {
   available, COMMAND_FIELD_WORDS, rankCommands, SEARCH_EMPTY, type CommandContext, type CommandPage,
@@ -142,8 +142,9 @@ export function CommandLayer({ openNewSession }: CommandLayerProps): ReactNode {
   const ordered = useMemo(() => fleetOrder(sessions, runs), [sessions, runs]);
   // The open session's flows (W2 Task S2d): its commands are offered only while a session screen hosts them.
   const session = useSessionCommandTarget();
-  // The inspector rail's flip (desktop polish T3e, D-6385), while a part places one.
-  const inspector = useInspectorCommandTarget();
+  // The overview card's fold and open (session overview card, wave B; it replaces the inspector rail's T3e flip, D-6385),
+  // while a session screen places a card.
+  const overview = useOverviewCommandTarget();
   // The composer the page mounts, and whether its page binds the Escape interrupt (`composerKeys.ts`): the one source of
   // the sheet's own key rows (`COMPOSER_KEYS`, desktop polish wave 210).
   const composer = useComposerKeys();
@@ -169,10 +170,10 @@ export function CommandLayer({ openNewSession }: CommandLayerProps): ReactNode {
     openPalette,
     paletteOpen: open,
     session,
-    inspector,
+    overview,
     home,
     overlordShown,
-  }), [path, ordered, runs, follow, openNewSession, openPalette, open, session, inspector, home, overlordShown]);
+  }), [path, ordered, runs, follow, openNewSession, openPalette, open, session, overview, home, overlordShown]);
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
 
@@ -237,7 +238,7 @@ export function CommandLayer({ openNewSession }: CommandLayerProps): ReactNode {
   // commands offered in this context, plus the one chord the layer itself
   // owns. `useShortcuts` binds every key everywhere, but a single key skips
   // `when` and its run does nothing where its command is not offered (the
-  // inspector's `i` with no rail placed), so such a key is not listed. The
+  // overview's `i` with no card placed), so such a key is not listed. The
   // composer's own keys (`COMPOSER_KEYS`) have a gate of their own: the
   // composer the page mounts, under a fine pointer, not the session's state.
   const ownKeys = composer === null || !finePointer ? [] : COMPOSER_KEYS.filter((k) => !k.escape || composer.escapeInterrupt);

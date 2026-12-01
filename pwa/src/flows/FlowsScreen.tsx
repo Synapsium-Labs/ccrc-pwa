@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Chip, EmptyState, ListRow, PageScaffold, QuickConfirm, SECTION_PURPOSE, Section, Select, TextInput } from '@ccrc/ui';
 import {
-  FLOW_LIMITS, FLOW_ROLES, FLOW_VARS, GATE_KINDS, GATE_PR_STATES, canonicalFlowJson, flowExportJson, readFlowFile, validateFlow,
+  FLOW_LIMITS, FLOW_VARS, GATE_KINDS, GATE_PR_STATES, canonicalFlowJson, flowExportJson, readFlowFile, validateFlow,
   type BlockKind, type FlowAnswer, type FlowBlock, type FlowDoc, type FlowProblem, type FlowRole, type FlowsListAnswer,
   type GateKind, type GatePrState,
 } from '../../../shared/flows';
@@ -15,8 +15,8 @@ import { navigate } from '../lib/router';
 import { FlowDiagram } from './FlowDiagram';
 import './flows.css';
 import {
-  EDITABLE_KINDS, KIND_WORD, addOutcome, addStepAfter, flowFileName, outlineOrder, protocolNote, removeOutcome, removeStep, setBlock,
-  setTarget, targetOf,
+  EDITABLE_KINDS, KIND_WORD, addOutcome, addStepAfter, flowFileName, outlineOrder, protocolNote, removeOutcome, removeStep,
+  roleOptionsFor, setBlock, setTarget, targetOf,
 } from './flowEdits';
 
 const flowPath = (id: number): string => `/flows/${id}`;
@@ -29,7 +29,17 @@ const STACK = 'grid gap-2';
 const ACTIONS = 'flex flex-wrap gap-2';
 /** A line of text with its button at the end. */
 const LINE = 'flex flex-wrap items-center justify-between gap-3';
-const failWord = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/** A refusal's word, with the server's detail when it sent one ("conflict: the draft breaks the flow rules"); the pinned
+ *  delete's own word is said in words instead ("it is pinned by 1 programme, and a pinned flow is kept", D-9211). */
+const failWord = (e: unknown): string => {
+  const detail = e instanceof ApiError ? (e.body as { detail?: unknown } | null)?.detail : undefined;
+  const word = e instanceof Error ? e.message : String(e);
+  if (typeof detail !== 'string' || detail === '') return word;
+  // The pinned delete's own word (D-9211): said in words, since the detail already counts the programmes.
+  return word === 'flow-pinned' ? `it is ${detail}, and a pinned flow is kept` : `${word}: ${detail}`;
+};
+/** Wave 2: how many programmes pin a flow. */
+const pinnedWord = (n: number): string => `pinned by ${n} programme${n === 1 ? '' : 's'}`;
 
 export function FlowsScreen(p: { readonly openId?: number }): ReactNode {
   return p.openId === undefined ? <FlowsList /> : <FlowEditor key={p.openId} id={p.openId} />;
@@ -107,9 +117,15 @@ function FlowsList(): ReactNode {
                 ? <EmptyState>No flow yet. Start from a template below, or from an empty flow.</EmptyState>
                 : list.flows.map((f) => (
                   <ListRow key={f.id} onClick={() => navigate(flowPath(f.id))}>
-                    <span className="min-w-0 flex-1 truncate text-left">{f.title}</span>
-                    {f.source !== null && <Chip>{`from ${f.source.template} v${f.source.version}`}</Chip>}
-                    <Chip>{f.latestVersion === null ? 'draft' : `v${f.latestVersion}`}</Chip>
+                    {/* Wave 2's two marks make a phone row too wide for one line: the chips wrap below a title that keeps
+                        at least 8rem, rather than push the row sideways. */}
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="min-w-0 grow basis-32 truncate text-left">{f.title}</span>
+                      {f.source !== null && <Chip>{`from ${f.source.template} v${f.source.version}`}</Chip>}
+                      <Chip>{f.latestVersion === null ? 'draft' : `v${f.latestVersion}`}</Chip>
+                      {f.id === list.defaultFlowId && <Chip>new programmes</Chip>}
+                      {(f.pinnedBy ?? 0) > 0 && <Chip>{pinnedWord(f.pinnedBy ?? 0)}</Chip>}
+                    </span>
                   </ListRow>
                 ))}
             </Section>
@@ -170,15 +186,16 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
       return true;
     } catch (e) { setNote(`Not saved: ${failWord(e)}`); return false; }
   };
-  /** After a publish: the new versions and the server's draft as `saved`, keeping the document being edited. */
-  const refresh = (): void => {
+  /** After a publish or a default change: the new versions, the default and the server's draft as `saved`, keeping the
+   *  document being edited (review 4492 F1: a toggle of the default never drops unsaved text). `done` names the act. */
+  const refresh = (done: string): void => {
     api.getFlow(p.id).then((answer) => {
       setState((s) => {
         if (!(typeof s === 'object' && 'answer' in s)) return s;
         const savedDoc = answer.draft.ok ? answer.draft.doc : null;
         return { answer, doc: s.doc ?? savedDoc, saved: savedDoc === null ? '' : canonicalFlowJson(savedDoc) };
       });
-    }, (e: unknown) => setNote(`Published, but the flow could not be read again: ${failWord(e)}`));
+    }, (e: unknown) => setNote(`${done}, but the flow could not be read again: ${failWord(e)}`));
   };
   const publish = async (): Promise<void> => {
     setBusy(true);
@@ -186,7 +203,7 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
     try {
       const r = await api.publishFlow(p.id);
       setNote(`Published as version ${r.version}.`);
-      refresh();
+      refresh('Published');
     } catch (e) {
       const body = e instanceof ApiError ? (e.body as { problems?: FlowProblem[] } | null) : null;
       if (body?.problems) setServerProblems(body.problems);
@@ -199,6 +216,11 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
       if (!r.doc.ok) { setNote(`v${v} can't be read: ${r.doc.reason}`); return; }
       saveBytes(flowFileName(r.doc.doc.title, v), new TextEncoder().encode(flowExportJson(r.doc.doc, v)));
     }, (e: unknown) => setNote(`Not saved: ${failWord(e)}`));
+  };
+  const setDefault = (on: boolean): void => {
+    setBusy(true);
+    api.setDefaultFlow(on ? p.id : null).then(() => { setBusy(false); refresh('Changed'); },
+      (e: unknown) => { setBusy(false); setNote(`Not changed: ${failWord(e)}`); });
   };
   const remove = (): void => {
     api.deleteFlow(p.id).then(() => navigate('/flows'), (e: unknown) => setNote(`Not deleted: ${failWord(e)}`));
@@ -219,6 +241,7 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
       <div className="flex flex-wrap items-center gap-2">
         {answer.flow.source !== null && <Chip>{`copy of ${answer.flow.source.template} v${answer.flow.source.version}`}</Chip>}
         <Chip>{dirty ? 'unsaved changes' : answer.versions.length === 0 ? 'draft, never published' : `published v${answer.versions.at(-1)!.version}`}</Chip>
+        {(answer.flow.pinnedBy ?? 0) > 0 && <Chip>{pinnedWord(answer.flow.pinnedBy ?? 0)}</Chip>}
         <p className={SECTION_PURPOSE} role="status">{note}</p>
       </div>
       {doc === null ? (
@@ -269,7 +292,7 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
               ? <Section title="Step"><p className={SECTION_PURPOSE}>Select a step in the outline.</p></Section>
               : <Inspector doc={doc} block={block} onEdit={edit} onSelect={setSelected} />}
           </div>
-          <Section title="Versions" scope={`${answer.versions.length}`} purpose="A published version never changes, and deleting the flow deletes its versions with it. Programmes will pin one. Save one as a file to share it.">
+          <Section title="Versions" scope={`${answer.versions.length}`} purpose="A published version never changes. A programme pins one when it starts, and a flow a programme pins cannot be deleted; deleting any other flow deletes its versions with it, and if new programmes use it, they stop. Save one as a file to share it.">
             {answer.versions.length === 0
               ? <p className={SECTION_PURPOSE}>Nothing published yet.</p>
               : answer.versions.map((v) => (
@@ -278,12 +301,22 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
                   <Button variant="ghost" size="fit" aria-label={`Save v${v.version} as a file`} onClick={() => exportVersion(v.version)}>Save as file</Button>
                 </div>
               ))}
+            {answer.isDefault === true ? (
+              <div className={LINE}>
+                <span className={SECTION_PURPOSE}>New programmes pin this flow's newest version.</span>
+                <Button variant="ghost" size="fit" disabled={busy} onClick={() => setDefault(false)}>Stop using for new programmes</Button>
+              </div>
+            ) : answer.versions.length > 0 && (
+              <Button variant="ghost" size="fit" disabled={busy} onClick={() => setDefault(true)}>Use for new programmes</Button>
+            )}
             <Button variant="danger-ghost" size="fit" onClick={() => setConfirmDelete(true)}>Delete this flow</Button>
           </Section>
         </>
       )}
       <QuickConfirm open={confirmDelete} onClose={() => setConfirmDelete(false)} tone="danger" title="Delete this flow?"
-                    consequence={['Its draft and every published version are removed.', 'Templates are not touched.']}
+                    consequence={['Its draft and every published version are removed.',
+                      ...(answer.isDefault === true ? ['New programmes stop using it, and pin no flow until you choose another.'] : []),
+                      'Templates are not touched.']}
                     confirmLabel="Delete" onConfirm={remove} />
     </PageScaffold>
   );
@@ -301,7 +334,7 @@ function Inspector(p: { readonly doc: FlowDoc; readonly block: FlowBlock; readon
           <label className={FIELD}>Title<TextInput value={b.title} onChange={(ev) => patch({ title: ev.target.value })} /></label>
           <SelectField label="Kind" value={b.kind} options={EDITABLE_KINDS.map((k) => [k, KIND_WORD[k]])} onChange={(v) => patch({ kind: v as BlockKind })} />
           <SelectField label="Role" value={b.role} disabled={b.kind === 'gate' && b.gate?.kind === 'approval'}
-                       options={FLOW_ROLES.map((r) => [r, r])} onChange={(v) => patch({ role: v as FlowRole })} />
+                       options={roleOptionsFor(b).map((r) => [r, r])} onChange={(v) => patch({ role: v as FlowRole })} />
           {b.kind === 'skill' && (
             <label className={FIELD}>Skill to invoke
               <TextInput value={b.skill ?? ''} placeholder="plugin:skill" className="font-mono" onChange={(ev) => patch({ skill: ev.target.value })} />

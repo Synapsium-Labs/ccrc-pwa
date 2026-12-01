@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildServer, type Deps } from '../src/server.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
-import { skeletonFlowDoc, type FlowAnswer, type FlowDoc, type FlowsListAnswer } from '../../shared/flows.js';
+import { skeletonFlowDoc, validateFlow, type FlowAnswer, type FlowBlock, type FlowDoc, type FlowsListAnswer } from '../../shared/flows.js';
 import { testDeps } from './helpers.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
@@ -160,9 +160,71 @@ describe('the Flows doors', () => {
     await app.close();
   });
 
+  // Wave 7's review, carried to wave 2: rule 5 at the import door, a case each, the whole answer that one problem.
+  it('refuses an import with the operator off an approval gate, or a prompt on a gate, with rule 5\'s message, and makes no flow', async () => {
+    const { app } = await open();
+    const doc = skeletonFlowDoc('Shared');
+    /** The skeleton with one block between the dispatch and the wave-done. */
+    const withStep = (b: FlowBlock): FlowDoc => ({
+      ...doc, blocks: [...doc.blocks, b],
+      edges: [...doc.edges.map((e) => (e.from === 'dispatch' ? { ...e, to: b.id } : e)), { from: b.id, outcome: 'done', to: 'verify' }],
+    });
+    const step: FlowBlock = { id: 'build', kind: 'instruction', title: 'Build', role: 'worker', prompt: 'Build it.', outcomes: ['done'], at: { x: 100, y: 300 } };
+    const gate: FlowBlock = { id: 'build', kind: 'gate', title: 'Approve', role: 'operator', gate: { kind: 'approval' }, outcomes: ['done'], at: { x: 100, y: 300 } };
+    // The control: each block as published is accepted by the rules.
+    expect(validateFlow(withStep(step))).toEqual([]);
+    expect(validateFlow(withStep(gate))).toEqual([]);
+    const cases: [FlowBlock, string][] = [
+      [{ ...step, role: 'operator' }, '"Build" is the operator\'s, but only an approval gate is'],
+      [{ ...gate, prompt: 'Look first.' }, 'the gate "Approve" carries a prompt; only an instruction or a skill does'],
+    ];
+    for (const [block, message] of cases) {
+      const res = await app.inject({ method: 'POST', url: '/api/flows', payload: { import: withStep(block) } });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ ok: false, error: 'conflict', detail: 'the file breaks the flow rules' });
+      expect((res.json() as { problems: unknown[] }).problems).toEqual([expect.objectContaining({ rule: 5, message, block: 'build' })]);
+    }
+    expect(((await app.inject({ method: 'GET', url: '/api/flows' })).json() as FlowsListAnswer).flows).toEqual([]);
+    await app.close();
+  });
+
+  it('names the default flow new programmes pin, and refuses one that cannot be (wave 2)', async () => {
+    const { app } = await open();
+    const draftOnly = await create(app, {});
+    const id = await create(app, { template: 'ccrc' });
+    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    const put = (flowId: unknown) => app.inject({ method: 'PUT', url: '/api/flows/default', payload: { flowId } });
+    expect((await put('x')).statusCode).toBe(400);
+    expect((await put(99)).statusCode).toBe(404);
+    expect((await put(draftOnly)).statusCode).toBe(409);
+    expect((await put(id)).json()).toEqual({ ok: true, defaultFlowId: id });
+    const list = (await app.inject({ method: 'GET', url: '/api/flows' })).json() as FlowsListAnswer;
+    expect(list.defaultFlowId).toBe(id);
+    expect(list.flows.find((f) => f.id === id)?.pinnedBy).toBe(0);
+    expect((await read(app, id)).isDefault).toBe(true);
+    expect((await read(app, draftOnly)).isDefault).toBe(false);
+    expect((await put(null)).json()).toEqual({ ok: true, defaultFlowId: null });
+    await app.close();
+  });
+
+  it('refuses to delete a flow a programme pins (wave 2)', async () => {
+    const { app, coord } = await open();
+    const id = await create(app, { template: 'ccrc' });
+    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    await app.inject({ method: 'PUT', url: '/api/flows/default', payload: { flowId: id } });
+    coord.openRun({ program: 'programme-a', title: 'wave 1', project: 'project-a', wave: 1, waveOf: 1, claimedBy: 'lane-a-project-a' });
+    const del = await app.inject({ method: 'DELETE', url: `/api/flows/${id}` });
+    expect(del.statusCode).toBe(409);
+    expect(del.json()).toEqual({ ok: false, error: 'flow-pinned', detail: 'pinned by 1 programme' });
+    // Nothing was deleted: the flow and its version still read.
+    expect((await app.inject({ method: 'GET', url: `/api/flows/${id}/versions/1` })).statusCode).toBe(200);
+    expect(((await app.inject({ method: 'GET', url: '/api/flows' })).json() as FlowsListAnswer).flows[0].pinnedBy).toBe(1);
+    await app.close();
+  });
+
   it('is session-gated when the gate is armed', async () => {
     const { app } = await open(true);
-    for (const [method, url] of [['GET', '/api/flows'], ['POST', '/api/flows'], ['PUT', '/api/flows/1/draft']] as const) {
+    for (const [method, url] of [['GET', '/api/flows'], ['POST', '/api/flows'], ['PUT', '/api/flows/1/draft'], ['PUT', '/api/flows/default']] as const) {
       expect((await app.inject({ method, url, payload: method === 'GET' ? undefined : {} })).statusCode).toBe(401);
     }
     await app.close();

@@ -45,13 +45,13 @@ export function bodyControlsOf(d: DesignationState, readiness: ReadState<Readine
 }
 
 export const BODY_WORDS = {
-  start: 'Start the Overlord',
+  start: 'Start The Overlord',
   startAgain: 'Start again',
   starting: 'Starting…',
-  open: 'Open the Overlord',
-  rebind: 'Rebind the Overlord',
+  open: 'Open The Overlord',
+  rebind: 'Rebind The Overlord',
   rebindAnyway: 'Rebind anyway',
-  restart: 'Restart the Overlord',
+  restart: 'Restart The Overlord',
   working: 'Working…',
   model: 'Model class',
   accounts: 'Accounts it may use',

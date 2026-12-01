@@ -135,8 +135,10 @@ export const OWNED = [
   // The characters' art and its stylesheet, generated together (`ui/design/make-characters.mjs`): every `chr-*` class
   // `art.ts` emits and `characters.css` selects, derived by the generator so this list cannot drift from it.
   ...CHARACTER_CLASSES,
-  // The wordmark's typed entrance (`wordmark.css`): the word's width animation and the underscore's blink.
+  // The wordmark's typed entrance (`wordmark.css`): the word's width animation and the cursor's blink.
   'wordmark-type', 'wordmark-cursor',
+  // The lockup L1 (`lockup.css`, the rebrand to Overlord): the character left of the wordmark, as one unit.
+  'lockup',
   // The Helpers section's line 2 (WorkflowStrip's STATE_GROUP): a fact, and the state with its times, as one
   // group that breaks only between its words, selected by `workflow-strip.css`.
   'helper-fact',

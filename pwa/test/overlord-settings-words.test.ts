@@ -103,7 +103,7 @@ describe('Retire', () => {
 describe('the model and account set answers', () => {
   it('a model change says the next renewal and its warnings', () => {
     expect(modelAnswerWords({ ok: true, changed: true, model: 'fable', warnings: [{ warning: 'overlord-single-account', count: 1 }], written: [] }))
-      .toEqual([`Set to Fable. ${W.modelLater}`, 'Only 1 account can serve it: the Overlord needs at least two.']);
+      .toEqual([`Set to Fable. ${W.modelLater}`, 'Only 1 account can serve it: The Overlord needs at least two.']);
     expect(modelAnswerWords({ ok: true, changed: false, model: 'opus' })).toEqual(['It is already Opus: nothing changed.']);
   });
 
@@ -121,7 +121,7 @@ describe('the model and account set answers', () => {
     expect(said[0]).toBe('The account set was saved.');
     expect(said[1]).toBe('It lists lane-a, lane-b; 1 can serve it.');
     expect(said.slice(2)).toHaveLength(3);
-    expect(said[3]).toBe('Only 1 account can serve it: the Overlord needs at least two.');
+    expect(said[3]).toBe('Only 1 account can serve it: The Overlord needs at least two.');
     expect(said[4]).toContain('a-newer-warning');
   });
 
@@ -250,7 +250,7 @@ describe("Settings' refusals", () => {
   it('the designation doors read the place\'s table for every other word', () => {
     expect(overlordSettingsRefusalText(refused(409, 'overlord-single-account', { count: 1 }), 'account-set', true))
       .toBe(`${OVERLORD_PLACE_REFUSAL_TEXT['overlord-single-account']} It counts 1.`);
-    expect(overlordSettingsRefusalText(refused(501, 'auth-off'), 'retire', true)).toBe('Sign-in must be on to retire the Overlord.');
+    expect(overlordSettingsRefusalText(refused(501, 'auth-off'), 'retire', true)).toBe('Sign-in must be on to retire The Overlord.');
   });
 
   it('the backstop draws the server\'s detail on bad-request, and a Clear\'s not-found says the hold is gone', () => {

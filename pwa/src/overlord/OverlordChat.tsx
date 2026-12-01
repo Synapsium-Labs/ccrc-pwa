@@ -158,7 +158,7 @@ export function OverlordChat({ port, live, subscribe }: OverlordChatProps): Reac
   );
 
   return (
-    <section className="oc-chat" aria-label="Chat with the Overlord">
+    <section className="oc-chat" aria-label="Chat with The Overlord">
       <div className="oc-thread" ref={scroller} onScroll={onScroll}>
         {t === null && chat.trouble === null && <p className="oc-quiet" role="status">{READING_WORDS}</p>}
         {t !== null && t.designation === 'none' && <p className="oc-quiet" role="status">{NO_OVERLORD_WORDS}</p>}
@@ -194,7 +194,7 @@ export function OverlordChat({ port, live, subscribe }: OverlordChatProps): Reac
       </div>
       {chat.notice !== null && <p className="oc-notice" role="status">{chat.notice}</p>}
       <div className="oc-composer">
-        <Composer onRecord={record} onRecordCleared={() => setOffRecord(false)} pending={[]} placeholder="Message the Overlord"
+        <Composer onRecord={record} onRecordCleared={() => setOffRecord(false)} pending={[]} placeholder="Message The Overlord"
           disabled={!designated} leading={toggle} />
       </div>
     </section>

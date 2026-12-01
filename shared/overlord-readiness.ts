@@ -135,8 +135,8 @@ export interface ReadinessItemText { readonly title: string; readonly why: strin
 export const READINESS_PUSH_TEXT = {
   title: 'The Overlord has stopped',
   body: {
-    withRestart: 'Questions go to you as usual. Restart it from the Overlord place.',
-    withoutRestart: 'Questions go to you as usual. It is restarting repeatedly: open the Overlord place.',
+    withRestart: 'Questions go to you as usual. Restart it from the Throne Room.',
+    withoutRestart: 'Questions go to you as usual. It is restarting repeatedly: open the Throne Room.',
   },
   url: '/',
 } as const;
@@ -157,7 +157,7 @@ export const READINESS_ITEM_TEXT: {
   readonly hold: ReadinessItemText;
 } = {
   stranded: {
-    limited: strandedText('limited', 'Every account in the Overlord\'s set is at its limit, so no session of it can run until one resets.',
+    limited: strandedText('limited', 'Every account in The Overlord\'s set is at its limit, so no session of it can run until one resets.',
       ['Wait for the earliest reset.']),
     projection: strandedText('projection', 'The pool projection that says which accounts can serve it is stale or unreadable.',
       ['Check the pool sync and the control-plane link.', 'A reset does not clear this.']),
@@ -180,7 +180,7 @@ export const READINESS_ITEM_TEXT: {
   count: {
     title: 'The Overlord has fewer than two accounts',
     why: 'With fewer than two accounts that can serve it, a failing account leaves it nowhere to move.',
-    how: ['Widen its account set in Settings, or bring an account back.', 'Retiring the Overlord is the other way.'],
+    how: ['Widen its account set in Settings, or bring an account back.', 'Retiring The Overlord is the other way.'],
   },
   hold: {
     title: 'An account is held out of the Overlord\'s list',

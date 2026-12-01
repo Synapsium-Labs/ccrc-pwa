@@ -79,14 +79,15 @@ async function drawFleetAt(path: string, width: number | null): Promise<FleetPic
 }
 // ---- end of the shared measuring code ----
 
-/** What the Fleet drew at `/` on the base, b33a9ae137 (see the header): the phone first, then the desk at 1280 px. */
+/** What the Fleet drew at `/` on the base, b33a9ae137 (see the header): the phone first, then the desk at 1280 px. One
+ *  intended change since: the mark reads `>Overlord_`, where the base drew `❯ccrc` (the rebrand to Overlord, design §2.1). */
 const BASE_PICTURE: Readonly<Record<'phone' | 'desk', FleetPicture>> = {
   phone: {
     "view": "fleet",
     "headers": [
-      "❯ccrc2 sessions · 1 waiting"
+      ">Overlord_2 sessions · 1 waiting"
     ],
-    "column": "❯ccrc2 sessions · 1 waitingLast known state — connecting…Runs · —AutomaticDefaultFableOpusSonnetHaikuNew projectNeeds you1Idle1▾held open: a question here is waiting on youproject-a2 sessionsclaude●+●firstwaitingneeds you···○secondidle···New",
+    "column": ">Overlord_2 sessions · 1 waitingLast known state — connecting…Runs · —AutomaticDefaultFableOpusSonnetHaikuNew projectNeeds you1Idle1▾held open: a question here is waiting on youproject-a2 sessionsclaude●+●firstwaitingneeds you···○secondidle···New",
     "rows": [
       "▾held open: a question here is waiting on youproject-a2 sessionsclaude●+●firstwaitingneeds you···○secondidle···"
     ],
@@ -106,7 +107,7 @@ const BASE_PICTURE: Readonly<Record<'phone' | 'desk', FleetPicture>> = {
   desk: {
     "view": "fleet",
     "headers": [
-      "❯ccrcWaiting on youInbox 1RunsFlowsAccountsDocs⌘KSettings+New sessionchecking accounts…",
+      ">Overlord_Waiting on youInbox 1RunsFlowsAccountsDocs⌘KSettings+New sessionchecking accounts…",
       "2 sessions · 1 waiting"
     ],
     "column": "2 sessions · 1 waitingRuns · —New projectAutomaticDefaultFableOpusSonnetHaikuNeeds you1Idle1▾held open: a question here is waiting on youproject-a2 sessionsclaude●+●firstwaitingneeds you···○secondidle···",
