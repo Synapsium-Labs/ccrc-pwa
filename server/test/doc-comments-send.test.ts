@@ -18,7 +18,9 @@ import { openCoordDb } from '../src/coord/db.js';
 import type { DocsPinnedRead, DocsPinnedReadWord } from '../src/coord/docCommentsPorts.js';
 import type { DocOwnerQuery } from '../src/coord/docCommentsPolicy.js';
 import { registerDocCommentsRoutes, type DocCommentsReaderDeps } from '../src/coord/docCommentsRoutes.js';
-import { acceptComment, listOf, ownerFactsOf, replayOf } from '../src/coord/docCommentsStore.js';
+import {
+  acceptComment, listOf, notifyFactsOf, notifyInTx, ownerFactsOf, programmeFactsOf, replayOf,
+} from '../src/coord/docCommentsStore.js';
 import { CoordStore } from '../src/coord/store.js';
 import { commentsServer, exitOk, signIn } from './docCommentsServerRig.js';
 import { PWA_HEADERS, showLine } from './docsRouteHelpers.js';
@@ -99,6 +101,10 @@ async function rig(over: Partial<World> = {}): Promise<Rig> {
     replayOf: (id) => replayOf(coord.db, id),
     accept: (a) => acceptComment(coord.db, mailPort, a),
     list: (q) => listOf(coord.db, q),
+    // Notify's deps (SC3), over the same store; the send and the list reach none of them.
+    notifyFacts: (id) => notifyFactsOf(coord.db, id),
+    programmeFacts: (slug) => programmeFactsOf(coord.db, slug),
+    renotify: (n) => notifyInTx(coord.db, coord, n),
     now: () => NOW,
   };
   const app = Fastify({ logger: false });

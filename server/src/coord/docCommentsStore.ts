@@ -29,9 +29,9 @@ import { runFactsOf } from './programmeLifecycleStore.js';
 import { insertSystemMailTx } from './rundefsTx.js';
 import { tx } from './tx.js';
 import {
-  answerVerdict, coordRowOf, countsVerdict, eraseDue, ownerChanged, ownerOf, receiptOf, replayVerdict, tiesOf,
+  answerVerdict, coordRowOf, countsVerdict, eraseDue, ownerChanged, ownerOf, receiptOf, renotifyVerdict, replayVerdict, tiesOf,
   type DocCommentCoordFacts, type DocCommentCounts, type DocCommentKeyAsk, type DocCommentKeyRow, type DocCommentListQuery,
-  type DocOwnerCandidate, type DocOwnerFacts, type DocOwnerQuery,
+  type DocCommentNotifyFacts, type DocOwnerCandidate, type DocOwnerFacts, type DocOwnerQuery,
 } from './docCommentsPolicy.js';
 
 const TERMINAL_SQL = `(${TERMINAL_RUN_STATES.map((s) => `'${s}'`).join(', ')})`;
@@ -50,15 +50,34 @@ export function ownerFactsOf(db: DatabaseSync, q: DocOwnerQuery): DocOwnerFacts 
       'SELECT slug FROM programs WHERE specPath = ? AND homeProject = ? ORDER BY slug',
     ).all(ties.specPath, q.project) as { slug: string }[]).map((r) => r.slug);
     const programmes: DocOwnerCandidate[] = [...new Set([...runTie, ...specTie])].sort().map((slug) => {
-      const p = db.prepare('SELECT slug, state, placeholder, coordinator, coordinatorUuid FROM programs WHERE slug = ?')
-        .get(slug) as ProgrammeRow | undefined;
-      if (p === undefined) throw new Error(`doc comments: run names programme ${slug}, which has no row`);
-      return {
-        slug: p.slug, state: p.state, placeholder: p.placeholder, runs: runFactsOf(db, p.slug),
-        binding: { session: p.coordinator, uuid: p.coordinatorUuid },
-      };
+      const c = candidateOf(db, slug);
+      if (c === null) throw new Error(`doc comments: run names programme ${slug}, which has no row`);
+      return c;
     });
     return { ok: true, runTie, specTie, programmes };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** One programme's owner facts: its state, placeholder, run facts and binding, or null when it has no row. */
+function candidateOf(db: DatabaseSync, slug: string): DocOwnerCandidate | null {
+  const p = db.prepare('SELECT slug, state, placeholder, coordinator, coordinatorUuid FROM programs WHERE slug = ?')
+    .get(slug) as ProgrammeRow | undefined;
+  if (p === undefined) return null;
+  return {
+    slug: p.slug, state: p.state, placeholder: p.placeholder, runs: runFactsOf(db, p.slug),
+    binding: { session: p.coordinator, uuid: p.coordinatorUuid },
+  };
+}
+
+/** The owner facts of a comment's own programme, for Notify (spec §7): the programme the comment was fixed to at the send is
+ *  its only candidate, so `ownerOf` (L1) answers its live words, and `recipientOf` its coordinator, exactly as at the send. A
+ *  programme with no row is a candidate missing (`owner-unmeasured`); a read that throws is `{ ok: false }`. */
+export function programmeFactsOf(db: DatabaseSync, slug: string): DocOwnerFacts {
+  try {
+    const c = candidateOf(db, slug);
+    return { ok: true, runTie: [], specTie: [slug], programmes: c === null ? [] : [c] };
   } catch {
     return { ok: false };
   }
@@ -270,6 +289,56 @@ export function answerInTx(db: DatabaseSync, a: DocCommentAnswerAsk): DocComment
     db.prepare(`UPDATE doc_comments SET answer = ?, answerDigest = ?, answeredAt = ?, answeredBy = ?,
       readAt = COALESCE(readAt, ?), readBy = COALESCE(readBy, ?) WHERE id = ?`).run(a.text, digest, a.now, a.by, a.now, a.by, a.id);
     return { kind: 'answered', programme: r.program, answeredAt: a.now };
+  });
+}
+
+// ===== SC3: Notify the coordinator now (spec §7's hand-over; plan SC3.4) =====
+
+/** The facts Notify reads off one comment, or null when no comment has the id. A store that cannot be read throws. */
+export function notifyFactsOf(db: DatabaseSync, id: number): DocCommentNotifyFacts | null {
+  const r = db.prepare('SELECT id, program, readAt, answeredAt, sentTo, sentToUuid, notifiedAt FROM doc_comments WHERE id = ?')
+    .get(id) as DocCommentNotifyFacts | undefined;
+  return r === undefined ? null : { ...r };
+}
+
+/** What the Notify door hands its transaction: the comment, its programme and the binding the slow reads saw, the recipient
+ *  the registry measured, and the clock. */
+export interface DocCommentNotifyAsk {
+  readonly id: number;
+  readonly programme: string;
+  readonly binding: CoordinatorBinding;
+  readonly recipient: { readonly session: string; readonly uuid: string };
+  readonly now: number;
+}
+
+export type DocCommentNotifyOutcome =
+  | { readonly kind: 'notified' | 'replay'; readonly sentTo: string; readonly notifiedAt: number }
+  | { readonly kind: 'refused'; readonly why: 'not-found' | 'not-queued' | 'owner-changed' };
+
+/**
+ * Notify, in one synchronous `tx()` (spec §7; plan SC3.4): re-read the comment and ask `renotifyVerdict` (L1), so a comment
+ * Read since the slow reads is `not-queued` and the incarnation already notified replays with no mail; re-read the programme's
+ * binding, so one that moved during the registry reading is `owner-changed`; queue one record-only notice to the current
+ * coordinator through `insertSystemMailTx`, which joins the transaction; and replace `sentTo`, `sentToUuid`, `mailId` and
+ * `notifiedAt`. A throw rolls the whole of it back and reaches the caller, which answers `unavailable`. The notice is the send's
+ * own, naming the id and the programme only.
+ */
+export function notifyInTx(db: DatabaseSync, mail: WatcherCoordPort, n: DocCommentNotifyAsk): DocCommentNotifyOutcome {
+  return tx(db, (): DocCommentNotifyOutcome => {
+    const row = notifyFactsOf(db, n.id);
+    const verdict = renotifyVerdict(row, n.recipient);
+    if (verdict === 'not-found' || verdict === 'not-queued') return { kind: 'refused', why: verdict };
+    if (verdict === 'replay') return { kind: 'replay', sentTo: row!.sentTo, notifiedAt: row!.notifiedAt };
+    const facts = programmeFactsOf(db, n.programme);
+    if (!facts.ok) throw new Error('doc comments: the programme could not be read inside Notify');
+    if (ownerChanged({ programme: n.programme, binding: n.binding }, ownerOf(facts))) return { kind: 'refused', why: 'owner-changed' };
+    const notice = insertSystemMailTx(mail, { program: n.programme }, {
+      fromId: 'operator', toId: n.recipient.session, runId: null, kind: 'status',
+      subject: docCommentSubject(n.id), body: docCommentNoticeBody(n.id, n.programme),
+    });
+    db.prepare('UPDATE doc_comments SET sentTo = ?, sentToUuid = ?, mailId = ?, notifiedAt = ? WHERE id = ?')
+      .run(n.recipient.session, n.recipient.uuid, notice.mailId, n.now, n.id);
+    return { kind: 'notified', sentTo: n.recipient.session, notifiedAt: n.now };
   });
 }
 

@@ -78,7 +78,8 @@ import { registerDocCommentsRoutes } from './coord/docCommentsRoutes.js';
 import { registerDocCommentsCoordRoutes } from './coord/docCommentsCoordRoutes.js';
 import {
   acceptComment, answerInTx as answerComment, coordCommentOf, coordListOf as coordCommentList, listOf as listComments,
-  markReadInTx as markCommentRead, ownerFactsOf, replayOf as commentReplayOf,
+  markReadInTx as markCommentRead, notifyFactsOf as notifyCommentFacts, notifyInTx as notifyComment, ownerFactsOf,
+  programmeFactsOf as commentProgrammeFacts, replayOf as commentReplayOf,
 } from './coord/docCommentsStore.js';
 import { registerOverlordActRoutes } from './coord/overlordActRoutes.js';
 import { actDoorsStoreOf } from './coord/overlordActsStore.js';
@@ -2615,6 +2616,9 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     replayOf: (id) => commentReplayOf(commentsDb().db, id),
     accept: (a) => acceptComment(commentsDb().db, commentsDb(), a),
     list: (q) => listComments(commentsDb().db, q),
+    notifyFacts: (id) => notifyCommentFacts(commentsDb().db, id),
+    programmeFacts: (slug) => (deps.coord === undefined ? { ok: false } : commentProgrammeFacts(deps.coord.db, slug)),
+    renotify: (n) => notifyComment(commentsDb().db, commentsDb(), n),
     now: () => deps.time.clock.wall(),
   });
   // The coordinator's three doors (spec 2026-11-30 §7, SC3): box-token lanes, attribution over this server's registry, then

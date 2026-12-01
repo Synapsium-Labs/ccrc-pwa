@@ -390,20 +390,29 @@ export function answerVerdict(row: DocCommentAnswerFacts, digest: string): 'answ
 
 /** The facts Notify reads off a stored comment (null: no such comment). */
 export interface DocCommentNotifyFacts {
+  readonly id: number;
+  readonly program: string;
   readonly readAt: number | null;
   readonly answeredAt: number | null;
   readonly sentTo: string;
   readonly sentToUuid: string;
+  readonly notifiedAt: number;
 }
 
-/** Spec §7's Notify rule, before and inside its transaction: an unknown id is `not-found`; a comment already Read (or
- *  answered, which stamps Read) is `not-queued`; a comment whose notice already went to this session and uuid replays with no
- *  mail; anything else notifies the current coordinator once. */
+/** Notify's first question, asked before the slow reads: an unknown id is `not-found`; a comment already Read (or answered,
+ *  which stamps Read) is `not-queued`. */
+export function queuedVerdict(row: Pick<DocCommentNotifyFacts, 'readAt' | 'answeredAt'> | null): 'not-found' | 'not-queued' | 'queued' {
+  if (row === null) return 'not-found';
+  return row.readAt !== null || row.answeredAt !== null ? 'not-queued' : 'queued';
+}
+
+/** Spec §7's Notify rule, asked again inside its transaction: `queuedVerdict`, then a comment whose notice already went to this
+ *  session and uuid (one incarnation) replays with no mail; anything else notifies the current coordinator once. */
 export function renotifyVerdict(row: DocCommentNotifyFacts | null, to: { readonly session: string; readonly uuid: string }):
   'not-found' | 'not-queued' | 'replay' | 'notify' {
-  if (row === null) return 'not-found';
-  if (row.readAt !== null || row.answeredAt !== null) return 'not-queued';
-  return row.sentTo === to.session && row.sentToUuid === to.uuid ? 'replay' : 'notify';
+  const q = queuedVerdict(row);
+  if (q !== 'queued') return q;
+  return row!.sentTo === to.session && row!.sentToUuid === to.uuid ? 'replay' : 'notify';
 }
 
 /** One stored comment as the coordinator's doors read it (`docCommentsStore.ts#coordCommentOf`). `text`, `label` and `answer`

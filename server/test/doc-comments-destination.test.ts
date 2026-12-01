@@ -54,6 +54,10 @@ async function serve(over: Partial<DocCommentsReaderDeps> = {}): Promise<{ app: 
     replayOf: () => { throw new Error('the destination read reads no comment'); },
     accept: () => { throw new Error('the destination read stores nothing'); },
     list: () => { throw new Error('the destination read lists nothing'); },
+    // Notify's deps (SC3): the destination read reaches none of them either.
+    notifyFacts: () => { throw new Error('the destination read reads no comment'); },
+    programmeFacts: () => { throw new Error('the destination read asks no programme'); },
+    renotify: () => { throw new Error('the destination read notifies nobody'); },
     now: () => 0,
     ...over,
   });
