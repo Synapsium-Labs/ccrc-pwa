@@ -185,6 +185,15 @@ worker that counts a timer as its wake (worker clause 17) binds it to the run
 only when the run's close should end the wait too; a coordinator that briefs a
 worker to wait on a timer says which.
 
+**Programme reports.** For a [call record](decision-procedure.md), use `ccrc-api calls record`;
+for [remaining work](wave-lifecycle-5-boundary.md), use `ccrc-api programme remaining`.
+To report an instruction or skill block's declared result, use
+`ccrc-api programme outcome <slug> --json -` with `{"block":"<block-id>","outcome":"<outcome>"}`.
+The client appends this pane's `byId` and `byUuid`. The server checks the bound coordinator's
+current incarnation and pinned version, then records the next block and what the engine would do
+in shadow only: no prompt, mail, or run-state change. An older server's 404 is a refusal, not a
+recorded outcome.
+
 **Answering a request.** A request the Overlord relays to your programme is
 answered through its doors, never through free mail, each with `<id> --json -`
 and the identity the client appends:

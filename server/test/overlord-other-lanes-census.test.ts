@@ -294,6 +294,8 @@ const NOT_REFUSED: Readonly<Record<string, readonly [DoorClass, string]>> = {
   'POST /api/requests/:id/decline': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
   'POST /api/requests/:id/blocked': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
   'POST /api/requests/:id/failed': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
+  // The flow outcome door (Flows wave 3b): the caller must coordinate the programme in the path, the call record's order.
+  'POST /api/coord/programmes/:slug/flow-outcome': ['programme-ownership', 'attribution, then `claimsProgramme` (Flows wave 3b, shadow only)'],
   'POST /api/leases/:lease/retain': ['lease-ownership', '`decideRetain` refuses `not-lease-parent`'],
   'POST /api/runs/:id/dispatch': ['launch-profile', 'box token only; the body carries no caller identity (residual, question 8)'],
   'POST /api/runs/:id/close': ['launch-profile', 'box token only; no caller identity (residual)'],

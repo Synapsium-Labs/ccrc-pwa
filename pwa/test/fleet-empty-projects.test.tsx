@@ -473,8 +473,8 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     const door = within(region).getByRole('button', { name: 'Withdraw #104 from project-e\'s landing line' });
     act(() => { door.focus(); });
     fireEvent.click(door);
-    // The stacked sheet's focus moves at its open autofocus event (D-9224), so the case lets a timer pass, as
-    // `sheet-stacked-focus.test.tsx` does, before it reads where the focus is.
+    // A sheet stacked over another (D-9224): the case lets a timer pass before it reads where the focus is, following
+    // `sheet-stacked-focus.test.tsx`'s settle.
     await stackSettle();
     const dialog = screen.getByRole('dialog', { name: 'Withdraw #104?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Withdraw #104' }));

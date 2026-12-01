@@ -61,7 +61,7 @@ import { DOCS_PAGE_PREFIX } from '../../shared/docs.js';
 import { ccdSource } from './ccdWsHelpers.js';
 import { HELPER_ROUTES } from './boxTokenHelperRoutes.js';
 import {
-  REPO, read, COORD_SRC, SERVER_SRC, UPDATE_SRC, TOKEN_SRC, LEDGER_SRC, LINEAR_PROXY_SRC, LINKING_SRC, CALLS_SRC, REMAINING_SRC, REQUEST_SRC, PLAN_SRC, CONTINUITY_SRC, GATE_PATTERNS, registrationsIn, lanesIn, handlerBody, UNGATED_DOORS, SESSION_ONLY_DOORS,
+  REPO, read, COORD_SRC, SERVER_SRC, UPDATE_SRC, TOKEN_SRC, LEDGER_SRC, LINEAR_PROXY_SRC, LINKING_SRC, CALLS_SRC, REMAINING_SRC, REQUEST_SRC, FLOW_OUTCOME_SRC, PLAN_SRC, CONTINUITY_SRC, GATE_PATTERNS, registrationsIn, lanesIn, handlerBody, UNGATED_DOORS, SESSION_ONLY_DOORS,
 } from './routeRegistrations.js';
 
 /** The Overlord's designation doors' file (Overlord W1 designation A): three session-gated routes and no box-token lane, so no lane source. */
@@ -130,6 +130,9 @@ const REMAINING_LANES = lanesIn(REMAINING_SRC);
 /** The coordinator's request doors (Overlord W2 coordinator doors, `coord/requestRoutes.ts`): four box-token lanes, each handler
  *  opening with its own `requireMailToken(req` check. */
 const REQUEST_LANES = lanesIn(REQUEST_SRC);
+/** The flow outcome door (Flows wave 3b, `flows/outcomeRoute.ts`): one box-token lane, its handler opening with its own
+ *  `requireMailToken(req` check. */
+const FLOW_OUTCOME_LANES = lanesIn(FLOW_OUTCOME_SRC);
 const PLAN_LANES = lanesIn(PLAN_SRC);
 const CONTINUITY_LANES = lanesIn(CONTINUITY_SRC);
 const QUIZ_LANES = lanesIn(QUIZ_SRC);
@@ -151,10 +154,10 @@ const OVERLORD_BOARD_LANES = lanesIn(OVERLORD_BOARD_SRC);
  *  lane (a dual-credential read, IN EXEMPT) and the Seen door is the operator's, behind the account gate: `ACT_DOORS`. */
 const ACT_SRC = read('server/src/coord/overlordActRoutes.ts');
 const ACT_LANES = lanesIn(ACT_SRC);
-const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES];
+const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES];
 /** The box-token machine lanes gate.ts counts first (#1444, PL3): the coordination routes, the Linear proxy's and the programme
  *  ledgers', before `/api/notify`, `/api/pools/epoch` and the update projection read join them in the total. */
-const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES];
+const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES];
 
 /** The one session-only write that cannot be harvested, with the reason stated so
  *  it is a recorded exception rather than a retyped list. `SESSION_ONLY` lives in
@@ -405,7 +408,10 @@ const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
   // The coordinator's request doors (Overlord W2 coordinator doors): POST /api/requests/:id/ack, /decline, /blocked and /failed, box-token lanes in the request routes file: one hundred and thirteen in all.
   'one hundred and ten', 'one hundred and eleven', 'one hundred and twelve', 'one hundred and thirteen',
   // The act read (Overlord W2, act reads A): GET /api/acts, a dual-credential box-token lane in the act routes file: one hundred and fourteen in all.
-  'one hundred and fourteen'];
+  'one hundred and fourteen',
+  // Flows wave 3b: POST /api/coord/programmes/:slug/flow-outcome, a coordinator's flow outcome, a box-token lane in the Flows
+  // module's outcome file: one hundred and twelve machine lanes, one hundred and fifteen in all.
+  'one hundred and fifteen'];
 // D-2168: LONGEST FIRST, not numeric order. A JS alternation is leftmost-first,
 // so with `twenty` ahead of `twenty-one` the shorter branch wins and `\b` ends
 // the match at the hyphen — `twenty-one` scanned as `twenty`, and `twenty-two`
@@ -599,7 +605,12 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
     // …and the frames read's one (Desktop polish wave 187), credited to its own route, not to the status read above it.
     expect(TESTBOX_FRAMES_LANES, 'the frames read lost its composed box-token check, or the check is credited to another route')
       .toEqual(['GET /api/testbox/frames']);
-    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length);
+    // …and the flow outcome door's one (Flows wave 3b), the only route its file registers.
+    expect(FLOW_OUTCOME_LANES, 'flows/outcomeRoute.ts lost its box-token lane, or gained a door with no census row')
+      .toEqual(['POST /api/coord/programmes/:slug/flow-outcome']);
+    expect(registrationsIn(FLOW_OUTCOME_SRC).map((r) => r.key), 'flows/outcomeRoute.ts registers a route that is not a box-token lane')
+      .toEqual(FLOW_OUTCOME_LANES);
+    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + FLOW_OUTCOME_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length);
     expect(UNGATED_DOORS.length, 'the door list collapsed').toBeGreaterThan(3);
   });
 
@@ -939,10 +950,12 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
     expect(requireSites.length, 'the outside-the-prefixes scan collapsed').toBeGreaterThan(2);
     // The programme doors written in files of their own (the call record's, D-8126; the remaining-work door's, Overlord W2)
     // are requireMailToken lanes outside both prefixes too, which the scan of `coord/routes.ts` above cannot see: each is named.
-    // The coordinator's request doors (Overlord W2 coordinator doors) are the same kind, in `coord/requestRoutes.ts`.
-    expect([...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES]).toEqual(['POST /api/coord/programmes/:slug/calls', 'POST /api/coord/programmes/:slug/remaining',
-      'POST /api/requests/:id/ack', 'POST /api/requests/:id/decline', 'POST /api/requests/:id/blocked', 'POST /api/requests/:id/failed']);
-    for (const key of [...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES]) {
+    // The coordinator's request doors (Overlord W2 coordinator doors) are the same kind, in `coord/requestRoutes.ts`, and so is
+    // the flow outcome door (Flows wave 3b), in `flows/outcomeRoute.ts`.
+    expect([...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES]).toEqual(['POST /api/coord/programmes/:slug/calls', 'POST /api/coord/programmes/:slug/remaining',
+      'POST /api/requests/:id/ack', 'POST /api/requests/:id/decline', 'POST /api/requests/:id/blocked', 'POST /api/requests/:id/failed',
+      'POST /api/coord/programmes/:slug/flow-outcome']);
+    for (const key of [...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES]) {
       expect(bullet, `the bullet does not name ${key}, a requireMailToken lane in a file of its own`).toContain(`\`${key}\``);
     }
     for (const key of requireSites) {
@@ -1963,7 +1976,8 @@ describe('the kit surface: six session-only doors and one box-token read (Kit W1
 // `server/src/flows/routes.ts` registers nine routes: the operator's flow definitions, read and edited from the console.
 // They are session-only and never a box token: a session never writes a flow (spec §8), and the engine waves read flows in
 // process, not over a door. So the census is the kit surface's: every registration is a door in `FLOW_DOORS`, in both
-// directions; no file under `server/src/flows/` consults the box token; none is EXEMPT; a planted call is SEEN; the doors
+// directions; no file under `server/src/flows/` consults the box token but wave 3b's outcome door (`outcomeRoute.ts`, a
+// coordinator's machine lane, counted with the box-token lanes, never one of these doors); none is EXEMPT; a planted call is SEEN; the doors
 // join neither `SESSION_ONLY_ALL` nor `ALL_LANES`; and CLAUDE.md's box-token bullet names each door by method and path, in
 // both directions, without changing the coordination-write counts (Kit's precedent, brought up to on landing). Wave 2 adds
 // the eighth, `PUT /api/flows/default` (the flow new programmes pin); wave 3a the ninth, `GET /api/flows/:id/programmes`
@@ -1996,8 +2010,19 @@ describe('the Flows doors: nine session-only doors, no box token (flows design 2
       .toEqual(REGISTERED.map((key) => `\`${key}\``).sort());
   });
 
-  it('no flows file consults the box token, and no door is EXEMPT (gate.ts, read as text)', () => {
-    for (const rel of FLOWS_FILES) {
+  /** The one flows file that consults the box token by design: the flow outcome door (Flows wave 3b, the coordinator's call
+   *  2574), a coordinator's machine lane counted in `FLOW_OUTCOME_LANES` above, not an operator's Flows door. It may hold that
+   *  one lane and nothing else. */
+  const OUTCOME_FILE = 'server/src/flows/outcomeRoute.ts';
+
+  it('the outcome door is the only flows file that consults the box token, and it holds that one lane alone', () => {
+    expect(FLOWS_FILES, 'the outcome door moved: re-point OUTCOME_FILE').toContain(OUTCOME_FILE);
+    expect(lanesIn(read(OUTCOME_FILE))).toEqual(['POST /api/coord/programmes/:slug/flow-outcome']);
+    expect(registrationsIn(read(OUTCOME_FILE)).map((r) => r.key)).toEqual(['POST /api/coord/programmes/:slug/flow-outcome']);
+  });
+
+  it('no other flows file consults the box token, and no door is EXEMPT (gate.ts, read as text)', () => {
+    for (const rel of FLOWS_FILES.filter((f) => f !== OUTCOME_FILE)) {
       const src = read(rel);
       for (const re of GATE_PATTERNS) {
         expect(re.test(src), `${rel} consults the box token (${re.source}) — a Flows door would be gated by it`).toBe(false);

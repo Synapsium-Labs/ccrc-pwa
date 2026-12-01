@@ -1,21 +1,18 @@
-// Route-parity's ground truth (build 9 D17). `coordinator-skill.test.ts:233`
-// scans coord/routes.ts ONLY, matching app.(get|post)( — so a coordination
-// route registered in another file, or under another verb, would be
-// registered and NAMED NOWHERE: invisible to the corpus linkage in both
-// directions. This suite closes both holes, with the coverage floor that
-// keeps a scan over nothing from proving nothing. Release is
+// Route-parity's ground truth (build 9 D17). `coordinator-skill.test.ts` scans only
+// the coordinator corpus files, matching app.(get|post)(. A route registered
+// elsewhere or under another verb could be invisible to the corpus linkage.
+// This suite closes both holes, with a coverage floor. Release is
 // POST /api/claims/:id/release; there is NO DELETE on this surface, ever.
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COORD_SKILL_ROUTE_FILES } from './routeRegistrations.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(here, '..', 'src');
 const COORD_ROUTES = path.join('coord', 'routes.ts');
-/** The one other file that registers a coordination path (D-8125): the coordinator's review-rounds door. The skill test
- *  scans it beside `coord/routes.ts` (`registeredCoordRoutes`), so its route is still named in the corpus. */
-const COORD_ROUTE_FILES: readonly string[] = [COORD_ROUTES, path.join('coord', 'reviewRoundsRoute.ts')];
+const corpusFiles = new Set(COORD_SKILL_ROUTE_FILES.map((f) => path.normalize(f)));
 
 /** The coordination surface by path prefix. `/api/fleet` is NOT here — it is
  *  server.ts's own read and always was; `/api/feed` and `/api/lifecycle` are
@@ -62,13 +59,12 @@ const OWN_FILE_ROUTES = new Set(['coord/coordCallsRoute.ts POST /api/coord/progr
 const isCoord = (p: string): boolean => COORD_PREFIXES.some((pre) => p.startsWith(pre));
 
 describe('all coordination routes live in coord/routes.ts (D17)', () => {
-  it('no file but coord/routes.ts (and the review-rounds door) registers a coordination path', () => {
+  it('a coordination route either belongs to the skill corpus or has a named exemption', () => {
     const strays = registrations()
-      .filter((r) => isCoord(r.routePath) && !COORD_ROUTE_FILES.includes(r.file)
+      .filter((r) => isCoord(r.routePath) && !corpusFiles.has(r.file)
         && !OWN_FILE_ROUTES.has(`${r.file} ${r.verb.toUpperCase()} ${r.routePath}`))
       .map((r) => `${r.file}: app.${r.verb}('${r.routePath}')`);
-    expect(strays, 'coordinator-skill.test.ts scans coord/routes.ts ONLY — a route here is ' +
-      'named nowhere').toEqual([]);
+    expect(strays, 'a coordination route here is outside the skill corpus and not exempt').toEqual([]);
   });
 
   it('coord/routes.ts registers with get and post ONLY — release is a POST, not a DELETE', () => {
