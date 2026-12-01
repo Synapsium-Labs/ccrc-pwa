@@ -580,6 +580,23 @@ describe('a live route whose pin is gone refuses kit-pin-missing, never a launch
     expectRefused(k, k.spawn(NOPROFILES), 'kit-vocab-unavailable');
     expect(k.h.sh(`LAUNCH_PROFILES_JSON="$HOME/no-such-profiles.json"; _kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=1 why=kit-vocab-unavailable');
   });
+
+  // Review 4511 F2 (the coordinator's ruling): a pin's own mode decides what an unreadable vocabulary refuses. A well-formed SHADOW pin
+  // whose role cannot be checked stays shadow and launches as main does; a live one still refuses (12g).
+  it('35b. a well-formed SHADOW pin with the launch profiles unreadable launches, its argv equal to a no-kit spawn\'s, and a move is not refused', () => {
+    const list = 'ccrc=builtin,pkg-a=1.0.0';
+    stage(k, { route: SHADOW }); stage(c, { route: null });
+    const digest = k.h.sh(`_kit_entries_digest '${list}'`).trim();
+    fs.writeFileSync(k.reg('kitpin'), `v=1 mode=shadow role=reviewer digest=${digest} entries=${list} ccrc=${CCRC_V} at=1796000000 record=ok\n`);
+    k.planted('started'); c.planted('started');
+    const kLines = k.spawn(NOPROFILES), cLines = c.spawn(NOPROFILES);
+    expect(cLines.length).toBeGreaterThan(0);
+    expect(kLines, k.swapLog()).toStrictEqual(cLines);
+    expect(k.swapLog()).not.toContain('kit-live-refused');
+    expect(k.swapLog()).not.toContain('kit-vocab-unavailable');
+    expect(fs.existsSync(k.dir('.cc-sessions', 'kit', 'run')), 'a shadow launch writes no settings file').toBe(false);
+    expect(k.h.sh(`LAUNCH_PROFILES_JSON="$HOME/no-such-profiles.json"; _kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=0 why=');
+  });
 });
 
 describe('shadow stays as PR A had it, and the seams hold', () => {

@@ -7,9 +7,12 @@
 // into a fixture HOME's registry, asks ccd, and holds the server's answer to it: a live pin `composes` iff ccd answers rc 0,
 // `refused` iff rc 1 and then with ccd's own word (`KIT_WHY`); a shadow pin, or a torn pin under a valid shadow route, is `shadow`
 // and ccd passes it. A route the server could not READ is a server-only state (ccd reads the file itself): kit-route.test.ts.
-// ONE KNOWN DIFFERENCE, named by its own row (`EXCEPTIONS`): a torn pin under a valid shadow route while the launch profiles file is
-// unreadable. ccd refuses `kit-vocab-unavailable` (a route it cannot check vouches for nothing); the server cannot see ccd's
-// vocabulary file and reads the route as a shadow one. Every other pin, torn in any field, is torn on both sides.
+// ONE KNOWN DIFFERENCE, in TWO shapes, each named by its own row (`EXCEPTIONS`; review 4511 F2): the launch profiles file (ccd's
+// vocabulary, which the server cannot see) is unreadable, so ccd cannot check a role and refuses `kit-vocab-unavailable` where the
+// server answers from the line alone. (1) A torn pin under a valid shadow route: ccd cannot vouch for the route; the server reads
+// it as a shadow one. (2) A well-formed LIVE pin: ccd cannot check its role; the server says it composes. A well-formed SHADOW pin
+// in that state is no difference: both sides say shadow, and ccd launches it as main does (`AGREEING_UNREADABLE`). Every other
+// pin, torn in any field, is torn on both sides.
 // Fixture HOMEs only; nothing here touches the live registry.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -73,10 +76,18 @@ const CASES: Case[] = [
   { name: 'a live pin with blanks around the line: the server trims it, so does ccd', pin: `  ${pinLine('live').trim()}  \n`, route: null, expect: { state: 'composes' } },
 ];
 
-/** What ccd cannot say alone: the vocabulary file (the launch profiles) is unreadable. */
+/** What ccd cannot say alone: the vocabulary file (the launch profiles) is unreadable. The two shapes of the one known difference (review 4511 F2). */
 const EXCEPTIONS: Exception[] = [
-  { name: 'EXCEPTION: a torn pin under a valid shadow route while the launch profiles file is unreadable (ccd cannot vouch for the route)', pin: 'v=1 torn',
+  { name: 'EXCEPTION (shape 1 of the one known difference): a torn pin under a valid shadow route while the launch profiles file is unreadable (ccd cannot vouch for the route)', pin: 'v=1 torn',
     route: routeOf('shadow', [CCRC, PKG_A]), server: { state: 'shadow' }, ccd: 'rc=1 why=kit-vocab-unavailable' },
+  { name: 'EXCEPTION (shape 2 of the one known difference): a well-formed live pin while the launch profiles file is unreadable (ccd cannot check its role; the server says composes)',
+    pin: pinLine('live'), route: routeOf('live', [CCRC, PKG_A]), server: { state: 'composes' }, ccd: 'rc=1 why=kit-vocab-unavailable' },
+];
+
+/** The same unreadable file, no difference: a well-formed SHADOW pin stays shadow in ccd, as the server reads it, and a move is not refused (review 4511 F2). */
+const AGREEING_UNREADABLE: Exception[] = [
+  { name: 'a well-formed shadow pin while the launch profiles file is unreadable: both sides say shadow', pin: pinLine('shadow'), route: routeOf('shadow', [CCRC, PKG_A]),
+    server: { state: 'shadow' }, ccd: 'rc=0 why=' },
 ];
 
 let h: CcdHarness;
@@ -124,7 +135,7 @@ describe('the server\'s answer to "does this pin compose a launch" equals ccd\'s
     }
   });
 
-  it.each(EXCEPTIONS)('$name', (c) => {
+  it.each([...EXCEPTIONS, ...AGREEING_UNREADABLE])('$name', (c) => {
     fs.writeFileSync(reg(`${ID}.kitpin`), c.pin);
     h.sh(`_reg_set ${ID} kit '${c.route}'`);
     expect(h.sh(`LAUNCH_PROFILES_JSON="$HOME/no-such-profiles.json"; _kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe(c.ccd);

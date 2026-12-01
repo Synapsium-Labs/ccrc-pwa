@@ -26631,7 +26631,8 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
 # ccd is the pin's one writer, and `_reg_purge` takes it with the row. `kit-pin-missing` (F3) is never recorded: it is the word a
 # STARTED session refuses with when its route reads `v1:live:` and its pin is gone, in the compose and in `_kit_launch_ok`.
 # `kit-vocab-unavailable` (A5) is what `_route_valid kit`'s rc 2 (the launch profiles file cannot be read) keeps: a first launch of a
-# live route refuses it, and a torn pin whose shadow route cannot be checked refuses it.
+# live route refuses it, as does a well-formed LIVE pin whose role cannot be checked, and a torn pin whose shadow route cannot be
+# checked; a well-formed SHADOW pin in that state stays shadow (review 4511 F2).
 # A session started before it carried a pin is never pinned later (K8), and a pin is never re-derived: every later spawn (a
 # swap, a resume, a rescue, a supervisor restart) reads the pin alone and asks no server, store or agent.
 # `_kit_spawn_compose id wrapper launchflags` sets KIT_SPAWN_FLAGS; rc 1 REFUSES the spawn (`_spawn_start` dies, as for the profile).
@@ -26682,6 +26683,7 @@ _kit_pin_read() {   # id -> rc 1: no pin. Else rc 0, and KIT_MODE (shadow|live),
     KIT_MODE="${BASH_REMATCH[1]}" role="${BASH_REMATCH[2]}" KIT_DIGEST="${BASH_REMATCH[3]}" KIT_LIST="${BASH_REMATCH[4]}" KIT_CV="${BASH_REMATCH[5]}" rec="${BASH_REMATCH[7]}"
     w="${rec%%:*}" d="${rec#"$w"}"
     _route_valid kit "v1:$KIT_MODE:$role:$KIT_DIGEST:$KIT_LIST"; prc=$?
+    [[ "$prc" != 2 || "$KIT_MODE" != shadow ]] || prc=0   # a SHADOW pin whose role cannot be checked stays shadow and launches as main does (review 4511 F2); a live one refuses below
     [[ " ok $KIT_RECORD_WORDS " == *" $w "* ]] && case "$d" in
       "") [[ "$w" != package-absent ]] ;;
       :?*) [[ ( "$w" == package-absent || "$w" == home-instructions-dropped ) && "${d:1}" =~ ^[a-z0-9._@-]{1,96}$ && "${d:1}" != . && "${d:1}" != .. ]] ;;
@@ -26691,7 +26693,7 @@ _kit_pin_read() {   # id -> rc 1: no pin. Else rc 0, and KIT_MODE (shadow|live),
   if (( prc != 0 || rok != 0 )); then
     # A pin that cannot be read is no witness of its mode: the route is the second one, and only a valid shadow route lets it launch.
     # A route whose vocabulary cannot be read (`_route_valid` rc 2) vouches for nothing: it refuses, with its own word (A5); so does a pin
-    # that is otherwise of the grammar whose role cannot be checked for the same reason.
+    # that is otherwise of the grammar AND live whose role cannot be checked for the same reason (a shadow one never gets here: above).
     [[ "$route" != v1:shadow:* ]] || { _route_valid kit "$route"; vrc=$?; }
     (( prc != 2 || rok != 0 )) || vrc=2
     case "$vrc" in 0) KIT_MODE=shadow KIT_BAD="the pin could not be read" ;; 2) KIT_MODE=live KIT_WHY="kit-vocab-unavailable" ;; *) KIT_MODE=live KIT_WHY="kit-pin-unreadable" ;; esac
