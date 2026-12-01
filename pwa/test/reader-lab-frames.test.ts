@@ -56,6 +56,20 @@ describe('the reader lab frames (reader lab plan, Task 6)', () => {
     }
   });
 
+  it('freeze makes the frame take no input and leaves it mounted, and a second freeze changes nothing (wave 82, D-9233)', () => {
+    const s = stage();
+    const f = mountLabFrame(s, { script: LAB_FRAME_SCRIPTS['popup']!, config: { base: BASE, label: 'Tap here' } }, () => SCRIPT_NONCE);
+    const el = s.querySelector('iframe')!;
+    expect(el.hasAttribute('inert'), 'CONTROL: a new frame takes input').toBe(false);
+    f.freeze();
+    f.freeze();
+    expect(el.hasAttribute('inert')).toBe(true);
+    expect(el.style.pointerEvents).toBe('none');
+    expect(el.isConnected, 'a frozen frame stays mounted to send what it was doing').toBe(true);
+    f.remove();
+    expect(s.querySelector('iframe')).toBeNull();
+  });
+
   it('the data block is the element just before the one script, and its text can end neither its element nor its line', () => {
     const hostile = { base: BASE, label: '</script><script>x()</script>\u2028\u2029' };
     const doc = new DOMParser().parseFromString(labSrcdoc({ script: BUSY_SCRIPT, config: hostile }, null, null), 'text/html');

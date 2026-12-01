@@ -5129,13 +5129,29 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 150: user_version 149 -> 150 ──────────────────────────────────────────
+  // The Shadow lanes card's three kit rows beside the reviewer's `kit-launch` (Kit W3; plan
+  // docs/superpowers/plans/2026-12-01-kit-w3-all-lanes.md, Task 2): `kit-launch-worker`, `kit-launch-plain` and
+  // `kit-launch-overlord`, each seeded `shadow` on 144's precedent, so each role goes live on its own and in shadow nothing
+  // changes any launch. THREE ROWS in an existing table only: an older build opening a file at this entry's version takes rule
+  // 3 and boots, and reads each row as a lane it does not know. The coordinator issued 151 (148 to 150 were in flight); the
+  // slot is by position, so whoever lands later renumbers. RE-MEASURE the slot before merge (it must print 149 before this
+  // entry is counted as 150):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-launch-worker', 'shadow', 0);
+  INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-launch-plain', 'shadow', 0);
+  INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-launch-overlord', 'shadow', 0);
+  `,
+
+  // ── 151: user_version 150 -> 151 ──────────────────────────────────────────
   // Flows wave 4a (plan `2026-11-20-flows-w4a.md`): an attested gate's evidence on its reported outcome
   // (`flows/outcome.ts#decideOutcome`); NULL for an instruction or skill block, and for every row written before. Writer:
   // `server/src/flows/flowsStore.ts#recordFlowOutcome` alone, which names its columns. ONE NULLABLE COLUMN: an older build
   // opening a file at this `user_version` takes `db.ts` rule 3 (it warns, reads as-is, migrates nothing); its INSERT names
   // its own columns and never this one, so its rows read NULL, and its `SELECT *` read maps the fields it knows and drops
   // the rest. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts
-  // by position; RE-MEASURE (it must print 149 before this entry is counted):
+  // by position; RE-MEASURE (it must print 150 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   ALTER TABLE flow_outcomes ADD COLUMN evidence TEXT;

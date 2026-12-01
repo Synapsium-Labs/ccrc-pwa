@@ -136,7 +136,10 @@ describe('ccd route refuses kit in every form', () => {
 describe('kit is mint-only: start and enable never write it, and a session never mints one (security review of the build)', () => {
   it.each([['start <id>', `cmd_start --route 'kit=${VALID2}' ${ID}`], ['start <wrapper> <project>', `cmd_start --route 'kit=${VALID2}' claude demo`]])(
     '%s --route kit=: kit-mint-only before any side effect, .kit unchanged', (_l, cmd) => {
-      h.sh(`_reg_set ${ID} wrapper claude; _reg_set ${ID} uuid deadbeef-0000-4000-8000-000000000000; _reg_set ${ID} kit '${VALID}'`);
+      // Kit W3 (open choice 3): `start <wrapper> <project>` takes `kit` when it CREATES the row, so this one names a row that stands
+      // (`claude-demo`, beside the `ID` row the one-positional form names); `ccd-kit-roles.test.ts` holds the creating form.
+      h.sh(`_reg_set ${ID} wrapper claude; _reg_set ${ID} uuid deadbeef-0000-4000-8000-000000000000; _reg_set ${ID} kit '${VALID}'
+            _reg_set claude-demo wrapper claude; _reg_set claude-demo uuid deadbeef-0000-4000-8000-000000000001`);
       const r = shStatus(cmd);
       expect(r.status).toBe(1);
       expect(r.out).toMatch(/kit-mint-only/);
@@ -155,5 +158,8 @@ describe('kit is mint-only: start and enable never write it, and a session never
 describe('ccd caps', () => {
   it('advertises kit-route-v1', () => {
     expect(h.sh('cmd_caps').split('\n')).toContain('kit-route-v1');
+  });
+  it('advertises kit-roles-v1 (Kit W3)', () => {
+    expect(h.sh('cmd_caps').split('\n')).toContain('kit-roles-v1');
   });
 });

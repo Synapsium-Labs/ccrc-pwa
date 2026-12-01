@@ -243,9 +243,11 @@ describe('_kit_spawn_compose: a shadow first launch journals the word the live a
     });
   });
 
-  it('13. a lane config directory holding its own CLAUDE.md: home-instructions-dropped', () => {
-    wouldRefuse('home-instructions-dropped', (r) => {
-      fs.writeFileSync(path.join(r.h.home, '.claude-a', 'CLAUDE.md'), 'lane instructions\n');
+  // Kit W3 (the coordinator's ruling on M8): a lane's own CLAUDE.md is carried by value now, so only one that cannot be read is
+  // a would-be refusal (a readable one is the next case's own composing launch, in ccd-kit-roles.test.ts section E).
+  it('13. a lane config directory whose own CLAUDE.md cannot be read: home-instructions-unreadable', () => {
+    wouldRefuse('home-instructions-unreadable', (r) => {
+      fs.mkdirSync(path.join(r.h.home, '.claude-a', 'CLAUDE.md'), { recursive: true });
     });
   });
 

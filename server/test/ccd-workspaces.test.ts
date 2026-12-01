@@ -199,7 +199,7 @@ describe('a partially purged registry never frees the slug', () => {
     // IT WAS 25 UNTIL `_reg_purge` GAINED `_usage_purge "$id"` (ccd/ccd), whose
     // two unconditional `rm -f` — the usage sidecar `$REG/usage/<id>.json` and
     // its `.<id>.*.tmp` partials — take the count 25 → 27; they run mid-purge,
-    // between the `hookstate.json`/`turn.json` unlinks (the stall watch's `turn.json` made it 27 → 28, the delegation join record's tail unlink after `generation` 28 → 29, and Kit W2 PR B's live settings file `$REG/kit/run/<id>.settings.json`, beside `turn.json`, 29 → 30) and the `reaping`/`archived` tail, so
+    // between the `hookstate.json`/`turn.json` unlinks (the stall watch's `turn.json` made it 27 → 28, the delegation join record's tail unlink after `generation` 28 → 29, and Kit W2 PR B's live settings file `$REG/kit/run/<id>.settings.json`, beside `turn.json`, 29 → 30, and Kit W3's instructions copy `$REG/kit/run/<id>.instructions.md` beside it, 30 → 31) and the `reaping`/`archived` tail, so
     // this is a claim about the TOTAL and not about which unlink goes last. The
     // function's third `rm`, `-rf` of `$REG/usage/<id>.agents`, stands behind a
     // `[[ -d ]]` no fixture here satisfies, so it does not count today and WILL
@@ -207,7 +207,7 @@ describe('a partially purged registry never frees the slug', () => {
     // lost an unlink: update the literal AND re-read this fixture's cost,
     // because it is the thing that pushed the test past vitest's 20 s default
     // and made it a load flake.
-    expect(RM_CALLS, 'the purge`s unlink count moved — this `it`s cost moved with it').toBe(30);
+    expect(RM_CALLS, 'the purge`s unlink count moved — this `it`s cost moved with it').toBe(31);
     const LAST = RM_CALLS + 2;
     const verdicts: string[] = [];
     for (let k = 0; k <= LAST; k++) {
