@@ -140,9 +140,12 @@ const ROLLOUT_WORD_LINES: Readonly<Record<RolloutWord, (s: RolloutStatus) => str
   'waiting-owner': (s) => `Waiting for a live Linear owner for ${teamsOf(s.waitingOwner)}.`,
   'waiting-share': (s) => `Waiting to measure the open issues of ${teamsOf(s.waitingShare)}.`,
   collecting: (s) => `Collecting the report of ${s.team ?? 'the migrated teams'}.`,
-  summarised: (s) => s.unresolved.length === 0
-    ? 'Nothing more to start. The summary lists how each team stands.'
-    : `Every other team is migrated. ${teamsOf(s.unresolved)} still need${s.unresolved.length === 1 ? 's' : ''} a decision from you.`,
+  // Review fix round 1, F4: `unresolved` holds only route- and owner-unresolved teams, so no summary status says teams migrated;
+  // once a summary exists it is a point-in-time one, and before it the word only says nothing more is left to start.
+  summarised: (s) => s.summaryItemId === null
+    ? `Nothing more is left to start.${nextOf(s)}`
+    : `The summary lists how each team stood when it was written.${s.unresolved.length === 0 ? ''
+      : ` ${teamsOf(s.unresolved)} still need${s.unresolved.length === 1 ? 's' : ''} a decision from you.`}`,
   complete: () => 'Every team is migrated. The rollout is complete.',
 };
 /** Why a migrating status holds, naming its team. */

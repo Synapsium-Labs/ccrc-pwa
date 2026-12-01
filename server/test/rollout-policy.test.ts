@@ -2,9 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { isPlanKebab, MIGRATION_WAITING_WHY, ROLLOUT_HOLDS, ROLLOUT_WORDS, PILOT_UNPROVEN_WHY, MIGRATION_STARTERS, ROLLOUT_SHARE_WORDS } from '../../shared/plan.js';
 import {
-  pilotOf, rereadVerdict, shareRefusalVerdict, teamOutcomeOf, rolloutComplete, rolloutOrder, rolloutStep, rolloutSummaryInput, rolloutApprovalNote, rolloutDoneNote, rolloutFeed, rolloutOwnerItemInput, rolloutOwnerItemTitle,
+  putBackItemOf, pilotOf, rereadVerdict, shareRefusalVerdict, teamOutcomeOf, rolloutComplete, rolloutOrder, rolloutStep, rolloutSummaryInput, rolloutApprovalNote, rolloutDoneNote, rolloutFeed, rolloutOwnerItemInput, rolloutOwnerItemTitle,
   type PilotEvidence, type RolloutFacts, type RolloutRow, type TeamOutcome, type TeamRef, type TeamShare, type TeamsRead,
 } from '../src/linear/rolloutPolicy.js';
+import type { MigrationFacts } from '../src/linear/migrationPolicy.js';
 
 const row = (o: Partial<RolloutRow> & { id: number }): RolloutRow => ({
   workspaceId: 'ws-a', teamKey: 'TEAM-A', project: 'project-a', state: 'applied', startedBy: 'operator', itemId: null, reportItemId: null,
@@ -208,6 +209,16 @@ describe('rolloutStep', () => {
     expect(s.step).toEqual({ kind: 'measure', team: ref('TEAM-B') });
     expect(s.status.word).toBe('measuring');
   });
+  it('after the summary, failed and put-back teams are not unresolved: the word is summarised and only the unresolved team is named (review fix round 1, F4)', () => {
+    const rows = [row({ id: 1, reportDoneAt: 1 }), row({ id: 2, teamKey: 'TEAM-B', state: 'failed', startedBy: 'rollout' }), row({ id: 3, teamKey: 'TEAM-C', state: 'put-back', startedBy: 'rollout' })];
+    const t = teams({ ready: [ref('TEAM-A'), ref('TEAM-B'), ref('TEAM-C')], unresolved: [{ teamKey: 'TEAM-D', why: 'no-slot' }] });
+    const after = rolloutStep(facts({ rows, teams: t, summaryItemId: 5 }));
+    expect(after.status).toMatchObject({ word: 'summarised', unresolved: ['TEAM-D'], summaryItemId: 5, next: null });
+    // Before the summary the same facts write it, under the same resting word and no summary id.
+    const before = rolloutStep(facts({ rows, teams: t, summaryItemId: null }));
+    expect(before.step).toEqual({ kind: 'summarise' });
+    expect(before.status).toMatchObject({ word: 'summarised', next: 'summarise', summaryItemId: null });
+  });
   it('off finishes the team in flight', () => {
     const rows = [row({ id: 1, reportDoneAt: 1 }), row({ id: 2, teamKey: 'TEAM-B', startedBy: 'rollout', state: 'proposed', itemId: 40 })];
     const s = rolloutStep(facts({ choice: 'off', rows, teams: teams({ ready: [ref('TEAM-A'), ref('TEAM-B')] }) }));
@@ -361,7 +372,7 @@ describe('words', () => {
 });
 
 const outcome = (teamKey: string, o: Partial<TeamOutcome>): TeamOutcome => ({
-  teamKey, workspaceId: 'ws-a', migrationId: 1, reportItemId: null, outcome: 'migrated', startedBy: 'rollout', pilot: false,
+  teamKey, workspaceId: 'ws-a', migrationId: 1, reportItemId: null, putBackItemId: null, outcome: 'migrated', startedBy: 'rollout', pilot: false,
   failed: [], failure: null, reopened: [], unknown: [], moved: 3, left: 1, skipped: 0, rateLimited: false, ...o,
 });
 
@@ -384,6 +395,30 @@ describe('rolloutSummaryInput', () => {
     expect(input.how.some((l) => l.startsWith('TEAM-D:') && l.includes('no-state'))).toBe(true);
     // M3: `moved` counts moves people made since the apply, and the line says so.
     expect(input.how.find((l) => l.startsWith('TEAM-B:'))).toContain('3 moved since by hand');
+  });
+  it('a team whose Put back is admitted now links its report item; every other line has no Put back (review fix round 1, F5)', () => {
+    const input = rolloutSummaryInput([
+      outcome('TEAM-B', { reportItemId: 7, putBackItemId: 7 }),
+      outcome('TEAM-C', { outcome: 'put-back', reportItemId: 8 }),
+      outcome('TEAM-D', { reportItemId: 9 }),
+    ]);
+    expect(input.how.find((l) => l.startsWith('TEAM-B:'))).toContain('Put back from item 7');
+    for (const t of ['TEAM-C', 'TEAM-D']) expect(input.how.find((l) => l.startsWith(`${t}:`))).not.toContain('Put back');
+  });
+  it('putBackItemOf: the report item only while Put back admits the row now (review fix round 1, F5)', () => {
+    const m = (o: Partial<MigrationFacts> & { id: number }): MigrationFacts => ({
+      workspaceId: 'ws-a', teamKey: 'TEAM-B', state: 'applied', appliedAt: 1, putBackAt: null, reportDoneAt: 1, itemId: 3, reportItemId: 7, createdAt: 1, updatedAt: 1,
+      putBackAskedAt: null, startedBy: 'rollout', ...o,
+    });
+    const eligible = m({ id: 2 });
+    expect(putBackItemOf(eligible, [eligible])).toBe(7);
+    expect(putBackItemOf(m({ id: 2, state: 'failed', reportDoneAt: null }), [])).toBe(7);
+    const putBack = m({ id: 2, state: 'put-back' });
+    expect(putBackItemOf(putBack, [putBack])).toBeNull();
+    const asked = m({ id: 2, putBackAskedAt: 5 });
+    expect(putBackItemOf(asked, [asked])).toBeNull();
+    expect(putBackItemOf(eligible, [eligible, m({ id: 3, state: 'approved', reportItemId: null })])).toBeNull();
+    expect(putBackItemOf(m({ id: 2, reportItemId: null }), [])).toBeNull();
   });
   it('notes and the feed line say what happened', () => {
     const c = { created: 1, moved: 2, closed: 3, left: 4, skipped: 0 };

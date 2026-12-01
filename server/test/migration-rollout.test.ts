@@ -640,6 +640,7 @@ describe('the summary and the re-reads', () => {
     const bId = L.seedRow({ team: 'TEAMB', project: 'project-b', startedBy: 'rollout', done: true });
     L.seedRow({ team: 'TEAMC', project: 'project-c', startedBy: 'rollout', done: true });
     L.seedRow({ team: 'TEAMD', project: 'project-d', ws: B, startedBy: 'rollout', done: true });
+    L.r.db.prepare('UPDATE linear_migrations SET reportItemId = ? WHERE id = ?').run(4242, bId);
     for (const [n, binding] of [[1, 77], [2, 78]] as const) {
       const i = L.issue('TEAMB', n);
       const mv = L.r.plan.insertMove({ migrationId: bId, subject: `issue:${i.id}`, kind: 'issue', linearId: i.id, identifier: i.identifier,
@@ -650,6 +651,10 @@ describe('the summary and the re-reads', () => {
     L.r.plan.recordDrift({ bindingId: 78, at: L.r.t.now + 5, field: 'title', value: 't', actor: 'person', restored: false });
     await L.drive(() => L.summaries().length === 1, 20);
     expect(L.summaries()[0]!.how).toContain(`migration ${bId}, 1 moved since by hand`);
+    // Review fix round 1, F5: the summary takes the reader to the report's Put back; a team with no report item gets no link.
+    const how = JSON.parse(L.summaries()[0]!.how) as string[];
+    expect(how.find((l) => l.startsWith('TEAMB:'))).toContain('Put back from item 4242');
+    expect(how.find((l) => l.startsWith('TEAMC:'))).not.toContain('Put back');
   });
 });
 

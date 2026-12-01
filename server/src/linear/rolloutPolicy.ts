@@ -6,7 +6,7 @@ import {
   type PilotUnprovenWhy, type RolloutHold, type RolloutShareWord, type RolloutStatus, type RolloutWord,
 } from '../../../shared/plan.js';
 import type { RaiseItemInput } from '../coord/ledgersStore.js';
-import { countsLine, migrationSettled } from './migrationPolicy.js';
+import { countsLine, migrationSettled, putBackVerdict, type MigrationFacts } from './migrationPolicy.js';
 
 // ── The pilot (P1, P2): ccrc's own project's team, proven by the stored migration home ──
 
@@ -230,7 +230,9 @@ export function rolloutStep(f: RolloutFacts): { step: RolloutStep; ownerItems: T
 export const TEAM_OUTCOMES = ['migrated', 'migrated-with-failures', 'failed-cutover', 'put-back', 'waiting-owner', 'unresolved'] as const;
 export type TeamOutcomeWord = (typeof TEAM_OUTCOMES)[number];
 export interface TeamOutcome {
-  teamKey: string; workspaceId: string; migrationId: number | null; reportItemId: number | null; outcome: TeamOutcomeWord; startedBy: MigrationStarter; pilot: boolean;
+  teamKey: string; workspaceId: string; migrationId: number | null; reportItemId: number | null;
+  /** The report item whose Put back admits this team's row now (`putBackItemOf`), else null (review fix round 1, F5). */
+  putBackItemId: number | null; outcome: TeamOutcomeWord; startedBy: MigrationStarter; pilot: boolean;
   failed: { identifier: string; word: string }[]; failure: { word: string; object: string } | null; reopened: string[]; unknown: string[];
   moved: number; left: number; skipped: number; rateLimited: boolean;
 }
@@ -241,6 +243,7 @@ const OUTCOME_WORDS: Readonly<Record<TeamOutcomeWord, string>> = {
 const teamLine = (t: TeamOutcome): string => {
   const parts = [OUTCOME_WORDS[t.outcome]];
   if (t.migrationId !== null) parts.push(`migration ${t.migrationId}, ${t.moved} moved since by hand, ${t.left} left, ${t.skipped} skipped`);
+  if (t.putBackItemId !== null) parts.push(`Put back from item ${t.putBackItemId}`);
   if (t.pilot) parts.push('the pilot');
   if (t.failure !== null) parts.push(`${t.failure.word} on ${t.failure.object}`);
   if (t.failed.length > 0) parts.push(`issues that failed: ${t.failed.map((i) => `${i.identifier} (${i.word})`).join(', ')}`);
@@ -249,6 +252,11 @@ const teamLine = (t: TeamOutcome): string => {
   if (t.rateLimited) parts.push('rate limited');
   return `${t.teamKey}: ${parts.join('; ')}`;
 };
+
+/** F5: the report item a summary links for Put back, only while the existing gate admits the row now: not put back, not asked,
+ *  not followed by the team's next migration, and with a report item to act on. No second action: the report's own control acts. */
+export const putBackItemOf = (m: MigrationFacts, rows: readonly MigrationFacts[]): number | null =>
+  putBackVerdict(m, rows).ok && m.putBackAskedAt === null ? m.reportItemId : null;
 
 /** The one summary the rollout raises, a point-in-time snapshot: a team still waiting or unresolved is listed as such, never as a success. */
 export function rolloutSummaryInput(teams: readonly TeamOutcome[]): RaiseItemInput {

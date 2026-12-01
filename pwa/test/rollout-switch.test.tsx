@@ -87,7 +87,7 @@ describe('the status line', () => {
   it('names the teams that wait, and the one up next', () => {
     expect(rolloutStatusLine({ ...full, word: 'waiting-owner' })).toContain('TEAMC');
     expect(rolloutStatusLine({ ...full, word: 'waiting-share' })).toContain('TEAMD');
-    expect(rolloutStatusLine({ ...full, word: 'summarised' })).toContain('TEAME');
+    expect(rolloutStatusLine({ ...full, word: 'summarised', summaryItemId: 5 })).toContain('TEAME');
   });
   // Final review M2: a step is said in plain words, never as the raw step word.
   it.each(ROLLOUT_NEXT)('the next step %s is said in plain words', (next) => {
@@ -101,9 +101,16 @@ describe('the status line', () => {
     expect(rolloutStatusLine({ ...full, word: 'pilot-open', next: 'adopt-pilot' })).toBe('The pilot on TEAMA is open. Next: adopting the pilot.');
     expect(rolloutStatusLine({ ...full, word: 'migrating', next: 'approve' })).toBe('Migrating TEAMA. Next: approving the map.');
     expect(rolloutStatusLine({ ...full, word: 'collecting', team: null })).toBe('Collecting the report of the migrated teams.');
-    // Final review F2: with nothing unresolved the line claims no team is migrated.
-    expect(rolloutStatusLine({ ...full, word: 'summarised', unresolved: [] })).toBe('Nothing more to start. The summary lists how each team stands.');
-    expect(rolloutStatusLine({ ...full, word: 'summarised' })).toBe('Every other team is migrated. TEAME still needs a decision from you.');
+    // Review fix round 1, F4: a summary status never says teams migrated; it is a point-in-time summary once one exists.
+    expect(rolloutStatusLine({ ...full, word: 'summarised', unresolved: [], summaryItemId: null, next: 'summarise' })).toBe('Nothing more is left to start. Next: writing the summary.');
+    expect(rolloutStatusLine({ ...full, word: 'summarised', unresolved: [], summaryItemId: 5, next: null })).toBe('The summary lists how each team stood when it was written.');
+    expect(rolloutStatusLine({ ...full, word: 'summarised', unresolved: ['TEAME'], summaryItemId: 5, next: null }))
+      .toBe('The summary lists how each team stood when it was written. TEAME still needs a decision from you.');
+    expect(rolloutStatusLine({ ...full, word: 'summarised', unresolved: ['TEAME', 'TEAMF'], summaryItemId: 5, next: null }))
+      .toBe('The summary lists how each team stood when it was written. TEAME, TEAMF still need a decision from you.');
+    for (const summaryItemId of [null, 5]) for (const unresolved of [[], ['TEAME']]) {
+      expect(rolloutStatusLine({ ...full, word: 'summarised', summaryItemId, unresolved })).not.toContain('migrated');
+    }
   });
   it('complete says so', () => {
     expect(rolloutStatusLine({ ...full, word: 'complete' })).toMatch(/every team|complete|all/i);

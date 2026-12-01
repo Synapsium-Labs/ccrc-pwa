@@ -26,7 +26,7 @@ import { countsOfMap, reportCounts, type IssueSnapshotRow } from './migrationPol
 import { isFleetMarked } from './ops.js';
 import { measuredProjectTeam, type TeamRoutes } from './route.js';
 import {
-  newest, pilotOf, rereadVerdict, sameTeam, rolloutApprovalNote, rolloutComplete, rolloutDoneNote, rolloutFeed, rolloutStep, rolloutSummaryInput,
+  newest, pilotOf, putBackItemOf, rereadVerdict, sameTeam, rolloutApprovalNote, rolloutComplete, rolloutDoneNote, rolloutFeed, rolloutStep, rolloutSummaryInput,
   shareRefusalVerdict, teamOutcomeOf,
   type PilotEvidence, type RolloutAct, type RolloutFacts, type RolloutRow, type RolloutStep, type TeamOutcome, type TeamRef, type TeamsRead,
 } from './rolloutPolicy.js';
@@ -234,7 +234,7 @@ export class LinearRollout {
     const pilot = f.pilot.kind === 'unproven' ? null : f.pilot.pilot;
     const out: TeamOutcome[] = [];
     const empty = (teamKey: string, workspaceId: string, outcome: TeamOutcome['outcome']): TeamOutcome => ({
-      teamKey, workspaceId, migrationId: null, reportItemId: null, outcome, startedBy: 'operator', pilot: false, failed: [], failure: null,
+      teamKey, workspaceId, migrationId: null, reportItemId: null, putBackItemId: null, outcome, startedBy: 'operator', pilot: false, failed: [], failure: null,
       reopened: [], unknown: [], moved: 0, left: 0, skipped: 0, rateLimited: false,
     });
     if ('unmeasurable' in f.teams) return out;
@@ -256,7 +256,7 @@ export class LinearRollout {
       const failed = (report?.failed ?? []).map((i) => ({ identifier: i.identifier, word: i.word }));
       const outcome = teamOutcomeOf({ state: m.state, putBackAskedAt: m.putBackAskedAt, failedIssues: failed.length }, false);
       out.push({
-        teamKey: ref.teamKey, workspaceId: ref.workspaceId, migrationId: m.id, reportItemId: m.reportItemId, outcome, startedBy: m.startedBy ?? 'operator', pilot: isPilot,
+        teamKey: ref.teamKey, workspaceId: ref.workspaceId, migrationId: m.id, reportItemId: m.reportItemId, putBackItemId: putBackItemOf(m, migrations), outcome, startedBy: m.startedBy ?? 'operator', pilot: isPilot,
         failed, failure: report?.failure === undefined ? null : { word: report.failure.word, object: report.failure.object },
         reopened: Object.keys(reread).filter((k) => reread[k] === 'reopened').sort(), unknown: Object.keys(reread).filter((k) => reread[k] === 'unknown').sort(),
         moved, left: counts.left, skipped: counts.skipped, rateLimited: report?.rateLimited === true,
