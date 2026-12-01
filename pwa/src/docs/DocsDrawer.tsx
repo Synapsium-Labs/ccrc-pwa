@@ -12,7 +12,7 @@
 // Ring L4 delivery: a component that composes the Sheet, the adapter and the screen; the words are `docsDrawerWords.ts`'s, the list of
 // addresses is `docsDrawerHistory.ts`'s, and the sizing is `docsDrawer.css`'s.
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Sheet, SHEET_REST_SHARE } from '@overlord/ui';
+import { Button, Sheet, SHEET_REST_SHARE } from '@overlord/ui';
 import { DocsScreen } from '../screens/DocsScreen';
 import { keyboardInsetNow, useKeyboardInset } from '../lib/keyboard';
 import { DocsHostContext } from './docsHost';
@@ -121,6 +121,18 @@ function Opening(p: {
           }}
         >
           <div className="docs-drawer" data-docs-drawer="">
+            {dh.canGoBack && (
+              // PREVIOUS (spec 2026-11-30, Waiting on you item 2, the build's default; plan Task 3.3): one step back through
+              // the documents opened in this drawer, in memory, never the browser's history. Drawn as the body's first row,
+              // under the Sheet's bar (which takes no control of the caller's) and above the Docs head, whose row keeps its
+              // room (spec 7.1). Offered only when there is a document to go back to. When it leaves with the focus on it,
+              // the dialog's own focus scope moves the focus to the panel (measured), so it stays in the drawer.
+              <div className="docs-drawer-previous">
+                <Button variant="ghost" size="fit" onClick={dh.goBack}>
+                  {DRAWER_WORDS.previous}
+                </Button>
+              </div>
+            )}
             <DocsHostContext value={dh.host}>
               <DocsScreen surface="drawer" path={dh.address.path} search={dh.address.search} {...p.testSeam} />
             </DocsHostContext>

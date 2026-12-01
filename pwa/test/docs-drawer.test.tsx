@@ -37,7 +37,9 @@ import { entry, failedAnswer, fakeLoaders, fileResponse, okTree, treeOk, type Fa
 
 // The drawer's host, caught as the drawer builds it, so a case can drive a member the screen's own controls never reach (a follow to
 // an address that is not a Docs page). Everything else passes through to the real hook.
-const caught = vi.hoisted(() => ({ host: null as null | { follow(href: string): void; back(): void } }));
+const caught = vi.hoisted(() => ({
+  host: null as null | { follow(href: string): void; back(): void; writeFragment(id: string | null): void; incomingFragment(): string | null },
+}));
 vi.mock('../src/docs/drawerDocsHost', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/docs/drawerDocsHost')>();
   return {
@@ -307,6 +309,45 @@ describe('the drawer\'s subtree resolves the drawer\'s host', () => {
     expect(screen.getByRole('dialog', { name: 'a.md' })).toBe(dialog);
     expect(screen.getByRole('heading', { name: 'A' })).toBeInTheDocument();
     expect(calls.onClose).not.toHaveBeenCalled();
+  });
+});
+
+// PREVIOUS (spec 2026-11-30, Waiting on you item 2, the build's default; plan Task 3.3): the drawer's own step back through
+// the documents opened in it, in memory, never the browser's history.
+describe('Previous', () => {
+  const PREVIOUS = 'Previous';
+  const previous = (dialog: HTMLElement): HTMLElement | null => within(dialog).queryByRole('button', { name: PREVIOUS });
+
+  it('its word is the words file\'s', () => {
+    expect((DRAWER_WORDS as Record<string, string>).previous).toBe(PREVIOUS);
+  });
+
+  it('is not offered on open', async () => {
+    renderDrawer();
+    const dialog = await dialogNamed('a.md');
+    expect(await within(dialog).findByRole('heading', { name: 'A' })).toBeInTheDocument();
+    expect(previous(dialog)).toBeNull();
+  });
+
+  it('after a link followed inside the drawer, returns to the first document and its place, then is gone; history untouched', async () => {
+    renderDrawer();
+    let dialog = await dialogNamed('a.md');
+    // The reader reports a place in the first document, as a jump inside it would.
+    act(() => { caught.host!.writeFragment('sec'); });
+    const length = history.length;
+    const push = vi.spyOn(history, 'pushState');
+    const back = vi.spyOn(history, 'back');
+    await userEvent.click(await within(dialog).findByRole('link', { name: 'to b' }));
+    dialog = await dialogNamed('b.md');
+    await userEvent.click(previous(dialog)!);
+    dialog = await dialogNamed('a.md');
+    expect(caught.host!.incomingFragment(), 'the first document\'s place').toBe('sec');
+    expect(previous(dialog), 'nothing left to go back to').toBeNull();
+    expect(dialog.contains(document.activeElement), 'the focus stays in the drawer when Previous leaves').toBe(true);
+    expect(history.length).toBe(length);
+    expect(push).not.toHaveBeenCalled();
+    expect(back).not.toHaveBeenCalled();
+    expect(location.pathname).toBe(SESSION);
   });
 });
 
