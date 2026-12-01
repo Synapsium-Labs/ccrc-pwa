@@ -141,5 +141,9 @@ Review run 4528 read `253c18e3fb` with the full panel and found nothing critical
    `done || abandoned` again in the decider goes red (measured). The done and abandoned cases stand beside it.
 8. **F8 and F9.** The note's process line is corrected; the stray blank line in the Versions section is gone.
 
+**Fix round 2 (conflict sync):** main took #3939 (section comments, one more route) and #3945, so `ab17b98e50` was merged;
+`MASKED_GET_ROUTES` keeps #3939's line and adds this read's after it, and the gate counts go one further, as agreed with its
+worker: 372 routes scanned, HTTP 369, gated 244 (gate.ts 369), `flows/routes.ts` 9, FLAG_AWARE still forty-six.
+
 Also found on the way: `runs.waveOf` is nullable in the schema, and wave 3a assumed a number. A done wave with no recorded
 wave count now closes the wave rather than claiming the end, and its `why` says "wave N" alone.
