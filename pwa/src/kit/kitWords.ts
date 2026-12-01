@@ -236,6 +236,7 @@ export const KIT_LAUNCH_WORD_TEXT: Readonly<Record<KitLaunchWord, string>> = {
   'kit-settings-unmergeable': 'the kit\'s settings could not be merged into its launch',
   'kit-flags-conflict': 'its launch profile already sets where settings and plugins load from',
   'home-instructions-dropped': 'its home\'s own instructions file would not be read, so it was not started',
+  'home-instructions-unreadable': 'its account\'s own instructions file could not be read whole, so it was not started',
 };
 
 /** The server's re-measure of a pin against the route it was minted from, in words; `holds` says nothing more. */

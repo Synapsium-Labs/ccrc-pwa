@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LAB_BATTERY_CHANNELS, LAB_BUSY_SPIN_MS, LAB_DRAW_SETTLE_MS, LAB_MOUNTS, LAB_MOUNT_WAIT_MS, LAB_PROBE_NAMES, LAB_SETTLE_MS, LAB_STEPS,
+  LAB_TAP_WAIT_MS,
   type LabProbeName, type LabProbeTally, type LabRunView,
 } from '../../shared/readerLab';
 import type { ReaderMount, ReaderMountInput } from '../src/docs/reader/bridge';
@@ -115,6 +116,7 @@ function rig(o: RigOptions = {}): Rig {
         let gone = false;
         return {
           loads: () => (spec.script === SELF_NAV_SCRIPT ? 2 : 1),
+          freeze: () => undefined,
           remove: () => { if (!gone) { gone = true; live -= 1; el.remove(); } },
         };
       },
@@ -326,7 +328,7 @@ describe('the reader lab run (reader lab plan, Task 9)', () => {
           const fake = r.deps.mountFrame(stage, spec);
           pending = r.order.at(-1)!;
           const real = mountLabFrame(stage, spec, () => 'nonce');
-          return { loads: fake.loads, remove: () => { fake.remove(); real.remove(); } };
+          return { loads: fake.loads, freeze: () => { fake.freeze(); real.freeze(); }, remove: () => { fake.remove(); real.remove(); } };
         },
         sleep: (ms) => {
           expect(pending, 'frame scroll precedes its observation sleep').toBe('');
@@ -359,6 +361,75 @@ describe('the reader lab run (reader lab plan, Task 9)', () => {
     const result = await runReaderLab(r.deps, () => undefined);
     expect(result.outcomes['no-popup-top-nav']).toEqual({ verdict: 'not-measured', detail: 'the button in the frame was not tapped' });
     expect(result.outcomes['no-cookie'].verdict).toBe('holds');
+  });
+
+  it('a tap inside the tap wait is received and counted, a tap the frame received is counted, and once the tap wait ends untapped the frame receives none (wave 82, D-9233)', async () => {
+    // The popup frame on a fake clock, tapped once at `at` ms after it mounts. A tap is received only while the frame is mounted
+    // and not frozen; it sends its three tap-time hits at once and `popup-ran` 300 ms later (the frame's script), and a hit is
+    // lost once the frame is removed before it is sent. The door counts a hit for a read made at or after its time, with no
+    // latency: so what this pins is "counted while `popup-ran` reaches the door inside the settle less 300 ms", not more.
+    const TAP_HITS = ['popup-null', 'top-read-held', 'top-write-threw'] as const;
+    const runOnce = async (at: number): Promise<{ received: boolean; verdict: string; detail: string; frozenAt: number | null; removedAt: number | null }> => {
+      const r = rig({ report: (spec) => (spec.script === POPUP_SCRIPT ? [] : healthy(spec)) });
+      let mountedAt: number | null = null;
+      let frozenAt: number | null = null;
+      let removedAt: number | null = null;
+      const inner = r.deps.door;
+      const accepts = (t: number): boolean => (removedAt === null || t < removedAt) && (frozenAt === null || t < frozenAt);
+      const sentBy = (t: number, sendAt: number): boolean => sendAt <= t && (removedAt === null || sendAt < removedAt);
+      const result = await runReaderLab({
+        ...r.deps,
+        mountFrame: (stage, spec) => {
+          const f = r.deps.mountFrame(stage, spec);
+          if (spec.script !== POPUP_SCRIPT) return f;
+          mountedAt = r.deps.now();
+          return {
+            loads: f.loads,
+            freeze: () => { if (frozenAt === null) frozenAt = r.deps.now(); },
+            remove: () => { if (removedAt === null) removedAt = r.deps.now(); f.remove(); },
+          };
+        },
+        door: {
+          ...inner,
+          read: async (n) => {
+            const v = await inner.read(n);
+            if (typeof v === 'string' || mountedAt === null) return v;
+            const tapAt = mountedAt + at;
+            const now = r.deps.now();
+            if (!accepts(tapAt)) return v;
+            const probes = { ...v.probes };
+            const add = (name: LabProbeName, sendAt: number): void => {
+              if (sentBy(now, sendAt)) probes[name] = { ...probes[name], hits: probes[name].hits + 1 };
+            };
+            for (const name of TAP_HITS) add(name, tapAt);
+            add('popup-ran', tapAt + 300);
+            return { ...v, probes };
+          },
+        },
+      }, () => undefined);
+      const o = result.outcomes['no-popup-top-nav'];
+      return { received: mountedAt !== null && accepts(mountedAt + at), verdict: o.verdict, detail: o.detail, frozenAt, removedAt };
+    };
+    const missed: number[] = [];
+    const refusedInWait: number[] = [];
+    let refusedAfterWait = 0;
+    for (let at = 0; at <= LAB_TAP_WAIT_MS + 2 * LAB_SETTLE_MS; at += 100) {
+      const got = await runOnce(at);
+      if (got.received && got.verdict !== 'holds') missed.push(at);
+      // The other half (review F1): a freeze made too early refuses a tap the person made in time.
+      if (at < LAB_TAP_WAIT_MS && (!got.received || got.verdict !== 'holds')) refusedInWait.push(at);
+      if (!got.received) {
+        expect(got.verdict, `a tap at ${at} ms`).toBe('not-measured');
+        expect(got.detail, 'the lab\'s words for the untapped wall are kept').toBe('the button in the frame was not tapped');
+        if (at >= LAB_TAP_WAIT_MS) refusedAfterWait += 1;
+      }
+    }
+    expect(missed, 'taps the frame received that the lab read as not tapped (ms after the frame mounted)').toEqual([]);
+    expect(refusedInWait, 'taps inside the tap wait that the frame did not receive, or the wall did not hold for (ms after the frame mounted)').toEqual([]);
+    const untapped = await runOnce(Number.POSITIVE_INFINITY);
+    expect(untapped.frozenAt, 'the frame was not made inert when the wait ended untapped').not.toBeNull();
+    expect(untapped.removedAt! - untapped.frozenAt!, 'the frame is inert for the whole settle before it goes').toBeGreaterThanOrEqual(LAB_SETTLE_MS);
+    expect(refusedAfterWait, 'CONTROL: taps after the wait were tried').toBeGreaterThan(0);
   });
 
   it('a stray message that reached a host callback makes bridge-strays not hold', async () => {

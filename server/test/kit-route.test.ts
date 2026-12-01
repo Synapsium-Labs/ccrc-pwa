@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { KitEntry, KitLayer, KitPackage, KitPin, KitPinCheck, KitPinView, KitRouteValue, KitSource } from '../../shared/kit.js';
 import { KIT_ROUTE_MAX_BYTES } from '../../shared/kit.js';
 import { kitDigestOf, type KitStoreView } from '../src/kit/decideKit.js';
-import { encodeKitRoute, kitPinCheckOf, kitPinComposeOf, kitRouteFor, parseKitPinLine, parseKitRoute, type KitRouteInputs } from '../src/kit/kitRoute.js';
+import { encodeKitRoute, kitPinCheckOf, kitPinComposeOf, kitRouteFieldOf, kitRouteFor, parseKitPinLine, parseKitRoute, type KitRouteInputs } from '../src/kit/kitRoute.js';
+import { KIT_ROLE_LANES } from '../../shared/lane-arm.js';
 
 const CCRC: KitEntry = { name: 'ccrc', version: 'builtin', builtin: true };
 const A: KitEntry = { name: 'pkg-a@market-a', version: '1.2.0', builtin: false };
@@ -21,12 +22,12 @@ const store = (packages: KitPackage[], trusted = true): KitStoreView => ({
 });
 const layer = (scope: 'role' | 'project', key: string, packages: string[]): KitLayer => ({ scope, key, packages });
 type Lane = ReturnType<KitRouteInputs['readLane']>;
-interface Over { role?: KitRouteInputs['role']; lane?: Lane; layers?: KitLayer[]; store?: KitStoreView | null; liveArm?: boolean }
+interface Over { role?: KitRouteInputs['role']; lane?: Lane; layers?: KitLayer[]; store?: KitStoreView | null; liveArm?: boolean; rolesArm?: boolean; lanesAsked?: string[] }
 /** The decider's inputs over plain values: the row and the store become readers that count how often they are asked. */
 const inputs = (over: Over = {}, asked = { lane: 0, store: 0 }): KitRouteInputs => {
-  const o = { role: 'reviewer' as const, lane: { stored: 'shadow', live: false } as Lane, layers: [] as KitLayer[], store: store([]) as KitStoreView | null, liveArm: false, ...over };
-  return { role: o.role, project: 'project-a', liveArm: o.liveArm,
-    readLane: () => { asked.lane += 1; return o.lane; },
+  const o = { role: 'reviewer' as const, lane: { stored: 'shadow', live: false } as Lane, layers: [] as KitLayer[], store: store([]) as KitStoreView | null, liveArm: false, rolesArm: false, lanesAsked: [] as string[], ...over };
+  return { role: o.role, project: 'project-a', liveArm: o.liveArm, rolesArm: o.rolesArm,
+    readLane: (l) => { asked.lane += 1; o.lanesAsked.push(l); return o.lane; },
     readStore: () => { asked.store += 1; return o.store === null ? null : { layers: o.layers, store: o.store }; } };
 };
 
@@ -126,8 +127,8 @@ describe('the pin line', () => {
 });
 
 describe('kitRouteFor', () => {
-  it('mints nothing for a role off the lane, or while the kit-launch row cannot be read', () => {
-    expect(kitRouteFor(inputs({ role: 'worker' }))).toEqual({ kind: 'none' });
+  it('mints nothing for a role off the lane, or while the role\'s row cannot be read', () => {
+    expect(kitRouteFor(inputs({ role: 'worker' }))).toEqual({ kind: 'none' });   // rolesArm false
     expect(kitRouteFor(inputs({ role: 'coordinator' }))).toEqual({ kind: 'none' });
     for (const stored of ['unknown', 'absent', 'unreadable'] as const) expect(kitRouteFor(inputs({ lane: { stored, live: false } })), stored).toEqual({ kind: 'none' });
     expect(kitRouteFor(inputs({ lane: null }))).toEqual({ kind: 'none' });
@@ -135,7 +136,8 @@ describe('kitRouteFor', () => {
 
   it('asks for the row only for a role on the lane, and for the store only once the row admits a kit (review 4421 F8)', () => {
     const asked = { lane: 0, store: 0 };
-    kitRouteFor(inputs({ role: 'worker' }, asked));
+    kitRouteFor(inputs({ role: 'coordinator', rolesArm: true }, asked));
+    kitRouteFor(inputs({ role: 'worker' }, asked));   // a role with a row, but the box lacks kit-roles-v1
     expect(asked).toEqual({ lane: 0, store: 0 });
     kitRouteFor(inputs({ lane: { stored: 'absent', live: false } }, asked));
     expect(asked).toEqual({ lane: 1, store: 0 });
@@ -225,6 +227,11 @@ describe('kitPinComposeOf', () => {
     expect(kitPinComposeOf(live({ record: 'ccrc-package-absent' }, 'route-absent'))).toEqual({ state: 'refused', word: 'ccrc-package-absent' });
     expect(kitPinComposeOf(live({ record: 'kit-pin-missing' }))).toEqual({ state: 'refused', word: 'kit-pin-missing' });
   });
+  it('home-instructions-dropped with its detail is no lane word and is refused with the whole word; the bare record composes', () => {
+    expect(kitPinComposeOf(live({ record: 'home-instructions-dropped', recordDetail: 'workdir-outside-home' })))
+      .toEqual({ state: 'refused', word: 'home-instructions-dropped:workdir-outside-home' });
+    expect(kitPinComposeOf(live({ record: 'home-instructions-dropped' }))).toEqual({ state: 'composes' });
+  });
   it('a live pin whose digest or route differs is refused kit-pin-mismatch, before its record is read', () => {
     expect(kitPinComposeOf(live({}, 'digest-differs'))).toEqual({ state: 'refused', word: 'kit-pin-mismatch' });
     expect(kitPinComposeOf(live({}, 'route-differs'))).toEqual({ state: 'refused', word: 'kit-pin-mismatch' });
@@ -243,4 +250,80 @@ describe('kitPinComposeOf', () => {
   it('an unreadable view that says nothing of the route (pins not measured, an older server) makes no claim', () => {
     expect(kitPinComposeOf({ state: 'unreadable', detail: 'the pins of this listing were not measured' })).toEqual({ state: 'none' });
   });
+});
+
+// Kit W3 (plan 2026-12-01-kit-w3-all-lanes.md, Tasks 2-3): one row per role, and every role but the reviewer waits for kit-roles-v1.
+describe('kitRouteFor, one row per role (Kit W3)', () => {
+  const ROW = { shadow: { stored: 'shadow', live: false }, live: { stored: 'live', live: true }, unreadable: { stored: 'unreadable', live: false } } as const;
+  const modeOf = (d: ReturnType<typeof kitRouteFor>): string => (d.kind === 'route' ? parseKitRoute(d.value)!.mode : d.kind);
+
+  it('maps each role to its own row', () => {
+    expect(KIT_ROLE_LANES).toEqual({ reviewer: 'kit-launch', worker: 'kit-launch-worker', plain: 'kit-launch-plain', overlord: 'kit-launch-overlord' });
+  });
+
+  it.each(['reviewer', 'worker', 'plain', 'overlord'] as const)('%s: readLane is asked with the role\'s own lane name', (role) => {
+    const lanesAsked: string[] = [];
+    kitRouteFor(inputs({ role, rolesArm: true, lanesAsked }));
+    expect(lanesAsked).toEqual([KIT_ROLE_LANES[role]]);
+  });
+
+  it.each(['coordinator', 'auditor', 'replay'] as const)('%s never mints, whatever the box and the rows say, and no row is asked', (role) => {
+    const asked = { lane: 0, store: 0 };
+    expect(kitRouteFor(inputs({ role, rolesArm: true, liveArm: true, lane: ROW.live }, asked))).toEqual({ kind: 'none' });
+    expect(asked).toEqual({ lane: 0, store: 0 });
+  });
+
+  for (const role of ['reviewer', 'worker', 'plain', 'overlord'] as const) {
+    for (const rolesArm of [false, true]) {
+      for (const liveArm of [false, true]) {
+        for (const row of ['shadow', 'live', 'unreadable'] as const) {
+          const mints = row !== 'unreadable' && (role === 'reviewer' || rolesArm);
+          const mode = row === 'live' && liveArm ? 'live' : 'shadow';
+          it(`${role}, rolesArm ${rolesArm}, liveArm ${liveArm}, row ${row}: ${mints ? `mints ${mode}` : 'mints nothing'}`, () => {
+            const d = kitRouteFor(inputs({ role, rolesArm, liveArm, lane: ROW[row] }));
+            expect(modeOf(d)).toBe(mints ? mode : 'none');
+            if (d.kind === 'route') expect(parseKitRoute(d.value)!.role).toBe(role);
+          });
+        }
+      }
+    }
+  }
+
+  // The Overlord takes no package with a hook (spec §10, open choice 5: fail closed, an unmeasured package included).
+  describe('the Overlord hook rule', () => {
+    const hooked: KitPackage = { ...pkg('pkg-a@market-a', '1.0.0'), parts: { skills: [], agents: [], mcpServers: [], hookEvents: ['PreToolUse'] } };
+    const unmeasured: KitPackage = { ...pkg('pkg-a@market-a', '1.0.0'), parts: 'unmeasured' };
+    const clean = pkg('pkg-a@market-a', '1.0.0');
+    const mint = (role: 'overlord' | 'plain', p: KitPackage) =>
+      kitRouteFor(inputs({ role, rolesArm: true, layers: [layer('role', role, [p.name])], store: store([p]) }));
+
+    it.each([['a hook event', hooked], ['unmeasured parts', unmeasured]])('refuses overlord-hook for a role layer naming a package with %s', (_w, p) => {
+      expect(mint('overlord', p)).toEqual({ kind: 'refused', refusal: 'overlord-hook' });
+    });
+    it('mints the same hooked and unmeasured packages in the plain role layer', () => {
+      expect(mint('plain', hooked).kind).toBe('route');
+      expect(mint('plain', unmeasured).kind).toBe('route');
+    });
+    it('mints an Overlord kit for a package with no hook', () => {
+      expect(mint('overlord', clean).kind).toBe('route');
+    });
+  });
+});
+
+describe('kitRouteFieldOf (Kit W3)', () => {
+  const CAPS = { kitRoute: true, routeArgv: true };
+  it('none: nothing rides, nothing is omitted', () => {
+    expect(kitRouteFieldOf({ kind: 'none' }, CAPS)).toEqual({ kit: null, omitted: null });
+  });
+  it('refused: nothing rides, the refusal is the omission, whatever the caps', () => {
+    expect(kitRouteFieldOf({ kind: 'refused', refusal: 'store-unreadable' }, CAPS)).toEqual({ kit: null, omitted: 'store-unreadable' });
+    expect(kitRouteFieldOf({ kind: 'refused', refusal: 'too-large' }, { kitRoute: false, routeArgv: false })).toEqual({ kit: null, omitted: 'too-large' });
+  });
+  it('a route with both caps rides', () => {
+    expect(kitRouteFieldOf({ kind: 'route', value: 'v' }, CAPS)).toEqual({ kit: 'v', omitted: null });
+  });
+  it.each([[{ kitRoute: false, routeArgv: true }], [{ kitRoute: true, routeArgv: false }], [{ kitRoute: false, routeArgv: false }]])(
+    'a route missing a cap (%j) is omitted as no-kit-route-cap', (caps) => {
+      expect(kitRouteFieldOf({ kind: 'route', value: 'v' }, caps)).toEqual({ kit: null, omitted: 'no-kit-route-cap' });
+    });
 });
