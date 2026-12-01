@@ -154,7 +154,7 @@ real values: `deploy/reference-fleet.md` (gitignored).
   `check`, `enable`, `disable`, `credential`, `remove`, `seed`), `openrouter-management` with any sub (`ceiling`
   included), `ccd-account-auth` or `ccd account-pane`; reads `~/.cc-secrets/`, `~/.ccrc/auth-scratch/`,
   `~/.ccrc/codex/*/runtime.env`, `~/.ccrc/agent.env`, the Linear slot store `~/.ccrc/linear/`, the legacy
-  `~/.ccrc/linear.key` (D-7675) or the operator's secret slots `~/.ccrc/operator-secrets/` (D-7714), or the Overlord's private store and every copy of it (`~/.ccrc/operator-model.db*`, `~/.ccrc/privacy-journal.log`, `~/.ccrc/privacy-journal.torn/`, `~/ccrc-backups/*/operator-model.db*`, `~/.ccrc/coordination-restore.stage/*/operator-model.db*`, `~/.ccrc/coordination-restore.foreign/*/operator-model.db*`); writes under `~/.cc-sessions/.auth/` or `~/.cc-sessions/.accounts/`; or prints the
+  `~/.ccrc/linear.key` (D-7675) or the operator's secret slots `~/.ccrc/operator-secrets/` (D-7714), or the Overlord's private store and every copy of it (`~/.ccrc/operator-model.db*`, `~/.ccrc/privacy-journal.log`, `~/.ccrc/privacy-journal.torn/`, `~/ccrc-backups/*/operator-model.db*`, `~/.ccrc/coordination-restore.stage/*/operator-model.db*`, `~/.ccrc/coordination-restore.foreign/*/operator-model.db*`); writes under `~/.cc-sessions/.auth/` or `~/.cc-sessions/.accounts/`, or under the ccrc package `~/.cc-sessions/kit/`, to a session's kit route file `~/.cc-sessions/*.kit` or pin `~/.cc-sessions/*.kitpin` (Kit W2: the pin decides a live launch), or under the package store `~/.ccrc/kit/` (a live launch passes its packages to Claude Code as plugin directories, whose hooks run code), and any copy, move, extraction or `find` deletion that names `~/.cc-sessions` or `~/.ccrc/kit` itself as its destination, which reaches the same files; or prints the
   whole environment (bare `env`, `printenv`). They are the operator's, from
   the PWA's Accounts screen or their own shell. `~/.cc-sessions/.door/` is the Overlord's door process directory (its
   tool-server config holds the launch nonce): no session reads or writes it. `~/.ccrc/authority-witness.json` is the agent's held authority witness tuple: no session edits it (a read stays open). `ACCOUNT_DENY_RULES` (`shared/api.ts`) is passed to every session's
@@ -773,9 +773,11 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   coordination-write counts.
   The Flows doors (flows design 2026-11-19 §8), the operator's flow definitions, `GET /api/flows`, `GET /api/flows/:id`,
   `GET /api/flows/:id/versions/:version`, `POST /api/flows`, `PUT /api/flows/:id/draft`, `POST /api/flows/:id/publish`
-  and `DELETE /api/flows/:id`, and wave 2's `PUT /api/flows/default` (the flow new programmes pin), are session-gated when
+  and `DELETE /api/flows/:id`, wave 2's `PUT /api/flows/default` (the flow new programmes pin), and wave 3a's
+  `GET /api/flows/:id/programmes` (the programmes on a flow and where each one is, derived from their runs on the read and
+  masked by the one answer hook), are session-gated when
   armed and consult no box token: a session never writes a flow. They ask no account gate yet, so the five writes also work
-  while sign-in is dark. All eight register from
+  while sign-in is dark. All nine register from
   `server/src/flows/routes.ts`, which the census checks against `FLOW_DOORS` in both directions, outside the
   coordination-write counts.
   Don't assume — read the guards.

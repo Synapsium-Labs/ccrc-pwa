@@ -12,7 +12,7 @@
 //   ABSENT IS NOT UNMEASURABLE — one is evidence about the fleet, the other an
 //   admission about the measurement. A coordinator acts on them differently, so
 //   they must never arrive as the same value.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { openCoordDb } from '../src/coord/db.js';
@@ -28,6 +28,19 @@ import { testDeps } from './helpers.js';
 import { mkTmp } from './tmpHelpers.js';
 import { findTemplate } from '../src/flows/templates.js';
 import { WORKER_KICKOFF_PREFIX } from '../src/coord/dispatch.js';
+import { FLOW_BRIEF_FAILED } from '../src/flows/briefShadow.js';
+
+/** Flows wave 3a (carried from wave 2's review): a switch that makes the shadow decider throw, for one case. Off, the real
+ *  decider answers, so every other case in this file reads what it always read. */
+const deciderThrows = vi.hoisted(() => ({ on: false }));
+vi.mock('../src/flows/briefShadow.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/flows/briefShadow.js')>();
+  return { ...real, flowBriefShadow: (input: Parameters<typeof real.flowBriefShadow>[0]): string => {
+    if (deciderThrows.on) throw new Error('the decider failed');
+    return real.flowBriefShadow(input);
+  } };
+});
+afterEach(() => { deciderThrows.on = false; });
 
 const PROJECT = 'demo';
 const NEW_ID = 'demo-quiet-basin';
@@ -266,6 +279,17 @@ describe('the flow brief shadow on a dispatch', () => {
     expect(h.details().find((d) => d?.startsWith('flow-brief:'))).toMatch(new RegExp(`^flow-brief:composed ${pinned.flowId}@1 `));
     expect(briefBodies(plain.coord)).toEqual([`${WORKER_KICKOFF_PREFIX}go`]);
     expect(briefBodies(h.coord)).toEqual(briefBodies(plain.coord));
+  });
+
+  // Flows wave 3a, carried from wave 2's review: the decider's call sits inside the shadow's try, so a decider that throws
+  // records its own word and the brief mail still goes, byte for byte the brief an unpinned dispatch sends.
+  it('a decider that throws records flow-brief:failed, and the brief is still queued', async () => {
+    const pinned = { flowId: 0 };
+    const h = await harness({ installed: true, beforeOpen: pinCcrc(pinned) });
+    deciderThrows.on = true;
+    expect(await h.dispatch()).toMatchObject({ ok: true, briefQueued: true });
+    expect(h.details().filter((d) => d?.startsWith('flow-brief:'))).toEqual([FLOW_BRIEF_FAILED]);
+    expect(briefBodies(h.coord)).toEqual([`${WORKER_KICKOFF_PREFIX}go`]);
   });
 
   // Review 4492 F8 (the plan's Review Focus): a pinned version whose stored document no longer parses reads `unreadable`,

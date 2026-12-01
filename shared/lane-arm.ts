@@ -47,7 +47,8 @@ export const CAP_COUNTS_WORKING_LANE = 'cap-counts-working';
 export const INVARIANTS_LANE = 'invariants';
 /** The kit's row (Kit W2, spec K8, K13; D-9193): a reviewer the review dispatch mints is given the kit its role and project
  *  layers decide, as the route field `kit`, and ccd pins it at the session's first launch. In shadow ccd records what the
- *  launch would carry and launches as today; live, the launch carries it. Gated until ccd's live arm ships (Kit W2 PR B). */
+ *  launch would carry and launches as today; live, the launch carries it (ccd's live arm, Kit W2 PR B), and the server
+ *  mints a live kit only while the fleet box's ccd advertises `kit-live-v1`. */
 export const KIT_LAUNCH_LANE = 'kit-launch';
 /** The lanes the Shadow lanes card has a row for, in the card's order. */
 export const LANE_ARM_LANES = [
@@ -80,6 +81,18 @@ export const ROSTER_CARD_SHADOW_LOG = '~/.ccrc/roster-card-shadow.log';
 /** Where the kit row's shadow record lives on the fleet box, `~`-relative (Kit W2): ccd appends a `kit-shadow` or
  *  `kit-shadow-refused` line for each reviewer's first launch while the row is Shadow (`_kit_spawn_compose`). */
 export const KIT_LAUNCH_SHADOW_LOG = '~/.cc-sessions/swap.log';
+/** The shadow record each row names, where it has one: the ONE table the server's Live confirm (`laneArmShadowLog`) and
+ *  the card read (Kit W2 PR B, review 4427). */
+export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> = {
+  [ROSTER_CARD_LANE]: ROSTER_CARD_SHADOW_LOG, [CONTINUITY_LANE]: null, [LAUNCH_PROFILE_LANE]: null, [ANCHOR_SLOT_LANE]: null,
+  [APPROVAL_PARK_LANE]: null, [WORKING_IDLE_SLEEP_LANE]: null, [CAP_COUNTS_WORKING_LANE]: null, [INVARIANTS_LANE]: null,
+  [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG,
+};
+/** A row's own line on the Live confirm, beside the stock ones, where it has one. */
+export const LANE_ARM_CONFIRM_EXTRA: Readonly<Partial<Record<LaneArmLane, string>>> = {
+  [KIT_LAUNCH_LANE]: 'A reviewer whose kit names a package that is not on the fleet box will not start. Only the ccrc '
+    + 'package is there today, so trim the reviewer layer to ccrc first.',
+};
 
 /** The field of the `GET /api/runs` reply that carries the roster card's switch to the session hook (R-6's "Readers"):
  *  `live` or `shadow`, absent when the server could not read the row. The hook arms the card on an exact `live` only. */
@@ -320,7 +333,7 @@ export const LANE_ARM_TEXT = {
       liveNote: 'Each reviewer dispatched from now on launches with its pinned kit and none of its account home\'s own '
         + 'plugins, skills or hooks; a swap, a resume or a restart keeps that kit. A reviewer already running keeps the '
         + 'launch it started with, and setting this back to Shadow changes only reviewers dispatched after it.',
-      gate: 'This lane goes live once the fleet box can launch a reviewer on its kit; until then it records only.',
+      gate: null,
     },
   },
   shadowLog: (path: string): string => `Shadow record: ${path} on the fleet box. Read it before going live.`,
@@ -333,9 +346,10 @@ export const LANE_ARM_TEXT = {
   unread: 'The server did not answer, so this card cannot say which lanes are live.',
   confirmTitle: 'Set this lane live?',
   confirmLabel: 'Go live',
-  confirmLines: (legend: string, shadowLog: string | null): string[] => [
+  confirmLines: (legend: string, shadowLog: string | null, extra: string | null = null): string[] => [
     `${legend} stops recording in shadow and acts from its next event.`,
     ...(shadowLog === null ? [] : [`Its shadow record is ${shadowLog} on the fleet box; read it first if you have not.`]),
+    ...(extra === null ? [] : [extra]),
     'Shadow sets it back at any time.',
   ],
   refused: 'The server refused the change',

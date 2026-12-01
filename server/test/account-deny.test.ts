@@ -172,6 +172,23 @@ describe('the managed account deny file (D-6202)', () => {
     expect(anyRule('Read', { file_path: '~/.cc-sessions/.doorstep' })).toBeUndefined();
   });
 
+  it('the list refuses a write of the ccrc package, a session\'s kit route file and its pin, and never a read of them (Kit W2 PR B, Task 4)', () => {
+    // the package store (`~/.ccrc/kit`) is the fourth: a live launch passes its packages to Claude Code as plugin directories (review 4464, A3)
+    for (const rule of ['~/.cc-sessions/kit/**', '~/.cc-sessions/*.kit', '~/.cc-sessions/*.kitpin', '~/.ccrc/kit/**']) {
+      expect(ACCOUNT_WRITE_DIRS, rule).toContain(rule);
+      expect(ACCOUNT_DENY_RULES, rule).toContain(`Edit(${rule})`);
+      expect(ACCOUNT_DENY_RULES, rule).not.toContain(`Read(${rule})`);
+    }
+    for (const f of ['~/.cc-sessions/kit/ccrc/x', '~/.cc-sessions/s-1.kit', '~/.cc-sessions/s-1.kitpin', '~/.ccrc/kit/pkg-a/v1/x']) {
+      for (const tool of ['Edit', 'Write', 'MultiEdit']) expect(anyRule(tool, { file_path: f }), `${tool} ${f}`).toMatch(/^Edit\(~\/\.(?:cc-sessions|ccrc\/kit)\//);
+      expect(anyRule('Read', { file_path: f }), `Read ${f}`).toBeUndefined();
+    }
+    expect(anyRule('Edit', { file_path: '~/.ccrc/kit-notes.md' })).toBeUndefined();
+    // the registry's other fields and a sibling that only begins like the package stay open
+    expect(anyRule('Edit', { file_path: '~/.cc-sessions/s-1.kitpin.bak' })).toBeUndefined();
+    expect(anyRule('Edit', { file_path: '~/.cc-sessions/kit-notes.md' })).toBeUndefined();
+  });
+
   it('the list refuses an edit of the authority witness file, and never a read of it (Overlord W1 authority journal, Task 6)', () => {
     expect(ACCOUNT_WRITE_DIRS).toContain('~/.ccrc/authority-witness.json');
     expect(ACCOUNT_DENY_RULES).toContain('Edit(~/.ccrc/authority-witness.json)');

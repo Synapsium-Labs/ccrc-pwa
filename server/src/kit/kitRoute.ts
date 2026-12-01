@@ -3,7 +3,8 @@
 // as readers it asks only when its rules need them (`kitRouteFor`), so the dispatch keeps no copy of those rules.
 //
 // ONE LANE (the coordinator's ruling on the plan's open choice 2): only a reviewer is minted with a kit in this wave, through
-// the Shadow lanes row `kit-launch`. The mode is the row's: `live` only while the row is live (its gate open), else `shadow`.
+// the Shadow lanes row `kit-launch`. The mode is `live` only while the row is live (its gate open) AND the fleet box's ccd
+// advertises `kit-live-v1` (`liveArm`, read by the dispatch), else `shadow`: a live kit is never minted for a box that cannot launch it.
 // A row that cannot be read mints nothing, so the dispatch launches as today. The kit is `decideKit`'s, whole: the role
 // layer, the project layer, the built-in `ccrc`, and the policy after the union; a refused kit is the dispatch's to log.
 import { FLEET_ROLES, isFleetRole, type FleetRole } from '../../../shared/fleetRoles.js';
@@ -11,11 +12,15 @@ import type { LaneArmRowView } from '../../../shared/lane-arm.js';
 import type { ReadFailure } from '../../../shared/agent-protocol.js';
 import {
   KIT_CCRC_PACKAGE, KIT_LAUNCH_WORDS, KIT_ROUTE_MAX_BYTES, KIT_ROUTE_MODES, KIT_ROUTE_NAME_RE, KIT_ROUTE_VERSION_RE,
-  type KitEntry, type KitLayer, type KitPin, type KitPinCheck, type KitPinView, type KitRefusal, type KitRouteMode, type KitRouteValue,
+  type KitEntry, type KitLaunchView, type KitLayer, type KitPin, type KitPinCheck, type KitPinView, type KitRefusal, type KitRouteMode,
+  type KitRouteValue, type KitTornPinRoute,
 } from '../../../shared/kit.js';
 import { decideKit, kitDigestOf, type KitStoreView } from './decideKit.js';
 
 const DIGEST_RE = /^[0-9a-f]{64}$/;
+
+/** `kitPinComposeOf`'s answer: no pin or a shadow pin (no claim), or the launch view a drift row carries for a live one. */
+export type KitPinCompose = { state: 'none' } | { state: 'shadow' } | KitLaunchView;
 const byEntryName = (a: KitEntry, b: KitEntry): number => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
 /** The route value's one encoder: `v1:<mode>:<role>:<digest>:<name>=<version>,…`, the entries in name order; null when a name or a
@@ -66,7 +71,9 @@ export function parseKitPinLine(line: string): KitPin | null {
   const word = colon < 0 ? record : record.slice(0, colon);
   const detail = colon < 0 ? null : record.slice(colon + 1);
   if (word !== 'ok' && !(KIT_LAUNCH_WORDS as readonly string[]).includes(word)) return null;
-  if ((word === 'package-absent') !== (detail !== null)) return null;
+  // `package-absent` names its package; `home-instructions-dropped` may say why (`workdir-outside-home`); no other word has a detail.
+  if ((word === 'package-absent') && detail === null) return null;
+  if (detail !== null && word !== 'package-absent' && word !== 'home-instructions-dropped') return null;
   if (detail !== null && !KIT_ROUTE_NAME_RE.test(detail)) return null;
   return { mode: route.mode, role: route.role, digest: route.digest, entries: route.entries, ccrcVersion: ccrc === '-' ? null : ccrc,
     at: Number(at), record: word as KitPin['record'], recordDetail: detail };
@@ -89,6 +96,9 @@ export interface KitRouteInputs {
   readLane: () => Pick<LaneArmRowView, 'stored' | 'live'> | null;
   /** The store, asked only once the role and the row admit a kit: its layers and view, or null when it cannot be read. */
   readStore: () => { layers: readonly KitLayer[]; store: KitStoreView } | null;
+  /** The fleet box's ccd advertises `kit-live-v1` (`KIT_LIVE_CAP`): it composes a live kit's launch. The dispatch reads the cap
+   *  and hands the fact here; a box without it is minted `shadow` whatever the row says. */
+  liveArm: boolean;
 }
 
 export type KitRouteDecision =
@@ -106,7 +116,7 @@ export function kitRouteFor(i: KitRouteInputs): KitRouteDecision {
   const d = decideKit({ role: i.role, profile: FLEET_ROLES[i.role].launchProfile, roleLayer: layer('role', i.role),
     projectLayer: layer('project', i.project), flowPackages: [], store: s.store });
   if (d.kind === 'refused') return { kind: 'refused', refusal: d.refusal };
-  const value = encodeKitRoute({ mode: lane.live ? 'live' : 'shadow', role: i.role, digest: d.kit.digest, entries: d.kit.entries });
+  const value = encodeKitRoute({ mode: lane.live && i.liveArm ? 'live' : 'shadow', role: i.role, digest: d.kit.digest, entries: d.kit.entries });
   return value === null ? { kind: 'refused', refusal: 'too-large' } : { kind: 'route', value };
 }
 
@@ -120,13 +130,19 @@ export interface KitPinFacts {
 
 /** A session's pin as the drift row carries it (the server's re-measure, K13): none, the pin with its check against the
  *  route's `kit`, or why the pin could not be read: the file's read failed, or it is not of its grammar. */
-export function kitPinViewOf(pin: KitPin | 'unreadable' | 'malformed' | undefined, route: string | undefined, routeUnreadable: boolean): KitPinView {
+export function kitPinViewOf(pin: KitPin | 'unreadable' | 'malformed' | undefined, routeField: string | undefined, routeUnreadable: boolean): KitPinView {
   if (pin === undefined) return { state: 'none' };
-  if (pin === 'unreadable') return { state: 'unreadable', detail: 'the pin on the fleet box could not be read' };
-  if (pin === 'malformed') return { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' };
-  const parsed = route === undefined ? null : parseKitRoute(route);
-  const against = route === undefined ? (routeUnreadable ? 'unreadable' : 'absent') : parsed ?? 'unreadable';
+  const route = routeField === '' ? undefined : routeField; // ccd reads an empty field as no route (`[[ -n "$route" ]]`)
+  if (pin === 'unreadable') return { state: 'unreadable', detail: 'the pin on the fleet box could not be read', route: tornPinRouteOf(route, routeUnreadable) };
+  if (pin === 'malformed') return { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar', route: tornPinRouteOf(route, routeUnreadable) };
+  const against = route === undefined ? (routeUnreadable ? 'unreadable' : 'absent') : parseKitRoute(route) ?? 'malformed';
   return { state: 'pinned', pin, check: kitPinCheckOf(pin, against) };
+}
+
+/** What ccd asks of the route for a pin it cannot read (`_kit_pin_read`): only a valid shadow route lets the session launch as today. */
+function tornPinRouteOf(route: string | undefined, routeUnreadable: boolean): KitTornPinRoute {
+  if (route === undefined) return routeUnreadable ? 'unmeasured' : 'other';
+  return parseKitRoute(route)?.mode === 'shadow' ? 'shadow' : 'other';
 }
 
 /** One session's pin view out of a tick's pins (the drift route's port, `KitRouteDeps.kitPins`): when the pins were not
@@ -138,13 +154,41 @@ export function kitPinViewIn(pins: ReadonlyMap<string, KitPinFacts> | null, id: 
 }
 
 /** A pin beside the route it was minted from: `digest-differs` when its entries no longer hash to its digest (it was edited),
- *  `route-differs` when the route's value is not the pin's (one of them changed after the mint), `route-unmeasured` when the
- *  route's `kit` could not be read or is gone, else `holds`. The digest is checked first: an edited pin is the stronger news. */
-export function kitPinCheckOf(pin: KitPin, route: KitRouteValue | ReadFailure): KitPinCheck {
+ *  `route-differs` when the route's value is not the pin's (one of them changed after the mint, or a route was read that is not
+ *  of the grammar: `malformed`, which ccd also reads as a mismatch), `route-absent` when no route stands (ccd: no mismatch, the
+ *  pin decides), `route-unmeasured` when the route's `kit` could not be read, else `holds`. The digest is checked first: an
+ *  edited pin is the stronger news. */
+export function kitPinCheckOf(pin: KitPin, route: KitRouteValue | ReadFailure | 'malformed'): KitPinCheck {
   if (kitDigestOf(pin.entries) !== pin.digest) return 'digest-differs';
-  if (route === 'absent' || route === 'unreadable') return 'route-unmeasured';
+  if (route === 'absent') return 'route-absent';
+  if (route === 'unreadable') return 'route-unmeasured';
+  if (route === 'malformed') return 'route-differs';
   const same = route.mode === pin.mode && route.role === pin.role && route.digest === pin.digest
     && route.entries.length === pin.entries.length
     && route.entries.every((e, k) => e.name === pin.entries[k]!.name && e.version === pin.entries[k]!.version);
   return same ? 'holds' : 'route-differs';
+}
+
+/** What a session's pin makes of its launch: the one answer the drift row carries (Kit W2 fix round 1, review 4464 F2), held
+ *  against ccd's own `_kit_pin_read` by `kit-pin-compose-parity.test.ts`. `none` and `shadow` claim nothing (the launch is as
+ *  the profile reads); the three others are for a LIVE pin, which decides every spawn:
+ *   - `refused` with ccd's word when its digest or route differs (`kit-pin-mismatch`), or the first launch recorded a word
+ *     (`package-absent:<name>`); a pin too torn to read refuses `kit-pin-unreadable` unless a valid shadow route stands;
+ *   - `unmeasured` when its route could not be read, so ccd's mismatch test cannot be run here (the word, too, depends on it);
+ *   - `composes` otherwise, an absent route included (ccd: no route is no mismatch, the pin decides).
+ *  Whether the packages are present on the lane's box is ccd's own check at launch and is not said here. */
+export function kitPinComposeOf(view: KitPinView): KitPinCompose {
+  if (view.state === 'none') return { state: 'none' };
+  if (view.state === 'unreadable') {
+    if (view.route === 'shadow') return { state: 'shadow' };
+    if (view.route === 'other') return { state: 'refused', word: 'kit-pin-unreadable' };
+    // `unmeasured`: the route's read failed. No `route` at all: the pins of the listing were not measured, or an older server
+    // sent none, so no claim is made about this session (the pin line already says why).
+    return view.route === 'unmeasured' ? { state: 'unmeasured' } : { state: 'none' };
+  }
+  if (view.pin.mode === 'shadow') return { state: 'shadow' };
+  if (view.check === 'digest-differs' || view.check === 'route-differs') return { state: 'refused', word: 'kit-pin-mismatch' };
+  if (view.check === 'route-unmeasured') return { state: 'unmeasured' };
+  const { record, recordDetail } = view.pin;
+  return record === 'ok' ? { state: 'composes' } : { state: 'refused', word: recordDetail === null ? record : `${record}:${recordDetail}` };
 }
