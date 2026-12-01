@@ -427,6 +427,27 @@ describe('owners', () => {
     expect(L.ownerItems('TEAMB')).toBe(1);
   });
 
+  it('review fix round 1, F3: owner loss after a settled item: the owner is named, the migration starts, the owner goes away mid-flight, and a new open item is raised', async () => {
+    const L = await lane();
+    L.seedPilot(true);
+    L.r.db.prepare("UPDATE project_linking SET linearOwner = NULL WHERE project = 'project-b'").run();
+    await L.ticks(3);
+    expect(ownerRows(L)).toHaveLength(1);
+    // An owner is named: the item settles and the team's migration starts (no map is sent, so it stays in flight).
+    L.r.db.prepare("UPDATE project_linking SET linearOwner = 'coord-b' WHERE project = 'project-b'").run();
+    L.r.coord.moveItem(ownerRows(L)[0]!.id, 'settle', 'ccrc', { note: 'an owner was named' }, L.r.t.now, { programmeHasOpenRun: false });
+    await L.drive(() => L.rowOf('TEAMB') !== undefined, 120, 31_000, false);
+    expect(L.rowOf('TEAMB')).toMatchObject({ startedBy: 'rollout' });
+    expect(['applied', 'failed', 'put-back']).not.toContain(L.rowOf('TEAMB')!.state);
+    expect(L.ownerItems('TEAMB')).toBe(0);
+    // The owner goes away while the migration is in flight.
+    L.r.db.prepare("UPDATE project_linking SET linearOwner = NULL WHERE project = 'project-b'").run();
+    await L.ticks(3);
+    expect(ownerRows(L)).toHaveLength(2);
+    expect(L.ownerItems('TEAMB')).toBe(1);
+    expect(ownerRows(L)[1]!.title).toBe('Name a Linear owner so the rollout can migrate team TEAMB (project project-b)');
+  });
+
   it('review fix round 1, F3: a dismissed item stands for nothing: the next tick while the team is still ownerless raises a new open item', async () => {
     const L = await lane();
     L.seedPilot(true);
