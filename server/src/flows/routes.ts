@@ -7,7 +7,7 @@ import { refuseRoute } from '../refuse.js';
 import type { CoordStore } from '../coord/store.js';
 import { decideCreate, decideDefault, decideDraft, decidePublish, flowIdOf, problemsOf, type DoorRefusal } from './doors.js';
 import { FLOW_TEMPLATES } from './templates.js';
-import { flowPositionOf } from './position.js';
+import { flowBlockTitleOf, flowPositionOf } from './position.js';
 
 export interface FlowsRouteOpts {
   /** The coordination store; undefined (a test, a script): `unavailable`. */
@@ -64,12 +64,22 @@ export function registerFlowsRoutes(app: FastifyInstance, opts: FlowsRouteOpts):
     const read = opts.coord.flowProgrammes(id);
     if (!read.ok) return refuseRoute(reply, 'unavailable', { detail: read.detail });
     const docs = new Map<number, ReturnType<typeof opts.coord.readFlowVersion>>();
-    const programmes: FlowProgrammeRow[] = read.value.map((p) => {
-      if (!docs.has(p.version)) docs.set(p.version, opts.coord!.readFlowVersion(id, p.version));
-      const v = docs.get(p.version)!;
-      const doc = v.ok && v.value !== null ? v.value.doc : null;
-      return { slug: p.slug, title: p.title, version: p.version, position: flowPositionOf(doc, p.facts) };
-    });
+    const docOf = (version: number) => {
+      if (!docs.has(version)) docs.set(version, opts.coord!.readFlowVersion(id, version));
+      const v = docs.get(version)!;
+      return v.ok && v.value !== null ? v.value.doc : null;
+    };
+    const programmes: FlowProgrammeRow[] = [];
+    for (const p of read.value) {
+      // Wave 3b: the newest outcome reported against THIS flow, recorded in shadow. A read that fails refuses the answer
+      // rather than reading as "none reported".
+      const last = opts.coord.lastFlowOutcome(p.slug, id);
+      if (!last.ok) return refuseRoute(reply, 'unavailable', { detail: last.detail });
+      const o = last.value;
+      programmes.push({ slug: p.slug, title: p.title, version: p.version, position: flowPositionOf(docOf(p.version), p.facts),
+        ...(o === null ? {} : { lastOutcome: { blockId: o.blockId, blockTitle: flowBlockTitleOf(docOf(o.version), o.blockId),
+          outcome: o.outcome, nextBlock: o.nextBlock, wouldSend: o.wouldSend, at: o.at } }) });
+    }
     return { programmes };
   });
 

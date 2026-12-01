@@ -233,6 +233,7 @@ describe('the closed route table', () => {
     [['calls', 'record', 'prog-a', '--json', '-'], 'POST', '/api/coord/programmes/prog-a/calls'],
     // What a programme says is left (Overlord W2 remaining work A); it appends identity from the pane, so it runs in a pane.
     [['programme', 'remaining', 'prog-a', '--json', '-'], 'POST', '/api/coord/programmes/prog-a/remaining'],
+    [['programme', 'outcome', 'prog-a', '--json', '-'], 'POST', '/api/coord/programmes/prog-a/flow-outcome'],
     // The coordinator's request doors (Overlord W2), behind `overlord-route-v1`; they append identity from the pane, so they run
     // in a pane. `ccrc-api-request-doors.test.ts` holds their gate and their splice.
     [['request', 'ack', '7', '--json', '-'], 'POST', '/api/requests/7/ack'],
@@ -388,9 +389,10 @@ describe('the closed route table', () => {
     // One hundred and four since `overlord.board` (Overlord W1, PR B2, the board).
     // One hundred and five since `testbox.frames` (Desktop polish wave 187, the box frames read).
     // One hundred and ten with `acts.list` (Overlord W2 act reads A, the act read), beside the coordinator's request doors.
-    // One hundred and thirteen with `comments.list`, `comments.read` and `comments.answer` (section comments SC3, the
+    // One hundred and eleven with `programme.outcome` (Flows wave 3b, shadow only).
+    // One hundred and fourteen with `comments.list`, `comments.read` and `comments.answer` (section comments SC3, the
     // coordinator's side).
-    expect(keys).toHaveLength(113);
+    expect(keys).toHaveLength(114);
   });
 
   it('states the row count in prose as the number the table actually holds', () => {
@@ -406,6 +408,7 @@ describe('the closed route table', () => {
       49: 'forty-nine', 50: 'fifty', 51: 'fifty-one', 52: 'fifty-two', 53: 'fifty-three', 54: 'fifty-four', 55: 'fifty-five',
       56: 'fifty-six', 57: 'fifty-seven', 58: 'fifty-eight', 59: 'fifty-nine', 60: 'sixty', 61: 'sixty-one', 62: 'sixty-two', 63: 'sixty-three', 64: 'sixty-four', 65: 'sixty-five', 66: 'sixty-six', 67: 'sixty-seven', 68: 'sixty-eight', 69: 'sixty-nine', 70: 'seventy', 71: 'seventy-one', 72: 'seventy-two', 73: 'seventy-three', 74: 'seventy-four', 75: 'seventy-five', 76: 'seventy-six', 77: 'seventy-seven', 78: 'seventy-eight',
       79: 'seventy-nine', 80: 'eighty', 81: 'eighty-one', 82: 'eighty-two', 83: 'eighty-three', 84: 'eighty-four', 85: 'eighty-five', 86: 'eighty-six', 87: 'eighty-seven', 88: 'eighty-eight', 89: 'eighty-nine', 90: 'ninety', 91: 'ninety-one', 92: 'ninety-two', 93: 'ninety-three', 94: 'ninety-four', 95: 'ninety-five', 96: 'ninety-six', 97: 'ninety-seven', 98: 'ninety-eight', 99: 'ninety-nine', 100: 'one-hundred', 101: 'one-hundred-and-one', 102: 'one-hundred-and-two', 103: 'one-hundred-and-three', 104: 'one-hundred-and-four', 105: 'one-hundred-and-five', 106: 'one-hundred-and-six', 107: 'one-hundred-and-seven', 108: 'one-hundred-and-eight', 109: 'one-hundred-and-nine', 110: 'one-hundred-and-ten', 111: 'one-hundred-and-eleven', 112: 'one-hundred-and-twelve', 113: 'one-hundred-and-thirteen',
+      114: 'one-hundred-and-fourteen',
     };
     const want = WORDS[n];
     expect(want, `the ROUTES table outgrew this test's word list at ${n}`).toBeDefined();
@@ -591,6 +594,7 @@ describe('the four claimant rows send the question door family, and refuse local
       ['overlord', 'sequence', '--after', '7', '--limit', '50'], ['overlord', 'board'],
       ['sessions', 'probe', 'lane-a-project-a'], ['probe', 'answer', '--json', '-'],
       ['programme', 'remaining', 'prog-a', '--json', '-'],
+      ['programme', 'outcome', 'prog-a', '--json', '-'],
       ['quiz', 'record', '--json', '-'], ['quiz', 'confirm', '12', '--json', '-'], ['quiz', 'live', '--json', '-'], ['quiz', 'status', '--json', '-'],
       ['comments', 'list', 'prog-a'], ['comments', 'read', '7'], ['comments', 'answer', '7', '--json', '-'],
     ];
@@ -834,6 +838,30 @@ describe('programme remaining appends identity from the pane, last, and refuses 
   });
 });
 
+describe('programme outcome reports in shadow as the pane', () => {
+  const report = () => run(['programme', 'outcome', 'prog-a', '--json', '-'],
+    '{"block":"build","outcome":"done"}', { TMUX_PANE: '%7' });
+
+  it('sends one POST by programme slug and appends the pane pair after the outcome', async () => {
+    plantPane('demo-ws', 'uuid-7');
+    const r = await report();
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(seen).toHaveLength(1);
+    expect([seen[0]!.method, seen[0]!.url, seen[0]!.auth]).toEqual(['POST', '/api/coord/programmes/prog-a/flow-outcome', TOKEN]);
+    expect(seen[0]!.body).toBe('{"block":"build","outcome":"done","byId":"demo-ws","byUuid":"uuid-7"}');
+  });
+
+  it('passes through an older server’s unknown-route 404 unchanged', async () => {
+    plantPane('demo-ws', 'uuid-7');
+    reply = { code: 404, body: '{"message":"Route not found","error":"Not Found","statusCode":404}' };
+    const r = await report();
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe(`${reply.body}\n`);
+    expect(r.stderr).toContain('http 404');
+    expect(seen).toHaveLength(1);
+  });
+});
+
 // A body that names the pane's own `byId` or `byUuid` is refused `bad-body`, unsent, on every door that carries the text test
 // (the append-last census of `ccrc-api-closed.test.ts`): the test is a substring match over the whitespace-stripped body, so a key
 // NESTED anywhere in the body and a key PADDED with whitespace (around the colon, or inside its quotes) are refused exactly as a
@@ -854,6 +882,7 @@ describe('a nested or whitespace-padded byId or byUuid is refused on every door 
     ['goals.merged', ['goals', 'merged', 'prog-a', '--json', '-'], '/api/programmes/prog-a/modifications/merged'],
     ['probe.answer', ['probe', 'answer', '--json', '-'], '/api/sessions/demo-ws/probe'],
     ['programme.remaining', ['programme', 'remaining', 'prog-a', '--json', '-'], '/api/coord/programmes/prog-a/remaining'],
+    ['programme.outcome', ['programme', 'outcome', 'prog-a', '--json', '-'], '/api/coord/programmes/prog-a/flow-outcome'],
   ];
   const PLAIN = '{"text":"a plain body","n":1}';
   // Each spelling is a body the server's parse would read as naming the identity key somewhere other than the top level, or

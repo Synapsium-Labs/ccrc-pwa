@@ -26,6 +26,7 @@ export const FASTIFY_L4_ALLOWLIST: EntrySet = {
   'server/src/coord/endRequest.ts': { reason: "the end-request route's handler (D-8076), a session's ask to the operator", since: '2026-11-08' },
   'server/src/coord/programmeLifecycleRoutes.ts': { reason: "the programme lifecycle's door handlers (W2), registered from ledgersRoutes.ts", since: '2026-11-24' },
   'server/src/coord/coordCallsRoute.ts': { reason: "the coordinator call record's HTTP route (D-8126)", since: '2026-11-09' },
+  'server/src/flows/outcomeRoute.ts': { reason: "a coordinator's flow outcome, recorded in shadow (Flows wave 3b)", since: '2026-11-19' },
   'server/src/coord/programmeRemainingRoute.ts': { reason: "the coordinator's remaining-work door (Overlord W2 remaining work A)", since: '2026-11-16' },
   'server/src/coord/requestRoutes.ts': { reason: "the coordinator's request doors (Overlord W2)", since: '2026-11-28' },
   'server/src/coord/delegationBackfillRoutes.ts': { reason: "the one-time pass's door over the broker's unmeasured records: the dry run's GET and the pass's or undo's POST, session-gated (session helpers S2, D-8874)", since: '2026-11-21' },

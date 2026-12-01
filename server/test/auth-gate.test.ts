@@ -110,7 +110,10 @@ function scanRoutes(file: string): ScannedRoute[] {
     .map((m) => ({ method: m[1]!.toUpperCase(), routePath: m[2]!, file }));
 }
 
-/** THIRTY-EIGHT files register routes since Kit (`server/src/kit/routes.ts`: six session-gated routes, registered from `server.ts`);
+/** FORTY-ONE files register routes since the Flows outcome door (`server/src/flows/outcomeRoute.ts`: one box-token lane);
+ *  FORTY since SC1's document-section comments read (`server/src/coord/docCommentsRoutes.ts`); THIRTY-NINE since the
+ *  Flows operator doors (`server/src/flows/routes.ts`); THIRTY-EIGHT since Kit (`server/src/kit/routes.ts`: six session-gated
+ *  routes, registered from `server.ts`);
  *  THIRTY-SEVEN since the act read and its Seen door (`server/src/coord/overlordActRoutes.ts`, Overlord W2 act reads A:
  *  one box-token route IN EXEMPT and one session-gated route, registered from `server.ts`); THIRTY-SIX since the coordinator's request doors (`server/src/coord/requestRoutes.ts`, Overlord W2 coordinator doors:
  *  its four box-token routes, registered from `registerCoordRoutes`); THIRTY-FIVE since the label card doors (`server/src/coord/labelCardRoutes.ts`, Overlord W2 label queue:
@@ -143,6 +146,7 @@ const ROUTES: ScannedRoute[] = [
   ...scanRoutes('coord/reviewRoundsRoute.ts'),
   ...scanRoutes('coord/coordCallsRoute.ts'),
   ...scanRoutes('coord/programmeRemainingRoute.ts'),
+  ...scanRoutes('flows/outcomeRoute.ts'),
   ...scanRoutes('accounts/routes.ts'),
   ...scanRoutes('linear/proxyRoutes.ts'),
   ...scanRoutes('readerLab/routes.ts'),
@@ -925,14 +929,18 @@ describe('the scanner is looking at something', () => {
     // 374 with the comment send and the console's list (spec 2026-11-30, SC2), `POST /api/doc-comments` and
     // `GET /api/doc-comments` in `coord/docCommentsRoutes.ts`, session-gated and NOT EXEMPT, behind the account gate, no box
     // token (both in FLAG_AWARE): the HTTP half 369 -> 371, the gated count 244 -> 246 (371 - 125), the exempt-HTTP count stays 125.
-    // 378 with the coordinator's side (spec 2026-11-30, SC3): Notify, `POST /api/doc-comments/:id/renotify` in
+    // 375 with Flows wave 3b's `POST /api/coord/programmes/:slug/flow-outcome` (a coordinator's flow outcome, recorded in
+    // shadow), in `flows/outcomeRoute.ts`, a routes file of its own: a box-token machine lane IN EXEMPT: the HTTP half
+    // 371 -> 372, the gated count stays 246 (372 - 126), the exempt-HTTP count 125 -> 126.
+    // 379 with the coordinator's side (spec 2026-11-30, SC3): Notify, `POST /api/doc-comments/:id/renotify` in
     // `coord/docCommentsRoutes.ts`, session-gated and NOT EXEMPT, behind the account gate, no box token (in FLAG_AWARE); and the
     // coordinator's three doors, `GET /api/programmes/:slug/doc-comments`, `POST /api/doc-comments/:id/read` and
     // `POST /api/doc-comments/:id/answer` in `coord/docCommentsCoordRoutes.ts`, a routes file of its own: box-token machine
-    // lanes IN EXEMPT. The HTTP half 371 -> 375, the gated count 246 -> 247 (375 - 128), the exempt-HTTP count 125 -> 128.
+    // lanes IN EXEMPT. The HTTP half 372 -> 376, the gated count 246 -> 247 (376 - 129), the exempt-HTTP count 126 -> 129.
+    expect(scanRoutes('flows/outcomeRoute.ts').length).toBe(1);
     expect(scanRoutes('coord/docCommentsRoutes.ts').length).toBe(4);
     expect(scanRoutes('coord/docCommentsCoordRoutes.ts').length).toBe(3);
-    expect(ROUTES.length).toBe(378);
+    expect(ROUTES.length).toBe(379);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -1129,7 +1137,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 378 scanned + the static wildcard when the bundle is built.
+    // 379 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -1292,6 +1300,7 @@ describe('EXEMPT is complete in both directions', () => {
       'POST /api/continuity/quiz-runs/:id/confirm',
       'POST /api/continuity/quiz-status',
       'POST /api/coord/programmes/:slug/calls',
+      'POST /api/coord/programmes/:slug/flow-outcome',
       'POST /api/coord/programmes/:slug/remaining',
       'POST /api/coordinators/:session/intent',
       'POST /api/doc-comments/:id/answer',
@@ -1384,7 +1393,7 @@ describe('EXEMPT is complete in both directions', () => {
     expect([...EXEMPT_BUT_AUTHENTICATED].sort()).toEqual([...EXEMPT_BUT_AUTHENTICATED_DERIVED].sort());
   });
 
-  it('the thirty-nine box-token lanes in EXEMPT are those coord routes, and one hundred and seventeen with notify, pools/epoch, updates/intent, the Linear proxy, the ledgers, the linking lanes, the call record, the remaining-work door, the request doors, the plan lanes, the start report, the loads report, the act-key claim, the report door, the card door, the note door, the timer doors, the probe door, the quiz record door, its confirmation, its tick report, the coordinator\'s Live, the Overlord\'s inbox doors, its history door, its cursor read, its board, its act read, the section comments\' coordinator doors and the test box\'s frames read', () => {
+  it('the thirty-nine box-token lanes in EXEMPT are those coord routes, and one hundred and eighteen with notify, pools/epoch, updates/intent, the Linear proxy, the ledgers, the linking lanes, the call record, the remaining-work door, the flow outcome door, the request doors, the plan lanes, the start report, the loads report, the act-key claim, the report door, the card door, the note door, the timer doors, the probe door, the quiz record door, its confirmation, its tick report, the coordinator\'s Live, the Overlord\'s inbox doors, its history door, its cursor read, its board, its act read, the section comments\' coordinator doors and the test box\'s frames read', () => {
     // ORDER-PINNED TITLE. `box-token-census.test.ts` reads the number words in the
     // line above IN SEQUENCE — lanes first, total second — so rewording the title
     // the other way round is a red suite until that expectation moves with it
@@ -1986,7 +1995,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 375 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 376 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -2050,7 +2059,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 375 HTTP routes, not the 128 exempt.
+          //    is not itself flag-aware — the assertion that covers all 376 HTTP routes, not the 129 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)

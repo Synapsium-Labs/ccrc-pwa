@@ -91,8 +91,8 @@ export function FleetCards({ selectedId, onOpen }: {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `roll.next` stands for `roll.now`: it moves only at a boundary.
   const rollup = useMemo(() => rollupFleet(tree, rollupPrefs, roll.now, selectedId), [tree, rollupPrefs, selectedId, roll.next]);
   // Landing order wave 5k (D-9108): every card project's landing line, one read each on the one poll primitive, which
-  // the chrome holds since desktop polish wave 216 so the overview card can read the same poll once plan wave E2 lands
-  // (pending). Never spelled `landing` alone (`rings/pwa-one-owner`).
+  // the chrome holds since desktop polish wave 216, so the overview card's Landing section reads the same poll (wave 218,
+  // plan wave E2). Never spelled `landing` alone (`rings/pwa-one-owner`).
   const landingLine = chrome.landingLines;
   // Wave 206: which cards go into the section of projects with no sessions (`splitNoSessions`), and whether it is open.
   // The rule's holds read the last committed draw (a ref, written after each commit, so a draw never re-runs the split

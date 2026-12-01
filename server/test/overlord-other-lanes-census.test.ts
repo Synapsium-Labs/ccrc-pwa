@@ -294,6 +294,8 @@ const NOT_REFUSED: Readonly<Record<string, readonly [DoorClass, string]>> = {
   'POST /api/requests/:id/decline': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
   'POST /api/requests/:id/blocked': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
   'POST /api/requests/:id/failed': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
+  // The flow outcome door (Flows wave 3b): the caller must coordinate the programme in the path, the call record's order.
+  'POST /api/coord/programmes/:slug/flow-outcome': ['programme-ownership', 'attribution, then `claimsProgramme` (Flows wave 3b, shadow only)'],
   // The coordinator's comment doors (spec 2026-11-30 §7, SC3): the caller must lead the comment's programme at the call; a
   // missing comment, another programme's, or one of a programme it no longer leads is `comment-not-yours`.
   'POST /api/doc-comments/:id/read': ['programme-ownership', 'attribution, then `claimsProgramme`'],

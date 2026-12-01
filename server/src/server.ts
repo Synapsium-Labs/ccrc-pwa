@@ -377,7 +377,7 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/doc-comments',
   // The coordinator's list of a programme's comments (SC3): no words and no label, but a document's path and a ref a person named.
   '/api/programmes/:slug/doc-comments',
-  // The programmes on a flow (Flows wave 3a): each programme's title, which its coordinator wrote.
+  // The programmes on a flow (Flows wave 3a): each programme's title and (wave 3b) newest outcome, which its coordinator wrote.
   '/api/flows/:id/programmes',
 ]);
 /** Whether the one answer hook masks a route's answer (D-5995). */

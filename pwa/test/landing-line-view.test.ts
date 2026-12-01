@@ -4,8 +4,8 @@ import { describe, it, expect } from 'vitest';
 import type { LandingEntry, LandingLineView, LandingOrder } from '../../shared/landingLine';
 import { ApiError } from '../src/lib/apiError';
 import {
-  landingCardOf, landingCardStateOf, landingLineHoldPart, landingMarkerOf, landingRowOfPr, landingRunless, landingSummaryFor,
-  readLandingLine, sameLandingState, withdrawPreviewOf,
+  landingCardOf, landingCardStateOf, landingLineHoldPart, landingMarkerOf, landingRowOfPr, landingRunless, landingSectionDrawOf,
+  landingSummaryFor, readLandingLine, sameLandingState, withdrawPreviewOf,
   type LandingCardState,
 } from '../src/fleet/landingLineView';
 import { LANDING_ROUTE_WORDS, STALE_PREFIX, UNREADABLE_ANSWER_TEXT } from '../src/fleet/landingWords';
@@ -238,6 +238,28 @@ describe('the project card\'s marker (wave 216)', () => {
     const parts = new Set([line(), line(many(1)), line(many(30)), line(empty), line(paused(['operator'])),
       landingCardStateOf(line(), fail(503, { ok: false, error: 'landing-fenced', recovery: 'restart' }))].map((s) => landingLineHoldPart(s)));
     expect([...parts]).toEqual(['m']);
+  });
+});
+
+// Desktop polish wave 218 (plan wave E2, the coordinator's ruling A): the overview card's Landing section draws the line
+// while it has something to say; before it has drawn one in the card's visit, nothing; once it has, it outlives an
+// emptied line for the rest of the visit, saying so.
+describe('the overview card\'s Landing section (wave 218)', () => {
+  const empty: LandingLineView = { project: P, operatorPaused: true, mainRedHold: false, entries: [], order: { paused: true, by: ['operator'], order: [] } };
+  it('a line draws the line, whether or not one was drawn before: entries, an operator pause on none, a stale read', () => {
+    const stale = landingCardStateOf(line(), fail(503, { ok: false, error: 'landing-fenced', recovery: 'restart' }));
+    for (const s of [line(), line(empty), stale]) {
+      expect(landingSectionDrawOf(s, false)).toBe('line');
+      expect(landingSectionDrawOf(s, true)).toBe('line');
+    }
+  });
+  it('before a line was drawn: nothing for unread and for none', () => {
+    expect(landingSectionDrawOf(undefined, false)).toBe('nothing');
+    expect(landingSectionDrawOf({ kind: 'none' }, false)).toBe('nothing');
+  });
+  it('after a line was drawn: an emptied line keeps the section, which says so', () => {
+    expect(landingSectionDrawOf({ kind: 'none' }, true)).toBe('emptied');
+    expect(landingSectionDrawOf(undefined, true)).toBe('emptied');
   });
 });
 
