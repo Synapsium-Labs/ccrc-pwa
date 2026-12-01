@@ -476,13 +476,23 @@ describe('the door process: refusals, errors and the cache', () => {
       expect(fs.statSync(cache()).mode & 0o777).toBe(0o600);
       expect(fs.existsSync(path.join(cacheDir(), 'delta.tmp'))).toBe(false);
       expect(of('delta')[0]!.argv).toEqual(['card', '--anchor', '--form', 'delta']);
-      // A second refresh replaces the file by rename: a new inode, never a rewrite in place.
-      const ino = fs.statSync(cache()).ino;
+      // A second refresh replaces the file by rename, never a rewrite in place. The witness is a second hard link to the
+      // first file, held across the refresh: a rename moves the name `delta` to a new file and leaves the held link alone
+      // with the first text and one link; a write in place changes the held link's text too and leaves it two links. The
+      // held link keeps the first inode alive, so the new file can never be given its number, and a bare inode comparison
+      // (which a filesystem reusing a freed inode answered "the same" once) is no longer the witness.
+      const held = path.join(cacheDir(), 'delta.held');
+      fs.linkSync(cache(), held);
+      const first = fs.readFileSync(held, 'utf8');
+      expect(fs.statSync(held).nlink).toBe(2);
       const before = fetches();
       delta(good('ccrc-delta: second'));
       await p.call('timer_list', {});
       await until(() => fs.readFileSync(cache(), 'utf8').endsWith('ccrc-delta: second') && fetches() > before, 'the second write');
-      expect(fs.statSync(cache()).ino).not.toBe(ino);
+      expect(fs.readFileSync(held, 'utf8'), 'the held link keeps the first text').toBe(first);
+      expect(fs.statSync(held).nlink, 'the name delta left the first file').toBe(1);
+      expect(fs.statSync(cache()).nlink).toBe(1);
+      expect(fs.statSync(cache()).ino).not.toBe(fs.statSync(held).ino);
       expect(fs.existsSync(path.join(cacheDir(), 'delta.tmp'))).toBe(false);
       expect(fs.statSync(cache()).mode & 0o777).toBe(0o600);
     });

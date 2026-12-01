@@ -10,7 +10,7 @@
 // never compares states itself. The one rule the table cannot carry is the programme context: the
 // operator may dismiss only while the programme has no open run (spec D15), and `nextItemState` is
 // where that is decided.
-import { ACTIVE_RUN_STATES, OUTSTANDING_DELIVERY_STATES, TERMINAL_RUN_STATES, isStuckReason, type CallView, type MailDeliveryState, type Presence, type RunKind, type RunState, type StuckReason } from './api.js';
+import { ACTIVE_RUN_STATES, OUTSTANDING_DELIVERY_STATES, TERMINAL_RUN_STATES, isStuckReason, shapeProgramSlug, type CallView, type MailDeliveryState, type Presence, type RunKind, type RunState, type StuckReason } from './api.js';
 import { type ParkedApprovalView } from './approval-park.js';
 import { DOC_SECTIONS, DOC_SECTION_SLUGS } from './docs.js';
 import { utf8Bytes } from './utf8.js';
@@ -555,6 +555,14 @@ export const WAITS_ON_WORDS: Record<WaitsOn, string> = {
   'next-wave': 'the next wave to start',
   ended: 'nothing: the programme has no open run',
 };
+
+/** A programme slug exactly as shapeProgramSlug (shared/api.ts) takes it, nothing trimmed: letters, digits, '_' and '-', at
+ *  most PROGRAM_SLUG_MAX_CHARS. A door that names a programme asks this, never isSlotSlug below, which is a secret slot's. */
+export function isProgramSlug(s: unknown): s is string {
+  if (typeof s !== 'string') return false;
+  const shaped = shapeProgramSlug(s);
+  return shaped.ok && shaped.slug === s;
+}
 
 const SLOT_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** A secret slot's name, safe to build a path from. */
