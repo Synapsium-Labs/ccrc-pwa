@@ -15,7 +15,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { refuseRoute } from '../refuse.js';
 import { LEDGER_ROUTE_REFUSALS } from '../../../shared/refusal.js';
-import { isSlotSlug } from '../../../shared/ledgers.js';
+import { shapeProgramSlug } from '../../../shared/api.js';
 import type { CoordStore } from '../coord/store.js';
 import { decideOutcome } from './outcome.js';
 
@@ -35,7 +35,11 @@ export function registerFlowOutcomeRoute(app: FastifyInstance, deps: FlowOutcome
     if (!deps.requireMailToken(req, reply, 'POST /api/coord/programmes/:slug/flow-outcome')) return;
     if (!coord) return refuseRoute(reply, 'not-configured');
     const slug = (req.params as { slug: string }).slug;
-    if (!isSlotSlug(slug)) return bad(reply, 'the programme is a lower-case slug of at most 40 characters');
+    // The programme grammar (`shapeProgramSlug`, its one owner, which opens runs), not a secret slot's narrower one; untrimmed,
+    // because a name with spaces around it is not the name.
+    const shaped = shapeProgramSlug(slug);
+    if (!shaped.ok) return bad(reply, shaped.detail);
+    if (shaped.slug !== slug) return bad(reply, 'program must not have spaces around it');
     const body = req.body;
     const byId = isObject(body) ? body['byId'] : undefined;
     const byUuid = isObject(body) ? body['byUuid'] : undefined;

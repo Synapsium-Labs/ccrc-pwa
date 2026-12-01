@@ -3,7 +3,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { SECRET_MASK } from '../../shared/api.js';
+import { PROGRAM_SLUG_MAX_CHARS, SECRET_MASK } from '../../shared/api.js';
 import type { FlowDoc } from '../../shared/flows.js';
 import { buildServer } from '../src/server.js';
 import { Bus } from '../src/bus.js';
@@ -31,16 +31,19 @@ const attestedMerged = (d: FlowDoc): FlowDoc => {
 };
 const MERGED_OUT = ccrc().blocks.find((b) => b.id === 'merged')!.outcomes[0]!;
 
-/** prog-a pins the ccrc template's copy (or `shape` of it) and is claimed by lane-a; prog-b pins nothing, claimed by lane-b. */
-async function rig(shape: (d: FlowDoc) => FlowDoc = (d) => d): Promise<{ app: FastifyInstance; coord: CoordStore }> {
+/** prog-a pins the ccrc template's copy (or `shape` of it) and is claimed by lane-a; prog-b pins nothing, claimed by lane-b.
+ *  Each of `more` pins the same flow and is claimed by its own lane, `lane-s<i>` (a coordinator owns one live programme). */
+async function rig(shape: (d: FlowDoc) => FlowDoc = (d) => d, more: string[] = []): Promise<{ app: FastifyInstance; coord: CoordStore }> {
   const home = mkTmp('ccrc-flow-outcome-');
-  for (const id of ['lane-a', 'lane-b', 'lane-w']) seedRow(home, id);
+  for (const id of ['lane-a', 'lane-b', 'lane-w', ...more.map((_, i) => `lane-s${i}`)]) seedRow(home, id);
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
   app = await buildServer({ ...testDeps(home, recorder().run), mailToken: ID_GATE_TOKEN, coord }, new Bus());
   const flowId = coord.createFlow(shape(ccrc()), { template: 'ccrc', version: 1 }, 1);
   coord.publishFlow(flowId, shape(ccrc()), 2);
   coord.setDefaultFlow(flowId);
   coord.openRun({ program: 'prog-a', title: 'A', project: 'project-a', wave: 1, waveOf: 2, claimedBy: 'lane-a', claimedByUuid: 'u-lane-a' });
+  more.forEach((program, i) => coord.openRun({ program, title: program, project: 'project-a', wave: 1, waveOf: 2,
+    claimedBy: `lane-s${i}`, claimedByUuid: `u-lane-s${i}` }));
   coord.setDefaultFlow(null);
   coord.openRun({ program: 'prog-b', title: 'B', project: 'project-a', wave: 1, waveOf: 2, claimedBy: 'lane-b', claimedByUuid: 'u-lane-b' });
   return { app, coord };
@@ -228,6 +231,24 @@ describe('POST /api/coord/programmes/:slug/flow-outcome', () => {
     expect(over.statusCode).toBe(400);
     expect(over.body.includes(secretShape)).toBe(false);
     expect(count(r.coord)).toBe(0);
+  });
+
+  it('takes the programme slug grammar: an underscore, an upper-case letter, 41 up to the cap; refuses past it, a slash and spaces', async () => {
+    expect(PROGRAM_SLUG_MAX_CHARS).toBeGreaterThan(41);
+    const ok = ['prog_a', 'Prog-A', 'p'.repeat(41), 'q'.repeat(PROGRAM_SLUG_MAX_CHARS)];
+    const r = await rig(undefined, ok);
+    for (const [i, slug] of ok.entries()) {
+      const res = await post(r.app, `/api/coord/programmes/${slug}/flow-outcome`, { ...as(`lane-s${i}`), block: 'build', outcome: 'done' });
+      expect([slug, res.statusCode]).toEqual([slug, 200]);
+      const pin = r.coord.readProgrammeFlowPin(slug)!;
+      expect(r.coord.lastFlowOutcome(slug, pin.flowId)).toEqual({ ok: true,
+        value: expect.objectContaining({ program: slug, blockId: 'build', byId: `lane-s${i}` }) });
+    }
+    for (const raw of ['r'.repeat(PROGRAM_SLUG_MAX_CHARS + 1), 'prog%2Fa', '%20prog-a', 'prog-a%20', 'prog.a']) {
+      const res = await post(r.app, `/api/coord/programmes/${raw}/flow-outcome`, { ...as(), block: 'build', outcome: 'done' });
+      expect([raw, res.statusCode]).toEqual([raw, 400]);
+    }
+    expect(count(r.coord)).toBe(ok.length);
   });
 
   it('refuses a worker, another programme\'s coordinator, a programme with no flow, and a protocol step', async () => {

@@ -10,8 +10,9 @@ top of main's waves 1 to 3b (#3904, #3936, #3947, #3970), which are authoritativ
 reports the outcome of an **`attested` gate** through wave 3b's outcome door, `POST /api/coord/programmes/:slug/flow-outcome`,
 with **required evidence** (one to 2000 characters). The server records the evidence and who attested it, **runs nothing and
 sends nothing**, and never answers the evidence back. `approval` and `pr-state` gates still refuse; they are wave 4b's
-(D-8897). coord.db takes **one nullable column by position** (`flow_outcomes.evidence`, migration 150, §3). No route, lane,
-client row or count is added. This PR supersedes #3115; `flows-w4`, #3115 and #3116 are untouched.
+(D-8897). coord.db takes **one nullable column by position** (`flow_outcomes.evidence`, migration 151, §3). No route, lane,
+client row or count is added. The conflict-sync round (§9) took main's migration 150 and widened the door's slug check to
+the programme grammar. This PR supersedes #3115; `flows-w4`, #3115 and #3116 are untouched.
 
 ## 1. What was brought over, and how
 
@@ -48,18 +49,18 @@ whoever lands later merges main and takes the next free position, with every pin
 Measured with the command the schema's own migration comments give,
 `git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'`:
 
-- at the start of the wave: 149 at `8ff9f4fa5e`, so this branch's entry is 150;
-- before the push: 149 at `8ff9f4fa5e` (main had not moved); the branch still adds 150.
-
-Kit's wave 6 PR A (#3975) also holds 149 on its branch; whichever lands later renumbers.
+- at the start of the wave: 149 at `8ff9f4fa5e`, so this branch's entry was 150;
+- before the first push: 149 at `8ff9f4fa5e` (main had not moved); the branch still added 150;
+- at the conflict-sync: Kit's wave 6 PR A (#3975) landed first as `f7c9ed2565` and took 150 (its three kit lane-arm rows),
+  so the command printed 150 there and this branch's entry is **151**, after main's, with main's lines kept.
 
 The built wave counted 113, then 126 and 127 on the stacked branch; none of those slots is this one, so the two commits
 that renumbered and recounted were re-derived, not brought. The column is added with `ALTER TABLE … ADD COLUMN`, so the
 two reopen replays need no new drop: `run-close-switch` and `limit-samples-store` already drop `flow_outcomes`, and the
-column goes with it. Their comments and counts move: `run-close-switch` replays 54 through 150, `limit-samples-store`
-replays twenty-five (`COORD_SCHEMA_VERSION - 25`). `coord-db`'s two version pins read 150.
+column goes with it. Their comments and counts move: `run-close-switch` replays 54 through 151, `limit-samples-store`
+replays twenty-six (`COORD_SCHEMA_VERSION - 26`). `coord-db`'s two version pins read 151.
 
-**An older build at `user_version` 150** takes `db.ts` rule 3 (it warns, reads as-is, migrates nothing). Its INSERT names
+**An older build at `user_version` 151** takes `db.ts` rule 3 (it warns, reads as-is, migrates nothing). Its INSERT names
 its own columns and never `evidence`, so its rows read NULL; its `SELECT *` read maps the fields it knows and drops the rest.
 The schema comment says so.
 
@@ -134,3 +135,41 @@ Every run went through `ccrc test`. The whole suite was not run (the queue runs 
   3. the door inserting `evidence: null`: the door's record case failed (the stored row lacked the evidence).
   With the source restored, the file passed 18 of 18.
 - Before the push: `git merge-tree` against `origin/HEAD` (`8ff9f4fa5e`) exited 0.
+
+## 9. The conflict-sync round
+
+Kit's wave 6 PR A (#3975) landed first as `f7c9ed2565` and took migration 150. The coordinator measured this branch's tip
+against it (merge-tree exit 1) and sent a conflict-sync; my own probe of that commit answered the same (exit 1: `schema.ts`,
+`coord-db`, `limit-samples-store`, `run-close-switch`). It was absorbed with one `git merge`, no rebase.
+
+**The renumber (§3).** Main's 150 is kept verbatim and the evidence column follows it as 151. In the three migration tests
+main's lines are kept and this branch's are added after them: `coord-db`'s two pins read 151 with a `MIGRATIONS[150]` line
+each; `limit-samples-store` undoes twenty-five and replays twenty-six (`COORD_SCHEMA_VERSION - 26`), keeps main's drop of
+the three kit rows, and needs no drop of its own (the column goes with `flow_outcomes`); `run-close-switch` changes
+comments only. The four files are the Linear rollout's (#3952) claim: one packet against `f7c9ed2565`, yes as sent, applied
+by the edit tool and compared byte for byte. Every other file merged clean: the auth gate, the box-token census,
+`CLAUDE.md` and the client tests keep both sides, and their suites pass on the merged tree.
+
+**The door's slug grammar.** The outcome door checked `:slug` with a secret slot's grammar (`isSlotSlug`: lower case,
+digits and hyphens, at most 40), narrower than a programme slug, so a programme named with an underscore, an upper-case
+letter or 41 to 56 characters, which a run can open, could not report an outcome. The door now asks the programme
+grammar's one owner, `shapeProgramSlug` (`shared/api.ts`, which the run door asks; at most `PROGRAM_SLUG_MAX_CHARS`, 56),
+untrimmed. The Overlord's run 4597 (#3994, not landed at this round) adds an exported `isProgramSlug` beside `isSlotSlug`
+with a guard against new copies of the untrimmed-shape test; this door calls the owner directly and writes no such copy,
+so it can move to that predicate when #3994 lands, with no change of behaviour. The two sibling doors are that run's.
+
+A case opens four more programmes, each held by its own lane: `prog_a`, `Prog-A`, a 41-character and a 56-character slug
+each record their outcome (200); 57 characters, an encoded slash, a space before or after, and a dot are each refused 400;
+nothing else is written.
+
+Mutants, by the edit tool, restored:
+1. the slot grammar put back: the case failed (`expected [ 'prog_a', 400 ] to deeply equal [ 'prog_a', 200 ]`);
+2. the untrimmed check dropped: the case failed (`expected [ '%20prog-a', 403 ] to deeply equal [ '%20prog-a', 400 ]`;
+   the spaced name passed the shape and was refused later, by ownership).
+
+Proof on the merged tree, through `ccrc test`: the outcome, programmes-read, three migration, auth gate, box-token census,
+client, client-reference and response-mask files, 10 files, 1,401 passed, one skipped. The guards (`rings/*`,
+`single-definition/*` and its pin, anchors, citations, deviation references, growth caps and check, ownership) with the
+outcome file: 76 files, 2,076 passed, four skipped, and one timeout in `single-definition/advance-switches` (a whole-tree
+scan's 20 s budget, on a local fallback run over the test box's budget), which passed alone on the test box, 53 of 53.
+Server source and test typechecks exited zero.
