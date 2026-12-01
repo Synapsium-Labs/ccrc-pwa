@@ -230,6 +230,36 @@ describe('the pilot gates the lane', () => {
   });
 });
 
+// Review fix round 1, F1 (D-9223): the generic dismiss door refused a dismissed map or report item no longer, and the lane's
+// approve or Done on it then answered not-open every tick, so the migration never settled. The dismiss goes through the same
+// store move the door calls (`moveItem`), which asks `actionAdmits`.
+describe('a dismiss of a migration item (review fix round 1, F1)', () => {
+  const dismiss = (L: Awaited<ReturnType<typeof lane>>, id: number) => L.r.coord.moveItem(id, 'dismiss', 'operator', {}, L.r.t.now, { programmeHasOpenRun: false });
+  it('a proposed map is not dismissed, and the lane approves it as normal', async () => {
+    const L = await lane();
+    L.seedPilot(true);
+    await L.drive(() => L.rowOf('TEAMB')?.state === 'proposed' && L.rowOf('TEAMB')!.itemId !== null, 90, 31_000, true);
+    const b = L.rowOf('TEAMB')!;
+    expect(dismiss(L, b.itemId!)).toEqual({ ok: false, why: 'not-open' });
+    expect(L.r.coord.itemById(b.itemId!)!.state).toBe('open');
+    await L.drive(() => L.rowOf('TEAMB')?.reportDoneAt != null);
+    expect(L.rowOf('TEAMB')).toMatchObject({ state: 'applied' });
+    expect(L.r.coord.itemHistory(b.itemId!).some((e) => e.act === 'dismiss')).toBe(false);
+  });
+
+  it('a report is not dismissed, and the lane closes it with Done', async () => {
+    const L = await lane();
+    L.seedPilot(true);
+    const id = L.seedRow({ team: 'TEAMB', project: 'project-b', startedBy: 'rollout', state: 'applied', done: false });
+    const item = L.r.coord.raiseItem(failedReportItemInput(id, 'TEAMB', { created: 0, moved: 0, closed: 1, left: 0, skipped: 0 }, { word: 'linear-invalid', object: 'epic:e1' }), T, 'ccrc');
+    L.r.db.prepare('UPDATE linear_migrations SET reportItemId = ? WHERE id = ?').run(item, id);
+    expect(dismiss(L, item)).toEqual({ ok: false, why: 'not-open' });
+    expect(L.r.coord.itemById(item)!.state).toBe('open');
+    await L.drive(() => L.rowOf('TEAMB')?.reportDoneAt != null);
+    expect(L.r.coord.itemById(item)!.state).toBe('done');
+  });
+});
+
 describe('one team at a time', () => {
   it('approves its own map with the rollout note and one feed line, closes at once, and mails no follow-up', async () => {
     const L = await lane();

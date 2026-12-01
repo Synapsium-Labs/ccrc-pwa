@@ -311,4 +311,12 @@ describe('actionAdmits (A-1)', () => {
   it('the closing moves of an action item stay open', () => {
     for (const act of ['act', 'decline', 'withdraw', 'settle'] as const) expect(actionAdmits(DRIFT, act), act).toBe(true);
   });
+  // Review fix round 1, F1 (D-9223): a dismissed map or report item stranded the automatic rollout, whose approve and Done
+  // the item then refuses as not-open; the typed acts (approve, Return, Done, Put back) end it, never the generic dismiss.
+  it('a migration map or report item refuses dismiss and keeps its closing moves', () => {
+    for (const action of [{ verb: 'linear-map', migrationId: 3 }, { verb: 'linear-report', migrationId: 3 }] as const) {
+      expect(actionAdmits(action, 'dismiss'), `${action.verb} dismiss`).toBe(false);
+      for (const act of ['act', 'decline', 'withdraw', 'settle'] as const) expect(actionAdmits(action, act), `${action.verb} ${act}`).toBe(true);
+    }
+  });
 });

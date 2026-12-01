@@ -185,11 +185,14 @@ export const actAbandons = (a: ItemAction | null): boolean =>
  *  `decline`, `withdraw` or `settle`: a tick, confirm or return would strand it. A persistent-drift item is closed by the operator's
  *  Hand or Keep alone (`linear-drift`), and an end proposal by its confirm or decline alone (`end-programme`, programme lifecycle W2
  *  review: each records the close in the programme's history and tells its coordinator), so the generic dismiss door must quiet
- *  neither. `moveItemInTx` is the one asker; it answers `not-open` for a refusal, as for any move the item's state does not take. */
+ *  neither. A migration's map and report items (`linear-map`, `linear-report`) are ended by their typed acts alone (review fix
+ *  round 1, F1, D-9223): a dismissed one would refuse the automatic rollout's approve or Done as not-open and strand the
+ *  migration. `moveItemInTx` is the one asker; it answers `not-open` for a refusal, as for any move the item's state does not take. */
 export function actionAdmits(action: ItemAction | null, act: ItemAct): boolean {
   if (action === null) return true;
   if (act === 'tick' || act === 'confirm' || act === 'return') return false;
-  return !(act === 'dismiss' && (action.verb === 'linear-drift' || action.verb === 'end-programme'));
+  return !(act === 'dismiss' && (action.verb === 'linear-drift' || action.verb === 'end-programme'
+    || action.verb === 'linear-map' || action.verb === 'linear-report'));
 }
 /** Reads a stored action column; null when it is not an `ItemAction`. The one reader of the column's JSON. */
 export function parseItemAction(text: string): ItemAction | null {
