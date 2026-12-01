@@ -158,13 +158,15 @@ describe('the reader lab in Chrome (reader lab plan, Task 11)', () => {
     await page.getByText(step, { exact: true }).waitFor({ state: 'visible', timeout: 30_000 }).catch((cause: unknown) => {
       throw new Error(`Reader lab did not reach step 1 before the frame tap: ${step}`, { cause });
     });
-    // The tap, confirmed at the door (wave 82). Playwright reports a click as done when none of its events reached the target's
-    // document, and the lab frame is an out-of-process frame that the browser's own hit test routes input to: three queue runs
-    // read "not tapped" with none of the tap's four hits at the door after a click that did not throw. So the case waits for the
-    // frame's tap-time hit (`popup-null`, sent at the tap) and taps again while none has arrived, inside the lab's own tap wait,
-    // and says on every run how many taps it took. A frame that never receives a tap still reads "not tapped" and fails below.
+    // The tap, confirmed at the door (wave 82). Three queue runs read "not tapped" with none of the tap's four hits at the door
+    // after a click that did not throw (measured). Why is read from the harness's source, not reproduced: Playwright reports a
+    // click as done when none of its events reached the target's document, and the lab frame is an out-of-process frame that
+    // the browser's own hit test routes input to. So the case waits for any of the frame's tap-time hits (sent at the tap,
+    // whatever the wall's verdict) and taps again while none has arrived, inside the lab's own tap wait, and says on every run
+    // how many taps it took. A frame that never receives a tap still reads "not tapped" and fails below.
     const button = page.frameLocator('.reader-lab-stage > iframe').first().getByRole('button', { name: 'Tap here' });
-    const tapCounted = (): boolean => (tallies.get('popup-null')?.hits ?? 0) > 0;
+    const TAP_TIME_HITS: readonly LabProbeName[] = ['popup-null', 'popup-window', 'top-read-held', 'top-read-broke', 'top-write-threw', 'top-write-returned'];
+    const tapCounted = (): boolean => TAP_TIME_HITS.some((name) => (tallies.get(name)?.hits ?? 0) > 0);
     const tapsUntil = Date.now() + LAB_TAP_WAIT_MS;
     let taps = 0;
     while (!tapCounted() && Date.now() < tapsUntil) {
