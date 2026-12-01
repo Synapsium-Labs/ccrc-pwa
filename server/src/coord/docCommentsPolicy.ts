@@ -13,7 +13,7 @@
 // `default.name`), never from a client; anything it cannot read is unmeasured, and the route answers `owner-unmeasured`.
 import {
   DOC_COMMENT_LIST_DEFAULT, DOC_COMMENT_LIST_MAX, DOC_COMMENT_OPEN_PER_PROGRAMME_MAX, DOC_COMMENT_PER_HOUR_MAX,
-  DOC_COMMENT_REQUEST_ID_RE, committedPinOf, type DocCommentReceipt, type DocCommentSendAsk, type DocCommentState,
+  DOC_COMMENT_REQUEST_ID_RE, DOC_COMMENT_RETENTION_MS, committedPinOf, type DocCommentReceipt, type DocCommentSendAsk, type DocCommentState,
   type DocCommittedPin, type DocSectionLines,
 } from '../../../shared/docComments.js';
 import {
@@ -22,7 +22,7 @@ import {
 } from '../../../shared/docs.js';
 import { parseFilePin } from '../docs/policy.js';
 import {
-  coordinatorLineOf, lifecycleOf, type CoordinatorBinding, type CoordinatorRegistryReading, type ProgrammeDoorRefusal,
+  coordinatorLineOf, isEnded, lifecycleOf, type CoordinatorBinding, type CoordinatorRegistryReading, type ProgrammeDoorRefusal,
   type ProgrammeLifecycle, type ProgrammeRunFacts,
 } from '../../../shared/programmeLifecycle.js';
 import type { DocCommentRefusal } from '../../../shared/refusal.js';
@@ -267,6 +267,27 @@ export function countsVerdict(c: DocCommentCounts): { readonly ok: true } | { re
 export function docCommentStateOf(t: { readonly readAt: number | null; readonly answeredAt: number | null }): DocCommentState {
   if (t.answeredAt !== null) return 'answered';
   return t.readAt !== null ? 'read' : 'queued';
+}
+
+/** What the erase decides on, for one stored comment: whether it still holds words (its text, its answer or either digest),
+ *  when it was answered, and its programme's stored state and end time (null when the programme has no row). */
+export interface DocCommentEraseFacts {
+  readonly hasWords: boolean;
+  readonly answeredAt: number | null;
+  readonly programme: { readonly state: string; readonly planEndAt: number | null } | null;
+}
+
+/** Spec §9's retention (the recommended default), clocked on `answeredAt`, or for an unanswered comment on its programme's
+ *  `planEndAt`: due once that time is `DOC_COMMENT_RETENTION_MS` past. An unanswered comment of a programme that has not ended,
+ *  of one ended with no `planEndAt` (an older end the lifecycle migration kept), or of a programme with no row has no clock and
+ *  is never erased by age; a reopen clears `planEndAt`, so a pending erase stops. A row with no words left has nothing to erase;
+ *  a restored row whose words came back is due again. */
+export function eraseDue(row: DocCommentEraseFacts, now: number): boolean {
+  if (!row.hasWords) return false;
+  if (row.answeredAt !== null) return now - row.answeredAt >= DOC_COMMENT_RETENTION_MS;
+  const p = row.programme;
+  if (p === null || !isEnded(p.state) || p.planEndAt === null) return false;
+  return now - p.planEndAt >= DOC_COMMENT_RETENTION_MS;
 }
 
 /** The console list's query (`GET /api/doc-comments`): every key optional; `project`, `section` and `path` filter by place

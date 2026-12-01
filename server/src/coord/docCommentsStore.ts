@@ -20,12 +20,13 @@ import {
 } from '../../../shared/docComments.js';
 import type { DocSectionSlug } from '../../../shared/docs.js';
 import type { CoordinatorBinding } from '../../../shared/programmeLifecycle.js';
+import type { DocCommentsErasePass } from './docCommentsPorts.js';
 import type { WatcherCoordPort } from './ports.js';
 import { runFactsOf } from './programmeLifecycleStore.js';
 import { insertSystemMailTx } from './rundefsTx.js';
 import { tx } from './tx.js';
 import {
-  countsVerdict, ownerChanged, ownerOf, receiptOf, replayVerdict, tiesOf, type DocCommentCounts, type DocCommentKeyAsk,
+  countsVerdict, eraseDue, ownerChanged, ownerOf, receiptOf, replayVerdict, tiesOf, type DocCommentCounts, type DocCommentKeyAsk,
   type DocCommentKeyRow, type DocCommentListQuery, type DocOwnerCandidate, type DocOwnerFacts, type DocOwnerQuery,
 } from './docCommentsPolicy.js';
 
@@ -152,6 +153,36 @@ export function acceptComment(db: DatabaseSync, mail: WatcherCoordPort, a: DocCo
     db.prepare('UPDATE doc_comments SET mailId = ? WHERE id = ?').run(notice.mailId, id);
     return { kind: 'accepted', receipt: { ok: true, id, programme: a.owner.programme, sentTo: a.recipient.session, at: a.now, replay: false } };
   });
+}
+
+/**
+ * One erase pass (spec §9; plan SC2.5): in one transaction, every row that still holds words is asked `eraseDue` (L1) at `now`,
+ * and each due row loses its text, its answer and both digests (unkeyed hashes of short text, which would confirm a guess);
+ * it keeps its ids, pin, lines, label and times, and `erasedAt` (a row erased before keeps its first stamp). A restore that
+ * brought words back makes the row due again. A store that cannot be read or written erases nothing: `{ ok: false }`.
+ */
+export function eraseDueInTx(db: DatabaseSync, now: number): DocCommentsErasePass {
+  try {
+    return tx(db, (): DocCommentsErasePass => {
+      const rows = db.prepare(
+        `SELECT c.id, c.answeredAt, p.state AS state, p.planEndAt AS planEndAt, p.slug AS slug FROM doc_comments c
+           LEFT JOIN programs p ON p.slug = c.program
+           WHERE c.text IS NOT NULL OR c.textDigest IS NOT NULL OR c.answer IS NOT NULL OR c.answerDigest IS NOT NULL`,
+      ).all() as { id: number; answeredAt: number | null; state: string | null; planEndAt: number | null; slug: string | null }[];
+      const erase = db.prepare(`UPDATE doc_comments SET text = NULL, textDigest = NULL, answer = NULL, answerDigest = NULL,
+        erasedAt = COALESCE(erasedAt, ?) WHERE id = ?`);
+      let erased = 0;
+      for (const r of rows) {
+        const programme = r.slug === null || r.state === null ? null : { state: r.state, planEndAt: r.planEndAt };
+        if (!eraseDue({ hasWords: true, answeredAt: r.answeredAt, programme }, now)) continue;
+        erase.run(now, r.id);
+        erased++;
+      }
+      return { ok: true, erased };
+    });
+  } catch {
+    return { ok: false };
+  }
 }
 
 /** One row of the console's list as stored, with its programme's stored state and current bound session (null for a
