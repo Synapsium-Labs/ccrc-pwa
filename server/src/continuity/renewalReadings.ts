@@ -17,6 +17,7 @@
 // Overlord's `installBehind`), with its two mappers, `startDigestDiffersOf` and `buildsAgreeOf`. The holds reach the list through
 // L0's `heldOutOfList` (designation A's `overlordAccounts`) and `accountOutsideSetOf` through `Holds`. PR G: `placeHiddenOf`, the
 // Overlord's soft place hidden, from the `@overlord-place` mark's observed quiet (the lane's one marks read, as the operator's quiet).
+// Rebrand phase 3: `startConstitutionBehindOf`, the start's constitution read beside its digest into `overlordInstallBehindOf`.
 //
 // IMPORTS ACROSS CONTEXTS (PR D, plan Task 7): L1 into L1 only, each a producer's own decider, never re-derived. C1's
 // `server/src/poolrule.ts` (the pool answer's parsed type) and `server/src/accountLoad.ts` (serviceability B: the candidates, the
@@ -27,7 +28,8 @@ import type { FleetRole } from '../../../shared/fleetRoles.js';
 import type { DesignationRead } from '../../../shared/overlord-designation.js';
 import type { AccountHoldsRead, BackstopRead } from '../../../shared/renewal-readings.js';
 import type { BuildAgreement } from '../../../shared/api.js';
-import type { SandboxVerdict } from './sandboxCheck.js';
+import { isConstitutionPredecessor, type ExpectedSurface, type SandboxVerdict } from './sandboxCheck.js';
+import { UNMEASURED, type LoadedEntry } from '../../../shared/overlord-sandbox.js';
 import type { TurnMarkRead } from '../coord/stall.js';
 import type { GenEvent } from './generationMachine.js';
 import { fittedCeiling, type SpotProbe } from './probes.js';
@@ -493,19 +495,38 @@ export function startDigestDiffersOf(read: { readonly ok: true; readonly newest:
   return { kind: 'measured', value: digest !== serverDigest };
 }
 
+/** Whether the Overlord's newest start loaded the constitution's one predecessor (rebrand phase 3, slug
+ *  `constitution-one-predecessor`): read from that start's own loads report, by the sandbox check's own test
+ *  (`isConstitutionPredecessor`). The launch digest does not move with the constitution, so this is the reading that makes such a
+ *  start install-behind. A failed read, no start, no report or instruction files not read: unmeasured. Any other file, or none
+ *  of the predecessor's: false, as before the predecessor existed. */
+export function startConstitutionBehindOf(read: { readonly ok: true; readonly newest: { readonly report: { readonly loaded: {
+  readonly instructions: readonly LoadedEntry[] | typeof UNMEASURED } } | null } | null } | { readonly ok: false; readonly detail: string },
+  expected: Pick<ExpectedSurface, 'constitutionSha256' | 'constitutionPredecessorSha256'>): Reading<boolean> {
+  if (!read.ok) return unmeasured(`start loads unread: ${read.detail}`);
+  if (read.newest === null) return unmeasured('no start');
+  if (read.newest.report === null) return unmeasured('no loads report');
+  const files = read.newest.report.loaded.instructions;
+  if (files === UNMEASURED) return unmeasured('the instruction files were not read');
+  return { kind: 'measured', value: files.some((f) => typeof f !== 'string' && isConstitutionPredecessor(f.sha256, expected)) };
+}
+
 /** The profile lane's build agreement as a reading: `agreed` true, `skewed` false, `unknown` unmeasured. */
 export function buildsAgreeOf(b: BuildAgreement): Reading<boolean> {
   return b === 'unknown' ? unmeasured('builds unknown') : { kind: 'measured', value: b === 'agreed' };
 }
 
-/** The Overlord's `installBehind` (question 5): the roll's "behind" test, or the start's digest differing from the server's while
- *  the builds agree, by Kleene's or. Builds that differ or are unknown: unmeasured `build skew`, so a fresh start ccd would refuse
- *  is never asked for. */
-export function overlordInstallBehindOf(behind: Reading<boolean>, digestDiffers: Reading<boolean>, buildsAgree: Reading<boolean>): Reading<boolean> {
+/** The Overlord's `installBehind` (question 5): the roll's "behind" test, the start's digest differing from the server's, or the
+ *  start's constitution being the one predecessor (rebrand phase 3, `startConstitutionBehindOf`), while the builds agree, by
+ *  Kleene's or. Builds that differ or are unknown: unmeasured `build skew`, so a fresh start ccd would refuse is never asked for. */
+export function overlordInstallBehindOf(behind: Reading<boolean>, digestDiffers: Reading<boolean>, buildsAgree: Reading<boolean>,
+  constitutionBehind: Reading<boolean>): Reading<boolean> {
   if (buildsAgree.kind === 'unmeasured' || !buildsAgree.value) return unmeasured('build skew');
   if ((behind.kind === 'measured' && behind.value) || (digestDiffers.kind === 'measured' && digestDiffers.value)) return { kind: 'measured', value: true };
+  if (constitutionBehind.kind === 'measured' && constitutionBehind.value) return { kind: 'measured', value: true };
   if (behind.kind === 'unmeasured') return behind;
   if (digestDiffers.kind === 'unmeasured') return digestDiffers;
+  if (constitutionBehind.kind === 'unmeasured') return constitutionBehind;
   return { kind: 'measured', value: false };
 }
 

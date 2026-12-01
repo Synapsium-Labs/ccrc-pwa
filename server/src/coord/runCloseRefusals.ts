@@ -96,22 +96,28 @@ const TITLE: Readonly<Record<RefusalReason, string>> = {
   'child-marker-unreadable': 'Cannot tell if a child is working',
   'absent-claimant': 'No coordinator on record',
   'warning-undelivered': 'Coordinator not reached',
-  'unknown-run': 'Run in a state ccrc cannot read',
+  'unknown-run': 'Run in a state Overlord cannot read',
 };
 
 /** The item's why, before its origin line. */
 const WHY: Readonly<Record<RefusalReason, string>> = {
-  'open-pr': 'ccrc would close this run on its own, but its branch has an open pull request.',
-  'unpushed-commits': 'ccrc would close this run on its own, but its branch has commits that are not pushed.',
-  'busy-worker': 'ccrc would close this run on its own, but its worker is still busy.',
-  'child-marker-unreadable': 'ccrc would close this run on its own, but it cannot tell whether a child is still working in its workspace.',
-  'absent-claimant': 'ccrc would close this run on its own, but nobody is on record as its coordinator.',
-  'warning-undelivered': 'ccrc would close this run on its own after a warning, but the warning could not be delivered.',
+  'open-pr': 'Overlord would close this run on its own, but its branch has an open pull request.',
+  'unpushed-commits': 'Overlord would close this run on its own, but its branch has commits that are not pushed.',
+  'busy-worker': 'Overlord would close this run on its own, but its worker is still busy.',
+  'child-marker-unreadable': 'Overlord would close this run on its own, but it cannot tell whether a child is still working in its workspace.',
+  'absent-claimant': 'Overlord would close this run on its own, but nobody is on record as its coordinator.',
+  'warning-undelivered': 'Overlord would close this run on its own after a warning, but the warning could not be delivered.',
   'unknown-run': 'This run is in a state this server cannot read.',
 };
 
+/** The same sentences as the coordinator's close-refused mail carries them. Agent mail keeps the old product name until phase 3
+ *  renames the mail heads (rebrand design §4.1), so the mail reads one name throughout while the item says Overlord. */
+const MAIL_WHY: Readonly<Record<RefusalReason, string>> = Object.fromEntries(
+  Object.entries(WHY).map(([reason, why]) => [reason, why.replace(/^Overlord /u, 'ccrc ')]),
+) as Record<RefusalReason, string>;
+
 /** The step words of a refused-close item. */
-export const CLOSE_REFUSED_HOW: readonly string[] = ['Read why ccrc did not close it.', 'Take the control on this row.'];
+export const CLOSE_REFUSED_HOW: readonly string[] = ['Read why Overlord did not close it.', 'Take the control on this row.'];
 
 /** The line a refused-close item ends in, as an end request's does: who it reached the operator through. */
 export const closeRefusedOrigin = (lives: boolean, held = true): string =>
@@ -125,7 +131,7 @@ function informWords(runId: number, ab: Extract<CloseOutcome, { ok: false }> | n
   if (ab?.kind === 'bad-transition' && ab.from === 'closing') {
     return { title: `run ${runId} is already closing`, body: 'The lane that put it there finishes it. Nothing is asked of you.' };
   }
-  return { title: `run ${runId} could not be read`, body: 'ccrc could not read this run to close it. Nothing is asked of you.' };
+  return { title: `run ${runId} could not be read`, body: 'Overlord could not read this run to close it. Nothing is asked of you.' };
 }
 
 /** The refused-close item for a run: its title, why and doors. Null when the run cannot be read. */
@@ -204,7 +210,7 @@ export function routeRefusals(
           raised.push(coord.raiseItemWithMail(input, now, 'ccrc', (itemId) => {
             if (mailTo === null) return null;
             const mail = closeRefusedAskMail({ itemId, runId: r.run.id, runName: nameOf(coord, r.run.id),
-              why: WHY[r.reason], graceSeconds: askGraceSeconds() });
+              why: MAIL_WHY[r.reason], graceSeconds: askGraceSeconds() });
             return insertSystemMailTx(coord, null, { fromId: 'operator', toId: mailTo, runId: null, kind: 'status',
               subject: mail.subject, body: mail.body, wake: 'never' });
           }, deps.itemReach?.(input)));

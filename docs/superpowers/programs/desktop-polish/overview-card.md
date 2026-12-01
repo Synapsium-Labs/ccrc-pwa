@@ -377,3 +377,425 @@ Evidence for this round, at the fix round's code, each run alone through the sup
 | Browser files, each alone, on this box's Chromium: `auth-resume`, `overview-card`, `instrument-fab`, `instrument-desk`, `chat-width`, `helpers-rail`, `session-panel-words`, `delegation-rows`, `lanes-row`, `session-header`, `goals-door-height` | 16, 24, 6, 33, 46, 5, 26, 76, 89, 76 and 29 green (`auth-resume` 16 again after its assertion) |
 | The server's single-definition and ring guards, growth, anchors, citations, D-TBD, ownership, deviation refs and the ledger guard's suite | 75 files, 2,083 green, 3 skipped |
 | The docs guards over this note at the round's head: `ledger-guard` (by the head commit's trailer) and the pwa `docs-scans` | ledger-guard passed, layout ok; `docs-scans` 199 green |
+
+# The session overview card, wave C: the phone (desktop polish wave 215, run 4513)
+
+Built on `main` at `77e8f9e8a0` (wave B, #3935). Plan wave C (C1, C2) and wave B's carry (C0, review 4502 F-A), with the
+coordinator's rulings on the three questions C2 left open.
+
+What changes for a person: on a phone, a handle stands above the composer. A tap on it, or a pull up, opens the overview
+card as a sheet; a tap on the sheet's own handle, a pull down, a tap on the scrim or Escape closes it, and the focus goes
+back to the handle. A desk is as after wave B.
+
+## 1. What each task did
+
+- **C0, the tall-card float case.** `browser/overview-card.browser.test.ts`'s "a float taller than the room above the
+  composer…" clicked the Tasks section's "show N more" again (it keeps its class when open) and never opened the Mail strip.
+  It now opens each closed fold once, by its own door while it is closed (`.insp-more` and the Mail strip's head), and says
+  so truly: it asserts no fold is left closed and all thirty tasks and twelve mail rows are drawn. The file's header and the
+  fixture's comment say the same.
+- **C1, the handle and the pull decider.** `overviewPlacement.ts` (L1) gains `PULL_OPEN_PX = 32`, `pullOpens(startY,
+  nowY)` (an upward pull of 32 px or more; never downward) and `overviewDoor(placement)` (`header` at a desk, `handle` on a
+  phone: the card's one door at each placement). `OverviewHandle.tsx` (new, L4) is a full-width button at the tap floor, a
+  door to `toggle-overview` (`commandDoor`), so a tap, a pull and `i` run one command: a pull past the threshold, with the
+  pointer captured on the press, runs the door once and swallows the click that ends it. It is named Overview, says its
+  state (`aria-expanded`, a title), names the card (`aria-controls`) and announces `i` while closed. The session screen
+  mounts it as the strips container's last keyed row, right above the composer, only where `overviewDoor` answers
+  `handle`, so the composer keeps its node as it comes and goes. The header's Overview button mounts only where the door is
+  the header's.
+- **The short phone (the coordinator's ruling).** The plan put the handle between the strips
+  and the composer. Running the phone browser files found that at 360 x 520 with the Session details open, Instrument's
+  header is 427 px tall, so a 44 px row beside the strips pushed the composer to 471-545 px, 25 px below the viewport (at
+  `main` it stands at 446-520), and the handle lay under the clipped Helpers head, intercepting the HF2 case's click.
+  Ruled (a): the handle is the strips' last row, so the rule that already yields height on a short phone (`chat.css`: the
+  strips shrink and scroll) covers it. The composer stays in the viewport and the handle keeps its 44 px, reached by
+  scrolling the strip area on such a screen; on an ordinary phone it shows without scrolling, right above the composer.
+  **Wave D, which slims the header, is where the handle stops needing the strip area's scroll.**
+- **C2, the sheet.** At `sheet` the card publishes its target (so `i` opens it) and renders `@ccrc/ui`'s modal `Sheet`,
+  titled Overview: its first row is the same handle, expanded, in the Sheet's eyebrow slot (ruling Q1: the modal covers the
+  foot handle, so the sheet carries its own, and a tap on it closes), then a `<section id="overview" aria-label="Overview">`
+  with the column's sections in the column's order less Tasks, Mail and Helpers (ruling Q3: `OverviewSections` gains a
+  `strips` prop, fed by `overviewHoldsStrips`, so the three stay in the chat's strips and are mounted once). The sheet is
+  closed on arrival and on every entry, as the float. Before an open the foot handle takes the focus, so the Sheet (the one
+  focus owner) reads it as the opener and gives the focus back there on every close, however the sheet was opened. `i`
+  under the open sheet does nothing (ruling Q2: the shortcut layer holds every key under an open dialog, D-5457); Escape,
+  the scrim, a pull down (vaul's drag) and the sheet's handle close it. `overview.css` styles the handle: a grip and the
+  word when closed, a chevron when open, `touch-action: none` so a pull is the handle's and never a page scroll, its ink
+  (`--ink-secondary`) beside its own ground (`--bg-page`, and `--bg-sheet` in the sheet).
+- **Guards and censuses touched:** `control-census.test.ts` registers the handle (TOKEN: `.overview-handle` declares the
+  floor); `contrast.test.ts`'s comment on `overview.css` now says it declares one ink. `tasks.test.tsx` (held by the rebrand
+  run; the holder's yes to the exact hunk came first) names the task strip's head by its text, because a phone's
+  session screen now holds a second collapsed button, the handle.
+- **refined-phone's browser file** gains a case at 360, 390 and 438 under the touch screen over the 34 px home indicator:
+  the handle is at least 44 x 44, the composer stays in the viewport, the header draws no Overview button, nothing scrolls
+  sideways. **session-panel-words' HF2 case** (360 x 520, both skins, the Session details open) gains the short phone's
+  assertions: the composer wholly in the viewport, the handle 44 px tall and reachable once the strip area is scrolled.
+
+## 2. Red first, and the mutants
+
+Each case below was measured red before its code, by name, except where said.
+
+| Case (file) | Red before the code |
+|---|---|
+| "…a float taller than the room above the composer stops above it and scrolls itself" (overview-card browser, Refined and Instrument) | `{ closed: 2, tasks: 5, mail: 0 }` against `{ closed: 0, tasks: 30, mail: 12 }` |
+| "the handle is the phone's door…", "opens from 32 px up, never at 31 or downward", "pins the pull at 32 px" (overview-placement) | 3 red: the functions and the constant did not exist |
+| The five handle cases (overview-handle): "a phone places the handle above the composer…", "the composer keeps its node…", "a tap on the handle opens the sheet", "a pull up of 32 px opens the sheet…", "a pull down from the closed handle opens nothing…" | 5 red: no handle |
+| The seven sheet cases (overview-card, "the sheet (C2)", two of them per skin) and the three phone cases the wave changes on purpose ("toggle-overview is offered only while a card is placed…" in both skins, "the shortcuts sheet lists the overview's i…") | 10 red |
+| "an open sheet comes back closed after the window widens to a desk and narrows again" (overview-handle) | written after the code; mutant M10 stands in |
+| The four phone browser cases (overview-phone, new) and refined-phone's six handle cases | written with the code; mutants M13 and M14 stand in |
+| session-panel-words HF2, Instrument at 360 x 520 (before the ruling's fix, at `12029a1d20`) | red: the Helpers head's click intercepted by the handle; the composer measured at 471-545 in a 520 px viewport |
+
+Mutants, one at a time on a scratch clone under the session's temp root (real installs there), each restored by git after:
+
+| Mutant | What it breaks | Killed by |
+|---|---|---|
+| C0-float-cap-removed | the float's height cap gone (`overview.css` `max-height`) | overview-card browser: 8 red, both tall cases among them ("never over the composer") |
+| M1-threshold | `pullOpens` at more than 32 | overview-placement "opens from 32 px up…", overview-handle "a pull up of 32 px…" |
+| M2-down-opens | a pull either way opens | the same two and "a pull down from the closed handle opens nothing…" |
+| M3-door-header | `overviewDoor` answers header on a phone | 16 cases: 1 in overview-placement, 6 in overview-handle and 9 in overview-card (the first round's note said 12; review 4523 F5 counted them) |
+| M4-header-on-phone | the header button's door check removed | "a phone places the handle…" and both skins' "toggle-overview is offered only…" |
+| M5-no-capture | no pointer capture on the press | "a pull up of 32 px opens the sheet, with the pointer captured…" |
+| M6-pull-click-toggles | the click ending a pull toggles again | the same case ("still open after the pull ends") |
+| M7-sheet-draws-strips | the sheet draws Tasks, Mail and Helpers | both skins' "a tap on the handle opens the sheet…" and "with the sheet open, each of tasks and mail is mounted once…", by their Tasks and Mail parts only: no fixture drew a helper, so Helpers alone was unpinned until fix round 1 (R1, B1 below) |
+| M8-no-focus-first | the handle does not take the focus before an open | the sheet's handle, Escape, scrim and `i` cases (4) |
+| M9-no-sheet-handle | the sheet without its own handle | "the sheet's own handle, first in the sheet, closes it…" |
+| M10-sheet-not-reset | the sheet re-entered open | "an open sheet comes back closed…" |
+| M11-handle-below-composer | the handle after the composer | "a phone places the handle above the composer…" |
+| M15-handle-beside-strips | the handle back between the strips and the composer (the plan's first place) | session-panel-words browser HF2, both skins (Instrument: the Helpers head's click intercepted; Refined: the handle not found in the strip area) |
+| M12-composer-remounts | the composer keyed by the door | "the composer keeps its node and its text…" |
+| M13-no-tap-floor | the handle's `min-height` removed | overview-phone browser 4 and refined-phone browser 6 ("the handle is 390 x 26") |
+| M14-touch-action | `touch-action: none` removed | overview-phone browser 4 (a real finger's pull up no longer opens the sheet) |
+
+## 3. Evidence
+
+Each run alone, one at a time, through the supported runner with the local flag, foreground; the code at `503c8597e6` (the
+short-phone fix) unless said, and the last two hunks (the held files' yes) measured after them. The pushed head adds only
+the session-timers hunk and this note.
+
+| What | Result |
+|---|---|
+| The wave's own pwa suites: `overview-placement`, `overview-handle` (new), `overview-card`, `overview-sections`, `control-census`, `contrast`, `tasks` | green: 9, 6, 35, 37, 13, 382 and 20 |
+| Every pwa suite that reads the session screen, the composer, the strips, the card or `Sheet`, found as text across `pwa/test` (179 paths, 174 test files), in six batches, after the move | 174 files, 6,820 green |
+| The pwa tree scanners and censuses (`docs-scans`, `fixture-census`, `go-fleet-census`, `literal-census`, `markup-census`, `mockup-census`, `mockup-prescan`, `model-name-census`, `reader-lab-scans`, `role-census`, `session-store-pairing`, `settings-retry-census`, `shape-census`, `w7-single-readers`, `w7-storage-keys`, `target-slot`, `shell-css`, `skin-axis-census`, `css-vars`, `review-contrast`) with the wave's own files | 27 files, 1,334 green |
+| The door suites (`add-workspace-door`, `answer-questions-door`, `auth-door`, `inspector-session-doors`, `item-parity`, `resume-door`) | 6 files, 78 green |
+| The pwa type check | clean |
+| Contrast over the handle and the sheet in every theme (`design/contrast-check.mjs`, the auditor `contrast.test.ts` runs): `.overview-handle` (`--ink-secondary` on `--bg-page`) and `.overview-sheet .overview-handle` (on `--bg-sheet`) in all twelve themes | all pass, lowest 6.14 (Catppuccin Latte); the gate's 13,032 pairs pass |
+| The server's single-definition and ring guards, growth (check and caps), anchors, citations, D-TBD, deviation refs, ownership and the ledger guard's suite | 75 files, 2,083 green, 3 skipped |
+| Browser files, each alone, on this box's existing Chromium (nothing installed), after the move: `overview-phone` (new), `refined-phone`, `session-panel-words`, `session-timers` (with its hunk), `auth-resume`, `phone-bar`, `paste-chips`, `long-paste-attach`, `session-header`, `overview-card`, `chat-width`, `helpers-rail`, `instrument-desk`, `lanes-row`, `goals-door-height`, `delegation-rows`, `ask-inline` | 4, 61, 26, 17, 16, 58, 33, 40, 76, 24, 46, 5, 33, 89, 29, 76 green and 500 green with 12 skipped |
+| The docs guards over this note, at the head that carries it: `ledger-guard` (by the head commit's trailer), `docs-scans`, and the server's D-TBD, deviation refs, anchors, citations and ledger guard suites | ledger-guard passed by the trailer, layout ok; `docs-scans` 199 green; 5 files, 81 green |
+
+The browser files run for real only in the merge queue, which is their arbiter. The hunks in files the rebrand run holds
+went in only after the holder's yes to the exact hunks: `tasks.test.tsx` and `session-timers.browser.test.ts`.
+
+## 4. The before and after screenshots
+
+From the browser tests' own fixture app (`browser/overview-phone.browser.test.ts`, a working session with two tasks and one
+mail, `CCRC_SHOTS` set), at 390 x 844 under a touch screen, both skins, Phosphor and light. Before: `main`'s `pwa/src`
+(`77e8f9e8a0`) with this file's first picture, in the scratch clone (there is no handle and no sheet before, so the file's
+later steps fail there by design). After: the branch. Under the session's temp root, not committed:
+
+- before: `<temp root>/shots-before/phone-<skin>-<palette>-390.png` (4)
+- after: `<temp root>/shots-after/phone-<skin>-<palette>-390.png`, the handle closed, and `…-390-open.png`, the sheet
+  open (8)
+
+Read by eye (Refined Phosphor and Instrument light, closed and open): the handle is a grip and the word Overview, the
+strips' last row, right above the composer; the sheet rises over a dimmed chat with its grabber, the handle's chevron, the title, then the
+Overview doors, Session, Routing and Lane; the task and mail strips stay in the chat.
+
+## 5. For the ledger
+
+- **The plan's C1 interface** reads `OverviewHandle(props: { open; onOpen; label })`. As built it takes no props: it is a
+  door to `toggle-overview` and reads `open` from the card's published target, as the header's `OverviewToggle` does, so
+  the open state has one owner (the card) and a tap, a pull and `i` run one command. Its name is the fixed "Overview".
+- **The coordinator's rulings on C2**: Q1 (a), the sheet's own handle closes it; Q2 (b), the shortcut hold
+  stands, so `i` opens the sheet and does nothing under it; Q3 (b), the sheet omits Tasks, Mail and Helpers. Built as
+  ruled, each with its case and its mutant above.
+- **The coordinator's ruling on a short phone**: the handle is the strips' last row, not the plan's keyed
+  child between the strips and the composer. Wave D, which slims the header, is where it stops needing the strip area's
+  scroll on a very short phone.
+- **The header's Overview button is off on a phone**, from `overviewDoor` (L1); the target is published at `sheet`, so
+  `toggle-overview` is offered there and the shortcuts sheet lists `i` on a phone.
+- The Overview doors section's heading also reads "Overview", under the sheet's title of the same word; the plan names
+  both, so both stay.
+- No deviation was found that needs a number.
+
+## 6. Fix round 1 (review 4523, at `d91ca31e37`)
+
+The review found nothing at a desk changed and no design defect, and two must-fix items; the coordinator ruled on those
+and on six of its follow-ups. Main had moved (#3946, the ui package's new name beside the old one); the merge probe was
+clean, so nothing was absorbed.
+
+- **M2, a pull swallowed the next press.** A finger's pull past the slop brings no click, so the mark the pull set to
+  swallow its own release's click stayed set, and the next Enter or Space on the foot handle, where every close puts the
+  focus, was eaten (the review measured it in a real Chromium). Now the mark is cleared when the release's task ends: the
+  click a mouse release brings, which comes in that same task, is still swallowed, and nothing later is.
+- **M1, the Helpers half of Q3 had no case.** No fixture drew a helper, so the sheet could draw Helpers without a red.
+  The sheet cases in `overview-card.test.tsx` and the phone browser file now seed one running helper: the column draws
+  `helpers`, the sheet does not, and the page holds it once, in the chat's strips.
+- **F1, a pull is one pointer's.** The pull is the primary pointer's, pressed with the main button, and its moves and end
+  are read by its `pointerId`; a cancel ends it. A second finger, a right press and a cancel each have a case.
+- **F3, a desk crossing keeps the focus.** Widening out of the sheet takes the foot handle, and an open sheet, away in one
+  commit, so a focus in either fell to the body. The card now moves it to the Overview button (or the shown landmark where
+  none is placed) once the crossing's task ends, and only if it is on the body then; the header's button mounts only after
+  the card's new target is published, which is why the move waits.
+- **F2 and F6, the handle's name for the card and its key.** `aria-controls` keeps naming the card while the sheet is
+  closed and the card is not in the document: tolerated beside `aria-expanded="false"`, as the header's button does for
+  the closed float, so one rule serves both doors (a case pins both). `aria-keyshortcuts="i"` is on the closed handle
+  only, absent on the open sheet's handle and on the foot handle under it (a case).
+- **F4, F5.** The handle's CSS comment now says it is the strips' last child; the M3 row says 16 cases.
+- **F8, Instrument at 360 and 438.** The phone browser file measures Instrument at 360 and 438 x 844 too, both palettes:
+  the handle stands above the composer, a tap opens the sheet and its handle closes it with the focus back at the foot.
+  With the 390 cases, both skins are now measured at all three widths (Refined's in `refined-phone`).
+- **F7 needs nothing** (the squash merge). **The note** names no claim or mail ids; "the holder's yes" stands for them.
+
+Red first: against the first round's code, with this round's cases, four jsdom cases red by name ("after a finger's pull
+opens the sheet and Escape closes it, the next activation…", "a pull is the primary pointer's…", both "widening to a desk
+with the sheet open / closed…"), and the phone browser file's four 390 cases red at the first Enter after a pull
+(`waitForSelector` timed out, the press swallowed). The M1 cases and the `i` and name case pass on that code, which was
+right; their mutants stand in.
+
+| Mutant | What it breaks | Killed by |
+|---|---|---|
+| R1-helpers-in-sheet (the review's Helpers-only mutant) | the sheet draws Helpers | overview-card: both skins' "a tap on the handle opens the sheet…" and "…each of tasks, mail and helpers is mounted once, in the chat" (3) |
+| B1-helpers-in-sheet | the same, in a real browser | overview-phone browser: the four 390 cases ("tasks, mail and helpers stay out of the sheet") |
+| R2-pull-mark-kept | the mark not cleared at the release's task end (the first round's clearing) | overview-handle "after a finger's pull…" |
+| B2-pull-mark-kept | the same, in a real browser | overview-phone browser: the four 390 cases (the first Enter opens nothing) |
+| R3-no-cancel (the review's mutant A) | no `pointercancel` handler | overview-handle "a pull is the primary pointer's…" |
+| R4-no-primary | a second finger starts a pull | the same case |
+| R5-move-any-pointer | any pointer's move counts | the same case (strengthened in this round so a second finger passes the first finger's threshold too) |
+| R6-end-any-pointer | any pointer's release ends the pull | the same case |
+| R7-any-button | a right press starts a pull | the same case |
+| R8-no-crossing-focus | no focus move on the crossing | both "widening to a desk…" cases |
+| R9-i-on-open | `i` announced on the open sheet's handle | "the closed handle announces i…" |
+| R10-no-i | `i` never announced | the same case |
+| R11-controls-open-only | the card named only while open (the other answer to F2) | "a phone places the handle…" and "the closed handle announces i…" |
+
+Evidence for this round, at the round's code, each run alone through the supported runner with the local flag:
+
+| What | Result |
+|---|---|
+| The wave's own pwa suites: `overview-placement`, `overview-handle`, `overview-card`, `overview-sections`, `control-census`, `tasks`, `contrast` | green: 9, 11, 35, 37, 13, 20 and 382 |
+| Every pwa suite that reads the session screen, the composer, the strips, the card or `Sheet` (the first round's list), in six batches | 174 files, 6,820 green |
+| The pwa tree scanners and censuses (the first round's list, with `tap-targets`, `focus-ring` and `hover-states`) | 24 files, 1,006 green |
+| The pwa type check | clean |
+| Contrast in every theme (`design/contrast-check.mjs`) | all 13,032 pairs pass; the handle's lowest 6.14 (Catppuccin Latte) |
+| Browser files, each alone, on this box's existing Chromium: `overview-phone`, `refined-phone`, `session-panel-words`, `session-timers`, `overview-card`, `phone-bar`, `helpers-rail`, `instrument-desk`, `session-header`, `chat-width`, `auth-resume` | 8, 61, 26, 17, 24, 58, 5, 33, 76, 46 and 16 green |
+| The server's single-definition and ring guards, growth (check and caps), anchors, citations, D-TBD, deviation refs, ownership and the ledger guard's suite, over the tree with this note | 75 files, 2,083 green, 3 skipped |
+| The docs guards at the head that carries this note: `ledger-guard` (by the head commit's trailer) and the pwa `docs-scans` | in the wave-done |
+
+Screenshots after this round (the fixture now draws one running helper), under the session's temp root, not committed:
+`<temp root>/shots-after-r1/phone-<skin>-<palette>-390.png` and `…-390-open.png` (8). Read by eye (Instrument light
+closed, Refined Phosphor open): the Helpers strip ("Helpers · 1 running") stands in the chat between the mail and the plan,
+the handle below them; the open sheet shows the grabber, the chevron, the title, then Overview doors, Session, Routing and
+Lane, and no Tasks, Mail or Helpers.
+
+# The session overview card, wave E: the landing line moves into the card (desktop polish wave 216, run 4524)
+
+Built on `main` at `422d683989` (wave 214, #3931). Plan wave E (E1, E2, E3), the operator's word of 2026-11-29 ("landing
+line could move over there too") and the coordinator's ruling 4: the project's landing line moves from the project card
+in the left panel into the session overview card's Landing section, between Pull requests and Tasks, and the project
+card keeps a one-line marker that opens the same view.
+
+**E2 is deferred to a later wave** (the coordinator's word of 2026-12-01, mail 45561). E2 fills the card's `landingSlot`
+in `OverviewCard.tsx`, which wave C's #3949 holds and which is in its own fix round; rather than hold this wave, it ships
+E1, the poll's move to the chrome, D-9224's fix and E3, and E2 is briefed as a wave of its own once #3949 has merged.
+Until then the line is reachable on every project from the card's marker and its sheet, ruling 4's view; nothing yet
+reads `mine` outside its tests, and the Landing section, `LandingSection.tsx`, is not built.
+
+## 1. What each task did
+
+- **E1, this session's PR in the line.** `landingRowOfPr(card, pr)` (L1, `fleet/landingLineView.ts`) answers the row of a
+  PR as the card draws it, or `null` for no PR or one the line does not hold; `landingSummaryFor(card, mine)` reads that
+  row's PR and role first (`SUMMARY_MINE`, "This session's #104: in line."), then the card's summary unchanged.
+  `LandingLine` takes `mine?: number | null`: the row carries `data-mine` and a "this session" tag (`TAG_MINE`), and the
+  rolled-up summary is `landingSummaryFor`'s. No `mine`, a `null` one, or a PR not in the line draws as before.
+- **The one poll moves to the chrome** (the coordinator's Q2 ruling, before E2, a move commit of its own). The single
+  `useLandingLines` call moves from `FleetCards` into `FleetChromeProvider`, over the projects the cards are drawn for
+  (`groupFleet`, which `fleetTree` maps), as `chrome.landingLines`; `FleetCards` reads it. Characterised: at the move
+  commit, every pwa suite that names `FleetChromeProvider`, `renderFleet`, `FleetCards`, `useLandingLines` or
+  `LandingLine` (41 files, 1,014 cases, 2 skipped) passed with no test edited. Not quite a move in behaviour (review
+  4533 F4, corrected in fix round 1): the poll now runs wherever the chrome provider does, so also where no card is
+  drawn (section 6).
+- **E3, the project card lets the line go** (ruling 4 and the Q1 ruling, A). `landingMarkerOf(state)` (L1) is the one
+  reader of "this card has a line": `null` with nothing to say, else "N in the landing line" (`MARKER_COUNT`), or
+  "Landing line paused" (`MARKER_PAUSED`) for an operator pause on an empty line. `LandingMarker` (L4, new) draws it as one
+  quiet button where the line was, between the card's head and its body and outside the fold; the button opens the same
+  `LandingLine` in a `Sheet` titled "Landing line of <project>", fed by the chrome's poll state and reload, with the marker
+  as the sheet's opener. The sheet outlives an emptied line (it says "Nothing is in the landing line now.", and since fix
+  round 1 that sentence is the line's focus fallback, inside the open sheet) and, closed then, gives the focus to the
+  card's section, since the marker has gone with the line.
+  The no-sessions split reads the marker, so a project with an entry and no sessions stays out of the closed group, and
+  the card's part of the view-hold key shrinks to the marker's presence (`m`). The fold-state key stays in `foldState.ts`;
+  `LandingLine` reads it wherever it is drawn, and `FleetCards` no longer does.
+- **D-9224, a sheet opened over an open sheet takes the focus** (the coordinator's ruling A; section 6). Found by E3's
+  sheet: Withdraw in the marker's sheet stacks the withdraw sheet over it.
+
+## 2. The coordinator's rulings asked for in this wave
+
+- **Q1, what the marker opens: A**, a sheet holding the same `LandingLine`, one target, never "the overview of some
+  session".
+- **Q2, one poll per project: yes**, lift the one `useLandingLines` call into `FleetChromeProvider`; `FleetCards` and the
+  Landing section read `chrome.landingLines`; the move is its own characterised commit.
+- **D-9224: A**, fix it at its one owner, the Sheet's focus hook, in a commit of its own before E3's, red first.
+
+## 3. Red first, and the mutants
+
+Each case below was run and seen failing before the code it guards existed, through the supported runner with the local
+flag:
+
+- E1, `landing-line-view.test.ts` ("this session's PR in the line (wave 216)"): "landingRowOfPr: the session's PR found
+  is its row, as the card draws it", "landingRowOfPr: a PR not in the line, and no PR, are null", "the summary reads the
+  session's PR and its role first, then the line's summary unchanged", "no PR, or one not in the line, leaves the
+  summary exactly as today; an empty paused line still has none".
+- E1, `landing-line.test.tsx` ("the open session's PR (wave 216)"): "open: only the session's row carries data-mine, and
+  it alone is tagged as this session", "rolled up: the summary reads the session's PR and its role first". Its third
+  case ("no mine, a null mine, and a PR not in the line each draw as today") passed before and after, as a
+  characterisation should.
+- E3, `landing-line-view.test.ts` ("the project card's marker (wave 216)"): "no state and none draw no marker", "a line
+  says how many entries are in it, whatever its status or rows' roles", "an operator pause on an empty line says the
+  line is paused", "a stale line keeps the marker of the line it last read", "the hold part is the marker's presence:
+  empty without one, one letter with one, whatever the line holds".
+- E3, `landing-line-hold.test.tsx` ("the project card draws its line's marker, never the line (wave 216)"): "no card in
+  the list draws a landing line region; each card with a line draws its one marker, with the count", "the marker opens
+  the same view in a sheet: the line, its pause control and its Withdraw doors; closing gives focus back", "the
+  fold-state key is read in the sheet: a line opened there is open the next time the sheet opens", "the sheet stays
+  open when a re-read empties the line, and says so".
+- E3, `project-card.test.tsx` ("the landing line's marker on the card (wave 216)"): "a line state draws the marker, not
+  the line, between the card's head and its body", "a collapsed card still draws it", "the marker opens the line in a
+  sheet named for the project".
+- D-9224, `sheet-stacked-focus.test.tsx` (new): "drawn inside it: the new sheet takes the focus", "drawn beside it: the
+  new sheet takes the focus", "the new sheet's own first focus (initialFocus) is honoured over an open sheet". The two
+  give-back cases passed before and after.
+- The landing browser file's two "focus moved into the sheet" checks failed in all 20 runs of its first family before
+  D-9224's fix.
+
+Twelve mutants, each one edit on a scratch clone under the session's temp root at `b0273ebc2c` (E3 before the reorder
+below, the same code), each against the suites named, each killed by a named case: `landingRowOfPr` never finds;
+`landingSummaryFor` without the lead; the marker's two words swapped; the split ignoring the marker
+(`fleet-empty-projects`: the entry-keeps-it-listed case and the withdraw case); the hold part always empty; no
+`data-mine`; no "this session" tag; the summary drawn without `mine`; the marker gone while its sheet is open over an
+emptied line; no focus fallback after an emptied close (`fleet-empty-projects`' withdraw case); the card drawing the line
+again beside its marker; the marker opening no sheet. A first round ran on a clone whose `node_modules` were links into
+the workspace, where `fleet-empty-projects` cannot load (Vite refuses a file outside the clone), so its two mutants read
+"killed" with no case named; the clone was given its own install and every mutant run again.
+
+## 4. Evidence
+
+At the pushed code, each run through the supported runner with the local flag, in the foreground:
+
+| What | Result |
+|---|---|
+| The whole pwa suite, its first full run after the code was complete | 734 files, 24,478 green, 2 skipped |
+| Each changed or added pwa suite alone: `landing-line-view`, `landing-line`, `landing-line-hold`, `project-card`, `fleet-empty-projects`, `sheet-stacked-focus`; and alone the ones beside them: `landing-line-rolled-up`, `use-landing-lines`, `rollup`, `sheet-focus`, `contrast`, `review-contrast` | 50, 32, 5, 117, 41, 5; 26, 11, 47, 17, 382, 7 green |
+| Every pwa suite that opens a `Sheet` (179 files found as text), on D-9224's fix | every case green (the whole-suite run above includes them) |
+| The pwa type check (src, test and browser) and the ui type check | clean, clean |
+| The ui stories build (`build-storybook`) | built |
+| `storybook-a11y` (axe over the stories in both skins) | **unmeasured** here: it needs a Playwright browser install, which this wave does not run against the shared browser cache; CI's advisory job is its measure |
+| Browser files, each alone, on this box's Chromium: `landing-line` | 104 green (its two "focus moved into the sheet" checks fail in all 20 runs of the first family without D-9224's fix) |
+| Browser files that open sheets, each alone: `sheet-stack-hide`, `confirm-focus`, `limit-wait-row`, `add-project-sheet`, `delegation-adopt-card`, `models-sheet`, `model-sheet-labels`, `waiting-close-run`, `waiting-doors`, `waiting-controls`, `ask-surface`, `testbox-manage`, `shadow-lanes-card`, `linear-workspaces`, `delegation-rows`, `auth-resume` | 10, 16, 78, 7, 36, 8, 16, 18, 28, 134, 42, 60, 16, 16, 76, 16 green |
+| Browser files that read the project card, each alone: `fleet-empty-projects`, `fleet-reconnecting`, `refined-phone`, `row-fit` | 10, 8, 55, 133 green |
+| The server's ring guards (`pwa-one-owner` among them), single-definition, growth, anchors, citations, D-TBD, ownership, deviation refs and the ledger guard's suite | 75 files, 2,083 green, 3 skipped, against a fresh `origin/main` (`7ce61d5395`); the deviation floor case was red once, with D-9224 defined only here, and is green with its dated plan |
+| The merge probe against `main` at `7ce61d5395` (#3946) | exit 0: no absorb |
+
+The browser files run for real only in the merge queue, which is their arbiter. The two new files, `LandingMarker.tsx`
+and `sheet-stacked-focus.test.tsx`, import the design system by its former name, `@ccrc/ui`: this branch is on `main`
+from before #3946's rename, where the new name does not resolve, and the former one still links to the same folder.
+
+## 5. The before and after screenshots
+
+Taken from the browser tests' own fixture app (`browser/app.ts`, served from a production build) by a scratch browser
+file that is not committed: `project-a` with three entries (one next to land, one in line, one sent back) and
+`project-b` with none, at 390 and 1440 px, both skins, the light palette, once at `main` (`422d683989`) and once at this
+branch's code (E3). Saved under the session's temp root:
+
+- before, the project card with its rolled-up line: `<temp root>/e216/shots/landing-before-card-<skin>-<width>.png`
+- after, the project card with its marker: `<temp root>/e216/shots/landing-after-card-<skin>-<width>.png`
+- after, the marker's sheet open over the fleet: `<temp root>/e216/shots/landing-after-sheet-<skin>-<width>.png`
+
+The card loses the line's title, status and summary (three lines) for one line, "3 in the landing line", which opens
+the same line, its title, status and summary, in the sheet. The overview card's Landing section is E2's, pictured with
+it.
+
+## 6. For the ledger
+
+- The plan's E2 line "It reads `useLandingLines({ projects: [project] })`" reads "it reads `chrome.landingLines`" under
+  the Q2 ruling: a second call would be a second poll of the project at a desk, where the left panel and the session are
+  mounted together.
+- The plan's E3 files name `landing-line-rolled-up.test.tsx`; it is unchanged, because it draws `LandingLine` beside a
+  stand-in card, and `LandingLine` is unchanged in E3.
+- `fleet-empty-projects`' withdraw case asserts that the focus is inside the stacked withdraw sheet, after a timer
+  settle, and is red without D-9224's fix. The push before fix round 1 had dropped that assertion on the claim that
+  jsdom moves no focus into a sheet stacked over another even with the fix; that claim was false (review 4533 F2): the
+  case had read the focus after microtasks only, before the stacked sheet's focus moves at its open autofocus event.
+- The poll's reach (review 4533 F4): since the lift, the landing poll runs wherever `FleetChromeProvider` does, every
+  route but the Docs tab, so also where no project card is drawn: Instrument's Status view, the Waiting item route at a
+  desk, and the first run. Nothing draws the line there until E2 draws it in the overview card; the coordinator accepted
+  that reach, with no route gate.
+- The project card keeps its section ref: it is where the focus goes when the marker's sheet closes over an emptied line
+  (the line's own fallback while the sheet is open is the sheet's empty-line sentence, fix round 1).
+- The commits were reordered once, before any push, so D-9224's fix comes before E3's commit as the ruling asks: the
+  final tree is the same.
+
+### The deviation this wave found
+
+D-9224 is defined in its own dated plan, `docs/superpowers/plans/2026-12-01-sheet-stacked-focus.md` (the coordinator's
+ruling B, call 2541), because the deviation floor guard counts definitions under `docs/superpowers/plans/` only; this
+note cites it and does not define it.
+
+What it is: a `Sheet` opened while another `Sheet` is open never took the focus. `useSheetFocus`
+  (`ui/src/primitives/sheet.tsx`) moved the focus from the new panel's callback ref, during the commit, before the new
+  dialog's focus scope was on Radix's stack; the open sheet's trap was still live, saw the focus leave its container and
+  pulled it back to the control that opened the new sheet, which the new sheet then hid from assistive tech. Measured in
+  jsdom with two bare `Sheet`s, the second drawn inside the first and beside it (`pwa/test/sheet-stacked-focus.test.tsx`,
+  red before the fix), and in real Chrome by the landing browser file's first family (all 20 runs, both skins and
+  palettes, every width: the focus stayed on the row's Withdraw behind the withdraw sheet). The fix keeps a single
+  sheet's path exactly as it was and, when another dialog is open under the new panel (`overAnOpenLayer`), moves the
+  focus at the panel's open autofocus event instead, which Radix fires once the new scope is on its stack; the event's
+  own focus stays prevented. Session actions then Swap had the same shape.
+
+## 7. Fix round 1 (review 4533 at `1c673b6ec0`, the coordinator's rulings, call 2549)
+
+Main had moved to `ab17b98e50`; the merge probe against it exits 0, so nothing was absorbed and the two new files keep the
+former package name (F10 does not apply).
+
+- **F1, the line's focus fallback stays inside the marker's sheet.** The line inside the sheet fell back to the marker,
+  behind the sheet's scrim, when it emptied while the sheet was open (Done after the last entry is withdrawn, or Resume
+  emptying a paused line). Its fallback is now the sheet's own empty-line sentence (`MARKER_EMPTY`, focusable from
+  script), which is drawn exactly when the line has gone. Red first on `1c673b6ec0`: `fleet-empty-projects`' withdraw
+  case (its new check that the focus is inside the line's sheet after Done, at line 495), and two new checks of the
+  landing browser file, after Done ("only entry withdrawn") and after Resume ("Resume on a line with no entries"), 40 of
+  40 runs red. The reviewer's mutant (the card handed as the line's fallback) is killed by the withdraw case.
+- **F2, the stacked withdraw sheet's focus in jsdom.** The withdraw case again asserts that the focus is inside the
+  withdraw sheet, after a 20 ms timer settle as `sheet-stacked-focus` does; red without D-9224's fix (base `sheet.tsx`
+  in a scratch clone, line 487), green with it. Section 6's line and the case's comment are corrected; the claim of the
+  push before it (jsdom moves no such focus) was false.
+- **F3, one read per project per poll** (`pwa/test/landing-one-poll.test.tsx`, new): the real chrome provider and the
+  real `FleetCards` with a session open, the real hook and poll primitive, `api.landingLine` as the reader; one read for
+  each project the cards name on mount and on each of two poll ticks, and no other project read. The reviewer's mutant,
+  a second `useLandingLines` call in `FleetCards`, reds it. E2's own mutant (a second call in its Landing section) is
+  that wave's.
+- **F4**: "a move, no behaviour change" was not quite so; the poll's reach is now stated in `FleetChrome.tsx` and in
+  section 6.
+- **F5**: the comments that spoke of the overview card's Landing section as present now say it is pending (E2):
+  `LandingMarker`, `FleetChrome`, `foldState`, `FleetCards`, `ProjectCard`, `landingWords`, `LandingLine` and the
+  browser file's header.
+- **F6**: a comment on `LandingMarker`'s last words says why the view-hold key reads no marker while the strip stays
+  drawn under an open sheet over an emptied line.
+- **F7**: "Landing line of <project>" is written once, `LINE_LABEL` (`landingWords.ts`); the line's region label, the
+  sheet's title and the marker's name derive from it.
+- **F8**: the Instrument Status-and-back branch checks again that the line left rolled up (project-b) stays rolled up.
+- **F9**: `overAnOpenLayer` is kept and pinned: two new `sheet-stacked-focus` cases ("the opener under it is not
+  focused again while the new sheet opens", nested and beside) red when it is forced to answer false, because the
+  panel's ref then moves the focus out of the open sheet's live trap, which hands it back to the opener (its focus
+  handlers run again) before the autofocus event moves it on.
+
+Evidence for this round, at the round's code, each through the supported runner with the local flag, in the foreground:
+
+| What | Result |
+|---|---|
+| The whole pwa suite (it includes the tree scanners and every suite reading the line, the card, `FleetCards`, `FleetChromeProvider` or `Sheet`) | 735 files, 24,481 green, 2 skipped |
+| Alone: `fleet-empty-projects`, `landing-one-poll`, `sheet-stacked-focus`, `landing-line`, `landing-line-hold`, `project-card`, `landing-words`, `landing-line-rolled-up`, `use-landing-lines`, `sheet-focus`, `fleet-screen`, `render-fanout` | 41, 1, 7, 32, 5, 117, 45, 26, 11, 17, 121, 7 green |
+| The pwa and ui type checks | clean, clean |
+| Browser files, each alone: `landing-line`, `sheet-stack-hide`, `limit-wait-row` | 104, 10, 78 green |
+| The server's ring guards, single-definition, growth, anchors, citations, D-TBD, ownership, deviation refs (against a fresh `origin/main`, `ab17b98e50`) and the ledger guard's suite | 75 files, 2,083 green, 3 skipped |
+| The docs guards over this note: `ledger-guard` and the pwa `docs-scans` | ledger-guard passed (by the head commit's trailer), layout ok; `docs-scans` 199 green |

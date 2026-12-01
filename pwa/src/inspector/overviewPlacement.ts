@@ -5,7 +5,8 @@
 // wider left panel or a narrower window moves the card live. At a desk (`DESK_QUERY`) the card is a column beside the chat
 // from a pane of `OVERVIEW_COLUMN_MIN` (the coordinator's ruling 1: a 1440 px window gives that in both skins) and floats,
 // `OVERVIEW_FLOAT_WIDTH` wide, over the chat's right edge below it. A pane not yet measured floats: the card is then
-// closed, so nothing covers the chat on a guess. Below the desk it is a sheet from a handle (wave C).
+// closed, so nothing covers the chat on a guess. Below the desk it is a sheet from a handle above the composer (wave C),
+// which a tap or an upward pull of `PULL_OPEN_PX` opens.
 //
 // `OVERVIEW_FLOAT_WIDTH` is the card's width in both desk forms; `overview.css` writes the same number and
 // `skin-axis-census.test.ts` reds a drift, as it does for `RUN_COLUMN`.
@@ -35,4 +36,21 @@ export function overviewOpensOn(placement: OverviewPlacement): boolean {
  *  desk it does, open or not; on a phone they stay in the chat (spec §2.5). */
 export function overviewHoldsStrips(placement: OverviewPlacement): boolean {
   return placement !== 'sheet';
+}
+
+/** The card's door at each placement (wave C; the coordinator's rulings on C2, wave 215): the header's Overview button at a
+ *  desk, the handle above the composer on a phone, never both. */
+export type OverviewDoor = 'header' | 'handle';
+export function overviewDoor(placement: OverviewPlacement): OverviewDoor {
+  return placement === 'sheet' ? 'handle' : 'header';
+}
+
+/** How far up a pull on the handle must travel to open the sheet (wave C, task C1): far enough that a tap that wobbles is
+ *  still a tap, short enough for a thumb. */
+export const PULL_OPEN_PX = 32;
+
+/** Whether a pull from `startY` to `nowY` (client pixels, y down) opens the sheet: an upward pull of `PULL_OPEN_PX` or
+ *  more. A pull down never opens it. */
+export function pullOpens(startY: number, nowY: number): boolean {
+  return startY - nowY >= PULL_OPEN_PX;
 }

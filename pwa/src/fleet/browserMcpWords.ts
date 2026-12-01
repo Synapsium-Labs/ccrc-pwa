@@ -48,7 +48,7 @@ export function browserMcpView(s: Pick<FleetSession, 'route' | 'browserMcp'>, bo
 export const BROWSER_APPLIED_TEXT: Readonly<Record<BrowserApplied, string>> = {
   on: 'Browser tools are on in this run.',
   off: 'Browser tools are off in this run.',
-  none: 'This run started before ccrc managed browser tools, so it has what its account enables.',
+  none: 'This run started before Overlord managed browser tools, so it has what its account enables.',
   unreadable: "This run's browser record could not be read.",
   unknown: 'This server does not report browser tools.',
 };
@@ -125,7 +125,7 @@ export function browserCountLine(c: BrowserFleetCount): string {
   const head = `${c.using} of ${c.running} running session${c.running === 1 ? '' : 's'} ${c.using === 1 ? 'uses' : 'use'} a browser.`;
   const parts = [head];
   if (c.unrecorded > 0) {
-    parts.push(`${c.unrecorded} more started before ccrc managed browser tools and ${c.unrecorded === 1 ? 'runs' : 'run'} what ${c.unrecorded === 1 ? 'its' : 'their'} account enables.`);
+    parts.push(`${c.unrecorded} more started before Overlord managed browser tools and ${c.unrecorded === 1 ? 'runs' : 'run'} what ${c.unrecorded === 1 ? 'its' : 'their'} account enables.`);
   }
   if (c.queued > 0) parts.push(`${c.queued} will change at ${c.queued === 1 ? 'its' : 'their'} next start.`);
   return parts.join(' ');

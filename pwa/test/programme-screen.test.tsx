@@ -619,8 +619,8 @@ describe('the programme page: Runs', () => {
       { reason: 'overtaken', count: 1, soonestAt: Date.now() + 5 * 60_000, armed: false },
     ] })]);
     render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} />);
-    expect(await screen.findByText('Owner gone: 2 · ccrc closes them in 3 h')).toBeTruthy();
-    expect(screen.getByText(/^Overtaken by later waves: 1 · ccrc would close it in \d+ min$/)).toBeTruthy();
+    expect(await screen.findByText('Owner gone: 2 · Overlord closes them in 3 h')).toBeTruthy();
+    expect(screen.getByText(/^Overtaken by later waves: 1 · Overlord would close it in \d+ min$/)).toBeTruthy();
   });
 
   it('open waves newest first with reviews nested', async () => {
@@ -659,7 +659,7 @@ describe('the programme page: Runs', () => {
     const { readers } = readersOf([answerRow()], [hit({ id: 4, state: 'failed', closedBy: 'sweep', closeDetail: 'expired:never-started' })]);
     render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} />);
     fireEvent.click(await screen.findByRole('button', { name: /^Closed waves/ }));
-    const row = screen.getByText('closed by ccrc: never started').closest('li')!;
+    const row = screen.getByText('closed by Overlord: never started').closest('li')!;
     expect(row.textContent).not.toMatch(/Closed by/);
     expect(row.textContent).toMatch(/2 Nov/);
   });

@@ -201,14 +201,14 @@ export async function enrollPasskey(
   const created = await runCeremony('enrolling a passkey', () => creds.create({
     publicKey: {
       challenge: fromB64url(options.challengeB64url),
-      rp: { id: options.rpId, name: 'ccrc' },
+      rp: { id: options.rpId, name: 'Overlord' },
       user: {
         id: fromB64url(options.userHandleB64url),
         // Not an email and not a username — this box has one operator and no
         // user identity to carry (`PasskeyRegisterStart`). WebAuthn requires
         // both fields, so they say what is true.
         name: 'ccrc operator',
-        displayName: 'ccrc operator',
+        displayName: 'Overlord operator',
       },
       pubKeyCredParams: [{ type: 'public-key', alg: COSE_ES256 }],
       // NONE. See the module docstring: there is no attestation statement to

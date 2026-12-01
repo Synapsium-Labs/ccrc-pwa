@@ -3,7 +3,7 @@
 // spring-up panel with r-xl top corners, grabber, safe-area padded. From 900
 // it is a centred dialog instead (D-5933): the same Root, re-placed by CSS.
 import { Drawer } from 'vaul';
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { cn } from '../lib/cn';
 import { liftHeld, recordModalLayer } from '../lib/modal-layers';
@@ -177,13 +177,17 @@ type ReturnFocus = () => HTMLElement | 'nothing' | null;
  *  - THE PANEL MOUNTS WHILE OPEN (the returned callback ref, stable, so it fires on a mount and on nothing else).
  *    A first open mounts the panel one pass after the opening commit (Radix's `Portal` waits for a layout effect of
  *    its own), and so does every open of a sheet whose parent mounts it already open (`UpdateMoveSheet`). Child refs
- *    attach before the parent's, so `initialFocus` is already set.
+ *    attach before the parent's, so `initialFocus` is already set. OVER AN OPEN SHEET (D-9224) the move waits for the
+ *    panel's open autofocus event (`openAutoFocus`), which Radix fires once the new dialog's focus scope is on its
+ *    stack: until then the open sheet's trap is live, and a focus moved from the ref leaves its container and is
+ *    pulled back, so the sheet on top never held the focus. A sheet with none open under it moves at the ref, as
+ *    before.
  *  - `open` TURNS TRUE (the effect). It runs before that mount pass, while the opener still has the focus, so it
  *    reads the opener there. On a REOPEN DURING THE CLOSE TRANSITION the closing panel is still mounted and no ref
  *    fires, so the effect moves the focus itself.
  *  Every focus passes `preventScroll`: the body is its own scroller and a Cancel at its foot must not scroll the
- *  question away (D-5610). Radix's own open focus stays suppressed (`onOpenAutoFocus`); it would pick the first
- *  tabbable, an input on the new-session and free-text sheets.
+ *  question away (D-5610). Radix's own open focus stays suppressed (`onOpenAutoFocus` is prevented); it would pick the
+ *  first tabbable, an input on the new-session and free-text sheets. Over an open sheet only its timing is used.
  *
  *  The give-back is the effect's cleanup: the dialog's trap (`trapped={open}`) is released by then, and a focus moved
  *  outside a live trap is pulled back in. Radix gives the focus back only to its own `Dialog.Trigger`, which no sheet
@@ -195,11 +199,22 @@ type ReturnFocus = () => HTMLElement | 'nothing' | null;
  *  a close and at an unmount alike and from the latest render, never closed over from the one that opened. `'nothing'`
  *  gives none back; an element still in the document takes it (a text field only on a fine pointer, as above); `null`,
  *  or an element that has left, is the default. */
+/** Whether another modal layer is open while `panel` mounts (D-9224): an open dialog that is neither this panel nor holds
+ *  it. Its focus trap stays live until this panel's own scope is on Radix's stack. */
+function overAnOpenLayer(panel: HTMLElement): boolean {
+  return [...document.querySelectorAll('[role="dialog"][data-state="open"]')].some((d) => d !== panel && !d.contains(panel));
+}
+
 function useSheetFocus(
   open: boolean,
   initialFocus: RefObject<HTMLElement | null> | undefined,
   returnFocus?: RefObject<ReturnFocus>,
-): (el: HTMLElement | null) => void {
+): {
+  /** The panel's callback ref: it records the panel, and moves the focus unless another sheet is open under it. */
+  panelRef: (el: HTMLElement | null) => void;
+  /** The panel's `onOpenAutoFocus`: Radix's own focus prevented; over an open sheet, this hook's moved here (D-9224). */
+  openAutoFocus: (event: Event) => void;
+} {
   const panel = useRef<HTMLElement | null>(null);
   const isOpen = useRef(open);
   isOpen.current = open;
@@ -239,10 +254,18 @@ function useSheetFocus(
       radioHome(back).focus({ preventScroll: true });
     };
   }, [open, focusIn, returnFocus]);
-  return useCallback((el: HTMLElement | null): void => {
+  const panelRef = useCallback((el: HTMLElement | null): void => {
     panel.current = el;
-    if (el !== null && isOpen.current) focusIn(el);
+    if (el !== null && isOpen.current && !overAnOpenLayer(el)) focusIn(el);
   }, [focusIn]);
+  const openAutoFocus = useCallback((event: Event): void => {
+    event.preventDefault();
+    const el = panel.current;
+    // The ref moved it already, or a child took it since: either way the focus is in the panel and stays (the rule
+    // above: never again while open).
+    if (el !== null && isOpen.current && !el.contains(document.activeElement)) focusIn(el);
+  }, [focusIn]);
+  return useMemo(() => ({ panelRef, openAutoFocus }), [panelRef, openAutoFocus]);
 }
 
 /** THE PAGE'S HIDING FOLLOWS `open` (Task C38, D-8670; PR10b's reviews). Radix hides everything outside a modal's content
@@ -352,7 +375,7 @@ function PlainSheet({
   titleScroll = true,
 }: SheetProps): ReactNode {
   const portalContainer = useContext(SheetPortalContext);
-  const focusRef = useSheetFocus(open, initialFocus);
+  const { panelRef: focusRef, openAutoFocus } = useSheetFocus(open, initialFocus);
   const hidingRef = useHidingFollowsOpen(open);
   const panelRef = useCallback((el: HTMLElement | null): void => { focusRef(el); hidingRef(el); }, [focusRef, hidingRef]);
   // THE ARM IS CHOSEN BY WIDTH, NEVER BY SKIN (D-5933; the skins spec §5.3). One reading turns the grabber and the
@@ -428,8 +451,9 @@ function PlainSheet({
           aria-describedby={undefined}
           onEscapeKeyDown={onEscapeKeyDown}
           onKeyDown={onPanelKeyDown}
-          // Radix's own open focus stays off; the focus is `useSheetFocus`'s, never this event's (D-5931).
-          onOpenAutoFocus={(event) => { event.preventDefault(); }}
+          // Radix's own open focus stays off; the focus is `useSheetFocus`'s, never this event's (D-5931). Over an open
+          // sheet the hook moves it at this event's time (D-9224).
+          onOpenAutoFocus={openAutoFocus}
           className={cn(
             // NO z-index HERE, on purpose: each arm states its own. `z-sheet` and
             // `z-drawer` are custom utilities cn() cannot tell apart, so both
@@ -591,7 +615,7 @@ function StopsSheet({
   // Held in a ref, written every render and read in the give-back's cleanup (`useSheetFocus`): never the open render's.
   const giveBack = useRef(returnFocus);
   giveBack.current = returnFocus;
-  const focusRef = useSheetFocus(open, initialFocus, giveBack);
+  const { panelRef: focusRef } = useSheetFocus(open, initialFocus, giveBack);
   const hidingRef = useHidingFollowsOpen(open);
   const panelRef = useCallback((el: HTMLElement | null): void => { focusRef(el); hidingRef(el); }, [focusRef, hidingRef]);
   // With no rest stop allowed there is one stop, whatever was asked.

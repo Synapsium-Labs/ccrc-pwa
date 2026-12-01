@@ -482,7 +482,7 @@ export function offlineRefusal(readAt: number | null, now: number): string {
  *  `compatible`, which stays CLI in v1 (no "Other" row). The connect sheet's provider list is these keys. */
 export const PROVIDER_ROWS: { readonly [P in Exclude<import('../../../shared/providers').ProviderId, 'compatible'>]: { readonly name: string; readonly line: string } } = {
   anthropic: { name: 'Anthropic', line: 'Claude subscription (Pro, Max, Team). Sessions run Claude Code on it.' },
-  openai: { name: 'OpenAI', line: "ChatGPT subscription. Runs as a Codex lane through ccrc's own gateway." },
+  openai: { name: 'OpenAI', line: "ChatGPT subscription. Runs as a Codex lane through Overlord's own gateway." },
   openrouter: { name: 'OpenRouter', line: 'Pay per use, many models. Mint, connect or paste a key.' },
 };
 
@@ -831,8 +831,8 @@ export const typedConfirmLabel = (id: string): string => `Type ${id} to confirm`
  *  skills (D-8051 (15)). The last sentence says "if": the verb keeps a secrets file off the path ccrc expects (D-8051 (19)). */
 export const removeConsequence = (id: string, codexFolder?: 'delete' | 'keep' | 'recorded'): string => {
   if (codexFolder === 'recorded') {
-    return `Removing ${id} takes it off the fleet host's roster, removes ccrc's state records for it, and takes ccrc's own hooks and skills out of its config folder. `
-      + 'Its launcher, whatever credential that launcher uses, the rest of its config folder and its transcripts stay: ccrc only records this lane.';
+    return `Removing ${id} takes it off the fleet host's roster, removes Overlord's state records for it, and takes Overlord's own hooks and skills out of its config folder. `
+      + 'Its launcher, whatever credential that launcher uses, the rest of its config folder and its transcripts stay: Overlord only records this lane.';
   }
   if (codexFolder === 'keep') {
     return `Removing ${id} deletes everything that runs it on the fleet host. Its ChatGPT sign-in folder, config folder and transcripts stay.`;
@@ -913,7 +913,7 @@ export const REVOKE_PAGES = {
 export function atProviderWords(kind: string, state: string, keyHint: string | undefined): { lead: string; tail: string } {
   switch (kind) {
     case 'anthropic-token':
-      return { lead: 'The token still works at Anthropic for up to about a year. Revoke it at', tail: "; ccrc can't." };
+      return { lead: 'The token still works at Anthropic for up to about a year. Revoke it at', tail: "; Overlord can't." };
     case 'anthropic-sign-in':
       return state === 'unmeasured'
         ? { lead: 'Signed out here. Whether that also ended the sign-in at Anthropic is unmeasured. To end it there, sign out other sessions at', tail: '.' }
@@ -927,7 +927,7 @@ export function atProviderWords(kind: string, state: string, keyHint: string | u
     case 'codex':
       return { lead: 'The ChatGPT sign-in stays authorised. Remove it at', tail: '.' };
     default:
-      return { lead: "The key still works at its provider. Revoke it there; ccrc can't.", tail: '' };
+      return { lead: "The key still works at its provider. Revoke it there; Overlord can't.", tail: '' };
   }
 }
 
@@ -938,7 +938,7 @@ export const REVOKED_IT = 'I revoked it';
  *  was. `old` is `RevokeItem`'s, for its record line. */
 export const revokeOldWords = (id: string, old: OldCredential): { lead: string; tail: string; label: string; old: true | 'any' } => ({
   lead: old === 'kept' ? 'Revoke the old token at' : `If ${id} had an old token, revoke it at`,
-  tail: " (ccrc can't; it stays valid for up to a year until you do).",
+  tail: " (Overlord can't; it stays valid for up to a year until you do).",
   label: old === 'kept' ? 'I revoked the old token' : 'I revoked any old token',
   old: old === 'kept' ? true : 'any',
 });

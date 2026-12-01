@@ -1555,6 +1555,45 @@ describe('the docs surface: twenty session-gated doors, no box token, no /docs r
   });
 });
 
+// ── comments on a document section: the reader's doors (spec 2026-11-30-docs-section-comments-design.md §8, §10) ──────
+//
+// `server/src/coord/docCommentsRoutes.ts` registers the reader's doors: in SC1 the destination read. Each is session-gated
+// behind the account gate, NOT EXEMPT, and consults no box token, so the census is the docs surface's: every registration
+// the file holds is a door in `DOC_COMMENT_READER_DOORS`, in both directions, and the file is no lane source. Like the docs
+// doors it joins neither `SESSION_ONLY_ALL` nor `ALL_LANES`: a read is not a coordination write, so CLAUDE.md's box-token
+// bullet owes it no sentence and no number word moves. The coordinator's doors (SC3) live in another file, as lanes.
+describe('comments on a document section: the reader doors are session-gated, no box token (spec 2026-11-30 §10)', () => {
+  const READER_SRC = read('server/src/coord/docCommentsRoutes.ts');
+  /** Hand-kept for the NAMES only: the case below derives the same set from the file and compares in both directions. */
+  const DOC_COMMENT_READER_DOORS = ['/api/doc-comments/destination'];
+  const pathOf = (k: string): string => k.slice(k.indexOf(' ') + 1);
+
+  it('DOC_COMMENT_READER_DOORS is exactly what the reader file registers, in both directions', () => {
+    expect(registrationsIn(READER_SRC).map((r) => pathOf(r.key)).sort(),
+      'docCommentsRoutes.ts and DOC_COMMENT_READER_DOORS disagree — a door was registered, or a name listed, on one side only')
+      .toEqual([...DOC_COMMENT_READER_DOORS].sort());
+  });
+
+  it('no reader door consults the box token, none is EXEMPT, and none joins the coordination writes or the lanes', () => {
+    for (const re of GATE_PATTERNS) expect(re.test(READER_SRC), `docCommentsRoutes.ts consults the box token (${re.source})`).toBe(false);
+    expect(lanesIn(READER_SRC)).toEqual([]);
+    for (const k of registrationsIn(READER_SRC).map((r) => r.key)) {
+      expect(read('server/src/auth/gate.ts'), `${k} is EXEMPT — the reader's doors sit behind the auth gate`).not.toContain(`  ['${k}',`);
+    }
+    for (const door of DOC_COMMENT_READER_DOORS) {
+      expect(SESSION_ONLY_ALL, `${door} was counted as a coordination write`).not.toContain(door);
+      expect(ALL_LANES.map(pathOf), `${door} was counted as a box-token lane`).not.toContain(door);
+    }
+  });
+
+  it('a box-token call planted in the destination read is SEEN — the scan is live', () => {
+    const anchor = "app.get('/api/doc-comments/destination', { exposeHeadRoute: false }, async (req, reply) => {";
+    expect(READER_SRC, 'the registration line moved — re-point this control at it').toContain(anchor);
+    const planted = READER_SRC.replace(anchor, `${anchor}\n    requireMailToken(req, reply);`);
+    expect(lanesIn(planted)).toEqual(['GET /api/doc-comments/destination']);
+  });
+});
+
 // ── the accounts surface (accounts plan Task A14, D-7732; spec 2026-10-18 accounts-connect §13) ─────────────────────
 //
 // `server/src/accounts/routes.ts` is the SEVENTH file that registers routes: Check and the kill switch, and since A17
@@ -1911,22 +1950,24 @@ describe('the kit surface: six session-only doors, no box token (Kit W1 A8)', ()
   });
 });
 
-// ── the Flows doors (flows design 2026-11-19 §8, waves 1 and 2) ──────────────────────────────────────────────────────
+// ── the Flows doors (flows design 2026-11-19 §8, waves 1, 2 and 3a) ──────────────────────────────────────────────────
 //
-// `server/src/flows/routes.ts` registers eight routes: the operator's flow definitions, read and edited from the console.
+// `server/src/flows/routes.ts` registers nine routes: the operator's flow definitions, read and edited from the console.
 // They are session-only and never a box token: a session never writes a flow (spec §8), and the engine waves read flows in
 // process, not over a door. So the census is the kit surface's: every registration is a door in `FLOW_DOORS`, in both
 // directions; no file under `server/src/flows/` consults the box token; none is EXEMPT; a planted call is SEEN; the doors
 // join neither `SESSION_ONLY_ALL` nor `ALL_LANES`; and CLAUDE.md's box-token bullet names each door by method and path, in
 // both directions, without changing the coordination-write counts (Kit's precedent, brought up to on landing). Wave 2 adds
-// the eighth, `PUT /api/flows/default` (the flow new programmes pin).
-describe('the Flows doors: eight session-only doors, no box token (flows design 2026-11-19 §8, wave 2)', () => {
+// the eighth, `PUT /api/flows/default` (the flow new programmes pin); wave 3a the ninth, `GET /api/flows/:id/programmes`
+// (the programmes on a flow and where each one is, a read).
+describe('the Flows doors: nine session-only doors, no box token (flows design 2026-11-19 §8, waves 2 and 3a)', () => {
   const FLOWS_SRC = read('server/src/flows/routes.ts');
   /** Every source file of the flows directory, by listing it, so a file added there is read without an edit here. */
   const FLOWS_FILES = readdirSync(path.join(REPO, 'server', 'src', 'flows'))
     .filter((f) => f.endsWith('.ts')).sort().map((f) => `server/src/flows/${f}`);
   const FLOW_DOORS = ['GET /api/flows', 'GET /api/flows/:id', 'GET /api/flows/:id/versions/:version', 'POST /api/flows',
-    'PUT /api/flows/:id/draft', 'POST /api/flows/:id/publish', 'DELETE /api/flows/:id', 'PUT /api/flows/default'];
+    'PUT /api/flows/:id/draft', 'POST /api/flows/:id/publish', 'DELETE /api/flows/:id', 'PUT /api/flows/default',
+    'GET /api/flows/:id/programmes'];
   const REGISTERED = registrationsIn(FLOWS_SRC).map((r) => r.key);
   const pathOf = (k: string): string => k.slice(k.indexOf(' ') + 1);
 

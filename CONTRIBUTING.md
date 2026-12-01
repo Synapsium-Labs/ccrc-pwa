@@ -1,9 +1,9 @@
-# Contributing to ccrc
+# Contributing to Overlord
 
 Thanks for looking. A few things about this codebase are unusual enough that knowing them
 before you start will save you an afternoon.
 
-Read `README.md` for what ccrc is, `CLAUDE.md` for the operational rules that are not
+Read `README.md` for what Overlord is, `CLAUDE.md` for the operational rules that are not
 obvious from the code, and `docs/superpowers/specs/` for why a subsystem has the shape it
 has — before changing it.
 

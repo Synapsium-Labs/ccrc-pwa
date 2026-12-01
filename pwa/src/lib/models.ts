@@ -415,9 +415,9 @@ export const LANE_UNREADABLE_CODE_WORDS: Readonly<Record<LaneUnreadableCode, str
   'registry-invalid': 'the lane\'s class registry is not one the fleet box accepts with its catalogue',
   'roster-absent': 'the fleet box has no account roster yet, so the lane could not be looked up (run the install on the fleet box)',
   'roster-unreadable': 'the fleet box\'s account roster exists but cannot be read, so the lane could not be looked up',
-  'roster-invalid': 'the fleet box\'s account roster is not one its ccrc accepts, so the lane could not be looked up',
+  'roster-invalid': 'the fleet box\'s account roster is not one Overlord on it accepts, so the lane could not be looked up',
   'no-answer': 'the fleet box\'s model tool gave no usable answer (if it keeps happening, re-run the install on the fleet box)',
-  'no-output': 'the fleet box\'s ccrc stopped before it read the lane and printed nothing (re-run the install on the fleet box)',
+  'no-output': 'Overlord on the fleet box stopped before it read the lane and printed nothing (re-run the install on the fleet box)',
 };
 
 /** R3b: what a lane read that did not answer its classes says, one sentence per arm, for every surface that names a

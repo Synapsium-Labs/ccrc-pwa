@@ -270,7 +270,7 @@ describe('replayCapture: what a pass needs', () => {
   it('an event ccrc does not install: fail', () => {
     const r = replayCapture(rec([...goodRecords(), { kind: 'hook', event: 'Mystery', payload: {}, status: null }]), BUILD);
     expect(r.pass).toBe(false);
-    expect(r.output).toContain('Mystery: not an event ccrc installs');
+    expect(r.output).toContain('Mystery: not an event Overlord installs');
   });
   it('an output over the bound keeps its tail, and the verdict line stays last', () => {
     const records = [...goodRecords(), ...Array.from({ length: 400 }, (_, i) => hook('Stop', { session_id: i }))];

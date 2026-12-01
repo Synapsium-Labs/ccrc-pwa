@@ -567,9 +567,18 @@ describe('build guard D-6065: a write to a file the launcher, the roll or the gu
     // Approvals PR 0 (the coordinator's ruling F6): the deny file's digest history, which the approval wait trusts.
     'echo "$(printf c%.0s {1..64}) 1700000000000" >> ~/.cc-sessions/child-deny.digests',
     'cp /tmp/x ~/.cc-sessions/child-deny.digests', 'cd ~/.cc-sessions && cp /tmp/x child-deny.digests',
-    'mv /tmp/child-deny.digests ~/.cc-sessions', 'rm ~/.cc-sessions/child-deny.digests',
+    // A move that NAMES the file (Kit W2 PR B fix round 1: a move whose destination is the registry directory itself is
+    // the account arm's for every session, so this row names the file the build arm guards).
+    'mv /tmp/x ~/.cc-sessions/child-deny.digests', 'rm ~/.cc-sessions/child-deny.digests',
   ];
   it.each(denied)('denied: %s', (c) => {
+    expect(bash(c), c).toContain(TRUST_WHY);
+  });
+  // Kit W2 PR B review 4491, F11: the replaced row's old spelling (the trusted file as the SOURCE, the registry directory as the
+  // destination) is a top-level session's account-arm refusal now, so it cannot sit in `denied` (a top-level session is not denied
+  // any of those). A CHILD still gets the build arm's reason for it: the build arm answers first, so this row is child-only.
+  it('denied for a child: a move whose source is named like the trusted digest file and whose destination is the registry directory', () => {
+    const c = 'mv /tmp/child-deny.digests ~/.cc-sessions';
     expect(bash(c), c).toContain(TRUST_WHY);
   });
   const editDenied: ReadonlyArray<[string, Record<string, unknown>]> = [

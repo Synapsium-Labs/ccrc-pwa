@@ -1,4 +1,4 @@
-# ccrc — Phosphor & Ink
+# Overlord — Phosphor & Ink
 
 The operating console for a fleet of Claude Code sessions. Mobile-first, dark by
 default, built so a glance answers "what needs me?"
@@ -48,7 +48,7 @@ system). Utilities are semantic:
 in both themes, so a `var(--…)` always resolves; a utility class that was never
 compiled silently does nothing, so grep `_ds_bundle.css` before inventing one.
 
-## Five laws — designs that ignore these do not look like ccrc
+## Five laws — designs that ignore these do not look like Overlord
 
 1. **Glow means life.** Only `busy` and `attention` emit light
    (`shadow-glow-dot-busy`, `animate-breathe`). Idle, done, cleanup, dead and

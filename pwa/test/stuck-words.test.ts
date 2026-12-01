@@ -19,10 +19,10 @@ const run = (over: Partial<RunSummary>): Pick<RunSummary, 'sessionId' | 'workspa
 describe('the time left on a close clock', () => {
   it('stuckNext says what happens next, armed or in shadow', () => {
     expect(stuckNext(null, now)).toBe('Nothing closes this on its own');
-    expect(stuckNext({ at: now + 20 * H, armed: false }, now)).toBe('ccrc would close this in 20 h');
-    expect(stuckNext({ at: now + 20 * H, armed: true }, now)).toBe('ccrc closes this in 20 h');
-    expect(stuckNext({ at: now, armed: false }, now)).toBe('ccrc would close this now');
-    expect(stuckNext({ at: now - H, armed: true }, now)).toBe('ccrc closes this soon');
+    expect(stuckNext({ at: now + 20 * H, armed: false }, now)).toBe('Overlord would close this in 20 h');
+    expect(stuckNext({ at: now + 20 * H, armed: true }, now)).toBe('Overlord closes this in 20 h');
+    expect(stuckNext({ at: now, armed: false }, now)).toBe('Overlord would close this now');
+    expect(stuckNext({ at: now - H, armed: true }, now)).toBe('Overlord closes this soon');
   });
 
   it('closeWhen rounds up and never says in 0', () => {
@@ -68,7 +68,7 @@ describe('the row line', () => {
 
   it('reads hours under a day, and a lane clock after the dot', () => {
     const reviewClosed5h = { stuck: { reason: 'review-of-closed' as const, cause: 'target-closed' as const, since: now - 5 * H, closes: { at: now + 20 * H, armed: false } } };
-    expect(stuckLine(reviewClosed5h, now)).toBe('The work it reviews closed 5 h ago · ccrc would close this in 20 h');
+    expect(stuckLine(reviewClosed5h, now)).toBe('The work it reviews closed 5 h ago · Overlord would close this in 20 h');
     expect(stuckAge(now - D, now)).toBe('1 day');
     expect(stuckAge(now - 90_000, now)).toBe('1 min');
   });
@@ -135,29 +135,29 @@ describe('the programme card words (D-8075; spec §8.2.2, A37, o5)', () => {
   const armed20 = { at: now + 20 * H, armed: true };
 
   it('words a mixed programme by the runs a clock counts', () => {
-    expect(programmeStuckLine([s(null), s(null), s(at20)], now)).toBe('3 stuck · ccrc would close 1 in 20 h');
-    expect(programmeStuckLine([s(null), s(null), s(armed20)], now)).toBe('3 stuck · ccrc closes 1 in 20 h');
+    expect(programmeStuckLine([s(null), s(null), s(at20)], now)).toBe('3 stuck · Overlord would close 1 in 20 h');
+    expect(programmeStuckLine([s(null), s(null), s(armed20)], now)).toBe('3 stuck · Overlord closes 1 in 20 h');
     expect(programmeStuckLine([s(null), s(null), s(null)], now)).toBe('3 stuck · nothing closes them on its own');
-    expect(programmeStuckLine([s(armed20), s(armed20), s(armed20)], now)).toBe('3 stuck · ccrc closes them in 20 h');
+    expect(programmeStuckLine([s(armed20), s(armed20), s(armed20)], now)).toBe('3 stuck · Overlord closes them in 20 h');
     expect(programmeStuckLine([s(null)], now)).toBe('1 stuck · nothing closes it on its own');
-    expect(programmeStuckLine([s(armed20)], now)).toBe('1 stuck · ccrc closes it in 20 h');
-    expect(programmeStuckLine([s(at20)], now)).toBe('1 stuck · ccrc would close it in 20 h');
+    expect(programmeStuckLine([s(armed20)], now)).toBe('1 stuck · Overlord closes it in 20 h');
+    expect(programmeStuckLine([s(at20)], now)).toBe('1 stuck · Overlord would close it in 20 h');
   });
 
   it('the soonest time shows when times differ', () => {
     const later = { at: now + 30 * H, armed: true };
-    expect(programmeStuckLine([s(later), s(armed20)], now)).toBe('2 stuck · ccrc closes them in 20 h');
-    expect(programmeStuckLine([s(later), s(armed20), s(null)], now)).toBe('3 stuck · ccrc closes 2 in 20 h');
+    expect(programmeStuckLine([s(later), s(armed20)], now)).toBe('2 stuck · Overlord closes them in 20 h');
+    expect(programmeStuckLine([s(later), s(armed20), s(null)], now)).toBe('3 stuck · Overlord closes 2 in 20 h');
   });
 
   it('armed wins over shadow: shadow runs are not counted beside armed ones', () => {
-    expect(programmeStuckLine([s(at20), s({ at: now + 5 * H, armed: true })], now)).toBe('2 stuck · ccrc closes 1 in 5 h');
+    expect(programmeStuckLine([s(at20), s({ at: now + 5 * H, armed: true })], now)).toBe('2 stuck · Overlord closes 1 in 5 h');
   });
 
   it('the zero forms read now and soon', () => {
-    expect(programmeStuckLine([s(null), s({ at: now, armed: false })], now)).toBe('2 stuck · ccrc would close 1 now');
-    expect(programmeStuckLine([s(null), s({ at: now - H, armed: true })], now)).toBe('2 stuck · ccrc closes 1 soon');
-    expect(programmeStuckLine([s({ at: now, armed: false })], now)).toBe('1 stuck · ccrc would close it now');
+    expect(programmeStuckLine([s(null), s({ at: now, armed: false })], now)).toBe('2 stuck · Overlord would close 1 now');
+    expect(programmeStuckLine([s(null), s({ at: now - H, armed: true })], now)).toBe('2 stuck · Overlord closes 1 soon');
+    expect(programmeStuckLine([s({ at: now, armed: false })], now)).toBe('1 stuck · Overlord would close it now');
   });
 
   it('the word keeps the motion, and stuck wins when every open run is stuck or waits behind one', () => {

@@ -7,7 +7,7 @@ import { RUN_WORD } from './runWords';
 /** `causedBy` as the page says it: "you", "ccrc", "the coordinator", and for a session id "a session". */
 export function trailBy(by: RunRecordEvent['by']): string {
   if (by === 'operator') return 'you';
-  if (by === 'sweep') return 'ccrc';
+  if (by === 'sweep') return 'Overlord';
   if (by === 'coordinator') return 'the coordinator';
   return 'a session';
 }

@@ -97,7 +97,7 @@ const base = (over: Partial<ChildReclaimSweepInput> = {}): ChildReclaimSweepInpu
 const skip = (over: Partial<ChildReclaimSweepInput>) => childReclaimSweepVerdict(base(over));
 
 /** How `review-report-stale`'s sentence ends (D-5942): its release is the reviewed run's close, not a person's removal. */
-const REVIEW_STALE_ENDING = 'ccrc does not reclaim it while the run it reviewed stays open, unless nothing has touched '
+const REVIEW_STALE_ENDING = 'Overlord does not reclaim it while the run it reviewed stays open, unless nothing has touched '
   + 'the workspace for seven days and stale reclaim is switched on; '
   + 'closing or abandoning that run releases this workspace, as does Release on its item in Waiting on you, and the sweep can reclaim it then.';
 
@@ -1308,7 +1308,7 @@ describe('childReclaimAttention', () => {
   it('the failing sentence states the retry as conditional on reclamation running', () => {
     expect(childReclaimFailingSentence('W.')).toBe(
       'Every attempt to reclaim this child has failed for at least 15 minutes. '
-      + 'While automatic reclamation is running, ccrc retries it, backing off in between. '
+      + 'While automatic reclamation is running, Overlord retries it, backing off in between. '
       + 'The last failure: W.');
     expect(childReclaimFailingSentence(null)).toMatch(/The last failure: ccd recorded no reason\.$/);
   });
@@ -1335,11 +1335,11 @@ describe('CHILD_RECLAIM_SKIP — every skip word classed exactly once, with its 
     const row = (CHILD_RECLAIM_SKIP as Readonly<Record<string, { readonly class: string; readonly sentence?: string }>>)[w];
     return row?.sentence ?? '';
   };
-  const KEPT_ENDING = 'ccrc never reclaims it on its own; a person removes it once nothing still needs it.';
+  const KEPT_ENDING = 'Overlord never reclaims it on its own; a person removes it once nothing still needs it.';
   // D-6639: the words the stale arm lapses say when, so their ending is the lapse, not the common phrase.
-  const LAPSE_ENDING = 'ccrc reclaims it on its own only once nothing has touched it for seven days and stale reclaim is switched on; '
+  const LAPSE_ENDING = 'Overlord reclaims it on its own only once nothing has touched it for seven days and stale reclaim is switched on; '
     + 'until then a person removes it once nothing still needs it.';
-  const MARKER_ENDING = 'ccrc never reclaims it on its own; a person removes the marker, never the checkout.';
+  const MARKER_ENDING = 'Overlord never reclaims it on its own; a person removes the marker, never the checkout.';
   const REBUILD = 'After a rebuild, workers may still be running in these.';
   const DOUBT = ['child-birth-unplaced', 'hold-unmeasured', 'identity-unmeasured', 'marker-unreadable',
     'minting-run-unreadable', 'reviewed-run-unreadable', 'siblings-unreadable'];
@@ -1388,7 +1388,7 @@ describe('CHILD_RECLAIM_SKIP — every skip word classed exactly once, with its 
     expect(isChildReclaimKeptWord('child-birth-unplaced')).toBe(false);
     expect(sentenceOf('child-birth-unplaced')).toBe(
       'The lifecycle journal holds no dated creation of this workspace, or a removal journaled after its creation '
-      + 'that ccrc has not yet seen replaced by a newer creation, so nothing proves the run its child marker names made it. '
+      + 'that Overlord has not yet seen replaced by a newer creation, so nothing proves the run its child marker names made it. '
       + 'The sweep leaves it alone and looks again on its next pass.');
   });
 

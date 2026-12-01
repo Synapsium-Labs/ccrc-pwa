@@ -162,7 +162,7 @@ describe('push-sw: showing the notification', () => {
       waitUntil: (p: Promise<unknown>) => { waits.push(p); },
     });
     await Promise.all(waits);
-    expect(shown[0]!.title).toBe('ccrc');
+    expect(shown[0]!.title).toBe('Overlord');
     expect(shown[0]!.opts.body).toBe('raw text');
   });
 });

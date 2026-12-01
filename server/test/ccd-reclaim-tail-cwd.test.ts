@@ -544,7 +544,7 @@ describe('the asks, read from the source (path-identity spec §4.6)', () => {
 
 describe('R24: the failure word’s one sentence stays true of a process inside the tree', () => {
   it('R24: it names a process, and still reads as the reused reap word', () => {
-    expect(SENTENCES['worktree-remove-failed']).toBe('ccrc stopped: git refused to remove a worktree, or ccrc could not prove that the tree at this workspace’s path — or a checkout inside it — is its own, or a process still works inside it. The session is stopped and nothing further was deleted.');
+    expect(SENTENCES['worktree-remove-failed']).toBe('Overlord stopped: git refused to remove a worktree, or Overlord could not prove that the tree at this workspace’s path — or a checkout inside it — is its own, or a process still works inside it. The session is stopped and nothing further was deleted.');
     expect(SENTENCES['worktree-remove-failed']).toMatch(/could not prove that the tree at this workspace’s path — or a checkout inside it — is its own/);
     expect(SENTENCES['worktree-remove-failed']).not.toMatch(/before removing a worktree/);
   });

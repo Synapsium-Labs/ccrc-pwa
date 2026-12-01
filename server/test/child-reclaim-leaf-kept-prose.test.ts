@@ -17,9 +17,9 @@ const read = (rel: string): string => readFileSync(path.join(ROOT, rel), 'utf8')
 const NOW = 1_790_000_000_000;
 const HORIZON = 'This line ends when the id is used for a new workspace, or 7 days after ccd recorded the reclaim; '
   + 'the feed keeps the record.';
-const CLIPS_HALF = 'ccrc never removes the clips directory; a person removes it once nothing still uses it.';
-const TMP_HALF = 'ccrc’s temp-root collector removes the temp root once it has stood idle, but only while the '
-  + 'collector is switched on, the fleet box’s ccd can collect and cleanup is not paused, and only if ccrc recorded '
+const CLIPS_HALF = 'Overlord never removes the clips directory; a person removes it once nothing still uses it.';
+const TMP_HALF = 'Overlord’s temp-root collector removes the temp root once it has stood idle, but only while the '
+  + 'collector is switched on, the fleet box’s ccd can collect and cleanup is not paused, and only if Overlord recorded '
   + 'handing that directory out; until then, or if the collector lists it for you, a person removes it once nothing '
   + 'still uses it. The temp root leaves this line once it is collected.';
 const NONE = { kind: 'none-or-unreported' } as const;
@@ -47,14 +47,14 @@ describe('the kept-leaf sentences (spec §5.9, §5.10)', () => {
   it('the collapsed line', () => {
     expect(childReclaimLeafKeptManySentence(6)).toBe('6 reclaimed child workspaces have a clips directory or a temp '
       + 'root that ccd kept on disk. Each clips directory stays until a person removes it; each temp root stays until '
-      + 'ccrc’s temp-root collector removes it, while the collector is switched on and cleanup is not paused, or until '
+      + 'Overlord’s temp-root collector removes it, while the collector is switched on and cleanup is not paused, or until '
       + 'a person does. The feed row of each names what was kept and why. Each one leaves this line when its id is '
       + 'used for a new workspace, or 7 days after ccd recorded its reclaim.');
   });
 
-  it('"ccrc deletes nothing more of it" is gone from the source, and so is the old collapsed clause', () => {
+  it('"Overlord deletes nothing more of it" is gone from the source, and so is the old collapsed clause', () => {
     const src = read('server/src/childReclaimSweep.ts');
-    expect(src).not.toContain('ccrc deletes nothing more of it');
+    expect(src).not.toContain('Overlord deletes nothing more of it');
     expect(src).not.toContain('Each stays until a person removes it, and');
   });
 

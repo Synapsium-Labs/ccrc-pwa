@@ -101,6 +101,20 @@ export function sandboxCases(m: SandboxModule): Record<string, SuiteCase> {
       expect(state(heldReport(e, {}, { instructions: [] }), 'instructions')).toBe('failed');
       expect(state(unread('instructions'), 'instructions')).toBe('unmeasured');
     },
+    'instructions: the constitution\'s one predecessor holds; with none, or a predecessor equal to the current, it is a third sha (rebrand phase 3)': () => {
+      const cur = 'a'.repeat(64); const pred = 'b'.repeat(64);
+      const on = (x: typeof e, sha: string) => m.sandboxVerdict(x, heldReport(x, {}, { instructions: [{ type: 'Project', name: 'CLAUDE.md', inWorkspace: true, sha256: sha }] }), WS);
+      const ex = { ...e, constitutionSha256: cur, constitutionPredecessorSha256: pred };
+      expect(on(ex, pred).properties.find((p) => p.property === 'instructions')).toMatchObject({ state: 'held', detail: "the constitution's predecessor" });
+      expect(on(ex, pred).engaged).toBe(true);
+      expect(on(ex, cur).properties.find((p) => p.property === 'instructions')).toMatchObject({ state: 'held', detail: 'the constitution' });
+      expect(on(ex, 'c'.repeat(64)).engaged).toBe(false);
+      expect(on({ ...ex, constitutionPredecessorSha256: null }, pred).engaged).toBe(false);
+      expect(m.isConstitutionPredecessor(pred, ex)).toBe(true);
+      expect(m.isConstitutionPredecessor(cur, ex)).toBe(false);
+      expect(m.isConstitutionPredecessor(pred, { ...ex, constitutionPredecessorSha256: null })).toBe(false);
+      expect(m.isConstitutionPredecessor(cur, { ...ex, constitutionPredecessorSha256: cur })).toBe(false);
+    },
     'skills: a plugin skill or a missing ccrc-overlord fails; an unlisted build is unmeasured, naming it': () => {
       expect(state(heldReport(e, {}, { skills: ['ccrc-overlord', 'plug:thing'] }), 'skills')).toBe('failed');
       expect(state(heldReport(e, {}, { skills: ['dataviz'] }), 'skills')).toBe('failed');
@@ -369,6 +383,10 @@ const SANDBOX_VERDICT_SET: MutantSet<SandboxModule> = {
     { id: 'FA5 an extra tool is not the account\'s', old: "`not in the profile: ${list(extra)}`, true));\n    else if (!names", new: "`not in the profile: ${list(extra)}`));\n    else if (!names" },
     { id: 'FA6 a foreign hook is not the account\'s', old: "SessionStart hook(s) not ccrc's`, true));", new: "SessionStart hook(s) not ccrc's`));" },
     { id: 'FA7 only the door server is the account\'s', old: 'names(L.toolServers).some((n) => n !== expected.toolServer)', new: 'true' },
+    // rebrand phase 3: the constitution's one predecessor
+    { id: 'P1 the predecessor not held', old: "  else if (isConstitutionPredecessor(instr[0]!.sha256, expected)) out.push(v('instructions', 'held', \"the constitution's predecessor\"));\n", new: '' },
+    { id: 'P2 any sha is the predecessor', old: 'return p !== null && p !== expected.constitutionSha256 && sha256 === p;', new: 'return true;' },
+    { id: 'P3 a predecessor equal to the current counts', old: 'return p !== null && p !== expected.constitutionSha256 && sha256 === p;', new: 'return p !== null && sha256 === p;' },
   ],
   suite: (mod) => sandboxCases(mod),
 };

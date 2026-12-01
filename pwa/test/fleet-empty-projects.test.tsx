@@ -239,6 +239,8 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     await settled();
   };
   const settled = async (): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+  /** A stacked sheet's focus settles after a timer (`sheet-stacked-focus.test.tsx`'s settle). */
+  const stackSettle = async (): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
   /** A pointer tap with no focus call, as a browser that does not focus on a press sends it: press, release, click. */
   const tap = async (el: HTMLElement): Promise<void> => {
     fireEvent.pointerDown(el);
@@ -461,11 +463,19 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     vi.spyOn(api, 'landingWithdraw').mockResolvedValue(withdrawn(only));
     const { redraw } = await draw(null, [FLEET[0]!], ['project-a', 'project-e']);
     expect(listedNames()).toContain('project-e');
-    const region = screen.getByRole('region', { name: 'Landing line of project-e' });
+    // Desktop polish wave 216: the card draws the line's marker, which opens the line in a sheet.
+    const marker = screen.getByRole('button', { name: 'Landing line of project-e: 1 in the landing line' });
+    act(() => { marker.focus(); });
+    fireEvent.click(marker);
+    const lineSheet = screen.getByRole('dialog', { name: 'Landing line of project-e' });
+    const region = within(lineSheet).getByRole('region', { name: 'Landing line of project-e' });
     fireEvent.click(within(region).getByRole('button', { name: LINE_TITLE }));
     const door = within(region).getByRole('button', { name: 'Withdraw #104 from project-e\'s landing line' });
     act(() => { door.focus(); });
     fireEvent.click(door);
+    // The stacked sheet's focus moves at its open autofocus event (D-9224), so the case lets a timer pass, as
+    // `sheet-stacked-focus.test.tsx` does, before it reads where the focus is.
+    await stackSettle();
     const dialog = screen.getByRole('dialog', { name: 'Withdraw #104?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Withdraw #104' }));
     await flush();
@@ -473,13 +483,24 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     lines.states = new Map<string, LandingCardState>([['project-e', NONE]]);
     redraw(null);
     expect(screen.getByRole('dialog', { name: 'Withdraw #104?' }).textContent).toContain(SHEET_DONE(104));
+    // Wave 216: the withdraw sheet stacks over the line's sheet and holds the focus (D-9224; fix round 1, F2).
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(listedNames()).toContain('project-e');
-    // Done: focus falls back to the card, which is still drawn; it moves into the section once focus leaves it.
+    // Done: the line's sheet stays open and says the line is empty, and the focus the line gives back lands inside that
+    // sheet, never on the marker behind its scrim (fix round 1, F1); closing the sheet gives the focus to the card, whose
+    // marker went with the line; the card moves into the section once focus leaves it.
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Withdraw #104?' })).getByRole('button', { name: 'Done' }));
-    await flush();
+    await stackSettle();
     expect((document.activeElement as HTMLElement | null)?.isConnected).toBe(true);
+    expect(screen.getByRole('dialog', { name: 'Landing line of project-e' }).contains(document.activeElement)).toBe(true);
+    expect(screen.getByRole('dialog', { name: 'Landing line of project-e' }).textContent).toContain('Nothing is in the landing line now.');
+    expect(listedNames()).toContain('project-e');
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Landing line of project-e' }), { key: 'Escape' });
+    await flush();
+    expect(screen.queryByRole('dialog', { name: 'Landing line of project-e' })).toBeNull();
     expect(document.activeElement?.closest('section.proj-card')?.querySelector('.proj-card-name')?.textContent).toBe('project-e');
+    redraw(null);
+    expect(listedNames()).toContain('project-e');
     await leave();
     redraw(null);
     expect(listedNames()).not.toContain('project-e');
