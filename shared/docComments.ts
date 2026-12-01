@@ -20,6 +20,7 @@
 // THE LABEL is read from those lines by the server, never taken from a client: the ATX text without its markers and
 // without a closing `#` run, or the Setext lines joined by a space. It passes `stripLine` and is cut to
 // `DOC_COMMENT_LABEL_MAX` code points. It is document text, untrusted, and shown as text only.
+import type { DocPin } from './docs.js';
 import { DOC_COMMENT_REFUSALS } from './refusal.js';
 import { stripLine } from './unprintable.js';
 
@@ -101,4 +102,108 @@ export function headingAtLines(text: string, s: DocSectionLines): { ok: true; la
   const body = lines.slice(line - 1, lineEnd - 1);
   if (body.some(isBlank) || startsWithContainerMarker(body[0]!)) return { ok: false };
   return { ok: true, label: labelOf(body.join(' ')) };
+}
+
+// ===== SC2: the accepted record, its notice and the console's list (spec §6, §9; plan SC2.3 to SC2.5) =====
+
+/** An answered comment's words, answer and digests are erased this long after `answeredAt`; an unanswered one this long after
+ *  its programme's `planEndAt` (spec §9, retention's recommended default). */
+export const DOC_COMMENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+
+/** The console's list: at most this many rows a page, and this many when the query names no `limit`. */
+export const DOC_COMMENT_LIST_MAX = 100;
+export const DOC_COMMENT_LIST_DEFAULT = 50;
+
+/** The notice's subject: `doc-comment:<id>`, the id alone. */
+export function docCommentSubject(id: number): string {
+  return `doc-comment:${id}`;
+}
+
+/** The notice's body (spec §6, K5): the id, the programme slug and the verb that reads it. Never the words, the path or the
+ *  label: those leave the server only through the coordinator's read door. */
+export function docCommentNoticeBody(id: number, programme: string): string {
+  return `Doc comment ${id} for ${programme}: read it with ccrc-api comments read ${id}`;
+}
+
+const DOC_COMMENT_SUBJECT_RE = /^doc-comment:[1-9][0-9]*$/;
+
+/** Is this mail a comment's notice (system mail from `operator` whose subject is `docCommentSubject`'s)? The watcher's push
+ *  lane records such a mail and never pushes it: the operator is not pushed about their own comment (spec §6, S10). */
+export function isDocCommentMail(m: { readonly fromId: string; readonly subject: string }): boolean {
+  return m.fromId === 'operator' && DOC_COMMENT_SUBJECT_RE.test(m.subject);
+}
+
+/** A committed pin: what every stored comment names (K3). */
+export type DocCommittedPin = Extract<DocPin, { kind: 'committed' }>;
+
+/** The committed pin a pin names (spec §4, §6): a committed pin itself; a draft's head, served as `refs/heads/<branch>`. The
+ *  ONE derivation: the pinned read reads a draft's head through it, and the replay compares a draft-origin request against
+ *  it, with no read. Whether the draft's bytes ARE that commit's is the pinned read's question, not this function's. */
+export function committedPinOf(pin: DocPin): DocCommittedPin {
+  if (pin.kind === 'committed') return pin;
+  return { kind: 'committed', commit: pin.head, servedRef: `refs/heads/${pin.branch}`, section: pin.section, path: pin.path };
+}
+
+/** What the preview showed, carried by the send so a moved owner fails it (`owner-changed`). It names no recipient the
+ *  server would use: it can only make a send fail (T3). */
+export interface DocCommentExpect {
+  readonly programme: string;
+  readonly coordinator: string;
+}
+
+/** `POST /api/doc-comments`'s body: the composer's key, the document as opened, the section's lines, the preview, the text. */
+export interface DocCommentSendAsk {
+  readonly requestId: string;
+  readonly project: string;
+  readonly pin: DocPin;
+  readonly section: DocSectionLines;
+  readonly expect: DocCommentExpect;
+  readonly text: string;
+}
+
+/** The send's 200: the comment, the programme it belongs to, the coordinator notified, when, and whether this answer is the
+ *  first receipt again (`replay`). */
+export interface DocCommentReceipt {
+  readonly ok: true;
+  readonly id: number;
+  readonly programme: string;
+  readonly sentTo: string;
+  readonly at: number;
+  readonly replay: boolean;
+}
+
+/** A comment's state, from its times (spec §3): Queued, Read, Answered. Erased is a fact beside it, never a state. */
+export type DocCommentState = 'queued' | 'read' | 'answered';
+/** The states, once (the wire-totality ring's sibling map), and the list derived from it. */
+export const DOC_COMMENT_STATE_MAP: Record<DocCommentState, true> = { queued: true, read: true, answered: true };
+export const DOC_COMMENT_STATES = Object.keys(DOC_COMMENT_STATE_MAP) as DocCommentState[];
+
+/** One row of the console's list. `text` and `answer` are null once erased; `coordinator` is the programme's current bound
+ *  session beside `sentTo`, and `programmeEnded` says the programme has ended (spec §7: "sent to A; the programme has ended"). */
+export interface DocCommentListRow {
+  readonly id: number;
+  readonly project: string;
+  readonly pin: DocCommittedPin;
+  readonly line: number;
+  readonly lineEnd: number;
+  readonly level: number;
+  readonly label: string;
+  readonly programme: string;
+  readonly state: DocCommentState;
+  readonly at: number;
+  readonly readAt: number | null;
+  readonly answeredAt: number | null;
+  readonly erasedAt: number | null;
+  readonly text: string | null;
+  readonly answer: string | null;
+  readonly sentTo: string;
+  readonly coordinator: string | null;
+  readonly programmeEnded: boolean;
+}
+
+/** `GET /api/doc-comments`'s 200: newest first; `more` when an older page exists (ask again with `before` = the last id). */
+export interface DocCommentList {
+  readonly ok: true;
+  readonly comments: readonly DocCommentListRow[];
+  readonly more: boolean;
 }
