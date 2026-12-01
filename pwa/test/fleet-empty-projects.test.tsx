@@ -461,7 +461,12 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     vi.spyOn(api, 'landingWithdraw').mockResolvedValue(withdrawn(only));
     const { redraw } = await draw(null, [FLEET[0]!], ['project-a', 'project-e']);
     expect(listedNames()).toContain('project-e');
-    const region = screen.getByRole('region', { name: 'Landing line of project-e' });
+    // Desktop polish wave 216: the card draws the line's marker, which opens the line in a sheet.
+    const marker = screen.getByRole('button', { name: 'Landing line of project-e: 1 in the landing line' });
+    act(() => { marker.focus(); });
+    fireEvent.click(marker);
+    const lineSheet = screen.getByRole('dialog', { name: 'Landing line of project-e' });
+    const region = within(lineSheet).getByRole('region', { name: 'Landing line of project-e' });
     fireEvent.click(within(region).getByRole('button', { name: LINE_TITLE }));
     const door = within(region).getByRole('button', { name: 'Withdraw #104 from project-e\'s landing line' });
     act(() => { door.focus(); });
@@ -473,13 +478,23 @@ describe('the selected row (D-6090) and the view-hold key', () => {
     lines.states = new Map<string, LandingCardState>([['project-e', NONE]]);
     redraw(null);
     expect(screen.getByRole('dialog', { name: 'Withdraw #104?' }).textContent).toContain(SHEET_DONE(104));
-    expect(dialog.contains(document.activeElement)).toBe(true);
+    // Wave 216: the withdraw sheet now stacks over the line's sheet, and jsdom moves no focus into a sheet stacked over
+    // another (measured for two sibling sheets and two nested ones alike), so where the focus sits inside the stack is
+    // the browser file's (`landing-line.browser.test.ts`); here the card is held while the sheets are open.
     expect(listedNames()).toContain('project-e');
-    // Done: focus falls back to the card, which is still drawn; it moves into the section once focus leaves it.
+    // Done: the line's sheet stays open and says the line is empty; closing it gives focus back to the marker, which the
+    // card still draws; the card moves into the section once focus leaves it.
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Withdraw #104?' })).getByRole('button', { name: 'Done' }));
     await flush();
     expect((document.activeElement as HTMLElement | null)?.isConnected).toBe(true);
+    expect(screen.getByRole('dialog', { name: 'Landing line of project-e' }).textContent).toContain('Nothing is in the landing line now.');
+    expect(listedNames()).toContain('project-e');
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Landing line of project-e' }), { key: 'Escape' });
+    await flush();
+    expect(screen.queryByRole('dialog', { name: 'Landing line of project-e' })).toBeNull();
     expect(document.activeElement?.closest('section.proj-card')?.querySelector('.proj-card-name')?.textContent).toBe('project-e');
+    redraw(null);
+    expect(listedNames()).toContain('project-e');
     await leave();
     redraw(null);
     expect(listedNames()).not.toContain('project-e');

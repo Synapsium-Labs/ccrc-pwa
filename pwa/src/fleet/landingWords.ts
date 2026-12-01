@@ -163,6 +163,18 @@ export const SUMMARY_MORE = (n: number): string => `and ${n} more`;
 export const SUMMARY_MINE = (pr: number, role: string): string => `This session's #${pr}: ${role}.`;
 /** The tag on the session's own row. */
 export const TAG_MINE = 'this session';
+// Desktop polish wave 216 (the coordinator's ruling 4): the project card's one-line marker, which opens the line in a
+// sheet. `landingLineView.ts` chooses between the two.
+/** A line with entries: how many. */
+export const MARKER_COUNT = (n: number): string => `${n} in the landing line`;
+/** An operator pause on a line with no entry. */
+export const MARKER_PAUSED = 'Landing line paused';
+/** The marker's accessible name: whose line it opens, then what it says. */
+export const MARKER_NAME = (project: string, text: string): string => `Landing line of ${project}: ${text}`;
+/** The title of the sheet the marker opens. */
+export const MARKER_SHEET_TITLE = (project: string): string => `Landing line of ${project}`;
+/** The sheet's one sentence once a re-read leaves the line nothing to say while it is open. */
+export const MARKER_EMPTY = 'Nothing is in the landing line now.';
 
 // The sheet's words: section 9 block 3's truth for an operator who has not read it.
 export const SHEET_TITLE = (pr: number): string => `Withdraw #${pr}?`;

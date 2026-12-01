@@ -25,9 +25,9 @@ import { BareRow } from '@ccrc/ui';
 import { fleetTree, type FleetTreeGroup } from './fleetTree';
 import { ProjectCard } from './ProjectCard';
 import { isRunClosed } from './runWords';
-import { NO_SESSIONS_FOLD_KEY, useFolded, useLandingLineOpen, useRollupPrefs } from './foldState';
+import { NO_SESSIONS_FOLD_KEY, useFolded, useRollupPrefs } from './foldState';
 import { useHoldView } from './useHoldView';
-import { landingLineHoldPart } from './landingLineView';
+import { landingLineHoldPart, landingMarkerOf } from './landingLineView';
 import { useBoxClock } from './useBoxClock';
 import { cardBoxes, foldedCard } from './programmeBoxes';
 import {
@@ -94,8 +94,6 @@ export function FleetCards({ selectedId, onOpen }: {
   // the chrome holds since desktop polish wave 216 so the overview card reads the same poll. Never spelled `landing`
   // alone (`rings/pwa-one-owner`).
   const landingLine = chrome.landingLines;
-  // Desktop polish wave 192: which blocks the operator opened (`foldState.ts`); a block's height, so its hold part, follows it.
-  const landingLineOpen = useLandingLineOpen();
   // Wave 206: which cards go into the section of projects with no sessions (`splitNoSessions`), and whether it is open.
   // The rule's holds read the last committed draw (a ref, written after each commit, so a draw never re-runs the split
   // for its own answer) and the card the operator's hand is on (`useCardHand`). A `+` in flight counts from the request
@@ -104,8 +102,10 @@ export function FleetCards({ selectedId, onOpen }: {
   const lastDraw = useRef<LastDraw>(FIRST_DRAW);
   const listRef = useRef<HTMLDivElement>(null);
   const hand = useCardHand(listRef);
+  // Wave 216 (the coordinator's ruling 4): the card's landing marker counts as live, so a project with an entry and no
+  // sessions stays out of the closed group; one reader decides whether the card draws it (`landingMarkerOf`).
   const split = useMemo(() => splitNoSessions(tree, (p) => ({
-    landingLine: landingLine.states.get(p)?.kind === 'line',
+    landingLine: landingMarkerOf(landingLine.states.get(p)) !== null,
     adding: adding.has(p) || awaitingRow.has(p),
   }), selectedId, lastDraw.current, hand), [tree, landingLine.states, adding, awaitingRow, selectedId, hand]);
   useEffect(() => {
@@ -139,10 +139,10 @@ export function FleetCards({ selectedId, onOpen }: {
       const { ranked } = cardBoxes(g.rows, g.runs, g.claimed, g.hues, boxNow, stallQuietMs, coordPaused);
       return foldedCard(ranked, [], []).keep.length;
     };
-    // Wave 5k (F8, R8): a card's landing block, its rows and its status kind join its part; a card with no block keeps
-    // today's part byte for byte. Wave 192: the part is the rolled-up block's or the open one's.
+    // Wave 5k (F8, R8): a card's landing line joins its part; a card with none keeps today's part byte for byte. Since
+    // wave 216 the card draws one marker line for it, so the part is the marker's presence.
     const line = (p: string): string => {
-      const part = landingLineHoldPart(landingLine.states.get(p), landingLineOpen.has(p));
+      const part = landingLineHoldPart(landingLine.states.get(p));
       return part === '' ? '' : `~${part}`;
     };
     // Wave 206: a card moving into or out of the section moves every card below its old place, so the section's members
@@ -151,7 +151,7 @@ export function FleetCards({ selectedId, onOpen }: {
     const section = split.noSessions.length === 0 ? ''
       : `|#no-sessions:${noSessionsOpen ? 'open' : 'closed'}:${split.noSessions.map((g) => g.project).join(',')}`;
     return [...rollup.cards].map(([p, c]) => `${p}:${c.collapsed ? `-${kept(p)}` : c.rows.length}${line(p)}`).join('|') + section;
-  }, [tree, rollup, boxNow, stallQuietMs, coordPaused, landingLine.states, landingLineOpen, split, noSessionsOpen]);
+  }, [tree, rollup, boxNow, stallQuietMs, coordPaused, landingLine.states, split, noSessionsOpen]);
   useHoldView(listRef, holdKey);
   // "Archive all" in a card's Released fold (workspace lifecycle spec §5.1):
   // the cards read the loop's in-flight set, which the chrome holds (D-5468).
