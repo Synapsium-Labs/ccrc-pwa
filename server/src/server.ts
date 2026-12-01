@@ -368,7 +368,7 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/kit', '/api/kit/drift', '/api/kit/seed',
   // Comments on a document section's destination read (spec 2026-11-30 §10, SC1): a programme slug and a session id.
   '/api/doc-comments/destination',
-  // The programmes on a flow (Flows wave 3a): each programme's title, which its coordinator wrote.
+  // The programmes on a flow (Flows wave 3a): each programme's title and (wave 3b) newest outcome, which its coordinator wrote.
   '/api/flows/:id/programmes',
 ]);
 /** Whether the one answer hook masks a route's answer (D-5995). */
