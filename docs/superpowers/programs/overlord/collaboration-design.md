@@ -33,6 +33,9 @@ and edits nothing else.
   - `7a12986fa4`: read for the first draft by five read-only subagent scouts (Sonnet, high effort), one per addition,
     spot-checked by hand.
   - `d4511b0d71`: re-measured by hand in fix round 1 for every claim the review touched.
+  - `fae0add697`: re-measured by hand in fix round 2. Between `7a12986fa4` and `fae0add697` the only cited files that
+    changed are `ccd/ccd` (nothing near `_end_record`) and `shared/lane-arm.ts` (three kit rows added), so no cited
+    fact moved.
 
 ## 2. What `main` holds, per addition (measured by reading the code, not a live box)
 
@@ -42,7 +45,7 @@ and edits nothing else.
 | Work state | Coordinators and the Overlord keep continuity notes (a `thread` note carries the next step), a handover note and a checkpoint across renewals. Nothing holds a phase or tried-and-rejected. No role gets a state back after a compaction. A child gets no per-session context and cannot write a run-keyed note: only the run's claimant (its coordinator) can. |
 | Ask list | `OVERLORD_CLASSES` O1 to O6 are a typed vocabulary. O1 to O4 are D-8126; O5 and O6 were approved with that spec. Neither asks nor items carry a class, clause 24's `operatorClass` is not read by the item door, and no "not an ask" list exists. |
 | Adaptive cap | One fleet-wide cap, your override or derived from the machine's size (D-8920), which no live signal moves. PSI gates wakes only, and provider errors feed nudges only. The server reads each session's last end (cause `oom` included) as `FleetSession.lastEnd`, but not as congestion. The test queue is invisible to the server. Resume exemptions hold only while the `cap-counts-working` row is live, and D-8793 is unconfirmed. |
-| Detectors | The quiet clock restarts on any inbound run mail, and a nudge-opened turn that only reads the mail resets it again. No error is fingerprinted. The practice cases lane is in shadow with one writer (stall arms); its `refusal` and `health` rows wait for W4b by plan. Hook denies are not durable. A red check is a word plus a check-set fingerprint, with no per-check name. |
+| Detectors | The quiet clock restarts on any inbound run mail, and a nudge-opened turn that only reads the mail resets it again. No error is fingerprinted. The practice cases lane is in shadow with one writer (stall arms) and reads only run-bound `run_events` stall rows. Its `refusal` rows wait for W4b by plan; its `health` occurrences are W2's `programme_health` rows, which the lane does not read yet. No practice door, publish door or dismiss exists. Hook denies are not durable. A red check is a word plus a check-set fingerprint, with no per-check name. |
 
 ## 3. Departures, by slug
 
@@ -58,9 +61,13 @@ and edits nothing else.
 - **`next-step-on-thread-notes`.** Kiro Crew's ledger has its own `next` field. The spec keeps the next step in the
   continuity `thread` note, which already carries one, and widens the notes door to let a run's worker write that note
   (C5).
-- **`hold-newest-turn`.** Kiro Crew keeps one pending report per worker in memory and delivers it once. The spec does the
-  same durably: one observation per turn end, one mail waiting per worker, and the newest held turn sent once the waiting
-  one is read (C2).
+- **`newest-turn-supersedes`.** Kiro Crew keeps one pending report per worker in memory and delivers it once. The spec
+  does the same durably: one observation per turn end, and a newer turn rejects a still-queued older report as
+  superseded, so one mail waits per worker and the newest wins (C2).
+- **`decide-at-the-door`.** The first draft judged a turn report in the stall pass after a 2-minute settle window, which
+  needed the text stored meanwhile. The mail is now the one copy, so the door judges it when the Stop report arrives.
+  The settle window's case, a worker that resumes by itself, is covered by background work in the marker as a named
+  wake, and by supersession (C1, C3).
 - **`memory-signal-counted-once`.** Kiro Crew's execution cap does not read memory, because its per-start memory floor
   already prices each start. Overlord's dispatch has no per-start memory floor (only the static derived cap), so memory
   is a cap signal here. PSI and headroom count as one signal (C9).
@@ -71,8 +78,14 @@ and edits nothing else.
 - **`loop-second-repeat-line`.** Kiro Crew's cycle detection warns at the second identical error and fails the step at
   the third. Overlord fails nothing: the second repeat adds a line, and the third adds a stronger line and one coordinator
   mail (C13).
+- **`loop-mask-borrowed-from-recurrence`.** Two parts of the loop fingerprint come from Kiro Crew's recurrence signature,
+  not its cycle detection: the temp-root path mask and the 120-character cut. They bound the hook's work and keep a
+  session's scratch names out of the identity. The hex mask follows cycle detection: only `0x` runs and runs of 7 or
+  more with a letter `a` to `f` are masked, and digit runs are kept. A test run's failure location lines are kept, as
+  `taskrunner.md` adds them (C13).
 - **`recurrence-spread-rule-added`.** The practice cases lane opens a case at 3 occurrences in 14 days or in 2
-  programmes. The spec adds Kiro Crew's spread rule (two or more sessions, or two or more UTC days).
+  programmes. The spec adds Kiro Crew's spread rule (two or more sessions, or two or more UTC days), restated in run
+  terms (two or more runs, or two or more UTC days), because a case occurrence is a run-bound row.
 - **`ask-cases-mapped-onto-o-classes`.** Kiro Crew's five ask cases (a) to (e) are mapped onto the existing O classes
   rather than kept as a second list: (a) O4, (b) O2, (c) O1 widened, and (d) and (e) as two new classes, O7 and O8, which
   wait on the operator (C7). Kiro Crew's "act on a clear best option" joins the not-an-ask list as N8.
@@ -82,10 +95,16 @@ and edits nothing else.
 - **`hook-edits-in-one-groundwork-pr`.** The brief asks which additions can build in parallel. Every addition except the
   ask list and the adaptive cap edits the session hook, so the spec puts every hook edit in one groundwork pull request
   (G) and runs the two hook-free pieces beside it (C12).
-- **`lesson-through-the-playbook`.** The brief asks for a detector that "drafts a lesson for the operator's yes". The
+- **`lesson-yes-is-the-publish-door`.** The brief asks for a detector that "drafts a lesson for the operator's yes". The
   Overlord spec already owns that path: a case, the Overlord's blameless review, `propose-practice`, and a playbook entry
-  with the operator's tick (§9.7, §10.5, W4b). The spec feeds it and adds no drafter. The yes is the playbook's tick, given
-  to the operator in either direction for these triggers (C14). Until W4b, cases are shadow only.
+  (§9.7, §10.5, W4b). The spec feeds it and adds no drafter and no door. The yes is the practice lane's operator publish
+  door (Overlord design Table 11.1e), written for the operator's own entries; this spec also routes entries the three
+  new triggers seed through it. The no is the proposal lapsing, because `main` has no dismiss to reuse. Both doors are
+  W4b's; until then cases are shadow only (C14).
+- **`off-run-occurrences-wait`.** The brief asks for recurrence "across sessions and days", including hook refusals.
+  `casesDue` reads only run-bound `run_events` rows with a programme, as the Overlord design specifies. The spec keeps
+  that: a deny in a top-level session is stored as a report but is not case evidence until the case lane gains an
+  off-run key and a typed evidence reference (C15).
 
 The first draft's `loop-three-from-the-brief` was wrong and is withdrawn: Kiro Crew's `taskrunner.md` "Cycle Detection"
 already has the three-in-a-row rule.
@@ -107,6 +126,26 @@ already has the three-in-a-row rule.
 | Dropped-finding residue | The ask-list arming metric counts unchecked as well as unclassed. The class rule names only the `ask` kind of the shared release door. "Three hook-free pieces" now reads two. Figure 7 draws the loop notice to the recurring-failure detector. |
 | The name | "Work record" is now "work state" (`work_state_entries`, `POST /api/sessions/:id/work-state`), because `GET /api/runs/:id/record` already exists. |
 
+Fix round 1's R2 row is superseded by fix round 2's A below: there is no `turn_reports` table any more.
+
+## 4a. Fix round 2 (review 4616, ruled by call 2732)
+
+| Ruling | What changed |
+|---|---|
+| A, one copy | The `turn_reports` table is gone. The door judges the turn when the Stop report arrives. On `send` it masks, caps and fences the text at the write into the mail, and the mail is its one copy, kept and pruned as mail is. The residual now says it plainly: every mail body is readable by any session holding the box token (`GET /api/mail/:id`, the programme listing), so a turn report is as exposed as any mail and no more. Only Overlord-role mail is recipient-only. |
+| B, the thread note | The body carries the next step of the worker's own thread note keyed to the run, never the coordinator's. It is masked with the same egress masker at the write into the mail and sits inside the same untrusted block as the reply. |
+| C, shadow once-only | A shadow `send` writes its own observation, `turn-report-shadow:<stopAt>`, with one feed line, so the would-send count counts turns. B's shadow does the same with `loop-shadow:<fp>`. A red case covers two passes over one turn. |
+| D, G narrows first | G's first change makes `readerEventsSince` an allow list (`reader-start`, `reader-stop`, `readers-clear`), with a red case that an unknown kind never feeds `readersRunning`. Only then does the door store `deny` and `loop`; `turn-end` is never stored there. |
+| E, the plumbing grammar | Only Bash can be plumbing. The command splits into segments at `;`, `&&`, `\|\|`, `\|` and newlines. A segment's head is the client when its basename is in `commandNames('api')`, or when it is a variable the same command assigned such a path (the worker skill's `API=` form). A listed verb follows: mail, whoami, timer, peers, runs, `work-state` and `note`. A call is plumbing only when every segment is. A mail read never restarts the clock; a mail send is counted from the mail table. The red cases use the nudge's exact text. The list is `ccd/lib/plumbing.json`, pinned by a server test (advisory F8). |
+| F, the tail | The arm reads the same 4 MiB tail as the Overlord's reply arm. The jq answers `text`, `no-text` or `start-not-in-tail`. The last reports "could not be read", never quiet, and its tool count is unmeasured, never 0. Red cases added. |
+| G, what a child gains | Section 1.1 lists four things: its turn report, the printing of its work state, `work-state set` and `show` for its own session, and a thread note keyed to its own run. The gate table gains the work-state door and the notes door's run key. The new note rule reads `bindingsOf(caller).worker({ incarnation })`, so a reused session id owns nothing. The "cannot write a thread note" line is marked as `main` today. |
+| H, the lesson's yes and no | Measured: `main` has no practice door, no publish door and no dismiss. The yes is the practice lane's operator publish door (Overlord design Table 11.1e, W4b), and the no is the proposal lapsing; no door is added. The weekly notice is one feed line, with no push and no item. Recorded as `lesson-yes-is-the-publish-door`, and listed under Later with W4b. |
+| I, 6.3 buildable | Narrowed to what `casesDue` reads. Every occurrence is a run-bound `run_events` observation (`loop:`/`loop-shadow:`, `practice:hook-deny:`, `practice:red-check:`, plus today's stall rows), each with one writer. The exact change to `casesDue` is stated: a parser table keyed by detail prefix, episodes keyed `run \| kind \| key`, and the signature map over every parsed kind. The run id, the programme requirement and the evidence column are unchanged. `run_events` is never pruned, so retention is moot (advisory F5). Off-run occurrences wait (`off-run-occurrences-wait`). `landing_check_failures` is dropped. Red cases added. |
+| K, the hex mask | Only `0x` runs and runs of 7 or more hex characters with at least one letter `a` to `f` are masked; digit runs are kept. Red cases: two errors differing only in an 8-digit number stay two; two differing only in letter-bearing hex become one. Test location lines are restored, and the borrowed parts are recorded (`loop-mask-borrowed-from-recurrence`). |
+| L, the residual's wording | No skill clause covers fenced text in mail, so the design relies on the fence alone, and a fence is a request to the model, not a wall. A pinned coordinator clause is listed under Later, if the shadow period shows the need. |
+| O7 and O8 | Each takes an empty `CLASS_COVERS` entry, so no cover ever satisfies it. The question otherwise stands. |
+| Advisories | F5 is moot under I. F7 is moot under A: there is no table. F8 is applied (the JSON list). P6 is applied (`health` occurrences are W2's `programme_health` rows, not W4b's). The C2-8 residue is also fixed: the assignment edges are only `awaiting-review` and `merging` to `working`, read through `stallReactivation`, and `closing` is not named. |
+
 ## 5. Findings the ledger may want
 
 - **`operator-class-named-not-read`.** Coordinator clause 24 tells coordinators to raise items "with `operatorClass`",
@@ -115,6 +154,9 @@ already has the three-in-a-row rule.
 - **`reader-lane-reads-unknown-kinds`.** `hookReportStore.ts#readerEventsSince` selects `kind NOT IN ('witness',
   'model-switch')`, so any new stored report kind reaches the readers' lane. Its row-narrowing makes such a read
   unmeasured rather than wrong, but a kind list is safer. Spec §6.3 names it.
+- **`turn-reply-overloads-empty`.** `ccd/lib/transcript.jq`'s `turn_reply` answers an empty string both when a turn
+  wrote no text and when the turn's opening prompt is not in the tail. Today's one caller sends nothing on empty, so it
+  is harmless there. A caller that reports empties (spec §2) needs the two told apart.
 - **`release-reason-planned-not-built`.** The Overlord spec's ask released `operator-only` or `cannot-decide` has no
   field in `QuestionReleaseBody`, whose shape is `{kind, fromId, fromUuid}`.
 
@@ -125,6 +167,7 @@ already has the three-in-a-row rule.
     kinds.
   - Fix round 1 caught one real error this way: a semicolon in a sequence-diagram message, which ends the line in
     Mermaid. It was replaced with a comma.
+  - Fix round 2 changed Figures 2 and 6; all seven parse again.
   - The figures are unchecked on the rendered page, because the Docs reader is behind sign-in.
 - No code changed, so no test was run locally. The pull request's own checks are the proof for a docs-only change.
 
