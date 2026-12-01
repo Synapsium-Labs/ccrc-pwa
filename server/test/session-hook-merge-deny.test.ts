@@ -1559,14 +1559,16 @@ describe('the admin-merge door (D-8124)', () => {
     };
     const [mergeRe, cut, doorRe] = run('printf "%s\\0%s\\0%s" "$GH_MERGE_RE" "$CCD_DOOR_CUT" "$CCD_DOOR_RE"').split('\0') as [string, string, string];
     expect(mergeRe.split(cut).length, 'the cut occurs once in GH_MERGE_RE').toBe(2);
-    const headEnd = doorRe.indexOf('ccd[ \t]+pr-admin-merge');
+    const headEnd = doorRe.indexOf('(ccd|ovd)[ \t]+pr-admin-merge');   // both of ccd's names (rebrand phase 3)
     expect(headEnd, 'the door tail follows the head').toBeGreaterThan(0);
     expect(mergeRe.startsWith(doorRe.slice(0, headEnd)), 'CCD_DOOR_RE\'s head is GH_MERGE_RE\'s, character for character').toBe(true);
     const verdicts = (cmds: string[]): boolean[] =>
       run('for c in "$@"; do if [[ "$c" =~ $CCD_DOOR_RE ]]; then echo 1; else echo 0; fi; done', ...cmds).trim().split('\n').map((x) => x === '1');
     const yes = ['ccd pr-admin-merge --repo a/b', 'GH_TOKEN=x ccd pr-admin-merge', 'env ccd pr-admin-merge x', 'echo ok; ccd pr-admin-merge',
-      'x=$(ccd pr-admin-merge y)', 'timeout 60 ccd pr-admin-merge x', '~/.local/bin/ccd pr-admin-merge x', 'ccd pr-admin-merge;echo', 'ccd\tpr-admin-merge'];
-    const no = ['ccd pr-admin-mergex', 'echo ccd pr-admin-merge', 'xccd pr-admin-merge', 'ccd pr-state', 'gh pr merge 42', 'ccd pr-admin-merg'];
+      'x=$(ccd pr-admin-merge y)', 'timeout 60 ccd pr-admin-merge x', '~/.local/bin/ccd pr-admin-merge x', 'ccd pr-admin-merge;echo', 'ccd\tpr-admin-merge',
+      'ovd pr-admin-merge --repo a/b', 'env ovd pr-admin-merge x', '~/.local/bin/ovd pr-admin-merge x'];   // ccd's second name (rebrand phase 3)
+    const no = ['ccd pr-admin-mergex', 'echo ccd pr-admin-merge', 'xccd pr-admin-merge', 'ccd pr-state', 'gh pr merge 42', 'ccd pr-admin-merg',
+      'xovd pr-admin-merge', 'ovd pr-state'];
     expect(verdicts(yes), `matched: ${yes.join(' | ')}`).toEqual(yes.map(() => true));
     expect(verdicts(no), `matched: ${no.join(' | ')}`).toEqual(no.map(() => false));
   });

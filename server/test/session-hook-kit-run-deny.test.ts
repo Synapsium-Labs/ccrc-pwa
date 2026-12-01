@@ -85,10 +85,10 @@ describe('the child\'s hand-run deny (Kit W3 PR B)', () => {
     expect(d).not.toContain(REASON);
   });
 
-  it('the deny file layer: CHILD_DENY_RULES names `ccd kit-run` for any upstream id, right after ws-add', () => {
+  it('the deny file layer: CHILD_DENY_RULES names `kit-run` under both command names for any upstream id, right after ws-add\'s pair', () => {
     for (const rules of [CHILD_DENY_RULES, childDenyRules('upstream-a')]) {
-      expect(rules).toContain('Bash(ccd kit-run:*)');
-      expect(rules.indexOf('Bash(ccd kit-run:*)')).toBe(rules.indexOf('Bash(ccd ws-add:*)') + 1);
+      const at = rules.indexOf('Bash(ccd ws-add:*)');
+      expect(rules.slice(at, at + 4)).toEqual(['Bash(ccd ws-add:*)', 'Bash(ovd ws-add:*)', 'Bash(ccd kit-run:*)', 'Bash(ovd kit-run:*)']);
     }
   });
 });

@@ -558,10 +558,10 @@ _tinert() {   # <string with its marks> <1 when a pipe is on it> -> 0 when no co
     fi
     case "${TW[0]}" in
       fi|done) [ "$marked" = 0 ] || strict=1 ;;
-      cat|tee|gh|git|node|python|python3|jq|sed|awk|grep|rg|head|tail|wc|sort|uniq|tr|cut|base64|curl|ccrc-api \
+      cat|tee|gh|git|node|python|python3|jq|sed|awk|grep|rg|head|tail|wc|sort|uniq|tr|cut|base64|curl|ccrc-api|overlord-api \
         |echo|printf|read|cd|pwd|ls|mkdir|rmdir|touch|rm|cp|mv|ln|chmod|sleep|date|export|unset|set \
         |test|'['|'[['|:|true|false) ;;
-      npx|bunx|pnpx|npm|pnpm|yarn|bun|vitest|jest|tsc|vue-tsc|tsgo|playwright|stryker|ccrc|ccrc-test)
+      npx|bunx|pnpx|npm|pnpm|yarn|bun|vitest|jest|tsc|vue-tsc|tsgo|playwright|stryker|ccrc|overlord|ccrc-test)
         [ "$marked" = 0 ] && [[ "$line" != *'$'* ]] && _tprogram "${TW[@]}" || return 1
         tier=1 ;;
       *) return 1 ;;
@@ -587,8 +587,8 @@ _tprogram() {   # <command word> <word>... -> 0 when what runs is a test program
       [[ "${1:-}" != *[!A-Za-z0-9:_-]* ]] || return 1
       case "${1:-}" in test*|t|tst|typecheck*|build*|lint*|check*|install|i|ci) return 0 ;; esac
       return 1 ;;
-    ccrc|ccrc-test)
-      if [ "$1" = ccrc ]; then [ "${2:-}" = test ] || return 1; shift; fi
+    ccrc|overlord|ccrc-test)   # `overlord` is ccrc's second name (rebrand phase 3, `commandNames` in shared/api.ts)
+      if [ "$1" != ccrc-test ]; then [ "${2:-}" = test ] || return 1; shift; fi
       shift
       while [ $# -gt 0 ]; do case "$1" in --) shift; break ;; -*) shift ;; *) break ;; esac; done
       _tprogram "$@"; return ;;
@@ -606,8 +606,8 @@ _tcmd_heavy() {   # <wide> <how: argv, shell or hook> <command> [<arg>...] -> 0 
   ((n > 0)) || return 1
   p="${a[0]##*/}"
   case "$p" in
-    ccrc|ccrc-test)
-      if [ "$p" = ccrc ]; then [ "${a[1]:-}" = test ] || return 1; a=("${a[@]:2}"); else a=("${a[@]:1}"); fi
+    ccrc|overlord|ccrc-test)
+      if [ "$p" != ccrc-test ]; then [ "${a[1]:-}" = test ] || return 1; a=("${a[@]:2}"); else a=("${a[@]:1}"); fi
       while [ ${#a[@]} -gt 0 ]; do case "${a[0]}" in --) a=("${a[@]:1}"); break ;; -*) a=("${a[@]:1}") ;; *) break ;; esac; done
       _tstrip "${a[@]}"
       # `ccrc test -- systemd-run … <test>`: the inner systemd-run moves the run out of the slice the wrapper put it in,

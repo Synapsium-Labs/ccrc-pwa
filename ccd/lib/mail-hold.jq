@@ -95,7 +95,7 @@ def mh_acts:
     (capture(mh_git + "(?<v>merge|pull|rebase)" + mh_end + "(?<r>(?:" + mh_tok + "|[ \\t])*)"; "g")
       | .v as $v | select(.r | gsub("\\$\\([^()]*\\)"; "_") | test("(?:^|[ \\t])" + mh_target($v) + mh_end)) | "git " + $v),
     (if test(mh_head + "gh" + mh_gh + "[ \\t]+pr" + mh_gh + "[ \\t]+merge" + mh_end) then "gh pr merge" else empty end),
-    (if test(mh_head + "ccd[ \\t]+pr-admin-merge" + mh_end) then "ccd pr-admin-merge" else empty end) ];
+    (if test(mh_head + "(?:ccd|ovd)[ \\t]+pr-admin-merge" + mh_end) then "ccd pr-admin-merge" else empty end) ];
 
 # The acts on raw text, word by word, segment by segment: the over-cap and unfinished read (fail closed). Segments end
 # at `;` `&` `|` and newlines, never inside a `"…"` span (a `$(…)` in it, with its own inner `"…"`, consumed whole), a
@@ -113,7 +113,7 @@ def mh_rawacts:
               ($g | capture(w("(?<v>merge|pull|rebase)")) | .v as $v | select($g | mh_after(w($v)) | test(w(mh_target($v)))) | "git " + $v)
          end),
       (if ((mh_after(w("gh")) // "") | mh_after(w("pr")) // "" | test(w("merge"))) then "gh pr merge" else empty end),
-      (if ((mh_after(w("ccd")) // "") | test(w("pr-admin-merge"))) then "ccd pr-admin-merge" else empty end) ];
+      (if ((mh_after(w("(?:ccd|ovd)")) // "") | test(w("pr-admin-merge"))) then "ccd pr-admin-merge" else empty end) ];
 
 # The sender map (spec §3.5): a fixed two-case map of the marker's role word; any other word renders no text.
 def mh_sender: if . == "coordinator" then "its coordinator" elif . == "overlord" then "the Overlord" else null end;
@@ -137,7 +137,7 @@ def mh_overcap($b; $cap): " This command is \($b) bytes, over the hook's \($cap)
 # RESIDUALS, beside the gated acts': a head the head grammar does not read; a `ccrc-api` reached through a substitution
 # (`$(command -v ccrc-api) mail ack`) or an alias; an ANSI-C quoted verb (`mail $'ack'`); an earlier `exec > f`.
 def mh_redir: "(?:(?:[0-9]+|&|\\{[A-Za-z_][A-Za-z0-9_]*\\})?(?:>>|>\\||>&|>)|[0-9]*<[<>&]?)[ \\t]*(?:\"[^\"]*\"|'[^']*'|[^\\s;&|()<>]*)";
-def mh_ack: mh_head + "[\"']?(?:[^\\s;&|()\"']*ccrc-api|\\$[A-Za-z_][A-Za-z0-9_]*|\\$\\{[^}\\s]*\\})[\"']?[ \\t]+mail[ \\t]+"
+def mh_ack: mh_head + "[\"']?(?:[^\\s;&|()\"']*(?:ccrc|overlord)-api|\\$[A-Za-z_][A-Za-z0-9_]*|\\$\\{[^}\\s]*\\})[\"']?[ \\t]+mail[ \\t]+"
   + "(?:(?<a>ack)(?=[\\s;&|()<>\"']|$)(?:[ \\t]+(?<n>[1-9][0-9]{0,9})(?=[\\s;&|()<>#]|$))?|(?<i>inbox)(?=[\\s;&|()<>\"']|$)(?<r>(?:[ \\t]+|" + mh_redir + ")*))"
   + "(?=(?<e>\\|&|\\|\\||\\||&&|&|;|\\n|\\)|$)|(?<x>))";
 # Whether an inbox only shows, from its run of redirections and what ends it: `cmd_inbox` shows only when its standard
