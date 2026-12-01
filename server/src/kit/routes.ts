@@ -133,12 +133,13 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const layerOf = (scope: KitLayerScope, key: string): KitLayer | null => view.layers.find((l) => l.scope === scope && l.key === key) ?? null;
     const rows = fleet.filter((s) => rowStanding(s) !== 'gone').map((s) => {
       const session: DriftSession = { sessionId: s.id, account: measuredWrapperOf(s), project: s.project, role: lane?.roles.get(s.id) ?? 'unmeasured' };
+      // Kit W2: the pin re-measured against the route's `kit` (`kitPinViewIn`), which the drift also reads for a live pin that holds.
+      const pin = kitPinViewIn(pins, s.id);
       const row = driftOf(session, census, (role) => decideKit({
         role, profile: FLEET_ROLES[role].launchProfile, roleLayer: layerOf('role', role), projectLayer: layerOf('project', s.project),
         flowPackages: [], store: view,
-      }), seeded);
-      // Kit W2: the pin re-measured against the route's `kit` (`kitPinViewIn`).
-      return { ...row, pin: kitPinViewIn(pins, s.id) };
+      }), seeded, line.ccrcPackage, pin);
+      return { ...row, pin };
     });
     // The drift's own count of its homes (the parts a row reports on), not the seed's.
     return { ok: true, rows, census: driftHomesOf(line), rolesAt: lane?.at ?? null } satisfies KitDriftAnswer;

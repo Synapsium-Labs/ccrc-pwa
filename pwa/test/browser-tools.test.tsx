@@ -61,7 +61,7 @@ describe('browserMcpView: what a session asked and what its run applied (D-8121)
     // Its own field wins over the box default.
     expect(browserMcpView(live({ route: route({ browser: 'on' }), browserMcp: 'on' }), 'off')).toMatchObject({ next: 'on', queued: false });
     expect(browserLine(browserMcpView(live({ route: null, browserMcp: null }), 'off')))
-      .toBe('This run started before ccrc managed browser tools, so it has what its account enables. It follows the box default, off, from its next restart.');
+      .toBe('This run started before Overlord managed browser tools, so it has what its account enables. It follows the box default, off, from its next restart.');
   });
 
   it('says it in one line', () => {
@@ -90,7 +90,7 @@ describe('browserBoxOf and the count (D-8121)', () => {
     ]);
     // A pane with no record runs what its account enables, which the console cannot see: counted apart, never as using.
     expect(c).toEqual({ running: 4, using: 1, queued: 1, unrecorded: 1 });
-    expect(browserCountLine(c)).toBe('1 of 4 running sessions uses a browser. 1 more started before ccrc managed browser tools and runs what its account enables. 1 will change at its next start.');
+    expect(browserCountLine(c)).toBe('1 of 4 running sessions uses a browser. 1 more started before Overlord managed browser tools and runs what its account enables. 1 will change at its next start.');
     // With the box default read (off), the unrecorded pane's next start is a change too.
     expect(browserFleetCount([live({ id: 'c', browserMcp: null }), live({ id: 'f', browserMcp: null })], 'off'))
       .toEqual({ running: 2, using: 0, queued: 2, unrecorded: 2 });

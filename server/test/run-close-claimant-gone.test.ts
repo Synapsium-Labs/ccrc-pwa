@@ -448,7 +448,7 @@ describe('armed: the group\'s own choice or marker acts, and no other group\'s d
     const run = r.coord.db.prepare('SELECT state, closedBy, closeDetail FROM runs WHERE id = ?').get(id) as { state: string; closedBy: string; closeDetail: string };
     expect(run.closedBy).toBe('sweep');
     expect(run.closeDetail).toBe('expired:claimant-gone');
-    expect(r.feed()).toContain(`ccrc closes programme-a`);
+    expect(r.feed()).toContain(`Overlord closes programme-a`);
   });
 
   it('E3s closes only after 24 h, and E5 on the very next pass', async () => {

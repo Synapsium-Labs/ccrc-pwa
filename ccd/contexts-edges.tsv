@@ -80,6 +80,10 @@ _idle_for_keystroke -> _tmux_t
 _inflight_write -> _compact_lock_acquire
 _inflight_write -> _compact_lock_release
 _keep_awake_ours -> _fresh_pick_field_to
+_kit_launch_ok -> _reg_get_to
+_kit_live_compose -> _reg_get
+_kit_pin_read -> _reg_get_to
+_kit_pin_read -> _route_valid
 _kit_spawn_compose -> _reg_get_to
 _kit_spawn_compose -> _reg_set
 _kit_spawn_compose -> _route_valid
@@ -183,6 +187,7 @@ _route_type_model -> _tmux_t
 _route_type_model -> _tmx
 _route_unmeasured_note -> _route_note_floored
 _route_unread_note -> _route_note_floored
+_route_valid -> _kit_entries_ok
 _route_wanted_to -> _route_effort_for_to
 _route_wanted_to -> _route_peek_to
 _session_hard_blocked -> _pane_born
@@ -251,6 +256,8 @@ _supervised_start -> _reg_get
 _supervised_start -> _rw_field
 _swap_idle_gate -> _pane_measurable
 _swap_idle_gate -> _tmux_t
+_swap_refuse -> _kit_launch_ok
+_swap_refuse -> _kit_refused
 _swap_refuse -> _profile_launch_ok
 _swap_refuse -> _profile_refused
 _swap_refuse -> _svc_reset_failed
@@ -514,6 +521,8 @@ cmd_start -> _crosspool_mark
 cmd_start -> _hib_wake_clear
 cmd_start -> _id
 cmd_start -> _is_valid_wrapper
+cmd_start -> _kit_launch_ok
+cmd_start -> _kit_refused
 cmd_start -> _lc_done
 cmd_start -> _pool_mismatch_why
 cmd_start -> _pool_ok
@@ -568,6 +577,8 @@ cmd_swap -> _ci_resume_follow
 cmd_swap -> _end_record
 cmd_swap -> _graceful_stop_after
 cmd_swap -> _graceful_stop_before
+cmd_swap -> _kit_launch_ok
+cmd_swap -> _kit_refused
 cmd_swap -> _operator_choice_keep
 cmd_swap -> _operator_choice_unmark
 cmd_swap -> _profile_launch_ok

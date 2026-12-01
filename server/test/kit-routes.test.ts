@@ -498,12 +498,34 @@ describe('GET /api/kit/drift', () => {
     expect(rows.map((x: { sessionId: string; pin: unknown }) => [x.sessionId, x.pin])).toEqual([
       [ids[0], { state: 'pinned', check: 'holds', pin }],
       [ids[1], { state: 'none' }],
-      [ids[2], { state: 'unreadable', detail: 'the pin on the fleet box could not be read' }],
-      [ids[3], { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' }]]);
+      [ids[2], { state: 'unreadable', detail: 'the pin on the fleet box could not be read', route: 'shadow' }],
+      [ids[3], { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar', route: 'shadow' }]]);
     // The port unmeasured: every row says so, never none.
     r.pins.value = null;
     const unmeasured = (await json(r, 'GET', '/api/kit/drift')).body['rows'];
     expect(unmeasured.map((x: { pin: unknown }) => x.pin)).toEqual(ids.map(() => ({ state: 'unreadable', detail: 'the pins of this listing were not measured' })));
+  });
+
+  it('Kit W2 fix round 1: a live pin\'s launch answer rides its row (one answer per pin, kitPinComposeOf); a shadow pin and none carry none', async () => {
+    const r = await rig({ seeded: true });
+    const entries = [{ name: 'ccrc', version: 'builtin', builtin: true }];
+    const base = { role: 'reviewer' as const, digest: kitDigestOf(entries), entries, ccrcVersion: '0123456789ab', at: 9, recordDetail: null };
+    const liveRoute = encodeKitRoute({ mode: 'live', role: 'reviewer', digest: base.digest, entries })!;
+    const ids = ['acct-a-project-a', 'acct-b-project-a', 'acct-c-project-a', 'acct-d-project-a', 'acct-e-project-a'];
+    r.fleet.sessions = ids.map((id) => session(id, id.slice(0, 6), 'project-a'));
+    r.pins.value = new Map<string, KitPinFacts>([
+      [ids[0]!, { pin: { ...base, mode: 'live', record: 'ok' }, route: liveRoute, routeUnreadable: false }],
+      [ids[1]!, { pin: { ...base, mode: 'live', record: 'package-absent', recordDetail: 'pkg-b' }, route: liveRoute, routeUnreadable: false }],
+      [ids[2]!, { pin: { ...base, mode: 'live', record: 'ok' }, route: undefined, routeUnreadable: true }],
+      [ids[3]!, { pin: { ...base, mode: 'shadow', record: 'ok' }, route: liveRoute, routeUnreadable: false }],
+    ]);
+    const rows = (await json(r, 'GET', '/api/kit/drift')).body['rows'];
+    expect(rows.map((x: { sessionId: string; launch?: unknown }) => [x.sessionId, x.launch])).toEqual([
+      [ids[0], { state: 'composes' }],
+      [ids[1], { state: 'refused', word: 'package-absent:pkg-b' }],
+      [ids[2], { state: 'unmeasured' }],
+      [ids[3], undefined],
+      [ids[4], undefined]]);
   });
 
   it('a session whose presence is doubt is still listed: unmeasured is never dropped (rowStanding, D-6908)', async () => {
@@ -648,7 +670,7 @@ describe('GET /api/kit/drift', () => {
       app = liveApp;
       const rows = (await liveApp.inject({ method: 'GET', url: '/api/kit/drift' })).json().rows;
       expect(rows.map((x: { sessionId: string; pin: unknown }) => [x.sessionId, x.pin])).toEqual([
-        ['acct-a-project-a', { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar' }],
+        ['acct-a-project-a', { state: 'unreadable', detail: 'the pin on the fleet box is not of its grammar', route: 'other' }],
         ['acct-b-project-a', { state: 'none' }]]);
     } finally {
       await app?.close();

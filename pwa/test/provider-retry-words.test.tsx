@@ -55,11 +55,11 @@ describe('the words', () => {
     expect(text({ providerRetry: retry({ nextAt: new Date(2026, 10, 26, 0, 3).getTime() }) })).toBe('Provider overloaded, retrying 00:03 · 26 Nov');
   });
   it('the title says ccrc acts by itself, how many in a row and, held, what can hold it', () => {
-    expect(providerRetryNote(s(), NOW)!.title).toBe('The turn ended on a provider error. ccrc tells the session to continue by itself.');
+    expect(providerRetryNote(s(), NOW)!.title).toBe('The turn ended on a provider error. Overlord tells the session to continue by itself.');
     expect(providerRetryNote(s({ providerRetry: retry({ attempts: 3 }) }), NOW)!.title)
-      .toBe('3 provider errors in a row since 14:50. ccrc tells the session to continue by itself.');
+      .toBe('3 provider errors in a row since 14:50. Overlord tells the session to continue by itself.');
     expect(providerRetryNote(s({ providerRetry: retry({ nextAt: null }) }), NOW)!.title)
-      .toBe('The turn ended on a provider error. ccrc tells the session to continue by itself, but something holds that now: unsent text in its box, an open dialog, a question or a usage limit.');
+      .toBe('The turn ended on a provider error. Overlord tells the session to continue by itself, but something holds that now: unsent text in its box, an open dialog, a question or a usage limit.');
   });
   it('nothing: no field, null, a later phase, a malformed one, a pane that is gone, a sleeping session', () => {
     expect(text({ providerRetry: null })).toBeNull();
@@ -80,7 +80,7 @@ describe('the fleet row: the status word, in place of its own', () => {
   it.each(['idle', 'done', 'working'] as const)('a %s row says it, in the calm tone', (bucket) => {
     const f = sessionFacts({ session: s({ bucket, status: bucket === 'working' ? 'busy' : 'idle' }), now: NOW });
     expect(cardFacts(f).status.text).toBe('Provider overloaded, retrying 14:52');
-    expect(cardFacts(f).status.title).toContain('ccrc tells the session to continue');
+    expect(cardFacts(f).status.title).toContain('Overlord tells the session to continue');
     expect(f.stateTone).toBe('idle');
   });
   it('a coordinator with busy workers says it, not that it waits on them', () => {
@@ -107,13 +107,13 @@ describe('the fleet row: the status word, in place of its own', () => {
     const wc = { kind: 'question' as const, parentId: 'lane-b-project-a', since: NOW - 1, notifyAt: NOW + 1 };
     const f = sessionFacts({ session: s({ bucket: 'working', status: 'busy', withCoordinator: wc }), now: NOW });
     expect(cardFacts(f).status.text).toMatch(/^with coordinator/);
-    expect(headerFacts(f).find((x) => x.key === 'status')?.title).not.toContain('ccrc tells');
+    expect(headerFacts(f).find((x) => x.key === 'status')?.title).not.toContain('Overlord tells');
   });
   it('every card fact is a header fact, in every form', () => {
     for (const over of [{}, { bucket: 'working' as const }, { bucket: 'attention' as const }, { providerRetry: retry({ nextAt: null }) }]) {
       const f = sessionFacts({ session: s(over), now: NOW });
       expect(cardWithinHeader(cardFacts(f), headerFacts(f))).toEqual([]);
-      expect(headerFacts(f).find((x) => x.key === 'status')?.title).toContain('ccrc tells the session');
+      expect(headerFacts(f).find((x) => x.key === 'status')?.title).toContain('Overlord tells the session');
     }
   });
 
@@ -142,7 +142,7 @@ describe('the session screen: the status line', () => {
     for (const bucket of ['idle', 'done', 'working'] as const) {
       expect(chip({ bucket, status: bucket === 'working' ? 'busy' : 'idle' })).toMatchObject({ word: 'Provider overloaded, retrying 14:52', variant: 'idle' });
     }
-    expect(chip({}).title).toContain('ccrc tells the session to continue');
+    expect(chip({}).title).toContain('Overlord tells the session to continue');
   });
   it('a session that waits on you says both, and promises no time', () => {
     expect(chip({ bucket: 'attention', dialogPending: true }))
@@ -193,7 +193,7 @@ describe('the run row: in place of "turn failed" and "quiet"', () => {
     expect(workerSeenNote(run('done', 3 * 3_600_000), NOW, QUIET)).toMatchObject({ word: 'last seen 3h ago · quiet', quiet: true });
     const q = workerSeenNote(run('done', 3 * 3_600_000), NOW, QUIET, s())!;
     expect(q).toMatchObject({ word: 'last seen 3h ago · Provider overloaded, retrying 14:52', quiet: false });
-    expect(q.title).toContain('ccrc tells the session to continue');
+    expect(q.title).toContain('Overlord tells the session to continue');
     expect(q.title).not.toContain('quiet time');
   });
   it('a worker that owes none, and an open turn, read as before', () => {

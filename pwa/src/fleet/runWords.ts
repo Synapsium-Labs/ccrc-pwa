@@ -1103,7 +1103,7 @@ export function resumeShown(
  *  say "closes" and shadow ones "would close"; a clock at zero or past reads "soon" when armed and "now" in shadow. */
 export function pendingCloseLine(p: ProgrammePendingClose, nowMs: number): string {
   const when = closeWhen(p.soonestAt, nowMs) ?? (p.armed ? 'soon' : 'now');
-  return `${STUCK_HEADING[p.reason]}: ${p.count} · ccrc ${p.armed ? 'closes' : 'would close'} ${p.count === 1 ? 'it' : 'them'} ${when}`;
+  return `${STUCK_HEADING[p.reason]}: ${p.count} · Overlord ${p.armed ? 'closes' : 'would close'} ${p.count === 1 ? 'it' : 'them'} ${when}`;
 }
 
 /** A programme's open runs as its page lists them (spec §8.5): one entry per wave, newest wave first, each work run with the

@@ -29,7 +29,7 @@ const BOX_TOKEN = `boxtok_${'Q'.repeat(40)}`;
 /** Spec 4.2, written out: the frame's sandbox tokens, in order, and the three it must never hold. */
 const SPEC_SANDBOX = ['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-modals', 'allow-downloads', 'allow-pointer-lock'];
 const NEVER = ['allow-top-navigation', 'allow-popups-to-escape-sandbox', 'allow-storage-access-by-user-activation'];
-const ENDED_SENTENCE = 'This artifact link has ended. Open it again from ccrc.';
+const ENDED_SENTENCE = 'This artifact link has ended. Open it again from Overlord.';
 const FORBIDDEN = 'Forbidden.';
 
 type On = Extract<ArtifactConfig, { state: 'on' }>;
@@ -261,17 +261,17 @@ describe('wrapper: the bar', () => {
     const committed = mint(r, committedInput());
     const draft = mint(r, draftInput());
     const c = textOf((await r.get(committed.token)).body);
-    expect(c).toContain('This is not ccrc');
-    expect(c).toContain('never type your ccrc passphrase here');
+    expect(c).toContain('This is not Overlord');
+    expect(c).toContain('never type your Overlord passphrase here');
     expect(c).toContain('Runs its own code');
     // Closing the tab does not end the link (spec 7, A11): the hint says Revoke does, and never that closing does.
-    expect(c).toContain('Close this tab when you are done; Revoke in ccrc ends the link.');
+    expect(c).toContain('Close this tab when you are done; Revoke in Overlord ends the link.');
     expect(c).not.toMatch(/close this tab to end/i);
     expect(c).toContain(`Artifact · project-a · specs/x/page.html · at ${COMMIT.slice(0, 7)}`);
     expect(c).not.toContain(COMMIT.slice(0, 8));
     expect(c).not.toContain('draft');
     const d = textOf((await r.get(draft.token)).body);
-    expect(d).toContain('This is not ccrc');
+    expect(d).toContain('This is not Overlord');
     expect(d).toContain('Artifact · project-a · specs/x/page.html · draft');
     expect(d).not.toContain(' at ');
     expect(d).not.toContain(COMMIT.slice(0, 7));
@@ -359,9 +359,9 @@ describe('wrapper: the fence and the ended link', () => {
     // The page still works for the capability that was touched.
     expect((await r.get(live.token)).statusCode).toBe(200);
     // The sentence, exactly, in a page with no script and nothing it loads.
-    expect(ENDED_SENTENCE).toBe('This artifact link has ended. Open it again from ccrc.');
+    expect(ENDED_SENTENCE).toBe('This artifact link has ended. Open it again from Overlord.');
     expect(ARTIFACT_ENDED_BODY).toContain(`<p>${ENDED_SENTENCE}</p>`);
-    expect(textOf(ARTIFACT_ENDED_BODY).replace(/ccrc artifacts/, '').trim()).toBe(ENDED_SENTENCE);
+    expect(textOf(ARTIFACT_ENDED_BODY).replace(/Overlord artifacts/, '').trim()).toBe(ENDED_SENTENCE);
     expect(ARTIFACT_ENDED_BODY.toLowerCase()).not.toMatch(/<script|<link|<img|<iframe|src=|href=|http/);
     expect(ARTIFACT_ENDED_BODY.startsWith('<!doctype html>')).toBe(true);
   });

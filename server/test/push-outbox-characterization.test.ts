@@ -260,7 +260,7 @@ const releaseRig = async (e: Env): Promise<WatcherRig> => {
   return r;
 };
 const RELEASE: PushPayload = {
-  title: 'ccrc v0.0.9 is out', body: 'On stable — fleet and server are on v0.0.7. Tap to see what\'s new.',
+  title: 'Overlord v0.0.9 is out', body: 'On stable — fleet and server are on v0.0.7. Tap to see what\'s new.',
   tag: 'release-v0.0.9', url: '/settings/updates',
 };
 

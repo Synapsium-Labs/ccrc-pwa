@@ -1540,7 +1540,7 @@ describe('updateErrorText — the update routes\' refusals, read code-first (W3 
     'refused-by-node': 'That node refused this release when it failed verification — acknowledge the node to clear the refusal first.',
     'stamp-unread': 'That node’s build stamp could not be read, so nothing can say whether the release is newer — nothing was requested.',
     'floor-unread': 'That node’s floor has not been measured yet, so nothing can say whether the release is above it — nothing was requested.',
-    'no-detach-cap': 'That node’s ccrc predates the one-tap — update it once from its own shell — or it is macOS, which cannot be moved from here.',
+    'no-detach-cap': 'Overlord on that node predates the one-tap — update it once from its own shell — or it is macOS, which cannot be moved from here.',
     'no-rollback-cap': 'That node cannot roll back on request yet — update it once from its own shell.',
     // Wave 8 item C: the sentence is `noBundleRollbackText(null)`, not a hand-typed copy — the same text
     // `UPDATE_ERROR_TEXT['no-bundle']` is (lib/api.ts), so a divergence between the two spellings would show

@@ -26,7 +26,7 @@ export const WRAPPER_FRAME_NAME = 'artifact';
  *  session-ended token, so the answer says nothing about which. */
 export const ARTIFACT_ENDED_BODY =
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-  + '<title>ccrc artifacts</title></head><body><p>This artifact link has ended. Open it again from ccrc.</p></body></html>';
+  + '<title>Overlord artifacts</title></head><body><p>This artifact link has ended. Open it again from Overlord.</p></body></html>';
 
 /** The bar's stylesheet, as one constant: the document's CSP admits it by its hash (`style-src 'sha256-…'`), so nothing else can
  *  style the page, and it loads nothing (no `url()`, no `@import`). Whatever is written here is exactly what the `<style>` holds. */
@@ -48,7 +48,7 @@ export const WRAPPER_STYLE =
 /** The bar's close hint (spec 4.2, "a Close hint"). Closing the tab does NOT end the link: the capability lives until Revoke, its
  *  idle hour, its absolute expiry, its session's end or a restart (spec 3.3, and 7's A11: a URL carried out of the page keeps
  *  working while someone uses it). So the hint says where the link is ended, never that closing ends it. */
-export const WRAPPER_CLOSE_HINT = 'Close this tab when you are done; Revoke in ccrc ends the link.';
+export const WRAPPER_CLOSE_HINT = 'Close this tab when you are done; Revoke in Overlord ends the link.';
 
 /** The CSP source for the stylesheet: `'sha256-<base64 of the sha256 of exactly WRAPPER_STYLE>'`, computed once. */
 export const WRAPPER_STYLE_SOURCE = `'sha256-${createHash('sha256').update(WRAPPER_STYLE).digest('base64')}'`;
@@ -87,7 +87,7 @@ export function wrapperDocument(
     + `<title>${what}</title>`
     + `<style>${WRAPPER_STYLE}</style></head><body>`
     + `<div class="bar"><span class="what">${what}</span>`
-    + '<span class="warn">Runs its own code · This is not ccrc: never type your ccrc passphrase here</span>'
+    + '<span class="warn">Runs its own code · This is not Overlord: never type your Overlord passphrase here</span>'
     + `<a class="clear" href="${esc(clearUrl)}" target="${WRAPPER_FRAME_NAME}">Clear this host's data</a>`
     + `<span class="hint">${WRAPPER_CLOSE_HINT}</span></div>`
     + `<iframe name="${WRAPPER_FRAME_NAME}" src="${esc(`${framePath}${pagePathInDir(c)}`)}" sandbox="${sandbox}"`

@@ -7,9 +7,10 @@ Spec: `docs/superpowers/specs/2026-11-19-flows-design.md` (§4 Pin, §7, §8, §
 
 The built Flows wave 2 (draft #3112, branch `flows-w2`, stacked on `flows-w1`) is brought onto main's tip by cherry-pick,
 on top of main's wave 1 (#3904, with its review fix round), which is authoritative. A programme now pins the operator's
-default flow at its newest version, once, when its row is first written; every work dispatch records, beside the brief it
-sent, the brief the pinned flow would compose. Nothing executes a flow and nothing a pin chooses changes a dispatch: the
-shadow is one `run_events` row and the mail is byte for byte what it was. coord.db takes migration **146**. Deleting a
+default flow at its newest version, once, when its row is first written; every work dispatch whose brief is queued records,
+beside the brief it sent, the brief the pinned flow would compose (since fix round 1's F7, §10, a dispatch that queues no
+brief records none; corrected by kit wave 9). Nothing executes a flow and nothing a pin chooses changes a dispatch: the
+shadow is one `run_events` row and the mail is byte for byte what it was. coord.db takes migration **147** (146 when first measured, §4). Deleting a
 pinned flow is refused with its own word, `flow-pinned`. Wave 7's two carried findings are fixed. This PR supersedes #3112;
 `flows-w2`, #3112 and the PRs stacked on it (#3113 to #3116) are untouched.
 

@@ -57,9 +57,9 @@ const listed = (r: ChildReclaimLeafSourceRow, ...leaves: ChildReclaimLeafEndRead
 
 const HORIZON = 'This line ends when the id is used for a new workspace, or 7 days after ccd recorded the reclaim; '
   + 'the feed keeps the record.';
-const CLIPS_HALF = 'ccrc never removes the clips directory; a person removes it once nothing still uses it.';
-const TMP_HALF = 'ccrc’s temp-root collector removes the temp root once it has stood idle, but only while the '
-  + 'collector is switched on, the fleet box’s ccd can collect and cleanup is not paused, and only if ccrc recorded '
+const CLIPS_HALF = 'Overlord never removes the clips directory; a person removes it once nothing still uses it.';
+const TMP_HALF = 'Overlord’s temp-root collector removes the temp root once it has stood idle, but only while the '
+  + 'collector is switched on, the fleet box’s ccd can collect and cleanup is not paused, and only if Overlord recorded '
   + 'handing that directory out; until then, or if the collector lists it for you, a person removes it once nothing '
   + 'still uses it. The temp root leaves this line once it is collected.';
 /** The found-nothing clause for ID, verbatim. */

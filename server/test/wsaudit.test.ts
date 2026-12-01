@@ -81,13 +81,13 @@ describe('refusal-token <-> sentence linkage (ccd source <-> wsaudit.ts SENTENCE
   it('every token ccd can emit has a non-fallback sentence', () => {
     const missing = ccdTokens.filter((t) => !(t in SENTENCES));
     expect(missing, `ccd can emit these but SENTENCES has no entry — the UI would show ` +
-      `"ccrc declined: <token>." for each: ${missing.join(', ')}`).toEqual([]);
+      `"Overlord declined: <token>." for each: ${missing.join(', ')}`).toEqual([]);
     // Belt and braces: go through the real function, not just the map, so a
     // future SENTENCES[token] = undefined (present key, no value) cannot slip
     // through the `in` check above.
     for (const t of ccdTokens) {
       expect(refusalSentence(t), `refusalSentence(${t}) fell back to the generic frame`)
-        .not.toBe(`ccrc declined: ${t}.`);
+        .not.toBe(`Overlord declined: ${t}.`);
     }
   });
 
@@ -113,7 +113,7 @@ describe('refusal-token <-> sentence linkage (ccd source <-> wsaudit.ts SENTENCE
 describe('refusalSentence', () => {
   it('falls back to a neutral frame for a token with no mapped copy, rather than blank', () => {
     expect(refusalSentence('some-future-token-nobody-mapped-yet'))
-      .toBe('ccrc declined: some-future-token-nobody-mapped-yet.');
+      .toBe('Overlord declined: some-future-token-nobody-mapped-yet.');
   });
 
   it('maps clips-unreadable, and says WHICH directory rather than describing a worktree', () => {
@@ -157,7 +157,7 @@ describe('refusalSentence', () => {
     // Deviation 35: fires when a `reaping` breadcrumb names a phase ccd never
     // wrote. The run refuses and destroys nothing — the sentence must say so,
     // not describe a dirty tree or a moved branch.
-    expect(refusalSentence('reaping-phase-unknown')).toMatch(/marker ccrc does not recognise/i);
+    expect(refusalSentence('reaping-phase-unknown')).toMatch(/marker Overlord does not recognise/i);
   });
 });
 
@@ -271,7 +271,7 @@ describe('parseReap', () => {
       '{"refused":"held","detail":"program:x wave:2/4 — release first: ccd ws-release --session demo-quiet-basin","paths":[]}',
       0, '');
     expect(r.refused).toBe('held');
-    expect(r.sentence).not.toBe('ccrc declined: held.');
+    expect(r.sentence).not.toBe('Overlord declined: held.');
     expect(r.sentence).toMatch(/mid-flight/i);
     // The reason string travels in `detail` and is NOT what the sheet renders
     // (`ReapSheet` renders `sentence`), so the remedy has to be in the
@@ -298,7 +298,7 @@ describe('parseReap', () => {
     expect(r.detail).toBe('');
     // No stderr text to fall back to, so the generic frame — pinned exactly,
     // since nothing else in this suite renders it verbatim.
-    expect(r.sentence).toBe('ccrc could not clean up this workspace.');
+    expect(r.sentence).toBe('Overlord could not clean up this workspace.');
   });
 });
 

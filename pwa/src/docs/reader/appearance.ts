@@ -92,7 +92,7 @@ export function readerAppearanceSupported(contract: number | 'none'): boolean {
 }
 
 /** The contract's label, ruled copy (ask 594). */
-export const READER_APPEARANCE_LABEL = 'Appearance follows ccrc Settings';
+export const READER_APPEARANCE_LABEL = 'Appearance follows Overlord Settings';
 
 export interface ReaderAppearanceOutcome {
   readonly value: Appearance;

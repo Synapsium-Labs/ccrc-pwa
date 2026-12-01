@@ -571,29 +571,29 @@ export type ChildReclaimSkipRow =
 export const CHILD_RECLAIM_SKIP = {
   // kept
   coordinating: { class: 'kept', sentence:
-    'This workspace has held a coordinator’s chair since about when it was created, holds one now, or held one at a time that cannot be placed against its creation, so ccrc treats it as a coordinator’s workspace. '
-    + 'ccrc never reclaims it on its own; a person removes it once nothing still needs it.' },
+    'This workspace has held a coordinator’s chair since about when it was created, holds one now, or held one at a time that cannot be placed against its creation, so Overlord treats it as a coordinator’s workspace. '
+    + 'Overlord never reclaims it on its own; a person removes it once nothing still needs it.' },
   'minting-run-absent': { class: 'kept', sentence:
     'The run this workspace’s child marker names is not in the coordination database, so nothing proves the workspace is finished; after a lost or rebuilt database every child reads this way. '
     + 'After a rebuild, workers may still be running in these. '
-    + 'ccrc reclaims it on its own only once nothing has touched it for seven days and stale reclaim is switched on; until then a person removes it once nothing still needs it.' },
+    + 'Overlord reclaims it on its own only once nothing has touched it for seven days and stale reclaim is switched on; until then a person removes it once nothing still needs it.' },
   'minting-run-postdates-child': { class: 'kept', sentence:
     'The run this workspace’s child marker names opened after the workspace was created, so it cannot be the run that made it: either the coordination database was rebuilt, and then every child of the old database reads this way, or the fleet box’s clock reads behind the server’s. '
     + 'After a rebuild, workers may still be running in these. '
-    + 'ccrc never reclaims it on its own; a person removes it once nothing still needs it.' },
+    + 'Overlord never reclaims it on its own; a person removes it once nothing still needs it.' },
   'reviewed-run-absent': { class: 'kept', sentence:
     'This review’s workspace holds a report the coordinator may still cite, and the run it reviewed is not in the coordination database, so nothing proves that run closed. '
-    + 'ccrc never reclaims it on its own; a person removes it once nothing still needs it.' },
+    + 'Overlord never reclaims it on its own; a person removes it once nothing still needs it.' },
   // D-5942: the one kept word a run's own close releases, so its sentence ends with that release, not the
   // common phrase. It names the reviewed run by its relation, the way every table sentence speaks (D-6024).
   'review-report-stale': { class: 'kept', sentence:
     'This review’s workspace holds a report the coordinator may still cite: the run it reviewed is still open, though this review’s own run closed more than seven days ago. '
-    + 'ccrc does not reclaim it while the run it reviewed stays open, unless nothing has touched the workspace for seven days and stale reclaim is switched on; closing or abandoning that run releases this workspace, as does Release on its item in Waiting on you, and the sweep can reclaim it then.' },
+    + 'Overlord does not reclaim it while the run it reviewed stays open, unless nothing has touched the workspace for seven days and stale reclaim is switched on; closing or abandoning that run releases this workspace, as does Release on its item in Waiting on you, and the sweep can reclaim it then.' },
   // The one kept sentence that does not end with the common phrase: that phrase would tell a person
   // to remove a main checkout, so this one tells them to remove the marker, never the checkout.
   'not-a-workspace': { class: 'kept', sentence:
     'This is a project’s main checkout carrying a child marker, and automatic reclamation never takes a main checkout. '
-    + 'ccrc never reclaims it on its own; a person removes the marker, never the checkout.' },
+    + 'Overlord never reclaims it on its own; a person removes the marker, never the checkout.' },
   // doubt
   'marker-unreadable': { class: 'doubt', sentence:
     'This workspace’s child marker could not be read, so whose child it is cannot be said. The sweep reads it again on its next pass.' },
@@ -603,7 +603,7 @@ export const CHILD_RECLAIM_SKIP = {
     'Whether this workspace’s hold belongs to its own programme could not be read, so the hold is treated as standing. The sweep reads it again on its next pass.' },
   'child-birth-unplaced': { class: 'doubt', sentence:
     'The lifecycle journal holds no dated creation of this workspace, or a removal journaled after its creation '
-    + 'that ccrc has not yet seen replaced by a newer creation, so nothing proves the run its child marker names made it. '
+    + 'that Overlord has not yet seen replaced by a newer creation, so nothing proves the run its child marker names made it. '
     + 'The sweep leaves it alone and looks again on its next pass.' },
   'minting-run-unreadable': { class: 'doubt', sentence:
     'The run this workspace’s child marker names could not be read from the coordination database. The sweep reads it again on its next pass.' },
@@ -1355,7 +1355,7 @@ export const childReclaimFailingPastCeiling = (row: ChildReclaimJournalRow, nowM
  *  the sweep, which only asks while reclamation is running). */
 export const childReclaimFailingSentence = (word: string | null): string =>
   `Every attempt to reclaim this child has failed for at least ${CHILD_RECLAIM_DEFER_CEILING_MS / 60_000} minutes. `
-  + 'While automatic reclamation is running, ccrc retries it, backing off in between. '
+  + 'While automatic reclamation is running, Overlord retries it, backing off in between. '
   + `The last failure: ${word ?? 'ccd recorded no reason.'}`;
 
 /** The last failure's word that `childReclaimFailingSentence` carries, derived
@@ -1371,7 +1371,7 @@ export const childReclaimFailingWord = (refusal: string | null, sentenceFor: (to
  *  feed row. It is CONDITIONAL for `childReclaimFailingSentence`'s reason: while `reclaim-paused` stands,
  *  or the fleet box lacks the reclaim capabilities, the item stays listed and nothing retries it. */
 export const CHILD_RECLAIM_STUCK_RETRY =
-  'While automatic reclamation runs, ccrc retries it on its long backoff; the box resumes from its breadcrumb once the tree or row is fixed.';
+  'While automatic reclamation runs, Overlord retries it on its long backoff; the box resumes from its breadcrumb once the tree or row is fixed.';
 
 /** A `reclaim` line in the STUCK class (spec §5.9): a FAILURE carrying a stuck word. ccd journals the word
  *  only through `_lc_fail`, so a refusal carrying it is not stuck. `stuckOf` is injected, because L1
@@ -1409,7 +1409,7 @@ export const childReclaimStuckKept = (sentence: string, kept: ChildReclaimKeptWo
  *  child is never asked while the hold stands, so nothing retries it then, and its long backoff resumes
  *  once the hold lifts. */
 export const CHILD_RECLAIM_STUCK_HELD =
-  'This workspace carries a hold, so ccrc does not retry it while the hold stands; its long backoff resumes once the hold lifts.';
+  'This workspace carries a hold, so Overlord does not retry it while the hold stands; its long backoff resumes once the hold lifts.';
 
 /** A stuck sentence for a HELD child (spec §5.9): the retry clause gives way to `CHILD_RECLAIM_STUCK_HELD`
  *  (`childReclaimStuckSwap`). Read by the chip (`childReclaimStatus`) and by `childReclaimAttentionWithKept`
@@ -1795,11 +1795,11 @@ const LEAF_PHRASE: Readonly<Record<LeafKeptWord, string>> = {
 const LEAF_HORIZON = `This line ends when the id is used for a new workspace, or ${LEAF_DAYS} days after ccd recorded `
   + 'the reclaim; the feed keeps the record.';
 /** What a kept clips directory's half tells a person (spec §5.9): ccrc never removes one. */
-const LEAF_CLIPS_STAYS = 'ccrc never removes the clips directory; a person removes it once nothing still uses it.';
+const LEAF_CLIPS_STAYS = 'Overlord never removes the clips directory; a person removes it once nothing still uses it.';
 /** What a kept temp root's half tells a person (spec §5.9, §5.10). True whether the temp-root collector is shadowed,
  *  armed, paused, or on a fleet box whose ccd cannot collect. */
-const LEAF_TMP_COLLECTOR = 'ccrc’s temp-root collector removes the temp root once it has stood idle, but only while '
-  + 'the collector is switched on, the fleet box’s ccd can collect and cleanup is not paused, and only if ccrc recorded '
+const LEAF_TMP_COLLECTOR = 'Overlord’s temp-root collector removes the temp root once it has stood idle, but only while '
+  + 'the collector is switched on, the fleet box’s ccd can collect and cleanup is not paused, and only if Overlord recorded '
   + 'handing that directory out; until then, or if the collector lists it for you, a person removes it once nothing '
   + 'still uses it. The temp root leaves this line once it is collected.';
 /** What a temp-root half adds when a later `collect` found nothing at its leaf (`meas.leaf` `absent`; path-identity
@@ -1930,7 +1930,7 @@ export const CHILD_RECLAIM_LEAF_KEPT_MANY_WORD: ChildReclaimLeafKeptMany['word']
 /** The sentence of a collapsed kept-leaf line (spec §5.9). */
 export function childReclaimLeafKeptManySentence(n: number): string {
   return `${n} reclaimed child workspaces have a clips directory or a temp root that ccd kept on disk. `
-    + 'Each clips directory stays until a person removes it; each temp root stays until ccrc’s temp-root collector '
+    + 'Each clips directory stays until a person removes it; each temp root stays until Overlord’s temp-root collector '
     + 'removes it, while the collector is switched on and cleanup is not paused, or until a person does. '
     + 'The feed row of each names what was kept and why. '
     + `Each one leaves this line when its id is used for a new workspace, or ${LEAF_DAYS} days after ccd recorded its reclaim.`;

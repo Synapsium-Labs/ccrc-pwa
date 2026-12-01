@@ -218,7 +218,7 @@ function causeWords(s: DiskLaneStall): { cause: string; remedy: string; short: s
   if (s.holder !== null) {
     // Conditional (review 4): the roll's own gates can keep it from that session, so no promise that it will.
     const self = s.holder.word === 'entry-pending'
-      ? ' ccrc\'s automatic roll may stop and start that session by itself once it is idle, unless the roll is kept from it'
+      ? ' Overlord\'s automatic roll may stop and start that session by itself once it is idle, unless the roll is kept from it'
         + ' (its setting, a no-roll marker, the Overlord); stopping and starting it now clears this.' : '';
     return {
       cause: `Registry row ${s.holder.rowId} holds them (${s.holder.word}).`,
@@ -256,7 +256,7 @@ export function diskLaneStallItemOf(s: DiskLaneStall, disk: DiskHealth | null, n
   return {
     item: {
       program: DISK_LANE_STALL_ITEM_PROGRAMME, runId: null, raisedBy: 'ccrc', kind: 'do', title, why,
-      how: [c.remedy, `ccrc closes this item when ${w.name.toLowerCase()} ${w.done} one again.`],
+      how: [c.remedy, `Overlord closes this item when ${w.name.toLowerCase()} ${w.done} one again.`],
       options: null,
       // `soon` with no label: the item pushes nothing itself; the lane sends the one push.
       neededBy: 'soon', soonLabel: null, secretSlot: null,

@@ -122,20 +122,39 @@ const HELD_OUT_SET: MutantSet<SharedModule> = {
 
 export function installBehindCases(m: RenewalReadingsModule): Record<string, SuiteCase> {
   return {
-    'every combination: builds that differ or are unknown read build skew, else Kleene\'s or of behind and the digest': () => {
+    'every combination: builds that differ or are unknown read build skew, else Kleene\'s or of behind, the digest and the constitution': () => {
       const rs = [T, F, U] as const;
-      for (const behind of rs) for (const digest of rs) for (const builds of rs) {
-        const got = m.overlordInstallBehindOf(behind, digest, builds);
-        const label = `${behind.kind}:${'value' in behind ? behind.value : ''} ${digest.kind}:${'value' in digest ? digest.value : ''} ${builds.kind}:${'value' in builds ? builds.value : ''}`;
+      const word = (r: typeof T | typeof F | typeof U) => `${r.kind}:${'value' in r ? r.value : ''}`;
+      for (const behind of rs) for (const digest of rs) for (const builds of rs) for (const constitution of rs) {
+        const got = m.overlordInstallBehindOf(behind, digest, builds, constitution);
+        const label = `${word(behind)} ${word(digest)} ${word(builds)} ${word(constitution)}`;
         if (builds !== T) { expect(got, label).toEqual(unmeasured('build skew')); continue; }
-        if (behind === T || digest === T) expect(got, label).toEqual(T);
-        else if (behind === F && digest === F) expect(got, label).toEqual(F);
+        if (behind === T || digest === T || constitution === T) expect(got, label).toEqual(T);
+        else if (behind === F && digest === F && constitution === F) expect(got, label).toEqual(F);
         else expect(got, label).toEqual(U);
       }
     },
-    'an unmeasured behind keeps its own reason; so does an unmeasured digest': () => {
-      expect(m.overlordInstallBehindOf(unmeasured('install record unreadable'), F, T)).toEqual(unmeasured('install record unreadable'));
-      expect(m.overlordInstallBehindOf(F, unmeasured('no loads report'), T)).toEqual(unmeasured('no loads report'));
+    'an unmeasured behind keeps its own reason; so do an unmeasured digest and an unmeasured constitution': () => {
+      expect(m.overlordInstallBehindOf(unmeasured('install record unreadable'), F, T, F)).toEqual(unmeasured('install record unreadable'));
+      expect(m.overlordInstallBehindOf(F, unmeasured('no loads report'), T, F)).toEqual(unmeasured('no loads report'));
+      expect(m.overlordInstallBehindOf(F, F, T, unmeasured('the instruction files were not read'))).toEqual(unmeasured('the instruction files were not read'));
+    },
+    'the constitution reads from the newest start\'s own report: true only for the one predecessor, never with none or one equal to the current': () => {
+      const cur = 'a'.repeat(64); const pred = 'b'.repeat(64);
+      const e = { constitutionSha256: cur, constitutionPredecessorSha256: pred };
+      const r = (instructions: readonly (string | { type: string; name: string; inWorkspace: boolean; sha256: string })[] | 'unmeasured') =>
+        ({ ok: true as const, newest: { report: { loaded: { instructions } } } });
+      const file = (sha256: string) => ({ type: 'Project', name: 'CLAUDE.md', inWorkspace: true, sha256 });
+      expect(m.startConstitutionBehindOf(r([file(pred)]), e)).toEqual(T);
+      expect(m.startConstitutionBehindOf(r([file(cur)]), e)).toEqual(F);
+      expect(m.startConstitutionBehindOf(r([file('c'.repeat(64))]), e)).toEqual(F);
+      expect(m.startConstitutionBehindOf(r([]), e)).toEqual(F);
+      expect(m.startConstitutionBehindOf(r([file(pred)]), { ...e, constitutionPredecessorSha256: null })).toEqual(F);
+      expect(m.startConstitutionBehindOf(r([file(cur)]), { ...e, constitutionPredecessorSha256: cur })).toEqual(F);
+      expect(m.startConstitutionBehindOf(r('unmeasured'), e)).toEqual(unmeasured('the instruction files were not read'));
+      expect(m.startConstitutionBehindOf({ ok: true, newest: { report: null } }, e)).toEqual(unmeasured('no loads report'));
+      expect(m.startConstitutionBehindOf({ ok: true, newest: null }, e)).toEqual(unmeasured('no start'));
+      expect(m.startConstitutionBehindOf({ ok: false, detail: 'locked' }, e)).toEqual(unmeasured('start loads unread: locked'));
     },
     'the digest reads from the newest start\'s own report against the server\'s; anything unread is unmeasured': () => {
       const r = (profileDigest: string | null) => ({ ok: true as const, newest: { report: { profileDigest } } });
@@ -165,6 +184,10 @@ const INSTALL_BEHIND_SET: MutantSet<RenewalReadingsModule> = {
     { id: 'D1 an equal digest differs', old: "return { kind: 'measured', value: digest !== serverDigest };", new: "return { kind: 'measured', value: true };" },
     { id: 'D2 no digest read as equal', old: "  if (digest === null) return unmeasured(", new: "  if (digest === null) return { kind: 'measured', value: false }; if (digest === null) return unmeasured(" },
     { id: 'B1 skewed read as agreed', old: "{ kind: 'measured', value: b === 'agreed' }", new: "{ kind: 'measured', value: true }" },
+    { id: 'C1 the constitution ignored', old: "  if (constitutionBehind.kind === 'measured' && constitutionBehind.value) return { kind: 'measured', value: true };\n", new: '' },
+    { id: 'C2 an unmeasured constitution read as no', old: "  if (constitutionBehind.kind === 'unmeasured') return constitutionBehind;\n", new: '' },
+    { id: 'C3 any loaded file read as the predecessor', old: "files.some((f) => typeof f !== 'string' && isConstitutionPredecessor(f.sha256, expected))", new: 'files.length > 0' },
+    { id: 'C4 unread instruction files read as no', old: "  if (files === UNMEASURED) return unmeasured('the instruction files were not read');\n", new: '' },
   ],
   suite: installBehindCases,
 };

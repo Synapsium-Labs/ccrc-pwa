@@ -402,7 +402,7 @@ describe('the column (B3)', () => {
     open(390, 390);
     expect(placed()).toBe('sheet');
     expect(strips(), 'phone').toEqual({ task: 1, mail: 1 });
-    expect(card(), 'no card on a phone in this wave').toBeNull();
+    expect(card(), 'no card on a phone until the handle opens its sheet').toBeNull();
     cleanup();
     // At a column the card holds them, once: the strips are nowhere else.
     open(1920, 1400);
@@ -437,12 +437,13 @@ describe('the command and the button (B2)', () => {
         open(1280, 950);
         expect(offered(), 'offered at a float').toBe(true);
         cleanup();
-        // Nowhere placed: a phone, off a session route. Not offered, no button, and the key does nothing.
+        // A phone (wave C): offered, for the sheet; the handle is its one door and the header draws no button.
         open(390, 390);
-        expect(offered(), 'phone').toBe(false);
-        expect(document.querySelectorAll(DOOR)).toHaveLength(0);
-        press('i');
+        expect(offered(), 'phone').toBe(true);
+        expect(header().querySelectorAll(DOOR), 'no header button on a phone').toHaveLength(0);
+        expect(document.querySelectorAll(DOOR), 'the handle').toHaveLength(1);
         cleanup();
+        // Nowhere placed: off a session route. Not offered, no button, and the key does nothing.
         stubWidth(1920);
         navigate('/runs');
         render(<App />);
@@ -487,13 +488,19 @@ describe('the command and the button (B2)', () => {
 
   // A single key skips `when` (`useShortcuts`), so `i` where no card is placed does nothing, and the sheet lists only the
   // keys that act where it is opened (C12 item 13, from the inspector's case).
-  it("the shortcuts sheet lists the overview's i where a card is placed, and not on a phone", () => {
+  it("the shortcuts sheet lists the overview's i where a card is placed, a phone's sheet included, and not off a session", () => {
     const sheet = (): HTMLElement => screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
     open(1280, 950);
     fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
     expect(within(sheet()).getByText('Show or hide the overview')).toBeInTheDocument();
     cleanup();
     open(390, 390);
+    fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
+    expect(within(sheet()).getByText('Show or hide the overview'), 'on a phone, i opens the sheet').toBeInTheDocument();
+    cleanup();
+    stubWidth(1920);
+    navigate('/runs');
+    render(<App />);
     fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
     expect(within(sheet()).getByText('Next session'), 'the sheet lists the keys that do act').toBeInTheDocument();
     expect(within(sheet()).queryByText('Show or hide the overview')).toBeNull();
@@ -632,5 +639,118 @@ describe('the float (B4)', () => {
       fireEvent.mouseEnter(el);
     }
     expect(card()).toBeNull();
+  });
+});
+
+// THE SHEET ON A PHONE (plan wave C, task C2; the coordinator's rulings on C2, wave 215: Q1 (a) the sheet opens with the
+// same handle, expanded, which a tap closes; Q2 (b) the shortcut layer still holds every key under an open dialog, so `i`
+// opens the sheet and does nothing under it; Q3 (b) the sheet omits Tasks, Mail and Helpers, which stay in the chat).
+//   the sheet missing, untitled, or its sections out of the column's order ......... "a tap on the handle opens the sheet…"
+//   tasks, mail or helpers mounted a second time in the sheet ....................... "…each of tasks and mail is mounted once…"
+//   the sheet's handle missing, or focus left on the body after it closes ........... "the sheet's own handle closes it…"
+//   Escape stopping the turn, or focus not back on the handle ....................... "Escape closes the sheet…"
+//   the scrim not closing it ........................................................ "a tap on the scrim closes it…"
+//   `i` not opening it, focus not on the handle first, or `i` taken under the sheet .. "i opens the sheet…"
+describe('the sheet (C2)', () => {
+  const foot = (): HTMLElement => document.querySelector<HTMLElement>('.chat .overview-handle')!;
+  const sheet = (): HTMLElement | null => screen.queryByRole('dialog', { name: 'Overview' });
+  const sectionsOf = (root: ParentNode): string[] =>
+    [...root.querySelectorAll('[data-section]')].map((el) => el.getAttribute('data-section')!);
+  /** One running subagent, so the session has helpers to draw (fix round 1: the Helpers half of Q3). */
+  const seedHelper = (): void => {
+    act(() => {
+      getSessionStore(ID).getState().apply({ type: 'workflows', workflows: [], agents: [{
+        id: 'h1', description: 'Measure h1', agentType: 'general-purpose', model: 'Sonnet', effort: 'high', state: 'running',
+        startedAt: Date.now() - 60_000, endedAt: null, lastActivityAt: Date.now() - 1_000, tokens: null, summary: null, hasReport: false,
+      }] } as never);
+    });
+  };
+
+  for (const [name, skin] of SKINS) {
+    it(`${name}: a tap on the handle opens the sheet titled Overview with the column's sections in the column's order, less tasks, mail and helpers`, () => {
+      act(() => { setSkin(skin); });
+      open(1920, 1400);
+      seedHelper();
+      const column = sectionsOf(card()!);
+      expect(column, 'the fixture draws tasks, mail and helpers in the column').toEqual(expect.arrayContaining(['tasks', 'mail', 'helpers']));
+      cleanup();
+      open(390, 390);
+      seedHelper();
+      expect(placed()).toBe('sheet');
+      expect(sheet(), 'closed on arrival').toBeNull();
+      act(() => { fireEvent.click(foot()); });
+      const s = sheet();
+      expect(s, 'the sheet is open, named by its title').not.toBeNull();
+      const body = s!.querySelector<HTMLElement>(`#${OVERVIEW_ID}`)!;
+      expect(body.tagName).toBe('SECTION');
+      expect(body.getAttribute('aria-label')).toBe('Overview');
+      expect(body.getAttribute('data-placement')).toBe('sheet');
+      expect(sectionsOf(body), "the column's sections, in its order, less the three the chat holds")
+        .toEqual(column.filter((id) => !['tasks', 'mail', 'helpers'].includes(id)));
+    });
+  }
+
+  it('with the sheet open, each of tasks, mail and helpers is mounted once, in the chat', () => {
+    open(390, 390);
+    seedHelper();
+    act(() => { fireEvent.click(foot()); });
+    expect(sheet()).not.toBeNull();
+    expect(strips(), 'in the chat').toEqual({ task: 1, mail: 1 });
+    expect(document.querySelectorAll('.chat-strips .helpers-strip'), 'helpers in the chat').toHaveLength(1);
+    expect(document.querySelectorAll('.task-strip, .insp-tasks'), 'tasks once on the page').toHaveLength(1);
+    expect(document.querySelectorAll('.mail-strip'), 'mail once on the page').toHaveLength(1);
+    expect(document.querySelectorAll('.helpers-strip, [data-section="helpers"]'), 'helpers once on the page').toHaveLength(1);
+    expect(sheet()!.querySelector('.task-strip, .insp-tasks, .mail-strip, .helpers-strip, [data-section="helpers"]'), 'none in the sheet')
+      .toBeNull();
+  });
+
+  it("the sheet's own handle, first in the sheet, closes it and focus returns to the foot handle", () => {
+    open(390, 390);
+    act(() => { fireEvent.click(foot()); });
+    const inner = within(sheet()!).getByRole('button', { name: 'Overview' });
+    expect(inner.classList.contains('overview-handle')).toBe(true);
+    expect(inner.getAttribute('aria-expanded')).toBe('true');
+    expect(inner.getAttribute('aria-controls')).toBe(OVERVIEW_ID);
+    expect(inner.getAttribute('title')).toBe('Hide the overview');
+    // First in the sheet: before its title and every section.
+    const title = within(sheet()!).getByText('Overview', { selector: 'h2.sheet-title' });
+    expect(inner.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING, 'before the title').toBeTruthy();
+    act(() => { fireEvent.click(inner); });
+    expect(sheet(), 'closed').toBeNull();
+    expect(foot().getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement, 'focus on the foot handle, never the body').toBe(foot());
+  });
+
+  it('Escape closes the sheet and does not interrupt a busy session; focus returns to the foot handle', () => {
+    const interrupt = vi.spyOn(apiModule.api, 'interrupt').mockResolvedValue(undefined as never);
+    open(390, 390);
+    act(() => getSessionStore(ID).setState({ status: 'busy' }));
+    act(() => { fireEvent.click(foot()); });
+    expect(sheet()).not.toBeNull();
+    act(() => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
+    expect(sheet(), 'closed').toBeNull();
+    expect(interrupt, 'the turn was not stopped').not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(foot());
+  });
+
+  it('a tap on the scrim closes it; focus returns to the foot handle', () => {
+    open(390, 390);
+    act(() => { fireEvent.click(foot()); });
+    act(() => { fireEvent.click(screen.getByTestId('sheet-overlay')); });
+    expect(sheet(), 'closed').toBeNull();
+    expect(document.activeElement).toBe(foot());
+  });
+
+  it('i opens the sheet, the handle taking focus first so a close gives it back there; i under the open sheet does nothing', () => {
+    open(390, 390);
+    act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+    press('i');
+    expect(sheet(), 'i opens it').not.toBeNull();
+    // The shortcut layer holds every single key under an open dialog (D-5457): `i` does not close it.
+    press('i', document.activeElement ?? document.body);
+    expect(sheet(), 'i under the open sheet does nothing').not.toBeNull();
+    act(() => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
+    expect(sheet()).toBeNull();
+    expect(document.activeElement, 'the handle, never the body').toBe(foot());
   });
 });

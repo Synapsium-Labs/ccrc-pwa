@@ -1,4 +1,7 @@
-# ccrc
+# Overlord
+
+Overlord was called ccrc until 2026-12; its commands (`ccrc`, `ccd`, `ccrc-api`), paths (`~/.ccrc`) and `CCRC_*`
+names keep their spelling until the rebrand renames them (spec `2026-11-29-overlord-rebrand-design.md`).
 
 The operating console for SDD (spec-driven development) at **fleet scale**: a mobile-first PWA that views and
 drives a fleet of Claude Code sessions (`--remote-control` or not — per box, `~/.ccrc/remote-control`;
@@ -12,7 +15,7 @@ spec → plan → subagent execution with per-PR review lenses + whole-branch pa
 `2026-08-10-architecture-ddd-clean-solid.md`, `2026-08-07-build7-fleet-coordination-design.md`).
 
 ## Architecture: DDD, Clean Architecture, SOLID — all work follows them
-ccrc follows **Domain-Driven Design, Clean Architecture and SOLID** (operator directives 2026-08-10 and 2026-11-13).
+Overlord follows **Domain-Driven Design, Clean Architecture and SOLID** (operator directives 2026-08-10 and 2026-11-13).
 This binds ALL work, not only refactors: features, fixes, plans, specs and reviews. New code is written to these
 rules, and code a change touches is left closer to them, never further:
 - **DDD:** each concept lives in one bounded context, with one model and one vocabulary: Fleet Registry & Accounts,
@@ -55,13 +58,13 @@ binding ring rules are the **Rings / bounded contexts** bullet under *Convention
 
 ## This repository is public — nothing private goes in it
 Everything here is public: code, test fixtures, docs, commit messages, branch names, issues, PRs and comments.
-Sessions working in other projects often file ccrc issues and PRs about what they saw on a fleet. Describe the
+Sessions working in other projects often file Overlord issues and PRs about what they saw on a fleet. Describe the
 behaviour, not the deployment. Never include:
 - names of other projects, products, clients or programmes, or of workspaces built from them;
 - lane, account or login names (new test fixtures use neutral ones, such as `lane-a`);
 - hostnames, IP addresses, tailnet names, cloud volume IDs or absolute home paths;
 - other private repositories, or their branches, PR numbers or issue numbers;
-- links to private trackers, or their ticket IDs (refer to ccrc work by its GitHub `#n`);
+- links to private trackers, or their ticket IDs (refer to Overlord work by its GitHub `#n`);
 - commercial or legal matters of any deployment;
 - people's names, emails or secrets.
 
@@ -94,9 +97,9 @@ real values: `deploy/reference-fleet.md` (gitignored).
   `ccd/claude-session@.service`, which nothing `Wants=` or `Requires=`, so the unit starts without it. No doctor check
   requires it. Never add a tailnet dependency,
   and never read a live `tailscale serve` mapping on a box as the product's path — those are operator plumbing
-  this tree does not know about. The one place a tailnet is still load-bearing is **outside ccrc**: the
+  this tree does not know about. The one place a tailnet is still load-bearing is **outside Overlord**: the
   docs-preview convention in the operator's global `CLAUDE.md` serves `/docs` over the tailnet only, from a
-  docserver that is not in this repo and not behind ccrc's auth.
+  docserver that is not in this repo and not behind Overlord's auth.
 
 ## SAFETY — sacred, never violate
 - **NEVER run destructive `ccd` verbs against the live host:** `ws-rm`, `ws-reap`, `ws-gc --prune`,
@@ -144,14 +147,14 @@ real values: `deploy/reference-fleet.md` (gitignored).
   in the launcher's name, below the build directory's first level or in a parent directory; `find`'s file-writing
   actions; `|&` before `xargs`; a path from a command substitution or a `for` loop, and a variable name of 65 or more
   characters; an ACL change (`setfacl`) of a trusted file; a FIFO for the deny file; and a copy of the build a reader
-  makes and runs under another name. The `ccd claude …` switch verbs are the operator's, by hand; rolls and installs are ccrc's own
+  makes and runs under another name. The `ccd claude …` switch verbs are the operator's, by hand; rolls and installs are Overlord's own
   automatic acts. Account switching and the auto-swap are not touched: `ccd swap` is never blocked.
 - **Account management is never a session's** (D-6202; accounts spec 2026-10-18 §3.1): no fleet session — top-level,
   coordinator or child — runs the mutating `ccrc account` subs (`add`, `auth-start`, `auth-code`, `auth-cancel`, `set`,
   `check`, `enable`, `disable`, `credential`, `remove`, `seed`), `openrouter-management` with any sub (`ceiling`
   included), `ccd-account-auth` or `ccd account-pane`; reads `~/.cc-secrets/`, `~/.ccrc/auth-scratch/`,
   `~/.ccrc/codex/*/runtime.env`, `~/.ccrc/agent.env`, the Linear slot store `~/.ccrc/linear/`, the legacy
-  `~/.ccrc/linear.key` (D-7675) or the operator's secret slots `~/.ccrc/operator-secrets/` (D-7714), or the Overlord's private store and every copy of it (`~/.ccrc/operator-model.db*`, `~/.ccrc/privacy-journal.log`, `~/.ccrc/privacy-journal.torn/`, `~/ccrc-backups/*/operator-model.db*`, `~/.ccrc/coordination-restore.stage/*/operator-model.db*`, `~/.ccrc/coordination-restore.foreign/*/operator-model.db*`); writes under `~/.cc-sessions/.auth/` or `~/.cc-sessions/.accounts/`; or prints the
+  `~/.ccrc/linear.key` (D-7675) or the operator's secret slots `~/.ccrc/operator-secrets/` (D-7714), or the Overlord's private store and every copy of it (`~/.ccrc/operator-model.db*`, `~/.ccrc/privacy-journal.log`, `~/.ccrc/privacy-journal.torn/`, `~/ccrc-backups/*/operator-model.db*`, `~/.ccrc/coordination-restore.stage/*/operator-model.db*`, `~/.ccrc/coordination-restore.foreign/*/operator-model.db*`); writes under `~/.cc-sessions/.auth/` or `~/.cc-sessions/.accounts/`, or under the ccrc package `~/.cc-sessions/kit/`, to a session's kit route file `~/.cc-sessions/*.kit` or pin `~/.cc-sessions/*.kitpin` (Kit W2: the pin decides a live launch), or under the package store `~/.ccrc/kit/` (a live launch passes its packages to Claude Code as plugin directories, whose hooks run code), and any copy, move, extraction or `find` deletion that names `~/.cc-sessions` or `~/.ccrc/kit` itself as its destination, which reaches the same files; or prints the
   whole environment (bare `env`, `printenv`). They are the operator's, from
   the PWA's Accounts screen or their own shell. `~/.cc-sessions/.door/` is the Overlord's door process directory (its
   tool-server config holds the launch nonce): no session reads or writes it. `~/.ccrc/authority-witness.json` is the agent's held authority witness tuple: no session edits it (a read stays open). `ACCOUNT_DENY_RULES` (`shared/api.ts`) is passed to every session's
@@ -356,7 +359,7 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   change, a force-push past every passing head, a pipeline change, the `full-ci` label or a `train/` head, and any
   failed lookup run everything; the merge queue never asks. The queue is the
   safety net for everything the fast run leaves out, so nobody bypasses it: an admin merge that skips the queue
-  (`gh pr merge --admin`; the ruleset's admin bypass allows it) lands on the fast run only, so never use it; ccrc's admin-merge door (D-8124) refuses any repository with a merge queue, so it never lands here. **The macOS legs** (`test-macos`, `probe-macos`)
+  (`gh pr merge --admin`; the ruleset's admin bypass allows it) lands on the fast run only, so never use it; Overlord's admin-merge door (D-8124) refuses any repository with a merge queue, so it never lands here. **The macOS legs** (`test-macos`, `probe-macos`)
   live in `.github/workflows/macos.yml`, off the merge path and off the push to `main` (2026-11-02): the daily run calls them (their nightly run), a called full run
   (release-stable's gate) runs the tests, a dispatched full run only with `-f macos=true` (D-8396), and `gh workflow
   run macos.yml` runs both on demand; a red
@@ -770,9 +773,11 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   coordination-write counts.
   The Flows doors (flows design 2026-11-19 §8), the operator's flow definitions, `GET /api/flows`, `GET /api/flows/:id`,
   `GET /api/flows/:id/versions/:version`, `POST /api/flows`, `PUT /api/flows/:id/draft`, `POST /api/flows/:id/publish`
-  and `DELETE /api/flows/:id`, and wave 2's `PUT /api/flows/default` (the flow new programmes pin), are session-gated when
+  and `DELETE /api/flows/:id`, wave 2's `PUT /api/flows/default` (the flow new programmes pin), and wave 3a's
+  `GET /api/flows/:id/programmes` (the programmes on a flow and where each one is, derived from their runs on the read and
+  masked by the one answer hook), are session-gated when
   armed and consult no box token: a session never writes a flow. They ask no account gate yet, so the five writes also work
-  while sign-in is dark. All eight register from
+  while sign-in is dark. All nine register from
   `server/src/flows/routes.ts`, which the census checks against `FLOW_DOORS` in both directions, outside the
   coordination-write counts.
   The reader doors of comments on a document section (spec 2026-11-30 §10), `GET /api/doc-comments/destination` (SC1),

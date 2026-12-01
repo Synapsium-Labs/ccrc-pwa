@@ -1,10 +1,10 @@
 // Kit W2, Task 3 (plan docs/superpowers/plans/2026-11-30-kit-w2-one-lane.md): the route value `kit`, the pin line, and the two
 // deciders over them (`kitRouteFor`, `kitPinCheckOf`). D-9193: the kit rides the route and the pin, not the launch profile.
 import { describe, expect, it } from 'vitest';
-import type { KitEntry, KitLayer, KitPackage, KitPin, KitRouteValue, KitSource } from '../../shared/kit.js';
+import type { KitEntry, KitLayer, KitPackage, KitPin, KitPinCheck, KitPinView, KitRouteValue, KitSource } from '../../shared/kit.js';
 import { KIT_ROUTE_MAX_BYTES } from '../../shared/kit.js';
 import { kitDigestOf, type KitStoreView } from '../src/kit/decideKit.js';
-import { encodeKitRoute, kitPinCheckOf, kitRouteFor, parseKitPinLine, parseKitRoute, type KitRouteInputs } from '../src/kit/kitRoute.js';
+import { encodeKitRoute, kitPinCheckOf, kitPinComposeOf, kitRouteFor, parseKitPinLine, parseKitRoute, type KitRouteInputs } from '../src/kit/kitRoute.js';
 
 const CCRC: KitEntry = { name: 'ccrc', version: 'builtin', builtin: true };
 const A: KitEntry = { name: 'pkg-a@market-a', version: '1.2.0', builtin: false };
@@ -21,11 +21,11 @@ const store = (packages: KitPackage[], trusted = true): KitStoreView => ({
 });
 const layer = (scope: 'role' | 'project', key: string, packages: string[]): KitLayer => ({ scope, key, packages });
 type Lane = ReturnType<KitRouteInputs['readLane']>;
-interface Over { role?: KitRouteInputs['role']; lane?: Lane; layers?: KitLayer[]; store?: KitStoreView | null }
+interface Over { role?: KitRouteInputs['role']; lane?: Lane; layers?: KitLayer[]; store?: KitStoreView | null; liveArm?: boolean }
 /** The decider's inputs over plain values: the row and the store become readers that count how often they are asked. */
 const inputs = (over: Over = {}, asked = { lane: 0, store: 0 }): KitRouteInputs => {
-  const o = { role: 'reviewer' as const, lane: { stored: 'shadow', live: false } as Lane, layers: [] as KitLayer[], store: store([]) as KitStoreView | null, ...over };
-  return { role: o.role, project: 'project-a',
+  const o = { role: 'reviewer' as const, lane: { stored: 'shadow', live: false } as Lane, layers: [] as KitLayer[], store: store([]) as KitStoreView | null, liveArm: false, ...over };
+  return { role: o.role, project: 'project-a', liveArm: o.liveArm,
     readLane: () => { asked.lane += 1; return o.lane; },
     readStore: () => { asked.store += 1; return o.store === null ? null : { layers: o.layers, store: o.store }; } };
 };
@@ -63,6 +63,18 @@ describe('the route value `kit`', () => {
     expect(encodeKitRoute(route([CCRC, { name: 'Pkg-A', version: '1', builtin: false }]))).toBeNull();
   });
 
+  it('a name or a version of `.` or `..` is no entry: the encoder answers null and the reader refuses it (a plugin directory is built from them)', () => {
+    for (const bad of [{ name: '.', version: '1' }, { name: '..', version: '1' }, { name: 'pkg-a', version: '.' }, { name: 'pkg-a', version: '..' }]) {
+      expect(encodeKitRoute(route([CCRC, { ...bad, builtin: false }])), JSON.stringify(bad)).toBeNull();
+    }
+    for (const list of ['..=1,ccrc=builtin', '.=1,ccrc=builtin', 'ccrc=builtin,pkg-a=..', 'ccrc=builtin,pkg-a=.']) {
+      expect(parseKitRoute(`v1:shadow:reviewer:${D}:${list}`), list).toBeNull();
+    }
+    // a dot run that is not one of the two is a name like any other
+    expect(parseKitRoute(`v1:shadow:reviewer:${D}:...=1,ccrc=builtin,pkg-a=a..b`)).not.toBeNull();
+    expect(encodeKitRoute(route([CCRC, { name: 'pkg-a', version: '...', builtin: false }]))).not.toBeNull();
+  });
+
   it('the reader\'s byte guard refuses a value one entry past 1024 bytes whose every entry is of the grammar (review 4421 F1)', () => {
     // Sorted, unique, every name and version in its class: only the length is wrong, so only the byte guard can refuse it.
     const valueOf = (n: number): string => `v1:shadow:reviewer:${D}:${['ccrc=builtin',
@@ -90,6 +102,13 @@ describe('the pin line', () => {
     const p = parseKitPinLine(line({ ccrc: '-', record: 'package-absent:pkg-a@market-a' }));
     expect(p).toMatchObject({ ccrcVersion: null, record: 'package-absent', recordDetail: 'pkg-a@market-a' });
   });
+
+  it.each(['kit-pin-unreadable', 'kit-pin-missing', 'kit-vocab-unavailable', 'kit-settings-unmergeable', 'kit-flags-conflict', 'home-instructions-dropped', 'home-instructions-dropped:workdir-outside-home'])(
+    'reads the live arm\'s record %s (a detail only on package-absent and home-instructions-dropped)', (record) => {
+      const word = record.split(':')[0]!;
+      expect(parseKitPinLine(line({ mode: 'live', record }))).toMatchObject({ mode: 'live', record: word, recordDetail: record.includes(':') ? 'workdir-outside-home' : null });
+      expect(parseKitPinLine(line({ record: `${word}:x` }))).toEqual(word === 'home-instructions-dropped' ? expect.objectContaining({ recordDetail: 'x' }) : null);
+    });
 
   it.each([
     ['an unknown v', (l: string) => l.replace('v=1', 'v=2')],
@@ -138,11 +157,15 @@ describe('kitRouteFor', () => {
     expect(parseKitRoute(d.value)).toEqual(route([CCRC, A, B]));
   });
 
-  it('mints live only while the row reads live', () => {
-    const d = kitRouteFor(inputs({ lane: { stored: 'live', live: true } }));
-    expect(d.kind === 'route' && parseKitRoute(d.value)?.mode).toBe('live');
-    const gated = kitRouteFor(inputs({ lane: { stored: 'live', live: false } }));
-    expect(gated.kind === 'route' && parseKitRoute(gated.value)?.mode).toBe('shadow');
+  it('mints live only while the row reads live AND the fleet box advertises kit-live-v1 (Kit W2 PR B)', () => {
+    const modeOf = (d: ReturnType<typeof kitRouteFor>) => (d.kind === 'route' ? parseKitRoute(d.value)?.mode : d.kind);
+    expect(modeOf(kitRouteFor(inputs({ lane: { stored: 'live', live: true }, liveArm: true })))).toBe('live');
+    // The row live, the cap absent: shadow, never a live kit the box cannot launch.
+    expect(modeOf(kitRouteFor(inputs({ lane: { stored: 'live', live: true }, liveArm: false })))).toBe('shadow');
+    // The row in shadow, the cap standing: shadow.
+    expect(modeOf(kitRouteFor(inputs({ lane: { stored: 'shadow', live: false }, liveArm: true })))).toBe('shadow');
+    // A stored live the row's gate keeps shadow reads shadow too.
+    expect(modeOf(kitRouteFor(inputs({ lane: { stored: 'live', live: false }, liveArm: true })))).toBe('shadow');
   });
 
   it('passes decideKit\'s refusal through, and refuses a kit too large to carry', () => {
@@ -170,8 +193,54 @@ describe('kitPinCheckOf', () => {
     expect(kitPinCheckOf(pin([CCRC, A]), route([CCRC, B]))).toBe('route-differs');
     expect(kitPinCheckOf(pin([CCRC, A]), route([CCRC, A], { mode: 'live' }))).toBe('route-differs');
   });
-  it('reads a missing or unreadable route as route-unmeasured', () => {
-    expect(kitPinCheckOf(pin([CCRC, A]), 'absent')).toBe('route-unmeasured');
+  it('reads a missing route as route-absent (ccd: no mismatch) and an unreadable one as route-unmeasured', () => {
+    expect(kitPinCheckOf(pin([CCRC, A]), 'absent')).toBe('route-absent');
     expect(kitPinCheckOf(pin([CCRC, A]), 'unreadable')).toBe('route-unmeasured');
+  });
+  it('reads a route that was read but is not of the grammar as route-differs (ccd: any other route is a mismatch)', () => {
+    expect(kitPinCheckOf(pin([CCRC, A]), 'malformed')).toBe('route-differs');
+    expect(kitPinCheckOf(pin([CCRC, A], { entries: [CCRC, B] }), 'malformed')).toBe('digest-differs');
+  });
+});
+
+// Kit W2 fix round 1 (review 4464 F2, D-9198): ONE answer to "does this pin compose a launch", the same on both sides. ccd's
+// `_kit_pin_read` is the rule: a live pin composes iff its entries hash to its digest, a STANDING route equals it (an absent
+// route is no mismatch: the pin decides) and its first launch recorded ok; else it refuses with a word. A torn pin refuses
+// `kit-pin-unreadable` unless a valid shadow route stands. `server/test/kit-pin-compose-parity.test.ts` holds this against ccd.
+describe('kitPinComposeOf', () => {
+  const live = (over: Partial<KitPin> = {}, check: KitPinCheck = 'holds'): KitPinView =>
+    ({ state: 'pinned', check, pin: { mode: 'live', role: 'reviewer', digest: D, entries: [CCRC, A], ccrcVersion: '0123456789ab', at: 1, record: 'ok', recordDetail: null, ...over } });
+
+  it('no pin is none; a shadow pin is shadow, whatever its check or record', () => {
+    expect(kitPinComposeOf({ state: 'none' })).toEqual({ state: 'none' });
+    expect(kitPinComposeOf({ ...live({ mode: 'shadow' }) })).toEqual({ state: 'shadow' });
+    expect(kitPinComposeOf({ ...live({ mode: 'shadow', record: 'package-absent', recordDetail: 'pkg-b' }, 'digest-differs') })).toEqual({ state: 'shadow' });
+  });
+  it('a live pin that holds and recorded ok composes; so does one whose route is absent', () => {
+    expect(kitPinComposeOf(live())).toEqual({ state: 'composes' });
+    expect(kitPinComposeOf(live({}, 'route-absent'))).toEqual({ state: 'composes' });
+  });
+  it('a live pin whose first launch recorded a word is refused with that word, its detail after a colon', () => {
+    expect(kitPinComposeOf(live({ record: 'package-absent', recordDetail: 'pkg-b@market-a' }))).toEqual({ state: 'refused', word: 'package-absent:pkg-b@market-a' });
+    expect(kitPinComposeOf(live({ record: 'ccrc-package-absent' }, 'route-absent'))).toEqual({ state: 'refused', word: 'ccrc-package-absent' });
+    expect(kitPinComposeOf(live({ record: 'kit-pin-missing' }))).toEqual({ state: 'refused', word: 'kit-pin-missing' });
+  });
+  it('a live pin whose digest or route differs is refused kit-pin-mismatch, before its record is read', () => {
+    expect(kitPinComposeOf(live({}, 'digest-differs'))).toEqual({ state: 'refused', word: 'kit-pin-mismatch' });
+    expect(kitPinComposeOf(live({}, 'route-differs'))).toEqual({ state: 'refused', word: 'kit-pin-mismatch' });
+    expect(kitPinComposeOf(live({ record: 'lane-env-unreadable' }, 'route-differs'))).toEqual({ state: 'refused', word: 'kit-pin-mismatch' });
+  });
+  it('a live pin whose route the server could not read is unmeasured, never composes, never reads the home', () => {
+    expect(kitPinComposeOf(live({}, 'route-unmeasured'))).toEqual({ state: 'unmeasured' });
+    // Refused for certain, but its word depends on the route it could not read: it says so rather than guess one.
+    expect(kitPinComposeOf(live({ record: 'package-absent', recordDetail: 'pkg-b' }, 'route-unmeasured'))).toEqual({ state: 'unmeasured' });
+  });
+  it('a pin too torn to read: refused kit-pin-unreadable unless a valid shadow route stands; unmeasured when the route could not be read', () => {
+    expect(kitPinComposeOf({ state: 'unreadable', detail: 'd', route: 'other' })).toEqual({ state: 'refused', word: 'kit-pin-unreadable' });
+    expect(kitPinComposeOf({ state: 'unreadable', detail: 'd', route: 'shadow' })).toEqual({ state: 'shadow' });
+    expect(kitPinComposeOf({ state: 'unreadable', detail: 'd', route: 'unmeasured' })).toEqual({ state: 'unmeasured' });
+  });
+  it('an unreadable view that says nothing of the route (pins not measured, an older server) makes no claim', () => {
+    expect(kitPinComposeOf({ state: 'unreadable', detail: 'the pins of this listing were not measured' })).toEqual({ state: 'none' });
   });
 });

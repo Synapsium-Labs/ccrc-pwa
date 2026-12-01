@@ -106,7 +106,7 @@ export const VERB_CODE_WORDS: Readonly<Record<string, string>> = {
   'roster-unreadable': 'The fleet box\'s account roster exists but cannot be read, so this lane could not be looked up. Fix its permissions on the fleet box.',
   'roster-invalid': 'The fleet box\'s account roster is not one this build accepts, so this lane could not be looked up. Fix it on the fleet box.',
   'bad-account-id': 'That is not an account id the fleet box takes.',
-  'install-incomplete': 'The fleet box\'s ccrc install is incomplete: a file it ships with is missing or older than the rest. Re-run the install on the fleet box.',
+  'install-incomplete': 'The fleet box\'s Overlord install is incomplete: a file it ships with is missing or older than the rest. Re-run the install on the fleet box.',
   'budget-deferred': 'The time budget of the run on the fleet box could not carry this change, so it was deferred. Try again in a moment.',
   'no-answer': 'The fleet box\'s model tool gave no usable answer, so the sheet cannot say what happened. The row shows what the lane holds now. If it keeps happening, re-run the install on the fleet box.',
   'unknown-class': 'That is not one of the four classes.',
@@ -157,7 +157,7 @@ export function modelsActFailure(err: unknown, lane: string, cls: string): Model
     // read does not prove the box ends a revert's hold by itself. Each cause has a sentence of its own; any other cause keeps
     // the words it had.
     case 'unsupported':
-      if (cause === 'revert-hold-ends') return none(error, 'The fleet box\'s ccrc does not end a revert\'s hold by itself, so the revert was not sent. Update the fleet box, then try again.');
+      if (cause === 'revert-hold-ends') return none(error, 'Overlord on the fleet box does not end a revert\'s hold by itself, so the revert was not sent. Update the fleet box, then try again.');
       return none(error, 'This server cannot run it: the fleet agent predates this act, or the server has no fleet to run it on. Update the fleet box, then try again.');
     case 'unavailable':
       if (cause === 'lane-unreadable') return none(error, 'The lane could not be read just before the revert, so it was not sent.');
@@ -252,7 +252,7 @@ export const holdWords = (h: Hold | null, endsHold: boolean): string => {
 /** Said on the lane, in place of Revert, when the read is good, the advance record is read and the read does not prove the
  *  fleet box ends a revert's hold by itself (an older ccrc there). */
 export const MODELS_REVERT_UNOFFERED =
-  'This fleet box\'s ccrc does not end a revert\'s hold by itself, so Revert is not offered. Updating the fleet box brings it back.';
+  'Overlord on this fleet box does not end a revert\'s hold by itself, so Revert is not offered. Updating the fleet box brings it back.';
 
 export function lastMoveWords(m: HistoryEntry | null): string {
   if (m === null) return 'No move on record.';
@@ -337,7 +337,7 @@ export function advanceStateWords(a: LaneAdvanceRead | undefined): { readonly st
     case 'absent': return { state: 'absent', text: 'No automatic advance is on record for this lane yet.' };
     case 'unreadable': return { state: 'unreadable', text: `The advance record cannot be read${reasonOf(a.detail)}.` };
     case 'invalid': return { state: 'invalid', text: `The advance record is not one this build reads${reasonOf(a.detail)}.` };
-    case 'unreported': return { state: 'unreported', text: 'The fleet box\'s ccrc predates the advance record, so holds are not known. Update it to revert from here.' };
+    case 'unreported': return { state: 'unreported', text: 'Overlord on the fleet box predates the advance record, so holds are not known. Update it to revert from here.' };
   }
 }
 

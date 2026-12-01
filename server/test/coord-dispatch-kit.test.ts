@@ -9,7 +9,7 @@ import { CoordStore } from '../src/coord/store.js';
 import { dispatchRun, type DispatchRunDeps } from '../src/coord/dispatch.js';
 import { clearSender } from '../src/inject/send.js';
 import type { Runner } from '../src/exec.js';
-import { ACTOR_FLAGS_CAP, KIT_ROUTE_CAP, ROUTE_ARGV_CAP, ROUTE_CAP, ROUTE_DEFAULT_CAP } from '../src/ccdargv.js';
+import { ACTOR_FLAGS_CAP, KIT_LIVE_CAP, KIT_ROUTE_CAP, ROUTE_ARGV_CAP, ROUTE_CAP, ROUTE_DEFAULT_CAP } from '../src/ccdargv.js';
 import { configDirFor } from '../src/config.js';
 import { kitRouteForDispatch } from '../src/kit/kitDispatch.js';
 import { encodeKitRoute, parseKitRoute, type KitRouteDecision } from '../src/kit/kitRoute.js';
@@ -32,10 +32,12 @@ const seed = (home: string, id: string): void => {
 
 const BASE_VERBS = ['ws-add', 'ensure', 'ws-hold', ACTOR_FLAGS_CAP, ROUTE_ARGV_CAP, ROUTE_DEFAULT_CAP, ROUTE_CAP];
 
-const run = async (opts: { kit?: (() => KitRouteDecision) | null; verbs?: string[]; kind?: 'work' | 'review' }) => {
+/** `real` wires the production port (`kitRouteForDispatch` over the run's own store); `live` sets the `kit-launch` row live first. */
+const run = async (opts: { kit?: (() => KitRouteDecision) | null; verbs?: string[]; kind?: 'work' | 'review'; real?: { live: boolean } }) => {
   const home = mkTmp('ccrc-dispatch-kit-');
   mkdirSync(path.join(home, '.cc-sessions'), { recursive: true });
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
+  if (opts.real?.live === true) coord.setLaneArm('kit-launch', 'live', 1);
   const opened = coord.openRun({ program: 'p', title: 't', project: PROJECT, wave: 1, waveOf: 2, claimedBy: 'c', kind: opts.kind ?? 'review' });
   if (!('id' in opened)) throw new Error(`fixture openRun refused: ${JSON.stringify(opened)}`);
   const calls: string[][] = [];
@@ -49,7 +51,8 @@ const run = async (opts: { kit?: (() => KitRouteDecision) | null; verbs?: string
     ...base, coord,
     fleetState: { connected: true, downSince: null, ccdVerbs: opts.verbs ?? [...BASE_VERBS, KIT_ROUTE_CAP], rosterFp: null, build: null },
     configDir: (w: string) => configDirFor(base.cfg, w), turnVerdict: async () => 'idle' as const, sendClear: clearSender(base),
-    ...(opts.kit == null ? {} : { kitRoute: opts.kit }),
+    ...(opts.real !== undefined ? { kitRoute: (r: { kind: string; project: string }, liveArm: boolean) => kitRouteForDispatch(coord, r, liveArm) }
+      : opts.kit == null ? {} : { kitRoute: opts.kit }),
   };
   const out = await dispatchRun(deps, opened.id, 'go', undefined);
   expect(out).toMatchObject({ ok: true });
@@ -99,16 +102,36 @@ describe('spawnFresh and the kit port (Kit W2 Task 4)', () => {
   });
 });
 
+describe('the dispatch reads kit-live-v1 for the mint (Kit W2 PR B, Task 5)', () => {
+  const kitValueOf = (wsAdd: string[]): string => wsAdd[wsAdd.findIndex((t) => t.startsWith('kit=')) ]!.slice('kit='.length);
+  const WITH_LIVE = [...BASE_VERBS, KIT_ROUTE_CAP, KIT_LIVE_CAP];
+
+  it('the row live, the fleet holding kit-route-v1, route-argv-v1 and kit-live-v1: the minted kit begins v1:live:', async () => {
+    const r = await run({ real: { live: true }, verbs: WITH_LIVE });
+    expect(kitValueOf(r.wsAdd)).toMatch(/^v1:live:/);
+  });
+
+  it('the row live, the fleet lacking kit-live-v1: the minted kit begins v1:shadow:', async () => {
+    const r = await run({ real: { live: true }, verbs: [...BASE_VERBS, KIT_ROUTE_CAP] });
+    expect(kitValueOf(r.wsAdd)).toMatch(/^v1:shadow:/);
+  });
+
+  it('the row in shadow, the fleet holding kit-live-v1: the minted kit begins v1:shadow:', async () => {
+    const r = await run({ real: { live: false }, verbs: WITH_LIVE });
+    expect(kitValueOf(r.wsAdd)).toMatch(/^v1:shadow:/);
+  });
+});
+
 describe('kitRouteForDispatch', () => {
   const fresh = (): CoordStore => new CoordStore(openCoordDb(path.join(mkTmp('ccrc-kit-dispatch-'), '.ccrc', 'coord.db')));
   const REVIEW = { kind: 'review', project: PROJECT };
 
   it('a work run mints nothing', () => {
-    expect(kitRouteForDispatch(fresh(), { kind: 'work', project: PROJECT })).toEqual({ kind: 'none' });
+    expect(kitRouteForDispatch(fresh(), { kind: 'work', project: PROJECT }, true)).toEqual({ kind: 'none' });
   });
 
   it('a review run, with the seeded shadow row: a shadow reviewer route holding ccrc=builtin only', () => {
-    const d = kitRouteForDispatch(fresh(), REVIEW);
+    const d = kitRouteForDispatch(fresh(), REVIEW, true);
     expect(d.kind).toBe('route');
     if (d.kind !== 'route') return;
     const v = parseKitRoute(d.value)!;
@@ -120,12 +143,12 @@ describe('kitRouteForDispatch', () => {
   it('a review run, with the kit-launch row deleted: nothing', () => {
     const c = fresh();
     c.db.exec(`DELETE FROM lane_arm_settings WHERE lane = 'kit-launch'`);
-    expect(kitRouteForDispatch(c, REVIEW)).toEqual({ kind: 'none' });
+    expect(kitRouteForDispatch(c, REVIEW, true)).toEqual({ kind: 'none' });
   });
 
   it('a review run, the kit store unreadable: refused store-unreadable', () => {
     const c = fresh();
     c.db.exec('DROP TABLE kit_packages');
-    expect(kitRouteForDispatch(c, REVIEW)).toEqual({ kind: 'refused', refusal: 'store-unreadable' });
+    expect(kitRouteForDispatch(c, REVIEW, true)).toEqual({ kind: 'refused', refusal: 'store-unreadable' });
   });
 });

@@ -8,7 +8,7 @@ import type { TurnVerdict } from './archiveDoor.js';
 import { fieldMeasured, readRegistryMeasured } from '../registry.js';
 import { readHookStateMeasured } from '../hookstate.js';
 import {
-  BROWSER_ROUTE_CAP, CCD_ARGV, CHILD_ARGV_CAP, KIT_ROUTE_CAP, ROUTE_ARGV_CAP, ROUTE_DEFAULT_CAP, capSupported, ccdCan, sweepDec, type ActorFlags,
+  BROWSER_ROUTE_CAP, CCD_ARGV, CHILD_ARGV_CAP, KIT_LIVE_CAP, KIT_ROUTE_CAP, ROUTE_ARGV_CAP, ROUTE_DEFAULT_CAP, capSupported, ccdCan, sweepDec, type ActorFlags,
 } from '../ccdargv.js';
 import { type AdvanceResult, type CoordStore } from './store.js';
 import type { KitRouteDecision } from '../kit/kitRoute.js';
@@ -21,7 +21,7 @@ import {
 } from './rundefs.js';
 import { queueSystemMail } from './rundefsTx.js';
 import { WAVE_BRIEF_SUBJECT } from './briefwatch.js';
-import { flowBriefShadow, type FlowBriefShadowInput } from '../flows/briefShadow.js';
+import { FLOW_BRIEF_FAILED, flowBriefShadow, type FlowBriefShadowInput } from '../flows/briefShadow.js';
 import type { FlowParse } from '../../../shared/flows.js';
 import {
   SPAWN_NOT_RECORDED, armEventDetail, routeForBrowserCap,
@@ -102,7 +102,7 @@ export interface DispatchRunDeps {
    * file holds no kit store. Optional, and legitimately so: absent is exactly the `kit-launch` row minting nothing, which is
    * today's dispatch byte for byte, never a wrong kit.
    */
-  kitRoute?: (run: DispatchRun) => KitRouteDecision;
+  kitRoute?: (run: DispatchRun, liveArm: boolean) => KitRouteDecision;
   /**
    * Types the `/clear` a resumed worker is sent, and answers what the typing did (`sendPrompt`'s proof discipline,
    * with a human's draft stashed around it, D-5912). A PORT, for `turnVerdict`'s reason: `inject/send.ts` is L3,
@@ -669,7 +669,8 @@ async function spawnFresh(
   // THE KIT (Kit W2, D-9193): the mint-only route field `kit`, as `kitRouteFor` decided it. Sent only to a box that
   // advertises `kit-route-v1` and parses `--route` at all: an older ccd refuses an unknown field for the WHOLE `ws-add`, which
   // would stop the dispatch. Every omission is journalled, never a stop: in shadow a kit changes no launch.
-  const kit = deps.kitRoute?.(run) ?? { kind: 'none' as const };
+  // The mode is the decider's: this arm only reads whether the box advertises `kit-live-v1` (`capSupported`: no evidence refuses).
+  const kit = deps.kitRoute?.(run, capSupported(deps.fleetState, KIT_LIVE_CAP)) ?? { kind: 'none' as const };
   if (kit.kind === 'refused') {
     coord.recordRunEvent(run.id, 'coordinator', `kit-omitted:${kit.refusal}`);
     console.warn(`ccrc-server: kit: run ${run.id} minted without a kit: ${kit.refusal}`);
@@ -1118,20 +1119,26 @@ export async function bindRunInPlace(
 
 /** The shadow's reads, for `flowBriefShadow` (L1): the programme's pin and the pinned version. A read that throws is
  *  passed in as what it is (the pin `unreadable`, the version `null`), never a thrown dispatch, and the decider names the
- *  word (D-9213): the brief has already been decided and the shadow only records. */
+ *  word (D-9213): the brief has already been decided and the shadow only records. The decider's own call sits inside the
+ *  try too (Flows wave 3a, carried from wave 2's review), so a decider that throws records `FLOW_BRIEF_FAILED` and the
+ *  brief mail below still goes. */
 function flowBriefShadowOf(coord: CoordStore, run: { id: number; program: string; kind: string }, body: string): string {
-  const kind = run.kind === 'review' ? 'review' : 'work';
-  const prefix = kickoffPrefixFor(kind);
-  const todayBytes = new TextEncoder().encode(body).length;
-  const vars = { 'run.id': String(run.id), 'programme.slug': run.program };
-  let pin: FlowBriefShadowInput['pin'];
-  try { pin = coord.readProgrammeFlowPin(run.program); } catch { pin = 'unreadable'; }
-  let doc: FlowParse | null = null;
-  if (pin !== null && pin !== 'unreadable') {
-    try {
-      const read = coord.readFlowVersion(pin.flowId, pin.version);
-      doc = read.ok && read.value !== null ? read.value.doc : null;
-    } catch { doc = null; }
+  try {
+    const kind = run.kind === 'review' ? 'review' : 'work';
+    const prefix = kickoffPrefixFor(kind);
+    const todayBytes = new TextEncoder().encode(body).length;
+    const vars = { 'run.id': String(run.id), 'programme.slug': run.program };
+    let pin: FlowBriefShadowInput['pin'];
+    try { pin = coord.readProgrammeFlowPin(run.program); } catch { pin = 'unreadable'; }
+    let doc: FlowParse | null = null;
+    if (pin !== null && pin !== 'unreadable') {
+      try {
+        const read = coord.readFlowVersion(pin.flowId, pin.version);
+        doc = read.ok && read.value !== null ? read.value.doc : null;
+      } catch { doc = null; }
+    }
+    return flowBriefShadow({ pin, doc, kind, vars, prefix, todayBytes });
+  } catch {
+    return FLOW_BRIEF_FAILED;
   }
-  return flowBriefShadow({ pin, doc, kind, vars, prefix, todayBytes });
 }

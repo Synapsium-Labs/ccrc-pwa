@@ -11,6 +11,8 @@
 // from a start the server cannot vouch for reads `unmeasured`, and `engaged` needs every property `held`.
 //
 // - `sandboxVerdict`: per property, held, failed or unmeasured, and `engaged`.
+// - `isConstitutionPredecessor`: whether a loaded file is the constitution's one predecessor (rebrand phase 3), held as engaged
+//   here and read as install-behind by the renewal readings.
 // - `profileEngagedOf`: the ladder's condition input (`launch-profile-unengaged`, read by the gate order's step 6).
 // - `newestStartVerdict`: the newest start's verdict with its id, for the generations pass's account hold (renewal readings H).
 // - `sandboxSettle`: what the first report of a pending designation does to it: go live, fail the attempt, or nothing.
@@ -45,6 +47,9 @@ export interface ExpectedSurface {
   readonly skills: readonly string[];
   /** sha256 of the constitution, the workspace memory file. */
   readonly constitutionSha256: string;
+  /** The constitution's one predecessor (`LaunchSurface.constitutionPredecessorSha256`): held as the constitution here, and read as
+   *  install-behind by `renewalReadings.ts#startConstitutionBehindOf`. Null for none. */
+  readonly constitutionPredecessorSha256: string | null;
   /** sha256 of ccrc's hook command, as the hook hashes a SessionStart hook's command (its bytes, no newline). */
   readonly hookSha256: string;
   /** Claude Code's own agent types and skills, by build (question 4). */
@@ -58,7 +63,7 @@ export function expectedSurfaceOf(role: FleetRole, ownLists: ClaudeCodeOwnLists 
   if (s === null) return null;
   return {
     role, digest: launchDigestOf(role), tools: s.tools, toolServer: s.toolServer, readerTypes: Object.keys(s.readerTypes),
-    skills: s.skills, constitutionSha256: s.constitutionSha256,
+    skills: s.skills, constitutionSha256: s.constitutionSha256, constitutionPredecessorSha256: s.constitutionPredecessorSha256,
     hookSha256: createHash('sha256').update(LAUNCH_HOOK_COMMAND, 'utf8').digest('hex'), ownLists,
   };
 }
@@ -98,6 +103,14 @@ const v = (property: SandboxProperty, state: PropertyState, detail: string, from
 const accountFile = (f: LoadedInstruction): boolean => f.type === 'User' && !f.inWorkspace;
 const names = (k: readonly LoadedEntry[]): string[] => k.filter((e): e is string => typeof e === 'string');
 const list = (xs: readonly string[]): string => xs.join(', ');
+
+/** Whether a loaded file's sha256 is the constitution's one predecessor: the one test the sandbox check's instructions arm and the
+ *  renewal readings' constitution reading share (rebrand phase 3). Never true with no predecessor, nor for the current sha. */
+export function isConstitutionPredecessor(sha256: string,
+  expected: Pick<ExpectedSurface, 'constitutionSha256' | 'constitutionPredecessorSha256'>): boolean {
+  const p = expected.constitutionPredecessorSha256;
+  return p !== null && p !== expected.constitutionSha256 && sha256 === p;
+}
 
 /** Whether a resume's carried kinds can stand: the start it names is a `startup` of this session whose own report is not
  *  conflicted and records this report's digest and build. Anything else, the carried kinds read `unmeasured`. */
@@ -162,14 +175,16 @@ export function sandboxVerdict(expected: ExpectedSurface, report: StartLoadsRow 
   else if (L.toolServers.length === 0) out.push(v('tool-servers', 'failed', 'no tool server'));
   else out.push(v('tool-servers', 'failed', `servers: ${list(names(L.toolServers))}`, names(L.toolServers).some((n) => n !== expected.toolServer)));
 
-  // instructions: exactly one file, the workspace's CLAUDE.md, with the constitution's digest.
+  // instructions: exactly one file, the workspace's CLAUDE.md, with the constitution's digest or its one predecessor's (rebrand
+  // phase 3: the predecessor is engaged, and the renewal readings read it as install-behind, so the start is renewed, not refused).
   const instr = L.instructions === UNMEASURED ? null : L.instructions.filter((e): e is LoadedInstruction => typeof e !== 'string');
   if (carried !== null) out.push(v('instructions', 'unmeasured', carried));
   else if (instr === null) out.push(v('instructions', 'unmeasured', 'the instruction files were not read'));
   else if (instr.length !== 1) out.push(v('instructions', 'failed', `${instr.length} instruction files`, instr.some(accountFile)));
   else if (instr[0]!.name !== 'CLAUDE.md' || !instr[0]!.inWorkspace) out.push(v('instructions', 'failed', `the file is ${instr[0]!.name}`, accountFile(instr[0]!)));
-  else if (instr[0]!.sha256 !== expected.constitutionSha256) out.push(v('instructions', 'failed', 'the file is not the constitution'));
-  else out.push(v('instructions', 'held', 'the constitution'));
+  else if (instr[0]!.sha256 === expected.constitutionSha256) out.push(v('instructions', 'held', 'the constitution'));
+  else if (isConstitutionPredecessor(instr[0]!.sha256, expected)) out.push(v('instructions', 'held', "the constitution's predecessor"));
+  else out.push(v('instructions', 'failed', 'the file is not the constitution'));
 
   // skills and agents: within the profile's names and the build's own lists, and the profile's names present.
   out.push(L.skills === UNMEASURED ? v('skills', 'unmeasured', 'the skills were not read')
