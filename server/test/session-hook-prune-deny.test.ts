@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
-import { spawnSyncGroup } from './spawnGroup.js';
+import { childCpu, fasterOfInterleaved, type CpuRun } from './cpuRun.js';
 import { scaled } from './timeScale.js';
 
 const HOOK = path.resolve(__dirname, '../../ccd/session-hook.sh');
@@ -188,45 +188,9 @@ describe('this PR\'s own body is not refused by the prune row', () => {
   }
 });
 
-// D-8334: the cost cases below measure work, never wall time. On a loaded merge-queue shard the wall time of one jq
-// run swung by seconds (a small run relatively quick, a large one relatively slow) and a doubling ratio read 4.18x
-// against a 4.04x bound while the current program was faster than the original at both sizes. A process queued for a
-// CPU accrues no CPU time, so the CPU the run itself spent (user plus system, as bash's `times` reports it for the
-// children it waited on) is one invocation's cost with the queueing taken out. It is still one invocation, jq's
-// startup included, so the FD8 ruling's shape and its bounds are unchanged: only what is read off the clock is.
-//
-// D-8354: the input reaches the run from a FILE, never through `spawnSync`'s `input`. On macOS a detached `spawnSync`
-// (which `spawnSyncGroup` is) that writes a 128 KB `input` into the child's stdin socket now and then delivers every
-// byte and never the end of input: in 8 of 6000 such runs of `cat` on a hosted macOS runner the child had read all
-// 131 161 bytes and sat in `read(2)` on its stdin while node waited in `kevent`, until the timeout (none in 6000
-// attached runs). The daily run's red, one jq run past the 120 s timeout with nothing on its stderr beside a normal
-// 64 KB case, is inferred to be that hang from its matching symptoms. A regular file ends where it ends, so the run's
-// CPU, the thing measured, is unchanged.
-type CpuRun = { status: number | null; stdout: string; stderr: string; cpuMs: number };
-/** `argv` run once under bash, `input` on its stdin (from a file): its status, its own output, and the CPU time it spent. */
-const childCpu = (argv: readonly string[], input: string, timeoutMs = scaled(120_000)): CpuRun => {
-  const dir = mkTmp('ccrc-prunedeny-cpu-');
-  const file = path.join(dir, 'stdin');
-  fs.writeFileSync(file, input);
-  const fd = fs.openSync(file, 'r');
-  // `times`' second line is the waited children's user and system time; it goes to stderr, after the run's own.
-  // In a process group of its own (#896), so a timeout takes the jq it waits on with it.
-  let r: ReturnType<typeof spawnSyncGroup>;
-  try {
-    r = spawnSyncGroup('bash', ['-c', '"$@"; s=$?; times >&2; exit $s', 'bash', ...argv],
-      { stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 1 << 26, timeout: timeoutMs, env: { ...process.env, LC_ALL: 'C' } });
-  } finally {
-    fs.closeSync(fd);
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-  const lines = (r.stderr ?? '').replace(/\n$/, '').split('\n');
-  const m = /^(\d+)m(\d+(?:\.\d+)?)s (\d+)m(\d+(?:\.\d+)?)s$/.exec(lines.at(-1) ?? '');
-  expect(m, `bash's times line, after ${JSON.stringify(r.stderr)}${r.error === undefined ? '' : `: ${String(r.error)}`}`).not.toBeNull();
-  const [, um, us, sm, ss] = m as RegExpExecArray;
-  const cpuMs = Math.round((Number(um) * 60 + Number(us) + Number(sm) * 60 + Number(ss)) * 1000);
-  const own = lines.slice(0, -2).join('\n');
-  return { status: r.status, stdout: r.stdout ?? '', stderr: own === '' ? '' : `${own}\n`, cpuMs };
-};
+// D-8334 and D-8354: the cost cases below measure work, never wall time, and read their input from a file. The runner,
+// `childCpu`, and the reasons for both now live in `cpuRun.ts`, shared with the approval deny's timing cases; the three
+// cases below still pin it.
 
 describe('the cost measure is the work a run did, not the time it waited (D-8334)', () => {
   it('a run that waits half a second reads near zero, while its wall time holds the wait', () => {
@@ -402,8 +366,9 @@ describe('the linearity verdict is the median of the per-round differences (D-91
 //
 // What each row can see. The rules are here; the figures are in the task note,
 // docs/superpowers/programs/desktop-polish/hook-cost-row.md, by section, so that each figure has one source.
-// - The 64 KB cost rows take the faster of two interleaved measurements (D-8334), the baseline first in both pairs.
-//   A deny row's bound is 1.5x its baseline, today's program (D-9141), with FD8's 25 ms floor: it catches a cost of
+// - The 64 KB cost rows take the faster of COST_PAIRS (three) interleaved measurements of each program (D-8334, widened
+//   from two by hook cost under load, whose figures are in docs/superpowers/programs/overlord/hook-cost-under-load.md),
+//   the baseline first in every pair. The bound did not move. A deny row's bound is 1.5x its baseline, today's program (D-9141), with FD8's 25 ms floor: it catches a cost of
 //   ANY shape on the deny path once that path costs about 1.5x the baseline. On a loaded box a quadratic deny step is
 //   sure red near +90% of the gated cost and is decided by the baseline sample's own spread between about +28% and
 //   +50%; hosted, where the two samples agree to under 1%, the edge is near +50%. Those step sizes are scaled by 1/k²
@@ -527,20 +492,25 @@ describe('the forbidden program\'s cost on quote-dense payloads naming worktree 
     const small = shape === 'quotes' && mode === 'deny' ? 32 : 64;
     return [small, small * 2];
   };
+  /** How many interleaved pairs a 64 KB cost row times (hook cost under load). Two let one load episode decide the row:
+   * merge-queue run 46724355654 read quotes/deny at current 11799 against baseline 7554 cpu ms, bound 11331, where a
+   * quiet box reads the hook's program at 1.18 to 1.35 times the baseline. Three make every one of the hook's samples
+   * pay the spike before the row reads it. Not four: on the fleet test box, where one quotes/deny sample costs about
+   * 20 s, four pairs took 164 s of the row's 300 s; three keep it near 0.4 of it. Time and figures are in the note,
+   * docs/superpowers/programs/overlord/hook-cost-under-load.md. */
+  const COST_PAIRS = 3;
   /** A 64 KB cost row, from its row's programs to the figures its assertion reads (review 4024 M1): the baseline from
-   * the table and the hook's program, each timed once at 64 KB in the row's shape and mode, the baseline first, in two
-   * pairs; each cell the faster of its two samples (D-8334); the bound max(1.5 x baseline, baseline + the mode's
-   * floor). Pure but for `programs` and `time`, so a case runs every cost row on stand-ins and pins which text each
-   * reading came from, its cell, the order and the count, with no CPU measured. */
+   * the table and the hook's program, each timed once at 64 KB in the row's shape and mode, the baseline first, in
+   * COST_PAIRS pairs; each cell the faster of its own samples (D-8334, `fasterOfInterleaved`); the bound
+   * max(1.5 x baseline, baseline + the mode's floor). Pure but for `programs` and `time`, so a case runs every cost row
+   * on stand-ins and pins which text each reading came from, its cell, the order and the count, with no CPU measured. */
   const costReading = (shape: Shape, mode: Mode, programs: (row: Row) => Programs, time: Time):
   { referenceMs: number; currentMs: number; bound: number; measured: string } => {
     const { original: reference, current } = programs(`${shape}/${mode} cost`);
     expect(reference).not.toBe('');
     expect(current).not.toBe('');
     const at: At = { shape, mode, kb: 64 };
-    const pairs = [0, 1].map(() => [time(reference, at), time(current, at)]);
-    const referenceMs = Math.min(...pairs.map((p) => p[0] as number));
-    const currentMs = Math.min(...pairs.map((p) => p[1] as number));
+    const { referenceMs, measuredMs: currentMs } = fasterOfInterleaved(COST_PAIRS, reference, current, (text) => time(text, at));
     const bound = Math.max(1.5 * referenceMs, referenceMs + COST_FLOOR_MS[mode]);
     const measured = `${shape}/${mode} 64 KB: current ${currentMs} cpu ms, baseline ${referenceMs} cpu ms, bound ${bound} cpu ms`;
     return { referenceMs, currentMs, bound, measured };
@@ -653,17 +623,32 @@ describe('the forbidden program\'s cost on quote-dense payloads naming worktree 
     const printing = timedBy(() => ({ status: 0, stdout: 'deny reason\n', stderr: '', cpuMs: 1 }));
     expect(() => printing('p', { shape: 'quotes', mode: 'deny', kb: 32 }), 'a run that prints refuses').toThrow();
   });
-  it('each cost row times its baseline from the table and the hook\'s program once each at 64 KB in its shape and mode, the baseline first, in two pairs, each in its own cell (costReading)', () => {
+  it('each cost row times its baseline from the table and the hook\'s program once each at 64 KB in its shape and mode, the baseline first, in three pairs, each in its own cell (costReading)', () => {
+    expect(COST_PAIRS, 'three pairs (hook cost under load)').toBe(3);
     for (const shape of SHAPE_NAMES) for (const mode of MODES) {
       const row = `${shape}/${mode} cost`;
       const calls: Array<[string, At]> = [];
       const r = costReading(shape, mode, standInPrograms, recordingTime(calls));
       const at: At = { shape, mode, kb: 64 };
       expect(calls, `${row}: what it ran, where, in which order, how often`)
-        .toEqual([[STAND_IN.gate, at], [STAND_IN.hook, at], [STAND_IN.gate, at], [STAND_IN.hook, at]]);
-      expect({ referenceMs: r.referenceMs, currentMs: r.currentMs }, `${row}: each cell the faster of its own program's two`)
-        .toEqual({ referenceMs: 2_064_097, currentMs: 3_064_096 });
+        .toEqual(Array.from({ length: 3 }, () => [[STAND_IN.gate, at], [STAND_IN.hook, at]]).flat());
+      expect({ referenceMs: r.referenceMs, currentMs: r.currentMs }, `${row}: each cell the faster of its own program's three`)
+        .toEqual({ referenceMs: 2_064_095, currentMs: 3_064_094 });
     }
+  });
+  it('the faster of interleaved pairs: the reference first in every pair, each side the fastest of its own samples, and none read from the other side (fasterOfInterleaved)', () => {
+    const asked: string[] = [];
+    const samples: Record<string, number[]> = { ref: [50, 40, 70, 45], cur: [30, 90, 60, 35] };
+    const r = fasterOfInterleaved(4, 'ref', 'cur', (side) => { asked.push(side); return samples[side]!.shift()!; });
+    expect(asked, 'interleaved, the reference first').toEqual(['ref', 'cur', 'ref', 'cur', 'ref', 'cur', 'ref', 'cur']);
+    expect(r).toEqual({ referenceMs: 40, measuredMs: 30, pairs: [[50, 30], [40, 90], [70, 60], [45, 35]] });
+    // A spike on the measured side in all but one pair is not read as cost; a spike in every pair is.
+    const measuredSide = [160, 160, 160, 100];
+    const spiked = fasterOfInterleaved(4, 'ref', 'cur', (side) => (side === 'ref' ? 100 : measuredSide.shift()!));
+    expect(spiked.measuredMs, 'one quiet sample of four decides the measured side').toBe(100);
+    const slower = fasterOfInterleaved(4, 'ref', 'cur', (side) => (side === 'ref' ? 100 : 160));
+    expect(slower.measuredMs, 'a cost every sample pays is read').toBe(160);
+    expect(() => fasterOfInterleaved(0, 'ref', 'cur', () => 1), 'no pair is refused').toThrow('at least one pair');
   });
   it('each of the four cost rows\' bound is 1.5x its baseline, or its baseline plus its mode\'s floor where that is more: 25 ms deny, 100 ms class (costReading)', () => {
     const fixed = (referenceMs: number, currentMs: number): Time => (text) => (text === STAND_IN.hook ? currentMs : referenceMs);
@@ -759,7 +744,7 @@ describe('the forbidden program\'s cost on quote-dense payloads naming worktree 
     const uses: Record<string, number> = {
       'programs~Of': 4, 'tim~ed': 3, 'cost~Reading': 7, 'linearity~Reading': 4, 'row~Programs': 4, 'read~Vendored': 4,
       'vendored~Reader': 5, 'ti~medBy': 6, 'child~Cpu': 6, 'pair~Cells': 4, 'linearity~Verdict': 10, 'pr~og': 2,
-      'exp~ect': 101, 'sca~led': 6, 'linearity~Kb': 3, 'SHAPE~_NAMES': 6, 'MO~DES': 6,
+      'exp~ect': 106, 'sca~led': 5, 'linearity~Kb': 3, 'SHAPE~_NAMES': 6, 'MO~DES': 6,
     };
     for (const [split, n] of Object.entries(uses)) {
       const name = unsplit(split);
