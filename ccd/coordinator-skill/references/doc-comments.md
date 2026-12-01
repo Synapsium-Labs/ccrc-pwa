@@ -20,8 +20,11 @@ Two verbs of the client (`~/.local/bin/ccrc-api`): `comments list <programme>` a
 `comments list` names the programme's comments that are not answered yet: ids, documents, pins, lines, states and
 times, with no words and no heading. `comments read` prints one comment's envelope as the server rendered it, and
 records it Read. Above the envelope's `--` line stand the server's facts: the comment id, the programme, the project,
-the commit (`version:`), the lines, the sign-in's hash and the state. Below it stand the data note, the document's
-path and heading, and the comment. Read the document at that commit with `git show <commit>:<path>`.
+the commit (`version:`), the document's repository path (`path:`), the lines, the sign-in's hash and the state. Below
+it stand the data note, the document's section-relative path and heading, and the comment. Read the document at that
+commit with `git show '<version>:<path>'`: the two values from the `version:` and `path:` lines, quoted as shown. The
+`document:` line below the separator is relative to its section, so it is not a path `git show` takes. A `path:` line
+that reads `(not a document path)` names no file to show.
 
 A refusal comes back as JSON. `comment-not-yours` means one of three things, and the answer does not say which: no
 comment has that id, it belongs to another programme, or you no longer lead its programme.
