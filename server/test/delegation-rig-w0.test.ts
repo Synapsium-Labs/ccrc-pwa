@@ -1775,7 +1775,7 @@ describe('the Kit W3 role scenarios and the hand run (Task 6)', () => {
       expect(r.stdout, n).not.toContain('@RIG_');
       expect(r.stdout, n).toContain(' --plugin-dir ');
       const lane = JSON.parse(fs.readFileSync(path.join(root, 'fixhome', 'cfg', 'settings.json'), 'utf8')).env.CCRC_KIT_W0_LANE_ENV;
-      expect(lane, n).toBe(KIT_W3_LANE[n === KIT_W3_HAND ? KIT_W3_HAND : n]);
+      expect(lane, n).toBe(KIT_W3_LANE[n as keyof typeof KIT_W3_LANE]);
       expect(fs.existsSync(path.join(root, 'fixhome', 'cfg', 'CLAUDE.md')), n).toBe(false);
     }
   }, 480_000);
