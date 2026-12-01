@@ -189,10 +189,10 @@ worker to wait on a timer says which.
 for [remaining work](wave-lifecycle-5-boundary.md), use `ccrc-api programme remaining`.
 To report an instruction or skill block's declared result, use
 `ccrc-api programme outcome <slug> --json -` with `{"block":"<block-id>","outcome":"<outcome>"}`.
-The client appends this pane's `byId` and `byUuid`. `POST /api/coord/programmes/:slug/flow-outcome`
-checks the bound coordinator's current incarnation and pinned version. It records the next block
-and what the engine would do in shadow only: no prompt, mail, or run-state change. An older
-server's 404 is a refusal, not a recorded outcome.
+The client appends this pane's `byId` and `byUuid`. The server checks the bound coordinator's
+current incarnation and pinned version, then records the next block and what the engine would do
+in shadow only: no prompt, mail, or run-state change. An older server's 404 is a refusal, not a
+recorded outcome.
 
 **Answering a request.** A request the Overlord relays to your programme is
 answered through its doors, never through free mail, each with `<id> --json -`

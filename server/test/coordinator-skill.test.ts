@@ -776,6 +776,9 @@ describe('the coordinator skill: linkage', () => {
       // spells the path (the closed client takes no path), so the harvest of `GET|POST /api/...` text cannot see it. The clause 17
       // block below holds the other half, that the verb it names is a row of the client's table.
       'POST /api/coordinators/:session/intent',
+      // Flows wave 3b — named through `ccrc-api programme outcome` only, per the skill's autonomy guard.
+      // The closed-table parity test checks both the documented verb and its registered method and path.
+      'POST /api/coord/programmes/:slug/flow-outcome',
       // The PWA's own /mail screen reads this (MailScreen.tsx) — not part
       // of the coordinator's protocol; the skill has no reason to call it
       // and naming it would be clutter, not linkage.

@@ -14,6 +14,7 @@ import { CCRC_API, harnessBin } from './ccdWsHelpers.js';
 import { clientRoutes } from './ccrcApiTable.js';
 import { runClient, writeClientHome, type Run } from './ccrcApiClient.js';
 import { mkTmp } from './tmpHelpers.js';
+import { FLOW_OUTCOME_SRC, registrationsIn } from './routeRegistrations.js';
 import { waveLifecycleText } from './waveLifecycle.js';
 
 const root = path.join(import.meta.dirname, '..', '..');
@@ -234,6 +235,15 @@ describe('the corpora no longer invoke curl', () => {
     const body = JSON.parse(m![2]!) as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual(['hi', 'lo', 'reason', 'runId']);
     expect(body).not.toHaveProperty('byId');
+  });
+
+  it('the outcome command taught by the coordinator reference reaches the registered Flows route', () => {
+    const reference = fs.readFileSync(path.join(root, 'ccd/coordinator-skill/references/api.md'), 'utf8');
+    expect(reference).toContain('`ccrc-api programme outcome <slug> --json -`');
+    const row = clientRoutes().find(({ key }) => key === 'programme.outcome');
+    expect(row, 'no [programme.outcome] row').toBeDefined();
+    const route = `${row!.method} ${row!.path.replace('{id}', ':slug')}`;
+    expect(registrationsIn(FLOW_OUTCOME_SRC).map(({ key }) => key)).toEqual([route]);
   });
 
   it('executes ask examples with no valid default and exact expanded calls', () => {

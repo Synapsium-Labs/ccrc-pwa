@@ -166,6 +166,21 @@ The latter replays 23 migrations from immediately before `limit_samples`.
 - **Scoped verification.** The 31-file server review run passed 1,640 tests (four skipped) on the test box. The local client
   batch passed 691/691 across 15 files. On the test box the existing closed-stdout inbox case got empty stderr instead of
   the expected write-failure line, both in the earlier batch and in isolation (27 other cases passed); it still made one GET
-  and no ack. The same file passed 28/28 locally in isolation. No inbox logic changed. The console passed 22/22 and the
-  Flows browser file passed 13/13. Server source and PWA typechecks passed. The server test typecheck was killed by the
-  shared test slice's memory cap twice (exit 137), including with one checker. The full suite was not run.
+  and no ack. The same file passed 28/28 locally in isolation. No inbox logic changed; this observation was not attributed
+  to the wave. The console passed 22/22 and the Flows browser file passed 13/13. Server source and PWA typechecks passed.
+  The server test typecheck was killed by the shared test slice's memory cap twice (exit 137), including with one checker.
+  The full suite was not run.
+
+## 10. Fix round 2
+
+Fast pull-request CI failed in server shard 10/12: the skill autonomy guard rejects the raw programme route prefix in
+`api.md`. The reference now teaches only `ccrc-api programme outcome`, as it does for the other programme reports. The
+autonomy guard is unchanged. With the prose change alone, the autonomy suite passed 32/32 and the coordinator suite failed
+only its raw-route completeness check, showing where the client-only documentation needs a different parity check.
+
+The literal-route check now exempts this one client-only entry; the route's owning file stays in the registration
+inventory. The closed-table test, added as sent after the claim holder approved both hunks, checks that the reference
+teaches the command and that the client row's method and path match the server registration. Removing the command
+from the reference made that test fail at the documentation assertion. After restoring the command, all three files
+passed together on the test box (376 tests: 32 autonomy, 291 coordinator skill, 53 closed client). Neither client nor
+server runtime code changed in this round. The full suite was not run.
