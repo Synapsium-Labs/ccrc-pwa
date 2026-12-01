@@ -117,16 +117,18 @@ export function registerHierarchyRoutes(app: FastifyInstance, opts: HierarchyRou
   });
 
   /** `POST /api/projects/:project/hierarchy/migrate` (D-8186, Task 7.2): the operator's "Reshape in Linear". The team's workspace is
-   *  read before the mutex; the row is written inside it. One team at a time (`migration-in-flight`), never a project with no key
+   *  read inside the mutex (P5, D-9222), and the row is written under it. One team at a time (`migration-in-flight`), never a project with no key
    *  (`no-team-key`). Session-gated, no box token. */
   app.post('/api/projects/:project/hierarchy/migrate', async (req, reply) => {
     const { project } = req.params as { project: string };
     if (!PROJECT_RE.test(project)) return refuseRoute(reply, 'bad-request', { detail: 'project' });
     const migration = opts.migration;
     if (migration === undefined) return refuseRoute(reply, 'unavailable');
-    const where = await migration.workspaceOfProject(project).catch((): { ok: false; word: string; detail: string } => ({ ok: false, word: 'unreachable', detail: 'the Linear workspaces could not be read' }));
     try {
       return await opts.serial(async () => {
+        // P5 (D-9222): the workspace is read INSIDE the serial, so the routing it names is the one `start` writes under; a read taken
+        // before it could have gone stale while this waited its turn.
+        const where = await migration.workspaceOfProject(project).catch((): { ok: false; word: string; detail: string } => ({ ok: false, word: 'unreachable', detail: 'the Linear workspaces could not be read' }));
         const out = migration.start(project, where);
         return out.ok ? out : refuseRoute(reply, out.word as RouteRefusal, { detail: out.detail });
       });

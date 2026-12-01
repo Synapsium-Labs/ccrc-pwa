@@ -2,10 +2,11 @@
 // leaf or upkeep issue only with that row in one transaction, and lets the plan sync send the update on lane `migration`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MIGRATION_CALLS_PER_TICK, MIGRATION_WRITES_PER_TICK } from '../src/linear/migration.js';
+import { MIGRATION_SEND_BUDGET } from '../src/linear/migrationPolicy.js';
 import { InboundLane } from '../src/linear/inboundLane.js';
 import { readLinearStore } from '../src/linear/store.js';
 import { adoptIssueBindingInTx, applyPlanChanges, NO_PLAN_CHANGES, takeInboundIntoEpic, type NewTicket, type PlanChanges } from '../src/coord/planStore.js';
-import { cleanMigRigs, entry, leaf, migRig, ok, fail, SLUG, T, U, OWNER, type MigRig } from './migrationRig.js';
+import { cleanMigRigs, entry, leaf, migRig, ok, fail, SLUG, T, U, OWNER, VIEWER, type MigRig } from './migrationRig.js';
 import { WS } from './linearProxyRig.js';
 import type { CcrcOpOutcome } from '../src/linear/ccrcCall.js';
 
@@ -60,7 +61,13 @@ describe('the migration apply (D-8186, D-8796)', () => {
     const r = await migRig();
     r.addIssue(1); r.addIssue(2);
     const id = await r.approved([leaf(1, 'k1'), entry(2, 'stale')]);
-    vi.spyOn(r.plan, 'setMove').mockImplementationOnce(() => { throw new Error('crash'); });
+    // The crash is at the `appliedAt` stamp: the send marks (D-9222) are move writes too, and they must go through.
+    const setMove = r.plan.setMove.bind(r.plan);
+    let crashed = false;
+    vi.spyOn(r.plan, 'setMove').mockImplementation(((moveId: number, patch: Parameters<typeof setMove>[1]) => {
+      if (patch.appliedAt !== undefined && !crashed) { crashed = true; throw new Error('crash'); }
+      return setMove(moveId, patch);
+    }) as never);
     await expect(r.tick()).rejects.toThrow('crash');         // the closer's write landed, its appliedAt did not
     expect(r.issues.get(U(102))!.stateType).toBe('canceled');
     expect(moveRows(r, id).find((m) => m.identifier === 'AAA-2')!.appliedAt).toBeNull();
@@ -1096,5 +1103,334 @@ describe('review 3004 fix round 2 (D-8186, D-8796)', () => {
     expect(r.stateOf(id)).toBe('applied');
     expect(r.plan.migrationById(id)!.report!.taken).toEqual(['AAA-1']);
     expect(r.mig.view(id)!.counts.closed).toBe(0);
+  });
+});
+
+const limited = (from: 'share' | 'linear' = 'linear') => ({ ok: false, word: 'rate-limited', retryAfterS: 1, from }) as CcrcOpOutcome;
+
+// ── D-9222 (wave 9, Task 4): the executor ends proved failures, holds unknown writes, records failed cutovers ─────────────────
+describe('the executor (P7, P8, P9; D-9222)', () => {
+  const S2 = U(102);
+  const commentCalls = (r: MigRig, issue = S2) => r.asks.filter((a) => a.op === 'issueComment' && a.input['issueId'] === issue);
+  const stateSends = (r: MigRig, issue = S2) => r.asks.filter((a) => a.op === 'issueUpdate' && a.input['id'] === issue && 'stateId' in a.input);
+  const rowOf = (r: MigRig, id: number, n: number) => r.plan.movesOf(id).find((x) => x.identifier === `AAA-${n}`)!;
+  const isState = (ask: { op: string; input: Record<string, unknown> }, issue = S2): boolean => ask.op === 'issueUpdate' && ask.input['id'] === issue && 'stateId' in ask.input;
+  const conflict = { ok: false, word: 'linear-invalid', maybeSent: false, detail: 'conflict' } as CcrcOpOutcome;
+
+  it('a terminal refusal with a read that shows the issue unchanged ends it failed, and the migration finishes applied', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    r.override.current = (ask) => (isState(ask) ? fail('linear-invalid') : undefined);
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.until(() => r.stateOf(id) === 'applied', 6);
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('applied');
+    expect(m.report!.failed).toEqual([expect.objectContaining({ identifier: 'AAA-2', word: 'linear-invalid' })]);
+    expect(stateSends(r)).toHaveLength(1);                            // a proved failure is never sent again
+    expect(rowOf(r, id, 2).appliedAt).toBeNull();
+    expect(rowOf(r, id, 2).after['givenUp']).toBe(true);
+    expect(r.mig.view(id)!.counts.closed).toBe(0);
+  });
+
+  it('an uncertain write exhausts its send budget, holds write-uncertain, and sends nothing more', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    r.override.current = (ask) => (isState(ask) ? fail('timeout', true) : undefined);
+    const id = await r.approved([entry(2, 'stale')]);
+    for (let i = 0; i < MIGRATION_SEND_BUDGET + 3; i += 1) await r.tick();
+    expect(stateSends(r)).toHaveLength(MIGRATION_SEND_BUDGET);
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('applying');
+    expect(m.report!.waitingWhy!['AAA-2']).toBe('write-uncertain');
+    expect(m.report!.failed ?? []).toEqual([]);
+    await r.tick();
+    expect(stateSends(r)).toHaveLength(MIGRATION_SEND_BUDGET);
+    expect(r.plan.migrationById(id)!.state).toBe('applying');
+  });
+
+  it('a later definitive refusal after an unknown send that landed is applied, not failed (the fresh read decides)', async () => {
+    const r = await migRig();
+    const i2 = r.addIssue(2);
+    const stale = { ...i2 };
+    let reads = 0;
+    let sends = 0;
+    r.override.current = (ask) => {
+      if (isState(ask)) {
+        sends += 1;
+        if (sends === 1) { i2.stateType = 'canceled'; return fail('timeout', true); }   // landed, answer lost
+        return fail('linear-invalid');                                                    // a definitive refusal after it
+      }
+      if (ask.op === 'issueOwned' && ask.input['id'] === S2) { reads += 1; if (reads <= 2) return ok({ issue: { ...stale } }); }   // the step-3 read, and the first read after the send, lag
+      return undefined;
+    };
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.until(() => r.stateOf(id) === 'applied', 6);
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('applied');
+    expect(sends).toBe(2);
+    expect(m.report!.failed ?? []).toEqual([]);
+    expect(rowOf(r, id, 2).appliedAt).not.toBeNull();
+  });
+
+  it('an adopted binding the sync failed malformed is read first: the write had landed, so the row is applied', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    const id = await r.approved([leaf(1, 'k1')]);
+    await r.tick();
+    const b = r.plan.bindingsOf(SLUG).find((x) => x.localKind === 'ticket')!;
+    r.plan.markFailed(b.id, 'malformed', '{}', r.t.now);             // the sync's answer was out of grammar, the update had landed
+    expect(rowOf(r, id, 1).appliedAt).toBeNull();
+    await r.until(() => r.stateOf(id) === 'applied', 6);
+    expect(r.stateOf(id)).toBe('applied');
+    expect(rowOf(r, id, 1).appliedAt).not.toBeNull();
+    expect(r.plan.migrationById(id)!.report!.failed ?? []).toEqual([]);
+  });
+
+  it('an adopted binding the sync failed definitively, its issue unchanged, is set aside and listed failed', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    r.override.current = (ask) => (ask.op === 'issueUpdate' && ask.input['id'] === U(101) ? fail('linear-invalid') : undefined);
+    const id = await r.approved([leaf(1, 'k1')]);
+    await r.until(() => r.stateOf(id) === 'applied', 6);
+    const m = r.plan.migrationById(id)!;
+    expect(m.report!.failed).toEqual([expect.objectContaining({ identifier: 'AAA-1', word: 'linear-invalid' })]);
+    expect(r.plan.movesOf(id).filter((x) => x.subject.includes(':skipped:'))).toHaveLength(1);   // set aside inside its key's flight
+    expect(ticketBindings(r).map((x) => x.state)).toEqual(['retired']);
+  });
+
+  it('comment and state progress are distinct: a conflict comment is made, then only the state sends grow', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let comments = 0;
+    r.override.current = (ask) => {
+      if (ask.op === 'issueComment' && ask.input['issueId'] === S2) { comments += 1; return comments === 1 ? fail('timeout', true) : conflict; }
+      if (isState(ask)) return fail('timeout', true);
+      return undefined;
+    };
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.tick(); await r.tick();
+    expect(commentCalls(r)).toHaveLength(2);
+    expect(rowOf(r, id, 2).after['commented']).toBe(true);
+    expect(rowOf(r, id, 2).after['commentSends']).toBe(2);
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(1);
+    for (let i = 0; i < MIGRATION_SEND_BUDGET + 2; i += 1) await r.tick();
+    expect(commentCalls(r)).toHaveLength(2);                          // a commented row never sends its comment again
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(MIGRATION_SEND_BUDGET);
+    expect(r.plan.migrationById(id)!.report!.waitingWhy!['AAA-2']).toBe('write-uncertain');
+  });
+
+  it("a share-budget refusal spends no send budget: it gives its mark back, and no write-uncertain is ever set", async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let refused = 0;
+    const why: unknown[] = [];
+    r.override.current = (ask) => {
+      if (isState(ask) && refused < MIGRATION_SEND_BUDGET + 1) { refused += 1; return limited('share'); }
+      return undefined;
+    };
+    const id = await r.approved([entry(2, 'stale')]);
+    for (let i = 0; i < MIGRATION_SEND_BUDGET + 3 && r.stateOf(id) !== 'applied'; i += 1) {
+      await r.tick();
+      why.push(r.plan.migrationById(id)!.report?.waitingWhy);
+    }
+    expect(refused).toBe(MIGRATION_SEND_BUDGET + 1);
+    expect(r.stateOf(id)).toBe('applied');
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(1);              // only the send that landed
+    expect(JSON.stringify(why)).not.toContain('write-uncertain');
+  });
+
+  it('the report says rate limited only when Linear refused, never for the share limiter', async () => {
+    const a = await migRig();
+    a.addIssue(2);
+    let first = true;
+    a.override.current = (ask) => { if (ask.op === 'issueComment' && first) { first = false; return limited('linear'); } return undefined; };
+    const ia = await a.approved([entry(2, 'stale')]);
+    await a.tick();
+    expect(a.plan.migrationById(ia)!.report!.rateLimited).toBe(true);
+    const b = await migRig();
+    b.addIssue(2);
+    let once = true;
+    b.override.current = (ask) => { if (ask.op === 'issueComment' && once) { once = false; return limited('share'); } return undefined; };
+    const ib = await b.approved([entry(2, 'stale')]);
+    await b.tick();
+    expect(b.plan.migrationById(ib)!.report!.rateLimited).toBeUndefined();
+  });
+
+  it('a closer with no directory state holds no-state, sends nothing, and does not finish', async () => {
+    const r = await migRig({ });
+    r.addIssue(2);
+    const id = await r.approved([entry(2, 'stale')]);
+    const dir = r.mig as unknown as { deps: { directory: { get: () => unknown } } };
+    dir.deps.directory.get = () => ({ viewerId: 'v', labels: [], projects: [], users: [], initiatives: 'on', states: [], projectStatuses: [] });
+    await r.tick(); await r.tick();
+    expect(r.plan.migrationById(id)!.report!.waitingWhy!['AAA-2']).toBe('no-state');
+    expect(r.stateOf(id)).toBe('applying');
+    expect(stateSends(r)).toHaveLength(0);
+  });
+
+  it('useSerial keeps the coordination serialiser the rollout hook runs inside', async () => {
+    const r = await migRig();
+    const serial = (async (fn: () => Promise<unknown>) => fn()) as never;
+    expect(r.mig.serialiser).toBeNull();
+    r.mig.useSerial(serial);
+    expect(r.mig.serialiser).toBe(serial);
+  });
+});
+
+// A programme `prog-b` with the epic `e2` whose project Linear refuses to create: the cutover's rig.
+describe('a hierarchy that cannot be built (P8; D-9222)', () => {
+  const E2_MAP = { epics: [{ programme: 'prog-b', epics: [{ key: 'e2', title: 'Epic two', summary: 'S', project: 'project-a', waves: [] as number[], checkpoints: [{ key: 'cb', title: 'Checkpoint B', kind: 'acceptance' as const }] }] }] };
+  const e2leaf = (n: number) => leaf(n, `k${n}`, { programme: 'prog-b', epic: 'e2', checkpoint: 'cb' });
+  const e2binding = (r: MigRig) => r.plan.bindingsOf('prog-b').find((b) => b.localKind === 'epic')!;
+  async function rig(issues: number[] = [1, 2]) {
+    const r = await migRig();
+    r.addProgramme('prog-b', 'done');
+    for (const n of issues) r.addIssue(n);
+    const requeued = vi.spyOn(r.plan, 'requeueFailed');
+    const planRequired = vi.spyOn(r.plan, 'setPlanRequired');
+    return { r, requeued, planRequired, requeues: () => requeued.mock.calls.map((c) => c[0]) };
+  }
+  const refuseCreate = (r: MigRig, word: 'linear-invalid' = 'linear-invalid') => { r.override.current = (ask) => (ask.op === 'projectCreate' ? fail(word) : undefined); };
+
+  it('a failed structure after a landed move probes once, then fails the migration: no managed team, no planRequired, a report item, and Put back restores the leaf', async () => {
+    const { r, requeues, planRequired } = await rig([1, 2, 3]);
+    // Leaf 3's update never gets an answer: an adopted row still unapplied when the cutover ends, which must be fenced first.
+    r.override.current = (ask) => (ask.op === 'projectCreate' ? fail('linear-invalid')
+      : ask.op === 'issueUpdate' && ask.input['id'] === U(103) ? fail('timeout', true) : undefined);
+    const before = { ...r.issues.get(U(101))! };
+    const id = await r.approved([leaf(1, 'k1'), e2leaf(2), leaf(3, 'k3')], E2_MAP);
+    await r.tick();
+    expect(r.stateOf(id)).toBe('applying');
+    expect(requeues()).toEqual([{ bindingId: e2binding(r).id, to: 'pending' }]);
+    expect(r.plan.migrationById(id)!.report!.cutoverProbe).toMatchObject({ object: 'epic:e2', bindingId: e2binding(r).id });
+    await r.tick();
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('failed');
+    expect(m.report!.failure).toMatchObject({ object: 'epic:e2', word: 'linear-invalid' });
+    expect(requeues()).toHaveLength(1);                                // one probe per object
+    expect(r.plan.managedTeams()).toEqual([]);
+    expect(planRequired).not.toHaveBeenCalled();
+    const item = r.coord.itemById(m.reportItemId!)!;
+    expect(item.state).toBe('open');
+    expect((item.action as { verb: string }).verb).toBe('linear-report');
+    expect(r.plan.movesOf(id).find((x) => x.identifier === 'AAA-1')!.appliedAt).not.toBeNull();
+    // The pending writer was fenced: the adopted row whose update never answered is set aside (ticket put back, binding retired) and listed.
+    expect(r.plan.movesOf(id).filter((x) => x.subject.includes(':skipped:')).map((x) => x.identifier)).toEqual(['AAA-3']);
+    expect(m.report!.skipped).toEqual(['AAA-3']);
+    expect(r.issues.get(U(101))!.projectId).not.toBeNull();            // the E1 leaf had landed
+    expect(r.mig.act(m.reportItemId!, id, 'put-back', null)).toEqual({ ok: true });
+    await r.until(() => r.stateOf(id) === 'put-back', 30);
+    expect(r.stateOf(id)).toBe('put-back');
+    expect(r.issues.get(U(101))!.projectId).toBe(before.projectId);
+    expect(planRequired).not.toHaveBeenCalled();
+  });
+
+  it('Done on a failed cutover only stamps and settles: no planRequired, no managed team', async () => {
+    const { r, planRequired } = await rig();
+    refuseCreate(r);
+    const id = await r.approved([leaf(1, 'k1'), e2leaf(2)], E2_MAP);
+    await r.until(() => r.stateOf(id) === 'failed', 6);
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('failed');
+    expect(r.mig.act(m.reportItemId!, id, 'done', null)).toEqual({ ok: true });
+    const done = r.plan.migrationById(id)!;
+    expect([done.state, done.reportDoneAt !== null]).toEqual(['failed', true]);
+    expect(r.coord.itemById(m.reportItemId!)!.state).not.toBe('open');
+    expect(planRequired).not.toHaveBeenCalled();
+    expect(r.plan.managedTeams()).toEqual([]);
+  });
+
+  it('a failed binding whose create had landed binds through the sync\'s own recovery, and the migration finishes applied', async () => {
+    const { r, requeues } = await rig();
+    // Linear made the project on the first create and every answer was out of grammar, so the sync held its way through its
+    // backoff steps and failed the binding `malformed`. The object shows by name only once the probe has returned the binding.
+    let sent: string | null = null;
+    r.override.current = (ask) => {
+      if (ask.op === 'projectCreate') { sent ??= String(ask.input['requestId']); return fail('malformed', true); }   // landed, answer lost
+      if (ask.op === 'projectsByName') return ok({ nodes: requeues().length > 0 && sent !== null ? [{ id: sent, creatorId: VIEWER, teamKeys: ['AAA'] }] : [] });
+      return undefined;
+    };
+    // The sync's count of consecutive out-of-grammar answers stands at its last step, so this answer fails the binding `malformed`.
+    Object.defineProperty(r.sync, 'malformed', { value: { get: () => 4, set: () => undefined, delete: () => undefined } });
+    const id = await r.approved([leaf(1, 'k1'), e2leaf(2)], E2_MAP);
+    await r.tick();
+    expect(sent).not.toBeNull();
+    expect(r.plan.migrationById(id)!.report!.cutoverProbe).toMatchObject({ object: 'epic:e2', word: 'malformed' });
+    expect(r.stateOf(id)).toBe('applying');
+    expect(requeues()).toHaveLength(1);                                // the first tick that sees it failed probes it
+    await r.until(() => r.stateOf(id) === 'applied', 8);
+    const m = r.plan.migrationById(id)!;
+    expect(requeues()).toHaveLength(1);
+    expect(m.state).toBe('applied');
+    expect(m.report!.failure).toBeUndefined();
+    expect(e2binding(r).state).toBe('bound');
+  });
+
+  it('a restart between the probe and the sync\'s answer holds write-uncertain: no second requeue, no failed', async () => {
+    const { r, requeues } = await rig();
+    refuseCreate(r);
+    const id = await r.approved([leaf(1, 'k1'), e2leaf(2)], E2_MAP);
+    await r.tick();                                                    // the probe and its requeue, one transaction
+    expect(requeues()).toHaveLength(1);
+    r.restart();
+    r.override.current = (ask) => (ask.op === 'projectCreate' ? limited() : undefined);   // the sync cannot answer yet
+    for (let i = 0; i < 3; i += 1) await r.tick();
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('applying');
+    expect(m.report!.cutoverProbe).toBeDefined();
+    expect(m.report!.waitingWhy!['AAA-2']).toBe('write-uncertain');
+    expect(requeues()).toHaveLength(1);
+    expect(m.report!.failure).toBeUndefined();
+    expect(e2binding(r).state).toBe('pending');
+  });
+
+  it('a failed structure with an unreconciled send holds until the send reconciles, then fails', async () => {
+    const { r } = await rig([2, 3]);
+    let landing = false;
+    r.override.current = (ask) => {
+      if (ask.op === 'projectCreate') return fail('linear-invalid');
+      if (ask.op === 'issueUpdate' && ask.input['id'] === U(103) && 'stateId' in ask.input && !landing) return fail('timeout', true);
+      return undefined;
+    };
+    const id = await r.approved([e2leaf(2), entry(3, 'stale')], E2_MAP);
+    for (let i = 0; i < 3; i += 1) await r.tick();
+    expect(r.stateOf(id)).toBe('applying');                            // the structure is proved failed, the send is not
+    expect(r.plan.migrationById(id)!.report!.failure).toBeUndefined();
+    landing = true;
+    await r.until(() => r.stateOf(id) === 'failed', 4);
+    expect(r.stateOf(id)).toBe('failed');
+  });
+
+  it('the cutover waits for a sync write in flight on the keys it names, and writes failed only inside their flights', async () => {
+    const { r } = await rig([2]);
+    refuseCreate(r);
+    const events: string[] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((res) => { release = res; });
+    let creates = 0;
+    const depth = new Set<string>();
+    const flight = r.sync.withFlight.bind(r.sync);
+    vi.spyOn(r.sync, 'withFlight').mockImplementation(((key: string, fn: () => Promise<unknown>) =>
+      flight(key, async () => { depth.add(key); try { return await fn(); } finally { depth.delete(key); } })) as never);
+    r.watch.current = (ask) => {
+      if (ask.op !== 'projectCreate') return;
+      creates += 1;
+      if (creates === 2) void r.sync.withFlight('prog-b', async () => { await gate; events.push('sync-write-settled'); });   // a sync write in flight
+    };
+    const raise = r.coord.raiseItemWithMail.bind(r.coord);
+    vi.spyOn(r.coord, 'raiseItemWithMail').mockImplementation(((...a: Parameters<typeof raise>) => {
+      if (a[0].title.includes('failed')) events.push(`state-write:${[...depth].sort().join(',')}`);   // the failed cutover's item, not the map's
+      return raise(...a);
+    }) as never);
+    const id = await r.approved([e2leaf(2)], E2_MAP);
+    await r.tick();                                                    // the probe
+    const second = r.tick();                                           // the sync fails the binding again; the cutover queues behind the in-flight write
+    for (let i = 0; i < 20; i += 1) await new Promise((res) => setTimeout(res, 5));
+    expect(r.stateOf(id)).toBe('applying');
+    expect(events).toEqual([]);
+    release();
+    await second;
+    expect(r.stateOf(id)).toBe('failed');
+    expect(events).toEqual(['sync-write-settled', 'state-write:prog-b']);
   });
 });

@@ -19,10 +19,11 @@
  */
 import { ACTIVE_RUN_STATES, type RunState } from '../../../shared/api.js';
 import {
-  LINEAR_SYNC_PROGRAMME, UPKEEP_DUE_PREFIX, type IssueSnapshot, type MapBody, type MapEntry, type MigrationStructure, type MigrationView,
+  LINEAR_SYNC_PROGRAMME, UPKEEP_DUE_PREFIX, type IssueSnapshot, type MapBody, type MapEntry, type MigrationStarter, type MigrationStructure, type MigrationView,
   type MigrationWaitingWhy, type PlanEpicBody,
 } from '../../../shared/plan.js';
 import type { CoordinatorPresence } from '../../../shared/ledgers.js';
+import type { CoordRoutesHandle } from '../coord/routes.js';
 import type { CoordStore } from '../coord/store.js';
 import type { MigrationRow, MoveRowStored, PlanStorePort } from '../coord/planStore.js';
 import { EMPTY_MIGRATION_REPORT, IssueHeldError, MIGRATION_PLAN_BY } from '../coord/planStore.js';
@@ -39,10 +40,11 @@ import { ownerItemInput } from './inboundPolicy.js';
 import { linearEgressText, statusOfType } from './ops.js';
 import { PLAN_SYNC_CALL_TIMEOUT_MS, slotsOf, type PlanSync, type SlotInfo } from './planSync.js';
 import { projectOnTeam, measuredTeamRoutes, measuredProjectTeam, type TeamRoutes } from './route.js';
-import { egress, uuidOf } from './planSyncPolicy.js';
+import { egress, linearFailureClass, uuidOf } from './planSyncPolicy.js';
 import type { LinearStoreRead } from './store.js';
 import {
-  applySteps, checkMap, closerRelation, countsOfMap, declareMail, expectOfOwned, finishedComment, hierarchyStateOfRow, mapItemInput, migrationSettled, parseMapProposal, resolveMapProposal,
+  applySteps, awaitsFollowUp, checkMap, closerRelation, countsOfMap, cutoverVerdict, declareMail, executorTurn, expectOfOwned, failedReportItemInput, finishedComment,
+  hierarchyStateOfRow, issueVerdict, mapItemInput, MIGRATION_SEND_BUDGET, parseMapProposal, resolveMapProposal,
   programmeOfEntry, proposeMail, putBackSteps, putBackVerdict, reconcileMove, replacementComment, reportCounts,
   reportItemInput, returnMail, shedTaken, startVerdict, NO_TEAM_KEY, ticketKeyOf, ticketKindOf,
   snapshotHolds, migrationOfProject, type CloserRelation, type IssueAfter, type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
@@ -88,7 +90,8 @@ export interface LinearMigrationDeps {
   now: () => number;
 }
 
-type Refusal = { ok: false; word: string; detail: string };
+/** `capped`: the open-issue read stopped at its page cap (D-9222), told from a read Linear or the share limiter refused. */
+type Refusal = { ok: false; word: string; detail: string; capped?: true };
 /** `routes`: the measured routing facts of the read that served it, for ownership and programme matches of `checkMap` (D-8808). */
 export type OpenRead = { ok: true; workspaceId: string; rows: IssueSnapshotRow[]; routes: TeamRoutes | null } | Refusal;
 /** Where a project's team resolves (D-8808): its workspace, or the refusal start answers. */
@@ -138,11 +141,39 @@ function mergeFollowUp(was: MapBody, next: MapBody): MapBody {
 /** The `planBy` of the plan rows a map declares: the store's one constant (it writes `planBy`), named here for the migration's readers. */
 export { MIGRATION_PLAN_BY };
 
+/** What one apply tick shares between its steps (the lane is exclusive, `running`): the issues whose write the executor gave up on,
+ *  the waiting reasons the tick has set, and the skipped list a verdict can add to. */
+interface ApplyTurn {
+  failed: { identifier: string; word: string; at: number }[];
+  why: Map<string, MigrationWaitingWhy>;
+  skipped: Set<string>;
+}
+/** The object a map's structure or a leaf's target needs, with the binding that stands for it (P8). `blocks` says whether an entry
+ *  sits under it: such an entry is not written while the object's binding is failed or its probe unanswered. */
+interface NeededObject {
+  object: string; key: string; bindingId: number; state: string; failedAt: number | null; failedWord: string | null; hasLinearId: boolean;
+  blocks: (e: MapEntry) => boolean;
+}
+
+const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
+/** The rate refusal's own arm of an outcome (the word alone does not narrow: the answer words include `rate-limited` too); null otherwise. */
+const rateOf = (o: CcrcOpOutcome): Extract<CcrcOpOutcome, { retryAfterS: number }> | null => (!o.ok && 'retryAfterS' in o ? o : null);
+/** What a move row expects the issue to read after its write (`after.expect`), as the verdicts compare it. */
+const expectOf = (after: Readonly<Record<string, unknown>>): Partial<IssueSnapshot> => (isObj(after['expect']) ? after['expect'] as Partial<IssueSnapshot> : {});
+
 export class LinearMigration {
   private running = false;
   /** Until when the migration lane rests after Linear's rate refusal (in this process; a restart costs one refused call). */
   private restUntil = 0;
+  /** Whether Linear itself (not the share limiter) refused a call of the migration being applied (`report.rateLimited`). */
+  private limited = false;
+  private turn: ApplyTurn = { failed: [], why: new Map(), skipped: new Set() };
+  private serial: CoordRoutesHandle['serial'] | null = null;
   constructor(private readonly deps: LinearMigrationDeps) {}
+
+  /** The coordination serialiser, late-bound by `server.ts` (D-9222): the rollout hook runs its acts inside it. Null until bound. */
+  useSerial(serial: CoordRoutesHandle['serial']): void { this.serial = serial; }
+  get serialiser(): CoordRoutesHandle['serial'] | null { return this.serial; }
 
   // ── Reads shared by the doors and the tick ──
 
@@ -178,7 +209,7 @@ export class LinearMigration {
     const rows: IssueSnapshotRow[] = [];
     let after: string | null = null;
     for (let page = 0; page < MIGRATION_OPEN_PAGES; page += 1) {
-      const out = await this.deps.call({
+      const out = await this.callIn(undefined, {
         op: 'teamOpenIssues', pass: 'migration', lane: 'migration', slot: slot.ref, workspaceId, teamKey: team, target: null, fields: [], input: { team, after },
       });
       if (!out.ok) return { ok: false, word: 'unreachable', detail: `the open issues of team ${team} could not be read (${out.word})` };
@@ -188,7 +219,7 @@ export class LinearMigration {
       if (typeof next !== 'string') return { ok: true, workspaceId, rows, routes };
       after = next;
     }
-    return { ok: false, word: 'unreachable', detail: `team ${team} has more open issues than ${MIGRATION_OPEN_PAGES} pages` };
+    return { ok: false, word: 'unreachable', detail: `team ${team} has more open issues than ${MIGRATION_OPEN_PAGES} pages`, capped: true };
   }
 
   /** Local routing facts for a synchronous decision after a door enters its serial section. */
@@ -199,7 +230,7 @@ export class LinearMigration {
   // ── Start (Task 7.2) ──
 
   /** The operator's "Reshape in Linear" (inside the mutex; `where` read before it by `workspaceOfProject`). */
-  start(project: string, where: ProjectWorkspace): { ok: true; migrationId: number } | Refusal {
+  start(project: string, where: ProjectWorkspace, by: MigrationStarter = 'operator'): { ok: true; migrationId: number } | Refusal {
     const { plan, coord } = this.deps;
     const team = coord.linkingOf(project).teamKey?.toUpperCase() ?? null;
     if (!where.ok) return where;
@@ -207,7 +238,7 @@ export class LinearMigration {
     if (!v.ok) return v;
     const owning = teamOwnerProject(team!, plan.hierarchyProjectsOf(), where.workspaceId, where.routes ?? null);
     if (owning.kind === 'unmeasured') return { ok: false, word: 'unreachable', detail: 'the Linear owner could not be measured' };
-    return { ok: true, migrationId: plan.insertMigration({ workspaceId: where.workspaceId, teamKey: team!, project: owning.kind === 'owner' ? owning.row.project : project, now: this.deps.now() }) };
+    return { ok: true, migrationId: plan.insertMigration({ workspaceId: where.workspaceId, teamKey: team!, project: owning.kind === 'owner' ? owning.row.project : project, now: this.deps.now(), startedBy: by }) };
   }
   /** Where a project's team resolves (D-8808): through `routeProjectTeam` with the row's own workspace, never the first workspace
    *  holding the key. A key two workspaces hold with none on the row is `team-ambiguous`. */
@@ -229,11 +260,14 @@ export class LinearMigration {
 
   // ── Propose (Task 7.2) ──
 
-  /** Whether a migration waits for a map: `proposing`, or `applied` with skipped issues, its report open and no put back asked (a
-   *  follow-up). The one predicate of `waitingRow` and `waitingWorkspaces`. */
+  /** Whether a migration waits for a map: `proposing`, or a follow-up (`awaitsFollowUp`, P6: the one predicate, false for a
+   *  rollout team). The one predicate of `waitingRow` and `waitingWorkspaces`. */
   private waits(m: MigrationRow, team: string): boolean {
-    return m.teamKey.toUpperCase() === team.toUpperCase()
-      && (m.state === 'proposing' || (m.state === 'applied' && m.reportDoneAt === null && m.putBackAskedAt === null && (m.report?.skipped.length ?? 0) > 0));
+    return m.teamKey.toUpperCase() === team.toUpperCase() && (m.state === 'proposing' || this.followUp(m));
+  }
+  /** `awaitsFollowUp` over a stored row: the row's own columns and its report's skipped count. */
+  private followUp(m: MigrationRow): boolean {
+    return awaitsFollowUp({ state: m.state, reportDoneAt: m.reportDoneAt, putBackAskedAt: m.putBackAskedAt, startedBy: m.startedBy, skipped: m.report?.skipped.length ?? 0 });
   }
   /** The migration of a team in one workspace that waits for a map. Null: none. */
   private waitingRow(team: string, workspaceId: string): MigrationRow | null {
@@ -308,12 +342,17 @@ export class LinearMigration {
 
   // ── The operator's acts (Tasks 7.2 and 7.4; inside the mutex) ──
 
-  act(itemId: number, migrationId: number, act: 'approve' | 'return' | 'put-back' | 'done', note: string | null, routes: TeamRoutes | null = null):
+  act(itemId: number, migrationId: number, act: 'approve' | 'return' | 'put-back' | 'done', note: string | null, routes: TeamRoutes | null = null, by: MigrationStarter = 'operator'):
     { ok: true } | { ok: false; word: 'not-found' | 'not-open' | 'item-act-mismatch' | 'migration-in-flight' | 'unreachable' | 'no-linear-owner' | 'team-ambiguous'; detail: string } {
     const { plan, coord } = this.deps;
     const now = this.deps.now();
     const m = plan.migrationById(migrationId);
     if (m === null) return { ok: false, word: 'not-found', detail: `no migration ${migrationId}` };
+    // D-9222: the automatic rollout approves and closes its own rows, with its own note, and nothing else: Return and Put back stay the operator's.
+    if (by === 'rollout' && (m.startedBy !== 'rollout' || (act !== 'approve' && act !== 'done'))) {
+      return { ok: false, word: 'item-act-mismatch', detail: 'the rollout approves and closes its own rows only' };
+    }
+    const noted = (fixed: string): string => (by === 'rollout' && note !== null ? note : fixed);
     // The item's settle and the migration's own write in ONE transaction (`tx` does not nest, so the move is `moveItemWithMail`'s
     // and `write` runs inside it); a refused settle writes nothing.
     const settleWith = (note: string, write: () => void): boolean =>
@@ -325,7 +364,7 @@ export class LinearMigration {
         const map = m.map as StoredMap | null;
         const merged = map?.prior === undefined ? null : mergeFollowUp(map.prior, withoutPrior(map));
         // Review 2892 D-8799: the map item settles on Approve (the report item, raised when the apply is done, carries the result).
-        const done = settleWith('Approved: ccrc applies the map, each live programme\'s part at its wave boundary, and raises the report when it is done.',
+        const done = settleWith(noted('Approved: ccrc applies the map, each live programme\'s part at its wave boundary, and raises the report when it is done.'),
           () => { plan.setMigration(m.id, ['proposed'], merged === null ? { state: 'approved' } : { state: 'approved', map: merged }, now); });
         return done ? { ok: true } : notOpen;
       }
@@ -354,14 +393,16 @@ export class LinearMigration {
         if (m.reportItemId !== itemId) return { ok: false, word: 'item-act-mismatch', detail: 'not this migration\'s report' };
         const v = putBackVerdict(m, plan.migrationsOf());
         if (!v.ok) return v;
-        if (m.putBackAskedAt === null) plan.setMigration(m.id, ['applied'], { putBackAskedAt: now }, now);
+        // P5: the ask is kept, and the lane runs it in its turn (`executorTurn`); a failed cutover keeps Put back too (P8).
+        if (m.putBackAskedAt === null) plan.setMigration(m.id, ['applied', 'failed'], { putBackAskedAt: now }, now);
         return { ok: true };
       }
       case 'done': {
         if (m.reportItemId !== itemId) return { ok: false, word: 'item-act-mismatch', detail: 'not this migration\'s report' };
-        if (m.state !== 'applied' && m.state !== 'put-back') return { ok: false, word: 'not-open', detail: `the migration is ${m.state}` };
-        if (m.putBackAskedAt !== null && m.state === 'applied') return { ok: false, word: 'not-open', detail: 'put back is running' };
-        const done = settleWith('Done.', () => { plan.setMigration(m.id, ['applied', 'put-back'], { reportDoneAt: now }, now); });
+        if (m.state !== 'applied' && m.state !== 'put-back' && m.state !== 'failed') return { ok: false, word: 'not-open', detail: `the migration is ${m.state}` };
+        if (m.putBackAskedAt !== null && (m.state === 'applied' || m.state === 'failed')) return { ok: false, word: 'not-open', detail: 'put back is running' };
+        // Done on a failed row only stamps and settles (P8): no `finishApply`, no `setPlanRequired`; the team stays the operator's.
+        const done = settleWith(noted('Done.'), () => { plan.setMigration(m.id, ['applied', 'put-back', 'failed'], { reportDoneAt: now }, now); });
         return done ? { ok: true } : notOpen;
       }
     }
@@ -375,7 +416,7 @@ export class LinearMigration {
     const m = plan.migrationById(id);
     if (m === null || m.map === null) return null;
     const map = m.map;
-    const after = m.state === 'applied' || m.state === 'put-back';
+    const after = m.state === 'applied' || m.state === 'put-back' || m.state === 'failed';
     const counts = after ? reportCounts(plan.movesOf(id), map, m.report?.skipped.length ?? 0, m.report?.taken ?? []) : countsOfMap(map);
     const titleOf = (slug: string): string | null => coord.programs().find((p) => p.slug === slug)?.title ?? null;
     const body = (epics: readonly PlanEpicBody[]): MigrationStructure['epics'] =>
@@ -413,18 +454,21 @@ export class LinearMigration {
       const { routes } = await this.routable();
       for (let m of this.deps.plan.migrationsOf()) {
         // An open report's skipped issue the owner has since taken leaves the list before the follow-up is mailed (review 2955 F2).
-        if (m.state === 'applied' && m.reportDoneAt === null && m.putBackAskedAt === null && (m.report?.skipped.length ?? 0) > 0) {
+        if (this.followUp(m)) {
           const shed = shedTaken(m.report!.skipped, m.report!.taken ?? [], (i) => this.heldIdentifier(m, i));
           if (shed.moved) {
             const report = { ...m.report!, skipped: shed.skipped, taken: shed.taken };
             if (this.deps.plan.setMigration(m.id, ['applied'], { report }, this.deps.now())) m = { ...m, report };
           }
         }
-        if (m.state === 'proposing' || (m.state === 'applied' && m.reportDoneAt === null && (m.report?.skipped.length ?? 0) > 0 && m.putBackAskedAt === null)) this.mailForMap(m, routes);
-        if (m.state === 'approved' || m.state === 'applying') await this.applyTick(m);
-        if (m.state === 'applied' && m.putBackAskedAt !== null) await this.putBackTick(m);
+        if (m.state === 'proposing' || this.followUp(m)) this.mailForMap(m, routes);
       }
-    } finally {
+      // P5: ONE executor turn a tick, decided from the stored columns alone (an apply finishes first, then the Put back asked
+      // first, then an approved row), so a restart picks the same one and a queued Put back never runs beside an apply.
+      const turn = executorTurn(this.deps.plan.migrationsOf());
+      const row = turn.kind === 'idle' ? null : this.deps.plan.migrationById(turn.id);
+      if (row !== null && turn.kind === 'apply') await this.applyTick(row);
+      else if (row !== null && turn.kind === 'put-back') await this.putBackTick(row);    } finally {
       this.running = false;
     }
   }
@@ -500,6 +544,10 @@ export class LinearMigration {
     skipped.clear(); taken.clear();
     for (const i of shed.skipped) skipped.add(i);
     for (const i of shed.taken) taken.add(i);
+    // D-9222: what this tick shares between its steps; the issues given up on are the report's durable `failed` list.
+    this.limited = report.rateLimited === true;
+    this.turn = { failed: [...(report.failed ?? [])], why: new Map(), skipped };
+    const failedIds = new Set(this.turn.failed.map((f) => f.identifier));
     const initiativesOff = entries.initiatives === 'off' || plan.hierarchySettingsOf(m.project ?? '').initiatives === 'off';
 
     // 1. The structure the map declares: plan rows and their move rows, then the sync's pass creates and binds the objects. The
@@ -534,10 +582,20 @@ export class LinearMigration {
     const moveOf = new Map(moves.map((x) => [x.subject, x]));
     const budget = freshBudget();
     const affords = (calls: number): boolean => !budget.stopped && budget.writes > 0 && budget.calls >= calls;
-    const held = new Map<string, MigrationWaitingWhy>();
+    const held = this.turn.why;
+    // P8: the objects the apply needs, with the binding of each. An entry under one whose binding is failed (or whose probe the
+    // sync has not answered) is not written this tick; the others go on.
+    const objects = this.neededObjects(m, map);
+    const probeOf = report.cutoverProbe ?? null;
+    const failedObj = objects.find((o) => o.state === 'failed') ?? null;
+    const unanswered = failedObj !== null || probeOf === null ? null : objects.find((o) => o.bindingId === probeOf.bindingId && o.state === 'pending') ?? null;
+    const under = failedObj ?? unanswered;
+    const blocked = (e: MapEntry): boolean => under !== null && under.blocks(e);
+    // An unanswered probe on an Upkeep object has no entry of ours to drive its pass (the entries under it wait): drive it here.
+    if (unanswered !== null && unanswered.key.startsWith(UPKEEP_DUE_PREFIX)) await this.deps.planSync.passFor(unanswered.key, now + MIGRATION_PASS_BUDGET_MS).catch(() => 'deferred');
     for (const e of map.entries) {
       const row = moveOf.get(`issue:${e.issue}`);
-      if (row === undefined || row.appliedAt !== null || skipped.has(e.identifier) || taken.has(e.identifier)) continue;
+      if (row === undefined || row.appliedAt !== null || skipped.has(e.identifier) || taken.has(e.identifier) || failedIds.has(e.identifier) || row.after['givenUp'] === true || blocked(e)) continue;
       // A closer naming an issue a live binding holds gets no comment, relation or close (review 2955 A1).
       if (CLOSERS.has(e.class) && this.heldIdentifier(m, e.identifier)) { taken.add(e.identifier); continue; }
       const relation = this.relationOf(m, e, row, new Set([...skipped, ...taken]));
@@ -549,25 +607,33 @@ export class LinearMigration {
       // A take that landed during that read: the issue is the owner's, so it is never marked applied, never listed unrelated and
       // never counted closed, whatever the read shows (review 3016 F2). An adopted entry holds its own binding: it is not asked.
       if (CLOSERS.has(e.class) && this.heldIdentifier(m, e.identifier)) { taken.add(e.identifier); continue; }
-      const v = reconcileMove(asMoveRow(row), seen === 'gone' ? 'closed' : seen);
+      // P7: the row ends only by what this fresh read shows. An adopted row whose binding the sync failed carries that word as its
+      // refusal; a closer's refusals are the tick's own (`closeIssue` reads again after each).
+      const refusal = this.bindingRefusal(row);
+      const v = seen === 'gone' ? (reconcileMove(asMoveRow(row), 'closed') === 'applied' ? 'applied' : 'skip')
+        : issueVerdict({ refusal, sends: this.nextSends(row), read: seen, before: row.before ?? seen, expect: expectOf(row.after) });
       if (v === 'applied') {
         plan.setMove(row.id, { appliedAt: now });
         if (relation?.kind === 'none') unrelated.add(e.identifier);   // the state write landed: it joins the list (review 2955 A2)
       }
       else if (v === 'skip') this.skipAdopted(row, e, skipped, now);
+      else if (v === 'terminal') await this.giveUp(m, e, row, refusal?.word ?? 'linear-invalid', now);
+      else if (v === 'hold') held.set(e.identifier, 'write-uncertain');
       else if (CLOSERS.has(e.class)) await this.closeIssue(m, e, row, slot, entries, budget, relation, unrelated, taken, () => this.saveReport(m, report, lists, now));
-      else { budget.calls -= 1; await this.deps.planSync.passFor(String(row.after['key'] ?? ''), now + MIGRATION_PASS_BUDGET_MS).catch(() => 'deferred'); }
+      else await this.resendAdopted(row, refusal, budget, now);
     }
 
     // 3. New writes, in Task 7.1's order: each issue is read by id inside its key's flight just before its write (D-8796), and one
     //    that changed since the map was drafted is skipped, listed and never adopted.
-    const fresh: MapBody = { ...map, entries: map.entries.filter((e) => !moveOf.has(`issue:${e.issue}`) && !skipped.has(e.identifier) && !taken.has(e.identifier)) };
+    const fresh: MapBody = { ...map, entries: map.entries.filter((e) => !moveOf.has(`issue:${e.issue}`) && !skipped.has(e.identifier) && !taken.has(e.identifier) && !failedIds.has(e.identifier) && !blocked(e)) };
     const live = structureBound ? runs.active : new Set([...runs.active, ...(map.epics ?? []).map((g) => g.programme), ...(map.backlog ?? []).map((g) => g.slug)]);
     const asDrafted = new Map<string, IssueSnapshot | 'closed'>(fresh.entries.flatMap((e) => (map.snapshot[e.issue] === undefined ? [] : [[e.issue, map.snapshot[e.issue]!] as const])));
     const steps = applySteps(fresh, live, asDrafted, (e) => (CLOSERS.has(e.class) || e.class === 'leaf' || e.class === 'upkeep' ? { expect: {} } : null));
     for (const id of steps.skipped) skipped.add(map.entries.find((e) => e.issue === id)?.identifier ?? id);
     const identOf = (id: string): string => map.entries.find((e) => e.issue === id)?.identifier ?? id;
-    const waitingWhy = new Map<string, MigrationWaitingWhy>([...steps.waiting.map((id) => [identOf(id), 'live-programme'] as const), ...held]);
+    // One map for the tick: a reason `closeIssue` sets in step 3 lands in the report beside these (a reason step 2 set stays).
+    const waitingWhy = this.turn.why;
+    for (const id of steps.waiting) if (!waitingWhy.has(identOf(id))) waitingWhy.set(identOf(id), 'live-programme');
     // A step that cannot be placed now (its epic's Linear project, or the Upkeep epic's, not created yet) is asked BEFORE any
     // Linear call: it spends nothing of the tick, is listed as waiting with its reason, and the steps behind it run (review 2892 F3).
     let upkeepNow: boolean | null = null;
@@ -608,14 +674,30 @@ export class LinearMigration {
         await this.deps.planSync.passFor(out, now + MIGRATION_PASS_BUDGET_MS).catch(() => 'deferred');
       }
     }
+    // The cutover (P8): a hierarchy object the apply needs whose binding is failed is proved through the sync's own create
+    // recovery, never taken from the failed word alone. Judged after this tick's steps, so the rows they reconciled count.
+    const cut = under === null ? null : await this.judgeCutover(m, map, under, failedObj !== null, lists, slot, budget, now);
+    if (cut !== null && cut.kind !== 'go-on') {
+      for (const e of map.entries) {
+        if (blocked(e) && !skipped.has(e.identifier) && !taken.has(e.identifier) && !failedIds.has(e.identifier) && !waitingWhy.has(e.identifier)) {
+          waitingWhy.set(e.identifier, cut.kind === 'hold' ? 'write-uncertain' : 'epic-not-in-linear');
+        }
+      }
+      if (cut.kind === 'hold' && under !== null && !map.entries.some((e) => blocked(e))) waitingWhy.set(under.object, 'write-uncertain');
+    }
     const waiting = [...waitingWhy.keys()];
     const nextReport = this.saveReport(m, { ...report, waiting, waitingWhy: Object.fromEntries(waitingWhy) }, lists, now);
+    if (cut !== null && cut.kind !== 'go-on' && under !== null) {
+      if (cut.kind === 'probe') this.probeCutover(m, nextReport, under, cut.to, now);
+      else if (cut.kind === 'fail') await this.failCutover(m, map, nextReport, under, cut.failure, lists, failedIds, now);
+      return;   // no `finishApply`, no `planRequired`: nothing of a failed or unproved structure is applied
+    }
 
     // 4. Done (D-8796 condition 4) when nothing waits, every structure object is bound, no listed issue is left unwritten, and
-    //    every move row is applied or its issue is skipped or taken and listed; a row still waiting on its pass holds `applying`.
+    //    every move row is applied or its issue is skipped, taken or given up on and listed; a row still waiting on its pass holds `applying`.
     const all = plan.movesOf(m.id).filter((x) => !x.subject.includes(':skipped:'));
-    const unwritten = map.entries.some((e) => e.class !== 'unclear' && !skipped.has(e.identifier) && !taken.has(e.identifier) && !all.some((x) => x.subject === `issue:${e.issue}`));
-    const pending = all.some((x) => x.appliedAt === null && !(x.identifier !== null && (skipped.has(x.identifier) || taken.has(x.identifier))));
+    const unwritten = map.entries.some((e) => e.class !== 'unclear' && !skipped.has(e.identifier) && !taken.has(e.identifier) && !failedIds.has(e.identifier) && !this.turn.failed.some((f) => f.identifier === e.identifier) && !all.some((x) => x.subject === `issue:${e.issue}`));
+    const pending = all.some((x) => x.appliedAt === null && x.after['givenUp'] !== true && !(x.identifier !== null && (skipped.has(x.identifier) || taken.has(x.identifier))));
     if (waiting.length > 0 || !structureBound || unwritten || pending) return;
     this.finishApply(m, map, nextReport, all, now, measuredTeamRoutes(store));
   }
@@ -630,6 +712,7 @@ export class LinearMigration {
     const next = {
       ...report, skipped: [...lists.skipped],
       ...(lists.unrelated.size === 0 ? {} : { unrelated: [...lists.unrelated] }), ...(lists.taken.size === 0 ? {} : { taken: [...lists.taken] }),
+      ...(this.turn.failed.length === 0 ? {} : { failed: [...this.turn.failed] }), ...(this.limited ? { rateLimited: true } : {}),
     };
     this.deps.plan.setMigration(m.id, ['applying'], { report: next }, now);
     return next;
@@ -643,6 +726,208 @@ export class LinearMigration {
     const num = (v: unknown): number | null => (typeof v === 'number' ? v : null);
     this.deps.plan.setAsideAdopted({ moveId: row.id, ticketId: num(row.after['ticketId']), bindingId: num(row.after['bindingId']) }, now);
     skipped.add(e.identifier);
+  }
+
+  // ── The executor's proof (P7) and the failed cutover (P8; D-9222) ──
+
+  /** The write's last refusal, as the row's verdict reads it (P7). An adopted row's is the word the sync failed its binding with:
+   *  maybe sent unless the word is a definitive one (`linearFailureClass` `fail`). A closer's is the one its last send was refused
+   *  with, kept on the row. Null: none (never sent, or a send whose answer was lost, which is unknown). */
+  private bindingRefusal(row: MoveRowStored): { word: string; maybeSent: boolean; outsideTable?: true } | null {
+    const id = row.after['bindingId'];
+    if (typeof id === 'number') {
+      const b = this.deps.plan.bindingsOf(String(row.after['key'] ?? '')).find((x) => x.id === id);
+      if (b === undefined || b.state !== 'failed') return null;
+      const word = b.failedWord ?? 'malformed';
+      return { word, maybeSent: linearFailureClass({ word }) !== 'fail' };
+    }
+    const kept = row.after['refusal'];
+    if (!isObj(kept) || typeof kept['word'] !== 'string') return null;
+    return { word: kept['word'], maybeSent: kept['maybeSent'] !== false, ...(kept['outsideTable'] === true ? { outsideTable: true as const } : {}) };
+  }
+  /** The counter of the write a row would send next (P7): the comment's until it is made, then the state's; an adopted row has the
+   *  state's alone (its sends are the sync's, counted here only when a failed binding is sent again). */
+  private nextSends(row: MoveRowStored): number {
+    const adopted = typeof row.after['ticketId'] === 'number';
+    return adopted || row.after['commented'] === true ? num(row.after['stateSends']) : num(row.after['commentSends']);
+  }
+  /** The durable `report.failed` entry of an issue the executor gave up on, written once, before the row is set aside or flagged. */
+  private recordFailed(m: MigrationRow, identifier: string, word: string): void {
+    const at = this.deps.now();
+    if (!this.turn.failed.some((f) => f.identifier === identifier)) this.turn.failed.push({ identifier, word, at });
+    const stored = this.deps.plan.migrationById(m.id)?.report ?? EMPTY_MIGRATION_REPORT();
+    this.deps.plan.setMigration(m.id, ['applying'], { report: { ...stored, failed: [...this.turn.failed] } }, at);
+  }
+  /** A row whose write ended in a proved failure (a definitive word and a fresh read showing the issue unchanged), inside its key's
+   *  flight: its failure is listed first. An adopted row is then set aside (its ticket put back, its binding retired), so the sync
+   *  never writes it and the issue reaches the owner; a closer's row is flagged `givenUp`, in the same transaction, so nothing is
+   *  sent for it again. */
+  private async giveUp(m: MigrationRow, e: MapEntry, row: MoveRowStored, word: string, now: number): Promise<void> {
+    const { plan, coord } = this.deps;
+    const adopted = typeof row.after['ticketId'] === 'number';
+    await this.deps.planSync.withFlight(adopted ? String(row.after['key'] ?? `migration:${e.issue}`) : `migration:${e.issue}`, async () => {
+      if (plan.movesOf(m.id).find((x) => x.id === row.id)?.appliedAt !== null) return;   // it landed while this waited for the flight
+      if (!adopted) { tx(coord.db, () => { this.recordFailed(m, e.identifier, word); plan.setMove(row.id, { after: { ...row.after, givenUp: true } }); }); return; }
+      this.recordFailed(m, e.identifier, word);
+      plan.setAsideAdopted({ moveId: row.id, ticketId: typeof row.after['ticketId'] === 'number' ? row.after['ticketId'] : null, bindingId: typeof row.after['bindingId'] === 'number' ? row.after['bindingId'] : null }, now);
+    });
+  }
+  /** An adopted row the read left to send again: with its binding failed by an unknown word, the binding goes back to the sync (its
+   *  one more send counted against the budget); a healthy one waits for its pass, as before. */
+  private async resendAdopted(row: MoveRowStored, refusal: { word: string } | null, budget: TickBudget, now: number): Promise<void> {
+    const { plan, coord } = this.deps;
+    const key = String(row.after['key'] ?? '');
+    if (refusal !== null && typeof row.after['bindingId'] === 'number') {
+      const bindingId = row.after['bindingId'];
+      tx(coord.db, () => {
+        plan.setMove(row.id, { after: { ...row.after, stateSends: num(row.after['stateSends']) + 1 } });
+        plan.requeueFailed({ bindingId, to: 'bound' });
+        plan.markSyncDue(key, now);
+      });
+    }
+    budget.calls -= 1;
+    await this.deps.planSync.passFor(key, now + MIGRATION_PASS_BUDGET_MS).catch(() => 'deferred');
+  }
+
+  /** The hierarchy objects the apply needs (the map's declared programmes, epics and checkpoints; the epics and checkpoints its
+   *  leaves target; the Upkeep epic), each with its binding in the migration's workspace, in that order. */
+  private neededObjects(m: MigrationRow, map: MapBody): NeededObject[] {
+    const { plan } = this.deps;
+    const out: NeededObject[] = [];
+    const groups = [...(map.backlog ?? []).map((b) => ({ slug: b.slug, epics: b.epics })), ...(map.epics ?? []).map((g) => ({ slug: g.programme, epics: g.epics }))];
+    const slugs = new Set([...groups.map((g) => g.slug), ...map.entries.flatMap((e) => (e.class === 'leaf' && programmeOfEntry(e) !== null ? [programmeOfEntry(e)!] : []))]);
+    for (const slug of slugs) {
+      const stored = plan.planOf(slug);
+      const rowid = plan.programmeRowId(slug);
+      const group = groups.find((g) => g.slug === slug);
+      const leaves = map.entries.filter((e) => e.class === 'leaf' && programmeOfEntry(e) === slug);
+      const wantedEpic = new Set([...(group?.epics.map((x) => x.key) ?? []), ...leaves.flatMap((e) => (e.target?.epic === undefined ? [] : [e.target.epic]))]);
+      const wantedCp = new Set([...(group?.epics.flatMap((x) => x.checkpoints.map((c) => `${x.key}/${c.key}`)) ?? []),
+        ...leaves.flatMap((e) => (e.target?.epic === undefined || e.target.checkpoint === undefined ? [] : [`${e.target.epic}/${e.target.checkpoint}`]))]);
+      for (const b of plan.bindingsOf(slug)) {
+        if (b.workspaceId !== m.workspaceId || b.state === 'retired') continue;
+        const base = { key: slug, bindingId: b.id, state: b.state, failedAt: b.failedAt, failedWord: b.failedWord, hasLinearId: b.linearId !== null };
+        if (b.localKind === 'programme' && b.localId === rowid && group !== undefined) {
+          out.push({ ...base, object: `programme:${slug}`, blocks: (e) => programmeOfEntry(e) === slug });
+        } else if (b.localKind === 'epic') {
+          const epic = stored.epics.find((x) => x.id === b.localId);
+          if (epic !== undefined && wantedEpic.has(epic.key)) out.push({ ...base, object: `epic:${epic.key}`, blocks: (e) => programmeOfEntry(e) === slug && e.target?.epic === epic.key });
+        } else if (b.localKind === 'checkpoint') {
+          const epic = stored.epics.find((x) => x.checkpoints.some((c) => c.id === b.localId));
+          const cp = epic?.checkpoints.find((c) => c.id === b.localId);
+          if (epic !== undefined && cp !== undefined && wantedCp.has(`${epic.key}/${cp.key}`)) {
+            out.push({ ...base, object: `checkpoint:${epic.key}/${cp.key}`, blocks: (e) => programmeOfEntry(e) === slug && e.target?.epic === epic.key && e.target.checkpoint === cp.key });
+          }
+        }
+      }
+    }
+    if (map.entries.some((e) => e.class === 'upkeep')) {
+      const project = m.project ?? '';
+      const key = `${UPKEEP_DUE_PREFIX}${project}`;
+      const upkeep = plan.upkeepEpicOf(project);
+      for (const b of plan.bindingsOf(key)) {
+        if (b.workspaceId !== m.workspaceId || b.state === 'retired' || b.localKind !== 'epic' || b.localId !== upkeep?.id) continue;
+        out.push({ key, bindingId: b.id, state: b.state, failedAt: b.failedAt, failedWord: b.failedWord, hasLinearId: b.linearId !== null, object: key, blocks: (e) => e.class === 'upkeep' });
+      }
+    }
+    return out;
+  }
+
+  /** What this tick's rows say about the cutover (P8), as the verdict's counts: a row with a send marked and no end is
+   *  `unreconciled` (a closer's, whose evidence is a read); an adopted row not yet applied is `unfenced` until it is set aside. Rows
+   *  listed skipped or taken, given up on or already set aside are none of them. */
+  private cutoverFacts(m: MigrationRow, lists: { skipped: ReadonlySet<string>; taken: ReadonlySet<string> }): { unreconciled: number; unfenced: number } {
+    const open = this.deps.plan.movesOf(m.id).filter((x) => !x.subject.includes(':skipped:') && x.kind === 'issue' && x.appliedAt === null && x.after['givenUp'] !== true
+      && !(x.identifier !== null && (lists.skipped.has(x.identifier) || lists.taken.has(x.identifier))));
+    const adopted = (x: MoveRowStored): boolean => typeof x.after['ticketId'] === 'number';
+    return { unreconciled: open.filter((x) => !adopted(x) && num(x.after['commentSends']) + num(x.after['stateSends']) > 0).length, unfenced: open.filter(adopted).length };
+  }
+  private cutoverInput(under: NeededObject, probe: NonNullable<MigrationRow['report']>['cutoverProbe'] | null, f: { unreconciled: number; unfenced: number }): Parameters<typeof cutoverVerdict>[0] {
+    return {
+      failed: { object: under.object, bindingId: under.bindingId, word: under.failedWord ?? '', failedAt: under.failedAt ?? 0, hasLinearId: under.hasLinearId },
+      probe: probe ?? null, unreconciled: f.unreconciled, unfenced: f.unfenced,
+    };
+  }
+
+  /** The cutover's verdict for the object the tick found (P8). A probe the sync has not answered holds (nothing is invented). A
+   *  failed object is judged by `cutoverVerdict`; once its failure is definitive and nothing is unreconciled, each unapplied adopted
+   *  row is fenced first (read, then set aside, inside its key's flight), so the verdict that needs them fenced sees them fenced. */
+  private async judgeCutover(
+    m: MigrationRow, map: MapBody, under: NeededObject, isFailed: boolean, lists: { skipped: Set<string>; taken: Set<string> },
+    slot: SlotInfo, budget: TickBudget, now: number,
+  ): Promise<ReturnType<typeof cutoverVerdict>> {
+    if (!isFailed) return { kind: 'hold' };
+    const probe = m.report?.cutoverProbe ?? null;
+    let facts = this.cutoverFacts(m, lists);
+    const settled = cutoverVerdict(this.cutoverInput(under, probe, { unreconciled: 0, unfenced: 0 }));
+    if (settled.kind === 'fail' && facts.unreconciled === 0 && facts.unfenced > 0) {
+      await this.fenceAdopted(m, map, lists, slot, budget, now);
+      facts = this.cutoverFacts(m, lists);
+    }
+    return cutoverVerdict(this.cutoverInput(under, probe, facts));
+  }
+  /** Each unapplied adopted row: read inside its key's flight; applied if the write had landed, else set aside (listed skipped). */
+  private async fenceAdopted(m: MigrationRow, map: MapBody, lists: { skipped: Set<string> }, slot: SlotInfo, budget: TickBudget, now: number): Promise<void> {
+    const { plan } = this.deps;
+    for (const row of plan.movesOf(m.id)) {
+      if (row.subject.includes(':skipped:') || row.kind !== 'issue' || row.appliedAt !== null || row.after['givenUp'] === true || typeof row.after['ticketId'] !== 'number') continue;
+      const e = map.entries.find((x) => x.issue === row.linearId);
+      if (e === undefined) continue;
+      await this.deps.planSync.withFlight(String(row.after['key'] ?? `migration:${e.issue}`), async () => {
+        const seen = await this.readIssue(m, slot, e.issue, budget);
+        if (seen === 'unread') return;   // not proved either way: it stays unfenced and the cutover holds
+        const v = seen === 'gone' ? 'skip' : issueVerdict({ refusal: null, sends: 0, read: seen, before: row.before ?? seen, expect: expectOf(row.after) });
+        if (v === 'applied') plan.setMove(row.id, { appliedAt: this.deps.now() });
+        else this.skipAdopted(row, e, lists.skipped, now);
+      });
+    }
+  }
+
+  /** The one probe of a failed object (P8): its proof persisted and the binding returned to the sync in ONE transaction, and the
+   *  programme's sync marked due. The sync's own step then recovers it as after any crash (C2'); a restart in between reads the
+   *  report's probe and the pending binding, and holds. */
+  private probeCutover(m: MigrationRow, report: NonNullable<MigrationRow['report']>, under: NeededObject, to: 'pending' | 'bound', now: number): void {
+    const { plan, coord } = this.deps;
+    const probe = { object: under.object, bindingId: under.bindingId, word: under.failedWord ?? '', requeuedAt: now };
+    try {
+      tx(coord.db, () => {
+        if (!plan.setMigration(m.id, ['applying'], { report: { ...report, cutoverProbe: probe } }, now)) throw new Error('moved');
+        if (plan.requeueFailed({ bindingId: under.bindingId, to }) === 0) throw new Error('moved');
+        plan.markSyncDue(under.key, now);
+      });
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'moved')) throw err;   // the row or the binding moved: nothing was written, the next tick looks again
+    }
+  }
+
+  /** The failed cutover (P8): the state, the report and the item in ONE transaction, run inside the flight of every key the
+   *  migration's unapplied entries name (sorted, so two holders never wait on each other), so no write of the sync or of this
+   *  migration is mid-call. The proof is taken again inside the flights. No `finishApply`, no `planRequired`, no managed team. */
+  private async failCutover(
+    m: MigrationRow, map: MapBody, report: NonNullable<MigrationRow['report']>, under: NeededObject, failure: { word: string; object: string },
+    lists: { skipped: ReadonlySet<string>; taken: ReadonlySet<string> }, failedIds: ReadonlySet<string>, now: number,
+  ): Promise<void> {
+    const { plan, coord } = this.deps;
+    const moves = plan.movesOf(m.id).filter((x) => !x.subject.includes(':skipped:'));
+    const keys = new Set<string>([under.key]);
+    for (const e of map.entries) {
+      if (e.class === 'unclear' || lists.skipped.has(e.identifier) || lists.taken.has(e.identifier) || failedIds.has(e.identifier)) continue;
+      if (moves.some((x) => x.subject === `issue:${e.issue}` && x.appliedAt !== null)) continue;
+      const key = e.class === 'leaf' ? programmeOfEntry(e) : e.class === 'upkeep' ? `${UPKEEP_DUE_PREFIX}${m.project ?? ''}` : `migration:${e.issue}`;
+      if (key !== null) keys.add(key);
+    }
+    const write = async (): Promise<void> => {
+      const again = this.neededObjects(m, map).find((o) => o.bindingId === under.bindingId && o.state === 'failed' && o.failedAt === under.failedAt);
+      if (again === undefined) return;   // the sync answered while this waited for the flights: the next tick looks again
+      if (cutoverVerdict(this.cutoverInput(again, report.cutoverProbe ?? null, this.cutoverFacts(m, lists))).kind !== 'fail') return;
+      const at = this.deps.now();
+      const counts = reportCounts(plan.movesOf(m.id).filter((x) => !x.subject.includes(':skipped:')), map, lists.skipped.size, [...lists.taken]);
+      coord.raiseItemWithMail(failedReportItemInput(m.id, m.teamKey, counts, failure), at, 'ccrc', (reportItemId) => {
+        if (!plan.setMigration(m.id, ['applying'], { state: 'failed', reportItemId, report: { ...report, failure: { ...failure, at } } }, at)) throw new Error(`migration ${m.id} moved while it failed`);
+      });
+    };
+    const nest = (rest: readonly string[]): Promise<void> => (rest.length === 0 ? write() : this.deps.planSync.withFlight(rest[0]!, () => nest(rest.slice(1))));
+    await nest([...keys].sort());
   }
 
   /** One issue read by id on lane `migration`: its snapshot, `gone` (not found), or `unread` (refused; a rate refusal rests the lane
@@ -659,8 +944,11 @@ export class LinearMigration {
   private async callIn(budget: TickBudget | undefined, ask: CcrcOpAsk): Promise<CcrcOpOutcome> {
     if (budget !== undefined) budget.calls -= 1;
     const out = await this.deps.call(ask);
-    if (!out.ok && out.word === 'rate-limited') {
-      if ('retryAfterS' in out) this.restUntil = this.deps.now() + out.retryAfterS * 1000;
+    const limit = rateOf(out);
+    if (limit !== null) {
+      this.restUntil = this.deps.now() + limit.retryAfterS * 1000;
+      // Only Linear's own refusal is the migration meeting the rate limit; the share limiter's is ours, before any call.
+      if (limit.from === 'linear') this.limited = true;
       if (budget !== undefined) budget.stopped = true;
     }
     return out;
@@ -781,7 +1069,8 @@ export class LinearMigration {
     const { plan, coord } = this.deps;
     const state = String((row.after['expect'] as Record<string, unknown> | undefined)?.['state'] ?? 'canceled');
     const status = statusOfType(entries, 'issue', state, m.teamKey);
-    if (status === null) return;
+    // No directory state to send: the close holds with its reason and sends nothing (D-9222), never silently.
+    if (status === null) { this.turn.why.set(e.identifier, 'no-state'); return; }
     const base = { pass: 'migration', lane: 'migration', slot: slot.ref, workspaceId: m.workspaceId, teamKey: m.teamKey, target: e.identifier } as const;
     // A live binding that comes to hold the issue ends the close before the next write: it goes to `taken`, its row stays unapplied
     // (review 2998 F1). The one window left is a binding made while a single write is already in flight.
@@ -792,27 +1081,15 @@ export class LinearMigration {
     };
     await this.deps.planSync.withFlight(`migration:${e.issue}`, async () => {
       if (heldNow()) return;
-      const home = this.homeTitle(e);
-      const linking = coord.linkingOf(m.project ?? '');
-      const repo = linking.measured.state === 'measured' ? linking.measured.slug : null;
-      const text = e.class === 'finished' ? finishedComment(e.target ?? {}, { teamKey: m.teamKey, mode: linking.mode }, repo, this.deps.privateTrackerKeys ?? [])
-        : e.class === 'stale' ? 'ccrc\'s migration closed this issue as stale, as the approved map says; nothing was deleted.'
-          : e.class === 'superseded' ? 'ccrc\'s migration closed this issue as superseded by the related issue; nothing was deleted.'
-            : replacementComment(home, linking.mode, null);
-      const comment = await this.callIn(budget, { ...base, op: 'issueComment', fields: ['body'], input: { requestId: uuidOf(`migration:${m.id}:${e.issue}:comment`), issueId: e.issue, body: withCcrcProvenance(egress(text)) } });
-      if (!comment.ok && !(comment.word === 'linear-invalid' && comment.detail === 'conflict')) return;
-      if (heldNow()) return;
-      const related = row.after['related'] === true ? null
-        : e.class === 'superseded' ? e.target?.successor ?? null : relation?.kind === 'relate' ? relation.issue : null;
-      if (related !== null) {
-        // A relation is evidence, not the close: a refused one is not retried and does not stop the close.
-        const rel = await this.callIn(budget, { ...base, op: 'issueRelationCreate', fields: ['type', 'related'], input: { issueId: e.issue, relatedIssueId: related, type: 'related' } });
-        if (budget.stopped) return;
-        if (rel.ok) plan.setMove(row.id, { after: { ...row.after, related: true } });
-      }
-      if (heldNow()) return;
-      const update = await this.callIn(budget, { ...base, op: 'issueUpdate', fields: ['state'], input: { id: e.issue, stateId: status.id } });
-      if (update.ok) {
+      // P7: each kind of send has its own counter, marked on the row BEFORE the call, so a crash after it reads as one more send
+      // (an unknown one). The comment and the state are two kinds: a made comment is never sent again. A refusal is kept on the row
+      // as the write's last one, and it ends nothing by itself: the next tick reads the issue first, and only that fresh read ends
+      // the row (`issueVerdict`: applied, given up on, set aside, sent again, or held).
+      let after: Record<string, unknown> = { ...row.after };
+      const mark = (patch: Record<string, unknown>): void => { after = { ...after, ...patch }; plan.setMove(row.id, { after }); };
+      const refused = (out: Exclude<CcrcOpOutcome, { ok: true }>): void =>
+        mark({ refusal: { word: out.word, maybeSent: 'maybeSent' in out && out.maybeSent, ...('outsideTable' in out && out.outsideTable === true ? { outsideTable: true } : {}) } });
+      const stampClosed = (): void => {
         // A take that landed during the write is listed taken and counted nowhere else (review 3004 F2); otherwise the level joins
         // `unrelated` only once the state write landed (review 2955 A2). The stamp and the tick's report (with the issue taken) are
         // written in ONE transaction, so a restart between them cannot lose the listing (review 3016 A2); `persist` is the tick's own
@@ -825,7 +1102,43 @@ export class LinearMigration {
           if (held) persist();
         });
         if (!held && relation?.kind === 'none') unrelated.add(e.identifier);
+      };
+      const home = this.homeTitle(e);
+      const linking = coord.linkingOf(m.project ?? '');
+      const repo = linking.measured.state === 'measured' ? linking.measured.slug : null;
+      const text = e.class === 'finished' ? finishedComment(e.target ?? {}, { teamKey: m.teamKey, mode: linking.mode }, repo, this.deps.privateTrackerKeys ?? [])
+        : e.class === 'stale' ? 'ccrc\'s migration closed this issue as stale, as the approved map says; nothing was deleted.'
+          : e.class === 'superseded' ? 'ccrc\'s migration closed this issue as superseded by the related issue; nothing was deleted.'
+            : replacementComment(home, linking.mode, null);
+      if (after['commented'] !== true) {
+        const n = num(after['commentSends']);
+        if (n >= MIGRATION_SEND_BUDGET) { this.turn.why.set(e.identifier, 'write-uncertain'); return; }
+        mark({ commentSends: n + 1, refusal: null });
+        const comment = await this.callIn(budget, { ...base, op: 'issueComment', fields: ['body'], input: { requestId: uuidOf(`migration:${m.id}:${e.issue}:comment`), issueId: e.issue, body: withCcrcProvenance(egress(text)) } });
+        if (comment.ok || (comment.word === 'linear-invalid' && comment.detail === 'conflict')) mark({ commented: true });   // `conflict`: a comment made already (the request id)
+        else if (rateOf(comment) !== null) {
+          if (rateOf(comment)!.from === 'share') mark({ commentSends: n });   // the share limiter's refusal, before any call: proven unsent, so its mark goes back
+          return;
+        } else { refused(comment); return; }
+        if (heldNow()) return;
       }
+      const related = after['related'] === true || after['related'] === 'sent' ? null
+        : e.class === 'superseded' ? e.target?.successor ?? null : relation?.kind === 'relate' ? relation.issue : null;
+      if (related !== null) {
+        // A relation is evidence, not the close: it is marked sent before it goes and never sent again, and a refused one does not
+        // stop the close.
+        mark({ related: 'sent' });
+        await this.callIn(budget, { ...base, op: 'issueRelationCreate', fields: ['type', 'related'], input: { issueId: e.issue, relatedIssueId: related, type: 'related' } });
+        if (budget.stopped) return;
+      }
+      if (heldNow()) return;
+      const n = num(after['stateSends']);
+      if (n >= MIGRATION_SEND_BUDGET) { this.turn.why.set(e.identifier, 'write-uncertain'); return; }
+      mark({ stateSends: n + 1, refusal: null });
+      const update = await this.callIn(budget, { ...base, op: 'issueUpdate', fields: ['state'], input: { id: e.issue, stateId: status.id } });
+      if (update.ok) stampClosed();
+      else if (rateOf(update) !== null) { if (rateOf(update)!.from === 'share') mark({ stateSends: n }); }
+      else refused(update);
     });
   }
   /** The title a replaced level's comment names: its programme's, epic's or checkpoint's. */
@@ -841,7 +1154,7 @@ export class LinearMigration {
    *  issue is applied by its applied row, never one skipped, set aside or not placed yet (review 2892 A1). Null for any other
    *  class, and for a row whose relation is already sent. */
   private relationOf(m: MigrationRow, e: MapEntry, row: MoveRowStored | null, skipped: ReadonlySet<string>): CloserRelation | null {
-    if (!REPLACED.has(e.class) || row?.after['related'] === true) return null;
+    if (!REPLACED.has(e.class) || row?.after['related'] === true || row?.after['related'] === 'sent') return null;
     const applied = new Set(this.deps.plan.movesOf(m.id).flatMap((x) => (x.kind === 'issue' && x.appliedAt !== null && !x.subject.includes(':skipped:') && x.linearId !== null ? [x.linearId] : [])));
     return closerRelation(e, m.map?.entries ?? [], applied, skipped);
   }
@@ -958,7 +1271,7 @@ export class LinearMigration {
       if (!ok) { this.saveMovedSince(m, report, movedSince, now); return; }
       plan.setMove(row.id, { revertedAt: this.deps.now() });
     }
-    plan.setMigration(m.id, ['applied'], { state: 'put-back', putBackAt: now, report: { ...report, movedSince: [...movedSince], milestonesLeft: [...report.milestonesLeft, ...milestones] } }, now);
+    plan.setMigration(m.id, ['applied', 'failed'], { state: 'put-back', putBackAt: now, report: { ...report, movedSince: [...movedSince], milestonesLeft: [...report.milestonesLeft, ...milestones] } }, now);
   }
   /** An issue a live binding holds, found by put back: listed taken (once), its row marked handled and the report saved in ONE
    *  transaction, so a restart between them loses neither (review 3016 A2). The one place put back says "held, so take it". */
@@ -970,7 +1283,7 @@ export class LinearMigration {
     });
   }
   private saveMovedSince(m: MigrationRow, report: NonNullable<MigrationRow['report']>, movedSince: ReadonlySet<string>, now: number): void {
-    this.deps.plan.setMigration(m.id, ['applied'], { report: { ...report, movedSince: [...movedSince] } }, now);
+    this.deps.plan.setMigration(m.id, ['applied', 'failed'], { report: { ...report, movedSince: [...movedSince] } }, now);
   }
 
   /** One moved issue restored from its `before` (state, project, milestone, parent, team, title and description), in its key's
@@ -989,7 +1302,8 @@ export class LinearMigration {
         op: 'issueUpdate', target: row.identifier, destinationTeamKey: was.team, fields: ['title', 'description', 'state', 'project', 'milestone', 'team', 'parent'],
         input: { id: step.linearId, teamId: team.id, stateId: state.id, projectId: was.project, projectMilestoneId: was.milestone, parentId: was.parent, title: was.title, description: was.description },
       });
-      if (!out.ok && out.word === 'rate-limited' && 'retryAfterS' in out) this.restUntil = this.deps.now() + out.retryAfterS * 1000;
+      const limit = rateOf(out);
+      if (limit !== null) this.restUntil = this.deps.now() + limit.retryAfterS * 1000;
       return out.ok ? 'restored' as const : 'failed' as const;
     });
   }

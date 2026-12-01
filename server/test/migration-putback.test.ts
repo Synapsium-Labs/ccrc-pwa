@@ -407,3 +407,61 @@ describe('a take that lands while put back reads or waits to write (review 3016 
     expect(rep.movedSince).toEqual([]);
   });
 });
+
+// ── D-9222 (wave 9, Task 4, P5): one executor turn a tick; a Put back is a queued request ─────────────────────────────────────
+describe('the executor takes one turn a tick (P5; D-9222)', () => {
+  /** An applied row of its own, built from stored columns: `n` closed issues (numbers from `first`), their move rows applied. */
+  function appliedRow(r: MigRig, team: string, first: number, n: number): number {
+    const mid = r.plan.insertMigration({ workspaceId: WS.a.id, teamKey: team, project: 'project-a', now: r.t.now });
+    for (let k = first; k < first + n; k += 1) {
+      const issue = r.addIssue(k);
+      const before = { state: issue.stateType, team: 'AAA', project: null, parent: null, milestone: null, title: issue.title, description: issue.description };
+      issue.stateType = 'canceled';
+      const row = r.plan.insertMove({ migrationId: mid, subject: `issue:${issue.id}`, kind: 'issue', linearId: issue.id, identifier: issue.identifier, before, after: { expect: { state: 'canceled' }, close: 'stale' } });
+      r.plan.setMove(row.id, { appliedAt: r.t.now });
+    }
+    r.plan.setMigration(mid, ['proposing'], { state: 'applied', appliedAt: r.t.now, report: { skipped: [], waiting: [], movedSince: [], milestonesLeft: [] } }, r.t.now);
+    return mid;
+  }
+  const askPutBack = (r: MigRig, id: number, at: number): void => { r.plan.setMigration(id, ['applied'], { putBackAskedAt: at }, r.t.now); };
+  const issuesRestored = (r: MigRig): string[] => r.asks.filter((a) => a.pass === 'put-back' && a.op === 'issueUpdate').map((a) => String(a.target));
+
+  it('a Put back asked during an apply runs after the apply, never beside it', async () => {
+    const r = await migRig();
+    const first = appliedRow(r, 'BBB', 20, 1);
+    r.plan.setMigration(first, ['applied'], { reportDoneAt: r.t.now }, r.t.now);
+    r.addIssue(5);
+    let sends = 0;
+    r.override.current = (ask) => (ask.op === 'issueUpdate' && ask.input['id'] === U(105) && 'stateId' in ask.input && (sends += 1) <= 2 ? fail('timeout', true) : undefined);
+    const mid = r.plan.insertMigration({ workspaceId: WS.a.id, teamKey: 'AAA', project: 'project-a', now: r.t.now });
+    const snap = { state: 'unstarted', team: 'AAA', project: null, parent: null, milestone: null, title: 'Issue 5', description: 'Body 5' };
+    r.plan.setMigration(mid, ['proposing'], { state: 'approved', map: { team: 'AAA', entries: [entry(5, 'stale')], snapshot: { [U(105)]: snap } } }, r.t.now);
+    await r.tick();                                                    // the apply starts and its first state send is unknown
+    expect(r.stateOf(mid)).toBe('applying');
+    askPutBack(r, first, r.t.now);                                     // Put back is asked during it
+    const seen: string[] = [];
+    r.watch.current = (ask) => { if (ask.pass === 'put-back') seen.push(r.stateOf(mid)); };
+    await r.until(() => r.stateOf(first) === 'put-back', 10);
+    expect(r.stateOf(mid)).toBe('applied');
+    expect(r.stateOf(first)).toBe('put-back');
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((s) => s === 'applied')).toBe(true);
+  });
+
+  it('two Put backs drain in request order across a restart', async () => {
+    const r = await migRig();
+    const lower = appliedRow(r, 'AAA', 30, 3);                         // the lower row id, asked SECOND
+    const higher = appliedRow(r, 'BBB', 40, 3);                        // the higher row id, asked FIRST
+    askPutBack(r, higher, r.t.now + 1);
+    askPutBack(r, lower, r.t.now + 2);
+    await r.tick();
+    expect(r.stateOf(higher)).toBe('applied');                         // three issues, two a tick: not done yet
+    r.restart();
+    await r.until(() => r.stateOf(higher) === 'put-back' && r.stateOf(lower) === 'put-back', 10);
+    expect([r.stateOf(higher), r.stateOf(lower)]).toEqual(['put-back', 'put-back']);
+    const order = issuesRestored(r);
+    expect(order).toHaveLength(6);
+    expect(order.slice(0, 3).every((i) => /^AAA-4/.test(i))).toBe(true);
+    expect(order.slice(3).every((i) => /^AAA-3/.test(i))).toBe(true);
+  });
+});

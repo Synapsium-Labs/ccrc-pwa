@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import { registerHierarchyRoutes } from '../src/coord/hierarchyRoutes.js';
 import { readLinearStore } from '../src/linear/store.js';
 import { applyPlanChanges, NO_PLAN_CHANGES, type NewTicket } from '../src/coord/planStore.js';
-import { cleanMigRigs, entry, fail, leaf, migRig, OWNER, SLUG, U } from './migrationRig.js';
+import { cleanMigRigs, entry, fail, leaf, migRig, ok, OWNER, SLUG, U } from './migrationRig.js';
 import { seedSlot, WS } from './linearProxyRig.js';
 
 afterEach(cleanMigRigs);
@@ -354,6 +354,52 @@ describe('the migration proposal (D-8186)', () => {
     if (!open.ok) throw new Error('read');
     expect(r.mig.storeProposal('AAA', OWNER, { entries: [leaf(2, 'k2')] }, open)).toMatchObject({ ok: false, word: 'plan-bad-body' });
     expect(r.plan.migrationById(id)!.state).toBe('applied');
+  });
+
+  it('an unsolicited follow-up for a rollout team is refused, mailed for nowhere, and the rollout acts only approve and done (P6, D-9222)', async () => {
+    const r = await migRig();
+    r.addIssue(1); r.addIssue(2);
+    const started = r.mig.start('project-a', await r.mig.workspaceOfProject('project-a'), 'rollout');
+    if (!started.ok) throw new Error('start');
+    const id = started.migrationId;
+    expect(r.plan.migrationById(id)!.startedBy).toBe('rollout');
+    const open = await r.mig.readOpen('AAA', WS.a.id);
+    if (!open.ok) throw new Error('read');
+    expect(r.mig.storeProposal('AAA', OWNER, { entries: [leaf(1, 'k1'), leaf(2, 'k2')] }, open)).toMatchObject({ ok: true });
+    const item = r.plan.migrationById(id)!.itemId!;
+    // The rollout approves and closes its own rows only, with its own note; Return and Put back stay the operator's.
+    expect(r.mig.act(item, id, 'return', 'no', null, 'rollout')).toMatchObject({ ok: false, word: 'item-act-mismatch' });
+    expect(r.mig.act(item, id, 'approve', 'Approved by the rollout.', null, 'rollout')).toEqual({ ok: true });
+    r.issues.get(U(102))!.title = 'Edited by a person after the map';
+    await r.until(() => r.stateOf(id) === 'applied');
+    expect(r.plan.migrationById(id)!.report!.skipped).toEqual(['AAA-2']);
+    // Applied with a skipped issue, report open: an operator's row would wait for a follow-up map; a rollout row never does.
+    expect(r.mig.waitingWorkspaces('AAA')).toEqual([]);
+    const again = await r.mig.readOpen('AAA', WS.a.id);
+    if (!again.ok) throw new Error('read');
+    expect(r.mig.storeProposal('AAA', OWNER, { entries: [leaf(2, 'k2')] }, again)).toMatchObject({ ok: false, word: 'plan-bad-body' });
+    const mails = (r.db.prepare('SELECT subject FROM mail WHERE toId = ?').all(OWNER) as { subject: string }[]).filter((x) => x.subject.includes('skipped'));
+    expect(mails).toEqual([]);
+    expect(r.mig.act(r.plan.migrationById(id)!.reportItemId!, id, 'put-back', null, null, 'rollout')).toMatchObject({ ok: false, word: 'item-act-mismatch' });
+    expect(r.plan.migrationById(id)!.putBackAskedAt).toBeNull();
+  });
+
+  it("the open-issue read goes through the one call seam: a page-cap refusal says capped, and Linear's 429 rests the lane (D-9222)", async () => {
+    const r = await migRig();
+    r.override.current = (ask) => (ask.op === 'teamOpenIssues' ? ok({ nodes: [], next: 'more' }) : undefined);
+    const capped = await r.mig.readOpen('AAA', WS.a.id);
+    expect(capped).toMatchObject({ ok: false, word: 'unreachable', capped: true });
+    r.override.current = () => ({ ok: false, word: 'rate-limited', retryAfterS: 600, from: 'linear' });
+    const refused = await r.mig.readOpen('AAA', WS.a.id);
+    expect(refused).toMatchObject({ ok: false, word: 'unreachable' });
+    expect((refused as { capped?: true }).capped).toBeUndefined();
+    r.override.current = null;
+    r.addIssue(1);
+    const id = await r.approved([leaf(1, 'k1')]);
+    const before = r.asks.length;
+    await r.tick(1000);                                                // inside the rest the read set: the apply sends nothing
+    expect(r.asks.length).toBe(before);
+    expect(r.stateOf(id)).toBe('approved');
   });
 
   it('a follow-up propose mail has its own subject and names the skipped count', async () => {

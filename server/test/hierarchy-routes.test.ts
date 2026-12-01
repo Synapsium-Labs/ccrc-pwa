@@ -239,6 +239,25 @@ describe('hierarchy routes', () => {
     });
   });
 
+  it("Reshape reads its workspace inside the serial, never before it (P5, D-9222)", async () => {
+    const order: string[] = [];
+    const app2 = Fastify();
+    const migration = {
+      workspaceOfProject: async () => { order.push('where'); return { ok: true as const, workspaceId: 'ws-a' }; },
+      start: () => { order.push('start'); return { ok: true as const, migrationId: 7 }; },
+    };
+    registerHierarchyRoutes(app2, {
+      plan: planStorePort(db), presenceOf: () => 'unmeasured', by: () => 'device-a', now: () => 7,
+      serial: async (fn) => { order.push('serial-in'); try { return await fn(); } finally { order.push('serial-out'); } },
+      migration: migration as never,
+    });
+    await app2.ready();
+    const res = await app2.inject({ method: 'POST', url: '/api/projects/project-a/hierarchy/migrate' });
+    await app2.close();
+    expect([res.statusCode, res.json()]).toEqual([200, { ok: true, migrationId: 7 }]);
+    expect(order).toEqual(['serial-in', 'where', 'start', 'serial-out']);
+  });
+
   it('inboundWaiting reads 0 before wave 4', async () => {
     db.prepare("INSERT INTO project_linking (project, teamKey) VALUES ('project-a', 'AAA')").run();
     expect((await get()).json().projects[0].inboundWaiting).toBe(0);
