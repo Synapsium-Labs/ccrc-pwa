@@ -9,17 +9,18 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FleetSession } from '../../shared/api.js';
 import type { FleetRole } from '../../shared/fleetRoles.js';
-import { CENSUS_PARTS, type CensusHome, type CensusLine, type KitPackage } from '../../shared/kit.js';
+import { CENSUS_PARTS, type CensusHome, type CensusLine, type KitPackage, type LaunchCensusEntry, type LaunchCensusLine } from '../../shared/kit.js';
 import { KIT_DOOR_REFUSALS, REFUSAL_STATUS } from '../../shared/refusal.js';
 import { gateActorOf } from '../src/accounts/audit.js';
 import type { AccountGate, AccountGateAsk } from '../src/accounts/gate.js';
 import { Bus } from '../src/bus.js';
-import { KIT_HOMES_CAP } from '../src/ccdargv.js';
+import { KIT_HOMES_CAP, KIT_LAUNCHES_CAP } from '../src/ccdargv.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { MAIL_TOKEN_HEADER } from '../src/coord/token.js';
 import { CoordStore } from '../src/coord/store.js';
 import type { CcdResult, RunCcd } from '../src/coord/ports.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
+import { OWN_HOOK_FINGERPRINT } from '../src/kit/driftOf.js';
 import { encodeKitRoute, type KitPinFacts } from '../src/kit/kitRoute.js';
 import { applySeed, kitEvents, kitStoreView, setLayer, setSourceTrust } from '../src/kit/kitStore.js';
 import { registerKitRoutes, type KitProfileRoles, type KitRouteDeps } from '../src/kit/routes.js';
@@ -46,6 +47,12 @@ const CENSUS: CensusLine = {
     { ...homeOf('acct-c'), state: 'unreadable', detail: 'home-missing' },
   ],
 };
+/** `ccd kit-launches --all`'s one line (`LaunchCensusLine`, read by `server/src/kit/launchCensus.ts`): one entry per live launch. */
+const launchLineOf = (launches: LaunchCensusLine['launches']): LaunchCensusLine => ({ v: 1, verb: 'kit-launches', ok: true, launches });
+const launchEntryOf = (id: string, fingerprints: string[] = []): LaunchCensusEntry => ({
+  id, entries: [{ name: 'ccrc', version: 'builtin' }], record: null,
+  settings: { state: 'read', hooks: fingerprints.map((fingerprint) => ({ event: 'Stop', fingerprint })), statusLine: false, envKeys: 0 },
+});
 const ran = (stdout: string, over: Partial<{ ok: boolean; stderr: string }> = {}): CcdResult =>
   ({ ran: true, ok: over.ok ?? true, stdout, stderr: over.stderr ?? '', killed: false, signal: null });
 /** The store's view, which a case that reads it expects to parse. */
@@ -62,6 +69,8 @@ const PKG_H: KitPackage = { ...PKG_A, name: 'pkg-h@market-a', parts: { skills: [
 type Ask = AccountGateAsk;
 interface Rig {
   app: FastifyInstance; db: DatabaseSync; asks: Ask[]; runs: number; census: { value: CcdResult | (() => CcdResult) };
+  /** The `kit-launches --all` answer (Kit W3 PR B), asked only when the fleet state advertises `kit-launches-v1`; `launchRuns` counts its asks. */
+  launch: { value: CcdResult | (() => CcdResult) }; launchRuns: number;
   gate: { refuse: boolean; refuseStepUpOnly: boolean };
   fleet: { sessions: FleetSession[] | null }; roles: { value: KitProfileRoles | null }; wall: { value: number };
   pins: { value: ReadonlyMap<string, KitPinFacts> | null };
@@ -84,6 +93,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
   const db = openCoordDb(path.join(mkTmp('ccrc-kit-routes-'), '.ccrc', 'coord.db'));
   const r: Rig = {
     app: Fastify(), db, asks: [], runs: 0, census: { value: ran(JSON.stringify(over.line ?? CENSUS)) },
+    launch: { value: ran(JSON.stringify(launchLineOf([]))) }, launchRuns: 0,
     gate: { refuse: false, refuseStepUpOnly: false }, fleet: { sessions: [] }, roles: { value: null }, wall: { value: 5_000 },
     pins: { value: new Map() }, state: { value: { ccdVerbs: [KIT_HOMES_CAP] } }, dbWired: { value: true }, token: { value: BOX_TOKEN },
   };
@@ -95,7 +105,11 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
     }
     return { pass: true, actor: ACTOR, sessionIdHash: 'h' };
   };
-  const runCcd: RunCcd = async () => { r.runs += 1; return typeof r.census.value === 'function' ? r.census.value() : r.census.value; };
+  const runCcd: RunCcd = async (argv) => {
+    r.runs += 1;
+    if (argv[0] === 'kit-launches') { r.launchRuns += 1; return typeof r.launch.value === 'function' ? r.launch.value() : r.launch.value; }
+    return typeof r.census.value === 'function' ? r.census.value() : r.census.value;
+  };
   const deps: KitRouteDeps = {
     gate, db: () => (r.dbWired.value ? db : undefined), runCcd, fleetState: () => r.state.value, fleet: () => r.fleet.sessions,
     kitPins: () => r.pins.value, profileRoles: () => r.roles.value, now: () => r.wall.value, mailToken: () => r.token.value,
@@ -529,6 +543,68 @@ describe('GET /api/kit/drift', () => {
       [ids[2], { state: 'unmeasured' }],
       [ids[3], undefined],
       [ids[4], undefined]]);
+  });
+
+  // Kit W3 PR B, review 4587 F4: the route's launch-census glue (`readLaunchCensus`, `launchOf`) end to end. Every row of the
+  // drift above advertises only the home census cap, so the launch census was never asked; these advertise `kit-launches-v1` too.
+  describe('the launch census (Kit W3 PR B, review 4587 F4)', () => {
+    const LIVE = ['acct-a-project-a', 'acct-b-project-a'] as const;
+    /** Two sessions of the worker role, each with a live pin that holds and composes, entries `ccrc` and the worker layer's package. */
+    const liveRig = async (): Promise<Rig> => {
+      const r = await rig({ seeded: true });
+      const entries = [{ name: 'ccrc', version: 'builtin', builtin: true }, { name: 'pkg-a@market-a', version: '1.0.0', builtin: false }];
+      const pin = { mode: 'live' as const, role: 'worker' as const, digest: kitDigestOf(entries), entries, ccrcVersion: '0123456789ab', at: 9,
+        record: 'ok' as const, recordDetail: null };
+      const route = encodeKitRoute({ mode: 'live', role: 'worker', digest: pin.digest, entries })!;
+      r.fleet.sessions = LIVE.map((id) => session(id, id.slice(0, 6), 'project-a'));
+      r.roles.value = { at: 4_000, roles: new Map(LIVE.map((id) => [id, 'worker' as FleetRole])) };
+      r.pins.value = new Map<string, KitPinFacts>(LIVE.map((id) => [id, { pin, route, routeUnreadable: false }]));
+      r.state.value = { ccdVerbs: [KIT_HOMES_CAP, KIT_LAUNCHES_CAP] };
+      return r;
+    };
+    const rowsOf = async (r: Rig): Promise<Record<string, any>[]> => (await json(r, 'GET', '/api/kit/drift')).body['rows'];
+
+    it('a read census names each live pin\'s own settings file: its state and its foreign hooks, and a foreign hook makes the row differ', async () => {
+      const r = await liveRig();
+      r.launch.value = ran(JSON.stringify(launchLineOf([launchEntryOf(LIVE[0], [OWN_HOOK_FINGERPRINT, 'f00f00f00f00']), launchEntryOf(LIVE[1], [OWN_HOOK_FINGERPRINT])])));
+      const rows = await rowsOf(r);
+      expect(r.launchRuns).toBe(1);   // one ask of `kit-launches --all` per drift read, beside the home census
+      expect(rows.map((x) => [x.sessionId, x.state, x.launchSettings])).toEqual([
+        [LIVE[0], 'differs', { state: 'read', foreignHooks: 1 }],
+        [LIVE[1], 'same', { state: 'read', foreignHooks: 0 }]]);
+      expect(rows[0]).toMatchObject({ missing: [], extra: [] });   // it differs by the foreign hook alone
+    });
+
+    it('a ccd without the launch census (the capability absent) is asked nothing and no row claims a launch file', async () => {
+      const r = await liveRig();
+      r.state.value = { ccdVerbs: [KIT_HOMES_CAP] };
+      const rows = await rowsOf(r);
+      expect(r.launchRuns).toBe(0);
+      expect(rows).toHaveLength(2);
+      for (const row of rows) { expect(row).not.toHaveProperty('launchSettings'); expect(row.state).toBe('same'); }
+    });
+
+    it.each([
+      ['ccd failed', ran('', { ok: false, stderr: 'ccd: kit-launches: boom' })],
+      ['not json', ran('not json')],
+      ['empty output', ran('')],
+      ['a line that fails the shape check', ran(JSON.stringify({ ...launchLineOf([]), ok: false }))],
+    ])('a census that cannot be read (%s) reads unmeasured on every live pin\'s row, never a clean file', async (_name, bad) => {
+      const r = await liveRig();
+      r.launch.value = bad;
+      const rows = await rowsOf(r);
+      expect(r.launchRuns).toBe(1);
+      expect(rows.map((x) => [x.sessionId, x.state, x.launchSettings])).toEqual(LIVE.map((id) => [id, 'same', { state: 'unmeasured', foreignHooks: 0 }]));
+    });
+
+    it('a read census that does not list a live session reads that session unmeasured, and the one it lists as read', async () => {
+      const r = await liveRig();
+      r.launch.value = ran(JSON.stringify(launchLineOf([launchEntryOf(LIVE[0], [OWN_HOOK_FINGERPRINT])])));
+      const rows = await rowsOf(r);
+      expect(rows.map((x) => [x.sessionId, x.launchSettings])).toEqual([
+        [LIVE[0], { state: 'read', foreignHooks: 0 }],
+        [LIVE[1], { state: 'unmeasured', foreignHooks: 0 }]]);
+    });
   });
 
   it('a session whose presence is doubt is still listed: unmeasured is never dropped (rowStanding, D-6908)', async () => {

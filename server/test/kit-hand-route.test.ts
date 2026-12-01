@@ -1,7 +1,12 @@
 // Kit W3 PR B (plan docs/superpowers/plans/2026-12-01-kit-w3-launch-reads.md, Task 3): the kit a hand run starts with,
 // `kitHandRouteOf` (server/src/kit/handRoute.ts). It is a thin caller of the owners, `decideKit` and `encodeKitRoute`, never a
-// second rule: the coordinator's condition on the plan was a test that holds its answer equal to `kitRouteFor`'s, with the row
-// live and the arm advertised, for every role `kitRouteFor` mints, so the two cannot drift once the mint covers more roles.
+// second rule. The coordinator's condition on the plan was a test that holds its answer equal to `kitRouteFor`'s, with the row
+// live and the arm advertised, for every role `kitRouteFor` mints. At this tip `kitRouteFor` mints only `reviewer`
+// (server/src/kit/kitRoute.ts), so what the second block holds is the SHARED COMPOSER, `kitComposedRouteOf`, equal to `kitRouteFor`
+// for the reviewer; the plain role goes through that same composer, and the hand run's answer is compared with the composer's
+// plain answer, not with `kitRouteFor` (review 4587 A1).
+// OWED once PR A's `kitRouteFor` mints plain: the plain row below then compares `kitHandRouteOf` with the dispatch composer's own
+// answer for plain, and the `minted` filter makes that row run by itself.
 import { describe, expect, it } from 'vitest';
 import { FLEET_ROLE_NAMES, type FleetRole } from '../../shared/fleetRoles.js';
 import type { KitEntry, KitLayer, KitPackage, KitSource } from '../../shared/kit.js';
@@ -41,7 +46,7 @@ describe('kitHandRouteOf', () => {
   });
 });
 
-describe('kitComposedRouteOf answers what kitRouteFor mints with the row live and the arm advertised (no second rule)', () => {
+describe('kitComposedRouteOf answers what kitRouteFor mints, for the roles it mints (the reviewer at this tip), with the row live and the arm advertised', () => {
   const layers = [layer('role', 'reviewer', [A.name]), layer('role', 'plain', [B.name]), layer('role', 'worker', [A.name, B.name]),
     layer('role', 'overlord', ['pkg-h@market-a']), layer('project', 'project-a', [B.name])];
   /** `kitRouteFor`'s inputs with the row live and the arm advertised; `rolesArm` is the field the every-role mint adds, ignored until then. */
@@ -55,14 +60,15 @@ describe('kitComposedRouteOf answers what kitRouteFor mints with the row live an
     expect(minted).toContain('reviewer');
   });
 
-  it.each(FLEET_ROLE_NAMES)('%s: equal wherever kitRouteFor mints, refusals included', (role) => {
-    if (!minted.includes(role)) return;   // a role the mint does not cover yet answers `none` there; the hand run's role is its own
+  it.each(FLEET_ROLE_NAMES)('%s: equal to kitRouteFor wherever it mints (the reviewer only, at this tip), refusals included', (role) => {
+    if (!minted.includes(role)) return;   // a role the mint does not cover yet answers `none` there: nothing is compared for it
     expect(kitComposedRouteOf(role, { project: 'project-a', layers, store: STORE })).toEqual(kitRouteFor(live(role)));
     const bad = store([pkg(A.name, A.version), pkg(B.name, B.version)], false);
     expect(kitComposedRouteOf(role, { project: 'project-a', layers, store: bad })).toEqual(kitRouteFor(live(role, bad)));
   });
 
-  it('the hand run is the plain role through the same function', () => {
-    expect(kitHandRouteOf({ project: 'project-a', layers, store: STORE })).toEqual(kitComposedRouteOf('plain', { project: 'project-a', layers, store: STORE }));
+  // What this holds: `kitHandRouteOf` is the shared composer's plain answer. It is NOT yet held against `kitRouteFor`, which does
+  // not mint plain at this tip (the comparison with the dispatch composer is owed once PR A's `kitRouteFor` mints plain).
+  it('the hand run is the shared composer\'s plain answer (not yet compared with kitRouteFor, which mints no plain here)', () => {    expect(kitHandRouteOf({ project: 'project-a', layers, store: STORE })).toEqual(kitComposedRouteOf('plain', { project: 'project-a', layers, store: STORE }));
   });
 });

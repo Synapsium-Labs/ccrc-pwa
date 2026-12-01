@@ -4,12 +4,16 @@
 // verb is the operator's, so a run that should get past the guards runs on a pty (node-pty), as `ccrc auth`'s suite does.
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import * as pty from 'node-pty';
 import { mkTmp } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { ccrcContainedEnv } from './ccrcContainment.js';
+import { CCRC_API } from './ccdWsHelpers.js';
+import { writeClientHome } from './ccrcApiClient.js';
 
 const CCRC = resolve(__dirname, '../../ccd/ccrc');
 const BASH = '/bin/bash';
@@ -34,14 +38,14 @@ function box(prefix: string, answer = JSON.stringify({ ok: true, route: ROUTE })
   git(repo, 'worktree', 'add', '-q', join(home, 'worktrees', 'calm-mesa'), '-b', 'ws/calm-mesa');
   return home;
 }
-function envOf(home: string, extra: Record<string, string> = {}): Record<string, string> {
-  const e = ccrcContainedEnv(home, process.env, { managers: false, curl: 'poison' });
+function envOf(home: string, extra: Record<string, string> = {}, curl: 'poison' | 'loopback' = 'poison'): Record<string, string> {
+  const e = ccrcContainedEnv(home, process.env, { managers: false, curl });
   for (const k of ['CLAUDECODE', 'TMUX', 'TMUX_PANE']) delete e[k];
   return { ...(e as Record<string, string>), ...extra };
 }
-/** `ccrc run …` on a real terminal in `cwd`; a pty merges the two streams. */
-function runTty(home: string, cwd: string, args: string[]): Promise<{ code: number; out: string }> {
-  const p = pty.spawn(BASH, [CCRC, 'run', ...args], { name: 'xterm-color', cols: 300, rows: 40, cwd, env: envOf(home) });
+/** `ccrc run …` on a real terminal in `cwd`; a pty merges the two streams. `curl: 'loopback'` for the real client's rows. */
+function runTty(home: string, cwd: string, args: string[], curl: 'poison' | 'loopback' = 'poison'): Promise<{ code: number; out: string }> {
+  const p = pty.spawn(BASH, [CCRC, 'run', ...args], { name: 'xterm-color', cols: 300, rows: 40, cwd, env: envOf(home, {}, curl) });
   return new Promise((done) => {
     let out = '';
     const t = setTimeout(() => { p.kill(); done({ code: -1, out }); }, 60_000);
@@ -85,6 +89,55 @@ describe('ccrc run', () => {
     expect((await runTty(home, join(home, 'plain-dir'), [])).out).toContain('--project');
     expect((await runTty(home, join(home, 'plain-dir'), ['--project', '../x'])).out).toContain("is not a project name");
     expect(existsSync(join(home, 'api-argv'))).toBe(false);
+  });
+
+  // Review 4587 F2: the stub above never runs the client's own checks, so these rows run the REAL ccrc-api against a server in
+  // this process, on loopback. A project name may carry a dot (`isWsProject`); the client's `kit route` row holds it to the
+  // project grammar, not SAFE_RE, and `ccrc run` names the answer's refusal word, never "could not be reached", when one came.
+  async function withServer(answer: { code: number; body: string } | null,
+                            body: (home: string, seen: string[]) => Promise<void>): Promise<void> {
+    const home = box('ccrc-run-real-client-');
+    copyFileSync(CCRC_API, join(home, '.local', 'bin', 'ccrc-api'));
+    const seen: string[] = [];
+    const server: Server = createServer((req, res) => {
+      seen.push(req.url ?? '');
+      res.writeHead(answer?.code ?? 500, { 'content-type': 'application/json' });
+      res.end(answer?.body ?? '');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+    if (answer === null) await new Promise<void>((r) => { server.close(() => r()); });
+    writeClientHome(home, `http://127.0.0.1:${port}`, 'z'.repeat(64));
+    writeFileSync(join(home, 'curl-allow-ports'), `${port}\n`);   // the loopback curl front reaches only a listed port
+    try { await body(home, seen); } finally { if (answer !== null) await new Promise<void>((r) => { server.close(() => r()); }); }
+  }
+
+  it('a dotted project name reaches the server through the real client and launches', async () => {
+    await withServer({ code: 200, body: JSON.stringify({ ok: true, route: ROUTE }) }, async (home, seen) => {
+      const r = await runTty(home, join(home, 'projects', 'project-a'), ['--project', 'project-a.v2'], 'loopback');
+      expect(r.code, r.out).toBe(0);
+      expect(seen).toEqual(['/api/kit/route?role=plain&project=project-a.v2']);
+      expect(lines(join(home, 'ccd-argv'))).toEqual(expect.arrayContaining(['kit-run', '--kit', ROUTE]));
+    });
+  });
+
+  it('a refusal the server answered is named by its word, never as an unreachable server', async () => {
+    await withServer({ code: 400, body: JSON.stringify({ ok: false, error: 'bad-project' }) }, async (home) => {
+      const r = await runTty(home, join(home, 'projects', 'project-a'), [], 'loopback');
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain('the kit was refused: bad-project');
+      expect(r.out).not.toContain('could not be reached');
+      expect(existsSync(join(home, 'ccd-argv'))).toBe(false);
+    });
+  });
+
+  it('no answer at all is an unreachable server, and launches nothing', async () => {
+    await withServer(null, async (home) => {
+      const r = await runTty(home, join(home, 'projects', 'project-a'), [], 'loopback');
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain('could not be reached');
+      expect(existsSync(join(home, 'ccd-argv'))).toBe(false);
+    });
   });
 
   it('refuses inside a Claude Code session (CLAUDECODE set) and without a terminal, before asking anything', () => {

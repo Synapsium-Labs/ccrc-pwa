@@ -107,7 +107,8 @@ plan `docs/superpowers/plans/2026-11-30-kit-w2-live-arm.md` (D-9196 to D-9201), 
 fingerprint}], statusLine: bool, envKeys: n}}]}`, one per pin whose mode reads `live` (through `_kit_pin_read`, the one
 pin reader), its settings file `$REG/kit/run/<id>.settings.json`; `state` is `read`, `absent`, `unreadable` or
 `malformed`. A hook's fingerprint is the first 12 hex of the sha256 of its command string, as `kit-homes` computes it
-(`_kit_settings`, reused). A shadow pin, a torn pin and a hand file are not in it.
+(`_kit_settings`, reused). A shadow pin and a hand file are not in it. (As built, D-9230: a torn pin that `_kit_pin_read`
+reads as live is listed too, and every entry carries a `record` field, its launch's refusal word or null.)
 
 - [ ] **Step 1:** Failing tests: a live pin's line (entries, hook events and fingerprints, statusLine, env key count); a
   settings file at mode 000 reads `unreadable`; an absent one `absent`; a non-object `malformed`; a shadow pin is absent
@@ -231,6 +232,14 @@ for a growth waiver, in the commit that first names it.
 - **D-9228** — `ccd/ccd` grows past the per-PR limit: +59 net code lines against the merge-base (24297 to 24356), the two kit
   verbs Tasks 1 and 3 add (`kit-launches`, `kit-run`), their caps words and dispatcher lines. Waiver
   `server/test/growth-waivers/D-9228-ccd-ccd.json`.
-- **D-9229** — `ccd/ccrc-doctor-checks` grows past the per-PR limit: +55 net code lines against the merge-base (7590 to 7645),
-  Task 2's `overlord-mods` launch reading and the new `kit-launch` check. Waiver
+- **D-9229** — `ccd/ccrc-doctor-checks` grows past the per-PR limit: +56 net code lines against the merge-base (7590 to 7646;
+  +55 at the first push, +1 in fix round 1 for the package manifest's hooks), Task 2's `overlord-mods` launch reading and the
+  new `kit-launch` check. Waiver
   `server/test/growth-waivers/D-9229-ccd-ccrc-doctor-checks.json`.
+- **D-9230** — the launch census departs from Task 1's line (review 4587 F7). `ccd kit-launches` lists every pin that
+  `_kit_pin_read`, the one pin reader, reads as live, so a torn pin whose route is not a valid shadow route is listed (a torn pin
+  with a valid shadow route is omitted, as the plan said), and every entry carries a `record` field: the word its launch
+  refuses with, or null when none. Both doctor checks build on it: `overlord-mods` reads no settings file for a row with a
+  record, and `kit-launch` WARNs it. Why: a pin that reads live decides a launch, and leaving a torn one out of the census would
+  hide the one launch that cannot start; the record says why without the doctor re-deciding it. The plan's line under Task 1
+  is corrected in place.

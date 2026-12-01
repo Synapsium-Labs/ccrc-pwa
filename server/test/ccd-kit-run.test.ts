@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { makeCcdHarness, ghContainedEnv, CCD, type CcdHarness } from './ccdWsHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
+import { mkTmp } from './tmpHelpers.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
 import { encodeKitRoute } from '../src/kit/kitRoute.js';
 import type { KitEntry } from '../../shared/kit.js';
@@ -113,6 +114,39 @@ describe('ccd kit-run', () => {
     expect(r.code).not.toBe(0);
     expect(handFiles()).toEqual([]);
     expect(fs.existsSync(path.join(h.home, 'launched-argv'))).toBe(false);
+  });
+
+  // Review 4587 F6: `--setting-sources project,local` drops the home's own CLAUDE.md, and it reaches the launch only as an ancestor
+  // of the workdir. So with `$HOME/.claude/CLAUDE.md` present the composer (`_kit_live_compose`, its 7th argument, the hand run's
+  // workdir: a hand id has no registry row to read one from) refuses a workdir outside the home, `home-instructions-dropped`.
+  // `kitRun` runs ccd with `cwd: h.home`, so the outside case takes a directory of its own beside the fixture HOME, never under it.
+  describe('the home instructions file and the workdir (review 4587 F6)', () => {
+    const homeMd = (): string => path.join(h.home, '.claude', 'CLAUDE.md');
+    beforeEach(() => {
+      fs.mkdirSync(path.dirname(homeMd()), { recursive: true });
+      fs.writeFileSync(homeMd(), '# home instructions\n');
+    });
+
+    it('a workdir outside the home refuses home-instructions-dropped:workdir-outside-home, writing and launching nothing', () => {
+      const outside = mkTmp('ccd-kit-run-outside-');
+      try {
+        expect(outside === h.home || outside.startsWith(`${h.home}${path.sep}`), 'the fixture is not under the fixture HOME').toBe(false);
+        const r = kitRun(ARGS(PLAIN, 'claude-a', outside));
+        expect(r.code).not.toBe(0);
+        expect(r.stderr).toContain('home-instructions-dropped:workdir-outside-home');
+        expect(r.stderr).toContain('nothing was launched');
+        expect(handFiles()).toEqual([]);
+        expect(fs.existsSync(path.join(h.home, 'launched-argv'))).toBe(false);
+      } finally { fs.rmSync(outside, { recursive: true, force: true }); }
+    });
+
+    it('a workdir under the home launches, with the same instructions file present', () => {
+      const r = kitRun(ARGS());
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.stderr).not.toContain('home-instructions-dropped');
+      expect(handFiles()).toHaveLength(1);
+      expect(fs.readFileSync(path.join(h.home, 'launched-cwd'), 'utf8').trim()).toBe(work);
+    });
   });
 
   it('a kit the live arm refuses (a package not in the store) launches nothing', () => {

@@ -414,6 +414,7 @@ declare -A ROUTES=(
   [overlord.board]='GET|/api/overlord/board|no|-'
   # The kit a hand run starts with (Kit W3 PR B): `ccrc run`'s one read, the operator's own shell on the fleet box. A GET with the
   # role and the project in the query, answered to the box token alone; no body, no splice, no fill. The server answers `{ route }`.
+  # A project name may carry a dot, which SAFE_RE refuses, so its `project` value is checked against KIT_PROJECT_RE below.
   [kit.route]='GET|/api/kit/route|no|role,project'
 )
 
@@ -426,6 +427,10 @@ declare -A ROUTES=(
 # URL character they might hold, no quote, `&`, `#`, `%` or space: refused here, locally, and checked again by the server.
 FRAMES_BUILD_RE='^[0123456789]{1,9}[.][0123456789]{1,9}[.][0123456789]{1,9}$'
 FRAMES_ID_RE='^[abcdefghijklmnopqrstuvwxyz0123456789-]{1,40}@[0123456789]{1,4}x[0123456789]{1,4}$'
+# The `kit route` row's project (Kit W3 PR B): the registry's project grammar (`isWsProject`, shared/slug.ts, and `ccrc run`'s
+# own check): letters, digits, `.`, `_` and `-`, not starting with `.` or `-`, at most a hundred characters. A dot is a URL
+# character, so the value goes out as it is; the server checks it again.
+KIT_PROJECT_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]{0,99}$'
 
 LINEAR_REF_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*-[0123456789]{1,9}$'
 
@@ -1314,6 +1319,8 @@ main() {
         elif [[ "$key" == 'testbox.frames' && "$k" == 'frame' ]]; then
           [[ "$v" =~ $FRAMES_ID_RE ]] || refuse 'bad-query' "--frame value is not a box frame id"
           v="${v//@/%40}"
+        elif [[ "$key" == 'kit.route' && "$k" == 'project' ]]; then
+          [[ "$v" =~ $KIT_PROJECT_RE ]] || refuse 'bad-query' "--project value is not a project name"
         else
           [[ "$v" =~ $SAFE_RE ]] || refuse 'bad-query' "--$k value is not a plain value"
         fi

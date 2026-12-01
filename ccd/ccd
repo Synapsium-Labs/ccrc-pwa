@@ -26761,6 +26761,7 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
   # whole to a temp file in that directory, then renamed) holds the flags' own `--settings` merged with the package's hooks and
   # status line and `{env}`, last (`SETTINGS_UNION_JQ`), in ONE jq that reads the lane's file itself: no secret rides an argv.
   # It lies under `$REG/kit/`, which a session may not write, and is rewritten at every live spawn from the pin; `_reg_purge` takes it.
+  # The `mkdir -p` and `mktemp` below follow a link standing at `$REG/kit/run` or `$REG/kit`; only the account arm keeps one out.
   if [[ "$flags" =~ $sre ]]; then
     v="${BASH_REMATCH[1]}"
     if [[ "$v" == "{"* ]]; then base="$v"; elif [[ -f "$v" && ! -L "$v" ]]; then base=$(jq -c . "$v" 2>/dev/null) || base=""; fi
@@ -45876,7 +45877,9 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   # speed bump, not a wall (`env -u CLAUDECODE` runs past it).
   # ITS OWN OLD FILES: a hand id has no registry row, so `_reg_purge` never sees its files. Before writing, it removes the
   # REGULAR files in that one directory named `hand-<12 hex>.settings.json` or `hand-<12 hex>.instructions.md` (the composer's
-  # copy of a lane's own CLAUDE.md) and older than 7 days (`find -P -maxdepth 1 -type f`: a link is never followed or removed).
+  # copy of a lane's own CLAUDE.md) whose age is at least 8 days (`-mtime +7` counts whole days). The sweep follows no link and
+  # removes none (`find -P -maxdepth 1 -type f`, and it skips a `$REG/kit/run` that is itself a link); the composer's write does
+  # not make that promise: its `mkdir -p` follows a link standing at `$REG/kit/run` or `$REG/kit`, which no session may write.
   # Legitimately a second cleaner beside `_reg_purge`: that one is keyed by a registry row, which a hand run never has. No launch
   # credential yet (the gateway wave designs its server side).
   [[ -z "${CLAUDECODE:-}" ]] || die "kit-run-operator-only: a Claude Code session may not start a hand run; nothing was written"

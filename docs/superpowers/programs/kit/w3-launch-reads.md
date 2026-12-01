@@ -23,7 +23,7 @@ every role, is a separate PR; the two share `ccd/ccd` in different functions and
 |---|---|---|
 | 1 | `ccd kit-launches --all` (read-only, `kit-launches-v1`), the agent's grant on `--all`, `readLaunchCensus` (the run half shared with the home census as `readCensusVerb`), and a live pin's drift row's `launchSettings` | `ccd/ccd`, `agent/src/whitelist.ts`, `server/src/kit/launchCensus.ts`, `homeCensus.ts`, `driftOf.ts`, `routes.ts`, `shared/kit.ts` |
 | 2 | `overlord-mods` reads a live Overlord's launch settings and packages instead of its home (the homes as before when the census cannot be measured); a new `kit-launch` check | `ccd/ccrc-doctor-checks` |
-| 3 | `GET /api/kit/route` (box token, EXEMPT; `kitHandRouteOf`, held equal to `kitRouteFor`'s live mint), the `kit route` row of `ccrc-api`, `ccd kit-run`, `ccrc run`, and the child deny on `kit-run` (deny file, installer loop, the hook's `CCD_KITRUN_RE` arm) | `server/src/kit/handRoute.ts`, `routes.ts`, `auth/gate.ts`, `ccd/ccrc-api`, `ccd/ccd`, `ccd/ccrc`, `shared/api.ts`, `ccd/install-session-hooks.sh`, `ccd/session-hook.sh` |
+| 3 | `GET /api/kit/route` (box token, EXEMPT; `kitHandRouteOf`, through the shared composer `kitComposedRouteOf`, which the reviewer row holds equal to `kitRouteFor`'s mint), the `kit route` row of `ccrc-api`, `ccd kit-run`, `ccrc run`, and the child deny on `kit-run` (deny file, installer loop, the hook's `CCD_KITRUN_RE` arm) | `server/src/kit/handRoute.ts`, `routes.ts`, `auth/gate.ts`, `ccd/ccrc-api`, `ccd/ccd`, `ccd/ccrc`, `shared/api.ts`, `ccd/install-session-hooks.sh`, `ccd/session-hook.sh` |
 | 4 | Review 4529's hook round and two scanner findings (below) | `ccd/session-hook.sh` and its tests |
 
 **The hook round (review 4529).** Every new row is refused for a top-level session, a coordinator and a child, each on its main
@@ -36,10 +36,11 @@ thread and in a subagent, and each goes red with its change reverted.
 | F9 | `xargsw` finds `xargs` anywhere in a piped segment, behind a wrapper, and a newline after the pipe no longer splits it | `command`, `/usr/bin/xargs`, `sudo`, `nice`, a newline after the pipe, two registry-rooted rows |
 | F10 | `gzip`, `bzip2`, `xz`, `zstd`, `rename` and `split` join `BWR` as command words (a space after), so jq's `split(` is no writer | seven rows, `gzip ~/.cc-sessions/x.kitpin` among them |
 
-`xargsw` is shared, so F9's widening also makes the build, trust, account-directory, roster and kit-path rows stricter. Four
-`must-allow.json` rows hold the open side: two relative deleting finds after a `cd` into `/tmp` (`find src -name '*.o' -delete`,
-`find * -delete`), `find . -name '*.log' | command xargs rm` with no registry root, and `gzip /tmp/x`; the test's own open rows
-add a jq `split("/")` over a registry file.
+`xargsw` is shared, so F9's widening also makes the build, trust, account-directory, roster and kit-path rows stricter. At the
+first push four `must-allow.json` rows stood for the open side (two relative deleting finds after a `cd` into `/tmp`, a
+`command xargs rm` with no registry root, `gzip /tmp/x`), but none carried a prefilter trigger word, so the hook returned before
+`FREL`, `xargsw` or `BWR` ran and they proved nothing about those guards (review 4587 F5). Fix round 1 adds open rows that do
+reach the program (below).
 
 **The store guard.** Wave 5 put `~/.ccrc/kit/**` on the account write list every spawn carries. An Edit and a Write under the
 store and two Bash writes are refused with the account arm's reason for all six callers; with the store's two patterns removed
@@ -57,11 +58,15 @@ from a copy of the hook, all four rows are allowed for a top-level session, its 
    program's `norm` does, but on a session that is not a child it skipped that strip over `APF_ACCT_STRIP_MAX` (8192 bytes), so
    a long payload whose kit path is split by quotes (`x.k''itpin`) never reached the program. Over the cap the same strip now
    runs in one linear `sed` (the payload is one JSON line). Rows: the quote- and backslash-split pin and store paths in a
-   9000-byte payload, refused by the kit row's own words, red for the top-level session and its subagent with the fix reverted
-   (a child never had the cap).
+   9000-byte payload, refused by the kit row's own words, red for the top-level session and its subagent with the fix reverted.
+   The child's row and the row that names `.ccrc` stay refused with the fix reverted (a child never had the cap, and `.ccrc` wakes
+   the prefilter anyway); their titles say they pin the refusal, not the fix. Review 4587 found the two reads still differed on
+   a `$` before a quote (F1); fix round 1 closes that.
 
-**Growth.** `ccd/ccd` +59 (D-9228), `ccd/ccrc-doctor-checks` +55 (D-9229), `ccd/ccrc` +35, `ccd/session-hook.sh` +9 (under the
-limit, no waiver), `shared/api.ts` 0: each measured with the growth guard's own counter against the merge-base.
+**Growth** (fix round 1's figures, each measured with the growth guard's own counter against the merge-base): `ccd/ccd` +59
+(D-9228), `ccd/ccrc-doctor-checks` +56 (D-9229), `ccd/ccrc` +37, `ccd/session-hook.sh` +13, `ccd/ccrc-api` +4 (each under the
+limit, no waiver), `shared/api.ts` 0. The first push's note said +55, +35 and +9; the measured figures there were +55, +36 and
++8 (review 4587 A10).
 
 ## 2. Departures from the plan
 
@@ -69,24 +74,41 @@ Each was named in the plan mail and approved (45810), unless marked.
 - **No launch credential** (ruling 1): Task 3 ships without one.
 - **`kit-run` is a child-scope deny** (`CHILD_SCOPE_DENY_CCD_VERBS`, one entry on its line), not a SAFETY verb: a top-level session
   is refused by the verb itself.
-- **The hand route is its own L1 file** (`handRoute.ts`), a thin caller of `decideKit` and `encodeKitRoute`; a test holds its answer
-  equal to `kitRouteFor`'s for every role the mint covers.
+- **The hand route is its own L1 file** (`handRoute.ts`), a thin caller of `decideKit` and `encodeKitRoute`. Corrected in fix round 1
+  (review 4587 A1): `kitRouteFor` mints only `reviewer` at this tip, so the test holds the shared composer equal to it for the
+  reviewer, and the plain row compares `kitHandRouteOf` with that same composer; its comparison with the dispatch composer is
+  owed once PR A's `kitRouteFor` mints plain.
 - **The hand run's files are swept by `kit-run` itself**, its settings file and, at PR A's request (45883), its copy of a lane's
   instructions file.
 - **A new refusal word, `kit-refused`** (409), for the hand route's decider refusals; the decider's own word rides `refusal`. Not in
   the plan text; added through the holder's yes on `shared/refusal.ts` (45818).
 - **The two scanner findings** were added to this round by the coordinator's mail (45837), after the plan.
 - **The census's run half is shared** (`readCensusVerb` in `homeCensus.ts`) so the launch reader adds only its shape check, rather
-  than a second copy of the gate-run-parse skeleton.
+  than a second copy of the gate-run-parse skeleton. Each caller passes its own `ccdCan` gate beside its own `CCD_ARGV` call.
+- **D-9230: the census lists a torn pin read as live, with a `record` on every entry** (review 4587 F7). The plan said a torn pin
+  is not in the census. `kit-launches` lists every pin `_kit_pin_read` reads as live, so a torn pin whose route is not a valid
+  shadow route is listed with its refusal word, and every entry carries `record` (the refusal word, or null). Both doctor checks
+  build on it. Defined in the plan's Deviations found; the plan's line under Task 1 is corrected.
+- Not named before review 4587 (A7), each now recorded here:
+  - **A role other than plain is refused `bad-role`**, the kit doors' existing word, where the plan says `role-unsupported`.
+  - **The hook's child arm is its own `CCD_KITRUN_RE`**, beside `CCD_WSADD_RE` with the same head grammar, where the plan says
+    widen `CCD_WSADD_RE`: two reasons, two refusal lines.
+  - **`_check_kit-launch` sits right after `_check_overlord-mods`**, not at the end of the file: the model-advance checks and
+    `_check_model-release-lookup` are pinned as its last functions, and no line below the new check is cited by number.
 
 ## 3. Known limits
 
 - **No launch credential** (the coordinator's ruling, call 2581): nothing mints, stores or reads one. The gateway wave designs its
   server side; `ccrc run` takes one then.
-- **Old hand-run settings files** live for 7 days: `kit-run` removes its own regular files named `hand-<12 hex>.settings.json`
-  older than that, in `$REG/kit/run/` only, never following a link. It is a second cleaner beside `_reg_purge` for a recorded
-  reason: a hand id has no registry row, so `_reg_purge` never sees its file. A hand session older than 7 days whose Claude Code
-  re-reads its settings file then loses the kit's settings.
+- **Old hand-run files** live for at least 8 days: `kit-run` removes its own regular files of both kinds,
+  `hand-<12 hex>.settings.json` and `hand-<12 hex>.instructions.md` (the composer's copy of a lane's own instructions file),
+  once `-mtime +7` holds (whole days, so at least 8 days old), in `$REG/kit/run/` only. The sweep follows no link and removes
+  none, and it skips a `$REG/kit/run` that is itself a link; the composer's write makes no such promise (its `mkdir -p` and
+  `mktemp` follow a link standing at `$REG/kit/run` or `$REG/kit`, which no session may write). It is a second cleaner beside
+  `_reg_purge` for a recorded reason: a hand id has no registry row, so `_reg_purge` never sees its files. A hand session older
+  than that whose Claude Code re-reads its settings file then loses the kit's settings.
+- **`ccrc run` reads the upstream lane through `_acct_upstream_id`**, the projection's one reader; any refusal there reads as no
+  upstream, and `ccrc run` asks for `--wrapper`.
 - **A hand run is the plain role only**, in the project the directory belongs to (a worktree names its parent project), on the
   roster's upstream lane unless `--wrapper` names another.
 - **`ccd kit-run` refuses a session by `CLAUDECODE`**, a speed bump (`env -u CLAUDECODE` runs past it); a child's deny file and
@@ -94,6 +116,18 @@ Each was named in the plan mail and approved (45810), unless marked.
 - **The drift's `launchSettings`** is on the wire only; the console does not draw it yet.
 - **F2** (review 4529): a quoted newline inside a find's argument splits the find across the hook's lines, so the find rows do
   not see it whole. Follow-up: test the find rows over the whole payload.
+- **The kit store's residuals after fix round 1** (accident guards, as the account arm is): a store name spelled with an ANSI-C
+  escape (an octal or hex escape inside `$'…'`; neither the prefilter nor `norm` decodes one), `ln` or `install` into the ccrc
+  home, and a non-recursive copy of a file named `kit` into it. The hook's store-guard comment and CLAUDE.md's residual sentence
+  name them too.
+- **The child `kit-run` arm's residuals** (review 4587 A4, the same class as `ws-add`'s): `env -u CLAUDECODE ccd kit-run …` (which
+  also passes the verb's own `CLAUDECODE` refusal), `env -i`, `nice`, `stdbuf`, `setsid`, a quoted verb, and a payload over
+  `MERGE_PARSE_CAP`. A speed bump, as the verb says.
+- **`FREL` and `xargsw`'s residuals** (review 4587 A5): after a `cd` into the registry, `find ~+`, `find "$PWD"` and
+  `find $(pwd)` read as absolute roots and pass; an `xargs` behind `|&` is not reached. The hook comments now say so.
+- **Scanner finding 1's fixture HOME is on `/dev/shm`** (the coordinator's ruling): the per-run temp parent sits under `/tmp`,
+  which `KTMP` always exempts, so a HOME there could never show the finding. Each directory is removed after its case and after
+  the file; a SIGKILL of the run can leave one behind under the prefix `ccrc-scanner-findings-`.
 - Wave 5's residual lists stand (`w2-live-arm-pr-b.md` §5 and §9).
 
 ## 4. Corrections to merged text
@@ -114,9 +148,43 @@ Review 4529's word findings, each correcting merged text in place where the file
 - **The F1 hook comment** said the per-segment clause of `dseg` covers a `cd` and a find on two lines; it did not. Rewritten, and
   F1 closes the case.
 
-## 5. What later waves owe
+## 5. Fix round 1 (review 4587)
+
+Review run 4587 read `87d868d281` with the full panel and found nothing critical. The coordinator ruled every finding fixed in
+this round. Each new row goes red with its change reverted, measured in the tree and restored.
+
+| Finding | Change | Proof |
+|---|---|---|
+| F1 | Both account prefilter strips (the bash one and the over-cap `sed`) drop a `$` right before a quote before the quote removal, as the program's `norm` does; the strip comment no longer claims the two reads agreed. A top-level `pr$'u'ne` is now refused too | `session-hook-kit-store-parent.test.ts`: the pin-suffix glob spelled `$'i'` and `$"i"`, short and over the cap, for a top-level session, a child and a subagent; 8 red with the bash strip reverted, 4 with the `sed` strip reverted |
+| F2 | `ccrc-api`'s `kit route` row checks its project against the project grammar (`KIT_PROJECT_RE`, as `isWsProject`), not `SAFE_RE`; `ccrc run` names the answer's refusal word and says "could not be reached" only when no server answered (no answer, or the client's own `transport`) | `ccrc-run.test.ts`: three rows through the real client against a loopback server: a dotted name launches, a refusal is named, no answer is unreachable; red with the grammar check or the word handling reverted |
+| F3 | `hseg` (beside `dseg`) joins the destination row: a recursive copy (`cp`/`scp`), any `mv`, an `rsync` into the ccrc home itself, and a recursive removal of it, refused for every caller | 15 forms × 3 callers refused (42 red with `hseg` taken out; one form was already refused by the private-store row); 5 open rows stay open (a single file copied in, one copied out, `ls`, `cat`, `find`); the one pinned-open `rsync` into the ccrc home in the account-deny suite now asserts the refusal |
+| F4 | None in code | `kit-routes.test.ts`: the drift route with `kit-launches-v1` advertised and a census answer (a foreign hook makes the row `differs`), the cap absent (no ask, no `launchSettings`), each unreadable answer and a live session missing from the census (`unmeasured`); red with `launchOf(s.id)` or the mapping reverted |
+| F5 | Open rows that carry a trigger word, so the program runs: 9 in `session-hook-account-deny.test.ts` for six callers and 14 in `must-allow.json` (with F3's open rows) | Each of `FREL`, `BWR`'s new words and `xargsw` widened in turn turns new open rows red |
+| F6 | None in code | `ccd-kit-run.test.ts`: the home instructions file with a workdir outside HOME refuses `home-instructions-dropped:workdir-outside-home`, under HOME it launches; the pair goes red when `$7` is ignored |
+| F7 | D-9230, defined in the plan, and the plan's Task 1 line corrected | — |
+| A1 | The hand-route test's titles and comments say what it holds | — |
+| A2 | The refused-launch wording: no new pane starts, and one already running is not measured | `ccrc-doctor-kit-launch.test.ts` |
+| A3 | `overlord-mods` reads hooks a package's own `.claude-plugin/plugin.json` declares, as ccd does; a manifest it cannot read may carry one | `ccrc-doctor-overlord-mods.test.ts`: declares, unreadable (FAIL), none (pass); red with the read removed |
+| A4, A5 | The hook comments name what the child `kit-run` arm and `FREL`/`xargsw` do not cover (§3) | — |
+| A6 | `ccd`'s comments: the sweep removes files at least 8 days old and follows no link, while the composer's `mkdir -p` follows one (PR A's yes); `ccrc run` reads the upstream id through `_acct_upstream_id` itself; §3 names both hand file kinds | — |
+| A7 | The three unrecorded departures listed in §2 | — |
+| A8 | `TOKEN_DETAIL` is owned by `coord/token.ts`, beside `checkMailToken`; the Overlord's inbox file re-exports it and the kit route imports it from there. The ring data says seven kit doors (SC3's yes) | The older lanes' private copies (continuity, quiz, linking, plan) are a follow-up (§6) |
+| A9 | The scanner-finding test's titles say what each row proves; finding 1's HOME stays on `/dev/shm` by ruling, removed after each case and after the file | — |
+| A10 | The figures in §1 and this section | — |
+| A11 | Nothing to change: merge commit `dc91e790cb` keeps its `# Conflicts:` lines and has no co-author trailer; a published commit is not rewritten | — |
+| A12 | One line pins the row `state: 'same'` beside an unmeasured `launchSettings` | `kit-drift.test.ts` |
+
+Two hook refusals came up in this round, each reported to the coordinator and not rerouted: a read-only search whose pattern held
+the environment command's name (answer: read the file with the Read tool), and a subagent's probe script whose text named the
+store forms (answer: write forms only into test files, and run the hook only through `ccrc test`). A Sonnet subagent's
+mutation of `ccd/ccd` (PR A's file) for F6's proof was temporary and fully reverted.
+
+## 6. What later waves owe
 
 - The launch credential and `ccrc run`'s use of it (the gateway wave).
 - The console drawing a drift row's `launchSettings`.
 - The Overlord's hook approval record (spec §10's "unless the operator approved that package for the Overlord"): `overlord-mods`
   FAILs any package with a hook in a live Overlord's kit until one exists.
+- One owner for the box token's refusal details: the private `TOKEN_DETAIL` copies in `continuity/routes.ts`,
+  `continuity/quizRoutes.ts`, `linking/routes.ts` and `coord/planRoutes.ts` move to `coord/token.ts` (review 4587 A8).
+- `kitHandRouteOf`'s plain row compared with the dispatch composer once PR A's `kitRouteFor` mints plain (review 4587 A1).

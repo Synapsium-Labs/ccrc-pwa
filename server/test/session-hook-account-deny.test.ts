@@ -281,8 +281,10 @@ describe('the account arm denies on every session (D-6202)', () => {
     ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/a copy or recursive read of ~\/\.ccrc/);
     for (const command of [
       'ls ~/.ccrc', 'ls ~/.ccrc/*.db', 'cat ~/.ccrc/*.json', 'sqlite3 ~/.ccrc/coord.db', 'cp ~/.ccrc/coord.db /tmp/x', 'cat ~/.ccrc/coord.db*',
-      'grep -r token server/src', 'cp -r ~/.ccrc-old /tmp/x', 'ls ~/.ccrc/update-*.json', 'cp /tmp/notes ~/.ccrc/', 'rsync -a /tmp/x/ ~/.ccrc/',
+      'grep -r token server/src', 'cp -r ~/.ccrc-old /tmp/x', 'ls ~/.ccrc/update-*.json', 'cp /tmp/notes ~/.ccrc/',
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+    // An rsync INTO ~/.ccrc was open here; since review 4587 F3 it is the kit store's parent row's refusal (it can write `kit/`).
+    expect(fire(id, 'Bash', { command: 'rsync -a /tmp/x/ ~/.ccrc/' }, extra)).toMatch(/names ~\/\.cc-sessions, ~\/\.ccrc or the kit package store/);
   });
 
   it.each(CALLERS)('%s: a name that only begins like the store, and the store\'s source, stay open (plan PL6)', (_c, id, extra) => {
@@ -605,6 +607,18 @@ describe('the account arm denies on every session (D-6202)', () => {
       'cd /tmp && find * -delete', 'cd /tmp && find foo -delete', 'cd ~/.cc-sessions && find kit -print', 'cd ~/.cc-sessions && find * -name x',
       'cd ~/.cc-sessions\nfind . -print', 'cd ~/.cc-sessions\nls', "find . -name '*.log' | command xargs rm", 'ls | nice xargs rm', 'gzip /tmp/x', 'xz -d a.xz',
       "jq -r 'split(\"/\") | .[0]' ~/.cc-sessions/swap.log",
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
+  // Review 4587 F5: the open rows above hold no prefilter trigger word, so the hook returns before the program and they prove nothing
+  // about FREL, BWR's new words or xargsw. These name `.ccrc` or `.cc-sessions` with a cd, so the program runs, and each goes red when
+  // its guard is widened: FREL to every root, BWR's new words to any command word, xargsw to any pipe.
+  it.each(CALLERS)('%s: an absolute find after a cd, the new compressor and rename words beside a read, and a non-writing wrapped or next-line xargs stay open, through the program (review 4587 F5)', (_c, id, extra) => {
+    for (const command of [
+      "cd ~/.cc-sessions && find /srv/scratch -name '*.o' -delete", 'cd ~/.ccrc/kit\nfind /srv/scratch -delete',
+      'gzip -k /srv/work/a.log && ls ~/.ccrc/kit', 'xz -t /srv/work/a.xz; cat ~/.ccrc/kit/pkg-a/x', 'zstd -t /srv/work/a.zst; rename -n s/a/b/ /srv/work/a; ls ~/.ccrc/kit',
+      "jq -r 'split(\"/\")[0]' ~/.ccrc/kit/pkg-a/x",
+      "find ~/.ccrc/kit -name '*.md' | command xargs cat", "find ~/.ccrc/kit -name '*.md' |\nxargs grep -l x", 'ls ~/.ccrc/kit | nice xargs wc -l',
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
   });
 

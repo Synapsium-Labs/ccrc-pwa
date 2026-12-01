@@ -6967,7 +6967,7 @@ _auth_on_signal() {
 # is written (R7): `claude` run by hand, without this verb, loads its home exactly as before. No launch credential
 # yet: the gateway wave designs its server side (the coordinator's ruling on Kit W3's open choice 8).
 cmd_run() {
-  local project="" wrapper="" common="" out route
+  local project="" wrapper="" common="" out route why
   while [ $# -gt 0 ]; do
     case "$1" in
       --project) [ $# -ge 2 ] || _ccrc_die "usage: ccrc run [--project <p>] [--wrapper <lane>]"; project="$2"; shift 2 ;;
@@ -6984,17 +6984,21 @@ cmd_run() {
   fi
   [[ "$project" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$ ]] || _ccrc_die "run: '$project' is not a project name"
   if [ -z "$wrapper" ]; then
-    wrapper="$( [ -f "$HOME/.ccrc/accounts.sh" ] || exit 1
-      # shellcheck source=/dev/null
-      . "$HOME/.ccrc/accounts.sh" >/dev/null 2>&1 || exit 1
-      # The projection's own scalar, read as `_acct_upstream_id` reads it: a name from the file, never the environment's.
-      declare -p CCRC_UPSTREAM >/dev/null 2>&1 || exit 1; printf '%s' "$CCRC_UPSTREAM")" || wrapper=""
+    # The projection's upstream id through its one reader, `_acct_upstream_id`, in a child: a refusal there is the account
+    # arm's envelope, which a hand run does not print; it reads as no upstream, and the line below names the remedy.
+    wrapper="$(_acct_upstream_id "nothing was launched" >/dev/null 2>&1 && printf '%s' "$ACCT_UPSTREAM_ID")" || wrapper=""
     [ -n "$wrapper" ] || _ccrc_die "run: the roster names no upstream account here, so name the lane with --wrapper <lane>"
   fi
-  out="$("$HOME/.local/bin/ccrc-api" kit route --role plain --project "$project" 2>/dev/null)" \
-    || _ccrc_die "run: the server could not be reached for the kit; nothing was launched"
+  # ccrc-api prints the answer (or its own local refusal) as one JSON object on stdout, whatever its exit, and its status line
+  # on stderr. An object with `ok:false` is a refusal, named by its words; its own `transport` word, or no object at all, means
+  # no server answered.
+  out="$("$HOME/.local/bin/ccrc-api" kit route --role plain --project "$project" 2>/dev/null)"
   route="$(jq -r 'if .ok == true and (.route | type == "string") then .route else empty end' <<< "$out" 2>/dev/null)"
-  [ -n "$route" ] || _ccrc_die "run: the server refused the kit: $(jq -r '[.error, .refusal, .detail] | map(select(. != null)) | join(": ")' <<< "$out" 2>/dev/null || printf 'unreadable answer'); nothing was launched"
+  if [ -z "$route" ]; then
+    why="$(jq -r 'select(type == "object" and .ok == false) | [.error, .refusal, .detail] | map(select(type == "string")) | join(": ")' <<< "$out" 2>/dev/null | head -n 1)"
+    case "$why" in ''|transport*) _ccrc_die "run: the server could not be reached for the kit${why:+ ($why)}; nothing was launched" ;; esac
+    _ccrc_die "run: the kit was refused: $why; nothing was launched"
+  fi
   exec "$HOME/.local/bin/ccd" kit-run --kit "$route" --wrapper "$wrapper" --workdir "$PWD"
 }
 

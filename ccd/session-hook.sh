@@ -5019,6 +5019,9 @@ fi
 # THE CHILD'S HAND-RUN DENY (Kit W3 PR B) rides the same strip and the same head grammar (CCD_KITRUN_RE) for `ccd kit-run`,
 # the person's hand run with the plain kit, which no session runs (a top-level session is refused by the verb itself,
 # CLAUDECODE set); for a child it is the second layer beside the deny file's `Bash(ccd kit-run:*)`, with its own reason.
+# Not covered, the same class as ws-add's residual above (review 4587 A4): `env -u CLAUDECODE ccd kit-run …` (which also
+# defeats the verb's own CLAUDECODE refusal), `env -i`, `nice`, `stdbuf` and `setsid` before it, a quoted verb, and a
+# payload over MERGE_PARSE_CAP.
 #
 # THE WORKER READY DENY (D-8997, D-8998). A PR still under review must not be landable (the owner's ruling of
 # 2026-11-24): an unattended lander lands every green, non-draft PR whose author holds the maintainer role or higher on
@@ -5711,7 +5714,13 @@ fi
 # `cd` into `~/.ccrc` (the `kit` word); a glob component directly under `~/.ccrc` (`CCG`, `CCGREL`, `kitg`) is refused in a
 # write when a further path component follows it or when it can match `kit`: the component read as a bash glob (`g2re`),
 # case-insensitively, failing closed on an extglob, a `[^` negation, a brace range, a `$`, a nested or unbalanced
-# bracket or brace, so `~/.ccrc/*.log` and `~/.ccrc/claude-*` stay with the other arms and `rm -rf ~/.ccrc/*` is refused. The
+# bracket or brace, so `~/.ccrc/*.log` and `~/.ccrc/claude-*` stay with the other arms and `rm -rf ~/.ccrc/*` is refused.
+# The store's PARENT as a destination (`hseg`, review 4587 F3): a recursive `cp` or `scp` (`-r`, `-R`, `-a`, `--recursive`,
+# `--archive`) whose last operand or `-t` target is `~/.ccrc`, any `mv` naming it, an `rsync` into it and a recursive `rm` of
+# it are refused; a single file copied in without `-r` stays open. KNOWN LIMITS of the store guard (`AKIT`, `APKIT`, `AKDYN`,
+# `hseg`): the store name spelt with ANSI-C escapes (`$'\153'it`, `$'\x6b'it`) is read as its escape text, not as `kit`, by
+# the prefilter and the program alike; `ln` or `install` into `~/.ccrc` and a non-recursive `cp` of a file named `kit` into it
+# are not read as store writes. The
 # registry directory and the store as a DESTINATION (F4 of review 4464; `RD`, `dseg`,
 # answered by `dmatch`, which runs after the build arm so a child's build reason still wins): a pin and the package live directly in the
 # registry, so a `cp`, `mv`, `rsync`, `install` or `ln` whose LAST operand is the directory, a `cp`/`mv`/`install` with `-t` or
@@ -5740,7 +5749,9 @@ fi
 # a glob or a bare predicate (`FREL`), with an action and any writer is refused, review 4529 F1 and F3; a later `cd` elsewhere
 # is not read, so a relative deleting find after it is refused too, accepted). An `xargs` behind a
 # wrapper (`command`, `sudo`, `nice`, a path) or on the line after its pipe is still an `xargs` writer (`xargsw`, F9). Not
-# covered: a quoted newline inside a find's argument splits the find across the hook's lines (F2). The kit-word
+# covered: a quoted newline inside a find's argument splits the find across the hook's lines (F2); after a cd into the
+# registry or the store, a root that `FREL` reads as absolute because it starts with `~` or `$` (`find ~+`, `find "$PWD"`,
+# `find $(pwd)`), and an `xargs` behind `|&`, which `xargsw` does not split at (review 4587 A5). The kit-word
 # predicate reads a glob that CONTAINS the word `kit`, `.kit` or `.kitpin`, not every glob that could match one: a broad glob
 # such as `*.k*`, a regex such as `.*kitpin`, or `kitpin` without its dot is not read (a known limit, the follow-up widens
 # `FKR`). `kitchen`, `kits` and `*.tmp` are not kit names, so `find . -name '*.tmp' -delete` stays open; a root in a fixture HOME under the temp root is no
@@ -5804,9 +5815,8 @@ fi
 # Candidate segments are checked before quote parsing; the timing suite compares actual historical and current
 # forbidden programs in single invocations. Existing norm passes outside this row remain quadratic on quote-dense input. An accident guard, not a wall: an assembled string, a script
 # file, an alias, `eval`, a `$VAR` program (no `xmatch` row), a wrapper or redirection the grammar does not read, and
-# `git gc` (which prunes records older than `gc.worktreePruneExpire`) run past it, and so do `pr$'u'ne` (the prefilter
-# keeps the `$`) and a top-level payload over APF_ACCT_STRIP_MAX that spells `prune` with quotes (the prefilter reads it
-# as written). Text bash would run (a backticked or `$(…)` mention in double quotes or an unquoted heredoc) is refused,
+# `git gc` (which prunes records older than `gc.worktreePruneExpire`) run past it (`pr$'u'ne` and a quote-split
+# `prune` over APF_ACCT_STRIP_MAX no longer do: the prefilter strips as `norm` does, review 4587 F1). Text bash would run (a backticked or `$(…)` mention in double quotes or an unquoted heredoc) is refused,
 # and the reason names the file workaround. The scoped act stays open: `git -C <main> worktree remove <path>`.
 APPROVAL_FORBIDDEN_JQ='def WS: "\t\n\u000b\f\r " + ([160, 5760, 8192, 45, 8202, 8232, 8233, 8239, 8287, 12288, 65279] | implode);
 def SP: "[" + WS + "]"; def NS: "[^" + WS + "]";
@@ -6110,6 +6120,9 @@ def dseg($d; $fr; $rel):
   or (test(NB + "tar" + NA) and test(DIRX) and (test(DIRC + $d) or ($rel and (test(DIRC) | not))))
   or (test(NB + "unzip" + NA) and (test(SP + "-d" + SP + "*" + NS + "*?" + $d) or ($rel and (test(SP + "-d") | not))))
   or (test($fr) and test(ACT) and test(WRT));
+def RCP: "(?:^|" + SP + ")(?:-[A-Za-z]*[rRa][A-Za-z]*|--(?:recursive|archive))(?=$|[=" + WS + "])";
+def hseg($d): (test(NB + "(?:cp|scp)" + NA) and test(RCP) and test($d + DIRL + "|" + DIRT + $d)) or (test(NB + "mv" + NA) and test($d))
+  or (test(NB + "rsync" + NA) and test($d + DIRL)) or (test(NB + "rm" + NA) and test(RCP) and test($d));
 def PMEX: "^" + SP + "*(?:ls|rm)" + NW;
 def PMBULK: NB + "(?:tar|zip|grep|rg)" + NA;
 def PMCOPY: NB + "(?:cp|rsync|scp)" + NA;
@@ -6141,7 +6154,7 @@ def ccgw($re): ccgm($re) as $m | ($m | length) > 0 and (.[0:($m | last)] | test(
 def dmatch:
   (select(test("\\.ccrc") and test(CCG) and (any(split(SEG; null)[]; ccgw(CCG)) or ((findw(CCG) or xargsw(CCG)) and (ccgm(CCG) | length) > 0))) | "account\ta write through a glob under ~/.ccrc that can name the kit package store"),
   (select(test("kit"; "i")) | select(xargsw(NB + "find" + NA + ".*" + FKR) or any(FREST; test(FKR) and test(ACT) and test(WRT))) | "account\ta write by a find, whatever its root, whose name, path or regex predicate names kit, .kit or .kitpin (a delete, a writing exec or a piped xargs writer), which can remove or replace every kit route file and pin"),
-  (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(any(split(SEG; null)[]; dseg(RD; FABS; false)) or xargsw(FABS) or any(FREST; test(FABS) and test(ACT) and test(WRT))) | "account\ta write that names ~/.cc-sessions or the kit package store itself as its destination, which holds the ccrc package and every kit route file and pin"),
+  (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(any(split(SEG; null)[]; dseg(RD; FABS; false) or hseg(PDIR("\\.ccrc"))) or xargsw(FABS) or any(FREST; test(FABS) and test(ACT) and test(WRT))) | "account\ta write that names ~/.cc-sessions, ~/.ccrc or the kit package store itself as its destination, which holds the ccrc package and every kit route file and pin"),
   (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | CDT("(?:\\.cc-sessions|" + AKDIR + ")") as $cd | select(cdthen($cd; BWR + "|" + NB + "find" + NA; dseg(DOT; FREL; true)) or any(CDREST($cd); test(FREL) and test(ACT) and test(WRT))) | "account\ta write into the current directory after a cd into ~/.cc-sessions or the kit package store"),
   (select(test("\\.ccrc")) | kstrip | select(cdthen(CDT("\\.ccrc"); "kit|[*?\\[{]"; hb1(BWR; "(?<=[" + WS + "=:<>(" + $q + "\"])(?:\\./)?kit" + BT) or ccgw(CCGREL))) | "account\ta write of the kit package store, or a glob that can name it, after a cd into ~/.ccrc");
 def APSEC: "/\\.cc-secrets(?:/|$)|/\\.cc-sessions/\\.door(?:/|$)|/\\.ccrc/auth-scratch(?:/|$)|/\\.ccrc/codex/[^/]+/runtime\\.env$|/\\.ccrc/agent\\.env$|/\\.ccrc/linear(?:/|$)|/\\.ccrc/linear\\.key$|/\\.ccrc/operator-secrets(?:/|$)|/\\.ccrc/operator-model\\.db|/\\.ccrc/privacy-journal\\.log$|/\\.ccrc/privacy-journal\\.torn(?:/|$)|/ccrc-backups/[^/]+/operator-model\\.db|/\\.ccrc/coordination-restore\\.(?:stage|foreign)/[^/]+/operator-model\\.db";
@@ -6183,11 +6196,13 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]
   apf=$payload
   # The strip is quadratic in bash on a quote- or backslash-dense payload, so on a session that is not a child bash runs it
   # only under APF_ACCT_STRIP_MAX bytes (D-6202), and `sed` runs the same strip over that. A child's arm is as before.
-  # Over the cap the same strip runs in one linear `sed` (the payload is one JSON line), so the prefilter never reads text the
-  # program reads otherwise: a quote-split path in a long payload once skipped the program (the scanner finding of #3913).
+  # Over the cap the same strip runs in one linear `sed` (the payload is one JSON line): a quote-split path in a long payload
+  # once skipped the program (the scanner finding of #3913). Both strips drop a `$` before a quote (`$'…'`, `$"…"`, a `$\"` in
+  # the JSON) before the quotes go, as `norm` does (review 4587 F1), so the prefilter and `norm` read the same letters; neither
+  # decodes an ANSI-C escape (`$'\153'`), which bash does: that spelling stays a known limit of both.
   if [[ "${tool:-}" == Bash && "$apf" == *[\'\"\\]* ]]; then
-    if [[ -n "$id" && -e "$REG/$id.child" ]] || (( ${#apf} <= APF_ACCT_STRIP_MAX )); then apf=${apf//\\\\\\n/}; apf=${apf//[\'\"\\]/}
-    else apf=$(LC_ALL=C sed -e 's/\\\\\\n//g' -e 's/['\''"\\]//g' <<< "$apf" 2>/dev/null) || apf=$payload; fi
+    if [[ -n "$id" && -e "$REG/$id.child" ]] || (( ${#apf} <= APF_ACCT_STRIP_MAX )); then apf=${apf//\\\\\\n/}; apf=${apf//\$\'/}; apf=${apf//\$\\\"/}; apf=${apf//[\'\"\\]/}
+    else apf=$(LC_ALL=C sed -e 's/\\\\\\n//g' -e 's/\$'\''//g' -e 's/\$\\"//g' -e 's/['\''"\\]//g' <<< "$apf" 2>/dev/null) || apf=$payload; fi
   fi
   if [[ -n "$id" && -e "$REG/$id.child" ]]; then
     amode=deny

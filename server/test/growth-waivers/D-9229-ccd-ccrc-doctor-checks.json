@@ -1,8 +1,8 @@
 {
   "file": "ccd/ccrc-doctor-checks",
-  "maxDelta": 55,
+  "maxDelta": 56,
   "d": "D-9229",
-  "reason": "Kit W3 PR B (spec §8 W3, overlord-mods reads what a ccrc launch actually loads): overlord-mods asks ccd's launch census for each designated row and, for one whose pin is live, reads its own launch settings file and its pinned packages' hooks instead of its account home, reading the homes as before when the census cannot be measured; and a new check, kit-launch, appended at the end of the file, reads every live kit launch (a settings file absent or unreadable FAILs, a hook not ccrc's or a refused launch WARNs, names and event names only); measured +55 net code lines against the merge-base (7590 to 7645); kept in the doctor checks because doctor is where a box's state is measured and read to the operator, and both checks reuse DR_OWN_HOOK_JQ and the one ccd caps reader there",
+  "reason": "Kit W3 PR B (spec §8 W3, overlord-mods reads what a ccrc launch actually loads): overlord-mods asks ccd's launch census for each designated row and, for one whose pin is live, reads its own launch settings file and its pinned packages' hooks (hooks/hooks.json, and hooks the package's own manifest declares, as ccd reads a package, fix round 1) instead of its account home, reading the homes as before when the census cannot be measured; and a new check, kit-launch, placed right after overlord-mods and before the model-advance checks (which are pinned last), reads every live kit launch (a settings file absent or unreadable FAILs, a hook not ccrc's or a refused launch WARNs, names and event names only); measured +56 net code lines against the merge-base (7590 to 7646); kept in the doctor checks because doctor is where a box's state is measured and read to the operator, and both checks reuse DR_OWN_HOOK_JQ and the one ccd caps reader there",
   "added": "2026-12-01",
   "createdAt": "2026-12-01"
 }

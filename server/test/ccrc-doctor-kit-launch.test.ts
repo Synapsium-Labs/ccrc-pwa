@@ -82,11 +82,11 @@ describe('kit-launch: what each live kit launch loads', () => {
     expect(check(home).lines[0]).toBe('FAIL kit-launch: a live kit launch cannot be measured: lane-a-project-a: its launch settings file could not be read');
   });
 
-  it('a live launch that refuses WARNs with its record: it starts no pane', () => {
+  it('a live launch that refuses WARNs with its record: no new pane starts, and one already running is not measured', () => {
     const home = healthy('ccrc-doctor-kl-refused-');
     census(home, [{ id: 'lane-a-project-a', record: 'lane-env-unreadable', state: 'absent' }]);
     const r = check(home);
-    expect(r.lines[0]).toBe('WARN kit-launch: a live kit launch loads what its kit did not name, or cannot start: lane-a-project-a: its launch refuses (lane-env-unreadable), so it starts no pane');
+    expect(r.lines[0]).toBe('WARN kit-launch: a live kit launch loads what its kit did not name, or cannot start: lane-a-project-a: its launch refuses (lane-env-unreadable): no new pane starts on it, and a pane already running is not measured');
     expect(r.code).toBe(2);
   });
 

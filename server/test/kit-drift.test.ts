@@ -233,6 +233,12 @@ describe('driftOf: homeOnly', () => {
         expect(rowWith('unmeasured').launchSettings).toEqual({ state: 'unmeasured', foreignHooks: 0 });
       });
 
+      // Review 4587 A12, a recorded choice: the row's `state` is scoped to the lists and the foreign hooks (`shared/kit.ts`), and the
+      // launch file's own unmeasured word is a separate field, so an unmeasured `launchSettings` leaves the row `same`.
+      it('an unmeasured launchSettings leaves the row state same: the row state reads the lists and foreign hooks only', () => {
+        expect(rowWith('unmeasured')).toMatchObject({ state: 'same', launchSettings: { state: 'unmeasured', foreignHooks: 0 } });
+      });
+
       it('no census asked (an older ccd), a shadow pin and a pin that does not compose carry no launchSettings', () => {
         expect(rowWith(undefined)).not.toHaveProperty('launchSettings');
         expect(rowWith(launchEntry('read', ['f00f00f00f00']), pinOf('shadow', 'holds'))).not.toHaveProperty('launchSettings');

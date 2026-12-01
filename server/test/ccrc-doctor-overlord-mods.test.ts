@@ -264,6 +264,24 @@ describe('overlord-mods: what a live kit launch loads (Kit W3 PR B)', () => {
     expect(v).not.toContain('pkg-a@market-a');
   });
 
+  // Review 4587 A3: ccd's package reader also takes hooks a plugin's own manifest declares, so the doctor does too; a manifest
+  // it cannot read as an object may declare one, and FAILs the same way. A manifest with no hooks passes.
+  it.each([
+    ['declares hooks inline', '{"name":"pkg-m","hooks":{"PreToolUse":[]}}', true],
+    ['cannot be read as one object', '{ nope', true],
+    ['declares no hooks', '{"name":"pkg-m"}', false],
+  ] as const)('a pinned package whose .claude-plugin/plugin.json %s', (_w, manifest, fails) => {
+    const home = box('ccrc-doctor-om-kit-manifest-');
+    designate(home, 'lane-a');
+    census(home, [{ id: ID, entries: [{ name: 'ccrc', version: 'builtin' }, { name: 'pkg-m@market-a', version: '1.0.0' }] }]);
+    launchSettings(home);
+    mkdirSync(join(home, '.ccrc', 'kit', 'pkg-m@market-a', '1.0.0', '.claude-plugin'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', 'kit', 'pkg-m@market-a', '1.0.0', '.claude-plugin', 'plugin.json'), manifest);
+    const v = verdicts(check(home))[0]!;
+    if (fails) expect(v).toMatch(/^FAIL overlord-mods: .*package pkg-m@market-a carries, or may carry, a hook/);
+    else expect(v).not.toContain('pkg-m@market-a');
+  });
+
   it('a live pin whose launch refuses loads nothing: neither its file nor its home FAILs', () => {
     const home = box('ccrc-doctor-om-kit-refused-');
     plugin(home, '.lane-a');
