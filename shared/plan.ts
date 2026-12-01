@@ -106,6 +106,7 @@ let planKebab: ReadonlySet<string> | null = null;
 export const isPlanKebab = (tok: string): boolean => (planKebab ??= new Set<string>([
   LINEAR_SYNC_PROGRAMME, ...PLAN_REFUSALS, ...EPIC_STATES, ...CHECKPOINT_KINDS, ...CHECKPOINT_STATES, ...TICKET_KINDS,
   ...TICKET_SOURCES, ...TICKET_STATES, ...AUTO_TICKET_CHOICES, ...AUTO_TICKET_OVERRIDES, ...FLEET_FILE_REFUSALS, ...PLAN_END_OUTCOMES, ...BINDING_KINDS, ...BINDING_STATES, ...MIGRATION_STATES, ...MIGRATION_WAITING_WHY, MIGRATION_PLAN_BY,
+  ...MIGRATION_STARTERS, ...ROLLOUT_WORDS, ...ROLLOUT_HOLDS, ...PILOT_UNPROVEN_WHY, ...ROLLOUT_SHARE_WORDS,
   ...HIERARCHY_STATES, ...INBOUND_STATES, ...PHASE_REF_KINDS, ...PHASE_REF_OPS,
   ...WORK_STATUSES, ...WORK_GROUPS, ...WORK_SOURCES, ...WORK_VERDICT_READS, WORK_READ_FAILED, ...MAP_CLASSES,
 ])).has(tok);
@@ -311,6 +312,8 @@ export interface HierarchyAnswer {
   ok: true; projects: HierarchyProjectRow[]; coordinators: { id: string; live: boolean }[];
   /** The global automatic-ticket choice (D-9205); absent on older servers. */
   autoTickets?: { value: AutoTicketChoice; updatedAt: number | null };
+  /** The automatic rollout's switch and status (wave 9); absent on older servers. */
+  rollout?: { value: RolloutChoice; updatedAt: number | null; status: RolloutStatus };
 }
 // D-8737: the map's shapes, early from the plan's Task 7.1 text, so the console's body types over them; wave 7 imports them.
 export const MAP_CLASSES = ['programme', 'epic', 'checkpoint', 'leaf', 'upkeep', 'finished', 'superseded', 'stale', 'unclear'] as const;
@@ -331,8 +334,37 @@ export const MIGRATION_PLAN_BY = 'ccrc-migration';
  *  object it is placed under (its epic's project, or the project's Upkeep epic) not created yet; and for a replaced level, a
  *  ticket under it still to be placed or whose write has not settled yet, so its close can relate to the first one placed; a
  *  level with none placed (each skipped, or taken by the Linear owner) closes with no relation (review 2918 F2, review 2955 A3). */
-export const MIGRATION_WAITING_WHY = ['live-programme', 'epic-not-in-linear', 'upkeep-not-in-linear', 'placed-ticket-not-applied'] as const;
+export const MIGRATION_WAITING_WHY = ['live-programme', 'epic-not-in-linear', 'upkeep-not-in-linear', 'placed-ticket-not-applied', 'write-uncertain', 'no-state'] as const;
 export type MigrationWaitingWhy = (typeof MIGRATION_WAITING_WHY)[number];
+
+// ── The automatic rollout (wave 9): who started a migration, and the words the rollout's status speaks ──
+/** Who started a migration: the operator at Reshape, or the rollout lane. */
+export const MIGRATION_STARTERS = ['operator', 'rollout'] as const;
+export type MigrationStarter = (typeof MIGRATION_STARTERS)[number];
+/** The rollout's switch is the automatic-ticket choice's own vocabulary. */
+export type RolloutChoice = AutoTicketChoice;
+/** The one word the rollout's status shows. */
+export const ROLLOUT_WORDS = [
+  'unmeasured', 'pilot-unproven', 'pilot-open', 'pilot-reversed', 'migrating', 'by-hand', 'off', 'measuring',
+  'waiting-owner', 'waiting-share', 'collecting', 'summarised', 'complete',
+] as const;
+export type RolloutWord = (typeof ROLLOUT_WORDS)[number];
+/** Why a migrating status holds: the team's map or owner, a live wave, a write not settled, a queued Put back, an apply in progress. */
+export const ROLLOUT_HOLDS = ['map-waiting', 'owner-missing', 'live-wave', 'write-uncertain', 'put-back-queued', 'applying'] as const;
+export type RolloutHold = (typeof ROLLOUT_HOLDS)[number];
+/** Why the pilot is not proven (P1); each one is shown. */
+export const PILOT_UNPROVEN_WHY = [
+  'no-release-source', 'no-own-project', 'own-route-unresolved', 'contradictory', 'not-reshaped', 'home-mismatch',
+  'home-unrecorded', 'history-contradicts', 'relinked',
+] as const;
+export type PilotUnprovenWhy = (typeof PILOT_UNPROVEN_WHY)[number];
+/** A team's share read: how many open issues carry no mark. A share only ranks teams; it never gates one. */
+export const ROLLOUT_SHARE_WORDS = ['measured', 'too-many', 'deferred', 'unmeasured'] as const;
+export type RolloutShareWord = (typeof ROLLOUT_SHARE_WORDS)[number];
+export interface RolloutStatus {
+  word: RolloutWord; hold: RolloutHold | null; why: PilotUnprovenWhy | null; team: string | null; next: string | null;
+  waitingOwner: string[]; waitingShare: string[]; unresolved: string[]; summaryItemId: number | null; completedAt: number | null;
+}
 export interface MapCounts { created: number; moved: number; closed: number; left: number; skipped: number }
 /** An open issue as the map's draft read it (design §10.3): its state TYPE, its team KEY, the ids of its project, parent
  *  and milestone, and its title and description. Linear text: read only under `untrusted`. */
@@ -360,7 +392,17 @@ export interface MigrationStructure {
  *  moved since and the milestones left under their canceled project). Every title and identifier is Linear text or plan text. */
 export interface MigrationView {
   ok: true; id: number; team: string; state: MigrationState; counts: MapCounts; entries: MapEntry[]; structure: MigrationStructure[];
+  /** Who started it; absent on older servers (read as the operator). */
+  startedBy?: MigrationStarter;
   report: {
+    /** The issues whose write the executor gave up on, by identifier, the failure word and when. */
+    failed?: { identifier: string; word: string; at: number }[];
+    /** A failure of the hierarchy itself (a level that could not be built): its word, the object and when. */
+    failure?: { word: string; object: string; at: number };
+    /** The executor met Linear's rate limit during this migration. */
+    rateLimited?: boolean;
+    /** What a bounded re-read found for a closed issue: reopened, still closed, or not known. */
+    reread?: Record<string, 'reopened' | 'closed' | 'unknown'>;
     skipped: string[]; waiting: string[]; movedSince: string[]; milestonesLeft: string[]; waitingWhy?: Record<string, MigrationWaitingWhy>;
     /** The replaced levels closed with no relation, as no ticket was placed under them (review 2918 F2). */
     unrelated?: string[];

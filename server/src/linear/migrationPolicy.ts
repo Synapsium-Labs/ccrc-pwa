@@ -527,7 +527,7 @@ export function resolveMapProposal(p: MapProposal, eligible: readonly IssueSnaps
 
 // ── Items and mails (§11.3; every one raised under `linear-sync`, acted on in the console only) ──
 
-const countsLine = (c: MapCounts): string =>
+export const countsLine = (c: MapCounts): string =>
   `${c.created} to create, ${c.moved} to move, ${c.closed} to close, ${c.left} left as they are${c.skipped > 0 ? `, ${c.skipped} skipped as changed` : ''}`;
 
 /** The map's `decide` item: Approve (recommended) or Return with a note to the Linear owner. */

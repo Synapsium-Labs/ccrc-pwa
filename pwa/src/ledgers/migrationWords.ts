@@ -51,6 +51,8 @@ export const WAITING_WHY_WORDS: Readonly<Record<MigrationWaitingWhy, string>> = 
   'live-programme': 'its programme is mid-wave; it moves at the wave boundary',
   'epic-not-in-linear': 'its epic is not in Linear yet',
   'upkeep-not-in-linear': 'the project\'s Upkeep epic is not in Linear yet',
+  'write-uncertain': 'a write\'s outcome is not known yet; ccrc reads it again before sending more',
+  'no-state': 'the team has no workflow state of that type',
   'placed-ticket-not-applied': 'a ticket under it is still to be placed, or placed and not settled yet; it closes related to the first one placed, or with no relation if none is placed (each skipped, or taken by the Linear owner)',
 };
 export const reportLists = (r: NonNullable<MigrationView['report']> | null | undefined): { key: (typeof REPORT_LISTS)[number]['key']; title: string; items: string[] }[] =>

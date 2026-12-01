@@ -1,0 +1,260 @@
+// L1, pure: the automatic rollout's decider (wave 9, D-9221). It reads plain facts the caller resolved (routes, owners, shares,
+// the switch, the pilot's stored identity) and answers one step; it does no I/O and takes no clock but the `now` it is given.
+// The L4 lane acts on the step inside the coordination serialiser, after a fresh read.
+import {
+  LINEAR_SYNC_PROGRAMME, type AutoTicketChoice, type MapCounts, type MigrationStarter, type MigrationState, type MigrationWaitingWhy,
+  type PilotUnprovenWhy, type RolloutHold, type RolloutShareWord, type RolloutStatus, type RolloutWord,
+} from '../../../shared/plan.js';
+import type { RaiseItemInput } from '../coord/ledgersStore.js';
+import { countsLine, migrationSettled } from './migrationPolicy.js';
+
+// ── The pilot (P1, P2): ccrc's own project's team, proven by the stored migration home ──
+
+/** A migration row as the rollout reads it. `project` is the stored migration home (`null` before it was recorded). */
+export interface RolloutRow {
+  id: number; workspaceId: string; teamKey: string; project: string | null; state: MigrationState; startedBy: MigrationStarter;
+  itemId: number | null; reportItemId: number | null; reportDoneAt: number | null; putBackAskedAt: number | null; waitingWhy: MigrationWaitingWhy[];
+}
+export interface PilotIdentity { workspaceId: string; teamKey: string; project: string }
+/** What the caller measured: the release source's repository, the projects whose measured slug equals it, and the pin if one is stored. */
+export interface PilotEvidence {
+  release: { owner: string; repo: string } | null;
+  ownProjects: { project: string; route: { workspaceId: string; teamKey: string } | 'unresolved' }[];
+  persisted: PilotIdentity | null;
+}
+export type PilotVerdict =
+  | { kind: 'unproven'; why: PilotUnprovenWhy }
+  | { kind: 'adopt'; pilot: PilotIdentity }
+  | { kind: 'open' | 'reversed' | 'done'; pilot: PilotIdentity; rowId: number };
+
+const sameTeam = (a: { workspaceId: string; teamKey: string }, b: { workspaceId: string; teamKey: string }): boolean =>
+  a.workspaceId === b.workspaceId && a.teamKey === b.teamKey;
+const newest = <R extends { id: number }>(rows: readonly R[]): R | undefined => rows.reduce<R | undefined>((n, r) => (n === undefined || r.id > n.id ? r : n), undefined);
+
+/** Whether the pinned team's reshape is open, reversed or done, from its newest row in its workspace alone: an older done
+ *  row, another workspace's row or another team's row never speaks for it, and a repeat attempt needs its own done report. */
+function pinnedVerdict(pilot: PilotIdentity, rows: readonly RolloutRow[]): PilotVerdict {
+  const last = newest(rows.filter((r) => sameTeam(r, pilot)));
+  if (last === undefined) return { kind: 'unproven', why: 'not-reshaped' };
+  if (last.project !== pilot.project) return { kind: 'unproven', why: last.project === null ? 'home-unrecorded' : 'home-mismatch' };
+  if (last.state === 'put-back' || last.state === 'failed') return { kind: 'reversed', pilot, rowId: last.id };
+  return { kind: last.state === 'applied' && last.reportDoneAt !== null ? 'done' : 'open', pilot, rowId: last.id };
+}
+
+/** P1: with a pin stored it is read, and a current route naming another team is `relinked` (an empty or unresolved list does
+ *  not unseat it). With none, the release source, an own project, its route and the retained provenance must agree. */
+export function pilotOf(e: PilotEvidence, rows: readonly RolloutRow[]): PilotVerdict {
+  if (e.persisted !== null) {
+    const pin = e.persisted;
+    const moved = e.ownProjects.some((p) => p.route !== 'unresolved' && !sameTeam(p.route, pin));
+    return moved ? { kind: 'unproven', why: 'relinked' } : pinnedVerdict(pin, rows);
+  }
+  if (e.release === null) return { kind: 'unproven', why: 'no-release-source' };
+  if (e.ownProjects.length === 0) return { kind: 'unproven', why: 'no-own-project' };
+  const routes = e.ownProjects.map((p) => p.route);
+  if (routes.some((r) => r === 'unresolved')) return { kind: 'unproven', why: 'own-route-unresolved' };
+  const routed = routes.filter((r): r is { workspaceId: string; teamKey: string } => r !== 'unresolved');
+  const t = routed[0]!;
+  if (routed.some((r) => !sameTeam(r, t))) return { kind: 'unproven', why: 'contradictory' };
+  const own = new Set(e.ownProjects.map((p) => p.project));
+  const fromOwn = rows.filter((r) => r.project !== null && own.has(r.project));
+  if (fromOwn.length === 0) {
+    const ofT = rows.filter((r) => sameTeam(r, t));
+    if (ofT.some((r) => r.project === null)) return { kind: 'unproven', why: 'home-unrecorded' };
+    return { kind: 'unproven', why: ofT.length > 0 ? 'home-mismatch' : 'not-reshaped' };
+  }
+  if (fromOwn.some((r) => !sameTeam(r, t))) return { kind: 'unproven', why: 'history-contradicts' };
+  return { kind: 'adopt', pilot: { workspaceId: t.workspaceId, teamKey: t.teamKey, project: newest(fromOwn)!.project! } };
+}
+
+// ── The order (P10): a share only ranks, it never gates ──
+
+export interface TeamRef { workspaceId: string; teamKey: string; project: string }
+export interface TeamShare { workspaceId: string; teamKey: string; open: number; unmarked: number; word: RolloutShareWord; attempts: number; retryAt: number | null }
+
+const byKey = (a: TeamRef, b: TeamRef): number => (a.teamKey < b.teamKey ? -1 : a.teamKey > b.teamKey ? 1 : 0);
+const RANK: Readonly<Record<RolloutShareWord, number>> = { measured: 0, 'too-many': 1, unmeasured: 2, deferred: 3 };
+const ratio = (s: TeamShare): number => (s.open <= 0 ? 0 : s.unmarked / s.open);
+
+/** The team to measure and the team to pick, in the first workspace holding one that can be either now: the pilot's workspace,
+ *  then the rest by id. A workspace whose only ready teams are deferred and not due is passed over. */
+export function rolloutOrder(ready: readonly TeamRef[], shares: readonly TeamShare[], pilotWorkspace: string | null, now: number):
+  { measure: TeamRef | null; pick: TeamRef | null; waitingShare: TeamRef[] } {
+  const shareOf = (t: TeamRef): TeamShare | undefined => shares.find((s) => sameTeam(s, t));
+  type Cls = { t: TeamRef; share: TeamShare | undefined; kind: 'measure' | 'rank' | 'wait' };
+  const classed = (t: TeamRef): Cls => {
+    const share = shareOf(t);
+    if (share === undefined) return { t, share, kind: 'measure' };
+    if (share.word === 'deferred') return { t, share, kind: share.retryAt === null || share.retryAt <= now ? 'measure' : 'wait' };
+    return { t, share, kind: 'rank' };
+  };
+  const all = [...ready].sort(byKey).map(classed);
+  const waitingShare = all.filter((c) => c.kind === 'wait').map((c) => c.t);
+  const workspaces = [...new Set(ready.map((t) => t.workspaceId))].sort((a, b) => (a === pilotWorkspace ? -1 : b === pilotWorkspace ? 1 : a < b ? -1 : a > b ? 1 : 0));
+  for (const ws of workspaces) {
+    const here = all.filter((c) => c.t.workspaceId === ws);
+    const measure = here.find((c) => c.kind === 'measure');
+    if (measure !== undefined) return { measure: measure.t, pick: null, waitingShare };
+    const ranked = here.filter((c) => c.kind === 'rank').sort((a, b) =>
+      RANK[a.share!.word] - RANK[b.share!.word] || (a.share!.word === 'measured' ? ratio(a.share!) - ratio(b.share!) : 0) || byKey(a.t, b.t));
+    if (ranked.length > 0) return { measure: null, pick: ranked[0]!.t, waitingShare };
+  }
+  return { measure: null, pick: null, waitingShare };
+}
+
+// ── The step ──
+
+export type TeamsRead = { ready: TeamRef[]; noOwner: TeamRef[]; ownerUnmeasured: TeamRef[]; unresolved: { teamKey: string; why: 'team-ambiguous' | 'no-slot' }[] } | { unmeasurable: true };
+export interface RolloutFacts {
+  choice: AutoTicketChoice | 'unreadable'; pilot: PilotVerdict; rows: readonly RolloutRow[]; teams: TeamsRead; shares: readonly TeamShare[];
+  ownerLive: (workspaceId: string, teamKey: string) => boolean | null; summaryItemId: number | null; completedAt: number | null; collectLeft: number; now: number;
+}
+export type RolloutStep =
+  | { kind: 'hold' }
+  | { kind: 'adopt-pilot'; pilot: PilotIdentity }
+  | { kind: 'approve' | 'done'; migrationId: number; itemId: number }
+  | { kind: 'measure' | 'start'; team: TeamRef }
+  | { kind: 'collect' } | { kind: 'summarise' } | { kind: 'complete' };
+
+/** A queued Put back keeps its row unsettled whatever `migrationSettled` says: the request waits to drain. */
+const queuedPutBack = (r: RolloutRow): boolean => r.putBackAskedAt !== null && (r.state === 'applied' || r.state === 'failed');
+const unsettled = (r: RolloutRow): boolean => queuedPutBack(r) || !migrationSettled(r);
+
+const resolvedOf = (t: Exclude<TeamsRead, { unmeasurable: true }>): TeamRef[] => [...t.ready, ...t.noOwner, ...t.ownerUnmeasured];
+
+/** P12: the routing is fully measured and every linked team, the pilot included, has its newest row applied with its report
+ *  done; no team waits, is unresolved, failed its cutover or was put back. */
+export function rolloutComplete(f: RolloutFacts): boolean {
+  if (f.choice === 'unreadable' || 'unmeasurable' in f.teams || f.pilot.kind !== 'done') return false;
+  const t = f.teams;
+  if (t.noOwner.length > 0 || t.ownerUnmeasured.length > 0 || t.unresolved.length > 0) return false;
+  const all = resolvedOf(t);
+  if (all.length === 0) return false;
+  return all.every((team) => {
+    const last = newest(f.rows.filter((r) => sameTeam(r, team)));
+    return last !== undefined && last.state === 'applied' && last.reportDoneAt !== null && last.putBackAskedAt === null;
+  });
+}
+
+const holdReason = (r: RolloutRow, ownerLive: RolloutFacts['ownerLive']): RolloutHold => {
+  if ((r.state === 'proposing' || r.state === 'proposed') && !(r.state === 'proposed' && r.itemId !== null)) {
+    return ownerLive(r.workspaceId, r.teamKey) === false ? 'owner-missing' : 'map-waiting';
+  }
+  if (r.waitingWhy.includes('live-programme')) return 'live-wave';
+  if (r.waitingWhy.includes('write-uncertain')) return 'write-uncertain';
+  if (queuedPutBack(r)) return 'put-back-queued';
+  return 'applying';
+};
+
+export function rolloutStep(f: RolloutFacts): { step: RolloutStep; ownerItems: TeamRef[]; status: RolloutStatus } {
+  const unresolved = 'unmeasurable' in f.teams ? [] : f.teams.unresolved.map((u) => u.teamKey);
+  const status = (word: RolloutWord, o: Partial<RolloutStatus> = {}): RolloutStatus => ({
+    word, hold: null, why: null, team: null, next: null, waitingOwner: [], waitingShare: [], unresolved, summaryItemId: f.summaryItemId, completedAt: f.completedAt, ...o,
+  });
+  const hold = (word: RolloutWord, ownerItems: TeamRef[], o: Partial<RolloutStatus> = {}) => ({ step: { kind: 'hold' } as RolloutStep, ownerItems, status: status(word, o) });
+
+  // 1. nothing is measured
+  if (f.choice === 'unreadable' || 'unmeasurable' in f.teams) return hold('unmeasured', []);
+  const teams = f.teams;
+  // 2. the pilot
+  const p = f.pilot;
+  if (p.kind === 'unproven') return hold('pilot-unproven', [], { why: p.why });
+  if (p.kind === 'adopt') return { step: { kind: 'adopt-pilot', pilot: p.pilot }, ownerItems: [], status: status('measuring', { team: p.pilot.teamKey, next: 'adopt-pilot' }) };
+  if (p.kind === 'open') return hold('pilot-open', [], { team: p.pilot.teamKey });
+  if (p.kind === 'reversed') return hold('pilot-reversed', [], { team: p.pilot.teamKey });
+
+  // 5 (computed first: the owner items read it) the resolved teams less the pilot and any team already finished or reversed
+  const finished = new Set(f.rows.filter((r) => r.state === 'applied' || r.state === 'failed' || r.state === 'put-back').map((r) => `${r.workspaceId}/${r.teamKey}`));
+  const remaining = resolvedOf(teams).filter((t) => !sameTeam(t, p.pilot) && !finished.has(`${t.workspaceId}/${t.teamKey}`));
+  const remainingKey = new Set(remaining.map((t) => `${t.workspaceId}/${t.teamKey}`));
+  const stillNoOwner = teams.noOwner.filter((t) => remainingKey.has(`${t.workspaceId}/${t.teamKey}`));
+  // 3. owner items, whatever holds below
+  const ownerItems = f.choice === 'on' ? stillNoOwner : [];
+  const waitingOwner = stillNoOwner.map((t) => t.teamKey);
+
+  // 4. an unsettled row
+  const open = f.rows.filter(unsettled).sort((a, b) => a.id - b.id);
+  const act = open.find((r) => r.startedBy === 'rollout' && ((r.state === 'proposed' && r.itemId !== null) ||
+    (r.state === 'applied' && r.reportDoneAt === null && r.putBackAskedAt === null && r.reportItemId !== null)));
+  if (act !== undefined) {
+    const proposed = act.state === 'proposed';
+    return { step: { kind: proposed ? 'approve' : 'done', migrationId: act.id, itemId: (proposed ? act.itemId : act.reportItemId)! }, ownerItems,
+      status: status('migrating', { team: act.teamKey, next: proposed ? 'approve' : 'done', waitingOwner }) };
+  }
+  const first = open[0];
+  if (first !== undefined) {
+    if (first.startedBy === 'operator') return hold('by-hand', ownerItems, { team: first.teamKey, waitingOwner });
+    return hold('migrating', ownerItems, { team: first.teamKey, hold: holdReason(first, f.ownerLive), waitingOwner });
+  }
+
+  // 6. measure or start
+  let waitingShare: TeamRef[] = [];
+  if (f.choice === 'on') {
+    const ready = teams.ready.filter((t) => remainingKey.has(`${t.workspaceId}/${t.teamKey}`));
+    const o = rolloutOrder(ready, f.shares, p.pilot.workspaceId, f.now);
+    waitingShare = o.waitingShare;
+    if (o.measure !== null) return { step: { kind: 'measure', team: o.measure }, ownerItems, status: status('measuring', { team: o.measure.teamKey, next: 'measure', waitingOwner }) };
+    if (o.pick !== null) return { step: { kind: 'start', team: o.pick }, ownerItems, status: status('migrating', { team: o.pick.teamKey, next: 'start', waitingOwner }) };
+  }
+  const waiting = waitingShare.map((t) => t.teamKey);
+  const resting = (): RolloutWord =>
+    f.completedAt !== null ? 'complete'
+      : f.choice === 'on' && waitingOwner.length > 0 ? 'waiting-owner'
+        : f.choice === 'on' && waiting.length > 0 ? 'waiting-share'
+          : f.choice === 'off' ? 'off' : 'summarised';
+
+  // 7. the summary, once nothing is in flight and no team is due for a share read
+  if (f.summaryItemId === null && waiting.length === 0) {
+    if (f.collectLeft > 0) return { step: { kind: 'collect' }, ownerItems, status: status('collecting', { next: 'collect', waitingOwner }) };
+    return { step: { kind: 'summarise' }, ownerItems, status: status(resting(), { next: 'summarise', waitingOwner }) };
+  }
+  // 8. complete, once
+  if (f.completedAt === null && rolloutComplete(f)) return { step: { kind: 'complete' }, ownerItems, status: status('complete', { next: 'complete', waitingOwner }) };
+  // 9. rest
+  return hold(resting(), ownerItems, { waitingOwner, waitingShare: waiting });
+}
+
+// ── The summary item, the notes and the feed line (P11) ──
+
+export const TEAM_OUTCOMES = ['migrated', 'migrated-with-failures', 'failed-cutover', 'put-back', 'waiting-owner', 'unresolved'] as const;
+export type TeamOutcomeWord = (typeof TEAM_OUTCOMES)[number];
+export interface TeamOutcome {
+  teamKey: string; workspaceId: string; migrationId: number | null; reportItemId: number | null; outcome: TeamOutcomeWord; startedBy: MigrationStarter; pilot: boolean;
+  failed: { identifier: string; word: string }[]; failure: { word: string; object: string } | null; reopened: string[]; unknown: string[];
+  moved: number; left: number; skipped: number; rateLimited: boolean;
+}
+const OUTCOME_WORDS: Readonly<Record<TeamOutcomeWord, string>> = {
+  migrated: 'migrated', 'migrated-with-failures': 'migrated with issue failures', 'failed-cutover': 'failed cutover', 'put-back': 'put back',
+  'waiting-owner': 'waiting for an owner', unresolved: 'unresolved',
+};
+const teamLine = (t: TeamOutcome): string => {
+  const parts = [OUTCOME_WORDS[t.outcome]];
+  if (t.migrationId !== null) parts.push(`migration ${t.migrationId}, ${t.moved} moved, ${t.left} left, ${t.skipped} skipped`);
+  if (t.pilot) parts.push('the pilot');
+  if (t.failure !== null) parts.push(`${t.failure.word} on ${t.failure.object}`);
+  if (t.failed.length > 0) parts.push(`issues that failed: ${t.failed.map((i) => `${i.identifier} (${i.word})`).join(', ')}`);
+  if (t.reopened.length > 0) parts.push(`reopened: ${t.reopened.join(', ')}`);
+  if (t.unknown.length > 0) parts.push(`not known after re-reading: ${t.unknown.join(', ')}`);
+  if (t.rateLimited) parts.push('rate limited');
+  return `${t.teamKey}: ${parts.join('; ')}`;
+};
+
+/** The one summary the rollout raises, a point-in-time snapshot: a team still waiting or unresolved is listed as such, never as a success. */
+export function rolloutSummaryInput(teams: readonly TeamOutcome[]): RaiseItemInput {
+  const counts = TEAM_OUTCOMES.map((w) => ({ w, n: teams.filter((t) => t.outcome === w).length })).filter((c) => c.n > 0);
+  return {
+    program: LINEAR_SYNC_PROGRAMME, runId: null, raisedBy: 'ccrc', kind: 'do', neededBy: 'later', soonLabel: null, secretSlot: null,
+    title: `Linear rollout summary: ${counts.length === 0 ? 'no teams' : counts.map((c) => `${c.n} ${OUTCOME_WORDS[c.w]}`).join(', ')}`,
+    why: 'The rollout has nothing more in flight. This is how each team stood when it was written: a team that still waits or is unresolved is not counted as migrated, and a later change raises no second summary.',
+    how: teams.map(teamLine),
+    options: null, action: null,
+  };
+}
+/** The note the rollout leaves when it approves a map in the operator's place. */
+export const rolloutApprovalNote = (c: MapCounts): string => `Approved by the automatic rollout: ${countsLine(c)}.`;
+/** The note the rollout leaves when it closes a report: nothing is waited on, a problem is reported. */
+export const rolloutDoneNote = (c: MapCounts): string =>
+  `Closed by the automatic rollout: ${c.created} created, ${c.moved} moved, ${c.closed} closed, ${c.left} left, ${c.skipped} skipped as changed. Put back stays available.`;
+export type RolloutAct = 'adopt' | 'measure' | 'start' | 'approve' | 'done' | 'collect' | 'summarise' | 'complete';
+/** One feed line for an act of the lane. `detail` is the caller's own words, never Linear text. */
+export const rolloutFeed = (act: RolloutAct, team: string, detail: string): string => `rollout ${act} ${team}: ${detail}`;
