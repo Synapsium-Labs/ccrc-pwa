@@ -351,16 +351,16 @@ describe('D. lane words are not facts of the pin (open choice 6)', () => {
     expect(k.pin()!.trim()).toMatch(/ record=lane-env-unreadable$/);   // the pin keeps its first record as history
   });
 
-  it('home-instructions-dropped: launches after a swap to a lane with no instructions file of its own', () => {
+  it('home-instructions-dropped (a pin from before the carrier): the lane is re-read, so its readable file is carried, an unreadable one refuses, a swap launches', () => {
     pinWith(k, 'home-instructions-dropped');
     fs.writeFileSync(path.join(cfgOf(k, 'claude-a'), 'CLAUDE.md'), 'lane a instructions\n');
-    expect(k.spawn()).toEqual([]);
-    expect(refusals(k)).toEqual([`kit-live-refused ${ID}: home-instructions-dropped`]);
-    k.set('wrapper', 'claude-b');
     expect(k.spawn(), k.swapLog()).toHaveLength(1);
     fs.rmSync(path.join(cfgOf(k, 'claude-a'), 'CLAUDE.md'));
-    k.set('wrapper', 'claude-a');
-    expect(k.spawn()).toHaveLength(1);
+    fs.mkdirSync(path.join(cfgOf(k, 'claude-a'), 'CLAUDE.md'));
+    expect(k.spawn()).toEqual([]);
+    expect(refusals(k)).toEqual([`kit-live-refused ${ID}: home-instructions-unreadable`]);
+    k.set('wrapper', 'claude-b');
+    expect(k.spawn(), k.swapLog()).toHaveLength(1);
   });
 
   it('home-instructions-dropped:workdir-outside-home (its detail form) is a lane word too', () => {
@@ -397,5 +397,94 @@ describe('D. lane words are not facts of the pin (open choice 6)', () => {
     k.spawn();
     expect(k.pin()).toBe(pin);
     expect(k.tree()).toStrictEqual(before);
+  });
+});
+
+// ── E. The instructions file by value (the coordinator's ruling on the plan's open choice 7, M8's carrier (a)) ────────────────
+describe('E. a lane\'s own CLAUDE.md rides by value, read only', () => {
+  const HEADER = "Contents of the lane's CLAUDE.md (user's private global instructions for all projects):";
+  const copyOf = (r: Rig): string => r.dir('.cc-sessions', 'kit', 'run', `${ID}.instructions.md`);
+  const laneMd = (r: Rig, w: string, text: string | Buffer): void => { fs.writeFileSync(path.join(cfgOf(r, w), 'CLAUDE.md'), text); };
+
+  it('a live first launch on a lane with its own CLAUDE.md composes, with the copy (header, then the bytes verbatim) by --append-system-prompt-file', () => {
+    stage(k);
+    const bytes = Buffer.from('lane-a instructions\n\twith a tab, a quote \' and a $DOLLAR\nno newline at the end');
+    laneMd(k, 'claude-a', bytes);
+    const before = k.tree();
+    const [line] = k.spawn();
+    expect(line, k.swapLog()).toBeDefined();
+    const flags = flagsOf(line!);
+    expect(flags.filter((f) => f === '--append-system-prompt-file')).toHaveLength(1);
+    expect(line).toContain(`--append-system-prompt-file '<HOME>/.cc-sessions/kit/run/${ID}.instructions.md'`);
+    const copy = fs.readFileSync(copyOf(k));
+    expect(copy.subarray(0, HEADER.length + 1).toString()).toBe(`${HEADER}\n`);
+    expect(Buffer.compare(copy.subarray(HEADER.length + 1), bytes)).toBe(0);   // the copy minus its header is the lane file, byte for byte
+    expect(fs.statSync(copyOf(k)).mode & 0o777).toBe(0o600);
+    expect(k.swapLog(), 'a value never reaches the log').not.toContain('lane-a instructions');
+    expect(k.pin()!, 'nor the pin').not.toContain('lane-a instructions');
+    expect(line, 'nor an argv').not.toContain('lane-a instructions');
+    expect(k.tree(), 'the lanes are read, never written').toStrictEqual(before);
+  });
+
+  it('a swap carries the NEW lane\'s file; a lane with none leaves no stale copy and passes no flag', () => {
+    stage(k);
+    laneMd(k, 'claude-a', 'lane-a instructions\n');
+    laneMd(k, 'claude-b', 'lane-b instructions\n');
+    k.spawn();
+    k.h.sh(`: > "$HOME/.cc-sessions/${ID}.started"`);
+    k.set('wrapper', 'claude-b');
+    expect(k.spawn()).toHaveLength(1);
+    expect(fs.readFileSync(copyOf(k), 'utf8')).toBe(`${HEADER}\nlane-b instructions\n`);
+    fs.rmSync(path.join(cfgOf(k, 'claude-b'), 'CLAUDE.md'));
+    const [line] = k.spawn();
+    expect(line, k.swapLog()).toBeDefined();
+    expect(line).not.toContain('--append-system-prompt-file');
+    expect(fs.existsSync(copyOf(k))).toBe(false);
+  });
+
+  it.each([['mode 000', (r: Rig) => { laneMd(r, 'claude-a', 'x\n'); fs.chmodSync(path.join(cfgOf(r, 'claude-a'), 'CLAUDE.md'), 0o000); }],
+    ['a directory', (r: Rig) => { fs.mkdirSync(path.join(cfgOf(r, 'claude-a'), 'CLAUDE.md')); }],
+    ['256 KiB + 1 byte', (r: Rig) => { laneMd(r, 'claude-a', Buffer.alloc(262145, 0x61)); }],
+  ])('a lane file that is %s refuses home-instructions-unreadable, at the spawn and in the read-only pre-check', (_what, make) => {
+    if (_what === 'mode 000' && process.getuid?.() === 0) return;   // root reads a mode-000 file
+    stage(k);
+    make(k);
+    expect(k.spawn()).toEqual([]);
+    expect(refusals(k)).toEqual([`kit-live-refused ${ID}: home-instructions-unreadable`]);
+    expect(fs.existsSync(copyOf(k))).toBe(false);
+    // the first launch pinned the lane word; the pre-check (a move's, before any pane ends) re-reads the lane and refuses the same
+    k.h.sh(`: > "$HOME/.cc-sessions/${ID}.started"`);
+    expect(k.h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=1 why=home-instructions-unreadable');
+  });
+
+  it('exactly 256 KiB composes', () => {
+    stage(k);
+    laneMd(k, 'claude-a', Buffer.alloc(262144, 0x61));
+    expect(k.spawn()).toHaveLength(1);
+    expect(fs.statSync(copyOf(k)).size).toBe(HEADER.length + 1 + 262144);
+  });
+
+  it('home-instructions-unreadable is a lane word: a pin that recorded it launches once the lane file can be read', () => {
+    stage(k, { route: null });
+    fs.writeFileSync(k.reg('kitpin'), pinLine('reviewer', 'home-instructions-unreadable'));
+    k.h.sh(`: > "$HOME/.cc-sessions/${ID}.started"`);
+    expect(k.spawn(), k.swapLog()).toHaveLength(1);
+  });
+
+  it('<home>/.claude/CLAUDE.md is no lane file: a lane whose config directory IS <home>/.claude is not copied (M7 reaches it)', () => {
+    stage(k);
+    fs.mkdirSync(k.dir('.claude'), { recursive: true });
+    fs.writeFileSync(k.dir('.claude', 'CLAUDE.md'), 'home instructions\n');
+    fs.symlinkSync(k.dir('.claude', 'CLAUDE.md'), path.join(cfgOf(k, 'claude-a'), 'CLAUDE.md'));
+    const [line] = k.spawn();
+    expect(line, k.swapLog()).toBeDefined();
+    expect(line).not.toContain('--append-system-prompt-file');
+  });
+
+  it('a profile flag that already appends a system prompt refuses kit-flags-conflict while a lane file rides', () => {
+    stage(k);
+    laneMd(k, 'claude-a', 'x\n');
+    expect(k.spawn(`_profile_spawn_compose() { PROFILE_SPAWN_FLAGS="$2 --append-system-prompt-file /x"; PROFILE_SPAWN_ENV=; };`)).toEqual([]);
+    expect(refusals(k)).toEqual([`kit-live-refused ${ID}: kit-flags-conflict`]);
   });
 });

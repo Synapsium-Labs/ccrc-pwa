@@ -103,6 +103,13 @@ pin's format, which does not change, so the two run side by side.
    The brief asks that it load once, "under the name the session sees today" (a user's private global instructions).
    If neither carrier shows it under that name, that is a stop to the coordinator with both readings, not a home edit
    and not a silent choice. If both do, (a) is chosen: it names one file and adds no directory Claude may read.
+   **M8 read neither** (2.1.333 and 2.1.332, identical), so it was a stop. Today, with the user source on, the file loads
+   once in the first user message as "Contents of `<cfg>`/CLAUDE.md (user's private global instructions for all
+   projects)". Carrier (a) loads it once as the last block of the system text, with no label. Carrier (b) loads it once
+   in the first user message, labelled "project instructions", and costs a per-launch trust dialog plus the env var in
+   the launch's settings. **The coordinator's ruling: (a), with one addition** (a big call the operator may overturn,
+   recorded as D-9202 below): the copy's first line restores today's label with a neutral stand-in for the path, then
+   holds the lane file's bytes verbatim.
 8. and 9. (the launch credential and `ccrc run`) moved to PR B's plan; the coordinator rules them in PR B's brief.
 
 ## Global Constraints
@@ -328,3 +335,16 @@ worker builds from Tasks 8 to 12 as they read at commit `00c0cc9a23`.
 
 A number from PR A's issued block is defined here only for a departure this plan does not foresee,
 or for a growth waiver, in the commit that first names it.
+
+- **D-9202** — a lane's own `CLAUDE.md` reaches a kit launch as system text, not under the name the session sees today
+  (the brief's item 3 asked for that name; M8 found no carrier that keeps it). The coordinator ruled carrier (a): ccd
+  writes `$REG/kit/run/<id>.instructions.md` (0700 directory, 0600 file, temp file then rename) from the CURRENT lane at
+  every live spawn, never writing the lane's file back. Its first line is `KIT_INSTRUCTIONS_HEADER`, "Contents of the
+  lane's CLAUDE.md (user's private global instructions for all projects):", which restores today's label in words;
+  the rest is the file's bytes verbatim. It rides `--append-system-prompt-file`, so the model reads it as the last block
+  of the system text rather than in the first user message. A file that stands but is no readable regular file of at
+  most 256 KiB refuses `home-instructions-unreadable`, a new lane word (re-checked at every spawn; a swap carries the new
+  lane's file). `<home>/.claude/CLAUDE.md` is not copied: it still reaches the workspace once as an ancestor (M7). A
+  profile flag that already appends a system prompt refuses `kit-flags-conflict` while a lane file rides. `_reg_purge`
+  takes the copy with the row. `home-instructions-dropped` remains only for a workdir outside `<home>` while
+  `<home>/.claude/CLAUDE.md` exists.

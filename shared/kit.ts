@@ -183,14 +183,15 @@ export const KIT_ROUTE_VERSION_RE = /^(?!\.{1,2}$)[A-Za-z0-9._+-]{1,64}$/;
  *  Shadow journals them and launches as today; the live arm refuses the spawn on them (`kit-live-refused`), and a pin keeps the
  *  word its first launch decided (`package-absent:<name>`, `home-instructions-dropped[:<why>]` carry a detail). */
 export const KIT_LAUNCH_WORDS = ['package-absent', 'ccrc-package-absent', 'lane-env-unreadable', 'route-kit-malformed', 'kit-pin-mismatch',
-  'kit-pin-unreadable', 'kit-pin-missing', 'kit-vocab-unavailable', 'kit-settings-unmergeable', 'kit-flags-conflict', 'home-instructions-dropped'] as const;
+  'kit-pin-unreadable', 'kit-pin-missing', 'kit-vocab-unavailable', 'kit-settings-unmergeable', 'kit-flags-conflict', 'home-instructions-dropped',
+  'home-instructions-unreadable'] as const;
 export type KitLaunchWord = (typeof KIT_LAUNCH_WORDS)[number];
 
 /** The launch words that are facts of the LANE a session sits on, not of its pin (Kit W3, review 4464 A1): a live pin whose first
  *  launch recorded one is read as `ok` by ccd's `_kit_pin_read` and by `kitPinComposeOf`, and the spawn's own `_kit_live_compose`
  *  re-checks the CURRENT lane at every spawn, so a fixed lane or a swap to a readable one launches. The pin keeps the word as history.
  *  Every other word is a fact of the pin and keeps refusing. Each is in `KIT_LAUNCH_WORDS`; ccd's `KIT_LANE_WORDS=` line is held equal. */
-export const KIT_LANE_WORDS = ['lane-env-unreadable', 'home-instructions-dropped', 'kit-settings-unmergeable'] as const;
+export const KIT_LANE_WORDS = ['lane-env-unreadable', 'home-instructions-dropped', 'home-instructions-unreadable', 'kit-settings-unmergeable'] as const;
 
 /** `$REG/<id>.kitpin`, as its one reader (`registry.ts#kitPinOf`) decodes ccd's line: what the session's first launch was
  *  minted with, the ccrc package version it resolved (null when none was staged), when, and what ccd recorded. */

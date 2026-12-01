@@ -4312,7 +4312,7 @@ _reg_purge() {   # id -> rm -f every "$REG/$id.<field>" registry file for id
   # instead of a project directory name. Removed explicitly here, through `hf` and
   # never the glob loop's own variable (a second unlink through that one is a second
   # canonical write on the compaction card's allow-list), so the guard stays one rule.
-  for hf in "$REG/$id.hookstate.json" "$REG/$id.turn.json" "$REG/kit/run/$id.settings.json"; do rm -f "$hf" || _reg_purge_unremoved "$hf"; done
+  for hf in "$REG/$id.hookstate.json" "$REG/$id.turn.json" "$REG/kit/run/$id.settings.json" "$REG/kit/run/$id.instructions.md"; do rm -f "$hf" || _reg_purge_unremoved "$hf"; done
   _usage_purge "$id"   # its three sidecar removals are tracked too — see its own header
   _door_purge "$id"   # the door process's directory, $REG/.door/<id>/ (ccd/lib/door.sh): its four named files and the empty directory
   rm -f "$REG/$id.reaping" || _reg_purge_unremoved "$REG/$id.reaping"
@@ -26663,8 +26663,9 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
 # `$HOME/.claude/CLAUDE.md` still arrives as an ancestor project file of a workspace under HOME. So a live spawn refuses when the
 # lane's config directory holds a CLAUDE.md that is not that file, or when that file exists and the workdir is not under HOME.
 KIT_STORE_DIR="$HOME/.ccrc/kit"
-KIT_RECORD_WORDS="package-absent ccrc-package-absent lane-env-unreadable route-kit-malformed kit-pin-mismatch kit-pin-unreadable kit-pin-missing kit-vocab-unavailable kit-settings-unmergeable kit-flags-conflict home-instructions-dropped"   # `KIT_LAUNCH_WORDS` (shared/kit.ts), the words a pin's `record` may carry beside `ok`; held equal by kit-pin-compose-parity.test.ts
-KIT_LANE_WORDS="lane-env-unreadable home-instructions-dropped kit-settings-unmergeable"   # `KIT_LANE_WORDS` (shared/kit.ts): facts of the LANE, not of the pin; a live pin recording one is read as ok here, and the spawn re-checks the current lane (Kit W3)
+KIT_RECORD_WORDS="package-absent ccrc-package-absent lane-env-unreadable route-kit-malformed kit-pin-mismatch kit-pin-unreadable kit-pin-missing kit-vocab-unavailable kit-settings-unmergeable kit-flags-conflict home-instructions-dropped home-instructions-unreadable"   # `KIT_LAUNCH_WORDS` (shared/kit.ts), the words a pin's `record` may carry beside `ok`; held equal by kit-pin-compose-parity.test.ts
+KIT_INSTRUCTIONS_HEADER="Contents of the lane's CLAUDE.md (user's private global instructions for all projects):"   # the label a lane's own instructions file had while the user source was on (Kit W3, M8); the copy's first line
+KIT_LANE_WORDS="lane-env-unreadable home-instructions-dropped home-instructions-unreadable kit-settings-unmergeable"   # `KIT_LANE_WORDS` (shared/kit.ts): facts of the LANE, not of the pin; a live pin recording one is read as ok here, and the spawn re-checks the current lane (Kit W3)
 _kit_entries_digest() {   # "name=version,…" -> the sha256 hex `kitDigestOf` computes (JSON of [{name, version, builtin}] in name order, no newline)
   jq -rn --arg l "$1" '[$l | split(",")[] | split("=") | {name: .[0], version: .[1], builtin: (.[0] == "ccrc" and .[1] == "builtin")}] | sort_by(.name) | tojson' 2>/dev/null \
     | tr -d '\n' | _plat_sha256 | cut -d' ' -f1
@@ -26772,8 +26773,19 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
   while [[ "$f" =~ $re ]]; do f="${f/"${BASH_REMATCH[0]}"/}"; done
   if [[ "$psrc" =~ ^(project|local)(,(project|local))*$ && " $f " == *" --setting-sources $psrc "* ]]; then own=1; f="${f/"--setting-sources $psrc"/}"; fi
   [[ ! " $f " =~ [[:space:]]--(setting-sources|plugin-dir)([[:space:]=]|$) ]] || { KIT_WHY="kit-flags-conflict"; return 1; }
-  # The instructions file (M7): `--setting-sources project,local` drops a lane config directory's own CLAUDE.md, and only reaches `$md` as an ancestor of the workdir.
-  if [[ -e "$cfg/CLAUDE.md" || -L "$cfg/CLAUDE.md" ]] && [[ ! "$cfg/CLAUDE.md" -ef "$md" ]]; then KIT_WHY="home-instructions-dropped"; return 1; fi
+  # The instructions file (M5, M7, M8; Kit W3, the coordinator's ruling on the plan's open choice 7): `--setting-sources project,local`
+  # drops a lane config directory's own CLAUDE.md, so it rides BY VALUE, read from the CURRENT lane at every spawn and never written
+  # back (R7): a 0600 copy ccd owns, `$REG/kit/run/<id>.instructions.md`, whose first line restores the label the session sees today
+  # (`KIT_INSTRUCTIONS_HEADER`), then the file's bytes verbatim, passed by `--append-system-prompt-file` (system text, not the first
+  # user message: the departure the plan records). A file that stands but is no readable regular file of at most 256 KiB refuses
+  # `home-instructions-unreadable`. `$md` is no lane file: it reaches the session as an ancestor of the workdir (M7), so it is not copied.
+  local imd=""
+  if [[ -e "$cfg/CLAUDE.md" || -L "$cfg/CLAUDE.md" ]] && [[ ! "$cfg/CLAUDE.md" -ef "$md" ]]; then
+    [[ -f "$cfg/CLAUDE.md" && -r "$cfg/CLAUDE.md" ]] && (( $(wc -c < "$cfg/CLAUDE.md" 2>/dev/null || echo 262145) <= 262144 )) \
+      || { KIT_WHY="home-instructions-unreadable"; return 1; }
+    imd="$cfg/CLAUDE.md"
+    [[ ! " $f " =~ [[:space:]]--append-system-prompt(-file)?([[:space:]=]|$) ]] || { KIT_WHY="kit-flags-conflict"; return 1; }
+  fi
   if [[ -e "$md" ]]; then
     wd=$(_reg_get "$id" workdir); wd="${wd%/}"
     [[ "$wd" == "$HOME" || "$wd" == "$HOME"/* ]] \
@@ -26795,11 +26807,19 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
     && jq -c --argjson b "$base" --argjson own "$pown" --slurpfile ln "$lf" "[\$b, ({hooks, statusLine} | with_entries(select(.value != null and ((.key as \$k | \$own | any(.[]; . == \$k)) and \$b[.key] != null | not))) | .env = ((\$ln[0] // {}) | .env // {}))] | $SETTINGS_UNION_JQ" "$pf" > "$tmp" \
     && nums=$(jq -r '"env \(.env | length) keys, \(if .statusLine then "statusLine" else "no statusLine" end), hooks \((.hooks // {}) | length) events"' "$tmp") \
     && mv -f "$tmp" "$out"; } 2>/dev/null || { [[ -z "$tmp" ]] || rm -f -- "$tmp"; KIT_WHY="kit-settings-unmergeable"; return 1; }
+  # The instructions copy (above): the header line, then the lane file's bytes, written whole to a temp file in the same 0700
+  # directory, then renamed; a lane with no file of its own leaves no stale copy behind.
+  local ipath="$run/$id.instructions.md"; tmp=""
+  if [[ -n "$imd" ]]; then
+    { tmp=$(umask 077; mktemp "$run/.$id.XXXXXX") && { printf '%s\n' "$KIT_INSTRUCTIONS_HEADER" && cat -- "$imd"; } > "$tmp" && mv -f "$tmp" "$ipath"; } 2>/dev/null \
+      || { [[ -z "$tmp" ]] || rm -f -- "$tmp"; KIT_WHY="home-instructions-unreadable"; return 1; }
+  else rm -f -- "$ipath" 2>/dev/null; fi
   if [[ -n "$v" ]]; then KIT_SPAWN_FLAGS="${flags%%"--settings '$v'"*}--settings '$out'${flags#*"--settings '$v'"}"; else KIT_SPAWN_FLAGS="${flags:+$flags }--settings '$out'"; fi
   (( own )) || KIT_SPAWN_FLAGS+=" --setting-sources project,local"
   # Single-quoted as `--settings` is: the flags are spliced into a shell command. The grammar (`_kit_entries_ok`) holds no quote, and `$HOME` is the host's.
   for pkg in "${dirs[@]}"; do KIT_SPAWN_FLAGS+=" --plugin-dir '$pkg'"; done
-  KIT_LIVE_NOTE="${#dirs[@]} packages|settings: $nums"
+  [[ -z "$imd" ]] || KIT_SPAWN_FLAGS+=" --append-system-prompt-file '$ipath'"
+  KIT_LIVE_NOTE="${#dirs[@]} packages|settings: $nums${imd:+, instructions $(( $(wc -c < "$ipath") )) bytes}"
 }
 _kit_spawn_compose() {   # id wrapper launchflags -> KIT_SPAWN_FLAGS; the pin at the first launch; rc 1 refuses the spawn (live only)
   local id="$1" wrapper="$2" route="" mode role digest list cv="-" rec=ok e name cfg envkeys=0 hooks=0 now flags pkg vrc
