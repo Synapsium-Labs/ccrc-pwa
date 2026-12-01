@@ -1575,15 +1575,16 @@ step 10 of
      named here, derived from `gate.ts`'s own EXEMPT reasons (D-1233/D-1234). -->
 
 What is gated, and what is not: **everything except** `/health` (deploy's own
-liveness gate reads the shipped sha out of it), the one hundred and fourteen machine lanes the
+liveness gate reads the shipped sha out of it), the one hundred and fifteen machine lanes the
 fleet host reaches (thirty-nine box-token-consulting coordination routes plus
 the Linear proxy's routes under `/api/linear/proxy/`, which a session's `ccrc-api linear`
 verbs call and which refuse any call without the token whatever `CCRC_AUTH` says,
 the programme ledgers' item and goal routes (`/api/programmes/:slug/{items,spec,modifications,modifications/merged}`
 and `/api/items/:id/{confirm,return,withdraw,blocking}`),
 the programme doors (`POST /api/coord/programmes/:slug/calls`, the coordinator's call record, and
-`POST /api/coord/programmes/:slug/remaining`, what a programme says is left, and the coordinator's request doors,
-`POST /api/requests/:id/{ack,decline,blocked,failed}`, attributed and owned),
+`POST /api/coord/programmes/:slug/remaining`, what a programme says is left, the coordinator's request doors,
+`POST /api/requests/:id/{ack,decline,blocked,failed}`, and `POST /api/coord/programmes/:slug/flow-outcome`, a flow
+outcome recorded in shadow, attributed and owned),
 the programme lifecycle's end proposal (`POST /api/programmes/:slug/end-proposal`, the bound coordinator's, attributed and owned)
 and its reads (`GET /api/programmes/:slug/history` and `GET /api/sessions/:id/programme`),
 the plan verbs' routes (`POST /api/programmes/:slug/plan` and `/api/programmes/:slug/plan/{met,tickets,tickets/move,tickets/done,phases/refs,epics/drop,close,take}`, and the inbound triage `POST /api/teams/:team/plan/triage`),

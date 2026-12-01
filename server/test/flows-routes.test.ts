@@ -237,13 +237,26 @@ describe('the Flows doors', () => {
     expect(rows.find((p) => p.slug === 'programme-a')).toMatchObject({ version: 1,
       position: { blockId: 'build', blockTitle: 'Build, test first', why: `run ${runId} is dispatched (wave 1 of 2)` } });
     expect(rows.find((p) => p.slug === 'programme-b')?.position).toEqual({ blockId: null, blockTitle: null, why: 'before the first wave' });
+    // Wave 3b: the newest outcome reported against THIS flow, titled from the version it was reported against.
+    expect(rows.find((p) => p.slug === 'programme-a')?.lastOutcome).toBeUndefined();
+    coord.recordFlowOutcome({ program: 'programme-a', flowId: id, version: 1, blockId: 'build', outcome: 'done', nextBlock: 'verify',
+      wouldSend: 'observe verify', byId: 'lane-a-project-a', at: 9 });
+    coord.recordFlowOutcome({ program: 'programme-a', flowId: id, version: 1, blockId: 'build', outcome: 'done', nextBlock: 'verify',
+      wouldSend: 'observe verify', byId: 'lane-a-project-a', at: 5 });
+    // An outcome against another flow (the programme was on it before) never shows on this flow's page.
+    coord.recordFlowOutcome({ program: 'programme-a', flowId: id + 100, version: 1, blockId: 'other', outcome: 'done', nextBlock: 'end',
+      wouldSend: 'observe end', byId: 'lane-a-project-a', at: 20 });
+    const again = ((await app.inject({ method: 'GET', url: `/api/flows/${id}/programmes` })).json() as { programmes: FlowProgrammeRow[] }).programmes;
+    expect(again.find((p) => p.slug === 'programme-a')?.lastOutcome).toEqual({ blockId: 'build', blockTitle: 'Build, test first',
+      outcome: 'done', nextBlock: 'verify', wouldSend: 'observe verify', at: 9 });
+    expect(again.find((p) => p.slug === 'programme-b')?.lastOutcome).toBeUndefined();
     expect((await app.inject({ method: 'GET', url: '/api/flows/99/programmes' })).statusCode).toBe(404);
     await app.close();
   });
 
   // Review 4528 F3 (and F1, F2): one fixture over both new SQL reads, through the real store. Each programme goes red on one
   // mutation: reading the highest wave whatever its state (a), counting a closed review run (b), dropping the work-run
-  // filter (c), and taking the state column on trust (d).
+  // filter (c), taking the state column on trust (d), and reading every work run as open (e, wave 9's round 2 review).
   it('the read takes the current wave from its owner, counts only open review runs, and reads a state it does not know as its own answer', async () => {
     const { app, coord } = await open();
     const id = await create(app, { template: 'ccrc' });
@@ -269,6 +282,11 @@ describe('the Flows doors', () => {
     runOf('programme-c', 1, 'working', { kind: 'review', reviews: c1 });
     // (d) a state token from a newer build.
     const d1 = runOf('programme-d', 1, 'parked-by-a-newer-build');
+    // (e) wave 1 has an open work run and a NEWER closed one: the open run stands for the wave, so the store's `open` column
+    // must be read, never taken as constant (wave 9's round 2 review). Both are opened closed, then the older one reopened.
+    const e1 = runOf('programme-e', 1, 'abandoned');
+    runOf('programme-e', 1, 'abandoned');
+    coord.db.prepare("UPDATE runs SET state = 'working' WHERE id = ?").run(e1);
     const res = await app.inject({ method: 'GET', url: `/api/flows/${id}/programmes` });
     expect(res.statusCode, res.body).toBe(200);
     const pos = (slug: string) => (res.json() as { programmes: FlowProgrammeRow[] }).programmes.find((p) => p.slug === slug)?.position;
@@ -276,6 +294,7 @@ describe('the Flows doors', () => {
     expect(pos('programme-b')).toMatchObject({ blockId: 'build', why: `run ${b1} is working (wave 1 of 3)` });
     expect(pos('programme-c')).toMatchObject({ blockId: 'review', why: `run ${c1} is working (wave 1 of 3); its review run is open` });
     expect(pos('programme-d')).toEqual({ blockId: null, blockTitle: null, why: `run ${d1}'s state cannot be read: parked-by-a-newer-build (wave 1 of 3)` });
+    expect(pos('programme-e')).toMatchObject({ blockId: 'build', why: `run ${e1} is working (wave 1 of 3)` });
     await app.close();
   });
 
