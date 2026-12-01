@@ -22,10 +22,6 @@
 //  - Figures printed as `DRAWER-FIGURE` lines: the rest height, the expanded top, the height transition's overshoot, and
 //    whether the reader keeps its place when the frame's height changes (plan Task 2.0 Step 2).
 //
-// TWO CASES ARE RED BY MEASUREMENT, at both widths, and say so where they stand ("MEASURED RED"): a mouse drag of the handle from
-// the expanded stop that ends over the document's frame (the frame takes the pointer's moves and its release), and a touch scroll
-// over the frame (vaul's `touch-action: none` on the panel reaches the frame). They are the source's to fix, not the case's.
-//
 // Names are neutral: the repository is public.
 //
 //   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/docs-drawer.browser.test.ts
@@ -726,10 +722,9 @@ for (const view of MAIN) {
       });
     }, T);
 
-    // MEASURED RED (task 2.7, first run): a mouse press on the handle at the expanded stop, dragged down until the pointer is over
-    // the reader's frame, loses its pointermoves and its pointerup (the frame is a separate document and takes them), so the arm's
-    // release never runs and the stop stays expanded. At rest vaul drags the panel under the pointer, so the pointer never reaches
-    // the frame; at expanded nothing moves under it.
+    // A mouse press on the handle at the expanded stop, dragged down until the pointer is over the reader's frame: the frame is a
+    // separate document, so the arm must keep the pointer's moves and its release (at rest vaul drags the panel under the pointer,
+    // so the pointer never reaches the frame; at expanded nothing moves under it).
     it('a mouse drag from expanded that ends over the document collapses it, never closing', async () => {
       await withSession(view, async ({ page }) => {
         await prepare(page);
@@ -893,19 +888,16 @@ for (const view of MAIN) {
         const cdp = await rig.ctx.newCDPSession(page);
         await openDrawer(page, refLink(page));
         const box = (await page.locator('.docs-drawer .docs-reader iframe').boundingBox())!;
-        const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-        const swipeUp = (distance: number): Promise<unknown> => cdp.send('Input.synthesizeScrollGesture', {
-          x: at.x, y: at.y, yDistance: -distance, gestureSourceType: 'touch', speed: 700,
-        });
+        const at = { x: box.x + box.width / 2, y: box.y + box.height * 0.75 };
+        // Real touch events, not `Input.synthesizeScrollGesture`: Chrome's synthesized touch scroll gesture scrolls nothing in the
+        // headless build (not a plain scroller, not the reader on the Docs page), so a case that used it would pass or fail whatever
+        // the drawer does.
+        const swipeUp = (distance: number): Promise<void> => touchDrag(cdp, at, -distance, 12);
         const y0 = await frameScroll(page);
         await swipeUp(300);
         await page.waitForTimeout(500);
         const y1 = await frameScroll(page);
-        // MEASURED RED (task 2.7, first run): the frame does not scroll (0 to 0). vaul's own rule `[data-vaul-drawer] { touch-action:
-        // none }` is on the panel, and the frame sits in `.sheet-body`, which does not overflow (the frame scrolls itself), so Chrome
-        // does not cut the panel's value at a scroller and the frame's touches inherit `none`. With the panel overridden to `pan-y` or
-        // `auto` the same swipe moved the frame 0 to 300. Soft, so the rest of the case (the stop, the session) still reads.
-        expect.soft(y1, `the frame scrolled (${y0} to ${y1})`).toBeGreaterThan(y0 + 50);
+        expect(y1, `the frame scrolled (${y0} to ${y1})`).toBeGreaterThan(y0 + 50);
         expect(await stopOf(page), 'the stop is unchanged').toBe('rest');
         // To the frame's end, then one more swipe: nothing chains out of the drawer.
         const frame = await frameOf(page);
