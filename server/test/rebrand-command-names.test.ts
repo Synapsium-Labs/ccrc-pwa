@@ -35,13 +35,13 @@ const bash = (command: string): ApprovalClass => approvalClass('Bash', { command
 
 const [CCD, OVD] = commandNames('ccd') as [string, string];
 const [CCRC, OVERLORD] = commandNames('ccrc') as [string, string];
-const [API, OVERLORD_API] = commandNames('ccrc-api') as [string, string];
+const [API, OVERLORD_API] = commandNames('api') as [string, string];
 
 describe('commandNames: the one list of each command\'s names', () => {
   it('names each command by its old name first, then its second name', () => {
     expect(commandNames('ccd')).toEqual(['ccd', 'ovd']);
     expect(commandNames('ccrc')).toEqual(['ccrc', 'overlord']);
-    expect(commandNames('ccrc-api')).toEqual(['ccrc-api', 'overlord-api']);
+    expect(commandNames('api')).toEqual(['ccrc-api', 'overlord-api']);
   });
 });
 
@@ -73,7 +73,7 @@ describe('the approval classifier refuses every forbidden act under every name',
   });
 
   it('the approval surface through the client, under both its names', () => {
-    for (const name of commandNames('ccrc-api')) {
+    for (const name of commandNames('api')) {
       for (const c of shapes(name, 'approvals list')) expect(bash(c), c).toBe('forbidden');
     }
   });
@@ -128,7 +128,7 @@ describe('the history library reads a history command under ccrc\'s second name 
  *  added to the list and not to a copy is red here; a copy that drops a name is red here and, for the behaviour, in the
  *  hook suite. Each site is found by a stable anchor in its line, never by a line number. */
 describe('the bash and jq copies are held equal to commandNames', () => {
-  const alt = (c: 'ccd' | 'ccrc' | 'ccrc-api'): string => `(?:${commandNames(c).join('|')})`;
+  const alt = (c: 'ccd' | 'ccrc' | 'api'): string => `(?:${commandNames(c).join('|')})`;
   const ere = (c: 'ccd' | 'ccrc'): string => `(${commandNames(c).join('|')})`;
   const line = (text: string, anchor: string): string => {
     const hits = text.split('\n').filter((l) => l.includes(anchor));
@@ -146,7 +146,7 @@ describe('the bash and jq copies are held equal to commandNames', () => {
     expect(line(hook, '"account\\tccrc account \\($v)"')).toContain(`WB + "${alt('ccrc')}[`);
     expect(line(hook, '"account\\tccrc account \\($v)"')).toContain(`WB + "${alt('ccrc')}" + NW`);
     expect(line(hook, '"account\\tccd account-pane"')).toContain(`WB + "${alt('ccd')}" + NW`);
-    expect(line(hook, '"surface\\tthe approval surface"')).toContain(`(?:${commandNames('ccrc-api').join('|')}|`);
+    expect(line(hook, '"surface\\tthe approval surface"')).toContain(`(?:${commandNames('api').join('|')}|`);
     expect(line(hook, 'def QZP: ')).toContain(`WB + "${alt('ccrc')}-api[`);
     expect(line(hook, '"quiz\\tccrc quiz-record"')).toContain(`WB + "${alt('ccrc')}[`);
     expect(line(hook, 'CCD_DOOR_RE=${GH_MERGE_RE')).toContain(`?${ere('ccd')}[ \\t]+pr-admin-merge`);
@@ -170,7 +170,7 @@ describe('the bash and jq copies are held equal to commandNames', () => {
 
   it('the test wrapper\'s classifier reads ccrc\'s second name as the wrapper, and the client\'s as a plain program', () => {
     const t = read('ccd/ccrc-test');
-    expect(line(t, '|curl|')).toContain(`|${commandNames('ccrc-api').join('|')} \\`);
+    expect(line(t, '|curl|')).toContain(`|${commandNames('api').join('|')} \\`);
     expect(line(t, '|stryker|')).toContain(`|${commandNames('ccrc').join('|')}|ccrc-test)`);
     const arms = t.split('\n').filter((l) => /^\s+ccrc\|[a-z|-]*ccrc-test\)/.test(l));
     expect(arms.length, 'the two program arms').toBe(2);

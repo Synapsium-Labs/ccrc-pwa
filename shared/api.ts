@@ -14777,11 +14777,12 @@ export function isAccountPoolsUnavailableReason(v: unknown): v is AccountPoolsUn
 // APPENDED at the foot for wave 8's reason above.
 
 /** The product's three commands, each by every name it answers to: the old name first, then the second name the rebrand
- *  places beside it for the same installed file (`ccd`/`ovd`, `ccrc`/`overlord`, `ccrc-api`/`overlord-api`). Every guard
+ *  places beside it for the same installed file (`ccd`/`ovd`, `ccrc`/`overlord`, and under the key `api`, the box client
+ *  `ccrc-api`/`overlord-api`; a bare key, so no caller quotes a kebab word that reads as a refusal code). Every guard
  *  that allows or refuses a command by its NAME takes its spellings from here, so a name placed later is refused
  *  everywhere the old one is: the children's deny rules (`childDenyRules`), the account deny rules (`ACCOUNT_DENY_RULES`)
  *  and the approval classifier's rows (`server/src/coord/approvalguard.ts`). The bash and jq copies (the session hook, the
  *  deny-file installer, the mail-hold module, the test wrapper's classifier, the history library) cannot import it and are
  *  held equal to it by `rebrand-command-names.test.ts`. A FUNCTION, not a const: `CHILD_DENY_RULES` above is built at
  *  module load, before a const declared here would leave its temporal dead zone; a function declaration is hoisted whole. */
-export function commandNames(command: 'ccd' | 'ccrc' | 'ccrc-api'): readonly string[] { return command === 'ccd' ? ['ccd', 'ovd'] : command === 'ccrc' ? ['ccrc', 'overlord'] : ['ccrc-api', 'overlord-api']; }
+export function commandNames(command: 'ccd' | 'ccrc' | 'api'): readonly string[] { return command === 'ccd' ? ['ccd', 'ovd'] : command === 'ccrc' ? ['ccrc', 'overlord'] : ['ccrc-api', 'overlord-api']; }

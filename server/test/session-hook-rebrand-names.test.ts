@@ -18,6 +18,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 
 const HOOK = path.resolve(__dirname, '../../ccd/session-hook.sh');
 const LIB = path.resolve(__dirname, '../../ccd/lib');
@@ -210,7 +211,7 @@ describe('5. the mail hold reads the second names', () => {
 
 describe('6. the test wrapper\'s shell classifier reads `overlord test` as it reads `ccrc test`', () => {
   const classify = (line: string): string => {
-    const r = spawnSync('bash', [CCRC_TEST, '--classify-shell', '--', line], {
+    const r = spawnSyncGroup('bash', [CCRC_TEST, '--classify-shell', '--', line], {
       encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${path.join(home, 'bin')}:${process.env['PATH'] ?? ''}` }, timeout: 60_000,
     });
     return r.stdout.trim();

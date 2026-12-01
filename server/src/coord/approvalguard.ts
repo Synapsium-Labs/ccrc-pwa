@@ -161,7 +161,7 @@ const WB = String.raw`(?:^|[\s;&|()\x60'"=/])`;                                 
 const reEsc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A command by every name it answers to (`commandNames`, rebrand phase 3): `(?:ccd|ovd)`, so a second name is refused
  *  wherever the first is. A name missed here would not go unguarded: it would fall to `escalate`, an approvable prompt. */
-const NAMES = (command: 'ccd' | 'ccrc' | 'ccrc-api'): string => `(?:${commandNames(command).map(reEsc).join('|')})`;
+const NAMES = (command: Parameters<typeof commandNames>[0]): string => `(?:${commandNames(command).map(reEsc).join('|')})`;
 const CCD_HEAD = String.raw`${WB}${NAMES('ccd')}['"]?\s+(?:-\S+\s+)*`;
 /** A Claude settings file, a `CLAUDE.md`, a hook script. */
 const SENSITIVE_EDIT = String.raw`(?:CLAUDE\.md|settings(?:\.local)?\.json|session-hook\.sh|/hooks/)`;
@@ -390,7 +390,7 @@ export const FORBIDDEN_PATTERNS: readonly { readonly why: string; readonly test:
     })),
     { why: 'ccd account-pane', re: new RegExp(`${CCD_HEAD}account-pane(?![\\w-])`) },
     { why: 'the ccd-account-auth helper', re: /(?:(?:^|[\s;&|()\x60'"=])|\/\.local\/bin\/)ccd-account-auth(?![\w.-])/ },
-    { why: 'the approval surface', re: new RegExp(String.raw`(?:${NAMES('ccrc-api')}|\$\{?API\}?)['"]?\s+(?:-\S+\s+)*approvals(?![\w-])|\/api\/approvals(?![\w-])|\/api\/questions\/approval-|approval-signing|approval-verify\.mjs`) },
+    { why: 'the approval surface', re: new RegExp(String.raw`(?:${NAMES('api')}|\$\{?API\}?)['"]?\s+(?:-\S+\s+)*approvals(?![\w-])|\/api\/approvals(?![\w-])|\/api\/questions\/approval-|approval-signing|approval-verify\.mjs`) },
     // D-5936: the workflow control verb is the operator's. Each segment tolerates one quote either side, as the row
     // above does, so a quote-split `".../workflows/$RUN"/control` still matches; no segment may hold a `/`, so the
     // match stays linear. Bash text and MCP string leaves only: any other tool naming it escalates (spec §4.5).

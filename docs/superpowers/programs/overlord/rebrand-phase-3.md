@@ -106,6 +106,11 @@ Sonnet.
 - **`must-allow-twins-one-per-form`.** The must-allow file had 291 rows. Rather than double them (each row runs the hook
   three times), the twins are one row per head form and verb (bare, env-prefixed, chained, `bash -c`, path-qualified,
   `$HOME` and absolute paths, a variable program, the detached swap), 90 rows.
+- **`api-key-not-a-kebab-word`.** The first push's fast run found two defects the local runs had not reached. The first
+  was a quoted `'ccrc-api'` in `server/src/coord/approvalguard.ts`, which the rejection-table census
+  (`mail-routes.test.ts`) reads as an undeclared refusal code. The fix: `commandNames` takes the key `api` for the box
+  client. The second was a timed `bash` spawn in the new hook test outside `spawnSyncGroup`, refused by
+  `spawn-group-pin.test.ts`. Both are fixed in the same round.
 - **Conflict with #3913, by peer packet.** #3913's session held the hook, the installer, `shared/api.ts` and the
   must-allow file. It answered yes to the unified diff before any edit. It measured that every hunk applies to its tip but
   the must-allow file's tail, which both pull requests append to; whichever lands second keeps both row sets and one
