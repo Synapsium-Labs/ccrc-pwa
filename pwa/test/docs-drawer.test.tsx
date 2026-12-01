@@ -37,7 +37,7 @@ import { entry, failedAnswer, fakeLoaders, fileResponse, okTree, treeOk, type Fa
 
 // The drawer's host, caught as the drawer builds it, so a case can drive a member the screen's own controls never reach (a follow to
 // an address that is not a Docs page). Everything else passes through to the real hook.
-const caught = vi.hoisted(() => ({ host: null as null | { follow(href: string): void } }));
+const caught = vi.hoisted(() => ({ host: null as null | { follow(href: string): void; back(): void } }));
 vi.mock('../src/docs/drawerDocsHost', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/docs/drawerDocsHost')>();
   return {
@@ -101,6 +101,7 @@ interface HarnessProps {
   readonly opener?: HTMLElement | null;
   readonly suspended?: boolean;
   readonly fallback?: () => HTMLElement | null;
+  readonly again?: string;
   readonly seam: DocsDrawerTestSeam;
 }
 
@@ -108,6 +109,12 @@ interface HarnessProps {
  *  cover's field is drawn in the same render, and takes focus as it mounts. */
 function Harness(p: HarnessProps): ReactNode {
   const [open, setOpen] = useState<DocsDrawerOpen | null>({ token: 't1', href: p.href ?? AT, opener: p.opener ?? null });
+  // A second opening under the same token (the drawer reused): a new `open` object at `again`, as the session's hook makes it.
+  const [seenAgain, setSeenAgain] = useState(p.again);
+  if (p.again !== seenAgain) {
+    setSeenAgain(p.again);
+    if (p.again !== undefined) setOpen((o) => (o === null ? o : { ...o, href: p.again! }));
+  }
   return (
     <>
       {p.suspended === true && <input data-testid="signin" autoFocus />}
@@ -252,6 +259,16 @@ describe('the drawer\'s subtree resolves the drawer\'s host', () => {
     expect(push, 'the browser\'s history is not pushed').not.toHaveBeenCalled();
     expect(replace, 'the browser\'s history is not replaced').not.toHaveBeenCalled();
     expect(location.pathname, 'the session\'s location is unchanged').toBe(SESSION);
+  });
+
+  it('a second opening under the same token shows its document and keeps the first one behind it', async () => {
+    const view = renderDrawer();
+    await dialogNamed('a.md');
+    view.rerenderWith({ again: '/docs/demo/specs/b.md' });
+    const dialog = await dialogNamed('b.md');
+    expect(await within(dialog).findByRole('heading', { name: 'B' })).toBeInTheDocument();
+    act(() => { caught.host!.back(); });
+    expect(await dialogNamed('a.md'), 'one step back reaches the first document').toBeInTheDocument();
   });
 
   it('the title follows the address after a followed link', async () => {
