@@ -43,8 +43,8 @@ and S1 to S11 are not reopened. It is the one home of each fact this plan builds
 
 ## Global Constraints
 
-- Design wave 77 built nothing. SC1's tasks were built by build wave 79 and are ticked; SC2 to SC4 belong to later build
-  runs.
+- Design wave 77 built nothing. SC1's tasks were built by build wave 79 and SC2's by build wave 81, and both are ticked;
+  SC3 and SC4 belong to later build runs.
 - **The operator's three choices** (coverage, retention, visibility) are built to the spec's defaults unless the
   operator rules otherwise before the wave that carries each one: SC1.3, SC2.5, and the doors of SC2.3 and SC3.1.
 - **Rings and context.** The context is C5, except the adapter and the PWA files, which are C9. The ring-context table
@@ -313,17 +313,17 @@ is defined. The expected rows are:
 - Create: `server/test/single-definition/doc-comments.test.ts`
 - Test: `server/test/doc-comments-send-tx.test.ts`, `server/test/coord-db.test.ts`
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - A second `requestId` fails at the index.
   - A throw in the mail callback leaves no row.
   - The one-writer census goes red on a planted writer.
   - An older schema reading the newer database ignores the table.
-- [ ] **Step 2: Run** each file. Expected: FAIL.
-- [ ] **Step 3: Implement** the table and the writer.
-- [ ] **Step 4: Run** them, `test/programme-lifecycle-migration.test.ts`, the four guards above and the three guards
+- [x] **Step 2: Run** each file. Expected: FAIL.
+- [x] **Step 3: Implement** the table and the writer.
+- [x] **Step 4: Run** them, `test/programme-lifecycle-migration.test.ts`, the four guards above and the three guards
   (`mail-routes`, `rings`, `single-definition`). Expected: PASS. Every transaction is a store method; the doors and the
   lane never hold the handle.
-- [ ] **Step 5: Commit** `feat(coord): the doc_comments table and its one writer (SC2.1)`.
+- [x] **Step 5: Commit** `feat(coord): the doc_comments table and its one writer (SC2.1)`.
 
 ### Task SC2.2: The committed whole read
 
@@ -341,15 +341,15 @@ is defined. The expected rows are:
   - A draft reads at its pin, then at `head` through a committed pin with served ref `refs/heads/<branch>`.
   - `draft-changed` and `worktree-moved` answer `version-moved`.
 
-- [ ] **Step 1: Write the failing tests** over a fake `DocsReader`:
+- [x] **Step 1: Write the failing tests** over a fake `DocsReader`:
   - each mapping;
   - a draft equal to its head, and one that differs;
   - the derived pin's served ref;
   - nothing cached across pins.
-- [ ] **Step 2: Run** it. Expected: FAIL.
-- [ ] **Step 3: Implement** the port and the adapter.
-- [ ] **Step 4: Run** it and `test/rings`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(docs): the committed whole read for section comments (SC2.2)`.
+- [x] **Step 2: Run** it. Expected: FAIL.
+- [x] **Step 3: Implement** the port and the adapter.
+- [x] **Step 4: Run** it and `test/rings`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(docs): the committed whole read for section comments (SC2.2)`.
 
 ### Task SC2.3: The send door and the console's list
 
@@ -368,7 +368,7 @@ is defined. The expected rows are:
   - `GET /api/doc-comments[?project&section&path][&before&limit]`, every comment of this console, with its state from
     its times, its words and answer (null once erased), and `sentTo` beside the current coordinator.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Each refusal of Figure 1, in order, storing nothing and queuing no mail.
   - An accept writes one row and one mail from `operator`, kind `status`, subject `doc-comment:<id>`, whose body holds
     no words, path or label.
@@ -384,11 +384,11 @@ is defined. The expected rows are:
   - The 51st open comment per programme and the 31st per hour answer `too-many`.
   - The list shows every comment whatever the sign-in.
   - Dark, both doors answer `auth-off`.
-- [ ] **Step 2: Run** each file. Expected: FAIL.
-- [ ] **Step 3: Implement** the deciders and the doors.
-- [ ] **Step 4: Run** them, `test/mail-hardening.test.ts`, `test/mail-deliveries-writer.test.ts`, the census, gate and
+- [x] **Step 2: Run** each file. Expected: FAIL.
+- [x] **Step 3: Implement** the deciders and the doors.
+- [x] **Step 4: Run** them, `test/mail-hardening.test.ts`, `test/mail-deliveries-writer.test.ts`, the census, gate and
   mask suites, the three guards, and `test/refusal-status.test.ts`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(coord): accept a section comment with one reference-only notice (SC2.3)`.
+- [x] **Step 5: Commit** `feat(coord): accept a section comment with one reference-only notice (SC2.3)`.
 
 ### Task SC2.4: The notice is record-only, and no words leak
 
@@ -396,17 +396,18 @@ is defined. The expected rows are:
 - Modify: `shared/docComments.ts` (`isDocCommentMail`), `server/src/watch.ts` (`pushNewMail`'s record-only list)
 - Test: `server/test/doc-comments-push.test.ts`, `server/test/doc-comments-no-words.test.ts`
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - A `doc-comment:` notice is recorded and never pushed.
   - Another `operator` mail still pushes.
   - The scan of the new files' log, refusal, mail and push calls goes red on a planted `text`, `label` or `path`.
 
   The notice names `ccrc-api comments read`, a verb SC3 adds: until SC3 lands a coordinator can list nothing and read
   nothing, and the console shows the comment as Queued.
-- [ ] **Step 2: Run** each file. Expected: FAIL.
-- [ ] **Step 3: Implement** the predicate.
-- [ ] **Step 4: Run** them and the watcher's push suite. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(coord): a comment's notice is record-only (SC2.4)`.
+- [x] **Step 2: Run** each file. Expected: FAIL.
+- [x] **Step 3: Implement** the predicate.
+- [x] **Step 4: Run** them and the watcher's push suite. Expected: PASS.
+- [x] **Step 5: Commit** `feat(coord): a comment's notice is record-only (SC2.4)` (one commit with SC2.5, which shares
+  `watch.ts`).
 
 ### Task SC2.5: The erase lane
 
@@ -421,7 +422,7 @@ is defined. The expected rows are:
 - Produces: `eraseDue(row, programme, now)`, clocked on `answeredAt`, or on `programs.planEndAt` for an unanswered
   comment, and one lane pass.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Answered 90 days ago: erased.
   - Unanswered on a live programme: never erased.
   - Ended 90 days ago and unanswered: erased.
@@ -430,11 +431,11 @@ is defined. The expected rows are:
   - An erase keeps the ids, pin, lines, label and times, and drops both digests.
   - A restored row past the age is erased again.
   - An unreadable store erases nothing and logs one line.
-- [ ] **Step 2: Run** each file. Expected: FAIL.
-- [ ] **Step 3: Implement** the decider, the writer, the lane and its row. The lane declares a consumer-side port, as
+- [x] **Step 2: Run** each file. Expected: FAIL.
+- [x] **Step 3: Implement** the decider, the writer, the lane and its row. The lane declares a consumer-side port, as
   `sequenceRetentionLane.ts` does, and reaches the store's method through it, never a handle of its own.
-- [ ] **Step 4: Run** them, `test/lane-schedule.test.ts` and the three guards. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(coord): erase section comment words by age (SC2.5)`.
+- [x] **Step 4: Run** them, `test/lane-schedule.test.ts` and the three guards. Expected: PASS.
+- [x] **Step 5: Commit** `feat(coord): erase section comment words by age (SC2.5)` (with SC2.4).
 
 ---
 
@@ -675,10 +676,10 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 | SC1-M9 | `docCommentsPolicy.ts#tiesOf` | the default-branch skip removed | `doc-comments-owner` |
 | SC1-M10 | `docCommentsPolicy.ts#recipientOf` | the stored uuid ignored (the uuid rule) | `doc-comments-owner` |
 | SC2-M1 | `docCommentsRoutes.ts` | the account gate skipped | `doc-comments-send` |
-| SC2-M2 | `shared/docComments.ts#docCommentNoticeBody` | the words in the notice body | `doc-comments-send` |
+| SC2-M2 | `docCommentsStore.ts#acceptComment` (the one caller of `shared/docComments.ts#docCommentNoticeBody`, which takes no words) | the words in the notice body | `doc-comments-send` |
 | SC2-M3 | `docCommentsPolicy.ts` | a replay compared against the draft pin as sent | `doc-comments-send` |
 | SC2-M4 | `docCommentsPolicy.ts` | the key scoped to the actor | `doc-comments-send` |
-| SC2-M5 | `docCommentsRoutes.ts` | the binding not re-read inside the transaction | `doc-comments-send-tx` (the binding moved between the reads and the transaction) |
+| SC2-M5 | `docCommentsStore.ts#acceptComment` (the transaction is a store method, so its re-read lives there) | the binding not re-read inside the transaction | `doc-comments-send-tx` (the binding moved between the reads and the transaction) |
 | SC2-M6 | `server/src/docs/routes.ts` | a draft accepted without the head comparison | `doc-comments-pinned-read` |
 | SC2-M7 | `watch.ts` | the record-only predicate removed | `doc-comments-push` |
 | SC2-M8 | `docCommentsPolicy.ts` | an open comment of a live programme erased | `doc-comments-erase` |
@@ -717,3 +718,19 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   server's dispatch minted (`runs.inPlace IS NOT 1`); a run bound in place, whose branch a coordinator named, takes no
   part, and the run tie is skipped on the project's default branch, read from the server's own Docs index. Residuals (spec
   §9 fact 5): a coordinator's spec pin, and a resumed dispatch that writes another programme's idle child's branch.
+- **D-9225** (SC2) — the comment record as a store legitimately different from the existing owners. `doc_comments` (one
+  `coord.db` migration) is a new table beside the five owners the spec's §13 weighed: mail bodies may not hold the words
+  (K5), ledger items run the opposite direction, the Overlord's relayed requests and private store are typed for its own
+  moves, and R4's share notes are a capability file store (K9). Its one writer is `server/src/coord/docCommentsStore.ts`,
+  pinned by `server/test/single-definition/doc-comments.test.ts`, which also holds that no other shipped file names the
+  table; every transaction over it is a store method. The spec's `pin` column is stored as its four parts (`section`,
+  `path`, `pinCommit`, `pinRef`) so the console's list filters by place in SQL.
+- **D-9226** (SC2) — the record-only `doc-comment:` notice. A new comment queues one system mail from `operator` (kind
+  `status`, subject `doc-comment:<id>`, no run) through `insertSystemMailTx` in the accepting transaction, whose body names
+  the id, the programme and the read verb only. `shared/docComments.ts#isDocCommentMail` joins `watch.ts#pushNewMail`'s
+  record-only list, so it is recorded on the feed and never pushed: the operator is not pushed about their own comment.
+  Until SC3 adds `ccrc-api comments read`, the verb it names does not exist yet and the comment stays Queued.
+- **D-9227** (SC2) — the erase as a new `LANE_SCHEDULE` row. No sweep on `main` erases rows like these, so
+  `docCommentsErase` is a row of its own (hourly, monotonic throttle, one pass at a time), run by
+  `FleetWatcher.sweepDocCommentsErase` never awaited, as the sequence retention lane is; the lane reaches the store's one
+  erase through a port it declares. A restore that brings erased words back is erased again on the next pass.
