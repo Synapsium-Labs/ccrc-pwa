@@ -311,12 +311,16 @@ const focusState = (where: Page | Frame): Promise<FocusState> => where.evaluate(
   };
 });
 
-/** Waits up to 10 s for `sheet` to hold the focus. On a miss the failure names the page's active element, whether the page and
- *  the reader frame each read as focused and visible, the frame's active element, and both focus records merged in order. */
+/** Waits up to 10 s for `sheet` to hold the focus: the page's active element is in it AND the reader frame does not read as
+ *  focused. The page's active element alone can say the sheet while the browser still gives the keys to the frame (measured:
+ *  a focus moved inside the page's blur handler), so the frame is asked too. On a miss the failure names the page's active
+ *  element, whether the page and the reader frame each read as focused and visible, the frame's active element, and both
+ *  focus records merged in order. */
 async function expectSheetHoldsFocus(page: Page, sheet: Locator, frame: Frame): Promise<void> {
   const end = Date.now() + 10_000;
   for (;;) {
-    if (await sheet.evaluate((el) => el.contains(document.activeElement))) return;
+    const inSheet = await sheet.evaluate((el) => el.contains(document.activeElement));
+    if (inSheet && !await frame.evaluate(() => document.hasFocus()).catch(() => false)) return;
     if (Date.now() >= end) break;
     await page.waitForTimeout(100);
   }
@@ -324,7 +328,7 @@ async function expectSheetHoldsFocus(page: Page, sheet: Locator, frame: Frame): 
   const f = await focusState(frame).catch((e: unknown) => ({ active: `unread: ${String(e)}`, hasFocus: false, visibility: '?', trace: [] }));
   const order = [...p.trace, ...f.trace].sort((a, b) => Number(a[0]) - Number(b[0])).map((e) => `  ${e.join(' ')}`);
   expect.fail([
-    'the sheet holds the focus: it did not within 10 s.',
+    'the sheet holds the focus (its element active, the frame not focused): it did not within 10 s.',
     `page: active ${p.active}, hasFocus ${p.hasFocus}, ${p.visibility}`,
     `frame: active ${f.active}, hasFocus ${f.hasFocus}, ${f.visibility}`,
     'events (ms since the epoch, side, event):',
@@ -1320,6 +1324,11 @@ for (const view of MAIN) {
         expect(await frameTakesFocus(frame, 'outside'), 'the frame took the focus').toBe('a');
         // Two sheets are open: the one on top holds it, never the drawer's panel under it.
         await expectSheetHoldsFocus(page, sheet, frame);
+        // Closed, the top sheet still gives the focus back to its opener inside the drawer under it.
+        await page.keyboard.press('Escape');
+        await expect.poll(() => sheet.count(), { timeout: 10_000, message: 'the sheet closed' }).toBe(0);
+        expect(await drawerCount(page), 'the drawer stays').toBe(1);
+        await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-sheet-stops]') !== null), { timeout: 10_000, message: 'the focus is back in the drawer' }).toBe(true);
       });
     }, T);
 
