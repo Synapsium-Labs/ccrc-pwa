@@ -270,7 +270,7 @@ describe('the account set', () => {
     await settle();
     fireEvent.click(within(card('account-set')).getByRole('checkbox', { name: 'pool-b' }));
     press('set-save');
-    expect(await screen.findByText('Only 1 account can serve it: the Overlord needs at least two.')).toBeTruthy();
+    expect(await screen.findByText('Only 1 account can serve it: The Overlord needs at least two.')).toBeTruthy();
     expect(within(card('account-set')).getByText(/pool-gone/)).toBeTruthy();
     press('set-save-again');
     expect(await screen.findByText(`${OVERLORD_PLACE_REFUSAL_TEXT['overlord-single-account']} It counts 1.`)).toBeTruthy();
@@ -320,7 +320,7 @@ describe('the account set', () => {
     expect((document.querySelector('[data-settings-control="set-save"]') as HTMLButtonElement).disabled).toBe(false);
     press('set-save');
     await waitFor(() => expect(save).toHaveBeenCalledWith({ pools: [], untagged: false }));
-    expect(await within(card('account-set')).findByText('Only 0 accounts can serve it: the Overlord needs at least two.')).toBeTruthy();
+    expect(await within(card('account-set')).findByText('Only 0 accounts can serve it: The Overlord needs at least two.')).toBeTruthy();
   });
 });
 

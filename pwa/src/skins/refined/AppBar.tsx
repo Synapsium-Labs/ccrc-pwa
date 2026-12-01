@@ -11,7 +11,7 @@
 // function the fleet's own door reads (`useNavBadges`, through `placeBadge`), and a badged tab says its count in its name
 // ("Inbox, 2 waiting for you"). This file holds markup and its own class names only.
 import type { ReactNode } from 'react';
-import { Button, CountBadge, Door, Icon, Wordmark } from '@ccrc/ui';
+import { Button, CountBadge, Door, Icon, Lockup } from '@ccrc/ui';
 import { commandDoor } from '../../command/door';
 import { FaceMark } from '../../face/FaceMark';
 import { AccountsStrip } from '../../fleet/AccountsStrip';
@@ -68,8 +68,8 @@ export function AppBar(): ReactNode {
   return (
     <>
       <div className="ref-bar">
-        <Wordmark className="ref-bar-mark" />
-        <FaceMark />
+        {/* The lockup L1: the live face left of the word, one mark (the rebrand to Overlord, design §2.2). */}
+        <Lockup face={<FaceMark />} className="ref-bar-mark" />
         <nav aria-label="Primary" className="ref-tabs">
           {places.map((place) => (
             <Tab key={place.id} place={place} here={here === place.id} crowded={crowded} {...placeBadge(place.id, badges)} />

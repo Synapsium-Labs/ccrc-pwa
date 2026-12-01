@@ -8,7 +8,8 @@
 // which breaks across lines where "in" does, with the same title. So "out" draws the same coordination line (D-5527: the programme and wave, and the coordinator, which every
 // run-bound session drew before PL11) and no Goals door.
 //   - EQUAL where the line has slack: the pin's fixtures (names of 8, 13, 26 and 31 characters; a workspace with a PR, one
-//     whose cap reads "Check PR", and a main checkout coordinating its run) at 360, 390, 1200, 1279 and 1280, in both skins. A
+//     whose cap reads "Check PR", and a main checkout coordinating its run) at 360, 390, 1200, 1279 and 1280, in both skins
+//     (Instrument less 1200 from the overview card's wave B, `EQUAL_WIDTHS`). A
 //     door that always takes a line of its own reds here.
 //     DESKTOP POLISH C51 (review 2963 F5, ruled in fix round 1): a header with nothing to show draws no Details door, so on a
 //     phone a coordinator with no other fact has no door in its rail. Main drew that door there (44 px, the tap floor), and the
@@ -163,8 +164,14 @@ const FIXTURE: AppFixture = {
 
 const SKINS = [REFINED, INSTRUMENT] as const;
 type Skin = (typeof SKINS)[number];
-/** Where the line has slack for the pin's fixtures: "in" and "out" are equal. */
-const EQUAL_WIDTHS = [360, 390, 1200, 1279, 1280] as const;
+/** Where the line has slack for the pin's fixtures: "in" and "out" are equal. From the session overview card's wave B the
+ *  header carries the Overview button beside its other doors, which takes the slack Instrument's shared header had at a
+ *  1200 window (an 860 pane: the title, its coordination line and the doors share one row), so there the Goals door takes a
+ *  row of its own, which the bound below still holds at 1200. Wave D slims the header to one line and retires this file. */
+const EQUAL_WIDTHS: Readonly<Record<Skin, readonly number[]>> = {
+  [REFINED]: [360, 390, 1200, 1279, 1280],
+  [INSTRUMENT]: [360, 390, 1279, 1280],
+};
 /** The desk widths the bound sweeps. */
 const DESK_WIDTHS = [900, 1000, 1050, 1199, 1200, 1280, 1440, 1920] as const;
 const COARSE_WIDTHS = [1000, 1280] as const;
@@ -376,7 +383,7 @@ const placeWords = (skin: Skin, width: number): string =>
   `the door stands ${skin === REFINED ? (width < 900 ? 'first on the coordination line' : "last in the chip rail") : width < 900 ? "on Back's row" : 'on the coordination line or after the last chip'}, ${width >= WORD_FROM ? 'its word beside the glyph' : 'the glyph alone'}`;
 
 describe.each(SKINS)('the Goals door costs the session header no height where the line has slack, in %s', (skin) => {
-  for (const width of EQUAL_WIDTHS) {
+  for (const width of EQUAL_WIDTHS[skin]) {
     it(`at ${width}: the same session in and out of a programme draws a header of one height; ${placeWords(skin, width)}`, async () => {
       await checkPairs(skin, width, EQUAL_PAIRS, 'equal');
     }, 180_000);

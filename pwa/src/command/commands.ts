@@ -26,11 +26,17 @@ const CHORDS: Readonly<Record<string, string>> = { overlord: 'o', fleet: 'f', in
 /** A "Go to" command offered only in some contexts: the Overlord's place only while the server advertises `overlord-v1`
  *  (plan question 9), so the palette offers no "Go to Overlord" without the word. `useShortcuts` binds a chord whatever its
  *  `when`, so the run asks the same question and does nothing where the command is not offered: `g o` without the word moves
- *  nothing (review 3319 A1), as the inspector's `i` does with no rail placed. */
+ *  nothing (review 3319 A1), as the overview's `i` does with no card placed. */
 const GO_TO_WHEN: Readonly<Record<string, (ctx: CommandContext) => boolean>> = {
   'go-overlord': (ctx) => ctx.overlordShown,
   // Settings › Overlord (home C): its "Go to" only under the word too, as its index row and its page.
   'go-settings-overlord': (ctx) => ctx.overlordShown,
+};
+
+/** A "Go to" command's search words beside its title. The Throne Room is The Overlord's place (the rebrand to Overlord,
+ *  design §3), so the palette still finds it by the word people know it by. */
+const GO_TO_TERMS: Readonly<Record<string, readonly string[]>> = {
+  'go-overlord': ['Overlord'],
 };
 
 /** The top row whose page a path sits under (`/settings` for `/settings/updates`), or null. */
@@ -129,6 +135,7 @@ export function baseCommands(): Command[] {
       title: g.title,
       group: 'Go to',
       keys: g.chord === undefined ? undefined : ['g', g.chord],
+      terms: GO_TO_TERMS[g.id],
       when: GO_TO_WHEN[g.id],
       run: (ctx) => { if (GO_TO_WHEN[g.id]?.(ctx) !== false) ctx.navigate(g.path); },
     })),
@@ -176,14 +183,15 @@ export function baseCommands(): Command[] {
       run: (ctx) => ctx.session?.run(c.id),
     })),
     {
-      // Offered only while a part publishes an inspector target. A single key skips `when` (`useShortcuts`), so the
-      // run is null-safe: `i` where nothing is placed does nothing (desktop polish T3e, D-6385).
-      id: 'toggle-inspector',
-      title: 'Show or hide the inspector',
+      // Offered only while a session screen publishes its overview card's target (session overview card, plan wave B,
+      // task B2; it replaces the inspector's T3e toggle, D-6385). A single key skips `when` (`useShortcuts`), so the run is
+      // null-safe: `i` where no card is placed does nothing.
+      id: 'toggle-overview',
+      title: 'Show or hide the overview',
       group: 'Appearance',
       keys: ['i'],
-      when: (ctx) => ctx.inspector !== null,
-      run: (ctx) => ctx.inspector?.toggle(),
+      when: (ctx) => ctx.overview !== null,
+      run: (ctx) => ctx.overview?.toggle(),
     },
     {
       id: 'switch-layout',

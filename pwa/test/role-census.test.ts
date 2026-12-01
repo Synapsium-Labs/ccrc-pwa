@@ -184,7 +184,8 @@ const NOT_ROLE_BEARING: Readonly<Record<string, string>> = {
   'text-link.tsx': 'an inline link inside a sentence: it inherits the type and colour of the text around it, and has no tap floor (the WCAG 2.5.8 in-text exemption)',
   'toast.tsx': 'a transient notice in sentence type over the page, not a row or a control of a sheet',
   'well.tsx': 'mono code in a dark well, sized by its content (the identity core)',
-  'wordmark.tsx': 'the ❯ ccrc wordmark: the identity core, fixed across skins',
+  'wordmark.tsx': 'the > Overlord_ wordmark: the identity core, fixed across skins',
+  'lockup.tsx': 'the character beside the wordmark: the identity core, fixed across skins, sized by where it stands (the rebrand to Overlord)',
 };
 
 /** The roles adopted, and the step each replaced. The census resolves both in

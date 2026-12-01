@@ -73,7 +73,7 @@ describe('the section', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
     const h2 = screen.getByRole('heading', { level: 2, name: 'Integrations' });
     expect(document.activeElement, 'opening a section moves focus to its heading').toBe(h2);
-    expect(document.title).toBe('Integrations · Settings · ccrc');
+    expect(document.title).toBe('Integrations · Settings · Overlord');
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Linear', 'Project linking', 'GitHub', 'Docs folders', 'Docs settings']);
     expect(within(screen.getByRole('region', { name: 'Docs settings' })).getByText(SETTINGS_SCOPE.box)).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Linear' })).getByText(SETTINGS_SCOPE.box)).toBeInTheDocument();

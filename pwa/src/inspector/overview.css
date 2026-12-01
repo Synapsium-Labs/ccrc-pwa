@@ -1,0 +1,95 @@
+/* The overview card at a desk (session overview card, plan wave B, tasks B3 and B4). Structure only: layout, spacing and
+   the chat's own ground and edge. No rule here declares an ink, so nothing here is a new contrast identity: the sections
+   take the ink of the page they sit on, as they did in the inspector rail.
+
+   THE PANE. `SessionScreen` wraps `.chat` in `.session-pane`, whose `data-overview` is the decider's answer
+   (`overviewPlacement.ts`): `sheet` below the desk, where the pane is a plain block and `.chat` keeps its phone rules
+   (with the sign-in resume banner above it, `fleet.css` makes the pane a column round the chat, so a rule there that
+   selects the chat by its parent goes through the pane), and
+   `column` or `float` at a desk, where the pane takes the detail pane's whole height as `.chat` did (`shell.css`'s
+   `.shell-detail .chat`). Keyed on the attribute, never on a width here, so the card's place has one decider.
+
+   THE WIDTHS are the decider's: the card is 320 wide as a column and as a float (`OVERVIEW_FLOAT_WIDTH`), and
+   `skin-axis-census.test.ts` reds any other width written here. */
+.session-pane {
+  /* The header's height, for a floating card to stand under it: the session screen measures the header and sets this on
+     the pane's own style, which overrides the default here. */
+  --session-head-h: 0px;
+  position: relative;
+  min-width: 0;
+}
+.shell-detail .session-pane:not([data-overview='sheet']) {
+  height: 100%;
+  min-height: 0;
+}
+.session-pane[data-overview='column'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.overview {
+  box-sizing: border-box;
+  background: var(--bg-page);
+  overscroll-behavior: contain;
+}
+
+/* The column: full height beside the chat, header included, and it scrolls itself. Its edge is the inspector rail's
+   (`refined.css`), the bar's own edge token. */
+.overview--column {
+  width: 320px;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--edge-subtle);
+}
+
+/* Folded for this visit: a narrow rail holding the unfold door. */
+.overview--rail {
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  padding-top: var(--sp-2);
+  border-left: 1px solid var(--edge-subtle);
+}
+.overview-unfold {
+  display: grid;
+  place-items: center;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+/* The float: over the chat's right edge, under the header (`--session-head-h`, published on the pane by the session
+   screen) and above the composer (`--composer-h`, on the root), so the composer is never covered and the chat never
+   reflows. */
+.overview--float {
+  position: absolute;
+  top: var(--session-head-h);
+  right: 0;
+  z-index: var(--z-header);
+  width: 320px;
+  max-height: calc(100% - var(--session-head-h) - var(--composer-h, 0px));
+  overflow-y: auto;
+  border: 1px solid var(--edge-subtle);
+  border-right: 0;
+  box-shadow: var(--elev-pop);
+}
+
+/* The card's own pieces the inspector sheet left unstyled (review 4450's note): the count beside a heading, the fold's
+   door, the Overview doors and the Session section's chips. */
+.overview .insp-count {
+  font-variant-numeric: tabular-nums;
+}
+.overview .insp-more {
+  justify-self: start;
+}
+.overview .insp-doors,
+.overview .insp-session-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}

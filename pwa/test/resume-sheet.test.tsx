@@ -313,7 +313,7 @@ describe('ResumeSheet — the reclaim refusals, each with its own sentence', () 
     reclaimFailing(new ApiError(403, {
       ok: false, error: 'overlord-not-a-coordinator', detail: 'the heir lane-a-overlord-quiet-oak is the Overlord\'s body',
     }));
-    expect(await screen.findByText('that session is the Overlord, which never takes a programme')).toBeInTheDocument();
+    expect(await screen.findByText('that session is The Overlord, which never takes a programme')).toBeInTheDocument();
     expect(screen.queryByText(/this build does not recognise/i)).toBeNull();
   });
 

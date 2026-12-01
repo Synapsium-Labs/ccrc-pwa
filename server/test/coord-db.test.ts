@@ -805,9 +805,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[142] (kit_packages, kit_sources, kit_layers and kit_events, the kit store, Kit W1 A5),
     // and MIGRATIONS[143] (the kit-launch lane-arm row, seeded shadow, Kit W2 Task 5),
     // and MIGRATIONS[144] (flows and flow_versions, flows wave 1),
-    // and MIGRATIONS[145] (linear_auto_ticket_settings, project_linking.autoTickets, fleet_pr_tickets and plan_ticket_notes, the automatic ticket, D-9205).
-    expect(COORD_SCHEMA_VERSION).toBe(146);
-    expect(MIGRATIONS.length).toBe(146);
+    // and MIGRATIONS[145] (linear_auto_ticket_settings, project_linking.autoTickets, fleet_pr_tickets and plan_ticket_notes, the automatic ticket, D-9205),
+    // and MIGRATIONS[146] (flow_settings and the programme flow pin, flows wave 2).
+    expect(COORD_SCHEMA_VERSION).toBe(147);
+    expect(MIGRATIONS.length).toBe(147);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -995,8 +996,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[142] (the kit store's four tables, Kit W1 A5),
     // and MIGRATIONS[143] (the kit-launch lane-arm row, Kit W2),
     // and MIGRATIONS[144] (flows and flow_versions, flows wave 1),
-    // and MIGRATIONS[145] (the automatic ticket's setting row, override column and two tables); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(146);
+    // and MIGRATIONS[145] (the automatic ticket's setting row, override column and two tables),
+    // and MIGRATIONS[146] (flows wave 2); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(147);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();

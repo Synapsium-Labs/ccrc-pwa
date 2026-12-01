@@ -184,9 +184,10 @@ function panel(width: number, set = REFINED_SET): HTMLElement {
     store.getState().apply({ type: 'backlog', uuid: 'u1', events: [], offset: 0, file: '/t.jsonl', missing: false });
     store.getState().apply({ type: 'workflows', workflows: [], ...HELPERS } as SessionStreamMsg);
   });
-  // From 1600 px a skin with an inspector draws the Helpers section in its rail (`InspectorSections`, which reads the routed
-  // session's own store), not under the transcript: both are drawn here, over the same frame.
-  const rail = width >= 1600 && set === REFINED_SET;
+  // At a desk (900 px and up, either skin) the session overview card holds the Helpers section (session overview card wave B),
+  // not the strip under the transcript; the card's sections are the shared ones (`InspectorSections`, which read the routed
+  // session's own store), so they are drawn here beside the screen, over the same frame.
+  const rail = width >= 900;
   if (rail) {
     act(() => navigate('/s/coord-a'));
     act(() => getSessionStore('coord-a').getState().apply({ type: 'workflows', workflows: [], ...HELPERS } as SessionStreamMsg));

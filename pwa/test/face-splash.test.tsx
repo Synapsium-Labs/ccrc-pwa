@@ -64,7 +64,13 @@ describe('<Splash />', () => {
     const layer = screen.getByTestId('splash');
     expect(layer.getAttribute('aria-hidden')).toBe('true');
     expect(container.querySelector('svg.chr')).not.toBeNull();
-    expect(layer.textContent).toContain('overlord');
+    // The lockup L1, typed (the rebrand to Overlord, design §2.1, §2.2): the character left of `> Overlord_`, at the
+    // splash's own size.
+    const lockup = container.querySelector('[data-lockup="hero"]');
+    expect(lockup).not.toBeNull();
+    expect(lockup!.firstElementChild?.matches('svg.chr')).toBe(true);
+    expect(lockup!.querySelector('.wordmark-type')?.textContent).toBe('Overlord');
+    expect(layer.textContent).toContain('>Overlord_');
     expect(layer.textContent).toContain(SPLASH_TAGLINE);
     expect(layer.textContent).toContain(SPLASH_MOTTO);
   });

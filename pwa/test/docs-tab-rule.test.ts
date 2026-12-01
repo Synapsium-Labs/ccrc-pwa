@@ -84,28 +84,28 @@ describe('a Docs address and a Docs tab (isDocsHref, isDocsTab)', () => {
 
 describe('a Docs tab title (docsTabTitle)', () => {
   it('names the document first, then its project', () => {
-    expect(docsTabTitle(DOC, '')).toBe('2026-11-18-native-docs-parity-design.md · project-a · Docs · ccrc');
-    expect(docsTabTitle('/docs/project-a/plans/2026-11/one.md', '?ref=ws/a')).toBe('one.md · project-a · Docs · ccrc');
+    expect(docsTabTitle(DOC, '')).toBe('2026-11-18-native-docs-parity-design.md · project-a · Docs · Overlord');
+    expect(docsTabTitle('/docs/project-a/plans/2026-11/one.md', '?ref=ws/a')).toBe('one.md · project-a · Docs · Overlord');
   });
 
   it('names a directory by its own name, a section by its label, a project by its name, and the index as Docs', () => {
-    expect(docsTabTitle('/docs/project-a/plans/2026-11/', '')).toBe('2026-11 · project-a · Docs · ccrc');
-    expect(docsTabTitle('/docs/project-a/specs', '')).toBe('specs · project-a · Docs · ccrc');
-    expect(docsTabTitle('/docs/project-a', '')).toBe('project-a · Docs · ccrc');
-    expect(docsTabTitle('/docs', '')).toBe('Docs · ccrc');
+    expect(docsTabTitle('/docs/project-a/plans/2026-11/', '')).toBe('2026-11 · project-a · Docs · Overlord');
+    expect(docsTabTitle('/docs/project-a/specs', '')).toBe('specs · project-a · Docs · Overlord');
+    expect(docsTabTitle('/docs/project-a', '')).toBe('project-a · Docs · Overlord');
+    expect(docsTabTitle('/docs', '')).toBe('Docs · Overlord');
   });
 
   it('two documents of one project read apart, and an address the reader refuses reads Docs', () => {
     expect(docsTabTitle('/docs/project-a/specs/a.md', '')).not.toBe(docsTabTitle('/docs/project-a/specs/b.md', ''));
-    expect(docsTabTitle('/docs/project-a/specs/a.md', '?bogus=1')).toBe('Docs · ccrc');
+    expect(docsTabTitle('/docs/project-a/specs/a.md', '?bogus=1')).toBe('Docs · Overlord');
   });
 
   it('an outside folder titles as a project does, its label where the project name goes (X2 P2.4)', () => {
-    expect(docsTabTitle('/docs/~notes/plans/2026-11/one.md', '')).toBe('one.md · notes · Docs · ccrc');
-    expect(docsTabTitle('/docs/~notes/plans/2026-11/', '')).toBe('2026-11 · notes · Docs · ccrc');
-    expect(docsTabTitle('/docs/~notes/specs', '')).toBe('specs · notes · Docs · ccrc');
-    expect(docsTabTitle('/docs/~notes', '')).toBe('notes · Docs · ccrc');
-    expect(docsTabTitle('/docs/~Not-A-Label', '')).toBe('Docs · ccrc');
+    expect(docsTabTitle('/docs/~notes/plans/2026-11/one.md', '')).toBe('one.md · notes · Docs · Overlord');
+    expect(docsTabTitle('/docs/~notes/plans/2026-11/', '')).toBe('2026-11 · notes · Docs · Overlord');
+    expect(docsTabTitle('/docs/~notes/specs', '')).toBe('specs · notes · Docs · Overlord');
+    expect(docsTabTitle('/docs/~notes', '')).toBe('notes · Docs · Overlord');
+    expect(docsTabTitle('/docs/~Not-A-Label', '')).toBe('Docs · Overlord');
   });
 });
 

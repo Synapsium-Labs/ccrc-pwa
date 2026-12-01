@@ -53,8 +53,11 @@ const BASE_KICKER_ICON = 'class="block flex-none pg-ico"';
 /** The console's face after the fleet head's wordmark (the Overlord face plan, Task 8), once per fleet head. The base
  *  predates it. */
 const FACE_MARK = /<svg class="chr face-mark"[^>]*>[\s\S]*?<\/svg>/g;
-/** The group the face shares with the wordmark on the fleet head; with the face removed it holds the base's wordmark alone. */
-const FACE_GROUP = /<span class="fleet-id">(<span class="wordmark">[^<]*<\/span>)<\/span>/g;
+/** The group the face shares with the wordmark on the fleet head, the lockup (the rebrand to Overlord, design §2.2): with
+ *  the face removed it holds the one `> Overlord_` arm alone, where the base drew `❯ ccrc` as a styled span. The rename
+ *  is the declared difference, so the head's mark is brought back to the base's exact span. */
+const FACE_GROUP = /<span data-lockup="bar" class="lockup fleet-id"><span data-wordmark=""[^>]*><span aria-hidden="true" class="text-phosphor">&gt;<\/span><span class="inline-flex items-baseline"><span>Overlord<\/span><span aria-hidden="true" class="text-phosphor">_<\/span><\/span><\/span><\/span>/g;
+const BASE_WORDMARK = '<span class="wordmark">ccrc</span>';
 const TITLE_DOOR = /<a [^>]*pg-title-door[^>]*>(<span class="pg-title">[^<]*<\/span>)<\/a>/g;
 /** The project card's section is focusable from script (landing order wave 5k, Task 7, D-9130: the landing block's focus
  *  falls back to the card when the block has gone, R6), so it carries `tabindex="-1"`, which the base predates. Counted per
@@ -103,11 +106,11 @@ describe('an older server: no delegation frame, the base\'s fleet (delegation br
       // hook class (`ins-head-row`, desktop polish wave 182) is a declared addition.
       expect((html.match(PROJECTS_HEAD) ?? []).length, `${view}: one projects head per fleet screen`).toBe(view === 'instrument' ? 0 : 1);
       expect((html.match(FACE_MARK) ?? []).length, `${view}: one face per fleet head`).toBe(count(html, 'class="fleet-head"'));
-      expect(count(html, 'class="fleet-id"'), `${view}: one wordmark-and-face group per fleet head`).toBe(count(html, 'class="fleet-head"'));
+      expect(count(html, 'class="lockup fleet-id"'), `${view}: one wordmark-and-face group per fleet head`).toBe(count(html, 'class="fleet-head"'));
       // Every card's section is focusable today, each once, where the base drew the same card.
       expect(count(html, CARD_TABINDEX), `${view}: one focusable section per card`).toBe(count(baseline.views[view], BASE_CARD));
       const old = html.split(MARKED).join(LIST).split(BACKUP_SLOT).join('').split(HEAD_ROW_CLASS).join('class="').replace(TITLE_DOOR, '$1').replace(PROJECTS_HEAD, '')
-        .replace(FACE_MARK, '').replace(FACE_GROUP, '$1').split(CARD_TABINDEX).join(BASE_CARD);
+        .replace(FACE_MARK, '').replace(FACE_GROUP, BASE_WORDMARK).split(CARD_TABINDEX).join(BASE_CARD);
       expect(baseline.views[view].match(ROLE_CELL), `${view}: the base drew no role cell`).toBeNull();
       // The badge is stripped below as a declared head-only addition, so it is counted FIRST: the world has two coordinators
       // (`coord`, `coord-e`) and each view draws exactly two badges, each on one of their rows, so a badge drawn on a worker's

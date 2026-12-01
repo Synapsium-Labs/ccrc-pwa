@@ -18,6 +18,7 @@ import {
 } from '../../../shared/programmeLifecycle.js';
 import { END_PROGRAMME_VERB, OPEN_ITEM_STATES, isEndProgrammeAction } from '../../../shared/ledgers.js';
 import { itemById, moveItemInTx, type ItemRow } from './ledgersStore.js';
+import { PROGRAM_FLOW_PIN_COLUMNS, PROGRAM_FLOW_PIN_VALUES } from '../flows/flowPinSql.js';
 
 const TERMINAL_SQL = `('${TERMINAL_RUN_STATES.join("','")}')`;
 /** The end set as SQL, built from `PROGRAMME_ENDED_STATES` (the one spelling), as `TERMINAL_SQL` is from its list. */
@@ -195,6 +196,9 @@ export interface MintInput {
   readonly why: string;
   /** The coordinator bound in the start's own transaction; absent or null, none (reconstruct, the backlog, a start sheet). */
   readonly coordinator?: { readonly session: string; readonly uuid: string | null } | null;
+  /** Flows wave 2: absent, the new row pins the operator's default flow at its newest version (`flows/flowPinSql.ts`), or
+   *  nothing when there is no default; `'none'`, it pins nothing (a programme rebuilt from its ledger is not a start). */
+  readonly flowPin?: 'none';
 }
 
 export type MintResult =
@@ -212,11 +216,15 @@ export function mintInTx(db: DatabaseSync, input: MintInput, now: number): MintR
     const owned = ownedLiveProgrammeOf(db, input.coordinator.session, input.coordinator.uuid, input.slug);
     if (owned !== null && programmeRowOf(db, input.slug) === null) return { ok: false, kind: 'owns-another-programme', by: owned };
   }
+  // The flow pin is evaluated inside the INSERT, so it is the default standing at this statement, and the conflict clause
+  // makes it write-once: nothing after the row's first write moves it (Flows wave 2).
+  const pin = input.flowPin === 'none' ? 'NULL, NULL' : PROGRAM_FLOW_PIN_VALUES;
   const res = input.planRequired === undefined
-    ? db.prepare('INSERT INTO programs (slug, title, createdAt, state, homeProject, placeholder) VALUES (?, ?, ?, ?, ?, ?) ' +
-      'ON CONFLICT(slug) DO NOTHING').run(input.slug, input.title, now, input.state, input.homeProject ?? null, input.placeholder ?? null)
-    : db.prepare('INSERT INTO programs (slug, title, createdAt, state, homeProject, placeholder, planRequired) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(slug) DO NOTHING')
+    ? db.prepare(`INSERT INTO programs (slug, title, createdAt, state, homeProject, placeholder, ${PROGRAM_FLOW_PIN_COLUMNS}) ` +
+      `VALUES (?, ?, ?, ?, ?, ?, ${pin}) ON CONFLICT(slug) DO NOTHING`)
+      .run(input.slug, input.title, now, input.state, input.homeProject ?? null, input.placeholder ?? null)
+    : db.prepare(`INSERT INTO programs (slug, title, createdAt, state, homeProject, placeholder, planRequired, ${PROGRAM_FLOW_PIN_COLUMNS}) ` +
+      `VALUES (?, ?, ?, ?, ?, ?, ?, ${pin}) ON CONFLICT(slug) DO NOTHING`)
       .run(input.slug, input.title, now, input.state, input.homeProject ?? null, input.placeholder ?? null, input.planRequired);
   if (Number(res.changes) === 0) return { ok: true, minted: false };
   appendEventInTx(db, {

@@ -115,3 +115,10 @@ describe('phoneDoorsFit (plan question 13)', () => {
     expect(ids(phoneDoorsFit(88, seven))).toEqual(['fleet']);
   });
 });
+
+describe('the Throne Room on the phone bar (the rebrand to Overlord, design §3)', () => {
+  it('its title names the place, and the phone bar says its short word, which fits a seventh of a phone', () => {
+    expect(ROUTES.find((r) => r.id === OVERLORD_PLACE.id)?.title).toBe('Throne Room');
+    expect(OVERLORD_PLACE.short).toBe('Throne');
+  });
+});

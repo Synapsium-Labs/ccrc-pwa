@@ -1,17 +1,21 @@
 // Session helpers H2 (D-8872; spec 2026-11-19-session-helpers-design §4 and §10): the Helpers section's place, in a real
 // Chrome over the production build.
 //
-// What jsdom cannot hold:
-//   - "1600: in the rail, not the column; hidden rail: back in the column above the composer": Refined at 1600 places
-//     the section in the inspector rail, and hiding the rail brings it back under the transcript (the same fallback the
-//     mail and task strips take); showing it again moves it back;
-//   - "1280: in the column": below 1600 it sits in the strips under the transcript, above the composer;
+// What jsdom cannot hold (session overview card, wave B: the card in the session pane holds the section at every desk
+// width, in both skins, where the inspector rail held it at 1600 and up in Refined):
+//   - "1600: in the card's column, not the chat; folded, nowhere; open again, the card": a 1600 window's session pane is a
+//     column's, so the card is open beside the chat and holds the section; folding it for the visit draws it nowhere (the
+//     strips do not come back at a desk);
+//   - "1280: in the floating card, opened by the button": a 1280 window's pane floats the card, closed, and the chat draws
+//     no strip; the Overview button opens the card over the chat's edge with the section in it;
+//   - "899: in the strips under the transcript, above the composer": below the desk the strip stays in the chat, at the
+//     strip's wide form (line 1 carries the elapsed time from a line of 480);
 //   - "360: collapsed it is the head and two lines; open it is at most half the viewport and one scroll body": §10's
 //     phone layout, with the head at least 44 px and no sideways page scroll;
-//   - review 3072 F6 and F7: at 360 a row's elapsed time is in line 2 and line 1 draws none, at 1280 it is on line 1 and
+//   - review 3072 F6 and F7: at 360 a row's elapsed time is in line 2 and line 1 draws none, at 899 it is on line 1 and
 //     line 2 draws none; at either width no fact splits across two lines, and a state with its times wider than the line
 //     breaks only between its words, never inside one (review 3099 F2 and F3, session helpers H3);
-//   - review 3123 F13 (session helpers HF2, D-8877): in the 1600 px rail, with a state group wider than its line, the group
+//   - review 3123 F13 (session helpers HF2, D-8877): in the 1600 px card (320 wide, as the rail was), with a state group wider than its line, the group
 //     takes two lines and breaks only between its words, and no fact or word splits. (A separator of line 2 can start a line
 //     there: Chrome breaks after any inline block, whatever follows it, which a no-break space cannot close; measured, and
 //     recorded by the plan's slug, review 3123 F4.)
@@ -89,10 +93,16 @@ async function openSession(v: AppView, fixture: AppFixture = FIXTURE) {
   const opened = await openApp(browser!, v, fixture);
   await opened.page.goto(`${server!.origin}/s/${ID}`);
   await opened.page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
-  await opened.page.waitForFunction(() => document.querySelector('.helpers-strip') !== null, null, { timeout: 20_000 });
+  // The section is drawn once the helpers frame lands, in the chat's strips or the open card; a closed float draws it
+  // nowhere, so there the pane's placement is what is waited for.
+  await opened.page.waitForFunction(() => document.querySelector('.helpers-strip') !== null
+    || document.querySelector('.session-pane[data-overview="float"]') !== null, null, { timeout: 20_000 });
   await opened.page.waitForTimeout(400);
   return opened;
 }
+
+/** The card's Helpers section (session overview card, wave B). */
+const CARD_HELPERS = '#overview [data-section="helpers"]';
 
 /** Where each running row draws its elapsed time, and every fact, or word of a state group, that the width split across two
  *  lines. A state group itself may take two lines, between its words (review 3099 F2: the coordinator's ruling). */
@@ -109,45 +119,60 @@ const lines = (page: Page): Promise<{ line1: boolean[]; line2: boolean[]; split:
   };
 });
 
-interface Place { rail: boolean; column: boolean; aboveComposer: boolean; sideScroll: number }
-const place = (page: Page): Promise<Place> => page.evaluate(() => {
+interface Place { card: boolean; column: boolean; aboveComposer: boolean; sideScroll: number }
+const place = (page: Page): Promise<Place> => page.evaluate((cardHelpers) => {
   const composer = document.querySelector('.composer')!.getBoundingClientRect();
   const strip = document.querySelector('.chat-strips .helpers-strip');
   return {
-    rail: document.querySelector('.ref-inspector [data-section="helpers"]') !== null,
+    card: document.querySelector(cardHelpers) !== null,
     column: strip !== null,
     aboveComposer: strip !== null && strip.getBoundingClientRect().bottom <= composer.top + 1,
     sideScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   };
-});
+}, CARD_HELPERS);
 
 describe('the Helpers section\'s place, by width', () => {
-  it('1600: in the rail, not the column; a hidden rail brings it back above the composer; shown again it moves back', async () => {
+  it("1600: in the card's column, not the chat; folded, nowhere; open again, the card", async () => {
     const { ctx, page, errors } = await openSession(view(1600));
     try {
-      expect(await place(page)).toEqual({ rail: true, column: false, aboveComposer: false, sideScroll: 0 });
-      // Review 3072 F7: in the narrow rail no line 2 runs past its row (a group wider than the line breaks between words).
-      const overflow = await page.evaluate(() => [...document.querySelectorAll('.ref-inspector .helper-line2')]
+      expect(await page.locator('.session-pane').getAttribute('data-overview')).toBe('column');
+      expect(await place(page)).toEqual({ card: true, column: false, aboveComposer: false, sideScroll: 0 });
+      // Review 3072 F7: in the 320 card no line 2 runs past its row (a group wider than the line breaks between words).
+      const overflow = await page.evaluate(() => [...document.querySelectorAll('#overview .helper-line2')]
         .filter((l) => l.scrollWidth > l.clientWidth + 1).map((l) => l.textContent ?? ''));
       expect(overflow).toEqual([]);
-      await page.locator('[data-command="toggle-inspector"]').click();
-      await page.waitForFunction(() => document.querySelector('.ref-inspector') === null);
+      await page.locator('.chat-head [data-command="toggle-overview"]').click();
+      await page.waitForFunction(() => document.querySelector('#overview[data-open="false"]') !== null);
       await page.waitForTimeout(300);
-      expect(await place(page), 'hidden rail: the column').toEqual({ rail: false, column: true, aboveComposer: true, sideScroll: 0 });
+      expect(await place(page), 'folded: nowhere, and no strip comes back').toEqual({ card: false, column: false, aboveComposer: false, sideScroll: 0 });
       await page.keyboard.press('i');
-      await page.waitForFunction(() => document.querySelector('.ref-inspector') !== null);
+      await page.waitForFunction(() => document.querySelector('#overview[data-open="true"]') !== null);
       await page.waitForTimeout(300);
-      expect(await place(page), 'shown again: the rail').toEqual({ rail: true, column: false, aboveComposer: false, sideScroll: 0 });
+      expect(await place(page), 'open again: the card').toEqual({ card: true, column: false, aboveComposer: false, sideScroll: 0 });
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();
     }
   }, 60_000);
 
-  it('1280: in the strips under the transcript, above the composer', async () => {
+  it('1280: in the floating card, opened by the Overview button; the chat draws no strip', async () => {
     const { ctx, page, errors } = await openSession(view(1280));
     try {
-      expect(await place(page)).toEqual({ rail: false, column: true, aboveComposer: true, sideScroll: 0 });
+      expect(await page.locator('.session-pane').getAttribute('data-overview')).toBe('float');
+      expect(await place(page), 'closed on arrival').toEqual({ card: false, column: false, aboveComposer: false, sideScroll: 0 });
+      await page.locator('.chat-head [data-command="toggle-overview"]').click();
+      await page.waitForFunction((sel) => document.querySelector(sel) !== null, CARD_HELPERS, { timeout: 20_000 });
+      expect(await place(page), 'open: the card').toEqual({ card: true, column: false, aboveComposer: false, sideScroll: 0 });
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('899: in the strips under the transcript, above the composer', async () => {
+    const { ctx, page, errors } = await openSession(view(899));
+    try {
+      expect(await place(page)).toEqual({ card: false, column: true, aboveComposer: true, sideScroll: 0 });
       await page.locator('.chat-strips .helpers-strip button[aria-expanded]').first().click();
       await page.waitForTimeout(200);
       const l = await lines(page);
@@ -164,7 +189,7 @@ describe('the Helpers section\'s place, by width', () => {
   it('360: collapsed, the head and line 1 of the first two running rows; open, one scroll body at most half the viewport', async () => {
     const { ctx, page, errors } = await openSession(view(360));
     try {
-      expect(await place(page)).toEqual({ rail: false, column: true, aboveComposer: true, sideScroll: 0 });
+      expect(await place(page)).toEqual({ card: false, column: true, aboveComposer: true, sideScroll: 0 });
       const collapsed = await page.evaluate(() => {
         const s = document.querySelector('.chat-strips .helpers-strip')!;
         const head = s.querySelector('button[aria-expanded]')!.getBoundingClientRect();
@@ -214,8 +239,9 @@ describe('the Helpers section\'s place, by width', () => {
   }, 60_000);
 });
 
-/** A workflow whose state group (running, its phase, its agents, its failures and its times) is wider than the rail's line, so
- *  the case below measures what H3's helpers-rail never reached: the rail, and a group that breaks (review 3123 F13). */
+/** A workflow whose state group (running, its phase, its agents, its failures and its times) is wider than the card's line, so
+ *  the case below measures what H3's helpers-rail never reached: the 320 column (the rail's, now the card's), and a group
+ *  that breaks (review 3123 F13). */
 const WIDE_FIXTURE: AppFixture = {
   ...FIXTURE,
   socketFrames: {
@@ -238,13 +264,16 @@ const railLines = (page: Page, root: string): Promise<{ split: string[]; twoLine
   return { split, twoLine };
 }, root);
 
-describe('the 1600 px rail\'s line 2 (review 3123 F13, session helpers HF2)', () => {
+describe('the 1600 px card\'s line 2 (review 3123 F13, session helpers HF2; the rail\'s until the overview card)', () => {
   it('a state group wider than the line takes two lines, and no fact or word splits across lines', async () => {
     const { ctx, page, errors } = await openSession(view(1600), WIDE_FIXTURE);
     try {
-      expect(await place(page)).toEqual({ rail: true, column: false, aboveComposer: false, sideScroll: 0 });
-      await page.waitForFunction(() => document.querySelector('.ref-inspector [data-helper-row="wf_00000000-bbb"]') !== null, null, { timeout: 20_000 });
-      const r = await railLines(page, '.ref-inspector [data-section="helpers"]');
+      expect(await place(page)).toEqual({ card: true, column: false, aboveComposer: false, sideScroll: 0 });
+      // The card shows its first OVERVIEW_ROWS rows (wave A's fold); this fixture's six running rows put the wide one past
+      // them, so the section's fold is opened first.
+      await page.locator(`${CARD_HELPERS} .insp-more`).click();
+      await page.waitForFunction(() => document.querySelector('#overview [data-helper-row="wf_00000000-bbb"]') !== null, null, { timeout: 20_000 });
+      const r = await railLines(page, CARD_HELPERS);
       expect(r.twoLine.length, 'the fixture holds a state group wider than the rail\'s line').toBeGreaterThan(0);
       expect(r.split, 'no fact or word splits across lines').toEqual([]);
       expect(errors).toEqual([]);

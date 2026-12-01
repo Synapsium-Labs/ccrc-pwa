@@ -32,15 +32,6 @@
   justify-content: space-between;
   padding: var(--sp-1) var(--sp-1) 0;
 }
-.wordmark {
-  font: var(--weight-medium) var(--fs-xl) / 1 var(--family-mono);
-  color: var(--ink-primary);
-}
-.wordmark::before {
-  content: '\276F';
-  color: var(--accent);
-  margin-right: 0.4em;
-}
 .fleet-count {
   font: var(--weight-regular) var(--fs-meta) / 1 var(--family-mono);
   font-variant-numeric: tabular-nums;
@@ -3469,10 +3460,13 @@ button.proj-card-pool::before {
    right group wraps or not, and the group takes the head's baseline from the wordmark, as the bare wordmark did. The wordmark
    keeps its one line and the face its one whole 32px cell. Where the right group cannot fit beside them (390 and below,
    with a session count) it takes a second row, as it already did at 360, and the head grows by one 32px cell: 76px against
-   48px at 390, the wordmark never wrapping. Layout only: no animation, filter or shadow. */
-.fleet-head > .fleet-id { flex: none; display: flex; align-items: center; gap: var(--sp-2); }
-.fleet-head .fleet-id > .wordmark { flex: none; white-space: nowrap; }
-.fleet-head .fleet-id > .face-mark { flex: none; }
+   48px at 390, the wordmark never wrapping. Layout only: no animation, filter or shadow. Since the rebrand to Overlord the
+   group is the `Lockup` primitive (the face left of `> Overlord_`), whose own sheet centres the two and keeps both whole.
+   Here it never shrinks, and it stands at the head's first row's top, set down by half of what a 44px door is taller than
+   the 32px character, so it is centred on the doors beside it. Not on the text baseline, where the lockup's top fell on a
+   half pixel (18.5px at 768, measured in the built page), and not centred on the row, which fell on one where the row
+   wraps (27.5px at 390): the character is pixel art drawn on whole pixels (design §2.2), and the row's top is one. */
+.fleet-head > .fleet-id { flex: none; align-self: flex-start; margin-block-start: calc((var(--tap-min) - 32px) / 2); }
 
 /* — centralised update management W3, Task 7: SettingsScreen's Updates section —
    The section is a hairline-topped block on the screen's own ground, not a
@@ -4436,16 +4430,24 @@ button.proj-card-pool::before {
 /* On a phone's detail pane it sits above the screen with the page's own side gutter. */
 .shell-detail > .auth-resume { margin: calc(var(--sp-2) + var(--safe-top)) var(--sp-4) var(--sp-2); }
 /* A phone's session view is one viewport tall (`.chat`'s 100dvh), so a banner above it would push the composer off the
-   bottom. With the banner there, the pane is the viewport's column and the chat takes what is left. */
+   bottom. With the banner there, the pane is the viewport's column and the chat takes what is left. The chat stands in
+   the session pane (`.session-pane`, the overview card's wrapper, `inspector/overview.css`), so the pane is the column's
+   item and is itself a column round the chat. */
 @media (max-width: 899.98px) {
-  .shell-detail:has(> .auth-resume):has(> .chat) {
+  .shell-detail:has(> .auth-resume):has(> .session-pane > .chat) {
     display: flex;
     flex-direction: column;
     height: 100dvh;
   }
   .shell-detail:has(> .auth-resume) > .auth-resume { flex: none; }
+  .shell-detail:has(> .auth-resume) > .session-pane {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
   /* `width`: a column's item with auto side margins (`.chat`'s centring) is sized to its content, not stretched. */
-  .shell-detail:has(> .auth-resume) > .chat {
+  .shell-detail:has(> .auth-resume) > .session-pane > .chat {
     flex: 1 1 auto;
     width: 100%;
     height: auto;

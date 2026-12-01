@@ -8,7 +8,7 @@ import { SECTION_LABEL } from './docsTree';
  *  narrow label shows its start. A directory or a section reads its own name; the index, and an address the reader would
  *  refuse, read "Docs". Every title ends with the console's name. */
 export function docsTabTitle(path: string, search: string): string {
-  const tail = 'Docs · ccrc';
+  const tail = 'Docs · Overlord';
   const parsed = parseDocsPage(path, search);
   if (!parsed.ok) return tail;
   const loc = parsed.loc;

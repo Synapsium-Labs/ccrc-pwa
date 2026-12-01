@@ -23,7 +23,7 @@ export const answerMarkLabel = (mark: AnswerMarkName, rowKind: unknown): string 
 
 /** Shown once per device, the first time any box is used. */
 export const ANSWER_MARK_EXPLAINER =
-  'Tick the questions you would let the Overlord answer and the tasks you would let it handle, and the answers you are not ' +
+  'Tick the questions you would let The Overlord answer and the tasks you would let it handle, and the answers you are not ' +
   'sure of. It learns from them. A tick gives it no authority, and you can untick at any time.';
 
 /** The per-device key that remembers the explainer was shown. */
@@ -33,7 +33,7 @@ export const ANSWER_MARK_EXPLAINED_KEY = 'ccrc.answerMarks.explained';
 export const ANSWER_MARK_UNMEASURED_NOTE = 'Could not read this mark';
 
 /** The group's label for a screen reader. */
-export const ANSWER_MARKS_LABEL = 'Your marks for the Overlord';
+export const ANSWER_MARKS_LABEL = 'Your marks for The Overlord';
 
 const isMarkView = (v: unknown): v is AnswerMarkView => {
   if (typeof v !== 'object' || v === null) return false;

@@ -6,7 +6,7 @@
 // no chip text running out of its pill (below 900 on Refined inside the rail's own sideways scroll, on Instrument
 // wrapped); from 900 the header's three doors show their words beside the glyph, below 900 they stay glyphs at 44 px;
 // and Instrument's interim header (the shared `SessionHeader`) at 1280 is no taller than it was on the base, and at
-// 900 no taller than the 188 px the coordinator accepted.
+// 900 no taller than the 201 px the coordinator accepted (188 until the overview card's Overview button, wave B).
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/session-header.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -28,8 +28,11 @@ const named = (v: AppView): string => `${v.skin}, ${v.theme}, ${v.width}px`;
 const BASE_HEAD_PX: Readonly<Record<string, number>> = { [PHOSPHOR]: 108.25, light: 108.25 };
 /** The same header at exactly 900, where the detail pane is narrowest and the worded doors squeeze the chip column:
  *  measured 187.63 px in both palettes at 2ca0659b5 (139.63 on the base). The coordinator accepted that growth; this
- *  bound stops it creeping (review 1078 F2). Never raise it: a taller header is fixed in the stylesheet. */
-const HEAD_900_PX = 188;
+ *  bound stops it creeping (review 1078 F2). Never raise it: a taller header is fixed in the stylesheet.
+ *  RAISED ONCE, BY RULING (the coordinator's ruling A, session overview card wave B, 2026-11-30): the Overview button is
+ *  the header's new door and the only door to the floating card at that width; glyph-only below 1280, it brings the header
+ *  to 200.8 px in both palettes. 201 holds until wave D slims the header to one line and re-pins a tighter bound. */
+const HEAD_900_PX = 201;
 
 // ---- the fixture: neutral names -----------------------------------------------------------------------------------
 const NOW = 1_792_362_479;

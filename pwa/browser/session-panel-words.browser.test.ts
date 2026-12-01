@@ -6,7 +6,8 @@
 // finished fold):
 //   - the panel says no condition word of the broker, none of their sentences and no bare `unmeasured`, in its text, its
 //     titles or its accessible names, and draws no subagent or delegated toggle and no recorded entry;
-//   - the Helpers section is drawn once (the strip under the transcript, or the rail's section at 1600 and up in Refined),
+//   - the Helpers section is drawn once (the strip under the transcript below the desk, or the overview card's section at a
+//     desk, in both skins: session overview card wave B, where the inspector rail held it at 1600 and up in Refined),
 //     and so is the worktrees section, whose rows each start their path on the screen;
 //   - nothing scrolls the page sideways, no page error is thrown, and on a touch screen the details door and the Helpers
 //     head take the tap floor;
@@ -120,6 +121,12 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
         try {
           await page.goto(`${server!.origin}/s/${ID}`);
           await page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
+          // Every door of the panel open includes the Overview button where the overview card floats, closed on arrival
+          // (session overview card wave B: at a desk the card holds the Helpers section, and a 1280 window's pane floats it).
+          await page.waitForFunction(() => document.querySelector('.session-pane[data-overview]') !== null, null, { timeout: 20_000 });
+          if (await page.locator('.session-pane[data-overview="float"]').count() > 0) {
+            await page.locator('.chat-head [data-command="toggle-overview"]').click();
+          }
           await page.waitForFunction(() => document.querySelector('[data-helper-row]') !== null || document.querySelector('.helpers-strip') !== null, null, { timeout: 20_000 });
           const door = page.getByRole('button', { name: 'Session details' });
           if (await door.count() > 0 && await door.getAttribute('aria-expanded') === 'false') await door.click();

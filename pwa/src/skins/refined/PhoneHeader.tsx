@@ -14,7 +14,7 @@
 // (S17). The bell is Settings' (its notifications section renders it), one tap from the Settings door. Every count comes
 // from a shared function (`fleetSummary`, `poolLagText`); this file holds markup and its own class names only.
 import type { ReactNode } from 'react';
-import { Door, Icon, Wordmark } from '@ccrc/ui';
+import { Door, Icon, Lockup } from '@ccrc/ui';
 import { commandDoor } from '../../command/door';
 import { FaceMark } from '../../face/FaceMark';
 import { AccountsStrip } from '../../fleet/AccountsStrip';
@@ -36,8 +36,8 @@ export function PhoneHeader(): ReactNode {
   return (
     <header className="ref-phone-head">
       <div className="ref-phone-row">
-        <Wordmark className="ref-phone-mark" />
-        <FaceMark />
+        {/* The lockup L1: the live face left of the word, one mark (the rebrand to Overlord, design §2.2). */}
+        <Lockup face={<FaceMark />} className="ref-phone-mark" />
         <div className="ref-phone-doors">
           <Door {...commandDoor('go-settings')} glyph={<Icon name="settings" />} aria-label="Settings" className="ref-phone-door min-w-tap justify-center">
             {null}

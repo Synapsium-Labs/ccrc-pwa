@@ -35,7 +35,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'integrations', title: 'Integrations' },
   // Settings › Overlord (Overlord W1 home C, slug `settings-gains-an-overlord-section`): its index row, its page and its "Go to"
   // entry are drawn only while the server advertises `overlord-v1`; without the word `/settings/overlord` draws the index.
-  { id: 'overlord', title: 'Overlord' },
+  { id: 'overlord', title: 'The Overlord' },
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
@@ -48,7 +48,7 @@ export const ROUTES: readonly Route[] = [
   { id: 'home', pattern: /^\/$/, title: 'Home', top: false, path: '/' },
   // The Overlord's place (spec 2026-11-09 §4, C8): drawn only while the server advertises `overlord-v1`; without the word the
   // route replaces to the Fleet (`OverlordRoute`).
-  { id: 'overlord', pattern: /^\/overlord\/?$/, title: 'Overlord', top: true, path: '/overlord' },
+  { id: 'overlord', pattern: /^\/overlord\/?$/, title: 'Throne Room', top: true, path: '/overlord' },
   // The Fleet keeps a path of its own (slug `fleet-and-place-take-paths`): every go-fleet door names `FLEET_PATH`, below.
   { id: 'fleet', pattern: /^\/fleet\/?$/, title: 'Fleet', top: true, path: '/fleet' },
   { id: 'session', pattern: /^\/s\/([^/]+)\/?$/, title: 'Session', top: false, path: null },

@@ -217,7 +217,7 @@ describe('the face', () => {
       advance(MOOD_PLAY_MS);
       act(() => store.setState({ sessions: quest('working') }));
       expect(label().endsWith(': a session has a question for you')).toBe(true);
-      expect(label()).toMatch(/^The Orb alert:/);
+      expect(label()).toMatch(/^The Dark Lord alert:/);
       expect(label()).not.toContain('a session is working');
     });
 
@@ -294,15 +294,17 @@ describe('the face', () => {
 
   it("the face's name says the cause", () => {
     mountFace(heard());
-    expect(face().getAttribute('aria-label')).toBe('The Orb asleep: its eye closed in a downward curve, with small letter Zs drifting up: nothing needs anyone');
+    // The default character, the Dark Lord (the rebrand to Overlord, design §2.3).
+    expect(face().getAttribute('aria-label')).toBe('The Dark Lord asleep: both eyes closed to thin lines, with small letter Zs drifting up, opening one eye at a time to peek: nothing needs anyone');
   });
 
   it('it wears the chosen character', () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
     mountFace(heard());
+    act(() => { setCharacter('orb'); });
+    expect(face().getAttribute('aria-label')).toMatch(/^The Orb/);
     act(() => { setCharacter('dark-lord'); });
     expect(face().getAttribute('aria-label')).toMatch(/^The Dark Lord/);
-    act(() => { setCharacter('orb'); });
   });
 
   it('timers are cleared on unmount', () => {
@@ -361,7 +363,7 @@ describe('the bars', () => {
     ['Refined\'s phone header', REFINED, 390],
   ];
   for (const [name, skin, width] of cases) {
-    it(`${name} shows one face, straight after the wordmark`, () => {
+    it(`${name} shows one face beside the wordmark: the lockup's character, drawn on its left`, () => {
       vi.useRealTimers();
       stubMedia(width);
       act(() => { setSkin(skin); navigate('/'); });
@@ -375,14 +377,18 @@ describe('the bars', () => {
       const named = screen.getAllByRole('img', { name: /not heard yet: the runs/ });
       expect(named).toEqual([faces[0]]);
       expect(faces[0]!.closest('button, a')).toBeNull();
-      // Instrument's wordmark is inside the home door, inside the doors-only nav: the face follows that nav.
-      if (skin === INSTRUMENT) expect(faces[0]!.previousElementSibling).toBe(mark!.closest('nav'));
-      else expect(faces[0]!.previousElementSibling).toBe(mark);
+      // Instrument's wordmark is inside the home door, inside the doors-only nav: the face comes just before that nav.
+      // Refined's bars draw the `Lockup` (the rebrand to Overlord, design §2.2): the face, then the wordmark, in one box.
+      if (skin === INSTRUMENT) expect(faces[0]!.nextElementSibling).toBe(mark!.closest('nav'));
+      else {
+        expect(faces[0]!.nextElementSibling).toBe(mark);
+        expect(faces[0]!.parentElement?.matches('[data-lockup="bar"]')).toBe(true);
+      }
       act(() => { navigate('/'); setSkin(REFINED); });
     });
   }
 
-  it('the shared fleet head (Instrument on a phone) shows one face, straight after the wordmark', () => {
+  it('the shared fleet head (Instrument on a phone) shows one face beside the wordmark, in the lockup', () => {
     vi.useRealTimers();
     stubMedia(390);
     act(() => { setSkin(INSTRUMENT); navigate('/'); });
@@ -392,11 +398,12 @@ describe('the bars', () => {
     expect(faces).toHaveLength(1);
     const head = document.querySelector('header.fleet-head');
     expect(head).not.toBeNull();
-    const mark = head!.querySelector('.wordmark');
+    const mark = head!.querySelector('[data-wordmark]');
     expect(mark).not.toBeNull();
     const named = screen.getAllByRole('img', { name: /not heard yet: the runs/ });
     expect(named).toEqual([faces[0]]);
-    expect(faces[0]!.previousElementSibling).toBe(mark);
+    expect(faces[0]!.nextElementSibling).toBe(mark);
+    expect(faces[0]!.parentElement?.matches('.fleet-id[data-lockup="bar"]')).toBe(true);
     act(() => { navigate('/'); setSkin(REFINED); });
   });
 });

@@ -482,7 +482,7 @@ export function earlierWords(d: Extract<ChatEntry, { kind: 'divider' }>): string
   return d.earlier === 'readable' ? `Show generation ${d.gen.n}` : `Read generation ${d.gen.n} in ccrc history`;
 }
 
-export const PANE_TURN_WORDS = "Typed in the Overlord's pane, not from the console";
+export const PANE_TURN_WORDS = "Typed in The Overlord's pane, not from the console";
 /** A prompt ccrc typed, named: "ccrc: mail nudge". */
 export const ccrcLineWords = (name: string): string => `ccrc: ${name.replace(/-/g, ' ')}`;
 export const messageLinkWords = (id: number): string => `Operator message ${id}`;
@@ -503,7 +503,7 @@ export const SHOW_OLDER_WORDS = 'Show older';
 /** An older page that could not be read: everything drawn stays, and the control stays for a retry. */
 export const OLDER_PAGE_UNREACHABLE_WORDS = 'Older messages could not be read now. Try again.';
 /** A server below PR B records no replies; the conversation shows only the operator's side and the live transcript. */
-export const NO_REPLIES_WORDS = "This server does not record the Overlord's replies.";
+export const NO_REPLIES_WORDS = "This server does not record The Overlord's replies.";
 export const REPLIES_UNMEASURED_WORDS = 'Replies could not be read';
 /** The thread holds the newest `CHAT_PAGE_ROWS` messages; this line says so when the door answers that older ones exist but names
  *  no cursor for them (the control needs one). */
