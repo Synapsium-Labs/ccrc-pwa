@@ -167,6 +167,52 @@ describe('the migration report and put back (D-8186)', () => {
     expect(r.plan.migrationById(id)!.report!.movedSince).toEqual(['AAA-2']);
   });
 
+  it('F5b: a restore Linear refuses for good, the read still showing the moved value, is given up on and listed; put back finishes and goes on to the next row', async () => {
+    const r = await migRig();
+    r.addIssue(1); r.addIssue(2);
+    const id = await r.applied([leaf(1, 'k1'), leaf(2, 'k2')]);
+    r.override.current = (ask) => (ask.pass === 'put-back' && ask.op === 'issueUpdate' && ask.input['id'] === U(102) ? fail('linear-invalid') : undefined);   // the last move, handled first
+    await putBack(r, id);
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('put-back');
+    expect(m.report!.putBackFailed).toEqual([expect.objectContaining({ identifier: 'AAA-2', word: 'linear-invalid' })]);
+    expect(r.issues.get(U(102))!.projectId).not.toBeNull();                                  // left as the migration moved it
+    expect(r.issues.get(U(101))).toMatchObject({ projectId: null, title: 'Issue 1' });         // the next row was put back
+    expect(putBackAsks(r).filter((a) => a.op === 'issueUpdate' && a.input['id'] === U(102))).toHaveLength(1);   // never sent again
+    expect(r.plan.movesOf(id).filter((x) => x.kind === 'issue').every((x) => x.revertedAt !== null)).toBe(true);
+    expect(r.mig.view(id)!.report!.putBackFailed).toHaveLength(1);
+  });
+
+  it('F5b: a restore refused for good whose read shows the restored value is reverted, not listed', async () => {
+    const r = await migRig();
+    r.addIssue(1); r.addIssue(2);
+    const id = await r.applied([leaf(1, 'k1'), leaf(2, 'k2')]);
+    r.override.current = (ask) => {
+      if (ask.pass === 'put-back' && ask.op === 'issueUpdate' && ask.input['id'] === U(102)) {
+        Object.assign(r.issues.get(U(102))!, { projectId: null, milestoneId: null, title: 'Issue 2', description: 'Body 2' });   // it had landed
+        return fail('linear-invalid');
+      }
+      return undefined;
+    };
+    await putBack(r, id);
+    const m = r.plan.migrationById(id)!;
+    expect(m.report!.putBackFailed ?? []).toEqual([]);
+    expect(m.report!.movedSince).toEqual([]);
+    expect(r.plan.movesOf(id).filter((x) => x.kind === 'issue').every((x) => x.revertedAt !== null)).toBe(true);
+  });
+
+  it('F5b: an unknown answer (maybe sent) is tried again, never given up on', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    const id = await r.applied([leaf(1, 'k1')]);
+    let n = 0;
+    r.override.current = (ask) => (ask.pass === 'put-back' && ask.op === 'issueUpdate' && (n += 1) <= 3 ? fail('timeout', true) : undefined);
+    await putBack(r, id);
+    expect(n).toBeGreaterThan(3);
+    expect(r.plan.migrationById(id)!.report!.putBackFailed ?? []).toEqual([]);
+    expect(r.issues.get(U(101))).toMatchObject({ projectId: null, title: 'Issue 1' });
+  });
+
   it('put back drops the ticket of a move row that never applied, as well as the applied ones (security review)', async () => {
     const r = await migRig();
     r.addIssue(1);

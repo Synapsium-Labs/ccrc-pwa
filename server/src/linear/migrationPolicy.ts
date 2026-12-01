@@ -384,9 +384,33 @@ export function issueVerdict(o: {
   if (named.length > 0 && sameOn(o.read, o.expect, named)) return 'applied';
   if (o.before === null) return 'hold';
   if (!snapshotHolds(o.before, o.read)) return 'skip';
-  if (o.refusal !== null && !o.refusal.maybeSent && linearFailureClass(o.refusal) === 'fail') return 'terminal';
+  if (o.refusal !== null && definitiveRefusal(o.refusal)) return 'terminal';
   return o.sends < MIGRATION_SEND_BUDGET ? 'resend' : 'hold';
 }
+
+/** A refusal Linear gave for good (P7): class `fail` and not maybe sent. Anything else (a hold-class word, a word outside the grammar,
+ *  a maybe-sent one) may have landed or may pass, so it proves nothing. */
+export const definitiveRefusal = (r: { word: string; maybeSent: boolean }): boolean => !r.maybeSent && linearFailureClass(r) === 'fail';
+
+/** What one moved issue's Put back write comes to after Linear refused its restore for good, from a fresh read (final review F5b, P7's
+ *  rule for Put back): the read shows the restored value (`restored`: the write had landed), still shows the moved value (`give-up`:
+ *  list it as a put-back failure and go on), shows neither (`moved`: it changed since, listed as moved since), or could not be read
+ *  (`unread`: the row stays and the tick tries again). A restore Linear did not refuse for good never comes here: it is tried again. */
+export function putBackRefusalVerdict(o: { before: IssueSnapshot; expect: Partial<IssueSnapshot>; read: IssueSnapshot | 'gone' | 'unread' }):
+  'restored' | 'give-up' | 'moved' | 'unread' {
+  if (o.read === 'unread') return 'unread';
+  if (o.read === 'gone') return 'moved';
+  if (snapshotHolds(o.before, o.read)) return 'restored';
+  const named = FIELDS.filter((f) => f in o.expect);
+  return named.length > 0 && sameOn(o.read, o.expect, named) ? 'give-up' : 'moved';
+}
+
+/** The counter of the write a move row would send next, as `issueVerdict`'s budget reads it (P7; final review F5a). An adopted row has
+ *  the state's alone (its sends are the sync's). A closer's comment carries a request id, so a resend can never duplicate it (Linear
+ *  answers `conflict` for one made already, which reads as made): it is exempt from the budget, and counts 0 until it is made. Its
+ *  state write is budgeted, and holds `write-uncertain` past the budget as before. */
+export const budgetedSends = (o: { adopted: boolean; commented: boolean; stateSends: number }): number =>
+  o.adopted || o.commented ? o.stateSends : 0;
 
 /** The failed-cutover proof (P8), through the sync's own create recovery. `failed` is the first object the apply needs whose
  *  binding is failed; `probe` what the report holds of the one probe. No failed object: go on. A failed object with no probe

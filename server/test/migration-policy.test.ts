@@ -5,7 +5,7 @@ import {
   type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
 } from '../src/linear/migrationPolicy.js';
 import {
-  awaitsFollowUp, bindingRefusalOf, cutoverSubject, cutoverVerdict, executorTurn, hierarchyStateOf, proposeMail, failedReportItemInput, issueVerdict, migrationSettled, MIGRATION_SEND_BUDGET, putBackVerdict, startVerdict,
+  awaitsFollowUp, bindingRefusalOf, budgetedSends, definitiveRefusal, putBackRefusalVerdict, cutoverSubject, cutoverVerdict, executorTurn, hierarchyStateOf, proposeMail, failedReportItemInput, issueVerdict, migrationSettled, MIGRATION_SEND_BUDGET, putBackVerdict, startVerdict,
   type MigrationFacts,
 } from '../src/linear/migrationPolicy.js';
 import { ISSUE_MOVE_FIELDS, OWNED_FIELDS } from '../src/linear/driftPolicy.js';
@@ -638,6 +638,35 @@ describe('failedReportItemInput and the shared lists (P8)', () => {
   });
   it('MIGRATION_SEND_BUDGET is the backoff length', () => {
     expect(MIGRATION_SEND_BUDGET).toBe(PLAN_SYNC_BACKOFF_MS.length);
+  });
+});
+
+describe('putBackRefusalVerdict and budgetedSends (final review F5)', () => {
+  const was = snap({ team: 'TEAM-A', project: null });
+  const moved = snap({ team: 'TEAM-B', project: 'p-2' });
+  const expectMoved: Partial<IssueSnapshot> = { team: 'TEAM-B', project: 'p-2' };
+  const v = (read: IssueSnapshot | 'gone' | 'unread') => putBackRefusalVerdict({ before: was, expect: expectMoved, read });
+  it('the read shows the restored value: restored; still the moved value: give-up; neither or gone: moved; unread: unread', () => {
+    expect(v(was)).toBe('restored');
+    expect(v(moved)).toBe('give-up');
+    expect(v(snap({ team: 'TEAM-C' }))).toBe('moved');
+    expect(v('gone')).toBe('moved');
+    expect(v('unread')).toBe('unread');
+  });
+  it('an expect that names no field never gives up', () => {
+    expect(putBackRefusalVerdict({ before: was, expect: {}, read: moved })).toBe('moved');
+  });
+  it('definitiveRefusal: class fail and not maybe sent only', () => {
+    expect(definitiveRefusal({ word: 'linear-invalid', maybeSent: false })).toBe(true);
+    expect(definitiveRefusal({ word: 'linear-invalid', maybeSent: true })).toBe(false);
+    expect(definitiveRefusal({ word: 'timeout', maybeSent: true })).toBe(false);
+    expect(definitiveRefusal({ word: 'rate-limited', maybeSent: false })).toBe(false);
+  });
+  it('a closer comment is exempt from the send budget (F5a): 0 until it is made, then the state sends; an adopted row has the state sends', () => {
+    expect(budgetedSends({ adopted: false, commented: false, stateSends: 0 })).toBe(0);
+    expect(budgetedSends({ adopted: false, commented: true, stateSends: 3 })).toBe(3);
+    expect(budgetedSends({ adopted: true, commented: false, stateSends: 2 })).toBe(2);
+    expect(issueVerdict({ refusal: { word: 'timeout', maybeSent: true }, sends: budgetedSends({ adopted: false, commented: false, stateSends: 0 }), read: snap({ team: 'TEAM-A' }), before: snap({ team: 'TEAM-A' }), expect: { team: 'TEAM-B' } })).toBe('resend');
   });
 });
 

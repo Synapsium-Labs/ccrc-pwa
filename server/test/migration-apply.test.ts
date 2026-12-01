@@ -1219,6 +1219,28 @@ describe('the executor (P7, P8, P9; D-9222)', () => {
     expect(r.plan.migrationById(id)!.report!.waitingWhy!['AAA-2']).toBe('write-uncertain');
   });
 
+  it("F5a: the comment is exempt from the send budget: past it the comment is still sent, a `conflict` answer reads as made, and the close goes on to its state send", async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let comments = 0;
+    const why: unknown[] = [];
+    r.override.current = (ask) => {
+      if (ask.op === 'issueComment' && ask.input['issueId'] === S2) { comments += 1; return comments <= MIGRATION_SEND_BUDGET ? fail('timeout', true) : conflict; }
+      return undefined;
+    };
+    const id = await r.approved([entry(2, 'stale')]);
+    for (let i = 0; i < MIGRATION_SEND_BUDGET + 4 && r.stateOf(id) !== 'applied'; i += 1) {
+      await r.tick();
+      why.push(r.plan.migrationById(id)!.report?.waitingWhy);
+    }
+    expect(comments).toBe(MIGRATION_SEND_BUDGET + 1);                 // the (budget + 1)th send is the one that answers conflict
+    expect(rowOf(r, id, 2).after['commented']).toBe(true);
+    expect(rowOf(r, id, 2).after['commentSends']).toBe(MIGRATION_SEND_BUDGET + 1);
+    expect(stateSends(r)).toHaveLength(1);                            // the close went on to its state send
+    expect(r.stateOf(id)).toBe('applied');
+    expect(JSON.stringify(why)).not.toContain('write-uncertain');     // never held by the comment
+  });
+
   it("a share-budget refusal spends no send budget: it gives its mark back, and no write-uncertain is ever set", async () => {
     const r = await migRig();
     r.addIssue(2);

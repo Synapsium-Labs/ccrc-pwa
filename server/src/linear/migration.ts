@@ -46,9 +46,9 @@ import { LinearRollout, type RolloutDeps } from './rollout.js';
 import { rolloutOwnerItemInput, rolloutOwnerItemTitle } from './rolloutPolicy.js';
 import type { LinearStoreRead } from './store.js';
 import {
-  applySteps, awaitsFollowUp, bindingRefusalOf, checkMap, closerRelation, countsOfMap, cutoverSubject, cutoverVerdict, declareMail, executorTurn, expectOfOwned, failedReportItemInput, finishedComment,
+  applySteps, awaitsFollowUp, bindingRefusalOf, budgetedSends, checkMap, closerRelation, countsOfMap, cutoverSubject, cutoverVerdict, declareMail, executorTurn, expectOfOwned, failedReportItemInput, finishedComment,
   hierarchyStateOfRow, issueVerdict, mapItemInput, MIGRATION_SEND_BUDGET, parseMapProposal, resolveMapProposal,
-  programmeOfEntry, proposeMail, putBackSteps, putBackVerdict, reconcileMove, replacementComment, reportCounts,
+  definitiveRefusal, programmeOfEntry, proposeMail, putBackRefusalVerdict, putBackSteps, putBackVerdict, reconcileMove, replacementComment, reportCounts,
   reportItemInput, returnMail, shedTaken, startVerdict, NO_TEAM_KEY, ticketKeyOf, ticketKindOf,
   snapshotHolds, migrationOfProject, type CloserRelation, type IssueAfter, type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
 } from './migrationPolicy.js';
@@ -804,11 +804,10 @@ export class LinearMigration {
     const b = adopted ? this.deps.plan.bindingsOf(String(row.after['key'] ?? '')).find((x) => x.id === id) : undefined;
     return bindingRefusalOf({ adopted, binding: b === undefined ? null : { state: b.state, failedWord: b.failedWord }, kept: row.after['refusal'] });
   }
-  /** The counter of the write a row would send next (P7): the comment's until it is made, then the state's; an adopted row has the
-   *  state's alone (its sends are the sync's, counted here only when a failed binding is sent again). */
+  /** The counter of the write a row would send next (P7), as the verdict's budget reads it: `budgetedSends`'s (L1), over this row's
+   *  marks. A closer's comment is exempt from the budget (final review F5a). */
   private nextSends(row: MoveRowStored): number {
-    const adopted = typeof row.after['ticketId'] === 'number';
-    return adopted || row.after['commented'] === true ? num(row.after['stateSends']) : num(row.after['commentSends']);
+    return budgetedSends({ adopted: typeof row.after['ticketId'] === 'number', commented: row.after['commented'] === true, stateSends: num(row.after['stateSends']) });
   }
   /** The durable `report.failed` entry of an issue the executor gave up on, written once, before the row is set aside or flagged. */
   private recordFailed(m: MigrationRow, identifier: string, word: string): void {
@@ -1179,8 +1178,9 @@ export class LinearMigration {
           : e.class === 'superseded' ? 'ccrc\'s migration closed this issue as superseded by the related issue; nothing was deleted.'
             : replacementComment(home, linking.mode, null);
       if (after['commented'] !== true) {
+        // The comment is exempt from the send budget (final review F5a): its request id makes a resend safe, so an unknown answer is
+        // sent again on a later tick and its ok or `conflict` answer is the evidence; `commentSends` only counts.
         const n = num(after['commentSends']);
-        if (n >= MIGRATION_SEND_BUDGET) { this.turn.why.set(e.identifier, 'write-uncertain'); return; }
         mark({ commentSends: n + 1, refusal: null });
         const comment = await this.callIn(budget, { ...base, op: 'issueComment', fields: ['body'], input: { requestId: uuidOf(`migration:${m.id}:${e.issue}:comment`), issueId: e.issue, body: withCcrcProvenance(egress(text)) } });
         if (comment.ok || (comment.word === 'linear-invalid' && comment.detail === 'conflict')) mark({ commented: true });   // `conflict`: a comment made already (the request id)
@@ -1300,6 +1300,21 @@ export class LinearMigration {
       const stepped = await this.putBackStep(m, steps[0]!, row, slot, entries, held);
       if (stepped === 'taken') { this.putBackTaken(m, report, movedSince, row, now); continue; }
       if (stepped === 'failed') { this.saveMovedSince(m, report, movedSince, now); return; }
+      if (typeof stepped === 'object') {
+        // Linear refused this restore for good (final review F5b): P7's rule, the read first. One row that can never be restored must not
+        // hold the executor's one turn, so it is given up on and listed, and Put back goes on to the next row.
+        const again = await this.readIssue(m, slot, row.linearId!);
+        if (held()) { this.putBackTaken(m, report, movedSince, row, now); continue; }
+        const verdict = putBackRefusalVerdict({ before: row.before!, expect: expectOf(row.after), read: again });
+        if (verdict === 'unread') { this.saveMovedSince(m, report, movedSince, now); return; }
+        if (verdict === 'moved') movedSince.add(row.identifier ?? row.linearId!);
+        if (verdict === 'give-up') {
+          const id = row.identifier ?? row.linearId!;
+          report.putBackFailed = [...(report.putBackFailed ?? []).filter((f) => f.identifier !== id), { identifier: id, word: stepped.refused, at: this.deps.now() }];
+          tx(this.deps.coord.db, () => { plan.setMove(row.id, { revertedAt: this.deps.now() }); this.saveMovedSince(m, report, movedSince, now); });
+          continue;
+        }
+      }
       plan.setMove(row.id, { revertedAt: this.deps.now() });
     }
     // The created objects only once every moved issue is handled: a project is canceled after its issues left it.
@@ -1358,7 +1373,7 @@ export class LinearMigration {
 
   /** One moved issue restored from its `before` (state, project, milestone, parent, team, title and description), in its key's
    *  flight, on lane `migration` with pass `put-back`. */
-  private async putBackStep(m: MigrationRow, step: ReturnType<typeof putBackSteps>['steps'][number], row: MoveRowStored, slot: SlotInfo, entries: NonNullable<ReturnType<LinearDirectoryRead['get']>>, held: () => boolean): Promise<'restored' | 'failed' | 'taken'> {
+  private async putBackStep(m: MigrationRow, step: ReturnType<typeof putBackSteps>['steps'][number], row: MoveRowStored, slot: SlotInfo, entries: NonNullable<ReturnType<LinearDirectoryRead['get']>>, held: () => boolean): Promise<'restored' | 'failed' | 'taken' | { refused: string }> {
     if (step.linearId === null) return 'restored';
     const was = row.before!;
     const team = slot.teams.find((t) => t.key.toUpperCase() === was.team.toUpperCase());
@@ -1374,7 +1389,9 @@ export class LinearMigration {
       });
       const limit = rateOf(out);
       if (limit !== null) this.restUntil = this.deps.now() + limit.retryAfterS * 1000;
-      return out.ok ? 'restored' as const : 'failed' as const;
+      if (out.ok) return 'restored' as const;
+      // Refused for good (class `fail`, not maybe sent): the caller reads the issue and decides (final review F5b); any other refusal is tried again.
+      return definitiveRefusal({ word: out.word, maybeSent: 'maybeSent' in out && out.maybeSent }) ? { refused: out.word } : 'failed' as const;
     });
   }
 }
