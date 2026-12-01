@@ -18,6 +18,11 @@ export interface FlowBriefShadowInput {
 
 const utf8 = (s: string): number => new TextEncoder().encode(s).length;
 
+/** The sixth word, recorded by `dispatchRun` when composing the shadow threw (Flows wave 3a, carried from wave 2's review):
+ *  the brief mail still goes, and the row says the shadow failed rather than leaving none, which would read as "no brief
+ *  queued". Spelled here, beside the five, so the vocabulary has one home. */
+export const FLOW_BRIEF_FAILED = 'flow-brief:failed';
+
 /** One of five words: `flow-brief:no-flow`, `flow-brief:unreadable programme` (the pin could not be read, D-9213),
  *  `flow-brief:unreadable <id>@<v>`, `flow-brief:no-block <id>@<v>`, or
  *  `flow-brief:composed <id>@<v> bytes=<n> today=<n> missing=<vars|none>`. */
