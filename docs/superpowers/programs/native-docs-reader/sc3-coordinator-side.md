@@ -267,7 +267,9 @@ The spec's §7 and D-9235 say the narrower rule.
 | `b82d9fd447` | F1 (red) | the page's command, read from the page itself and typed literally with an envelope's head values on a fixture repository: it shows the document in every section, and a path holding a quote, a substitution, a backtick, `$`, `;`, `&`, `\|`, `<`, a space or `*` must print the fallback and create nothing in the working directory; the decider's own cases. **10 failed, 39 passed (49)** |
 | `1481cc804c` | F1 | `isCommandSafeDocPath` in the path rule; the page's paragraph on the fallback; the injection case types the command and reads the working directory before the head's line. **49 passed (49)** |
 | `fee606fb81` | F3, F4 | the zero-width cases say what they pin (the character carried as data; the defence is the strip upstream and the path grammar); a slug with a trailing or leading encoded space is bad-request |
-| this round's last commit | F2, F5 | FR1-M3's count, the runner-argument statement in §6, this section, the spec's and D-9235's narrower rule |
+| `acba268b54` | F2, F5 | FR1-M3's count, the runner-argument statement in §6, this section, the spec's and D-9235's narrower rule |
+| the merge of `main` at `fae0add697` | (#3994) | a clean merge (the probe answered 0) |
+| this round's last commit | the shared predicate | `parseProgrammeSlug` asks `isProgramSlug` (`shared/ledgers.ts`, from #3994) and keeps its name, callers and answer; this note's lines |
 
 Mutation rows, each alone, then restored:
 
@@ -289,4 +291,16 @@ Run at this round's tip, on the test box, one file at a time; all passed: `doc-c
 `refusal-status` 28, `deviation-refs` 35, `anchors` 9, `citations` 4, `growth-check` 63 and 3 skipped, `ownership` 15,
 `coord-policy-rings` 23; the rings directory **12 files, 138**; the single-definition directory **56 files, 1,780 and 1
 skipped**, after `advance-switches` timed out at 20 s in the directory run again and passed alone, 53. Both compile checks
+exit 0.
+
+**The shared slug predicate.** `main` moved to `fae0add697` (#3994), which added one shared predicate, `isProgramSlug` in
+`shared/ledgers.ts`, and a ratchet in the single-definition vocabularies guard: the untrimmed-shape test may be written only
+by that predicate and the six copies older than it. `parseProgrammeSlug` wrote it too. Merged first, then red on the merged
+tree before the change: `vocabularies` **1 failed, 170 passed (171)**, naming `server/src/coord/docCommentsPolicy.ts` as a
+holder outside the list. Then `parseProgrammeSlug` answers the slug when `isProgramSlug` says yes and null otherwise, with no
+copy of the grammar: `vocabularies` **171 passed (171)**. The slug cases run unchanged: `doc-comments-coord` **21 passed
+(21)**. FR2-M3's row above was measured on the old body; the equality half now lives in the shared predicate, which #3994
+owns. Counts re-checked at the merged head, since #3994 added no route: `auth-gate` 471, `box-token-census` 109,
+`overlord-other-lanes-census` 56, `ccrc-api` 453, `ccrc-api-closed` 53, all passed, so no count in this note moved. Also
+passed: `doc-comments-no-words` 20, `single-definition/doc-comments` 3, `doc-comments-envelope` 49. Both compile checks
 exit 0.

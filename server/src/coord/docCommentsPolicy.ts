@@ -34,7 +34,7 @@ import {
   type ProgrammeLifecycle, type ProgrammeRunFacts,
 } from '../../../shared/programmeLifecycle.js';
 import type { DocCommentRefusal } from '../../../shared/refusal.js';
-import { shapeProgramSlug } from '../../../shared/api.js';
+import { isProgramSlug } from '../../../shared/ledgers.js';
 
 /** What the owner read is asked: the document's place, the pin's branch (null when the pin names none), and the
  *  project's resolved default branch (measured before the read; the route answers `owner-unmeasured` without one). */
@@ -373,13 +373,11 @@ export function parseCoordCaller(raw: unknown): { readonly byId: string; readonl
     ? { byId, byUuid } : null;
 }
 
-/** The list door's programme slug (review 4591 F2): the one programme slug grammar (`shapeProgramSlug`: letters, digits, `_`
- *  and `-`, at most `PROGRAM_SLUG_MAX_CHARS`), held exactly as the lifecycle's start door holds it, so a slug the grammar would
- *  trim is not this slug. Null: refused. */
+/** The list door's programme slug (review 4591 F2): the one programme slug grammar, asked of the shared predicate
+ *  `isProgramSlug` (shared/ledgers.ts: `shapeProgramSlug`'s letters, digits, `_` and `-`, at most `PROGRAM_SLUG_MAX_CHARS`,
+ *  held exactly), so a slug the grammar would trim is not this slug. Null: refused. */
 export function parseProgrammeSlug(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const shaped = shapeProgramSlug(raw);
-  return shaped.ok && shaped.slug === raw ? raw : null;
+  return isProgramSlug(raw) ? raw : null;
 }
 
 /** The facts the answer rule reads off a stored comment. */
