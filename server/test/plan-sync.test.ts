@@ -490,6 +490,39 @@ describe('every outcome has one handling', () => {
     expect(mails(r).filter((m) => m.subject.includes('programme'))).toHaveLength(row.mails);
   });
 
+  // D-9222: the table per word, pinned before it moves to `linearFailureClass` (planSyncPolicy). Green on the old `onFailure`.
+  it('D-9222: linear-unauthorised holds the workspace, leaves the binding pending, refuses the slot and mails nothing', async () => {
+    const r = await rig();
+    r.respond.current = (ask) => (ask.op === 'initiativeCreate' ? fail('linear-unauthorised') : defaultRespond(ask, 0));
+    await r.sync.tick(afterDebounce(r));
+    expect(bindingOfKind(r, 'programme')).toMatchObject({ state: 'pending', failedWord: null });
+    expect(r.rejected).toEqual([{ slot: SLOT, digest: DIGEST }]);
+    expect(dueAt(r)).toBeGreaterThan(r.t.now);
+    expect(mails(r)).toEqual([]);
+  });
+
+  it('D-9222: not-configured sets the workspace aside: the binding stays pending, nothing fails, nothing is mailed, and no hold is kept', async () => {
+    const r = await rig();
+    r.respond.current = (ask) => (ask.op === 'initiativeCreate' ? fail('not-configured') : defaultRespond(ask, 0));
+    await r.sync.tick(afterDebounce(r));
+    expect(bindingOfKind(r, 'programme')).toMatchObject({ state: 'pending', failedWord: null });
+    expect(r.rejected).toEqual([]);
+    expect(mails(r)).toEqual([]);
+  });
+
+  it('D-9222: every other word fails the binding with itself (the default arm), and an outside-table unreachable never does with its own word', async () => {
+    for (const word of ['policy-denied', 'linear-forbidden', 'linear-invalid', 'status-missing'] as const) {
+      const r = await rig();
+      r.respond.current = (ask) => (ask.op === 'initiativeCreate' ? fail(word as never) : defaultRespond(ask, 0));
+      await r.sync.tick(afterDebounce(r));
+      expect(bindingOfKind(r, 'programme'), word).toMatchObject({ state: 'failed', failedWord: word });
+    }
+    const r = await rig();
+    r.respond.current = (ask) => (ask.op === 'initiativeCreate' ? { ok: false, word: 'unreachable', maybeSent: true, outsideTable: true } : defaultRespond(ask, 0));
+    await r.sync.tick(afterDebounce(r));
+    expect(bindingOfKind(r, 'programme')).toMatchObject({ state: 'pending', failedWord: null });
+  });
+
   // D-9132: a plain `unreachable` (a transport failure, nothing answered) only holds: it never fails the binding, however many
   // passes run. The same word with `outsideTable` (Linear answered, outside the closed table) is the malformed row's.
   it('D-9132: a plain unreachable, maybe sent, only holds however many passes run, and mails nothing', async () => {
