@@ -53,8 +53,8 @@ already carries in its final form).
 - **The secret mask:** the read answers programme titles a coordinator wrote, so it is in `MASKED_GET_ROUTES`, and a
   secret-mask case plants an assembled credential in a title and proves only the mask leaves.
 - **Single definition (D-8983):** main's programme lifecycle made `isEnded` the one end predicate every gate reads; the
-  decider spelled `'done' || 'abandoned'` itself and now calls `isEnded`. A new case pins that a paused or unknown
-  programme is placed by its runs, not ended.
+  decider spelled `'done' || 'abandoned'` itself and now calls `isEnded`. A case pins that a paused or unknown programme is
+  placed by its runs, not ended, and since fix round 1 (F7) a second proves the decider asks `isEnded` at all (§9).
 - **One vocabulary:** main's `shared/programmeLifecycle.ts` already names a `ProgrammeRunFacts` (the lifecycle's two run
   facts). Wave 3a's own facts type is renamed `FlowRunFacts`, and `flowsStore.ts` takes it from `position.ts` instead of
   spelling the shape a second time.
@@ -101,12 +101,45 @@ shard 11/12 twice; the shard packing repeats it. By the flows coordinator's word
 
 - **Positions before a wave opens, and on instruction blocks, are not observable** until wave 3b's outcome door; the answer
   says "before the first wave" or names the run fact, never a guessed block (D-8895, the plan's Decision 2).
-- **The read is per flow**, one query per pinning programme for its newest work run and its open review. Fine at today's
+- **The read is per flow**, one query per pinning programme for its work runs and one for an open review. Fine at today's
   programme counts; a flow pinned by hundreds would want one grouped query.
+- **The open review is the programme's, not tied to the current wave's run** (the plan's rule; `runs.reviews` could tie it,
+  a design choice the review left open, its M1).
 - **The Flows writes still ask no account gate** (wave 7's limit, follow-up `flows-doors-account-gate`). The new door is a
   read and needs none.
 - **The route builds its per-version document cache itself** (a small map in L4). It decides nothing (the decider places,
   the store reads), so it stays.
-- **Process:** the cherry-picked commits keep their original author metadata (the queue squashes). The `flows-w3` commit
-  `59e649b2ce` names a self-assigned number in its message and in an intermediate tree; the squashed result carries only
-  the operator's `D-8895`.
+- **Process:** every commit on this branch carries the repository's neutral noreply identity as author and committer; the
+  cherry-picked commits were re-authored to it before the first push (review 4528 F8 corrected the line that said
+  otherwise). The `flows-w3` commit `59e649b2ce`, picked as is, names a self-assigned number in its message and in an
+  intermediate tree; the squashed result carries only the operator's `D-8895` and the issued `D-9214`.
+
+## 9. Fix round 1 (review 4528, the coordinator's rulings)
+
+Review run 4528 read `253c18e3fb` with the full panel and found nothing critical. Every finding was ruled fixed:
+
+1. **F1, the current wave has one owner.** The read took the work run with the highest wave whatever its state, a second rule
+   for the fact `shared/programmes.ts` already owns. The store now returns every work run of the programme as the column
+   holds it (with whether it is open), and `position.ts#currentWorkRun` picks the wave's run with `waveRepresentative` and
+   the wave with `programmeCurrentWave`, so a wave N+1 opened ahead (planned) never hides a wave N in flight. No new
+   deviation: this follows the owner. `FlowRunFacts.work` became `works`.
+2. **F2, a state outside the vocabulary.** `runs.state` is raw text; the decider checks it with `isRunState`, and a token it
+   does not know is its own answer, on no block ("run N's state cannot be read: <token>"), never a missing position. The
+   console reads a row whose position did not arrive as "Where it is could not be read." rather than throwing. A test on
+   each side.
+3. **F3, the two SQL reads go red on mutation.** One fixture in `flows-routes` through the real store: a closed wave 1, a
+   wave 2 in flight and a wave 3 opened ahead; a closed review run; an open review run; a state from a newer build.
+   Measured by hand, each mutant run and reverted with the edit tool: counting a closed review run, dropping the work-run
+   filter, taking the highest wave instead of the owner's, and skipping the vocabulary check each go red (one to three cases).
+4. **F4, D-9214.** `flow-brief:failed` is the sixth shadow word beside wave 2's D-9213, defined in the plan's Deviations found
+   and cited beside the constant.
+5. **F5.** `flows-screen` tests the section's loading and error branches.
+6. **F6, the pinned version's title.** The position carries `blockTitle`, the block's title in the pinned version the server
+   placed the programme on (an additive wire field; masked with the rest of the answer). The console renders it, never the
+   draft's, and an older server's answer, with none, shows the block's id. `ProgrammesOnFlow` no longer takes the draft.
+7. **F7, the end predicate.** A case widens `isEnded`'s answer through a mock and proves the position follows it; spelling
+   `done || abandoned` again in the decider goes red (measured). The done and abandoned cases stand beside it.
+8. **F8 and F9.** The note's process line is corrected; the stray blank line in the Versions section is gone.
+
+Also found on the way: `runs.waveOf` is nullable in the schema, and wave 3a assumed a number. A done wave with no recorded
+wave count now closes the wave rather than claiming the end, and its `why` says "wave N" alone.

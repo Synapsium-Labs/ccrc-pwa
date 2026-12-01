@@ -18,7 +18,7 @@ export interface FlowBriefShadowInput {
 
 const utf8 = (s: string): number => new TextEncoder().encode(s).length;
 
-/** The sixth word, recorded by `dispatchRun` when composing the shadow threw (Flows wave 3a, carried from wave 2's review):
+/** The sixth word (D-9214), recorded by `dispatchRun` when composing the shadow threw (Flows wave 3a, carried from wave 2's review):
  *  the brief mail still goes, and the row says the shadow failed rather than leaving none, which would read as "no brief
  *  queued". Spelled here, beside the five, so the vocabulary has one home. */
 export const FLOW_BRIEF_FAILED = 'flow-brief:failed';
