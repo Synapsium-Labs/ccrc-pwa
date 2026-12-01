@@ -142,6 +142,22 @@ describe('Notify refuses, with nothing queued', () => {
     expect(mails(r)).toHaveLength(1);
   });
 
+  it('a comment Read after the door\'s own check is refused not-queued inside the transaction, with nothing queued (review 4591 F11c)',
+    async () => {
+      // The door asks `queuedVerdict` first, then reads the registry; the comment is Read during that reading, so only the
+      // transaction's own re-read (`notifyInTx`'s `renotifyVerdict`) can refuse it.
+      const r = await rig();
+      handOver(r);
+      r.world.duringReading = () => {
+        r.coord.db.exec(`UPDATE doc_comments SET readAt = ${NOW + 1}, readBy = 'lane-a-one' WHERE id = ${r.id}`);
+      };
+      const res = await notify(r, r.id);
+      expect(res.statusCode).toBe(REFUSAL_STATUS['not-queued']);
+      expect(res.json()).toMatchObject({ ok: false, error: 'not-queued' });
+      expect(mails(r)).toHaveLength(1);
+      expect(sent(r, r.id)).toMatchObject({ sentTo: 'lane-a-one' });
+    });
+
   it('every recipient refusal of the destination read applies', async () => {
     const cases: [string, (r: Rig) => void, string][] = [
       ['an ended programme', (r) => r.coord.db.exec("UPDATE programs SET state = 'done', planEnd = 'done', coordinator = NULL, coordinatorUuid = NULL WHERE slug = 'programme-a'"), 'programme-ended'],

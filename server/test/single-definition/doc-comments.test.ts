@@ -57,6 +57,10 @@ describe('doc_comments has one writer (D-9225)', () => {
       expect(commentWriters([f])).toEqual({ writes: [], names: [rel(f)] });
       writeFileSync(f, '// UPDATE the row\nconst t = 1;\n');
       expect(commentWriters([f])).toEqual({ writes: [], names: [] });
+      // Review 4591 F11e: a commented write that names the table writes nothing; without the comment filter on the WRITE arm
+      // this control goes red.
+      writeFileSync(f, '// UPDATE doc_comments SET text = NULL WHERE id = ?\nconst t = 1;\n');
+      expect(commentWriters([f])).toEqual({ writes: [], names: [] });
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
 

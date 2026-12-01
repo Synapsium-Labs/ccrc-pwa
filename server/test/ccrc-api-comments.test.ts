@@ -5,6 +5,7 @@
 // the client runs in `mkTmp` homes with the contained PATH `ccrcApiClient.ts` builds, against a loopback server this file starts
 // and a fake tmux. Fixtures: `programme-a`, `lane-a` only.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import fs from 'node:fs';
@@ -96,6 +97,18 @@ describe('comments read: the envelope as served, the pane\'s pair appended', () 
     expect((await run(['comments', 'read', '17', '--json', '-'], '{"byId":"x"}')).stdout).toContain('bad-body');
     expect((await run(['comments', 'read', 'x17'])).stdout).toContain('bad-id');
     expect((await run(['comments', 'read', '0'])).stdout).toContain('bad-id');
+    expect(seen).toEqual([]);
+  });
+
+  it('without jq on PATH: no-jq, and nothing is sent (review 4591 F11d)', async () => {
+    // Only bash beside the harness's own bin: the read builds its body and prints the envelope with jq, so it refuses unsent.
+    const bin = mkTmp('ccrc-api-comments-bin-');
+    const bash = spawnSync('/bin/sh', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
+    fs.symlinkSync(bash, path.join(bin, 'bash'));
+    const r = await runClient(home, ['comments', 'read', '17'], undefined,
+      { TMPDIR: tmp, CCRC_API_STATUS: undefined, TMUX_PANE: '%7', PATH: `${harnessBin(home)}:${bin}` });
+    expect(r.status).toBe(2);
+    expect(JSON.parse(r.stdout)).toMatchObject({ ok: false, error: 'no-jq' });
     expect(seen).toEqual([]);
   });
 });
