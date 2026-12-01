@@ -99,6 +99,16 @@ describe('the list door: the programme\'s open comments, no words and no label',
     }
   });
 
+  it('a slug the grammar would trim is not that slug: a trailing encoded space is bad-request (review 4606 F4)', async () => {
+    // `shapeProgramSlug` trims, so `programme-a ` shapes to `programme-a`, which the caller leads; only the equality half of
+    // `parseProgrammeSlug` refuses it.
+    const r = await coordRig();
+    seedComment(r.coord, 'programme-a', 1);
+    for (const slug of ['programme-a%20', '%20programme-a']) {
+      expect((await list(r, slug)).json(), slug).toMatchObject({ ok: false, error: 'bad-request' });
+    }
+  });
+
   it('a slug the caller does not lead answers comment-not-yours, with the one detail', async () => {
     const r = await coordRig();
     seedComment(r.coord, 'programme-b', 1);

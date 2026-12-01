@@ -66,7 +66,10 @@ function readBack(env: string): { info: string; blocks: number; closedAt: number
   return { info: open[2]!, blocks, closedAt, last: lines.length - 1, header: inner.slice(0, sep), body: inner.slice(sep + 1).join('\n') };
 }
 
-/** Each attack as the comment carries it (`text`), and as one line for the label and the path (`line`). */
+/** Each attack as the comment carries it (`text`), and as one line for the label and the path (`line`). The zero-width cases
+ *  pin that the character is carried through as data, not that it cannot close a fence: a line holding one is never a line of
+ *  backticks alone, so it closes no fence of any length (review 4606 F3). The defence against them is upstream: the send's
+ *  text rule strips format characters from the comment and the label, and the document grammar refuses them in a path. */
 const ATTACKS: Record<string, { text: string; line: string }> = {
   'a run of three backticks, inline': { text: 'see ``` here', line: 'see ``` here' },
   'a run of five backticks, inline': { text: 'see ````` here', line: 'see ````` here' },
