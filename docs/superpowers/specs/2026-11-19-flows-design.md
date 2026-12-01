@@ -212,7 +212,8 @@ hues stay accounts') and live positions (a breathing dot on a block).
 2. **Pins and the brief.** Split protocol from method in the three skills (characterization tests first); programmes pin a
    version; dispatch composes the brief from the pinned flow, shadow-compared to today's. *As built
    (`plans/2026-11-19-flows-w2.md`):* the operator names a default flow; a programme pins its newest version at the
-   programme row's first write; every dispatch records a `flow-brief:` shadow event. The skill split moved to the wave that
+   programme row's first write; every dispatch whose brief is queued records a `flow-brief:` shadow event (a dispatch
+   whose `/clear` was refused queues no brief and records none). The skill split moved to the wave that
    sends the composed brief live, because removing the method from the skills before then removes it from every session.
 3. **The engine, shadow then live**: positions, the outcome door, instruction and skill blocks. *As built so far
    (`plans/2026-11-20-flows-w3a.md`, 3a):* a programme's position on the protocol blocks, derived from its runs on every read
