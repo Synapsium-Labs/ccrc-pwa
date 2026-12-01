@@ -4,8 +4,8 @@
 // What jsdom cannot hold: at 360, 390, 899, 900, 1280 and 1920 in both skins and both palettes, a workspace session
 // with EVERY chip (a long branch, a long model id, a coordinator) and a main checkout show no chip text ellipsized and
 // no chip text running out of its pill (wrapped, in the overview card since wave D); from 900 the header's three doors show their words beside the glyph, below 900 they stay glyphs at 44 px;
-// and Instrument's interim header (the shared `SessionHeader`) at 1280 is no taller than it was on the base, and at
-// 900 no taller than its one line measures (84 px since the overview card's wave D; 201 before it). Since wave D the header
+// and Instrument's interim header (the shared `SessionHeader`) at 1280 and at 900 is no taller than its one line measures
+// (65.5 and 84 px since the overview card's wave D; 108.25 and 201 before it). Since wave D the header
 // is one line (the title, the status and the row's fault, the doors) and the chips are the overview card's, which the
 // ellipsis case opens and reads with the header.
 //
@@ -25,10 +25,12 @@ const views = (widths: number[]): AppView[] => SKINS.flatMap((skin) => THEMES.fl
   widths.map((width) => ({ skin, theme, width }))));
 const named = (v: AppView): string => `${v.skin}, ${v.theme}, ${v.width}px`;
 
-/** Instrument's interim header (the shared `SessionHeader`) at 1280, fixture below, measured on the BASE
- *  (47b5704e2, 2026-10-27) before any T3c source edit, with `WS_DESK`: the `.chat-head` border box's height in CSS px, by palette.
- *  Never raise a number here: a taller header is fixed in the stylesheet. */
-const BASE_HEAD_PX: Readonly<Record<string, number>> = { [PHOSPHOR]: 108.25, light: 108.25 };
+/** Instrument's interim header (the shared `SessionHeader`) at 1280, fixture below, with `WS_DESK`: the `.chat-head` border
+ *  box's height in CSS px. It was the BASE's (47b5704e2, 2026-10-27, before any T3c source edit): 108.25 px in both palettes.
+ *  RE-PINNED BY WAVE D, as 900 was (review 4558 F4): the header is one line, the status on the title's line, measured
+ *  65 px in both palettes on this box's Chromium, held at 65.5; the base's figure would let a chip row come back unseen.
+ *  Never raise it: a taller header is fixed in the stylesheet. */
+const HEAD_1280_PX = 65.5;
 /** The same header at exactly 900, where the detail pane is narrowest and the worded doors squeeze the chip column:
  *  measured 187.63 px in both palettes at 2ca0659b5 (139.63 on the base). The coordinator accepted that growth; this
  *  bound stops it creeping (review 1078 F2). Never raise it: a taller header is fixed in the stylesheet.
@@ -207,9 +209,9 @@ describe('the doors carry words at the desk and stay glyphs on a phone', () => {
   }
 });
 
-describe("Instrument's interim header at 1280 is no taller than on the base, and at 900 no taller than its one line", () => {
+describe("Instrument's interim header at 1280 and at 900 is no taller than its one line", () => {
   const ceilings: { width: number; px: (theme: string) => number; why: string }[] = [
-    { width: 1280, px: (theme) => BASE_HEAD_PX[theme]!, why: 'base' },
+    { width: 1280, px: () => HEAD_1280_PX, why: 'one line' },
     { width: 900, px: () => HEAD_900_PX, why: 'one line' },
   ];
   for (const { width, px, why } of ceilings) {

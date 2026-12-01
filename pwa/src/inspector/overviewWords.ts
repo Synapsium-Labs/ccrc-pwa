@@ -55,7 +55,7 @@ export function overviewDoors(menu: readonly SessionMenuEntry[]): readonly Sessi
 
 /** The header's chip kinds the card draws somewhere other than the Session section's chips: the status (the header keeps
  *  it), the coordination line (the Programme section), the PR cap (the PR section), and the details, which the Session
- *  section draws itself after the chips (`SessionDetails placement="card"`). */
+ *  section draws itself after the chips (`SessionDetails`). */
 const ELSEWHERE_CHIP_KINDS = ['status', 'coordination', 'pr', 'details'] as const satisfies readonly HeaderChipKind[];
 
 /** A header chip kind the Session section draws as a chip: every kind the header has, less those drawn elsewhere. */

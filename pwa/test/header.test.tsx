@@ -822,7 +822,8 @@ describe('the one-line header (wave D)', () => {
     expect(head.querySelector('.chat-status .status-line')?.textContent).toMatch(/^working · 00:3\d$/);
     expect(head.querySelector('.chat-status [data-marker="limit"]')?.textContent).toContain('limit 97%');
     const doors = [...head.querySelectorAll('.keycap')].map((k) => k.getAttribute('aria-label'));
-    expect(doors).toEqual(['Terminal', 'More', expect.stringMatching(/pull request/i), 'Esc (Stop)']);
+    // The spec's order (§2.1's figure; review 4558 F7): Terminal, Open PR, More, then the Overview button, then `esc`.
+    expect(doors).toEqual(['Terminal', expect.stringMatching(/pull request/i), 'More', 'Esc (Stop)']);
     for (const gone of ['.chat-meta', '.chat-facts', '.chat-coord', '.metachip', '.chip', '.keycap--goals', '.chat-details-toggle']) {
       expect(head.querySelector(gone), `${gone} in the header`).toBeNull();
     }
@@ -918,14 +919,17 @@ describe('the PR cap in the header', () => {
     await waitFor(() => expect(screen.queryByTestId('sheet-overlay')).not.toBeInTheDocument());
   });
 
-  it('sits after the ⋯ cap and before esc, which keeps the outer edge', () => {
-    // esc is the interrupt and its position is muscle memory.
+  it('sits after Terminal and before the ⋯ cap, as the spec orders the doors, and esc keeps the outer edge', () => {
+    // The session overview card's figure (§2.1): Terminal, Open PR, More, Overview (review 4558 F7; the PR cap stood after
+    // the ⋯ cap until then). esc is the interrupt and its position is muscle memory.
     stubPointer(false);
     const { container } = render(<SessionHeaderHost {...props({ session: fleetSession({ workspace: 'quiet-basin' }), status: 'busy' })} />);
     const caps = [...container.querySelectorAll('.chat-head .keycap')].map((n) => n.className);
-    expect(caps.findIndex((c) => c.includes('keycap--more')))
+    expect(caps.findIndex((c) => c.includes('keycap--term')))
       .toBeLessThan(caps.findIndex((c) => c.includes('keycap--pr')));
     expect(caps.findIndex((c) => c.includes('keycap--pr')))
+      .toBeLessThan(caps.findIndex((c) => c.includes('keycap--more')));
+    expect(caps.findIndex((c) => c.includes('keycap--more')))
       .toBeLessThan(caps.findIndex((c) => c.includes('keycap--esc')));
   });
 });

@@ -2,8 +2,10 @@
 //
 // `card`: the fleet row's second line, a GLANCE — the state word, ONE context
 // cell and at most ONE attention marker, exactly the facts `cardFacts` chose.
-// `header`: the session header's details — every other fact the session has,
-// each in full, so the header is a superset of the card. Which facts exist,
+// `header`: the session's details — every other fact the session has, each in
+// full, so the header and the overview card together are a superset of the card
+// (since the card's wave D the details are the overview card's Session section's,
+// and the header keeps the fault, `CardMarker`). Which facts exist,
 // what they say and which one the card keeps is decided ONCE, by the pure model
 // in `sessionFacts.ts`; this file only draws its answer.
 //
@@ -76,7 +78,8 @@ export function Fit({ full, short }: { full: string; short?: string | undefined 
   );
 }
 
-/** One attention marker. `short` on the card, the full text in the header's details; the full text always in `title`. */
+/** One attention marker. `short` on the fleet row's card and in the header's fault (`CardMarker`), the full text in the
+ *  session's details (the overview card's Session section); the full text always in `title`. */
 function Marker({ fact, full }: { fact: Fact; full: boolean }): ReactNode {
   const key = fact.key as MarkerKey;
   const tip = fact.title ?? fact.text;

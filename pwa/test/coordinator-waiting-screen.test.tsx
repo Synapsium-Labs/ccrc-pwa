@@ -64,17 +64,25 @@ function open(id: string, f: { sessions: FleetSession[]; runs: RunSummary[] }): 
   return document.body;
 }
 
+/** The session header in `root` (the document, since `open` reads the card's portal too): the open coordinator's own state
+ *  is read here, in its header, never anywhere on the page (review 4558 F7). */
+const head = (root: HTMLElement): HTMLElement => {
+  const h = root.querySelector<HTMLElement>('.chat-head');
+  expect(h, 'the session header').not.toBeNull();
+  return h!;
+};
+
 describe('the open coordinator’s header (wave 173)', () => {
   it('says waiting on workers, and its lamp speaks it, while a worker is working', () => {
     const c = open('coord', fleetWith({ status: 'busy', bucket: 'working' }));
-    expect(c.querySelector('.status-line')?.textContent).toBe(WAITING_ON_WORKERS);
-    expect(c.querySelector(`[role="img"][aria-label="${WAITING_ON_WORKERS}"]`)).not.toBeNull();
+    expect(head(c).querySelector('.status-line')?.textContent).toBe(WAITING_ON_WORKERS);
+    expect(head(c).querySelector(`[role="img"][aria-label="${WAITING_ON_WORKERS}"]`)).not.toBeNull();
   });
 
   it('says done once its workers are quiet', () => {
     const c = open('coord', fleetWith({ status: 'idle', bucket: 'done' }));
-    expect(c.querySelector('.status-line')?.textContent).toMatch(new RegExp(`^${STATE_WORD.done}`));
-    expect(c.querySelector(`[role="img"][aria-label="${WAITING_ON_WORKERS}"]`)).toBeNull();
+    expect(head(c).querySelector('.status-line')?.textContent).toMatch(new RegExp(`^${STATE_WORD.done}`));
+    expect(head(c).querySelector(`[role="img"][aria-label="${WAITING_ON_WORKERS}"]`)).toBeNull();
   });
 });
 

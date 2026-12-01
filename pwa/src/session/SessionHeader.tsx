@@ -223,7 +223,7 @@ export function HeaderStatusLine({ view }: { view: SessionHeaderView }): ReactNo
 
 /** The session's fact chips after the status, in the view's order: the lane, a restart, the repository, the archived chip,
  *  the model and effort doors, the branch. The overview card's Session section draws them, then every other fact
- *  (`SessionDetails placement="card"`); the header draws none of them (wave D). */
+ *  (`SessionDetails`); the header draws none of them (wave D). */
 export function SessionFactChips({ view }: { view: SessionHeaderView }): ReactNode {
   const lane = headerChip(view,'lane');
   const restart = headerChip(view,'restart');
@@ -294,16 +294,16 @@ export function HeaderDoors({ view, openMenu }: { view: SessionHeaderView; openM
         <span aria-hidden="true">&gt;_</span>
         <span className="keycap-word" aria-hidden="true">Terminal</span>
       </Keycap>
+      {/* The spec's order (session overview card §2.1; review 4558 F7): Terminal, Open PR, More, then the Overview button.
+          `esc` keeps the OUTER edge because it is the interrupt and its position is muscle memory; on a fine pointer esc
+          is absent. */}
+      {pr !== undefined && (
+        <PrKeycap pr={pr.pr} onOpen={prDoor.onClick} data-command={prDoor['data-command']} />
+      )}
       <Keycap className="keycap--more" aria-label="More" title="More" onClick={openMenu}>
         <span aria-hidden="true">⋯</span>
         <span className="keycap-word" aria-hidden="true">More</span>
       </Keycap>
-      {/* Top right, to the right of the ···. `esc` keeps the OUTER edge because
-          it is the interrupt and its position is muscle memory; on a fine
-          pointer esc is absent and this becomes rightmost naturally. */}
-      {pr !== undefined && (
-        <PrKeycap pr={pr.pr} onOpen={prDoor.onClick} data-command={prDoor['data-command']} />
-      )}
     </>
   );
 }
