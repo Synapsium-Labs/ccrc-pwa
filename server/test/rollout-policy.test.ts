@@ -390,11 +390,16 @@ describe('rolloutSummaryInput', () => {
 });
 
 describe('one copy of the team comparison and the newest pick (final review M6)', () => {
+  // Keyed on the parse (`scan/symbols.ts`), not on the file's text: the ARCH-06 ratchet takes no new literal source pin.
   it('the lane imports sameTeam and newest from the policy and defines neither', async () => {
-    const { readFileSync } = await import('node:fs');
-    const src = readFileSync(new URL('../src/linear/rollout.ts', import.meta.url), 'utf8');
-    expect(src).not.toMatch(/const sameTeam\s*=/);
-    expect(src).not.toMatch(/reduce<MigrationRow/);
-    expect(src).toMatch(/import \{[^}]*\bsameTeam\b[^}]*\} from '\.\/rolloutPolicy\.js'/s);
+    const { parsedFile } = await import('./scan/symbols.js');
+    const lane = parsedFile('server/src/linear/rollout.ts');
+    const fromPolicy = lane.imports.filter((e) => e.specifier === './rolloutPolicy.js').flatMap((e) => e.names);
+    expect(fromPolicy).toEqual(expect.arrayContaining(['sameTeam', 'newest']));
+    const declared = [...lane.symbols.map((s) => s.name.split('.').pop()), ...lane.bindings.map((b) => b.name)];
+    expect(declared).not.toContain('sameTeam');
+    expect(declared).not.toContain('newest');
+    // The newest pick was once a hand-rolled fold over the rows; the lane now folds nothing.
+    expect(lane.calls.filter((c) => c.name === 'reduce')).toEqual([]);
   });
 });
