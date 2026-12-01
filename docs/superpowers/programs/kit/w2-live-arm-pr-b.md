@@ -284,10 +284,12 @@ registry or store root and carries an action, these are refused although they wr
 A `must-allow.json` row moves with it: its F6 redirect form becomes the same find with no redirect,
 `find ~/.cc-sessions -name '*.log' -exec grep -l x {} +`, which stays open.
 
-**Item 5 (the coordinator's addition).** `ccrc-install-graphify.test.ts`'s case "converges the common-dir exclude for
-a project AND its worktree, ignored from the worktree" carries its own bound, `scaled(60_000)`, as the file's other
-slow cases do. It took 8.7 s to 10 s in a quiet shard and 16.1 s alone, and passed the 20 s default twice in a loaded
-shard. Nothing else in the file changes.
+**Item 5 (the coordinator's addition, then widened).** In `ccrc-install-graphify.test.ts`, two describe blocks whose
+cases each run the real installer carry a bound of their own, `{ timeout: scaled(60_000) }`, with one comment saying
+why: the graphify exclude writer's block (its case "converges the common-dir exclude for a project AND its worktree"
+took 8.7 s to 10 s in a quiet shard and 16.1 s alone, and passed the 20 s default twice in a loaded shard) and the
+legacy hook removal's block (its case "is idempotent: a second run finds nothing left to remove" passed the default once
+in a loaded shard). Nothing else in the file changes.
 
 **Corrections.** Section 8's F1 row said the predicate reads "a glob that can" name a kit word. It reads a glob that
 contains the word (corrected there).
