@@ -38,7 +38,10 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { FleetSession } from '../../../shared/api.js';
 import { FLEET_ROLES, isFleetRole, type FleetRole } from '../../../shared/fleetRoles.js';
-import { KIT_LAYER_SCOPES, type CensusHome, type KitDriftAnswer, type KitLayer, type KitLayerScope, type KitSeedAnswer, type KitStoreAnswer } from '../../../shared/kit.js';
+import {
+  KIT_LAYER_SCOPES, type CensusHome, type KitDriftAnswer, type KitLayer, type KitLayerScope, type KitSeedAnswer, type KitStoreAnswer,
+  type LaunchCensusEntry,
+} from '../../../shared/kit.js';
 import { isWsProject } from '../../../shared/slug.js';
 import type { AccountGate } from '../accounts/gate.js';
 import { KIT_HOMES_CAP } from '../ccdargv.js';
@@ -52,6 +55,7 @@ import { decideKit, layerRefusalOf, layerSeedRefusalOf, layerWidens, roleLayersH
 import { driftHomesOf, driftOf, type DriftSession } from './driftOf.js';
 import { KIT_HAND_ROLE, kitHandRouteOf } from './handRoute.js';
 import { readHomeCensus } from './homeCensus.js';
+import { readLaunchCensus } from './launchCensus.js';
 import { kitPinViewIn, type KitPinFacts } from './kitRoute.js';
 import { applySeed, kitEvents, kitStoreView, setLayer, setSourceTrust, type KitRead } from './kitStore.js';
 import { seedExpectationMatches, seedExpectationOf, seedOf } from './seedOf.js';
@@ -141,6 +145,11 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const lane = deps.profileRoles();
     const pins = deps.kitPins();
     const census = new Map<string, CensusHome>(line.homes.map((h) => [h.account, h]));
+    // Kit W3 PR B: what each live launch's own settings file loads (`ccd kit-launches --all`). A ccd without the verb is asked
+    // nothing and no row claims a launch file; a census that cannot be read reads `unmeasured` on every live row, never clean.
+    const lc = await readLaunchCensus(deps.runCcd, deps.fleetState());
+    const launchOf = (id: string): LaunchCensusEntry | 'unmeasured' | undefined =>
+      lc.kind === 'ccd-too-old' ? undefined : lc.kind === 'unreadable' ? 'unmeasured' : lc.line.launches.find((l) => l.id === id) ?? 'unmeasured';
     const seeded = seededOf(view);
     const layerOf = (scope: KitLayerScope, key: string): KitLayer | null => view.layers.find((l) => l.scope === scope && l.key === key) ?? null;
     const rows = fleet.filter((s) => rowStanding(s) !== 'gone').map((s) => {
@@ -150,7 +159,7 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
       const row = driftOf(session, census, (role) => decideKit({
         role, profile: FLEET_ROLES[role].launchProfile, roleLayer: layerOf('role', role), projectLayer: layerOf('project', s.project),
         flowPackages: [], store: view,
-      }), seeded, line.ccrcPackage, pin);
+      }), seeded, line.ccrcPackage, pin, launchOf(s.id));
       return { ...row, pin };
     });
     // The drift's own count of its homes (the parts a row reports on), not the seed's.
