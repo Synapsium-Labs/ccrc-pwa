@@ -19,8 +19,8 @@ import { useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useChromeLandingLinesIfMounted } from '../fleet/FleetChrome';
 import { LandingLine } from '../fleet/LandingLine';
+import { LandingEmpty } from '../fleet/LandingMarker';
 import { landingSectionDrawOf, type LandingCardState } from '../fleet/landingLineView';
-import { MARKER_EMPTY } from '../fleet/landingWords';
 import { InspectorSection } from './InspectorSection';
 
 export function LandingSection({ project, pr }: { project: string; pr: number | null }): ReactNode {
@@ -35,7 +35,7 @@ export function LandingSection({ project, pr }: { project: string; pr: number | 
   if (lines === undefined || draw === 'nothing') return null;
   return (
     <InspectorSection id="landing-line" title="Landing">
-      {draw === 'emptied' && <p ref={emptyRef} tabIndex={-1} className="landing-marker-empty">{MARKER_EMPTY}</p>}
+      {draw === 'emptied' && <LandingEmpty ref={emptyRef} />}
       {/* Kept mounted while the section stands, so a withdraw sheet it holds outlives the line (its F1). */}
       <LandingLine project={project} state={state ?? NO_LINE} onReload={lines.reload} focusFallback={emptyRef} mine={pr} />
     </InspectorSection>

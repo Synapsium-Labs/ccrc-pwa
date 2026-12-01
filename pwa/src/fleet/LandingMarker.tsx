@@ -13,7 +13,7 @@
 //   showed, so the sheet keeps its opener, and a re-read that empties the line says so in the sheet until the operator
 //   closes it. Closed with nothing to say, the marker is gone, and the focus that fell to the page goes to the card.
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode, RefObject } from 'react';
+import type { ReactNode, Ref, RefObject } from 'react';
 import { Button, Sheet } from '@ccrc/ui';
 import { LandingLine } from './LandingLine';
 import { landingMarkerOf, type LandingCardState } from './landingLineView';
@@ -27,6 +27,13 @@ export interface LandingMarkerProps {
   /** The card's own `<section>`, focused when the sheet closes on a line a re-read emptied: the marker goes with the
    *  sheet then, so the sheet has no opener to give the focus back to (wave 5k's R6 fallback, carried). */
   focusFallback: RefObject<HTMLElement | null>;
+}
+
+/** The sentence saying a line it held has emptied, focusable from script: the line's focus fallback wherever an emptied
+ *  line is still shown, the marker's open sheet (fix round 1, F1) and the overview card's Landing section (wave 218). One
+ *  leaf, written once (`markup-census`). */
+export function LandingEmpty({ ref }: { ref: Ref<HTMLParagraphElement> }): ReactNode {
+  return <p ref={ref} tabIndex={-1} className="landing-marker-empty">{MARKER_EMPTY}</p>;
 }
 
 export function LandingMarker({ project, state, onReload, focusFallback }: LandingMarkerProps): ReactNode {
@@ -67,7 +74,7 @@ export function LandingMarker({ project, state, onReload, focusFallback }: Landi
         {words}
       </Button>
       <Sheet open={open} onClose={close} title={LINE_LABEL(project)}>
-        {state.kind === 'none' && <p ref={emptyRef} tabIndex={-1} className="landing-marker-empty">{MARKER_EMPTY}</p>}
+        {state.kind === 'none' && <LandingEmpty ref={emptyRef} />}
         <LandingLine project={project} state={state} onReload={onReload} focusFallback={emptyRef} />
       </Sheet>
     </div>
