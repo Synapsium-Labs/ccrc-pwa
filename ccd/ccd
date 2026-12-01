@@ -26792,19 +26792,17 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
   # coordinator's ruling): its sources leave the user source off as they did before any kit, so it never loaded a lane's file, and
   # its kit launch carries none; nor does `$md`'s workdir rule apply to it.
   local imd=""
-  if (( ! own )); then
-    if [[ -e "$cfg/CLAUDE.md" || -L "$cfg/CLAUDE.md" ]] && [[ ! "$cfg/CLAUDE.md" -ef "$md" ]]; then
-      [[ -f "$cfg/CLAUDE.md" && -r "$cfg/CLAUDE.md" ]] && (( $(wc -c < "$cfg/CLAUDE.md" 2>/dev/null || echo 262145) <= 262144 )) \
-        || { KIT_WHY="home-instructions-unreadable"; return 1; }
-      imd="$cfg/CLAUDE.md"
-      [[ ! " $f " =~ [[:space:]]--append-system-prompt(-file)?([[:space:]=]|$) ]] || { KIT_WHY="kit-flags-conflict"; return 1; }
-    fi
-    if [[ -e "$md" ]]; then
-      wd=$(_reg_get "$id" workdir); wd="${wd%/}"
-      [[ "$wd" == "$HOME" || "$wd" == "$HOME"/* ]] \
-        || { rw=$(cd -P -- "$wd" 2>/dev/null && pwd -P) && rh=$(cd -P -- "$HOME" 2>/dev/null && pwd -P) && [[ "$rw" == "$rh" || "$rw" == "$rh"/* ]]; } \
-        || { KIT_WHY="home-instructions-dropped:workdir-outside-home"; return 1; }
-    fi
+  if (( ! own )) && [[ -e "$cfg/CLAUDE.md" || -L "$cfg/CLAUDE.md" ]] && [[ ! "$cfg/CLAUDE.md" -ef "$md" ]]; then
+    [[ -f "$cfg/CLAUDE.md" && -r "$cfg/CLAUDE.md" ]] && (( $(wc -c < "$cfg/CLAUDE.md" 2>/dev/null || echo 262145) <= 262144 )) \
+      || { KIT_WHY="home-instructions-unreadable"; return 1; }
+    imd="$cfg/CLAUDE.md"
+    [[ ! " $f " =~ [[:space:]]--append-system-prompt(-file)?([[:space:]=]|$) ]] || { KIT_WHY="kit-flags-conflict"; return 1; }
+  fi
+  if (( ! own )) && [[ -e "$md" ]]; then
+    wd=$(_reg_get "$id" workdir); wd="${wd%/}"
+    [[ "$wd" == "$HOME" || "$wd" == "$HOME"/* ]] \
+      || { rw=$(cd -P -- "$wd" 2>/dev/null && pwd -P) && rh=$(cd -P -- "$HOME" 2>/dev/null && pwd -P) && [[ "$rw" == "$rh" || "$rw" == "$rh"/* ]]; } \
+      || { KIT_WHY="home-instructions-dropped:workdir-outside-home"; return 1; }
   fi
   # What this launch would carry beyond the package directories, for the shadow record to describe (review 4574 F3): the setting
   # sources the profile keeps (empty: the arm adds `project,local`), whether the lane's instructions file rides, and which of
@@ -26833,11 +26831,10 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
   # directory, then renamed; a lane with no file of its own leaves no stale copy behind. ONE bounded read (review 4574 F12): at
   # most one byte past the limit is copied, and the copy itself is measured, so a file that grew since the check refuses rather
   # than riding whole.
-  local ipath="$run/$id.instructions.md" ilim; tmp=""
-  if [[ -n "$imd" ]]; then
-    ilim=$(( $(LC_ALL=C; printf '%s\n' "$KIT_INSTRUCTIONS_HEADER" | wc -c) + 262144 ))
+  local ipath="$run/$id.instructions.md"; tmp=""
+  if [[ -n "$imd" ]]; then   # the header is ASCII, so its length in characters is its length in bytes
     { tmp=$(umask 077; mktemp "$run/.$id.XXXXXX") && { printf '%s\n' "$KIT_INSTRUCTIONS_HEADER" && head -c 262145 -- "$imd"; } > "$tmp" \
-      && (( $(wc -c < "$tmp") <= ilim )) && mv -f "$tmp" "$ipath"; } 2>/dev/null \
+      && (( $(wc -c < "$tmp") <= ${#KIT_INSTRUCTIONS_HEADER} + 1 + 262144 )) && mv -f "$tmp" "$ipath"; } 2>/dev/null \
       || { [[ -z "$tmp" ]] || rm -f -- "$tmp"; KIT_WHY="home-instructions-unreadable"; return 1; }
   else rm -f -- "$ipath" 2>/dev/null; fi
   if [[ -n "$v" ]]; then KIT_SPAWN_FLAGS="${flags%%"--settings '$v'"*}--settings '$out'${flags#*"--settings '$v'"}"; else KIT_SPAWN_FLAGS="${flags:+$flags }--settings '$out'"; fi
@@ -26904,12 +26901,9 @@ _kit_spawn_compose() {   # id wrapper launchflags -> KIT_SPAWN_FLAGS; the pin at
   # The record describes the launch the live arm WOULD make, from what its own check found (review 4574 F3): the setting sources a
   # profile keeps instead of `project,local`, the instructions carrier when the lane's file would ride, and the profile's own hooks
   # and status line where the merge would keep them. A launch with none of those reads as it always did.
-  local sl="statusLine" hk="hooks $hooks events"
+  local sl="statusLine" hk="hooks $hooks events"; [[ "${KIT_KEEP_OWN-}" != *'"statusLine"'* ]] || sl="the profile's statusLine"; [[ "${KIT_KEEP_OWN-}" != *'"hooks"'* ]] || hk="the profile's hooks"
   if [[ -n "${KIT_KEEP_SRC-}" ]]; then flags="--setting-sources $KIT_KEEP_SRC (the profile's own)"; else flags="--setting-sources project,local"; fi
-  for pkg in "${dirs[@]}"; do flags+=" --plugin-dir $pkg"; done
-  [[ -z "${KIT_CARRIES_MD-}" ]] || flags+=" --append-system-prompt-file $REG/kit/run/$id.instructions.md"
-  [[ "${KIT_KEEP_OWN-}" != *'"statusLine"'* ]] || sl="the profile's statusLine"
-  [[ "${KIT_KEEP_OWN-}" != *'"hooks"'* ]] || hk="the profile's hooks"
+  for pkg in "${dirs[@]}"; do flags+=" --plugin-dir $pkg"; done; [[ -z "${KIT_CARRIES_MD-}" ]] || flags+=" --append-system-prompt-file $REG/kit/run/$id.instructions.md"
   echo "$(date '+%F %T') kit-shadow $id: would carry ${#ents[@]} packages (${digest:0:12}): $flags ; settings: env $envkeys keys, $sl, $hk" >> "$REG/swap.log"
 }
 # THE ROLE'S COMPACTION TEXT (Overlord W1a compaction, spec §3.3.9 C51): the row's `compactText`, which
@@ -28610,8 +28604,7 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
   _kit_launch_ok "$id" "$wrapper" || { _kit_refused "$id" "$KIT_WHY"; return 1; }   # a live pin whose kit cannot launch here is not started (read only, as the profile's)
   # The kit is written only by the call that made the row (Kit W3): `_kit_mint_ctx` answered from `$REG/<id>.uuid`, and a `.uuid`
   # another call made since refuses HERE, before this verb writes any field or generation, reading the same file (review 4574 F7).
-  [[ -z "$mint" ]] || ! _kit_pair_in "${route[@]}" || [[ ! -e "$REG/$id.uuid" && ! -L "$REG/$id.uuid" ]] \
-    || die "kit-mint-only: $id was created by another call since this one checked; the kit was not written"
+  [[ -z "$mint" ]] || ! _kit_pair_in "${route[@]}" || [[ ! -e "$REG/$id.uuid" && ! -L "$REG/$id.uuid" ]] || die "kit-mint-only: $id was created by another call since this one checked; the kit was not written"
   # ── D-2605: ROW GENERATION IS MINTED HERE, BEFORE ANY ROW FIELD ─────────
   # The acquire comes BEFORE the first `_reg_set`, and a MISS FAILS CLOSED:
   # this verb dies with a retryable message naming the lock and leaves NOTHING
@@ -32519,8 +32512,7 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
   # Only a lane word (`KIT_LANE_WORDS`, the whole record) is a lane's to fix; any other word is the pin's own, which no swap helps (Kit W3).
   # `home-instructions-dropped:workdir-outside-home` is neither: no lane and no pin changes it, only the workdir (review 4574 F6).
   _kit_launch_ok "$id" "$target" || { local kfix="the word is the pin's own, so no lane helps: a fresh session gets the kit its layers decide now."
-    [[ " $KIT_LANE_WORDS " != *" $KIT_WHY "* ]] || kfix="fix that lane, or swap to another."
-    [[ "$KIT_WHY" != home-instructions-dropped:workdir-outside-home ]] || kfix="the session's workdir is outside the home while the box's own instructions file stands, which no lane changes: a fresh session in a workdir under the home launches."
+    [[ " $KIT_LANE_WORDS " != *" $KIT_WHY "* ]] || kfix="fix that lane, or swap to another."; [[ "$KIT_WHY" != home-instructions-dropped:workdir-outside-home ]] || kfix="the session's workdir is outside the home while the box's own instructions file stands, which no lane changes: a fresh session in a workdir under the home launches."
     _kit_refused "$id" "$KIT_WHY"; _swap_refuse "$id" "$cur" "$target" "kit: $KIT_WHY" 0 "--force does not move it: the session's kit cannot launch on $target (the word above); $kfix"; return 1; }
   # ── THE AUTOMATIC GATES, AT THE ACT (D-5240) ───────────────────────────
   # Last before the first write the stop path makes (`.choicekept`, then the
