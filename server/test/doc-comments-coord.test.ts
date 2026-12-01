@@ -82,10 +82,10 @@ describe('the list door: the programme\'s open comments, no words and no label',
       const long41 = `p${'a'.repeat(40)}`;
       const longMax = `p${'b'.repeat(PROGRAM_SLUG_MAX_CHARS - 1)}`;
       expect([long41.length, longMax.length]).toEqual([41, 56]);
-      const add = r.coord.db.prepare(`INSERT INTO programs (slug, title, createdAt, state, specPath, homeProject, coordinator, coordinatorUuid)
-        VALUES (?, ?, 1, 'active', NULL, 'project-a', 'lane-a-one', 'u-1')`);
+      // A coordinator leads one programme (`programs_one_per_coordinator`): the caller's programme takes each slug in turn.
+      const rename = r.coord.db.prepare("UPDATE programs SET slug = ?, title = ? WHERE coordinator = 'lane-a-one'");
       for (const slug of ['Programme-A', 'programme_a', long41, longMax]) {
-        add.run(slug, slug);
+        rename.run(slug, slug);
         const res = await list(r, slug);
         expect(res.statusCode, `${slug}: ${res.body}`).toBe(200);
         expect(res.json()).toEqual({ ok: true, programme: slug, comments: [] });
