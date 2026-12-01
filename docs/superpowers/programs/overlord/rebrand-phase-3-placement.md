@@ -24,12 +24,12 @@ verdict per pair:
 
 | Verdict | What is at `<bin>/<new>` | `place` does | `remove` does |
 |---|---|---|---|
-| `ours` | a link whose text is `<old>` (or `<bin>/<old>`) and that reaches the same file as `<bin>/<old>` | leaves it | removes it |
+| `ours` | a link that reaches the same file as the installed `<bin>/<old>` (bash's `-ef`, no `readlink`) | leaves it | removes it |
 | `absent` | nothing, and `<old>` is installed | `ln -s <old> <bin>/<new>`, with no `-f` | nothing |
 | `idle` | nothing, and no `<old>` (a server-role box places no client) | nothing | nothing |
-| `stale` | a link with this program's text whose `<old>` is gone | removes it | removes it |
-| `unmeasured` | a link whose text could not be read | refuses, leaves it | leaves it |
-| `foreign` | anything else: a file, a directory, a link elsewhere | refuses, leaves it untouched | leaves it, and says so |
+| `stale` | a link that reaches nothing, with this program's text, whose `<old>` is gone | removes it | removes it |
+| `unmeasured` | a link that reaches nothing and whose text could not be read | refuses, leaves it | leaves it |
+| `foreign` | anything else: a file, a directory, a link to another file, a dangling link naming something else | refuses, leaves it untouched | leaves it, and says so |
 
 Four callers ask it, and none judges a second name itself:
 
@@ -76,7 +76,33 @@ no command, so it needed no change: the second names sit in the same directory a
 
 ### Mutation rows
 
-MUTATION ROWS PENDING.
+Each mutation changed one site, ran each suite in its row alone through the fleet wrapper, and was restored exactly (the
+tree was measured equal to the commit afterwards). A suite named under "Suites run" and not under "Red" stayed green. Rows
+M-a to M-e were measured by two subagents on Sonnet during the build (M-c to M-e with a name filter, on the cases named);
+the rest by the worker.
+
+| Mutation | Suites run | Red (failing tests) |
+|---|---|---|
+| M-a `body_path` without the `one_hop` candidate (`ccd/ccd-entry.py`) | `ccd-entry-second-name` | 1 (the symlinked `~/.local/bin` case) |
+| M-b the decider's `place` writes a copy (`cp`) instead of a link | `ccd-entry-second-name` | 6 of 7 (all but the copy-refuses case, which never places) |
+| M-c the decider's foreign arm of `place` overwrites (`ln -sf`) | `ccrc-install-landing` | 1 (the foreign `ovd` case) |
+| M-d the decider's `place` run taken out of `_inst_bins` | `ccrc-install-landing` | 5 (the bin listing, the relative links, the closing line, the foreign case, the second install) |
+| M-e the decider's `remove` run taken out of `_uninst_tree_bins` | `ccrc-uninstall` | 1 (the new uninstall case) |
+| O1 `NEW_NAME_IS_A_COMMAND` back to false | `offered-commands` | 1 (the new-name case) |
+| S1 `SECOND_NAMES` without its `ccrc-api:overlord-api` pair | `rebrand-command-names`, `install-census` | 1; 3 (the second-names case, both id-shaped equalities) |
+| N1 `overlord` out of `TOOLCHAIN_EXECUTABLES` | `install-census` | 1 (the id-shaped Set equality) |
+| N2 `ovd` out of `_uninst_wrappers`' case | `install-census` | 2 (the second-names case, the case equality) |
+| N4 the deploy.sh run of the decider replaced by `true` | `install-census` | 2 (the second-names case, deploy places every name) |
+| D1 doctor's foreign arm disabled | `ccrc-doctor-second-names` | 1 (the foreign case) |
+| D2 `CCRC_SESSION_COMMANDS` back to the three old names | `ccrc-doctor-second-names`, `ccrc-doctor-session-path` | 1; 5 |
+| U1 the decider's unread dangling link answered `foreign` instead of `unmeasured` | `ccrc-doctor-second-names` | 1 (the unread-link case) |
+
+**ovd behaves as ccd** (`ccd-entry-second-name.test.ts`, seven cases on the real launcher and body): the protected verbs
+`ws-reclaim`, `ws-expire`, `docs-folder` and `ws-audit --session x --expire` refuse identically under both names; under
+both, `ws-lease-mark` and the case variant `WS-RM` start under `bash -p` and drop an inherited `BASH_ENV`, which an ordinary
+start consumes; an unknown verb, a body whose digest no longer matches (`entry-body-digest`) and a symlinked
+`~/.local/bin` give the same exit code, stdout and stderr under both; and a copy named `ovd` refuses `entry-layout`.
+Measured: no byte differs between the two names, because the body runs as `bash -- <body path>` and never sees the name.
 
 ## Departures
 
@@ -89,10 +115,17 @@ MUTATION ROWS PENDING.
   goes on degraded (`second-names` in the closing line) instead of failing, because the update's health gate would
   otherwise roll back a box whose every old name works over a file the operator owns.
 - **`decider-runs-under-doctors-bash`.** Doctor runs the decider under its own `$BASH`, not the decider's `env bash`
-  shebang, for doctor's rule that it must work on a box whose PATH has lost things; the decider asks `readlink` only of a
-  link it finds, and a link it cannot read is `unmeasured`, never `foreign`.
-- **Peer packet.** `server/test/ccrc-doctorFixture.ts` was claimed by #3980's session; it answered yes to the two added
-  lines before the edit.
+  shebang, for doctor's rule that it must work on a box whose PATH has lost things. The decider judges a link that
+  reaches a file by `-ef` alone and asks `readlink` only of a link that reaches nothing; one it cannot read is
+  `unmeasured`, never `foreign`.
+- **`ours-by-reach-not-text`.** "A link to our installed file" is read as what it says: any link that reaches the
+  installed old name's file is ours, whatever its text. So a hand-made `ovd -> ~/.local/bin/ccd` is left as converged,
+  and an uninstall removes it too. A text check would need `readlink` on every doctor run and buys no safety: such a
+  link runs the same file.
+- **Peer packets.** `server/test/ccrc-doctorFixture.ts` is claimed by #3980's session; it answered yes, before each edit,
+  to the two added lines in `installCcrc` (the decider beside ccrc) and to the two in `healthy()` (the `ovd` link beside
+  its `ccd`, so its every-check-passes contract holds). `ccrc-doctor-session-path.test.ts` now installs the second names
+  with the first, and its expectations name all six commands.
 
 ## Risks for the reviewer
 
