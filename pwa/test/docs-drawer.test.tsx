@@ -200,6 +200,20 @@ describe('the drawer opens at its address, named by the page', () => {
     expect(within(dialog).queryByRole('button', { name: DRAWER_WORDS.collapse })).toBeNull();
   });
 
+  it('with the keyboard up, rest is too short by the height less the inset, as the arm sizes it: expanded, no Collapse (F11)', async () => {
+    // 768 px less a 300 px keyboard leaves 468: rest would be 0.66 x 468 = 309 px, under 320. Without the inset it is 507.
+    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true, writable: true });
+    Object.defineProperty(window, 'visualViewport', {
+      value: { height: 468, offsetTop: 0, addEventListener() {}, removeEventListener() {} }, configurable: true,
+    });
+    renderDrawer();
+    const dialog = await dialogNamed('a.md');
+    await waitFor(() => expect(dialog.style.bottom).toBe('300px'));
+    expect(dialog.getAttribute('data-stop')).toBe('expanded');
+    expect(within(dialog).queryByRole('button', { name: DRAWER_WORDS.collapse })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: DRAWER_WORDS.expand })).toBeNull();
+  });
+
   it('follows the keyboard: the panel\'s bottom sits on the inset the visual viewport reports', async () => {
     Object.defineProperty(window, 'visualViewport', {
       value: { height: window.innerHeight - 300, offsetTop: 0, addEventListener() {}, removeEventListener() {} }, configurable: true,

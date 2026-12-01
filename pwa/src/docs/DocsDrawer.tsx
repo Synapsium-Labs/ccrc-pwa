@@ -3,7 +3,8 @@
 // (`drawerDocsHost.ts`), so every address it reads and every follow it makes stays in memory and never reaches the browser's history.
 //
 // ONE OPENING PER TOKEN. The inner component is keyed by `open.token`: it holds the drawer host and the stop, so a new opening starts
-// fresh at its own address, and `open: null` unmounts it and discards both. SUSPENDED (sign-in lost, spec 7.4): the Sheet is not rendered
+// fresh at its own address, and `open: null` unmounts it and discards both. A later opening under the same token (spec A3, the
+// drawer reused) is followed in place, as a link inside the drawer would be. SUSPENDED (sign-in lost, spec 7.4): the Sheet is not rendered
 // at all, so it unmounts at once with no exit animation and its focus trap goes with it; this component, its host and its stop stay
 // mounted, so the address and the stop are kept, and the Docs screen reads again when the Sheet comes back. The give-back of focus is
 // asked at the Sheet's unmount, so it reads a ref the render before the unmount has already written (`'nothing'` while suspended).
@@ -11,7 +12,7 @@
 // Ring L4 delivery: a component that composes the Sheet, the adapter and the screen; the words are `docsDrawerWords.ts`'s, the list of
 // addresses is `docsDrawerHistory.ts`'s, and the sizing is `docsDrawer.css`'s.
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Sheet } from '@overlord/ui';
+import { Sheet, SHEET_REST_SHARE } from '@overlord/ui';
 import { DocsScreen } from '../screens/DocsScreen';
 import { useKeyboardInset } from '../lib/keyboard';
 import { DocsHostContext } from './docsHost';
@@ -34,10 +35,10 @@ export interface DocsDrawerOpen {
 
 /** Below this rest height (px) the drawer opens expanded and offers no Collapse (spec 5.2). */
 const REST_MIN_PX = 320;
-const REST_SHARE = 0.66;
 
-/** Whether rest would be too short at the window's current height. */
-const restTooShort = (): boolean => Math.round(REST_SHARE * window.innerHeight) < REST_MIN_PX;
+/** Whether rest would be too short: the arm's own rest height (its share of the window's height less the keyboard's inset,
+ *  `SHEET_REST_SHARE`, the one definition) under `REST_MIN_PX`. */
+const restTooShort = (height: number, inset: number): boolean => Math.round(SHEET_REST_SHARE * (height - inset)) < REST_MIN_PX;
 
 export function DocsDrawer(p: {
   open: DocsDrawerOpen | null;
@@ -61,19 +62,28 @@ function Opening(p: {
 }): ReactNode {
   const [first] = useState(() => splitHref(p.open.href));
   const dh = useDrawerDocsHost({ open: first, onLeave: p.onLeave });
+  // ONE DRAWER, REUSED (spec A3): a later opening under the same token is a new `open` object; its document is shown here, as a
+  // follow inside the drawer (no browser history), and the opener stays the first one (`useSessionDocsDrawer` keeps it).
+  const seen = useRef(p.open);
+  useEffect(() => {
+    if (seen.current === p.open) return;
+    seen.current = p.open;
+    dh.host.follow(p.open.href);
+  }, [p.open, dh.host]);
   // The element focused when this opening mounted: the give-back's second choice.
   const [mountedFocus] = useState<HTMLElement | null>(() => {
     const a = document.activeElement;
     return a instanceof HTMLElement && a !== document.body ? a : null;
   });
-  const [restAllowed, setRestAllowed] = useState(() => !restTooShort());
-  const [stop, setStop] = useState<'rest' | 'expanded'>(() => (restTooShort() ? 'expanded' : 'rest'));
+  const inset = useKeyboardInset({ active: !p.suspended });
+  const [height, setHeight] = useState(() => window.innerHeight);
   useEffect(() => {
-    const read = (): void => { setRestAllowed(!restTooShort()); };
+    const read = (): void => { setHeight(window.innerHeight); };
     window.addEventListener('resize', read);
     return () => { window.removeEventListener('resize', read); };
   }, []);
-  const inset = useKeyboardInset({ active: !p.suspended });
+  const restAllowed = !restTooShort(height, inset);
+  const [stop, setStop] = useState<'rest' | 'expanded'>(() => (restTooShort(window.innerHeight, inset) ? 'expanded' : 'rest'));
   // Read by the Sheet's give-back at close AND at unmount, from the latest render: written here, before the commit that
   // unmounts the Sheet, so a suspension is already in it.
   const live = useRef({ suspended: p.suspended, opener: p.open.opener, fallback: p.fallbackFocus });

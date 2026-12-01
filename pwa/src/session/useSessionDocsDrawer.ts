@@ -14,14 +14,22 @@
 // Never stepping back: a pop (Back already left it), a leave to a non-Docs page (`navigate` with `replace` drops the token),
 // a suspension and an unmount.
 //
-// A RELOAD with the drawer entry on top loads the session on it with no drawer: the mount finds a token and no opening and
-// steps off once, latched by a ref, so a development double mount steps back once.
+// A REFUSED PUSH (a browser's rate limit, a SecurityError) opens the drawer with no entry of its own. Whether its entry is on
+// top is read from the entry now shown, at the close and at the leave (`drawerEntryOnClose`, `drawerEntryOnLeave`), never from
+// the push call returning, which can throw after the entry was written: with none on top a close makes no history call and a
+// leave pushes, so neither acts on the session's own entry.
+//
+// ONE DRAWER, REUSED (spec A3): a second opening while one stands shows its document in the same drawer under the same entry
+// (`DocsDrawer` follows it, as a link inside the drawer would), and the focus still goes back to the first opener.
+//
+// A RELOAD with the drawer entry on top loads the session on it with no drawer: the mount asks the pop decider, which answers
+// `step-off` for a token with none open, and steps off once, latched by a ref, so a development double mount steps back once.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuthLost } from '../lib/auth';
 import { onPop } from '../lib/popstate';
 import { navigate, pushHereWith } from '../lib/router';
 import type { DocsDrawerOpener } from './docsDrawerOpener';
-import { DRAWER_ENTRY_KEY, drawerEntryOnPop, drawerTokenOf } from './drawerEntry';
+import { DRAWER_ENTRY_KEY, drawerEntryOnClose, drawerEntryOnLeave, drawerEntryOnPop, drawerTokenOf } from './drawerEntry';
 
 /** One opening of the drawer: its token, the address it opened at and the element activated. */
 export interface DrawerOpening {
@@ -57,9 +65,10 @@ export function useSessionDocsDrawer(): {
 
   const opener = useCallback<DocsDrawerOpener>((href, from) => {
     if (token.current !== null) {
-      // One drawer, reused (A3): a second opening while one stands takes its place on the same entry.
+      // One drawer, reused (A3): a second opening while one stands shows its document in the same drawer, on the same entry.
+      // A new opening object is what tells `DocsDrawer` to follow it; the first opener keeps the give-back.
       const held = token.current;
-      setOpening({ token: held, href, opener: from });
+      setOpening((was) => ({ token: held, href, opener: was?.opener ?? from }));
       return;
     }
     const next = mintToken();
@@ -68,22 +77,26 @@ export function useSessionDocsDrawer(): {
     try {
       pushHereWith(DRAWER_ENTRY_KEY, next);
     } catch (e) {
-      // No entry: the drawer still opens, and Back then leaves the session as it would without one.
+      // The push was refused, or threw after writing the entry: the drawer opens either way, and a close or a leave reads
+      // which entry is on top. With none of its own, the browser's own Back leaves the session (the page before it), and the
+      // pop closes the drawer with it.
       console.warn('ccrc: the Docs drawer could not add its history entry', e);
     }
   }, []);
 
   const close = useCallback((): void => {
-    if (token.current === null) return;
+    const open = token.current;
+    if (open === null) return;
     token.current = null;
     setOpening(null);
-    history.back();
+    if (drawerEntryOnClose({ shown: drawerTokenOf(history.state), open }) === 'back') history.back();
   }, []);
 
   const leave = useCallback((href: string): void => {
+    const how = drawerEntryOnLeave({ shown: drawerTokenOf(history.state), open: token.current });
     token.current = null;
     setOpening(null);
-    navigate(href, { replace: true });
+    navigate(href, { replace: how === 'replace' });
   }, []);
 
   useEffect(() => onPop(() => {
@@ -101,7 +114,7 @@ export function useSessionDocsDrawer(): {
   useEffect(() => {
     if (steppedOff.current) return;
     steppedOff.current = true;
-    if (token.current === null && drawerTokenOf(history.state) !== null) history.back();
+    if (drawerEntryOnPop({ shown: drawerTokenOf(history.state), open: token.current }) === 'step-off') history.back();
   }, []);
 
   // Sign-in lost: the drawer renders no Sheet while the cover is up, and keeps its opening (§7.4).

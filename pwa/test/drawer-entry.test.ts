@@ -1,7 +1,7 @@
 // The drawer entry's decider (session drawer wave 2, Task 2.3; spec 2026-11-30 section 6.4): what the entry now shown
 // means to the session screen, read from the token alone. The decider is pure, so these cases are table rows.
 import { describe, expect, it } from 'vitest';
-import { DRAWER_ENTRY_KEY, drawerEntryOnPop, drawerTokenOf } from '../src/session/drawerEntry';
+import { DRAWER_ENTRY_KEY, drawerEntryOnClose, drawerEntryOnLeave, drawerEntryOnPop, drawerTokenOf } from '../src/session/drawerEntry';
 
 describe('DRAWER_ENTRY_KEY', () => {
   it('is the state key spec 6.4 names', () => {
@@ -71,5 +71,19 @@ describe('drawerEntryOnPop: the four rows of spec 6.4', () => {
     // @ts-expect-error a bare address is not an input either
     drawerEntryOnPop('/session/x');
     expect(drawerEntryOnPop.length).toBe(1);
+  });
+});
+
+// A close or a leave (review F1): is the entry now shown the open drawer's own? Read from the token, never from a push call.
+describe('drawerEntryOnLeave and drawerEntryOnClose', () => {
+  it.each([
+    ['the open drawer\'s own entry is shown', 't1', 't1', 'replace', 'back'],
+    ['a refused push: the session\'s entry, no token, is shown', null, 't1', 'push', 'none'],
+    ['another (dead) drawer token is shown', 't0', 't1', 'push', 'none'],
+    ['no drawer is open', 't1', null, 'push', 'none'],
+    ['no drawer is open and no token is shown', null, null, 'push', 'none'],
+  ] as const)('%s: a leave %s and a close %s', (_what, shown, open, leave, close) => {
+    expect(drawerEntryOnLeave({ shown, open })).toBe(leave);
+    expect(drawerEntryOnClose({ shown, open })).toBe(close);
   });
 });

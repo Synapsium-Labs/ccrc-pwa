@@ -569,8 +569,9 @@ function PlainSheet({
   );
 }
 
-/** The rest stop's share of the visible height (spec §5.2): 66 %, rounded to a whole px. */
-const REST_SHARE = 0.66;
+/** The rest stop's share of the visible height (spec §5.2): 66 %, rounded to a whole px, of the window's height less the
+ *  keyboard's inset. Exported, the one definition: a caller that asks whether rest is too short reads it from here. */
+export const SHEET_REST_SHARE = 0.66;
 /** A gesture that moved at most this many px (vertically, at its farthest) is still a tap; past it the click that follows
  *  a mouse drag is the drag's end. */
 const TAP_MOVE_PX = 10;
@@ -636,7 +637,7 @@ function StopsSheet({
     };
   }, [open]);
   const height = stop === 'rest'
-    ? `${Math.round(REST_SHARE * (windowHeight - keyboardInset))}px`
+    ? `${Math.round(SHEET_REST_SHARE * (windowHeight - keyboardInset))}px`
     : `calc(100dvh - var(--safe-top) - var(--sp-6) - ${keyboardInset}px)`;
 
   // One gesture on the handle at a time: where it began and how far it strayed, and the farthest of the last one for the

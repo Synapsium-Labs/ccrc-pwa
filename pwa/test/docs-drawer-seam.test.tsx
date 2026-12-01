@@ -14,7 +14,7 @@
 // WHAT JSDOM CANNOT SAY: a drag through vaul (it computes no transform), layout and the real keyboard. Task 2.7's, in Chrome.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrictMode, type ReactNode } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ChatEvent, FleetSession } from '../../shared/api';
 import type { DocPin, DocsTreeOk } from '../../shared/docs';
@@ -33,6 +33,7 @@ import type { MarkdownParser } from '../src/lib/markdownRunner';
 import { useTabLink } from '../src/lib/useTabLink';
 import { DocsDrawerOpenerContext } from '../src/session/docsDrawerOpener';
 import { DRAWER_ENTRY_KEY, drawerTokenOf } from '../src/session/drawerEntry';
+import { useSessionDocsDrawer } from '../src/session/useSessionDocsDrawer';
 import { MessageBubble } from '../src/session/MessageBubble';
 import { ChatRefsContext } from '../src/session/chatRefsContext';
 import { CommandLayer } from '../src/command/CommandLayer';
@@ -458,6 +459,125 @@ describe('the drawer\'s one history entry (spec 6.4)', () => {
     expect(spyBack, 'the dead entry is stepped off, once').toHaveBeenCalledTimes(1);
     expect(drawerTokenOf(history.state)).toBeNull();
     gone();
+  });
+});
+
+// A REFUSED PUSH (review F1, the coordinator's ruling): a browser may refuse `pushState` (its rate limit, a SecurityError). The
+// drawer still opens, with no entry of its own, so no close may step Back (that would leave the session's own entry) and a
+// leave pushes where it would have replaced. Whether the drawer's entry is on top is read from the entry's own state after
+// the call, never from the call returning: the push helper can throw after the entry was written (its synchronous pop).
+describe('a refused push: the drawer opens with no entry, and no close or leave touches the session\'s entry (F1)', () => {
+  const refuse = (): void => {
+    vi.spyOn(history, 'pushState').mockImplementation(() => { throw new DOMException('refused', 'SecurityError'); });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  };
+  const sessionState = (): unknown => history.state;
+
+  it('the drawer opens, and the session\'s entry carries no drawer token', async () => {
+    mount();
+    const before = sessionState();
+    refuse();
+    await openBy(link(CHIP_HREF));
+    expect(drawerTokenOf(history.state)).toBeNull();
+    expect(history.state).toBe(before);
+    expect(here()).toBe(SESSION_PATH);
+  });
+
+  it.each([
+    ['the Close control', async (dialog: HTMLElement) => { fireEvent.click(closeButton(dialog)); }],
+    ['Escape', async () => { await userEvent.keyboard('{Escape}'); }],
+    ['the scrim', async () => { const s = screen.getAllByTestId('sheet-overlay'); await userEvent.click(s[s.length - 1]!); }],
+  ] as const)('%s closes it with no history call', async (_what, act1) => {
+    mount();
+    refuse();
+    const dialog = await openBy(link(CHIP_HREF));
+    const spyBack = vi.spyOn(history, 'back');
+    await act(async () => { await act1(dialog); await sleep(60); });
+    gone();
+    expect(spyBack, 'no step back off the session\'s own entry').not.toHaveBeenCalled();
+    expect(here()).toBe(SESSION_PATH);
+  });
+
+  it('a push that throws after its entry was written is an entry on top: Close steps back once', async () => {
+    mount();
+    const real = history.pushState.bind(history);
+    vi.spyOn(history, 'pushState').mockImplementation((s: unknown, u: string, url?: string | URL | null) => {
+      real(s, u, url);
+      throw new Error('thrown after the entry was written');
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const dialog = await openBy(link(CHIP_HREF));
+    expect(drawerTokenOf(history.state), 'the entry stands').not.toBeNull();
+    const spyBack = vi.spyOn(history, 'back');
+    await act(async () => { fireEvent.click(closeButton(dialog)); await sleep(60); });
+    gone();
+    expect(spyBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('a leave with no entry of the drawer\'s pushes, and replaces nothing', () => {
+    history.replaceState({ mine: 'the session' }, '', SESSION_PATH);
+    const { result } = renderHook(() => useSessionDocsDrawer());
+    refuse();
+    act(() => { result.current.opener(CHIP_HREF, null); });
+    expect(result.current.drawer.open).not.toBeNull();
+    vi.mocked(history.pushState).mockRestore();
+    const push = vi.spyOn(history, 'pushState');
+    // The router numbers the NEW entry with a replace after its push (its synthetic pop); no replace may land on the
+    // session's own entry, so each replace is recorded with the entry it acted on.
+    const realReplace = history.replaceState.bind(history);
+    const replacedAt: string[] = [];
+    vi.spyOn(history, 'replaceState').mockImplementation((s: unknown, u: string, url?: string | URL | null) => {
+      replacedAt.push(location.pathname);
+      realReplace(s, u, url);
+    });
+    act(() => { result.current.drawer.onLeave('/runs/12'); });
+    expect(replacedAt.filter((p) => p === SESSION_PATH), 'the session\'s own entry is kept').toEqual([]);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(location.pathname).toBe('/runs/12');
+    expect(result.current.drawer.open).toBeNull();
+  });
+
+  it('control: a leave with the drawer\'s entry on top replaces it', () => {
+    const { result } = renderHook(() => useSessionDocsDrawer());
+    act(() => { result.current.opener(CHIP_HREF, null); });
+    expect(drawerTokenOf(history.state)).not.toBeNull();
+    const push = vi.spyOn(history, 'pushState');
+    const replace = vi.spyOn(history, 'replaceState');
+    act(() => { result.current.drawer.onLeave('/runs/12'); });
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+    expect(location.pathname).toBe('/runs/12');
+  });
+});
+
+// ONE DRAWER, REUSED (spec A3; review F4, the coordinator's ruling): a second opening while the drawer stands shows the new
+// document in the same drawer, under the same history entry, as a follow inside the drawer would; the focus goes back to the
+// FIRST opener at close. No person reaches it in wave 2 (the open drawer is modal, and no command consults the opener yet).
+describe('a second opening while the drawer stands (F4)', () => {
+  it('shows the new document in the same drawer under the same entry, and gives the focus back to the first opener', async () => {
+    const f = docsLoaders();
+    seam.current = { loaders: f.loaders, parser, reader: null };
+    mount();
+    const first = link(CHIP_HREF);
+    first.focus();
+    const push = vi.spyOn(history, 'pushState');
+    await openBy(first);
+    const token = drawerTokenOf(history.state);
+    // Which document the drawer shows is read off the project its listing is asked for: the first link is `project-a`'s, the
+    // second `demo`'s (the fixture's two files are the same text, so the screen may keep the one it read).
+    const listed = (project: string): boolean => f.tree.mock.calls.some((c) => c[0] === project);
+    await waitFor(() => expect(listed('project-a')).toBe(true));
+    expect(listed('demo'), 'not yet the second document').toBe(false);
+    await act(async () => { fireEvent.click(link(WRITTEN_HREF)); await sleep(60); });
+    await waitFor(() => expect(listed('demo'), 'the second document is shown').toBe(true));
+    expect(document.querySelectorAll('[data-docs-drawer]'), 'one drawer').toHaveLength(1);
+    expect(push, 'one entry for both openings').toHaveBeenCalledTimes(1);
+    expect(drawerTokenOf(history.state)).toBe(token);
+    const spyBack = vi.spyOn(history, 'back');
+    await act(async () => { fireEvent.click(closeButton(drawerDialog()!)); await sleep(60); });
+    gone();
+    expect(spyBack).toHaveBeenCalledTimes(1);
+    expect(document.activeElement, 'the focus goes back to the first opener').toBe(first);
   });
 });
 
