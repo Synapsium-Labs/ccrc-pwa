@@ -388,9 +388,11 @@ A number from the programme's issued block is defined here only for a departure 
   builtin and `ccrc`, because that is what ccd launches with `--plugin-dir`, and `missing` and `extra` compare it with
   the current layer decision. So a role or project layer changed since the pin shows as drift. `userSourceLoads` stays
   false and `homeOnly` empty.
-- **D-9199** — `ccd/session-hook.sh` grows by 75 net code lines against the merge-base, past the per-PR limit of 40
+- **D-9199** — `ccd/session-hook.sh` grows by 76 net code lines against the merge-base, past the per-PR limit of 40
   (39 before fix round 1, 68 after it, 73 after fix round 2). Fix round 3 makes the find rule LINE-WIDE BY DESIGN, the
-  coordinator's ruling: once a find on a line names a kit word or has a registry or store root, and carries an action
+  coordinator's ruling, in all three find rows (the kit-word row, the registry-rooted row, and the find after a `cd` or
+  `pushd` into the registry or the store): once a find on a line names a kit word or has a registry or store root (or
+  runs after such a `cd`), and carries an action
   (`-exec`, `-execdir`, `-ok`, `-okdir`, `-delete`, `-fprint`, `-fprintf` or `-fls`), any writer in the rest of that
   line refuses, with no terminator parsing. It over-refuses a redirect, a later writing command or a second deleting
   find on the same line after such a find (the task note's section 9 names them); a kit find with no writer, a

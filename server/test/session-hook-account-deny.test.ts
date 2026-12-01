@@ -567,6 +567,22 @@ describe('the account arm denies on every session (D-6202)', () => {
     expect(fire(id, 'Bash', { command: 'find /tmp -exec scp a /tmp/q;' }, extra)).toBeNull();
   });
 
+  // Review 4511, the cd-then-find row: after a cd (or pushd) into the registry directory or the store, a find whose rest of the line holds
+  // an action and ANY writer is refused, with no terminator parsed, as the two other find rows read it. Measured against b0a95648d3,
+  // the first, fourth, sixth and seventh were OPEN there (the others were refused by the per-segment find clause or the xargs arm).
+  it.each(CALLERS)('%s: a find after a cd into ~/.cc-sessions or the kit package store, with an action and any writer in the rest of its line, is refused (Kit W2 PR B review 4511)', (_c, id, extra) => {
+    for (const command of [
+      'cd ~/.cc-sessions && find . -exec echo {} \\; -delete', 'cd ~/.cc-sessions && find . -exec echo {} \\; -exec rm {} \\;',
+      "cd ~/.cc-sessions; find . -name '*.kitpin' -exec echo {} \\; | xargs rm", "cd ~/.cc-sessions && find . -exec echo 'a;b' \\; -delete",
+      'cd ~/.cc-sessions && find . -exec echo a\\;b \\; -exec rm {} \\;', 'cd ~/.ccrc/kit && find . -exec echo {} \\; -delete',
+      'pushd ~/.cc-sessions && find . -exec true \\; -delete',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+    for (const command of [
+      "cd ~/.cc-sessions && find . -name '*.log'", 'cd ~/.cc-sessions && find . -exec cat {} \\;', 'cd ~/.cc-sessions && find . -print | xargs cat', 'cd ~/.cc-sessions && ls',
+      'cd /tmp && find . -exec echo {} \\; -delete', 'cd ~/.cc-sessions-backup && find . -exec echo {} \\; -delete',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
   // A glob component directly under `~/.ccrc` that can match `kit` (the package store): refused when it can match (the component read
   // as a bash glob, case-insensitively, failing closed on an extglob, a negated or nested bracket, a brace range, a `$` or an unbalanced
   // bracket or brace) and always when a further path component follows it. A child's `~/.ccrc` glob is also the build arm's (`TGL`),

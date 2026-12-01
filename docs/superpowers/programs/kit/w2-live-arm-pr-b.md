@@ -272,7 +272,17 @@ items:
 
 **Growth after this round.**
 - `ccd/ccd` reaches +118 under D-9196 (+117 after fix round 2).
-- `ccd/session-hook.sh` reaches +75 under D-9199 (+73 after fix round 2).
+- `ccd/session-hook.sh` reaches +76 under D-9199 (+73 after fix round 2; +75 with the line-wide rule, +1 for the
+  third find row below).
+
+**The third find row (the coordinator's ruling on this round's wave-done).** A find after a `cd` or `pushd` into the
+registry or the store gets the same line-wide rule: `CDREST` takes the rest of the line from that `cd`, and the row
+refuses when a find there (of `.` or a bare predicate) holds an action and a writer, reusing `FREST`, `ACT` and `WRT`.
+Refused for all six callers: `cd ~/.cc-sessions && find . -exec echo {} \; -delete`, its quoted form, the store form
+(`cd ~/.ccrc/kit`), the `pushd` form, a second `-exec rm`, an xargs writer and an escaped `;`. The first four were open
+before and are red with the change reverted; the last three were already refused by the per-segment find clause and the
+xargs row, so they pin the row without being red before. Open after a `cd`: a find with no action, a read-only `-exec`,
+`-print | xargs cat`, `ls`, and the same find after a `cd` into `/tmp` or `~/.cc-sessions-backup`.
 
 **What the line-wide rule over-refuses** (fail closed, by design). After a find that names a kit word or has a
 registry or store root and carries an action, these are refused although they write nothing a kit reads:
@@ -304,8 +314,5 @@ contains the word (corrected there).
 - **F7:** `-fprint`, `-fprintf` and `-fls` are refused wherever they point. This fails closed.
 - **F9:** the pin parity holds for lines of ASCII. A leading or trailing non-ASCII blank reads valid on the server
   and torn in ccd; only a hand edit makes one.
-- **The `find` after a `cd` into the registry** (its own row) still splits at `\;`, so
-  `cd ~/.cc-sessions && find . -exec echo {} \; -delete` passes. F1's ruling named the other two find rows, and this
-  round kept to its scope. Follow-up: give that row `FJ` too.
 
 **Edits outside the file tools this round:** none.
