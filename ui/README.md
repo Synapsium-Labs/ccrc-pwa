@@ -1,6 +1,6 @@
 # @ccrc/ui — Phosphor & Ink
 
-The design system behind ccrc's console: the tokens, the Tailwind theme that
+The design system behind Overlord's console: the tokens, the Tailwind theme that
 exposes them as utilities, and the shared components. The app consumes
 **source** — `exports['.']` points at `src/index.ts` and the consuming app's
 vite compiles it, so there is no `dist` for `pwa` to go stale. (`npm run build`
@@ -398,7 +398,7 @@ hooks for contextual overrides and for tests, never styling.
 Here: anything rendered on more than one screen whose appearance is a
 design decision — the primitives above, the tokens, the theme bridge.
 
-Not here: anything that knows about ccrc's domain. A component that reads a
+Not here: anything that knows about Overlord's domain. A component that reads a
 session's bucket, calls the API, or touches the store belongs in `pwa/src`.
 `StatusDot` is the edge case that proves the line — it type-imports
 `SessionBucket` from `shared/` so its `DOT` record stays exhaustive, but it
@@ -418,7 +418,7 @@ Two components went further in the composite migration and import **values**:
 The ring rule is not violated: `shared/` is L0 and imports nothing, so there is
 no cycle, and `pendingTag` was moved DOWN into L0 rather than reached up for.
 The PACKAGE boundary is. A value import gives `@ccrc/ui` a runtime dependency on
-ccrc's domain vocabulary — `BuildLine` is now a design-system component that
+Overlord's domain vocabulary — `BuildLine` is now a design-system component that
 knows what a release tag is — and because `rootDir` is the repo, `npm run build`
 emits `dist/shared/*.js` beside `dist/ui/`, so the /design-sync converter pulls
 update-management logic in alongside the button.

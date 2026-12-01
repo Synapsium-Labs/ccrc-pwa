@@ -469,8 +469,8 @@ describe('the PWA refusal copy, pinned (ARCH-13b)', () => {
           "no-detach-cap",
           "no-detach-cap",
           "no-detach-cap",
-          "That node’s ccrc predates the one-tap — update it once from its own shell — or it is macOS, which cannot be moved from here.",
-          "That node’s ccrc predates the one-tap — update it once from its own shell — or it is macOS, which cannot be moved from here.",
+          "Overlord on that node predates the one-tap — update it once from its own shell — or it is macOS, which cannot be moved from here.",
+          "Overlord on that node predates the one-tap — update it once from its own shell — or it is macOS, which cannot be moved from here.",
           "no-detach-cap",
         ],
         [

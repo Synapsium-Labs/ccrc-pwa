@@ -64,7 +64,7 @@ export const DELEGATION_ADOPT_TEXT = {
  *  never shown. */
 export const DELEGATION_ADOPT_REFUSAL_TEXT: Readonly<Record<DelegationAdoptOnRefusal, string>> = {
   'fleet-caps-unmeasured': 'The fleet box did not report what it can do, so this cannot be turned on until it does. Try again shortly.',
-  'fleet-switch-missing': 'The fleet box has no switch for this yet, so it cannot be changed until its ccrc is updated.',
+  'fleet-switch-missing': 'The fleet box has no switch for this yet, so it cannot be changed until Overlord on it is updated.',
   'fleet-audit-missing': 'The fleet box cannot check whether a worktree changed, so it would keep every finished worktree. '
     + 'Update the fleet box first.',
   'sign-in-unarmed': 'Turning this on needs sign-in to be armed on this server, and you to be signed in.',

@@ -281,6 +281,10 @@ describe('the lane: a living coordinator hears first', () => {
     expect(told[0]!.wake, 'a sleeper is not woken').toBe('never');
     const body = (r.coord.db.prepare("SELECT body FROM mail WHERE subject LIKE 'close refused:%'").get() as { body: string }).body;
     expect(body).toContain(`items withdraw ${item!.id}`);
+    // Rebrand phase 2: the item the operator reads says Overlord, and the mail, agent text, keeps one name until phase 3.
+    expect(item!.why).toMatch(/^Overlord would close this run on its own, but /);
+    expect(body).toContain('refused: ccrc would close this run on its own, but ');
+    expect(body, 'the mail mixes no names').not.toMatch(/overlord/i);
   });
 
   it('a withdraw inside that hold means the operator sees nothing, and the lane does not raise it again', async () => {

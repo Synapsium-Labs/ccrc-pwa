@@ -73,7 +73,7 @@ describe('keptReasonBody', () => {
     expect(body).toContain('2 days');
     expect(body).toContain('stale sibling run #83');
     expect(body).toContain('40 days');
-    expect(body).toMatch(/ccrc does not close it/);
+    expect(body).toMatch(/Overlord does not close it/);
   });
 
   it('an age under a day reads in hours', () => {

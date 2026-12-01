@@ -82,7 +82,7 @@ describe('the heads', () => {
   it('the band title counts every stuck run', async () => {
     await board(MIXED());
     expect(screen.getByRole('heading', { name: 'Stuck · 5' })).toBeInTheDocument();
-    expect(screen.getByText('Nothing is moving these. Each says why, and whether ccrc will close it.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing is moving these. Each says why, and whether Overlord will close it.')).toBeInTheDocument();
   });
 
   it('an opened head is remembered per viewer', async () => {
@@ -185,8 +185,8 @@ describe('the rows', () => {
     ]);
     fireEvent.click(toggle('Overtaken'));
     const lines = [...c.querySelectorAll('.run-stuck-line')].map((l) => l.textContent);
-    expect(lines.some((l) => l!.endsWith('ccrc would close this in 20 h'))).toBe(true);
-    expect(lines.some((l) => l!.endsWith('ccrc closes this in 20 h'))).toBe(true);
+    expect(lines.some((l) => l!.endsWith('Overlord would close this in 20 h'))).toBe(true);
+    expect(lines.some((l) => l!.endsWith('Overlord closes this in 20 h'))).toBe(true);
     expect(lines.some((l) => l!.endsWith('Nothing closes this on its own'))).toBe(true);
     // Before auto-close exists no row says would-close (check 2).
     cleanup();

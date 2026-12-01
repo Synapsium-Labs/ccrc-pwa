@@ -17,7 +17,7 @@ an acknowledgement, not a contractual one.
 
 ## What this project is, and why the surface is unusual
 
-ccrc drives **Claude Code sessions on real machines**. In its normal shape it runs shell
+Overlord drives **Claude Code sessions on real machines**. In its normal shape it runs shell
 commands, manages tmux panes and systemd units, reads and writes git worktrees, and
 exposes a web UI that can do all of the above from a phone. A defect here is not a defect
 in a web app that renders text — it can be arbitrary code execution on a developer's box.
@@ -36,7 +36,7 @@ That makes the following especially worth reporting:
 
 ## What is already known and by design
 
-- **Identity on the fleet host is attribution, not authentication.** ccrc runs as a single
+- **Identity on the fleet host is attribution, not authentication.** Overlord runs as a single
   UNIX user; `ccd` has no caller auth. The exec whitelist guards the
   PWA → server → agent path only. A process already running as that user is inside the
   trust boundary by construction. This is documented, not a finding.

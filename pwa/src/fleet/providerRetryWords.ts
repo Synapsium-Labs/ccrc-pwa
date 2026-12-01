@@ -22,7 +22,7 @@ export function providerRetryNote(s: Pick<FleetSession, 'status' | 'bucket' | 'p
   const at = s.bucket === 'attention' ? null : r.nextAt;
   const since = r.attempts > 1 ? clockAt(r.since, now) : null;
   const title = `${since === null ? 'The turn ended on a provider error' : `${r.attempts} provider errors in a row since ${since}`}. `
-    + 'ccrc tells the session to continue by itself'
+    + 'Overlord tells the session to continue by itself'
     + (at === null ? ', but something holds that now: unsent text in its box, an open dialog, a question or a usage limit.' : '.');
   if (at === null) return { text: `${head}, retry waiting`, title };
   return { text: `${head}, retrying ${now >= at ? 'now' : clockAt(at, now) ?? 'now'}`, title };

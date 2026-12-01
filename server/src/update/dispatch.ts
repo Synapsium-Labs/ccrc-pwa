@@ -222,13 +222,13 @@ const REFUSAL_SENTENCE: Record<DispatchRefusal, Sentence> = {
   'floor-unread': (r, t) =>
     `${r.label}'s floor has not been measured — ${t} waits until it is`,
   'no-detach-cap': (r, t) =>
-    `${r.label}'s ccrc-caps has no ${DETACH_CAP} — its ccrc predates the one-tap, or it is macOS (decision 17); ${t} waits`,
+    `${r.label}'s ccrc-caps has no ${DETACH_CAP} — Overlord on that node predates the one-tap, or it is macOS (decision 17); ${t} waits`,
   'no-update-gate': (r, t) =>
     `auto is on for ${r.label} but its ccrc-caps has no ${UPDATE_GATE_CAP}, so auto will not move it to ${t}; an operator request still can`,
   'no-rollback-cap': (r, t) =>
-    `${r.label}'s ccrc-caps has no ${ROLLBACK_CAP} — its ccrc cannot roll back to ${t}`,
+    `${r.label}'s ccrc-caps has no ${ROLLBACK_CAP} — Overlord on that node cannot roll back to ${t}`,
   'no-bundle': (r, t) =>
-    `the catalogue lists no provenance bundle for ${t} and ${r.label}'s install is verified, so the one-tap is not sent — its ccrc refuses to download ${t} without --allow-unsigned, which a one-tap never passes; on that box, ccrc rollback --to ${t} flips to a kept copy if it keeps one, and otherwise ccrc update --to ${t} --downgrade --allow-unsigned installs it; or Refresh if a bundle was published since the last poll, or pick a newer release`,
+    `the catalogue lists no provenance bundle for ${t} and ${r.label}'s install is verified, so the one-tap is not sent — Overlord on that node refuses to download ${t} without --allow-unsigned, which a one-tap never passes; on that box, ccrc rollback --to ${t} flips to a kept copy if it keeps one, and otherwise ccrc update --to ${t} --downgrade --allow-unsigned installs it; or Refresh if a bundle was published since the last poll, or pick a newer release`,
   'agent-predates-update-op': (r, t) =>
     `${r.label}'s agent does not advertise the ${UPDATE_OP} op — update its agent first; ${t} waits`,
   halted: (r, t, b) =>

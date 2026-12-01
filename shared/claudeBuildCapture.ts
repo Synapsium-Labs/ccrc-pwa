@@ -333,7 +333,7 @@ export function replayCapture(rec: CaptureRecording, build: string): BuildCaptur
     if (r.kind === 'hook') {
       seen.add(r.event);
       const rules = isHookEvent(r.event) ? HOOK_EVENT_RULES[r.event] : undefined;
-      if (rules === undefined) lines.push(`${where}: not an event ccrc installs`);
+      if (rules === undefined) lines.push(`${where}: not an event Overlord installs`);
       for (const b of ruleBreaks(r.payload, [...HOOK_COMMON_RULES, ...(rules ?? [])])) lines.push(`${where}: ${b}`);
       if (at(r.payload, 'hook_event_name') !== undefined && at(r.payload, 'hook_event_name') !== r.event) {
         lines.push(`${where}: hook_event_name does not name ${r.event}`);

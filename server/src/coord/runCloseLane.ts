@@ -620,18 +620,18 @@ function outcomeWords(row: RunCloseRow, subject: string, outcome: string, armed:
   if (isGoneRow(row)) {
     const gone = GONE_WHAT[row];
     switch (outcome) {
-      case 'would-close': return { title: `ccrc would close ${subject}`, body: `${gone} would be closed. Nothing is closed while the group is in shadow.` };
-      case 'close': return { title: `ccrc closes ${subject}`, body: `${gone} is closed${armed ? '' : ' (shadow)'}.` };
+      case 'would-close': return { title: `Overlord would close ${subject}`, body: `${gone} would be closed. Nothing is closed while the group is in shadow.` };
+      case 'close': return { title: `Overlord closes ${subject}`, body: `${gone} is closed${armed ? '' : ' (shadow)'}.` };
       default: return null;
     }
   }
   const what = row === E1 ? `the never-started waves of ${subject}` : `the review run ${subject}`;
   switch (outcome) {
-    case 'would-warn': return { title: `ccrc would warn the coordinator of ${subject}`, body: `${what} have been quiet for 48 hours. Nothing is sent while the group is in shadow.` };
-    case 'would-close': return { title: `ccrc would close ${subject}`, body: `${what} would be closed. Nothing is closed while the group is in shadow.` };
-    case 'warn': return { title: `ccrc warns the coordinator of ${subject}`, body: `${what} have been quiet for 48 hours; the coordinator is told, and they close in 24 hours unless something moves.` };
-    case 'close': return { title: `ccrc closes ${subject}`, body: `${what} are closed${armed ? '' : ' (shadow)'}.` };
-    case 'list:coordinator-not-reached': return { title: `ccrc could not reach the coordinator of ${subject}`, body: `${what} have been quiet, but the coordinator reads gone, so no warning was sent and nothing is closed.` };
+    case 'would-warn': return { title: `Overlord would warn the coordinator of ${subject}`, body: `${what} have been quiet for 48 hours. Nothing is sent while the group is in shadow.` };
+    case 'would-close': return { title: `Overlord would close ${subject}`, body: `${what} would be closed. Nothing is closed while the group is in shadow.` };
+    case 'warn': return { title: `Overlord warns the coordinator of ${subject}`, body: `${what} have been quiet for 48 hours; the coordinator is told, and they close in 24 hours unless something moves.` };
+    case 'close': return { title: `Overlord closes ${subject}`, body: `${what} are closed${armed ? '' : ' (shadow)'}.` };
+    case 'list:coordinator-not-reached': return { title: `Overlord could not reach the coordinator of ${subject}`, body: `${what} have been quiet, but the coordinator reads gone, so no warning was sent and nothing is closed.` };
     default: return null;
   }
 }
