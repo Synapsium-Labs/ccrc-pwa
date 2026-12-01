@@ -348,3 +348,10 @@ or for a growth waiver, in the commit that first names it.
   profile flag that already appends a system prompt refuses `kit-flags-conflict` while a lane file rides. `_reg_purge`
   takes the copy with the row. `home-instructions-dropped` remains only for a workdir outside `<home>` while
   `<home>/.claude/CLAUDE.md` exists.
+- **D-9203** — ccd's live settings file carries `skipDangerousModePermissionPrompt: true`, reversing wave 5's "no skip
+  setting rides the launch" (its M6 ruling). Task 6's snapshots found that a kit launch rewrote the lane's own
+  `settings.json`, which a no-kit launch never does. The cause: with the user source off, the home's own skip key is not
+  read, so the bypass dialog showed at every launch. ccd's settle accepted it, and Claude Code then wrote the home's file to
+  record the acceptance. The key was added when it was missing, and the file re-serialized when it was present
+  (`kit-w3-bypass-write-a`; the debug log names the atomic write). With the key in ccd's own file, no dialog shows and the
+  home is not touched (`kit-w3-bypass-write-b`). R7 requires it. A launch without the bypass flag ignores the key.
