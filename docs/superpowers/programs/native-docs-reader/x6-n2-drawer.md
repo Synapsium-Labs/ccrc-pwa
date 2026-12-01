@@ -52,3 +52,51 @@ the modal, the portal and the close drag at rest; a movement threshold guards th
 Task 2.4.
 
 Task 2.0 Step 2 (does the reader keep its place when its frame's height changes) is answered in Task 2.7.
+
+## Task 2.1: the drawer's addresses (`pwa/src/docs/docsDrawerHistory.ts`)
+
+Red first (the module did not exist: the test file failed to resolve it), then 18 passed (18). The typecheck exited 0 and
+the ring guards (`server/test/rings/`, 12 files, 135 tests) passed; no ring table needed a row.
+
+## Task 2.2: the drawer adapter (`pwa/src/docs/drawerDocsHost.ts`)
+
+Red first (module not found), then 31 passed. Every case asserts, in a file-level teardown, that no `history` method,
+`navigate`, `replaceFragment`, `setPlaceHost`, `setReaderPlaceHost`, `onPop` or `startPlaces` was called. The host is one
+object across a re-render and a follow, and a `writeFragment` made before `incomingFragment()` is read answers it. Reviewing
+the adapter, one more rule was added red first: each visit forgets only the mount it kept itself, as the page's visit
+unregisters only its own host, so a late `end()` of the document before never drops the mount the next document's visit has
+kept. The new case was red on the adapter without that rule (1 failed, 31 passed) and green with it: 32 passed (32).
+
+**Step 3, the call sites wave 1 left unproven** (`pwa/test/docs-host-sites.test.tsx`): 17 rows, every one of the plan's 14
+sites (the mockup and the day filter split into several rows), each under a fake host of spies with no browser history
+written. Each break made one site call `BROWSER_DOCS_HOST.<member>` by name, alone, and was undone before the next; the
+source tree's diff was empty after the last:
+
+| Break | Red rows |
+|---|---|
+| `DocLink`, the fragment arm's `here` | the fragment link (1) |
+| `DocsPageLink`'s `follow` | `DocsPageLink` (1) |
+| `RowButton`'s `follow` | `RowButton` (1) |
+| the index's home row `follow` | the home row (1) |
+| `DocImage`, the leaf button's `follow` | the image button (1) |
+| `DocImage`, the viewer action's `follow` | Open in viewer (1) |
+| the mockup's mark, `here` | the full view's mark (1) |
+| the mockup's mark, `setEntryState` | the full view's mark (1) |
+| the mockup's Close, `entryState` | both Close rows (2) |
+| the mockup's Close, `back` | Close, marked (1) |
+| the mockup's Close, `follow` | Close, unmarked (1) |
+| the mockup's Full screen, `follow` | Full screen, and the mark (2) |
+| `ReaderFrame`, `onExplicit`'s `here` | the explicit place (1) |
+| `ReaderFrame`, an in-app link's `follow` | `onLink` in-app (1) |
+| `ReaderFrame`, the hash arm's `here` | `onLink` hash (1) |
+| `ReaderFrame`, the hash arm's `writeFragment` | `onLink` hash, and the re-open (2) |
+| `ReaderFrame`, the re-open's `here` | the re-open (1) |
+| `entryOnly`'s `here` | the day filter (1) |
+| `entryOnly`'s `setEntryState` | the day filter (1) |
+| `entryOnly`'s `entryState` | the mark read, and the move (2) |
+| `useReaderOnly`'s host | the day filter, the mark read and the move (3) |
+| `useReaderOnly`'s `onMove` | the day filter and the move (2) |
+
+The day-filter row moves the fake's address and fires its move listeners rather than mounting the version page again, which
+runs the same read (`entryOnly(true, host)`) the page's mount runs; the file's header says so. With the provided-host and
+characterization files, unchanged: 51 passed (17, 8, 26). The typecheck exited 0.
