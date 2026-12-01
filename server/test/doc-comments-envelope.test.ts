@@ -7,13 +7,17 @@
 // first line of at least the opener's backticks, up to three spaces in, nothing after but spaces), with CRLF, CR, LF, the line
 // separator and the paragraph separator all taken as line ends, and must hold ONE block, ONE header (the server's facts,
 // unchanged) and ONE body that carries the attack. Fixtures: `project-a`, `programme-a` only.
-import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DOC_COMMENT_FENCE_INFO } from '../../shared/docComments.js';
 import { DOC_SECTION_SLUGS, DOC_SECTIONS, docRepoPath, isDocsRelPath } from '../../shared/docs.js';
-import { DOC_COMMENT_DATA_NOTE, renderDocCommentEnvelope, type DocCommentEnvelopeInput } from '../src/coord/envelope.js';
+import {
+  DOC_COMMENT_DATA_NOTE, isCommandSafeDocPath, renderDocCommentEnvelope, type DocCommentEnvelopeInput,
+} from '../src/coord/envelope.js';
+import { mkTmp } from './tmpHelpers.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const COMMIT = 'c'.repeat(40);
@@ -32,9 +36,14 @@ const ZW = String.fromCharCode(0x200b);
 const LINE_END = new RegExp(['\r\n', '\r', '\n', LS, PS].join('|'));
 const norm = (s: string): string => s.split(LINE_END).join('\n');
 
+/** The characters a printed repository path may hold (review 4606 F1), written here on its own so the test is an oracle
+ *  independent of the renderer: Unicode letters and digits, `.`, `_`, `-` and `/`. */
+const SAFE_PATH = /^[\p{L}\p{N}._/-]+$/u;
+
 /** The header's repository path line for a section and a path, as the renderer must write it. */
 const pathLine = (section: string, p: string): string =>
-  `path: ${isDocsRelPath(p) && (DOC_SECTION_SLUGS as readonly string[]).includes(section) ? docRepoPath(section as 'specs', p) : '(not a document path)'}`;
+  `path: ${isDocsRelPath(p) && SAFE_PATH.test(p) && (DOC_SECTION_SLUGS as readonly string[]).includes(section)
+    ? docRepoPath(section as 'specs', p) : '(not a document path)'}`;
 
 /** The server's facts, as the header must hold them for `base` with the path `p`. */
 const headerOf = (p: string = PATH): string[] => [
@@ -158,6 +167,85 @@ describe('the repository path line (review 4591 F1): the path `git show` takes, 
     const r = readBack(renderDocCommentEnvelope({ ...base, section: 'specs\n--' }));
     expect(r.header[4]).toBe('path: (not a document path)');
     expect(r.header).toHaveLength(HEADER.length);
+  });
+});
+
+describe('isCommandSafeDocPath: the only paths the head prints (review 4606 F1, deny by default)', () => {
+  it('admits letters and digits of any script, `.`, `_`, `-` and `/`', () => {
+    for (const p of ['x.md', 'dir/sub/x-y_z.md', '2026-11-30-x-design.md', 'é/ü.md', 'ÄÖ9.md', '-x.md']) {
+      expect(isCommandSafeDocPath(p), p).toBe(true);
+    }
+  });
+
+  it('refuses every other character: quotes, shell metacharacters, space, a glob star, a colon, a plus', () => {
+    for (const p of ["x'y.md", 'x"y.md', 'x`y.md', 'x$y.md', 'x;y.md', 'x&y.md', 'x|y.md', 'x<y.md', 'x>y.md', 'x y.md',
+      'x*.md', 'x?.md', 'x:y.md', 'x+y.md', 'x(y).md', 'x\\y.md', 'x#y.md', 'x~y.md', 'x=y.md', '']) {
+      expect(isCommandSafeDocPath(p), JSON.stringify(p)).toBe(false);
+    }
+  });
+});
+
+/** A fixture git repository in a fresh temp directory, with `files` committed: its directory and its commit. */
+function fixtureRepo(files: Record<string, string>): { dir: string; head: string; env: NodeJS.ProcessEnv } {
+  const dir = mkTmp('ccrc-doc-comments-page-');
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'lane-a',
+    GIT_AUTHOR_EMAIL: 'lane-a@example.invalid', GIT_COMMITTER_NAME: 'lane-a', GIT_COMMITTER_EMAIL: 'lane-a@example.invalid' };
+  const git = (...args: string[]): string => {
+    const r = spawnSync('git', args, { cwd: dir, env, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`fixture: git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout;
+  };
+  git('init', '-q');
+  for (const [p, body] of Object.entries(files)) {
+    mkdirSync(path.join(dir, path.dirname(p)), { recursive: true });
+    writeFileSync(path.join(dir, p), body);
+  }
+  git('add', '-A');
+  git('commit', '-q', '-m', 'fixture');
+  return { dir, head: git('rev-parse', 'HEAD').trim(), env };
+}
+
+/** The page's command as the page writes it, read from the page itself, so this case types exactly what a coordinator reads. */
+function pageCommand(): string {
+  const page = readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8');
+  const m = /`(git show '<version>:<path>')`/.exec(page);
+  if (m === null) throw new Error('the page no longer writes the command this case types');
+  return m[1]!;
+}
+
+/** The page's command typed literally with the `version:` and `path:` values of an envelope's head, run in `dir`. */
+function typeThePageCommand(env: string, dir: string, processEnv: NodeJS.ProcessEnv): { status: number | null; stdout: string } {
+  const head = readBack(env).header;
+  const value = (key: string): string => head.find((l) => l.startsWith(`${key}: `))!.slice(key.length + 2);
+  const cmd = pageCommand().replace('<version>', value('version')).replace('<path>', value('path'));
+  const r = spawnSync('bash', ['-c', cmd], { cwd: dir, env: processEnv, encoding: 'utf8' });
+  return { status: r.status, stdout: r.stdout };
+}
+
+describe('the page\'s command, typed literally on a fixture repository (review 4606 F1)', () => {
+  it('shows the document, in every section', () => {
+    const files = Object.fromEntries(DOC_SECTION_SLUGS.map((s) => [`${DOC_SECTIONS[s]}/dir/x.md`, `# ${s}\n\nbody of ${s}\n`]));
+    const repo = fixtureRepo(files);
+    for (const section of DOC_SECTION_SLUGS) {
+      const env = renderDocCommentEnvelope({ ...base, commit: repo.head, section, path: 'dir/x.md' });
+      const r = typeThePageCommand(env, repo.dir, repo.env);
+      expect(r.status, section).toBe(0);
+      expect(r.stdout, section).toBe(`# ${section}\n\nbody of ${section}\n`);
+    }
+  });
+
+  it('a path holding a quote, a substitution, a backtick, `$`, `;`, `&`, `|`, `<`, a space or `*` prints the fallback, and the '
+    + 'command typed literally creates nothing', () => {
+    const repo = fixtureRepo({ 'docs/superpowers/specs/x.md': '# x\n' });
+    const before = readdirSync(repo.dir).sort();
+    const paths = ["x'y.md", "x'$(touch INJECTED)'.md", 'x`touch TICKED`.md', 'x$(touch DOLLAR).md', 'x;touch SEMI;.md',
+      'x&touch AMP&.md', 'x|touch PIPE|.md', 'x<y.md', 'x y.md', 'x*.md'];
+    for (const p of paths) {
+      const env = renderDocCommentEnvelope({ ...base, commit: repo.head, section: 'specs', path: p });
+      expect(readBack(env).header[4], p).toBe('path: (not a document path)');
+      typeThePageCommand(env, repo.dir, repo.env);
+      expect(readdirSync(repo.dir).sort(), `${p}: the command created a file`).toEqual(before);
+    }
   });
 });
 
