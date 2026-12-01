@@ -1302,7 +1302,7 @@ describe('a hierarchy that cannot be built (P8; D-9222)', () => {
     await r.tick();
     expect(r.stateOf(id)).toBe('applying');
     expect(requeues()).toEqual([{ bindingId: e2binding(r).id, to: 'pending' }]);
-    expect(r.plan.migrationById(id)!.report!.cutoverProbe).toMatchObject({ object: 'epic:e2', bindingId: e2binding(r).id });
+    expect(Object.values(r.plan.migrationById(id)!.report!.cutoverProbes!)).toMatchObject([{ object: 'epic:e2', bindingId: e2binding(r).id }]);
     await r.tick();
     const m = r.plan.migrationById(id)!;
     expect(m.state).toBe('failed');
@@ -1355,7 +1355,7 @@ describe('a hierarchy that cannot be built (P8; D-9222)', () => {
     const id = await r.approved([leaf(1, 'k1'), e2leaf(2)], E2_MAP);
     await r.tick();
     expect(sent).not.toBeNull();
-    expect(r.plan.migrationById(id)!.report!.cutoverProbe).toMatchObject({ object: 'epic:e2', word: 'malformed' });
+    expect(Object.values(r.plan.migrationById(id)!.report!.cutoverProbes!)).toMatchObject([{ object: 'epic:e2', word: 'malformed' }]);
     expect(r.stateOf(id)).toBe('applying');
     expect(requeues()).toHaveLength(1);                                // the first tick that sees it failed probes it
     await r.until(() => r.stateOf(id) === 'applied', 8);
@@ -1377,7 +1377,7 @@ describe('a hierarchy that cannot be built (P8; D-9222)', () => {
     for (let i = 0; i < 3; i += 1) await r.tick();
     const m = r.plan.migrationById(id)!;
     expect(m.state).toBe('applying');
-    expect(m.report!.cutoverProbe).toBeDefined();
+    expect(m.report!.cutoverProbes).toBeDefined();
     expect(m.report!.waitingWhy!['AAA-2']).toBe('write-uncertain');
     expect(requeues()).toHaveLength(1);
     expect(m.report!.failure).toBeUndefined();
@@ -1462,7 +1462,7 @@ describe('a hierarchy that cannot be built (P8; D-9222)', () => {
     phase = 2;
     await r.tick();                                                    // the first probe is unanswered: the second object is not probed over it
     expect(requeues()).toEqual([{ bindingId: e2, to: 'pending' }]);
-    expect(r.plan.migrationById(id)!.report!.cutoverProbe!.bindingId).toBe(e2);
+    expect(Object.keys(r.plan.migrationById(id)!.report!.cutoverProbes!)).toEqual([String(e2)]);
     expect(r.stateOf(id)).toBe('applying');
     phase = 3;
     await r.tick();                                                    // answered (bound): now the second is probed
@@ -1471,6 +1471,34 @@ describe('a hierarchy that cannot be built (P8; D-9222)', () => {
     expect(r.stateOf(id)).toBe('failed');
     expect(r.plan.migrationById(id)!.report!.failure).toMatchObject({ object: 'epic:e3' });
     expect(requeues()).toHaveLength(2);
+  });
+
+  it('objects that have a Linear id each keep their own probe: none is requeued twice, and the first one\'s definitive answer proves the cutover', async () => {
+    const { r, requeues } = await rig([1]);
+    // The leaf's update never gets an answer, so the apply stays open while the two epics (bound, each with a Linear id) are failed in turn.
+    r.override.current = (ask) => (ask.op === 'issueUpdate' && ask.input['id'] === U(101) ? fail('timeout', true) : undefined);
+    const map = { epics: [{ programme: 'prog-b', epics: [
+      { key: 'e2', title: 'Epic two', summary: 'S', project: 'project-a', waves: [] as number[], checkpoints: [] },
+      { key: 'e3', title: 'Epic three', summary: 'S', project: 'project-a', waves: [] as number[], checkpoints: [] },
+    ] }] };
+    const id = await r.approved([leaf(1, 'k1')], map);
+    await r.tick();                                                    // the structure is built and bound; the leaf is adopted
+    const a = bindingOfEpic(r, 'e2');
+    const b = bindingOfEpic(r, 'e3');
+    expect([a.state, a.linearId !== null, b.state, b.linearId !== null]).toEqual(['bound', true, 'bound', true]);
+    r.plan.markFailed(a.id, 'linear-invalid', '{}', r.t.now);          // A fails
+    await r.tick();                                                    // A is probed: back to `bound`, as it holds a Linear id
+    expect(requeues()).toEqual([{ bindingId: a.id, to: 'bound' }]);
+    r.plan.markFailed(b.id, 'linear-invalid', '{}', r.t.now);          // B fails before the sync has re-run A
+    await r.tick();                                                    // B is probed too, and A's record is kept
+    expect(requeues()).toEqual([{ bindingId: a.id, to: 'bound' }, { bindingId: b.id, to: 'bound' }]);
+    expect(Object.keys(r.plan.migrationById(id)!.report!.cutoverProbes!).sort()).toEqual([String(a.id), String(b.id)].sort());
+    r.plan.markFailed(a.id, 'linear-invalid', '{}', r.t.now + 1);      // the sync re-sent A and Linear refused it definitively
+    await r.tick();
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('failed');
+    expect(m.report!.failure).toMatchObject({ object: 'epic:e2', word: 'linear-invalid' });
+    expect(requeues()).toHaveLength(2);                                // no binding was requeued a second time
   });
 
   it('an unfinished fence holds: a rate refusal during it stops the tick\'s reads, and the cutover fails on a later tick', async () => {

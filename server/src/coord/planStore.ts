@@ -1330,6 +1330,9 @@ export interface MigrationReport {
   failure?: NonNullable<MigrationView['report']>['failure'];
   /** P8: the proof of a maybe-sent create, persisted before the binding is requeued, so a restart holds `write-uncertain`. */
   cutoverProbe?: { object: string; bindingId: number; word: string; requeuedAt: number };
+  /** P8: ONE probe record per binding, by binding id, kept across the probes of other objects (the executor's writer). A single
+   *  `cutoverProbe` an older build stored is read as one entry of it (`probesOf`, migration.ts). */
+  cutoverProbes?: Record<string, { object: string; bindingId: number; word: string; requeuedAt: number }>;
   rateLimited?: boolean;
   reread?: NonNullable<MigrationView['report']>['reread'];
   /** How many bounded re-reads were tried. */

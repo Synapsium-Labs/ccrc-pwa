@@ -156,6 +156,11 @@ interface NeededObject {
 }
 
 const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
+type CutoverProbe = { object: string; bindingId: number; word: string; requeuedAt: number };
+/** The report's probe records by binding id (P8: one per binding). A single `cutoverProbe` an older build stored is one entry; the
+ *  map's own record of the same binding wins. */
+const probesOf = (report: { cutoverProbe?: CutoverProbe; cutoverProbes?: Record<string, CutoverProbe> } | null | undefined): Record<string, CutoverProbe> =>
+  ({ ...(report?.cutoverProbe === undefined ? {} : { [report.cutoverProbe.bindingId]: report.cutoverProbe }), ...(report?.cutoverProbes ?? {}) });
 /** The rate refusal's own arm of an outcome (the word alone does not narrow: the answer words include `rate-limited` too); null otherwise. */
 const rateOf = (o: CcrcOpOutcome): Extract<CcrcOpOutcome, { retryAfterS: number }> | null => (!o.ok && 'retryAfterS' in o ? o : null);
 /** What a move row expects the issue to read after its write (`after.expect`), as the verdicts compare it. */
@@ -587,12 +592,13 @@ export class LinearMigration {
     // P8: the objects the apply needs, with the binding of each. An entry under one whose binding is failed (or whose probe the
     // sync has not answered) is not written this tick; the others go on.
     const objects = this.neededObjects(m, map);
-    const probeOf = report.cutoverProbe ?? null;
+    const probes = probesOf(report);
     // A probe the sync has not answered (its binding still `pending`) takes precedence over every other failed object: the tick holds
-    // and probes nothing else, so the one probe record is never overwritten and no create is sent twice for it. Once answered, a
-    // binding that failed again is judged first (its probe is the proof), then any other failed object is probed in its turn.
-    const unanswered = probeOf === null ? null : objects.find((o) => o.bindingId === probeOf.bindingId && o.state === 'pending') ?? null;
-    const failedObj = unanswered !== null ? null : objects.find((o) => o.state === 'failed' && o.bindingId === probeOf?.bindingId) ?? objects.find((o) => o.state === 'failed') ?? null;
+    // and probes nothing else, so no create is sent twice for it. Each binding keeps its OWN probe record, so a later probe of
+    // another object never replaces it: a failed object that already has a record is judged first (its record is the proof or the
+    // wait), then any other failed object is probed in its turn, once.
+    const unanswered = objects.find((o) => probes[o.bindingId] !== undefined && o.state === 'pending') ?? null;
+    const failedObj = unanswered !== null ? null : objects.find((o) => o.state === 'failed' && probes[o.bindingId] !== undefined) ?? objects.find((o) => o.state === 'failed') ?? null;
     const under = unanswered ?? failedObj;
     const blockers = objects.filter((o) => o.state === 'failed' || o === unanswered);
     const blocked = (e: MapEntry): boolean => blockers.some((o) => o.blocks(e));
@@ -851,7 +857,7 @@ export class LinearMigration {
     const adopted = (x: MoveRowStored): boolean => typeof x.after['ticketId'] === 'number';
     return { unreconciled: open.filter((x) => !adopted(x) && num(x.after['commentSends']) + num(x.after['stateSends']) > 0).length, unfenced: open.filter(adopted).length };
   }
-  private cutoverInput(under: NeededObject, probe: NonNullable<MigrationRow['report']>['cutoverProbe'] | null, f: { unreconciled: number; unfenced: number }): Parameters<typeof cutoverVerdict>[0] {
+  private cutoverInput(under: NeededObject, probe: CutoverProbe | null, f: { unreconciled: number; unfenced: number }): Parameters<typeof cutoverVerdict>[0] {
     return {
       failed: { object: under.object, bindingId: under.bindingId, word: under.failedWord ?? '', failedAt: under.failedAt ?? 0, hasLinearId: under.hasLinearId },
       probe: probe ?? null, unreconciled: f.unreconciled, unfenced: f.unfenced,
@@ -866,7 +872,7 @@ export class LinearMigration {
     slot: SlotInfo, budget: TickBudget, now: number,
   ): Promise<ReturnType<typeof cutoverVerdict>> {
     if (!isFailed) return { kind: 'hold' };
-    const probe = m.report?.cutoverProbe ?? null;
+    const probe = probesOf(m.report)[under.bindingId] ?? null;   // this binding's own record
     let facts = this.cutoverFacts(m, lists);
     const settled = cutoverVerdict(this.cutoverInput(under, probe, { unreconciled: 0, unfenced: 0 }));
     if (settled.kind === 'fail' && facts.unreconciled === 0 && facts.unfenced > 0) {
@@ -900,10 +906,12 @@ export class LinearMigration {
    *  report's probe and the pending binding, and holds. */
   private probeCutover(m: MigrationRow, report: NonNullable<MigrationRow['report']>, under: NeededObject, to: 'pending' | 'bound', now: number): void {
     const { plan, coord } = this.deps;
-    const probe = { object: under.object, bindingId: under.bindingId, word: under.failedWord ?? '', requeuedAt: now };
+    const known = probesOf(report);
+    if (known[under.bindingId] !== undefined) return;   // one probe per binding, ever: a second requeue would be a second send
+    const probe: CutoverProbe = { object: under.object, bindingId: under.bindingId, word: under.failedWord ?? '', requeuedAt: now };
     try {
       tx(coord.db, () => {
-        if (!plan.setMigration(m.id, ['applying'], { report: { ...report, cutoverProbe: probe } }, now)) throw new Error('moved');
+        if (!plan.setMigration(m.id, ['applying'], { report: { ...report, cutoverProbes: { ...known, [under.bindingId]: probe } } }, now)) throw new Error('moved');
         if (plan.requeueFailed({ bindingId: under.bindingId, to }) === 0) throw new Error('moved');
         plan.markSyncDue(under.key, now);
       });
@@ -931,7 +939,7 @@ export class LinearMigration {
     const write = async (): Promise<void> => {
       const again = this.neededObjects(m, map).find((o) => o.bindingId === under.bindingId && o.state === 'failed' && o.failedAt === under.failedAt);
       if (again === undefined) return;   // the sync answered while this waited for the flights: the next tick looks again
-      if (cutoverVerdict(this.cutoverInput(again, report.cutoverProbe ?? null, this.cutoverFacts(m, lists))).kind !== 'fail') return;
+      if (cutoverVerdict(this.cutoverInput(again, probesOf(report)[again.bindingId] ?? null, this.cutoverFacts(m, lists))).kind !== 'fail') return;
       const at = this.deps.now();
       const counts = reportCounts(plan.movesOf(m.id).filter((x) => !x.subject.includes(':skipped:')), map, lists.skipped.size, [...lists.taken]);
       coord.raiseItemWithMail(failedReportItemInput(m.id, m.teamKey, counts, failure), at, 'ccrc', (reportItemId) => {
