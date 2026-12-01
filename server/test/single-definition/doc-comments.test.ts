@@ -45,6 +45,18 @@ describe('doc_comments has one writer (D-9225)', () => {
       expect(commentWriters([f])).toEqual({ writes: [], names: [rel(f)] });
       writeFileSync(f, '// doc_comments is named in a comment only\n');
       expect(commentWriters([f])).toEqual({ writes: [], names: [] });
+      // SC2's last review (F8): a write whose verb and table sit on different lines, as a multi-line statement spells it.
+      writeFileSync(f, "db.prepare(`UPDATE\n  doc_comments SET text = NULL WHERE id = ?`).run(1);\n");
+      expect(commentWriters([f]).writes).toHaveLength(1);
+      writeFileSync(f, "db.prepare(`INSERT INTO\n    doc_comments (requestId) VALUES (?)`).run('x');\n");
+      expect(commentWriters([f]).writes).toHaveLength(1);
+      writeFileSync(f, "db.prepare(`DELETE\nFROM doc_comments WHERE id = ?`).run(1);\n");
+      expect(commentWriters([f]).writes).toHaveLength(1);
+      // CONTROL: a read across lines is a read, and a verb in a comment line above the table names nothing.
+      writeFileSync(f, "db.prepare(`SELECT text\n  FROM doc_comments`).all();\n");
+      expect(commentWriters([f])).toEqual({ writes: [], names: [rel(f)] });
+      writeFileSync(f, '// UPDATE the row\nconst t = 1;\n');
+      expect(commentWriters([f])).toEqual({ writes: [], names: [] });
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
 
