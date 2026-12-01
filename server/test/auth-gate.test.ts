@@ -911,8 +911,11 @@ describe('the scanner is looking at something', () => {
     // session-gated and NOT EXEMPT, no box token: the HTTP half 365 -> 366, the gated count 240 -> 241, the exempt-HTTP count stays 125.
     // 370 with Flows wave 2's `PUT /api/flows/default` (the flow new programmes pin), in `flows/routes.ts`, session-gated,
     // NOT EXEMPT, no box token: the HTTP half 366 -> 367, the gated count 241 -> 242 (367 - 125), the exempt-HTTP count stays 125.
-    expect(scanRoutes('flows/routes.ts').length).toBe(8);
-    expect(ROUTES.length).toBe(370);
+    // 371 with Flows wave 3a's `GET /api/flows/:id/programmes` (the programmes on a flow and where each one is), same file,
+    // session-gated, NOT EXEMPT, no box token: the HTTP half 367 -> 368, the gated count 242 -> 243 (368 - 125), the exempt-HTTP
+    // count stays 125.
+    expect(scanRoutes('flows/routes.ts').length).toBe(9);
+    expect(ROUTES.length).toBe(371);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -1109,7 +1112,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 370 scanned + the static wildcard when the bundle is built.
+    // 371 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -1950,7 +1953,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 367 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 368 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -2014,7 +2017,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 367 HTTP routes, not the 125 exempt.
+          //    is not itself flag-aware — the assertion that covers all 368 HTTP routes, not the 125 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)

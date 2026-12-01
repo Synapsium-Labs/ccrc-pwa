@@ -1911,22 +1911,24 @@ describe('the kit surface: six session-only doors, no box token (Kit W1 A8)', ()
   });
 });
 
-// ── the Flows doors (flows design 2026-11-19 §8, waves 1 and 2) ──────────────────────────────────────────────────────
+// ── the Flows doors (flows design 2026-11-19 §8, waves 1, 2 and 3a) ──────────────────────────────────────────────────
 //
-// `server/src/flows/routes.ts` registers eight routes: the operator's flow definitions, read and edited from the console.
+// `server/src/flows/routes.ts` registers nine routes: the operator's flow definitions, read and edited from the console.
 // They are session-only and never a box token: a session never writes a flow (spec §8), and the engine waves read flows in
 // process, not over a door. So the census is the kit surface's: every registration is a door in `FLOW_DOORS`, in both
 // directions; no file under `server/src/flows/` consults the box token; none is EXEMPT; a planted call is SEEN; the doors
 // join neither `SESSION_ONLY_ALL` nor `ALL_LANES`; and CLAUDE.md's box-token bullet names each door by method and path, in
 // both directions, without changing the coordination-write counts (Kit's precedent, brought up to on landing). Wave 2 adds
-// the eighth, `PUT /api/flows/default` (the flow new programmes pin).
-describe('the Flows doors: eight session-only doors, no box token (flows design 2026-11-19 §8, wave 2)', () => {
+// the eighth, `PUT /api/flows/default` (the flow new programmes pin); wave 3a the ninth, `GET /api/flows/:id/programmes`
+// (the programmes on a flow and where each one is, a read).
+describe('the Flows doors: nine session-only doors, no box token (flows design 2026-11-19 §8, waves 2 and 3a)', () => {
   const FLOWS_SRC = read('server/src/flows/routes.ts');
   /** Every source file of the flows directory, by listing it, so a file added there is read without an edit here. */
   const FLOWS_FILES = readdirSync(path.join(REPO, 'server', 'src', 'flows'))
     .filter((f) => f.endsWith('.ts')).sort().map((f) => `server/src/flows/${f}`);
   const FLOW_DOORS = ['GET /api/flows', 'GET /api/flows/:id', 'GET /api/flows/:id/versions/:version', 'POST /api/flows',
-    'PUT /api/flows/:id/draft', 'POST /api/flows/:id/publish', 'DELETE /api/flows/:id', 'PUT /api/flows/default'];
+    'PUT /api/flows/:id/draft', 'POST /api/flows/:id/publish', 'DELETE /api/flows/:id', 'PUT /api/flows/default',
+    'GET /api/flows/:id/programmes'];
   const REGISTERED = registrationsIn(FLOWS_SRC).map((r) => r.key);
   const pathOf = (k: string): string => k.slice(k.indexOf(' ') + 1);
 
