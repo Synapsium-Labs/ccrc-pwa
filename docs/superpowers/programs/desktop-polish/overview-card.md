@@ -588,3 +588,159 @@ Screenshots after this round (the fixture now draws one running helper), under t
 closed, Refined Phosphor open): the Helpers strip ("Helpers · 1 running") stands in the chat between the mail and the plan,
 the handle below them; the open sheet shows the grabber, the chevron, the title, then Overview doors, Session, Routing and
 Lane, and no Tasks, Mail or Helpers.
+
+# The session overview card, wave D: the header slims to one line (desktop polish wave 217)
+
+Built on `main` at `a83bf29f7e` (wave C, #3949). Plan wave D (D1 to D3) with D0, the coordinator's first step for this wave
+(wave B's ruling B lifted) and review 4536's carries on the phone, read from the read-only copies the brief named. Each
+claim says whether it was **measured** on this branch or **inferred**.
+
+What changes for a person: in both skins the session header is one line: the crumb and title, the status word and its clock,
+the row's own attention marker beside it, then Terminal, ⋯ More, the PR cap (only for a session with one), Overview (at a
+desk) and `esc` (where no Escape key exists). The lane, the model and effort doors, the branch, the repository, the details
+row with the worktrees, the coordination line and the Goals door are the overview card's, drawn there once at every width.
+
+## 1. What each task did
+
+- **D0, the details once.** The card's Session section draws `SessionDetails` itself: wave B's `details` prop on
+  `SessionSection`, its `sessionSectionShows(view, withDetails)` argument and the card's `details={false}` are gone, and
+  `SessionFactChips` no longer draws the details at all. `SessionDetails` lost its header arm (the phone's details door and
+  the lifted glance) and its `placement` prop: it draws in full wherever it is drawn.
+- **D0, review 4536's carries on the phone.** (a) and (b): a crossing between a phone and a desk records, in the crossing's
+  own render (before its commit takes the foot handle, the sheet, the card or the header's button away), whether the focus
+  was on the card or its door; `crossingFocusDoor` (L1, `overviewPlacement.ts`) answers the new placement's door only then,
+  and only when the door changes (the column and the float share the header's). The move waits for the crossing's task to
+  end, happens only if the focus is still on the body then, and a crossing back cancels it. Widening puts it on the Overview
+  button, narrowing on the foot handle. A focus anywhere else (the composer, nothing at all) is left where it was. (c) a pull
+  ended by a cancel clears its mark as a release does (one end handler); (d) a lost pointer capture ends the pull as a cancel
+  does (`onLostPointerCapture`).
+- **D1, the fault.** `CardMarker` (`fleet/SessionMeta.tsx`) is the row's marker cell, now exported: the spawn chip for a
+  failed spawn, else the marker in its card form. The fleet row switched to it in the same commit, and the header draws it
+  beside the status from `SessionHeaderView.fault`, which is exactly `cardFacts(facts).marker` (`null` before the first
+  fleet frame).
+- **D2, one line in both skins.** `HeaderChips`, `HeaderCoordination`, `HeaderGoalsKey`, the `chat-meta` row, Refined's
+  `ref-chip-rail`, `GoalsSlot`, the view's `desk` input and `goals.slot` are gone. `HeaderStatusLine` (the status and the
+  fault, `.chat-status`) stands in the title line (`.chat-title-wrap`, now a wrapping flex line) in both skins. Dead CSS
+  went: the rail's rules in `refined.css`, the meta row's and the details door's in `chat.css`; the status rules moved from
+  `.chat-meta` to `.chat-status`. `card-header-facts`' superset rule reads the header and the overview card together
+  (`SessionHeaderHost`'s new `card` prop draws the card's own sections from the header's inputs), never the header alone.
+- **D3, the browser.** `session-header` opens the card and reads its chips with the header's, re-pins Instrument's header
+  at 900 (section 3), and pictures the header (section 4). `goals-door-height.browser.test.ts` is deleted, with its timing
+  row in `slowFirst.ts`: it measured the Goals door in the header, which the header no longer holds; the door's case is in
+  `overview-sections.test.tsx`. `overview-phone` gains the short phone (360 x 520, both skins). `delegation-rows`,
+  `session-panel-words`, `role-fact` and `one-waiting-page` read the details, the worktrees and the Goals door in the card.
+
+Departures from the plan's text, each a choice of mine:
+
+- The plan's `CardMarker(props: { facts })` takes `{ marker, spawn }`: the row passes its own `cardFacts` answer and the
+  header passes `view.fault`, so the header draws the view's one reading and never derives the marker a second time.
+- D0, D1 and D2 are one commit: the card drawing the details, the header no longer drawing them and the header's fault move
+  the same facts, and a commit of any one alone would draw a fact twice or nowhere.
+- The doors keep their order (Terminal, More, the PR cap, Overview): the spec's figure puts Open PR before ⋯; the order
+  is pinned by `header.test.tsx` and nothing in the plan asks to change it.
+- `SessionFactChips` stays in `SessionHeader.tsx`, its only caller now the card's Session section.
+
+## 2. Red first, and the mutants
+
+Measured red before the code, by name, in a scratch clone under the session's temp root over `main`'s source:
+
+| Case (file) | Red on `main` |
+|---|---|
+| "widening to a desk with the focus in the composer, or on nothing, leaves it where it was" (overview-handle) | the focus moved to the Overview button |
+| "narrowing a desk to a phone with the focus on the header's Overview button / on the open float puts it on the foot handle" (overview-handle, 2) | the focus fell to the body |
+| "a lost pointer capture ends the pull as a cancel does…" (overview-handle) | the sheet opened |
+| "the header's fault is the row's marker, for every marker key (D1)" (card-header-facts, 17: one per `MARKER_ORDER` key and the no-marker case) | 17 red |
+| "the rendered card is a glance, and the rendered header and overview card hold all of it" (card-header-facts, 34) and the verifier round's retargeted cases | red: the facts drawn twice, no fault |
+| "the one-line header (wave D)" (header, 2), "Refined's chrome renders one line from the view…" and "no stylesheet selects the chip rail or the header's meta row any more" (refined-session) | red |
+| "a short phone, 360 x 520 (wave D)" (overview-phone browser, both skins) | red: the header 110.75 and 85 px against 88 and 61.5 (main's details open) |
+
+The three D0 cases that pass on `main` (the settle case, the crossing back, the cancel) are held by the review's mutants.
+
+Mutants, each one exact text swap in the scratch clone at the branch's code, the named suites run through the supported
+runner, the file restored after. 20 mutants, 20 killed.
+
+| Mutant | What it breaks | Killed by |
+|---|---|---|
+| D0a-body-check-dropped (the review's) | a move made over a focus put elsewhere | overview-handle "a focus the reader puts somewhere before the crossing settles stays there" |
+| D0a-timer-cleanup-dropped (the review's) | a move left over after crossing back | overview-handle "crossing back to the phone before the move happens cancels it" |
+| D0a-focus-read-later-not-recorded | the focus not recorded at the crossing | overview-handle "widening … or on nothing…" and the crossing back |
+| D0a-sheet-focus-not-read | a focus in the sheet not seen at the crossing | overview-handle "widening to a desk with the sheet open / closed…" |
+| D0b-narrowing-moves-nothing | no move on a narrowing | overview-handle "narrowing…" (2), overview-placement |
+| D0b-desk-focus-header-not-read | a focus on the header's button not seen | overview-handle "narrowing … header's Overview button…" |
+| D0c-up-only-clearing | a cancel keeps the pull's mark | overview-handle "a pull that opened the sheet and ends in a cancel…" |
+| D0d-lost-capture-ignored | a lost capture leaves the pull running | overview-handle "a lost pointer capture…" |
+| D0-details-left-out-of-card | the card's Session section without the details | 56 cases: card-header-facts, overview-card, overview-sections, header-details-facts |
+| D1-no-fault | no fault in the header | 34 cases: card-header-facts, header, refined-session |
+| D1-header-spawn-drawn-without-its-chip | the header's spawn fault without its chip | card-header-facts "spawn: the view's fault is the row's marker…" |
+| D1-row-marker-full-form | the marker cell's full form | 4 cases: card-header-facts, session-line |
+| D2-header-draws-chips-again | the header drawing the chips | 15 cases: header, card-header-facts, session-header-view |
+| D2-refined-draws-a-meta-row | Refined's header with a meta row again | refined-session (2) |
+| D2-goals-in-the-header | a Goals door in the header | session-header-view (2), header |
+| D2-dead-meta-row-css-back | the meta row's CSS left behind | refined-session "no stylesheet selects the chip rail…" |
+| D2-status-rule-left-on-the-meta-row | the status rules on a row that is gone | header (2) |
+| D3-title-line-row-gap | the title line taller | session-header browser: Instrument at 900, both palettes |
+| D3-header-draws-its-chips-again | the header drawing the chips (browser) | session-header browser: Instrument at 900, both palettes |
+| D3-short-phone-header-draws-its-chips-again | the short phone's header taller | overview-phone browser: Instrument at 360 x 520 |
+
+Two candidate mutants on the short-phone case survived before the case held the header to its measured height (the
+chips, then the chips and the details, back in the header: this fixture's details are short, so the handle still fit);
+the pin above was added for them, and the third row is the one rerun after it.
+
+## 3. The header's height, re-pinned
+
+Instrument's header (the shared one) at a 900 window, the fixture with every chip and a long `with coordinator` status:
+**83.31 px** in both palettes (measured on this box's Chromium; the status wraps under the title in the narrowest pane),
+against 200.8 on `main`. `HEAD_900_PX` is **84**, with the reason beside it. At 1280 it measures 65 px, under the base
+ceiling (108.25) that stays. On the short phone (360 x 520) the header measures 87.75 px in Instrument and 61 in Refined;
+the case holds them at 88 and 61.5.
+
+## 4. The before and after pictures
+
+From the browser file's own fixture app (`session-header.browser.test.ts`'s pictured case, `CCRC_SHOTS` set), the
+workspace session with every chip, at 390, 900 and 1440, in both skins and both palettes: once over `main` (`a83bf29f7e`)
+in the scratch clone, once on the branch. Under the session's temp root, not committed:
+
+- before: `<temp root>/shots-before/header-<skin>-<theme>-<width>.png` (12)
+- after: `<temp root>/shots-after/header-<skin>-<theme>-<width>.png` (12), and `phone-short-<skin>-360x520.png`
+
+Read by eye (Instrument Phosphor at 900, Refined light at 390): before, the header holds the title, the status, the lane,
+the model, the effort, the branch and the details row, five rows at 900; after, the title with its status beside the doors,
+one line, the chat starting right under it; at 390 in Refined the crumb, the title and the status beside Terminal, More and
+the PR cap, and the foot handle above the composer.
+
+## 5. Evidence
+
+Each run alone, one at a time, through the supported runner with the local flag, foreground, on the branch's code.
+
+| What | Result |
+|---|---|
+| The whole pwa suite, the first run after the implementation (740 files) | **red**: 12 of 24,592 cases (24,578 green, 2 skipped), in three files the text search for the header's readers had not found, because each reads the header through `SessionScreen`: `coordinator-waiting-screen` (6), `render-fanout` (2), `session-screen-worktrees` (4); each now opens the card (section 6) |
+| The whole pwa suite again, after that fix | 740 files, 24,590 green, 2 skipped |
+| Every pwa suite this wave changes and every one that reads the session header, `SessionChrome`, `SessionMeta`, `SessionDetails`, the card's sections or the overview handle (42 files, found as text across `pwa/test`) | 1,627 green |
+| The pwa tree scanners and censuses (26 files: contrast, review contrast, control, markup, shape, literal, role, skin-axis, css-vars, tap targets, focus ring, hover states, `docs-scans` among them) | 1,488 green |
+| The pwa type check | clean |
+| Contrast | no new colour pairing: the fault's inks are the fleet row's marker rules, which the header's details row already painted on the header's ground |
+| The server's ring guards, single-definition, growth (check and caps), anchors, citations, D-TBD, deviation refs, ownership and the ledger guard's suite | 75 files, 2,087 green, 3 skipped |
+| Browser files, each alone, on this box's existing Chromium (nothing installed): `session-header`, `overview-phone`, `role-fact`, `one-waiting-page`, `session-panel-words`, `refined-phone`, `session-timers`, `overview-card`, `instrument-desk`, `auth-resume` | 88, 10, 66, 12, 26, 61, 17, 24, 33 and 16 green |
+| `delegation-rows` browser | 68 of 76 alone; 76 of 76 over #3957's head (`2267c9f90a`) merged in the scratch clone (section 6) |
+| The docs guards over this note, at the head that carries it: `ledger-guard` (by the head commit's trailer), the pwa `docs-scans`, and the server's D-TBD, deviation refs, anchors, citations and ledger guard suites | ledger-guard passed by the trailer, layout ok; `docs-scans` 199 green; 5 files, 81 green |
+
+The browser files run for real only in the merge queue, which is their arbiter.
+
+## 6. For the ledger
+
+- **The worktree confirm over the phone's sheet needs wave E's stacked-sheet focus fix (#3957).** On a phone the
+  worktrees and their controls are now in the modal overview sheet, so a worktree control's danger confirm opens over it. On this branch alone the confirm does not take
+  the focus there: 8 of `delegation-rows`' 76 browser cases are red, all at 390 (both skins and palettes, "Cancel, Keep, a
+  refusal and a dropped ask…" and "a row that leaves while its confirm is open…"). Wave E's deviation ("a Sheet opened over an
+  open Sheet takes the focus", #3957) fixes it: over its head merged in a scratch clone the file is 76 of 76. The
+  coordinator's ruling: no change in this wave and no skip; this pull request lands after #3957, and the merge queue is the
+  arbiter of those cases.
+- `refined-phone` and `session-timers` each had one red case in a batch run of ten browser files; each passed alone twice
+  (61 and 17): load, not this wave.
+- Three jsdom suites read the header through `SessionScreen` and were not found by a text search for the header's parts:
+  `coordinator-waiting-screen` (the coordinator's state on a worker's coordination line), `render-fanout` (the coordinator
+  line as the fleet frame's witness) and `session-screen-worktrees` (the worktrees on the session's page). The whole suite's
+  first run named them; each now opens the overview card from the foot handle. A later wave that moves a header fact should
+  search for `SessionScreen` mounts as well.
+- No deviation was found that needs a number.
