@@ -483,8 +483,8 @@ function ProjectCardView({
           now={nowMs}
           pinnedOpen={rollup?.pinnedOpen ?? false}
         />
-      {/* Desktop polish wave 216 (plan wave E3): the line lives in the session overview card; the card keeps its marker,
-          which opens the line in a sheet. */}
+      {/* Desktop polish wave 216 (plan wave E3): the card draws its line's marker, which opens the line in a sheet; the
+          session overview card's Landing section is to draw it too (plan wave E2, pending). */}
       {landingLine !== undefined && (
         <LandingMarker project={group.project} state={landingLine} onReload={onLandingLineReload} focusFallback={cardRef} />
       )}

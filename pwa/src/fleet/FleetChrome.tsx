@@ -54,8 +54,8 @@ export interface FleetChrome {
   reapId: string | null;
   setReapId: (id: string | null) => void;
   /** ONE `/api/landing` poll over every project the fleet's cards name (desktop polish wave 216): the project cards'
-   *  markers and the overview card's Landing section read it, so a project's line is read once however many places draw
-   *  it. Never spelled `landing` alone (`rings/pwa-one-owner`). */
+   *  markers read it, and the overview card's Landing section is to read it too (plan wave E2, pending), so a project's
+   *  line is read once however many places draw it. Never spelled `landing` alone (`rings/pwa-one-owner`). */
   landingLines: LandingLines;
 }
 
@@ -80,7 +80,10 @@ export function FleetChromeProvider({ store, children }: { store: FleetStore; ch
   const [reapId, setReapId] = useState<string | null>(null);
   // Landing order wave 5k (D-9108), lifted here from `FleetCards` in desktop polish wave 216: the projects are the ones
   // the fleet's cards are drawn for, from the cards' own grouping (`groupFleet`, which `fleetTree` maps), so a card and
-  // its project's line always agree, and the hook re-reads only when that set changes (R4).
+  // its project's line always agree, and the hook re-reads only when that set changes (R4). The poll's reach moved with
+  // it (fix round 1, F4): it runs wherever this provider does, every route but the Docs tab, so also where no card is
+  // drawn (Instrument's Status view, the Waiting item route at a desk, the first run), until E2 draws the line in the
+  // overview card. The coordinator accepted that reach; no route gate.
   const landingProjects = useMemo(
     () => groupFleet(sessions, projects.knownProjects).map((g) => g.project), [sessions, projects.knownProjects]);
   const landingLines = useLandingLines({ projects: landingProjects });
