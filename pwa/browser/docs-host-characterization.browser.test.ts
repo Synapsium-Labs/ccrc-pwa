@@ -8,8 +8,9 @@
 // - every visit id becomes "<visit>": a visit id is random per visit (`reader/places.ts`, `randomVisitId`);
 // - the reader library's position token (`docsPlace.from`, which `places.ts` keeps from the frame's jump report) becomes "<token>":
 //   the library makes it from the anchor's float offset and the scroll position (`tokenOf` in its enhance module), which differ
-//   across machines, fonts and widths, and the library leaves it out while a smooth scroll or a pin is active. The merge queue runs
-//   this file on another machine at both widths, so the literal holds only the token's presence, never its text.
+//   across machines, fonts and widths; a jump's token is absent only when no block is in the reading band at the top of the page,
+//   which this document, opened at a part, never has. The merge queue runs this file on another machine at both widths, so the
+//   literal holds only the token's presence, never its text.
 // The origin is never recorded because `serveDist` listens on port 0, so the port changes every run.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Frame, type Page } from 'playwright-core';

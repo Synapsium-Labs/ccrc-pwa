@@ -42,6 +42,30 @@ vi.mock('../src/docs/reader/places', async (importOriginal) => {
   };
 });
 
+/** Every fragment the visit was handed (`setFragment`: a link's fragment and the page it is for), in order. The wrapper is
+ *  one function per original, so the visit's identities, and every effect that depends on them, are as they are unwrapped. */
+const handed = vi.hoisted(() => ({ calls: [] as (readonly [string | null, string | undefined])[] }));
+vi.mock('../src/docs/useDocsVisit', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('../src/docs/useDocsVisit')>();
+  type SetFragment = ReturnType<typeof orig.useDocsVisit>['setFragment'];
+  const wrapped = new WeakMap<SetFragment, SetFragment>();
+  const recording = (fn: SetFragment): SetFragment => {
+    let w = wrapped.get(fn);
+    if (w === undefined) {
+      w = (fragment, forHref) => { handed.calls.push([fragment, forHref]); fn(fragment, forHref); };
+      wrapped.set(fn, w);
+    }
+    return w;
+  };
+  return {
+    ...orig,
+    useDocsVisit: (...a: Parameters<typeof orig.useDocsVisit>) => {
+      const v = orig.useDocsVisit(...a);
+      return { ...v, setFragment: recording(v.setFragment) };
+    },
+  };
+});
+
 /** Parses in this thread, as the worker would. */
 const parser: MarkdownParser = async (src) => parseMarkdown(src, 'docs');
 
@@ -53,10 +77,14 @@ const RENDERED: ReaderRenderOutcome = {
   imagesTruncated: false,
 };
 
-/** A `ReaderDeps` whose mount records its input and whose render answers a fixed outcome. */
-function readerSpy(): { readonly reader: ReaderDeps; readonly inputs: ReaderMountInput[] } {
+/** A `ReaderDeps` whose mount records its input and whose render answers a fixed outcome. `openAt`, given, is the mount's own
+ *  open-at member (the re-open arm runs only on a mount that has one). */
+function readerSpy(openAt?: (id: string) => void): { readonly reader: ReaderDeps; readonly inputs: ReaderMountInput[] } {
   const inputs: ReaderMountInput[] = [];
-  const handle = { destroy: vi.fn(), setPrefs: vi.fn(), command: vi.fn(), seed: { hosted: false as const }, follow: vi.fn() };
+  const handle = {
+    destroy: vi.fn(), setPrefs: vi.fn(), command: vi.fn(), seed: { hosted: false as const }, follow: vi.fn(),
+    ...(openAt === undefined ? {} : { openAt }),
+  };
   return {
     inputs,
     reader: {
@@ -189,6 +217,7 @@ beforeEach(() => {
   sessionStorage.clear();
   visits.n = 0;
   onlySeen.length = 0;
+  handed.calls = [];
   calls = [];
   recordHistory();
 });
@@ -218,7 +247,9 @@ describe('the screen: the incoming fragment and the redirects (spec 4.1)', () =>
     expect(step()).toEqual(S('/docs/demo/specs#top', 0, idx(0), stamp(0), replace('/docs/demo/specs#top', idx(0))));
   });
 
-  it('canonical: a queued replace does not land once the address moved before it ran (the from guard)', async () => {
+  // The screen's own re-check of the address, as its queued replace runs, drops it here; this case does not reach the `from`
+  // option the replace carries, which `docs-host-provided.test.tsx` pins at the call.
+  it('canonical: a queued replace does not land once the address moved before it ran (the screen\'s re-check)', async () => {
     loadAt('/docs/demo/specs/');
     vi.useFakeTimers({ toFake: ['queueMicrotask'] });
     try {
@@ -293,8 +324,8 @@ describe('DocLink (spec 4.1)', () => {
 });
 
 describe('the reader frame: its links, its visit and its version move (spec 4.1)', () => {
-  async function mounted(): Promise<{ readonly input: ReaderMountInput; readonly spy: ReturnType<typeof readerSpy> }> {
-    const spy = readerSpy();
+  async function mounted(openAt?: (id: string) => void): Promise<{ readonly input: ReaderMountInput; readonly spy: ReturnType<typeof readerSpy> }> {
+    const spy = readerSpy(openAt);
     loadAt('/docs/demo/specs/a.md');
     render(<Routed f={docsLoaders()} reader={spy.reader} />);
     await waitFor(() => expect(spy.inputs).toHaveLength(1));
@@ -317,22 +348,31 @@ describe('the reader frame: its links, its visit and its version move (spec 4.1)
     });
   });
 
-  it('onLink hash: the fragment replaced in place, the explicit place named', async () => {
-    const { input } = await mounted();
+  it('onLink hash: the fragment replaced in place, the explicit place named; the frame is not opened again', async () => {
+    const openAt = vi.fn();
+    const { input } = await mounted(openAt);
     step();
+    handed.calls = [];
     act(() => { input.onLink({ kind: 'fragment', id: 'sec' }); });
     await waitFor(() => expect(openInBrowser()).not.toBeNull());
-    expect({ ...step(), open: openInBrowser() })
-      .toEqual({ ...S('/docs/demo/specs/a.md#sec', 0, idx(0), replace('#sec', idx(0))), open: '/docs/demo/specs/a.md#sec' });
+    expect({ ...step(), open: openInBrowser(), handed: handed.calls, openAt: openAt.mock.calls }).toEqual({
+      ...S('/docs/demo/specs/a.md#sec', 0, idx(0), replace('#sec', idx(0))), open: '/docs/demo/specs/a.md#sec', handed: [], openAt: [],
+    });
   });
 
-  it('onLink to this page with a fragment (the re-open arm): the fragment replaced in place', async () => {
-    const { input } = await mounted();
+  it('onLink to this page with a fragment (the re-open arm, on a mount that can open at an anchor): the fragment replaced in '
+    + 'place, the anchor handed to the visit for this address, and the frame opened again at it', async () => {
+    const openAt = vi.fn();
+    const { input } = await mounted(openAt);
     step();
+    handed.calls = [];
     act(() => { input.onLink({ kind: 'relative', path: 'a.md', fragment: 'sec' }); });
     await waitFor(() => expect(openInBrowser()).not.toBeNull());
-    expect({ ...step(), open: openInBrowser() })
-      .toEqual({ ...S('/docs/demo/specs/a.md#sec', 0, idx(0), replace('#sec', idx(0))), open: '/docs/demo/specs/a.md#sec' });
+    expect({ ...step(), open: openInBrowser(), handed: handed.calls, openAt: openAt.mock.calls }).toEqual({
+      ...S('/docs/demo/specs/a.md#sec', 0, idx(0), replace('#sec', idx(0))), open: '/docs/demo/specs/a.md#sec',
+      // The anchor goes to the visit for the address the page stands on (the fragment report), and the frame opens at it.
+      handed: [['sec', '/docs/demo/specs/a.md']], openAt: [['sec']],
+    });
   });
 
   it('a pushed jump, an unpushed scroll report, a figure and its close by the frame', async () => {
