@@ -100,3 +100,36 @@ source tree's diff was empty after the last:
 The day-filter row moves the fake's address and fires its move listeners rather than mounting the version page again, which
 runs the same read (`entryOnly(true, host)`) the page's mount runs; the file's header says so. With the provided-host and
 characterization files, unchanged: 51 passed (17, 8, 26). The typecheck exited 0.
+
+## Task 2.4: the Sheet's `stops` arm (`ui/src/primitives/sheet.tsx`, `pwa/test/sheet-stops.test.tsx`)
+
+Red first: `Tests 49 failed | 4 passed (53)`. That run's module spy on `vaul` could not register (the test setup loads the
+design system, and so vaul, before any test file's mock), so the cases that read the handle's props were rewritten as
+behavioural ones; then 52 passed (52). Three mutants, each alone, then restored and diffed identical:
+
+| Mutant | Red cases |
+|---|---|
+| an `onPointerDown: undefined` key passed to the handle at rest (the key's presence replaces vaul's press) | 3 |
+| `handleOnly` off and `repositionInputs` on | 4 |
+| `returnFocus` read from the open render, not through the ref | 1 |
+
+Every existing Sheet file ran unchanged and passed: `sheet-focus` 17, `sheet-footer` 13, `sheet-full-chrome` 4,
+`sheet-handle-only` 5, `sheet-keyboard-once` 2, `sheet-motion` 6, `sheet-ring-room` 2, `sheet-trap-hide` 73,
+`sheet-desktop-arm` 18, `tap-targets` 108; `sheet.test-d.tsx` passed in the typecheck. Thirteen design-system guard files
+passed (199). The app's typecheck and the design system's `npm test` exited 0. In `server/test/single-definition/`, 1774 of
+1775 passed in the batch; the one red, `advance-switches` ("the pin scan parses only the test files that spell a W1a
+basename"), passed alone (53 of 53), and this wave touches nothing it reads.
+
+As built (the plan's Task 2.4 says the same): `Sheet` hands a `stops` caller to its own render (`StopsSheet`) and every
+other caller to the unchanged body (`PlainSheet`); the arm takes one input beyond the spec's list, `keyboardInset`, because
+the design system cannot import the app's keyboard hook; a tap is a gesture of at most 10 px, a stop move a release 40 px
+past its press; the height transition is an important `transition-property` listing `transform` and `height`, so vaul's
+inline transform transition survives (the height then moves on the motion tokens' spring curve, which Task 2.7 looks at).
+
+## The merge of `main` (the coordinator's direction, after the rebrand's second phase landed)
+
+`origin/main` at `7ce61d5395` merged with no conflict (526 files, the design system's new import name). The lockfiles
+changed, so the design system and the app were installed again from them. This wave's new code imports the new name
+(`@overlord/ui`); files the sweep skipped keep the old name, which a later sweep owns. After the merge, each passed alone:
+`sheet-stops` 52, `drawer-docs-host` 32, `docs-host-sites` 17, `docs-drawer-history` 18, `docs-host-provided` 8,
+`sheet-focus` 17, `ui-package-names` 5; the typecheck exited 0.
