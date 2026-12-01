@@ -123,6 +123,14 @@ subagent metadata — measured per installed binary, so the delegation broker (s
   bypass dialog, sends one prompt whose scripted reply calls one tool (so `PreToolUse` hooks fire), and exits. The launch
   flag `--plugin-dir` is on `RIG_LAUNCH_FLAGS` for them. Run them as every `scenarios-overlord` file is run: by hand,
   one at a time, nothing committed.
+- `scenarios-overlord/kit-w3-*.json` — Kit W3 Task 1 (plan `docs/superpowers/plans/2026-12-01-kit-w3-all-lanes.md`): M8, two
+  carriers of a lane config directory's `CLAUDE.md` under `--setting-sources project,local` (`kit-w3-instructions-append`:
+  a copy passed as `--append-system-prompt-file`; `kit-w3-instructions-add-dir`: the copy, named `CLAUDE.md`, in a directory
+  passed as `--add-dir`, with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` in the launch's settings env), each beside
+  the config's own file and the ancestor's; and M9, `kit-w3-overlord-live`, the Overlord profile's own flags with
+  no arm-added sources and a `--settings` file (a `launch.files` entry in the run root) that registers one canary hook
+  per profile event, counted per event. `--append-system-prompt-file` and `--add-dir` are on `RIG_LAUNCH_FLAGS` for them,
+  one value each. Run them by hand, one at a time, nothing committed.
 - `recapture.sh` — the corpus's one re-capture script: the steps below, in order (spec §8.2).
 - `sanitize.mjs` — raw run bundles → `server/test/fixtures/delegation/<version>/<scenario>.json`, fail-closed on any
   residue of a real path, user or host.

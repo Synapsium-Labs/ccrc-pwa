@@ -1029,6 +1029,213 @@ describe('the kit-w2-live-arm scenario (Kit W2 PR B, Task 7)', () => {
   }, 240_000);
 });
 
+// Kit W3, Task 1 (plan docs/superpowers/plans/2026-12-01-kit-w3-all-lanes.md): the two measurements wave 5 left owed. M8: which
+// carrier brings a lane config directory's CLAUDE.md back by value under `--setting-sources project,local` ((a) the copy as
+// `--append-system-prompt-file`, (b) the copy's directory as `--add-dir` with CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1).
+// M9: the Overlord's live composition, its profile's flags with no arm-added sources, hooks counted per event. Each scenario has
+// its own rows here (not KIT_SCENARIOS, whose rows demand wave 0's canary set). The rows read the committed files; none starts
+// Claude Code.
+const KIT_W3_APPEND = 'kit-w3-instructions-append';
+const KIT_W3_ADD_DIR = 'kit-w3-instructions-add-dir';
+const KIT_W3_OVERLORD = 'kit-w3-overlord-live';
+const KIT_W3_CFG_CANARY = 'KIT-W3-CFG-INSTRUCTIONS-CANARY';
+const KIT_W3_ENV = 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD';
+const KIT_W3_ALL = [KIT_W3_APPEND, KIT_W3_ADD_DIR, KIT_W3_OVERLORD];
+const MAIN_MARKER = 'You are (an interactive agent|an agent working with the user|Claude Code)';
+
+describe('the Kit W3 scenarios (Task 1: M8 the instructions carriers, M9 the Overlord\'s live composition)', () => {
+  const kitRoot = (): string => path.join(mkTmp('ccrc-dlg-w3-'), 'ccrc-dlg-rig.t');
+  const printLaunch = (scenario: string, root: string): ReturnType<typeof rigsh> =>
+    rigsh(['print-launch', '2.1.290', path.join(RIG, 'scenarios-overlord', `${scenario}.json`), root], { HOME: versionsHome('2.1.290') });
+  const argsOf = (n: string): string[] => readKit(n).launch.args as string[];
+  const filesOf = (n: string): KitFile[] => readKit(n).launch.files as KitFile[];
+  const valueOf = (args: string[], flag: string): string[] => args.flatMap((a, i) => (a === flag ? [args[i + 1] as string] : []));
+  const profile = (): { flags: string[]; env: Record<string, string>; surfaceSettings: { hooks: Record<string, any[]>; statusLine: object } } =>
+    launchRowOf('overlord') as any;
+
+  it('all three exist, pass check-scenario, carry the main marker, and set kitCcrc, repoUnderHome, requests and timing (kitLiveSettings never: the argv is hand-written)', () => {
+    for (const n of KIT_W3_ALL) {
+      const f = path.join(RIG, 'scenarios-overlord', `${n}.json`);
+      expect(fs.existsSync(f), n).toBe(true);
+      expect(rigsh(['check-scenario', f]).status, n).toBe(0);
+      const s = readKit(n);
+      expect(s.scenario, n).toBe(n);
+      expect(s.mainMarker, n).toBe(MAIN_MARKER);
+      expect([s.kitCcrc, s.repoUnderHome, s.requests, s.timing], n).toEqual([true, true, true, true]);
+      expect(s.kitLiveSettings, n).toBeUndefined();
+      expect(argsOf(n).filter((a) => BYPASS_RE.test(a)), n).toHaveLength(1);
+    }
+  }, 180_000);
+
+  it('the rig lets a launch carry --append-system-prompt-file and --add-dir, each with exactly one value, and no other new flag', () => {
+    const flags = rigList('RIG_LAUNCH_FLAGS');
+    for (const f of ['--append-system-prompt-file', '--add-dir']) {
+      expect(flags, f).toContain(f);
+      expect(rigList('RIG_LAUNCH_BARE_FLAGS'), f).not.toContain(f);
+      expect(rigsh(['check-scenario', scen('scenarios-overlord', 'w3bare', [{ waitReady: 60 }], { launch: { args: [f] } })]).status, `${f} bare`).toBe(2);
+      expect(rigsh(['check-scenario', scen('scenarios-overlord', 'w3val', [{ waitReady: 60 }], { launch: { args: [f, '@RIG_ROOT@/x'] } })]).status, `${f} with a value`).toBe(0);
+    }
+  }, 120_000);
+
+  describe('M8, both carriers', () => {
+    const pair = [KIT_W3_APPEND, KIT_W3_ADD_DIR];
+
+    it('plants the canary once in the lane config\'s CLAUDE.md and once in the carrier\'s copy, outside the config and outside the home, and never on the fixture\'s settings file', () => {
+      for (const n of pair) {
+        const files = filesOf(n);
+        const cfgFiles = files.filter((x) => x.in === 'cfg' && x.path === 'CLAUDE.md');
+        expect(cfgFiles, n).toHaveLength(1);
+        const copies = files.filter((x) => x.in === 'root' && !x.path.startsWith('fixhome/') && (x.text ?? '').includes(KIT_W3_CFG_CANARY));
+        expect(copies, n).toHaveLength(1);
+        expect(copies[0]?.text, n).toBe(cfgFiles[0]?.text);
+        expect(JSON.stringify(readKit(n)).split(KIT_W3_CFG_CANARY).length - 1, n).toBe(2);
+        expect(files.filter((x) => x.path.toLowerCase().endsWith('claude.md')).map((x) => [x.in, x.path]).sort(), n)
+          .toEqual([['cfg', 'CLAUDE.md'], ...(n === KIT_W3_ADD_DIR ? [['root', copies[0]?.path]] : []), ['root', 'fixhome/.claude/CLAUDE.md']].sort());
+        const a = files.filter((x) => x.in === 'root' && x.path === 'fixhome/.claude/CLAUDE.md');
+        expect(a[0]?.text, `${n}: the ancestor's canary A`).toContain(KIT_W2_ANCESTOR_A);
+        expect(JSON.stringify(readKit(n)).split(KIT_W2_ANCESTOR_A).length - 1, n).toBe(1);
+        expect(writesFixtureSettings(files), n).toEqual([]);
+      }
+    });
+
+    it('both launch like wave 5\'s live arm (bypass once, debug file, sources project,local, the ccrc package) and add their one carrier flag', () => {
+      const base = ['--debug-file', '@RIG_ROOT@/logs/claude-debug.txt', '--setting-sources', 'project,local', '--plugin-dir', '@RIG_KIT_CCRC@'];
+      const append = argsOf(KIT_W3_APPEND).filter((a) => !BYPASS_RE.test(a));
+      const addDir = argsOf(KIT_W3_ADD_DIR).filter((a) => !BYPASS_RE.test(a));
+      const copyA = filesOf(KIT_W3_APPEND).find((x) => x.in === 'root' && !x.path.startsWith('fixhome/') && (x.text ?? '').includes(KIT_W3_CFG_CANARY));
+      const copyB = filesOf(KIT_W3_ADD_DIR).find((x) => x.in === 'root' && !x.path.startsWith('fixhome/') && (x.text ?? '').includes(KIT_W3_CFG_CANARY));
+      expect(append).toEqual([...base, '--append-system-prompt-file', `@RIG_ROOT@/${copyA?.path}`]);
+      expect(addDir).toEqual([...base, '--settings', '@RIG_ROOT@/kit-w3-carrier-settings.json', '--add-dir', `@RIG_ROOT@/${path.posix.dirname(copyB?.path as string)}`]);
+      expect(path.posix.basename(copyB?.path as string), 'carrier (b)\'s copy is named CLAUDE.md').toBe('CLAUDE.md');
+      expect(path.posix.basename(copyA?.path as string), 'carrier (a)\'s copy is not named CLAUDE.md').not.toBe('CLAUDE.md');
+      expect(path.posix.dirname(copyA?.path as string).startsWith('fixhome'), 'the copy is not under the home').toBe(false);
+    });
+
+    it('carrier (b) sets CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 in the settings env; carrier (a) sets no such variable, anywhere', () => {
+      // In the `--settings` file, not the config's settings.json: under --setting-sources project,local the config's own settings
+      // (the user source) are not read, so a variable set there never reaches the session (measured, first run of this scenario).
+      const carrierSettings = filesOf(KIT_W3_ADD_DIR).filter((x) => x.in === 'root' && x.path === 'kit-w3-carrier-settings.json');
+      expect(carrierSettings).toHaveLength(1);
+      expect(JSON.parse(carrierSettings[0]?.text as string)).toEqual({ env: { [KIT_W3_ENV]: '1' } });
+      expect(readKit(KIT_W3_ADD_DIR).launch.settings.env).toBeUndefined();
+      expect(readKit(KIT_W3_ADD_DIR).launch.env).toBeUndefined();
+      expect(JSON.stringify(readKit(KIT_W3_APPEND))).not.toContain(KIT_W3_ENV);
+      expect(Object.keys(readKit(KIT_W3_APPEND).launch.settings)).toEqual(['skipDangerousModePermissionPrompt']);
+    });
+
+    it('the pair differ from each other, and from kit-w2-ancestor-memory, by launch and script alone', () => {
+      const drop = (s: Record<string, any>): Record<string, any> => {
+        const c = structuredClone(s);
+        for (const k of ['scenario', 'steps']) delete c[k];
+        delete c.launch.args;
+        delete c.launch.files;
+        return c;
+      };
+      expect(drop(readKit(KIT_W3_ADD_DIR))).toEqual(drop(readKit(KIT_W3_APPEND)));
+      expect(drop(readKit(KIT_W3_APPEND))).toEqual(drop(readKit(KIT_W2_ANCESTOR)));
+      // The script: carrier (a)'s is wave 5's M7 script; carrier (b)'s adds one dialog answer, the "Adding a new directory" trust
+      // dialog the build shows for an --add-dir directory (measured on 2.1.333), answered like the bypass dialog after it.
+      expect(readKit(KIT_W3_APPEND).steps).toEqual(readKit(KIT_W2_ANCESTOR).steps);
+      expect(readKit(KIT_W3_APPEND).entries).toEqual(readKit(KIT_W2_ANCESTOR).entries);
+      expect(readKit(KIT_W3_ADD_DIR).entries).toEqual(readKit(KIT_W2_ANCESTOR).entries);
+      const keysOf = (n: string): string[] => (readKit(n).steps as Record<string, any>[]).flatMap((s) => (s.keys ?? []) as string[]);
+      expect(keysOf(KIT_W3_ADD_DIR)).toEqual(['Down', 'Enter', 'Down', 'Enter', 'Enter', 'Enter']);
+      expect(keysOf(KIT_W3_APPEND)).toEqual(['Down', 'Enter', 'Enter', 'Enter']);
+    });
+
+    it('print-launch places the copy in the run root, the config\'s CLAUDE.md in the config, and expands the carrier\'s path', () => {
+      for (const n of pair) {
+        const root = kitRoot();
+        const r = printLaunch(n, root);
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stdout, n).not.toContain('@RIG_');
+        const copy = filesOf(n).find((x) => x.in === 'root' && !x.path.startsWith('fixhome/') && (x.text ?? '').includes(KIT_W3_CFG_CANARY)) as KitFile;
+        expect(fs.readFileSync(path.join(root, copy.path), 'utf8'), n).toBe(fs.readFileSync(path.join(root, 'fixhome', 'cfg', 'CLAUDE.md'), 'utf8'));
+        expect(fs.readFileSync(path.join(root, 'fixhome', 'cfg', 'CLAUDE.md'), 'utf8'), n).toContain(KIT_W3_CFG_CANARY);
+        expect(fs.existsSync(path.join(root, 'fixhome', 'repo', '.git')), n).toBe(true);
+        const carrier = n === KIT_W3_APPEND ? ` --append-system-prompt-file ${path.join(root, copy.path)}` : ` --add-dir ${path.join(root, path.dirname(copy.path))}`;
+        expect(r.stdout, n).toContain(carrier);
+        if (n === KIT_W3_ADD_DIR) {
+          expect(r.stdout, n).toContain(` --settings ${path.join(root, 'kit-w3-carrier-settings.json')} `);
+          expect(JSON.parse(fs.readFileSync(path.join(root, 'kit-w3-carrier-settings.json'), 'utf8')).env[KIT_W3_ENV]).toBe('1');
+        }
+      }
+    }, 240_000);
+  });
+
+  describe('M9, the Overlord\'s live composition', () => {
+    const SETTINGS_FILE = 'kit-w3-overlord-settings.json';
+    const settingsText = (): any => JSON.parse((filesOf(KIT_W3_OVERLORD).find((x) => x.in === 'root' && x.path === SETTINGS_FILE) as KitFile).text as string);
+
+    it('launches with the profile\'s own flags, in its order, and no arm-added sources', () => {
+      const args = argsOf(KIT_W3_OVERLORD);
+      const p = profile().flags;
+      const at = args.indexOf(p[0] as string);
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(args.slice(at, at + p.length), 'the profile\'s flags, verbatim').toEqual(p);
+      expect(valueOf(args, '--setting-sources')).toEqual(['project']);
+      expect(args).not.toContain('project,local');
+      expect(valueOf(args, '--tools')).toEqual(['Agent,Skill']);
+      expect(args.filter((a) => a === '--strict-mcp-config')).toHaveLength(1);
+      expect(valueOf(args, '--plugin-dir')).toEqual(['@RIG_KIT_CCRC@', '@RIG_HOME@/.ccrc/kit/pkg-a/1.0.0']);
+      expect(valueOf(args, '--settings')).toEqual([`@RIG_ROOT@/${SETTINGS_FILE}`]);
+      expect(args.filter((a) => BYPASS_RE.test(a))).toHaveLength(1);
+      expect(Object.keys(readKit(KIT_W3_OVERLORD).launch).sort()).toEqual(['args', 'env', 'files', 'settings']);
+    });
+
+    it('the profile\'s env rides the launch by value', () => {
+      expect(readKit(KIT_W3_OVERLORD).launch.env).toEqual(profile().env);
+    });
+
+    it('the --settings file registers every hook event of the profile once, each as a canary hook of its own, and names neither ccrc\'s hook nor a second settings', () => {
+      const s = settingsText();
+      const events = Object.keys(profile().surfaceSettings.hooks).sort();
+      expect(Object.keys(s.hooks).sort()).toEqual(events);
+      for (const ev of events) {
+        expect(s.hooks[ev], ev).toHaveLength(1);
+        const hs = s.hooks[ev][0].hooks as { type: string; command: string }[];
+        expect(hs, ev).toHaveLength(1);
+        expect(hs[0]?.command, ev).toBe(`node @RIG_STUBS@/transcript-snap.mjs --dir @RIG_ROOT@/logs/KIT-W3-HOOK-${ev} --event ${ev}`);
+        expect(s.hooks[ev][0].matcher, ev).toEqual((profile().surfaceSettings.hooks[ev] as any[])[0].matcher);
+      }
+      expect(JSON.stringify(readKit(KIT_W3_OVERLORD))).not.toContain('session-hook.sh');
+      expect(s.statusLine).toMatchObject({ type: 'command' });
+      expect(s.env).toEqual({ CCRC_KIT_W0_LANE_ENV: 'KIT-W3-OVERLORD-LANE-ENV-CANARY' });
+    });
+
+    it('keeps wave 4 and 5\'s home canaries once each, plants no CLAUDE.md in the config, and the lane env canary in the --settings file only', () => {
+      const s = readKit(KIT_W3_OVERLORD);
+      const live = readKit(KIT_W2_LIVE);
+      const scanned = structuredClone(s);
+      scanned.launch.files = (s.launch.files as KitFile[]).filter((x) => !x.path.startsWith(MARKET));
+      const planted = JSON.stringify(scanned);
+      for (const c of KIT_W2_LIVE_CANARIES) expect(planted.split(c).length - 1, c).toBe(1);
+      // wave 5's lane env canary is replaced by this scenario's own, which only the --settings file holds
+      expect(planted.split('KIT-W3-OVERLORD-LANE-ENV-CANARY').length - 1).toBe(1);
+      expect(JSON.stringify(s.launch.settings.env ?? {})).not.toContain('CANARY');
+      expect(planted).not.toContain(KIT_W2_LIVE_LANE);
+      // the home's fixture is wave 5's: every launch file but the settings file is one of wave 5's, byte for byte
+      const liveFiles = new Map((live.launch.files as KitFile[]).map((x) => [`${x.in}:${x.path}`, x.text]));
+      for (const f of s.launch.files as KitFile[]) if (f.path !== SETTINGS_FILE) expect(liveFiles.get(`${f.in}:${f.path}`), f.path).toBe(f.text);
+      expect((s.launch.files as KitFile[]).filter((x) => x.path.toLowerCase().endsWith('claude.md')).map((x) => [x.in, x.path])).toEqual([['root', 'fixhome/.claude/CLAUDE.md']]);
+      expect(writesFixtureSettings(s.launch.files as KitFile[])).toEqual([]);
+    });
+
+    it('print-launch stages the settings file and both packages where the launch names them', () => {
+      const root = kitRoot();
+      const r = printLaunch(KIT_W3_OVERLORD, root);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).not.toContain('@RIG_');
+      expect(r.stdout).toContain(` --settings ${path.join(root, SETTINGS_FILE)} `);
+      const j = JSON.parse(fs.readFileSync(path.join(root, SETTINGS_FILE), 'utf8'));
+      expect(Object.keys(j.hooks)).toHaveLength(Object.keys(profile().surfaceSettings.hooks).length);
+      expect(JSON.stringify(j)).not.toContain('@RIG_');
+      expect(fs.existsSync(path.join(root, 'fixhome', '.ccrc', 'kit', 'pkg-a', '1.0.0', 'skills', 'kit-w2-pkga-skill', 'SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(root, 'fixhome', '.cc-sessions', 'kit', 'run')), 'ccd\'s composition is not run').toBe(false);
+    }, 120_000);
+  });
+});
+
 /** rig.sh's own run_steps and run_opts, and what they call, cut from its text and run under its own strictness in `cwd`,
  *  with tmux, the pane, the ready wait, the session id and the launch line stubbed (T appends its argv to
  *  <root>/tmux-calls; pane prints W0-PANE-TEXT; current_sid prints sid-w0; launch_cmd prints LAUNCH and its arguments).
