@@ -32,9 +32,8 @@ The wave splits cleanly by what it changes, and the halves share no file but `cc
 - **PR A (this run, this plan, Tasks 1 to 7): the launch.** Items 1 to 4 and 8 of the brief: the mint for every role,
   the per-role rows, the Overlord's flags, the instructions file by value, lane words off the pin, and the rig measured
   for every role. It touches the server mint, `shared/lane-arm.ts`, one coord.db migration, ccd's kit arm and the rig.
-- **PR B (a second run, its own worker): what a launch loads, and the guards.** Items 5 to 7, in
-  `docs/superpowers/plans/2026-12-01-kit-w3-launch-reads.md` (split out of this plan, the coordinator's ruling; PR B
-  carries that file, this branch drops it after the split commit).
+- **PR B (run 4556, its own worker): what a launch loads, and the guards.** Items 5 to 7, in
+  `docs/superpowers/plans/2026-12-01-kit-w3-launch-reads.md`, which PR B carries.
 
 Why two: PR A changes what every new session launches with once a row goes live, and its review is about launches; PR B
 is a reader, a hand door and a hook round, whose review is about guards. Each half's waiver is its own, and the hook
@@ -200,16 +199,21 @@ pin's format, which does not change, so the two run side by side.
 
 **Files:**
 - Modify: `server/src/kit/kitRoute.ts` (`KIT_LANE_ROLES` goes; `kitRouteFor` reads the role's row through
-  `KitRouteInputs.readLane(lane)` and takes `rolesArm: boolean`), `server/src/kit/kitDispatch.ts` (renamed in place to a
-  general helper, below), `server/src/coord/dispatch.ts` (passes `kit-roles-v1`), `server/src/server.ts` (the two
-  workspace creates and `POST /api/sessions`), `server/src/coord/overlordBody.ts` (the designation's create carries
-  `kit`), `server/src/ccdargv.ts` (`KIT_ROLES_CAP = 'kit-roles-v1'`).
+  `KitRouteInputs.readLane(lane)` and takes `rolesArm: boolean`; `kitRouteFieldOf`, the one rule for whether the field
+  rides), `server/src/kit/kitDispatch.ts` (`kitRouteForSession` and `routeWithKit` beside `kitRouteForDispatch`, whose
+  name stays so `coord/routes.ts`, another run's claim, is not edited), `server/src/coord/dispatch.ts` (passes
+  `kit-roles-v1`), `server/src/server.ts` (the two workspace creates, `POST /api/sessions` for a creation, and the
+  Overlord's port; the holder said yes to the packet), `server/src/coord/overlordRoutes.ts` (an optional `kitRoute`
+  port) and `server/src/coord/overlordBody.ts` (the create carries `kit`), `server/src/ccdargv.ts`
+  (`KIT_ROLES_CAP = 'kit-roles-v1'`).
 - Test: `server/test/kit-route.test.ts`, `server/test/coord-dispatch-kit.test.ts`, a new
   `server/test/kit-mint-create.test.ts`, the Overlord designation suite that pins the create's route.
 
 **Interfaces:**
-- Produces: `kitRouteForSession(coord, { role: FleetRole, project: string }, caps: { liveArm: boolean; rolesArm:
-  boolean }): KitRouteDecision` in `server/src/kit/kitDispatch.ts`; `kitRouteFor` answers `none` for a role with no
+- Produces: `kitRouteForSession(coord, { role: FleetRole, project: string }, caps: KitMintCaps): KitRouteDecision` and
+  `routeWithKit(coord, fleetState, role, project, route): RouteFields | null` in `server/src/kit/kitDispatch.ts`;
+  `kitRouteFieldOf(decision, { kitRoute, routeArgv }): { kit: string | null; omitted: string | null }` and
+  `KitMintCaps = { liveArm; rolesArm }` in `kitRoute.ts`; `kitRouteFor` answers `none` for a role with no
   `KIT_ROLE_LANES` row (auditor, replay, coordinator), and `none` for any role but the reviewer while `rolesArm` is
   false.
 - Each caller adds `kit` to the create's route only while the box advertises `kit-route-v1` and `route-argv-v1` (as the
@@ -317,7 +321,8 @@ pin's format, which does not change, so the two run side by side.
 ## PR B — what a launch loads, and the guards
 
 Tasks 8 to 12 (the launch census, `overlord-mods` and the doctor check, `ccrc run`, review 4529's hook round and the
-store guard's check) are PR B's own plan: `docs/superpowers/plans/2026-12-01-kit-w3-launch-reads.md`.
+store guard's check) are run 4556's, in its own plan `docs/superpowers/plans/2026-12-01-kit-w3-launch-reads.md`, which its
+worker builds from Tasks 8 to 12 as they read at commit `00c0cc9a23`.
 
 ## Deviations found
 

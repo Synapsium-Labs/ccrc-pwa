@@ -8,10 +8,11 @@ import type { TurnVerdict } from './archiveDoor.js';
 import { fieldMeasured, readRegistryMeasured } from '../registry.js';
 import { readHookStateMeasured } from '../hookstate.js';
 import {
-  BROWSER_ROUTE_CAP, CCD_ARGV, CHILD_ARGV_CAP, KIT_LIVE_CAP, KIT_ROUTE_CAP, ROUTE_ARGV_CAP, ROUTE_DEFAULT_CAP, capSupported, ccdCan, sweepDec, type ActorFlags,
+  BROWSER_ROUTE_CAP, CCD_ARGV, CHILD_ARGV_CAP, KIT_LIVE_CAP, KIT_ROLES_CAP, KIT_ROUTE_CAP, ROUTE_ARGV_CAP, ROUTE_DEFAULT_CAP, capSupported, ccdCan,
+  sweepDec, type ActorFlags,
 } from '../ccdargv.js';
 import { type AdvanceResult, type CoordStore } from './store.js';
-import type { KitRouteDecision } from '../kit/kitRoute.js';
+import { kitRouteFieldOf, type KitMintCaps, type KitRouteDecision } from '../kit/kitRoute.js';
 import {
   clearRefusedDetail,
   holdReasonVerdict,
@@ -99,10 +100,10 @@ export interface DispatchRunDeps {
   io: FleetIO; cfg: CcrcConfig; runCcd: RunCcd; fleetState?: FleetState;
   /**
    * The kit a fresh spawn is minted with (Kit W2, D-9193; `server/src/kit/kitDispatch.ts#kitRouteForDispatch`), a PORT so this
-   * file holds no kit store. Optional, and legitimately so: absent is exactly the `kit-launch` row minting nothing, which is
-   * today's dispatch byte for byte, never a wrong kit.
+   * file holds no kit store. Optional, and legitimately so: absent is exactly the kit rows minting nothing, which is
+   * today's dispatch byte for byte, never a wrong kit. `caps` is the fleet box's `kit-live-v1` and `kit-roles-v1` (Kit W3).
    */
-  kitRoute?: (run: DispatchRun, liveArm: boolean) => KitRouteDecision;
+  kitRoute?: (run: DispatchRun, caps: KitMintCaps) => KitRouteDecision;
   /**
    * Types the `/clear` a resumed worker is sent, and answers what the typing did (`sendPrompt`'s proof discipline,
    * with a human's draft stashed around it, D-5912). A PORT, for `turnVerdict`'s reason: `inject/send.ts` is L3,
@@ -669,15 +670,14 @@ async function spawnFresh(
   // THE KIT (Kit W2, D-9193): the mint-only route field `kit`, as `kitRouteFor` decided it. Sent only to a box that
   // advertises `kit-route-v1` and parses `--route` at all: an older ccd refuses an unknown field for the WHOLE `ws-add`, which
   // would stop the dispatch. Every omission is journalled, never a stop: in shadow a kit changes no launch.
-  // The mode is the decider's: this arm only reads whether the box advertises `kit-live-v1` (`capSupported`: no evidence refuses).
-  const kit = deps.kitRoute?.(run, capSupported(deps.fleetState, KIT_LIVE_CAP)) ?? { kind: 'none' as const };
-  if (kit.kind === 'refused') {
-    coord.recordRunEvent(run.id, 'coordinator', `kit-omitted:${kit.refusal}`);
-    console.warn(`ccrc-server: kit: run ${run.id} minted without a kit: ${kit.refusal}`);
-  } else if (kit.kind === 'route') {
-    if (capSupported(deps.fleetState, KIT_ROUTE_CAP) && capSupported(deps.fleetState, ROUTE_ARGV_CAP)) routeFields = { ...(routeFields ?? {}), kit: kit.value };
-    else coord.recordRunEvent(run.id, 'coordinator', 'kit-omitted:no-kit-route-cap');
-  }
+  // The mode and the roles are the decider's: this arm only reads whether the box advertises `kit-live-v1` and `kit-roles-v1`
+  // (`capSupported`: no evidence refuses), and whether the field rides is `kitRouteFieldOf`'s (Kit W3: the creates ask it too).
+  const kit = deps.kitRoute?.(run, { liveArm: capSupported(deps.fleetState, KIT_LIVE_CAP), rolesArm: capSupported(deps.fleetState, KIT_ROLES_CAP) })
+    ?? { kind: 'none' as const };
+  const kitField = kitRouteFieldOf(kit, { kitRoute: capSupported(deps.fleetState, KIT_ROUTE_CAP), routeArgv: capSupported(deps.fleetState, ROUTE_ARGV_CAP) });
+  if (kitField.omitted !== null) coord.recordRunEvent(run.id, 'coordinator', `kit-omitted:${kitField.omitted}`);
+  if (kit.kind === 'refused') console.warn(`ccrc-server: kit: run ${run.id} minted without a kit: ${kit.refusal}`);
+  if (kitField.kit !== null) routeFields = { ...(routeFields ?? {}), kit: kitField.kit };
   // THE CHILD (child-workspace reclamation, spec §5.1): every workspace this arm mints is a child of THIS run, so
   // `--child <run.id>` is sent unconditionally, EXCEPT to a box that has not said it parses the flag (`capSupported`:
   // no evidence REFUSES, since an older `cmd_ws_add` would bind `--child` as the project, D-410). A box without the

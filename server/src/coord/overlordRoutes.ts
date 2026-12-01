@@ -172,6 +172,9 @@ export interface OverlordRouteDeps {
     readonly io: Pick<FleetIO, 'overlordHistory'>;
   };
   readonly body: OverlordBody;
+  /** The create's route with the Overlord's kit added (Kit W3; `kit/kitDispatch.ts#routeWithKit`, bound by the server). Absent:
+   *  no kit is minted, which is the `kit-launch-overlord` row minting nothing, never a wrong kit. */
+  readonly kitRoute?: (route: RouteFields) => RouteFields;
   /** The first prompt goes through the renewal lane's port (X4). */
   readonly host: Pick<SessionHost, 'deliver'>;
   readonly clock: Pick<Clock, 'wall'>;
@@ -509,7 +512,8 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
 
     const project = await body.ensureProject();
     if (!project.ok) return failed(project.detail, 'no');
-    const route: RouteFields = { class: c.model, profile: 'overlord', profiledigest: launchDigestOf('overlord') };
+    const profiled: RouteFields = { class: c.model, profile: 'overlord', profiledigest: launchDigestOf('overlord') };
+    const route = deps.kitRoute?.(profiled) ?? profiled;
     const made = await body.create(slug, id, verdict.wrapper, route, dec);
     if (!made.ok) return failed(made.detail, made.created);
     const bound = coord.bindPendingGeneration(id, made.generation, deps.clock.wall());

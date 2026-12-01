@@ -1255,6 +1255,12 @@ export const KIT_ROUTE_CAP = 'kit-route-v1';
  *  its kit. The mint writes `v1:live:` only while it is advertised (`capSupported`: no evidence refuses); `ccd/ccd`'s caps list prints it. */
 export const KIT_LIVE_CAP = 'kit-live-v1';
 
+/** The `ccd caps` token that says the fleet box's ccd takes every role's kit (Kit W3): `kit` at a `start` or `enable` that
+ *  creates its row, and an Overlord's live launch on its profile's own settings sources and hooks. The mint gives any role but
+ *  the reviewer a kit only while it is advertised (`capSupported`: no evidence refuses), in either mode; `ccd/ccd`'s caps
+ *  list prints it. */
+export const KIT_ROLES_CAP = 'kit-roles-v1';
+
 /** The `ccd caps` token that says this box parses `--child <runId>` on
  *  `ws-add`, stamps `$REG/<id>.child` before the first spawn, and exports a
  *  child's own TMPDIR on every spawn path (child-workspace reclamation, spec

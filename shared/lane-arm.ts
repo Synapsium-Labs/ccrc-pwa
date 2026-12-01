@@ -50,11 +50,22 @@ export const INVARIANTS_LANE = 'invariants';
  *  launch would carry and launches as today; live, the launch carries it (ccd's live arm, Kit W2 PR B), and the server
  *  mints a live kit only while the fleet box's ccd advertises `kit-live-v1`. */
 export const KIT_LAUNCH_LANE = 'kit-launch';
+/** The kit's other rows (Kit W3, spec §8 W3): one row per role, so each role goes live on its own. A worker a run dispatches,
+ *  a plain session the console creates, and the Overlord its designation creates are each minted with their role's kit while
+ *  their row stands; `kit-launch` stays the reviewer's. A coordinator is minted plain (no create knows it is one, K12). */
+export const KIT_LAUNCH_WORKER_LANE = 'kit-launch-worker';
+export const KIT_LAUNCH_PLAIN_LANE = 'kit-launch-plain';
+export const KIT_LAUNCH_OVERLORD_LANE = 'kit-launch-overlord';
 /** The lanes the Shadow lanes card has a row for, in the card's order. */
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
-  INVARIANTS_LANE, KIT_LAUNCH_LANE,
+  INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE,
 ] as const;
+/** The roles minted with a kit, each with its own row: the ONE table the mint (`kitRouteFor`) reads. */
+export const KIT_ROLE_LANES = {
+  reviewer: KIT_LAUNCH_LANE, worker: KIT_LAUNCH_WORKER_LANE, plain: KIT_LAUNCH_PLAIN_LANE, overlord: KIT_LAUNCH_OVERLORD_LANE,
+} as const satisfies Record<string, (typeof LANE_ARM_LANES)[number]>;
+export type KitLaunchRole = keyof typeof KIT_ROLE_LANES;
 export type LaneArmLane = (typeof LANE_ARM_LANES)[number];
 export function isLaneArmLane(v: unknown): v is LaneArmLane {
   return typeof v === 'string' && (LANE_ARM_LANES as readonly string[]).includes(v);
@@ -78,20 +89,26 @@ export const LANE_ARM_MARKER: Readonly<Partial<Record<LaneArmLane, string>>> = {
  *  would have injected there while the row is Shadow (`ccd/session-hook.sh`'s `_hook_roster_card`). The card names it,
  *  so the operator knows what to read before going live. */
 export const ROSTER_CARD_SHADOW_LOG = '~/.ccrc/roster-card-shadow.log';
-/** Where the kit row's shadow record lives on the fleet box, `~`-relative (Kit W2): ccd appends a `kit-shadow` or
- *  `kit-shadow-refused` line for each reviewer's first launch while the row is Shadow (`_kit_spawn_compose`). */
+/** Where the kit rows' shadow record lives on the fleet box, `~`-relative (Kit W2): ccd appends a `kit-shadow` or
+ *  `kit-shadow-refused` line for each kit session's first launch while its row is Shadow (`_kit_spawn_compose`). */
 export const KIT_LAUNCH_SHADOW_LOG = '~/.cc-sessions/swap.log';
 /** The shadow record each row names, where it has one: the ONE table the server's Live confirm (`laneArmShadowLog`) and
  *  the card read (Kit W2 PR B, review 4427). */
 export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> = {
   [ROSTER_CARD_LANE]: ROSTER_CARD_SHADOW_LOG, [CONTINUITY_LANE]: null, [LAUNCH_PROFILE_LANE]: null, [ANCHOR_SLOT_LANE]: null,
   [APPROVAL_PARK_LANE]: null, [WORKING_IDLE_SLEEP_LANE]: null, [CAP_COUNTS_WORKING_LANE]: null, [INVARIANTS_LANE]: null,
-  [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG,
+  [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_WORKER_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_PLAIN_LANE]: KIT_LAUNCH_SHADOW_LOG,
+  [KIT_LAUNCH_OVERLORD_LANE]: KIT_LAUNCH_SHADOW_LOG,
 };
+/** The kit rows' shared confirm line: a package whose bytes are not on the fleet box stops the launch (K14). */
+const kitPackageLine = (who: string, layer: string): string => `${who} whose kit names a package that is not on the fleet box `
+  + `will not start. Only the ccrc package is there today, so trim the ${layer} layer to ccrc first.`;
 /** A row's own line on the Live confirm, beside the stock ones, where it has one. */
 export const LANE_ARM_CONFIRM_EXTRA: Readonly<Partial<Record<LaneArmLane, string>>> = {
-  [KIT_LAUNCH_LANE]: 'A reviewer whose kit names a package that is not on the fleet box will not start. Only the ccrc '
-    + 'package is there today, so trim the reviewer layer to ccrc first.',
+  [KIT_LAUNCH_LANE]: kitPackageLine('A reviewer', 'reviewer'),
+  [KIT_LAUNCH_WORKER_LANE]: kitPackageLine('A worker', 'worker'),
+  [KIT_LAUNCH_PLAIN_LANE]: kitPackageLine('A session the console creates', 'plain'),
+  [KIT_LAUNCH_OVERLORD_LANE]: `${kitPackageLine('The Overlord', 'Overlord')} Its layer takes no package with a hook.`,
 };
 
 /** The field of the `GET /api/runs` reply that carries the roster card's switch to the session hook (R-6's "Readers"):
@@ -333,6 +350,35 @@ export const LANE_ARM_TEXT = {
       liveNote: 'Each reviewer dispatched from now on launches with its pinned kit and none of its account home\'s own '
         + 'plugins, skills or hooks; a swap, a resume or a restart keeps that kit. A reviewer already running keeps the '
         + 'launch it started with, and setting this back to Shadow changes only reviewers dispatched after it.',
+      gate: null,
+    },
+    [KIT_LAUNCH_WORKER_LANE]: {
+      legend: 'Kit for workers',
+      shadowNote: 'Each worker is given the kit its role and project decide when it is dispatched, and at its first launch the '
+        + 'fleet box pins that kit and records what the launch would carry, in its swap log; every worker still launches with '
+        + 'its account home\'s own plugins and skills. The Kit page shows each pin.',
+      liveNote: 'Each worker dispatched from now on launches with its pinned kit and none of its account home\'s own plugins, '
+        + 'skills or hooks; a swap, a resume or a restart keeps that kit. A worker already running keeps the launch it started '
+        + 'with, and setting this back to Shadow changes only workers dispatched after it.',
+      gate: null,
+    },
+    [KIT_LAUNCH_PLAIN_LANE]: {
+      legend: 'Kit for sessions you create',
+      shadowNote: 'Each session the console creates is given the plain kit its project decides, and at its first launch the '
+        + 'fleet box pins that kit and records what the launch would carry, in its swap log; every such session still launches '
+        + 'with its account home\'s own plugins and skills. A session that later coordinates a programme keeps that kit.',
+      liveNote: 'Each session the console creates from now on launches with its pinned kit and none of its account home\'s own '
+        + 'plugins, skills or hooks, a coordinator included; a swap, a resume or a restart keeps that kit. Claude Code started '
+        + 'by hand in a home is unchanged, and a session already running keeps the launch it started with.',
+      gate: null,
+    },
+    [KIT_LAUNCH_OVERLORD_LANE]: {
+      legend: 'Kit for the Overlord',
+      shadowNote: 'An Overlord its designation creates is given the Overlord kit, and at its first launch the fleet box pins '
+        + 'that kit and records what the launch would carry, in its swap log; it still launches as its profile does today.',
+      liveNote: 'An Overlord created from now on launches with its pinned kit on its profile\'s own settings sources and hooks, '
+        + 'and none of its account home\'s own plugins, skills or hooks; a swap, a resume or a restart keeps that kit. The '
+        + 'Overlord already running keeps the launch it started with.',
       gate: null,
     },
   },

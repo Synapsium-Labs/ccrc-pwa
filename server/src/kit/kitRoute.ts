@@ -2,13 +2,14 @@
 // Task 3; spec K8, K13; D-9193). Pure: the role and the project arrive as arguments, the `kit-launch` row's view and the store
 // as readers it asks only when its rules need them (`kitRouteFor`), so the dispatch keeps no copy of those rules.
 //
-// ONE LANE (the coordinator's ruling on the plan's open choice 2): only a reviewer is minted with a kit in this wave, through
-// the Shadow lanes row `kit-launch`. The mode is `live` only while the row is live (its gate open) AND the fleet box's ccd
-// advertises `kit-live-v1` (`liveArm`, read by the dispatch), else `shadow`: a live kit is never minted for a box that cannot launch it.
+// ONE ROW PER ROLE (Kit W3; wave 5 minted the reviewer alone): a reviewer, a worker, a plain session and the Overlord are each
+// minted with a kit through their own Shadow lanes row (`KIT_ROLE_LANES`); every role but the reviewer also waits for the fleet
+// box's `kit-roles-v1` (`rolesArm`). The mode is `live` only while the role's row is live (its gate open) AND the fleet box's ccd
+// advertises `kit-live-v1` (`liveArm`, read by the caller), else `shadow`: a live kit is never minted for a box that cannot launch it.
 // A row that cannot be read mints nothing, so the dispatch launches as today. The kit is `decideKit`'s, whole: the role
 // layer, the project layer, the built-in `ccrc`, and the policy after the union; a refused kit is the dispatch's to log.
 import { FLEET_ROLES, isFleetRole, type FleetRole } from '../../../shared/fleetRoles.js';
-import type { LaneArmRowView } from '../../../shared/lane-arm.js';
+import { KIT_ROLE_LANES, type KitLaunchRole, type LaneArmLane, type LaneArmRowView } from '../../../shared/lane-arm.js';
 import type { ReadFailure } from '../../../shared/agent-protocol.js';
 import {
   KIT_CCRC_PACKAGE, KIT_LAUNCH_WORDS, KIT_ROUTE_MAX_BYTES, KIT_ROUTE_MODES, KIT_ROUTE_NAME_RE, KIT_ROUTE_VERSION_RE,
@@ -79,8 +80,11 @@ export function parseKitPinLine(line: string): KitPin | null {
     at: Number(at), record: word as KitPin['record'], recordDetail: detail };
 }
 
-/** The roles minted with a kit while the `kit-launch` row stands (one lane, this wave). */
-export const KIT_LANE_ROLES: readonly FleetRole[] = ['reviewer'];
+/** The role's row, or null for a role minted with no kit (a coordinator is minted plain, K12; the auditor and replay are no
+ *  kit sessions). The table is `KIT_ROLE_LANES` (L0), the one the card's rows come from. */
+export function kitLaneOfRole(role: FleetRole): LaneArmLane | null {
+  return Object.prototype.hasOwnProperty.call(KIT_ROLE_LANES, role) ? KIT_ROLE_LANES[role as KitLaunchRole] : null;
+}
 
 /** The role a dispatched run's session launches as, for its kit: a review run's is a reviewer, any other run's a worker (the
  *  launch profile's reading of a child, `roleOf`'s, for the one fact the dispatch holds before the session exists). */
@@ -92,14 +96,21 @@ export interface KitRouteInputs {
   role: FleetRole;
   /** The project the session is minted in: its project layer's key. */
   project: string;
-  /** The `kit-launch` row as the server reads it, asked only for a role on the lane; null when it cannot be read. */
-  readLane: () => Pick<LaneArmRowView, 'stored' | 'live'> | null;
+  /** The role's row as the server reads it, asked only for a role that has one; null when it cannot be read. */
+  readLane: (lane: LaneArmLane) => Pick<LaneArmRowView, 'stored' | 'live'> | null;
   /** The store, asked only once the role and the row admit a kit: its layers and view, or null when it cannot be read. */
   readStore: () => { layers: readonly KitLayer[]; store: KitStoreView } | null;
   /** The fleet box's ccd advertises `kit-live-v1` (`KIT_LIVE_CAP`): it composes a live kit's launch. The dispatch reads the cap
    *  and hands the fact here; a box without it is minted `shadow` whatever the row says. */
   liveArm: boolean;
+  /** The fleet box's ccd advertises `kit-roles-v1` (`KIT_ROLES_CAP`, Kit W3): it takes `kit` at `start`/`enable` and composes the
+   *  Overlord's launch. Without it only the reviewer is minted (wave 5's lane), in either mode: an older ccd refuses `kit` on a
+   *  `start` for the whole create, and would refuse an Overlord's live launch. */
+  rolesArm: boolean;
 }
+
+/** The fleet box's two cap facts the decider reads (`kit-live-v1`, `kit-roles-v1`), as a caller hands them over. */
+export type KitMintCaps = Pick<KitRouteInputs, 'liveArm' | 'rolesArm'>;
 
 export type KitRouteDecision =
   | { kind: 'none' }
@@ -107,8 +118,9 @@ export type KitRouteDecision =
   | { kind: 'refused'; refusal: KitRefusal | 'too-large' };
 
 export function kitRouteFor(i: KitRouteInputs): KitRouteDecision {
-  if (!KIT_LANE_ROLES.includes(i.role)) return { kind: 'none' };
-  const lane = i.readLane();
+  const laneName = kitLaneOfRole(i.role);
+  if (laneName === null || (i.role !== 'reviewer' && !i.rolesArm)) return { kind: 'none' };
+  const lane = i.readLane(laneName);
   if (lane === null || (lane.stored !== 'shadow' && lane.stored !== 'live')) return { kind: 'none' };
   const s = i.readStore();
   if (s === null) return { kind: 'refused', refusal: 'store-unreadable' };
@@ -118,6 +130,16 @@ export function kitRouteFor(i: KitRouteInputs): KitRouteDecision {
   if (d.kind === 'refused') return { kind: 'refused', refusal: d.refusal };
   const value = encodeKitRoute({ mode: lane.live && i.liveArm ? 'live' : 'shadow', role: i.role, digest: d.kit.digest, entries: d.kit.entries });
   return value === null ? { kind: 'refused', refusal: 'too-large' } : { kind: 'route', value };
+}
+
+/** Whether a create sends the decided kit (Kit W3): the ONE rule every minting path asks. The field rides only to a box that
+ *  advertises `kit-route-v1` and parses `--route` at all (an older ccd refuses an unknown field for the WHOLE create). `omitted`
+ *  is the word a caller journals, never a refusal of the create: in shadow a kit changes no launch, and a missing kit launches
+ *  as today. */
+export function kitRouteFieldOf(d: KitRouteDecision, caps: { kitRoute: boolean; routeArgv: boolean }): { kit: string | null; omitted: string | null } {
+  if (d.kind === 'none') return { kit: null, omitted: null };
+  if (d.kind === 'refused') return { kit: null, omitted: d.refusal };
+  return caps.kitRoute && caps.routeArgv ? { kit: d.value, omitted: null } : { kit: null, omitted: 'no-kit-route-cap' };
 }
 
 /** One session's pin facts as the registry read them this tick (`registry.ts#kitPinOf`), with the route's `kit` beside them:
