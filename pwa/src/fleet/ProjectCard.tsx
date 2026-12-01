@@ -484,7 +484,7 @@ function ProjectCardView({
           pinnedOpen={rollup?.pinnedOpen ?? false}
         />
       {/* Desktop polish wave 216 (plan wave E3): the card draws its line's marker, which opens the line in a sheet; the
-          session overview card's Landing section is to draw it too (plan wave E2, pending). */}
+          session overview card's Landing section draws it too (wave 218, plan wave E2). */}
       {landingLine !== undefined && (
         <LandingMarker project={group.project} state={landingLine} onReload={onLandingLineReload} focusFallback={cardRef} />
       )}
