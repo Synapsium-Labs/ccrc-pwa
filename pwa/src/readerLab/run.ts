@@ -345,8 +345,9 @@ export async function runReaderLab(deps: LabDeps, progress: (p: LabProgress) => 
     // An older door fails here, before any frame (refinement (s)).
     await read();
     // 1. Popups and top navigation, after the operator's tap (refinements (m), (t)). A wait that ends untapped makes the frame
-    // inert before the settle (wave 82, D-9233): a tap it received is then always counted, since its report (`popup-ran`, 300 ms
-    // after the tap) is inside the settle, and no tap is received that the removal could cut off.
+    // inert before the settle (wave 82, D-9233), so no tap is received that the removal could cut off: a tap it received is
+    // counted while its report (`popup-ran`, sent 300 ms after the tap) reaches the door inside the settle less those 300 ms
+    // (1.7 s; in Chrome the tap-time hits reached the door 195 ms after the click on a quiet box and 508 ms under a CPU load).
     step = 1;
     say(LAB_TEXT.steps.popup, true);
     await withFrame({ script: POPUP_SCRIPT, config: { base, label: LAB_TEXT.tapLabel } }, LAB_SETTLE_MS, async (f) => {

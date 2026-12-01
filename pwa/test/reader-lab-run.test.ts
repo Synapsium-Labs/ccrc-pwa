@@ -363,10 +363,11 @@ describe('the reader lab run (reader lab plan, Task 9)', () => {
     expect(result.outcomes['no-cookie'].verdict).toBe('holds');
   });
 
-  it('a tap the frame can still receive is always counted, and once the tap wait ends untapped the frame receives none (wave 82, D-9233)', async () => {
+  it('a tap inside the tap wait is received and counted, a tap the frame received is counted, and once the tap wait ends untapped the frame receives none (wave 82, D-9233)', async () => {
     // The popup frame on a fake clock, tapped once at `at` ms after it mounts. A tap is received only while the frame is mounted
     // and not frozen; it sends its three tap-time hits at once and `popup-ran` 300 ms later (the frame's script), and a hit is
-    // lost once the frame is removed before it is sent. The door counts a hit for a read made at or after its time.
+    // lost once the frame is removed before it is sent. The door counts a hit for a read made at or after its time, with no
+    // latency: so what this pins is "counted while `popup-ran` reaches the door inside the settle less 300 ms", not more.
     const TAP_HITS = ['popup-null', 'top-read-held', 'top-write-threw'] as const;
     const runOnce = async (at: number): Promise<{ received: boolean; verdict: string; detail: string; frozenAt: number | null; removedAt: number | null }> => {
       const r = rig({ report: (spec) => (spec.script === POPUP_SCRIPT ? [] : healthy(spec)) });
@@ -410,10 +411,13 @@ describe('the reader lab run (reader lab plan, Task 9)', () => {
       return { received: mountedAt !== null && accepts(mountedAt + at), verdict: o.verdict, detail: o.detail, frozenAt, removedAt };
     };
     const missed: number[] = [];
+    const refusedInWait: number[] = [];
     let refusedAfterWait = 0;
     for (let at = 0; at <= LAB_TAP_WAIT_MS + 2 * LAB_SETTLE_MS; at += 100) {
       const got = await runOnce(at);
       if (got.received && got.verdict !== 'holds') missed.push(at);
+      // The other half (review F1): a freeze made too early refuses a tap the person made in time.
+      if (at < LAB_TAP_WAIT_MS && (!got.received || got.verdict !== 'holds')) refusedInWait.push(at);
       if (!got.received) {
         expect(got.verdict, `a tap at ${at} ms`).toBe('not-measured');
         expect(got.detail, 'the lab\'s words for the untapped wall are kept').toBe('the button in the frame was not tapped');
@@ -421,6 +425,7 @@ describe('the reader lab run (reader lab plan, Task 9)', () => {
       }
     }
     expect(missed, 'taps the frame received that the lab read as not tapped (ms after the frame mounted)').toEqual([]);
+    expect(refusedInWait, 'taps inside the tap wait that the frame did not receive, or the wall did not hold for (ms after the frame mounted)').toEqual([]);
     const untapped = await runOnce(Number.POSITIVE_INFINITY);
     expect(untapped.frozenAt, 'the frame was not made inert when the wait ended untapped').not.toBeNull();
     expect(untapped.removedAt! - untapped.frozenAt!, 'the frame is inert for the whole settle before it goes').toBeGreaterThanOrEqual(LAB_SETTLE_MS);
