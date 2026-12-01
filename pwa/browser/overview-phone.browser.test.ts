@@ -4,8 +4,10 @@
 // 390 x 844 under a touch screen, in both skins, dark (Phosphor) and light.
 //
 // What jsdom cannot hold:
-//   - "the handle stands above the composer": at least 44 px tall, the chat's width, wholly above the composer and below
-//     the last transcript row (it covers neither), and the page does not scroll sideways;
+//   - "the handle stands above the composer": at least 44 px tall, the chat's width, the strips' last row (the
+//     coordinator's ruling on a short phone), shown without scrolling them, right above the composer and below the last
+//     transcript row (it covers neither), and the page does not scroll sideways (the short phone is
+//     `session-panel-words.browser.test.ts`'s HF2 case);
 //   - "a tap opens the sheet": the card's sections, none of the chat's strips, the sheet's own handle first; a tap on that
 //     handle closes it, focus back on the foot handle;
 //   - "a pull up opens it, a pull down closes it": real touches (the DevTools protocol's touch events, so the pointer
@@ -107,6 +109,8 @@ interface Foot {
   handle: Box | null; chat: Box; composer: Box; strips: Box; lastRow: Box | null; scroller: Box;
   viewport: { width: number; height: number };
   sideScroll: number;
+  /** How far the strip area is scrolled, and how much it could scroll. */
+  stripsScrolled: number;
 }
 const foot = (page: Page): Promise<Foot> => page.evaluate((text) => {
   const box = (el: Element): Box => {
@@ -125,6 +129,10 @@ const foot = (page: Page): Promise<Foot> => page.evaluate((text) => {
     scroller: box(document.querySelector('.chat-scroller')!),
     viewport: { width: window.innerWidth, height: window.innerHeight },
     sideScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    stripsScrolled: (() => {
+      const s = document.querySelector<HTMLElement>('.chat-strips')!;
+      return s.scrollTop + Math.max(0, s.scrollHeight - s.clientHeight);
+    })(),
   };
 }, LAST_TEXT);
 
@@ -183,7 +191,12 @@ describe.each(SKINS)('the overview on a phone in %s', (skin) => {
         expect(h.height, 'the handle is a tap target').toBeGreaterThanOrEqual(44 - 0.5);
         expect(Math.abs(h.width - f.chat.width), 'the chat\'s width').toBeLessThanOrEqual(1);
         expect(h.bottom, 'wholly above the composer').toBeLessThanOrEqual(f.composer.top + 1);
-        expect(h.top, 'below the strips').toBeGreaterThanOrEqual(f.strips.bottom - 1);
+        // The strips' last row (the coordinator's ruling on a short phone), shown without scrolling on an ordinary phone,
+        // right above the composer.
+        expect(Math.abs(h.bottom - f.strips.bottom), 'the strips\' last row, at their foot').toBeLessThanOrEqual(1);
+        expect(h.top, 'inside the strips').toBeGreaterThanOrEqual(f.strips.top - 1);
+        expect(f.stripsScrolled, 'shown without scrolling the strip area').toBe(0);
+        expect(f.composer.top - h.bottom, 'right above the composer').toBeLessThanOrEqual(1);
         expect(h.top, 'below the transcript').toBeGreaterThanOrEqual(f.scroller.bottom - 1);
         expect(f.lastRow, 'the last transcript row is drawn').not.toBeNull();
         expect(f.lastRow!.bottom, 'the last transcript row is above the handle').toBeLessThanOrEqual(h.top + 1);

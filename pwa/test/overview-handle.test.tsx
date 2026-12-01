@@ -5,7 +5,8 @@
 //
 // RED FIRST, and what each case catches:
 //   the handle at a desk, or missing on a phone, or not a named door that says its state ... "a phone places the handle…"
-//   the handle out of its keyed place, or the composer remounted as it comes and goes ...... "…the composer keeps its node…"
+//   the handle out of its keyed place (the strips' last row) .............................. "a phone places the handle…"
+//   the composer remounted as the handle comes and goes .................................... "…the composer keeps its node…"
 //   a sheet re-entered open (written after the code; its mutant stands in for the red) ..... "an open sheet comes back closed…"
 //   a tap that does not open ................................................................ "a tap on the handle opens…"
 //   a pull's threshold off, a pull that does not capture the pointer, a pull down opening,
@@ -149,9 +150,11 @@ describe('the handle (C1)', () => {
     expect(h!.getAttribute('aria-controls')).toBe(OVERVIEW_ID);
     expect(h!.getAttribute('data-command')).toBe('toggle-overview');
     expect(h!.getAttribute('title')).toBe('Show the overview');
-    // Its keyed place: after the strips, the composer's neighbour.
-    expect(h!.previousElementSibling?.classList.contains('chat-strips'), 'after the strips').toBe(true);
-    expect(h!.nextElementSibling?.classList.contains('composer-measure'), 'before the composer').toBe(true);
+    // Its keyed place: the strips' last row (the coordinator's ruling on a short phone), so the strips' shrink and scroll
+    // covers it, and the strips are the composer's neighbour.
+    expect(h!.parentElement?.classList.contains('chat-strips'), 'inside the strips').toBe(true);
+    expect(h!.nextElementSibling, 'their last row').toBeNull();
+    expect(h!.parentElement!.nextElementSibling?.classList.contains('composer-measure'), 'right above the composer').toBe(true);
     expect(document.querySelectorAll("[data-command='toggle-overview']"), 'the handle is the one door on a phone').toHaveLength(1);
     expect(document.querySelector(".chat-head [data-command='toggle-overview']"), 'no header button').toBeNull();
     cleanup();
