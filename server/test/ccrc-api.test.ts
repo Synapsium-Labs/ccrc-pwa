@@ -587,6 +587,8 @@ describe('the four claimant rows send the question door family, and refuse local
       ['overlord', 'sequence', '--after', '7', '--limit', '50'], ['overlord', 'board'],
       ['sessions', 'probe', 'lane-a-project-a'], ['probe', 'answer', '--json', '-'],
       ['programme', 'remaining', 'prog-a', '--json', '-'],
+      // Kit W3 PR B: the hand run's kit read.
+      ['kit', 'route', '--role', 'plain', '--project', 'project-a'],
       ['quiz', 'record', '--json', '-'], ['quiz', 'confirm', '12', '--json', '-'], ['quiz', 'live', '--json', '-'], ['quiz', 'status', '--json', '-'],
     ];
     expect(rows.map((a) => `${a[0]}.${a[1]}`).sort(), 'every non-claimant row, once').toEqual(routeKeys().filter((k) => !keys.has(k)).sort());
