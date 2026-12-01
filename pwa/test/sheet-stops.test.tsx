@@ -10,7 +10,7 @@
 // its `onDrag`. At rest the arm passes NO `onPointerDown` or `onPointerMove` key (not even `undefined`), so vaul keeps its
 // own and a press measures the panel; at expanded it passes both, which replace vaul's (the handle spreads a caller's
 // props after its own), so a whole gesture never measures the panel. A module spy on `vaul` cannot be used here: the
-// setup file has loaded `@ccrc/ui` (and so vaul) before any test file's `vi.mock` registers.
+// setup file has loaded `@overlord/ui` (and so vaul) before any test file's `vi.mock` registers.
 //
 // `repositionInputs` off is read the same way: vaul's visual-viewport handler writes the panel's inline `bottom` and
 // `height` while a field has focus, so with it on, a resize of the visual viewport moves the panel's style (the plain
@@ -20,7 +20,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Sheet, type SheetProps } from '@ccrc/ui';
+import { Sheet, type SheetProps } from '@overlord/ui';
 
 type Stops = Extract<SheetProps, { stops: unknown }>['stops'];
 type Stop = Stops['stop'];
