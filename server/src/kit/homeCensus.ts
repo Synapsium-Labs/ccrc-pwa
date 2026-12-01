@@ -93,16 +93,19 @@ function lineFault(v: unknown): string | null {
   return null;
 }
 
+type CensusState = Pick<FleetState, 'ccdVerbs'> | undefined;
+
 /** One census verb's line, gated, run and shape-checked: the half both census readers share (this file's and
- *  `launchCensus.ts`'s, Kit W3 PR B), so each keeps only its own row and its own shape check. `fault` names why a parsed value is
- *  not the line, or null when it is. */
+ *  `launchCensus.ts`'s, Kit W3 PR B), so each keeps only its own gate, its own argv and its own shape check. `can` is the
+ *  caller's own `ccdCan(<state>, '<row>')`, written beside its `CCD_ARGV` call so the verb gate's census sees the pair; it is
+ *  asked only once the verb set is known to have been measured. `fault` names why a parsed value is not the line, or null. */
 export async function readCensusVerb<L>(
-  runCcd: RunCcd, fleetState: Pick<FleetState, 'ccdVerbs'> | undefined, row: 'kitHomes' | 'kitLaunches', build: () => CcdArgv,
+  runCcd: RunCcd, fleetState: CensusState, can: (s: CensusState) => boolean, build: () => CcdArgv,
   fault: (v: unknown) => string | null,
 ): Promise<{ kind: 'read'; line: L } | { kind: 'ccd-too-old' } | { kind: 'unreadable'; detail: string }> {
   // Unmeasured first: `ccdCan` answers a row's default on no evidence, which would read as "too old".
   if ((fleetState?.ccdVerbs ?? null) === null) return { kind: 'unreadable', detail: 'caps-unmeasured' };
-  if (!ccdCan(fleetState, row)) return { kind: 'ccd-too-old' };
+  if (!can(fleetState)) return { kind: 'ccd-too-old' };
 
   let res;
   try {
@@ -126,5 +129,5 @@ export async function readCensusVerb<L>(
 }
 
 export async function readHomeCensus(runCcd: RunCcd, fleetState: Pick<FleetState, 'ccdVerbs'> | undefined): Promise<CensusRead> {
-  return readCensusVerb<CensusLine>(runCcd, fleetState, 'kitHomes', () => CCD_ARGV.kitHomes(), lineFault);
+  return readCensusVerb<CensusLine>(runCcd, fleetState, (s) => ccdCan(s, 'kitHomes'), () => CCD_ARGV.kitHomes(), lineFault);
 }

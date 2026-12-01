@@ -10,7 +10,7 @@ import type { RunCcd } from '../coord/ports.js';
 import type { FleetState } from '../fleetstate.js';
 import type { LaunchCensusLine } from '../../../shared/kit.js';
 import { READ_FAILURES } from '../../../shared/agent-protocol.js';
-import { CCD_ARGV } from '../ccdargv.js';
+import { CCD_ARGV, ccdCan } from '../ccdargv.js';
 import { readCensusVerb } from './homeCensus.js';
 
 /** A launch settings file's words: a census part's (`CensusPartState`), as the home census reads them. */
@@ -58,5 +58,5 @@ export function launchLineFault(v: unknown): string | null {
 }
 
 export async function readLaunchCensus(runCcd: RunCcd, fleetState: Pick<FleetState, 'ccdVerbs'> | undefined): Promise<LaunchCensusRead> {
-  return readCensusVerb<LaunchCensusLine>(runCcd, fleetState, 'kitLaunches', () => CCD_ARGV.kitLaunches(), launchLineFault);
+  return readCensusVerb<LaunchCensusLine>(runCcd, fleetState, (s) => ccdCan(s, 'kitLaunches'), () => CCD_ARGV.kitLaunches(), launchLineFault);
 }
