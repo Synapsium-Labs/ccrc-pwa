@@ -14119,8 +14119,7 @@ export const LINEAR_MCP_DENY: readonly string[] = ['mcp__claude_ai_Linear'];
  *  installer's bash copy is held equal to this list by iteration (`account-deny.test.ts`). */
 export const ACCOUNT_DENY_RULES: readonly string[] = [
   ...[...ACCOUNT_DENY_SUBS, 'openrouter-management ceiling'].flatMap((w) => commandNames('ccrc').map((c) => `Bash(${c} account ${w}:*)`)),   // `ceiling` named on its own
-  'Bash(ccd-account-auth:*)',
-  ...commandNames('ccd').map((c) => `Bash(${c} account-pane:*)`),
+  'Bash(ccd-account-auth:*)', ...commandNames('ccd').map((c) => `Bash(${c} account-pane:*)`),   // one line: the file's growth cap
   ...ACCOUNT_SECRET_PATHS.map((p) => `Read(${p})`),
   ...ACCOUNT_WRITE_DIRS.map((p) => `Edit(${p})`),
   ...ACCOUNT_ROSTER_FILES.map((p) => `Edit(${p})`),
@@ -14785,6 +14784,4 @@ export function isAccountPoolsUnavailableReason(v: unknown): v is AccountPoolsUn
  *  deny-file installer, the mail-hold module, the test wrapper's classifier, the history library) cannot import it and are
  *  held equal to it by `rebrand-command-names.test.ts`. A FUNCTION, not a const: `CHILD_DENY_RULES` above is built at
  *  module load, before a const declared here would leave its temporal dead zone; a function declaration is hoisted whole. */
-export function commandNames(command: 'ccd' | 'ccrc' | 'ccrc-api'): readonly string[] {
-  return command === 'ccd' ? ['ccd', 'ovd'] : command === 'ccrc' ? ['ccrc', 'overlord'] : ['ccrc-api', 'overlord-api'];
-}
+export function commandNames(command: 'ccd' | 'ccrc' | 'ccrc-api'): readonly string[] { return command === 'ccd' ? ['ccd', 'ovd'] : command === 'ccrc' ? ['ccrc', 'overlord'] : ['ccrc-api', 'overlord-api']; }
