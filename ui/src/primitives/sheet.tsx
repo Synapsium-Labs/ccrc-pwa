@@ -702,10 +702,6 @@ function StopsSheet({
           style={{ height, bottom: `${keyboardInset}px` }}
           className={cn(
             'sheet-panel fixed inset-x-0 bottom-0 z-sheet flex flex-col outline-none!',
-            // vaul's unlayered `[data-vaul-drawer]` rule sets `touch-action: none` on the whole panel, which a frame in the
-            // body inherits, so a touch scroll of the document did nothing (measured in Chrome, build wave 2 Task 2.7). The
-            // panel takes the browser's own touch handling back; the handle alone keeps `touch-action: none`.
-            '[touch-action:auto]!',
             VAUL_MOTION,
             SHEET_MOTION_VARS,
             '[transition-property:transform,height]!',

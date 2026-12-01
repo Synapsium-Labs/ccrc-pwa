@@ -496,12 +496,6 @@ describe('the panel is sized by height, never by transform', () => {
     await renderStops();
     expect(panel().className).toContain('[transition-property:transform,height]!');
   });
-
-  it('the panel takes the browser\'s touch handling back from vaul\'s `none` (a frame in the body scrolls by touch); the handle keeps none', async () => {
-    await renderStops();
-    expect(panel().className).toContain('[touch-action:auto]!');
-    expect(handle().className).toContain('touch-none');
-  });
 });
 
 describe('the body during a handle gesture (a frame there would swallow the pointer)', () => {
