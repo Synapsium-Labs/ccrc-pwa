@@ -127,6 +127,8 @@ export function installCcrc(home: string): void {
   symlinkSync(join(REPO, 'ccd', 'graph-build'), join(ccd, 'graph-build'));
   // D18 (box settings wave 2): doctor's `_check_box-settings` calls `_set_libs`, which loads `testbox-knobs` beside ccrc.
   symlinkSync(join(REPO, 'ccd', 'testbox-knobs'), join(ccd, 'testbox-knobs'));
+  // Rebrand phase 3 PR B: `_check_second-names` asks the second names' decider beside ccrc, as a real tree carries it.
+  symlinkSync(join(REPO, 'ccd', 'ccrc-second-names'), join(ccd, 'ccrc-second-names'));
   // ── the `auth` check's two artifacts (Task 9) ──────────────────────────
   // `_check_auth` measures `~/.ccrc/auth.scrypt` by running
   // `deploy/gen-auth-hash.mjs --check`, which imports the compiled reader out
@@ -1494,6 +1496,8 @@ export function healthy(prefix: string): string {
   // object, so this stub cannot drift from ccd.
   writeFileSync(join(home, '.local', 'bin', 'ccd'),
     docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY)), { mode: 0o755 });
+  // …and its second name (rebrand phase 3 PR B): `ovd`, the relative link `ccrc install` places beside `ccd`.
+  symlinkSync('ccd', join(home, '.local', 'bin', 'ovd'));
   // …and its PWA bundle carries the service worker every browser installs (spec 2026-10-01 §7.2): `docs-sw` is a
   // check, and healthy()'s contract is that every check PASSES. `swJs()` is the default-denylist worker in the
   // one-line shape a build emits, the same text `TREE_STUBS` and `ccrc-updateFixture.ts`'s tree plant.

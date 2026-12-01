@@ -7,10 +7,11 @@
 //
 // THE NEW NAME (rebrand phase 2, the coordinator's ruling of 2026-12-01 on ask 956). The product is Overlord now, so the
 // scan reads `Overlord`/`overlord` as a product name beside `ccrc` (`PRODUCT_NAME`). A hit under the new name that is
-// SHAPED as a command (in backticks, in a <code>-like element, or in a command position) is red until phase 3 places the
-// `overlord` command (`NEW_NAME_IS_A_COMMAND`). Plain prose after the new name is judged exactly as plain prose after
-// `ccrc` is, by the rule below: so a prose `Overlord install` passes, as a prose `ccrc install` does, because `install`
-// is a verb that needs no subcommand. Making an unshaped `overlord <verb>` red is phase 3's, with the command itself.
+// SHAPED as a command (in backticks, in a <code>-like element, or in a command position) was red until phase 3 placed the
+// `overlord` command; since phase 3 PR B (`NEW_NAME_IS_A_COMMAND`, true) it is judged exactly as one under `ccrc` is.
+// Plain prose after the new name is judged exactly as plain prose after `ccrc` is, by the rule below: so a prose
+// `Overlord install` passes, as a prose `ccrc install` does, because `install` is a verb that needs no subcommand. The
+// width phase 2 kept, a prose `overlord <verb>` naming a command the box did not have, closed with the command itself.
 // "The Overlord" (or "the Overlord"), with its article and capital, is the designated session's name and is not read; a
 // lower-case "the overlord <word>" is. Measured mutants: the new name dropped from the scan (3 red: the positive
 // control, the new-name case, the stale case), the command switch flipped (1 red), the session-name skip removed (2 red).
@@ -171,8 +172,10 @@ const COMMAND_LIKE: Readonly<Record<string, readonly (string | ExactLiteral)[]>>
  *  is judged as prose after `ccrc` is, and a command written under the new name is red until that phase lands
  *  (`NEW_NAME_IS_A_COMMAND`): the console never offers an `overlord <verb>` the box cannot run yet. */
 const PRODUCT_NAME = /\b(ccrc|[Oo]verlord)\s+([A-Za-z][\w-]*)(?:\s+([A-Za-z-][\w-]*))?/g;
-/** False until phase 3 places the `overlord` command beside `ccrc`; that phase flips it with its own red-first row. */
-const NEW_NAME_IS_A_COMMAND = false;
+/** True since phase 3 PR B places the `overlord` command beside `ccrc` (a link to the same installed file,
+ *  `ccd/ccrc-second-names`): a command written under the new name is judged exactly as one under `ccrc`. Flipped back
+ *  to false, the new-name case below is red three times, once per command shape. */
+const NEW_NAME_IS_A_COMMAND = true;
 
 /** One `<product name> <word> [<word>]` the console shows. `shaped` when it sits where a command does. `at` and `end`
  *  bound the product's name and its word in `text`, so a listed sentence excuses this hit only. */
@@ -316,20 +319,26 @@ describe('every ccrc command the console shows is one the CLI has (desktop-polis
     expect(HITS.filter((h) => h.name !== 'ccrc' && !h.shaped).length, 'prose after the new name (rebrand phase 2)').toBeGreaterThan(20);
   });
 
-  it('the new name: prose after it is judged as prose after ccrc is; SHAPED as a command it is red until phase 3 places `overlord`', () => {
+  it('the new name: prose after it is judged as prose after ccrc is; SHAPED as a command it is judged as ccrc is, since phase 3 places `overlord`', () => {
     expect(check("const s = 'Overlord has not read it yet.';")).toEqual([]);
     expect(check("const s = 'Overlord frobnicates the box.';")).toHaveLength(1);
     // The message names the name it hit.
     expect(check("const s = 'Overlord frobnicates the box.';")[0]).toContain('"Overlord frobnicates"');
-    // Prose after the new name, with a verb that needs no subcommand, passes exactly as it does after ccrc (the KNOWN
-    // WIDTH this phase keeps; an unshaped `overlord <verb>` turns red with phase 3's command).
+    // Prose after the new name, with a verb that needs no subcommand, passes exactly as it does after ccrc. Phase 2 kept
+    // this as a KNOWN WIDTH (an `overlord <verb>` in prose offered a command the box did not have); phase 3 PR B closes
+    // it by placing the command, so the prose now names one the box runs.
     expect(check("const s = 'The fleet box’s Overlord install is incomplete.';")).toEqual([]);
     expect(check("const s = 'The fleet box’s ccrc install is incomplete.';")).toEqual([]);
-    // A verb the CLI has, under the new name: red as a command (backticks, a <code>, a copy line) until phase 3.
-    expect(check('const s = "Run `overlord update` on the box.";')).toHaveLength(1);
-    expect(check("const e = <code>overlord update</code>;")).toHaveLength(1);
-    expect(check("const r = { fix: 'overlord update' };")).toHaveLength(1);
+    // A verb the CLI has, under the new name: a command the box runs (backticks, a <code>, a copy line), as under ccrc.
+    expect(check('const s = "Run `overlord update` on the box.";')).toEqual([]);
+    expect(check("const e = <code>overlord update</code>;")).toEqual([]);
+    expect(check("const r = { fix: 'overlord update' };")).toEqual([]);
     expect(check("const r = { fix: 'ccrc update' };")).toEqual([]);
+    // And judged as ccrc is: a verb the CLI lacks, or one missing its subcommand, is red under the new name too.
+    expect(check('const s = "Run `overlord frobnicate-zz` on the box.";')).toHaveLength(1);
+    expect(check("const e = <code>overlord frobnicate-zz</code>;")).toHaveLength(1);
+    expect(check("const r = { fix: 'overlord expose' };")).toHaveLength(1);
+    expect(check("const r = { fix: 'ccrc expose' };")).toHaveLength(1);
     // "The Overlord" is the designated session's name, never a command and never the product: it is not read.
     expect(check("const s = 'The Overlord frobnicates the box.';")).toEqual([]);
     expect(check("const s = 'Start the Overlord frobnicates.';")).toEqual([]);

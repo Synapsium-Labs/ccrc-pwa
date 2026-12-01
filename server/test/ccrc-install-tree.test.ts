@@ -1290,10 +1290,14 @@ describe('ccrc install: the executables and files it installs', () => {
       const lane: string[] = role === 'server' ? [] : [...GPT_LANE_BINS];
       // wave 17 (D-5313): `ccrc-api` is on the Darwin arm too, off server only, like the lane's five.
       const api: string[] = role === 'server' ? [] : ['ccrc-api'];
+      // Rebrand phase 3 PR B: the second names are links `ccd/ccrc-second-names` places after `_inst_bins`' copies, on
+      // both arms. `overlord` and `ovd` follow `ccrc` and `ccd`, placed on every role; `overlord-api` follows `ccrc-api`,
+      // so a server-role box (no client, verdict `idle`) gets none.
+      const second: string[] = ['overlord', 'ovd', ...(role === 'server' ? [] : ['overlord-api'])];
       const bins = readdirSync(join(home, '.local', 'bin'))
         .filter((b) => !FIXTURE_BINS.includes(b) && b !== 'graphify').sort();
       expect(bins, `--role ${role}: what the Darwin arm of _inst_bins placed`)
-        .toEqual(['ccd', 'ccd-account-auth', ...api, ...lane, 'ccrc'].sort());
+        .toEqual(['ccd', 'ccd-account-auth', ...api, ...lane, ...second, 'ccrc'].sort());
       for (const name of lane) {
         const bin = join(home, '.local', 'bin', name);
         expect(readFileSync(bin), `${name} is not the placed tree's copy`).toEqual(readFileSync(placed(home, 'ccd', name)));

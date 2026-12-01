@@ -193,7 +193,7 @@ CCRC_DOCTOR_CHECKS=(
   gh_auth
   git_email
   linger
-  path
+  path second-names   # one line, as `flock timeout`: _check_second-names (rebrand phase 3 PR B) is at the very END of this file
   services
   scopes scope-sweep oom-policy land-probe pane-scope-stop quiz-weekly   # one line, as `flock timeout`: _check_scope-sweep, _check_oom-policy and _check_land-probe are near the END of this file, before _check_delegation-hooks; _check_pane-scope-stop is at the very END (D-7902), and _check_quiz-weekly follows it (Overlord W1a)
   config
@@ -12185,8 +12185,9 @@ _check_quiz-weekly() {
 DR_SESSION_NOT_THESE="\$HOME/.profile, \$HOME/.bashrc and 'ccrc install' cannot do this: a session's PATH comes from the service manager through tmux, and no login shell runs on the way. A session's own restart also gives it \$HOME/.local/bin, which ccd's launch line adds (D-8050)"
 
 # The commands a session calls bare. A generated wrapper is not here: ccd launches
-# those by absolute path. Only what this box installed is asked about.
-CCRC_SESSION_COMMANDS=(ccrc ccd ccrc-api)
+# those by absolute path. Only what this box installed is asked about. The second
+# names (rebrand phase 3 PR B) are links beside the first, placed by `ccrc install`.
+CCRC_SESSION_COMMANDS=(ccrc ccd ccrc-api overlord ovd overlord-api)
 
 _dr_environ_path() {   # <environ file> -> its PATH; rc 1 when it cannot be read or holds none
   local kv
@@ -13060,4 +13061,54 @@ _check_model-release-lookup() {
     "pass"$'\x1f'*) _dr_pass model-release-lookup "${v#*$'\x1f'}" ;;
     *) _dr_skip model-release-lookup "the Codex release lookup record is unavailable or could not be measured"; return 3 ;;
   esac
+}
+
+# ── second-names: overlord, ovd and overlord-api reach ccrc, ccd and the client (rebrand phase 3 PR B) ──
+# Spec 2026-11-29 §5, rules 1 and 4. The verdicts are `ccd/ccrc-second-names`', the one decider the install spine
+# places with; this check only reports them. PASS when each second name whose first name is installed is the link
+# ccrc placed and reaches that same file (`-ef`, the decider's `ours`). WARN, before anything else, on a FOREIGN file
+# at a second name: install refused it and left it untouched, so typing that name runs something that is not ccrc's.
+# WARN on a name still owed (`absent`) or a link whose first name is gone (`stale`): the next `ccrc update` places or
+# clears it. PASS, saying so, when no first name is installed in $HOME/.local/bin (nothing is owed: a measured answer,
+# not an unmeasured one). SKIP only when the decider cannot be run.
+_check_second-names() {
+  local bin="$HOME/.local/bin" sn="$CCRC_HERE/ccrc-second-names" out new v old
+  local ok=() owed=() foreign=() list
+  [ -f "$sn" ] || { _dr_skip second-names "this tree carries no ccrc-second-names, so the second command names could not be measured"; return 3; }
+  # Under doctor's own Bash, not the decider's `env bash` shebang: doctor is the tool for a box whose PATH has lost
+  # things. The decider asks `readlink` only of a link it finds, and answers `unmeasured` when it cannot read one.
+  out="$("$BASH" "$sn" check "$bin" 2>/dev/null)" || { _dr_skip second-names "ccrc-second-names could not measure $bin"; return 3; }
+  local unread=()
+  while read -r new v old; do
+    case "$v" in
+      ours) ok+=("$new reaches $old") ;;
+      absent|stale) owed+=("$new") ;;
+      foreign) foreign+=("$new") ;;
+      idle) ;;   # its old name is not installed here, so nothing is owed
+      *) unread+=("$new") ;;
+    esac
+  done <<< "$out"
+  if [ "${#foreign[@]}" -gt 0 ]; then
+    list="$(_dr_join "${foreign[@]}")"; list="${list//; /, }"
+    _dr_warn second-names "$list in \$HOME/.local/bin is not a link ccrc placed, so typing it runs something that is not ccrc's; install refused to replace it and left it untouched (every old name still works)" \
+      "inspect it (ls -l \"$bin/${foreign[0]}\"); if it is not yours to keep, move it aside, then run: ccrc update"
+    return 2
+  fi
+  if [ "${#unread[@]}" -gt 0 ]; then
+    list="$(_dr_join "${unread[@]}")"; list="${list//; /, }"
+    _dr_skip second-names "the link at $list in \$HOME/.local/bin could not be read (is readlink on PATH?), so whether it is ccrc's is unmeasured"
+    return 3
+  fi
+  if [ "${#owed[@]}" -gt 0 ]; then
+    list="$(_dr_join "${owed[@]}")"; list="${list//; /, }"
+    _dr_warn second-names "$list is not in place yet as a link to its old name in \$HOME/.local/bin (every old name still works)" \
+      "run: ccrc update — it places each second name as a link to the installed old name"
+    return 2
+  fi
+  if [ "${#ok[@]}" -eq 0 ]; then
+    _dr_pass second-names "none of ccrc, ccd and ccrc-api is installed in \$HOME/.local/bin, so no second name is owed"
+    return 0
+  fi
+  list="$(_dr_join "${ok[@]}")"; list="${list//; /, }"
+  _dr_pass second-names "$list: each a link to the installed file, so both names run one file"
 }
