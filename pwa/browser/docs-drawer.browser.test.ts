@@ -1,0 +1,1246 @@
+// The session document drawer in a real Chrome over the production build (session drawer wave 2, Task 2.7; spec
+// 2026-11-30 2.3, 5.2 to 5.4, 6.1 to 6.4, 7.2, 7.4 and 8): a session with a transcript, a document reference and a written
+// Docs link in it, the Docs reader answering from fixtures, and the drawer measured as a browser draws it. jsdom computes no
+// transform, no layout and no pointer capture, so the stops, the handle's drags, the history entry, the scroll of the session
+// behind and the frame's scroll are measured here and nowhere else.
+//
+// Views. The whole battery runs at 390 px in Refined (light) and at 1280 px in Instrument (light); the geometry cases (opening,
+// the stops, the scrim) also run in the other two pairings, so both widths are seen in both skins.
+//
+// What is asserted, by group:
+//  - Opening: a document reference opens the drawer at the session's branch; a written root-relative link opens it at its own
+//    ref and fragment; the address of the session is never moved.
+//  - The session behind: before opening and after closing, the address, the transcript's and the window's scroll, the
+//    composer's text and the session screen's own node are equal.
+//  - No other entries: one entry while open; mounting, a jump, a figure and a link followed inside add none, and move neither
+//    the entry's position (`docsIdx`) nor the address, nor any scroll.
+//  - Back and the closes: after each, `docsIdx` and the address are what they were before the open, the session is mounted, the
+//    forward entry carries the dead token, and Forward is stepped off. `history.length` is never read after a close.
+//  - The stops, the controls, the handle (mouse and touch), the document (selection, a touch scroll, the plain view), Escape and
+//    focus, Open in browser, the external-link sheet's layout, sign-in lost and regained, the browser's own clicks, and the Docs
+//    page itself (a same-page fragment link adds no entry, its href is the page's address plus the fragment).
+//  - Figures printed as `DRAWER-FIGURE` lines: the rest height, the expanded top, the height transition's overshoot, and
+//    whether the reader keeps its place when the frame's height changes (plan Task 2.0 Step 2).
+//
+// TWO CASES ARE RED BY MEASUREMENT, at both widths, and say so where they stand ("MEASURED RED"): a mouse drag of the handle from
+// the expanded stop that ends over the document's frame (the frame takes the pointer's moves and its release), and a touch scroll
+// over the frame (vaul's `touch-action: none` on the panel reaches the frame). They are the source's to fix, not the case's.
+//
+// Names are neutral: the repository is public.
+//
+//   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/docs-drawer.browser.test.ts
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chromium, type Browser, type BrowserContext, type CDPSession, type Frame, type Locator, type Page } from 'playwright-core';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
+import { DOCS_RESPONSE_HEADERS } from '../../shared/docs';
+import { docsDrawFor, READER_E17_MERMAID } from '../src/docs/reader/policy';
+import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
+import { backlogFrame, openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer, type OpenedApp } from './app';
+import { resolveChrome } from './harness';
+
+const NOW = Date.now();
+const TS = new Date(NOW - 10 * 60_000).toISOString();
+const SID = 'project-a-one';
+const SESSION = {
+  id: SID, wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workdir: '/w/project-a/one',
+  workspace: 'one', name: 'one', status: 'idle', statusUpdatedAt: null, limits: null, dialogPending: false,
+  version: null, model: null, effort: null, ultracode: false, branch: 'ws/one', ctxPct: null, paneCols: null,
+  tasks: null, pr: null, archivedAt: null, archivedBytes: null, held: null, hookState: null, askSummary: null,
+  subagents: null, background: null, withCoordinator: null, lastEnd: null, hibernatedAt: null, bucket: 'idle',
+  unmeasured: [], started: true, child: { kind: 'none' },
+};
+
+const SPEC = '2026-11-06-x-design.md';
+const SPEC_REF = `docs/superpowers/specs/${SPEC}`;
+/** The bare reference opens at the session's branch; the written link names its own ref and a fragment. */
+const REF_AT = `/docs/project-a/specs/${SPEC}?ref=ws/one`;
+const WRITTEN = `/docs/project-a/specs/${SPEC}?ref=ws/other#part-5`;
+const OTHER_AT = '/docs/project-a/specs/other.md?ref=ws/one';
+
+const FILLER = Array.from({ length: 40 }, (_, i) => [
+  { kind: 'user', uuid: `u${i}`, ts: TS, text: `Question ${i}: where are we on the plan?` },
+  { kind: 'assistant', uuid: `f${i}`, ts: TS, text: `Answer ${i}: the plan is moving, nothing is blocked, and the next step is the review.` },
+]).flat();
+const EVENTS: object[] = [
+  ...FILLER,
+  { kind: 'assistant', uuid: 'a-ref', ts: TS, text: `The plan is ${SPEC_REF} and it is ready.` },
+  { kind: 'assistant', uuid: 'a-link', ts: TS, text: `A written link: [the written link](${WRITTEN}) is here.` },
+];
+
+const FIXTURE: AppFixture = {
+  api: {
+    '/api/accounts': { accounts: [], projected: null, roster: [{ id: 'lane-a', label: 'lane-a', hue: 'cyan', homeAble: true, hidden: false }] },
+    '/api/projects': { roots: ['/w'], projects: [{ name: 'project-a', workdir: '/w/project-a', repo: { state: 'named', slug: 'owner-a/repo-a' } }] },
+    '/api/runs': { runs: [], nextBefore: null }, '/api/claims': [],
+    '/api/waiting': { ok: true, waiting: { items: [], cleared: [], goals: [] } },
+    '/api/coord/caps': { ok: true, caps: { maxConcurrentWorkers: 4 }, usage: { running: 0 }, updatedAt: null },
+  },
+  fleetFrames: [
+    { type: 'fleet', sessions: [SESSION] }, { type: 'runs', runs: [] },
+    { type: 'pools', pools: { listed: false, enforcement: 'unknown', accountPools: 'unavailable' } },
+  ],
+  socketFrames: { [`/ws/session/${SID}`]: [backlogFrame(EVENTS)] },
+};
+
+// ---- the documents -------------------------------------------------------------------------------------------------------
+const BLOB = 'b'.repeat(40);
+const FIGURE = '```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```\n\n';
+/** Forty parts, a figure early, a link to another document, a link out, and a jump from every part. */
+const DOC = '# X design\n\nIntro. See [the other doc](other.md) and [outside](https://example.com/outside). Read the note.[^1]\n\n'
+  + Array.from({ length: 40 }, (_, i) => `## Part ${i}\n\nA paragraph of the document. See [part ${(i + 20) % 40}](#part-${(i + 20) % 40}).\n\n`
+    + (i === 2 ? FIGURE : '')).join('')
+  + 'The last line of the document.\n\n[^1]: The note, at the document\'s end.\n';
+const OTHER = '# Other\n\nThe other document.\n\n[back to the first](2026-11-06-x-design.md)\n';
+const TEXTS: Readonly<Record<string, string>> = { [SPEC]: DOC, 'other.md': OTHER };
+
+let server: DistServer;
+let browser: Browser;
+beforeAll(async () => {
+  const dist = sharedDist();
+  server = await serveDist(dist);
+  browser = await chromium.launch({ executablePath: resolveChrome(), headless: true });
+}, 180_000);
+afterAll(async () => { await browser?.close(); await server?.close(); });
+
+// ---- the rig --------------------------------------------------------------------------------------------------------------
+interface Rig {
+  readonly app: OpenedApp;
+  readonly ctx: BrowserContext;
+  readonly page: Page;
+  readonly view: AppView;
+  /** Sign-in is lost while true: every `/api` read but the sign-in's own answers 401 `no-session`. */
+  lost: boolean;
+}
+
+const COMPACT_MAX = 600;
+const compact = (v: AppView): boolean => v.width < COMPACT_MAX;
+
+/** The recorder every page of the context runs first: each real popstate's token, position and address, in order. */
+const POPS = `(() => {
+  window.__pops = [];
+  addEventListener('popstate', (e) => {
+    const s = e.state && typeof e.state === 'object' ? e.state : null;
+    window.__pops.push({ token: s ? (s.docsDrawer ?? null) : null, idx: s ? (s.docsIdx ?? null) : null, href: location.href });
+  });
+})();`;
+
+async function openSession(view: AppView, o: { height?: number } = {}): Promise<Rig> {
+  const app = await openApp(browser, view, FIXTURE);
+  const { ctx, page } = app;
+  if (o.height !== undefined) await page.setViewportSize({ width: view.width, height: o.height });
+  const tree = treeOk({
+    entries: Object.entries(TEXTS).map(([n, t]) => entry('specs', n, { committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(t) } })),
+  });
+  await ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
+    if (route.request().method() !== 'GET') { await route.fulfill({ status: 204 }); return; }
+    const url = new URL(route.request().url());
+    const path = url.searchParams.get('path') ?? '';
+    const text = TEXTS[path] ?? OTHER;
+    const payload = url.pathname.endsWith('/tree') ? treeResponse(tree) : {
+      ok: true, contentClass: 'markdown', from: 'ccd', show: {
+        v: 1, verb: 'docs-show', ok: true, elapsedMs: 3, source: 'committed', section: 'specs', path,
+        size: Buffer.byteLength(text), sha256: BLOB.padEnd(64, '0'), encoding: 'utf8', text, commit: COMMIT_A, blob: BLOB, onRef: 'contains',
+      },
+    };
+    await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) });
+  });
+  const rig: Rig = { app, ctx, page, view, lost: false };
+  // Registered last, so it answers first: while sign-in is lost every read but the sign-in's own is refused, and the login
+  // answers once the box is "signed in" again.
+  await ctx.route('**/api/**', async (route) => {
+    const p = new URL(route.request().url()).pathname;
+    if (p === '/api/auth/login') { rig.lost = false; await route.fulfill({ status: 204 }); return; }
+    if (rig.lost && !p.startsWith('/api/auth/')) {
+      await route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'unauthenticated', verdict: 'no-session' }) });
+      return;
+    }
+    await route.fallback();
+  });
+  await ctx.addInitScript(POPS);
+  await page.goto(`${server.origin}/s/${SID}`);
+  await refLink(page).waitFor({ timeout: 30_000 });
+  await page.waitForSelector('.composer textarea', { timeout: 30_000 });
+  return rig;
+}
+
+async function withSession(view: AppView, body: (r: Rig) => Promise<void>, o: { height?: number } = {}): Promise<void> {
+  const rig = await openSession(view, o);
+  try {
+    await body(rig);
+    expect(rig.app.errors, 'no uncaught error').toEqual([]);
+  } finally {
+    await rig.ctx.close();
+  }
+}
+
+/** The session's two links into Docs. */
+const refLink = (page: Page): Locator => page.locator('.msg-assist a', { hasText: SPEC_REF });
+const writtenLink = (page: Page): Locator => page.locator('.msg-assist a', { hasText: 'the written link' });
+
+const PANEL = '[data-sheet-stops]';
+const panel = (page: Page): Locator => page.locator(PANEL);
+const handle = (page: Page): Locator => page.locator(`${PANEL} .sheet-stops-handle`);
+const drawerCount = (page: Page): Promise<number> => page.locator(PANEL).count();
+
+// ---- reading the page ----------------------------------------------------------------------------------------------------
+interface Behind {
+  readonly href: string;
+  readonly scroller: number;
+  readonly winY: number;
+  readonly draft: string;
+  readonly marked: boolean;
+  readonly mounted: boolean;
+  readonly idx: number | null;
+  readonly token: string | null;
+  readonly length: number;
+}
+
+/** The session and the history, as the page holds them now. */
+const behind = (page: Page): Promise<Behind> => page.evaluate(() => {
+  const chat = document.querySelector('.chat') as (HTMLElement & { __mark?: string }) | null;
+  const s = history.state && typeof history.state === 'object' ? history.state as Record<string, unknown> : null;
+  return {
+    href: location.href,
+    scroller: Math.round(document.querySelector('.chat-scroller')?.scrollTop ?? -1),
+    winY: Math.round(window.scrollY),
+    draft: document.querySelector<HTMLTextAreaElement>('.composer textarea')?.value ?? '<none>',
+    marked: chat?.__mark === 'session-node',
+    mounted: chat !== null,
+    idx: typeof s?.['docsIdx'] === 'number' ? s['docsIdx'] : null,
+    token: typeof s?.['docsDrawer'] === 'string' ? s['docsDrawer'] : null,
+    length: history.length,
+  };
+});
+
+/** What must be equal before an open and after its close: everything but the entry count and the token. */
+const same = (b: Behind): Omit<Behind, 'length' | 'token'> => {
+  const { length: _l, token: _t, ...rest } = b;
+  return rest;
+};
+
+interface Pop { readonly token: string | null; readonly idx: number | null; readonly href: string }
+const popsOf = (page: Page): Promise<Pop[]> => page.evaluate(() => (window as unknown as { __pops: Pop[] }).__pops);
+
+/** Types a draft, scrolls the transcript to a non-zero place, marks the session screen's node, and reads the baseline. */
+async function prepare(page: Page): Promise<Behind> {
+  await page.locator('.composer textarea').fill('a draft not yet sent');
+  await page.evaluate(() => {
+    const chat = document.querySelector('.chat') as HTMLElement & { __mark?: string };
+    chat.__mark = 'session-node';
+    const sc = document.querySelector('.chat-scroller') as HTMLElement;
+    sc.scrollTop = Math.max(1, sc.scrollTop - 60);
+  });
+  await refLink(page).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  const b = await behind(page);
+  expect(b.scroller, 'the transcript is scrolled to a non-zero place').toBeGreaterThan(0);
+  expect(b.draft).toBe('a draft not yet sent');
+  expect(b.marked).toBe(true);
+  return b;
+}
+
+/** Ready: the reader frame is up in the drawer and its "Formatting" is gone. */
+async function drawerReady(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => document.querySelector('.docs-drawer .docs-reader iframe') !== null && document.querySelector('.docs-drawer .doc-formatting') === null,
+    undefined, { timeout: 90_000 },
+  );
+}
+
+/** vaul refuses a drag in the first 500 ms after the open; the transition is over by then too. */
+const SETTLE_MS = 800;
+
+/** Opens the drawer by a plain click on `link`, waits for the reader, and lets the opening settle. */
+async function openDrawer(page: Page, link: Locator): Promise<void> {
+  await link.scrollIntoViewIfNeeded();
+  await link.evaluate((a) => { a.setAttribute('data-probe', 'opener'); });
+  await link.click();
+  await panel(page).waitFor({ timeout: 30_000 });
+  await drawerReady(page);
+  await page.waitForTimeout(SETTLE_MS);
+}
+
+async function frameOf(page: Page): Promise<Frame> {
+  const frame = await (await page.locator('.docs-drawer .docs-reader iframe').elementHandle())?.contentFrame();
+  if (!frame) throw new Error('the drawer\'s reader frame is absent');
+  return frame;
+}
+
+/** Clicks the link named `name` in the reader frame, asking for the frame again until the link is in it. */
+async function clickInFrame(page: Page, name: string): Promise<void> {
+  const end = Date.now() + 60_000;
+  for (;;) {
+    const link = (await frameOf(page)).getByRole('link', { name, exact: true });
+    if (await link.count() > 0) { await link.first().click(); return; }
+    if (Date.now() > end) throw new Error(`the link ${name} never appeared in the drawer's frame`);
+    await page.waitForTimeout(250);
+  }
+}
+
+/** Draws the first figure when the reader draws on request, then opens it full screen. */
+async function openFigure(page: Page): Promise<Frame> {
+  const frame = await frameOf(page);
+  const figure = frame.locator('figure.mermaid-figure').first();
+  const render = figure.locator('.fig-render-btn');
+  if (docsDrawFor(READER_E17_MERMAID) === 'on-request' && await render.isVisible()) await render.click();
+  await frame.waitForFunction(() => document.querySelector('figure.mermaid-figure')?.getAttribute('data-docreader-draw') === 'drawn',
+    undefined, { timeout: 90_000 });
+  await figure.getByRole('button', { name: 'Full screen' }).click();
+  await frame.locator('.fig-overlay.open').waitFor({ timeout: 10_000 });
+  return frame;
+}
+const figureOpen = async (frame: Frame): Promise<boolean> => (await frame.locator('.fig-overlay.open').count()) > 0;
+
+const frameScroll = async (page: Page): Promise<number> =>
+  Math.round(await (await frameOf(page)).evaluate(() => document.scrollingElement?.scrollTop ?? window.scrollY));
+
+interface Geo { readonly top: number; readonly height: number; readonly bottom: number; readonly innerH: number; readonly expandedTop: number; readonly stop: string | null }
+/** The panel's box, the window's height, the expanded top (`--safe-top` + `--sp-6`, as the computed length) and the stop word. */
+const geo = (page: Page): Promise<Geo> => page.evaluate(() => {
+  const p = document.querySelector('[data-sheet-stops]') as HTMLElement;
+  const r = p.getBoundingClientRect();
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:calc(var(--safe-top) + var(--sp-6))';
+  document.body.append(probe);
+  const expandedTop = parseFloat(getComputedStyle(probe).paddingTop);
+  probe.remove();
+  return { top: r.top, height: r.height, bottom: r.bottom, innerH: window.innerHeight, expandedTop, stop: p.getAttribute('data-stop') };
+});
+const stopOf = async (page: Page): Promise<string | null> => (await geo(page)).stop;
+const REST_SHARE = 0.66;
+
+async function waitStop(page: Page, want: string): Promise<void> {
+  await expect.poll(() => stopOf(page), { timeout: 10_000, message: `the stop becomes ${want}` }).toBe(want);
+  await page.waitForTimeout(700); // the height transition
+}
+
+/** The drawer's controls by name. */
+const control = (page: Page, name: string): Locator => page.locator(PANEL).getByRole('button', { name, exact: true });
+
+/** Where the handle's middle is. */
+async function handleAt(page: Page): Promise<{ x: number; y: number }> {
+  const b = await handle(page).boundingBox();
+  if (b === null) throw new Error('the handle has no box');
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+
+/** How far down from the handle's middle (at the expanded stop) a pointer can go and still be over the head, above the document's
+ *  frame: at most 100 px, and at least what a stop's drag needs. */
+async function roomAboveFrame(page: Page): Promise<number> {
+  const f = await page.locator('.docs-drawer .docs-reader iframe').boundingBox();
+  const h = await handleAt(page);
+  const room = Math.min(100, Math.floor(f!.y - h.y - 12));
+  if (room < 45) throw new Error(`only ${room} px between the handle and the frame`);
+  return room;
+}
+
+/** A mouse drag from `from`, `dy` down (negative: up), in `steps` moves. */
+async function mouseDrag(page: Page, from: { x: number; y: number }, dy: number, steps: number): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y + dy, { steps });
+  await page.mouse.up();
+}
+
+/** A touch drag from `from`, `dy` down, through the browser's own touch input. */
+async function touchDrag(cdp: CDPSession, from: { x: number; y: number }, dy: number, steps: number): Promise<void> {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y }] });
+  for (let i = 1; i <= steps; i += 1) {
+    await new Promise((r) => setTimeout(r, 16));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x, y: from.y + (dy * i) / steps }] });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+/** Waits until no drawer is drawn, then a moment for a late history step. */
+async function goneAfter(page: Page): Promise<void> {
+  await expect.poll(() => drawerCount(page), { timeout: 15_000, message: 'the drawer is gone' }).toBe(0);
+  await page.waitForTimeout(600);
+}
+
+/** The session after a close: the address and position as before, mounted, the token gone, nothing drawn. */
+async function expectBack(page: Page, before: Behind, what: string): Promise<void> {
+  await goneAfter(page);
+  const now = await behind(page);
+  expect(now.href, `${what}: the address is the session's`).toBe(before.href);
+  expect(now.idx, `${what}: the entry position is as before the open`).toBe(before.idx);
+  expect(now.token, `${what}: the entry shown carries no drawer token`).toBeNull();
+  expect(now.mounted, `${what}: the session is still mounted`).toBe(true);
+  expect(await drawerCount(page), `${what}: no drawer`).toBe(0);
+}
+
+/** After a close the forward entry still carries the dead token, and Forward onto it is stepped off. */
+async function expectForwardSteppedOff(page: Page, before: Behind, token: string, what: string): Promise<void> {
+  const n = (await popsOf(page)).length;
+  await page.evaluate(() => { history.forward(); });
+  await expect.poll(async () => (await popsOf(page)).length, { timeout: 15_000, message: `${what}: Forward and the step-off pop` }).toBeGreaterThanOrEqual(n + 2);
+  await page.waitForTimeout(600);
+  const pops = (await popsOf(page)).slice(n);
+  expect(pops.some((p) => p.token === token), `${what}: Forward reached an entry carrying the dead token`).toBe(true);
+  const now = await behind(page);
+  expect(now.token, `${what}: the step-off left the token behind`).toBeNull();
+  expect(now.idx, `${what}: and returned to the session's entry`).toBe(before.idx);
+  expect(now.href).toBe(before.href);
+  expect(now.mounted).toBe(true);
+  expect(await drawerCount(page), `${what}: Forward opened no drawer`).toBe(0);
+}
+
+/** The Open in browser anchor's address, read in the drawer's head (in Page details on a compact head). */
+async function openInBrowserHref(page: Page, view: AppView): Promise<string> {
+  const link = page.locator(PANEL).getByRole('link', { name: /^Open in browser/ });
+  if (compact(view)) {
+    await page.locator(`${PANEL} .docs-head.docs-one-bar`).waitFor({ timeout: 60_000 });
+    if (await link.count() === 0) await page.locator(`${PANEL} .docs-head .docs-title`).click();
+  }
+  await link.waitFor({ state: 'visible', timeout: 30_000 });
+  const href = (await link.getAttribute('href')) ?? '';
+  if (compact(view)) await page.locator(`${PANEL} .docs-head .docs-title`).click();
+  return href;
+}
+
+// ---- the views ----------------------------------------------------------------------------------------------------------
+const MAIN: readonly AppView[] = [{ width: 390, skin: REFINED, theme: 'light' }, { width: 1280, skin: INSTRUMENT, theme: 'light' }];
+const CROSS: readonly AppView[] = [{ width: 390, skin: INSTRUMENT, theme: PHOSPHOR }, { width: 1280, skin: REFINED, theme: PHOSPHOR }];
+const named = (v: AppView): string => `${v.width}px, ${v.skin}, ${v.theme}`;
+const T = 180_000;
+
+for (const view of [...MAIN, ...CROSS]) {
+  describe(`the opening and the stops, ${named(view)}`, () => {
+    it('a document reference opens the drawer at the session\'s branch, and the session\'s address stays', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        expect(await refLink(page).getAttribute('href')).toBe(REF_AT);
+        await openDrawer(page, refLink(page));
+        expect(await page.getByRole('dialog', { name: SPEC }).count(), 'a dialog named by the document').toBe(1);
+        expect(await openInBrowserHref(page, view), 'the document at the session\'s branch').toBe(REF_AT);
+        const open = await behind(page);
+        expect(open.href, 'the address is the session\'s').toBe(before.href);
+        expect(open.length, 'one entry more').toBe(before.length + 1);
+        expect(open.token, 'the entry carries the drawer\'s token').not.toBeNull();
+      });
+    }, T);
+
+    it('a written root-relative link opens it at its explicit ref and fragment', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, writtenLink(page));
+        expect(await openInBrowserHref(page, view), 'the explicit ref and the link\'s fragment').toBe(WRITTEN);
+        const frame = await frameOf(page);
+        await expect.poll(() => frame.evaluate(() => {
+          const r = document.getElementById('part-5')?.getBoundingClientRect();
+          return r !== undefined && r.top >= 0 && r.top < window.innerHeight;
+        }), { timeout: 15_000, message: 'the fragment\'s heading is in view' }).toBe(true);
+        expect((await behind(page)).href).toBe(before.href);
+      });
+    }, T);
+
+    it('the stops: rest is 66 % of the window, expanded reaches the safe top plus the gap, the session stays dimmed at both', async () => {
+      await withSession(view, async ({ page }) => {
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        const dimmed = async (what: string): Promise<void> => {
+          const d = await page.evaluate(() => {
+            const o = document.querySelector('[data-testid="sheet-overlay"]') as HTMLElement | null;
+            if (o === null) return null;
+            const r = o.getBoundingClientRect();
+            const cs = getComputedStyle(o);
+            return {
+              opacity: Number(cs.opacity), bg: cs.backgroundColor, covers: r.width >= innerWidth - 1 && r.height >= innerHeight - 1,
+              hit: document.elementFromPoint(innerWidth / 2, 2) === o,
+            };
+          });
+          expect(d, `${what}: the scrim is drawn`).not.toBeNull();
+          expect(d!.opacity, `${what}: opaque`).toBe(1);
+          expect(d!.bg, `${what}: a ground that dims`).not.toMatch(/^(rgba\(0, 0, 0, 0\)|transparent)$/);
+          expect(d!.covers, `${what}: over the whole window`).toBe(true);
+          expect(d!.hit, `${what}: and what shows above the panel is the scrim`).toBe(true);
+        };
+        const rest = await geo(page);
+        expect(rest.stop).toBe('rest');
+        expect(Math.abs(rest.height - Math.round(REST_SHARE * rest.innerH)), `rest height ${rest.height} against ${REST_SHARE * rest.innerH}`).toBeLessThanOrEqual(2);
+        expect(Math.abs(rest.bottom - rest.innerH), 'its bottom is the window\'s').toBeLessThanOrEqual(1);
+        await dimmed('at rest');
+        await control(page, 'Expand').click();
+        await waitStop(page, 'expanded');
+        const exp = await geo(page);
+        expect(Math.abs(exp.top - exp.expandedTop), `expanded top ${exp.top} against --safe-top + --sp-6 ${exp.expandedTop}`).toBeLessThanOrEqual(1);
+        expect(Math.abs(exp.bottom - exp.innerH)).toBeLessThanOrEqual(1);
+        await dimmed('expanded');
+        console.log(`DRAWER-FIGURE ${JSON.stringify({ view: named(view), rest: rest.height, restWant: Math.round(REST_SHARE * rest.innerH), expandedTop: exp.top, expandedTopWant: exp.expandedTop, innerH: rest.innerH })}`);
+      });
+    }, T);
+  });
+}
+
+for (const view of MAIN) {
+  describe(`the session behind, the entry and the closes, ${named(view)}`, () => {
+    it('the session behind is the same before opening and after closing', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        await control(page, 'Close').click();
+        await expectBack(page, before, 'Close');
+        expect(same(await behind(page)), 'address, both scrolls, the draft, the node').toEqual(same(before));
+      });
+    }, T);
+
+    it('no other entries: mounting, a jump, a figure, and a link followed inside add none and move nothing', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        const open = await behind(page);
+        expect(open.length, 'one entry more than before, once mounted').toBe(before.length + 1);
+        const steady = async (what: string): Promise<void> => {
+          const now = await behind(page);
+          expect(now.length, `${what}: the entry count`).toBe(open.length);
+          expect(now.idx, `${what}: the entry position`).toBe(open.idx);
+          expect(now.href, `${what}: the address`).toBe(open.href);
+          expect(now.token, `${what}: the token`).toBe(open.token);
+          expect(now.scroller, `${what}: the transcript`).toBe(before.scroller);
+          expect(now.winY, `${what}: the window`).toBe(before.winY);
+          expect(now.mounted, `${what}: the session`).toBe(true);
+        };
+        await steady('mounted');
+        await clickInFrame(page, 'part 20');
+        await page.waitForTimeout(500);
+        await steady('a jump');
+        const frame = await openFigure(page);
+        await page.waitForTimeout(300);
+        await steady('a figure opened');
+        await page.keyboard.press('Escape');
+        await expect.poll(() => figureOpen(frame), { timeout: 10_000 }).toBe(false);
+        await steady('a figure closed');
+        expect(await drawerCount(page), 'the figure\'s Escape left the drawer').toBe(1);
+        await clickInFrame(page, 'the other doc');
+        // The history first, so a follow that moved the tab (its address, its entry, its position) is named as that, not as a
+        // missing dialog.
+        await page.waitForTimeout(1200);
+        await steady('a link followed inside');
+        await expect.poll(() => page.getByRole('dialog', { name: 'other.md' }).count(), { timeout: 30_000 }).toBe(1);
+        await drawerReady(page);
+        await steady('a link followed inside, once drawn');
+      });
+    }, T);
+
+    it('open, then Back: the drawer closes with no step of its own, the session stays, Forward is stepped off', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        const token = (await behind(page)).token!;
+        await page.goBack();
+        await expectBack(page, before, 'Back');
+        expect(same(await behind(page))).toEqual(same(before));
+        await expectForwardSteppedOff(page, before, token, 'Back');
+      });
+    }, T);
+
+    it('open, Close, then Back: Back leaves the session as it would without a drawer', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        const token = (await behind(page)).token!;
+        await control(page, 'Close').click();
+        await expectBack(page, before, 'Close');
+        await expectForwardSteppedOff(page, before, token, 'Close');
+        // The step-off came back from the dead entry, so the session's entry is again the one shown; Back leaves it.
+        await page.goBack();
+        await expect.poll(() => page.evaluate(() => location.pathname), { timeout: 15_000 }).not.toBe(`/s/${SID}`);
+        expect(await page.locator('.chat').count(), 'the session is left').toBe(0);
+      });
+    }, T);
+
+    it('open, follow inside, then Back: Back closes the drawer, not the followed link', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        const token = (await behind(page)).token!;
+        await clickInFrame(page, 'the other doc');
+        await expect.poll(() => page.getByRole('dialog', { name: 'other.md' }).count(), { timeout: 30_000 }).toBe(1);
+        await drawerReady(page);
+        await page.goBack();
+        await expectBack(page, before, 'Back after a followed link');
+        expect(same(await behind(page))).toEqual(same(before));
+        await expectForwardSteppedOff(page, before, token, 'Back after a followed link');
+      });
+    }, T);
+
+    it('the scrim closes it, with one step back', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        const token = (await behind(page)).token!;
+        await page.locator('[data-testid="sheet-overlay"]').click({ position: { x: 20, y: 20 } });
+        await expectBack(page, before, 'the scrim');
+        expect(same(await behind(page))).toEqual(same(before));
+        await expectForwardSteppedOff(page, before, token, 'the scrim');
+      });
+    }, T);
+
+    it('Escape closes it, focus returns to the link, with one step back', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        const token = (await behind(page)).token!;
+        await control(page, 'Expand').focus();
+        await page.keyboard.press('Escape');
+        await expectBack(page, before, 'Escape');
+        expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute('data-probe') ?? null), 'focus returns to the link').toBe('opener');
+        expect(same(await behind(page))).toEqual(same(before));
+        await expectForwardSteppedOff(page, before, token, 'Escape');
+      });
+    }, T);
+
+    it('a drag of the handle down from rest past a quarter of its height closes it, with one step back', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        const token = (await behind(page)).token!;
+        const g = await geo(page);
+        await mouseDrag(page, await handleAt(page), Math.round(g.height * 0.45), 14);
+        await expectBack(page, before, 'a drag');
+        expect(same(await behind(page))).toEqual(same(before));
+        await expectForwardSteppedOff(page, before, token, 'a drag');
+      });
+    }, T);
+
+    it('two closes in one tick step back once', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        const token = (await behind(page)).token!;
+        await page.evaluate(() => {
+          const close = [...document.querySelectorAll<HTMLButtonElement>('[data-sheet-stops] button')]
+            .find((b) => (b.getAttribute('aria-label') ?? b.textContent ?? '').trim() === 'Close');
+          if (close === undefined) throw new Error('no Close control');
+          close.click();
+          close.click();
+        });
+        await expectBack(page, before, 'a double close');
+        expect(same(await behind(page)), 'one step back: still the session\'s entry, not the one before it').toEqual(same(before));
+        await expectForwardSteppedOff(page, before, token, 'a double close');
+      });
+    }, T);
+
+    it('Back while suspended closes it; regained, there is no drawer', async () => {
+      await withSession(view, async (rig) => {
+        const { page } = rig;
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        await control(page, 'Expand').click();
+        await waitStop(page, 'expanded');
+        await loseSignIn(rig);
+        await page.goBack();
+        await page.waitForTimeout(600);
+        await signIn(rig);
+        await expectBack(page, before, 'Back while suspended');
+        expect(same(await behind(page))).toEqual(same(before));
+      });
+    }, T);
+
+    it('a reload with the drawer entry on top loads the session with no drawer and steps off it once', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        const token = (await behind(page)).token!;
+        await page.reload();
+        await page.waitForSelector('.composer textarea', { timeout: 30_000 });
+        await expect.poll(async () => (await behind(page)).token, { timeout: 15_000, message: 'stepped off the dead entry' }).toBeNull();
+        await page.waitForTimeout(600);
+        const now = await behind(page);
+        expect(now.href).toBe(before.href);
+        expect(now.idx, 'on the session\'s own entry, once (one step, not two)').toBe(before.idx);
+        expect(await drawerCount(page), 'no drawer').toBe(0);
+        expect(now.mounted).toBe(true);
+        await expectForwardSteppedOff(page, before, token, 'a reload');
+      });
+    }, T);
+  });
+
+  describe(`the controls and the handle, ${named(view)}`, () => {
+    it('Expand, Collapse and Close work by keyboard; Tab never lands on the handle', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        const onHandle = (): Promise<boolean> => page.evaluate(() => {
+          const a = document.activeElement;
+          return a !== null && a.closest('.sheet-stops-handle') !== null;
+        });
+        expect(await handle(page).getAttribute('aria-hidden'), 'hidden from assistive technology').toBe('true');
+        expect(await handle(page).evaluate((h) => (h as HTMLElement).tabIndex), 'not a Tab stop').toBe(-1);
+        await control(page, 'Expand').focus();
+        for (let i = 0; i < 8; i += 1) {
+          await page.keyboard.press('Tab');
+          expect(await onHandle(), `Tab ${i + 1}`).toBe(false);
+        }
+        for (let i = 0; i < 8; i += 1) {
+          await page.keyboard.press('Shift+Tab');
+          expect(await onHandle(), `Shift+Tab ${i + 1}`).toBe(false);
+        }
+        await control(page, 'Expand').focus();
+        await page.keyboard.press('Enter');
+        await waitStop(page, 'expanded');
+        expect(await control(page, 'Collapse').count(), 'Expand became Collapse').toBe(1);
+        await control(page, 'Collapse').focus();
+        await page.keyboard.press('Enter');
+        await waitStop(page, 'rest');
+        await control(page, 'Close').focus();
+        await page.keyboard.press('Enter');
+        await expectBack(page, before, 'Close by keyboard');
+      });
+    }, T);
+
+    it('a mouse drag on the handle: up from rest expands; down from expanded collapses and never closes; the click that ends a drag is no tap', async () => {
+      await withSession(view, async ({ page }) => {
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        await handle(page).evaluate((h) => {
+          const w = window as unknown as { __handleClicks: number };
+          w.__handleClicks = 0;
+          h.addEventListener('click', () => { w.__handleClicks += 1; }, true);
+        });
+        const clicked = (): Promise<number> => page.evaluate(() => (window as unknown as { __handleClicks: number }).__handleClicks);
+        // A drag past the tap's movement but short of a stop's: nothing moves, and the click that follows is ignored.
+        await mouseDrag(page, await handleAt(page), -25, 5);
+        await page.waitForTimeout(500);
+        expect(await stopOf(page), 'a short drag up from rest moves nothing').toBe('rest');
+        expect(await clicked(), 'the drag ended in a click, which was not a tap').toBeGreaterThanOrEqual(1);
+        await mouseDrag(page, await handleAt(page), -120, 8);
+        await waitStop(page, 'expanded');
+        expect(await drawerCount(page)).toBe(1);
+        expect(await stopOf(page), 'the click that ended the drag did not toggle it back').toBe('expanded');
+        await mouseDrag(page, await handleAt(page), 25, 5);
+        await page.waitForTimeout(500);
+        expect(await stopOf(page), 'a short drag down from expanded moves nothing').toBe('expanded');
+        // Down from expanded, slowly and then quickly, released over the head (see the next case for a release over the
+        // document): to rest, never closed.
+        const room = await roomAboveFrame(page);
+        await mouseDrag(page, await handleAt(page), room, 10);
+        await waitStop(page, 'rest');
+        expect(await drawerCount(page), 'a drag down from expanded never closes').toBe(1);
+        expect(await stopOf(page), 'and the click that ended it did not toggle it back').toBe('rest');
+        await mouseDrag(page, await handleAt(page), -120, 8);
+        await waitStop(page, 'expanded');
+        await mouseDrag(page, await handleAt(page), room, 2);
+        await waitStop(page, 'rest');
+        expect(await drawerCount(page), 'a quick drag down from expanded never closes').toBe(1);
+      });
+    }, T);
+
+    // MEASURED RED (task 2.7, first run): a mouse press on the handle at the expanded stop, dragged down until the pointer is over
+    // the reader's frame, loses its pointermoves and its pointerup (the frame is a separate document and takes them), so the arm's
+    // release never runs and the stop stays expanded. At rest vaul drags the panel under the pointer, so the pointer never reaches
+    // the frame; at expanded nothing moves under it.
+    it('a mouse drag from expanded that ends over the document collapses it, never closing', async () => {
+      await withSession(view, async ({ page }) => {
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        await control(page, 'Expand').click();
+        await waitStop(page, 'expanded');
+        const frame = (await page.locator('.docs-drawer .docs-reader iframe').boundingBox())!;
+        const from = await handleAt(page);
+        const dy = Math.round(frame.y + 80 - from.y);
+        expect(dy, 'the release is over the frame').toBeGreaterThan(40);
+        await mouseDrag(page, from, dy, 12);
+        await page.waitForTimeout(800);
+        expect(await drawerCount(page), 'never closes').toBe(1);
+        expect(await stopOf(page), 'the stop moved to rest').toBe('rest');
+      });
+    }, T);
+
+    it('a tap on the handle moves between the stops and never closes', async () => {
+      await withSession(view, async ({ page }) => {
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        for (const want of ['expanded', 'rest', 'expanded', 'rest']) {
+          await handle(page).click();
+          await waitStop(page, want);
+          expect(await drawerCount(page), `a tap to ${want} leaves it open`).toBe(1);
+        }
+      });
+    }, T);
+
+    it('a drag on the bar or the head moves nothing', async () => {
+      // Mouse drags up (over the session) and touch drags down (a touch stays with the document it began in; a mouse drag out of
+      // the head over the frame would lose its release to the frame's own document).
+      const rig = await openSession({ ...view, touch: true });
+      try {
+        const { page } = rig;
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        const cdp = await rig.ctx.newCDPSession(page);
+        const spots = async (): Promise<{ name: string; at: { x: number; y: number } }[]> => {
+          const out: { name: string; at: { x: number; y: number } }[] = [];
+          for (const [name, sel] of [['the bar', `${PANEL} .sheet-title`], ['the head', `${PANEL} .docs-head`]] as const) {
+            const b = await page.locator(sel).first().boundingBox();
+            if (b === null) throw new Error(`${name} has no box`);
+            out.push({ name, at: { x: b.x + Math.min(40, b.width / 2), y: b.y + b.height / 2 } });
+          }
+          return out;
+        };
+        const clearSelection = (): Promise<void> => page.evaluate(() => { window.getSelection()?.removeAllRanges(); });
+        for (const { name, at } of await spots()) {
+          await mouseDrag(page, at, -200, 8);
+          await clearSelection();
+          await page.waitForTimeout(400);
+          expect(await stopOf(page), `${name}: a mouse drag up from rest`).toBe('rest');
+          await touchDrag(cdp, at, 260, 10);
+          await page.waitForTimeout(500);
+          expect(await drawerCount(page), `${name}: a touch drag down from rest never closes`).toBe(1);
+          expect(await stopOf(page), `${name}: nor moves a stop`).toBe('rest');
+        }
+        await control(page, 'Expand').click();
+        await waitStop(page, 'expanded');
+        for (const { name, at } of await spots()) {
+          await touchDrag(cdp, at, 260, 10);
+          await page.waitForTimeout(500);
+          expect(await drawerCount(page), `${name}: expanded, a touch drag down never closes`).toBe(1);
+          expect(await stopOf(page), `${name}: nor collapses`).toBe('expanded');
+        }
+        await cdp.detach();
+        expect(rig.app.errors).toEqual([]);
+      } finally {
+        await rig.ctx.close();
+      }
+    }, T);
+
+    it('a touch drag on the handle: up expands, down collapses', async () => {
+      const rig = await openSession({ ...view, touch: true });
+      try {
+        const { page } = rig;
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        const cdp = await rig.ctx.newCDPSession(page);
+        await touchDrag(cdp, await handleAt(page), -130, 10);
+        await waitStop(page, 'expanded');
+        await touchDrag(cdp, await handleAt(page), 150, 10);
+        await waitStop(page, 'rest');
+        expect(await drawerCount(page), 'a touch drag down from expanded never closes').toBe(1);
+        await cdp.detach();
+        expect(rig.app.errors).toEqual([]);
+      } finally {
+        await rig.ctx.close();
+      }
+    }, T);
+
+    it('a short window opens expanded with no Collapse', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await page.setViewportSize({ width: view.width, height: 400 });
+        await page.waitForTimeout(300);
+        await refLink(page).scrollIntoViewIfNeeded();
+        await openDrawer(page, refLink(page));
+        const g = await geo(page);
+        expect(g.stop, 'it opens expanded').toBe('expanded');
+        expect(await control(page, 'Collapse').count(), 'no Collapse').toBe(0);
+        expect(await control(page, 'Expand').count(), 'no Expand').toBe(0);
+        await handle(page).click();
+        await page.waitForTimeout(600);
+        expect(await stopOf(page), 'a tap on the handle does nothing').toBe('expanded');
+        expect(await drawerCount(page)).toBe(1);
+        await control(page, 'Close').click();
+        await goneAfter(page);
+        expect((await behind(page)).href).toBe(before.href);
+      });
+    }, T);
+  });
+
+  describe(`the document in the drawer, ${named(view)}`, () => {
+    it('at rest the document scrolls to its end with the panel\'s bottom on screen', async () => {
+      await withSession(view, async ({ page }) => {
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        const frame = await frameOf(page);
+        await frame.evaluate(() => { document.scrollingElement!.scrollTop = document.scrollingElement!.scrollHeight; });
+        await page.waitForTimeout(500);
+        const m = await frame.evaluate(() => {
+          const se = document.scrollingElement!;
+          const last = [...document.querySelectorAll('p')].at(-1)!.getBoundingClientRect();
+          return { atEnd: se.scrollTop + se.clientHeight >= se.scrollHeight - 2, lastBottom: last.bottom, innerH: window.innerHeight, lastTop: last.top };
+        });
+        expect(m.atEnd, 'the frame\'s own scroll reaches its bottom').toBe(true);
+        expect(m.lastBottom, 'and the last line is inside the frame\'s window').toBeLessThanOrEqual(m.innerH + 1);
+        expect(m.lastTop).toBeGreaterThanOrEqual(0);
+        const g = await geo(page);
+        expect(g.bottom, 'the panel\'s bottom is on screen').toBeLessThanOrEqual(g.innerH + 1);
+        const f = await page.locator('.docs-drawer .docs-reader iframe').boundingBox();
+        expect(f!.y + f!.height, 'the frame ends inside the panel').toBeLessThanOrEqual(g.bottom + 1);
+      });
+    }, T);
+
+    it('a text selection in the frame leaves the stop and the session unchanged', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        const open = await behind(page);
+        const frame = await frameOf(page);
+        await frame.locator('p', { hasText: 'A paragraph of the document.' }).nth(1).click({ clickCount: 3 });
+        const selected = await frame.evaluate(() => window.getSelection()?.toString() ?? '');
+        expect(selected.length, 'text is selected').toBeGreaterThan(10);
+        await page.waitForTimeout(500);
+        expect(await stopOf(page)).toBe('rest');
+        const now = await behind(page);
+        expect(now.length).toBe(open.length);
+        expect(now.scroller).toBe(before.scroller);
+        expect(await drawerCount(page)).toBe(1);
+      });
+    }, T);
+
+    it('a touch scroll over the frame scrolls it and leaves the stop and the session unchanged, even at its end', async () => {
+      const rig = await openSession({ ...view, touch: true });
+      try {
+        const { page } = rig;
+        const before = await prepare(page);
+        const cdp = await rig.ctx.newCDPSession(page);
+        await openDrawer(page, refLink(page));
+        const box = (await page.locator('.docs-drawer .docs-reader iframe').boundingBox())!;
+        const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        const swipeUp = (distance: number): Promise<unknown> => cdp.send('Input.synthesizeScrollGesture', {
+          x: at.x, y: at.y, yDistance: -distance, gestureSourceType: 'touch', speed: 700,
+        });
+        const y0 = await frameScroll(page);
+        await swipeUp(300);
+        await page.waitForTimeout(500);
+        const y1 = await frameScroll(page);
+        // MEASURED RED (task 2.7, first run): the frame does not scroll (0 to 0). vaul's own rule `[data-vaul-drawer] { touch-action:
+        // none }` is on the panel, and the frame sits in `.sheet-body`, which does not overflow (the frame scrolls itself), so Chrome
+        // does not cut the panel's value at a scroller and the frame's touches inherit `none`. With the panel overridden to `pan-y` or
+        // `auto` the same swipe moved the frame 0 to 300. Soft, so the rest of the case (the stop, the session) still reads.
+        expect.soft(y1, `the frame scrolled (${y0} to ${y1})`).toBeGreaterThan(y0 + 50);
+        expect(await stopOf(page), 'the stop is unchanged').toBe('rest');
+        // To the frame's end, then one more swipe: nothing chains out of the drawer.
+        const frame = await frameOf(page);
+        await frame.evaluate(() => { document.scrollingElement!.scrollTop = document.scrollingElement!.scrollHeight; });
+        await page.waitForTimeout(300);
+        await swipeUp(300);
+        await page.waitForTimeout(600);
+        const now = await behind(page);
+        expect(now.scroller, 'the transcript did not move').toBe(before.scroller);
+        expect(now.winY, 'the window did not move').toBe(before.winY);
+        expect(await stopOf(page)).toBe('rest');
+        expect(await drawerCount(page)).toBe(1);
+        expect(now.href).toBe(before.href);
+        await cdp.detach();
+        expect(rig.app.errors).toEqual([]);
+      } finally {
+        await rig.ctx.close();
+      }
+    }, T);
+
+    it('in the plain view, a fragment link moves neither the window nor the transcript, and adds no entry', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        const open = await behind(page);
+        const plain = page.locator(PANEL).getByRole('button', { name: /^Export \(plain view\)/ });
+        if (compact(view)) await page.locator(`${PANEL} .docs-head .docs-title`).click();
+        await plain.click();
+        const link = page.locator(`${PANEL} article a[href$="#part-30"]`).first();
+        await link.waitFor({ timeout: 30_000 });
+        expect(await page.locator(`${PANEL} .docs-reader iframe`).count(), 'the reader is off: the document is drawn in the console').toBe(0);
+        const href = await link.getAttribute('href');
+        expect(new URL(href!, 'http://x.invalid/s/p').pathname, 'the fragment link\'s address is the drawer\'s document, not the session\'s').toContain(`/docs/project-a/specs/${SPEC}`);
+        // The plain view's headings carry no ids (measured), so a heading link scrolls nothing; the document's footnote does, at its
+        // end, far below its reference: the one click that really calls `scrollIntoView` in the drawer.
+        const note = page.locator(`${PANEL} article a[href*="fn-1"]`).first();
+        const reach = (): Promise<{ top: number; bodyTop: number; bodyBottom: number } | null> => page.evaluate(() => {
+          const li = document.querySelector('[data-sheet-stops] article li[id$="fn-1"]');
+          const body = document.querySelector('[data-sheet-stops] .sheet-body')!.getBoundingClientRect();
+          const r = li?.getBoundingClientRect();
+          return r === undefined ? null : { top: r.top, bodyTop: body.top, bodyBottom: body.bottom };
+        });
+        await note.waitFor({ timeout: 30_000 });
+        const unseen = await reach();
+        expect(unseen, 'the footnote is drawn in the drawer').not.toBeNull();
+        expect(unseen!.top, 'below the drawer\'s window before the click').toBeGreaterThan(unseen!.bodyBottom);
+        await note.click();
+        await page.waitForTimeout(600);
+        const shown = await reach();
+        expect(shown!.top, 'scrolled into the drawer\'s body').toBeGreaterThanOrEqual(shown!.bodyTop - 1);
+        expect(shown!.top).toBeLessThan(shown!.bodyBottom);
+        const now = await behind(page);
+        expect(now.winY, 'the window did not move').toBe(before.winY);
+        expect(now.scroller, 'the transcript did not move').toBe(before.scroller);
+        expect(now.length, 'no entry added').toBe(open.length);
+        expect(now.idx).toBe(open.idx);
+        expect(now.href, 'the address is the session\'s').toBe(open.href);
+        expect(await drawerCount(page)).toBe(1);
+      });
+    }, T);
+  });
+
+  describe(`Escape, focus, Open in browser and the sheet over the drawer, ${named(view)}`, () => {
+    it('Escape closes the external-link sheet first, then the drawer; focus returns to the link', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        await clickInFrame(page, 'outside');
+        const sheet = page.getByRole('dialog', { name: 'Open this link?' });
+        await sheet.waitFor({ timeout: 15_000 });
+        // Escape in the frame is the frame's own (spec 6.1): the sheet has taken the focus before the key is pressed.
+        await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement)), { timeout: 10_000, message: 'the sheet holds the focus' }).toBe(true);
+        await page.keyboard.press('Escape');
+        await expect.poll(() => sheet.count(), { timeout: 10_000, message: 'the sheet closed' }).toBe(0);
+        expect(await drawerCount(page), 'the first Escape closed the sheet alone').toBe(1);
+        await control(page, 'Expand').focus();
+        await page.keyboard.press('Escape');
+        await expectBack(page, before, 'the second Escape');
+        expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute('data-probe') ?? null), 'focus returns to the link').toBe('opener');
+      });
+    }, T);
+
+    it('the external-link sheet is laid out over the viewport, not inside the drawer', async () => {
+      await withSession(view, async ({ page }) => {
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        await clickInFrame(page, 'outside');
+        const sheet = page.getByRole('dialog', { name: 'Open this link?' });
+        await sheet.waitFor({ timeout: 15_000 });
+        await page.waitForTimeout(800);
+        const m = await sheet.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const mid = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return {
+            left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: innerWidth, h: innerHeight,
+            insideDrawer: el.closest('[data-sheet-stops]') !== null, inReading: el.closest('.docs-reading-portal') !== null,
+            parentIsBody: el.closest('[data-radix-portal], body') !== null && el.closest('.docs-drawer') === null,
+            topmost: mid !== null && el.contains(mid),
+          };
+        });
+        expect(m.insideDrawer, 'not a descendant of the drawer').toBe(false);
+        expect(m.topmost, 'and drawn above it').toBe(true);
+        if (view.width < 900) {
+          expect(Math.abs(m.bottom - m.h), `a bottom sheet on the viewport's foot (bottom ${m.bottom} of ${m.h})`).toBeLessThanOrEqual(1);
+          expect(m.left, 'across the viewport').toBeLessThanOrEqual(1);
+          expect(m.right).toBeGreaterThanOrEqual(m.w - 1);
+        } else {
+          expect(Math.abs((m.left + m.right) / 2 - m.w / 2), 'a dialog centred across the viewport').toBeLessThanOrEqual(2);
+          expect(Math.abs((m.top + m.bottom) / 2 - m.h / 2), 'and down it (not inside the drawer\'s rect)').toBeLessThanOrEqual(2);
+        }
+        await page.getByRole('button', { name: 'Cancel' }).click();
+      });
+    }, T);
+
+    for (const how of ['a followed link', 'a jump'] as const) {
+      it(`Open in browser opens one page at the drawer's document and place, after ${how}`, async () => {
+        await withSession(view, async ({ ctx, page }) => {
+          await prepare(page);
+          await openDrawer(page, refLink(page));
+          if (how === 'a followed link') {
+            await clickInFrame(page, 'the other doc');
+            await expect.poll(() => page.getByRole('dialog', { name: 'other.md' }).count(), { timeout: 30_000 }).toBe(1);
+            await drawerReady(page);
+          } else {
+            await clickInFrame(page, 'part 20');
+            await page.waitForTimeout(700);
+          }
+          const want = how === 'a followed link' ? OTHER_AT : `${REF_AT}#part-20`;
+          const link = page.locator(PANEL).getByRole('link', { name: /^Open in browser/ });
+          if (compact(view)) {
+            await page.locator(`${PANEL} .docs-head.docs-one-bar`).waitFor({ timeout: 60_000 });
+            if (await link.count() === 0) await page.locator(`${PANEL} .docs-head .docs-title`).click();
+          }
+          await link.waitFor({ state: 'visible', timeout: 30_000 });
+          expect(await link.getAttribute('href'), 'the anchor names the document and its place').toBe(want);
+          const known = ctx.pages().length;
+          const asked = ctx.waitForEvent('page', { timeout: 30_000 });
+          await link.click();
+          const popup = await asked;
+          await popup.waitForLoadState('domcontentloaded');
+          const u = new URL(popup.url());
+          expect(u.pathname + u.search + u.hash, 'the new page\'s first address').toBe(want);
+          await page.waitForTimeout(400);
+          expect(ctx.pages().length, 'one page opened').toBe(known + 1);
+          expect(await drawerCount(page), 'the drawer stands where it was').toBe(1);
+          await popup.close();
+        });
+      }, T);
+    }
+  });
+
+  describe(`sign-in and the browser's own clicks, ${named(view)}`, () => {
+    it('lost sign-in unmounts the drawer so the sign-in field takes focus; regained, the drawer is back at its address and stop', async () => {
+      await withSession(view, async (rig) => {
+        const { page } = rig;
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        await clickInFrame(page, 'the other doc');
+        await expect.poll(() => page.getByRole('dialog', { name: 'other.md' }).count(), { timeout: 30_000 }).toBe(1);
+        await drawerReady(page);
+        await control(page, 'Expand').click();
+        await waitStop(page, 'expanded');
+        const open = await behind(page);
+        const addressBefore = await openInBrowserHref(page, view);
+        // Focus goes into the drawer's own bar: the trap would pull it back there once the dialog is open.
+        await control(page, 'Collapse').focus();
+        await loseSignIn(rig);
+        const field = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.id ?? null);
+        expect(field, 'the sign-in field is the active element').toBe('ccrc-passphrase');
+        await page.locator('#ccrc-passphrase').click({ timeout: 5_000 });
+        await page.keyboard.type('a passphrase');
+        expect(await page.locator('#ccrc-passphrase').inputValue(), 'the cover takes input').toBe('a passphrase');
+        await signIn(rig, true);
+        await panel(page).waitFor({ timeout: 30_000 });
+        await drawerReady(page);
+        await page.waitForTimeout(SETTLE_MS);
+        expect(await stopOf(page), 'the same stop').toBe('expanded');
+        expect(await page.getByRole('dialog', { name: 'other.md' }).count(), 'the same document').toBe(1);
+        expect(await openInBrowserHref(page, view), 'the same address').toBe(addressBefore);
+        const back = await behind(page);
+        expect(back.token, 'the same entry').toBe(open.token);
+        expect(back.idx).toBe(open.idx);
+        expect(back.href).toBe(open.href);
+      });
+    }, T);
+
+    it('a Ctrl click and a middle click on the reference are the browser\'s: a new page, no drawer', async () => {
+      await withSession(view, async ({ ctx, page }) => {
+        const before = await prepare(page);
+        const clicks: readonly [string, { modifiers?: 'Control'[]; button?: 'middle' }][] = [['a Ctrl click', { modifiers: ['Control'] }], ['a middle click', { button: 'middle' }]];
+        for (const [what, opts] of clicks) {
+          const known = ctx.pages().length;
+          const asked = ctx.waitForEvent('page', { timeout: 15_000 });
+          await refLink(page).click(opts);
+          const opened = await asked;
+          await opened.waitForLoadState('domcontentloaded');
+          expect(new URL(opened.url()).pathname, `${what}: a page at the document`).toBe(`/docs/project-a/specs/${SPEC}`);
+          expect(ctx.pages().length, `${what}: one page more`).toBe(known + 1);
+          expect(await drawerCount(page), `${what}: no drawer`).toBe(0);
+          expect((await behind(page)).href, `${what}: the session did not move`).toBe(before.href);
+          await opened.close();
+        }
+        expect((await behind(page)).length, 'no entry added').toBe(before.length);
+      });
+    }, T);
+  });
+}
+
+// ---- the Docs page itself -----------------------------------------------------------------------------------------------
+for (const view of MAIN) {
+  describe(`the Docs page, ${named(view)}`, () => {
+    it('a same-page fragment link in the plain view scrolls in place, adds no entry, and its href is the page\'s address plus the fragment', async () => {
+      const app = await openApp(browser, { ...view, tab: 'console' }, { api: {}, fleetFrames: [] });
+      try {
+        const { page, ctx } = app;
+        const tree = treeOk({ entries: [entry('specs', SPEC, { committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(DOC) } })] });
+        await ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
+          const url = new URL(route.request().url());
+          const payload = url.pathname.endsWith('/tree') ? treeResponse(tree) : {
+            ok: true, contentClass: 'markdown', from: 'ccd', show: {
+              v: 1, verb: 'docs-show', ok: true, elapsedMs: 3, source: 'committed', section: 'specs', path: SPEC,
+              size: Buffer.byteLength(DOC), sha256: BLOB.padEnd(64, '0'), encoding: 'utf8', text: DOC, commit: COMMIT_A, blob: BLOB, onRef: 'contains',
+            },
+          };
+          await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) });
+        });
+        await page.goto(`${server.origin}/docs/project-a/specs/${SPEC}?ref=ws/one`, { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => document.querySelector('.docs-reader iframe') !== null && document.querySelector('.doc-formatting') === null, undefined, { timeout: 90_000 });
+        if (compact(view)) await page.locator('.docs-head .docs-title').click();
+        await page.getByRole('button', { name: /^Export \(plain view\)/ }).click();
+        const link = page.locator('.docs-screen a[href$="#part-30"]').first();
+        await link.waitFor({ timeout: 30_000 });
+        const where = await page.evaluate(() => ({ at: location.origin + location.pathname + location.search, length: history.length, y: window.scrollY }));
+        const href = await link.getAttribute('href');
+        expect(await link.evaluate((a) => new URL(a.getAttribute('href')!, location.href).href), 'the href resolves to the page\'s own address plus the fragment')
+          .toBe(`${where.at}#part-30`);
+        expect(href, 'drawn as the address plus the fragment, not a bare fragment').not.toBe('#part-30');
+        // The plain view's headings carry no ids (measured), so a heading link has nothing to scroll to; the document's one footnote
+        // does (`#user-content-fn-1`), at its end, far below the reference, so its click really scrolls.
+        const note = page.locator('.docs-screen article a[href*="fn-1"]').first();
+        const noteTarget = page.locator('.docs-screen article li[id$="fn-1"]').first();
+        await note.waitFor({ timeout: 30_000 });
+        expect(await note.evaluate((a) => new URL(a.getAttribute('href')!, location.href).href), 'the note\'s href resolves the same way')
+          .toMatch(new RegExp(`^${where.at.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}#`));
+        const topBefore = await noteTarget.evaluate((li) => li.getBoundingClientRect().top);
+        expect(topBefore, 'the footnote is below the window before the click').toBeGreaterThan(innerHeightOf(view));
+        await note.click();
+        await page.waitForTimeout(600);
+        const after = await page.evaluate(() => ({ length: history.length, at: location.origin + location.pathname + location.search + location.hash }));
+        expect(after.length, 'no history entry added').toBe(where.length);
+        expect(after.at, 'the address does not move: the click scrolls in place').toBe(where.at);
+        const top = await noteTarget.evaluate((li) => li.getBoundingClientRect().top);
+        expect(top, 'the footnote is scrolled into the window (its top at the window\'s, to a pixel)').toBeGreaterThanOrEqual(-1);
+        expect(top, 'in place').toBeLessThan(innerHeightOf(view));
+        expect(app.errors).toEqual([]);
+      } finally {
+        await app.ctx.close();
+      }
+    }, T);
+  });
+}
+const innerHeightOf = (v: AppView): number => (v.width < 900 ? 844 : 900);
+
+// ---- measures that report, never gate ------------------------------------------------------------------------------------
+for (const view of MAIN) {
+  describe(`what the drawer measures about itself, ${named(view)}`, () => {
+    it('the height transition between the stops (overshoot), and whether the reader keeps its place when the height changes', async () => {
+      await withSession(view, async ({ page }) => {
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        const sample = (ms: number): Promise<number[]> => page.evaluate((span) => new Promise<number[]>((resolve) => {
+          const p = document.querySelector('[data-sheet-stops]') as HTMLElement;
+          const out: number[] = [];
+          const t0 = performance.now();
+          const tick = (): void => {
+            out.push(p.getBoundingClientRect().height);
+            if (performance.now() - t0 < span) requestAnimationFrame(tick);
+            else resolve(out);
+          };
+          tick();
+        }), ms);
+        const rest = (await geo(page)).height;
+        // Where does the reader stand: its scroll and the heading nearest its top.
+        const reading = async (): Promise<{ y: number; top: string | null; share: number }> => (await frameOf(page)).evaluate(() => {
+          const se = document.scrollingElement!;
+          const h = [...document.querySelectorAll('h2')].find((x) => x.getBoundingClientRect().top >= 0);
+          return { y: Math.round(se.scrollTop), top: h?.id ?? null, share: Math.round(1000 * se.scrollTop / Math.max(1, se.scrollHeight)) / 1000 };
+        });
+        await clickInFrame(page, 'part 20');
+        await page.waitForTimeout(800);
+        const atRest = await reading();
+        const up = sample(1600);
+        await control(page, 'Expand').click();
+        const upHeights = await up;
+        const expanded = (await geo(page)).height;
+        await page.waitForTimeout(400);
+        const atExpanded = await reading();
+        const down = sample(1600);
+        await control(page, 'Collapse').click();
+        const downHeights = await down;
+        await page.waitForTimeout(400);
+        const backAtRest = await reading();
+        const over = Math.max(0, Math.max(...upHeights) - expanded);
+        const under = Math.max(0, rest - Math.min(...downHeights));
+        console.log(`DRAWER-FIGURE ${JSON.stringify({
+          view: named(view), rest, expanded, overshootUpPx: Math.round(over * 10) / 10, undershootDownPx: Math.round(under * 10) / 10,
+          samplesUp: upHeights.length, samplesDown: downHeights.length, atRest, atExpanded, backAtRest,
+        })}`);
+        expect(upHeights.at(-1), 'the transition ends at the stop').toBeCloseTo(expanded, 0);
+        expect(downHeights.at(-1)).toBeCloseTo(rest, 0);
+      });
+    }, T);
+  });
+}
+
+// ---- the sign-in cover ----------------------------------------------------------------------------------------------------
+/** Loses sign-in: from now every read answers 401 `no-session`; a read is triggered, and the drawer's dialog is awaited gone. */
+async function loseSignIn(rig: Rig): Promise<void> {
+  const { page } = rig;
+  rig.lost = true;
+  // The page's own pollers read again when it comes back online.
+  await page.evaluate(() => { window.dispatchEvent(new Event('online')); });
+  await page.locator('.login-screen').waitFor({ timeout: 30_000 });
+  await expect.poll(() => drawerCount(page), { timeout: 15_000, message: 'the drawer\'s dialog is gone' }).toBe(0);
+  await page.waitForTimeout(300);
+}
+
+/** Signs in through the cover: the passphrase typed, the form submitted, the cover gone. */
+async function signIn(rig: Rig, typed = false): Promise<void> {
+  const { page } = rig;
+  const field = page.locator('#ccrc-passphrase');
+  if (!typed) {
+    await field.waitFor({ timeout: 15_000 });
+    await field.fill('a passphrase');
+  }
+  await page.keyboard.press('Enter');
+  await page.locator('.login-screen').waitFor({ state: 'detached', timeout: 30_000 });
+}
