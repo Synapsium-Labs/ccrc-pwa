@@ -1,4 +1,4 @@
-// Settings › Automation › Test box › Claude Code builds (D-8289), in a real Chrome over the production build, at phone, laptop
+// Settings › Debug › Test box › Claude Code builds (D-8289), in a real Chrome over the production build, at phone, laptop
 // and wide widths. `src/fleet/TestBoxBuilds.test.tsx` holds the list's behaviour in jsdom; this file holds what only an engine
 // can say: every row sits inside the card, the replay output wraps inside its block once its disclosure opens (a long line
 // never pushes the card or the page sideways), Capture again is as wide as its row on a phone and its own width otherwise,
@@ -123,7 +123,7 @@ const measure = (el: Element): Measured => {
   };
 };
 
-describe('Settings › Automation › Test box › Claude Code builds at phone, laptop and wide (D-8289)', () => {
+describe('Settings › Debug › Test box › Claude Code builds at phone, laptop and wide (D-8289)', () => {
   for (const view of VIEWS) {
     it(named(view), async () => {
       const { ctx, page, errors } = await openApp(browser!, view, FIXTURE);
@@ -135,7 +135,7 @@ describe('Settings › Automation › Test box › Claude Code builds at phone, 
         return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, claudeBuilds: [rec('2.1.321', { attempts: 1 }), ...BUILDS.slice(1)] }) });
       });
       try {
-        await page.goto(server!.origin + '/settings/automation');
+        await page.goto(server!.origin + '/settings/debug');
         const section = page.getByRole('region', { name: TITLE });
         await expect.poll(() => section.locator('[data-build]').count(), { timeout: 20_000 }).toBe(BUILDS.length);
         const m = await section.evaluate(measure);

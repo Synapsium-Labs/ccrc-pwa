@@ -22,10 +22,10 @@ export interface Route {
   readonly accepts?: (param: string) => boolean;
 }
 
-/** Settings' seven sections, in the index's order (D-5503): each is its own route, `/settings/<id>` (D-5504). The one
+/** Settings' eight sections, in the index's order (D-5503): each is its own route, `/settings/<id>` (D-5504). The one
  *  list: the route entries below, the index rows and the section pages all read it. Integrations (D-8932: Linear, project
- *  linking and GitHub, which sat on Security) comes before the Overlord's, which is last and drawn only under `overlord-v1`
- *  (Overlord W1 home C). */
+ *  linking and GitHub, which sat on Security) comes before the Overlord's, which is drawn only under `overlord-v1`
+ *  (Overlord W1 home C); Debug (polish wave 214) is the last, always drawn. */
 export const SETTINGS_SECTIONS = [
   { id: 'updates', title: 'Updates' },
   { id: 'appearance', title: 'Appearance' },
@@ -36,6 +36,9 @@ export const SETTINGS_SECTIONS = [
   // Settings › Overlord (Overlord W1 home C, slug `settings-gains-an-overlord-section`): its index row, its page and its "Go to"
   // entry are drawn only while the server advertises `overlord-v1`; without the word `/settings/overlord` draws the index.
   { id: 'overlord', title: 'The Overlord' },
+  // Settings › Debug (polish wave 214): measurements, test lanes and raw readings for developing ccrc, and the doors to
+  // Reader lab and Measure highlighting, which keep their own routes below. Its "Go to" is derived like the others'.
+  { id: 'debug', title: 'Debug' },
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
@@ -71,7 +74,7 @@ export const ROUTES: readonly Route[] = [
   { id: 'docs', pattern: /^\/docs(?:\/|$)/, title: 'Docs', top: true, path: '/docs' },
   { id: 'archive', pattern: /^\/archive\/?$/, title: 'Archive', top: true, path: '/archive' },
   { id: 'settings', pattern: /^\/settings\/?$/, title: 'Settings', top: true, path: '/settings' },
-  // The seven section pages (D-5504): pages under Settings, so not `top`; each has its own path, so "Go to" offers
+  // The section pages (D-5504): pages under Settings, so not `top`; each has its own path, so "Go to" offers
   // "Go to Settings › Updates" and the others (`command/commands.ts`).
   ...SETTINGS_SECTIONS.map((s): Route => ({
     id: `settings-${s.id}`, pattern: new RegExp(`^/settings/${s.id}/?$`), title: s.title, top: false, path: `/settings/${s.id}`,

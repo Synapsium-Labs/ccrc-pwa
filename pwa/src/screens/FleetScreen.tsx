@@ -7,7 +7,7 @@ import { Fragment, useEffect, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import {
   ATTENTION_DOT, BareRow, BuildLine, Button, Skeleton, useNow,
-} from '@ccrc/ui';
+} from '@overlord/ui';
 import { AccountsStrip } from '../fleet/AccountsStrip';
 import { FleetHostBanner, fleetHostBannerShows } from '../fleet/FleetHostBanner';
 import { HaltBanner, haltBannerShows } from '../fleet/HaltBanner';

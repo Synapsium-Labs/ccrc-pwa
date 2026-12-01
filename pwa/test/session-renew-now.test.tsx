@@ -2,7 +2,7 @@
 // substrate fault like Move, and its outcome said in a toast.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { api } from '../src/lib/api';
 import { ApiError } from '../src/lib/apiError';
 import { sessionMenu } from '../src/session/sessionMenu';

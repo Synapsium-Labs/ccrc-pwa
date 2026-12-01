@@ -3,7 +3,7 @@
 // that were live when it changed, each with Restart (the existing stop, then ensure). The replace sheet (A19) and the
 // method switch sheet (A23) list them the same way, so the list and its restarts live here once.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, RESET_LIST } from '@ccrc/ui';
+import { Button, RESET_LIST } from '@overlord/ui';
 import { isArchivedRow, type FleetSession, type StopBody } from '../../../shared/api';
 import { RESTART, RESTARTED, RESTART_FAILED } from '../fleet/accountWords';
 import { presenceOf } from '../fleet/presence';

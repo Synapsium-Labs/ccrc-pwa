@@ -12,7 +12,7 @@
 // any other act.
 import { useEffect, useState, type ReactNode } from 'react';
 import type { CleanupHeldByAct, FleetSession } from '../../../shared/api';
-import { Button, QuickConfirm, toast } from '@ccrc/ui';
+import { Button, QuickConfirm, toast } from '@overlord/ui';
 import { api, failedTo } from '../lib/api';
 import { AttentionList } from './AttentionList';
 import {

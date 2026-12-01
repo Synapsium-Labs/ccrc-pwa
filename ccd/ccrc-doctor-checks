@@ -1312,7 +1312,7 @@ _check_testbox() {
   local line="$summary, switch $sw; queue $queue; $differ"
   if [ "$sw" = on ] && [ "$st" != ok ]; then
     _dr_warn testbox "$line" \
-      "every ccrc test run falls back to the local slice while the box is $st: read the Test box card (Settings › Automation) for the reason; when tools differ, Bring tools up to date there; turn the switch off while it is fixed"
+      "every ccrc test run falls back to the local slice while the box is $st: read the Test box card (Settings › Debug) for the reason; when tools differ, Bring tools up to date there; turn the switch off while it is fixed"
     return 2
   fi
   _dr_pass testbox "$line"
@@ -3988,7 +3988,7 @@ _check_auto-memory() {
   [ -n "$out" ] || { _dr_pass auto-memory "no rostered config dir holds an auto-memory directory with a file in it"; return 0; }
   local -a am_dirs; mapfile -t am_dirs <<< "$out"; n=${#am_dirs[@]}; first="${am_dirs[0]}"   # builtins only: no tool is stubbed
   [ "$n" -gt 1 ] && first+=", ${am_dirs[1]}"; [ "$n" -gt 2 ] && first+=", ${am_dirs[2]}"; [ "$n" -gt 3 ] && first+=", …"; if [ "$n" -eq 1 ]; then n="1 auto-memory directory holds"; else n="$n auto-memory directories hold"; fi
-  _dr_warn auto-memory "$n files: $first" "nothing is deleted here: once the launch-profile lane is live (Settings › Automation › Shadow lanes), each session's next launch loads none of this, except plain sessions whose Settings row keeps it on; review these directories and remove what you do not want kept"
+  _dr_warn auto-memory "$n files: $first" "nothing is deleted here: once the launch-profile lane is live (Settings › Debug › Shadow lanes), each session's next launch loads none of this, except plain sessions whose Settings row keeps it on; review these directories and remove what you do not want kept"
 }
 
 # ── the project pool tags (account pools, spec §5.4.6) ────────────────────

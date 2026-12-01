@@ -483,9 +483,9 @@ export function quizItemText(weekKey: string, baselineExists: boolean, pendingWa
   // The text is fixed when the lane raises the item (review 2449 F2, ruled: raise-time text is enough), so it always says what
   // to do with a run recorded later in the week, and says exactly that one waits when one does at raise time.
   const waiting = pendingWaits
-    ? 'A recorded run is waiting for your Confirm or Discard on the Shadow lanes card (Settings, Automation, Shadow lanes): '
+    ? 'A recorded run is waiting for your Confirm or Discard on the Shadow lanes card (Settings, Debug, Shadow lanes): '
       + 'a pending run does not count, so this week stays open until you rule on it or record another.'
-    : 'If you recorded a run this week, Confirm or Discard it on the Shadow lanes card (Settings, Automation, Shadow lanes): '
+    : 'If you recorded a run this week, Confirm or Discard it on the Shadow lanes card (Settings, Debug, Shadow lanes): '
       + 'a pending run does not count, so this week stays open until you rule on it.';
   const how = [
     waiting,

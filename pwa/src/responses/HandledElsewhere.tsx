@@ -3,7 +3,7 @@
 // it renders nothing. The handled sentence shows at once and rolls back to the button on any refusal; no undo.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import { api } from '../lib/api';
 import { HANDLED_WORDS, handledState, refParam, type HandledState } from './responseWords';
 import type { ResponseRef } from '../../../shared/responses';

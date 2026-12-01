@@ -12,7 +12,7 @@
 // (`COLLECT_SECTION_TEXT.notAvailable`); nothing branches on the viewer's screen or pointer.
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Section, Skeleton } from '@ccrc/ui';
+import { Section, Skeleton } from '@overlord/ui';
 import { DISPATCH_ABANDON_TEXT, type DispatchAbandonChoice, type DispatchAbandonView } from '../../../shared/dispatch-abandon';
 import { api } from '../lib/api';
 import {

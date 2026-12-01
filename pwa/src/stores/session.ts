@@ -20,7 +20,7 @@ import type {
   AgentHelperView, HelperFrameMembers, HelperReportAnswer, HelperReportRequest, HelpersUnmeasured, WorkflowView,
 } from '../../../shared/workflows';
 import type { OlderPageRequest } from '../../../shared/olderPage';
-import { OLDER_GAP_WORDS } from '@ccrc/ui';
+import { OLDER_GAP_WORDS } from '@overlord/ui';
 import { api, ApiError, sendErrorText, type Api } from '../lib/api';
 import { ReconnectingSocket, wsUrl } from '../lib/ws';
 import { onOnline, onPageHidden, onPageVisible } from '../lib/pageClock';
@@ -401,7 +401,7 @@ export function applySessionMsg(s: SessionSnapshot, msg: SessionStreamMsg): Sess
       return { ...s, reports: { ...s.reports, [msg.id]: { report: msg.report, cut: msg.cut, end: row.endedAt } } };
     }
     // Build 7 Task 6: the session's own outstanding mail, one row above the
-    // plan (`@ccrc/ui` mail-strip.tsx). Same replace-wholesale rule as `tasks`
+    // plan (`@overlord/ui` mail-strip.tsx). Same replace-wholesale rule as `tasks`
     // just above.
     case 'mail':
       return { ...s, mail: msg.mail };

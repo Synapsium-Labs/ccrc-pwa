@@ -31,7 +31,7 @@ import path from 'node:path';
 import { compile } from 'tailwindcss';
 import {
   SKINS, REFINED, INSTRUMENT, AUTO, DEVICE_QUERY, applySkin, resolveSkin, skinPreference, type SkinChoice,
-} from '@ccrc/ui';
+} from '@overlord/ui';
 
 const UI = path.join(import.meta.dirname, '..', '..', 'ui');
 const STYLES = path.join(UI, 'src', 'styles');

@@ -5,7 +5,7 @@
 // In a broad column a row opens beside the list with `?open=<id>`; narrower, it opens the run's page.
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, EmptyState, PageScaffold } from '@ccrc/ui';
+import { Button, EmptyState, PageScaffold } from '@overlord/ui';
 import type { CoordCapsView, RunFindQuery, RunSummary } from '../../../shared/api';
 import type { RunCloseRequest } from '../../../shared/run-close';
 import { api } from '../lib/api';

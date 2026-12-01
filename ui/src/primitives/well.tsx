@@ -11,7 +11,7 @@
 //      cost of the split not being made."
 //
 // That cost is the whole argument for moving it. `ToolCard` and `MailCard` are
-// @ccrc/ui components whose primary surface does not render in @ccrc/ui's own
+// @overlord/ui components whose primary surface does not render in @overlord/ui's own
 // Storybook — a design system that cannot show its own component is not
 // documenting it. And the objection does not survive the move: the app's
 // consumers do not reach into a base CLASS, they render a COMPONENT, which is

@@ -129,9 +129,10 @@ export const isDiskLaneStallAction = (a: ItemAction | null): a is DiskLaneStallA
 export const UNTRUSTED_BUILD_VERB = 'untrusted-build' as const;
 export type UntrustedBuildAction = Extract<ItemAction, { verb: 'untrusted-build' }>;
 export const isUntrustedBuildAction = (a: ItemAction | null): a is UntrustedBuildAction => a !== null && a.verb === UNTRUSTED_BUILD_VERB;
-/** The console page the untrusted-build item's step links to (review 2752 F4): Settings' Automation section, whose Test box
- *  build list holds the build's row and its Capture again. The item's text names it, and the console links a routed path. */
-export const UNTRUSTED_BUILD_SETTINGS_PATH = '/settings/automation';
+/** The console page the untrusted-build item's step links to (review 2752 F4): Settings' Debug section, whose Test box
+ *  build list holds the build's row and its Capture again (polish wave 214 moved the Test box there from Automation, and an
+ *  item written before then still names `/settings/automation`). The item's text names it, and the console links a routed path. */
+export const UNTRUSTED_BUILD_SETTINGS_PATH = '/settings/debug';
 /** The console page that holds every project's Linear row, its team key and its Workspace (D-8808): Settings' Integrations
  *  section (D-8932; Security held it before, and an item written then still names `/settings/security`,
  *  where a line points here). The `linear-team-workspace` item's text names it and the console links it. */

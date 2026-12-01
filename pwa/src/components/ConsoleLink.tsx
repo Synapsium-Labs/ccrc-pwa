@@ -7,7 +7,7 @@
 // (`useTabLink`): its address is the console's root, a plain click moves THIS tab there (which is then the console for good,
 // so Browser Back stays inside it), a modified or middle click is the browser's, and its name is its visible word.
 import type { ReactNode } from 'react';
-import { cn } from '@ccrc/ui';
+import { cn } from '@overlord/ui';
 import { GHOST_ANCHOR } from '../lib/ghostAnchor';
 import { CONSOLE_ROOT } from '../lib/docTab';
 import { useTabLink } from '../lib/useTabLink';

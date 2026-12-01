@@ -4,7 +4,7 @@
 // `api.limitWait`). Neutral names only: the repository is public.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { AccountUsage, FleetSession } from '../../shared/api';
 import { SWAP_REFUSALS } from '../../shared/api';
 import { api, ApiError } from '../src/lib/api';

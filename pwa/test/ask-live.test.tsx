@@ -24,7 +24,7 @@ import path from 'node:path';
 import type { ChatEvent, Dialog, HookAsk } from '../../shared/api';
 import { api } from '../src/lib/api';
 import { ChatListInner } from '../src/session/ChatList';
-import { ASK_GLYPH, ASK_WORD, askState, type ToolResultEvent } from '@ccrc/ui';
+import { ASK_GLYPH, ASK_WORD, askState, type ToolResultEvent } from '@overlord/ui';
 import { DialogSheet } from '../src/session/DialogSheet';
 import { answerSeam, type AnswerSeamMocks } from './answerSeam';
 import { SUBMIT_ANSWERS, answerControlLabel } from '../src/session/askLive';
@@ -48,7 +48,7 @@ const chatCss = readFileSync(
   path.join(import.meta.dirname, '..', 'src', 'session', 'chat.css'), 'utf8',
 );
 /** The ask card's own stylesheet, which travelled with `ToolCard` into
- *  @ccrc/ui. The no-glow scan below reads BOTH sheets, not just this one: the
+ *  @overlord/ui. The no-glow scan below reads BOTH sheets, not just this one: the
  *  `.ask-state` family moved out, but `.ask-envelope*` (DialogSheet's) did not,
  *  and a governance scan that followed only one half would stop seeing the
  *  other the moment the split happened. */

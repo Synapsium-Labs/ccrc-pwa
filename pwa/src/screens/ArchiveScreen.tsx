@@ -4,7 +4,7 @@
 // number in this UI that argues for a cleanup, which is why it comes from the
 // manifest ws-archive measured on the box rather than from an estimate here.
 import type { ReactNode } from 'react';
-import { BareRow, EmptyState, PageScaffold, Section } from '@ccrc/ui';
+import { BareRow, EmptyState, PageScaffold, Section } from '@overlord/ui';
 import { backToFleet } from '../command/door';
 import { humanBytes } from '../lib/format';
 import { isArchivedRow, type DelegationProjectionWire, type FleetSession } from '../../../shared/api';

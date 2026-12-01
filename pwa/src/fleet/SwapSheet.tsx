@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AccountUsage, FleetSession, RosterWire } from '../../../shared/api';
 import { SWAP_REFUSALS, isSwapRefusal, type SwapRefusal } from '../../../shared/api';
-import { Button, QuickConfirm, Sheet, toast } from '@ccrc/ui';
+import { Button, QuickConfirm, Sheet, toast } from '@overlord/ui';
 import { accountLabel, accountPool } from '../lib/accounts';
 import { ApiError, SWAP_REFUSAL_TEXT, api, failedTo } from '../lib/api';
 import { projectPoolOf, splitByPool } from '../lib/pools';

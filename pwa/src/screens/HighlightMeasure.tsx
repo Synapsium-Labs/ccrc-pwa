@@ -10,7 +10,7 @@
 //
 // Ring L4: a screen.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, PageScaffold } from '@ccrc/ui';
+import { Button, PageScaffold } from '@overlord/ui';
 import { api } from '../lib/api';
 import type { HighlightJob } from '../lib/highlightProtocol';
 import { createHighlighter, docsRunner, spawnHighlightWorker, type WorkerLike } from '../lib/markdownRunner';

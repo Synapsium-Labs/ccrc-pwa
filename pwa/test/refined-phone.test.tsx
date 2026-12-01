@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { INSTRUMENT, REFINED, toast } from '@ccrc/ui';
+import { INSTRUMENT, REFINED, toast } from '@overlord/ui';
 import type { AccountUsage, RunSummary } from '../../shared/api';
 import { fleetSession } from './fleetFixture';
 import { withRunBinding } from './runBindingFixture';

@@ -2,7 +2,7 @@
 // the first of a new term, with what its earlier text offers (`chatWords.ts#earlierWords`): a page to show, or where to read
 // it. An earlier page, once asked for, is drawn under it. L4: it draws and decides nothing.
 import type { ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import type { ChatEntry } from '../../../shared/overlordChat';
 import { dividerWords, earlierWords } from './chatWords';
 

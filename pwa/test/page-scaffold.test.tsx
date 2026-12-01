@@ -5,7 +5,7 @@
 // (`.mail-head`, `.runs-head`, `.accounts-head`; Archive drew none at all) and
 // their own empty line, four copies of one idea at four paddings, with titles
 // at 15px that no skin could reach. `PageScaffold`, `Section` and `EmptyState`
-// in @ccrc/ui are the one drawing, and this file holds three things:
+// in @overlord/ui are the one drawing, and this file holds three things:
 //   - the shape: one h1, led by an aria-hidden `❯` in the accent (the caret is
 //     identity core, drawn in both skins — the spec's §12 O3);
 //   - the measures: the column is `--page-max` or `--page-max-wide`, never a
@@ -25,7 +25,7 @@ import path from 'node:path';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { EmptyState, PAGE_BODY, PAGE_FOCUS_CLEAR, PAGE_NAV_MIN_PX, PageScaffold, Section, cn } from '@ccrc/ui';
+import { EmptyState, PAGE_BODY, PAGE_FOCUS_CLEAR, PAGE_NAV_MIN_PX, PageScaffold, Section, cn } from '@overlord/ui';
 import { SKIN_TOKENS } from '../../ui/src/styles/skins';
 
 afterEach(cleanup);

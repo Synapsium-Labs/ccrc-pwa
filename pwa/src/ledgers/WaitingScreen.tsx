@@ -6,7 +6,7 @@
 // shell passes what opening an item or a session does, so this file imports no route (ring L4, no decisions: every
 // grouping, count and label is `ledgerWords.ts`'s).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BareRow, Button, TextLink } from '@ccrc/ui';
+import { BareRow, Button, TextLink } from '@overlord/ui';
 import type { CallView, FleetSession, RunSummary } from '../../../shared/api';
 import { WAITS_ON_WORDS, type ItemView, type WaitingView } from '../../../shared/ledgers';
 import { itemPlainLines, itemPlainText } from '../../../shared/itemText';

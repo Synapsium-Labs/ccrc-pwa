@@ -4,7 +4,7 @@ import type { FleetSession, PrState, PrView, RunSummary } from '../../shared/api
 import { fleetSession } from './fleetFixture';
 import { withRunBinding } from './runBindingFixture';
 import { createFleetStore, type FleetStore } from '../src/stores/fleet';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { PrSheet } from '../src/session/PrSheet';
 import { checkPhrase, prSentence, tooltipSentence } from '../src/session/PrKeycap';
 import { ApiError, UNSUPPORTED_VERB_TEXT, type api } from '../src/lib/api';

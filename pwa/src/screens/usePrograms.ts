@@ -113,7 +113,7 @@ export function finishedProgrammes(answer: ProgrammesAnswer | null, openSlugs: R
     .sort((a, b) => (b.lastMoveAt ?? 0) - (a.lastMoveAt ?? 0) || a.slug.localeCompare(b.slug));
 }
 
-const CLOSER: Readonly<Record<RunClosedBy, string>> = { operator: 'you', sweep: 'ccrc', coordinator: 'the coordinator' };
+const CLOSER: Readonly<Record<RunClosedBy, string>> = { operator: 'you', sweep: 'Overlord', coordinator: 'the coordinator' };
 
 /** A finished programme's ending in words (§8.2.3, A26): "complete · 5 waves done", "ended · 3 never started (closed by
  *  ccrc)", "ended · closed by you". */

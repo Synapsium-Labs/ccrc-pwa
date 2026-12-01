@@ -409,7 +409,7 @@ export const LINKING_REFUSAL_TEXT: Readonly<Record<LinkingRefusal, string>> = {
   'bad-override': 'The server did not accept that visibility. Choose Automatic, Private or Public.',
   'no-project': 'The server does not know that project. Reload the list and try again.',
   'repo-public': 'This repository is public, so it takes no ticket id and no template pull request. Nothing was opened.',
-  'repo-unmeasured': "ccrc has not read this repository's visibility yet. Try again in a few minutes.",
+  'repo-unmeasured': "Overlord has not read this repository's visibility yet. Try again in a few minutes.",
   'template-exists': 'This repository already has a pull request template. Nothing was opened.',
   'no-team-key': "Set this project's Linear team key first, then open the template pull request.",
   'tracker-id-public': 'This repository is public: remove the ticket id from the title and body. Link the ticket from Linear instead.',
@@ -439,7 +439,7 @@ export const linkingErrorText = (err: unknown): string => refusalText(err, LINKI
 export const MIGRATE_REFUSAL_TEXT: Readonly<Record<'no-team-key' | 'migration-in-flight' | 'unreachable', string>> = {
   'no-team-key': "Set this project's Linear team key first, then reshape the team in Linear. Nothing was changed.",
   'migration-in-flight': 'Teams are reshaped one team at a time: another team\'s migration is still open, or this team is already migrated. Nothing was changed.',
-  unreachable: 'ccrc could not find a readable Linear key for this team, or could not measure its Linear owner, so nothing was asked of Linear. Check the workspace in Settings, then try again.',
+  unreachable: 'Overlord could not find a readable Linear key for this team, or could not measure its Linear owner, so nothing was asked of Linear. Check the workspace in Settings, then try again.',
 };
 /** The migration's refusal in its fixed sentence, or null for a word that is not one of its own. */
 export const migrateRefusalText = (err: unknown): string | null => refusalText(err, MIGRATE_REFUSAL_TEXT);
@@ -480,13 +480,13 @@ const LINKING_NAMED_TEXT: Readonly<Record<string, (body: Record<string, unknown>
     // sheet fixes it, so the sentence says what does.
     const unread = body['mode'] === 'unknown';
     if (body['in'] === 'branch') {
-      if (unread) return `ccrc has not read this repository's visibility yet, and this workspace's branch carries ${ids.join(', ')}, so it will not open the pull request. Try again in a few minutes, or set the visibility in Settings.`;
-      return `This repository is public and this workspace's branch is named for ${ids.join(', ')}, so ccrc will not open the pull request. Add a new workspace named in words and move the work there.`;
+      if (unread) return `Overlord has not read this repository's visibility yet, and this workspace's branch carries ${ids.join(', ')}, so it will not open the pull request. Try again in a few minutes, or set the visibility in Settings.`;
+      return `This repository is public and this workspace's branch is named for ${ids.join(', ')}, so Overlord will not open the pull request. Add a new workspace named in words and move the work there.`;
     }
     if (body['in'] === 'commits') {
-      return `${unread ? "ccrc has not read this repository's visibility yet, and a" : 'This repository is public and a'} commit on this branch names ${ids.join(', ')}, so ccrc will not open the pull request. Reword that commit first.`;
+      return `${unread ? "Overlord has not read this repository's visibility yet, and a" : 'This repository is public and a'} commit on this branch names ${ids.join(', ')}, so Overlord will not open the pull request. Reword that commit first.`;
     }
-    if (unread) return `ccrc has not read this repository's visibility yet, so ${ids.join(', ')} stays out of the pull request. Try again in a few minutes, or set the visibility in Settings.`;
+    if (unread) return `Overlord has not read this repository's visibility yet, so ${ids.join(', ')} stays out of the pull request. Try again in a few minutes, or set the visibility in Settings.`;
     return `This repository is public: remove ${ids.join(', ')} from the title and body. Link the ticket from Linear instead.`;
   },
 };
@@ -584,7 +584,7 @@ const UPDATE_ERROR_TEXT: Record<Exclude<UpdateRouteError, 'unauthenticated'> | '
   'floor-unread': 'That node’s floor has not been measured yet, so nothing can say whether the release is above it — nothing was requested.',
   // False on macOS, where `--detach` never exists: corrected to name both readings rather than the one that
   // assumes a Linux box behind an old ccrc.
-  'no-detach-cap': 'That node’s ccrc predates the one-tap — update it once from its own shell — or it is macOS, which cannot be moved from here.',
+  'no-detach-cap': 'Overlord on that node predates the one-tap — update it once from its own shell — or it is macOS, which cannot be moved from here.',
   'no-rollback-cap': 'That node cannot roll back on request yet — update it once from its own shell.',
   'no-bundle': noBundleRollbackText(null),
   'agent-predates-update-op': 'That node’s agent predates the update op — update the node once by hand, then it can be moved from here.',

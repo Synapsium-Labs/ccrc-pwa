@@ -11,7 +11,7 @@
 // function the fleet's own door reads (`useNavBadges`, through `placeBadge`), and a badged tab says its count in its name
 // ("Inbox, 2 waiting for you"). This file holds markup and its own class names only.
 import type { ReactNode } from 'react';
-import { Button, CountBadge, Door, Icon, Lockup } from '@ccrc/ui';
+import { Button, CountBadge, Door, Icon, Lockup } from '@overlord/ui';
 import { commandDoor } from '../../command/door';
 import { FaceMark } from '../../face/FaceMark';
 import { AccountsStrip } from '../../fleet/AccountsStrip';

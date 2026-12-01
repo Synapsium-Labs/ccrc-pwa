@@ -1,11 +1,11 @@
 // A place's door in a desk bar (Refined's tabs, Instrument's doors). A place whose address is a Docs page (`isDocsHref`,
-// today the Docs place) is drawn at a desk as a link: an anchor wearing the door (`DOOR`, `@ccrc/ui`, the button's own
+// today the Docs place) is drawn at a desk as a link: an anchor wearing the door (`DOOR`, `@overlord/ui`, the button's own
 // chrome), with a real address and the in-app click, so a plain click moves this tab and the browser's context menu, copy
 // link and middle click work on it. It is named by its word and has no target. Every other place, and the Docs place below
 // the desk width, keeps its door, the registry's "Go to" command (`commandDoor`). Both skins draw their places through this
 // one component, so neither names a place.
 import type { ReactNode } from 'react';
-import { DOOR, DOOR_GLYPH, Door, cn, useDesk } from '@ccrc/ui';
+import { DOOR, DOOR_GLYPH, Door, cn, useDesk } from '@overlord/ui';
 import { commandDoor, doorMark } from '../command/door';
 import { isDocsHref } from '../lib/docTab';
 import { placePath } from '../lib/routes';

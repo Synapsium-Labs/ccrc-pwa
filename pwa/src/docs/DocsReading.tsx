@@ -13,7 +13,7 @@
 // searching the DOM: while the overlay is shown it goes to the overlay's last control, and while it is hidden into the frame;
 // focus on the trailing one goes into the frame.
 import { useContext, useRef, useState, type ReactNode } from 'react';
-import { SheetPortalContext } from '@ccrc/ui';
+import { SheetPortalContext } from '@overlord/ui';
 import { ReaderModeExitOnly, ReaderModeOverlay, type ReaderModeOverlayHandle } from './ReaderModeOverlay';
 import { readerModeExitShown, readerModeGuardTarget } from './reader/readerMode';
 import { ReaderModeContext, type ReaderModeContainer } from './useReaderMode';

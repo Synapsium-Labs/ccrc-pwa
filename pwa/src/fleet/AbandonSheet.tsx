@@ -40,7 +40,7 @@ import { CLOSE_REASON_MAX, type ItemActBody } from '../../../shared/ledgers';
 import type { PlanEndOutcome } from '../../../shared/plan';
 import type { CoordinatorPresence } from './presence';
 import { inAppClick } from './settingsText';
-import { Button, QC_ACTIONS, QC_CONSEQUENCE, RadioFieldset, Sheet, TextInput, cn, toast } from '@ccrc/ui';
+import { Button, QC_ACTIONS, QC_CONSEQUENCE, RadioFieldset, Sheet, TextInput, cn, toast } from '@overlord/ui';
 import { GHOST_ANCHOR } from '../lib/ghostAnchor';
 import { ApiError, COORD_UNSUPPORTED_TEXT, UNKNOWN_RUN_TEXT, api, isRegistryUnmeasurable, type ReadOpts } from '../lib/api';
 import { LEDGER_REFUSAL_TEXT, refusalText } from '../lib/refusalWords';

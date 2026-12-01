@@ -83,7 +83,7 @@ fi
 # green npm exit is a promise and the file on disk is a fact.
 #
 # ui/ IS INSTALLED, NEVER BUILT, AND ALWAYS BEFORE pwa. pwa consumes
-# `@ccrc/ui` as SOURCE (`"file:../ui"`, `exports['.']` → `src/index.ts`), so
+# `@overlord/ui` as SOURCE (`"file:../ui"`, `exports['.']` → `src/index.ts`), so
 # both halves of pwa's `npm run build` (`tsc --noEmit && vite build`) read
 # `../ui/src/**` — and a bare import there resolves from ui's OWN directory,
 # never from pwa/node_modules. npm does not install the dependencies of a

@@ -102,12 +102,13 @@ describe('Linear and Project linking moved to Integrations (D-8932)', () => {
 });
 
 describe('the Sign-in gate card, per state (spec §5.5)', () => {
-  it('is the first card on Security, scoped to This box, before Box token (and the Approvals cards, which follow it)', async () => {
+  // Polish wave 214: Permission prompts (M38) moved to Settings › Debug, so Approvals is Security's last card.
+  it('is the first card on Security, scoped to This box, before Box token (and the Approvals card, which follows it)', async () => {
     await security({ status: 200, body: { authed: true, passkeysEnrolled: 1, mode: 'passphrase' } });
     await screen.findByRole('region', { name: 'Box token' });
     const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(titles[0]).toBe('Sign-in gate');
-    expect(titles.slice(-3)).toEqual(['Box token', 'Approvals', 'Permission prompts (M38)']);
+    expect(titles.slice(-2)).toEqual(['Box token', 'Approvals']);
     expect(within(gateCard()).getByText('This box')).toBeInTheDocument();
   });
 
@@ -309,10 +310,11 @@ describe('Your sign-in and This session on Security (R2d; D-5508)', () => {
     await settle();
   };
 
-  it('Security renders six cards in order when the gate is armed', async () => {
+  // Polish wave 214: five, since Permission prompts (M38) moved to Settings › Debug.
+  it('Security renders five cards in order when the gate is armed', async () => {
     await armed();
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent))
-      .toEqual(['Sign-in gate', 'Your sign-in', 'This session', 'Box token', 'Approvals', 'Permission prompts (M38)']);
+      .toEqual(['Sign-in gate', 'Your sign-in', 'This session', 'Box token', 'Approvals']);
     expect(within(signInCard()).getByText('You')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'This session' })).getByText('This browser')).toBeInTheDocument();
     expect(within(signInCard()).getByRole('heading', { level: 4, name: 'Passkeys' })).toBeInTheDocument();

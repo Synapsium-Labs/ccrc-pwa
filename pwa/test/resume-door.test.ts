@@ -36,12 +36,12 @@ describe('openWaves', () => {
 describe('pendingCloseLine', () => {
   const NOW = 1_000_000_000_000;
   it('words an armed clock as closes and a shadow one as would close', () => {
-    expect(pendingCloseLine({ reason: 'owner-gone', count: 2, soonestAt: NOW + 2 * 3_600_000, armed: true }, NOW)).toBe('Owner gone: 2 · ccrc closes them in 2 h');
-    expect(pendingCloseLine({ reason: 'overtaken', count: 1, soonestAt: NOW + 3 * 86_400_000, armed: false }, NOW)).toBe('Overtaken by later waves: 1 · ccrc would close it in 3 days');
+    expect(pendingCloseLine({ reason: 'owner-gone', count: 2, soonestAt: NOW + 2 * 3_600_000, armed: true }, NOW)).toBe('Owner gone: 2 · Overlord closes them in 2 h');
+    expect(pendingCloseLine({ reason: 'overtaken', count: 1, soonestAt: NOW + 3 * 86_400_000, armed: false }, NOW)).toBe('Overtaken by later waves: 1 · Overlord would close it in 3 days');
   });
   it('a clock at zero or past reads soon when armed and now in shadow', () => {
-    expect(pendingCloseLine({ reason: 'never-started', count: 1, soonestAt: NOW - 1, armed: true }, NOW)).toBe('Never started: 1 · ccrc closes it soon');
-    expect(pendingCloseLine({ reason: 'never-started', count: 3, soonestAt: NOW, armed: false }, NOW)).toBe('Never started: 3 · ccrc would close them now');
+    expect(pendingCloseLine({ reason: 'never-started', count: 1, soonestAt: NOW - 1, armed: true }, NOW)).toBe('Never started: 1 · Overlord closes it soon');
+    expect(pendingCloseLine({ reason: 'never-started', count: 3, soonestAt: NOW, armed: false }, NOW)).toBe('Never started: 3 · Overlord would close them now');
   });
 });
 

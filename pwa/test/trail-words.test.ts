@@ -14,7 +14,7 @@ const stallSpan = (count: number, days: number): RunRecordEvent => ({
 describe('the trail', () => {
   it('names who in the words of the page', () => {
     expect(trailBy('operator')).toBe('you');
-    expect(trailBy('sweep')).toBe('ccrc');
+    expect(trailBy('sweep')).toBe('Overlord');
     expect(trailBy('coordinator')).toBe('the coordinator');
     expect(trailBy('session')).toBe('a session');
   });

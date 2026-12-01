@@ -3,7 +3,7 @@
 // the answer is the line under the group (`useResultLine`), as every Settings write's is. The words are `RENEWAL_MODE_TEXT`.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Section } from '@ccrc/ui';
+import { Section } from '@overlord/ui';
 import { RENEWAL_MODES, isRenewalMode, type RenewalMode, type RenewalModeView } from '../../../shared/continuity';
 import { api } from '../lib/api';
 import { COLLECT_SECTION_TEXT } from './collectLaneWords';

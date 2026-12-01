@@ -8,7 +8,7 @@
 // Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/update-sweep-line.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { UPDATE_SWEEP_MAX } from '../../shared/api';
 import { resolveChrome } from './harness';
 import { openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer } from './app';

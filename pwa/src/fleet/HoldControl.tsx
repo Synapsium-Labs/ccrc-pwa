@@ -19,7 +19,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { FleetSession } from '../../../shared/api';
-import { Button, TextInput, toast } from '@ccrc/ui';
+import { Button, TextInput, toast } from '@overlord/ui';
 import { api, ApiError, apiErrorText, HOLD_EMPTY_REASON_TEXT } from '../lib/api';
 import './fleet.css';
 

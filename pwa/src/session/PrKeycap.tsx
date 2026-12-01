@@ -9,7 +9,7 @@
 // A tap does exactly one thing in every state: open the sheet. No state of the
 // cap performs an action, so a misread badge can never cost anything.
 import type { ReactNode } from 'react';
-import { Keycap, elapsedShort } from '@ccrc/ui';
+import { Keycap, elapsedShort } from '@overlord/ui';
 import type { PrChecks, PrReason, PrState } from '../../../shared/api';
 import { UNCHECKED_PR } from '../../../shared/api';
 import { UNSUPPORTED_VERB_TEXT } from '../lib/api';

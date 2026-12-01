@@ -319,9 +319,9 @@ function boxEnvCalls(): { file: CodeFile; owner: string; key: string; text: stri
 // D-7403, D-7413: the test box's CCRC_TESTBOX_* keys joined CCRC_SETTINGS in TB1 with a README exception that TB11
 // retired by naming every one of them in the paragraph; they are held like every other setting now.
 
-/** The README paragraph that opens `**ccrc's own settings.**`. */
+/** The README paragraph that opens `**Overlord's own settings.**` (the product's name since the rebrand's phase 2). */
 function readmeSettingsParagraph(): string | null {
-  const i = README.search(/^\*\*ccrc's own settings\.\*\*/m);
+  const i = README.search(/^\*\*Overlord's own settings\.\*\*/m);
   if (i < 0) return null;
   const end = README.indexOf('\n\n', i);
   return README.slice(i, end < 0 ? undefined : end);
@@ -385,7 +385,7 @@ describe('W24: every ccrc setting is read through _ccrc_knob, and every environm
       for (const b of blocks) if (!re.test(b)) faults.push(`${s}: its block does not name its default (${d[0]}) as ${re}: ${JSON.stringify(b)}`);
     }
     const para = readmeSettingsParagraph();
-    if (para === null) faults.push("README: no paragraph opens **ccrc's own settings.**");
+    if (para === null) faults.push("README: no paragraph opens **Overlord's own settings.**");
     else {
       for (const s of SETTINGS)
         if (!new RegExp('\\b' + s + '\\b').test(para)) faults.push(`README: the settings paragraph does not name ${s}`);

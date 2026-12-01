@@ -34,7 +34,7 @@
 // not read says so; it is never drawn as a programme with no secrets.
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { RoleBadge, cn, useNow } from '@ccrc/ui';
+import { RoleBadge, cn, useNow } from '@overlord/ui';
 import type { FleetSession, RunSummary } from '../../../shared/api';
 import { itemPlainText } from '../../../shared/itemText';
 import {

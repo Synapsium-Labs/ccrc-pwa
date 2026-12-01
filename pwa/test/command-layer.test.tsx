@@ -505,9 +505,10 @@ describe('the keys on a desktop session screen', () => {
   });
 });
 
-describe('the Settings index doors to the two diagnostics', () => {
+// Polish wave 214: the two doors left the index for the Debug page, keeping their routes and their commands.
+describe('the Debug page doors to the two diagnostics', () => {
   const mount = (): void => {
-    window.history.replaceState(null, '', '/settings');
+    window.history.replaceState(null, '', '/settings/debug');
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     render(
       <>
@@ -517,7 +518,7 @@ describe('the Settings index doors to the two diagnostics', () => {
     );
   };
   const link = (name: RegExp): HTMLElement =>
-    within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('link', { name });
+    within(document.querySelector<HTMLElement>('[data-debug-doors]')!).getByRole('link', { name });
 
   it.each([
     ['Reader lab', /^Reader lab/, '/settings/reader-lab'],
@@ -540,7 +541,7 @@ describe('the Settings index doors to the two diagnostics', () => {
       let notPrevented = false;
       act(() => { notPrevented = fireEvent.click(a, { [mod]: true }); });
       expect(notPrevented, `${mod}: default left alone`).toBe(true);
-      expect(window.location.pathname, mod).toBe('/settings');
+      expect(window.location.pathname, mod).toBe('/settings/debug');
       cleanup();
     }
   });
@@ -641,13 +642,14 @@ describe('a door runs its command, through this layer', () => {
   it("the palette's Go-to list offers Settings › Updates and the others, and not settings-section (D-5504)", () => {
     render(<CommandLayer openNewSession={vi.fn()} />);
     fireEvent.change(openPalette(), { target: { value: 'go to settings' } });
-    for (const name of ['Updates', 'Appearance', 'Notifications', 'Automation', 'Security', 'Integrations']) {
+    for (const name of ['Updates', 'Appearance', 'Notifications', 'Automation', 'Security', 'Integrations', 'Debug']) {
       expect(screen.getByRole('option', { name: new RegExp(`^Go to Settings › ${name}`) })).toBeTruthy();
     }
     expect(screen.getByRole('option', { name: /^Go to Settings › Measure highlighting/ })).toBeTruthy();
     expect(screen.getByRole('option', { name: /^Go to Settings › Reader lab/ })).toBeTruthy();
-    // Settings itself, its six pages, R19's measurement page and the reader lab: nothing for the catch-all row.
-    expect(screen.getAllByRole('option', { name: /^Go to Settings/ })).toHaveLength(9);
+    // Settings itself, its seven pages (Debug, polish wave 214, the seventh), R19's measurement page and the reader lab:
+    // nothing for the catch-all row.
+    expect(screen.getAllByRole('option', { name: /^Go to Settings/ })).toHaveLength(10);
   });
 
   it('a Go to door navigates as the palette would, and carries its id as data-command', () => {

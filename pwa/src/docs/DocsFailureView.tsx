@@ -3,7 +3,7 @@
 // WHEN an action is offered by passing its handler (an absent handler means the action is not offered), and this
 // view decides only WHETHER the answer allows it at all (a `none` word never shows Retry, whatever is passed).
 import type { ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import { docsRetryPlan, type DocsNotOk } from './failures';
 import {
   NOT_A_FILE_KIND_TEXT, TRIED_RESULT_TEXT, UNRESOLVED_TAG_HINT, failureSentence, slotSentence,

@@ -188,7 +188,7 @@ describe('the release push copy (plan W3 Task 3, design 2026-09-20 §13)', () =>
 
   it('spells the title, body, collapse tag and url once', () => {
     expect(releasePushCopy(n, 'fleet and server are on v0.0.7')).toEqual({
-      title: 'ccrc v0.0.9 is out',
+      title: 'Overlord v0.0.9 is out',
       body: 'On stable — fleet and server are on v0.0.7. Tap to see what\'s new.',
       tag: 'release-v0.0.9',
       url: '/settings/updates',

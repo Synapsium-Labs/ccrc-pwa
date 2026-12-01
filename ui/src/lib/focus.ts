@@ -1,6 +1,6 @@
 // The keyboard focus ring, owned by the design system.
 //
-// WHY THIS EXISTS. Until now `@ccrc/ui` carried ZERO `:focus-visible` rules
+// WHY THIS EXISTS. Until now `@overlord/ui` carried ZERO `:focus-visible` rules
 // across every component it ships. The ring was one blanket rule in the app's
 // `base.css`:
 //

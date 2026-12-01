@@ -494,7 +494,7 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Keep worktree', 'Attach to…', 'Not delegated']);
     expect(within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label')))
       .toEqual(['Keep worktree (agent-a1)', 'Attach to… (agent-a1)', 'Not delegated (agent-a1)']);
-    // `Button` (@ccrc/ui) carries its own tap floor, which is why control-census registers no `<Button>` call site.
+    // `Button` (@overlord/ui) carries its own tap floor, which is why control-census registers no `<Button>` call site.
     for (const b of within(row).getAllByRole('button')) expect(b.className).toMatch(/\bmin-h-tap\b/);
     expect(row.textContent).not.toMatch(/lease|adopt|retain|clean|spool|running/i);
     // F8 (c), (d) (review 1623): the controls carry no tooltip of the row's (an empty title ends its reach), and sit in a

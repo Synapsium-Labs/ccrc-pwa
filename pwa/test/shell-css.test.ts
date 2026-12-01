@@ -43,7 +43,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { BACK_BUTTON } from '@ccrc/ui';
+import { BACK_BUTTON } from '@overlord/ui';
 import { atBlock, declaredValues } from './cssRule';
 
 const shellCss = readFileSync(
@@ -153,7 +153,7 @@ describe('the desktop detail pane scrolls by default (D-161)', () => {
     // review). This is the ledger that says they must move together.
     // Since W2 Task S2b the query is `DESK_QUERY`, read by the fleet column and
     // by the frame (skins/frame.tsx), and by no literal anywhere else. Since
-    // D-5933 its owner is @ccrc/ui (ui/src/lib/use-media-query.ts), where the
+    // D-5933 its owner is @overlord/ui (ui/src/lib/use-media-query.ts), where the
     // Sheet's desktop arm reads it too; lib/useMediaQuery.ts re-exports it.
     expect(shellCss).toContain(`@media (max-width: ${BREAKPOINT - 0.02}px)`);
     const src = (rel: string): string => readFileSync(path.join(import.meta.dirname, '..', 'src', rel), 'utf8');
@@ -189,7 +189,7 @@ describe('the desktop detail pane scrolls by default (D-161)', () => {
     // Asserted in BOTH directions: the component class is hidden, and no
     // per-screen back class is hidden on its own — a rule that rots back into
     // a list of names reds here.
-    // BOTH SIDES OF THE SEAM. The rule selects a class `@ccrc/ui` emits, so
+    // BOTH SIDES OF THE SEAM. The rule selects a class `@overlord/ui` emits, so
     // the rule alone is not the guarantee — measured: deleting `back-btn` from
     // `BACK_BUTTON` left the rule in place matching nothing, every chevron
     // back on desktop, and sixteen tests green. The constant is asserted here,

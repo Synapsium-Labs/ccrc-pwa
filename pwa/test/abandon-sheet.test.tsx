@@ -24,7 +24,7 @@ import type { RunSummary } from '../../shared/api';
 import { AbandonSheet, abandonChildOf, abandonConsequence, workspaceSubject } from '../src/fleet/AbandonSheet';
 import { coordinatorGoneOf, runRowName } from '../src/fleet/runWords';
 import * as router from '../src/lib/router';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { CoordBanner } from '../src/fleet/CoordBanner';
 import { RunsScreen, STUCK_NOW, stuckOpen, RowsBoard } from './runs-board';
 import { ApiError, COORD_UNSUPPORTED_TEXT, UNSUPPORTED_VERB_TEXT } from '../src/lib/api';

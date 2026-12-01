@@ -23,6 +23,7 @@ import { backToFleet } from '../../command/door';
 import { matchRoute, SETTINGS_SECTIONS, type SettingsSectionId } from '../../lib/routes';
 import { AppearanceSection } from './AppearanceSection';
 import { AutomationSection } from './AutomationSection';
+import { DebugSection } from './DebugSection';
 import { IntegrationsSection } from './IntegrationsSection';
 import { NotificationsSection } from './NotificationsSection';
 import { OverlordSection } from './OverlordSection';
@@ -59,6 +60,7 @@ function SectionBody({ id, view }: { id: SettingsSectionId; view: SettingsPageVi
       return <SecuritySection poll={view.updates} auth={view.auth} passkeys={view.passkeys} refreshAuth={view.refreshAuth} />;
     case 'integrations': return <IntegrationsSection linear={view.linear} />;
     case 'overlord': return <OverlordSection />;
+    case 'debug': return <DebugSection view={view} />;
   }
 }
 

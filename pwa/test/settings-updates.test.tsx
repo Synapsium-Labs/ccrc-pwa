@@ -38,11 +38,12 @@ const cardTitles = (): string[] => screen.getAllByRole('heading', { level: 3 }).
 const card = (title: string): HTMLElement => screen.getByRole('region', { name: title });
 
 describe('Updates: the cards, in order and from one list (D-5503)', () => {
-  it('the cards are Fleet version, Nodes, Box settings, Update policy, in that order, from one list', async () => {
+  // Polish wave 214: Box settings moved to Settings › Debug (`settings-debug.test.tsx`), so Updates holds three.
+  it('the cards are Fleet version, Nodes, Update policy, in that order, from one list', async () => {
     vi.spyOn(api, 'updates').mockResolvedValue(updatesView({ releases, nodes: fleetAt('v0.1.4') }));
     renderSettings('updates');
     await screen.findByRole('heading', { level: 3, name: 'Update policy' });
-    expect(cardTitles()).toEqual(['Fleet version', 'Nodes', 'Box settings', 'Update policy']);
+    expect(cardTitles()).toEqual(['Fleet version', 'Nodes', 'Update policy']);
     // The one list is what decides it: the rendered order is the list's, mapped through the word table.
     expect(cardTitles()).toEqual(UPDATES_CARDS.map((id) => SETTINGS_CARDS.updates[id].title));
     // Each card holds its own controls: the releases and Check now in Fleet version, the node rows in Nodes, Channel

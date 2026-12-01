@@ -8,7 +8,7 @@
 // somebody to a setting that will not help. That mapping had no test.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { EnableResult } from '../src/lib/push';
 import { ICONS } from '../../ui/src/icons/lucide';
 

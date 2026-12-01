@@ -4,7 +4,7 @@
 // holds what only an engine can say: the three widths' geometry and that nothing overflows sideways.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { DESK_QUERY } from '@ccrc/ui';
+import { DESK_QUERY } from '@overlord/ui';
 import type { TestboxHostMeasure } from '../../../shared/agent-protocol';
 import { TESTBOX_FALLBACK, TESTBOX_PROTO, TESTBOX_STATE_MAP, type StatusAnswer, type TestboxState } from '../../../shared/testbox';
 import { SETTINGS_CARDS } from './settingsText';

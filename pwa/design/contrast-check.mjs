@@ -164,7 +164,7 @@ const pairs = (T, name) => [
   // other raised+edge-subtle affordance in this file (.proj-search,
   // .account-gauge, .notice, the account picker's .acct-pick row) is exempt for the same
   // reason tokens.css gives hairlines: "decorative — no contrast claim".
-  // The back chevron on every detail screen. @ccrc/ui's `BackButton` paints
+  // The back chevron on every detail screen. @overlord/ui's `BackButton` paints
   // --ink-secondary and grounds on body's --bg-page, through a .shell-detail /
   // .*-head / .*-screen chain that paints nothing. FIVE stylesheet rules said
   // this before; only `.settings-back` was ever measured (an INHERITED_GROUNDS

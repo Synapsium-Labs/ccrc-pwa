@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { Button, TextInput } from '@ccrc/ui';
+import { Button, TextInput } from '@overlord/ui';
 import { isLaneIdentity, LANE_IDENTITY_MAX, type AccountStateWord } from '../../../shared/accounts';
 import type { LaneWire } from '../../../shared/api';
 import { FrameFoot } from './FrameFoot';

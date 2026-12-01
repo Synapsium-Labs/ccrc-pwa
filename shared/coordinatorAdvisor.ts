@@ -128,7 +128,7 @@ export const COORDINATOR_ADVISOR_TEXT = {
   scopeAll: 'Every coordinator',
   scopeSessions: 'Only these sessions',
   save: 'Save the cap and coordinators',
-  shadow: 'No coordinator is given an advisor until the Launch profiles lane is live (Settings › Automation › Shadow lanes). One given it earlier still loses it at the cap or when this is Off.',
+  shadow: 'No coordinator is given an advisor until the Launch profiles lane is live (Settings › Debug › Shadow lanes). One given it earlier still loses it at the cap or when this is Off.',
   unread: 'The server could not read this row, so no coordinator\'s advisor is changed.',
   states: {
     off: 'Off',

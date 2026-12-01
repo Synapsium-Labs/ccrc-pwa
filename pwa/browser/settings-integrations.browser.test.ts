@@ -12,7 +12,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { GITHUB_TEXT } from '../src/fleet/githubWords';
 import { SECURITY_MOVED_TEXT, SETTINGS_CARDS } from '../src/fleet/settingsText';
 import { resolveChrome } from './harness';

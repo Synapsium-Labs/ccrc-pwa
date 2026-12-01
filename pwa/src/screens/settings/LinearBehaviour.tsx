@@ -6,7 +6,7 @@
 // draw a switch for. A refused save leaves the previous value on screen and says why, as the card's controls do.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { OptionRow } from '@ccrc/ui';
+import { OptionRow } from '@overlord/ui';
 import type { AutoTicketChoice } from '../../../../shared/plan';
 import { AUTO_TICKET_TEXT, hierarchyOutcomeUnknown, hierarchyWriteText } from '../../fleet/hierarchyWords';
 import { ResultLine, useResultLine } from '../../fleet/settingsText';

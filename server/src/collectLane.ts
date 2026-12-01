@@ -1376,7 +1376,7 @@ export function collectBoxAfterPopulation(pop: CollectPopulation, passAudits: Re
 
 const CEILING_MIN = CHILD_RECLAIM_DEFER_CEILING_MS / 60_000;
 const CHANGING_HOURS = COLLECT_CHANGED_RECENTLY_SPAN_MS / 3_600_000;
-const COLLECT_ASKS_LONG = 'ccrc asks again on a long, capped schedule.';
+const COLLECT_ASKS_LONG = 'Overlord asks again on a long, capped schedule.';
 
 const collectTmp = (leaf: string | null): string => {
   const t = leaf === null ? '' : childReclaimDetailText(leaf);
@@ -1387,7 +1387,7 @@ const collectCap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
  *  reader made (`collectReaderMade`), ` What ccd said: ` for any other. `word` is required: no default says whose. */
 const collectSaid = (detail: string | null, word: string | null): string => {
   const t = detail === null ? '' : childReclaimDetailText(detail);
-  const lead = word !== null && collectReaderMade(word) ? 'What ccrc saw' : 'What ccd said';
+  const lead = word !== null && collectReaderMade(word) ? 'What Overlord saw' : 'What ccd said';
   return t === '' ? '' : ` ${lead}: ${childReclaimStuckEnd(t)}`;
 };
 /** An answer's word as a sentence's parenthesis. No sentence ever prints empty brackets: a word that cleans to nothing
@@ -1395,7 +1395,7 @@ const collectSaid = (detail: string | null, word: string | null): string => {
 const collectProbeText = (word: string | null): string => {
   if (word === null) return 'no word';
   if (word === COLLECT_NO_DOCUMENT) return 'ccd answered nothing';
-  if (word === '') return 'ccrc could not accept ccd’s answer';
+  if (word === '') return 'Overlord could not accept ccd’s answer';
   const t = childReclaimDetailText(word);
   return t === '' ? 'a word this build cannot show' : t;
 };
@@ -1404,7 +1404,7 @@ const collectProbeText = (word: string | null): string => {
 const COLLECT_HOLD_WHY: Readonly<Record<CollectHoldWhy, string>> = {
   'run-open': 'the run that minted it is not closed',
   'run-absent': 'the run that minted it is not in the coordination database',
-  'run-after-witness': 'the run its witness names opened after ccrc handed the directory out, so it is not the minting run',
+  'run-after-witness': 'the run its witness names opened after Overlord handed the directory out, so it is not the minting run',
   'id-in-open-run': 'an open run names this id',
   'no-witness-run': 'ccd’s audit named no run for it',
   'store-unreadable': 'the coordination database could not be read',
@@ -1421,7 +1421,7 @@ const COLLECT_ITEM_MANY: Readonly<Record<CollectItemWord, string>> = {
   held: 'the temp-root collector holds its temp root because of what the coordination database says of its run; each is asked again once its hold lifts.',
   die: `ccd refused to start the temp-root collector’s verb for it before its lock, each time, for at least ${CEILING_MIN} minutes; nothing was removed.`,
   'per-leaf': 'ccd cannot collect its temp root as it stands, and this does not heal by itself; the feed row of each names what ccd found.',
-  failing: 'the temp-root collector has not been able to measure its temp root for some time; nothing was removed, and ccrc keeps asking.',
+  failing: 'the temp-root collector has not been able to measure its temp root for some time; nothing was removed, and Overlord keeps asking.',
   'verb-failed': 'the temp-root collector’s attempts to collect its temp root keep failing; ccd kept what still stands each time.',
   'changed-recently': 'something under its temp root has kept changing for more than a day, though no process of this user uses it.',
   'would-collect': 'while the collector was shadowed, the temp-root collector found its temp root orphaned and idle and removed nothing.',
@@ -1460,7 +1460,7 @@ function collectItemOf(id: string, v: CollectAttentionView, recordsSubsumed: boo
     return { word: 'die', many: COLLECT_ITEM_MANY.die,
       sentence: `ccd refused to start the temp-root collector’s verb for this id before its lock `
         + `(${childReclaimDetailText(v.die.word)}) each time for at least ${CEILING_MIN} minutes; nothing was removed `
-        + `from ${tmp}. ccrc asks again later, no sooner than the ceiling after each refusal.` };
+        + `from ${tmp}. Overlord asks again later, no sooner than the ceiling after each refusal.` };
   }
   if (v.failing.tier.tier && !(recordsSubsumed && v.failing.word === COLLECT_RECORDS_PROBE)) {
     const probe = collectProbeText(v.failing.word);
@@ -1468,17 +1468,17 @@ function collectItemOf(id: string, v: CollectAttentionView, recordsSubsumed: boo
     if (v.failing.word !== null && collectProbeClass(v.failing.word) === 'per-leaf') {
       return { word: 'per-leaf', many: COLLECT_ITEM_MANY['per-leaf'],
         sentence: `ccd cannot collect ${tmp} as it stands (${probe}).${said} This does not heal by itself: `
-          + 'ccrc asks again on a long, capped schedule, and a person decides what to do with it.' };
+          + 'Overlord asks again on a long, capped schedule, and a person decides what to do with it.' };
     }
     return { word: 'failing', many: COLLECT_ITEM_MANY.failing,
       sentence: `The temp-root collector has not been able to measure ${tmp} for some time (${probe}).${said} `
-        + 'Nothing was removed; ccrc keeps asking, backing off in between.' };
+        + 'Nothing was removed; Overlord keeps asking, backing off in between.' };
   }
   const d = v.deferral;
   if (d !== null && d.word === COLLECT_IN_USE) {
     return { word: 'in-use', many: COLLECT_ITEM_MANY['in-use'],
       sentence: `A process still uses ${tmp}, so the temp-root collector leaves it alone.${collectSaid(d.detail, d.word)} `
-        + 'ccrc never stops a process; it asks again later, and this line ends once nothing uses it.' };
+        + 'Overlord never stops a process; it asks again later, and this line ends once nothing uses it.' };
   }
   if (v.hold !== null) {
     if (COLLECT_HOLD_UNVOUCHED.includes(v.hold.why)) return 'unvouched';
@@ -1491,12 +1491,12 @@ function collectItemOf(id: string, v: CollectAttentionView, recordsSubsumed: boo
       sentence: `Another ccd process has held this id’s reap lock, ~/.cc-sessions/.reap-${id}.lock, for at least `
         + `${CEILING_MIN} minutes, so the temp-root collector leaves ${tmp} alone.${collectSaid(d.detail, d.word)} A reap, `
         + 'reclaim, expiry, restore or collection of it may still be running, or a killed one left a process holding '
-        + 'the lock; ccrc asks again later.' };
+        + 'the lock; Overlord asks again later.' };
   }
   if (d !== null && d.word === COLLECT_REGISTERED) {
     return { word: 'registered', many: COLLECT_ITEM_MANY.registered,
       sentence: `A registry row of this id, or what one left behind, has stood for at least ${CEILING_MIN} minutes, so `
-        + `the temp-root collector treats ${tmp} as that workspace’s and leaves it alone. ccrc asks again later; this `
+        + `the temp-root collector treats ${tmp} as that workspace’s and leaves it alone. Overlord asks again later; this `
         + 'line ends once the id is free.' };
   }
   if (v.viewerSince !== null) {
@@ -1540,7 +1540,7 @@ function collectBoxItems(b: CollectBoxFacts, unvouched: readonly string[]): Chil
   }
   if (b.refusedNames > 0) {
     line('refused-names', `${b.refusedNames} names under ${COLLECT_BOX_LABELS.tmproots} or `
-      + `${COLLECT_BOX_LABELS.tmpquarantine} are not temp-root ids ccrc acts on (for example a name that begins with a `
+      + `${COLLECT_BOX_LABELS.tmpquarantine} are not temp-root ids Overlord acts on (for example a name that begins with a `
       + `dash, is longer than ${TMPROOT_ID_MAX_CHARS} characters, is not a session id’s shape, or is no quarantine `
       + 'record of one), so the collector never audits them. A person looks at them by hand.');
   }
@@ -1559,11 +1559,11 @@ function collectBoxItems(b: CollectBoxFacts, unvouched: readonly string[]): Chil
   const only = (c: CollectPassClass): number => (answers.every((a) => a === c) ? answers.length : 0);
   if (only('no-document') >= 2) {
     line('no-document', `${answers.length} temp-root audits this pass got no answer from ccd at all, and none got one; `
-      + 'the fleet box or the link to it may be struggling. ccrc keeps asking.');
+      + 'the fleet box or the link to it may be struggling. Overlord keeps asking.');
   }
   if (only('lock') >= 2) {
     line('lock', `${answers.length} temp roots answered this pass that their reap lock could not be opened, and no `
-      + 'audit answered anything else. ccrc keeps asking.');
+      + 'audit answered anything else. Overlord keeps asking.');
   }
   if (b.flockLatched) {
     line('flock', 'ccd on the fleet box answered that flock (util-linux) is unavailable, so the temp-root collector '
@@ -1692,8 +1692,8 @@ export type CollectReadWhat = 'no-document' | 'unreadable' | 'unaccepted';
 
 const COLLECT_READ_SAID: Readonly<Record<CollectReadWhat, string>> = {
   'no-document': 'ccd answered nothing',
-  unreadable: 'ccrc could not read ccd’s answer',
-  unaccepted: 'ccrc could not accept ccd’s answer',
+  unreadable: 'Overlord could not read ccd’s answer',
+  unaccepted: 'Overlord could not accept ccd’s answer',
 };
 
 /** One row per (id, kind) episode of an answer THIS READER made (spec §5.10): what ccrc could not do, in ccrc's words,
@@ -1701,7 +1701,7 @@ const COLLECT_READ_SAID: Readonly<Record<CollectReadWhat, string>> = {
  *  when it cleans to nothing. The watcher picks it by the answer's KIND, never by a word. */
 export function collectFeedReadBody(id: string, runId: number | null, what: CollectReadWhat, detail: string): string {
   const d = childReclaimDetailText(detail);
-  const said = `${COLLECT_READ_SAID[what]}${d === '' ? '' : `; what ccrc saw: ${d}`}`;
+  const said = `${COLLECT_READ_SAID[what]}${d === '' ? '' : `; what Overlord saw: ${d}`}`;
   return `${collectWho(id, runId)}: ${childReclaimStuckEnd(said)}`;
 }
 

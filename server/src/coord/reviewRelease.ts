@@ -42,7 +42,7 @@ export const REVIEW_RELEASE_HANDLED_NOTE = 'The run it reviewed no longer keeps 
 
 /** The item's step words. */
 export const REVIEW_RELEASE_HOW: readonly string[] = [
-  'Release the workspace: ccrc stops keeping it for the run it reviewed and reclaims it on its next passes, pinning its work under attic refs first.',
+  'Release the workspace: Overlord stops keeping it for the run it reviewed and reclaims it on its next passes, pinning its work under attic refs first.',
   'Or leave it: closing or abandoning the run it reviewed releases it too.',
 ];
 

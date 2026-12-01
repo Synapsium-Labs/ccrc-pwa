@@ -32,7 +32,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { INSTRUMENT, REFINED, SKINS } from '@ccrc/ui';
+import { INSTRUMENT, REFINED, SKINS } from '@overlord/ui';
 import { colourLiteralsIn, filesUnder, parseCss, stripCss, stripJs, type Decl } from './sourceScan';
 
 const REPO = path.join(import.meta.dirname, '..', '..');

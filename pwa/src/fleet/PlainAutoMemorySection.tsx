@@ -7,7 +7,7 @@
 // Every word is L0's (`PLAIN_AUTO_MEMORY_TEXT`), but the not-available line, the Settings sections' one sentence.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Section } from '@ccrc/ui';
+import { Section } from '@overlord/ui';
 import {
   PLAIN_AUTO_MEMORY_CHOICES, PLAIN_AUTO_MEMORY_TEXT as T, isPlainAutoMemoryChoice, type PlainAutoMemoryChoice,
   type PlainAutoMemoryView,

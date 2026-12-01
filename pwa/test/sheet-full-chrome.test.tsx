@@ -1,6 +1,6 @@
 // The full-height sheet (the terminal drawer) keeps main's chrome.
 //
-// FOUR PROPERTIES DRIFTED when the sheet moved into @ccrc/ui, measured in a
+// FOUR PROPERTIES DRIFTED when the sheet moved into @overlord/ui, measured in a
 // rendered build at 390 and 1366, dark and light (`.sheet-panel--full`):
 //
 //   z-index           50 -> 40   the panel carried BOTH `z-sheet` and
@@ -26,7 +26,7 @@
 // handle's `!` dropped -> 1 red; `mt-1` dropped -> 1 red.
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
-import { Sheet } from '@ccrc/ui';
+import { Sheet } from '@overlord/ui';
 
 afterEach(cleanup);
 

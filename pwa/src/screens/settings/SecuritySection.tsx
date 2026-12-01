@@ -1,7 +1,7 @@
 // Settings › Security (settings spec §3.3, §5.5; D-5503): the Sign-in gate card (`SignInGateCard.tsx`), then Your
 // sign-in and This session (`YourSignInCard.tsx`, `ThisSessionCard.tsx`; from Accounts, R2d, D-5508), then the Box
-// token card, then Approvals (D-8382), then Permission prompts (M38, approvals plan §3.1), each a
-// `Section` with its scope. The slot before Box token
+// token card, then Approvals (D-8382), each a `Section` with its scope. Permission prompts (M38, approvals plan §3.1) moved
+// to Settings › Debug (polish wave 214). The slot before Box token
 // is reserved for "Recent account changes".
 // The auth status and the passkey list the cards show are the frame's reads.
 // Linear and Project linking sat here after Box token; they are Settings › Integrations' now (D-8932,
@@ -29,7 +29,6 @@ import { dayClock, elapsedWords } from '../updates';
 import '../../fleet/fleet.css';
 import type { AuthRead, PasskeysRead } from './SettingsDataProvider';
 import { ApprovalsTopologyCard } from './ApprovalsTopologyCard';
-import { ApprovalCensusSection } from '../../fleet/ApprovalCensusSection';
 import { SignInGateCard } from './SignInGateCard';
 import { ThisSessionCard } from './ThisSessionCard';
 import { YourSignInCard } from './YourSignInCard';
@@ -192,7 +191,7 @@ function BoxTokenSection({ view, now, reload }: { view: UpdatesView; now: number
 /** The Security page's body (the heading is the frame's `<h2>`): the Sign-in gate card over the frame's one status
  *  read; Your sign-in and This session while that read says the gate is armed (absent while it is off, unread or
  *  pending, the gate card saying why: spec §5.5's table); then the Box token card over its one /api/updates poll; then
- *  the pointer to Integrations, Approvals and Permission prompts. */
+ *  the pointer to Integrations and Approvals. */
 export function SecuritySection({ poll, auth, passkeys, refreshAuth }: {
   poll: UpdatesPoll; auth: AuthRead; passkeys: PasskeysRead; refreshAuth: () => void;
 }): ReactNode {
@@ -223,8 +222,6 @@ export function SecuritySection({ poll, auth, passkeys, refreshAuth }: {
       {/* Approvals (D-8382): one read-only line on where approval rulings are minted and signed. It reads the
           overrides route itself, so it waits on neither poll. */}
       <ApprovalsTopologyCard />
-      {/* Permission prompts (M38), after Approvals: the census counter, read only. It reads its own route. */}
-      <ApprovalCensusSection />
     </>
   );
 }

@@ -12,7 +12,7 @@ import type { ReactNode, RefObject } from 'react';
 import type { NodeWire, ReleaseWire } from '../../../shared/api';
 import { SETTLED_UPDATE_STATES } from '../../../shared/api';
 import { compareReleaseTags } from '../../../shared/semver';
-import { QuickConfirm } from '@ccrc/ui';
+import { QuickConfirm } from '@overlord/ui';
 import { ApiError, api, updateErrorText } from '../lib/api';
 import type { ResultTone } from './settingsText';
 

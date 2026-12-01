@@ -5,7 +5,7 @@
 // `step-up-required`). It hides once the guard reads coherent, and when the read fails (the Overlord's own doors say why). The
 // Overlord's place mounts it with one line (home B).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
 import { ApiError, api } from '../lib/api';

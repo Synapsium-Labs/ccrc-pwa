@@ -25,14 +25,14 @@ describe('the digest\'s closes line', () => {
     closed(s, 'programme-8', 1, 'operator', 'abandon:overtaken', 1700);   // a person's close is not the lane's
     closed(s, 'programme-9', 1, 'sweep', 'expired:never-started', 9000);     // outside the window
     const built = buildDigest(s, 1000, 2000);
-    expect(built.ok && built.digest.closes).toEqual({ total: 7, line: 'ccrc closed 7 stuck runs (5 never started, 2 review of finished work)' });
+    expect(built.ok && built.digest.closes).toEqual({ total: 7, line: 'Overlord closed 7 stuck runs (5 never started, 2 review of finished work)' });
   });
 
   it('a sweep close with no detail reads another reason, and one run reads the singular', () => {
     const s = store();
     closed(s, 'programme-a', 1, 'sweep', null, 1500);
     const built = buildDigest(s, 1000, 2000);
-    expect(built.ok && built.digest.closes).toEqual({ total: 1, line: 'ccrc closed 1 stuck run (1 another reason)' });
+    expect(built.ok && built.digest.closes).toEqual({ total: 1, line: 'Overlord closed 1 stuck run (1 another reason)' });
   });
 
   it('nothing closed, no line', () => {
@@ -44,7 +44,7 @@ describe('the digest\'s closes line', () => {
   it('the push body carries the line after the decisions, and only when given', () => {
     const totals = { decisions: 2, answers: 2, allows: 0, denies: 0, handOvers: 0, lapses: 0, guardForbidden: 0, calls: 0 };
     expect(digestPushCopy('2026-11-09', totals).body).toBe('2 answered — tap to review and correct');
-    expect(digestPushCopy('2026-11-09', totals, 0, 'ccrc closed 1 stuck run (1 never started)').body)
-      .toBe('2 answered — ccrc closed 1 stuck run (1 never started) — tap to review and correct');
+    expect(digestPushCopy('2026-11-09', totals, 0, 'Overlord closed 1 stuck run (1 never started)').body)
+      .toBe('2 answered — Overlord closed 1 stuck run (1 never started) — tap to review and correct');
   });
 });

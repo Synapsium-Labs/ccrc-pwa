@@ -51,7 +51,7 @@ describe('collectAttentionItems — one item per id, each at its own threshold (
     const a = one(view({ deferral: { word: 'in-use', detail: `pid 7 (tmux: server) holds /proc/7/fd/3${NL}${RLO}x`, since: NOW } }));
     expect(a).toEqual({ kind: 'collect', sessionId: 'demo-a', runId: 41, word: 'in-use', sentence:
       'A process still uses its temp root /h/tmp-root/demo-a, so the temp-root collector leaves it alone. What ccd '
-      + 'said: pid 7 (tmux: server) holds /proc/7/fd/3 x. ccrc never stops a process; it asks again later, and this '
+      + 'said: pid 7 (tmux: server) holds /proc/7/fd/3 x. Overlord never stops a process; it asks again later, and this '
       + 'line ends once nothing uses it.' });
   });
 
@@ -99,7 +99,7 @@ describe('collectAttentionItems — one item per id, each at its own threshold (
     expect(one(view({ witnessRun: null, terminal }))).toEqual({ kind: 'collect', sessionId: 'demo-a', runId: null,
       word: 'witness-mismatch', sentence: 'Its temp root /h/tmp-root/demo-a: ccd’s last terminal answer for it was '
         + `witness-mismatch, which said: “${lcRefusalWord('witness-mismatch')}” What ccd said: witness unreadable. `
-        + 'ccrc asks again on a long, capped schedule.' });
+        + 'Overlord asks again on a long, capped schedule.' });
     expect(one(view({ terminal, deferral: { word: 'in-use', detail: 'pid 7', since: NOW } }))?.word).toBe('witness-mismatch');
     expect(one(view({ terminal: runOf('terminal', 'containment-unproven', 1, true) }))!.sentence)
       .toContain('ccd’s last terminal answer for it was containment-unproven, which means');
@@ -140,7 +140,7 @@ describe('collectAttentionItems — one item per id, each at its own threshold (
 
 describe('whose words a sentence quotes: ccd’s, or ccrc’s own (spec §5.10)', () => {
   const SAW = 'ws-collect reported collecting demo-other, not demo-a';
-  const ccrcsOwn = 'keep failing (ccrc could not accept ccd’s answer). What ccrc saw: ws-collect reported collecting demo-other, not demo-a.';
+  const ccrcsOwn = 'keep failing (Overlord could not accept ccd’s answer). What Overlord saw: ws-collect reported collecting demo-other, not demo-a.';
 
   it('a verb failure this reader made reads as ccrc’s: no empty brackets, and no “What ccd said”', () => {
     const s = one(view({ verbFailed: runOf('verb-failed', '', 4, false, SAW) }))!.sentence;
@@ -155,9 +155,9 @@ describe('whose words a sentence quotes: ccd’s, or ccrc’s own (spec §5.10)'
     ['no-document, from an audit', 'failing', 'no-document'],
     ['unreadable, from an audit', 'failing', 'unreadable'],
   ])('%s: its detail is what ccrc saw, never what ccd said', (_what, run, word) => {
-    const r = runOf(run, word, 4, false, 'text ccrc saw');
+    const r = runOf(run, word, 4, false, 'text Overlord saw');
     const s = one(view(run === 'failing' ? { failing: r } : { verbFailed: r }))!.sentence;
-    expect(s).toContain(' What ccrc saw: text ccrc saw.');
+    expect(s).toContain(' What Overlord saw: text Overlord saw.');
     expect(s).not.toContain('What ccd said');
   });
 
@@ -167,7 +167,7 @@ describe('whose words a sentence quotes: ccd’s, or ccrc’s own (spec §5.10)'
     expect(one(view({ failing: runOf('failing', 'device', 1, true, 'a mount') }))!.sentence).toContain('What ccd said: a mount.');
     const t = one(view({ terminal: runOf('terminal', 'witness-mismatch', 1, true, 'w') }))!.sentence;
     expect(t).toContain('What ccd said: w.');
-    expect(t).not.toContain('What ccrc saw');
+    expect(t).not.toContain('What Overlord saw');
   });
 
   it('a word made only of characters a sentence may not carry reads as one this build cannot show, never as empty brackets', () => {
@@ -186,7 +186,7 @@ describe('whose words a sentence quotes: ccd’s, or ccrc’s own (spec §5.10)'
     expect(result).toEqual({ kind: 'failed', token: '', detail: saw });
     const e = [2, 3, 4, 5].reduce((x, gen) => collectAfterAct(x, result, step(gen * 1000, gen)), collectFirstSighting(1));
     const sentence = one(collectAttentionViewOf(e))!.sentence;
-    expect(sentence).toContain(`keep failing (ccrc could not accept ccd’s answer). What ccrc saw: ${saw}.`);
+    expect(sentence).toContain(`keep failing (Overlord could not accept ccd’s answer). What Overlord saw: ${saw}.`);
     expect(sentence).not.toContain('What ccd said');
     expect(sentence).not.toContain('()');
   });
@@ -422,7 +422,7 @@ describe('the merge: reclaim over collector over leaf-kept, with second clauses 
 
   it('the clips clause and the collapsed sentence, verbatim', () => {
     expect(childReclaimClipsSecond('X')).toBe('Also, an earlier reclaim of this id may have left a clips directory on '
-      + 'disk: X. ccrc never removes the clips directory; a person removes it once nothing still uses it.');
+      + 'disk: X. Overlord never removes the clips directory; a person removes it once nothing still uses it.');
     expect(childReclaimCollectManySentence(6, 'L')).toBe('6 temp roots are listed for the same reason. For each one: L');
   });
 
