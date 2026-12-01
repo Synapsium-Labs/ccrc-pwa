@@ -574,7 +574,8 @@ It renders the `stops` Sheet, marked `data-docs-drawer`, with the page's name as
 `DocsHostContext` with the drawer adapter. It starts at `rest`, or `expanded` when rest would be under 320 px. Escape
 (`onEscapeKeyDown`) closes an open figure first (spec §6.1). At close it discards the Docs screen and the host. While
 `suspended` it renders no Sheet, and its `returnFocus` answers `'nothing'` (spec §7.4); otherwise it answers the opener when
-it is still in the document, else `fallbackFocus()`.
+it is still in the document, else the element that was focused when the opening mounted, when that is still in the document
+(spec §6.3), else `fallbackFocus()`.
 
 `DocsScreen`'s `surface: 'page' | 'drawer'` (default `'page'`): on `'drawer'` it sets no `setReaderModeHandle`, hands
 `useReaderMode` `NO_READER_PLACES`, provides no `ReaderModeContext`, and tells `DocsReading` to provide no portal.
@@ -584,6 +585,10 @@ drawer host and the stop, so a new opening starts fresh while a suspension keeps
 renders no Sheet). The drawer, not the session screen, holds the stop. On `'drawer'` the screen provides `ReaderModeContext`
 with `null` (the context's own default, which also masks any provider above); `DocsReading` takes `portal={false}` and then
 draws no portal element. An optional `testSeam` prop passes the screen's test loaders through; the app never sets it.
+A later opening under the same token (spec A3, the drawer reused) is a new `open` object, which the inner part follows in
+place, as a link inside the drawer would be (the review of wave 2, F4). The too-short test reads the design system's one
+rest share, `SHEET_REST_SHARE` (exported from `@overlord/ui`), of the window's height less the keyboard's inset, as the arm
+sizes rest (F11).
 
 `pwa/src/lib/plainClick.ts` exports `isPlainClick`, moved from `DocLink.tsx`, which imports it back.
 
@@ -611,6 +616,11 @@ draws no portal element. An optional `testSeam` prop passes the screen's test lo
 
   In `docs-links.test.tsx`, the fragment `href` it pins becomes the page's address plus the fragment; on the page that
   resolves to the same absolute address. Run. Expected: FAIL on the new cases.
+
+  As built: this step did not run first. `docs-drawer.test.tsx` was written after the code, so its cases have no red of
+  their own; its mutation rows (the provider dropped, the reading portal left on, the give-back ignoring `suspended`), each
+  measured alone in the task note and reproduced by the review of wave 2, are the recorded proof that each case bites. The
+  coordinator records it as a departure from the plan's order, with no number.
 - [ ] **Step 2: Implement.** `docsDrawer.css` sizes the reader under `.docs-drawer` (spec §5.3) and is imported by
   `DocsDrawer.tsx`. Run. Expected: PASS. Then run `docs-screen`, `docs-own-tab`, `reader-mode`, `reader-frame` and
   wave 1's characterization file unchanged.
@@ -633,14 +643,21 @@ draws no portal element. An optional `testSeam` prop passes the screen's test lo
 3. Else: `inAppClick`, as today.
 
 `SessionScreen` (spec §6.4), through one hook of a file of its own, `pwa/src/session/useSessionDocsDrawer.ts` (so the held
-screen takes seven additive hunks: three imports, the keyboard flag, one hook call, the opener's provider, the region
-attributes and the drawer's mount):
+screen takes seven hunks: three imports, the keyboard flag, one hook call, the opener's provider, the region attributes and
+the drawer's mount; as built, 21 lines in and 4 out, and the keyboard flag's hunk rewrites four of `main`'s lines, the tail
+of `useKeyboardInsets`' doc comment, its signature, its body and `const kbInset = useKeyboardInsets();`, which becomes three
+lines; every other hunk only adds):
 - holds the drawer's opening (address, opener, suspended; the stop is the drawer's own) and its token in a ref, written before
   `pushHereWith(DRAWER_ENTRY_KEY, token)`; its `onPop` subscriber reads the ref, never state, and acts on
   `drawerEntryOnPop`; a suspended drawer keeps the token;
 - has one close, latched: the first call clears the ref; the control, Escape, a drag and the scrim step back once;
-  a pop, `onLeave` (`navigate(href, { replace: true })`), a suspension and an unmount never do;
-- steps off a dead drawer entry on mount, latched by a ref so a development double mount steps back once;
+  a pop, `onLeave` (`navigate(href, { replace: true })`), a suspension and an unmount never do. As built (the review of wave
+  2, F1): a browser may refuse the push, and the drawer then opens with no entry of its own, so the close and the leave ask
+  the decider (`drawerEntryOnClose`, `drawerEntryOnLeave`) whether the entry shown is the open drawer's, read from its token
+  after the push and never from the push call returning. With none on top a close makes no history call and a leave pushes;
+- a second opening while the drawer stands keeps the token and the first opener, and the drawer shows its document (F4);
+- steps off a dead drawer entry on mount, latched by a ref so a development double mount steps back once, by asking
+  `drawerEntryOnPop` (F10);
 - provides the opener around everything it renders, `SessionFlows` included, and mounts `DocsDrawer` beside
   `TerminalDrawer`;
 - follows `useAuthLost()` into `DocsDrawer`'s `suspended` (the drawer's `returnFocus` then answers `'nothing'`, Task 2.5);
@@ -672,6 +689,11 @@ on you item 3; if the operator chose the palette, this edit is dropped).
     once it is gone; Back while suspended closes it; regained reopens it.
 
   Run. Expected: FAIL on every new case.
+
+  As built: this step did not run first. `docs-drawer-seam.test.tsx` was written after the code, so its first 40 cases have
+  no red of their own; its mutation rows (eight breaks, each alone, in the task note, reproduced by the review of wave 2) are
+  the recorded proof that each case bites. The coordinator records it as a departure from the plan's order, with no number.
+  The cases the review's fix round added (a refused push, a second opening) did run red first.
 - [ ] **Step 2: Implement.** Run. Expected: PASS. Then the mutant: put the opener before the host in `useTabLink`;
   expected FAIL on the test anchor's case; restore.
 - [ ] **Step 3: Run unchanged:** `chat-links`, `session-flows`, `session-actions-sheet`, `docs-tab-links`,
@@ -821,4 +843,6 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
 
 ## Deviations found
 
-None. No number was issued for this plan, and none is used.
+None numbered. No number was issued for this plan, and none is used. One departure from the plan's order is recorded where it
+happened, by the coordinator's ruling on the review of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so
+those cases have no red of their own, and their mutation rows stand as the proof (Task 2.5 Step 1, Task 2.6 Step 1).

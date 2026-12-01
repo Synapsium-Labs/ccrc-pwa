@@ -146,7 +146,9 @@ once and starts no view transition; a refused `pushState` throws to its caller. 
 ## Task 2.5: the drawer (`pwa/src/docs/DocsDrawer.tsx` and its words and stylesheet)
 
 `docs-links` was red first on the fragment `href` (6 failed, 58 passed) and green after the `DocLink` change (64). The new
-`docs-drawer` file (26 cases) was written after `DocsDrawer.tsx`, so it has no recorded red of its own; its mutants stand in:
+`docs-drawer` file (26 cases) was written after `DocsDrawer.tsx`, so it has no recorded red of its own; its mutants stand in
+(a departure from the plan's order, which the coordinator records with no number after the review of wave 2; the plan's Task
+2.5 Step 1 says so):
 
 | Mutant | Red cases |
 |---|---|
@@ -162,7 +164,8 @@ address and the expanded stop. Unchanged, each alone: `docs-screen` 142, `docs-o
 click case pins the drawn `href` attribute (`#sec`), which the plan's change of the fragment arm turns into the address plus
 the fragment (the same absolute address on the page). That one expectation was put to the coordinator, who ruled that the
 plan decides it (one rule for the component, on the page and in the drawer): it was changed alone, with a comment saying the
-attribute moved by design, and the file then passed 26 of 26; the real-Chrome characterization file is untouched. The
+attribute moved by design, and the file then passed 26 of 26; the real-Chrome characterization file's code and expectations
+are unchanged (Task 0 rewrote seven of its comment lines, wave 1's leftover words, and nothing else). The
 ruling's three conditions: (1) the address includes the query: `docs-links`' same-page table already reads a page opened
 with a ref or view query and pins path, query and fragment (its title, which still said "the bare fragment", now says so);
 (2) a search of `pwa/src` and `ui/src` (scripts, components and stylesheets) for anything that selects or tests a link by an
@@ -176,15 +179,21 @@ splitter in `DocsDrawer.tsx` was folded back onto the adapter's, exported (one s
 
 ## Task 2.6: the opener, the session screen and the link seam
 
-The session screen was held by the overview card's wave. Its packet (seven additive hunks against `main` at `7ce61d5395`)
-went to the holder after the two coordinators agreed the terms (additive hunks only, the holder's lines win, the second
-lander re-places its own), and was applied byte for byte after the holder's yes. The drawer's state machine lives in a file
+The session screen was held by the overview card's wave. Its packet (seven hunks against `main` at `7ce61d5395`, 21 lines
+in and 4 out) went to the holder after the two coordinators agreed the terms (the holder's lines win, the second lander
+re-places its own), and was applied byte for byte after the holder's yes. Six hunks only add: the imports, the hook call, the
+opener's provider (no re-indent), the region attributes on the `.chat` element and the drawer's mount after
+`TerminalDrawer`. The keyboard flag's hunk rewrites four of `main`'s lines: the tail of `useKeyboardInsets`' doc comment, its
+exported signature, its body, and `const kbInset = useKeyboardInsets();`, which becomes three lines. None of the four is the
+overview card wave's (they date from the header and keyboard work), and the keyed `chat` and `OverviewCard` children keep
+their order. The drawer's state machine lives in a file
 of this wave's own (`pwa/src/session/useSessionDocsDrawer.ts`), so the screen takes one hook call, the opener's provider,
 the drawer's mount, the region attributes on the `.chat` element itself and the keyboard flag. `useKeyboardInsets`, the
 screen's own wrapper, takes an optional `active` (default true); the shared `lib/keyboard.ts` already took it and is not
 edited, so every other caller is unchanged. Ctrl or Cmd+K is one check in `useShortcuts`.
 
-`pwa/test/docs-drawer-seam.test.tsx`: 40 cases, green, written after the code; its mutants, each alone and undone:
+`pwa/test/docs-drawer-seam.test.tsx`: 40 cases, green, written after the code (the same recorded departure as Task 2.5's;
+the plan's Task 2.6 Step 1 says so); its mutants, each alone and undone:
 
 | Mutant | Red cases |
 |---|---|
@@ -229,6 +238,8 @@ The first runs were red on two cases at both widths, and one of them was a real 
   frame scrolls about 1000 px in the drawer, and the stop and the session stay.
 
 Then three runs in a row: 72 passed (72), three times (340 s, 350 s, 389 s); `chat-links.browser` 14, `browser-dist` 21.
+Those three runs are the worker's own and were not repeated by the review; the review of wave 2 measured 72 of 72 in one
+run of the whole browser suite at `b1efc12d3c`.
 Earlier, each alone and with the same code: `docs-host-characterization.browser` 2, `reader-places.browser` 10,
 `docs-own-tab.browser` 17, `docs-compact-head.browser` 160 (1 skipped).
 
@@ -308,6 +319,67 @@ The coordinator's three focus situations:
 - Closing the drawer gives the focus to the link that opened it, or to the chat region. This is unchanged, and covered by
   the drawer browser file's Escape and close cases.
 
+## Fix round 1: the review of wave 2 (`b1efc12d3c`), by the coordinator's rulings
+
+Each finding, and what changed:
+
+- **F1, a refused push.** A browser may refuse `pushState` (a rate limit, a SecurityError). The hook only logged, so a close
+  stepped Back off the session's own entry and a leave replaced it. Now the drawer still opens, with no entry, and a close or
+  a leave asks the decider whether the entry shown is the open drawer's (`drawerEntryOnClose`, `drawerEntryOnLeave` in
+  `drawerEntry.ts`), read from the entry's token after the push, never from the call returning (it can throw after writing
+  the entry). With none on top a close makes no history call and a leave pushes. The browser's own Back in that state leaves
+  the session, and the pop closes the drawer with it; the hook's comment says so.
+  - Red first, in jsdom: the seam cases for a refused push's Close, Escape and scrim (3) and its leave (1) failed on the old
+    hook. The throw-after-written case and the leave control passed before and after.
+  - Mutants, each alone: a close that always steps back, 3 red; a leave that always replaces, 1 red.
+  - In Chrome, a refused push opens the drawer with no entry, and its Close leaves the history as it was, at both widths. A
+    close that always steps back turned it red: the tab left the session for the page before it.
+- **F4, a second opening shows its document.** A second opening while the drawer stands shows the new document in the same
+  drawer under the same entry, as a follow inside the drawer, and the first opener keeps the give-back.
+  - The seam case was red first: the second document was never shown.
+  - Mutants: the reuse branch deleted (the reviewer's, which no case caught before), 1 red; the drawer's follow removed,
+    1 red; the give-back moved to the second opener, 1 red.
+  - No person can reach it before wave 3: the open drawer is modal, and no command consults the opener yet.
+- **F2, the order of Tasks 2.5 and 2.6.** Ruled as built, with no number. The plan's Task 2.5 and 2.6 Step 1 and its
+  Deviations section say what happened, and the coordinator ledgers it as a departure from the plan's order.
+- **F3, the pull request body.** It now says which suites ran at which tip, gives `sheet-stops` as 58 cases, and states vaul's
+  real close rule: past about 0.4 px/ms average speed or a quarter of the height.
+- **F5, the chat region.**
+  - `chat.css` turns base.css's ring off the chat root, as shell.css and fleet.css do. The file is under the overview card's
+    next wave's claim, whose holder agreed these seven lines; they were applied byte for byte.
+  - A Chrome case (the link gone, Escape) asserts the region takes the focus with `outline-style: none`. It went red with the
+    rule removed (`solid`).
+  - The label is unchanged: spec §6.3 fixes it ("an accessible name from the session's display name"), so this round
+    changes nothing there and tells the coordinator.
+- **F6 and F7, the note's words.** Task 2.6 above now gives the session screen's hunks exactly. Task 2.5 says the Chrome
+  characterization file's comments changed in Task 0 and nothing else did.
+- **F8, the call-site table.**
+  - Its DocLink row reads the drawn address too, and a new row, "the visit is opened for the host's here()", holds the reader
+    frame's visit document.
+  - Each break (the site reading the page's address by name), alone: 1 red in its own row of 18; restored.
+- **F10, the mount step-off.** It asks `drawerEntryOnPop`; the hook decides nothing.
+- **F11, one rest share.** `SHEET_REST_SHARE` is exported from `@overlord/ui`, and the drawer's too-short test subtracts the
+  keyboard's inset as the arm does. A case with a 300 px keyboard on a 768 px window was red first (rest, not expanded).
+- **F12, the give-back's middle choice.** The plan's give-back text gains the element focused when the opening mounted.
+- **F13, a wait that could not throw.** The Escape case now waits for the reader mount's promise, after which the visit has
+  kept the mount.
+- **F14, the opener's header.** It says `useTabLink` alone consults the opener today.
+- **F15, the suspended Back.** "Back while suspended" asserts the forward step-off as every other close does.
+- **F16 and F17, as the reviewer measured.**
+  - F16: a Close and a re-open in one task end with the drawer closed and the entry as before the open. The re-open is lost,
+    and no person can click inside that window.
+  - F17: the three runs of Task 2.7 are the worker's own; the review measured 72 of 72 in one run.
+- **F9** stays the recorded follow-up below (`inAppClick` onto `lib/plainClick.ts`).
+
+Measured on the round's tree, through the test slice:
+- the design system's and the app's typechecks exit 0;
+- in jsdom, every `sheet-*` file, `docs-drawer`, `docs-drawer-seam`, `docs-drawer-history`, `drawer-docs-host`,
+  `drawer-entry`, `router-push-here`, `docs-host-sites`, `docs-host-provided`, `docs-host-characterization`, `docs-links`,
+  `chat-links`, `session-flows` and `docs-tab-links`: 24 files, 550 passed. `contrast` alone: 383 passed;
+- in real Chrome, `docs-drawer.browser`: 76 passed (72 and four new cases: F1 and F5 at both widths). Also
+  `content-focus-ring`, `chat-links`, `sheet-desktop-arm`, `sheet-focus-ring`, `sheet-footer`, `sheet-stack-hide`,
+  `confirm-focus`, `page-head-focus` and `refined-bar`: 9 files, 225 passed.
+
 ## Deviations and notes for the ledger
 
 - No deviation number was needed. Against the plan as merged, these are as-built details the plan now names: the `stops`
@@ -316,4 +388,7 @@ The coordinator's three focus situations:
   `pwa/src/session/useSessionDocsDrawer.ts`; the body out of the hit test during a handle gesture.
 - One ruling of the coordinator's: the fragment link draws the host's address plus the fragment on the page too, so wave
   1's jsdom characterization file changed one expectation (above, Task 2.5).
+- One departure from the plan's order, recorded with no number by the coordinator's ruling on the review of wave 2:
+  `docs-drawer.test.tsx` (Task 2.5) and `docs-drawer-seam.test.tsx` (Task 2.6) were written after the code, and their
+  mutation rows stand as the proof. The fix round's own cases ran red first.
 - The plan and this note are edited by several commits of this branch; the head commit of the push carries `Ledger-Edit:`.
