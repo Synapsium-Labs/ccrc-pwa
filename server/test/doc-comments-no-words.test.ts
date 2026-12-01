@@ -1,7 +1,9 @@
 // No words leak (spec 2026-11-30-docs-section-comments-design.md §9's visibility, §11 T7; plan SC2.4 and Global Constraints): the
 // words of a comment, its label and its path never reach a log line, a refusal body, a notice or a push. Two halves:
-//   * THE SCAN, over the comment files' source: every log, refusal, mail and push call names no `text`, `label` or `path`. A
-//     planted call that does goes red (the CONTROL rows).
+//   * THE SCAN, over the comment files' source: every log, refusal, mail and push call names no `text`, `label` or `path`, no
+//     name the file binds to one, no serialised object and no whole request or row. A planted call that does goes red (the
+//     CONTROL rows; SC2's last review added four shapes: a quote inside a template, a serialised object, bracket access and a
+//     renamed destructure).
 //   * THE RUN, not argued: over the real `buildServer`, a comment whose text, heading and path carry a marker is accepted, and a
 //     second one with the same marker is refused; the marker is then found in `doc_comments` alone, across every table of
 //     coord.db, every file of the fixture HOME other than the database itself, every console line and every HTTP answer.
@@ -22,22 +24,100 @@ const FILES = [
 /** The calls whose arguments leave the server as a log line, a refusal, a mail or a push. */
 const SINKS = /\b(console\.(?:warn|log|error|info)|refuseRoute|log|warn|insertSystemMailTx|notify|pushOne|docCommentNoticeBody|docCommentSubject)\s*\(/g;
 const WORDS = /(?<![\w'-])(text|label|path)\b/;
-// Only skip keys at the start of an object member, not the value before a ternary colon.
-const WORD_KEYS = /([,{]\s*)(?:text|label|path)\s*:/g;
+// Only skip keys at the start of an object member, not the value before a ternary colon (a key is a name, not a value).
+const WORD_KEYS = /([,{]\s*)[A-Za-z_$][\w$]*\s*:/g;
+/** A whole object handed to a sink as text (SC2 review F6): its words go with it. */
+const SERIALISERS = /\b(?:JSON\.stringify|inspect|format)\s*\(/;
+/** The names that hold a whole request, comment, heading or row in these files, caught bare (concatenated or spread), never
+ *  through a member (`ask.requestId` is a field, not the object). */
+const CARRIERS = /(?<![\w$'-])(?<!(?:^|[^.])\.)(?:ask|body|parsed|admitted|heading|row|comment|prior|answer|record)(?![\w$])(?!\s*(?:\.|\?\.|\[))/;
 
-/** Each sink call in `src` with its argument text (balanced parentheses), and whether the arguments name a word. */
+/** The end (exclusive) of the `${…}` or `(…)` group whose opener sits just before `from`: brackets counted, strings skipped. */
+function groupEnd(src: string, from: number, open: string, close: string): number {
+  let depth = 1;
+  let i = from;
+  while (i < src.length && depth > 0) {
+    const c = src[i]!;
+    if (c === "'" || c === '"' || c === '`') { i = stringEnd(src, i); continue; }
+    if (c === open) depth++;
+    else if (c === close) depth--;
+    i++;
+  }
+  return i;
+}
+
+/** The index just past the string literal that opens at `at` (a template's `${…}` groups skipped whole). */
+function stringEnd(src: string, at: number): number {
+  const q = src[at]!;
+  let i = at + 1;
+  while (i < src.length && src[i] !== q) {
+    if (src[i] === '\\') { i += 2; continue; }
+    if (q === '`' && src[i] === '$' && src[i + 1] === '{') { i = groupEnd(src, i + 2, '{', '}'); continue; }
+    if (q !== '`' && src[i] === '\n') break;
+    i++;
+  }
+  return i + 1;
+}
+
+/** A call's arguments as code: each string's literal text becomes `''`, a template's `${…}` expressions stay code (so a quote
+ *  inside a template hides nothing, F6), and a quoted name in bracket access stays a name (`x['text']` reads `x[text]`). */
+export function codeOf(src: string): string {
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i]!;
+    if (c === "'" || c === '"') {
+      const end = stringEnd(src, i);
+      const lit = src.slice(i + 1, end - 1);
+      out += /\[\s*$/.test(out) && /^[\w$]+$/.test(lit) ? lit : "''";
+      i = end;
+    } else if (c === '`') {
+      out += "''";
+      let j = i + 1;
+      while (j < src.length && src[j] !== '`') {
+        if (src[j] === '\\') { j += 2; continue; }
+        if (src[j] === '$' && src[j + 1] === '{') {
+          const k = groupEnd(src, j + 2, '{', '}');
+          out += ` + (${codeOf(src.slice(j + 2, k - 1))}) + ''`;
+          j = k;
+          continue;
+        }
+        j++;
+      }
+      i = j + 1;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+/** The names a file binds to a word (F6): a renamed destructure (`{ text: t }`) and an alias of a member (`const p = x.path;`). */
+export function aliasesOf(src: string): string[] {
+  const out = new Set<string>();
+  for (const m of src.matchAll(/\b(?:const|let|var)\s*\{([^}]*)\}\s*=/g)) {
+    for (const a of m[1]!.matchAll(/\b(?:text|label|path)\s*:\s*([A-Za-z_$][\w$]*)/g)) out.add(a[1]!);
+  }
+  for (const m of src.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)(?:\s*:[^=;\n]+)?\s*=\s*[\w$.?]*\??\.(?:text|label|path)\s*;/g)) {
+    out.add(m[1]!);
+  }
+  return [...out];
+}
+
+/** Each sink call in `src` with its argument text (balanced parentheses), and whether the arguments name a word, a name the
+ *  file binds to one, a serialised object or a whole carrier. */
 export function leakingCalls(src: string): string[] {
+  const aliases = aliasesOf(src);
+  const named = aliases.length === 0 ? null : new RegExp(`(?<![\\w$'-])(?<!(?:^|[^.])\\.)(?:${aliases.join('|')})(?![\\w$])`);
   const out: string[] = [];
   for (const m of src.matchAll(SINKS)) {
-    let depth = 1;
-    let i = m.index! + m[0].length;
-    const start = i;
-    for (; i < src.length && depth > 0; i++) {
-      if (src[i] === '(') depth++;
-      else if (src[i] === ')') depth--;
+    const start = m.index! + m[0].length;
+    const raw = src.slice(start, groupEnd(src, start, '(', ')') - 1);
+    const args = codeOf(raw).replace(WORD_KEYS, '$1:');
+    if (WORDS.test(args) || named?.test(args) || SERIALISERS.test(args) || CARRIERS.test(args)) {
+      out.push(`${m[1]}(${raw.trim().slice(0, 80)})`);
     }
-    const args = src.slice(start, i - 1).replace(/'[^'\n]*'|`[^`$]*`/g, "''");
-    if (WORDS.test(args.replace(WORD_KEYS, '$1:'))) out.push(`${m[1]}(${args.trim().slice(0, 80)})`);
   }
   return out;
 }
