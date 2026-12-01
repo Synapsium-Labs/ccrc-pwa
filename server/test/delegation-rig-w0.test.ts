@@ -1701,6 +1701,25 @@ describe('the Kit W3 role scenarios and the hand run (Task 6)', () => {
     expect(JSON.stringify(rep).split('KIT-W3-KIT-REPEAT-LANE-ENV-CANARY').length - 1).toBe(1);
   }, 120_000);
 
+  it('the baseline first launch is the same home with no kit: no kit flag, no kit settings, hashHome, one prompt', () => {
+    const base = readKit('kit-w3-baseline-first-launch');
+    expect(rigsh(['check-scenario', path.join(RIG, 'scenarios-overlord', 'kit-w3-baseline-first-launch.json')]).status).toBe(0);
+    expect(base.scenario).toBe('kit-w3-baseline-first-launch');
+    expect(base.launch.args).toEqual(['--dangerously-skip-permissions', '--debug-file', '@RIG_ROOT@/logs/claude-debug.txt']);
+    expect(JSON.stringify(base)).not.toMatch(/--setting-sources|--plugin-dir|@RIG_KIT_SETTINGS@|@RIG_KIT_CCRC@/);
+    expect(base.hashHome).toBe(true);
+    const strip = (s: Record<string, any>): Record<string, any> => {
+      const c = structuredClone(s);
+      for (const k of ['scenario', 'steps', 'entries']) delete c[k];
+      delete c.launch.args;
+      c.launch.settings.env.CCRC_KIT_W0_LANE_ENV = 'x';
+      return c;
+    };
+    expect(strip(base), 'the same fixture home as the hand run').toEqual(strip(readKit(KIT_W3_HAND)));
+    expect((base.steps as Record<string, any>[]).filter((s) => s.relaunch !== undefined)).toEqual([]);
+    expect((base.steps as Record<string, any>[]).filter((s) => s.type === 'hand run')).toHaveLength(1);
+  }, 60_000);
+
   it('hash_home writes the sha256 and path of every file under the fixture home, sorted, to snapshots/<name>, copies the config\'s JSON beside it, and sees a changed byte', () => {
     const root = fs.realpathSync(mkTmp('ccrc-dlg-hash-'));
     const home = path.join(root, 'fixhome');
