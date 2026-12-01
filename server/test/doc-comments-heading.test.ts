@@ -123,9 +123,8 @@ describe('the stated residual (spec §4): no parser, so a fence is not seen', ()
 // so a later tightening shows here as a changed test. The harm is D-9219's: a wrong label on a forging client's own comment,
 // through `stripLine`, bounded; the route and the owner do not move.
 describe("D-9219's Setext residual: non-blank lines over a valid underline pass, whatever the renderer makes of them", () => {
-  it('an ATX line, an indented code line, an underline and a table row, each over an underline', () => {
+  it('an ATX line, an underline and a table row, each over an underline', () => {
     expect(label('# Title\n---', 1, 2, 2)).toBe('# Title');
-    expect(label('    code\n===', 1, 2, 1)).toBe('code');
     expect(label('a\n===\n---', 1, 3, 2)).toBe('a ===');
     expect(label('| a |\n---', 1, 2, 2)).toBe('| a |');
   });
@@ -161,8 +160,32 @@ describe('a Setext body whose first line starts with a quote or a list marker is
     expect(label('+1 vote\n===', 1, 2, 1)).toBe('+1 vote');
     expect(label('1.5 points\n===', 1, 2, 1)).toBe('1.5 points');
   });
-  it('a marker at four spaces is indented text, not a marker: the residual stands', () => {
-    expect(label('    - item\n---', 1, 2, 2)).toBe('- item');
+  it('a marker at four spaces is no marker, but the body is indented four: refused by the indent rule below', () => {
+    expect(at('    - item\n---', 1, 2, 2).ok).toBe(false);
+  });
+});
+
+// Review 4546 F1 (the coordinator's ruling: bound it). The Setext arm refuses a body whose FIRST line has four or more
+// leading spaces or a tab among its leading whitespace, as the ATX arm already refuses its line, so both arms keep one indent
+// rule and the four-space row of spec §4 is true for both. The reader renders `Inside` over `---` on a list item's
+// continuation lines at four and at five spaces as a heading inside the item; the composer does not offer it now, and the
+// server refuses it. A later body line's indent is not asked, as a paragraph's continuation line may be indented.
+describe('a Setext body whose first line is indented four or more, or by a tab, is refused', () => {
+  it.each([
+    ['a list continuation at four spaces (the renderer makes a heading)', '- item\n\n    Inside\n   ---\n', 3, 4, 2],
+    ['a list continuation at five spaces, level 1', '- item\n\n     Inside\n   ===\n', 3, 4, 1],
+    ['indented code over an underline', '    code\n===', 1, 2, 1],
+    ['a leading tab', '\tTitle\n===', 1, 2, 1],
+    ['a tab after two spaces', '  \tTitle\n---', 1, 2, 2],
+  ])('%s', (_name, text, line, lineEnd, level) => {
+    expect(at(text, line, lineEnd, level).ok).toBe(false);
+  });
+  it('up to three spaces may lead the first body line, in a list item or not', () => {
+    expect(label('   Title\n===', 1, 2, 1)).toBe('Title');
+    expect(label('- item\n\n  Inside\n  ---\n', 3, 4, 2)).toBe('Inside');
+  });
+  it('a later body line may be indented: only the first is asked', () => {
+    expect(label('Title\n    more\n===', 1, 3, 1)).toBe('Title more');
   });
 });
 
