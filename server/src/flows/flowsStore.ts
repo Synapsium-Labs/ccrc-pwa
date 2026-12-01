@@ -2,8 +2,9 @@
 // SQL only: every function is synchronous over the store's own database handle, and `CoordStore` keeps a one-line
 // delegate for each. No repository and no async wrapper.
 //
-// ONE WRITER: these functions are the only writers of `flows` and `flow_versions`. A published version is
-// INSERTED once and never updated; `publishFlow` takes the next number inside its own transaction.
+// ONE WRITER: these functions are the only writers of `flows`, `flow_versions` and (wave 3b) `flow_outcomes`. A published
+// version is INSERTED once and never updated; `publishFlow` takes the next number inside its own transaction. An outcome
+// row is inserted once and never updated either.
 //
 // THE READ checks shape only (`parseFlowDoc`): a stored document it cannot read is `unreadable` with its
 // reason, never folded into absent or into an empty flow. A throw is `{ ok: false, detail }`.
@@ -156,4 +157,25 @@ export function flowProgrammes(db: DatabaseSync, flowId: number, terminalSql: st
         facts: { programmeState: r.state, works: ws, reviewOpen: review.get(r.slug) !== undefined } };
     });
   });
+}
+
+// ── Wave 3b: the outcomes coordinators report, recorded in shadow ─────────────────────────────────────────────────
+
+export interface FlowOutcomeRow {
+  id: number; program: string; flowId: number; version: number; blockId: string; outcome: string; nextBlock: string;
+  wouldSend: string; byId: string; at: number;
+}
+
+/** Records one reported outcome and what the engine would do next. Inserted once, never updated. */
+export function recordFlowOutcome(db: DatabaseSync, r: Omit<FlowOutcomeRow, 'id'>): number {
+  const res = db.prepare(`INSERT INTO flow_outcomes (program, flowId, version, blockId, outcome, nextBlock, wouldSend, byId, at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(r.program, r.flowId, r.version, r.blockId, r.outcome, r.nextBlock, r.wouldSend, r.byId, r.at);
+  return Number(res.lastInsertRowid);
+}
+
+/** A programme's newest outcome reported against this flow, or null for none. Scoped to the flow, so a programme that
+ *  moved to another flow never shows the old flow's outcome on the new one's page. A throw is `{ ok: false, detail }`. */
+export function lastFlowOutcome(db: DatabaseSync, program: string, flowId: number): FlowsRead<FlowOutcomeRow | null> {
+  return guard(() => (db.prepare('SELECT * FROM flow_outcomes WHERE program = ? AND flowId = ? ORDER BY at DESC, id DESC LIMIT 1')
+    .get(program, flowId) as unknown as FlowOutcomeRow | undefined) ?? null);
 }

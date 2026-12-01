@@ -316,6 +316,34 @@ describe('the programmes on a flow (flows wave 3a)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/^The programmes could not be read: /);
   });
 
+  // Flows wave 3b: the newest outcome the coordinator reported, titled from the version it was reported against.
+  it('shows the last reported outcome, and what the flow would do, as not acted on', async () => {
+    const programmes = [
+      { slug: 'programme-a', title: 'Programme A', version: 1, position: { blockId: null, blockTitle: null, why: 'before the first wave' },
+        lastOutcome: { blockId: 'build', blockTitle: 'Build, as reported', outcome: 'done', nextBlock: 'verify', wouldSend: 'observe verify', at: 1 } },
+      { slug: 'programme-b', title: 'Programme B', version: 1, position: { blockId: null, blockTitle: null, why: 'before the first wave' },
+        lastOutcome: { blockId: 'build', outcome: 'done', nextBlock: 'verify', wouldSend: 'observe verify', at: 2 } },
+    ];
+    stubServer((c) => (c.url.endsWith('/programmes') ? { body: { programmes } } : { body: pinnedAnswer() }));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByText('Programme A')).toBeInTheDocument();
+    expect(screen.getByText('Last reported: Build, as reported → done; the flow would observe verify (not acted on yet)')).toBeInTheDocument();
+    // An older server's outcome carries no title: the block's id.
+    expect(screen.getByText('Last reported: build → done; the flow would observe verify (not acted on yet)')).toBeInTheDocument();
+  });
+
+  // Wave 9's review (round 2): a JSON null position or outcome is "not arrived", never a throw.
+  it('a null position and a null outcome draw as not arrived, and nothing throws', async () => {
+    stubServer((c) => (c.url.endsWith('/programmes')
+      ? { body: { programmes: [{ slug: 'programme-a', title: 'Programme A', version: 1, position: null, lastOutcome: null }] } }
+      : { body: pinnedAnswer() }));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByText('Programme A')).toBeInTheDocument();
+    expect(screen.getByText('Where it is could not be read.')).toBeInTheDocument();
+    expect(screen.getByText('v1 · not on a step')).toBeInTheDocument();
+    expect(screen.queryByText(/^Last reported/)).toBeNull();
+  });
+
   it('asks nothing for a flow no programme pins', async () => {
     const calls = stubServer(() => ({ body: answerFor(skeletonFlowDoc('Mine'), [1]) }));
     render(<FlowsScreen openId={4} />);

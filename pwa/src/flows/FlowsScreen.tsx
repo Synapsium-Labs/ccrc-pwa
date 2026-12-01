@@ -426,14 +426,19 @@ function ProgrammesOnFlow({ id }: { id: number }): ReactNode {
       {rows === 'loading' ? <p role="status">Loading…</p>
         : 'failed' in rows ? <p role="alert">The programmes could not be read: {rows.failed}</p>
         : rows.map((r) => {
-          const pos: FlowPosition | undefined = r.position;
+          // `== null`, not `=== undefined`: a JSON null position (or outcome) reads as not arrived, never a throw.
+          const pos: FlowPosition | null | undefined = r.position;
+          const last = r.lastOutcome;
           return (
             <div key={r.slug} className={LINE}>
               <span className={TITLED}>
                 <span className="text-ink-primary">{r.title}</span>
                 <span className={SECTION_PURPOSE}>{pos?.why ?? 'Where it is could not be read.'}</span>
+                {last != null && (
+                  <span className={SECTION_PURPOSE}>{`Last reported: ${last.blockTitle ?? last.blockId} → ${last.outcome}; the flow would ${last.wouldSend} (not acted on yet)`}</span>
+                )}
               </span>
-              <span className={MONO_META}>{`v${r.version} · ${pos === undefined || pos.blockId === null ? 'not on a step'
+              <span className={MONO_META}>{`v${r.version} · ${pos == null || pos.blockId === null ? 'not on a step'
                 : pos.blockTitle ?? pos.blockId}`}</span>
             </div>
           );
