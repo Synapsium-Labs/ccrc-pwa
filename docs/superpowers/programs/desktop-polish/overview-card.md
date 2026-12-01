@@ -377,3 +377,59 @@ Evidence for this round, at the fix round's code, each run alone through the sup
 | Browser files, each alone, on this box's Chromium: `auth-resume`, `overview-card`, `instrument-fab`, `instrument-desk`, `chat-width`, `helpers-rail`, `session-panel-words`, `delegation-rows`, `lanes-row`, `session-header`, `goals-door-height` | 16, 24, 6, 33, 46, 5, 26, 76, 89, 76 and 29 green (`auth-resume` 16 again after its assertion) |
 | The server's single-definition and ring guards, growth, anchors, citations, D-TBD, ownership, deviation refs and the ledger guard's suite | 75 files, 2,083 green, 3 skipped |
 | The docs guards over this note at the round's head: `ledger-guard` (by the head commit's trailer) and the pwa `docs-scans` | ledger-guard passed, layout ok; `docs-scans` 199 green |
+
+# The session overview card, wave E: the landing line moves into the card (desktop polish wave 216, run 4524)
+
+Built on `main` at `422d683989` (wave 214, #3931). Plan wave E (E1, E2, E3), the operator's word of 2026-11-29 ("landing
+line could move over there too") and the coordinator's ruling 4: the project's landing line moves from the project card
+in the left panel into the session overview card's Landing section, between Pull requests and Tasks, and the project
+card keeps a one-line marker that opens the same view. E1 and E3 were built first; E2 fills the card's `landingSlot`,
+which wave C's #3949 holds, after that pull request has merged.
+
+## 1. What each task did
+
+- **E1, this session's PR in the line.** `landingRowOfPr(card, pr)` (L1, `fleet/landingLineView.ts`) answers the row of a
+  PR as the card draws it, or `null` for no PR or one the line does not hold; `landingSummaryFor(card, mine)` reads that
+  row's PR and role first (`SUMMARY_MINE`, "This session's #104: in line."), then the card's summary unchanged.
+  `LandingLine` takes `mine?: number | null`: the row carries `data-mine` and a "this session" tag (`TAG_MINE`), and the
+  rolled-up summary is `landingSummaryFor`'s. No `mine`, a `null` one, or a PR not in the line draws as before.
+- **The one poll moves to the chrome** (the coordinator's Q2 ruling, before E2, a move commit of its own). The single
+  `useLandingLines` call moves from `FleetCards` into `FleetChromeProvider`, over the projects the cards are drawn for
+  (`groupFleet`, which `fleetTree` maps), as `chrome.landingLines`; `FleetCards` reads it. Characterised: at the move
+  commit, every pwa suite that names `FleetChromeProvider`, `renderFleet`, `FleetCards`, `useLandingLines` or
+  `LandingLine` (41 files, 1,014 cases, 2 skipped) passed with no test edited.
+- **E3, the project card lets the line go** (ruling 4 and the Q1 ruling, A). `landingMarkerOf(state)` (L1) is the one
+  reader of "this card has a line": `null` with nothing to say, else "N in the landing line" (`MARKER_COUNT`), or
+  "Landing line paused" (`MARKER_PAUSED`) for an operator pause on an empty line. `LandingMarker` (L4, new) draws it as one
+  quiet button where the line was, between the card's head and its body and outside the fold; the button opens the same
+  `LandingLine` in a `Sheet` titled "Landing line of <project>", fed by the chrome's poll state and reload, with the marker
+  as the line's focus fallback and the sheet's opener. The sheet outlives an emptied line (it says "Nothing is in the
+  landing line now.") and, closed then, gives the focus to the card's section, since the marker has gone with the line.
+  The no-sessions split reads the marker, so a project with an entry and no sessions stays out of the closed group, and
+  the card's part of the view-hold key shrinks to the marker's presence (`m`). The fold-state key stays in `foldState.ts`;
+  `LandingLine` reads it wherever it is drawn, and `FleetCards` no longer does.
+- **D-9224, a sheet opened over an open sheet takes the focus** (the coordinator's ruling A; section 6). Found by E3's
+  sheet: Withdraw in the marker's sheet stacks the withdraw sheet over it.
+
+## 2. The coordinator's rulings asked for in this wave
+
+- **Q1, what the marker opens: A**, a sheet holding the same `LandingLine`, one target, never "the overview of some
+  session".
+- **Q2, one poll per project: yes**, lift the one `useLandingLines` call into `FleetChromeProvider`; `FleetCards` and the
+  Landing section read `chrome.landingLines`; the move is its own characterised commit.
+- **D-9224: A**, fix it at its one owner, the Sheet's focus hook, in a commit of its own before E3's, red first.
+
+## 6. For the ledger
+
+### Deviations found
+
+- **D-9224** — a `Sheet` opened while another `Sheet` is open never took the focus. `useSheetFocus`
+  (`ui/src/primitives/sheet.tsx`) moved the focus from the new panel's callback ref, during the commit, before the new
+  dialog's focus scope was on Radix's stack; the open sheet's trap was still live, saw the focus leave its container and
+  pulled it back to the control that opened the new sheet, which the new sheet then hid from assistive tech. Measured in
+  jsdom with two bare `Sheet`s, the second drawn inside the first and beside it (`pwa/test/sheet-stacked-focus.test.tsx`,
+  red before the fix), and in real Chrome by the landing browser file's first family (all 20 runs, both skins and
+  palettes, every width: the focus stayed on the row's Withdraw behind the withdraw sheet). The fix keeps a single
+  sheet's path exactly as it was and, when another dialog is open under the new panel (`overAnOpenLayer`), moves the
+  focus at the panel's open autofocus event instead, which Radix fires once the new scope is on its stack; the event's
+  own focus stays prevented. Session actions then Swap had the same shape.
