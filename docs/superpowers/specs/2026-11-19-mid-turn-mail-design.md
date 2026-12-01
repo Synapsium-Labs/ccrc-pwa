@@ -1,6 +1,6 @@
 # Mail a busy session sees mid-turn (design)
 
-**Spec** · 2026-11-19, revision 2 of 2026-12-01, fix round 1 · Status: revision 2, a draft for the operator's approval
+**Spec** · 2026-11-19, revision 2 of 2026-12-01, fix round 2 · Status: revision 2, a draft for the operator's approval
 (revision 1 was ruled on 2026-11-19 and built in #3063 to #3147) · Owner: the Overlord programme (#2491), wave 289 ·
 Linear: none · Related: `docs/superpowers/plans/2026-11-19-mid-turn-mail.md` (revision 1's plan),
 `docs/superpowers/specs/2026-11-09-overlord-design.md` (§3.8, what it trusts),
@@ -17,7 +17,7 @@ Linear: none · Related: `docs/superpowers/plans/2026-11-19-mid-turn-mail.md` (r
   its one print, and returns it as `additionalContext`. Nothing is typed into the pane, and the tool path makes no
   network call.
 - **What the reader sees.** The sender, the subject and the body, masked for credentials, inside a fence the text cannot
-  close, under a fixed line saying it is mail and adds no authority to it, the whole block at most 3,200 bytes.
+  close, under a fixed line saying it is mail and adds no authority to it, the whole block under 3,300 bytes.
 - **One delivery, one switch.** A mail shown in a turn becomes `delivered` once and is never typed as new later; the
   reader acks it as today. It is armed by a new row on Settings' Shadow lanes card, seeded Shadow.
 - **Unchanged or retired.** The idle nudge, urgent mail and the hold (A) stay as built, and no unattended lane ever
@@ -50,8 +50,9 @@ coordinator or the Overlord):
 So a running turn never receives mail. A delivered row that stays unacked is replayed as a nudge, again only at rest,
 `MAIL_REPLAY_MS` (600 seconds) after its last delivery, at most `MAIL_REPLAY_MAX_ATTEMPTS` (20) times
 (`server/src/coord/delivery.ts`). Some mails are typed as a fixed line instead of the nudge, from one table
-(`server/src/coord/envelope.ts#FIXED_LINE_MAIL`): an operator message, a provider retry (acked as typed), the Overlord's
-timer and wake lines, and a report to the Overlord, which is held and never typed until its inbox acks it.
+(`server/src/coord/envelope.ts#FIXED_LINE_MAIL`), six kinds: an operator message, the spot-probe notice, the Overlord's
+inbox wake and timer lines, a provider retry (acked as typed), and a report to the Overlord, which is held and never
+typed until its inbox acks it. Only the report's hold is read ahead of the gate; the others are decided after it.
 
 ### 1.2 What revision 1 built, and where it stands
 
@@ -166,10 +167,16 @@ typed into the pane.*
 - **Every queued mail to a session whose main thread is busy,** not only urgent mail. A row is staged when it is
   `queued` and the mail gate refuses it because the session's live word is `busy` or `waiting`. Staging sits where that
   refusal is decided, so it comes after every filter before the gate: the designation read, the renewal hold
-  (`renewalHoldsMail`), a `pending-ask` and the fixed-line holds. A dialog does not stop staging: a staged file is shown
-  at the first tool call after the dialog closes.
-- **Never a fixed-line mail.** A mail any row of `FIXED_LINE_MAIL` matches keeps that row's own behaviour, so a report
-  held for the Overlord's inbox is never staged, and a provider retry stays a line acked as it is typed.
+  (`renewalHoldsMail`), a `pending-ask` and the report's hold. A dialog the hook records as an ask holds the row
+  `pending-ask`, so only a `waiting` word with no recorded ask (a rate-limit menu, a trust prompt, an absent or stale
+  hookstate) reaches the staging site. A file staged before a dialog opened stays, and is shown at the first tool call
+  after the dialog closes.
+- **Never the operator's handover ask during a renewal.** `renewalHoldsMail` lets the operator's `handover` mail through
+  while the generation is `draining` or `checkpointed`, so that the note is asked for. Staging never takes it in those
+  states: it stays on the idle path as today, so no stage-then-tombstone loop can start.
+- **Never a fixed-line mail.** Staging carries its own match against `FIXED_LINE_MAIL`, because only the report's hold
+  sits ahead of the gate. A mail any of its six rows matches keeps that row's own behaviour, so a report held for the
+  Overlord's inbox is never staged, and a provider retry stays a line acked as it is typed.
 - **The main thread only.** The hook shows the mail only on a `PreToolUse` whose payload carries no `agent_id` at all. A
   joined subagent and an unjoined one both get nothing, so a mail is never shown to a reader who reports to someone else.
   This is stricter than the hold's test, on purpose: the hold fails toward the main thread because it is a guard, and
@@ -209,12 +216,14 @@ Handle it, then ack it: ~/.local/bin/ccrc-api mail ack <d>, or run ~/.local/bin/
   one `mail fetch` away.
 - **The masker** runs first: the subject and the body pass through the egress profile of `shared/redact.mjs`
   (`server/src/coord/redact.ts#redactCommand`) before they are fenced. The stored mail is unchanged.
-- **The caps.** The body is cut at 2,048 bytes, never inside a character, with the cut line only when something was cut.
-  The subject needs no cut: the ingress already refuses one over `MAIL_SUBJECT_MAX_BYTES` (200). The fixed lines total at
-  most 900 bytes, the urgent sentence included, and a test pins that sum. **The invariant:** a block is at most
-  200 + 2,048 + 20 + 900 = 3,168 bytes, under 3,200, and its file with the header and the trailer is under 3,300 bytes,
-  inside the hook's 4,096-byte read. Bytes bound characters from above, so the block stays under Claude Code's character
-  cap.
+- **The caps, after the masker.** The ingress refuses a raw subject over `MAIL_SUBJECT_MAX_BYTES` (200), but masking can
+  lengthen text (review 4588 measured a 200-byte subject masked to 560 bytes). So both cuts run after the masker: the
+  subject at 200 bytes and the body at 2,048, each never inside a character, with the cut line only when the body was
+  cut. The fixed lines total at most 1,000 bytes, the urgent sentence included, for a sender id of at most 255 bytes (a
+  registry file name's bound) and delivery ids of at most 10 digits (revision 1's marker grammar), and a test pins that
+  sum. **The invariant:** a block is at most 200 + 2,048 + 20 + 1,000 = 3,268 bytes, under 3,300, and its file with the
+  header and the trailer is under 3,400 bytes, inside the hook's 4,096-byte read. Bytes bound characters from above, so
+  the block stays under Claude Code's character cap.
 - **A stated gap.** Control characters, ANSI escapes, carriage returns, bidirectional marks and zero-width characters are
   not stripped. The same text reaches the model through `mail inbox` today, so this is no regression; stripping them is
   listed under Later.
@@ -232,7 +241,8 @@ Handle it, then ack it: ~/.local/bin/ccrc-api mail ack <d>, or run ~/.local/bin/
   while `now < until <= now + 1,860`, by the clock it already reads inline. The server rewrites the file when under 600
   seconds remain. The lease bounds a file the server can no longer vouch for (a restore, a lost tombstone); withdrawal is
   explicit (below), so the lease can be long and a held mail costs a write about every 20 minutes.
-- **The tombstone.** To withdraw a file, the server writes it again with no bytes. It does so:
+- **The tombstone.** To withdraw a file, the server writes it again with no bytes. Before every tombstone, whatever its
+  trigger, the lane reads the session's listing and records any shown receipt it finds (§3.5) first. It tombstones:
   - once the row is terminal (acked or rejected), after the store commit that made it so;
   - once it has recorded the delivery from a receipt (§3.5);
   - before it types a nudge for a row that has a staged file;
@@ -247,15 +257,18 @@ Handle it, then ack it: ~/.local/bin/ccrc-api mail ack <d>, or run ~/.local/bin/
 - **The receipt.** The hook's claim is `mkdir <delivery>.<key>.shown` beside the file; in shadow it is
   `<delivery>.<key>.would`. `mkdir` is atomic and fails when the directory exists, so two hooks of parallel tool calls
   cannot both claim one mail. The directory's time is when it was shown.
-- **Housekeeping.** At `Stop`, the hook removes each empty file and its receipt, one `rm` when any exist. An empty file
-  means the server has already read what it needed, so nothing it reads is ever removed early. The rest goes with the
+- **Housekeeping.** At `Stop`, the hook removes each empty file and its receipt, one `rm` when any exist. Because every
+  tombstone follows a read of the listing, an empty file means the server has already read its receipt, so nothing it
+  reads is removed early. A receipt made after that read and before the tombstone (a tool call in that window) can still
+  be removed unread; the row then stays queued and the mail is shown again or nudged, which at-least-once allows. The rest goes with the
   clips directory when the session's workspace is removed.
 - **At most eight staged files per session,** oldest delivery first; the next is staged when one is shown or withdrawn.
 - **A second reader of the clips directory.** The `ccd` workspace verbs fold `~/.cc-clips/<id>` into their confirmation
   tokens, so a staged file or a receipt changes a session's token between a verb's preview and its confirmation. Those
   verbs fail closed with `state-changed` and a retry, so this needs no exclusion, and the plan says so.
 - **Build work it implies.** A `coord.db` migration under the commuting-migrations rule, for the new lane's seed row in
-  `lane_arm_settings` and for the delivery row's new columns (the key, the lease, the `.would` time and `deliveredVia`).
+  `lane_arm_settings` and for the delivery row's new columns: the key, the lease, the `.would` time, `deliveredVia`, and
+  `shownAt`, the receipt's time, written once from the receipt and never moved by a replay (§3.5, §7).
 
 ### 3.4 The hook's arm
 
@@ -265,17 +278,20 @@ its checks live in `ccd/lib/mail-hold.jq` where they need `jq`. **It shows at mo
 1. **A cheap test first.** On a main-thread `PreToolUse` (no `agent_id` in the payload) with no deny built yet, one
    `[[ -d ]]` on the session's mail directory. A session that never received mail in a turn pays that and nothing more.
 2. **Dark switches.** `$REG/mail-disabled` or `$REG/mail-gate-strict` standing ends the arm, each a builtin test.
-3. **A builtin scan.** A glob over `*.mail`, skipping an empty file, a symlink, a name the grammar refuses, one with a
-   receipt beside it, and one whose lease is not live. The oldest remaining file is read with a bounded `read` (4,096
-   bytes, under a function-local `LC_ALL=C` so the bound counts bytes) and kept only if its header and trailer agree with
-   its name.
-4. **Shadow.** In a `shadow` file the hook claims `.would`, appends one line to the mail hold's shadow log
-   (`~/.ccrc/mail-hold-shadow.log`, arm `turn`), and shows nothing.
+3. **A builtin scan.** A glob over `*.mail`, skipping an empty file, a symlink, a name the grammar refuses, one whose
+   lease is not live, one with a `.shown` receipt beside it, and, for a file whose mode is `shadow`, one with a `.would`
+   receipt. A `live` file with only a `.would` receipt (staged in Shadow, rewritten after the switch to Live) is still
+   shown. The oldest remaining file is read with a bounded `read` (4,096 bytes, under a function-local `LC_ALL=C` so the
+   bound counts bytes) and kept only if its header and trailer agree with its name.
+4. **Shadow.** In a `shadow` file the hook claims `.would` at once, appends one line to the mail hold's shadow log
+   (`~/.ccrc/mail-hold-shadow.log`, arm `turn`), and shows nothing. This claim sits early, before the hookstate build, so
+   Shadow's counts include calls that then leave by one of step 6's five exits, and Shadow does not exercise the order
+   Live uses; that order is held by the hook tests of §6, not by Shadow.
 5. **Live.** It keeps the envelope already built (the graph arm's Read nudge, the landing advisory, or none) as the
    fallback, builds a new envelope with the mail first and that advice after it (`_hook_nudge_json`, one `jq` call), and
    records the receipt's path. It claims nothing here.
-6. **The claim, at the print site.** The hook prints its one `PreToolUse` envelope on its last line, after the hookstate
-   build. There, and only there, it makes the receipt: when `mkdir` succeeds it prints the envelope with the mail, and when
+6. **The claim, at the print site.** The hook prints its one `PreToolUse` envelope at its last `PreToolUse` print, the
+   last statement of the hookstate section, after the hookstate build. There, and only there, it makes the receipt: when `mkdir` succeeds it prints the envelope with the mail, and when
    it fails (another hook won) it prints the fallback. **The invariant:** no statement runs between the claim and the
    print, so every path that leaves the hook earlier leaves no receipt and the mail shows at the next call. Measured on
    `main` at `8ff9f4fa5e`, five such paths stand between the mail hold's block and the print, all in the hookstate build:
@@ -310,15 +326,16 @@ queued row into a delivered one exactly once, a would receipt only records the t
 file is tombstoned and no shown receipt is found.*
 
 - **One state, written once.** When the mail lane reads a `.shown` receipt for a `queued` row, it moves the row to
-  `delivered` through the store's one delivery writer (`writeDeliveries`), setting `deliveredAt` and `ingestedAt` to the
-  receipt's time (held between the staging time and now) and an additive `deliveredVia: 'turn'`. The guard is the row
-  being `queued`, so a second read of the same receipt changes nothing. A later replay moves `deliveredAt` as it does for
-  a nudged row today (`MailSummary`'s own note), and never `deliveredVia`. No new delivery state is added, so
+  `delivered` through the store's one delivery writer (`writeDeliveries`), setting `deliveredAt`, `ingestedAt` and a new
+  `shownAt` to the receipt's time (held between the staging time and now), and an additive `deliveredVia: 'turn'`. The
+  guard is the row being `queued`, so a second read of the same receipt changes nothing. A later replay moves
+  `deliveredAt` as it does for a nudged row today (`MailSummary`'s own note); it never moves `deliveredVia` or
+  `shownAt`, which are written once. No new delivery state is added, so
   `TERMINAL_DELIVERY_STATES` and every reader of the vocabulary stay as they are. `MailSummary` serves `deliveredVia`
   as an optional field; an older server omits it, which a reader takes as unmeasured.
-- **Never shown twice.** Within the turn channel, the `mkdir` receipt is the claim. Between the two channels, the lane
-  tombstones the file and then reads for a receipt before it types a nudge, and a failed tombstone write means no nudge
-  on that pass. The one residual is a tool call that starts inside the span between the hook's read of a file and its
+- **Never shown twice.** Within the turn channel, the `mkdir` receipt is the claim. Between the two channels, before it
+  types a nudge the lane reads the listing and records any shown receipt, tombstones the file, and reads the listing
+  again; a shown receipt in either read means no nudge, and a failed tombstone write means no nudge on that pass. The one residual is a tool call that starts inside the span between the hook's read of a file and its
   claim, at the moment the gate read the session quiet for its role's time (15 seconds for a coordinator, 60 for a
   worker): then the same delivery id can arrive twice. Mail is at-least-once and says so (`mail inbox` and every skill
   already dedupe by delivery id).
@@ -331,13 +348,14 @@ file is tombstoned and no shown receipt is found.*
   A mail staged but not yet shown is still `queued`, and it is tombstoned and nudged at rest as Figure 2 shows.
 - **A receipt for a mail never seen.** With the claim at the print site, this needs the print itself to fail after a
   successful `mkdir`, or Claude Code to drop the hook's answer. Then the row reads delivered in the turn and comes back
-  only by replay: after the turn ends in a long turn, and up to 10 minutes after the receipt in a short one.
+  only by replay: no sooner than ten minutes after the receipt (`MAIL_REPLAY_MS`), and only at rest.
 - **Retry bound.** Staging is not a send, so it counts no attempt and backs nothing off. A staged row keeps every bound it
   has today: `MAIL_MAX_ATTEMPTS` on nudges, and the 24-hour park ceiling (`MAIL_PARK_CEILING_MS`).
 - **Precedence.** `$REG/mail-disabled` wins over everything: the mail lane returns at its first act, so nothing is
   staged, and the hook shows nothing while the file stands. Then `$REG/mail-gate-strict`: the lane stages nothing and
   tombstones what stands, and the hook shows nothing. Then the renewal hold and the designation: a renewing session's and
-  the Overlord's files are tombstoned and nothing new is staged for them. Then the Shadow lanes row (§3.7). Then the
+  the Overlord's files are tombstoned and nothing new is staged for them, the operator's handover ask included, which
+  stays on the idle path (§3.1). Then the Shadow lanes row (§3.7). Then the
   gate's own modes, which decide only the nudge: under `mail-gate-busy` a nudge for a row with a staged file goes through
   Figure 2's tombstone and receipt check like any nudge.
 - **A capability, so absence permits.** The server stages only when the fleet box's `ccd caps` advertises
@@ -352,7 +370,8 @@ ruled both moves on 2026-12-01 (call 2663).
   from its `deliveredAt` once delivered (`COORD_DEAF_MS`, 1 hour), and from its queue time plus `DELEGATE_CAP_MS` (4 hours)
   while still queued (`server/src/coord/stall.ts`, `stallDeafMail`). A mail shown mid-turn is delivered at its receipt, so
   the operator's coord-deaf notice can come 1 hour after the coordinator saw it, where today it comes about 5 hours after
-  queueing. That is the ruling: the mail was read, so the clock starts.
+  queueing. That is the ruling: the mail was shown, so the clock starts. If the operator's answer to Q1 or Q3 (§11)
+  narrows what is shown to fixed fields, a receipt records a shown notice, not a shown mail, and T14 is read again.
 - **coord-blocked no longer counts it.** coord-blocked counts only deliveries still `queued` (`COORD_BLOCKED_HELD_MS`, 30
   minutes). A mail shown mid-turn leaves that set at its receipt, because the coordinator has it.
 - **mail-stuck does not fire for it.** It reads deliveries still undelivered 1.2 hours after the recipient went idle, and
@@ -423,7 +442,7 @@ one.
 |---|---|---|---|---|
 | T1 | Scope | Urgent mail only, every mail | Every queued mail to a busy main thread but the fixed-line kinds: the direction asks for mail, not a warning | Proposed |
 | T2 | Reader | The main thread with the hold's test, the main thread with no `agent_id` at all | No `agent_id` at all: a wrong reader loses the mail, and failing toward the idle nudge loses nothing | Proposed |
-| T3 | Content | Ids and role, sender and subject, the fenced body | The sender, subject and body, masked, fenced with a bounded fence, the block at most 3,200 bytes | Proposed |
+| T3 | Content | Ids and role, sender and subject, the fenced body | The sender, subject and body, masked, then cut, fenced with a bounded fence, the block under 3,300 bytes | Proposed |
 | T4 | Trust | No mail content in hook text (revision 1), content under a fence | Content under a fence in the delivery block, with §4.1's argument and residual. Amends D6 for that block only; A's texts stay id-only | Proposed |
 | T5 | Carrier | Five, Table 3 | A file in the clips directory through `writeB64`: no new op, verb or grant | Proposed |
 | T6 | Claim | A seen file, a rename, an atomic `mkdir` | `mkdir`, made just before the hook's one print: atomic, readable by the server, and never left by an early exit | Proposed |
@@ -465,8 +484,11 @@ reasons, and names what is left.
   - **A forged file.** The clips directory belongs to the one UNIX user every session runs as, so any session can plant a
     well-formed file in another session's mail directory. It can skip the preface and the masker, claim any standing, set
     mode `live` while the row is Shadow or sign-in is dark, or plant a receipt so the server records a mail never shown as
-    delivered, which then returns only by replay. The hook cannot check the server-minted key, and binding the file to
-    the server is out of reach in plain shell. This is not a new class of capability: a same-user session can already
+    delivered, which then returns only by replay. The hook cannot check the server-minted key. A shared secret binds
+    nothing, because every same-user session can read it; only an asymmetric signature with its private key on the
+    server box would bind the text. That was weighed, not measured: it needs a second tool on every shown call (an
+    `openssl`-class fork, cost unmeasured), it helps only a fleet whose server runs on another box, and it does not stop
+    a planted receipt. This is not a new class of capability: a same-user session can already
     type into another session's pane, which is stronger and has no fence. What is new is that the forged text would sit in
     the system position.
   - **Relayed text.** Every session can mail every other, so a session that read hostile text could send it on, to a
@@ -487,33 +509,42 @@ none - a design spec for review that ships no behaviour, and the build plan carr
 
 Each line is a test, one shape per test, each with a mutation that reds when its rule is deleted.
 
-- **The renderer:** a body holding a run of 2,048 backticks renders a fence of nine and a block under 3,200 bytes; a run
-  of more than eight backticks in the subject is cut to eight; a token-shaped string in the subject and in the body is
-  masked; a body of 2,049 bytes is cut at 2,048 with the cut line, and one of 2,048 is not; a cut never splits a
-  character; each standing phrase renders from its row; the urgent sentence appears only for urgent mail; the fixed lines
-  stay within 900 bytes.
-- **Staging:** a queued row to a `busy` and to a `waiting` recipient is staged; to an `idle` or `shell` recipient it is
-  not; a delivered row is never staged; the designated Overlord is never staged; a row held by `pending-ask` or by the
-  renewal hold is not staged; a report held for the Overlord's inbox and a provider retry are never staged; a row is not
-  staged without `turn-mail-v1`; nor under `mail-gate-strict`, which also tombstones a standing file; nor while
-  `mail-disabled` stands; the ninth outstanding row waits for a free slot.
-- **The tombstones:** a renewal starting tombstones every staged file of that session; the session becoming the
-  designated Overlord does too; a tombstone is re-asserted while the listing shows the file, and not more than once a
-  minute.
+- **The renderer:** a body holding a run of 2,048 backticks renders a fence of nine and a block under 3,300 bytes; a
+  200-byte subject that the masker lengthens is cut back to 200 bytes after masking, never inside a character, and its
+  block stays under 3,300 bytes; a run of more than eight backticks in the subject is cut to eight; a token-shaped string
+  in the subject and in the body is masked; a body of 2,049 bytes is cut at 2,048 with the cut line, and one of 2,048 is
+  not; a cut never splits a character; each standing phrase renders from its row; the urgent sentence appears only for
+  urgent mail; the fixed lines stay within 1,000 bytes with a 255-byte sender id and 10-digit delivery ids.
+- **Staging:** a queued row to a `busy` recipient and to a `waiting` one with no recorded ask is staged; to an `idle` or
+  `shell` recipient it is not; a delivered row is never staged; the designated Overlord is never staged; a row held by
+  `pending-ask` (a dialog with a recorded ask) or by the renewal hold is not staged, and a file staged before the dialog
+  opened stays and is shown after it closes; the operator's handover ask to a `draining` or `checkpointed` session is not
+  staged and is nudged at rest; each of the six fixed-line kinds is never staged, a report held for the Overlord's inbox
+  and a provider retry among them, by staging's own match; a row is not staged without `turn-mail-v1`; nor under
+  `mail-gate-strict`, which also tombstones a standing file; nor while `mail-disabled` stands; the ninth outstanding row
+  waits for a free slot.
+- **The tombstones:** a row going terminal tombstones its file; recording a shown receipt tombstones it; a renewal
+  starting tombstones every staged file of that session; the session becoming the designated Overlord does too; every
+  tombstone is preceded by a read of the listing that records a shown receipt found there; a tombstone is re-asserted
+  while the listing shows the file, and not more than once a minute.
 - **The lease:** a file is rewritten under 600 seconds left and not before; the hook ignores a file at `until <= now` and
   at `until > now + 1,860`.
-- **Delivery truth:** a `.shown` receipt moves a queued row to `delivered` with `deliveredVia: 'turn'` once, and a second
-  read changes nothing; a receipt for an acked row changes nothing; a nudge for a row with a staged file tombstones it
-  first and is not typed when a shown receipt is found; a failed tombstone write types no nudge; a delivered-in-turn row
-  is replayed only at rest and only after `MAIL_REPLAY_MS`; a `.would` receipt never moves the row.
-- **The stall watch:** a worker's wave-done shown mid-turn to a busy coordinator makes coord-deaf due 1 hour after the
-  receipt, not 5 hours after the queue; the same mail is not in coord-blocked's held set after its receipt.
+- **Delivery truth:** a `.shown` receipt moves a queued row to `delivered` with `deliveredVia: 'turn'` and `shownAt`
+  once, and a second read changes nothing; a replay moves `deliveredAt` and leaves `shownAt` and `deliveredVia` as they
+  were; a receipt for an acked row changes nothing; a nudge for a row with a staged file reads, tombstones and reads
+  again, and is not typed when either read finds a shown receipt; a failed tombstone write types no nudge; a
+  delivered-in-turn row is replayed only at rest and only after `MAIL_REPLAY_MS`; a `.would` receipt never moves the row.
+- **The stall watch, through the receipt writer:** a worker's wave-done to a busy coordinator, staged, shown and
+  recorded through the receipt path (not a hand-made `delivered` row), makes coord-deaf due 1 hour after the receipt, not
+  5 hours after the queue; the same mail, recorded the same way, is not in coord-blocked's held set after its receipt.
+  Deleting the receipt writer's `deliveredAt` write reds both.
 - **The hook:** no `agent_id` shows the mail, and a joined or unjoined `agent_id` shows nothing; a deny already built
   wins and nothing is claimed; advice already built follows the mail in one envelope; two hooks racing on one file show
   it once, and the loser prints its fallback; each of the five exits of the hookstate build leaves no receipt and shows
   the mail at the next call; a torn file (no trailer) shows nothing; a symlink, a name off the grammar and an empty file
   are skipped; with `mail-disabled` or `mail-gate-strict` standing nothing is shown; in a `shadow` file nothing is shown,
-  `.would` is made and one `turn` line is logged; two staged mails show on two calls, oldest first; `Stop` removes empty
+  `.would` is made and one `turn` line is logged; a `shadow` file with a `.would` receipt is skipped, and a `live` file
+  with only a `.would` receipt is shown; two staged mails show on two calls, oldest first; `Stop` removes empty
   files and their receipts and nothing else.
 - **The switch and the retired arm:** the `turn-mail` row is on the card and Live is refused while sign-in is dark; no
   code line names `mailhold-notice-live` once E is removed; `mailhold-refuse-live` still arms A.
@@ -525,7 +556,7 @@ This section says what the build must measure before the operator turns the row 
 - **The rig, extended.** PR 0's scenario (`ov-pretool-context`) adds a `PreToolUse` line of 200 characters and reads it
   back from the requests a mock API receives. The build adds five scenarios beside it, run on the build the fleet then
   runs and read with PR 0's reader:
-  - **One mail:** a 3,200-character line with a head and a tail canary (the emitter's existing `--chars`).
+  - **One mail:** a 3,300-character line with a head and a tail canary (the emitter's existing `--chars`).
   - **At the cap:** 10,000 characters, expected whole (`--chars`).
   - **Over the cap:** 10,001 characters, expected as a saved file and a preview, as W0-01 found on `SessionStart`
     (`--chars`).
@@ -542,9 +573,10 @@ This section says what the build must measure before the operator turns the row 
 - **A newer build.** Before the row relies on a newer Claude Code build, the scenarios run on it again, under a minute
   each.
 - **Shadow evidence.** At least a week of Shadow: how many mails would have been shown in a turn, the median minutes
-  before their nudge, and how often a hook found a torn file. The card shows the first two.
+  before their nudge. The card shows both. (A torn read logs nothing, so no torn-file count is claimed.)
 - **One Live observation.** For every mail delivered in a turn, the time from its receipt to its ack
-  (`ackedAt - deliveredAt` where `deliveredVia` is `turn`), beside the same time for nudged mail, shown on the card for
+  (`ackedAt - shownAt`, which no replay moves, unlike `deliveredAt`), beside the time from a nudged mail's first delivery
+  to its ack for rows never replayed (a replayed nudge re-dates `deliveredAt`, so those are left out), shown on the card for
   the last seven days. It stands where revision 1's heeding test stood: it says whether readers act on what they are
   shown.
 
@@ -560,13 +592,14 @@ that a 200-character `PreToolUse` line reaches the next request (PR 0). Its arms
 Revision 2 keeps A, the urgent flag and the projection, retires E, replaces its no-content rule for the delivery block,
 and adds delivery of every mail to a busy main thread. The whole of revision 1 is the blob at `0182886823` of this path.
 
-About 28 lines of shipped code and tests cite revision 1 by section (review 4582's count; 17 name the spec and the
-section on one line: §3.1 three times, §3.2 once, §3.3 ten times, §3.4 twice, §3.5 once). Updating them is build work,
-which the plan records; until then this map resolves them.
+About 27 lines of shipped code and tests cite revision 1 by section (reviews 4582 and 4588, each by a plain search of
+the tree outside `docs/`; their per-section splits differ, so none is given here). Updating them is build work, which
+the plan records; until then this map resolves them.
 
 | Revision 1 section | Now |
 |---|---|
-| §1.1 to §1.2, the context | §1.1 and §1.2 |
+| §1.1, how mail reaches a session | §1.1 |
+| §1.2, the two measured claims and what the hook already has | The blob at `0182886823`; its subagent test, which A.3.5 and §3.1 cite, is Appendix A.1.2 |
 | §1.3, the measured wait | §9 |
 | §2.1, A | Appendix A, and §3.8 |
 | §2.2, B | §10 |
@@ -580,6 +613,7 @@ which the plan records; until then this map resolves them.
 | §3.5, the hook's arms | Appendix A.3.5 |
 | §3.6 and §3.7, cost and the second-mechanism table | The blob at `0182886823` |
 | §4, decisions D1 to D15 | Appendix A.4 |
+| §5, Promise delta | §5 (none, as before) |
 | §6, red cases | Appendix A.6 |
 | §7, testing and proof | The blob at `0182886823`; its rig is §7's base |
 
@@ -607,18 +641,38 @@ This section names what the revision does not do.
 
 ## 11. Questions only the operator can answer
 
-This section asks the three questions the coordinator cannot rule, each with a recommendation.
+This section asks the three questions the coordinator cannot rule, each with a recommendation; the coordinator has
+raised them as items 834, 835 and 837.
 
-1. **Peer mail's body.** Show the body of mail from a peer session too (recommended, the brief's scope), or for a peer
+1. **Peer mail's body (item 834).** Show the body of mail from a peer session too (recommended, the brief's scope), or for a peer
    only the sender, subject and fetch command, keeping a body out of the system-message position unless a coordinator,
    the Overlord or the server sent it? A worker's mail to its coordinator is peer mail here.
-2. **The Overlord session.** Keep the designated Overlord on the idle nudge only (recommended for revision 2), or show it
+2. **The Overlord session (item 835).** Keep the designated Overlord on the idle nudge only (recommended for revision 2), or show it
    mail mid-turn too, which its trust section would then have to admit?
-3. **The trust posture.** Accept a carrier any session of the box can write, and a standing as forgeable as the mail
-   ingress, for text shown in the system position (recommended, yes, with the residual of §4.1 named), because the
-   stronger route, typing into another session's pane, already exists and binding the file to the server is out of reach
-   in plain shell? The alternative is to show the sender and the subject only, for every sender, which is Q1's narrower
-   answer applied to all mail.
+3. **The trust posture (item 837).** The hook prints the staged block as it finds it, so a file any session of the box
+   can write can carry any text into the system-message position, under any standing, whatever the server would have
+   staged. The build's system prompt also tells the model to treat feedback from hooks as the user's (measured on 2.1.333
+   only; whether it governs a `PreToolUse` line is not measured), which runs against the preface's "no authority beyond
+   its sender's". Binding the file to the server was weighed, not measured: a signature check would need an extra tool on
+   every shown call and would help only a fleet whose server runs on another box. Three options:
+   - **(a) Accept, with the residual of §4.1 named** (recommended). The stronger route, typing into another session's
+     pane, already exists for any same-user session, with no fence at all.
+   - **(b) The fixed-fields shape.** The hook shows only fields it builds itself, for every sender, so no mail text
+     reaches a turn (below).
+   - **(c) Do not ship mid-turn mail.** Mail stays on the idle nudge.
+
+   Showing only the sender and the subject is not an option here: the subject is free text, and a forged file would
+   carry any text in either case, because the hook prints what the file holds.
+
+**The fixed-fields shape, ready for answer (b).** The server stages the same file, but the hook prints none of its
+block. It reads two fields from the header, the delivery id (digits only, at most 10) and the sender id (a session id
+whose `$REG/<id>.uuid` exists, tested with a builtin `[[ -f ]]`, or one of the fixed role words `coordinator`,
+`overlord`, `operator`, `timer`), and builds one line itself: "ccrc mail, delivery `<d>`, from `<sender id>`, is waiting.
+Read it with ~/.local/bin/ccrc-api mail fetch `<d>`, then ack it." A field that fails its check means nothing is shown,
+and the mail waits for the idle nudge. The claim, the receipt, the one delivery write, the switch and the stall watch's
+moves stay as §3 says, though a receipt then records a shown notice (§3.6, T14 read again). A forged file can then put only
+a real session id and a number into the system position. The cost is the brief's scope: the reader learns that mail
+waits, not what it says, and must run `mail fetch` mid-turn to act on it.
 
 ## Where things stand
 
@@ -631,11 +685,14 @@ This section asks the three questions the coordinator cannot rule, each with a r
 - The coordinator's rulings of fix round 1 (2026-12-01, call 2663): the stall watch moves as §3.6 says, a renewal and a
   designation tombstone staged files, the claim sits at the print site, revision 1 is kept in Appendix A, and the
   revision stays one pull request.
+- The coordinator's rulings of fix round 2 (2026-12-01, call 2671): Q3 as item 837 with three options, the handover ask
+  kept on the idle path during a renewal, the receipt's own time (`shownAt`), the subject cut after the masker, and a
+  dialog with a recorded ask holding the row.
 
 ### Waiting on you
 
-- The operator: approval of revision 2 before any plan or build, and the three questions of §11.
-- The coordinator: review round 2 and the landing of this revision.
+- The operator: approval of revision 2 before any plan or build, and the three questions of §11 (items 834, 835, 837).
+- The coordinator: review round 3, the last, and the landing of this revision.
 
 ### Later
 
@@ -655,7 +712,15 @@ This section asks the three questions the coordinator cannot rule, each with a r
 
 This appendix keeps revision 1's text for the parts that stand or that shipped code cites, verbatim from the blob at
 `0182886823`. Only the headings gained an `A.` prefix. Section numbers inside it are revision 1's: read "§3.4" there as
-A.3.4, and "§7" as revision 1's own §7, in that blob.
+A.3.4, "§1.2" as A.1.2, and "§7" as revision 1's own §7, in that blob.
+
+### A.1.2 A subagent test that holds (from revision 1's §1.2)
+
+- **A subagent test that holds.** A bare `agent_id` is not one: the hook's own "WHO WRITES" block says real lanes sent
+  a main-thread event with an unjoined `agent_id`. The reliable test is a join in `$REG/<id>.joined` (the `tmsub` flag).
+  It fails toward the main thread: a subagent whose start was lost, whose row has no `.generation`, or whose join
+  rotated out (`JOIN_ROTATE_AT`) reads as the main thread. The role-skill deny (D-4934) reads the bare flag on purpose,
+  because a false positive there only refuses a skill.
 
 ### A.3.1 Marking a mail urgent
 

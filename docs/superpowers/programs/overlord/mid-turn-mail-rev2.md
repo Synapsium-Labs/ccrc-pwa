@@ -24,7 +24,7 @@ build before the switch relies on it. Everything else (staging, the claim, the d
 |---|---|---|
 | T1 | Every queued mail to a busy or waiting main thread, not only urgent, but never a fixed-line kind | The direction asks for the mail, not a warning; a held report and a provider retry keep their own rows |
 | T2 | Shown only on a `PreToolUse` with no `agent_id` at all | A mail shown to the wrong reader is lost; failing toward the idle nudge loses nothing |
-| T3 | Sender, subject and body, masked, fenced with backtick runs cut to eight, body cut at 2,048 bytes, block under 3,200 | Enough to act on at the next tool call, inside the hook's 4,096-byte read and far under the 10,000-character cap |
+| T3 | Sender, subject and body, masked, then cut (subject 200 bytes, body 2,048), fenced with backtick runs cut to eight, block under 3,300 | Enough to act on at the next tool call, inside the hook's 4,096-byte read and far under the 10,000-character cap |
 | T4 | Mail text may enter the delivery block's text, under the one untrusted renderer's fence | Attribution as today, the fence, the reader's skill still weighs it, the masker; the residual (position, forged file, relayed text) is named |
 | T5 | Carrier: a staged file in `~/.cc-clips/<id>/mail/` through the agent's `writeB64` | No new op, verb or grant; a route field would copy a body into two logs |
 | T6 | The claim is an atomic `mkdir` receipt, made just before the hook's one print | Parallel tool calls cannot both show one mail, and no early exit leaves a receipt |
@@ -45,13 +45,19 @@ build before the switch relies on it. Everything else (staging, the claim, the d
 | `measured-section-kept-short` | Revision 1's measured-wait section is kept as §9, cut to its numbers | The brief asked for revision 1's history in one short section; the measurement is the baseline the build re-measures |
 | `revision-1-kept-as-appendix` | Revision 1's §3.1 to §3.5, §4 and §6 are kept verbatim as Appendix A, with a section map in §8 | Fix round 1 (F9): about 28 lines of shipped code cite revision 1 by section, and the decisions said to stand must stay in the file |
 | `one-mail-per-tool-call` | The hook shows at most one mail per tool call | Fix round 1 (F3): one claim made at the print site, with one fallback envelope, keeps the claim and the print adjacent |
+| `in-short-longer-than-template` | "In short" is six bullets of about thirteen sentences, against the template's three to six sentences | The revision decides a trust posture, a carrier, a delivery rule and a switch; each bullet is one of those, and cutting further would drop what the operator approves |
+| `appendix-after-where-things-stand` | Appendix A follows "Where things stand", which the template makes the closing section | Fix round 1 (F9) asked for revision 1's text to stay in the file; putting it last keeps revision 2's reading order intact |
 | `figures-parsed-not-rendered` | Both Mermaid figures parse with `mermaid.parse` (mermaid 11, under jsdom, installed in this session's scratch) and a malformed control fails; neither was rendered | No session can screenshot the Docs reader |
+
+The base note's slug `peer-body-is-an-operator-question` is no longer listed: showing every sender's body is the brief's
+own scope, so it was never a departure, and asking the operator about it is §11 Q1 (item 834), not a change to the brief.
 
 ## For the plan that follows
 
-- Updating the shipped citations of revision 1's sections (about 28 lines; 17 name the spec and a section on one line) to
-  Appendix A's numbers is build work. Until then the spec's Table 7 resolves them.
-- A `coord.db` migration for the `turn-mail` seed row and the delivery row's new columns (spec §3.3).
+- Updating the shipped citations of revision 1's sections (about 27 lines, by a plain search outside `docs/`) to Appendix
+  A's numbers is build work. Until then the spec's Table 7 resolves them.
+- A `coord.db` migration for the `turn-mail` seed row and the delivery row's new columns, `shownAt` among them (spec
+  §3.3).
 - The rig emitter's new text option and the parallel-calls placement arm of PR 0's reader (spec §7).
 
 ## Fix round 1 (review 4582, ruled by call 2663)
@@ -75,17 +81,42 @@ build before the switch relies on it. Everything else (staging, the claim, the d
 | F16 | §3.3 gives the tombstone's order (after the commit it follows) and re-asserts it each pass, at most once a minute, while the listing shows the file; the preface now says "weigh it as you would the same mail read with mail inbox" |
 | F17 | The departure `arm-on-the-shadow-lanes-card` is dropped: the card is Settings |
 
+## Fix round 2 (review 4588, ruled by call 2671)
+
+| Finding | What changed |
+|---|---|
+| F4: Q3 rewritten as item 837 | §11 Q3 says the hook prints the staged block as is, so sender-and-subject does not close the forged-file residual; names the hook-feedback-as-user sentence (2.1.333 only) in its own text; replaces "out of reach in plain shell" with what was weighed (a signature check, unmeasured, an extra tool per call, helping a two-box fleet only); offers (a) accept, recommended, (b) the fixed-fields shape, (c) do not ship. A paragraph describes (b) so the design is ready for it. §4.1 carries the same weighing |
+| F3: the handover ask | §3.1, §3.5 and §6: the operator's handover ask is never staged while the generation is `draining` or `checkpointed`; it stays on the idle path, so no stage-then-tombstone loop |
+| F5: the receipt's own time | `shownAt`, written once from the receipt and never moved by a replay, in §3.3's columns and the migration, in §3.5, and §7's Live observation measures from it (nudged mail compared only where never replayed) |
+| F1: the subject cut | §3.2 cuts the subject after the masker at 200 bytes, never inside a character; the fixed-line sum is 1,000 bytes for a 255-byte sender id and 10-digit delivery ids; the block is under 3,300 bytes and the file under 3,400; red case for a masked 200-byte subject |
+| F2: the dialog | §3.1 and §6: a dialog with a recorded ask holds the row `pending-ask`; only `waiting` with no recorded ask is staged; a file staged before a dialog opened stays and is shown after it closes |
+| F6 | Every tombstone, whatever its trigger, now follows a read of the listing that records any shown receipt; the nudge path reads, tombstones and reads again; the housekeeping sentence is narrowed to what that guarantees, with the one remaining window named |
+| F7 | §6 has red cases for the tombstone after a row goes terminal and after a receipt is recorded |
+| F8 | §3.4 step 3 says the scan skips a `.shown` receipt always and a `.would` receipt only in a `shadow` file; step 4 says Shadow's claim sits early and does not exercise Live's order |
+| F9 | The torn-file metric is dropped (a torn read logs nothing) |
+| F10 | The stall-watch red cases run through the receipt writer, and deleting its `deliveredAt` write reds them |
+| F11 | "No sooner than ten minutes after the receipt, and only at rest" |
+| F12 | Staging carries its own `FIXED_LINE_MAIL` match (only the report's hold is ahead of the gate); §1.1 names six kinds, spot-probe included |
+| F13 | The per-section cite split is dropped ("about 27 lines, by a plain search outside `docs/`"); step 6 says "last `PreToolUse` print" |
+| F14 | Table 7 maps revision 1's §1.2 to the blob, with its subagent paragraph carried verbatim as Appendix A.1.2, and gives revision 1's §5 a row |
+| F15 | This note says why `peer-body-is-an-operator-question` is no longer a departure |
+| F16 | The two template departures are recorded above |
+| F17 | §3.6 says "shown", and that T14 is read again if Q1 or Q3 narrows what is shown |
+
 ## Questions only the operator can answer
 
-1. Show the body of mail from a peer session in a turn too (recommended), or only its sender, subject and fetch command?
-   A worker's mail to its coordinator is peer mail here.
-2. Keep the designated Overlord on the idle nudge only (recommended for revision 2), or show it mail mid-turn too?
-3. Accept a carrier any session of the box can write, and a standing as forgeable as the ingress, for text shown in the
-   system position (recommended, yes, with the residual named), or show the sender and subject only, for every sender?
+1. Item 834: show the body of mail from a peer session in a turn too (recommended), or only its sender, subject and fetch
+   command? A worker's mail to its coordinator is peer mail here.
+2. Item 835: keep the designated Overlord on the idle nudge only (recommended for revision 2), or show it mail mid-turn
+   too?
+3. Item 837: (a) accept a carrier any session can write, for text shown in the system position, with the residual named
+   (recommended); (b) the fixed-fields shape, in which the hook builds the line itself and no mail text reaches a turn; or
+   (c) do not ship mid-turn mail.
 
 ## Checks run
 
 - Both Mermaid figures parse; a deliberately broken block fails the same check.
-- Appendix A diffs clean against revision 1's text at `0182886823`, blank lines aside.
-- The spec holds no D-number, no `file:line` citation and no private name (a grep of the file).
+- Appendix A, A.1.2 included, diffs clean against revision 1's text at `0182886823`, blank lines aside.
+- The spec holds no `file:line` citation and no private name, and one D-number, D-4934, inside the A.1.2 paragraph
+  carried verbatim from revision 1 (a grep of the file).
 - No test suite: the change is two Markdown files. CI's docs-only run is the arbiter.
