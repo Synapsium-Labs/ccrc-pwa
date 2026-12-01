@@ -335,8 +335,8 @@ export interface MigrationFacts {
   reportDoneAt: number | null; itemId: number | null; reportItemId: number | null; createdAt: number; updatedAt: number;
   /** When the operator asked for Put back (queued until it is the executor's turn); null: none asked. */
   putBackAskedAt: number | null;
-  /** Who started it; absent or null where the stored row does not carry it yet (Task 3 adds the column): read as an operator's. */
-  startedBy?: MigrationStarter | null;
+  /** Who started it, as the stored row carries it; null (a row from before the column) reads as an operator's. */
+  startedBy: MigrationStarter | null;
 }
 /** A migration that no longer holds the order (§10.2, P5): put back, or failed or applied (its report closed) with no Put back
  *  queued. A queued Put back keeps its row unsettled until it drains, so every start waits. */

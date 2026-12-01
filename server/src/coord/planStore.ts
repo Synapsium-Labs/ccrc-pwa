@@ -21,6 +21,7 @@ import {
   type PhaseRefKind, type PlanEndOutcome, type TicketDoneEvidence, type TicketKind, type TicketSource, type TicketState,
   MIGRATION_PLAN_BY, type IssueSnapshot, type MapBody, type MigrationState, type MigrationWaitingWhy,
   AUTO_TICKET_CHOICES, AUTO_TICKET_OVERRIDES, type AutoTicketChoice, type AutoTicketOverride, fleetTicketKey,
+  type MigrationStarter, type MigrationView, type RolloutChoice, type RolloutShareWord,
 } from '../../../shared/plan.js';
 import { AUTO_TICKET_PREFIX, autoTicketKey, ccrcIssueIds, epicAdmitsRun, epicIsDone, fitInboundText } from './planPolicy.js';
 import { inboundRetirable, retireWhyOf, type RetireWhy } from '../linear/inboundRetire.js';
@@ -786,6 +787,64 @@ export function setAutoTicketDefault(db: DatabaseSync, value: AutoTicketChoice, 
     ).run(value, at, at, by);
   });
 }
+/** D-9221: the rollout switch's one row. A missing row, or a null choice, reads `on` (P4); an unknown word or a failed read is
+ *  `unreadable`, never a default, and the caller holds `unmeasured` on it. */
+export function rolloutSetting(db: DatabaseSync): {
+  value: RolloutChoice; updatedAt: number | null; pilot: { workspaceId: string; teamKey: string; project: string } | null;
+  summaryItemId: number | null; completedAt: number | null;
+} | { unreadable: true } {
+  try {
+    const r = db.prepare('SELECT * FROM linear_rollout WHERE id = 1').get() as Raw | undefined;
+    if (r !== undefined && r.choice !== null && !(AUTO_TICKET_CHOICES as readonly unknown[]).includes(r.choice)) return { unreadable: true };
+    const pilot = typeof r?.pilotWorkspaceId === 'string' && typeof r.pilotTeamKey === 'string' && typeof r.pilotProject === 'string'
+      ? { workspaceId: r.pilotWorkspaceId, teamKey: r.pilotTeamKey, project: r.pilotProject } : null;
+    return {
+      value: (r?.choice as RolloutChoice | null | undefined) ?? 'on', updatedAt: (r?.choiceAt as number | null | undefined) ?? null, pilot,
+      summaryItemId: (r?.summaryItemId as number | null | undefined) ?? null, completedAt: (r?.completedAt as number | null | undefined) ?? null,
+    };
+  } catch { return { unreadable: true }; }
+}
+/** D-9221: THE one writer of the switch's choice (`choiceAt`, `choiceBy` move with it). */
+export function setRolloutChoice(db: DatabaseSync, value: RolloutChoice, by: string, at: number): void {
+  db.prepare(
+    'INSERT INTO linear_rollout (id, choice, choiceAt, choiceBy) VALUES (1, ?, ?, ?) '
+    + 'ON CONFLICT(id) DO UPDATE SET choice = excluded.choice, choiceAt = excluded.choiceAt, choiceBy = excluded.choiceBy',
+  ).run(value, at, by);
+}
+/** One once-only write on the rollout row: the set clause, guarded by its own null, in one statement (the row is
+ *  created first, so a missing row is not a reason to refuse). A column already set throws, the first value staying. */
+function setRolloutOnce(db: DatabaseSync, guard: string, set: string, args: (string | number)[], what: string): void {
+  db.prepare('INSERT OR IGNORE INTO linear_rollout (id) VALUES (1)').run();
+  if (Number(db.prepare(`UPDATE linear_rollout SET ${set} WHERE id = 1 AND ${guard} IS NULL`).run(...args).changes) === 0) throw new Error(`the rollout's ${what} is already recorded`);
+}
+/** D-9221: adopt the pilot team, once; a second call throws and the first stays. */
+export function adoptRolloutPilot(db: DatabaseSync, p: { workspaceId: string; teamKey: string; project: string }, at: number): void {
+  setRolloutOnce(db, 'pilotAdoptedAt', 'pilotWorkspaceId = ?, pilotTeamKey = ?, pilotProject = ?, pilotAdoptedAt = ?', [p.workspaceId, p.teamKey, p.project, at], 'pilot');
+}
+/** D-9221: record the one summary item, once, inside the caller's transaction. */
+export function recordRolloutSummaryInTx(db: DatabaseSync, itemId: number, at: number): void {
+  setRolloutOnce(db, 'summaryItemId', 'summaryItemId = ?, summarisedAt = ?', [itemId, at], 'summary');
+}
+/** D-9221 (P12): record completion, once, inside the caller's transaction. */
+export function recordRolloutCompleteInTx(db: DatabaseSync, at: number): void {
+  setRolloutOnce(db, 'completedAt', 'completedAt = ?', [at], 'completion');
+}
+export interface TeamShare {
+  workspaceId: string; teamKey: string; open: number | null; unmarked: number | null; word: RolloutShareWord; attempts: number; retryAt: number | null; at: number;
+}
+export function teamSharesOf(db: DatabaseSync): TeamShare[] {
+  return db.prepare('SELECT * FROM linear_rollout_shares ORDER BY workspaceId, teamKey').all() as unknown as TeamShare[];
+}
+/** D-9221 (P10): THE one writer of a team's share. A final row (`measured`, `too-many`, `unmeasured`) is never replaced: only
+ *  `deferred` (or no row) gives way, in one statement. `written` false: a final row stands. */
+export function writeTeamShare(db: DatabaseSync, s: TeamShare): { written: boolean } {
+  const r = db.prepare(
+    'INSERT INTO linear_rollout_shares (workspaceId, teamKey, open, unmarked, word, attempts, retryAt, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) '
+    + "ON CONFLICT(workspaceId, teamKey) DO UPDATE SET open = excluded.open, unmarked = excluded.unmarked, word = excluded.word, "
+    + "attempts = excluded.attempts, retryAt = excluded.retryAt, at = excluded.at WHERE linear_rollout_shares.word = 'deferred'",
+  ).run(s.workspaceId, s.teamKey, s.open, s.unmarked, s.word, s.attempts, s.retryAt, s.at);
+  return { written: Number(r.changes) > 0 };
+}
 /** Write one project's settings. `ownsTeam` true clears it on every other project with the same team key, in the same
  *  transaction. `by` and `at` are the caller's attribution (the route's journal line); the columns hold no author. */
 export function setHierarchySettings(db: DatabaseSync, project: string, s: HierarchySettingsBody, _by: string, _at: number): void {
@@ -1265,12 +1324,24 @@ export interface MigrationReport {
   unrelated?: string[];
   /** The issues a live binding holds, taken by the team's Linear owner through inbound, which leave the migration (review 2955 F2, A1). Absent before it. */
   taken?: string[];
+  /** D-9222: the issues whose write the executor gave up on; the shapes are the wire's (`MigrationView`), written once there. */
+  failed?: NonNullable<MigrationView['report']>['failed'];
+  /** A failure of the hierarchy itself: its word, the object and when. */
+  failure?: NonNullable<MigrationView['report']>['failure'];
+  /** P8: the proof of a maybe-sent create, persisted before the binding is requeued, so a restart holds `write-uncertain`. */
+  cutoverProbe?: { object: string; bindingId: number; word: string; requeuedAt: number };
+  rateLimited?: boolean;
+  reread?: NonNullable<MigrationView['report']>['reread'];
+  /** How many bounded re-reads were tried. */
+  rereadTries?: number;
 }
 export const EMPTY_MIGRATION_REPORT = (): MigrationReport => ({ skipped: [], waiting: [], movedSince: [], milestonesLeft: [] });
 export interface MigrationRow {
   id: number; workspaceId: string; teamKey: string; project: string | null; state: MigrationState; map: MapBody | null;
   itemId: number | null; reportItemId: number | null; createdAt: number; updatedAt: number; appliedAt: number | null;
   putBackAt: number | null; report: MigrationReport | null; putBackAskedAt: number | null; reportDoneAt: number | null;
+  /** D-9221 (P3): who started it; NULL (a row from before the column) reads as the operator's. */
+  startedBy: MigrationStarter | null;
 }
 /** A `linear_migration_moves` row as stored (`before` and `after` parsed): `kind` is `issue`, or the binding kind of an object the
  *  migration created (`before` null, `subject` `<kind>:<localId>`). */
@@ -1293,10 +1364,10 @@ export function migrationsOf(db: DatabaseSync): MigrationRow[] {
   return (db.prepare('SELECT * FROM linear_migrations ORDER BY id DESC').all() as Raw[]).map(migrationOf);
 }
 /** A new migration of one team, `proposing`. */
-export function insertMigration(db: DatabaseSync, m: { workspaceId: string; teamKey: string; project: string; now: number }): number {
+export function insertMigration(db: DatabaseSync, m: { workspaceId: string; teamKey: string; project: string; now: number; startedBy?: MigrationStarter | null }): number {
   const res = db.prepare(
-    "INSERT INTO linear_migrations (workspaceId, teamKey, project, state, createdAt, updatedAt) VALUES (?, ?, ?, 'proposing', ?, ?)",
-  ).run(m.workspaceId, m.teamKey, m.project, m.now, m.now);
+    "INSERT INTO linear_migrations (workspaceId, teamKey, project, state, createdAt, updatedAt, startedBy) VALUES (?, ?, ?, 'proposing', ?, ?, ?)",
+  ).run(m.workspaceId, m.teamKey, m.project, m.now, m.now, m.startedBy ?? null);
   return Number(res.lastInsertRowid);
 }
 const MIGRATION_PATCH = ['state', 'map', 'itemId', 'reportItemId', 'appliedAt', 'putBackAt', 'report', 'putBackAskedAt', 'reportDoneAt'] as const;
@@ -1635,6 +1706,7 @@ const PORT_FUNCTIONS = {
   upkeepEpicOf, upkeepPlanOf, ensureUpkeepEpicInTx, inboundTicketInTx, adoptIssueBindingInTx, moveTicketToProgrammeInTx, inboundByIdentifier, handedInboundByIdentifier,
   upkeepTicketByIdentifier, setInboundNote, inboundNoteOf, clearInboundNote, placeInboundInUpkeep, takeInboundIntoEpic, takeUpkeepTicket, boundLinearIdsOf, upkeepProjectsOf, inTransaction,
   migrationById, migrationsOf, insertMigration, setMigration, insertMove, movesOf, setMove, adoptIssueAsTicketInTx, declareMapStructure,
+  rolloutSetting, setRolloutChoice, adoptRolloutPilot, recordRolloutSummaryInTx, recordRolloutCompleteInTx, teamSharesOf, writeTeamShare,
   setPlanRequired, dropPutBack, migratingLocals, setAsideAdopted,
 };
 type Bound<F> = F extends (db: DatabaseSync, ...a: infer A) => infer R ? (...a: A) => R : never;
