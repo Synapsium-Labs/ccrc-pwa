@@ -674,6 +674,37 @@ for (const view of MAIN) {
       });
     }, T);
 
+    it('a push that returns without writing an entry still opens the drawer and keeps it open; its Close steps nowhere', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        // `pushState` that does nothing and throws nothing, as a browser that drops the call: the push's own synthetic pop
+        // is heard with no drawer entry on top, and the drawer must still read it as its own.
+        await page.evaluate(() => {
+          (window as unknown as { __backs: number }).__backs = 0;
+          const back = history.back.bind(history);
+          history.back = (): void => { (window as unknown as { __backs: number }).__backs += 1; back(); };
+          history.pushState = (): void => undefined;
+        });
+        await openDrawer(page, refLink(page));
+        await page.waitForTimeout(1000);
+        expect(await drawerCount(page), 'the drawer opened and stays open').toBe(1);
+        const open = await behind(page);
+        expect(open.length, 'no entry was added').toBe(before.length);
+        expect(open.token, 'no drawer entry is on top').toBeNull();
+        expect(open.href, 'the address is still the session\'s').toBe(before.href);
+        const pops = (await popsOf(page)).length;
+        await control(page, 'Close').click();
+        await expect.poll(() => drawerCount(page), { timeout: 15_000, message: 'Close closed the drawer' }).toBe(0);
+        await page.waitForTimeout(500);
+        expect(await page.evaluate(() => (window as unknown as { __backs: number }).__backs), 'no step back was asked for').toBe(0);
+        const after = await behind(page);
+        expect(after.length, 'no entry change').toBe(before.length);
+        expect(after.href, 'the session is still shown at its address').toBe(before.href);
+        expect(same(after)).toEqual(same(before));
+        expect((await popsOf(page)).length, 'no pop at all').toBe(pops);
+      });
+    }, T);
+
     it('with the link gone, Escape gives the focus to the chat region, which draws no focus ring around the pane', async () => {
       await withSession(view, async ({ page }) => {
         const before = await prepare(page);
