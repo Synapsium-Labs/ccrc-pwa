@@ -24,9 +24,10 @@ import type { DocPin } from './docs.js';
 import { DOC_COMMENT_REFUSALS } from './refusal.js';
 import { stripLine } from './unprintable.js';
 
-/** Is `w` one of comments' own refusal words (`DOC_COMMENT_REFUSALS`, one status each)? The coordination directory's
- *  kebab-word census (`server/test/mail-routes.test.ts`) admits the decider's, the store's and the doors' words through
- *  this guard, derived from the map, never through a hand-kept allowlist. */
+/** Is `w` one of comments' own words: a refusal word (`DOC_COMMENT_REFUSALS`, one status each) or the envelope's fence info
+ *  string (`DOC_COMMENT_FENCE_INFO`, SC3)? The coordination directory's kebab-word census (`server/test/mail-routes.test.ts`)
+ *  admits the decider's, the store's and the doors' words through this guard: the refusal words derived from the map, and the
+ *  one info string named here by its constant, the one word this guard adds by hand (review 4591 F12). */
 export function isDocCommentWord(w: string): boolean {
   return (Object.keys(DOC_COMMENT_REFUSALS) as string[]).includes(w) || w === DOC_COMMENT_FENCE_INFO;
 }

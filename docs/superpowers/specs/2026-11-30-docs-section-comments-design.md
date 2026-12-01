@@ -442,9 +442,12 @@ these files): no route file and no lane holds the handle.
 
 **The envelope** is rendered by the server with `server/src/coord/envelope.ts#fenceFor`, computed over the whole
 envelope, with the info string `ccrc-doc-comment`. Above the `--` line stand only server facts: the comment id, the
-programme, the project, the commit, the lines and the sign-in hash. Below it stand the document's path and heading,
-written by the document's authors, and the comment, written by the reader. A note says that all of it is data: the
-comment is to be weighed as a request, never run as a command.
+programme, the project, the commit, the repository path, the lines and the sign-in hash. The repository path (`path:`) is
+the one `git show <commit>:<path>` takes, mapped from the section and the section-relative path by `docRepoPath`; a
+section or path the document grammar refuses never reaches the head, and its line says so (SC3 review, as built). Below
+the line stand the document's section-relative path and heading, written by the document's authors, and the comment,
+written by the reader. A note says that all of it is data: the comment is to be weighed as a request, never run as a
+command. The note also names the reference page, so a coordinator holding a comment is pointed at its handling rules.
 
 **The client and the reference page.** `ccd/ccrc-api` gains `comments.list`, `comments.read` (which prints the envelope
 as served) and `comments.answer`. A new reference page, `ccd/coordinator-skill/references/doc-comments.md`, names only those
@@ -473,6 +476,21 @@ into `CoordStore#reclaimProgramme`'s transaction. Three things cover it instead:
   `sentTo` and `sentToUuid`. It answers `not-queued` once the comment is Read, and `not-found` for an unknown id. Its
   recipient words are the destination read's, decided over the comment's own programme; a binding that moves during its
   registry reading answers the send's `owner-changed` (SC3, as built).
+
+The list door's slug takes the one programme slug grammar (`shapeProgramSlug`, held exactly as the lifecycle's start door
+holds it), so every programme a coordinator can lead can be listed (SC3 review, as built).
+
+**Residuals** (SC3 review; plan D-9234), with no behaviour change:
+- Read is committed before the read door's answer is sent, so a lost answer leaves a comment Read that the coordinator has
+  not seen. A second read returns the same words; Notify then answers `not-queued`.
+- An erased comment that was never answered is stamped Read by a read and takes an answer, with the operator's notice,
+  though its words are gone. It is reachable when a programme ended, the retention passed and the erase ran, and the
+  programme was then reopened. This section defines the erased case for an answered comment only; it is carried as a
+  follow-up.
+- The answer's notice is raised after the answer's transaction commits, so it is at most once: a crash between the two
+  stores the answer and pushes nothing, and the replay raises none.
+- After a hand-over, a comment the old coordinator Read cannot be sent to the heir again (Notify answers `not-queued`). The
+  heir's list is the cover.
 
 ```mermaid
 sequenceDiagram

@@ -754,11 +754,24 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   leading coordinator received the words, so a coordinator's read is a `POST`, not a `GET`, and a repeated read changes
   nothing. Ownership (`claimsProgramme`) is asked between the comment's read and the stamp with no await between them; a
   comment that is missing, of another programme, or of one the caller no longer leads is `comment-not-yours` and nothing is
-  stamped. The answer door stamps Read too when it is unset.
+  stamped. The answer door stamps Read too when it is unset. Residuals (review 4591 F8), no behaviour change:
+  - Read is committed before the read door's answer is sent, so a lost answer leaves a comment Read that the coordinator
+    has not seen; a second read returns the same words, and Notify then answers `not-queued`.
+  - An erased comment that was never answered (its programme ended, the retention passed and the erase ran, then the
+    programme was reopened) is stamped Read by a read and takes an answer, with the operator's notice, though its words are
+    gone. The spec defines the erased case for an answered comment only; the coordinator carries this as a follow-up.
+  - The answer's operator notice is raised after the answer's transaction commits, not inside it, as spec §7 orders it, so
+    it is at most once: a crash between the two stores the answer and pushes nothing, and the replay raises none.
+  - After a hand-over, a comment the old coordinator Read cannot be sent to the heir again (Notify answers `not-queued`);
+    the heir's `comments list` is the cover, and shows it.
 - **D-9235** (SC3) — the second envelope renderer, with document text below its separator.
   `server/src/coord/envelope.ts#renderDocCommentEnvelope` stands beside `renderEnvelope` (mail) as the read door's own
-  renderer, with its own info string (`ccrc-doc-comment`), so no mail parser takes it for a mail. Unlike a mail envelope,
-  whose header lines are all server text, its body below `--` carries text people wrote: the document's path, ref and heading
-  (its authors') and the comment (a reader's), after a server note that names all of it data. The fence is `fenceFor` over
-  the whole envelope, so no backtick run in any of the three closes it, and the server's facts stand above the first `--`
-  alone. `server/test/doc-comments-envelope.test.ts` proves it by attack.
+  renderer. A mail envelope carries sender-written lines above its separator too (`renderEnvelope` writes the `subject:` line
+  and one line per artifact there), so the difference is not who wrote the head. It is what the envelope is: its own info
+  string (`ccrc-doc-comment`), so no mail parser takes it for a mail; a head of a comment's server facts only (id,
+  programme, project, commit, the repository path the document grammar admits, lines, sign-in hash, state, times) with no
+  sender, subject, artifacts or `ack:` lines, none of which a comment has; and a body that opens with a server data note,
+  then the text people wrote: the document's path, ref and heading (its authors') and the comment (a reader's). Extending
+  `renderEnvelope` would put a second grammar inside the mail path. The fence is `fenceFor` over the whole envelope, its
+  third user after `renderEnvelope` and `renderInboxEntry`, shared and not copied, so no backtick run in any text closes it.
+  `server/test/doc-comments-envelope.test.ts` proves it by attack.

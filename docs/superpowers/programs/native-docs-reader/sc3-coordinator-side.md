@@ -55,8 +55,10 @@ by glob on the test box: **56 files, 1,780 passed and 1 skipped (1,781)**, befor
   spec's §7 names no word for that race.
 - **The coordinator's list names documents** (project, section, path, commit, ref), as the spec's §7 table says, so a path
   reaches the coordinator outside the envelope there; the words and the heading do not.
-- **The read's record carries no words**: the words, the heading and the path reach the coordinator only inside the
-  envelope; `comments read` prints the envelope alone.
+- **The read's record carries no words**: the words and the heading reach the coordinator only inside the envelope, and
+  `comments read` prints the envelope alone. The path does not stay inside it: the read's JSON record carries the pin
+  (`recordOf`'s `pin`, with its path and served ref) beside the envelope, as the list names documents by design. Corrected
+  in fix round 1 (review 4591 F9); this note said the path reached the coordinator only in the envelope.
 - **No capability gate on the client rows**: an older server answers the route's 404. The cap-reader count does not move.
 
 ## 3. Red first, then green
@@ -70,12 +72,17 @@ by glob on the test box: **56 files, 1,780 passed and 1 skipped (1,781)**, befor
 | SC3.5 `ccrc-api-comments` | `4bf71028e1`, before any client change: **7 failed (7)** (no such verb) | `4d830d5a31`: **7 passed (7)** |
 | SC3.5 the install suite | the page's assertion was written after the page | `install-coordinator-skill` **26 passed (26)** |
 
+What history can show (review 4591 F11f): the red states of SC3.1 and SC3.4 above were measured in the working tree before
+their code, but each test file was committed in the same commit as its code (`e89c588dee`, `7ee7c57bb6`), so no commit shows
+them red. Only SC3.5's `ccrc-api-comments` has a red commit of its own (`4bf71028e1`). Fix round 1 commits every red test
+before its code.
+
 ## 4. Mutation rows, each alone and restored
 
 | Row | File | Mutation | Red |
 |---|---|---|---|
 | SC2-M11 | `server/src/docs/routes.ts#pinnedShow` | the containment answer not asked (`&& false` on the committed arm) | `doc-comments-pinned-read` **3 failed, 13 passed (16)**: not-contained, unmeasured, and a draft head not on its branch; restored, 16 |
-| SC3-M1 | `docCommentsCoordRoutes.ts` | the read door's `claimsProgramme` dropped (another programme's comment readable) | `doc-comments-coord` **1 failed, 14 passed (15)**; restored, 15 |
+| SC3-M1 | `docCommentsCoordRoutes.ts` | the read door's `claimsProgramme` dropped (another programme's comment readable) | `doc-comments-coord` **1 failed, 15 passed (16)**: the case of a missing comment, another programme's, the old coordinator after a hand-over and an ended programme's; restored, 16 (corrected in fix round 1, review 4591 F10: this row said 1 of 15; the file had 16 cases) |
 | SC3-M2 | `envelope.ts` | the fence computed over the comment alone | `doc-comments-envelope` **1 failed, 21 passed (22)**: the whole-envelope fence length case. The label and path lines start with their prefixes (`heading: `, `document: `), so no run in them can stand alone on a line and close a fence; the case that reds is the one that pins the fence's length over the whole envelope. Restored, 22 |
 | SC3-M3 | `docCommentsCoordRoutes.ts` | a replayed answer raises the notice | `doc-comments-answer-notice` **1 failed, 2 passed (3)**; restored, 3 |
 | SC3-M4 | `docCommentsStore.ts#notifyInTx` | the replay skipped, so one incarnation is mailed twice | `doc-comments-renotify` **2 failed, 5 passed (7)**; restored, 7 |
@@ -93,6 +100,17 @@ longer than the longest run anywhere (eleven for a run of ten in the label), Mar
 version line names the commit, and an erased comment's envelope carries its times in the header and no comment.
 **22 passed (22).**
 
+Fix round 1 (review 4591 F1, F3, F6). The reader now also breaks lines at CRLF, CR, the line separator and the paragraph
+separator. The attacks gain runs of three and five backticks alone on a line (the inline runs closed nothing, so they
+discriminated nothing), a carriage return with a closing fence and an instruction, line and paragraph separators around a
+fence, and zero-width characters between and after backticks: **twelve attacks, each in the comment, the label and the
+path, 36 cases**. The path now stands in two lines, the header's `path:` and the body's `document:`, and each path case
+checks both. The header's `path:` line is the repository path for every section, pinned by literal directories. A path or
+section the document grammar refuses (a line end, a format character, `..`, an absolute path, a section that is no
+section) prints `path: (not a document path)` and leaves the head's line count unchanged. The data note names the
+coordinator skill's `references/doc-comments.md`, and the page ships. Red first: **42 failed, 3 passed (45)** at
+`705e19fcaa`; green: **45 passed (45)** at `8c38e05105`.
+
 ## 6. No words leak: the new sinks
 
 The scan (`doc-comments-no-words.test.ts`) covers the new door file and the notice sink (`notice`, `docCommentAnsweredNotice`)
@@ -102,8 +120,23 @@ The run, through the real composition with sign-in armed: a comment whose words 
 listed, read by its coordinator, refused to another session (`comment-not-yours`), answered with the marker in the answer,
 answered again (a replay), answered otherwise (`already-answered`), answered by the other session, and notified again. The
 marker stands in `doc_comments.text`, `doc_comments.label` and `doc_comments.answer` and in the read door's answer, and
-nowhere else: not in the list, a receipt, the replay, a refusal, Notify's answer, any other table of `coord.db` (the feed
-included), any file of the fixture HOME, or any console line.
+nowhere else: not in the list, a receipt, the replay, a refusal, Notify's answer, any other table of `coord.db`, any file of
+the fixture HOME, or any console line.
+
+Corrected in fix round 1 (review 4591 F4). As first built, this section said the run also reached the answer notice and the
+feed. It did not: the run's composition had no notify log and no push service, so the notice recorded nothing, archived no
+feed row and pushed nothing, and only `doc-comments-answer-notice` guarded its words. The rig now takes `notices` (a notify
+log and a push double). The run finds the answer notice once in the console's ring, once in `feed_events` and once in the
+pushes, and the marker in none of them. The reviewer's mutant, the notice body made to carry the request body's values,
+turns this file red: **1 failed, 16 passed (17)**, `feed_events` holding the marker, beside the answer-notice test's 1 of 3.
+
+The scan, in fix round 1 (review 4591 F5): the carrier names gain the door file's own (`raw`, `envelope`, `f`, `before`), and
+an alias through a cast counts (`const raw = (req.body as { text?: string })?.text;`), each with a control row and a passing
+control beside it. No scanned file makes a false hit. Planted in the door file and run (removed after),
+`console.warn(envelope)`, `console.warn('x', f)` and a cast alias handed to `refuseRoute` are each listed by name. Member
+access stays out of the carriers (`f.id` and `ask.requestId` are fields); the file's header states it as a limit, and a
+passing control row pins it, so a word reached through `req.body` is the run's to catch, not the scan's.
+**20 passed (20).**
 
 ## 7. The held files and the counts
 
@@ -164,3 +197,49 @@ found). The two direct compile commands above are the measurement. No browser ru
 design system changed.
 
 The spec's §7 states the two build decisions of §2 here (Notify's `owner-changed`, the erased answer's replay).
+
+## 9. Fix round 1 (the first review's twelve findings, as the coordinator ruled them)
+
+Every file of the round is under this wave's own claims, so no packet was owed. Commits, in order:
+
+| Commit | Finding | What |
+|---|---|---|
+| `705e19fcaa` | F1, F3, F6 (red) | the envelope test: the `path:` line for every section, a refused path or section kept out of the head, the data note naming the page, twelve attacks in three places: **42 failed, 3 passed (45)** |
+| `8c38e05105` | F1, F3 | the renderer's `path:` line (`docRepoPath` over a section and path the grammar admits, else `(not a document path)`), the data note naming `references/doc-comments.md`, the page's command `git show '<version>:<path>'`: **45 passed (45)** |
+| `31dacd631d` | F2, F11a, F11b (red) | the slug cases, an erased comment never answered, the order case on a comment the caller does not own. Its slug case was red for the wrong reason, a unique index (a coordinator leads one programme), not the grammar |
+| `cd9e8fec21` | F2 (red, corrected) | the slug case renames the caller's one programme; against the old secret-slot grammar: **1 failed, 19 passed (20)**, `Programme-A` refused |
+| `8402ebaf9a` | F2 | `docCommentsPolicy.ts#parseProgrammeSlug`, `shapeProgramSlug` held exactly, in the list door: **20 passed (20)** |
+| `e1b11c7116` | F4, F5 | the rig's `notices`, the run's search of the ring, `feed_events` and the push; the scan's carriers and cast alias: **20 passed (20)** |
+| `d1691afb7f` | F11c, F11d, F11e | Notify's in-transaction re-check, the client's `no-jq` refusal, the one-writer control naming the table |
+| this round's last commit | F7, F8, F9, F10, F11f, F12 | D-9235's reason and the residuals in the plan and spec §7; this note; the word census comment |
+
+New mutation rows, each alone, then restored:
+
+| Row | Mutation | Red |
+|---|---|---|
+| FR1-M1 | the list query's `AND erasedAt IS NULL` dropped | `doc-comments-coord` **1 failed, 19 passed (20)**: the erased-and-never-answered case |
+| FR1-M2 | the read door asks ownership before attribution | `doc-comments-coord` **2 failed, 18 passed (20)**: the order case on a comment the caller does not own, and the armed composition case |
+| FR1-M3 | the notice body carries the request body's values (the reviewer's mutant) | `doc-comments-no-words` **1 failed, 16 passed (17)** (`feed_events` holds the marker); `doc-comments-answer-notice` 1 of 3; `doc-comments-coord` stays 20 |
+| FR1-M4 | `notifyInTx` without its `not-queued` arm | `doc-comments-renotify` **1 failed, 7 passed (8)** |
+| FR1-M5 | the client's jq check for `comments read` removed | `ccrc-api-comments` **1 failed, 7 passed (8)** |
+| FR1-M6 | the one-writer guard's WRITE arm reads the unfiltered file | `single-definition/doc-comments` **1 failed, 2 passed (3)**: the commented-write control |
+| FR1-M7 | `console.warn(envelope)`, `console.warn('x', f)` and a cast alias into `refuseRoute`, planted in the door file | `doc-comments-no-words`: the door file's scan case lists exactly those three calls (the run reds too, on the console line) |
+
+Not changed, as ruled: the three older doors with the secret-slot slug check (their owners are told), the skill's index
+line (the coordinator's instructions-only pull request), the behaviour of every residual. D-9235's reason now states what
+the second renderer really differs in (a mail envelope also carries sender-written lines above its separator) and that it is
+`fenceFor`'s third user. The residuals stand in D-9234 and spec §7: a lost read answer leaves Read; an erased comment never
+answered takes a Read and an answer (a follow-up); the answer's notice is at most once; after a hand-over a comment the old
+coordinator Read cannot be re-notified, and the heir's list covers it. The word census comment (`isDocCommentWord`) names the
+fence info string as the one word it adds by hand.
+
+Run at this round's tip, on the test box, one file at a time; all passed: `doc-comments-coord` 20, `-envelope` 45,
+`-answer-notice` 3, `-renotify` 8, `ccrc-api-comments` 8, `-heading` 39, `plain-note` 6, `-owner` 38, `-destination` 21,
+`-pinned-read` 16, `-send` 26, `-send-tx` 16, `-push` 2, `-erase` 12, `-no-words` 20, `docs-read-index` 8, `auth-gate` 471,
+`box-token-census` 109, `secret-mask` 100 and 1 skipped, `overlord-other-lanes-census` 56, `mail-routes` 62,
+`coord-envelope` 21, `mail-envelope-parse` 38, `ccrc-api` 453, `ccrc-api-closed` 53, `ccrc-api-mail-quote` 16,
+`coordinator-skill` 291, `skill-size-ratchet` 32, `install-coordinator-skill` 26, `wrapper-roster-fixture` 18,
+`refusal-status` 28, `deviation-refs` 35, `anchors` 9, `citations` 4, `growth-check` 63 and 3 skipped, `ownership` 15,
+`coord-policy-rings` 23; the rings directory **12 files, 138**; the single-definition directory **56 files, 1,780 and 1
+skipped**, after `advance-switches` timed out once at 20 s in the directory run and passed alone, 53. Both compile checks
+exit 0.
