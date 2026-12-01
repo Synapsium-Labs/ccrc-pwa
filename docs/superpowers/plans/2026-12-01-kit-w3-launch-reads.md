@@ -229,7 +229,7 @@ reads as live is listed too, and every entry carries a `record` field, its launc
 A number from the block the coordinator issued for this PR is defined here only for a departure this plan does not foresee, or
 for a growth waiver, in the commit that first names it.
 
-- **D-9228** — `ccd/ccd` grows past the per-PR limit: +59 net code lines against the merge-base (24297 to 24356), the two kit
+- **D-9228** — `ccd/ccd` grows past the per-PR limit: +59 net code lines against the merge-base (24335 to 24394, on Kit W3 PR A's merge as the base), the two kit
   verbs Tasks 1 and 3 add (`kit-launches`, `kit-run`), their caps words and dispatcher lines. Waiver
   `server/test/growth-waivers/D-9228-ccd-ccd.json`.
 - **D-9229** — `ccd/ccrc-doctor-checks` grows past the per-PR limit: +56 net code lines against the merge-base (7590 to 7646;

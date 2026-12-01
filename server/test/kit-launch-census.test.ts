@@ -20,7 +20,7 @@ const runner = (res: CcdResult, seen: CcdArgv[] = []): RunCcd => async (argv) =>
 describe('readLaunchCensus', () => {
   it('reads the line through kitLaunches\' own argv, behind kit-launches-v1', async () => {
     const seen: CcdArgv[] = [];
-    const line = lineOf([good(), { ...good(), id: 'lane-b-project-a', record: 'lane-env-unreadable', settings: { state: 'absent', hooks: [], statusLine: false, envKeys: 0 } }]);
+    const line = lineOf([good(), { ...good(), id: 'lane-b-project-a', record: 'kit-flags-conflict', settings: { state: 'absent', hooks: [], statusLine: false, envKeys: 0 } }]);
     expect(await readLaunchCensus(runner(ran(JSON.stringify(line)), seen), CAPS)).toEqual({ kind: 'read', line });
     expect(seen).toEqual([CCD_ARGV.kitLaunches()]);
     expect([...CCD_ARGV.kitLaunches()]).toEqual(['kit-launches', '--all']);

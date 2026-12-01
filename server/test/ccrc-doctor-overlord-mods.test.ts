@@ -9,6 +9,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { removeTmpFixturesEachTest } from './tmpHelpers.js';
+import { launchRowOf } from '../src/continuity/launchProfile.js';
 import {
   BASH, CCRC_SRC, CHECKS_SRC, UPSTREAM, doctorEnv, healthy, installDoctorHooks, plantHookRegistration, registrationHooks, shq,
   writeCcrcEnv, writeRoster, type RosterEntry,
@@ -227,6 +228,15 @@ describe('overlord-mods: what a live kit launch loads (Kit W3 PR B)', () => {
       "PASS overlord-mods: 3/3 rostered homes carry no plugin and no hook but ccrc's; 1 live Overlord kit launch(es) load no plugin and no hook but ccrc's"]);
   });
 
+  it("the Overlord's own profile, as PR A composes its launch (its surface hooks and status line kept), reads as ccrc's own and PASSes", () => {
+    const home = box('ccrc-doctor-om-kit-own-');
+    designate(home, 'lane-a');
+    census(home, [{ id: ID }]);
+    launchSettings(home, { ...(launchRowOf('overlord').surfaceSettings as Record<string, unknown>), env: { K: 'secret-value' }, skipDangerousModePermissionPrompt: true });
+    expect(check(home).lines).toStrictEqual([
+      "PASS overlord-mods: 3/3 rostered homes carry no plugin and no hook but ccrc's; 1 live Overlord kit launch(es) load no plugin and no hook but ccrc's"]);
+  });
+
   it('a foreign hook in its launch settings FAILs, naming the event and never the command or an env value', () => {
     const home = box('ccrc-doctor-om-kit-hook-');
     designate(home, 'lane-a');
@@ -286,7 +296,7 @@ describe('overlord-mods: what a live kit launch loads (Kit W3 PR B)', () => {
     const home = box('ccrc-doctor-om-kit-refused-');
     plugin(home, '.lane-a');
     designate(home, 'lane-a');
-    census(home, [{ id: ID, record: 'lane-env-unreadable', state: 'absent' }]);
+    census(home, [{ id: ID, record: 'kit-flags-conflict', state: 'absent' }]);
     expect(verdicts(check(home))).toStrictEqual([expect.stringMatching(/^WARN overlord-mods: .*lane-a: plugin p@m/)]);
   });
 

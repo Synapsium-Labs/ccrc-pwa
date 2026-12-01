@@ -63,8 +63,8 @@ from a copy of the hook, all four rows are allowed for a top-level session, its 
    the prefilter anyway); their titles say they pin the refusal, not the fix. Review 4587 found the two reads still differed on
    a `$` before a quote (F1); fix round 1 closes that.
 
-**Growth** (fix round 1's figures, each measured with the growth guard's own counter against the merge-base): `ccd/ccd` +59
-(D-9228), `ccd/ccrc-doctor-checks` +56 (D-9229), `ccd/ccrc` +37, `ccd/session-hook.sh` +13, `ccd/ccrc-api` +4 (each under the
+**Growth** (each measured with the growth guard's own counter against the merge-base, re-measured on PR A's merge as the base,
+`f7c9ed2565`, with the same deltas): `ccd/ccd` +59 (D-9228, 24335 to 24394), `ccd/ccrc-doctor-checks` +56 (D-9229), `ccd/ccrc` +37, `ccd/session-hook.sh` +13, `ccd/ccrc-api` +4 (each under the
 limit, no waiver), `shared/api.ts` 0. The first push's note said +55, +35 and +9; the measured figures there were +55, +36 and
 +8 (review 4587 A10).
 
@@ -74,10 +74,10 @@ Each was named in the plan mail and approved (45810), unless marked.
 - **No launch credential** (ruling 1): Task 3 ships without one.
 - **`kit-run` is a child-scope deny** (`CHILD_SCOPE_DENY_CCD_VERBS`, one entry on its line), not a SAFETY verb: a top-level session
   is refused by the verb itself.
-- **The hand route is its own L1 file** (`handRoute.ts`), a thin caller of `decideKit` and `encodeKitRoute`. Corrected in fix round 1
-  (review 4587 A1): `kitRouteFor` mints only `reviewer` at this tip, so the test holds the shared composer equal to it for the
-  reviewer, and the plain row compares `kitHandRouteOf` with that same composer; its comparison with the dispatch composer is
-  owed once PR A's `kitRouteFor` mints plain.
+- **The hand route is its own L1 file** (`handRoute.ts`), a thin caller of `decideKit` and `encodeKitRoute`. Since PR A's merge
+  `kitRouteFor` mints every role that has a kit lane once the roles arm is advertised, so the test holds the shared composer equal
+  to it for each of them, and the hand run equal to `kitRouteFor`'s own plain answer (review 4587 A1's owed comparison, made at
+  the conflict-sync, §5a).
 - **The hand run's files are swept by `kit-run` itself**, its settings file and, at PR A's request (45883), its copy of a lane's
   instructions file.
 - **A new refusal word, `kit-refused`** (409), for the hand route's decider refusals; the decider's own word rides `refusal`. Not in
@@ -179,6 +179,25 @@ the environment command's name (answer: read the file with the Read tool), and a
 store forms (answer: write forms only into test files, and run the hook only through `ccrc test`). A Sonnet subagent's
 mutation of `ccd/ccd` (PR A's file) for F6's proof was temporary and fully reverted.
 
+## 5a. Conflict-sync on PR A's merge
+
+PR A (#3975) merged as `f7c9ed2565`, and this branch no longer merged with it, so main was merged in (the coordinator's
+conflict-sync). Two files conflicted:
+- `ccd/ccd`: PR A rewrote the composer's instructions block (the lane's file rides by value; a profile that keeps its own setting
+  sources takes neither rule). The hand run's workdir argument (`$7`) now sits in PR A's block, and both comments above the
+  settings file's write stand.
+- `server/test/ccdCapTokens.ts`: the token list holds both `kit-launches-v1` and `kit-roles-v1`.
+
+What PR A's merge changed for this branch's readers, each with a row:
+- PR A composes a live launch for every role. The census reads a worker's, a plain session's and an Overlord's pin the same way, the
+  Overlord's file holding its own profile's surface settings (`ccd-kit-launches.test.ts`), and `overlord-mods` reads the Overlord's
+  own profile hooks as ccrc's and passes (`ccrc-doctor-overlord-mods.test.ts`).
+- A lane word in a pin's record (`KIT_LANE_WORDS`: a fact of the lane the first launch sat on) is no longer a refusal: the next spawn
+  re-checks the current lane. The census therefore lists no record for it (four rows), while `home-instructions-dropped:workdir-outside-home`
+  keeps its record. The doctor and server census rows that used `lane-env-unreadable` as a refusal now use `kit-flags-conflict`, a
+  word of the pin, and the census header says so.
+- The hand route's plain row now compares `kitHandRouteOf` with `kitRouteFor`'s plain answer (§2).
+
 ## 6. What later waves owe
 
 - The launch credential and `ccrc run`'s use of it (the gateway wave).
@@ -187,4 +206,5 @@ mutation of `ccd/ccd` (PR A's file) for F6's proof was temporary and fully rever
   FAILs any package with a hook in a live Overlord's kit until one exists.
 - One owner for the box token's refusal details: the private `TOKEN_DETAIL` copies in `continuity/routes.ts`,
   `continuity/quizRoutes.ts`, `linking/routes.ts` and `coord/planRoutes.ts` move to `coord/token.ts` (review 4587 A8).
-- `kitHandRouteOf`'s plain row compared with the dispatch composer once PR A's `kitRouteFor` mints plain (review 4587 A1).
+- One composer: `kitRouteFor` and `kitComposedRouteOf` each ask `decideKit` and `encodeKitRoute` in the same few lines; `kitRouteFor`
+  can call the shared composer with its mode. Until then the hand-route rows hold the two equal for every role `kitRouteFor` mints.

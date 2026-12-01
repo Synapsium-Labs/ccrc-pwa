@@ -11,7 +11,9 @@ import { makeCcdHarness, type CcdHarness } from './ccdWsHelpers.js';
 import { parseOneLine, runCcdDocs } from './ccdDocsHelpers.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
 import { encodeKitRoute } from '../src/kit/kitRoute.js';
+import { LAUNCH_HOOK_COMMAND, launchRowOf } from '../src/continuity/launchProfile.js';
 import type { KitEntry } from '../../shared/kit.js';
+import type { FleetRole } from '../../shared/fleetRoles.js';
 
 const CANARY = 'sk-canary-launches-0000';
 const HOOK_CMD = 'bash "$HOME/hook-canary.sh"';
@@ -27,9 +29,9 @@ afterEach(() => { h.cleanup(); });
 
 const reg = (...p: string[]): string => path.join(h.home, '.cc-sessions', ...p);
 /** A pin line in the server's grammar (`parseKitPinLine`), and the route field beside it, as a first launch leaves them. */
-function pin(id: string, mode: 'live' | 'shadow', record = 'ok'): void {
-  fs.writeFileSync(reg(`${id}.kitpin`), `v=1 mode=${mode} role=reviewer digest=${DIGEST} entries=${LIST} ccrc=abcdef012345 at=1 record=${record}\n`);
-  fs.writeFileSync(reg(`${id}.kit`), `${encodeKitRoute({ mode, role: 'reviewer', digest: DIGEST, entries: ENTRIES })}\n`);
+function pin(id: string, mode: 'live' | 'shadow', record = 'ok', role: FleetRole = 'reviewer'): void {
+  fs.writeFileSync(reg(`${id}.kitpin`), `v=1 mode=${mode} role=${role} digest=${DIGEST} entries=${LIST} ccrc=abcdef012345 at=1 record=${record}\n`);
+  fs.writeFileSync(reg(`${id}.kit`), `${encodeKitRoute({ mode, role, digest: DIGEST, entries: ENTRIES })}\n`);
 }
 /** The launch's own settings file, as the live arm writes it. */
 function settings(id: string, body: unknown): string {
@@ -96,9 +98,40 @@ describe('ccd kit-launches --all', () => {
     try { expect(census().line.launches[0]!.settings.state).toBe('unreadable'); } finally { fs.chmodSync(f, 0o600); }
   });
 
+  // PR A (#3975) composes a live launch for every role. A worker's and a plain session's file carry the package's hooks and an
+  // instructions copy beside it (`<id>.instructions.md`, not a launch); the Overlord's own profile keeps its own hooks and status
+  // line, so its file holds the profile's surface settings, which the census reads like any other.
+  it.each([
+    ['worker', LAUNCH, [{ event: 'Stop', fingerprint: fp(HOOK_CMD) }, { event: 'PreToolUse', fingerprint: fp(HOOK_CMD) }], 2],
+    ['plain', LAUNCH, [{ event: 'Stop', fingerprint: fp(HOOK_CMD) }, { event: 'PreToolUse', fingerprint: fp(HOOK_CMD) }], 2],
+    ['overlord', { ...(launchRowOf('overlord').surfaceSettings as Record<string, unknown>), env: { LANE: 'lane-a' }, skipDangerousModePermissionPrompt: true },
+      Object.keys((launchRowOf('overlord').surfaceSettings as { hooks: Record<string, unknown> }).hooks).map((event) => ({ event, fingerprint: fp(LAUNCH_HOOK_COMMAND) })), 1],
+  ] as const)('a live %s pin reads its own launch file', (role, body, hooks, envKeys) => {
+    const id = `lane-a-${role}`;
+    pin(id, 'live', 'ok', role);
+    settings(id, body);
+    if (role !== 'overlord') fs.writeFileSync(reg('kit', 'run', `${id}.instructions.md`), '# lane instructions\n');
+    expect(hooks.length).toBeGreaterThan(0);
+    expect(census().line.launches).toEqual([{ id, entries: [{ name: 'ccrc', version: 'builtin' }, { name: 'pkg-a', version: '1.0.0' }], record: null,
+      settings: { state: 'read', hooks, statusLine: true, envKeys } }]);
+  });
+
   it('a live pin whose first launch refused carries its record word', () => {
-    pin('lane-a-project-a', 'live', 'lane-env-unreadable');
-    expect(census().line.launches[0]).toMatchObject({ id: 'lane-a-project-a', record: 'lane-env-unreadable', settings: { state: 'absent' } });
+    pin('lane-a-project-a', 'live', 'kit-flags-conflict');
+    expect(census().line.launches[0]).toMatchObject({ id: 'lane-a-project-a', record: 'kit-flags-conflict', settings: { state: 'absent' } });
+  });
+
+  // PR A (#3975): a lane word (`KIT_LANE_WORDS`) is a fact of the lane the first launch sat on, not of the pin; the pin reader sets
+  // no refusal from it and the next spawn re-checks the CURRENT lane, so the census lists no record for it. The WHOLE record: a
+  // `:detail` form is no lane word, and keeps refusing.
+  it.each(['lane-env-unreadable', 'home-instructions-dropped', 'home-instructions-unreadable', 'kit-settings-unmergeable'])(
+    'a live pin that recorded the lane word %s carries no record', (word) => {
+      pin('lane-a-project-a', 'live', word);
+      expect(census().line.launches[0]).toMatchObject({ id: 'lane-a-project-a', record: null });
+    });
+  it('a live pin that recorded home-instructions-dropped:workdir-outside-home still carries it', () => {
+    pin('lane-a-project-a', 'live', 'home-instructions-dropped:workdir-outside-home');
+    expect(census().line.launches[0]).toMatchObject({ id: 'lane-a-project-a', record: 'home-instructions-dropped:workdir-outside-home' });
   });
 
   it('writes nothing: the registry hashes the same before and after', () => {
