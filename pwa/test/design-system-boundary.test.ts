@@ -397,6 +397,9 @@ export const NOT_A_SKIN: Record<string, string> = {
   ASK_GLYPH: 'a glyph, not a class.',
   ASK_WORD: 'a word table, not a class.',
   TYPE_MS: 'a duration in milliseconds.',
+  SHEET_REST_SHARE:
+    "a number, not a class: the share of the window's height a stops sheet rests at, exported beside "
+    + '`Sheet` so the Docs drawer decides whether rest is too short by the one definition.',
   CONTROL_ROW_NOTE:
     "the NOTE beside a control row, worn by the `<p>` the call site already renders — three "
     + 'banners do exactly that. It is not the row.',
@@ -474,6 +477,8 @@ describe("the design system's class-string constants", () => {
     expect(SKINS.LIMIT_TRACK).toBeUndefined();
     expect(SKINS.EYEBROW).toBeUndefined();
     expect(SKINS.FOCUS_RING).toBeUndefined();
+    // a number exported beside `Sheet` is no class of it: a file may import it alone
+    expect(SKINS.SHEET_REST_SHARE).toBeUndefined();
   });
 
   it('reds on the shape it exists to refuse, and not on the sanctioned one', () => {
