@@ -48,7 +48,7 @@ import type { LinearStoreRead } from './store.js';
 import {
   applySteps, awaitsFollowUp, bindingRefusalOf, budgetedSends, checkMap, closerRelation, countsOfMap, cutoverSubject, cutoverVerdict, declareMail, executorTurn, expectOfOwned, failedReportItemInput, finishedComment,
   hierarchyStateOfRow, issueVerdict, mapItemInput, MIGRATION_SEND_BUDGET, parseMapProposal, resolveMapProposal,
-  definitiveRefusal, programmeOfEntry, proposeMail, putBackRefusalVerdict, putBackSteps, putBackVerdict, reconcileMove, replacementComment, reportCounts,
+  definitiveRefusal, terminalWord, programmeOfEntry, proposeMail, putBackRefusalVerdict, putBackSteps, putBackVerdict, reconcileMove, replacementComment, reportCounts,
   reportItemInput, returnMail, shedTaken, startVerdict, NO_TEAM_KEY, ticketKeyOf, ticketKindOf,
   snapshotHolds, migrationOfProject, type CloserRelation, type IssueAfter, type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
 } from './migrationPolicy.js';
@@ -677,13 +677,13 @@ export class LinearMigration {
       // refusal; a closer's refusals are the tick's own (`closeIssue` reads again after each).
       const refusal = this.bindingRefusal(row);
       const v = seen === 'gone' ? (reconcileMove(asMoveRow(row), 'closed') === 'applied' ? 'applied' : 'skip')
-        : issueVerdict({ refusal, sends: this.nextSends(row), read: seen, before: row.before, expect: expectOf(row.after) });
+        : issueVerdict({ refusal, sends: this.nextSends(row), refusals: this.refusalsOf(row), read: seen, before: row.before, expect: expectOf(row.after) });
       if (v === 'applied') {
         plan.setMove(row.id, { appliedAt: now });
         if (relation?.kind === 'none') unrelated.add(e.identifier);   // the state write landed: it joins the list (review 2955 A2)
       }
       else if (v === 'skip') this.skipAdopted(row, e, skipped, now);
-      else if (v === 'terminal') await this.giveUp(m, e, row, refusal?.word ?? 'linear-invalid', now);
+      else if (v === 'terminal') await this.giveUp(m, e, row, terminalWord({ refusal, refusals: this.refusalsOf(row) }), now);
       else if (v === 'hold') held.set(e.identifier, 'write-uncertain');
       else if (CLOSERS.has(e.class)) await this.closeIssue(m, e, row, slot, entries, budget, relation, unrelated, taken, () => this.saveReport(m, report, lists, now));
       else await this.resendAdopted(row, refusal, budget, now);
@@ -808,6 +808,10 @@ export class LinearMigration {
    *  marks. A closer's comment is exempt from the budget (final review F5a). */
   private nextSends(row: MoveRowStored): number {
     return budgetedSends({ adopted: typeof row.after['ticketId'] === 'number', commented: row.after['commented'] === true, stateSends: num(row.after['stateSends']) });
+  }
+  /** The state write's proven refusals on a close row (review fix round 1, F2); an adopted row's sends are the sync's, so 0. */
+  private refusalsOf(row: MoveRowStored): number {
+    return typeof row.after['ticketId'] === 'number' ? 0 : num(row.after['stateRefusals']);
   }
   /** The durable `report.failed` entry of an issue the executor gave up on, written once, before the row is set aside or flagged. */
   private recordFailed(m: MigrationRow, identifier: string, word: string): void {
@@ -941,7 +945,7 @@ export class LinearMigration {
       await this.deps.planSync.withFlight(String(row.after['key'] ?? `migration:${e.issue}`), async () => {
         const seen = await this.readIssue(m, slot, e.issue, budget);
         if (seen === 'unread') return;   // not proved either way: it stays unfenced and the cutover holds
-        const v = seen === 'gone' ? 'skip' : issueVerdict({ refusal: null, sends: 0, read: seen, before: row.before, expect: expectOf(row.after) });
+        const v = seen === 'gone' ? 'skip' : issueVerdict({ refusal: null, sends: 0, refusals: 0, read: seen, before: row.before, expect: expectOf(row.after) });
         if (v === 'applied') plan.setMove(row.id, { appliedAt: this.deps.now() });
         else this.skipAdopted(row, e, lists.skipped, now);
       });
@@ -1014,8 +1018,9 @@ export class LinearMigration {
     const limit = rateOf(out);
     if (limit !== null) {
       this.restUntil = this.deps.now() + limit.retryAfterS * 1000;
-      // Only Linear's own refusal is the migration meeting the rate limit; the share limiter's is ours, before any call.
-      if (limit.from === 'linear') this.limited = true;
+      // Only Linear's own refusal is the migration meeting the rate limit; the share limiter's is ours, before any call. And only a
+      // call under the applying migration's tick budget is its own: a read for another team never credits it (review fix round 1, A9).
+      if (limit.from === 'linear' && budget !== undefined) this.limited = true;
       if (budget !== undefined) budget.stopped = true;
     }
     return out;
@@ -1204,10 +1209,19 @@ export class LinearMigration {
       if (heldNow()) return;
       const n = num(after['stateSends']);
       if (n >= MIGRATION_SEND_BUDGET) { this.turn.why.set(e.identifier, 'write-uncertain'); return; }
+      // Review fix round 1, F2: no state goes before a 429's retry time, also after a restart (the in-process rest is lost with it).
+      if (this.deps.now() < num(after['stateRetryAt'])) return;
+      const prior = after['refusal'] ?? null;
       mark({ stateSends: n + 1, refusal: null });
       const update = await this.callIn(budget, { ...base, op: 'issueUpdate', fields: ['state'], input: { id: e.issue, stateId: status.id } });
+      const limit = update.ok ? null : rateOf(update);
       if (update.ok) stampClosed();
-      else if (rateOf(update) !== null) { if (rateOf(update)!.from === 'share') mark({ stateSends: n }); }
+      else if (limit !== null) {
+        if (limit.from === 'share') mark({ stateSends: n });
+        // A Linear 429 to this write: THIS attempt did not apply (never evidence about an earlier one), so its mark goes back to its
+        // own counter, a prior unknown refusal stays as it was, and the next send waits for Linear's retry time.
+        else mark({ stateSends: n, refusal: prior, stateRefusals: num(after['stateRefusals']) + 1, stateRetryAt: Math.max(num(after['stateRetryAt']), this.deps.now() + limit.retryAfterS * 1000) });
+      }
       else refused(update);
     });
   }

@@ -5,7 +5,7 @@ import {
   type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
 } from '../src/linear/migrationPolicy.js';
 import {
-  awaitsFollowUp, bindingRefusalOf, budgetedSends, definitiveRefusal, putBackRefusalVerdict, cutoverSubject, cutoverVerdict, executorTurn, hierarchyStateOf, proposeMail, failedReportItemInput, issueVerdict, migrationSettled, MIGRATION_SEND_BUDGET, putBackVerdict, startVerdict,
+  awaitsFollowUp, bindingRefusalOf, budgetedSends, definitiveRefusal, putBackRefusalVerdict, cutoverSubject, cutoverVerdict, executorTurn, hierarchyStateOf, proposeMail, failedReportItemInput, issueVerdict, migrationSettled, MIGRATION_SEND_BUDGET, MIGRATION_REFUSAL_BUDGET, terminalWord, putBackVerdict, startVerdict,
   type MigrationFacts,
 } from '../src/linear/migrationPolicy.js';
 import { ISSUE_MOVE_FIELDS, OWNED_FIELDS } from '../src/linear/driftPolicy.js';
@@ -549,7 +549,29 @@ describe('issueVerdict (P7): the read first', () => {
   const after = snap({ team: 'TEAM-B', project: 'p-2' });
   const definitive = { word: 'linear-invalid', maybeSent: false } as const;
   const o = (over: Partial<Parameters<typeof issueVerdict>[0]>): Parameters<typeof issueVerdict>[0] =>
-    ({ refusal: null, sends: 1, read: before, before, expect: expectNow, ...over });
+    ({ refusal: null, sends: 1, refusals: 0, read: before, before, expect: expectNow, ...over });
+
+  it('F2: refusals at the budget with no possibly-sent attempt and a read of before: terminal', () => {
+    expect(issueVerdict(o({ sends: 0, refusals: MIGRATION_REFUSAL_BUDGET }))).toBe('terminal');
+  });
+  it('F2: refusals at the budget beside a possibly-sent attempt: hold, never terminal', () => {
+    expect(issueVerdict(o({ sends: 1, refusals: MIGRATION_REFUSAL_BUDGET }))).toBe('hold');
+  });
+  it('F2: refusals below the budget with no send: resend', () => {
+    expect(issueVerdict(o({ sends: 0, refusals: MIGRATION_REFUSAL_BUDGET - 1 }))).toBe('resend');
+  });
+  it('F2: a read of expect is applied whatever the counters, drift is skip, no before holds', () => {
+    expect(issueVerdict(o({ sends: 0, refusals: MIGRATION_REFUSAL_BUDGET, read: after }))).toBe('applied');
+    expect(issueVerdict(o({ sends: 0, refusals: MIGRATION_REFUSAL_BUDGET, read: snap({ team: 'TEAM-C', project: 'p-9' }) }))).toBe('skip');
+    expect(issueVerdict(o({ sends: 0, refusals: MIGRATION_REFUSAL_BUDGET, before: null }))).toBe('hold');
+  });
+  it('F2: the refusal budget is the send budget; its terminal word is rate-limited, a definitive refusal keeps its own', () => {
+    expect(MIGRATION_REFUSAL_BUDGET).toBe(MIGRATION_SEND_BUDGET);
+    expect(terminalWord({ refusal: null, refusals: MIGRATION_REFUSAL_BUDGET })).toBe('rate-limited');
+    expect(terminalWord({ refusal: { word: 'timeout', maybeSent: true }, refusals: MIGRATION_REFUSAL_BUDGET })).toBe('rate-limited');
+    expect(terminalWord({ refusal: definitive, refusals: MIGRATION_REFUSAL_BUDGET })).toBe('linear-invalid');
+    expect(terminalWord({ refusal: null, refusals: 0 })).toBe('linear-invalid');
+  });
 
   it('maybe-sent, budget spent, read shows before: hold, never terminal', () => {
     const v = issueVerdict(o({ refusal: { word: 'timeout', maybeSent: true }, sends: MIGRATION_SEND_BUDGET }));
@@ -666,7 +688,7 @@ describe('putBackRefusalVerdict and budgetedSends (final review F5)', () => {
     expect(budgetedSends({ adopted: false, commented: false, stateSends: 0 })).toBe(0);
     expect(budgetedSends({ adopted: false, commented: true, stateSends: 3 })).toBe(3);
     expect(budgetedSends({ adopted: true, commented: false, stateSends: 2 })).toBe(2);
-    expect(issueVerdict({ refusal: { word: 'timeout', maybeSent: true }, sends: budgetedSends({ adopted: false, commented: false, stateSends: 0 }), read: snap({ team: 'TEAM-A' }), before: snap({ team: 'TEAM-A' }), expect: { team: 'TEAM-B' } })).toBe('resend');
+    expect(issueVerdict({ refusal: { word: 'timeout', maybeSent: true }, sends: budgetedSends({ adopted: false, commented: false, stateSends: 0 }), refusals: 0, read: snap({ team: 'TEAM-A' }), before: snap({ team: 'TEAM-A' }), expect: { team: 'TEAM-B' } })).toBe('resend');
   });
 });
 

@@ -1261,6 +1261,125 @@ describe('the executor (P7, P8, P9; D-9222)', () => {
     expect(JSON.stringify(why)).not.toContain('write-uncertain');
   });
 
+  // ── review fix round 1, F2 (D-9222): a Linear 429 on the state write is a proven refusal of THAT attempt ──
+  const rate = (retryAfterS: number) => ({ ok: false, word: 'rate-limited', retryAfterS, from: 'linear' }) as CcrcOpOutcome;
+
+  it('F2: four Linear 429s on one close, across a restart and each after its Retry-After, give the issue up as rate-limited and free the executor', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let refused = 0;
+    r.override.current = (ask) => (isState(ask) && refused < MIGRATION_SEND_BUDGET ? (refused += 1, rate(40)) : undefined);
+    const id = await r.approved([entry(2, 'stale')]);
+    for (let i = 0; i < MIGRATION_SEND_BUDGET; i += 1) {
+      if (i === 2) r.restart();                                       // a fresh process between the second and third refusal
+      await r.tick(41_000);
+    }
+    expect(refused).toBe(MIGRATION_SEND_BUDGET);
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(0);              // every mark went back: no attempt may have been sent
+    expect(rowOf(r, id, 2).after['stateRefusals']).toBe(MIGRATION_SEND_BUDGET);
+    await r.until(() => r.stateOf(id) === 'applied', 4);
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('applied');
+    expect(m.report!.failed).toEqual([expect.objectContaining({ identifier: 'AAA-2', word: 'rate-limited' })]);
+    expect(rowOf(r, id, 2).after['givenUp']).toBe(true);
+    expect(stateSends(r)).toHaveLength(MIGRATION_SEND_BUDGET);        // given up, never sent again
+    // the executor goes on: a Put back asked now runs to its end, nothing is held behind the given-up issue
+    r.override.current = null;
+    expect(r.mig.act(m.reportItemId!, id, 'put-back', null)).toEqual({ ok: true });
+    await r.until(() => r.stateOf(id) === 'put-back', 30);
+    expect(r.stateOf(id)).toBe('put-back');
+  });
+
+  it('F2: no state is sent before stateRetryAt, in this process and in a fresh one', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let first = true;
+    r.override.current = (ask) => (isState(ask) && first ? (first = false, rate(100)) : undefined);
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.tick(1_000);
+    const at = rowOf(r, id, 2).after['stateRetryAt'] as number;
+    expect(at).toBeGreaterThanOrEqual(r.t.now + 100_000 - 1);
+    expect(stateSends(r)).toHaveLength(1);
+    r.restart();                                                      // a fresh process has no in-process rest
+    await r.tick(31_000);                                             // before stateRetryAt
+    expect(r.t.now).toBeLessThan(at);
+    expect(stateSends(r)).toHaveLength(1);
+    await r.tick(31_000); await r.tick(31_000);
+    expect(r.t.now).toBeLessThan(at);
+    expect(stateSends(r)).toHaveLength(1);
+    await r.until(() => r.stateOf(id) === 'applied', 6);
+    expect(r.t.now).toBeGreaterThanOrEqual(at);
+    expect(stateSends(r)).toHaveLength(2);
+    expect(r.stateOf(id)).toBe('applied');
+  });
+
+  it('F2: one transient Linear 429, then ok: applied, no failure, one proven refusal', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let first = true;
+    r.override.current = (ask) => (isState(ask) && first ? (first = false, rate(1)) : undefined);
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.until(() => r.stateOf(id) === 'applied', 6);
+    expect(r.stateOf(id)).toBe('applied');
+    expect(r.plan.migrationById(id)!.report!.failed ?? []).toEqual([]);
+    expect(rowOf(r, id, 2).after['stateRefusals']).toBe(1);
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(1);              // only the send that landed
+    expect(rowOf(r, id, 2).appliedAt).not.toBeNull();
+  });
+
+  it('F2: a timeout first, then 429s to the refusal budget, with the issue unchanged: never terminal, held write-uncertain, the timeout kept', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let n = 0;
+    r.override.current = (ask) => { if (!isState(ask)) return undefined; n += 1; return n === 1 ? fail('timeout', true) : rate(1); };
+    const id = await r.approved([entry(2, 'stale')]);
+    for (let i = 0; i < MIGRATION_SEND_BUDGET + 4; i += 1) await r.tick();
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('applying');
+    expect(m.report!.waitingWhy!['AAA-2']).toBe('write-uncertain');
+    expect(m.report!.failed ?? []).toEqual([]);
+    expect(rowOf(r, id, 2).after['givenUp']).toBeUndefined();
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(1);
+    expect(rowOf(r, id, 2).after['stateRefusals']).toBe(MIGRATION_SEND_BUDGET);
+    expect(rowOf(r, id, 2).after['refusal']).toEqual(expect.objectContaining({ word: 'timeout', maybeSent: true }));   // a 429 never clears a prior unknown
+    expect(stateSends(r)).toHaveLength(1 + MIGRATION_SEND_BUDGET);
+  });
+
+  it('F2: the share limiter still gives its mark back and touches neither stateRefusals nor stateRetryAt', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let first = true;
+    r.override.current = (ask) => (isState(ask) && first ? (first = false, limited('share')) : undefined);
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.tick();
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(0);
+    expect(rowOf(r, id, 2).after['stateRefusals']).toBeUndefined();
+    expect(rowOf(r, id, 2).after['stateRetryAt']).toBeUndefined();
+  });
+
+  it("A9: another team's Linear 429 during an apply never credits the migration; its own call's does", async () => {
+    const a = await migRig();
+    a.addIssue(2);
+    let other = true;
+    a.override.current = async (ask) => {
+      if (ask.op === 'teamOpenIssues' && !other) return rate(1);
+      if (other && ask.op === 'issueOwned') { other = false; await a.mig.readTeamOpen(a.workspaceId, 'AAA', null); }   // the rollout's read, mid-tick
+      return undefined;
+    };
+    const ia = await a.approved([entry(2, 'stale')]);
+    await a.until(() => a.stateOf(ia) === 'applied', 6);
+    expect(a.stateOf(ia)).toBe('applied');
+    expect(a.asks.filter((x) => x.op === 'teamOpenIssues').length).toBeGreaterThan(1);
+    expect(a.plan.migrationById(ia)!.report!.rateLimited).toBeUndefined();
+    const b = await migRig();
+    b.addIssue(2);
+    let once = true;
+    b.override.current = (ask) => { if (isState(ask) && once) { once = false; return rate(1); } return undefined; };
+    const ib = await b.approved([entry(2, 'stale')]);
+    await b.tick();
+    expect(b.plan.migrationById(ib)!.report!.rateLimited).toBe(true);
+  });
+
   it('the report says rate limited only when Linear refused, never for the share limiter', async () => {
     const a = await migRig();
     a.addIssue(2);

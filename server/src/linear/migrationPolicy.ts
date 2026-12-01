@@ -376,6 +376,8 @@ export const MIGRATION_SEND_BUDGET = PLAN_SYNC_BACKOFF_MS.length;
 export function issueVerdict(o: {
   refusal: { word: string; maybeSent: boolean; outsideTable?: true } | null; sends: number; read: IssueSnapshot | 'gone' | 'unread';
   before: IssueSnapshot | null; expect: Partial<IssueSnapshot>;
+  /** The write's proven refusals: Linear's 429s to attempts that did not apply (review fix round 1, F2). */
+  refusals: number;
 }): 'applied' | 'terminal' | 'skip' | 'resend' | 'hold' {
   if (o.read === 'unread') return 'hold';
   if (o.read === 'gone') return 'skip';
@@ -385,8 +387,18 @@ export function issueVerdict(o: {
   if (o.before === null) return 'hold';
   if (!snapshotHolds(o.before, o.read)) return 'skip';
   if (o.refusal !== null && definitiveRefusal(o.refusal)) return 'terminal';
+  // Review fix round 1, F2: terminal only when EVERY attempt was a proven refusal; a possibly-sent one stands and holds.
+  if (o.refusals >= MIGRATION_REFUSAL_BUDGET) return o.sends === 0 ? 'terminal' : 'hold';
   return o.sends < MIGRATION_SEND_BUDGET ? 'resend' : 'hold';
 }
+
+/** Proven refusals (Linear's 429s to the state write) an issue's close may take before it is given up (review fix round 1, F2). */
+export const MIGRATION_REFUSAL_BUDGET = MIGRATION_SEND_BUDGET;
+
+/** The word a terminal verdict is listed under: a definitive refusal's own, else `rate-limited` when the refusal budget made it
+ *  terminal, else `linear-invalid` (review fix round 1, F2). */
+export const terminalWord = (o: { refusal: { word: string; maybeSent: boolean } | null; refusals: number }): string =>
+  o.refusal !== null && definitiveRefusal(o.refusal) ? o.refusal.word : o.refusals >= MIGRATION_REFUSAL_BUDGET ? 'rate-limited' : 'linear-invalid';
 
 /** A refusal Linear gave for good (P7): class `fail` and not maybe sent. Anything else (a hold-class word, a word outside the grammar,
  *  a maybe-sent one) may have landed or may pass, so it proves nothing. */
