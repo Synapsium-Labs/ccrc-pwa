@@ -3,6 +3,7 @@
 // and the store, and runs the steps this returns.
 import { isPlanKey, MAP_CLASSES, TICKET_KINDS, type HierarchyState, type IssueSnapshot, type MapBody, type MapClass, type MapCounts, type MapEntry, type MigrationState, type PlanEpicBody, type TicketKind } from '../../../shared/plan.js';
 import type { LinkingMode } from '../../../shared/api.js';
+import { LINEAR_TEAMS_MAX } from '../../../shared/linear.js';
 import type { MigrationStarter } from '../../../shared/plan.js';
 import { linearFailureClass, PLAN_SYNC_BACKOFF_MS, requeueTarget } from './planSyncPolicy.js';
 import { LINEAR_SYNC_PROGRAMME } from '../../../shared/plan.js';
@@ -418,12 +419,13 @@ export function putBackRefusalVerdict(o: { before: IssueSnapshot; expect: Partia
 }
 
 /** A finite inability to restore one issue, measured before any write (review fix round 1, task 5, D-9222): the restored team is not
- *  among the teams of a slot whose team list was read (`team-gone`). An empty list says nothing about the workspace's teams, so it is
- *  unmeasured (null: the row holds and is tried again). Never the directory's states: it is stored only when every page of its four
+ *  among the teams of a slot whose team list was read (`team-gone`). An empty list says nothing about the workspace's teams, and a list at
+ *  `LINEAR_TEAMS_MAX` may have been cut, so both are unmeasured (null: the row holds and is tried again). Never the directory's states: it is stored only when every page of its four
  *  collections was read, but a page-count cap can cut one short silently, so "no state of that type" is never proof of absence
  *  (the row holds). The caller still reads the issue and asks `putBackRefusalVerdict` before giving up. */
 export function putBackInability(o: { wasTeam: string; teams: readonly { key: string }[] }): 'team-gone' | null {
-  if (o.teams.length === 0) return null;
+  // A list at the record's cap may have been cut (the key check keeps at most LINEAR_TEAMS_MAX and the slot does not keep `more`).
+  if (o.teams.length === 0 || o.teams.length >= LINEAR_TEAMS_MAX) return null;
   return o.teams.some((t) => t.key.toUpperCase() === o.wasTeam.toUpperCase()) ? null : 'team-gone';
 }
 

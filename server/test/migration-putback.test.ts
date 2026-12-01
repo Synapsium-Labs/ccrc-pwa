@@ -269,6 +269,7 @@ describe('the migration report and put back (D-8186)', () => {
     expect(r.mig.act(reportItem(r, id), id, 'put-back', null)).toEqual({ ok: true });
     await r.until(() => r.stateOf(id) === 'put-back', 6);
     expect(r.stateOf(id)).not.toBe('put-back');
+    expect(putBackAsks(r).filter((a) => a.op === 'issueUpdate')).toHaveLength(0);
     expect(r.plan.migrationById(id)!.report!.putBackFailed ?? []).toEqual([]);
   });
 

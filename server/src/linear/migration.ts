@@ -1317,7 +1317,7 @@ export class LinearMigration {
       if (stepped === 'taken') { this.putBackTaken(m, report, movedSince, row, now); continue; }
       if (stepped === 'failed') { this.saveMovedSince(m, report, movedSince, now); return; }
       if (typeof stepped === 'object') {
-        // Linear refused this restore for good (final review F5b): P7's rule, the read first. One row that can never be restored must not
+        // Linear refused this restore for good (final review F5b), or ccrc measured it cannot be sent (`team-gone`, review fix round 1, task 5): P7's rule, the read first. One row that can never be restored must not
         // hold the executor's one turn, so it is given up on and listed, and Put back goes on to the next row.
         const again = await this.readIssue(m, slot, row.linearId!);
         if (held()) { this.putBackTaken(m, report, movedSince, row, now); continue; }

@@ -683,6 +683,9 @@ describe('putBackRefusalVerdict and budgetedSends (final review F5)', () => {
     expect(putBackInability({ wasTeam: 'AAA', teams: [{ key: 'BBB' }] })).toBe('team-gone');
     expect(putBackInability({ wasTeam: 'aaa', teams: [{ key: 'AAA' }] })).toBeNull();
     expect(putBackInability({ wasTeam: 'AAA', teams: [] })).toBeNull();
+    const cap = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `T${i}` }));
+    expect(putBackInability({ wasTeam: 'AAA', teams: cap(500) })).toBeNull();      // at the record's cap: may be cut, unmeasured
+    expect(putBackInability({ wasTeam: 'AAA', teams: cap(499) })).toBe('team-gone');
   });
   it('an expect that names no field never gives up', () => {
     expect(putBackRefusalVerdict({ before: was, expect: {}, read: moved })).toBe('moved');
