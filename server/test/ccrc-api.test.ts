@@ -312,13 +312,18 @@ describe('the closed route table', () => {
     [['overlord', 'board'], 'GET', '/api/overlord/board'],
     // The Overlord's act read (Overlord W2 act reads A): the programme slug in the query, answered to the box token.
     [['acts', 'list', '--programme', 'prog-a'], 'GET', '/api/acts'],
+    // The coordinator's comment doors (section comments SC3): each derives the pane's pair, so each runs in a pane.
+    // `ccrc-api-comments.test.ts` holds their bodies, their refusals and the read's envelope print.
+    [['comments', 'list', 'prog-a'], 'GET', '/api/programmes/prog-a/doc-comments'],
+    [['comments', 'read', '7'], 'POST', '/api/doc-comments/7/read'],
+    [['comments', 'answer', '7', '--json', '-'], 'POST', '/api/doc-comments/7/answer'],
   ];
 
   it.each(ROWS)('%s -> %s %s', async (args, method, url, family) => {
     const paned = (args[0] === 'asks' && args[1] === 'list') || args[0] === 'coordinators'
       || (args[0] === 'approvals' && args[1] === 'show') || args[0] === 'linear' || args[0] === 'linking' || (args[0] === 'plan' && args[1] !== 'show') || (args[0] === 'runs' && args[1] === 'review-rounds')
       || args[0] === 'calls' || args[0] === 'programme' || (args[0] === 'goals' && args[1] !== 'show') || (args[0] === 'mail' && args[1] === 'inbox') || (args[0] === 'sessions' && (args[1] === 'card' || args[1] === 'probe')) || args[0] === 'note' || args[0] === 'probe' || args[0] === 'timer' || args[0] === 'overlord'
-      || args[0] === 'request';
+      || args[0] === 'request' || args[0] === 'comments';
     if (paned) plantPane('demo-ws');
     await run(args as string[], args.includes('--json') ? '{"class":"routine","text":"q"}' : undefined, paned ? { TMUX_PANE: '%7' } : undefined);
     expect(seen).toHaveLength(1);
@@ -587,6 +592,7 @@ describe('the four claimant rows send the question door family, and refuse local
       ['sessions', 'probe', 'lane-a-project-a'], ['probe', 'answer', '--json', '-'],
       ['programme', 'remaining', 'prog-a', '--json', '-'],
       ['quiz', 'record', '--json', '-'], ['quiz', 'confirm', '12', '--json', '-'], ['quiz', 'live', '--json', '-'], ['quiz', 'status', '--json', '-'],
+      ['comments', 'list', 'prog-a'], ['comments', 'read', '7'], ['comments', 'answer', '7', '--json', '-'],
     ];
     expect(rows.map((a) => `${a[0]}.${a[1]}`).sort(), 'every non-claimant row, once').toEqual(routeKeys().filter((k) => !keys.has(k)).sort());
     plantPane('demo-ws');

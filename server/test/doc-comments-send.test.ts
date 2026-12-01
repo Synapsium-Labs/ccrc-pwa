@@ -424,6 +424,8 @@ describe('sign-in', () => {
       docsIndex: async () => index(), ownerFacts: (q) => ownerFactsOf(r.coord.db, q), coordinatorReading: async () => present('u-1'),
       pinnedRead: { read: async () => ({ ok: false, word: 'version-unreadable' }) },
       replayOf: (id) => replayOf(r.coord.db, id), accept: (a) => acceptComment(r.coord.db, r.coord, a), list: (q) => listOf(r.coord.db, q), now: () => NOW,
+      notifyFacts: (id) => notifyFactsOf(r.coord.db, id), programmeFacts: (slug) => programmeFactsOf(r.coord.db, slug),
+      renotify: (n) => notifyInTx(r.coord.db, r.coord, n),
     });
     await app.ready();
     await app.inject({ method: 'POST', url: '/api/doc-comments', payload: body() as object });
