@@ -921,7 +921,11 @@ describe('Build 7 nouns', () => {
       // its one move in a single `tx(coord.db, …)` through the request record's in-transaction writers (`planRequestMoveInTx`,
       // `applyRequestMoveInTx`, `stampRequestNewsInTx`), as `routes.ts` does for the run doors, so it imports `./db.js` for `tx`
       // and names the handle on its `CoordStore`. A recorded departure from "a routes file never holds the handle".
-      'requestRoutes.ts']);
+      'requestRoutes.ts',
+      // Comments on a document section (spec 2026-11-30, SC1): `docCommentsStore.ts` is the comments' SQL, `coordCallsStore.ts`'s
+      // idiom: every function takes the store's handle by argument and names it by `import type`. The doors reach it only through
+      // the composition root's binding, never by a handle of their own.
+      'docCommentsStore.ts']);
     const coordFiles = sources(coordDir);
 
     it('visits the whole directory — a moved directory must turn this red, not disarm it', () => {

@@ -5,9 +5,10 @@
 `docs/superpowers/plans/2026-11-18-native-docs-draft-review.md` (R4, signed-in notes on a shared snapshot, which stays
 its own path), the plan `docs/superpowers/plans/2026-11-30-docs-section-comments.md`.
 
-This spec was read against `origin/main` at `fd0d3866de`. The commits after `eb2014739d`, where it was first written,
-touch no file it cites. Its contexts are Docs (C9), for the reader and the pinned read, and Coordination (C5), for
-ownership, the record and its notice.
+This spec was written against `origin/main` before it merged; the first build wave (SC1) re-measured the counts below at
+`0482483665`, and the live facts its task note names (the open runs, their projects and branches, and the spec pins of the
+programmes with open runs); the note also lists the facts a session could not measure. Its contexts are Docs (C9), for the reader and the pinned read, and
+Coordination (C5), for ownership, the record and its notice.
 
 ## In short
 
@@ -32,7 +33,8 @@ not a public thread and not a pull-request review.
   not wait (Where things stand).
 
 There are four build waves: identity and ownership, the accepted record, the coordinator's side, and the action in the
-Docs page's reader. The same action inside the session drawer is one small later task (the plan's Later).
+Docs page's reader. The session drawer hosts the same reader head, so the action appears there too once both features are
+on `main`, with no gate; whichever build wave lands second adds the drawer's cases.
 
 ## Words used here
 
@@ -77,17 +79,21 @@ The design builds on these facts. Each was read in the code on `main`, unless th
   - A whole read is capped at `shared/docs.ts#DOCS_MAX_DOC_BYTES` (2 MiB).
 - **Parts.** Above `pwa/src/lib/markdownLimits.ts#DOCS_RENDER_GATE_BYTES` (512 KiB), a Markdown document is read in
   parts. Each part is rendered alone, so its lines and heading ids are relative to the part
-  (`pwa/src/docs/range/mdParts.ts#MdPart`). Of the 1,134 Markdown documents on `main`, 55 are over 512 KiB.
+  (`pwa/src/docs/range/mdParts.ts#MdPart`). Of the 1,140 Markdown documents on `main` at `0482483665`, 55 are over
+  512 KiB.
 - **Headings.**
   - The library renders in a worker (`pwa/src/lib/readerRenderJob.ts`). `ReaderRenderMeta.headings` carries a level,
     an id and the text, but no line.
   - The rendered HTML puts `data-line="a-b"` (1-based, inclusive) on every block element. The worker parses that HTML
     (`pwa/src/lib/renderTree.ts#parseRendered`) only for its blocks and print jobs.
-  - A heading inside a quote or a list item carries the container's line.
+  - Measured by SC1 (`pwa/test/doc-comment-heading-lines.test.ts`): every heading's `data-line` is its own source line,
+    front matter, CRLF and a lone CR included. A heading inside a quote or a list item carries its OWN line too, not its
+    container's start (the quote around a heading on its third line carries `1-3`, the heading `3-3`).
   - The library calls the host's `onHash` (`pwa/src/docs/reader/bridge.ts#ReaderMountInput`) on navigation only: a
     click, the jump dialog, the strip, `j` and `k`. Plain scrolling reports progress, not a heading. The console keeps
-    the last such place as the explicit place (`pwa/src/docs/explicitPlace.ts#ExplicitPlace`). This was read from the
-    library at 1.2.0, not measured in a browser.
+    the last such place as the explicit place (`pwa/src/docs/explicitPlace.ts#ExplicitPlace`). Measured by SC1 in a real
+    browser (`pwa/browser/docs-explicit-place.browser.test.ts`): scrolling past three headings writes no place, and a
+    click in the contents writes exactly one.
 - **Ties between documents and programmes.**
   - `programs.specPath` holds one spec path, written by `server/src/coord/ledgersStore.ts#setSpecPin` from the
     coordinator's pin door. The door checks only the shape (`shared/ledgers.ts#isSpecPath`), not whether the file
@@ -127,7 +133,9 @@ The design builds on these facts. Each was read in the code on `main`, unless th
 
 This section is what the reader sees; the rest of the spec makes each line true.
 
-The action lives in the console, not in the rendered frame, because the frame may open no new channel to the host.
+The action lives in the console, not in the rendered frame, because the frame may open no new channel to the host. Its
+one control is in the reader's **Page details**, as Print is; the head's action row, its tests and its budgets do not
+change.
 Before the composer opens, the console asks the destination read (§5):
 - With no owner, the action says why and opens nothing.
 - Otherwise, the composer starts on the explicit place's heading, when there is one.
@@ -159,7 +167,7 @@ text. A refusal is not a state: nothing is stored, the reason is shown, and the 
 | Surface | Action | Why |
 |---|---|---|
 | Signed-in Docs page reader, Markdown of 512 KiB or less, rendered by the library, with an owner | Offered | The reader has the heading's lines, and the server can read the same bytes whole. |
-| The same reader inside the session drawer | Offered by a later task (the plan's Later) | The drawer hosts the same reader. |
+| The same reader inside the session drawer | Offered once both this action and the drawer are on `main`, with no gate | The drawer hosts the same reader head (`DocsHead`), so the control appears there by itself; whichever build wave lands second adds the drawer's cases. |
 | A document with no owner | Not offered, with the reason | Nothing would receive it (K4). |
 | Markdown over 512 KiB, "Show as text", raw views | Not offered | Lines are relative to a part, or there is no library render. |
 | `.html` pages, mockups, PDFs, images, docs-folder pages | Not offered | There is no heading identity the server can check, or no git version. |
@@ -191,7 +199,7 @@ therefore never offers a section the server refuses. It splits the text by the p
 | Shape | Lines | The check |
 |---|---|---|
 | ATX | `a = b` | Line `a` is up to three spaces, exactly `level` `#`, then a space, a tab or the end of the line. |
-| Setext | `b > a` | Lines `a` to `b-1` are not blank. Line `b` is up to three spaces, then a run of `=` (level 1) or `-` (level 2), with only spaces or tabs after. |
+| Setext | `b > a` | Lines `a` to `b-1` are not blank. Line `b` is up to three spaces, then a run of `=` (level 1) or `-` (level 2), with only spaces or tabs after. Nothing more: it does not check whether the renderer makes those lines a heading, and a range may start inside a paragraph (D-9219's residual, below). |
 
 Anything else answers `section-not-found`.
 
@@ -201,11 +209,14 @@ joined. It passes `stripLine`, is cut to 200 characters, and is shown as text. I
 | Case | Answer |
 |---|---|
 | Two headings with one title | Two sections. The identity is the lines, and a repeated title shows "line N". |
-| A heading inside a quote or a list item | Neither offered nor accepted: its `data-line` names the container's line. |
-| A heading-shaped line inside a code fence or an HTML block | Accepted if a client forges its lines. The harm is a wrong label on that client's own comment (stated residual). |
+| A heading whose own source line starts with a quote marker or a list marker | Neither offered nor accepted. Its `data-line` is its own line (measured by SC1, correcting this spec's first reading), but that line starts with `>` or a list marker, which the line check refuses. |
+| A heading on an indented continuation line of a list item | At up to three spaces, an ordinary heading line: accepted, and offered. The reader gives it its own line inside the item (measured by SC1). At four spaces the check reads indented code and refuses it. |
+| The rule for SC4 | The composer offers a heading exactly when the shared line check accepts its lines, so the composer and the server cannot disagree. |
+| A heading-shaped line inside a code fence or an HTML block | Accepted if a client forges its lines. The harm is a wrong label on that client's own comment (stated residual, D-9219). |
+| Non-blank lines over a valid underline that the renderer does not make a heading (an ATX line, a list item, a quote, indented code, an underline or a table row), or a range starting inside a paragraph | Accepted, with the label those lines give: the same residual and the same bounded harm (D-9219). The route and the owner are not affected. |
 | The section moved after the send | Nothing changes. The comment names a commit, and it is never retargeted. |
 | A path not ending in `.md` | `not-markdown`, after `isDocsProject`, `isDocsSection` and `isDocsRelPath`, on every door that takes a path. |
-| Front matter, CRLF, a lone CR | The first build wave measures the library's numbering. If it does not match, one client function corrects it. |
+| Front matter, CRLF, a lone CR | Measured by SC1: the library numbers the file's own lines in each case, so no client correction is needed. |
 
 Heading ids and slugs are not the identity. They depend on the slugger, share a namespace with anchors, and restart per
 part. They stay as the jump target and the display.
@@ -217,11 +228,17 @@ read at the moment of sending, and a preview reads them before the composer open
 
 **The run tie** applies on a branch view, that is, when the pin's branch is not the project's resolved default.
 - The pin's branch is a draft's `branch`, or a committed `servedRef` with exactly one of `refs/heads/` or
-  `refs/remotes/origin/` removed. The resolved default is the docs tree answer's `ref.default.name`.
+  `refs/remotes/origin/` removed; a served ref with neither prefix (a tag) names no branch, and the run tie is not asked.
+- The resolved default is the `default.name` of the project's one `ready` row in the Docs index, the server's OWN read
+  (`server/src/docs/routes.ts#readIndex`: the cached index while fresh, else one read through the projects route's flight,
+  lane and belief), never a value the client sends. A failed read, no row, two rows, a row in another state, or a row
+  with no `default` answers `owner-unmeasured`, before the store is read. (`ref.name` of a tree answer is the default only
+  in the default view, and `shared/docsTracker.ts#defaultBranchOf` is the operator's link-branch setting: neither is it.)
 - The tie is an open run (state not terminal) whose `project` and `branch` equal the document's project and that
   branch, byte for byte.
-- Only a run whose branch the server's dispatch minted counts. A run bound in place (`runs.inPlace = 1`), whose branch
-  a coordinator named, takes no part in it.
+- Only a run whose branch the server's dispatch minted counts (D-9220). A run bound in place, whose branch a coordinator
+  named, takes no part in it. `runs.inPlace` is 1 for such a run and NULL for every other, never 0, so the filter is
+  `inPlace IS NOT 1`.
 
 **The spec tie** applies only to the `specs` section. It is a programme whose `specPath` equals
 `docs/superpowers/specs/<path>` byte for byte, with no normalisation, and whose `homeProject` equals the project.
@@ -248,22 +265,27 @@ So a successor programme that pins its ended predecessor's spec owns it.
 | The registry is unreadable, or shows the session with no readable uuid | `coordinator-unmeasured` |
 | The session is present, with a readable uuid equal to the stored one or with none stored | The recipient. The comment records the uuid the registry read. |
 
-A binding with no stored uuid is not a refusal: that is today's rule for every operator-to-coordinator mail.
+A binding with no stored uuid is not a refusal: that is today's rule for every operator-to-coordinator mail. It also
+means that if the bound session id is minted again for a new incarnation, that incarnation reads as the coordinator (inside
+the ruled uuid rule and §9 fact 4).
 
 **A preview, then a checked send.** `GET /api/doc-comments/destination?project&section&path&branch` answers the same
 decision, so the composer can name the destination or say why there is none. The send carries what the preview showed
 (`expect: {programme, coordinator}`). Inside its transaction it re-reads the ties and the binding, and answers
 `owner-changed` when either differs.
 
-**Coverage**, measured on `origin/main`. The reader's sections hold 1,134 Markdown documents: 154 specs and 980
-plans, and none in the other four sections.
-- The spec tie covers at most one spec per real programme: at most 56 of the 154 specs (56 real programmes on
+**Coverage**, measured on `origin/main` at `0482483665`. The reader's sections hold 1,140 Markdown documents: 157 specs
+and 983 plans, and none in the other four sections.
+- The spec tie covers at most one spec per real programme: at most 56 of the 157 specs (56 real programmes on
   2026-11-24, lifecycle spec §2), in any view.
 - The run tie covers every Markdown document on the branch of an open dispatched run while that run is open,
-  including the new specs and plans under review (43 open runs on 2026-11-24).
+  including the new specs and plans under review (26 open runs of 11 programmes when SC1 measured; 24 on a `ws/<slug>`
+  branch, the shape the dispatch mints, 2 not yet dispatched; no branch held by two programmes' runs).
 - In the default view, every merged plan and every unpinned spec answers `document-unowned`.
 
-The exact pin count needs the live store; the first build wave measures it.
+SC1 measured, from a session: 10 of the 11 programmes with open runs pin a spec, and no two of them pin the same one. The
+pin count over every programme, and how many bindings store no uuid, need the console's session-gated reads or the store on
+the server box; a session could not measure them (the task note `docs/superpowers/programs/native-docs-reader/sc1-measurements.md`).
 
 ```mermaid
 flowchart TD
@@ -322,11 +344,12 @@ This section names the store, its one writer, the transaction, the key and the n
 | `at`, `readAt`, `readBy`, `answer`, `answerDigest`, `answeredAt`, `answeredBy`, `erasedAt` | Queued, Read, Answered, and Erased. |
 
 **The writer.** The one writer is `server/src/coord/docCommentsStore.ts` (L3), pinned by a census. Its migration takes
-the next `coord.db` slot when the build lands; 145 is the next one at this writing. A rolled-back server reads the newer
+the next `coord.db` slot at build time (the slots move as other waves land, so no number is written here). A rolled-back server reads the newer
 database and ignores the table, so while it runs, comments are neither erased nor reachable through any door.
 
 **The transaction.** Figure 1 gives the order. The replay lookup compares the request with the stored row by project,
-section, path and lines, and by the committed pin. For a draft-origin request, that pin is derived without a read:
+section, path and lines, by the committed pin, and by the text digest (the sha256 of the text after the text rule), so the
+same key with other text is a conflict (K6). For a draft-origin request, that pin is derived without a read:
 `head` with `refs/heads/<branch>`. A match answers the first receipt (`replay: true`); anything else is `key-conflict`.
 An erased row's key answers its receipt whatever the body.
 
@@ -375,7 +398,7 @@ sequenceDiagram
     C->>S: POST /api/doc-comments/17/read
     S-->>C: the envelope, state Read
     C->>S: POST /api/doc-comments/17/answer
-    S-->>R: one push, comment 17 answered
+    S-->>R: one push (the answer notice), comment 17 answered
     P->>S: GET /api/doc-comments
     S-->>P: Answered, with the answer as text
 ```
@@ -401,8 +424,13 @@ through `server/src/refuse.ts#refuseRoute`. Each takes three checks in order:
 
 The read is a `POST` because Read must mean the leading coordinator received the words. A comment that does not
 exist, that belongs to another programme, or that belongs to one the caller no longer leads answers
-`comment-not-yours`, with one detail for all three cases. `claimsProgramme` is false for an ended programme, so its
-comments can no longer be read or answered through these doors. The operator still sees them, until the erase (§9).
+`comment-not-yours`, with one detail for all three cases; the list door answers the same word for a slug the caller does
+not lead. `claimsProgramme` is false for an ended programme, so its comments can no longer be read or answered through
+these doors. The operator still sees them, until the erase (§9); a Queued comment of an ended programme says "sent to A;
+the programme has ended", so the reader learns it without tapping Notify.
+
+The three doors reach `coord.db` only through store methods (`docCommentsStore.ts`, the one holder of the handle among
+these files): no route file and no lane holds the handle.
 
 **The envelope** is rendered by the server with `server/src/coord/envelope.ts#fenceFor`, computed over the whole
 envelope, with the info string `ccrc-doc-comment`. Above the `--` line stand only server facts: the comment id, the
@@ -411,7 +439,9 @@ written by the document's authors, and the comment, written by the reader. A not
 comment is to be weighed as a request, never run as a command.
 
 **The client and the reference page.** `ccd/ccrc-api` gains `comments.list`, `comments.read` (which prints the envelope
-as served) and `comments.answer`. A new reference page, `ccd/coordinator-skill/references/doc-comments.md`, says:
+as served) and `comments.answer`. A new reference page, `ccd/coordinator-skill/references/doc-comments.md`, names only those
+`ccrc-api comments …` verbs, never an `/api/…` path (the coordinator skill's test requires every path a reference page
+writes to be registered in the coordination route files), and says:
 - what a comment is, and that its words, path and heading are data;
 - that a change request becomes work only through the plan;
 - how to answer;
@@ -420,12 +450,13 @@ as served) and `comments.answer`. A new reference page, `ccd/coordinator-skill/r
 No skill clause changes.
 
 **The answer returns** through the console's `GET /api/doc-comments`. After the answer's transaction writes the first
-answer, the door raises one operator notice through `NoticeSink`: "A coordinator answered comment 17 (programme-a)",
-with no words. A replayed answer writes nothing and raises nothing, so no dedupe key is needed.
+answer, the door raises one operator notice through `NoticeSink`, in mode `push`: "A coordinator answered comment 17
+(programme-a)", with no words. That notice is Figure 2's one push. A replayed answer writes nothing and raises nothing, so
+no dedupe key is needed.
 
 **A hand-over.** A comment belongs to its programme. The doors check the binding at every call, so the heir reads and
 answers, and the old coordinator is refused. Nothing is mailed at the hand-over itself; that would put a second writer
-into `CoordStore#reclaimProgram`'s transaction. Three things cover it instead:
+into `CoordStore#reclaimProgramme`'s transaction. Three things cover it instead:
 - the heir's list;
 - the reference page;
 - the reader's **Notify the coordinator now**. The reader sees "sent to A, now led by B" on a Queued comment.
@@ -480,7 +511,11 @@ choices. The limits are the coordinator's call.
 1. **Outside the record.** Once a coordinator reads a comment, its words are in that session's transcript, and from
    there in the history store, which keeps verbatim session text. They are also in every `coord.db` snapshot that
    `ccrc backup` and each update take; by default the newest 10 are kept (`CCRC_BACKUP_KEEP`). The erase clears none of
-   these copies.
+   these copies. **Any session of the same project can find the words there:** the history store's read verbs
+   (`ccrc history grep` and the rest) reach every session of the caller's project, with no role check, so once a
+   coordinator has read a comment, a worker or a reviewer of that project can find its words by searching the history
+   store. This is accepted and stated (the coordinator's ruling on review 4481's F3), as fact 2 is for the Overlord. A
+   restore of an older snapshot also loses the comments accepted after it.
 2. **The Overlord.** The doors added here show the Overlord no words. Its existing history read
    (`POST /api/overlord/history`) searches every session's history. So once a coordinator has read a comment, that read
    can return the comment's words, as it can any other session text.
@@ -492,14 +527,21 @@ choices. The limits are the coordinator's call.
    mail fetch door serves to any token holder. It is somewhat stronger, because the words are kept out of mail bodies.
 5. **The spec tie rests on a coordinator's pin.** The pin door checks no existence or uniqueness. A coordinator could
    pin a spec nobody pinned and so become its owner; the preview names that owner before anything is sent. A second
-   pin of one spec makes it ambiguous, and then nothing is sent. The pin door stays untouched.
+   pin of one spec makes it ambiguous, and then nothing is sent. The pin door stays untouched. The run tie has a sibling:
+   a resumed dispatch writes the bound session's registry branch, so a programme could come to hold an open run on the
+   branch of another programme's idle child once that programme's run closes; the preview names that owner before
+   anything is sent, the same class as the pin.
 
 **Retention (recommended default).**
 - An answered comment's words, answer and digests are erased 90 days after `answeredAt`.
 - An unanswered comment is erased 90 days after its programme's `programs.planEndAt`. A reopen clears `planEndAt`, so a
   pending erase stops until the programme ends again.
 - An unanswered comment of a live programme is never erased by age.
+- An ended programme with no `planEndAt` (an older end the lifecycle migration kept) has no clock: its unanswered
+  comments keep their words until an end time is recorded. Nothing guesses one.
 - The row keeps its ids, pin, lines, label and times. A replay of an erased comment's key returns its receipt.
+- The cap of 50 counts Read but unanswered comments too, so a coordinator that reads and never answers holds its
+  programme at `too-many` until it answers; a reader's withdrawal is Later.
 
 No periodic sweep on `main` erases rows like these, so the erase is a new row in the existing lane table,
 `server/src/laneSchedule.ts#LANE_SCHEDULE`. The watcher runs it hourly, as it runs
@@ -510,7 +552,8 @@ No periodic sweep on `main` erases rows like these, so the erase is a new row in
 - The programme's current coordinator sees its programme's comments, through the read door only.
 - No feed row, log line, refusal, push or notice carries the words.
 
-Each of these holds within facts 2 and 4 above.
+Each of these holds within facts 1, 2 and 4 above: once a coordinator has read a comment, any session of the same project
+can find its words by searching the history store, and the Overlord's history read can return them.
 
 ## 10. Doors and refusal words
 
@@ -519,13 +562,23 @@ list named here in the commit that adds it.
 
 | Door | Credential | Census, gate and mask entries | Wave |
 |---|---|---|---|
-| `GET /api/doc-comments/destination` | session, account gate | the reader file's list in `box-token-census.test.ts`; `FLAG_AWARE` and the file scan in `auth-gate.test.ts`; `MASKED_GET_ROUTES` | SC1 |
+| `GET /api/doc-comments/destination` | session, account gate | the reader file's describe in `box-token-census.test.ts` (the Docs doors' idiom: a read joins neither the session-only writes nor the box-token lanes, so the repository instructions owe it no sentence); `FLAG_AWARE`, the file scan and the route counts in `auth-gate.test.ts`, with `auth/gate.ts`'s docstring count; `MASKED_GET_ROUTES` | SC1 |
 | `POST /api/doc-comments`; `GET /api/doc-comments` | session, account gate | the same; the read in `MASKED_GET_ROUTES` | SC2 |
 | `GET /api/programmes/:slug/doc-comments`; `POST /api/doc-comments/:id/read`; `POST /api/doc-comments/:id/answer` | box token, attribution, `claimsProgramme` | EXEMPT rows; the coordinator file's lane list and the derived lane counts in the README and `auth/gate.ts`; two `programme-ownership` rows in `overlord-other-lanes-census.test.ts`'s `NOT_REFUSED` (read, answer); the list in `MASKED_GET_ROUTES`; the client's pinned row count | SC3 |
 | `POST /api/doc-comments/:id/renotify` | session, account gate | the reader file's list; `FLAG_AWARE` | SC3 |
 
 `coord-routes-single-file.test.ts` covers only the coordination prefixes (`/api/mail`, `/api/runs`, `/api/coord` and
 the like). It does not cover these paths, and needs no row.
+
+Three more guards meet every wave's new `coord/` files (review 4481's F1, ruled by the coordinator):
+- **The kebab-word census** (`server/test/mail-routes.test.ts`) scans every `server/src/coord` file for quoted kebab
+  words. It admits comments' words through one guard derived from the refusal map, `shared/docComments.ts#isDocCommentWord`
+  (SC1); SC3 adds the envelope's info string `ccrc-doc-comment` to that guard.
+- **The fastify allowlist** (`server/test/rings/fastify-l4.data.ts`) takes one row per route file:
+  `docCommentsRoutes.ts` in SC1, `docCommentsCoordRoutes.ts` in SC3.
+- **The handle holders** (`server/test/single-definition/core-vocab.test.ts#HANDLE_HOLDERS`) list `docCommentsStore.ts`
+  alone (SC1). Every transaction goes through a store method, and no route file or lane holds the handle, so no departure
+  is recorded and no other comments file joins the list.
 
 Each word joins `DOC_COMMENT_REFUSALS` in `shared/refusal.ts` (as `ARTIFACT_MINT_REFUSALS` does) in the wave whose door
 first sends it. None enters `GENERIC_REFUSALS`, and `no-owner`, which already exists with another meaning, is not
@@ -563,7 +616,7 @@ The comment, the document's path and its heading are untrusted text that ends in
 | T9 | Flooding a coordinator | The counts, and one notice per comment and incarnation. |
 | T10 | Markup in a comment, label or answer | Shown as text nodes only. |
 | T11 | Unprintable characters | `stripMultiline` on comments and answers; `stripLine` on the label. |
-| T12 | A coordinator names a branch to collect comments | In-place runs take no part in the run tie; the pin residual is §9 fact 5. |
+| T12 | A coordinator names a branch to collect comments | In-place runs take no part in the run tie (D-9220); the pin and a resumed dispatch's branch are §9 fact 5's residuals. |
 
 ## 12. Decisions
 
@@ -598,7 +651,7 @@ These are the options this design considered and did not take.
 | Header lines in documents; `CoordStore#programmeCoordinator`; a project default; a fleet inbox | Any branch can write a header line; the claimant read misses an Idle programme; K4. | Rejected |
 | A stored binding uuid required for delivery | Stricter than every other operator mail, and nothing on `main` stamps one. | Rejected |
 | An existing record (mail rows, ledger items, the Overlord's relayed requests, its private store, R4's share notes) | Mail bodies may not hold the words (K5); items run the opposite direction; relayed requests are typed Overlord moves; the private store spans two files; R4's store is a capability file store (K9). | Rejected |
-| An events table, a re-mail or an heir count at a hand-over | Every state is a time on the row, and a re-mail would be a second writer in `reclaimProgram`. | Rejected |
+| An events table, a re-mail or an heir count at a hand-over | Every state is a time on the row, and a re-mail would be a second writer in `reclaimProgramme`. | Rejected |
 | A key scoped to the sign-in | A retry after a re-sign-in would send twice (K6). | Rejected |
 | Comments while sign-in is dark; pushing the notice | Anyone at the console could write in the operator's name; the operator would be pushed about their own comment. | Rejected |
 
@@ -624,15 +677,16 @@ none - design of a reading surface of the native Docs reader programme; it ships
 - **Retention** (§9). Recommended: erase the words 90 days after the answer, or 90 days after the programme ends while
   unanswered. Copies in transcripts, the history store and snapshots stay.
 - **Visibility** (§9). Recommended: you, and the programme's current coordinator through its read door. The doors
-  added here show the Overlord no words, but its history read can return a comment's words once a coordinator has read
-  it.
+  added here show the Overlord no words, but once a coordinator has read a comment its words are in the history store:
+  the Overlord's history read can return them, and so can any session of the same project that searches the history store.
 
 The build uses each recommended default unless you choose otherwise.
 
 ### Later
 
-- **The session drawer's mount.** One small task, in this plan's Later and in the drawer plan's Later, for whichever of
-  the two lands second.
+- **The session drawer's cases.** No gate and no second control: the drawer hosts the same `DocsHead`, so the control
+  appears there once both features are on `main`. Whichever build wave lands second (this plan's SC4, or the drawer's)
+  adds the drawer's cases.
 - **An explicit document assignment** (§13).
 - Comments on a shared snapshot, on R4's own path (K9).
 - Comments on a document read in parts.
