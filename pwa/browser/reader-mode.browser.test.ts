@@ -170,7 +170,13 @@ async function open(o: OpenOpts): Promise<OpenedApp> {
     await popup.setViewportSize(o.view);
     opened = { ...app, page: popup, errors };
   } else {
-    if (o.prelude === true) await app.page.goto(`${server.origin}/`, { waitUntil: 'domcontentloaded' });
+    if (o.prelude === true) {
+      await app.page.goto(`${server.origin}/`, { waitUntil: 'domcontentloaded' });
+      // The console's root replaces itself with the home place once the home is decided (`HomeRoute`: `/` never stays in history).
+      // Left before that, the entry below the document would still read `/`, and a Back to it would load `/` and then move on to
+      // the home place: wait for the replace, so the entry below the document is the one it stays (wave 82).
+      await app.page.waitForFunction(() => location.pathname !== '/', undefined, { timeout: 60_000 });
+    }
     await app.page.goto(url, { waitUntil: 'domcontentloaded' });
   }
   const page = opened.page;
@@ -514,6 +520,8 @@ describe('reader place: Back, and a Docs page that is a tab\'s first entry (XR1.
       const page = app.page;
       const doc = page.url();
       const before = await whereOf(page);
+      // The entry below the document: the prelude's, already the home place it stays (`open`).
+      const below = await quietEval<string>(page, 'navigation.entries()[navigation.currentEntry.index - 1].url');
       await enter(page);
       const during = await whereOf(page);
       await page.goBack();
@@ -530,9 +538,11 @@ describe('reader place: Back, and a Docs page that is a tab\'s first entry (XR1.
       expect(during.index, 'entering pushed the place').toBe(before.index + 1);
       expect(after.url, 'the first Back stayed on the document').toBe(doc);
       expect(shown.frame && shown.console && shown.entry, 'the doc is in the normal view with its head and the entry').toBe(true);
+      expect(new URL(below).pathname, 'CONTROL: the entry below the document is the home place, not the root that replaces itself').not.toBe('/');
       await page.goBack();
-      await page.waitForFunction(() => location.pathname === '/', undefined, { timeout: 15_000 });
-      expect(new URL(page.url()).pathname, 'the second Back left the document').toBe('/');
+      await page.waitForFunction((u) => location.href === u, below, { timeout: 15_000 });
+      expect(page.url(), 'the second Back left the document for the entry below it').toBe(below);
+      expect(page.url()).not.toBe(doc);
     });
   }, 180_000);
 
