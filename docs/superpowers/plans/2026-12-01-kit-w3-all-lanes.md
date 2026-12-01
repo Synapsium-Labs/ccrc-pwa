@@ -5,8 +5,8 @@
 
 **Goal:** Every role the spec names (coordinator, worker, reviewer, Overlord, plain) launches on its pinned kit when its
 Shadow lanes row is live; the homes are never edited, a lane whose home holds its own instructions file serves a kit
-launch, a lane-dependent refusal no longer sticks to the pin, and doctor, `overlord-mods`, the census and `ccrc run`
-read what a launch loads. Every new row lands in Shadow.
+launch, and a lane-dependent refusal no longer sticks to the pin. Every new row lands in Shadow. (What a launch loads,
+`ccrc run` and the hook round are PR B's plan, below.)
 
 **Architecture:** Wave 5 left ccd's live arm role-free (`_kit_spawn_compose`, `_kit_live_compose`, `_kit_pin_read`,
 `_kit_launch_ok` in `ccd/ccd`) and the mint reviewer-only: `kitRouteFor` (`server/src/kit/kitRoute.ts`) answers `none`
@@ -25,24 +25,23 @@ K13, R6. Wave 5's plan `docs/superpowers/plans/2026-11-30-kit-w2-live-arm.md` (D
 note `docs/superpowers/programs/kit/w2-live-arm-pr-b.md` §5 and §6, the ledger `docs/superpowers/programs/kit.md`
 (Carried constraints), and review 4529's report (findings F1 to F10; the coordinator holds it).
 
-## One PR or two: two
+## One PR or two: two (the coordinator's yes)
 
 The wave splits cleanly by what it changes, and the halves share no file but `ccd/ccd`, in different functions:
 
-- **PR A (this run, Tasks 1 to 7): the launch.** Items 1 to 4 and 8 of the brief: the mint for every role, the per-role
-  rows, the Overlord's flags, the instructions file by value, lane words off the pin, and the rig measured for every
-  role. It touches the server mint, `shared/lane-arm.ts`, one coord.db migration, ccd's kit arm and the rig.
-- **PR B (a second run, Tasks 8 to 12): what a launch loads, and the guards.** Items 5 to 7: the census and
-  `overlord-mods` read the pin and the launch's settings, a doctor check, `ccrc run` with the launch credential, review
-  4529's hook round, and the store guard's check. It touches `ccd/ccrc-doctor-checks`, `ccd/ccrc`, a read-only census
-  verb in `ccd/ccd`, `ccd/session-hook.sh` and the deny tests.
+- **PR A (this run, this plan, Tasks 1 to 7): the launch.** Items 1 to 4 and 8 of the brief: the mint for every role,
+  the per-role rows, the Overlord's flags, the instructions file by value, lane words off the pin, and the rig measured
+  for every role. It touches the server mint, `shared/lane-arm.ts`, one coord.db migration, ccd's kit arm and the rig.
+- **PR B (a second run, its own worker): what a launch loads, and the guards.** Items 5 to 7, in
+  `docs/superpowers/plans/2026-12-01-kit-w3-launch-reads.md` (split out of this plan, the coordinator's ruling; PR B
+  carries that file, this branch drops it after the split commit).
 
 Why two: PR A changes what every new session launches with once a row goes live, and its review is about launches; PR B
 is a reader, a hand door and a hook round, whose review is about guards. Each half's waiver is its own, and the hook
 round is the kind of change that draws fix rounds of its own (wave 5 took three). PR B depends on nothing in PR A but the
-pin's format, which does not change, so the two can run side by side.
+pin's format, which does not change, so the two run side by side.
 
-## Open choices (each needs the coordinator's yes)
+## Open choices (the coordinator said yes to 1 to 7, with the rulings written into each; 8 and 9 went to PR B)
 
 1. **One row per role, not one for all.** The card is "one row per switch, one store, one route" (`shared/lane-arm.ts`'s
    header), and a row's Live acts on every session it governs from its next event. One row for all would put every
@@ -51,14 +50,15 @@ pin's format, which does not change, so the two can run side by side.
    `kit-launch-worker`, `kit-launch-plain` and `kit-launch-overlord`. Each has its own `LANE_ARM_TEXT` (title, shadow
    note, live note), its shadow log (`~/.cc-sessions/swap.log`, as the reviewer's) and its own confirm line.
    **This needs a coord.db migration** for the three seed rows (`INSERT INTO lane_arm_settings … 'shadow', 0`, as 144
-   did). The brief says to mail before writing the number: main ends at 147, and 148 to 150 are taken, so PR A asks for
-   the next free one.
+   did). The coordinator issued **151** (148 to 150 are in flight). Re-measure before the push; whichever PR lands
+   later renumbers by position.
 2. **A coordinator launches on the plain row's kit (K12).** Nothing in the tree creates a coordinator: a session
    becomes one by claiming a run or declaring intent, after its launch (`roleOf`'s `claimsOpenRun` and
    `declaredIntent`). So the role known at its mint is `plain`, its pin holds the plain kit, and K8 keeps it on a swap,
    a resume or a restart. The `coordinator` role layer is read only by the drift row (it shows what a coordinator would
    get) until a deliberate re-pin exists ("Apply now", a later wave). No `kit-launch-coordinator` row is added: it would
-   govern no session. The plan's note says so, and the Kit page's coordinator rows show the difference as drift.
+   govern no session. The Kit page's coordinator rows show the difference as drift, and the note names the follow-up:
+   the coordinator layer reaching a coordinator after its launch, by a re-pin.
    - Alternative (b): mint `coordinator` at a create whose body says so. No create door carries a role today, so this
      adds a field to a door and to its census. Not chosen.
 3. **Which creates mint a plain kit.** Every create the console sends through `ws-add` (`POST
@@ -79,9 +79,12 @@ pin's format, which does not change, so the two can run side by side.
      whose base settings already hold `hooks` keeps exactly those: the package's `hooks` are not merged, so no event
      the profile did not approve can arrive (§9, §10). Today the two sets are equal; a test holds the Overlord's live
      settings' `hooks` equal to the profile's.
-   - The Overlord's role layer still refuses a package with a hook (`decideKit`'s `overlord-hook`). The spec's "unless
-     the operator approved that package for the Overlord" has no approval record yet; this wave builds none, and the
-     note names it as owed.
+   - **Fail closed on the approval record** (the coordinator's ruling): the Overlord's kit refuses any package other
+     than `ccrc` that carries a hook, with its own word, decided in the L1 decider. `decideKit` already does this
+     (`overlord-hook`, through `mayCarryHook`, which also refuses a package whose parts were never measured), so Task 3
+     points a test at that rule and measures it red with the rule deleted. The spec's "unless the operator approved
+     that package for the Overlord" needs an operator approval door, which this wave does not build; the note names it
+     as owed.
 6. **Lane words are re-read at every spawn, and the pin keeps its first record as history.** `lane-env-unreadable`,
    `home-instructions-dropped`, `home-instructions-unreadable` (new, item 3) and `kit-settings-unmergeable` join one
    list, `KIT_LANE_WORDS` in `shared/kit.ts`. A live pin whose record is one of them is read as `ok` by
@@ -101,21 +104,7 @@ pin's format, which does not change, so the two can run side by side.
    The brief asks that it load once, "under the name the session sees today" (a user's private global instructions).
    If neither carrier shows it under that name, that is a stop to the coordinator with both readings, not a home edit
    and not a silent choice. If both do, (a) is chosen: it names one file and adds no directory Claude may read.
-8. **PR B: the launch credential is minted on the fleet box, and its server half is the gateway's (wave 13).** R6 says
-   ccd mints one per launch, hands it to that session alone, and the server records it beside the pin. The recording
-   and every check of it belong to the gateway, which does not exist yet. The smallest credential this wave can ship:
-   at every live spawn and every `ccrc run`, ccd mints 32 random bytes (hex), puts them in the launch's own settings
-   file's `env` as `CCRC_LAUNCH_CREDENTIAL` (never an argv, as D-9197 keeps the lane env), and keeps only its sha256 in
-   `$REG/kit/run/<id>.credential` (0600). Nothing reads it in this wave; the note says so. A session's shell can read
-   its own env, which the spec's "what the launch credential is, honestly" already says.
-9. **PR B: `ccrc run` needs a new ccd verb that writes, which the brief makes a stop.** `ccrc run [--role plain]
-   [--project <p>] [--wrapper <lane>]` asks the server for the plain role's decided kit (a new box-token read,
-   `GET /api/kit/route?role=plain&project=<p>`, answering the route value, never a mode: a hand run is always composed),
-   then `ccd kit-run --kit <value> --wrapper <lane> --workdir <dir>`, which runs `_kit_live_compose` for a hand id
-   (`hand-<12 hex>`), writes the settings file and the credential hash under `$REG/kit/run/`, and `exec`s Claude Code
-   in the person's terminal. It writes under the registry, so it is a write verb, and it is the operator's, by hand:
-   the session hook and the child deny file refuse it, and it refuses inside a Claude Code session (`CLAUDECODE` set),
-   as `ccrc auth` does. PR B builds it only on the coordinator's yes; else `ccrc run` is owed to the gateway wave.
+8. and 9. (the launch credential and `ccrc run`) moved to PR B's plan; the coordinator rules them in PR B's brief.
 
 ## Global Constraints
 
@@ -129,13 +118,12 @@ pin's format, which does not change, so the two can run side by side.
 - **No `--strict-mcp-config`** added by the arm (wave 4's M2). The Overlord's profile keeps its own.
 - **The pin decides the launch.** A swap, a resume, a rescue and a supervisor restart read the pin and the fleet box's
   own directories, never the server, for every role.
-- **Never journal a value** from the lane env, the instructions file or the credential: key names, counts, sizes and
-  hashes only.
+- **Never journal a value** from the lane env or the instructions file: key names, counts, sizes and hashes only.
 - **Unmeasured is never empty.** Every new read that can fail refuses with its own word.
 - **Every word the console shows goes through `shared/lane-arm.ts` or `pwa/src/kit/kitWords.ts`.**
 - **`shared/api.ts` gains no code line.** New lists live in `shared/kit.ts` and `shared/lane-arm.ts`.
-- **Every ccd verb added is read-only or server-composed through `CcdArgv`**, except open choice 9's, which waits for a
-  yes.
+- **No ccd verb is added in PR A.** The mint at `start`/`enable` widens two existing verbs' `--route`; the arm runs in
+  the spawn ccd already runs; the cap word is a line in `cmd_caps`.
 - **Public repo hygiene:** fixtures use `lane-a`, `lane-b`, `project-a`, `pkg-a`. No real account, host or path.
 - **Growth.** `ccd/ccd` or `ccd/session-hook.sh` past the per-PR limit takes a measured waiver under a number from the
   issued block, defined in Deviations found in the commit that first names it.
@@ -143,7 +131,9 @@ pin's format, which does not change, so the two can run side by side.
 ## Review Focus
 
 1. **A server rolled ahead of its fleet box.** A row reads live for the plain role, the fleet box's ccd is wave 5's: it
-   would refuse `kit` on `start` for the whole create. The mint must read `kit-roles-v1` first (Task 3).
+   would refuse `kit` on `start` for the whole create. The mint must read `kit-roles-v1` first, pinned by a Task 3 test:
+   with the row live, `kit-live-v1` standing and `kit-roles-v1` absent, a plain `start` create, a worker dispatch and
+   the Overlord's designation each send no `kit` and the create succeeds, while a reviewer dispatch still mints.
 2. **A swap of a live Overlord, plain or worker session to a lane that holds its own `CLAUDE.md`, or whose file cannot
    be read.** The move asks `_kit_launch_ok` first and refuses before teardown with `home-instructions-unreadable`; a
    readable file is carried from the NEW lane (Task 4).
@@ -230,7 +220,10 @@ pin's format, which does not change, so the two can run side by side.
   Overlord's designation each mint `v1:<mode>:<role>:…` with their role, `shadow` while the role's row is shadow and
   `live` only with the row live, `kit-live-v1` and `kit-roles-v1`; without `kit-roles-v1` only the reviewer mints; an
   unreadable store logs `kit-omitted:store-unreadable` and the create goes on; an operator body naming `kit` is still
-  refused by `parseOperatorRoute`.
+  refused by `parseOperatorRoute`; the Review Focus 1 case (no `kit-roles-v1`); the Overlord's designation with its
+  role layer naming a package whose parts carry a hook, or were never measured, mints no kit and logs
+  `kit-omitted:overlord-hook` (`decideKit`'s rule, open choice 5), measured red with that rule deleted, while a hooked
+  package in the plain layer mints.
 - [ ] **Step 2:** Run them. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run them, the dispatch suites, `whitelist-subset`, the box-token census and `routes.test.ts`.
@@ -321,72 +314,12 @@ pin's format, which does not change, so the two can run side by side.
 
 ---
 
-## PR B — what a launch loads, and the guards (a second run)
+## PR B — what a launch loads, and the guards
 
-### Task 8: The census reads the launches
-
-**Files:**
-- Modify: `ccd/ccd` (a read-only verb `kit-launches --all`: for each pin whose mode is `live`, the session id, its
-  entries, and its settings file's hook events with fingerprints, the status line's presence and the env's key count,
-  names only, one JSON line; a part that cannot be read is `unreadable`, an absent file `absent`), `server/src/ccdargv.ts`
-  (`kitLaunches()`), `agent/src/whitelist.ts`, `shared/kit.ts` (`LaunchCensusLine`), `server/src/kit/driftOf.ts` (a
-  live pin's `loadsNow` and its hooks come from the launch census; a foreign hook in a launch's settings is drift).
-- Test: a new `server/test/ccd-kit-launches.test.ts`, `server/test/kit-drift.test.ts`, `whitelist-subset`.
-
-- [ ] **Steps:** failing tests (a live pin's census line, an unreadable settings file reads `unreadable`, a shadow pin is
-  absent from it, no env value or command in the line), run, implement, run with the census guards, commit.
-
-### Task 9: `overlord-mods` and a doctor check read what a launch loads
-
-**Files:**
-- Modify: `ccd/ccrc-doctor-checks`: `_check_overlord-mods` reads, for an Overlord session whose pin is live, its pin and
-  its settings file (a package with a hook, a hook not ccrc's, FAIL), and reads the homes as today only for an account
-  that can serve an Overlord with no live pin; a new check `kit-launch`, appended at the end of the file by its rule,
-  that runs `ccd kit-launches --all` and FAILs a live pin whose settings file is absent or unreadable, WARNs one whose
-  hooks are not the package's (or, for the Overlord, the profile's).
-- Test: the doctor suites that pin `overlord-mods`, a new `server/test/ccrc-doctor-kit-launch.test.ts`.
-
-- [ ] **Steps:** failing tests, run, implement, run, commit.
-
-### Task 10: `ccrc run` and the launch credential (open choices 8 and 9, on the coordinator's yes)
-
-**Files:**
-- Modify: `ccd/ccd` (the credential at every live spawn; `kit-run`), `ccd/ccrc` (`run`), `server/src/kit/routes.ts`
-  (`GET /api/kit/route`, box token, in the census), `ccd/session-hook.sh` and `shared/api.ts#childDenyRules` only if the
-  coordinator rules the verb a session may not run (one entry on an existing line).
-- Test: a new `server/test/ccd-kit-run.test.ts`, `server/test/kit-routes.test.ts`, the box-token census.
-
-- [ ] **Steps:** failing tests (the credential is in the settings file's env and never an argv, its hash alone in
-  `.credential`, a new one per spawn; `ccrc run` inside a session refuses; a hand run composes the plain kit and its
-  homes hash the same), run, implement, run, commit.
-
-### Task 11: Review 4529's hook round, and the store guard's check
-
-**Files:**
-- Modify: `ccd/session-hook.sh`, `server/test/session-hook-account-deny.test.ts`,
-  `server/test/fixtures/account-deny/must-allow.json`, `server/test/kit-pin-compose-parity.test.ts` (header),
-  `docs/superpowers/plans/2026-11-30-kit-w2-live-arm.md` is NOT edited (a ledger-class file); the corrections go in this
-  wave's note.
-- The round, by the report's fix directions:
-  - **F1:** `CDREST` reads the rest of the PAYLOAD after the `cd`/`pushd`, not its line; rows for six callers.
-  - **F3:** `FREL` accepts any relative operand or glob as a root after a `cd` into the registry or the store.
-  - **F9:** the xargs writer behind a wrapper (`command`, `sudo`, `nice`, a path) after a kit or registry find.
-  - **F10:** `gzip`, `bzip2`, `xz`, `zstd`, `rename`, `split` join `BWR`.
-  - **F2:** stays a known limit, named in the hook comment and the note's residual list.
-  - **F4 to F8:** the words (the over-refusal in the other direction, the parity header's third shape, D-9201's
-    sentence restated in this wave's note, the waiver reason, the two test comments).
-- **Item 7:** wave 5's A3 put `~/.ccrc/kit/**` on `ACCOUNT_WRITE_DIRS`, which every spawn carries, child or not, with the
-  hook's literal, directory and glob rows. Task 11 measures it for a child id and a top-level id with one Edit row and one
-  Bash row each, and mutation-runs the entry (red when removed).
-
-- [ ] **Steps:** failing rows for each finding, red with each new arm deleted (`mutation-run.py`), the must-allow corpus
-  ALLOW for all three callers, every `session-hook*` suite, `account-deny`, growth (the hook's waiver), commit.
-
-### Task 12: Guards, the note's PR B section, the push (PR B)
-
-- [ ] As Task 7, for PR B's scope.
+Tasks 8 to 12 (the launch census, `overlord-mods` and the doctor check, `ccrc run`, review 4529's hook round and the
+store guard's check) are PR B's own plan: `docs/superpowers/plans/2026-12-01-kit-w3-launch-reads.md`.
 
 ## Deviations found
 
-A number from the programme's issued block is defined here only for a departure this plan does not foresee, or for a
-growth waiver, in the commit that first names it.
+A number from PR A's issued block is defined here only for a departure this plan does not foresee,
+or for a growth waiver, in the commit that first names it.
