@@ -59,6 +59,9 @@ import { isRunClosed, programmeTitle, sessionProgramme } from '../fleet/runWords
 import { HistoryTab } from '../session/HistoryTab';
 import { TimersSection } from '../session/TimersSection';
 import { TerminalDrawer } from '../session/TerminalDrawer';
+import { DocsDrawer } from '../docs/DocsDrawer';
+import { DocsDrawerOpenerContext } from '../session/docsDrawerOpener';
+import { useSessionDocsDrawer } from '../session/useSessionDocsDrawer';
 import { modelOptions, effortOptions, lanePickerNote, type PickOption } from '../lib/models';
 import { useLaneModelsView } from '../lib/useLaneModels';
 import '../session/chat.css';
@@ -71,9 +74,11 @@ import { fleetClaudeLatest, laneClaudeLatest } from '../../../shared/claudeVersi
  *  screen pads its shell by this much so the composer stays above the
  *  keyboard and the list shrinks in place — focusing the box never scrolls
  *  the chat away. Thin wrapper over the shared lib/keyboard hook (kept as a
- *  named export — tests and later tasks import it from here). */
-export function useKeyboardInsets(): number {
-  return useKeyboardInset({ pinTop: true });
+ *  named export — tests and later tasks import it from here). `active: false`
+ *  while a layer that follows the keyboard itself is open over the session (the
+ *  Docs drawer, spec 2026-11-30 §6.2), so a field in it moves nothing here. */
+export function useKeyboardInsets(o: { readonly active?: boolean } = {}): number {
+  return useKeyboardInset({ pinTop: true, active: o.active ?? true });
 }
 
 /** `background-aware-working` (D-5231): does the chat wear its working pulse?
@@ -250,7 +255,11 @@ export function SessionScreen({
   const workersBusy = useFleet((s) => (live === null ? false : workersBusyOf(live, s.sessions, s.runs)));
   const parentWorkersBusy = useFleet((s) => (parent === null ? false : workersBusyOf(parent, s.sessions, s.runs)));
 
-  const kbInset = useKeyboardInsets();
+  // The Docs drawer over this session (spec 2026-11-30 §6): its state, its one history entry and its opener. While it is open
+  // the session's keyboard handling is off and its inset reads 0, never its last value (§6.2).
+  const docsDrawer = useSessionDocsDrawer();
+  const kbMeasured = useKeyboardInsets({ active: !docsDrawer.open });
+  const kbInset = docsDrawer.open ? 0 : kbMeasured;
   const { busy: restarting, ensure: ensureNow } = useEnsure();
   const [terminalOpen, setTerminalOpen] = useState(false);
   // D-286 (was D-B4-13)'s nonce. Bumped by the transcript's one `Answer` control; read by
@@ -629,6 +638,8 @@ export function SessionScreen({
   };
 
   return (
+    // The drawer opener reaches everything the screen renders, the flows' sheets included (spec 2026-11-30 §3.2).
+    <DocsDrawerOpenerContext value={docsDrawer.opener}>
     <SessionFlows key="session-flows" session={live} title={live?.project ?? project} actions={actions}>
     {/* THE SESSION PANE (session overview card, plan wave B): the chat and the overview card, keyed children in one fixed
         order, so the chat (and the composer in it) keeps its node whatever the card does. The card is keyed by the
@@ -638,6 +649,10 @@ export function SessionScreen({
       key="chat"
       ref={chatRef}
       className="chat"
+      // The fallback focus when the Docs drawer closes and its link has gone (spec 2026-11-30 §6.3): a named region.
+      tabIndex={-1}
+      role="region"
+      aria-label={live === null ? id : sessionLabel(live)}
       data-acct={acct}
       data-ask-inline={askInline ? 'true' : undefined}
       data-kb={kbInset > 0 ? 'true' : undefined}
@@ -871,6 +886,7 @@ export function SessionScreen({
       {/* The one Archive (workspace lifecycle §5.2). No `onStopOnly`: "Stop only" survives in the actions sheet alone. */}
       <ArchiveSheet session={live} open={archiveOpen} onClose={() => setArchiveOpen(false)} fleet={useFleet} />
       <TerminalDrawer id={id} open={terminalOpen} onClose={() => setTerminalOpen(false)} />
+      <DocsDrawer {...docsDrawer.drawer} fallbackFocus={() => chatRef.current} />
       <HistoryTab id={id} open={historyOpen} onClose={() => setHistoryOpen(false)} />
       <ReapSheet
         session={live}
@@ -882,5 +898,6 @@ export function SessionScreen({
     <OverviewCard key={id} inputs={chromeInputs} placement={placement} chatRef={chatRef} />
     </div>
     </SessionFlows>
+    </DocsDrawerOpenerContext>
   );
 }
