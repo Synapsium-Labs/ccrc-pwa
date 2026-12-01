@@ -5716,14 +5716,15 @@ fi
 # `-delete`, `-fprint`, `-fprintf`, `-fls` or a writing `-exec`/`-execdir`/`-ok`/`-okdir`, or piped to an `xargs` writer, is
 # refused WHATEVER its root when its `-name`, `-iname`, `-path`, `-ipath`, `-regex` or `-iregex` predicate names `kit`, `.kit`
 # or `.kitpin` (`FKR`, case-insensitively): one such find from `~` or `/` removes every pin and route together (F1 of review
-# 4491). What the two find rows read, as measured (review 4511): the `-exec` arm stops at a bare `{}` token followed by `+`
-# (`XSTOP`: a `{} +` inside a quoted argument or glued to another word is no stop), so a redirect after it is not the find's;
-# for a find that carries an `-exec`/`-ok` the writer test (`DIRF`) reads the whole REST of its line (`FREST`), not the
-# segment `;` cuts it to, so a writer after a first non-writing `-exec … \;` (`-delete`, `-fprint`, a later writing `-exec`, an
-# `| xargs` writer, `XPIPE`) still belongs to it; each `-exec` arm ends at its own terminator, a bare `;` token (`XSEMI`: `\;`,
-# `;`, `';'` or `";"` after a blank, never one inside a quoted argument or glued to a word), so a later plain command or a
-# redirect after it is not the find's, and a second find on the line that deletes is refused too (it fails closed);
-# `-fprint`, `-fprintf` and `-fls` are refused wherever they point (it fails closed); and the kit-word
+# 4491). The rule of the two find rows (review 4511, no terminator is parsed, so it fails closed): for each `find` on a line,
+# the REST of that line from the find (`FREST`, not cut at `;`, `&` or `|`) holds the kit-word predicate (`FKR`) or a registry or
+# store root (`FABS`), holds an action (`ACT`: `-exec`, `-execdir`, `-ok`, `-okdir`, `-delete`, `-fprint`, `-fprintf` or `-fls`),
+# and holds any writer anywhere (`WRT`: a writer word or redirection of `BWR`, a shell, `-delete`, `-fprint*`, `-fls`; an
+# `| xargs` writer is one). So a writer after a first non-writing `-exec … \;`, after a quoted or escaped `;`, or behind a
+# `| xargs` is the find's, and `-fprint*` and `-fls` are refused wherever they point. The price, accepted: a kit-word or
+# registry-rooted find with an action also refuses a redirect, a `; rm …` or a second deleting find AFTER its own exec
+# (`-exec cat {} \; > /tmp/out`, `-exec grep -l x {} + > /tmp/out`); a find with no action and no writer, `-exec cat {} \;` alone,
+# `-exec cat {} \; | xargs cat`, `-print; ls` and an unrelated `find . -name '*.tmp' -delete` stay open. The kit-word
 # predicate reads a glob that CONTAINS the word `kit`, `.kit` or `.kitpin`, not every glob that could match one: a broad glob
 # such as `*.k*`, a regex such as `.*kitpin`, or `kitpin` without its dot is not read (a known limit, the follow-up widens
 # `FKR`). `kitchen`, `kits` and `*.tmp` are not kit names, so `find . -name '*.tmp' -delete` stays open; a root in a fixture HOME under the temp root is no
@@ -6072,12 +6073,9 @@ def DIRL: "[)}`" + $q + "\"]*(?:" + SP + "+[0-9]*[<>]+&?" + SP + "*" + NS + "*)*
 def DIRT: "(?:^|" + SP + ")(?:--target-directory|-[A-Za-z]*t[A-Za-z]*)(?:=|" + SP + "+)" + NS + "*?";
 def DIRC: "(?:^|" + SP + ")(?:-[A-Za-z]*C|--directory)(?:=|" + SP + "*)" + NS + "*?";
 def DIRX: "(?:(?:^|" + SP + ")(?:-[A-Za-z]*x[A-Za-z]*|--extract|--get)(?=$|[=" + WS + "])|" + NB + "tar" + SP + "+[A-Za-z]*x[A-Za-z]*(?=$|" + SP + "))";
-def XSTOP: "(?<=" + SP + ")\\{\\}" + SP + "+\\+(?=$|" + SP + ")";
-def XSEMI: "(?<=[^\\\\]" + SP + ")(?:\\\\?;|" + $q + ";" + $q + "|\";\")(?=$|" + SP + ")";
-def XARG: "(?:(?!" + XSTOP + "|" + XSEMI + ")(?>" + $q + "[^" + $q + "\n]*" + $q + "|\"[^\"\n]*\"|[^\n]))*";
-def XPIPE: XSEMI + SP + "*\\|" + SP + "*xargs" + NA + "[^\n;&|]*?" + BWR;
-def FREST: split("\n")[] | . as $l | [match(NB + "find" + NA; "g").offset][] | $l[.:] | select(split(SEG; null)[0] | test(SP + "-(?:exec|execdir|ok|okdir)" + NW));
-def DIRF: SP + "-(?:(?:delete|fprint0?|fprintf|fls)" + NW + "|(?:exec|execdir|ok|okdir)" + NW + XARG + "(?:" + BWR + "|" + NB + "(?:ba|da|z|k)?sh" + NA + "))";
+def ACT: SP + "-(?:exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)" + NW;
+def WRT: "(?:" + BWR + "|" + NB + "(?:ba|da|z|k)?sh" + NA + "|" + SP + "-(?:delete|fprint0?|fprintf|fls)" + NW + ")";
+def FREST: split("\n")[] | . as $l | [match(NB + "find" + NA; "g").offset][] | $l[.:];
 def FKR: SP + "-(?:i?name|i?path|i?regex|i?wholename)" + SP + "+" + NS + "*?(?i:\\.kit(?:pin)?|(?<![A-Za-z0-9_.-])kit)(?=$|[/*?\\[\\]{}\\\\$" + WS + META + "])";
 def DIRP: "(?:^|" + SP + ")(?:-[A-Za-z]*P|--directory-prefix|--output-dir)(?:=|" + SP + "*)" + NS + "*?";
 def FABS: NB + "find" + NA + ".*?" + DANC + "(?:\\.cc-sessions|\\.ccrc" + SEPP + "kit)" + BT;
@@ -6090,7 +6088,7 @@ def dseg($d; $fr; $rel):
   or (test(NB + "(?:mv|rm|rmdir|unlink|shred)" + NA) and test($d))
   or (test(NB + "tar" + NA) and test(DIRX) and (test(DIRC + $d) or ($rel and (test(DIRC) | not))))
   or (test(NB + "unzip" + NA) and (test(SP + "-d" + SP + "*" + NS + "*?" + $d) or ($rel and (test(SP + "-d") | not))))
-  or (test($fr) and test(DIRF));
+  or (test($fr) and test(ACT) and test(WRT));
 def PMEX: "^" + SP + "*(?:ls|rm)" + NW;
 def PMBULK: NB + "(?:tar|zip|grep|rg)" + NA;
 def PMCOPY: NB + "(?:cp|rsync|scp)" + NA;
@@ -6121,8 +6119,8 @@ def ccgm($re): [match($re; "g") | select(.captures[1].string != null or (.captur
 def ccgw($re): ccgm($re) as $m | ($m | length) > 0 and (.[0:($m | last)] | test(BWR));
 def dmatch:
   (select(test("\\.ccrc") and test(CCG) and (any(split(SEG; null)[]; ccgw(CCG)) or ((findw(CCG) or xargsw(CCG)) and (ccgm(CCG) | length) > 0))) | "account\ta write through a glob under ~/.ccrc that can name the kit package store"),
-  (select(test("kit"; "i")) | select(any(split(SEG; null)[]; test(NB + "find" + NA) and test(FKR) and test(DIRF)) or xargsw(NB + "find" + NA + ".*" + FKR) or any(FREST; test(FKR) and (test(DIRF) or test(XPIPE)))) | "account\ta write by a find, whatever its root, whose name, path or regex predicate names kit, .kit or .kitpin (a delete, a writing exec or a piped xargs writer), which can remove or replace every kit route file and pin"),
-  (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(any(split(SEG; null)[]; dseg(RD; FABS; false)) or xargsw(FABS) or any(FREST; test(FABS) and (test(DIRF) or test(XPIPE)))) | "account\ta write that names ~/.cc-sessions or the kit package store itself as its destination, which holds the ccrc package and every kit route file and pin"),
+  (select(test("kit"; "i")) | select(xargsw(NB + "find" + NA + ".*" + FKR) or any(FREST; test(FKR) and test(ACT) and test(WRT))) | "account\ta write by a find, whatever its root, whose name, path or regex predicate names kit, .kit or .kitpin (a delete, a writing exec or a piped xargs writer), which can remove or replace every kit route file and pin"),
+  (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(any(split(SEG; null)[]; dseg(RD; FABS; false)) or xargsw(FABS) or any(FREST; test(FABS) and test(ACT) and test(WRT))) | "account\ta write that names ~/.cc-sessions or the kit package store itself as its destination, which holds the ccrc package and every kit route file and pin"),
   (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(cdthen(CDT("(?:\\.cc-sessions|" + AKDIR + ")"); BWR + "|" + NB + "find" + NA; dseg(DOT; FREL; true))) | "account\ta write into the current directory after a cd into ~/.cc-sessions or the kit package store"),
   (select(test("\\.ccrc")) | kstrip | select(cdthen(CDT("\\.ccrc"); "kit|[*?\\[{]"; hb1(BWR; "(?<=[" + WS + "=:<>(" + $q + "\"])(?:\\./)?kit" + BT) or ccgw(CCGREL))) | "account\ta write of the kit package store, or a glob that can name it, after a cd into ~/.ccrc");
 def APSEC: "/\\.cc-secrets(?:/|$)|/\\.cc-sessions/\\.door(?:/|$)|/\\.ccrc/auth-scratch(?:/|$)|/\\.ccrc/codex/[^/]+/runtime\\.env$|/\\.ccrc/agent\\.env$|/\\.ccrc/linear(?:/|$)|/\\.ccrc/linear\\.key$|/\\.ccrc/operator-secrets(?:/|$)|/\\.ccrc/operator-model\\.db|/\\.ccrc/privacy-journal\\.log$|/\\.ccrc/privacy-journal\\.torn(?:/|$)|/ccrc-backups/[^/]+/operator-model\\.db|/\\.ccrc/coordination-restore\\.(?:stage|foreign)/[^/]+/operator-model\\.db";

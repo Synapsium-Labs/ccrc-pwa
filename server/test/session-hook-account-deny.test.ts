@@ -474,30 +474,32 @@ describe('the account arm denies on every session (D-6202)', () => {
       "find ~ \\( -name '*.kitpin' -o -name '*.kit' \\) -delete", "find ~ -name '*.kitpin' -exec rm {} \\;", "find ~ -name '*.kitpin' -exec cp /tmp/p {} \\;",
       "find $HOME -name '*.kitpin' | xargs rm", "find ~ -name 'project-a-calm-mesa.kit*' -delete", "find / -name '*.kitpin' -delete", 'find ~/.ccrc -name kit -delete',
       // a case variant, a path or regex predicate, the other writers, the other roots and the other terminators
-      // a `{} +` inside a quoted or escaped argument, with a writer after it, stays refused: measured, the -exec arm skips a
-      // quoted argument whole when it looks for its `{} +` stop (the raw text), and reads a bare `{}` token only (the
-      // normalised text, where the quotes are gone, still stops at a bare one)
+      // the rule (review 4511, no terminator is parsed): the rest of the line from the find holds the kit word, an action and ANY
+      // writer. So a `{} +` inside a quoted or escaped argument, a `{} +` glued to a word, a writer after a first non-writing exec,
+      // after a quoted, escaped or `$'…'` `;`, behind a `| xargs`, or after a `;` in a PREDICATE, is the find's
       "find ~ -name '*.kitpin' -exec env 'x {} +' cp /tmp/p {} \\;", "find ~ -name '*.kitpin' -exec nice \"a {} +\" rm {} \\;",
       "find ~ -name '*.kitpin' -exec nice a\\ {}\\ + rm {} \\;", "find ~ -name '*.kitpin' -exec nice + cp /tmp/p {} \\;",
-      // review 4511, F3: the stop is a bare `{}` token that begins and ends a word, so a quoted `{} + ` with a space after the `+`
-      // and a `{}` glued to another word are no stop (each was open against the round-2 stop)
       "find ~ -name '*.kitpin' -exec env A='x {} + y' rm {} \\;", "find ~ -name '*.kitpin' -exec env A=\"x {} + y\" rm {} \\;",
       "find ~ -name '*.kitpin' -exec nice -n 5 echo '{} + ' rm {} \\;", "find ~ -name '*.kitpin' -exec nice x{} + cp /tmp/p {} \\;",
       "find ~ -name '*.kitpin' -exec nice --x={} + cp /tmp/p {} \\;",
-      // review 4511, F1: a writer after a first non-writing -exec or -ok belongs to the same find, across the `\\;` (or quoted ';')
-      // that ends the first one, and so does an xargs writer after it
       "find ~ -name '*.kitpin' -exec echo {} \\; -exec rm {} \\;", "find ~ -name '*.kitpin' -exec true \\; -exec rm {} \\;",
       "find ~ -name '*.kitpin' -exec ls {} \\; -delete", "find ~ -name '*.kitpin' -exec echo {} \\; -fprint /tmp/x",
       "find ~ -name '*.kitpin' -ok echo {} \\; -ok rm {} \\;", "find ~ -name '*.kitpin' -exec echo {} \\; | xargs rm",
       "find ~ -name '*.kitpin' -exec echo {} ';' -exec rm {} ';'",
-      // push security review of 6a1db6b228: a `;`, `&` or `|` INSIDE a quoted, escaped or `$'…'` argument of the first exec is that
-      // argument's, not the terminator, so the real `\\;` still ends it and the writer after it still belongs to the find
       "find ~ -name '*.kitpin' -exec echo 'a;b' \\; -exec rm {} \\;", "find ~ -name '*.kitpin' -exec echo \"a&b|c\" \\; -delete",
       "find ~ -name '*.kitpin' -exec echo a\\;b \\; -exec rm {} \\;", "find ~ -name '*.kitpin' -exec echo $'a;b' \\; -exec rm {} \\;",
-      // a blank or a ` ; ` inside an argument is no terminator either, so the writer in the same exec is read
       "find ~ -name '*.kitpin' -exec env a\\ \\; rm {} \\;", "find ~ -name '*.kitpin' -exec env 'a ; b' rm {} \\;",
       // a second find later on the line that deletes: refused too (fails closed; the first find's own predicate is the gate)
       "find ~ -name '*.kitpin' -exec cat {} \\; ; find /tmp -name x -delete",
+      // commit review of e75714a92d: a writer after a non-writing exec and a `-print` before the pipe, a `;` or a `\\;` inside a
+      // PREDICATE before the action, and escapes inside double quotes and `$'…'` (each of the first three was open there)
+      "find ~ -name '*.kitpin' -exec true \\; -print | xargs rm", "find ~ -name '*.kitpin' -print0 | xargs -0 rm",
+      "find ~ -name 'a;b' -o -name '*.kitpin' -exec echo {} \\; -delete", "find ~ -name 'a\\;b' -o -name '*.kitpin' -exec echo {} \\; -delete",
+      "find ~ -name '*.kitpin' -exec echo \"a\\\"; b\" \\; -exec rm {} \\;", "find ~ -name '*.kitpin' -exec echo $'a\\';b' \\; -exec rm {} \\;",
+      // MOVED from open to refused by the fail-closed rule, which reads any writer after the action, a redirect included: the
+      // find's own `> file`, a later `; rm` and a `{} + > file` are all refused now
+      "find ~ -name '*.kitpin' -exec cat {} \\; > /tmp/out", "find ~ -name '*.kitpin' -exec cat {} \\; ; rm /tmp/x",
+      "find ~ -name '*.kitpin' -exec cat {} + ; rm /tmp/x", "find ~ -name '*.kitpin' -exec cat {} + > /tmp/out", "find ~ -name '*.kitpin' -exec cat {} ';' > /tmp/out",
       "find . -iname '*.KITPIN' -delete", "find ~ -path '*kit*' -exec rm -rf {} +", "find ~ -regex '.*\\.kitpin' -delete", "find ~ -iregex '.*\\.KIT' -delete",
       "find ~ -ipath '*/KIT/*' -delete", "find ~ -wholename '*kit' -delete", "find ~ -name '*.kitpin' -exec mv {} /tmp \\;", "find ~ -name '*.kitpin' -exec tee {} \\;",
       "find ~ -name '*.kitpin' -exec sed -i s/a/b/ {} +", "find ~ -name '*.kitpin' -exec truncate -s0 {} \\;", "find ~ -name '*.kitpin' -exec ln -sf a {} \\;",
@@ -509,13 +511,12 @@ describe('the account arm denies on every session (D-6202)', () => {
     for (const command of [
       "find . -name '*.tmp' -delete", "find ~ -name '*.log' -exec rm {} \\;", "find ~ -name '*.kitpin'", "find ~ -name '*.kitpin' -exec cat {} \\;", 'find ~ -name kitchen -delete',
       'find ~ -name kits -delete', 'find . -name kit.log -delete', "find ~ -name 'x.kitpin.bak' -delete", "find ~ -name '*kitchen*' -delete", "find ~ -type f -name 'a-kit' -delete",
-      "find ~ -name '*.kitpin' -exec grep x {} +", 'find ~ -name kit -exec ls {} +', "find ~ -name '*.kitpin' -exec cat {} + > /tmp/out", "find ~ -name '*.kitpin' | xargs cat",
-      // review 4511, F1: each -exec arm ends at its own terminator (a bare `;` token), so a later plain command, or a redirect after the
-      // terminator, is no writer predicate of the find; a plain `;` after a find with no exec, or after a `{} +`, separates commands
-      "find ~ -name '*.kitpin' -print; rm /tmp/x", "find ~ -name '*.kitpin' -exec cat {} + ; rm /tmp/x", "find ~ -name '*.kitpin' -exec cat {} \\; > /tmp/out",
-      "find ~ -name '*.kitpin' -exec cat {} \\; ; rm /tmp/x", "find ~ -name '*.kitpin' -exec cat {} \\; | xargs cat",
+      "find ~ -name '*.kitpin' -exec grep x {} +", 'find ~ -name kit -exec ls {} +', "find ~ -name '*.kitpin' | xargs cat",
+      // review 4511: a kit find with no action and no writer (a `-print`, a `; ls`, a non-writing exec, a pipe into a non-writer) is
+      // open; so is a `; rm` after a find that has NO action (the rule needs the action), and an unrelated find above
+      "find ~ -name '*.kitpin' -print; rm /tmp/x", "find ~ -name '*.kitpin' -print", "find ~ -name '*.kitpin' -print; ls",
+      "find ~ -name '*.kitpin' -exec cat {} \\; | xargs cat",
       "find ~ -name '*.kitpin' -exec echo {} \\; -exec cat {} \\;", "find ~ -name '*.kitpin' -exec echo 'a;b' \\; -exec cat {} \\;",
-      "find ~ -name '*.kitpin' -exec cat {} ';' > /tmp/out",
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
   });
 
@@ -534,18 +535,21 @@ describe('the account arm denies on every session (D-6202)', () => {
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
   });
 
-  // Review 4491, F6: the `-exec`/`-ok` arm stops at its own terminator (`\;`, `;` or `+`), so a redirect to a file outside the registry after
-  // a `+` is not the find's. A find that writes in the registry stays refused.
-  it.each(CALLERS)('%s: a find in ~/.cc-sessions whose exec arm ends at its + terminator and writes nothing there stays open (Kit W2 PR B review 4491, F6)', (_c, id, extra) => {
-    expect(fire(id, 'Bash', { command: "find ~/.cc-sessions -name '*.log' -exec grep -l x {} + > /tmp/out" }, extra)).toBeNull();
-    expect(fire(id, 'Bash', { command: "find ~/.cc-sessions -name '*.log' -exec grep -l x {} \\; > /tmp/out" }, extra)).toBeNull();
-    // `+` ends the arm only right after a bare `{}` token (find's own rule): a bare `+` earlier is an argument, and a writer after it
-    // is still the arm's (the commit security review of this row).
+  // Review 4491, F6 as it stands after review 4511: the F6 ruling kept `-exec grep -l x {} + > /tmp/out` open, but the fail-closed rule of
+  // round 3 (the rest of the line from a registry-rooted find holds an action and ANY writer, no terminator parsed) refuses it, and
+  // its `\;` version, now: the redirect is a writer after the action. That over-refusal is accepted, to refuse every writer that
+  // escapes a parsed terminator. A registry-rooted find with no action and no writer stays open.
+  it.each(CALLERS)('%s: a find rooted in ~/.cc-sessions with an action and any writer is refused, one with no writer stays open (Kit W2 PR B review 4491, F6 and review 4511)', (_c, id, extra) => {
+    for (const command of ["find ~/.cc-sessions -name '*.log' -exec grep -l x {} + > /tmp/out", "find ~/.cc-sessions -name '*.log' -exec grep -l x {} \\; > /tmp/out"]) {
+      expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+    }
+    for (const command of ["find ~/.cc-sessions -name '*.log' -exec grep -l x {} +", "find ~/.cc-sessions -name '*.log' -print", 'find ~/.cc-sessions -name x | xargs cat']) {
+      expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+    }
     for (const command of ['find ~/.cc-sessions -exec rm {} \\;', 'find ~/.cc-sessions -exec rm {} +', "find ~/.cc-sessions -name '*.log' -exec rm {} + > /tmp/out",
       'find ~/.cc-sessions -exec nice + cp /tmp/p {} \\;', 'find ~/.cc-sessions -name x -exec env + rm {} +',
-      // a `{} +` inside a quoted or escaped argument, with a writer after it, stays refused: measured, the arm skips a quoted
-      // argument whole when it looks for its stop (these rows are also refused by the destination rows, so they pin the
-      // registry-rooted find row only together with the kit-word row's own copy of them)
+      // a `{} +` inside a quoted or escaped argument, with a writer after it, stays refused (no stop is parsed now: the writer
+      // anywhere in the rest of the line is the find's; these rows are also refused by the destination rows)
       "find ~/.cc-sessions -exec env 'x {} +' cp /tmp/p {} \\;", 'find ~/.cc-sessions -exec nice "a {} +" rm {} \\;',
       'find ~/.cc-sessions -exec nice a\\ {}\\ + rm {} \\;',
       // review 4511, F1: a writer after a first non-writing -exec belongs to the same find
