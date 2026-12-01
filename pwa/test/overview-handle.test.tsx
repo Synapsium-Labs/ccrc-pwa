@@ -6,6 +6,7 @@
 // RED FIRST, and what each case catches:
 //   the handle at a desk, or missing on a phone, or not a named door that says its state ... "a phone places the handle…"
 //   the handle out of its keyed place, or the composer remounted as it comes and goes ...... "…the composer keeps its node…"
+//   a sheet re-entered open (written after the code; its mutant stands in for the red) ..... "an open sheet comes back closed…"
 //   a tap that does not open ................................................................ "a tap on the handle opens…"
 //   a pull's threshold off, a pull that does not capture the pointer, a pull down opening,
 //   or the click a pull ends with closing the sheet again ................................. "a pull up of 32 px opens…"
@@ -172,6 +173,17 @@ describe('the handle (C1)', () => {
     expect(handle(), 'back on a phone').not.toBeNull();
     expect(screen.getByRole('textbox', { name: 'Message' }), 'the same node again').toBe(box);
     expect(box.value).toBe('a draft');
+  });
+
+  it('an open sheet comes back closed after the window widens to a desk and narrows again', () => {
+    open(390);
+    act(() => { fireEvent.click(handle()!); });
+    expect(sheet()).not.toBeNull();
+    resizeWindow(1280);
+    expect(sheet(), 'no sheet at a desk').toBeNull();
+    resizeWindow(390);
+    expect(sheet(), 'closed on entry, as the float').toBeNull();
+    expect(handle()!.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('a tap on the handle opens the sheet', () => {
