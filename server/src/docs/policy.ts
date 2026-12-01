@@ -958,6 +958,18 @@ export function artifactReadWord(step: 'show' | 'prepare' | 'frame', failure: st
   }
 }
 
+/** A section comment's pinned read (spec 2026-11-30 §4; `coord/docCommentsPorts.ts#DocsPinnedRead`): the word a show's failure
+ *  answers. `draft-changed` and `worktree-moved` are `version-moved` (the page moved under the reader), `too-large` stays itself,
+ *  and every other failure, `docs-busy` included, is `version-unreadable`. */
+export function pinnedReadWordOf(failure: string): 'version-moved' | 'too-large' | 'version-unreadable' {
+  switch (failure) {
+    case 'draft-changed':
+    case 'worktree-moved': return 'version-moved';
+    case 'too-large': return 'too-large';
+    default: return 'version-unreadable';
+  }
+}
+
 /** The answer of an artifact read or prepare that fits no read (no pin to show or range, a range outside the file): `unreadable`
  *  with no exec. Frozen, so no caller can change every other caller's answer. */
 export const ARTIFACT_UNREADABLE = Object.freeze({ ok: false, error: 'unreadable' } as const);
