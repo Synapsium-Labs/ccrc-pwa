@@ -20,7 +20,7 @@ import { NOW, itemView } from './ledgersFixture';
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const act = (action: ItemAction, over: Record<string, unknown> = {}) => itemView({ id: 41, action, ...over });
-const controls = (action: ItemAction, over: { enabled?: boolean; onActed?: () => void; state?: 'open' | 'closed' } = {}) => {
+const controls = (action: ItemAction, over: { enabled?: boolean; onActed?: () => void; state?: 'open' | 'closed' | 'done' } = {}) => {
   const { enabled, onActed, state } = over;
   return render(<LinearItemControls item={act(action, state === undefined ? {} : { state })} handWords={ITEM_DOOR_WORDS['hand-to-coordinator']} {...(enabled === undefined ? {} : { enabled })}
                                     {...(onActed === undefined ? {} : { onActed })} />);
@@ -60,6 +60,24 @@ describe('the hierarchy items\' controls', () => {
     expect(call).not.toHaveBeenCalled();
     click('Put the team back');
     await waitFor(() => expect(call).toHaveBeenCalledWith(41, { act: 'put-back' }));
+  });
+
+  it('a settled report shows Put back and not Done', async () => {
+    const call = sent();
+    controls({ verb: 'linear-report', migrationId: 3 }, { state: 'done' });
+    expect(screen.queryByText(LINEAR_ITEM_TEXT.done)).toBeNull();
+    click('Put back');
+    click('Put the team back');
+    await waitFor(() => expect(call).toHaveBeenCalledWith(41, { act: 'put-back' }));
+  });
+
+  it('linearOf admits a settled report only, on the item page, and a settled map shows nothing', () => {
+    expect(linearOf(act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' }), 'item')).toEqual({ verb: 'linear-report', migrationId: 3 });
+    expect(linearOf(act({ verb: 'linear-report', migrationId: 3 }, { state: 'done' }), 'row')).toBeNull();
+    expect(linearOf(act({ verb: 'linear-map', migrationId: 3 }, { state: 'done' }), 'item')).toBeNull();
+    expect(linearOf(act({ verb: 'linear-drift', teamKey: 'AAA' } as never, { state: 'done' }), 'item')).toBeNull();
+    const { container } = render(<LinearItemControls item={act({ verb: 'linear-map', migrationId: 3 }, { state: 'done' })} handWords="x" />);
+    expect(container.innerHTML).toBe('');
   });
 
   it('Done sends {act:"done"}', async () => {

@@ -5084,6 +5084,32 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE programs ADD COLUMN flowId INTEGER;
   ALTER TABLE programs ADD COLUMN flowVersion INTEGER;
   `,
+
+  // ── 148: user_version 147 -> 148 ──────────────────────────────────────────
+  // The automatic rollout (Linear automation wave 9; plan docs/superpowers/plans/2026-12-01-linear-automation-w9-auto-rollout.md;
+  // D-9221, D-9222, D-9223; decisions P3, P4, P10, P12). THREE OBJECTS in one entry: `linear_rollout`, the switch's one row (`id` 1),
+  // which this entry does NOT seed (an absent row, or a null `choice`, reads On): its `choice`, `choiceAt` and `choiceBy` are the
+  // operator's switch, the `pilot*` columns name the pilot team once adopted, `summaryItemId` and `summarisedAt` the one summary
+  // item, and `completedAt` the one completion, each written once by `planStore.ts` (`setRolloutChoice`, `adoptRolloutPilot`,
+  // `recordRolloutSummaryInTx`, `recordRolloutCompleteInTx`); `linear_rollout_shares`, one row per (workspace, team) with the team's
+  // open and unmarked counts and a `word` (`measured`, `too-many`, `deferred`, `unmeasured`) plus the read's `attempts` and `retryAt`,
+  // whose one writer is `planStore.ts#writeTeamShare`, which never replaces a final row; and `linear_migrations.startedBy`, who
+  // started a migration (`rollout`; NULL and `operator` read as the operator's). ONE writer of all three, `coord/planStore.ts`.
+  //
+  // TWO NEW TABLES AND ONE NULLABLE COLUMN: an older build opening a file at this entry's version takes rule 3 (it warns, reads
+  // as-is and migrates nothing); its statements name their columns and never these, so it reads every migration as the operator's.
+  // Flows wave 2 (#3936) took slot 147 first, so this is 148 by position. RE-MEASURE the slot before merge (it must
+  // print 147 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE linear_rollout (id INTEGER PRIMARY KEY CHECK (id = 1), choice TEXT, choiceAt INTEGER, choiceBy TEXT,
+    pilotWorkspaceId TEXT, pilotTeamKey TEXT, pilotProject TEXT, pilotAdoptedAt INTEGER, summaryItemId INTEGER, summarisedAt INTEGER,
+    completedAt INTEGER);
+  CREATE TABLE linear_rollout_shares (workspaceId TEXT NOT NULL, teamKey TEXT NOT NULL, open INTEGER, unmarked INTEGER,
+    word TEXT NOT NULL, attempts INTEGER NOT NULL, retryAt INTEGER, at INTEGER NOT NULL, PRIMARY KEY (workspaceId, teamKey));
+  ALTER TABLE linear_migrations ADD COLUMN startedBy TEXT;
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

@@ -1,7 +1,7 @@
 // The project row's hierarchy settings: every word the Linear owner, the initiatives toggle, the owning-project control and
 // the hierarchy state line say (Linear hierarchy design 2026-11-10 §11.1 and §7.5, D-8184). L1: pure, no I/O. The sentences a
 // refusal says are `refusalWords.ts`'s (`linkingErrorText`); the box's own text never reaches the screen.
-import type { AutoTicketChoice, HierarchyProjectRow } from '../../../shared/plan';
+import type { AutoTicketChoice, HierarchyProjectRow, PilotUnprovenWhy, RolloutHold, RolloutNext, RolloutStatus, RolloutWord } from '../../../shared/plan';
 import { ApiError, writeOutcomeUnknown } from '../lib/apiError';
 import { linkingErrorText, migrateRefusalText, refusalText } from '../lib/refusalWords';
 import { isPlaceableInstant, releaseDate } from '../lib/format';
@@ -12,6 +12,8 @@ export const HIERARCHY_TEXT = {
   initiatives: 'File into initiatives',
   owning: 'Owning project',
   mapWaiting: 'Map waiting for you',
+  /** The link of a failed cutover's report: it holds Put back, and Reshape is not offered until that is settled. */
+  failedReport: 'Open the failed migration report',
   upkeep: 'Open the Upkeep epic',
   allAct: 'Make one coordinator the Linear owner of every project',
   allPick: 'Coordinator for every project',
@@ -104,6 +106,82 @@ export const AUTO_TICKET_TEXT = {
   select: 'Automatic tickets',
 } as const;
 
+/** The words of the automatic rollout's switch (D-9223). */
+export const ROLLOUT_TEXT = {
+  row: 'Migrate the other teams automatically',
+} as const;
+
+const teamsOf = (names: readonly string[]): string => names.join(', ');
+const teamOf = (s: RolloutStatus): string => s.team ?? 'the pilot team';
+/** What the lane does next, in plain words: one row per step the status can name (a new step is a compile error until it has one). */
+const ROLLOUT_NEXT_WORDS: Readonly<Record<RolloutNext, string>> = {
+  'adopt-pilot': 'adopting the pilot',
+  measure: "measuring the next team's open issues",
+  start: 'starting the next team',
+  approve: 'approving the map',
+  done: 'closing the report',
+  collect: 'collecting the closed issues',
+  summarise: 'writing the summary',
+  complete: 'completing the rollout',
+};
+const nextOf = (s: RolloutStatus): string => (s.next === null ? '' : ` Next: ${ROLLOUT_NEXT_WORDS[s.next]}.`);
+const pilotNot = (because: string): string => `The pilot is not proven: ${because}`;
+
+/** One sentence per status word. Each is an exhaustive row, so a new word is a compile error until it has its sentence. */
+const ROLLOUT_WORD_LINES: Readonly<Record<RolloutWord, (s: RolloutStatus) => string>> = {
+  unmeasured: () => 'The rollout has not been measured yet.',
+  'pilot-unproven': () => 'The pilot is not proven yet.',
+  'pilot-open': (s) => `The pilot on ${teamOf(s)} is open.${nextOf(s)}`,
+  'pilot-reversed': (s) => `The pilot on ${teamOf(s)} was put back, so no other team moves.`,
+  migrating: (s) => `Migrating ${s.team ?? 'a team'}.${nextOf(s)}`,
+  'by-hand': () => 'Teams are migrated by hand, from each project row.',
+  off: () => 'The rollout is off.',
+  measuring: () => 'Measuring each team\'s open issues to put the teams in order.',
+  'waiting-owner': (s) => `Waiting for a live Linear owner for ${teamsOf(s.waitingOwner)}.`,
+  'waiting-share': (s) => `Waiting to measure the open issues of ${teamsOf(s.waitingShare)}.`,
+  collecting: (s) => `Collecting the report of ${s.team ?? 'the migrated teams'}.`,
+  // Review fix round 1, F4: `unresolved` holds only route- and owner-unresolved teams, so no summary status says teams migrated;
+  // once a summary exists it is a point-in-time one, and before it the word only says nothing more is left to start.
+  summarised: (s) => s.summaryItemId === null
+    ? `Nothing more is left to start.${nextOf(s)}`
+    : `The summary lists how each team stood when it was written.${s.unresolved.length === 0 ? ''
+      : ` ${teamsOf(s.unresolved)} still need${s.unresolved.length === 1 ? 's' : ''} a decision from you.`}`,
+  // Past tense: completion is written once from the facts of its moment, and a later Put back does not unwrite it
+  // (review fix round 1, whole-round M2), so the line never claims the teams stand migrated now.
+  complete: () => 'Every team was migrated when the rollout completed.',
+};
+/** Why a migrating status holds, naming its team. */
+const ROLLOUT_HOLD_LINES: Readonly<Record<RolloutHold, (team: string) => string>> = {
+  'map-waiting': (t) => `The map for ${t} waits for its Linear owner or for approval.`,
+  'owner-missing': (t) => `${t} has no live Linear owner, so it waits.`,
+  'live-wave': (t) => `A programme of ${t} is mid-wave. Its issues move at the wave boundary.`,
+  'write-uncertain': (t) => `A write to ${t} may not have landed. ccrc reads it again before sending more.`,
+  'put-back-queued': (t) => `A Put back of ${t} is queued, so the rollout holds.`,
+  applying: (t) => `The migration of ${t} is being applied.`,
+};
+/** Why the pilot is not proven (plan P1). The first four name no team, because none is identified yet; the rest name the team
+ *  when the status carries one (`t`), and say "the routed team" when it does not. The pin never switches, so `relinked` says
+ *  the lane waits. */
+const PILOT_WHY_LINES: Readonly<Record<PilotUnprovenWhy, (t: string | null) => string>> = {
+  'no-release-source': () => 'ccrc cannot read the repository it installs and updates from, so it cannot tell which project is its own.',
+  'no-own-project': () => "no linked project is measured as ccrc's own repository.",
+  'own-route-unresolved': () => "ccrc's own project is not routed to exactly one Linear team.",
+  contradictory: () => "ccrc's own projects are routed to more than one team.",
+  'not-reshaped': (t) => `${t ?? 'The routed team'} has no migration yet. The pilot must be reshaped first.`,
+  'home-mismatch': (t) => `${t ?? 'The routed team'} was reshaped only from another project, not from ccrc's own project.`,
+  'home-unrecorded': (t) => `a migration of ${t ?? 'the routed team'} does not record which project started it, so ccrc will not infer it.`,
+  'history-contradicts': (t) => `ccrc's own project was reshaped on a different team from the one it is linked to now${t === null ? '' : ` (${t})`}.`,
+  relinked: (t) => `the pilot stays ${t === null ? 'on its pinned team' : `${t} (pinned)`}. ccrc's own project is now linked to another team, so the lane waits.`,
+};
+
+/** The one sentence the rollout's status says: the word's, or, for a migrating status that holds and a pilot not yet proven,
+ *  the hold's or the reason's, naming the team. */
+export function rolloutStatusLine(s: RolloutStatus): string {
+  if (s.word === 'migrating' && s.hold !== null) return ROLLOUT_HOLD_LINES[s.hold](s.team ?? 'a team');
+  if (s.word === 'pilot-unproven' && s.why !== null) return pilotNot(PILOT_WHY_LINES[s.why](s.team));
+  return ROLLOUT_WORD_LINES[s.word](s);
+}
+
 /** The note under the owner select when the effective owner is inherited or cannot be measured. The empty option still names
  *  the project's own default, not the current owner. */
 export function ownerInheritedNote(row: Pick<HierarchyProjectRow, 'project' | 'teamKey' | 'ownerNow'>): string | null {
@@ -143,6 +221,7 @@ export function stateWords(row: Pick<HierarchyProjectRow, 'state' | 'stateAt'>):
     case 'migrated': return `Migrated${day(row.stateAt)}`;
     case 'put-back': return `Put back${day(row.stateAt)}`;
     case 'unmeasured': return 'Not measured';
+    case 'failed': return `Migration failed${day(row.stateAt)}`;
   }
 }
 

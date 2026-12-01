@@ -1214,6 +1214,9 @@ describe('8. the closed scope census', () => {
         'pwa/src/fleet/delegationWords.ts',
         // Delegation wave 5 PR8c (D-8114): the adoption switch's card, its door's URL and its wire's type names.
         ...W5_SWITCH_PWA_FILES,
+        // Linear hierarchy wave 9 (D-9223): the automatic rollout's next-step word `adopt-pilot` (the lane pinning the
+        // proven pilot team) and its status words. No part of the delegation broker's adoption.
+        'pwa/src/fleet/hierarchyWords.ts',
       ]],
       // Delegation wave 5 PR10 (O5-6 (a)): the operator's keep door's URL (`/operator-retain`) in `pwa/src/lib/api.ts`, and the
       // wire's carrier-state word `retained`, a key and a compared value in the words module; no string it makes public says it.

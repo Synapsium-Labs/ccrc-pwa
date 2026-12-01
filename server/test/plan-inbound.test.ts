@@ -121,7 +121,7 @@ async function rig(o: { named?: string | null; progs?: boolean; mode?: 'public' 
   const call = async (ask: CcrcOpAsk): Promise<CcrcOpOutcome> => {
     r.asks.push(ask);
     // `fail` names an op, or a whole pass as `pass:<name>` (review 2408 F1: the plan sync's own call refused).
-    if (r.lin.fail.has(ask.op) || r.lin.fail.has(`pass:${ask.pass}`)) return (r.lin.failWord === 'rate-limited' ? { ok: false, word: 'rate-limited', retryAfterS: r.lin.retryAfterS } : { ok: false, word: r.lin.failWord, maybeSent: false }) as CcrcOpOutcome;
+    if (r.lin.fail.has(ask.op) || r.lin.fail.has(`pass:${ask.pass}`)) return (r.lin.failWord === 'rate-limited' ? { ok: false, word: 'rate-limited', retryAfterS: r.lin.retryAfterS, from: 'linear' } : { ok: false, word: r.lin.failWord, maybeSent: false }) as CcrcOpOutcome;
     if (ask.op === 'changedIssues') return ok({ nodes: r.lin.issues, next: null });
     if (ask.op.startsWith('changed')) return ok({ nodes: [], next: null });
     if (ask.op === 'projectsByName' || ask.op === 'initiativesByName') return ok({ nodes: [] });

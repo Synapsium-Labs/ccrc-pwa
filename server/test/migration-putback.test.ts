@@ -2,8 +2,8 @@
 // (the records dropped "put back"), then each issue restored and each created initiative and project canceled.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adoptIssueBindingInTx, applyPlanChanges, NO_PLAN_CHANGES, type NewTicket, type PlanChanges } from '../src/coord/planStore.js';
-import { cleanMigRigs, entry, fail, leaf, migRig, OWNER, SLUG, T, U, type MigRig } from './migrationRig.js';
-import { WS } from './linearProxyRig.js';
+import { cleanMigRigs, DIRECTORY, entry, fail, leaf, migRig, OWNER, SLUG, T, U, type MigRig } from './migrationRig.js';
+import { seedSlot, WS } from './linearProxyRig.js';
 import { tx } from '../src/coord/tx.js';
 import { PUT_BACK_ISSUES_PER_TICK } from '../src/linear/migration.js';
 
@@ -167,6 +167,52 @@ describe('the migration report and put back (D-8186)', () => {
     expect(r.plan.migrationById(id)!.report!.movedSince).toEqual(['AAA-2']);
   });
 
+  it('F5b: a restore Linear refuses for good, the read still showing the moved value, is given up on and listed; put back finishes and goes on to the next row', async () => {
+    const r = await migRig();
+    r.addIssue(1); r.addIssue(2);
+    const id = await r.applied([leaf(1, 'k1'), leaf(2, 'k2')]);
+    r.override.current = (ask) => (ask.pass === 'put-back' && ask.op === 'issueUpdate' && ask.input['id'] === U(102) ? fail('linear-invalid') : undefined);   // the last move, handled first
+    await putBack(r, id);
+    const m = r.plan.migrationById(id)!;
+    expect(m.state).toBe('put-back');
+    expect(m.report!.putBackFailed).toEqual([expect.objectContaining({ identifier: 'AAA-2', word: 'linear-invalid' })]);
+    expect(r.issues.get(U(102))!.projectId).not.toBeNull();                                  // left as the migration moved it
+    expect(r.issues.get(U(101))).toMatchObject({ projectId: null, title: 'Issue 1' });         // the next row was put back
+    expect(putBackAsks(r).filter((a) => a.op === 'issueUpdate' && a.input['id'] === U(102))).toHaveLength(1);   // never sent again
+    expect(r.plan.movesOf(id).filter((x) => x.kind === 'issue').every((x) => x.revertedAt !== null)).toBe(true);
+    expect(r.mig.view(id)!.report!.putBackFailed).toHaveLength(1);
+  });
+
+  it('F5b: a restore refused for good whose read shows the restored value is reverted, not listed', async () => {
+    const r = await migRig();
+    r.addIssue(1); r.addIssue(2);
+    const id = await r.applied([leaf(1, 'k1'), leaf(2, 'k2')]);
+    r.override.current = (ask) => {
+      if (ask.pass === 'put-back' && ask.op === 'issueUpdate' && ask.input['id'] === U(102)) {
+        Object.assign(r.issues.get(U(102))!, { projectId: null, milestoneId: null, title: 'Issue 2', description: 'Body 2' });   // it had landed
+        return fail('linear-invalid');
+      }
+      return undefined;
+    };
+    await putBack(r, id);
+    const m = r.plan.migrationById(id)!;
+    expect(m.report!.putBackFailed ?? []).toEqual([]);
+    expect(m.report!.movedSince).toEqual([]);
+    expect(r.plan.movesOf(id).filter((x) => x.kind === 'issue').every((x) => x.revertedAt !== null)).toBe(true);
+  });
+
+  it('F5b: an unknown answer (maybe sent) is tried again, never given up on', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    const id = await r.applied([leaf(1, 'k1')]);
+    let n = 0;
+    r.override.current = (ask) => (ask.pass === 'put-back' && ask.op === 'issueUpdate' && (n += 1) <= 3 ? fail('timeout', true) : undefined);
+    await putBack(r, id);
+    expect(n).toBeGreaterThan(3);
+    expect(r.plan.migrationById(id)!.report!.putBackFailed ?? []).toEqual([]);
+    expect(r.issues.get(U(101))).toMatchObject({ projectId: null, title: 'Issue 1' });
+  });
+
   it('put back drops the ticket of a move row that never applied, as well as the applied ones (security review)', async () => {
     const r = await migRig();
     r.addIssue(1);
@@ -176,6 +222,68 @@ describe('the migration report and put back (D-8186)', () => {
     await putBack(r, id);
     const ticket = r.plan.planOf(SLUG).epics.flatMap((e) => e.tickets).find((t) => t.id === row.after['ticketId']);
     expect(ticket?.putBackAt).not.toBeNull();
+  });
+
+  // Review fix round 1, task 5 (D-9222): a Put back whose restored team is gone from a readable slot, or whose state type is not listed.
+  const TEAM_B = [{ id: 'bbbbbbbb-1111-4000-8000-00000000000b', key: 'BBB', name: 'Team B' }];
+  // The first read of a row succeeds (it reaches the step); the fresh read after the step's answer is the one that cannot be read.
+  const unreachable = (r: MigRig) => {
+    let reads = 0;
+    r.override.current = (ask) => (ask.op === 'issueOwned' && (reads += 1) % 2 === 0 ? fail('unreachable') : undefined);
+  };
+
+  it('task 5: the restored team measurably gone from a readable slot, the fresh read showing the moved value, is listed team-gone and Put back finishes', async () => {
+    const r = await migRig();
+    r.addIssue(1); r.addIssue(2);
+    const id = await r.applied([leaf(1, 'k1'), leaf(2, 'k2')]);
+    await seedSlot(r.ccrcDir, 'a', { teams: TEAM_B });
+    await putBack(r, id);
+    const m = r.plan.migrationById(id)!;
+    expect(m.report!.putBackFailed).toEqual([expect.objectContaining({ identifier: 'AAA-2', word: 'team-gone' }), expect.objectContaining({ identifier: 'AAA-1', word: 'team-gone' })]);
+    expect(putBackAsks(r).filter((a) => a.op === 'issueUpdate')).toHaveLength(0);          // nothing was sent to Linear
+    expect(r.issues.get(U(101))!.projectId).not.toBeNull();                                  // left as the migration moved it
+    expect(r.plan.movesOf(id).filter((x) => x.kind === 'issue').every((x) => x.revertedAt !== null)).toBe(true);
+  });
+
+  it('task 5: the same with an unreadable fresh read holds the row, listing nothing, and tries again', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    const id = await r.applied([leaf(1, 'k1')]);
+    await seedSlot(r.ccrcDir, 'a', { teams: TEAM_B });
+    unreachable(r);
+    expect(r.mig.act(reportItem(r, id), id, 'put-back', null)).toEqual({ ok: true });
+    await r.until(() => r.stateOf(id) === 'put-back', 6);
+    expect(r.stateOf(id)).not.toBe('put-back');
+    expect(r.plan.migrationById(id)!.report!.putBackFailed ?? []).toEqual([]);
+    expect(r.plan.movesOf(id).filter((x) => x.kind === 'issue').every((x) => x.revertedAt === null)).toBe(true);
+    r.override.current = null;                                                                // readable again: it is given up on
+    await r.until(() => r.stateOf(id) === 'put-back', 6);
+    expect(r.plan.migrationById(id)!.report!.putBackFailed).toEqual([expect.objectContaining({ identifier: 'AAA-1', word: 'team-gone' })]);
+  });
+
+  it('task 5: an empty team list is unmeasured, not a team gone: the row holds', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    const id = await r.applied([leaf(1, 'k1')]);
+    await seedSlot(r.ccrcDir, 'a', { teams: [] });
+    expect(r.mig.act(reportItem(r, id), id, 'put-back', null)).toEqual({ ok: true });
+    await r.until(() => r.stateOf(id) === 'put-back', 6);
+    expect(r.stateOf(id)).not.toBe('put-back');
+    expect(putBackAsks(r).filter((a) => a.op === 'issueUpdate')).toHaveLength(0);
+    expect(r.plan.migrationById(id)!.report!.putBackFailed ?? []).toEqual([]);
+  });
+
+  it('task 5: no state of the restored type in the directory is NOT proof of absence (a page cap can cut the list): the row holds, nothing sent or listed', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    const id = await r.applied([leaf(1, 'k1')]);
+    const noUnstarted = { ...DIRECTORY, states: DIRECTORY.states.filter((s) => s.type !== 'unstarted') };
+    (r.deps as { directory: unknown }).directory = { get: () => noUnstarted, filledAt: () => T - 1000, projectStatusesRead: () => 'read' };
+    expect(r.mig.act(reportItem(r, id), id, 'put-back', null)).toEqual({ ok: true });
+    await r.until(() => r.stateOf(id) === 'put-back', 6);
+    expect(r.stateOf(id)).not.toBe('put-back');
+    expect(putBackAsks(r).filter((a) => a.op === 'issueUpdate')).toHaveLength(0);
+    expect(r.plan.migrationById(id)!.report!.putBackFailed ?? []).toEqual([]);
   });
 
   it("put back leaves the project's Upkeep epic in place, and inbound keeps placing into it", async () => {
@@ -405,5 +513,63 @@ describe('a take that lands while put back reads or waits to write (review 3016 
     const rep = r.plan.migrationById(id)!.report!;
     expect(rep.taken).toEqual(['AAA-1']);
     expect(rep.movedSince).toEqual([]);
+  });
+});
+
+// ── D-9222 (wave 9, Task 4, P5): one executor turn a tick; a Put back is a queued request ─────────────────────────────────────
+describe('the executor takes one turn a tick (P5; D-9222)', () => {
+  /** An applied row of its own, built from stored columns: `n` closed issues (numbers from `first`), their move rows applied. */
+  function appliedRow(r: MigRig, team: string, first: number, n: number): number {
+    const mid = r.plan.insertMigration({ workspaceId: WS.a.id, teamKey: team, project: 'project-a', now: r.t.now });
+    for (let k = first; k < first + n; k += 1) {
+      const issue = r.addIssue(k);
+      const before = { state: issue.stateType, team: 'AAA', project: null, parent: null, milestone: null, title: issue.title, description: issue.description };
+      issue.stateType = 'canceled';
+      const row = r.plan.insertMove({ migrationId: mid, subject: `issue:${issue.id}`, kind: 'issue', linearId: issue.id, identifier: issue.identifier, before, after: { expect: { state: 'canceled' }, close: 'stale' } });
+      r.plan.setMove(row.id, { appliedAt: r.t.now });
+    }
+    r.plan.setMigration(mid, ['proposing'], { state: 'applied', appliedAt: r.t.now, report: { skipped: [], waiting: [], movedSince: [], milestonesLeft: [] } }, r.t.now);
+    return mid;
+  }
+  const askPutBack = (r: MigRig, id: number, at: number): void => { r.plan.setMigration(id, ['applied'], { putBackAskedAt: at }, r.t.now); };
+  const issuesRestored = (r: MigRig): string[] => r.asks.filter((a) => a.pass === 'put-back' && a.op === 'issueUpdate').map((a) => String(a.target));
+
+  it('a Put back asked during an apply runs after the apply, never beside it', async () => {
+    const r = await migRig();
+    const first = appliedRow(r, 'BBB', 20, 1);
+    r.plan.setMigration(first, ['applied'], { reportDoneAt: r.t.now }, r.t.now);
+    r.addIssue(5);
+    let sends = 0;
+    r.override.current = (ask) => (ask.op === 'issueUpdate' && ask.input['id'] === U(105) && 'stateId' in ask.input && (sends += 1) <= 2 ? fail('timeout', true) : undefined);
+    const mid = r.plan.insertMigration({ workspaceId: WS.a.id, teamKey: 'AAA', project: 'project-a', now: r.t.now });
+    const snap = { state: 'unstarted', team: 'AAA', project: null, parent: null, milestone: null, title: 'Issue 5', description: 'Body 5' };
+    r.plan.setMigration(mid, ['proposing'], { state: 'approved', map: { team: 'AAA', entries: [entry(5, 'stale')], snapshot: { [U(105)]: snap } } }, r.t.now);
+    await r.tick();                                                    // the apply starts and its first state send is unknown
+    expect(r.stateOf(mid)).toBe('applying');
+    askPutBack(r, first, r.t.now);                                     // Put back is asked during it
+    const seen: string[] = [];
+    r.watch.current = (ask) => { if (ask.pass === 'put-back') seen.push(r.stateOf(mid)); };
+    await r.until(() => r.stateOf(first) === 'put-back', 10);
+    expect(r.stateOf(mid)).toBe('applied');
+    expect(r.stateOf(first)).toBe('put-back');
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((s) => s === 'applied')).toBe(true);
+  });
+
+  it('two Put backs drain in request order across a restart', async () => {
+    const r = await migRig();
+    const lower = appliedRow(r, 'AAA', 30, 3);                         // the lower row id, asked SECOND
+    const higher = appliedRow(r, 'BBB', 40, 3);                        // the higher row id, asked FIRST
+    askPutBack(r, higher, r.t.now + 1);
+    askPutBack(r, lower, r.t.now + 2);
+    await r.tick();
+    expect(r.stateOf(higher)).toBe('applied');                         // three issues, two a tick: not done yet
+    r.restart();
+    await r.until(() => r.stateOf(higher) === 'put-back' && r.stateOf(lower) === 'put-back', 10);
+    expect([r.stateOf(higher), r.stateOf(lower)]).toEqual(['put-back', 'put-back']);
+    const order = issuesRestored(r);
+    expect(order).toHaveLength(6);
+    expect(order.slice(0, 3).every((i) => /^AAA-4/.test(i))).toBe(true);
+    expect(order.slice(3).every((i) => /^AAA-3/.test(i))).toBe(true);
   });
 });
