@@ -238,13 +238,15 @@ describe('the page\'s command, typed literally on a fixture repository (review 4
     + 'command typed literally creates nothing', () => {
     const repo = fixtureRepo({ 'docs/superpowers/specs/x.md': '# x\n' });
     const before = readdirSync(repo.dir).sort();
-    const paths = ["x'y.md", "x'$(touch INJECTED)'.md", 'x`touch TICKED`.md', 'x$(touch DOLLAR).md', 'x;touch SEMI;.md',
+    // The substitution first, and the working directory read before the head's line: a path the decider wrongly admits shows
+    // the harm itself, a file the command created.
+    const paths = ["x'$(touch INJECTED)'.md", "x'y.md", 'x`touch TICKED`.md', 'x$(touch DOLLAR).md', 'x;touch SEMI;.md',
       'x&touch AMP&.md', 'x|touch PIPE|.md', 'x<y.md', 'x y.md', 'x*.md'];
     for (const p of paths) {
       const env = renderDocCommentEnvelope({ ...base, commit: repo.head, section: 'specs', path: p });
-      expect(readBack(env).header[4], p).toBe('path: (not a document path)');
       typeThePageCommand(env, repo.dir, repo.env);
       expect(readdirSync(repo.dir).sort(), `${p}: the command created a file`).toEqual(before);
+      expect(readBack(env).header[4], p).toBe('path: (not a document path)');
     }
   });
 });

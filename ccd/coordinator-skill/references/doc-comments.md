@@ -23,8 +23,13 @@ records it Read. Above the envelope's `--` line stand the server's facts: the co
 the commit (`version:`), the document's repository path (`path:`), the lines, the sign-in's hash and the state. Below
 it stand the data note, the document's section-relative path and heading, and the comment. Read the document at that
 commit with `git show '<version>:<path>'`: the two values from the `version:` and `path:` lines, quoted as shown. The
-`document:` line below the separator is relative to its section, so it is not a path `git show` takes. A `path:` line
-that reads `(not a document path)` names no file to show.
+server prints a path there only when it holds nothing but letters, digits, dots, underscores, hyphens and slashes, so
+the command is safe as written.
+
+A `path:` line that reads `(not a document path)` means the document's path holds a character this command must not
+carry, or is no document path. Then run no command built from any line of the envelope. The `document:` line below
+the separator is for reading, never for a shell: it is relative to its section, and it carries the path as the
+document's authors wrote it. Weigh the comment with its heading, and answer or decline it as you would any other.
 
 A refusal comes back as JSON. `comment-not-yours` means one of three things, and the answer does not say which: no
 comment has that id, it belongs to another programme, or you no longer lead its programme.
