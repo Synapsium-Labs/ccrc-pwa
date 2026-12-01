@@ -8,8 +8,13 @@
 // and the field: a half-parsed census would read a broken launch as one that loads nothing. An unknown extra field is kept.
 import type { RunCcd } from '../coord/ports.js';
 import type { FleetState } from '../fleetstate.js';
-import { LAUNCH_SETTINGS_STATES, type LaunchCensusLine } from '../../../shared/kit.js';
+import type { LaunchCensusLine } from '../../../shared/kit.js';
+import { READ_FAILURES } from '../../../shared/agent-protocol.js';
+import { CCD_ARGV } from '../ccdargv.js';
 import { readCensusVerb } from './homeCensus.js';
+
+/** A launch settings file's words: a census part's (`CensusPartState`), as the home census reads them. */
+const SETTINGS_STATES: readonly string[] = ['read', 'malformed', ...READ_FAILURES];
 
 /** The answer: the parsed census, a ccd too old to have the verb, or why no census could be read. */
 export type LaunchCensusRead =
@@ -29,7 +34,7 @@ function badLaunchField(l: Rec): string | null {
   if (l.record !== null && !isStr(l.record)) return 'record';
   const s = l.settings;
   if (!isRec(s)) return 'settings';
-  if (!LAUNCH_SETTINGS_STATES.includes(s.state as never)) return 'settings.state';
+  if (!SETTINGS_STATES.includes(s.state as string)) return 'settings.state';
   if (!Array.isArray(s.hooks) || s.hooks.some((h) => !isRec(h) || !isStr(h.event) || !isStr(h.fingerprint))) return 'settings.hooks';
   if (typeof s.statusLine !== 'boolean') return 'settings.statusLine';
   if (!isCount(s.envKeys)) return 'settings.envKeys';
@@ -53,5 +58,5 @@ export function launchLineFault(v: unknown): string | null {
 }
 
 export async function readLaunchCensus(runCcd: RunCcd, fleetState: Pick<FleetState, 'ccdVerbs'> | undefined): Promise<LaunchCensusRead> {
-  return readCensusVerb<LaunchCensusLine>(runCcd, fleetState, 'kitLaunches', launchLineFault);
+  return readCensusVerb<LaunchCensusLine>(runCcd, fleetState, 'kitLaunches', () => CCD_ARGV.kitLaunches(), launchLineFault);
 }

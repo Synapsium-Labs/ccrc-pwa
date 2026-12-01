@@ -156,10 +156,8 @@ export interface CensusLine {
   ccrcPackage?: CcrcPackageState;
 }
 
-/** The state of one launch's own settings file, as `ccd kit-launches --all` read it (Kit W3 PR B). */
-export type LaunchSettingsState = 'read' | 'absent' | 'unreadable' | 'malformed';
-const LAUNCH_SETTINGS_STATE_MAP: Record<LaunchSettingsState, true> = { read: true, absent: true, unreadable: true, malformed: true };
-export const LAUNCH_SETTINGS_STATES: readonly LaunchSettingsState[] = Object.keys(LAUNCH_SETTINGS_STATE_MAP) as LaunchSettingsState[];
+/** The state of one launch's own settings file, as `ccd kit-launches --all` read it (Kit W3 PR B): a census part's words. */
+export type LaunchSettingsState = CensusPartState;
 
 /** One live kit launch as `ccd kit-launches --all` prints it (Kit W3 PR B): its id, its pinned entries, the word its launch refuses
  *  with (null when none), and its own settings file's state, hooks (event and fingerprint, as a home's), status line presence and

@@ -15,7 +15,7 @@
 //   exception: `ccrcSkills` is optional (absent from an older ccd, read as none), and present it must be a string list.
 //   The line's `ccrcPackage` (Kit W2) is optional the same way, and present it must be one of its three shapes.
 // - It never throws: a runner that throws or rejects is `unreadable` with its message.
-import { CCD_ARGV, ccdCan } from '../ccdargv.js';
+import { CCD_ARGV, ccdCan, type CcdArgv } from '../ccdargv.js';
 import type { RunCcd } from '../coord/ports.js';
 import type { FleetState } from '../fleetstate.js';
 import { CENSUS_PARTS, KIT_SOURCE_KINDS, type CensusLine } from '../../../shared/kit.js';
@@ -97,7 +97,8 @@ function lineFault(v: unknown): string | null {
  *  `launchCensus.ts`'s, Kit W3 PR B), so each keeps only its own row and its own shape check. `fault` names why a parsed value is
  *  not the line, or null when it is. */
 export async function readCensusVerb<L>(
-  runCcd: RunCcd, fleetState: Pick<FleetState, 'ccdVerbs'> | undefined, row: 'kitHomes' | 'kitLaunches', fault: (v: unknown) => string | null,
+  runCcd: RunCcd, fleetState: Pick<FleetState, 'ccdVerbs'> | undefined, row: 'kitHomes' | 'kitLaunches', build: () => CcdArgv,
+  fault: (v: unknown) => string | null,
 ): Promise<{ kind: 'read'; line: L } | { kind: 'ccd-too-old' } | { kind: 'unreadable'; detail: string }> {
   // Unmeasured first: `ccdCan` answers a row's default on no evidence, which would read as "too old".
   if ((fleetState?.ccdVerbs ?? null) === null) return { kind: 'unreadable', detail: 'caps-unmeasured' };
@@ -105,7 +106,7 @@ export async function readCensusVerb<L>(
 
   let res;
   try {
-    res = await runCcd(CCD_ARGV[row]());
+    res = await runCcd(build());
   } catch (e) {
     return { kind: 'unreadable', detail: cut(`ccd-threw: ${e instanceof Error ? e.message : String(e)}`) };
   }
@@ -125,5 +126,5 @@ export async function readCensusVerb<L>(
 }
 
 export async function readHomeCensus(runCcd: RunCcd, fleetState: Pick<FleetState, 'ccdVerbs'> | undefined): Promise<CensusRead> {
-  return readCensusVerb<CensusLine>(runCcd, fleetState, 'kitHomes', lineFault);
+  return readCensusVerb<CensusLine>(runCcd, fleetState, 'kitHomes', () => CCD_ARGV.kitHomes(), lineFault);
 }
