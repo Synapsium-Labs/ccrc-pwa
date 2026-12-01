@@ -1335,8 +1335,8 @@ export interface MigrationReport {
   cutoverProbes?: Record<string, { object: string; bindingId: number; word: string; requeuedAt: number }>;
   rateLimited?: boolean;
   reread?: NonNullable<MigrationView['report']>['reread'];
-  /** How many bounded re-reads were tried. */
-  rereadTries?: number;
+  /** How many bounded re-reads were tried, by identifier (a rate refusal counts), so a restart keeps each issue's count. */
+  rereadTries?: Record<string, number>;
 }
 export const EMPTY_MIGRATION_REPORT = (): MigrationReport => ({ skipped: [], waiting: [], movedSince: [], milestonesLeft: [] });
 export interface MigrationRow {

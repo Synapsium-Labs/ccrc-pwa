@@ -41,6 +41,7 @@ import { linearEgressText, statusOfType } from './ops.js';
 import { PLAN_SYNC_CALL_TIMEOUT_MS, slotsOf, type PlanSync, type SlotInfo } from './planSync.js';
 import { projectOnTeam, measuredTeamRoutes, measuredProjectTeam, type TeamRoutes } from './route.js';
 import { egress, linearFailureClass, uuidOf } from './planSyncPolicy.js';
+import { LinearRollout, type RolloutDeps } from './rollout.js';
 import type { LinearStoreRead } from './store.js';
 import {
   applySteps, awaitsFollowUp, checkMap, closerRelation, countsOfMap, cutoverVerdict, declareMail, executorTurn, expectOfOwned, failedReportItemInput, finishedComment,
@@ -87,6 +88,8 @@ export interface LinearMigrationDeps {
   mask?: (text: string) => string;
   /** The installer's private tracker keys, for the public-text check of a finished close's comment (review 2892 F7). Absent: none. */
   privateTrackerKeys?: readonly string[];
+  /** D-9221: the automatic rollout's own inputs. Absent: no rollout lane (the migration is the operator's alone). */
+  rollout?: RolloutDeps;
   now: () => number;
 }
 
@@ -174,7 +177,11 @@ export class LinearMigration {
   private limited = false;
   private turn: ApplyTurn = { failed: [], why: new Map(), skipped: new Set() };
   private serial: CoordRoutesHandle['serial'] | null = null;
-  constructor(private readonly deps: LinearMigrationDeps) {}
+  /** D-9221: the rollout lane, ticked at the end of this lane's tick; null when no rollout is wired. */
+  private readonly rollout: LinearRollout | null;
+  constructor(private readonly deps: LinearMigrationDeps) {
+    this.rollout = deps.rollout === undefined ? null : new LinearRollout(this, deps, deps.rollout, { callsPerTick: MIGRATION_CALLS_PER_TICK, openPages: MIGRATION_OPEN_PAGES });
+  }
 
   /** The coordination serialiser, late-bound by `server.ts` (D-9222): the rollout hook runs its acts inside it. Null until bound. */
   useSerial(serial: CoordRoutesHandle['serial']): void { this.serial = serial; }
@@ -198,8 +205,9 @@ export class LinearMigration {
       return { declared: plan.planBy !== null, live: live.has(slug), plan };
     };
   }
-  /** The Linear owner of a team in one workspace (D-8808: a key two workspaces hold has one owner project each). */
-  private ownerOf(team: string, workspaceId: string, routes: TeamRoutes | null) {
+  /** The Linear owner of a team in one workspace (D-8808: a key two workspaces hold has one owner project each). The rollout reads
+   *  it too, through this one rule. */
+  ownerOf(team: string, workspaceId: string, routes: TeamRoutes | null) {
     const { plan, presenceOf } = this.deps;
     return linearOwnerOfTeam(team, plan.hierarchyProjectsOf(), { latestProgrammeCoordinator: (p) => plan.latestProgrammeCoordinator(p), presence: presenceOf }, workspaceId, routes);
   }
@@ -232,6 +240,42 @@ export class LinearMigration {
     return (await this.routable()).routes;
   }
 
+  /** Whether the lane rests after Linear's rate refusal (in this process): the rollout's reads wait too. */
+  resting(): boolean { return this.deps.now() < this.restUntil; }
+
+  /** D-9221: ONE page of a team's open issues for the rollout's share read, outside the serialiser, on lane `migration` and counted
+   *  against no tick budget (the caller counts its own pages). A refusal carries Linear's or the limiter's retry wait when it was
+   *  a rate refusal, and rests the lane as every migration call does. */
+  async readTeamOpen(workspaceId: string, team: string, after: string | null):
+    Promise<{ ok: true; rows: IssueSnapshotRow[]; next: string | null } | { ok: false; word: string; retryAfterS: number | null }> {
+    const { store } = await this.routable();
+    const slot = slotsOf(store).get(workspaceId);
+    if (slot === undefined || !slot.teams.some((t) => t.key.toUpperCase() === team.toUpperCase())) return { ok: false, word: 'unreachable', retryAfterS: null };
+    const out = await this.callIn(undefined, { op: 'teamOpenIssues', pass: 'migration', lane: 'migration', slot: slot.ref, workspaceId, teamKey: team, target: null, fields: [], input: { team, after } });
+    if (!out.ok) return { ok: false, word: out.word, retryAfterS: rateOf(out)?.retryAfterS ?? null };
+    const nodes = Array.isArray(out.value['nodes']) ? out.value['nodes'] : [];
+    const next = out.value['next'];
+    return { ok: true, rows: nodes.flatMap((n) => { const r = rowOf(n); return r === null ? [] : [r]; }), next: typeof next === 'string' ? next : null };
+  }
+
+  /** D-9221: one issue read by id for the rollout's re-read, outside the serialiser, on lane `migration`. `gone`: Linear says it is
+   *  not found. A refusal carries the retry wait of a rate refusal. */
+  async readIssueIn(workspaceId: string, team: string, linearId: string):
+    Promise<{ ok: true; state: string } | { ok: true; gone: true } | { ok: false; word: string; retryAfterS: number | null }> {
+    const { store } = await this.routable();
+    const slot = slotsOf(store).get(workspaceId);
+    if (slot === undefined) return { ok: false, word: 'unreachable', retryAfterS: null };
+    const out = await this.callIn(undefined, { op: 'issueOwned', pass: 'migration', lane: 'migration', slot: slot.ref, workspaceId, teamKey: team, target: null, fields: [], input: { id: linearId } });
+    if (!out.ok) return out.word === 'not-found' ? { ok: true, gone: true } : { ok: false, word: out.word, retryAfterS: rateOf(out)?.retryAfterS ?? null };
+    const row = rowOf(out.value['issue']);
+    return row === null ? { ok: false, word: 'malformed', retryAfterS: null } : { ok: true, state: row.state };
+  }
+
+  /** The rollout's status for the hierarchy answer, over routes the caller measured; null when no rollout is wired. */
+  rolloutStatus(routes: TeamRoutes | null): ReturnType<LinearRollout['status']> | null {
+    return this.rollout?.status(routes) ?? null;
+  }
+
   // ── Start (Task 7.2) ──
 
   /** The operator's "Reshape in Linear" (inside the mutex; `where` read before it by `workspaceOfProject`). */
@@ -248,11 +292,15 @@ export class LinearMigration {
   /** Where a project's team resolves (D-8808): through `routeProjectTeam` with the row's own workspace, never the first workspace
    *  holding the key. A key two workspaces hold with none on the row is `team-ambiguous`. */
   async workspaceOfProject(project: string): Promise<ProjectWorkspace> {
+    return this.whereIn(project, (await this.routable()).routes);
+  }
+  /** `workspaceOfProject` over routes the caller already read (D-9221): the rollout reads the routing inside the serialiser and asks
+   *  this with it, so a start never decides on a read taken before it waited for the serialiser. */
+  whereIn(project: string, routes: TeamRoutes | null): ProjectWorkspace {
     const linking = this.deps.coord.linkingOf(project);
     const team = linking.teamKey;
     const unreachable = (t: string | null): ProjectWorkspace => ({ ok: false, word: 'unreachable', detail: `no Linear key serves team ${t}` });
     if (team === null) return NO_TEAM_KEY;
-    const { routes } = await this.routable();
     const route = measuredProjectTeam(routes, { teamKey: team, workspaceId: linking.teamWorkspace ?? null });
     if (route.kind === 'slot') return { ok: true, workspaceId: route.slot.workspaceId, routes };
     if (route.kind === 'unmeasured') return unreachable(team);
@@ -474,6 +522,8 @@ export class LinearMigration {
       const row = turn.kind === 'idle' ? null : this.deps.plan.migrationById(turn.id);
       if (row !== null && turn.kind === 'apply') await this.applyTick(row);
       else if (row !== null && turn.kind === 'put-back') await this.putBackTick(row);
+      // D-9221: the rollout's step, after the executor's turn, so a team it started is applied by the next tick's turn.
+      await this.rollout?.tick();
     } finally {
       this.running = false;
     }
@@ -519,7 +569,8 @@ export class LinearMigration {
     });
     if (owner.kind !== 'owner' || owner.id === null || !owner.live) this.raiseOwnerItemOnce(project, now);
   }
-  private raiseOwnerItemOnce(project: string, now: number): void {
+  /** The inbound path's "Name a Linear owner" item for a project, raised once (an open one stands for it). The rollout raises it too. */
+  raiseOwnerItemOnce(project: string, now: number): void {
     const { coord, plan, presenceOf } = this.deps;
     const open = coord.itemsFor(LINEAR_SYNC_PROGRAMME, now).open.some((i) => i.action?.verb === 'linear-owner' && (i.action as { project?: string }).project === project);
     if (open) return;
@@ -1336,11 +1387,12 @@ export class LinearMigration {
 export function linearMigrationFor(o: {
   coord: CoordStore; plan: PlanStorePort; planSync: LinearMigrationDeps['planSync']; ccrcDir: string; rate: LinearRateService;
   journal: LinearJournal; policy: LinearWritePolicy; readLinearStore: LinearMigrationDeps['readLinearStore'];
-  directory: LinearDirectoryRead; presenceOf: (id: string) => CoordinatorPresence; privateTrackerKeys?: readonly string[];
+  directory: LinearDirectoryRead; presenceOf: (id: string) => CoordinatorPresence; privateTrackerKeys?: readonly string[]; rollout?: RolloutDeps;
 }): LinearMigration {
   return new LinearMigration({
     coord: o.coord, plan: o.plan, planSync: o.planSync, readLinearStore: o.readLinearStore, directory: o.directory, presenceOf: o.presenceOf,
     ...(o.privateTrackerKeys === undefined ? {} : { privateTrackerKeys: o.privateTrackerKeys }),
+    ...(o.rollout === undefined ? {} : { rollout: o.rollout }),
     call: (ask) => runCcrcOp({ ccrcDir: o.ccrcDir, rate: o.rate, journal: o.journal, policy: o.policy, timeoutMs: PLAN_SYNC_CALL_TIMEOUT_MS }, ask),
     now: Date.now,
   });

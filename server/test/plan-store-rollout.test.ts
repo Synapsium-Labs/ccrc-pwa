@@ -98,7 +98,7 @@ describe('startedBy', () => {
     const report = {
       skipped: [], waiting: [], movedSince: [], milestonesLeft: [], failed: [{ identifier: 'TEAM-A-1', word: 'refused', at: 3 }],
       failure: { word: 'refused', object: 'epic:1', at: 4 }, cutoverProbe: { object: 'epic:1', bindingId: 2, word: 'malformed', requeuedAt: 5 },
-      rateLimited: true, reread: { 'TEAM-A-1': 'closed' as const }, rereadTries: 2,
+      rateLimited: true, reread: { 'TEAM-A-1': 'closed' as const }, rereadTries: { 'TEAM-A-1': 2 },
     };
     expect(port.setMigration(id, ['proposing'], { report }, 6)).toBe(true);
     expect(port.migrationById(id)?.report).toEqual(report);

@@ -72,6 +72,13 @@ export function pilotOf(e: PilotEvidence, rows: readonly RolloutRow[]): PilotVer
 export interface TeamRef { workspaceId: string; teamKey: string; project: string }
 export interface TeamShare { workspaceId: string; teamKey: string; open: number; unmarked: number; word: RolloutShareWord; attempts: number; retryAt: number | null }
 
+/** P10: how long a refused share read waits before it is tried again, by the attempts made so far (the Retry-After of a 429 may be
+ *  longer, never shorter), and how many attempts end it as a final `unmeasured` share. */
+export const SHARE_RETRY_MS: readonly number[] = [5 * 60_000, 15 * 60_000, 60 * 60_000, 6 * 60 * 60_000];
+export const SHARE_READ_ATTEMPTS = 4;
+/** P11: how many times one closed issue is read again (a rate refusal counts) before its result is `unknown`. */
+export const REREAD_ATTEMPTS = 3;
+
 const byKey = (a: TeamRef, b: TeamRef): number => (a.teamKey < b.teamKey ? -1 : a.teamKey > b.teamKey ? 1 : 0);
 const RANK: Readonly<Record<RolloutShareWord, number>> = { measured: 0, 'too-many': 1, unmeasured: 2, deferred: 3 };
 const ratio = (s: TeamShare): number => (s.open <= 0 ? 0 : s.unmarked / s.open);
