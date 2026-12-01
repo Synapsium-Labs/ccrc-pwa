@@ -92,7 +92,7 @@ fast run: `docs-explicit-place.browser.test.ts` served `sharedDist()` inline. Th
 went 21 passed, and the browser file passed again. The same run's `contrast` red was a timeout of one case at 5000 ms in a
 shard whose cases each took about 5 s; it passed alone, 380 passed, and this wave changes no style.
 
-Three held files took their rows through peer packets their holder accepted, applied byte for byte: `shared/refusal.ts`;
+Four held files took their rows through peer packets their holder accepted, applied byte for byte: `shared/refusal.ts`;
 `auth-gate.test.ts`, `box-token-census.test.ts` and `auth/gate.ts`. The repository instructions needed no sentence: the
 destination read is a read, not a coordination write, so like the Docs doors it joins neither the session-only writes nor the
 box-token lanes.
@@ -122,7 +122,31 @@ non-live words are `ownerOf`'s; the uuid rule is `recipientOf`'s, over `coordina
 
 ## 6. Deviations
 
-- **D-9219** the line check in place of a server parse, with its fence residual.
+- **D-9219** the line check in place of a server parse, with its fence and Setext residuals.
 - **D-9220** a minted run branch as ownership evidence.
 
 Both are defined in the plan's "Deviations found".
+
+## 7. The merge of main, and fix round 1
+
+**The merge.** Main's Linear automation wave (#3917) took the route-count slot this wave had used, so its merge conflicted
+in the gate test. Main's lines stand as main has them; this wave's rows were re-derived over the merged base: the scanned
+routes 369 to 370, the HTTP half 366 to 367, the gated count 241 to 242, and the gate's docstring 366 to 367 (it merged
+without a conflict, still at 366, which its own pin refuses). The flag-aware set stays at forty-six, the exempt count at
+125. The holder of the gate files accepted the re-derived rows as a third peer packet before the push.
+
+**Fix round 1 (review 4506: five minor findings, no change to the decider, the store read, the door or the line check).**
+
+| Finding | What changed | Measured |
+|---|---|---|
+| F1, the Setext arm accepts more than the residual said | D-9219 and the spec's §4 row say what the arm checks. The heading file has a group named for the residual: an ATX line, a list item, a quote, indented code, an underline and a table row, each over an underline, and a range starting inside a paragraph, each accepted with its label. | `doc-comments-heading` 19 passed. A tightened arm (a body line opening a block refused) turns that group red, 1 of 19. |
+| F2, a heading on an indented continuation line of a list item | The spec row narrowed to a heading whose own line starts with a quote or list marker, a row for the continuation line, and SC4's rule: the composer offers a heading exactly when the line check accepts it. The heading file accepts it at two and three spaces and refuses it at four. | The app file: such a heading carries its own line, 3-3 inside `li[1-3]` (10 passed). Indentation cut to one space turns 3 of 19 red, the continuation case among them. |
+| F3, a refusal word another programme promises for a later wave | Nothing here: the coordinator tells that programme. | |
+| F4, a promise with no task | SC4.2's test list carries "sent to A; the programme has ended". | |
+| F5, the index read had no test | `server/test/docs-read-index.test.ts`: the cache hit, a lane that did not run, a failed read, and the composition's arm, moved from `server.ts` into `docs/routes.ts#readPrimaryIndex` so it can be tested, with no change in behaviour. | 6 passed. The cache check removed: 1 of 6 red. A lane that did not run answered as an empty index: 1 of 6. The composition's missing-reader-or-lanes check removed: 2 of 6. Each restored, its hash equal. |
+
+Also in the round: the default-branch skip has a route-level case over the real store in the destination file (20
+passed; SC1-M9 now turns it red, 1 of 20, where before only the unit cases did); the plan names the suites that go red
+without the door's entries; SC2's test list carries a row that the branch a send derives equals the one the preview
+answered for; the plan no longer says every task belongs to a later run; the spec names what SC1 measured, and says
+"the shape the dispatch mints" where the shape was all that was measured.

@@ -43,7 +43,8 @@ and S1 to S11 are not reopened. It is the one home of each fact this plan builds
 
 ## Global Constraints
 
-- Design wave 77 builds nothing. Every task below belongs to a later build run.
+- Design wave 77 built nothing. SC1's tasks were built by build wave 79 and are ticked; SC2 to SC4 belong to later build
+  runs.
 - **The operator's three choices** (coverage, retention, visibility) are built to the spec's defaults unless the
   operator rules otherwise before the wave that carries each one: SC1.3, SC2.5, and the doors of SC2.3 and SC3.1.
 - **Rings and context.** The context is C5, except the adapter and the PWA files, which are C9. The ring-context table
@@ -264,17 +265,19 @@ is defined. The expected rows are:
 **Files:**
 - Create: `server/src/coord/docCommentsRoutes.ts`
 - Modify: `server/src/server.ts` (the composition and `MASKED_GET_ROUTES`); `server/src/docs/routes.ts` (`readIndex`,
-  the projects route's own flight, lane and belief, exported for a reader outside the plugin); `server/src/auth/gate.ts`
+  the projects route's own flight, lane and belief, exported for a reader outside the plugin, and `readPrimaryIndex`, the
+  composition's arm over the primary node, after review 4506); `server/src/auth/gate.ts`
   (its docstring's route count); `docCommentsPolicy.ts` (`parseDestinationQuery`); the census, gate and mask tests (spec
   §10's SC1 row); `server/test/rings/fastify-l4.data.ts` (one row). `CLAUDE.md` and `README.md` need nothing: the read
   joins neither the session-only writes nor the lanes.
-- Test: `server/test/doc-comments-destination.test.ts`
+- Test: `server/test/doc-comments-destination.test.ts`, `server/test/docs-read-index.test.ts` (the index read's arms,
+  after review 4506)
 
 **Interfaces:**
 - Consumes: `ownerFactsOf`, `ownerOf`, `recipientOf`, `defaultBranchOf`, and `coordinatorReadingOf`, injected as `(s) =>
   coordinatorReadingOf(io, cfg, s)` the way `server.ts` already does. The resolved default is the project's Docs index
-  row's `default.name`, through `readIndex` over the docs composition's primary reader and lanes, injected as
-  `docsIndex()`.
+  row's `default.name`, through `readPrimaryIndex` (`readIndex` over the docs composition's primary reader and lanes),
+  injected as `docsIndex()`.
 - Produces: `GET /api/doc-comments/destination?project&section&path&branch`, which answers `{ok: true; programme;
   coordinator}` or a refusal of the spec's Figure 1 up to the coordinator. `branch` is optional (none: no run tie); any
   other key, or a repeated one, is `bad-request`.
@@ -285,7 +288,7 @@ is defined. The expected rows are:
   - No recipient is taken from the query.
   - A Docs index that could not be read, or has no default, answers `owner-unmeasured` before the store is read.
   - Dark answers `auth-off`.
-  - The census and mask suites go red without the door's entries.
+  - The gate and mask suites, and the census test's new reader-doors group, go red without the door's entries.
 - [x] **Step 2: Run** each file. Expected: FAIL.
 - [x] **Step 3: Implement** the door, its composition and its census entries.
 - [x] **Step 4: Run** them, `test/rings`, `test/single-definition`, `test/anchors.test.ts`, `test/citations.test.ts`,
@@ -373,6 +376,8 @@ is defined. The expected rows are:
     document moved; an erased key.
   - Other text (compared by its digest), pin, lines or project answer `key-conflict`.
   - A binding moved after the preview answers `owner-changed`.
+  - The bare branch a send derives from its pin (`branchOfPin`) equals the branch the destination read answered for, so
+    the `owner-changed` re-check compares the same owner query the preview asked.
   - A binding moved between the slow reads and the transaction (through a test hook on the reading) answers
     `owner-changed`.
   - A throw inside `insertSystemMailTx` answers `unavailable`, with no row.
@@ -600,6 +605,7 @@ drawer's cases.
     `pwa/src/lib/storage.ts`, which `rings/pwa-one-owner.test.ts` holds as the one owner of that storage.
   - A retry reuses the `requestId`.
   - The three states display.
+  - A Queued comment of an ended programme reads "sent to A; the programme has ended" (spec §7), with no tap on Notify.
   - `**x**`, `<b>` and a backtick fence render literally.
   - Parts, HTML, raw views and docs-folder pages offer nothing; dark disables the action.
 - [ ] **Step 2: Run** each file. Expected: FAIL.
@@ -700,7 +706,12 @@ The design wave defined none. Each build wave defines the numbers issued for it.
 - **D-9219** (SC1) — the line check in place of a server parse. The server checks a section with one shared function,
   `shared/docComments.ts#headingAtLines`, over the source lines, not with a Markdown parser of its own, so the composer and
   the server cannot disagree. Residual: a heading-shaped line inside a code fence or an HTML block passes when a client
-  names its lines; the harm is a wrong label on that client's own comment.
+  names its lines. The Setext arm checks only that the body lines are non-blank and that a valid underline follows them,
+  not whether the renderer makes those lines a heading, so an ATX line, a list item, a quote, indented code, an underline
+  or a table row over an underline passes too, and a range may start inside a paragraph. The harm in every case is a
+  wrong label on that client's own comment, through `stripLine` and bounded to 200 characters; the route and the owner
+  are not affected. `server/test/doc-comments-heading.test.ts` pins each shape with the label it returns, so a later
+  tightening shows as a changed test.
 - **D-9220** (SC1) — a minted run branch as ownership evidence. The run tie counts only an open run whose branch the
   server's dispatch minted (`runs.inPlace IS NOT 1`); a run bound in place, whose branch a coordinator named, takes no
   part, and the run tie is skipped on the project's default branch, read from the server's own Docs index. Residuals (spec

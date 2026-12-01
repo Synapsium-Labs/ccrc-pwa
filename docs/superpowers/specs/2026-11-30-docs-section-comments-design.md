@@ -5,8 +5,9 @@
 `docs/superpowers/plans/2026-11-18-native-docs-draft-review.md` (R4, signed-in notes on a shared snapshot, which stays
 its own path), the plan `docs/superpowers/plans/2026-11-30-docs-section-comments.md`.
 
-This spec was written against `origin/main` before it merged; the first build wave (SC1) re-read every fact it relies on,
-and measured the counts below, at `0482483665`. Its contexts are Docs (C9), for the reader and the pinned read, and
+This spec was written against `origin/main` before it merged; the first build wave (SC1) re-measured the counts below at
+`0482483665`, and the live facts its task note names (the open runs, their projects and branches, and the spec pins of the
+programmes with open runs); the note also lists the facts a session could not measure. Its contexts are Docs (C9), for the reader and the pinned read, and
 Coordination (C5), for ownership, the record and its notice.
 
 ## In short
@@ -198,7 +199,7 @@ therefore never offers a section the server refuses. It splits the text by the p
 | Shape | Lines | The check |
 |---|---|---|
 | ATX | `a = b` | Line `a` is up to three spaces, exactly `level` `#`, then a space, a tab or the end of the line. |
-| Setext | `b > a` | Lines `a` to `b-1` are not blank. Line `b` is up to three spaces, then a run of `=` (level 1) or `-` (level 2), with only spaces or tabs after. |
+| Setext | `b > a` | Lines `a` to `b-1` are not blank. Line `b` is up to three spaces, then a run of `=` (level 1) or `-` (level 2), with only spaces or tabs after. Nothing more: it does not check whether the renderer makes those lines a heading, and a range may start inside a paragraph (D-9219's residual, below). |
 
 Anything else answers `section-not-found`.
 
@@ -208,8 +209,11 @@ joined. It passes `stripLine`, is cut to 200 characters, and is shown as text. I
 | Case | Answer |
 |---|---|
 | Two headings with one title | Two sections. The identity is the lines, and a repeated title shows "line N". |
-| A heading inside a quote or a list item | Neither offered nor accepted. Its `data-line` is its own line (measured by SC1, correcting this spec's first reading), but that source line starts with `>` or a list marker, which the line check refuses; the composer runs the same check, so it never offers one. |
+| A heading whose own source line starts with a quote marker or a list marker | Neither offered nor accepted. Its `data-line` is its own line (measured by SC1, correcting this spec's first reading), but that line starts with `>` or a list marker, which the line check refuses. |
+| A heading on an indented continuation line of a list item | At up to three spaces, an ordinary heading line: accepted, and offered. The reader gives it its own line inside the item (measured by SC1). At four spaces the check reads indented code and refuses it. |
+| The rule for SC4 | The composer offers a heading exactly when the shared line check accepts its lines, so the composer and the server cannot disagree. |
 | A heading-shaped line inside a code fence or an HTML block | Accepted if a client forges its lines. The harm is a wrong label on that client's own comment (stated residual, D-9219). |
+| Non-blank lines over a valid underline that the renderer does not make a heading (an ATX line, a list item, a quote, indented code, an underline or a table row), or a range starting inside a paragraph | Accepted, with the label those lines give: the same residual and the same bounded harm (D-9219). The route and the owner are not affected. |
 | The section moved after the send | Nothing changes. The comment names a commit, and it is never retargeted. |
 | A path not ending in `.md` | `not-markdown`, after `isDocsProject`, `isDocsSection` and `isDocsRelPath`, on every door that takes a path. |
 | Front matter, CRLF, a lone CR | Measured by SC1: the library numbers the file's own lines in each case, so no client correction is needed. |
@@ -276,7 +280,7 @@ and 983 plans, and none in the other four sections.
   2026-11-24, lifecycle spec §2), in any view.
 - The run tie covers every Markdown document on the branch of an open dispatched run while that run is open,
   including the new specs and plans under review (26 open runs of 11 programmes when SC1 measured; 24 on a `ws/<slug>`
-  branch the dispatch minted, 2 not yet dispatched; no branch held by two programmes' runs).
+  branch, the shape the dispatch mints, 2 not yet dispatched; no branch held by two programmes' runs).
 - In the default view, every merged plan and every unpinned spec answers `document-unowned`.
 
 SC1 measured, from a session: 10 of the 11 programmes with open runs pin a spec, and no two of them pin the same one. The
