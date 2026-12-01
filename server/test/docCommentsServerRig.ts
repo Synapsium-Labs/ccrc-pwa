@@ -41,8 +41,14 @@ export interface CommentsRig {
   origin: string;
 }
 
+/** What a case may change in the composition (SC3): sign-in dark rather than armed, and the box token the server holds. */
+export interface CommentsServerOptions {
+  readonly dark?: boolean;
+  readonly mailToken?: string;
+}
+
 /** The real server over a fresh fixture HOME. `answer` scripts the runner by argv (default: the index, then failures). */
-export async function commentsServer(answer?: (args: string[]) => ExecResult | undefined): Promise<CommentsRig> {
+export async function commentsServer(answer?: (args: string[]) => ExecResult | undefined, opts: CommentsServerOptions = {}): Promise<CommentsRig> {
   const calls: string[][] = [];
   const run: Runner = async (_cmd, args) => {
     calls.push([...args]);
@@ -56,7 +62,8 @@ export async function commentsServer(answer?: (args: string[]) => ExecResult | u
   writeFileSync(path.join(home, '.ccrc', 'auth.scrypt'), `${await hashLine(PASSPHRASE, FAST_PARAMS, 1)}\n`, { mode: 0o600 });
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
   const state: FleetState = { connected: true, downSince: null, ccdVerbs: ['caps', DOCS_CAP], rosterFp: null, build: null };
-  const deps: Deps = { ...base, cfg: { ...base.cfg, authEnabled: true, cookieSecure: false }, fleetState: state, coord };
+  const deps: Deps = { ...base, cfg: { ...base.cfg, authEnabled: opts.dark !== true, cookieSecure: false }, fleetState: state, coord,
+    ...(opts.mailToken === undefined ? {} : { mailToken: opts.mailToken }) };
   const app = await buildServer(deps);
   await app.ready();
   return { app, coord, home, calls, origin: base.cfg.origin };

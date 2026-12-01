@@ -416,6 +416,9 @@ export const DOC_COMMENT_REFUSALS = {
   'not-markdown': 400, 'document-unowned': 409, 'owner-ambiguous': 409, 'owner-unmeasured': 503, 'coordinator-unmeasured': 503,
   'section-not-found': 409, 'draft-uncommitted': 409, 'version-moved': 409, 'owner-changed': 409, 'version-unreadable': 503,
   'too-long': 400, 'empty': 400,
+  // SC3 (spec §7, §10): the coordinator's doors answer one word for a comment that is missing, of another programme, or of one
+  // the caller no longer leads; an answer after another one, and a Notify of a comment already Read, are states.
+  'comment-not-yours': 404, 'already-answered': 409, 'not-queued': 409,
 } as const;
 export type DocCommentRefusal = keyof typeof DOC_COMMENT_REFUSALS;
 /** The box frames read's own words (Desktop polish wave 187, `GET /api/testbox/frames`), each with its one status, spread into

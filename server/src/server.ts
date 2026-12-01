@@ -75,8 +75,10 @@ import { registerLedgerOperatorRoutes, waitingViewOf } from './coord/ledgersRout
 import { registerDecisionModelRoutes } from './coord/decisionModelRoutes.js';
 import { registerLabelCardRoutes } from './coord/labelCardRoutes.js';
 import { registerDocCommentsRoutes } from './coord/docCommentsRoutes.js';
+import { registerDocCommentsCoordRoutes } from './coord/docCommentsCoordRoutes.js';
 import {
-  acceptComment, listOf as listComments, ownerFactsOf, replayOf as commentReplayOf,
+  acceptComment, answerInTx as answerComment, coordCommentOf, coordListOf as coordCommentList, listOf as listComments,
+  markReadInTx as markCommentRead, ownerFactsOf, replayOf as commentReplayOf,
 } from './coord/docCommentsStore.js';
 import { registerOverlordActRoutes } from './coord/overlordActRoutes.js';
 import { actDoorsStoreOf } from './coord/overlordActsStore.js';
@@ -2613,6 +2615,19 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     replayOf: (id) => commentReplayOf(commentsDb().db, id),
     accept: (a) => acceptComment(commentsDb().db, commentsDb(), a),
     list: (q) => listComments(commentsDb().db, q),
+    now: () => deps.time.clock.wall(),
+  });
+  // The coordinator's three doors (spec 2026-11-30 §7, SC3): box-token lanes, attribution over this server's registry, then
+  // `claimsProgramme` on the comment's programme; the store file's functions bound here as above, and the notice funnel.
+  registerDocCommentsCoordRoutes(app, {
+    mailToken: () => deps.mailToken ?? null,
+    attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
+    claimsProgramme: (session, programme, uuid) => commentsDb().claimsProgramme(session, programme, uuid),
+    list: (programme) => coordCommentList(commentsDb().db, programme),
+    comment: (id) => coordCommentOf(commentsDb().db, id),
+    markRead: (id, by, now) => markCommentRead(commentsDb().db, id, by, now),
+    answer: (a) => answerComment(commentsDb().db, a),
+    notice,
     now: () => deps.time.clock.wall(),
   });
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own

@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { TERMINAL_RUN_STATES } from '../../../shared/api.js';
 import {
-  docCommentNoticeBody, docCommentSubject, type DocCommentReceipt, type DocCommittedPin, type DocSectionLines,
+  docCommentNoticeBody, docCommentSubject, type DocCommentCoordRow, type DocCommentReceipt, type DocCommittedPin, type DocSectionLines,
 } from '../../../shared/docComments.js';
 import type { DocSectionSlug } from '../../../shared/docs.js';
 import type { CoordinatorBinding } from '../../../shared/programmeLifecycle.js';
@@ -29,8 +29,9 @@ import { runFactsOf } from './programmeLifecycleStore.js';
 import { insertSystemMailTx } from './rundefsTx.js';
 import { tx } from './tx.js';
 import {
-  countsVerdict, eraseDue, ownerChanged, ownerOf, receiptOf, replayVerdict, tiesOf, type DocCommentCounts, type DocCommentKeyAsk,
-  type DocCommentKeyRow, type DocCommentListQuery, type DocOwnerCandidate, type DocOwnerFacts, type DocOwnerQuery,
+  answerVerdict, coordRowOf, countsVerdict, eraseDue, ownerChanged, ownerOf, receiptOf, replayVerdict, tiesOf,
+  type DocCommentCoordFacts, type DocCommentCounts, type DocCommentKeyAsk, type DocCommentKeyRow, type DocCommentListQuery,
+  type DocOwnerCandidate, type DocOwnerFacts, type DocOwnerQuery,
 } from './docCommentsPolicy.js';
 
 const TERMINAL_SQL = `(${TERMINAL_RUN_STATES.map((s) => `'${s}'`).join(', ')})`;
@@ -185,6 +186,91 @@ export function eraseDueInTx(db: DatabaseSync, now: number): DocCommentsErasePas
   } catch {
     return { ok: false };
   }
+}
+
+// ===== SC3: the coordinator's side (spec §7; plan SC3.1, SC3.3) =====
+//
+// The doors read one comment or one programme's open comments, stamp Read once, and store one answer, each a function here. The
+// doors ask ownership (`CoordStore#claimsProgramme`) between the read and the write with no await between them, so no other
+// request runs in that gap; each write below also re-reads its row inside its own transaction.
+
+const COORD_COLUMNS = `id, program, project, section, path, pinCommit, pinRef, line, lineEnd, level, label, text, actor, sentTo,
+  notifiedAt, at, readAt, answeredAt, erasedAt`;
+
+interface CoordSql {
+  id: number; program: string; project: string; section: string; path: string; pinCommit: string; pinRef: string; line: number;
+  lineEnd: number; level: number; label: string; text: string | null; actor: string; sentTo: string; notifiedAt: number; at: number;
+  readAt: number | null; answeredAt: number | null; erasedAt: number | null;
+}
+
+/** The sign-in's hash the coordinator sees (spec §8): the first 16 hex of the actor's sha256, never the actor. */
+export function signInHashOf(actor: string): string {
+  return createHash('sha256').update(actor, 'utf8').digest('hex').slice(0, 16);
+}
+
+const pinOf = (r: { pinCommit: string; pinRef: string; section: string; path: string }): DocCommittedPin =>
+  ({ kind: 'committed', commit: r.pinCommit, servedRef: r.pinRef, section: r.section as DocSectionSlug, path: r.path });
+
+const coordFactsOf = (r: CoordSql): DocCommentCoordFacts => ({
+  id: r.id, program: r.program, project: r.project, pin: pinOf(r), line: r.line, lineEnd: r.lineEnd, level: r.level,
+  label: r.label, text: r.text, signIn: signInHashOf(r.actor), sentTo: r.sentTo, notifiedAt: r.notifiedAt, at: r.at,
+  readAt: r.readAt, answeredAt: r.answeredAt, erasedAt: r.erasedAt,
+});
+
+/** One comment as the coordinator's doors read it, or null when no comment has the id. A store that cannot be read throws. */
+export function coordCommentOf(db: DatabaseSync, id: number): DocCommentCoordFacts | null {
+  const r = db.prepare(`SELECT ${COORD_COLUMNS} FROM doc_comments WHERE id = ?`).get(id) as CoordSql | undefined;
+  return r === undefined ? null : coordFactsOf(r);
+}
+
+/** A programme's comments not answered and not erased, newest first, read with no words and no label (spec §7's list). */
+export function coordListOf(db: DatabaseSync, program: string): DocCommentCoordRow[] {
+  const rows = db.prepare(
+    `SELECT id, project, section, path, pinCommit, pinRef, line, lineEnd, level, sentTo, notifiedAt, at, readAt FROM doc_comments
+       WHERE program = ? AND answeredAt IS NULL AND erasedAt IS NULL ORDER BY id DESC`,
+  ).all(program) as unknown as Omit<CoordSql, 'program' | 'label' | 'text' | 'actor' | 'answeredAt' | 'erasedAt'>[];
+  return rows.map((r) => coordRowOf({ ...r, pin: pinOf(r) }));
+}
+
+/** Read, stamped once (spec §7): `readAt` and `readBy` are written only while unset, in one transaction that re-reads the row;
+ *  answers the row as it stands after the stamp. A store that cannot be read or written throws. */
+export function markReadInTx(db: DatabaseSync, id: number, by: string, now: number): DocCommentCoordFacts {
+  return tx(db, (): DocCommentCoordFacts => {
+    db.prepare('UPDATE doc_comments SET readAt = ?, readBy = ? WHERE id = ? AND readAt IS NULL').run(now, by, id);
+    const after = coordCommentOf(db, id);
+    if (after === null) throw new Error(`doc comments: comment ${id} vanished inside the read`);
+    return after;
+  });
+}
+
+/** What the answer door hands its transaction: the comment, the attributed coordinator, the text after the text rule. */
+export interface DocCommentAnswerAsk {
+  readonly id: number;
+  readonly by: string;
+  readonly text: string;
+  readonly now: number;
+}
+
+export type DocCommentAnswerOutcome =
+  | { readonly kind: 'answered' | 'replay'; readonly programme: string; readonly answeredAt: number }
+  | { readonly kind: 'already-answered' };
+
+/** Spec §7's answer, in one transaction: re-read the row, ask `answerVerdict` (L1), and on a first answer store it with its
+ *  digest, `answeredAt`, `answeredBy`, and Read if unset. A replay and a refusal write nothing. A store that cannot be read or
+ *  written throws. The caller has asked ownership already; a comment missing here throws. */
+export function answerInTx(db: DatabaseSync, a: DocCommentAnswerAsk): DocCommentAnswerOutcome {
+  return tx(db, (): DocCommentAnswerOutcome => {
+    const r = db.prepare('SELECT program, answeredAt, answerDigest, erasedAt FROM doc_comments WHERE id = ?').get(a.id) as
+      { program: string; answeredAt: number | null; answerDigest: string | null; erasedAt: number | null } | undefined;
+    if (r === undefined) throw new Error(`doc comments: comment ${a.id} vanished inside the answer`);
+    const digest = textDigestOf(a.text);
+    const verdict = answerVerdict(r, digest);
+    if (verdict === 'already-answered') return { kind: 'already-answered' };
+    if (verdict === 'replay') return { kind: 'replay', programme: r.program, answeredAt: r.answeredAt! };
+    db.prepare(`UPDATE doc_comments SET answer = ?, answerDigest = ?, answeredAt = ?, answeredBy = ?,
+      readAt = COALESCE(readAt, ?), readBy = COALESCE(readBy, ?) WHERE id = ?`).run(a.text, digest, a.now, a.by, a.now, a.by, a.id);
+    return { kind: 'answered', programme: r.program, answeredAt: a.now };
+  });
 }
 
 /** One row of the console's list as stored, with its programme's stored state and current bound session (null for a

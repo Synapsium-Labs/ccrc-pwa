@@ -1,0 +1,255 @@
+// The coordinator's doors of comments on a document section (spec 2026-11-30-docs-section-comments-design.md §7, §9, §10; plan
+// SC3.1). Three box-token lanes in `server/src/coord/docCommentsCoordRoutes.ts`, each in the order box token, attribution, then
+// `claimsProgramme` on the comment's programme at the time of the call:
+//   GET  /api/programmes/:slug/doc-comments   the programme's comments not answered or erased, with no words and no label;
+//   POST /api/doc-comments/:id/read           the record and its fenced envelope, stamping Read on the first call;
+//   POST /api/doc-comments/:id/answer         one answer, stamping Read if unset; the same answer replays, another is refused.
+// A comment that does not exist, belongs to another programme, or to one the caller no longer leads (a hand-over, an end) is
+// `comment-not-yours` with one detail for every case. Over the bare rig (`docCommentsCoordRig.ts`): a real coord.db, the store
+// file's real functions. Fixtures: `project-a`, `programme-a`, `programme-b`, `lane-a` only.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { DocCommentCoordList, DocCommentRead } from '../../shared/docComments.js';
+import { REFUSAL_STATUS } from '../../shared/refusal.js';
+import { DOC_COMMENT_NOT_YOURS_DETAIL } from '../src/coord/docCommentsPolicy.js';
+import { eraseDueInTx } from '../src/coord/docCommentsStore.js';
+import {
+  LABEL, NOW, TEXT, TOKEN, caller, closeCoordRigs, coordRig, seedComment, seededStore, specOf, tokenHeaders, type CoordRig,
+} from './docCommentsCoordRig.js';
+import { commentsServer } from './docCommentsServerRig.js';
+
+afterEach(closeCoordRigs);
+
+const list = (r: CoordRig, slug: string, who = caller()) =>
+  r.app.inject({ method: 'GET', url: `/api/programmes/${slug}/doc-comments?byId=${who.byId}&byUuid=${who.byUuid}`, headers: tokenHeaders });
+const read = (r: CoordRig, id: number | string, who = caller()) =>
+  r.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/read`, headers: tokenHeaders, payload: who });
+const answer = (r: CoordRig, id: number | string, text: string, who = caller()) =>
+  r.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/answer`, headers: tokenHeaders, payload: { ...who, text } });
+const row = (r: CoordRig, id: number) => r.coord.db.prepare(
+  'SELECT readAt, readBy, answer, answeredAt, answeredBy, erasedAt FROM doc_comments WHERE id = ?').get(id);
+const NOT_YOURS = { ok: false, error: 'comment-not-yours', detail: DOC_COMMENT_NOT_YOURS_DETAIL };
+
+describe('the list door: the programme\'s open comments, no words and no label', () => {
+  it('lists ids, documents, pins, lines, states and times, and never the text or the label', async () => {
+    const r = await coordRig();
+    const a = seedComment(r.coord, 'programme-a', 1);
+    seedComment(r.coord, 'programme-b', 2);
+    const res = await list(r, 'programme-a');
+    expect(res.statusCode, res.body).toBe(200);
+    const body = res.json() as DocCommentCoordList;
+    expect(body.programme).toBe('programme-a');
+    expect(body.comments.map((c) => c.id)).toEqual([a]);
+    expect(Object.keys(body.comments[0]!).sort()).toEqual(
+      ['at', 'id', 'level', 'line', 'lineEnd', 'notifiedAt', 'pin', 'project', 'readAt', 'sentTo', 'state']);
+    expect(body.comments[0]).toMatchObject({ project: 'project-a', state: 'queued', at: NOW, readAt: null, sentTo: 'lane-a-one',
+      pin: { kind: 'committed', commit: 'c'.repeat(40), section: 'specs' } });
+    expect(res.body).not.toContain(TEXT);
+    expect(res.body).not.toContain(LABEL);
+  });
+
+  it('leaves out an answered comment and an erased one, and keeps a Read one', async () => {
+    const r = await coordRig();
+    const queued = seedComment(r.coord, 'programme-a', 1);
+    const readOne = seedComment(r.coord, 'programme-a', 2);
+    const answered = seedComment(r.coord, 'programme-a', 3);
+    expect((await read(r, readOne)).statusCode).toBe(200);
+    expect((await answer(r, answered, 'Done.')).statusCode).toBe(200);
+    const body = (await list(r, 'programme-a')).json() as DocCommentCoordList;
+    expect(body.comments.map((c) => [c.id, c.state])).toEqual([[readOne, 'read'], [queued, 'queued']]);
+    eraseDueInTx(r.coord.db, NOW + 91 * 86_400_000);
+    expect(((await list(r, 'programme-a')).json() as DocCommentCoordList).comments.map((c) => c.id)).toEqual([readOne, queued]);
+  });
+
+  it('a slug the caller does not lead answers comment-not-yours, with the one detail', async () => {
+    const r = await coordRig();
+    seedComment(r.coord, 'programme-b', 1);
+    const res = await list(r, 'programme-b');
+    expect(res.statusCode).toBe(REFUSAL_STATUS['comment-not-yours']);
+    expect(res.json()).toEqual(NOT_YOURS);
+    expect((await list(r, 'programme-z')).json()).toEqual(NOT_YOURS);
+  });
+});
+
+describe('the read door: the record and its envelope, Read stamped once', () => {
+  it('stamps readAt and readBy on the first read only, and hands the words inside the envelope alone', async () => {
+    const r = await coordRig();
+    const id = seedComment(r.coord, 'programme-a', 1);
+    r.world.now = NOW + 10;
+    const first = await read(r, id);
+    expect(first.statusCode, first.body).toBe(200);
+    const body = first.json() as DocCommentRead;
+    expect(body.comment).toMatchObject({ id, programme: 'programme-a', project: 'project-a', state: 'read', readAt: NOW + 10, erasedAt: null });
+    expect(Object.keys(body.comment)).not.toContain('text');
+    expect(Object.keys(body.comment)).not.toContain('label');
+    expect(body.envelope).toContain(TEXT);
+    expect(body.envelope).toContain(LABEL);
+    r.world.now = NOW + 20;
+    expect(((await read(r, id)).json() as DocCommentRead).comment.readAt).toBe(NOW + 10);
+    expect(row(r, id)).toMatchObject({ readAt: NOW + 10, readBy: 'lane-a-one' });
+  });
+
+  it('an erased comment reads with no words, and its envelope says it was erased', async () => {
+    const r = await coordRig();
+    const id = seedComment(r.coord, 'programme-a', 1);
+    expect((await answer(r, id, 'Noted.')).statusCode).toBe(200);
+    eraseDueInTx(r.coord.db, NOW + 91 * 86_400_000);
+    const res = await read(r, id);
+    expect(res.statusCode, res.body).toBe(200);
+    const body = res.json() as DocCommentRead;
+    expect(body.comment.erasedAt).toBe(NOW + 91 * 86_400_000);
+    expect(body.envelope).not.toContain(TEXT);
+    expect(body.envelope).not.toContain('Noted.');
+    expect(body.envelope).toMatch(/^erased: /m);
+  });
+
+  it('a binding seeded with no stored uuid is served', async () => {
+    const r = await coordRig();
+    const id = seedComment(r.coord, 'programme-a', 1);
+    r.coord.db.exec("UPDATE programs SET coordinatorUuid = NULL WHERE slug = 'programme-a'");
+    expect((await read(r, id)).statusCode).toBe(200);
+    expect((await list(r, 'programme-a')).statusCode).toBe(200);
+    expect((await answer(r, id, 'Yes.')).statusCode).toBe(200);
+  });
+});
+
+describe('the answer door: one answer, Read stamped if unset', () => {
+  it('stores the answer, stamps readAt when unset, replays the same answer and refuses another', async () => {
+    const r = await coordRig();
+    const id = seedComment(r.coord, 'programme-a', 1);
+    r.world.now = NOW + 5;
+    const first = await answer(r, id, '  It means the session that leads.  ');
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.json()).toEqual({ ok: true, id, programme: 'programme-a', answeredAt: NOW + 5, replay: false });
+    expect(row(r, id)).toEqual({ readAt: NOW + 5, readBy: 'lane-a-one', answer: 'It means the session that leads.',
+      answeredAt: NOW + 5, answeredBy: 'lane-a-one', erasedAt: null });
+    r.world.now = NOW + 9;
+    const again = await answer(r, id, 'It means the session that leads.');
+    expect(again.json()).toEqual({ ok: true, id, programme: 'programme-a', answeredAt: NOW + 5, replay: true });
+    const other = await answer(r, id, 'Something else.');
+    expect(other.statusCode).toBe(REFUSAL_STATUS['already-answered']);
+    expect(other.json()).toMatchObject({ ok: false, error: 'already-answered' });
+    expect(row(r, id)).toMatchObject({ answer: 'It means the session that leads.', answeredAt: NOW + 5 });
+  });
+
+  it('a Read comment keeps its first readAt when answered', async () => {
+    const r = await coordRig();
+    const id = seedComment(r.coord, 'programme-a', 1);
+    r.world.now = NOW + 1;
+    await read(r, id);
+    r.world.now = NOW + 7;
+    await answer(r, id, 'Fine.');
+    expect(row(r, id)).toMatchObject({ readAt: NOW + 1, answeredAt: NOW + 7 });
+  });
+
+  it('the text rule: empty and too long are refused, nothing stored', async () => {
+    const r = await coordRig();
+    const id = seedComment(r.coord, 'programme-a', 1);
+    expect((await answer(r, id, '   \u0000  ')).json()).toMatchObject({ ok: false, error: 'empty' });
+    expect((await answer(r, id, 'x'.repeat(2001))).json()).toMatchObject({ ok: false, error: 'too-long' });
+    expect(row(r, id)).toMatchObject({ answer: null, answeredAt: null, readAt: null });
+  });
+});
+
+describe('comment-not-yours: one word and one detail for every case', () => {
+  it('a missing comment, another programme\'s, the old coordinator after a hand-over, and an ended programme\'s', async () => {
+    const c = seededStore();
+    const r = await coordRig(c);
+    const mine = seedComment(c, 'programme-a', 1);
+    const theirs = seedComment(c, 'programme-b', 2);
+    const bodies: unknown[] = [];
+    for (const res of [await read(r, 9999), await answer(r, 9999, 'x'), await read(r, theirs), await answer(r, theirs, 'x')]) {
+      expect(res.statusCode).toBe(404);
+      bodies.push(res.json());
+    }
+    c.db.exec("UPDATE programs SET coordinator = 'lane-a-three', coordinatorUuid = 'u-3' WHERE slug = 'programme-a'");
+    for (const res of [await read(r, mine), await answer(r, mine, 'x'), await list(r, 'programme-a')]) bodies.push(res.json());
+    // The end releases the binding (programme lifecycle W1): the heir is refused too.
+    c.db.exec(`UPDATE programs SET state = 'done', planEnd = 'done', planEndAt = ${NOW}, coordinator = NULL, coordinatorUuid = NULL
+      WHERE slug = 'programme-a'`);
+    for (const res of [await read(r, mine, caller('lane-a-three', 'u-3')), await answer(r, mine, 'x', caller('lane-a-three', 'u-3'))]) {
+      bodies.push(res.json());
+    }
+    expect(bodies).toHaveLength(9);
+    for (const b of bodies) expect(b).toEqual(NOT_YOURS);
+    expect(row(r, mine)).toMatchObject({ readAt: null, answer: null });
+    expect(row(r, theirs)).toMatchObject({ readAt: null, answer: null });
+  });
+
+  it('after a hand-over the heir reads and answers', async () => {
+    const c = seededStore();
+    const r = await coordRig(c);
+    const id = seedComment(c, 'programme-a', 1);
+    c.db.exec("UPDATE programs SET coordinator = 'lane-a-three', coordinatorUuid = 'u-3' WHERE slug = 'programme-a'");
+    expect((await read(r, id, caller('lane-a-three', 'u-3'))).statusCode).toBe(200);
+    expect((await answer(r, id, 'Taken over.', caller('lane-a-three', 'u-3'))).statusCode).toBe(200);
+    expect(row(r, id)).toMatchObject({ readBy: 'lane-a-three', answeredBy: 'lane-a-three' });
+  });
+});
+
+describe('the lane\'s order: the box token, then attribution, then ownership', () => {
+  it('no token or a wrong one is 401 before anything is read or stamped', async () => {
+    const r = await coordRig();
+    const id = seedComment(r.coord, 'programme-a', 1);
+    const bare = await r.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/read`, payload: caller() });
+    expect(bare.statusCode).toBe(401);
+    const wrong = await r.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/read`, headers: { 'x-ccrc-mail-token': 'nope' }, payload: caller() });
+    expect(wrong.statusCode).toBe(401);
+    expect(row(r, id)).toMatchObject({ readAt: null });
+  });
+
+  it('a refused attribution answers its own word, before ownership, and nothing is stamped', async () => {
+    const r = await coordRig();
+    const id = seedComment(r.coord, 'programme-a', 1);
+    r.world.attribution = { ok: false, error: 'stale-uuid', detail: 'byUuid does not match' };
+    const res = await read(r, id);
+    expect(res.json()).toMatchObject({ ok: false, error: 'stale-uuid' });
+    expect(row(r, id)).toMatchObject({ readAt: null });
+  });
+
+  it('a bad id or caller is bad-request', async () => {
+    const r = await coordRig();
+    expect((await read(r, 'x')).json()).toMatchObject({ ok: false, error: 'bad-request' });
+    expect((await read(r, '0')).json()).toMatchObject({ ok: false, error: 'bad-request' });
+    expect((await r.app.inject({ method: 'POST', url: '/api/doc-comments/1/read', headers: tokenHeaders, payload: { byId: 'lane-a-one' } }))
+      .json()).toMatchObject({ ok: false, error: 'bad-request' });
+    expect((await r.app.inject({ method: 'GET', url: '/api/programmes/programme-a/doc-comments', headers: tokenHeaders }))
+      .json()).toMatchObject({ ok: false, error: 'bad-request' });
+  });
+
+  it('through the real composition, dark and armed: the doors take the box token and attribution, never the sign-in', async () => {
+    for (const dark of [true, false]) {
+      const rig = await commentsServer(undefined, { dark, mailToken: TOKEN });
+      try {
+        const reg = path.join(rig.home, '.cc-sessions');
+        mkdirSync(reg, { recursive: true });
+        writeFileSync(path.join(reg, 'lane-a-one.uuid'), 'u-1\n');
+        writeFileSync(path.join(reg, 'lane-a-one.wrapper'), 'lane-a\n');
+        writeFileSync(path.join(reg, 'lane-a-one.workdir'), '/work/lane-a-one\n');
+        rig.coord.db.exec(`INSERT INTO programs (slug, title, createdAt, state, specPath, homeProject, coordinator, coordinatorUuid)
+          VALUES ('programme-a', 'programme-a', 1, 'active', 'docs/superpowers/specs/${specOf('programme-a')}', 'project-a', 'lane-a-one', 'u-1')`);
+        const id = seedComment(rig.coord, 'programme-a', 1);
+        const listed = await rig.app.inject({ method: 'GET', url: '/api/programmes/programme-a/doc-comments?byId=lane-a-one&byUuid=u-1', headers: tokenHeaders });
+        expect(listed.statusCode, `${dark ? 'dark' : 'armed'}: ${listed.body}`).toBe(200);
+        const readRes = await rig.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/read`, headers: tokenHeaders, payload: caller() });
+        expect(readRes.statusCode, readRes.body).toBe(200);
+        expect((readRes.json() as DocCommentRead).envelope).toContain(TEXT);
+        const answered = await rig.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/answer`, headers: tokenHeaders, payload: { ...caller(), text: 'Yes.' } });
+        expect(answered.statusCode, answered.body).toBe(200);
+        const stale = await rig.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/read`, headers: tokenHeaders, payload: caller('lane-a-one', 'u-9') });
+        expect(stale.json()).toMatchObject({ ok: false, error: 'stale-uuid' });
+      } finally {
+        await rig.app.close();
+      }
+    }
+  });
+
+  it('a store that cannot be read answers unavailable, never not-yours', async () => {
+    const r = await coordRig();
+    const id = seedComment(r.coord, 'programme-a', 1);
+    r.coord.db.exec('ALTER TABLE doc_comments RENAME TO doc_comments_gone');
+    expect((await read(r, id)).json()).toMatchObject({ ok: false, error: 'unavailable' });
+    expect((await list(r, 'programme-a')).json()).toMatchObject({ ok: false, error: 'unavailable' });
+  });
+});

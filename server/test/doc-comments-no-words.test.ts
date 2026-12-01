@@ -20,9 +20,11 @@ import { ccrcRoot } from './single-definition/helpers.js';
 const FILES = [
   'server/src/coord/docCommentsRoutes.ts', 'server/src/coord/docCommentsStore.ts', 'server/src/coord/docCommentsEraseLane.ts',
   'server/src/coord/docCommentsPolicy.ts', 'server/src/coord/docCommentsPorts.ts', 'shared/docComments.ts',
+  // SC3: the coordinator's doors, whose notice is the answer's one push.
+  'server/src/coord/docCommentsCoordRoutes.ts',
 ];
-/** The calls whose arguments leave the server as a log line, a refusal, a mail or a push. */
-const SINKS = /\b(console\.(?:warn|log|error|info)|refuseRoute|log|warn|insertSystemMailTx|notify|pushOne|docCommentNoticeBody|docCommentSubject)\s*\(/g;
+/** The calls whose arguments leave the server as a log line, a refusal, a mail, a notice or a push. */
+const SINKS = /\b(console\.(?:warn|log|error|info)|refuseRoute|log|warn|insertSystemMailTx|notify|notice|pushOne|docCommentNoticeBody|docCommentSubject|docCommentAnsweredNotice)\s*\(/g;
 const WORDS = /(?<![\w'-])(text|label|path)\b/;
 // Only skip keys at the start of an object member, not the value before a ternary colon (a key is a name, not a value).
 const WORD_KEYS = /([,{]\s*)[A-Za-z_$][\w$]*\s*:/g;
@@ -107,7 +109,9 @@ export function aliasesOf(src: string): string[] {
 
 /** Each sink call in `src` with its argument text (balanced parentheses), and whether the arguments name a word, a name the
  *  file binds to one, a serialised object or a whole carrier. */
-export function leakingCalls(src: string): string[] {
+export function leakingCalls(file: string): string[] {
+  // A comment line is prose, not a call ("a comment's notice (…)" is no sink).
+  const src = file.split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n');
   const aliases = aliasesOf(src);
   const named = aliases.length === 0 ? null : new RegExp(`(?<![\\w$'-])(?<!(?:^|[^.])\\.)(?:${aliases.join('|')})(?![\\w$])`);
   const out: string[] = [];
