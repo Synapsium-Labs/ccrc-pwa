@@ -264,4 +264,78 @@ describe('the run: a marker planted as a comment, a heading and a path is found 
       await rig.app.close();
     }
   });
+
+  // SC3 (spec §9's visibility; the brief's no-words proof for the new sinks): the marker rides the comment, its heading and the
+  // coordinator's answer. The path is left plain here: the coordinator's list names documents by design (spec §7). The marker
+  // must stand in `doc_comments` and in the read door's answer, and nowhere else: not in the list, the answer's receipt and its
+  // replay, a refusal, the answer notice, the feed, another table, a file or a console line.
+  it('read and answered by its coordinator: the marker stands in doc_comments and the read answer alone', async () => {
+    const lines: string[] = [];
+    for (const k of ['warn', 'log', 'error', 'info'] as const) vi.spyOn(console, k).mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(' ')); });
+    const plainPath = '2026-11-30-plain-design.md';
+    const p: DocPin = { ...pin, path: plainPath };
+    const rig = await commentsServer((args) => (args[0] === 'docs-show' ? exitOk(showLine(p, new TextEncoder().encode(DOC))) : undefined),
+      { mailToken: COORD_TOKEN });
+    try {
+      rig.coord.db.exec(`INSERT INTO programs (slug, title, createdAt, state, homeProject, coordinator, coordinatorUuid)
+        VALUES ('programme-a', 'programme-a', 1, 'active', 'project-a', 'lane-a-one', 'u-1');
+        INSERT INTO runs (program, wave, project, branch, state, openedAt) VALUES ('programme-a', 1, 'project-a', 'ws/x', 'working', 1);`);
+      const reg = path.join(rig.home, '.cc-sessions');
+      mkdirSync(reg, { recursive: true });
+      for (const [s, u] of [['lane-a-one', 'u-1'], ['lane-a-two', 'u-2']]) {
+        writeFileSync(path.join(reg, `${s}.uuid`), `${u}\n`);
+        writeFileSync(path.join(reg, `${s}.wrapper`), 'lane-a\n');
+        writeFileSync(path.join(reg, `${s}.workdir`), `/work/${s}\n`);
+      }
+      const cookie = await signIn(rig.app);
+      const headers = { ...PWA_HEADERS, cookie, origin: rig.origin, 'content-type': 'application/json' };
+      const sent = await rig.app.inject({ method: 'POST', url: '/api/doc-comments', headers, payload: JSON.stringify({
+        requestId: 'req-marker-000000003', project: 'project-a', pin: p, section: { line: 3, lineEnd: 3, level: 2 },
+        expect: { programme: 'programme-a', coordinator: 'lane-a-one' }, text: `Please look at ${MARKER}.` }) });
+      expect(sent.statusCode, sent.body).toBe(200);
+      const id = (sent.json() as { id: number }).id;
+      const tok = { 'x-ccrc-mail-token': COORD_TOKEN, 'content-type': 'application/json' };
+      const me = { byId: 'lane-a-one', byUuid: 'u-1' };
+      const other = { byId: 'lane-a-two', byUuid: 'u-2' };
+      const answer = { ...me, text: `Done, see ${MARKER}.` };
+      const quiet: string[] = [];
+      quiet.push((await rig.app.inject({ method: 'GET', url: '/api/programmes/programme-a/doc-comments?byId=lane-a-one&byUuid=u-1', headers: tok })).body);
+      const read = await rig.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/read`, headers: tok, payload: me });
+      expect(read.statusCode, read.body).toBe(200);
+      expect(read.body.toUpperCase(), 'the read answer carries the comment').toContain(MARKER);
+      const notYours = await rig.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/read`, headers: tok, payload: other });
+      expect(notYours.json()).toMatchObject({ ok: false, error: 'comment-not-yours' });
+      quiet.push(notYours.body);
+      const answered = await rig.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/answer`, headers: tok, payload: answer });
+      expect(answered.statusCode, answered.body).toBe(200);
+      quiet.push(answered.body);
+      quiet.push((await rig.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/answer`, headers: tok, payload: answer })).body);
+      const again = await rig.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/answer`, headers: tok, payload: { ...me, text: `Other ${MARKER}.` } });
+      expect(again.json()).toMatchObject({ ok: false, error: 'already-answered' });
+      quiet.push(again.body);
+      quiet.push((await rig.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/answer`, headers: tok, payload: { ...other, text: `x ${MARKER}` } })).body);
+      quiet.push((await rig.app.inject({ method: 'POST', url: `/api/doc-comments/${id}/renotify`, headers })).body);
+      expect(quiet.filter((a) => a.toUpperCase().includes(MARKER)), 'the marker reached an answer other than the read').toEqual([]);
+
+      const tables = (rig.coord.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name);
+      const holders: string[] = [];
+      for (const t of tables) {
+        for (const r of rig.coord.db.prepare(`SELECT * FROM "${t}"`).all()) for (const [col, v] of Object.entries(r as Record<string, unknown>)) {
+          if (typeof v === 'string' && v.toUpperCase().includes(MARKER)) holders.push(`${t}.${col}`);
+        }
+      }
+      expect([...new Set(holders)].sort(), 'the marker reached a table other than doc_comments')
+        .toEqual(['doc_comments.answer', 'doc_comments.label', 'doc_comments.text']);
+      // The answer notice's own count and words are `doc-comments-answer-notice.test.ts`'s; here its feed row, when the rig
+      // archives one, is among the tables scanned above.
+      const dbFiles = new Set(['coord.db', 'coord.db-wal', 'coord.db-shm']);
+      expect(filesUnder(rig.home).filter((f) => !dbFiles.has(path.basename(f)) && existsSync(f)
+        && readFileSync(f).toString('latin1').toUpperCase().includes(MARKER)), 'the marker reached a file of the fixture HOME').toEqual([]);
+      expect(lines.filter((l) => l.toUpperCase().includes(MARKER)), 'the marker reached a console line').toEqual([]);
+    } finally {
+      await rig.app.close();
+    }
+  });
 });
+
+const COORD_TOKEN = 'box-token-fixture-no-words-0123';
