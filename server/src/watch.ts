@@ -216,6 +216,8 @@ import { abandonDeadDispatches } from './coord/abandonDeadDispatch.js';
 import { skillInstallPass } from './coord/skillInstallLane.js';
 import { rolloutListingOf, skillRolloutPass } from './coord/skillRolloutLane.js';
 import { isSkillRolloutMail } from './coord/skillRollout.js';
+import { isDocCommentMail } from '../../shared/docComments.js';
+import { runDocCommentsEraseLane } from './coord/docCommentsEraseLane.js';
 import type { PushPayload } from './push.js';
 import { noticeTitle } from './pushOutbox.js';
 import { notify, noticeSink, notifyPushOnly, questionOutboxOf, type NoticeOpts } from './notice.js';
@@ -3019,6 +3021,7 @@ export class FleetWatcher {
       // NEVER awaited, the same reasons: the TIMERS lane (Overlord §3.3.12, W1a): cleanup, then each due timer fired with its one mail.
       void this.sweepTimers(records, registryRead.listedIds, listedAt, registryRead.names).catch(() => { /* one bad sweep must not kill the poll */ });
       void this.sweepSequenceRetention().catch(() => { /* one bad sweep must not kill the poll */ }); // the sequence's 90 days (§10.4)
+      void this.sweepDocCommentsErase().catch(() => { /* one bad sweep must not kill the poll */ }); // section comments' 90 days (D-9227)
       void this.sweepInvariants().catch(() => { /* one bad sweep must not kill the poll */ }); // the invariant monitor, shadow until armed (§10.4)
       void this.sweepPushOutbox().catch(() => { /* one bad sweep must not kill the poll */ });
       void this.sweepResponses().catch(() => { /* one bad sweep must not kill the poll */ });
@@ -3567,7 +3570,8 @@ export class FleetWatcher {
         // A system sender marked `record-only` (a fired timer, review 2053 F2; the Overlord's relay, C16) is recorded, never pushed. A
         // provider retry is another: the outage has one notice of its own (`providerRetryLane.ts`). A row of the fixed-line table
         // that says `record-only` (a report to the Overlord, request ids A, C16) is read from that row, the one rule its hold reads.
-        ...(isAskNudgeMail(m) || isApprovalNudgeMail(m) || isOperatorMessageMail(m) || isInboxWakeMail(m) || isProviderRetryMail(m) || stall === 'check' || stall === 'reply' || stall === 'self-wake' || isUntoldNotice(m.subject) || isRunCloseWarning(m.subject) || isSkillRolloutMail(m) || isRecordOnlySystemSender(m.fromId) || fixedLinePushOf(m) === 'record-only' ? { recordOnly: true } : {}),
+        // A section comment's notice (`isDocCommentMail`, D-9226) is one too: the operator is not pushed about their own comment.
+        ...(isAskNudgeMail(m) || isApprovalNudgeMail(m) || isOperatorMessageMail(m) || isInboxWakeMail(m) || isProviderRetryMail(m) || stall === 'check' || stall === 'reply' || stall === 'self-wake' || isUntoldNotice(m.subject) || isRunCloseWarning(m.subject) || isSkillRolloutMail(m) || isDocCommentMail(m) || isRecordOnlySystemSender(m.fromId) || fixedLinePushOf(m) === 'record-only' ? { recordOnly: true } : {}),
       }, projects);
       this.lastMailNotifyId = m.deliveryId;
     }
@@ -6538,6 +6542,15 @@ export class FleetWatcher {
     const coord = this.deps.coord;
     if (!coord) return;
     await this.runLane('sequenceRetention', () => { runSequenceRetentionLane({ coord, clock: this.deps.time.clock, log: (line) => console.warn(line) }); });
+  }
+
+  /** The section comments' erase lane (spec 2026-11-30 §9; `coord/docCommentsEraseLane.ts`): one pass through the store's method. */
+  async sweepDocCommentsErase(): Promise<void> {
+    const coord = this.deps.coord;
+    if (!coord) return;
+    await this.runLane('docCommentsErase', () => {
+      runDocCommentsEraseLane({ store: { eraseDue: (now) => coord.eraseDocComments(now) }, clock: this.deps.time.clock, log: (line) => console.warn(line) });
+    });
   }
 
   /** The invariant monitor (Overlord §10.4, Table 11.1c; `coord/invariantLane.ts`): one pass, shadow until its Shadow lanes row is Live. */

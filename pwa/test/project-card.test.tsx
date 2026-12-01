@@ -1,6 +1,6 @@
 // A card is always a project; a line is always a session. No bare path.
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FleetSession, PoolsEnforcement, ProjectPoolWire, ProjectPoolsWire, RunSummary } from '../../shared/api';
 import { fleetSession, hibernatedSession, DEAD_LIFECYCLE } from './fleetFixture';
@@ -1526,29 +1526,42 @@ describe('a project card draws no delegation row and no count of subagents (desk
   });
 });
 
-// Landing order wave 5k, Task 7: the card's landing line, between its head and its body, outside the fold. The prop is
-// `landingLine`, never `landing` alone (`rings/pwa-one-owner`).
-describe('the landing line on the card (wave 5k)', () => {
+// Landing order wave 5k, Task 7, and desktop polish wave 216 (plan wave E3, the coordinator's ruling 4): the card no
+// longer draws its project's landing line, only a one-line marker between its head and its body, outside the fold, which
+// opens the line in a sheet. The prop is `landingLine`, never `landing` alone (`rings/pwa-one-owner`).
+describe('the landing line\'s marker on the card (wave 216)', () => {
   const line = landingStateOf(landingLineView({ project: 'demo' }));
   const region = (): HTMLElement | null => screen.queryByRole('region', { name: 'Landing line of demo' });
-  it('a line state draws the region between the card\'s head and its body', () => {
+  const marker = (): HTMLElement | null => screen.queryByRole('button', { name: 'Landing line of demo: 5 in the landing line' });
+  it('a line state draws the marker, not the line, between the card\'s head and its body', () => {
     const { container } = render(<ProjectCard group={grp()} onOpen={() => {}} onActions={() => {}} landingLine={line} />);
-    const r = region()!;
+    expect(region()).toBeNull();
+    const m = marker()!;
+    expect(m.textContent).toBe('5 in the landing line');
     const head = container.querySelector('.proj-card-head')!;
     const body = container.querySelector('.proj-card-body')!;
-    expect(head.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(r.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(head.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(m.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it('a collapsed card still draws it', () => {
     render(<ProjectCard group={grp()} collapsed onOpen={() => {}} onActions={() => {}} landingLine={line} />);
-    expect(region()).not.toBeNull();
+    expect(marker()).not.toBeNull();
+    expect(region()).toBeNull();
+  });
+  it('the marker opens the line in a sheet named for the project', () => {
+    render(<ProjectCard group={grp()} onOpen={() => {}} onActions={() => {}} landingLine={line} />);
+    fireEvent.click(marker()!);
+    const dialog = screen.getByRole('dialog', { name: 'Landing line of demo' });
+    expect(within(dialog).getByRole('region', { name: 'Landing line of demo' })).toBeTruthy();
   });
   it('none, or no landingLine at all, draws none', () => {
     render(<ProjectCard group={grp()} onOpen={() => {}} onActions={() => {}} landingLine={{ kind: 'none' }} />);
     expect(region()).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Landing line of demo/ })).toBeNull();
     cleanup();
     render(<ProjectCard group={grp()} onOpen={() => {}} onActions={() => {}} />);
     expect(region()).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Landing line of demo/ })).toBeNull();
   });
   it('the card\'s section takes focus by script only (tabIndex -1)', () => {
     const { container } = render(<ProjectCard group={grp()} onOpen={() => {}} onActions={() => {}} />);

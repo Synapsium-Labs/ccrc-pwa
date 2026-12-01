@@ -184,3 +184,20 @@ teaches the command and that the client row's method and path match the server r
 from the reference made that test fail at the documentation assertion. After restoring the command, all three files
 passed together on the test box (376 tests: 32 autonomy, 291 coordinator skill, 53 closed client). Neither client nor
 server runtime code changed in this round. The full suite was not run.
+
+## 11. Conflict sync after section comments
+
+Section comments #3961 landed at `26fd3fcb88` and occupied slot 148. The sync keeps `doc_comments` at 148 and appends the
+unchanged `flow_outcomes` SQL at 149. Both rewind tests drop both tables before the reopen; `limit-samples-store` now
+replays 24 migrations and `run-close-switch` replays 54 through 149. The four schema and replay files and the one
+composition comment match the exact changes approved by their holders. Both landed comment read-mask entries and the
+Flows programmes read-mask entry remain in place.
+
+The gate and census preserve the landed account-gated comment send and list and Flows' exempt box-token outcome
+route. The merged-tree tests measured **375 scanned routes, 372 HTTP, 246 gated and 126 exempt HTTP**, with **112
+machine lanes and 115 box-token lanes in all**. The closed client has 111 rows (110 on the named base); a focused
+count test checked both prose anchors.
+
+The 15-file migration, gate, census, outcome, masking and coordinator/client run passed **1,357 tests, one skipped** on
+the test box, including all 376 tests in the three coordinator/client parity files. The focused count test passed
+separately. The full suite was not run.

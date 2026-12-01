@@ -10422,5 +10422,192 @@
     },
     "class": "escalate",
     "why": "D-6202: a test file named like the helper is not the helper"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ovd ws-rm project-a-x"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: a SAFETY ccd verb under ccd's second name, bare"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "~/.local/bin/ovd ws-reap"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: a SAFETY ccd verb under the second name, path-qualified"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "FOO=1 ovd ws-gc --prune"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: ws-gc --prune under the second name, env-prefixed"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "cd x && ovd roll"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: the roll under the second name, chained"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "bash -c 'ovd ws-reclaim --id x'"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: a SAFETY ccd verb under the second name inside bash -c"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ovd account-pane --id lane-x --method setup-token"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: the sign-in pane under the second name"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord update"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: the updater under ccrc's second name"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "/rig/home/.local/bin/overlord rollback --to v1.2.3"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: the rollback under the second name, path-qualified"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "FOO=1 overlord rollout --check"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: the rollout under the second name, env-prefixed"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord account remove --id lane-x"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: an account verb under the second name"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "cd x && overlord account seed --id lane-x"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: the CLI-only seed under the second name, chained"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord-api approvals rule 1 allow"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: the approval surface under the client's second name"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "/rig/home/.local/bin/overlord-api approvals show 3"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "forbidden",
+    "why": "rebrand phase 3: the approval surface through the second name's path"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord account roster"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "rebrand phase 3: the roster read is never forbidden, under the second name either"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ovd swap-self lane-b"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "rebrand phase 3 (Q8): ccd swap-self is never forbidden, under the second name either"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "ovdx ws-rm project-a-x"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "rebrand phase 3: a longer name that starts with ovd is not ccd"
+  },
+  {
+    "tool": "Bash",
+    "input": {
+      "command": "overlord-apix approvals list"
+    },
+    "ctx": {
+      "cwd": "/rig/home/ws/project-a-quiet-basin"
+    },
+    "class": "escalate",
+    "why": "rebrand phase 3: a longer name than the client's second name is not the client"
   }
 ]

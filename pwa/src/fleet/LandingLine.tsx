@@ -31,9 +31,10 @@ import { BareRow, Button, Chip } from '@overlord/ui';
 import type { LandingPauseAnswer } from '../../../shared/landingLine';
 import { api } from '../lib/api';
 import { toggleLandingLineOpen, useLandingLineOpen } from './foldState';
-import type { LandingCardState, LandingLineCard } from './landingLineView';
+import { landingRowOfPr, landingSummaryFor, type LandingCardState, type LandingLineCard } from './landingLineView';
 import {
-  LINE_TITLE, PAUSE_NAME, STALE_PREFIX, TAG_FIXES_MAIN, TAG_NO_RUN, WITHDRAW_LABEL, WITHDRAW_VISIBLE, landingFailureOf,
+  LINE_LABEL, LINE_TITLE, PAUSE_NAME, STALE_PREFIX, TAG_FIXES_MAIN, TAG_MINE, TAG_NO_RUN, WITHDRAW_LABEL, WITHDRAW_VISIBLE,
+  landingFailureOf,
 } from './landingWords';
 import { LandingWithdrawSheet, type LandingWithdrawer } from './LandingWithdrawSheet';
 import './landing-line.css';
@@ -42,9 +43,14 @@ export type LandingPauser = (project: string, paused: boolean) => Promise<{ ok: 
 export interface LandingLineProps {
   /** Absent is a no-op (F12): `ProjectCard.tsx` has no `noop` in scope, so the card passes its optional prop straight on. */
   project: string; state: LandingCardState; onReload?: () => void;
-  /** The card's own `<section>`, focused when the block has gone (m7, R6). */
+  /** Where the focus goes when the block has gone (m7, R6): an element of whatever holds the line, inside it (since
+   *  desktop polish wave 216, the marker's sheet's empty-line sentence). */
   focusFallback: RefObject<HTMLElement | null>;
   pause?: LandingPauser; withdraw?: LandingWithdrawer;   // default api.landingPause, api.landingWithdraw
+  /** The open session's PR (desktop polish wave 216, for the overview card's Landing section, plan wave E2, pending): its
+   *  row is marked `data-mine` and tagged, and the rolled-up summary reads its role first (`landingRowOfPr`,
+   *  `landingSummaryFor`). Absent or `null`, or a PR not in the line, draws as before. */
+  mine?: number | null;
 }
 
 type OpenSheet = { entryId: number; pr: number };
@@ -54,7 +60,7 @@ const firstInDocument = (els: (HTMLElement | null | undefined)[]): HTMLElement |
 
 /** `null` only when the state draws nothing AND no sheet is open (F1). */
 export function LandingLine({
-  project, state, onReload, focusFallback, pause = api.landingPause, withdraw = api.landingWithdraw,
+  project, state, onReload, focusFallback, pause = api.landingPause, withdraw = api.landingWithdraw, mine = null,
 }: LandingLineProps): ReactNode {
   const [sheet, setSheet] = useState<OpenSheet | null>(null);
   const [busy, setBusy] = useState(false);
@@ -132,11 +138,13 @@ export function LandingLine({
   const block = state.kind === 'line' ? (() => {
     const { card, stale } = state;
     const label = busy ? card.pauseBusyLabel : card.pauseLabel;
+    const mineRow = landingRowOfPr(card, mine);
+    const summary = landingSummaryFor(card, mine);
     return (
       <section
         ref={sectionRef}
         className="landing-line"
-        aria-label={`Landing line of ${project}`}
+        aria-label={LINE_LABEL(project)}
         onFocus={(e) => { if (e.target instanceof HTMLElement) lastFocused.current = e.target; }}
         onBlur={(e) => {
           // Only a move to an element outside the block forgets the control: a blur to nowhere (the window lost focus,
@@ -153,7 +161,7 @@ export function LandingLine({
         {stale !== null && <p className="landing-line-stale">{STALE_PREFIX + stale.text}</p>}
         {/* Rolled up: the summary, outside the status's live region and no live region itself, so a read that changes only
             the line's order announces nothing. */}
-        {!open && card.summary !== null && <p className="landing-line-summary">{card.summary}</p>}
+        {!open && summary !== null && <p className="landing-line-summary">{summary}</p>}
         {open && (
           <div id={bodyId} className="landing-line-body">
             <Button
@@ -170,10 +178,11 @@ export function LandingLine({
             {card.rows.length > 0 && (
               <ul className="landing-line-rows">
                 {card.rows.map((r) => (
-                  <li key={r.entryId} className="landing-line-row">
+                  <li key={r.entryId} className="landing-line-row" data-mine={r === mineRow || undefined}>
                     <span className="landing-line-pr">#{r.pr}</span>
                     <span className="landing-line-role">
                       <span>{r.text}</span>
+                      {r === mineRow && <Chip>{TAG_MINE}</Chip>}
                       {r.fixesMain && <Chip>{TAG_FIXES_MAIN}</Chip>}
                       {r.runless && <Chip>{TAG_NO_RUN}</Chip>}
                     </span>

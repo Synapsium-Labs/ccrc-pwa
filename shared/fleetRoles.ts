@@ -74,6 +74,12 @@ export interface LaunchSurface {
   readonly memory: string;
   /** sha256 of `ccd/lib/overlord-constitution.md`, held equal to the file by `overlord-constitution.test.ts`. */
   readonly constitutionSha256: string;
+  /** The constitution's one predecessor, or null for none (rebrand phase 3, slug `constitution-one-predecessor`). The launch row
+   *  carries the constitution's path, not its sha, so a new constitution leaves the launch digest as it was, and a designated
+   *  Overlord that started before an update still holds the old file. A start that loaded this sha reads engaged and
+   *  install-behind, never unengaged: the soft `new-install` renewal restarts it on the new file at its next break, and the gate
+   *  never refuses it at step 6 meanwhile. Any other sha still reads unengaged. */
+  readonly constitutionPredecessorSha256: string | null;
 }
 
 /** The long-lived roles' compaction columns (C39): idle compaction off, the auto-compact point 10 points above the cap. */
@@ -106,7 +112,10 @@ const OVERLORD_SURFACE: LaunchSurface = {
   skills: ['ccrc-overlord'],
   stagedSkills: { 'ccrc-overlord': 'overlord-skill' },
   memory: 'lib/overlord-constitution.md',
-  constitutionSha256: '18a4028e19ec73a4bfbe63917ad0288b093762c03f24a3aba0bee0187fea5ebb',
+  constitutionSha256: '34b3082e41c247b9cf20c95142d182a87d8cdb9f6fe9a0b0d6789d3ace04ea18',
+  // The constitution before the rebrand's phase 3 said ccrc where it now says Overlord. Drop this (null) once no start report
+  // can carry it: once every designated Overlord has started again on the file above since the update that shipped it.
+  constitutionPredecessorSha256: '18a4028e19ec73a4bfbe63917ad0288b093762c03f24a3aba0bee0187fea5ebb',
 };
 
 export interface FleetRoleRow {

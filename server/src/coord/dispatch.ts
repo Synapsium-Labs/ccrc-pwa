@@ -8,7 +8,7 @@ import type { TurnVerdict } from './archiveDoor.js';
 import { fieldMeasured, readRegistryMeasured } from '../registry.js';
 import { readHookStateMeasured } from '../hookstate.js';
 import {
-  BROWSER_ROUTE_CAP, CCD_ARGV, CHILD_ARGV_CAP, KIT_ROUTE_CAP, ROUTE_ARGV_CAP, ROUTE_DEFAULT_CAP, capSupported, ccdCan, sweepDec, type ActorFlags,
+  BROWSER_ROUTE_CAP, CCD_ARGV, CHILD_ARGV_CAP, KIT_LIVE_CAP, KIT_ROUTE_CAP, ROUTE_ARGV_CAP, ROUTE_DEFAULT_CAP, capSupported, ccdCan, sweepDec, type ActorFlags,
 } from '../ccdargv.js';
 import { type AdvanceResult, type CoordStore } from './store.js';
 import type { KitRouteDecision } from '../kit/kitRoute.js';
@@ -102,7 +102,7 @@ export interface DispatchRunDeps {
    * file holds no kit store. Optional, and legitimately so: absent is exactly the `kit-launch` row minting nothing, which is
    * today's dispatch byte for byte, never a wrong kit.
    */
-  kitRoute?: (run: DispatchRun) => KitRouteDecision;
+  kitRoute?: (run: DispatchRun, liveArm: boolean) => KitRouteDecision;
   /**
    * Types the `/clear` a resumed worker is sent, and answers what the typing did (`sendPrompt`'s proof discipline,
    * with a human's draft stashed around it, D-5912). A PORT, for `turnVerdict`'s reason: `inject/send.ts` is L3,
@@ -669,7 +669,8 @@ async function spawnFresh(
   // THE KIT (Kit W2, D-9193): the mint-only route field `kit`, as `kitRouteFor` decided it. Sent only to a box that
   // advertises `kit-route-v1` and parses `--route` at all: an older ccd refuses an unknown field for the WHOLE `ws-add`, which
   // would stop the dispatch. Every omission is journalled, never a stop: in shadow a kit changes no launch.
-  const kit = deps.kitRoute?.(run) ?? { kind: 'none' as const };
+  // The mode is the decider's: this arm only reads whether the box advertises `kit-live-v1` (`capSupported`: no evidence refuses).
+  const kit = deps.kitRoute?.(run, capSupported(deps.fleetState, KIT_LIVE_CAP)) ?? { kind: 'none' as const };
   if (kit.kind === 'refused') {
     coord.recordRunEvent(run.id, 'coordinator', `kit-omitted:${kit.refusal}`);
     console.warn(`ccrc-server: kit: run ${run.id} minted without a kit: ${kit.refusal}`);

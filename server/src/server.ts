@@ -75,7 +75,9 @@ import { registerLedgerOperatorRoutes, waitingViewOf } from './coord/ledgersRout
 import { registerDecisionModelRoutes } from './coord/decisionModelRoutes.js';
 import { registerLabelCardRoutes } from './coord/labelCardRoutes.js';
 import { registerDocCommentsRoutes } from './coord/docCommentsRoutes.js';
-import { ownerFactsOf } from './coord/docCommentsStore.js';
+import {
+  acceptComment, listOf as listComments, ownerFactsOf, replayOf as commentReplayOf,
+} from './coord/docCommentsStore.js';
 import { registerOverlordActRoutes } from './coord/overlordActRoutes.js';
 import { actDoorsStoreOf } from './coord/overlordActsStore.js';
 import { labelCardStoreOf } from './coord/labelQueueStore.js';
@@ -93,7 +95,7 @@ import { createQuestions, type OperatorDoorDeps, type Questions } from './coord/
 import { heldFor } from './coord/heldFor.js';
 import { registerUpdateRoutes } from './update/routes.js';
 import {
-  artifactBytes, composeDocs, readPrimaryIndex, readTree, registerDocsArtifactRoutes, registerDocsFolderReadRoutes, registerDocsFolderRegistryRoutes,
+  artifactBytes, composeDocs, pinnedReadOver, readPrimaryIndex, readTree, registerDocsArtifactRoutes, registerDocsFolderReadRoutes, registerDocsFolderRegistryRoutes,
   registerDocsReadRoutes, registerDocsRefreshRoute, registerDocsSettingsRoutes,
 } from './docs/routes.js';
 import { registerReviewOpenRoute, registerReviewPageRoutes } from './review/routes.js';
@@ -368,6 +370,8 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/kit', '/api/kit/drift', '/api/kit/seed',
   // Comments on a document section's destination read (spec 2026-11-30 §10, SC1): a programme slug and a session id.
   '/api/doc-comments/destination',
+  // The console's list of its comments (SC2): the reader's words, a coordinator's answer and a label read from a document.
+  '/api/doc-comments',
   // The programmes on a flow (Flows wave 3a): each programme's title and (wave 3b) newest outcome, which its coordinator wrote.
   '/api/flows/:id/programmes',
 ]);
@@ -2591,13 +2595,24 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The operator's character choice (the Overlord face plan, Task 6), from its own file: two session-gated routes, no box token.
   registerFaceRoutes(app, { coord: deps.coord });
   registerFlowsRoutes(app, { coord: deps.coord });
-  // Comments on a document section's reader doors (spec 2026-11-30 §5, SC1): the destination read, behind the account gate, over
-  // the Docs index the server reads itself, the open store's owner facts, and one registry reading of the bound session.
+  // Comments on a document section's reader doors (spec 2026-11-30 §5, §6): the destination read (SC1), the send and the list
+  // (SC2), behind the account gate, over the Docs index the server reads itself, the committed whole read, the open store's
+  // methods (its one writer's transaction among them), and one registry reading of the bound session. No store: every
+  // store method throws, and the door answers `unavailable`.
+  const commentsDb = (): NonNullable<Deps['coord']> => {
+    if (deps.coord === undefined) throw new Error('doc comments: no coordination store');
+    return deps.coord;
+  };
   registerDocCommentsRoutes(app, {
     gate: accountGate,
     docsIndex: () => readPrimaryIndex(docs.readers, docs.lanes, new AbortController().signal),
     ownerFacts: (q) => (deps.coord === undefined ? { ok: false } : ownerFactsOf(deps.coord.db, q)),
     coordinatorReading: (s) => coordinatorReadingOf(deps.io, deps.cfg, s),
+    pinnedRead: pinnedReadOver(docs.readers, docs.lanes),
+    replayOf: (id) => commentReplayOf(commentsDb().db, id),
+    accept: (a) => acceptComment(commentsDb().db, commentsDb(), a),
+    list: (q) => listComments(commentsDb().db, q),
+    now: () => deps.time.clock.wall(),
   });
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.

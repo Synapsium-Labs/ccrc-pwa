@@ -4,7 +4,7 @@
 // L0's `LANE_ARM_TEXT`, read by name. The card at every width is `browser/shadow-lanes-card.browser.test.ts`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { KIT_LAUNCH_LANE, KIT_LAUNCH_SHADOW_LOG, LANE_ARM_TEXT as T, ROSTER_CARD_SHADOW_LOG, laneArmGate, type LaneArmQuizPending, type LaneArmQuizView, type LaneArmRowView, type LaneArmView } from '../../shared/lane-arm';
+import { KIT_LAUNCH_LANE, KIT_LAUNCH_SHADOW_LOG, LANE_ARM_CONFIRM_EXTRA, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT as T, ROSTER_CARD_SHADOW_LOG, laneArmGate, type LaneArmQuizPending, type LaneArmQuizView, type LaneArmRowView, type LaneArmView } from '../../shared/lane-arm';
 import { COORDINATOR_ROSTER_CARD_LIVE_MARKER } from '../../shared/switches';
 import { ShadowLanesSection } from '../src/fleet/ShadowLanesSection';
 import { asLaneArmConfirm, asLaneArmView, laneArmLines, laneArmQuizDate } from '../src/fleet/laneArmWords';
@@ -136,7 +136,7 @@ describe('Settings › Automation › Shadow lanes (D-8274)', () => {
     expect((own.getByRole('radio', { name: T.live }) as HTMLInputElement).disabled).toBe(false);
   });
 
-  it('the kit-launch row (Kit W2, Task 5) is listed after invariants, in its own words, with its gate sentence and the swap log as its shadow record (review 4421 F7)', async () => {
+  it('the kit-launch row (Kit W2) is listed after invariants, in its own words, ungated since PR B, with the swap log as its shadow record (review 4421 F7)', async () => {
     const I = T.rows.invariants;
     const K = T.rows[KIT_LAUNCH_LANE];
     vi.spyOn(api, 'laneArm').mockResolvedValue({ lanes: [row(), row({ lane: 'invariants', marker: null }), row({ lane: KIT_LAUNCH_LANE, marker: null })] });
@@ -147,12 +147,43 @@ describe('Settings › Automation › Shadow lanes (D-8274)', () => {
     const own = within(screen.getByRole('group', { name: K.legend }).parentElement!);
     expect(own.getByText(K.shadowNote)).toBeInTheDocument();
     expect(own.getByText(K.liveNote)).toBeInTheDocument();
-    // The gate: Live waits for the fleet box's live arm (PR B), and the card says so in the row's own sentence.
-    expect(laneArmGate(KIT_LAUNCH_LANE)).toBe(K.gate);
-    expect(K.gate).not.toBeNull();
-    expect(screen.getByText(K.gate!)).toBeInTheDocument();
+    // The gate is lifted (PR B: ccd's live arm ships): Live is enabled and the card draws no gate sentence.
+    expect(laneArmGate(KIT_LAUNCH_LANE)).toBeNull();
+    expect(K.gate).toBeNull();
+    expect((within(screen.getByRole('group', { name: K.legend })).getByRole('radio', { name: T.live }) as HTMLInputElement).disabled).toBe(false);
     expect(KIT_LAUNCH_SHADOW_LOG).toBe('~/.cc-sessions/swap.log');
+    expect(LANE_ARM_SHADOW_LOGS[KIT_LAUNCH_LANE]).toBe(KIT_LAUNCH_SHADOW_LOG);
     expect(screen.getByText(T.shadowLog(KIT_LAUNCH_SHADOW_LOG))).toBeInTheDocument();
+  });
+
+  it('the kit row\'s Live confirm sheet carries the swap log line and the row\'s own line; the roster row\'s sheet carries no extra line (Kit W2 PR B, open choice 4)', async () => {
+    const K = T.rows[KIT_LAUNCH_LANE];
+    const extra = LANE_ARM_CONFIRM_EXTRA[KIT_LAUNCH_LANE]!;
+    expect(extra).toMatch(/\w/);
+    const kitRow = row({ lane: KIT_LAUNCH_LANE, marker: null });
+    vi.spyOn(api, 'laneArm').mockResolvedValue({ lanes: [kitRow] });
+    vi.spyOn(api, 'setLaneArm').mockRejectedValueOnce(new ApiError(409, {
+      ok: false, error: 'confirm-required', lane: KIT_LAUNCH_LANE, confirmKey: 'kit-launch:shadow:0',
+      facts: { stored: 'shadow', updatedAt: 0, shadowLog: KIT_LAUNCH_SHADOW_LOG },
+    }));
+    mount();
+    await waitFor(() => expect(screen.getByRole('group', { name: K.legend })).toBeInTheDocument());
+    fireEvent.click(within(screen.getByRole('group', { name: K.legend })).getByRole('radio', { name: T.live }));
+    const sheet = await screen.findByRole('dialog', { name: T.confirmTitle });
+    for (const l of T.confirmLines(K.legend, KIT_LAUNCH_SHADOW_LOG, extra)) expect(within(sheet).getByText(l)).toBeInTheDocument();
+    expect(within(sheet).getByText(`Its shadow record is ${KIT_LAUNCH_SHADOW_LOG} on the fleet box; read it first if you have not.`)).toBeInTheDocument();
+    expect(within(sheet).getByText(extra)).toBeInTheDocument();
+    cleanup();
+
+    vi.restoreAllMocks();
+    vi.spyOn(api, 'laneArm').mockResolvedValue(view());
+    vi.spyOn(api, 'setLaneArm').mockRejectedValueOnce(confirm409());
+    mount();
+    await waitFor(() => expect(radio(T.shadow).checked).toBe(true));
+    fireEvent.click(radio(T.live));
+    const rosterSheet = await screen.findByRole('dialog', { name: T.confirmTitle });
+    expect(within(rosterSheet).queryByText(extra)).toBeNull();
+    expect(T.confirmLines(R.legend, ROSTER_CARD_SHADOW_LOG)).toHaveLength(3);
   });
 
   it('the continuity row carries no gate since the renewal act: its Live is enabled, and a lane-gated refusal from a server still says the server\'s reason (review 2003 F3)', async () => {

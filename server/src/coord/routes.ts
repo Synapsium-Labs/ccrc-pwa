@@ -1917,7 +1917,7 @@ export function registerCoordRoutes(
     const dispatchDeps: DispatchRunDeps = { coord, io: deps.io, cfg: deps.cfg, runCcd: deps.runCcd,
       fleetState: deps.fleetState, sendClear: clearSender({ tmux: deps.tmux, queue: deps.queue }),
       // Kit W2 (D-9193): the kit a fresh spawn is minted with, read from the `kit-launch` row and the kit store.
-      kitRoute: (r) => kitRouteForDispatch(coord, r),
+      kitRoute: (r, liveArm) => kitRouteForDispatch(coord, r, liveArm),
       // The one place a wrapper becomes a directory, called from L4 where the
       // config already lives. `dispatch.ts` declares the port instead of
       // importing `configDirFor` itself, because `config.ts` imports

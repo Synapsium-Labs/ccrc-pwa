@@ -362,6 +362,7 @@ _pane_statusline_seg	C3
 _pane_ctx_pct	C3
 _route_word_in	C1
 _route_any	C1
+_kit_entries_ok	C12
 _route_valid	C1
 _route_fable_shell	C1
 _lane_default_is_fable	C2
@@ -478,6 +479,12 @@ _profile_refused	C2
 _profile_spawn_compose	C2
 _advisor_spawn_compose	C2
 _kit_entries_digest	C12
+_kit_refused	C12
+_kit_live_journal	C12
+_kit_pin_read	C12
+_kit_unpinned_why	C12
+_kit_launch_ok	C12
+_kit_live_compose	C12
 _kit_spawn_compose	C12
 _compact_text_to	C3
 _ws_tmproot_witness_file	C4

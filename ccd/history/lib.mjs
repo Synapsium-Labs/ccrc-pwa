@@ -1924,7 +1924,8 @@ export function isHistoryCommand(command) {
   const m = /^\s*(\S+)\s+(\S+)/.exec(command);
   if (m === null) return false;
   const first = m[1].replace(/^(["'])(.*)\1$/, '$2');
-  return (first === 'ccrc' || first.endsWith('/ccrc')) && m[2] === 'history';
+  // `overlord` is ccrc's second name (rebrand phase 3, `commandNames` in shared/api.ts): its history reads are echoes too.
+  return ['ccrc', 'overlord'].some((n) => first === n || first.endsWith(`/${n}`)) && m[2] === 'history';
 }
 
 /** The text a user row's content begins with: the string itself, or its
