@@ -239,6 +239,65 @@ describe('hierarchy routes', () => {
     });
   });
 
+  describe('the rollout switch (D-9223)', () => {
+    const post = (payload: unknown) => app.inject({ method: 'POST', url: '/api/hierarchy/rollout', payload: payload as never });
+    const STATUS = { word: 'idle' };
+    const withStatus = async (status: unknown) => {
+      const app2 = Fastify();
+      registerHierarchyRoutes(app2, {
+        plan: planStorePort(db), serial: (fn) => fn(), presenceOf: () => 'unmeasured', by: () => 'device-a', now: () => 7,
+        migration: { stateOfProject: async () => ({ state: 'not-migrated', at: null, itemId: null }), rolloutStatus: () => status } as never,
+      });
+      await app2.ready();
+      const res = await app2.inject({ method: 'GET', url: '/api/hierarchy' });
+      await app2.close();
+      return res.json();
+    };
+
+    it('a body that is not exactly { value } is refused', async () => {
+      for (const bad of [{ value: 'maybe' }, { value: 'on', extra: 1 }, {}, { extra: 1 }, { value: 1 }]) {
+        const res = await post(bad);
+        expect([res.statusCode, res.json().error, res.json().detail]).toEqual([400, 'bad-request', 'body']);
+      }
+      expect(db.prepare('SELECT COUNT(*) AS n FROM linear_rollout').get()).toEqual({ n: 0 });
+    });
+
+    it('on and off persist and are answered', async () => {
+      for (const value of ['off', 'on'] as const) {
+        const res = await post({ value });
+        expect([res.statusCode, res.json()]).toEqual([200, { ok: true, rollout: { value, updatedAt: 7 } }]);
+        expect(db.prepare('SELECT choice, choiceBy FROM linear_rollout WHERE id = 1').get()).toMatchObject({ choice: value, choiceBy: 'device-a' });
+      }
+    });
+
+    it('GET carries rollout.status', async () => {
+      await post({ value: 'off' });
+      expect((await withStatus(STATUS)).rollout).toEqual({ value: 'off', updatedAt: 7, status: STATUS });
+    });
+
+    it('no status leaves rollout out', async () => {
+      expect(await withStatus(null)).not.toHaveProperty('rollout');
+      expect((await get()).json()).not.toHaveProperty('rollout');
+    });
+
+    it('an unreadable setting leaves rollout out', async () => {
+      db.prepare("INSERT INTO linear_rollout (id, choice) VALUES (1, 'weird')").run();
+      expect(await withStatus(STATUS)).not.toHaveProperty('rollout');
+    });
+
+    it('an unreadable read-back is write-failed', async () => {
+      const app2 = Fastify();
+      const plan = planStorePort(db);
+      registerHierarchyRoutes(app2, {
+        plan: { ...plan, rolloutSetting: () => ({ unreadable: true as const }) } as never, serial: (fn) => fn(), presenceOf: () => 'unmeasured', by: () => 'device-a', now: () => 7,
+      });
+      await app2.ready();
+      const res = await app2.inject({ method: 'POST', url: '/api/hierarchy/rollout', payload: { value: 'on' } });
+      await app2.close();
+      expect([res.statusCode, res.json().error]).toEqual([503, 'write-failed']);
+    });
+  });
+
   it("Reshape reads its workspace inside the serial, never before it (P5, D-9222)", async () => {
     const order: string[] = [];
     const app2 = Fastify();
