@@ -375,6 +375,8 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/doc-comments/destination',
   // The console's list of its comments (SC2): the reader's words, a coordinator's answer and a label read from a document.
   '/api/doc-comments',
+  // The coordinator's list of a programme's comments (SC3): no words and no label, but a document's path and a ref a person named.
+  '/api/programmes/:slug/doc-comments',
   // The programmes on a flow (Flows wave 3a): each programme's title, which its coordinator wrote.
   '/api/flows/:id/programmes',
 ]);

@@ -72,11 +72,12 @@ const TOKEN_DETAIL = {
 } as const;
 
 export function registerDocCommentsCoordRoutes(app: FastifyInstance, deps: DocCommentsCoordDeps): void {
-  /** The box token, first and before any await: 401 `unauthenticated` on anything but a match. */
-  const tokenOk = (req: FastifyRequest, reply: FastifyReply): boolean => {
+  /** The box token, first and before any await: 401 `unauthenticated` on anything but a match. Named as `coord/routes.ts` names
+   *  its own, so the box-token census (`routeRegistrations.ts#GATE_PATTERNS`) sees each handler's check. */
+  const requireMailToken = (req: FastifyRequest, reply: FastifyReply): boolean => {
     const v = checkMailToken(deps.mailToken(), req.headers[MAIL_TOKEN_HEADER], 'doc comments');
     if (v === 'ok') return true;
-    reply.code(401).send({ ok: false, error: 'unauthenticated', detail: TOKEN_DETAIL[v] });
+    refuseRoute(reply, 'unauthenticated', { detail: TOKEN_DETAIL[v] });
     return false;
   };
   const notYours = (reply: FastifyReply) => refuseRoute(reply, 'comment-not-yours', { detail: DOC_COMMENT_NOT_YOURS_DETAIL });
@@ -92,7 +93,7 @@ export function registerDocCommentsCoordRoutes(app: FastifyInstance, deps: DocCo
   };
 
   app.get('/api/programmes/:slug/doc-comments', { exposeHeadRoute: false }, async (req, reply) => {
-    if (!tokenOk(req, reply)) return reply;
+    if (!requireMailToken(req, reply)) return reply;
     const slug = (req.params as { slug: string }).slug;
     const who = parseCoordCaller(req.query);
     if (!isSlotSlug(slug) || who === null) return refuseRoute(reply, 'bad-request', { detail: 'a programme slug, byId and byUuid' });
@@ -109,7 +110,7 @@ export function registerDocCommentsCoordRoutes(app: FastifyInstance, deps: DocCo
   });
 
   app.post('/api/doc-comments/:id/read', async (req, reply) => {
-    if (!tokenOk(req, reply)) return reply;
+    if (!requireMailToken(req, reply)) return reply;
     const id = parseCommentId((req.params as { id: string }).id);
     const who = parseCoordCaller(req.body);
     if (id === null || who === null) return refuseRoute(reply, 'bad-request', { detail: 'a comment id, byId and byUuid' });
@@ -132,7 +133,7 @@ export function registerDocCommentsCoordRoutes(app: FastifyInstance, deps: DocCo
   });
 
   app.post('/api/doc-comments/:id/answer', async (req, reply) => {
-    if (!tokenOk(req, reply)) return reply;
+    if (!requireMailToken(req, reply)) return reply;
     const id = parseCommentId((req.params as { id: string }).id);
     const who = parseCoordCaller(req.body);
     const raw = (req.body as { text?: unknown } | null)?.text;
