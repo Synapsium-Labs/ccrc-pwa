@@ -17,6 +17,7 @@ import { CommandLayer } from '../src/command/CommandLayer';
 import { createFleetStore } from '../src/stores/fleet';
 import { createSessionStore } from '../src/stores/session';
 import { TEST_ROSTER } from './rosterFixture';
+import { sessionFacts } from '../src/fleet/sessionFacts';
 import { labelInName, namesWithoutTheirLabel, shownText } from './labelInName';
 
 afterEach(() => {
@@ -83,6 +84,15 @@ const renderHeader = (over: Partial<HeaderHostProps> = {}): HeaderHostProps => {
   const p = props(over);
   render(<SessionHeaderHost {...p} />);
   return p;
+};
+
+/** Open the overview card from the foot handle (the matchMedia shim answers a phone, so the card is the sheet): since wave D
+ *  the session's facts other than the title and the status are the card's. Needs a `CommandLayer` mounted, as the app's. */
+const openOverview = (): void => {
+  const handle = document.querySelector<HTMLElement>('.chat .overview-handle');
+  expect(handle, 'the foot handle').not.toBeNull();
+  act(() => { fireEvent.click(handle!); });
+  expect(screen.getByRole('dialog', { name: 'Overview' })).toBeInTheDocument();
 };
 
 // — SessionHeader —
@@ -233,10 +243,12 @@ describe('SessionHeader', () => {
     expect(screen.getByRole('heading', { name: 'ProjectC' })).toBeInTheDocument();
   });
 
+  // Wave D: the lane chip is the overview card's (its Session section), drawn from the same view.
   it('falls back to the id-derived identity before the fleet snapshot lands', () => {
     renderHeader({
       session: null,
       fallback: { title: 'ProjectC', wrapper: 'claude' },
+      card: true,
     });
     expect(screen.getByRole('heading', { name: 'ProjectC' })).toBeInTheDocument();
     expect(screen.getByText('team·max')).toBeInTheDocument();
@@ -258,6 +270,7 @@ describe('SessionHeader', () => {
     renderHeader({
       session: fleetSession({ model: null, effort: 'medium' }),
       queuedField: 'class',
+      card: true,
     });
     expect(screen.getByText('queued')).toBeInTheDocument();
     expect(document.querySelector('.route-queued')).toBeInTheDocument();
@@ -441,7 +454,9 @@ describe('SessionScreen repo label (board-placement wave 2, Task 7, R3)', () => 
         { name: 'ProjectC', workdir: '/root/projects/ProjectC', repo: { state: 'named', slug: 'example-org/example-repo' } },
       ]);
     });
-    render(<SessionScreen id="claude:ProjectC" store={store} fleet={fleet} />);
+    render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id="claude:ProjectC" store={store} fleet={fleet} /></>);
+    // Wave D: the repo chip is the overview card's, on a phone its sheet's, opened from the foot handle.
+    openOverview();
     expect(screen.getByText('example-org/example-repo')).toBeInTheDocument();
     expect(document.querySelector('.chip--repo')).not.toBeNull();
   });
@@ -750,7 +765,8 @@ describe("the session header's crumb", () => {
   // `branch` and the title prints the exact same string the branch metachip
   // would — a few pixels below it. The chip must not repeat it.
   it('suppresses the branch chip when it would repeat the title', () => {
-    const { container } = render(<SessionHeaderHost {...props({ session: fleetSession({
+    // With the overview card drawn (wave D: the chip is the card's), so the case reads a chip that could be there.
+    const { container } = render(<SessionHeaderHost {...props({ card: true, session: fleetSession({
       project: 'demo', workspace: 'quiet-basin', name: null, branch: 'ws/quiet-basin' }) })} />);
     expect(container.querySelector('.chat-title-text')).toHaveTextContent('ws/quiet-basin');
     expect(container.querySelector('.metachip--branch')).toBeNull();
@@ -760,8 +776,9 @@ describe("the session header's crumb", () => {
     expect(screen.getAllByText('ws/quiet-basin')).toHaveLength(1);
   });
 
+  // Wave D: the branch chip is the overview card's Session section's, drawn beside the header from the same view.
   it('keeps the branch chip once it differs from the title — two distinct elements', () => {
-    const { container } = render(<SessionHeaderHost {...props({ session: fleetSession({
+    const { container } = render(<SessionHeaderHost {...props({ card: true, session: fleetSession({
       project: 'demo', workspace: 'quiet-basin', name: 'refactor-auth', branch: 'ws/quiet-basin' }) })} />);
     const title = container.querySelector('.chat-title-text');
     const chip = container.querySelector('.metachip--branch');
@@ -776,10 +793,52 @@ describe("the session header's crumb", () => {
     // render exactly as it always has. (Not the common case in practice —
     // `branch` is usually only parsed for worktree sessions — but the fix
     // must not regress it if it ever occurs.)
-    const { container } = render(<SessionHeaderHost {...props({ session: fleetSession({
+    const { container } = render(<SessionHeaderHost {...props({ card: true, session: fleetSession({
       project: 'demo', workspace: null, name: null, branch: 'main', id: 'demo' }) })} />);
     expect(container.querySelector('.chat-crumb')).toBeNull();
     expect(container.querySelector('.metachip--branch')).toHaveTextContent('main');
+  });
+});
+
+// ONE LINE (session overview card, plan wave D, task D2; spec §2.1): the shared header holds the crumb and title, the status
+// word and its clock, the row's fault beside it, and the doors (Terminal, ⋯ More, the PR cap only where the session has
+// one, `esc` where no Escape key exists); the Overview button is placed by the session screen's card (wave B). Nothing
+// else: no meta row, chip, details row, coordination line or Goals key. Refined's chrome is held to the same line in
+// `refined-session.test.tsx`.
+describe('the one-line header (wave D)', () => {
+  const ws = fleetSession({
+    id: WS_ID, workspace: 'quiet-basin', model: 'model-x', effort: 'high', branch: 'feat/x', status: 'busy', bucket: 'working',
+    limits: { five: 97, seven: 10 }, tasks: { done: 1, total: 4, running: 1, active: null },
+  });
+  const facts = sessionFacts({ session: ws, now: Date.now(), roster: TEST_ROSTER });
+
+  it('holds the title, the status with its clock, the fault and the doors, and nothing else', () => {
+    stubPointer(false);
+    renderHeader({ session: ws, status: 'busy', statusUpdatedAt: Date.now() - 35_000, facts, repo: 'example/repo',
+      programme: { slug: 'prog-a', title: 'Programme A' } });
+    const head = document.querySelector('.chat-head')!;
+    // The row's label (`sessionLabel`: no chosen name, so the branch) under its project's crumb.
+    expect(head.querySelector('.chat-title')?.textContent).toBe('ProjectC›feat/x');
+    expect(head.querySelector('.chat-status .status-line')?.textContent).toMatch(/^working · 00:3\d$/);
+    expect(head.querySelector('.chat-status [data-marker="limit"]')?.textContent).toContain('limit 97%');
+    const doors = [...head.querySelectorAll('.keycap')].map((k) => k.getAttribute('aria-label'));
+    expect(doors).toEqual(['Terminal', 'More', expect.stringMatching(/pull request/i), 'Esc (Stop)']);
+    for (const gone of ['.chat-meta', '.chat-facts', '.chat-coord', '.metachip', '.chip', '.keycap--goals', '.chat-details-toggle']) {
+      expect(head.querySelector(gone), `${gone} in the header`).toBeNull();
+    }
+    expect(within(head as HTMLElement).queryByText('model-x')).toBeNull();
+    expect(within(head as HTMLElement).queryByText('example/repo')).toBeNull();
+    expect(within(head as HTMLElement).queryByRole('button', { name: /^Goals/ })).toBeNull();
+  });
+
+  it('a main checkout has no PR cap; a fine pointer has no esc cap; no marker, no fault', () => {
+    stubPointer(true);
+    const main = fleetSession({ status: 'idle' });
+    renderHeader({ session: main, facts: sessionFacts({ session: main, now: Date.now(), roster: TEST_ROSTER }) });
+    const head = document.querySelector('.chat-head')!;
+    expect([...head.querySelectorAll('.keycap')].map((k) => k.getAttribute('aria-label'))).toEqual(['Terminal', 'More']);
+    expect(head.querySelector('.chat-status [data-marker], .chat-status .sess-spawn')).toBeNull();
+    expect(head.querySelector('.chat-status .status-line')).not.toBeNull();
   });
 });
 
@@ -871,9 +930,10 @@ describe('the PR cap in the header', () => {
   });
 });
 
+// Wave D: the archived chip is the overview card's Session section's, drawn beside the header from the same view.
 describe('archived chip', () => {
   it('says the session is archived and names the PR', () => {
-    render(<SessionHeaderHost {...props({ session: fleetSession({
+    render(<SessionHeaderHost {...props({ card: true, session: fleetSession({
       workspace: 'quiet-basin', archivedAt: 1785300000,
       pr: { phase: 'merged', number: 42, url: 'u', title: 't', checks: null, checkNames: null,
         ahead: 3, reason: null, checkedAt: 1, mergedAt: 1, retryAt: null },
@@ -884,7 +944,7 @@ describe('archived chip', () => {
   });
 
   it('renders no chip for a live session', () => {
-    render(<SessionHeaderHost {...props({ session: fleetSession({ workspace: 'quiet-basin', archivedAt: null }) })} />);
+    render(<SessionHeaderHost {...props({ card: true, session: fleetSession({ workspace: 'quiet-basin', archivedAt: null }) })} />);
     expect(screen.queryByText(/^archived/)).not.toBeInTheDocument();
   });
 
@@ -892,7 +952,7 @@ describe('archived chip', () => {
     // Pins the ternary's OTHER branch — the first test above only exercises
     // the "PR known" half, so a mutant collapsing both to one string would
     // survive it.
-    render(<SessionHeaderHost {...props({ session: fleetSession({
+    render(<SessionHeaderHost {...props({ card: true, session: fleetSession({
       workspace: 'quiet-basin', archivedAt: 1785300000, pr: null,
     }) })} />);
     // The archived row is the server's (the fixture's archived rung: pane gone, bucket archived, C7j, D-7468), so the
@@ -905,7 +965,7 @@ describe('archived chip', () => {
   it('does not derive from pr.phase — a merged PR alone is not an archive', () => {
     // The context this chip exists for: a merged PR whose archive was
     // deferred (session busy, say) must not claim it was archived.
-    render(<SessionHeaderHost {...props({ session: fleetSession({
+    render(<SessionHeaderHost {...props({ card: true, session: fleetSession({
       workspace: 'quiet-basin', archivedAt: null,
       pr: { phase: 'merged', number: 42, url: 'u', title: 't', checks: null, checkNames: null,
         ahead: 3, reason: null, checkedAt: 1, mergedAt: 1, retryAt: null },
@@ -915,13 +975,14 @@ describe('archived chip', () => {
 });
 
 describe('the repo label in the session view (board-placement wave 2, Task 7, R3)', () => {
+  // Wave D: the repo chip is the overview card's Session section's.
   it('renders the repo unconditionally when it is known', () => {
-    renderHeader({ repo: 'example-org/example-repo' });
+    renderHeader({ repo: 'example-org/example-repo', card: true });
     expect(screen.getByText('example-org/example-repo')).toBeInTheDocument();
     expect(document.querySelector('.chip--repo')).not.toBeNull();
   });
   it('renders nothing when it is not — an older server, or a deep link before any fleet read (D-3013)', () => {
-    renderHeader({});
+    renderHeader({ card: true });
     expect(document.querySelector('.chip--repo')).toBeNull();
   });
 });
@@ -1269,13 +1330,14 @@ describe('a recent restart is named (D-5237)', () => {
   const row = (over: Partial<FleetSession> = {}): FleetSession => baseSession({
     id: 'lane-a:project-a', project: 'project-a', ...over,
   });
+  // Wave D: the restart chip is the overview card's Session section's; the header's fault is the row's marker.
   it('an oom end 3 minutes ago reads `restarted · out of memory · 3m ago`', () => {
-    renderHeader({ status: 'idle', session: row({ lastEnd: { at: Date.now() - 3 * 60_000 - 5_000, cause: 'oom' } }) });
+    renderHeader({ status: 'idle', card: true, session: row({ lastEnd: { at: Date.now() - 3 * 60_000 - 5_000, cause: 'oom' } }) });
     const chip = screen.getByText('restarted · out of memory · 3m ago');
     expect(chip.closest('[data-restart]')?.getAttribute('data-restart')).toBe('oom');
   });
   it('after an hour, or with no end, nothing', () => {
-    renderHeader({ status: 'idle', session: row({ lastEnd: { at: Date.now() - 61 * 60_000, cause: 'oom' } }) });
+    renderHeader({ status: 'idle', card: true, session: row({ lastEnd: { at: Date.now() - 61 * 60_000, cause: 'oom' } }) });
     expect(screen.queryByText(/^restarted · /)).not.toBeInTheDocument();
   });
 });
@@ -1311,13 +1373,14 @@ describe('the quiet "with coordinator" state (D-5296)', () => {
     const path = await import('node:path');
     const { ruleIn, declValue, stripComments } = await import('./cssRule');
     const css = stripComments(readFileSync(path.join(import.meta.dirname, '..', 'src', 'session', 'chat.css'), 'utf8'));
-    const name = ruleIn(css, '.chat-meta .status-line-name');
+    // Wave D: the status sits in the header's one line, in `.chat-status` (it was the meta row's first item).
+    const name = ruleIn(css, '.chat-status .status-line-name');
     expect(declValue(name, 'overflow-wrap')).toBe('anywhere');
     expect(declValue(name, 'overflow')).toBeNull();
     expect(declValue(name, 'text-overflow')).toBeNull();
     expect(declValue(name, 'white-space')).toBeNull();
-    expect(declValue(ruleIn(css, '.chat-meta .status-line--coordinator'), 'max-width')).toBe('calc(100% - 8px - var(--sp-2))');
-    expect(declValue(ruleIn(css, '.chat-meta:has(.status-line--coordinator)'), 'min-width')).toBe('0');
+    expect(declValue(ruleIn(css, '.chat-status .status-line--coordinator'), 'max-width')).toBe('calc(100% - 8px - var(--sp-2))');
+    expect(declValue(ruleIn(css, '.chat-status'), 'min-width')).toBe('0');
     renderHeader({ session: held(), status: 'idle' });
     expect(document.querySelector('.status-line--coordinator .status-line-name')?.textContent).toBe('· calm-mesa');
   });
@@ -1402,7 +1465,7 @@ describe('the quiet "with coordinator" state (D-5296)', () => {
     const path = await import('node:path');
     const { ruleIn, declValue, stripComments } = await import('./cssRule');
     const css = stripComments(readFileSync(path.join(import.meta.dirname, '..', 'src', 'session', 'chat.css'), 'utf8'));
-    const rule = ruleIn(css, '.chat-meta .status-line-name');
+    const rule = ruleIn(css, '.chat-status .status-line-name');
     expect(declValue(rule, 'overflow')).toBeNull();
     expect(declValue(rule, 'text-overflow')).toBeNull();
     expect(declValue(rule, 'display')).toBe('inline-block');
@@ -1470,7 +1533,9 @@ describe('SessionScreen: the coordination line (D-5527)', () => {
       // A frame as a current server sends it (D-7182, C7d): each session carries the run binding over these runs.
       fleet.setState({ sessions: withRunBinding(sessions, runs), runs: runs.map((r) => ({ ...r })), runsFrameSeen: true, conn: 'open' });
     });
-    render(<SessionScreen id={CHILD} store={store} fleet={fleet} />);
+    render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id={CHILD} store={store} fleet={fleet} /></>);
+    // Wave D: the coordination line and the details are the overview card's (its Programme and Session sections).
+    openOverview();
   };
   const child = baseSession({
     id: CHILD, project: 'project-b', workspace: 'quiet-river', role: 'child',
@@ -1479,13 +1544,18 @@ describe('SessionScreen: the coordination line (D-5527)', () => {
 
   // D-5545: the coordination row is clause boxes with NO separator glyph (a wrapped line never starts with a lone
   // `·`); the programme and the coordinator are links, the coordinator with its state; the run number is a detail.
-  const parts = (): string[] => [...document.querySelectorAll('.chat-coord > *')].map((e) => e.textContent ?? '');
-  const openDetails = (): void => { fireEvent.click(screen.getByRole('button', { name: 'Session details' })); };
+  // The clauses, less the programme's Goals door, which the card's Programme section draws last on the line (wave D).
+  const parts = (): string[] => [...document.querySelectorAll('.chat-coord > *:not(.chat-coord-goals)')].map((e) => e.textContent ?? '');
+  // The details are drawn in full in the card: no door to open (wave D).
+  const openDetails = (): void => { expect(screen.queryByRole('button', { name: 'Session details' })).toBeNull(); };
 
   it('a cross-project child: whose code, then its programme and its coordinator as links, the run in the details', () => {
     mount([baseSession({ id: COORD, project: 'project-a', name: 'the coordinator', role: 'coordinator' }), child]);
     expect(parts()).toEqual(['works on project-b', '≡port-api · wave 5 of 7', '⤴coordinator the coordinator · idle']);
     for (const p of parts()) expect(p.trimStart().startsWith('·')).toBe(false);
+    // The programme's Goals door, last on the line, once.
+    expect(document.querySelector('.chat-coord > :last-child')?.classList.contains('chat-coord-goals')).toBe(true);
+    expect(document.querySelectorAll('.chat-coord-goals')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Open the run board — port-api · wave 5 of 7' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open the coordinator — the coordinator' })).toBeInTheDocument();
     // ONE sentence with the fleet row's (`runSentence`): a work run "does one wave".

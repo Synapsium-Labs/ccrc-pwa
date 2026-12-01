@@ -13,10 +13,12 @@
 //   the pull's threshold off by one, or a pull down taken for a pull up "…opens from 32 px up, never at 31 or downward"
 //   the threshold changed without a visible decision .................. "…pins the pull at 32"
 //   the header's button drawn on a phone, or the handle at a desk ...... "…the handle is the phone's door"
+// And wave D (review 4536's carries): a crossing's focus move decided once, from the focus at the crossing:
+//   a move with the focus elsewhere, or between column and float ....... "on the new placement's door, only when…"
 import { describe, expect, it } from 'vitest';
 import {
-  OVERVIEW_COLUMN_MIN, OVERVIEW_FLOAT_WIDTH, PULL_OPEN_PX, overviewDoor, overviewHoldsStrips, overviewOpensOn,
-  overviewPlacement, pullOpens,
+  OVERVIEW_COLUMN_MIN, OVERVIEW_FLOAT_WIDTH, PULL_OPEN_PX, crossingFocusDoor, overviewDoor, overviewHoldsStrips,
+  overviewOpensOn, overviewPlacement, pullOpens,
 } from '../src/inspector/overviewPlacement';
 
 describe('overviewPlacement', () => {
@@ -76,5 +78,20 @@ describe('the pull on the handle (wave C, task C1)', () => {
 
   it('pins the pull at 32 px', () => {
     expect(PULL_OPEN_PX).toBe(32);
+  });
+});
+
+describe('where a crossing puts the focus (wave D, review 4536 carries)', () => {
+  it("on the new placement's door, only when the focus was on the card or its door and the crossing changes the door", () => {
+    expect(crossingFocusDoor('sheet', 'float', true)).toBe('header');
+    expect(crossingFocusDoor('sheet', 'column', true)).toBe('header');
+    expect(crossingFocusDoor('float', 'sheet', true)).toBe('handle');
+    expect(crossingFocusDoor('column', 'sheet', true)).toBe('handle');
+    for (const [from, to] of [['sheet', 'float'], ['float', 'sheet'], ['column', 'sheet']] as const) {
+      expect(crossingFocusDoor(from, to, false), `${from} to ${to}, the focus elsewhere`).toBeNull();
+    }
+    // Column and float share the header's door: the card's own fold and close move the focus there.
+    expect(crossingFocusDoor('column', 'float', true)).toBeNull();
+    expect(crossingFocusDoor('float', 'column', true)).toBeNull();
   });
 });

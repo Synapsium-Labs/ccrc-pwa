@@ -30,6 +30,7 @@ import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { RoleBadge, WARN_GLYPH } from '@overlord/ui';
 import { programmeWaveTail, type ChildRunContext } from './runWords';
 import { GraphChip, LastSpawnChip } from './chips';
+import type { SpawnChip } from './spawnWords';
 import {
   COORDINATOR_BADGE, PROGRAMME_BUDGET, cardFacts, headerMetaCells, heldWords, shortenByToken, type Fact, type MarkerKey,
   type SessionFactSet,
@@ -75,7 +76,7 @@ export function Fit({ full, short }: { full: string; short?: string | undefined 
   );
 }
 
-/** One attention marker. `short` on the card, the full text in the header; the full text always in `title`. */
+/** One attention marker. `short` on the card, the full text in the header's details; the full text always in `title`. */
 function Marker({ fact, full }: { fact: Fact; full: boolean }): ReactNode {
   const key = fact.key as MarkerKey;
   const tip = fact.title ?? fact.text;
@@ -90,6 +91,16 @@ function Marker({ fact, full }: { fact: Fact; full: boolean }): ReactNode {
       {full ? fact.text : (fact.short ?? fact.text)}
     </span>
   );
+}
+
+/** THE ROW'S ONE ATTENTION MARKER, shared (session overview card, plan wave D, task D1; spec §2.5, "the fault beside the
+ *  status"): the fleet row's marker cell and the session header's fault, drawn by this one renderer from the one choice
+ *  (`cardFacts(f).marker`; the header's `SessionHeaderView.fault` is exactly that), so the header and the row never
+ *  disagree. A failed spawn is the spawn chip (`LastSpawnChip`, which carries its `data-spawn`); every other marker is
+ *  `Marker` in its card form. `marker: null` draws nothing. */
+export function CardMarker({ marker, spawn }: { marker: Fact | null; spawn: SpawnChip | null }): ReactNode {
+  if (marker === null) return null;
+  return marker.key === 'spawn' ? <LastSpawnChip chip={spawn} /> : <Marker fact={marker} full={false} />;
 }
 
 export interface SessionMetaProps {
@@ -159,10 +170,7 @@ export function SessionMeta({
       <>
         <span className="sess-meta">
           <span className={`sess-state sess-state--${f.stateTone}`} title={glance.status.title}>{glance.status.text}</span>
-          {glance.marker !== null && glance.marker.key === 'spawn' && <LastSpawnChip chip={f.spawn} />}
-          {glance.marker !== null && glance.marker.key !== 'spawn' && (
-            <Marker fact={glance.marker} full={false} />
-          )}
+          <CardMarker marker={glance.marker} spawn={f.spawn} />
         </span>
         {(glance.role !== null || context !== null) && (
           <span className="sess-meta sess-meta--context" style={metaStyle}>

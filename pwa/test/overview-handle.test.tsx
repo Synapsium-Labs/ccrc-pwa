@@ -18,6 +18,13 @@
 //   the focus left on the body when a desk takes the handle or the open sheet away ......... "widening to a desk…"
 //   `i` announced on the open sheet's handle, or not on the closed one; the card's name
 //   pointing elsewhere than the float's button does ......................................... "the closed handle announces i…"
+// Wave D (review 4536's carries), red on main where said; the rest are held by the review's mutants:
+//   a widening that moves a focus that was never on the card (red on main: the body) ...... "widening … or on nothing…"
+//   the move made over a focus the reader put elsewhere meanwhile (the body check) ......... "a focus the reader puts…"
+//   a move left over after crossing back (the timer's cleanup) ............................. "crossing back to the phone…"
+//   a narrowing that drops a focus on the header's button or the float (red on main) ....... "narrowing a desk to a phone…"
+//   a pull ended by a cancel that keeps its mark (up-only clearing) ......................... "a pull that opened … cancel…"
+//   a lost pointer capture that leaves the pull running (red on main) ...................... "a lost pointer capture…"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { FleetSession } from '../../shared/api';

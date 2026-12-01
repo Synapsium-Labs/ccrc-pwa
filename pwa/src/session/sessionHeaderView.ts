@@ -4,7 +4,11 @@
 // a chip or its order changes in one place. It is the header's own derivation moved out, not a second one: the bucket
 // and its `dead` override, the status word, the chips in the order the header draws them, the ⋯ menu's items
 // (`sessionMenu`, the menu's own reader, each with its command id) and Stop's state. The hooks stay in the part: it
-// passes the clock (`now`, ticking at `headerTickMs`), the pointer query (`finePointer`) and the desk query (`desk`) in.
+// passes the clock (`now`, ticking at `headerTickMs`) and the pointer query (`finePointer`) in.
+//
+// The header draws one line from it (session overview card, plan wave D): the crumb and title, the status, the row's fault
+// (`fault`) and the doors. The other chips (`chips`: who it works for, the lane, the model and effort, the details…) are
+// the overview card's Session and Programme sections', read through `headerChip`, the one reader.
 import { advisorLineOf, type AdvisorLine } from '../fleet/advisorWords';
 import {
   backgroundWork, backgroundWords, isArchivedRow, sessionWithCoordinator, withCoordinatorWords,
@@ -16,9 +20,11 @@ import { accountLabel } from '../lib/accounts';
 import { sessionLabel } from '../fleet/sessionLabel';
 import { hibernatedSince } from '../fleet/hibernated';
 import { providerRetryNote } from '../fleet/providerRetryWords';
-import { contextFact, headerMetaHasCells, headerStatusWord, WAITING_ON_WORKERS_TITLE, waitingOnWorkers } from '../fleet/sessionFacts';
+import {
+  cardFacts, contextFact, headerMetaHasCells, headerStatusWord, WAITING_ON_WORKERS_TITLE, waitingOnWorkers,
+} from '../fleet/sessionFacts';
 import type { Coordination } from '../fleet/fleetTree';
-import type { SessionFactSet } from '../fleet/sessionFacts';
+import type { Fact, SessionFactSet } from '../fleet/sessionFacts';
 import { hasPrCap } from './prCap';
 import { liveStatus } from './liveStatus';
 import { sessionMenu, type SessionMenuEntry } from './sessionMenu';
@@ -43,8 +49,6 @@ export interface SessionHeaderViewInput {
   now: number;
   /** `(pointer: fine)`: where a physical Escape key exists the Stop cap is absent. */
   finePointer: boolean;
-  /** The desk query (`useDesk`, 900 px and wider): where the Goals door stands (`goals.slot`). Absent: below 900. */
-  desk?: boolean;
   /** The session's programme, its slug (`sessionProgramme`, read off its fleet row and the runs) and its title
    *  (`programmeTitle`), or `null`/absent: in none. */
   programme?: { readonly slug: string; readonly title: string } | null;
@@ -107,19 +111,15 @@ export interface SessionHeaderView {
   /** GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30): the door to the Goals page of the programme this
    *  session is in, through the one programme-path builder (`programmePath`), or `null`: a session in no programme, or one whose
    *  programme's slug the page would refuse (never a dead door). `label` is its accessible name and title, "Goals: <the
-   *  programme's title>", which begins with the word the door shows (review 1537 A10). */
-  goals: { href: string; label: string; slot: GoalsSlot } | null;
+   *  programme's title>", which begins with the word the door shows (review 1537 A10). One place draws it: the overview
+   *  card's Programme section, last on the coordination line (session overview card wave D; the header keeps one line). */
+  goals: { href: string; label: string } | null;
+  /** THE FAULT BESIDE THE STATUS (session overview card, plan wave D, task D1; spec §2.1 and §2.5): exactly the fleet row's
+   *  one attention marker, `cardFacts(facts).marker`, so a fault that needs attention now is seen without opening the card
+   *  and the header and the row never disagree. `null`: no marker, or no facts yet (before the first fleet frame). Both
+   *  draw it with `CardMarker`. */
+  fault: Fact | null;
 }
-
-/** Where the Goals door stands (desktop-polish PL11, D-7986; review 1537 F1 and review 1548 M5, ruled in fix rounds 1 and 2),
- *  in the shared header's terms; each skin's chrome draws the slot it is given:
- *    - `back-row`: below 900, a glyph-only key first of the doors on Back's row, which has room for it;
- *    - `coordination-line`: at a desk, last on the coordination line, the line that already names the programme;
- *    - `chip-row`: at a desk, when that line has no clause of its own (`hasCoordinationClause`: a coordinator that holds no
- *      run, whose runs bind its workers), after the last chip.
- *  At a desk the door costs the header at most its own row (its height and its row's gap), and below 900 nothing
- *  (`goals-door-height.browser.test.ts`). */
-export type GoalsSlot = 'back-row' | 'coordination-line' | 'chip-row';
 
 /** The details row's own facts, each `null` when the row has none to say (`SessionDetails` draws them in this order): a main
  *  checkout's name, the run this wave belongs to, a programme hold verbatim, the PR, an away lane, and the question it waits
@@ -247,7 +247,7 @@ export function deepLinkFallback(
 
 export function sessionHeaderView({
   session, status, statusUpdatedAt, queuedField = null, fallback, roster = [], repo = null, coordination = null,
-  facts = null, now, finePointer, desk = false, programme = null,
+  facts = null, now, finePointer, programme = null,
 }: SessionHeaderViewInput): SessionHeaderView {
   // Live stream status wins; the fleet snapshot fills in before it connects (`liveStatus`, the screen's one derivation).
   const st: SessionStatus | null = liveStatus(status, session);
@@ -342,10 +342,12 @@ export function sessionHeaderView({
   if (facts !== null) chips.push({ kind: 'details', facts, coordination });
   if (hasPrCap(session)) chips.push({ kind: 'pr', pr: session.pr });
 
-  const lined = facts !== null && hasCoordinationClause(facts, coordination);
-  const slot: GoalsSlot = !desk ? 'back-row' : lined ? 'coordination-line' : 'chip-row';
   const goals = programme !== null && programmeIsOpenable(programme.slug)
-    ? { href: programmePath(programme.slug), label: `Goals: ${programme.title}`, slot }
+    ? { href: programmePath(programme.slug), label: `Goals: ${programme.title}` }
     : null;
-  return { title, crumb, renames: workspace, coordinatorRole: facts?.coordinatorRole === true, chips, menu: sessionMenu(session), stop: { shown: !finePointer, enabled: busy }, goals };
+  const fault = facts === null ? null : cardFacts(facts).marker;
+  return {
+    title, crumb, renames: workspace, coordinatorRole: facts?.coordinatorRole === true, chips, menu: sessionMenu(session),
+    stop: { shown: !finePointer, enabled: busy }, goals, fault,
+  };
 }

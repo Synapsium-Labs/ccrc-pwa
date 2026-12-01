@@ -33,12 +33,19 @@
   background: var(--bg-surface);
 }
 /* At a desk the header's sides are the screen's one edge, `--chat-inset` (desktop polish wave 182): in its desk block below. */
+/* ONE LINE (session overview card, plan wave D): the title, then the status and the row's fault beside it
+   (`HeaderStatusLine`, `.chat-status`). Where the line is too narrow for both, the status wraps under the title rather than
+   squeezing it; the doors keep their own place. Every other fact is the overview card's. */
 .chat-title-wrap {
   flex: 1;
   min-width: 0;
-  display: grid;
-  gap: var(--sp-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--sp-3);
+  row-gap: var(--sp-1);
 }
+.chat-title-wrap > .chat-title { min-width: 0; }
 .chat-title {
   font: var(--weight-medium) var(--fs-base) / var(--lh-tight) var(--family-mono);
   color: var(--ink-primary);
@@ -79,16 +86,16 @@
    and, only for a single token wider than the column, inside it. The
    coordination row is clause boxes in a wrapping flex row with a gap and NO
    separator glyph, so a wrapped line never starts with, or holds, a lone `·`
-   (#633's leftover). The details row (`SessionDetails`) is the meta row's last,
-   full-width item: every fact the card dropped, each in full, its cells
-   wrapping at spaces; the fleet row's middots are dropped here for the same
-   reason the coordination row has none. Layout only — no colour declaration. */
+   (#633's leftover). The details row (`SessionDetails`, in the overview card's
+   Session section since wave D) is every fact the fleet row dropped, each in
+   full, its cells wrapping at spaces; the fleet row's middots are dropped here
+   for the same reason the coordination row has none. Layout only — no colour
+   declaration. */
 .chat-title { white-space: normal; overflow-wrap: break-word; text-overflow: clip; }
 .chat-crumb { overflow: visible; text-overflow: clip; }
 .chat-coord { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); row-gap: 2px; }
 @media (pointer: fine) {
-  .chat-coord .chat-coord-link,
-  .chat-meta .chat-details-toggle { min-height: 0; }
+  .chat-coord .chat-coord-link { min-height: 0; }
 }
 .chat-facts {
   flex-basis: 100%;
@@ -152,37 +159,40 @@
   .chat-head > .chat-back { margin-right: auto; }
   .chat-head > .chat-title-wrap { order: 1; flex-basis: 100%; }
 }
-/* ONE wrapping row: status, account, model, effort, branch. It was two fixed
-   rows, which spent a line of chat height on every screen to say what fits
-   comfortably on one. Narrow screens wrap it rather than reintroducing the row. */
-.chat-meta {
+/* The status beside the title (session overview card, plan wave D; it was the first item of the wrapping meta row, which
+   left the header with the chips): the lamp, the status word and its clock, and the row's fault (`CardMarker`, its ink
+   fleet.css's marker rule, the one the fleet row paints). One wrapping group, so the fault drops under the status before
+   it squeezes it. */
+.chat-status {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   flex-wrap: wrap;
-  row-gap: 5px;
+  row-gap: 2px;
+  min-width: 0;
 }
-.chat-meta .dot {
+.chat-status .dot {
   width: 6px;
   height: 6px;
 }
-.chat-meta .status-line {
+.chat-status .status-line,
+.chat-status > .sess-marker,
+.chat-status > .sess-spawn {
   font: var(--weight-regular) var(--fs-2xs) / 1 var(--family-mono);
   font-variant-numeric: tabular-nums;
 }
+.chat-status > .sess-marker,
+.chat-status > .sess-spawn { overflow-wrap: anywhere; min-width: 0; }
 /* D-5296, D-5390: `with coordinator · <parent>` is longer than the row's other
    words. Left alone it wrapped mid-name ("calm-/mesa") with the dot stranded
    on a row of its own (header 80 -> 104 px at 360 and 390, both skins, the
    same growth `working · N in background` has on main). Clamping it to one
    line kept 80 px but cut the phrase to "with…" at 360. So: it stays beside
-   the dot (`max-width` caps its size before the row wraps, and the title
-   column's grid track may shrink to the column), and it may break only before
+   the dot (`max-width` caps its size before the group wraps, and the group
+   may shrink to the title line), and it may break only before
    `· <parent>`, never inside the name: two short lines at phone width, one at
    laptop and wide. The full sentence is on `title`. */
-.chat-meta:has(.status-line--coordinator) {
-  min-width: 0;
-}
-.chat-meta .status-line--coordinator {
+.chat-status .status-line--coordinator {
   min-width: 0;
   max-width: calc(100% - 8px - var(--sp-2)); /* the dot's 8 px box (StatusDot's min-w-2) and the row gap */
   line-height: 1.2;
@@ -190,9 +200,8 @@
 /* D-5390, reversed by desktop polish T3c (D-6333): no chip text is ever cut. A long parent id (a
    `<wrapper>-<project>` main-checkout coordinator keeps its whole id) used to ellipsise inside the status line; it now
    shows whole and breaks inside only when it ALONE is wider than its row (`overflow-wrap`), the full id still on the
-   line's `title`. On Refined's phone rail (one sideways-scrolling row, `white-space: nowrap` inherited) it never
-   breaks at all and the rail scrolls to it. */
-.chat-meta .status-line-name {
+   line's `title`. */
+.chat-status .status-line-name {
   display: inline-block;
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -211,8 +220,8 @@
   color: var(--status-dead-text);
 }
 /* Model / effort / ultracode / branch chips, from the pane statusline. The
-   model + effort chips are tappable (open their choosers). They share the one
-   .chat-meta row above. */
+   model + effort chips are tappable (open their choosers). The overview card's
+   Session section draws them (wave D; the header's meta row held them before). */
 /* UNDER THE TAP FLOOR ON PURPOSE, as main has them: about 19px — `padding:
    3px 9px` around `--fs-2xs` at line-height 1, plus a hairline. The model and
    effort chips are live choosers, and the census records them UNDER with that
@@ -2267,20 +2276,18 @@ button.metachip:active {
 }
 
 /* GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30; review 1537 F1 and review 1548 F1 to F3, ruled in fix
-   rounds 1 and 2): the Goals door at a desk, on the coordination line or after the last chip (`SessionCoordination`, `GoalsSlot`,
-   `HeaderGoalsKey`). Its glyph is the line's own height, so it adds none to the line, and its word shows from 1280; below that
-   the glyph stands alone, with the door's `title` and accessible name, as the header's doors do below 900. Last on a line that
-   wraps, it costs the header at most its own row. Layout and type only: its ink is `.chat-coord-link`'s. */
+   rounds 1 and 2): the Goals door, last on the coordination line in the overview card's Programme section (session overview
+   card wave D; the header drew it until then). Its glyph is the line's own height, so it adds none to the line, and its word
+   shows from 1280; below that the glyph stands alone, with the door's `title` and accessible name. Layout and type only: its
+   ink is `.chat-coord-link`'s. */
 .chat-coord-goals svg { width: 1em; height: 1em; }
-/* On a fine pointer it is the line's height, as the line's links are (above). The links' reset reaches only a `.chat-coord`:
-   after the last chip, and last in Refined's desk rail, the door stands in `.chat-meta`, so it carries its own reset. */
+/* On a fine pointer it is the line's height, as the line's links are (above). The links' reset reaches only a link inside a
+   `.chat-coord`; the door carries its own, so it holds wherever the door stands. */
 @media (pointer: fine) {
   .chat-coord-goals { min-height: 0; }
 }
-/* On a touch screen the door takes the tap floor (the operator's ruling of 2026-10-15: a mouse keeps the header its base height,
-   a coarse pointer takes the floor): 44 px tall, as every door there is, and as wide, which the glyph alone is not. In a
-   phone's header that costs no height (Back's row, Refined's sideways rail); at a desk, where the door may be the first tall
-   item of its row, it costs the header at most its own row (review 1548 F2, ruled in fix round 2). */
+/* On a touch screen the door takes the tap floor (the operator's ruling of 2026-10-15: a mouse keeps a line its base height,
+   a coarse pointer takes the floor): 44 px tall, as every door there is, and as wide, which the glyph alone is not. */
 @media (pointer: coarse) {
   .chat-coord-goals { min-width: var(--tap-min); justify-content: center; }
 }

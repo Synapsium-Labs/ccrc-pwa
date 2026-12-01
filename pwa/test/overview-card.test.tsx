@@ -268,10 +268,10 @@ describe('the column (B3)', () => {
     expect(cardOpen(), 'the same screen, another session: open again').toBe(true);
   });
 
-  // The coordinator's ruling B (wave 213, 2026-11-30): until wave D slims the header, the card's Session section draws the
-  // fact chips only and the details (worktrees and their controls included) stay in the header, so every control and focus
-  // path is on the page once at every width.
-  it("at a column desk the details are drawn once, in the header; the card's Session section holds no details row", () => {
+  // Wave D (it was the coordinator's ruling B of wave 213 until then, with the details in the header): the header keeps
+  // one line, and the card's Session section draws the details, so every control and focus path is on the page once, in
+  // the card, at every width.
+  it("at a column desk the details are drawn once, in the card's Session section; the header holds none", () => {
     open(1920, 1400);
     act(() => useFleetStore.setState({
       sessions: [{ ...row(ID, 'quiet-basin'), held: 'waiting on the schema decision' }, row(OTHER, 'still-cove')],
@@ -279,11 +279,11 @@ describe('the column (B3)', () => {
     expect(cardOpen()).toBe(true);
     const details = [...document.querySelectorAll('.chat-facts')];
     expect(details, 'the details are drawn once').toHaveLength(1);
-    expect(header().contains(details[0]!), 'in the header').toBe(true);
     const session = card()!.querySelector('[data-section="session"]');
-    expect(session, "the card's Session section draws its chips").not.toBeNull();
-    expect(session!.querySelector('.chat-facts'), 'and no details row').toBeNull();
-    expect(session!.textContent).not.toContain('waiting on the schema decision');
+    expect(session, "the card's Session section").not.toBeNull();
+    expect(session!.contains(details[0]!), 'in the Session section').toBe(true);
+    expect(session!.textContent).toContain('waiting on the schema decision');
+    expect(header().querySelector('.chat-facts, .chat-coord, .metachip, .chat-meta'), 'the header holds none of them').toBeNull();
   });
 
   it("the folded rail's door opens the column again", () => {
