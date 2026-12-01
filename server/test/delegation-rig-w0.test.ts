@@ -1701,6 +1701,31 @@ describe('the Kit W3 role scenarios and the hand run (Task 6)', () => {
     expect(JSON.stringify(rep).split('KIT-W3-KIT-REPEAT-LANE-ENV-CANARY').length - 1).toBe(1);
   }, 120_000);
 
+  it('the bypass-write pair: A leaves the skip key out of the lane\'s settings, B passes it in the kit launch\'s own --settings file and answers no dialog', () => {
+    const a = readKit('kit-w3-bypass-write-a');
+    const b = readKit('kit-w3-bypass-write-b');
+    for (const n of ['kit-w3-bypass-write-a', 'kit-w3-bypass-write-b'])
+      expect(rigsh(['check-scenario', path.join(RIG, 'scenarios-overlord', `${n}.json`)]).status, n).toBe(0);
+    expect(a.scenario).toBe('kit-w3-bypass-write-a');
+    expect(b.scenario).toBe('kit-w3-bypass-write-b');
+    expect(a.launch.settings.skipDangerousModePermissionPrompt, 'A: the lane has no skip key').toBeUndefined();
+    expect(b.launch.settings.skipDangerousModePermissionPrompt, 'B: the lane keeps it, as today').toBe(true);
+    // A launches on ccd's composed settings file; B on a run-root file that carries the key
+    expect(a.kitLiveSettings).toBe(true);
+    expect(b.kitLiveSettings).toBeUndefined();
+    const bFile = JSON.parse((b.launch.files as KitFile[]).find((x) => x.path === 'kit-w3-bypass-settings.json')?.text as string);
+    expect(bFile.skipDangerousModePermissionPrompt).toBe(true);
+    expect((b.launch.args as string[])[(b.launch.args as string[]).indexOf('--settings') + 1]).toBe('@RIG_ROOT@/kit-w3-bypass-settings.json');
+    const keysOf = (s: Record<string, any>): string[] => (s.steps as Record<string, any>[]).flatMap((x) => (x.keys ?? []) as string[]);
+    expect(keysOf(a), 'A answers the dialog').toEqual(['Down', 'Enter', 'Enter', 'Enter']);
+    expect(keysOf(b), 'B answers none: only the prompt and /exit Enters').toEqual(['Enter', 'Enter']);
+    for (const s of [a, b]) {
+      expect(s.hashHome).toBe(true);
+      expect((s.steps as Record<string, any>[]).filter((x) => x.relaunch !== undefined)).toEqual([]);
+      expect(s.launch.args).toContain('--setting-sources');
+    }
+  }, 120_000);
+
   it('the baseline first launch is the same home with no kit: no kit flag, no kit settings, hashHome, one prompt', () => {
     const base = readKit('kit-w3-baseline-first-launch');
     expect(rigsh(['check-scenario', path.join(RIG, 'scenarios-overlord', 'kit-w3-baseline-first-launch.json')]).status).toBe(0);
