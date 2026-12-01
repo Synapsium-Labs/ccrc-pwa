@@ -383,8 +383,13 @@ Evidence for this round, at the fix round's code, each run alone through the sup
 Built on `main` at `422d683989` (wave 214, #3931). Plan wave E (E1, E2, E3), the operator's word of 2026-11-29 ("landing
 line could move over there too") and the coordinator's ruling 4: the project's landing line moves from the project card
 in the left panel into the session overview card's Landing section, between Pull requests and Tasks, and the project
-card keeps a one-line marker that opens the same view. E1 and E3 were built first; E2 fills the card's `landingSlot`,
-which wave C's #3949 holds, after that pull request has merged.
+card keeps a one-line marker that opens the same view.
+
+**E2 is deferred to a later wave** (the coordinator's word of 2026-12-01, mail 45561). E2 fills the card's `landingSlot`
+in `OverviewCard.tsx`, which wave C's #3949 holds and which is in its own fix round; rather than hold this wave, it ships
+E1, the poll's move to the chrome, D-9224's fix and E3, and E2 is briefed as a wave of its own once #3949 has merged.
+Until then the line is reachable on every project from the card's marker and its sheet, ruling 4's view; nothing yet
+reads `mine` outside its tests, and the Landing section, `LandingSection.tsx`, is not built.
 
 ## 1. What each task did
 
@@ -419,11 +424,105 @@ which wave C's #3949 holds, after that pull request has merged.
   Landing section read `chrome.landingLines`; the move is its own characterised commit.
 - **D-9224: A**, fix it at its one owner, the Sheet's focus hook, in a commit of its own before E3's, red first.
 
+## 3. Red first, and the mutants
+
+Each case below was run and seen failing before the code it guards existed, through the supported runner with the local
+flag:
+
+- E1, `landing-line-view.test.ts` ("this session's PR in the line (wave 216)"): "landingRowOfPr: the session's PR found
+  is its row, as the card draws it", "landingRowOfPr: a PR not in the line, and no PR, are null", "the summary reads the
+  session's PR and its role first, then the line's summary unchanged", "no PR, or one not in the line, leaves the
+  summary exactly as today; an empty paused line still has none".
+- E1, `landing-line.test.tsx` ("the open session's PR (wave 216)"): "open: only the session's row carries data-mine, and
+  it alone is tagged as this session", "rolled up: the summary reads the session's PR and its role first". Its third
+  case ("no mine, a null mine, and a PR not in the line each draw as today") passed before and after, as a
+  characterisation should.
+- E3, `landing-line-view.test.ts` ("the project card's marker (wave 216)"): "no state and none draw no marker", "a line
+  says how many entries are in it, whatever its status or rows' roles", "an operator pause on an empty line says the
+  line is paused", "a stale line keeps the marker of the line it last read", "the hold part is the marker's presence:
+  empty without one, one letter with one, whatever the line holds".
+- E3, `landing-line-hold.test.tsx` ("the project card draws its line's marker, never the line (wave 216)"): "no card in
+  the list draws a landing line region; each card with a line draws its one marker, with the count", "the marker opens
+  the same view in a sheet: the line, its pause control and its Withdraw doors; closing gives focus back", "the
+  fold-state key is read in the sheet: a line opened there is open the next time the sheet opens", "the sheet stays
+  open when a re-read empties the line, and says so".
+- E3, `project-card.test.tsx` ("the landing line's marker on the card (wave 216)"): "a line state draws the marker, not
+  the line, between the card's head and its body", "a collapsed card still draws it", "the marker opens the line in a
+  sheet named for the project".
+- D-9224, `sheet-stacked-focus.test.tsx` (new): "drawn inside it: the new sheet takes the focus", "drawn beside it: the
+  new sheet takes the focus", "the new sheet's own first focus (initialFocus) is honoured over an open sheet". The two
+  give-back cases passed before and after.
+- The landing browser file's two "focus moved into the sheet" checks failed in all 20 runs of its first family before
+  D-9224's fix.
+
+Twelve mutants, each one edit on a scratch clone under the session's temp root at `b0273ebc2c` (E3 before the reorder
+below, the same code), each against the suites named, each killed by a named case: `landingRowOfPr` never finds;
+`landingSummaryFor` without the lead; the marker's two words swapped; the split ignoring the marker
+(`fleet-empty-projects`: the entry-keeps-it-listed case and the withdraw case); the hold part always empty; no
+`data-mine`; no "this session" tag; the summary drawn without `mine`; the marker gone while its sheet is open over an
+emptied line; no focus fallback after an emptied close (`fleet-empty-projects`' withdraw case); the card drawing the line
+again beside its marker; the marker opening no sheet. A first round ran on a clone whose `node_modules` were links into
+the workspace, where `fleet-empty-projects` cannot load (Vite refuses a file outside the clone), so its two mutants read
+"killed" with no case named; the clone was given its own install and every mutant run again.
+
+## 4. Evidence
+
+At the pushed code, each run through the supported runner with the local flag, in the foreground:
+
+| What | Result |
+|---|---|
+| The whole pwa suite, its first full run after the code was complete | 734 files, 24,478 green, 2 skipped |
+| Each changed or added pwa suite alone: `landing-line-view`, `landing-line`, `landing-line-hold`, `project-card`, `fleet-empty-projects`, `sheet-stacked-focus`; and alone the ones beside them: `landing-line-rolled-up`, `use-landing-lines`, `rollup`, `sheet-focus`, `contrast`, `review-contrast` | 50, 32, 5, 117, 41, 5; 26, 11, 47, 17, 382, 7 green |
+| Every pwa suite that opens a `Sheet` (179 files found as text), on D-9224's fix | every case green (the whole-suite run above includes them) |
+| The pwa type check (src, test and browser) and the ui type check | clean, clean |
+| The ui stories build (`build-storybook`) | built |
+| `storybook-a11y` (axe over the stories in both skins) | **unmeasured** here: it needs a Playwright browser install, which this wave does not run against the shared browser cache; CI's advisory job is its measure |
+| Browser files, each alone, on this box's Chromium: `landing-line` | 104 green (its two "focus moved into the sheet" checks fail in all 20 runs of the first family without D-9224's fix) |
+| Browser files that open sheets, each alone: `sheet-stack-hide`, `confirm-focus`, `limit-wait-row`, `add-project-sheet`, `delegation-adopt-card`, `models-sheet`, `model-sheet-labels`, `waiting-close-run`, `waiting-doors`, `waiting-controls`, `ask-surface`, `testbox-manage`, `shadow-lanes-card`, `linear-workspaces`, `delegation-rows`, `auth-resume` | 10, 16, 78, 7, 36, 8, 16, 18, 28, 134, 42, 60, 16, 16, 76, 16 green |
+| Browser files that read the project card, each alone: `fleet-empty-projects`, `fleet-reconnecting`, `refined-phone`, `row-fit` | 10, 8, 55, 133 green |
+| The server's ring guards (`pwa-one-owner` among them), single-definition, growth, anchors, citations, D-TBD, ownership, deviation refs and the ledger guard's suite | 75 files, 2,083 green, 3 skipped, against a fresh `origin/main` (`7ce61d5395`); the deviation floor case was red once, with D-9224 defined only here, and is green with its dated plan |
+| The merge probe against `main` at `7ce61d5395` (#3946) | exit 0: no absorb |
+
+The browser files run for real only in the merge queue, which is their arbiter. The two new files, `LandingMarker.tsx`
+and `sheet-stacked-focus.test.tsx`, import the design system by its former name, `@ccrc/ui`: this branch is on `main`
+from before #3946's rename, where the new name does not resolve, and the former one still links to the same folder.
+
+## 5. The before and after screenshots
+
+Taken from the browser tests' own fixture app (`browser/app.ts`, served from a production build) by a scratch browser
+file that is not committed: `project-a` with three entries (one next to land, one in line, one sent back) and
+`project-b` with none, at 390 and 1440 px, both skins, the light palette, once at `main` (`422d683989`) and once at this
+branch's code (E3). Saved under the session's temp root:
+
+- before, the project card with its rolled-up line: `<temp root>/e216/shots/landing-before-card-<skin>-<width>.png`
+- after, the project card with its marker: `<temp root>/e216/shots/landing-after-card-<skin>-<width>.png`
+- after, the marker's sheet open over the fleet: `<temp root>/e216/shots/landing-after-sheet-<skin>-<width>.png`
+
+The card loses the line's title, status and summary (three lines) for one line, "3 in the landing line", which opens
+the same line, its title, status and summary, in the sheet. The overview card's Landing section is E2's, pictured with
+it.
+
 ## 6. For the ledger
 
-### Deviations found
+- The plan's E2 line "It reads `useLandingLines({ projects: [project] })`" reads "it reads `chrome.landingLines`" under
+  the Q2 ruling: a second call would be a second poll of the project at a desk, where the left panel and the session are
+  mounted together.
+- The plan's E3 files name `landing-line-rolled-up.test.tsx`; it is unchanged, because it draws `LandingLine` beside a
+  stand-in card, and `LandingLine` is unchanged in E3.
+- `fleet-empty-projects`' withdraw case no longer asserts that the focus is inside the withdraw sheet: jsdom moves no
+  focus into any sheet stacked over another, even with D-9224's fix (measured with two bare sheets, nested and sibling),
+  so that check is the landing browser file's, where it passes.
+- The project card keeps its section ref: it is the marker's focus fallback when the sheet closes over an emptied line.
+- The commits were reordered once, before any push, so D-9224's fix comes before E3's commit as the ruling asks: the
+  final tree is the same.
 
-- **D-9224** — a `Sheet` opened while another `Sheet` is open never took the focus. `useSheetFocus`
+### The deviation this wave found
+
+D-9224 is defined in its own dated plan, `docs/superpowers/plans/2026-12-01-sheet-stacked-focus.md` (the coordinator's
+ruling B, call 2541), because the deviation floor guard counts definitions under `docs/superpowers/plans/` only; this
+note cites it and does not define it.
+
+What it is: a `Sheet` opened while another `Sheet` is open never took the focus. `useSheetFocus`
   (`ui/src/primitives/sheet.tsx`) moved the focus from the new panel's callback ref, during the commit, before the new
   dialog's focus scope was on Radix's stack; the open sheet's trap was still live, saw the focus leave its container and
   pulled it back to the control that opened the new sheet, which the new sheet then hid from assistive tech. Measured in
