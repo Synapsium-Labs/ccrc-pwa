@@ -380,6 +380,111 @@ Measured on the round's tree, through the test slice:
   `content-focus-ring`, `chat-links`, `sheet-desktop-arm`, `sheet-focus-ring`, `sheet-footer`, `sheet-stack-hide`,
   `confirm-focus`, `page-head-focus` and `refined-bar`: 9 files, 225 passed.
 
+## Fix round 2: the merge queue's ejection, a sheet that lost the focus to the reader frame
+
+The merge queue ejected the accepted tip on the browser suite's first shard: at 390 px, refined, light, the case "Escape
+closes the external-link sheet first, then the drawer" waited 10 s for the sheet to hold the focus, and it did not. The
+same case passed at 1280 px in the same job, and the next case, with the same click, passed at 390 px.
+
+**The cause.** A click in the Docs reader's frame (a sandboxed `srcdoc` frame that Chrome runs in its own process) gives
+the frame the focus at its mousedown, and the page hears of that from the browser asynchronously. The two orders, from a
+page-side and a frame-side record on one clock:
+- **Usually (every passing run):** frame mousedown and focus, then about 1 ms later the page's focusout to no target and
+  its window blur, then the frame's click; the frame's link message opens the external-link sheet, Radix fires the
+  panel's mount autofocus, and the panel takes the focus (the page's window focus, the panel's focusin, the frame's blur).
+- **The failure:** frame mousedown, focus and click; the sheet opens and the panel takes the focus; THEN the page's
+  focusout from the panel to no target and its window blur. The browser applied the frame's mousedown focus after the
+  page had moved the focus into the sheet. The iframe is the page's active element, and the frame keeps the focus.
+
+Radix's focus trap ignores every focusout with no related target (a tab or window switch looks the same to it), so
+nothing took the focus back: the sheet stood open while Escape and Tab went to the frame.
+
+**Not the browser's version.** The queue's browser is Chromium 158.0.8127.36, and the local leg's is Chrome for Testing
+153.0.8010.12. Chrome for Testing 158.0.8127.36 was downloaded from its official distribution into the session's temp
+root only (`chrome-linux64.zip`, 208062943 bytes, sha256
+`dba9cc838e1ce269c33ea68170881127bd15d078fc3ca5891c90802819a4d7c7`; the test driver's own pinned build, 156, was not on
+the box) and removed after the measurements. The natural race came once in about 47 runs on 158 and once in about 72 on
+153 (CPU throttle at 1, 4, 6 and 20 times, the page's main thread held over the click, fresh sessions of the case's own
+steps), and once more on 153 at a new case's first focus check. Every failure showed the second order.
+
+**On `main` without the drawer: yes.** The plain Docs page runs `main`'s own reader frame, `ReaderLinkSheet` and plain
+Sheet, which this branch does not change. With the order forced there, the sheet loses the focus the same way. The drawer
+only changes when the focus moves into a sheet over an open sheet (D-9224), not whether a late blur can take it.
+
+**Who can meet it.** Anyone whose click in the reader frame opens a sheet while the browser's notice lags behind the
+frame's message. A synthetic click leaves the notice about 7 ms. A person's click has its mousedown-to-mouseup gap
+first (tens of milliseconds to over a hundred), so for a person the browser must lag beyond that: rare, possible on a busy
+device. A pointer user is unaffected. A keyboard user has the sheet open with the keys in the frame. The frame never calls
+`focus()` itself (measured).
+
+**Ruled out first** (70 runs on 153 without a failure): the frame taking the focus back by script; the autofocus event not
+firing; the "over an open layer" test misreading at the ref; `inert` (only reader mode sets it, and the drawer never uses
+it); the drawer's own trap (Radix pauses it before the new panel's autofocus).
+
+**The fix, in the shared hook with its owner's agreement** (`ui/src/primitives/sheet.tsx`, `useSheetFocus`). While a sheet
+is open, the hook listens for the window's blur. When the active element is then an iframe outside the panel and this panel
+is the topmost open dialog (`topmostLayer`), it focuses the panel again at the next animation frame. It checks the same test
+again there, and it never uses the path that records an opener, so the give-back still goes to the opener. A second blur
+before that frame replaces it, and the sheet's close cancels it: once per blur, no retry. The open-autofocus timing and the
+stacked-sheet focus are untouched. Why the next frame, measured in real Chrome on the forced order:
+- the panel focused inside the blur handler, or in a microtask of it: the panel becomes the page's active element, but the
+  frame still reads as focused and Escape does not close the sheet;
+- at the next animation frame, or in a zero-delay timeout: the frame reads as unfocused and Escape closes it.
+
+The first version focused inside the handler and passed a check that read the page's active element alone. The check now
+asks the frame too, which turned that version red, and the next-frame version green.
+
+Every Sheet is modal (both arms mount vaul's `Drawer` with its default; nothing in the app or the design system passes
+`modal`), so no sheet lets a person focus a frame outside it on purpose, and the hook never fights such a choice.
+
+**Tests**, in `pwa/browser/docs-drawer.browser.test.ts`:
+- **The queue's case** carries a diagnostic, test-only: when the sheet does not hold the focus within the same 10 s poll,
+  with no retry, the failure names the page's active element, whether the page and the reader frame each read as focused
+  and visible, the frame's active element, and both focus records in order. It caught the first local failure. The sheet
+  holds the focus when its element is the page's active one and the frame does not read as focused.
+- **Red first, with the order forced:** the external-link sheet over the drawer, and the same sheet over the plain Docs
+  page. Once the sheet holds the focus, the frame focuses its link under the test's user activation, which reaches the
+  page as the same events as the late notice. Over the drawer, the case then closes the top sheet with Escape, and the
+  focus goes back into the drawer under it.
+- **Controls:**
+  - a frame inside the open drawer keeps the focus a click gave it;
+  - after the sheet is cancelled, the drawer's frame keeps a focus it takes;
+  - a switch away and back moves no focus. Headless Chrome sends a page no blur on a switch (measured), so the case sends
+    the window's blur and focus itself.
+- **No "closing" case:** the reader's sheets leave the page in the first animation frame after their close (measured), so
+  no sheet outside a frame is ever mounted and closing. The listener also ends with `open`.
+
+**Measured on this tree**, through the test slice:
+- the design system's and the app's typechecks exit 0;
+- the queue's case, 50 times on Chrome 158 with the fix: 50 passed (against about 1 in 47 failing without it);
+- in real Chrome 158, `docs-drawer.browser` whole: 86 passed (76, the forced pair and the three controls at both widths);
+- in jsdom, 62 files, 2294 passed: `abandon-sheet` 78, `account-pool-sheet` 16, `add-project-sheet` 42,
+  `add-workspace-sheet` 36, `archive-conflict-sheet` 29, `archive-sheet` 53, `artifact-sheet` 57, `chatgpt-sheet` 44,
+  `connect-sheet` 41, `dialog-sheet` 161, `docs-drawer-history` 18, `docs-drawer-seam` 48, `docs-drawer` 27,
+  `docs-export-sheet` 21, `docs-share-sheet` 24, `drawer-docs-host` 32, `drawer-entry` 17, `drawer-keybar` 153,
+  `drawer-model-equals-capture` 72, `drawer-paste` 56, `drawer-synthetic-screens` 38, `drawer-view` 44,
+  `drawer-window-sized` 13, `focus-ring` 11, `group-abandon-sheet` 13, `keep-run-sheet` 6, `landing-withdraw-sheet` 20,
+  `lift-cap-sheet` 13, `models-sheet-words` 44, `models-sheet` 101, `move-sessions-sheet` 20, `new-session-sheet` 59,
+  `overturn-sheet` 14, `overview-card` 35, `overview-handle` 11, `overview-placement` 9, `overview-sections` 37,
+  `pool-sheet` 26, `pr-sheet` 66, `quick-confirm-focus` 6, `reap-sheet` 94, `reauth-sheet` 41, `remove-sheet` 11,
+  `rename-sheet` 42, `resume-sheet` 54, `secret-field-sheets` 10, `session-actions-sheet` 77, `sheet-desktop-arm` 18,
+  `sheet-focus` 17, `sheet-footer` 13, `sheet-full-chrome` 4, `sheet-handle-only` 5, `sheet-keyboard-once` 2,
+  `sheet-motion` 6, `sheet-ring-room` 2, `sheet-stacked-focus` 7, `sheet-stops` 58, `sheet-trap-hide` 73,
+  `sign-in-sheet` 19, `swap-sheet` 62, `update-move-sheet` 52, `whats-new-sheet` 16;
+- in real Chrome 158, 23 files, 467 passed: `abandon-sheet` 24, `add-project-sheet` 7, `archive-claims-sheet` 32,
+  `chat-links` 14, `chatgpt-sheet` 32, `confirm-focus` 16, `connect-sheet` 20, `content-focus-ring` 32,
+  `drawer-prompt-glyph` 16, `model-sheet-labels` 16, `models-sheet-anthropic` 3, `models-sheet` 8, `overview-card` 24,
+  `overview-phone` 8, `page-head-focus` 16, `reauth-sheet` 20, `refined-bar` 29, `remove-sheet` 16,
+  `sheet-desktop-arm` 40, `sheet-focus-ring` 32, `sheet-footer` 36, `sheet-stack-hide` 10, `sign-in-sheet` 16.
+
+**Four 90-second waits for the drawer's reader**, in about 150 probe runs, apart from the focus:
+- two on Chrome 153, in one run where the test slice's memory cap killed a process (CPU x1 and x4);
+- one on Chrome 158 at a 6-times CPU throttle;
+- one on Chrome 158 whose drawer opened unthrottled, in a run with no memory-cap kill, on a box shared with other
+  sessions' test runs.
+
+None was in the queue's log, and none came in the runs after.
+
 ## Deviations and notes for the ledger
 
 - No deviation number was needed. Against the plan as merged, these are as-built details the plan now names: the `stops`
@@ -391,4 +496,7 @@ Measured on the round's tree, through the test slice:
 - One departure from the plan's order, recorded with no number by the coordinator's ruling on the review of wave 2:
   `docs-drawer.test.tsx` (Task 2.5) and `docs-drawer-seam.test.tsx` (Task 2.6) were written after the code, and their
   mutation rows stand as the proof. The fix round's own cases ran red first.
+- Fix round 2 changes the shared sheet focus hook (`useSheetFocus`, whose open-autofocus timing is D-9224's) with its
+  owner's agreement, given through the coordinator. The change adds the next-frame refocus and `topmostLayer`; the owner's
+  lines are unchanged. The defect it fixes is on `main` without the drawer too.
 - The plan and this note are edited by several commits of this branch; the head commit of the push carries `Ledger-Edit:`.
