@@ -500,9 +500,11 @@ const sectionFocusAt = (): string => {
   if (a.closest('[role="dialog"]:not(:has(#overview))') !== null) return `dialog: ${(a.textContent ?? '').trim() || a.getAttribute('aria-label') || a.tagName}`;
   if (a.classList.contains('proj-work-controls')) return `box: ${a.getAttribute('aria-label') ?? ''}`;
   if (a.matches('.sess-worktrees > .sess-entries-note')) return 'section heading';
-  // The details region, or in Refined (where it is `display: contents`) the rail that holds it.
-  if (a.classList.contains('chat-facts') || a.classList.contains('ref-chip-rail')) return 'details region';
-  // The header's title, which takes the focus when the details row itself goes with the last worktree (desktop polish C51, review 2963 F3).
+  // The details region (the overview card's, since wave D, in both skins).
+  if (a.classList.contains('chat-facts')) return 'details region';
+  // The overview card itself, which takes the focus when the details row goes with the last worktree (review 4558 F1; the
+  // header's title took it until then, desktop polish C51, review 2963 F3).
+  if (a.matches('#overview')) return 'overview card';
   if (a.matches('.chat-head .chat-title')) return 'header title';
   return a.getAttribute('aria-label') ?? a.className;
 };
@@ -591,9 +593,10 @@ describe.each(SKINS)('the focus around a worktree control\'s real sheet in %s (r
 
     // Desktop polish C51, review 2963 F3 (the reviewer's probe): a session whose details are worktrees ALONE, with no recorded
     // entry, PR, hold or other fact. When its last worktree leaves, the details row goes with it (`detailsHaveFacts`), so the
-    // region that held the focus is gone: the header's title takes it, never `body`. Before the code decided the row, a
-    // stylesheet hid it and the focus fell to `body` in Instrument.
-    it(`at ${width} (${theme}): a session whose details are worktrees alone hands the focus to the header's title when its last worktree leaves`, async () => {
+    // region that held the focus is gone: the overview card that drew it takes it, never `body`, and never the header's title,
+    // which on a phone is behind the card's modal sheet (review 4558 F1). Before the code decided the row, a stylesheet hid it
+    // and the focus fell to `body` in Instrument.
+    it(`at ${width} (${theme}): a session whose details are worktrees alone hands the focus to the overview card when its last worktree leaves`, async () => {
       const noEntry = { ...DELEGATION, activities: DELEGATION.activities.filter((a: { activityId: string }) => a.activityId !== 'a-lone') };
       const only = (leases: readonly { leaseId: string }[]): object => ({ type: 'delegation', delegation: { ...noEntry, leases } });
       const { ctx, page, errors, send } = await openSession(skin, theme, width);
@@ -614,7 +617,7 @@ describe.each(SKINS)('the focus around a worktree control\'s real sheet in %s (r
           await attach.waitFor({ state: 'detached' });
           await page.waitForSelector(CONFIRM, { state: 'detached', timeout: 5_000 });
           await page.waitForTimeout(300);
-          expect(await page.evaluate(sectionFocusAt), `the last worktree dropped${key === null ? '' : ', after a Tab inside the confirm'}`).toBe('header title');
+          expect(await page.evaluate(sectionFocusAt), `the last worktree dropped${key === null ? '' : ', after a Tab inside the confirm'}`).toBe('overview card');
           expect(await page.locator('.chat-facts').count(), 'the details row went with it').toBe(0);
         }
         expect(errors).toEqual([]);

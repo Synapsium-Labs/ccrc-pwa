@@ -32,6 +32,7 @@ import { TEST_ROSTER } from './rosterFixture';
 import { fleetSession } from './fleetFixture';
 import { activity, frame, lease } from './delegationFixture';
 import { SessionHeaderHost } from './sessionHost';
+import { OVERVIEW_ID } from '../src/inspector/overviewTarget';
 
 // SessionScreen renders ChatList, and Virtuoso needs a real viewport jsdom does not have (the stand-in session-lifecycle uses).
 vi.mock('react-virtuoso', async () => {
@@ -225,12 +226,14 @@ describe('the word census over the whole session panel (H3, §4.4)', () => {
 
 // Review 2995 F2 (C51): the focus the worktree controls hand back when their row leaves is decided from the header's facts
 // of the render that removes it. When the last worktree and the details row's only other fact leave in one frame, the row
-// goes with them, and the focus rests on the header's title, never on the region that is leaving. RED FIRST: at `main`
+// goes with them, and the focus rests in the overview card, never on the region that is leaving. RED FIRST: at `main`
 // the section kept the previous render's answer (the other fact was there), so the focus went to the leaving region.
 // Since wave D the details row and its worktrees are the overview card's (Session section), so the host draws the card's
-// sections beside the header (`card`), and the Keep control the focus is in is read there.
-describe('the focus when the last worktree leaves with the row\'s other fact (review 2995 F2)', () => {
-  it('H3-4: the header\'s title takes it', () => {
+// sections beside the header (`card`), and the Keep control the focus is in is read there. The place it rests moved from
+// the header's title to the card with them (review 4558 F1): on a phone the card is a modal sheet, and the title is behind
+// it. RED FIRST at the wave's first head: the title took it.
+describe('the focus when the last worktree leaves with the row\'s other fact (review 2995 F2, review 4558 F1)', () => {
+  it('H3-4: the overview card takes it, never the header\'s title', () => {
     stubWidth(1280);
     const w = readDelegation(frame({ leases: [lease({ leaseId: 'lease-x', parentId: 'coord-a', disposition: 'retained', expiresAt: null })] }));
     const key = worktreeSidesKey('coord-a', w, [SELF]);
@@ -248,17 +251,18 @@ describe('the focus when the last worktree leaves with the row\'s other fact (re
     // The tasks were the details row's only other fact: both leave in the same frame.
     r.rerender(<SessionHeaderHost card {...props({ ...bare, tasks: null }, [])} />);
     expect(document.querySelector('.chat-facts'), 'the details row is gone').toBeNull();
-    expect(document.activeElement, 'the focus rests on the header\'s title').toBe(document.querySelector('.chat-head .chat-title'));
+    expect(document.activeElement, 'the focus rests on the overview card').toBe(document.getElementById(OVERVIEW_ID));
   });
 });
 
 // Found by the mutation run (`details-drawn-shown-only` survived): the details region used to be drawn at a desk and behind
 // its door on a phone, so a window narrowed while the focus was in a worktree control removed the region and the focus rested
-// on the header's title. Since wave D there is no door: the card's Session section draws the details in full at every width,
-// so the same narrowing removes nothing. REWRITTEN to the nearest true behaviour (the old "rests it on the title" has no
-// meaning here): the focus stays in the worktree control, the row stays, and no "Session details" door appears.
-describe('the focus when a desk narrows to a phone (H3, review 2995 F2, wave D)', () => {
-  it('H3-5: a desk narrowed to a phone with the focus in a worktree control keeps it there, the details staying in full', () => {
+// on the header's title. Since wave D the details are the overview card's alone, so on the REAL session screen the same
+// narrowing takes the float (or the column) holding the control away, the sheet comes back closed, and the focus goes to the
+// foot handle (the D0b door, `crossingFocusDoor`), never the body or the header's title (review 4558 F2: the case drew a
+// static card double, whose placement never changes, and asserted a focus the app does not keep).
+describe('the focus when a desk narrows to a phone (H3, review 2995 F2, review 4558 F2)', () => {
+  it('H3-5: on the real session screen, a desk narrowed to a phone with the focus in a worktree control in the float puts it on the foot handle', async () => {
     let width = 1280;
     type Listener = (e: { matches: boolean; media: string }) => void;
     const listeners = new Map<Listener, () => boolean>();
@@ -273,21 +277,33 @@ describe('the focus when a desk narrows to a phone (H3, review 2995 F2, wave D)'
         addEventListener(_: string, f: Listener) { listeners.set(f, now); }, removeEventListener(_: string, f: Listener) { listeners.delete(f); },
       };
     });
-    const w = readDelegation(frame({ leases: [lease({ leaseId: 'lease-x', parentId: 'coord-a', disposition: 'retained', expiresAt: null })] }));
-    const key = worktreeSidesKey('coord-a', w, [SELF]);
-    // A workspace session whose details hold its tasks and its worktree: the row has facts at both widths.
-    const session = { ...SELF, workspace: 'still-pond', name: null, subagents: null };
-    render(<SessionHeaderHost card session={session} status={session.status} statusUpdatedAt={null}
-      facts={sessionFacts({ session, now: NOW, worktrees: worktreesOf(w.leases, key) })}
-      onInterrupt={vi.fn()} onOpenTerminal={vi.fn()} onBack={vi.fn()} onChangeModel={vi.fn()} onChangeEffort={vi.fn()}
-      onMoveAccount={vi.fn()} onArchive={vi.fn()} onRestore={vi.fn()} onOpenHistory={vi.fn()} onReapWorkspace={vi.fn()} />);
-    const keep = screen.getByRole('button', { name: /^Keep worktree/ });
+    Object.defineProperty(window, 'innerWidth', { get: () => width, configurable: true });
+    const fleet = createFleetStore();
+    act(() => { fleet.setState({ roster: TEST_ROSTER, sessions: [SELF],
+      delegation: frame({ leases: [lease({ leaseId: 'lease-x', parentId: 'coord-a', disposition: 'retained', expiresAt: null })] }) }); });
+    const store = createSessionStore('coord-a', {
+      makeSocket: () => ({ onopen: null, onmessage: null, onclose: null, onerror: null, readyState: 1, close() {}, send() {} }) as unknown as WebSocket,
+      api: { prompt: async () => {} },
+    });
+    act(() => navigate('/s/coord-a'));
+    render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id="coord-a" store={store} fleet={fleet} /></>);
+    // The arrival's own focus (the composer's, one task after mount) settles first, as a reader's would.
+    await act(async () => { await new Promise((r) => { setTimeout(r, 0); }); });
+    const door = (): HTMLElement | null => document.querySelector<HTMLElement>(".chat-head [data-command='toggle-overview']");
+    act(() => { fireEvent.click(door()!); });
+    const card = document.getElementById(OVERVIEW_ID)!;
+    // jsdom measures no pane, so a desk's card is the float (`overviewPlacement`): the column's crossing is the same door's.
+    expect(card.getAttribute('data-placement'), 'the open float').toBe('float');
+    const keep = within(card).getByRole('button', { name: /^Keep worktree/ });
     act(() => keep.focus());
     expect(document.activeElement).toBe(keep);
     act(() => { width = 360; for (const [f, now] of [...listeners]) f({ matches: now(), media: '' }); });
-    expect(document.querySelector('.chat-facts'), 'on a phone the details are still drawn, in full').not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'Session details' }), 'there is no details door').toBeNull();
-    expect(document.activeElement, 'the focus stays in the worktree control').toBe(keep);
+    expect(door(), 'no header button on a phone').toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Overview' }), 'the sheet comes back closed').toBeNull();
+    await act(async () => { await new Promise((r) => { setTimeout(r, 0); }); });
+    const handle = document.querySelector<HTMLElement>('.chat .overview-handle');
+    expect(handle, 'the foot handle').not.toBeNull();
+    expect(document.activeElement, 'the foot handle, never the body or the header\'s title').toBe(handle);
   });
 });
 

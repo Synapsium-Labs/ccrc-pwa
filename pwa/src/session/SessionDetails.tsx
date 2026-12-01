@@ -110,7 +110,8 @@ export function SessionDetails({ facts, coordination }: {
   const shown = detailsHaveFacts(facts, coordination);
   // Review 2995 F2: whether the details region is drawn, decided by THIS render, which every change of the facts makes. The
   // worktree controls read it when their row leaves holding the focus: a region that goes in the same commit (its last
-  // worktree and its only other fact left together) cannot take the focus, so it goes to the header's title.
+  // worktree and its only other fact left together) cannot take the focus, so it goes to the overview card that drew it
+  // (`SessionWorktrees`' fallback, review 4558 F1).
   // One answer, read by the render below and by the worktree controls (review 3123 F14: it was spelled twice).
   const drawn = useRef(false);
   drawn.current = shown;

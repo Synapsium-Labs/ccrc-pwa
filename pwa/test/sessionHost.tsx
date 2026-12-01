@@ -11,6 +11,7 @@ import { CommandLayer } from '../src/command/CommandLayer';
 import { SessionFlows } from '../src/session/SessionFlows';
 import { SessionHeader, useSessionHeaderView, type SessionHeaderProps } from '../src/session/SessionHeader';
 import { OverviewSections } from '../src/inspector/OverviewSections';
+import { OVERVIEW_ID } from '../src/inspector/overviewTarget';
 import { useEscapeInterrupt } from '../src/session/useEscapeInterrupt';
 import { liveStatus } from '../src/session/liveStatus';
 
@@ -29,7 +30,8 @@ export interface HeaderHostProps extends SessionHeaderProps {
   /** Also draw the overview card's sections from the same inputs, after the header (session overview card wave D): the
    *  header keeps one line, and the session's other facts are the card's, so a suite that reads a fact the header drew
    *  before wave D reads it here, in `section[aria-label="Overview"]`. The sections are the card's own
-   *  (`OverviewSections` over the header's own view), as the session screen draws them in an open card. */
+   *  (`OverviewSections` over the header's own view), as the session screen draws them in an open card, under the card's own
+ *  id (`OVERVIEW_ID`), which the worktree controls' focus fallback reads. */
   card?: boolean;
 }
 
@@ -37,7 +39,7 @@ export interface HeaderHostProps extends SessionHeaderProps {
 function CardSections({ inputs }: { inputs: SessionHeaderProps }): ReactNode {
   const view = useSessionHeaderView(inputs);
   return (
-    <section className="overview overview--column" aria-label="Overview" data-placement="column" data-open="true">
+    <section id={OVERVIEW_ID} className="overview overview--column" aria-label="Overview" data-placement="column" data-open="true">
       <OverviewSections view={view} />
     </section>
   );
