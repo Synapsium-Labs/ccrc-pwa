@@ -2430,43 +2430,40 @@ describe('SettingsScreen — stall watch: the section (design 2026-10-05 §13)',
 
   // Settings Task R2b1 (D-5503's order, D-5504): the one long page became five; its order is the index's, and
   // each page keeps today's order inside it.
-  it('the index lists Updates, Appearance, Notifications, Automation, Security, Integrations, in that order', () => {
+  // Polish wave 214: Debug joins the list, the last section, drawn always.
+  it('the index lists Updates, Appearance, Notifications, Automation, Security, Integrations, Debug, in that order', () => {
     vi.spyOn(api, 'updates').mockReturnValue(new Promise(() => {}));
     renderSettings(null);
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
     const rows = Array.from(nav.querySelectorAll('a[data-section]')).map((a) => a.getAttribute('data-section'));
-    expect(rows).toEqual(['updates', 'appearance', 'notifications', 'automation', 'security', 'integrations']);
+    expect(rows).toEqual(['updates', 'appearance', 'notifications', 'automation', 'security', 'integrations', 'debug']);
   });
 
-  it('the index\'s three diagnostic-style rows (the Kit place, Kit W1 B1, last) follow the six sections and open their pages on a click; a modified click opens nothing here', () => {
+  // Polish wave 214: Reader lab and Measure highlighting are doors on the Debug page (`settings-debug.test.tsx`), so the
+  // index's one diagnostic-style row is the Kit place, after the seven sections.
+  it('the index\'s one diagnostic-style row (the Kit place, Kit W1 B1) follows the seven sections and opens its page on a click; a modified click opens nothing here', () => {
     vi.spyOn(api, 'updates').mockReturnValue(new Promise(() => {}));
     navigate('/settings');
     render(<><SettingsDataProvider active><SettingsScreen /></SettingsDataProvider><CommandLayer openNewSession={vi.fn()} /></>);
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    expect(Array.from(nav.querySelectorAll('a[data-diagnostic]')).map((a) => a.getAttribute('href')))
-      .toEqual(['/settings/reader-lab', '/settings/measure-highlighting', '/kit']);
-    expect(within(nav).getAllByRole('link')).toHaveLength(9);
+    expect(Array.from(nav.querySelectorAll('a[data-diagnostic]')).map((a) => a.getAttribute('href'))).toEqual(['/kit']);
+    expect(within(nav).getAllByRole('link')).toHaveLength(8);
     for (const mod of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey'] as const) {
-      fireEvent.click(within(nav).getByRole('link', { name: /^Reader lab/ }), { [mod]: true });
+      fireEvent.click(within(nav).getByRole('link', { name: /^Kit/ }), { [mod]: true });
       expect(location.pathname, mod).toBe('/settings');
     }
-    fireEvent.click(within(nav).getByRole('link', { name: /^Reader lab/ }));
-    expect(location.pathname).toBe('/settings/reader-lab');
-    navigate('/settings');
-    fireEvent.click(within(nav).getByRole('link', { name: /^Measure highlighting/ }));
-    expect(location.pathname).toBe('/settings/measure-highlighting');
-    navigate('/settings');
     fireEvent.click(within(nav).getByRole('link', { name: /^Kit/ }));
     expect(location.pathname).toBe('/kit');
   });
 
-  it('LOADING state: the Automation page is Stall watch, Overrides in force (D-8382), Temp root collector, Shadow lanes (D-8274), Dispatches that never came back, Cleanup pause, Browser tools (D-8121), Roll idle sessions (D-7453), Auto memory for plain sessions (Overlord W1a), Coordinator advisor (D-8967), When soft renewals happen (Overlord W1a hand-offs), Stop leftovers (D-7902), Leftover processes (D-7994), Worktrees left behind (D-8114), Backups (D-7860), Work in transcript folders (D-7898), then Test box (D-7412), each a card under the page heading', async () => {
+  // Polish wave 214: Shadow lanes, Work in transcript folders and Test box moved to Settings › Debug, so Backups is the last.
+  it('LOADING state: the Automation page is Stall watch, Overrides in force (D-8382), Temp root collector, Dispatches that never came back, Cleanup pause, Browser tools (D-8121), Roll idle sessions (D-7453), Auto memory for plain sessions (Overlord W1a), Coordinator advisor (D-8967), When soft renewals happen (Overlord W1a hand-offs), Stop leftovers (D-7902), Leftover processes (D-7994), Worktrees left behind (D-8114), then Backups (D-7860), each a card under the page heading', async () => {
     vi.spyOn(api, 'collectLane').mockReturnValue(new Promise(() => {}));
     vi.spyOn(api, 'dispatchAbandon').mockReturnValue(new Promise(() => {}));
     await mount(swView());
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Automation']);
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent))
-      .toEqual([STALL_SECTION_TEXT.title, 'Overrides in force', 'Temp root collector', 'Shadow lanes', 'Dispatches that never came back', 'Cleanup pause', 'Browser tools', 'Roll idle sessions', 'Auto memory for plain sessions', 'Coordinator advisor', 'When soft renewals happen', 'Stop leftovers', 'Leftover processes', 'Worktrees left behind', 'Backups', 'Work in transcript folders', 'Test box']);
+      .toEqual([STALL_SECTION_TEXT.title, 'Overrides in force', 'Temp root collector', 'Dispatches that never came back', 'Cleanup pause', 'Browser tools', 'Roll idle sessions', 'Auto memory for plain sessions', 'Coordinator advisor', 'When soft renewals happen', 'Stop leftovers', 'Leftover processes', 'Worktrees left behind', 'Backups']);
   });
 
   it('LANDED state (api.updates answered, so the Box token card renders): it renders on the Security page', async () => {

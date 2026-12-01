@@ -77,7 +77,8 @@ describe('the base commands', () => {
   });
 
   it('the two Settings diagnostics keep their own routes and Go to commands, and are not sections (library 1.1 take-up, Task 9)', () => {
-    expect(SETTINGS_SECTIONS).toHaveLength(7);
+    // Eight since polish wave 214 (Debug, whose page is now their door).
+    expect(SETTINGS_SECTIONS).toHaveLength(8);
     for (const [id, path] of [['go-reader-lab', '/settings/reader-lab'], ['go-measure-highlighting', '/settings/measure-highlighting']] as const) {
       expect(GO_TO.find((g) => g.id === id)?.path, id).toBe(path);
       expect(matchRoute(path)?.route.id, path).toBe(id.slice(3));
@@ -155,6 +156,8 @@ describe("the ids are W2's door table's", () => {
       'go-overlord', 'go-home',
       // Overlord W1 home C: Settings › Overlord, Settings' seventh section, offered only under the word.
       'go-settings-overlord',
+      // Polish wave 214: Settings › Debug, Settings' eighth and last section; its door is its index row.
+      'go-settings-debug',
       // The reader-mode plan, Task XR1.5: `r` enters and leaves reader mode on a Docs page; the palette never lists it.
       'toggle-reader-mode',
       // X2 P5.1 (D-9180): one per reader layout, last; offered only where the Layout row would be drawn.
@@ -261,6 +264,8 @@ describe('the top search: terms, tier and search-only (D-6714)', () => {
       && id !== 'go-overlord' && id !== 'go-home'
       // Overlord W1 home C: Go to Settings › Overlord the same way; its place is pinned below.
       && id !== 'go-settings-overlord'
+      // Polish wave 214: Go to Settings › Debug the same way; its own rank row and place are pinned below.
+      && id !== 'go-settings-debug'
       // Reader mode's `r` (X6 XR1.5) is read without the same way: its `when` keeps it out of the palette.
       && id !== 'toggle-reader-mode'
       // The reader layouts' five commands (D-9180) are read without the same way: their `when` keeps them off every other screen, and
@@ -286,9 +291,12 @@ describe('the top search: terms, tier and search-only (D-6714)', () => {
     expect(empty.indexOf('go-settings-integrations'), 'after Security').toBe(empty.indexOf('go-settings-security') + 1);
     // Overlord W1 home C: Settings › Overlord, the seventh page, right after Integrations.
     expect(empty.indexOf('go-settings-overlord'), 'after Integrations').toBe(empty.indexOf('go-settings-integrations') + 1);
-    // W5h-a: the one command whose title holds "measure", placed right after Settings' seven pages.
+    // Polish wave 214: Settings › Debug, the eighth page, right after the Overlord's, and the one command whose title holds "debug".
+    expect(rankCommands('debug', baseCommands()).map((c) => c.id)).toEqual(['go-settings-debug']);
+    expect(empty.indexOf('go-settings-debug'), 'after Overlord').toBe(empty.indexOf('go-settings-overlord') + 1);
+    // W5h-a: the one command whose title holds "measure", placed right after Settings' eight pages.
     expect(rankCommands('measure', baseCommands()).map((c) => c.id)).toEqual(['go-measure-highlighting']);
-    expect(empty.indexOf('go-measure-highlighting'), 'after Settings\' seven pages').toBe(empty.indexOf('go-settings-overlord') + 1);
+    expect(empty.indexOf('go-measure-highlighting'), 'after Settings\' eight pages').toBe(empty.indexOf('go-settings-debug') + 1);
     // The reader lab plan, Task 10: the one palette command whose title holds "reader", placed right after R19's page.
     // Reader mode's `r` (X6 XR1.5) also holds it, first, and its `when` keeps it out of the palette, so it is read apart.
     expect(rankCommands('reader', baseCommands()).map((c) => c.id)).toEqual(['toggle-reader-mode', 'go-reader-lab']);

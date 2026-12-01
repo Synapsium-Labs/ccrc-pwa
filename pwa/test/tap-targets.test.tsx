@@ -390,7 +390,8 @@ describe('.settings-index-row — the Settings index, one row per section (setti
     vi.spyOn(api, 'collectLane').mockReturnValue(new Promise(() => {}));
     renderSettings(null);
     const rows = screen.getAllByRole('link').filter((a) => a.hasAttribute('data-section'));
-    expect(rows).toHaveLength(6);
+    // Seven: the six drawn without overlord-v1, and Debug (polish wave 214), drawn always.
+    expect(rows).toHaveLength(7);
     for (const row of rows) expect(row).toHaveClass('settings-index-row');
     navigate('/');
   });

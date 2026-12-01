@@ -332,7 +332,7 @@ const captureSite = async (e: Env): Promise<Record<string, number>> => {
 const CAPTURE: PushPayload = {
   title: 'Claude Code 2.1.321 failed its capture 3 times',
   body: 'The replay tests failed on the test box each time, so ccrc has stopped capturing 2.1.321 by itself, and nothing is '
-    + 'allowed through ccrc for a child on it. Settings › Automation › Test box shows the output (its last 8192 characters) '
+    + 'allowed through ccrc for a child on it. Settings › Debug › Test box shows the output (its last 8192 characters) '
     + 'and Capture again.',
   sessionId: '', tag: 'claude-build-capture', url: '/settings',
 };
