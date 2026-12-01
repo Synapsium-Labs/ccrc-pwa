@@ -1,7 +1,6 @@
 // One project's landing line as its project card shows it since desktop polish wave 216 (plan wave E3, the coordinator's
 // ruling 4): one line, "N in the landing line", that opens the line itself in a sheet. The session overview card's
-// Landing section is to draw the line too once plan wave E2 lands (pending); the marker keeps a line with no open session
-// reachable either way. L4: the words and the choice are `landingMarkerOf`'s (`landingLineView.ts`); this draws them and
+// Landing section draws the line too (wave 218, plan wave E2); the marker keeps a line with no open session reachable. L4: the words and the choice are `landingMarkerOf`'s (`landingLineView.ts`); this draws them and
 // owns the sheet.
 //
 // - The sheet holds the same `LandingLine`, fed by the same poll state and reload the card is handed (the chrome's one

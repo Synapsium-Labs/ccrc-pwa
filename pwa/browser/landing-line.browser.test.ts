@@ -13,8 +13,8 @@
 // a re-read and Instrument's view switch, and a reload that rolls every block up again.
 //
 // Desktop polish wave 216 (plan wave E3, the coordinator's ruling 4): the card draws a one-line marker, "N in the landing
-// line", and the line itself is drawn in the sheet the marker opens (the overview card's section is plan wave E2,
-// pending). Every case opens its project's sheet first (`open`'s last argument, or `lineSheet`), and what was measured
+// line", and the line itself is drawn in the sheet the marker opens (and, since wave 218, in the overview card's Landing
+// section, measured in its own family at the end). Every case opens its project's sheet first (`open`'s last argument, or `lineSheet`), and what was measured
 // against the card is measured against the sheet's panel; the marker's own fit and focus are a family of their own.
 //
 //   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/landing-line.browser.test.ts

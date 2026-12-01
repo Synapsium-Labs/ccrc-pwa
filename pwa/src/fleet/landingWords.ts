@@ -159,7 +159,7 @@ export const SUMMARY_ENTRY = (pr: number, word: string | null): string => (word 
 /** The tail of a cut list: how many entries it does not name. */
 export const SUMMARY_MORE = (n: number): string => `and ${n} more`;
 // Desktop polish wave 216: the open session's PR, read out first in the summary and tagged on its row, for the overview
-// card's Landing section (plan wave E2, pending).
+// card's Landing section (wave 218, plan wave E2).
 /** The summary's lead: the session's PR and its row's role text. */
 export const SUMMARY_MINE = (pr: number, role: string): string => `This session's #${pr}: ${role}.`;
 /** The tag on the session's own row. */
