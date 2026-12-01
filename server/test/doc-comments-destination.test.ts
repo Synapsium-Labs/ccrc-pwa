@@ -3,6 +3,7 @@
 // comment would reach, or why there is none, before anything is typed. Session-gated behind the account gate, no box token.
 // Its refusals come in Figure 1's order up to the coordinator; the path check runs before any read; no recipient is taken
 // from the query; dark answers `auth-off`. Fixtures: `project-a`, `programme-a`, `lane-a` only.
+import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DocsIndexOk } from '../../shared/docs.js';
@@ -11,6 +12,9 @@ import { DOC_COMMENT_REFUSALS, REFUSAL_STATUS } from '../../shared/refusal.js';
 import { createAccountGate, type AccountGate } from '../src/accounts/gate.js';
 import type { DocOwnerFacts, DocOwnerQuery } from '../src/coord/docCommentsPolicy.js';
 import { registerDocCommentsRoutes, type DocCommentsReaderDeps } from '../src/coord/docCommentsRoutes.js';
+import { openCoordDb } from '../src/coord/db.js';
+import { ownerFactsOf } from '../src/coord/docCommentsStore.js';
+import { mkTmp } from './tmpHelpers.js';
 
 const URL = '/api/doc-comments/destination';
 const SPEC_Q = 'project=project-a&section=specs&path=2026-11-30-x-design.md&branch=ws/x';
@@ -61,6 +65,24 @@ describe('GET /api/doc-comments/destination', () => {
     expect(await get(a, SPEC_Q)).toEqual({ status: 200, body: { ok: true, programme: 'programme-a', coordinator: 'lane-a-one' } });
     expect(calls.facts).toEqual([{ project: 'project-a', section: 'specs', path: '2026-11-30-x-design.md', branch: 'ws/x', defaultBranch: 'main' }]);
     expect(calls.readings).toEqual(['lane-a-one']);
+  });
+
+  it('a view of the default branch asks no run tie, end to end over the store (review 4506: the skip at route level)', async () => {
+    // A real coord.db: programme-a pins the spec; programme-b holds an open dispatched run on `main`, the index's default.
+    // Viewing `main` must skip the run tie, so the spec tie decides: programme-a. Without the skip programme-b's run wins.
+    const d = openCoordDb(path.join(mkTmp('ccrc-doc-dest-'), '.ccrc', 'coord.db'));
+    const prog = d.prepare('INSERT INTO programs (slug, title, createdAt, state, specPath, homeProject, coordinator, coordinatorUuid) VALUES (?, ?, 1, ?, ?, ?, ?, ?)');
+    prog.run('programme-a', 'programme-a', 'active', 'docs/superpowers/specs/2026-11-30-x-design.md', 'project-a', 'lane-a-one', 'u-1');
+    prog.run('programme-b', 'programme-b', 'active', null, 'project-a', 'lane-a-two', 'u-2');
+    const runId = Number(d.prepare("INSERT INTO runs (program, wave, project, branch, state, openedAt) VALUES ('programme-b', 1, 'project-a', 'main', 'working', 1)")
+      .run().lastInsertRowid);
+    d.prepare("INSERT INTO run_events (runId, at, fromState, toState, causedBy) VALUES (?, 1, 'planned', 'dispatched', 'coordinator')").run(runId);
+    const { app: a } = await serve({ ownerFacts: (qy) => ownerFactsOf(d, qy) });
+    expect(await get(a, 'project=project-a&section=specs&path=2026-11-30-x-design.md&branch=main'))
+      .toEqual({ status: 200, body: { ok: true, programme: 'programme-a', coordinator: 'lane-a-one' } });
+    expect((await get(a, 'project=project-a&section=specs&path=2026-11-30-x-design.md&branch=ws/other')).body,
+      'a non-default branch with no run on it still answers the spec tie').toMatchObject({ ok: true, programme: 'programme-a' });
+    d.close();
   });
 
   it('passes the server\'s own default branch, read from the Docs index, and no branch when none is asked', async () => {

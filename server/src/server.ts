@@ -93,7 +93,7 @@ import { createQuestions, type OperatorDoorDeps, type Questions } from './coord/
 import { heldFor } from './coord/heldFor.js';
 import { registerUpdateRoutes } from './update/routes.js';
 import {
-  artifactBytes, composeDocs, readIndex, readTree, registerDocsArtifactRoutes, registerDocsFolderReadRoutes, registerDocsFolderRegistryRoutes,
+  artifactBytes, composeDocs, readPrimaryIndex, readTree, registerDocsArtifactRoutes, registerDocsFolderReadRoutes, registerDocsFolderRegistryRoutes,
   registerDocsReadRoutes, registerDocsRefreshRoute, registerDocsSettingsRoutes,
 } from './docs/routes.js';
 import { registerReviewOpenRoute, registerReviewPageRoutes } from './review/routes.js';
@@ -2591,12 +2591,9 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   registerFlowsRoutes(app, { coord: deps.coord });
   // Comments on a document section's reader doors (spec 2026-11-30 §5, SC1): the destination read, behind the account gate, over
   // the Docs index the server reads itself, the open store's owner facts, and one registry reading of the bound session.
-  const commentsDocsAt = docs.lanes.byNode.get(docs.readers.primary);
-  const commentsDocsReader = docs.readers.byNode.get(docs.readers.primary);
   registerDocCommentsRoutes(app, {
     gate: accountGate,
-    docsIndex: async () => (commentsDocsAt === undefined || commentsDocsReader === undefined ? { ok: false }
-      : readIndex(commentsDocsReader, commentsDocsAt, docs.readers.primary, new AbortController().signal)),
+    docsIndex: () => readPrimaryIndex(docs.readers, docs.lanes, new AbortController().signal),
     ownerFacts: (q) => (deps.coord === undefined ? { ok: false } : ownerFactsOf(deps.coord.db, q)),
     coordinatorReading: (s) => coordinatorReadingOf(deps.io, deps.cfg, s),
   });

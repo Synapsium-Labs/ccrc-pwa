@@ -82,6 +82,13 @@ describe('SC1.1: the library numbers a heading by the line it starts on', () => 
     expect(headings('- first\n- second\n- ## In item\n')).toEqual(MEASURED_LIST);
   });
 
+  it('a heading on an indented continuation line of a list item carries its own line inside the item', () => {
+    // Review 4506 F2: the shared line check accepts this heading at two or three spaces, so the reader must give it its own
+    // line for the composer to offer it; measured, it does.
+    expect(headings('- item\n\n  ## Inside the item\n')).toEqual([{ tag: 'h2', id: 'inside-the-item', line: '3-3', container: 'li[1-3]' }]);
+    expect(headings('1. item\n\n   ## Inside\n')).toEqual([{ tag: 'h2', id: 'inside', line: '3-3', container: 'li[1-3]' }]);
+  });
+
   it('a repeated title: the second id takes the slugger\'s -1 suffix, each keeps its own line', () => {
     expect(headings('## Same\n\n## Same\n')).toEqual([top('h2', 'same', '1-1'), top('h2', 'same-1', '3-3')]);
   });

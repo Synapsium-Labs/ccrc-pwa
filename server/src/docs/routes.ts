@@ -332,6 +332,16 @@ export async function readIndex(reader: DocsReader, at: DocsNodeLanes, node: str
   return { ok: true, answer: run.value.answer };
 }
 
+/** `readIndex` on the primary node, as the composition root hands it to the comment destination read: a primary node with no
+ *  reader or no lanes answers as a failure (the owner cannot be measured), never as an empty index. */
+export function readPrimaryIndex(readers: DocsNodes<DocsReader>, lanes: DocsNodes<DocsNodeLanes>, signal: AbortSignal):
+  Promise<{ ok: true; answer: DocsIndexOk } | { ok: false }> {
+  const reader = readers.byNode.get(readers.primary);
+  const at = lanes.byNode.get(readers.primary);
+  if (reader === undefined || at === undefined) return Promise.resolve({ ok: false });
+  return readIndex(reader, at, readers.primary, signal);
+}
+
 /** A believed tree's 200 body: the tree as ccd answered it, and L1's `refreshDue` over it. */
 function treeResponse(tree: DocsTreeOk): DocsTreeResponse {
   return { ok: true, tree, refreshDue: refreshDue(tree) };

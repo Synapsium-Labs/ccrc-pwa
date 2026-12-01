@@ -116,3 +116,36 @@ describe('the stated residual (spec §4): no parser, so a fence is not seen', ()
     expect(label(text, 2, 2, 2)).toBe('Not a heading');
   });
 });
+
+// D-9219's Setext residual (review 4506 F1, the coordinator's ruling: the words made true, no tighter check): the Setext arm
+// checks only that the body lines are non-blank and that a valid underline follows them, never whether the renderer makes
+// those lines a heading, and a range may start inside a paragraph. Each shape below is accepted with the label it returns,
+// so a later tightening shows here as a changed test. The harm is D-9219's: a wrong label on a forging client's own comment,
+// through `stripLine`, bounded; the route and the owner do not move.
+describe("D-9219's Setext residual: non-blank lines over a valid underline pass, whatever the renderer makes of them", () => {
+  it('an ATX line, a list item, a quote, an indented code line, an underline and a table row, each over an underline', () => {
+    expect(label('# Title\n---', 1, 2, 2)).toBe('# Title');
+    expect(label('- item\n---', 1, 2, 2)).toBe('- item');
+    expect(label('> quote\n---', 1, 2, 2)).toBe('> quote');
+    expect(label('    code\n===', 1, 2, 1)).toBe('code');
+    expect(label('a\n===\n---', 1, 3, 2)).toBe('a ===');
+    expect(label('| a |\n---', 1, 2, 2)).toBe('| a |');
+  });
+  it('a range that starts inside a paragraph passes, its label only the lines named', () => {
+    expect(label('a\nb\n===', 2, 3, 1)).toBe('b');
+  });
+});
+
+// A heading on an indented continuation line of a list item (review 4506 F2, the coordinator's ruling): at up to three
+// spaces it is an ordinary heading line, so it is accepted; the reader gives it its own line inside the item
+// (pwa/test/doc-comment-heading-lines.test.ts). At four spaces the check reads indented code and refuses it. What is
+// neither offered nor accepted is a heading whose own source line starts with a quote or a list marker (the ATX group).
+describe('a heading on an indented continuation line of a list item', () => {
+  it('is accepted at two and at three spaces, with its own label', () => {
+    expect(label('- item\n\n  ## Inside the item\n', 3, 3, 2)).toBe('Inside the item');
+    expect(label('1. item\n\n   ## Inside\n', 3, 3, 2)).toBe('Inside');
+  });
+  it('is refused at four spaces', () => {
+    expect(at('- item\n\n    ## Inside\n', 3, 3, 2).ok).toBe(false);
+  });
+});
