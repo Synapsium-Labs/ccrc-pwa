@@ -1053,6 +1053,36 @@ Evidence for the round, each run alone through the supported runner with the loc
 The browser files run for real only in the merge queue, which stays their arbiter. Section 6's first bullet is settled:
 the 8 cases at 390 that waited on #3957 are green over it, and the race the merge brought in is fixed above.
 
+## 8. Fix round 2 (the merge queue's red, the coordinator's fix-round mail)
+
+The merge queue's run of `7c13bc8f6b` over `main` at `7a12986fa4` failed `test (pwa)` on three browser files this branch
+had not touched and had not run. A pull request's fast run runs no browser file, so the queue was the first to. Each
+failure is the one-line header (task D1) moving something the file measured, so each fix is in the test, not the code:
+
+| File | What failed in the queue | Why | The fix |
+|---|---|---|---|
+| `model-sheet-labels` | all 16 cases: `locator.waitFor` timed out on `.chat-head [data-command='session-model']` | the model chip left the header for the card's Session section, which is a column, a float or a phone's sheet by width | the sheet is opened by the ⋯ menu's Change model, at every width, and the measured dialog is the one holding the options |
+| `ask-inline` T1d's clip case | Refined at 1280x390, both palettes: the premise "the question region runs past the card's inner edge" failed (266.4 against 279.5) | Refined's header lost 24px, so the card's contents moved up by as much and the case no longer bound at 390; Instrument's header kept its height | the window is one per skin: Refined at 366, Instrument at 390 |
+| `chat-history` A3 | Instrument, phosphor, 390, idle: the reset row's bottom 638.25 against a view of 638 | the pane's height is now fractional, and `clientHeight` rounds it; a list held at its foot ends the row on the scroller's real bottom | half a pixel of slack on that one comparison |
+
+The T1d window was measured, not guessed. A probe in the scratch clone at the round's head read the region's and the
+header's margins at 390, 375, 370, 366, 362 and 358 in each skin and palette. Refined at 366 gives back 390's old margins
+exactly: the region 10.9px past the card's inner edge, and the header 19.6px inside it. At 375 the region passed by only
+1.9px. Instrument at 390 reads 13.4px and 15.6px, as before; at 375 its header is only 0.6px inside.
+
+Mutants, in the scratch clone at the round's head: 3 mutants, 3 killed. Each restores the old line, and each red is
+the queue's own message:
+
+| Mutant | Killed by |
+|---|---|
+| R2-model-door-back-on-the-header | `model-sheet-labels`, Refined, phosphor, 390: `locator.waitFor` timed out |
+| R2-t1d-refined-back-at-390 | `ask-inline` T1d, Refined at 390, both palettes: the premise, 266.39 against 280.5 |
+| R2-a3-no-slack | `chat-history` A3, Instrument, phosphor, 390, idle: 638.25 against 638 |
+
+Evidence, each file alone through the supported runner with the local flag, at the round's code: `model-sheet-labels`
+16 of 16, `ask-inline` 500 green with 12 skipped, `chat-history` 46 of 46; the pwa type check clean; the merge probe
+against `main` (`7a12986fa4`) clean, so nothing from `main` is absorbed. The queue stays these files' arbiter.
+
 # The session overview card, wave E2: the card's Landing section (desktop polish wave 218, run 4559)
 
 Built on `main` at `a2af1d0f24` (wave 216, #3957). Plan task E2, deferred from wave 216 by the coordinator's split, the
