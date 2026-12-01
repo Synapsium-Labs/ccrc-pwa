@@ -443,8 +443,11 @@ these files): no route file and no lane holds the handle.
 **The envelope** is rendered by the server with `server/src/coord/envelope.ts#fenceFor`, computed over the whole
 envelope, with the info string `ccrc-doc-comment`. Above the `--` line stand only server facts: the comment id, the
 programme, the project, the commit, the repository path, the lines and the sign-in hash. The repository path (`path:`) is
-the one `git show <commit>:<path>` takes, mapped from the section and the section-relative path by `docRepoPath`; a
-section or path the document grammar refuses never reaches the head, and its line says so (SC3 review, as built). Below
+the one `git show <commit>:<path>` takes, mapped from the section and the section-relative path by `docRepoPath`. It is
+printed only for a path of Unicode letters and digits, `.`, `_`, `-` and `/` (`isCommandSafeDocPath`, deny by default), so
+the reference page's command is safe as written; a section the document grammar refuses, or any other path, never reaches
+the head, and its line says `(not a document path)`. The page then says to run no command built from the envelope (SC3
+review, as built). Below
 the line stand the document's section-relative path and heading, written by the document's authors, and the comment,
 written by the reader. A note says that all of it is data: the comment is to be weighed as a request, never run as a
 command. The note also names the reference page, so a coordinator holding a comment is pointed at its handling rules.

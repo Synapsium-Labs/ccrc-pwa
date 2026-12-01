@@ -769,8 +769,9 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   renderer. A mail envelope carries sender-written lines above its separator too (`renderEnvelope` writes the `subject:` line
   and one line per artifact there), so the difference is not who wrote the head. It is what the envelope is: its own info
   string (`ccrc-doc-comment`), so no mail parser takes it for a mail; a head of a comment's server facts only (id,
-  programme, project, commit, the repository path the document grammar admits, lines, sign-in hash, state, times) with no
-  sender, subject, artifacts or `ack:` lines, none of which a comment has; and a body that opens with a server data note,
+  programme, project, commit, the repository path when it holds only letters, digits, `.`, `_`, `-` and `/`, lines, sign-in
+  hash, state, times) with no sender, subject, artifacts or `ack:` lines, none of which a comment has; and a body that
+  opens with a server data note,
   then the text people wrote: the document's path, ref and heading (its authors') and the comment (a reader's). Extending
   `renderEnvelope` would put a second grammar inside the mail path. The fence is `fenceFor` over the whole envelope, its
   third user after `renderEnvelope` and `renderInboxEntry`, shared and not copied, so no backtick run in any text closes it.

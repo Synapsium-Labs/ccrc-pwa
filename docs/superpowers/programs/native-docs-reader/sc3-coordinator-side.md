@@ -128,7 +128,12 @@ feed. It did not: the run's composition had no notify log and no push service, s
 feed row and pushed nothing, and only `doc-comments-answer-notice` guarded its words. The rig now takes `notices` (a notify
 log and a push double). The run finds the answer notice once in the console's ring, once in `feed_events` and once in the
 pushes, and the marker in none of them. The reviewer's mutant, the notice body made to carry the request body's values,
-turns this file red: **1 failed, 16 passed (17)**, `feed_events` holding the marker, beside the answer-notice test's 1 of 3.
+turns this file red, beside the answer-notice test's 1 of 3. The count is corrected in fix round 2 (review 4606 F2): the
+1 of 17 first written here was measured before the same commit added F5's cases, and the file holds 20. See FR1-M3 in §9.
+
+What the run does not search (review 4606 F5): the runner's arguments (`CommentsRig.calls`, the ccd and tmux argv the
+composition sends to the fleet). A word sent to the fleet as an argument would not be found here. Nothing in these doors or
+the notice funnel calls the runner, so nothing reaches it today; a door that called it would need this run to search it.
 
 The scan, in fix round 1 (review 4591 F5): the carrier names gain the door file's own (`raw`, `envelope`, `f`, `before`), and
 an alias through a cast counts (`const raw = (req.body as { text?: string })?.text;`), each with a control row and a passing
@@ -219,7 +224,7 @@ New mutation rows, each alone, then restored:
 |---|---|---|
 | FR1-M1 | the list query's `AND erasedAt IS NULL` dropped | `doc-comments-coord` **1 failed, 19 passed (20)**: the erased-and-never-answered case |
 | FR1-M2 | the read door asks ownership before attribution | `doc-comments-coord` **2 failed, 18 passed (20)**: the order case on a comment the caller does not own, and the armed composition case |
-| FR1-M3 | the notice body carries the request body's values (the reviewer's mutant) | `doc-comments-no-words` **1 failed, 16 passed (17)** (`feed_events` holds the marker); `doc-comments-answer-notice` 1 of 3; `doc-comments-coord` stays 20 |
+| FR1-M3 | the notice body carries the request body's values (the reviewer's mutant) | `doc-comments-no-words` red. Re-measured in fix round 2 (review 4606 F2) on the 20-case file, with the mutant spelled `body: n.body + Object.values(req.body as object).join(' ')`: **1 failed, 19 passed (20)**, the case "read and answered by its coordinator" (`feed_events.body` holds the marker). The review measured **2 failed, 18 passed (20)** with its own spelling, the second being the door file's scan case; that spelling was not given, so this note keeps the count it could reproduce. `doc-comments-answer-notice` 1 of 3; `doc-comments-coord` stays 20. First written here as 1 of 17, measured before F5's cases joined the same commit |
 | FR1-M4 | `notifyInTx` without its `not-queued` arm | `doc-comments-renotify` **1 failed, 7 passed (8)** |
 | FR1-M5 | the client's jq check for `comments read` removed | `ccrc-api-comments` **1 failed, 7 passed (8)** |
 | FR1-M6 | the one-writer guard's WRITE arm reads the unfiltered file | `single-definition/doc-comments` **1 failed, 2 passed (3)**: the commented-write control |
@@ -242,4 +247,46 @@ Run at this round's tip, on the test box, one file at a time; all passed: `doc-c
 `refusal-status` 28, `deviation-refs` 35, `anchors` 9, `citations` 4, `growth-check` 63 and 3 skipped, `ownership` 15,
 `coord-policy-rings` 23; the rings directory **12 files, 138**; the single-definition directory **56 files, 1,780 and 1
 skipped**, after `advance-switches` timed out once at 20 s in the directory run and passed alone, 53. Both compile checks
+exit 0.
+
+## 10. Fix round 2 (the second review's findings, as the coordinator ruled them)
+
+The one important finding: the send door admits a path holding a single quote, and the page had a coordinator type
+`git show '<version>:<path>'`. On a fixture repository, a file named `x'$(touch INJECTED)'.md` ran the substitution, in a
+session that runs with permissions bypassed. Ruled deny by default, in the renderer: the head prints a path only when every
+character is a Unicode letter or digit, `.`, `_`, `-` or `/` (`envelope.ts#isCommandSafeDocPath`, one pure function with its
+own cases), and any other path prints the existing fallback, `(not a document path)`. Such a path is safe in the page's
+command with or without its quotes. The page keeps its command and now says what the fallback means (the path holds a
+character the command must not carry, or is no document path) and what to do then: run no command built from any line of
+the envelope; the `document:` line is for reading, never for a shell; weigh the comment with its heading and answer or
+decline it. The `document:` line keeps printing the section and path inside the fence, and round 1's attacks hold for it.
+The spec's §7 and D-9235 say the narrower rule.
+
+| Commit | Finding | What |
+|---|---|---|
+| `b82d9fd447` | F1 (red) | the page's command, read from the page itself and typed literally with an envelope's head values on a fixture repository: it shows the document in every section, and a path holding a quote, a substitution, a backtick, `$`, `;`, `&`, `\|`, `<`, a space or `*` must print the fallback and create nothing in the working directory; the decider's own cases. **10 failed, 39 passed (49)** |
+| `1481cc804c` | F1 | `isCommandSafeDocPath` in the path rule; the page's paragraph on the fallback; the injection case types the command and reads the working directory before the head's line. **49 passed (49)** |
+| `fee606fb81` | F3, F4 | the zero-width cases say what they pin (the character carried as data; the defence is the strip upstream and the path grammar); a slug with a trailing or leading encoded space is bad-request |
+| this round's last commit | F2, F5 | FR1-M3's count, the runner-argument statement in §6, this section, the spec's and D-9235's narrower rule |
+
+Mutation rows, each alone, then restored:
+
+| Row | Mutation | Red |
+|---|---|---|
+| FR2-M1 | the decider admits a single quote | `doc-comments-envelope` **2 failed, 47 passed (49)**: the decider's refusal case and the injection case (`x'y.md` printed, a broken quote) |
+| FR2-M2 | the decider admits every path | `doc-comments-envelope` **9 failed, 40 passed (49)**: the injection case fails on the file the typed command created (`INJECTED` in the working directory), and the path attack cases print their paths |
+| FR2-M3 | `parseProgrammeSlug` without its equality half | `doc-comments-coord` **1 failed, 20 passed (21)**: the trailing encoded space case |
+
+F6 needed no change: every file of round 1 was under this wave's own claims. Round 2's files are under them too (claim
+8558), so no packet was owed again.
+
+Run at this round's tip, on the test box, one file at a time; all passed: `doc-comments-coord` 21, `-envelope` 49,
+`-answer-notice` 3, `-renotify` 8, `ccrc-api-comments` 8, `-heading` 39, `plain-note` 6, `-owner` 38, `-destination` 21,
+`-pinned-read` 16, `-send` 26, `-send-tx` 16, `-push` 2, `-erase` 12, `-no-words` 20, `docs-read-index` 8, `auth-gate` 471,
+`box-token-census` 109, `secret-mask` 100 and 1 skipped, `overlord-other-lanes-census` 56, `mail-routes` 62,
+`coord-envelope` 21, `mail-envelope-parse` 38, `ccrc-api` 453, `ccrc-api-closed` 53, `ccrc-api-mail-quote` 16,
+`coordinator-skill` 291, `skill-size-ratchet` 32, `install-coordinator-skill` 26, `wrapper-roster-fixture` 18,
+`refusal-status` 28, `deviation-refs` 35, `anchors` 9, `citations` 4, `growth-check` 63 and 3 skipped, `ownership` 15,
+`coord-policy-rings` 23; the rings directory **12 files, 138**; the single-definition directory **56 files, 1,780 and 1
+skipped**, after `advance-switches` timed out at 20 s in the directory run again and passed alone, 53. Both compile checks
 exit 0.
