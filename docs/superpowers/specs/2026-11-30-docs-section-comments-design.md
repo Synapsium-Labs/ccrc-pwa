@@ -355,7 +355,7 @@ database and ignores the table, so while it runs, comments are neither erased no
 section, path and lines, by the committed pin, and by the text digest (the sha256 of the text after the text rule), so the
 same key with other text is a conflict (K6). For a draft-origin request, that pin is derived without a read:
 `head` with `refs/heads/<branch>`. A match answers the first receipt (`replay: true`); anything else is `key-conflict`.
-An erased row's key answers its receipt whatever the body.
+After the body passes parsing and text admission, an erased row's key answers its receipt without comparing content.
 
 The last checks and the write share one synchronous `tx()`:
 1. Re-run the lookup.

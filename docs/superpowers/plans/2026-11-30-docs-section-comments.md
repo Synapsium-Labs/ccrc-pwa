@@ -120,7 +120,7 @@ and S1 to S11 are not reopened. It is the one home of each fact this plan builds
 | Wave | Tasks | Claims (create or modify) | Depends on |
 |---|---|---|---|
 | SC1 | SC1.1-SC1.4 | new `shared/docComments.ts`, `shared/plainNote.ts`, `server/src/coord/docCommentsPolicy.ts`, `docCommentsStore.ts` (reads), `docCommentsRoutes.ts`; `shared/refusal.ts`; `server/src/server.ts`; `server/src/docs/routes.ts` (`readIndex`); `server/src/auth/gate.ts` (the route count); `server/test/box-token-census.test.ts`, `auth-gate.test.ts`, `secret-mask.test.ts`; the three guards: `server/test/mail-routes.test.ts`, `server/test/rings/fastify-l4.data.ts`, `server/test/single-definition/core-vocab.test.ts`; new `server/test/doc-comments-heading.test.ts`, `plain-note.test.ts`, `doc-comments-owner.test.ts`, `doc-comments-destination.test.ts`; new `pwa/test/doc-comment-heading-lines.test.ts`, `pwa/browser/docs-explicit-place.browser.test.ts`; a note `docs/superpowers/programs/native-docs-reader/sc1-measurements.md`; `CLAUDE.md`, `README.md` where the census asks (SC1's read: neither) | none |
-| SC2 | SC2.1-SC2.5 | new `server/src/coord/docCommentsPorts.ts`, `docCommentsEraseLane.ts`; `docCommentsStore.ts`, `docCommentsPolicy.ts`, `docCommentsRoutes.ts`; `server/src/coord/schema.ts`; `server/src/docs/routes.ts`; `server/src/server.ts`; `server/src/watch.ts`; `server/src/laneSchedule.ts`; `shared/docComments.ts`, `shared/refusal.ts`; the census, gate and mask tests; the three guards (`mail-routes.test.ts`, `rings/fastify-l4.data.ts`, `single-definition/core-vocab.test.ts`); the four migration and lane guards: `server/test/coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts`, `lane-schedule.test.ts`; new `server/test/single-definition/doc-comments.test.ts`, `doc-comments-pinned-read.test.ts`, `doc-comments-send.test.ts`, `doc-comments-send-tx.test.ts`, `doc-comments-push.test.ts`, `doc-comments-erase.test.ts`, `doc-comments-no-words.test.ts`; `CLAUDE.md` | SC1 merged |
+| SC2 | SC2.1-SC2.5 | new `server/src/coord/docCommentsPorts.ts`, `docCommentsEraseLane.ts`; `docCommentsStore.ts`, `docCommentsPolicy.ts`, `docCommentsRoutes.ts`; `server/src/coord/schema.ts`; `server/src/docs/routes.ts`; `server/src/server.ts`; `server/src/watch.ts`; `server/src/laneSchedule.ts`; `shared/docComments.ts`, `shared/refusal.ts`; the census, gate and mask tests; the three guards (`mail-routes.test.ts`, `rings/fastify-l4.data.ts`, `single-definition/core-vocab.test.ts`); the four migration and lane guards: `server/test/coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts`, `lane-schedule.test.ts`; new `server/test/single-definition/doc-comments.test.ts`, `doc-comments-pinned-read.test.ts`, `doc-comments-send.test.ts`, `doc-comments-send-tx.test.ts`, `doc-comments-push.test.ts`, `doc-comments-erase.test.ts`, `doc-comments-no-words.test.ts` | SC1 merged |
 | SC3 | SC3.1-SC3.5 | new `server/src/coord/docCommentsCoordRoutes.ts`; `docCommentsStore.ts`, `docCommentsRoutes.ts`; `server/src/coord/envelope.ts`; `server/src/auth/gate.ts`; `server/src/server.ts`; `shared/docComments.ts`, `shared/refusal.ts`; `ccd/ccrc-api`; new `ccd/coordinator-skill/references/doc-comments.md`; the census, gate and mask tests; the three guards (`mail-routes.test.ts`, `rings/fastify-l4.data.ts`, `single-definition/core-vocab.test.ts`); `server/test/routeRegistrations.ts` (the lane source, or declared in the census file); `server/test/overlord-other-lanes-census.test.ts`; `ccrc-api-closed.test.ts`, `ccrc-api.test.ts`; new `server/test/doc-comments-coord.test.ts`, `doc-comments-envelope.test.ts`, `doc-comments-answer-notice.test.ts`, `doc-comments-renotify.test.ts`, `ccrc-api-comments.test.ts`; `CLAUDE.md`, `README.md` | SC2 merged |
 | SC4 | SC4.1-SC4.4 | `pwa/src/lib/renderTree.ts`, `pwa/src/lib/readerRenderJob.ts`, `pwa/src/lib/api.ts`; new `pwa/src/docs/comments/**`; `pwa/src/docs/DocsHead.tsx` (the page reader's one mount, in Page details); `pwa/test/control-census.test.ts`, `tap-targets.test.tsx`; `pwa/design/audit.mjs`; `pwa/test/render-tree.test.ts`, `pwa/test/doc-comment-heading-lines.test.ts`; the head tests it must leave unchanged (`docs-desk-head.test.tsx`, `docs-compact-head.test.tsx`, `docs-one-bar.test.tsx`, `docs-screen.test.tsx`) and `pwa/browser/docsHeadBudgets.ts`; new `pwa/test/docs-comments-*.test.ts(x)`, `pwa/browser/docs-comments.browser.test.ts`; the README's Docs section | SC3 merged |
 
@@ -305,7 +305,7 @@ is defined. The expected rows are:
 **Files:**
 - Modify: `server/src/coord/schema.ts`, the next slot at build time (no number is written here: the slots move as other
   waves land): `doc_comments`, spec §6, a unique index on `requestId`, no `SELECT *`. Also
-  `server/src/coord/docCommentsStore.ts`: `acceptCommentInTx`, `replayOf` and `countsOf`.
+  `server/src/coord/docCommentsStore.ts`: `acceptComment`, `replayOf` and `countsOf`.
 - Modify, the four guards a migration and a lane row trip: `server/test/coord-db.test.ts` (its pinned schema version),
   `server/test/limit-samples-store.test.ts` (the slot arithmetic and its hand-kept DROP list),
   `server/test/run-close-switch.test.ts` (its hand-kept rewind must DROP the new table), and, for SC2.5's row,
@@ -357,7 +357,7 @@ is defined. The expected rows are:
 - Modify: `server/src/coord/docCommentsRoutes.ts`, `server/src/coord/docCommentsPolicy.ts` (`replayVerdict`, which
   derives a draft request's committed pin; `ownerChanged`; `countsVerdict`), `shared/docComments.ts`
   (`docCommentSubject`, `docCommentNoticeBody`, the wire types), `shared/refusal.ts` (SC2's words), the census, gate and
-  mask tests, `CLAUDE.md`
+  mask tests. The repository-instructions paragraph about the reader doors follows in its own PR after SC3.
 - Test: `server/test/doc-comments-send.test.ts`, `server/test/doc-comments-send-tx.test.ts`
 
 **Interfaces:**
@@ -419,8 +419,8 @@ is defined. The expected rows are:
 - Test: `server/test/doc-comments-erase.test.ts`, `server/test/lane-schedule.test.ts`
 
 **Interfaces:**
-- Produces: `eraseDue(row, programme, now)`, clocked on `answeredAt`, or on `programs.planEndAt` for an unanswered
-  comment, and one lane pass.
+- Produces: `eraseDue(row, now)`, clocked on `answeredAt`, or on the row's ended programme's `planEndAt` for an
+  unanswered comment, and one lane pass through `CoordStore.eraseDocComments(now)`.
 
 - [x] **Step 1: Write the failing tests.**
   - Answered 90 days ago: erased.
