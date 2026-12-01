@@ -479,6 +479,7 @@ _profile_refused	C2
 _profile_spawn_compose	C2
 _advisor_spawn_compose	C2
 _kit_entries_digest	C12
+_kit_mint_ctx	C12
 _kit_refused	C12
 _kit_live_journal	C12
 _kit_pin_read	C12

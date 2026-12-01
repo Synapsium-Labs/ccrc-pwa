@@ -80,8 +80,11 @@ _idle_for_keystroke -> _tmux_t
 _inflight_write -> _compact_lock_acquire
 _inflight_write -> _compact_lock_release
 _keep_awake_ours -> _fresh_pick_field_to
+_kit_launch_ok -> _profile_digest_ok
 _kit_launch_ok -> _reg_get_to
 _kit_live_compose -> _reg_get
+_kit_mint_ctx -> _id
+_kit_mint_ctx -> _reg_id_ok
 _kit_pin_read -> _reg_get_to
 _kit_pin_read -> _route_valid
 _kit_spawn_compose -> _reg_get_to
@@ -444,6 +447,7 @@ cmd_caps -> _pool_sync_installed
 cmd_clip -> _alive
 cmd_clip -> _tmux_t
 cmd_clip -> _tmx
+cmd_enable -> _kit_mint_ctx
 cmd_enable -> _ws_expire_refuse_return
 cmd_enable -> _ws_project_valid
 cmd_enable -> cmd_start
@@ -522,6 +526,7 @@ cmd_start -> _hib_wake_clear
 cmd_start -> _id
 cmd_start -> _is_valid_wrapper
 cmd_start -> _kit_launch_ok
+cmd_start -> _kit_mint_ctx
 cmd_start -> _kit_refused
 cmd_start -> _lc_done
 cmd_start -> _pool_mismatch_why

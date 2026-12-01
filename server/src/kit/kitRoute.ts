@@ -12,7 +12,7 @@ import { FLEET_ROLES, isFleetRole, type FleetRole } from '../../../shared/fleetR
 import { KIT_ROLE_LANES, type KitLaunchRole, type LaneArmLane, type LaneArmRowView } from '../../../shared/lane-arm.js';
 import type { ReadFailure } from '../../../shared/agent-protocol.js';
 import {
-  KIT_CCRC_PACKAGE, KIT_LAUNCH_WORDS, KIT_ROUTE_MAX_BYTES, KIT_ROUTE_MODES, KIT_ROUTE_NAME_RE, KIT_ROUTE_VERSION_RE,
+  KIT_CCRC_PACKAGE, KIT_LANE_WORDS, KIT_LAUNCH_WORDS, KIT_ROUTE_MAX_BYTES, KIT_ROUTE_MODES, KIT_ROUTE_NAME_RE, KIT_ROUTE_VERSION_RE,
   type KitEntry, type KitLaunchView, type KitLayer, type KitPin, type KitPinCheck, type KitPinView, type KitRefusal, type KitRouteMode,
   type KitRouteValue, type KitTornPinRoute,
 } from '../../../shared/kit.js';
@@ -195,7 +195,8 @@ export function kitPinCheckOf(pin: KitPin, route: KitRouteValue | ReadFailure | 
  *  against ccd's own `_kit_pin_read` by `kit-pin-compose-parity.test.ts`. `none` and `shadow` claim nothing (the launch is as
  *  the profile reads); the three others are for a LIVE pin, which decides every spawn:
  *   - `refused` with ccd's word when its digest or route differs (`kit-pin-mismatch`), or the first launch recorded a word
- *     (`package-absent:<name>`); a pin too torn to read refuses `kit-pin-unreadable` unless a valid shadow route stands;
+ *     (`package-absent:<name>`), unless that word is a lane word (`KIT_LANE_WORDS`: a fact of the lane, re-checked at every spawn,
+ *     so the pin `composes`); a pin too torn to read refuses `kit-pin-unreadable` unless a valid shadow route stands;
  *   - `unmeasured` when its route could not be read, so ccd's mismatch test cannot be run here (the word, too, depends on it);
  *   - `composes` otherwise, an absent route included (ccd: no route is no mismatch, the pin decides).
  *  Whether the packages are present on the lane's box is ccd's own check at launch and is not said here. */
@@ -212,5 +213,6 @@ export function kitPinComposeOf(view: KitPinView): KitPinCompose {
   if (view.check === 'digest-differs' || view.check === 'route-differs') return { state: 'refused', word: 'kit-pin-mismatch' };
   if (view.check === 'route-unmeasured') return { state: 'unmeasured' };
   const { record, recordDetail } = view.pin;
-  return record === 'ok' ? { state: 'composes' } : { state: 'refused', word: recordDetail === null ? record : `${record}:${recordDetail}` };
+  // A lane word (`KIT_LANE_WORDS`) is a fact of the lane the first launch sat on, not of the pin: ccd's spawn re-checks the current lane.
+  return record === 'ok' || (KIT_LANE_WORDS as readonly string[]).includes(record) ? { state: 'composes' } : { state: 'refused', word: recordDetail === null ? record : `${record}:${recordDetail}` };
 }

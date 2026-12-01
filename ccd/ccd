@@ -9523,6 +9523,9 @@ EOF
   # `kit-live-v1` (Kit W2 PR B): a pin of mode `live` makes this ccd compose the kit's launch (`_kit_live_compose`) or refuse the spawn.
   # The server mints `live` only while it is advertised: a box without it would treat a live pin as shadow and compose nothing.
   echo kit-live-v1
+  # `kit-roles-v1` (Kit W3): `kit` is taken at `start` and `enable` too, when the call creates the row (`_kit_mint_ctx`), and the live arm
+  # composes the Overlord's two rules (a profile's own `--setting-sources` of `project`/`local`, and its own hooks and status line).
+  echo kit-roles-v1
   # pool-sync-installed / pool-sync-absent — whether this box pulls the projection `_pool_ok` reads (D-8015). `account-pools`
   # says this ccd CAN honour a central tag; with no timer unit nothing ever pulls one, so `_acct_pool_state` falls back to
   # the declared roster and a tag set from the PWA binds only the server. One measured fact, so exactly one word, and
@@ -22571,7 +22574,8 @@ _route_argv_check() {   # k=v... -> 0 all valid | dies naming the field and the 
     # was handed. Only `ccd route --session` writes one, and it is `cmd_route`'s to accept, so this refusal is argv-only.
     # `mailhold` is refused here too (mid-turn mail spec §3.3): the projection lane is its one writer, never a mint.
     [[ "$f" == poolset || "$f" == acctorder || "$f" == mailhold || "$f" == advisor ]] && die "'$f' is written only by ccd route --session; nothing was touched"
-    # `kit` (Kit W2, D-9193) is MINT-ONLY: only `ws-add` (`ROUTE_ARGV_MINT=ws-add`, set by its one call above) names it, so a
+    # `kit` (Kit W2, D-9193) is MINT-ONLY: only a call that creates the row names it (`ROUTE_ARGV_MINT=ws-add`, set by `ws-add`'s one
+    # call above, and since Kit W3 by `start` and `enable` when `_kit_mint_ctx` says the call creates its row), so a
     # `start` or `enable` on a standing row cannot rewrite a kit after its mint; and never from a Claude Code session's shell
     # (CLAUDECODE set), the pool set's accident guard: the server composes the mint through the agent.
     [[ "$f" == kit && "${ROUTE_ARGV_MINT-}" != ws-add ]] && die "kit-mint-only: the kit is written once, at ws-add's mint; nothing was touched"
@@ -26649,7 +26653,9 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
 # `package-absent:<name>`, `lane-env-unreadable` (read again from the CURRENT wrapper's config directory: a swap moves the lane),
 # `kit-flags-conflict`, `home-instructions-dropped` (below), `kit-settings-unmergeable` (the merge or the file write failed), then, on a later spawn, `kit-pin-mismatch`
 # (entries off their digest, or a standing route that is not the pin; a missing route is none) and `kit-pin-unreadable`. A first
-# launch pins either way, with the word as its record, so every later spawn of that pin refuses the same word (K8). A pin that cannot
+# launch pins either way, with the word as its record, so every later spawn of that pin refuses the same word (K8), except a LANE word
+# (`KIT_LANE_WORDS`: `lane-env-unreadable`, `home-instructions-dropped`, `kit-settings-unmergeable`), a fact of the lane the first launch sat
+# on: the pin keeps it as history, `_kit_pin_read` sets no `KIT_WHY` from it, and the spawn re-checks the CURRENT lane (Kit W3). A pin that cannot
 # be parsed (the server's own grammar, `parseKitPinLine`: a record word outside `KIT_RECORD_WORDS`, a role that is no launch profile's
 # row, entries off the route's grammar, a `:detail` where none is allowed: torn on both sides) refuses, unless the route reads as a valid `v1:shadow:` value; a first-launch route that cannot be parsed refuses
 # `route-kit-malformed`, unless its text begins `v1:shadow:`. ccd READS a lane's settings.json and CLAUDE.md and writes no home (R7).
@@ -26658,9 +26664,14 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
 # lane's config directory holds a CLAUDE.md that is not that file, or when that file exists and the workdir is not under HOME.
 KIT_STORE_DIR="$HOME/.ccrc/kit"
 KIT_RECORD_WORDS="package-absent ccrc-package-absent lane-env-unreadable route-kit-malformed kit-pin-mismatch kit-pin-unreadable kit-pin-missing kit-vocab-unavailable kit-settings-unmergeable kit-flags-conflict home-instructions-dropped"   # `KIT_LAUNCH_WORDS` (shared/kit.ts), the words a pin's `record` may carry beside `ok`; held equal by kit-pin-compose-parity.test.ts
+KIT_LANE_WORDS="lane-env-unreadable home-instructions-dropped kit-settings-unmergeable"   # `KIT_LANE_WORDS` (shared/kit.ts): facts of the LANE, not of the pin; a live pin recording one is read as ok here, and the spawn re-checks the current lane (Kit W3)
 _kit_entries_digest() {   # "name=version,…" -> the sha256 hex `kitDigestOf` computes (JSON of [{name, version, builtin}] in name order, no newline)
   jq -rn --arg l "$1" '[$l | split(",")[] | split("=") | {name: .[0], version: .[1], builtin: (.[0] == "ccrc" and .[1] == "builtin")}] | sort_by(.name) | tojson' 2>/dev/null \
     | tr -d '\n' | _plat_sha256 | cut -d' ' -f1
+}
+_kit_mint_ctx() {   # [wrapper project ...] -> rc 0 iff this start or enable creates its row: the two-positional form naming an id with no `$REG/<id>.uuid` yet (the one-positional form never does)
+  local id; (( $# >= 2 )) || return 1
+  id=$(_id "$1" "$2"); _reg_id_ok "$id" && [[ ! -e "$REG/$id.uuid" && ! -L "$REG/$id.uuid" ]]
 }
 _kit_refused() {   # id record -> journal one kit-live-refused line (the caller returns 1: no pane starts)
   echo "$(date '+%F %T') kit-live-refused $1: $2" >> "$REG/swap.log"; echo "ccd: error: $1: kit refused: $2" >&2
@@ -26702,7 +26713,7 @@ _kit_pin_read() {   # id -> rc 1: no pin. Else rc 0, and KIT_MODE (shadow|live),
   if [[ "$(_kit_entries_digest "$KIT_LIST")" != "$KIT_DIGEST" ]]; then KIT_BAD="the pin's entries no longer hash to its digest"
   elif [[ -n "$route" && "$route" != "v1:$KIT_MODE:$role:$KIT_DIGEST:$KIT_LIST" ]]; then KIT_BAD="the route's kit is not the pin's"; fi
   # A live pin decides every spawn: it must hold, and the record its first launch kept must be ok.
-  if [[ "$KIT_MODE" == live ]]; then if [[ -n "$KIT_BAD" ]]; then KIT_WHY="kit-pin-mismatch"; elif [[ "$rec" != ok ]]; then KIT_WHY="$rec"; fi; fi
+  if [[ "$KIT_MODE" == live ]]; then if [[ -n "$KIT_BAD" ]]; then KIT_WHY="kit-pin-mismatch"; elif [[ "$rec" != ok && " $KIT_LANE_WORDS " != *" $w "* ]]; then KIT_WHY="$rec"; fi; fi   # a lane word is no fact of the pin: the spawn's own compose re-reads the CURRENT lane
   return 0
 }
 _kit_unpinned_why() {   # route -> rc 1 and KIT_WHY when a STARTED session with no pin carries a route that is not a shadow one (F3): the pin is lost, and a launch never falls back to the home's own setup
@@ -26718,7 +26729,9 @@ _kit_launch_ok() {   # id wrapper -> rc 0 iff a live pin's kit can be composed o
   }
   [[ "$KIT_MODE" == live ]] || return 0
   [[ -z "$KIT_WHY" ]] || return 1
-  _kit_live_compose "$1" "$2" "" "$KIT_CV" "$KIT_LIST" check
+  # The flags a surfaced profile will carry (its row, as the digest vouches for it) are what the spawn's flag rules read; none stand otherwise.
+  _profile_digest_ok "$1" && r=$(jq -r '(.flags // []) | join(" ")' <<<"$PROFILE_DIGEST_ROW" 2>/dev/null) || r=""
+  _kit_live_compose "$1" "$2" "$r" "$KIT_CV" "$KIT_LIST" check
 }
 _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…" [check] -> KIT_SPAWN_FLAGS, KIT_LIVE_NOTE; rc 1 with KIT_WHY = the record (word[:detail]); reads, writes no home, and with `check` stops before the settings file is written
   local id="$1" wrapper="$2" flags="$3" cv="$4" e name pkg cfg sf lf=/dev/null md="$HOME/.claude/CLAUDE.md" wd rw rh pf f="$3" nums v="" base="" run="$REG/kit/run" out tmp="" re="--settings '[^']*'" sre="--settings '([^']*)'"
@@ -26742,8 +26755,11 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
     jq -es 'length == 1 and (.[0] | type == "object" and ((has("env") | not) or (.env | type == "object" and all(.[]; type == "string"))))' "$sf" >/dev/null 2>&1 \
       || { KIT_WHY="lane-env-unreadable"; return 1; }
   fi
-  # A profile's flags may not choose the settings sources or plugin directories themselves (the `--settings` values are not flags).
+  # A profile's flags may not choose plugin directories, nor settings sources outside `project` and `local` (the `--settings` values are
+  # not flags). One whose own `--setting-sources` names only those keeps it, and the arm adds none (Kit W3: the Overlord's `project`).
   while [[ "$f" =~ $re ]]; do f="${f/"${BASH_REMATCH[0]}"/}"; done
+  local ssre="[[:space:]](--setting-sources[[:space:]=](project|local)(,(project|local))*)[[:space:]]" own=0
+  [[ ! " $f " =~ $ssre ]] || { own=1; f="${f/"${BASH_REMATCH[1]}"/}"; }
   [[ ! " $f " =~ [[:space:]]--(setting-sources|plugin-dir)([[:space:]=]|$) ]] || { KIT_WHY="kit-flags-conflict"; return 1; }
   # The instructions file (M7): `--setting-sources project,local` drops a lane config directory's own CLAUDE.md, and only reaches `$md` as an ancestor of the workdir.
   if [[ -e "$cfg/CLAUDE.md" || -L "$cfg/CLAUDE.md" ]] && [[ ! "$cfg/CLAUDE.md" -ef "$md" ]]; then KIT_WHY="home-instructions-dropped"; return 1; fi
@@ -26765,11 +26781,11 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
   else base='{}'; fi
   out="$run/$id.settings.json"
   { [[ -n "$base" ]] && (umask 077; mkdir -p "$run") && chmod 700 "$run" && tmp=$(umask 077; mktemp "$run/.$id.XXXXXX") \
-    && jq -c --argjson b "$base" --slurpfile ln "$lf" "[\$b, ({hooks, statusLine} | with_entries(select(.value != null)) | .env = ((\$ln[0] // {}) | .env // {}))] | $SETTINGS_UNION_JQ" "$pf" > "$tmp" \
+    && jq -c --argjson b "$base" --slurpfile ln "$lf" "[\$b, ({hooks, statusLine} | with_entries(select(.value != null and \$b[.key] == null)) | .env = ((\$ln[0] // {}) | .env // {}))] | $SETTINGS_UNION_JQ" "$pf" > "$tmp" \
     && nums=$(jq -r '"env \(.env | length) keys, \(if .statusLine then "statusLine" else "no statusLine" end), hooks \((.hooks // {}) | length) events"' "$tmp") \
     && mv -f "$tmp" "$out"; } 2>/dev/null || { [[ -z "$tmp" ]] || rm -f -- "$tmp"; KIT_WHY="kit-settings-unmergeable"; return 1; }
   if [[ -n "$v" ]]; then KIT_SPAWN_FLAGS="${flags%%"--settings '$v'"*}--settings '$out'${flags#*"--settings '$v'"}"; else KIT_SPAWN_FLAGS="${flags:+$flags }--settings '$out'"; fi
-  KIT_SPAWN_FLAGS+=" --setting-sources project,local"
+  (( own )) || KIT_SPAWN_FLAGS+=" --setting-sources project,local"
   # Single-quoted as `--settings` is: the flags are spliced into a shell command. The grammar (`_kit_entries_ok`) holds no quote, and `$HOME` is the host's.
   for pkg in "${dirs[@]}"; do KIT_SPAWN_FLAGS+=" --plugin-dir '$pkg'"; done
   KIT_LIVE_NOTE="${#dirs[@]} packages|settings: $nums"
@@ -28322,7 +28338,8 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
                          # variable error under `set -u`, as in cmd_swap.
   # BEFORE ANY WRITE, and before the two forms diverge: a bad value must leave
   # the registry exactly as it found it whichever form was typed (spec §5.3).
-  (( ${#route[@]} )) && ROUTE_ARGV_LANE=${args[1]+${args[0]}} _route_argv_check "${route[@]}"   # the two-positional form's wrapper, apart from the user's pairs (A3.3)
+  local mint=""; _kit_mint_ctx "${args[@]}" && mint=ws-add   # `kit` is accepted only by a call that creates the row (Kit W3, `kit-roles-v1`)
+  (( ${#route[@]} )) && ROUTE_ARGV_MINT=$mint ROUTE_ARGV_LANE=${args[1]+${args[0]}} _route_argv_check "${route[@]}"   # the two-positional form's wrapper, apart from the user's pairs (A3.3)
   local id wrapper="" project="" workdir=""
   if [[ $# -ge 2 ]]; then
     wrapper="$1"; project="$2"; workdir="${3:-}"
@@ -32793,6 +32810,9 @@ cmd_enable() {   # <id>  |  <wrapper> <project> [workdir]
   # shared tx: tx is for one intent/outcome PAIR, never for a call tree, and
   # folding these would report one act where two happened.
   if (( $# >= 2 )); then _reg_id_cap "$id" || die "$_REG_ID_CAP_WHY — choose a shorter project; nothing was created"; fi
+  # `kit` on a call that creates no row dies here, before the journal line below, with `_route_argv_check`'s own refusal (Kit W3).
+  local kv mint=""; _kit_mint_ctx "$@" && mint=ws-add
+  for kv in "${route[@]}"; do case "$kv" in kit=* | --route=kit=*) ROUTE_ARGV_MINT=$mint _route_argv_check "kit=${kv#*kit=}" ;; esac; done
   _ws_expire_refuse_return "$id" enable   # a return during an expiry refuses, before anything is journaled (EXPIRE region)
   _lc_done enable "$id" ""
   cmd_start ${cross:+--cross-pool} "${route[@]}" "$@" || return $?
