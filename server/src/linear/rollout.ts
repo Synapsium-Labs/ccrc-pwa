@@ -181,7 +181,7 @@ export class LinearRollout {
     const f = this.facts(routes);
     const answer = rolloutStep(f);
     const now = this.deps.now();
-    for (const t of answer.ownerItems) this.mig.raiseRolloutOwnerItemOnce(t.teamKey, t.project, now);
+    for (const t of answer.ownerItems) this.mig.raiseRolloutOwnerItemOnce(t, now);
     const step: RolloutStep = answer.step;
     switch (step.kind) {
       case 'hold': return null;

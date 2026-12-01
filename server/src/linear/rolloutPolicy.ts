@@ -261,15 +261,15 @@ export function rolloutSummaryInput(teams: readonly TeamOutcome[]): RaiseItemInp
     options: null, action: null,
   };
 }
-/** The title of the rollout's own "name an owner" item for a team. The lane keys "once per team" on this exact title
- *  (`ledgersStore.ts#itemRaisedWithTitle`, any state), so a dismissed or settled item is never raised again. */
-export const rolloutOwnerItemTitle = (team: string): string => `Name a Linear owner so the rollout can migrate team ${team}`;
+/** The title of the rollout's own "name an owner" item: the team and its project, so two workspaces' same key read apart. Words only:
+ *  nothing keys on the title (an open `linear-owner` action for the project stands for it, review fix round 1, F3). */
+export const rolloutOwnerItemTitle = (team: string, project: string): string => `Name a Linear owner so the rollout can migrate team ${team} (project ${project})`;
 /** The operator's item for a team the rollout cannot start for want of a live Linear owner (its own text: the inbound path's
  *  "issues were filed outside ccrc" is not true here). It keeps the Name control of `linear-owner`. `live` are the coordinators live now. */
 export function rolloutOwnerItemInput(team: string, project: string, live: readonly string[]): RaiseItemInput {
   return {
     program: LINEAR_SYNC_PROGRAMME, runId: null, raisedBy: 'ccrc', kind: 'do', neededBy: 'later', soonLabel: null, secretSlot: null,
-    title: rolloutOwnerItemTitle(team),
+    title: rolloutOwnerItemTitle(team, project),
     why: `The automatic rollout cannot start team ${team} until its project ${project} names a live Linear owner. The other teams go on without it.`,
     how: [
       live.length === 0 ? 'No coordinator is live now: start the coordinator that should own this team, then choose it.' : `Coordinators live now: ${live.join(', ')}.`,

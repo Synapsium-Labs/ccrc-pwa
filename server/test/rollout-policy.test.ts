@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { isPlanKebab, MIGRATION_WAITING_WHY, ROLLOUT_HOLDS, ROLLOUT_WORDS, PILOT_UNPROVEN_WHY, MIGRATION_STARTERS, ROLLOUT_SHARE_WORDS } from '../../shared/plan.js';
 import {
-  pilotOf, rereadVerdict, shareRefusalVerdict, teamOutcomeOf, rolloutComplete, rolloutOrder, rolloutStep, rolloutSummaryInput, rolloutApprovalNote, rolloutDoneNote, rolloutFeed,
+  pilotOf, rereadVerdict, shareRefusalVerdict, teamOutcomeOf, rolloutComplete, rolloutOrder, rolloutStep, rolloutSummaryInput, rolloutApprovalNote, rolloutDoneNote, rolloutFeed, rolloutOwnerItemInput, rolloutOwnerItemTitle,
   type PilotEvidence, type RolloutFacts, type RolloutRow, type TeamOutcome, type TeamRef, type TeamShare, type TeamsRead,
 } from '../src/linear/rolloutPolicy.js';
 
@@ -353,6 +353,10 @@ describe('completion and the lane\'s verdicts (D-9221)', () => {
 describe('words', () => {
   it('every new word is a plan kebab word', () => {
     for (const w of [...ROLLOUT_WORDS, ...ROLLOUT_HOLDS, ...PILOT_UNPROVEN_WHY, ...MIGRATION_STARTERS, ...ROLLOUT_SHARE_WORDS, ...MIGRATION_WAITING_WHY]) expect(isPlanKebab(w)).toBe(true);
+  });
+  it('the owner item title names the team and its project (review fix round 1, F3)', () => {
+    expect(rolloutOwnerItemTitle('TEAMB', 'project-b')).toBe('Name a Linear owner so the rollout can migrate team TEAMB (project project-b)');
+    expect(rolloutOwnerItemInput('TEAMB', 'project-b', []).title).toBe(rolloutOwnerItemTitle('TEAMB', 'project-b'));
   });
 });
 

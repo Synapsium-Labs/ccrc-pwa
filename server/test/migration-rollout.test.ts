@@ -383,22 +383,70 @@ describe('owners', () => {
     expect(L.rowOf('TEAMB')).toMatchObject({ startedBy: 'rollout' });
   });
 
-  it("F3: the rollout's owner item has its own words naming the team, and is raised once per team even after it is closed", async () => {
+  const ownerRows = (L: Awaited<ReturnType<typeof lane>>) => L.r.db.prepare("SELECT id, title, why, state FROM operator_items WHERE title LIKE 'Name a Linear owner%' ORDER BY id").all() as unknown as { id: number; title: string; why: string; state: string }[];
+  const openOwnerItems = (L: Awaited<ReturnType<typeof lane>>) => L.r.coord.itemsFor(LINEAR_SYNC_PROGRAMME, L.r.t.now).open
+    .filter((i) => i.action?.verb === 'linear-owner');
+
+  it("F3: the rollout's owner item has its own words naming the team and its project, one open item however many ticks", async () => {
     const L = await lane();
     L.seedPilot(true);
     L.r.db.prepare("UPDATE project_linking SET linearOwner = NULL WHERE project = 'project-b'").run();
-    const items = () => L.r.db.prepare("SELECT id, title, why, state FROM operator_items WHERE title LIKE 'Name a Linear owner%'").all() as unknown as { id: number; title: string; why: string; state: string }[];
-    await L.ticks(3);
-    expect(items()).toHaveLength(1);
-    expect(items()[0]!.title).toBe('Name a Linear owner so the rollout can migrate team TEAMB');
-    expect(items()[0]!.why).toBe('The automatic rollout cannot start team TEAMB until its project project-b names a live Linear owner. The other teams go on without it.');
-    expect(items()[0]!.why).not.toContain('outside ccrc');
-    // The operator closes it (here: a settle, the closed state the Name act and a dismissal share): the next ticks raise no second item.
-    L.r.coord.moveItem(items()[0]!.id, 'settle', 'ccrc', { note: 'closed' }, L.r.t.now, { programmeHasOpenRun: false });
-    expect(L.ownerItems('TEAMB')).toBe(0);
     await L.ticks(4);
-    expect(items()).toHaveLength(1);
+    expect(ownerRows(L)).toHaveLength(1);
+    expect(ownerRows(L)[0]!.title).toBe('Name a Linear owner so the rollout can migrate team TEAMB (project project-b)');
+    expect(ownerRows(L)[0]!.why).toBe('The automatic rollout cannot start team TEAMB until its project project-b names a live Linear owner. The other teams go on without it.');
+    expect(ownerRows(L)[0]!.why).not.toContain('outside ccrc');
+    expect(L.ownerItems('TEAMB')).toBe(1);
+  });
+
+  it('review fix round 1, F3: the same team key in two workspaces is two projects and two open items, each with its own project', async () => {
+    const L = await lane();
+    L.seedPilot(true);
+    L.r.db.prepare("UPDATE project_linking SET linearOwner = NULL WHERE project = 'project-c'").run();
+    L.link('project-c2', 'TEAMC', B, null);
+    await L.ticks(4);
+    const rows = ownerRows(L).filter((i) => i.title.includes('TEAMC'));
+    expect(rows.map((i) => i.title).sort()).toEqual([
+      'Name a Linear owner so the rollout can migrate team TEAMC (project project-c)',
+      'Name a Linear owner so the rollout can migrate team TEAMC (project project-c2)',
+    ]);
+    const projects = openOwnerItems(L).map((i) => (i.action as { project?: string }).project).filter((p) => p === 'project-c' || p === 'project-c2').sort();
+    expect(projects).toEqual(['project-c', 'project-c2']);
+  });
+
+  it('review fix round 1, F3: a settled item stands for nothing, so a team that is ownerless again raises a new open item', async () => {
+    const L = await lane();
+    L.seedPilot(true);
+    L.r.db.prepare("UPDATE project_linking SET linearOwner = NULL WHERE project = 'project-b'").run();
+    await L.ticks(3);
+    expect(ownerRows(L)).toHaveLength(1);
+    L.r.coord.moveItem(ownerRows(L)[0]!.id, 'settle', 'ccrc', { note: 'an owner was named' }, L.r.t.now, { programmeHasOpenRun: false });
     expect(L.ownerItems('TEAMB')).toBe(0);
+    await L.ticks(3);
+    expect(ownerRows(L)).toHaveLength(2);
+    expect(L.ownerItems('TEAMB')).toBe(1);
+  });
+
+  it('review fix round 1, F3: a dismissed item stands for nothing: the next tick while the team is still ownerless raises a new open item', async () => {
+    const L = await lane();
+    L.seedPilot(true);
+    L.r.db.prepare("UPDATE project_linking SET linearOwner = NULL WHERE project = 'project-b'").run();
+    await L.ticks(3);
+    L.r.coord.moveItem(ownerRows(L)[0]!.id, 'dismiss', 'operator', { note: 'later' }, L.r.t.now, { programmeHasOpenRun: false });
+    expect(L.ownerItems('TEAMB')).toBe(0);
+    await L.ticks(3);
+    expect(ownerRows(L)).toHaveLength(2);
+    expect(L.ownerItems('TEAMB')).toBe(1);
+  });
+
+  it("review fix round 1, F3: an open inbound-path owner item for the same project stands for the rollout's: one open notice per project", async () => {
+    const L = await lane();
+    L.seedPilot(true);
+    L.r.db.prepare("UPDATE project_linking SET linearOwner = NULL WHERE project = 'project-b'").run();
+    L.r.mig.raiseOwnerItemOnce('project-b', L.r.t.now);
+    await L.ticks(4);
+    expect(ownerRows(L)).toHaveLength(1);
+    expect(L.ownerItems('TEAMB')).toBe(1);
   });
 
   it('waiting for an owner while nobody can start: no row, one owner item, waiting-owner, the one summary lists it, completedAt stays null', async () => {

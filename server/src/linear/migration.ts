@@ -28,7 +28,6 @@ import type { CoordStore } from '../coord/store.js';
 import type { MigrationRow, MoveRowStored, PlanStorePort } from '../coord/planStore.js';
 import { EMPTY_MIGRATION_REPORT, IssueHeldError, MIGRATION_PLAN_BY } from '../coord/planStore.js';
 import { insertSystemMailTx } from '../coord/rundefsTx.js';
-import { itemRaisedWithTitle } from '../coord/ledgersStore.js';
 import { tx } from '../coord/tx.js';
 import { diffPlan, linearOwnerOfTeam, teamOwnerProject } from '../coord/planPolicy.js';
 import { runCcrcOp, type CcrcOpAsk, type CcrcOpOutcome } from './ccrcCall.js';
@@ -43,7 +42,7 @@ import { PLAN_SYNC_CALL_TIMEOUT_MS, slotsOf, type PlanSync, type SlotInfo } from
 import { projectOnTeam, measuredTeamRoutes, measuredProjectTeam, type TeamRoutes } from './route.js';
 import { egress, linearFailureClass, uuidOf } from './planSyncPolicy.js';
 import { LinearRollout, type RolloutDeps } from './rollout.js';
-import { rolloutOwnerItemInput, rolloutOwnerItemTitle } from './rolloutPolicy.js';
+import { rolloutOwnerItemInput, type TeamRef } from './rolloutPolicy.js';
 import type { LinearStoreRead } from './store.js';
 import {
   applySteps, awaitsFollowUp, bindingRefusalOf, budgetedRefusals, budgetedSends, checkMap, closerRelation, countsOfMap, cutoverSubject, cutoverVerdict, declareMail, executorTurn, expectOfOwned, failedReportItemInput, finishedComment,
@@ -569,23 +568,26 @@ export class LinearMigration {
       }
     });
     if (owner.kind !== 'owner' || owner.id === null || !owner.live) {
-      if (m.startedBy === 'rollout') this.raiseRolloutOwnerItemOnce(m.teamKey, project, now);
+      if (m.startedBy === 'rollout') this.raiseRolloutOwnerItemOnce({ workspaceId: m.workspaceId, teamKey: m.teamKey, project }, now);
       else this.raiseOwnerItemOnce(project, now);
     }
   }
   /** The inbound path's "Name a Linear owner" item for a project, raised once (an open one stands for it). */
   raiseOwnerItemOnce(project: string, now: number): void {
     const { coord, plan, presenceOf } = this.deps;
-    const open = coord.itemsFor(LINEAR_SYNC_PROGRAMME, now).open.some((i) => i.action?.verb === 'linear-owner' && (i.action as { project?: string }).project === project);
-    if (open) return;
+    if (this.ownerItemOpen(project, now)) return;
     coord.raiseItem(ownerItemInput(project, plan.coordinatorIdsOf().filter((id) => presenceOf(id) === 'alive')), now, 'ccrc');
   }
-  /** The rollout's own "Name a Linear owner" item for a team (final review F3), raised at most once per team: any item of that title,
-   *  open, settled or dismissed, stands for it (`itemRaisedWithTitle`), so a dismissal is not raised again on the next tick. */
-  raiseRolloutOwnerItemOnce(team: string, project: string, now: number): void {
+  /** The rollout's own "Name a Linear owner" item for a team's own project (review fix round 1, F3): the same open-item rule as the
+   *  inbound path's, so a settled or dismissed item stands for nothing and one open notice stands per project, whoever raised it. */
+  raiseRolloutOwnerItemOnce(team: TeamRef, now: number): void {
     const { coord, plan, presenceOf } = this.deps;
-    if (itemRaisedWithTitle(coord.db, LINEAR_SYNC_PROGRAMME, 'ccrc', rolloutOwnerItemTitle(team))) return;
-    coord.raiseItem(rolloutOwnerItemInput(team, project, plan.coordinatorIdsOf().filter((id) => presenceOf(id) === 'alive')), now, 'ccrc');
+    if (this.ownerItemOpen(team.project, now)) return;
+    coord.raiseItem(rolloutOwnerItemInput(team.teamKey, team.project, plan.coordinatorIdsOf().filter((id) => presenceOf(id) === 'alive')), now, 'ccrc');
+  }
+  /** The one predicate for "a naming item stands for this project": an OPEN `linear-owner` item of the lane for it. */
+  private ownerItemOpen(project: string, now: number): boolean {
+    return this.deps.coord.itemsFor(LINEAR_SYNC_PROGRAMME, now).open.some((i) => i.action?.verb === 'linear-owner' && (i.action as { project?: string }).project === project);
   }
 
   /** One apply tick of an `approved` or `applying` migration (Task 7.3; D-8796). */
