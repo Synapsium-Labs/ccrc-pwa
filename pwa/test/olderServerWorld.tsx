@@ -6,7 +6,7 @@
 // It returns markup as rendered: what may differ is the test's to say.
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { vi } from 'vitest';
-import { INSTRUMENT, REFINED } from '@overlord/ui';
+import { INSTRUMENT, REFINED } from '@ccrc/ui';
 import { FLEET_PROTO, FLEET_PROTO_MIN, type UpdatesView } from '../../shared/api';
 import { api } from '../src/lib/api';
 import { resetAcks } from '../src/lib/seen';

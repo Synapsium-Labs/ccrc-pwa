@@ -223,7 +223,7 @@ describe('openApp refuses a theme the app does not keep, before any context open
     const { contexts, thrown } = await open(theme);
     expect(thrown).toBeInstanceOf(Error);
     expect((thrown as Error).message).toBe(`openApp: theme ${JSON.stringify(theme)} is not one the app keeps (an id of `
-      + `@overlord/ui's THEMES, or SYSTEM); the app would draw "system" in its place`);
+      + `@ccrc/ui's THEMES, or SYSTEM); the app would draw "system" in its place`);
     expect(contexts).toBe(0);
   });
 

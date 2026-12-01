@@ -21,7 +21,7 @@ and the tests and configs that read that name.
 | One module instance, measured in a test | `pwa/test/ui-package-names.test.ts`: every name is a pwa dependency on `file:../ui` and no other dependency is; each installed name is a link to ui's folder; and every name, imported through vitest's resolver, gives back the same module object (`toBe`), its `THEMES` the same array |
 | The guards read the names from one list derived from `ui/package.json` | `pwa/ui-package.ts`: `UI_PACKAGE` is `ui/package.json`'s name; `UI_PACKAGE_NAMES` is that name first, then every other pwa dependency key whose value is `file:../ui`; `isUiPackage(spec)` asks the list. It throws if pwa does not link the folder under the name of record. It is node-only: configs and tests import it, `pwa/src` never does |
 | Every other fixed spelling of the name is found and moved to that list | The six readers below |
-| The sweep: only files no open PR touches and no live claim holds | 514 files swept, 134 left for B2 (the list is below) |
+| The sweep: only files no open PR touches and no live claim holds | 513 files swept, 134 left for B2 (the list is below), and one swept line plus one file put back for a pin (below) |
 
 The readers that keyed on the name as a literal, each now on the list:
 
@@ -62,7 +62,7 @@ file, with no sed and no script.
 
 The check compares the working tree with the core commit. For each hunk it requires as many lines removed as added; that
 each removed line names the old package; and that each added line, with the new name put back to the old one, equals its
-removed line byte for byte. Its output:
+removed line byte for byte. Its output on the first sweep:
 
 ```
 files listed 514, changed 514, hunks 618, changed lines 630
@@ -72,7 +72,21 @@ listed files still naming the old package: 0 []
 listed files unchanged: 0 []
 ```
 
-After B1, outside history, 121 import specifiers still name the old package and 470 name the new one.
+The pull request's first CI run found two pins the sweep had split (`pinned-pairs-split`, below). Each was put back, and
+the check over the 513 files that remain swept now reads:
+
+```
+files listed 513, changed 513, hunks 616, changed lines 628
+lines changed beyond the package name: 0
+changed files not on the list: 0 []
+listed files still naming the old package: 1 ['pwa/test/browser-dist.test.ts']
+listed files unchanged: 0 []
+```
+
+The one file still naming the old package is deliberate: its line 226 pins the refusal text that `pwa/browser/app.ts`
+writes, and `app.ts` is on B2's list, so the two move together in B2.
+
+After B1, outside history, 122 import specifiers still name the old package and 469 name the new one.
 
 ## Departures, each by slug
 
@@ -93,6 +107,16 @@ After B1, outside history, 121 import specifiers still name the old package and 
   guards and one config, listed in the readers table above. All four are on the list now.
 - **`mutation-by-hand`**: the coordinator's mutation helper loads Python modules only, so the mutation was a temporary Edit
   of `pwa/ui-package.ts`, then a revert by the same tool, with each reader run alone under it.
+- **`pinned-pairs-split`**: the first CI run on the pull request was red in two pwa files. In each, the sweep had changed
+  one side of a pin and left the other:
+  - `pwa/test/browser-dist.test.ts` line 226 pins the refusal message `pwa/browser/app.ts` writes, and `app.ts` was left out
+    (open PR #3113). The line is back to the old name, and it moves with `app.ts` in B2.
+  - `pwa/test/older-server-render.test.tsx` pins the SHA-256 of `pwa/test/olderServerWorld.tsx`, the world its baseline was
+    captured from, so the world's import line cannot change without a recapture. The file is back to its old bytes and is
+    kept, like the capture beside it.
+
+  The search for more pins of the same kinds found none in the swept set: no other test hashes a swept file's bytes, and
+  Export strips the comments the sweep changed in `export.css`, so the Export golden is unmoved.
 - **`note-path-package`**: the brief named `rebrand-phase-2.md` for this note before phase 2 split into two runs. It is
   `rebrand-phase-2-package.md` so that it cannot collide with run 4512's note.
 
@@ -105,6 +129,8 @@ After B1, outside history, 121 import specifiers still name the old package and 
 | `server/test/build-release.test.ts` fixture `ui/package.json` names | Fixture data the builder does not key on, and the file is in open pull requests (#2907, #1611) | B2 |
 | `pwa/generated/reviewLabFixture.ts` header and its pin in `pwa/test/review-lab-fixture.test.tsx` | A generated file whose header is pinned; they move together, by regenerating | B2 |
 | `pwa/test/fixtures/older-server/render-3ce530dad.json` | A recorded capture's description: history | Never |
+| `pwa/test/olderServerWorld.tsx` | Its bytes are hashed into that capture's record by `older-server-render.test.tsx`, so it changes only with a recapture | With a recapture, if ever |
+| `pwa/test/browser-dist.test.ts` line 226 | It pins the refusal text `pwa/browser/app.ts` writes | B2, with `app.ts` |
 | `docs/superpowers/**` (96 files) | History stays as written | Never |
 
 ## B2's list: the files left out, and why
@@ -270,4 +296,13 @@ Each through the fleet test wrapper, one file at a time, on the branch's final t
 | The pwa build (`npm run build`, the `build-pwa` check) | Clean |
 | Storybook's build (`npm run build-storybook`, output to the temp root) | Clean |
 
-The browser shards run only in the merge queue, so the 73 swept `pwa/browser` files are first run there.
+The browser shards run only in the merge queue, so the 73 swept `pwa/browser` files are first run there. On this pull
+request, the change to `package.json` made CI run the full suite, browser shards included.
+
+The pull request's first CI run, on `535086cec7`:
+- **Red:** two pwa shards, in `browser-dist.test.ts` and `older-server-render.test.tsx` (`pinned-pairs-split`). Both are
+  fixed, and green alone through the wrapper.
+- **Green:** every other leg, the four browser shards and `build-pwa` included.
+- **CodeQL:** red on one alert, `js/incomplete-sanitization` at `server/test/child-reclaim-chip-source.test.ts` line 95.
+  It is already open on `main` as alert #7. This branch changes only a comment on line 245 of that file, and CodeQL's
+  summary says alerts this pull request did not introduce may show when a change is large.
