@@ -477,6 +477,34 @@ Every Sheet is modal (both arms mount vaul's `Drawer` with its default; nothing 
   `overview-phone` 8, `page-head-focus` 16, `reauth-sheet` 20, `refined-bar` 29, `remove-sheet` 16,
   `sheet-desktop-arm` 40, `sheet-focus-ring` 32, `sheet-footer` 36, `sheet-stack-hide` 10, `sign-in-sheet` 16.
 
+**The owner's addition.** The two helpers, `overAnOpenLayer` and `topmostLayer`, moved above the hook's long comment ("THE
+SHEET OWNS FOCUS"), so the comment sits directly above `useSheetFocus` again. It is a pure move, in a commit of its own:
+the lines removed and the lines added are the same lines.
+
+**The drawer's browser file, run alone on the local Chrome 153**, each run building the app from the tree:
+- Ten times alone. Run 1 built at `9d2a8f1378`, before the move; runs 2 to 10 built at `acdf6ea434`, after it. The move
+  changes nothing that runs.
+  - Runs 2 to 10: 86 of 86 each.
+  - Run 1: 85 of 86. "Open in browser opens one page… after a jump", at 390 px, waited 30 s for the new page and none
+    came. The hook cannot act in that case: the drawer is the only sheet, and the iframe that takes the focus at the
+    "part 20" click is inside the drawer's own panel, so the listener returns at its first test. That case passed in the
+    other 12 runs, and in every earlier run of this file recorded in this note and in the merge queue's log.
+- Three times under a 4-times CPU throttle (set on every page the file opens, through the DevTools protocol), at
+  `acdf6ea434`: 86 of 86 each, at about 9 minutes a run against about 7.5 alone.
+
+At the final code (`acdf6ea434`), the design system's and the app's typechecks exit 0, and in jsdom `sheet-stacked-focus`
+(7), `sheet-focus` (17) and `sheet-stops` (58) pass. The commits after it change only this note.
+
+**The owner's question: a frame queued, and the tab hidden before it runs.** A view, not a case.
+- A hidden tab runs no animation frames, so the refocus waits until the tab is shown again, and then asks its test again
+  (the sheet still open, the active element an iframe outside the panel, the topmost open dialog).
+- If the sheet closed while hidden, the close cancelled the frame. If anything else took the focus meanwhile, the test
+  fails and the frame does nothing.
+- If nothing changed, the browser puts the focus back in the frame as the tab returns, and the frame then gives it to
+  the sheet. That is the state the sheet should be in.
+- Switching away while the frame is queued blurs the window again. That blur re-asks the test, and if it still holds, it
+  replaces the queued frame with one more. So it stays at one frame per blur, with no loop.
+
 **Four 90-second waits for the drawer's reader**, in about 150 probe runs, apart from the focus:
 - two on Chrome 153, in one run where the test slice's memory cap killed a process (CPU x1 and x4);
 - one on Chrome 158 at a 6-times CPU throttle;
