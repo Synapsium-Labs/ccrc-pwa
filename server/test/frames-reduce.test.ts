@@ -848,14 +848,162 @@ describe('a shape wrapped across rows is read joined: the wrapped-shape reading 
       expect(reduceFrame(at(edge('hello'), full('our plan '), 'next row'), W, ours, [], NONE)).toEqual(KEPT(at(edge('hello'), full('our plan '), 'next row')));
       expect(reduceFrame(at(edge('hello there'), full('opus '), 'world here'), W, [], [], NONE)).toMatchObject({ kind: 'reduced', replaced: { model: 1 } });
     });
+    it(`at ${cols} columns, a row that hits a check alone SPLITS its chain: the rows either side of it are never joined to each other, though joined they would hit (review 4372, A5)`, () => {
+      const full = (head: string): string => `${head}${'x'.repeat(cols - head.length)}`;
+      // `on Claude` ends the first row and `Max tier now` starts the third: joined they are an account word, but the row of
+      // ours between them holds `plan` and hits the account check alone, so the chain is read in two windows of one row
+      // each, and neither is read. Kept on both hosts; joining the neighbours across the dropped row would refuse it.
+      const ours = [full('our plan ')];
+      const f = at(edge('on Claude'), full('our plan '), 'Max tier now');
+      expect(reduceFrame(f, W, ours, [], NONE)).toEqual(KEPT(f));
+      expect(checkReducedFrame(f, W, ours, NONE)).toEqual({ ok: true });
+    });
     it(`at ${cols} columns, the chain's other bounds (review 4358, F4): a chain of three rows ending at the frame's last row, under the status row; the committed matcher's marks-removed reading across a break; and the chains read from the reduced rows, so a row a token replaced continues no chain`, () => {
       const filler = 'ghijklmnopqrstuvwxyz'.repeat(12).slice(0, cols - 1);
       // The frame ends at the chain's third row, with no row break after it, so that row is the last the reducer reads.
       both(['plain row', '─'.repeat(cols), STATUS, `${'x'.repeat(cols - 2)}ey`, `J${filler}`, '.eyJabc.x rest'].join('\n'), NONE, MASKED);
       both(at(edge(CANARY.slice(0, 6)), `${CANARY.slice(6, 7)}${String.fromCodePoint(0x0301)}${CANARY.slice(7)} rest`), COMMITTED, { kind: 'refused', refusal: 'private-name' });
-      // The first row holds a box string, so rule 3 replaces it whole and it no longer runs to the edge: the key's halves
-      // are never stored together, and the frame is kept.
-      expect(reduceFrame(at(edge('Ann Lee sk-ant-ap'), 'i03-abcdefgh rest'), W, [], ['Ann Lee'], NONE)).toMatchObject({ kind: 'reduced', replaced: { cwd: 1 } });
+      // Both rows are replaced (rule 3 the first, which holds a box string, rule 5 the second, which holds a model word), so
+      // neither runs on to the other as a token, and nothing of the key across their break is stored: the frame is kept.
+      // Read from the rows as drawn, the key is joined and the frame refused. (Wave 211: this case's frame was the first
+      // row alone replaced, the second stored; that frame IS the replaced row's straddle, now refused, its own case below.)
+      expect(reduceFrame(at(edge('Ann Lee sk-ant-ap'), 'i03-abcdefgh opus'), W, [], ['Ann Lee'], NONE)).toMatchObject({ kind: 'reduced', replaced: { cwd: 1, model: 1 } });
+    });
+  }
+});
+
+describe('the replaced row\'s straddle: a shape across the break beside a token is read on the rows as drawn, by position (review 4372; the coordinator\'s ruling for wave 211)', () => {
+  // A row rules 3 to 7 replace is stored as a token, which continues no chain, so a shape whose one half ended or started
+  // that row at a break left its other half stored. Each break with a token on exactly one side, where the rows as drawn
+  // continue, is read on the rows as drawn, and a check's match that crosses it refuses the frame. (Fix round 1 reads the
+  // whole chain as drawn, every break of it: the next block.)
+  const MASKED = { kind: 'refused', refusal: 'masked' };
+  const SHAPE = { kind: 'refused', refusal: 'private-shape' };
+  for (const cols of [20, 220]) {
+    const W = { cols, rows: 6 };
+    const at = (...rows: string[]): string => raw(...rows, '─'.repeat(cols), STATUS);
+    const edge = (head: string): string => `${'x'.repeat(cols - Array.from(head).length - 1)} ${head}`;
+    const card = (inner: number, ...cs: string[]): string[] => cs.map((c) => `│ ${c.padEnd(inner)} │`);
+    it(`at ${cols} columns, UP, the review's three shapes: a row holding the box string drawn with two spaces or with one, or a model word, at the edge in a key's head, then the key's tail, refuses on the box`, () => {
+      for (const [head, privates] of [['Ann  Lee sk-ant-ap', ['Ann Lee']], ['Ann Lee sk-ant-ap', ['Ann Lee']], ['Sonnet 4 sk-ant-ap', []]] as const) {
+        expect(reduceFrame(at(edge(head), 'i03-abcdefgh rest'), W, [], privates, NONE), head).toEqual(MASKED);
+      }
+      // The same in a card, its row's content run to its border (the card arm).
+      expect(reduceFrame(at(...card(16, 'opus 4 sk-ant-ap', 'i03-abcdefgh')), W, [], [], NONE)).toEqual(MASKED);
+      // A rule row rule 7 replaces, holding a short box string, at the edge in a key's head.
+      expect(reduceFrame(at(`${'─'.repeat(cols - 10)}Jo sk-ant-`, 'api03-abcdefgh rest'), W, [], ['Jo'], NONE)).toEqual(MASKED);
+      // The review's own frame, where it fits: the head a key by itself, the tail twelve characters.
+      if (cols >= 40) expect(reduceFrame(at(edge('Ann  Lee sk-ant-api03-abcd'), 'efghijklmnop rest of it'), W, [], ['Ann Lee'], NONE)).toEqual(MASKED);
+    });
+    it(`at ${cols} columns, DOWN: a stored row at the edge in a key's head, then a replaced row starting with the key's tail, refuses on the box`, () => {
+      expect(reduceFrame(at(edge('key sk-ant-ap'), 'i03-abcdefgh Ann Lee'), W, [], ['Ann Lee'], NONE)).toEqual(MASKED);
+      expect(reduceFrame(at(edge('key sk-ant-ap'), 'i03-abcdefgh opus 4'), W, [], [], NONE)).toEqual(MASKED);
+    });
+    it(`at ${cols} columns, each check across a replaced row's break: an address, a model name, an account word and a committed name, each with its own word`, () => {
+      expect(reduceFrame(at(edge('opus 4 10.20.'), '30.40 rest'), W, [], [], NONE)).toEqual(SHAPE);
+      expect(reduceFrame(at(edge('opus 4 claude-op'), 'us-4-5 rest'), W, [], [], NONE)).toEqual(SHAPE);
+      expect(reduceFrame(at(edge('opus 4 acc'), 'ount page'), W, [], [], NONE)).toEqual(SHAPE);
+      expect(reduceFrame(at(edge(`opus 4 ${CANARY.slice(0, 6)}`), `${CANARY.slice(6)} rest`), W, [], [], COMMITTED)).toEqual({ kind: 'refused', refusal: 'private-name' });
+      // The account word of two words, at the space the break reads.
+      expect(reduceFrame(at(edge('opus 4 Claude'), 'Max tier now'), W, [], [], NONE)).toEqual(SHAPE);
+      // A key whose tail opens with a mark: as drawn the mark stops every key shape at the break, less its marks the key
+      // crosses it (the marks-removed reading).
+      expect(reduceFrame(at(edge('opus 4 sk-ant-ap'), `${String.fromCodePoint(0x0301)}i03-abcdefgh rest`), W, [], [], NONE)).toEqual(MASKED);
+    });
+    it(`at ${cols} columns, the kept sides: no shape across the break, a whole word ending the replaced row, both rows replaced, a replaced row short of the edge`, () => {
+      // No crossing: the replaced row's head and the next row join into no shape; and a model word wholly in the replaced
+      // row ends exactly at the break, its match taking no character of the next row.
+      expect(reduceFrame(at(edge('Sonnet 4 hello'), 'world here'), W, [], [], NONE)).toMatchObject({ kind: 'reduced', replaced: { model: 1 } });
+      expect(reduceFrame(at(edge('see a opus'), '(and more)'), W, [], [], NONE)).toMatchObject({ kind: 'reduced', replaced: { model: 1 } });
+      // Both rows replaced: nothing of the key is stored, and that break is not read.
+      expect(reduceFrame(at(edge('Ann Lee sk-ant-ap'), 'i03-abcdefgh opus'), W, [], ['Ann Lee'], NONE)).toMatchObject({ kind: 'reduced', replaced: { cwd: 1, model: 1 } });
+      // A replaced row short of the edge continues nothing, as a short row continues no chain.
+      expect(reduceFrame(at('Sonnet 4 sk-ant-ap', 'i03-abcdefgh rest'), W, [], [], NONE)).toMatchObject({ kind: 'reduced', replaced: { model: 1 } });
+      // A match that starts AT the break lies wholly in the next row, which its own rules read: a row of ours there that
+      // opens with a shape (the mail notice's `~/` path) is kept, never read as crossing.
+      const ours = ['see ~/x/y here'];
+      expect(reduceFrame(at(edge('Sonnet 4 hello'), '~/x/y here'), W, ours, [], NONE)).toMatchObject({ kind: 'reduced', replaced: { model: 1 } });
+    });
+    if (cols >= 40) {
+      it(`at ${cols} columns, a shape that reads behind its start: a credential field's name ending the replaced row at the edge, its value starting the next row, refuses; the closing quote starting it is kept`, () => {
+        expect(reduceFrame(at(edge('opus 4 "access_token": "'), 'abcdefgh rest'), W, [], [], NONE)).toEqual(MASKED);
+        expect(reduceFrame(at(edge('opus 4 "access_token": "abcd'), '" rest of it'), W, [], [], NONE)).toMatchObject({ kind: 'reduced', replaced: { model: 1 } });
+      });
+    }
+  }
+});
+
+describe('the replaced row\'s straddle reads the chain as drawn: a shape over three rows, a field name before the break, a path in a card, and the committed matcher with no window excuse (review 4430; the coordinator\'s ruling for wave 211\'s fix round 1)', () => {
+  // Every wrap chain of the rows as drawn that holds a replaced row and a stored row is read joined, and a match that takes
+  // characters from both kinds refuses. Each refusing case below was kept by round 1 of this wave, which read one break
+  // beside a token, except the F3 canary case, which round 1 refused already and is here as a pin; each kept side is kept
+  // by both.
+  const MASKED = { kind: 'refused', refusal: 'masked' };
+  const SHAPE = { kind: 'refused', refusal: 'private-shape' };
+  const NAME = { kind: 'refused', refusal: 'private-name' };
+  // A stand-in for the committed matcher that hits a box string (as a box string usually is a committed name) and a second
+  // invented name.
+  const STAND: FramesScan = (t) => t.includes('Ann Lee') || t.includes('quill-harbour');
+  for (const cols of [20, 220]) {
+    const W = { cols, rows: 6 };
+    const at = (...rows: string[]): string => raw(...rows, '─'.repeat(cols), STATUS);
+    const edge = (head: string): string => `${'x'.repeat(cols - Array.from(head).length - 1)} ${head}`;
+    const inner = Math.min(cols, 60) - 4;
+    it(`at ${cols} columns, a shape over three rows whose first row is replaced: a JWT through a full row, and a hex id (F5)`, () => {
+      const mid = 'hbGciOiJIUzI1NiJ9abc'.padEnd(cols, 'q');
+      expect(reduceFrame(at(edge('opus 4 eyJ'), mid, '.eyJzdWIiOiIxIn0.sig'), W, [], [], NONE)).toEqual(MASKED);
+      expect(reduceFrame(at(edge('Ann Lee eyJ'), mid, '.eyJzdWIiOiIxIn0.sig'), W, [], ['Ann Lee'], NONE)).toEqual(MASKED);
+      // Thirty-nine hex characters, nine in the replaced row, twenty in the full middle row, ten in the last: no row alone,
+      // and no two rows beside one break, hold thirty-two.
+      if (cols === 20) expect(reduceFrame(at(edge('opus 4 012345678'), '9abcdef0123456789abc', 'def0123456 rest'), W, [], [], NONE)).toEqual(SHAPE);
+    });
+    it(`at ${cols} columns, a shape whose head is a stored row and whose rest runs through two replaced rows (F8)`, () => {
+      const mid = `@mail-opus-relay-${'h'.repeat(cols)}`.slice(0, cols);
+      expect(reduceFrame(at(edge('ann.lee'), mid, 't.io opus 4 rest'), W, [], [], NONE)).toEqual(SHAPE);
+    });
+    it(`at ${cols} columns, a credential field's name ending one row and its value starting the next, a character or more past the break, beside a replaced row (F4)`, () => {
+      expect(reduceFrame(at(edge('opus 4 "access_tok'), 'en": "Zq9opaq" rest'), W, [], [], NONE)).toEqual(MASKED);
+      if (cols >= 40) {
+        expect(reduceFrame(at(edge('my plan 1, "access_token":'), '"Zq9.opaque-Value_77xyzw" rest'), W, [], [], NONE)).toEqual(MASKED);
+        expect(reduceFrame(at(edge('opus 4 "id_token":'), ' "Zq9.opaque-Value_77xyzw" rest'), W, [], [], NONE)).toEqual(MASKED);
+      }
+      // Kept: the field's value closed in the replaced row, the next row opening with its closing quote.
+      if (cols >= 40) expect(reduceFrame(at(edge('opus 4 "access_token": "abcd'), '" rest of it'), W, [], [], NONE)).toMatchObject({ kind: 'reduced', replaced: { model: 1 } });
+    });
+    it(`at ${cols} columns, a path's head ending a card row at its border, its tail starting the next card row, beside a model row (F6)`, () => {
+      const cardRow = (c: string, full: boolean): string => `│ ${full ? c.padStart(inner) : c.padEnd(inner)} │`;
+      expect(reduceFrame(at(cardRow('opus 4 /home/', true), cardRow('annlee rest', false)), W, [], [], NONE)).toEqual(SHAPE);
+      expect(reduceFrame(at(cardRow('opus 4 /home/ann', true), cardRow('lee rest', false)), W, [], [], NONE)).toEqual(SHAPE);
+      // Kept: the card row short of its border continues nothing.
+      expect(reduceFrame(at(cardRow('opus 4 /home/', false), cardRow('annlee rest', false)), W, [], [], NONE)).toMatchObject({ kind: 'reduced', replaced: { model: 1 } });
+      // Kept, a stated limit (the coordinator's ruling: F6's form (b)): a card's path over two STORED rows, neither row a
+      // path alone, is read by rule 9 and the chains as on `main`; the edge's blanket rule refuses the same rows bare.
+      expect(reduceFrame(at(cardRow('see ann/', true), cardRow('lee/x rest', false)), W, [], [], NONE)).toMatchObject({ kind: 'reduced', replaced: { cwd: 0, path: 0, model: 0, account: 0 } });
+      expect(reduceFrame(at(edge('see ann/'), 'lee/x rest'), W, [], [], NONE)).toEqual(SHAPE);
+    });
+    it(`at ${cols} columns, the committed matcher reads the chain with no window excuse: a replaced row that hits it alone no longer excuses a name across its break, UP and DOWN (F7, F9)`, () => {
+      expect(reduceFrame(at(edge('Ann Lee quill'), '-harbour rest'), W, [], ['Ann Lee'], STAND)).toEqual(NAME);
+      expect(reduceFrame(at(edge('key quill'), '-harbour Ann Lee now'), W, [], ['Ann Lee'], STAND)).toEqual(NAME);
+      // A replaced row at the edge that the matcher hits alone, over a stored row: refused, nothing excused.
+      expect(reduceFrame(at(edge('Ann Lee here'), 'next row'), W, [], ['Ann Lee'], STAND)).toEqual(NAME);
+      // Kept: the same row short of the edge (nineteen cells, the token's width) continues nothing, and is replaced.
+      expect(reduceFrame(at('Ann Lee is here now', 'next row'), W, [], ['Ann Lee'], STAND)).toMatchObject({ kind: 'reduced', replaced: { cwd: 1 } });
+      // Kept: a chain whose every row is replaced stores nothing, even where the matcher hits it.
+      expect(reduceFrame(at(edge('Ann Lee here'), 'opus 4 is here now'), W, [], ['Ann Lee'], STAND)).toMatchObject({ kind: 'reduced', replaced: { cwd: 1, model: 1 } });
+    });
+    if (cols === 20) it('at 20 columns, the committed matcher reads the whole chain, not each break: a name whose head ends a replaced row, through a full stored row, to its tail in a third row (review 4448, M1)', () => {
+      // A stand-in that hits the whole invented name only: no two rows beside one break hold it, so a matcher read over
+      // each adjacent pair keeps the frame with the middle row and the tail stored.
+      const WHOLE: FramesScan = (t) => t.includes('quill-harbour-north-wind');
+      expect(reduceFrame(at(edge('opus 4 qu'), 'ill-harbour-north-wi', 'nd rest'), W, [], [], WHOLE)).toEqual(NAME);
+    });
+    it(`at ${cols} columns, a match across the break of two replaced rows, in a chain that runs on into a stored row, is kept: it takes no character of a stored row`, () => {
+      const full = (s: string): string => s + ' ' + 'x'.repeat(cols - Array.from(s).length - 1);
+      expect(reduceFrame(at(edge('Ann Lee sk-ant-ap'), full('i03-abcdefgh opus'), 'rest here'), W, [], ['Ann Lee'], NONE)).toMatchObject({ kind: 'reduced', replaced: { cwd: 1, model: 1 } });
+    });
+    it(`at ${cols} columns, the committed matcher reads the chain less its marks: a mark inside the canary's tail across the break (F3)`, () => {
+      const tail = `${CANARY.slice(6, 7)}${String.fromCodePoint(0x0301)}${CANARY.slice(7)} rest`;
+      expect(reduceFrame(at(edge(`opus 4 ${CANARY.slice(0, 6)}`), tail), W, [], [], COMMITTED)).toEqual(NAME);
     });
   }
 });
@@ -938,6 +1086,39 @@ describe('a box string whose whitespace is drawn differently inside one row is t
         if (r.kind === 'reduced') expect(checkReducedFrame(r.text, W, [], NONE)).toEqual({ ok: true });
         // And the string itself drawn with the lone mark between blanks reads as the row with one space.
         expect(reduceFrame(at('Ann Lee is here now'), W, [], [`Ann ${String.fromCodePoint(m)} Lee`], NONE), m.toString(16)).toMatchObject({ kind: 'reduced', replaced: { cwd: 1 } });
+      }
+    });
+    it(`at ${cols} columns: a string with a mark between blanks is read in both orders, marks removed after and before the spacing, so a text round 1 read as holding it is still read so, and refused, never replaced (review 4372, A7; review 4430, F1)`, () => {
+      // Spaced after its marks are removed, `A <mark> B` is `A B`, three code points, so the whole-word rule keeps it beside
+      // `x` and `y`; spaced before, it is `A` and `B` with two spaces, matched anywhere, as round 1 read it. That second
+      // order is rule 9's: the frame is refused, and the row is not replaced, so it breaks no chain `main` read (F1).
+      for (const m1 of [0x0301, 0xFE0F]) {
+        for (const m2 of [0x0300, 0x20E3]) {
+          const p = `A ${String.fromCodePoint(m1)} B`;
+          const f = at(`xA ${String.fromCodePoint(m2)}${String.fromCodePoint(0xa0)}By rest here no`);
+          expect(reduceFrame(f, W, [], [p], NONE), `${m1.toString(16)} ${m2.toString(16)}`).toEqual({ kind: 'refused', refusal: 'private-shape' });
+          // Another string, read in either order, is not held: the row is kept.
+          expect(reduceFrame(f, W, [], [`A ${String.fromCodePoint(m1)} C`], NONE)).toMatchObject({ kind: 'reduced', replaced: { cwd: 0 } });
+          // A row rules 4 to 6 replace first is replaced as on `main` (review 4430, F11: its token keeps its kind).
+          const model = reduceFrame(at(`xA ${String.fromCodePoint(m2)}${String.fromCodePoint(0xa0)}By opus 4 here`), W, [], [p], NONE);
+          expect(model).toMatchObject({ kind: 'reduced', replaced: { cwd: 0, model: 1 } });
+        }
+      }
+    });
+    it(`at ${cols} columns: a row only the second order holds, heading a shape over three rows, is refused as main refuses it: the token no longer breaks the chain (review 4430, F1)`, () => {
+      // The reviewer's frames, at the pane's width: a JWT and a 32-character hex id, each begun at the end of the row that
+      // holds the string, run through a full second row into a third. `main` refuses each (`masked`, `private-shape`); round
+      // 1 of this wave replaced the first row and kept the rest stored. Now the row is rule 9's, which refuses first. (The
+      // no-break space after the mark is what keeps `main`'s order from holding the row: with a plain space it holds it.)
+      const p = `A ${String.fromCodePoint(0x0301)} B`;
+      const head = `xA ${String.fromCodePoint(0x0300)}${String.fromCodePoint(0xa0)}By`;
+      const fill = (end: string): string => head + ' ' + 'q'.repeat(cols - 2 - head.length - end.length) + ' ' + end;
+      const jwt = at(fill('eyJ'), 'hbGciOiJIUzI1NiJ9abc'.padEnd(cols, 'q'), '.eyJzdWIiOiIxIn0.sig');
+      expect(reduceFrame(jwt, W, [], [p], NONE)).toEqual({ kind: 'refused', refusal: 'private-shape' });
+      // A hex id of thirty-two through a full middle row, where the middle row alone is short of thirty-two.
+      if (cols === 20) {
+        const hex = at(fill('abcde'), '0123456789abcdef0123', '4567890 rest');
+        expect(reduceFrame(hex, W, [], [p], NONE)).toEqual({ kind: 'refused', refusal: 'private-shape' });
       }
     });
   }
@@ -1276,7 +1457,7 @@ describe('rule 10, and the receiver\'s check', () => {
     // The nine probes after the eighteen of round 2, wave 197's eleven and wave 203's fifteen, each drawn in its box: a
     // change in what the reducer does with any of them moves the version. None has an answer that depends on the engine.
     const answers = JSON.parse(reducerFingerprint()) as { kind: string; refusal?: string; text?: string; replaced?: Record<string, number> }[];
-    expect(answers).toHaveLength(56);
+    expect(answers).toHaveLength(61);
     expect(answers[18]).toMatchObject({ kind: 'reduced' });
     expect(answers[18]!.text).toContain('› stashed');
     // 27 U6 (a token row, then U+3000, then the tail), 28 U8's token-row arm, 29 its full-row arm, 30 the mark table's
@@ -1313,6 +1494,15 @@ describe('rule 10, and the receiver\'s check', () => {
     // standing alone between two blanks, replaced (F3: the marks-removed reading is spaced too).
     expect(answers[51]).toEqual({ kind: 'refused', refusal: 'private-shape' });
     expect(answers[52]).toMatchObject({ kind: 'reduced', replaced: { cwd: 1 } });
+    // Wave 211 (review 4372): 53 a box string with a mark between blanks, held by a text with another mark and a no-break
+    // space, refused (A7: the marks-removed reading in both orders, the second rule 9's; review 4430's F1); 54 a row holding
+    // a box string, at the edge in a key's head, then the key's tail, refused (the replaced row's straddle).
+    expect(answers[53]).toEqual({ kind: 'refused', refusal: 'private-shape' });
+    expect(answers[54]).toEqual({ kind: 'refused', refusal: 'masked' });
+    // Wave 211's fix round 1 (review 4430): 55 a JWT over three rows, its first row a model row (the chain as drawn, F5);
+    // 56 a field name across the break, its value a character past it (F4); 57 a path's head at a card row's border, its
+    // tail in the next card row (the path rule's card arm, F6).
+    expect(answers.slice(55, 58)).toEqual([{ kind: 'refused', refusal: 'masked' }, { kind: 'refused', refusal: 'masked' }, { kind: 'refused', refusal: 'private-shape' }]);
   });
 });
 

@@ -16,11 +16,11 @@ describe('overlordRefusalText', () => {
     const said = GATED.map((act) => overlordRefusalText(refused('auth-off'), act));
     expect(said[0]).toBe(OVERLORD_PLACE_REFUSAL_TEXT['auth-off']);
     expect(new Set(said).size, 'each act its own sentence').toBe(GATED.length);
-    expect(overlordRefusalText(refused('auth-off'), 'rebind')).toBe('Sign-in must be on to rebind the Overlord.');
-    expect(overlordRefusalText(refused('auth-off'), 'raise')).toBe("Sign-in must be on to raise the Overlord's rung.");
-    expect(overlordRefusalText(refused('auth-off'), 'clear')).toBe("Sign-in must be on to clear a latch of the Overlord's ladder.");
-    expect(overlordRefusalText(refused('auth-off'), 'retire')).toBe('Sign-in must be on to retire the Overlord.');
-    for (const act of GATED.slice(1)) expect(overlordRefusalText(refused('auth-off'), act), act).not.toContain('to start the Overlord');
+    expect(overlordRefusalText(refused('auth-off'), 'rebind')).toBe('Sign-in must be on to rebind The Overlord.');
+    expect(overlordRefusalText(refused('auth-off'), 'raise')).toBe("Sign-in must be on to raise The Overlord's rung.");
+    expect(overlordRefusalText(refused('auth-off'), 'clear')).toBe("Sign-in must be on to clear a latch of The Overlord's ladder.");
+    expect(overlordRefusalText(refused('auth-off'), 'retire')).toBe('Sign-in must be on to retire The Overlord.');
+    for (const act of GATED.slice(1)) expect(overlordRefusalText(refused('auth-off'), act), act).not.toContain('to start The Overlord');
   });
 
   it('Pause and a lowered rung never claim sign-in is needed: the server asks it only of a raise, so the word is drawn raw', () => {

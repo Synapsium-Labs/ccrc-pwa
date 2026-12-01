@@ -2,6 +2,7 @@
 // WebSocket streams; every WRITE goes through here. Each function throws
 // ApiError { status, body } on non-2xx — callers branch on status/body
 // (e.g. 409 { error: 'draft-present', draft } from prompt).
+import type { FlowAnswer, FlowDoc, FlowParse, FlowProblem, FlowsListAnswer } from '../../../shared/flows';
 import type { AccountAuthCancelBody, AccountAuthCodeBody, AccountAuthStartAnswer, AccountAuthStartBody, AccountAuthStatusAnswer, AccountSetBody, AccountSignOutAnswer } from '../../../shared/api';
 import type { AccountAddAnswer, AccountAddBody, AccountCheckAnswer, AccountCredentialAnswer, AccountCredentialBody, AccountRemoveAnswer, AccountRemoveBody, AccountRemoveCheckAnswer, AccountRevokeAckBody, AccountsResponse, AccountSwitchAnswer, AckAnswer, ApplyUpdateBody, CatalogueState, CatchUp, ClaimSummary, CollectLaneRequest, CollectLaneView, CoordCapsView, FleetHealth, FleetSession, IntentWriteAnswer, LifecycleQueryResult, LoginRequest, MoveRequestAnswer, NotifyEvent, PaneHistoryReply, PasskeyAssertFinish, PasskeyAssertStart, PasskeyListResponse, PasskeyRegisterFinish, PasskeyRegisterStart, ProjectPoolWire, ProjectRow, PrView, ProgrammesAnswer, ReapResult, ReviewCapLiftAnswer, ReviewCapView, RollbackUpdateBody, RouteField, RunFindAnswer, RunFindQuery, RunRecordAnswer, RunSignals, RunSpend, RunSummary, SlashCommand, StagedClip, StallWatchRequest, StallWatchView, StepUpAnswer, StepUpStart, UpdatesView, WorkItemState, WsAudit } from '../../../shared/api';
 import type { CoordCapsWrite } from '../../../shared/runCap';
@@ -72,7 +73,7 @@ import type { PortfolioView, RankWrite } from '../../../shared/portfolio';
 import type { LabelAnswer } from '../../../shared/labelQueue';
 import { readLabelRead, readLabelSend, type LabelRead, type LabelSend } from '../labels/labelWords';
 import type { PoolRunwayWire } from '../../../shared/loadLines';
-import type { EpicView, HierarchyAnswer, HierarchyProjectRow, MigrationView, PlanView, WorkAnswer } from '../../../shared/plan';
+import type { AutoTicketChoice, AutoTicketOverride, EpicView, HierarchyAnswer, HierarchyProjectRow, MigrationView, PlanView, WorkAnswer } from '../../../shared/plan';
 import type { ReceiptIn, ResponseRetentionView, ResponseRowBrief } from '../../../shared/responses';
 import type { LinearItemAct, SecretRemoveAnswer, SecretSaveAnswer, StoredSecretsAnswer } from '../../../shared/ledgers';
 
@@ -688,8 +689,11 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /** The hierarchy settings (D-8184): `GET /api/hierarchy`, `POST /api/projects/:project/hierarchy` (the stored settings), and
      *  `POST /api/hierarchy/owner` (one coordinator for every project). */
     hierarchy: () => getJson<HierarchyAnswer>('/api/hierarchy'),
-    saveHierarchy: (project: string, body: Pick<HierarchyProjectRow, 'initiatives' | 'linearOwner' | 'ownsTeam'>) =>
+    saveHierarchy: (project: string, body: Pick<HierarchyProjectRow, 'initiatives' | 'linearOwner' | 'ownsTeam'> & { autoTickets?: AutoTicketOverride }) =>
       postJson<{ ok: true; settings: typeof body }>(`/api/projects/${encodeURIComponent(project)}/hierarchy`, body),
+    /** `POST /api/hierarchy/auto-tickets` (D-9205): the one automatic-ticket setting. */
+    saveAutoTickets: (value: AutoTicketChoice) =>
+      postJson<{ ok: true; autoTickets: { value: AutoTicketChoice; updatedAt: number | null } }>('/api/hierarchy/auto-tickets', { value }),
     /** `GET /api/programmes/:slug/plan` and `GET /api/projects/:project/upkeep` (D-8184): the plan, and a project's Upkeep epic (null before first use) with the closes Linear refused.
      *  `work` is the work map beside the plan (WM2, D-8823): absent from an older server, which draws no Work card. */
     plan: (slug: string) => getJson<{ ok: true; plan: PlanView; work?: WorkAnswer }>(`/api/programmes/${encodeURIComponent(slug)}/plan`),
@@ -1111,6 +1115,17 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     setStallWatch: (body: StallWatchRequest) =>
       postJsonOr<StallWatchView | 'unreadable'>('/api/coord/stall-watch', 'unreadable', body),
     /** `GET /api/face`: the operator's character, one server row (`{ character, updatedAt }`). */
+    /** The Flows doors (flows design 2026-11-19 §8): the operator's own, session-gated when armed, no box token. A refusal
+     *  rejects with `ApiError`; a publish refused `conflict` carries the draft's `problems` in its body. */
+    listFlows: () => getJson<FlowsListAnswer>('/api/flows'),
+    getFlow: (id: number) => getJson<FlowAnswer>(`/api/flows/${id}`),
+    createFlow: (body: { title?: string; template?: string; import?: FlowDoc }) => postJson<{ ok: true; id: number }>('/api/flows', body),
+    getFlowVersion: (id: number, version: number) => getJson<{ doc: FlowParse; publishedAt: number }>(`/api/flows/${id}/versions/${version}`),
+    saveFlowDraft: async (id: number, doc: FlowDoc): Promise<{ ok: true; problems: FlowProblem[] }> => (await request(`/api/flows/${id}/draft`, {
+      method: 'PUT', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ doc }),
+    })).json() as Promise<{ ok: true; problems: FlowProblem[] }>,
+    publishFlow: (id: number) => postJson<{ ok: true; version: number }>(`/api/flows/${id}/publish`),
+    deleteFlow: async (id: number): Promise<void> => { await request(`/api/flows/${id}`, { method: 'DELETE' }); },
     getFace: () => getJson<FaceAnswer>('/api/face'),
     /** `POST /api/face` `{ character }`: answers the row; a refusal (400 `bad-request`) rejects with `ApiError`. */
     setFace: (character: CharacterName) => postJson<FaceAnswer>('/api/face', { character }),

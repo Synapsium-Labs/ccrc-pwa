@@ -31,12 +31,26 @@ const open = async (authEnabled = false): Promise<{ app: FastifyInstance; coord:
 };
 
 describe('the character choice: one row, two routes', () => {
-  it('a new database reads the Orb', async () => {
-    const { app, coord } = await open();
+  it('a new database reads the default, the Dark Lord, though the seed row says orb', async () => {
+    const { app, coord, db } = await open();
     const res = await app.inject({ method: 'GET', url: '/api/face' });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ character: DEFAULT_CHARACTER, updatedAt: 0 });
-    expect(coord.faceSettings()).toEqual({ character: 'orb', updatedAt: 0 });
+    expect(DEFAULT_CHARACTER).toBe('dark-lord');
+    expect(coord.faceSettings()).toEqual({ character: 'dark-lord', updatedAt: 0 });
+    // The seed still holds the word of its day: the reader, not the row, makes the default reach someone who never chose.
+    expect(db.prepare('SELECT character FROM face_settings WHERE id = 1').get()).toEqual({ character: 'orb' });
+    await app.close();
+  });
+
+  it('a stored choice of the Orb stays the Orb: only someone who never chose sees the new default', async () => {
+    const { app, coord } = await open();
+    const post = await app.inject({ method: 'POST', url: '/api/face', payload: { character: 'orb' } });
+    expect(post.statusCode).toBe(200);
+    expect((post.json() as { character: string }).character).toBe('orb');
+    expect(coord.faceSettings().character).toBe('orb');
+    const get = await app.inject({ method: 'GET', url: '/api/face' });
+    expect((get.json() as { character: string }).character).toBe('orb');
     await app.close();
   });
 
@@ -60,25 +74,25 @@ describe('the character choice: one row, two routes', () => {
       expect((res.json() as { error: string }).error).toBe('bad-request');
     }
     const get = await app.inject({ method: 'GET', url: '/api/face' });
-    expect(get.json()).toEqual({ character: 'orb', updatedAt: 0 });
+    expect(get.json()).toEqual({ character: DEFAULT_CHARACTER, updatedAt: 0 });
     await app.close();
   });
 
-  it('a word a newer build wrote reads as the Orb', async () => {
+  it('a word a newer build wrote reads as the default', async () => {
     const { app, db, coord } = await open();
     db.prepare("UPDATE face_settings SET character = 'cat', updatedAt = 5 WHERE id = 1").run();
-    expect(coord.faceSettings().character).toBe('orb');
+    expect(coord.faceSettings().character).toBe(DEFAULT_CHARACTER);
     const get = await app.inject({ method: 'GET', url: '/api/face' });
-    expect((get.json() as { character: string }).character).toBe('orb');
+    expect((get.json() as { character: string }).character).toBe(DEFAULT_CHARACTER);
     await app.close();
   });
 
-  it('a lost row reads the Orb and a write puts it back', async () => {
+  it('a lost row reads the default and a write puts it back', async () => {
     const { app, db, coord } = await open();
     db.prepare('DELETE FROM face_settings').run();
-    expect(coord.faceSettings()).toEqual({ character: 'orb', updatedAt: 0 });
-    coord.setFaceCharacter('dark-lord', 9);
-    expect(coord.faceSettings()).toEqual({ character: 'dark-lord', updatedAt: 9 });
+    expect(coord.faceSettings()).toEqual({ character: DEFAULT_CHARACTER, updatedAt: 0 });
+    coord.setFaceCharacter('orb', 9);
+    expect(coord.faceSettings()).toEqual({ character: 'orb', updatedAt: 9 });
     await app.close();
   });
 

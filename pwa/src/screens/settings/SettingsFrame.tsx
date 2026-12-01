@@ -11,7 +11,7 @@
 //   - an unknown id (`settings-section`): the index, with "That section does not exist." above it. Nothing 404s, except a
 //     malformed escape (`/settings/%zz`), which is outside the table and never reaches this frame (review 1437 F2).
 //
-// The `<h1>` is "Settings" on every route; `document.title` is "<Section> · Settings · ccrc". Opening a section moves
+// The `<h1>` is "Settings" on every route; `document.title` is "<Section> · Settings · Overlord". Opening a section moves
 // focus to its `<h2>`; Back returns focus to the row it came from. Every read is the frame's one view
 // (`SettingsDataProvider`, mounted in `app.tsx`); this file and the sections import none.
 import { useEffect, useId, useLayoutEffect, useRef } from 'react';
@@ -76,7 +76,7 @@ export function SettingsScreen(): ReactNode {
 
   useEffect(() => {
     const before = document.title;
-    document.title = section === null ? 'Settings · ccrc' : `${section.title} · Settings · ccrc`;
+    document.title = section === null ? 'Settings · Overlord' : `${section.title} · Settings · Overlord`;
     return () => { document.title = before; };
   }, [section]);
 

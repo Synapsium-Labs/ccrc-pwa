@@ -5,7 +5,9 @@
 /** The characters that ship: the Orb and the Dark Lord. */
 export const CHARACTERS = ['orb', 'dark-lord'] as const;
 export type Character = typeof CHARACTERS[number];
-export const DEFAULT_CHARACTER: Character = 'orb';
+/** The character of someone who never chose: the Dark Lord since the rebrand to Overlord (design 2026-11-29 §2.3). A
+ *  stored choice is never overwritten; the Orb stays a choice. */
+export const DEFAULT_CHARACTER: Character = 'dark-lord';
 
 /** The moods that ship, the brief's table order. The one list: a shorter answer to the brief's question 4 trims it here. */
 export const MOODS = ['neutral', 'happy', 'laughing', 'sleeping', 'thinking', 'alert', 'suspicious', 'confused',

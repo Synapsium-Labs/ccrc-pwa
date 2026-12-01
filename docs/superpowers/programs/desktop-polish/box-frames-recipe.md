@@ -1373,7 +1373,8 @@ and the measurements (never this workspace), with `main`'s reducer (a67a0f3ab7) 
 | P-JoLi | `Jo Li` taken out of the probe table's box list | 1 | yes |
 | P-nas | `nas` taken out of the probe table's box list | 0: equivalent | no |
 
-- **Suites**, each file alone, on the committed code (7bb903cd33), at a box load of 5 to 11: the reducer suite (185 of 185);
+- **Suites**, each file alone, on the committed code (round 1's code commit on #3827's branch; on `main` the wave is the
+  squash 36dba01f7f, review 4430's F13), at a box load of 5 to 11: the reducer suite (185 of 185);
   the server's frames, shape, standing, delivery-frames, test-box route and radar frames suites; the agent's six test-box
   frames suites; the box-frame fixtures suite; all 58 files under `single-definition/` (the two that read the shared file
   as text, `docs-l0` and `late-census`, among them); all of `rings/`, `wire-totality` among them; the docs guards for
@@ -1410,7 +1411,10 @@ F6 answered in words. Every change is still in the reducer, its suite and this n
   `plan`, in the middle of a chain of four, with `Claude` then `Max` across a later break, is refused on both hosts; and,
   kept, a chain whose only hit is a row's own (a row of ours after a full row; a model word wholly inside the middle row of
   three, its row replaced). **Stated limit:** a shape across a break BESIDE a row that hits the same check alone is still
-  excused at that break, because any reading joined with that row hits through the row's own word. Generated: chains of
+  excused at that break, because any reading joined with that row hits through the row's own word. The limit is live only
+  through our own texts (review 4372's A8): a token's characters are fixed and carry no part of a shape, so the row that
+  hits alone beside such a break is a row of ours (the review measured all 467 of its frames beside one; the mail
+  notice holds `~/`, which hits the shape check alone). Generated: chains of
   three to five rows that run to the edge, bare and in a card, at 20, 40, 80 and 220 columns, one row hitting alone at
   each place (an account row, a model row, a row of ours holding `plan`), and one of five shapes (`Claude` then `Max`, an
   account word, a model word, an address, a key) across a break not beside it: 1,320 frames, of which `main` stores 1,287,
@@ -1421,7 +1425,12 @@ F6 answered in words. Every change is still in the reducer, its suite and this n
   text passing the server's check; and the string itself drawn with the lone mark reads as the row with one space.
   Generated: thirteen marks and selectors, each in the row and in the string, at 20 and 220 columns, 52 frames: `main` and
   the first push replace 0, this code 52. **Recorded cost: 0** (no recorded pane differs from `main` or from the first
-  push, with no box list and with the stand-in list), so nothing went to the coordinator first.
+  push, with no box list and with the stand-in list), so nothing went to the coordinator first. **It also newly refuses**
+  (review 4372's A3): a row the spaced-after-marks reading alone catches, and narrower than the working-directory token,
+  is refused `private-shape` by the narrow rule, where the `main` of then and the first push stored it with the string
+  whole (the review's example: the single row `Jo`, a space, U+0300, a space, `Li`, U+3000, `ok`, U+3000, `here`, box
+  list `Jo Li`). 38 of 108,000
+  generated frames, the safe direction and a true refusal.
 - **F4, teeth.** Each edit below now turns cases red (at 20 and 220 columns):
 
 | Edit | The case | Red |
@@ -1441,7 +1450,10 @@ F6 answered in words. Every change is still in the reducer, its suite and this n
   makes rule 3 replace that row whole, so the second shape never reaches rule 9 or the masker, and nothing of the row is
   stored. A case pins the class with the reviewer's two rows (`seen Ann  Lee at 10.1.2.3 today`, and with a key) at 80
   columns: reduced, the row a token, the address, the key and the string absent from the stored text, which the server's
-  check clears; the same rows with one space were replaced on `main` too. Generated: the string drawn with two spaces, a
+  check clears; the same rows with one space were replaced on `main` too. "Absent from the stored text" holds for the
+  replaced row, not for the frame (review 4372's A1): a shape whose other half wrapped onto the next row was stored
+  beside the token, as `main` stored it beside a token of one space or a model row; wave 211's straddle rule now refuses
+  that frame (12.1). Generated: the string drawn with two spaces, a
   no-break, an ideographic or an en space, or a lone mark between blanks, beside one of seven second shapes, before or
   after it, at 80 and 220 columns: 140 frames, `main` refuses 60, this code reduces all 140, and for each of the 60
   `main`'s own check clears the text this code stores. The first sentences of section 11 and 11.4 now say this; so does
@@ -1449,10 +1461,15 @@ F6 answered in words. Every change is still in the reducer, its suite and this n
 - **F5, the false joins, in the reviewer's measure.** Over 182,912 frames of ordinary prose (11,432 documentation
   paragraphs of this repository, word and hard wrapped, at 20, 40, 80 and 220 columns, bare and in a card), `main` keeps
   141,174 and this code newly refuses 455 (0.32%): 37 under a word wrap, 418 under a hard wrap, none at 80 and 220 columns
-  word-wrapped. Most are real shapes across the break. Two are false joins, a stated cost in the safe direction:
-  `… it ran.` then `AI then said hi` (read with nothing at the break, `ran.AI` is a host name) and `… ask Claude` then
-  `max two times` (`claude max`). The recorded panes do not move. 11.1's "0 where the join made a shape the line does not
-  hold" is this note's own corpus only.
+  word-wrapped in that sample. Most are real shapes across the break. Two are false joins, a stated cost in the safe
+  direction: `… it ran.` then `AI then said hi` (read with nothing at the break, `ran.AI` is a host name) and `… ask
+  Claude` then `max two times` (`claude max`). The recorded panes do not move. 11.1's "0 where the join made a shape the
+  line does not hold" is this note's own corpus only. **The review's larger sample** (review 4372's A2: 188,016 frames,
+  1,158 new refusals against the `main` of then) found 7 false joins, in two more classes, each also a stated cost in the
+  safe direction: the masker (`task-` then `totalround`, read with nothing, holds a key shape from inside `task`, refused
+  `masked`; `ask-` then `handledtime` likewise, at 80 columns word-wrapped, so the 80-column case is not free either), and
+  the model word (`claude-` then `-version`, hard-wrapped, read as `claude--version`). All 7 were refused by the first
+  push already; this round added none.
 - **F6, the generators, which are not committed.** Every generated count in section 11 comes from a scratch test file run
   in a scratch clone with `main`'s reducer (and, in this round, the first push's) copied beside this one, never committed;
   the 43 mutant rows and this round's come from a scratch driver that edits one line, runs the reducer suite and prints
@@ -1492,6 +1509,8 @@ F6 answered in words. Every change is still in the reducer, its suite and this n
 | F3-text, F3-strings | the text's, the strings', marks-removed reading spaced before the marks are removed | 3, 2 | yes, no (cases) |
 | F4a, F4b, F4c, F4d-A, F4d-B, F4-nbsp | F4's table above | 2 each | no (cases) |
 | F4-dead | `sa.content !== ''` put back | 0: equivalent | no |
+| W-noSplit | a row hitting alone dropped and its neighbours joined into one window (review 4372's A5; green until wave 211's case, 12.2) | 2 (wave 211) | no (cases) |
+| W-ge1 | a window of one row read too (`w.length >= 1`; review 4372's A6) | 0: equivalent (12.4) | no |
 
   And the 43 rows of 11.7 again on this code, four of them re-aimed at the lines this round moved (W-card, W-cardLeadA,
   W-strip, W-space: 3, 3, 5 and 5 red): 41 killed, the same 2 equivalent, W-alone now the row F1-noexcuse above.
@@ -1502,7 +1521,8 @@ F6 answered in words. Every change is still in the reducer, its suite and this n
   with no box list: 358 newly refused against `main`, all true, 16 of them new against the first push, 0 unsafe; with nine
   strings: 350, 16 new, 0 unsafe. Separate rows, 4,800: 0 newly refused against either, 0 unsafe. Kept whole, 13,416:
   `main` 1,567, the first push 208, this code 208. F1's 1,320 and F3's 52 above; F2's 140: 60 of the class, 0 unsafe.
-- **Suites**, the same list as 11.7, each file alone, on this round's code (90f4a49c19, the note uncommitted), at a box
+- **Suites**, the same list as 11.7, each file alone, on this round's code (its code commit on #3827's branch, the note
+  uncommitted; on `main` the wave is the squash 36dba01f7f), at a box
   load of about 7: 198 test files and the server's and the agent's compiles (exit 0). 194 files are green, the test type
   gate (`typecheck-tests`) among them this time (12 of 12), and `topology-clean` with one worker (62 of 62). Four were
   red: `ccrc-install-graphify` passed 72 of 72 but the test slice's memory cap killed a process, so it exited 1 (alone:
@@ -1514,5 +1534,425 @@ F6 answered in words. Every change is still in the reducer, its suite and this n
   `main` too but does not reach the fallback's case. None of the four reads the three files this wave changes as text,
   and none of the four failing cases is a frames case; the merge queue's full run is the arbiter.
 - **Process.** One slip: one edit to the reducer suite (the probe case's count and two answers) was made by a short
-  script rather than the file tools; the change is the one in this commit, and every other edit went through the file
-  tools.
+  script rather than the file tools; that edit is in the round's code commit, and this note in the commit after it, both
+  on #3827's branch and both landed in the squash 36dba01f7f, the commit a reader of `main` can resolve (review 4372's
+  A4; review 4430's F13), and every other edit went through the file tools.
+
+## 12. Wave 211: the reducer's carries after wave 203 (review 4372)
+
+Review 4372 read wave 203 (#3827) and found nothing that leaks; it carried one question for a ruling and eight advisory
+points. This wave takes them in the coordinator's order: the straddle tail, ruled and built (12.1); a case for a window
+mutant (12.2); the spaced reading made monotone over round 1 (12.3); an equivalent mutant recorded (12.4); words (12.5).
+Every change is in `shared/framesReduce.ts`, the one function the test box's reducer and the server's check both run,
+its suite and this note. It only widens what is refused: no frame `main` refuses is kept, and no row `main` replaces is
+stored whole, measured on every corpus of 12.7 and 12.8 and on two fuzzes against `main` (150,000 random frames, seed
+4430, and 40,000 biased to 12.3's rows, seed 7; 12.8). Round 1 of this wave did not hold it: 12.3's second reading
+replaced a row whole, which turned a frame `main` refuses into a kept token row (review 4430's F1 and F2, 1,263 of the
+biased 40,000). Its fix round (12.8) makes that reading refuse instead. No new refusal word, no route, no wire field, no migration; the generated width and mark tables,
+and the five names the shape rule imports, do not change. `main` below is e15a4efcea, which holds wave 203.
+
+### 12.1 The replaced row's straddle (review 4372's "Needs a ruling"; the coordinator's ruling)
+
+The review's question: a row holding the box string drawn with two spaces, at the edge in a key's head
+(`sk-ant-api03-abcd`), then a row with the key's tail. Rule 3 replaces the first row, the wrapped-shape reading reads the
+REDUCED rows, where a token continues nothing, so the frame is kept and the tail `efghijklmnop rest of it` is stored
+beside the token. `main` stores the same tail when the string is drawn with one space, or when the row is a model row.
+The coordinator asked for the rule that refuses all three shapes without refusing what the corpus keeps, mailed before
+it was built, and ruled: both arms, as proposed.
+
+- **The rule.** At each break with a replaced row (rules 3 to 7) on exactly one side and a row stored as drawn on the
+  other, where the rows AS DRAWN continue (`wrapsInto`, the chains' own reader: the edge arm or the card arm), the two
+  rows as drawn are read joined, as a chain is: the decoration at the break stripped, with nothing and with one space at
+  the break, as drawn and less their marks. The frame is refused when a check's match CROSSES the break: it starts in
+  the upper row and takes at least one character of the lower. The private shapes, the model word and the account word
+  refuse `private-shape`; the masker's credential shapes, from their one home, refuse `masked`. It runs last of the
+  reducer's rules, so a frame an older rule refuses keeps its word; the box's check of its own result runs after it, so a
+  frame that check would refuse `not-a-frame` (a token row padded too wide) is refused with the straddle's word instead
+  (review 4430's F10: 822 of the reviewer's 150,000 random frames, all refused either way). Fix round 1 (12.8) reads the whole chain as
+  drawn, not one break: what this section says of a break holds of every break of that chain.
+- **Two arms.** UP: the replaced row holds the head (the review's three shapes, and a path row or an account row). DOWN:
+  the stored row holds the head and the replaced row starts with the tail, the same leak mirrored, the stored row
+  keeping a shape's first half. Both rows replaced: nothing of the shape is stored, and that break is not read.
+- **By position, not by the chains' windows.** The review's head is a key to the masker by itself, and a window excuses
+  a row that hits its check alone, so the windows would excuse exactly this frame. A crossing match is read where it
+  lies. The regex engine's preferred match at each start is read, which for these shapes (greedy, their alternatives
+  with distinct heads) is the longest. A match that starts AT the break lies wholly in the lower row, whose own rules
+  read it, so it is not a crossing (a case: a row of ours that opens with `~/` under a replaced row is kept). A match
+  that ends at the break, or takes only the space the one-space reading puts there, takes nothing of the lower row and
+  does not cross. A shape that reads behind its start (the credential field's value, whose field name is a lookbehind)
+  is the exception: round 1 read it as crossing only when the value started AT the break, which kept a value starting a
+  character or more into the lower row (review 4430's F4); 12.8 reads it with its context consumed, so the field name
+  and its value are one match, wherever the value starts.
+- **The committed matcher** answers only yes or no. Round 1 read it as the chains read it (the two rows joined hit and
+  neither row alone does); 12.8 reads it on the whole chain with no window excuse (review 4430's F7).
+- **Where it runs.** It reads the rows as drawn, so on the box it reads the rows the capture drew. On the server, the
+  stored text's replaced rows are tokens already, from which no shape can start, so it re-reads nothing new; the box's
+  check of its own result keeps the two hosts' answers alike, as before.
+- **Cost against `main`, prose** (this repository's documentation paragraphs at e15a4efcea: of its 186,032 paragraphs,
+  a 12% sample of 22,209, seed 211 (review 4430's F12); 20, 40, 80 and 220 columns, hard and word wrap, bare and carded,
+  no box list; 355,344 frames). `main` keeps 280,341; the first push newly refused 688 of them (0.25%), and kept nothing
+  `main` refuses in this corpus (with no box list, 12.3's reading has nothing to hold). The table and the sentences
+  below are the first push's; after fix round 1 this code newly refuses 8,003 (2.85%), 12.8's table (review 4448's W1).
+
+| Check | UP | DOWN | Together |
+|---|---|---|---|
+| the model word | 304 | 64 | 368 |
+| the account word | 87 | 91 | 178 |
+| the private shapes | 63 | 70 | 133 |
+| the masker | 6 | 3 | 9 |
+| all | 460 | 228 | 688 |
+
+  In 682 of the 688 the paragraph holds that shape across that very break, read the way the wrap broke it: a hard wrap
+  through `account`, `plan` or a `claude-…` name, a word longer than the row cut inside it, an address in a commit
+  trailer, a host name, a home path. **Six are false joins**, a stated cost in the safe direction, each read with
+  nothing at the break where the wrap took a space: a `claude-…` name at the end of a hard-wrapped row whose next row
+  begins with the space, then a flag (`-p`), joined into one longer model word (40 columns, bare and carded: 2); a flag
+  (`--now`) at the end of a word-wrapped row, then a unit name holding an `@`, joined into an address (80 and 220
+  columns, carded: 2); and two model words made the same way at 20 columns, carded (`Claude-side` then `deadline`, and
+  `claude-a` then `has`: 2). For comparison, refusing every replaced row at the edge, whatever follows it, would refuse
+  32,867 of the frames `main` keeps.
+- **Cost against `main`, recorded panes.** The 147 the recipe meets, with no box list and with a list of eleven invented
+  stand-ins (five with spaces): 0 differ, 140 and 129 reduced, as before.
+- **The straddle corpus** (generated). Seven replaced rows (the box string drawn with two spaces, a no-break space, a
+  lone mark between blanks and one space; a model row; a path row; an account row) beside ten shapes (two key forms, a
+  48-character hex run, an address, an email, a dotted host name, `claude-opus-4-5`, `Claude Max`, `api usage billing`,
+  the committed canary), split at every point, UP and DOWN, at 20, 40, 80 and 220 columns, bare and carded: 16,999
+  frames. `main` keeps 8,313 (UP 4,467, DOWN 3,846), each with part of a shape stored beside a token; this code keeps
+  482 (UP 264, DOWN 218), and each of those is safe for a reason it names: both rows replaced, nothing of the shape
+  stored (304); an account word of several words broken at its space on a row that ends SHORT of the edge, 11.1's
+  stated limit, unchanged (133); a hex run under 32 characters across the break, where the 20-column rows cut the
+  48-character run, so no shape is in the frame (45). The review's three shapes, UP: two spaces 474 kept on `main`, 2
+  here; one space 447, 1; a model row 1,003, 121 (all of the three reasons). 0 kept that `main` refuses.
+- **The chains case that moved.** The case pinning that the chains read the REDUCED rows (11.8's F4 table, "the chains
+  read from the rows as drawn") used a row holding a box string, at the edge in a key's head, then the tail, and
+  expected it kept: that frame IS this straddle (UP, one space), now refused, so its expectation could not stand. The
+  case now reads a frame whose two rows are both replaced (the box string, then a model word) with the key across their
+  break: kept, nothing of the key stored, and refused when the chains are read from the rows as drawn (the mutant, 4
+  red). The old frame is the straddle block's first case.
+- **Stated limits that remain.** An account word of several words broken at its space on a short row (11.1, as
+  before); the preferred match at each start, as above. Round 1's third, a committed name across the break beside a row
+  that hits the committed matcher alone, is closed by 12.8 (F7); 12.8 lists the limits after the fix round.
+- **Cases**, at 20 and 220 columns: UP, the three shapes (two spaces, one space, a model word), in a card, through a rule
+  row rule 7 replaces, and the review's own frame where it fits; DOWN (a box string, a model word); each check across
+  the break (an address, a `claude-` name, `account` split, the committed canary, `Claude` then `Max`, a key's tail opening
+  with a mark); the kept sides (no shape across the break, a model word ending exactly at the break, both rows replaced,
+  a replaced row short of the edge, a row of ours opening with `~/`); and, at 220, the credential field's name and value
+  either side of the break (refused) and its closing quote opening the next row (kept).
+
+### 12.2 A row that hits alone splits its chain (review 4372's A5)
+
+No case pinned that a row which hits a check alone SPLITS its chain into windows: the mutant that drops the row and joins
+its neighbours into one window stayed green. A case now does: `on Claude` at the edge, a full row of ours holding `plan`,
+then `Max tier now`. Joined, the first and third rows are an account word; the row of ours hits the account check alone,
+so the chain is read in two windows of one row each, and the frame is kept on both hosts. The mutant refuses it (2 red).
+It is a pin: green on `main`, which does the same.
+
+### 12.3 The spaced reading made monotone over round 1 (review 4372's A7)
+
+F3 (11.8) spaces the marks-removed reading AFTER the marks are removed; round 1 spaced it before. Spaced after, a string
+with a mark between blanks (`A`, a mark, `B`) is `A B`, three code points, so the whole-word rule applies, and a text that
+held it as round 1 read it (`xA`, another mark, a no-break space, `By rest`) was kept. `holdsPrivate` now reads the
+marks-removed text in BOTH orders, so it holds wherever either order did. As first pushed, rule 3 replaced a row by this
+reading; fix round 1 (12.8, review 4430's F1, F2 and F11) makes the second order rule 9's alone, so a row only it holds
+refuses the frame and is never replaced. The figures below are the first push's; 12.8 gives the round's.
+
+- **Measured.** The review's family, rebuilt (four marks in the string and four in the text, four spaces, three
+  characters before and two after, at 20 and 220 columns: 768 frames): round 1 holds 288 that `main` misses; this code
+  holds all 288, with 192 rows replaced and 96 frames refused by the narrow rule (rows narrower than the token, the safe
+  direction). A fuzz of 289,289 text and string pairs over letters, blanks, four marks and four spaces: this code holds
+  every pair `main` holds and every pair round 1 holds; it holds 2,359 more than `main`, each one a pair round 1 holds.
+- **It refuses nothing the corpus keeps at `main`:** 0 of the 147 recorded panes differ (no box list and the stand-ins),
+  and 0 of the 25,600 frames of the spaced corpus (11.8's F6, seed 4, its eight one-string box lists, two of them a
+  string with a mark between blanks). So nothing went to the coordinator first.
+- **Case**, at 20 and 220 columns: two marks in the string and two others in the text, each row twenty cells, replaced
+  and the sent text passing the server's check; another string read in either order is not held.
+
+### 12.4 `w.length >= 1`: an equivalent mutant (review 4372's A6)
+
+The windows read only windows of two rows or more. Reading a window of one row too changes no answer, for every input:
+that row did not hit the check alone (a row that does is no window's), and a window of one row is read as the row less
+its closing decoration, a prefix of it. Every check is a containment, so a match in the prefix is a match in the row
+unless an assertion at the match's end reads differently with the decoration after it, and none does: the decoration
+holds no ASCII letter, digit or underscore, so a word boundary reads the same before it as at the end of the text, and
+the one lookahead (loopback's) needs digits and dots. The committed matcher reads tokens, which the decoration does not
+make; the masker reads substrings. So the prefix hits only if the row does, which it does not. No case can tell the two
+apart. Recorded as an equivalent row in 11.8's table.
+
+### 12.5 Words
+
+Corrected in place in 11.8: A1 (F2's "absent from the stored text" holds for the replaced row, not the frame; 12.1 now
+refuses the frame), A2 (F5 names the masker and model-word false joins and the 80-column case as stated costs), A3 (F3
+also newly refuses, 38 of 108,000, the safe direction), A4 (the Process bullet names the commits each change lives in) and
+A8 (F1's stated limit is live only through our own texts). A9 was a measurement, nothing to change.
+
+### 12.6 The version
+
+Two probes, none asking the engine, one per changed rule: A7 (a box string with a mark between blanks, held by a text
+with another mark and a no-break space: replaced) and the straddle (a row holding `Ann Lee` at the edge in a key's head,
+then its tail: refused `masked`). The probe table's box list gains that string with a mark between blanks. The probe
+case pins 58 answers. Held by cases only, each red through its own case (12.7): the straddle's DOWN arm, its bounds and
+each of its checks, and A5. **The frames recipe's version: `f082f52e9f9051ba` on `main`, `bb4cd6082335620c` at the first
+push.** The delivery recipe's version still prints `da16fe2f55551e0b`, the shape rule's `0c5ce52bcb608c17`. This section
+is the first push's: fix round 1 (12.8) makes A7's probe refused, adds three probes (61 answers) and moves the version to
+`54dae84fff679153` (review 4448's W1).
+
+### 12.7 Evidence
+
+Every run went through `ccrc test --local`, one file per command; the measurements and the mutants ran in a scratch
+clone under the session's temp root, with `main`'s reducer copied beside this one (and wave 203's round 1 reducer, from
+#3827's branch, for A7; on `main` that wave is the squash 36dba01f7f, review 4430's F13).
+- **Red first.** The wave's suite against `main`'s reducer: 10 of 207 red by name: the straddle's UP, DOWN and each-check
+  cases at 20 and 220 columns, the credential field's case at 220, A7's case at 20 and 220, and the probe table. Green on
+  `main`, as pins: the straddle's kept sides, A5's case and the re-aimed chains case. 207 of 207 here.
+- **The differential, `main` against this code:** 12.1's and 12.3's counts. In those corpora nothing `main` refuses is
+  kept, no row `main` replaces is stored whole, and no kept frame's stored text changed in the prose. They held no row
+  that 12.3's second reading holds beside another shape or at the head of a shape over three rows, and the first push
+  kept such frames (review 4430's F1 and F2); 12.8's fuzzes name the class and measure the fix.
+- **Mutants**, one edit at a time on the scratch clone's copy, the reducer suite and the version printer run once, the
+  file put back. 25 rows, 24 killed, 1 equivalent (W-ge1, 12.4):
+
+| Row | The edit | Red | Version moves |
+|---|---|---|---|
+| S-endGe | a match ending exactly at the break crosses (`>=`) | 3 | no (cases) |
+| S-noGap | the space read at the break counts as the lower row's | 1 | no (cases) |
+| S-noBehind | the lookbehind's start at the break not read | 1 | no (cases) |
+| S-startLe | every match starting at the break crosses | 2 | no (cases) |
+| S-upOff, S-downOff | one arm off | 6, 2 | yes, no (cases) |
+| S-bothRead | a break between two replaced rows read too | 4 | no (cases) |
+| S-edgeOnly, S-anyBreak | the card arm left out; any break read, no wrap asked | 2, 3 | no (cases) |
+| S-name, S-shape, S-model, S-account, S-masker | one check left out | 2, 2, 2, 2, 8 | no, no, no, no, yes |
+| S-noMarks, S-noNothing, S-noSpace | the marks-removed reading, the reading with nothing, the reading with one space left out | 2, 7, 2 | no, yes, no |
+| S-noStrip | the decoration at the break not stripped | 2 | no (cases) |
+| S-rule7, S-rules3to6 | a row rule 7 replaces, or rules 3 to 6, not counted replaced | 2, 8 | no, yes |
+| A7-afterOnly, A7-beforeOnly | the marks-removed reading in one order only | 3, 3 | yes, yes |
+| W-noSplit | 12.2 | 2 | no (cases) |
+| W-ge1 | 12.4 | 0: equivalent | no |
+| F4c | the chains read from the rows as drawn (the re-aimed case) | 4 | no (cases) |
+
+- **The recorded panes**, all 147 the recipe meets, replayed against `main`'s reducer and this one: 0 differ (12.1).
+- **Suites**, each file alone, on this wave's code, at `--maxWorkers=2`: the reducer suite (207 of 207); the server's
+  frames suites (`box-frame-fixtures`, `delivery-capture-frames`, `delivery-drive-frames`, `frames-capture-frames`,
+  `frames-capture`, `frames-lane-capture`, `-decider` and `-store`, `frames-result`, `frames-shape`,
+  `frames-standing-route`, `frames-standing`, `frames-transport`, `testbox-frames-route`, `send-type-loop`,
+  `radar-fleet-frames`); the agent's nineteen `testbox-capture-*` suites; all 54 files under `single-definition/` (1,774
+  passed, 1 skipped; `docs-l0` and `late-census`, which read the shared file as text, among them); all of `rings/`; the
+  docs guards for this note (`docs-grammar`, `anchors`, `citations`, `deviation-refs` after a fetch of `origin/main`,
+  `ci-ledger-guard`, `dtbd`, `growth-check`, `oss-metadata`). All green. The server's and the agent's compiles exit 0.
+  The test type gate (`typecheck-tests`) is unmeasured here: the test slice's memory cap killed its compiler (exit 137),
+  as in waves 197 and 203; the pull request's typecheck job is its measure.
+- **Tests that read a changed file as text** (#3562): the shared file is read as text by the reducer suite,
+  `single-definition/docs-l0` and `single-definition/late-census`, and the reducer suite by `docs-l0`; this note by the
+  docs guards. All ran above.
+- **Process.** Every edit to the tree went through the file tools. The rule was mailed to the coordinator before it was
+  built, with its cost, and ruled. One count in the mail was 5 false joins; the final classification found 6 (12.1): one
+  paragraph's spaces are collapsed by the word wrap, which hid it from the first search.
+
+### 12.8 Fix round 1 (review 4430; the coordinator's rulings)
+
+Review 4430 read the first push and found one thing that must not reach `main`: F1, a regression against `main` in the
+rule this path lives by. 12.3's wider reading made rule 3 replace a row `main` stores, a token continues nothing, and the
+straddle read one break, so a shape `main` refuses over THREE rows, headed by that row, was kept with the rest of a
+credential stored (a JWT, a 32-character hex id; the box's own check passed it). Beside it: the note's "nothing `main`
+refuses is kept" was false (F2); a guard that could not red (F3, the committed matcher's marks-removed reading at the
+straddle); and five classes `main` keeps too, which the straddle was ruled to close (F4 to F8). The coordinator ruled one
+remedy for F1, F5 and F8, kept A7 only if every frame `main` refuses is refused again, and asked for the cost of each arm
+before any push past 1% of the prose frames `main` keeps. F6's ruled form passed it, the figures went first, and the
+coordinator chose F6's narrower form (b) below.
+
+- **The chain as drawn (F1, F5, F8).** Every wrap chain of the rows AS DRAWN (the chains' own reader and bound, read on
+  the rows before reduction) that holds a replaced row and a stored row is read joined as a chain is (the decoration at
+  its breaks stripped; nothing and one space at each break; as drawn and less its marks). A check's match that takes
+  characters from a stored row and from a replaced row, or from stored rows on both sides of a replaced one (the rows
+  from its first character's to its last's, a space read at a break belonging to neither), refuses with that check's
+  word. A shape over three rows whose first row is replaced (F5), whose middle and lower rows are (F8), or that the first
+  push's row headed (F1), now refuses as one break beside a token did. A match wholly inside one row stays that row's own
+  rules' (12.1's `~/` case is kept), and a match across two replaced rows stores nothing and is kept, even where the chain
+  runs on into a stored row (a case).
+- **A shape that reads behind its start (F4).** The credential field's value is read with its context consumed (the
+  lookbehind read as a group the match takes), so the field name, its colon or its opening quote in one row and the value
+  in the next is a match over both rows, wherever in the lower row the value starts. It replaces the first push's
+  start-at-the-break exception (12.1).
+- **The path shape (F6, the coordinator's ruling: its form (b)).** Rule 4's own shape, `PATH_LIKE`, is one of the
+  straddle's checks, on the edge arm and the card arm: a path's head ending a replaced row and its tail starting a stored
+  row (or the other way) refuses `private-shape`. The full-width rule reads only a row run to the edge, so a card's path
+  had no path rule across its break: `opus 4 /home/` at a card's border, `annlee rest` in the next card row, was kept.
+  Form (a), ruled first, mirrored the full-width rule's two tests (head and tail, and the full-row arm) on every card row
+  run to its border; its measured price was 39,115 more refusals of the prose frames `main` keeps (13.95%; 39,803 in
+  all, 14.2%), almost all code blocks and file lists in cards that hold a `/` and no replaced row. Form (b) costs 7,313
+  (2.61%; 8,003 in all, 2.85%), each sampled one a path cut by the wrap with its tail stored beside a path token
+  (`server/test/serviceability.t` then `est.ts`).
+- **The committed matcher with no window excuse (F7, F9).** A mixed chain is read whole by the matcher, so a replaced row
+  that hits it alone no longer excuses a name across its break: refused `private-name`, as is a replaced row at the edge
+  that the matcher hits, over a stored row. Kept: the same row short of the edge, replaced (F9's kept side); and a chain
+  whose every row is replaced, even where the matcher hits it.
+- **The marks-removed reading at the straddle (F3).** A case: a mark inside the canary's tail across the break, at 20
+  and 220 columns, refused; the mutant that reads the matcher as drawn only (O7) reds it.
+- **A7, refuse-only (F1, F2, F11).** Rule 3 (and rule 7) replace a row by `main`'s reading alone (marks removed, then
+  spaced); 12.3's both-orders reading is rule 9's, which refuses the frame. A row only the second order holds is never
+  replaced, so it breaks no chain `main` read, and every frame `main` refuses is refused, by construction; a row rules 4
+  to 6 replace first is replaced as on `main`, so its token and count keep their kind (F11: in the first push such a row
+  became `‹working directory›` with `cwd: 1` where `main` gives `‹model›` with `model: 1`). The family of 12.3 (768
+  frames): 160 refused on `main` and here; 320 replaced alike; 96 refused here and by the first push (the narrow rule);
+  192 the first push replaced, refused here. The reviewer's F1 frames are cases, refused (with a no-break space after
+  the mark: with a plain space `main`'s reading holds the row too). Rule 9 reads before the masker and the chains, so its
+  second order also changes the refusal WORD of some frames `main` already refuses, never whether one is refused: review
+  4448 counted `masked` to `private-shape` in 75 of 200,000 unbiased runs, and 2,852 `masked` and 83 `private-name` to
+  `private-shape` in 80,000 runs biased to A7's rows (its W2).
+
+**Cost against `main`**, each arm's own count being the frames it alone refuses (refused with every arm on, kept with
+that arm off):
+
+| Corpus | `main` keeps | the first push | chain (F1, F5, F8) | context (F4) | path (F6 b) | matcher (F7) | A7 refuse-only | shared | new in all | kept here that `main` refuses |
+|---|---|---|---|---|---|---|---|---|---|---|
+| prose, 355,344 frames (12.1's) | 280,341 | 688 | 0 | 0 | 7,313 | 0 | 0 | 2 | 8,003 (2.85%) | 0 |
+| fuzz, 150,000 frames, seed 4430 | 44,235 | 7,349 | 130 | 546 | 326 | 82 | 0 | 17 | 8,450 | 0 |
+| A7-biased fuzz, 40,000, seed 7 | 20,712 | 5,167 | 0 | 0 | 0 | 20 | 3,217 | 15 | 8,419 | 0 (the first push: 1,263) |
+| straddle corpus, 24,867 frames | 12,672 | 10,924 | 40 | 995 | 21 | 0 | 0 | 0 | 11,980 | 0 |
+
+- **Prose with the committed matcher**, on a 10% slice (35,584 frames): F7 adds 0. The prose holds no box list, so the
+  chain and A7 have nothing to read there; every one of the 7,313 is in a carded frame (the bare form is refused on
+  `main` by the full-width rule).
+- **The fuzzes** draw rows from keys, hex runs, JWTs, a credential field, addresses, hosts, emails, model and account
+  words, paths, box strings drawn three ways, A7's rows, the canary and an invented second name, at 20, 40 and 80
+  columns, bare and carded, hard and word wrapped, with four box lists and three matchers. In both, 0 frames `main`
+  refuses are kept, no kept frame's stored text differs from `main`'s, and every kept frame passes the server's check.
+- **The straddle corpus**, rebuilt with three-row frames and four more shapes (a credential field, a home path, a JWT,
+  besides 12.1's ten): `main` keeps 12,672 (UP 6,884, DOWN 5,646, three rows 142), this code 692 (382, 302, 8), each safe
+  for a reason it names: every row replaced (346), a row short of the edge (217), a hex run under 32 (45), no whole JWT
+  in the frame, the corpus's cut ending the third piece before its second dot (56), the field's value closed in the
+  replaced row, only its closing quote stored (28).
+- **The recorded panes**, all 147, with no box list and the eleven stand-ins, with no matcher and the committed one: 0
+  differ from `main` (140 and 129 reduced), under each of F6's forms.
+
+**Stated limits that remain.** An account word of several words broken at its space on a short row (11.1); the
+preferred match at each start (12.1); a card's path over two STORED rows, neither a path alone, read by rule 9 and the
+chains as on `main` (a case pins it kept, and the same rows bare refused), and the full-width rule's blanket arm not
+mirrored on the card arm (the coordinator files it as a follow-up). That arm's own price was not measured alone: 14.2% is
+form (a)'s total against `main` (39,803 of 280,341: the first push's 688, form (a)'s head-and-tail test and its blanket
+test together), and the blanket test's cost over form (b) is at most about 11.3% before overlap (13.95% less 2.61%;
+review 4448's W6). Two more, from review 4448 (its N1 and N2), are pre-existing on `main`, not worsened here, and stated
+by the coordinator's ruling, with one follow-up for both, to be closed before the next capture runs:
+- **N1, a credential field broken at its space on a short upper row.** The context reading (F4) is closed only where the
+  upper row runs to the edge, or to a card's border with at most one space. A field broken where a word wrap breaks it,
+  the upper row ending SHORT, keeps the whole value: rows `xxxx opus 4 "refresh_token":` then `"Zq9opaqueValue77abc"
+  rest`, at 40 and 80 columns, are kept by `main` and here with `‹model›` stored over the bare value row, and the box's
+  own check passes them; with a box string in the context row the same (`cwd: 1`). In a card with both rows stored,
+  `main` and this code keep the whole field (the bare edge control is refused `masked`: the whole-frame mask crosses the
+  newline, a card's border blocks it). A context row ending in a decoration character at the edge is kept the same way.
+  Unmeasured: whether the server's live masker catches the stored value by its bytes. Closing it changes how a chain is
+  joined (a short upper row).
+- **N2, a lone path component after a cut-short head, on the card arm.** `PATH_LIKE`'s cut-short alternative ends AT the
+  slash and its other alternatives need two ASCII components, so a one-component tail after `~/`, `…/` or `.../`, or a
+  non-ASCII first component after `/home/`, never matches across the break. The edge arm refuses those rows by the
+  full-width rule; the card arm has no such rule. Card rows `│ xxxxxxxxx see opus 4 ~/ │` then `│ annlee rest │`, at 40
+  and 80 columns, are kept by `main` and here with `‹working directory›` stored over `annlee rest`; `…/` and `.../` the
+  same, and `opus 4 /home/` over `Žofie rest`. The closure lens's independent oracle found 337 such frames in 100,000,
+  all carded, all kept by `main` too. Closing it changes what the path shape matches.
+
+**Stated facts** (review 4448's W3 and W4). The chain is read with one gap reading (nothing, or one space) for every break
+of a chain at once, so a chain with a word break and a hard break is never joined as drawn; the same bound as
+`joinedReadings` on `main` (pane 20, card rows `seen seen the zz`, `seen and opus 4`, `claude-opus-4-`, `5 and zz seen`
+store the `5` beside the token: 3 in 100,000). The straddle tries four readings and fifteen checks at every start of a
+mixed chain: on worst-case full-width 48-row mixed chains a frame takes about 1.5 times `main`'s time (753 to 843 ms
+against 407 to 551 ms); without a replaced row the two take the same time. The server runs the same function.
+
+**Words** (review 4430). F2: this section's opening, 12.1, 12.3 and 12.7 now say what held and what did not, with the
+fuzzes named. F10: 12.1 says the straddle's word can replace the box check's `not-a-frame`. F11: above. F12: 12.1's
+sample sentence reads the right way round. F13: 11.7, 11.8 and 12.7 cite wave 203's squash 36dba01f7f, which a reader of
+`main` can resolve, not that pull request's branch commits.
+
+**Cases**, at 20 and 220 columns: a JWT over three rows behind a model row and behind a box string, and a hex id at 20
+(F5); an email whose head is stored and whose rest runs through two replaced rows (F8); a field name split before the
+break with its value starting a character in, and at 220 the name, colon or quote before the break (F4), with the
+closed value kept; a path in a card beside a model row, twice, with the short card row and the two stored rows kept
+(F6); the matcher UP and DOWN with no excuse, the replaced row at the edge alone, and its two kept sides (F7, F9); the
+canary's tail with a mark (F3); a match across two replaced rows with a stored row after them, kept; and A7's rows
+refused, a model row replaced as on `main`, and the reviewer's F1 frames refused.
+
+**The version.** Three probes, none asking the engine, one per changed rule: a JWT over three rows, its first a model
+row (refused `masked`); a field name across the break, its value a character past it (`masked`); a path's head at a
+card row's border, its tail in the next card row (`private-shape`). Probe 53 (A7's) moves to refused. The probe case
+pins 61 answers. **The frames recipe's version: `f082f52e9f9051ba` on `main`, `bb4cd6082335620c` at the first push,
+`54dae84fff679153` here.** The delivery recipe's version still prints `da16fe2f55551e0b`, the shape rule's
+`0c5ce52bcb608c17`; the generated tables are untouched.
+
+**Evidence.** Every run went through `ccrc test --local`, one file per command; the measurements and the mutants ran in a
+scratch clone under the session's temp root, with `main`'s reducer and the first push's beside this one, and a copy of
+this one with a switch per arm for the attribution (the copy passes the reducer suite, 223 of 223).
+- **Red first.** The round's suite (223 cases) against the first push's reducer: 15 red by name: the three-row case
+  (F5), the two-replaced-rows case (F8), the field case (F4), the card path case (F6) and the matcher case (F7), each at
+  20 and 220 columns; A7's two cases at 20 and 220; and the probe table. Green there, as pins: the canary case (F3: the
+  first push read the matcher less its marks too, and this round keeps it, which O7 proves) and the kept sides. Against
+  `main`'s reducer: 24 red. 223 of 223 here.
+- **Mutants**, one edit at a time, the reducer suite and the version printer run once, the file put back. 21 rows, 17
+  killed, 4 equivalent:
+
+| Row | The edit | Red | Version moves |
+|---|---|---|---|
+| R-pairs | the chain read at its first break only | 5 | yes |
+| R-ctxOff | the lookbehind's context not consumed (F4) | 4 | yes |
+| R-pathOff | the path shape out of the straddle's checks (F6 b; the reviewer's two frames) | 3 | yes |
+| R-excuse | the matcher read through the windows (O13, F7) | 2 | no (cases) |
+| O7-noMarks | the matcher read as drawn only (F3) | 2 | no (cases) |
+| R-nameOff | the matcher's straddle left out | 6 | no (cases) |
+| R-a7Union | rule 3 replaces by both orders (the first push) | 5 | yes |
+| R-a7Single | rule 9 reads one order only | 5 | yes |
+| R-bareOff, R-gapEmptyOnly, R-gapSpaceOnly | the marks-removed reading, the reading with one space, the reading with nothing left out | 2, 2, 15 | no, no, yes |
+| R-mixCond | a match across replaced rows only refuses | 2 | no (cases) |
+| R-mixedAny | a chain of replaced rows only is read | 2 | no (cases) |
+| R-r2End | a match's end read one character late | 7 | yes |
+| R-pieceRaw | the decoration at the breaks not stripped | 5 | yes |
+| W-cardArmOff | the card arm left out of the chains' reader | 7 | yes |
+| W-noSplit | 12.2 | 2 | no (cases) |
+| R-canMix | the skip of starts whose rows to the end are one kind removed | 0: equivalent | no |
+| R-gapRowBefore | a match's first character in a break's space counted to the row before | 0: equivalent | no |
+| R-r1Same | a match inside one row tested for both kinds | 0: equivalent | no |
+| W-ge1 | 12.4 | 0: equivalent | no |
+
+  R-canMix only skips starts that cannot answer yes: a match starting in a row from which every row to the chain's end
+  is of one kind cannot take both kinds. R-gapRowBefore: no check's match begins with a space (none of the shapes, the
+  model word, the account word or the masker's shapes starts with whitespace), so a match's first character is never a
+  break's space. R-r1Same: one row is one kind.
+- **Suites**, each file alone, on this round's code, at `--maxWorkers=2`: the reducer suite (223 of 223); the server's
+  frames suites, as 12.7 lists them (all green); the agent's nineteen `testbox-capture-*` suites; all 54 files under
+  `single-definition/` (1,774 passed, 1 skipped); all of `rings/` (12 files, 135); the docs guards for this note, as
+  12.7 lists them. All green. The server's and the agent's compiles exit 0. The test type gate (`typecheck-tests`) is
+  unmeasured here again: the test slice's memory cap killed its compiler (exit 137); the pull request's typecheck job is
+  its measure.
+- **Tests that read a changed file as text**: as 12.7; all ran above.
+- **Process.** Every edit to the tree went through the file tools but one: the probe case's count (58 to 61) was changed
+  by a stream edit; the diff holds that one line only, it was reported, and the coordinator accepted it with no redo.
+  The figures went to the coordinator before any push, F6's form was ruled on them, and nothing was pushed before.
+
+### 12.9 Fix round 2 (review 4448; the coordinator's rulings)
+
+Review 4448 read fix round 1 and found nothing that leaks: no frame `main` refuses is kept, in over 700,000 frames of its
+own and its lenses' fuzzes, with a harness that finds round 1's class (97 in 60,000 frames biased to A7's rows, on the
+first push), and F1 to F13 closed as ruled. It found one guard that could not red (M1), two classes `main` keeps too
+(N1, N2) and six points of words and record (W1 to W6). The coordinator ruled a small round: one case and words, nothing
+else built.
+
+- **M1, the case.** The committed matcher is read on the whole mixed chain (12.8, F7), but every matcher case was a chain
+  of two rows, so the mutant that reads it over each adjacent pair of rows instead stayed green, the version unchanged.
+  A case now pins the whole chain, at 20 columns: `xxxxxxxxxx opus 4 qu`, a replaced row at the edge; the full stored row
+  `ill-harbour-north-wi`; then `nd rest`, with a stand-in matcher that hits only the whole invented name
+  `quill-harbour-north-wind`. No two rows beside one break hold it. Refused `private-name` here; `main`, the first push
+  and the pairs mutant keep it with the middle row and the tail stored (the reviewer's measure). The committed canary
+  cannot make the same case at 20 columns: the matcher joins its three tokens through one joiner each, so a full
+  twenty-cell middle row cannot hold a piece of it with its tail in a third row (measured on the matcher: the canary with
+  two spaces, or fifteen spaces, hyphens, underscores or dots, between its second and third pieces is not hit).
+- **N1 and N2** are stated limits in 12.8, in the reviewer's terms, with their frames and the closure lens's count; the
+  coordinator files one follow-up for both, to be closed before the next capture runs.
+- **Words.** W1: 12.1 and 12.6 say their figures are the first push's and point at 12.8's. W2: 12.8's A7 bullet names
+  the refusal-word moves on frames `main` already refuses, with the reviewer's counts. W3 and W4: 12.8's stated facts.
+  W5: the suite's comment on the fix-round block says the F3 canary case was refused by the first push already and is a
+  pin. W6: 12.8's limits and the reducer's comment say what 14.2% is: form (a)'s total against `main`, not the blanket
+  test's own price.
+- **The version** does not move: no probe answer moves (a case and words only). `54dae84fff679153`, as 12.8.
+- **Red first.** The case against this round's reducer with the pairs mutant (L-matcherPairs: the matcher read over
+  each adjacent pair of a mixed chain's rows): 1 red of 224, the M1 case by name, the version unchanged. 224 of 224
+  here.
+- **Suites**, each file alone through `ccrc test --local`, at `--maxWorkers=2`: the reducer suite; the server's frames
+  suites, as 12.7 lists them; all files under `single-definition/`; all of `rings/`; the docs guards for this note, as
+  12.7 lists them. All green.
+- **Process.** Every edit to the tree went through the file tools; the mutant ran on the scratch clone.

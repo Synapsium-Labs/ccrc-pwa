@@ -30,7 +30,7 @@ import { defaultCachePath, inventoryBuildAgreement, inventoryBuilds, persistFlee
 import { readTasks, taskProgress } from './tasks/read.js';
 import { CCD_ARGV, EXPIRE_CHILD_CAP, RECLAIM_PAUSE_CAP, capSupported, ccdCan, sweepDec } from './ccdargv.js';
 import {
-  isFullLine, parsePrLines, phaseFor, queueFor, readPrLandingLine, repoCellFor, sweepFailureReason, ticketTexts, type CcdPrFailure,
+  boundPrCreatedAt, isFullLine, parsePrLines, phaseFor, queueFor, readPrLandingLine, repoCellFor, sweepFailureReason, ticketTexts, type CcdPrFailure,
   type PrLandingLine, type PrQueueRead,
 } from './prstate.js';
 import { liveStateReaderOver, readLiveState, readLiveStateMeasured } from './livestate.js';
@@ -829,6 +829,8 @@ export class FleetWatcher {
   private taskProgress = new Map<string, TaskProgress>();
   /** Last-swept PR state per SESSION id. */
   private prStates = new Map<string, PrState>();
+  /** D-9208: the bound pull request's creation time per SESSION id (`boundPrCreatedAt`), beside `prStates`, for the fleet tickets. */
+  private prCreatedAt = new Map<string, number | null>();
   /** The landing radar lane's map (wave 4b), keyed by session id: `sweepRadar` is its one writer. */
   private landings = new Map<string, SessionLanding>();
   /** Overlord W2 overlaps: the projects whose last radar read failed (not `absent`), or 'listing' when its last listing
@@ -2940,6 +2942,8 @@ export class FleetWatcher {
       void this.sweepPr(registryRead).catch(() => { /* one bad sweep must not kill the poll */ });
       // NEVER awaited, sweepPr's reasoning: it shells out to `gh` through ccd, once per entry.
       void this.sweepLanded().catch(() => { /* one bad sweep must not kill the poll */ });
+      // NEVER awaited, the same reasoning: the fleet-ticket lane reads GitHub through ccd (D-9206).
+      void this.sweepFleetTickets().catch(() => { /* one bad sweep must not kill the poll */ });
       const refreshCaps = this.deps.refreshCaps;
       if (refreshCaps) {
         // NEVER awaited: same reasoning as sweepPr immediately above — caps()
@@ -9207,6 +9211,19 @@ export class FleetWatcher {
     }));
   }
 
+  /** D-9206: the fleet-ticket lane's pass under the `fleetTickets` row; `sweepLanded`'s guard (no agent, nothing to read). */
+  private async sweepFleetTickets(): Promise<void> {
+    if (this.deps.cfg.fleetMode === 'remote' && !this.deps.fleetState?.connected) return;
+    await this.runLane('fleetTickets', () => this.deps.fleetTickets?.tick());
+  }
+
+  /** D-9206: the workspace sessions' pull requests as the sweep last read them, for the fleet-ticket lane. */
+  prSessionsForTickets(): { id: string; project: string; branch: string | null; pr: PrState | null; createdAt: number | null }[] {
+    return (this.lastFleet ?? []).filter((r) => r.workspace !== null).map((r) => ({
+      id: r.id, project: r.project, branch: r.branch, pr: this.prStates.get(r.id) ?? null, createdAt: this.prCreatedAt.get(r.id) ?? null,
+    }));
+  }
+
   /** The visibility lane's tick over EVERY listed project (the root walk and the registry's), not only those with a workspace
    *  session: a project just added has none, and it must still be read (D-8147). Never throws. */
   private async measureVisibility(records: readonly { project: string; workdir: string }[], now: number): Promise<void> {
@@ -9315,9 +9332,11 @@ export class FleetWatcher {
           // discriminating on `id` wrong in the first place.
           if (!('id' in line)) continue;
           this.prStates.set(line.id, { ...(this.prStates.get(line.id) ?? UNCHECKED_PR), phase: 'unknown', reason: line.reason, retryAt: null });
+          this.prCreatedAt.delete(line.id);
           continue;
         }
         this.prStates.set(line.id, phaseFor(line));
+        this.prCreatedAt.set(line.id, boundPrCreatedAt(line));
         this.prQueues.set(line.id, queueFor(line));
         // RETAINED, not derived: `line.repo` is `_gh_repo_slug` of this
         // project's main checkout, already measured by this same sweep and

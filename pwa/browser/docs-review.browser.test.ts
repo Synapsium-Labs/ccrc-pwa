@@ -955,11 +955,11 @@ describe('installed PWA does not answer /review (Review Focus)', () => {
     const shell = await s.page.goto('/settings');
     expect(shell?.fromServiceWorker(), 'CONTROL: the worker answered /settings').toBe(true);
     // The answer's own bytes, not the live title: the Settings frame retitles the page in an effect after mount
-    // (`Settings · ccrc`), so a title read straight after the load races it (the merge queue's run 45726896293 read the
+    // (`Settings · Overlord`), so a title read straight after the load races it (the merge queue's run 45726896293 read the
     // retitled page). The bytes cannot move; beside the check above that the worker answered, they show its answer is the shell.
     const shellHtml = await shell!.text();
     expect(shellHtml, 'CONTROL: the worker answered with the shell').toContain('<div id="root">');
-    expect(shellHtml, 'CONTROL: the shell\'s own title').toContain('<title>ccrc</title>');
+    expect(shellHtml, 'CONTROL: the shell\'s own title').toContain('<title>Overlord</title>');
     expect(documentNavigations(mark, '/settings'), 'CONTROL: the server saw no navigation for /settings').toEqual([]);
 
     // The row: `/review`, bare and with a link tracker's query, reaches the server and is answered under the page's policy.

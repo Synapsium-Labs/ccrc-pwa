@@ -840,3 +840,52 @@ describe('wave 3 F3/F5, carried to wave 7 (D-8186): a bound ticket put back keep
     expect(putBackTicketsOf(plan)).toEqual([{ epicId: 1, ticketId: 2 }]);
   });
 });
+
+describe('D-9208: a review note is one comment step on the bound issue', () => {
+  const notes = (...ids: number[]): NonNullable<SyncSnapshot['ticketNotes']> => ({ 1: ids.map((id) => ({ id, body: `Review round ${id} closed done.` })) });
+  const boundTicket = (o: Partial<BindingRow> = {}): BindingRow => bind({ localKind: 'ticket', localId: 1, identifier: 'AAA-1', ...o });
+  const noteSteps = (s: SyncSnapshot): Extract<SyncStep, { kind: 'note' }>[] =>
+    planSyncSteps(s).steps.filter((x): x is Extract<SyncStep, { kind: 'note' }> => x.kind === 'note');
+
+  it('one note step for a bound ticket, after the ticket\'s own step', () => {
+    const s = { ...snapBound({ tickets: [tk()] }, [boundTicket()]), ticketNotes: notes(5) };
+    const steps = planSyncSteps(s).steps;
+    expect(ops(steps).slice(-2)).toEqual(['update:issueUpdate', 'note:issueComment']);
+    const n = noteSteps(s)[0]!;
+    expect(n).toMatchObject({
+      local: { kind: 'ticket', id: 1 }, workspaceId: WS, bindingId: boundTicket().id, noteId: 5, requestId: requestIdOf('ticket', 1, WS, 'note-5'),
+      input: { requestId: requestIdOf('ticket', 1, WS, 'note-5'), issueId: U(501) },
+    });
+    expect((n.input as { body: string }).body).toContain('Review round 5 closed done.');
+  });
+
+  it('two notes are two steps in note-id order', () => {
+    const s = { ...snapBound({ tickets: [tk()] }, [boundTicket()]), ticketNotes: notes(5, 6) };
+    expect(noteSteps(s).map((x) => x.noteId)).toEqual([5, 6]);
+  });
+
+  it('no note step while the binding is pending or failed', () => {
+    const pending = { ...snapBound({ tickets: [tk()] }, [boundTicket({ state: 'pending', linearId: null, fingerprint: null })]), ticketNotes: notes(5) };
+    expect(noteSteps(pending)).toEqual([]);
+    const failed = { ...snapBound({ tickets: [tk()] }, [boundTicket({ state: 'failed', failedAt: 1, failedInputs: 'x' })]), ticketNotes: notes(5) };
+    expect(noteSteps(failed)).toEqual([]);
+  });
+
+  it('no note step when ticketNotes is absent', () => {
+    expect(noteSteps(snapBound({ tickets: [tk()] }, [boundTicket()]))).toEqual([]);
+  });
+
+  it('no note step when the note body fails the public-text check (a tracker id in a public project), and one for a private project', () => {
+    const body = { 1: [{ id: 5, body: 'Review round 1 closed done, see KEY-123.' }] };
+    const pub = { ...snapBound({ mode: 'public', teamKey: 'KEY', tickets: [tk()] }, [boundTicket()]), ticketNotes: body };
+    expect(noteSteps(pub)).toEqual([]);
+    const priv = { ...snapBound({ mode: 'private', teamKey: 'KEY', tickets: [tk()] }, [boundTicket()]), ticketNotes: body };
+    expect(noteSteps(priv)).toHaveLength(1);
+  });
+
+  it('no note step for a ticket skipped no-team-key', () => {
+    const s = { ...snap({ tickets: [tk()], teamKey: null, bindings: [boundTicket()] }), ticketNotes: notes(5) };
+    expect(ops(planSyncSteps(s).steps)).toContain('skip:no-team-key');
+    expect(noteSteps(s)).toEqual([]);
+  });
+});

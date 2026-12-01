@@ -64,7 +64,7 @@ export function OverlordSection({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly ste
     pending.send();
   }, [stepUp.needed, pending, asking]);
   const confirmFor = useCallback((card: string): ReactNode => (asking === card
-    ? <ConfirmItsYou stepUp={stepUp} subject="the Overlord's settings" /> : null), [asking, stepUp]);
+    ? <ConfirmItsYou stepUp={stepUp} subject="The Overlord's settings" /> : null), [asking, stepUp]);
   if (gate.kind === 'absent') return <p className="settings-note" role="status" data-settings-overlord="absent">{W.absent}</p>;
   // Held while the card's step shows, and after the confirm until its retry has been sent (review 4191 F1): the confirm puts the
   // step away in one render and the retry is sent after it, from the effect above. A retry that sends a request holds the card by

@@ -35,7 +35,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'integrations', title: 'Integrations' },
   // Settings › Overlord (Overlord W1 home C, slug `settings-gains-an-overlord-section`): its index row, its page and its "Go to"
   // entry are drawn only while the server advertises `overlord-v1`; without the word `/settings/overlord` draws the index.
-  { id: 'overlord', title: 'Overlord' },
+  { id: 'overlord', title: 'The Overlord' },
   // Settings › Debug (polish wave 214): measurements, test lanes and raw readings for developing ccrc, and the doors to
   // Reader lab and Measure highlighting, which keep their own routes below. Its "Go to" is derived like the others'.
   { id: 'debug', title: 'Debug' },
@@ -51,7 +51,7 @@ export const ROUTES: readonly Route[] = [
   { id: 'home', pattern: /^\/$/, title: 'Home', top: false, path: '/' },
   // The Overlord's place (spec 2026-11-09 §4, C8): drawn only while the server advertises `overlord-v1`; without the word the
   // route replaces to the Fleet (`OverlordRoute`).
-  { id: 'overlord', pattern: /^\/overlord\/?$/, title: 'Overlord', top: true, path: '/overlord' },
+  { id: 'overlord', pattern: /^\/overlord\/?$/, title: 'Throne Room', top: true, path: '/overlord' },
   // The Fleet keeps a path of its own (slug `fleet-and-place-take-paths`): every go-fleet door names `FLEET_PATH`, below.
   { id: 'fleet', pattern: /^\/fleet\/?$/, title: 'Fleet', top: true, path: '/fleet' },
   { id: 'session', pattern: /^\/s\/([^/]+)\/?$/, title: 'Session', top: false, path: null },
@@ -65,6 +65,10 @@ export const ROUTES: readonly Route[] = [
   // The runs ledger (the runs rebuild, Task 11, D-8073; spec 2026-11-04 §8.6): every run, the switches and the lanes. A page
   // under Runs, reached from the board's foot; it sits before `run` only for reading order, `/runs/advanced` is no run number.
   { id: 'runs-advanced', pattern: /^\/runs\/advanced\/?$/, title: 'Advanced', top: false, path: null },
+  // The Flows screen (flows design 2026-11-19 §9) and one flow by its number; `accepts` is the run row's grammar, a
+  // canonical positive safe integer, because a flow's id is coord.db's integer key too.
+  { id: 'flows', pattern: /^\/flows\/?$/, title: 'Flows', top: true, path: '/flows' },
+  { id: 'flow', pattern: /^\/flows\/(\d+)\/?$/, title: 'Flow', top: false, path: null, accepts: isRunId },
   { id: 'accounts', pattern: /^\/accounts\/?$/, title: 'Accounts', top: true, path: '/accounts' },
   // `/docs` and every page under it, never `/docsearch` (design 2026-10-01 section 4.2).
   { id: 'docs', pattern: /^\/docs(?:\/|$)/, title: 'Docs', top: true, path: '/docs' },

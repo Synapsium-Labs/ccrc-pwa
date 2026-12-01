@@ -84,6 +84,9 @@ const OFF: RungRead = { kind: 'rung', rung: 'off' };
 const CHAT: RungRead = { kind: 'rung', rung: 'chat' };
 const UNREAD: RungRead = { kind: 'unmeasured' };
 const TODAY = ['fleet', 'waiting', 'inbox', 'runs', 'accounts', 'docs'];
+/** A desk's places with no Overlord's door: today's less the fleet (D25), with Flows, a desk-only place (flows design
+ *  2026-11-19 §9, D-8889), after Runs. The phone's list (`TODAY`) never holds it. */
+const DESK = ['waiting', 'inbox', 'runs', 'flows', 'accounts', 'docs'];
 const ids = (ps: readonly Place[]): string[] => ps.map((p) => p.id);
 
 export function designationCases(m: HomeModule): Record<string, SuiteCase> {
@@ -266,14 +269,14 @@ export function deskCases(m: PlacesModule): Record<string, SuiteCase> {
   const OVER: HomeAnswer = { place: 'overlord', why: 'designated' };
   return {
     'no Fleet door with no Overlord door (D25), whatever the home says': () => {
-      expect(ids(m.deskPlacesFor(false, S.bound!, OVER))).toEqual(TODAY.slice(1));
-      expect(ids(m.deskPlacesFor(true, S.none!, { place: 'fleet', why: 'none' }))).toEqual(TODAY.slice(1));
+      expect(ids(m.deskPlacesFor(false, S.bound!, OVER))).toEqual(DESK);
+      expect(ids(m.deskPlacesFor(true, S.none!, { place: 'fleet', why: 'none' }))).toEqual(DESK);
     },
     'the Fleet door second while the home is the Overlord': () => {
-      expect(ids(m.deskPlacesFor(true, S.bound!, OVER))).toEqual(['overlord', 'fleet', ...TODAY.slice(1)]);
+      expect(ids(m.deskPlacesFor(true, S.bound!, OVER))).toEqual(['overlord', 'fleet', ...DESK]);
     },
     'no Fleet door while the home is the Fleet': () => {
-      expect(ids(m.deskPlacesFor(true, S.bound!, { place: 'fleet', why: 'rung-off' }))).toEqual(['overlord', ...TODAY.slice(1)]);
+      expect(ids(m.deskPlacesFor(true, S.bound!, { place: 'fleet', why: 'rung-off' }))).toEqual(['overlord', ...DESK]);
     },
   };
 }

@@ -432,7 +432,7 @@ describe('the desk doors, characterized', () => {
       mount(at, countedFleet());
       expect(deskDoors().map((d) => d.getAttribute('aria-label')), at).toEqual([
         // The Docs door is a link at a desk (desktop polish wave 174) that moves this tab, so its name is its word alone.
-        'Waiting on you, 4 waiting on you', 'Inbox, 3 waiting for you', 'Runs, 2 needs you', 'Accounts', 'Archive', 'Docs', 'Settings',
+        'Waiting on you, 4 waiting on you', 'Inbox, 3 waiting for you', 'Runs, 2 needs you', 'Flows', 'Accounts', 'Archive', 'Docs', 'Settings',
       ]);
       cleanup();
     }
@@ -468,7 +468,7 @@ const doorNamed = (name: string): HTMLElement => within(topBar()).getByRole('but
 const ROUTE_PATHS: Record<string, string> = {
   session: `/s/${S.id}`, 'settings-section': '/settings/nope', digest: '/digest', item: '/waiting/1',
   programme: '/programmes/prog-a', run: '/runs/410', 'runs-advanced': '/runs/advanced',
-  epic: epicPath('prog-a', 'e1'), upkeep: upkeepPath('project-a'),
+  epic: epicPath('prog-a', 'e1'), upkeep: upkeepPath('project-a'), flow: '/flows/1',
 };
 
 describe('the desk top bar (desk-nav Task A)', () => {
@@ -476,14 +476,15 @@ describe('the desk top bar (desk-nav Task A)', () => {
     stubAt(1280);
     mount('/fleet');
     const order = barControls().map((el) => el.getAttribute('data-command') ?? '(bell)');
-    expect(order.slice(0, 11)).toEqual([
-      'go-home', 'go-waiting', 'go-inbox', 'go-runs', 'go-accounts', 'go-archive', 'go-docs', 'open-palette', '(bell)', 'go-settings',
+    expect(order.slice(0, 12)).toEqual([
+      'go-home', 'go-waiting', 'go-inbox', 'go-runs', 'go-flows', 'go-accounts', 'go-archive', 'go-docs', 'open-palette', '(bell)', 'go-settings',
       'new-session',
     ]);
-    // The eleven are the bar's line, and every control after them is the lanes row's, under the line.
-    for (const el of barControls().slice(0, 11)) expect(barLine().contains(el), el.outerHTML.slice(0, 60)).toBe(true);
+    // The twelve are the bar's line (Flows joined the desk places, flows design 2026-11-19 §9), and every control after them
+    // is the lanes row's, under the line.
+    for (const el of barControls().slice(0, 12)) expect(barLine().contains(el), el.outerHTML.slice(0, 60)).toBe(true);
     const strip = topBar().querySelector('.accounts-strip')!;
-    for (const el of barControls().slice(11)) expect(strip.contains(el), el.outerHTML.slice(0, 60)).toBe(true);
+    for (const el of barControls().slice(12)) expect(strip.contains(el), el.outerHTML.slice(0, 60)).toBe(true);
     // The bar is the frame's first chrome after the skip link, and no other landmark sits before the list column.
     const frame = document.querySelector('.app-shell')!;
     const kids = [...frame.children].map((c) => c.tagName.toLowerCase() + (c.getAttribute('aria-label') ? `:${c.getAttribute('aria-label')}` : ''));
@@ -496,7 +497,7 @@ describe('the desk top bar (desk-nav Task A)', () => {
     const nav = primary();
     expect(nav.closest('.ins-topbar')).not.toBeNull();
     expect([...nav.children].map((c) => c.getAttribute('data-command')))
-      .toEqual(['go-home', 'go-waiting', 'go-inbox', 'go-runs', 'go-accounts', 'go-archive', 'go-docs']);
+      .toEqual(['go-home', 'go-waiting', 'go-inbox', 'go-runs', 'go-flows', 'go-accounts', 'go-archive', 'go-docs']);
     // Activity is held in the registry, reserved, and draws nothing: no control that does nothing ships.
     expect(DESK_DOORS.find((i) => i.id === 'activity')).toEqual({ id: 'activity', reserved: 'F4, W4' });
     expect(within(nav).queryByRole('button', { name: /activity/i })).toBeNull();
@@ -521,13 +522,13 @@ describe('the desk top bar (desk-nav Task A)', () => {
 
   // Overlord W1 home, Task 3: the wordmark runs Go home, named for the home, and lands where the home is: the Fleet while no
   // Overlord is designated. With no Fleet door drawn (D25) it is current on the Fleet and on a session, as before.
-  it('the wordmark door runs go-home, is named "ccrc, Home", holds the wordmark, and is current on /fleet and on a session', () => {
+  it('the wordmark door runs go-home, is named "Overlord, Home", holds the wordmark, and is current on /fleet and on a session', () => {
     stubAt(1280);
-    expect(HOME_DOOR_NAME).toBe('ccrc, Home');
+    expect(HOME_DOOR_NAME).toBe('Overlord, Home');
     for (const at of ['/fleet', `/s/${S.id}`, `/s/${WS.id}`]) {
       mount(at);
       const home = homeDoor();
-      expect(home, at).toBe(doorNamed('ccrc, Home'));
+      expect(home, at).toBe(doorNamed('Overlord, Home'));
       expect(home).toHaveAttribute('data-command', 'go-home');
       expect(home.querySelector('[data-wordmark]'), `${at}: the wordmark is inside the door`).not.toBeNull();
       expect(topBar().querySelectorAll('[data-wordmark]'), `${at}: one wordmark`).toHaveLength(1);
@@ -559,7 +560,7 @@ describe('the desk top bar (desk-nav Task A)', () => {
       withRung('chat');
       mount(where);
       expect([...primary().children].map((c) => c.getAttribute('data-command')), where)
-        .toEqual(['go-home', 'go-overlord', 'go-fleet', 'go-waiting', 'go-inbox', 'go-runs', 'go-accounts', 'go-archive', 'go-docs']);
+        .toEqual(['go-home', 'go-overlord', 'go-fleet', 'go-waiting', 'go-inbox', 'go-runs', 'go-flows', 'go-accounts', 'go-archive', 'go-docs']);
       expect(currents(), where).toEqual(['go-fleet']);
       cleanup();
     }
@@ -572,7 +573,7 @@ describe('the desk top bar (desk-nav Task A)', () => {
     withRung('off');
     mount('/fleet');
     expect([...primary().children].map((c) => c.getAttribute('data-command')))
-      .toEqual(['go-home', 'go-overlord', 'go-waiting', 'go-inbox', 'go-runs', 'go-accounts', 'go-archive', 'go-docs']);
+      .toEqual(['go-home', 'go-overlord', 'go-waiting', 'go-inbox', 'go-runs', 'go-flows', 'go-accounts', 'go-archive', 'go-docs']);
     expect(currents()).toEqual(['go-home']);
     act(() => useOverlordStore.setState({ caps: { state: 'loading' }, designation: { state: 'loading' }, ladder: { state: 'loading' } }));
   });
@@ -635,8 +636,9 @@ describe('the desk top bar (desk-nav Task A)', () => {
         const name = d.getAttribute('aria-label')!;
         expect(labelInName(shownText(d), name), `${JSON.stringify(shownText(d))} in ${JSON.stringify(name)}`).toBe(true);
       }
-      // The visible words start the name: the wordmark's caret is no word, and "ccrc" starts "ccrc, Fleet".
-      expect(labelWords(shownText(homeDoor()))).toEqual(['ccrc']);
+      // The visible words start the name: the wordmark's prompt and cursor are no word, and "Overlord" starts
+      // "Overlord, Home".
+      expect(labelWords(shownText(homeDoor()))).toEqual(['overlord']);
       expect(shownText(doorNamed('Inbox, 1 waiting for you'))).toBe('Inbox 1');
       // The icon form shows the same words: the tip's word, a space, the pill (review 1638 A2).
       for (const width of [900, 1279]) {
@@ -1034,7 +1036,7 @@ function doorCounts(): Record<string, number> {
   const named = [...document.querySelectorAll<HTMLElement>('[aria-label]')];
   const count = (re: RegExp): number => named.filter((el) => re.test(el.getAttribute('aria-label') ?? '')).length;
   return {
-    wordmark: document.querySelectorAll('[data-wordmark], .wordmark').length,
+    wordmark: document.querySelectorAll('[data-wordmark]').length,
     docs: count(/^Docs\b/),
     // The header door's name leads with its word, "Account" (label in name, D-7897).
     accounts: count(/^(Accounts|Account — your sign-in and accounts)$/),
@@ -1073,6 +1075,18 @@ describe('the desk (T2e): no second head in the list column, no empty fourth col
     expect(declsOf('.ins-frame', '(min-width: 1600px)')).not.toMatch(/\b320px/);
   });
 
+  // The rebrand to Overlord, design §2.1 (review 4400 F3): the word types in on the sign-in screen and the splash only;
+  // every bar's mark is still, the top bar's at the desk and the list head's below 900 alike.
+  it('every bar is still: no wordmark in the shell types or blinks, at 1280 or at 899', () => {
+    for (const width of [1280, 899]) {
+      stubAt(width);
+      mount('/fleet');
+      expect(document.querySelectorAll('[data-wordmark]').length, `${width}px: a mark is drawn`).toBeGreaterThan(0);
+      expect(document.querySelectorAll('.wordmark-type, .wordmark-cursor'), `${width}px`).toHaveLength(0);
+      cleanup();
+    }
+  });
+
   it('at 900, 1280 and 1920 the frame holds one wordmark, and one each of the Docs, Accounts, Settings, Inbox and Bell doors', () => {
     for (const width of [900, 1280, 1920]) {
       stubAt(width);
@@ -1081,7 +1095,7 @@ describe('the desk (T2e): no second head in the list column, no empty fourth col
       expect(doorCounts(), `${width}px, fleet`).toEqual({ wordmark: 1, docs: 1, accounts: 1, settings: 1, inbox: 1, mail: 0, waiting: 0, bell: 1 });
       // The list column's head drops its chrome and, with no count line (T2g) and no lag in this fixture, is not drawn.
       expect(document.querySelector('.shell-nav .fleet-head'), `${width}px`).toBeNull();
-      expect(document.querySelector('.shell-nav .fleet-head .wordmark'), `${width}px`).toBeNull();
+      expect(document.querySelector('.shell-nav .fleet-head [data-wordmark]'), `${width}px`).toBeNull();
       expect(document.querySelector('.shell-nav .fleet-count'), `${width}px: no count line`).toBeNull();
       cleanup();
     }
@@ -1092,7 +1106,7 @@ describe('the desk (T2e): no second head in the list column, no empty fourth col
     mount('/fleet');
     expect(doorCounts(), '899px').toEqual({ wordmark: 1, docs: 1, accounts: 1, settings: 1, inbox: 1, mail: 0, waiting: 0, bell: 1 });
     expect(document.querySelectorAll('.shell-phone-nav [data-command]'), '899px: the bottom bar').toHaveLength(7);
-    expect(document.querySelector('.shell-nav .fleet-head .wordmark')).not.toBeNull();
+    expect(document.querySelector('.shell-nav .fleet-head [data-wordmark]')).not.toBeNull();
   });
 
   /** `n` sessions waiting on the operator and a held child (its question is with its coordinator, so it reads

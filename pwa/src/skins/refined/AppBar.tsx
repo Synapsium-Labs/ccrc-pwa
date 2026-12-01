@@ -11,13 +11,13 @@
 // function the fleet's own door reads (`useNavBadges`, through `placeBadge`), and a badged tab says its count in its name
 // ("Inbox, 2 waiting for you"). This file holds markup and its own class names only.
 import type { ReactNode } from 'react';
-import { Button, CountBadge, Door, Icon, Wordmark } from '@ccrc/ui';
+import { Button, CountBadge, Door, Icon, Lockup } from '@ccrc/ui';
 import { commandDoor } from '../../command/door';
 import { FaceMark } from '../../face/FaceMark';
 import { AccountsStrip } from '../../fleet/AccountsStrip';
 import { badgePrint, placeBadge, useNavBadges } from '../../fleet/navBadges';
 import { NotificationBell } from '../../fleet/NotificationBell';
-import { deskPlacesFor, FLEET_PLACE, type Place } from '../../lib/places';
+import { deskPlacesFor, FLEET_PLACE, refinedDeskPlaces, type Place } from '../../lib/places';
 import { PlaceDoor } from '../DoorLink';
 import { useLocation } from '../../lib/router';
 import { matchRoute, ROUTES, topRouteOf } from '../../lib/routes';
@@ -27,7 +27,9 @@ import { useDesignationState, useHome, useOverlordShown } from '../../stores/ove
 /** Below this width the bar is crowded once the Overlord's and the Fleet's tabs are drawn (Overlord W1 home, measured in
  *  refined-bar.browser.test.ts: at 900 the line ran 105 px past its frame and at 1100 1 px, New session cut). A crowded bar names each tab
  *  by its place's short word where it has one ("Waiting", the phone bar's word) and draws New session as its "+" alone,
- *  named "New session", as Instrument's is (slug `refined-crowded-bar-sheds-words`). Five tabs are never crowded. */
+ *  named "New session", as Instrument's is (slug `refined-crowded-bar-sheds-words`). Five tabs are never crowded. Flows, a desk
+ *  place (flows design 2026-11-19 §9), is left off this bar below 1200 px with or without the Overlord's tabs
+ *  (`refinedDeskPlaces`, D-9209), so the default bar keeps its five there and Flows is reached through the palette. */
 export const REF_ROOMY_QUERY = '(min-width: 1200px)';
 const ROOMY_TABS = 5;
 
@@ -60,14 +62,14 @@ export function AppBar(): ReactNode {
   // current on its own route, as before.
   const here = topRouteOf(path)?.id === FLEET_PLACE ? FLEET_PLACE : (matchRoute(path)?.route.id ?? null);
   const badges = useNavBadges();
-  const places = deskPlacesFor(useOverlordShown(), useDesignationState(), useHome());
   const roomy = useMediaQuery(REF_ROOMY_QUERY);
+  const places = refinedDeskPlaces(deskPlacesFor(useOverlordShown(), useDesignationState(), useHome()), roomy);
   const crowded = places.length > ROOMY_TABS && !roomy;
   return (
     <>
       <div className="ref-bar">
-        <Wordmark className="ref-bar-mark" />
-        <FaceMark />
+        {/* The lockup L1: the live face left of the word, one mark (the rebrand to Overlord, design §2.2). */}
+        <Lockup face={<FaceMark />} className="ref-bar-mark" />
         <nav aria-label="Primary" className="ref-tabs">
           {places.map((place) => (
             <Tab key={place.id} place={place} here={here === place.id} crowded={crowded} {...placeBadge(place.id, badges)} />

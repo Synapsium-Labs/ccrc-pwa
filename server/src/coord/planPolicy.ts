@@ -4,10 +4,10 @@ import type { ProgramState } from '../../../shared/api.js';
 import type { CoordinatorPresence } from '../../../shared/ledgers.js';
 import { endRecorded, isEnded } from '../../../shared/programmeLifecycle.js';
 import {
-  CHECKPOINT_KINDS, PHASE_REF_KINDS, PLAN_BOUNDS, PLAN_END_OUTCOMES, TICKET_KINDS, TRIAGE_DECISIONS, isPlanKey,
+  CHECKPOINT_KINDS, FLEET_TICKET_PREFIX, PHASE_REF_KINDS, PLAN_BOUNDS, PLAN_END_OUTCOMES, TICKET_KINDS, TRIAGE_DECISIONS, isFleetTicketKey, isPlanKey,
   type CheckpointEvidence, type CheckpointState, type EpicState, type PlanCloseBody, type PlanEndOutcome, type PlanEpicBody, type PlanPhaseBody,
   type PlanPhaseRefBody, type PlanPhaseRefMoveBody, type PlanPutBody, type PlanRefusal, type PlanTicketBody,
-  type PlanTicketDoneBody, type TicketDoneEvidence, type TicketState, type TriageDecision,
+  type PlanTicketDoneBody, type TicketDoneEvidence, type TicketSource, type TicketState, type TriageDecision,
 } from '../../../shared/plan.js';
 import { isLinearIdentifier } from '../linear/ops.js';
 import { measuredProjectTeam, type TeamRoutes } from '../linear/route.js';
@@ -19,14 +19,16 @@ import type {
 import { parseEvidence } from './programmeEdgePolicy.js';
 
 /** An epic is done when no checkpoint is `open`, no ticket is `open` or `started`, and at least one checkpoint is `met` or
- *  one ticket `done` (design §4.1). An epic with nothing in it, or with everything dropped, is not done: a plan declared
- *  with an empty epic must not close it on the spot, and a fully dropped epic is dropped, not finished. */
+ *  one ticket whose source is not `fleet` is `done` (design §4.1). An epic with nothing in it, or with everything dropped, is
+ *  not done: a plan declared with an empty epic must not close it on the spot, and a fully dropped epic is dropped, not
+ *  finished. A pull request's fleet ticket is no planned work, so done fleet tickets alone never close an epic (D-9206); the
+ *  rule lives here, so every writer of an epic's done (`settleEpicInTx`) shares it. */
 export function epicIsDone(
-  checkpoints: readonly { state: CheckpointState }[], tickets: readonly { state: TicketState }[],
+  checkpoints: readonly { state: CheckpointState }[], tickets: readonly { state: TicketState; source: TicketSource }[],
 ): boolean {
   if (checkpoints.some((c) => c.state === 'open')) return false;
   if (tickets.some((t) => t.state === 'open' || t.state === 'started')) return false;
-  return checkpoints.some((c) => c.state === 'met') || tickets.some((t) => t.state === 'done');
+  return checkpoints.some((c) => c.state === 'met') || tickets.some((t) => t.state === 'done' && t.source !== 'fleet');
 }
 
 /** The key of the ticket ccrc makes for a run opened with no `ticket` (`run-<runId>`). The prefix is reserved: a plan verb
@@ -34,6 +36,8 @@ export function epicIsDone(
 export const AUTO_TICKET_PREFIX = 'run-';
 export const autoTicketKey = (runId: number): string => `${AUTO_TICKET_PREFIX}${runId}`;
 export const isAutoTicketKey = (key: string): boolean => key.startsWith(AUTO_TICKET_PREFIX);
+/** Why a plan verb refuses a ticket key starting `fleet-pr-` (D-9207): ccrc files that ticket itself, for a pull request with no run. */
+const FLEET_KEY_DETAIL = `a key starting ${FLEET_TICKET_PREFIX} is ccrc's own (a pull request's ticket)`;
 
 // ── Parsing ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -230,6 +234,7 @@ export function parsePlanTicketAdd(body: unknown): { ok: true; add: { epic: stri
   if (!isPlanKey(body.epic)) return verbBad('epic is not a plan key');
   if (!isPlanKey(body.key)) return verbBad('a ticket key is not a plan key');
   if (isAutoTicketKey(body.key)) return verbBad(`a ticket key starting ${AUTO_TICKET_PREFIX} is ccrc's own (a run's auto ticket)`);
+  if (isFleetTicketKey(body.key)) return verbBad(FLEET_KEY_DETAIL);
   if (typeof body.kind !== 'string' || !(TICKET_KINDS as readonly string[]).includes(body.kind)) return verbBad('unknown ticket kind');
   if (!textOk(body.title, PLAN_BOUNDS.titleChars, true)) return verbBad('title is not 1 to 255 characters');
   if (body.body !== undefined && (typeof body.body !== 'string' || Buffer.byteLength(body.body, 'utf8') > PLAN_BOUNDS.bodyBytes)) return verbBad('body is not text within bounds');
@@ -444,6 +449,7 @@ export function diffPlan(stored: StoredPlan, put: PlanPutBody, ctx: PlanCtx): { 
       if (tw === undefined) {
         // a stored auto ticket restated in a put is an update; a NEW one would take a key a later run's open derives
         if (isAutoTicketKey(t.key)) return refuse('plan-bad-body', `ticket ${t.key}: a key starting ${AUTO_TICKET_PREFIX} is ccrc's own (a run's auto ticket)`);
+        if (isFleetTicketKey(t.key)) return refuse('plan-bad-body', `ticket ${t.key}: ${FLEET_KEY_DETAIL}`);
         changes.tickets.insert.push({
           program: stored.program, epicKey: e.key, checkpointKey: t.checkpoint ?? null, key: t.key, kind: t.kind, title: t.title,
           body: t.body ?? '', project: t.project ?? project, source: 'plan',
@@ -493,7 +499,7 @@ export function diffPhases(stored: StoredPlan, phases: readonly PhaseRow[], put:
     if (p.droppedWhy === null && !putKeys.has(p.key)) return refuse('dropped-needs-reason', `phase ${p.key} left the plan with no droppedWhy`);
   }
   // What is live once the put applies: an epic the put keeps (not dropped before, not dropped by it), and a ticket that is not
-  // dropped (an open ticket of an epic the put drops drops with it, `dropEpicInto`) or a new one in a live epic.
+  // dropped (a ticket of an epic the put drops that `dropsWithEpic` names drops with it, `dropEpicInto`) or a new one in a live epic.
   const putEpic = new Map(put.epics.map((e) => [e.key, e]));
   const storedEpic = new Map(stored.epics.map((e) => [e.key, e]));
   const epicLive = (key: string): boolean => {
@@ -502,7 +508,7 @@ export function diffPhases(stored: StoredPlan, phases: readonly PhaseRow[], put:
   };
   const ticketLive = (key: string): boolean => {
     const f = findTicket(stored, key);
-    if (f !== undefined) return f.ticket.state !== 'dropped' && !(f.ticket.state === 'open' && !epicLive(f.epic.key));
+    if (f !== undefined) return f.ticket.state !== 'dropped' && !(dropsWithEpic(f.ticket) && !epicLive(f.epic.key));
     return put.epics.some((e) => epicLive(e.key) && (e.tickets ?? []).some((t) => t.key === key));
   };
   const idOf = (kind: 'epic' | 'ticket', key: string): number | undefined =>
@@ -642,9 +648,13 @@ export const epicAdmitsRun = (state: EpicState): boolean => state !== 'dropped';
 
 /** THE one definition of a ticket a run holds: `started`, or `open` with a `runId` (a `planned` run attaches its ticket at
  *  `runs open` and starts it only at dispatch). `runs open` refuses it `ticket-unavailable`; `plan ticket-move` and
- *  `plan epic-drop` refuse it `plan-runs-open`, so a planned run never dispatches into a moved or dropped ticket. */
-export const ticketIsHeld = (t: { state: TicketState; runId: number | null }): boolean =>
-  t.state === 'started' || (t.state === 'open' && t.runId !== null);
+ *  `plan epic-drop` refuse it `plan-runs-open`, so a planned run never dispatches into a moved or dropped ticket. A
+ *  `started` ticket with no run stays held: the migration adopts a started Linear issue that way, and dropping its epic
+ *  would cancel a person's work in progress. The one exception is a pull request's fleet ticket (source `fleet`, D-9207),
+ *  which no run holds and which settles with its pull request: it is never held. `source` is optional because `runs open`'s
+ *  facts (`openRun.ts`) carry none; a ticket read without it is judged by the run rule alone. */
+export const ticketIsHeld = (t: { state: TicketState; runId: number | null; source?: TicketSource }): boolean =>
+  t.source !== 'fleet' && (t.state === 'started' || (t.state === 'open' && t.runId !== null));
 
 /** THE one epic drop, `plan epic-drop`'s and a put's `droppedWhy`: refused `plan-runs-open` while a run holds one of the
  *  epic's tickets (`ticketIsHeld`), so neither door drops an epic a planned run would dispatch into; otherwise the epic, its
@@ -652,15 +662,20 @@ export const ticketIsHeld = (t: { state: TicketState; runId: number | null }): b
  *  not held: its run has ended. */
 export function dropEpicInto(
   changes: PlanChanges,
-  epic: { id: number; key: string; checkpoints: readonly { id: number; state: CheckpointState }[]; tickets: readonly { id: number; state: TicketState; runId: number | null }[] },
+  epic: { id: number; key: string; checkpoints: readonly { id: number; state: CheckpointState }[]; tickets: readonly { id: number; state: TicketState; runId: number | null; source?: TicketSource }[] },
   why: string,
 ): Refused | null {
   if (epic.tickets.some(ticketIsHeld)) return refuse('plan-runs-open', `a run of this programme holds a ticket of epic ${epic.key}`);
   changes.epics.drop.push({ id: epic.id, why });
   for (const c of epic.checkpoints) if (c.state === 'open') changes.checkpoints.drop.push({ id: c.id, why });
-  for (const t of epic.tickets) if (t.state === 'open') changes.tickets.drop.push({ id: t.id, why });
+  for (const t of epic.tickets) if (dropsWithEpic(t)) changes.tickets.drop.push({ id: t.id, why });
   return null;
 }
+
+/** THE one rule of which tickets drop with their epic, `dropEpicInto`'s and `diffPhases`' liveness check's (D-9207): an `open`
+ *  ticket, and a `started` fleet ticket (a pull request's, no run), whose pull request then settles nothing. */
+export const dropsWithEpic = (t: { state: TicketState; source?: TicketSource }): boolean =>
+  t.state === 'open' || (t.state === 'started' && t.source === 'fleet');
 
 /** Programme work map WM1 (D-8727; spec §4.1, D10): `runs open` with no `ticket` must name one when the plan declares at
  *  least one phase and the wave's epic holds an `open` ticket that is not an auto ticket (`isAutoTicketKey`) and that no run
@@ -677,7 +692,7 @@ export function runMustNameTicket(phased: boolean, tickets: readonly { key: stri
  *  piece of evidence of the other kind to this one (review 2429 F2; `evidenceLinksOf`, planRunFacts.ts, reads them). */
 export interface TicketDoneFacts {
   program: string;
-  ticket: { id: number; key: string; project: string; state: TicketState; runId: number | null };
+  ticket: { id: number; key: string; project: string; state: TicketState; runId: number | null; source?: TicketSource };
   evidence: TicketDoneEvidence;
   run: { program: string; kind: string; state: string; ticketId: number | null; ticketKey: string | null } | null;
   landed: { kind: 'landed' } | { kind: 'unlanded'; state: string } | { kind: 'no-entry' } | { kind: 'unreadable'; detail: string } | null;

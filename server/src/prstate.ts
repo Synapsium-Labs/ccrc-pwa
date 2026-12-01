@@ -629,6 +629,50 @@ export type PrStatePrRead =
 /** The ONE reader of the PR-keyed form's stdout, for the PR `pr` the caller asked about; the line's `number` must equal it.
  *  Pure. It stops at the first rule that fails, and every refusal is the reader's own `unmeasured`. */
 export function readPrStatePrLine(stdout: string, pr: number): PrStatePrRead {
+  return parsePrStatePr(stdout, pr).read;
+}
+
+/** The same line read for what a ticket needs (D-9206): the phase of a row, its title (the row's `title` when a string,
+ *  else null), its branch (`headRefName` when a non-empty string, else null) and its creation time (`createdAt`, an ISO
+ *  UTC time, in epoch ms; absent or unparseable is null, D-9208). `row` covers exactly the lines `readPrStatePrLine`
+ *  answers `open`, `closed` or `merged` for; `unmeasured` and `absent` are exactly its own (the reader's and ccd's
+ *  unmeasured both read `unmeasured` here, a caller that needs the difference reads the line). */
+export type PrStatePrRow =
+  | { kind: 'row'; phase: 'open' | 'merged' | 'closed'; title: string | null; branch: string | null; createdAt: number | null }
+  | { kind: 'unmeasured' }
+  | { kind: 'absent' };
+export function readPrStatePrRow(stdout: string, pr: number): PrStatePrRow {
+  const { read, title, branch, createdAt } = parsePrStatePr(stdout, pr);
+  if (read.state === 'absent') return { kind: 'absent' };
+  if (read.state === 'unmeasured') return { kind: 'unmeasured' };
+  return { kind: 'row', phase: read.state, title, branch, createdAt };
+}
+
+/** The one parse behind both readers: the line's read, plus the row's title, branch and creation time (null unless the row parsed). */
+function parsePrStatePr(stdout: string, pr: number): { read: PrStatePrRead; title: string | null; branch: string | null; createdAt: number | null } {
+  const read = parseLine(stdout, pr);
+  if (read.state === 'absent' || read.state === 'unmeasured') return { read, title: null, branch: null, createdAt: null };
+  const row = JSON.parse(stdout.split('\n').filter((l) => l.trim() !== '')[0]!) as Record<string, unknown>;
+  const { title, headRefName, createdAt } = row;
+  return {
+    read, title: typeof title === 'string' ? title : null, branch: typeof headRefName === 'string' && headRefName !== '' ? headRefName : null,
+    createdAt: isoMs(createdAt),
+  };
+}
+
+/** An ISO UTC time (`QUEUE_AT_RE`) in epoch ms; anything else, or a time `Date.parse` cannot place, is null. */
+function isoMs(v: unknown): number | null {
+  const at = typeof v === 'string' && QUEUE_AT_RE.test(v) ? Date.parse(v) : NaN;
+  return Number.isFinite(at) ? at : null;
+}
+
+/** D-9208: the creation time of the pull request a `--project` line's workspace is bound to (`boundRow`), in epoch ms, for
+ *  the fleet-ticket lane's session sights; no bound row, or a `createdAt` that is absent or not an ISO UTC time, is null. */
+export function boundPrCreatedAt(line: CcdPrLine): number | null {
+  return isoMs(boundRow(line.rows, line.baseShort, line.branch)?.createdAt);
+}
+
+function parseLine(stdout: string, pr: number): PrStatePrRead {
   const refuse = (reason: Extract<PrStatePrRead, { by: 'reader' }>['reason']): PrStatePrRead => ({ state: 'unmeasured', pr, by: 'reader', reason, train: null });
   const lines = stdout.split('\n').filter((l) => l.trim() !== '');
   if (lines.length !== 1) return refuse('line-count');

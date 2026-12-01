@@ -547,7 +547,7 @@ describe('the coordinator question (D-8199): Release or Hand over, one tap then 
     fireEvent.change(screen.getByRole('combobox', { name: 'Hand over to' }), { target: { value: 'demo-heir' } });
     fireEvent.click(screen.getByRole('button', { name: 'Hand over to heir' }));
     fireEvent.click(screen.getByRole('button', { name: 'Hand over and archive' }));
-    expect(await screen.findByText('Its runs could not be moved: that session is the Overlord, which never takes a programme. '
+    expect(await screen.findByText('Its runs could not be moved: that session is The Overlord, which never takes a programme. '
       + 'Nothing was stopped or archived.')).toBeInTheDocument();
   });
 
@@ -559,7 +559,7 @@ describe('the coordinator question (D-8199): Release or Hand over, one tap then 
     fireEvent.change(screen.getByRole('combobox', { name: 'Hand over to' }), { target: { value: 'demo-heir' } });
     fireEvent.click(screen.getByRole('button', { name: 'Hand over to heir' }));
     fireEvent.click(screen.getByRole('button', { name: 'Hand over and archive' }));
-    expect(await screen.findByText('Its runs could not be moved: the Overlord\'s designation could not be read, so the heir '
+    expect(await screen.findByText('Its runs could not be moved: The Overlord\'s designation could not be read, so the heir '
       + 'could not be checked; try again (the designation reads a bad class word). Nothing was stopped or archived.'))
       .toBeInTheDocument();
   });

@@ -1,6 +1,6 @@
 // The splash's one decision, and its words (the Overlord face plan, Task 9; L1, pure).
 //
-// The installed app opens on the character and the typed `overlord_` mark. It leaves once the fleet has been heard
+// The installed app opens on the lockup: the character and the typed `> Overlord_` mark. It leaves once the fleet has been heard
 // and the typing is done, and never after `SPLASH_MAX_MS`, link or no link. `Splash.tsx` (L4) reads the clock and
 // `matchMedia`, holds the latch ("once false, stays false") and calls `splashShows`; nothing is decided there.
 export const SPLASH_TYPE_MS = 1200; // the wordmark's typing (`wordmark.css`)

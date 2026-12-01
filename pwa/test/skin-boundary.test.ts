@@ -88,7 +88,8 @@ type BarRegistry = Readonly<Record<string, string | readonly string[]>>;
 
 const BAR_MODULES: BarRegistry = { [REFINED]: ['AppBar.tsx', 'PhoneHeader.tsx'], [INSTRUMENT]: ['TopBar.tsx'] };
 
-const RENDERS_WORDMARK = /<Wordmark\b/;
+/** The mark, drawn bare or as the `Lockup` that holds the one `Wordmark` beside the face (the rebrand to Overlord). */
+const RENDERS_WORDMARK = /<(?:Wordmark|Lockup)\b/;
 
 function wordmark(tree: string, registry: BarRegistry = BAR_MODULES): string[] {
   const out: string[] = [];

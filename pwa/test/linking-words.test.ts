@@ -95,7 +95,7 @@ describe('an Overlord link', () => {
     teamLink: { source: 'overlord', teamName: 'Alpha', evidence: { kind: 'ticket-ids', ids: 9, of: 10 }, at: 1, callId: 7 },
   };
   it('reads as a call made for the operator, and says how to overturn it', () => {
-    expect(teamLinkLine(l)).toBe(`Linked by the Overlord for you to Alpha: 9 of 10 ticket ids in its branches, pull requests and commits use AAA. ${OVERLORD_LINK_WORDS.overturn}`);
+    expect(teamLinkLine(l)).toBe(`Linked by The Overlord for you to Alpha: 9 of 10 ticket ids in its branches, pull requests and commits use AAA. ${OVERLORD_LINK_WORDS.overturn}`);
     expect(OVERLORD_LINK_WORDS.call).toBe('See it in Calls made for you');
     expect(OVERLORD_LINK_WORDS.openCall).toBe('Open this call in Calls made for you');
   });

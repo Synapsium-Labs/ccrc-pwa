@@ -65,7 +65,7 @@ function atWidth(width: number): void {
 }
 
 // The desk's places: no fleet place, since the sessions are in the column beside every page (desktop-polish PL10, D-7952; D25).
-const TAB_IDS = ['waiting', 'inbox', 'runs', 'accounts', 'docs'] as const;
+const TAB_IDS = ['waiting', 'inbox', 'runs', 'flows', 'accounts', 'docs'] as const;
 const tabTitle = (id: string): string => ROUTES.find((r) => r.id === id)!.title;
 
 beforeEach(() => {
@@ -87,7 +87,7 @@ const primary = (): HTMLElement => within(bar()).getByRole('navigation', { name:
 const tabs = (): HTMLElement[] => [...primary().querySelectorAll<HTMLElement>('[data-command^="go-"]')];
 
 describe('the app bar (W2 Task S4b)', () => {
-  it('the app bar renders the wordmark, the five tabs from ROUTES (no fleet place), the bell, search, settings and New session, in that order', () => {
+  it('the app bar renders the wordmark, the six tabs from ROUTES (no fleet place), the bell, search, settings and New session, in that order', () => {
     atWidth(1280);
     render(<App />);
     const b = bar();
@@ -106,6 +106,18 @@ describe('the app bar (W2 Task S4b)', () => {
     for (let i = 1; i < order.length; i += 1) {
       // eslint-disable-next-line no-bitwise
       expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING, `control ${i}`).toBeTruthy();
+    }
+  });
+
+  // D-9209: below 1200 px Refined's bar leaves Flows off, with or without the Overlord's door, so the default bar keeps its five
+  // uncrowded tabs; from 1200 Flows is a desk tab (flows design 2026-11-19 §9).
+  it('Flows is off the bar at 900 and a tab at 1280 (D-9209)', () => {
+    for (const [width, shown] of [[900, false], [1199, false], [1280, true]] as const) {
+      atWidth(width);
+      render(<App />);
+      expect(tabs().map((t) => t.getAttribute('data-command')), `${width}`)
+        .toEqual(TAB_IDS.filter((id) => shown || id !== 'flows').map((id) => `go-${id}`));
+      cleanup();
     }
   });
 
@@ -261,6 +273,18 @@ describe('the app bar (W2 Task S4b)', () => {
     expect(palette()).not.toBeNull();
   });
 
+  // The rebrand to Overlord, design §2.1 (review 4400 F3): the word types in on the sign-in screen and the splash only;
+  // every bar's mark is still, the desk bar's and the phone header's alike.
+  it('every bar is still: no wordmark in the shell types or blinks, at the desk or on a phone', () => {
+    for (const width of [1280, 390]) {
+      atWidth(width);
+      render(<App />);
+      expect(document.querySelectorAll('[data-wordmark]').length, `${width}px: a mark is drawn`).toBeGreaterThan(0);
+      expect(document.querySelectorAll('.wordmark-type, .wordmark-cursor'), `${width}px`).toHaveLength(0);
+      cleanup();
+    }
+  });
+
   it("at ≥900 the bar's line holds no gauges, and the header's second line is the lanes row, every lane's card", async () => {
     const lane = (wrapper: string, five: number): AccountUsage => ({
       wrapper, five, seven: five, ts: 1, fiveResetAt: null, sevenResetAt: null, fiveRolledOver: false, sevenRolledOver: false,
@@ -297,7 +321,7 @@ describe('the app bar (W2 Task S4b)', () => {
         expect(fleet.contains(slot), 'the banners span the frame, not the sidebar').toBe(false);
         expect(slot.closest('.shell-banners')).not.toBeNull();
         // The sidebar's head keeps its readouts and gives its wordmark and doors to the bar: one identity mark.
-        expect(document.querySelectorAll('[data-wordmark], .wordmark')).toHaveLength(1);
+        expect(document.querySelectorAll('[data-wordmark]')).toHaveLength(1);
         // Any mail door, named or not yet: before the first frame the door is plain "Mail" (C12 item 4).
         expect(within(fleet).queryByRole('button', { name: /^Mail\b/ })).toBeNull();
         expect(within(fleet).queryByRole('button', { name: /^Settings/ })).toBeNull();

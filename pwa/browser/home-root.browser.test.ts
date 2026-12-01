@@ -85,7 +85,7 @@ describe('the bare origin is the home', () => {
       await page.goto(server!.origin + '/');
       await page.waitForFunction(() => location.pathname === '/overlord', undefined, { timeout: 20_000 });
       await page.waitForSelector('.shell-detail h1', { timeout: 20_000 });
-      expect(await page.evaluate(() => document.querySelector('.shell-detail h1')!.textContent)).toBe('Overlord');
+      expect(await page.evaluate(() => document.querySelector('.shell-detail h1')!.textContent)).toBe('Throne Room');
       expect(errors).toEqual([]);
       await page.goBack();
       expect(page.url(), 'Back leaves the app: the replace left no / entry').toBe('about:blank');

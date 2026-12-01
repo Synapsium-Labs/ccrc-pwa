@@ -249,9 +249,9 @@ describe('a Docs tab draws the reader alone', () => {
 
       it('titles the tab with the document', async () => {
         await mount(DOC);
-        expect(document.title).toBe('2026-11-18-native-docs-parity-design.md · project-a · Docs · ccrc');
+        expect(document.title).toBe('2026-11-18-native-docs-parity-design.md · project-a · Docs · Overlord');
         act(() => { navigate('/docs/project-a/plans/other.md'); });
-        expect(document.title).toBe('other.md · project-a · Docs · ccrc');
+        expect(document.title).toBe('other.md · project-a · Docs · Overlord');
       });
 
       it('a move to another document stays a Docs tab', async () => {
@@ -295,7 +295,7 @@ describe('a Docs tab draws the reader alone', () => {
     stubWidth(true);
     await mount('/docs');
     expect(shell()).toHaveAttribute('data-tab', 'docs');
-    expect(document.title).toBe('Docs · ccrc');
+    expect(document.title).toBe('Docs · Overlord');
   });
 });
 
@@ -420,7 +420,7 @@ describe('a Docs tab at any width', () => {
       expect(screen.queryByRole('link', { name: /^Console/ })).toBeNull();
       expect(sockets).toEqual([]);
       expect([...mounted]).toEqual([]);
-      expect(document.title).toBe('2026-11-18-native-docs-parity-design.md · project-a · Docs · ccrc');
+      expect(document.title).toBe('2026-11-18-native-docs-parity-design.md · project-a · Docs · Overlord');
       // Widened, the bar comes; narrowed again, it goes, and the reader is never remounted.
       const reader = document.querySelector('.docs-screen');
       await resize(true);

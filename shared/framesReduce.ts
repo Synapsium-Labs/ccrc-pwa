@@ -125,15 +125,30 @@ const spaced = (s: string): string => s.replace(/[^\S\n]+/g, ' ');
  *  squashed reading). It joins no words, so the whole-word rule of a short name holds on it. Its recorded cost is 0 of
  *  the 147 recorded panes the recipe meets. This reading only replaces.
  *  The marks-removed reading is spaced AFTER its marks are removed (review 4358's F3), so a mark standing alone between
- *  two blanks leaves one space, not two, and does not hide the string. */
-export const holdsPrivate = (text: string, privates: readonly string[]): boolean =>
-  [false, true].some((sp) => {
+ *  two blanks leaves one space, not two, and does not hide the string.
+ *  AND BEFORE (review 4372's A7, wave 211): spaced after, a string with a mark between blanks (`A <mark> B`) can come out
+ *  three code points or fewer (`A B`), so the whole-word rule applies to it and a text that held it as round 1 read it
+ *  (`xA <another mark><no-break space>By`) was kept. So both orders are read, and the reading holds wherever either did:
+ *  no hit of round 1's order is lost. Its measured cost: 0 of the recorded panes and of the spaced corpus move (the task
+ *  note's 12.3).
+ *  THE SECOND ORDER ONLY REFUSES (review 4430's F1, the coordinator's ruling for wave 211's fix round 1): rule 3 replaces a
+ *  row by the first order alone (`replacesPrivate`, `main`'s reading), and this reading of both orders is rule 9's, which
+ *  refuses the frame. A row only the second order holds was replaced in round 1 of this wave, and a token continues
+ *  nothing, so a shape that row headed over three rows, which `main` refuses, was kept with its rest stored; and a row
+ *  holding another shape beside the string, which `main` refuses, was kept as a token. Read by rule 9 instead, such a row
+ *  refuses the frame (unless rules 4 to 6 replace it first, as on `main`), and every frame `main` refuses is refused. */
+function heldIn(text: string, privates: readonly string[], bothOrders: boolean): boolean {
+  return [false, true].some((sp) => {
     const read = (s: string): string => (sp ? spaced(s) : s);
     const t = read(text);
-    const bare = read(lessMarks(text));
+    const bareReads = [(s: string): string => read(lessMarks(s)), ...(bothOrders ? [(s: string): string => lessMarks(read(s))] : [])];
     return privates.some((p) => privateAt(t, read(p)).length > 0)
-      || privates.some((p) => { const q = read(lessMarks(p)); return q !== '' && privateAt(bare, q).length > 0; });
+      || bareReads.some((b) => { const bt = b(text); return privates.some((p) => { const q = b(p); return q !== '' && privateAt(bt, q).length > 0; }); });
   });
+}
+export const holdsPrivate = (text: string, privates: readonly string[]): boolean => heldIn(text, privates, true);
+/** Whether rule 3 (and rule 7) replaces a row: `holdsPrivate` with the marks-removed reading spaced after only. */
+const replacesPrivate = (text: string, privates: readonly string[]): boolean => heldIn(text, privates, false);
 
 /** A row less the decoration at its end, and a row less the decoration at its start. */
 const lessTail = (row: string): string => { const s = spans(row); return s.lead + s.content; };
@@ -554,23 +569,25 @@ export const PRIVATE_SHAPES: readonly RegExp[] = Object.freeze([
  *  (U+00A0 is decoration to `spans`) is not chained by the card arm, and a wrap inside it is kept (a stated limit). */
 type WrapChain = readonly string[];
 const CARD_END = /^ ?│$/;
-function wrapsInto(a: string, b: string, pane: FramesPane): boolean {
-  if (runsToTheEdge(a, b, pane)) return true;
+function cardWrapsInto(a: string, b: string): boolean {
   const [sa, sb] = [spans(a), spans(b)];
   return sa.lead.includes('│') && CARD_END.test(sa.tail) && sb.lead.includes('│')
     && !sa.content.includes('│') && !sb.content.includes('│');
 }
-function wrapChains(rows: readonly string[], pane: FramesPane): WrapChain[] {
-  const out: WrapChain[] = [];
+const wrapsInto = (a: string, b: string, pane: FramesPane): boolean => runsToTheEdge(a, b, pane) || cardWrapsInto(a, b);
+/** Each chain's first and last row, by index. */
+function wrapRuns(rows: readonly string[], pane: FramesPane): (readonly [number, number])[] {
+  const out: (readonly [number, number])[] = [];
   for (let i = 0; i + 1 < rows.length; i++) {
     if (!wrapsInto(rows[i]!, rows[i + 1]!, pane)) continue;
     let k = i + 1;
     while (k + 1 < rows.length && wrapsInto(rows[k]!, rows[k + 1]!, pane)) k++;
-    out.push(rows.slice(i, k + 1));
+    out.push([i, k]);
     i = k - 1;
   }
   return out;
 }
+const wrapChains = (rows: readonly string[], pane: FramesPane): WrapChain[] => wrapRuns(rows, pane).map(([i, k]) => rows.slice(i, k + 1));
 /** A run of rows read joined, the decoration at its breaks stripped: with nothing and with one space at each break. */
 function joinedReadings(rows: readonly string[]): string[] {
   const last = rows.length - 1;
@@ -594,6 +611,114 @@ function acrossTheBreak(chains: readonly WrapChain[], hit: (t: string) => boolea
 const CREDENTIAL_RES: readonly RegExp[] = CREDENTIAL_MASKS.map((m) => new RegExp(m.source));
 /** Whether the product masker's shapes would change `text`. */
 export const credentialShaped = (text: string): boolean => CREDENTIAL_RES.some((r) => r.test(text));
+
+/** THE REPLACED ROW'S STRADDLE (review 4372's straddle, the coordinator's ruling for wave 211; new against main). A row
+ *  rules 3 to 7 replace is stored as a token, and the wrapped-shape reading reads the REDUCED rows, where a token
+ *  continues nothing. So a shape whose head ended that row at the edge and whose tail started the next (UP), or whose
+ *  head ended a stored row and whose tail started the replaced one (DOWN), left its other half stored beside the token:
+ *  the frame `main` keeps with `Ann  Lee sk-ant-api03-abcd` replaced and `efghijklmnop rest` stored.
+ *
+ *  THE CHAIN AS DRAWN (review 4430's F1, F5 and F8, the coordinator's ruling for wave 211's fix round 1): every wrap chain
+ *  of the rows AS DRAWN (`wrapRuns` on the rows before reduction, the chains' own reader and bound) that holds a replaced
+ *  row and a stored row is read joined as a chain is (the decoration at its breaks stripped; nothing and one space at each
+ *  break; as drawn and less its marks). A check's match there that takes characters from a stored row and from a replaced
+ *  row, or from stored rows on both sides of a replaced one (the rows from its first character's to its last character's,
+ *  a space read at a break belonging to neither), refuses the frame with that check's word. So a shape over three rows
+ *  whose first row is replaced (F5), whose middle and lower rows are (F8), or whose head is a row only a second reading
+ *  holds (F1), refuses as a break beside one token did in round 1. A match wholly inside one row is that row's own rules'
+ *  (a stored row's are rule 9's; a replaced row stores nothing of it), so a row of ours that opens with `~/` under a
+ *  replaced row is kept. Read by position, not by the chains' windows, because a head alone can hit a check
+ *  (`sk-ant-api03-abcd` is a key to the masker), and a window excuses a row that hits alone. A chain whose rows are all
+ *  replaced stores nothing, and is not read.
+ *
+ *  A SHAPE THAT READS BEHIND ITS START (the credential field's value, its field name a lookbehind; review 4430's F4) is read
+ *  with its context consumed (`withContext`), so its match runs from the field name to the end of the value: the field
+ *  name, its colon or its opening quote in one row and the value in the next is a match over both rows, wherever in the
+ *  lower row the value starts.
+ *
+ *  THE COMMITTED MATCHER answers only yes or no, so it is read on the whole chain joined, with no window excuse (review
+ *  4430's F7 and the reviewer's O13): a mixed chain the matcher hits refuses `private-name`, even where the replaced row
+ *  alone is what it hits. A replaced row that continues into nothing is not read (a committed name inside a model row short
+ *  of the edge is stored as the token, and kept).
+ *
+ *  THE PATH SHAPE (review 4430's F6, the coordinator's ruling: its form (b)): rule 4's own shape, `PATH_LIKE`, is one of
+ *  the checks, so a path's head ending a replaced row and its tail starting a stored row (or the other way), on the edge
+ *  arm or the card arm, refuses `private-shape`. The full-width rule reads only a row run to the edge, so a card's path
+ *  had no path rule across its break. A card's path over two STORED rows is read by rule 9 and the chains as on `main`,
+ *  and the edge arm's blanket rule (a full row over any row holding a `/`) is not mirrored on the card arm (a stated limit,
+ *  the task note's section 12). The form that mirrored both of the edge arm's tests on cards, form (a), refused 14.2% of
+ *  the prose frames `main` keeps in all, the first push's refusals and its head-and-tail test included; the blanket test's
+ *  own price was not measured alone (review 4448's W6).
+ *
+ *  The engine's preferred match at each start is read, which for these shapes (greedy, their alternatives with distinct
+ *  heads) is the longest. It runs inside the reducer, before the box checks its own result, so a frame that check would
+ *  refuse `not-a-frame` (a token row padded too wide) is refused with the straddle's word instead (review 4430's F10). */
+const stickyOf = (re: RegExp): RegExp => new RegExp(re.source, `${re.flags.replace(/[gy]/g, '')}y`);
+/** `re` with a lookbehind that opens it read as a group it consumes: its match then spans the context and the value. */
+function withContext(re: RegExp): RegExp {
+  const src = re.source;
+  if (!src.startsWith('(?<=')) return re;
+  let depth = 0;
+  let inClass = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === '\\') { i++; continue; }
+    if (inClass) { if (c === ']') inClass = false; continue; }
+    if (c === '[') inClass = true;
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return new RegExp(`(?:${src.slice(4, i)})${src.slice(i + 1)}`, re.flags);
+  }
+  return re;
+}
+const straddleOf = (re: RegExp): RegExp => stickyOf(withContext(re));
+const STRADDLE_CHECKS: readonly { readonly res: readonly RegExp[]; readonly refusal: FramesRefusal }[] = [
+  { res: PRIVATE_SHAPES.map(straddleOf), refusal: 'private-shape' },
+  { res: [straddleOf(MODEL_WORD)], refusal: 'private-shape' },
+  { res: [straddleOf(ACCOUNT_WORD)], refusal: 'private-shape' },
+  { res: CREDENTIAL_RES.map(straddleOf), refusal: 'masked' },
+  { res: [straddleOf(PATH_LIKE)], refusal: 'private-shape' },
+];
+/** Whether a check's match in a drawn chain takes characters from a replaced row and a stored row (`token`: which rows of
+ *  `rows` are replaced). */
+function straddlesTheChain(rows: readonly string[], token: readonly boolean[], res: readonly RegExp[]): boolean {
+  const last = rows.length - 1;
+  // Whether rows `r` to the chain's end hold both kinds: a match starting in a row where they do not cannot mix them.
+  const canMix = rows.map((_, r) => token.slice(r).includes(true) && token.slice(r).includes(false));
+  for (const bare of [false, true]) {
+    for (const gap of ['', ' ']) {
+      let text = '';
+      const owner: number[] = [];
+      rows.forEach((r, j) => {
+        const s = spans(r);
+        const piece = j === 0 ? s.lead + s.content : j === last ? s.content + s.tail : s.content;
+        if (j > 0) { text += gap; for (let g = 0; g < gap.length; g++) owner.push(-1); }
+        const p = bare ? lessMarks(piece) : piece;
+        text += p;
+        for (let g = 0; g < p.length; g++) owner.push(j);
+      });
+      // The row of a character, or for a space read at a break, the row after it (a match's first character) or before it
+      // (its last).
+      const rowAt = (p: number, after: boolean): number => {
+        if (owner[p]! >= 0) return owner[p]!;
+        let q = p;
+        while (owner[q] === -1) q += after ? 1 : -1;
+        return owner[q] ?? (after ? last + 1 : -1);
+      };
+      for (const re of res) {
+        for (let s = 0; s < text.length; s++) {
+          const r1 = rowAt(s, true);
+          if (r1 > last || !canMix[r1]) continue;
+          re.lastIndex = s;
+          const m = re.exec(text);
+          if (m === null || m[0] === '') continue;
+          const r2 = rowAt(s + m[0].length - 1, false);
+          if (r2 > r1 && token.slice(r1, r2 + 1).includes(true) && token.slice(r1, r2 + 1).includes(false)) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
 
 /** The committed private-name matcher, as each caller composes it: `true` when it hits anything in `text`. */
 export type FramesScan = (text: string) => boolean;
@@ -649,14 +774,16 @@ function reduceOnce(
     if (!isRuleRow(b) && !rowIsOurs(b, oursSq) && pathOffTheEdge(a, b, pane)) return { kind: 'refused', refusal: 'private-shape' };
   }
   const ourRow = plains.map((p, i) => i === status || (!isRuleRow(p) && rowIsOurs(p, oursSq)));
+  /** The rows rules 3 to 7 replace, for the replaced row's straddle. */
+  const tokenRow = plains.map(() => false);
   const rows = drawn.map((row, i) => {
     const plain = plains[i]!;
-    const hasPrivate = holdsPrivate(plain, priv);
+    const hasPrivate = replacesPrivate(plain, priv);
     if (isRuleRow(plain)) {
       // Rule 7: a rule row's label is kept byte for byte, unless it holds a private string. A label rules 4 to 6 would
       // catch is never kept and never rewritten: the frame is refused (below), so a cut-short path, a model or a plan
       // cannot ride a rule row out of the box (the security review of F3).
-      if (hasPrivate) { count.cwd++; return replace(plain, FRAMES_REPLACED.cwd); }
+      if (hasPrivate) { count.cwd++; tokenRow[i] = true; return replace(plain, FRAMES_REPLACED.cwd); }
       if (readsAs(PATH_LIKE, plain) || readsAs(MODEL_WORD, plain) || readsAs(ACCOUNT_WORD, plain)) ruleLeak = true;
       scanned.push(plain);
       return row;
@@ -671,6 +798,7 @@ function reduceOnce(
     // Rule 8 judged the status row above (it is ours once it is exactly the capture's text). Any other row below the box
     // is read by rules 3 to 6 like any other.
     scanned.push(out ?? plain);
+    tokenRow[i] = out !== null;
     return out ?? row;
   });
   // A row too narrow for its whole token: the frame is refused, never a token cut short.
@@ -703,6 +831,12 @@ function reduceOnce(
   if (acrossTheBreak(chains, (t) => readsAs(MODEL_WORD, t))) return { kind: 'refused', refusal: 'private-shape' };
   if (acrossTheBreak(chains, (t) => readsAs(ACCOUNT_WORD, t))) return { kind: 'refused', refusal: 'private-shape' };
   if (acrossTheBreak(chains, (t) => mask(t) || mask(lessMarks(t)))) return { kind: 'refused', refusal: 'masked' };
+  // The replaced row's straddle (wave 211), last of all: each wrap chain of the rows as drawn that holds a replaced row and
+  // a stored row, read joined, the committed matcher on the whole chain, each other check by position, with its own word.
+  const mixed = wrapRuns(plains, pane).filter(([i, k]) => { const t = tokenRow.slice(i, k + 1); return t.includes(true) && t.includes(false); })
+    .map(([i, k]) => ({ rows: plains.slice(i, k + 1), token: tokenRow.slice(i, k + 1) }));
+  if (mixed.some((c) => joinedReadings(c.rows).some((t) => scan(t) || scan(lessMarks(t))))) return { kind: 'refused', refusal: 'private-name' };
+  for (const c of STRADDLE_CHECKS) if (mixed.some((m) => straddlesTheChain(m.rows, m.token, c.res))) return { kind: 'refused', refusal: c.refusal };
   return { kind: 'reduced', text, replaced: count };
 }
 
@@ -782,11 +916,24 @@ export function reducerFingerprint(): string {
     // whose last row hits the account check alone, an account word across its first break, refused), and F3 (a box string
     // with a mark standing alone between two blanks, replaced).
     'x'.repeat(33) + ' Claude\nMax tier ' + 'x'.repeat(31) + '\nmy plan here', 'we saw Ann ' + String.fromCodePoint(0x0301) + ' Lee here',
+    // Wave 211 (review 4372), one probe per changed rule, none asking the engine: A7 (a box string with a mark between
+    // blanks, held by a text with another mark and a no-break space, read in round 1's order: replaced); and the replaced
+    // row's straddle (a row holding a box string, at the edge in a key's head, then the key's tail: refused).
+    'seen xQ ' + String.fromCodePoint(0x0300) + String.fromCodePoint(0xa0) + 'Ry here and more',
+    'x'.repeat(22) + ' Ann Lee sk-ant-ap\ni03-abcdefgh rest',
+    // Wave 211's fix round 1 (review 4430), one probe per changed rule: the chain as drawn (a JWT over three rows, its first
+    // row a model row: refused, F5); a shape that reads behind its start, its field name across the break and its value a
+    // character past it (refused, F4); and the path shape across a replaced row's break on the card arm (a model row's path
+    // head at its card's border, the tail in the next card row: refused, F6). The committed matcher's chain reading is held by cases only: this table's scan
+    // answers no. A7's second order, now rule 9's, moved probe 53 (refused).
+    'x'.repeat(29) + ' opus 4 eyJ\n' + 'hbGciOiJIUzI1NiJ9abc'.padEnd(40, 'q') + '\n.eyJzdWIiOiIxIn0.sig',
+    'x'.repeat(21) + ' opus 4 "access_tok\nen": "Zq9opaq" rest',
+    '│ ' + 'opus 4 /home/'.padStart(20) + ' │\n│ ' + 'annlee rest'.padEnd(20) + ' │',
   ];
   // Each probe drawn as a box draws it: between two rules, the capture's status row under the lower one (rule 8). And the
   // status rule's own probes: no rule, another status text, the text twice.
   const rule = '─'.repeat(12);
   const boxed = (p: string): string => `${rule}\n${p}\n${rule}\n  ${FRAMES_STATUS_TEXT}\n`;
   const status = ['plain row\n', `${rule}\n  other status\n`, `${rule}\n  ${FRAMES_STATUS_TEXT}\n  ${FRAMES_STATUS_TEXT}\n`];
-  return JSON.stringify([...probes.map(boxed), ...status].map((f) => reduceFrame(f, pane, ['ours text here'], ['/secret/x', 'bo', 'Ann Lee', 'nas', 'Jo Li'], none)));
+  return JSON.stringify([...probes.map(boxed), ...status].map((f) => reduceFrame(f, pane, ['ours text here'], ['/secret/x', 'bo', 'Ann Lee', 'nas', 'Jo Li', 'Q ' + String.fromCodePoint(0x0301) + ' R'], none)));
 }

@@ -483,23 +483,23 @@ export const SETTINGS_CARDS = {
   overlord: {
     designation: {
       scope: SETTINGS_SCOPE.fleet, title: 'The Overlord',
-      purpose: 'Which session is the Overlord, and Retire. Start, Open and Rebind are on the Overlord place.',
+      purpose: 'Which session is The Overlord, and Retire. Start, Open and Rebind are in the Throne Room.',
     },
     model: {
       scope: SETTINGS_SCOPE.fleet, title: 'Model class',
-      purpose: 'The model class the Overlord runs on.',
+      purpose: 'The model class The Overlord runs on.',
     },
     accountSet: {
       scope: SETTINGS_SCOPE.fleet, title: 'Account set',
-      purpose: 'The pools whose accounts the Overlord may use, in the order it tries them.',
+      purpose: 'The pools whose accounts The Overlord may use, in the order it tries them.',
     },
     backstop: {
       scope: SETTINGS_SCOPE.fleet, title: 'Renewal backstop',
-      purpose: 'The hour of the day the Overlord renews at the latest, in the time zone you pick.',
+      purpose: 'The hour of the day The Overlord renews at the latest, in the time zone you pick.',
     },
     retention: {
       scope: SETTINGS_SCOPE.fleet, title: 'Response retention',
-      purpose: 'How many days the record of how you answered the Overlord is kept.',
+      purpose: 'How many days the record of how you answered The Overlord is kept.',
     },
     accounts: {
       scope: SETTINGS_SCOPE.fleet, title: 'Account facts',
@@ -508,7 +508,7 @@ export const SETTINGS_CARDS = {
     // Overlord W2 Settings: the decision model's host and rows, and the private-name list. Each writes through its own door.
     decisionHost: {
       scope: SETTINGS_SCOPE.fleet, title: 'Decision model host',
-      purpose: 'Where the Overlord asks its small questions, and the key it asks with. The key is never shown back.',
+      purpose: 'Where The Overlord asks its small questions, and the key it asks with. The key is never shown back.',
     },
     decisionRows: {
       scope: SETTINGS_SCOPE.fleet, title: 'Decision model rows',

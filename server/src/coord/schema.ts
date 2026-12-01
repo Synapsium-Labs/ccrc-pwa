@@ -5018,6 +5018,54 @@ export const MIGRATIONS: readonly string[] = [
   `
   INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-launch', 'shadow', 0);
   `,
+
+  // ── 145: user_version 144 -> 145 ──────────────────────────────────────────
+  // Flows wave 1 (spec 2026-11-19 §7, plan `2026-11-19-flows-w1.md`): the operator's flows and their published versions.
+  // `flows.draft` and `flow_versions.doc` hold a `FlowDoc` as JSON; a read checks its shape (`shared/flows.ts#parseFlowDoc`)
+  // and answers one it cannot read `unreadable`. A `flow_versions` row is inserted once and never updated. Writers:
+  // `server/src/flows/flowsStore.ts` alone. NEW TABLES only: an older build at this `user_version` takes rule 3 and never
+  // names them. Entries 1 to 144 are on main (measured 2026-11-30: Kit W2's `kit-launch` row took 144), so this is
+  // 145 by position; whoever lands second renumbers. RE-MEASURE the slot (it must print 144 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE flows (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, sourceTemplate TEXT, sourceVersion INTEGER,
+    draft TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL
+  );
+  CREATE TABLE flow_versions (
+    flowId INTEGER NOT NULL REFERENCES flows(id), version INTEGER NOT NULL, doc TEXT NOT NULL, publishedAt INTEGER NOT NULL,
+    PRIMARY KEY (flowId, version)
+  );
+  `,
+
+  // ── 146: user_version 145 -> 146 ──────────────────────────────────────────
+  // The automatic ticket (Linear automation wave 9; plan docs/superpowers/plans/2026-11-30-linear-automation-w9-auto-ticket.md;
+  // D-9205, D-9206, D-9208). FOUR OBJECTS in one entry: `linear_auto_ticket_settings`, the setting's one row (`id` 1), which this
+  // entry does NOT seed (SQL never reads the clock): the server's boot seeds it `on` with `since` = the app clock's time
+  // (`planStore.ts#seedAutoTicketSetting`), so nothing first seen before the install is filed, and `setAutoTicketDefault` stays the
+  // one writer of the choice (only `updatedAt` and `updatedBy` move with it, never `since`);
+  // `project_linking.autoTickets`, the per-project override (NULL = Default); `fleet_pr_tickets`, one row per pull request with no
+  // run that ccrc ticketed, keyed (project, pr); and `plan_ticket_notes`, a closed review's one comment on its run's ticket
+  // (the comment names the round and the tip, not a count; a refused one is given up once, `givenUpWord` and `givenUpAt`, written by
+  // `markNoteGivenUp` alone, and never touches the ticket's binding).
+  // ONE writer of all four, `coord/planStore.ts`.
+  //
+  // THREE NEW TABLES AND ONE NULLABLE COLUMN: an older build opening a file at this entry's version takes rule 3 (it warns, reads
+  // as-is and migrates nothing); its statements name their columns and never these. The Flows landing (#3904) took slot 145 first,
+  // so this is 146 by position. RE-MEASURE the slot before merge (it must print 145 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE linear_auto_ticket_settings (id INTEGER PRIMARY KEY CHECK (id = 1), choice TEXT NOT NULL,
+    since INTEGER NOT NULL, updatedAt INTEGER, updatedBy TEXT);
+  ALTER TABLE project_linking ADD COLUMN autoTickets TEXT;
+  CREATE TABLE fleet_pr_tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, pr INTEGER NOT NULL,
+    ticketId INTEGER REFERENCES plan_tickets(id), author TEXT NOT NULL, sessionId TEXT, lastPhase TEXT NOT NULL,
+    observedAt INTEGER NOT NULL, rereadAt INTEGER, settledAt INTEGER, UNIQUE (project, pr));
+  CREATE TABLE plan_ticket_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, ticketId INTEGER NOT NULL REFERENCES plan_tickets(id),
+    reviewRunId INTEGER NOT NULL UNIQUE, body TEXT NOT NULL, queuedAt INTEGER NOT NULL, sentAt INTEGER, givenUpWord TEXT, givenUpAt INTEGER);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

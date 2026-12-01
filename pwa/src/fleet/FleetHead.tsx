@@ -12,7 +12,7 @@
 // rather than a fragment inlined in a screen: a reader looking for "how do I
 // reach settings" should land in a file that is only about that.
 import type { ReactNode } from 'react';
-import { Door, SETTINGS_GLYPH } from '@ccrc/ui';
+import { Door, Lockup, SETTINGS_GLYPH } from '@ccrc/ui';
 import { NotificationBell } from '../fleet/NotificationBell';
 import { PoolLag } from './poolLag';
 import { navigate } from '../lib/router';
@@ -38,10 +38,8 @@ export function FleetHead(
   return (
     <header className="fleet-head">
         {chrome && (
-          <span className="fleet-id">
-            <span className="wordmark">ccrc</span>
-            <FaceMark />
-          </span>
+          // The lockup L1: the live face left of the one wordmark arm (the rebrand to Overlord, design §2.1, §2.2).
+          <Lockup face={<FaceMark />} className="fleet-id" />
         )}
         <div className="fleet-head-right">
           {countLine !== null && <span className="fleet-count">{countLine}</span>}

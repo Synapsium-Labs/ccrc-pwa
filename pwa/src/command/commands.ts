@@ -33,6 +33,12 @@ const GO_TO_WHEN: Readonly<Record<string, (ctx: CommandContext) => boolean>> = {
   'go-settings-overlord': (ctx) => ctx.overlordShown,
 };
 
+/** A "Go to" command's search words beside its title. The Throne Room is The Overlord's place (the rebrand to Overlord,
+ *  design §3), so the palette still finds it by the word people know it by. */
+const GO_TO_TERMS: Readonly<Record<string, readonly string[]>> = {
+  'go-overlord': ['Overlord'],
+};
+
 /** The top row whose page a path sits under (`/settings` for `/settings/updates`), or null. */
 function parentOf(path: string): (typeof ROUTES)[number] | null {
   return ROUTES.find((p) => p.top && p.path !== null && p.path !== '/' && path.startsWith(`${p.path}/`)) ?? null;
@@ -129,6 +135,7 @@ export function baseCommands(): Command[] {
       title: g.title,
       group: 'Go to',
       keys: g.chord === undefined ? undefined : ['g', g.chord],
+      terms: GO_TO_TERMS[g.id],
       when: GO_TO_WHEN[g.id],
       run: (ctx) => { if (GO_TO_WHEN[g.id]?.(ctx) !== false) ctx.navigate(g.path); },
     })),

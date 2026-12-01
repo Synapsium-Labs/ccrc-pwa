@@ -133,6 +133,8 @@ describe("the ids are W2's door table's", () => {
       'switch-layout', 'switch-theme', 'switch-character', 'show-shortcuts',
       // W2 Task S2b registers these three (§The door table's last column).
       'go-docs', 'new-session', 'open-palette',
+      // The Flows screen (flows design 2026-11-19 §9): a top route's door.
+      'go-flows',
       // Settings Task R2b1 (D-5504): one per section, its door the section's index row.
       'go-settings-updates', 'go-settings-appearance', 'go-settings-notifications', 'go-settings-automation',
       'go-settings-security',
@@ -269,8 +271,11 @@ describe('the top search: terms, tier and search-only (D-6714)', () => {
       // their place (last) and titles are pinned in reader-mode-commands.test.ts.
       && !id.startsWith('reader-layout-'));
     // Desktop-polish PL5a adds `go-waiting` (a top route's door); the table is read without it, and its own place is below.
-    const rankedBefore = (q: string): string[] => ranked(q).filter((id) => id !== 'go-waiting');
+    // The Flows screen (flows design 2026-11-19 §9) adds `go-flows` the same way; its own place is below.
+    const rankedBefore = (q: string): string[] => ranked(q).filter((id) => id !== 'go-waiting' && id !== 'go-flows');
     for (const [q, ids] of BEFORE) expect(rankedBefore(q), JSON.stringify(q)).toEqual(ids);
+    // The command's own rank row: the one command whose title holds "flows", right after Go to Runs.
+    expect(rankCommands('flows', baseCommands()).map((c) => c.id)).toEqual(['go-flows']);
     // The command's own rank row: the one command whose title holds "inspector".
     expect(rankCommands('inspector', baseCommands()).map((c) => c.id)).toEqual(['toggle-inspector']);
     expect(rankCommands('character', baseCommands()).map((c) => c.id)).toEqual(['switch-character']);
@@ -325,7 +330,10 @@ describe('the top search: terms, tier and search-only (D-6714)', () => {
     byId('go-overlord').run(ctx(true, { place: 'overlord', why: 'designated' }));
     expect(nav.at(-1)).toBe('/overlord');
     expect(rankCommands('home', baseCommands()).map((c) => c.id)[0]).toBe('go-home');
-    // Settings › Overlord (home C) matches the word too, ranked after the place.
+    // The place is the Throne Room (the rebrand to Overlord, design §3), and the palette still finds it by "overlord", its
+    // search word; Settings › The Overlord (home C) matches the word too, ranked after the place.
+    expect(byId('go-overlord').title).toBe('Go to Throne Room');
+    expect(byId('go-settings-overlord').title).toBe('Go to Settings › The Overlord');
     expect(rankCommands('overlord', baseCommands()).map((c) => c.id)).toEqual(['go-overlord', 'go-settings-overlord']);
   });
 
@@ -338,7 +346,7 @@ describe('the top search: terms, tier and search-only (D-6714)', () => {
       home: { place: 'fleet', why: overlordShown ? 'none' : 'not-advertised' }, overlordShown,
     });
     const go = baseCommands().find((c) => c.id === 'go-settings-overlord')!;
-    expect(go.title).toBe('Go to Settings › Overlord');
+    expect(go.title).toBe('Go to Settings › The Overlord');
     expect(available(baseCommands(), ctx(false)).map((c) => c.id)).not.toContain('go-settings-overlord');
     expect(available(baseCommands(), ctx(true)).map((c) => c.id)).toContain('go-settings-overlord');
     go.run(ctx(false));
