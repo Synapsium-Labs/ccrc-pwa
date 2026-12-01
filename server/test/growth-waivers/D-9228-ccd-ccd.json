@@ -1,0 +1,8 @@
+{
+  "file": "ccd/ccd",
+  "maxDelta": 59,
+  "d": "D-9228",
+  "reason": "Kit W3 PR B: two kit verbs. kit-launches --all, the read-only census of the live kit launches (each live pin's entries, its refusal word, and its own settings file's state, hook events and fingerprints, status line and env key count, through _kit_pin_read, _kit_settings and _kit_json), and kit-run, the person's hand run with the plain kit (the coordinator's ruling on Kit W3's open choice 9: it checks the route value and the lane, makes a hand id, sweeps its own hand files older than 7 days, composes with _kit_live_compose, which takes an optional workdir for an id with no registry row, and execs the lane's launcher), with their caps words and dispatcher lines; measured +59 net code lines against the merge-base (24297 to 24356); kept in ccd/ccd because ccd is the one component that reads the pins and the registry's kit files and names Claude Code's flags, and both verbs reuse the live arm's own functions there",
+  "added": "2026-12-01",
+  "createdAt": "2026-12-01"
+}

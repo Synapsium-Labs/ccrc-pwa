@@ -227,3 +227,10 @@ pin reader), its settings file `$REG/kit/run/<id>.settings.json`; `state` is `re
 
 A number from the issued block (D-9228 to D-9231) is defined here only for a departure this plan does not foresee, or
 for a growth waiver, in the commit that first names it.
+
+- **D-9228** — `ccd/ccd` grows past the per-PR limit: +59 net code lines against the merge-base (24297 to 24356), the two kit
+  verbs Tasks 1 and 3 add (`kit-launches`, `kit-run`), their caps words and dispatcher lines. Waiver
+  `server/test/growth-waivers/D-9228-ccd-ccd.json`.
+- **D-9229** — `ccd/ccrc-doctor-checks` grows past the per-PR limit: +55 net code lines against the merge-base (7590 to 7645),
+  Task 2's `overlord-mods` launch reading and the new `kit-launch` check. Waiver
+  `server/test/growth-waivers/D-9229-ccd-ccrc-doctor-checks.json`.
