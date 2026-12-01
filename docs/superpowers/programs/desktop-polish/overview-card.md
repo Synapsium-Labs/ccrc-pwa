@@ -381,7 +381,7 @@ Evidence for this round, at the fix round's code, each run alone through the sup
 # The session overview card, wave C: the phone (desktop polish wave 215, run 4513)
 
 Built on `main` at `77e8f9e8a0` (wave B, #3935). Plan wave C (C1, C2) and wave B's carry (C0, review 4502 F-A), with the
-coordinator's rulings on the three questions C2 left open (mail 45344, answering 45339).
+coordinator's rulings on the three questions C2 left open.
 
 What changes for a person: on a phone, a handle stands above the composer. A tap on it, or a pull up, opens the overview
 card as a sheet; a tap on the sheet's own handle, a pull down, a tap on the scrim or Escape closes it, and the focus goes
@@ -403,7 +403,7 @@ back to the handle. A desk is as after wave B.
   mounts it as the strips container's last keyed row, right above the composer, only where `overviewDoor` answers
   `handle`, so the composer keeps its node as it comes and goes. The header's Overview button mounts only where the door is
   the header's.
-- **The short phone (the coordinator's ruling, mail 45392, answering 45388).** The plan put the handle between the strips
+- **The short phone (the coordinator's ruling).** The plan put the handle between the strips
   and the composer. Running the phone browser files found that at 360 x 520 with the Session details open, Instrument's
   header is 427 px tall, so a 44 px row beside the strips pushed the composer to 471-545 px, 25 px below the viewport (at
   `main` it stands at 446-520), and the handle lay under the clipped Helpers head, intercepting the HF2 case's click.
@@ -424,7 +424,7 @@ back to the handle. A desk is as after wave B.
   (`--ink-secondary`) beside its own ground (`--bg-page`, and `--bg-sheet` in the sheet).
 - **Guards and censuses touched:** `control-census.test.ts` registers the handle (TOKEN: `.overview-handle` declares the
   floor); `contrast.test.ts`'s comment on `overview.css` now says it declares one ink. `tasks.test.tsx` (held by the rebrand
-  run, claim 8427; its yes to the exact hunk is mail 45364) names the task strip's head by its text, because a phone's
+  run; the holder's yes to the exact hunk came first) names the task strip's head by its text, because a phone's
   session screen now holds a second collapsed button, the handle.
 - **refined-phone's browser file** gains a case at 360, 390 and 438 under the touch screen over the 34 px home indicator:
   the handle is at least 44 x 44, the composer stays in the viewport, the header draws no Overview button, nothing scrolls
@@ -452,11 +452,11 @@ Mutants, one at a time on a scratch clone under the session's temp root (real in
 | C0-float-cap-removed | the float's height cap gone (`overview.css` `max-height`) | overview-card browser: 8 red, both tall cases among them ("never over the composer") |
 | M1-threshold | `pullOpens` at more than 32 | overview-placement "opens from 32 px up…", overview-handle "a pull up of 32 px…" |
 | M2-down-opens | a pull either way opens | the same two and "a pull down from the closed handle opens nothing…" |
-| M3-door-header | `overviewDoor` answers header on a phone | 12 cases across overview-placement, overview-handle and overview-card |
+| M3-door-header | `overviewDoor` answers header on a phone | 16 cases: 1 in overview-placement, 6 in overview-handle and 9 in overview-card (the first round's note said 12; review 4523 F5 counted them) |
 | M4-header-on-phone | the header button's door check removed | "a phone places the handle…" and both skins' "toggle-overview is offered only…" |
 | M5-no-capture | no pointer capture on the press | "a pull up of 32 px opens the sheet, with the pointer captured…" |
 | M6-pull-click-toggles | the click ending a pull toggles again | the same case ("still open after the pull ends") |
-| M7-sheet-draws-strips | the sheet draws Tasks, Mail and Helpers | both skins' "a tap on the handle opens the sheet…" and "with the sheet open, each of tasks and mail is mounted once…" |
+| M7-sheet-draws-strips | the sheet draws Tasks, Mail and Helpers | both skins' "a tap on the handle opens the sheet…" and "with the sheet open, each of tasks and mail is mounted once…", by their Tasks and Mail parts only: no fixture drew a helper, so Helpers alone was unpinned until fix round 1 (R1, B1 below) |
 | M8-no-focus-first | the handle does not take the focus before an open | the sheet's handle, Escape, scrim and `i` cases (4) |
 | M9-no-sheet-handle | the sheet without its own handle | "the sheet's own handle, first in the sheet, closes it…" |
 | M10-sheet-not-reset | the sheet re-entered open | "an open sheet comes back closed…" |
@@ -485,8 +485,7 @@ the session-timers hunk and this note.
 | The docs guards over this note, at the head that carries it: `ledger-guard` (by the head commit's trailer), `docs-scans`, and the server's D-TBD, deviation refs, anchors, citations and ledger guard suites | ledger-guard passed by the trailer, layout ok; `docs-scans` 199 green; 5 files, 81 green |
 
 The browser files run for real only in the merge queue, which is their arbiter. The hunks in files the rebrand run holds
-went in only after its yes to the exact hunks: `tasks.test.tsx` (claim 8427, mail 45364) and
-`session-timers.browser.test.ts` (claim 8421, mail 45435).
+went in only after the holder's yes to the exact hunks: `tasks.test.tsx` and `session-timers.browser.test.ts`.
 
 ## 4. The before and after screenshots
 
@@ -508,10 +507,10 @@ Overview doors, Session, Routing and Lane; the task and mail strips stay in the 
 - **The plan's C1 interface** reads `OverviewHandle(props: { open; onOpen; label })`. As built it takes no props: it is a
   door to `toggle-overview` and reads `open` from the card's published target, as the header's `OverviewToggle` does, so
   the open state has one owner (the card) and a tap, a pull and `i` run one command. Its name is the fixed "Overview".
-- **The coordinator's rulings on C2** (mail 45344): Q1 (a), the sheet's own handle closes it; Q2 (b), the shortcut hold
+- **The coordinator's rulings on C2**: Q1 (a), the sheet's own handle closes it; Q2 (b), the shortcut hold
   stands, so `i` opens the sheet and does nothing under it; Q3 (b), the sheet omits Tasks, Mail and Helpers. Built as
   ruled, each with its case and its mutant above.
-- **The coordinator's ruling on a short phone** (mail 45392): the handle is the strips' last row, not the plan's keyed
+- **The coordinator's ruling on a short phone**: the handle is the strips' last row, not the plan's keyed
   child between the strips and the composer. Wave D, which slims the header, is where it stops needing the strip area's
   scroll on a very short phone.
 - **The header's Overview button is off on a phone**, from `overviewDoor` (L1); the target is published at `sheet`, so
@@ -519,3 +518,73 @@ Overview doors, Session, Routing and Lane; the task and mail strips stay in the 
 - The Overview doors section's heading also reads "Overview", under the sheet's title of the same word; the plan names
   both, so both stay.
 - No deviation was found that needs a number.
+
+## 6. Fix round 1 (review 4523, at `d91ca31e37`)
+
+The review found nothing at a desk changed and no design defect, and two must-fix items; the coordinator ruled on those
+and on six of its follow-ups. Main had moved (#3946, the ui package's new name beside the old one); the merge probe was
+clean, so nothing was absorbed.
+
+- **M2, a pull swallowed the next press.** A finger's pull past the slop brings no click, so the mark the pull set to
+  swallow its own release's click stayed set, and the next Enter or Space on the foot handle, where every close puts the
+  focus, was eaten (the review measured it in a real Chromium). Now the mark is cleared when the release's task ends: the
+  click a mouse release brings, which comes in that same task, is still swallowed, and nothing later is.
+- **M1, the Helpers half of Q3 had no case.** No fixture drew a helper, so the sheet could draw Helpers without a red.
+  The sheet cases in `overview-card.test.tsx` and the phone browser file now seed one running helper: the column draws
+  `helpers`, the sheet does not, and the page holds it once, in the chat's strips.
+- **F1, a pull is one pointer's.** The pull is the primary pointer's, pressed with the main button, and its moves and end
+  are read by its `pointerId`; a cancel ends it. A second finger, a right press and a cancel each have a case.
+- **F3, a desk crossing keeps the focus.** Widening out of the sheet takes the foot handle, and an open sheet, away in one
+  commit, so a focus in either fell to the body. The card now moves it to the Overview button (or the shown landmark where
+  none is placed) once the crossing's task ends, and only if it is on the body then; the header's button mounts only after
+  the card's new target is published, which is why the move waits.
+- **F2 and F6, the handle's name for the card and its key.** `aria-controls` keeps naming the card while the sheet is
+  closed and the card is not in the document: tolerated beside `aria-expanded="false"`, as the header's button does for
+  the closed float, so one rule serves both doors (a case pins both). `aria-keyshortcuts="i"` is on the closed handle
+  only, absent on the open sheet's handle and on the foot handle under it (a case).
+- **F4, F5.** The handle's CSS comment now says it is the strips' last child; the M3 row says 16 cases.
+- **F8, Instrument at 360 and 438.** The phone browser file measures Instrument at 360 and 438 x 844 too, both palettes:
+  the handle stands above the composer, a tap opens the sheet and its handle closes it with the focus back at the foot.
+  With the 390 cases, both skins are now measured at all three widths (Refined's in `refined-phone`).
+- **F7 needs nothing** (the squash merge). **The note** names no claim or mail ids; "the holder's yes" stands for them.
+
+Red first: against the first round's code, with this round's cases, four jsdom cases red by name ("after a finger's pull
+opens the sheet and Escape closes it, the next activation…", "a pull is the primary pointer's…", both "widening to a desk
+with the sheet open / closed…"), and the phone browser file's four 390 cases red at the first Enter after a pull
+(`waitForSelector` timed out, the press swallowed). The M1 cases and the `i` and name case pass on that code, which was
+right; their mutants stand in.
+
+| Mutant | What it breaks | Killed by |
+|---|---|---|
+| R1-helpers-in-sheet (the review's Helpers-only mutant) | the sheet draws Helpers | overview-card: both skins' "a tap on the handle opens the sheet…" and "…each of tasks, mail and helpers is mounted once, in the chat" (3) |
+| B1-helpers-in-sheet | the same, in a real browser | overview-phone browser: the four 390 cases ("tasks, mail and helpers stay out of the sheet") |
+| R2-pull-mark-kept | the mark not cleared at the release's task end (the first round's clearing) | overview-handle "after a finger's pull…" |
+| B2-pull-mark-kept | the same, in a real browser | overview-phone browser: the four 390 cases (the first Enter opens nothing) |
+| R3-no-cancel (the review's mutant A) | no `pointercancel` handler | overview-handle "a pull is the primary pointer's…" |
+| R4-no-primary | a second finger starts a pull | the same case |
+| R5-move-any-pointer | any pointer's move counts | the same case (strengthened in this round so a second finger passes the first finger's threshold too) |
+| R6-end-any-pointer | any pointer's release ends the pull | the same case |
+| R7-any-button | a right press starts a pull | the same case |
+| R8-no-crossing-focus | no focus move on the crossing | both "widening to a desk…" cases |
+| R9-i-on-open | `i` announced on the open sheet's handle | "the closed handle announces i…" |
+| R10-no-i | `i` never announced | the same case |
+| R11-controls-open-only | the card named only while open (the other answer to F2) | "a phone places the handle…" and "the closed handle announces i…" |
+
+Evidence for this round, at the round's code, each run alone through the supported runner with the local flag:
+
+| What | Result |
+|---|---|
+| The wave's own pwa suites: `overview-placement`, `overview-handle`, `overview-card`, `overview-sections`, `control-census`, `tasks`, `contrast` | green: 9, 11, 35, 37, 13, 20 and 382 |
+| Every pwa suite that reads the session screen, the composer, the strips, the card or `Sheet` (the first round's list), in six batches | 174 files, 6,820 green |
+| The pwa tree scanners and censuses (the first round's list, with `tap-targets`, `focus-ring` and `hover-states`) | 24 files, 1,006 green |
+| The pwa type check | clean |
+| Contrast in every theme (`design/contrast-check.mjs`) | all 13,032 pairs pass; the handle's lowest 6.14 (Catppuccin Latte) |
+| Browser files, each alone, on this box's existing Chromium: `overview-phone`, `refined-phone`, `session-panel-words`, `session-timers`, `overview-card`, `phone-bar`, `helpers-rail`, `instrument-desk`, `session-header`, `chat-width`, `auth-resume` | 8, 61, 26, 17, 24, 58, 5, 33, 76, 46 and 16 green |
+| The server's single-definition and ring guards, growth (check and caps), anchors, citations, D-TBD, deviation refs, ownership and the ledger guard's suite, over the tree with this note | 75 files, 2,083 green, 3 skipped |
+| The docs guards at the head that carries this note: `ledger-guard` (by the head commit's trailer) and the pwa `docs-scans` | in the wave-done |
+
+Screenshots after this round (the fixture now draws one running helper), under the session's temp root, not committed:
+`<temp root>/shots-after-r1/phone-<skin>-<palette>-390.png` and `…-390-open.png` (8). Read by eye (Instrument light
+closed, Refined Phosphor open): the Helpers strip ("Helpers · 1 running") stands in the chat between the mail and the plan,
+the handle below them; the open sheet shows the grabber, the chevron, the title, then Overview doors, Session, Routing and
+Lane, and no Tasks, Mail or Helpers.
