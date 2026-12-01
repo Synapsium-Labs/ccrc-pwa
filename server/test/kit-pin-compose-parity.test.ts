@@ -71,8 +71,10 @@ const CASES: Case[] = [
     expect: { state: 'refused', word: 'kit-pin-unreadable' } },
   { name: 'ok with a :detail: torn', pin: pinLine('live', { record: 'ok:x' }), route: null, expect: { state: 'refused', word: 'kit-pin-unreadable' } },
   // Kit W3 (open choice 6): a lane word is a fact of the lane, not of the pin, so the pin composes (the spawn re-checks the current lane).
-  { name: 'home-instructions-dropped:workdir-outside-home (its detail is allowed): a lane word, so the pin composes',
-    pin: pinLine('live', { record: 'home-instructions-dropped:workdir-outside-home' }), route: null, expect: { state: 'composes' } },
+  // Review fix round 1 (F6): only the BARE record is a lane word; the detail form is the pin's own fact and refuses on both sides.
+  { name: 'home-instructions-dropped:workdir-outside-home (its detail is allowed) is no lane word: both sides refuse with the whole word',
+    pin: pinLine('live', { record: 'home-instructions-dropped:workdir-outside-home' }), route: null,
+    expect: { state: 'refused', word: 'home-instructions-dropped:workdir-outside-home' } },
   { name: 'lane-env-unreadable: a lane word, so the pin composes', pin: pinLine('live', { record: 'lane-env-unreadable' }), route: null, expect: { state: 'composes' } },
   { name: 'home-instructions-dropped: a lane word, so the pin composes', pin: pinLine('live', { record: 'home-instructions-dropped' }), route: null, expect: { state: 'composes' } },
   { name: 'kit-settings-unmergeable: a lane word, so the pin composes', pin: pinLine('live', { record: 'kit-settings-unmergeable' }), route: null, expect: { state: 'composes' } },

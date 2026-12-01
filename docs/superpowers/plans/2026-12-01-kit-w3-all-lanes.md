@@ -323,6 +323,19 @@ pin's format, which does not change, so the two run side by side.
 - [ ] **Step 3:** `git fetch origin`, `git merge-tree --write-tree --name-only --no-messages HEAD origin/HEAD`; on exit
   1 merge `origin/main`. Push once, open the draft PR, wait for the fast run on the exact tip, send the wave-done.
 
+### Known limits (PR A lands with these)
+
+- **The role re-measure gates Live (review 4574 F4).** Task 6's per-role readings and the hand run were taken before D-9203
+  changed the launch, and the role scenarios take no home-hash snapshots; only `kit-w3-bypass-write-b` and the fixture
+  homes measure "home unchanged" end to end since. The follow-up `kit-rig-dialog-remeasure` re-measures each role with
+  hashes, and it must close before any of `kit-launch-worker`, `kit-launch-plain` and `kit-launch-overlord` goes Live.
+  Until then each row's Live confirm says its launch has not been measured end to end since its settings changed.
+- **A coordinator launches on the plain kit** until the coordinator layer can reach it by a re-pin (follow-up
+  `kit-coordinator-repin`).
+- **The Overlord's hook approval door is not built** (follow-up `kit-overlord-hook-approval`): its layer refuses every
+  package but `ccrc` that carries a hook.
+- **A session started by hand with `ccd` carries no kit** and launches as on `main`.
+
 ---
 
 ## PR B — what a launch loads, and the guards
@@ -347,11 +360,30 @@ or for a growth waiver, in the commit that first names it.
   lane's file). `<home>/.claude/CLAUDE.md` is not copied: it still reaches the workspace once as an ancestor (M7). A
   profile flag that already appends a system prompt refuses `kit-flags-conflict` while a lane file rides. `_reg_purge`
   takes the copy with the row. `home-instructions-dropped` remains only for a workdir outside `<home>` while
-  `<home>/.claude/CLAUDE.md` exists.
+  `<home>/.claude/CLAUDE.md` exists. Fix round 1 (review 4574 F1, the coordinator's call 2631): a profile that keeps its
+  own setting sources, the Overlord's, takes neither rule. It never loaded a lane's file before any kit, so no copy and
+  no flag ride its launch, and the workdir rule does not apply to it. F12: the copy is written from one bounded read, and
+  a copy over the limit refuses `home-instructions-unreadable`.
 - **D-9203** — ccd's live settings file carries `skipDangerousModePermissionPrompt: true`, reversing wave 5's "no skip
   setting rides the launch" (its M6 ruling). Task 6's snapshots found that a kit launch rewrote the lane's own
   `settings.json`, which a no-kit launch never does. The cause: with the user source off, the home's own skip key is not
   read, so the bypass dialog showed at every launch. ccd's settle accepted it, and Claude Code then wrote the home's file to
   record the acceptance. The key was added when it was missing, and the file re-serialized when it was present
   (`kit-w3-bypass-write-a`; the debug log names the atomic write). With the key in ccd's own file, no dialog shows and the
-  home is not touched (`kit-w3-bypass-write-b`). R7 requires it. A launch without the bypass flag ignores the key.
+  home is not touched (`kit-w3-bypass-write-b`). R7 requires it; the coordinator ruled it in call 2602. A launch without
+  the bypass flag ignores the key.
+- **D-9204** — open choice 5's two rules, as built, depart from the plan's words in four places, found by the security
+  review of the first ccd commit and recorded in the note's section 3:
+  - **Sources:** a profile keeps its own `--setting-sources` only when the surfaced profile row its digest vouches for
+    (`_profile_digest_ok`) names that pair in its flags. Flag text alone vouches for nothing: a pair the row does not
+    name, or one inside another flag's quoted value, refuses `kit-flags-conflict`. The plan read "a profile whose
+    `--setting-sources` value names neither `user` nor anything outside `project,local`".
+  - **Hooks:** the package's `hooks` are left out only when the vouched row's `surfaceSettings` carry `hooks` and the
+    base settings hold them. The plan read "a launch whose base settings already hold `hooks`", which let any base drop
+    the package's hooks.
+  - **Status line:** the same rule covers `statusLine`, which the plan did not name.
+  - **`_kit_launch_ok`:** it reads the vouched row's flags, so a swap's pre-flight asks the rules the spawn will.
+  Fix round 1 (review 4574 F1, F6; the coordinator's calls 2631 and 2632) adds two more, both in the note's section 10:
+  - **The Overlord takes no lane file:** a profile that keeps its own sources carries no lane instructions file (D-9202).
+  - **A detail form is no lane word:** `home-instructions-dropped:workdir-outside-home` refuses as a fact of the pin
+    (open choice 6 named the bare word only). The box's own instructions file and the workdir are the same on every lane.

@@ -23,7 +23,7 @@ import type { AuthorityAppend } from '../src/coord/overlordAuthorityJournal.js';
 import type { AccountGate } from '../src/accounts/gate.js';
 import { gateActorOf } from '../src/accounts/audit.js';
 import { attributionIdentity } from '../src/auth/attributionIdentity.js';
-import { ACTOR_FLAGS_CAP, KIT_LIVE_CAP, KIT_ROLES_CAP, KIT_ROUTE_CAP, ROUTE_ARGV_CAP, WS_TITLE_CAP, WS_WRAPPER_CAP } from '../src/ccdargv.js';
+import { ACTOR_FLAGS_CAP, KIT_LIVE_CAP, KIT_ROLES_CAP, KIT_ROUTE_CAP, POOLS_CAP, ROUTE_ARGV_CAP, WS_TITLE_CAP, WS_WRAPPER_CAP } from '../src/ccdargv.js';
 import type { RouteFields } from '../../shared/api.js';
 import { DESIGNATE_CCD_WORDS, OVERLORD_PROJECT } from '../../shared/overlord-designation.js';
 import { KIT_LAUNCH_OVERLORD_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_WORKER_LANE } from '../../shared/lane-arm.js';
@@ -139,14 +139,27 @@ let open: FastifyInstance | null = null;
 afterEach(async () => { await open?.close(); open = null; });
 
 interface Boot { app: FastifyInstance; calls: string[][]; coord: CoordStore; home: string }
-async function boot(o: { verbs: string[]; plain?: 'shadow' | 'live' | 'absent'; registry?: string[] }): Promise<Boot> {
+async function boot(o: { verbs: string[]; plain?: 'shadow' | 'live' | 'absent'; registry?: string[]; unlisted?: boolean }): Promise<Boot> {
   const home = mkTmp('ccrc-kit-mint-create-');
   const reg = path.join(home, '.cc-sessions');
   mkdirSync(reg, { recursive: true });
   for (const id of o.registry ?? []) writeFileSync(path.join(reg, `${id}.uuid`), 'u-1');
   const calls: string[][] = [];
   const run: Runner = async (_cmd, args) => { calls.push(args); return { ran: true, code: 0, stdout: '', stderr: '' }; };
-  const deps = testDeps(home, run);
+  const base = testDeps(home, run);
+  // `unlisted`: the registry directory's listing is not measured (its readdir answers null); every other directory reads as before.
+  const deps = o.unlisted !== true ? base : {
+    ...base,
+    io: {
+      ...base.io,
+      readdir: async (dir: string, ...rest: unknown[]) =>
+        dir === base.cfg.registryDir ? null : (base.io.readdir as (d: string, ...r: unknown[]) => Promise<string[] | null>)(dir, ...rest),
+      readdirMeasured: async (dir: string, ...rest: unknown[]) =>
+        dir === base.cfg.registryDir
+          ? { ok: false as const, reason: 'unreadable' as const }
+          : (base.io.readdirMeasured as (d: string, ...r: unknown[]) => Promise<never>)(dir, ...rest),
+    },
+  } as typeof base;
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
   if (o.plain === 'absent') coord.db.exec(`DELETE FROM lane_arm_settings WHERE lane = '${KIT_LAUNCH_PLAIN_LANE}'`);
   else coord.setLaneArm(KIT_LAUNCH_PLAIN_LANE, o.plain ?? 'shadow', 1);
@@ -201,6 +214,38 @@ describe('the console\'s creates send the plain role\'s kit (Kit W3)', () => {
     expect((await sessions(app, { wrapper: 'lane-a', project: 'demo', enable: false })).statusCode).toBe(200);
     const argv = calls.find((c) => c[0] === 'start')!;
     expect(argv.join(' ')).not.toContain('kit=');
+  });
+
+  // Review fix round 1 (F2): a kit is minted only on a MEASURED absence of the id. A listing that was not measured cannot tell a
+  // creation from a revival, so the create goes ahead as it did before Kit W3 (or is refused by the pool read) and carries no kit.
+  it.each([
+    ['a standing row', ['lane-a-demo']],
+    ['no row', []],
+  ] as const)('the registry listing not measured (%s): /api/sessions never sends a kit, on start or on enable', async (_name, registry) => {
+    for (const enable of [false, true]) {
+      const { app, calls } = await boot({ verbs: SESSION_VERBS, registry: [...registry], unlisted: true });
+      const res = await sessions(app, { wrapper: 'lane-a', project: 'demo', enable });
+      // What the route does today on an unlisted registry: the pool read refuses (503) before ccd is reached, so no argv at all
+      // goes out; the point held either way is that no `kit=` is ever sent unless the absence was measured.
+      expect(res.statusCode).toBe(503);
+      expect(calls).toEqual([]);
+      for (const argv of calls) expect(argv.join(' '), argv.join(' ')).not.toContain('kit=');
+      await app.close(); open = null;
+    }
+  });
+
+  // The arm that DOES reach ccd on an unmeasured listing: a declared crossing reads no pools, so the start goes out. With a standing
+  // row it is a revival ccd would refuse `kit-mint-only` for the whole call had a kit ridden (review 4574 F2's failure); it
+  // succeeds with no kit, as on main. Measured red against the old condition (`revival ? … : routeWithKit(…)`).
+  it('the registry listing not measured, a crossing start of a STANDING row: ccd is reached with no kit, on start and on enable', async () => {
+    for (const enable of [false, true]) {
+      const { app, calls } = await boot({ verbs: [...SESSION_VERBS, POOLS_CAP], registry: ['lane-a-demo'], unlisted: true });
+      const res = await sessions(app, { wrapper: 'lane-a', project: 'demo', enable, crossPool: true });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(calls.length).toBe(1);
+      expect(calls[0]!.join(' ')).not.toContain('kit=');
+      await app.close(); open = null;
+    }
   });
 
   it('the plain row live with kit-live-v1 and kit-roles-v1 standing: the kit is live', async () => {
@@ -288,7 +333,8 @@ describe('the designation door applies its kitRoute port to the create\'s route 
   const HEALTHY = Object.fromEntries(['lane-a', 'lane-b', 'lane-c', 'lane-d', 'lane-pay'].map((id) => [id, limit()]));
   const PAYLOAD = { model: 'opus', accountPools: { pools: ['pool-a', 'pool-b'], untagged: false } };
 
-  async function start(kitRoute: OverlordRouteDeps['kitRoute']): Promise<{ routes: RouteFields[]; status: number }> {
+  // `mk` binds the port to the run's own store (the real `routeWithKit` needs it); it wins over `kitRouteIn`.
+  async function start(kitRouteIn: OverlordRouteDeps['kitRoute'], mk?: (coord: CoordStore) => OverlordRouteDeps['kitRoute']): Promise<{ routes: RouteFields[]; status: number }> {
     const dir = path.join(mkTmp('ccrc-kit-overlord-route-'), '.ccrc');
     mkdirSync(dir, { recursive: true });
     copyFileSync(template, path.join(dir, 'coord.db'));
@@ -296,6 +342,8 @@ describe('the designation door applies its kitRoute port to the create\'s route 
     opened.push(db);
     const coord = new CoordStore(db);
     for (const lane of DESIGNATE_LANES) coord.setLaneArm(lane, 'live', 1);
+    coord.setLaneArm(KIT_LAUNCH_OVERLORD_LANE, 'live', 1);
+    const kitRoute = mk === undefined ? kitRouteIn : mk(coord);
     const routes: RouteFields[] = [];
     const fake: OverlordBody = {
       ensureProject: async () => ({ ok: true }),
@@ -338,6 +386,42 @@ describe('the designation door applies its kitRoute port to the create\'s route 
     const { routes } = await start(undefined);
     expect(routes).toHaveLength(1);
     expect(Object.keys(routes[0]!).sort()).toEqual(['class', 'profile', 'profiledigest']);
+  });
+
+  // Review fix round 1 (F10): the port bound as server.ts binds it, to the REAL routeWithKit over a fleet box that lacks kit-roles-v1.
+  const realPort = (fleet: { ccdVerbs: string[] }) => (coord: CoordStore): OverlordRouteDeps['kitRoute'] =>
+    (route) => routeWithKit(coord, fleet, 'overlord', OVERLORD_PROJECT, route) ?? route;
+
+  it('the real routeWithKit port, the overlord row live and kit-live-v1 standing but kit-roles-v1 absent: the create\'s route carries no kit', async () => {
+    const { routes } = await start(undefined, realPort(fleetOf([...ROUTE_CAPS, KIT_LIVE_CAP])));
+    expect(routes).toHaveLength(1);
+    expect(Object.keys(routes[0]!).sort()).toEqual(['class', 'profile', 'profiledigest']);
+  });
+
+  it('the real routeWithKit port with every cap standing: the create\'s route carries a live overlord kit (the control of the case above)', async () => {
+    const { routes } = await start(undefined, realPort(fleetOf(ALL_CAPS)));
+    expect(routes).toHaveLength(1);
+    expect(parseKitRoute(kitOf(routes[0]!)!)).toMatchObject({ mode: 'live', role: 'overlord' });
+  });
+});
+
+describe('the Overlord\'s kit refusals log a kit-omitted word (Kit W3 review F10)', () => {
+  it('the overlord layer naming a package that carries a hook: the route is returned unchanged and one kit-omitted line is logged', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const c = freshCoord();
+      c.setLaneArm(KIT_LAUNCH_OVERLORD_LANE, 'live', 1);
+      c.db.prepare("INSERT INTO kit_sources (name, kind, location, trusted, origin, changedAt, changedBy) VALUES ('market-a', 'github', 'org/market-a', 1, 'operator', 1, 'test')").run();
+      c.db.prepare("INSERT INTO kit_packages (name, version, source, kind, parts, origin, addedAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run('pkg-h@market-a', '1.0.0', 'market-a', 'claude-code-plugin', JSON.stringify({ skills: [], agents: [], mcpServers: [], hookEvents: ['PreToolUse'] }), 'operator', 1);
+      c.db.prepare("INSERT INTO kit_layers (scope, key, packages, updatedAt, updatedBy) VALUES ('role', 'overlord', ?, 1, 'test')").run(JSON.stringify(['pkg-h@market-a']));
+      const route = { class: 'opus' };
+      expect(routeWithKit(c, fleetOf(ALL_CAPS), 'overlord', OVERLORD_PROJECT, route)).toBe(route);
+      expect(routeWithKit(c, fleetOf(ALL_CAPS), 'overlord', OVERLORD_PROJECT, null)).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(String(warn.mock.calls[0]![0])).toMatch(/kit-omitted:/);
+      expect(String(warn.mock.calls[0]![0])).not.toContain('minted without a kit:');
+    } finally { warn.mockRestore(); }
   });
 });
 

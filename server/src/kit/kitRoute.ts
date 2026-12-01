@@ -195,8 +195,8 @@ export function kitPinCheckOf(pin: KitPin, route: KitRouteValue | ReadFailure | 
  *  against ccd's own `_kit_pin_read` by `kit-pin-compose-parity.test.ts`. `none` and `shadow` claim nothing (the launch is as
  *  the profile reads); the three others are for a LIVE pin, which decides every spawn:
  *   - `refused` with ccd's word when its digest or route differs (`kit-pin-mismatch`), or the first launch recorded a word
- *     (`package-absent:<name>`), unless that word is a lane word (`KIT_LANE_WORDS`: a fact of the lane, re-checked at every spawn,
- *     so the pin `composes`); a pin too torn to read refuses `kit-pin-unreadable` unless a valid shadow route stands;
+ *     (`package-absent:<name>`), unless that record is a bare lane word (`KIT_LANE_WORDS`: a fact of the lane, re-checked at every
+ *     spawn, so the pin `composes`); a pin too torn to read refuses `kit-pin-unreadable` unless a valid shadow route stands;
  *   - `unmeasured` when its route could not be read, so ccd's mismatch test cannot be run here (the word, too, depends on it);
  *   - `composes` otherwise, an absent route included (ccd: no route is no mismatch, the pin decides).
  *  Whether the packages are present on the lane's box is ccd's own check at launch and is not said here. */
@@ -214,5 +214,8 @@ export function kitPinComposeOf(view: KitPinView): KitPinCompose {
   if (view.check === 'route-unmeasured') return { state: 'unmeasured' };
   const { record, recordDetail } = view.pin;
   // A lane word (`KIT_LANE_WORDS`) is a fact of the lane the first launch sat on, not of the pin: ccd's spawn re-checks the current lane.
-  return record === 'ok' || (KIT_LANE_WORDS as readonly string[]).includes(record) ? { state: 'composes' } : { state: 'refused', word: recordDetail === null ? record : `${record}:${recordDetail}` };
+  // Only the bare word: a record with a detail (`home-instructions-dropped:workdir-outside-home`) is the box's and the workdir's, the
+  // same on every lane, so it keeps refusing (review 4574 F6), as ccd's whole-record test reads it.
+  const lane = recordDetail === null && (KIT_LANE_WORDS as readonly string[]).includes(record);
+  return record === 'ok' || lane ? { state: 'composes' } : { state: 'refused', word: recordDetail === null ? record : `${record}:${recordDetail}` };
 }

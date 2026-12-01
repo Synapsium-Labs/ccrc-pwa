@@ -97,6 +97,8 @@ every launch, and its env var takes effect only from the launch's `--settings` (
 - **Security review of the ccd arm** found three issues, all fixed before the push: flag text could have vouched for
   `--setting-sources`; any base holding hooks dropped the package's; and a race could write a kit onto a row made after the
   check. Each now has its test.
+- **D-9204:** the departures from open choice 5 above (the vouched row decides sources and hooks, `statusLine` added,
+  `_kit_launch_ok` reads the row's flags), and fix round 1's two (section 10), are recorded in the plan's Deviations found.
 
 ## 4. Peer packets (each answered yes before the edit)
 
@@ -105,6 +107,8 @@ every launch, and its env var takes effect only from the launch's `--settings` (
 | `server/src/server.ts` | run 4534 | The mint at the creates and the Overlord's port |
 | `server/src/coord/schema.ts` | run 4498 | The migration (issued 151, by position 149 on this branch since #3961 took 148) |
 | `server/test/coord-db.test.ts`, `limit-samples-store.test.ts` | run 4498 | The schema count, the lane listing, the undo line and the offset |
+| `server/src/server.ts` | run 4569 | Fix round 1, F2: the measured-absence condition on `POST /api/sessions`' mint |
+| `pwa/src/kit/kitWords.ts` (my claim) | run 4556 asked, I said yes | Its `kit-refused` door sentence, away from my line |
 
 ## 5. What the operator sees
 
@@ -112,7 +116,10 @@ every launch, and its env var takes effect only from the launch's `--settings` (
   - "Kit for workers stops recording in shadow and acts from its next event."
   - "Its shadow record is ~/.cc-sessions/swap.log on the fleet box; read it first if you have not."
   - "A worker whose kit names a package that is not on the fleet box will not start. Only the ccrc package is there
-    today, so trim the worker layer to ccrc first."
+    today, so trim the worker layer to ccrc first. Each worker loses its account home's own plugins, skills and hooks: it
+    launches with its kit alone. This launch has not been measured end to end since its settings last changed; go live
+    once that measurement is recorded." (fix round 1, F9 and F4; the Overlord's says it keeps its profile's own hooks and
+    status line, and the reviewer's line is unchanged)
   - "Shadow sets it back at any time."
 - **When a live session of any role refuses to launch:** one `kit-live-refused <id>: <word>` line in the swap log, ccd's
   stderr, and the Kit page's pin line. A lane word clears by fixing the lane or swapping. A pin word needs a fresh
@@ -120,6 +127,9 @@ every launch, and its env var takes effect only from the launch's `--settings` (
 
 ## 6. Known limits and follow-ups
 
+- **The role re-measure gates Live (fix round 1, F4).** Section 7's per-role readings predate D-9203. The follow-up
+  `kit-rig-dialog-remeasure` re-measures each role with home hashes, and it must close before any of the three new rows
+  goes Live (the plan's Known limits; the follow-up says so too).
 - **A coordinator launches on the plain kit (K12).** No create knows a session will coordinate. Follow-up: the coordinator
   layer reaching a coordinator after its launch, by a deliberate re-pin ("Apply now").
 - **The Overlord's hook approval is not built.** Its layer refuses any hooked package. Follow-up: the operator's approval
@@ -196,3 +206,28 @@ The fast run on `98dd281b6f` found four breaks of this PR's own, each fixed in t
 
 Two reds were load: `session-hook-merge-deny`'s three 100 KB timing cases and pwa's `contrast.test.ts` 5 s timeout both
 pass run alone. Neither was re-run in CI.
+
+## 10. Fix round 1 (review 4574)
+
+Review run 4574 read `88b351c727` with the full panel. It found nothing critical. R7, Shadow byte-equality, the lane-word
+carry, the copy and the rolled-ahead gate all held, and it reproduced D-9203 in the rig. The coordinator ruled every
+finding fixed in this round.
+
+| Finding | What changed | Test |
+|---|---|---|
+| F2 (blocked the merge) | `POST /api/sessions` mints only on a measured absence: a listing that was not measured never reads as a creation, so a revival during a slow listing starts with no kit, as on `main`. The dispatch and the other creates go through `ws-add`, which always makes a new row, so they have no such fold. | `kit-mint-create`: a crossing start of a standing row on an unmeasured listing reaches ccd with no kit (red against the old condition, measured); the other unmeasured cases refuse at the pool read before ccd |
+| F1 (call 2631) | A profile that keeps its own setting sources (the Overlord's) takes no lane `CLAUDE.md`: no copy, no flag, and no workdir rule | `ccd-kit-roles` C: red with the skip removed (measured) |
+| F3 | The shadow record is described from the live arm's own check: the profile's sources, the instructions carrier, the profile's hooks and status line. Other roles' lines are byte-identical | `ccd-kit-roles` C |
+| F6 (call 2632) | `home-instructions-dropped:workdir-outside-home` is no lane word, in ccd (the whole record is tested) and in `kitPinComposeOf`; its swap refusal gives its own advice | `kit-pin-compose-parity`, `kit-route`, `ccd-kit-roles` D |
+| F4 | Lands with the follow-up `kit-rig-dialog-remeasure`, which must close before any of the three new rows goes Live: the plan's Known limits, a comment on the follow-up, and each row's Live confirm | `pwa` shadow-lanes section |
+| F5, F8 | D-9203 cites call 2602; D-9204 records the departures from open choice 5 and this round's two | `deviation-refs` |
+| F7 | The race guard tests `.uuid`, the mint check's file, before `cmd_start` writes any field or generation | `ccd-kit-roles` A: the box tree is unchanged; a row with a wrapper and no uuid is a creation |
+| F9 | Each new row's Live confirm says what the role loses | `pwa` shadow-lanes section |
+| F10 | `routeWithKit` logs `kit-omitted:<word>`, as the dispatch's run event does | `kit-mint-create`: the real port without `kit-roles-v1` sends no kit; the Overlord's hook refusal logs the word |
+| F11 | Every ccd call in `ccd-kit-roles` hashes the lanes' tree before and after, and the case fails if any call wrote one | the file's `afterEach` |
+| F12 | The copy is written from one bounded read (`head -c`), and a copy over the limit refuses `home-instructions-unreadable` | `ccd-kit-roles` E |
+| F13 | The live arm's header comment is corrected. Commit `83011f16af`'s message says migration 148; it is 149 by position, as section 4 says, and the history is not rewritten | none |
+
+Two subagents wrote the tests, each with Edit and Write only. To measure F1 red, one rewrote the function in memory
+inside the test's shell, never the tracked ccd. I moved one test's out-of-home workspace onto `mkTmp`, so the run's
+teardown removes it.

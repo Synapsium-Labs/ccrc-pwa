@@ -227,6 +227,11 @@ describe('kitPinComposeOf', () => {
     expect(kitPinComposeOf(live({ record: 'ccrc-package-absent' }, 'route-absent'))).toEqual({ state: 'refused', word: 'ccrc-package-absent' });
     expect(kitPinComposeOf(live({ record: 'kit-pin-missing' }))).toEqual({ state: 'refused', word: 'kit-pin-missing' });
   });
+  it('home-instructions-dropped with its detail is no lane word and is refused with the whole word; the bare record composes', () => {
+    expect(kitPinComposeOf(live({ record: 'home-instructions-dropped', recordDetail: 'workdir-outside-home' })))
+      .toEqual({ state: 'refused', word: 'home-instructions-dropped:workdir-outside-home' });
+    expect(kitPinComposeOf(live({ record: 'home-instructions-dropped' }))).toEqual({ state: 'composes' });
+  });
   it('a live pin whose digest or route differs is refused kit-pin-mismatch, before its record is read', () => {
     expect(kitPinComposeOf(live({}, 'digest-differs'))).toEqual({ state: 'refused', word: 'kit-pin-mismatch' });
     expect(kitPinComposeOf(live({}, 'route-differs'))).toEqual({ state: 'refused', word: 'kit-pin-mismatch' });

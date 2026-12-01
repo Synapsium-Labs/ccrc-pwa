@@ -41,6 +41,7 @@ export function routeWithKit(coord: KitCoord | undefined, fleet: Pick<FleetState
   if (coord === undefined) return route;
   const d = kitRouteForSession(coord, { role, project }, { liveArm: capSupported(fleet, KIT_LIVE_CAP), rolesArm: capSupported(fleet, KIT_ROLES_CAP) });
   const f = kitRouteFieldOf(d, { kitRoute: capSupported(fleet, KIT_ROUTE_CAP), routeArgv: capSupported(fleet, ROUTE_ARGV_CAP) });
-  if (f.omitted !== null) console.warn(`ccrc-server: kit: a ${role} session in ${project} minted without a kit: ${f.omitted}`);
+  // The dispatch's run event's word, `kit-omitted:<word>`, so a create with no run (the console's, the Overlord's) logs the same one (review 4574 F10).
+  if (f.omitted !== null) console.warn(`ccrc-server: kit-omitted:${f.omitted} (a ${role} session in ${project} minted without a kit)`);
   return f.kit === null ? route : { ...(route ?? {}), kit: f.kit };
 }

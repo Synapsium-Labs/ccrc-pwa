@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeCcdHarness, ghContainedEnv, CCD, ccdSource, type CcdHarness } from './ccdWsHelpers.js';
+import { mkTmp } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { committedDigest } from './sim/launchProfileSets.js';
 import { encodeKitRoute } from '../src/kit/kitRoute.js';
@@ -42,7 +43,11 @@ const RESUME_DIES = `sleep() { :; };
     };`;
 
 interface Rig { h: CcdHarness; reg: (f: string) => string; dir: (...p: string[]) => string; set: (f: string, v: string) => void;
-  spawn: (pre?: string) => string[]; swapLog: () => string; pin: () => string | null; tree: () => Record<string, string> }
+  spawn: (pre?: string) => string[]; swapLog: () => string; pin: () => string | null; tree: () => Record<string, string>;
+  /** Runs one ccd call and records (in `ccdWrites`) a difference in the lanes' tree across it (R7, structural for every case). */
+  watch: <T>(label: string, fn: () => T) => T }
+/** Every ccd call of this file that wrote a lane's config directory; the top-level afterEach asserts it is empty. */
+const ccdWrites: string[] = [];
 const hashTree = (roots: string[]): Record<string, string> => {
   const out: Record<string, string> = {};
   const walk = (d: string): void => {
@@ -51,7 +56,10 @@ const hashTree = (roots: string[]): Record<string, string> => {
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
       else if (e.isSymbolicLink()) out[p] = `link:${fs.readlinkSync(p)}`;
-      else out[p] = createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+      else {
+        // a mode-000 lane file cannot be read by the test either: it hashes as its mode and size (a write by ccd still shows)
+        try { out[p] = createHash('sha256').update(fs.readFileSync(p)).digest('hex'); } catch { const s = fs.statSync(p); out[p] = `unreadable:${s.mode}:${s.size}:${s.mtimeMs}`; }
+      }
     }
   };
   roots.forEach(walk);
@@ -61,26 +69,39 @@ const rig = (): Rig => {
   const h = makeCcdHarness('ccrc-ccd-kit-roles-');
   const reg = (f: string): string => path.join(h.home, '.cc-sessions', f.startsWith('/') ? f.slice(1) : `${ID}.${f}`);
   const norm = (l: string): string => l.split(h.home).join('<HOME>').replace(/CCRC_SESSION_TMPDIR='[^']*'/g, "CCRC_SESSION_TMPDIR='<TMP>'");
+  const treeNow = (): Record<string, string> => hashTree(['.claude', '.claude-a', '.claude-b'].map((d) => path.join(h.home, d)));
+  const watch = <T>(label: string, fn: () => T): T => {
+    const before = treeNow();
+    try { return fn(); } finally {
+      const after = treeNow();
+      const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+      const diff = [...keys].filter((p) => before[p] !== after[p]);
+      if (diff.length) ccdWrites.push(`${label}: ${diff.map((p) => path.relative(h.home, p)).join(', ')}`);
+    }
+  };
+  // every `h.sh` call of this file is a ccd call: the harness's own `sh` is wrapped here, so none runs unwatched
+  const rawSh = h.sh;
+  h.sh = (snippet: string, env?: NodeJS.ProcessEnv): string => watch(`sh ${snippet.slice(0, 60)}`, () => rawSh(snippet, env));
   return {
-    h, reg, dir: (...p) => path.join(h.home, ...p),
+    h, reg, dir: (...p) => path.join(h.home, ...p), watch,
     set: (f, v) => { h.sh(`_reg_set ${ID} ${f} '${v}'`); },
     spawn: (pre = '') => {
       h.sh('rm -f "$HOME/ccd-calls" "$HOME/pane-up"');
-      spawnSyncGroup('bash', ['-c', 'a_src=$A_SRC a_snip=$A_SNIP; unset A_SRC A_SNIP; source "$a_src"; eval "$a_snip"'], {
+      watch('spawn', () => spawnSyncGroup('bash', ['-c', 'a_src=$A_SRC a_snip=$A_SNIP; unset A_SRC A_SNIP; source "$a_src"; eval "$a_snip"'], {
         env: ghContainedEnv(h.home, { ...h.env(), A_SRC: CCD, A_SNIP: `${RESUME_DIES} ${pre} _spawn_start ${ID} new` }, { systemd: true, tmux: true, net: true }),
         cwd: h.home, encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL',
-      });
+      }));
       return h.calls().filter((c) => c.startsWith('tmux new-session')).map(norm);
     },
     swapLog: () => { const f = reg('/swap.log'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; },
     pin: () => { const f = reg('kitpin'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null; },
-    tree: () => hashTree(['.claude', '.claude-a', '.claude-b'].map((d) => path.join(h.home, d))),
+    tree: treeNow,
   };
 };
 const cfgOf = (r: Rig, w: string): string => r.dir(w === 'claude' ? '.claude' : `.${w}`);
 const LANE_ENV = { 'claude-a': { LANE: 'lane-a' }, 'claude-b': { LANE: 'lane-b' } } as const;
 /** The row on lane-a, both lanes' settings with an env block, the ccrc package (its launch settings as given), the store package pkg-a. */
-const stage = (r: Rig, o: { role?: string; route?: string | null; pkgSettings?: object; workdir?: string } = {}): void => {
+const stage = (r: Rig, o: { role?: string; route?: string | null; pkgSettings?: object; workdir?: string; mode?: 'live' | 'shadow' } = {}): void => {
   r.h.sh(`_reg_set ${ID} wrapper claude-a
           _reg_set ${ID} workdir '${o.workdir ?? r.h.home}'
           _reg_set ${ID} uuid ${UUID}`);
@@ -95,7 +116,7 @@ const stage = (r: Rig, o: { role?: string; route?: string | null; pkgSettings?: 
   fs.mkdirSync(r.dir('.ccrc', 'kit', 'pkg-a', '1.0.0'), { recursive: true });
   fs.writeFileSync(r.dir('.cc-sessions', 'account-deny.settings.json'), JSON.stringify({ permissions: { deny: ['Bash(account-sentinel:*)'] } }));
   fs.writeFileSync(r.dir('.cc-sessions', 'child-deny.settings.json'), JSON.stringify({ permissions: { deny: ['Bash(child-sentinel:*)'] } }));
-  if (o.route !== null) r.set('kit', o.route ?? routeOf(o.role ?? 'reviewer', 'live', [CCRC, PKG_A]));
+  if (o.route !== null) r.set('kit', o.route ?? routeOf(o.role ?? 'reviewer', o.mode ?? 'live', [CCRC, PKG_A]));
 };
 const settingsFile = (r: Rig): string => r.dir('.cc-sessions', 'kit', 'run', `${ID}.settings.json`);
 const flagsOf = (line: string): string[] => {
@@ -112,8 +133,11 @@ const settingsOfLine = (line: string, r: Rig): Record<string, any> => {   // esl
 const refusals = (r: Rig): string[] => r.swapLog().split('\n').filter((l) => l.includes(`kit-live-refused ${ID}:`)).map((l) => l.replace(/^\S+ \S+ /, ''));
 
 let k: Rig;
-beforeEach(() => { k = rig(); });
-afterEach(() => { k.h.cleanup(); });
+beforeEach(() => { ccdWrites.length = 0; k = rig(); });
+// R7, structural: no ccd call of any case wrote a lane's config directory. Asserted BEFORE the cleanup removes the home.
+afterEach(() => {
+  try { expect(ccdWrites, 'a ccd call wrote a lane config directory').toEqual([]); } finally { k.h.cleanup(); ccdWrites.length = 0; }
+});
 
 // ── A. The mint at start and enable ────────────────────────────────────────────────────────────────────────────────
 describe('A. kit is accepted at start and enable only when the call creates the row (open choice 3)', () => {
@@ -122,8 +146,8 @@ describe('A. kit is accepted at start and enable only when the call creates the 
   const V = routeOf('plain', 'shadow', [CCRC]);
   const run = (snippet: string): { status: number; out: string } => {
     try {
-      return { status: 0, out: execFileSync('bash', ['-c', `source "${CCD}"; exec 2>&1; ${snippet}`],
-        { encoding: 'utf8', cwd: k.h.home, env: ghContainedEnv(k.h.home, { ...process.env, HOME: k.h.home }, { systemd: true, tmux: true }) }) };
+      return { status: 0, out: k.watch('run', () => execFileSync('bash', ['-c', `source "${CCD}"; exec 2>&1; ${snippet}`],
+        { encoding: 'utf8', cwd: k.h.home, env: ghContainedEnv(k.h.home, { ...process.env, HOME: k.h.home }, { systemd: true, tmux: true }) })) };
     } catch (e) { const x = e as { status?: number | null; stdout?: string }; return { status: x.status ?? -1, out: x.stdout ?? '' }; }
   };
   const boxTree = (r: Rig): Record<string, string> => hashTree([r.dir('.cc-sessions'), r.dir('.ccrc')]);
@@ -167,11 +191,24 @@ describe('A. kit is accepted at start and enable only when the call creates the 
   it.each([['a live row (the already-running arm)', ALIVE], ['a row that is not running (the minting arm)', START_SPAWNLESS]])(
     'a row made since the check refuses kit-mint-only at the write, on %s, and writes no kit', (_arm, stubs) => {
       k.h.sh(`_reg_set claude-demo wrapper claude; _reg_set claude-demo uuid ${UUID}`);
+      const before = boxTree(k);
       const r = run(`${stubs} _kit_mint_ctx() { return 0; }; cmd_start --route 'kit=${V}' claude demo`);
       expect(r.status, r.out).toBe(1);
       expect(r.out).toMatch(/kit-mint-only: claude-demo was created by another call since this one checked/);
       expect(k.h.reg('claude-demo', 'kit')).toBeNull();
+      // F7: the guard runs before any write (no generation, no wrapper/project/workdir/uuid field), on the minting arm too
+      expect(boxTree(k)).toStrictEqual(before);
     });
+
+  // F7: the guard tests `.uuid` (what `_kit_mint_ctx` reads), not `.wrapper`: a row with a wrapper and no uuid is a creation.
+  it('a row holding a .wrapper but no .uuid is still a creation: the start succeeds and writes the kit (no spurious race refusal)', () => {
+    k.h.sh('_reg_set claude-demo wrapper claude');
+    expect(k.h.reg('claude-demo', 'uuid')).toBeNull();
+    const r = run(`${START_SPAWNLESS} cmd_start --route 'kit=${V}' claude demo`);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toMatch(/kit-mint-only/);
+    expect(k.h.reg('claude-demo', 'kit')).toBe(V);
+  });
 
   it('a kit pair on a call that carries no kit is unchanged: a new row with another field is accepted', () => {
     const r = run(`${START_SPAWNLESS} cmd_start --route class=sonnet claude demo`);
@@ -190,13 +227,13 @@ describe('C. a profile that keeps its own setting sources and hooks (open choice
   const stub = (f: string): string => `_profile_spawn_compose() { PROFILE_SPAWN_FLAGS="$2 ${f}"; PROFILE_SPAWN_ENV=; };`;
   /** The real overlord surface: the committed row, its digest on the route, a git workspace of its own, and a package whose launch
    *  settings DIFFER from the profile's (an extra hook event, another status line), so a merge of the package's would show. */
-  const surfaced = (r: Rig): void => {
-    const ws = r.dir('projects', 'overlord');
+  const surfaced = (r: Rig, mode: 'live' | 'shadow' = 'live', wsDir?: string): void => {
+    const ws = wsDir ?? r.dir('projects', 'overlord');
     fs.mkdirSync(ws, { recursive: true });
     execFileSync('git', ['-C', ws, 'init', '-q']);
     fs.mkdirSync(r.dir('.local', 'bin'), { recursive: true });
     fs.writeFileSync(r.dir('.local', 'bin', 'ccrc-api'), '#!/bin/sh\nexit 3\n', { mode: 0o755 });
-    stage(r, { role: 'overlord', workdir: ws, pkgSettings: { ...LAUNCH_SETTINGS, hooks: { ...LAUNCH_SETTINGS.hooks, PkgOnlyEvent: [{ hooks: [{ type: 'command', command: 'pkg-hook' }] }] },
+    stage(r, { role: 'overlord', mode, workdir: ws, pkgSettings: { ...LAUNCH_SETTINGS, hooks: { ...LAUNCH_SETTINGS.hooks, PkgOnlyEvent: [{ hooks: [{ type: 'command', command: 'pkg-hook' }] }] },
       statusLine: { type: 'command', command: 'pkg-status' } } });
     r.set('profile', 'overlord');
     r.set('profiledigest', committedDigest('overlord'));
@@ -217,6 +254,75 @@ describe('C. a profile that keeps its own setting sources and hooks (open choice
     expect(flags.filter((f) => f === '--plugin-dir')).toHaveLength(2);
     expect(line).toContain(`--plugin-dir '<HOME>/.cc-sessions/kit/ccrc/${CCRC_V}' --plugin-dir '<HOME>/.ccrc/kit/pkg-a/1.0.0'`);
     expect(k.tree(), 'the lanes are read, never written').toStrictEqual(before);
+  });
+
+  // F1 (review 4574): a profile that keeps its own sources never loaded a lane's CLAUDE.md, so the kit launch carries none.
+  const LANE_MD = 'overlord lane instructions\n';
+  it('F1: a live Overlord first launch beside a lane CLAUDE.md carries NO --append-system-prompt-file and writes no copy; the lanes are untouched', () => {
+    surfaced(k);
+    fs.writeFileSync(path.join(cfgOf(k, 'claude-a'), 'CLAUDE.md'), LANE_MD);
+    const before = k.tree();
+    const [line] = k.spawn();
+    expect(line, k.swapLog()).toBeDefined();
+    expect(line).not.toContain('--append-system-prompt-file');
+    expect(fs.existsSync(k.dir('.cc-sessions', 'kit', 'run', `${ID}.instructions.md`))).toBe(false);
+    expect(refusals(k)).toEqual([]);
+    expect(k.tree(), 'the lanes are read, never written').toStrictEqual(before);
+  });
+
+  it('F1: with <home>/.claude/CLAUDE.md standing and a workdir OUTSIDE the home, the Overlord still launches (no home-instructions-dropped)', () => {
+    // A sibling of the fixture home under the run's own temp parent (`mkTmp`), which the run's teardown removes.
+    const outside = mkTmp('ccrc-kit-roles-ws-');
+    surfaced(k, 'live', outside);
+    fs.mkdirSync(k.dir('.claude'), { recursive: true });
+    fs.writeFileSync(k.dir('.claude', 'CLAUDE.md'), 'home instructions\n');
+    expect(outside.startsWith(k.h.home)).toBe(false);
+    const before = k.tree();
+    const [line] = k.spawn();
+    expect(line, k.swapLog()).toBeDefined();
+    expect(k.swapLog()).not.toContain('home-instructions-dropped');
+    expect(refusals(k)).toEqual([]);
+    expect(k.pin()!.trim()).toMatch(/ record=ok$/);
+    expect(k.h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=0 why=');
+    expect(k.tree()).toStrictEqual(before);
+  });
+
+  // F3 (review 4574): the shadow record describes the launch the live arm would make.
+  const shadowLine = (r: Rig): string => {
+    const l = r.swapLog().split('\n').find((x) => x.includes(`kit-shadow ${ID}:`));
+    expect(l, r.swapLog()).toBeDefined();
+    return l!;
+  };
+  it('F3: an Overlord SHADOW first launch records the profile\'s own sources, statusLine and hooks, never project,local', () => {
+    surfaced(k, 'shadow');
+    expect(k.spawn(), k.swapLog()).toHaveLength(1);
+    const l = shadowLine(k);
+    expect(l).toContain("--setting-sources project (the profile's own)");
+    expect(l).toContain("the profile's statusLine");
+    expect(l).toContain("the profile's hooks");
+    expect(l).not.toContain('project,local');
+    expect(l).not.toMatch(/hooks \d+ events/);
+    expect(l).not.toContain('--append-system-prompt-file');
+  });
+
+  it('F3: a plain SHADOW launch on a lane holding its own CLAUDE.md records the instructions carrier after the plugin dirs', () => {
+    stage(k, { role: 'plain', mode: 'shadow' });
+    fs.writeFileSync(path.join(cfgOf(k, 'claude-a'), 'CLAUDE.md'), LANE_MD);
+    k.spawn();
+    const l = shadowLine(k);
+    expect(l).toMatch(/--plugin-dir \S+ --plugin-dir \S+ --append-system-prompt-file \S+ ; settings: /);
+    expect(l).toContain(`--append-system-prompt-file ${k.dir('.cc-sessions', 'kit', 'run', `${ID}.instructions.md`)} ;`);
+    expect(l).toContain('--setting-sources project,local');
+    expect(fs.existsSync(k.dir('.cc-sessions', 'kit', 'run', `${ID}.instructions.md`)), 'a shadow launch composes nothing').toBe(false);
+  });
+
+  it('F3: a plain SHADOW launch with no lane file keeps the old shape byte for byte', () => {
+    stage(k, { role: 'plain', mode: 'shadow' });
+    k.spawn();
+    const l = shadowLine(k);
+    expect(l).toMatch(/: would carry 2 packages \([0-9a-f]{12}\): --setting-sources project,local --plugin-dir \S+ --plugin-dir \S+ ; settings: env 1 keys, statusLine, hooks \d+ events$/);
+    expect(l).not.toContain('--append-system-prompt-file');
+    expect(l).not.toContain("the profile's");
   });
 
   it('its settings file keeps exactly the profile\'s hooks and status line, never the package\'s; the lane env still rides by value', () => {
@@ -363,9 +469,45 @@ describe('D. lane words are not facts of the pin (open choice 6)', () => {
     expect(k.spawn(), k.swapLog()).toHaveLength(1);
   });
 
-  it('home-instructions-dropped:workdir-outside-home (its detail form) is a lane word too', () => {
+  // F6 (review 4574): the pin read tests the WHOLE record, so the detail form is no lane word, and the bare word still is one.
+  it('home-instructions-dropped:workdir-outside-home (its detail form) is NO lane word: a live pin recording it refuses, here and at the spawn', () => {
     pinWith(k, 'home-instructions-dropped:workdir-outside-home');
+    expect(k.h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=1 why=home-instructions-dropped:workdir-outside-home');
+    expect(k.h.sh(`_kit_launch_ok ${ID} claude-b; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=1 why=home-instructions-dropped:workdir-outside-home');
+    expect(k.spawn()).toEqual([]);
+    expect(refusals(k)).toEqual([`kit-live-refused ${ID}: home-instructions-dropped:workdir-outside-home`]);
+  });
+
+  it('the bare home-instructions-dropped is still a lane word: _kit_launch_ok answers rc 0 on a lane that can launch', () => {
+    pinWith(k, 'home-instructions-dropped');
     expect(k.h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=0 why=');
+  });
+
+  it('a swap refused on home-instructions-dropped:workdir-outside-home gives its own advice (the workdir), never "swap to another"', () => {
+    pinWith(k, 'home-instructions-dropped:workdir-outside-home');
+    const wd = k.dir('projects', 'project-a');
+    fs.mkdirSync(wd, { recursive: true });
+    k.h.sh(`git -C '${wd}' init -q`);
+    k.set('workdir', wd);
+    k.set('project', 'project-a');
+    const mdir = fs.realpathSync(wd).replace(/[/._]/g, '-');
+    fs.mkdirSync(path.join(cfgOf(k, 'claude-a'), 'projects', mdir), { recursive: true });
+    fs.writeFileSync(path.join(cfgOf(k, 'claude-a'), 'projects', mdir, `${UUID}.jsonl`), '{"type":"message"}\n');
+    const stubs = `sleep() { :; };
+      _svc_start() { echo "_svc_start $*" >> "$HOME/ccd-calls"; return 1; };
+      _svc_stop() { echo "_svc_stop $*" >> "$HOME/ccd-calls"; return 0; };
+      _svc_reset_failed() { :; }; _svc_enable() { :; }; _have_systemctl() { return 1; };
+      tmux() { echo "tmux $*" >> "$HOME/ccd-calls"; case "\${1:-}" in has-session) echo "can't find session: x" >&2; return 1 ;; esac; return 0; };`;
+    let out = '';
+    try { out = k.h.sh(`${stubs} cmd_swap ${ID} claude-b 2>&1`, { TMUX: '' }); } catch (e) { out = String((e as { stdout?: Buffer | string }).stdout ?? ''); }
+    const said = `${k.h.reg(ID, 'swapblocked')}\n${out}`;
+    expect(k.h.reg(ID, 'swapblocked'), out).toContain('kit: home-instructions-dropped:workdir-outside-home');
+    expect(said).toContain('workdir is outside the home');
+    expect(said).toContain('a fresh session in a workdir under the home launches');
+    expect(said).not.toContain('swap to another');
+    expect(said).not.toContain('fix that lane');
+    expect(k.h.reg(ID, 'wrapper')).toBe('claude-a');
+    expect(k.h.calls().filter((c) => c.startsWith('tmux kill-session') || c.startsWith('_svc_stop'))).toEqual([]);
   });
 
   it('kit-settings-unmergeable: launches once the directory ccd owns can be made', () => {
@@ -455,6 +597,20 @@ describe('E. a lane\'s own CLAUDE.md rides by value, read only', () => {
     // the first launch pinned the lane word; the pre-check (a move's, before any pane ends) re-reads the lane and refuses the same
     k.h.sh(`: > "$HOME/.cc-sessions/${ID}.started"`);
     expect(k.h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`)).toBe('rc=1 why=home-instructions-unreadable');
+  });
+
+  // F12 (review 4574): ONE bounded read. The check-time size test is fooled (a file that grew after the check); the copy's own
+  // measurement still refuses, and leaves no copy and no temp file.
+  it('a lane file that grows past 256 KiB after the size check refuses home-instructions-unreadable and leaves no copy or temp file', () => {
+    stage(k);
+    laneMd(k, 'claude-a', Buffer.alloc(300000, 0x61));
+    // fools only the check: `wc -c` reading the lane file on stdin answers 100; every other `wc` (the copy's, the header's) is real
+    const fool = `wc() { local t; t=$(readlink /proc/self/fd/0 2>/dev/null); if [[ "$t" == "$HOME/.claude-a/CLAUDE.md" ]]; then echo 100; else command wc "$@"; fi; };`;
+    expect(k.spawn(fool)).toEqual([]);
+    expect(refusals(k)).toEqual([`kit-live-refused ${ID}: home-instructions-unreadable`]);
+    expect(fs.existsSync(copyOf(k))).toBe(false);
+    expect(fs.readdirSync(k.dir('.cc-sessions', 'kit', 'run')).filter((n) => n.startsWith(`.${ID}.`) || n.endsWith('.instructions.md'))).toEqual([]);
+    expect(k.spawn()).toEqual([]);   // and without the stub the honest check refuses the same
   });
 
   it('exactly 256 KiB composes', () => {

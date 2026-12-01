@@ -3590,7 +3590,11 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     );
     const revival = await knownId(candidateId, measured.rootNames);
     // Kit W3: a creation is minted with the plain role's kit (a revival keeps the kit its row was minted with: `kit` is mint-only).
-    const route = revival ? routed.route : routeWithKit(deps.coord, deps.fleetState, 'plain', body.project, routed.route);
+    // A creation is a MEASURED absence only (review 4574 F2): `knownId` answers false on an unmeasured listing too (`rootNames`
+    // null), and a kit sent to a standing row makes ccd refuse the whole start, so an unmeasured listing starts with no kit, as
+    // before Kit W3.
+    const created = !revival && measured.rootNames !== null;
+    const route = created ? routeWithKit(deps.coord, deps.fleetState, 'plain', body.project, routed.route) : routed.route;
     if (!revival) {
       if (body.crossPool === true) {
         // REFUSE ON NO EVIDENCE — `capSupported`, never `verbSupported`. A flag

@@ -103,12 +103,17 @@ export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> 
 /** The kit rows' shared confirm line: a package whose bytes are not on the fleet box stops the launch (K14). */
 const kitPackageLine = (who: string, layer: string): string => `${who} whose kit names a package that is not on the fleet box `
   + `will not start. Only the ccrc package is there today, so trim the ${layer} layer to ccrc first.`;
+/** Kit W3's rows (review 4574 F9, F4): what the role loses, and, until the end-to-end re-measure of each role's launch since the
+ *  launch settings changed is recorded (follow-up kit-rig-dialog-remeasure), that it is owed. */
+const kitRoleLines = (who: string, keeps = 'it launches with its kit alone'): string => `${who} loses its account home's own `
+  + `plugins, skills and hooks: ${keeps}. This launch has not been measured end to end since its settings last changed; go live `
+  + 'once that measurement is recorded.';
 /** A row's own line on the Live confirm, beside the stock ones, where it has one. */
 export const LANE_ARM_CONFIRM_EXTRA: Readonly<Partial<Record<LaneArmLane, string>>> = {
   [KIT_LAUNCH_LANE]: kitPackageLine('A reviewer', 'reviewer'),
-  [KIT_LAUNCH_WORKER_LANE]: kitPackageLine('A worker', 'worker'),
-  [KIT_LAUNCH_PLAIN_LANE]: kitPackageLine('A session the console creates', 'plain'),
-  [KIT_LAUNCH_OVERLORD_LANE]: `${kitPackageLine('The Overlord', 'Overlord')} Its layer takes no package with a hook.`,
+  [KIT_LAUNCH_WORKER_LANE]: `${kitPackageLine('A worker', 'worker')} ${kitRoleLines('Each worker')}`,
+  [KIT_LAUNCH_PLAIN_LANE]: `${kitPackageLine('A session the console creates', 'plain')} ${kitRoleLines('Each such session')}`,
+  [KIT_LAUNCH_OVERLORD_LANE]: `${kitPackageLine('The Overlord', 'Overlord')} Its layer takes no package with a hook. ${kitRoleLines('The Overlord', 'it launches with its kit and its profile\'s own hooks and status line')}`,
 };
 
 /** The field of the `GET /api/runs` reply that carries the roster card's switch to the session hook (R-6's "Readers"):
