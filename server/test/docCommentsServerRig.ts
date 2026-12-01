@@ -34,6 +34,8 @@ export function rigIndex(): DocsIndexOk {
 export interface CommentsRig {
   app: FastifyInstance;
   coord: CoordStore;
+  /** The fixture HOME (its `.cc-sessions` is the registry the coordinator reading reads). */
+  home: string;
   /** Every ccd argv the runner was asked, in order. */
   calls: string[][];
   origin: string;
@@ -57,7 +59,7 @@ export async function commentsServer(answer?: (args: string[]) => ExecResult | u
   const deps: Deps = { ...base, cfg: { ...base.cfg, authEnabled: true, cookieSecure: false }, fleetState: state, coord };
   const app = await buildServer(deps);
   await app.ready();
-  return { app, coord, calls, origin: base.cfg.origin };
+  return { app, coord, home, calls, origin: base.cfg.origin };
 }
 
 /** Sign in (204) and answer the session cookie pair. */
