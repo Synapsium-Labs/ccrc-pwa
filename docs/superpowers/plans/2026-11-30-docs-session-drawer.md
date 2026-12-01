@@ -150,8 +150,9 @@ it, so a case with two visits sharing one id could pin a state a real browser ne
   `"<visit>"` and the reader library's position token (`docsPlace.from`) normalised to `"<token>"`, and
   `location.pathname + location.search + location.hash`, never the origin. Why: a visit id is random per visit
   (`places.ts`, `randomVisitId`); the position token is made by the library from an anchor's float offset and the scroll
-  position, which differ across machines, fonts and widths (a jump's token is absent only when no block is in the reading
-  band at the top of the page), while the committed literal must pass in the merge queue on another machine at both widths; and `serveDist`
+  position, which differ across machines, fonts and widths (a jump's token can be absent only if no block is in the
+  reading band at the top of the viewport, under the bar: a necessary condition, not a sufficient one), while the committed
+  literal must pass in the merge queue on another machine at both widths; and `serveDist`
   listens on port 0, so the origin's port changes every run. Normalising, rather than `toMatchObject`, keeps every other key
   in the assertion.
 - [ ] **Step 2: Write the sequence test.** At 390 and 1280 px, on a Docs page with a document that has headings and a
