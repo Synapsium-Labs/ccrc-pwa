@@ -180,7 +180,8 @@ describe('SessionScreen shows the plan', () => {
     render(<SessionScreen id="claude:demo" store={store} />);
     expect(screen.getByText('Building claude_spend_reader')).toBeTruthy();
     expect(screen.getByText('2/5')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    // The task strip's own head: on a phone the overview card's handle is a collapsed button too (wave C).
+    fireEvent.click(screen.getByRole('button', { expanded: false, name: /Building claude_spend_reader/ }));
     expect(screen.getByText('Task 1: least-priv CH user')).toBeTruthy();
   });
   it('a frame whose touchedAt is days old paints the plan headline (D-5372)', () => {
