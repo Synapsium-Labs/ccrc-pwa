@@ -4430,16 +4430,24 @@ button.proj-card-pool::before {
 /* On a phone's detail pane it sits above the screen with the page's own side gutter. */
 .shell-detail > .auth-resume { margin: calc(var(--sp-2) + var(--safe-top)) var(--sp-4) var(--sp-2); }
 /* A phone's session view is one viewport tall (`.chat`'s 100dvh), so a banner above it would push the composer off the
-   bottom. With the banner there, the pane is the viewport's column and the chat takes what is left. */
+   bottom. With the banner there, the pane is the viewport's column and the chat takes what is left. The chat stands in
+   the session pane (`.session-pane`, the overview card's wrapper, `inspector/overview.css`), so the pane is the column's
+   item and is itself a column round the chat. */
 @media (max-width: 899.98px) {
-  .shell-detail:has(> .auth-resume):has(> .chat) {
+  .shell-detail:has(> .auth-resume):has(> .session-pane > .chat) {
     display: flex;
     flex-direction: column;
     height: 100dvh;
   }
   .shell-detail:has(> .auth-resume) > .auth-resume { flex: none; }
+  .shell-detail:has(> .auth-resume) > .session-pane {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
   /* `width`: a column's item with auto side margins (`.chat`'s centring) is sized to its content, not stretched. */
-  .shell-detail:has(> .auth-resume) > .chat {
+  .shell-detail:has(> .auth-resume) > .session-pane > .chat {
     flex: 1 1 auto;
     width: 100%;
     height: auto;

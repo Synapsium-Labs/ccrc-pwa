@@ -1172,6 +1172,7 @@ describe('every stylesheet under src/ is audited', () => {
       'src/kit/kit.css', // the Kit place (Kit W1 B1): every ink beside its ground, the page's --bg-page or a card's --bg-surface
       'src/labels/labels.css', // the label cards on Waiting on you (Overlord W2, the label queue): the section on --bg-page and each card on --bg-raised, self-grounded
       'src/inspector/inspector.css', // the inspector's shared sections (W2 Task S8, D-5474); layout only
+      'src/inspector/overview.css', // the session overview card at a desk (overview card wave B): layout, the chat's own --bg-page and edge, no ink
       'src/overlord/overlord.css', // the Overlord's place (Overlord W1 home B): every ink beside its ground, the page's or a card's --bg-surface
       'src/overlord/overlordChat.css', // the Overlord's chat (Overlord W1 chat): `.oc-chat` sets its own --bg-page and ink, and every rule names it
       'src/readerLab/readerLab.css', // the reader lab page (reader lab plan, Task 10): layout only, no colour of its own

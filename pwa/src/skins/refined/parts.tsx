@@ -10,7 +10,6 @@ import { FleetBanners } from '../../screens/FleetScreen';
 import { PhoneBar } from '../PhoneBar';
 import type { SkinSet } from '../types';
 import { AppBar } from './AppBar';
-import { InspectorRail } from './InspectorRail';
 import { NewFab } from './NewFab';
 import { PhoneHeader } from './PhoneHeader';
 import { SessionChrome } from './SessionChrome';
@@ -51,8 +50,10 @@ export const REFINED_SET: SkinSet = {
   SessionChrome,
   // W2 Task S13b (D-5475): a run of tool entries reads as one plain-language row.
   TranscriptRow,
-  // W2 Task S8 (D-5474): the shared sections in a 320 rail at >=1600, on a session route only.
-  Inspector: InspectorRail,
+  // W2 Task S8 (D-5474) placed the shared sections in a 320 rail at >=1600 here. The session overview card (plan wave B)
+  // holds them in the session pane at every desk width instead, in both skins, so Refined places no inspector; the rail's
+  // file stands until wave F retires the slot.
+  Inspector: null,
   StatusBar: null,
   // Desktop-polish PL10 (D-7952): the shared bottom bar of the console's places, below 900 and outside a session.
   PhoneNav: PhoneBar,

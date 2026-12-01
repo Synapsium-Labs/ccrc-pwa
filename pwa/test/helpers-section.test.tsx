@@ -1,7 +1,7 @@
 // Session helpers H2 (D-8872; spec 2026-11-19-session-helpers-design §4 and §10, Tables 4 to 6, Table 13's H2 row): the
 // Helpers section, drawn from what H1a and H1b put on the frame. It replaces the workflow strip under the transcript and,
-// at 1600 px and up in a skin that places an inspector, sits in the rail instead (the same rule as the mail and task
-// strips: a hidden rail brings it back into the column). Render tests at 360 and 1280 px; the census of words no row may
+// at a desk (900 px and up, either skin), sits in the session overview card instead (session overview card wave B: the
+// same rule as the mail and task strips). Render tests at 360 and 899 px (`WIDE_STRIP`); the census of words no row may
 // say; the glyph each state draws (review 2900 F16: a state left out draws a neutral glyph, never the running one); the
 // tap floor of the fold toggle and the report's links (review 2900 F18); and the report a finished row opens to, asked of
 // the server on demand.
@@ -40,6 +40,11 @@ function stubWidth(width: number): void {
 }
 
 const NOW = Date.parse('2026-11-21T10:00:00.000Z');
+
+/** The widest window that draws the strip under the transcript. From the session overview card's wave B the card holds
+ *  the section at every desk width (900 and up), so the strip's wide form (line 2's desk layout, from 480) is read at 899,
+ *  where 1280 read it before. */
+const WIDE_STRIP = 899;
 const agent = (id: string, o: Partial<AgentHelperView> = {}): AgentHelperView => ({
   id, description: `Measure ${id}`, agentType: 'general-purpose', model: 'Sonnet', effort: 'high', state: 'running',
   startedAt: NOW - 725_000, endedAt: null, lastActivityAt: NOW - 20_000, tokens: 41_000, summary: null, hasReport: false, ...o,
@@ -103,7 +108,7 @@ function line2At(row: Element, width: number): string {
 }
 const plain = (t: string | null): string => (t ?? '').replace(/\u00A0/g, ' ');
 
-for (const width of [360, 1280]) {
+for (const width of [360, WIDE_STRIP]) {
   describe(`${width} px: the section sits in the strips under the transcript`, () => {
     it('Table 4: the head says "Helpers", the counts once, and each not-known line once', () => {
       const s = screenAt(width, {
@@ -267,7 +272,7 @@ for (const width of [360, 1280]) {
 describe('the word census (Table 13, H2): no row says "not confirmed" or "unmeasured"; no fold row is "no longer listed" or "session ended"', () => {
   it('every state drawn, fold open, every workflow fact unmeasured', () => {
     const states: AgentHelperView['state'][] = ['launched', 'running', 'done', 'failed', 'stopped', 'finished', 'unlisted', 'gone', 'unmeasured'];
-    const s = screenAt(1280, {
+    const s = screenAt(WIDE_STRIP, {
       agents: states.map((state, i) => agent(`s-${state}`, {
         description: `Helper number ${i}`, state, endedAt: ['done', 'failed', 'stopped', 'finished'].includes(state) ? NOW - 1_000 * (i + 1) : null, tokens: null,
       })),
@@ -302,7 +307,7 @@ describe('review 2900 F16: each state\'s glyph; a state left out is neutral, nev
   };
   it('the rule, per state', () => {
     const states = Object.keys(GLYPH) as AgentHelperView['state'][];
-    const s = screenAt(1280, { agents: states.map((state) => agent(`g-${state}`, { state, endedAt: ['done', 'failed', 'stopped', 'finished'].includes(state) ? NOW - 1_000 : null })) });
+    const s = screenAt(WIDE_STRIP, { agents: states.map((state) => agent(`g-${state}`, { state, endedAt: ['done', 'failed', 'stopped', 'finished'].includes(state) ? NOW - 1_000 : null })) });
     open(s.section()!);
     fireEvent.click(within(s.section()!).getByRole('button', { name: /Finished · last 10 min/ }));
     for (const state of states) {
@@ -312,7 +317,7 @@ describe('review 2900 F16: each state\'s glyph; a state left out is neutral, nev
     }
   });
   it('a running workflow draws its own glyph in the busy tone; a finished one its last word\'s', () => {
-    const s = screenAt(1280, { workflows: [wf('wf_00000000-aaa'), wf('wf_00000000-bbb', { state: 'failed', endedAt: NOW - 1_000 })] });
+    const s = screenAt(WIDE_STRIP, { workflows: [wf('wf_00000000-aaa'), wf('wf_00000000-bbb', { state: 'failed', endedAt: NOW - 1_000 })] });
     open(s.section()!);
     fireEvent.click(within(s.section()!).getByRole('button', { name: /Finished · last 10 min/ }));
     const g = (id: string): [string | null, string | null] => {
@@ -343,7 +348,7 @@ describe('review 3072 F6 and F7: line 2 breaks only between its groups, and the 
     expect(rule('.helper-prose')).not.toContain('nowrap');
   });
   it('the state and its times are one group, the separators between groups outside it', () => {
-    const s = screenAt(1280, { agents: [RUNNING[0]!] });
+    const s = screenAt(WIDE_STRIP, { agents: [RUNNING[0]!] });
     open(s.section()!);
     const row = s.section()!.querySelector('[data-helper-row="server helper sources"]')!;
     const groups = [...row.querySelectorAll('.helper-fact')].map((g) => plain(g.textContent));
@@ -354,7 +359,7 @@ describe('review 3072 F6 and F7: line 2 breaks only between its groups, and the 
   });
   it('review 3099 F2: every " · " inside a state group is preceded by a no-break space, so a separator ends a line and never starts one', () => {
     for (const frame of [{ agents: [RUNNING[0]!] }, { workflows: [wf('wf_00000000-aaa')] }]) {
-      const s = screenAt(1280, frame);
+      const s = screenAt(WIDE_STRIP, frame);
       open(s.section()!);
       const groups = [...s.section()!.querySelectorAll('.helper-state')];
       expect(groups.length).toBeGreaterThan(0);
@@ -374,7 +379,7 @@ describe('review 3072 F6 and F7: line 2 breaks only between its groups, and the 
     expect(css).toContain('.helper-fact,\n  .helper-word {'); // the shared rule: a fact or word is a block; only a word wider than the line wraps
   });
   it('review 3099 F5: a finished Agent row draws its summary as the wrappable prose part, outside the state group', () => {
-    const s = screenAt(1280, { agents: [DONE] });
+    const s = screenAt(WIDE_STRIP, { agents: [DONE] });
     open(s.section()!);
     fireEvent.click(within(s.section()!).getByRole('button', { name: /Finished/ }));
     const row = s.section()!.querySelector('[data-helper-row="today\'s session panel"]')!;
@@ -391,7 +396,7 @@ describe('review 3072 F6 and F7: line 2 breaks only between its groups, and the 
     expect(rule('.helper-tokens', phone)).toContain('display: none');
   });
   it('review 3072 F14: " · " stands before the tokens, as the mockup draws it (review 3099 F5: the report links\' separator is pinned elsewhere)', () => {
-    const s = screenAt(1280, { agents: [RUNNING[0]!] });
+    const s = screenAt(WIDE_STRIP, { agents: [RUNNING[0]!] });
     open(s.section()!);
     expect(s.section()!.querySelector('.helper-tokens')!.textContent).toBe(' · ↓ 41k');
   });
@@ -415,7 +420,7 @@ describe('the report a finished row opens to (§4.3): asked of the server once, 
   const REPORT = ['one', 'two', 'three', 'four', 'five', 'six'].join('\n');
   /** The real store on an open socket: `sent()` is the ids its asks put on the wire (the store dedupes, review 3072 F4). */
   const opened = (answer?: { report: string | null; cut: boolean }, agents: AgentHelperView[] = [DONE]) => {
-    const s = screenAt(1280, { agents });
+    const s = screenAt(WIDE_STRIP, { agents });
     act(() => { s.store.getState().connect(); });
     act(() => { s.store.getState().apply({ type: 'workflows', workflows: [], agents }); }); // this stream's first frame
     const wire = SENT.get(s.id)!;
@@ -514,7 +519,7 @@ describe('the report a finished row opens to (§4.3): asked of the server once, 
   });
 
   it('a row with no report has nothing to open', () => {
-    const s = screenAt(1280, { agents: [FAILED] });
+    const s = screenAt(WIDE_STRIP, { agents: [FAILED] });
     open(s.section()!);
     fireEvent.click(within(s.section()!).getByRole('button', { name: /Finished · last 10 min/ }));
     const row = s.section()!.querySelector('[data-helper-row="the mockup"]')!;
@@ -524,15 +529,17 @@ describe('the report a finished row opens to (§4.3): asked of the server once, 
 
 describe('review 3014 F13: absent agents draws nothing', () => {
   it('a frame with no rows (an older server, or none): no section, no "none" (a characterization pin: main draws nothing too)', () => {
-    const s = screenAt(1280, {});
+    const s = screenAt(WIDE_STRIP, {});
     expect(s.section()).toBeNull();
     expect(s.container.textContent).not.toMatch(/no helpers|Helpers · none/);
   });
 });
 
-describe('the rail at 1600 px and up (one instance per width)', () => {
+describe('the card at a desk, and the rail (one instance per width)', () => {
   const ID = 'lane-a-project-a-h2-rail';
-  it('at >=1600 in Refined the column draws no Helpers strip; below it, and in a skin with no inspector, it does', () => {
+  // Session overview card, wave B (B3): the card in the session pane holds the section at every desk width in both skins,
+  // so the column draws no Helpers strip from 900 up; below it the strip stays.
+  it('at a desk, in either skin, the column draws no Helpers strip; below 900 it does', () => {
     const store = sessionWith(`${ID}-col`, { agents: RUNNING });
     const at = (width: number, set = REFINED_SET): boolean => {
       stubWidth(width);
@@ -544,10 +551,13 @@ describe('the rail at 1600 px and up (one instance per width)', () => {
     };
     expect(at(1600)).toBe(false);
     expect(at(1920)).toBe(false);
-    expect(at(1599)).toBe(true);
+    expect(at(1599)).toBe(false);
+    expect(at(900)).toBe(false);
+    expect(at(899)).toBe(true);
     expect(at(360)).toBe(true);
     expect(INSTRUMENT_SET.Inspector).toBeNull();
-    expect(at(1920, INSTRUMENT_SET)).toBe(true);
+    expect(at(1920, INSTRUMENT_SET)).toBe(false);
+    expect(at(360, INSTRUMENT_SET)).toBe(true);
   });
 
   it('the rail\'s Helpers section reads the route\'s session store: the same head and rows, always open', () => {

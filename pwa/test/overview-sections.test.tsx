@@ -21,7 +21,9 @@ import { OverviewDoorsSection } from '../src/inspector/OverviewDoorsSection';
 import { OverviewSections } from '../src/inspector/OverviewSections';
 import { ProgrammeSection } from '../src/inspector/ProgrammeSection';
 import { SessionSection } from '../src/inspector/SessionSection';
-import { OVERVIEW_DOOR_IDS, SESSION_CHIP_KINDS, sessionSectionShows } from '../src/inspector/overviewWords';
+import {
+  OVERVIEW_DOOR_IDS, SESSION_CHIP_KINDS, sessionSectionShows, type SessionChipKind,
+} from '../src/inspector/overviewWords';
 import { navigate } from '../src/lib/router';
 import { setSkin } from '../src/lib/skin';
 import { sessionHeaderView, type HeaderChip, type SessionHeaderView } from '../src/session/sessionHeaderView';
@@ -135,7 +137,10 @@ describe('the Session section (A3)', () => {
 
   it('draws for each of its chips alone, and nothing over a view with none of them', () => {
     const view = viewOf({ session: row(), now: NOW });
-    const samples: Record<(typeof SESSION_CHIP_KINDS)[number], HeaderChip> = {
+    // Wave B, B0 (review 4450 F3): typed over the header's chip kinds less those other sections hold (`SessionChipKind`),
+    // not over the list under test, so a kind the header gains and the Session section forgets is a compile error here
+    // (the type check is the red), and `SESSION_CHIP_KINDS` is derived from the same complete table.
+    const samples: Record<SessionChipKind, HeaderChip> = {
       lane: { kind: 'lane', text: 'lane-a', title: undefined },
       restart: { kind: 'restart', text: 'restarted', title: 'restarted', cause: 'unknown' as never },
       repo: { kind: 'repo', text: 'org-a/repo-a' },
@@ -144,6 +149,9 @@ describe('the Session section (A3)', () => {
       effort: { kind: 'effort', text: 'high', ultra: false, queued: false },
       branch: { kind: 'branch', text: 'ws/ws-a' },
     };
+    // The list is the table's, in the fact chips' order, and every sample kind is in it.
+    expect([...SESSION_CHIP_KINDS]).toEqual(['lane', 'restart', 'repo', 'archived', 'model', 'effort', 'branch']);
+    expect([...SESSION_CHIP_KINDS].sort()).toEqual(Object.keys(samples).sort());
     for (const kind of SESSION_CHIP_KINDS) {
       const alone: SessionHeaderView = { ...view, chips: [samples[kind]] };
       expect(sessionSectionShows(alone), kind).toBe(true);
@@ -155,6 +163,12 @@ describe('the Session section (A3)', () => {
     const held = viewOf({ session: row({ held: 'waiting on the schema decision' }), now: NOW });
     const detailsAlone: SessionHeaderView = { ...held, chips: held.chips.filter((c) => c.kind === 'status' || c.kind === 'details') };
     expect(sessionSectionShows(detailsAlone)).toBe(true);
+    // Wave B, ruling B: while the card leaves the details to the header (`details={false}`), a details row alone is not
+    // enough, and the section draws nothing over it.
+    expect(sessionSectionShows(detailsAlone, false)).toBe(false);
+    const chipsOnly = render(<SessionSection view={detailsAlone} details={false} />);
+    expect(chipsOnly.container.innerHTML).toBe('');
+    chipsOnly.unmount();
     const none: SessionHeaderView = { ...view, chips: view.chips.filter((c) => c.kind === 'status' || c.kind === 'pr') };
     expect(sessionSectionShows(none)).toBe(false);
     const { container } = render(<SessionSection view={none} />);

@@ -112,7 +112,7 @@ function Harness(p: {
 /** The palette's context on a Docs page, open. */
 const paletteCtx: CommandContext = {
   path: '/docs/demo/specs/a.md', sessions: [], runs: [], navigate: () => {}, setSkin: () => {}, setTheme: () => {}, setCharacter: () => {},
-  openShortcuts: () => {}, openNewSession: () => {}, openPalette: () => {}, paletteOpen: true, session: null, inspector: null,
+  openShortcuts: () => {}, openNewSession: () => {}, openPalette: () => {}, paletteOpen: true, session: null, overview: null,
   home: { place: 'fleet', why: 'not-advertised' }, overlordShown: false,
 };
 

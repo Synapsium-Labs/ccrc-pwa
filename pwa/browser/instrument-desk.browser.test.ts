@@ -177,7 +177,7 @@ async function open(theme: string, width: number, height: number, route: string,
 
 describe('no empty fourth column', () => {
   for (const theme of THEMES) {
-    it(`at 1600 the session's reading column is the pane and the detail reaches the viewport's right edge (${theme})`, async () => {
+    it(`at 1600 the session's reading column is the pane beside the overview card and the detail reaches the viewport's right edge (${theme})`, async () => {
       const { ctx, page, errors } = await open(theme, 1600, 900, SESSION_ROUTE);
       try {
         await page.waitForSelector('.composer', { timeout: 20_000 });
@@ -187,6 +187,7 @@ describe('no empty fourth column', () => {
             tracks: getComputedStyle(document.querySelector('.app-shell')!).gridTemplateColumns.split(' '),
             detailRight: Math.round(detail.right),
             composerW: Math.round(document.querySelector('.composer')!.getBoundingClientRect().width),
+            cardW: Math.round(document.getElementById('overview')?.getBoundingClientRect().width ?? 0),
             inspectors: document.querySelectorAll('aside.shell-inspector').length,
             sideScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           };
@@ -195,7 +196,10 @@ describe('no empty fourth column', () => {
         // the Inspector part.
         expect(m.tracks, 'grid tracks').toEqual(['420px', '1180px']);
         expect(m.inspectors, 'Instrument places no inspector yet').toBe(0);
-        expect(m.composerW, 'the reading column: the whole detail pane (D-8059)').toBe(1180);
+        // From the session overview card's wave B the pane holds the chat and, beside it, the card's 320 column (a pane of 1180
+        // is a column's, from 1040): the reading column is the pane less the card.
+        expect(m.cardW, "the overview card's column").toBe(320);
+        expect(m.composerW, 'the reading column: the detail pane less the card (D-8059; overview card wave B)').toBe(1180 - 320);
         expect(m.detailRight, "the detail reaches the viewport's right edge").toBe(1600);
         expect(m.sideScroll).toBe(0);
         expect(errors).toEqual([]);

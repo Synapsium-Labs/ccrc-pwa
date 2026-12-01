@@ -4,6 +4,7 @@
 // here is in every skin, the palette and the shortcut sheet at once.
 import type { FleetSession, RunSummary } from '../../../shared/api';
 import type { Character as CharacterName } from '../../../shared/face';
+import type { OverviewPlacement } from '../inspector/overviewPlacement';
 import type { HomeAnswer } from '../overlord/homePlace';
 
 /** Instrument's command field's words and accessible name (`TopBar.tsx`). The palette's words live here, beside what
@@ -43,9 +44,10 @@ export interface CommandContext {
   /** The session screen's flows (`SessionFlows`, W2 Task S2d), while one is mounted: null elsewhere, so a session
    *  command is offered only on a session route. */
   session: SessionCommandTarget | null;
-  /** The inspector rail's flip (`InspectorRail`, desktop polish T3e, D-6385), while a part places one: null elsewhere,
-   *  so its command is offered only where there is a rail to show or hide. */
-  inspector: InspectorCommandTarget | null;
+  /** The overview card's fold and open (`OverviewCard`, session overview card wave B; it replaces the inspector rail's
+   *  flip, desktop polish T3e, D-6385), while a session screen places a card: null elsewhere, so its command is offered
+   *  only where there is a card to show or hide. */
+  overview: OverviewCommandTarget | null;
 }
 
 /** What a session command reaches (D-5466): the open session's flows, which say whether an item is offered (its
@@ -55,9 +57,11 @@ export interface SessionCommandTarget {
   run: (id: string) => void;
 }
 
-/** What the inspector command reaches: whether the rail is shown now, and the one flip that shows or hides it. */
-export interface InspectorCommandTarget {
-  shown: boolean;
+/** What the overview command reaches: where the card stands, whether it is open now, and the one toggle that opens it or
+ *  folds it (a column to its rail, a floating card closed). */
+export interface OverviewCommandTarget {
+  placement: OverviewPlacement;
+  open: boolean;
   toggle: () => void;
 }
 

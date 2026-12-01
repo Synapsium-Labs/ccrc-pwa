@@ -2,8 +2,9 @@
 //
 // jsdom lays nothing out, so this file holds what Chrome computes for one session whose transcript has a 900-word
 // paragraph, a 300-column fenced block and a six-column table in one assistant turn, then a long user turn, with the
-// inline ask up (`test/askFixtures.ts`'s fixture 1), at 1280, 1600 (Refined with its inspector rail and without it),
-// 2560 and 390, in both skins, Phosphor & Ink:
+// inline ask up (`test/askFixtures.ts`'s fixture 1), at 1280, 1600 (Refined with the overview card's column open and
+// folded: session overview card wave B, where the inspector rail and its hiding stood), 2560 and 390, in both skins,
+// Phosphor & Ink:
 //   - "the column is the cap or the pane": `.chat-item` is Refined's 1200 px or the pane, whichever is narrower, and
 //     Instrument's whole pane;
 //   - "prose is held to the chat measure from the column's left edge": the paragraph is the skin's chat prose measure
@@ -34,7 +35,8 @@ import { fleetSession } from '../test/fleetFixture';
 import { ASKER_PROJECT, ASKER_SESSION, askFixture } from '../test/askFixtures';
 import { servedSocket } from '../test/wirePairing';
 
-/** The spec's values (§2.1): the column's cap in px (null: the pane), and the chat prose measure in ch. */
+/** The spec's values (§2.1): the column's cap in px (null: the pane), and the chat prose measure in ch. `rail` is, from
+ *  the overview card's wave B, whether the card's column is open beside the chat (a 1600 window's pane is a column's). */
 const SPEC: Readonly<Record<string, { cap: number | null; proseCh: number }>> = {
   [REFINED]: { cap: 1200, proseCh: 90 },
   [INSTRUMENT]: { cap: null, proseCh: 100 },
@@ -45,8 +47,8 @@ const VIEWS: View[] = [REFINED, INSTRUMENT].flatMap((skin) => [
   ...[1280, 1600, 2560, 390].map((width) => ({ skin, theme: PHOSPHOR, width, rail: skin === REFINED && width === 1600 })),
   ...(skin === REFINED ? [{ skin, theme: PHOSPHOR, width: 1600, rail: false }] : []),
 ]);
-const named = (v: View): string => `${v.skin}, ${v.theme}, ${v.width}px${v.width === 1600 && v.skin === REFINED ? (v.rail ? ', inspector rail' : ', rail hidden') : ''}`;
-const slug = (v: View): string => `${v.skin}-${v.theme}-${v.width}${v.width === 1600 && v.skin === REFINED ? (v.rail ? '-rail' : '-norail') : ''}`;
+const named = (v: View): string => `${v.skin}, ${v.theme}, ${v.width}px${v.width === 1600 && v.skin === REFINED ? (v.rail ? ', overview card open' : ', overview card folded') : ''}`;
+const slug = (v: View): string => `${v.skin}-${v.theme}-${v.width}${v.width === 1600 && v.skin === REFINED ? (v.rail ? '-card' : '-folded') : ''}`;
 
 // ---- the fixture: one session, neutral names -------------------------------------------------------------------------
 const NOW = 1_792_362_479;
@@ -148,14 +150,14 @@ async function openAndMeasure(view: View): Promise<{ measured: Measure; errors: 
     await opened.page.waitForSelector('.chat-item .msg-user', { timeout: 30_000 });
     if (view.width >= 900) await opened.page.waitForSelector('[data-ask-surface="inline"]', { timeout: 30_000 });
     if (view.skin === REFINED && view.width === 1600) {
-      await opened.page.waitForSelector('[data-command="toggle-inspector"]', { timeout: 20_000 });
-      const shown = await opened.page.evaluate(() => document.querySelector('.ref-inspector') !== null);
+      await opened.page.waitForSelector('.chat-head [data-command="toggle-overview"]', { timeout: 20_000 });
+      const shown = await opened.page.evaluate(() => document.querySelector('#overview[data-open="true"]') !== null);
       if (shown !== view.rail) {
-        await opened.page.locator('[data-command="toggle-inspector"]').click();
-        await opened.page.waitForFunction((want) => (document.querySelector('.ref-inspector') !== null) === want, view.rail);
+        await opened.page.locator('.chat-head [data-command="toggle-overview"]').click();
+        await opened.page.waitForFunction((want) => (document.querySelector('#overview[data-open="true"]') !== null) === want, view.rail);
       }
     }
-    await opened.page.waitForTimeout(800); // the first layout, the fonts and the rail's transition settle
+    await opened.page.waitForTimeout(800); // the first layout, the fonts and the card's column settle
     const shots = process.env['CCRC_SHOTS'];
     if (shots !== undefined && shots !== '') {
       mkdirSync(shots, { recursive: true });
@@ -195,7 +197,7 @@ async function openAndMeasure(view: View): Promise<{ measured: Measure; errors: 
       const ask = document.querySelector('[data-ask-surface="inline"]');
       const doc = document.documentElement;
       return {
-        rail: document.querySelector('.ref-inspector') !== null,
+        rail: document.querySelector('#overview[data-open="true"]') !== null,
         pane: parent.clientWidth - parseFloat(ps.paddingLeft) - parseFloat(ps.paddingRight),
         column: { left: r.left, right: r.right, width: r.width },
         content: { left: r.left + padL, right: r.right - padR, width: r.width - padL - padR },
@@ -244,7 +246,7 @@ describe('the chat at a desk: a wide column, prose held to a measure (D-8059)', 
       if (desk) {
         it('the column is the cap or the pane', () => {
           const m = measured!;
-          if (view.skin === REFINED && view.width === 1600) expect(m.rail, 'premise: the rail is as the view says').toBe(view.rail);
+          if (view.skin === REFINED && view.width === 1600) expect(m.rail, 'premise: the card is as the view says').toBe(view.rail);
           const cap = SPEC[view.skin]!.cap;
           near(m.column.width, cap === null ? m.pane : Math.min(cap, m.pane), 'the column');
         });
@@ -276,7 +278,7 @@ describe('the chat at a desk: a wide column, prose held to a measure (D-8059)', 
           near(m.bubble.right, m.content.right, 'the bubble\'s right edge');
           expect(m.bubble.width, `the bubble (${m.bubble.width}) against 70% of ${m.content.width}`).toBeLessThanOrEqual(0.7 * m.content.width + 1);
           // Fix round 1, F2: a user turn is never wider than the reply beside it (Instrument 2560, Refined 2560 and
-          // Refined 1600 with the rail hidden are where 70% of the column passes the prose).
+          // Refined 1600 with the card folded are where 70% of the column passes the prose).
           expect(m.bubble.width, `the bubble (${m.bubble.width}) against the paragraph (${m.paragraph.width})`).toBeLessThanOrEqual(m.paragraph.width + 1);
           // 80 words fill the bubble, so it reaches its cap: 85%, or a bare 70%, is wider than this where it binds.
           near(m.bubble.width, Math.min(0.7 * m.content.width, m.proseMeasure), 'the bubble at its cap');

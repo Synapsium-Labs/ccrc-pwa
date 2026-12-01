@@ -4,7 +4,7 @@
 // RED FIRST, and what each case catches:
 //   a clear that empties the slot whoever published last ............ "a stale clear leaves a newer value published"
 //   a publish that tells no reader .................................. "every reader is told of each publish"
-//   either owner keeping a slot of its own ........................... "SessionFlows and the inspector publish through it"
+//   either owner keeping a slot of its own ........................... "SessionFlows, the overview card and the composer keys…"
 // A reader that is never removed on unmount survives these cases (it is called and changes nothing); measured, not
 // guarded.
 import { readFileSync } from 'node:fs';
@@ -41,9 +41,10 @@ describe('createTargetSlot', () => {
   });
 
   // Desktop polish wave 210 (review 4419 A3): the composer's keys (`session/composerKeys.ts`) are the slot's third user.
-  it('SessionFlows, the inspector and the composer keys publish through it, with no slot of their own', () => {
+  // Session overview card, wave B (B2): the overview card's target took the inspector rail's place in the slot.
+  it('SessionFlows, the overview card and the composer keys publish through it, with no slot of their own', () => {
     const src = path.join(import.meta.dirname, '..', 'src');
-    for (const file of ['session/SessionFlows.tsx', 'inspector/inspectorShown.ts', 'session/composerKeys.ts']) {
+    for (const file of ['session/SessionFlows.tsx', 'inspector/overviewTarget.ts', 'session/composerKeys.ts']) {
       const code = readFileSync(path.join(src, file), 'utf8');
       expect(code, file).toMatch(/\bcreateTargetSlot</);
       expect(code, `${file}: no target variable of its own`).not.toMatch(/^let target\b/m);

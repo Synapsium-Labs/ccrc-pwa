@@ -1,5 +1,9 @@
-// Whether the right-side inspector is shown (desktop polish T3e, D-6385): one choice per device, one derived fact, and
-// the one slot that lets the command layer reach the part that places the rail.
+// Whether the right-side inspector is shown (desktop polish T3e, D-6385): one choice per device and one derived fact.
+//
+// THE RAIL IS UNPLACED (session overview card, plan wave B): the overview card in the session pane holds what the rail
+// held, Refined's set places no inspector, and the command target slot moved to `overviewTarget.ts` with
+// `toggle-overview`. What is left here is read by the frame's `data-inspector` alone until wave F retires the choice and
+// its storage key.
 //
 // THE CHOICE is `ccrc-inspector` in `localStorage`, and only the exact word `hidden` hides: absent, any other value and
 // storage that throws all read as shown, so a first visit, a private window and a value a later build writes all draw
@@ -7,16 +11,10 @@
 // refuses still toggle for the page; it just will not survive a reload. The choice is applied in memory first, as `setSkin`'s is, but with the catch the order
 // changes nothing (measured under C12: writing first stays green). Nothing else reads or writes the key.
 //
-// THE SHOWN FACT is `useInspectorShown()`: the rail's width AND the choice. The rail, `SessionScreen`'s strips rule and
-// the frame's `data-inspector` attribute all read it, so a hidden rail brings the task and mail strips back into the
-// column and each is mounted once at any width.
-//
-// THE TARGET SLOT is the shared one `SessionFlows` uses too (`command/targetSlot.ts`): the command layer is mounted
-// above the frame and the rail inside it, so the rail publishes `{ shown, toggle }` while it is placeable, shown or
-// hidden, and the layer and the header's toggle subscribe. One slot: one rail is mounted at a time.
-import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
-import type { InspectorCommandTarget } from '../command/registry';
-import { createTargetSlot } from '../command/targetSlot';
+// THE SHOWN FACT is `useInspectorShown()`: the rail's width AND the choice. The rail (unplaced) and the frame's
+// `data-inspector` attribute read it; `SessionScreen`'s strips rule reads the overview card's placement instead
+// (`overviewHoldsStrips`, wave B).
+import { useSyncExternalStore } from 'react';
 import { readKey, writeKey } from '../lib/storage';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { INSPECTOR_QUERY } from './useInspectorSession';
@@ -75,24 +73,4 @@ export function useInspectorShown(): boolean {
   const wide = useMediaQuery(INSPECTOR_QUERY);
   const hidden = useInspectorHidden();
   return wide && !hidden;
-}
-
-// THE TARGET THE COMMAND LAYER AND THE HEADER'S TOGGLE READ, in the shared slot (`command/targetSlot.ts`).
-const slot = createTargetSlot<InspectorCommandTarget>();
-
-/** The placed inspector's command target, or null where none is placed (`CommandLayer`'s `ctx.inspector`, and the
- *  header toggle's mount condition). */
-export function useInspectorCommandTarget(): InspectorCommandTarget | null {
-  return slot.useValue();
-}
-
-/** Publish `next` while the calling part is mounted (null while it is not placeable). A change replaces the slot in
- *  place, with no empty moment between, and an unmount clears it only if it is still the one published. */
-export function usePublishInspectorTarget(next: InspectorCommandTarget | null): void {
-  const latest = useRef(next);
-  useLayoutEffect(() => {
-    latest.current = next;
-    slot.publish(next);
-  }, [next]);
-  useLayoutEffect(() => () => slot.clear(latest.current), []);
 }

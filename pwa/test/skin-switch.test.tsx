@@ -484,13 +484,12 @@ describe('a reader following a running turn', () => {
  *  More sheet, its quick bar's sheets and its inspector overlay if they close. */
 export const SWITCH_CLOSES: Readonly<Record<string, string>> = {};
 
-// Desktop polish T3e (D-6385): the inspector's hidden choice is the device's, kept in `inspectorShown.ts` and in
-// storage, never in a part a switch replaces. Red when the choice lives in the rail's own state: Instrument's set
-// places no rail, so the choice would be lost on the way there and back.
-describe('the inspector choice', () => {
-  it("the inspector's hidden choice survives a switch and a switch back", async () => {
-    const { INSPECTOR_STORAGE_KEY, resetInspectorChoiceForTests } = await import('../src/inspector/inspectorShown');
-    resetInspectorChoiceForTests();
+// Session overview card, wave B (B3; it replaces T3e's inspector choice case, D-6385): the card lives in the session
+// screen's pane, which a switch keeps, so a column folded for this visit stays folded across a switch and back, and the
+// composer keeps its node with the pane wrapped around the chat. Red when the card is mounted by a skin's part, or the
+// pane is keyed by the skin.
+describe("the overview card's fold", () => {
+  it('a folded column stays folded across a switch and a switch back, and the composer keeps its node', () => {
     vi.stubGlobal('matchMedia', (q: string) => {
       const min = /min-width:\s*(\d+)px/.exec(q);
       return {
@@ -499,23 +498,29 @@ describe('the inspector choice', () => {
         addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
       };
     });
+    // The pane measures as a column's (jsdom lays nothing out): its mount read. Set on HTMLElement over Element's own
+    // getter, and deleted after, so Element's answers again.
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true, get(this: HTMLElement) { return this.classList.contains('session-pane') ? 1400 : 0; },
+    });
     try {
       openSession(WS);
-      const rail = (): boolean => document.querySelector('.ref-inspector') !== null;
-      const door = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-command='toggle-inspector']");
-      expect(rail(), 'shown to begin with').toBe(true);
+      const open = (): string | null => document.getElementById('overview')?.getAttribute('data-open') ?? null;
+      const door = (): HTMLElement | null => document.querySelector<HTMLElement>(".chat-head [data-command='toggle-overview']");
+      const composer = document.querySelector('.composer-measure');
+      expect(open(), 'open to begin with').toBe('true');
       fireEvent.click(door()!);
-      expect(rail()).toBe(false);
+      expect(open()).toBe('false');
       toInstrument();
-      expect(door(), 'Instrument places none').toBeNull();
-      act(() => { setSkin(REFINED); });
-      expect(rail(), 'still hidden after the way back').toBe(false);
+      expect(open(), 'still folded in Instrument').toBe('false');
       expect(door()!.getAttribute('aria-expanded')).toBe('false');
-      expect(localStorage.getItem(INSPECTOR_STORAGE_KEY)).toBe('hidden');
+      act(() => { setSkin(REFINED); });
+      expect(open(), 'still folded after the way back').toBe('false');
+      expect(document.querySelector('.composer-measure'), 'the composer kept its node').toBe(composer);
       fireEvent.click(door()!);
-      expect(rail(), 'and it shows again').toBe(true);
+      expect(open(), 'and it opens again').toBe('true');
     } finally {
-      resetInspectorChoiceForTests();
+      Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
     }
   });
 });
