@@ -1,7 +1,7 @@
 // One project's landing line as its project card shows it since desktop polish wave 216 (plan wave E3, the coordinator's
 // ruling 4): one line, "N in the landing line", that opens the line itself in a sheet. The session overview card's
-// Landing section draws the line too (wave 218, plan wave E2); the marker keeps a line with no open session reachable. L4: the words and the choice are `landingMarkerOf`'s (`landingLineView.ts`); this draws them and
-// owns the sheet.
+// Landing section draws the line too (wave 218, plan wave E2); the marker keeps a line with no open session reachable.
+// L4: the words and the choice are `landingMarkerOf`'s (`landingLineView.ts`); this draws them and owns the sheet.
 //
 // - The sheet holds the same `LandingLine`, fed by the same poll state and reload the card is handed (the chrome's one
 //   poll), so the pause control, the Withdraw doors and the fold-state key (`foldState.ts`) work as they do anywhere the
@@ -13,7 +13,7 @@
 //   showed, so the sheet keeps its opener, and a re-read that empties the line says so in the sheet until the operator
 //   closes it. Closed with nothing to say, the marker is gone, and the focus that fell to the page goes to the card.
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode, Ref, RefObject } from 'react';
+import type { FocusEventHandler, ReactNode, Ref, RefObject } from 'react';
 import { Button, Sheet } from '@ccrc/ui';
 import { LandingLine } from './LandingLine';
 import { landingMarkerOf, type LandingCardState } from './landingLineView';
@@ -31,9 +31,13 @@ export interface LandingMarkerProps {
 
 /** The sentence saying a line it held has emptied, focusable from script: the line's focus fallback wherever an emptied
  *  line is still shown, the marker's open sheet (fix round 1, F1) and the overview card's Landing section (wave 218). One
- *  leaf, written once (`markup-census`). */
-export function LandingEmpty({ ref }: { ref: Ref<HTMLParagraphElement> }): ReactNode {
-  return <p ref={ref} tabIndex={-1} className="landing-marker-empty">{MARKER_EMPTY}</p>;
+ *  leaf, written once (`markup-census`). The Landing section reads where its focus goes (fix round 1, F1). */
+export function LandingEmpty({ ref, onFocus, onBlur }: {
+  ref: Ref<HTMLParagraphElement>;
+  onFocus?: FocusEventHandler<HTMLParagraphElement>;
+  onBlur?: FocusEventHandler<HTMLParagraphElement>;
+}): ReactNode {
+  return <p ref={ref} tabIndex={-1} className="landing-marker-empty" onFocus={onFocus} onBlur={onBlur}>{MARKER_EMPTY}</p>;
 }
 
 export function LandingMarker({ project, state, onReload, focusFallback }: LandingMarkerProps): ReactNode {

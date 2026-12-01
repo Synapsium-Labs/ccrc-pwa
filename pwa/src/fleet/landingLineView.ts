@@ -242,7 +242,8 @@ export function landingMarkerOf(state: LandingCardState | undefined): string | n
 
 /** What the overview card's Landing section draws (desktop polish wave 218, plan wave E2; the coordinator's ruling A).
  *  `line` while the project's line has something to say (the marker's own test, `landingMarkerOf`). Otherwise it turns on
- *  whether the section has drawn a line in this card's visit: before, `nothing`, for a line not read yet or with nothing to
+ *  whether the section has drawn a line in this card's visit (a fact the card holds across folds, closes and crossings,
+ *  `useLandingVisit`, fix round 1 F2): before, `nothing`, for a line not read yet or with nothing to
  *  say; after, `emptied`: the section outlives the line for the rest of the visit, saying so, so a withdraw sheet open
  *  over it stays mounted and the line's focus fallback is still in the card when the sheet closes. A project gone from the
  *  poll's set after a draw (no read now) reads `emptied` too: the outliving rule, not a measured empty line; the open

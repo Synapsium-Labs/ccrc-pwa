@@ -10,12 +10,13 @@
 // cards' known projects) is polled and its card draws the marker; a project the tree does not name is never read, though
 // the reader would answer a line for it. The set built without the known projects reds it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { FleetSession, UpdatesView } from '../../shared/api';
 import { FleetCards } from '../src/fleet/FleetCards';
 import { resetLandingLineOpen } from '../src/fleet/foldState';
+import { LINE_TITLE } from '../src/fleet/landingWords';
 import { LANDING_LINE_POLL_MS } from '../src/fleet/useLandingLines';
 import { OverviewCard } from '../src/inspector/OverviewCard';
 import { api } from '../src/lib/api';
@@ -89,9 +90,12 @@ describe('one landing poll per project (wave 216, review 4533 F3; wave 218, the 
   it('a desk with the left panel and a session open, its card\'s Landing section drawn, reads each project once on mount and once per tick', async () => {
     renderFleet(<Desk />, fleetStore());
     await flush();
-    expect(document.querySelector('#overview [data-section="landing-line"]'), 'the card\'s Landing section is drawn').not.toBeNull();
-    expect(document.querySelector('#overview [data-mine]')?.textContent ?? document.querySelector('#overview .landing-line-summary')?.textContent)
-      .toContain('#104');
+    const s = document.querySelector<HTMLElement>('#overview [data-section="landing-line"]');
+    expect(s, 'the card\'s Landing section is drawn').not.toBeNull();
+    // The session's own row (round 1, A4): the line opened, its PR's row marked, not the rolled-up summary's words.
+    fireEvent.click(within(s!).getByRole('button', { name: LINE_TITLE }));
+    const mine = [...s!.querySelectorAll('[data-mine]')];
+    expect(mine.map((r) => r.querySelector('.landing-line-pr')?.textContent), 'the session\'s PR row is marked').toEqual(['#104']);
     expect([...new Set(reads)].sort(), 'only the projects the cards name').toEqual(['project-a', 'project-b']);
     expect(counts(), 'one read each on mount').toEqual({ a: 1, b: 1, c: 0 });
     await act(async () => { vi.advanceTimersByTime(LANDING_LINE_POLL_MS); });

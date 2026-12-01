@@ -689,7 +689,7 @@ for (const skin of [REFINED, INSTRUMENT]) {
     describe(`the overview card's Landing section (wave 218), ${skin} ${theme}`, () => {
       for (const width of [390, 1440]) {
         const where = width < 900 ? 'the sheet' : 'the column';
-        it(`at ${width}px, in ${where}: the line with the session's PR marked; Done after the last withdraw keeps the section and the focus`, async () => {
+        it(`at ${width}px, in ${where}: the line with the session's PR marked; Done after the last withdraw keeps the section and the focus; the card's visit keeps it, and a line that fills again takes the focus (round 1)`, async () => {
           const c = fiveLine();
           const only = entry('project-c', 301);
           c.answers['project-c'] = () => line('project-c', [only]);
@@ -744,6 +744,34 @@ for (const skin of [REFINED, INSTRUMENT]) {
             expect(await section.evaluate((s) => s.contains(document.activeElement)), 'the focus is inside the section after Done').toBe(true);
             if (width < 900) {
               expect(await card.evaluate((d) => d.contains(document.activeElement)), 'and inside the sheet').toBe(true);
+            }
+
+            // Fix round 1, F2: the card's visit holds the section, so closing the card and opening it again (the sheet by
+            // Escape and the handle, the column folded and unfolded by `i`) draws the section with its sentence again.
+            if (width < 900) {
+              await page.keyboard.press('Escape');
+              await card.waitFor({ state: 'detached' });
+              await page.locator('.chat .overview-handle').click();
+              await card.waitFor();
+            } else {
+              await page.keyboard.press('i');
+              await page.locator('#overview[data-open="false"]').waitFor();
+              await page.keyboard.press('i');
+              await page.locator('#overview[data-placement="column"][data-open="true"]').waitFor();
+            }
+            await section.getByText('Nothing is in the landing line now.').waitFor();
+
+            // Fix round 1, F1: the line fills again while the focus rests on the sentence; the focus moves to the line's
+            // disclosure, never the page or the sheet's panel.
+            await section.locator('.landing-marker-empty').focus();
+            c.answers['project-c'] = () => line('project-c', [entry('project-c', 302)]);
+            await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+            await region.waitFor();
+            await page.waitForTimeout(600);
+            expect(await button(region, 'Landing line').evaluate((b) => b === document.activeElement), 'the focus is on the line\'s disclosure')
+              .toBe(true);
+            if (width < 900) {
+              expect(await card.evaluate((d) => d.contains(document.activeElement)), 'inside the sheet').toBe(true);
             }
             expect(errors).toEqual([]);
           } finally {
