@@ -60,6 +60,48 @@ own scope, so it was never a departure, and asking the operator about it is §11
   §3.3).
 - The rig emitter's new text option and the parallel-calls placement arm of PR 0's reader (spec §7).
 
+Round 3's carries (review 4596), for the build plan; this revision does not fix them:
+
+- Q3 option (c) names no cost (it leaves the operator's direction unmet and §9's measured waits in place), and answer (b)
+  removes Q1's question, since no body is shown for any sender.
+- Figure 2 still reads "busy or waiting" and shows tombstone then one read; §3.3 and §3.5 say "waiting with no recorded
+  ask" and read, tombstone, read again. The decisions table's T1 row here says "busy or waiting" too.
+- §3.5's "the one residual" and §3.3's "the one remaining window" are not one each. An empty file can also be a
+  `writeB64` in flight (it truncates, then writes), which a `Stop` listing may tombstone with its receipt unread; and on
+  the nudge path a `Stop` between the tombstone and the second read can remove a receipt, so the mail may be shown twice.
+  Both are bounded and inside at-least-once. §3.6's "Q1 narrows what is shown to fixed fields" should read "Q1 narrows a
+  peer's mail to sender and subject, or Q3 is answered (b)".
+- Appendix A's intro says only headings gained an `A.` prefix, but A.1.2's heading is new and A.4 and A.6 sit one level
+  lower.
+- This note's opening line, its T14 reason ("read", where the spec says "shown") and the
+  `revision-1-kept-as-appendix` row (no A.1.2, "about 28 lines" against 27) are stale.
+- §6's stall-watch red case: deleting the `deliveredAt` write reds coord-deaf, and deleting the state move reds
+  coord-blocked (`stallCoordHeld` reads the state only); each half needs its own mutation.
+- §3.4 step 3's Shadow skip needs the mode, which lives in the header: carry the mode in the file name, or state the scan
+  and its cost (up to eight bounded reads per call) in §3.9.
+- §3.2's 3,268 has 20 bytes of unexplained slack (measured worst block 3,142, or 3,154 with nine-backtick fences); name
+  it or drop it.
+- `MAIL_REPLAY_MS` is defined in `shared/api.ts`, not `delivery.ts` as §1.1 says.
+- Staging needs its own handover test: export `HANDOVER_STATES` (module-private in `renewalFeed.ts`) or a named
+  predicate beside `renewalHoldsMail`, and share it. A failed generation read holds nothing at the gate, so staging holds
+  that pass.
+- Say whether staging matches the raw `FIXED_LINE_MAIL` table or `fixedLineMailOf`: three rows are designated-only, so
+  the red case "each of the six kinds is never staged" is vacuous for them unless it takes the raw match.
+- The gate refuses earlier for more than the four filters §3.1 names (same sweep, in flight, cooldown, hibernated, tmux
+  and no-pane states, no config dir, turn-mark-unreadable), and `not-idle` also covers a null live read, so staging
+  reads the live word itself.
+- A body holding a NUL byte reads as torn on every call: strip or refuse NUL when rendering. The subject cut has no
+  marker.
+- `untrustedBlock`'s own cut line differs from §3.2's: cut the body before calling it, or reword. A cut after masking can
+  land inside the mask marker (no secret byte survived in the review's run); pin it in a test or say the fragment is
+  expected.
+- The 10-digit delivery id is the marker grammar's bound, not the store's: an 11-digit id falls back to the nudge, which
+  is safe; say so.
+- `shownAt` is already a local name in the ledger code (`operatorShownAt`); a turn-prefixed column name may keep one
+  vocabulary per context. Say whether `MailSummary` serves it (§7's observation is server side and needs no wire field).
+- Item, call, review and run numbers in a public spec are the deployment's own ledger ids, within precedent; a public
+  reader cannot resolve them.
+
 ## Fix round 1 (review 4582, ruled by call 2663)
 
 | Finding | What changed |
@@ -103,15 +145,24 @@ own scope, so it was never a departure, and asking the operator about it is §11
 | F16 | The two template departures are recorded above |
 | F17 | §3.6 says "shown", and that T14 is read again if Q1 or Q3 narrows what is shown |
 
+## Fix round 3 (review 4596, ruled by call 2689)
+
+| Finding | What changed |
+|---|---|
+| F1: option (b) made true | §11's (b) paragraph: the header gains a sender field, so (b) does not stage the same file; the sender is checked against the registry-id grammar (the bash twin of `isRegistryId`) before its file test; the residual is restated: one id-shaped token any session can mint, or one of the four role words (`operator` included), plus a number, so a forged standing remains but no free text. Q3 (b) says a forged notice can still read "from operator". Q3 is item 839 |
+| F2: Table 4 | The sender-and-subject row says Q3 rules that shape out and (b) is the narrower answer |
+| F3: the Live observation | Both sides keep only rows whose `replayCount` is zero; the card shows the median and the share acked within ten minutes |
+| Carries | Listed under "For the plan that follows" as build-plan items, not fixed here |
+
 ## Questions only the operator can answer
 
 1. Item 834: show the body of mail from a peer session in a turn too (recommended), or only its sender, subject and fetch
    command? A worker's mail to its coordinator is peer mail here.
 2. Item 835: keep the designated Overlord on the idle nudge only (recommended for revision 2), or show it mail mid-turn
    too?
-3. Item 837: (a) accept a carrier any session can write, for text shown in the system position, with the residual named
-   (recommended); (b) the fixed-fields shape, in which the hook builds the line itself and no mail text reaches a turn; or
-   (c) do not ship mid-turn mail.
+3. Item 839 (it replaces item 837): (a) accept a carrier any session can write, for text shown in the system position,
+   with the residual named (recommended); (b) the fixed-fields shape, in which the hook builds the line itself and no
+   mail text reaches a turn, though a forged notice can still read "from operator"; or (c) do not ship mid-turn mail.
 
 ## Checks run
 

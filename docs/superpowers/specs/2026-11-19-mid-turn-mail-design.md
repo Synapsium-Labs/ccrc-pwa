@@ -118,7 +118,7 @@ adds no grant at all, and beats 5 because the hook reads a local file.*
 | Option | Shown | Why it loses, or wins |
 |---|---|---|
 | Ids and the sender's role (revision 1's E) | A line saying mail waits | The reader must stop and run `mail inbox` to learn anything |
-| The sender and the subject | One line per mail | The subject alone rarely carries the instruction ("fix-round", "wave-brief"). It is §11 Q3's narrower answer |
+| The sender and the subject | One line per mail | The subject alone rarely carries the instruction ("fix-round", "wave-brief"). §11 Q3 rules this shape out, because a forged file carries any subject; its narrower answer is (b), the fixed-fields shape |
 | **The sender, the subject and the body, fenced, masked and capped** | One block per mail | **Recommended (the brief's scope).** The reader has what it needs at the next tool call; a long body is cut, with its fetch command |
 
 *Table 4. What the reader is shown.*
@@ -574,10 +574,11 @@ This section says what the build must measure before the operator turns the row 
   each.
 - **Shadow evidence.** At least a week of Shadow: how many mails would have been shown in a turn, the median minutes
   before their nudge. The card shows both. (A torn read logs nothing, so no torn-file count is claimed.)
-- **One Live observation.** For every mail delivered in a turn, the time from its receipt to its ack
-  (`ackedAt - shownAt`, which no replay moves, unlike `deliveredAt`), beside the time from a nudged mail's first delivery
-  to its ack for rows never replayed (a replayed nudge re-dates `deliveredAt`, so those are left out), shown on the card for
-  the last seven days. It stands where revision 1's heeding test stood: it says whether readers act on what they are
+- **One Live observation.** For mail delivered in a turn, the time from its receipt to its ack
+  (`ackedAt - shownAt`, which no replay moves, unlike `deliveredAt`), beside the time from a nudged mail's delivery to its
+  ack (`ackedAt - deliveredAt`). Both sides keep only rows whose `replayCount` is zero, so a slow row is dropped alike on
+  each side (a replayed nudge re-dates `deliveredAt`). For each side the card shows the median and, beside it, the share
+  acked within ten minutes, over the last seven days. It stands where revision 1's heeding test stood: it says whether readers act on what they are
   shown.
 
 ## 8. Revision 1, in short, and where its sections went
@@ -642,14 +643,14 @@ This section names what the revision does not do.
 ## 11. Questions only the operator can answer
 
 This section asks the three questions the coordinator cannot rule, each with a recommendation; the coordinator has
-raised them as items 834, 835 and 837.
+raised them as items 834, 835 and 839.
 
 1. **Peer mail's body (item 834).** Show the body of mail from a peer session too (recommended, the brief's scope), or for a peer
    only the sender, subject and fetch command, keeping a body out of the system-message position unless a coordinator,
    the Overlord or the server sent it? A worker's mail to its coordinator is peer mail here.
 2. **The Overlord session (item 835).** Keep the designated Overlord on the idle nudge only (recommended for revision 2), or show it
    mail mid-turn too, which its trust section would then have to admit?
-3. **The trust posture (item 837).** The hook prints the staged block as it finds it, so a file any session of the box
+3. **The trust posture (item 839).** The hook prints the staged block as it finds it, so a file any session of the box
    can write can carry any text into the system-message position, under any standing, whatever the server would have
    staged. The build's system prompt also tells the model to treat feedback from hooks as the user's (measured on 2.1.333
    only; whether it governs a `PreToolUse` line is not measured), which runs against the preface's "no authority beyond
@@ -658,21 +659,27 @@ raised them as items 834, 835 and 837.
    - **(a) Accept, with the residual of §4.1 named** (recommended). The stronger route, typing into another session's
      pane, already exists for any same-user session, with no fence at all.
    - **(b) The fixed-fields shape.** The hook shows only fields it builds itself, for every sender, so no mail text
-     reaches a turn (below).
+     reaches a turn (below). A forged notice can still read "from operator": it can carry one id-shaped token any
+     session can mint, or one of the four role words, plus a number. A forged standing remains, but no free text.
    - **(c) Do not ship mid-turn mail.** Mail stays on the idle nudge.
 
    Showing only the sender and the subject is not an option here: the subject is free text, and a forged file would
    carry any text in either case, because the hook prints what the file holds.
 
-**The fixed-fields shape, ready for answer (b).** The server stages the same file, but the hook prints none of its
-block. It reads two fields from the header, the delivery id (digits only, at most 10) and the sender id (a session id
-whose `$REG/<id>.uuid` exists, tested with a builtin `[[ -f ]]`, or one of the fixed role words `coordinator`,
-`overlord`, `operator`, `timer`), and builds one line itself: "ccrc mail, delivery `<d>`, from `<sender id>`, is waiting.
-Read it with ~/.local/bin/ccrc-api mail fetch `<d>`, then ack it." A field that fails its check means nothing is shown,
-and the mail waits for the idle nudge. The claim, the receipt, the one delivery write, the switch and the stall watch's
-moves stay as §3 says, though a receipt then records a shown notice (§3.6, T14 read again). A forged file can then put only
-a real session id and a number into the system position. The cost is the brief's scope: the reader learns that mail
-waits, not what it says, and must run `mail fetch` mid-turn to act on it.
+**The fixed-fields shape, ready for answer (b).** (b) changes §3.3's header: it gains a sender field, as
+`ccrc-turn-mail v1 <delivery> <until> <mode> <sender>`, so (b) does not stage the same file. The hook prints none of the
+block. It reads two fields from the header and checks each before it uses it. The delivery id is digits only, at most 10.
+The sender id is first checked against the registry-id grammar, the bash twin of `isRegistryId` in `shared/api.ts`
+(letters, digits, dot, underscore and hyphen, no leading dot or hyphen, at most 255 bytes). Only then is it tested: a
+session id whose `$REG/<id>.uuid` exists, by a builtin `[[ -f ]]`, or one of the four role words `coordinator`,
+`overlord`, `operator`, `timer`. The hook then builds one line itself: "ccrc mail, delivery `<d>`, from `<sender id>`, is
+waiting. Read it with ~/.local/bin/ccrc-api mail fetch `<d>`, then ack it." A field that fails its check means nothing
+is shown, and the mail waits for the idle nudge. The claim, the receipt, the one delivery write, the switch and the stall
+watch's moves stay as §3 says, though a receipt then records a shown notice (§3.6, T14 read again). The residual: the
+file test proves only that a file of that name exists, and any session of the box can create one. So a forged notice can
+carry one id-shaped token any session can mint, or one of the four role words (`operator` included), plus a number. A
+forged standing remains, but no free text reaches the system position. The cost is the brief's scope: the reader
+learns that mail waits, not what it says, and must run `mail fetch` mid-turn to act on it.
 
 ## Where things stand
 
@@ -685,14 +692,17 @@ waits, not what it says, and must run `mail fetch` mid-turn to act on it.
 - The coordinator's rulings of fix round 1 (2026-12-01, call 2663): the stall watch moves as §3.6 says, a renewal and a
   designation tombstone staged files, the claim sits at the print site, revision 1 is kept in Appendix A, and the
   revision stays one pull request.
-- The coordinator's rulings of fix round 2 (2026-12-01, call 2671): Q3 as item 837 with three options, the handover ask
-  kept on the idle path during a renewal, the receipt's own time (`shownAt`), the subject cut after the masker, and a
-  dialog with a recorded ask holding the row.
+- The coordinator's rulings of fix round 2 (2026-12-01, call 2671): Q3 with three options, the handover ask kept on the
+  idle path during a renewal, the receipt's own time (`shownAt`), the subject cut after the masker, and a dialog with a
+  recorded ask holding the row.
+- The coordinator's rulings of fix round 3 (2026-12-01, call 2689): option (b) checks the sender's grammar before its
+  file test, carries the sender in the header and names its residual; Q3 is item 839; the Live observation filters both
+  sides alike.
 
 ### Waiting on you
 
-- The operator: approval of revision 2 before any plan or build, and the three questions of §11 (items 834, 835, 837).
-- The coordinator: review round 3, the last, and the landing of this revision.
+- The operator: approval of revision 2 before any plan or build, and the three questions of §11 (items 834, 835, 839).
+- The coordinator: the landing of this revision.
 
 ### Later
 
