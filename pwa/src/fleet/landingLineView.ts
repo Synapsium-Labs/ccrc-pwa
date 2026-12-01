@@ -15,7 +15,7 @@ import { sameJson } from '../lib/sameJson';
 import type { PollOutcome } from '../lib/usePoll';
 import {
   EJECTED_TEXT, PAUSE_LABEL, ROLE_TEXT, STATUS_HELD, STATUS_NONE_READY, STATUS_PAUSED, STATUS_RED_FIXES_MAIN, STATUS_RUNNING,
-  SUMMARY_COUNT, SUMMARY_ENTRY, SUMMARY_MORE, SUMMARY_WORD, UNREADABLE_ANSWER_TEXT, WAITS_TEXT, landingFailureOf, type LandingFailure,
+  SUMMARY_COUNT, SUMMARY_ENTRY, SUMMARY_MINE, SUMMARY_MORE, SUMMARY_WORD, UNREADABLE_ANSWER_TEXT, WAITS_TEXT, landingFailureOf, type LandingFailure,
 } from './landingWords';
 
 const ENTRIES_SCOPES: readonly NonNullable<LandingLineView['entriesScope']>[] = ['open', 'pr'];
@@ -146,6 +146,19 @@ export function landingSummaryOf(rows: readonly LandingRow[]): string | null {
   const named = rows.slice(0, LANDING_SUMMARY_NAMED).map((r) => SUMMARY_ENTRY(r.pr, SUMMARY_WORD_OF[r.role]));
   const more = rows.length - named.length;
   return `${SUMMARY_COUNT(rows.length)}: ${named.join(', ')}${more > 0 ? ` ${SUMMARY_MORE(more)}` : ''}`;
+}
+
+/** The row of the open session's PR (desktop polish wave 216), as the card draws it: `null` for no PR, or a PR the line
+ *  does not hold. The one reader of "this session's entry" in a line; `LandingLine`'s mark and the summary both ask it. */
+export function landingRowOfPr(card: LandingLineCard, pr: number | null): LandingRow | null {
+  return pr === null ? null : card.rows.find((r) => r.pr === pr) ?? null;
+}
+
+/** The rolled-up summary with the open session's PR read out first (wave 216): its PR and its role's text, then the
+ *  card's summary unchanged. With no row of its own it is the card's summary exactly. */
+export function landingSummaryFor(card: LandingLineCard, mine: number | null): string | null {
+  const row = landingRowOfPr(card, mine);
+  return row === null || card.summary === null ? card.summary : `${SUMMARY_MINE(row.pr, row.text)} ${card.summary}`;
 }
 
 /** `null` when there is nothing to say: no open entry and no operator pause (Q2: main red alone says nothing). */

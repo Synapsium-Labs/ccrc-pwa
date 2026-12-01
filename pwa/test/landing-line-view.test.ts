@@ -4,7 +4,8 @@ import { describe, it, expect } from 'vitest';
 import type { LandingEntry, LandingLineView, LandingOrder } from '../../shared/landingLine';
 import { ApiError } from '../src/lib/apiError';
 import {
-  landingCardOf, landingCardStateOf, landingLineHoldPart, landingRunless, readLandingLine, sameLandingState, withdrawPreviewOf,
+  landingCardOf, landingCardStateOf, landingLineHoldPart, landingRowOfPr, landingRunless, landingSummaryFor, readLandingLine,
+  sameLandingState, withdrawPreviewOf,
   type LandingCardState,
 } from '../src/fleet/landingLineView';
 import { LANDING_ROUTE_WORDS, STALE_PREFIX, UNREADABLE_ANSWER_TEXT } from '../src/fleet/landingWords';
@@ -296,6 +297,35 @@ describe('the rolled-up summary (wave 192)', () => {
   });
   it('a pause on an empty line has no summary', () => {
     expect(card({ project: P, operatorPaused: true, mainRedHold: false, entries: [], order: { paused: true, by: ['operator'], order: [] } }).summary).toBeNull();
+  });
+});
+
+// Desktop polish wave 216 (overview card, plan wave E1): the open session's PR in its project's line, for the card's
+// Landing section: its row, and the summary that reads its role out first.
+describe('this session\'s PR in the line (wave 216)', () => {
+  it('landingRowOfPr: the session\'s PR found is its row, as the card draws it', () => {
+    const c = card(view());
+    expect(landingRowOfPr(c, 104)).toBe(c.rows.find((r) => r.pr === 104));
+    expect(landingRowOfPr(c, 104)?.role).toBe('in-line');
+    expect(landingRowOfPr(c, 101)?.role).toBe('head');
+  });
+  it('landingRowOfPr: a PR not in the line, and no PR, are null', () => {
+    expect(landingRowOfPr(card(view()), 999)).toBeNull();
+    expect(landingRowOfPr(card(view()), null)).toBeNull();
+    // An entry id is not a PR (ids are the PR plus 900).
+    expect(landingRowOfPr(card(view()), 1004)).toBeNull();
+  });
+  it('the summary reads the session\'s PR and its role first, then the line\'s summary unchanged', () => {
+    const c = card(view());
+    expect(landingSummaryFor(c, 104)).toBe(`This session's #104: in line. ${c.summary}`);
+    expect(landingSummaryFor(c, 101)).toBe(`This session's #101: next to land. ${c.summary}`);
+    expect(landingSummaryFor(c, 102)).toBe(`This session's #102: sent back for a fix round (its head moved). ${c.summary}`);
+  });
+  it('no PR, or one not in the line, leaves the summary exactly as today; an empty paused line still has none', () => {
+    const c = card(view());
+    expect(landingSummaryFor(c, null)).toBe(c.summary);
+    expect(landingSummaryFor(c, 999)).toBe(c.summary);
+    expect(landingSummaryFor(card({ project: P, operatorPaused: true, mainRedHold: false, entries: [], order: { paused: true, by: ['operator'], order: [] } }), 104)).toBeNull();
   });
 });
 

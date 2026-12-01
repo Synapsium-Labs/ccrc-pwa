@@ -158,6 +158,11 @@ export const SUMMARY_WORD = { waits: 'waiting on a withdrawn entry', ejected: 's
 export const SUMMARY_ENTRY = (pr: number, word: string | null): string => (word === null ? `#${pr}` : `#${pr} (${word})`);
 /** The tail of a cut list: how many entries it does not name. */
 export const SUMMARY_MORE = (n: number): string => `and ${n} more`;
+// Desktop polish wave 216: the open session's PR, read out first in the overview card's summary and tagged on its row.
+/** The summary's lead: the session's PR and its row's role text. */
+export const SUMMARY_MINE = (pr: number, role: string): string => `This session's #${pr}: ${role}.`;
+/** The tag on the session's own row. */
+export const TAG_MINE = 'this session';
 
 // The sheet's words: section 9 block 3's truth for an operator who has not read it.
 export const SHEET_TITLE = (pr: number): string => `Withdraw #${pr}?`;
