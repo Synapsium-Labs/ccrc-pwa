@@ -45,6 +45,14 @@ export function overviewDoor(placement: OverviewPlacement): OverviewDoor {
   return placement === 'sheet' ? 'handle' : 'header';
 }
 
+/** Where a crossing between a phone and a desk puts the focus (wave D, review 4536's carries): on the new placement's door,
+ *  but only when the crossing takes the focus's place away, that is when the focus was on the card or on its door at the
+ *  crossing (`focusOnCard`, recorded then, never read later from the body). A crossing that keeps the door (column and
+ *  float) moves nothing, and neither does a focus anywhere else (the composer, the chat, nothing at all). */
+export function crossingFocusDoor(from: OverviewPlacement, to: OverviewPlacement, focusOnCard: boolean): OverviewDoor | null {
+  return focusOnCard && overviewDoor(from) !== overviewDoor(to) ? overviewDoor(to) : null;
+}
+
 /** How far up a pull on the handle must travel to open the sheet (wave C, task C1): far enough that a tap that wobbles is
  *  still a tap, short enough for a thumb. */
 export const PULL_OPEN_PX = 32;

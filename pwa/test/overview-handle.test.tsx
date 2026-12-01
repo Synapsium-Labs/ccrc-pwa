@@ -336,3 +336,101 @@ describe('the handle (C1)', () => {
     });
   }
 });
+
+// Review 4536's carries on the phone (wave D, ticket overview-card-phone-review-4536-carries).
+describe('the crossings and the pull, carried (D0)', () => {
+  const composer = (): HTMLTextAreaElement => document.querySelector<HTMLTextAreaElement>('.chat textarea')!;
+  const blur = (): void => { act(() => { (document.activeElement as HTMLElement | null)?.blur(); }); };
+
+  it('widening to a desk with the focus in the composer, or on nothing, leaves it where it was', async () => {
+    open(390);
+    await nextTask();
+    act(() => { composer().focus(); });
+    resizeWindow(1280);
+    await nextTask();
+    expect(document.activeElement, 'the composer keeps the focus').toBe(composer());
+    resizeWindow(390);
+    await nextTask();
+    blur();
+    expect(document.activeElement, 'nothing focused').toBe(document.body);
+    resizeWindow(1280);
+    await nextTask();
+    expect(headerButton(), "the header's button").not.toBeNull();
+    expect(document.activeElement, 'a focus on nothing is not moved to the button').toBe(document.body);
+  });
+
+  it('a focus the reader puts somewhere before the crossing settles stays there', async () => {
+    open(390);
+    await nextTask();
+    act(() => { handle()!.focus(); });
+    resizeWindow(1280);
+    act(() => { composer().focus(); });
+    await nextTask();
+    expect(document.activeElement, 'the composer, never taken back to the button').toBe(composer());
+  });
+
+  it('crossing back to the phone before the move happens cancels it', async () => {
+    open(390);
+    await nextTask();
+    act(() => { handle()!.focus(); });
+    resizeWindow(1280);
+    resizeWindow(390);
+    await nextTask();
+    expect(handle(), 'the foot handle again').not.toBeNull();
+    expect(document.activeElement, 'no move left over from the first crossing').toBe(document.body);
+  });
+
+  for (const where of ['the header\'s Overview button', 'the open float'] as const) {
+    it(`narrowing a desk to a phone with the focus on ${where} puts it on the foot handle`, async () => {
+      open(1280);
+      await nextTask();
+      act(() => { fireEvent.click(headerButton()!); });
+      if (where === 'the open float') {
+        const card = document.getElementById(OVERVIEW_ID)!;
+        expect(card.getAttribute('data-placement'), 'the float').toBe('float');
+        const control = card.querySelector<HTMLElement>('button')!;
+        act(() => { control.focus(); });
+        expect(card.contains(document.activeElement), 'focus inside the float').toBe(true);
+      } else {
+        act(() => { headerButton()!.focus(); });
+        expect(document.activeElement).toBe(headerButton());
+      }
+      resizeWindow(390);
+      expect(headerButton(), 'no header button on a phone').toBeNull();
+      await nextTask();
+      expect(document.activeElement, 'the foot handle, never the body').toBe(handle());
+    });
+  }
+
+  it('narrowing a desk to a phone with the focus in the composer leaves it there', async () => {
+    open(1280);
+    await nextTask();
+    act(() => { composer().focus(); });
+    resizeWindow(390);
+    await nextTask();
+    expect(document.activeElement).toBe(composer());
+  });
+
+  it('a pull that opened the sheet and ends in a cancel clears its mark: the next activation is not swallowed', async () => {
+    open(390);
+    const h = handle()!;
+    down(h, { pointerId: 9, clientY: 700 });
+    act(() => { move(h, { pointerId: 9, clientY: 700 - PULL_OPEN_PX - 8 }); });
+    expect(sheet(), 'the pull opened it').not.toBeNull();
+    act(() => { fireEvent.pointerCancel(h, { ...P, pointerId: 9, clientY: 700 - PULL_OPEN_PX - 8 }); });
+    await nextTask();
+    act(() => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
+    expect(sheet(), 'Escape closed it').toBeNull();
+    act(() => { fireEvent.click(handle()!, { detail: 0 }); });
+    expect(sheet(), 'the first activation opens it').not.toBeNull();
+  });
+
+  it('a lost pointer capture ends the pull as a cancel does: a later move of that pointer opens nothing', () => {
+    open(390);
+    const h = handle()!;
+    down(h, { pointerId: 4, clientY: 700 });
+    fireEvent.lostPointerCapture(h, { ...P, pointerId: 4, clientY: 700 });
+    act(() => { move(h, { pointerId: 4, clientY: 700 - PULL_OPEN_PX - 8 }); });
+    expect(sheet(), 'after the capture was lost').toBeNull();
+  });
+});

@@ -28,7 +28,9 @@
 // `i` under it does nothing, because the shortcut layer holds every key under an open dialog (D-5457, Q2). The Sheet owns
 // the focus: before an open the foot handle takes it, so the Sheet reads the handle as its opener and gives the focus back
 // there on every close, however the sheet was opened. A widening to a desk that takes the handle or the open sheet away
-// puts the focus on the Overview button, never the body.
+// while the focus is on either puts the focus on the Overview button, never the body; a narrowing to a phone that takes
+// the header's button or the card away while the focus is on either puts it on the foot handle (`crossingFocusDoor`,
+// review 4536's carries, wave D). A focus anywhere else at the crossing is left where it is.
 //
 // At every placement it publishes `{ placement, open, toggle }` (`overviewTarget.ts`) for the command layer, the header's
 // Overview button at a desk and the handle on a phone (`overviewDoor`).
@@ -43,7 +45,9 @@ import { useSessionHeaderView, type SessionHeaderProps } from '../session/Sessio
 import { focusShownLandmark } from '../skins/frame';
 import { OverviewHandle } from './OverviewHandle';
 import { OverviewSections } from './OverviewSections';
-import { overviewHoldsStrips, overviewOpensOn, type OverviewPlacement } from './overviewPlacement';
+import {
+  crossingFocusDoor, overviewHoldsStrips, overviewOpensOn, type OverviewDoor, type OverviewPlacement,
+} from './overviewPlacement';
 import { OVERVIEW_ID, usePublishOverviewTarget } from './overviewTarget';
 import './overview.css';
 
@@ -54,12 +58,37 @@ const DOOR = "[data-command='toggle-overview']";
 /** The handle above the composer (the session screen's, inside the chat), never the open sheet's own. */
 const FOOT_HANDLE = '.chat .overview-handle';
 
+/** The header's Overview button, in either skin's header. */
+const HEADER_DOOR = `.chat-head ${DOOR}`;
+
 /** Put focus on the Overview button, never on the body: the card it was in is about to close. Where no header places the
  *  button, the landmark that is on screen. */
 function focusOverviewDoor(): void {
   const door = document.querySelector<HTMLElement>(DOOR);
   door?.focus({ preventScroll: true });
   if (door === null || document.activeElement !== door) focusShownLandmark();
+}
+
+/** Put focus on the door a crossing names (`crossingFocusDoor`): the header's Overview button at a desk, the foot handle on
+ *  a phone; the landmark on screen where that door is not placed. */
+function focusDoorAfterCrossing(door: OverviewDoor): void {
+  if (door === 'header') {
+    focusOverviewDoor();
+    return;
+  }
+  const handle = document.querySelector<HTMLElement>(FOOT_HANDLE);
+  handle?.focus({ preventScroll: true });
+  if (handle === null || document.activeElement !== handle) focusShownLandmark();
+}
+
+/** Whether the focus is on the card or its door at `placement`, read at a crossing, before its commit takes either away:
+ *  on a phone the foot handle or the open sheet (its own handle included); at a desk the card (open or folded) or the
+ *  header's Overview button. */
+function focusOnCard(placement: OverviewPlacement, card: HTMLElement | null): boolean {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || active === document.body) return false;
+  if (placement === 'sheet') return active.closest(`${FOOT_HANDLE}, .overview-sheet`) !== null;
+  return card?.contains(active) === true || active.closest(HEADER_DOOR) !== null;
 }
 
 /** A text field keeps its own Escape (a draft, an autocomplete). */
@@ -81,13 +110,18 @@ export function OverviewCard({ inputs, placement, chatRef }: {
   const [shown, setShown] = useState(() => ({
     column: overviewOpensOn('column'), float: overviewOpensOn('float'), sheet: overviewOpensOn('sheet'),
   }));
+  const cardRef = useRef<HTMLElement | null>(null);
+  // Where a crossing between a phone and a desk puts the focus, decided at the crossing (review 4536's carries, wave D):
+  // read here, in the crossing's render, while the foot handle, the sheet, the card and the header's button are still in
+  // the document; the commit that follows takes them away.
+  const crossing = useRef<{ to: OverviewPlacement; door: OverviewDoor | null } | null>(null);
   const [at, setAt] = useState(placement);
   if (at !== placement) {
+    crossing.current = { to: placement, door: crossingFocusDoor(at, placement, focusOnCard(at, cardRef.current)) };
     setAt(placement);
     if (placement !== 'column') setShown((s) => ({ ...s, [placement]: overviewOpensOn(placement) }));
   }
   const open = shown[placement];
-  const cardRef = useRef<HTMLElement | null>(null);
 
   const toggle = useCallback((): void => {
     if (placement === 'sheet') {
@@ -102,17 +136,18 @@ export function OverviewCard({ inputs, placement, chatRef }: {
   }, [placement, open]);
   const closeSheet = useCallback((): void => { setShown((s) => ({ ...s, sheet: false })); }, []);
 
-  // Widening out of the sheet (fix round 1, wave 215): the foot handle, and an open sheet with it, leave in the crossing's
-  // commit, and a focus inside either would fall to the body. The header's Overview button mounts only once the new target
-  // is published, after this effect, so the focus moves when the crossing's task ends: to the button, or to the shown
-  // landmark where none is placed, and only if it is on the body then.
-  const was = useRef(placement);
+  // A crossing between a phone and a desk (fix round 1, wave 215; review 4536's carries, wave D): widening takes the foot
+  // handle, and an open sheet with it, away in the crossing's commit; narrowing takes the header's Overview button and the
+  // column or float away. A focus that was on any of them at the crossing (recorded above) would fall to the body. The
+  // header's button mounts only once the new target is published, after this effect, so the focus moves when the
+  // crossing's task ends: to the new placement's door, and only if it is still on the body then (a focus the reader has
+  // since put somewhere is theirs). A crossing back before then cancels the move.
   useEffect(() => {
-    const from = was.current;
-    was.current = placement;
-    if (from !== 'sheet' || placement === 'sheet') return undefined;
+    const c = crossing.current;
+    if (c === null || c.to !== placement || c.door === null) return undefined;
+    const door = c.door;
     const t = window.setTimeout(() => {
-      if (document.activeElement === null || document.activeElement === document.body) focusOverviewDoor();
+      if (document.activeElement === null || document.activeElement === document.body) focusDoorAfterCrossing(door);
     }, 0);
     return () => window.clearTimeout(t);
   }, [placement]);

@@ -9,10 +9,11 @@
 //
 // A pull is one pointer's (fix round 1, wave 215): the primary pointer, pressed with the main button; its moves and its end
 // are read by its `pointerId`, so a second finger or a right press starts, moves and ends nothing, and a cancelled pointer
-// ends its pull. The click a mouse release brings after a pull comes in the same task as
-// the release, and is swallowed so it does not close the sheet the pull just opened; the pull's mark is cleared once that
-// task ends, so the next activation of this handle (Enter or Space, a switch, a screen reader) is never swallowed, and a
-// finger, whose pull past the slop brings no click at all, leaves nothing behind.
+// ends its pull, as does a pointer whose capture is lost (wave D, review 4536's carries): the release, the cancel and the
+// lost capture are one end, which clears the pull's mark the same way. The click a mouse release brings after a pull comes
+// in the same task as the release, and is swallowed so it does not close the sheet the pull just opened; the pull's mark
+// is cleared once that task ends, so the next activation of this handle (Enter or Space, a switch, a screen reader) is
+// never swallowed, and a finger, whose pull past the slop brings no click at all, leaves nothing behind.
 //
 // Two places, one component (the coordinator's ruling Q1 on C2, wave 215): the session screen mounts it above the composer
 // where the decider says the handle is the card's door (`overviewDoor`), and the open sheet draws it again as its first row,
@@ -74,6 +75,7 @@ export function OverviewHandle(): ReactNode {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerEnd}
       onPointerCancel={onPointerEnd}
+      onLostPointerCapture={onPointerEnd}
       onClick={() => {
         if (pulled.current) {
           pulled.current = false;
