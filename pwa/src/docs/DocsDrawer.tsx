@@ -16,7 +16,7 @@ import { DocsScreen } from '../screens/DocsScreen';
 import { useKeyboardInset } from '../lib/keyboard';
 import { DocsHostContext } from './docsHost';
 import { DRAWER_WORDS, drawerTitle } from './docsDrawerWords';
-import { useDrawerDocsHost } from './drawerDocsHost';
+import { splitHref, useDrawerDocsHost } from './drawerDocsHost';
 import './docsDrawer.css';
 
 /** The Docs screen's own dependencies, which the app never passes (the defaults apply). A TEST SEAM: only a test passes it, to
@@ -39,14 +39,6 @@ const REST_SHARE = 0.66;
 /** Whether rest would be too short at the window's current height. */
 const restTooShort = (): boolean => Math.round(REST_SHARE * window.innerHeight) < REST_MIN_PX;
 
-/** An in-app href split at its first `#`: the address and the fragment, `null` when absent or empty. */
-function splitFragment(href: string): { readonly address: string; readonly fragment: string | null } {
-  const cut = href.indexOf('#');
-  if (cut < 0) return { address: href, fragment: null };
-  const fragment = href.slice(cut + 1);
-  return { address: href.slice(0, cut), fragment: fragment === '' ? null : fragment };
-}
-
 export function DocsDrawer(p: {
   open: DocsDrawerOpen | null;
   /** Sign-in lost: NO Sheet is rendered (unmounted, no exit animation); this component, its host and its stop stay mounted. */
@@ -67,7 +59,7 @@ function Opening(p: {
   open: DocsDrawerOpen; suspended: boolean; onClose(): void; onLeave(href: string): void; fallbackFocus: () => HTMLElement | null;
   testSeam?: DocsDrawerTestSeam;
 }): ReactNode {
-  const [first] = useState(() => splitFragment(p.open.href));
+  const [first] = useState(() => splitHref(p.open.href));
   const dh = useDrawerDocsHost({ open: first, onLeave: p.onLeave });
   // The element focused when this opening mounted: the give-back's second choice.
   const [mountedFocus] = useState<HTMLElement | null>(() => {

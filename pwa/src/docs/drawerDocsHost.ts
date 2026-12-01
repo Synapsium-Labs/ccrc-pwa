@@ -42,8 +42,9 @@ export interface DrawerDocsHost {
 type Mount = Parameters<ReturnType<DocsHost['openVisit']>['host']>[0];
 const NO_KEYS: Readonly<Record<string, unknown>> = Object.freeze({});
 
-/** An in-app href split at its first `#`: the address (path and search) and the fragment, `null` when absent or empty. */
-function splitHref(href: string): { readonly address: string; readonly fragment: string | null } {
+/** An in-app href split at its first `#`: the address (path and search) and the fragment, `null` when absent or empty. The
+ *  one splitter of a drawer href: the drawer's opening reads it too (`DocsDrawer.tsx`). */
+export function splitHref(href: string): { readonly address: string; readonly fragment: string | null } {
   const cut = href.indexOf('#');
   if (cut < 0) return { address: href, fragment: null };
   const fragment = href.slice(cut + 1);
