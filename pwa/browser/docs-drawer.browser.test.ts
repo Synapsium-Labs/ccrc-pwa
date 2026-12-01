@@ -586,6 +586,56 @@ for (const view of MAIN) {
       });
     }, T);
 
+    it('a refused push still opens the drawer, with no entry; its Close steps nowhere and the session keeps its own entry (F1)', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        // The browser refuses the drawer's push once (a rate limit or a SecurityError), as `pushState` may.
+        await page.evaluate(() => {
+          const real = history.pushState.bind(history);
+          history.pushState = (...args: Parameters<History['pushState']>): void => {
+            history.pushState = real;
+            void args;
+            throw new DOMException('refused', 'SecurityError');
+          };
+        });
+        await openDrawer(page, refLink(page));
+        const open = await behind(page);
+        expect(open.token, 'no drawer entry was added').toBeNull();
+        expect(open.length, 'no entry at all').toBe(before.length);
+        const pops = (await popsOf(page)).length;
+        await control(page, 'Close').click();
+        await expectBack(page, before, 'Close after a refused push');
+        expect(same(await behind(page))).toEqual(same(before));
+        expect((await behind(page)).length).toBe(before.length);
+        expect((await popsOf(page)).length, 'no step back: no pop at all').toBe(pops);
+      });
+    }, T);
+
+    it('with the link gone, Escape gives the focus to the chat region, which draws no focus ring around the pane', async () => {
+      await withSession(view, async ({ page }) => {
+        const before = await prepare(page);
+        await openDrawer(page, refLink(page));
+        // The link leaves the document while the drawer stands (its transcript row left the virtual list, spec 6.3).
+        await page.evaluate(() => { document.querySelector('[data-probe="opener"]')?.remove(); });
+        await control(page, 'Expand').focus();
+        await page.keyboard.press('Escape');
+        await expectBack(page, before, 'Escape with the link gone');
+        const at = await page.evaluate(() => {
+          const a = document.activeElement as HTMLElement | null;
+          const cs = a === null ? null : getComputedStyle(a);
+          return {
+            chat: a?.classList.contains('chat') === true, role: a?.getAttribute('role') ?? null,
+            focusVisible: a?.matches(':focus-visible') === true, outline: cs?.outlineStyle ?? null,
+          };
+        });
+        expect(at.chat, 'the focus is on the chat root').toBe(true);
+        expect(at.role).toBe('region');
+        // A script focus after a key is `:focus-visible` in Chrome; base.css's page-wide ring is turned off on this root.
+        expect(at.focusVisible).toBe(true);
+        expect(at.outline, 'no focus ring around the whole chat pane').toBe('none');
+      });
+    }, T);
+
     it('a drag of the handle down from rest past a quarter of its height closes it, with one step back', async () => {
       await withSession(view, async ({ page }) => {
         const before = await prepare(page);
@@ -622,6 +672,7 @@ for (const view of MAIN) {
         const { page } = rig;
         const before = await prepare(page);
         await openDrawer(page, refLink(page));
+        const token = (await behind(page)).token!;
         await control(page, 'Expand').click();
         await waitStop(page, 'expanded');
         await loseSignIn(rig);
@@ -630,6 +681,7 @@ for (const view of MAIN) {
         await signIn(rig);
         await expectBack(page, before, 'Back while suspended');
         expect(same(await behind(page))).toEqual(same(before));
+        await expectForwardSteppedOff(page, before, token, 'Back while suspended');
       });
     }, T);
 
