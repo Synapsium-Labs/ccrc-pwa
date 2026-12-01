@@ -6986,7 +6986,9 @@ cmd_run() {
   if [ -z "$wrapper" ]; then
     wrapper="$( [ -f "$HOME/.ccrc/accounts.sh" ] || exit 1
       # shellcheck source=/dev/null
-      . "$HOME/.ccrc/accounts.sh" >/dev/null 2>&1 || exit 1; printf '%s' "${CCRC_UPSTREAM:-}")" || wrapper=""
+      . "$HOME/.ccrc/accounts.sh" >/dev/null 2>&1 || exit 1
+      # The projection's own scalar, read as `_acct_upstream_id` reads it: a name from the file, never the environment's.
+      declare -p CCRC_UPSTREAM >/dev/null 2>&1 || exit 1; printf '%s' "$CCRC_UPSTREAM")" || wrapper=""
     [ -n "$wrapper" ] || _ccrc_die "run: the roster names no upstream account here, so name the lane with --wrapper <lane>"
   fi
   out="$("$HOME/.local/bin/ccrc-api" kit route --role plain --project "$project" 2>/dev/null)" \
