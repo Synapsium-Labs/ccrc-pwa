@@ -973,6 +973,8 @@ for (const view of MAIN) {
         await page.keyboard.press('Escape');
         await expect.poll(() => sheet.count(), { timeout: 10_000, message: 'the sheet closed' }).toBe(0);
         expect(await drawerCount(page), 'the first Escape closed the sheet alone').toBe(1);
+        // The sheet over the drawer gives the focus back INTO the drawer, never to the session behind it (D-9224).
+        await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-sheet-stops]') !== null), { timeout: 10_000, message: 'the focus is back in the drawer' }).toBe(true);
         await control(page, 'Expand').focus();
         await page.keyboard.press('Escape');
         await expectBack(page, before, 'the second Escape');

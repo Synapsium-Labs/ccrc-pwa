@@ -271,9 +271,42 @@ two workers; memory pressure (some, avg10) 0.00 to 1.78; no run killed.
   5 px spring overshoot of the height reads well.
 - **Follow-ups:** `inAppClick` onto the shared `lib/plainClick.ts` once its file is free; every modal sheet hides the sign-in
   cover the way the drawer would have (spec 7.4, outside this programme); the plain view's headings have no ids (above).
-- **When another programme's Sheet focus fix reaches `main`** (a Sheet opened over another open Sheet moves its focus at
-  Radix's open-autofocus time; agreed with its worker on this wave's claim), the `stops` arm should take the same timing,
-  because the drawer opens over other session sheets. It was not on `main` at this wave's hand-off probe.
+- **The stops arm takes the Sheet focus fix's timing (D-9224): done in this wave** (`b52c37c50a`, after the merge below).
+  A Sheet opened over another open Sheet moves its focus at Radix's open-autofocus time; `StopsSheet` now passes the hook's
+  open-autofocus handler, as the plain Sheet does. Red first: the two new `sheet-stops` cases, a stops sheet opened over an
+  open sheet (drawn inside it and beside it) takes the focus and keeps it with the opener not focused again, failed with the
+  prevent-only handler (2 failed, 56 passed) and pass with the hook's (58 passed). Their mirror, a plain sheet opened over
+  the open stops sheet takes the focus and closing it gives the focus back into it, passed before and after.
+
+## The second merge of `main` (`a2af1d0f24`, the coordinator's conflict ruling)
+
+The hand-off tip `45058ee58d` conflicted with `main` at `a2af1d0f24` (#3957) in `ui/src/primitives/sheet.tsx` only:
+`git merge-tree --write-tree --name-only --no-messages HEAD a2af1d0f24` exited 1. The merge commit `936bc800f8` has parents
+`45058ee58d` and `a2af1d0f24`. In the focus hook, `main`'s signature, return shape (`{panelRef, openAutoFocus}`),
+`overAnOpenLayer` helper and doc stand as `main` has them. Of this wave's lines, these moved onto them:
+- the react imports are the union (`useMemo` from `main`; `useState` and the pointer event type from this wave);
+- the optional third parameter `returnFocus` and its doc paragraph now sit on `main`'s signature, and the doc paragraph is
+  the last paragraph of the hook's doc, above `main`'s helper;
+- the effect's deps keep `returnFocus`, on `main`'s `panelRef` line;
+- in the merge commit, `StopsSheet` changed only to compile: it destructured `panelRef` from the hook's answer and kept its
+  own prevent-only open-autofocus handler. The handler change is the commit of its own above.
+
+Measured on the branch's tree after both commits: the design system's and the app's typechecks exited 0; every `sheet-*`
+jsdom file, `docs-drawer`, `docs-drawer-seam`, `docs-drawer-history`, `drawer-docs-host`, `drawer-entry`,
+`router-push-here` and `docs-host-sites`, 18 files, 354 passed; `contrast` alone, 383 passed. In real Chrome:
+`docs-drawer.browser`, 72 passed. One assertion was added to its external-link case: after that sheet closes over the
+drawer, the focus is back in the drawer, never in the session behind. Also in real Chrome, nine files, 225 passed:
+`sheet-desktop-arm`, `sheet-focus-ring`, `sheet-footer`, `sheet-stack-hide`, `confirm-focus`, `content-focus-ring`,
+`page-head-focus`, `refined-bar` and `chat-links`.
+
+The coordinator's three focus situations:
+- A sheet opened over the open drawer and closed gives the focus back into the drawer. Covered in Chrome (the external-link
+  sheet) and in jsdom (the mirror cases).
+- The drawer opened while a sheet is open: no path in the app reaches it today. The session menu's Docs item runs its
+  command and moves the tab (wave 3's), and the session actions sheet's Docs row is the fleet screen's, outside a session.
+  The jsdom cases above cover the arm.
+- Closing the drawer gives the focus to the link that opened it, or to the chat region. This is unchanged, and covered by
+  the drawer browser file's Escape and close cases.
 
 ## Deviations and notes for the ledger
 
