@@ -322,11 +322,12 @@ describe('Previous', () => {
     expect((DRAWER_WORDS as Record<string, string>).previous).toBe(PREVIOUS);
   });
 
-  it('is not offered on open', async () => {
+  it('is not offered on open, and its row is not drawn at all (no empty band above the Docs head)', async () => {
     renderDrawer();
     const dialog = await dialogNamed('a.md');
     expect(await within(dialog).findByRole('heading', { name: 'A' })).toBeInTheDocument();
     expect(previous(dialog)).toBeNull();
+    expect(dialog.querySelector('.docs-drawer-previous')).toBeNull();
   });
 
   it('after a link followed inside the drawer, returns to the first document and its place, then is gone; history untouched', async () => {
@@ -343,7 +344,10 @@ describe('Previous', () => {
     dialog = await dialogNamed('a.md');
     expect(caught.host!.incomingFragment(), 'the first document\'s place').toBe('sec');
     expect(previous(dialog), 'nothing left to go back to').toBeNull();
-    expect(dialog.contains(document.activeElement), 'the focus stays in the drawer when Previous leaves').toBe(true);
+    expect(dialog.querySelector('.docs-drawer-previous'), 'its row is gone, not hidden').toBeNull();
+    // Previous held the focus as it left: the focus rests on the drawer's panel, the dialog named by its document, where the
+    // drawer put it on open (D-9236's case; the dialog's own focus scope moves it there when a focused child leaves).
+    expect(document.activeElement, 'the focus rests on the drawer\'s panel').toBe(dialog);
     expect(history.length).toBe(length);
     expect(push).not.toHaveBeenCalled();
     expect(back).not.toHaveBeenCalled();
