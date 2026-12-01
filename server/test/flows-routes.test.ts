@@ -234,9 +234,48 @@ describe('the Flows doors', () => {
     const res = await app.inject({ method: 'GET', url: `/api/flows/${id}/programmes` });
     expect(res.statusCode).toBe(200);
     const rows = (res.json() as { programmes: FlowProgrammeRow[] }).programmes;
-    expect(rows.find((p) => p.slug === 'programme-a')).toMatchObject({ version: 1, position: { blockId: 'build', why: `run ${runId} is dispatched (wave 1 of 2)` } });
-    expect(rows.find((p) => p.slug === 'programme-b')?.position).toEqual({ blockId: null, why: 'before the first wave' });
+    expect(rows.find((p) => p.slug === 'programme-a')).toMatchObject({ version: 1,
+      position: { blockId: 'build', blockTitle: 'Build, test first', why: `run ${runId} is dispatched (wave 1 of 2)` } });
+    expect(rows.find((p) => p.slug === 'programme-b')?.position).toEqual({ blockId: null, blockTitle: null, why: 'before the first wave' });
     expect((await app.inject({ method: 'GET', url: '/api/flows/99/programmes' })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  // Review 4528 F3 (and F1, F2): one fixture over both new SQL reads, through the real store. Each programme goes red on one
+  // mutation: reading the highest wave whatever its state (a), counting a closed review run (b), dropping the work-run
+  // filter (c), and taking the state column on trust (d).
+  it('the read takes the current wave from its owner, counts only open review runs, and reads a state it does not know as its own answer', async () => {
+    const { app, coord } = await open();
+    const id = await create(app, { template: 'ccrc' });
+    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    await app.inject({ method: 'PUT', url: '/api/flows/default', payload: { flowId: id } });
+    const runOf = (program: string, wave: number, state: string, extra: { kind?: 'review'; reviews?: number } = {}): number => {
+      // One coordinator per programme (1:1), so each programme has its own claimant.
+      const r = coord.openRun({ program, title: `wave ${wave}`, project: 'project-a', wave, waveOf: 3, claimedBy: `lane-a-${program}`, ...extra });
+      const runId = (r as { id: number }).id;
+      expect(runId, JSON.stringify(r)).toBeGreaterThan(0);
+      coord.db.prepare('UPDATE runs SET state = ? WHERE id = ?').run(state, runId);
+      return runId;
+    };
+    // (a) wave 1 closed, wave 2 in flight, wave 3 opened ahead: the current wave is 2.
+    runOf('programme-a', 1, 'done');
+    const a2 = runOf('programme-a', 2, 'merging');
+    runOf('programme-a', 3, 'planned');
+    // (b) wave 1 building, with a closed review run of it.
+    const b1 = runOf('programme-b', 1, 'working');
+    runOf('programme-b', 1, 'done', { kind: 'review', reviews: b1 });
+    // (c) wave 1 building, with an open review run of it (a newer, open run of the same wave).
+    const c1 = runOf('programme-c', 1, 'working');
+    runOf('programme-c', 1, 'working', { kind: 'review', reviews: c1 });
+    // (d) a state token from a newer build.
+    const d1 = runOf('programme-d', 1, 'parked-by-a-newer-build');
+    const res = await app.inject({ method: 'GET', url: `/api/flows/${id}/programmes` });
+    expect(res.statusCode, res.body).toBe(200);
+    const pos = (slug: string) => (res.json() as { programmes: FlowProgrammeRow[] }).programmes.find((p) => p.slug === slug)?.position;
+    expect(pos('programme-a')).toEqual({ blockId: 'close-wave', blockTitle: 'Close the wave', why: `run ${a2} is merging (wave 2 of 3)` });
+    expect(pos('programme-b')).toMatchObject({ blockId: 'build', why: `run ${b1} is working (wave 1 of 3)` });
+    expect(pos('programme-c')).toMatchObject({ blockId: 'review', why: `run ${c1} is working (wave 1 of 3); its review run is open` });
+    expect(pos('programme-d')).toEqual({ blockId: null, blockTitle: null, why: `run ${d1}'s state cannot be read: parked-by-a-newer-build (wave 1 of 3)` });
     await app.close();
   });
 

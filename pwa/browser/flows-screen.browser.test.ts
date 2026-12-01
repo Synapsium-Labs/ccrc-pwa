@@ -245,8 +245,9 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Flows screen at $width px'
       await ctx.route('**/api/flows/1/programmes', async (route) => {
         reads.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
         await route.fulfill(json({ programmes: [
-          { slug: 'programme-a', title: 'Programme A', version: 1, position: { blockId: 'build', why: 'run 12 is working (wave 2 of 3)' } },
-          { slug: 'programme-b', title: 'Programme B', version: 1, position: { blockId: null, why: 'before the first wave' } },
+          { slug: 'programme-a', title: 'Programme A', version: 1,
+            position: { blockId: 'build', blockTitle: 'Build, test first', why: 'run 12 is working (wave 2 of 3)' } },
+          { slug: 'programme-b', title: 'Programme B', version: 1, position: { blockId: null, blockTitle: null, why: 'before the first wave' } },
         ] }));
       });
       await page.goto(server!.origin + '/flows/1');

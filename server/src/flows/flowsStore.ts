@@ -8,7 +8,6 @@
 // THE READ checks shape only (`parseFlowDoc`): a stored document it cannot read is `unreadable` with its
 // reason, never folded into absent or into an empty flow. A throw is `{ ok: false, detail }`.
 import type { DatabaseSync } from 'node:sqlite';
-import type { RunState } from '../../../shared/api.js';
 import { canonicalFlowJson, parseFlowDoc, type FlowDoc, type FlowParse, type FlowSource, type FlowSummary, type FlowVersionRow } from '../../../shared/flows.js';
 import { tx } from '../coord/tx.js';
 import type { FlowRunFacts } from './position.js';
@@ -140,19 +139,21 @@ export function readProgrammeFlowPin(db: DatabaseSync, slug: string): FlowPin | 
 /** One programme that pins the flow, and the facts `position.ts#flowPositionOf` reads. */
 export interface FlowProgrammeFacts { slug: string; title: string; version: number; facts: FlowRunFacts }
 
-/** Every programme pinning the flow, newest first. `terminalSql` is the store's one spelling of the terminal run states
- *  (`store.ts#TERMINAL_RUN_STATES_SQL`), passed in as `portfolio.ts` takes it. Reads only. */
+/** Every programme pinning the flow, newest first, with every work run of each as the column holds it (which one stands
+ *  for the current wave, and whether its state is readable, is `position.ts`'s to decide). `terminalSql` is the store's one
+ *  spelling of the terminal run states (`store.ts#TERMINAL_RUN_STATES_SQL`), passed in as `portfolio.ts` takes it. Reads only. */
 export function flowProgrammes(db: DatabaseSync, flowId: number, terminalSql: string): FlowsRead<FlowProgrammeFacts[]> {
   return guard(() => {
     const rows = db.prepare('SELECT slug, title, state, flowVersion FROM programs WHERE flowId = ? ORDER BY createdAt DESC, slug')
       .all(flowId) as unknown as { slug: string; title: string; state: string; flowVersion: number }[];
-    const newest = db.prepare(
-      "SELECT id, state, wave, waveOf FROM runs WHERE program = ? AND kind = 'work' ORDER BY wave DESC, id DESC LIMIT 1");
+    const works = db.prepare(
+      `SELECT id, state, wave, waveOf, (state NOT IN ${terminalSql}) AS open FROM runs WHERE program = ? AND kind = 'work'`);
     const review = db.prepare(`SELECT 1 FROM runs WHERE program = ? AND kind = 'review' AND state NOT IN ${terminalSql} LIMIT 1`);
     return rows.map((r) => {
-      const w = newest.get(r.slug) as { id: number; state: RunState; wave: number; waveOf: number } | undefined;
+      const ws = (works.all(r.slug) as unknown as { id: number; state: string; wave: number; waveOf: number | null; open: number }[])
+        .map((w) => ({ id: w.id, state: w.state, wave: w.wave, waveOf: w.waveOf, open: w.open === 1 }));
       return { slug: r.slug, title: r.title, version: r.flowVersion,
-        facts: { programmeState: r.state, work: w ?? null, reviewOpen: review.get(r.slug) !== undefined } };
+        facts: { programmeState: r.state, works: ws, reviewOpen: review.get(r.slug) !== undefined } };
     });
   });
 }

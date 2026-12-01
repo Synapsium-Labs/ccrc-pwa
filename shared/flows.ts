@@ -376,7 +376,8 @@ export interface FlowAnswer {
 }
 
 /** Wave 3a: where a programme is on its flow. `blockId` null is "on no block the run machine can name", and `why` says
- *  which fact was read (or why none places it). */
-export interface FlowPosition { blockId: string | null; why: string }
+ *  which fact was read (or why none places it). `blockTitle` is that block's title in the pinned version the programme was
+ *  placed on (review 4528 F6); absent from an older server, which a reader answers with `blockId`. */
+export interface FlowPosition { blockId: string | null; blockTitle?: string | null; why: string }
 /** Wave 3a: one programme that pins a flow, and where it is. */
 export interface FlowProgrammeRow { slug: string; title: string; version: number; position: FlowPosition }

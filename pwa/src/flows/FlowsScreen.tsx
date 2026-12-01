@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Chip, EmptyState, ListRow, PageScaffold, QuickConfirm, SECTION_PURPOSE, Section, Select, TextInput } from '@ccrc/ui';
 import {
   FLOW_LIMITS, FLOW_VARS, GATE_KINDS, GATE_PR_STATES, canonicalFlowJson, flowExportJson, readFlowFile, validateFlow,
-  type BlockKind, type FlowAnswer, type FlowBlock, type FlowDoc, type FlowProblem, type FlowProgrammeRow, type FlowRole, type FlowsListAnswer,
+  type BlockKind, type FlowAnswer, type FlowBlock, type FlowDoc, type FlowPosition, type FlowProblem, type FlowProgrammeRow, type FlowRole, type FlowsListAnswer,
   type GateKind, type GatePrState,
 } from '../../../shared/flows';
 import { saveBytes } from '../docs/objectUrls';
@@ -294,9 +294,8 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
               ? <Section title="Step"><p className={SECTION_PURPOSE}>Select a step in the outline.</p></Section>
               : <Inspector doc={doc} block={block} onEdit={edit} onSelect={setSelected} />}
           </div>
-          {(answer.flow.pinnedBy ?? 0) > 0 && <ProgrammesOnFlow id={p.id} doc={doc} />}
+          {(answer.flow.pinnedBy ?? 0) > 0 && <ProgrammesOnFlow id={p.id} />}
           <Section title="Versions" scope={`${answer.versions.length}`} purpose="A published version never changes. A programme pins one when it starts, and a flow a programme pins cannot be deleted; deleting any other flow deletes its versions with it, and if new programmes use it, they stop. Save one as a file to share it.">
-
             {answer.versions.length === 0
               ? <p className={SECTION_PURPOSE}>Nothing published yet.</p>
               : answer.versions.map((v) => (
@@ -412,8 +411,9 @@ function SelectField(p: {
 }
 
 /** Wave 3a: the programmes that pin this flow, each on the step the run machine places it, with the fact it read. A step
- *  is named from the draft; one the draft no longer has shows its id. */
-function ProgrammesOnFlow({ id, doc }: { id: number; doc: FlowDoc }): ReactNode {
+ *  is named as the pinned version names it (the server's `blockTitle`, review 4528 F6), never from the draft being edited;
+ *  an older server's answer, with no title, shows the step's id. A row whose position did not arrive says so (F2). */
+function ProgrammesOnFlow({ id }: { id: number }): ReactNode {
   const [rows, setRows] = useState<FlowProgrammeRow[] | 'loading' | { failed: string }>('loading');
   useEffect(() => {
     let live = true;
@@ -425,16 +425,19 @@ function ProgrammesOnFlow({ id, doc }: { id: number; doc: FlowDoc }): ReactNode 
              purpose="Where each programme is, read from its runs. Steps before a wave opens are not tracked yet.">
       {rows === 'loading' ? <p role="status">Loading…</p>
         : 'failed' in rows ? <p role="alert">The programmes could not be read: {rows.failed}</p>
-        : rows.map((r) => (
-          <div key={r.slug} className={LINE}>
-            <span className={TITLED}>
-              <span className="text-ink-primary">{r.title}</span>
-              <span className={SECTION_PURPOSE}>{r.position.why}</span>
-            </span>
-            <span className={MONO_META}>{`v${r.version} · ${r.position.blockId === null ? 'not on a step'
-              : doc.blocks.find((b) => b.id === r.position.blockId)?.title ?? r.position.blockId}`}</span>
-          </div>
-        ))}
+        : rows.map((r) => {
+          const pos: FlowPosition | undefined = r.position;
+          return (
+            <div key={r.slug} className={LINE}>
+              <span className={TITLED}>
+                <span className="text-ink-primary">{r.title}</span>
+                <span className={SECTION_PURPOSE}>{pos?.why ?? 'Where it is could not be read.'}</span>
+              </span>
+              <span className={MONO_META}>{`v${r.version} · ${pos === undefined || pos.blockId === null ? 'not on a step'
+                : pos.blockTitle ?? pos.blockId}`}</span>
+            </div>
+          );
+        })}
     </Section>
   );
 }

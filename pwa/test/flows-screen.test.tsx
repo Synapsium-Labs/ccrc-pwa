@@ -266,17 +266,54 @@ describe('the programmes on a flow (flows wave 3a)', () => {
   it('lists each pinning programme with the step it is on, and why', async () => {
     const base = answerFor(skeletonFlowDoc('Mine'), [1]);
     const answer: FlowAnswer = { ...base, flow: { ...base.flow, pinnedBy: 2 } };
+    // The draft calls the dispatch step "Dispatch the wave"; the pinned version the server placed programme A on calls it
+    // otherwise, and that is the name shown (review 4528 F6). Programme C is an older server's row, with no title: its id.
     const programmes = [
-      { slug: 'programme-a', title: 'Programme A', version: 1, position: { blockId: 'dispatch', why: 'run 12 is dispatched (wave 1 of 2)' } },
-      { slug: 'programme-b', title: 'Programme B', version: 1, position: { blockId: null, why: 'before the first wave' } },
+      { slug: 'programme-a', title: 'Programme A', version: 1,
+        position: { blockId: 'dispatch', blockTitle: 'Dispatch, as pinned', why: 'run 12 is dispatched (wave 1 of 2)' } },
+      { slug: 'programme-b', title: 'Programme B', version: 1, position: { blockId: null, blockTitle: null, why: 'before the first wave' } },
+      { slug: 'programme-c', title: 'Programme C', version: 1, position: { blockId: 'dispatch', why: 'run 13 is working (wave 1 of 2)' } },
     ];
     stubServer((c) => (c.url.endsWith('/programmes') ? { body: { programmes } } : { body: answer }));
     render(<FlowsScreen openId={4} />);
     expect(await screen.findByText('Programme A')).toBeInTheDocument();
-    expect(screen.getByText('v1 · Dispatch the wave')).toBeInTheDocument();
+    expect(screen.getByText('v1 · Dispatch, as pinned')).toBeInTheDocument();
+    expect(screen.queryByText('v1 · Dispatch the wave')).toBeNull();
     expect(screen.getByText('run 12 is dispatched (wave 1 of 2)')).toBeInTheDocument();
     expect(screen.getByText('v1 · not on a step')).toBeInTheDocument();
     expect(screen.getByText('before the first wave')).toBeInTheDocument();
+    expect(screen.getByText('v1 · dispatch')).toBeInTheDocument();
+  });
+
+  const pinnedAnswer = (): FlowAnswer => {
+    const base = answerFor(skeletonFlowDoc('Mine'), [1]);
+    return { ...base, flow: { ...base.flow, pinnedBy: 1 } };
+  };
+
+  // Review 4528 F2: a row whose position did not arrive (an answer from a build that sends none) is shown, never thrown.
+  it('a row with no position says where it is could not be read, and the section still draws', async () => {
+    stubServer((c) => (c.url.endsWith('/programmes')
+      ? { body: { programmes: [{ slug: 'programme-a', title: 'Programme A', version: 1 }] } } : { body: pinnedAnswer() }));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByText('Programme A')).toBeInTheDocument();
+    expect(screen.getByText('Where it is could not be read.')).toBeInTheDocument();
+    expect(screen.getByText('v1 · not on a step')).toBeInTheDocument();
+  });
+
+  // Review 4528 F5: the loading and the error branch.
+  it('says it is loading while the read is out', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => String(input).endsWith('/programmes')
+      ? new Promise<Response>(() => {})
+      : Promise.resolve(new Response(JSON.stringify(pinnedAnswer()), { status: 200, headers: { 'content-type': 'application/json' } }))));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByText('Programmes on this flow')).toBeInTheDocument();
+    expect(screen.getAllByRole('status').filter((n) => n.textContent === 'Loading…')).toHaveLength(1);
+  });
+
+  it('says the programmes could not be read when the read fails', async () => {
+    stubServer((c) => (c.url.endsWith('/programmes') ? { status: 503, body: { ok: false, error: 'unavailable' } } : { body: pinnedAnswer() }));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^The programmes could not be read: /);
   });
 
   it('asks nothing for a flow no programme pins', async () => {
