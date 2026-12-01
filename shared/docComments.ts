@@ -7,11 +7,15 @@
 // `data-line` marks them) and its level. The text is split by the parser's line model (`\r\n`, a lone `\r`, `\n`), and
 // exactly two shapes pass:
 //   ATX     `line === lineEnd`: up to three spaces, exactly `level` `#`, then a space, a tab or the end of the line;
-//   Setext  `lineEnd > line`: lines `line` to `lineEnd - 1` not blank, and line `lineEnd` up to three spaces, then a run of
-//           `=` (level 1) or `-` (level 2), with only spaces or tabs after.
-// Anything else is no heading. The residual (spec §4, stated; D-9219, the line check in place of a server parse): there is
-// no parser, so a heading-shaped line inside a code fence or an HTML block passes if a client names its lines; the harm is
-// a wrong label on that client's own comment.
+//   Setext  `lineEnd > line`: lines `line` to `lineEnd - 1` not blank, the first of them not starting (after up to three
+//           spaces) with a quote marker or a list marker, and line `lineEnd` up to three spaces, then a run of `=`
+//           (level 1) or `-` (level 2), with only spaces or tabs after.
+// Anything else is no heading. So a heading whose own line starts with a quote or a list marker is refused in both arms.
+// The residuals (spec §4, stated; D-9219, the line check in place of a server parse): there is no parser, so a
+// heading-shaped line inside a code fence or an HTML block passes if a client names its lines; and the Setext arm does not
+// ask whether the renderer makes its lines a heading, so an ATX line, indented code, an underline or a table row over an
+// underline passes, and a range may start inside a paragraph. The harm in every case is a wrong label on that client's own
+// comment; the route and the owner do not move.
 //
 // THE LABEL is read from those lines by the server, never taken from a client: the ATX text without its markers and
 // without a closing `#` run, or the Setext lines joined by a space. It passes `stripLine` and is cut to
@@ -77,6 +81,11 @@ function setextLevel(lineText: string): 1 | 2 | null {
   return m[1]!.startsWith('=') ? 1 : 2;
 }
 
+/** Does the line start, after up to three spaces, with a quote marker (`>`) or a list marker (`-`, `*`, `+`, or one to
+ *  nine digits then `.` or `)`, each followed by a space, a tab or the end of the line)? */
+const startsWithContainerMarker = (lineText: string): boolean =>
+  new RegExp(`${LEAD}(?:>|(?:[-*+]|[0-9]{1,9}[.)])(?:[ \\t]|$))`).test(lineText);
+
 /** Spec §4's line check: is there a heading of `s.level` at `s.line` to `s.lineEnd` of `text`, and what is its label? */
 export function headingAtLines(text: string, s: DocSectionLines): { ok: true; label: string } | { ok: false } {
   const { line, lineEnd, level } = s;
@@ -90,6 +99,6 @@ export function headingAtLines(text: string, s: DocSectionLines): { ok: true; la
   }
   if (setextLevel(lines[lineEnd - 1]!) !== level) return { ok: false };
   const body = lines.slice(line - 1, lineEnd - 1);
-  if (body.some(isBlank)) return { ok: false };
+  if (body.some(isBlank) || startsWithContainerMarker(body[0]!)) return { ok: false };
   return { ok: true, label: labelOf(body.join(' ')) };
 }
