@@ -656,15 +656,26 @@ describe('the sheet (C2)', () => {
   const sheet = (): HTMLElement | null => screen.queryByRole('dialog', { name: 'Overview' });
   const sectionsOf = (root: ParentNode): string[] =>
     [...root.querySelectorAll('[data-section]')].map((el) => el.getAttribute('data-section')!);
+  /** One running subagent, so the session has helpers to draw (fix round 1: the Helpers half of Q3). */
+  const seedHelper = (): void => {
+    act(() => {
+      getSessionStore(ID).getState().apply({ type: 'workflows', workflows: [], agents: [{
+        id: 'h1', description: 'Measure h1', agentType: 'general-purpose', model: 'Sonnet', effort: 'high', state: 'running',
+        startedAt: Date.now() - 60_000, endedAt: null, lastActivityAt: Date.now() - 1_000, tokens: null, summary: null, hasReport: false,
+      }] } as never);
+    });
+  };
 
   for (const [name, skin] of SKINS) {
     it(`${name}: a tap on the handle opens the sheet titled Overview with the column's sections in the column's order, less tasks, mail and helpers`, () => {
       act(() => { setSkin(skin); });
       open(1920, 1400);
+      seedHelper();
       const column = sectionsOf(card()!);
-      expect(column, 'the fixture draws tasks and mail in the column').toEqual(expect.arrayContaining(['tasks', 'mail']));
+      expect(column, 'the fixture draws tasks, mail and helpers in the column').toEqual(expect.arrayContaining(['tasks', 'mail', 'helpers']));
       cleanup();
       open(390, 390);
+      seedHelper();
       expect(placed()).toBe('sheet');
       expect(sheet(), 'closed on arrival').toBeNull();
       act(() => { fireEvent.click(foot()); });
@@ -679,14 +690,18 @@ describe('the sheet (C2)', () => {
     });
   }
 
-  it('with the sheet open, each of tasks and mail is mounted once, in the chat', () => {
+  it('with the sheet open, each of tasks, mail and helpers is mounted once, in the chat', () => {
     open(390, 390);
+    seedHelper();
     act(() => { fireEvent.click(foot()); });
     expect(sheet()).not.toBeNull();
     expect(strips(), 'in the chat').toEqual({ task: 1, mail: 1 });
+    expect(document.querySelectorAll('.chat-strips .helpers-strip'), 'helpers in the chat').toHaveLength(1);
     expect(document.querySelectorAll('.task-strip, .insp-tasks'), 'tasks once on the page').toHaveLength(1);
     expect(document.querySelectorAll('.mail-strip'), 'mail once on the page').toHaveLength(1);
-    expect(sheet()!.querySelector('.task-strip, .insp-tasks, .mail-strip, .helpers-strip, .helpers-panel'), 'none in the sheet').toBeNull();
+    expect(document.querySelectorAll('.helpers-strip, [data-section="helpers"]'), 'helpers once on the page').toHaveLength(1);
+    expect(sheet()!.querySelector('.task-strip, .insp-tasks, .mail-strip, .helpers-strip, [data-section="helpers"]'), 'none in the sheet')
+      .toBeNull();
   });
 
   it("the sheet's own handle, first in the sheet, closes it and focus returns to the foot handle", () => {

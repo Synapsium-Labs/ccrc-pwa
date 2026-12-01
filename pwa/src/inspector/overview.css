@@ -79,8 +79,9 @@
   box-shadow: var(--elev-pop);
 }
 
-/* THE HANDLE on a phone (plan wave C, task C1): a full-width row of its own between the strips and the composer, in the
-   chat's flow, so it covers neither the composer nor the last transcript row; a tap target at the tap floor. It takes no
+/* THE HANDLE on a phone (plan wave C, task C1): a full-width row, the strips' last child (the coordinator's ruling on a
+   short phone), so it sits right above the composer in the chat's flow, covers neither the composer nor the last
+   transcript row, and yields height with the strips on a short phone; a tap target at the tap floor. It takes no
    page gesture (`touch-action: none`): an upward pull is the handle's (`pullOpens`), never a scroll of the page. Its ink is
    grounded beside it on the chat's own --bg-page (the open sheet's copy on the sheet's --bg-sheet, below). */
 .overview-handle {

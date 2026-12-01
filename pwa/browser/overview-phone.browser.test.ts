@@ -1,7 +1,7 @@
 // The session overview card on a phone (session overview card, plan wave C, task C2; spec 2026-11-29 §2.2: "a handle at the
 // foot of the session screen, above the composer. A tap on it, or a pull up, opens the card as a sheet ... a pull down or a
 // tap on the handle closes it"; the coordinator's rulings on C2, wave 215), in a real Chrome over the production build, at
-// 390 x 844 under a touch screen, in both skins, dark (Phosphor) and light.
+// 390 x 844 under a touch screen, in both skins, dark (Phosphor) and light, and Instrument at 360 and 438 as well.
 //
 // What jsdom cannot hold:
 //   - "the handle stands above the composer": at least 44 px tall, the chat's width, the strips' last row (the
@@ -12,6 +12,8 @@
 //     handle closes it, focus back on the foot handle;
 //   - "a pull up opens it, a pull down closes it": real touches (the DevTools protocol's touch events, so the pointer
 //     events are a finger's), up on the foot handle past `PULL_OPEN_PX`, then down on the open sheet (vaul's own drag);
+//     between them Escape closes it and the first Enter on the foot handle opens it again (a pull swallows nothing later);
+//   - the chat's strips stay in the chat: tasks, mail and helpers each once there, none in the sheet;
 //   - "a tap on the scrim closes it";
 //   - "the composer is on screen and focusable once the sheet is closed", after every close.
 //
@@ -63,6 +65,12 @@ const FIXTURE: AppFixture = {
         id: 1, deliveryId: 1, at: NOW * 1000 - 30_000, fromId: 'coordinator', toId: ID, runId: 3, kind: 'question',
         subject: 'rebase before you start?', artifacts: [], state: 'delivered', attempts: 0, lastError: null,
         lastGate: null, gateCount: 0, gateSince: null, gateAt: null,
+      }] },
+      // One running helper, so the Helpers strip is drawn and the sheet can be seen to leave it out (fix round 1).
+      { type: 'workflows', workflows: [], agents: [{
+        id: 'h1', description: 'measure the handle', agentType: 'general-purpose', model: 'Sonnet', effort: 'high',
+        state: 'running', startedAt: NOW * 1000 - 60_000, endedAt: null, lastActivityAt: NOW * 1000 - 1_000, tokens: null,
+        summary: null, hasReport: false,
       }] },
     ],
   },
@@ -175,8 +183,57 @@ async function pull(page: Page, x: number, y: number, dy: number, target: string
   }
 }
 
+/** The handle stands above the composer: a tap target the chat's width, the strips' last row (the coordinator's ruling on a
+ *  short phone), shown without scrolling them on an ordinary phone, right above the composer and below the last transcript
+ *  row; no sideways page scroll; the composer on screen and focusable. */
+async function handleAboveComposer(page: Page): Promise<void> {
+  const f = await foot(page);
+  expect(f.placement).toBe('sheet');
+  expect(f.handle, 'a handle on a phone').not.toBeNull();
+  const h = f.handle!;
+  expect(h.height, 'the handle is a tap target').toBeGreaterThanOrEqual(44 - 0.5);
+  expect(Math.abs(h.width - f.chat.width), 'the chat\'s width').toBeLessThanOrEqual(1);
+  expect(h.bottom, 'wholly above the composer').toBeLessThanOrEqual(f.composer.top + 1);
+  expect(Math.abs(h.bottom - f.strips.bottom), 'the strips\' last row, at their foot').toBeLessThanOrEqual(1);
+  expect(h.top, 'inside the strips').toBeGreaterThanOrEqual(f.strips.top - 1);
+  expect(f.stripsScrolled, 'shown without scrolling the strip area').toBe(0);
+  expect(f.composer.top - h.bottom, 'right above the composer').toBeLessThanOrEqual(1);
+  expect(h.top, 'below the transcript').toBeGreaterThanOrEqual(f.scroller.bottom - 1);
+  expect(f.lastRow, 'the last transcript row is drawn').not.toBeNull();
+  expect(f.lastRow!.bottom, 'the last transcript row is above the handle').toBeLessThanOrEqual(h.top + 1);
+  expect(f.sideScroll, 'no sideways page scroll').toBe(0);
+  await composerReachable(page, 'on arrival');
+}
+
 const SKINS = [REFINED, INSTRUMENT] as const;
 const THEMES = [PHOSPHOR, 'light'] as const;
+
+// Instrument at the phone widths beside 390 (fix round 1, the brief's three widths; Refined's are `refined-phone`'s): the
+// handle stands above the composer, a tap opens the sheet, and its own handle closes it with the focus back at the foot.
+describe('the overview on a phone in Instrument at 360 and 438', () => {
+  for (const width of [360, 438]) {
+    for (const theme of THEMES) {
+      it(`${theme} at ${width}: the handle above the composer; a tap opens the sheet and its handle closes it`, async () => {
+        const { ctx, page, errors } = await openSession({ skin: INSTRUMENT, theme, width });
+        try {
+          await handleAboveComposer(page);
+          await page.locator(HANDLE).tap();
+          await page.waitForSelector(SHEET);
+          await page.waitForTimeout(500);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+            'no sideways page scroll, open').toBe(0);
+          await page.locator(`${SHEET} .overview-handle`).tap();
+          await page.waitForFunction((sel) => document.querySelector(sel) === null, SHEET);
+          expect(await focusOnFoot(page), 'focus on the foot handle').toBe(true);
+          await composerReachable(page, 'closed');
+          expect(errors).toEqual([]);
+        } finally {
+          await ctx.close();
+        }
+      }, 60_000);
+    }
+  }
+});
 
 describe.each(SKINS)('the overview on a phone in %s', (skin) => {
   for (const theme of THEMES) {
@@ -184,24 +241,7 @@ describe.each(SKINS)('the overview on a phone in %s', (skin) => {
       const { ctx, page, errors } = await openSession({ skin, theme, width: 390 });
       try {
         await shoot(page, `phone-${skin}-${theme}-390`);
-        const f = await foot(page);
-        expect(f.placement).toBe('sheet');
-        expect(f.handle, 'a handle on a phone').not.toBeNull();
-        const h = f.handle!;
-        expect(h.height, 'the handle is a tap target').toBeGreaterThanOrEqual(44 - 0.5);
-        expect(Math.abs(h.width - f.chat.width), 'the chat\'s width').toBeLessThanOrEqual(1);
-        expect(h.bottom, 'wholly above the composer').toBeLessThanOrEqual(f.composer.top + 1);
-        // The strips' last row (the coordinator's ruling on a short phone), shown without scrolling on an ordinary phone,
-        // right above the composer.
-        expect(Math.abs(h.bottom - f.strips.bottom), 'the strips\' last row, at their foot').toBeLessThanOrEqual(1);
-        expect(h.top, 'inside the strips').toBeGreaterThanOrEqual(f.strips.top - 1);
-        expect(f.stripsScrolled, 'shown without scrolling the strip area').toBe(0);
-        expect(f.composer.top - h.bottom, 'right above the composer').toBeLessThanOrEqual(1);
-        expect(h.top, 'below the transcript').toBeGreaterThanOrEqual(f.scroller.bottom - 1);
-        expect(f.lastRow, 'the last transcript row is drawn').not.toBeNull();
-        expect(f.lastRow!.bottom, 'the last transcript row is above the handle').toBeLessThanOrEqual(h.top + 1);
-        expect(f.sideScroll, 'no sideways page scroll').toBe(0);
-        await composerReachable(page, 'on arrival');
+        await handleAboveComposer(page);
 
         // A tap opens the sheet.
         await page.locator(HANDLE).tap();
@@ -213,14 +253,17 @@ describe.each(SKINS)('the overview on a phone in %s', (skin) => {
           return {
             title: s.querySelector('.sheet-title')?.textContent ?? null,
             sections: [...s.querySelectorAll('[data-section]')].map((el) => el.getAttribute('data-section')),
-            strips: s.querySelectorAll('.task-strip, .insp-tasks, .mail-strip').length,
+            strips: s.querySelectorAll('.task-strip, .insp-tasks, .mail-strip, .helpers-strip, .helpers-main').length,
+            inChat: ['.task-strip', '.mail-strip', '.helpers-strip']
+              .map((sel) => document.querySelectorAll(`.chat-strips ${sel}`).length),
             firstButton: s.querySelector('button')?.className ?? null,
             sideScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           };
         }, SHEET);
         expect(inSheet.title).toBe('Overview');
         expect(inSheet.sections, 'the card\'s sections').toContain('session');
-        expect(inSheet.strips, 'tasks and mail stay in the chat').toBe(0);
+        expect(inSheet.strips, 'tasks, mail and helpers stay out of the sheet').toBe(0);
+        expect(inSheet.inChat, 'tasks, mail and helpers each once in the chat').toEqual([1, 1, 1]);
         expect(inSheet.firstButton, 'the sheet opens with its handle').toContain('overview-handle');
         expect(inSheet.sideScroll, 'no sideways page scroll, open').toBe(0);
 
@@ -234,6 +277,14 @@ describe.each(SKINS)('the overview on a phone in %s', (skin) => {
         const g = (await foot(page)).handle!;
         await pull(page, g.left + g.width / 2, g.top + g.height / 2, -(PULL_OPEN_PX + 28), HANDLE);
         await page.waitForSelector(SHEET);
+        await page.waitForTimeout(500);
+        // After a finger's pull, Escape closes it and the first Enter on the foot handle opens it again (fix round 1: the
+        // pull's mark never swallows the next activation).
+        await page.keyboard.press('Escape');
+        await page.waitForFunction((sel) => document.querySelector(sel) === null, SHEET, { timeout: 5_000 });
+        expect(await focusOnFoot(page), 'focus on the foot handle after Escape').toBe(true);
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(SHEET, { timeout: 2_000 });
         await page.waitForTimeout(500);
         const panel = await page.evaluate((sel) => {
           const r = document.querySelector(sel)!.getBoundingClientRect();

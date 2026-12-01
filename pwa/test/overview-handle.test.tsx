@@ -12,6 +12,12 @@
 //   a pull's threshold off, a pull that does not capture the pointer, a pull down opening,
 //   or the click a pull ends with closing the sheet again ................................. "a pull up of 32 px opens…"
 //   the header's Overview button drawn on a phone as well .................................. "…no header button on a phone"
+// Fix round 1 (review 4523), each red against the round's code before its fix:
+//   a pull's mark left set after a finger's release, swallowing the next activation ........ "after a finger's pull…"
+//   a pull not tied to its pointer: a second finger, a right press, a cancel ............... "a pull is the primary pointer's…"
+//   the focus left on the body when a desk takes the handle or the open sheet away ......... "widening to a desk…"
+//   `i` announced on the open sheet's handle, or not on the closed one; the card's name
+//   pointing elsewhere than the float's button does ......................................... "the closed handle announces i…"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { FleetSession } from '../../shared/api';
@@ -84,6 +90,16 @@ const row = (id: string): FleetSession => fleetSession({
 const HANDLE = '.chat .overview-handle';
 const handle = (): HTMLElement | null => document.querySelector<HTMLElement>(HANDLE);
 const sheet = (): HTMLElement | null => screen.queryByRole('dialog', { name: 'Overview' });
+const headerButton = (): HTMLElement | null => document.querySelector<HTMLElement>(".chat-head [data-command='toggle-overview']");
+
+/** A finger's or a mouse's pointer events on `el`: the primary pointer, main button, unless `init` says otherwise (jsdom's
+ *  `PointerEvent` is not primary by default, a browser's first pointer is). */
+const P = { isPrimary: true, button: 0 };
+const down = (el: HTMLElement, init: Record<string, unknown>): boolean => fireEvent.pointerDown(el, { ...P, ...init });
+const move = (el: HTMLElement, init: Record<string, unknown>): boolean => fireEvent.pointerMove(el, { ...P, ...init });
+const up = (el: HTMLElement, init: Record<string, unknown>): boolean => fireEvent.pointerUp(el, { ...P, ...init });
+/** Let the task a release came in end, as a browser does before the next key press. */
+const nextTask = (): Promise<void> => act(async () => { await new Promise((r) => { setTimeout(r, 0); }); });
 
 function open(w: number): void {
   width = w;
@@ -203,32 +219,120 @@ describe('the handle (C1)', () => {
     const h = handle()!;
     const y = 700;
     // A pull down, then a pull up one short: closed.
-    fireEvent.pointerDown(h, { pointerId: 7, clientY: y });
+    down(h, { pointerId: 7, clientY: y });
     expect(captured, 'the pointer is captured on the press').toEqual([7]);
-    fireEvent.pointerMove(h, { pointerId: 7, clientY: y + 80 });
-    fireEvent.pointerMove(h, { pointerId: 7, clientY: y - (PULL_OPEN_PX - 1) });
+    move(h, { pointerId: 7, clientY: y + 80 });
+    move(h, { pointerId: 7, clientY: y - (PULL_OPEN_PX - 1) });
     expect(sheet(), `${PULL_OPEN_PX - 1} px up`).toBeNull();
     // The threshold: open.
-    act(() => { fireEvent.pointerMove(h, { pointerId: 7, clientY: y - PULL_OPEN_PX }); });
+    act(() => { move(h, { pointerId: 7, clientY: y - PULL_OPEN_PX }); });
     expect(sheet(), `${PULL_OPEN_PX} px up`).not.toBeNull();
-    // Further moves and the release's click do not toggle it again.
-    act(() => { fireEvent.pointerMove(h, { pointerId: 7, clientY: y - 200 }); });
-    act(() => { fireEvent.pointerUp(h, { pointerId: 7, clientY: y - 200 }); });
-    act(() => { fireEvent.click(h); });
+    // Further moves and the click a mouse's release brings, in the release's task, do not toggle it again.
+    act(() => { move(h, { pointerId: 7, clientY: y - 200 }); });
+    act(() => { up(h, { pointerId: 7, clientY: y - 200 }); });
+    act(() => { fireEvent.click(h, { detail: 1 }); });
     expect(sheet(), 'still open after the pull ends').not.toBeNull();
   });
 
   it('a pull down from the closed handle opens nothing, and a short press is a tap', () => {
     open(390);
     const h = handle()!;
-    fireEvent.pointerDown(h, { pointerId: 3, clientY: 500 });
-    fireEvent.pointerMove(h, { pointerId: 3, clientY: 500 + PULL_OPEN_PX * 3 });
-    fireEvent.pointerUp(h, { pointerId: 3, clientY: 500 + PULL_OPEN_PX * 3 });
+    down(h, { pointerId: 3, clientY: 500 });
+    move(h, { pointerId: 3, clientY: 500 + PULL_OPEN_PX * 3 });
+    up(h, { pointerId: 3, clientY: 500 + PULL_OPEN_PX * 3 });
     expect(sheet(), 'a pull down').toBeNull();
     // The next press is a plain tap: its click opens.
-    fireEvent.pointerDown(h, { pointerId: 4, clientY: 500 });
-    fireEvent.pointerUp(h, { pointerId: 4, clientY: 502 });
-    act(() => { fireEvent.click(h); });
+    down(h, { pointerId: 4, clientY: 500 });
+    up(h, { pointerId: 4, clientY: 502 });
+    act(() => { fireEvent.click(h, { detail: 1 }); });
     expect(sheet(), 'a tap').not.toBeNull();
   });
+
+  it("after a finger's pull opens the sheet and Escape closes it, the next activation of the handle opens it at once", async () => {
+    open(390);
+    const h = handle()!;
+    // A finger's pull past the slop: no click follows its release.
+    down(h, { pointerId: 9, clientY: 700 });
+    act(() => { move(h, { pointerId: 9, clientY: 700 - PULL_OPEN_PX - 28 }); });
+    act(() => { up(h, { pointerId: 9, clientY: 700 - PULL_OPEN_PX - 28 }); });
+    expect(sheet(), 'the pull opened it').not.toBeNull();
+    await nextTask();
+    act(() => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
+    expect(sheet(), 'Escape closed it').toBeNull();
+    expect(document.activeElement, 'focus on the foot handle').toBe(handle());
+    // Enter or Space on a button is a click with no press before it (detail 0): the first one opens.
+    act(() => { fireEvent.click(handle()!, { detail: 0 }); });
+    expect(sheet(), 'the first activation opens it').not.toBeNull();
+  });
+
+  it("a pull is the primary pointer's, pressed with the main button: a second finger, a right press and a cancel start, move and end nothing", () => {
+    open(390);
+    const h = handle()!;
+    // A second finger lands below the first, pulls up past the threshold from its own press, and lifts: nothing opens, and
+    // the first finger's pull still stands.
+    down(h, { pointerId: 1, clientY: 700 });
+    down(h, { pointerId: 2, isPrimary: false, clientY: 760 });
+    move(h, { pointerId: 2, isPrimary: false, clientY: 700 });
+    expect(sheet(), "the second finger's pull").toBeNull();
+    up(h, { pointerId: 2, isPrimary: false, clientY: 700 });
+    expect(captured, "only the first finger's pointer is captured").toEqual([1]);
+    act(() => { move(h, { pointerId: 1, clientY: 700 - PULL_OPEN_PX }); });
+    expect(sheet(), "the first finger's pull opens it").not.toBeNull();
+    act(() => { up(h, { pointerId: 1, clientY: 700 - PULL_OPEN_PX }); });
+    act(() => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
+    expect(sheet()).toBeNull();
+    // A right press (a mouse in a narrow window) starts no pull.
+    down(h, { pointerId: 5, button: 2, clientY: 700 });
+    move(h, { pointerId: 5, button: 2, clientY: 600 });
+    expect(sheet(), 'a right press').toBeNull();
+    up(h, { pointerId: 5, button: 2, clientY: 600 });
+    // A cancelled pointer (the browser took the gesture) ends its pull: a later move of the same id opens nothing.
+    down(h, { pointerId: 6, clientY: 700 });
+    fireEvent.pointerCancel(h, { ...P, pointerId: 6, clientY: 700 });
+    move(h, { pointerId: 6, clientY: 600 });
+    expect(sheet(), 'after a cancel').toBeNull();
+  });
+
+  it('the closed handle announces i and the open sheet\'s handle does not; the card\'s name points as the float\'s button does', () => {
+    open(390);
+    expect(handle()!.getAttribute('aria-keyshortcuts'), 'the closed handle').toBe('i');
+    // Closed, the card is not in the document: tolerated beside aria-expanded="false", as the float's button.
+    expect(handle()!.getAttribute('aria-controls')).toBe(OVERVIEW_ID);
+    expect(document.getElementById(OVERVIEW_ID), 'no card while closed').toBeNull();
+    act(() => { fireEvent.click(handle()!); });
+    const inner = sheet()!.querySelector<HTMLElement>('.overview-handle')!;
+    expect(inner.hasAttribute('aria-keyshortcuts'), "the open sheet's handle: i does nothing under it").toBe(false);
+    expect(handle()!.hasAttribute('aria-keyshortcuts'), 'the foot handle while the sheet is open').toBe(false);
+    // Open, both name the card, and it is the sheet's.
+    for (const h of [inner, handle()!]) expect(h.getAttribute('aria-controls')).toBe(OVERVIEW_ID);
+    expect(sheet()!.contains(document.getElementById(OVERVIEW_ID)), "the sheet's card").toBe(true);
+    cleanup();
+    // The float's button at a desk, closed: the same rule.
+    open(1280);
+    expect(headerButton(), "the header's button at a desk").not.toBeNull();
+    expect(headerButton()!.getAttribute('aria-expanded')).toBe('false');
+    expect(headerButton()!.getAttribute('aria-controls')).toBe(OVERVIEW_ID);
+    expect(document.getElementById(OVERVIEW_ID), 'no floating card while closed').toBeNull();
+  });
+
+  for (const state of ['open', 'closed'] as const) {
+    it(`widening to a desk with the sheet ${state} and the focus in it puts the focus on the Overview button, never the body`, async () => {
+      open(390);
+      await nextTask(); // the arrival's own focus (the composer's, on a session switch) settles first
+      if (state === 'open') {
+        act(() => { fireEvent.click(handle()!); });
+        const inner = sheet()!.querySelector<HTMLElement>('.overview-handle')!;
+        act(() => { inner.focus(); });
+        expect(document.activeElement, "focus on the sheet's handle").toBe(inner);
+      } else {
+        act(() => { handle()!.focus(); });
+        expect(document.activeElement, 'focus on the foot handle').toBe(handle());
+      }
+      resizeWindow(1280);
+      expect(sheet(), 'no sheet at a desk').toBeNull();
+      await nextTask();
+      expect(headerButton(), "the header's button").not.toBeNull();
+      expect(document.activeElement, 'the Overview button, never the body').toBe(headerButton());
+    });
+  }
 });

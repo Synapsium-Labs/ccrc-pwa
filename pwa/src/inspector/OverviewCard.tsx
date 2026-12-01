@@ -27,7 +27,8 @@
 // which stay in the chat's strips (`overviewHoldsStrips`, Q3). A pull down, the scrim and Escape close it too (the Sheet's);
 // `i` under it does nothing, because the shortcut layer holds every key under an open dialog (D-5457, Q2). The Sheet owns
 // the focus: before an open the foot handle takes it, so the Sheet reads the handle as its opener and gives the focus back
-// there on every close, however the sheet was opened.
+// there on every close, however the sheet was opened. A widening to a desk that takes the handle or the open sheet away
+// puts the focus on the Overview button, never the body.
 //
 // At every placement it publishes `{ placement, open, toggle }` (`overviewTarget.ts`) for the command layer, the header's
 // Overview button at a desk and the handle on a phone (`overviewDoor`).
@@ -100,6 +101,21 @@ export function OverviewCard({ inputs, placement, chatRef }: {
     setShown((s) => ({ ...s, [placement]: !s[placement] }));
   }, [placement, open]);
   const closeSheet = useCallback((): void => { setShown((s) => ({ ...s, sheet: false })); }, []);
+
+  // Widening out of the sheet (fix round 1, wave 215): the foot handle, and an open sheet with it, leave in the crossing's
+  // commit, and a focus inside either would fall to the body. The header's Overview button mounts only once the new target
+  // is published, after this effect, so the focus moves when the crossing's task ends: to the button, or to the shown
+  // landmark where none is placed, and only if it is on the body then.
+  const was = useRef(placement);
+  useEffect(() => {
+    const from = was.current;
+    was.current = placement;
+    if (from !== 'sheet' || placement === 'sheet') return undefined;
+    const t = window.setTimeout(() => {
+      if (document.activeElement === null || document.activeElement === document.body) focusOverviewDoor();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [placement]);
 
   const target = useMemo(() => ({ placement, open, toggle }), [placement, open, toggle]);
   usePublishOverviewTarget(target);
