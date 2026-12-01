@@ -4,6 +4,12 @@ import {
   applySteps, checkMap, mapProposerVerdict, migrationOfProject, parseMapProposal, resolveMapProposal, finishedComment, putBackSteps, reconcileMove, replacementComment, reportItemInput, shedTaken, ticketKeyOf, ticketKindOf, programmeOfEntry,
   type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
 } from '../src/linear/migrationPolicy.js';
+import {
+  awaitsFollowUp, cutoverVerdict, executorTurn, failedReportItemInput, issueVerdict, migrationSettled, MIGRATION_SEND_BUDGET, putBackVerdict, startVerdict,
+  type MigrationFacts,
+} from '../src/linear/migrationPolicy.js';
+import { ISSUE_MOVE_FIELDS, OWNED_FIELDS } from '../src/linear/driftPolicy.js';
+import { PLAN_SYNC_BACKOFF_MS } from '../src/linear/planSyncPolicy.js';
 import { projectOnTeam } from '../src/linear/route.js';
 import type { StoredPlan } from '../src/coord/planStore.js';
 import type { IssueSnapshot, MapBody, MapEntry, PlanEpicBody } from '../../shared/plan.js';
@@ -441,5 +447,181 @@ describe('resolveMapProposal: a superseded entry\'s on-map successor takes Linea
   });
   it('another entry\'s target is left alone', () => {
     expect(resolve([sup('AAA-1', 'AAA-2'), leafE('aaa-2')])[1]).toEqual({ issue: U(2), identifier: 'AAA-2', class: 'leaf', target: { programme: 'prog-a', epic: 'e-1' } });
+  });
+});
+
+// ── D-9222: the executor's shared rules ──
+
+const mf = (id: number, over: Partial<MigrationFacts> = {}): MigrationFacts => ({
+  id, workspaceId: 'ws-a', teamKey: 'TEAM-A', state: 'applied', appliedAt: 1, putBackAt: null, reportDoneAt: null, itemId: null, reportItemId: null,
+  createdAt: 1, updatedAt: 1, putBackAskedAt: null, startedBy: 'operator', ...over,
+});
+
+describe('migrationSettled counts a queued Put back (P5)', () => {
+  it('put-back is settled; failed and applied are settled only with no Put back asked, applied also with its report done', () => {
+    expect(migrationSettled(mf(1, { state: 'put-back' }))).toBe(true);
+    expect(migrationSettled(mf(1, { state: 'put-back', putBackAskedAt: 5 }))).toBe(true);
+    expect(migrationSettled(mf(1, { state: 'failed' }))).toBe(true);
+    expect(migrationSettled(mf(1, { state: 'failed', putBackAskedAt: 5 }))).toBe(false);
+    expect(migrationSettled(mf(1, { state: 'applied', reportDoneAt: 3 }))).toBe(true);
+    expect(migrationSettled(mf(1, { state: 'applied', reportDoneAt: 3, putBackAskedAt: 5 }))).toBe(false);
+    expect(migrationSettled(mf(1, { state: 'applied', reportDoneAt: null }))).toBe(false);
+    expect(migrationSettled(mf(1, { state: 'approved' }))).toBe(false);
+  });
+  it('a queued Put back on a settled report holds every start', () => {
+    const rows = [mf(1, { teamKey: 'TEAM-A', state: 'applied', reportDoneAt: 3, putBackAskedAt: 5 })];
+    expect(startVerdict(rows, 'TEAM-C', 'ws-a')).toMatchObject({ ok: false, word: 'migration-in-flight' });
+  });
+});
+
+describe('executorTurn (P5)', () => {
+  const A = 5; const B = 6;
+  const askedA = mf(A, { state: 'applied', putBackAskedAt: 100 });
+  const applyingB = mf(B, { teamKey: 'TEAM-B', state: 'applying' });
+  it('an applying row finishes before a queued Put back', () => {
+    expect(executorTurn([applyingB, askedA])).toEqual({ kind: 'apply', id: B });
+  });
+  it('an impossible second applying row: the lowest id', () => {
+    expect(executorTurn([mf(9, { state: 'applying' }), applyingB])).toEqual({ kind: 'apply', id: B });
+  });
+  it('then the Put back, before an approved row', () => {
+    expect(executorTurn([mf(7, { teamKey: 'TEAM-D', state: 'approved' }), askedA])).toEqual({ kind: 'put-back', id: A });
+  });
+  it('a Put back from a failed row is a turn too', () => {
+    expect(executorTurn([mf(3, { state: 'failed', putBackAskedAt: 9 })])).toEqual({ kind: 'put-back', id: 3 });
+  });
+  it('Put back by request time, ties by id', () => {
+    expect(executorTurn([mf(7, { putBackAskedAt: 50 }), mf(5, { putBackAskedAt: 50 })])).toEqual({ kind: 'put-back', id: 5 });
+    expect(executorTurn([mf(5, { putBackAskedAt: 60 }), mf(7, { putBackAskedAt: 50 })])).toEqual({ kind: 'put-back', id: 7 });
+  });
+  it('the lowest-id approved row, else idle; a put-back row with a stale ask is no turn', () => {
+    expect(executorTurn([mf(8, { state: 'approved' }), mf(4, { state: 'approved' })])).toEqual({ kind: 'apply', id: 4 });
+    expect(executorTurn([mf(2, { state: 'put-back', putBackAskedAt: 1 }), mf(3, { state: 'applied' })])).toEqual({ kind: 'idle' });
+    expect(executorTurn([])).toEqual({ kind: 'idle' });
+  });
+});
+
+describe('putBackVerdict (P5)', () => {
+  it('is accepted while another team applies, and refused once the same team has a later row', () => {
+    const m = mf(1, { state: 'applied' });
+    expect(putBackVerdict(m, [m, mf(2, { teamKey: 'TEAM-B', state: 'applying' })])).toEqual({ ok: true });
+    expect(putBackVerdict(m, [m, mf(2, { state: 'proposing' })])).toMatchObject({ ok: false, word: 'migration-in-flight' });
+  });
+  it('is accepted from failed', () => {
+    const m = mf(1, { state: 'failed' });
+    expect(putBackVerdict(m, [m])).toEqual({ ok: true });
+  });
+  it('refuses any other state', () => {
+    for (const state of ['approved', 'applying', 'put-back', 'proposed'] as const) {
+      expect(putBackVerdict(mf(1, { state }), [])).toMatchObject({ ok: false, word: 'item-act-mismatch' });
+    }
+  });
+});
+
+describe('awaitsFollowUp (P6)', () => {
+  const open = { state: 'applied', reportDoneAt: null, putBackAskedAt: null, skipped: 2 } as const;
+  it('is true for an operator team applied with skipped issues and its report open', () => {
+    expect(awaitsFollowUp({ ...open, startedBy: 'operator' })).toBe(true);
+    expect(awaitsFollowUp({ ...open, startedBy: null })).toBe(true);
+  });
+  it('is false for a rollout team', () => {
+    expect(awaitsFollowUp({ ...open, startedBy: 'rollout' })).toBe(false);
+  });
+  it('is false with nothing skipped, a closed report, a Put back asked, or another state', () => {
+    expect(awaitsFollowUp({ ...open, startedBy: 'operator', skipped: 0 })).toBe(false);
+    expect(awaitsFollowUp({ ...open, startedBy: 'operator', reportDoneAt: 1 })).toBe(false);
+    expect(awaitsFollowUp({ ...open, startedBy: 'operator', putBackAskedAt: 1 })).toBe(false);
+    expect(awaitsFollowUp({ ...open, startedBy: 'operator', state: 'failed' })).toBe(false);
+  });
+});
+
+describe('issueVerdict (P7): the read first', () => {
+  const before = snap({ team: 'TEAM-A', project: null });
+  const expectNow: Partial<IssueSnapshot> = { team: 'TEAM-B', project: 'p-2' };
+  const after = snap({ team: 'TEAM-B', project: 'p-2' });
+  const definitive = { word: 'linear-invalid', maybeSent: false } as const;
+  const o = (over: Partial<Parameters<typeof issueVerdict>[0]>): Parameters<typeof issueVerdict>[0] =>
+    ({ refusal: null, sends: 1, read: before, before, expect: expectNow, ...over });
+
+  it('maybe-sent, budget spent, read shows before: hold, never terminal', () => {
+    const v = issueVerdict(o({ refusal: { word: 'timeout', maybeSent: true }, sends: MIGRATION_SEND_BUDGET }));
+    expect(v).toBe('hold');
+  });
+  it('definitive after an unknown attempt, read shows expect: applied', () => {
+    expect(issueVerdict(o({ refusal: definitive, sends: 2, read: after }))).toBe('applied');
+  });
+  it('definitive, read shows before: terminal', () => {
+    expect(issueVerdict(o({ refusal: definitive }))).toBe('terminal');
+  });
+  it('no definitive refusal, read shows before, budget left: resend; spent: hold', () => {
+    expect(issueVerdict(o({ refusal: null, sends: MIGRATION_SEND_BUDGET - 1 }))).toBe('resend');
+    expect(issueVerdict(o({ refusal: { word: 'timeout', maybeSent: true }, sends: 1 }))).toBe('resend');
+    expect(issueVerdict(o({ refusal: null, sends: MIGRATION_SEND_BUDGET }))).toBe('hold');
+  });
+  it('a refusal of class hold, outside grammar or a maybe-sent fail is no definitive one', () => {
+    expect(issueVerdict(o({ refusal: { word: 'rate-limited', maybeSent: false }, sends: MIGRATION_SEND_BUDGET }))).toBe('hold');
+    expect(issueVerdict(o({ refusal: { word: 'malformed', maybeSent: false }, sends: MIGRATION_SEND_BUDGET }))).toBe('hold');
+    expect(issueVerdict(o({ refusal: { word: 'unreachable', maybeSent: false, outsideTable: true }, sends: MIGRATION_SEND_BUDGET }))).toBe('hold');
+    expect(issueVerdict(o({ refusal: { word: 'linear-invalid', maybeSent: true }, sends: MIGRATION_SEND_BUDGET }))).toBe('hold');
+  });
+  it('unread: hold, whatever the refusal', () => {
+    expect(issueVerdict(o({ refusal: definitive, read: 'unread' }))).toBe('hold');
+    expect(issueVerdict(o({ refusal: null, read: 'unread' }))).toBe('hold');
+  });
+  it('gone, or a read that is neither before nor expect: skip', () => {
+    expect(issueVerdict(o({ refusal: definitive, read: 'gone' }))).toBe('skip');
+    expect(issueVerdict(o({ refusal: definitive, read: snap({ team: 'TEAM-C' }) }))).toBe('skip');
+  });
+  it('an expect naming no field proves nothing: a read of before is not applied', () => {
+    expect(issueVerdict(o({ refusal: definitive, expect: {} }))).toBe('terminal');
+  });
+});
+
+describe('cutoverVerdict (P8)', () => {
+  const fE2 = { object: 'epic:e-2', bindingId: 12, word: 'linear-invalid', failedAt: 100, hasLinearId: false };
+  const probe = { object: 'epic:e-2', bindingId: 12, requeuedAt: 50 };
+  const clean = { unreconciled: 0, unfenced: 0 };
+  it('a failed binding is probed through recovery before it proves anything', () => {
+    expect(cutoverVerdict({ failed: fE2, probe: null, ...clean })).toEqual({ kind: 'probe', to: 'pending' });
+    expect(cutoverVerdict({ failed: { ...fE2, hasLinearId: true }, probe: null, ...clean })).toEqual({ kind: 'probe', to: 'bound' });
+    expect(cutoverVerdict({ failed: fE2, probe: { ...probe, bindingId: 99 }, ...clean })).toEqual({ kind: 'probe', to: 'pending' });
+  });
+  it('a maybe-sent failure after the probe holds', () => {
+    expect(cutoverVerdict({ failed: { ...fE2, word: 'malformed' }, probe, ...clean })).toEqual({ kind: 'hold' });
+    expect(cutoverVerdict({ failed: { ...fE2, word: 'timeout' }, probe, ...clean })).toEqual({ kind: 'hold' });
+  });
+  it('a failure older than the probe proves nothing', () => {
+    expect(cutoverVerdict({ failed: { ...fE2, failedAt: 50 }, probe, ...clean })).toEqual({ kind: 'hold' });
+    expect(cutoverVerdict({ failed: { ...fE2, failedAt: 40 }, probe, ...clean })).toEqual({ kind: 'hold' });
+  });
+  it('a definitive failure after the probe with an unreconciled send holds', () => {
+    expect(cutoverVerdict({ failed: fE2, probe, unreconciled: 1, unfenced: 0 })).toEqual({ kind: 'hold' });
+  });
+  it('a definitive failure after the probe with an unfenced writer holds', () => {
+    expect(cutoverVerdict({ failed: fE2, probe, unreconciled: 0, unfenced: 1 })).toEqual({ kind: 'hold' });
+  });
+  it('a definitive failure after the probe, fenced: fail', () => {
+    expect(cutoverVerdict({ failed: fE2, probe, ...clean })).toEqual({ kind: 'fail', failure: { word: 'linear-invalid', object: 'epic:e-2' } });
+  });
+  it('the binding bound again: go-on', () => {
+    expect(cutoverVerdict({ failed: null, probe, ...clean })).toEqual({ kind: 'go-on' });
+    expect(cutoverVerdict({ failed: null, probe: null, ...clean })).toEqual({ kind: 'go-on' });
+  });
+});
+
+describe('failedReportItemInput and the shared lists (P8)', () => {
+  it('raises a linear-report do item naming the object and its word, and what Put back does', () => {
+    const i = failedReportItemInput(7, 'TEAM-A', { created: 1, moved: 2, closed: 3, left: 0, skipped: 0 }, { word: 'linear-invalid', object: 'epic:e-2' });
+    expect(i).toMatchObject({ kind: 'do', action: { verb: 'linear-report', migrationId: 7 }, title: 'Linear migration failed for team TEAM-A' });
+    expect(i.why).toContain('epic:e-2');
+    expect(i.why).toContain('linear-invalid');
+    expect(i.why).toContain('Put back reverses the moves that landed');
+  });
+  it('ISSUE_MOVE_FIELDS ⊂ OWNED_FIELDS.issue', () => {
+    expect(ISSUE_MOVE_FIELDS).toEqual(['teamKey', 'projectId', 'milestoneId', 'parentId']);
+    for (const f of ISSUE_MOVE_FIELDS) expect(OWNED_FIELDS.issue).toContain(f);
+  });
+  it('MIGRATION_SEND_BUDGET is the backoff length', () => {
+    expect(MIGRATION_SEND_BUDGET).toBe(PLAN_SYNC_BACKOFF_MS.length);
   });
 });

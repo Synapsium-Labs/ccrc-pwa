@@ -116,9 +116,9 @@ export type RolloutStep =
   | { kind: 'measure' | 'start'; team: TeamRef }
   | { kind: 'collect' } | { kind: 'summarise' } | { kind: 'complete' };
 
-/** A queued Put back keeps its row unsettled whatever `migrationSettled` says: the request waits to drain. */
+/** A queued Put back: the request waits to drain (`migrationSettled` counts it unsettled, P5). */
 const queuedPutBack = (r: RolloutRow): boolean => r.putBackAskedAt !== null && (r.state === 'applied' || r.state === 'failed');
-const unsettled = (r: RolloutRow): boolean => queuedPutBack(r) || !migrationSettled(r);
+const unsettled = (r: RolloutRow): boolean => !migrationSettled(r);
 
 const resolvedOf = (t: Exclude<TeamsRead, { unmeasurable: true }>): TeamRef[] => [...t.ready, ...t.noOwner, ...t.ownerUnmeasured];
 
