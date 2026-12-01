@@ -22,6 +22,8 @@ import path from 'node:path';
 import { makeCcdHarness, ghContainedEnv, CCD, type CcdHarness } from './ccdWsHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { mkTmp } from './tmpHelpers.js';
+import { execFileSync } from 'node:child_process';
+import { committedDigest } from './sim/launchProfileSets.js';
 import { encodeKitRoute } from '../src/kit/kitRoute.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
 import type { KitEntry } from '../../shared/kit.js';
@@ -70,27 +72,30 @@ const scenario = (): { launch: { args: string[]; settings: { env: Record<string,
 
 /** What the rig's setup left in a run root: the files ccd's composition read and the one it wrote. */
 interface RigRun { root: string; home: string; settingsFile: string; settings: Json; lane: string; accountDeny: string; stdout: string }
-let rigRun: RigRun | undefined;
-/** The rig's own setup of the scenario (print-launch: nothing is started) in a run root of this file's, once. HOME is a fixture home
- *  holding one executable stub build, which is all the rig reads of the real HOME. */
-function rig(): RigRun {
-  if (rigRun !== undefined) return rigRun;
+const rigRuns = new Map<string, RigRun>();
+/** The rig's own setup of the scenario (print-launch: nothing is started) in a run root of this file's, once per scenario. HOME is a
+ *  fixture home holding one executable stub build, which is all the rig reads of the real HOME. A scenario without `kitLiveSettings`
+ *  (the Overlord's: the rig cannot compose a launch profile) has no composed settings file: `settings` is then `{}`. */
+function rig(scenarioFile: string = SCENARIO): RigRun {
+  const cached = rigRuns.get(scenarioFile);
+  if (cached !== undefined) return cached;
   const fake = mkTmp('ccrc-dlg-ka-home-');
   fs.mkdirSync(path.join(fake, '.local/share/claude/versions'), { recursive: true });
   fs.writeFileSync(path.join(fake, '.local/share/claude/versions/2.1.290'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   const root = path.join(mkTmp('ccrc-dlg-ka-'), 'ccrc-dlg-rig.t');
-  const r = spawnSyncGroup('bash', [path.join(RIG, 'rig.sh'), 'print-launch', '2.1.290', SCENARIO, root], {
+  const r = spawnSyncGroup('bash', [path.join(RIG, 'rig.sh'), 'print-launch', '2.1.290', scenarioFile, root], {
     encoding: 'utf8', env: { ...process.env, HOME: fake }, timeout: 120_000,
   });
   expect(r.status, r.stderr).toBe(0);
   const home = path.join(root, 'fixhome');
   const settingsFile = path.join(home, '.cc-sessions', 'kit', 'run', `${ID}.settings.json`);
-  rigRun = {
-    root, home, settingsFile, settings: JSON.parse(fs.readFileSync(settingsFile, 'utf8')), stdout: r.stdout,
+  const run: RigRun = {
+    root, home, settingsFile, settings: fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')) : {}, stdout: r.stdout,
     lane: fs.readFileSync(path.join(home, 'cfg', 'settings.json'), 'utf8'),
     accountDeny: fs.readFileSync(path.join(home, '.cc-sessions', 'account-deny.settings.json'), 'utf8'),
   };
-  return rigRun;
+  rigRuns.set(scenarioFile, run);
+  return run;
 }
 
 /** What a ccd spawn here may vary, each one a way ccd's real spawn can come to differ from the rig's composition. */
@@ -101,17 +106,34 @@ interface Variant {
   snippet?: string;
   /** an extra rule for the account deny file's `permissions.deny` */
   extraDeny?: string;
+  /** the role the live pin names (default: the reviewer). `overlord` stages the surfaced row: its git workspace, `profile` and `profiledigest`. */
+  role?: 'reviewer' | 'worker' | 'plain' | 'overlord';
+  /** the scenario whose fixture lane and account deny file the spawn reads (default: wave 5's reviewer scenario) */
+  scenarioFile?: string;
 }
 
 /** One live first launch in the fixture home: a reviewer on lane-a with a live pin, the ccrc package and pkg-a staged, a workdir under
  *  HOME. The account deny file and the lane's settings.json are the rig's own bytes (the installer's output and the fixture lane). */
 function liveLaunch(v: Variant = {}): { line: string; settings: Json } {
   const home = h.home;
-  const r = rig();
+  const r = rig(v.scenarioFile);
+  const role = v.role ?? 'reviewer';
+  let workdir = home;
+  if (role === 'overlord') {
+    // The surfaced row as ccd-kit-roles.test.ts stages it: a git workspace of its own, the door's helper stub, the profile and its digest.
+    workdir = path.join(home, 'projects', 'overlord');
+    fs.mkdirSync(workdir, { recursive: true });
+    execFileSync('git', ['-C', workdir, 'init', '-q']);
+    fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.local', 'bin', 'ccrc-api'), '#!/bin/sh\nexit 3\n', { mode: 0o755 });
+    h.sh(`_reg_set ${ID} profile overlord
+          _reg_set ${ID} profiledigest ${committedDigest('overlord')}`);
+  }
+  const route = role === 'reviewer' ? LIVE : encodeKitRoute({ mode: 'live', role, digest: kitDigestOf([CCRC, PKG_A]), entries: [CCRC, PKG_A] })!;
   h.sh(`_reg_set ${ID} wrapper claude-a
-        _reg_set ${ID} workdir '${home}'
+        _reg_set ${ID} workdir '${workdir}'
         _reg_set ${ID} uuid ${UUID}
-        _reg_set ${ID} kit '${LIVE}'`);
+        _reg_set ${ID} kit '${route}'`);
   const cfg = path.join(home, '.claude-a');
   fs.mkdirSync(cfg, { recursive: true });
   fs.writeFileSync(path.join(cfg, 'settings.json'), r.lane);
@@ -249,4 +271,65 @@ describe('the kit-w2-live-arm scenario launches ccd\'s own live argv and ccd\'s 
     expect(s.launch.args).toContain('@RIG_KIT_SETTINGS@');
     expect(JSON.stringify(s)).not.toContain('session-hook.sh');
   });
+});
+
+// Kit W3 Task 6 (plan 2026-12-01-kit-w3-all-lanes): every role launches on its pinned kit through ccd's own composition, and the rig
+// scenario of each launches with that composition's argv. The worker and the plain session compose as the reviewer does (the arm adds
+// `--setting-sources project,local`, one `--plugin-dir` per package and the one `--settings` file), so their scenarios use
+// `kitLiveSettings` and the file the rig's composition writes. The Overlord's profile row keeps its own sources, tools, strict MCP and
+// agents, and the rig cannot compose a launch profile (its door process, its digest): its scenario carries ccd's argv by hand, the
+// `--settings` file a hand-written one whose KEYS this test holds equal to the file ccd writes (hook events, status line key, env names).
+const ROLE_SCENARIOS = { worker: 'kit-w3-live-worker', plain: 'kit-w3-live-plain', overlord: 'kit-w3-live-overlord' } as const;
+const scenarioPath = (n: string): string => path.join(RIG, 'scenarios-overlord', `${n}.json`);
+const scenarioOf = (n: string): { launch: { args: string[]; settings: Json; files: { in: string; path: string; text: string }[] } } & Json =>
+  JSON.parse(fs.readFileSync(scenarioPath(n), 'utf8'));
+const OVERLORD_SETTINGS_FILE = 'kit-w3-overlord-settings.json';
+
+describe.each(['worker', 'plain'] as const)('Kit W3 Task 6: the %s\'s scenario launches ccd\'s own live argv and settings file', (role) => {
+  const file = scenarioPath(ROLE_SCENARIOS[role]);
+  it('the claude flags equal the scenario\'s launch.args and the whole settings file equals the rig\'s', () => {
+    const { line, settings } = liveLaunch({ role, scenarioFile: file });
+    const ccd = without(claudeArgv(line).map(toPlaceholders), SESSION_FLAGS);
+    const args = scenarioOf(ROLE_SCENARIOS[role]).launch.args;
+    expect(args.slice(0, 3)).toEqual(['--dangerously-skip-permissions', '--debug-file', '@RIG_ROOT@/logs/claude-debug.txt']);
+    expect(without(args, RIG_OWN_FLAGS).filter((a) => a !== '--dangerously-skip-permissions'), line).toEqual(ccd);
+    const r = rig(file);
+    expect(r.stdout).toContain(`--settings ${r.settingsFile} `);
+    expect(normalised(r.settings, r.home)).toEqual(normalised(settings, h.home));
+    expect(Object.keys(r.settings.env)).toEqual(Object.keys(JSON.parse(r.lane).env));
+  }, 120_000);
+});
+
+describe('Kit W3 Task 6: the Overlord\'s scenario launches ccd\'s own argv for its surfaced profile', () => {
+  const file = scenarioPath(ROLE_SCENARIOS.overlord);
+  // ccd names the settings file it writes and the door's tool-server config it stages; the rig cannot compose either, so the scenario's
+  // own files stand at the run root under these names (the door's is the rig's stub server).
+  const mapOverlord = (s: string): string => toPlaceholders(s).split('@RIG_KIT_SETTINGS@').join(`@RIG_ROOT@/${OVERLORD_SETTINGS_FILE}`)
+    .split(`@RIG_HOME@/.cc-sessions/.door/${ID}/mcp.json`).join('@RIG_ROOT@/kit-w3-door-mcp.json');
+
+  it('the claude flags (the profile\'s own, the arm\'s settings file and plugin directories) equal the scenario\'s launch.args', () => {
+    const { line } = liveLaunch({ role: 'overlord', scenarioFile: file });
+    const ccd = without(claudeArgv(line).map(mapOverlord), SESSION_FLAGS);
+    const args = scenarioOf(ROLE_SCENARIOS.overlord).launch.args;
+    expect(args.slice(0, 3)).toEqual(['--dangerously-skip-permissions', '--debug-file', '@RIG_ROOT@/logs/claude-debug.txt']);
+    expect(without(args, RIG_OWN_FLAGS).filter((a) => a !== '--dangerously-skip-permissions'), line).toEqual(ccd);
+    expect(ccd.filter((a) => a === '--setting-sources')).toHaveLength(1);
+    expect(ccd[ccd.indexOf('--setting-sources') + 1]).toBe('project');
+  }, 120_000);
+
+  it('the hand-written settings file has ccd\'s keys: the profile\'s hook events (one entry each, same matchers), a status line, the lane env names', () => {
+    const { settings } = liveLaunch({ role: 'overlord', scenarioFile: file });
+    const written = JSON.parse(scenarioOf(ROLE_SCENARIOS.overlord).launch.files.find((f) => f.path === OVERLORD_SETTINGS_FILE)!.text) as Json;
+    const keys = (o: Json): string[] => Object.keys(o).filter((k) => k !== 'skipDangerousModePermissionPrompt').sort();
+    expect(keys(written)).toEqual(keys(settings).filter((k) => ['env', 'hooks', 'statusLine'].includes(k)));
+    expect(Object.keys(written.hooks).sort()).toEqual(Object.keys(settings.hooks).sort());
+    for (const ev of Object.keys(settings.hooks)) {
+      expect(written.hooks[ev], ev).toHaveLength(settings.hooks[ev].length);
+      expect(written.hooks[ev][0].matcher, ev).toEqual(settings.hooks[ev][0].matcher);
+      expect(written.hooks[ev][0].hooks, ev).toHaveLength(settings.hooks[ev][0].hooks.length);
+    }
+    expect(Object.keys(written.env)).toEqual(Object.keys(settings.env));
+    expect(written.statusLine.type).toBe(settings.statusLine.type);
+    expect(Object.keys(settings.hooks).length).toBeGreaterThan(10);
+  }, 120_000);
 });

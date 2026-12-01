@@ -169,7 +169,7 @@ check_scenario() {
     if [[ $verb == snapshot ]]; then jq -e '.snapshot | type == "string" and test("^[a-z0-9-]{1,40}$")' <<<"$step" >/dev/null || return 1; fi
     if [[ $verb == sessionsSnap ]]; then jq -e '.sessionsSnap | type == "string" and test("^[a-z0-9-]{1,40}$")' <<<"$step" >/dev/null || return 1; fi
     if [[ $verb == paneSnap ]]; then jq -e '.paneSnap | type == "string" and test("^[a-z0-9-]{1,40}$")' <<<"$step" >/dev/null || return 1; fi
-    if [[ $verb == relaunch ]]; then jq -e '.relaunch == true or .relaunch == {mode: "fresh"} or .relaunch == {mode: "fork"}' <<<"$step" >/dev/null || return 1; fi
+    if [[ $verb == relaunch ]]; then jq -e '.relaunch == true or .relaunch == {mode: "fresh"} or .relaunch == {mode: "fork"} or .relaunch == {mode: "bare"}' <<<"$step" >/dev/null || return 1; fi
   done < <(jq -c '.steps[]' "$f")
   k=$(jq -r '.settleS // 8 | tostring' "$f"); [[ $k =~ ^[0-9]{1,5}$ ]] || return 1
   # `kitCcrc` (Kit W2 PR B): a boolean, and the placeholder it makes good (`@RIG_KIT_CCRC@`) is refused without it, so a
@@ -177,6 +177,9 @@ check_scenario() {
   jq -e 'if has("kitCcrc") then (.kitCcrc | type == "boolean") else true end' "$f" >/dev/null 2>&1 || return 1
   # `repoUnderHome` (Kit W2 PR B, M7): a boolean; true puts the fixture repo at <root>/fixhome/repo (see rig_repo).
   jq -e 'if has("repoUnderHome") then (.repoUnderHome | type == "boolean") else true end' "$f" >/dev/null 2>&1 || return 1
+  # `hashHome` (Kit W3 Task 6): a boolean; true records the sha256 of every file of the fixture home before the launch and after the
+  # last step (`snapshots/home-hash-before`, `snapshots/home-hash-after`), so a run shows what it left of the home.
+  jq -e 'if has("hashHome") then (.hashHome | type == "boolean") else true end' "$f" >/dev/null 2>&1 || return 1
   if grep -qF -- '@RIG_KIT_CCRC@' "$f" && ! jq -e '.kitCcrc == true' "$f" >/dev/null 2>&1; then return 1; fi
   # `kitLiveSettings` (Kit W2 PR B, fix round 1, A6): a boolean, true only with `kitCcrc: true` (ccd's composition reads the ccrc
   # package), and the placeholder it makes good (`@RIG_KIT_SETTINGS@`, the settings file ccd's own composition writes in the
@@ -532,12 +535,14 @@ claude_pid() {
   return 1
 }
 launch_cmd() {   # [claude args...] -> one shell command line for the pane (run by `bash -c`)
-  local bin=$VERSIONS/$VER gen args="" a to="" lenv=""
+  local bin=$VERSIONS/$VER gen args="" a to="" lenv="" own=()
+  # `relaunch {mode: "bare"}` (Kit W3 Task 6): plain `claude` as typed by hand in the same home, none of the scenario's launch.args.
+  [[ -n ${LAUNCH_BARE-} ]] || own=(${LAUNCH_ARGS[@]+"${LAUNCH_ARGS[@]}"})
   # This die runs inside a command substitution (`bash -c "$(launch_cmd)"`), so its exit 2 ends only that subshell and the run
   # carries on with an empty command: cmd_run refuses a missing binary up front, and this is what is left for `relaunch`.
   [[ -x $bin ]] || die "no Claude Code binary '$VER' under $VERSIONS"
   gen=$(cat "$RUN_H/.cc-sessions/rig-hookcap.generation")
-  for a in ${LAUNCH_ARGS[@]+"${LAUNCH_ARGS[@]}"} "$@"; do args+=" $(printf '%q' "$a")"; done
+  for a in ${own[@]+"${own[@]}"} "$@"; do args+=" $(printf '%q' "$a")"; done
   for a in ${LAUNCH_ENV[@]+"${LAUNCH_ENV[@]}"}; do lenv+="${a%%=*}=$(printf '%q' "${a#*=}") "; done
   if command -v timeout >/dev/null 2>&1; then to="timeout -k 10 $RUN_CAP_S "; elif command -v gtimeout >/dev/null 2>&1; then to="gtimeout -k 10 $RUN_CAP_S "; fi
   # TMUX/TMUX_PANE are expanded by the PANE's bash: inside this private server they name the
@@ -561,6 +566,11 @@ sessions_snap() {   # <name>: Claude Code's live-session records, and each trans
   # is `wc -c`'s, whose padding BSD's adds and the `tr` takes off.
   ( cd "$CFG/projects" 2>/dev/null && find . -mindepth 2 -maxdepth 2 -name '*.jsonl' -type f \
       | while IFS= read -r f; do printf '%s\t%s\n' "${f#./}" "$(wc -c < "$f" | tr -d ' ')"; done | sort || true ) > "$d/transcripts"
+}
+# `hashHome: true`: the sha256 and path of every file under the fixture home, sorted, in snapshots/<name> (a file, not a directory).
+hash_home() {
+  mkdir -p "$RUN_R/snapshots"
+  ( cd "$RUN_H" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum 2>/dev/null || true ) > "$RUN_R/snapshots/$1"
 }
 run_steps() {
   local step verb sid pid i=0 t0 mode
@@ -586,7 +596,9 @@ run_steps() {
       swapConfig)   mkdir -p "$RUN_H/cfg2"; cp -a "$RUN_H/cfg/." "$RUN_H/cfg2/"; CFG=$RUN_H/cfg2
                     if [[ -n ${SCEN-} ]]; then apply_launch_files "$RUN_R" cfg2 "$RUN_H/cfg2"; fi ;;
       relaunch)     mode=$(jq -r 'if .relaunch == true then "resume" else .relaunch.mode end' <<<"$step")
-                    if [[ $mode == fresh ]]; then
+                    if [[ $mode == bare ]]; then
+                      T "$SOCK" respawn-pane -k -t "$SESSION" bash -c "$(LAUNCH_BARE=1 launch_cmd)"
+                    elif [[ $mode == fresh ]]; then
                       T "$SOCK" respawn-pane -k -t "$SESSION" bash -c "$(launch_cmd)"
                     elif sid=$(current_sid) && [[ -n $sid ]]; then
                       if [[ $mode == fork ]]; then T "$SOCK" respawn-pane -k -t "$SESSION" bash -c "$(launch_cmd --resume "$sid" --fork-session)"
@@ -735,9 +747,11 @@ cmd_run() {
     [[ -n $PORT ]] && break; sleep 0.1
   done
   [[ -n $PORT ]] || die "the mock did not start"
+  if jq -e '.hashHome == true' "$SCEN" >/dev/null; then hash_home home-hash-before; fi
   T "$SOCK" start-server ';' set -g remain-on-exit on ';' new-session -d -s "$SESSION" -x 200 -y 50 bash -c "$(launch_cmd)"
   run_steps
   sleep "$(jq -r '.settleS // 8' "$SCEN")"
+  if jq -e '.hashHome == true' "$SCEN" >/dev/null; then hash_home home-hash-after; fi
   collect "$OUT_DIR"
 }
 # Read-only: the launch line a run of <scenario> on <version> would type into its pane, with port 0, after setting <root> up

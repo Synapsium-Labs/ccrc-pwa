@@ -1550,3 +1550,170 @@ describe('mockapi.mjs: W0\'s padded reply and main-thread marker (W0 Task 5; F2,
     expect((await withMock({ entries, mainMarker: marker }, (u) => ask(u, MAIN_OLD))).deltas.join('')).toBe('W0-MAIN');
   }, 60_000);
 });
+
+// Kit W3, Task 6 (plan docs/superpowers/plans/2026-12-01-kit-w3-all-lanes.md): every role launches on its pinned kit end to end
+// (`kit-w3-live-worker`, `-plain`, `-overlord`: the launch is ccd's own composed argv, held equal by kit-live-argv-scenario.test.ts), and
+// a plain `claude` typed by hand in the same home afterwards loads every home item and leaves the home's files as they were
+// (`kit-w3-hand-run`, with the rig's `relaunch {mode: "bare"}` and `hashHome` keys). The rows read the committed files; none starts
+// Claude Code.
+const KIT_W3_ROLES = ['kit-w3-live-worker', 'kit-w3-live-plain', 'kit-w3-live-overlord'] as const;
+const KIT_W3_HAND = 'kit-w3-hand-run';
+const KIT_W3_LANE = { 'kit-w3-live-worker': 'KIT-W3-LIVE-WORKER-LANE-ENV-CANARY', 'kit-w3-live-plain': 'KIT-W3-LIVE-PLAIN-LANE-ENV-CANARY',
+  'kit-w3-live-overlord': 'KIT-W3-OVERLORD-LANE-ENV-CANARY', 'kit-w3-hand-run': 'KIT-W3-HAND-RUN-LANE-ENV-CANARY' } as const;
+
+describe('the Kit W3 role scenarios and the hand run (Task 6)', () => {
+  const kitRoot = (): string => path.join(mkTmp('ccrc-dlg-w6-'), 'ccrc-dlg-rig.t');
+  const printLaunch = (scenario: string, root: string): ReturnType<typeof rigsh> =>
+    rigsh(['print-launch', '2.1.290', path.join(RIG, 'scenarios-overlord', `${scenario}.json`), root], { HOME: versionsHome('2.1.290') });
+  const filesOf = (n: string): KitFile[] => readKit(n).launch.files as KitFile[];
+  /** wave 5's canaries, once each, outside the marketplace's source copy (which mirrors the installed cache) */
+  const plantedOnce = (n: string, extra: string[]): void => {
+    const s = readKit(n);
+    const scanned = structuredClone(s);
+    scanned.launch.files = (s.launch.files as KitFile[]).filter((x) => !x.path.startsWith(MARKET));
+    const planted = JSON.stringify(scanned);
+    for (const c of KIT_W2_LIVE_CANARIES) expect(planted.split(c).length - 1, `${n} ${c}`).toBe(1);
+    for (const c of extra) expect(planted.split(c).length - 1, `${n} ${c}`).toBe(1);
+  };
+
+  it('all four pass check-scenario, carry the main marker, and set kitCcrc, repoUnderHome, requests and timing', () => {
+    for (const n of [...KIT_W3_ROLES, KIT_W3_HAND]) {
+      const f = path.join(RIG, 'scenarios-overlord', `${n}.json`);
+      expect(fs.existsSync(f), n).toBe(true);
+      expect(rigsh(['check-scenario', f]).status, n).toBe(0);
+      const s = readKit(n);
+      expect(s.scenario, n).toBe(n);
+      expect(s.mainMarker, n).toBe(MAIN_MARKER);
+      expect([s.kitCcrc, s.repoUnderHome, s.requests, s.timing], n).toEqual([true, true, true, true]);
+    }
+  }, 240_000);
+
+  it('the worker and plain scenarios are wave 5\'s live arm with ccd\'s composition, differing by name, lane env canary and the skill the script calls', () => {
+    const live = readKit(KIT_W2_LIVE);
+    const norm = (s: Record<string, any>, lane: string): Record<string, any> => {
+      const c = structuredClone(s);
+      delete c.scenario;
+      delete c.entries;
+      c.launch.settings.env.CCRC_KIT_W0_LANE_ENV = lane;
+      return c;
+    };
+    for (const n of ['kit-w3-live-worker', 'kit-w3-live-plain'] as const) {
+      expect(readKit(n).kitLiveSettings, n).toBe(true);
+      expect(norm(readKit(n), 'x'), n).toEqual(norm(live, 'x'));
+      expect(readKit(n).launch.settings.env, n).toEqual({ CCRC_KIT_W0_LANE_ENV: KIT_W3_LANE[n] });
+      expect(JSON.stringify(readKit(n)).split(KIT_W3_LANE[n]).length - 1, n).toBe(1);
+      plantedOnce(n, []);
+    }
+    const skillOf = (n: string): string => (readKit(n).entries as Record<string, any>[])[0]?.blocks[0].tool_use.input.skill;
+    expect([skillOf('kit-w3-live-worker'), skillOf('kit-w3-live-plain')]).toEqual(['ccrc-worker', 'ccrc-history']);
+  });
+
+  it('the Overlord scenario launches with the profile\'s own flags in ccd\'s order, the door\'s stub config, no kitLiveSettings, and the lane env in the lane\'s settings', () => {
+    const n = 'kit-w3-live-overlord';
+    const s = readKit(n);
+    const args = s.launch.args as string[];
+    const p = launchRowOf('overlord') as { flags: string[]; env: Record<string, string> };
+    const at = args.indexOf(p.flags[0] as string);
+    expect(args.slice(at, at + p.flags.length)).toEqual(p.flags);
+    expect(args.slice(0, 5)).toEqual(['--dangerously-skip-permissions', '--debug-file', '@RIG_ROOT@/logs/claude-debug.txt', '--settings', '@RIG_ROOT@/kit-w3-overlord-settings.json']);
+    expect(args.filter((a) => a === '--setting-sources' || a === '--settings')).toHaveLength(2);
+    expect(args).not.toContain('project,local');
+    expect(args.slice(at + p.flags.length)).toEqual(['--mcp-config', '@RIG_ROOT@/kit-w3-door-mcp.json', '--plugin-dir', '@RIG_KIT_CCRC@', '--plugin-dir', '@RIG_HOME@/.ccrc/kit/pkg-a/1.0.0']);
+    expect(s.kitLiveSettings).toBeUndefined();
+    expect(s.launch.env).toEqual(p.env);
+    expect(s.launch.settings.env).toEqual({ CCRC_KIT_W0_LANE_ENV: KIT_W3_LANE[n] });
+    const door = filesOf(n).find((x) => x.path === 'kit-w3-door-mcp.json');
+    expect(Object.keys(JSON.parse(door?.text as string).mcpServers)).toEqual(['door']);
+    expect(filesOf(n).filter((x) => x.path.toLowerCase().endsWith('claude.md')).map((x) => [x.in, x.path])).toEqual([['root', 'fixhome/.claude/CLAUDE.md']]);
+    expect(writesFixtureSettings(filesOf(n))).toEqual([]);
+    plantedOnce(n, []);
+  });
+
+  it('the hand run is the worker scenario plus hashHome and a bare relaunch after the kit launch, and the bare launch carries no kit flag', () => {
+    const hand = readKit(KIT_W3_HAND);
+    const worker = readKit('kit-w3-live-worker');
+    const strip = (s: Record<string, any>): Record<string, any> => {
+      const c = structuredClone(s);
+      for (const k of ['scenario', 'steps', 'entries', 'hashHome']) delete c[k];
+      c.launch.settings.env.CCRC_KIT_W0_LANE_ENV = 'x';
+      return c;
+    };
+    expect(strip(hand)).toEqual(strip(worker));
+    expect(hand.hashHome).toBe(true);
+    const steps = hand.steps as Record<string, any>[];
+    const at = steps.findIndex((s) => s.relaunch !== undefined);
+    expect(steps.filter((s) => s.relaunch !== undefined)).toEqual([{ relaunch: { mode: 'bare' } }]);
+    expect(at).toBeGreaterThan(steps.findIndex((s) => s.type === '/exit'));
+    // After the bare launch there is no dialog answer (no bypass flag, so no bypass dialog) and one prompt, "hand run".
+    const after = steps.slice(at + 1);
+    expect(after.filter((s) => s.keys !== undefined && (s.keys as string[]).includes('Down'))).toEqual([]);
+    expect(after.filter((s) => s.type === 'hand run')).toHaveLength(1);
+    expect(JSON.stringify(hand.launch.settings.env)).toContain(KIT_W3_LANE[KIT_W3_HAND]);
+    plantedOnce(KIT_W3_HAND, []);
+  });
+
+  it('check-scenario accepts relaunch bare and a boolean hashHome and refuses any other mode or value', () => {
+    const steps = (m: unknown): object[] => [{ waitReady: 60 }, { relaunch: m }];
+    expect(rigsh(['check-scenario', scen('scenarios-overlord', 'rlb', steps({ mode: 'bare' }))]).status).toBe(0);
+    for (const m of [{ mode: 'barely' }, { mode: 'Bare' }, 'bare', { mode: 'bare', extra: 1 }])
+      expect(rigsh(['check-scenario', scen('scenarios-overlord', 'rlbad', steps(m))]).status, JSON.stringify(m)).toBe(2);
+    expect(rigsh(['check-scenario', scen('scenarios-overlord', 'hh', [{ waitReady: 60 }], { hashHome: true })]).status).toBe(0);
+    for (const v of ['yes', 1, null, [true]])
+      expect(rigsh(['check-scenario', scen('scenarios-overlord', 'hhbad', [{ waitReady: 60 }], { hashHome: v })]).status, JSON.stringify(v)).toBe(2);
+    expect(rigsh(['check-scenario', scen('scenarios-overlord', 'hhin', [{ waitReady: 60 }], { launch: { hashHome: true } })]).status, 'inside launch').toBe(2);
+  }, 120_000);
+
+  it('launch_cmd with LAUNCH_BARE carries none of the scenario\'s launch.args and keeps its env; without it the args ride', () => {
+    const root = fs.realpathSync(mkTmp('ccrc-dlg-bare-'));
+    fs.mkdirSync(path.join(root, 'fixhome', '.cc-sessions'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'fixhome', '.cc-sessions', 'rig-hookcap.generation'), 'gen\n');
+    const vers = path.join(root, 'versions');
+    fs.mkdirSync(vers);
+    fs.writeFileSync(path.join(vers, '9.9.9'), '#!/bin/sh\n', { mode: 0o755 });
+    const script = ['set -euo pipefail', `HERE=${shq(RIG)}`, rigText('rig_path', 'launch_cmd'), `VERSIONS=${shq(vers)} VER=9.9.9 RUN_H=${shq(path.join(root, 'fixhome'))}`,
+      `RUN_R=${shq(root)} CFG=${shq(path.join(root, 'fixhome', 'cfg'))} PORT=1 RUN_CAP_S=60 RIG_REPO_DIR=${shq(path.join(root, 'repo'))}`,
+      'LAUNCH_ARGS=(--plugin-dir /x/kit --setting-sources project,local) LAUNCH_ENV=(RIG_EMIT_LOG=1)',
+      'printf "FULL:%s\\n" "$(launch_cmd)"', 'printf "BARE:%s\\n" "$(LAUNCH_BARE=1 launch_cmd)"', 'printf "AFTER:%s\\n" "$(launch_cmd)"'].join('\n');
+    const r = spawnSyncGroup('bash', ['-c', script], { encoding: 'utf8', timeout: 60_000 });
+    expect(r.status, r.stderr).toBe(0);
+    const line = (k: string): string => r.stdout.split('\n').find((l) => l.startsWith(`${k}:`)) ?? '';
+    expect(line('FULL')).toContain('--plugin-dir /x/kit');
+    expect(line('BARE')).not.toMatch(/--plugin-dir|--setting-sources|--settings/);
+    expect(line('BARE')).toContain('RIG_EMIT_LOG=1');
+    expect(line('BARE')).toContain('CLAUDE_CONFIG_DIR=');
+    expect(line('AFTER'), 'the bare switch does not stick').toContain('--plugin-dir /x/kit');
+  }, 60_000);
+
+  it('hash_home writes the sha256 and path of every file under the fixture home, sorted, to snapshots/<name>, and sees a changed byte', () => {
+    const root = fs.realpathSync(mkTmp('ccrc-dlg-hash-'));
+    const home = path.join(root, 'fixhome');
+    fs.mkdirSync(path.join(home, 'cfg', 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'cfg', 'a.json'), 'one');
+    fs.writeFileSync(path.join(home, 'cfg', 'sub', 'b.md'), 'two');
+    const run = (name: string): string => {
+      const script = ['set -euo pipefail', rigText('hash_home'), `RUN_R=${shq(root)} RUN_H=${shq(home)}`, `hash_home ${name}`].join('\n');
+      const r = spawnSyncGroup('bash', ['-c', script], { encoding: 'utf8', timeout: 60_000 });
+      expect(r.status, r.stderr).toBe(0);
+      return fs.readFileSync(path.join(root, 'snapshots', name), 'utf8');
+    };
+    const before = run('home-hash-before');
+    expect(before.trim().split('\n').map((l) => l.split(/\s+/)[1])).toEqual(['./cfg/a.json', './cfg/sub/b.md']);
+    expect(before.split('\n')[0]).toBe(`${createHash('sha256').update('one').digest('hex')}  ./cfg/a.json`);
+    expect(run('home-hash-again')).toBe(before);
+    fs.writeFileSync(path.join(home, 'cfg', 'a.json'), 'ONE');
+    expect(run('home-hash-after')).not.toBe(before);
+  }, 60_000);
+
+  it('print-launch of the hand run names the kit launch\'s flags, and the new scenarios\' placeholders all expand', () => {
+    for (const n of [...KIT_W3_ROLES, KIT_W3_HAND]) {
+      const root = kitRoot();
+      const r = printLaunch(n, root);
+      expect(r.status, `${n}: ${r.stderr}`).toBe(0);
+      expect(r.stdout, n).not.toContain('@RIG_');
+      expect(r.stdout, n).toContain(' --plugin-dir ');
+      const lane = JSON.parse(fs.readFileSync(path.join(root, 'fixhome', 'cfg', 'settings.json'), 'utf8')).env.CCRC_KIT_W0_LANE_ENV;
+      expect(lane, n).toBe(KIT_W3_LANE[n === KIT_W3_HAND ? KIT_W3_HAND : n]);
+      expect(fs.existsSync(path.join(root, 'fixhome', 'cfg', 'CLAUDE.md')), n).toBe(false);
+    }
+  }, 480_000);
+});
