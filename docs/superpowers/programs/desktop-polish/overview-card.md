@@ -726,7 +726,7 @@ it.
 - `fleet-empty-projects`' withdraw case asserts that the focus is inside the stacked withdraw sheet, after a timer
   settle, and is red without D-9224's fix. The push before fix round 1 had dropped that assertion on the claim that
   jsdom moves no focus into a sheet stacked over another even with the fix; that claim was false (review 4533 F2): the
-  case had read the focus after microtasks only, before the stacked sheet's focus moves at its open autofocus event.
+  case now lets a timer pass before it reads the focus, following `sheet-stacked-focus`'s settle.
 - The poll's reach (review 4533 F4): since the lift, the landing poll runs wherever `FleetChromeProvider` does, every
   route but the Docs tab, so also where no project card is drawn: Instrument's Status view, the Waiting item route at a
   desk, and the first run. Nothing draws the line there until E2 draws it in the overview card; the coordinator accepted
@@ -1052,3 +1052,211 @@ Evidence for the round, each run alone through the supported runner with the loc
 
 The browser files run for real only in the merge queue, which stays their arbiter. Section 6's first bullet is settled:
 the 8 cases at 390 that waited on #3957 are green over it, and the race the merge brought in is fixed above.
+
+# The session overview card, wave E2: the card's Landing section (desktop polish wave 218, run 4559)
+
+Built on `main` at `a2af1d0f24` (wave 216, #3957). Plan task E2, deferred from wave 216 by the coordinator's split, the
+operator's word of 2026-11-29 ("landing line could move over there too") and the coordinator's Q2 ruling of wave 216: the
+card's Landing slot, between Pull requests and Tasks, holds the session's project's landing line, its own PR marked, in
+the column, the float and the phone sheet alike. The project card keeps its marker (wave 216's E3).
+
+## 1. What the wave did
+
+- **E2, the Landing section.** `LandingSection({ project, pr })` (`pwa/src/inspector/LandingSection.tsx`, L4) draws the
+  card's usual frame, headed Landing, holding `LandingLine` as it is: its disclosure, rolled up by default, the fold-state
+  key it reads wherever it is drawn (`foldState.ts`, shared with the marker's sheet), the pause control, the Withdraw doors,
+  and `mine`, the session's PR. Its `data-section` is `landing-line`: the one-owner ring refuses the bare word as a string.
+  It reads `chrome.landingLines`, the chrome's one poll and its reload, and never calls `useLandingLines` (the Q2 ruling,
+  which overrides the plan's E2 interface). `OverviewCard` fills `landingSlot` with it at every placement; the project and
+  the PR are the row's, read once in the card, and before the first fleet frame there is no row and no section.
+- **What it draws** is `landingSectionDrawOf(state, drewLine)` (L1, `fleet/landingLineView.ts`), beside the marker's
+  reader: `line` while the line has something to say (`landingMarkerOf`'s own test); before the section has drawn a line in
+  the card's visit, `nothing` for a line unread or with nothing to say; after, `emptied`. The section outlives a line it has
+  drawn for the rest of the card's visit (the coordinator's ruling A on this wave's Q1): its heading and the marker's
+  empty-line sentence, `MARKER_EMPTY`, drawn by the one leaf both now share (`LandingEmpty`, `LandingMarker.tsx`), which
+  is the line's focus fallback. So a withdraw sheet open over the section stays mounted when the re-read empties the line,
+  and Done leaves the focus inside the card, and on a phone inside the sheet. Since fix round 1 (section 7) the fact that
+  the section has drawn a line is the card's visit's, not the section's (`useLandingVisit`, handed as `visit`), so a fold,
+  a closed float or sheet and a crossing keep it, and another session's card starts without it.
+- **Outside a chrome provider** the section reads the chrome through `useChromeLandingLinesIfMounted` (`FleetChrome.tsx`,
+  beside `useChromeHealthIfMounted`, D-7860's pattern) and draws nothing, rather than throwing. In the app every route but
+  the Docs tab mounts the provider; 24 suites render the session screen or the card with none (`ask-inline`,
+  `ask-structured`, `chat-memo`, `chat-repo-session`, `chat`, `composer-keys`, `coordinator-waiting-screen`, `header`,
+  `helpers-section`, `hibernate-wake`, `history-tab`, `inspector-session-doors`, `inspector`, `lifecycle-ui`, `mail-strip`,
+  `polish`, `session-flows`, `session-lifecycle`, `session-panel-sheds`, `session-pickers`, `session-screen-refusals`,
+  `session-screen-worktrees`, `tasks`, `workflow-strip`).
+- **Carries of review 4543** (wave 216, round 2). FU1: `LandingLine.tsx`'s comments that named "the card" as the line's last
+  fallback say "the fallback the holder hands". FU2: `landing-one-poll` pins the poll's set: a listed project with no
+  sessions and a line (from `/api/projects`, once a pools frame starts that read) is polled once per tick and its marker
+  drawn; a project the tree does not name is never read. FU3: wave E's section 6 above and `fleet-empty-projects`' comment
+  say the settle follows `sheet-stacked-focus`'s convention, without the causal claim the reviewer could not measure.
+- The comments that called the Landing section pending (`FleetChrome`, `FleetCards`, `LandingMarker`, `ProjectCard`,
+  `foldState`, `landingWords`, `LandingLine`, the landing browser file's header) say it is drawn.
+
+## 2. The coordinator's rulings asked for in this wave
+
+- **Q1, what the section shows after a re-read empties a line it drew: A**, it outlives the line for the card's visit,
+  saying so; nothing for a line unread or empty on first draw.
+- **My own calls, confirmed with it:** the usual frame headed Landing holding `LandingLine` as it is; `data-section`
+  `landing-line`; the project and PR from the row, read once in the card; the tolerant chrome reader.
+
+## 3. Red first, and the mutants
+
+Each case below was run and seen failing before the code it guards existed (the section a stub drawing nothing, the
+decider a stub answering `nothing`), through the supported runner with the local flag:
+
+- `overview-landing.test.tsx` (new): "draws the line, its pause control and its withdraw doors under the Landing
+  heading", "the session's row is marked, and its PR is read out first while the line is rolled up", "an operator pause on
+  an empty line is drawn: its status and the control that resumes it", "a door's answer re-reads through the chrome's
+  reload, and the section polls nothing of its own", and "column", "float" and "sheet: the section is drawn in the card,
+  with the session's PR marked". "Nothing for unread and for none, and nothing outside a chrome provider" passed against
+  the stub, as a guard against drawing too much should; its mutant below is what reds it. The Done cases ("Done after the
+  last entry is withdrawn: the section stays, says the line is empty, and holds the focus", "in the phone sheet, Done after
+  the last withdraw keeps the focus inside the sheet, in the section") and "a fresh section over an empty line draws
+  nothing, even after another drew and emptied" were written after the ruling, and are red under the mutants that drop
+  the section on none.
+- `landing-line-view.test.ts` ("the overview card's Landing section (wave 218)"): "a line draws the line, whether or not
+  one was drawn before", "after a line was drawn: an emptied line keeps the section, which says so"; "before a line was
+  drawn: nothing for unread and for none" passed against the stub.
+- `landing-one-poll.test.tsx`: the card's section beside the left panel ("a desk with the left panel and a session open,
+  its card's Landing section drawn, …") was red until the card filled its slot.
+
+Eleven mutants, each one edit on a scratch clone under the session's temp root (its own install, at `c3891db48a`, before
+the shared leaf below, with the same logic), each against the suites named, each killed by a named case:
+
+| Mutant | Killed by |
+|---|---|
+| a second `useLandingLines` call in `LandingSection` (the brief's) | `landing-one-poll`: the desk case and the set case |
+| the chrome's set built without the known projects (FU2's) | `landing-one-poll`: the set case |
+| the section dropped on none (the ruling's) | `overview-landing`: both Done cases, the fresh-section case |
+| the decider forgetting it drew | `overview-landing`: both Done cases, the fresh-section case; `landing-line-view` |
+| the decider drawing a line for none | `overview-landing`: the nothing case, both Done cases; `landing-line-view` |
+| no `mine` | `overview-landing`: the marked-row case and the three placements |
+| no reload from the chrome | `overview-landing`: the door's re-read case |
+| the sheet's slot left empty | `overview-landing`: the sheet placement and the phone Done case |
+| the column's slot left empty | `overview-landing`: the column placement; `landing-one-poll`: both cases |
+| the chrome required (`useFleetChrome`) | `overview-landing`: the nothing case (outside a provider) |
+| the card handing no PR | `overview-landing`: the three placements |
+
+## 4. Evidence
+
+At the pushed code, each run through the supported runner with the local flag, one at a time:
+
+| What | Result |
+|---|---|
+| The whole pwa suite, its first full run after the code was complete | **red**: 19 files failed to load, because the server package's install (which the pwa's scanners import, `server/test/scan/parse.ts`) was made while the run went; no case failed. Run again, those 19 showed one real failure: `markup-census` ("registers every duplicated leaf") found the emptied line's sentence written twice, in the marker's sheet and in the section. It is now one leaf, `LandingEmpty` (`LandingMarker.tsx`), drawn by both |
+| The whole pwa suite again, at the fixed code | 743 files, 24,609 green, 2 skipped |
+| Alone, every pwa suite added or changed and every one that reads the landing line, the overview card or its sections, `FleetChromeProvider` or `FleetCards` (found as text across `pwa/test`), 62 files, among them `overview-landing`, `landing-one-poll`, `landing-line-view`, `fleet-empty-projects`, `markup-census`, `landing-line`, `landing-line-rolled-up`, `landing-words`, `use-landing-lines`, `landing-withdraw-sheet`, `sheet-stacked-focus`, `project-card`, `fleet-screen`, `render-fanout` | every file green, 1,870 cases; those named: 12, 2, 53, 41, 11, 32, 26, 45, 11, 20, 7, 117, 121, 7 |
+| The pwa tree scanners | green in the second whole-suite run above, at the fixed code |
+| The pwa type check (src, test and browser) and the ui type check | clean, clean |
+| Contrast | not run: no new colour pairing (the section draws the line's own classes and the marker's sentence) |
+| Browser files, each alone, on this box's Chromium: `landing-line` (its new family 8 of them), `overview-card`, `overview-phone`, `auth-resume` | 112, 24, 8, 16 green |
+| The server's ring guards (`pwa-one-owner` alone: 42 green), single-definition, growth, anchors, citations, D-TBD, ownership, deviation refs (against a fresh `origin/main`, `a2af1d0f24`) and the ledger guard's suite | 76 files, 2,089 green, 3 skipped |
+| The docs guards over this note: `ledger-guard` and the pwa `docs-scans` | ledger-guard passed (by the head commit's trailer), layout ok; `docs-scans` 199 green |
+| The merge probe against `main` at `a2af1d0f24` | exit 0: no absorb |
+
+The browser files run for real only in the merge queue, which is their arbiter. `storybook-a11y` is CI's measure (no
+browser install against the shared cache here).
+
+## 5. The before and after screenshots
+
+Taken in real Chromium from the browser tests' own fixture app (`browser/app.ts`, served from a production build), on
+`project-c`'s session, whose PR #301 is the line's one entry, at 390 (the phone sheet, opened by the handle) and 1440
+(the column), both skins, light and dark. The before shots come from a scratch browser file that is not committed, run at
+`main` (`a2af1d0f24`) in a scratch clone; the after shots from the new family of the landing browser file itself, with
+`CCRC_SHOTS` set, its line unrolled. Saved under the session's temp root:
+
+- before, the card with no Landing section: `<temp root>/e218/shots/before/overview-landing-<skin>-<palette>-<width>.png`
+- after, the card's Landing section between PR and Routing:
+  `<temp root>/e218/shots/after/overview-landing-<skin>-<palette>-<width>.png`
+
+Before, the card goes from PR to Routing; the line is reachable only from the project card's marker in the left panel.
+After, Landing sits between them: the disclosure, the pause control on the title row, the status, and the row of #301
+with its Withdraw door and the "this session" tag.
+
+## 6. For the ledger
+
+- The plan's E2 interface reads `chrome.landingLines`, never its own `useLandingLines` call (the Q2 ruling of wave 216),
+  and draws nothing for unread or none; the plan's "one read per mount and per reload" case becomes one read per project
+  per poll with the card and the left panel both drawing the line.
+- The plan's E2 focus fallback, "its own section ref", is the section's empty-line sentence (the ruling A): it exists
+  exactly when the line has gone, the one case the line falls back.
+- The plan's E2 interface `LandingSection({ project, pr })` gains `visit` in fix round 1: the card's per-visit memory of
+  the section (the coordinator's F2 ruling), held in `OverviewCard`.
+- No deviation was found.
+
+## 7. Fix round 1 (review 4566 at `006909cc93`, the coordinator's rulings)
+
+Main stands at `1295134ffe`; the merge probe against it exits 0, so nothing was absorbed. Wave 217, which holds
+`OverviewCard.tsx` and this note, agreed to this round's card hunk (the one below) and to these note edits before they
+were made.
+
+- **F2, the ruling A is per visit, so the visit holds it.** The "has drawn a line" fact lived in the section (a ref), so
+  a fold of the column, a closed float or phone sheet, and a crossing between placements, each of which unmounts the
+  section, dropped it, and an emptied line was no longer drawn. It now lives with the card's visit: `useLandingVisit`
+  (`LandingSection.tsx`), called once in `OverviewCard`, holds the project whose line the section drew for the session the
+  card shows, and hands it to the section at every placement; the section records the draw (in an effect) and reads it
+  back. A card re-pointed at another session, remounted or not, starts a new visit. One owner of the fact: the card's
+  holder. The decider (`landingSectionDrawOf`) is unchanged.
+- **F1, a line that fills again takes the focus.** When an emptied line fills again while the focus is on the empty-line
+  sentence, the sentence leaves in the commit that draws the line; the section now moves the focus, in that commit, to
+  the line's first control, its disclosure, never the page or the sheet's panel. The sentence keeps its record on a blur
+  to nowhere (how a removed element loses the focus, in the engines that report it) and forgets it on a move to another
+  element, and a focus elsewhere when the line comes back is left where it is. `LandingEmpty` takes the focus handlers;
+  it is still the one leaf. The marker's sheet has the same shape; it is left as it is (the brief scoped F1 to the card),
+  for a follow-up.
+- **A1**: the case "a fresh section over an empty line…" tested React's key semantics. It is now "another session's visit
+  starts fresh over an empty line, though the section is not remounted", and the card case "a card re-pointed at another
+  session, with no remount, starts its section fresh" is new.
+- **A2**: the lift keeps the fact, not the line: a fold or a close mid-withdraw still unmounts `LandingLine`, whose
+  generation guard then skips the answer's re-read, so the chrome's poll shows the withdrawn entry until its next tick
+  (60 s). No change; a follow-up.
+- **A3**: "a door's answer re-reads through the chrome's reload, and the section polls nothing of its own" now counts the
+  poll hook's calls made with `LandingSection` on the stack, on mount and after a tick's new state; a second call in the
+  section reds it.
+- **A4**: `landing-one-poll`'s desk case opens the line and asserts the session's PR row (`data-mine`, `#104`), not the
+  rolled-up summary's words; the card handing no PR reds it.
+- **A5**: `overview-landing`'s settle comment says it follows `sheet-stacked-focus`'s convention, without a causal claim.
+- **A6**: `LandingMarker.tsx`'s long header line is wrapped.
+
+Red first, on a scratch clone at `006909cc93` with the round's interface stubbed over the reviewed behaviour (the hook a
+holder the section ignores): eight new cases of `overview-landing` red, each on its own assertion: "another session's
+visit starts fresh…" (A1), "column", "float" and "sheet: an emptied section is back, saying so, after the card is closed
+and opened again", "a crossing keeps it: from the column to the float and back" (F2), "a card re-pointed at another
+session, with no remount, starts its section fresh" (A1), and "column" and "sheet: a line that fills again while the
+focus is on the empty-line sentence takes the focus to its disclosure" (F1, the focus on the page body). The landing
+browser file's family gains the same two steps at 390 (the sheet, closed by Escape and opened by the handle) and 1440
+(the column, folded and unfolded by `i`): the section is back with its sentence, and a re-read that fills the line takes
+the focus to its disclosure (inside the sheet at 390).
+
+Mutants, each one edit on the scratch clone at the round's code, each killed by a named case:
+
+| Mutant | Killed by |
+|---|---|
+| the drawn-line fact back in the section (the coordinator's) | `overview-landing`: the three close-and-open cases, the crossing case, both re-point cases; the browser family, red in both skins at both widths |
+| the visit not reset for another session | `overview-landing`: both re-point cases |
+| no focus move when the line fills again | `overview-landing`: both fill-again cases; the browser family, red in both skins at both widths |
+| the focus moved even when it is elsewhere | `overview-landing`: "…while the focus is elsewhere… (moved after a blur to nowhere)" |
+| a second `useLandingLines` call in the section (A3) | `overview-landing`: the door's re-read case; `landing-one-poll`: both cases |
+| the card handing no PR (A4) | `landing-one-poll`: the desk case |
+| the section dropped on none | `overview-landing`: both Done cases and every round-1 case that empties a line |
+
+The two browser runs were each red; the runner's log cuts its list of failed cases at its length limit, after six of the
+family's eight, and those six span both skins, both palettes and both widths. The "focus moved even when it is elsewhere"
+mutant first survived: the case moved the focus straight to another
+element, whose blur already forgot the record. Its second arm, a blur to nowhere and then a focus elsewhere, reaches the
+check and reds it.
+
+Evidence for this round, at the round's code, each through the supported runner with the local flag, one at a time:
+
+| What | Result |
+|---|---|
+| The suites changed (`overview-landing`, `landing-one-poll`, `landing-line-view`) | 21, 2, 53 green |
+| Alone, every pwa suite of section 4's list (each one that reads the landing line, the overview card or its sections, `FleetChromeProvider` or `FleetCards`) and the pwa tree scanners and layout suites the review ran (`markup-census`, `docs-tree`, `fixture-census`, `go-fleet-census`, `literal-census`, `mockup-census`, `model-name-census`, `role-census`, `settings-retry-census`, `shape-census`, `skin-axis-census`, `print-tree`, `render-tree`, `fleetTree`, `css-vars`, `design-system-boundary`, `doc-comment-heading-lines`, `fleet-css`, `screens-back-edges`, `ui-package-boundary`, `refusal-literal-ratchet`, `command-registry`, `tap-targets`, `hook-class-collision`, `focus-ring`, `fleet-pieces`, `instrument-shell`, `refined-session`, `session-line`, `sheet-desktop-arm`, `sheet-handle-only`, `utility-pairs`, `hover-states`, `lane-order`), 93 files | every file green, 2,649 cases, 2 skipped; among them `overview-card` 35, `fleet-empty-projects` 41, `landing-line` 32, `markup-census` 11, `sheet-stacked-focus` 7 |
+| The pwa type check (src, test and browser) and the ui type check | clean, clean |
+| Browser files, each alone, on this box's Chromium: `landing-line` (its wave 218 family 8, with the round's two steps), `overview-card`, `overview-phone` | 112, 24, 8 green |
+| The server's ring guards (`pwa-one-owner` among them), single-definition, growth, anchors, citations, D-TBD, deviation refs (against a fresh `origin/main`, `1295134ffe`), ownership, `oss-metadata` and the ledger guard's suite | 77 files, 2,118 green, 3 skipped |
+| The docs guards over this note: `ledger-guard` and the pwa `docs-scans` | ledger-guard passed (by the head commit's trailer), layout ok; `docs-scans` 199 green |
+| The merge probe against `main` at `1295134ffe` | exit 0: no absorb |
+
+No screenshot this round: nothing the section draws changed.

@@ -1,8 +1,10 @@
 // L3 adapter, context Coordination (C5): comments on a document section's `coord.db` SQL (spec
-// `docs/superpowers/specs/2026-11-30-docs-section-comments-design.md` §5, §6; plan SC1.3). In this wave it is one READ, the
-// owner facts; SC2 adds the `doc_comments` table and makes this file its one writer. Every function takes the store's
-// `DatabaseSync` by argument and is synchronous, as `coordCallsStore.ts` is; no route and no lane holds the handle: the
-// composition root binds the read to the open store.
+// `docs/superpowers/specs/2026-11-30-docs-section-comments-design.md` §5, §6, §9; plans SC1.3, SC2.1, SC2.3, SC2.5): the owner
+// facts (SC1), and the `doc_comments` table, whose ONE writer this file is (SC2; D-9225, the record as a store legitimately
+// different from the existing owners: mail bodies may not hold the words, items run the other way, and the Overlord's stores
+// are typed for its own moves, spec §13). Every function takes the store's `DatabaseSync` by argument and is synchronous, as
+// `coordCallsStore.ts` is; no route and no lane holds the handle: the composition root and the watcher bind these functions to
+// the open store, and every transaction over the table is a function here.
 //
 // Nothing is stored for ownership (spec §5): both ties are read at the moment of asking.
 //   * THE RUN TIE: open runs (state outside `TERMINAL_RUN_STATES`) whose `project` and `branch` equal the document's
@@ -12,10 +14,23 @@
 //   * THE SPEC TIE: programmes whose `specPath` equals the asked repository path and whose `homeProject` equals the project,
 //     byte for byte (SQLite's default BINARY collation), with no normalisation.
 // Which ties are asked is `docCommentsPolicy.ts#tiesOf`'s decision (L1), never this file's.
+import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { TERMINAL_RUN_STATES } from '../../../shared/api.js';
+import {
+  docCommentNoticeBody, docCommentSubject, type DocCommentReceipt, type DocCommittedPin, type DocSectionLines,
+} from '../../../shared/docComments.js';
+import type { DocSectionSlug } from '../../../shared/docs.js';
+import type { CoordinatorBinding } from '../../../shared/programmeLifecycle.js';
+import type { DocCommentsErasePass } from './docCommentsPorts.js';
+import type { WatcherCoordPort } from './ports.js';
 import { runFactsOf } from './programmeLifecycleStore.js';
-import { tiesOf, type DocOwnerCandidate, type DocOwnerFacts, type DocOwnerQuery } from './docCommentsPolicy.js';
+import { insertSystemMailTx } from './rundefsTx.js';
+import { tx } from './tx.js';
+import {
+  countsVerdict, eraseDue, ownerChanged, ownerOf, receiptOf, replayVerdict, tiesOf, type DocCommentCounts, type DocCommentKeyAsk,
+  type DocCommentKeyRow, type DocCommentListQuery, type DocOwnerCandidate, type DocOwnerFacts, type DocOwnerQuery,
+} from './docCommentsPolicy.js';
 
 const TERMINAL_SQL = `(${TERMINAL_RUN_STATES.map((s) => `'${s}'`).join(', ')})`;
 
@@ -45,4 +60,154 @@ export function ownerFactsOf(db: DatabaseSync, q: DocOwnerQuery): DocOwnerFacts 
   } catch {
     return { ok: false };
   }
+}
+
+// ===== SC2: `doc_comments`, its one writer (spec §6; plan SC2.1, SC2.3) =====
+//
+// `doc_comments` (schema.ts, the entry that names this file) holds one row per accepted comment, whose states are times. This
+// file is its ONE writer (`server/test/single-definition/doc-comments.test.ts`), and every transaction over it is a function
+// here: the doors and the erase lane call these through their consumer-declared deps, never a handle of their own. Every
+// statement names its columns; none is `SELECT *`.
+
+/** The sha256 of a text after the text rule, as stored (`textDigest`, `answerDigest`). Unkeyed: the erase drops both (§9). */
+export function textDigestOf(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+const KEY_COLUMNS = 'id, project, section, path, pinCommit, pinRef, line, lineEnd, level, textDigest, actor, program, sentTo, at, erasedAt';
+
+interface KeyRowSql {
+  id: number; project: string; section: string; path: string; pinCommit: string; pinRef: string; line: number; lineEnd: number;
+  level: number; textDigest: string | null; actor: string; program: string; sentTo: string; at: number; erasedAt: number | null;
+}
+
+const keyRowOf = (r: KeyRowSql): DocCommentKeyRow => ({
+  id: r.id, project: r.project,
+  pin: { kind: 'committed', commit: r.pinCommit, servedRef: r.pinRef, section: r.section as DocSectionSlug, path: r.path },
+  line: r.line, lineEnd: r.lineEnd, level: r.level, textDigest: r.textDigest, actor: r.actor, program: r.program,
+  sentTo: r.sentTo, at: r.at, erasedAt: r.erasedAt,
+});
+
+/** The stored comment a `requestId` names, for the replay (spec §6), or null. A store that cannot be read throws: the door
+ *  answers `unavailable`, never a new comment. */
+export function replayOf(db: DatabaseSync, requestId: string): DocCommentKeyRow | null {
+  const r = db.prepare(`SELECT ${KEY_COLUMNS} FROM doc_comments WHERE requestId = ?`).get(requestId) as KeyRowSql | undefined;
+  return r === undefined ? null : keyRowOf(r);
+}
+
+/** Spec §9's two counts at `now`: the programme's comments not yet answered (Read ones included; an erased one has left the
+ *  count), and the comments accepted on this console in the hour before `now`. */
+export function countsOf(db: DatabaseSync, program: string, now: number): DocCommentCounts {
+  const open = db.prepare('SELECT COUNT(*) AS n FROM doc_comments WHERE program = ? AND answeredAt IS NULL AND erasedAt IS NULL')
+    .get(program) as { n: number };
+  const hour = db.prepare('SELECT COUNT(*) AS n FROM doc_comments WHERE at > ?').get(now - 3_600_000) as { n: number };
+  return { open: open.n, lastHour: hour.n };
+}
+
+/** What the door hands the accepting transaction: the request (for the replay's re-run), the comment to store, and what the
+ *  slow reads decided (the owner query, the owner and its binding, and the recipient the registry measured). */
+export interface DocCommentAccept {
+  readonly requestId: string;
+  readonly key: DocCommentKeyAsk;
+  readonly actor: string;
+  readonly pin: DocCommittedPin;
+  readonly section: DocSectionLines;
+  readonly label: string;
+  readonly text: string;
+  readonly query: DocOwnerQuery;
+  readonly owner: { readonly programme: string; readonly binding: CoordinatorBinding };
+  readonly recipient: { readonly session: string; readonly uuid: string };
+  readonly now: number;
+}
+
+export type DocCommentAcceptAnswer =
+  | { readonly kind: 'accepted' | 'replay'; readonly receipt: DocCommentReceipt }
+  | { readonly kind: 'refused'; readonly why: 'key-conflict' | 'owner-changed' | 'too-many' };
+
+/**
+ * Spec §6's transaction, in one synchronous `tx()`: re-run the replay lookup; re-read the ties and the binding (an owner or a
+ * binding that moved since the slow reads is `owner-changed`); check the counts; insert the row; queue the one record-only
+ * notice through `insertSystemMailTx`, which joins the transaction; stamp the notice's id on the row. A throw anywhere rolls
+ * the whole of it back and reaches the caller, which answers `unavailable`. The notice names the id and the programme only.
+ */
+export function acceptComment(db: DatabaseSync, mail: WatcherCoordPort, a: DocCommentAccept): DocCommentAcceptAnswer {
+  return tx(db, (): DocCommentAcceptAnswer => {
+    const prior = replayOf(db, a.requestId);
+    const verdict = replayVerdict(prior, a.key);
+    if (verdict === 'replay') return { kind: 'replay', receipt: receiptOf(prior!, true) };
+    if (verdict === 'key-conflict') return { kind: 'refused', why: 'key-conflict' };
+    const facts = ownerFactsOf(db, a.query);
+    if (!facts.ok) throw new Error('doc comments: the owner facts could not be read inside the transaction');
+    if (ownerChanged(a.owner, ownerOf(facts))) return { kind: 'refused', why: 'owner-changed' };
+    const counts = countsVerdict(countsOf(db, a.owner.programme, a.now));
+    if (!counts.ok) return { kind: 'refused', why: counts.why };
+    const id = Number(db.prepare(
+      `INSERT INTO doc_comments (requestId, actor, project, section, path, pinCommit, pinRef, line, lineEnd, level, label,
+         text, textDigest, program, sentTo, sentToUuid, notifiedAt, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(a.requestId, a.actor, a.key.project, a.pin.section, a.pin.path, a.pin.commit, a.pin.servedRef,
+      a.section.line, a.section.lineEnd, a.section.level, a.label, a.text, a.key.textDigest, a.owner.programme,
+      a.recipient.session, a.recipient.uuid, a.now, a.now).lastInsertRowid);
+    const notice = insertSystemMailTx(mail, { program: a.owner.programme }, {
+      fromId: 'operator', toId: a.recipient.session, runId: null, kind: 'status',
+      subject: docCommentSubject(id), body: docCommentNoticeBody(id, a.owner.programme),
+    });
+    db.prepare('UPDATE doc_comments SET mailId = ? WHERE id = ?').run(notice.mailId, id);
+    return { kind: 'accepted', receipt: { ok: true, id, programme: a.owner.programme, sentTo: a.recipient.session, at: a.now, replay: false } };
+  });
+}
+
+/**
+ * One erase pass (spec §9; plan SC2.5): in one transaction, every row that still holds words is asked `eraseDue` (L1) at `now`,
+ * and each due row loses its text, its answer and both digests (unkeyed hashes of short text, which would confirm a guess);
+ * it keeps its ids, pin, lines, label and times, and `erasedAt` (a row erased before keeps its first stamp). A restore that
+ * brought words back makes the row due again. A store that cannot be read or written erases nothing: `{ ok: false }`.
+ */
+export function eraseDueInTx(db: DatabaseSync, now: number): DocCommentsErasePass {
+  try {
+    return tx(db, (): DocCommentsErasePass => {
+      const rows = db.prepare(
+        `SELECT c.id, c.answeredAt, p.state AS state, p.planEndAt AS planEndAt, p.slug AS slug FROM doc_comments c
+           LEFT JOIN programs p ON p.slug = c.program
+           WHERE c.text IS NOT NULL OR c.textDigest IS NOT NULL OR c.answer IS NOT NULL OR c.answerDigest IS NOT NULL`,
+      ).all() as { id: number; answeredAt: number | null; state: string | null; planEndAt: number | null; slug: string | null }[];
+      const erase = db.prepare(`UPDATE doc_comments SET text = NULL, textDigest = NULL, answer = NULL, answerDigest = NULL,
+        erasedAt = COALESCE(erasedAt, ?) WHERE id = ?`);
+      let erased = 0;
+      for (const r of rows) {
+        const programme = r.slug === null || r.state === null ? null : { state: r.state, planEndAt: r.planEndAt };
+        if (!eraseDue({ hasWords: true, answeredAt: r.answeredAt, programme }, now)) continue;
+        erase.run(now, r.id);
+        erased++;
+      }
+      return { ok: true, erased };
+    });
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** One row of the console's list as stored, with its programme's stored state and current bound session (null for a
+ *  programme with no row or no binding). */
+export interface DocCommentListSql {
+  id: number; project: string; section: string; path: string; pinCommit: string; pinRef: string; line: number; lineEnd: number;
+  level: number; label: string; program: string; at: number; readAt: number | null; answeredAt: number | null;
+  erasedAt: number | null; text: string | null; answer: string | null; sentTo: string;
+  programmeState: string | null; coordinator: string | null;
+}
+
+/** The console's list (spec §9's visibility: every comment of this console): newest first, filtered by place, one row more
+ *  than the page so the door can say `more`. */
+export function listOf(db: DatabaseSync, q: DocCommentListQuery): DocCommentListSql[] {
+  const where: string[] = [];
+  const args: (string | number)[] = [];
+  if (q.project !== null) { where.push('c.project = ?'); args.push(q.project); }
+  if (q.section !== null) { where.push('c.section = ?'); args.push(q.section); }
+  if (q.path !== null) { where.push('c.path = ?'); args.push(q.path); }
+  if (q.before !== null) { where.push('c.id < ?'); args.push(q.before); }
+  return db.prepare(
+    `SELECT c.id, c.project, c.section, c.path, c.pinCommit, c.pinRef, c.line, c.lineEnd, c.level, c.label, c.program, c.at,
+       c.readAt, c.answeredAt, c.erasedAt, c.text, c.answer, c.sentTo, p.state AS programmeState, p.coordinator AS coordinator
+     FROM doc_comments c LEFT JOIN programs p ON p.slug = c.program
+     ${where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`} ORDER BY c.id DESC LIMIT ?`,
+  ).all(...args, q.limit + 1) as unknown as DocCommentListSql[];
 }

@@ -22,7 +22,9 @@ import {
   DOCS_SETTINGS_UNAVAILABLE, docsSettingsFromStored, docsSettingsMaskRefusal, docsSettingsUnreadableBody, parseDocsSettingsPut,
   type DocsSettings, type DocsSettingsResponse, type DocsSettingsStoreWrite, type DocsSettingsStored,
 } from '../../../shared/docsTracker.js';
+import { committedPinOf } from '../../../shared/docComments.js';
 import type { AccountGate } from '../accounts/gate.js';
+import type { DocsPinnedRead, DocsPinnedReadWord } from '../coord/docCommentsPorts.js';
 import type { ArtifactBytes, ArtifactPrepareAnswer, ArtifactReadAnswer, ArtifactTree } from '../artifacts/ports.js';
 import {
   TREE_FAILURE_REFUSAL, artifactAvailability, artifactTreeDefect, artifactTreeRef, capabilityInput, htmlRefusal, listAnswer,
@@ -52,7 +54,7 @@ import {
   docsProjectKey, docsRangeAnswerShape, docsRangeFlightKey, docsRangePlan, docsRefreshAnswer, docsRefreshFetchHalf, docsRefreshFlightKey, docsShowBound, docsShowFlightKey,
   docsShowPlan, docsStoredShow, docsTreeEcho, docsTreeFlightKey, fetchBranchFor, folderGateRefusal, folderReadGate,
   folderRemoveGate, parseDocsApiQuery, parseDocsFolderAddBody, parseDocsFolderLabel, parseDocsProjectParam,
-  parseDocsRefreshBody, refreshDue, type DocsApiRequest, type DocsFileReply, type DocsFolderFileReply, type DocsJob,
+  parseDocsRefreshBody, pinnedReadWordOf, pinnedRefWordOf, refreshDue, type DocsApiRequest, type DocsFileReply, type DocsFolderFileReply, type DocsJob,
   type DocsListedFile, type DocsRangeFrameAsk, type DocsRefreshHalf, type DocsRefreshRequest, type DocsSignIn,
 } from './policy.js';
 import type {
@@ -341,6 +343,59 @@ export function readPrimaryIndex(readers: DocsNodes<DocsReader>, lanes: DocsNode
   if (reader === undefined || at === undefined) return Promise.resolve({ ok: false });
   return readIndex(reader, at, readers.primary, signal);
 }
+
+/** One whole show of `pin` on the primary node for a section comment's pinned read: booked on the node's read lane at the
+ *  pin's class cap (`DOCS_MAX_DOC_BYTES` for Markdown), believed as the file route believes a show, and never cached (no
+ *  listing is passed). A lane that did not run it is `version-unreadable`; a failure is `pinnedReadWordOf`'s word; and a
+ *  committed show is believed only when its `onRef` measured the commit contained in the ref the pin names (`pinnedRefWordOf`). */
+async function pinnedShow(reader: DocsReader, at: DocsNodeLanes, src: DocsSourceId, pin: DocPin, signal: AbortSignal):
+  Promise<{ ok: true; bytes: Uint8Array; sha256: string } | { ok: false; word: DocsPinnedReadWord }> {
+  const plan = docsShowPlan(pin.path, undefined);
+  const ask = { maxBytes: plan.maxBytes, job: plan.job, listedBlob: null };
+  const run = await at.read.run(plan.job, signal,
+    async () => believeShow(at, src.node, pin, undefined, plan.job, await reader.show(src, pin, ask)));
+  if (run.kind !== 'ran') return { ok: false, word: 'version-unreadable' };
+  if (!run.value.ok) return { ok: false, word: pinnedReadWordOf(run.value.failure) };
+  if (pin.kind === 'committed') {
+    const refWord = pinnedRefWordOf(run.value.answer.onRef);
+    if (refWord !== null) return { ok: false, word: refWord };
+  }
+  return { ok: true, bytes: run.value.bytes, sha256: run.value.answer.sha256 };
+}
+
+/**
+ * The committed whole read of a section comment (spec 2026-11-30 §4; the port is `coord/docCommentsPorts.ts#DocsPinnedRead`,
+ * declared by the send door), over the primary node's reader and read lane. A committed pin is read once. A draft pin is read
+ * at its pin, which proves its `fp`, then at its head through `committedPinOf` (served ref `refs/heads/<branch>`): only when the
+ * two sha256 are equal does it answer that commit's text and the derived pin; otherwise `draft-uncommitted`, and the reader
+ * keeps the text. Nothing is cached across pins; a throw, or a node with no reader or lanes, is `version-unreadable`.
+ */
+export function pinnedReadOver(readers: DocsNodes<DocsReader>, lanes: DocsNodes<DocsNodeLanes>): DocsPinnedRead {
+  return {
+    read: async (project, pin, signal) => {
+      const reader = readers.byNode.get(readers.primary);
+      const at = lanes.byNode.get(readers.primary);
+      if (reader === undefined || at === undefined) return { ok: false, word: 'version-unreadable' };
+      const src: DocsSourceId = { node: readers.primary, project };
+      try {
+        const opened = await pinnedShow(reader, at, src, pin, signal);
+        if (!opened.ok) return opened;
+        const committed = committedPinOf(pin);
+        if (pin.kind === 'committed') return { ok: true, text: PINNED_TEXT.decode(opened.bytes), committed };
+        const head = await pinnedShow(reader, at, src, committed, signal);
+        if (!head.ok) return head;
+        if (head.sha256 !== opened.sha256) return { ok: false, word: 'draft-uncommitted' };
+        return { ok: true, text: PINNED_TEXT.decode(head.bytes), committed };
+      } catch {
+        return { ok: false, word: 'version-unreadable' };
+      }
+    },
+  };
+}
+
+/** The pinned read's text decoder: UTF-8, an invalid sequence read as U+FFFD (the line check and the label see what the
+ *  reader's render would). */
+const PINNED_TEXT = new TextDecoder('utf-8');
 
 /** A believed tree's 200 body: the tree as ccd answered it, and L1's `refreshDue` over it. */
 function treeResponse(tree: DocsTreeOk): DocsTreeResponse {

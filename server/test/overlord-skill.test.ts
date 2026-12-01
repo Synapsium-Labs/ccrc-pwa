@@ -69,7 +69,7 @@ function shellShown(file: string, text: string): string[] {
   const out: string[] = [];
   if (/^\s*(?:```|~~~)\s*(?:bash|sh|shell)\b/m.test(text)) out.push(`${file}: a fenced bash, sh or shell block`);
   if (/^\s*\$ /m.test(text)) out.push(`${file}: a line starting "$ "`);
-  if (/\bccd [a-z]/.test(text)) out.push(`${file}: a ccd verb`);
+  if (/\b(?:ccd|ovd) [a-z]/.test(text)) out.push(`${file}: a ccd verb`);   // `ovd`: ccd's second name (rebrand phase 3)
   for (const v of WRITE_VERBS) if (text.includes(v)) out.push(`${file}: the write verb ${v}`);
   if (/\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+`?\/api\//.test(text)) out.push(`${file}: an HTTP method beside an /api/ path`);
   return out;
@@ -307,6 +307,11 @@ describe('the Overlord skill: its references', () => {
     expect(readdirSync(path.join(skillDir, 'references')).sort()).toEqual([...REFERENCES]);
     const where = section(readSkill(), '## Where the procedures are');
     for (const ref of REFERENCES) expect(where, `SKILL.md does not point at references/${ref}`).toContain(`references/${ref}`);
+  });
+
+  it('reads a ccd verb under its second name too (rebrand phase 3: `ovd` before it is placed)', () => {
+    expect(shellShown('x.md', 'then run ovd ws-hold here')).toEqual(['x.md: a ccd verb']);
+    expect(shellShown('x.md', 'then run ccd ws-hold here')).toEqual(['x.md: a ccd verb']);
   });
 
   it('shows no shell', () => {

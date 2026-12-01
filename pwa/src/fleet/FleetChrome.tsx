@@ -54,8 +54,8 @@ export interface FleetChrome {
   reapId: string | null;
   setReapId: (id: string | null) => void;
   /** ONE `/api/landing` poll over every project the fleet's cards name (desktop polish wave 216): the project cards'
-   *  markers read it, and the overview card's Landing section is to read it too (plan wave E2, pending), so a project's
-   *  line is read once however many places draw it. Never spelled `landing` alone (`rings/pwa-one-owner`). */
+   *  markers read it, and so does the overview card's Landing section (wave 218, plan wave E2), so a project's line is
+   *  read once however many places draw it. Never spelled `landing` alone (`rings/pwa-one-owner`). */
   landingLines: LandingLines;
 }
 
@@ -82,8 +82,8 @@ export function FleetChromeProvider({ store, children }: { store: FleetStore; ch
   // the fleet's cards are drawn for, from the cards' own grouping (`groupFleet`, which `fleetTree` maps), so a card and
   // its project's line always agree, and the hook re-reads only when that set changes (R4). The poll's reach moved with
   // it (fix round 1, F4): it runs wherever this provider does, every route but the Docs tab, so also where no card is
-  // drawn (Instrument's Status view, the Waiting item route at a desk, the first run), until E2 draws the line in the
-  // overview card. The coordinator accepted that reach; no route gate.
+  // drawn (Instrument's Status view, the Waiting item route at a desk, the first run); since wave 218 the overview card's
+  // Landing section reads it on a session's route as well. The coordinator accepted that reach; no route gate.
   const landingProjects = useMemo(
     () => groupFleet(sessions, projects.knownProjects).map((g) => g.project), [sessions, projects.knownProjects]);
   const landingLines = useLandingLines({ projects: landingProjects });
@@ -112,4 +112,12 @@ export function useFleetChrome(): FleetChrome {
  *  `useFleetChrome()`, which throws instead. */
 export function useChromeHealthIfMounted(): FleetHealth | null | undefined {
   return useContext(FleetChromeContext)?.health;
+}
+
+/** The shell's one landing poll for a reader that may render where no provider is mounted (desktop polish wave 218: the
+ *  overview card's Landing section, inside a session screen that many suites mount alone, as `useChromeHealthIfMounted`'s
+ *  page is). Inside a provider it is `useFleetChrome().landingLines`; outside one it is `undefined`, which the section
+ *  draws as nothing. It never polls: the provider's call is the one read of each project's line. */
+export function useChromeLandingLinesIfMounted(): LandingLines | undefined {
+  return useContext(FleetChromeContext)?.landingLines;
 }

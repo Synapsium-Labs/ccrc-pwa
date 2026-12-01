@@ -11,11 +11,26 @@
 //   * `recipientOf`   the uuid rule, through `coordinatorLineOf` (`shared/programmeLifecycle.ts`), never a second copy.
 // `defaultBranchOf` reads the project's resolved default from the server's own read of the Docs index (`docs-index`'s
 // `default.name`), never from a client; anything it cannot read is unmeasured, and the route answers `owner-unmeasured`.
+//
+// SC2 (spec §6, §9; plan SC2.3, SC2.5), one home each as well:
+//   * `parseSendBody`  the send's path check, before any read; `parseListQuery` the console list's query;
+//   * `replayVerdict`  the replay: the same comment by place, committed pin (a draft's derived with no read), lines and text
+//                      digest, never by the actor (S9); for an erased row, the key alone suffices after the door parses the
+//                      body and admits its text;
+//   * `ownerChanged`   whether the owner or its binding moved between the slow reads and the transaction;
+//   * `countsVerdict`  the two counts of §9; `docCommentStateOf` a state from its times; `eraseDue` the retention clock.
 import {
-  docRepoPath, isDocsBareRef, isDocsProject, isDocsRelPath, isDocsSection, type DocPin, type DocSectionSlug, type DocsIndexOk,
+  DOC_COMMENT_LIST_DEFAULT, DOC_COMMENT_LIST_MAX, DOC_COMMENT_OPEN_PER_PROGRAMME_MAX, DOC_COMMENT_PER_HOUR_MAX,
+  DOC_COMMENT_REQUEST_ID_RE, DOC_COMMENT_RETENTION_MS, committedPinOf, type DocCommentReceipt, type DocCommentSendAsk, type DocCommentState,
+  type DocCommittedPin, type DocSectionLines,
+} from '../../../shared/docComments.js';
+import {
+  DOCS_PIN_KEYS, docRepoPath, isDocsBareRef, isDocsProject, isDocsRelPath, isDocsSection, type DocPin, type DocSectionSlug,
+  type DocsIndexOk,
 } from '../../../shared/docs.js';
+import { parseFilePin } from '../docs/policy.js';
 import {
-  coordinatorLineOf, lifecycleOf, type CoordinatorBinding, type CoordinatorRegistryReading, type ProgrammeDoorRefusal,
+  coordinatorLineOf, isEnded, lifecycleOf, type CoordinatorBinding, type CoordinatorRegistryReading, type ProgrammeDoorRefusal,
   type ProgrammeLifecycle, type ProgrammeRunFacts,
 } from '../../../shared/programmeLifecycle.js';
 import type { DocCommentRefusal } from '../../../shared/refusal.js';
@@ -146,6 +161,177 @@ export function branchOfPin(pin: DocPin): string | null {
     }
   }
   return null;
+}
+
+// ===== SC2: the send's deciders (spec §5's Figure 1, §6; plan SC2.3, SC2.5) =====
+
+/** The send's six keys. Nothing else is read, so no recipient can come from the body (T3). */
+const SEND_KEYS: readonly string[] = ['requestId', 'project', 'pin', 'section', 'expect', 'text'];
+/** A pin's keys: its kind, the file read's pin keys, and its place. A draft the listing could not fingerprint (`stat`) has no
+ *  `fp` and is no pin a comment can name. */
+const PIN_KEYS: readonly string[] = ['kind', ...DOCS_PIN_KEYS, 'section', 'path'];
+
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const onlyKeys = (r: Readonly<Record<string, unknown>>, keys: readonly string[]): boolean =>
+  Object.keys(r).every((k) => keys.includes(k)) && keys.every((k) => Object.hasOwn(r, k));
+const isLineNumber = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1;
+const isName = (v: unknown): v is string => typeof v === 'string' && v !== '' && v.length <= 200;
+
+/** The send's body, parsed (Figure 1's path check, before any read): `bad-request` for a body that is not exactly the six
+ *  keys, a project or a pin the Docs reader's own grammar refuses (the file read's `parseFilePin`, its kind the kind its keys
+ *  name), section lines that are not three positive integers, an `expect` that is not two names, a `requestId` outside
+ *  `DOC_COMMENT_REQUEST_ID_RE`, or a text that is not a string; then a path not ending in `.md` is `not-markdown`. The text is
+ *  handed on as sent: the text rule comes next, and is `admitNoteText`'s. */
+export function parseSendBody(body: unknown):
+  | { readonly ok: true; readonly ask: DocCommentSendAsk }
+  | { readonly ok: false; readonly why: Extract<DocCommentRefusal, 'not-markdown'> | 'bad-request' } {
+  const bad = { ok: false, why: 'bad-request' } as const;
+  if (!isRecord(body) || !onlyKeys(body, SEND_KEYS)) return bad;
+  const { requestId, project, pin, section, expect, text } = body;
+  if (typeof project !== 'string' || !isDocsProject(project)) return bad;
+  if (!isRecord(pin) || !Object.keys(pin).every((k) => PIN_KEYS.includes(k))) return bad;
+  const parsed = parseFilePin(pin);
+  if (!parsed.ok || parsed.pin.kind !== pin['kind']) return bad;
+  if (!isRecord(section) || !onlyKeys(section, ['line', 'lineEnd', 'level'])) return bad;
+  const { line, lineEnd, level } = section;
+  if (!isLineNumber(line) || !isLineNumber(lineEnd) || !isLineNumber(level) || level > 6) return bad;
+  if (!isRecord(expect) || !onlyKeys(expect, ['programme', 'coordinator'])) return bad;
+  if (!isName(expect['programme']) || !isName(expect['coordinator'])) return bad;
+  if (typeof requestId !== 'string' || !DOC_COMMENT_REQUEST_ID_RE.test(requestId)) return bad;
+  if (typeof text !== 'string') return bad;
+  if (!parsed.pin.path.endsWith('.md')) return { ok: false, why: 'not-markdown' };
+  return {
+    ok: true,
+    ask: { requestId, project, pin: parsed.pin, section: { line, lineEnd, level }, text,
+      expect: { programme: expect['programme'] as string, coordinator: expect['coordinator'] as string } },
+  };
+}
+
+/** What a stored comment's replay is compared on: its place, its committed pin, its lines and its text digest, and whether
+ *  it has been erased. `actor` is carried and NEVER compared: the key is `requestId` alone (S9), so a retry after a re-sign-in
+ *  (a new actor) is the same comment. */
+export interface DocCommentKeyRow {
+  readonly id: number;
+  readonly project: string;
+  readonly pin: DocCommittedPin;
+  readonly line: number;
+  readonly lineEnd: number;
+  readonly level: number;
+  readonly textDigest: string | null;
+  readonly actor: string;
+  readonly program: string;
+  readonly sentTo: string;
+  readonly at: number;
+  readonly erasedAt: number | null;
+}
+
+/** The request the replay is asked about: its place, the pin as sent, its lines, its actor and its text digest. */
+export interface DocCommentKeyAsk {
+  readonly project: string;
+  readonly pin: DocPin;
+  readonly section: DocSectionLines;
+  readonly actor: string;
+  readonly textDigest: string;
+}
+
+/** Spec §6's replay, after the door has parsed the body and admitted its text. No stored row: a new comment. An erased row:
+ *  its receipt, without comparing content. Otherwise the request is the same comment, and answers the first receipt, only
+ *  when its project, its COMMITTED pin (a draft request's derived with no read, `committedPinOf`), its lines and its text
+ *  digest all equal the row's; anything else is `key-conflict` (K6). */
+export function replayVerdict(row: DocCommentKeyRow | null, ask: DocCommentKeyAsk): 'new' | 'replay' | 'key-conflict' {
+  if (row === null) return 'new';
+  if (row.erasedAt !== null) return 'replay';
+  const pin = committedPinOf(ask.pin);
+  const same = row.project === ask.project
+    && row.pin.commit === pin.commit && row.pin.servedRef === pin.servedRef
+    && row.pin.section === pin.section && row.pin.path === pin.path
+    && row.line === ask.section.line && row.lineEnd === ask.section.lineEnd && row.level === ask.section.level
+    && row.textDigest === ask.textDigest;
+  return same ? 'replay' : 'key-conflict';
+}
+
+/** The first receipt again, from a stored row (`replay: true`). */
+export function receiptOf(row: Pick<DocCommentKeyRow, 'id' | 'program' | 'sentTo' | 'at'>, replay: boolean): DocCommentReceipt {
+  return { ok: true, id: row.id, programme: row.program, sentTo: row.sentTo, at: row.at, replay };
+}
+
+/** Did the owner move between the slow reads and the transaction (spec §6's step 2)? The owner the transaction re-reads must be
+ *  the same programme with the same binding, session and stored uuid, as the one the slow reads decided on. */
+export function ownerChanged(before: { readonly programme: string; readonly binding: CoordinatorBinding }, after: DocOwner): boolean {
+  if (!after.ok) return true;
+  return after.programme !== before.programme
+    || after.binding.session !== before.binding.session || after.binding.uuid !== before.binding.uuid;
+}
+
+/** The two counts a send is held to (spec §9): comments of the programme not yet answered (Read ones included, erased ones
+ *  not), and comments accepted on this console in the last hour. */
+export interface DocCommentCounts { readonly open: number; readonly lastHour: number }
+
+export function countsVerdict(c: DocCommentCounts): { readonly ok: true } | { readonly ok: false; readonly why: 'too-many' } {
+  if (c.open >= DOC_COMMENT_OPEN_PER_PROGRAMME_MAX || c.lastHour >= DOC_COMMENT_PER_HOUR_MAX) return { ok: false, why: 'too-many' };
+  return { ok: true };
+}
+
+/** A comment's state, from its times (spec §3): Answered once answered, Read once read, else Queued. */
+export function docCommentStateOf(t: { readonly readAt: number | null; readonly answeredAt: number | null }): DocCommentState {
+  if (t.answeredAt !== null) return 'answered';
+  return t.readAt !== null ? 'read' : 'queued';
+}
+
+/** What the erase decides on, for one stored comment: whether it still holds words (its text, its answer or either digest),
+ *  when it was answered, and its programme's stored state and end time (null when the programme has no row). */
+export interface DocCommentEraseFacts {
+  readonly hasWords: boolean;
+  readonly answeredAt: number | null;
+  readonly programme: { readonly state: string; readonly planEndAt: number | null } | null;
+}
+
+/** Spec §9's retention (the recommended default), clocked on `answeredAt`, or for an unanswered comment on its programme's
+ *  `planEndAt`: due once that time is `DOC_COMMENT_RETENTION_MS` past. An unanswered comment of a programme that has not ended,
+ *  of one ended with no `planEndAt` (an older end the lifecycle migration kept), or of a programme with no row has no clock and
+ *  is never erased by age; a reopen clears `planEndAt`, so a pending erase stops. A row with no words left has nothing to erase;
+ *  a restored row whose words came back is due again. */
+export function eraseDue(row: DocCommentEraseFacts, now: number): boolean {
+  if (!row.hasWords) return false;
+  if (row.answeredAt !== null) return now - row.answeredAt >= DOC_COMMENT_RETENTION_MS;
+  const p = row.programme;
+  if (p === null || !isEnded(p.state) || p.planEndAt === null) return false;
+  return now - p.planEndAt >= DOC_COMMENT_RETENTION_MS;
+}
+
+/** The console list's query (`GET /api/doc-comments`): every key optional; `project`, `section` and `path` filter by place
+ *  (a section or a path needs the keys before it), `before` is the last id of the page before, `limit` 1 to
+ *  `DOC_COMMENT_LIST_MAX`. Any other key, a repeated key or a malformed value is `bad-request`. */
+export interface DocCommentListQuery {
+  readonly project: string | null;
+  readonly section: DocSectionSlug | null;
+  readonly path: string | null;
+  readonly before: number | null;
+  readonly limit: number;
+}
+
+const LIST_KEYS: readonly string[] = ['project', 'section', 'path', 'before', 'limit'];
+const COUNT_RE = /^[1-9][0-9]{0,15}$/;
+
+export function parseListQuery(query: DocDestinationQuery):
+  { readonly ok: true; readonly q: DocCommentListQuery } | { readonly ok: false; readonly why: 'bad-request' } {
+  const bad = { ok: false, why: 'bad-request' } as const;
+  if (Object.keys(query).some((k) => !LIST_KEYS.includes(k))) return bad;
+  const { project, section, path, before, limit } = query;
+  for (const v of [project, section, path, before, limit]) if (v !== undefined && typeof v !== 'string') return bad;
+  if (project !== undefined && !isDocsProject(project as string)) return bad;
+  if (section !== undefined && (project === undefined || !isDocsSection(section as string))) return bad;
+  if (path !== undefined && (section === undefined || !isDocsRelPath(path as string))) return bad;
+  if (before !== undefined && !COUNT_RE.test(before as string)) return bad;
+  if (limit !== undefined && (!COUNT_RE.test(limit as string) || Number(limit) > DOC_COMMENT_LIST_MAX)) return bad;
+  return {
+    ok: true,
+    q: {
+      project: (project as string | undefined) ?? null, section: (section as DocSectionSlug | undefined) ?? null,
+      path: (path as string | undefined) ?? null, before: before === undefined ? null : Number(before),
+      limit: limit === undefined ? DOC_COMMENT_LIST_DEFAULT : Number(limit),
+    },
+  };
 }
 
 /** The project's resolved default branch from the Docs index the server read itself: the one `ready` row of the project
