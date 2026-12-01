@@ -311,6 +311,9 @@ const CONTROLS: Record<string, string> = {
   'inspector/OverviewCard.tsx <button> overview-unfold':
     "TOKEN. A folded column's unfold door, the one control on the overview card's rail (session overview card B3): "
     + '`.overview-unfold` declares the floor.',
+  'inspector/OverviewHandle.tsx <button> overview-handle':
+    "TOKEN. The overview card's handle on a phone, above the composer and as the open sheet's first row (session overview "
+    + 'card C1): a full-width row, `.overview-handle` declares the floor.',
   'inspector/RoutingSection.tsx <button> (computed)':
     'SELECTOR .insp-routing-row button. The inspector\'s model and effort chips (W2 Task S8, D-5474): the header\'s '
     + '`metaChipTone()` doors, which the rail has the room to raise to the floor the header\'s chips are ruled under.',
