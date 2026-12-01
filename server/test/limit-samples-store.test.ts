@@ -78,7 +78,9 @@ describe('the migration (the plan\'s F15)', () => {
     // ids' three columns and index (138), the frames' shape column (139, gone with the box frames table), the act
     // journal's two (140), the witness checks' operation key (141), the follow-up's six columns (142), the kit store's
     // four tables (143), the kit-launch lane-arm row (144), the flows' two tables (145), and the automatic tickets' three
-    // tables and column (146). The reopen replays all twenty-one from the version before limit samples.
+    // tables and column (146), and the automatic rollout's two tables and column (147). The reopen replays all
+    // twenty-two from the version before limit samples.
+    first.exec('DROP TABLE linear_rollout_shares; DROP TABLE linear_rollout; ALTER TABLE linear_migrations DROP COLUMN startedBy;');
     first.exec('DROP TABLE plan_ticket_notes; DROP TABLE fleet_pr_tickets; DROP TABLE linear_auto_ticket_settings; ALTER TABLE project_linking DROP COLUMN autoTickets;');
     first.exec('DROP TABLE flow_versions; DROP TABLE flows;');
     first.exec("DELETE FROM lane_arm_settings WHERE lane = 'kit-launch'");
@@ -103,7 +105,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 21);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 22);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);
