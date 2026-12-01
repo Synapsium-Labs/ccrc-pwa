@@ -324,7 +324,7 @@ const APP_ROLE_RULES: Readonly<Record<string, Readonly<Record<string, TypeRole>>
     '.tool-activity-row': META,
     '.tool-activity-wait': META,
   },
-  // The transcript's tool rows live in @ccrc/ui's sheet, not chat.css (D-5463).
+  // The transcript's tool rows live in @overlord/ui's sheet, not chat.css (D-5463).
   'models-sheet.css': {
     // The advance note, a class's name, the facts under its model and a refusal.
     '.acct-models-note': META,

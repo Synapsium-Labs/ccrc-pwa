@@ -5,7 +5,7 @@
 // and a plain button after; a cancelled switch to sign-in changes nothing, and the card stays a token lane's.
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { stateWordFor } from '../../shared/accounts';
 import {
   ACCOUNT_CAPS, type AccountAuthStatusAnswer, type AccountUsage, type AccountsConnect, type FleetSession, type LaneWire,

@@ -1,4 +1,4 @@
-// ONE CLASS NAME, ONE ELEMENT — whenever a @ccrc/ui component wears it.
+// ONE CLASS NAME, ONE ELEMENT — whenever a @overlord/ui component wears it.
 //
 // WHY THIS EXISTS. The account picker's row is `<ListRow>`, and it was handed
 // the hook class `acct-row`. `AccountMeterRow`'s 5h/7d gauge line is a plain
@@ -18,8 +18,8 @@
 // It can — in exactly one direction, the one the layering makes the app win.
 //
 // THE RULE THIS PINS. A class that some app stylesheet selects, worn by a
-// @ccrc/ui component, is that component's hook and names nothing else: not an
-// intrinsic element, not an app component, not a second @ccrc/ui component.
+// @overlord/ui component, is that component's hook and names nothing else: not an
+// intrinsic element, not an app component, not a second @overlord/ui component.
 // A rule written for one of them otherwise lands on the other, and on the
 // component it lands unlayered.
 //
@@ -37,10 +37,12 @@
 //   | the parser stops reading `cn()` arguments                | 1 red  |
 //   | the parser stops reading ternary arms                    | 1 red  |
 //   | an exception registered for a class no longer shared     | 1 red  |
+//   | ui-package.ts's list drops the name of record            | 4 red  |
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { ts } from '../../server/test/scan/parse';
+import { isUiPackage, UI_PACKAGE, UI_PACKAGE_NAMES } from '../ui-package';
 
 const APP_SRC = path.join(import.meta.dirname, '..', 'src');
 
@@ -100,14 +102,15 @@ function classTokens(e: ts.Expression | ts.JsxExpression | undefined, sf: ts.Sou
 }
 
 /** `class -> wearers` for one file. A wearer is `ui:<Component>` for a
- *  component this file imports from `@ccrc/ui`, `<tag>` for an intrinsic
+ *  component this file imports from the design system (any name in
+ *  `ui-package.ts`'s list), `<tag>` for an intrinsic
  *  element, `app:<Component>` for anything else. */
 export function wearers(file: string, source: string): Map<string, Set<string>> {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const fromUi = new Set<string>();
   for (const st of sf.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
-    if (st.moduleSpecifier.text !== '@ccrc/ui') continue;
+    if (!isUiPackage(st.moduleSpecifier.text)) continue;
     const nb = st.importClause?.namedBindings;
     if (nb !== undefined && ts.isNamedImports(nb)) for (const el of nb.elements) fromUi.add(el.name.text);
   }
@@ -133,7 +136,7 @@ export function wearers(file: string, source: string): Map<string, Set<string>> 
   return out;
 }
 
-/** Classes a @ccrc/ui component wears that something else also wears, among
+/** Classes a @overlord/ui component wears that something else also wears, among
  *  the classes `selected` names. `class -> sorted wearers (with files)`. */
 export function collisions(
   files: readonly { file: string; source: string }[], selected: Set<string>,
@@ -178,7 +181,7 @@ const FILES = walk(APP_SRC, '.tsx').map((f) => ({
 }));
 const SELECTED = appSelected(walk(APP_SRC, '.css').map((f) => readFileSync(f, 'utf8')).join('\n'));
 
-describe('a class worn by a @ccrc/ui component names nothing else', () => {
+describe('a class worn by a @overlord/ui component names nothing else', () => {
   it('no app-selected class is worn by a design-system component and by another element', () => {
     const found = collisions(FILES, SELECTED);
     for (const c of Object.keys(ONE_ROLE)) delete found[c];
@@ -234,7 +237,19 @@ describe('a class worn by a @ccrc/ui component names nothing else', () => {
 
 describe('the collision scan, against the shapes it exists for', () => {
   const sel = new Set(['acct-row', 'menu-item', 'x-hook']);
-  const imp = "import { ListRow, Button } from '@ccrc/ui';\n";
+  const imp = `import { ListRow, Button } from '${UI_PACKAGE}';\n`;
+
+  // The package is found by every name pwa links it under (`ui-package.ts`), read rather than spelled: a guard keyed on a
+  // name nothing imports would see no design-system component and pass everything (rebrand phase 2, ui-package-two-names).
+  it.each([...UI_PACKAGE_NAMES])('reads a design-system component imported under %s', (name) => {
+    const w = wearers('A.tsx', `import { ListRow } from '${name}';\nexport const A = () => <ListRow className="acct-row">a</ListRow>;`);
+    expect([...(w.get('acct-row') ?? [])]).toEqual(['ui:ListRow']);
+  });
+
+  it('reads one under the name of record, ui/package.json\'s', () => {
+    expect(UI_PACKAGE_NAMES).toContain(UI_PACKAGE);
+    expect(isUiPackage(UI_PACKAGE)).toBe(true);
+  });
 
   it('reds on the exact shape that shipped', () => {
     const files = [

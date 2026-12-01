@@ -24,7 +24,7 @@ import type { ReactNode } from 'react';
 import type { AccountPoolsUnavailableReason, RosterWire } from '../../../shared/api';
 import type { AccountPoolWire } from '../../../shared/poolrule';
 import { POOL_NAME_RE } from '../../../shared/roster';
-import { Button, Sheet, TextInput, TEXT_INPUT_INLINE } from '@ccrc/ui';
+import { Button, Sheet, TextInput, TEXT_INPUT_INLINE } from '@overlord/ui';
 import { PoolList } from './PoolList';
 import { poolOptions } from '../lib/pools';
 import './fleet.css';

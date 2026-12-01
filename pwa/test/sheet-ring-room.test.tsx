@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { Button, FOCUS_RING, Sheet } from '@ccrc/ui';
+import { Button, FOCUS_RING, Sheet } from '@overlord/ui';
 
 afterEach(cleanup);
 

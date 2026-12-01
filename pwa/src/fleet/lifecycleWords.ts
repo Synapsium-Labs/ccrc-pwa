@@ -11,7 +11,7 @@
 // the table is total over the union, and the door into it tolerates a token
 // this build was never compiled to know.
 import type { FleetSession, SessionLifecycle } from '../../../shared/api';
-import { elapsedShort } from '@ccrc/ui';
+import { elapsedShort } from '@overlord/ui';
 
 /** Every lifecycle except `stopped`, which needs the stamp to say anything
  *  useful and is handled in the function below. `running` maps to `null` on

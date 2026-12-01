@@ -33,7 +33,7 @@
 // while a list with names is stored, asks first and sends the door's own clear flag (`{ rows: [], clear: true }`), the only empty
 // upload the door accepts. A list read back with no names (after a Clear) is its own sentence, with no Clear (A3).
 import { useRef, useState, type ReactNode } from 'react';
-import { Button, QuickConfirm, Section } from '@ccrc/ui';
+import { Button, QuickConfirm, Section } from '@overlord/ui';
 import type { NameListStatus } from '../../../../shared/privateNames';
 import { SecretField, type SecretFieldHandle } from '../../accounts/SecretField';
 import { SETTINGS_CARDS } from '../../fleet/settingsText';

@@ -9,7 +9,7 @@ import * as planner from '../src/session/toolWell';
 import { HLJS } from '../src/lib/highlightGrammars';
 import { ToolWellText } from '../src/session/ToolWellText';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
-import { ToolCard, type ToolResultEvent, type ToolUseEvent } from '@ccrc/ui';
+import { ToolCard, type ToolResultEvent, type ToolUseEvent } from '@overlord/ui';
 import { renderToolWell } from '../src/session/ToolWellText';
 import { ChatMarkdown } from '../src/lib/markdown';
 import { MD_HIGHLIGHT_BLOCK_MAX_CHARS } from '../src/lib/markdownLimits';

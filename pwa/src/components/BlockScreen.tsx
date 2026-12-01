@@ -11,9 +11,9 @@
 // own — the design gate's stylesheet list is discovered from disk and pinned
 // exactly (pwa/test/contrast.test.ts), so a new file here is a test to update
 // for no reason when app.tsx already owns shell.css and mounts this beside
-// it. The accent button is `<Button>` from @ccrc/ui, already in the bundle.
+// it. The accent button is `<Button>` from @overlord/ui, already in the bundle.
 import type { ReactNode } from 'react';
-import { Button, CoverScreen } from '@ccrc/ui';
+import { Button, CoverScreen } from '@overlord/ui';
 
 export function BlockScreen(): ReactNode {
   return (

@@ -11,19 +11,19 @@ import { closeWhen } from '../fleet/stuckWords';
 
 /** The screen's words (§8.6 item 2). */
 export const RUN_CLOSE_WORDS = {
-  heading: 'What ccrc closes on its own',
+  heading: 'What Overlord closes on its own',
   loading: 'Reading the lanes…',
-  failed: 'Could not read what ccrc closes on its own. Try again.',
+  failed: 'Could not read what Overlord closes on its own. Try again.',
   tryAgain: 'Try again',
   turnOn: 'Turn on',
   turnOff: 'Turn off',
   backToShadow: 'Back to shadow',
-  sheetTitle: 'Let ccrc close these on its own?',
+  sheetTitle: 'Let Overlord close these on its own?',
   keepShadow: 'Keep it in shadow',
   notClosing: 'Not in this list',
   noneWould: 'No run would close.',
   noList: 'This group closes the runs of a coordinator that crashed, one coordinator at a time. The Feed records each one it would end.',
-  noListYet: 'ccrc has not read this group yet. Try again in a minute.',
+  noListYet: 'Overlord has not read this group yet. Try again in a minute.',
   writeFailed: 'Could not change this. Try again.',
   pausedWhy: 'Turning on is disabled while the lanes are held.',
   offWhy: 'Put it back in shadow first, to see what would close.',
@@ -44,9 +44,9 @@ export const RUN_CLOSE_STATE_WORD: Readonly<Record<RunCloseState, string>> = {
 
 /** What each state means, in one sentence. */
 export const RUN_CLOSE_STATE_NOTE: Readonly<Record<RunCloseState, string>> = {
-  off: 'ccrc reads nothing and closes nothing here.',
-  shadow: 'ccrc records what it would close and closes nothing.',
-  on: 'ccrc warns the coordinator where it should, and closes these runs on its own.',
+  off: 'Overlord reads nothing and closes nothing here.',
+  shadow: 'Overlord records what it would close and closes nothing.',
+  on: 'Overlord warns the coordinator where it should, and closes these runs on its own.',
   held: 'Nothing is read or closed while the lanes are held.',
 };
 
@@ -73,14 +73,14 @@ const NAMED_WORD: Readonly<Record<string, string>> = {
   'live-session': 'it has a live session, so check it before you turn this on',
   'open-pr': 'its branch has an open pull request',
   'unpushed-commits': 'its branch has commits that are not pushed',
-  'unmeasured': 'ccrc could not measure it',
+  'unmeasured': 'Overlord could not measure it',
   'busy-worker': 'its worker is still running, so it comes to you as Open the worker',
-  'breaker-held': 'its coordinator went away together with another, so ccrc leaves it for you',
+  'breaker-held': 'its coordinator went away together with another, so Overlord leaves it for you',
   'child-marker-unreadable': 'its workspace marker could not be read',
   'coordinator-not-reached': 'its coordinator cannot be reached, so the warning is never delivered, and it comes to you as Open the coordinator',
   'warning-undelivered': 'its warning has gone 24 hours undelivered, so it comes to you as Open the coordinator',
 };
-export const namedWord = (why: string): string => NAMED_WORD[why] ?? 'ccrc would not close it';
+export const namedWord = (why: string): string => NAMED_WORD[why] ?? 'Overlord would not close it';
 
 /** The count a row and the sheet both say: "14 runs would close, 11 now and 3 when their time runs out." */
 export function runCloseCountLine(would: number, now: number): string {

@@ -29,7 +29,7 @@
 //   • A 501 or 502 renders INLINE (`inlinePauseError`); anything else goes to
 //     the ordinary toast.
 import { useEffect, useRef, useState } from 'react';
-import { toast } from '@ccrc/ui';
+import { toast } from '@overlord/ui';
 import type { MarkerState } from '../../../shared/api';
 import { apiErrorText } from '../lib/api';
 import { COORD_CONFIRM_MS, COORD_UNCONFIRMED_TEXT } from './coordWords';

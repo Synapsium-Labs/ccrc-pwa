@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Button, buttonVariants, cn, toast, useDesk, useNow } from '@ccrc/ui';
+import { Button, buttonVariants, cn, toast, useDesk, useNow } from '@overlord/ui';
 import {
   COME_BACK, COME_BACK_APPROVED, COPIED, COPY_CODE, COPY_LINK, DEVICE_CODE_LABEL, DEVICE_CODE_NOTE, OPEN_CHATGPT, OPEN_LINK, OPEN_TO_SIGN_IN,
   REMOTE_CONTROL_MARK, REMOTE_CONTROL_SCOPE, SIGN_IN_WITH, WHAT_THIS_GRANTS, countdownWords, privateTabLine,

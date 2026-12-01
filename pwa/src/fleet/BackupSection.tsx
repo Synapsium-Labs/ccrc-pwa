@@ -3,7 +3,7 @@
 // server's `backup` block from the shell's one health poll (`FleetChrome`), never an endpoint of its own, and offers no
 // control: the backup is a job outside ccrc, and its directory and staleness are deployment settings.
 import type { ReactNode } from 'react';
-import { Section } from '@ccrc/ui';
+import { Section } from '@overlord/ui';
 import { readBackupHealth } from '../../../shared/backup';
 import { useChromeHealthIfMounted } from './FleetChrome';
 import { backupSettingsLine } from './backupWords';

@@ -15,7 +15,7 @@
 // absorbed), through the fleet test slice; every other field of both pictures is the base's, and still matched there.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
-import { REFINED } from '@ccrc/ui';
+import { REFINED } from '@overlord/ui';
 import { App } from '../src/app';
 import { navigate } from '../src/lib/router';
 import { setSkin } from '../src/lib/skin';

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ProjectPoolWire, ProjectPoolsWire } from '../../../shared/api';
 import { PoolList } from './PoolList';
-import { Sheet, toast } from '@ccrc/ui';
+import { Sheet, toast } from '@overlord/ui';
 import { api, apiErrorText } from '../lib/api';
 import { poolOptions, projectPoolOf } from '../lib/pools';
 import { useFleetStore, type FleetStore } from '../stores/fleet';

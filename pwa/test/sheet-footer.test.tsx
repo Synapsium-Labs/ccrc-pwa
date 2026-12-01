@@ -16,7 +16,7 @@ import { cleanup, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { NodeWire, ReleaseWire, RunSummary, UpdatesView } from '../../shared/api';
 import type { BuildInfo } from '../../shared/buildinfo';
-import { Button, QC_CONSEQUENCE, QuickConfirm, Sheet } from '@ccrc/ui';
+import { Button, QC_CONSEQUENCE, QuickConfirm, Sheet } from '@overlord/ui';
 import { AbandonSheet } from '../src/fleet/AbandonSheet';
 import { ArchiveConflictSheet } from '../src/fleet/ArchiveConflictSheet';
 import { ArchiveSheet } from '../src/fleet/ArchiveSheet';

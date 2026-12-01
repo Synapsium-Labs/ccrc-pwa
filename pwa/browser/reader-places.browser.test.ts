@@ -7,7 +7,7 @@
 // rely on that. Firefox cannot run on this box; its row is the device stage's.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Frame, type Page } from 'playwright-core';
-import { SKINS } from '@ccrc/ui';
+import { SKINS } from '@overlord/ui';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS } from '../../shared/docs';
 import { docsDrawFor, READER_E17_MERMAID } from '../src/docs/reader/policy';
 import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';

@@ -27,7 +27,7 @@
 //   the disclosure; focus elsewhere, or a block with no record, moves nothing.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import { BareRow, Button, Chip } from '@ccrc/ui';
+import { BareRow, Button, Chip } from '@overlord/ui';
 import type { LandingPauseAnswer } from '../../../shared/landingLine';
 import { api } from '../lib/api';
 import { toggleLandingLineOpen, useLandingLineOpen } from './foldState';

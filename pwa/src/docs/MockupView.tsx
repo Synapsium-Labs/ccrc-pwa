@@ -26,7 +26,7 @@ import {
 import { openExternal, CodeBlock, PreHighlightContext } from '../lib/markdown';
 import { useDocsHighlightStore } from '../lib/highlighterContext';
 import { onAuthRegained } from '../lib/auth';
-import { navigate } from '../lib/router';
+import { useDocsHost } from './browserDocsHost';
 import { ArtifactOffer } from './artifact/ArtifactOffer';
 import { aboveFolderCount, type ArtifactCensusState } from './artifact/tier';
 import { DocsAssetContext } from './DocImage';
@@ -191,6 +191,8 @@ function MockupLive(p: MockupViewProps & {
   const { doc, context, page } = p;
   const full = page.frame === 'full';
   const assets = useContext(DocsAssetContext);
+  /** The tree's Docs host: the full view's mark lives in its entry's record, and Full screen and Close move through it. */
+  const docsHost = useDocsHost();
   const onDraftAsset = assets?.onDraftAsset;
   const [scripted, setScripted] = useState(false);
   const [chosen, setChosen] = useState<readonly HttpsOrigin[]>([]);
@@ -399,13 +401,11 @@ function MockupLive(p: MockupViewProps & {
   // The full-frame view marks the entry it stands on when it came from this leaf's Full screen.
   useEffect(() => {
     if (!full) return;
-    const here = location.pathname + location.search;
+    const here = docsHost.here();
     const pending = pendingFullFrom;
     pendingFullFrom = null;
-    if (pending !== null && pending.to === here) {
-      history.replaceState({ ...(history.state as object | null), [FROM_KEY]: pending.from }, '');
-    }
-  }, [full]);
+    if (pending !== null && pending.to === here) docsHost.setEntryState({ [FROM_KEY]: pending.from });
+  }, [full, docsHost]);
 
   // The in-app route of a doc target: the one builder of a page location (`docsLocation`), at this page's project, ref and version.
   const routeOf = useMemo<RouteOf>(
@@ -430,13 +430,12 @@ function MockupLive(p: MockupViewProps & {
   const fullUrl = urlOf(page, 'full');
   const remount = (): void => setNonce((n) => n + 1);
   const close = (): void => {
-    const state = history.state as Record<string, unknown> | null;
-    if (state !== null && state[FROM_KEY] === leafUrl) history.back();
-    else navigate(leafUrl);
+    if (docsHost.entryState()[FROM_KEY] === leafUrl) docsHost.back();
+    else docsHost.follow(leafUrl);
   };
   const goFull = (): void => {
     pendingFullFrom = { to: fullUrl, from: leafUrl };
-    navigate(fullUrl);
+    docsHost.follow(fullUrl);
   };
   const confirmExternal = (): void => {
     setChosen(origins === null ? [] : origins.offered.map((o) => o.origin));

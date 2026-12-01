@@ -18,7 +18,7 @@ import type { ClaimSummary } from '../../../shared/api';
 import { api } from '../lib/api';
 import { usePoll } from '../lib/usePoll';
 import { isRecord } from '../lib/wire';
-import { CollapsibleStrip, Icon, MONO_PATH, useNow } from '@ccrc/ui';
+import { CollapsibleStrip, Icon, MONO_PATH, useNow } from '@overlord/ui';
 import './fleet.css';
 
 export const CLAIMS_POLL_MS = 30_000;

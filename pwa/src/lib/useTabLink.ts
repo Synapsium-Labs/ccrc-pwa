@@ -4,9 +4,11 @@
 // An in-app link is an anchor with a real address and `inAppClick`: a plain click moves THIS tab within the app, and a
 // modified or middle click is left to the browser, so its own new tab, copy link and context menu work on it as on any link.
 // That is the same for a Docs address and a console address, in the console and in a Docs tab, at a desk and below it. A
-// control that is not an anchor (a command, a button) moves through `useFollowLink`, which is `navigate`.
-import { createContext, useCallback } from 'react';
+// control that is not an anchor (a command, a button) moves through `useFollowLink`: the Docs host's follow when a Docs host is
+// provided above it (`docs/docsHost.ts`, the session drawer spec 2026-11-30 3.2), else `navigate`.
+import { createContext, useCallback, useContext } from 'react';
 import type { MouseEvent } from 'react';
+import { DocsHostContext } from '../docs/docsHost';
 import { inAppClick } from '../fleet/settingsText';
 import { navigate } from './router';
 
@@ -28,7 +30,11 @@ export function useTabLink(): (href: string) => TabLinkProps {
 }
 
 /** A move from a control that is not an anchor (a command the palette, a bar door or a key runs, a menu command, a
- *  button): it is `navigate(href)`, in this tab. */
+ *  button): the provided Docs host's `follow(href)` under a Docs screen, else `navigate(href)`, in this tab. */
 export function useFollowLink(): (href: string) => void {
-  return useCallback((href: string): void => { navigate(href); }, []);
+  const host = useContext(DocsHostContext);
+  return useCallback((href: string): void => {
+    if (host === null) navigate(href);
+    else host.follow(href);
+  }, [host]);
 }

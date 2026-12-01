@@ -8,7 +8,7 @@ import type { FleetSession } from '../../shared/api';
 import { fleetSession as baseSession, DEAD_LIFECYCLE } from './fleetFixture';
 import { initTheme, type ThemeMedia } from '../src/lib/theme';
 import { navigate } from '../src/lib/router';
-import { AttachButton } from '@ccrc/ui';
+import { AttachButton } from '@overlord/ui';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { createFleetStore } from '../src/stores/fleet';
 import { createSessionStore } from '../src/stores/session';

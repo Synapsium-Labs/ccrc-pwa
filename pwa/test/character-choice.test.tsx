@@ -339,7 +339,7 @@ describe('the card', () => {
 
   it("the section's purpose no longer says it is all this device's", () => {
     expect(SETTINGS_INDEX_TEXT.purpose.appearance).toBe(
-      'How ccrc looks: the layout and theme on this device, and your character on every device.',
+      'How Overlord looks: the layout and theme on this device, and your character on every device.',
     );
   });
 

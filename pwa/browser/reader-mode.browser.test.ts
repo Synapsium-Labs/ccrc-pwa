@@ -16,7 +16,7 @@
 // vitest.browser.config.ts browser/reader-mode.browser.test.ts )`, through `ccrc test`.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Frame, type Page } from 'playwright-core';
-import { SKINS } from '@ccrc/ui';
+import { SKINS } from '@overlord/ui';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS, docsVariantLayout, type ReaderLayout } from '../../shared/docs';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
 import { READER_STORE_PREFIX } from '../src/lib/readerLimits';

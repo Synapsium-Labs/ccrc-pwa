@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@ccrc/ui';
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@overlord/ui';
 
 afterEach(cleanup);
 

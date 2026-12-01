@@ -2,7 +2,7 @@
 //
 // This file owns three things: the stored choice, the boot stamp, and the
 // `useSkin()` subscription. WHICH skins exist, what they are called and what
-// stamping one means are @ccrc/ui's (`styles/skins.ts`); this app picks among
+// stamping one means are @overlord/ui's (`styles/skins.ts`); this app picks among
 // them, it never enumerates them.
 //
 // `useSkin()` is what W2's shells branch on (`SKIN_SETS[useSkin()].Shell` in
@@ -22,7 +22,7 @@ import { useSyncExternalStore } from 'react';
 import {
   AUTO, DEVICE_QUERY, REFINED, SKIN_STORAGE_KEY, applySkin, resolveSkin, skinPreference,
   type SkinId, type SkinPreference,
-} from '@ccrc/ui';
+} from '@overlord/ui';
 import { readKey, writeKey } from './storage';
 
 /** The stored choice — a skin, or AUTO ("Match this device") — and AUTO when

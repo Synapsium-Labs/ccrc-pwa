@@ -5,7 +5,7 @@
 // with the file's name and its size.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { api } from '../src/lib/api';
 import { uploadErrorText } from '../src/lib/refusalWords';
 import { Composer } from '../src/session/Composer';

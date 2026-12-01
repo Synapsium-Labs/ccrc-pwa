@@ -21,7 +21,7 @@
 // `expiresAt`, Cancel, offline. Closed mid-attempt, it keeps running on the box until `expiresAt`, and the app-level
 // banner offers Continue, which reopens this sheet with `resume` at the code field.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, TextLink } from '@ccrc/ui';
+import { Button, TextLink } from '@overlord/ui';
 import { AccountSheet, type Announcement } from './AccountSheet';
 import type { AccountsConnect, AccountUsage, LaneWire, RosterWire } from '../../../shared/api';
 import type { AccountStateWord } from '../../../shared/accounts';

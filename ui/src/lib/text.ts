@@ -39,12 +39,12 @@ export const ATTENTION_DOT =
 
 /** The MICRO-LABEL above a block: mono, 2xs, medium, uppercase, tracked out.
  *
- *  FOUR COPIES, AND THE FOURTH WAS INSIDE `@ccrc/ui`. Three stylesheet rules
+ *  FOUR COPIES, AND THE FOURTH WAS INSIDE `@overlord/ui`. Three stylesheet rules
  *  declared the identical four — `tool-card.css .tool-eyebrow`,
  *  `task-card.css .task-card-field dt` and `chat.css
  *  .ask-envelope-more-heading` — and `sheet.tsx` spelled the same utilities
  *  inline for `.sheet-eyebrow`. The app's shape census could not see any of
- *  it: two of the rules are in `@ccrc/ui`, which it left out of scope, and
+ *  it: two of the rules are in `@overlord/ui`, which it left out of scope, and
  *  the fourth is not a rule at all. The census reads both packages in the
  *  same commit that adds this, which is what will refuse the fifth.
  *

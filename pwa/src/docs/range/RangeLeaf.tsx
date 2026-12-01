@@ -7,7 +7,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Rea
 import { DocsAssetContext } from '../DocImage';
 import { usePublishPrintSource, type PrintSource } from '../print/printSource';
 import { ASSET_FAILED } from '../export/exportAssets';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import {
   DOCS_IMAGE_VIEW_MAX_PIXELS, DOCS_IMAGE_VIEW_MAX_SIDE, DOCS_RANGE_MAX_BYTES, DOCS_RASTER_TYPES, sniffRaster,
   type DocContentClass, type DocPin,

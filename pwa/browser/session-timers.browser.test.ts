@@ -10,7 +10,7 @@
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/session-timers.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { TIMERS_WORDS } from '../src/session/timersWords';
 import { resolveChrome } from './harness';
 import { NO_TIMERS_ANSWER, openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer } from './app';
@@ -93,8 +93,12 @@ describe('the session page\'s timers (timers PR E, ask 417)', () => {
         await page.waitForTimeout(300);
         expect(await timersRegion(page).count(), 'no Timers section for a session with none').toBe(0);
         expect(await page.locator('[data-timers]').count()).toBe(0);
-        // This fixture's session has no mail, plan or workflow either, so the strips under the transcript take nothing.
-        expect(await page.locator('.chat-strips').evaluate((el) => el.getBoundingClientRect().height), 'the strips take no height').toBe(0);
+        // This fixture's session has no mail, plan or workflow either, so the strips under the transcript take nothing but,
+        // on a phone, the overview card's handle, their last row (session overview card, wave C).
+        expect(await page.locator('.chat-strips').evaluate((el) => {
+          const handle = el.querySelector(':scope > .overview-handle');
+          return el.getBoundingClientRect().height - (handle === null ? 0 : handle.getBoundingClientRect().height);
+        }), 'the strips take no height but the handle').toBe(0);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

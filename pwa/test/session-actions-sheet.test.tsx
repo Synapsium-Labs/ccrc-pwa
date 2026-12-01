@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import type { FleetSession } from '../../shared/api';
 import { fleetSession, hibernatedSession, DEAD_LIFECYCLE } from './fleetFixture';
 import { READER_MIN_COLS } from '../../shared/api';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { SessionActionsSheet } from '../src/fleet/SessionActionsSheet';
 import { createFleetStore } from '../src/stores/fleet';
 import { ApiError, HOLD_EMPTY_REASON_TEXT, type api } from '../src/lib/api';

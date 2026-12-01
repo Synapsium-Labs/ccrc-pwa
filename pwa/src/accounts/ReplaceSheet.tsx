@@ -22,7 +22,7 @@
 // instead** above the field: the mint is the first way, the paste the second. The mint itself is the re-auth sheet's
 // (`ReauthSheet`), which the screen opens in this sheet's place, one sheet at a time.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, Sheet, TextLink } from '@ccrc/ui';
+import { Button, Sheet, TextLink } from '@overlord/ui';
 import type { AccountsConnect, AccountUsage, LaneWire, RosterWire } from '../../../shared/api';
 import { api } from '../lib/api';
 import { openExternal } from '../lib/markdown';

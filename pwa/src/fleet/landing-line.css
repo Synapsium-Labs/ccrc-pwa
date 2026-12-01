@@ -2,7 +2,7 @@
    every rule that sets an ink sets its ground beside it, the card's --bg-surface (.proj-card, fleet.css), so the contrast
    gate measures each pair. A new sheet, not fleet.css, which is capped (growth-caps). Phone width first: a row's role text
    wraps under its PR, beside the Withdraw button, and sits on the PR's line from 600px. The buttons carry the tap floor
-   themselves (@ccrc/ui's Button). */
+   themselves (@overlord/ui's Button). */
 .landing-line {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

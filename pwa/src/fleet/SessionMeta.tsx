@@ -27,7 +27,7 @@
 // *:not(:first-child)::before` punctuates this row's cells from the parent
 // rule — the shape moves, the ground stays.
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
-import { RoleBadge, WARN_GLYPH } from '@ccrc/ui';
+import { RoleBadge, WARN_GLYPH } from '@overlord/ui';
 import { programmeWaveTail, type ChildRunContext } from './runWords';
 import { GraphChip, LastSpawnChip } from './chips';
 import {

@@ -23,7 +23,7 @@
 // `/usr/bin/google-chrome` is an executable file: a box without Chrome gives a red leg, never a skipped one.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
-import { DEVICE_QUERY, INSTRUMENT, REFINED, SKIN_STORAGE_KEY } from '@ccrc/ui';
+import { DEVICE_QUERY, INSTRUMENT, REFINED, SKIN_STORAGE_KEY } from '@overlord/ui';
 import { resolveChrome } from './harness';
 import { serveDist, sharedDist, type DistServer } from './app';
 

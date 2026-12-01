@@ -6,7 +6,7 @@
 //     of them throws: a bad node blanks only its own block.
 //   * Every text table is a `Record` over the whole vocabulary it words (`shared/api.ts` owns each one), never a switch,
 //     so a word the server learns is a compile error here until it has words.
-//   * The age is the shared elapsed-time spelling (`@ccrc/ui`'s `elapsedWords`) and a byte count the fleet's one
+//   * The age is the shared elapsed-time spelling (`@overlord/ui`'s `elapsedWords`) and a byte count the fleet's one
 //     size spelling (`lib/format.ts`'s `humanBytes`); neither is written a second time.
 import type {
   BoxSettingFamily, BoxSettingName, BoxSettingRow, BoxSettingSource, BoxSettingsBackups, BoxSettingsDisk, BoxSettingsDoc,
@@ -16,7 +16,7 @@ import {
   BOX_SETTING_FAMILIES, BOX_SETTING_SOURCES, BOX_SETTING_SPECS, BOX_SETTING_STATES, BOX_SETTINGS_FAILURES, BOX_SETTINGS_READERS,
   BOX_SETTINGS_STALE_S,
 } from '../../../shared/api';
-import { elapsedWords } from '@ccrc/ui';
+import { elapsedWords } from '@overlord/ui';
 import { humanBytes } from '../lib/format';
 import { isCount, isNum, isOneOf, isRecord } from '../lib/wire';
 

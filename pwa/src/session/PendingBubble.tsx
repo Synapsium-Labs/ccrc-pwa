@@ -12,7 +12,7 @@
 // their only consumers. The shape moves, the ground stays.
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { toast } from '@ccrc/ui';
+import { toast } from '@overlord/ui';
 import { isImageClip } from '../../../shared/api';
 import { api, ApiError, apiErrorText, clipUrl, submitErrorText } from '../lib/api';
 import type { PendingAttachment, PendingSend } from '../stores/session';

@@ -1,4 +1,4 @@
-# ccrc — "Phosphor & Ink"
+# Overlord — "Phosphor & Ink"
 
 > **Adopted direction — 2026-07-21.** Chosen by a three-candidate judge panel
 > (terminal / instrument / glass), with the user's live endorsement of the
@@ -15,7 +15,7 @@ monospace accents, session-status glow. Elegant, not retro-kitsch.
 
 ## Aesthetic thesis
 
-ccrc is a lens held up to living terminals. The design does not *imitate* a
+Overlord is a lens held up to living terminals. The design does not *imitate* a
 terminal — no scanlines, no CRT curvature, no green-on-black walls of text — it
 *inherits* from one, the way a good watch inherits from an instrument panel.
 Three inheritances, used with discipline:

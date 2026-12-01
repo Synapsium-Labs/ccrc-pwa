@@ -2,7 +2,7 @@
 // app.tsx so screens can navigate without importing the shell (no cycles).
 import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { prefersReducedMotion } from '@ccrc/ui';
+import { prefersReducedMotion } from '@overlord/ui';
 import { replacedState } from './historyPlaces';
 import { onPop } from './popstate';
 import { reloadOnMove } from './swupdate';
@@ -51,7 +51,7 @@ export function navigate(href: string, opts?: { replace?: boolean; from?: string
     });
   };
   const vt = (document as DocWithVT).startViewTransition?.bind(document);
-  // `prefersReducedMotion` (@ccrc/ui), not a second spelling of the media
+  // `prefersReducedMotion` (@overlord/ui), not a second spelling of the media
   // query: the design system already owns this question for its own
   // components, and the literal census found the copy that used to sit here.
   if (vt && !prefersReducedMotion()) vt(go);

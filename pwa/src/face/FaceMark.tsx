@@ -3,7 +3,7 @@
 // false: the generated `.chr[data-still]` rules stop it; reduced motion is `Character`'s own). Its name is the art's
 // label, a colon, then the cause: "The Orb asleep: …: nothing needs anyone".
 import { useEffect, useState, type ReactNode } from 'react';
-import { ART, Character } from '@ccrc/ui';
+import { ART, Character } from '@overlord/ui';
 import type { Mood } from '../../../shared/face';
 import { useCharacter } from '../lib/character';
 import { useMood } from './useMood';

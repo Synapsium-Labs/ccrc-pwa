@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { REFINED } from '@ccrc/ui';
+import { REFINED } from '@overlord/ui';
 
 /** What the console's chrome mounted, by name: each mocked module below records its own mount. */
 const mounted = vi.hoisted(() => new Set<string>());

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { RadioFieldset } from '@ccrc/ui';
+import { RadioFieldset } from '@overlord/ui';
 import type { ConnectMethod } from '../../../shared/providers';
 import { METHOD_LINES } from '../fleet/accountWords';
 import type { Choice } from './connectFlow';

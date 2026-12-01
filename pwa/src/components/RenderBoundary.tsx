@@ -15,12 +15,12 @@
 //
 // Styles: `.render-fallback` in styles/shell.css, beside `.block-screen`, imported here so the root fallback, which
 // replaces the whole app, never depends on another module having loaded it. The buttons are `<Button>` from
-// @ccrc/ui (its utilities carry the `min-h-tap` floor; its hook class `.btn-primary` is what shell.css gives its
-// width back through), and those utilities ride `@ccrc/ui/styles/theme.css`, which `main.tsx` imports through
+// @overlord/ui (its utilities carry the `min-h-tap` floor; its hook class `.btn-primary` is what shell.css gives its
+// width back through), and those utilities ride `@overlord/ui/styles/theme.css`, which `main.tsx` imports through
 // `styles/base.css` before the root boundary mounts.
 import { Component, useContext } from 'react';
 import type { ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import { ScreenLoadError } from '../lib/lazyScreen';
 import { navigate } from '../lib/router';
 import { FLEET_PATH } from '../lib/routes';

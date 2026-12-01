@@ -6,7 +6,7 @@
 // no liveness word and no bare `unmeasured`, and no `title`: a phone shows none (§4.4). With nothing to draw it draws nothing.
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { Section } from '@ccrc/ui';
+import { Section } from '@overlord/ui';
 import type { DelegationProjectionWire } from '../../../shared/api';
 import { offerOf, presenceWord, unownedWork, UNOWNED_WORDS, type ListedSession, type WorktreeControl } from './delegationWords';
 import { WorktreeControls } from './WorktreeControls';

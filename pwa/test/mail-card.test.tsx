@@ -31,7 +31,7 @@ afterEach(() => {
 
 const TS = '2026-08-13T10:00:00.000Z';
 /** The card's own stylesheet, which travelled with the component into
- *  @ccrc/ui. The no-glow scan below reads THIS file rather than chat.css: a
+ *  @overlord/ui. The no-glow scan below reads THIS file rather than chat.css: a
  *  `.mail-card` rule left behind in the app sheet would be a split family, and
  *  this suite is where that shows up as a vacuous loop rather than a failure. */
 const mailCardCss = readFileSync(

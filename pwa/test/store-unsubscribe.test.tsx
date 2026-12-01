@@ -14,7 +14,7 @@
 // unmount, a switch reaches none of the listeners the picker subscribed.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
-import { INSTRUMENT, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, REFINED } from '@overlord/ui';
 
 const spies = vi.hoisted(() => [] as Array<ReturnType<typeof import('vitest').vi.fn>>);
 

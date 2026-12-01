@@ -32,7 +32,7 @@
 //     before *+N more*. No text is cut short: a long name wraps.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { Button, Chip, QuickConfirm, Section, Skeleton, TextInput, elapsedWords, useDesk, useMediaQuery } from '@ccrc/ui';
+import { Button, Chip, QuickConfirm, Section, Skeleton, TextInput, elapsedWords, useDesk, useMediaQuery } from '@overlord/ui';
 import { isLinearKeyShape, type LinearConnectionView, type LinearLegacyRow, type LinearTeamShown, type LinearWorkspaceView } from '../../../shared/linear';
 import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';

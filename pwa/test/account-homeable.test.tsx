@@ -5,7 +5,7 @@
 // its code, and a screen that cannot act draws it disabled.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { stateWordFor } from '../../shared/accounts';
 import type { AccountsConnect, AccountUsage, LaneWire, RosterWire } from '../../shared/api';
 import { AccountsScreen } from '../src/screens/AccountsScreen';

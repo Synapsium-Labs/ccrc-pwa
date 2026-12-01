@@ -18,7 +18,7 @@
 // The classes stay `proj-*`: fleet.css grounds them, and `fleet-css.test.ts`
 // pins `.proj-row--selected`'s own ink. The shape moves, the ground stays.
 import type { ReactNode } from 'react';
-import { ListRow } from '@ccrc/ui';
+import { ListRow } from '@overlord/ui';
 import './fleet.css';
 
 export function ProjectRowShell({ selected, name, onPick, children }: {

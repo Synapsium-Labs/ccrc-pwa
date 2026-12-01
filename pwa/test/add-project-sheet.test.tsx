@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { AddProjectSheet, type AddProjectSheetProps } from '../src/fleet/AddProjectSheet';
 import { PROJECT_ADD_HINT, PROJECT_ADD_REFUSAL_TEXT, PROJECT_ADD_TEXT, projectAddedText } from '../src/fleet/projectAddWords';
 import type { ProjectAddOutcome } from '../src/fleet/useProjectRows';

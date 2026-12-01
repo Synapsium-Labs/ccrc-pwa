@@ -58,7 +58,7 @@ export function keptReasonBody(sessionId: string, runId: number, reason: KeptRea
     parts.push(`this workspace is kept while ${reason.blocking.map(runText).join(', ')} still name${reason.blocking.length === 1 ? 's' : ''} it.`);
   }
   if (reason.stale.length > 0) {
-    parts.push(`${reason.stale.map((r) => `stale sibling run #${r.id}${ageOf(r, 'planned')}, never dispatched, its coordinator archived or gone`).join(', ')} ${reason.stale.length === 1 ? 'is' : 'are'} ignored; ccrc does not close it, abandon it to tidy up.`);
+    parts.push(`${reason.stale.map((r) => `stale sibling run #${r.id}${ageOf(r, 'planned')}, never dispatched, its coordinator archived or gone`).join(', ')} ${reason.stale.length === 1 ? 'is' : 'are'} ignored; Overlord does not close it, abandon it to tidy up.`);
   }
   return `${who}: ${parts.join(' ')}`;
 }

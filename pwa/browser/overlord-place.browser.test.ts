@@ -25,7 +25,7 @@
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/overlord-place.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { LOAD_LINES } from '../../shared/loadLines';
 import { resolveChrome } from './harness';
 import { openApp, serveDist, sharedDist, type AppFixture, type DistServer } from './app';
@@ -127,7 +127,7 @@ function fixtureFor(state: BodyState): AppFixture {
 
 const SKINS = [REFINED, INSTRUMENT] as const;
 const WIDTHS = [320, 360, 390, 899, 1280] as const;
-/** The light palette and the dark one, by the ids the app keeps (`@ccrc/ui`'s `THEMES`): `PHOSPHOR` is the dark palette. */
+/** The light palette and the dark one, by the ids the app keeps (`@overlord/ui`'s `THEMES`): `PHOSPHOR` is the dark palette. */
 const PALETTES = ['light', PHOSPHOR] as const;
 const STATES: readonly BodyState[] = ['bound', 'restartable', 'none', 'failed-start', 'pending'];
 

@@ -1,6 +1,7 @@
-/* The overview card at a desk (session overview card, plan wave B, tasks B3 and B4). Structure only: layout, spacing and
-   the chat's own ground and edge. No rule here declares an ink, so nothing here is a new contrast identity: the sections
-   take the ink of the page they sit on, as they did in the inspector rail.
+/* The overview card at a desk (session overview card, plan wave B, tasks B3 and B4) and on a phone (wave C: the handle
+   and the sheet). Structure, spacing and the chat's own ground and edge; the sections take the ink of the page they sit
+   on, as they did in the inspector rail. The one ink declared here is the phone's handle, each time beside its own ground
+   (--bg-page above the composer, --bg-sheet in the open sheet), so the contrast auditor measures it in every theme.
 
    THE PANE. `SessionScreen` wraps `.chat` in `.session-pane`, whose `data-overview` is the decider's answer
    (`overviewPlacement.ts`): `sheet` below the desk, where the pane is a plain block and `.chat` keeps its phone rules
@@ -76,6 +77,47 @@
   border: 1px solid var(--edge-subtle);
   border-right: 0;
   box-shadow: var(--elev-pop);
+}
+
+/* THE HANDLE on a phone (plan wave C, task C1): a full-width row, the strips' last child (the coordinator's ruling on a
+   short phone), so it sits right above the composer in the chat's flow, covers neither the composer nor the last
+   transcript row, and yields height with the strips on a short phone; a tap target at the tap floor. It takes no
+   page gesture (`touch-action: none`): an upward pull is the handle's (`pullOpens`), never a scroll of the page. Its ink is
+   grounded beside it on the chat's own --bg-page (the open sheet's copy on the sheet's --bg-sheet, below). */
+.overview-handle {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  background: var(--bg-page);
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: var(--fs-meta);
+  touch-action: none;
+  cursor: pointer;
+}
+.overview-handle-grip {
+  width: var(--sp-8);
+  height: var(--sp-1);
+  border-radius: var(--r-full);
+  background: var(--edge-strong);
+}
+/* In the open sheet: its first row, on the sheet's ground, in the sheet's ink (the eyebrow's case and tracking left
+   aside: the row holds a glyph). */
+.overview-sheet .overview-handle {
+  background: var(--bg-sheet);
+  color: var(--ink-secondary);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.overview--sheet {
+  background: var(--bg-sheet);
 }
 
 /* The card's own pieces the inspector sheet left unstyled (review 4450's note): the count beside a heading, the fold's

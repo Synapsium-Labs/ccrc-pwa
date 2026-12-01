@@ -11,7 +11,7 @@ import { ItemActSheet } from './ItemActSheet';
 export const RELEASE_REVIEW_TEXT = {
   title: (sessionId: string): string => `Release workspace ${sessionId}?`,
   consequence: (reviewedRunId: number): string =>
-    `ccrc stops keeping it for run ${reviewedRunId} and reclaims it on its next passes. Its work is pinned under attic refs first.`,
+    `Overlord stops keeping it for run ${reviewedRunId} and reclaims it on its next passes. Its work is pinned under attic refs first.`,
   confirm: 'Release workspace',
   cancel: 'Back',
   released: (sessionId: string): string => `Released ${sessionId}.`,

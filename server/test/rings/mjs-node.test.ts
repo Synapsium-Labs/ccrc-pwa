@@ -7,7 +7,7 @@
 // specifier as `.mjs` before `.ts`, so `../../../shared/models` bundles `shared/models.mjs` while `tsc` reads
 // `shared/models.ts` (the twins `pwa/vite.config.ts` warns about). The walk starts at every `pwa/src` source file and
 // follows every runtime edge (a type-only edge is erased and bundles nothing) through relative specifiers and the
-// `@/` and `@ccrc/ui` doors into `ui/src`. Bare packages are not followed.
+// `@/` and `@overlord/ui` doors into `ui/src`. Bare packages are not followed.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';

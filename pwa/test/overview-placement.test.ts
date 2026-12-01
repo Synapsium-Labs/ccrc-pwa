@@ -9,9 +9,14 @@
 //   the column not open on arrival, or a float opening itself ......... "…only the column opens on arrival"
 //   strips left in the chat beside a card that holds them ............. "…the card holds the strips at a desk"
 //   the two numbers changed without a visible decision ................ "…1040 and 320"
+// And the phone (plan wave C, task C1; the coordinator's rulings on C2, wave 215):
+//   the pull's threshold off by one, or a pull down taken for a pull up "…opens from 32 px up, never at 31 or downward"
+//   the threshold changed without a visible decision .................. "…pins the pull at 32"
+//   the header's button drawn on a phone, or the handle at a desk ...... "…the handle is the phone's door"
 import { describe, expect, it } from 'vitest';
 import {
-  OVERVIEW_COLUMN_MIN, OVERVIEW_FLOAT_WIDTH, overviewHoldsStrips, overviewOpensOn, overviewPlacement,
+  OVERVIEW_COLUMN_MIN, OVERVIEW_FLOAT_WIDTH, PULL_OPEN_PX, overviewDoor, overviewHoldsStrips, overviewOpensOn,
+  overviewPlacement, pullOpens,
 } from '../src/inspector/overviewPlacement';
 
 describe('overviewPlacement', () => {
@@ -49,5 +54,27 @@ describe('what each placement does', () => {
     expect(overviewHoldsStrips('column')).toBe(true);
     expect(overviewHoldsStrips('float')).toBe(true);
     expect(overviewHoldsStrips('sheet')).toBe(false);
+  });
+
+  it("the handle is the phone's door and the header's Overview button the desk's", () => {
+    expect(overviewDoor('column')).toBe('header');
+    expect(overviewDoor('float')).toBe('header');
+    expect(overviewDoor('sheet')).toBe('handle');
+  });
+});
+
+describe('the pull on the handle (wave C, task C1)', () => {
+  it('opens from 32 px up, never at 31 or downward', () => {
+    const start = 600;
+    expect(pullOpens(start, start - 31)).toBe(false);
+    expect(pullOpens(start, start - 32)).toBe(true);
+    expect(pullOpens(start, start - 33)).toBe(true);
+    expect(pullOpens(start, start - 31.5)).toBe(false);
+    expect(pullOpens(start, start)).toBe(false);
+    for (const down of [1, 31, 32, 33, 200]) expect(pullOpens(start, start + down), `${down} px down`).toBe(false);
+  });
+
+  it('pins the pull at 32 px', () => {
+    expect(PULL_OPEN_PX).toBe(32);
   });
 });

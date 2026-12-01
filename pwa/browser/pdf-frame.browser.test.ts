@@ -32,7 +32,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright-core';
-import { REFINED } from '@ccrc/ui';
+import { REFINED } from '@overlord/ui';
 import { DOC_SECTION_SLUGS, DOCS_PDF_INLINE_MAX_BYTES, DOCS_RANGE_FRAME_BYTES, DOCS_RESPONSE_HEADERS } from '../../shared/docs';
 import { base64Of } from '../src/docs/mockup/load';
 import { loadPdfAssets, type PdfAssets } from '../src/docs/pdf/pdfAssets';

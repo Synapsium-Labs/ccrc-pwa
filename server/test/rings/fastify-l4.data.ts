@@ -31,6 +31,7 @@ export const FASTIFY_L4_ALLOWLIST: EntrySet = {
   'server/src/coord/delegationBackfillRoutes.ts': { reason: "the one-time pass's door over the broker's unmeasured records: the dry run's GET and the pass's or undo's POST, session-gated (session helpers S2, D-8874)", since: '2026-11-21' },
   'server/src/coord/decisionModelRoutes.ts': { reason: "the operator's decision-model doors: the read, arm, off, ceiling and the key's PUT and DELETE (Overlord W2, decision model B)", since: '2026-11-17' },
   'server/src/operatorModel/nameListRoutes.ts': { reason: "the private-name list's upload door and status read (Overlord W2, private names B)", since: '2026-11-17' },
+  'server/src/coord/docCommentsRoutes.ts': { reason: "comments on a document section's reader doors: the destination read, behind the account gate (spec 2026-11-30, SC1)", since: '2026-11-30' },
   'server/src/coord/labelCardRoutes.ts': { reason: "the operator's label card doors: the read and the answer, behind the account gate (Overlord W2, the label queue)", since: '2026-11-28' },
   'server/src/coord/overlordActRoutes.ts': { reason: "the Overlord's act read and the operator's Seen door on an act (Overlord W2, the act reads)", since: '2026-11-28' },
   'server/src/coord/nextStepTap.ts': { reason: "the next-step tap, the console's prompt route's body branch: it answers the tap on the route's reply (Overlord W2 home requests A)", since: '2026-11-28' },

@@ -20,7 +20,7 @@
 import { memo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { FleetSession, ProjectPoolWire, RosterWire } from '../../../shared/api';
-import { Icon, StatusDot, TypedLabel, useNow } from '@ccrc/ui';
+import { Icon, StatusDot, TypedLabel, useNow } from '@overlord/ui';
 import type { ChildRunContext } from './runWords';
 import type { CoordinatorPresence } from './presence';
 import { SessionMeta } from './SessionMeta';

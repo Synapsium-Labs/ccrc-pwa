@@ -26,7 +26,7 @@ import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import '../src/styles/base.css';
 import '../src/session/chat.css';
-import { Keycap, Sheet } from '@ccrc/ui';
+import { Keycap, Sheet } from '@overlord/ui';
 import { useKeyboardInset } from '../src/lib/keyboard';
 import { useMediaQuery } from '../src/lib/useMediaQuery';
 import { PINNED_WINDOW_COLS, PINNED_WINDOW_ROWS, TMUX_STATUS_ROWS } from '../../shared/api';

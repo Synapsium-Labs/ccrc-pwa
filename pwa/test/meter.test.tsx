@@ -17,7 +17,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { Meter } from '@ccrc/ui';
+import { Meter } from '@overlord/ui';
 import type { AccountUsage } from '../../shared/api';
 import { AccountsScreen } from '../src/screens/AccountsScreen';
 import { navigate } from '../src/lib/router';

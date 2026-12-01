@@ -19,7 +19,7 @@ import { waveLabel } from '../src/fleet/runWords';
 import { TEST_ROSTER } from './rosterFixture';
 import { fleetTree } from '../src/fleet/fleetTree';
 import { NO_ROLLUP_PREFS, rollupCard } from '../src/fleet/rollup';
-import { WARN_GLYPH } from '@ccrc/ui';
+import { WARN_GLYPH } from '@overlord/ui';
 import { lineView as landingLineView, stateOf as landingStateOf } from './landingLineFixture';
 
 // vitest runs without globals, so RTL's auto-cleanup never registers itself —

@@ -13,7 +13,7 @@
 // `AccountHoldClear` (its own file) is also mounted on the hold item's detail (`ItemView.tsx`, plan F17), so the item and the
 // card share one control.
 import { useEffect, useState, type ReactNode } from 'react';
-import { Button, Section } from '@ccrc/ui';
+import { Button, Section } from '@overlord/ui';
 import type { RosterWire } from '../../../../shared/api';
 import { SETTINGS_CARDS } from '../../fleet/settingsText';
 import { accountFactRefusalText, api } from '../../lib/api';

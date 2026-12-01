@@ -34,14 +34,14 @@ export function closeWords(run: CloseFacts): string | null {
     if (typeof run.closeDetail === 'string' && run.closeDetail.startsWith(ABANDON_REFUSED_PREFIX)) {
       // D-8558: the reason the operator gave when its claimant was gone ("Close this run"), when it gave one.
       const reason = refusedCloseReason(run.closeDetail);
-      return reason === null ? 'closed by you, after ccrc held it' : `closed by you: ${reason}`;
+      return reason === null ? 'closed by you, after Overlord held it' : `closed by you: ${reason}`;
     }
     const why = reasonOf(run.closeDetail, 'abandon:');
     return why === null ? 'closed by you' : `closed by you: ${why}`;
   }
   if (by === 'sweep') {
     const why = reasonOf(run.closeDetail, 'expired:');
-    return why === null ? 'closed by ccrc' : `closed by ccrc: ${why}`;
+    return why === null ? 'closed by Overlord' : `closed by Overlord: ${why}`;
   }
   return null;
 }

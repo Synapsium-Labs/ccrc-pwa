@@ -66,7 +66,7 @@ describe('the words', () => {
 
   it('the sheet\'s Why line is the words module\'s constant', () => {
     expect(ARTIFACT_TEXT.why).toBe(
-      'The view above runs this page within ccrc\'s walls, where dialogs, windows, downloads, WebAssembly, workers and large files may not work. '
+      'The view above runs this page within Overlord\'s walls, where dialogs, windows, downloads, WebAssembly, workers and large files may not work. '
       + 'As an artifact it runs in full, in a new tab.');
   });
 });

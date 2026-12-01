@@ -24,7 +24,7 @@ import { App } from '../src/app';
 import { fleetSession } from './fleetFixture';
 import { serverBinding } from './runBindingFixture';
 
-// Only ToastHost is replaced: the real @ccrc/ui is spread, so every other export is the shipped one.
+// Only ToastHost is replaced: the real @overlord/ui is spread, so every other export is the shipped one.
 const toastCount = vi.hoisted(() => ({ renders: 0 }));
 // SessionScreen's OWN renders are counted through a stand-in for one of its always-mounted children: `HistoryTab`
 // takes an inline `onClose` and has no store subscription of its own, so it renders exactly when SessionScreen does.
@@ -37,8 +37,8 @@ vi.mock('../src/session/HistoryTab', () => ({
     return null;
   },
 }));
-vi.mock('@ccrc/ui', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@ccrc/ui')>();
+vi.mock('@overlord/ui', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@overlord/ui')>();
   const { createElement } = await import('react');
   return {
     ...real,

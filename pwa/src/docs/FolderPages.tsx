@@ -13,7 +13,7 @@
 // origin in the empty stand-in tree, makes every link that would leave them inert, exactly as a draft's. The body sits under
 // a null asset context, so a relative image is refused as outside a page and never read. The rich reader (`ReaderFrame`) is
 // not used: it reads a project's pin and history, which a folder has none of.
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   contentClass, docsPageUrl, pdfVerdict,

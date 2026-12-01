@@ -11,7 +11,7 @@ import type { ReactNode } from 'react';
 import type { FleetSession } from '../../shared/api';
 import { fleetSession as baseSession, hibernatedSession } from './fleetFixture';
 import { SessionScreen } from '../src/screens/SessionScreen';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { createSessionStore } from '../src/stores/session';
 import { createFleetStore } from '../src/stores/fleet';
 import { coordinatorPresence } from '../src/fleet/presence';

@@ -113,11 +113,11 @@ export function releasePushTag(tag: string): string {
 
 export interface ReleasePushCopy { title: string; body: string; tag: string; url: string }
 
-/** title `ccrc <tag> is out`; body `On <channel> — <summary>. Tap to see what's new.`; the collapse tag;
+/** title `Overlord <tag> is out`; body `On <channel> — <summary>. Tap to see what's new.`; the collapse tag;
  *  the url. `n.push` is not read: a mark-only decision builds no copy, and the caller never asks. */
 export function releasePushCopy(n: ReleaseNotification, summary: string): ReleasePushCopy {
   return {
-    title: `ccrc ${n.tag} is out`,
+    title: `Overlord ${n.tag} is out`,
     body: `On ${n.channel} — ${summary}. Tap to see what's new.`,
     tag: releasePushTag(n.tag),
     url: RELEASE_PUSH_URL,

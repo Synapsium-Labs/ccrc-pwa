@@ -13,7 +13,7 @@
 // the knob row's reason.
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { QuickConfirm } from '@ccrc/ui';
+import { QuickConfirm } from '@overlord/ui';
 import { HOME_ABLE_LABEL, homeAbleConfirm, homeAbleRow } from './accountWords';
 import { LaneSwitch, type LaneActKind } from './AccountKnob';
 import './fleet.css';

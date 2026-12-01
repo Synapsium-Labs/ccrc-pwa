@@ -8,7 +8,7 @@ import {
   DOC_SECTION_SLUGS, contentClass, docsPageUrl, entryView,
   type DocSectionSlug, type DocsPageLocation, type DocsTreeOk, type EntryMode,
 } from '../../../shared/docs';
-import { navigate } from '../lib/router';
+import { useDocsHost } from './browserDocsHost';
 import { docsLocation } from './docsLinks';
 import { DOCS_VIEW_TEXT, ENTRY_BADGE_TEXT, fillSentence, kib, pluralS, shortCommit } from './docsText';
 import {
@@ -16,7 +16,7 @@ import {
 } from './docsTree';
 
 /** An in-app link to a Docs page: a real `href` (a modifier or middle click opens a new tab), and a plain left click
- *  navigates in place with a history entry. */
+ *  follows it in its tree's Docs host (`docsHost.ts`; on the page, in place with a history entry). */
 export function DocsPageLink(p: {
   readonly href: string; readonly className?: string; readonly children: ReactNode;
   /** The link's full words where it may be drawn shortened (a crumb, desk-nav Part B); absent: none. */
@@ -24,17 +24,19 @@ export function DocsPageLink(p: {
   /** The link's name where its visible words may hide (the desk head's row, desk-nav Part B); absent: its text. */
   readonly label?: string;
 }): ReactNode {
+  const host = useDocsHost();
   const onClick = (e: MouseEvent<HTMLAnchorElement>): void => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    navigate(p.href);
+    host.follow(p.href);
   };
   return <a href={p.href} className={p.className} title={p.title} aria-label={p.label} onClick={onClick}>{p.children}</a>;
 }
 
-/** One `.docs-row` button (spec 4.4: one `<button>` per row); a tap navigates with a history entry. */
+/** One `.docs-row` button (spec 4.4: one `<button>` per row); a tap follows its address in the tree's Docs host. */
 export function RowButton(p: { readonly href: string; readonly children: ReactNode; readonly title?: string }): ReactNode {
-  return <button type="button" className="docs-row" title={p.title} onClick={() => navigate(p.href)}>{p.children}</button>;
+  const host = useDocsHost();
+  return <button type="button" className="docs-row" title={p.title} onClick={() => host.follow(p.href)}>{p.children}</button>;
 }
 
 /** A doc's title and its date label, the words every listing of docs draws (X2 P4.1): the title is `docTitle`'s, the date its
