@@ -1968,7 +1968,8 @@ describe('the kit surface: six session-only doors, no box token (Kit W1 A8)', ()
 // `server/src/flows/routes.ts` registers nine routes: the operator's flow definitions, read and edited from the console.
 // They are session-only and never a box token: a session never writes a flow (spec §8), and the engine waves read flows in
 // process, not over a door. So the census is the kit surface's: every registration is a door in `FLOW_DOORS`, in both
-// directions; no file under `server/src/flows/` consults the box token; none is EXEMPT; a planted call is SEEN; the doors
+// directions; no file under `server/src/flows/` consults the box token but wave 3b's outcome door (`outcomeRoute.ts`, a
+// coordinator's machine lane, counted with the box-token lanes, never one of these doors); none is EXEMPT; a planted call is SEEN; the doors
 // join neither `SESSION_ONLY_ALL` nor `ALL_LANES`; and CLAUDE.md's box-token bullet names each door by method and path, in
 // both directions, without changing the coordination-write counts (Kit's precedent, brought up to on landing). Wave 2 adds
 // the eighth, `PUT /api/flows/default` (the flow new programmes pin); wave 3a the ninth, `GET /api/flows/:id/programmes`
@@ -2001,8 +2002,19 @@ describe('the Flows doors: nine session-only doors, no box token (flows design 2
       .toEqual(REGISTERED.map((key) => `\`${key}\``).sort());
   });
 
-  it('no flows file consults the box token, and no door is EXEMPT (gate.ts, read as text)', () => {
-    for (const rel of FLOWS_FILES) {
+  /** The one flows file that consults the box token by design: the flow outcome door (Flows wave 3b, the coordinator's call
+   *  2574), a coordinator's machine lane counted in `FLOW_OUTCOME_LANES` above, not an operator's Flows door. It may hold that
+   *  one lane and nothing else. */
+  const OUTCOME_FILE = 'server/src/flows/outcomeRoute.ts';
+
+  it('the outcome door is the only flows file that consults the box token, and it holds that one lane alone', () => {
+    expect(FLOWS_FILES, 'the outcome door moved: re-point OUTCOME_FILE').toContain(OUTCOME_FILE);
+    expect(lanesIn(read(OUTCOME_FILE))).toEqual(['POST /api/coord/programmes/:slug/flow-outcome']);
+    expect(registrationsIn(read(OUTCOME_FILE)).map((r) => r.key)).toEqual(['POST /api/coord/programmes/:slug/flow-outcome']);
+  });
+
+  it('no other flows file consults the box token, and no door is EXEMPT (gate.ts, read as text)', () => {
+    for (const rel of FLOWS_FILES.filter((f) => f !== OUTCOME_FILE)) {
       const src = read(rel);
       for (const re of GATE_PATTERNS) {
         expect(re.test(src), `${rel} consults the box token (${re.source}) — a Flows door would be gated by it`).toBe(false);

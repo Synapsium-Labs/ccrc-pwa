@@ -74,7 +74,38 @@ describe('POST /api/coord/programmes/:slug/flow-outcome', () => {
     const res = await post(r.app, URL_A, { ...as(), block: 'build', outcome: 'done' });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ ok: true, next: 'verify', wouldSend: 'observe verify' });
-    expect(r.coord.lastFlowOutcome('prog-a')).toMatchObject({ blockId: 'build', outcome: 'done', nextBlock: 'verify', byId: 'lane-a' });
+    const pin = r.coord.readProgrammeFlowPin('prog-a')!;
+    expect(r.coord.lastFlowOutcome('prog-a', pin.flowId)).toEqual({ ok: true,
+      value: expect.objectContaining({ blockId: 'build', outcome: 'done', nextBlock: 'verify', byId: 'lane-a' }) });
+  });
+
+  // SHADOW ONLY (brief item 5, plan Global Constraints): a recorded outcome sends no mail and moves no run.
+  it('sends nothing and moves no run: the outcome row is the only write', async () => {
+    const r = await rig();
+    const snapshot = () => ({
+      mail: (r.coord.db.prepare('SELECT COUNT(*) AS n FROM mail').get() as { n: number }).n,
+      deliveries: (r.coord.db.prepare('SELECT COUNT(*) AS n FROM mail_deliveries').get() as { n: number }).n,
+      runs: r.coord.db.prepare('SELECT id, state, wave, claimedBy FROM runs ORDER BY id').all(),
+    });
+    const before = snapshot();
+    expect((await post(r.app, URL_A, { ...as(), block: 'build', outcome: 'done' })).statusCode).toBe(200);
+    expect(snapshot()).toEqual(before);
+    expect(count(r.coord)).toBe(1);
+  });
+
+  // A store that cannot be read is 503 `unavailable`, never folded into the 409 "cannot be read" of the pinned version.
+  it('answers 503 when the store cannot be read, and 409 when the pinned version is missing', async () => {
+    const r = await rig();
+    r.coord.db.exec('ALTER TABLE flow_versions RENAME TO flow_versions_gone');
+    const down = await post(r.app, URL_A, { ...as(), block: 'build', outcome: 'done' });
+    expect(down.statusCode, down.body).toBe(503);
+    expect(down.json()).toMatchObject({ ok: false, error: 'unavailable' });
+    r.coord.db.exec('ALTER TABLE flow_versions_gone RENAME TO flow_versions');
+    r.coord.db.prepare('DELETE FROM flow_versions').run();
+    const gone = await post(r.app, URL_A, { ...as(), block: 'build', outcome: 'done' });
+    expect(gone.statusCode, gone.body).toBe(409);
+    expect(gone.json()).toMatchObject({ ok: false, error: 'conflict', detail: 'the pinned version cannot be read' });
+    expect(count(r.coord)).toBe(0);
   });
 
   it('refuses a worker, another programme\'s coordinator, a programme with no flow, and a protocol step', async () => {
