@@ -32,7 +32,7 @@ import {
   COLLECT_LANE_CHOICES, type CollectLaneChoice, type CollectLaneConfirmRequired, type CollectLaneRequest,
   type CollectLaneView,
 } from '../../../shared/api';
-import { Button, QuickConfirm, RADIO_FIELDSET, RADIO_LEGEND, Radio, Section, Skeleton, useNow } from '@ccrc/ui';
+import { Button, QuickConfirm, RADIO_FIELDSET, RADIO_LEGEND, Radio, Section, Skeleton, useNow } from '@overlord/ui';
 import { GHOST_ANCHOR } from '../lib/ghostAnchor';
 import { api, apiErrorText } from '../lib/api';
 import {

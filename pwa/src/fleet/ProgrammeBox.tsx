@@ -21,7 +21,7 @@
 // memo (C9, D-6441) holds: the card never re-renders for the time.
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
-import { BareRow, Door, RoleBadge, TextLink, useNow } from '@ccrc/ui';
+import { BareRow, Door, RoleBadge, TextLink, useNow } from '@overlord/ui';
 import type { RunSummary } from '../../../shared/api';
 import { SpecLink } from '../ledgers/GoalsPanel';
 import { programmeSpecHref } from '../ledgers/ledgerLinks';

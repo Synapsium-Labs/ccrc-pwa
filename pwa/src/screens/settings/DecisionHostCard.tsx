@@ -29,7 +29,7 @@
 // REMOVE asks first ("Removing the key holds every armed gate"), then sends `DELETE`. The door asks no step-up for it (a narrowing);
 // the console asks the door, never itself.
 import { useRef, useState, type ReactNode } from 'react';
-import { Button, QuickConfirm, Section, Select, TextInput } from '@ccrc/ui';
+import { Button, QuickConfirm, Section, Select, TextInput } from '@overlord/ui';
 import { DECISION_HOST_KINDS, type DecisionHostKind, type DecisionModelView } from '../../../../shared/decisionModel';
 import { SecretField, type SecretFieldHandle } from '../../accounts/SecretField';
 import { SETTINGS_CARDS } from '../../fleet/settingsText';

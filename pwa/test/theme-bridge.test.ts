@@ -33,7 +33,7 @@
 // that ruling, enforced.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { THEMES } from '@ccrc/ui';
+import { THEMES } from '@overlord/ui';
 import path from 'node:path';
 import { rootBody } from './cssRule';
 
@@ -176,7 +176,7 @@ describe('the bridge keeps ccrc vocabulary, not shadcn’s', () => {
     // `--color-accent` used to mean ccrc's phosphor — the primary button's
     // fill — while every shadcn component writes `bg-accent` for a MUTED
     // HOVER SURFACE. One of the two had to give up the Tailwind key, and it
-    // was cheaper here: FOUR utility call sites in `@ccrc/ui` and none in the
+    // was cheaper here: FOUR utility call sites in `@overlord/ui` and none in the
     // app, measured, against every shadcn component ever pasted.
     //
     // THE CSS VARIABLES DID NOT MOVE. `--accent`, `--accent-tint`,

@@ -7,7 +7,7 @@
 // R129 (a stage is a phase) and the operator's tidying notes of 2026-11-19: nothing here writes the word "Programme" where
 // the card already carries the programme's own icon and colours, and nothing writes a "coordinator" word: a coordinator is
 // shown by a badge another task adds.
-import { elapsedWords } from '@ccrc/ui';
+import { elapsedWords } from '@overlord/ui';
 import {
   WORK_APART_GROUPS, WORK_COUNTED_GROUPS,
   type CheckpointEvidence, type CheckpointKind, type WorkCountedGroup, type WorkEpicView, type WorkItemView, type WorkMapView, type WorkPhaseView,

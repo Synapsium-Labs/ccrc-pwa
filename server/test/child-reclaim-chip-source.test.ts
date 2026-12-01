@@ -242,7 +242,7 @@ describe('codeOnly — one string-aware pass', () => {
 
   // The measured victims: each file's code line the two-pass strip lost.
   it.each([
-    // Moved to @ccrc/ui with the component (`pwa/src/session/AttachButton.tsx`
+    // Moved to @overlord/ui with the component (`pwa/src/session/AttachButton.tsx`
     // no longer exists). The fixture's POINT survives the move intact: line 2
     // is still `// hidden <input type="file" accept="image/*" multiple>`, a
     // `/*` opened inside a `//` comment, which is precisely what a naive

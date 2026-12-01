@@ -40,7 +40,7 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { INSTRUMENT, REFINED, SKINS } from '@ccrc/ui';
+import { INSTRUMENT, REFINED, SKINS } from '@overlord/ui';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS, type DocSectionSlug } from '../../shared/docs';
 import { DOCS_HEAD_TEXT, DOCS_TOOL_TEXT } from '../src/docs/docsText';
 import { NEW_TAB_WORDS } from '../src/lib/docTab';

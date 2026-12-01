@@ -37,7 +37,7 @@ function stylesheets(dir: string): string[] {
 type Unresolved = { readonly token: string; readonly where: string };
 
 /** Every source directory the app's stylesheets are spread across. TWO now:
- *  tokens.css and the primitives' styling live in @ccrc/ui, so a scan of this
+ *  tokens.css and the primitives' styling live in @overlord/ui, so a scan of this
  *  package alone would report every single token as unresolved — and, worse,
  *  a scan of ui alone would call the app's rules resolved while nothing checked
  *  them. The seam this guard exists to watch is exactly the one the package

@@ -5,7 +5,7 @@
   //
   // `pwa` does NOT read this. `package.json` `exports['.']` stays pointed at
   // `./src/index.ts` on purpose — Tailwind's `@source` scans the `.tsx`, and
-  // pwa's vitest carries `server.deps.inline: ['@ccrc/ui']` so the source is
+  // pwa's vitest carries `server.deps.inline: ['@overlord/ui']` so the source is
   // what the 2280 tests resolve. Adding `dist/` in front of that would change
   // what every test and the production build compile.
   //

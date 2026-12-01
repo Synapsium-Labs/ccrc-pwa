@@ -9,11 +9,11 @@
 // reboot the whole fleet box.
 //
 // The hook class is the assertion because it is the variant's NAME, emitted by
-// `buttonVariants` and owned by `@ccrc/ui` (design-system-boundary's OWNED
+// `buttonVariants` and owned by `@overlord/ui` (design-system-boundary's OWNED
 // list): a call site cannot reach it by hand without that suite reding.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Button, QuickConfirm, ToastHost, buttonVariants } from '@ccrc/ui';
+import { Button, QuickConfirm, ToastHost, buttonVariants } from '@overlord/ui';
 import type { FleetHealth, FleetSession, NodeWire, ReleaseWire, RunSummary, UpdatesView, WsAudit } from '../../shared/api';
 import { FLEET_SCOPE } from '../../shared/api';
 import { renderSettings as mountSettings } from './settingsHost';

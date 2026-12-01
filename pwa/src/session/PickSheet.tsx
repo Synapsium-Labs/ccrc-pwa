@@ -4,7 +4,7 @@
 // record (a context-window switch then surfaces its own confirm dialog
 // through DialogSheet).
 import type { ReactNode } from 'react';
-import { OptionRow, Sheet } from '@ccrc/ui';
+import { OptionRow, Sheet } from '@overlord/ui';
 import type { PickOption } from '../lib/models';
 import './chat.css';
 

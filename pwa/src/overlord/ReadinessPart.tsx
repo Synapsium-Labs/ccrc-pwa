@@ -13,7 +13,7 @@
 // `ovl-status--ok|quiet|attention|dead` (the status label), `ovl-readiness-meta` (since, time left, last read),
 // `ovl-readiness-detail` (why, strand cause, where questions go), `ovl-pause` (the Pause button row) and `ovl-note` (a status line).
 import type { ReactNode } from 'react';
-import { Button, Chip, useNow } from '@ccrc/ui';
+import { Button, Chip, useNow } from '@overlord/ui';
 import { useLadder, useReadiness } from '../stores/overlord';
 import { takingEffectLine } from './ladderWords';
 import { DoorLines } from './LadderPart';

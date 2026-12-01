@@ -33,7 +33,7 @@ import {
   type FleetSession, type ProjectPoolWire, type RosterWire, type SessionBucket,
 } from '../../../shared/api';
 import { accountLabel, accountPool } from '../lib/accounts';
-import { elapsedShort, elapsedWords, statusLabel } from '@ccrc/ui';
+import { elapsedShort, elapsedWords, statusLabel } from '@overlord/ui';
 import { restartWords, type RestartWords } from '../lib/restart';
 import { humanBytes } from '../lib/format';
 import { lifecycleQualifier } from './lifecycleWords';
@@ -311,7 +311,7 @@ export const COORDINATOR_WORD = 'coordinator';
 export const COORDINATOR_ROLE_TITLE = 'this session is its project\'s coordinator';
 
 /** THE coordinator badge (the operator's note of 2026-11-19, D-8817), spelt once: the icon, the accessible name and the
- *  hover title `RoleBadge` (`@ccrc/ui`) draws, which the card's role cell and the header's role detail both spread. */
+ *  hover title `RoleBadge` (`@overlord/ui`) draws, which the card's role cell and the header's role detail both spread. */
 export const COORDINATOR_BADGE = { icon: 'network', label: COORDINATOR_WORD, title: COORDINATOR_ROLE_TITLE } as const;
 
 /** The role fact: the card's (D-8142) and the header's one object. It is the name and title the badge carries (the same two

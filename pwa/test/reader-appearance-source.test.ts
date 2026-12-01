@@ -11,8 +11,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { APPEARANCE_PAIRS, APPEARANCE_SLOTS } from '@synapsium-labs/pinax-lib/frame';
-import { PHOSPHOR, REFINED, SKINS, THEMES } from '@ccrc/ui';
+import { PHOSPHOR, REFINED, SKINS, THEMES } from '@overlord/ui';
 import { ts } from '../../server/test/scan/parse';
+import { isUiPackage, UI_PACKAGE, UI_PACKAGE_NAMES } from '../ui-package';
 import { READER_APPEARANCE_MAP, readerAppearanceOf, type HostToken } from '../src/docs/reader/appearance';
 import { parseTs } from './literalWalker';
 import { blocksOf, matchedBlocks, resolvePaletteTokens, widthMediaTokens } from './helpers/paletteTokens';
@@ -182,8 +183,10 @@ function idsHeld(source: string, ids: readonly string[], file = 'probe.ts'): str
   return ids.filter((id) => spelled.has(id));
 }
 
-/** A module specifier that reaches the design system's catalogue: the package, its source tree, or the two catalogue files. */
-const DESIGN_SYSTEM = /^@ccrc\/ui$|(^|\/)ui\/src(\/|$)|\/styles\/(themes|skins)$/;
+/** A module specifier that reaches the design system's catalogue: the package under any name pwa links it by
+ *  (`ui-package.ts`, read rather than spelled: rebrand phase 2, ui-package-two-names), its source tree, or the two catalogue
+ *  files. */
+const DESIGN_SYSTEM = { test: (spec: string): boolean => isUiPackage(spec) || /(^|\/)ui\/src(\/|$)|\/styles\/(themes|skins)$/.test(spec) };
 
 /** Which of `THEMES` and `SKINS` a source reaches, by any route: a named import or re-export (`import { THEMES as T }`), a
  *  namespace import read through (`import * as ui` then `ui.THEMES` or `ui['THEMES']`), a destructuring of it
@@ -253,13 +256,17 @@ describe('part 3: no second list of the catalogue', () => {
 
   it('the import rule sees a namespace read, a destructuring, a blanket re-export and a named import, and not an unrelated one', () => {
     const names = (src: string): string[] => catalogueNames(parse(src, 'probe.ts'));
-    expect(names(`import * as ui from '@ccrc/ui'; const a = ui.THEMES;`)).toEqual(['THEMES']);
-    expect(names(`import * as ui from '@ccrc/ui'; const a = ui['SKINS'];`)).toEqual(['SKINS']);
-    expect(names(`import * as ui from '@ccrc/ui'; const { SKINS } = ui;`)).toEqual(['SKINS']);
-    expect(names(`export * from '@ccrc/ui';`)).toEqual(['SKINS', 'THEMES']);
+    expect(names(`import * as ui from '${UI_PACKAGE}'; const a = ui.THEMES;`)).toEqual(['THEMES']);
+    expect(names(`import * as ui from '${UI_PACKAGE}'; const a = ui['SKINS'];`)).toEqual(['SKINS']);
+    expect(names(`import * as ui from '${UI_PACKAGE}'; const { SKINS } = ui;`)).toEqual(['SKINS']);
+    expect(names(`export * from '${UI_PACKAGE}';`)).toEqual(['SKINS', 'THEMES']);
     expect(names(`export * from '../../../ui/src/styles/themes';`)).toEqual(['SKINS', 'THEMES']);
-    expect(names(`import { THEMES as T } from '@ccrc/ui';`)).toEqual(['THEMES']);
-    expect(names(`import * as ui from '@ccrc/ui'; const a = ui.Button; export * from './other';`)).toEqual([]);
+    expect(names(`import { THEMES as T } from '${UI_PACKAGE}';`)).toEqual(['THEMES']);
+    expect(names(`import * as ui from '${UI_PACKAGE}'; const a = ui.Button; export * from './other';`)).toEqual([]);
+  });
+
+  it.each([...UI_PACKAGE_NAMES])('a blanket re-export of the design system under %s reaches both catalogues', (name) => {
+    expect(catalogueNames(parse(`export * from '${name}';`, 'probe.ts'))).toEqual(['SKINS', 'THEMES']);
   });
 
   it('no file holds two or more palette ids, or two or more skin ids, as string literals or object keys', () => {

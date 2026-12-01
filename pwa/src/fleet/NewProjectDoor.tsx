@@ -9,7 +9,7 @@
 // polish wave 182; before, a 44 px row of its own above the toggle, lining up with nothing). A screen with no runs line
 // and no list that heads itself keeps the row of its own (`inline` false), at the row's end.
 import type { ReactNode } from 'react';
-import { Button, Icon } from '@ccrc/ui';
+import { Button, Icon } from '@overlord/ui';
 import { PROJECT_ADD_TEXT } from './projectAddWords';
 import './fleet.css';
 

@@ -8,7 +8,7 @@
 // Every refusal is drawn by its word's sentence (`overlordSettingsRefusalText`), and a 401 is left to the sign-in screen. After
 // any answer the card reads again: the designation cards through `refreshOverlord`, the others their own read.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, RadioFieldset, Section, Select, TextInput } from '@ccrc/ui';
+import { Button, RadioFieldset, Section, Select, TextInput } from '@overlord/ui';
 import type { OverlordModelClass } from '../../../../shared/overlord-designation';
 import type { StepUp } from '../../accounts/useStepUp';
 import { SETTINGS_CARDS } from '../../fleet/settingsText';

@@ -25,7 +25,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { NodeWire, ReleaseWire, UpdatesView } from '../../../shared/api';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import { AckConfirm, canAck, sendAck } from './updateAck';
 import type { AckOutcome } from './updateAck';
 import { focusShownLandmark } from '../skins/frame';

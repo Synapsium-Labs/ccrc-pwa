@@ -14,7 +14,7 @@
 // and nothing here ever opens a row on its own: a call arriving in a closed stretch leaves it closed.
 import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
-import { FOCUS_RING } from '@ccrc/ui';
+import { FOCUS_RING } from '@overlord/ui';
 import { underKey, underRow } from './mailRows';
 import { activityWords, waitControlWord, waitWord, type ToolActivityItem } from './toolActivity';
 import { useTranscriptRow } from './transcriptRow';

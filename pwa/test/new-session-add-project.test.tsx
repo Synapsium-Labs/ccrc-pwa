@@ -5,7 +5,7 @@
 // never a crossing one. `fireEvent`, not `userEvent`: vaul's drag handler raises under `userEvent`'s pointer sequence.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { ProjectRow, RosterWire } from '../../shared/api';
 import type { ProjectAddBody } from '../../shared/projectAdd';
 import { NewSessionSheet } from '../src/fleet/NewSessionSheet';

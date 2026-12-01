@@ -6,7 +6,7 @@
 
 ## What it must reproduce exactly
 
-The design system is `ui/` — `@ccrc/ui`'s primitives and `ui/src/styles/tokens.css`.
+The design system is `ui/` — `@overlord/ui`'s primitives and `ui/src/styles/tokens.css`.
 `/design` reads those itself and holds the canvas to them; this section names anything
 that is easy to get wrong rather than restating the tokens.
 

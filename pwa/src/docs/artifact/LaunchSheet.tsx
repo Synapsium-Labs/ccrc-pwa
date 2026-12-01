@@ -23,7 +23,7 @@
 //   - A leaf whose pre-scan did not run hands no census (null): no outside host, no above-the-folder count, and Prepare mints
 //     with no origins. A leaf whose pre-scan has not answered yet hands 'pending': the sheet waits and holds Prepare.
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, QC_ACTIONS, Sheet, buttonVariants } from '@ccrc/ui';
+import { Button, QC_ACTIONS, Sheet, buttonVariants } from '@overlord/ui';
 import type { ArtifactMintOk, ArtifactScopeOk } from '../../../../shared/artifacts';
 import { docListPinKey, type DocListPin, type DocSectionSlug } from '../../../../shared/docs';
 import { fillSentence } from '../docsText';

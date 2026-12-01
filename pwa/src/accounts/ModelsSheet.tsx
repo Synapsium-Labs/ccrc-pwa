@@ -28,7 +28,7 @@
 // re-checked on the CURRENT read while the confirm stands and again when it is confirmed (F13). A failed read of the lane is said in words with a Try again (F12).
 // L4: it decides nothing about wording or refusals; every sentence, reader and per-class predicate is `modelsSheetWords.ts`.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, QuickConfirm, Skeleton } from '@ccrc/ui';
+import { Button, QuickConfirm, Skeleton } from '@overlord/ui';
 import { CLASSES, type LaneModelsRead, type ModelClass } from '../../../shared/models';
 import { forget, put, laneModelsKey } from '../lib/screenCache';
 import { api } from '../lib/api';

@@ -11,7 +11,7 @@ import {
   readerAppearanceSupported, type HostToken,
 } from '../src/docs/reader/appearance';
 import { resolvePaletteTokens } from './helpers/paletteTokens';
-import { SKINS, THEMES } from '@ccrc/ui';
+import { SKINS, THEMES } from '@overlord/ui';
 
 // A spy over the library's validator that still calls it: the "text as read" row reads what it was handed.
 vi.mock('@synapsium-labs/pinax-lib/frame', async (importOriginal) => {

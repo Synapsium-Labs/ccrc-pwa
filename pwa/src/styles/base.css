@@ -1,4 +1,4 @@
-/* ccrc — base stylesheet. Every design decision lives in @ccrc/ui: the tokens
+/* ccrc — base stylesheet. Every design decision lives in @overlord/ui: the tokens
    ("Phosphor & Ink"), the Tailwind theme bridge that exposes them as
    utilities, and the vendored reset. This file only:
    1. pulls that one entry point in,
@@ -16,8 +16,8 @@
    rule in the cascade — including `utilities`. Left unlayered it would quietly
    win against the utility classes it is supposed to lose to. */
 
-@import '@ccrc/ui/styles/theme.css';
-@import '@ccrc/ui/styles/reset.css' layer(base);
+@import '@overlord/ui/styles/theme.css';
+@import '@overlord/ui/styles/reset.css' layer(base);
 /* Transitional — see the file's own header. Layered BELOW utilities so it
    styles hand-written classes without shadowing migrated components. */
 

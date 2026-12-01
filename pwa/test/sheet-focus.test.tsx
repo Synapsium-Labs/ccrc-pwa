@@ -33,7 +33,7 @@ import { useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Sheet, ToastHost, useCancelFirst } from '@ccrc/ui';
+import { Sheet, ToastHost, useCancelFirst } from '@overlord/ui';
 import { api } from '../src/lib/api';
 import { NewSessionSheet } from '../src/fleet/NewSessionSheet';
 import { DialogSheet } from '../src/session/DialogSheet';

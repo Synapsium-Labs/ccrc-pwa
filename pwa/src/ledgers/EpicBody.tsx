@@ -5,7 +5,7 @@
 // text nodes (never Markdown or HTML) and wrapped, never clipped.
 import { useEffect, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { TextLink } from '@ccrc/ui';
+import { TextLink } from '@overlord/ui';
 import type { CheckpointView, EpicView, TicketView } from '../../../shared/plan';
 import { pullUrl } from '../../../shared/release-notes';
 import { docHref } from '../docs/docsLinks';

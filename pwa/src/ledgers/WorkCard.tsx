@@ -11,7 +11,7 @@
 // The card writes no word "Programme" (it sits where the programme's own icon and colours already say whose it is) and no
 // "coordinator" word: a coordinator is shown by the badge another task adds (the operator's tidying notes of 2026-11-19).
 import { useId, useState, type ReactNode } from 'react';
-import { Button, TextLink, useNow } from '@ccrc/ui';
+import { Button, TextLink, useNow } from '@overlord/ui';
 import { WORK_COUNTED_GROUPS, type WorkEpicView, type WorkGroup, type WorkItemView, type WorkMapView, type WorkPhaseView } from '../../../shared/plan';
 import { inAppClick } from '../fleet/settingsText';
 import {

@@ -16,12 +16,12 @@ export default defineConfig({
   // assets: the same one list vite.config.ts reads (vite.pdf-assets.ts).
   assetsInclude: [...PDF_ASSETS_INCLUDE],
   // This config is a standalone defineConfig: it does not inherit vite.config.ts, so the allow list is stated again here.
-  // pwa has no workspace root above it, so the dev server and vitest would allow pwa/ alone, and @ccrc/ui resolves
+  // pwa has no workspace root above it, so the dev server and vitest would allow pwa/ alone, and @overlord/ui resolves
   // through its symlink to ../ui: a `?raw` read of its stylesheets (docs/export/stylesheet.ts) is refused outside
   // the allow list. Setting `allow` replaces the default, so '.' keeps pwa's own root. The production build is not
   // affected.
   server: { fs: { allow: ['.', '../ui'] } },
-  // One React for a file that renders @ccrc/ui components to static markup on the node side (browser/linear-items.browser.test.ts):
+  // One React for a file that renders @overlord/ui components to static markup on the node side (browser/linear-items.browser.test.ts):
   // the lists are vite.config.ts's own, one module (vite.react-singleton.ts), pinned by test/react-singleton-pin.test.ts.
   resolve: { dedupe: [...REACT_SINGLETON.dedupe], alias: { ...REACT_SINGLETON.alias } },
   test: {

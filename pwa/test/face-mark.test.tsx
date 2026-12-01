@@ -4,7 +4,7 @@
 // shell's polls answer nothing (no health: the agent is not down).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { INSTRUMENT, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, REFINED } from '@overlord/ui';
 import { FleetChromeProvider } from '../src/fleet/FleetChrome';
 import { createFleetStore, type FleetStore } from '../src/stores/fleet';
 import { FaceMark, MOOD_PLAY_MS } from '../src/face/FaceMark';

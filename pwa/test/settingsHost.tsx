@@ -2,7 +2,7 @@
 // `SettingsDataProvider`, on the route of the page a case is about. `null` is the index (`/settings`); a section id
 // is `/settings/<id>`. `toasts` mounts a `ToastHost` beside it, as the suites did before the move.
 import { render, type RenderResult } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { navigate } from '../src/lib/router';
 import type { SettingsSectionId } from '../src/lib/routes';
 import { SettingsDataProvider } from '../src/screens/settings/SettingsDataProvider';

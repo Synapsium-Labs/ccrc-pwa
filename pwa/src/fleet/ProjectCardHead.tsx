@@ -16,7 +16,7 @@
 // The classes stay `proj-*`: fleet.css grounds them and this is the only
 // consumer. The shape moves, the ground stays.
 import type { ReactNode } from 'react';
-import { useNow } from '@ccrc/ui';
+import { useNow } from '@overlord/ui';
 import type { ProjectPoolWire, RosterWire } from '../../../shared/api';
 import { accountColorVar, accountLabel } from '../lib/accounts';
 import type { FleetGroup, FleetPin } from './groupFleet';

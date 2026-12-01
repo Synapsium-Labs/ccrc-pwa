@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { INSTRUMENT, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, REFINED } from '@overlord/ui';
 import type { FleetSession, RunSummary } from '../../shared/api';
 import { ChatLink } from '../src/lib/markdown';
 import { GoalsPanel, SpecLink } from '../src/ledgers/GoalsPanel';

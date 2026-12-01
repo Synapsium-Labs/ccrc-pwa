@@ -15,7 +15,7 @@
 // server pairs without a dialog. The constant unplaced view is `DialogSheet`'s own (`UNPLACED_VIEW`). No `expect` changes.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { AskPairing, Dialog } from '../../shared/api';
 import { askSource } from '../src/session/askLive';
 import { DialogSheet, UNPLACED_VIEW } from '../src/session/DialogSheet';

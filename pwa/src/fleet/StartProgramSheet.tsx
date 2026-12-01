@@ -43,7 +43,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ProjectRow } from '../../../shared/api';
 import { ledgerPath, programKickoffVerdict, shapeProgramSlug } from '../../../shared/api';
-import { Button, Sheet, TEXT_INPUT_STACKED, TextInput } from '@ccrc/ui';
+import { Button, Sheet, TEXT_INPUT_STACKED, TextInput } from '@overlord/ui';
 
 /** The sheet's confirm control. It was the FIFTH copy of the quiet control's
  *  eleven declarations — `quiet-control.test.ts` found it the day the other

@@ -16,7 +16,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { RosterWire } from '../../../shared/api';
-import { Button, Sheet, toast } from '@ccrc/ui';
+import { Button, Sheet, toast } from '@overlord/ui';
 import { navigate } from '../lib/router';
 import { NAME_FIELD_CLASS, WorkspaceNameField } from './WorkspaceNameField';
 import { useNamePreview } from './useNamePreview';

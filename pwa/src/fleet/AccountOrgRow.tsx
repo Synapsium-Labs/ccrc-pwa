@@ -11,7 +11,7 @@
 // runs on the lane, or when the screen cannot act (`blocked`), Set is drawn disabled, named by the knob row's reason.
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, Sheet, TextInput, TEXT_INPUT_INLINE } from '@ccrc/ui';
+import { Button, Sheet, TextInput, TEXT_INPUT_INLINE } from '@overlord/ui';
 import { ORG_CLEAR_WORD, orgLabelVerdict } from '../../../shared/roster';
 import { ORG_CLEAR, ORG_FIELD, ORG_HINT, ORG_SAVE, ORG_SET, orgRow, orgSetName, orgSheetTitle } from './accountOrgWords';
 import type { LaneActKind } from './AccountKnob';

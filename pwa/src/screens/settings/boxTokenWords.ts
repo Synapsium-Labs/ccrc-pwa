@@ -2,7 +2,7 @@
 // Settings section status (`sectionStatus.ts`) reads them without loading the card. Pure: sentences from a
 // `BoxTokenView`, keyed by the shared types so a new word is a compile error. The card keeps its ink classes
 // (`SecuritySection.tsx#SUMMARY_CLASS`), keyed by `BoxTokenTone`.
-import { elapsedShort } from '@ccrc/ui';
+import { elapsedShort } from '@overlord/ui';
 import { isPlaceableInstant } from '../../fleet/updatesRead';
 import type { BoxTokenView, TokenHold } from '../../../../shared/box-token';
 

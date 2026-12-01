@@ -6,7 +6,7 @@
 // the next) and the item key for every other kind. `ChatListInner` and the virtualised `ChatList` share
 // `ChatItemView`, so this one mount covers both; the cases render `ChatListInner` (Virtuoso cannot measure in jsdom).
 //
-// `MessageBubble` is the real one except for a text carrying THROW_MARK; `ToolCard` (from @ccrc/ui) always throws.
+// `MessageBubble` is the real one except for a text carrying THROW_MARK; `ToolCard` (from @overlord/ui) always throws.
 // Both mocks are per-file, which is why this is its own file.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
@@ -27,11 +27,11 @@ vi.mock('../src/session/MessageBubble', async (importOriginal) => {
   };
 });
 
-// ToolCard lives in @ccrc/ui now, so the mock moved with it — a PARTIAL mock via `importOriginal`, because ChatList
+// ToolCard lives in @overlord/ui now, so the mock moved with it — a PARTIAL mock via `importOriginal`, because ChatList
 // takes MailCard, TaskCard and PROSE from the same package and RenderBoundary its Button: a wholesale factory would
 // blank all of them, and a mock of the old path would be inert (ToolCard would never throw).
-vi.mock('@ccrc/ui', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@ccrc/ui')>();
+vi.mock('@overlord/ui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@overlord/ui')>();
   return {
     ...actual,
     ToolCard: (): never => {

@@ -16,7 +16,7 @@
 // door with the stored mode and no line; Approve, for an armed gate offered a newer line, is the arm door with that line. The
 // console never asks which move widens: the door asks the step-up for a widening and lands a narrowing in one tap (ruling 2).
 import { useState, type ReactNode } from 'react';
-import { Button, RadioFieldset, Section, TextInput } from '@ccrc/ui';
+import { Button, RadioFieldset, Section, TextInput } from '@overlord/ui';
 import {
   DECISION_ROW_MODES, type DecisionModelView, type DecisionRowId, type DecisionRowMode, type DecisionRowView,
 } from '../../../../shared/decisionModel';

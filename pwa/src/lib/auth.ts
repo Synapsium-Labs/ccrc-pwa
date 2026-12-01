@@ -25,7 +25,7 @@
 // reach it without a cycle. It is also why `GET /api/auth/status` is spelled
 // HERE rather than in `lib/api.ts`: it is the one route that must be readable
 // while everything else is being refused, and it must never itself raise.
-import { setToastSuppressor } from '@ccrc/ui';
+import { setToastSuppressor } from '@overlord/ui';
 import { useSyncExternalStore } from 'react';
 import { isAuthVerdict, type AuthStatus, type AuthVerdict } from '../../../shared/api';
 
@@ -70,7 +70,7 @@ export function isAuthLost(): boolean {
 // signal itself.
 //
 // It is INSTALLED HERE, beside the signal it reads, rather than in main.tsx:
-// the toast belongs to @ccrc/ui, which must not know what an ccrc session is,
+// the toast belongs to @overlord/ui, which must not know what an ccrc session is,
 // and main.tsx is the one module no test ever loads — wiring the policy there
 // would leave it unexercised by the suite that checks it. Importing this module
 // at all is what arms it, and every consumer of the signal already does.

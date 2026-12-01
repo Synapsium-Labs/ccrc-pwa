@@ -19,7 +19,7 @@ import { createElement } from 'react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { AskPairing, Dialog, DialogAnswered, HookAsk, SessionStreamMsg } from '../../shared/api';
 import { askSource } from '../src/session/askLive';
 import { DialogSheet } from '../src/session/DialogSheet';

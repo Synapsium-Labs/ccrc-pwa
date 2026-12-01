@@ -13,7 +13,7 @@
 //
 // It decides nothing: every part reads the store or its own read and asks its L1 words module.
 import type { ReactNode } from 'react';
-import { PageScaffold } from '@ccrc/ui';
+import { PageScaffold } from '@overlord/ui';
 import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
 import { useDesignationState, useOverlordStore } from '../stores/overlord';

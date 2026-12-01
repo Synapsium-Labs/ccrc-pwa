@@ -5,10 +5,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { AttachTray, type StagedImage } from '@ccrc/ui';
+import { AttachTray, type StagedImage } from '@overlord/ui';
 // Shared rule reader (test/cssRule.ts), not two more hand-rolled copies — fix
 // round 4, controller item 1. Both scrapes below read the tray's own
-// stylesheet, which travelled with the component into @ccrc/ui,
+// stylesheet, which travelled with the component into @overlord/ui,
 // which the ui-css lane owns and is editing in parallel: they must break on a
 // changed declaration and never on a changed indent, a regrouped selector or
 // prettier flipping `[data-state='failed']` to double quotes.

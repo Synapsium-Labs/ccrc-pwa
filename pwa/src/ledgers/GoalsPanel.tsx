@@ -12,7 +12,7 @@
 // `specHref` in `ledgerLinks.ts` (desktop-polish PL10, D-7952), which the item band, each programme group and the programme
 // view's head ask too; the Docs reader serves merged content only, so a change whose PR has not merged says so.
 import type { ReactNode } from 'react';
-import { Button, TextLink } from '@ccrc/ui';
+import { Button, TextLink } from '@overlord/ui';
 import { ratificationOf, type GoalsVersion, type GoalsView, type Ratification } from '../../../shared/ledgers';
 import { inAppClick } from '../fleet/settingsText';
 import { useTabLink } from '../lib/useTabLink';

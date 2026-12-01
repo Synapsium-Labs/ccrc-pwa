@@ -14,7 +14,7 @@
 // (S17). The bell is Settings' (its notifications section renders it), one tap from the Settings door. Every count comes
 // from a shared function (`fleetSummary`, `poolLagText`); this file holds markup and its own class names only.
 import type { ReactNode } from 'react';
-import { Door, Icon, Lockup } from '@ccrc/ui';
+import { Door, Icon, Lockup } from '@overlord/ui';
 import { commandDoor } from '../../command/door';
 import { FaceMark } from '../../face/FaceMark';
 import { AccountsStrip } from '../../fleet/AccountsStrip';

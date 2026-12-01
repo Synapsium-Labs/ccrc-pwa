@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { RunStuck, RunSummary, StuckCause, StuckReason } from '../../shared/api';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { GroupAbandonSheet } from '../src/fleet/GroupAbandonSheet';
 import { ABANDON_CALL_MS, type GroupStanding } from '../src/fleet/groupAbandon';
 import { ApiError, ApiTimeout } from '../src/lib/api';

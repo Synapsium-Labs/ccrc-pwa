@@ -3,7 +3,7 @@
 // door closes, with its sentence, for a crossing project and for an account a workspace never starts on.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { ProjectRow, RosterWire } from '../../shared/api';
 import { NewSessionSheet, NEW_SESSION_NAME_TEXT } from '../src/fleet/NewSessionSheet';
 import { NAME_FIELD_CLASS, NAME_FIELD_TEXT } from '../src/fleet/WorkspaceNameField';

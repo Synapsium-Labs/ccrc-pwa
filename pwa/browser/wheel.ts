@@ -8,7 +8,7 @@
 // and serves `dist` in its own `beforeAll` and hands its Chrome and server to the helpers as a `Rig`.
 import { expect } from 'vitest';
 import type { Browser, Page } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { openApp, type AppFixture, type AppView, type DistServer } from './app';
 
 /** What a file's `beforeAll` leaves behind: its Chrome and the server for its own build of the app. */

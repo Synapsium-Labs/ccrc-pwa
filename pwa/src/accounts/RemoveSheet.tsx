@@ -28,7 +28,7 @@
 //
 // OFFLINE (spec §12.5): no request leaves the sheet, and every act is refused with the screen's one sentence.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Button, OptionRow, RESET_LIST, Sheet, TextInput, TextLink } from '@ccrc/ui';
+import { Button, OptionRow, RESET_LIST, Sheet, TextInput, TextLink } from '@overlord/ui';
 import {
   isArchivedRow, type AccountRemoveAnswer, type AccountRemoveCheckAnswer, type AccountRevokeAckBody, type AccountsConnect,
   type AtProviderKind, type AtProviderRow, type LaneWire, type RosterWire,

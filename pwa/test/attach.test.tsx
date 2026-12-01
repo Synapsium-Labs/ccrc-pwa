@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { api, ApiError } from '../src/lib/api';
-import { AttachButton } from '@ccrc/ui';
+import { AttachButton } from '@overlord/ui';
 import { downscaleImage } from '../src/session/useAttachImage';
 import { Composer } from '../src/session/Composer';
 
@@ -55,7 +55,7 @@ describe('AttachButton', () => {
   // (2026-11-24), so the filter is gone altogether — no `accept` is what makes
   // a phone offer the photo library, the camera and its files in one sheet.
   //
-  // Rendered through the COMPOSER: `@ccrc/ui` may not take a value from
+  // Rendered through the COMPOSER: `@overlord/ui` may not take a value from
   // shared/, so the filter is the app's `ATTACH_ACCEPT`, handed to the button
   // as its `accept` prop — and the picker a user actually opens is the one the
   // composer renders, so that is the one this pins.

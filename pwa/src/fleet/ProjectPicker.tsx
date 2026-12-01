@@ -22,7 +22,7 @@
 // an answer, even an empty one. Collapsing the first two would render the
 // skeleton forever on a fleet whose project list cannot be read.
 import type { ReactNode } from 'react';
-import { Skeleton, TextInput, TEXT_INPUT_STACKED } from '@ccrc/ui';
+import { Skeleton, TextInput, TEXT_INPUT_STACKED } from '@overlord/ui';
 import './fleet.css';
 
 export interface ProjectPickerProps {

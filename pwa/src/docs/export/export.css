@@ -1,5 +1,5 @@
 /* — Export's own chrome (spec 2026-10-01 4.14 "Export's stylesheet", 4.17; native Docs reader W5, Export). The app never
-   imports this sheet: docs/export/stylesheet.ts reads it as text into every export's one <style>, after @ccrc/ui's
+   imports this sheet: docs/export/stylesheet.ts reads it as text into every export's one <style>, after @overlord/ui's
    tokens and prose rules, less its comments. Tokens only (contrast.test.ts holds that). An export has no
    styles/base.css, so .ccrc-export, the export's <body>, restates the app body's ground, ink and face, and
    .ccrc-export-page holds the reading measure. The quiet lines set --ink-secondary on that ground (design/audit.mjs

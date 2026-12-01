@@ -17,7 +17,7 @@ import { DIST_KEY, removeDist, sealDist } from '../browser/dist';
 import { buildOnce } from '../browser/globalSetup';
 import { openApp, sharedDist } from '../browser/app';
 import type { Browser, BrowserContextOptions } from 'playwright-core';
-import { PHOSPHOR, SYSTEM } from '@ccrc/ui';
+import { PHOSPHOR, SYSTEM } from '@overlord/ui';
 
 const PWA = path.join(import.meta.dirname, '..');
 const BROWSER = path.join(PWA, 'browser');

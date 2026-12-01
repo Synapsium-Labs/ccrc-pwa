@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { Fragment, StrictMode, useContext, useEffect, useState, type ReactNode } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { flushSync } from 'react-dom';
-import { CommandPalette, Sheet } from '@ccrc/ui';
+import { CommandPalette, Sheet } from '@overlord/ui';
 import { DocsReading } from '../src/docs/DocsReading';
 import { readerModeHandle } from '../src/docs/readerModeHandle';
 import {
@@ -38,7 +38,7 @@ import { declValue, ruleIn } from './cssRule';
 vi.mock('../src/docs/ReaderFrame', async (importOriginal) => {
   const orig = await importOriginal<typeof import('../src/docs/ReaderFrame')>();
   const { ReaderModeContext: Ctx } = await import('../src/docs/useReaderMode');
-  const { Sheet: BodySheet } = await import('@ccrc/ui');
+  const { Sheet: BodySheet } = await import('@overlord/ui');
   // It also holds one `Sheet` in the Docs body, as the real frame's external-link sheet is: opened and closed by a document event.
   function FakeReaderFrame(): ReactNode {
     const ctx = useContext(Ctx);

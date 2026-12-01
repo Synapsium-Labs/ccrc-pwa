@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { REFINED, INSTRUMENT, PHOSPHOR } from '@ccrc/ui';
+import { REFINED, INSTRUMENT, PHOSPHOR } from '@overlord/ui';
 import type { FleetHealth } from '../../shared/api';
 import type { HostPressureHealth, PressureLevel, PressureLink } from '../../shared/pressure';
 import { BANNER_ORDER } from '../src/fleet/BannerStack';

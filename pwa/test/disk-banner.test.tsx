@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { REFINED, INSTRUMENT, PHOSPHOR } from '@ccrc/ui';
+import { REFINED, INSTRUMENT, PHOSPHOR } from '@overlord/ui';
 import type { FleetHealth } from '../../shared/api';
 import type { DiskFilesystemLevel, DiskHealth, DiskLevel } from '../../shared/disk';
 import { BANNER_ORDER, BannerStack } from '../src/fleet/BannerStack';

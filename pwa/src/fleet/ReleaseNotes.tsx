@@ -22,7 +22,7 @@ import type { ReleaseSourceWire } from '../../../shared/api';
 import {
   FOLDED_NOTE_GROUP, parseReleaseNotes, pullUrl, splitPrRefs,
 } from '../../../shared/release-notes';
-import { Button, RESET_LIST, TextLink } from '@ccrc/ui';
+import { Button, RESET_LIST, TextLink } from '@overlord/ui';
 import { openExternal } from '../lib/markdown';
 
 /** The one wording for a release with no body: the What's-new sheet's line and a release row's summary (D-5505). */

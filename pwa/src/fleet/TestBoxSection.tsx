@@ -29,7 +29,7 @@
 // the block (an older one, or one that names no probe config directory) draws no line.
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, RadioFieldset, Section, Skeleton, elapsedWords, useDesk, useMediaQuery, useNow } from '@ccrc/ui';
+import { Button, RadioFieldset, Section, Skeleton, elapsedWords, useDesk, useMediaQuery, useNow } from '@overlord/ui';
 import {
   PROBE_REFUSAL_SENTENCE, TESTBOX_FALLBACK, TESTBOX_TOOLS, versionCellsDiffer, type StatusAnswer, type TestboxProbes, type TestboxTool,
   type TestboxToolVersions,

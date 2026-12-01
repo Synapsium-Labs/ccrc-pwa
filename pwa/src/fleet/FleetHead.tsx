@@ -12,7 +12,7 @@
 // rather than a fragment inlined in a screen: a reader looking for "how do I
 // reach settings" should land in a file that is only about that.
 import type { ReactNode } from 'react';
-import { Door, Lockup, SETTINGS_GLYPH } from '@ccrc/ui';
+import { Door, Lockup, SETTINGS_GLYPH } from '@overlord/ui';
 import { NotificationBell } from '../fleet/NotificationBell';
 import { PoolLag } from './poolLag';
 import { navigate } from '../lib/router';

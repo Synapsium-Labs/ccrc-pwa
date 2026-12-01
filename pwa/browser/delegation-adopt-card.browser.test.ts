@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import type { DelegationAdoptionKeep } from '../../shared/api';
 import type { DelegationAdoptView } from '../../shared/delegation-adopt';
 import { DELEGATION_ADOPT_REFUSAL_TEXT, DELEGATION_ADOPT_TEXT as T, delegationAdoptRefusedLine } from '../src/fleet/delegationAdoptWords';

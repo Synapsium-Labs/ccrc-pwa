@@ -20,7 +20,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
-import { Sheet } from '@ccrc/ui';
+import { Sheet } from '@overlord/ui';
 import type { FleetSession } from '../../shared/api';
 import { fleetSession } from './fleetFixture';
 

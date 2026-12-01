@@ -1,5 +1,5 @@
 {
-  "pkg": "@ccrc/ui",
+  "pkg": "@overlord/ui",
   "globalName": "CcrcUi",
   "shape": "storybook",
   "storybookConfigDir": "ui/.storybook",

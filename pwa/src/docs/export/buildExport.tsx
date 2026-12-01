@@ -28,7 +28,7 @@
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server.browser';
 import type { Element as HastElement, Root as HastRoot, RootContent } from 'hast';
-import { PROSE, cn } from '@ccrc/ui';
+import { PROSE, cn } from '@overlord/ui';
 import { DOCS_RASTER_TYPES, docRepoPath, docsApi, type RasterMime } from '../../../../shared/docs';
 import { codeBlocksOf, type HighlightStore } from '../../lib/highlightStore';
 import { codeBlockParts } from '../../lib/markdown';

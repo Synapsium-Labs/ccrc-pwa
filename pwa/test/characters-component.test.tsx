@@ -4,7 +4,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ART, Character } from '@ccrc/ui';
+import { ART, Character } from '@overlord/ui';
 import { CHARACTERS, MOODS } from '../../shared/face';
 import { filesUnder, stripJs } from './sourceScan';
 

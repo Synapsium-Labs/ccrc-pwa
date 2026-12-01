@@ -1,5 +1,5 @@
 /* ============================================================================
-   @ccrc/ui — Tailwind v4 theme bridge.
+   @overlord/ui — Tailwind v4 theme bridge.
 
    THIS FILE MAPS, IT DOES NOT DEFINE. Every entry below is `var(--token)`
    pointing at tokens.css. Not one literal colour, size or duration lives here.

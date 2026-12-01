@@ -27,7 +27,7 @@
 // approval, a menu, a question it does not single out) is not on `attention`: it is the row's `waiting` line.
 //
 // L1: pure, no I/O, no React.
-import { askQuestions } from '@ccrc/ui';
+import { askQuestions } from '@overlord/ui';
 import type { AskSource } from './askLive';
 import type { ChatItem } from './chatItems';
 import { hiddenAsks, NO_CHOICE, type Choice } from './mailRows';
