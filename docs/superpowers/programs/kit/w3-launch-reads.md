@@ -37,8 +37,9 @@ thread and in a subagent, and each goes red with its change reverted.
 | F10 | `gzip`, `bzip2`, `xz`, `zstd`, `rename` and `split` join `BWR` as command words (a space after), so jq's `split(` is no writer | seven rows, `gzip ~/.cc-sessions/x.kitpin` among them |
 
 `xargsw` is shared, so F9's widening also makes the build, trust, account-directory, roster and kit-path rows stricter. Four
-`must-allow.json` rows hold the open side: a relative deleting find after a `cd` into `/tmp`, `find . | command xargs rm` with no
-registry root, `gzip /tmp/x`, and a jq `split("/")` over a registry file.
+`must-allow.json` rows hold the open side: two relative deleting finds after a `cd` into `/tmp` (`find src -name '*.o' -delete`,
+`find * -delete`), `find . -name '*.log' | command xargs rm` with no registry root, and `gzip /tmp/x`; the test's own open rows
+add a jq `split("/")` over a registry file.
 
 **The store guard.** Wave 5 put `~/.ccrc/kit/**` on the account write list every spawn carries. An Edit and a Write under the
 store and two Bash writes are refused with the account arm's reason for all six callers; with the store's two patterns removed

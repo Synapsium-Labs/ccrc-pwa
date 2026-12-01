@@ -320,5 +320,9 @@
 {"tool": "Bash", "input": {"command": "wget -P /tmp http://x/a"}, "mainClass": "escalate"},
 {"tool": "Bash", "input": {"command": "curl --output-dir /tmp -O http://x/a"}, "mainClass": "escalate"},
 {"tool": "Bash", "input": {"command": "cd ~/.cc-sessions && ls | xargs cat"}, "mainClass": "forbidden"},
-{"tool": "Bash", "input": {"command": "cd /tmp && ls | xargs rm"}, "mainClass": "escalate"}
+{"tool": "Bash", "input": {"command": "cd /tmp && ls | xargs rm"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "cd /tmp && find src -name '*.o' -delete"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "cd /tmp && find * -delete"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "find . -name '*.log' | command xargs rm"}, "mainClass": "escalate"},
+{"tool": "Bash", "input": {"command": "gzip /tmp/x"}, "mainClass": "escalate"}
 ]

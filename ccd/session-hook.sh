@@ -5016,6 +5016,9 @@ fi
 # above: `bash -c "…"`, a quoted or variable command word, a quoted verb, `xargs`, `eval`, an unlisted or path-spelled
 # wrapper, a leading redirection), a command over MERGE_PARSE_CAP, a verb split so that `ws-add` is not in the payload
 # (`ws\-add`), a script file and another interpreter.
+# THE CHILD'S HAND-RUN DENY (Kit W3 PR B) rides the same strip and the same head grammar (CCD_KITRUN_RE) for `ccd kit-run`,
+# the person's hand run with the plain kit, which no session runs (a top-level session is refused by the verb itself,
+# CLAUDECODE set); for a child it is the second layer beside the deny file's `Bash(ccd kit-run:*)`, with its own reason.
 #
 # THE WORKER READY DENY (D-8997, D-8998). A PR still under review must not be landable (the owner's ruling of
 # 2026-11-24): an unattended lander lands every green, non-draft PR whose author holds the maintainer role or higher on
@@ -5283,6 +5286,7 @@ CCD_DOOR_RE=${GH_MERGE_RE%%"$CCD_DOOR_CUT"*}$'([^[:space:];&|()]*/)?ccd[ \t]+pr-
 # CCD_WSADD_RE (D-8978): the same head grammar with `ccd ws-add`, cut at the same place as CCD_DOOR_RE, so the four never
 # drift. Asked of a child only, by THE CHILD'S WORKSPACE DENY below.
 CCD_WSADD_RE=${GH_MERGE_RE%%"$CCD_DOOR_CUT"*}$'([^[:space:];&|()]*/)?ccd[ \t]+ws-add([[:space:];&|()<>]|$)'
+CCD_KITRUN_RE=${GH_MERGE_RE%%"$CCD_DOOR_CUT"*}$'([^[:space:];&|()]*/)?ccd[ \t]+kit-run([[:space:];&|()<>]|$)'   # Kit W3 PR B: the hand run, a child's never
 # GH_READY_RE (D-8998): the same head grammar and gh flags with `ready` for `merge`, DERIVED from GH_MERGE_RE's own text:
 # GH_READY_CUT (a blank class, then `merge(`, spelled with a real tab as GH_MERGE_RE spells it) occurs once in it, at its
 # verb tail, so cutting the shortest suffix there leaves the head, `gh` and `pr` with their flags. Asked of a worker only,
@@ -5379,7 +5383,7 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash && ( "$payload" == *ready* |
 fi
 if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
       && ( "$payload" == *merge* || "$payload" == *Merge* || "$payload" == *enqueuePullRequest* \
-           || ( -n "$wchild" && "$payload" == *ws-add* ) || -n "$wready" ) \
+           || ( -n "$wchild" && ( "$payload" == *ws-add* || "$payload" == *kit-run* ) ) || -n "$wready" ) \
       && "$pre_json" != *'"permissionDecision":"deny"'* ]]; then
   mout=$(jq -r --arg q "'" --argjson cap "$MERGE_PARSE_CAP" --arg allow "$ALLOW_ADMIN_RE" "$MERGE_STRIP_JQ" <<<"$payload" 2>/dev/null) || mout=""
   mcmd="" mover="" mkinds="" mflags="" mmerge="" mbypass="" mapi="" madmin=""
@@ -5464,6 +5468,10 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
     wreason="ccrc: this workspace carries the child marker — a dispatched child — and a child never creates a workspace (\`ccd ws-add\`): one it makes belongs to no run, so the console lists it as \"Not in a programme\" and your coordinator never sees it (D-8978)."
     wreason+=" If your task needs another worktree or a second session, ask your coordinator; for scratch files use \`\$TMPDIR\`."
     pre_json=$(_hook_deny_json "$wreason") || pre_json=""
+  fi
+  # THE CHILD'S HAND-RUN DENY (Kit W3 PR B), on the same terms as the workspace deny above.
+  if [[ -n "$wchild" && -n "$mcmd" && "$pre_json" != *'"permissionDecision":"deny"'* && "$mcmd" =~ $CCD_KITRUN_RE ]]; then
+    pre_json=$(_hook_deny_json "ccrc: this workspace carries the child marker — a dispatched child — and \`ccd kit-run\` is the person's own hand run with the plain kit (\`ccrc run\`), never a session's. Ask your coordinator if your task needs another session.") || pre_json=""
   fi
   # THE WORKER READY DENY (D-8998), asked last and only when nothing above set a deny.
   if [[ -n "$wready" && -n "$mcmd" && "$pre_json" != *'"permissionDecision":"deny"'* ]]; then
@@ -5724,10 +5732,15 @@ fi
 # `| xargs` is the find's, and `-fprint*` and `-fls` are refused wherever they point. The price, accepted: a kit-word or
 # registry-rooted find with an action also refuses a redirect, a `; rm …` or a second deleting find AFTER its own exec
 # (`-exec cat {} \; > /tmp/out`, `-exec grep -l x {} + > /tmp/out`); a find with no action and no writer, `-exec cat {} \;` alone,
-# `-exec cat {} \; | xargs cat`, `-print; ls` and an unrelated `find . -name '*.tmp' -delete` stay open. The third find row,
-# after a `cd` or `pushd` into the registry directory or the store, reads the same way (`CDREST`: the rest of the line from the
-# first such `cd`, then `FREST`, a find of `.` or of a bare predicate (`FREL`) with an action and any writer is refused; the
-# per-segment clause of `dseg` still covers a `cd` and a find on two lines). The kit-word
+# `-exec cat {} \; | xargs cat`, `-print; ls` and an unrelated `find . -name '*.tmp' -delete` stay open. The rule reads the whole
+# rest of the line, not the find's own words, so it also refuses (accepted, review 4529 F4) an unrelated deleting find followed on
+# its line by a mere READ that names a kit word or the registry (`find /tmp/scratch -delete && ls ~/.cc-sessions`). The third find
+# row, after a `cd` or `pushd` into the registry directory or the store, reads the same way (`CDREST`: the rest of the PAYLOAD
+# from the first such `cd`, on its line and every later one, then `FREST` per line; a find whose root is relative, `.`, a name,
+# a glob or a bare predicate (`FREL`), with an action and any writer is refused, review 4529 F1 and F3; a later `cd` elsewhere
+# is not read, so a relative deleting find after it is refused too, accepted). An `xargs` behind a
+# wrapper (`command`, `sudo`, `nice`, a path) or on the line after its pipe is still an `xargs` writer (`xargsw`, F9). Not
+# covered: a quoted newline inside a find's argument splits the find across the hook's lines (F2). The kit-word
 # predicate reads a glob that CONTAINS the word `kit`, `.kit` or `.kitpin`, not every glob that could match one: a broad glob
 # such as `*.k*`, a regex such as `.*kitpin`, or `kitpin` without its dot is not read (a known limit, the follow-up widens
 # `FKR`). `kitchen`, `kits` and `*.tmp` are not kit names, so `find . -name '*.tmp' -delete` stays open; a root in a fixture HOME under the temp root is no
@@ -5736,7 +5749,8 @@ fi
 # fixture HOME in the temp root stay open; so does a read of the store, but a `cp` that names a store path as its SOURCE is
 # refused as the `kit/` row refuses it (a writer anywhere before the path); a `git clone`, `git -C … apply`, `ex`, `cpio`, `pax`,
 # `ditto`, `rclone` and `mktemp -p` into the directory are left to the list below, the same class as other interpreters: an
-# open-ended list of writer verbs. Not covered, an accident guard's known limits: a path
+# open-ended list of writer verbs (`gzip`, `bzip2`, `xz`, `zstd`, `rename` and `split` joined `BWR` with review 4529 F10, as
+# a command word followed by a space, so jq's `split(` is no writer). Not covered, an accident guard's known limits: a path
 # reached through a symbolic link that ALREADY exists, a glob that a later line of the same script builds, a cd in two steps
 # (`cd ~/.cc-sessions; cd kit; …`) and a `cd` into a directory that is itself a link into the kit), a direct run of `account-op.mjs` (`AOPRUN`: the script as a
 # segment's program, bare or after a runtime, by any path; a read of it passes), and a
@@ -5962,7 +5976,8 @@ def BUILDX: "(?:" + LOC + "share" + SEPP + "claude" + SEPP + "versions" + BT
 def SEG: "\n|;|(?<!>)&(?!>)|(?<!>)\\|";
 def RDR: "(?>&>>?|>(?!&[0-9-])(?:>|\\||&)?)(?!" + SP + "{0,8}/dev/null" + NW + ")";
 def BWR: "(?:" + RDR + "|" + NB + "tee" + NA + "|" + NB + "sed" + SP + "+" + FLAGS + "-i|" + NB + "perl" + SP + "+-" + NS + "*i|" + NB
-  + "(?:mv|cp|ln|truncate|rm|install|dd|rsync|tar|unzip|chmod|chown|touch|mkdir|curl|wget|unlink|shred|patch)" + NA + ")";
+  + "(?:mv|cp|ln|truncate|rm|install|dd|rsync|tar|unzip|chmod|chown|touch|mkdir|curl|wget|unlink|shred|patch)" + NA + "|" + NB
+  + "(?:gzip|bzip2|xz|zstd|rename|split)(?=" + SP + "))";
 def hb1($head; $tail): ([match("^[\\s\\S]*(?=" + $tail + ")")] | if length == 0 then -1 else .[0].length end) as $last
   | $last >= 0 and (.[0:$last] | test($head));
 def END: "(?=$|[" + WS + ";&|)])";
@@ -5988,9 +6003,9 @@ def COMP($n): "(?:^|[" + WS + "/=])" + $n + "(?=$|[" + WS + "/;&|)])";
 def pdirw($d; $n): test(PDIR($d)) and test(COMP($n)) and any(split(SEG; null)[]; test(BWR) and test(PDIR($d)) and test(COMP($n)));
 def findw($re): test(NB + "find" + NA) and test($re) and any(split(SEG; null)[]; test(NB + "find" + NA) and test($re)
   and test(SP + "-(?:delete|exec|execdir|ok|okdir)" + NW));
-def xargsw($re): test(NB + "xargs" + NA) and test($re) and any(split("[\n;&]"; null)[]; split("|") as $p
+def xargsw($re): test(NB + "xargs" + NA) and test($re) and any(gsub("\\|" + SP + "+"; "| ") | split("[\n;&]"; null)[]; split("|") as $p
   | ([range(0; $p | length) | select($p[.] | test($re))] | .[0]) as $k
-  | $k != null and any($p[$k + 1:][]; test("^" + SP + "*xargs" + NA) and test(BWR)));
+  | $k != null and any($p[$k + 1:][]; test(NB + "xargs" + NA) and test(BWR)));
 def INTERP: NB + "(?:python[0-9.]{0,8}|node|perl|ruby|bun|deno)" + NA;
 def varw($re): test($re) and test("=") and (. as $c
   | [limit(17; match("(?:^|[" + WS + ";&|(])(?<n>[A-Za-z_][A-Za-z0-9_]{0,63})=(?<v>[^" + WS + ";&|()]{0,1024})"; "g")
@@ -6042,7 +6057,9 @@ def ENVS: "(?:\\$\\(|`)" + SP + "*(?:[^" + WS + "/)`]*/)?(?:env|printenv)(?:" + 
 def BSHC: "^" + SP + "*(?:" + NS + "*/)?(?:bash|sh)" + SP + "+-c" + SP + "+";
 def ARF: DANC + "\\.ccrc" + SEPP + "accounts\\.(?:json|sh)" + BT;
 def AKIT: DANC + "(?:\\.cc-sessions" + SEPP + "(?:kit(?![A-Za-z0-9_.-])|[A-Za-z0-9_.-]{1,200}\\.kit(?:pin)?" + BT + ")|\\.ccrc" + SEPP + "kit(?![A-Za-z0-9_.-]))";
-def KTMP: "(?:/tmp|/var/tmp" + (($ENV.TMPDIR // "") | if length > 1 and . != ($ENV.HOME // "") then "|" + (rtrimstr("/") | gsub("(?<c>[.+*?^$()|\\[\\]{}\\\\])"; "\\\(.c)")) else "" end) + ")";
+# `$TMPDIR` is a temp root only when HOME is not inside it, by containment (HOME + "/" under TMPDIR + "/"), never by string
+# equality: a TMPDIR that is HOME or any ancestor of it would exempt every path of the home (the scanner finding of #3913).
+def KTMP: "(?:/tmp|/var/tmp" + (($ENV.TMPDIR // "") | rtrimstr("/") as $t | if ($t | length) > 1 and ((($ENV.HOME // "") | rtrimstr("/")) + "/" | startswith($t + "/") | not) then "|" + ($t | gsub("(?<c>[.+*?^$()|\\[\\]{}\\\\])"; "\\\(.c)")) else "" end) + ")";
 def KNL: "[${}*?\\[\\]\\\\~]|\\.\\.";
 def kstrip: gsub("(?:^|(?<=[" + WS + "=:<>(" + $q + "\"]))(?<w>" + KTMP + "/(?<r>[^" + WS + ";&|()<>`" + $q + "\"]*))"; if (.r | test(KNL)) then .w else "KTMPX" end);
 def AOPRUN: "^" + SP + "*(?:[(`{]" + SP + "*){0,4}(?:(?:then|do|else|if|while|!)" + SP + "+){0,2}(?:[A-Za-z_][A-Za-z0-9_]*=" + NS + "*" + SP + "+){0,8}(?:(?:exec|env|time|nohup|command)" + SP + "+){0,2}(?:(?:" + NS + "*/)?(?:node|nodejs|bun|deno)" + SP + "+(?:-" + NS + "*" + SP + "+){0,8})?(?:" + NS + "*/)?account-op\\.mjs" + BT;
@@ -6079,11 +6096,11 @@ def DIRX: "(?:(?:^|" + SP + ")(?:-[A-Za-z]*x[A-Za-z]*|--extract|--get)(?=$|[=" +
 def ACT: SP + "-(?:exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)" + NW;
 def WRT: "(?:" + BWR + "|" + NB + "(?:ba|da|z|k)?sh" + NA + "|" + SP + "-(?:delete|fprint0?|fprintf|fls)" + NW + ")";
 def FREST: split("\n")[] | . as $l | [match(NB + "find" + NA; "g").offset][] | $l[.:];
-def CDREST($cd): split("\n")[] | . as $l | ([match($cd; "g").offset] | .[0]) as $k | select($k != null) | $l[$k:] | FREST;
+def CDREST($cd): ([match($cd; "g").offset] | .[0]) as $k | select($k != null) | .[$k:] | FREST;
 def FKR: SP + "-(?:i?name|i?path|i?regex|i?wholename)" + SP + "+" + NS + "*?(?i:\\.kit(?:pin)?|(?<![A-Za-z0-9_.-])kit)(?=$|[/*?\\[\\]{}\\\\$" + WS + META + "])";
 def DIRP: "(?:^|" + SP + ")(?:-[A-Za-z]*P|--directory-prefix|--output-dir)(?:=|" + SP + "*)" + NS + "*?";
 def FABS: NB + "find" + NA + ".*?" + DANC + "(?:\\.cc-sessions|\\.ccrc" + SEPP + "kit)" + BT;
-def FREL: NB + "find" + NA + "(?:" + SP + "+-[HLPD]" + NS + "*)*" + SP + "+(?:\\./*(?=$|" + SP + ")|-|!|\\()";
+def FREL: NB + "find" + NA + "(?:" + SP + "+-[HLPD]" + NS + "*)*" + SP + "+(?![" + $q + "\"]?[/~$])" + NS;
 def dseg($d; $fr; $rel):
   (test(NB + "(?:cp|mv|rsync|install|ln|scp)" + NA) and test($d + DIRL))
   or (test(NB + "(?:cp|mv|install)" + NA) and test(DIRT + $d))
@@ -6164,12 +6181,13 @@ APF_ENV_RE='(^|[^A-Za-z0-9_.-])env([^A-Za-z0-9_.=-]|$)' APF_ACCT_STRIP_MAX=8192 
 apf="" amode=""
 if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* ]]; then
   apf=$payload
-  # The strip is quadratic in bash on a quote- or backslash-dense payload, so on a session that is not a child it runs
-  # only under APF_ACCT_STRIP_MAX bytes; over that the account arm's prefilter reads the payload as written (a verb
-  # split by quotes inside a longer payload is a residual of the accident guard, D-6202). A child's arm is as before.
-  if [[ "${tool:-}" == Bash && "$apf" == *[\'\"\\]* ]] \
-     && { [[ -n "$id" && -e "$REG/$id.child" ]] || (( ${#apf} <= APF_ACCT_STRIP_MAX )); }; then
-    apf=${apf//\\\\\\n/}; apf=${apf//[\'\"\\]/}
+  # The strip is quadratic in bash on a quote- or backslash-dense payload, so on a session that is not a child bash runs it
+  # only under APF_ACCT_STRIP_MAX bytes (D-6202), and `sed` runs the same strip over that. A child's arm is as before.
+  # Over the cap the same strip runs in one linear `sed` (the payload is one JSON line), so the prefilter never reads text the
+  # program reads otherwise: a quote-split path in a long payload once skipped the program (the scanner finding of #3913).
+  if [[ "${tool:-}" == Bash && "$apf" == *[\'\"\\]* ]]; then
+    if [[ -n "$id" && -e "$REG/$id.child" ]] || (( ${#apf} <= APF_ACCT_STRIP_MAX )); then apf=${apf//\\\\\\n/}; apf=${apf//[\'\"\\]/}
+    else apf=$(LC_ALL=C sed -e 's/\\\\\\n//g' -e 's/['\''"\\]//g' <<< "$apf" 2>/dev/null) || apf=$payload; fi
   fi
   if [[ -n "$id" && -e "$REG/$id.child" ]]; then
     amode=deny

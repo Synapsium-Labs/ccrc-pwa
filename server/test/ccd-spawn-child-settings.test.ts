@@ -75,7 +75,7 @@ describe('CHILD_DENY_RULES (spec §6.6)', () => {
   it('is Task 12\'s forbidden ccd verbs, then the child-scope `ccd ws-add` (D-8978), then ccrc update, rollback and rollout, then claude install and update; the path-qualified forms wait on Task 13', () => {
     expect(CHILD_DENY_PATH_QUALIFIED).toBe(false);
     expect(CHILD_DENY_RULES).toEqual([
-      ...FORBIDDEN_CCD_VERBS.map((v) => `Bash(ccd ${v}:*)`), 'Bash(ccd ws-add:*)', 'Bash(ccrc update:*)', 'Bash(ccrc rollback:*)', 'Bash(ccrc rollout:*)',
+      ...FORBIDDEN_CCD_VERBS.map((v) => `Bash(ccd ${v}:*)`), 'Bash(ccd ws-add:*)', 'Bash(ccd kit-run:*)', 'Bash(ccrc update:*)', 'Bash(ccrc rollback:*)', 'Bash(ccrc rollout:*)',
       'Bash(claude install:*)', 'Bash(claude update:*)',
     ]);
   });
@@ -97,7 +97,7 @@ describe('CHILD_DENY_RULES (spec §6.6)', () => {
     expect(FORBIDDEN_CCD_VERBS).toContain('ws-lease-mark');
     expect(CHILD_DENY_RULES).toContain('Bash(ccd ws-lease-mark:*)');
     expect(CHILD_DENY_RULES.filter((r) => r.startsWith('Bash(ccd ')).map((r) => r.slice('Bash(ccd '.length, -':*)'.length)))
-      .toEqual([...FORBIDDEN_CCD_VERBS, 'ws-add']);
+      .toEqual([...FORBIDDEN_CCD_VERBS, 'ws-add', 'kit-run']);
   });
   it('X2 P2.3: `docs-folder` is forbidden and child-denied, whole verb, right after `delegation-adopt`, and the two lists stay equal', () => {
     expect(FORBIDDEN_CCD_VERBS).toContain('docs-folder');
@@ -106,13 +106,18 @@ describe('CHILD_DENY_RULES (spec §6.6)', () => {
     expect(childDenyRules('upstream-a')).toContain('Bash(ccd docs-folder:*)');
     expect(CHILD_DENY_RULES.indexOf('Bash(ccd docs-folder:*)')).toBe(CHILD_DENY_RULES.indexOf('Bash(ccd delegation-adopt:*)') + 1);
     expect(CHILD_DENY_RULES.filter((r) => r.startsWith('Bash(ccd ')).map((r) => r.slice('Bash(ccd '.length, -':*)'.length)))
-      .toEqual([...FORBIDDEN_CCD_VERBS, 'ws-add']);
+      .toEqual([...FORBIDDEN_CCD_VERBS, 'ws-add', 'kit-run']);
     expect(CHILD_DENY_RULES, 'the read verb is no deny rule').not.toContain('Bash(ccd docs-folder-read:*)');
   });
   it('D-8978: `ws-add` is child-denied but is no SAFETY verb, so the classifier\'s forbidden list never names it', () => {
     expect(CHILD_DENY_RULES).toContain('Bash(ccd ws-add:*)');
     expect(childDenyRules('upstream-a')).toContain('Bash(ccd ws-add:*)');
     expect(FORBIDDEN_CCD_VERBS).not.toContain('ws-add');
+  });
+  it('Kit W3 PR B: `kit-run` (the person\'s hand run) is child-denied but is no SAFETY verb: the verb itself refuses a session', () => {
+    expect(CHILD_DENY_RULES).toContain('Bash(ccd kit-run:*)');
+    expect(childDenyRules('upstream-a')).toContain('Bash(ccd kit-run:*)');
+    expect(FORBIDDEN_CCD_VERBS).not.toContain('kit-run');
   });
   it('no account verb is denied: `ccd swap` and `ccd swap-self` stay open (the 2026-10-19 ruling)', () => {
     for (const r of childDenyRules('upstream-a')) expect(r, r).not.toMatch(/^Bash\(ccd swap/);
