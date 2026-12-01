@@ -13,6 +13,14 @@ export interface KeyboardInsetOptions {
   pinTop?: boolean;
 }
 
+/** The bottom inset (px) the on-screen keyboard covers now, read from the visualViewport: the one reading, which the hook
+ *  below follows and a caller deciding at its first render (the Docs drawer's opening stop) reads once. 0 with no
+ *  visualViewport. */
+export function keyboardInsetNow(): number {
+  const vv = window.visualViewport;
+  return vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+}
+
 /** Bottom inset (px) the on-screen keyboard covers, via the visualViewport.
  *  0 when no keyboard or no visualViewport (desktop needs no discipline). */
 export function useKeyboardInset({ active = true, pinTop = false }: KeyboardInsetOptions = {}): number {
@@ -22,7 +30,7 @@ export function useKeyboardInset({ active = true, pinTop = false }: KeyboardInse
     const vv = window.visualViewport;
     if (!vv) return undefined;
     const update = (): void => {
-      const next = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      const next = keyboardInsetNow();
       setInset(next);
       if (pinTop && next > 0 && (document.scrollingElement?.scrollTop ?? 0) > 0) {
         window.scrollTo(0, 0);

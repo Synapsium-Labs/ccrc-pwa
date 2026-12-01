@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Sheet, SHEET_REST_SHARE } from '@overlord/ui';
 import { DocsScreen } from '../screens/DocsScreen';
-import { useKeyboardInset } from '../lib/keyboard';
+import { keyboardInsetNow, useKeyboardInset } from '../lib/keyboard';
 import { DocsHostContext } from './docsHost';
 import { DRAWER_WORDS, drawerTitle } from './docsDrawerWords';
 import { splitHref, useDrawerDocsHost } from './drawerDocsHost';
@@ -83,7 +83,8 @@ function Opening(p: {
     return () => { window.removeEventListener('resize', read); };
   }, []);
   const restAllowed = !restTooShort(height, inset);
-  const [stop, setStop] = useState<'rest' | 'expanded'>(() => (restTooShort(window.innerHeight, inset) ? 'expanded' : 'rest'));
+  // The opening's stop reads the keyboard's inset now: the hook's own value is 0 until its effect has run.
+  const [stop, setStop] = useState<'rest' | 'expanded'>(() => (restTooShort(window.innerHeight, keyboardInsetNow()) ? 'expanded' : 'rest'));
   // Read by the Sheet's give-back at close AND at unmount, from the latest render: written here, before the commit that
   // unmounts the Sheet, so a suspension is already in it.
   const live = useRef({ suspended: p.suspended, opener: p.open.opener, fallback: p.fallbackFocus });

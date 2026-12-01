@@ -214,6 +214,23 @@ describe('the drawer opens at its address, named by the page', () => {
     expect(within(dialog).queryByRole('button', { name: DRAWER_WORDS.expand })).toBeNull();
   });
 
+  it('opened with the keyboard up on a window too short for rest, it keeps expanded when the keyboard goes down', async () => {
+    // The opening reads the inset before it stores its stop: 768 px less a 300 px keyboard stores expanded, as a window too
+    // short at open does, so the keyboard going down leaves the drawer where it opened (Collapse now offered), never at rest.
+    const listeners: Array<() => void> = [];
+    const vv = { height: 468, offsetTop: 0, addEventListener(_t: string, f: () => void) { listeners.push(f); }, removeEventListener() {} };
+    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true, writable: true });
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    renderDrawer();
+    const dialog = await dialogNamed('a.md');
+    await waitFor(() => expect(dialog.style.bottom).toBe('300px'));
+    vv.height = 768;
+    act(() => { for (const f of listeners) f(); });
+    await waitFor(() => expect(dialog.style.bottom).toBe('0px'));
+    expect(dialog.getAttribute('data-stop')).toBe('expanded');
+    expect(within(dialog).getByRole('button', { name: DRAWER_WORDS.collapse })).toBeTruthy();
+  });
+
   it('follows the keyboard: the panel\'s bottom sits on the inset the visual viewport reports', async () => {
     Object.defineProperty(window, 'visualViewport', {
       value: { height: window.innerHeight - 300, offsetTop: 0, addEventListener() {}, removeEventListener() {} }, configurable: true,
