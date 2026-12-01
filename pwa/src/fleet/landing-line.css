@@ -145,3 +145,22 @@
   color: var(--status-dead-text);
   background: var(--bg-surface);
 }
+/* The project card's one-line marker (desktop polish wave 216): where the line was, the same rule above it and the
+   same ground, one quiet button that opens the line in a sheet. The button carries its own ink and tap floor
+   (@ccrc/ui's Button); the strip sets only its ground. */
+.landing-marker {
+  display: flex;
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-2);
+  border-top: 1px solid var(--edge-subtle);
+  background: var(--bg-surface);
+}
+.landing-marker-door {
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+.landing-marker-empty {
+  margin: 0;
+  color: var(--ink-secondary);
+  background: var(--bg-surface);
+}
