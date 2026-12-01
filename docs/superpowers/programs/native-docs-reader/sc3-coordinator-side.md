@@ -122,6 +122,17 @@ Counts, derived by the suites: routes **374 to 378** scanned, **371 to 375** HTT
 247**, flag-aware **48 to 49**; box-token lanes **111 to 114** machine and **114 to 117** in all (coordination routes 39,
 unchanged); client rows **110 to 113**. `CLAUDE.md` is unchanged (the coordinator's ruling); no test needed it.
 
+**The sync with `main` at `8ff9f4fa5e` (#3970, Flows wave 3b, landed after the wave-done).** The coordinator's merge probe
+answered 1: nine files, 22 hunks, every one a count, a list or a row that both sides grew. The branch merged that commit (a
+merge, no rebase). Every hunk kept both sides' rows: the flow outcome door and the three comment doors in `gate.ts`'s EXEMPT
+table, the censuses and the lane lists; `programme.outcome` and the three `comments.*` rows in the client's pins. Each count
+was re-derived by its suite on the merged tree, not added. On that tree: routes **379** scanned, **376** HTTP, exempt
+**129**, gated **247**; box-token lanes **115** machine and **118** in all; client rows **114**. The files nobody held went
+under a claim of mine. The four held files took a packet each (the exact resolution against that `main`, both sides kept):
+the Flows wave 4a worker said yes to `gate.ts` and `README.md`, after a clean three-way merge against its own branch;
+the Kit wave 6 worker said yes to `ccd/ccrc-api` and its two pin tests, and said that whichever of #3980 and this branch
+lands second takes the union, 115 rows. The merge was committed only after both yeses.
+
 ## 8. Everything run at the tip
 
 On the test box, one file at a time: `doc-comments-coord` 16, `-envelope` 22, `-answer-notice` 3, `-renotify` 7,
@@ -134,6 +145,15 @@ On the test box, one file at a time: `doc-comments-coord` 16, `-envelope` 22, `-
 single-definition directory **56 files, 1,780 and 1 skipped**. All passed. That list did not hold
 `wrapper-roster-fixture`, which the first push's fast run found red (the installer's required list lacked the new page);
 after the fix it is **18 passed (18)**, and `install-coordinator-skill` stays 26.
+
+On the merged tree (after the sync with `8ff9f4fa5e`), on the test box, one file at a time: `auth-gate` 471, `box-token-census`
+109, `overlord-other-lanes-census` 56, `ccrc-api` 453, `ccrc-api-closed` 53, `ccrc-api-comments` 7, `wrapper-roster-fixture`
+18, `secret-mask` 100 and 1 skipped, `install-coordinator-skill` 26, `deviation-refs` 35 (after a fetch of `main`), `anchors`
+9, `citations` 4, `doc-comments-coord` 16, `doc-comments-no-words` 17; the rings directory **12 files, 138**; the
+single-definition directory **56 files, 1,780 and 1 skipped**. All passed. Both compile checks exit 0. A first round of
+these runs fell back to the loaded fleet box, because the merge's paths were still unmerged in the index. Three
+`secret-mask` cases that time typed echo and two whole-tree scans timed out there at 20 s, with load up to 12. Each
+passed on the test box once the resolution was staged.
 
 Compile checks, local, after installing the agent, design-system and app packages from their lockfiles, with
 `GOMEMLIMIT=1GiB GOGC=20` and `--checkers 1`: the server's own project, exit 0; the tests project
