@@ -14,15 +14,18 @@
 //
 // Desktop polish wave 216 (plan wave E3, the coordinator's ruling 4): the card draws a one-line marker, "N in the landing
 // line", and the line itself is drawn in the sheet the marker opens (and, since wave 218, in the overview card's Landing
-// section, measured in its own family at the end). Every case opens its project's sheet first (`open`'s last argument, or `lineSheet`), and what was measured
-// against the card is measured against the sheet's panel; the marker's own fit and focus are a family of their own.
+// section, measured in its own family at the end). Every case opens its project's sheet first (`open`'s last argument,
+// or `lineSheet`), and what was measured against the card is measured against the sheet's panel; the marker's own fit and
+// focus are a family of their own.
 //
 //   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/landing-line.browser.test.ts
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core';
 import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { resolveChrome } from './harness';
-import { openApp, serveDist, sharedDist, type AppFixture, type DistServer, type OpenedApp } from './app';
+import { backlogFrame, openApp, serveDist, sharedDist, type AppFixture, type DistServer, type OpenedApp } from './app';
 import { expectStampedTheme } from './stampedTheme';
 import { GROUP_MODE_KEY } from '../src/skins/instrument/FleetTable';
 
@@ -647,6 +650,100 @@ for (const skin of [REFINED, INSTRUMENT]) {
               await lineSheet(page, p);
               expect(await toggleOf(page, p).getAttribute('aria-expanded'), `${p} after the reload`).toBe('false');
               await closeSheet(page, p);
+            }
+            expect(errors).toEqual([]);
+          } finally {
+            await ctx.close();
+          }
+        });
+      }
+    });
+  }
+}
+
+// Desktop polish wave 218 (plan wave E2, the coordinator's ruling A): the session overview card's Landing section, on
+// project-c's session, whose PR #301 is the line's one entry. At 390 the card is the phone's sheet, opened by the handle
+// above the composer; at 1440 it is the column beside the chat, open on arrival. The section draws the line with the
+// session's row marked and fits the card; Withdraw, then Done, empties the line, and the section stays, says so and holds
+// the focus: inside the card at 1440, inside the sheet at 390. With `CCRC_SHOTS` set to a folder, each case saves the
+// card with its section before the withdraw (the wave's screenshots).
+const CARD_ID = 'lane-a-project-c';
+const MY_PR = { phase: 'open', number: 301, url: null, title: null, checks: 'pass', checkNames: null, ahead: 1, reason: null,
+  checkedAt: null, mergedAt: null, retryAt: null };
+const CARD_FIXTURE: AppFixture = {
+  api: FIXTURE.api,
+  fleetFrames: [
+    { type: 'fleet', sessions: PROJECTS.map((p) => (p === 'project-c' ? { ...session(`lane-a-${p}`, p), pr: MY_PR } : session(`lane-a-${p}`, p))) },
+    { type: 'runs', runs: [] },
+  ],
+  socketFrames: { [`/ws/session/${CARD_ID}`]: [backlogFrame([])] },
+};
+const shoot = async (page: Page, name: string): Promise<void> => {
+  const shots = process.env['CCRC_SHOTS'];
+  if (shots === undefined || shots === '') return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: path.join(shots, `${name}.png`) });
+};
+for (const skin of [REFINED, INSTRUMENT]) {
+  for (const theme of ['light', PHOSPHOR]) {
+    describe(`the overview card's Landing section (wave 218), ${skin} ${theme}`, () => {
+      for (const width of [390, 1440]) {
+        const where = width < 900 ? 'the sheet' : 'the column';
+        it(`at ${width}px, in ${where}: the line with the session's PR marked; Done after the last withdraw keeps the section and the focus`, async () => {
+          const c = fiveLine();
+          const only = entry('project-c', 301);
+          c.answers['project-c'] = () => line('project-c', [only]);
+          const { ctx, page, errors } = await openApp(browser!, { skin, theme, width }, CARD_FIXTURE);
+          try {
+            await routeLine(ctx, c);
+            await page.goto(`${server!.origin}/s/${CARD_ID}`);
+            await expectStampedTheme(page, theme);
+            await page.waitForSelector('.composer textarea', { timeout: 20_000 });
+            await page.evaluate(async () => { await document.fonts.ready; });
+            if (width < 900) {
+              await page.locator('.chat .overview-handle').click();
+              await page.getByRole('dialog', { name: 'Overview', exact: true }).waitFor();
+            }
+            const card = width < 900
+              ? page.getByRole('dialog', { name: 'Overview', exact: true })
+              : page.locator('#overview[data-placement="column"][data-open="true"]');
+            const section = card.locator('[data-section="landing-line"]');
+            const region = section.locator('section.landing-line[aria-label="Landing line of project-c"]');
+            await region.waitFor({ timeout: 15_000 });
+            expect(await section.locator('h2').textContent()).toBe('Landing');
+            expect(await region.locator('.landing-line-summary').textContent()).toMatch(/^This session's #301: next to land\. /);
+            await button(region, 'Landing line').click();
+            await expect.poll(() => button(region, 'Landing line').getAttribute('aria-expanded')).toBe('true');
+            expect(await region.locator('[data-mine]').count(), 'the session\'s row is marked').toBe(1);
+            expect(await region.locator('[data-mine]').textContent()).toContain('this session');
+            // The section fits the card: no sideways run in the section or the page, every control at the tap floor.
+            const fit = await section.evaluate((s) => ({
+              overflow: s.scrollWidth - s.clientWidth,
+              pageX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+              heights: [...s.querySelectorAll<HTMLElement>('button')].map((b) => b.getBoundingClientRect().height),
+            }));
+            expect(fit.overflow, 'the section runs sideways').toBeLessThanOrEqual(0);
+            expect(fit.pageX, 'the page scrolls sideways').toBeLessThanOrEqual(0);
+            for (const h of fit.heights) expect(h, 'a control below the tap floor').toBeGreaterThanOrEqual(44);
+            await shoot(page, `overview-landing-${skin}-${theme}-${width}`);
+
+            await button(region, "Withdraw #301 from project-c's landing line").click();
+            const dialog = page.getByRole('dialog', { name: 'Withdraw #301?' });
+            await dialog.waitFor();
+            c.next = () => {
+              c.answers['project-c'] = () => line('project-c', []);
+              return { status: 200, body: { ok: true, entry: { ...only, state: 'withdrawn' }, previous: only, changed: true, seq: 8, notices: [] } };
+            };
+            await button(dialog, 'Withdraw #301').click();
+            await dialog.getByText('Withdrawn: #301 is out of the line.', { exact: false }).waitFor();
+            await expect.poll(() => region.count()).toBe(0);
+            await button(dialog, 'Done').click();
+            await dialog.waitFor({ state: 'detached' });
+            await section.getByText('Nothing is in the landing line now.').waitFor();
+            await page.waitForTimeout(600);
+            expect(await section.evaluate((s) => s.contains(document.activeElement)), 'the focus is inside the section after Done').toBe(true);
+            if (width < 900) {
+              expect(await card.evaluate((d) => d.contains(document.activeElement)), 'and inside the sheet').toBe(true);
             }
             expect(errors).toEqual([]);
           } finally {
