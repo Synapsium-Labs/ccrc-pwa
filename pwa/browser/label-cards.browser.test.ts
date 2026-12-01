@@ -126,7 +126,7 @@ describe.each([REFINED, INSTRUMENT])('the label cards in %s', (skin) => {
           return item !== null && sec !== null && (item.compareDocumentPosition(sec) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
         }), 'the section follows the item').toBe(true);
         expect(await page.evaluate(() => (document.querySelector('.lq') as HTMLDetailsElement).open), 'collapsed behind the item').toBe(false);
-        expect(await page.textContent('.lq-sum')).toBe('Help the Overlord learn (2)');
+        expect(await page.textContent('.lq-sum')).toBe('Help The Overlord learn (2)');
         await page.click('.lq-sum');
         await page.waitForSelector('[data-card="2"] .lq-answer', { state: 'visible' });
         expect(await sideways(page), 'sideways scroll with the section open').toBe(0);
@@ -155,7 +155,7 @@ describe('answering in a real Chrome', () => {
       await page.locator('[data-card="1"] .lq-answer[data-answer="yes"]').click();
       await page.waitForSelector('[data-card="1"]', { state: 'detached', timeout: 20_000 });
       expect(doors.posts).toEqual([{ path: '/api/labels/1', body: { answer: 'yes' } }]);
-      await page.waitForFunction(() => document.querySelector('.lq-sum')?.textContent === 'Help the Overlord learn (1)');
+      await page.waitForFunction(() => document.querySelector('.lq-sum')?.textContent === 'Help The Overlord learn (1)');
       expect(await page.locator('[data-card="3"]').count()).toBe(1);
       expect(errors).toEqual([]);
     } finally {
@@ -182,7 +182,7 @@ describe('answering in a real Chrome', () => {
       await expect.poll(() => doors.reads, { timeout: 20_000 }).toBeGreaterThan(readsBefore);
       await page.waitForSelector('.lq-more', { timeout: 20_000 });
       expect(await page.textContent('.lq-more')).toBe('1 card could not be read just now. It comes back on a later read.');
-      expect(await page.textContent('.lq-sum')).toBe('Help the Overlord learn (2)');
+      expect(await page.textContent('.lq-sum')).toBe('Help The Overlord learn (2)');
       expect(await page.locator('[data-card="1"]').count()).toBe(0);
       expect(await page.textContent('.lq-gone')).toBe('This card was withdrawn: its question was switched off or changed.');
       await page.locator('[data-card="3"] .lq-answer[data-answer="yes"]').click();

@@ -154,7 +154,7 @@ describe('a Docs tab at a desk, in a real Chrome', () => {
         // The Docs screen sits in the pane with no column beside it: its left edge is the page's (fix round 1, A6).
         expect(f.screenLeft).toBe(0);
         expect(f.scrollX).toBe(0);
-        expect(f.title).toBe(`${NAME} · ${PROJECT} · Docs · ccrc`);
+        expect(f.title).toBe(`${NAME} · ${PROJECT} · Docs · Overlord`);
         expect(app.errors).toEqual([]);
       } finally {
         await app.ctx.close();
@@ -224,7 +224,7 @@ describe('a Docs tab below the desk width, in a real Chrome', () => {
           expect(f.nav).toBe(0);
           expect(f.sockets).toBe(0);
           expect(f.scrollX).toBe(0);
-          expect(f.title).toBe(`${NAME} · ${PROJECT} · Docs · ccrc`);
+          expect(f.title).toBe(`${NAME} · ${PROJECT} · Docs · Overlord`);
         }
         expect(app.errors).toEqual([]);
       } finally {
@@ -255,7 +255,7 @@ describe('a Docs tab below the desk width, in a real Chrome', () => {
         expect(f.screen).toBe(1);
         expect(f.sockets).toBe(0);
         expect(f.scrollX).toBe(0);
-        expect(f.title).toBe(`${NAME} · ${PROJECT} · Docs · ccrc`);
+        expect(f.title).toBe(`${NAME} · ${PROJECT} · Docs · Overlord`);
         expect(await app.page.getByRole('link', { name: /^Console/ }).count(), 'no link back drawn').toBe(0);
         // The index, then its Back: in place, to the console, and no tab opened.
         await app.page.goto(`${server!.origin}/docs`, { waitUntil: 'load' });
@@ -305,7 +305,7 @@ describe('a Docs page reached inside the console on a phone, in a real Chrome, u
         expect(f.back).toBe(0);
         expect(f.screen).toBe(1);
         expect(f.scrollX).toBe(0);
-        expect(f.title).toBe('ccrc');
+        expect(f.title).toBe('Overlord');
         expect(app.errors).toEqual([]);
       } finally {
         await app.ctx.close();

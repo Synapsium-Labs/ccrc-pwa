@@ -33,7 +33,7 @@ export const readinessWords: Readonly<Record<ReadinessWord, ReadinessWordRow>> =
   renewing: { sentence: 'The Overlord is renewing its session', tone: 'quiet' },
   degraded: { sentence: 'The Overlord is limited to chat only', tone: 'attention' },
   stranded: { sentence: 'The Overlord cannot run: no account can serve it', tone: 'dead' },
-  'dialog-open': { sentence: 'A dialog has been open in the Overlord\'s pane for 30 seconds', tone: 'attention' },
+  'dialog-open': { sentence: 'A dialog has been open in The Overlord\'s pane for 30 seconds', tone: 'attention' },
   wedged: { sentence: 'The Overlord looks stuck in a turn', tone: 'attention' },
   deaf: { sentence: 'The Overlord has not picked up your message', tone: 'attention' },
   saturated: { sentence: 'The Overlord\'s inbox is too full to be served in time', tone: 'attention' },

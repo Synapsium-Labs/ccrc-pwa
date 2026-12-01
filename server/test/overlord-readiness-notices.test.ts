@@ -21,7 +21,7 @@ describe('readinessPushOf: the dead push\'s payload', () => {
   it('with Restart: the title, the restart body, the home url, the tag, the one Restart action and the key of the row', () => {
     expect(readinessPushOf(7, true)).toEqual({
       title: 'The Overlord has stopped',
-      body: 'Questions go to you as usual. Restart it from the Overlord place.',
+      body: 'Questions go to you as usual. Restart it from the Throne Room.',
       tag: 'overlord-readiness',
       url: '/',
       actions: [{ action: 'overlord-restart', title: 'Restart' }],
@@ -32,7 +32,7 @@ describe('readinessPushOf: the dead push\'s payload', () => {
   it('without Restart: the restarting-repeatedly body and no action', () => {
     expect(readinessPushOf(7, false)).toEqual({
       title: 'The Overlord has stopped',
-      body: 'Questions go to you as usual. It is restarting repeatedly: open the Overlord place.',
+      body: 'Questions go to you as usual. It is restarting repeatedly: open the Throne Room.',
       tag: 'overlord-readiness',
       url: '/',
       actions: [],
@@ -72,7 +72,7 @@ const textOf = (item: 'stranded' | 'count' | 'hold', key: string, c: ReadinessIt
 const STRANDED: Record<StrandCause, { title: string; why: string; how: string[] }> = {
   limited: {
     title: 'The Overlord cannot run: every account in its set is limited',
-    why: 'Every account in the Overlord\'s set is at its limit, so no session of it can run until one resets.',
+    why: 'Every account in The Overlord\'s set is at its limit, so no session of it can run until one resets.',
     how: ['Wait for the earliest reset.'],
   },
   projection: {
@@ -206,7 +206,7 @@ describe('the earliest reset, three arms', () => {
 
 describe('readinessItemTextOf: the count and hold items', () => {
   const COUNT = { title: 'The Overlord has fewer than two accounts',
-    how: ['Widen its account set in Settings, or bring an account back.', 'Retiring the Overlord is the other way.'] };
+    how: ['Widen its account set in Settings, or bring an account back.', 'Retiring The Overlord is the other way.'] };
   const COUNT_WHY = 'With fewer than two accounts that can serve it, a failing account leaves it nowhere to move.';
 
   it('the count item names the count, singular and plural', () => {

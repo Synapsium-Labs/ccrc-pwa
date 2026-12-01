@@ -41,7 +41,7 @@ export function teamLinkLine(l: ProjectLinkingWire): string | null {
   if (t === undefined || t === null) return null;
   if (t.source === 'auto' && l.teamKey !== null) return `Linked automatically to ${t.teamName}: ${evidenceWords(t.evidence, l.teamKey)}.`;
   if (t.source === 'overlord' && l.teamKey !== null) {
-    return `Linked by the Overlord for you to ${t.teamName}: ${evidenceWords(t.evidence, l.teamKey)}. ${OVERLORD_LINK_WORDS.overturn}`;
+    return `Linked by The Overlord for you to ${t.teamName}: ${evidenceWords(t.evidence, l.teamKey)}. ${OVERLORD_LINK_WORDS.overturn}`;
   }
   if (t.source === 'manual' && l.teamKey === null) return 'The key was cleared here, so it is not linked automatically.';
   return null;
@@ -194,7 +194,7 @@ export const LINKING_ROW_WORDS = {
   moreShort: 'More',
   moreFor: (project: string): string => `More settings for ${project}`,
   auto: 'linked automatically',
-  overlord: 'linked by the Overlord',
+  overlord: 'linked by The Overlord',
   manual: 'set by hand',
   public: 'public',
   noTemplate: 'no PR template',

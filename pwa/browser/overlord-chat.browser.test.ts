@@ -209,7 +209,7 @@ async function check(page: Page, theme: string, width: number, errors: readonly 
   for (const r of m.inner) expect(r, 'a tick row, mark, text or server line ends inside the part').toBeLessThanOrEqual(m.chat.right + 0.5);
   for (const r of m.bubbleRights) expect(r, 'a bubble ends inside the part').toBeLessThanOrEqual(m.chat.right + 0.5);
   expect(m.pane, 'the pane turn is drawn').not.toBeNull();
-  expect(m.paneLabel).toBe("Typed in the Overlord's pane, not from the console");
+  expect(m.paneLabel).toBe("Typed in The Overlord's pane, not from the console");
   expect(m.paneGroundIsClear, 'a pane turn has no bubble ground').toBe(true);
   expect(m.pane!.left, 'a pane turn is set left, an operator bubble right').toBeLessThan(m.bubbleLeft!);
   // The Overlord's replies (PR B): drawn, inside the part's column and set left, with no bubble ground; the handled control only

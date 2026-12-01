@@ -240,17 +240,57 @@
   gap: var(--sp-4);
   min-width: 0;
 }
-.ref-bar-mark {
+/* The lockup, the face left of the wordmark (Overlord face plan, Task 8; the rebrand to Overlord, design §2.2): one unit
+   that never shrinks, its geometry the primitive's (`lockup.css`). On the phone's row, which spreads its children apart,
+   its auto margin keeps the doors at the far edge. */
+.ref-bar-mark,
+.ref-phone-mark {
   flex: none;
 }
-/* The face after the wordmark (Overlord face plan, Task 8): one 32px cell that never shrinks. On the phone's row, which
-   spreads its children apart, its auto margin keeps it beside the wordmark and the doors at the far edge. */
-.ref-bar .face-mark,
-.ref-phone-row .face-mark {
-  flex: none;
-}
-.ref-phone-row .face-mark {
+.ref-phone-mark {
   margin-right: auto;
+}
+/* THE COMPACT LOCKUP: where the desk bar's line has no room for the word, the lockup draws its character alone, and
+   the word stays for a screen reader ("Overlord" is still the mark's name). The full lockup is 168px wide at 20px type,
+   the compact one 32px, so going compact gives back 136px. Each band is the low edge of one of the bar's width steps,
+   where the step has just handed back padding (from 1000px) or whole words (from 1200px). Measured in Chromium with
+   the widest badges (refined-bar.browser.test.ts's fixture: "99+" on Waiting on you, two-digit Inbox and Runs), the
+   full lockup fits:
+   - below 1000px (6px tab padding, 12px gap) from 943px with five tabs, and from 918px with the Overlord's and the
+     Fleet's seven, so it is compact below 960;
+   - from 1000px (full padding and gap) from 1011px with five tabs and 1010px with seven, so it is compact to 1023;
+   - from 1200px (whole words, Flows a tab) from 1253px with the Overlord's eight tabs; six tabs leave 124px free at
+     1200, so only a bar holding eight tabs is compact, to 1279.
+   Everywhere else the line has room and the full lockup stays. */
+@media (max-width: 959px), (min-width: 1000px) and (max-width: 1023px) {
+  .ref-bar-mark {
+    padding-inline-start: calc(var(--lockup-t) * 1.6);
+  }
+  .ref-bar-mark > [data-wordmark] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (min-width: 1200px) and (max-width: 1279px) {
+  .ref-bar:has(> .ref-tabs > :nth-child(8)) > .ref-bar-mark {
+    padding-inline-start: calc(var(--lockup-t) * 1.6);
+  }
+  .ref-bar:has(> .ref-tabs > :nth-child(8)) > .ref-bar-mark > [data-wordmark] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 .ref-tabs {
   display: flex;

@@ -14,7 +14,7 @@ import type { ReadState } from './readState';
 
 /** One sentence per cause of Table 7.5a (`LADDER_CAUSE_MAP`), in the operator's words. */
 export const ladderCauseWords: Readonly<Record<LadderCause, string>> = {
-  'generation-degraded': 'A generation of the Overlord degraded',
+  'generation-degraded': 'A generation of The Overlord degraded',
   'off-model': 'A generation ran on a model other than the designated one',
   'rung-word-missing': 'Your rung is above what this server advertises',
   'shared-user': 'The server shares its user with other work',

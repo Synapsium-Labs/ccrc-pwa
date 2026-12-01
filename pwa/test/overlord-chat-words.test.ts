@@ -152,7 +152,7 @@ describe('the words', () => {
     const live = divider(1, 3, 0, true);
     expect(live.kind === 'divider' && [dividerWords(live), earlierWords(live)]).toEqual(['generation 3', null]);
     expect(ccrcLineWords('mail-nudge')).toBe('ccrc: mail nudge');
-    expect(PANE_TURN_WORDS).toBe("Typed in the Overlord's pane, not from the console");
+    expect(PANE_TURN_WORDS).toBe("Typed in The Overlord's pane, not from the console");
   });
 
   it('the send notices: a toggled send with no echo, a moved designation, off-shape and no answer', () => {

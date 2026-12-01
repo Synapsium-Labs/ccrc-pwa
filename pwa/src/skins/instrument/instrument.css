@@ -133,10 +133,13 @@
 .ins-home {
   padding-inline: var(--sp-1);
 }
-/* The face beside the doors (Overlord face plan, Task 8): one 32px cell that never shrinks, set off from the doors. */
+/* The face left of the wordmark door (Overlord face plan, Task 8; the rebrand to Overlord, design §2.2): one 32px cell that
+   never shrinks. The lockup's gap is 0.4 times the type size, 8px beside 20px type (`lockup.css`); here the bar's gap and
+   the home door's padding stand between the two, so the face's margin takes the difference back. The bar's left gutter is
+   the face's left edge now, which the lanes row under the line shares. */
 .ins-topbar > .face-mark {
   flex: none;
-  margin-inline: var(--sp-1) var(--sp-2);
+  margin-inline: 0 calc(var(--sp-2) - var(--sp-3) - var(--sp-1));
 }
 /* A door's count (T2e fix round 1, D-6335; since T2d, D-6330, the Inbox counts no unread mail): the pill is
    `<CountBadge>`'s (its colours are the primitive's); here it only sits on the icon's top-right corner, in both of a door's

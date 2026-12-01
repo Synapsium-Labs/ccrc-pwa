@@ -61,8 +61,10 @@ export { RoleBadge, ROLE_BADGE, type RoleBadgeProps } from './primitives/role-ba
 export { Keycap, KEYCAP, type KeycapProps } from './primitives/keycap';
 // A link inside a line of text, opening another site (D-5550).
 export { TextLink, TEXT_LINK, type TextLinkProps } from './primitives/text-link';
-// The `❯ ccrc` mark, the identity core's first item (D-5094, D-5470).
+// The `> Overlord_` mark, the identity core's first item (D-5094, D-5470; the rebrand to Overlord, design §2.1).
 export { Wordmark, WORDMARK, type WordmarkProps } from './primitives/wordmark';
+// The character beside the wordmark, as one unit: lockup L1 (the rebrand to Overlord, design §2.2).
+export { Lockup, type LockupProps, type LockupSize } from './primitives/lockup';
 // The ⌘K palette (D-5103): the overlay and its key hint. The commands are the
 // app's registry; this draws them.
 export {

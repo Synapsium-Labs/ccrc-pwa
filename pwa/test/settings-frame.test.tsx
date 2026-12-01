@@ -101,7 +101,7 @@ describe('the index and the section routes', () => {
       expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([s.title]);
       await marks[s.id]!();
       expect(screen.queryByRole('navigation', { name: 'Settings sections' })).toBeNull();
-      expect(document.title).toBe(`${s.title} · Settings · ccrc`);
+      expect(document.title).toBe(`${s.title} · Settings · Overlord`);
       cleanup();
     }
   });
@@ -493,8 +493,8 @@ describe('Settings › Overlord, only under overlord-v1', () => {
     expect(within(row('overlord')).getByText('No Overlord')).toBeInTheDocument();
     cleanup();
     renderSettings('overlord');
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Overlord']);
-    expect(document.title).toBe('Overlord · Settings · ccrc');
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['The Overlord']);
+    expect(document.title).toBe('The Overlord · Settings · Overlord');
     const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     const C = SETTINGS_CARDS.overlord;
     // W2 Settings: with their reads still in flight, the decision model draws its host card (the read's loading line) and not yet

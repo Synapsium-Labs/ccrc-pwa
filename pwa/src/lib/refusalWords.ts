@@ -898,11 +898,11 @@ export const OVERLORD_PLACE_REFUSAL_TEXT: Readonly<Record<
   'overlord-sandbox-unmet': "The Overlord's sandbox check failed, so it was not started.",
   'overlord-body-alive': 'The Overlord session in place does not measure dead, so it was not replaced.',
   'overlord-attempt-pending': 'A start is already pending on the designation. Wait for it to go live or fail.',
-  'auth-off': 'Sign-in must be on to start the Overlord.',
+  'auth-off': 'Sign-in must be on to start The Overlord.',
   'not-found': 'No Overlord is designated, so there is nothing to act on.',
   // overlord-v1's guard (call 1887): Start and a Rebind that starts a body, while a lane the body needs is not live; and Restart,
   // while the anchor slot is not live (call 1941).
-  'overlord-lanes-unarmed': 'A lane the Overlord needs is not live, so it was not started. Set it live in Settings, on the Shadow lanes card.',
+  'overlord-lanes-unarmed': 'A lane The Overlord needs is not live, so it was not started. Set it live in Settings, on the Shadow lanes card.',
 };
 
 /** How a lane the refusal names reads, in the card's words (overlord-v1's guard): the server's three readings only. */
@@ -935,13 +935,13 @@ export type OverlordDoorAct = 'start' | 'rebind' | 'restart' | 'pause' | 'lower'
 const OVERLORD_ACT_TEXT: Readonly<Record<string, Readonly<Partial<Record<OverlordDoorAct, string>>>>> = {
   'auth-off': {
     start: OVERLORD_PLACE_REFUSAL_TEXT['auth-off'],
-    rebind: 'Sign-in must be on to rebind the Overlord.',
-    restart: 'Sign-in must be on to restart the Overlord.',
-    raise: "Sign-in must be on to raise the Overlord's rung.",
-    clear: "Sign-in must be on to clear a latch of the Overlord's ladder.",
-    retire: 'Sign-in must be on to retire the Overlord.',
-    model: "Sign-in must be on to change the Overlord's model class.",
-    'account-set': "Sign-in must be on to change the Overlord's account set.",
+    rebind: 'Sign-in must be on to rebind The Overlord.',
+    restart: 'Sign-in must be on to restart The Overlord.',
+    raise: "Sign-in must be on to raise The Overlord's rung.",
+    clear: "Sign-in must be on to clear a latch of The Overlord's ladder.",
+    retire: 'Sign-in must be on to retire The Overlord.',
+    model: "Sign-in must be on to change The Overlord's model class.",
+    'account-set': "Sign-in must be on to change The Overlord's account set.",
   },
   // A forced rebind whose pair (the session and term it was offered on) the designation no longer holds (home C, ruled calls
   // 1675 and 1685). Keyed by the act: the word is also the prompt route's and every write door's, whose screens say it their
