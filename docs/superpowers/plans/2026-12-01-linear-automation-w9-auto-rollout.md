@@ -39,7 +39,8 @@ pilot is the team of ccrc's own repository). Programme `linear-hierarchy`, epic 
   (no share reads, no starts). The team in flight still finishes, and the summary and the completion record still run.
   Reshape, Return and Put back stay the operator's.
 - **Order:** the pilot's workspace first, then the others. Within a workspace, the smallest hand-edited share goes
-  first. A share above `0.2` marks a team "edited by hand", which orders the team and never excludes it.
+  first. A share above `0.2` marks a team "edited by hand", which orders the team and never excludes it. A share that
+  could not be read ranks the team last in its workspace; ranking is never an eligibility gate.
 - **One physical executor:** at most one migration does Linear writes at a time, whether it is applying or putting
   back. A Put back the operator asks for while another team runs is kept and drained before any new start.
 - A failed cutover or a put back team is never retried automatically. It never counts as migrated.
@@ -62,7 +63,9 @@ pilot is the team of ccrc's own repository). Programme `linear-hierarchy`, epic 
 ## Review Focus
 
 1. **An install whose first Reshape was an unrelated team, already done, or the pilot's key done in another
-   workspace.** Neither unlocks the lane. Pinned in Task 1 (`pilotOf`) and at the production seam in Task 5.
+   workspace, or whose release project was relinked to a done unrelated team before the first boot.** None unlocks the
+   lane: the stored migration home must prove the team was reshaped from ccrc's own project. Pinned in Task 1
+   (`pilotOf`) and at the production seam in Task 5.
 2. **A write whose outcome is unknown and whose send budget is spent.** It stays an explicit hold until a read
    reconciles it, and a later definitive refusal never turns it into a failure. Pinned in Task 2 (`issueVerdict`) and
    Task 4 ("uncertain").
@@ -71,7 +74,8 @@ pilot is the team of ccrc's own repository). Programme `linear-hierarchy`, epic 
 4. **Put back asked while another team applies, then a restart.** Exactly one reversal runs, after that apply ends and
    before any new start. Pinned in Task 2 (`executorTurn`) and Task 5.
 5. **A share read or a summary re-read refused for good, or 429 again and again.** It is bounded, shown and passed:
-   other ready teams go on, and the one summary is still raised. Pinned in Task 5.
+   other ready teams go on, the team whose share was never read is ranked last and still migrated, and the one summary
+   is still raised. Pinned in Task 1 (`rolloutOrder`) and Task 5.
 
 ---
 
@@ -97,34 +101,36 @@ pilot is the team of ccrc's own repository). Programme `linear-hierarchy`, epic 
 
 | # | Decision | Chosen, and why |
 |---|---|---|
-| P1 | The pilot's witness | Two independent measurements must agree. The release source's `owner/repo` (the repository ccrc installs and updates from) is one. A linked project's measured repository slug is the other: equal, ASCII case-insensitive, is "ccrc's own repository" (§10.2). The routing store must resolve that project, or every project so measured, to exactly one workspace and team key. That team must have at least one migration row in that workspace (the corroboration that it was reshaped). Then the lane persists the identity once (`linear_rollout.pilotWorkspaceId`, `pilotTeamKey`, `pilotProject`, `pilotAdoptedAt`), and every later gate reads the persisted identity. A later measurement that names another team holds `pilot-unproven: relinked`; it never silently switches. Evidence absent (no release source, no project measured as ccrc's own, its route unresolved, not reshaped yet) or contradictory (two teams) holds `pilot-unproven` with the reason. There is no row ordering, no hard-coded team or row, and no operator chore when the measurements exist |
-| P2 | The pilot is done | The newest row of the persisted team in its workspace is `applied`, `reportDoneAt !== null`, `putBackAskedAt === null`. A repeat Reshape of the pilot is still the pilot and needs its own completed report. A `failed` or put back newest row holds `pilot-reversed` |
+| P1 | The pilot's witness | Three things must agree before the first adoption. (a) The release source's `owner/repo` (the repository ccrc installs and updates from) equals, ASCII case-insensitive, a linked project's measured repository slug: that project is "ccrc's own" (§10.2). (b) The routing store resolves every own project to exactly one workspace and team key, T. (c) **The retained provenance agrees:** the stored migration home (`linear_migrations.project`, written at every insert since migration 114) proves T was reshaped *from an own project*. The provenance teams are the distinct (workspace, team) of every row whose `project` is an own project. Adoption needs them to be exactly {T}. A row of T for another project, with no own-project row of T, is `home-mismatch`. A row of T with no recorded home is `home-unrecorded`. Own-project rows on a team other than T (the project was relinked, before or after the first boot) are `history-contradicts`. No row at all is `not-reshaped`. So a release project relinked before the first boot to an already-done unrelated team fails closed: that team's rows carry the other project's home. Then the lane persists the identity once (`linear_rollout.pilotWorkspaceId`, `pilotTeamKey`, `pilotProject`, `pilotAdoptedAt`), and every later gate reads the persisted identity, which never switches. After adoption, a current route that names another team holds `relinked`, and an empty or unresolved own-project list does not unseat the pin. Evidence absent (no release source, no own project, its route unresolved) or contradictory (two teams) holds `pilot-unproven` with the reason. Every reason is shown. There is no row ordering, no hard-coded team or row, and no operator chore when the measurements exist |
+| P2 | The pilot is done | The newest row of the persisted team in its workspace has the persisted project as its home and is `applied`, `reportDoneAt !== null`, `putBackAskedAt === null`. The operator's genuine Done is the gate; nothing in this build marks it. A newest row with another home holds `pilot-unproven: home-mismatch`. A repeat Reshape of the pilot is still the pilot and needs its own completed report. A `failed` or put back newest row holds `pilot-reversed` |
 | P3 | Whose migration the lane acts on | Only those it started: the new nullable `linear_migrations.startedBy` (`'rollout'`; null or `'operator'` reads as the operator's). It waits behind the operator's (`by-hand`) |
 | P4 | The switch's store | The same one-row `linear_rollout`. An absent row or a null choice reads On. An unreadable row holds `unmeasured` |
-| P5 | One executor | `executorTurn(rows)`, one L1 decision used by the tick: an `applying` row first (an apply in progress finishes), then the oldest queued Put back (`putBackAskedAt` set, state `applied` or `failed`), then an `approved` row, else idle. The tick runs only that turn's Linear work. `migrationSettled` counts a queued Put back as unsettled, so `startVerdict` refuses every start, manual or automatic, until it drains. `putBackVerdict` takes `applied` or `failed` and keeps its later-row refusal; it no longer cares what else is in flight, because the request is kept and queued. Reshape and the lane both call `start` and `act` inside `coordRoutes.serial`, after a fresh routing read taken inside it |
+| P5 | One executor | `executorTurn(rows)`, one L1 decision used by the tick: an `applying` row first (an apply in progress finishes), then the queued Put back asked first (`putBackAskedAt` set, state `applied` or `failed`; the lowest `putBackAskedAt`, a tie broken by the lower row id), then an `approved` row, else idle. Every input is a stored column, so a restart picks the same turn. The tick runs only that turn's Linear work, on the existing migration lane: no second poller. There is no review stop: problems are reported, never waited on. `migrationSettled` counts a queued Put back as unsettled, so `startVerdict` refuses every start, manual or automatic, until it drains. `putBackVerdict` takes `applied` or `failed` and keeps its later-row refusal; it no longer cares what else is in flight, because the request is kept and queued. Reshape and the lane both call `start` and `act` inside `coordRoutes.serial`, after a fresh routing read taken inside it |
 | P6 | Follow-up maps | One L1 predicate, `awaitsFollowUp(m)`, for `waits` and the tick's mail and shed paths. It is false for a rollout team |
-| P7 | A write the executor gives up | An issue's write ends only when the refusal is definitive (`linearFailureClass` is `fail`, `maybeSent: false`) and a fresh read of the issue shows its `before` on the snapshot fields. A fresh read is the operation-specific evidence, so an earlier unknown attempt can never be classed as failed because a later refusal is definitive. The adopted binding is first set aside inside its key's flight (ticket put back, binding retired). Then the issue goes into the durable `report.failed`. A read showing the expected result marks the row applied. A read showing anything else marks it skipped. **Unknown** outcomes (`maybeSent: true`, `timeout`, `unreachable`, `malformed`, outside-table, a `pending` journal row, a crash between the send mark and the answer) are never terminal. Each state or comment send first increments the row's durable `after.sends`. Once `sends` reaches `MIGRATION_SEND_BUDGET` (= `PLAN_SYNC_BACKOFF_MS.length`) with no read reconciling it, nothing more is sent, and the migration holds with the reason `write-uncertain` until a read reconciles. The comment's request id and the `conflict` handling stay as they are. A relation is evidence only, as today: its send is marked before it goes, and it is never resent. An adopted binding the sync failed is treated the same way: read first, then applied, failed or skipped |
-| P8 | A hierarchy that cannot be built | A failed cutover happens when an object the apply needs has its binding failed with a definitive word: a programme, epic or checkpoint the map declares, the epic a leaf targets, or the Upkeep epic. Creates carry a request id, so an earlier create that landed answers `conflict` and binds, never fails. A binding failed `malformed` is unknown and holds `write-uncertain`. The cutover is safe to end only when no row has an unreconciled send (the P7 rule) and every unapplied adopted row is set aside in its key's flight. Then, in one transaction, the migration becomes `failed`, with `report.failure = { word, object, at }`, and an open `linear-report` item is raised ("failed cutover", with Put back and Done). There is no `finishApply`: no `planRequired`, and no `managedTeams` entry, since that selects `applied` only. Put back reverses the moves that landed (`putBackTick` from `applied` or `failed`). The lane never marks a failed report done and never restarts the team. The team stays the operator's (Reshape) |
+| P7 | A write the executor gives up | An issue's write ends only when the refusal is definitive (`linearFailureClass` is `fail`, `maybeSent: false`) and a fresh read of the issue shows its `before` on the snapshot fields. A fresh read is the operation-specific evidence, so an earlier unknown attempt can never be classed as failed because a later refusal is definitive. The adopted binding is first set aside inside its key's flight (ticket put back, binding retired). Then the issue goes into the durable `report.failed`. A read showing the expected result marks the row applied. A read showing anything else marks it skipped. **Unknown** outcomes (`maybeSent: true`, `timeout`, `unreachable`, `malformed`, outside-table, a `pending` journal row, a crash between the send mark and the answer) are never terminal. **Comment and state progress are kept apart** on the move row: `after.commented` is set once the comment answers ok or `conflict` (the request id makes `conflict` a comment made already, a success, as today), and the comment is then never resent; `after.commentSends` and `after.stateSends` each count their own sends. Each send first increments its own counter durably. A `rate-limited` answer `from: 'share'` is the share limiter's refusal before any call, proven unsent, so it gives its mark back and spends no budget. Once a counter reaches `MIGRATION_SEND_BUDGET` (= `PLAN_SYNC_BACKOFF_MS.length`) with no read reconciling it, nothing more of that kind is sent, and the migration holds with the reason `write-uncertain` until a read reconciles. A row whose evidence is missing after a restart (a mark with no reconciling read) is unknown and holds, never terminal. A relation is evidence only, as today: its send is marked before it goes, and it is never resent. An adopted binding the sync failed is treated the same way: read first, then applied, failed or skipped |
+| P8 | A hierarchy that cannot be built | A failed binding does not prove a create was never sent: the sync fails a binding after a `malformed` or outside-table answer that may have landed. So the proof goes through **the sync's existing create recovery**. When an object the apply needs (a programme, epic or checkpoint the map declares, the epic a leaf targets, or the Upkeep epic) has its binding `failed`, the migration first persists `report.cutoverProbe = { object, bindingId, word, requeuedAt }` and returns the binding through the one requeue writer (`requeueFailed`, `requeueVerdict`'s `to`: `pending` with no Linear id, `bound` with one). The sync's next step for it then recovers as it does after any crash (C2'): it adopts ccrc's own object at the create's request id, or resends the create with that id, so a create that landed answers `conflict` and binds. Proof is a binding failed again with `failedAt > requeuedAt` and a definitive word (class `fail`, and not `malformed` or an outside-table `unreachable`). A bound binding ends the probe and the apply goes on. A second maybe-sent failure, a pending binding, or a probe the report does not hold (after a restart) holds `write-uncertain`; nothing is invented. One probe per object. The cutover may then end only when no row has an unreconciled send (the P7 rule) and every pending writer is fenced: each unapplied adopted row is set aside, and the final transaction runs inside the flight of every key the migration's unapplied entries name, so no write of the sync or of this migration is mid-call. Then, in one transaction, the migration becomes `failed`, with `report.failure = { word, object, at }`, and an open `linear-report` item is raised ("failed cutover", with Put back and Done). There is no `finishApply`: no `planRequired`, and no `managedTeams` entry, since that selects `applied` only, and the settlement itself enables neither. Put back reverses the moves that landed (`putBackTick` from `applied` or `failed`). The lane never marks a failed report done and never restarts the team. The team stays the operator's (Reshape) |
 | P9 | Issue failures | A team whose issues failed under P7 but whose hierarchy stands finishes `applied`: "migrated with issue failures", a success, listed in its report and the summary |
-| P10 | Ranking reads | Only ready teams are read: route resolved, owner live, not migrated, failed or put back. A read is at most `MIGRATION_CALLS_PER_TICK` pages a tick, only while the lane is not resting. The cursor is kept in memory. A non-rate refusal defers the team (`linear_rollout_shares` with word `deferred`, `attempts`, `retryAt`, backoff `SHARE_RETRY_MS = [5 min, 15 min, 1 h, 6 h]`). Other ready teams go on, and a deferred team is retried when due. After `SHARE_READ_ATTEMPTS = 4` the share is final `unreadable`, and the team is listed unresolved ("its issues could not be read") and never started by the lane. A 429 honours Retry-After and counts no attempt. Before a share is stored, the team is re-proved, under fresh routes, to be the same resolved, remaining team. A final row (`measured`, `too-many`, `unreadable`) is never replaced |
-| P11 | The summary | It is raised once, when nothing is in flight, no team is ready or due for a share read, and the bounded re-reads are done. It lists each team as migrated, migrated with issue failures, failed cutover, put back, waiting for an owner, or unresolved, with the five problems. Re-reads: up to `REREAD_ATTEMPTS = 3` per closed issue, each one counted, a 429 included. After that, or on a non-rate refusal, it is `unknown`. A team that becomes ready during collection starts first, because the step order puts start before collect. Before a sample is stored, the row is re-proved (still the team's newest, still `applied`, no Put back asked, key still absent), and only that key is merged into the fresh report |
-| P12 | Completion (`teams-migrated`) | `linear_rollout.completedAt` is written once, in the serialiser, from fresh facts. The routing is fully measured. Every linked team, the pilot included, resolves. Every team's newest row is `applied` with its report done. No team is unresolved or waiting. Failed cutovers and put back teams never count. It is written in the summary's transaction when already true, or by a later tick when a team that was waiting or unresolved later migrates. It raises no second summary. Status `complete`. The first post-pilot success (a rollout row `applied` with its report done) is separate, earlier evidence |
+| P10 | Ranking reads | **A share only ranks; it never gates.** The gates stay routing, a live owner and the map. Only ready teams are read: route resolved, owner live, not migrated, failed or put back. A read is at most `MIGRATION_CALLS_PER_TICK` pages a tick. The cursor is kept in memory. A refusal defers that team (`linear_rollout_shares` with word `deferred`, `attempts`, `retryAt`, backoff `SHARE_RETRY_MS = [5 min, 15 min, 1 h, 6 h]`), and other ready teams are measured and started meanwhile. A 429 is honoured (its `retryAt` is at least the Retry-After) and counts as an attempt too, so a read refused again and again cannot hold every other team. After `SHARE_READ_ATTEMPTS = 4` the share is final `unmeasured`: the team ranks last in its workspace, after `too-many` (the page cap), with its share shown as not measured, and it is started like any other. Before a share is stored, the team is re-proved, under fresh routes, to be the same resolved, remaining team. A final row (`measured`, `too-many`, `unmeasured`) is never replaced |
+| P11 | The summary | Owner items come first: once the pilot is done and the switch is On, each remaining team with no live owner has the existing owner item raised once (`raiseOwnerItemOnce`, which is idempotent) whatever else holds (a team in flight, a queued Put back, nobody able to start), and the status shows `waiting-owner` when nothing else is going on. Off raises none, since it starts nothing. The summary is raised once, when nothing is in flight, no team is ready or due for a share read, and the bounded re-reads are done. It is a point-in-time snapshot: a team still waiting or unresolved is listed as such, never as a success. It lists each team as migrated, migrated with issue failures, failed cutover, put back, waiting for an owner, or unresolved, with the five problems. Re-reads: up to `REREAD_ATTEMPTS = 3` per closed issue, each one counted, a 429 included. After that, or on a non-rate refusal, it is `unknown`. A team that becomes ready during collection starts first, because the step order puts start before collect. Before a sample is stored, the row is re-proved (still the team's newest, still `applied`, no Put back asked, key still absent), and only that key is merged into the fresh report |
+| P12 | Completion (`teams-migrated`) | `linear_rollout.completedAt` is written once, in the serialiser, from fresh facts, never from the summary's snapshot. The routing is fully measured. Every linked team, the pilot included, resolves. Every team's newest row is `applied` with its report done. No team is unresolved or waiting. Failed cutovers and put back teams never count. It is written in the summary's transaction when already true, or by a later tick when a team that was waiting or unresolved later migrates. It raises no second summary. Status `complete`. The first post-pilot success (a rollout row `applied` with its report done) is separate, earlier evidence |
 | P13 | Put back after the lane's Done | A settled `linear-report` item keeps Put back (not Done) while its migration is `applied`. It is reachable from the project row's link, the item page and the summary. A failed cutover's report stays open |
 | P14 | The switch's door | `POST /api/hierarchy/rollout` `{ value }`: session-gated, no box token, no account gate, the `auto-tickets` door's shape |
 
 ## Deviations found
 
-The numbers are issued at the go and filled in here. The task note cites them. No commit is made before then.
+Issued at the go (2026-12-01), in this order. The task note cites them.
 
-- **rollout-lane.** The rollout lane, its proven pilot (P1, P2) and `startedBy` (P3). The switch row, the pilot
-  witness, the summary and the completion record (P4, P11, P12). The ready-only, deferred and bounded share reads
-  (P10). This replaces the spec's pilot ("the oldest applied row with its report done"), which a later or unrelated
-  done row could satisfy.
-- **rollout-executor.** One executor turn, with Put back queued and drained before a start (P5). One follow-up
-  predicate (P6). Terminal issue outcomes proved by a read, and the send budget that ends in an explicit hold (P7). The
-  failed-cutover writer, with Put back from `failed` (P8, P9). The plan sync's failure table becomes an L1 function the
-  sync and the migration share. Rate-limited says `share` or `linear`.
-- **rollout-console.** The switch's door and status. Put back on a settled report (P13, P14).
+- **D-9221 (rollout-lane).** The rollout lane, its proven pilot (P1, P2) and `startedBy` (P3). The switch row, the
+  pilot witness, the summary and the completion record (P4, P11, P12). The ready-only, deferred and bounded share reads,
+  which only rank and never gate (P10). This replaces the spec's pilot ("the oldest applied row with its report done"),
+  which a later or unrelated done row could satisfy, and a pilot proved by a current link alone, which a relink before
+  the first boot could satisfy.
+- **D-9222 (rollout-executor).** One executor turn, with Put back queued by request time and drained before a start
+  (P5). One follow-up predicate (P6). Terminal issue outcomes proved by a read, separate comment and state progress, and
+  the send budget that ends in an explicit hold (P7). The failed-cutover writer, proved through the sync's own create
+  recovery and fenced before it ends, with Put back from `failed` (P8, P9). The plan sync's failure table becomes an L1
+  function the sync and the migration share. Rate-limited says `share` or `linear`.
+- **D-9223 (rollout-console).** The switch's door and status. Put back on a settled report (P13, P14).
 
 ---
 
@@ -175,22 +181,24 @@ other path is claimed by this run at the go.
   - `MIGRATION_STARTERS = ['operator', 'rollout']`. `type RolloutChoice = AutoTicketChoice`.
   - `ROLLOUT_WORDS = ['unmeasured', 'pilot-unproven', 'pilot-open', 'pilot-reversed', 'migrating', 'by-hand', 'off', 'measuring', 'waiting-owner', 'waiting-share', 'collecting', 'summarised', 'complete']`.
   - `ROLLOUT_HOLDS = ['map-waiting', 'owner-missing', 'live-wave', 'write-uncertain', 'put-back-queued', 'applying']`.
-  - `PILOT_UNPROVEN_WHY = ['no-release-source', 'no-own-project', 'own-route-unresolved', 'contradictory', 'not-reshaped', 'relinked']`.
-  - `ROLLOUT_SHARE_WORDS = ['measured', 'too-many', 'deferred', 'unreadable']`.
+  - `PILOT_UNPROVEN_WHY = ['no-release-source', 'no-own-project', 'own-route-unresolved', 'contradictory', 'not-reshaped', 'home-mismatch', 'home-unrecorded', 'history-contradicts', 'relinked']`.
+  - `ROLLOUT_SHARE_WORDS = ['measured', 'too-many', 'deferred', 'unmeasured']`.
   - `interface RolloutStatus { word; hold: RolloutHold | null; why: PilotUnprovenWhy | null; team: string | null; next: string | null; waitingOwner: string[]; waitingShare: string[]; unresolved: string[]; summaryItemId: number | null; completedAt: number | null }`.
   - `HierarchyAnswer.rollout?: { value; updatedAt; status: RolloutStatus }`.
   - On `MigrationView`: `startedBy?`, and on its `report`: `failed?: { identifier; word; at }[]`, `failure?: { word; object; at }`, `rateLimited?`, `reread?: Record<string, 'reopened' | 'closed' | 'unknown'>`.
   - Every new word goes into `isPlanKebab`.
 - `rolloutPolicy.ts`, over plain data. The L4 caller resolves the routes, owners, slugs and marks:
-  - `RolloutRow { id; workspaceId; teamKey; state; startedBy; itemId; reportItemId; reportDoneAt; putBackAskedAt; waitingWhy: MigrationWaitingWhy[] }`.
+  - `RolloutRow { id; workspaceId; teamKey; project: string | null; state; startedBy; itemId; reportItemId; reportDoneAt; putBackAskedAt; waitingWhy: MigrationWaitingWhy[] }`. `project` is the stored migration home.
   - `PilotEvidence { release: { owner: string; repo: string } | null; ownProjects: { project: string; route: { workspaceId: string; teamKey: string } | 'unresolved' }[]; persisted: { workspaceId; teamKey; project } | null }`. `ownProjects` lists the projects whose measured slug equals the release source.
-  - `pilotOf(e: PilotEvidence, rows: readonly RolloutRow[]): { kind: 'unproven'; why: PilotUnprovenWhy } | { kind: 'adopt'; pilot: { workspaceId; teamKey; project } } | { kind: 'open' | 'reversed' | 'done'; pilot; rowId: number }`. With a pilot persisted, a measured `ownProjects` route naming another team is `relinked`, and an empty or unresolved list does not unseat it. With none persisted, it adopts only from exactly one distinct resolved team that has a row in its workspace. The newest row of that team in that workspace decides `open`, `reversed` or `done`.
+  - `pilotOf(e: PilotEvidence, rows: readonly RolloutRow[]): { kind: 'unproven'; why: PilotUnprovenWhy } | { kind: 'adopt'; pilot: { workspaceId; teamKey; project } } | { kind: 'open' | 'reversed' | 'done'; pilot; rowId: number }`.
+    - With a pilot persisted, a measured `ownProjects` route naming another team is `relinked`, and an empty or unresolved list does not unseat it. The newest row of the pinned team in its workspace decides `open`, `reversed` or `done`, and a newest row whose `project` is not the pinned project is `home-mismatch`.
+    - With none persisted, P1's order: `no-release-source`, `no-own-project`, `own-route-unresolved`, `contradictory` (two routed teams), then provenance over the rows whose `project` is an own project: none, and T has rows with a null home, is `home-unrecorded`; none, and T has rows of another home, is `home-mismatch`; none at all is `not-reshaped`; any on a team other than T is `history-contradicts`; exactly {T} adopts.
   - `TeamRef { workspaceId; teamKey; project }`. `TeamShare { workspaceId; teamKey; open; unmarked; word; attempts; retryAt: number | null }`.
-  - `TeamsRead { ready; noOwner; ownerUnmeasured; unresolved: { teamKey: string; why: 'team-ambiguous' | 'no-slot' | 'share-unreadable' }[] }`, or `{ unmeasurable: true }`.
-  - `rolloutOrder(ready, shares, pilotWorkspace, now): { measure: TeamRef | null; pick: TeamRef | null; waitingShare: TeamRef[] }`. Workspaces go in order: the pilot's, then by id. In the first workspace holding a ready team that is measurable or due:
+  - `TeamsRead { ready; noOwner; ownerUnmeasured; unresolved: { teamKey: string; why: 'team-ambiguous' | 'no-slot' }[] }`, or `{ unmeasurable: true }`. A share never makes a team unresolved.
+  - `rolloutOrder(ready, shares, pilotWorkspace, now): { measure: TeamRef | null; pick: TeamRef | null; waitingShare: TeamRef[] }`. Workspaces go in order: the pilot's, then by id. In the first workspace holding a ready team that can be measured or picked now (a workspace whose only ready teams are deferred and not due is passed over, so a ranking read never holds the next workspace):
     - `measure` is its first team, by key, with no share, or deferred and due.
-    - `pick` is the team with the lowest `unmarked / open` once every non-deferred ready team there is measured. `too-many` comes after `measured`, and ties go by key.
-    - Deferred, not-yet-due teams are `waitingShare`, never measured or picked. An `unreadable` share is excluded by the caller and listed unresolved.
+    - `pick` is chosen once no team there is still to measure: `measured` teams by the lowest `unmarked / open`, then `too-many`, then `unmeasured`, ties by key. A deferred, not-yet-due team does not stop the pick.
+    - Deferred, not-yet-due teams are `waitingShare`, never measured or picked yet.
   - `rolloutComplete(f): boolean` (P12), over `RolloutFacts`.
   - `rolloutStep(f: RolloutFacts): { step: RolloutStep; ownerItems: TeamRef[]; status: RolloutStatus }`.
   - `RolloutFacts { choice; pilot: ReturnType<typeof pilotOf>; rows; teams; shares; ownerLive(ws, key): boolean | null; summaryItemId; completedAt; collectLeft: number; now }`.
@@ -201,17 +209,18 @@ other path is claimed by this run at the go.
 The step order: the first that matches wins.
 1. `choice` is `unreadable`, or `teams.unmeasurable`: hold `unmeasured`.
 2. `pilot`: `unproven` holds `pilot-unproven` (with `why`). `adopt` adopts (once). `open` holds `pilot-open`, and `reversed` holds `pilot-reversed`.
-3. **An unsettled row** (by P5's `migrationSettled`):
+3. `ownerItems` is computed here, before any hold below, when `choice === 'on'`: the remaining (rule 5's set) `noOwner` teams. Every later answer carries it, holds included.
+4. **An unsettled row** (by P5's `migrationSettled`):
    - **A rollout row, `proposed`, with `itemId`:** approve.
    - **A rollout row, `applied`, with `reportDoneAt === null`, `putBackAskedAt === null` and `reportItemId`:** done.
    - **Any other rollout row:** hold `migrating`, with the `hold` reason. Its owner is not live: `owner-missing`; otherwise `map-waiting`. Then, from its waiting reasons, `live-wave` or `write-uncertain`. A queued Put back: `put-back-queued`. Otherwise `applying`.
    - **An operator's row:** hold `by-hand`.
    - The switch does not stop this rule.
-4. `remaining` is the resolved teams, less the pilot team, less teams with any `applied`, `failed` or `put-back` row. `ownerItems` is the remaining `noOwner` teams.
-5. If `choice === 'on'`: `rolloutOrder(remaining ready)`. `measure` measures (`measuring`), and `pick` starts.
-6. If `summaryItemId === null`: when no remaining team is ready or due (`waitingShare` empty) and nothing is in flight, `collectLeft > 0` collects. Otherwise summarise.
-7. If `completedAt === null` and `rolloutComplete(f)`: complete.
-8. Hold: `complete`, `summarised`, `waiting-owner`, `waiting-share` or `off`, whichever applies.
+5. `remaining` is the resolved teams, less the pilot team, less teams with any `applied`, `failed` or `put-back` row.
+6. If `choice === 'on'`: `rolloutOrder(remaining ready)`. `measure` measures (`measuring`), and `pick` starts.
+7. If `summaryItemId === null`: when no remaining team is ready or due (`waitingShare` empty) and nothing is in flight, `collectLeft > 0` collects. Otherwise summarise.
+8. If `completedAt === null` and `rolloutComplete(f)`: complete.
+9. Hold: `complete`, `summarised`, `waiting-owner`, `waiting-share` or `off`, whichever applies.
 
 - [ ] **Step 1: Write the failing table tests.** Each test name is its guard, and each names its red assertion.
   - `pilotOf`:
@@ -221,7 +230,11 @@ The step order: the first that matches wins.
     - **"two own projects on two teams":** `contradictory`.
     - **"own route unresolved":** `own-route-unresolved`.
     - **"not reshaped yet":** `not-reshaped`.
-    - **"adopt once, then a relink holds":** persisted TEAM-A, measured TEAM-C, gives `relinked`.
+    - **"adopt once, then a relink holds"** (post-adoption relink): persisted TEAM-A, measured TEAM-C, gives `relinked`.
+    - **"a relink before the first boot to a done unrelated team fails closed"** (pre-adoption relink): project-a was reshaped on TEAM-A (row home project-a, report open) and is now routed to TEAM-X, whose only row is done with home project-x. `expect(r).toEqual({ kind: 'unproven', why: 'history-contradicts' })`.
+    - **"the routed team was reshaped only from another project":** TEAM-X has a done row with home project-x and no own-project row anywhere. `home-mismatch`.
+    - **"a row with no recorded home is unproven, not inferred":** `home-unrecorded`.
+    - **"the pinned team's newest row from another project":** `home-mismatch`, not `done`.
     - **"persisted survives an unlinked project":** the persisted pilot is still read.
     - **"a repeat attempt needs its own done report":** an earlier row is done, then put back, and the newest row is open. `open`. Once the newest row's report is done: `done`.
     - **"reportDoneAt null is open, set is done".**
@@ -230,12 +243,15 @@ The step order: the first that matches wins.
     - "share ascending, `too-many` after".
     - "a deferred team not yet due is skipped and another ready team is measured and picked": `expect(o.pick?.teamKey).toBe('TEAM-C'); expect(o.waitingShare.map(k)).toEqual(['TEAM-B'])`.
     - "due again: measured before pick".
+    - **"an unmeasured share ranks last and is still picked":** TEAM-B `unmeasured`, TEAM-C `too-many`, TEAM-D `measured`. Picks go D, C, B: `expect(order).toEqual(['TEAM-D', 'TEAM-C', 'TEAM-B'])`.
+    - **"a workspace whose only ready team waits for its share does not hold the next":** `expect(o.pick?.workspaceId).toBe('ws-b')`.
     - "ties by key".
   - `rolloutStep`:
     - "nothing before the pilot is done".
     - "off finishes the team in flight".
     - "off starts and measures nothing, but summarises".
     - "no live owner: not measured, not picked, owner item listed, and the next ready team starts".
+    - **"the owner item is listed while nobody can start":** the only remaining team has no owner, and another team is in flight. `expect(s.ownerItems.map(k)).toEqual(['TEAM-B']); expect(s.step.kind).toBe('hold')`. With nothing in flight: `status.word === 'waiting-owner'`, still listed.
     - "a team that becomes ready during collection starts before collect".
     - "failed cutover and put back teams are never started".
     - "a queued Put back holds every start": `status.hold === 'put-back-queued'`.
@@ -250,13 +266,16 @@ The step order: the first that matches wins.
   - pilot = lowest row ("an unrelated first done row…").
   - match on the key only ("same key in another workspace…").
   - re-adopt on a relink ("…a relink holds").
+  - adopt from the current route and any row of its team, ignoring the stored home ("a relink before the first boot…").
   - use any done row of the team ("a repeat attempt…").
   - measure a deferred, not-yet-due team ("a deferred team…").
+  - exclude an `unmeasured` share ("an unmeasured share ranks last…").
+  - compute owner items after the in-flight hold ("the owner item is listed while nobody can start").
   - collect before start ("…starts before collect").
   - count a failed cutover as migrated ("complete is false…").
   - drop the queued Put back check ("a queued Put back…").
 - [ ] **Step 5: Run green**, adding `test/single-definition/plan.test.ts` and `test/rings/outward-edges.test.ts`.
-- [ ] **Step 6: Commit:** `feat(linear): the rollout's decider and words (D-<rollout-lane as issued>)`.
+- [ ] **Step 6: Commit:** `feat(linear): the rollout's decider and words (D-9221)`.
 
 ### Task 2: The executor's shared rules (L1)
 
@@ -267,21 +286,25 @@ The step order: the first that matches wins.
 **Interfaces (produced):**
 - `MigrationFacts` gains `putBackAskedAt` and `startedBy`.
 - `migrationSettled(m)` is true for `put-back`, or for `failed` or `applied` with no Put back asked, where `applied` also needs `reportDoneAt !== null`.
-- `executorTurn(rows): { kind: 'apply' | 'put-back'; id: number } | { kind: 'idle' }`. An `applying` row comes first (the lowest id if, impossibly, there are two). Then the oldest `putBackAskedAt` row in `applied` or `failed`. Then the lowest-id `approved` row.
+- `executorTurn(rows): { kind: 'apply' | 'put-back'; id: number } | { kind: 'idle' }`. An `applying` row comes first (the lowest id if, impossibly, there are two). Then the `applied` or `failed` row with the lowest `putBackAskedAt`, a tie broken by the lower id. Then the lowest-id `approved` row.
 - `putBackVerdict(m, rows)` admits `applied` or `failed`. The later-row refusal stays.
 - `awaitsFollowUp(m)` is false for `startedBy === 'rollout'`.
 - `linearFailureClass(out): 'hold' | 'outside-grammar' | 'not-configured' | 'unauthorised' | 'fail'`. It is `onFailure`'s switch, moved as is.
 - `issueVerdict(o: { refusal: { word; maybeSent: boolean; outsideTable?: true } | null; sends: number; read: IssueSnapshot | 'gone' | 'unread'; before: IssueSnapshot; expect: Partial<IssueSnapshot> }): 'applied' | 'terminal' | 'skip' | 'resend' | 'hold'`.
   - A read that matches `expect` is `applied`.
-  - A read that matches `before` with a definitive refusal (class `fail`, `maybeSent: false`) is `terminal`. It is `resend` when there is no definitive refusal and `sends < MIGRATION_SEND_BUDGET`. Otherwise it is `hold`.
+  - A read that matches `before` with a definitive refusal (class `fail`, `maybeSent: false`) is `terminal`. It is `resend` when there is no definitive refusal and `sends < MIGRATION_SEND_BUDGET`. Otherwise it is `hold`. `sends` is the counter of the write in question (`commentSends` or `stateSends`), never their sum.
   - `unread` is `hold`.
   - `gone`, or anything else, is `skip`.
   - The read always comes first, so an unknown earlier attempt is never classed as failed by a later definitive refusal.
-- `cutoverVerdict(o: { failedObject: { word: string; object: string } | null; unreconciled: number; unfenced: number }): 'fail' | 'hold' | 'go-on'`. It is `fail` only with a definitive failed object and both counts zero. With a failed object otherwise, it is `hold`. With none, it is `go-on`.
+- `cutoverVerdict(o: { failed: { object: string; bindingId: number; word: string; failedAt: number; hasLinearId: boolean } | null; probe: { object: string; bindingId: number; requeuedAt: number } | null; unreconciled: number; unfenced: number }): { kind: 'go-on' } | { kind: 'probe'; to: 'pending' | 'bound' } | { kind: 'hold' } | { kind: 'fail'; failure: { word; object } }`.
+  - No failed object: `go-on` (a probe whose binding came back bound has ended).
+  - A failed object with no probe for that binding: `probe`, `to` by `requeueVerdict`'s rule (`bound` with a Linear id, else `pending`).
+  - A probe, and the binding failed again with `failedAt > requeuedAt` and a definitive word (`linearFailureClass` is `fail`, and the word is neither `malformed` nor an outside-table `unreachable`): `fail` only when both counts are zero, else `hold`.
+  - A probe, and the binding failed with a maybe-sent word, or with `failedAt <= requeuedAt`: `hold`. A probe is never sent twice.
 - `failedReportItemInput(migrationId, team, counts, failure): RaiseItemInput`: verb `linear-report`, the title `Linear migration failed for team ${team}`, and a `why` naming the object and its word and saying Put back reverses the moves that landed.
 - `ISSUE_MOVE_FIELDS = ['teamKey', 'projectId', 'milestoneId', 'parentId']`.
 
-- [ ] **Step 1: Pin `onFailure` per word**, green on the old code. Commit it alone: `test(linear): pin the plan sync's failure table before the move (D-<rollout-executor as issued>)`.
+- [ ] **Step 1: Pin `onFailure` per word**, green on the old code. Commit it alone: `test(linear): pin the plan sync's failure table before the move (D-9222)`.
 - [ ] **Step 2: Write the failing tests:**
   - "a queued Put back on a settled report holds every start": `expect(startVerdict(rows, 'TEAM-C', 'ws-a')).toMatchObject({ ok: false, word: 'migration-in-flight' })`.
   - **"executorTurn: an applying row finishes before a queued Put back":** `expect(executorTurn([applyingB, askedA])).toEqual({ kind: 'apply', id: B })`.
@@ -290,7 +313,14 @@ The step order: the first that matches wins.
   - "Put back from failed".
   - "awaitsFollowUp is false for a rollout team".
   - **`issueVerdict`, table:** "maybe-sent, budget spent, read shows before: hold, never terminal": `expect(v).toBe('hold')`. "Definitive after an unknown attempt, read shows expect: applied". "Definitive, read shows before: terminal". "Unread: hold".
-  - **`cutoverVerdict`:** "an unreconciled send holds": `expect(cutoverVerdict({ failedObject, unreconciled: 1, unfenced: 0 })).toBe('hold')`.
+  - **`cutoverVerdict`:**
+    - **"a failed binding is probed through recovery before it proves anything":** `expect(cutoverVerdict({ failed: fE2, probe: null, unreconciled: 0, unfenced: 0 })).toEqual({ kind: 'probe', to: 'pending' })`.
+    - **"a maybe-sent failure after the probe holds":** word `malformed`, `failedAt > requeuedAt`. `{ kind: 'hold' }`.
+    - **"a failure older than the probe proves nothing":** `failedAt <= requeuedAt`. `{ kind: 'hold' }`.
+    - **"a definitive failure after the probe with an unreconciled send holds":** `unreconciled: 1`. `{ kind: 'hold' }`.
+    - "a definitive failure after the probe, fenced: fail".
+    - "the binding bound again: go-on".
+  - **"executorTurn: Put back by request time, ties by id":** two asked rows at the same `putBackAskedAt`. `expect(executorTurn([asked7, asked5])).toEqual({ kind: 'put-back', id: 5 })`.
   - "linearFailureClass answers the sync's table".
   - "ISSUE_MOVE_FIELDS ⊂ OWNED_FIELDS.issue".
 - [ ] **Step 3: Run them and see them fail**, then implement, then run green: `ccrc test -- ./node_modules/.bin/vitest run --maxWorkers=2 test/migration-policy.test.ts test/plan-sync-policy.test.ts test/plan-sync.test.ts test/migration-putback.test.ts`.
@@ -299,8 +329,11 @@ The step order: the first that matches wins.
   - a Put back turn before an applying row.
   - `issueVerdict` terminal without the read.
   - `cutoverVerdict` ignoring `unreconciled`.
+  - `cutoverVerdict` failing without a probe ("a failed binding is probed…").
+  - `cutoverVerdict` accepting a maybe-sent word ("a maybe-sent failure after the probe holds").
+  - the Put back tie broken by the higher id.
   - `awaitsFollowUp` without `startedBy`.
-- [ ] **Step 5: Commit:** `feat(linear): one executor turn, read-proved terminals, and the shared failure table (D-<rollout-executor>)`.
+- [ ] **Step 5: Commit:** `feat(linear): one executor turn, read-proved terminals, and the shared failure table (D-9222)`.
 
 ### Task 3: The stored facts
 
@@ -317,21 +350,22 @@ The step order: the first that matches wins.
 - `adoptRolloutPilot(p, at)`. It throws if a pilot is already set.
 - `recordRolloutSummaryInTx(itemId, at)`. It throws if a summary is already set.
 - `recordRolloutCompleteInTx(at)`. It throws if completion is already set.
-- `teamSharesOf()` and `writeTeamShare(s)`. The one writer of the shares: it never replaces a final row (`measured`, `too-many` or `unreadable`).
+- `teamSharesOf()` and `writeTeamShare(s)`. The one writer of the shares: it never replaces a final row (`measured`, `too-many` or `unmeasured`).
 - `insertMigration({ …, startedBy? })`.
-- `MigrationReport` gains `failed?`, `failure?`, `rateLimited?`, `reread?` and `rereadTries?`, written by `setMigration` as today.
+- `MigrationReport` gains `failed?`, `failure?`, `cutoverProbe?`, `rateLimited?`, `reread?` and `rereadTries?`, written by `setMigration` as today.
+- `migrationsOf` answers `startedBy` beside `project`.
 
 - [ ] **Step 1: Write the failing tests:**
   - "a missing row reads on".
   - "a bad choice is unreadable".
   - "the pilot is adopted once": the second call throws, and the first stays.
   - "the summary and completion are recorded once".
-  - "a final share is never replaced; a deferred share becomes final".
+  - "a final share is never replaced; a deferred share becomes final `unmeasured`".
   - "startedBy round-trips".
   - The `coord-db.test.ts` rewind case.
 - [ ] **Step 2: Run them and see them fail**, then implement, then run green: `ccrc test -- ./node_modules/.bin/vitest run --maxWorkers=2 test/plan-store-rollout.test.ts test/coord-db.test.ts test/plan-store.test.ts`.
 - [ ] **Step 3: Prove red-first.** Mutants: drop each of the three once-throws, and make a final share replaceable.
-- [ ] **Step 4: Commit:** `feat(linear): the rollout's stored facts (D-<rollout-lane>)`.
+- [ ] **Step 4: Commit:** `feat(linear): the rollout's stored facts (D-9221)`.
 
 ### Task 4: The executor
 
@@ -343,13 +377,16 @@ and `server/test/hierarchy-routes.test.ts`.
 **Interfaces:**
 - `CcrcOpOutcome`'s rate arm requires `from: 'share' | 'linear'`. Every constructor is updated (about 34).
 - `tick()` runs `mailForMap` for proposing rows and follow-ups through `awaitsFollowUp`. Then it runs exactly one `executorTurn`: `applyTick` or `putBackTick`.
-- **Sends.** Before each state or comment send, `setMove(row.id, { after: { ...after, sends: sends + 1 } })`. A relation is marked `related: 'sent'` before it is sent and is never resent.
+- **Sends.** Before a comment send, `setMove(row.id, { after: { ...after, commentSends: n + 1 } })`; before a state send, the same with `stateSends`. An ok or `conflict` comment answer sets `after.commented: true`, and a commented row never sends its comment again. A `rate-limited` answer `from: 'share'` writes the counter back to `n` (proven unsent). A relation is marked `related: 'sent'` before it is sent and is never resent.
 - **Reconcile and terminals.**
   - A row with no `appliedAt`, an earlier send, or a refusal: read it, then `issueVerdict`. `applied` stamps it. `terminal` adds the issue to `report.failed` (`setAsideAdopted` first for an adopted row, inside its key's flight, and the closer's row is `givenUp`). `skip` lists it skipped, as today. `resend` sends again. `hold` sets `waitingWhy[identifier] = 'write-uncertain'` and sends nothing.
   - An adopted row whose binding the sync failed is read first, the same way.
   - A missing directory state holds `no-state`.
-- **Cutover.** Each tick computes `failedObject`: the first declared, targeted or Upkeep object whose binding in this workspace is `failed` with a definitive word. A binding failed `malformed` is a hold. It also computes `unreconciled` (rows with `sends > 0` and no `appliedAt`, `givenUp` or set-aside) and `unfenced` (unapplied adopted rows not yet set aside). Entries under the failed object are not written. Before `cutoverVerdict`, the tick sets aside each unapplied adopted row inside its key's flight. `fail`, in one `coord.raiseItemWithMail(failedReportItemInput(...))` transaction, does `setMigration(m.id, ['applying'], { state: 'failed', report: { ...report, failure } })` and sets `reportItemId`. Neither `finishApply` nor `setPlanRequired` runs.
-- **Put back.** `putBackTick` runs from `applied` or `failed` and moves to `put-back`. Done accepts `failed`.
+- **Cutover.** Each tick finds `failed`: the first declared, targeted or Upkeep object whose binding in this workspace is `failed`, with its `failedAt` and whether it has a Linear id. It also computes `unreconciled` (rows with a send counter above zero and no `appliedAt`, `givenUp` or set-aside) and `unfenced` (unapplied adopted rows not yet set aside). Entries under the failed object are not written. Then `cutoverVerdict`:
+  - `probe`: one transaction writes `report.cutoverProbe` and calls `requeueFailed({ bindingId, to })`, then marks the object's programme sync due. The sync's own step recovers it (C2', the create's request id). Nothing else is sent for that object.
+  - `hold`: `waitingWhy` gains `write-uncertain` for the object; nothing is sent.
+  - `fail`: first the tick sets aside each unapplied adopted row inside its key's flight. Then, nested inside the flights of every key the unapplied entries name (sorted, so two holders never wait on each other), one `coord.raiseItemWithMail(failedReportItemInput(...))` transaction does `setMigration(m.id, ['applying'], { state: 'failed', report: { ...report, failure } })` and sets `reportItemId`. Neither `finishApply` nor `setPlanRequired` runs, and nothing the transaction writes is read by `managedTeams` or the run-open path.
+- **Put back.** `putBackTick` runs from `applied` or `failed` and moves to `put-back`. Done accepts `failed`, and on a failed row it only stamps `reportDoneAt` and settles the item: no `finishApply`, no `setPlanRequired`.
 - **Counting.** `rateLimited` counts `from === 'linear'` only. `readOpenIn` goes through `callIn`, and its page-cap refusal adds `capped: true`.
 - **`start` and `act`.** `start(project, where, by = 'operator')`. `act(itemId, id, act, note, routes = null, by = 'operator')`: with `by === 'rollout'`, only `approve` and `done` on a rollout row are allowed, carrying the rollout's note.
 - **`useSerial(serial)`.**
@@ -359,7 +396,7 @@ and `server/test/hierarchy-routes.test.ts`.
 - The send mark is written before the call, so a crash after it reads as one more send, which is unknown.
 - The outcome then comes from a read, never from memory.
 - `setAsideAdopted` is one transaction.
-- The failed state, the report and the item are one transaction.
+- The cutover probe and its requeue are one transaction, and the failed state, the report and the item are another.
 - A put back's `revertedAt` is per row, as today.
 
 The Linear journal's own pending and settled rows stay as they are, as an audit of each call.
@@ -370,14 +407,20 @@ The Linear journal's own pending and settled rows stay as they are, as an audit 
   - **"uncertain exhausts the budget and holds":** every state send times out, and each read shows `before`. `expect(stateSends()).toBe(MIGRATION_SEND_BUDGET); expect(m.state).toBe('applying'); expect(m.report.waitingWhy['TEAM-B-3']).toBe('write-uncertain')`. After one more tick, the count is unchanged.
   - **"a later definitive refusal after an unknown send that landed is applied, not failed":** the read shows `expect`, so `report.failed` is empty.
   - **"an adopted binding failed `malformed` is read first".**
-  - **"failed structure after a landed move":** a leaf of epic E1 is applied, then E2's binding is failed `linear-invalid`. Expect:
+  - **"comment and state progress are distinct":** the comment lands (`conflict` on the second try counts as made), then the state send times out. `expect(commentCalls()).toBe(2); expect(row.after.commented).toBe(true)`, and later ticks send no comment; `stateSends` alone grows.
+  - **"a share-budget refusal spends no send budget":** the share limiter refuses the state send `MIGRATION_SEND_BUDGET + 1` times, then lets it through. `expect(row.after.stateSends).toBe(1)` after the landed send, and no `write-uncertain` was ever set.
+  - **"failed structure after a landed move":** a leaf of epic E1 is applied, then E2's binding is failed `linear-invalid`. Tick 1 probes: `expect(requeued).toEqual([{ bindingId: E2, to: 'pending' }]); expect(m.state).toBe('applying')`. The sync's recovery reads nothing at the request id, resends the create, and Linear refuses `linear-invalid` again. Then expect:
     - `m.state === 'failed'` and `report.failure.object === 'epic:E2'`;
     - `managedTeams()` does not hold TEAM-B;
-    - the `planRequired` spy is not called;
+    - the `planRequired` spy is not called, at the failure and at the operator's Done on it;
     - an open report item is raised;
     - Put back restores the E1 leaf: `expect(issue('TEAM-B-1').project).toBe(before.project)`.
+  - **"a failed binding whose create had landed binds through recovery":** E2 failed `malformed`; the probe requeues it, the sync's recovery finds ccrc's own object at the request id and binds it. `expect(m.state).toBe('applied'); expect(m.report.failure).toBeUndefined()`.
+  - **"a restart between the probe and the sync's answer holds":** the probe and the requeue are one transaction, so after the restart the report holds the probe and the binding is `pending`. `waitingWhy` is `write-uncertain`, there is no second requeue, and no `failed` is written until the sync answers.
   - **"failed structure with an unreconciled send holds".**
+  - **"the cutover waits for a sync write in flight":** a sync write for one of the migration's keys is held open; the `failed` state is written only after it settles (the call order shows the sync's answer before the state write).
   - **"Put back asked during an apply runs after it":** the call order shows no put-back call before the apply's last call.
+  - **"two Put backs drain in request order across a restart":** TEAM-C asked first, TEAM-B second, a restart between. TEAM-C's reversal calls all come before TEAM-B's.
   - "an unsolicited follow-up for a rollout team is refused".
   - "Reshape reads its workspace inside the serial".
 - [ ] **Step 2: Run them and see them fail**, then implement, then run green: `ccrc test -- ./node_modules/.bin/vitest run --maxWorkers=2 test/linear-ccrc-call.test.ts test/migration-apply.test.ts test/migration-putback.test.ts test/migration-propose.test.ts test/hierarchy-routes.test.ts`. Then `ccrc test -- ./node_modules/.bin/tsc --noEmit -p test/tsconfig.tests.json`.
@@ -386,8 +429,12 @@ The Linear journal's own pending and settled rows stay as they are, as an audit 
   - no budget stop (the send count goes red).
   - `finishApply` on a failed cutover (`managedTeams` goes red).
   - skip set-aside (`unfenced` holds forever, and the "failed structure" case goes red).
+  - fail without the probe (the "create had landed" case goes red).
+  - one shared counter for comment and state (the "distinct" case goes red).
+  - count a share refusal as a send (the "share-budget" case goes red).
+  - write `failed` outside the keys' flights (the "sync write in flight" order goes red).
   - run every asked Put back each tick (the call order goes red).
-- [ ] **Step 4: Commit:** `feat(linear): the executor ends proved failures, holds unknown writes, records failed cutovers and queues Put back (D-<rollout-executor>)`.
+- [ ] **Step 4: Commit:** `feat(linear): the executor ends proved failures, holds unknown writes, records failed cutovers and queues Put back (D-9222)`.
 
 ### Task 5: The lane (L4)
 
@@ -401,14 +448,14 @@ hook, `whereIn`, public `raiseOwnerItemOnce`, `readTeamOpen` and `readIssueIn`),
 - `LinearRollout.tick()`:
   - (a) It does nothing while no serial is bound.
   - (b) **Facts**, built synchronously over fresh inputs:
-    - `PilotEvidence`: the release source, and each project row with `linkingOf(p).measured` equal to it, routed by `measuredProjectTeam`; the persisted pilot.
-    - `TeamsRead`: every project row through `measuredProjectTeam` and `linearOwnerOfTeam`. A final `unreadable` share is listed unresolved.
+    - `PilotEvidence`: the release source, and each project row with `linkingOf(p).measured` equal to it, routed by `measuredProjectTeam`; the persisted pilot. The rows carry their stored `project` (the provenance P1 reads).
+    - `TeamsRead`: every project row through `measuredProjectTeam` and `linearOwnerOfTeam`. A share never makes a team unresolved.
     - The shares, the setting, and `collectLeft`. `collectLeft` counts the applied closing moves of each team's newest `applied` row without a `reread` entry.
-  - (c) **Measure**, when the step is `measure` and the lane is not resting. Outside the serial, read up to `MIGRATION_CALLS_PER_TICK` pages, keeping the cursor in memory. When the read completes, inside the serial, re-prove the team is the same resolved remaining team under fresh routes. Then `writeTeamShare`: `measured` or `too-many` from `isFleetMarked` and chunked `viaFleet`. A non-rate refusal defers per P10. A 429 rests and writes nothing.
+  - (c) **Measure**, when the step is `measure` and the lane is not resting. Outside the serial, read up to `MIGRATION_CALLS_PER_TICK` pages, keeping the cursor in memory. When the read completes, inside the serial, re-prove the team is the same resolved remaining team under fresh routes. Then `writeTeamShare`: `measured` or `too-many` from `isFleetMarked` and chunked `viaFleet`. Any refusal defers per P10, a 429 with `retryAt` no earlier than its Retry-After and counted as an attempt; the fourth attempt writes final `unmeasured`.
   - (d) **Collect**, when the step is `collect`. Outside the serial, up to `MIGRATION_CALLS_PER_TICK` reads by `readIssueIn`. Each attempt adds one to `rereadTries[id]`, 429 included. A result, or reaching `REREAD_ATTEMPTS`, records `reopened`, `closed` or `unknown`. Inside the serial, re-prove the row per P11, and merge only that key into the fresh report.
-  - (e) **Every other step**, inside the serial: `routes = await migration.routingFacts()`, then the facts, then `rolloutStep`, then the act:
+  - (e) **Every other step**, inside the serial: `routes = await migration.routingFacts()`, then the facts, then `rolloutStep`. Each answer's `ownerItems` is raised first through `raiseOwnerItemOnce` (idempotent), whatever the step, holds included. Then the act:
     - `adopt-pilot`: `adoptRolloutPilot`.
-    - `start`: first raise each owner item once, then `migration.start(team.project, migration.whereIn(team.project, routes), 'rollout')`.
+    - `start`: `migration.start(team.project, migration.whereIn(team.project, routes), 'rollout')`.
     - `approve` and `done`: `migration.act(…, routes, 'rollout')`. A `not-open` answer is a no-op.
     - `summarise`: `raiseItemWithMail(rolloutSummaryInput(outcomes), …, (id) => { plan.recordRolloutSummaryInTx(id, now); if (rolloutComplete(facts)) plan.recordRolloutCompleteInTx(now); })`. Each outcome's `moved` counts its moves whose binding has a drift event since `appliedAt` with a field in `ISSUE_MOVE_FIELDS`.
     - `complete`: `recordRolloutCompleteInTx` and one feed line.
@@ -421,13 +468,14 @@ non-idempotent write. The summary and its record are one transaction, and so are
 cutover, and an adoption or set-aside. A feed line written after a transaction can be lost to a crash; the item's note
 stays.
 
-- [ ] **Step 1: Pin `workspaceOfProject`'s answers**, green on the old code. Commit it alone: `test(linear): pin workspaceOfProject before the split (D-<rollout-lane>)`.
+- [ ] **Step 1: Pin `workspaceOfProject`'s answers**, green on the old code. Commit it alone: `test(linear): pin workspaceOfProject before the split (D-9221)`.
 - [ ] **Step 2: Write the failing lane tests** on `migRig`, with the release source `owner-a/repo-a`. Project-a is measured as that repository and is on `ws-a`/TEAM-A. TEAM-B and TEAM-C are in `ws-a`, and TEAM-D is in `ws-b`. `viaFleet` and `notice` are fakes. Each test names its red assertion on rows or calls:
   - **"unrelated first done row":** TEAM-X has the lowest id and is done, and TEAM-A's report is open. `expect(rolloutRows()).toHaveLength(0)`.
   - **"same key, other workspace":** TEAM-A in `ws-b` is done. No rollout row.
   - **"reportDoneAt null holds, set starts":** `expect(rolloutRows()[0]).toMatchObject({ teamKey: 'TEAM-B', startedBy: 'rollout' })`.
   - **"repeat pilot attempt":** TEAM-A is put back, then Reshaped again; it holds until the new report is done.
   - **"relink holds":** after adoption, project-a is relinked to TEAM-C. `status.why === 'relinked'`, and no start follows.
+  - **"relinked before the first boot":** project-a's done history is on TEAM-A, and before the lane's first tick project-a is relinked to TEAM-X, whose only row is done and was reshaped from project-x. `status.why === 'history-contradicts'`; no pilot is persisted (`rolloutSetting().pilot === null`) and no rollout row appears.
   - "approves its own map with the rollout note and one feed line; done at once; no follow-up mail".
   - **"terminal issue, then the next team":** TEAM-B is applied with `failed`, and TEAM-C starts on the next tick.
   - **"uncertain":** TEAM-B holds `write-uncertain`, and no TEAM-C row appears.
@@ -435,7 +483,9 @@ stays.
   - **"Put back during an apply":** the operator asks Put back on the done TEAM-B while TEAM-C applies, then a restart. Exactly one reversal runs (`putBackCalls(TEAM-B)` counted once per moved issue), after TEAM-C's apply. No TEAM-D start appears before the reversal ends, and a manual Reshape of TEAM-D in that window answers `migration-in-flight`.
   - **"off":** the team in flight finishes, there are no share reads and no starts, and On again resumes.
   - **"no owner":** TEAM-B has no owner, so there is no TEAM-B read and one owner item; TEAM-C is measured and started. When TEAM-B's owner comes live, it is started.
-  - **"permanent share refusal":** TEAM-B's read is refused every time. TEAM-C and TEAM-D are measured and started meanwhile. TEAM-B is retried only when due, and after four attempts it is unresolved (`share-unreadable`). The summary is still raised.
+  - **"waiting for an owner while nobody can start":** TEAM-B is the only remaining team and has no owner. Over three ticks: no rollout row, one owner item (`expect(ownerItems('TEAM-B')).toHaveLength(1)`), and `status.word === 'waiting-owner'`. The one summary lists TEAM-B as waiting for an owner, and `completedAt` stays null. A second case raises the owner item while TEAM-C is in flight. When TEAM-B's owner comes live it starts, and completion is then written from fresh facts.
+  - **"permanent share refusal":** TEAM-B's read is refused every time. TEAM-C and TEAM-D are measured and started meanwhile. TEAM-B is retried only when due; after four attempts its share is `unmeasured`, and TEAM-B is started, last in its workspace. While it waits, ws-a holds no other ready team, so ws-b's TEAM-D goes first: `expect(rolloutRows().map(r => r.teamKey)).toEqual(['TEAM-C', 'TEAM-D', 'TEAM-B'])`.
+  - **"a 429 on every share read":** the same, with a 429 each time; each wait is at least its Retry-After, and TEAM-B still starts after four attempts.
   - **"a capped team":** `too-many`, last, and started.
   - **"a team that becomes ready during collection":** collection is under way, and TEAM-B's owner comes live. TEAM-B starts on the next tick, before any further re-read.
   - **"repeated 429 on re-reads":** after `REREAD_ATTEMPTS`, the result is `unknown`, and the summary is raised once.
@@ -464,7 +514,7 @@ stays.
   - no share deferral (the "permanent share refusal" starts go red).
   - completion from the summary snapshot ("unresolved, then resolved" goes red).
   - drop the summary's once-record (one summary goes red).
-- [ ] **Step 5: Commit:** `feat(linear): the rollout lane migrates each team after the proven pilot (D-<rollout-lane>)`.
+- [ ] **Step 5: Commit:** `feat(linear): the rollout lane migrates each team after the proven pilot (D-9221)`.
 
 ### Task 6: The switch's door and the status
 
@@ -483,7 +533,7 @@ stays.
   - The gate count goes up by one, and the route is session-gated and not EXEMPT.
 - [ ] **Step 2: Run them and see them fail**, then implement, then run green: `ccrc test -- ./node_modules/.bin/vitest run --maxWorkers=2 test/hierarchy-routes.test.ts test/auth-gate.test.ts test/box-token-census.test.ts`.
 - [ ] **Step 3: Prove red-first.** Mutant: the parser takes any string.
-- [ ] **Step 4: Commit:** `feat(linear): the rollout switch's door and status (D-<rollout-console>)`.
+- [ ] **Step 4: Commit:** `feat(linear): the rollout switch's door and status (D-9223)`.
 
 ### Task 7: The console
 
@@ -509,7 +559,7 @@ and `LinearItemControls.tsx`. Tests: `pwa/test/project-linking-card.test.tsx` an
   - "a settled map shows nothing".
 - [ ] **Step 2: Run them and see them fail**, then implement, then run green: `cd pwa && ccrc test -- ./node_modules/.bin/vitest run --maxWorkers=2 test/rollout-switch.test.tsx test/project-linking-card.test.tsx test/linear-item-controls.test.tsx test/linear-behaviour.test.tsx`. Then `ccrc test -- ./node_modules/.bin/tsc --noEmit -p tsconfig.json`.
 - [ ] **Step 3: Prove red-first.** Mutant: `linearOf` admits every settled Linear item.
-- [ ] **Step 4: Commit:** `feat(pwa): the rollout switch, its status, and Put back after the rollout's Done (D-<rollout-console>)`.
+- [ ] **Step 4: Commit:** `feat(pwa): the rollout switch, its status, and Put back after the rollout's Done (D-9223)`.
 
 ### Task 8: Task note and the whole-branch gate
 
@@ -520,8 +570,9 @@ and `LinearItemControls.tsx`. Tests: `pwa/test/project-linking-card.test.tsx` an
 
 ## Where the design and the code disagree
 
-1. **The spec's pilot** ("the oldest applied row with its report done") can be met by an unrelated or later row. P1
-   proves the pilot by two measurements, corroborates it by its own rows, and persists it.
+1. **The spec's pilot** ("the oldest applied row with its report done") can be met by an unrelated or later row, and a
+   current link alone can be met by a relink. P1 proves the pilot by two measurements, corroborates it by the stored
+   migration home of its rows, and persists it.
 2. **`failed` has no writer.** P8 gives it one, for a hierarchy that cannot be built, with Put back from `failed` and
    no managed or run-open effect. P9 keeps an issue-level failure a success with failures.
 3. **A queued Put back could run beside another apply**, and the tick ran every asked Put back. P5 makes it one turn.
@@ -533,7 +584,12 @@ and `LinearItemControls.tsx`. Tests: `pwa/test/project-linking-card.test.tsx` an
 8. **The switch's place.** The spec says Settings › Linear, but the shipped Behaviour block is on the Project linking
    card.
 9. **`viaFleet` answers empty when its read fails.** That only moves a team later in the order. Noted, not changed.
-10. **The spec reads every share at the start.** P10 reads only ready teams, bounded and deferred.
+10. **The spec reads every share at the start.** P10 reads only ready teams, bounded and deferred, and a share it
+    cannot read ranks its team last rather than excluding it.
+11. **A failed binding reads as "never sent".** It is not: the sync fails a binding after a maybe-sent answer. P8
+    proves a failed cutover only through the sync's own create recovery.
+12. **A close resends its comment until the state lands, and one counter would mix the two.** P7 keeps comment and
+    state progress apart and spends no budget on a share-limiter refusal.
 
 ## Live acceptance (not claimed by merge or fixtures)
 
