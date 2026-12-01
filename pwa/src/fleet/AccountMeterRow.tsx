@@ -17,7 +17,7 @@
 // `data-band` stay on the elements as hooks (fleet-screen.test.tsx counts
 // `.acct-fill`).
 import type { ReactNode } from 'react';
-import { Meter, limitBand } from '@ccrc/ui';
+import { Meter, limitBand } from '@overlord/ui';
 import { formatReset } from './formatReset';
 import { windowReading } from './laneWords';
 import './fleet.css';

@@ -1,4 +1,4 @@
-// @ccrc/ui — the Phosphor & Ink design system. The APP consumes source: the
+// @overlord/ui — the Phosphor & Ink design system. The APP consumes source: the
 // consuming app's vite compiles these files, and `exports['.']` points here, so
 // there is no dist for pwa to stale.
 //
@@ -153,7 +153,7 @@ export {
 } from './styles/skins';
 // The per-device default (D-5096): the stored "Match this device" choice, the
 // device query, and what a stored value asks for. Exported here because
-// `pwa/src/lib/skin.ts` reads the catalogue through `@ccrc/ui`, and in a
+// `pwa/src/lib/skin.ts` reads the catalogue through `@overlord/ui`, and in a
 // statement of its own, leaving the line above as Task 1 wrote it (D-5245).
 export { AUTO, DEVICE_QUERY, skinPreference, type SkinPreference } from './styles/skins';
 

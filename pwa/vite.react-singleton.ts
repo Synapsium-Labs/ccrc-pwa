@@ -1,8 +1,8 @@
-// The React singleton: the three lists that keep one React in every config that loads @ccrc/ui's source (vite.config.ts, and
+// The React singleton: the three lists that keep one React in every config that loads @overlord/ui's source (vite.config.ts, and
 // vitest.browser.config.ts for a browser file that renders ui components to static markup). One module, so a list cannot drift
 // between configs; `test/react-singleton-pin.test.ts` holds both configs to it.
 //
-// @ccrc/ui is consumed as SOURCE from a sibling folder and keeps its own
+// @overlord/ui is consumed as SOURCE from a sibling folder and keeps its own
 // react/react-dom/vaul so Storybook can run standalone. Node resolves a bare
 // import from the IMPORTER outward, so ui/src/primitives/sheet.tsx — and vaul
 // and radix beneath it — all find ui/node_modules/react long before they

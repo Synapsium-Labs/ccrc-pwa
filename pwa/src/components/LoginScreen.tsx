@@ -26,7 +26,7 @@ import type { AuthStatus, AuthVerdict } from '../../../shared/api';
 import { ApiError, api } from '../lib/api';
 import { clearAuthLost, readAuthStatus, useAuthLost, verdictOf } from '../lib/auth';
 import { PasskeyCeremonyError, assertPasskey, passkeyLoginSupported } from '../lib/passkey';
-import { Button, Character, CoverScreen, Lockup, TextInput } from '@ccrc/ui';
+import { Button, Character, CoverScreen, Lockup, TextInput } from '@overlord/ui';
 import { useCharacter } from '../lib/character';
 
 /**

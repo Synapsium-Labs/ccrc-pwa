@@ -1,4 +1,4 @@
-// The React singleton's three lists are one module (`vite.react-singleton.ts`), read by both configs that load @ccrc/ui's source:
+// The React singleton's three lists are one module (`vite.react-singleton.ts`), read by both configs that load @overlord/ui's source:
 // vite.config.ts (the app build and the hermetic run) and vitest.browser.config.ts (a browser file that renders ui components to
 // static markup). A list restated in either config would drift, and drift fails only as "Invalid hook call" inside one test. The
 // configs are loaded as vite loads them (see browser-leg.test.ts), and each must resolve to the module's lists.
@@ -27,7 +27,7 @@ describe('the React singleton is one module, read by both configs', () => {
   });
   it('every package in dedupe is covered by `inline`, by name or by a pattern (D-8186 A2)', () => {
     const covered = (pkg: string): boolean => REACT_SINGLETON.inline.some((i) => (typeof i === 'string' ? i === pkg : i.test(`node_modules/${pkg}/`)));
-    // `react` and `react-dom` are the singleton itself, which node resolves from pwa's own tree; `@ccrc/ui` is the source that imports them.
+    // `react` and `react-dom` are the singleton itself, which node resolves from pwa's own tree; `@overlord/ui` is the source that imports them.
     const uncovered = REACT_SINGLETON.dedupe.filter((d) => d !== 'react' && d !== 'react-dom' && !covered(d));
     expect(uncovered).toEqual([]);
   });

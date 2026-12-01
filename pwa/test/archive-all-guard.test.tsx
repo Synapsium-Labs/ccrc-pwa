@@ -16,14 +16,14 @@ import { api } from '../src/lib/api';
 import { resetAcks } from '../src/lib/seen';
 import { FleetScreen } from '../src/screens/FleetScreen';
 import { renderFleet } from './fleetHost';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 
-// QuickConfirm lives in @ccrc/ui now, so the mock moved with it — and it is a
+// QuickConfirm lives in @overlord/ui now, so the mock moved with it — and it is a
 // PARTIAL mock via `importOriginal`: this file also renders a real ToastHost
 // and FleetScreen pulls Button, Skeleton, Door and BuildLine from the same
 // package, so a wholesale factory would blank all of them.
-vi.mock('@ccrc/ui', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@ccrc/ui')>()),
+vi.mock('@overlord/ui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@overlord/ui')>()),
   // Mirrors the real prop contract: nothing when closed; when open, one button that confirms. The real one calls
   // `onConfirm()` then `onClose()` once; this one calls `onConfirm()` TWICE, then closes.
   QuickConfirm: (p: { open: boolean; confirmLabel: string; onConfirm: () => void; onClose: () => void }) =>

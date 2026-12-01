@@ -43,7 +43,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { bannerVariants, buttonVariants } from '@ccrc/ui';
+import { bannerVariants, buttonVariants } from '@overlord/ui';
 import { contrast, loadThemes, resolveColor } from '../design/audit.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..');

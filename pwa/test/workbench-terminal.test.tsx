@@ -28,7 +28,7 @@ import {
   WorkbenchTerminal,
   type WorkbenchKey,
   type WorkbenchTerminalProps,
-} from '@ccrc/ui';
+} from '@overlord/ui';
 import { atBlock, declValue, ruleIn, stripComments } from './cssRule';
 
 afterEach(cleanup);

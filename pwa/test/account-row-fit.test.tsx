@@ -94,7 +94,7 @@ describe('the account picker row fits the sheet body (D-5570)', () => {
     expect(declValue(rule, 'overflow-wrap')).toBe('anywhere');
     expect(declValue(rule, 'overflow')).toBeNull();
     expect(declValue(rule, 'text-overflow')).toBeNull();
-    // No rule here reaches into @ccrc/ui's chip to shrink or clip it.
+    // No rule here reaches into @overlord/ui's chip to shrink or clip it.
     expect(css).not.toMatch(/\.acct-ident\s+\.chip/);
   });
 

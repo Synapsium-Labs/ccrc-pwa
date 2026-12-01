@@ -6,7 +6,7 @@
 // marker and the pattern as `ChatEvent`'s optional `compaction` flag; the second describe holds the flag to the verdict.
 //
 // `MessageBubble.tsx` is imported by path (the `ask-pairing-table.test.ts` precedent; Step 0 confirmed it resolves under
-// the server's vitest with its React, `@ccrc/ui` and CSS imports), and typed here: the server does not depend on the PWA.
+// the server's vitest with its React, `@overlord/ui` and CSS imports), and typed here: the server does not depend on the PWA.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

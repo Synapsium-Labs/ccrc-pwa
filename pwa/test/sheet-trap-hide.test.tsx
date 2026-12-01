@@ -30,7 +30,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { heldNodeCount, recordModalLayer } from '../../ui/src/lib/modal-layers';
-import { CommandPalette, QuickConfirm, Sheet, SheetPortalContext, hideAsPage, releaseAsPage, type PageHiding } from '@ccrc/ui';
+import { CommandPalette, QuickConfirm, Sheet, SheetPortalContext, hideAsPage, releaseAsPage, type PageHiding } from '@overlord/ui';
 
 afterEach(() => {
   cleanup();

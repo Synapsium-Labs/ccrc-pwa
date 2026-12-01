@@ -18,7 +18,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { WORK_GROUPS, type WorkGroup, type WorkMapView } from '../../shared/plan';
 import { resolveChrome } from './harness';
 import { openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer } from './app';

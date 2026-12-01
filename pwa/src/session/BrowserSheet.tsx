@@ -7,7 +7,7 @@
 // leaves it unknown. A box whose ccd does not take the field answers 501, said in words.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { OptionRow, Sheet, toast } from '@ccrc/ui';
+import { OptionRow, Sheet, toast } from '@overlord/ui';
 import type { FleetSession } from '../../../shared/api';
 import { ApiError, api, failedTo } from '../lib/api';
 import { BROWSER_SHEET_TEXT, BROWSER_WORDS, browserBoxOf, browserLine, browserMcpView, type BrowserWord } from '../fleet/browserMcpWords';

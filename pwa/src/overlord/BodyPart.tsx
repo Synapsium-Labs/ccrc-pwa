@@ -19,7 +19,7 @@
 // The class names below are the place's one stylesheet's: `overlord-body` (the part), `overlord-body-form` (Start's inputs, one
 // column), `overlord-body-actions` (the control row, wrapping), `overlord-body-note` (a status line), `overlord-body-refusal`.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, useNow, RadioFieldset } from '@ccrc/ui';
+import { Button, useNow, RadioFieldset } from '@overlord/ui';
 import type { OverlordModelClass } from '../../../shared/overlord-designation';
 import type { StepUp } from '../accounts/useStepUp';
 import { ApiError, api, overlordRefusalText } from '../lib/api';

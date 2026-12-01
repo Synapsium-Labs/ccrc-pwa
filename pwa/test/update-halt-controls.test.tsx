@@ -15,7 +15,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { NodeWire, ReleaseWire } from '../../shared/api';
 import type { BuildInfo } from '../../shared/buildinfo';
 import { api } from '../src/lib/api';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { updateAllHaltedText } from '../src/fleet/updateHalt';
 import { HaltLine, NodeList, ReleaseList, haltLineText, releaseWindow } from '../src/screens/updates';
 

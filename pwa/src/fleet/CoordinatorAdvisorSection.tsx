@@ -6,7 +6,7 @@
 // says it moves no session until the Launch profiles lane reads live. Every word is L0's but the not-available line.
 import { useEffect, useState } from 'react';
 import type { InputHTMLAttributes, ReactNode } from 'react';
-import { Button, Section } from '@ccrc/ui';
+import { Button, Section } from '@overlord/ui';
 import {
   ADVISOR_CAP_MAX, ADVISOR_CAP_MIN, ADVISOR_CHOICES, COORDINATOR_ADVISOR_TEXT as T, isAdvisorCap,
   type AdvisorChoice, type CoordinatorAdvisorSetting, type CoordinatorAdvisorView,

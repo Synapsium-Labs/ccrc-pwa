@@ -14,7 +14,7 @@
 // Nothing branches on the viewer's screen or pointer.
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Section, Skeleton } from '@ccrc/ui';
+import { Section, Skeleton } from '@overlord/ui';
 import type { ScopeSweepView } from '../../../shared/scope-sweep';
 import { api } from '../lib/api';
 import { COLLECT_SECTION_TEXT } from './collectLaneWords';

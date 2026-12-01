@@ -7,7 +7,7 @@
 // The conventions are the Automation cards': NOT AVAILABLE WINS (an older server's 404); a failed read keeps the last
 // answer with the stale line; an override that could not be read is counted in its own amber line, never shown as lifted.
 import type { ReactNode } from 'react';
-import { Section, Skeleton } from '@ccrc/ui';
+import { Section, Skeleton } from '@overlord/ui';
 import { OVERRIDES_TEXT, overridesInForce, type OverridesView } from '../../../shared/overrides';
 import { COLLECT_SECTION_TEXT } from './collectLaneWords';
 import { SETTINGS_AMBER_NOTE, SETTINGS_CARDS, SETTINGS_NOW_CLASS } from './settingsText';

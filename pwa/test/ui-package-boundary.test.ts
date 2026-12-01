@@ -1,4 +1,4 @@
-// THE PACKAGE BOUNDARY AROUND @ccrc/ui, AS TWO MECHANISMS.
+// THE PACKAGE BOUNDARY AROUND @overlord/ui, AS TWO MECHANISMS.
 //
 // `design-system-boundary.test.ts` guards the boundary in one direction: the
 // app may not hand-write a class the design system owns. These two guard the
@@ -20,7 +20,7 @@ import { OWNED } from './design-system-boundary.test';
 const UI_SRC = path.join(import.meta.dirname, '..', '..', 'ui', 'src');
 
 /* ========================================================================== */
-/* GUARD A — what @ccrc/ui may take from shared/                              */
+/* GUARD A — what @overlord/ui may take from shared/                              */
 /* ========================================================================== */
 
 /** The two files allowed to import a shared/ VALUE, and nothing else ever.
@@ -79,7 +79,7 @@ function builtUiFiles(dir: string): string[] {
   return out;
 }
 
-describe('what @ccrc/ui may take from shared/', () => {
+describe('what @overlord/ui may take from shared/', () => {
   it('only the two recorded files import a shared/ value', () => {
     const holders = builtUiFiles(UI_SRC)
       .filter((f) => sharedValueImports(readFileSync(f, 'utf8')).length > 0)
@@ -128,7 +128,7 @@ describe('what @ccrc/ui may take from shared/', () => {
 /* GUARD B — what the app may reach back into                                 */
 /* ========================================================================== */
 
-/** Properties an app sheet may set on a class @ccrc/ui owns.
+/** Properties an app sheet may set on a class @overlord/ui owns.
  *
  *  The split is between PLACING a component and REDRESSING one. An app sheet
  *  is the only place that knows a ghost button sits in a two-up action row, or

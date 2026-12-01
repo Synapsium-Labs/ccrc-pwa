@@ -2,7 +2,7 @@
 // doors in it (desk-nav Task A, D-8100), the list column beside the detail, and the status bar along the foot. On a phone the frame mounts only the list
 // column, today's fleet screen, until S11's phone parts. S10 to S12 fill the rest. Composed from shared modules
 // only; never from Refined's directory (`skin-boundary.test.ts`, from S4a).
-import { INSTRUMENT } from '@ccrc/ui';
+import { INSTRUMENT } from '@overlord/ui';
 import { PhoneBar } from '../PhoneBar';
 import type { SkinSet } from '../types';
 import { FleetTable } from './FleetTable';

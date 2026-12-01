@@ -9,7 +9,7 @@
 //   1. `ui/tsconfig.json`'s `paths` — what `tsc` reads.
 //   2. `ui/vite.config.ts`'s alias — what Storybook builds with.
 //   3. `pwa/vite.config.ts`'s alias — what the APP builds with, because pwa
-//      compiles `@ccrc/ui`'s source directly (`exports['.']` is
+//      compiles `@overlord/ui`'s source directly (`exports['.']` is
 //      `src/index.ts`) rather than a dist.
 //
 // THIS BRANCH ALREADY PAID FOR THAT LESSON ONCE. `shared/models` is three

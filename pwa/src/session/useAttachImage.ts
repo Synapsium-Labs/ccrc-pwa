@@ -14,7 +14,7 @@
 // `File.type` the OS may not have set. What remains of a gate is the two
 // limits, `CLIP_MAX_BYTES` per file and `CLIP_MAX_PER_MESSAGE` per message.
 import { useEffect, useRef, useState } from 'react';
-import { toast, type StagedImage } from '@ccrc/ui';
+import { toast, type StagedImage } from '@overlord/ui';
 import { CLIP_MAX_BYTES, CLIP_MAX_PER_MESSAGE, clipExtOf, isImageClip } from '../../../shared/api';
 import { CLIP_MIME } from '../../../shared/clipServe';
 import { api, apiErrorText, uploadErrorText } from '../lib/api';
@@ -43,7 +43,7 @@ const EXT_FOR_TYPE: Readonly<Partial<Record<string, string>>> = Object.freeze(Ob
  * behaviour, not measured on a device here. A list here (it was `image/*`
  * plus the document extensions) is what greyed every other file out.
  *
- * Still handed to `@ccrc/ui`'s `AttachButton` as its `accept` prop, and still
+ * Still handed to `@overlord/ui`'s `AttachButton` as its `accept` prop, and still
  * derived here rather than in the design system: undefined leaves the input
  * with no `accept` attribute at all, which is the button's documented "every
  * file" case.

@@ -4,7 +4,7 @@
 // refusal on the row in one sentence of its own. Nothing is retried, and no control writes storage.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, QuickConfirm, toast } from '@ccrc/ui';
+import { Button, QuickConfirm, toast } from '@overlord/ui';
 import {
   ACT_VERB, ACT_WORD, ANSWER_UNREAD_WORD, actDoneWord, confirmFor, controlName, controlsName, offersControl, refusalWord,
   type WorktreeControl,

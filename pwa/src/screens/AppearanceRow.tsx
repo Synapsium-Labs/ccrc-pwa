@@ -21,7 +21,7 @@
 // .test.ts). With the row gone, SettingsScreen.tsx no longer rendered a
 // `<Radio>`, so the frame both fieldsets share lives here too.
 import type { KeyboardEvent, ReactNode } from 'react';
-import { RADIO_FIELDSET, RADIO_LEGEND, Radio, SYSTEM, THEMES } from '@ccrc/ui';
+import { RADIO_FIELDSET, RADIO_LEGEND, Radio, SYSTEM, THEMES } from '@overlord/ui';
 import { doorMark } from '../command/door';
 
 /** One Appearance fieldset: the set, and its legend. `command` is the

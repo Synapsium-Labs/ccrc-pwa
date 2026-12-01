@@ -11,7 +11,7 @@
 // confirm (D-5099): signing in again undoes it.
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, Section } from '@ccrc/ui';
+import { Button, Section } from '@overlord/ui';
 import { ResultLine, SETTINGS_CARDS, useResultLine } from '../../fleet/settingsText';
 import { api, apiErrorText } from '../../lib/api';
 import { ApiError } from '../../lib/apiError';

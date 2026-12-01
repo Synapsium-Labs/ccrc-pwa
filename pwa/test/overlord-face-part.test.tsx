@@ -3,7 +3,7 @@
 // handle the test turns; `face-mark.test.tsx` pins the mood itself, and the bar's mark, over the real store.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { ART } from '@ccrc/ui';
+import { ART } from '@overlord/ui';
 import { DEFAULT_CHARACTER, type Mood } from '../../shared/face';
 import { MOOD_PLAY_MS } from '../src/face/FaceMark';
 import { MOOD_RULES } from '../src/face/mood';

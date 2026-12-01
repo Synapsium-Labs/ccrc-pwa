@@ -4,7 +4,7 @@
 //    The programme box's header draws the icon, the hue and the waves bar, so it no longer draws the word; its accessible
 //    name still says programme, on the icon.
 // 2. "instead of writing the word "coordinator" let's come up with a badge to give to the workspace". A session that is
-//    its project's coordinator is marked by ONE badge (`RoleBadge`, @ccrc/ui) wherever the word stood, in the fleet list
+//    its project's coordinator is marked by ONE badge (`RoleBadge`, @overlord/ui) wherever the word stood, in the fleet list
 //    and in the session header: accessible name "coordinator", the role title on hover, and no visible word. The command
 //    palette's entries are text the operator types to search, so they keep the word (pinned in `session-entries.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';

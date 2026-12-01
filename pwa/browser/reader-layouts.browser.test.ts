@@ -32,7 +32,7 @@
 // browser/reader-layouts.browser.test.ts )`, through `ccrc test`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Frame, type Page } from 'playwright-core';
-import { SKINS } from '@ccrc/ui';
+import { SKINS } from '@overlord/ui';
 import { APPEARANCE_SLOTS } from '@synapsium-labs/pinax-lib/frame';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS, READER_LAYOUTS, docsLayoutVariant, type ReaderLayout } from '../../shared/docs';
 import { DOCS_TOOL_TEXT } from '../src/docs/docsText';

@@ -40,7 +40,7 @@
 // touch at 1280"), which also kills the `flex-wrap`, `flex-1` and `min-h-row` mutants by their geometry.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { SELECT } from '@ccrc/ui';
+import { SELECT } from '@overlord/ui';
 import { cn } from '../../ui/src/lib/cn';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';

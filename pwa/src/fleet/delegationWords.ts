@@ -26,7 +26,7 @@ import {
   type SessionBucket, type DelegationLeaseSourceKind, type DelegationLeaseWire, type DelegationLiveness,
   type DelegationProjectionWire, type DelegationUnownedWire, type FleetSession,
 } from '../../../shared/api';
-import { elapsedShort } from '@ccrc/ui';
+import { elapsedShort } from '@overlord/ui';
 import { isRecord } from '../lib/wire';
 
 /** The chip every raw worktree wears (D-6999). */

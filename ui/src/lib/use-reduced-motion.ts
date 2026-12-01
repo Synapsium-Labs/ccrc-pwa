@@ -4,7 +4,7 @@
 // and which this package already has on hand.
 //
 // A consumer's test cannot mock a module INSIDE this package. `vi.mock(…)` is
-// registered against the test file's own module graph, and @ccrc/ui is an
+// registered against the test file's own module graph, and @overlord/ui is an
 // inlined external dependency there (pwa/vite.config.ts's
 // `test.server.deps.inline`), so the mock reaches the test file and nothing
 // else — measured: a `vi.mock('framer-motion')` that flipped the preference in

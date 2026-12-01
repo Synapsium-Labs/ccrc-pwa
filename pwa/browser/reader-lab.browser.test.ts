@@ -23,7 +23,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
-import { REFINED } from '@ccrc/ui';
+import { REFINED } from '@overlord/ui';
 import {
   LAB_BATTERY_CHANNELS, LAB_PROBE_NAMES, LAB_SITE_CLASSES, LAB_ORIGIN_CLASSES, readerLabClosePath, readerLabRunPath,
   type LabOriginClass, type LabProbeName, type LabProbeTally, type LabRunView, type LabSiteClass,

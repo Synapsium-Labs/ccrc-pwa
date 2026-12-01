@@ -13,7 +13,7 @@ import type { NodeWire, ReleaseWire, UpdatesView } from '../../shared/api';
 import { UPDATE_STATES } from '../../shared/api';
 import { isHaltingUpdate } from '../../shared/update-move';
 import { ApiError, api, updateErrorText } from '../src/lib/api';
-import { buttonVariants, ToastHost } from '@ccrc/ui';
+import { buttonVariants, ToastHost } from '@overlord/ui';
 import { HALT_LEAD_TEXT, HaltBanner } from '../src/fleet/HaltBanner';
 import { UPDATES_STALE_TEXT, useUpdatesView } from '../src/fleet/useUpdatesView';
 import { ACK_UNREADABLE_TEXT, canAck, sendAck } from '../src/fleet/updateAck';
@@ -562,7 +562,7 @@ describe('HaltBanner — a class of its own, a tap floor, and text only', () => 
   });
 
   it('keeps the shared button at the tap floor: the banner override resizes its width, never its height', () => {
-    // The shared button's own floor moved into @ccrc/ui with the component.
+    // The shared button's own floor moved into @overlord/ui with the component.
     // Asserted through the cva rather than through its source text: a scrape
     // of button.tsx would also match the sentence in its comment, and pass
     // with the utility deleted. `min-h-tap` is `var(--tap-min)` —

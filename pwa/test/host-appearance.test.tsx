@@ -3,7 +3,7 @@
 // follow, not the stored choice: a "Follow the system" palette flips the root while the stored choice stays `system`.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { applySkin, applyTheme } from '@ccrc/ui';
+import { applySkin, applyTheme } from '@overlord/ui';
 import { useHostAppearance } from '../src/lib/appearance';
 import { appearanceStamp } from '../src/lib/appearanceStamp';
 import { initTheme } from '../src/lib/theme';

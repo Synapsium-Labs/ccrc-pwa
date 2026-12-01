@@ -1,4 +1,4 @@
-// The share sheet (spec 2026-10-01 4.16; native Docs reader W5, Share). Ring L4 delivery over @ccrc/ui's `Sheet`: it
+// The share sheet (spec 2026-10-01 4.16; native Docs reader W5, Share). Ring L4 delivery over @overlord/ui's `Sheet`: it
 // shows the `ShareTarget` it is given (`shareTargetFor`'s answer, worked out on every render while the sheet is open;
 // `ShareAction`'s key closes the sheet when the page, the tree's commit or the opened pin changes) and runs the two
 // ways a link leaves the page; it decides nothing about the link. Decision 1: Share always opens this sheet.
@@ -12,7 +12,7 @@
 //   `exportOffered` is the seam Export takes (spec 4.16, 4.17): it adds Export's clause to the refusals that take it.
 // Every word is docsText.ts's.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, QC_ACTIONS, Sheet } from '@ccrc/ui';
+import { Button, QC_ACTIONS, Sheet } from '@overlord/ui';
 import { SHARE_SHEET_TEXT, shareNoteSentence, shareRefusalSentence } from './docsText';
 import { copyText, type ShareNoteLine, type ShareTarget } from './share';
 

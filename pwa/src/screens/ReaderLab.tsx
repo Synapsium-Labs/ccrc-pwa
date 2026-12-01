@@ -7,7 +7,7 @@
 //
 // Ring L4: a screen.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, PageScaffold } from '@ccrc/ui';
+import { Button, PageScaffold } from '@overlord/ui';
 import { LAB_CHECK_STEP, LAB_E17, LAB_E18, type LabCheckId, type LabOutcome } from '../readerLab/checks';
 import { deviceFacts, deviceOf, labFeaturesOf } from '../readerLab/device';
 import { LAB_TEXT } from '../readerLab/labText';

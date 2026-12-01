@@ -55,8 +55,8 @@
 //
 //   | mutation                                            | result     |
 //   |-----------------------------------------------------|------------|
-//   | a `@ccrc/ui` sheet dropped from the walk            | 1 red      |
-//   | a fifth eyebrow planted in @ccrc/ui                 | 1 red (*)  |
+//   | a `@overlord/ui` sheet dropped from the walk            | 1 red      |
+//   | a fifth eyebrow planted in @overlord/ui                 | 1 red (*)  |
 //   | a fifth eyebrow planted in the app                  | 1 red      |
 //   | the `.mail-strip + .task-strip` entry deleted       | 1 red      |
 //
@@ -71,19 +71,19 @@ import {
   ATTENTION_DOT, BARE_ROW, CONTROL_ROW, CONTROL_ROW_NOTE, COUNT_BADGE, COVER_SCREEN,
   EYEBROW, KEYCAP, LIST_ROW, MONO_PATH, RESET_LIST, TEXT_INPUT, TEXT_INPUT_INLINE,
   buttonVariants,
-} from '@ccrc/ui';
+} from '@overlord/ui';
 
 const read = (...seg: string[]): string =>
   readFileSync(path.join(import.meta.dirname, '..', 'src', ...seg), 'utf8');
 
-/** BOTH PACKAGES' stylesheets. `@ccrc/ui`'s were deliberately out of scope
+/** BOTH PACKAGES' stylesheets. `@overlord/ui`'s were deliberately out of scope
  *  until this wave, on the argument that a duplicate THERE is a duplicate
  *  inside one package, which its own reviews see.
  *
  *  THAT ARGUMENT IS FALSIFIED, by the same measurement that falsified it for
  *  the markup census one file over. The EYEBROW — mono, 2xs, medium,
  *  uppercase, tracked out — was declared SEVEN times: three app rules, three
- *  `@ccrc/ui` rules and once inline in `sheet.tsx`'s own class string. Four
+ *  `@overlord/ui` rules and once inline in `sheet.tsx`'s own class string. Four
  *  of the seven were invisible here, because two of them are in this package
  *  and the pairs they would have clustered with were too. Nobody's review
  *  caught them in six waves of this branch; a census reading one package
@@ -91,7 +91,7 @@ const read = (...seg: string[]): string =>
  *
  *  The two kinds of finding are both worth having and are NOT the same kind:
  *  a cluster spanning the packages says the app re-invented the design
- *  system, and a cluster inside `@ccrc/ui` says the design system has two
+ *  system, and a cluster inside `@overlord/ui` says the design system has two
  *  names for one shape. Both are registered below, each with its own
  *  argument. */
 const uiRead = (...seg: string[]): string =>
@@ -296,7 +296,7 @@ const REGISTERED: Record<string, string> = {
     + 'would be measured against a ground it never sits on: a false PASS in '
     + 'place of a duplicate, which is the worse of the two.',
   // ── Both packages, since this wave. Seven of the eight below are inside
-  // `@ccrc/ui` or span it, and none was visible to this file before.
+  // `@overlord/ui` or span it, and none was visible to this file before.
   'chat.css .compaction + ui/tool-card.css .toolcard':
     'GROUND, NOT CHROME. The same card shell, and it cannot move. Four declarations, identical: '
     + 'surface, hairline, --r-md, overflow hidden. What makes it immovable is '
@@ -370,7 +370,7 @@ describe('every duplicated shape in the app stylesheets is registered', () => {
     // migration, or these rules mean different things. "Leave it for now" is
     // still not a verdict.
     //
-    // The other two arrived with `@ccrc/ui`'s sheets, and neither could exist
+    // The other two arrived with `@overlord/ui`'s sheets, and neither could exist
     // while this census read one package. `SHAPE ALREADY MIGRATED` is a
     // cluster whose shape IS a component already — `CollapsibleStrip` owns
     // the strip, and its own header argues why the three skins stay in three
@@ -469,7 +469,7 @@ const MIGRATED: Record<string, string[]> = {
   // The eyebrow's four, as the three stylesheet copies spelled them. It is
   // the signature a FIFTH copy would carry however it is written: the size,
   // the caps tracking, the transform and the medium weight. Planting one in
-  // `@ccrc/ui` left the clustering above green — there is no partner left to
+  // `@overlord/ui` left the clustering above green — there is no partner left to
   // pair with, which is this half's whole reason for existing.
   'EYEBROW': [
     'var(--fs-2xs)',
@@ -505,7 +505,7 @@ const CARRIERS: Record<string, string> = {
 
 describe('no app rule re-implements a shape that has already migrated', () => {
   // THE APP'S SHEETS ALONE, unlike the clustering above. The question here is
-  // "did the app re-invent a component?", and `@ccrc/ui`'s own rules are the
+  // "did the app re-invent a component?", and `@overlord/ui`'s own rules are the
   // wrong place to ask it: `option-row.css .opt` carries `<ListRow>`'s
   // signature and `task-strip.css .task-line` carries `<BareRow>`'s, because
   // each is a SIBLING primitive built from the same four declarations in the

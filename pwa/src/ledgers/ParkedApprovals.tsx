@@ -2,7 +2,7 @@
 // Deny. The ruling is a credential act, so it runs through `useStepUp`'s `runAct` like the replay quiz's (one run, the step
 // shown again on `step-up-required`). Ring L4: every word is `parkedApprovalWords.ts`'s; the input is drawn as text only.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import type { ParkedApprovalView } from '../../../shared/approval-park';
 import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';

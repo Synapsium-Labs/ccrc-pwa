@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { StatusDot } from '@ccrc/ui';
+import { StatusDot } from '@overlord/ui';
 import { SPAWN_STALL_MS, type FleetSession, type RunSummary, type SessionBucket } from '../../shared/api';
 import {
   cardFacts, headerFacts, headerStatusWord, NAME_BUDGET, sessionFacts, STATE_WORD, WAITING_ON_WORKERS,

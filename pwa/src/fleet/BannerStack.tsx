@@ -16,7 +16,7 @@
 // render reads, and the caller passes its answer as `shows`. The stack never reads a banner's DOM.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import './fleet.css';
 
 /** `alert` is never folded; `status` is an ordinary banner; `door` is a line that is a control (the passkey

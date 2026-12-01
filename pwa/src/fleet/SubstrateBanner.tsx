@@ -17,7 +17,7 @@
 // not mean is that work was lost.
 import type { ReactNode } from 'react';
 import { substrateFault, type FleetSession } from '../../../shared/api';
-import { Banner } from '@ccrc/ui';
+import { Banner } from '@overlord/ui';
 import { useFleetStore, type FleetStore } from '../stores/fleet';
 
 /** The fault every watched row reports, one per row, or null when the banner does not show: no watched row, or one

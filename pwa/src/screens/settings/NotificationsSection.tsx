@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { NotifyMode, UpdatesView } from '../../../../shared/api';
 import { FLEET_SCOPE, NOTIFY_MODES, isNotifyMode } from '../../../../shared/api';
-import { RadioFieldset, Section } from '@ccrc/ui';
+import { RadioFieldset, Section } from '@overlord/ui';
 import { NotificationBell } from '../../fleet/NotificationBell';
 import {
   NOTIFICATIONS_TEXT, ResultLine, SETTINGS_CARDS, SETTINGS_WHEN, UNCONFIRMED_TEXT, useResultLine,

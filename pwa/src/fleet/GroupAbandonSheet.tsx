@@ -7,7 +7,7 @@
 import { useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { RunSummary, StuckReason } from '../../../shared/api';
-import { Button, QC_ACTIONS, QC_CONSEQUENCE, Sheet, cn, toast } from '@ccrc/ui';
+import { Button, QC_ACTIONS, QC_CONSEQUENCE, Sheet, cn, toast } from '@overlord/ui';
 import { GHOST_ANCHOR } from '../lib/ghostAnchor';
 import { api } from '../lib/api';
 import { navigate } from '../lib/router';

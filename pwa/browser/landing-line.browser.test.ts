@@ -15,7 +15,7 @@
 //   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/landing-line.browser.test.ts
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { resolveChrome } from './harness';
 import { openApp, serveDist, sharedDist, type AppFixture, type DistServer, type OpenedApp } from './app';
 import { expectStampedTheme } from './stampedTheme';
@@ -255,7 +255,7 @@ const WIDTHS = [360, 390, 1280, 1470, 1920];
 for (const skin of [REFINED, INSTRUMENT]) {
   for (const theme of ['light', PHOSPHOR]) {
     describe(`the landing line, ${skin} ${theme}`, () => {
-      // Fix round 1, F2: the disclosure keeps @ccrc/ui's BareRow grounds, as the card's four other disclosures do. A real
+      // Fix round 1, F2: the disclosure keeps @overlord/ui's BareRow grounds, as the card's four other disclosures do. A real
       // mouse over it and a real press, at a desk width (Tailwind's hover is gated on a pointer that hovers).
       it('the disclosure\'s grounds: the block\'s at rest, BareRow\'s hover ground under the mouse, its pressed ground while held', async () => {
         const { ctx, page, errors } = await open(skin, theme, 1280, fiveLine());

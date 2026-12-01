@@ -56,7 +56,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   REFINED, SKINS, SKIN_TOKENS, THEMES, type SkinToken, type SkinTokenClass,
-} from '@ccrc/ui';
+} from '@overlord/ui';
 import { stylesheets } from '../design/audit.mjs';
 import {
   colourLiteralsIn, filesUnder, parseCss, stripCss, stripJs, type Decl, type Parsed,

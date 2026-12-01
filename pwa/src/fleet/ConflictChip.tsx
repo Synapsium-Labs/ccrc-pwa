@@ -7,7 +7,7 @@
 // (`conflictWords.ts`). Its clock runs only while some session carries a landing, so a fleet with no radar pays no timer.
 import type { ReactNode } from 'react';
 import type { FleetSession } from '../../../shared/api';
-import { Chip, useNow } from '@ccrc/ui';
+import { Chip, useNow } from '@overlord/ui';
 import { chipTone } from '../session/chipTones';
 import { conflictChipSentence, conflictChipState, conflictChipWord, conflictSummaryOf } from './conflictWords';
 import './fleet.css';

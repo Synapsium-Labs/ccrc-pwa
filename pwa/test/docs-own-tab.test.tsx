@@ -34,7 +34,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { INSTRUMENT, REFINED, toast } from '@ccrc/ui';
+import { INSTRUMENT, REFINED, toast } from '@overlord/ui';
 import { DOCS_RESPONSE_HEADERS } from '../../shared/docs';
 import type { DocsLoaders } from '../src/docs/failures';
 import type { ReaderDeps } from '../src/docs/ReaderFrame';

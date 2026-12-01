@@ -10,7 +10,7 @@
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/session-timers.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { TIMERS_WORDS } from '../src/session/timersWords';
 import { resolveChrome } from './harness';
 import { NO_TIMERS_ANSWER, openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer } from './app';

@@ -22,7 +22,7 @@
 // writer), `screens` until one is made. `perform('start-reading')`, `readingFor` and the context's `turn` all read that one value, and
 // a frame's `planned` is the reading its mount was last sent, which `frame-ready` compares with it.
 import { createContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { hideAsPage, releaseAsPage, type PageHiding } from '@ccrc/ui';
+import { hideAsPage, releaseAsPage, type PageHiding } from '@overlord/ui';
 import { useAuthLost } from '../lib/auth';
 import { onPageHidden, onPageVisible } from '../lib/pageClock';
 import { setReaderPlaceHost, type ReaderPlaceHost } from '../lib/popstate';

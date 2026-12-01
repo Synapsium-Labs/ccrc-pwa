@@ -14,7 +14,7 @@
 // effective rung), `ovl-ladder-list` (bindings, latches, conditions), `ovl-ladder-row` (one row, wraps), `ovl-ladder-row-actions`
 // (a latch's Clear), `ovl-note` (a status line).
 import type { ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import type { LadderWire } from '../../../shared/overlord-ladder';
 import { useLadder } from '../stores/overlord';
 import {

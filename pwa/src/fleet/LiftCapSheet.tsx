@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ReviewCapView, RunSummary } from '../../../shared/api';
-import { Button, QC_ACTIONS, QC_CONSEQUENCE, Sheet } from '@ccrc/ui';
+import { Button, QC_ACTIONS, QC_CONSEQUENCE, Sheet } from '@overlord/ui';
 import { REVIEW_CAP_REFUSAL_TEXT, api, apiErrorText, refusalText } from '../lib/api';
 import { findingsWords, reviewCapOf } from './reviewCapWords';
 import './fleet.css';

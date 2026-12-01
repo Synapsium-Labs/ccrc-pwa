@@ -9,7 +9,7 @@
 import { render, type RenderResult } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { vi } from 'vitest';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { DelegationLeaseWire, DelegationProjectionWire, FleetSession } from '../../shared/api';
 import { SessionWorktrees } from '../src/session/SessionWorktrees';
 import { readDelegation } from '../src/fleet/delegationWords';

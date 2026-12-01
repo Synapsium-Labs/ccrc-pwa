@@ -3,7 +3,7 @@
 //
 // They lived in `pwa/src/fleet/useUpdatesView.ts` — the file that also owns the
 // `GET /api/updates` poll and therefore the API client — until BuildLine moved
-// into @ccrc/ui in the composite-migration wave. A presentational component in
+// into @overlord/ui in the composite-migration wave. A presentational component in
 // the design system cannot import the app's polling hook to find out whether a
 // node is behind, and these two functions never needed it: they are pure reads
 // of a `NodeWire`. `useUpdatesView.ts` re-exports both, so every existing

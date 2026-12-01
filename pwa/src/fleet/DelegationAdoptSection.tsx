@@ -21,7 +21,7 @@
 // the worktrees the last pass listed. Nothing branches on the viewer's screen or pointer.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { QuickConfirm, Section, Skeleton } from '@ccrc/ui';
+import { QuickConfirm, Section, Skeleton } from '@overlord/ui';
 import { delegationAdoptionKeepsOf } from '../../../shared/api';
 import type { DelegationAdoptView } from '../../../shared/delegation-adopt';
 import { api } from '../lib/api';

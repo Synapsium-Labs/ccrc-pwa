@@ -553,7 +553,7 @@
   max-width: 320px;
   text-align: left;
 }
-/* The passphrase field is @ccrc/ui's `TextInput` (primitives/text-input.tsx).
+/* The passphrase field is @overlord/ui's `TextInput` (primitives/text-input.tsx).
    shell.css declared the same ten declarations fleet.css declared twice more;
    the component says them once. */
 .login-label {

@@ -3,7 +3,7 @@
 // restyle that stops reading the decider — renders every project open, or every worker as a row — goes red here.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { INSTRUMENT, REFINED, type SkinId } from '@ccrc/ui';
+import { INSTRUMENT, REFINED, type SkinId } from '@overlord/ui';
 import type { UpdatesView } from '../../shared/api';
 import { api } from '../src/lib/api';
 import { resetAcks } from '../src/lib/seen';

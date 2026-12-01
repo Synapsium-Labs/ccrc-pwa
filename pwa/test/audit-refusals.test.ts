@@ -497,7 +497,7 @@ describe('tokens.css is read strictly, because every measurement starts there', 
     expect(themes.byName.nord?.['--ink-primary']).toBe('#fefefe');
   });
 
-  it('a tree with no @ccrc/ui sibling audits the app sheets alone', () => {
+  it('a tree with no @overlord/ui sibling audits the app sheets alone', () => {
     // The walk reaches OUT of the package for the design system's stylesheets,
     // and `existsSync` is what keeps that from throwing where the sibling is
     // absent — a consumer vendoring only the app's CSS, and every temp tree

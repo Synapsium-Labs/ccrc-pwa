@@ -9,7 +9,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { ReactNode } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { ChatEvent } from '../../../shared/api';
-import { OlderEdge, OlderGap, TaskCard, ToolCard, askCardLines } from '@ccrc/ui';
+import { OlderEdge, OlderGap, TaskCard, ToolCard, askCardLines } from '@overlord/ui';
 import { RenderBoundary } from '../components/RenderBoundary';
 import { MsgPlain } from '../lib/markdown';
 import { onPageHidden } from '../lib/pageClock';

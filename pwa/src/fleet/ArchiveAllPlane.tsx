@@ -14,7 +14,7 @@
 // never state different numbers.
 import type { ReactNode } from 'react';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { QuickConfirm, toast } from '@ccrc/ui';
+import { QuickConfirm, toast } from '@overlord/ui';
 import { boardHome, type FleetSession } from '../../../shared/api';
 import { api, apiErrorText } from '../lib/api';
 import { archivableReleased, archiveReleased, archiveReleasedSummary } from './archiveReleased';

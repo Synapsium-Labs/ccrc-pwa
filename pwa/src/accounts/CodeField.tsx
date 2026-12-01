@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
-import { Button, TextInput } from '@ccrc/ui';
+import { Button, TextInput } from '@overlord/ui';
 import { CODE_FIELD_LABEL, SEND_CODE } from '../fleet/accountWords';
 import { SECRET_INPUT } from '../lib/secretInput';
 

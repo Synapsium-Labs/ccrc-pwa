@@ -4,7 +4,7 @@
 // unanswered question never takes the live question's place, and an older call never reads as running.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { OLDER_GAP_WORDS, OLDER_WORDS, type OlderEdgeState } from '@ccrc/ui';
+import { OLDER_GAP_WORDS, OLDER_WORDS, type OlderEdgeState } from '@overlord/ui';
 import type { ChatEvent } from '../../shared/api';
 import { ChatListInner } from '../src/session/ChatList';
 import { buildChatItems } from '../src/session/chatItems';

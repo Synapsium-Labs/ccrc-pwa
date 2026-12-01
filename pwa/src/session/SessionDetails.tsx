@@ -16,7 +16,7 @@
 // coordination row, so the header stays short until it is asked.
 import { useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Door, Icon } from '@ccrc/ui';
+import { Door, Icon } from '@overlord/ui';
 import { navigate } from '../lib/router';
 import { runPath, sessionPath } from '../lib/routes';
 import { DESK_QUERY, useMediaQuery } from '../lib/useMediaQuery';
