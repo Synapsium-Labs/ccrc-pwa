@@ -243,16 +243,25 @@ function useSheetFocus(
   // (a tab or window switch looks the same to it), so the sheet stays open with the focus in the frame. A switch away
   // leaves the sheet's element active; only a frame outside the panel makes the iframe active. The topmost open sheet
   // alone takes it back, so a sheet under it never competes.
+  // AT THE NEXT FRAME, NOT IN THE BLUR (measured in Chrome): a focus moved inside the blur handler, or in a microtask of
+  // it, makes the panel the page's active element while the browser keeps the frame focused, so the keys still go to the
+  // frame. One animation frame later the same focus moves the browser's too. The test is asked again there, and the
+  // focus is the panel's own (`focus`, not `focusIn`, which would record the frame as the opener). Once per blur, no retry.
   useEffect(() => {
     if (!open) return undefined;
-    const back = (): void => {
+    const outside = (): HTMLElement | null => {
       const el = panel.current;
       const active = document.activeElement;
-      if (el === null || !(active instanceof HTMLIFrameElement) || el.contains(active) || !topmostLayer(el)) return;
-      el.focus({ preventScroll: true });
+      return el === null || !isOpen.current || !(active instanceof HTMLIFrameElement) || el.contains(active) || !topmostLayer(el) ? null : el;
+    };
+    let frame = 0;
+    const back = (): void => {
+      if (outside() === null) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { outside()?.focus({ preventScroll: true }); });
     };
     window.addEventListener('blur', back);
-    return () => { window.removeEventListener('blur', back); };
+    return () => { window.removeEventListener('blur', back); cancelAnimationFrame(frame); };
   }, [open]);
   useEffect(() => {
     if (!open) return undefined;
