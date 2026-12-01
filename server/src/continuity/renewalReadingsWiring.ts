@@ -82,8 +82,9 @@ import {
 import { accountLoadMoveOf, accountLoadOf, accountOutsideSetOf, classUnservableOf, overlordCandidatesAndHoldsOf, unboundCandidates, type Holds } from './renewalReadings.js';
 import { modelDriftReadingOf, readersRunningReadingOf } from './renewalReadings.js';
 import type { Reading } from './renewalDue.js';
-import { buildsAgreeOf, overlordInstallBehindOf, startDigestDiffersOf } from './renewalReadings.js';
+import { buildsAgreeOf, overlordInstallBehindOf, startConstitutionBehindOf, startDigestDiffersOf } from './renewalReadings.js';
 import { launchDigestOf } from './launchProfile.js';
+import { FLEET_ROLES } from '../../../shared/fleetRoles.js';
 import { inventoryBuildAgreement } from '../fleetstate.js';
 import type { AccountHoldsRead } from '../../../shared/renewal-readings.js';
 
@@ -329,8 +330,14 @@ export function renewalReadingsOf(deps: ReadingsDeps, coord: ReadingsCoord, reco
         // PR H: the digest reading folded into the Overlord's `installBehind` (question 5), where the store hands both reads.
         const newest = coord.startLoadsOfNewestStart?.bind(coord);
         const nodes = coord.nodes?.bind(coord);
-        if (newest !== undefined && nodes !== undefined) field(w1, 'installBehind', 'install', () => overlordInstallBehindOf(base.behind,
-          startDigestDiffersOf(newest(g.sessionId), launchDigestOf('overlord')), buildsAgreeOf(inventoryBuildAgreement({ nodes }))));
+        // Rebrand phase 3: the start's constitution beside its digest, since the launch digest does not move with the constitution.
+        if (newest !== undefined && nodes !== undefined) field(w1, 'installBehind', 'install', () => {
+          const loads = newest(g.sessionId);
+          const surface = FLEET_ROLES.overlord.launchProfile.surface;
+          return overlordInstallBehindOf(base.behind, startDigestDiffersOf(loads, launchDigestOf('overlord')),
+            buildsAgreeOf(inventoryBuildAgreement({ nodes })),
+            surface === null ? { kind: 'unmeasured', why: 'the overlord profile has no surface' } : startConstitutionBehindOf(loads, surface));
+        });
       }
       const { cfg, transcript } = deps;
       if (cfg !== undefined && transcript !== undefined) await fieldAsync(w1, 'notLocal', 'not-local', () => notLocal(g, base, cfg, transcript));
