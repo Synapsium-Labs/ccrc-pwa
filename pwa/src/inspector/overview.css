@@ -1,6 +1,7 @@
-/* The overview card at a desk (session overview card, plan wave B, tasks B3 and B4). Structure only: layout, spacing and
-   the chat's own ground and edge. No rule here declares an ink, so nothing here is a new contrast identity: the sections
-   take the ink of the page they sit on, as they did in the inspector rail.
+/* The overview card at a desk (session overview card, plan wave B, tasks B3 and B4) and on a phone (wave C: the handle
+   and the sheet). Structure, spacing and the chat's own ground and edge; the sections take the ink of the page they sit
+   on, as they did in the inspector rail. The one ink declared here is the phone's handle, each time beside its own ground
+   (--bg-page above the composer, --bg-sheet in the open sheet), so the contrast auditor measures it in every theme.
 
    THE PANE. `SessionScreen` wraps `.chat` in `.session-pane`, whose `data-overview` is the decider's answer
    (`overviewPlacement.ts`): `sheet` below the desk, where the pane is a plain block and `.chat` keeps its phone rules
