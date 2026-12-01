@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { skeletonFlowDoc, validateFlow, type FlowDoc } from '../../shared/flows';
 import {
-  addOutcome, addStepAfter, flowFileName, freshId, outlineOrder, removeOutcome, removeStep, setBlock, setTarget, targetOf,
+  addOutcome, addStepAfter, flowFileName, freshId, outlineOrder, removeOutcome, removeStep, roleOptionsFor, setBlock, setTarget,
+  targetOf,
 } from '../src/flows/flowEdits';
 
 const sk = (): FlowDoc => skeletonFlowDoc('x');
@@ -54,6 +55,20 @@ describe('flow edits', () => {
     for (const next of [setBlock(gate, r.id, { kind: 'instruction' }), setBlock(gate, r.id, { gate: { kind: 'attested' } })]) {
       expect(next.blocks.find((b) => b.id === r.id)?.role).toBe('coordinator');
       expect(validateFlow(next)).toEqual([]);
+    }
+  });
+
+  it('the Role select offers the operator only on an approval gate, and every role it offers stays as chosen (wave 7 review)', () => {
+    const r = addStepAfter(sk(), 'dispatch')!;
+    const gate = setBlock(r.doc, r.id, { kind: 'gate' });
+    const shapes = [r.doc, gate, setBlock(gate, r.id, { gate: { kind: 'attested' } }), setBlock(r.doc, r.id, { kind: 'skill' })];
+    expect(shapes.map((d) => roleOptionsFor(d.blocks.find((b) => b.id === r.id)!))).toEqual([
+      ['coordinator', 'worker', 'reviewer'], ['operator'], ['coordinator', 'worker', 'reviewer'], ['coordinator', 'worker', 'reviewer'],
+    ]);
+    // No option is a silent change: setting any offered role keeps it.
+    for (const d of shapes) {
+      const b = d.blocks.find((x) => x.id === r.id)!;
+      for (const role of roleOptionsFor(b)) expect(setBlock(d, r.id, { role }).blocks.find((x) => x.id === r.id)?.role).toBe(role);
     }
   });
 
