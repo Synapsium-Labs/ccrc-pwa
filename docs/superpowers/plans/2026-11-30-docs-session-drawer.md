@@ -646,16 +646,20 @@ sizes rest (F11).
 screen takes seven hunks: three imports, the keyboard flag, one hook call, the opener's provider, the region attributes and
 the drawer's mount; as built, 21 lines in and 4 out, and the keyboard flag's hunk rewrites four of `main`'s lines, the tail
 of `useKeyboardInsets`' doc comment, its signature, its body and `const kbInset = useKeyboardInsets();`, which becomes three
-lines; every other hunk only adds):
+lines in the hook call's hunk; the five other hunks only add):
 - holds the drawer's opening (address, opener, suspended; the stop is the drawer's own) and its token in a ref, written before
   `pushHereWith(DRAWER_ENTRY_KEY, token)`; its `onPop` subscriber reads the ref, never state, and acts on
   `drawerEntryOnPop`; a suspended drawer keeps the token;
-- has one close, latched: the first call clears the ref; the control, Escape, a drag and the scrim step back once;
-  a pop, `onLeave` (`navigate(href, { replace: true })`), a suspension and an unmount never do. As built (the review of wave
-  2, F1): a browser may refuse the push, and the drawer then opens with no entry of its own, so the close and the leave ask
-  the decider (`drawerEntryOnClose`, `drawerEntryOnLeave`) whether the entry shown is the open drawer's, read from its token
-  after the push and never from the push call returning. With none on top a close makes no history call and a leave pushes;
-- a second opening while the drawer stands keeps the token and the first opener, and the drawer shows its document (F4);
+- has one close, latched: the first call clears the ref; the control, Escape, a drag and the scrim step back once when the
+  drawer's own entry is on top; a pop, `onLeave` (`navigate`, replacing the drawer's entry when it is on top, else pushing),
+  a suspension and an unmount never do. As built (the review of wave 2, F1): a browser may refuse the push, and the drawer
+  then opens with no entry of its own, so the close and the leave ask the decider (`drawerEntryOnClose`,
+  `drawerEntryOnLeave`) whether the entry shown is the open drawer's, read from its token after the push and never from the
+  push call returning. With none on top a close makes no history call and a leave pushes. As built in wave 3 (Task 0): a
+  push may also return without writing an entry, and the router's own pop after it then shows the session's entry; the hook
+  marks its push while it runs, and the decider answers `stay` for the push's own pop, so the drawer still opens;
+- a second opening while the drawer stands keeps the token and the first opening's give-back (an element, or none for a
+  command), and the drawer shows its document, the first one kept behind it (F4; wave 3's Task 0);
 - steps off a dead drawer entry on mount, latched by a ref so a development double mount steps back once, by asking
   `drawerEntryOnPop` (F10);
 - provides the opener around everything it renders, `SessionFlows` included, and mounts `DocsDrawer` beside
@@ -693,7 +697,8 @@ on you item 3; if the operator chose the palette, this edit is dropped).
   As built: this step did not run first. `docs-drawer-seam.test.tsx` was written after the code, so its first 40 cases have
   no red of their own; its mutation rows (eight breaks, each alone, in the task note, reproduced by the review of wave 2) are
   the recorded proof that each case bites. The coordinator records it as a departure from the plan's order, with no number.
-  The cases the review's fix round added (a refused push, a second opening) did run red first.
+  The cases the review's fix round added (a refused push, a second opening) did run red first, except two controls (the
+  throw after the entry was written, and the leave with the drawer's entry on top), which passed before and after.
 - [ ] **Step 2: Implement.** Run. Expected: PASS. Then the mutant: put the opener before the host in `useTabLink`;
   expected FAIL on the test anchor's case; restore.
 - [ ] **Step 3: Run unchanged:** `chat-links`, `session-flows`, `session-actions-sheet`, `docs-tab-links`,

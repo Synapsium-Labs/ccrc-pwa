@@ -165,7 +165,7 @@ click case pins the drawn `href` attribute (`#sec`), which the plan's change of 
 the fragment (the same absolute address on the page). That one expectation was put to the coordinator, who ruled that the
 plan decides it (one rule for the component, on the page and in the drawer): it was changed alone, with a comment saying the
 attribute moved by design, and the file then passed 26 of 26; the real-Chrome characterization file's code and expectations
-are unchanged (Task 0 rewrote seven of its comment lines, wave 1's leftover words, and nothing else). The
+are unchanged (Task 0 changed its comment lines only, three out and four in, wave 1's leftover words). The
 ruling's three conditions: (1) the address includes the query: `docs-links`' same-page table already reads a page opened
 with a ref or view query and pins path, query and fragment (its title, which still said "the bare fragment", now says so);
 (2) a search of `pwa/src` and `ui/src` (scripts, components and stylesheets) for anything that selects or tests a link by an
@@ -181,10 +181,11 @@ splitter in `DocsDrawer.tsx` was folded back onto the adapter's, exported (one s
 
 The session screen was held by the overview card's wave. Its packet (seven hunks against `main` at `7ce61d5395`, 21 lines
 in and 4 out) went to the holder after the two coordinators agreed the terms (the holder's lines win, the second lander
-re-places its own), and was applied byte for byte after the holder's yes. Six hunks only add: the imports, the hook call, the
-opener's provider (no re-indent), the region attributes on the `.chat` element and the drawer's mount after
-`TerminalDrawer`. The keyboard flag's hunk rewrites four of `main`'s lines: the tail of `useKeyboardInsets`' doc comment, its
-exported signature, its body, and `const kbInset = useKeyboardInsets();`, which becomes three lines. None of the four is the
+re-places its own), and was applied byte for byte after the holder's yes. Five of the seven hunks only add: the imports, the
+opener's provider (two hunks, no re-indent), the region attributes on the `.chat` element and the drawer's mount after
+`TerminalDrawer`. The other two remove four of `main`'s lines between them (corrected after the review of fix round 1, which
+counted them): the keyboard flag's hunk rewrites the tail of `useKeyboardInsets`' doc comment, its exported signature and its
+body, and the hook call's hunk rewrites `const kbInset = useKeyboardInsets();`, which becomes three lines. None of the four is the
 overview card wave's (they date from the header and keyboard work), and the keyed `chat` and `OverviewCard` children keep
 their order. The drawer's state machine lives in a file
 of this wave's own (`pwa/src/session/useSessionDocsDrawer.ts`), so the screen takes one hook call, the opener's provider,
@@ -454,9 +455,11 @@ Every Sheet is modal (both arms mount vaul's `Drawer` with its default; nothing 
 - **No "closing" case:** the reader's sheets leave the page in the first animation frame after their close (measured), so
   no sheet outside a frame is ever mounted and closing. The listener also ends with `open`.
 
-**Measured on this tree**, through the test slice:
+**Measured on this tree**, through the test slice, at `f391689ca0` (the next-frame fix; the commits after it change only this
+note and move two helpers, below), each of the four counts that follow the typechecks:
 - the design system's and the app's typechecks exit 0;
-- the queue's case, 50 times on Chrome 158 with the fix: 50 passed (against about 1 in 47 failing without it);
+- the queue's case, 50 times on Chrome 158 with the fix: 50 passed (against about 1 in 47 failing without it); the fifty
+  ran through a repeat count set on the case in the working tree for that run only, never committed;
 - in real Chrome 158, `docs-drawer.browser` whole: 86 passed (76, the forced pair and the three controls at both widths);
 - in jsdom, 62 files, 2294 passed: `abandon-sheet` 78, `account-pool-sheet` 16, `add-project-sheet` 42,
   `add-workspace-sheet` 36, `archive-conflict-sheet` 29, `archive-sheet` 53, `artifact-sheet` 57, `chatgpt-sheet` 44,
@@ -500,10 +503,12 @@ At the final code (`acdf6ea434`), the design system's and the app's typechecks e
   (the sheet still open, the active element an iframe outside the panel, the topmost open dialog).
 - If the sheet closed while hidden, the close cancelled the frame. If anything else took the focus meanwhile, the test
   fails and the frame does nothing.
-- If nothing changed, the browser puts the focus back in the frame as the tab returns, and the frame then gives it to
-  the sheet. That is the state the sheet should be in.
-- Switching away while the frame is queued blurs the window again. That blur re-asks the test, and if it still holds, it
-  replaces the queued frame with one more. So it stays at one frame per blur, with no loop.
+- If nothing changed, the browser puts the focus back in the reader frame as the tab returns, and the queued animation
+  frame then gives it to the sheet. That is the state the sheet should be in.
+- (Corrected after the review of fix round 2: a last bullet here said a switch away with the animation frame queued blurs
+  the page's window again. It does not: the reader frame holds the focus by then and the page's window is already
+  blurred, so the switch blurs the frame's window, and the one queued animation frame waits. At most one animation frame
+  per blur of the page's window, with no loop.)
 
 **Four 90-second waits for the drawer's reader**, in about 150 probe runs, apart from the focus:
 - two on Chrome 153, in one run where the test slice's memory cap killed a process (CPU x1 and x4);
@@ -523,7 +528,9 @@ None was in the queue's log, and none came in the runs after.
   1's jsdom characterization file changed one expectation (above, Task 2.5).
 - One departure from the plan's order, recorded with no number by the coordinator's ruling on the review of wave 2:
   `docs-drawer.test.tsx` (Task 2.5) and `docs-drawer-seam.test.tsx` (Task 2.6) were written after the code, and their
-  mutation rows stand as the proof. The fix round's own cases ran red first.
+  mutation rows stand as the proof. Fix round 1's new cases ran red first, except its controls (the throw after the
+  entry was written, and the leave with the drawer's entry on top), which passed before and after the fix, as controls do
+  (corrected after the review of fix round 1).
 - Fix round 2 changes the shared sheet focus hook (`useSheetFocus`, whose open-autofocus timing is D-9224's) with its
   owner's agreement, given through the coordinator. The change adds the next-frame refocus and `topmostLayer`; the owner's
   lines are unchanged. The defect it fixes is on `main` without the drawer too.
