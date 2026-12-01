@@ -20,8 +20,11 @@ import type { ChatEvent, FleetSession } from '../../shared/api';
 import type { DocPin, DocsTreeOk } from '../../shared/docs';
 import { fleetSession } from './fleetFixture';
 import { entry, failedAnswer, fakeLoaders, fileResponse, okTree, treeOk, type FakeLoaders } from './docsFixtures';
-import type { DocsDrawerTestSeam } from '../src/docs/DocsDrawer';
-import { DRAWER_WORDS } from '../src/docs/docsDrawerWords';
+import { DocsDrawer, type DocsDrawerTestSeam } from '../src/docs/DocsDrawer';
+import { DRAWER_WORDS, drawerTitle } from '../src/docs/docsDrawerWords';
+import { sessionDocsHref } from '../src/docs/docsLinks';
+import { DOCS_HEAD_TEXT } from '../src/docs/docsText';
+import { commandDoor } from '../src/command/door';
 import type { DocsHost } from '../src/docs/docsHost';
 import { DocsHostContext } from '../src/docs/docsHost';
 import type { DocsFileAnswer } from '../src/docs/failures';
@@ -30,7 +33,7 @@ import { sessionLabel } from '../src/fleet/sessionLabel';
 import { clearAuthLost, raiseAuthLost, useAuthLost } from '../src/lib/auth';
 import { parseMarkdown } from '../src/lib/markdownParse';
 import type { MarkdownParser } from '../src/lib/markdownRunner';
-import { useTabLink } from '../src/lib/useTabLink';
+import { useFollowLink, useTabLink } from '../src/lib/useTabLink';
 import { DocsDrawerOpenerContext } from '../src/session/docsDrawerOpener';
 import { DRAWER_ENTRY_KEY, drawerTokenOf } from '../src/session/drawerEntry';
 import { useSessionDocsDrawer } from '../src/session/useSessionDocsDrawer';
@@ -376,6 +379,117 @@ describe('useTabLink: the host, then the opener, then the tab (spec 3.2)', () =>
     render(<Anchor href={DOCS} />);
     click();
     expect(location.pathname).toBe('/docs/demo/specs/a.md');
+  });
+});
+
+// THE SESSION'S OWN WAYS IN (spec 3.1 rows L5, L6, L6b; plan Task 3.2): the menu's Docs item, the palette's command and the
+// command run as a door all reach `useFollowLink`, which asks the Docs host first, then the drawer opener, then moves the tab.
+describe('useFollowLink: the host, then the opener, then the tab (spec 3.2)', () => {
+  const DOCS = '/docs/demo/specs/a.md#sec';
+  function Mover({ href }: { href: string }): ReactNode {
+    const follow = useFollowLink();
+    return <button type="button" data-testid="m" onClick={() => { follow(href); }}>go</button>;
+  }
+  const press = (): void => { act(() => { fireEvent.click(screen.getByTestId('m')); }); };
+
+  it('under a Docs host it follows in the host, not the opener', () => {
+    const follow = vi.fn();
+    const opener = vi.fn();
+    render(<DocsHostContext value={{ follow } as unknown as DocsHost}><DocsDrawerOpenerContext value={opener}><Mover href={DOCS} /></DocsDrawerOpenerContext></DocsHostContext>);
+    press();
+    expect(follow.mock.calls).toEqual([[DOCS]]);
+    expect(opener).not.toHaveBeenCalled();
+    expect(here()).toBe(SESSION_PATH);
+  });
+
+  it('with no host, the opener takes a Docs address, with no element (a command hands over none)', () => {
+    const opener = vi.fn();
+    render(<DocsDrawerOpenerContext value={opener}><Mover href={DOCS} /></DocsDrawerOpenerContext>);
+    press();
+    expect(opener.mock.calls).toEqual([[DOCS, null]]);
+    expect(here()).toBe(SESSION_PATH);
+  });
+
+  it('with no host, an opener leaves a non-Docs address to the tab, and no opener leaves a Docs one to it too', () => {
+    const opener = vi.fn();
+    const first = render(<DocsDrawerOpenerContext value={opener}><Mover href="/runs/12" /></DocsDrawerOpenerContext>);
+    press();
+    expect(opener).not.toHaveBeenCalled();
+    expect(here()).toBe('/runs/12');
+    first.unmount();
+    history.replaceState(null, '', SESSION_PATH);
+    render(<Mover href={DOCS} />);
+    press();
+    expect(location.pathname + location.search + location.hash).toBe(DOCS);
+  });
+});
+
+describe('the session\'s own ways in open the drawer at the session\'s Docs page (L5, L6, L6b)', () => {
+  const AT = sessionDocsHref(S)!.href;
+  const name = drawerTitle(AT);
+  const more = (): HTMLElement => document.querySelector<HTMLElement>('.keycap--more')!;
+  const menuItem = (): HTMLAnchorElement => document.querySelector<HTMLAnchorElement>('.menu .docs-menu-item')!;
+
+  it('the menu\'s Docs item, a plain click: the drawer opens there, the tab stays, and the focus goes back to the menu\'s button', async () => {
+    mount();
+    act(() => { more().focus(); });
+    fireEvent.click(more());
+    await waitFor(() => expect(menuItem()).not.toBeNull());
+    act(() => { menuItem().focus(); });
+    fireEvent.click(menuItem());
+    await waitFor(() => expect(drawerDialog()).not.toBeNull());
+    expect(drawerDialog()).toHaveAccessibleName(name);
+    expect(here()).toBe(SESSION_PATH);
+    await act(async () => { fireEvent.click(closeButton(drawerDialog()!)); await sleep(60); });
+    gone();
+    await waitFor(() => expect(document.activeElement, 'the element focused when the drawer opened').toBe(more()));
+  });
+
+  it('a modified click on the menu\'s Docs item is the browser\'s: no drawer, not prevented', async () => {
+    mount();
+    fireEvent.click(more());
+    await waitFor(() => expect(menuItem()).not.toBeNull());
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+    act(() => { menuItem().dispatchEvent(ev); });
+    await act(async () => { await sleep(60); });
+    expect(ev.defaultPrevented).toBe(false);
+    expect(drawerDialog()).toBeNull();
+    expect(here()).toBe(SESSION_PATH);
+  });
+
+  it('the palette\'s "Open this session\'s docs" opens the drawer there, and the tab stays', async () => {
+    mount();
+    fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Open this session\'s docs' } });
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    await waitFor(() => expect(drawerDialog()).not.toBeNull());
+    expect(drawerDialog()).toHaveAccessibleName(name);
+    expect(here()).toBe(SESSION_PATH);
+  });
+
+  it('the session-docs command run as a door (the overview card\'s path) opens the drawer there, and the tab stays', async () => {
+    mount();
+    act(() => { commandDoor('session-docs').onClick(); });
+    await waitFor(() => expect(drawerDialog()).not.toBeNull());
+    expect(drawerDialog()).toHaveAccessibleName(name);
+    expect(here()).toBe(SESSION_PATH);
+  });
+
+  it('under the session\'s opener (a spy), the head\'s Up action inside an open drawer stays in the drawer', async () => {
+    const opener = vi.fn();
+    render(
+      <DocsDrawerOpenerContext value={opener}>
+        <DocsDrawer open={{ token: 't1', href: '/docs/demo/specs/a.md', opener: null }} suspended={false} onClose={() => {}} onLeave={() => {}} fallbackFocus={() => null} />
+      </DocsDrawerOpenerContext>,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'a.md' });
+    const before = { length: history.length, state: history.state as unknown };
+    await act(async () => { fireEvent.click(await within(dialog).findByRole('button', { name: DOCS_HEAD_TEXT.back })); await sleep(60); });
+    expect(opener, 'the session\'s opener is not asked').not.toHaveBeenCalled();
+    expect(history.length).toBe(before.length);
+    expect(history.state, 'the entry is unchanged').toEqual(before.state);
+    expect(here()).toBe(SESSION_PATH);
+    await waitFor(() => expect(drawerDialog()).not.toHaveAccessibleName('a.md'));
   });
 });
 

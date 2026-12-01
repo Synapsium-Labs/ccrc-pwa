@@ -70,11 +70,15 @@ function Opening(p: {
     seen.current = p.open;
     dh.host.follow(p.open.href);
   }, [p.open, dh.host]);
-  // The element focused when this opening mounted: the give-back's second choice.
-  const [mountedFocus] = useState<HTMLElement | null>(() => {
+  // The element focused when this opening mounted: the give-back's second choice. Read in the mount's effect, not its render:
+  // a command run from a sheet (the session menu's Docs item) closes that sheet in the same commit, and the sheet gives the
+  // focus back to its own opener in its effect's cleanup, which runs before this effect, so the element read here is the
+  // one that stays (the menu's button), never the menu item that is about to leave.
+  const mountedFocus = useRef<HTMLElement | null>(null);
+  useEffect(() => {
     const a = document.activeElement;
-    return a instanceof HTMLElement && a !== document.body ? a : null;
-  });
+    mountedFocus.current = a instanceof HTMLElement && a !== document.body ? a : null;
+  }, []);
   const inset = useKeyboardInset({ active: !p.suspended });
   const [height, setHeight] = useState(() => window.innerHeight);
   useEffect(() => {
@@ -93,7 +97,8 @@ function Opening(p: {
     const now = live.current;
     if (now.suspended) return 'nothing';
     if (now.opener !== null && now.opener.isConnected) return now.opener;
-    if (mountedFocus !== null && mountedFocus.isConnected) return mountedFocus;
+    const atOpen = mountedFocus.current;
+    if (atOpen !== null && atOpen.isConnected) return atOpen;
     return now.fallback();
   };
 

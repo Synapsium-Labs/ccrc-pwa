@@ -6,8 +6,9 @@
 // That is the same for a Docs address and a console address, in the console and in a Docs tab, at a desk and below it. A
 // control that is not an anchor (a command, a button) moves through `useFollowLink`: the Docs host's follow when a Docs host is
 // provided above it (`docs/docsHost.ts`, the session drawer spec 2026-11-30 3.2), else `navigate`. Inside a session screen a
-// plain click on a Docs address opens the session's Docs drawer instead (`session/docsDrawerOpener.ts`); a Docs host above the
-// link wins over it, so a link inside the drawer follows in the drawer.
+// plain click on a Docs address, and a command's move to one, opens the session's Docs drawer instead
+// (`session/docsDrawerOpener.ts`); a Docs host above the link or the command wins over it, so a move inside the drawer
+// follows in the drawer.
 import { createContext, useCallback, useContext } from 'react';
 import type { MouseEvent } from 'react';
 import { DocsHostContext } from '../docs/docsHost';
@@ -49,11 +50,17 @@ export function useTabLink(): (href: string) => TabLinkProps {
 }
 
 /** A move from a control that is not an anchor (a command the palette, a bar door or a key runs, a menu command, a
- *  button): the provided Docs host's `follow(href)` under a Docs screen, else `navigate(href)`, in this tab. */
+ *  button), in the same order as `useTabLink` (the session drawer spec 2026-11-30 §3.2, rows L5, L6 and L6b):
+ *  1. under a Docs host (inside the drawer, or on the Docs page), follows in that host;
+ *  2. else, under the session's drawer opener and for a Docs address, opens the drawer there, handing over no element (a
+ *     command has none: the drawer gives the focus back to the element focused when it opened, spec §6.3);
+ *  3. else `navigate(href)`, in this tab. */
 export function useFollowLink(): (href: string) => void {
   const host = useContext(DocsHostContext);
+  const opener = useContext(DocsDrawerOpenerContext);
   return useCallback((href: string): void => {
-    if (host === null) navigate(href);
-    else host.follow(href);
-  }, [host]);
+    if (host !== null) host.follow(href);
+    else if (opener !== null && isDocsHref(href)) opener(href, null);
+    else navigate(href);
+  }, [host, opener]);
 }
