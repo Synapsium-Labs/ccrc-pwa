@@ -590,6 +590,11 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   file (`childDenyRules`, `shared/api.ts`) and the hook's `CCD_WSADD_RE` refuse it, as an accident guard (D-8979),
   and they cannot tell a fixture `HOME` from the live one, so a child's `HOME=<fixture> ./ccd/ccd ws-add` is refused
   too: a worker exercises `ws-add` through the test harness (`makeCcdHarness`), whose calls no hook sees.
+- **No session runs `ccd kit-run` or `ccrc run`** (Kit W3 PR B): the person's hand run with the plain role's kit, from
+  their own terminal. Both refuse inside a Claude Code session (`CLAUDECODE` set), `ccrc run` also without a terminal
+  and inside a `cc-*` pane (`_ccrc_operator_only`): speed bumps, not walls. A dispatched child is also refused `ccd
+  kit-run` by its deny file (`CHILD_SCOPE_DENY_CCD_VERBS`, `shared/api.ts`) and the hook's `CCD_KITRUN_RE`, with the
+  same cannot-tell-a-fixture-`HOME` limit as `ws-add`; the tests stub the launcher (`ccd-kit-run.test.ts`).
 - **Box token gates every coordination WRITE** (`/api/mail*`, `/api/runs*`) — header `x-ccrc-mail-token`, `401`
   on missing — **except FOUR deliberately ungated operator doors: `POST /api/coord/pause`, `POST
   /api/runs/:id/abandon`, `POST /api/claims/:id/break` and `POST /api/runs/:id/reclaim`** (D-282 (was D-B4-9),
@@ -768,9 +773,11 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   the census reads as a lane source of its own and checks against `CODE_DOORS` and `TOKEN_DOORS` in both directions.
   Kit's reads, `GET /api/kit`, `GET /api/kit/drift` and `GET /api/kit/seed`, are session-gated when armed. Its writes,
   `POST /api/kit/seed`, `PUT /api/kit/layers/:scope/:key` and `PUT /api/kit/sources/:name`, ask the account gate,
-  with step-up for applying the seed or widening a layer or source trust. None consults the box token. All six register
-  from `server/src/kit/routes.ts`, which the census checks against `KIT_DOOR_KEYS` in both directions, outside the
-  coordination-write counts.
+  with step-up for applying the seed or widening a layer or source trust. None consults the box token. The hand run's kit
+  read, `GET /api/kit/route` (Kit W3 PR B), is the one kit door that does: its one caller is `ccrc run`, the operator's own
+  shell on the fleet box through `ccrc-api`, so it checks the box token in its own `onRequest` and sits in `auth/gate.ts`'s
+  EXEMPT table; it writes nothing. All seven register from `server/src/kit/routes.ts`, which the census checks against
+  `KIT_DOOR_KEYS` in both directions, outside the coordination-write counts.
   The Flows doors (flows design 2026-11-19 §8), the operator's flow definitions, `GET /api/flows`, `GET /api/flows/:id`,
   `GET /api/flows/:id/versions/:version`, `POST /api/flows`, `PUT /api/flows/:id/draft`, `POST /api/flows/:id/publish`
   and `DELETE /api/flows/:id`, wave 2's `PUT /api/flows/default` (the flow new programmes pin), and wave 3a's
