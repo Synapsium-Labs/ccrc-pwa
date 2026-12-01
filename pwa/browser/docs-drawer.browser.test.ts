@@ -1227,31 +1227,36 @@ for (const view of MAIN) {
 }
 
 // ---- the Docs page itself -----------------------------------------------------------------------------------------------
-/** The Docs page at the document, with no session and no drawer, once its reader frame is up. The caller closes `ctx`. */
-async function openDocsPage(view: AppView): Promise<OpenedApp> {
+/** Runs `body` on the Docs page at the document, with no session and no drawer, once its reader frame is up. The whole open
+ *  (the route, the goto and the wait for the reader) runs inside the try that closes the context, so a reader that never comes
+ *  up leaves nothing open. */
+async function withDocsPage(view: AppView, body: (app: OpenedApp) => Promise<void>): Promise<void> {
   const app = await openApp(browser, { ...view, tab: 'console' }, { api: {}, fleetFrames: [] });
-  const { page, ctx } = app;
-  const tree = treeOk({ entries: [entry('specs', SPEC, { committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(DOC) } })] });
-  await ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
-    const url = new URL(route.request().url());
-    const payload = url.pathname.endsWith('/tree') ? treeResponse(tree) : {
-      ok: true, contentClass: 'markdown', from: 'ccd', show: {
-        v: 1, verb: 'docs-show', ok: true, elapsedMs: 3, source: 'committed', section: 'specs', path: SPEC,
-        size: Buffer.byteLength(DOC), sha256: BLOB.padEnd(64, '0'), encoding: 'utf8', text: DOC, commit: COMMIT_A, blob: BLOB, onRef: 'contains',
-      },
-    };
-    await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) });
-  });
-  await page.goto(`${server.origin}/docs/project-a/specs/${SPEC}?ref=ws/one`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.querySelector('.docs-reader iframe') !== null && document.querySelector('.doc-formatting') === null, undefined, { timeout: 90_000 });
-  return app;
+  try {
+    const { page, ctx } = app;
+    const tree = treeOk({ entries: [entry('specs', SPEC, { committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(DOC) } })] });
+    await ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
+      const url = new URL(route.request().url());
+      const payload = url.pathname.endsWith('/tree') ? treeResponse(tree) : {
+        ok: true, contentClass: 'markdown', from: 'ccd', show: {
+          v: 1, verb: 'docs-show', ok: true, elapsedMs: 3, source: 'committed', section: 'specs', path: SPEC,
+          size: Buffer.byteLength(DOC), sha256: BLOB.padEnd(64, '0'), encoding: 'utf8', text: DOC, commit: COMMIT_A, blob: BLOB, onRef: 'contains',
+        },
+      };
+      await route.fulfill({ status: 200, headers: { ...DOCS_RESPONSE_HEADERS, 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(payload) });
+    });
+    await page.goto(`${server.origin}/docs/project-a/specs/${SPEC}?ref=ws/one`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.querySelector('.docs-reader iframe') !== null && document.querySelector('.doc-formatting') === null, undefined, { timeout: 90_000 });
+    await body(app);
+  } finally {
+    await app.ctx.close();
+  }
 }
 
 for (const view of MAIN) {
   describe(`the Docs page, ${named(view)}`, () => {
     it('a same-page fragment link in the plain view scrolls in place, adds no entry, and its href is the page\'s address plus the fragment', async () => {
-      const app = await openDocsPage(view);
-      try {
+      await withDocsPage(view, async (app) => {
         const { page } = app;
         if (compact(view)) await page.locator('.docs-head .docs-title').click();
         await page.getByRole('button', { name: /^Export \(plain view\)/ }).click();
@@ -1280,9 +1285,7 @@ for (const view of MAIN) {
         expect(top, 'the footnote is scrolled into the window (its top at the window\'s, to a pixel)').toBeGreaterThanOrEqual(-1);
         expect(top, 'in place').toBeLessThan(innerHeightOf(view));
         expect(app.errors).toEqual([]);
-      } finally {
-        await app.ctx.close();
-      }
+      });
     }, T);
   });
 }
@@ -1328,13 +1331,13 @@ for (const view of MAIN) {
         await page.keyboard.press('Escape');
         await expect.poll(() => sheet.count(), { timeout: 10_000, message: 'the sheet closed' }).toBe(0);
         expect(await drawerCount(page), 'the drawer stays').toBe(1);
-        await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-sheet-stops]') !== null), { timeout: 10_000, message: 'the focus is back in the drawer' }).toBe(true);
+        // The sheet recorded the drawer's own reader frame as its opener (the frame held the focus when the link opened it).
+        await expect.poll(() => drawerFrameActive(page), { timeout: 10_000, message: 'the focus is back on the drawer\'s reader frame, the sheet\'s opener' }).toBe(true);
       });
     }, T);
 
     it('over the plain Docs page, the same sheet takes the focus back from the reader frame', async () => {
-      const app = await openDocsPage(view);
-      try {
+      await withDocsPage(view, async (app) => {
         const { page } = app;
         const frame = await (await page.locator('.docs-reader iframe').elementHandle())?.contentFrame();
         if (!frame) throw new Error('the Docs page\'s reader frame is absent');
@@ -1353,12 +1356,12 @@ for (const view of MAIN) {
         expect(await frameTakesFocus(frame, 'outside'), 'the frame took the focus').toBe('a');
         await expectSheetHoldsFocus(page, sheet, frame);
         expect(app.errors).toEqual([]);
-      } finally {
-        await app.ctx.close();
-      }
+      });
     }, T);
 
-    it('a frame inside the open drawer keeps the focus a click gave it', async () => {
+    // No "closing" case: the reader's sheets leave the page in the first animation frame after their close (measured), so
+    // no sheet outside a reader frame is ever mounted and closing; the drawer, the one sheet here with an exit, holds its frame.
+    it('a frame inside the open drawer keeps the focus a click gave it, and again after the sheet is cancelled and the frame takes the focus', async () => {
       await withSession(view, async ({ page }) => {
         await prepare(page);
         await openDrawer(page, refLink(page));
@@ -1368,16 +1371,6 @@ for (const view of MAIN) {
         await page.waitForTimeout(1000);
         expect(await drawerFrameActive(page), 'the frame keeps it').toBe(true);
         expect(await frame.evaluate(() => document.hasFocus()), 'the frame reads as focused').toBe(true);
-      });
-    }, T);
-
-    // No "closing" case: the reader's sheets leave the page in the first animation frame after their close (measured), so
-    // no sheet outside a reader frame is ever mounted and closing; the drawer, the one sheet here with an exit, holds its frame.
-    it('after the sheet is cancelled, a frame in the drawer that takes the focus keeps it', async () => {
-      await withSession(view, async ({ page }) => {
-        await prepare(page);
-        await openDrawer(page, refLink(page));
-        const frame = await frameOf(page);
         await clickInFrame(page, 'outside');
         const sheet = page.getByRole('dialog', { name: 'Open this link?' });
         await sheet.waitFor({ timeout: 15_000 });
@@ -1391,8 +1384,11 @@ for (const view of MAIN) {
     }, T);
 
     // Headless Chrome sends the page no blur and no focus when another page is brought to the front (measured), so the case
-    // sends the window's blur and focus itself, as a switch away and back delivers them, with the sheet's element still active.
-    it('a switch away and back with the sheet open moves no focus', async () => {
+    // sends the window's blur and focus itself, as a switch away and back delivers them. The page's active element is the BODY
+    // for it: the sheet's own element, or a child of it (Cancel), is inside the panel, where the hook returns at its "inside the
+    // panel" test before it reaches its frame test, so such a case passes with or without the frame clause. With the body
+    // active, the hook gets past the panel test and only the frame clause stops it from moving the focus to the panel.
+    it('a switch away and back with the sheet open and the body active moves no focus', async () => {
       await withSession(view, async ({ page }) => {
         await prepare(page);
         await openDrawer(page, refLink(page));
@@ -1405,6 +1401,9 @@ for (const view of MAIN) {
           const a = document.activeElement;
           return a ? a.tagName.toLowerCase() + (typeof a.className === 'string' && a.className ? '.' + a.className.split(' ')[0] : '') : 'null';
         });
+        // A focusout with no related target: the sheet's trap lets it go, so the focus rests on the body.
+        await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+        expect(await page.evaluate(() => document.activeElement === document.body), 'the body is active before the switch').toBe(true);
         const before = await held();
         await page.evaluate(FOCUS_TRACE('page'));
         await page.evaluate(() => { dispatchEvent(new FocusEvent('blur')); });
@@ -1414,8 +1413,8 @@ for (const view of MAIN) {
         const trace = await page.evaluate(() => (window as unknown as { __focusTrace: unknown[][] }).__focusTrace);
         expect(trace.filter((e) => e[2] === 'window-blur' || e[2] === 'window-focus').length, 'the switch was delivered').toBe(2);
         expect(trace.filter((e) => e[2] === 'focusin' || e[2] === 'focusout').length, 'no focusin or focusout on the page across the switch').toBe(0);
-        expect(await held(), 'the same element holds the focus').toBe(before);
-        await expectSheetHoldsFocus(page, sheet, frame);
+        expect(await held(), 'the same element holds the focus: still the body').toBe(before);
+        expect(await page.evaluate(() => document.activeElement === document.body), 'the body, not the sheet\'s panel').toBe(true);
       });
     }, T);
   });
