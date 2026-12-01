@@ -1684,7 +1684,24 @@ describe('the Kit W3 role scenarios and the hand run (Task 6)', () => {
     expect(line('AFTER'), 'the bare switch does not stick').toContain('--plugin-dir /x/kit');
   }, 60_000);
 
-  it('hash_home writes the sha256 and path of every file under the fixture home, sorted, to snapshots/<name>, and sees a changed byte', () => {
+  it('hashSnap takes the home record at its step: a step named by the grammar, a hashSnap before the bare relaunch, and the repeat scenario\'s resume', () => {
+    expect(rigsh(['check-scenario', scen('scenarios-overlord', 'hs', [{ waitReady: 60 }, { hashSnap: 'home-hash-mid' }])]).status).toBe(0);
+    for (const v of ['Mid', '', 'a b', 1, 'x'.repeat(41), 'a/b'])
+      expect(rigsh(['check-scenario', scen('scenarios-overlord', 'hsbad', [{ hashSnap: v }])]).status, JSON.stringify(v)).toBe(2);
+    const steps = readKit(KIT_W3_HAND).steps as Record<string, any>[];
+    const bare = steps.findIndex((s) => s.relaunch !== undefined);
+    expect(steps[bare - 1]).toEqual({ hashSnap: 'home-hash-mid' });
+    const rep = readKit('kit-w3-kit-repeat');
+    const rs = rep.steps as Record<string, any>[];
+    expect(rep.hashHome).toBe(true);
+    expect(rigsh(['check-scenario', path.join(RIG, 'scenarios-overlord', 'kit-w3-kit-repeat.json')]).status).toBe(0);
+    expect(rs.filter((s) => s.relaunch !== undefined)).toEqual([{ relaunch: true }]);
+    expect(rs[rs.findIndex((s) => s.relaunch !== undefined) - 1]).toEqual({ hashSnap: 'home-hash-mid' });
+    expect(rep.launch.args).toEqual(readKit(KIT_W3_HAND).launch.args);
+    expect(JSON.stringify(rep).split('KIT-W3-KIT-REPEAT-LANE-ENV-CANARY').length - 1).toBe(1);
+  }, 120_000);
+
+  it('hash_home writes the sha256 and path of every file under the fixture home, sorted, to snapshots/<name>, copies the config\'s JSON beside it, and sees a changed byte', () => {
     const root = fs.realpathSync(mkTmp('ccrc-dlg-hash-'));
     const home = path.join(root, 'fixhome');
     fs.mkdirSync(path.join(home, 'cfg', 'sub'), { recursive: true });
@@ -1699,6 +1716,8 @@ describe('the Kit W3 role scenarios and the hand run (Task 6)', () => {
     const before = run('home-hash-before');
     expect(before.trim().split('\n').map((l) => l.split(/\s+/)[1])).toEqual(['./cfg/a.json', './cfg/sub/b.md']);
     expect(before.split('\n')[0]).toBe(`${createHash('sha256').update('one').digest('hex')}  ./cfg/a.json`);
+    expect(fs.readFileSync(path.join(root, 'snapshots', 'home-hash-before.json', 'cfg', 'a.json'), 'utf8')).toBe('one');
+    expect(fs.existsSync(path.join(root, 'snapshots', 'home-hash-before.json', 'cfg', 'sub', 'b.md')), 'JSON files only').toBe(false);
     expect(run('home-hash-again')).toBe(before);
     fs.writeFileSync(path.join(home, 'cfg', 'a.json'), 'ONE');
     expect(run('home-hash-after')).not.toBe(before);

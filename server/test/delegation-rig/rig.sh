@@ -36,7 +36,7 @@ VERSIONS=$REAL_HOME/.local/share/claude/versions
 SOCK_RE='^dlg[A-Za-z0-9_-]*$'
 VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+$'
 SESSION=cc-rig-hookcap
-VERBS='waitReady type keys waitLabels probeLabels answerDialog sleep kill9 swapConfig relaunch snapshot sessionsSnap paneSnap'
+VERBS='waitReady type keys waitLabels probeLabels answerDialog sleep kill9 swapConfig relaunch snapshot sessionsSnap paneSnap hashSnap'
 # The Overlord's W0 launch block (plan 2026-11-10-overlord/w0-spike.md, Task 2): the ONLY flags a scenario's launch.args may
 # carry, and the ONLY env names its launch.env may set. Each flag is in Claude Code's CLI reference (W0 Task 1 Step 2).
 # `--plugin-dir` (one directory per occurrence) is Kit wave 0's, read from the `--help` of 2.1.330 and 2.1.332 (⟦D:kit-w0-plugin-dir-flag⟧).
@@ -168,6 +168,7 @@ check_scenario() {
     done
     if [[ $verb == snapshot ]]; then jq -e '.snapshot | type == "string" and test("^[a-z0-9-]{1,40}$")' <<<"$step" >/dev/null || return 1; fi
     if [[ $verb == sessionsSnap ]]; then jq -e '.sessionsSnap | type == "string" and test("^[a-z0-9-]{1,40}$")' <<<"$step" >/dev/null || return 1; fi
+    if [[ $verb == hashSnap ]]; then jq -e '.hashSnap | type == "string" and test("^[a-z0-9-]{1,40}$")' <<<"$step" >/dev/null || return 1; fi
     if [[ $verb == paneSnap ]]; then jq -e '.paneSnap | type == "string" and test("^[a-z0-9-]{1,40}$")' <<<"$step" >/dev/null || return 1; fi
     if [[ $verb == relaunch ]]; then jq -e '.relaunch == true or .relaunch == {mode: "fresh"} or .relaunch == {mode: "fork"} or .relaunch == {mode: "bare"}' <<<"$step" >/dev/null || return 1; fi
   done < <(jq -c '.steps[]' "$f")
@@ -571,6 +572,12 @@ sessions_snap() {   # <name>: Claude Code's live-session records, and each trans
 hash_home() {
   mkdir -p "$RUN_R/snapshots"
   ( cd "$RUN_H" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum 2>/dev/null || true ) > "$RUN_R/snapshots/$1"
+  # The fixture config's own JSON files (depth two: settings.json, .claude.json, plugins/*.json) are copied beside it as <name>.json/,
+  # so a changed hash can be read as a diff of keys. Fixture bytes only, in the run's bundle.
+  local f
+  while IFS= read -r f; do
+    mkdir -p "$RUN_R/snapshots/$1.json/$(dirname "$f")"; cp -- "$RUN_H/$f" "$RUN_R/snapshots/$1.json/$f"
+  done < <(cd "$RUN_H" && find ./cfg -maxdepth 2 -name '*.json' -type f 2>/dev/null | sort)
 }
 run_steps() {
   local step verb sid pid i=0 t0 mode
@@ -606,6 +613,7 @@ run_steps() {
                     else note "relaunch: no session id captured"; fi ;;
       snapshot)     snapshot "$(jq -r .snapshot <<<"$step")" ;;
       sessionsSnap) sessions_snap "$(jq -r .sessionsSnap <<<"$step")" ;;
+      hashSnap)     hash_home "$(jq -r .hashSnap <<<"$step")" ;;
       paneSnap)     mkdir -p "$RUN_R/snapshots/$(jq -r .paneSnap <<<"$step")"; pane > "$RUN_R/snapshots/$(jq -r .paneSnap <<<"$step")/pane" ;;
       *)            note "unknown step verb $verb" ;;
     esac

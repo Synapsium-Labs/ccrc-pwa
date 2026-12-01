@@ -138,7 +138,10 @@ subagent metadata — measured per installed binary, so the delegation broker (s
   keys: the step `relaunch {"mode":"bare"}` respawns the pane with none of the scenario's `launch.args` (its env stays), and the
   top-level `hashHome: true` records `sha256sum`'s line for every file under the fixture home before the launch and after the
   last step, in `snapshots/home-hash-before` and `snapshots/home-hash-after` of the bundle (GNU `sha256sum`; without it the files
-  come out empty). Run them by hand, one at a time, nothing committed.
+  come out empty). The step `{"hashSnap": "<name>"}` takes the same record at that instant (`snapshots/<name>`), so a changed
+  hash can be placed in a phase. Each record is followed by `snapshots/<name>.json/`, a copy of the fixture config's JSON files
+  (depth two under `cfg/`), so a change reads as a diff of keys. `kit-w3-kit-repeat.json` is the kit phase alone with a resume
+  relaunch between two `hashSnap` points. Run them by hand, one at a time, nothing committed.
 - `recapture.sh` — the corpus's one re-capture script: the steps below, in order (spec §8.2).
 - `sanitize.mjs` — raw run bundles → `server/test/fixtures/delegation/<version>/<scenario>.json`, fail-closed on any
   residue of a real path, user or host.
