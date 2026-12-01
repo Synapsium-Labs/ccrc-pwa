@@ -1,6 +1,6 @@
 # Mail a busy session sees mid-turn (design)
 
-**Spec** · 2026-11-19, revision 2 of 2026-12-01, fix round 3 and its last text fix · Status: revision 2, a draft for the operator's approval
+**Spec** · 2026-11-19, revision 2 of 2026-12-01, fix round 3, its last text fix and the operator's answers · Status: revision 2, with the operator's answers to §11
 (revision 1 was ruled on 2026-11-19 and built in #3063 to #3147) · Owner: the Overlord programme (#2491), wave 289 ·
 Linear: none · Related: `docs/superpowers/plans/2026-11-19-mid-turn-mail.md` (revision 1's plan),
 `docs/superpowers/specs/2026-11-09-overlord-design.md` (§3.8, what it trusts),
@@ -22,8 +22,10 @@ Linear: none · Related: `docs/superpowers/plans/2026-11-19-mid-turn-mail.md` (r
   reader acks it as today. It is armed by a new row on Settings' Shadow lanes card, seeded Shadow.
 - **Unchanged or retired.** The idle nudge, urgent mail and the hold (A) stay as built, and no unattended lane ever
   types into a running turn. Revision 1's notice line (E), never armed, is retired.
-- **What the operator decides.** Mail text now reaches the model as a system message, through a file any session of the
-  box could forge, which revision 1 ruled out. §4.1 states the argument and the residual; §11 asks three questions.
+- **What the operator decided.** Mail text now reaches the model as a system message, through a file any session of the
+  box could forge, which revision 1 ruled out. §4.1 states the argument and the residual. The operator's answers to §11
+  (2026-12-01): a peer's mail is shown whole, the residual is accepted, and the designated Overlord is shown mail
+  mid-turn too, with its operator messages still on its private store's path and never staged.
 
 ## 1. Context
 
@@ -182,9 +184,14 @@ typed into the pane.*
   This is stricter than the hold's test, on purpose: the hold fails toward the main thread because it is a guard, and
   delivery fails toward today's idle nudge because a mail shown to the wrong reader is lost to the right one.
 - **The idle nudge is unchanged** for a session at rest. Staging never applies to a session the gate would deliver to.
-- **Not the designated Overlord session.** Its mail carries the operator's messages, whose state moves only through the
-  private store's own table (the Overlord design, H7). It keeps the idle nudge, and §11 Q2 asks whether that should
-  change.
+- **The designated Overlord session too** (the operator's answer to §11 Q2, 2026-12-01). Its main thread is staged and
+  shown like any other session's, under every rule of this section. What stays off the carrier is what was never
+  generic mail: the operator's messages reach it as `operator-message` rows, whose state moves only through the private
+  store's own table (the Overlord design, H7), and they, its inbox wake, its timer lines, the spot-probe notice and a
+  report held for its inbox are fixed-line kinds, never staged. While the sweep's designation read is unmeasured,
+  nothing is staged for any session that pass, because the three designated-only rows (spot-probe, inbox wake, timer)
+  then answer as generic mail. The renewal hold and the handover rule above apply to the Overlord unchanged: a renewing
+  Overlord's files are tombstoned, and the operator's handover ask is never staged.
 - **Not a replay.** Only a `queued` row is staged. A delivered row that stays unacked keeps today's replay as an idle
   nudge.
 
@@ -224,6 +231,11 @@ Handle it, then ack it: ~/.local/bin/ccrc-api mail ack <d>, or run ~/.local/bin/
   sum. **The invariant:** a block is at most 200 + 2,048 + 20 + 1,000 = 3,268 bytes, under 3,300, and its file with the
   header and the trailer is under 3,400 bytes, inside the hook's 4,096-byte read. Bytes bound characters from above, so
   the block stays under Claude Code's character cap.
+- **The Overlord's block.** The designated Overlord has no shell and no mail verb: `inbox` is its own door. So the same
+  renderer, given the designation, swaps the last two lines for one fixed line that names that door for the whole text
+  and for the settle its idle delivery of the same mail uses today, and leaves out the urgent sentence, whose acts
+  (push, commit, merge) the Overlord cannot take. The preface, the fence, the masker and the caps are the same, and its
+  fixed lines are shorter, so the invariant holds.
 - **A stated gap.** Control characters, ANSI escapes, carriage returns, bidirectional marks and zero-width characters are
   not stripped. The same text reaches the model through `mail inbox` today, so this is no regression; stripping them is
   listed under Later.
@@ -249,7 +261,11 @@ Handle it, then ack it: ~/.local/bin/ccrc-api mail ack <d>, or run ~/.local/bin/
   - while `$REG/mail-gate-strict` stands, for every staged file;
   - when the recipient's generation starts renewing, for every staged file of that session, because the renewal hold
     exists to keep mail from the conversation it is replacing;
-  - when the recipient becomes the designated Overlord, for every staged file of that session.
+  - when the designation changes, for every staged file of the session that becomes or stops being the designated
+    Overlord. The Overlord is staged like any session now, so this is not to keep mail from it: the Overlord has no
+    shell and no mail verb, so its block names its own `inbox` door where every other block names `ccrc-api` (§3.2), and
+    a file rendered for the other reader would name a read it cannot run. The next pass stages the row again with the
+    right lines, so nothing is lost.
 - **Order, and re-asserting it.** A tombstone is written only after the store commit it follows, and each pass writes it
   again, at most once a minute, while the listing still shows a file the store says is withdrawn. A race between a
   tombstone and a late rewrite of the same file can therefore show, at worst, a mail the reader already holds once more,
@@ -353,9 +369,11 @@ file is tombstoned and no shown receipt is found.*
   has today: `MAIL_MAX_ATTEMPTS` on nudges, and the 24-hour park ceiling (`MAIL_PARK_CEILING_MS`).
 - **Precedence.** `$REG/mail-disabled` wins over everything: the mail lane returns at its first act, so nothing is
   staged, and the hook shows nothing while the file stands. Then `$REG/mail-gate-strict`: the lane stages nothing and
-  tombstones what stands, and the hook shows nothing. Then the renewal hold and the designation: a renewing session's and
-  the Overlord's files are tombstoned and nothing new is staged for them, the operator's handover ask included, which
-  stays on the idle path (§3.1). Then the Shadow lanes row (§3.7). Then the
+  tombstones what stands, and the hook shows nothing. Then the renewal hold, which applies to the Overlord as to any
+  session: a renewing session's files are tombstoned and nothing new is staged for it, the operator's handover ask
+  included, which stays on the idle path (§3.1). Then the designation: an unmeasured read stages nothing that pass, and
+  a change tombstones the files of the session it moves so they are staged again with that reader's lines (§3.3). Then
+  the Shadow lanes row (§3.7). Then the
   gate's own modes, which decide only the nudge: under `mail-gate-busy` a nudge for a row with a staged file goes through
   Figure 2's tombstone and receipt check like any nudge.
 - **A capability, so absence permits.** The server stages only when the fleet box's `ccd caps` advertises
@@ -451,12 +469,12 @@ one.
 | T9 | Idle afterwards | Nudge again, never nudge, today's replay | No nudge as new; today's replay as a reminder, at rest, bounded as today | Proposed |
 | T10 | Arming | Hand-made files, a Shadow lanes row | A Shadow lanes row in Settings: the census unchanged | Proposed |
 | T11 | Revision 1's E | Keep it beside, retire it | Retire it and its marker: the mail replaces the notice. Amends D7 | Proposed |
-| T12 | The Overlord session | Included, excluded | Excluded in revision 2: its operator messages move through the private store | Proposed |
+| T12 | The Overlord session | Included, excluded | Included, by the operator's answer (2026-12-01), against the recommendation to exclude it: its main thread is staged like any session's, with a block naming its `inbox` door; its operator messages and the other fixed-line kinds are never staged; a designation change tombstones and restages | Ruled |
 | T13 | Typing into a running turn | Allowed behind a gate, never | Never, for any unattended lane. Revision 1's D8 stands | Kept |
 | T14 | The stall watch | Unchanged, moved | coord-deaf's clock starts at the receipt, and a shown mail leaves coord-blocked's set (the coordinator's ruling) | Ruled |
 
-*Table 6. Revision 2's decisions. Each is Proposed until the operator approves the revision, but T14, which the
-coordinator ruled.*
+*Table 6. Revision 2's decisions. Each is Proposed until the operator approves the revision, but T12, which the
+operator ruled, and T14, which the coordinator ruled.*
 
 ### 4.1 Why mail text may now enter the hook's text
 
@@ -494,8 +512,12 @@ reasons, and names what is left.
   - **Relayed text.** Every session can mail every other, so a session that read hostile text could send it on, to a
     peer or to its coordinator, and it would now arrive in that stronger position.
   - The preface is what speaks against all three, and it is a prompt-level defence, which the Overlord design says
-    adaptive attackers defeat. That is why the designated Overlord stays out (T12), and why §11 Q1 and Q3 put the posture
-    to the operator.
+    adaptive attackers defeat. §11 put the posture to the operator, who accepted it with this residual named (Q3) and
+    chose to show the designated Overlord mail too (Q2). So the residual reaches the session that acts with the widest
+    grants. What bounds it there is the Overlord's own rule, not this preface: only operator messages, grants and the
+    server's rows carry authority for it, and mail text is data (the Overlord design, §3.8). The operator's messages
+    never ride this carrier, so a forged file cannot pose as one by its channel, though it can claim the operator's
+    standing in its text.
 
 ## 5. Promise delta
 
@@ -516,7 +538,10 @@ Each line is a test, one shape per test, each with a mutation that reds when its
   not; a cut never splits a character; each standing phrase renders from its row; the urgent sentence appears only for
   urgent mail; the fixed lines stay within 1,000 bytes with a 255-byte sender id and 10-digit delivery ids.
 - **Staging:** a queued row to a `busy` recipient and to a `waiting` one with no recorded ask is staged; to an `idle` or
-  `shell` recipient it is not; a delivered row is never staged; the designated Overlord is never staged; a row held by
+  `shell` recipient it is not; a delivered row is never staged; a generic mail to the busy designated Overlord is staged,
+  and its block names its `inbox` door, no `ccrc-api` line and no urgent sentence; an operator message to the Overlord
+  is never staged, busy or not, and stays on its private store's path; under an unmeasured designation nothing is
+  staged, a timer line or inbox wake to the Overlord included; a row held by
   `pending-ask` (a dialog with a recorded ask) or by the renewal hold is not staged, and a file staged before the dialog
   opened stays and is shown after it closes; the operator's handover ask to a `draining` or `checkpointed` session is not
   staged and is nudged at rest; each of the six fixed-line kinds is never staged, a report held for the Overlord's inbox
@@ -524,7 +549,8 @@ Each line is a test, one shape per test, each with a mutation that reds when its
   `mail-gate-strict`, which also tombstones a standing file; nor while `mail-disabled` stands; the ninth outstanding row
   waits for a free slot.
 - **The tombstones:** a row going terminal tombstones its file; recording a shown receipt tombstones it; a renewal
-  starting tombstones every staged file of that session; the session becoming the designated Overlord does too; every
+  starting tombstones every staged file of that session, the Overlord's included; a session becoming or ceasing to be
+  the designated Overlord does too, and the next pass stages its rows again with that reader's lines; every
   tombstone is preceded by a read of the listing that records a shown receipt found there; a tombstone is re-asserted
   while the listing shows the file, and not more than once a minute.
 - **The lease:** a file is rewritten under 600 seconds left and not before; the hook ignores a file at `until <= now` and
@@ -642,15 +668,20 @@ This section names what the revision does not do.
 
 ## 11. Questions only the operator can answer
 
-This section asks the three questions the coordinator cannot rule, each with a recommendation; the coordinator has
-raised them as items 834, 835 and 839.
+This section keeps the three questions the coordinator could not rule, as they were put, each with its recommendation,
+and records the operator's answer to each, given on 2026-12-01. The answers are in Agreed below.
 
-1. **Peer mail's body (item 834).** Show the body of mail from a peer session too (recommended, the brief's scope), or for a peer
+1. **Peer mail's body.** Show the body of mail from a peer session too (recommended, the brief's scope), or for a peer
    only the sender, subject and fetch command, keeping a body out of the system-message position unless a coordinator,
    the Overlord or the server sent it? A worker's mail to its coordinator is peer mail here.
-2. **The Overlord session (item 835).** Keep the designated Overlord on the idle nudge only (recommended for revision 2), or show it
+   **The operator's answer:** show the full text, masked, fenced as data and cut at 2 KB, as recommended (§3.2).
+2. **The Overlord session.** Keep the designated Overlord on the idle nudge only (recommended for revision 2), or show it
    mail mid-turn too, which its trust section would then have to admit?
-3. **The trust posture (item 839).** The hook prints the staged block as it finds it, so a file any session of the box
+   **The operator's answer:** show the Overlord mail mid-turn too, against the recommendation. T12 is reversed: §3.1
+   stages its main thread like any session's and keeps its operator messages and the other fixed-line kinds off the
+   carrier, §3.2 gives its block its own last line, §3.3 keeps the designation tombstone for that reason, and §4.1 says
+   what bounds the residual there.
+3. **The trust posture.** The hook prints the staged block as it finds it, so a file any session of the box
    can write can carry any text into the system-message position, under any standing, whatever the server would have
    staged. The build's system prompt also tells the model to treat feedback from hooks as the user's (measured on 2.1.333
    only; whether it governs a `PreToolUse` line is not measured), which runs against the preface's "no authority beyond
@@ -666,6 +697,9 @@ raised them as items 834, 835 and 839.
 
    Showing only the sender and the subject is not an option here: the subject is free text, and a forged file would
    carry any text in either case, because the hook prints what the file holds.
+
+   **The operator's answer:** (a), accept, with the residual named in the design (§4.1), as recommended. The paragraph
+   below is kept as the option that was weighed; it is not built.
 
 **The fixed-fields shape, ready for answer (b).** (b) changes §3.3's header: it gains a sender field, as
 `ccrc-turn-mail v1 <delivery> <until> <mode> <sender>`, so (b) does not stage the same file. The hook prints none of the
@@ -698,19 +732,22 @@ learns that mail waits, not what it says, and must run `mail fetch` mid-turn to 
   idle path during a renewal, the receipt's own time (`shownAt`), the subject cut after the masker, and a dialog with a
   recorded ask holding the row.
 - The coordinator's rulings of fix round 3 (2026-12-01, call 2689): option (b) checks the sender's grammar before its
-  file test, carries the sender in the header and names its residual; Q3 is item 839; the Live observation filters both
-  sides alike.
+  file test, carries the sender in the header and names its residual; Q3 is put again with that wording; the Live
+  observation filters both sides alike.
+- The operator's answers to §11 (2026-12-01): a peer's mail is shown whole, masked, fenced and cut at 2 KB (Q1); the
+  designated Overlord is shown mail mid-turn too, reversing T12 (Q2); the forged-carrier residual is accepted, named in
+  §4.1 (Q3).
 
 ### Waiting on you
 
-- The operator: approval of revision 2 before any plan or build, and the three questions of §11 (items 834, 835, 839).
-- The coordinator: the landing of this revision.
+Nothing.
 
 ### Later
 
 - A row on the Shadow lanes card for A, importing `mailhold-refuse-live` once, so the hold is armed without a hand-made
   file.
-- Showing mail to the designated Overlord, if §11's answer admits it.
+- An amendment of the Overlord design's trust section (§3.8) saying its main thread is shown mail mid-turn, under the
+  rule that mail text is data.
 - Stripping control, ANSI, bidirectional and zero-width characters from the shown block.
 - The console: a "shown in the turn" mark on a mail row, from `deliveredVia`; an urgent badge on a mail row and the hold
   shown on the session card.

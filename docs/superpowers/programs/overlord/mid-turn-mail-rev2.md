@@ -1,7 +1,7 @@
 # Overlord wave 289, mid-turn mail revision 2: task note
 
 This note records what the pull request of run 4578 ships, the decisions it takes, where it departs from its brief and
-what fix round 1 changed, for the coordinator to fold into the programme ledger. No D-number is defined here: departures
+what each fix round and the operator's answers changed, for the coordinator to fold into the programme ledger. No D-number is defined here: departures
 are named by slug.
 
 ## What ships
@@ -33,7 +33,7 @@ build before the switch relies on it. Everything else (staging, the claim, the d
 | T9 | No nudge as new after a shown mail; today's replay stays as a reminder, at rest | One delivery, and the at-least-once backstop stays |
 | T10 | Armed by a `turn-mail` row on Settings' Shadow lanes card | The existing session-gated switch for a shadow lane; census unchanged |
 | T11 | E and `mailhold-notice-live` retire; `mailhold-refuse-live` stays as built | The mail replaces E's notice; A is out of this revision's scope |
-| T12 | The designated Overlord stays on the idle nudge | Its operator messages move through the private store's own table |
+| T12 | The designated Overlord is staged and shown mail mid-turn like any session (the operator's answer, reversing the recommendation); its operator messages and the other fixed-line kinds are never staged | The operator's answer to §11 Q2; operator messages move through the private store's own table |
 | T13 | Typing into a running turn stays out | The rate-limit menu can turn a digit or Enter into a switch to usage credits |
 | T14 | coord-deaf's clock starts at the receipt; a shown mail leaves coord-blocked's set | The coordinator's ruling of fix round 1: the mail was read |
 
@@ -50,7 +50,7 @@ build before the switch relies on it. Everything else (staging, the claim, the d
 | `figures-parsed-not-rendered` | Both Mermaid figures parse with `mermaid.parse` (mermaid 11, under jsdom, installed in this session's scratch) and a malformed control fails; neither was rendered | No session can screenshot the Docs reader |
 
 The base note's slug `peer-body-is-an-operator-question` is no longer listed: showing every sender's body is the brief's
-own scope, so it was never a departure, and asking the operator about it is §11 Q1 (item 834), not a change to the brief.
+own scope, so it was never a departure, and asking the operator about it is §11 Q1, not a change to the brief.
 
 ## For the plan that follows
 
@@ -140,7 +140,7 @@ Check 4600's carries (call 2694), for the build plan as well:
 
 | Finding | What changed |
 |---|---|
-| F4: Q3 rewritten as item 837 | §11 Q3 says the hook prints the staged block as is, so sender-and-subject does not close the forged-file residual; names the hook-feedback-as-user sentence (2.1.333 only) in its own text; replaces "out of reach in plain shell" with what was weighed (a signature check, unmeasured, an extra tool per call, helping a two-box fleet only); offers (a) accept, recommended, (b) the fixed-fields shape, (c) do not ship. A paragraph describes (b) so the design is ready for it. §4.1 carries the same weighing |
+| F4: Q3 rewritten | §11 Q3 says the hook prints the staged block as is, so sender-and-subject does not close the forged-file residual; names the hook-feedback-as-user sentence (2.1.333 only) in its own text; replaces "out of reach in plain shell" with what was weighed (a signature check, unmeasured, an extra tool per call, helping a two-box fleet only); offers (a) accept, recommended, (b) the fixed-fields shape, (c) do not ship. A paragraph describes (b) so the design is ready for it. §4.1 carries the same weighing |
 | F3: the handover ask | §3.1, §3.5 and §6: the operator's handover ask is never staged while the generation is `draining` or `checkpointed`; it stays on the idle path, so no stage-then-tombstone loop |
 | F5: the receipt's own time | `shownAt`, written once from the receipt and never moved by a replay, in §3.3's columns and the migration, in §3.5, and §7's Live observation measures from it (nudged mail compared only where never replayed) |
 | F1: the subject cut | §3.2 cuts the subject after the masker at 200 bytes, never inside a character; the fixed-line sum is 1,000 bytes for a 255-byte sender id and 10-digit delivery ids; the block is under 3,300 bytes and the file under 3,400; red case for a masked 200-byte subject |
@@ -162,20 +162,37 @@ Check 4600's carries (call 2694), for the build plan as well:
 
 | Finding | What changed |
 |---|---|
-| F1: option (b) made true | §11's (b) paragraph: the header gains a sender field, so (b) does not stage the same file; the sender is checked against the registry-id grammar (the bash twin of `isRegistryId`) before its file test; the residual is restated: one id-shaped token any session can mint, or one of the four role words (`operator` included), plus a number, so a forged standing remains, and no mail text, though the sender field, one id-shaped token of up to 255 bytes, can spell a short hyphen-joined phrase (check 4600's R4-1, ruled by call 2694). Q3 (b) says a forged notice can still read "from operator". Q3 is item 839 |
+| F1: option (b) made true | §11's (b) paragraph: the header gains a sender field, so (b) does not stage the same file; the sender is checked against the registry-id grammar (the bash twin of `isRegistryId`) before its file test; the residual is restated: one id-shaped token any session can mint, or one of the four role words (`operator` included), plus a number, so a forged standing remains, and no mail text, though the sender field, one id-shaped token of up to 255 bytes, can spell a short hyphen-joined phrase (check 4600's R4-1, ruled by call 2694). Q3 (b) says a forged notice can still read "from operator". Q3 is put again with that wording |
 | F2: Table 4 | The sender-and-subject row says Q3 rules that shape out and (b) is the narrower answer |
 | F3: the Live observation | Both sides keep only rows whose `replayCount` is zero; the card shows the median and the share acked within ten minutes |
 | Carries | Listed under "For the plan that follows" as build-plan items, not fixed here |
 
-## Questions only the operator can answer
+## The operator's answers (2026-12-01, folded in by call 2705)
 
-1. Item 834: show the body of mail from a peer session in a turn too (recommended), or only its sender, subject and fetch
-   command? A worker's mail to its coordinator is peer mail here.
-2. Item 835: keep the designated Overlord on the idle nudge only (recommended for revision 2), or show it mail mid-turn
-   too?
-3. Item 839 (it replaces item 837): (a) accept a carrier any session can write, for text shown in the system position,
-   with the residual named (recommended); (b) the fixed-fields shape, in which the hook builds the line itself and no
-   mail text reaches a turn, though a forged notice can still read "from operator"; or (c) do not ship mid-turn mail.
+The three questions, kept as they were put, with the operator's answer to each:
+
+1. Show the body of mail from a peer session in a turn too (recommended), or only its sender, subject and fetch command?
+   **The operator's answer:** the full text, masked, fenced as data, cut at 2 KB, as recommended.
+2. Keep the designated Overlord on the idle nudge only (recommended for revision 2), or show it mail mid-turn too?
+   **The operator's answer:** show it mail mid-turn too. T12 is reversed.
+3. (a) Accept a carrier any session can write, for text shown in the system position, with the residual named
+   (recommended); (b) the fixed-fields shape; or (c) do not ship mid-turn mail. **The operator's answer:** (a).
+
+What follows from the Overlord answer, and where the spec says it:
+
+| Point | Decided | Where |
+|---|---|---|
+| Who is staged | The designated Overlord's main thread, under every rule of §3.1, renewal hold and handover rule included | In short, §3.1, T12 |
+| Its operator messages | Still `operator-message` rows on the private store's path: a fixed-line kind, never staged, busy or not; so are its inbox wake, timer lines, the spot-probe notice and a report held for its inbox | §3.1, §6 |
+| An unmeasured designation | Nothing is staged that pass, because the three designated-only rows then answer as generic mail | §3.1, §3.5, §6 |
+| Its block | The Overlord has no shell and no mail verb, so its last line names its own `inbox` door, not `ccrc-api`, and the urgent sentence is left out (push, commit and merge are not its acts) | §3.2, §6 |
+| The designation tombstone (round 1's F5) | Kept, for a new reason: a change of designation either way tombstones the moved session's files, so they are staged again with the lines that reader can follow; nothing is lost | §3.3, §3.5, §6 |
+| Renewal and handover (round 2's F3) | Unchanged and apply to the Overlord as to any session: a renewing Overlord's files are tombstoned, and the operator's handover ask is never staged while `draining` or `checkpointed` | §3.1, §3.5, §6 |
+| Trust | The residual now reaches the session with the widest grants; it is bounded there by the Overlord's own rule that only operator messages, grants and the server's rows carry authority, and an operator message never rides the carrier | §4.1 |
+| The Overlord design | Its trust section (§3.8) is amended in a later change to say its main thread is shown mail mid-turn | Later |
+
+Figure captions and §10 never named the Overlord, so they are unchanged. For the build plan: measure that the Overlord's
+launch profile runs the session hook on its door calls, and name the door that settles a generic mail it was shown.
 
 ## Checks run
 
