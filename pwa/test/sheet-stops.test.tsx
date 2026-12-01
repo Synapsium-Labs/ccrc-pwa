@@ -662,3 +662,75 @@ describe('focus at the unmount of an open Sheet (no close first)', () => {
     expect(document.activeElement).not.toBe(opener);
   });
 });
+
+// Over an open sheet (D-9224, `sheet-stacked-focus.test.tsx`'s shapes): the open sheet's trap stays live until the new
+// dialog's focus scope is on Radix's stack, so the hook moves the focus at the panel's open autofocus event, not at its
+// ref. The stops arm takes that timing as the plain Sheet does: the drawer opens over a sheet, and a sheet opens over it.
+const plainOver = (shape: 'inside' | 'beside'): (() => ReactNode) => function PlainUnderStops(): ReactNode {
+  const [a, setA] = useState(false);
+  const [b, setB] = useState(false);
+  const drawer = <Sheet open={b} onClose={() => setB(false)} title="B" stops={stopsOf().stops}><button type="button">In B</button></Sheet>;
+  return (
+    <main>
+      <button type="button" onClick={() => setA(true)}>Open A</button>
+      <Sheet open={a} onClose={() => setA(false)} title="A">
+        <button type="button" onClick={() => setB(true)}>Open B</button>
+        {shape === 'inside' ? drawer : null}
+      </Sheet>
+      {shape === 'beside' ? drawer : null}
+    </main>
+  );
+};
+const stopsUnder = (shape: 'inside' | 'beside'): (() => ReactNode) => function StopsUnderPlain(): ReactNode {
+  const [a, setA] = useState(false);
+  const [b, setB] = useState(false);
+  const sheet = <Sheet open={b} onClose={() => setB(false)} title="B"><button type="button">In B</button></Sheet>;
+  return (
+    <main>
+      <button type="button" onClick={() => setA(true)}>Open A</button>
+      <Sheet open={a} onClose={() => setA(false)} title="A" stops={stopsOf().stops}>
+        <button type="button" onClick={() => setB(true)}>Open B</button>
+        {shape === 'inside' ? sheet : null}
+      </Sheet>
+      {shape === 'beside' ? sheet : null}
+    </main>
+  );
+};
+/** Open A, then B from the button in A, with the focus on that button as a tap leaves it. */
+const openBoth = async (): Promise<{ openB: HTMLElement; b: HTMLElement; refocused: () => number }> => {
+  act(() => { screen.getByRole('button', { name: 'Open A' }).focus(); });
+  fireEvent.click(screen.getByRole('button', { name: 'Open A' }));
+  await settle();
+  const openB = screen.getByRole('button', { name: 'Open B' });
+  act(() => { openB.focus(); });
+  let count = 0;
+  openB.addEventListener('focus', () => { count += 1; });
+  fireEvent.click(openB);
+  await settle();
+  return { openB, b: screen.getByRole('dialog', { name: 'B' }), refocused: () => count };
+};
+
+describe('over an open sheet (D-9224)', () => {
+  for (const shape of ['inside', 'beside'] as const) {
+    it(`a stops sheet opened over an open sheet (${shape} it) takes the focus and keeps it, and the opener is not focused again`, async () => {
+      const Shape = plainOver(shape);
+      render(<Shape />);
+      const { b, refocused } = await openBoth();
+      expect(b.contains(document.activeElement), 'the focus is in the stops sheet on top').toBe(true);
+      await settle();
+      expect(b.contains(document.activeElement), 'and stays there').toBe(true);
+      expect(refocused(), 'the opener took the focus again').toBe(0);
+    });
+    it(`a sheet opened over an open stops sheet (${shape} it) takes the focus, and closing it gives the focus back into the stops sheet`, async () => {
+      const Shape = stopsUnder(shape);
+      render(<Shape />);
+      const { openB, b } = await openBoth();
+      expect(b.contains(document.activeElement), 'the focus is in the sheet on top').toBe(true);
+      fireEvent.keyDown(b, { key: 'Escape' });
+      await settle();
+      expect(screen.queryByRole('dialog', { name: 'B' })).toBeNull();
+      expect(document.activeElement).toBe(openB);
+      expect(screen.getByRole('dialog', { name: 'A' }).contains(document.activeElement)).toBe(true);
+    });
+  }
+});

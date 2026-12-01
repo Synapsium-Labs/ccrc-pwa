@@ -615,7 +615,7 @@ function StopsSheet({
   // Held in a ref, written every render and read in the give-back's cleanup (`useSheetFocus`): never the open render's.
   const giveBack = useRef(returnFocus);
   giveBack.current = returnFocus;
-  const { panelRef: focusRef } = useSheetFocus(open, initialFocus, giveBack);
+  const { panelRef: focusRef, openAutoFocus } = useSheetFocus(open, initialFocus, giveBack);
   const hidingRef = useHidingFollowsOpen(open);
   const panelRef = useCallback((el: HTMLElement | null): void => { focusRef(el); hidingRef(el); }, [focusRef, hidingRef]);
   // With no rest stop allowed there is one stop, whatever was asked.
@@ -719,7 +719,7 @@ function StopsSheet({
           aria-describedby={undefined}
           onEscapeKeyDown={onEscapeKeyDown}
           onKeyDown={onPanelKeyDown}
-          onOpenAutoFocus={(event) => { event.preventDefault(); }}
+          onOpenAutoFocus={openAutoFocus}
           data-sheet-stops=""
           data-stop={stop}
           // The height and the bottom are the panel's own, never a transform (vaul owns the transform).
