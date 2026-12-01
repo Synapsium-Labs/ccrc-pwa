@@ -19,7 +19,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import {
   BACK_BUTTON, BARE_ROW, DOOR, KEYCAP, LIST_ROW, buttonVariants,
-} from '@ccrc/ui';
+} from '@overlord/ui';
 import { cn } from '../../ui/src/lib/cn';
 import { atBlock, declValue, rootBody, ruleIn, selectorsOf, stripComments } from './cssRule';
 

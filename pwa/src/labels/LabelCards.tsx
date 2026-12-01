@@ -13,7 +13,7 @@
 // THE MODEL'S ANSWER IS NEVER DRAWN (LQ10). A card shows the row's question, its fields in the order the door gives them
 // (quoted text set apart as quoted, a list of ids as a list) and its answers; the reader has already dropped anything else.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import type { CardField, CardView, LabelAnswer } from '../../../shared/labelQueue';
 import { api } from '../lib/api';
 import { onPageVisible } from '../lib/pageClock';

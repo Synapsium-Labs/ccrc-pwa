@@ -39,7 +39,7 @@
 // terminal state (refused, outcome unknown, done) as an alert (`role="alert"`). A frame that only re-renders announces
 // nothing: an announcement is written by a transition, never by a render.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Button, ListRow } from '@ccrc/ui';
+import { Button, ListRow } from '@overlord/ui';
 import { AccountSheet, type Announcement } from './AccountSheet';
 import type { AccountAddAnswer, AccountsConnect, LaneWire, RosterWire } from '../../../shared/api';
 import type { ConnectMethod } from '../../../shared/providers';

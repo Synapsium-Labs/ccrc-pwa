@@ -57,8 +57,8 @@ vi.mock('../src/lib/markdownGuard', async (importOriginal) => {
     },
   };
 });
-vi.mock('@ccrc/ui', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@ccrc/ui')>();
+vi.mock('@overlord/ui', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@overlord/ui')>();
   const { createElement } = await import('react');
   return {
     ...real,

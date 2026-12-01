@@ -14,7 +14,7 @@
 // ground stays.
 import type { CSSProperties, ReactNode } from 'react';
 import type { RosterWire } from '../../../shared/api';
-import { Chip, ListRow, Meter, limitBand } from '@ccrc/ui';
+import { Chip, ListRow, Meter, limitBand } from '@overlord/ui';
 import { accountHue, accountLabel, SIGN_IN_EXPIRED } from '../lib/accounts';
 import { condemned, type AccountFacts } from './accountPicker';
 import { fiveHourWords, NO_FIVE_HOUR } from './accountWords';

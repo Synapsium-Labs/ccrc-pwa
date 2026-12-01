@@ -4,7 +4,7 @@
 // to its registry command. 24px tall only under a fine pointer; on any other pointer it and its keys are `--tap-min`
 // (instrument.css). The integrity readout joins it in S16.
 import type { ReactNode } from 'react';
-import { Icon, Keycap, StatusDot } from '@ccrc/ui';
+import { Icon, Keycap, StatusDot } from '@overlord/ui';
 import { commandDoor } from '../../command/door';
 import { agentLink } from '../../fleet/agentLink';
 import { useFleetChrome } from '../../fleet/FleetChrome';

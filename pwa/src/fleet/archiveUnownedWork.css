@@ -1,5 +1,5 @@
 /* The Archive's "Work no session owns" section (desktop polish H4, D-8828). Layout and ink only. Every rule sits inside the
-   Section's card, which paints --bg-surface (SECTION_CARD in @ccrc/ui's section.tsx), so each ink is measured on it. A new
+   Section's card, which paints --bg-surface (SECTION_CARD in @overlord/ui's section.tsx), so each ink is measured on it. A new
    sheet, not fleet.css, which is capped (growth-caps). The controls inside a row are `.proj-work-controls` (fleet.css) and
    their Buttons carry the tap floor themselves. */
 .archive-unowned-group {

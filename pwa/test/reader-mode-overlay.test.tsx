@@ -11,7 +11,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRef, useEffect, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
-import { Sheet } from '@ccrc/ui';
+import { Sheet } from '@overlord/ui';
 import { DocsReading } from '../src/docs/DocsReading';
 import { ReaderModeOverlay, type ReaderModeOverlayHandle } from '../src/docs/ReaderModeOverlay';
 import { createReaderProgress } from '../src/docs/readerBar';

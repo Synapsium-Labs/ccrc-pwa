@@ -5,7 +5,7 @@
 // every cell `overflow-wrap: anywhere`), so a long server name wraps at phone width instead of widening the page. The
 // words are `browserMcpWords.ts`'; this file spells none of them.
 import type { ReactNode } from 'react';
-import { Button, Section, Skeleton } from '@ccrc/ui';
+import { Button, Section, Skeleton } from '@overlord/ui';
 import type { NodeWire } from '../../../shared/api';
 import { useFleetStore } from '../stores/fleet';
 import {

@@ -2,13 +2,13 @@
 // Appearance, and the one line under it that names the fonts and their
 // licence (D-5095; its link waits for #402, D-5459).
 //
-// `skin-catalogue.test.ts` covers @ccrc/ui's pure half and `skin-boot.test.tsx`
+// `skin-catalogue.test.ts` covers @overlord/ui's pure half and `skin-boot.test.tsx`
 // the boot stamp and the palette's door. This covers the CONTROL: it opens on
 // the stored choice (AUTO included, not what AUTO resolves to), a pick stamps
 // and stores it, and storage that throws still stamps it for the session.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { AUTO, INSTRUMENT, REFINED, SKINS, SKIN_STORAGE_KEY } from '@ccrc/ui';
+import { AUTO, INSTRUMENT, REFINED, SKINS, SKIN_STORAGE_KEY } from '@overlord/ui';
 import { initSkin, setSkin } from '../src/lib/skin';
 import { SkinFieldset } from '../src/screens/SkinFieldset';
 import { AppearanceSection } from '../src/screens/settings/AppearanceSection';

@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { SessionDetails } from '../src/session/SessionDetails';
 import { sessionFacts } from '../src/fleet/sessionFacts';
 import { readDelegation } from '../src/fleet/delegationWords';

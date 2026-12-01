@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { HelpersStrip, finishedFacts, formatElapsed, formatTokens, mainFacts, type HelperItem } from '@ccrc/ui';
+import { HelpersStrip, finishedFacts, formatElapsed, formatTokens, mainFacts, type HelperItem } from '@overlord/ui';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { helpersView } from '../src/session/helpersWords';
 import { applySessionMsg, createSessionStore, type SessionSnapshot } from '../src/stores/session';

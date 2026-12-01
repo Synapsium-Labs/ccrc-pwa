@@ -32,7 +32,7 @@ import { NEW_TAB_WORDS } from '../lib/docTab';
 import { FLEET_PATH } from '../lib/routes';
 import { useFollowLink } from '../lib/useTabLink';
 import { DESK_QUERY, useMediaQuery } from '../lib/useMediaQuery';
-import { Button, Icon, useNow, type IconName } from '@ccrc/ui';
+import { Button, Icon, useNow, type IconName } from '@overlord/ui';
 import { docsLocation } from './docsLinks';
 import { pageHeadKey } from './docsLinkBase';
 import { ArtifactList } from './artifact/ArtifactList';
@@ -662,7 +662,7 @@ function RowFace(p: { readonly icon: IconName; readonly words: string; readonly 
   return <><Icon name={p.icon} size={16} /><span className={p.wordsClass ?? 'docs-action-words'}>{p.words}</span></>;
 }
 
-/** Reader mode's glyph on the desk row, the one bar and the compact row (X6 XR1.5): an open book, vendored in `@ccrc/ui`. No
+/** Reader mode's glyph on the desk row, the one bar and the compact row (X6 XR1.5): an open book, vendored in `@overlord/ui`. No
  *  other action of the row wears it (GitHub's is `folder-code`, Share's `share`, Export's `download`, Open committed's
  *  `file-text`, Open in browser's `external-link`). */
 const READER_MODE_ICON: IconName = 'book-open';

@@ -196,7 +196,7 @@ runs:
       working-directory: pwa
       run: ../.github/ci/bounded.sh 180 npm ci
 
-    # AND ui, because installing pwa is not enough. pwa consumes @ccrc/ui as
+    # AND ui, because installing pwa is not enough. pwa consumes @overlord/ui as
     # SOURCE (`exports['.']` points at `src/index.ts`), so the tsc spawned
     # against pwa/tsconfig.json reads `../ui/src/**` — and Node resolves a
     # bare specifier from the IMPORTING file's directory, walking up from
@@ -207,7 +207,7 @@ runs:
     # package further out. Measured on PR #346, which went red here while a
     # developer box stayed green — because `ui/node_modules` already existed
     # there.
-    - name: Install ui dependencies (pwa consumes @ccrc/ui as source)
+    - name: Install ui dependencies (pwa consumes @overlord/ui as source)
       if: steps.trees.outputs.cache-hit != 'true'
       shell: bash
       working-directory: ui

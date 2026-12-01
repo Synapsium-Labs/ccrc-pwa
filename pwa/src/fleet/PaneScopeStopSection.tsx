@@ -9,7 +9,7 @@
 // radios are `DispatchAbandonSection`'s, with that answer on a line under them. Nothing branches on the viewer's screen.
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Section, Skeleton } from '@ccrc/ui';
+import { Section, Skeleton } from '@overlord/ui';
 import type { MarkerState } from '../../../shared/api';
 import { api } from '../lib/api';
 import { useFleetStore } from '../stores/fleet';

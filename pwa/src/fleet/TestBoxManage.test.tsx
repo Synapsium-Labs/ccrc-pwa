@@ -4,7 +4,7 @@
 // `browser/testbox-manage.browser.test.ts` holds what only an engine can say: the geometry at each width.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { DESK_QUERY } from '@ccrc/ui';
+import { DESK_QUERY } from '@overlord/ui';
 import { TESTBOX_ADMIN_CODE_SENTENCE, TESTBOX_ADMIN_PHASES, type TestboxAdminStatus } from '../../../shared/testbox-admin';
 import type { BoxSettingRow } from '../../../shared/api';
 import { TESTBOX_PROTO, type StatusAnswer } from '../../../shared/testbox';

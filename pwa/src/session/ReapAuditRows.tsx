@@ -15,7 +15,7 @@
 // The classes stay `reap-*`: chat.css grounds them. The shape moves, the
 // ground stays.
 import type { ReactNode } from 'react';
-import { Button, MONO_PATH } from '@ccrc/ui';
+import { Button, MONO_PATH } from '@overlord/ui';
 import type { ReapResult, WsAudit } from '../../../shared/api';
 import { NOT_SCANNED, clipsSizeText, days, sizeText } from './reapWords';
 import './chat.css';

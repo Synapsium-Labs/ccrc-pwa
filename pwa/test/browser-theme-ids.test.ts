@@ -1,7 +1,7 @@
 // NO BROWSER FILE HANDS THE APP A THEME THE APP DOES NOT KEEP (desktop polish wave 188).
 //
 // A browser case stores its theme where the app reads it (`openApp`, browser/app.ts) and the app resolves it with
-// `resolveTheme` (@ccrc/ui). A value that is not a catalogue id resolves to SYSTEM, which is light in a browser context
+// `resolveTheme` (@overlord/ui). A value that is not a catalogue id resolves to SYSTEM, which is light in a browser context
 // that sets no colour scheme. Seven files asked for 'dark', which is not an id (the dark palette is PHOSPHOR), so each
 // "dark" case was its light case run a second time, and nothing went red. Those files never measured contrast in either
 // theme; what went unmeasured was the dark palette's fit, sideways scroll and tap checks.
@@ -9,7 +9,7 @@
 // The browser files run in no pull request's fast run, so this scan is the guard every pull request sees. It parses every
 // file under pwa/browser, subdirectories included, with the repository's one parser (`server/test/scan/parse.ts`,
 // D-8288), and holds each string literal it reads reaching the app as a theme to `resolveTheme(t) === t`. The ids come
-// from @ccrc/ui, never from a second list here. What it reads is this closed list of seven shapes (`SHAPES`):
+// from @overlord/ui, never from a second list here. What it reads is this closed list of seven shapes (`SHAPES`):
 //   - theme property: `{ theme: 'x' }`, a spread object or a conditional included, and `{ theme }` or `{ theme: X }`
 //     where the name is a `const` holding a literal, declared once in the file;
 //   - themes list: a list bound to a name or a property matching /themes|palettes/i;
@@ -34,7 +34,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ts } from '../../server/test/scan/parse';
-import { PHOSPHOR, SYSTEM, THEMES, resolveTheme } from '@ccrc/ui';
+import { PHOSPHOR, SYSTEM, THEMES, resolveTheme } from '@overlord/ui';
 
 const BROWSER = path.join(import.meta.dirname, '..', 'browser');
 
@@ -318,7 +318,7 @@ describe('no browser file hands the app a theme the app does not keep', () => {
   const files = browserSources(BROWSER);
   const scanned = files.map((file) => ({ file, literals: themeLiterals(file, readFileSync(path.join(BROWSER, file), 'utf8')) }));
 
-  it('reads the catalogue it judges by from @ccrc/ui', () => {
+  it('reads the catalogue it judges by from @overlord/ui', () => {
     expect(kept(PHOSPHOR) && kept('light') && kept(SYSTEM)).toBe(true);
     expect(THEMES.length).toBeGreaterThan(2);
     expect(kept('dark'), "'dark' is not an id").toBe(false);

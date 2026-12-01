@@ -11,7 +11,7 @@
 // says so; a chip whose save failed gets a notice of its own, its reason (already composed, `longPasteWords.ts`) with
 // Retry, where saving again could change it, and "Send as typed text". The chip itself keeps its look.
 import type { ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import { BROKEN_NOTICE, linesWord, type LiveChip } from './pasteChips';
 import {
   PASTE_RETRY_WORD, PASTE_SAVING_TEXT, PASTE_TYPED_LABEL, PASTE_TYPED_WORD, pasteRetryLabel,

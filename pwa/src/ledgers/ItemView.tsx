@@ -42,7 +42,7 @@
 // copy block. The links above are found in the prose by `linkRuns` (never inside code), one splitter per page.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, PROSE, QuickConfirm, RadioFieldset, TextInput, TextLink, cn } from '@ccrc/ui';
+import { Button, PROSE, QuickConfirm, RadioFieldset, TextInput, TextLink, cn } from '@overlord/ui';
 import {
   ANSWER_MAX, SECRET_VALUE_MAX, WAITS_ON_WORDS, isSecretValue, recommendationOf, type ItemView as ItemWire, type SecretRemoveAnswer,
   type SecretSaveAnswer, type SecretUnmasked, SECRET_TAIL_MIN,

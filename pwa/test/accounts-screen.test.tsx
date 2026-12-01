@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { AccountUsage, FleetSession } from '../../shared/api';
 import { fleetSession, DEAD_LIFECYCLE } from './fleetFixture';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { AccountsScreen } from '../src/screens/AccountsScreen';
 import { ApiError, api } from '../src/lib/api';
 import { navigate } from '../src/lib/router';
@@ -298,7 +298,7 @@ describe('AccountsScreen — back control', () => {
 // describes; see test/cssRule.ts for why a text scrape is the tool here.
 describe('AccountsScreen — tap targets', () => {
   it('.accounts-back is at least one tap tall, off the shared token', () => {
-    // The floor is @ccrc/ui's `BackButton` now, not a rule in this stylesheet
+    // The floor is @overlord/ui's `BackButton` now, not a rule in this stylesheet
     // — `min-h-tap` resolves through theme.css's `--spacing-tap: var(--tap-min)`,
     // which theme-bridge.test.ts pins. The render assertion below is the half
     // that still proves the class reaches the element.

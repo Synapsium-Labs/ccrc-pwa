@@ -9,7 +9,7 @@
  * the L1 module needs that lives in an outer file today; the drain moves the value inward (a pure `.ts` module, or
  * a `shared/` word), or makes the module take it as an argument.
  *
- * `UI_PWA_EXEMPTIONS`: the `ui/src` files allowed to import from `pwa/`. Empty: `@ccrc/ui` has never depended on
+ * `UI_PWA_EXEMPTIONS`: the `ui/src` files allowed to import from `pwa/`. Empty: `@overlord/ui` has never depended on
  * the app that consumes it.
  */
 import type { EntrySet } from './exemptions.js';

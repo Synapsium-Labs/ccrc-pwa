@@ -7,7 +7,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { QuickConfirm } from '@ccrc/ui';
+import { QuickConfirm } from '@overlord/ui';
 import { fleetSession } from './fleetFixture';
 import { ArchiveAllConfirm } from '../src/fleet/ArchiveAllPlane';
 

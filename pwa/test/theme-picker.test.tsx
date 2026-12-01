@@ -1,13 +1,13 @@
 // The theme picker's seam: storage -> document, and the control that drives it.
 //
-// `theme-catalogue.test.ts` covers @ccrc/ui's pure functions and the Storybook
+// `theme-catalogue.test.ts` covers @overlord/ui's pure functions and the Storybook
 // decorator. This covers the APP's half, which had none: the storage reads and
 // writes, the fallbacks when storage throws, and the Settings control itself.
 // A user-visible control with no red suite behind it is the shape of thing
 // that quietly stops working.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { PHOSPHOR, SYSTEM, THEMES } from '@ccrc/ui';
+import { PHOSPHOR, SYSTEM, THEMES } from '@overlord/ui';
 import { initTheme, rememberTheme, setTheme, storedTheme } from '../src/lib/theme';
 import { AppearanceSection } from '../src/screens/settings/AppearanceSection';
 import { baseCommands } from '../src/command/commands';

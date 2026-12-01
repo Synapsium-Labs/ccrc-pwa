@@ -9,7 +9,7 @@
 // it is one commit, while the drafts-snapshot banners stay. A pure renderer: it starts no request (Retry and Re-list call
 // `onRelist`), and every link is `docsPageUrl(docsLocation(page, to))` (refinement (q)).
 import type { ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import { docsPageUrl, parseDocsRef, type DocsPageLocation, type DocsTreeOk } from '../../../shared/docs';
 import { docsLocation } from './docsLinks';
 import {

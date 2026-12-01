@@ -15,7 +15,7 @@ import type { MockInstance } from 'vitest';
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { clearAuthLost, raiseAuthLost } from '../src/lib/auth';
-import { toast } from '@ccrc/ui';
+import { toast } from '@overlord/ui';
 import { navigate } from '../src/lib/router';
 import { useFleetStore } from '../src/stores/fleet';
 

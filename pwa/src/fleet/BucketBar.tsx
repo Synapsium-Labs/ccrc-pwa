@@ -15,7 +15,7 @@
 // update it reports is the one that unmounts the chip.
 import type { ReactNode } from 'react';
 import { BUCKET_ORDER, type FleetSession, type SessionBucket } from '../../../shared/api';
-import { CountBadge } from '@ccrc/ui';
+import { CountBadge } from '@overlord/ui';
 import { STATUS_GROUPS } from './statusGroups';
 import { isUnseen, type Acks } from '../lib/seen';
 import { markAllSeenLabel, useMarkSeen } from './markSeen';

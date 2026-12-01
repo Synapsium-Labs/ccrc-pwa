@@ -3,14 +3,14 @@
 // poll, `FleetChrome`'s one) and nothing else: no poll of its own, no figure the server did not send. Renders nothing at
 // ok and unmeasured, exactly when `diskBannerShows` says so.
 //
-// `critical` wears the dead tone, `warn` the attention amber, both on @ccrc/ui's `Banner` (a status line, no
+// `critical` wears the dead tone, `warn` the attention amber, both on @overlord/ui's `Banner` (a status line, no
 // action: there is no health-detail surface yet to open, so the sentence is the whole banner). It carries no width
 // of its own, so it wraps inside the fleet column at 360 and sits on one line from a desk up; the browser leg
 // (`browser/disk-banner.browser.test.ts`) measures that in both skins and both themes.
 import type { ReactNode } from 'react';
 import type { FleetHealth } from '../../../shared/api';
 import { readDiskHealth } from '../../../shared/disk';
-import { Banner } from '@ccrc/ui';
+import { Banner } from '@overlord/ui';
 import { diskBannerShows, diskLine } from './diskWords';
 
 export function DiskBanner({ health }: { health: FleetHealth | null | undefined }): ReactNode {

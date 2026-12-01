@@ -2,7 +2,7 @@
 // `matchMedia` once at boot, keeps the mount time, runs the two timers and holds the latch (state), and `splashShows` answers.
 // `aria-hidden`: the app beneath is the content, and nothing here takes a pointer.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Character, Lockup, usePrefersReducedMotion } from '@ccrc/ui';
+import { Character, Lockup, usePrefersReducedMotion } from '@overlord/ui';
 import { useCharacter } from '../lib/character';
 import { useFleetChrome } from '../fleet/FleetChrome';
 import { SPLASH_MAX_MS, SPLASH_MOTTO, SPLASH_TAGLINE, SPLASH_TYPE_MS, splashShows } from './splash';

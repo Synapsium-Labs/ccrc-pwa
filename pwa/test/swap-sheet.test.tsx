@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import type { AccountUsage, FleetSession, ProjectPoolsWire } from '../../shared/api';
 import { fleetSession as baseSession, hibernatedSession } from './fleetFixture';
 import { useState } from 'react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { SWAP_REFUSALS } from '../../shared/api';
 import { api, ApiError, SWAP_REFUSAL_TEXT } from '../src/lib/api';
 import { SwapSheet } from '../src/fleet/SwapSheet';

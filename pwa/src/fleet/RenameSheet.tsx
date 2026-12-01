@@ -18,7 +18,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { FleetSession } from '../../../shared/api';
-import { Button, Sheet, toast } from '@ccrc/ui';
+import { Button, Sheet, toast } from '@overlord/ui';
 import { api } from '../lib/api';
 import { navigate } from '../lib/router';
 import { NAME_FIELD_CLASS, WorkspaceNameField } from './WorkspaceNameField';

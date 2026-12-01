@@ -9,7 +9,7 @@
 //
 // CLASS NAME for the place's one stylesheet: `ov-face` (the face's box: 128 px square, centred or beside the heading).
 import { useEffect, useState, type ReactNode } from 'react';
-import { ART, Character } from '@ccrc/ui';
+import { ART, Character } from '@overlord/ui';
 import type { Mood } from '../../../shared/face';
 import { MOOD_PLAY_MS } from '../face/FaceMark';
 import { useMood } from '../face/useMood';

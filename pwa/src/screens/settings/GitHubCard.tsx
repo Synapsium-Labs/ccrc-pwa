@@ -4,7 +4,7 @@
 // project list it reads for Project linking, whose visibility readings are GitHub calls the fleet box made. Every word,
 // and the decision behind the status line, is `githubWords.ts`'s.
 import type { ReactNode } from 'react';
-import { Section, Skeleton, elapsedWords, useNow } from '@ccrc/ui';
+import { Section, Skeleton, elapsedWords, useNow } from '@overlord/ui';
 import { GITHUB_TEXT, githubStatus } from '../../fleet/githubWords';
 import { linkingRowsOf } from '../../fleet/linkingWords';
 import { SETTINGS_AMBER_NOTE, SETTINGS_CARDS } from '../../fleet/settingsText';

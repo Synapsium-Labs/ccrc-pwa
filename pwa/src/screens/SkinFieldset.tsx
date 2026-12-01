@@ -3,7 +3,7 @@
 //
 // THREE CHOICES (spec §7): Match this device, then the catalogue in its own
 // order, a preview (none today) marked as one — the same three the palette's
-// "Switch layout" offers (command/commands.ts). The catalogue is @ccrc/ui's;
+// "Switch layout" offers (command/commands.ts). The catalogue is @overlord/ui's;
 // this file never names a skin.
 //
 // IT SHOWS THE CHOICE, NOT THE SKIN. AUTO is a stored choice that resolves to
@@ -25,13 +25,13 @@
 //
 // THE LICENCE LINE IS NOT YET A LINK (D-5459). The plan links it to
 // `/licenses/Geist-OFL.txt` in a new tab. An `<a href>` is a hand-drawn
-// control to `control-census.test.ts`, which must register it, and @ccrc/ui
+// control to `control-census.test.ts`, which must register it, and @overlord/ui
 // has no link primitive; that census is frozen while #402 is in flight
 // (#402 edits it), so the anchor and its entry land after #402 merges. Until
 // then the line names the faces and the licence, and the build still ships the
 // notice beside the app (Task 7, `fonts.test.ts`).
 import type { ReactNode } from 'react';
-import { AUTO, INSTRUMENT, SKINS } from '@ccrc/ui';
+import { AUTO, INSTRUMENT, SKINS } from '@overlord/ui';
 import { setSkin, useSkinChoice } from '../lib/skin';
 import { AppearanceFieldset, AppearanceRow } from './AppearanceRow';
 

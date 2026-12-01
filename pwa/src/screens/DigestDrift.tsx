@@ -6,7 +6,7 @@
 // control. No sheet opens from here and no route is added: the remedy lives where the target is.
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
-import { ListRow } from '@ccrc/ui';
+import { ListRow } from '@overlord/ui';
 import type { DigestAnswer, DriftLine, FleetSession, NotifyEvent, RunSummary } from '../../../shared/api';
 import { driftKindWord, driftSubjectText, driftTotalsText } from '../fleet/driftWords';
 import { inboxTarget } from '../fleet/inboxTarget';

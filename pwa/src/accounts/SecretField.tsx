@@ -1,5 +1,5 @@
 import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
-import { Button, TextInput } from '@ccrc/ui';
+import { Button, TextInput } from '@overlord/ui';
 import { onPageHidden } from '../lib/pageClock';
 import { SECRET_INPUT } from '../lib/secretInput';
 import { useLocation } from '../lib/router';

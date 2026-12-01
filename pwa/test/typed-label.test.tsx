@@ -5,12 +5,12 @@ import type { FleetSession } from '../../shared/api';
 import { fleetSession } from './fleetFixture';
 import { SessionLine } from '../src/fleet/SessionLine';
 import { SessionHeaderHost, type HeaderHostProps } from './sessionHost';
-import { TYPE_MS, TypedLabel } from '@ccrc/ui';
+import { TYPE_MS, TypedLabel } from '@overlord/ui';
 
 // THE PREFERENCE IS STEERED THROUGH THE GLOBAL, NOT THROUGH A MODULE MOCK.
 //
-// `TypedLabel` now lives in @ccrc/ui, and a `vi.mock(…)` here cannot reach it:
-// vitest registers a mock against THIS file's module graph, and @ccrc/ui is an
+// `TypedLabel` now lives in @overlord/ui, and a `vi.mock(…)` here cannot reach it:
+// vitest registers a mock against THIS file's module graph, and @overlord/ui is an
 // inlined external dependency (pwa/vite.config.ts), so the mock applied to the
 // test's own import of framer-motion and to nothing the component imported.
 // Measured — the reduced-motion branch stayed unreachable, and deleting ui's

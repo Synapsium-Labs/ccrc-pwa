@@ -6,7 +6,7 @@
 // `theme-picker.test.tsx` holds the store's own cases (storage, the palette's "Switch theme…", throwing storage).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { PHOSPHOR, SYSTEM, THEMES } from '@ccrc/ui';
+import { PHOSPHOR, SYSTEM, THEMES } from '@overlord/ui';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { initTheme } from '../src/lib/theme';

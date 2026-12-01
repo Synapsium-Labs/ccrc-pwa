@@ -1,7 +1,7 @@
 // Docs settings are one server-owned row. The draft stays here until a whole-row write succeeds;
 // the account gate, not this form, decides whether that write needs a fresh check.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, Section, TextInput } from '@ccrc/ui';
+import { Button, Section, TextInput } from '@overlord/ui';
 import type { DocsSettingsResponse, DocsSettings, TrackerRule } from '../../../../shared/docsTracker';
 import { ConfirmItsYou } from '../../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../../accounts/useStepUp';

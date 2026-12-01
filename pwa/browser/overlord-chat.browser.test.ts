@@ -21,7 +21,7 @@
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/overlord-chat.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { resolveChrome } from './harness';
 import { openApp, serveDist, sharedDist, type AppFixture, type DistServer } from './app';
 import { fleetSession } from '../test/fleetFixture';
@@ -124,7 +124,7 @@ function fixtureFor(messages: number): AppFixture {
 
 const SKINS = [REFINED, INSTRUMENT] as const;
 const WIDTHS = [360, 390, 1280, 1920] as const;
-/** The light palette and the dark one, by the ids the app keeps (`@ccrc/ui`'s `THEMES`): `PHOSPHOR` is the dark palette. */
+/** The light palette and the dark one, by the ids the app keeps (`@overlord/ui`'s `THEMES`): `PHOSPHOR` is the dark palette. */
 const PALETTES = ['light', PHOSPHOR] as const;
 
 let dist: string | undefined;

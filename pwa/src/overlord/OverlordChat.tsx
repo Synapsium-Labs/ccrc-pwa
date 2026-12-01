@@ -20,7 +20,7 @@
 // wait: the privacy direction.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import type { SessionStreamMsg } from '../../../shared/api';
 import type { ChatEntry } from '../../../shared/overlordChat';
 import { Composer } from '../session/Composer';

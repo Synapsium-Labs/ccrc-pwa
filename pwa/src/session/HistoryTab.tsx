@@ -15,7 +15,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { LifecycleGap, LifecycleQueryResult, MirroredLifecycleEvent } from '../../../shared/api';
 import { lcRefusalWord } from '../../../shared/api'; // @anchor history-refusal-import
-import { Sheet } from '@ccrc/ui';
+import { Sheet } from '@overlord/ui';
 import { api, apiErrorText } from '../lib/api';
 import { CORROBORATION_WORD, actWord, eventCorroboration, outcomeGlyph, outcomeWord } from './journalWords';
 import './chat.css';

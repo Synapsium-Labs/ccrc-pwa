@@ -4,7 +4,7 @@
 // under `userEvent`'s pointer sequence (measured on the branch this design ported from).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { AddWorkspaceSheet, type AddWorkspaceSheetProps } from '../src/fleet/AddWorkspaceSheet';
 import { NAME_FIELD_CLASS, NAME_FIELD_TEXT } from '../src/fleet/WorkspaceNameField';
 import type { AddOutcome } from '../src/fleet/useProjectRows';

@@ -4,7 +4,7 @@
 // `lib/approvalCensusWords`. A failed read says "unmeasured" and never a 0; a window with nothing reaching the operator
 // says so in a sentence of its own.
 import { useState, type ReactNode } from 'react';
-import { Section, Skeleton } from '@ccrc/ui';
+import { Section, Skeleton } from '@overlord/ui';
 import type { ApprovalCensusWire } from '../../../shared/approval-census';
 import { api } from '../lib/api';
 import { usePoll } from '../lib/usePoll';

@@ -18,7 +18,7 @@
 // `ov-portfolio-facts` (a definition list), `ov-portfolio-controls` (a wrapping row; each control at least 44 px square),
 // `ov-portfolio-actions` (Save and Discard), `ov-portfolio-said`.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, Select, TextInput } from '@ccrc/ui';
+import { Button, Select, TextInput } from '@overlord/ui';
 import type { PortfolioView, ServiceClass } from '../../../shared/portfolio';
 import { SERVICE_CLASSES } from '../../../shared/portfolio';
 import { api, ApiError, ApiTimeout, apiErrorText } from '../lib/api';

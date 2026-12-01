@@ -166,7 +166,7 @@ export const SKIN_TOKENS: { readonly [C in SkinTokenClass]: readonly SkinToken[]
     { name: '--elev-card' },
     { name: '--elev-pop' },
   ],
-  // METER. Lengths and counts, with no `var()`. Read by @ccrc/ui's Meter
+  // METER. Lengths and counts, with no `var()`. Read by @overlord/ui's Meter
   // (meter.css): `--meter-h` its height, and a segment mask from the other two
   // (D-5098). One segment and no gap is the continuous bar.
   meter: [

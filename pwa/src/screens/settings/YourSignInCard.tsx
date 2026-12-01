@@ -12,7 +12,7 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AuthStatus, PasskeySummary } from '../../../../shared/api';
-import { Button, QuickConfirm, Section, useNow } from '@ccrc/ui';
+import { Button, QuickConfirm, Section, useNow } from '@overlord/ui';
 import { formatAge } from '../../fleet/formatReset';
 import { ResultLine, SETTINGS_AMBER_NOTE, SETTINGS_CARDS, useResultLine } from '../../fleet/settingsText';
 import { api, apiErrorText } from '../../lib/api';

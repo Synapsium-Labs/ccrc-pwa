@@ -23,7 +23,7 @@
 // standing when the card mounts (a raise made before a crossing to the desk included) is still absorbed by `seen`, so an
 // arriving card takes no focus; only a click made while the card is up raises it. The phone is where Answer raises the sheet.
 import { createContext, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { EYEBROW, Sheet, useDesk } from '@ccrc/ui';
+import { EYEBROW, Sheet, useDesk } from '@overlord/ui';
 import { escapeHidesOnly, escapeStaysInCard } from './AskParts';
 import './chat.css';
 

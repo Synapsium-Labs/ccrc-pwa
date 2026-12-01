@@ -1,4 +1,4 @@
-# design-sync notes — @ccrc/ui
+# design-sync notes — @overlord/ui
 
 Repo-specific gotchas a sync run should know before it starts.
 
@@ -17,7 +17,7 @@ drop that line before committing. A canvas link is the same kind of id, which is
 
 `exports['.']` points at `./src/index.ts` and must stay that way — `pwa` consumes the
 source (Tailwind's `@source` scans the `.tsx`, and pwa's vitest carries
-`server.deps.inline: ['@ccrc/ui']`). `npm run build` in `ui/` emits `dist/` for the
+`server.deps.inline: ['@overlord/ui']`). `npm run build` in `ui/` emits `dist/` for the
 converter alone. Always pass `--entry ui/dist/ui/src/index.js`.
 
 The `dist/` tree is NESTED — `dist/ui/src/**` beside `dist/shared/**` — because

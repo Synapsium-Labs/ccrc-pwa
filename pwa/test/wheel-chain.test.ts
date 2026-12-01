@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { WELL } from '@ccrc/ui';
+import { WELL } from '@overlord/ui';
 import { declValue, norm, ruleIn, stripComments } from './cssRule';
 
 const UI = path.join(import.meta.dirname, '..', '..', 'ui', 'src', 'components');

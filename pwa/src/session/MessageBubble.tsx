@@ -3,7 +3,7 @@
 // output: full-width flush prose with rendered markdown (code blocks in dark
 // wells that scroll inside the bubble). System events are centered dividers.
 import { memo, useContext, useState, type ReactNode } from 'react';
-import { Prose } from '@ccrc/ui';
+import { Prose } from '@overlord/ui';
 import type { ChatEvent } from '../../../shared/api';
 import { isImageClip } from '../../../shared/api';
 import { clipUrl } from '../lib/api';

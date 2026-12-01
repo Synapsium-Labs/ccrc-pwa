@@ -36,7 +36,7 @@
 // THE OVERFLOW ORDER (900 to about 1100, instrument.css): the command field takes the room the doors leave, its words shrink
 // away and its ⌘K and its accessible name stay. The lanes row wraps onto more lines instead of shrinking.
 import type { ReactNode } from 'react';
-import { BareRow, Button, COMMAND_KEY, CountBadge, Door, Icon, KeyHint, Wordmark, type IconName } from '@ccrc/ui';
+import { BareRow, Button, COMMAND_KEY, CountBadge, Door, Icon, KeyHint, Wordmark, type IconName } from '@overlord/ui';
 import { commandDoor } from '../../command/door';
 import { COMMAND_FIELD_WORDS } from '../../command/registry';
 import { AccountsStrip } from '../../fleet/AccountsStrip';

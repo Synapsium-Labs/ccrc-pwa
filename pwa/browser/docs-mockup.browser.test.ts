@@ -80,7 +80,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server.browser';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright-core';
-import { REFINED } from '@ccrc/ui';
+import { REFINED } from '@overlord/ui';
 import { DOC_SECTION_SLUGS, DOCS_RESPONSE_HEADERS, type DocPin } from '../../shared/docs';
 import { LAB_BATTERY_CHANNELS } from '../../shared/readerLab';
 import { MOCKUP_TEXT } from '../src/docs/docsText';

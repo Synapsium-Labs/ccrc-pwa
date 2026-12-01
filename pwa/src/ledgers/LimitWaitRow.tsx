@@ -23,7 +23,7 @@
 // pick "Switch to usage credits".
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, QuickConfirm, toast } from '@ccrc/ui';
+import { Button, QuickConfirm, toast } from '@overlord/ui';
 import { SEVEN_DAY_CEILING_PCT } from '../../../shared/serviceability';
 import { accountsWithMeasuredRoom, type LimitRoomRow } from '../../../shared/limitRoom';
 import { SwapSheet } from '../fleet/SwapSheet';

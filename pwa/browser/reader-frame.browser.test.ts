@@ -36,7 +36,7 @@ import path from 'node:path';
 import { crc32 } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Frame, type Page, type Route } from 'playwright-core';
-import { INSTRUMENT, REFINED, SKINS } from '@ccrc/ui';
+import { INSTRUMENT, REFINED, SKINS } from '@overlord/ui';
 import { FRAME_MANIFEST, frameCsp } from '@synapsium-labs/pinax-lib/frame';
 import {
   DOC_SECTION_SLUGS, DOCS_MAX_IMAGES_PER_PAGE, DOCS_RASTER_TYPES, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_RESPONSE_HEADERS, docsApi,

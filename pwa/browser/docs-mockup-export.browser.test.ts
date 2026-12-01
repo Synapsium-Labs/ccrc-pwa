@@ -70,7 +70,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
-import { REFINED } from '@ccrc/ui';
+import { REFINED } from '@overlord/ui';
 import { DOCS_RESPONSE_HEADERS, type DocPin } from '../../shared/docs';
 import { EXPORT_TEXT, fillSentence, pluralS } from '../src/docs/docsText';
 import { buildExport } from '../src/docs/export/buildExport';

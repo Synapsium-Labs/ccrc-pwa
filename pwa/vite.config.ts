@@ -109,7 +109,7 @@ export default defineConfig({
   resolve: {
     dedupe: [...REACT_SINGLETON.dedupe],
     alias: {
-      // `@/…` RESOLVES INTO `@ccrc/ui`'s SOURCE, not into pwa's. shadcn's CLI
+      // `@/…` RESOLVES INTO `@overlord/ui`'s SOURCE, not into pwa's. shadcn's CLI
       // writes `@/lib/utils`-style imports into whatever `components.json`
       // points at, and `components.json` lives in `ui/` because that is where
       // a pasted component belongs. pwa compiles ui's source directly
@@ -225,7 +225,7 @@ export default defineConfig({
     },
   },
   server: {
-    // pwa has no workspace root above it, so the dev server and vitest would allow pwa/ alone, and @ccrc/ui resolves
+    // pwa has no workspace root above it, so the dev server and vitest would allow pwa/ alone, and @overlord/ui resolves
     // through its symlink to ../ui: a `?raw` read of its stylesheets (docs/export/stylesheet.ts) is refused outside
     // the allow list. Setting `allow` replaces the default, so '.' keeps pwa's own root. The production build is not
     // affected.

@@ -21,7 +21,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import type { LinearLegacyRow, LinearWorkspaceView } from '../../shared/linear';
 import { LINEAR_TEAMS_SHOWN, LINEAR_TEXT, type LinearBand } from '../src/screens/LinearSection';
 import { SETTINGS_CARDS } from '../src/fleet/settingsText';

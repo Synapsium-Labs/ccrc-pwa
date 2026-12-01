@@ -1,6 +1,6 @@
 // Keyboard focus is the design system's, and it is a census.
 //
-// WHAT WAS WRONG. `@ccrc/ui` carried ZERO `:focus-visible` rules across every
+// WHAT WAS WRONG. `@overlord/ui` carried ZERO `:focus-visible` rules across every
 // component it ships. The ring lived in one blanket rule in the app's
 // `base.css`, which has two consequences a package should not accept: no
 // component could show a focus state in Storybook (that stylesheet is not
@@ -26,8 +26,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { compile } from 'tailwindcss';
 import { loadThemes, ratio } from '../design/audit.mjs';
-import * as ui from '@ccrc/ui';
-import { BACK_BUTTON, BARE_ROW, DOOR, FOCUS_RING, LIST_ROW, SELECT, TEXT_INPUT } from '@ccrc/ui';
+import * as ui from '@overlord/ui';
+import { BACK_BUTTON, BARE_ROW, DOOR, FOCUS_RING, LIST_ROW, SELECT, TEXT_INPUT } from '@overlord/ui';
 
 /** The ring, by any of its names. `FOCUS_RING` itself, or one of the shared
  *  class strings built from it — each of which is asserted to contain it
@@ -131,7 +131,7 @@ const CONTROLS = files.flatMap((f) =>
     return { at: `${f.rel}: ${tag.replace(/\s+/g, ' ').slice(0, 120)}`, code: f.code, tag };
   }));
 
-describe('every focusable control in @ccrc/ui carries the ring', () => {
+describe('every focusable control in @overlord/ui carries the ring', () => {
   it('found controls to check — the census is not vacuously empty', () => {
     // Without this the suite passes by matching nothing, which is how a census
     // guard dies. Measured 17 component files rendering a control with Task 13.
@@ -252,7 +252,7 @@ describe('every focusable control in @ccrc/ui carries the ring', () => {
   });
 });
 
-// ── the ring DRAWS, wherever @ccrc/ui is the only stylesheet ────────────────
+// ── the ring DRAWS, wherever @overlord/ui is the only stylesheet ────────────────
 //
 // WHAT WAS WRONG (Task 13, review). Carrying the ring is not drawing it.
 // `TEXT_INPUT` carried `FOCUS_RING` and ALSO `outline-none`, which Tailwind v4

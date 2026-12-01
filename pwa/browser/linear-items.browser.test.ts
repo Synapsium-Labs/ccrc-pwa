@@ -24,7 +24,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
-import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import type { MapEntry, MigrationStructure } from '../../shared/plan';
 import { MAP_CLASSES } from '../../shared/plan';
 import { ItemView } from '../src/ledgers/ItemView';

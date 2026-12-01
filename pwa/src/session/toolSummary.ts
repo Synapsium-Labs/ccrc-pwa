@@ -25,7 +25,7 @@
 //
 // The tool names live in `VERBS` and nowhere else; any tool not in it is its
 // own name, verbatim.
-import type { ToolResultEvent, ToolUseEvent } from '@ccrc/ui';
+import type { ToolResultEvent, ToolUseEvent } from '@overlord/ui';
 import type { ChatItem } from './chatItems';
 
 type ToolItem = Extract<ChatItem, { kind: 'tool' }>;

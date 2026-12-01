@@ -16,7 +16,7 @@
 // go as typed text.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ClipboardEvent, KeyboardEvent, ReactNode } from 'react';
-import { AttachButton, AttachTray, Button, Icon, Sheet, Well } from '@ccrc/ui';
+import { AttachButton, AttachTray, Button, Icon, Sheet, Well } from '@overlord/ui';
 import type { PendingAttachment, PendingSend } from '../stores/session';
 import { ATTACH_ACCEPT, clipboardFiles, isAttachable, useStagedImages } from './useAttachImage';
 import { api, sendErrorText } from '../lib/api';
