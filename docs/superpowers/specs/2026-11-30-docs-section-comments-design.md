@@ -428,7 +428,7 @@ through `server/src/refuse.ts#refuseRoute`. Each takes three checks in order:
 |---|---|
 | `GET /api/programmes/:slug/doc-comments?byId&byUuid` | Lists the programme's comments that are not answered or erased: ids, documents, pins, lines, states and times. No words and no label. |
 | `POST /api/doc-comments/:id/read` | Returns the record and its envelope, and stamps `readAt` on the first call. An erased comment returns its record with no words and an envelope that says it was erased. |
-| `POST /api/doc-comments/:id/answer` | Stores one answer and stamps `readAt` if unset. The same answer replays; another answer is `already-answered`. |
+| `POST /api/doc-comments/:id/answer` | Stores one answer and stamps `readAt` if unset. The same answer replays; another answer is `already-answered`. Once the erase has cleared an answered comment, no digest is left to compare, so any answer replays and the first one stands (the send's erased-key rule, §6; SC3, as built). |
 
 The read is a `POST` because Read must mean the leading coordinator received the words. A comment that does not
 exist, that belongs to another programme, or that belongs to one the caller no longer leads answers
@@ -470,7 +470,9 @@ into `CoordStore#reclaimProgramme`'s transaction. Three things cover it instead:
 - the reader's **Notify the coordinator now**. The reader sees "sent to A, now led by B" on a Queued comment.
   `POST /api/doc-comments/:id/renotify` queues one record-only notice to the current coordinator and replaces `sentTo`,
   `sentToUuid`, `mailId` and `notifiedAt`. It replays with no mail when the current session and uuid already equal
-  `sentTo` and `sentToUuid`. It answers `not-queued` once the comment is Read, and `not-found` for an unknown id.
+  `sentTo` and `sentToUuid`. It answers `not-queued` once the comment is Read, and `not-found` for an unknown id. Its
+  recipient words are the destination read's, decided over the comment's own programme; a binding that moves during its
+  registry reading answers the send's `owner-changed` (SC3, as built).
 
 ```mermaid
 sequenceDiagram

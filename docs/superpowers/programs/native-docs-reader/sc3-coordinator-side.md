@@ -1,0 +1,141 @@
+# Section comments SC3: the coordinator's side (native Docs reader wave 83)
+
+The task note of wave SC3 of `docs/superpowers/plans/2026-11-30-docs-section-comments.md` (spec beside it, §7 to §10). It
+records what was measured: each check's command, the tree it ran on and its counts, red first, then green, then each
+mutation row alone and restored. Every test ran through `ccrc test`, one file at a time, in the foreground, from `server`:
+`ccrc test --remote -- ./node_modules/.bin/vitest run --maxWorkers=2 test/<file>.test.ts`, on the test box unless it says
+"local". Base: `main` at `26fd3fcb88` (SC2 merged). Where a test was written after its code, it says so: red first means
+first.
+
+## 1. Task 0: what SC2's last review carried
+
+The coordinator's rulings on the review's F1 to F8 and its two observations, each in its own commit.
+
+| Item | What changed | Red | Green |
+|---|---|---|---|
+| F6, the no-words scan | four missed shapes planted as CONTROL rows, each beside the same shape naming an id: single quotes around an interpolation inside a template, a whole object serialised into a sink (and a bare whole request), bracket access to a word, a word renamed by a destructure or an alias | `6be446c3fd` (the test alone): **4 failed, 11 passed (15)** | `7d167c1c43`: the scan reads a call's arguments as code (a template's `${}` stays code, a quoted name in brackets stays a name), skips every object key and never a value, and catches a serialiser, a whole carrier and a name the file binds to a word: **15 passed (15)** |
+| F8, the one-writer guard | a write whose verb and table sit on different lines, for `UPDATE`, `INSERT` and `DELETE`, with a read across lines and a commented verb as controls | `3d9cfd2022`: **1 failed, 2 passed (3)** | `58fd272d23`: the WRITE arm asks the file's code lines joined: **3 passed (3)** |
+| F7, the moved-binding case | one accept after the last restore, so a drifted restore reads red | written after the case it guards | **16 passed (16)**; the restore drifted (`coordinatorUuid = 'u-9'`): **1 failed, 15 passed (16)**; restored, 16 |
+| F5, the containment check | the plan's SC2.2 names it (Interfaces and Step 1) and row SC2-M11 records its mutation | | SC2-M11 below |
+| F1 to F4, words | the store's header (the watcher reaches the erase through the store's method), the composition's sentence (the send and list deps are the store file's functions bound in the composition root; reworded, nothing moved), the heading test's residual header (the Setext arm's indent and marker refusals), the SC2 note's section 2 (the repository-instructions packet was dropped) and its single-definition count | | heading **39**, send **26**, destination **21** |
+| Observation, the vanished ref | the spec's §4 states the residual: a deleted or pruned served ref keeps `version-unreadable` (503, retry) though a retry cannot succeed; no new word; the reader's words are SC4's | | |
+
+The single-definition count: the review counted 57 files and 1,783 tests because vitest's path filter
+`test/single-definition` also matches `single-definition-pin.test.ts` (two tests) beside the directory. The directory alone,
+by glob on the test box: **56 files, 1,780 passed and 1 skipped (1,781)**, before and after this wave.
+
+## 2. What SC3 built
+
+- **The coordinator's three doors**, `server/src/coord/docCommentsCoordRoutes.ts` (L4, C5), registered from
+  `server.ts#buildServer`: `GET /api/programmes/:slug/doc-comments` (the open comments, no words, no label),
+  `POST /api/doc-comments/:id/read` (the record and its envelope, Read stamped once: D-9234) and
+  `POST /api/doc-comments/:id/answer` (one answer, Read stamped if unset; the same answer replays, another is
+  `already-answered`). Each takes the box token before any await, then the id and the caller's pair (and the answer's text
+  rule) before any read, then attribution (`attributionVerdict`), then, with no await between them, the comment's read,
+  `claimsProgramme` on its programme and the write. A missing comment, another programme's, and one of a programme the caller
+  no longer leads answer `comment-not-yours` with one detail (`DOC_COMMENT_NOT_YOURS_DETAIL`), as does a list of a slug the
+  caller does not lead. A store that cannot be read answers `unavailable`.
+- **The envelope**, `envelope.ts#renderDocCommentEnvelope` (D-9235), info string `ccrc-doc-comment`.
+- **The answer notice**: after a first answer commits, one `coord` notice in mode `push`, "A coordinator answered comment
+  17 (programme-a)"; a replay raises none, so no dedupe key.
+- **Notify**, `POST /api/doc-comments/:id/renotify` in the reader file, behind the account gate. The recipient words are the
+  destination read's own `ownerOf` and `recipientOf`, over the comment's own programme (`programmeFactsOf`); the transaction
+  (`notifyInTx`) re-reads the comment and the binding.
+- **Three refusal words** in `DOC_COMMENT_REFUSALS`: `comment-not-yours` 404, `already-answered` 409, `not-queued` 409.
+- **The client's three rows** and **the reference page** `ccd/coordinator-skill/references/doc-comments.md`.
+
+### Decisions made in the build, for the review to weigh
+
+- **An erased, answered comment replays any answer** (`answerVerdict`): its answer digest is gone, so nothing can be
+  compared; the first answer stands, nothing is written and nothing is raised. This is the send's erased-key rule (§6).
+- **Notify refuses `owner-changed`** when the binding moved during its registry reading, reusing the send's word (409); the
+  spec's §7 names no word for that race.
+- **The coordinator's list names documents** (project, section, path, commit, ref), as the spec's §7 table says, so a path
+  reaches the coordinator outside the envelope there; the words and the heading do not.
+- **The read's record carries no words**: the words, the heading and the path reach the coordinator only inside the
+  envelope; `comments read` prints the envelope alone.
+- **No capability gate on the client rows**: an older server answers the route's 404. The cap-reader count does not move.
+
+## 3. Red first, then green
+
+| Task | Red | Green |
+|---|---|---|
+| SC3.1 `doc-comments-coord` | before any code: the file failed to load (no door module), no test ran | `e89c588dee`: **15 of 16**, the armed composition case red until the gate's EXEMPT rows; `594cf92280`: **16 passed (16)** |
+| SC3.2 `doc-comments-envelope` | **written after the renderer** (`e89c588dee` built it with the doors), so not red first; proved by SC3-M2 | **22 passed (22)** |
+| SC3.3 `doc-comments-answer-notice` | **written after the notice** (built with the answer door), so not red first; proved by SC3-M3 | **3 passed (3)** |
+| SC3.4 `doc-comments-renotify` | before any code: **7 failed (7)** | `7ee7c57bb6`: **7 passed (7)** |
+| SC3.5 `ccrc-api-comments` | `4bf71028e1`, before any client change: **7 failed (7)** (no such verb) | `4d830d5a31`: **7 passed (7)** |
+| SC3.5 the install suite | the page's assertion was written after the page | `install-coordinator-skill` **26 passed (26)** |
+
+## 4. Mutation rows, each alone and restored
+
+| Row | File | Mutation | Red |
+|---|---|---|---|
+| SC2-M11 | `server/src/docs/routes.ts#pinnedShow` | the containment answer not asked (`&& false` on the committed arm) | `doc-comments-pinned-read` **3 failed, 13 passed (16)**: not-contained, unmeasured, and a draft head not on its branch; restored, 16 |
+| SC3-M1 | `docCommentsCoordRoutes.ts` | the read door's `claimsProgramme` dropped (another programme's comment readable) | `doc-comments-coord` **1 failed, 14 passed (15)**; restored, 15 |
+| SC3-M2 | `envelope.ts` | the fence computed over the comment alone | `doc-comments-envelope` **1 failed, 21 passed (22)**: the whole-envelope fence length case. The label and path lines start with their prefixes (`heading: `, `document: `), so no run in them can stand alone on a line and close a fence; the case that reds is the one that pins the fence's length over the whole envelope. Restored, 22 |
+| SC3-M3 | `docCommentsCoordRoutes.ts` | a replayed answer raises the notice | `doc-comments-answer-notice` **1 failed, 2 passed (3)**; restored, 3 |
+| SC3-M4 | `docCommentsStore.ts#notifyInTx` | the replay skipped, so one incarnation is mailed twice | `doc-comments-renotify` **2 failed, 5 passed (7)**; restored, 7 |
+
+## 5. The envelope, proved by attack
+
+`server/test/doc-comments-envelope.test.ts` reads every envelope back as a Markdown reader reads a fence (CommonMark: the
+block ends at the first line of at least the opener's backticks, up to three spaces in, nothing after but spaces), and
+asserts one block (the closing fence is the last line), one header equal to the server's facts, and one body that carries
+the attack byte for byte. Each attack in the comment, the label and the path (a multi-line attack reaches the label and the
+path as its first line, since both are one line): a run of three backticks, of five, of nine; a forged header line
+(`comment: 99`, `programme: programme-z`); a forged separator (`--`, then `state: answered`); and a closing fence followed by
+an instruction and a new opener. **18 cases, each one block, one header, one body.** Beside them: the fence is one backtick
+longer than the longest run anywhere (eleven for a run of ten in the label), Markdown and HTML are carried as bytes, the
+version line names the commit, and an erased comment's envelope carries its times in the header and no comment.
+**22 passed (22).**
+
+## 6. No words leak: the new sinks
+
+The scan (`doc-comments-no-words.test.ts`) covers the new door file and the notice sink (`notice`, `docCommentAnsweredNotice`)
+and skips comment lines (prose is no call): **17 passed (17)**.
+
+The run, through the real composition with sign-in armed: a comment whose words and heading carry a marker is sent, then
+listed, read by its coordinator, refused to another session (`comment-not-yours`), answered with the marker in the answer,
+answered again (a replay), answered otherwise (`already-answered`), answered by the other session, and notified again. The
+marker stands in `doc_comments.text`, `doc_comments.label` and `doc_comments.answer` and in the read door's answer, and
+nowhere else: not in the list, a receipt, the replay, a refusal, Notify's answer, any other table of `coord.db` (the feed
+included), any file of the fixture HOME, or any console line.
+
+## 7. The held files and the counts
+
+Peer packets, each the exact unified diff against `main` at `26fd3fcb88`, additive where the file allowed it, each applied
+after a yes and compared byte for byte with its packet:
+
+- the Flows wave 3b worker's files (`gate.ts`, `auth-gate.test.ts`, `box-token-census.test.ts`,
+  `overlord-other-lanes-census.test.ts`, `README.md`): a first packet refused (the census's number-word list ended at one
+  hundred and fourteen), a corrected one approved, and a third of three sorted EXEMPT keys approved. Whoever lands second
+  re-derives the counts; that branch adds one more lane (one hundred and eighteen together).
+- the Kit wave 6 worker's files (`ccd/ccrc-api`, `ccrc-api.test.ts`, `ccrc-api-closed.test.ts`): two packets approved.
+  That branch adds one row (`kit.route`); whoever lands second re-derives the count words.
+- I said yes to the Flows worker's one-line comment hunk in `server.ts` on their branch.
+
+Counts, derived by the suites: routes **374 to 378** scanned, **371 to 375** HTTP, exempt **125 to 128**, gated **246 to
+247**, flag-aware **48 to 49**; box-token lanes **111 to 114** machine and **114 to 117** in all (coordination routes 39,
+unchanged); client rows **110 to 113**. `CLAUDE.md` is unchanged (the coordinator's ruling); no test needed it.
+
+## 8. Everything run at the tip
+
+On the test box, one file at a time: `doc-comments-coord` 16, `-envelope` 22, `-answer-notice` 3, `-renotify` 7,
+`ccrc-api-comments` 7, `doc-comments-heading` 39, `plain-note` 6, `doc-comments-owner` 38, `-destination` 21, `-pinned-read`
+16, `-send` 26, `-send-tx` 16, `-push` 2, `-erase` 12, `-no-words` 17, `docs-read-index` 8, `auth-gate` 470,
+`box-token-census` 108, `secret-mask` 99 and 1 skipped, `overlord-other-lanes-census` 56, `mail-routes` 62, `coord-envelope`
+21, `mail-envelope-parse` 38, `ccrc-api` 447, `ccrc-api-closed` 52, `ccrc-api-mail-quote` 16, `coordinator-skill` 291,
+`skill-size-ratchet` 32, `install-coordinator-skill` 26, `refusal-status` 28, `deviation-refs` 35, `anchors` 9, `citations` 4,
+`growth-check` 63 and 3 skipped, `ownership` 15, `coord-policy-rings` 23; the rings directory **12 files, 138**; the
+single-definition directory **56 files, 1,780 and 1 skipped**. All passed.
+
+Compile checks, local, after installing the agent, design-system and app packages from their lockfiles, with
+`GOMEMLIMIT=1GiB GOGC=20` and `--checkers 1`: the server's own project, exit 0; the tests project
+(`test/tsconfig.tests.json`), exit 0, after it found one rig of the send test missing Notify's deps (fixed in `7ac0ca007f`).
+The separate `typecheck-tests` guard, run locally with the same memory target, did not finish: after about twenty minutes
+with the test slice at 9.9 of its 10 GiB cap it was stopped, unmeasured (it does not load on the test box, as SC2's review
+found). The two direct compile commands above are the measurement. No browser run was owed: nothing under the app or the
+design system changed.
+
+The spec's §7 states the two build decisions of §2 here (Notify's `owner-changed`, the erased answer's replay).
