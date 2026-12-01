@@ -1510,11 +1510,14 @@ export function retireBindingInTx(db: DatabaseSync, id: number): void {
  *  step 5): its ticket dropped "put back" (the sync never writes over the person's change), its binding retired (so the issue
  *  reaches the team's Linear owner as inbound), and its move row set aside (so a follow-up map can move it). Nothing is deleted. */
 export function setAsideAdopted(db: DatabaseSync, a: { moveId: number; ticketId: number | null; bindingId: number | null }, now: number): void {
-  tx(db, () => {
-    if (a.ticketId !== null) dropPutBackInTx(db, { epics: [], checkpoints: [], tickets: [a.ticketId] }, now);
-    if (a.bindingId !== null) retireBindingInTx(db, a.bindingId);
-    setMove(db, a.moveId, { retire: true });
-  });
+  tx(db, () => setAsideAdoptedInTx(db, a, now));
+}
+/** The set-aside's writes inside the caller's transaction (`tx` does not nest): the executor's give-up lists the failure in the
+ *  same transaction, so a crash leaves both or neither (D-9222). Opens no transaction. */
+export function setAsideAdoptedInTx(db: DatabaseSync, a: { moveId: number; ticketId: number | null; bindingId: number | null }, now: number): void {
+  if (a.ticketId !== null) dropPutBackInTx(db, { epics: [], checkpoints: [], tickets: [a.ticketId] }, now);
+  if (a.bindingId !== null) retireBindingInTx(db, a.bindingId);
+  setMove(db, a.moveId, { retire: true });
 }
 
 // ── A pull request's automatic ticket (D-9206, D-9208) ─────────────────────────────────────────────────────────────────
@@ -1707,7 +1710,7 @@ const PORT_FUNCTIONS = {
   upkeepTicketByIdentifier, setInboundNote, inboundNoteOf, clearInboundNote, placeInboundInUpkeep, takeInboundIntoEpic, takeUpkeepTicket, boundLinearIdsOf, upkeepProjectsOf, inTransaction,
   migrationById, migrationsOf, insertMigration, setMigration, insertMove, movesOf, setMove, adoptIssueAsTicketInTx, declareMapStructure,
   rolloutSetting, setRolloutChoice, adoptRolloutPilot, recordRolloutSummaryInTx, recordRolloutCompleteInTx, teamSharesOf, writeTeamShare,
-  setPlanRequired, dropPutBack, migratingLocals, setAsideAdopted,
+  setPlanRequired, dropPutBack, migratingLocals, setAsideAdopted, setAsideAdoptedInTx,
 };
 type Bound<F> = F extends (db: DatabaseSync, ...a: infer A) => infer R ? (...a: A) => R : never;
 type PortShape = { [K in keyof typeof PORT_FUNCTIONS]: Bound<(typeof PORT_FUNCTIONS)[K]> };

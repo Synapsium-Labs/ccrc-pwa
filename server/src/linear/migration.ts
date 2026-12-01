@@ -468,7 +468,8 @@ export class LinearMigration {
       const turn = executorTurn(this.deps.plan.migrationsOf());
       const row = turn.kind === 'idle' ? null : this.deps.plan.migrationById(turn.id);
       if (row !== null && turn.kind === 'apply') await this.applyTick(row);
-      else if (row !== null && turn.kind === 'put-back') await this.putBackTick(row);    } finally {
+      else if (row !== null && turn.kind === 'put-back') await this.putBackTick(row);
+    } finally {
       this.running = false;
     }
   }
@@ -587,10 +588,14 @@ export class LinearMigration {
     // sync has not answered) is not written this tick; the others go on.
     const objects = this.neededObjects(m, map);
     const probeOf = report.cutoverProbe ?? null;
-    const failedObj = objects.find((o) => o.state === 'failed') ?? null;
-    const unanswered = failedObj !== null || probeOf === null ? null : objects.find((o) => o.bindingId === probeOf.bindingId && o.state === 'pending') ?? null;
-    const under = failedObj ?? unanswered;
-    const blocked = (e: MapEntry): boolean => under !== null && under.blocks(e);
+    // A probe the sync has not answered (its binding still `pending`) takes precedence over every other failed object: the tick holds
+    // and probes nothing else, so the one probe record is never overwritten and no create is sent twice for it. Once answered, a
+    // binding that failed again is judged first (its probe is the proof), then any other failed object is probed in its turn.
+    const unanswered = probeOf === null ? null : objects.find((o) => o.bindingId === probeOf.bindingId && o.state === 'pending') ?? null;
+    const failedObj = unanswered !== null ? null : objects.find((o) => o.state === 'failed' && o.bindingId === probeOf?.bindingId) ?? objects.find((o) => o.state === 'failed') ?? null;
+    const under = unanswered ?? failedObj;
+    const blockers = objects.filter((o) => o.state === 'failed' || o === unanswered);
+    const blocked = (e: MapEntry): boolean => blockers.some((o) => o.blocks(e));
     // An unanswered probe on an Upkeep object has no entry of ours to drive its pass (the entries under it wait): drive it here.
     if (unanswered !== null && unanswered.key.startsWith(UPKEEP_DUE_PREFIX)) await this.deps.planSync.passFor(unanswered.key, now + MIGRATION_PASS_BUDGET_MS).catch(() => 'deferred');
     for (const e of map.entries) {
@@ -768,8 +773,12 @@ export class LinearMigration {
     await this.deps.planSync.withFlight(adopted ? String(row.after['key'] ?? `migration:${e.issue}`) : `migration:${e.issue}`, async () => {
       if (plan.movesOf(m.id).find((x) => x.id === row.id)?.appliedAt !== null) return;   // it landed while this waited for the flight
       if (!adopted) { tx(coord.db, () => { this.recordFailed(m, e.identifier, word); plan.setMove(row.id, { after: { ...row.after, givenUp: true } }); }); return; }
-      this.recordFailed(m, e.identifier, word);
-      plan.setAsideAdopted({ moveId: row.id, ticketId: typeof row.after['ticketId'] === 'number' ? row.after['ticketId'] : null, bindingId: typeof row.after['bindingId'] === 'number' ? row.after['bindingId'] : null }, now);
+      // ONE transaction: the set-aside and the listing stand together or not at all, so a crash cannot leave a listed issue whose
+      // row is still unapplied (step 2 skips a listed one, and the run would hold `applying` for good).
+      tx(coord.db, () => {
+        plan.setAsideAdoptedInTx({ moveId: row.id, ticketId: typeof row.after['ticketId'] === 'number' ? row.after['ticketId'] : null, bindingId: typeof row.after['bindingId'] === 'number' ? row.after['bindingId'] : null }, now);
+        this.recordFailed(m, e.identifier, word);
+      });
     });
   }
   /** An adopted row the read left to send again: with its binding failed by an unknown word, the binding goes back to the sync (its
@@ -871,6 +880,9 @@ export class LinearMigration {
     const { plan } = this.deps;
     for (const row of plan.movesOf(m.id)) {
       if (row.subject.includes(':skipped:') || row.kind !== 'issue' || row.appliedAt !== null || row.after['givenUp'] === true || typeof row.after['ticketId'] !== 'number') continue;
+      // The tick's budget holds here too: no read past it, none after a rate refusal. A fence left unfinished is `unfenced > 0`, so
+      // the cutover holds until a later tick.
+      if (budget.stopped || budget.calls < 1) return;
       const e = map.entries.find((x) => x.issue === row.linearId);
       if (e === undefined) continue;
       await this.deps.planSync.withFlight(String(row.after['key'] ?? `migration:${e.issue}`), async () => {
@@ -1128,7 +1140,9 @@ export class LinearMigration {
         // A relation is evidence, not the close: it is marked sent before it goes and never sent again, and a refused one does not
         // stop the close.
         mark({ related: 'sent' });
-        await this.callIn(budget, { ...base, op: 'issueRelationCreate', fields: ['type', 'related'], input: { issueId: e.issue, relatedIssueId: related, type: 'related' } });
+        const rel = await this.callIn(budget, { ...base, op: 'issueRelationCreate', fields: ['type', 'related'], input: { issueId: e.issue, relatedIssueId: related, type: 'related' } });
+        // The share limiter's refusal came before any call: proven unsent, so its mark goes back and the relation is still to be sent.
+        if (rateOf(rel)?.from === 'share') mark({ related: null });
         if (budget.stopped) return;
       }
       if (heldNow()) return;

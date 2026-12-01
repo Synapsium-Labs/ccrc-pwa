@@ -1433,4 +1433,94 @@ describe('a hierarchy that cannot be built (P8; D-9222)', () => {
     expect(r.stateOf(id)).toBe('failed');
     expect(events).toEqual(['sync-write-settled', 'state-write:prog-b']);
   });
+
+  const E23_MAP = { epics: [{ programme: 'prog-b', epics: [
+    { key: 'e2', title: 'Epic two', summary: 'S', project: 'project-a', waves: [] as number[], checkpoints: [{ key: 'cb', title: 'Checkpoint B', kind: 'acceptance' as const }] },
+    { key: 'e3', title: 'Epic three', summary: 'S', project: 'project-a', waves: [] as number[], checkpoints: [{ key: 'cb', title: 'Checkpoint C', kind: 'acceptance' as const }] },
+  ] }] };
+  const inEpic = (n: number, epic: string) => leaf(n, `k${n}`, { programme: 'prog-b', epic, checkpoint: 'cb' });
+  const bindingOfEpic = (r: MigRig, key: string) => {
+    const epic = r.plan.planOf('prog-b').epics.find((e) => e.key === key)!;
+    return r.plan.bindingsOf('prog-b').find((b) => b.localKind === 'epic' && b.localId === epic.id)!;
+  };
+
+  it('a probe the sync has not answered holds every other failed object: each binding is probed once, in turn', async () => {
+    const { r, requeues } = await rig([2, 3]);
+    let phase = 1;
+    r.override.current = (ask) => {
+      if (ask.op !== 'projectCreate') return undefined;
+      const two = String(ask.input['name']).includes('two');
+      if (phase === 1) return fail('linear-invalid');                       // both epics fail
+      if (phase === 2) return two ? limited('linear') : fail('linear-invalid');   // the sync cannot answer for the probed one yet
+      return two ? undefined : fail('linear-invalid');                       // then it binds the first and refuses the second again
+    };
+    const id = await r.approved([inEpic(2, 'e2'), inEpic(3, 'e3')], E23_MAP);
+    await r.tick();
+    const e2 = bindingOfEpic(r, 'e2').id;
+    const e3 = bindingOfEpic(r, 'e3').id;
+    expect(requeues()).toEqual([{ bindingId: e2, to: 'pending' }]);
+    phase = 2;
+    await r.tick();                                                    // the first probe is unanswered: the second object is not probed over it
+    expect(requeues()).toEqual([{ bindingId: e2, to: 'pending' }]);
+    expect(r.plan.migrationById(id)!.report!.cutoverProbe!.bindingId).toBe(e2);
+    expect(r.stateOf(id)).toBe('applying');
+    phase = 3;
+    await r.tick();                                                    // answered (bound): now the second is probed
+    expect(requeues()).toEqual([{ bindingId: e2, to: 'pending' }, { bindingId: e3, to: 'pending' }]);
+    await r.tick();                                                    // and it fails again after its probe
+    expect(r.stateOf(id)).toBe('failed');
+    expect(r.plan.migrationById(id)!.report!.failure).toMatchObject({ object: 'epic:e3' });
+    expect(requeues()).toHaveLength(2);
+  });
+
+  it('an unfinished fence holds: a rate refusal during it stops the tick\'s reads, and the cutover fails on a later tick', async () => {
+    const { r, requeues } = await rig([2, 3, 4]);
+    let reads = 0;
+    r.override.current = (ask) => {
+      if (ask.op === 'projectCreate') return fail('linear-invalid');
+      if (ask.op === 'issueUpdate' && (ask.input['id'] === U(103) || ask.input['id'] === U(104))) return fail('timeout', true);   // never applied
+      if (ask.op === 'issueOwned' && requeues().length > 0 && (ask.input['id'] === U(103) || ask.input['id'] === U(104))) { reads += 1; if (reads === 4) return limited('linear'); }
+      return undefined;
+    };
+    const id = await r.approved([e2leaf(2), leaf(3, 'k3'), leaf(4, 'k4')], E2_MAP);
+    await r.tick();                                                    // the probe; two adopted rows stay unapplied
+    expect(requeues()).toHaveLength(1);
+    // Reads of the two rows in this tick: step 2's (1, 3) with the sync's own pre-update read of the first (2), then the fence's:
+    // the first of them (4) is refused.
+    await r.tick();
+    expect(reads).toBe(4);                                             // no fifth read: the second row is not fenced in this tick
+    expect(r.stateOf(id)).toBe('applying');
+    expect(r.plan.movesOf(id).filter((x) => x.subject.includes(':skipped:'))).toEqual([]);
+    await r.tick();
+    expect(r.stateOf(id)).toBe('failed');
+  });
+
+  it('a crash between a give-up\'s two writes leaves both or neither: the next tick completes, the run is not wedged', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    r.override.current = (ask) => (ask.op === 'issueUpdate' && ask.input['id'] === U(101) ? fail('linear-invalid') : undefined);
+    const id = await r.approved([leaf(1, 'k1')]);
+    await r.tick();                                                    // adopted; the sync's update is refused, its binding failed
+    vi.spyOn(r.plan, 'setAsideAdoptedInTx').mockImplementationOnce(() => { throw new Error('crash'); });
+    await expect(r.tick()).rejects.toThrow('crash');                   // the give-up's set-aside throws inside its one transaction
+    expect(r.plan.migrationById(id)!.report!.failed ?? []).toEqual([]);   // so the listing went with it
+    expect(r.plan.movesOf(id).filter((x) => x.subject.includes(':skipped:'))).toEqual([]);
+    r.restart();
+    await r.until(() => r.stateOf(id) === 'applied', 4);
+    expect(r.stateOf(id)).toBe('applied');
+    expect(r.plan.migrationById(id)!.report!.failed).toEqual([expect.objectContaining({ identifier: 'AAA-1' })]);
+    expect(r.plan.movesOf(id).filter((x) => x.subject.includes(':skipped:'))).toHaveLength(1);
+  });
+
+  it('a relation the share limiter refused is proven unsent: its mark goes back and it is sent on a later tick', async () => {
+    const r = await migRig();
+    r.addIssue(1); r.addIssue(2);
+    let refused = 0;
+    r.override.current = (ask) => (ask.op === 'issueRelationCreate' && refused++ === 0 ? limited('share') : undefined);
+    const id = await r.approved([leaf(1, 'k1'), entry(2, 'epic', { programme: SLUG, epic: 'e1' })]);
+    await r.until(() => r.stateOf(id) === 'applied', 10);
+    expect(r.stateOf(id)).toBe('applied');
+    expect(r.opsOf('issueRelationCreate')).toHaveLength(2);            // refused unsent, then sent once
+    expect(r.plan.movesOf(id).find((x) => x.identifier === 'AAA-2')!.after['related']).toBe('sent');
+  });
 });
