@@ -64,6 +64,33 @@ describe('the scan: no log, refusal, mail or push call of the comment files name
     expect(leakingCalls('refuseRoute(reply, word, { label: id, path: kind });')).toEqual([]);
   });
 
+  // SC2's last review (F6): four shapes the scan missed, each planted, and beside each the same shape naming an id, which passes.
+  it('CONTROL: single quotes around an interpolation inside a template are caught', () => {
+    expect(leakingCalls("console.warn(`ccrc-server: refused '${ask.label}'`);")).toHaveLength(1);
+    expect(leakingCalls('deps.log(`erased "${row.path}" now`);')).toHaveLength(1);
+    expect(leakingCalls("console.warn(`ccrc-server: refused '${id}'`);")).toEqual([]);
+  });
+
+  it('CONTROL: a whole object serialised into a sink is caught', () => {
+    expect(leakingCalls("console.warn('ccrc-server: doc comments: ' + JSON.stringify(ask));")).toHaveLength(1);
+    expect(leakingCalls('deps.log(`row ${JSON.stringify(row)}`);')).toHaveLength(1);
+    expect(leakingCalls("console.warn('ccrc-server: doc comments: ' + ask);")).toHaveLength(1);
+    expect(leakingCalls("console.warn('ccrc-server: doc comments: ' + String(id));")).toEqual([]);
+  });
+
+  it('CONTROL: bracket access to a word is caught', () => {
+    expect(leakingCalls("console.warn(`ccrc-server: ${ask['text']}`);")).toHaveLength(1);
+    expect(leakingCalls('refuseRoute(reply, word, { detail: row["label"] });')).toHaveLength(1);
+    expect(leakingCalls("console.warn(`ccrc-server: ${ask['requestId']}`);")).toEqual([]);
+  });
+
+  it('CONTROL: a word renamed by a destructure or an alias is caught where the new name reaches a sink', () => {
+    expect(leakingCalls('const { text: t } = ask;\nconsole.warn(`ccrc-server: ${t}`);')).toHaveLength(1);
+    expect(leakingCalls('const { id, label: heading } = row;\ndeps.log(`${id} ${heading}`);')).toHaveLength(1);
+    expect(leakingCalls('const p = ask.pin.path;\nrefuseRoute(reply, word, { detail: p });')).toHaveLength(1);
+    expect(leakingCalls('const { id: n } = ask;\nconsole.warn(`ccrc-server: ${n}`);')).toEqual([]);
+  });
+
   it('CONTROL: a planted word in the notice body is caught', () => {
     const planted = 'export function docCommentNoticeBody(id: number, programme: string, text: string): string {\n  return `${id} ${text}`;\n}\n';
     expect(WORDS.test(noticeBodySource(planted))).toBe(true);
