@@ -221,9 +221,9 @@ it probed, the shadow argv still equals `main`'s, and the store guard is right. 
 
 | # | Ruling | Done | Measured |
 |---|---|---|---|
-| F1 | Refuse a `find` of any root with a writer when a name or path predicate names `kit`, `.kit` or `.kitpin` | A `dmatch` row (`FKR`): `-delete`, `-fprint`, `-fprintf`, `-fls`, a writing `-exec`/`-execdir`/`-ok`/`-okdir`, or an xargs writer, with a `-name`, `-iname`, `-path`, `-ipath`, `-regex`, `-iregex` or `-wholename` predicate that names a kit word or a glob that can, case-insensitively. Both prefilters learn `find…kit` | The review's seven forms and two more are refused for all six callers, each red with the row deleted. `find . -name '*.tmp' -delete`, a `-name '*.log'` find with `rm`, `-name kitchen` and a kit find with no writer stay open |
+| F1 | Refuse a `find` of any root with a writer when a name or path predicate names `kit`, `.kit` or `.kitpin` | A `dmatch` row (`FKR`): `-delete`, `-fprint`, `-fprintf`, `-fls`, a writing `-exec`/`-execdir`/`-ok`/`-okdir`, or an xargs writer, with a `-name`, `-iname`, `-path`, `-ipath`, `-regex`, `-iregex` or `-wholename` predicate that names a kit word or a glob that contains the word, case-insensitively (a glob that could only match one is not read; section 9). Both prefilters learn `find…kit` | The review's seven forms and two more are refused for all six callers, each red with the row deleted. `find . -name '*.tmp' -delete`, a `-name '*.log'` find with `rm`, `-name kitchen` and a kit find with no writer stay open |
 | F4 | `wget -P`, `curl --output-dir`, and an xargs writer after a one-step `cd` | A `DIRP` destination arm. The xargs writer is refused after a `cd` into the registry or the store, and the prefilter learns `wget` and `curl` | Each red with its row deleted |
-| F6 | The `-exec` arm stops at its terminator | `DIRF` stops at ` +` (`\;` already split the segment) | `find ~/.cc-sessions -name '*.log' -exec grep -l x {} + > /tmp/out` is open; `-exec rm {} \;` and `+` stay refused |
+| F6 | The `-exec` arm stops at its terminator | `DIRF` stops at `{} +`; a `\;` then split the find into two segments, which review 4511 found let a writer after it through (fixed in section 9, F1), and the bare-`{}` bound came in section 9 (F3) | `find ~/.cc-sessions -name '*.log' -exec grep -l x {} + > /tmp/out` is open; `-exec rm {} \;` and `+` stay refused |
 | F11 | A child-only row with the old spelling | `mv /tmp/child-deny.digests ~/.cc-sessions` asserts the child's build reason | — |
 | F5 | The comment's "every spelling" | It names `..` inside Bash text as the build guard's own residual (D-6064) | — |
 | F2 | One pin grammar | `_kit_pin_read` accepts a pin line only when it matches `parseKitPinLine`'s grammar: the route grammar for mode, role, digest and entries, a record of `ok` or a launch word (`KIT_RECORD_WORDS`, held equal to `KIT_LAUNCH_WORDS` by a test), and a `:detail` only where the server allows one. A line the server reads as torn is torn in ccd | Nine new parity rows, each red against the old ccd, now agree. The table header cites review 4464 F2 and review 4491 F2 |
@@ -256,3 +256,39 @@ difference as an explicit exception row, and with the file readable the two side
 **Edits outside the file tools this round:** none. One subagent ran its suites with the test runner directly rather
 than through `ccrc test` after the wrapper refused it once. The round's final runs of every suite review 4491 ran
 went through `ccrc test`.
+
+## 9. Fix round 3 (review 4511, one narrow round the coordinator added)
+
+Review 4511 read `1ef5516a97` with the full panel: no critical finding and one blocking. F4, F9, F11, D-9201 and the
+counts held, and about 110 more `find` spellings were refused. The coordinator added one narrow round for four
+items:
+
+| # | Ruling | Done | Measured |
+|---|---|---|---|
+| F1 | The two find arms read the whole find across its own `\;` and quoted `';'` exec terminators | `FJ` turns the `;` that ends an `-exec`, `-execdir`, `-ok` or `-okdir` into a marker before the split, in the kit-word row and the registry-rooted row only; a plain `;` separator after a find still separates commands | The review's seven forms and the registry-rooted pair are refused for all six callers, each red with `FJ` removed. A plain `-print; rm /tmp/x`, a `-exec cat {} \;` writing to `/tmp` and two non-writing execs stay open |
+| F2 | A shadow pin whose role cannot be checked stays shadow | With the launch profiles file unreadable, a well-formed shadow pin reads as readable and launches as `main` does; a live pin still refuses `kit-vocab-unavailable` | A shadow test and a shadow parity row, each red before. The parity table names the one known difference in its two shapes: a torn pin under a shadow route, and a well-formed live pin |
+| F3 | Bound the `-exec` stop to a bare `{}` | `DIRF` stops only at a bare `{} +` at word bounds, a quoted argument skipped as one unit | Five quoted and `x{} +` forms are refused, each red against round 2's stop. F6's open row stays open |
+| F8 | Say what the code does | The hook comment and section 8's F6 row | — |
+
+**Growth after this round.**
+- `ccd/ccd` reaches +118 under D-9196 (+117 after fix round 2).
+- `ccd/session-hook.sh` reaches +76 under D-9199 (+73 after fix round 2).
+
+**Corrections.** Section 8's F1 row said the predicate reads "a glob that can" name a kit word. It reads a glob that
+contains the word (corrected there).
+
+**Known limits, each with its follow-up (review 4511):**
+- **F4:** the kit-word predicate is an enumeration. A broad glob (`*.k*`), a regex (`.*kit.*`) or `kitpin` without
+  a dot is not read, nor is a pin's own prefix (`project-a-calm-mesa.*`). Follow-up: widen `FKR`.
+- **F5:** after a `cd` into the registry, `wget` or `curl` with no destination option, an `xargs` behind a wrapper
+  (`command xargs`, a path), and the `cd ~/.ccrc` form are not read. Follow-up: the `$rel` arms.
+- **F6:** two arms whose rows other arms refuse as well: the store half of `DIRP`, and two `xargs`-after-`cd` rows.
+  The arms work, but no row is refused by them alone. Follow-up: rows only `DIRP` refuses.
+- **F7:** `-fprint`, `-fprintf` and `-fls` are refused wherever they point. This fails closed.
+- **F9:** the pin parity holds for lines of ASCII. A leading or trailing non-ASCII blank reads valid on the server
+  and torn in ccd; only a hand edit makes one.
+- **The `find` after a `cd` into the registry** (its own row) still splits at `\;`, so
+  `cd ~/.cc-sessions && find . -exec echo {} \; -delete` passes. F1's ruling named the other two find rows, and this
+  round kept to its scope. Follow-up: give that row `FJ` too.
+
+**Edits outside the file tools this round:** none.

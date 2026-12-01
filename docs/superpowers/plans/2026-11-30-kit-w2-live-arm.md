@@ -357,8 +357,9 @@ compares), unique by name, and holds `ccrc=builtin`.
 A number from the programme's issued block is defined here only for a departure this plan does not foresee, or for the
 `ccd/ccd` growth waiver, in the commit that first names it.
 
-- **D-9196** — `ccd/ccd` grows by 117 net code lines (100 at the first wave-done; 106 after fix round 1's missing-pin
-  refusal and shadow checks; 117 after fix round 2's one pin grammar) against the merge-base, past the per-PR limit of 40, and the growth
+- **D-9196** — `ccd/ccd` grows by 118 net code lines (100 at the first wave-done; 106 after fix round 1's missing-pin
+  refusal and shadow checks; 117 after fix round 2's one pin grammar; 118 after fix round 3's shadow-pin vocabulary
+  rule) against the merge-base, past the per-PR limit of 40, and the growth
   waiver `server/test/growth-waivers/D-9196-ccd-ccd.json` allows it (Task 3). The lines are the kit's live arm
   (`_kit_live_compose`, `_kit_pin_read`, the live and refusal arms of `_kit_spawn_compose`), the read-only pre-check
   `_kit_launch_ok` that `cmd_swap`, `_swap_refuse`'s restart and `cmd_start` ask before a pane ends, the
@@ -387,8 +388,9 @@ A number from the programme's issued block is defined here only for a departure 
   builtin and `ccrc`, because that is what ccd launches with `--plugin-dir`, and `missing` and `extra` compare it with
   the current layer decision. So a role or project layer changed since the pin shows as drift. `userSourceLoads` stays
   false and `homeOnly` empty.
-- **D-9199** — `ccd/session-hook.sh` grows by 73 net code lines against the merge-base, past the per-PR limit of 40
-  (39 before fix round 1, 68 after it; fix round 2's five lines are review 4491's F1 `find` rule, F4's `wget -P` and
+- **D-9199** — `ccd/session-hook.sh` grows by 76 net code lines against the merge-base, past the per-PR limit of 40
+  (39 before fix round 1, 68 after it, 73 after fix round 2; fix round 3's three lines read a find whole across its own
+  `\;` terminators and bound the `-exec` stop to a bare `{} +`; fix round 2's five lines are review 4491's F1 `find` rule, F4's `wget -P` and
   `curl --output-dir` destinations and the xargs writer after a `cd`), and the growth waiver
   `server/test/growth-waivers/D-9199-session-hook.json` allows it. Fix round 1's 29 lines are review 4464's F4 and A3
   rows: the registry directory and the package store `~/.ccrc/kit` as a
@@ -415,7 +417,9 @@ A number from the programme's issued block is defined here only for a departure 
   - **A shadow pin's record and log carry the live arm's would-be refusal word.** Task 3's rule "a pin whose mode is
     `shadow` behaves as in PR A, byte for byte" now holds for the argv only. For the same inputs PR A recorded `ok`
     and journalled `kit-shadow`; now the pin records `home-instructions-dropped`, `kit-flags-conflict` or
-    `lane-env-unreadable` and the log says `kit-shadow-refused` (review 4464 A2).
+    `lane-env-unreadable` and the log says `kit-shadow-refused` (review 4464 A2). A shadow launch still never refuses:
+    its spawn and every move go through as on `main`, even when the launch profiles file cannot be read (review 4511
+    F2, fix round 3).
   - **Two new launch words.** `kit-pin-missing` refuses a started session whose route is not a shadow route and whose
     pin is gone; such a session launched as in PR A before (review 4464 F3). `kit-vocab-unavailable` replaces
     `kit-pin-unreadable` and `route-kit-malformed` where the launch profiles file cannot be read (review 4464 A5).
