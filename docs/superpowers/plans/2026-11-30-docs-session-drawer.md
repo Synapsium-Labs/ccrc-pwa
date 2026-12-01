@@ -575,6 +575,12 @@ it is still in the document, else `fallbackFocus()`.
 `DocsScreen`'s `surface: 'page' | 'drawer'` (default `'page'`): on `'drawer'` it sets no `setReaderModeHandle`, hands
 `useReaderMode` `NO_READER_PLACES`, provides no `ReaderModeContext`, and tells `DocsReading` to provide no portal.
 
+As built: `open` also carries the opening's `token` (`{ token, href, opener }`), and an inner part keyed by it holds the
+drawer host and the stop, so a new opening starts fresh while a suspension keeps both (the drawer component stays mounted and
+renders no Sheet). The drawer, not the session screen, holds the stop. On `'drawer'` the screen provides `ReaderModeContext`
+with `null` (the context's own default, which also masks any provider above); `DocsReading` takes `portal={false}` and then
+draws no portal element. An optional `testSeam` prop passes the screen's test loaders through; the app never sets it.
+
 `pwa/src/lib/plainClick.ts` exports `isPlainClick`, moved from `DocLink.tsx`, which imports it back.
 
 - [ ] **Step 1: Write the tests.** Cover:
@@ -609,7 +615,7 @@ it is still in the document, else `fallbackFocus()`.
 ### Task 2.6: The opener, the session screen and the link seam
 
 **Files:**
-- Create: `pwa/src/session/docsDrawerOpener.ts`, `pwa/test/docs-drawer-seam.test.tsx`
+- Create: `pwa/src/session/docsDrawerOpener.ts`, `pwa/src/session/useSessionDocsDrawer.ts`, `pwa/test/docs-drawer-seam.test.tsx`
 - Modify: `pwa/src/lib/useTabLink.ts`, `pwa/src/screens/SessionScreen.tsx`, `pwa/src/command/useShortcuts.ts` (both held
   at the snapshot: ask first)
 
@@ -622,8 +628,10 @@ it is still in the document, else `fallbackFocus()`.
 2. Else, under an opener with `isDocsHref(href)`: a plain click opens the drawer with `e.currentTarget`.
 3. Else: `inAppClick`, as today.
 
-`SessionScreen` (spec §6.4):
-- holds the drawer's state (address, opener, stop, suspended) and the opening's token in a ref, written before
+`SessionScreen` (spec §6.4), through one hook of a file of its own, `pwa/src/session/useSessionDocsDrawer.ts` (so the held
+screen takes seven additive hunks: three imports, the keyboard flag, one hook call, the opener's provider, the region
+attributes and the drawer's mount):
+- holds the drawer's opening (address, opener, suspended; the stop is the drawer's own) and its token in a ref, written before
   `pushHereWith(DRAWER_ENTRY_KEY, token)`; its `onPop` subscriber reads the ref, never state, and acts on
   `drawerEntryOnPop`; a suspended drawer keeps the token;
 - has one close, latched: the first call clears the ref; the control, Escape, a drag and the scrim step back once;

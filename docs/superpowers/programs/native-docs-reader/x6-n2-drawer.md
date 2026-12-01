@@ -133,3 +133,33 @@ changed, so the design system and the app were installed again from them. This w
 (`@overlord/ui`); files the sweep skipped keep the old name, which a later sweep owns. After the merge, each passed alone:
 `sheet-stops` 52, `drawer-docs-host` 32, `docs-host-sites` 17, `docs-drawer-history` 18, `docs-host-provided` 8,
 `sheet-focus` 17, `ui-package-names` 5; the typecheck exited 0.
+
+## Task 2.3: the drawer entry (`pwa/src/session/drawerEntry.ts`, `pwa/src/lib/router.ts#pushHereWith`)
+
+Red first: `drawer-entry` failed to load (the module did not resolve); `router-push-here` 4 failed (4) (`pushHereWith is not a
+function`). Then 12 and 4 passed. The decider reads the token alone (two `@ts-expect-error` calls that pass an address, and
+its arity); an array state carries no token, as the dispatcher and the push read it. The push keeps the address, drops the
+session entry's `docsIdx` and `docsPlace`, is numbered by the synthetic pop above the session entry, runs the subscribers
+once and starts no view transition; a refused `pushState` throws to its caller. Unchanged: `router-location` 17,
+`reader-places` 129. The typecheck exited 0; `server/test/rings/` (138) and `server/test/single-definition/` (1775) passed.
+
+## Task 2.5: the drawer (`pwa/src/docs/DocsDrawer.tsx` and its words and stylesheet)
+
+`docs-links` was red first on the fragment `href` (6 failed, 58 passed) and green after the `DocLink` change (64). The new
+`docs-drawer` file (26 cases) was written after `DocsDrawer.tsx`, so it has no recorded red of its own; its mutants stand in:
+
+| Mutant | Red cases |
+|---|---|
+| the drawer's `DocsHostContext` provider removed (a drawer subtree with no provider gets the browser adapter) | 7 of 26, among them "a link followed inside writes no browser history" |
+| the reading portal given back on the drawer (`portal` left on) | the external-link sheet's case |
+| the give-back ignoring `suspended` | the suspended case (it first passed with no opener; a connected opener was added to the case, which then went red) |
+
+The suspended case moves focus into the drawer first (Expand), then mounts an `autoFocus` field and suspends in one render,
+waits for the dialog to be gone, and reads the field as the active element; clearing it renders the Sheet again at the same
+address and the expanded stop. Unchanged, each alone: `docs-screen` 142, `docs-own-tab` 71, `reader-mode` 60, `reader-frame`
+91, `reader-mode-mount` 71, `docs-host-provided` 8, `docs-host-sites` 17, `docs-host-boundary` 3, `docs-desk-head` 47,
+`docs-compact-head` 57, `docs-layout-row` 14, `docs-tab-links` 27. `docs-host-characterization`: 25 of 26; its fragment
+click case pins the drawn `href` attribute (`#sec`), which the plan's change of the fragment arm turns into the address plus
+the fragment (the same absolute address on the page). That one expectation is put to the coordinator. The typecheck exited
+0; `server/test/rings/` and `server/test/single-definition/` passed (66 files, 1913 tests). A local copy of the adapter's href
+splitter in `DocsDrawer.tsx` was folded back onto the adapter's, exported (one splitter).
