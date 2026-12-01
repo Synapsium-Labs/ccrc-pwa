@@ -111,12 +111,12 @@ export const ROLLOUT_TEXT = {
 
 const teamsOf = (names: readonly string[]): string => names.join(', ');
 const teamOf = (s: RolloutStatus): string => s.team ?? 'the pilot team';
-const pilotNot = (s: RolloutStatus, because: string): string => `The pilot is not proven: ${because.replace('{team}', teamOf(s))}`;
+const pilotNot = (because: string): string => `The pilot is not proven: ${because}`;
 
 /** One sentence per status word. Each is an exhaustive row, so a new word is a compile error until it has its sentence. */
 const ROLLOUT_WORD_LINES: Readonly<Record<RolloutWord, (s: RolloutStatus) => string>> = {
   unmeasured: () => 'The rollout has not been measured yet.',
-  'pilot-unproven': (s) => pilotNot(s, '{team} is not ready to be the pilot.'),
+  'pilot-unproven': () => 'The pilot is not proven yet.',
   'pilot-open': (s) => `The pilot on ${teamOf(s)} is open.${s.next === null ? '' : ` ${s.next} is next.`}`,
   'pilot-reversed': (s) => `The pilot on ${teamOf(s)} was put back, so no other team moves.`,
   migrating: (s) => `Migrating ${s.team ?? 'a team'}.${s.next === null ? '' : ` ${s.next} is next.`}`,
@@ -140,24 +140,26 @@ const ROLLOUT_HOLD_LINES: Readonly<Record<RolloutHold, (team: string) => string>
   'put-back-queued': (t) => `A Put back of ${t} is queued, so the rollout holds.`,
   applying: (t) => `The migration of ${t} is being applied.`,
 };
-/** Why the pilot is not proven, naming its team. */
-const PILOT_WHY_LINES: Readonly<Record<PilotUnprovenWhy, (t: string) => string>> = {
-  'no-release-source': (t) => `${t} has no release source to prove it on.`,
-  'no-own-project': (t) => `${t} has no project of its own.`,
-  'own-route-unresolved': (t) => `the route to the project that owns ${t} cannot be resolved.`,
-  contradictory: (t) => `what is recorded about ${t} contradicts itself.`,
-  'not-reshaped': (t) => `${t} has not been reshaped yet.`,
-  'home-mismatch': (t) => `${t} lives in a different workspace than its record says.`,
-  'home-unrecorded': (t) => `the workspace of ${t} is not recorded.`,
-  'history-contradicts': (t) => `the history of ${t} contradicts its record.`,
-  relinked: (t) => `${t} was relinked after it was reshaped, so it needs a fresh pilot.`,
+/** Why the pilot is not proven (plan P1). The first four name no team, because none is identified yet; the rest name the team
+ *  when the status carries one (`t`), and say "the routed team" when it does not. The pin never switches, so `relinked` says
+ *  the lane waits. */
+const PILOT_WHY_LINES: Readonly<Record<PilotUnprovenWhy, (t: string | null) => string>> = {
+  'no-release-source': () => 'ccrc cannot read the repository it installs and updates from, so it cannot tell which project is its own.',
+  'no-own-project': () => "no linked project is measured as ccrc's own repository.",
+  'own-route-unresolved': () => "ccrc's own project is not routed to exactly one Linear team.",
+  contradictory: () => "ccrc's own projects are routed to more than one team.",
+  'not-reshaped': (t) => `${t ?? 'The routed team'} has no migration yet. The pilot must be reshaped first.`,
+  'home-mismatch': (t) => `${t ?? 'The routed team'} was reshaped only from another project, not from ccrc's own project.`,
+  'home-unrecorded': (t) => `a migration of ${t ?? 'the routed team'} does not record which project started it, so ccrc will not infer it.`,
+  'history-contradicts': (t) => `ccrc's own project was reshaped on a different team from the one it is linked to now${t === null ? '' : ` (${t})`}.`,
+  relinked: (t) => `the pilot stays ${t === null ? 'on its pinned team' : `${t} (pinned)`}. ccrc's own project is now linked to another team, so the lane waits.`,
 };
 
 /** The one sentence the rollout's status says: the word's, or, for a migrating status that holds and a pilot not yet proven,
  *  the hold's or the reason's, naming the team. */
 export function rolloutStatusLine(s: RolloutStatus): string {
   if (s.word === 'migrating' && s.hold !== null) return ROLLOUT_HOLD_LINES[s.hold](s.team ?? 'a team');
-  if (s.word === 'pilot-unproven' && s.why !== null) return pilotNot(s, PILOT_WHY_LINES[s.why](teamOf(s)));
+  if (s.word === 'pilot-unproven' && s.why !== null) return pilotNot(PILOT_WHY_LINES[s.why](s.team));
   return ROLLOUT_WORD_LINES[s.word](s);
 }
 

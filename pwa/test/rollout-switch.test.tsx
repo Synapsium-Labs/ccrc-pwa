@@ -34,9 +34,9 @@ describe('the rollout switch', () => {
   it('a refused save keeps the old value, says why and does not ask for a read', async () => {
     const onSaved = vi.fn();
     await mount('off', status(), onSaved);
-    vi.spyOn(api, 'saveRollout').mockRejectedValue(new ApiError(409, { ok: false, error: 'write-refused' }));
+    vi.spyOn(api, 'saveRollout').mockRejectedValue(new ApiError(400, { ok: false, error: 'bad-request' }));
     fireEvent.click(toggle());
-    await waitFor(() => expect(screen.getByRole('status').textContent ?? '').not.toBe(''));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('The server did not accept that request. Reload the page and try again.'));
     expect(toggle().getAttribute('aria-checked')).toBe('false');
     expect(onSaved).not.toHaveBeenCalled();
   });
@@ -59,10 +59,30 @@ describe('the status line', () => {
     expect(new Set(lines).size).toBe(ROLLOUT_HOLDS.length);
     for (const l of lines) expect(l).toContain('TEAMA');
   });
-  it('every pilot reason says its own sentence, relinked included', () => {
-    const lines = PILOT_UNPROVEN_WHY.map((why) => rolloutStatusLine({ ...full, word: 'pilot-unproven', why }));
-    expect(new Set(lines).size).toBe(PILOT_UNPROVEN_WHY.length);
-    expect(rolloutStatusLine({ ...full, word: 'pilot-unproven', why: 'relinked' })).toMatch(/relink/i);
+  // The exact sentence of every reason (plan P1), with the team the status names and without one.
+  const P = 'The pilot is not proven: ';
+  const NAMELESS: Record<(typeof PILOT_UNPROVEN_WHY)[number], string> = {
+    'no-release-source': `${P}ccrc cannot read the repository it installs and updates from, so it cannot tell which project is its own.`,
+    'no-own-project': `${P}no linked project is measured as ccrc's own repository.`,
+    'own-route-unresolved': `${P}ccrc's own project is not routed to exactly one Linear team.`,
+    contradictory: `${P}ccrc's own projects are routed to more than one team.`,
+    'not-reshaped': `${P}The routed team has no migration yet. The pilot must be reshaped first.`,
+    'home-mismatch': `${P}The routed team was reshaped only from another project, not from ccrc's own project.`,
+    'home-unrecorded': `${P}a migration of the routed team does not record which project started it, so ccrc will not infer it.`,
+    'history-contradicts': `${P}ccrc's own project was reshaped on a different team from the one it is linked to now.`,
+    relinked: `${P}the pilot stays on its pinned team. ccrc's own project is now linked to another team, so the lane waits.`,
+  };
+  const NAMED: Record<(typeof PILOT_UNPROVEN_WHY)[number], string> = {
+    ...NAMELESS,
+    'not-reshaped': `${P}TEAMA has no migration yet. The pilot must be reshaped first.`,
+    'home-mismatch': `${P}TEAMA was reshaped only from another project, not from ccrc's own project.`,
+    'home-unrecorded': `${P}a migration of TEAMA does not record which project started it, so ccrc will not infer it.`,
+    'history-contradicts': `${P}ccrc's own project was reshaped on a different team from the one it is linked to now (TEAMA).`,
+    relinked: `${P}the pilot stays TEAMA (pinned). ccrc's own project is now linked to another team, so the lane waits.`,
+  };
+  it.each(PILOT_UNPROVEN_WHY)('the reason %s says exactly what P1 means, named and unnamed', (why) => {
+    expect(rolloutStatusLine({ ...full, word: 'pilot-unproven', why, team: null })).toBe(NAMELESS[why]);
+    expect(rolloutStatusLine({ ...full, word: 'pilot-unproven', why, team: 'TEAMA' })).toBe(NAMED[why]);
   });
   it('names the teams that wait, and the one up next', () => {
     expect(rolloutStatusLine({ ...full, word: 'waiting-owner' })).toContain('TEAMC');
