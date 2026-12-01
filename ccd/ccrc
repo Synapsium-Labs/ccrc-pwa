@@ -2827,6 +2827,12 @@ already running).
             box's ccrc.env. Rotating invalidates every logged-in SESSION —
             enrolled passkeys keep working, by design, so a lost device is
             "revoke its passkey in the PWA, THEN run this"
+  run       [--project <p>] [--wrapper <lane>]: start Claude Code here, in
+            your own terminal, with the plain role's kit (Kit W3): the
+            server's kit for this project, the lane's env, and none of the
+            lane home's own plugins, skills or hooks. Your own shell only:
+            it refuses inside a Claude Code session. Plain claude, run by
+            hand, still loads the home as before
   auth      on|off: the console's sign-in for a box used at localhost.
             "on" needs a passphrase (ccrc passwd first), writes CCRC_AUTH,
             CCRC_RP_ID, CCRC_ORIGIN and CCRC_COOKIE_INSECURE for
@@ -6948,6 +6954,46 @@ _auth_on_signal() {
       echo "$PROG: auth $AUTH_SIG_SUB: stopped by a signal before anything was written. Nothing was changed." >&2 ;;
   esac
   exit 130
+}
+
+# ── cmd_run — a hand session with the plain role's kit (Kit W3 PR B; spec §8 W3) ──
+# `ccrc run [--project <p>] [--wrapper <lane>]` asks the server for the plain role's composed kit for the project
+# (`GET /api/kit/route`, through `ccrc-api kit route`, which reads the box token itself), then execs
+# `ccd kit-run`, which composes the launch with the fleet's own live arm, writes only its settings file under
+# `~/.cc-sessions/kit/run/`, and execs the lane's launcher here, in the person's terminal, in this directory. The
+# project defaults to the repository this directory is in (the directory that holds its common git directory, so a
+# worktree names its parent project); the lane defaults to the roster's upstream account. THE OPERATOR'S: the speed
+# bumps of `_ccrc_operator_only` run first, and a dispatched child is refused `ccd kit-run` by its deny file. No home
+# is written (R7): `claude` run by hand, without this verb, loads its home exactly as before. No launch credential
+# yet: the gateway wave designs its server side (the coordinator's ruling on Kit W3's open choice 8).
+cmd_run() {
+  local project="" wrapper="" common="" out route
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --project) [ $# -ge 2 ] || _ccrc_die "usage: ccrc run [--project <p>] [--wrapper <lane>]"; project="$2"; shift 2 ;;
+      --wrapper) [ $# -ge 2 ] || _ccrc_die "usage: ccrc run [--project <p>] [--wrapper <lane>]"; wrapper="$2"; shift 2 ;;
+      *) _ccrc_die "usage: ccrc run [--project <p>] [--wrapper <lane>]" ;;
+    esac
+  done
+  _ccrc_operator_only "run"
+  command -v jq >/dev/null 2>&1 || _ccrc_die "run: jq is not installed"
+  if [ -z "$project" ]; then
+    common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
+      || _ccrc_die "run: this directory is in no git repository, so name the project with --project <p>"
+    project="$(basename -- "$(dirname -- "$common")")"
+  fi
+  [[ "$project" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$ ]] || _ccrc_die "run: '$project' is not a project name"
+  if [ -z "$wrapper" ]; then
+    wrapper="$( [ -f "$HOME/.ccrc/accounts.sh" ] || exit 1
+      # shellcheck source=/dev/null
+      . "$HOME/.ccrc/accounts.sh" >/dev/null 2>&1 || exit 1; printf '%s' "${CCRC_UPSTREAM:-}")" || wrapper=""
+    [ -n "$wrapper" ] || _ccrc_die "run: the roster names no upstream account here, so name the lane with --wrapper <lane>"
+  fi
+  out="$("$HOME/.local/bin/ccrc-api" kit route --role plain --project "$project" 2>/dev/null)" \
+    || _ccrc_die "run: the server could not be reached for the kit; nothing was launched"
+  route="$(jq -r 'if .ok == true and (.route | type == "string") then .route else empty end' <<< "$out" 2>/dev/null)"
+  [ -n "$route" ] || _ccrc_die "run: the server refused the kit: $(jq -r '[.error, .refusal, .detail] | map(select(. != null)) | join(": ")' <<< "$out" 2>/dev/null || printf 'unreadable answer'); nothing was launched"
+  exec "$HOME/.local/bin/ccd" kit-run --kit "$route" --wrapper "$wrapper" --workdir "$PWD"
 }
 
 cmd_auth() {
@@ -31912,6 +31958,7 @@ case "$VERB" in
   logs)    cmd_logs "$@" ;;
   passwd)  cmd_passwd "$@" ;;
   auth)    cmd_auth "$@" ;;
+  run)     cmd_run "$@" ;;
   expose)  cmd_expose "$@" ;;
   token)   cmd_token "$@" ;;
   restamp) cmd_restamp "$@" ;;
