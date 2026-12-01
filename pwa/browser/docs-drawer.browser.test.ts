@@ -273,6 +273,65 @@ async function clickInFrame(page: Page, name: string): Promise<void> {
   }
 }
 
+/** The focus record of one page or frame, on one clock (`performance.timeOrigin + performance.now()`): every focusin and
+ *  focusout, the window's focus and blur, Radix's mount autofocus event, a dialog's insertion, a visibility change, and in
+ *  the frame its mousedown and click. A diagnostic only: it reads, never moves the focus and never cancels an event. */
+const FOCUS_TRACE = (side: 'page' | 'frame'): string => `(() => {
+  const log = (window.__focusTrace = []);
+  const at = () => Math.round(performance.timeOrigin + performance.now());
+  const d = (el) => {
+    if (!(el instanceof Element)) return String(el);
+    const where = el.closest('[data-sheet-stops]') ? '@drawer' : el.closest('[role="dialog"]') ? '@dialog' : '';
+    return el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className ? '.' + el.className.split(' ')[0] : '') + where;
+  };
+  const put = (...e) => log.push([at(), '${side}', ...e]);
+  document.addEventListener('focusin', (e) => put('focusin', d(e.target)), true);
+  document.addEventListener('focusout', (e) => put('focusout', d(e.target), 'to ' + d(e.relatedTarget)), true);
+  document.addEventListener('focusScope.autoFocusOnMount', (e) => put('autofocus-on-mount', d(e.target)), true);
+  document.addEventListener('mousedown', (e) => put('mousedown', d(e.target)), true);
+  document.addEventListener('click', (e) => put('click', d(e.target)), true);
+  document.addEventListener('visibilitychange', () => put('visibility', document.visibilityState));
+  addEventListener('blur', () => put('window-blur'));
+  addEventListener('focus', () => put('window-focus'));
+  new MutationObserver((ms) => {
+    for (const m of ms) for (const n of m.addedNodes) {
+      if (n.nodeType === 1 && (n.matches('[role="dialog"]') || n.querySelector('[role="dialog"]'))) put('dialog-added');
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+})()`;
+
+interface FocusState { readonly active: string; readonly hasFocus: boolean; readonly visibility: string; readonly trace: readonly (readonly unknown[])[] }
+const focusState = (where: Page | Frame): Promise<FocusState> => where.evaluate(() => {
+  const a = document.activeElement;
+  return {
+    active: a ? a.tagName.toLowerCase() + (typeof a.className === 'string' && a.className ? '.' + a.className.split(' ')[0] : '') : 'null',
+    hasFocus: document.hasFocus(),
+    visibility: document.visibilityState,
+    trace: (window as unknown as { __focusTrace?: unknown[][] }).__focusTrace ?? [],
+  };
+});
+
+/** Waits up to 10 s for `sheet` to hold the focus. On a miss the failure names the page's active element, whether the page and
+ *  the reader frame each read as focused and visible, the frame's active element, and both focus records merged in order. */
+async function expectSheetHoldsFocus(page: Page, sheet: Locator, frame: Frame): Promise<void> {
+  const end = Date.now() + 10_000;
+  for (;;) {
+    if (await sheet.evaluate((el) => el.contains(document.activeElement))) return;
+    if (Date.now() >= end) break;
+    await page.waitForTimeout(100);
+  }
+  const p = await focusState(page);
+  const f = await focusState(frame).catch((e: unknown) => ({ active: `unread: ${String(e)}`, hasFocus: false, visibility: '?', trace: [] }));
+  const order = [...p.trace, ...f.trace].sort((a, b) => Number(a[0]) - Number(b[0])).map((e) => `  ${e.join(' ')}`);
+  expect.fail([
+    'the sheet holds the focus: it did not within 10 s.',
+    `page: active ${p.active}, hasFocus ${p.hasFocus}, ${p.visibility}`,
+    `frame: active ${f.active}, hasFocus ${f.hasFocus}, ${f.visibility}`,
+    'events (ms since the epoch, side, event):',
+    ...order,
+  ].join('\n'));
+}
+
 /** Draws the first figure when the reader draws on request, then opens it full screen. */
 async function openFigure(page: Page): Promise<Frame> {
   const frame = await frameOf(page);
@@ -1017,11 +1076,14 @@ for (const view of MAIN) {
       await withSession(view, async ({ page }) => {
         const before = await prepare(page);
         await openDrawer(page, refLink(page));
+        const frame = await frameOf(page);
+        await page.evaluate(FOCUS_TRACE('page'));
+        await frame.evaluate(FOCUS_TRACE('frame'));
         await clickInFrame(page, 'outside');
         const sheet = page.getByRole('dialog', { name: 'Open this link?' });
         await sheet.waitFor({ timeout: 15_000 });
         // Escape in the frame is the frame's own (spec 6.1): the sheet has taken the focus before the key is pressed.
-        await expect.poll(() => sheet.evaluate((el) => el.contains(document.activeElement)), { timeout: 10_000, message: 'the sheet holds the focus' }).toBe(true);
+        await expectSheetHoldsFocus(page, sheet, frame);
         await page.keyboard.press('Escape');
         await expect.poll(() => sheet.count(), { timeout: 10_000, message: 'the sheet closed' }).toBe(0);
         expect(await drawerCount(page), 'the first Escape closed the sheet alone').toBe(1);
