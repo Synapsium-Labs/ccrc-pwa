@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PR_STATE_PR_REASONS, PR_STATE_PR_WORDS, readPrStatePrLine } from '../src/prstate.js';
+import { PR_STATE_PR_REASONS, PR_STATE_PR_WORDS, boundPrCreatedAt, readPrStatePrLine, readPrStatePrRow, type CcdPrLine, type CcdPrRow } from '../src/prstate.js';
 const HEAD = 'a'.repeat(40); const MERGE = 'b'.repeat(40); const AT = '2026-10-30T12:00:00Z';
 const line = (o: Record<string, unknown>): string => `${JSON.stringify({ number: 41, ...o })}\n`;
 const FACTS = { headRefOid: HEAD, baseRefName: 'main', isCrossRepository: false, mergedAt: null, mergeCommit: null };
@@ -8,6 +8,61 @@ const reader = (reason: string) => ({ state: 'unmeasured', pr: 41, by: 'reader',
 describe('the PR-keyed pr-state words (landing order wave 5c)', () => {
   it('are five, in the map\'s order', () => {
     expect(PR_STATE_PR_WORDS).toEqual(['open', 'merged', 'closed', 'unmeasured', 'absent']);
+  });
+});
+
+describe('readPrStatePrRow keeps the title and branch (D-9206)', () => {
+  const gh = { ...FACTS, mergedAt: AT, mergeCommit: MERGE };
+  it('a merged row carries its title, headRefName and creation time', () => {
+    expect(readPrStatePrRow(line({ state: 'merged', ...gh, title: 'A title', headRefName: 'ws/a', createdAt: '2026-11-30T10:00:00Z' }), 41))
+      .toEqual({ kind: 'row', phase: 'merged', title: 'A title', branch: 'ws/a', createdAt: Date.UTC(2026, 10, 30, 10) });
+  });
+  it('open and closed rows carry their phase; a missing or malformed title or branch is null', () => {
+    expect(readPrStatePrRow(line({ state: 'open', ...FACTS }), 41)).toEqual({ kind: 'row', phase: 'open', title: null, branch: null, createdAt: null });
+    expect(readPrStatePrRow(line({ state: 'closed', ...FACTS, title: 7, headRefName: '' }), 41))
+      .toEqual({ kind: 'row', phase: 'closed', title: null, branch: null, createdAt: null });
+    expect(readPrStatePrRow(line({ state: 'open', ...FACTS, title: '', headRefName: 3 }), 41))
+      .toEqual({ kind: 'row', phase: 'open', title: '', branch: null, createdAt: null });
+  });
+  it('createdAt is the ISO time in epoch ms, fractional seconds kept; absent, not a string or not an ISO UTC time is null (D-9208)', () => {
+    const at = (createdAt: unknown) => {
+      const r = readPrStatePrRow(line({ state: 'open', ...FACTS, createdAt }), 41);
+      return r.kind === 'row' ? r.createdAt : 'not-a-row';
+    };
+    expect(at('2026-11-30T10:00:00.250Z')).toBe(Date.UTC(2026, 10, 30, 10, 0, 0, 250));
+    for (const bad of [undefined, null, 1764496800000, '', 'yesterday', '2026-11-30', '2026-11-30T10:00:00+02:00', '2026-13-45T99:00:00Z']) {
+      expect(at(bad), String(bad)).toBeNull();
+    }
+  });
+  it('an id-less failure line is unmeasured; no such pr is absent; ccd\'s own unmeasured is unmeasured', () => {
+    expect(readPrStatePrRow('not json\n', 41)).toEqual({ kind: 'unmeasured' });
+    expect(readPrStatePrRow(line({ number: 42, state: 'open', ...FACTS }), 41)).toEqual({ kind: 'unmeasured' });
+    expect(readPrStatePrRow(line({ state: 'unmeasured', reason: 'timeout' }), 41)).toEqual({ kind: 'unmeasured' });
+    expect(readPrStatePrRow(line({ state: 'absent' }), 41)).toEqual({ kind: 'absent' });
+  });
+  it('boundPrCreatedAt reads the bound row\'s createdAt in epoch ms; no bound row, an unbound newer row or a bad time is null (D-9208)', () => {
+    const row = (o: Partial<CcdPrRow> = {}): CcdPrRow => ({
+      number: 5, state: 'OPEN', headRefName: 'ws/a', baseRefName: 'main', isCrossRepository: false, ours: true, createdAt: '2026-11-30T10:00:00Z', ...o,
+    });
+    const full = (rows: CcdPrRow[]): CcdPrLine => ({ id: 's1', project: 'project-a', branch: 'ws/a', baseShort: 'main', rows } as unknown as CcdPrLine);
+    expect(boundPrCreatedAt(full([row()]))).toBe(Date.UTC(2026, 10, 30, 10));
+    expect(boundPrCreatedAt(full([row({ number: 4, createdAt: '2026-11-01T00:00:00Z' }), row(), row({ number: 9, ours: false, createdAt: '1999-01-01T00:00:00Z' })])))
+      .toBe(Date.UTC(2026, 10, 30, 10));
+    expect(boundPrCreatedAt(full([]))).toBeNull();
+    expect(boundPrCreatedAt(full([row({ headRefName: 'ws/b' })]))).toBeNull();
+    for (const createdAt of [undefined, '', 'yesterday', '2026-11-30', '2026-13-45T99:00:00Z']) {
+      expect(boundPrCreatedAt(full([row({ createdAt })])), String(createdAt)).toBeNull();
+    }
+  });
+  it('agrees with readPrStatePrLine on every fixture word', () => {
+    const word = (s: string): string => {
+      const r = readPrStatePrRow(s, 41);
+      return r.kind === 'row' ? r.phase : r.kind;
+    };
+    for (const s of [line({ state: 'open', ...FACTS }), line({ state: 'closed', ...FACTS }), line({ state: 'merged', ...gh }),
+      line({ state: 'absent' }), line({ state: 'unmeasured' }), line({ state: 'gone' }), '']) {
+      expect(word(s)).toBe(readPrStatePrLine(s, 41).state);
+    }
   });
 });
 
@@ -50,6 +105,13 @@ describe('readPrStatePrLine keeps every distinction (landing order wave 5c)', ()
     expect(ccd('bogus')).toMatchObject({ by: 'ccd', reason: 'unrecognised' });
     expect(ccd(42)).toMatchObject({ by: 'ccd', reason: 'unstated' });
     expect(ccd('')).toMatchObject({ by: 'ccd', reason: 'unstated' });
+  });
+  it('title and headRefName on the line change no answer (characterization before the row reader)', () => {
+    const extra = { title: 'A title', headRefName: 'ws/a' };
+    expect(readPrStatePrLine(line({ state: 'open', ...FACTS, ...extra }), 41)).toEqual({ state: 'open', pr: 41, facts: FACTS, train: null });
+    expect(readPrStatePrLine(line({ state: 'absent', ...extra }), 41)).toEqual({ state: 'absent', pr: 41 });
+    expect(readPrStatePrLine(line({ state: 'unmeasured', reason: 'timeout', ...extra }), 41))
+      .toEqual({ state: 'unmeasured', pr: 41, by: 'ccd', reason: 'timeout', train: null });
   });
   it('absent stays absent beside false train flags and any other field, and is never unmeasured', () => {
     expect(readPrStatePrLine(line({ state: 'absent' }), 41)).toEqual({ state: 'absent', pr: 41 });

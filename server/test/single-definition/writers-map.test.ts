@@ -529,7 +529,7 @@ describe(TABLES_PIN, () => {
       // The operator's flows (flows design 2026-11-19 §7): one file writes both tables; a published version is inserted once.
       flows: ['createFlow', 'deleteFlow', 'publishFlow', 'saveFlowDraft'].map((f) => `server/src/flows/flowsStore.ts#${f}`),
       flow_versions: ['deleteFlow', 'publishFlow'].map((f) => `server/src/flows/flowsStore.ts#${f}`),
-      // Flows wave 2: the default flow is one row, seeded by migration 146 and written by the same file (deleting the
+      // Flows wave 2: the default flow is one row, seeded by migration 147 and written by the same file (deleting the
       // default clears it).
       flow_settings: ['server/src/coord/schema.ts#(module)',
         ...['deleteFlow', 'setDefaultFlow'].map((f) => `server/src/flows/flowsStore.ts#${f}`)],

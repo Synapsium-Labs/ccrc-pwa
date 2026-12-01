@@ -26,6 +26,7 @@ const claim = (slug: string, home_: string, by: string, at: number): void => {
 beforeEach(async () => {
   home = mkTmp('ccrc-hierarchy-routes-');
   db = openCoordDb(path.join(home, 'coord.db'));
+  planStorePort(db).seedAutoTicketSetting(1);
   presence = {};
   app = Fastify();
   const ccrcDir = path.join(home, '.ccrc');
@@ -48,7 +49,7 @@ describe('hierarchy routes', () => {
     expect((await setProject('project-a', { initiatives: 'on', linearOwner: null, ownsTeam: true })).statusCode).toBe(200);
     const res = await setProject('project-b', { initiatives: 'off', linearOwner: null, ownsTeam: true });
     expect(res.statusCode).toBe(200);
-    expect(res.json().settings).toEqual({ initiatives: 'off', linearOwner: null, ownsTeam: true });
+    expect(res.json().settings).toEqual({ initiatives: 'off', linearOwner: null, ownsTeam: true, autoTickets: 'default' });
     const a = (await get()).json().projects.find((p: { project: string }) => p.project === 'project-a');
     expect(a.ownsTeam).toBe(false);
   });
@@ -71,6 +72,7 @@ describe('hierarchy routes', () => {
     expect(body.projects).toEqual([{
       project: 'project-a', teamKey: null, initiatives: 'on', linearOwner: null, ownsTeam: false,
       ownerNow: { id: 'sess-2', source: 'default', live: true, project: 'project-a', ifUnnamed: { id: 'sess-2', live: true } }, state: 'not-migrated', stateAt: null, itemId: null, inboundWaiting: 0,
+      autoTickets: 'default', autoTicketsNow: 'off',
     }]);
     expect(body.coordinators).toEqual([{ id: 'sess-1', live: false }, { id: 'sess-2', live: true }]);
   });
@@ -170,6 +172,71 @@ describe('hierarchy routes', () => {
     const all = await app.inject({ method: 'POST', url: '/api/hierarchy/owner', payload: { linearOwner: 'nobody' } });
     expect([all.statusCode, all.json().error]).toEqual([400, 'bad-request']);
     expect((await setProject('project-a', { initiatives: 'maybe', linearOwner: null, ownsTeam: false })).statusCode).toBe(400);
+  });
+
+  describe('automatic tickets (D-9205)', () => {
+    const post = (payload: unknown) => app.inject({ method: 'POST', url: '/api/hierarchy/auto-tickets', payload: payload as never });
+    const rowOf = async (p: string) => (await get()).json().projects.find((r: { project: string }) => r.project === p);
+
+    it('the global off shows in the answer and in a linked row; an override on beats it; no team key reads off', async () => {
+      db.prepare("INSERT INTO project_linking (project, teamKey) VALUES ('project-a', 'AAA'), ('project-b', 'BBB'), ('project-c', NULL)").run();
+      const res = await post({ value: 'off' });
+      expect([res.statusCode, res.json()]).toEqual([200, { ok: true, autoTickets: { value: 'off', updatedAt: 7 } }]);
+      expect((await get()).json().autoTickets).toEqual({ value: 'off', updatedAt: 7 });
+      expect((await rowOf('project-a')).autoTicketsNow).toBe('off');
+      const one = await setProject('project-b', { initiatives: 'on', linearOwner: null, ownsTeam: false, autoTickets: 'on' });
+      expect(one.json().settings.autoTickets).toBe('on');
+      expect(await rowOf('project-b')).toMatchObject({ autoTickets: 'on', autoTicketsNow: 'on' });
+      await post({ value: 'on' });
+      expect((await rowOf('project-c')).autoTicketsNow).toBe('off');
+      expect((await rowOf('project-a')).autoTicketsNow).toBe('on');
+    });
+
+    it('a closed body: another word or another key is bad-request', async () => {
+      for (const bad of [{ value: 'maybe' }, { value: 'on', extra: 1 }, {}, { extra: 1 }]) {
+        const res = await post(bad);
+        expect([res.statusCode, res.json().error, res.json().detail]).toEqual([400, 'bad-request', 'body']);
+      }
+    });
+
+    it('an old-shape project POST keeps the stored override; an unknown override word is bad-request', async () => {
+      db.prepare("INSERT INTO project_linking (project, teamKey, autoTickets) VALUES ('project-a', 'AAA', 'off')").run();
+      await setProject('project-a', { initiatives: 'off', linearOwner: null, ownsTeam: false });
+      expect((await rowOf('project-a')).autoTickets).toBe('off');
+      expect((await setProject('project-a', { initiatives: 'on', linearOwner: null, ownsTeam: false, autoTickets: 'maybe' })).statusCode).toBe(400);
+    });
+
+    it('an unreadable setting omits the answer word and every row word', async () => {
+      db.prepare("INSERT INTO project_linking (project, teamKey) VALUES ('project-a', 'AAA')").run();
+      db.prepare('DELETE FROM linear_auto_ticket_settings').run();
+      const body = (await get()).json();
+      expect('autoTickets' in body).toBe(false);
+      expect('autoTicketsNow' in body.projects[0]).toBe(false);
+      expect(body.projects[0].autoTickets).toBe('default');
+    });
+
+    it('naming one owner for every project leaves each stored override', async () => {
+      claim('prog-a', 'project-a', 'sess-1', 1);
+      db.prepare("INSERT INTO project_linking (project, teamKey, autoTickets) VALUES ('project-a', 'AAA', 'off')").run();
+      expect((await app.inject({ method: 'POST', url: '/api/hierarchy/owner', payload: { linearOwner: 'sess-1' } })).statusCode).toBe(200);
+      expect((await rowOf('project-a')).autoTickets).toBe('off');
+    });
+
+    it('the Linear-owner item act leaves the stored override', async () => {
+      claim('prog-a', 'project-a', 'sess-1', 1);
+      // An unknown stored word reads `default`; a spread would write that back as NULL, so the raw column pins the untouched write.
+      db.prepare("INSERT INTO project_linking (project, teamKey, autoTickets) VALUES ('project-a', 'AAA', 'legacy-word')").run();
+      const app2 = Fastify();
+      registerHierarchyRoutes(app2, {
+        plan: planStorePort(db), serial: (fn) => fn(), presenceOf: () => 'alive', by: () => 'device-a', now: () => 7,
+        itemOf: () => ({ action: { verb: 'linear-owner', project: 'project-a' } as never }),
+      });
+      await app2.ready();
+      const res = await app2.inject({ method: 'POST', url: '/api/items/1/linear', payload: { act: 'name', owner: 'sess-1' } });
+      await app2.close();
+      expect([res.statusCode, res.json()]).toEqual([200, { ok: true }]);
+      expect(db.prepare("SELECT linearOwner, autoTickets FROM project_linking WHERE project = 'project-a'").get()).toMatchObject({ linearOwner: 'sess-1', autoTickets: 'legacy-word' });
+    });
   });
 
   it('inboundWaiting reads 0 before wave 4', async () => {

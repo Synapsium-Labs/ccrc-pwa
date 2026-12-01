@@ -88,6 +88,8 @@ import { planSyncFor } from './linear/planSync.js';
 import { driftPassFor } from './linear/driftPass.js';
 import { linearMigrationFor } from './linear/migration.js';
 import { readLinearStore } from './linear/store.js';
+import { measuredTeamRoutes } from './linear/route.js';
+import { fleetTicketLaneFor } from './coord/fleetTicketLane.js';
 import { accountOpsFor } from './accounts/ops.js';
 import { TestboxAudit } from './testboxAudit.js';
 import { testboxCaptureTransport } from './testboxCapture.js';
@@ -444,6 +446,8 @@ const linearJournal = new LinearJournal(coord.db);
 deps.linearJournal = linearJournal;
 // The plan tables through their port (D-8181), built once beside the journal: the plan routes' only door to them.
 deps.plan = planStorePort(coord.db);
+// D-9205: the automatic-ticket setting's row is seeded once from the app clock (the migration seeds nothing), so nothing seen before the install is filed.
+try { deps.plan.seedAutoTicketSetting(Date.now()); } catch (err) { console.warn(`ccrc-server: automatic tickets: the setting's seed failed: ${(err as Error).message}`); }
 // The weekly replay quiz lane's port (Overlord W1a), over the same coord.db; it raises nothing until the record path ships.
 deps.quiz = quizLanePortOf(coord, QUIZ_RECORD_READY);
 // The ladder's condition inputs, composed ONCE here, at the composition root, for every reader of the effective rung: the ladder's
@@ -536,6 +540,16 @@ deps.linearMigration = linearMigrationFor({
   coord, plan: deps.plan, planSync: deps.planSync, ccrcDir: cfg.ccrcDir, rate: linearRate, journal: linearJournal, policy: allowAll,
   readLinearStore: () => readLinearStore(cfg.ccrcDir), directory: linearRefresher.directory,
   presenceOf: (id) => coordinatorPresenceIn(watcher.currentFleet(), watcher.currentRegistryIds(), id), privateTrackerKeys: cfg.privateTrackerKeys,
+});
+// The fleet-ticket lane (D-9206): files and settles a ticket for a pull request with no run; ticked by the watcher's `fleetTickets` lane.
+const linearMigration = deps.linearMigration;
+deps.fleetTickets = linearMigration == null ? null : fleetTicketLaneFor({
+  plan: deps.plan, coord, sessions: () => watcher.prSessionsForTickets(), runCcd: deps.runCcd, ...(deps.fleetState ? { fleetState: deps.fleetState } : {}),
+  teamRoutes: async () => {
+    const store = await readLinearStore(cfg.ccrcDir).catch(() => null);
+    return store === null ? null : measuredTeamRoutes(store);
+  },
+  privateTrackerKeys: cfg.privateTrackerKeys, now: () => time.clock.wall(), warn: (l) => { console.warn(l); },
 });
 // Wrapped once for reconcile and the roster reload (D-5518, accounts plan Task A12): every answer that carries a
 // roster feeds `reloadRoster`, which ingests its fingerprints into the masker's table; an op whose outcome is unknown

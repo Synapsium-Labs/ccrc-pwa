@@ -70,6 +70,11 @@ the last Flows wave 1's. The linear-hierarchy wave (#3917) also adds one and has
 coordinator ruled (mail 45047): write 146 now, re-measure before the push, and renumber to 147 in the same push if #3917
 lands first. The re-measure before the push is in §9.
 
+**Fix round 2: now 147.** #3917 merged as `8169ea24d3` with migration 146, so this branch merged main and its migration is
+147 (the schema header, the drops and counts in `coord-db`, `run-close-switch`, `limit-samples-store`, `ledgers-migration`
+and `writers-map`); with #3917's door counted too, the auth gate scans 370 routes, HTTP 367, gated 242, and the plan's 146
+and 369/366/241 are superseded.
+
 ## 5. Rules the branch was brought up to
 
 - **The auth gate's table.** `PUT /api/flows/default` is session-gated and NOT EXEMPT, so `gate.ts`'s EXEMPT table owes it no

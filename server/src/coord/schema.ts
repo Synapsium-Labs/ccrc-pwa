@@ -5040,6 +5040,34 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 146: user_version 145 -> 146 ──────────────────────────────────────────
+  // The automatic ticket (Linear automation wave 9; plan docs/superpowers/plans/2026-11-30-linear-automation-w9-auto-ticket.md;
+  // D-9205, D-9206, D-9208). FOUR OBJECTS in one entry: `linear_auto_ticket_settings`, the setting's one row (`id` 1), which this
+  // entry does NOT seed (SQL never reads the clock): the server's boot seeds it `on` with `since` = the app clock's time
+  // (`planStore.ts#seedAutoTicketSetting`), so nothing first seen before the install is filed, and `setAutoTicketDefault` stays the
+  // one writer of the choice (only `updatedAt` and `updatedBy` move with it, never `since`);
+  // `project_linking.autoTickets`, the per-project override (NULL = Default); `fleet_pr_tickets`, one row per pull request with no
+  // run that ccrc ticketed, keyed (project, pr); and `plan_ticket_notes`, a closed review's one comment on its run's ticket
+  // (the comment names the round and the tip, not a count; a refused one is given up once, `givenUpWord` and `givenUpAt`, written by
+  // `markNoteGivenUp` alone, and never touches the ticket's binding).
+  // ONE writer of all four, `coord/planStore.ts`.
+  //
+  // THREE NEW TABLES AND ONE NULLABLE COLUMN: an older build opening a file at this entry's version takes rule 3 (it warns, reads
+  // as-is and migrates nothing); its statements name their columns and never these. The Flows landing (#3904) took slot 145 first,
+  // so this is 146 by position. RE-MEASURE the slot before merge (it must print 145 before this entry is counted):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE linear_auto_ticket_settings (id INTEGER PRIMARY KEY CHECK (id = 1), choice TEXT NOT NULL,
+    since INTEGER NOT NULL, updatedAt INTEGER, updatedBy TEXT);
+  ALTER TABLE project_linking ADD COLUMN autoTickets TEXT;
+  CREATE TABLE fleet_pr_tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, pr INTEGER NOT NULL,
+    ticketId INTEGER REFERENCES plan_tickets(id), author TEXT NOT NULL, sessionId TEXT, lastPhase TEXT NOT NULL,
+    observedAt INTEGER NOT NULL, rereadAt INTEGER, settledAt INTEGER, UNIQUE (project, pr));
+  CREATE TABLE plan_ticket_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, ticketId INTEGER NOT NULL REFERENCES plan_tickets(id),
+    reviewRunId INTEGER NOT NULL UNIQUE, body TEXT NOT NULL, queuedAt INTEGER NOT NULL, sentAt INTEGER, givenUpWord TEXT, givenUpAt INTEGER);
+  `,
+
+  // ── 147: user_version 146 -> 147 ──────────────────────────────────────────
   // Flows wave 2 (plan `2026-11-19-flows-w2.md`): the operator's default flow, and the flow a programme pins.
   // `flow_settings` is one row (`id = 1`); `defaultFlowId` NULL is "no default". `programs.flowId`/`flowVersion` are the
   // programme's flow pin, written once in the row's first INSERT from the default's newest version and never updated; both
@@ -5047,8 +5075,8 @@ export const MIGRATIONS: readonly string[] = [
   // `flow_settings` by `server/src/flows/flowsStore.ts` alone; the two columns by the programme row's one creator
   // (`programmeLifecycleStore.ts#mintInTx`), which takes the value from `flows/flowPinSql.ts` when its caller asks for the
   // default (a start) and writes NULL otherwise (a rebuild). Every `INSERT INTO programs` names its columns, so an older build
-  // at this `user_version` leaves both NULL. Same slot rule as 145 (flows wave 1): whoever lands second renumbers;
-  // RE-MEASURE (it must print 145 before this entry is counted):
+  // at this `user_version` leaves both NULL. The Linear automatic ticket (#3917) took slot 146 first, so this is 147 by
+  // position; RE-MEASURE (it must print 146 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   CREATE TABLE flow_settings (id INTEGER PRIMARY KEY CHECK (id = 1), defaultFlowId INTEGER REFERENCES flows(id));

@@ -53,6 +53,8 @@ export interface SyncSnapshot {
   /** The tickets put back under an epic that stays (`putBackTicketsOf`, wave 3 F3/F5 carried to wave 7, D-8186): the snapshot
    *  leaves the tickets out, but a bound one's issue may still sit in the epic's project, so its held team stays on it. */
   putBackTickets?: { epicId: number; ticketId: number }[];
+  /** D-9208: the review notes not yet sent, by ticket id (unsent only), oldest first; each is one comment on the bound issue. */
+  ticketNotes?: Record<number, { id: number; body: string }[]>;
 }
 
 export type SkipWhy = 'initiatives-off' | 'no-team-key' | 'status-missing' | 'workspace-mismatch' | 'ticket-workspace-mismatch' | 'text-public';
@@ -75,6 +77,8 @@ export type SyncStep =
     comment?: { requestId: string; body: string };
   })
   | (StepBase & { kind: 'link'; op: 'initiativeToProjectCreate' | 'issueLink'; bindingId: number; input: CcrcOpInput; fields: string[]; requestId: string; fingerprint: string })
+  /** D-9208: one review note, a comment on the ticket's bound issue; sent once, then marked sent by the pass. */
+  | (StepBase & { kind: 'note'; op: 'issueComment'; bindingId: number; noteId: number; input: CcrcOpInput; requestId: string })
   | { kind: 'skip'; local: Local; why: SkipWhy; workspaceId: string | null; bindingId: number | null; inputs: string | null; detail: string | null };
 export type SkipStep = Extract<SyncStep, { kind: 'skip' }>;
 export interface FailedInputs { bindingId: number; inputs: string }
@@ -139,7 +143,7 @@ export function uuidOf(seed: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 /** A v4-shaped UUID from sha256(`<kind>:<localId>:<workspaceId>`), with `:<part>` appended for a part (C5). */
-export function requestIdOf(kind: BindingKind, localId: number, workspaceId: string, part?: 'link' | 'cancel' | 'pr' | `restore-${string}`): string {
+export function requestIdOf(kind: BindingKind, localId: number, workspaceId: string, part?: 'link' | 'cancel' | 'pr' | `restore-${string}` | `note-${number}`): string {
   return uuidOf(`${kind}:${localId}:${workspaceId}${part === undefined ? '' : `:${part}`}`);
 }
 
@@ -661,6 +665,22 @@ export function planSyncSteps(s: SyncSnapshot, opts: { force?: ReadonlyMap<numbe
           },
         },
       });
+      // D-9208: each unsent review note, after the ticket's own step, only on a bound issue and only for a ticket not skipped.
+      const notes = s.ticketNotes?.[t.id];
+      const skippedNow = phases[3]!.some((x) => x.kind === 'skip' && x.local.kind === 'ticket' && x.local.id === t.id);
+      if (notes !== undefined && tb?.state === 'bound' && tb.linearId !== null && !skippedNow) {
+        for (const n of notes) {
+          const body = withCcrcProvenance(egress(n.body));
+          if (textRefusal([body], [tpl.fact]) !== null) continue;
+          const requestId = requestIdOf('ticket', t.id, wsId, `note-${n.id}`);
+          // Phase 6, after every create, update and link: so the note follows all of the ticket's own steps.
+          phases[6]!.push({
+            kind: 'note', op: 'issueComment', local: tlocal, workspaceId: wsId, teamKey: tpl.teamKey, bindingId: tb.id, noteId: n.id,
+            input: { requestId, issueId: tb.linearId, body }, requestId,
+            inputs: plannedFingerprint({ ticket: t.id, note: n.id, workspaceId: wsId, teamKey: tpl.teamKey }),
+          });
+        }
+      }
     }
   }
   return { steps: phases.flat(), failedInputs, notices, waits, owned };

@@ -2,13 +2,14 @@
 import { describe, it, expect } from 'vitest';
 import {
   diffPlan, epicForWave, epicIsDone, linearOwnerOf, listedWaves, parsePlanClose, parsePlanPut, parsePlanTicketAdd, planCallerVerdict, programmeEnd,
-  ticketIsHeld, linearOwnerOfProject, linearOwnerOfTeam, ownerItemReady, parsePlanTake, parsePlanTriage, teamOwnerProject, teamOwnerDiagnostic, triageChoice, triageLookup, triageVerdict,
+  dropEpicInto, ticketIsHeld, linearOwnerOfProject, linearOwnerOfTeam, ownerItemReady, parsePlanTake, parsePlanTriage, teamOwnerProject, teamOwnerDiagnostic, triageChoice, triageLookup, triageVerdict,
   type OwnerFacts, type PlanCtx,
 } from '../src/coord/planPolicy.js';
 import * as policy from '../src/coord/planPolicy.js';
 import { EPIC_FOR_OPEN_CASES } from './planEpicForOpenCases.js';
 import type { HierarchyProjectFacts, InboundRow } from '../src/coord/planStore.js';
-import { TRIAGE_DECISIONS } from '../../shared/plan.js';
+import { NO_PLAN_CHANGES } from '../src/coord/planStore.js';
+import { TRIAGE_DECISIONS, type TicketSource, type TicketState } from '../../shared/plan.js';
 import type { StoredPlan } from '../src/coord/planStore.js';
 import type { PlanEpicBody, PlanPutBody } from '../../shared/plan.js';
 
@@ -75,6 +76,49 @@ describe('the auto ticket prefix is reserved', () => {
   });
 });
 
+describe('the fleet ticket prefix is reserved (D-9207)', () => {
+  const tk = (key: string) => ({ key, kind: 'work' as const, title: 't' });
+  it('ticket-add and a put naming fleet-pr-3 are plan-bad-body; a stored fleet ticket restated in a put is not', () => {
+    expect(parsePlanTicketAdd({ epic: 'e-1', ...tk('fleet-pr-3') })).toMatchObject({ ok: false, word: 'plan-bad-body' });
+    expect(parsePlanTicketAdd({ epic: 'e-1', ...tk('fleet-pre-3') })).toMatchObject({ ok: true });
+    expect(diffPlan(emptyStored, put(epic(1, { waves: [1], tickets: [tk('fleet-pr-3')] })), ctx())).toMatchObject({ ok: false, word: 'plan-bad-body' });
+    const fleet = { id: 9, program: 'prog-a', project: 'project-a', epicId: 1, checkpointId: null, key: 'fleet-pr-3', kind: 'work', title: 't',
+      body: '', source: 'fleet', state: 'started', runId: null, droppedWhy: null, putBackAt: null };
+    const s = stored(storedEpic('e-1', { tickets: [fleet] }));
+    expect(diffPlan(s, put(epic(1, { waves: [1], tickets: [tk('fleet-pr-3')] })), ctx())).toMatchObject({ ok: true });
+  });
+  it('ticketIsHeld: a started fleet ticket is never held; a started ticket of any other source is, with or without a run', () => {
+    expect(ticketIsHeld({ state: 'started', runId: null, source: 'fleet' })).toBe(false);
+    expect(ticketIsHeld({ state: 'started', runId: null, source: 'plan' })).toBe(true);
+    expect(ticketIsHeld({ state: 'started', runId: null, source: 'inbound' })).toBe(true);
+    expect(ticketIsHeld({ state: 'started', runId: null })).toBe(true);
+    expect(ticketIsHeld({ state: 'started', runId: 7 })).toBe(true);
+  });
+  it('ticketDoneVerdict: a started fleet ticket is not held, it is plan-bad-body (only an open ticket is recorded done)', () => {
+    const f = (source: TicketSource) => policy.ticketDoneVerdict({
+      program: 'prog-a', ticket: { id: 1, key: 'fleet-pr-3', project: 'project-a', state: 'started', runId: null, source }, evidence: { pr: 3 },
+      run: null, landed: null, stored: [], links: { kind: 'read', pairs: [] },
+    });
+    expect(f('fleet')).toMatchObject({ word: 'plan-bad-body' });
+    expect(f('plan')).toMatchObject({ word: 'plan-runs-open' });
+  });
+  it('dropEpicInto refuses an epic holding a started plan ticket with no run, so the sync never cancels its issue', () => {
+    const changes = NO_PLAN_CHANGES();
+    const epicRow = { id: 1, key: 'e1', checkpoints: [], tickets: [{ id: 7, state: 'started' as const, runId: null, source: 'plan' as const }] };
+    expect(dropEpicInto(changes, epicRow, 'cut')).toMatchObject({ word: 'plan-runs-open' });
+    expect(changes.tickets.drop).toEqual([]);
+  });
+  it('dropEpicInto lists a started fleet ticket with the epic', () => {
+    const changes = NO_PLAN_CHANGES();
+    const epicRow = { id: 1, key: 'e1', checkpoints: [], tickets: [
+      { id: 5, state: 'started' as const, runId: null, source: 'fleet' as const },
+      { id: 6, state: 'open' as const, runId: null, source: 'plan' as const },
+    ] };
+    expect(dropEpicInto(changes, epicRow, 'cut')).toBeNull();
+    expect(changes.tickets.drop).toEqual([{ id: 5, why: 'cut' }, { id: 6, why: 'cut' }]);
+  });
+});
+
 describe('diffPlan', () => {
   it('waves 2 and 4 in one epic is waves-not-contiguous', () =>
     expect(diffPlan(emptyStored, put(epic(1, { waves: [2, 4] })), ctx())).toMatchObject({ ok: false, word: 'waves-not-contiguous' }));
@@ -130,9 +174,24 @@ describe('parsePlanClose', () => {
 
 describe('states', () => {
   it('epicIsDone: all met or dropped and no open or started ticket', () => {
-    expect(epicIsDone([{ state: 'met' }, { state: 'dropped' }], [{ state: 'done' }])).toBe(true);
+    expect(epicIsDone([{ state: 'met' }, { state: 'dropped' }], [{ state: 'done', source: 'plan' }])).toBe(true);
     expect(epicIsDone([{ state: 'open' }], [])).toBe(false);
-    expect(epicIsDone([{ state: 'met' }], [{ state: 'started' }])).toBe(false);
+    expect(epicIsDone([{ state: 'met' }], [{ state: 'started', source: 'plan' }])).toBe(false);
+  });
+  // D-9206 (review 4457 F1): a fleet ticket is no planned work, so done fleet tickets alone never close an epic, whichever writer asks.
+  it('epicIsDone: a done fleet ticket alone never makes an epic done; a met checkpoint or a done ticket of another source does', () => {
+    const cases: [string, { state: 'open' | 'met' | 'dropped' }[], { state: TicketState; source: TicketSource }[], boolean][] = [
+      ['one done fleet ticket', [], [{ state: 'done', source: 'fleet' }], false],
+      ['two done fleet tickets', [], [{ state: 'done', source: 'fleet' }, { state: 'done', source: 'fleet' }], false],
+      ['a done fleet ticket and a dropped plan ticket', [], [{ state: 'done', source: 'fleet' }, { state: 'dropped', source: 'plan' }], false],
+      ['a done fleet ticket and a dropped checkpoint', [{ state: 'dropped' }], [{ state: 'done', source: 'fleet' }], false],
+      ['a done fleet ticket and a done plan ticket', [], [{ state: 'done', source: 'fleet' }, { state: 'done', source: 'plan' }], true],
+      ['a done fleet ticket and a done inbound ticket', [], [{ state: 'done', source: 'fleet' }, { state: 'done', source: 'inbound' }], true],
+      ['a done fleet ticket and a met checkpoint', [{ state: 'met' }], [{ state: 'done', source: 'fleet' }], true],
+      ['a done plan ticket and a started fleet ticket', [], [{ state: 'done', source: 'plan' }, { state: 'started', source: 'fleet' }], false],
+      ['a met checkpoint and an open fleet ticket', [{ state: 'met' }], [{ state: 'open', source: 'fleet' }], false],
+    ];
+    for (const [name, cps, tks, want] of cases) expect([name, epicIsDone(cps, tks)]).toEqual([name, want]);
   });
   // Programme lifecycle W1 (D-8983): a RECORDED decision syncs as itself, Abandoned never as completed. W1 review (C5): a D-51
   // end the migration kept for the operator (state ended, `planEnd` unset) syncs exactly as on `main`, so nothing nobody
@@ -155,6 +214,27 @@ describe('states', () => {
     expect(ticketIsHeld({ state: 'open', runId: null })).toBe(false);
     expect(ticketIsHeld({ state: 'done', runId: 1 })).toBe(false);
     expect(ticketIsHeld({ state: 'dropped', runId: 1 })).toBe(false);
+  });
+  // Review 4457 A7: the list is the complete pin, the started-with-no-run shapes included (a duplicate of the next test's case).
+  it('ticketIsHeld pins today\'s answer for every run ticket shape (D-9207 characterization)', () => {
+    const shapes: [TicketState, number | null, TicketSource | undefined, boolean][] = [
+      ['open', null, undefined, false], ['open', 7, undefined, true], ['started', 7, undefined, true], ['done', 7, undefined, false],
+      ['dropped', 7, undefined, false], ['dropped', null, undefined, false],
+      ['started', null, 'plan', true], ['started', null, 'inbound', true], ['started', null, 'fleet', false],
+    ];
+    for (const [state, runId, source, held] of shapes) {
+      const t = source === undefined ? { state, runId } : { state, runId, source };
+      expect([state, runId, source, ticketIsHeld(t)]).toEqual([state, runId, source, held]);
+    }
+  });
+  it('ticketIsHeld pins a started plan or inbound ticket with no run as held (the migration adopts a started issue with no run, D-9207)', () => {
+    const shapes: [TicketState, number | null, TicketSource, boolean][] = [
+      ['started', null, 'plan', true], ['started', null, 'inbound', true],
+    ];
+    for (const [state, runId, source, held] of shapes) {
+      const t = { state, runId, source };
+      expect([state, runId, source, ticketIsHeld(t)]).toEqual([state, runId, source, held]);
+    }
   });
   it('diffPlan: a droppedWhy on an epic a run holds a ticket of is plan-runs-open; otherwise its open checkpoints and tickets drop with it', () => {
     const cps = [{ id: 7, state: 'open' }, { id: 8, state: 'met' }];

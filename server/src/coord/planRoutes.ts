@@ -610,7 +610,9 @@ export function registerPlanRoutes(app: FastifyInstance, opts: PlanRouteOpts): v
     if (found === undefined) return { refuse: 'unknown-ticket', detail: `no ticket ${m.ticket}` };
     const { ticket } = found;
     if (ticketIsHeld(ticket)) return { refuse: 'plan-runs-open', detail: `ticket ${m.ticket} is held by run ${ticket.runId ?? '?'}: it moves or drops once that run ends` };
-    if (ticket.state !== 'open') return { refuse: 'plan-bad-body', detail: `ticket ${m.ticket} is ${ticket.state}: only an open ticket moves or drops` };
+    // a started fleet ticket (a pull request's, no run) moves; it never drops by hand, it settles with its pull request (D-9207)
+    const movesStarted = ticket.state === 'started' && ticket.source === 'fleet' && m.drop === undefined;
+    if (ticket.state !== 'open' && !movesStarted) return { refuse: 'plan-bad-body', detail: `ticket ${m.ticket} is ${ticket.state}: only an open ticket moves or drops` };
     if (m.drop !== undefined) {
       const dropUnfit = textRefusal(coord, [[ticket.project, m.drop.why]]);
       if (dropUnfit !== null) return dropUnfit;
@@ -671,7 +673,7 @@ export function registerPlanRoutes(app: FastifyInstance, opts: PlanRouteOpts): v
     const storedEvidence = plan.doneFactsOf(slug).flatMap((d) =>
       d.evidence === null ? [] : [{ ticketId: d.ticketId, key: d.key, project: d.project, evidence: d.evidence }]);
     const v = ticketDoneVerdict({
-      program: slug, ticket: { id: t.id, key: t.key, project: t.project, state: t.state, runId: t.runId }, evidence, run, landed,
+      program: slug, ticket: { id: t.id, key: t.key, project: t.project, state: t.state, runId: t.runId, source: t.source }, evidence, run, landed,
       stored: storedEvidence, links: evidenceLinksOf(coord, plan, evidence, t.project, storedEvidence),
     });
     if (!v.ok) return { refuse: v.word, detail: v.detail };

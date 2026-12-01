@@ -69,7 +69,7 @@ function settle<S extends SyncSnapshot>(s: S): S {
     const { steps } = planSyncSteps(s);
     if (steps.every((x) => x.kind === 'skip')) return s;
     for (const st of steps) {
-      if (st.kind === 'skip') continue;
+      if (st.kind === 'skip' || st.kind === 'note') continue;
       if (st.kind === 'create') {
         s.bindings.push({
           id: nextId++, localKind: st.local.kind, localId: st.local.id, workspaceId: st.workspaceId, teamKey: st.teamKey, linearId: U(linear++),

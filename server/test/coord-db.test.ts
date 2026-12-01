@@ -10,6 +10,7 @@ import {
   openCoordDb, shouldRemoveMigrationFailureArtifact, tx,
 } from '../src/coord/db.js';
 import { MIGRATIONS } from '../src/coord/schema.js';
+import { autoTicketSetting, seedAutoTicketSetting } from '../src/coord/planStore.js';
 import { CoordStore } from '../src/coord/store.js';
 import { mkTmp } from './tmpHelpers.js';
 
@@ -804,9 +805,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[142] (kit_packages, kit_sources, kit_layers and kit_events, the kit store, Kit W1 A5),
     // and MIGRATIONS[143] (the kit-launch lane-arm row, seeded shadow, Kit W2 Task 5),
     // and MIGRATIONS[144] (flows and flow_versions, flows wave 1),
-    // and MIGRATIONS[145] (flow_settings and the programme flow pin, flows wave 2).
-    expect(COORD_SCHEMA_VERSION).toBe(146);
-    expect(MIGRATIONS.length).toBe(146);
+    // and MIGRATIONS[145] (linear_auto_ticket_settings, project_linking.autoTickets, fleet_pr_tickets and plan_ticket_notes, the automatic ticket, D-9205),
+    // and MIGRATIONS[146] (flow_settings and the programme flow pin, flows wave 2).
+    expect(COORD_SCHEMA_VERSION).toBe(147);
+    expect(MIGRATIONS.length).toBe(147);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -824,9 +826,24 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     ]));
     db.close();
   });
+
+  it('a fresh file carries the automatic ticket: the seeded setting row, the override column and the two tables (D-9205)', () => {
+    const db = openCoordDb(dbPathIn(mkTmp('ccrc-coord-')));
+    expect(db.prepare('SELECT COUNT(*) AS n FROM linear_auto_ticket_settings').get()).toEqual({ n: 0 });   // the migration seeds no row
+    expect(autoTicketSetting(db)).toEqual({ unreadable: true });
+    expect(seedAutoTicketSetting(db, 1234)).toEqual({ seeded: true });
+    expect(autoTicketSetting(db)).toEqual({ value: 'on', since: 1234, updatedAt: null });
+    expect(seedAutoTicketSetting(db, 5678)).toEqual({ seeded: false });
+    expect(autoTicketSetting(db)).toEqual({ value: 'on', since: 1234, updatedAt: null });
+    const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as unknown as { name: string }[]).map((c) => c.name);
+    expect(cols('project_linking')).toContain('autoTickets');
+    expect(cols('fleet_pr_tickets')).toEqual(expect.arrayContaining(['project', 'pr', 'ticketId', 'author', 'sessionId', 'lastPhase', 'observedAt', 'rereadAt', 'settledAt']));
+    expect(cols('plan_ticket_notes')).toEqual(expect.arrayContaining(['ticketId', 'reviewRunId', 'body', 'queuedAt', 'sentAt', 'givenUpWord', 'givenUpAt']));
+    db.close();
+  });
 });
 
-describe('coord.db: migration 11 — runs.kind and runs.reviews (design 2026-09-14 §5.1)', () => {
+describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-14 §5.1)', () => {
   interface ColumnInfo { name: string; type: string; notnull: number; dflt_value: unknown }
   const runsColumn = (db: DatabaseSync, name: string): ColumnInfo | undefined =>
     (db.prepare('PRAGMA table_info(runs)').all() as unknown as ColumnInfo[]).find((c) => c.name === name);
@@ -979,8 +996,9 @@ describe('coord.db: migration 11 — runs.kind and runs.reviews (design 2026-09-
     // and MIGRATIONS[142] (the kit store's four tables, Kit W1 A5),
     // and MIGRATIONS[143] (the kit-launch lane-arm row, Kit W2),
     // and MIGRATIONS[144] (flows and flow_versions, flows wave 1),
-    // and MIGRATIONS[145] (flows wave 2); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(146);
+    // and MIGRATIONS[145] (the automatic ticket's setting row, override column and two tables),
+    // and MIGRATIONS[146] (flows wave 2); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(147);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
