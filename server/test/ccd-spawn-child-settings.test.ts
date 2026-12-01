@@ -74,8 +74,11 @@ const childLine = (id: string, settings: string, sidflag: string): string =>
 describe('CHILD_DENY_RULES (spec §6.6)', () => {
   it('is Task 12\'s forbidden ccd verbs, then the child-scope `ccd ws-add` (D-8978), then ccrc update, rollback and rollout, then claude install and update; the path-qualified forms wait on Task 13', () => {
     expect(CHILD_DENY_PATH_QUALIFIED).toBe(false);
+    // Each ccd and ccrc rule under both names, the old one first (rebrand phase 3, `commandNames`).
     expect(CHILD_DENY_RULES).toEqual([
-      ...FORBIDDEN_CCD_VERBS.map((v) => `Bash(ccd ${v}:*)`), 'Bash(ccd ws-add:*)', 'Bash(ccrc update:*)', 'Bash(ccrc rollback:*)', 'Bash(ccrc rollout:*)',
+      ...FORBIDDEN_CCD_VERBS.flatMap((v) => [`Bash(ccd ${v}:*)`, `Bash(ovd ${v}:*)`]), 'Bash(ccd ws-add:*)', 'Bash(ovd ws-add:*)',
+      'Bash(ccrc update:*)', 'Bash(overlord update:*)', 'Bash(ccrc rollback:*)', 'Bash(overlord rollback:*)',
+      'Bash(ccrc rollout:*)', 'Bash(overlord rollout:*)',
       'Bash(claude install:*)', 'Bash(claude update:*)',
     ]);
   });
@@ -104,7 +107,9 @@ describe('CHILD_DENY_RULES (spec §6.6)', () => {
     expect(FORBIDDEN_CCD_VERBS.indexOf('docs-folder')).toBe(FORBIDDEN_CCD_VERBS.indexOf('delegation-adopt') + 1);
     expect(CHILD_DENY_RULES).toContain('Bash(ccd docs-folder:*)');
     expect(childDenyRules('upstream-a')).toContain('Bash(ccd docs-folder:*)');
-    expect(CHILD_DENY_RULES.indexOf('Bash(ccd docs-folder:*)')).toBe(CHILD_DENY_RULES.indexOf('Bash(ccd delegation-adopt:*)') + 1);
+    // Right after `delegation-adopt`'s two names (`ccd`, then its second name `ovd`: rebrand phase 3).
+    expect(CHILD_DENY_RULES.indexOf('Bash(ccd docs-folder:*)')).toBe(CHILD_DENY_RULES.indexOf('Bash(ovd delegation-adopt:*)') + 1);
+    expect(CHILD_DENY_RULES.indexOf('Bash(ovd delegation-adopt:*)')).toBe(CHILD_DENY_RULES.indexOf('Bash(ccd delegation-adopt:*)') + 1);
     expect(CHILD_DENY_RULES.filter((r) => r.startsWith('Bash(ccd ')).map((r) => r.slice('Bash(ccd '.length, -':*)'.length)))
       .toEqual([...FORBIDDEN_CCD_VERBS, 'ws-add']);
     expect(CHILD_DENY_RULES, 'the read verb is no deny rule').not.toContain('Bash(ccd docs-folder-read:*)');
