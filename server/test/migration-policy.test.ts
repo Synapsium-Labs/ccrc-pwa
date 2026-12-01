@@ -5,7 +5,7 @@ import {
   type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
 } from '../src/linear/migrationPolicy.js';
 import {
-  awaitsFollowUp, bindingRefusalOf, budgetedSends, definitiveRefusal, putBackRefusalVerdict, cutoverSubject, cutoverVerdict, executorTurn, hierarchyStateOf, proposeMail, failedReportItemInput, issueVerdict, migrationSettled, MIGRATION_SEND_BUDGET, MIGRATION_REFUSAL_BUDGET, terminalWord, budgetedRefusals, putBackVerdict, startVerdict,
+  awaitsFollowUp, bindingRefusalOf, budgetedSends, definitiveRefusal, putBackInability, putBackRefusalVerdict, cutoverSubject, cutoverVerdict, executorTurn, hierarchyStateOf, proposeMail, failedReportItemInput, issueVerdict, migrationSettled, MIGRATION_SEND_BUDGET, MIGRATION_REFUSAL_BUDGET, terminalWord, budgetedRefusals, putBackVerdict, startVerdict,
   type MigrationFacts,
 } from '../src/linear/migrationPolicy.js';
 import { ISSUE_MOVE_FIELDS, OWNED_FIELDS } from '../src/linear/driftPolicy.js';
@@ -678,6 +678,11 @@ describe('putBackRefusalVerdict and budgetedSends (final review F5)', () => {
     expect(v(snap({ team: 'TEAM-C' }))).toBe('moved');
     expect(v('gone')).toBe('moved');
     expect(v('unread')).toBe('unread');
+  });
+  it('putBackInability: the team measurably absent from a read team list is team-gone; present (any case) or an empty list is unmeasured', () => {
+    expect(putBackInability({ wasTeam: 'AAA', teams: [{ key: 'BBB' }] })).toBe('team-gone');
+    expect(putBackInability({ wasTeam: 'aaa', teams: [{ key: 'AAA' }] })).toBeNull();
+    expect(putBackInability({ wasTeam: 'AAA', teams: [] })).toBeNull();
   });
   it('an expect that names no field never gives up', () => {
     expect(putBackRefusalVerdict({ before: was, expect: {}, read: moved })).toBe('moved');

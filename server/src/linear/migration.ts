@@ -47,7 +47,7 @@ import type { LinearStoreRead } from './store.js';
 import {
   applySteps, awaitsFollowUp, bindingRefusalOf, budgetedRefusals, budgetedSends, checkMap, closerRelation, countsOfMap, cutoverSubject, cutoverVerdict, declareMail, executorTurn, expectOfOwned, failedReportItemInput, finishedComment,
   hierarchyStateOfRow, issueVerdict, mapItemInput, MIGRATION_SEND_BUDGET, parseMapProposal, resolveMapProposal,
-  definitiveRefusal, terminalWord, programmeOfEntry, proposeMail, putBackRefusalVerdict, putBackSteps, putBackVerdict, reconcileMove, replacementComment, reportCounts,
+  definitiveRefusal, terminalWord, programmeOfEntry, proposeMail, putBackInability, putBackRefusalVerdict, putBackSteps, putBackVerdict, reconcileMove, replacementComment, reportCounts,
   reportItemInput, returnMail, shedTaken, startVerdict, NO_TEAM_KEY, ticketKeyOf, ticketKindOf,
   snapshotHolds, migrationOfProject, type CloserRelation, type IssueAfter, type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
 } from './migrationPolicy.js';
@@ -1392,6 +1392,11 @@ export class LinearMigration {
   private async putBackStep(m: MigrationRow, step: ReturnType<typeof putBackSteps>['steps'][number], row: MoveRowStored, slot: SlotInfo, entries: NonNullable<ReturnType<LinearDirectoryRead['get']>>, held: () => boolean): Promise<'restored' | 'failed' | 'taken' | { refused: string }> {
     if (step.linearId === null) return 'restored';
     const was = row.before!;
+    // Review fix round 1, task 5 (D-9222): a team measurably gone from the slot's read team list can never be restored into. It goes the
+    // way of a refusal Linear gave for good (the caller's fresh read and verdict), never straight to a give-up. A state type the
+    // directory does not list is not measured (L1 `putBackInability`): the row holds, as before.
+    const gone = putBackInability({ wasTeam: was.team, teams: slot.teams });
+    if (gone !== null) return { refused: gone };
     const team = slot.teams.find((t) => t.key.toUpperCase() === was.team.toUpperCase());
     const state = statusOfType(entries, 'issue', was.state, was.team);
     if (team === undefined || state === null) return 'failed';

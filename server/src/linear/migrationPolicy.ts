@@ -417,6 +417,16 @@ export function putBackRefusalVerdict(o: { before: IssueSnapshot; expect: Partia
   return named.length > 0 && sameOn(o.read, o.expect, named) ? 'give-up' : 'moved';
 }
 
+/** A finite inability to restore one issue, measured before any write (review fix round 1, task 5, D-9222): the restored team is not
+ *  among the teams of a slot whose team list was read (`team-gone`). An empty list says nothing about the workspace's teams, so it is
+ *  unmeasured (null: the row holds and is tried again). Never the directory's states: it is stored only when every page of its four
+ *  collections was read, but a page-count cap can cut one short silently, so "no state of that type" is never proof of absence
+ *  (the row holds). The caller still reads the issue and asks `putBackRefusalVerdict` before giving up. */
+export function putBackInability(o: { wasTeam: string; teams: readonly { key: string }[] }): 'team-gone' | null {
+  if (o.teams.length === 0) return null;
+  return o.teams.some((t) => t.key.toUpperCase() === o.wasTeam.toUpperCase()) ? null : 'team-gone';
+}
+
 /** The counter of the write a move row would send next, as `issueVerdict`'s budget reads it (P7; final review F5a). An adopted row has
  *  the state's alone (its sends are the sync's). A closer's comment carries a request id, so a resend can never duplicate it (Linear
  *  answers `conflict` for one made already, which reads as made): it is exempt from the budget, and counts 0 until it is made. Its

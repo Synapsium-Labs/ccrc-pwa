@@ -2,8 +2,8 @@
 // (the records dropped "put back"), then each issue restored and each created initiative and project canceled.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adoptIssueBindingInTx, applyPlanChanges, NO_PLAN_CHANGES, type NewTicket, type PlanChanges } from '../src/coord/planStore.js';
-import { cleanMigRigs, entry, fail, leaf, migRig, OWNER, SLUG, T, U, type MigRig } from './migrationRig.js';
-import { WS } from './linearProxyRig.js';
+import { cleanMigRigs, DIRECTORY, entry, fail, leaf, migRig, OWNER, SLUG, T, U, type MigRig } from './migrationRig.js';
+import { seedSlot, WS } from './linearProxyRig.js';
 import { tx } from '../src/coord/tx.js';
 import { PUT_BACK_ISSUES_PER_TICK } from '../src/linear/migration.js';
 
@@ -222,6 +222,67 @@ describe('the migration report and put back (D-8186)', () => {
     await putBack(r, id);
     const ticket = r.plan.planOf(SLUG).epics.flatMap((e) => e.tickets).find((t) => t.id === row.after['ticketId']);
     expect(ticket?.putBackAt).not.toBeNull();
+  });
+
+  // Review fix round 1, task 5 (D-9222): a Put back whose restored team is gone from a readable slot, or whose state type is not listed.
+  const TEAM_B = [{ id: 'bbbbbbbb-1111-4000-8000-00000000000b', key: 'BBB', name: 'Team B' }];
+  // The first read of a row succeeds (it reaches the step); the fresh read after the step's answer is the one that cannot be read.
+  const unreachable = (r: MigRig) => {
+    let reads = 0;
+    r.override.current = (ask) => (ask.op === 'issueOwned' && (reads += 1) % 2 === 0 ? fail('unreachable') : undefined);
+  };
+
+  it('task 5: the restored team measurably gone from a readable slot, the fresh read showing the moved value, is listed team-gone and Put back finishes', async () => {
+    const r = await migRig();
+    r.addIssue(1); r.addIssue(2);
+    const id = await r.applied([leaf(1, 'k1'), leaf(2, 'k2')]);
+    await seedSlot(r.ccrcDir, 'a', { teams: TEAM_B });
+    await putBack(r, id);
+    const m = r.plan.migrationById(id)!;
+    expect(m.report!.putBackFailed).toEqual([expect.objectContaining({ identifier: 'AAA-2', word: 'team-gone' }), expect.objectContaining({ identifier: 'AAA-1', word: 'team-gone' })]);
+    expect(putBackAsks(r).filter((a) => a.op === 'issueUpdate')).toHaveLength(0);          // nothing was sent to Linear
+    expect(r.issues.get(U(101))!.projectId).not.toBeNull();                                  // left as the migration moved it
+    expect(r.plan.movesOf(id).filter((x) => x.kind === 'issue').every((x) => x.revertedAt !== null)).toBe(true);
+  });
+
+  it('task 5: the same with an unreadable fresh read holds the row, listing nothing, and tries again', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    const id = await r.applied([leaf(1, 'k1')]);
+    await seedSlot(r.ccrcDir, 'a', { teams: TEAM_B });
+    unreachable(r);
+    expect(r.mig.act(reportItem(r, id), id, 'put-back', null)).toEqual({ ok: true });
+    await r.until(() => r.stateOf(id) === 'put-back', 6);
+    expect(r.stateOf(id)).not.toBe('put-back');
+    expect(r.plan.migrationById(id)!.report!.putBackFailed ?? []).toEqual([]);
+    expect(r.plan.movesOf(id).filter((x) => x.kind === 'issue').every((x) => x.revertedAt === null)).toBe(true);
+    r.override.current = null;                                                                // readable again: it is given up on
+    await r.until(() => r.stateOf(id) === 'put-back', 6);
+    expect(r.plan.migrationById(id)!.report!.putBackFailed).toEqual([expect.objectContaining({ identifier: 'AAA-1', word: 'team-gone' })]);
+  });
+
+  it('task 5: an empty team list is unmeasured, not a team gone: the row holds', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    const id = await r.applied([leaf(1, 'k1')]);
+    await seedSlot(r.ccrcDir, 'a', { teams: [] });
+    expect(r.mig.act(reportItem(r, id), id, 'put-back', null)).toEqual({ ok: true });
+    await r.until(() => r.stateOf(id) === 'put-back', 6);
+    expect(r.stateOf(id)).not.toBe('put-back');
+    expect(r.plan.migrationById(id)!.report!.putBackFailed ?? []).toEqual([]);
+  });
+
+  it('task 5: no state of the restored type in the directory is NOT proof of absence (a page cap can cut the list): the row holds, nothing sent or listed', async () => {
+    const r = await migRig();
+    r.addIssue(1);
+    const id = await r.applied([leaf(1, 'k1')]);
+    const noUnstarted = { ...DIRECTORY, states: DIRECTORY.states.filter((s) => s.type !== 'unstarted') };
+    (r.deps as { directory: unknown }).directory = { get: () => noUnstarted, filledAt: () => T - 1000, projectStatusesRead: () => 'read' };
+    expect(r.mig.act(reportItem(r, id), id, 'put-back', null)).toEqual({ ok: true });
+    await r.until(() => r.stateOf(id) === 'put-back', 6);
+    expect(r.stateOf(id)).not.toBe('put-back');
+    expect(putBackAsks(r).filter((a) => a.op === 'issueUpdate')).toHaveLength(0);
+    expect(r.plan.migrationById(id)!.report!.putBackFailed ?? []).toEqual([]);
   });
 
   it("put back leaves the project's Upkeep epic in place, and inbound keeps placing into it", async () => {
