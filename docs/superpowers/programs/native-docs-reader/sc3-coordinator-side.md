@@ -42,7 +42,10 @@ by glob on the test box: **56 files, 1,780 passed and 1 skipped (1,781)**, befor
   destination read's own `ownerOf` and `recipientOf`, over the comment's own programme (`programmeFactsOf`); the transaction
   (`notifyInTx`) re-reads the comment and the binding.
 - **Three refusal words** in `DOC_COMMENT_REFUSALS`: `comment-not-yours` 404, `already-answered` 409, `not-queued` 409.
-- **The client's three rows** and **the reference page** `ccd/coordinator-skill/references/doc-comments.md`.
+- **The client's three rows** and **the reference page** `ccd/coordinator-skill/references/doc-comments.md`, named in the
+  installer's required list (`REQUIRED_REFS`, `ccd/install-coordinator-skill.sh`), which `wrapper-roster-fixture`'s I8
+  case holds equal to that directory. The first push missed the installer: that case was the fast run's one red on the
+  first tip (`server 8/12`), and the second push names the page there (`faba716586`).
 
 ### Decisions made in the build, for the review to weigh
 
@@ -128,7 +131,9 @@ On the test box, one file at a time: `doc-comments-coord` 16, `-envelope` 22, `-
 21, `mail-envelope-parse` 38, `ccrc-api` 447, `ccrc-api-closed` 52, `ccrc-api-mail-quote` 16, `coordinator-skill` 291,
 `skill-size-ratchet` 32, `install-coordinator-skill` 26, `refusal-status` 28, `deviation-refs` 35, `anchors` 9, `citations` 4,
 `growth-check` 63 and 3 skipped, `ownership` 15, `coord-policy-rings` 23; the rings directory **12 files, 138**; the
-single-definition directory **56 files, 1,780 and 1 skipped**. All passed.
+single-definition directory **56 files, 1,780 and 1 skipped**. All passed. That list did not hold
+`wrapper-roster-fixture`, which the first push's fast run found red (the installer's required list lacked the new page);
+after the fix it is **18 passed (18)**, and `install-coordinator-skill` stays 26.
 
 Compile checks, local, after installing the agent, design-system and app packages from their lockfiles, with
 `GOMEMLIMIT=1GiB GOGC=20` and `--checkers 1`: the server's own project, exit 0; the tests project
