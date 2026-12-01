@@ -185,8 +185,9 @@ function topmostLayer(panel: HTMLElement): boolean {
 /** THE SHEET OWNS FOCUS (D-5931, spec §2.4 (b)). In on open, trapped while open (Radix's modal scope), back to the
  *  opener on close. One owner: no caller moves the focus into or out of a sheet.
  *
- *  It moves the focus on exactly two events, and never again while open, so a child that takes the focus later
- *  (xterm on its socket's open) keeps it:
+ *  It moves the focus at three points only: on open, on close, and back from a frame outside the sheet when the window
+ *  blurs (the effect below). It never moves it otherwise while open, so a child that takes the focus later (xterm on
+ *  its socket's open) keeps it. The move on open comes from one of two events:
  *  - THE PANEL MOUNTS WHILE OPEN (the returned callback ref, stable, so it fires on a mount and on nothing else).
  *    A first open mounts the panel one pass after the opening commit (Radix's `Portal` waits for a layout effect of
  *    its own), and so does every open of a sheet whose parent mounts it already open (`UpdateMoveSheet`). Child refs
@@ -296,7 +297,7 @@ function useSheetFocus(
     event.preventDefault();
     const el = panel.current;
     // The ref moved it already, or a child took it since: either way the focus is in the panel and stays (the rule
-    // above: never again while open).
+    // above: while open, the focus moves only back from an outside frame when the window blurs).
     if (el !== null && isOpen.current && !el.contains(document.activeElement)) focusIn(el);
   }, [focusIn]);
   return useMemo(() => ({ panelRef, openAutoFocus }), [panelRef, openAutoFocus]);
