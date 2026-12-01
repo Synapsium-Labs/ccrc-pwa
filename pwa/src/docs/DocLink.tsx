@@ -8,6 +8,7 @@ import { createContext, useContext, type ComponentProps, type MouseEvent, type R
 import type { Element as HastElement } from 'hast';
 import type { DocSectionSlug, DocsRefSpec, DocsTreeOk, ReaderLayout } from '../../../shared/docs';
 import { openExternal } from '../lib/markdown';
+import { isPlainClick } from '../lib/plainClick';
 import { useDocsHost } from './browserDocsHost';
 import { DOCS_HEAD_TEXT, DOC_LINK_OUTSIDE_PAGE } from './docsText';
 import { docLinkTarget, type DetachedUrls } from './docsLinks';
@@ -46,12 +47,6 @@ export const DocLinkContext = createContext<DocLinkContextValue | null>(null);
  *  inside the anchor, because the image can be loaded no other way; its tap loads the image and does not follow the
  *  link. An inert link is a span with no action and does not set it. */
 export const DocInLinkContext = createContext(false);
-
-/** A primary-button click with no modifier: the one click `DocLink` handles in-app. A modifier or middle click is the
- *  browser's (a new tab onto `/docs/...`). */
-function isPlainClick(e: MouseEvent): boolean {
-  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
-}
 
 /** The element inside `article` whose id is `fragment`, or `fragment` percent-decoded once. The ids are compared as
  *  strings, so no selector is ever built from document text (spec 4.11 names `CSS.escape`; this needs no escaping, and
@@ -110,7 +105,9 @@ export function DocLink(p: ComponentProps<'a'> & { node?: HastElement }): ReactN
         }}><DocInLinkContext value={true}>{children}</DocInLinkContext></a>
       );
     case 'fragment':
-      return <a {...rest} href={`#${t.fragment}`} onClick={(e) => {
+      // The host's address plus the fragment, so a middle click or copy link in the drawer names the drawer's document; on the page
+      // it resolves to the same absolute address as the bare `#fragment` did.
+      return <a {...rest} href={`${host.here()}#${t.fragment}`} onClick={(e) => {
         explicit?.(t.fragment, host.here());
         scrollToFragment(e, t.fragment);
       }}>

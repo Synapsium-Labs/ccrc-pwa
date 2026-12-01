@@ -27,7 +27,7 @@ import { DocsLeaf } from '../docs/DocsLeaf';
 import { DocsReading } from '../docs/DocsReading';
 import { readerModeHandle, setReaderModeHandle } from '../docs/readerModeHandle';
 import { readerModeDocKey } from '../docs/reader/readerMode';
-import { ReaderModeContext, useReaderMode } from '../docs/useReaderMode';
+import { NO_READER_PLACES, ReaderModeContext, useReaderMode } from '../docs/useReaderMode';
 import { lazyMountReader, type ReaderDeps } from '../docs/ReaderFrame';
 import { loadReaderImages } from '../docs/reader/images';
 import { DocsPageLink, DocsTreeView } from '../docs/DocsTreeView';
@@ -209,9 +209,14 @@ export function DocsScreen(p: {
   folders?: DocsFolderLoaders;
   /** Console settings read. Fixture loaders can opt in without making a network request. */
   readSettings?: (signal: AbortSignal) => Promise<DocsAnswer<DocsSettingsResponse>>;
+  /** Where the screen is drawn (the session drawer spec 2026-11-30 4.3). `'page'`, the default, is the console's own page. On
+   *  `'drawer'` the screen sets no outside door to reader mode (`setReaderModeHandle`), hands the reader-mode hook the history port
+   *  that places nothing (`NO_READER_PLACES`), provides no reader-mode context (so the head draws no reader-mode action and no Layout
+   *  row), and tells `DocsReading` to provide no sheet portal. */
+  surface?: 'page' | 'drawer';
 }): ReactNode {
   const {
-    path, search, loaders = DEFAULT_DOCS_LOADERS, parser = DEFAULT_DOCS_PARSER,
+    path, search, loaders = DEFAULT_DOCS_LOADERS, parser = DEFAULT_DOCS_PARSER, surface = 'page',
     reader = typeof Worker === 'function' ? DEFAULT_READER : null, folders = DEFAULT_DOCS_FOLDERS,
   } = p;
   const here = path + search;
@@ -270,12 +275,17 @@ export function DocsScreen(p: {
   // Reader mode (X6 XR1.2): the hook is the screen's, so its container wraps the body in every view and the context reaches the
   // head and the body. The outside door (`r`, the palette) reads it through the handle, which is set while this screen is
   // mounted and cleared on unmount only if it is still this screen's.
-  const readerMode = useReaderMode({ doc: readerModeDocKey(page, folderPage), plainView: plainAt === here });
+  const inDrawer = surface === 'drawer';
+  const readerMode = useReaderMode({
+    doc: readerModeDocKey(page, folderPage), plainView: plainAt === here, ...(inDrawer ? { places: NO_READER_PLACES } : {}),
+  });
   const readerControls = readerMode.controls;
   useEffect(() => {
+    // The drawer has no reader mode, so it sets no outside door.
+    if (inDrawer) return undefined;
     setReaderModeHandle(readerControls);
     return () => { if (readerModeHandle() === readerControls) setReaderModeHandle(null); };
-  }, [readerControls]);
+  }, [readerControls, inDrawer]);
 
   // The default parser's worker is started on mount, so the first leaf does not wait for it (spec 4.3).
   useEffect(() => {
@@ -509,7 +519,8 @@ export function DocsScreen(p: {
   }
   const screen = (
     <DocsAssetContext value={assets}>
-      <ReaderModeContext value={readerMode.value}>
+      {/* In the drawer the value is `null`, the context's own default: no head action and no Layout row, whatever a provider above says. */}
+      <ReaderModeContext value={inDrawer ? null : readerMode.value}>
         <div className="docs-screen" data-draft-assets={draftAssets}>
           {page !== null && (
             <PrintControlContext value={printControl}>
@@ -530,7 +541,7 @@ export function DocsScreen(p: {
                 <HighlighterContext value={withPublish}>
                   <ExplicitPlaceContext value={receivePlace}>
                     {/* Always, in every view, with no key: adding the container remounts nothing (spec 4.1). */}
-                    <DocsReading reading={readerMode.container}>{body}</DocsReading>
+                    <DocsReading reading={readerMode.container} portal={!inDrawer}>{body}</DocsReading>
                   </ExplicitPlaceContext>
                 </HighlighterContext>
               </ReaderBarContext>

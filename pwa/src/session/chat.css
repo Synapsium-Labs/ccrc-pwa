@@ -19,6 +19,13 @@
   flex-direction: column;
   background: var(--bg-page);
 }
+/* The chat root takes focus from script only (`tabIndex=-1`): the session document drawer gives it the focus back when the
+   link that opened the drawer has gone (spec 2026-11-30 §6.3). It is not a control, so base.css's page-wide ring stays off
+   it, as off the main landmark (shell.css) and the fleet column (fleet.css): Chrome marks a script focus that follows a
+   keyboard action as `:focus-visible`, and the ring would draw around the whole chat pane. */
+.chat:focus-visible {
+  outline: none;
+}
 
 /* ------------------------------------------------------------------ *
  *  Header (SessionHeader) — sticky top strip, safe-area padded.       *

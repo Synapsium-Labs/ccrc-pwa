@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { prefersReducedMotion } from '@overlord/ui';
-import { replacedState } from './historyPlaces';
+import { IDX_KEY, PLACE_KEY, replacedState } from './historyPlaces';
 import { onPop } from './popstate';
 import { reloadOnMove } from './swupdate';
 
@@ -56,6 +56,27 @@ export function navigate(href: string, opts?: { replace?: boolean; from?: string
   // components, and the literal census found the copy that used to sit here.
   if (vt && !prefersReducedMotion()) vt(go);
   else go();
+}
+
+/** The session drawer's entry, and its one writer (session drawer wave 2, Task 2.3; spec 2026-11-30 section 6.4): one
+ *  `history.pushState` at the CURRENT address (no URL argument, so path, search and fragment stay), whose state is the
+ *  current one less its `docsIdx` and `docsPlace` plus `key: value`, then the same `flushSync` synthetic `popstate`
+ *  `navigate` dispatches, so the one dispatcher numbers the entry as it numbers any routed push. No view transition and
+ *  no `reloadOnMove`: the address does not change.
+ *
+ *  Its one caller is the session screen's drawer (the token it passes is minted for one opening; `session/drawerEntry.ts`
+ *  reads it back). The entry carries no `docsPlace`, so the decider (`historyPlaces.ts#decidePop`) answers every pop onto
+ *  or off it as the router's, and the subscribers run. A `pushState` the browser refuses throws: the caller decides. */
+export function pushHereWith(key: string, value: string): void {
+  const state: unknown = history.state;
+  const kept: Record<string, unknown> =
+    typeof state === 'object' && state !== null && !Array.isArray(state) ? { ...(state as Record<string, unknown>) } : {};
+  delete kept[IDX_KEY];
+  delete kept[PLACE_KEY];
+  history.pushState({ ...kept, [key]: value }, '');
+  flushSync(() => {
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
 }
 
 /** Where the app is. `path` is `location.pathname`; `search` is
