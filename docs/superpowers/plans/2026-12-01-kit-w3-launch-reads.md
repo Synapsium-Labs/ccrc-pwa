@@ -71,7 +71,7 @@ plan `docs/superpowers/plans/2026-11-30-kit-w2-live-arm.md` (D-9196 to D-9201), 
 - **ccd stays the only component that names Claude Code's flags.**
 - **Public repo hygiene:** fixtures use `lane-a`, `lane-b`, `project-a`, `pkg-a`. No real account, host or path.
 - **Growth.** `ccd/ccd` or `ccd/session-hook.sh` past the per-PR limit takes a measured waiver under a number from the
-  issued block (D-9228 to D-9231), defined in Deviations found in the commit that first names it.
+  block the coordinator issued for this PR, defined in Deviations found in the commit that first names it.
 - **Claims.** A file a peer holds gets a peer packet (`references/peer-protocol.md`) before the edit: `ccd/ccd` and
   `shared/kit.ts` (PR A); `shared/api.ts`, `ccd/session-hook.sh`, `ccd/install-session-hooks.sh` and
   `server/test/fixtures/account-deny/must-allow.json` (the rebrand phase 3 worker); `CLAUDE.md`, `server/src/auth/gate.ts`,
@@ -225,7 +225,7 @@ pin reader), its settings file `$REG/kit/run/<id>.settings.json`; `state` is `re
 
 ## Deviations found
 
-A number from the issued block (D-9228 to D-9231) is defined here only for a departure this plan does not foresee, or
+A number from the block the coordinator issued for this PR is defined here only for a departure this plan does not foresee, or
 for a growth waiver, in the commit that first names it.
 
 - **D-9228** — `ccd/ccd` grows past the per-PR limit: +59 net code lines against the merge-base (24297 to 24356), the two kit

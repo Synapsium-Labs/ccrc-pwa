@@ -133,7 +133,7 @@ describe('ccd kit-run', () => {
       return f;
     };
     const old = at('hand-000000000001.settings.json', 8);
-    // The composer's copy of a lane's own CLAUDE.md (PR A, D-9202) is the hand run's too, and goes the same way.
+    // The composer's copy of a lane's own CLAUDE.md (Kit W3 PR A) is the hand run's too, and goes the same way.
     const oldCopy = at('hand-000000000001.instructions.md', 8, '# lane instructions');
     const youngCopy = at('hand-000000000002.instructions.md', 3, '# lane instructions');
     const young = at('hand-000000000002.settings.json', 3);
