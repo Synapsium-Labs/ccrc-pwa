@@ -10,7 +10,8 @@
 // - nothing scrolls sideways (`scrollWidth - clientWidth` is 0).
 // - wave 2: "Use for new programmes" sends one PUT to `/api/flows/default`, the editor then offers "Stop using…", a pinned
 //   flow shows its pin, its delete is refused `flow-pinned` and said in words, and the list marks the default and the pin.
-// Nothing here runs a flow: waves 1 and 2 are definitions, the store, the doors, the editor, sharing and the pin only.
+// - wave 3a: a pinned flow's page reads `/api/flows/1/programmes` once and lists each programme with its step and the fact read.
+// Nothing here runs a flow: waves 1 to 3a are definitions, the store, the doors, the editor, sharing, the pin and a read.
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> CCRC_SHOTS=<a directory> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/flows-screen.browser.test.ts )`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -197,6 +198,8 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Flows screen at $width px'
       await ctx.route('**/api/flows/1', (route) => route.fulfill(route.request().method() === 'DELETE'
         ? json({ ok: false, error: 'flow-pinned', detail: 'pinned by 1 programme' }, 409)
         : json({ ...answerOf([1]), flow: pinned, isDefault })));
+      // Since wave 3a a pinned flow's page also asks for the programmes on it.
+      await ctx.route('**/api/flows/1/programmes', (route) => route.fulfill(json({ programmes: [] })));
       await ctx.route('**/api/flows/default', async (route) => {
         puts.push(`${route.request().method()} ${route.request().postData()}`);
         isDefault = (JSON.parse(route.request().postData() ?? '{}') as { flowId: unknown }).flowId === 1;
@@ -225,6 +228,40 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Flows screen at $width px'
       expect(await page.getByText('pinned by 1 programme', { exact: true }).isVisible()).toBe(true);
       expect(await page.evaluate(sideways), 'sideways scroll in the list').toBe(0);
       await shoot(page, `flows-list-default-${width}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  // Flows wave 3a: a pinned flow's page lists the programmes on it, each with the step it is on and the run fact read.
+  it('wave 3a: a pinned flow lists its programmes, each on its step with the fact it read, and nothing scrolls sideways', async () => {
+    const { ctx, page, errors } = await openFlows(width, '/flows', 'text=Template A');
+    try {
+      const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+      const pinned = { ...SUMMARY, latestVersion: 1, pinnedBy: 2 };
+      const reads: string[] = [];
+      await ctx.route('**/api/flows/1', (route) => route.fulfill(json({ ...answerOf([1]), flow: pinned })));
+      await ctx.route('**/api/flows/1/programmes', async (route) => {
+        reads.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+        await route.fulfill(json({ programmes: [
+          { slug: 'programme-a', title: 'Programme A', version: 1, position: { blockId: 'build', why: 'run 12 is working (wave 2 of 3)' } },
+          { slug: 'programme-b', title: 'Programme B', version: 1, position: { blockId: null, why: 'before the first wave' } },
+        ] }));
+      });
+      await page.goto(server!.origin + '/flows/1');
+      await page.waitForSelector('.flow-step', { timeout: 20_000 });
+      const section = page.getByText('Programmes on this flow', { exact: true });
+      await expect.poll(() => section.count()).toBe(1);
+      await section.scrollIntoViewIfNeeded();
+      await expect.poll(() => page.getByText('Programme A', { exact: true }).isVisible()).toBe(true);
+      expect(await page.getByText('v1 · Build, test first', { exact: true }).isVisible()).toBe(true);
+      expect(await page.getByText('run 12 is working (wave 2 of 3)', { exact: true }).isVisible()).toBe(true);
+      expect(await page.getByText('v1 · not on a step', { exact: true }).isVisible()).toBe(true);
+      expect(await page.getByText('before the first wave', { exact: true }).isVisible()).toBe(true);
+      expect(reads).toEqual(['GET /api/flows/1/programmes']);
+      expect(await page.evaluate(sideways), 'sideways scroll with the programmes shown').toBe(0);
+      await shoot(page, `flows-editor-programmes-${width}`);
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();
