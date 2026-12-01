@@ -393,6 +393,12 @@ describe('the user handle', () => {
     expect(a).not.toContain('box.example');
     expect(userHandleFor('other.example')).not.toBe(a);
   });
+
+  it('is this exact value: its salt is part of every key already enrolled, so a rename never reaches it', () => {
+    // The handle is a hash of a salted rpId (`webauthn.ts#userHandleFor`). A password manager files a key under it, so a new
+    // salt would give every new enrolment a second account beside the old one. The rebrand renames no salt (phase 2 pin).
+    expect(userHandleFor('box.example')).toBe('K5MdJTVn-Eca7Kru28ldzA');
+  });
 });
 
 // ── 3. the challenge store ──────────────────────────────────────────────────
@@ -685,9 +691,16 @@ describe('verifyAssertion', () => {
     const reg = withChallenge('register');
     const body = auth.register(reg.challenge);
     const enrolled = verifyRegistration(body, rp, reg.store, 10_000);
-    expect(enrolled.ok, enrolled.ok ? '' : enrolled.detail).toBe(true);
-    // The row as it sits on disk from an enrolment made under the old names, read back after the update.
-    const row = JSON.parse(JSON.stringify(auth.stored())) as StoredCredential;
+    if (!enrolled.ok) throw new Error(`enrolment refused: ${enrolled.detail}`);
+    // The row the enrolment door stores from what verifyRegistration handed back, written under the old names and read back
+    // from disk after the update: every field comes from the enrolment, none from the test's own authenticator.
+    const written: StoredCredential = {
+      credentialId: enrolled.credentialId, spkiB64url: enrolled.spkiB64url, algorithm: enrolled.algorithm,
+      rpId: rp.rpId, origin: rp.origin, signCount: enrolled.signCount, uvAtEnrollment: enrolled.uv,
+      enrolledAt: 1_000, lastUsedAt: 1_000, label: 'a key enrolled before the rename',
+    };
+    const row = JSON.parse(JSON.stringify(written)) as StoredCredential;
+    expect(row.credentialId, 'the enrolment kept the key the authenticator made').toBe(auth.stored().credentialId);
     for (const text of [JSON.stringify(body), JSON.stringify(row)]) {
       expect(text, 'no product name rides enrolment or the stored row').not.toMatch(/ccrc|overlord/i);
     }

@@ -333,7 +333,9 @@ describe('the drift pass (D-8183)', () => {
     expect(m).toHaveLength(1);
     expect(m[0]).toMatchObject({ toId: OWNER, subject: `Linear sync: drift on ticket t1 handed (${SLUG})` });
     expect(m[0]!.body).toContain(LINEAR_TEXT_PREFACE);
-    expect(m[0]!.body).toContain('who: not read by Overlord');
+    // Rebrand phase 2: the item says Overlord (above), and this mail, agent text, keeps one name until phase 3.
+    expect(m[0]!.body).toContain('who: not read by ccrc');
+    expect(m[0]!.body, 'the mail mixes no names').not.toMatch(/overlord/i);
     expect(items(r)[0]!.state).toBe('done');
     expect(r.drift.act(it!.id, 'hand', bindingId)).toEqual({ ok: false, word: 'not-open' });
     expect(mails(r).filter((x) => x.subject.includes('drift on'))).toHaveLength(1);

@@ -448,12 +448,13 @@ export class DriftPass {
   }
 
   /** The record of what changed, as an operator or a coordinator reads it: Linear's values, fenced as untrusted text; a one-way set's
-   *  line names the planned members Linear lacks (`driftEventText`). */
-  private recordBlock(bindingId: number, now: number): string {
+   *  line names the planned members Linear lacks (`driftEventText`). `product` is the name its `who:` line gives: the item says
+   *  Overlord, and the hand-over mail, agent text, keeps the old name until phase 3 renames the mail heads (rebrand design §4.1). */
+  private recordBlock(bindingId: number, now: number, product: 'Overlord' | 'ccrc' = 'Overlord'): string {
     const lines = this.deps.plan.driftEventsOf(bindingId, now - DRIFT_PERSIST.windowMs).map((e) => {
       const day = new Date(e.at).toISOString().slice(0, 10);
       const value = e.value.replace(/\s+/gu, ' ');
-      return `${day} ${driftEventText(e.field, value)} (${e.restored ? 'put back' : 'not put back'}; who: not read by Overlord)`;
+      return `${day} ${driftEventText(e.field, value)} (${e.restored ? 'put back' : 'not put back'}; who: not read by ${product})`;
     });
     return untrustedBlock(lines.join('\n'), UNTRUSTED_CAP_BYTES, 'on the drift record', LINEAR_TEXT_PREFACE);
   }
@@ -499,7 +500,7 @@ export class DriftPass {
     const kind = KIND_OF[binding.localKind];
     const subject = `Linear sync: drift on ${WORD[kind]} ${this.planKeyOf(key, binding)} handed (${key})`;
     const to = route.to === 'coordinator' ? 'you' : 'the Linear owner of its project';
-    const body = `ccrc keeps finding the ${WORD[kind]} ${this.planKeyOf(key, binding)} of ${key} changed in Linear and putting the plan's values back. The operator hands it to ${to}: decide whether the plan should change, and if it should, change the plan (the sync follows). What ccrc recorded:\n\n${this.recordBlock(bindingId, now)}`;
+    const body = `ccrc keeps finding the ${WORD[kind]} ${this.planKeyOf(key, binding)} of ${key} changed in Linear and putting the plan's values back. The operator hands it to ${to}: decide whether the plan should change, and if it should, change the plan (the sync follows). What ccrc recorded:\n\n${this.recordBlock(bindingId, now, 'ccrc')}`;
     // A hand-on ends the binding's hold on the item, so its next persistence is raised again as §7.4 says; only Keep keeps the
     // item, and with it D-8720's week of quiet (review 2394 A-1).
     const moved = coord.moveItemWithMail(itemId, 'settle', 'ccrc', { note: route.to === 'coordinator' ? 'Handed to the coordinator.' : "Handed to the project's Linear owner." }, now, ctx,

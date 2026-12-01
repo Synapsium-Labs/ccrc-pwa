@@ -673,7 +673,7 @@ and remains pending. `docs/superpowers/specs/2026-08-19-stage2-vm-gate-runbook.m
 
 A box goes public the same way its session gate arms ("The session gate"
 below): dark by default, one operator verb, and nothing privileged ever run
-by ccrc. Three arms, one decision — how much of the outside world you want
+by Overlord. Three arms, one decision — how much of the outside world you want
 involved:
 
 | mode | you bring | name | certificate | passkeys | third parties |

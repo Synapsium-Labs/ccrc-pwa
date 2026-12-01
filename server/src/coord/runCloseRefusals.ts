@@ -110,6 +110,12 @@ const WHY: Readonly<Record<RefusalReason, string>> = {
   'unknown-run': 'This run is in a state this server cannot read.',
 };
 
+/** The same sentences as the coordinator's close-refused mail carries them. Agent mail keeps the old product name until phase 3
+ *  renames the mail heads (rebrand design §4.1), so the mail reads one name throughout while the item says Overlord. */
+const MAIL_WHY: Readonly<Record<RefusalReason, string>> = Object.fromEntries(
+  Object.entries(WHY).map(([reason, why]) => [reason, why.replace(/^Overlord /u, 'ccrc ')]),
+) as Record<RefusalReason, string>;
+
 /** The step words of a refused-close item. */
 export const CLOSE_REFUSED_HOW: readonly string[] = ['Read why Overlord did not close it.', 'Take the control on this row.'];
 
@@ -204,7 +210,7 @@ export function routeRefusals(
           raised.push(coord.raiseItemWithMail(input, now, 'ccrc', (itemId) => {
             if (mailTo === null) return null;
             const mail = closeRefusedAskMail({ itemId, runId: r.run.id, runName: nameOf(coord, r.run.id),
-              why: WHY[r.reason], graceSeconds: askGraceSeconds() });
+              why: MAIL_WHY[r.reason], graceSeconds: askGraceSeconds() });
             return insertSystemMailTx(coord, null, { fromId: 'operator', toId: mailTo, runId: null, kind: 'status',
               subject: mail.subject, body: mail.body, wake: 'never' });
           }, deps.itemReach?.(input)));

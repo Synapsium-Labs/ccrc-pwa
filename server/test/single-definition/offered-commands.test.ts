@@ -5,12 +5,15 @@
 // the console: the string literals, template text and JSX text of `pwa/src` (comments and test files are left out). It
 // lives here, beside the scans that already read the console's source and the CLI, so no CI reach entry is needed.
 //
-// THE NEW NAME (rebrand phase 2, the operator's ruling of 2026-12-01). The product is Overlord now, so the scan reads
-// `Overlord`/`overlord` as a product name beside `ccrc` (`PRODUCT_NAME`): prose after it is judged as below, and a
-// command written under it is red until phase 3 places the `overlord` command (`NEW_NAME_IS_A_COMMAND`). "The Overlord",
-// with its article, is the designated session's name and is not read. Measured mutants: the new name dropped from the
-// scan (3 red: the positive control, the new-name case, the stale case), the command switch flipped (1 red), the
-// session-name skip removed (2 red).
+// THE NEW NAME (rebrand phase 2, the coordinator's ruling of 2026-12-01 on ask 956). The product is Overlord now, so the
+// scan reads `Overlord`/`overlord` as a product name beside `ccrc` (`PRODUCT_NAME`). A hit under the new name that is
+// SHAPED as a command (in backticks, in a <code>-like element, or in a command position) is red until phase 3 places the
+// `overlord` command (`NEW_NAME_IS_A_COMMAND`). Plain prose after the new name is judged exactly as plain prose after
+// `ccrc` is, by the rule below: so a prose `Overlord install` passes, as a prose `ccrc install` does, because `install`
+// is a verb that needs no subcommand. Making an unshaped `overlord <verb>` red is phase 3's, with the command itself.
+// "The Overlord" (or "the Overlord"), with its article and capital, is the designated session's name and is not read; a
+// lower-case "the overlord <word>" is. Measured mutants: the new name dropped from the scan (3 red: the positive
+// control, the new-name case, the stale case), the command switch flipped (1 red), the session-name skip removed (2 red).
 //
 // THE RULE. After the product's name and any white space (a tab, a narrow or thin space, a line wrap in JSX text), a
 // word is either
@@ -42,7 +45,8 @@
 // is not read. A command assembled from pieces at run time (`'ccrc' + ' ' + verb`, `${'ccrc'}`, a template
 // substitution between the words), split across JSX elements or `{' '}`, set by an attribute's template, written in a
 // comment or in CSS, JSON, Markdown or HTML under pwa/src, in a file whose name starts with `__` (the source walk
-// skips those transient mutants), or with a capitalised product name is not seen. Only pwa/src is read: words the
+// skips those transient mutants), or with the old name capitalised (`Ccrc`, `CCRC`) or the new one in capitals
+// (`OVERLORD`) is not seen; `Overlord` and `overlord` are read, as above. Only pwa/src is read: words the
 // server or shared/ sends are not. The dispatch is read, not the usage text.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -215,9 +219,9 @@ function hitsIn(text: string, file: string, line: number, shapedNode: boolean, t
   // Any white space between the words (review run 3901 F2): a tab, a narrow or thin space, and a line wrap in JSX text,
   // which renders as one space.
   for (const m of text.matchAll(PRODUCT_NAME)) {
-    // "The Overlord", with its article, is the designated session's name (spec 2026-11-29 §3), never the product's and
-    // never a command; the product's name takes no article.
-    if (m[1] !== 'ccrc' && /\b[Tt]he\s+$/.test(text.slice(0, m.index))) continue;
+    // "The Overlord", with its article and capital, is the designated session's name (spec 2026-11-29 §3), never the
+    // product's and never a command; the product's name takes no article. A lower-case "the overlord" is read.
+    if (m[1] === 'Overlord' && /\b[Tt]he\s+$/.test(text.slice(0, m.index))) continue;
     const ticks = ticksBefore + ticksIn(text.slice(0, m.index));
     const end = m.index + m[0].indexOf(m[2]!, m[1]!.length) + m[2]!.length;
     out.push({ file, line, text, name: m[1]!, word: m[2]!, next: m[3], shaped: shapedNode || ticks % 2 === 1, at: m.index, end });
@@ -271,12 +275,12 @@ function problem(h: Hit): string | null {
     const subs = requiredSubs(h.word);
     if (subs === null || subs.has(h.next ?? '')) return null;
     if (!h.shaped && (AFTER_VERB_PROSE[h.word] ?? []).some((s) => covers(h, s))) return null;
-    return `${where}: "ccrc ${h.word} ${h.next ?? ''}" — ccrc ${h.word} needs one of ${[...subs].join(', ')}`;
+    return `${where}: "${h.name} ${h.word} ${h.next ?? ''}" — the CLI's ${h.word} needs one of ${[...subs].join(', ')}`;
   }
-  if (h.shaped) return `${where}: "ccrc ${h.word}" is written as a command, and ccrc has no verb "${h.word}"`;
+  if (h.shaped) return `${where}: "${h.name} ${h.word}" is written as a command, and the CLI has no verb "${h.word}"`;
   if (PLAIN_WORDS.has(h.word)) return null;
   if ((COMMAND_LIKE[h.word] ?? []).some((e) => excusedBy(h, e))) return null;
-  return `${where}: ccrc has no verb "${h.word}" (${JSON.stringify(h.text.trim().slice(0, 120))}). A command: use a verb the `
+  return `${where}: "${h.name} ${h.word}": the CLI has no verb "${h.word}" (${JSON.stringify(h.text.trim().slice(0, 120))}). A command: use a verb the `
     + 'CLI has. Prose: put the word in PLAIN_WORDS, or in COMMAND_LIKE with its sentence (see the header).';
 }
 
@@ -312,9 +316,15 @@ describe('every ccrc command the console shows is one the CLI has (desktop-polis
     expect(HITS.filter((h) => h.name !== 'ccrc' && !h.shaped).length, 'prose after the new name (rebrand phase 2)').toBeGreaterThan(20);
   });
 
-  it('the new name: prose after it is judged as prose; written as a command it is red until phase 3 places `overlord`', () => {
+  it('the new name: prose after it is judged as prose after ccrc is; SHAPED as a command it is red until phase 3 places `overlord`', () => {
     expect(check("const s = 'Overlord has not read it yet.';")).toEqual([]);
     expect(check("const s = 'Overlord frobnicates the box.';")).toHaveLength(1);
+    // The message names the name it hit.
+    expect(check("const s = 'Overlord frobnicates the box.';")[0]).toContain('"Overlord frobnicates"');
+    // Prose after the new name, with a verb that needs no subcommand, passes exactly as it does after ccrc (the KNOWN
+    // WIDTH this phase keeps; an unshaped `overlord <verb>` turns red with phase 3's command).
+    expect(check("const s = 'The fleet box’s Overlord install is incomplete.';")).toEqual([]);
+    expect(check("const s = 'The fleet box’s ccrc install is incomplete.';")).toEqual([]);
     // A verb the CLI has, under the new name: red as a command (backticks, a <code>, a copy line) until phase 3.
     expect(check('const s = "Run `overlord update` on the box.";')).toHaveLength(1);
     expect(check("const e = <code>overlord update</code>;")).toHaveLength(1);
@@ -323,6 +333,8 @@ describe('every ccrc command the console shows is one the CLI has (desktop-polis
     // "The Overlord" is the designated session's name, never a command and never the product: it is not read.
     expect(check("const s = 'The Overlord frobnicates the box.';")).toEqual([]);
     expect(check("const s = 'Start the Overlord frobnicates.';")).toEqual([]);
+    // Only the capitalised name with its article is the session's: a lower-case "the overlord <word>" is read.
+    expect(check("const s = 'Ask the overlord frobnicates.';")).toHaveLength(1);
   });
 
   it('each one the console shows', () => {
