@@ -145,8 +145,14 @@ async function composerReachable(page: Page, when: string): Promise<void> {
 const focusOnFoot = (page: Page): Promise<boolean> =>
   page.evaluate((sel) => document.activeElement === document.querySelector(sel), HANDLE);
 
-/** A finger's pull from (x, y) by `dy` pixels (negative is up), in steps, through the DevTools protocol's touch events. */
-async function pull(page: Page, x: number, y: number, dy: number): Promise<void> {
+/** A finger's pull from (x, y) by `dy` pixels (negative is up), in steps, through the DevTools protocol's touch events.
+ *  A raw touch has no actionability wait, so it first waits until the point's hit target is inside `target` (a closing
+ *  sheet's exit, and the page-wide `pointer-events: none` it leaves until it ends, would take the touch otherwise). */
+async function pull(page: Page, x: number, y: number, dy: number, target: string): Promise<void> {
+  await page.waitForFunction((a) => {
+    const hit = document.elementFromPoint(a.x, a.y);
+    return hit !== null && hit.closest(a.target) !== null;
+  }, { x, y, target }, { timeout: 5_000 });
   const cdp = await page.context().newCDPSession(page);
   const steps = 12;
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
@@ -213,14 +219,14 @@ describe.each(SKINS)('the overview on a phone in %s', (skin) => {
 
         // A pull up on the foot handle opens it; a pull down on the sheet closes it.
         const g = (await foot(page)).handle!;
-        await pull(page, g.left + g.width / 2, g.top + g.height / 2, -(PULL_OPEN_PX + 28));
+        await pull(page, g.left + g.width / 2, g.top + g.height / 2, -(PULL_OPEN_PX + 28), HANDLE);
         await page.waitForSelector(SHEET);
         await page.waitForTimeout(500);
         const panel = await page.evaluate((sel) => {
           const r = document.querySelector(sel)!.getBoundingClientRect();
           return { x: r.left + r.width / 2, top: r.top, height: r.height };
         }, SHEET);
-        await pull(page, panel.x, panel.top + 20, Math.round(panel.height * 0.7));
+        await pull(page, panel.x, panel.top + 20, Math.round(panel.height * 0.7), SHEET);
         await page.waitForFunction((sel) => document.querySelector(sel) === null, SHEET, { timeout: 5_000 });
         expect(await focusOnFoot(page), 'focus on the foot handle after a pull down').toBe(true);
         await composerReachable(page, 'closed by a pull down');
