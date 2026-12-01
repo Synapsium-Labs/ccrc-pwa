@@ -27,7 +27,6 @@ import { ProjectCard } from './ProjectCard';
 import { isRunClosed } from './runWords';
 import { NO_SESSIONS_FOLD_KEY, useFolded, useLandingLineOpen, useRollupPrefs } from './foldState';
 import { useHoldView } from './useHoldView';
-import { useLandingLines } from './useLandingLines';
 import { landingLineHoldPart } from './landingLineView';
 import { useBoxClock } from './useBoxClock';
 import { cardBoxes, foldedCard } from './programmeBoxes';
@@ -91,9 +90,10 @@ export function FleetCards({ selectedId, onOpen }: {
     [sessions, projects.knownProjects, activeRuns, acks]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `roll.next` stands for `roll.now`: it moves only at a boundary.
   const rollup = useMemo(() => rollupFleet(tree, rollupPrefs, roll.now, selectedId), [tree, rollupPrefs, selectedId, roll.next]);
-  // Landing order wave 5k (D-9108): every card project's landing line, one read each on the one poll primitive. Never
-  // spelled `landing` alone (`rings/pwa-one-owner`).
-  const landingLine = useLandingLines({ projects: tree.map((g) => g.project) });
+  // Landing order wave 5k (D-9108): every card project's landing line, one read each on the one poll primitive, which
+  // the chrome holds since desktop polish wave 216 so the overview card reads the same poll. Never spelled `landing`
+  // alone (`rings/pwa-one-owner`).
+  const landingLine = chrome.landingLines;
   // Desktop polish wave 192: which blocks the operator opened (`foldState.ts`); a block's height, so its hold part, follows it.
   const landingLineOpen = useLandingLineOpen();
   // Wave 206: which cards go into the section of projects with no sessions (`splitNoSessions`), and whether it is open.

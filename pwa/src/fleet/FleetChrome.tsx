@@ -17,6 +17,8 @@ import { useUpdatesView, type UpdatesPoll } from './useUpdatesView';
 import { useProjectRows, type ProjectRowsPlane } from './useProjectRows';
 import { useActionsSheet, type ActionsSheet } from './useActionsSheet';
 import { useArchiveAll, type ArchiveAllPlane } from './ArchiveAllPlane';
+import { groupFleet } from './groupFleet';
+import { useLandingLines, type LandingLines } from './useLandingLines';
 import type { FleetStore } from '../stores/fleet';
 import { useWaitingRefetch } from '../ledgers/waitingStore';
 
@@ -51,6 +53,10 @@ export interface FleetChrome {
   /** The guarded reap flow's subject, by id only: the session is looked up fresh from the live list. */
   reapId: string | null;
   setReapId: (id: string | null) => void;
+  /** ONE `/api/landing` poll over every project the fleet's cards name (desktop polish wave 216): the project cards'
+   *  markers and the overview card's Landing section read it, so a project's line is read once however many places draw
+   *  it. Never spelled `landing` alone (`rings/pwa-one-owner`). */
+  landingLines: LandingLines;
 }
 
 const FleetChromeContext = createContext<FleetChrome | null>(null);
@@ -72,6 +78,12 @@ export function FleetChromeProvider({ store, children }: { store: FleetStore; ch
   const [addWorkspaceFor, setAddWorkspaceFor] = useState<string | null>(null);
   const [addProjectOpen, setAddProjectOpen] = useState(false);
   const [reapId, setReapId] = useState<string | null>(null);
+  // Landing order wave 5k (D-9108), lifted here from `FleetCards` in desktop polish wave 216: the projects are the ones
+  // the fleet's cards are drawn for, from the cards' own grouping (`groupFleet`, which `fleetTree` maps), so a card and
+  // its project's line always agree, and the hook re-reads only when that set changes (R4).
+  const landingProjects = useMemo(
+    () => groupFleet(sessions, projects.knownProjects).map((g) => g.project), [sessions, projects.knownProjects]);
+  const landingLines = useLandingLines({ projects: landingProjects });
   // Memoised (C6, D-6438). The provider re-renders on every fleet frame that changes a row (it reads `sessions` for
   // the actions sheet's lifecycle), and an inline object would give each of its consumers a new context value, and
   // so a render, on every one of them. Each plane is stable between changes of its own (`use*` below), so the value
@@ -79,8 +91,9 @@ export function FleetChromeProvider({ store, children }: { store: FleetStore; ch
   const value = useMemo<FleetChrome>(() => ({
     store, health, updates, projects, actions, archiveAll,
     archiveAllFor, setArchiveAllFor, newOpen, setNewOpen, newProject, setNewProject, addWorkspaceFor, setAddWorkspaceFor,
-    addProjectOpen, setAddProjectOpen, reapId, setReapId,
-  }), [store, health, updates, projects, actions, archiveAll, archiveAllFor, newOpen, newProject, addWorkspaceFor, addProjectOpen, reapId]);
+    addProjectOpen, setAddProjectOpen, reapId, setReapId, landingLines,
+  }), [store, health, updates, projects, actions, archiveAll, archiveAllFor, newOpen, newProject, addWorkspaceFor, addProjectOpen, reapId,
+    landingLines]);
   return <FleetChromeContext.Provider value={value}>{children}</FleetChromeContext.Provider>;
 }
 
