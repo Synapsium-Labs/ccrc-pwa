@@ -287,8 +287,8 @@ fi
 # (`shared/api.ts`): the mutating `ccrc account` subs, `seed`, `openrouter-management` with every sub,
 # `ccd-account-auth`, `ccd account-pane`, Read of the secret and scratch paths and `agent.env`, and
 # writes under `.auth/` and `.accounts/`, writes of the roster and its mirror, direct runs of `deploy/account-op.mjs`, and the claude.ai Linear connector's tools (`LINEAR_MCP_DENY`). `ccd` passes it to EVERY session's spawn in its one
-# `--settings`. It never names a swap path (the operator's Q8 ruling of 2026-10-19): no other `ccd`
-# rule, no bare `ccrc account`, no `env`/`printenv` rule (the hook refuses only their bare forms).
+# `--settings`. It never names a swap path (the operator's Q8 ruling of 2026-10-19): no `ccd` or `ovd` rule but
+# `account-pane`, no bare `ccrc account` or `overlord account`, no `env`/`printenv` rule (the hook refuses only their bare forms).
 # The documented second copy, held equal to the TypeScript list by iteration in `account-deny.test.ts`.
 # Written as the children's file is (byte-level converge; `--remove` leaves it, as D-5392 rules).
 ACCOUNT_DENY_FILE="$HOME/.cc-sessions/account-deny.settings.json"

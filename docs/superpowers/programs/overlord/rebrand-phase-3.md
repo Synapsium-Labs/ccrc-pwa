@@ -42,39 +42,61 @@ by a line number.
 | `shared/api.ts#ACCOUNT_DENY_RULES` | each account rule under both of ccrc's names, the pane under both of ccd's; never a bare `ovd`/`overlord account` rule, never a swap path | `rebrand-command-names.test.ts`, `account-deny.test.ts`, `install-session-hooks.test.ts` | Accident guard |
 | `ccd/install-session-hooks.sh`, `_child_deny_json` and `_account_deny_json` (the twins of the two lists above) | `for n in ccd ovd`, `for n in ccrc overlord` | `install-session-hooks.test.ts` and `account-deny.test.ts` (held equal by iteration), the census | As their TypeScript lists |
 | `ccd/session-hook.sh`, the child gate's prefilter globs | `*ovd*` and `*overlord*` beside `*ccd*` and `*ccrc*`. Without them `ovd ws-rm` never reached the jq program at all | `session-hook-rebrand-names.test.ts` case 1 | Security boundary |
-| `ccd/session-hook.sh`, `APPROVAL_FORBIDDEN_JQ`: `def CCD`, the update row, the account rows, the surface row, and `xmatch`'s name gates | both names in each | `session-hook-rebrand-names.test.ts` cases 1 and 3; `session-hook-approval-deny.test.ts` (its parity over the corpus) | Security boundary |
-| `ccd/session-hook.sh`, the quiz rows (`QZP`, the `quiz-record` row) | `(?:ccrc\|overlord)-api`, `(?:ccrc\|overlord)` | `session-hook-rebrand-names.test.ts` case 3 | Accident guard |
-| `ccd/session-hook.sh`, `CCD_DOOR_RE` and `CCD_WSADD_RE` | `(ccd\|ovd)` before `pr-admin-merge` and `ws-add` | `session-hook-rebrand-names.test.ts` case 4; the derivation cases in `session-hook-ws-add-deny.test.ts` and `session-hook-merge-deny.test.ts` | Accident guard (D-8979) |
+| `ccd/session-hook.sh`, `APPROVAL_FORBIDDEN_JQ`: `def CCD`, the update row, the account rows, the surface row, and `xmatch`'s name gates (the variable-program clauses of the update and account rows) | both names in each | `session-hook-rebrand-names.test.ts` cases 1 and 3 (case 1 holds a variable-program row for the update and account rows since fix round 1); `session-hook-approval-deny.test.ts` (its parity over the corpus); the census | Security boundary |
+| `ccd/session-hook.sh`, the quiz rows (`QZP`, and the `quiz-record` row in both its clauses: the direct form and the variable-program form) | `(?:ccrc\|overlord)-api`, `(?:ccrc\|overlord)` | `session-hook-rebrand-names.test.ts` case 3 (a variable-program row since fix round 1); the census pins both clauses | Accident guard |
+| `ccd/session-hook.sh`, `CCD_DOOR_RE` and `CCD_WSADD_RE` | `(ccd\|ovd)` before `pr-admin-merge` and `ws-add` | `CCD_WSADD_RE`: `session-hook-rebrand-names.test.ts` case 4 and the derivation case in `session-hook-ws-add-deny.test.ts`. `CCD_DOOR_RE`: the derivation case in `session-hook-merge-deny.test.ts`. The census pins both | Accident guard (D-8979) |
 | `ccd/lib/mail-hold.jq`, `mh_acts`, `mh_rawacts` and `mh_ack` | `(?:ccd\|ovd) pr-admin-merge`, `(?:ccrc\|overlord)-api … mail` | `session-hook-rebrand-names.test.ts` case 5 | Accident guard |
 | `ccd/ccrc-test`, the shell classifier (its program list, `_tprogram`, `_tcmd_heavy`) | `overlord test -- …` is the wrapper; `overlord-api` is a plain program. Without it the hook would refuse a contained `overlord test` run as bare | `session-hook-rebrand-names.test.ts` case 6 | Accident guard (an allow side) |
-| `ccd/history/lib.mjs#isHistoryCommand` | an `overlord history …` read is an echo, as a `ccrc history …` read is | `rebrand-command-names.test.ts` | Provenance, not a refusal |
+| `ccd/history/lib.mjs#isHistoryCommand` | an `overlord history …` read is an echo, as a `ccrc history …` read is | `rebrand-command-names.test.ts` | Provenance, not a refusal. A gate-code file: see below |
 | `server/test/overlord-skill.test.ts#shellShown` | a skill showing `ovd <verb>` is red, as `ccd <verb>` is | its own new case | Test-side guard |
 | `server/test/oss-metadata.test.ts`, the verb and `expose` scans | `` `overlord <verb>` `` in the public docs is checked as `` `ccrc <verb>` `` is | its own new case | Test-side guard |
-| The fixtures: `account-deny/must-allow.json` (+90 rows) and the guard corpus (+17 rows) | the swap, prefer, ls, caps and roster forms under the new names stay open, in every head form the old rows use; the forbidden forms under the new names are refused | `account-deny.test.ts` and `session-hook-account-deny.test.ts` iterate the first; `approvalguard.test.ts` and `session-hook-approval-deny.test.ts` the second | Test data. The must-allow rows went in first, so an over-match on account switching is a red row |
+| The fixtures: `account-deny/must-allow.json` (+126 rows: 90 in the build, 36 in fix round 1) and the guard corpus (+17 rows) | the swap, prefer, ls, caps and roster forms under the new names stay open, in every head form the old rows use; the forbidden forms under the new names are refused | `account-deny.test.ts` and `session-hook-account-deny.test.ts` iterate the first; `approvalguard.test.ts` and `session-hook-approval-deny.test.ts` the second | Test data. An over-match on account switching is a red row. The must-allow rows were written before the guard edits, but one commit (91df05fb5a) holds them with the guards, so the history does not show that order |
+
+**The history library is a gate-code file.** `ccd/history/lib.mjs` is one of the history programme's four gate-code files
+(`deploy/history-gate.mjs`, `GATE_CODE_FILES`), each measured as a hash of the whole file. Any edit to it makes a quiz
+record measured on the old hash read `code-changed`, so the next weekly quiz pilots again from its own allowance. That is
+the cost of this one hunk. The history programme's coordinator was asked about this exact hunk and said yes. Fix round 1
+does not change it.
+
+**The deny files' digest changes.** The new child deny rules change the managed child deny file's digest. A child spawned
+under the old file reads `history`, not current, until it respawns, renews or rolls, so its coordinator's allow for it is
+refused `deny-not-current` meanwhile (`approvalDenyFloor.ts`; the hook's allow arm); deny and hand-over still work. That is
+fail-safe, and the same one-time cost as every earlier child deny-rule addition (the `ws-add` rule's, for one).
 
 ### Mutation rows
 
-Each mutation took the new spelling out of one site, ran the named suites alone through the fleet wrapper, and was restored
-exactly. Restored, every suite was green again. Rows a to g were measured on the hook test by its author, a subagent on
-Sonnet.
+Each mutation took the new spelling out of one site, ran each suite in its row alone through the fleet wrapper, and was
+restored exactly. Restored, every suite was green again. A row's "Suites run" is the whole set it measured: a suite named
+there and not under "Red" stayed green, and a suite named in neither was not run for that row. Rows a to g were measured
+by the hook test's author, a subagent on Sonnet, during the build. Fix round 1 re-measured M1 to M8 on the merged tree
+(M3 under the key `api`, and M5 and M6 apart), and added V1 to V3 and H1 to H5.
 
-| Mutation | Red |
-|---|---|
-| (a) the child prefilter's `*ovd*` and `*overlord*` dropped | `session-hook-rebrand-names` 1 (case 1: six new-name rows) |
-| (b) the hook's `def CCD` back to `ccd` | `session-hook-rebrand-names` 2 (cases 1 and 3) |
-| (c) the hook's account row back to `ccrc` | `session-hook-rebrand-names` 2 (cases 1 and 3) |
-| (d) the hook's `def QZP` back to the old client name | `session-hook-rebrand-names` 1 (case 3) |
-| (e) `CCD_WSADD_RE` back to `ccd` | `session-hook-rebrand-names` 1 (case 4) |
-| (f) `mh_ack` back to the old client name | `session-hook-rebrand-names` 1 (case 5); `mh_acts` and `mh_rawacts` each red the same case's matching path |
-| (g) `ccd/ccrc-test`'s `_tprogram` arm without `overlord` | `session-hook-rebrand-names` 1 (case 6); the `_tcmd_heavy` arm reds its wrapped row |
-| M1 `commandNames('ccd')` without `ovd` | `rebrand-command-names` 6, `approvalguard` 6, `ccd-spawn-child-settings` 3 |
-| M2 `commandNames('ccrc')` without `overlord` | `rebrand-command-names` 8, `approvalguard` 5, `oss-metadata` 1, `account-deny` 1 |
-| M3 `commandNames('ccrc-api')` without `overlord-api` | `rebrand-command-names` 2, `approvalguard` 2 |
-| M4 the classifier's `CCD_HEAD` back to a literal `ccd` | `rebrand-command-names` 2, `approvalguard` 6 |
-| M5 and M6, together: the surface row back to the old client name, and the installer's child heads without `ovd` | `rebrand-command-names` 2 (one each), `approvalguard` 2 (M5), `install-session-hooks` 4 and `ccd-spawn-child-settings` 1 (M6) |
-| M7 the installer's account rules without `overlord` | `rebrand-command-names` 1, `account-deny` 1, `install-session-hooks` 1 |
-| M8 `isHistoryCommand` without `overlord` | `rebrand-command-names` 2 |
-| M9 `shellShown` back to `ccd` alone | `overlord-skill` 1 |
+| Mutation | Suites run | Red (failing tests) |
+|---|---|---|
+| (a) the child prefilter's `*ovd*` and `*overlord*` dropped | `session-hook-rebrand-names` | 1 (case 1: six new-name rows) |
+| (b) the hook's `def CCD` back to `ccd` | `session-hook-rebrand-names` | 2 (cases 1 and 3) |
+| (c) the hook's account row back to `ccrc` | `session-hook-rebrand-names` | 2 (cases 1 and 3) |
+| (d) the hook's `def QZP` back to the old client name | `session-hook-rebrand-names` | 1 (case 3) |
+| (e) `CCD_WSADD_RE` back to `ccd` | `session-hook-rebrand-names` | 1 (case 4) |
+| (f) `mh_ack` back to the old client name | `session-hook-rebrand-names` | 1 (case 5); `mh_acts` and `mh_rawacts` each red the same case's matching path |
+| (g) `ccd/ccrc-test`'s `_tprogram` arm without `overlord` | `session-hook-rebrand-names` | 1 (case 6); the `_tcmd_heavy` arm reds its wrapped row |
+| V1 the `quiz-record` row's variable-program clause without `overlord` | `rebrand-command-names`, `session-hook-rebrand-names` | 1, 1 |
+| V2 the update row's variable-program clause without `overlord` | `rebrand-command-names`, `session-hook-rebrand-names` | 1, 1 (case 1's variable row) |
+| V3 the account rows' variable-program clause without `overlord` | `rebrand-command-names`, `session-hook-rebrand-names` | 1, 1 (case 1's variable row) |
+| H1 the hook's update row, its direct clause without `overlord` | `rebrand-command-names`, `session-hook-rebrand-names`, `session-hook-approval-deny` | 1, 1, 1 |
+| H2 the hook's surface row without `overlord-api` | `rebrand-command-names`, `session-hook-rebrand-names`, `session-hook-approval-deny` | 1, 1, 1 |
+| H3 the `account-pane` row's variable-program gate (`xmatch`) without `ovd` | `rebrand-command-names`, `session-hook-rebrand-names`, `session-hook-approval-deny`, `session-hook-account-deny` | 1, 1 (case 1's variable row); the other two green |
+| H4 the `quiz-record` row's direct clause without `overlord` | `rebrand-command-names`, `session-hook-rebrand-names`, `session-hook-quiz-deny` | 1, 1; the third green |
+| H5 `CCD_DOOR_RE` without `ovd` | `rebrand-command-names`, `session-hook-rebrand-names`, `session-hook-merge-deny` | 1; green; 1 (its derivation case) |
+| M1 `commandNames('ccd')` without `ovd` | `rebrand-command-names`, `approvalguard`, `account-deny`, `install-session-hooks`, `ccd-spawn-child-settings`, `oss-metadata`, `session-hook-approval-deny` | 6, 6, 1, 5, 3; `oss-metadata` green; 1 |
+| M2 `commandNames('ccrc')` without `overlord` | the same seven | 9, 5, 1, 5, 2, 1, 1 |
+| M3 `commandNames('api')` without `overlord-api` | the same seven | 3, 2; the next four green; 1 |
+| M4 the classifier's `CCD_HEAD` back to a literal `ccd` | `rebrand-command-names`, `approvalguard`, `account-deny`, `session-hook-approval-deny` (the four that import the classifier) | 2, 6; `account-deny` green; 1 |
+| M5 the classifier's surface row back to the old client name alone | the same four | 1, 2; `account-deny` green; 1 |
+| M6 the installer's child heads without `ovd` | `rebrand-command-names`, `install-session-hooks`, `ccd-spawn-child-settings`, `account-deny` | 1, 4, 1; `account-deny` green |
+| M7 the installer's account rules without `overlord` | the same four | 1, 1; `ccd-spawn-child-settings` green; 1 |
+| M8 `isHistoryCommand` without `overlord` | `rebrand-command-names`, `history-lib` | 2; `history-lib` green |
+| M9 `shellShown` back to `ccd` alone (measured in the build) | `overlord-skill` | 1 |
 
 ## The guards that do not learn the names, and why
 
@@ -90,13 +112,28 @@ Sonnet.
 | `WRITING_FORMS`, `_ccrc_operator_only`, the prune and build rows, `UPRE`, and the peers and claims readers | They key on a verb, an environment variable or a path, never on the command's name |
 | The reasons the hook and the classifier print (`ccd ws-rm`, `ccrc update, rollback or rollout` and the rest) | Labels of the act, shared by both names, and the hook's and the classifier's one vocabulary. A refusal of `ovd ws-rm` reads "this call runs `ccd ws-rm`", which names the same act; the reasons move with the text in C1 |
 
+### Sites that match a name and open nothing (review 4554, A3)
+
+The review found these sites, which match a command by name and are listed in neither table above. None leaves a forbidden
+act reachable under a second name.
+
+| Where | Why it opens nothing |
+|---|---|
+| `ccd/ccd-entry.py`, `ENTRY_SUFFIX` and `is_protected` | The protected check keys on the verb, not on the name the launcher was called by. `ovd` placed as a symlink to the installed file resolves to `.../.local/bin/ccd` and runs protected; placed as a copy, it refuses `entry-layout`. PR B carries it: if `ovd` is ever placed as a copy, the suffix check must accept it |
+| `ccd/ccrc`, `_inst_legacy_verified_parent` | It reads its parent's argv to recognise an older release's updater, so that release's verified install is recorded as verified. That older release never calls itself `overlord`. A parent under the second name reads as not that updater, so the install is recorded `unsigned`: the stricter answer, not a wider one |
+| `ccd/ccrc`, the uninstall scan's exclusion list (`case "$name" in ccd\|ccrc\|…`) | It keeps the tree's own executables from being taken for wrappers. Nothing places `ovd` or `overlord` yet. At placement `install-census.test.ts` requires this list, `_inst_bins` and `TOOLCHAIN_EXECUTABLES` to be equal, so PR B must add them |
+| `deploy/gen-wrappers.mjs`, `TOOLCHAIN_EXECUTABLES` | The same set, on the generator's side. The same census forces it at placement |
+| `ccd/ccrc-doctor-checks`, `CCRC_SESSION_COMMANDS` | Doctor asks whether a session can call these bare. It is a health read and refuses nothing; the second names join it with placement |
+| `ccd/session-hook.sh`, the history card's `describe` line and `HISTORY_CARD_RE` | The hook writes that card itself with the old name and matches its own text. A reader of the card runs a history read, which is an echo under either name |
+| `ccd/session-hook.sh`, the test slice arm's `command -v ccrc` | It asks whether the wrapper is installed before asking it to classify a command. The wrapper keeps its old name, and its classifier reads `overlord test` (row above) |
+
 ## Departures
 
 - **`replay-spellings-after-placement`.** The plan listed the history replay driver's allow list
-  (`deploy/history-replay.mjs#allowedToolSpellings`) as G14. It is not a guard but an allow list, and each spelling there
+  (`deploy/history-replay.mjs#allowedToolSpellings`) among the guards. It is not a guard but an allow list, and each spelling there
   drives a live probe job (`spelling-N`) that asks Claude Code's matcher to run that spelling. An `overlord history`
   spelling can only be probed once `overlord` exists, so it joins C1, after placement.
-- **`offered-commands-flip-with-placement`.** The plan's G17, the console's offered-commands guard
+- **`offered-commands-flip-with-placement`.** The console's offered-commands guard
   (`server/test/single-definition/offered-commands.test.ts`, `NEW_NAME_IS_A_COMMAND`), already reads the new product name
   since phase 2. Its flip, its three red cases turning clean and the unshaped `overlord <verb>` case carried from phase 2
   are the placement's own switch, so they land in PR B with the command they describe.
@@ -105,7 +142,10 @@ Sonnet.
   dropped: the classifier imports `commandNames`, and the behaviour cases prove every name it lists is refused.
 - **`must-allow-twins-one-per-form`.** The must-allow file had 291 rows. Rather than double them (each row runs the hook
   three times), the twins are one row per head form and verb (bare, env-prefixed, chained, `bash -c`, path-qualified,
-  `$HOME` and absolute paths, a variable program, the detached swap), 90 rows.
+  `$HOME` and absolute paths, a variable program, the detached swap). The build added 90 rows; the review counted 36 head
+  forms still missing (plain swap 9, detached swap 16, prefer 9, two calls in one command 2), and fix round 1 added them.
+  Each old head form now has a twin. The 120 old rows still without one are flag variants of a form that has one
+  (`--interrupt`, `--cross-pool`, `--force`).
 - **`api-key-not-a-kebab-word`.** The first push's fast run found two defects the local runs had not reached. The first
   was a quoted `'ccrc-api'` in `server/src/coord/approvalguard.ts`, which the rejection-table census
   (`mail-routes.test.ts`) reads as an undeclared refusal code. The fix: `commandNames` takes the key `api` for the box
@@ -114,7 +154,7 @@ Sonnet.
 - **Conflict with #3913, by peer packet.** #3913's session held the hook, the installer, `shared/api.ts` and the
   must-allow file. It answered yes to the unified diff before any edit. It measured that every hunk applies to its tip but
   the must-allow file's tail, which both pull requests append to; whichever lands second keeps both row sets and one
-  closing bracket.
+  closing bracket. #3913 landed first, and fix round 1 absorbed `main` with `git merge`, keeping both row sets.
 
 ## Hook refusals met while building
 

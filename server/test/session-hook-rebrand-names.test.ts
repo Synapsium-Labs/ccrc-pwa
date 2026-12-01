@@ -82,6 +82,9 @@ describe('1. a child is refused the SAFETY verbs under either name', () => {
     ['account-pane', (c) => `${c} account-pane --id lane-x`, ACCOUNT('ccd account-pane')],
     ['the client\'s approval verb', (_c, _r, a) => `${a} approvals list`, SURFACE],
     ['an account-pane held in a variable', (c) => `X=${c}; $X account-pane`, ACCOUNT('ccd account-pane')],
+    // The variable-program clauses of the update and account rows (review 4554 F1): the name held in a variable, then the verb.
+    ['update held in a variable', (_c, r) => `C=${r}; $C update`, VERB('ccrc update, rollback or rollout')],
+    ['account add held in a variable', (_c, r) => `C=${r}; $C account add --id lane-x`, ACCOUNT('ccrc account add')],
   ];
   it('every row is denied with its own reason, old names and new names alike', () => {
     const misses: string[] = [];   // every miss is listed, so a red run names each row the guard lost
@@ -126,6 +129,8 @@ describe('3. a top-level session is refused the account and quiz acts under eith
     for (const build of [
       (_c: string, _r: string, a: string) => `${a} quiz record --id 12`,
       (_c: string, r: string) => `${r} quiz-record --report r.json --confirm`,
+      // The row's variable-program clause (review 4554 F1): the name held in a variable, then the verb.
+      (_c: string, r: string) => `C=${r}; $C quiz-record --report r.json`,
     ]) {
       for (const id of [TOP, CHILD]) {
         for (const [names, command] of BOTH(build)) {

@@ -149,6 +149,7 @@ describe('the bash and jq copies are held equal to commandNames', () => {
     expect(line(hook, '"surface\\tthe approval surface"')).toContain(`(?:${commandNames('api').join('|')}|`);
     expect(line(hook, 'def QZP: ')).toContain(`WB + "${alt('ccrc')}-api[`);
     expect(line(hook, '"quiz\\tccrc quiz-record"')).toContain(`WB + "${alt('ccrc')}[`);
+    expect(line(hook, '"quiz\\tccrc quiz-record"')).toContain(`(test(WB + "${alt('ccrc')}" + NW) and test(EXPV + QZR))`);   // the variable-program clause
     expect(line(hook, 'CCD_DOOR_RE=${GH_MERGE_RE')).toContain(`?${ere('ccd')}[ \\t]+pr-admin-merge`);
     expect(line(hook, 'CCD_WSADD_RE=${GH_MERGE_RE')).toContain(`?${ere('ccd')}[ \\t]+ws-add`);
   });
@@ -185,5 +186,8 @@ describe('the bash and jq copies are held equal to commandNames', () => {
   // `commandNames`, and the behaviour cases above prove every name it lists is refused or written.
   it('the client\'s first name is the one the guards above were written for', () => {
     expect(API).toBe('ccrc-api');
+    // The hook's prefilter glob, QZP and mail-hold's mh_ack spell the client as ccrc's name plus `-api` (that is their text),
+    // so the census lines for them build it from commandNames('ccrc'); this ties those lines to commandNames('api') too.
+    expect(commandNames('api')).toEqual(commandNames('ccrc').map((n) => `${n}-api`));
   });
 });
