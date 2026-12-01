@@ -21,7 +21,14 @@ import { SessionSection } from './SessionSection';
 import { TasksSection } from './TasksSection';
 import './inspector.css';
 
-export function OverviewSections({ view, landingSlot = null }: { view: SessionHeaderView; landingSlot?: ReactNode }): ReactNode {
+export function OverviewSections({ view, landingSlot = null, strips = true }: {
+  view: SessionHeaderView;
+  landingSlot?: ReactNode;
+  /** Whether the card holds the task, mail and helpers lists (`overviewHoldsStrips`): false on a phone, where the chat's
+   *  strips hold them and the sheet draws the rest in this order (wave C, the coordinator's ruling Q3 on C2), so each is
+   *  mounted once at every width. */
+  strips?: boolean;
+}): ReactNode {
   return (
     <>
       <OverviewDoorsSection view={view} />
@@ -30,9 +37,9 @@ export function OverviewSections({ view, landingSlot = null }: { view: SessionHe
       <ProgrammeSection view={view} />
       <PrSection />
       {landingSlot}
-      <TasksSection fold />
-      <MailSection fold />
-      <HelpersSection fold />
+      {strips && <TasksSection fold />}
+      {strips && <MailSection fold />}
+      {strips && <HelpersSection fold />}
       <RoutingSection />
       <LaneSection />
     </>

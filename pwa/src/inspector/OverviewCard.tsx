@@ -20,26 +20,38 @@
 //   - Click-through: a CAPTURE `pointerdown` on the chat closes the card and never prevents or stops the event, so the
 //     press still does what it does (no scrim). The Overview button is the one exception: it toggles the card itself.
 //
-// While placed (column or float, open or folded) it publishes `{ placement, open, toggle }` (`overviewTarget.ts`) for the
-// command layer and the header's Overview button. The phone's sheet is wave C: there it draws nothing and publishes
-// nothing, and the strips stay in the chat.
+// THE SHEET (a phone; plan wave C, task C2, and the coordinator's rulings on C2, wave 215): closed on arrival and on every
+// entry, as the float. The handle above the composer (`OverviewHandle`, mounted by the session screen) opens it by a tap or
+// an upward pull, and `i` opens it; it is `@ccrc/ui`'s modal `Sheet`, titled Overview, whose body opens with the same
+// handle, expanded, which a tap closes (Q1), then the column's sections in the column's order less Tasks, Mail and Helpers,
+// which stay in the chat's strips (`overviewHoldsStrips`, Q3). A pull down, the scrim and Escape close it too (the Sheet's);
+// `i` under it does nothing, because the shortcut layer holds every key under an open dialog (D-5457, Q2). The Sheet owns
+// the focus: before an open the foot handle takes it, so the Sheet reads the handle as its opener and gives the focus back
+// there on every close, however the sheet was opened.
+//
+// At every placement it publishes `{ placement, open, toggle }` (`overviewTarget.ts`) for the command layer, the header's
+// Overview button at a desk and the handle on a phone (`overviewDoor`).
 //
 // The card is a `<section aria-label="Overview">` inside `main`, never an `<aside>` nested in it (axe's
 // `landmark-complementary-is-top-level`).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import { Icon } from '@ccrc/ui';
+import { Icon, Sheet } from '@ccrc/ui';
 import { commandDoor } from '../command/door';
 import { useSessionHeaderView, type SessionHeaderProps } from '../session/SessionHeader';
 import { focusShownLandmark } from '../skins/frame';
+import { OverviewHandle } from './OverviewHandle';
 import { OverviewSections } from './OverviewSections';
-import { overviewOpensOn, type OverviewPlacement } from './overviewPlacement';
+import { overviewHoldsStrips, overviewOpensOn, type OverviewPlacement } from './overviewPlacement';
 import { OVERVIEW_ID, usePublishOverviewTarget } from './overviewTarget';
 import './overview.css';
 
 /** Every door to `toggle-overview`: the header's Overview button first (it precedes the card in the pane), then a folded
  *  column's unfold door. */
 const DOOR = "[data-command='toggle-overview']";
+
+/** The handle above the composer (the session screen's, inside the chat), never the open sheet's own. */
+const FOOT_HANDLE = '.chat .overview-handle';
 
 /** Put focus on the Overview button, never on the body: the card it was in is about to close. Where no header places the
  *  button, the landmark that is on screen. */
@@ -63,24 +75,33 @@ export function OverviewCard({ inputs, placement, chatRef }: {
 }): ReactNode {
   const view = useSessionHeaderView(inputs);
   // Open or folded, one answer per placement (the coordinator's ruling 1, fix round 1): the column's stands for the whole
-  // visit, across live crossings; the float's is set to its opening rule again each time the pane enters the float.
-  const [shown, setShown] = useState(() => ({ column: overviewOpensOn('column'), float: overviewOpensOn('float') }));
+  // visit, across live crossings; the float's and the sheet's are set to their opening rule again each time the pane
+  // enters them.
+  const [shown, setShown] = useState(() => ({
+    column: overviewOpensOn('column'), float: overviewOpensOn('float'), sheet: overviewOpensOn('sheet'),
+  }));
   const [at, setAt] = useState(placement);
   if (at !== placement) {
     setAt(placement);
-    if (placement === 'float') setShown((s) => ({ ...s, float: overviewOpensOn('float') }));
+    if (placement !== 'column') setShown((s) => ({ ...s, [placement]: overviewOpensOn(placement) }));
   }
-  const open = placement === 'sheet' ? false : shown[placement];
+  const open = shown[placement];
   const cardRef = useRef<HTMLElement | null>(null);
 
   const toggle = useCallback((): void => {
-    if (placement === 'sheet') return;
-    // With focus inside, the card's controls (or the folded rail's door) are about to go, so focus goes to the button.
-    if (cardRef.current?.contains(document.activeElement) === true) focusOverviewDoor();
+    if (placement === 'sheet') {
+      // The Sheet owns the focus and gives it back to its opener: the foot handle takes it before an open, so every close
+      // returns there, whether a tap, a pull or `i` opened it.
+      if (!open) document.querySelector<HTMLElement>(FOOT_HANDLE)?.focus({ preventScroll: true });
+    } else if (cardRef.current?.contains(document.activeElement) === true) {
+      // With focus inside, the card's controls (or the folded rail's door) are about to go, so focus goes to the button.
+      focusOverviewDoor();
+    }
     setShown((s) => ({ ...s, [placement]: !s[placement] }));
-  }, [placement]);
+  }, [placement, open]);
+  const closeSheet = useCallback((): void => { setShown((s) => ({ ...s, sheet: false })); }, []);
 
-  const target = useMemo(() => (placement === 'sheet' ? null : { placement, open, toggle }), [placement, open, toggle]);
+  const target = useMemo(() => ({ placement, open, toggle }), [placement, open, toggle]);
   usePublishOverviewTarget(target);
 
   useEffect(() => {
@@ -107,7 +128,22 @@ export function OverviewCard({ inputs, placement, chatRef }: {
     };
   }, [placement, open, chatRef]);
 
-  if (placement === 'sheet') return null;
+  if (placement === 'sheet') {
+    return (
+      <Sheet open={open} onClose={closeSheet} title="Overview" eyebrow={<OverviewHandle />} className="overview-sheet">
+        <section
+          id={OVERVIEW_ID}
+          ref={cardRef}
+          className="overview overview--sheet"
+          aria-label="Overview"
+          data-placement="sheet"
+          data-open="true"
+        >
+          <OverviewSections view={view} strips={overviewHoldsStrips(placement)} />
+        </section>
+      </Sheet>
+    );
+  }
   if (!open) {
     if (placement === 'float') return null;
     return (
@@ -141,7 +177,7 @@ export function OverviewCard({ inputs, placement, chatRef }: {
       data-placement={placement}
       data-open="true"
     >
-      <OverviewSections view={view} />
+      <OverviewSections view={view} strips={overviewHoldsStrips(placement)} />
     </section>
   );
 }

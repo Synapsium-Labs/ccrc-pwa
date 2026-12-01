@@ -78,6 +78,46 @@
   box-shadow: var(--elev-pop);
 }
 
+/* THE HANDLE on a phone (plan wave C, task C1): a full-width row of its own between the strips and the composer, in the
+   chat's flow, so it covers neither the composer nor the last transcript row; a tap target at the tap floor. It takes no
+   page gesture (`touch-action: none`): an upward pull is the handle's (`pullOpens`), never a scroll of the page. Its ink is
+   grounded beside it on the chat's own --bg-page (the open sheet's copy on the sheet's --bg-sheet, below). */
+.overview-handle {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  background: var(--bg-page);
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: var(--fs-meta);
+  touch-action: none;
+  cursor: pointer;
+}
+.overview-handle-grip {
+  width: var(--sp-8);
+  height: var(--sp-1);
+  border-radius: var(--r-full);
+  background: var(--edge-strong);
+}
+/* In the open sheet: its first row, on the sheet's ground, in the sheet's ink (the eyebrow's case and tracking left
+   aside: the row holds a glyph). */
+.overview-sheet .overview-handle {
+  background: var(--bg-sheet);
+  color: var(--ink-secondary);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.overview--sheet {
+  background: var(--bg-sheet);
+}
+
 /* The card's own pieces the inspector sheet left unstyled (review 4450's note): the count beside a heading, the fold's
    door, the Overview doors and the Session section's chips. */
 .overview .insp-count {

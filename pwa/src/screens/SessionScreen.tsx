@@ -42,7 +42,8 @@ import { SessionChromeInputs, SessionHeader, type SessionHeaderProps } from '../
 import { useFrameSet } from '../skins/frame';
 import { HelpersStripFor } from '../inspector/HelpersSection';
 import { OverviewCard } from '../inspector/OverviewCard';
-import { overviewHoldsStrips, overviewPlacement } from '../inspector/overviewPlacement';
+import { OverviewHandle } from '../inspector/OverviewHandle';
+import { overviewDoor, overviewHoldsStrips, overviewPlacement } from '../inspector/overviewPlacement';
 import { useMeasured } from '../lib/useMeasured';
 import { useDesk } from '../lib/useMediaQuery';
 import { SessionFlows, type SessionActions } from '../session/SessionFlows';
@@ -796,6 +797,11 @@ export function SessionScreen({
             directly above the prompt you're about to type into. */}
         {!cardHoldsStrips && <TaskStrip tasks={tasks} untouchedFor={staleFor(tasksTouchedAt, Date.now())} />}
       </div>
+
+      {/* The overview card's handle on a phone (session overview card, plan wave C): a keyed child of its own between the
+          strips and the composer, so it never covers either and the composer keeps its node as it comes and goes. A tap or
+          an upward pull opens the card's sheet. */}
+      {overviewDoor(placement) === 'handle' && <OverviewHandle key="overview-handle" />}
 
       {/* Plain measuring shell so ToastHost's --composer-h offset has something
           to observe — Composer.tsx itself carries no ref to forward. */}
