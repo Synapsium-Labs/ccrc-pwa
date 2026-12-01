@@ -151,10 +151,15 @@ const OVERLORD_BOARD_LANES = lanesIn(OVERLORD_BOARD_SRC);
  *  lane (a dual-credential read, IN EXEMPT) and the Seen door is the operator's, behind the account gate: `ACT_DOORS`. */
 const ACT_SRC = read('server/src/coord/overlordActRoutes.ts');
 const ACT_LANES = lanesIn(ACT_SRC);
-const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES];
+/** The coordinator's doors of comments on a document section (spec 2026-11-30 §7, SC3), a routes file of its own, registered from
+ *  `server.ts`: three box-token machine lanes (the list, the read and the answer), each handler opening with its own
+ *  `requireMailToken(req` check, then attribution and `claimsProgramme`. The reader's doors beside them are no lanes. */
+const DOC_COMMENT_COORD_SRC = read('server/src/coord/docCommentsCoordRoutes.ts');
+const DOC_COMMENT_COORD_LANES = lanesIn(DOC_COMMENT_COORD_SRC);
+const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES];
 /** The box-token machine lanes gate.ts counts first (#1444, PL3): the coordination routes, the Linear proxy's and the programme
  *  ledgers', before `/api/notify`, `/api/pools/epoch` and the update projection read join them in the total. */
-const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES];
+const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES];
 
 /** The one session-only write that cannot be harvested, with the reason stated so
  *  it is a recorded exception rather than a retyped list. `SESSION_ONLY` lives in
@@ -405,7 +410,10 @@ const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
   // The coordinator's request doors (Overlord W2 coordinator doors): POST /api/requests/:id/ack, /decline, /blocked and /failed, box-token lanes in the request routes file: one hundred and thirteen in all.
   'one hundred and ten', 'one hundred and eleven', 'one hundred and twelve', 'one hundred and thirteen',
   // The act read (Overlord W2, act reads A): GET /api/acts, a dual-credential box-token lane in the act routes file: one hundred and fourteen in all.
-  'one hundred and fourteen'];
+  'one hundred and fourteen',
+  // The coordinator's comment doors (section comments SC3): GET /api/programmes/:slug/doc-comments, POST /api/doc-comments/:id/read
+  // and /answer, box-token lanes in the comment coordinator routes file: one hundred and seventeen in all.
+  'one hundred and fifteen', 'one hundred and sixteen', 'one hundred and seventeen'];
 // D-2168: LONGEST FIRST, not numeric order. A JS alternation is leftmost-first,
 // so with `twenty` ahead of `twenty-one` the shorter branch wins and `\b` ends
 // the match at the hyphen — `twenty-one` scanned as `twenty`, and `twenty-two`
@@ -599,7 +607,12 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
     // …and the frames read's one (Desktop polish wave 187), credited to its own route, not to the status read above it.
     expect(TESTBOX_FRAMES_LANES, 'the frames read lost its composed box-token check, or the check is credited to another route')
       .toEqual(['GET /api/testbox/frames']);
-    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length);
+    // …and the coordinator's comment doors' three (spec 2026-11-30, SC3), a file that registers nothing else.
+    expect(DOC_COMMENT_COORD_LANES, 'coord/docCommentsCoordRoutes.ts lost a box-token lane, or gained a door with no census row')
+      .toEqual(['GET /api/programmes/:slug/doc-comments', 'POST /api/doc-comments/:id/read', 'POST /api/doc-comments/:id/answer']);
+    expect(registrationsIn(DOC_COMMENT_COORD_SRC).map((r) => r.key), 'coord/docCommentsCoordRoutes.ts registers a route that is not a box-token lane')
+      .toEqual(DOC_COMMENT_COORD_LANES);
+    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length + DOC_COMMENT_COORD_LANES.length);
     expect(UNGATED_DOORS.length, 'the door list collapsed').toBeGreaterThan(3);
   });
 
@@ -1557,17 +1570,18 @@ describe('the docs surface: twenty session-gated doors, no box token, no /docs r
 
 // ── comments on a document section: the reader's doors (spec 2026-11-30-docs-section-comments-design.md §8, §10) ──────
 //
-// `server/src/coord/docCommentsRoutes.ts` registers the reader's doors: the destination read (SC1), and the send and the
-// console's list (SC2). Each is session-gated
+// `server/src/coord/docCommentsRoutes.ts` registers the reader's doors: the destination read (SC1), the send and the
+// console's list (SC2), and Notify (SC3). Each is session-gated
 // behind the account gate, NOT EXEMPT, and consults no box token, so the census is the docs surface's: every registration
 // the file holds is a door in `DOC_COMMENT_READER_DOORS`, in both directions, and the file is no lane source. Like the docs
-// doors it joins neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so no number word moves; the send (SC2) writes `coord.db` with no
-// box token, and the sentence that names the three doors in CLAUDE.md's box-token bullet lands in a pull request of its own once
-// the coordinator's side (SC3) is on main. The coordinator's doors (SC3) live in another file, as lanes.
+// doors it joins neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so no number word moves; the send (SC2) and Notify (SC3) write
+// `coord.db` with no box token, and the sentence that names the reader's doors in CLAUDE.md's box-token bullet lands in a pull
+// request of its own after SC3. The coordinator's doors (SC3) live in another file, as lanes (`DOC_COMMENT_COORD_LANES`).
 describe('comments on a document section: the reader doors are session-gated, no box token (spec 2026-11-30 §10)', () => {
   const READER_SRC = read('server/src/coord/docCommentsRoutes.ts');
   /** Hand-kept for the NAMES only: the case below derives the same set from the file and compares in both directions. */
-  const DOC_COMMENT_READER_DOORS = ['GET /api/doc-comments/destination', 'POST /api/doc-comments', 'GET /api/doc-comments'];
+  const DOC_COMMENT_READER_DOORS = ['GET /api/doc-comments/destination', 'POST /api/doc-comments', 'GET /api/doc-comments',
+    'POST /api/doc-comments/:id/renotify'];
   const pathOf = (k: string): string => k.slice(k.indexOf(' ') + 1);
 
   it('DOC_COMMENT_READER_DOORS is exactly what the reader file registers, in both directions', () => {

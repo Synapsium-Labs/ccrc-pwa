@@ -294,6 +294,10 @@ const NOT_REFUSED: Readonly<Record<string, readonly [DoorClass, string]>> = {
   'POST /api/requests/:id/decline': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
   'POST /api/requests/:id/blocked': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
   'POST /api/requests/:id/failed': ['programme-ownership', 'attribution, then `claimsProgramme` of the request\'s owner'],
+  // The coordinator's comment doors (spec 2026-11-30 §7, SC3): the caller must lead the comment's programme at the call; a
+  // missing comment, another programme's, or one of a programme it no longer leads is `comment-not-yours`.
+  'POST /api/doc-comments/:id/read': ['programme-ownership', 'attribution, then `claimsProgramme`'],
+  'POST /api/doc-comments/:id/answer': ['programme-ownership', 'attribution, then `claimsProgramme`'],
   'POST /api/leases/:lease/retain': ['lease-ownership', '`decideRetain` refuses `not-lease-parent`'],
   'POST /api/runs/:id/dispatch': ['launch-profile', 'box token only; the body carries no caller identity (residual, question 8)'],
   'POST /api/runs/:id/close': ['launch-profile', 'box token only; no caller identity (residual)'],
