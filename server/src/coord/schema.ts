@@ -5086,13 +5086,39 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 148: user_version 147 -> 148 ──────────────────────────────────────────
+  // Comments on a document section, the accepted record (native Docs reader wave 81, SC2; spec
+  // `docs/superpowers/specs/2026-11-30-docs-section-comments-design.md` §6; D-9225). ONE TABLE, `doc_comments`, whose states are
+  // times: `at` (Queued), `readAt` (Read), `answeredAt` (Answered), `erasedAt` (the words, the answer and both digests cleared by
+  // age, the row kept). The spec's `pin` is stored as its parts, the committed pin's `section`, `path`, `pinCommit` and `pinRef`
+  // (a draft-origin comment stores the pin derived from its head), so the console's list filters by place in SQL. `requestId` is
+  // unique on its own (S9: not scoped to a sign-in). `mailId` is NULL only inside the accepting transaction, between the row and
+  // its notice. ONE writer, `coord/docCommentsStore.ts`; no route and no lane holds the handle.
+  //
+  // ONE NEW TABLE: an older build opening a file at this entry's version takes rule 3 (it warns, reads as-is and migrates
+  // nothing); no statement of its names this table, so its comments are neither erased nor reachable while it runs. Agreed with
+  // the Linear rollout (#3952), which carries its own entry: whichever lands second takes the next slot by position, so this is
+  // 149 if that one lands first. RE-MEASURE the slot before merge (it must print 147 before this entry is counted as 148):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE doc_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, requestId TEXT NOT NULL, actor TEXT NOT NULL,
+    project TEXT NOT NULL, section TEXT NOT NULL, path TEXT NOT NULL, pinCommit TEXT NOT NULL, pinRef TEXT NOT NULL,
+    line INTEGER NOT NULL, lineEnd INTEGER NOT NULL, level INTEGER NOT NULL, label TEXT NOT NULL,
+    text TEXT, textDigest TEXT, program TEXT NOT NULL, sentTo TEXT NOT NULL, sentToUuid TEXT NOT NULL, mailId INTEGER,
+    notifiedAt INTEGER NOT NULL, at INTEGER NOT NULL, readAt INTEGER, readBy TEXT, answer TEXT, answerDigest TEXT,
+    answeredAt INTEGER, answeredBy TEXT, erasedAt INTEGER);
+  CREATE UNIQUE INDEX doc_comments_request ON doc_comments (requestId);
+  CREATE INDEX doc_comments_program ON doc_comments (program, answeredAt);
+  `,
+
+  // ── 149: user_version 148 -> 149 ──────────────────────────────────────────
   // The Shadow lanes card's three kit rows beside the reviewer's `kit-launch` (Kit W3; plan
   // docs/superpowers/plans/2026-12-01-kit-w3-all-lanes.md, Task 2): `kit-launch-worker`, `kit-launch-plain` and
   // `kit-launch-overlord`, each seeded `shadow` on 144's precedent, so each role goes live on its own and in shadow nothing
   // changes any launch. THREE ROWS in an existing table only: an older build opening a file at this entry's version takes rule
-  // 3 and boots, and reads each row as a lane it does not know. The coordinator issued 151 (148 to 150 are in flight); the slot
-  // is by position, so whoever lands later renumbers. RE-MEASURE the slot before merge (it must print the count of the entries
-  // before this one):
+  // 3 and boots, and reads each row as a lane it does not know. The coordinator issued 151 (148 to 150 were in flight); the
+  // slot is by position, so whoever lands later renumbers. RE-MEASURE the slot before merge (it must print 148 before this
+  // entry is counted as 149):
   //     git fetch origin main
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `

@@ -10,6 +10,7 @@ import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readmeSizeClaim } from './readmeSizeClaim.js';
+import { commandNames } from '../../shared/api.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel: string): string => readFileSync(join(REPO, rel), 'utf8');
@@ -223,11 +224,20 @@ describe('the docs only name commands ccrc actually has', () => {
   }
 
   const DOCS = ['SECURITY.md', 'CONTRIBUTING.md'];
+  /** ccrc by both its names (`commandNames`, rebrand phase 3), so a doc naming `overlord <verb>` is checked too. */
+  const CCRC_NAME = `(?:${commandNames('ccrc').join('|')})`;
+  const VERB_RE = new RegExp(`\`${CCRC_NAME} ([a-z-]+)`, 'g');
+  const EXPOSE_RE = new RegExp(`\`${CCRC_NAME} expose ([a-z-]+)`, 'g');
+
+  it('reads both of ccrc\'s names (rebrand phase 3)', () => {
+    expect([...'`overlord expose duckdns` and `ccrc expose byo`'.matchAll(EXPOSE_RE)].map((m) => m[1])).toEqual(['duckdns', 'byo']);
+    expect([...'`overlord doctor` and `ccrc doctor`'.matchAll(VERB_RE)].map((m) => m[1])).toEqual(['doctor', 'doctor']);
+  });
 
   it('every `ccrc <verb>` in the public docs is a verb ccrc accepts', () => {
     const known = verbs();
     for (const doc of DOCS) {
-      for (const [, verb] of read(doc).matchAll(/`ccrc ([a-z-]+)/g)) {
+      for (const [, verb] of read(doc).matchAll(VERB_RE)) {
         expect(known, `${doc} names \`ccrc ${verb}\`, which ccrc's own usage line does not list`)
           .toContain(verb);
       }
@@ -237,7 +247,7 @@ describe('the docs only name commands ccrc actually has', () => {
   it('every `ccrc expose <mode>` is a mode expose accepts', () => {
     const known = exposeModes();
     for (const doc of DOCS) {
-      for (const [, mode] of read(doc).matchAll(/`ccrc expose ([a-z-]+)/g)) {
+      for (const [, mode] of read(doc).matchAll(EXPOSE_RE)) {
         expect(known, `${doc} names \`ccrc expose ${mode}\`, which the verb refuses`)
           .toContain(mode);
       }

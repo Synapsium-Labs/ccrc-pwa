@@ -13394,9 +13394,9 @@ const childDenyHeads = (prog: string): readonly string[] =>
 export function childDenyRules(upstreamId: string | null): readonly string[] {
   const claudes = upstreamId === null || upstreamId === 'claude' ? ['claude'] : ['claude', upstreamId];
   return [
-    ...CHILD_DENY_CCD_VERBS.flatMap((v) => childDenyHeads('ccd').map((h) => `Bash(${h} ${v}:*)`)),
-    ...CHILD_SCOPE_DENY_CCD_VERBS.flatMap((v) => childDenyHeads('ccd').map((h) => `Bash(${h} ${v}:*)`)),
-    ...['update', 'rollback', 'rollout'].flatMap((v) => childDenyHeads('ccrc').map((h) => `Bash(${h} ${v}:*)`)),
+    ...CHILD_DENY_CCD_VERBS.flatMap((v) => commandNames('ccd').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
+    ...CHILD_SCOPE_DENY_CCD_VERBS.flatMap((v) => commandNames('ccd').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
+    ...['update', 'rollback', 'rollout'].flatMap((v) => commandNames('ccrc').flatMap(childDenyHeads).map((h) => `Bash(${h} ${v}:*)`)),
     ...claudes.flatMap((p) => ['install', 'update'].flatMap((v) => childDenyHeads(p).map((h) => `Bash(${h} ${v}:*)`))),
   ];
 }
@@ -14115,12 +14115,11 @@ export const LINEAR_MCP_DENY: readonly string[] = ['mcp__claude_ai_Linear'];
  *  quoted and `$VAR` forms these bare rules cannot (CF13's rig record: no leading wildcard matched). Bare `env` and
  *  `printenv` have NO rule here: CF13's record never measured an exact (no `:*`) rule, and a prefix rule would refuse
  *  `env FOO=1 ccd swap-self …`; the hook alone refuses the bare forms. It NEVER names a swap path (the operator's Q8
- *  ruling of 2026-10-19): no `ccd` rule but `ccd account-pane`, no bare `ccrc account`, no parent directory. The
- *  installer's bash copy is held equal to this list by iteration (`account-deny.test.ts`). */
+ *  ruling of 2026-10-19): under either of `ccd`'s names no rule but `account-pane`, no bare `account` under either of
+ *  `ccrc`'s, no parent directory. The installer's bash copy is held equal to this list by iteration (`account-deny.test.ts`). */
 export const ACCOUNT_DENY_RULES: readonly string[] = [
-  ...[...ACCOUNT_DENY_SUBS, 'openrouter-management ceiling'].map((w) => `Bash(ccrc account ${w}:*)`),   // `ceiling` named on its own
-  'Bash(ccd-account-auth:*)',
-  'Bash(ccd account-pane:*)',
+  ...[...ACCOUNT_DENY_SUBS, 'openrouter-management ceiling'].flatMap((w) => commandNames('ccrc').map((c) => `Bash(${c} account ${w}:*)`)),   // `ceiling` named on its own
+  'Bash(ccd-account-auth:*)', ...commandNames('ccd').map((c) => `Bash(${c} account-pane:*)`),   // one line: the file's growth cap
   ...ACCOUNT_SECRET_PATHS.map((p) => `Read(${p})`),
   ...ACCOUNT_WRITE_DIRS.map((p) => `Edit(${p})`),
   ...ACCOUNT_ROSTER_FILES.map((p) => `Edit(${p})`),
@@ -14773,3 +14772,17 @@ export const ACCOUNT_POOLS_UNAVAILABLE_REASONS: readonly AccountPoolsUnavailable
 export function isAccountPoolsUnavailableReason(v: unknown): v is AccountPoolsUnavailableReason {
   return typeof v === 'string' && (ACCOUNT_POOLS_UNAVAILABLE_REASONS as readonly string[]).includes(v);
 }
+
+// ── The product's command names (rebrand phase 3; design 2026-11-29-overlord-rebrand-design.md §5, rule 2) ─────────
+// APPENDED at the foot for wave 8's reason above.
+
+/** The product's three commands, each by every name it answers to: the old name first, then the second name the rebrand
+ *  places beside it for the same installed file (`ccd`/`ovd`, `ccrc`/`overlord`, and under the key `api`, the box client
+ *  `ccrc-api`/`overlord-api`; a bare key, so no caller quotes a kebab word that reads as a refusal code). Every guard
+ *  that allows or refuses a command by its NAME takes its spellings from here, so a name placed later is refused
+ *  everywhere the old one is: the children's deny rules (`childDenyRules`), the account deny rules (`ACCOUNT_DENY_RULES`)
+ *  and the approval classifier's rows (`server/src/coord/approvalguard.ts`). The bash and jq copies (the session hook, the
+ *  deny-file installer, the mail-hold module, the test wrapper's classifier, the history library) cannot import it and are
+ *  held equal to it by `rebrand-command-names.test.ts`. A FUNCTION, not a const: `CHILD_DENY_RULES` above is built at
+ *  module load, before a const declared here would leave its temporal dead zone; a function declaration is hoisted whole. */
+export function commandNames(command: 'ccd' | 'ccrc' | 'api'): readonly string[] { return command === 'ccd' ? ['ccd', 'ovd'] : command === 'ccrc' ? ['ccrc', 'overlord'] : ['ccrc-api', 'overlord-api']; }

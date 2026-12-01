@@ -230,7 +230,7 @@ export type LaneName =
   | 'claimRenew' | 'claimLapse' | 'stalls' | 'blockWakes' | 'admissionWake' | 'idleNudge' | 'mail' | 'mailHold' | 'inboxWake' | 'asks' | 'approvalPrune' | 'digestBeat' | 'pushOutbox'
   | 'childReclaim' | 'collect' | 'archivedExpiry' | 'deadCoordinator' | 'orphanTrees' | 'delegation'
   | 'sleepRunDone' | 'sleepIdleHours' | 'rollIdle' | 'diskAlarm' | 'diskLaneStall' | 'tmpCensus' | 'staleArchive' | 'runStuck' | 'runUntold' | 'runClose' | 'cases' | 'overlaps' | 'generations'
-  | 'launchProfile' | 'advisorCount' | 'timers' | 'followUps' | 'sequenceRetention' | 'quiz' | 'responses' | 'linearPlanSync' | 'linearDrift' | 'linearMigration' | 'forecasts' | 'labelQueue' | 'decisionAnchors' | 'skillInstall' | 'skillRollout' | 'limitSamples' | 'authorityWitness' | 'invariants' | 'overlordReadiness' | 'doneTests' | 'actHeadSign';
+  | 'launchProfile' | 'advisorCount' | 'timers' | 'followUps' | 'sequenceRetention' | 'docCommentsErase' | 'quiz' | 'responses' | 'linearPlanSync' | 'linearDrift' | 'linearMigration' | 'forecasts' | 'labelQueue' | 'decisionAnchors' | 'skillInstall' | 'skillRollout' | 'limitSamples' | 'authorityWitness' | 'invariants' | 'overlordReadiness' | 'doneTests' | 'actHeadSign';
 
 export interface LaneRow {
   readonly name: LaneName | (string & {});
@@ -463,6 +463,10 @@ export const LANE_SCHEDULE: readonly LaneRow[] = [
   // one pass at a time, hourly; a pass deletes at most SEQUENCE_PRUNE_BATCH lines, so a long-stopped server catches up over a
   // few passes. The throttle is monotonic, as every row's is; the verdict reads the wall clock through the time port.
   { name: 'sequenceRetention', cadenceMs: 60 * 60_000, derivedFrom: null, clock: 'mono', flight: 'skip', warnKey: 'ccrc-server: the sequence retention lane failed' },
+  // The section comments' erase lane (spec 2026-11-30 §9's retention, 90 days by the wall clock; `coord/docCommentsEraseLane.ts`;
+  // D-9227): one pass at a time, hourly. No sweep on `main` erased rows like these, so this is a row of its own; a restore that
+  // brings erased words back is erased again on the next pass. The throttle is monotonic; the verdict reads the wall clock.
+  { name: 'docCommentsErase', cadenceMs: 60 * 60_000, derivedFrom: null, clock: 'mono', flight: 'skip', warnKey: 'ccrc-server: the doc comments erase lane failed' },
   // `invariants`: the invariant monitor's runner (Overlord spec §10.4, Table 11.1c; `coord/invariantLane.ts`). One pass at a time,
   // a minute; a pass gathers only when the sequence head moved, or at INVARIANT_TABLE_SWEEP_MS for the table invariants (I2, I7,
   // I17 read tables that stamp no line). Shadow until its row of the Shadow lanes card is Live.

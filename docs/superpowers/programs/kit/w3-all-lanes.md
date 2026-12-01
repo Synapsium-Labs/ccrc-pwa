@@ -103,7 +103,7 @@ every launch, and its env var takes effect only from the launch's `--settings` (
 | File | Holder | What |
 |---|---|---|
 | `server/src/server.ts` | run 4534 | The mint at the creates and the Overlord's port |
-| `server/src/coord/schema.ts` | run 4498 | The migration (issued 151, by position 148 on this branch) |
+| `server/src/coord/schema.ts` | run 4498 | The migration (issued 151, by position 149 on this branch since #3961 took 148) |
 | `server/test/coord-db.test.ts`, `limit-samples-store.test.ts` | run 4498 | The schema count, the lane listing, the undo line and the offset |
 
 ## 5. What the operator sees

@@ -5,10 +5,13 @@
 // failure into `owner-unmeasured` (doc-comments-destination.test.ts, over a fake index).
 import { describe, expect, it } from 'vitest';
 import { DOCS_CAP } from '../src/ccdargv.js';
+import type { CcdResult } from '../src/lifecycle.js';
 import type { DocsLaneRun, DocsReadLane } from '../src/docs/lane.js';
-import type { DocsJob } from '../src/docs/policy.js';
+import { docsBusyBody, type DocsJob } from '../src/docs/policy.js';
 import { composeDocs, readIndex, readPrimaryIndex, type DocsComposition } from '../src/docs/routes.js';
-import { faultRes, indexOk, line, nodeLanes, okRes, passThroughLane, scripted } from './docsRouteHelpers.js';
+import {
+  PWA_HEADERS, docsApp, faultRes, indexOk, line, nodeLanes, okRes, passThroughLane, scripted, until,
+} from './docsRouteHelpers.js';
 
 const NOW = 1_000_000;
 const signal = new AbortController().signal;
@@ -28,7 +31,41 @@ function abandoningLane(): DocsReadLane {
   };
 }
 
+/** A read lane that refuses every job `busy` (a full queue, an expired wait or a closed lane): the exec never runs. */
+function busyLane(): DocsReadLane {
+  return {
+    async run<T>(_job: DocsJob, _signal: AbortSignal, _exec: () => Promise<T>): Promise<DocsLaneRun<T>> {
+      return { kind: 'busy', body: docsBusyBody('read') };
+    },
+    load: () => ({ execs: 0, bytes: 0, large: 0, prepares: 0, queued: 0 }),
+    close: () => undefined,
+  };
+}
+
 describe('readIndex: the cached index, else one read through the projects route flight', () => {
+  // SC1's last review, F1: the claim that `readIndex` reads through the projects route's own flight is pinned, not only
+  // stated. A projects request holds the one ccd read open; `readIndex`, asked meanwhile, joins that flight, so two
+  // concurrent reads cost one ccd call.
+  it('joins the projects route flight: a read asked while a projects request is in flight starts no second ccd call', async () => {
+    const held: ((r: CcdResult) => void)[] = [];
+    const rec = scripted(() => new Promise<CcdResult>((resolve) => { held.push(resolve); }));
+    const { app, docs } = await docsApp({ run: rec.run, nowMs: () => NOW, readLane: passThroughLane });
+    try {
+      const route = app.inject({ method: 'GET', url: '/api/docs/projects', headers: PWA_HEADERS });
+      await until(() => rec.calls.length === 1, 'the projects route started its index read');
+      const reader = docs.readers.byNode.get(docs.readers.primary)!;
+      const read = readIndex(reader, nodeLanes(docs), docs.readers.primary, signal);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      for (const release of held) release(okRes(line(indexOk())));
+      expect(await read).toEqual({ ok: true, answer: indexOk() });
+      expect((await route).statusCode).toBe(200);
+      expect(rec.calls, 'readIndex started a ccd call of its own beside the projects route').toEqual([['docs-index', '--all']]);
+    } finally {
+      await app.close();
+    }
+  });
+
+
   it('a miss reads the index once through ccd and answers it; a fresh hit answers it again with no second read', async () => {
     const rec = scripted(() => okRes(line(indexOk())));
     const docs = compose(rec.run, passThroughLane);
@@ -43,6 +80,15 @@ describe('readIndex: the cached index, else one read through the projects route 
   it('a lane that did not run the read answers a failure, never an empty index, and ran no ccd', async () => {
     const rec = scripted(() => okRes(line(indexOk())));
     const docs = compose(rec.run, abandoningLane);
+    const reader = docs.readers.byNode.get(docs.readers.primary)!;
+    expect(await readIndex(reader, nodeLanes(docs), docs.readers.primary, signal)).toEqual({ ok: false });
+    expect(rec.calls).toEqual([]);
+  });
+
+  // SC1's last review, F2: the lane's other "did not run" answer, `busy`, is a failure too, never a thrown read.
+  it('a lane that answers busy answers a failure, never an empty index or a throw, and ran no ccd', async () => {
+    const rec = scripted(() => okRes(line(indexOk())));
+    const docs = compose(rec.run, busyLane);
     const reader = docs.readers.byNode.get(docs.readers.primary)!;
     expect(await readIndex(reader, nodeLanes(docs), docs.readers.primary, signal)).toEqual({ ok: false });
     expect(rec.calls).toEqual([]);

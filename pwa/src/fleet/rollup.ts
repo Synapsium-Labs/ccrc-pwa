@@ -177,7 +177,8 @@ export function rollupFleet(
 //   • a row in its Released fold (a released row is live, `groupFleet`);
 //   • an abroad line (a run homed here working on another card) or an elsewhere line (this project's workspaces drawn
 //     under another project);
-//   • an open landing entry (the card's landing block) or its own `+` in flight (the operator's spawn).
+//   • an open landing entry or an operator pause (the card's landing marker, desktop polish wave 216's ruling 4) or its
+//     own `+` in flight (the operator's spawn).
 // Archived rows do not: they are folded out of the live list, and a project whose only rows are archived draws the
 // same rolled-up head as one that never had a session. Its card in the section keeps its Archived fold.
 //
@@ -195,9 +196,9 @@ export function rollupFleet(
 //      before its row) is drawn in the list, so the open row is in view (review 4380 F1);
 //   3. otherwise the sources decide.
 
-/** What a card draws besides what the fleet tree carries: its landing block and its own add in flight. */
+/** What a card draws besides what the fleet tree carries: its landing marker and its own add in flight. */
 export interface CardExtras {
-  /** The card's landing block is drawn: the project has an open landing entry (`LandingCardState`'s `line`). */
+  /** The card's landing marker is drawn (`landingMarkerOf`): the project's line has an open entry or an operator pause. */
   readonly landingLine: boolean;
   /** The card's `+` is in flight: the chrome's add, from its request until the new row lands or the add fails. */
   readonly adding: boolean;
