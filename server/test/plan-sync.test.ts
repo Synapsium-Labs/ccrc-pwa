@@ -348,7 +348,7 @@ describe('the plan sync (D-8182)', () => {
 
   it('rate-limited defers by 30 s, then 2 min', async () => {
     const r = await rig();
-    r.respond.current = () => ({ ok: false, word: 'rate-limited', retryAfterS: 1 });
+    r.respond.current = () => ({ ok: false, word: 'rate-limited', retryAfterS: 1, from: 'linear' });
     await r.sync.tick(afterDebounce(r));
     expect(dueAt(r)).toBe(r.t.now + 30_000);
     r.t.now += 30_000 + PLAN_SYNC_DEBOUNCE_MS;
@@ -359,7 +359,7 @@ describe('the plan sync (D-8182)', () => {
 
   it('a retryAfterS beyond the backoff step defers by the longer wait', async () => {
     const r = await rig();
-    r.respond.current = () => ({ ok: false, word: 'rate-limited', retryAfterS: 90 });
+    r.respond.current = () => ({ ok: false, word: 'rate-limited', retryAfterS: 90, from: 'linear' });
     await r.sync.tick(afterDebounce(r));
     expect(dueAt(r)).toBe(r.t.now + 90_000);
   });
@@ -466,7 +466,7 @@ describe('the plan sync (D-8182)', () => {
 
 describe('every outcome has one handling', () => {
   const ROWS: { name: string; out: CcrcOpOutcome; binding: 'pending' | 'failed'; word?: string; defers: boolean; mails: number }[] = [
-    { name: 'rate-limited', out: { ok: false, word: 'rate-limited', retryAfterS: 1 }, binding: 'pending', defers: true, mails: 0 },
+    { name: 'rate-limited', out: { ok: false, word: 'rate-limited', retryAfterS: 1, from: 'linear' }, binding: 'pending', defers: true, mails: 0 },
     { name: 'unreachable', out: fail('unreachable'), binding: 'pending', defers: true, mails: 0 },
     { name: 'timeout, not sent', out: fail('timeout'), binding: 'pending', defers: true, mails: 0 },
     { name: 'timeout, maybe sent', out: fail('timeout', true), binding: 'pending', defers: true, mails: 0 },
@@ -1293,7 +1293,7 @@ describe('final-review fixes (D-8182)', () => {
     let limited = false;
     r.respond.current = (ask) => {
       if (ask.op === 'projectCreate') {
-        if (!limited) { limited = true; return { ok: false, word: 'rate-limited', retryAfterS: 1 }; }   // refused locally: never sent
+        if (!limited) { limited = true; return { ok: false, word: 'rate-limited', retryAfterS: 1, from: 'share' }; }   // refused locally: never sent
         const id = String(ask.input['requestId']);
         linear.push({ id, name: String(ask.input['name']), createdAt: '2026-01-01T00:00:00.000Z', creatorId: VIEWER, teamKeys: ['AAA'] });
         return ok({ id }, id);

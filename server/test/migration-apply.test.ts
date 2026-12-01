@@ -465,7 +465,7 @@ describe('the migration apply reads each issue by id (D-8796, review round)', ()
     r.addIssue(1);
     let refused = 0;
     r.override.current = (ask) => {
-      if (ask.op === 'issueOwned' && refused === 0) { refused += 1; return { ok: false, word: 'rate-limited', retryAfterS: 600 } as CcrcOpOutcome; }
+      if (ask.op === 'issueOwned' && refused === 0) { refused += 1; return { ok: false, word: 'rate-limited', retryAfterS: 600, from: 'linear' } as CcrcOpOutcome; }
       return undefined;
     };
     const id = await r.approved([leaf(1, 'k1')]);
@@ -592,7 +592,7 @@ describe('review 2892 fix round 1: the apply (D-8186)', () => {
     q.addIssue(1); q.addIssue(2);
     let refused = 0;
     q.override.current = (ask) => {
-      if (ask.op === 'issueComment' && refused === 0) { refused += 1; return { ok: false, word: 'rate-limited', retryAfterS: 600 } as CcrcOpOutcome; }
+      if (ask.op === 'issueComment' && refused === 0) { refused += 1; return { ok: false, word: 'rate-limited', retryAfterS: 600, from: 'linear' } as CcrcOpOutcome; }
       return undefined;
     };
     const qid = await q.approved([entry(1, 'stale'), entry(2, 'stale')]);
