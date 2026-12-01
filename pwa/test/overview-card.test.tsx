@@ -14,6 +14,8 @@
 //     a float re-entered open ...................................................... "an opened float comes back closed…"
 //   focus left on the body when the card folds or closes with focus inside it ..... "folding with focus inside the card…",
 //                                                                                   "closing a float with focus inside it…"
+//   focus left on the body when a column or float crossing takes the card away .... "a column narrowed to a float with the focus…",
+//                                                                                   "a float widened to a folded column…"
 //   the strips in the chat beside a card that holds them, or twice .............. "the strips leave the chat at a desk…"
 //   the toggle or the command offered where no card is placed ..................... "toggle-overview is offered only…"
 //   the button with a handler of its own, or its state not said .................. "the Overview button is a door…"
@@ -391,6 +393,54 @@ describe('the column (B3)', () => {
     press('i', c!);
     expect(card()).toBeNull();
     expect(document.activeElement).toBe(button());
+  });
+
+  // Review 4558 F3: a crossing between the column and the float keeps the header's door, but it can take the card holding the
+  // focus away (the float is entered closed; a folded column draws only its rail). The focus then goes to the Overview button,
+  // as the phone and desk crossings send it to theirs, once the crossing's task has ended; never to the body. RED FIRST at
+  // the wave's first head: the body.
+  const inside = (): HTMLElement => {
+    const c = card()!.querySelector<HTMLElement>('.overview-sections button, button:not(.overview-unfold)');
+    expect(c, 'a control inside the open card').not.toBeNull();
+    act(() => c!.focus());
+    expect(card()!.contains(document.activeElement), 'the focus is in the card').toBe(true);
+    return c!;
+  };
+  const crossingSettles = (): Promise<void> => act(async () => { await new Promise((r) => { setTimeout(r, 0); }); });
+  it('a column narrowed to a float with the focus in the open column puts it on the Overview button', async () => {
+    open(1920, 1400);
+    await crossingSettles();
+    expect(placed()).toBe('column');
+    inside();
+    resizePane(900);
+    expect(card(), 'the float is entered closed').toBeNull();
+    await crossingSettles();
+    expect(document.activeElement, 'the Overview button, never the body').toBe(button());
+  });
+
+  it('a float widened to a folded column with the focus in the open float puts it on the Overview button', async () => {
+    open(1920, 1400);
+    await crossingSettles();
+    press('i');
+    resizePane(900);
+    act(() => { fireEvent.click(button()!); });
+    expect(cardOpen(), 'the float opened').toBe(true);
+    inside();
+    resizePane(1400);
+    expect(card()!.getAttribute('data-open'), 'the column comes back folded').toBe('false');
+    await crossingSettles();
+    expect(document.activeElement, 'the Overview button, never the body').toBe(button());
+  });
+
+  it('a float widened to an open column with the focus in it leaves the focus where it is', async () => {
+    open(1280, 950);
+    await crossingSettles();
+    act(() => { fireEvent.click(button()!); });
+    const c = inside();
+    resizePane(1400);
+    expect(cardOpen(), 'the column is open').toBe(true);
+    await crossingSettles();
+    expect(document.activeElement, 'the same control').toBe(c);
   });
 
   it('the strips leave the chat at every desk width and stay on a phone, each mounted once', () => {

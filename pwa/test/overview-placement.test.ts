@@ -82,16 +82,22 @@ describe('the pull on the handle (wave C, task C1)', () => {
 });
 
 describe('where a crossing puts the focus (wave D, review 4536 carries)', () => {
-  it("on the new placement's door, only when the focus was on the card or its door and the crossing changes the door", () => {
-    expect(crossingFocusDoor('sheet', 'float', true)).toBe('header');
-    expect(crossingFocusDoor('sheet', 'column', true)).toBe('header');
-    expect(crossingFocusDoor('float', 'sheet', true)).toBe('handle');
-    expect(crossingFocusDoor('column', 'sheet', true)).toBe('handle');
-    for (const [from, to] of [['sheet', 'float'], ['float', 'sheet'], ['column', 'sheet']] as const) {
-      expect(crossingFocusDoor(from, to, false), `${from} to ${to}, the focus elsewhere`).toBeNull();
+  it("on the new placement's door, only when the focus was on the card or its door and the crossing changes the door or takes the card away", () => {
+    // A crossing that changes the door moves the focus whether the card is open there or not.
+    for (const openThere of [false, true]) {
+      expect(crossingFocusDoor('sheet', 'float', true, openThere)).toBe('header');
+      expect(crossingFocusDoor('sheet', 'column', true, openThere)).toBe('header');
+      expect(crossingFocusDoor('float', 'sheet', true, openThere)).toBe('handle');
+      expect(crossingFocusDoor('column', 'sheet', true, openThere)).toBe('handle');
+      for (const [from, to] of [['sheet', 'float'], ['float', 'sheet'], ['column', 'sheet']] as const) {
+        expect(crossingFocusDoor(from, to, false, openThere), `${from} to ${to}, the focus elsewhere`).toBeNull();
+      }
     }
-    // Column and float share the header's door: the card's own fold and close move the focus there.
-    expect(crossingFocusDoor('column', 'float', true)).toBeNull();
-    expect(crossingFocusDoor('float', 'column', true)).toBeNull();
+    // Column and float share the header's door: the focus moves there only when the crossing takes the card holding it away
+    // (review 4558 F3: the float is entered closed, a column may come back folded); a card that stays open keeps it.
+    expect(crossingFocusDoor('column', 'float', true, false)).toBe('header');
+    expect(crossingFocusDoor('float', 'column', true, false)).toBe('header');
+    expect(crossingFocusDoor('float', 'column', true, true)).toBeNull();
+    expect(crossingFocusDoor('column', 'float', false, false)).toBeNull();
   });
 });

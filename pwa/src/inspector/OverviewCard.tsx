@@ -30,7 +30,9 @@
 // there on every close, however the sheet was opened. A widening to a desk that takes the handle or the open sheet away
 // while the focus is on either puts the focus on the Overview button, never the body; a narrowing to a phone that takes
 // the header's button or the card away while the focus is on either puts it on the foot handle (`crossingFocusDoor`,
-// review 4536's carries, wave D). A focus anywhere else at the crossing is left where it is.
+// review 4536's carries, wave D). A crossing between the column and the float that takes the card holding the focus away
+// (the float is entered closed, a column may come back folded) puts it on the Overview button (review 4558 F3). A focus
+// anywhere else at the crossing is left where it is.
 //
 // At every placement it publishes `{ placement, open, toggle }` (`overviewTarget.ts`) for the command layer, the header's
 // Overview button at a desk and the handle on a phone (`overviewDoor`).
@@ -111,13 +113,15 @@ export function OverviewCard({ inputs, placement, chatRef }: {
     column: overviewOpensOn('column'), float: overviewOpensOn('float'), sheet: overviewOpensOn('sheet'),
   }));
   const cardRef = useRef<HTMLElement | null>(null);
-  // Where a crossing between a phone and a desk puts the focus, decided at the crossing (review 4536's carries, wave D):
-  // read here, in the crossing's render, while the foot handle, the sheet, the card and the header's button are still in
-  // the document; the commit that follows takes them away.
+  // Where a crossing puts the focus, decided at the crossing (review 4536's carries, wave D; review 4558 F3): read here, in
+  // the crossing's render, while the foot handle, the sheet, the card and the header's button are still in the document;
+  // the commit that follows takes them away. The card is open at the new placement by the same rule as below: the column's
+  // own answer, the float's and the sheet's opening rule.
   const crossing = useRef<{ to: OverviewPlacement; door: OverviewDoor | null } | null>(null);
   const [at, setAt] = useState(placement);
   if (at !== placement) {
-    crossing.current = { to: placement, door: crossingFocusDoor(at, placement, focusOnCard(at, cardRef.current)) };
+    const openThere = placement === 'column' ? shown.column : overviewOpensOn(placement);
+    crossing.current = { to: placement, door: crossingFocusDoor(at, placement, focusOnCard(at, cardRef.current), openThere) };
     setAt(placement);
     if (placement !== 'column') setShown((s) => ({ ...s, [placement]: overviewOpensOn(placement) }));
   }
@@ -138,7 +142,8 @@ export function OverviewCard({ inputs, placement, chatRef }: {
 
   // A crossing between a phone and a desk (fix round 1, wave 215; review 4536's carries, wave D): widening takes the foot
   // handle, and an open sheet with it, away in the crossing's commit; narrowing takes the header's Overview button and the
-  // column or float away. A focus that was on any of them at the crossing (recorded above) would fall to the body. The
+  // column or float away; a crossing between the column and the float can take the card away (review 4558 F3). A focus
+  // that was on any of them at the crossing (recorded above) would fall to the body. The
   // header's button mounts only once the new target is published, after this effect, so the focus moves when the
   // crossing's task ends: to the new placement's door, and only if it is still on the body then (a focus the reader has
   // since put somewhere is theirs). A crossing back before then cancels the move.
