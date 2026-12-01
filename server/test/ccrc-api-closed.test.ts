@@ -240,6 +240,8 @@ describe('the corpora no longer invoke curl', () => {
   it('the outcome command taught by the coordinator reference reaches the registered Flows route', () => {
     const reference = fs.readFileSync(path.join(root, 'ccd/coordinator-skill/references/api.md'), 'utf8');
     expect(reference).toContain('`ccrc-api programme outcome <slug> --json -`');
+    // Flows wave 4a: an attested gate's outcome rides the same row with its evidence; the client forwards the body whole.
+    expect(reference).toContain('`"evidence":"<what you checked and what it showed>"`');
     const row = clientRoutes().find(({ key }) => key === 'programme.outcome');
     expect(row, 'no [programme.outcome] row').toBeDefined();
     const route = `${row!.method} ${row!.path.replace('{id}', ':slug')}`;

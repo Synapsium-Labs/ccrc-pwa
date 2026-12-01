@@ -189,6 +189,9 @@ worker to wait on a timer says which.
 for [remaining work](wave-lifecycle-5-boundary.md), use `ccrc-api programme remaining`.
 To report an instruction or skill block's declared result, use
 `ccrc-api programme outcome <slug> --json -` with `{"block":"<block-id>","outcome":"<outcome>"}`.
+An attested gate's outcome takes the same command and adds `"evidence":"<what you checked and what it showed>"`,
+one to 2000 characters (else 400): the server runs nothing, records the evidence and who attested it, and never
+answers it back. Approval and PR-state gates still refuse. An instruction or skill block records no evidence.
 The client appends this pane's `byId` and `byUuid`. The server checks the bound coordinator's
 current incarnation and pinned version, then records the next block and what the engine would do
 in shadow only: no prompt, mail, or run-state change. An older server's 404 is a refusal, not a
